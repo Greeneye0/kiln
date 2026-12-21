@@ -233,6 +233,82 @@ public sealed class OldCallShapesTests
         ["Kiln.VfxParams.Set"] = "the bool, Vector2, Vector4 and Quaternion overloads of 0.2.0-dev.32.37 (K12)",
     };
 
+    /// <summary>The released extension methods of every adopted service (<c>static C.M(this T x, ...)</c> in its
+    /// PublicAPI.Shipped.txt), by the full name of the type they extend and their name: the part of <c>T.M</c>'s group
+    /// that lives in another class.</summary>
+    private static readonly Lazy<Dictionary<(string Type, string Method), int>> ShippedExtensions = new(() =>
+    {
+        var found = new Dictionary<(string, string), int>();
+        foreach (var assembly in Adopted.Assemblies)
+        {
+            var file = Path.Combine(AppContext.BaseDirectory, "shipped", assembly.GetName().Name!, "PublicAPI.Shipped.txt");
+            if (!File.Exists(file)) continue;
+            foreach (var raw in File.ReadLines(file))
+            {
+                var line = raw.Trim();
+                if (line.StartsWith("[KILNX", StringComparison.Ordinal) && line.IndexOf(']') is var close and > 0) line = line[(close + 1)..];
+                if (!line.StartsWith("static ", StringComparison.Ordinal) || line.IndexOf("(this ", StringComparison.Ordinal) is not (var at and > 0))
+                    continue;
+                var head = line["static ".Length..at];
+                if (head.IndexOf('<') is var lt and > 0) head = head[..lt];
+                var method = head[(head.LastIndexOf('.') + 1)..];
+                var receiver = line[(at + "(this ".Length)..];
+                var end = receiver.IndexOfAny(['!', '?', ' ', '<', ',', ')']);
+                if (end > 0) receiver = receiver[..end];
+                if (receiver.StartsWith("Kiln.", StringComparison.Ordinal))
+                    found[(receiver, method)] = found.GetValueOrDefault((receiver, method)) + 1;
+            }
+        }
+        return found;
+    });
+
+    /// <summary>The public extension methods of every adopted assembly (a C# 14 <c>extension(T x)</c> block's method is one
+    /// too, emitted as a static method with this attribute), by the type they extend and their name: <c>x.M(...)</c> finds
+    /// them beside <c>T</c>'s own <c>M</c>, so a mod reads them as one method group.</summary>
+    private static readonly Lazy<Dictionary<(Type, string), int>> Extensions = new(() =>
+    {
+        var found = new Dictionary<(Type, string), int>();
+        foreach (var assembly in Adopted.Assemblies)
+            foreach (var type in assembly.GetExportedTypes().Where(t => t is { IsAbstract: true, IsSealed: true, IsNested: false }))
+                foreach (var m in type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
+                    if (!m.IsSpecialName && m.IsDefined(typeof(System.Runtime.CompilerServices.ExtensionAttribute), false) &&
+                        m.GetParameters() is [var receiver, ..] && !receiver.ParameterType.IsGenericParameter)
+                        found[(receiver.ParameterType, m.Name)] = found.GetValueOrDefault((receiver.ParameterType, m.Name)) + 1;
+        return found;
+    });
+
+    [Fact]
+    public void An_extension_method_counts_in_the_group_of_the_type_it_extends()
+    {
+        // GameInputPlayer.SelectAmmo(int) shipped in 0.2.0-dev.33.22 (Kiln.Client). Kiln.Ui's pick by item (0.2.0-dev.33.23)
+        // is an extension of GameInputPlayer from another assembly: named SelectAmmo it was that group's second overload at
+        // every call site (play.SelectAmmo(default) meant place 0), so it has a name of its own. The scan sees it.
+        Assert.Equal(1, Extensions.Value.GetValueOrDefault((typeof(GameInputPlayer), "SelectAmmoItem")));
+        Assert.Equal(0, Extensions.Value.GetValueOrDefault((typeof(GameInputPlayer), "SelectAmmo")));
+        var errors = Errors("""
+            using System;
+            using System.Threading.Tasks;
+            using Kiln;
+
+            static class SelectAmmoCallShapes
+            {
+                static void Shapes(GameInputPlayer play)
+                {
+                    // 0.2.0-dev.33.22's call shapes keep their meaning with Kiln.Ui referenced
+                    Task<GameInputResult> first = play.SelectAmmo(default);
+                    var pick = play.SelectAmmo;
+                    Func<int, Task<GameInputResult>> typed = play.SelectAmmo;
+                    // the pick by item has its own group, with its own natural delegate type
+                    Task<GameInputResult> byItem = play.SelectAmmoItem(default);
+                    var pickItem = play.SelectAmmoItem;
+                    Func<ItemId, Task<GameInputResult>> typedItem = play.SelectAmmoItem;
+                    _ = (first, pick, typed, byItem, pickItem, typedItem);
+                }
+            }
+            """);
+        Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
+    }
+
     [Theory]
     [MemberData(nameof(Adopted.Names), MemberType = typeof(Adopted))]
     public void A_method_group_released_in_dev26_gains_no_overload(string service)
@@ -243,10 +319,12 @@ public sealed class OldCallShapesTests
         {
             var type = Resolve(assembly, typeName);
             if (type is null) continue;  // a type forwarded elsewhere (ItemId): its own assembly is checked
+            // the group as a call site sees it: the type's own methods and the extension methods of any adopted service
             var now = type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-                .Count(m => m.Name == method && !m.IsSpecialName);
-            if (now > shipped && !Accepted.ContainsKey($"{typeName}.{method}"))
-                grown.Add($"{typeName}.{method}: {shipped} overload(s) in dev.26, {now} now");
+                .Count(m => m.Name == method && !m.IsSpecialName) + Extensions.Value.GetValueOrDefault((type, method));
+            var released = shipped + ShippedExtensions.Value.GetValueOrDefault((typeName, method));
+            if (now > released && !Accepted.ContainsKey($"{typeName}.{method}"))
+                grown.Add($"{typeName}.{method}: {released} overload(s) released, {now} now");
         }
         Assert.True(grown.Count == 0, "give the new shape a name of its own: " + string.Join("; ", grown));
     }

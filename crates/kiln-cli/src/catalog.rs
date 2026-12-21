@@ -6,6 +6,19 @@ use crate::{CatalogArgs, CatalogCmd};
 use anyhow::Result;
 use kiln_manage::catalog;
 use serde_json::json;
+use std::path::Path;
+
+/// Compare each side with its installed game, as `catalog build` does.
+fn installed_status(dir: &Path) -> Result<Vec<catalog::CatalogStatus>> {
+    #[cfg(feature = "catalog-build")]
+    {
+        let games = catalog::game_dirs();
+        let dirs: Vec<_> = games.iter().map(|(d, _)| d.as_path()).collect();
+        Ok(catalog::status_for_games(dir, &dirs)?)
+    }
+    #[cfg(not(feature = "catalog-build"))]
+    Ok(catalog::status(dir, None)?)
+}
 
 pub fn run(a: CatalogArgs, json: bool) -> Result<i32> {
     match a.cmd {
@@ -13,12 +26,17 @@ pub fn run(a: CatalogArgs, json: bool) -> Result<i32> {
             let dir = catalog::catalog_dir()?;
             let client = catalog::file_for(&dir, "client");
             let server = catalog::file_for(&dir, "server");
-            let st = catalog::status(&dir, None).unwrap_or_default();
-            let exists = client.is_file() || server.is_file();
-            let current = st.iter().filter(|s| s.exists).map(|s| s.current).collect::<Vec<_>>();
             if json {
-                out::print_json(&json!({"dir": dir, "client": client, "server": server, "exists": exists,
-                                        "current": if current.is_empty() { None } else { Some(current.iter().all(|c| *c != Some(false))) }}));
+                let st = installed_status(&dir)?;
+                let exists = st.iter().any(|s| s.exists);
+                let current = if st.iter().any(|s| s.current == Some(false)) {
+                    Some(false)
+                } else if exists && st.iter().filter(|s| s.exists).all(|s| s.current == Some(true)) {
+                    Some(true)
+                } else {
+                    None
+                };
+                out::print_json(&json!({"dir": dir, "client": client, "server": server, "exists": exists, "current": current}));
             } else {
                 println!("{}", dir.display());
             }
@@ -26,23 +44,10 @@ pub fn run(a: CatalogArgs, json: bool) -> Result<i32> {
         }
         CatalogCmd::Status { game } => {
             let dir = catalog::catalog_dir()?;
-            let mut all = Vec::new();
-            match game {
-                Some(g) => all.extend(catalog::status(&dir, Some(&g))?),
-                None => {
-                    // compare each side with its installed game when one is found
-                    #[cfg(feature = "catalog-build")]
-                    {
-                        let games = catalog::game_dirs();
-                        for side in ["client", "server"] {
-                            let g = games.iter().find(|(d, _)| catalog::side_of(d) == Some(side)).map(|(d, _)| d.clone());
-                            all.extend(catalog::status(&dir, g.as_deref())?.into_iter().filter(|s| s.side == side));
-                        }
-                    }
-                    #[cfg(not(feature = "catalog-build"))]
-                    all.extend(catalog::status(&dir, None)?);
-                }
-            }
+            let all = match game {
+                Some(g) => catalog::status(&dir, Some(&g))?,
+                None => installed_status(&dir)?,
+            };
             if json {
                 out::print_json(&json!({"dir": dir, "catalogs": all}));
             } else {

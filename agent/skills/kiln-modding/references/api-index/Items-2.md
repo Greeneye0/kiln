@@ -3,6 +3,7 @@
 ## GearState `0.2.12` — One item's rarity, enhancements, level and durability as the server's world has them now (`Items.GearOf`).
 - `GearState(ItemInstanceRef Item, ItemId Type, ItemRarity Rarity, ItemRarity TypeRarity, ItemRarity MaxRarity, int Level, int BaseLevel, int Enhancements, int Unlocked, int MaxLevel, bool HasSocket, int? Durability, int? DurabilityMax, IReadOnlyList<PerkSlot> Perks)`
 - `BaseLevel { get; init; } -> int` — `GearState.Level` without the unlocked enhancements: the level it was made at, inside the type's level range.
+- `BuffDuration { get; } -> double?` `0.2.71` — The base buff duration in seconds `Items.SetBuffDuration` stamped on this copy; null when it keeps the default (or...
 - `ConfigOverrides { get; } -> IReadOnlyDictionary<uint, double>?` `0.2.63` — This copy's numeric impact config overrides in game units, by config ID.
 - `Durability { get; init; } -> int?` — Its durability now; null when it has none.
 - `DurabilityMax { get; init; } -> int?` — Its max durability; null when it has none.

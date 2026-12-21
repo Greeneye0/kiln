@@ -223,7 +223,9 @@ public static unsafe class ProtectedTeleportAvailabilityScenario
                 Assert.Equal(reads, Reads);  // no native work on the other 24 steps, or in Available/Get
                 kiln.Step();
                 Check(available);
-                Assert.Equal((reads.Rules + 1, reads.Combat + 1, reads.World + 1, reads.States + 1), Reads);
+                // kiln.combat's status is read twice at the refresh: once by this row, once by kiln.combat's own rows
+                // (their combat.revives row reads the status's revives byte, since 0.2.0-dev.33.23)
+                Assert.Equal((reads.Rules + 1, reads.Combat + 2, reads.World + 1, reads.States + 1), Reads);
                 kiln.Step(25);
                 Assert.Same(snapshot, snapshotField.GetValue(null));  // unchanged rows are not written at all
                 Assert.Equal(count, changes.Count);

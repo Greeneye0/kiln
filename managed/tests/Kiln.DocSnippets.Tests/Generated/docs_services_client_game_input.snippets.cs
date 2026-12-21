@@ -42,7 +42,7 @@ namespace DocSnippets.docs_services_client_game_input_2
     {
         public async Task Run()
         {
-#line 176 "docs/kiln/services/client-game-input.md"
+#line 199 "docs/kiln/services/client-game-input.md"
 
 
 

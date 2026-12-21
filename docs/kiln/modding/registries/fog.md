@@ -75,7 +75,8 @@ at the game's value for that update.
 
 ### When edits take effect
 
-The table's `restart` timing and mapping status describe startup. Live fog has a separate client check.
+The table's `restart` timing and mapping status describe startup. Live fog has a separate client check and needs Kiln
+0.2.0-dev.33.22 or later.
 
 - **Data packs and GameStart** write the 15 ordinary fields before the game copies them. Changing those startup
   edits requires a restart, including after a data pack reload. Kiln refuses the two height fields at startup.

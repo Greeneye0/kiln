@@ -46,6 +46,10 @@ static KilnResult KILN_CALL kiln_tools_presentation_status(KilnToolPresentationS
     if(!out || out->size<sizeof(*out))return KILN_ERR_INVALID_ARGUMENT;
     *out={};out->size=sizeof(*out);out->reason=KILN_CAP_REASON_SERVICE_MISSING;return KILN_OK;
 }
+static KilnResult KILN_CALL kiln_tools_hotbar_slot(uint32_t* out_slot) {
+    if(!out_slot)return KILN_ERR_INVALID_ARGUMENT;
+    *out_slot=UINT32_MAX;return KILN_ERR_UNAVAILABLE;
+}
 #endif
 
 namespace {
@@ -287,7 +291,8 @@ KilnResult KILN_CALL register_action(KilnOwner,const KilnToolActionDef*,KilnHand
 }
 KilnResult KILN_CALL unregister_action(KilnOwner,KilnHandle) {return KILN_ERR_NOT_FOUND;}
 const KilnToolsApi table={{sizeof(KilnToolsApi),KILN_TOOLS_VERSION},&status,&register_action,&unregister_action,
-    &kiln_tools_define_family,&kiln_tools_remove_family,&kiln_tools_material_snapshot,&kiln_tools_presentation_status};
+    &kiln_tools_define_family,&kiln_tools_remove_family,&kiln_tools_material_snapshot,&kiln_tools_presentation_status,
+    &kiln_tools_hotbar_slot};
 }
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* host,KilnOwner owner,KilnPluginInfo* info) {
     if(!host || host->abi_version!=KILN_ABI_VERSION || host->size<sizeof(KilnApi) || !info)return KILN_ERR_UNAVAILABLE;

@@ -1,0 +1,10 @@
+{
+  "id": "revive-test",
+  "name": "Player revive lab test",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "ReviveTest.dll",
+  "side": "server",
+  "clients": "kiln",
+  "description": "Lab only (0.2.0-dev.33.23): two lab bots; one goes down and the other revives it, by Players.Revive and by a block spell with a revives effect. The mod prints 'revive-test: PASS|FAIL|INFO ...' and 'revive-test: done' to kiln.log."
+}

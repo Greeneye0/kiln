@@ -1,1 +1,2 @@
 #nullable enable
+Kiln.GameDataEntry.DisplayNameIn(string? language) -> string!

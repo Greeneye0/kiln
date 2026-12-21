@@ -227,6 +227,7 @@ public static unsafe partial class Items
 
     /// <summary>Set the base buff duration in seconds for subsequent uses of a stamped item. The game still
     /// applies its own modifiers. Null restores the default. This does not change an already running buff.</summary>
+    /// <seealso cref="GearState.BuffDuration"/>
     [ServerOnly, TickThreadOnly]
     public static Task<GearResult> SetBuffDuration(ItemInstanceRef item, double? seconds) =>
         SetItemConfig(item, ConfigNative.BuffDuration, seconds);

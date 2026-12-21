@@ -243,7 +243,7 @@ test("server with the web panel mod: one panel, with the latest report, as the p
   }
 });
 
-// 1.0 (owner: "Show unimplemented features separately"): rows Kiln reports `reserved` are listed under "Not in this
+// 0.2.0-dev.33.22 (owner: "Show unimplemented features separately"): rows Kiln reports `reserved` are listed under "Not in this
 // version", collapsed, never counted as off and never turning a verified build into "Verified with holds".
 for (const target of ["client", "server"] as const) {
   test(`${target}: features not in this version stay apart from holds`, async ({ page }) => {

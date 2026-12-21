@@ -1,5 +1,13 @@
 # Abilities (Kiln.Abilities): part 2 of 3
 
+## GemCost `0.2.5` — An amount of one item: what a forge action costs, or what Recycle gives.
+- `GemCost()`
+- `GemCost(ItemId Item, int Count)`
+- `Count { get; init; } -> int` — How many; 0 is nothing.
+- `static Free { get; } -> GemCost` — Nothing.
+- `IsFree { get; } -> bool` — True when this is nothing.
+- `Item { get; init; } -> ItemId` — The item.
+
 ## GemCraftAction `0.2.5` — A Shroud Forge's gem actions (the game's `WeaponGemActionType`).
 enum: Socket, Unsocket, Upgrade, Recycle
 
@@ -161,6 +169,7 @@ enum: Player, Container, BaseStorage, PlayerThenBaseStorage
 - `static AttributeHit(EntityId attacker, EntityId source, uint impactId) -> GemAttribution?` `0.2.51` — Resolves gem attribution from hit identifiers (`attacker`, `source`, `impactId`), or null when unknown.
 - `static BeginAttribution(GemTriggerContext context) -> IDisposable` `0.2.51` — Opens an attribution scope for `context` until the returned handle is disposed, preserving...
 - `static Catalog { get; } -> IReadOnlyList<GemInfo>` — Every gem item: the game's and those mods added (items of category `ItemCategory.WeaponGem`), with the program and...
+- `static ClientDamageAttributionEnabled { get; } -> bool` `0.2.71` — True once `Gems.EnableClientDamageAttribution` ran in this process (any mod's call; it stays on).
 - `const CraftCapability = "gems.craft" -> string` — The capability row of the forge actions and their events.
 - `static EnableClientDamageAttribution() -> void` `0.2.51` — Opts a joined Kiln client into `kiln:gemdmg` attribution packets so `Gems.AttributeClientImpact` stays populated...
 - `static Equipped(EntityId player) -> IReadOnlyList<EquippedGem>` — The gems whose effects run for a player now, one per equipment impact slot with a socketed gem (the held item...

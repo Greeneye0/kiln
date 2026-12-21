@@ -93,10 +93,34 @@ public sealed record ZoneBlock : PlacedDelivery
     public float Radius { get; init; }
     /// <summary>Its shape. Since 0.2.0-dev.32.37.</summary>
     public AreaShape Shape { get; init; } = AreaShape.Circle;
-    /// <summary>A line's length in metres, from where it is put along where it faces (a wall of fire ahead of the caster). Since 0.2.0-dev.32.37.</summary>
+    /// <summary>A line's length in metres, from where it is put along where it faces (a wall of fire ahead of the caster), or with <see cref="Across"/>
+    /// from side to side, centred on where it is put. Since 0.2.0-dev.32.37.</summary>
     public float Length { get; init; }
     /// <summary>A line's width in metres. Since 0.2.0-dev.32.37.</summary>
     public float Width { get; init; } = 2;
+    /// <summary>A line runs across where it faces (its <see cref="Length"/> from side to side), centred on where it is put: a wall at the aim
+    /// (<c>At = PlaceAt.Aim</c>, <see cref="GroundAim"/>) or <see cref="Ahead"/> of the caster. False (the default): from where it is put on along
+    /// where it faces. A line's only. Since 0.2.0-dev.33.23.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Across { get; init; }
+    /// <summary>Which way it faces: where the caster aims, up or down too (<see cref="ZoneFacing.Aim"/>, the default), or that heading
+    /// alone (<see cref="ZoneFacing.Level"/>): aiming up or down tilts neither the zone, its <see cref="Ahead"/> nor its VFX. A line that
+    /// <see cref="FollowsGround"/> faces level whatever this says. Since 0.2.0-dev.33.23.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ZoneFacing Facing { get; init; } = ZoneFacing.Aim;
+    /// <summary>A line puts each stretch (each copy of its <see cref="PlacedDelivery.Vfx"/>, and whom it hits there) on the ground under it,
+    /// found once where the line is put, up to <see cref="MaxGroundOffset"/> metres above or below the line; a stretch with no ground
+    /// within that stays at the line's height. It faces <see cref="ZoneFacing.Level"/>. A stationary line's only (no
+    /// <see cref="Moves"/>, no <see cref="FollowsCaster"/>). Since 0.2.0-dev.33.23.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FollowsGround { get; init; }
+    /// <summary>With <see cref="FollowsGround"/>: how far above or below the line, in metres, the ground under a stretch is looked for
+    /// (0.5 to 32; null: <see cref="DefaultGroundOffset"/>). Since 0.2.0-dev.33.23.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public float? MaxGroundOffset { get; init; }
+    /// <summary>The metres above or below a line that follows the ground it looks for the ground, when <see cref="MaxGroundOffset"/> is not given.
+    /// Since 0.2.0-dev.33.23.</summary>
+    public const float DefaultGroundOffset = 4;  // kiln-game-value: not a game value: Kiln's own API default reach in metres for a line that follows the ground
     /// <summary>A ring's inside, in metres from its middle: who stands closer than this is not in it. Less than <see cref="Radius"/>. Since 0.2.0-dev.32.37.</summary>
     public float Inner { get; init; }
     /// <summary>Metres between copies of its <see cref="PlacedDelivery.Vfx"/>: a line shows one at the middle of each stretch this long (null: its
@@ -145,10 +169,21 @@ public enum AreaShape
 {
     /// <summary>Everyone within <see cref="ZoneBlock.Radius"/> of its middle.</summary>
     Circle,
-    /// <summary>Everyone on a line <see cref="ZoneBlock.Length"/> long and <see cref="ZoneBlock.Width"/> across, from where it is put along where it faces: a wall.</summary>
+    /// <summary>Everyone on a line <see cref="ZoneBlock.Length"/> long and <see cref="ZoneBlock.Width"/> across, from where it is put along where it faces,
+    /// or across that, centred on where it is put (<see cref="ZoneBlock.Across"/>): a wall.</summary>
     Line,
     /// <summary>Everyone within <see cref="ZoneBlock.Radius"/> of its middle and not within <see cref="ZoneBlock.Inner"/>.</summary>
     Ring,
+}
+
+/// <summary>Which way a <see cref="ZoneBlock"/> faces (<see cref="ZoneBlock.Facing"/>). Since 0.2.0-dev.33.23.</summary>
+public enum ZoneFacing
+{
+    /// <summary>Where the caster aims, up or down too: a line aimed up rises, and its VFX tilt with it (as before 0.2.0-dev.33.23).</summary>
+    Aim,
+    /// <summary>The same heading, level: aiming up or down tilts neither the zone, the way it is put <see cref="ZoneBlock.Ahead"/>, its line nor
+    /// its VFX.</summary>
+    Level,
 }
 
 /// <summary>How a <see cref="ZoneBlock"/> moves while it lasts: a step at each of its hits. Since 0.2.0-dev.32.37.</summary>
@@ -293,6 +328,11 @@ public sealed record PerkBlock : IBlock, ITweakable
     public required string Name { get; init; }
     /// <summary>The perk's description in its tooltip. Null: the stats <see cref="Modifies"/> changes when it has more than one, else none (not the starter's text).</summary>
     public string? Description { get; init; }
+    /// <summary>Texts per language, shown in its tooltip in each player's game language: <c>["fr"] = new ItemTexts { Name = "Gel profond", Description = "…" }</c>,
+    /// <c>["de"] = …</c>. Only <see cref="ItemTexts.Name"/> and <see cref="ItemTexts.Description"/> are read. A language without its own text, and a text a
+    /// language leaves out, show <see cref="Name"/> and <see cref="Description"/> (English). Keys as an item's: <c>"fr"</c>, <c>"pt-BR"</c>, <c>"*"</c>.
+    /// Since 0.2.0-dev.33.23.</summary>
+    public IReadOnlyDictionary<string, ItemTexts>? Texts { get; init; }
     /// <summary>The number the tooltip shows in front of the name: <c>"5%"</c>, <c>"12"</c>, <c>"2.5"</c>, <c>"8s"</c>. Null or empty: no number
     /// (since 0.2.0-dev.32.37; before, a single <see cref="Modifies"/> entry's or on-hit chance's number was shown, which for a mod attribute
     /// could be any number, such as "+800%"). <c>kiln lint</c> warns (KL342) about a perk that changes a stat or has a chance and no value.</summary>
@@ -330,6 +370,12 @@ public sealed record AbilityBlock : IBlock
     public required string Name { get; init; }
     /// <summary>What the ability does, as players read it. Null: none.</summary>
     public string? Description { get; init; }
+    /// <summary>Texts per language: <c>["fr"] = new ItemTexts { Name = "Boule de feu", Description = "…" }</c>, <c>["de"] = …</c>. A player's game shows them
+    /// in its language (the Keys page, the cooldown line, a refused cast), and the server's chat replies to a cast answer in the caster's
+    /// (<see cref="Players.LanguageOf"/>). Only <see cref="ItemTexts.Name"/> and <see cref="ItemTexts.Description"/> are read. A language without its own text,
+    /// and a text a language leaves out, show <see cref="Name"/> and <see cref="Description"/> (English). Keys as an item's: <c>"fr"</c>, <c>"pt-BR"</c>, <c>"*"</c>.
+    /// Since 0.2.0-dev.33.23.</summary>
+    public IReadOnlyDictionary<string, ItemTexts>? Texts { get; init; }
     /// <summary>The default key ("G", "Shift+F"); players remap it in the Kiln menu. Binding it needs the mod on the player's game. Null: no key.</summary>
     [ClientsModWhen(".")]
     public string? Key { get; init; }

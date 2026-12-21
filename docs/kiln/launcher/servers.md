@@ -14,7 +14,7 @@ run's report, and an expanded list scrolls with the page, so the numbers and the
 0.2.0-dev.32.15 and 32.16, a server with the web panel mod (Kilnwarden) gained another copy of the panel each time the overview
 updated, each older copy frozen at its old counts: the panel and **Open web panel** had the same React key. Since
 0.2.0-dev.32.17 the panel has no key and the page shows one. Real gaps come first, then the separate waiting-for-session
-count. Since Kiln 1.0 a collapsed **Not in this version** group follows for `unavailable` rows with reason
+count. Since 0.2.0-dev.33.22 a collapsed **Not in this version** group follows for `unavailable` rows with reason
 `reserved`. They stay out of the off count. **Client features (normal on a dedicated server)** groups wrong-side
 rows and, in legacy reports, known missing client-only services. Both groups leave **Verified** unchanged.
 Missing server services, unknown reasons and real symbol gaps still count as off, even when their names start
@@ -600,7 +600,10 @@ list's right-click menu have Open folder for a server on this PC.
   `<server>/kiln/backups/new-build/<stamp>-<build>/`, made by Kiln's core at the first start of a server build it has no
   verified record of, whoever started the server
   ([dedicated-servers.md](../dedicated-servers.md#a-new-game-versions-first-start-backs-up-the-world-first-020-dev3214)),
-  restored the same way (what it replaces is listed as `new-build-before-restore-<stamp>`).
+  restored the same way (what it replaces is listed as `new-build-before-restore-<stamp>`). Since 0.2.0-dev.33.23 a fifth,
+  marked "safety copy for mod content": in the same folder, made by Kiln's core before the first save of a world that was
+  loaded without things from mods it was saved with
+  ([dedicated-servers.md](../dedicated-servers.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323)), restored the same way.
 - **Reset world** (0.2.0-dev.32.37, Pawz, for modpack testing): World > World rules has a "Reset the world" card, there
   while the server is stopped too (`admin/pages/WorldResetCard.tsx` through `AdminHost.useWorldReset`,
   [admin-pages.md](admin-pages.md)). The dialog names the server, says what happens in order and asks for the server's

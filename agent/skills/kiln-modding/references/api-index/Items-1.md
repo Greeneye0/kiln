@@ -1,7 +1,7 @@
 # Items (Kiln.Items): part 1 of 3
 
-## AmmoKinds `0.2.16` — Kinds of ammunition, for `StorageFilter.Ammunition`.
-enum: Arrow, Spell
+## AmmoKinds `0.2.16` — Kinds of ammunition: the game's lists of what a weapon or tool in hand uses (an arrow, a spell, bait, a building material), for `StorageFilter.Ammunition` (Arrow and...
+enum: None `0.2.71`, Arrow, Spell, FishingBait `0.2.71`, TerrainMaterial `0.2.71`, BuildingMaterial `0.2.71`, RoofMaterial `0.2.71`, OvergrowthMaterial `0.2.71`
 
 ## ClientEquip `0.2.52` — One queued client equip (`ClientItems.Equip`).
 - `Cancel() -> bool` — Cancels the equip while it is still queued.

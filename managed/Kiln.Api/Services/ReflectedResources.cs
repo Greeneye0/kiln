@@ -170,7 +170,8 @@ public sealed class ReflectedResource
         ResourceStore.Read(_id) ?? throw new KeyNotFoundException($"{this} is not served any more");
 
     /// <summary>The value at <paramref name="path"/>, as <see cref="ReflectedResource"/> describes. Set: a checked write
-    /// that goes through <see cref="Set"/>; throws <see cref="InvalidOperationException"/> when another mod holds the field.</summary>
+    /// that goes through <see cref="Set"/>; throws <see cref="InvalidOperationException"/> when another mod holds the field.
+    /// A resource a mod registered keeps that mod's bytes: the change is logged as not made, without an exception.</summary>
     public object? this[string path]
     {
         get
@@ -181,7 +182,7 @@ public sealed class ReflectedResource
         set
         {
             var result = Set(path, value);
-            if (!result.Ok) throw new InvalidOperationException(result.Message);
+            if (!result.Ok && !result.LogOnly) throw new InvalidOperationException(result.Message);
         }
     }
 
@@ -560,6 +561,20 @@ internal static unsafe class ResourceStore
             return default;
         copy = (nuint)data;
         return new ReadOnlySpan<byte>(data, (int)length);
+    }
+
+    /// <summary>Where the bytes the game gets for the resource lie now. Only to read through a read that can't fault (ResourceCopy).</summary>
+    internal static bool TryLocate(ResourceId id, out nint address)
+    {
+        address = 0;
+        var r = Reads(ResourceDataEnd);
+        if (r == null || r->ResourceData == null) return false;
+        var k = MakeKey(id);
+        void* data = null;
+        nuint size = 0;
+        if (r->ResourceData(&k, &data, &size) != Ok || data == null) return false;
+        address = (nint)data;
+        return true;
     }
 
     /// <summary>Whether kiln.assets has texture_rgba (0.2.0-dev.29.15 and later).</summary>

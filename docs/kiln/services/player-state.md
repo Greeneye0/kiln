@@ -308,6 +308,7 @@ public sealed class MyMod : Mod
 | `PlayerGlideEvent` | `Started`, `Ended`, `Glider`, `Duration` | no: cancel `ActionGlider` |
 | `PlayerEquipmentChangedEvent` | `Slot`, `Before`, `Now`, `Equipped`. Within 4 steps | no |
 | `PlayerHotbarChangedEvent` | `Before`, `Now`, `HeldBefore`, `Held`. Within 4 steps | no |
+| `PlayerSelectingAmmoEvent` (Kiln.Items, since 0.2.0-dev.33.23) | the player's game chose an arrow, a spell or bait: `Kind`, `Item` (the client's), `ItemName`, `Carried` (the server's count of it), `Previous`. Held one step, before the game equips it ([below](#choosing-ammunition-since-020-dev3323)) | **yes** where `CanCancel`: the slot keeps `Previous` |
 
 All are posted in Pre of the step after the change, on the tick thread. A `PlayerActionEvent` handler also receives `PlayerConsumeEvent`s.
 
@@ -358,6 +359,37 @@ One scan per tick while a handler subscribes to any of these events, and none ot
 So about 1.4 us per player per step at most (lab under Wine, 16 spawned characters, no state changing), of a step that takes 16 to 40 ms. Each change adds one event object and its handlers.
 
 While a handler subscribes to `PlayerClientActionEvent`, the hold also reads `PlayerInput` and `ServerConsumedPlayerInput` of each player once per step, right before the programs, and every client action runs one step later.
+
+## Choosing ammunition (since 0.2.0-dev.33.23)
+`PlayerSelectingAmmoEvent` (Kiln.Items, server only) is the server's half of a choice of ammunition: the player's spell
+wheel, number keys, HUD list or a client mod's `play.SelectAmmo`. The game's client sends it as the client action
+`inventoryStockCycleAction` (`keen::ecs::InventoryStockCycleAction`: the version and `selectedItemId`); the game's
+consumer finds the item, maps its equipment slot type to a stock, and equips a stack of that item the player carries
+into that slot ([the game side](../../re/game-input.md#the-servers-side-of-a-choice-since-020-dev3323)).
+
+- **Read:** `Player`, `Kind` (`AmmoKinds.Arrow`, `Spell` or `FishingBait` from the game's client; `None` when the item
+  takes no list, and the game then ignores it), `Item`, `ItemName`, `Carried`, `Previous` (what the slot holds before;
+  null when not known) and `CanCancel`.
+- **What is checked, and what isn't:** `Item` is what the player's game sent. Kiln posts it as sent and checks nothing
+  about it, so don't give, take or allow anything on the strength of `Item` alone. `Carried` is the server's own count
+  of that item in the player's inventories (`Items.Read`, the inventories the game searches; null when kiln.items can't
+  read them). The game checks the item after the handlers: it equips only a stack of it the player carries (a count
+  above 0), and with none it equips nothing (its code clears that slot instead). So `Carried == 0` is a stale choice,
+  or a game that sent an item its player doesn't have. Only the item's id is read from the action (4 bytes at the field
+  the game's reflection names); an id of 0, or bytes too short to hold one, post nothing.
+- **Cancel:** while a handler listens, Kiln.Players holds this one action of every player for one step, as for
+  `PlayerClientActionEvent`, and a `Cancel()` marks it consumed: the game skips it and the slot keeps `Previous`. The
+  player's game is not told; its HUD shows the pick until the game builds its list again from the equipped item. Where
+  Kiln.Players cannot hold one action alone, the event follows `PlayerClientActionEvent` after the game ran it:
+  `CanCancel` false, `Previous` null.
+- **The server sees an item, never a place:** the order of the client's list is the client's (read it there with
+  `GameInput.Ammo`, [client game input](client-game-input.md)). After the choice: `PlayerStates.EquipmentOf(player)` and
+  `PlayerEquipmentChangedEvent` (`PlayerEquipSlot.Arrow`, `Spell`, `FishingBait`).
+- **Not covered:** a building tool's materials, which the game's client sends in another action
+  (`buildingStockCycleAction`, four materials at once).
+- **Row** `players.reflection`; subscribing throws `KilnUnavailableException` when it is off or the build's type
+  reflection does not name `selectedItemId`. An example with `Combat.OnRelease` and `Combat.OnDamageCalculated`:
+  [game input, Read the ammunition list](../modding/game-input.md#read-the-ammunition-list-and-pick-by-item-since-020-dev3323).
 
 ## Server input samples
 

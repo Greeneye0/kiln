@@ -72,6 +72,7 @@ public static unsafe partial class Attributes
     /// token with <see cref="PlayerStates.InputSessionOf"/> when selecting the collector. Expiry and death win.
     /// No work is queued. Consume a pickup only on a positive AppliedSeconds. Quarantine an Indeterminate attempt.</summary>
     /// <exception cref="InvalidOperationException">Called off the tick thread.</exception>
+    /// <seealso cref="Attributes.Get(EntityId, GameAttribute)"/>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.ShroudRestore)]
     public static ShroudTimeGain RestoreShroudTime(PlayerInputSession collector, int seconds,

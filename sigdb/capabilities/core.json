@@ -407,7 +407,7 @@
             "keen::ecs::SelectionInput@size",
             "keen::ecs::ClientPlayerInput@size"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:342"
+          "at": "native/core/src/services/client_game_input.cpp:354"
         },
         {
           "what": "a play's SELECT step (v3): the same actionbarSelection set for one sample to the slot the step names (isAbsolute 1) or its relative step (isAbsolute 0), as the game's own fill writes it; the message guard zeroes it again when the game skipped its writer for that step",
@@ -427,7 +427,7 @@
             "keen::ecs::SelectionInput@size",
             "keen::ecs::ClientPlayerInput@size"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1026"
+          "at": "native/core/src/services/client_game_input.cpp:1214"
         }
       ],
       "api": [
@@ -490,18 +490,19 @@
           "tick"
         ],
         "symbols": [
-          "GetComponent"
+          "GetComponent",
+          "content/ItemRegistryFind"
         ],
         "literals": [
-          "native/core/src/services/client_game_input.h:42 kSlotMelee=1 keen::EquipmentSlotType MeleeWeapon",
-          "native/core/src/services/client_game_input.h:34 kSlotTool=2",
-          "native/core/src/services/client_game_input.h:35 kSlotBuildTool=3",
-          "native/core/src/services/client_game_input.h:42 kSlotRanged=5 RangeWeapon",
-          "native/core/src/services/client_game_input.h:42 kFlagHasPide=bit 1, kFlagTerraformer=bit 7 keen::ItemFlag",
-          "native/core/src/services/client_game_input.h:40 kHudInGame=1 keen::HudScreenType InGame",
-          "native/core/src/services/client_game_input.h:41 kRangedAimAndCharge=2 keen::ranged_weapon::State",
-          "native/core/src/services/client_game_input.h:42 kWeaponBow=0 keen::ranged_weapon::WeaponType",
-          "native/core/src/services/client_game_input_service.cpp:140 an item name containing \"Bow\" counts as a bow"
+          "native/core/src/services/client_game_input.h:44 kSlotMelee=1 keen::EquipmentSlotType MeleeWeapon",
+          "native/core/src/services/client_game_input.h:35 kSlotTool=2",
+          "native/core/src/services/client_game_input.h:36 kSlotBuildTool=3",
+          "native/core/src/services/client_game_input.h:44 kSlotRanged=5 RangeWeapon",
+          "native/core/src/services/client_game_input.h:44 kFlagHasPide=bit 1, kFlagTerraformer=bit 7 keen::ItemFlag",
+          "native/core/src/services/client_game_input.h:42 kHudInGame=1 keen::HudScreenType InGame",
+          "native/core/src/services/client_game_input.h:43 kRangedAimAndCharge=2 keen::ranged_weapon::State",
+          "native/core/src/services/client_game_input.h:44 kWeaponBow=0 keen::ranged_weapon::WeaponType",
+          "native/core/src/services/client_game_input.cpp:947 an item name containing \"Bow\" counts as a bow"
         ]
       },
       "hooks": [
@@ -526,7 +527,7 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1034",
+          "at": "native/core/src/services/client_game_input.cpp:1230",
           "enums": [
             "keen::ecs::PlayerInputType.MainhandAction",
             "keen::ecs::PlayerInputType.MainhandAction_Tap",
@@ -562,12 +563,42 @@
           "layouts": [
             "keen::ecs::ClientPlayerInput@size"
           ]
+        },
+        {
+          "what": "ClientPlayerInput.toggleConfig: the aim inputs (RangedCombatArm, Block) are taken out of it while Kiln presses one and for the 8 samples after, so a release ends the aim",
+          "via": [
+            "client/InputObserved"
+          ],
+          "at": "native/core/src/services/client_game_input.cpp:1047",
+          "enums": [
+            "keen::InputMode.KeyboardMouse"
+          ],
+          "layouts": [
+            "keen::ecs::ClientPlayerInput.toggleConfig",
+            "keen::ecs::ClientPlayerInput.inputMode",
+            "keen::ecs::ClientPlayerInput@size"
+          ]
+        },
+        {
+          "what": "ClientPlayerInput.clientOnlyPlayerInput.inventoryStockSelection: a play's SELECT_AMMO step, for one sample",
+          "via": [
+            "client/InputObserved"
+          ],
+          "at": "native/core/src/services/client_game_input.cpp:1222",
+          "layouts": [
+            "keen::ecs::ClientPlayerInput.clientOnlyPlayerInput",
+            "keen::ecs::ClientOnlyPlayerInput.inventoryStockSelection",
+            "keen::ecs::ClientPlayerInput@size"
+          ]
         }
       ],
       "api": [
         "Kiln.GameInput",
         "Kiln.GameInputPlayer",
-        "GameInputOptions.WhileUnfocused"
+        "GameInputOptions.WhileUnfocused",
+        "kiln.client.game_input play_step KILN_GAME_STEP_SELECT_AMMO",
+        "GameInputPlayer.SelectAmmo",
+        "GameInputPlayer.StepAmmo"
       ],
       "evidence": [
         "native/core/src/services/caps.cpp:574-598",
@@ -577,7 +608,7 @@
         "native/core/src/services/client_game_input.cpp:971-1012"
       ],
       "confidence": "checked",
-      "note": "also reads keen::ecs::NetworkRangedWeapon through GetComponent with sigdb client/nrw.* offsets (read only) and kiln.items' item_info for the held kind"
+      "note": "also reads keen::ecs::NetworkRangedWeapon through GetComponent with sigdb client/nrw.* offsets (read only) and, for the held kind and the aim, kiln.items' item_info, or where that has no such item (a joined client) keen::ItemInfo.equipment.slot, flags and debugName of the client world's g38_items::ItemRegistry, by name from the build's reflection"
     },
     "client.game_input_sites": {
       "kind": "sigdb-feature",
@@ -620,7 +651,7 @@
             "client/input.play",
             "client/play.held_item"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1034",
+          "at": "native/core/src/services/client_game_input.cpp:1230",
           "enums": [
             "keen::ecs::PlayerInputType.MainhandAction",
             "keen::ecs::PlayerInputType.MainhandAction_Tap",
@@ -721,7 +752,7 @@
             "keen::ecs::ClientPlayerInputData.movementStick",
             "keen::ecs::ClientPlayerInput@size"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1017"
+          "at": "native/core/src/services/client_game_input.cpp:1205"
         }
       ],
       "api": [
@@ -1428,7 +1459,7 @@
       "evidence": [
         "native/core/abi/services/kiln_boot.h:1-12",
         "native/core/abi/services/kiln_boot.h:88",
-        "native/core/src/services/boot_service.cpp:1255"
+        "native/core/src/services/boot_service.cpp:1284"
       ],
       "confidence": "checked",
       "note": "Mod.OnBoot's definition phase: staged definitions and baked files published before the game's entry point (the game then loads them as its data)"
@@ -1634,7 +1665,7 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1034"
+          "at": "native/core/src/services/client_game_input.cpp:1230"
         }
       ],
       "api": [
@@ -1761,7 +1792,7 @@
       "evidence": [
         "native/core/abi/services/kiln_gate.h:1-12",
         "native/core/abi/services/kiln_gate.h:85",
-        "native/core/src/services/gate_service.cpp:178"
+        "native/core/src/services/gate_service.cpp:179"
       ],
       "confidence": "guess",
       "note": "the one read and write path to game data: every write goes through a service's binder (kiln.internal.gate), whose own rows carry the layouts; highest class of what binders may write (the layouts entry names one binder's for the checker; the per-binder detail is in kiln.internal.world.aitarget, kiln.internal.players.gate and the others)"
@@ -1829,7 +1860,7 @@
         "native/core/abi/services/kiln_gate_functions.h:78",
         "native/core/src/services/game_functions_service.cpp:200-258",
         "native/core/src/services/game_functions_service.cpp:565-597",
-        "native/core/src/services/game_functions_service.cpp:666"
+        "native/core/src/services/game_functions_service.cpp:667"
       ],
       "confidence": "checked",
       "note": "canonical single-hook multiplexer and SEH call gateway for cataloged game functions (schema/registry/gameFunctions.json); each function and tap checks its own sigdb symbol and capability row before resolving or subscribing"
@@ -1883,7 +1914,7 @@
       "game": false,
       "evidence": [
         "native/core/src/boot_internal.h:1-12",
-        "native/core/src/boot_internal.h:17"
+        "native/core/src/boot_internal.h:27"
       ],
       "confidence": "checked",
       "note": "this boot's bootId for Kiln.Host to stamp into state/mods.json; Kiln bookkeeping, no game access"
@@ -2151,7 +2182,7 @@
       "game": false,
       "evidence": [
         "native/core/src/tickstats_internal.h:1-16",
-        "native/core/src/tickstats_internal.h:33"
+        "native/core/src/tickstats_internal.h:46"
       ],
       "confidence": "checked",
       "note": "sections Kiln's own services add to the server world's tick-stats.jsonl line (kiln.net's net section): Kiln bookkeeping, no game access of its own"
@@ -2608,11 +2639,11 @@
       "writes": [
         {
           "what": "a client's boot generation (see kiln.boot)",
-          "at": "native/core/src/services/boot_service.cpp:1264-1269"
+          "at": "native/core/src/services/boot_service.cpp:1293-1298"
         }
       ],
       "evidence": [
-        "native/core/src/services/boot_service.cpp:1264-1272"
+        "native/core/src/services/boot_service.cpp:1293-1301"
       ],
       "confidence": "checked",
       "note": "boot mods on a game client (hosted world and client): the same publication as kiln.boot"
@@ -2626,7 +2657,7 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "native/core/src/services/boot_service.cpp:1228-1242"
+        "native/core/src/services/boot_service.cpp:1257-1271"
       ],
       "confidence": "checked",
       "note": "OnBoot reads the game's data: the .kfc and index files on disk, or the committed archive generation (reads only)"
@@ -2641,7 +2672,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/core/src/services/boot_service.cpp:377-383"
+        "native/core/src/services/boot_service.cpp:379-385"
       ],
       "confidence": "checked",
       "note": "whether a boot-author frame is open: Kiln's own phase state"
@@ -2687,7 +2718,7 @@
       },
       "evidence": [
         "native/core/src/services/caps.cpp:1107-1112",
-        "native/services/net/net.cpp:2418-2423"
+        "native/services/net/net.cpp:2429-2434"
       ],
       "confidence": "checked",
       "note": "kiln.net's Steam peer-to-peer messages: Steam API calls, no game memory"
@@ -2709,7 +2740,7 @@
         {
           "symbol": "npcdialog/DialogUpdate",
           "mode": "steer",
-          "at": "native/services/npcspeech/npcspeech.cpp:593"
+          "at": "native/services/npcspeech/npcspeech.cpp:594"
         }
       ],
       "writes": [
@@ -2884,14 +2915,14 @@
       "class": 3,
       "inputs": {
         "literals": [
-          "native/core/src/tick.cpp:823 storage.kind byte compared with 0 server, 1 prediction, 2 client (KILN_WORLD_*, kiln_api.h:77-80)"
+          "native/core/src/tick.cpp:1006 storage.kind byte compared with 0 server, 1 prediction, 2 client (KILN_WORLD_*, kiln_api.h:77-80)"
         ]
       },
       "hooks": [
         {
           "symbol": "SimStep",
           "mode": "steer",
-          "at": "native/core/src/tick.cpp:918"
+          "at": "native/core/src/tick.cpp:1101"
         }
       ],
       "writes": [
@@ -2905,15 +2936,15 @@
             "storage.kind",
             "storage.clock"
           ],
-          "at": "native/core/src/tick.cpp:618"
+          "at": "native/core/src/tick.cpp:789"
         }
       ],
       "evidence": [
-        "native/core/src/tick.cpp:897-922",
-        "native/core/src/tick.cpp:821-827",
-        "native/core/src/tick.cpp:746-780",
-        "native/core/src/tick.cpp:618",
-        "native/core/src/tick.cpp:626"
+        "native/core/src/tick.cpp:1080-1105",
+        "native/core/src/tick.cpp:1004-1010",
+        "native/core/src/tick.cpp:929-963",
+        "native/core/src/tick.cpp:789",
+        "native/core/src/tick.cpp:797"
       ],
       "confidence": "checked",
       "note": "the detour passes SimStep its own arguments and returns its result, but it inserts every Pre/Post subscriber and the Gate's writes into the step: steer (the subscribers' own writes are their rows). storage.clock is read unguarded; storage.clock_period optional"
@@ -3900,12 +3931,12 @@
             "ui/xp.textSize"
           ],
           "literals": [
-            "native/core/src/services/ui_values_internal.h:696 0x150 (text object size bounding the fields)",
+            "native/core/src/services/ui_values_internal.h:745 0x150 (text object size bounding the fields)",
             "native/core/src/services/ui_values_service.cpp:413 0x80 (frame buffer; the game's is 0x28)",
             "native/core/src/services/ui_values_service.cpp:399 0x200 (text object buffer)",
             "native/core/src/services/ui_values_service.cpp:419 8 (small-size flag)",
             "native/core/src/services/ui_native_hudline.cpp:339 +5 (rip past the draw call)",
-            "native/core/src/services/ui_values_internal.h:696 0x150 (text object size bounding the fields)"
+            "native/core/src/services/ui_values_internal.h:745 0x150 (text object size bounding the fields)"
           ],
           "at": "native/core/src/services/ui_values_service.cpp:408"
         },
@@ -4034,15 +4065,15 @@
         {
           "symbol": "ui/GameUiFrame",
           "mode": "observe",
-          "at": "native/services/ui/game.cpp:674"
+          "at": "native/services/ui/game.cpp:808"
         }
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui.json:637",
-        "native/services/ui/game.cpp:638-648",
-        "native/services/ui/game.cpp:592-593",
-        "native/services/ui/game.cpp:493-527",
-        "native/services/ui/game.cpp:672-678",
+        "native/services/ui/game.cpp:772-782",
+        "native/services/ui/game.cpp:726-727",
+        "native/services/ui/game.cpp:565-599",
+        "native/services/ui/game.cpp:806-812",
         "managed/services/Kiln.Ui/HudScreenNames.cs:46"
       ],
       "confidence": "checked",
@@ -4114,9 +4145,9 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:812 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:593 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
           "native/core/src/services/ui_values_slots.cpp:363 22 / 41 / 28 (HudScreenType numbers: chest, chest-style transfer, factory; the screens whose container is proven)",
-          "native/core/src/services/ui_values_internal.h:593 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4178,15 +4209,15 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:812 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:593 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
-          "native/core/src/services/ui_values_internal.h:593 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
         {
           "symbol": "ui/SlotAppearance",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_tints.cpp:157"
+          "at": "native/core/src/services/ui_native_tints.cpp:176"
         }
       ],
       "writes": [
@@ -4196,10 +4227,10 @@
             "ui/SlotAppearance"
           ],
           "literals": [
-            "native/core/src/services/ui_native_tints.cpp:107 0x90 (descriptor bytes copied)",
-            "native/core/src/services/ui_native_tints.cpp:95 0x48 (the descriptor's tint field)"
+            "native/core/src/services/ui_native_tints.cpp:126 0x90 (descriptor bytes copied)",
+            "native/core/src/services/ui_native_tints.cpp:114 0x48 (the descriptor's tint field)"
           ],
-          "at": "native/core/src/services/ui_native_tints.cpp:109"
+          "at": "native/core/src/services/ui_native_tints.cpp:128"
         }
       ],
       "api": [
@@ -4209,7 +4240,7 @@
         "sigdb/symbols/client.d/ui.json:813",
         "native/core/src/services/ui_native_tints.cpp:5-9",
         "native/core/src/services/ui_native_tints.cpp:45-87",
-        "native/core/src/services/ui_native_tints.cpp:140-151"
+        "native/core/src/services/ui_native_tints.cpp:159-170"
       ],
       "confidence": "checked"
     },
@@ -4229,7 +4260,7 @@
         {
           "symbol": "ui/SystemMenuEntry",
           "mode": "steer",
-          "at": "native/services/ui/game.cpp:750"
+          "at": "native/services/ui/game.cpp:884"
         }
       ],
       "writes": [
@@ -4239,14 +4270,14 @@
             "ui/SystemMenuEntry",
             "ui/SystemMenuSettings"
           ],
-          "at": "native/services/ui/game.cpp:455"
+          "at": "native/services/ui/game.cpp:527"
         }
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui.json:660",
-        "native/services/ui/game.cpp:439-464",
-        "native/services/ui/game.cpp:658",
-        "native/services/ui/game.cpp:749-752"
+        "native/services/ui/game.cpp:511-536",
+        "native/services/ui/game.cpp:792",
+        "native/services/ui/game.cpp:883-886"
       ],
       "confidence": "checked"
     },
@@ -4330,14 +4361,14 @@
             "ui/tt.palUnique"
           ],
           "literals": [
-            "native/core/src/services/ui_values_internal.h:696 0x150 (the game's text object size bounding the field offsets)",
+            "native/core/src/services/ui_values_internal.h:745 0x150 (the game's text object size bounding the field offsets)",
             "native/core/src/services/ui_values_service.cpp:306 0x200 (Kiln's buffer for the text object)",
             "native/core/src/services/ui_values_service.cpp:316 {1, 0} (UiNodeSize mode)",
             "native/core/src/services/ui_values_service.cpp:324 0x40 / bits |= 1 (colour flags)",
             "native/core/src/services/ui_values_service.cpp:330 8 (small-size flag)",
             "native/core/src/services/ui_values_tooltip.cpp:308 0x101 / 0x102 (alignment)",
             "native/core/src/services/ui_values_tooltip.cpp:164 0x100 (palette entry bound)",
-            "native/core/src/services/ui_values_internal.h:696 0x150 (the game's text object size bounding the field offsets)"
+            "native/core/src/services/ui_values_internal.h:745 0x150 (the game's text object size bounding the field offsets)"
           ],
           "at": "native/core/src/services/ui_values_service.cpp:303"
         }
@@ -4353,9 +4384,9 @@
         "native/core/src/services/ui_values_tooltip.cpp:274-312",
         "native/core/src/services/ui_values_tooltip.cpp:792-821",
         "native/core/src/services/ui_values_service.cpp:300-347",
-        "native/core/src/services/ui_values_internal.h:679-696",
+        "native/core/src/services/ui_values_internal.h:728-745",
         "native/core/src/services/ui_values_tooltip.cpp:792-821",
-        "native/core/src/services/ui_values_internal.h:679-696"
+        "native/core/src/services/ui_values_internal.h:728-745"
       ],
       "confidence": "checked"
     },
@@ -4557,8 +4588,8 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:812 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:593 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
-          "native/core/src/services/ui_values_internal.h:593 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4598,7 +4629,7 @@
         "native/core/src/services/ui_values_bars.cpp:177-193",
         "native/core/src/services/ui_values_service.cpp:811-813",
         "native/core/src/services/ui_values_bars.cpp:177-193",
-        "native/core/src/services/ui_values.cpp:623-630"
+        "native/core/src/services/ui_values.cpp:761-768"
       ],
       "confidence": "checked"
     },
@@ -4622,8 +4653,8 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:812 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:593 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
-          "native/core/src/services/ui_values_internal.h:593 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4755,8 +4786,8 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:812 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:593 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
-          "native/core/src/services/ui_values_internal.h:593 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4793,7 +4824,7 @@
         "native/core/src/services/ui_values_bars.cpp:209-217",
         "native/core/src/services/ui_values_bars.cpp:170-173",
         "native/core/src/services/ui_values_bars.cpp:209-217",
-        "native/core/src/services/ui_values.cpp:623-630"
+        "native/core/src/services/ui_values.cpp:761-768"
       ],
       "confidence": "checked"
     },
@@ -4810,8 +4841,8 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:812 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:593 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
-          "native/core/src/services/ui_values_internal.h:593 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4898,7 +4929,7 @@
         "native/core/src/services/caps.cpp:439-448",
         "native/services/world/wraps.cpp:972-978",
         "native/core/src/tick_drain.h:32-41",
-        "native/core/src/tick.cpp:946-948"
+        "native/core/src/tick.cpp:1142-1144"
       ],
       "confidence": "checked",
       "note": "the core's guarantee about the client world's jobs at its STOPPING (tick::stop_drain, through world.lifecycle's WorldDestroy detour)"
@@ -4922,7 +4953,7 @@
         "native/core/src/services/caps.cpp:439-448",
         "native/services/world/wraps.cpp:972-978",
         "native/core/src/tick_drain.h:32-41",
-        "native/core/src/tick.cpp:946-948"
+        "native/core/src/tick.cpp:1142-1144"
       ],
       "confidence": "checked",
       "note": "the core's guarantee about the prediction world's jobs at its STOPPING (tick::stop_drain, through world.lifecycle's WorldDestroy detour)"
@@ -4946,7 +4977,7 @@
         "native/core/src/services/caps.cpp:439-448",
         "native/services/world/wraps.cpp:972-978",
         "native/core/src/tick_drain.h:32-41",
-        "native/core/src/tick.cpp:946-948"
+        "native/core/src/tick.cpp:1142-1144"
       ],
       "confidence": "checked",
       "note": "the core's guarantee about the server world's jobs at its STOPPING (tick::stop_drain, through world.lifecycle's WorldDestroy detour)"

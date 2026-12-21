@@ -12,6 +12,7 @@ import {
   neighbourKey,
   nextDetailEscapeAction,
   resolveDetailRow,
+  rowStep,
   safeExternalUrl,
   toggleDetailKey,
 } from "../src/pages/mods/details";
@@ -558,6 +559,20 @@ test("neighbourKey: the row after a removed one, else the one before, else none"
   expect(neighbourKey(rows, "c")).toBe("b");
   expect(neighbourKey([{ key: "a" }], "a")).toBeNull();
   expect(neighbourKey(rows, "z")).toBeNull();
+});
+
+test("rowStep: Up/Down one row, Home/End to the ends, held at the ends, other keys none (33.23)", () => {
+  expect(rowStep("ArrowDown", 2, 10)).toBe(3);
+  expect(rowStep("ArrowUp", 2, 10)).toBe(1);
+  expect(rowStep("ArrowUp", 0, 10)).toBe(0);
+  expect(rowStep("ArrowDown", 9, 10)).toBe(9);
+  expect(rowStep("Home", 5, 10)).toBe(0);
+  expect(rowStep("End", 5, 10)).toBe(9);
+  expect(rowStep("ArrowDown", 12, 10)).toBe(9);
+  expect(rowStep("ArrowLeft", 2, 10)).toBeNull();
+  expect(rowStep("Tab", 2, 10)).toBeNull();
+  expect(rowStep("ArrowDown", 0, 0)).toBeNull();
+  expect(rowStep("ArrowDown", Number.NaN, 10)).toBeNull();
 });
 
 import mismatch from "../../schema/fixtures/libraries/state/mismatch.json";

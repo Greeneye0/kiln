@@ -226,6 +226,7 @@ internal static partial class Compiler
     private static BlockHandle DefineStatus(BlockContext ctx, Lowered low, string name, StatusBlock s)
     {
         if (string.IsNullOrWhiteSpace(s.Name)) throw new BlockError(ctx.Block, "name", "a status needs a name players can read");
+        BlockTexts.Check(ctx, s.Texts, s.Description, "a status");
         if (s.While == null && s.Seconds <= 0) throw new BlockError(ctx.Block, "seconds", $"{s.Seconds} must be more than 0");
         // 0.2.0-dev.30.6 refused it only with onTick (the status program's wait); without, nothing reads it
         if (s.TickEvery <= 0 && s.OnTick is { Count: > 0 }) throw new BlockError(ctx.Block, "tickEvery", $"{s.TickEvery} must be more than 0");
@@ -263,7 +264,8 @@ internal static partial class Compiler
         // is 0). The game's own debuffs for players have none and its debuffs for enemies are white; the frost slow and the timer have none,
         // so without this a debuff was on the creature and not on its bar.
         if (s.Kind == StatusKind.Debuff) fields["color"] = DebuffColor;
-        low.Clone("buffs", guid, game, StatusLook.Of(s).Starter, fields, s.Name, s.Description);
+        // its texts per language (since 0.2.0-dev.33.23): kiln.content shows each player's language, and Name / Description in the others
+        low.Clone("buffs", guid, game, StatusLook.Of(s).Starter, fields, s.Name, s.Description, texts: BlockTexts.ForClone(s.Texts));
         if (s.While is { } state) PlayerTriggers.DefineWhile(ctx, low, key, guid, state);
         return new BlockHandle<StatusBlock>(ctx.Mod.Id, name, guid, game, s);
     }
@@ -288,12 +290,15 @@ internal static partial class Compiler
     private static BlockHandle DefineSpell(BlockContext ctx, Lowered low, string name, SpellBlock s)
     {
         if (string.IsNullOrWhiteSpace(s.Name)) throw new BlockError(ctx.Block, "name", "a spell needs a name players can read");
+        BlockTexts.Check(ctx, s.Texts, s.Description, "a spell");
+        if (s.Eternal is { } twinTexts) BlockTexts.Check(ctx, twinTexts.Texts, twinTexts.Description ?? s.Description, "an eternal spell", "eternal.texts");
         if (s.Like is { } likeName && string.IsNullOrWhiteSpace(likeName)) throw new BlockError(ctx.Block, "like", "name the game spell it starts from");
         if (s.Cast == null) throw new BlockError(ctx.Block, "cast", "a spell needs a cast");
         if (s.Delivery == null) throw new BlockError(ctx.Block, "delivery", "a spell needs a delivery (\"game\" keeps the delivery of the game spell it is like)");
         var keeps = s.Delivery is GameDelivery;
         if (keeps && s.Like == null) throw new BlockError(ctx.Block, "delivery", "the game's own delivery is the delivery of the game spell this one is like: give it like");
         if (!keeps && s.Damage != null) throw new BlockError(ctx.Block, "damage", "a spell with a delivery of Kiln's says its damage in the delivery's effects: damage is for a spell that keeps its game spell's delivery");
+        MaxHealthShares.Refuse(ctx, s.Damage, "damage");
         var cast = s.Cast;
         if (cast.ManaCost < 0) throw new BlockError(ctx.Block, "cast.manaCost", $"{cast.ManaCost} is less than 0");
         if (cast.StaminaCost < 0) throw new BlockError(ctx.Block, "cast.staminaCost", $"{cast.StaminaCost} is less than 0");
@@ -366,7 +371,7 @@ internal static partial class Compiler
         {
             // no description: none, not the starter's (the Fireball's): an empty one tells kiln.content to clear it
             Guid = itemGuid, Name = game, BaseOn = starter, DisplayName = s.Name, Description = s.Description ?? "",
-            Fields = fields, Refs = refs, Perks = perks,
+            Fields = fields, Refs = refs, Perks = perks, Texts = BlockTexts.ForItem(s.Texts),
         });
 
         // what the game reads from configs, and the tooltip rows (uiValues show what these configs say; they are tooltip-only)
@@ -502,7 +507,11 @@ internal static partial class Compiler
         // a spell that keeps its game spell's cast or delivery: the twin takes them from the game's eternal of that kind
         if (e.Like == null && (sequence == null || delivery == null))
             throw new BlockError(ctx.Block, "eternal.like", $"this spell keeps {(delivery == null ? "its game spell's delivery" : "its game spell's cast")}: name the game's eternal of that kind (an Ammo_..._Eternal item), whose cast and delivery the twin keeps");
-        if (e.Damage is { } ed) CheckEternalDamage(ctx, ed);
+        if (e.Damage is { } ed)
+        {
+            CheckEternalDamage(ctx, ed);
+            MaxHealthShares.Refuse(ctx, ed.Kinds, "eternal.damage");
+        }
         var mod = ctx.Mod.Id;
         var eKey = key + "-eternal";
         var eName = name + "-eternal";
@@ -611,7 +620,7 @@ internal static partial class Compiler
         low.Item(new ItemDefinition
         {
             Guid = guid, Name = game, BaseOn = e.Like ?? EternalSpell.DefaultStarter, DisplayName = e.Name ?? "Eternal " + s.Name,
-            Description = e.Description ?? s.Description ?? "", Fields = fields, Refs = refs, Perks = perks,
+            Description = e.Description ?? s.Description ?? "", Fields = fields, Refs = refs, Perks = perks, Texts = EternalTexts(e, s),
         });
         var plainRules = low.Json["itemRules"]?.DeepClone();
         low.ItemRules(game, rules);
@@ -623,6 +632,20 @@ internal static partial class Compiler
         ModBonuses(ctx, low, guid, modBonus);
         if (EternalRecipeOf(ctx, s, e, mod, name) is { } recipe) LowerRecipe(ctx, low, eKey, game + ".recipe", game, recipe, "eternal.recipe", null, false, recipe.Sheltered);
         return new SpellItem(guid, game, $"{mod}:{eName}".ToLowerInvariant(), e.Name ?? "Eternal " + s.Name);
+    }
+
+    /// <summary>An eternal twin's texts per language (<see cref="EternalSpell.Texts"/>): its own; with no <see cref="EternalSpell.Description"/> of its own (it
+    /// shows the spell's), a language without its own description shows the spell's in that language. A name is never taken from the spell's texts:
+    /// "Eternal " and a name is English, so a language without its own eternal name shows the English one.</summary>
+    internal static IReadOnlyDictionary<string, ItemTexts>? EternalTexts(EternalSpell e, SpellBlock s)
+    {
+        var own = BlockTexts.ForItem(e.Texts);
+        if (e.Description != null || BlockTexts.ForItem(s.Texts) is not { } spell) return own;
+        var texts = new Dictionary<string, ItemTexts>(own ?? new Dictionary<string, ItemTexts>(), StringComparer.OrdinalIgnoreCase);
+        foreach (var (language, t) in spell)
+            if (t.Description is { } description)
+                texts[language] = texts.TryGetValue(language, out var mine) ? mine with { Description = mine.Description ?? description } : new ItemTexts { Description = description };
+        return texts.Count > 0 ? texts.OrderBy(x => x.Key, StringComparer.Ordinal).ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal) : null;
     }
 
     /// <summary>The game's channel spell a held cast's item starts from: channelled (config 0xd2a76272), with the channel's sequence and its tags.</summary>
@@ -918,7 +941,9 @@ internal sealed class Lowered(ModBlocks mod)
         foreach (var (k, v) in d.Fields ?? new Dictionary<string, object>()) fields[k] = v switch { double x => JsonValue.Create(x), int i => JsonValue.Create(i), _ => JsonValue.Create(v.ToString()) };
         var refs = new JsonObject();
         foreach (var (k, v) in d.Refs ?? new Dictionary<string, string>()) refs[k] = v;
-        Arr("items").Add(new JsonObject { ["guid"] = d.Guid.ToString(), ["name"] = d.Name, ["base"] = d.BaseOn, ["displayName"] = d.DisplayName, ["description"] = d.Description, ["fields"] = fields, ["refs"] = refs });
+        var item = new JsonObject { ["guid"] = d.Guid.ToString(), ["name"] = d.Name, ["base"] = d.BaseOn, ["displayName"] = d.DisplayName, ["description"] = d.Description, ["fields"] = fields, ["refs"] = refs };
+        if (d.Texts is { Count: > 0 } texts) item["texts"] = BlockTexts.Languages(texts);
+        Arr("items").Add(item);
     }
 
     public void Recipe(RecipeDefinition d)

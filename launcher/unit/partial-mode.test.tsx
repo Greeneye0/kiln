@@ -373,7 +373,7 @@ test("Play keeps its existing pending headline and off list when no row is wrong
   expect(html.match(/<details/g)).toHaveLength(1);
 });
 
-// 1.0 (owner: "Show unimplemented features separately"): Kiln reports a feature this version does not build as
+// 0.2.0-dev.33.22 (owner: "Show unimplemented features separately"): Kiln reports a feature this version does not build as
 // unavailable with reason `reserved` (code 13). It is listed under "Not in this version", never counted as off or as a
 // hold, and never certifies anything: only an exact `unavailable` + `reserved` row of a paired report goes there.
 const reservedBoot = reserved.boot as BootJson;

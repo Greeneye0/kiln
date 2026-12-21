@@ -30,6 +30,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -I"$here/platform" -I"$here/.." \
 # KR-KZRX: the production hk_GetProcAddress (the game's I/O ring lookups are not found, so Windows 11 reads Kiln's container
 # through the ReadFile + IOCP queue Kiln answers), and install_content_hooks puts it in the game's GetProcAddress import slot.
 sed -n '/^FARPROC WINAPI hk_GetProcAddress(/,/^}/p' "$here/../hooks.cpp" > "$out/ioring_gate.inc"
+sed -n '/^bool ring_here(/,/^}/p' "$here/../assets.cpp" > "$out/ring_here.inc"
 [ -s "$out/ioring_gate.inc" ] || { echo "FAIL ioring.hook: hooks.cpp has no hk_GetProcAddress"; exit 1; }
 grep -qF 'patch_iat("KERNEL32.dll", "GetProcAddress", reinterpret_cast<void*>(&hk_GetProcAddress))' "$here/../hooks.cpp" ||
   { echo "FAIL ioring.install: install_content_hooks does not patch the game's GetProcAddress import"; exit 1; }

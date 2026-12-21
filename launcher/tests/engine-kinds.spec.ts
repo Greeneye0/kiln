@@ -78,7 +78,7 @@ test("ShroudForge settings edit a value through the SchemaForm; kinds without se
   // Shroudtopia: values from shroudtopia.json
   await openRowMenu(page, "Fly Mode", "shroudtopia");
   await page.getByRole("menuitem", { name: "Settings" }).click();
-  const st = page.getByRole("dialog", { name: "Fly Mode settings" });
+  const st = page.getByRole("dialog", { name: "Fly Mode (Shroudtopia · fly-mode) settings" });
   await expect(st).toContainText("shroudtopia.json");
   await expect(st.getByRole("switch", { name: "active" })).toBeChecked();
   await st.getByRole("button", { name: "Done" }).click();
@@ -163,7 +163,7 @@ test("the Settings window opens shroudtopia.json once it exists, and ShroudForge
   const shown = () => page.evaluate(() => (window as unknown as OpenMock).__kilnMock.openedPaths());
   await openRowMenu(page, "Fly Mode", "shroudtopia");
   await page.getByRole("menuitem", { name: "Settings" }).click();
-  const st = page.getByRole("dialog", { name: "Fly Mode settings" });
+  const st = page.getByRole("dialog", { name: "Fly Mode (Shroudtopia · fly-mode) settings" });
   await expect(st).toContainText("shroudtopia.json doesn't exist yet");
   await expect(st.getByRole("button", { name: "Open shroudtopia.json" })).toHaveCount(0);
   await expect(st.getByRole("button", { name: "Show in folder" })).toHaveCount(0);
@@ -244,7 +244,7 @@ test("archive guidance gives the way back that works, and the writer's reason wh
   await expect(notice).toContainText(`On the last start without EML mods: ${reason}`);
   await expect(notice).toContainText("Other loaders' data is kept");
   await expect(notice).not.toContainText("checks ownership and");
-  await expect(page.locator('[data-engine="eml"]')).toContainText("cannot prove it is its own EML output");
+  await expect(page.locator('.k-list-item[data-engine="eml"]')).toContainText("cannot prove it is its own EML output");
 });
 
 test("archive guidance names a backup of an earlier game build instead of unproven data", async ({ page }) => {
@@ -404,11 +404,11 @@ test("external host recognition is not a runtime claim and preserves ShroudForge
   });
   await desktop(page, "/logs");
   await page.getByRole("tab", { name: "Engines" }).click();
-  const xhl = page.locator('[data-engine="xhl"]');
+  const xhl = page.locator('.k-list-item[data-engine="xhl"]');
   await expect(xhl).toContainText("Host recognized (not verified)");
   await expect(xhl).toContainText("Only XHL-Core loads these companions");
   await expect(xhl).not.toContainText("Not run yet");
-  const sf = page.locator('[data-engine="shroudforge"]');
+  const sf = page.locator('.k-list-item[data-engine="shroudforge"]');
   await expect(sf).toContainText("Runtime report available");
   await expect(sf).toContainText("flight-fixture");
   await expect(sf).toContainText("Memory write confirmed; not proof of the gameplay effect.");
@@ -423,8 +423,8 @@ test("engine state parse errors and backup failures remain visible", async ({ pa
   });
   await desktop(page, "/logs");
   await page.getByRole("tab", { name: "Engines" }).click();
-  await expect(page.locator('[data-engine="set"]')).toContainText("Unreadable");
-  await expect(page.locator('[data-engine="set"]')).toContainText("invalid state JSON");
+  await expect(page.locator('.k-list-item[data-engine="set"]')).toContainText("Unreadable");
+  await expect(page.locator('.k-list-item[data-engine="set"]')).toContainText("invalid state JSON");
   await expect(page.getByText("The game data backup is not readable")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole("button", { name: "Restore vanilla game data" })).toHaveCount(0);
 });
@@ -591,7 +591,7 @@ test("an XHL companion switched on says it needs XHL-Core, with kiln-manage's ho
   await expect(page.locator(".k-hero .k-hero-say")).toHaveText("13 mods on, 14 off. More Hotbars, Night Sky and 1 more will not run in this game.");
   // engine_status's xhl row: kiln-manage's own sentence when no host is on the game's proxy/chain paths
   await desktop(page, "/mods/engines");
-  await expect(page.locator('[data-engine="xhl"]')).toContainText("no recognized host was found on this game's active proxy/chain paths");
+  await expect(page.locator('.k-list-item[data-engine="xhl"]')).toContainText("no recognized host was found on this game's active proxy/chain paths");
   // with a companion in the active profile, Logs > Engines shows the host check, never a run state
   await page.goto("/#/logs");
   await page.getByRole("tab", { name: "Engines" }).click();

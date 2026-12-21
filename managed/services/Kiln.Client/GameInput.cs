@@ -4,7 +4,8 @@
 // 0.2.0-dev.31.30 (mod API 0.2.28). The public surface is the one settled for the Combat And Attack Tweaks author (the
 // preview SDK 0.2.0-dev.31.30-preview.1): GameAction, GameInputHandler, GameInputSample and GameInput, member for member.
 // Since 0.2.0-dev.33.18 (v3, kiln#351): GameInputOptions (subscriptions and plays that also run unfocused), GameInputPlayer
-// (presses, holds, releases, a direction and the action bar's slot from a mod's own code) and GameInputResult.
+// (presses, holds, releases, a direction and the action bar's slot from a mod's own code) and GameInputResult. Since
+// 0.2.0-dev.33.22 (kiln#359): GameInputPlayer.SelectAmmo and StepAmmo (the staff's spell, the bow's arrow).
 using System.Collections.Concurrent;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -23,8 +24,13 @@ public enum GameAction
     /// <c>RangedCombatShoot</c> (with its tap); a long hold makes the game add <c>MainhandAction_Hold</c>, its heavy
     /// attack, which a press for one sample does not.</summary>
     PrimaryAttack,
-    /// <summary>Heavy attack / aim (right mouse by default, as the game maps it): the game's <c>RangedCombatArm</c>, the
-    /// aim of bows and staffs.</summary>
+    /// <summary>Aim, as the right mouse button does by default with a bow, a staff or a wand in hand.</summary>
+    /// <remarks>With keyboard and mouse and one of those in hand it is the game's <c>Block</c>, the input that aims them
+    /// there (<see cref="GameInputSample.IsHeld"/> also reads the game's other aim key, <c>RangedCombatArm</c>, and
+    /// <see cref="Block"/> reads as held too while <c>Block</c> is down). With a controller, or with anything else in hand, it
+    /// is <c>RangedCombatArm</c>. While Kiln presses it, and as it lets go, the input is as held even when the player set it
+    /// to toggle (a press of <see cref="Block"/> too), so a release always ends the aim. Before Kiln 0.2.0-dev.33.22 it was
+    /// <c>RangedCombatArm</c> everywhere, which with a wand in hand draws the ranged slot's bow or staff.</remarks>
     SecondaryAttack,
     /// <summary>Block (the game's <c>Block</c>).</summary>
     Block,
@@ -102,7 +108,7 @@ public enum GameInputRefusal
     Skipped = 2,
     /// <summary>The game did not get what the step asked for: the record changed under it before the game's input message
     /// sent it, or another <see cref="GameInputPlayer"/> kept the action down at that sample (two players of one action are
-    /// two keys bound to it: down wins over the other's release) or selected another slot at it.</summary>
+    /// two keys bound to it: down wins over the other's release) or selected another slot (or spell) at it.</summary>
     Changed = 3,
     /// <summary>No local player in a live client world, or it changed (a respawn as a new entity).</summary>
     NoPlayer = 4,
@@ -111,7 +117,8 @@ public enum GameInputRefusal
     /// <summary>The player was disposed (or finalized: dropped without disposing it), or its mod unloaded, first.</summary>
     Ended = 6,
     /// <summary>Not on this game build: the action's names (<see cref="GameAction.Special"/>), the movement stick (row
-    /// <c>client.game_input_stick</c>) or the action bar's selection input (row <c>client.actionbar_hold</c>).</summary>
+    /// <c>client.game_input_stick</c>), the action bar's selection input (row <c>client.actionbar_hold</c>) or the input of
+    /// <see cref="GameInputPlayer.SelectAmmo"/>.</summary>
     Unsupported = 7,
     /// <summary>A hold keeps it from the game: Kiln.ToolInput (another mod's tool mode) releases that action or holds the
     /// action bar now.</summary>
@@ -123,6 +130,10 @@ public enum GameInputRefusal
     NotDown = 10,
     /// <summary>The game's input record could not be read or written.</summary>
     Fault = 11,
+    /// <summary><c>play.SelectAmmoItem(ItemId)</c> (Kiln.Ui's <c>GameInputAmmo</c>) of an item that is not in the list the game
+    /// shows for the item in hand now (<c>GameInput.Ammo</c>), or no list has been read yet. Nothing was sent. Since Kiln
+    /// 0.2.0-dev.33.23 (mod API 0.2.71).</summary>
+    NotListed = 12,
 }
 
 /// <summary>Called for each input sample of the local player (<see cref="GameInput.OnSample"/>), on the game's main
@@ -149,7 +160,9 @@ public unsafe ref struct GameInputSample
     /// its fishing rods, instruments and camera in that slot too, so they read Tool as well); a BuildTool item that digs
     /// (the game's HasPIDE and IsTerraformer flags: pickaxes) is Tool too, since Kiln 0.2.0-dev.31.34; a RangeWeapon is Bow
     /// when the game's ranged weapon state holds it as a bow (or, before the game has it there, when its name says Bow).
-    /// The Construction Hammer, blueprints, water containers, staffs, wands, spells and everything else are null.</remarks>
+    /// The Construction Hammer, blueprints, water containers, staffs, wands, spells and everything else are null. On a
+    /// server this game joined, the catalog is empty and it was always null before Kiln 0.2.0-dev.33.22; since then the
+    /// game's own item registry answers there.</remarks>
     public ActionKind? HeldKind =>
         _sample != null && _sample->HeldKind is >= (int)ActionKind.Melee and <= (int)ActionKind.Tool ? (ActionKind)_sample->HeldKind : null;
 
@@ -264,6 +277,27 @@ public static unsafe class GameInput
     /// <c>client.game_input</c> off). A read is a use of game input, as <see cref="IsHeld"/> is: the first use installs its
     /// hooks. Any thread; never throws.</remarks>
     public static ItemId? HeldItem => TryLast(out var s) && s.HeldItem != 0 ? new ItemId(s.HeldItem) : null;
+
+    /// <summary>The local player's selected action bar (hotbar) slot, or null when Kiln has no read of it. Since Kiln
+    /// 0.2.0-dev.33.23 (mod API 0.2.71).</summary>
+    /// <remarks>The game's own selection (<c>keen::ecs::SlotSelection.actionbarSlotSelection.index</c>): 0..15, slot
+    /// <c>index % 8</c> of bar <c>index / 8</c>, the number a server reads as
+    /// <c>PlayerStates.EquipmentOf(player).HotbarIndex</c>. It is what <see cref="GameInputPlayer.SelectSlot"/> and
+    /// <see cref="GameInputPlayer.StepSlot"/> change, and the slot keys and the wheel: read it after their answer. kiln-tools'
+    /// held-item observer reads it at each client world step (the read it already takes for the item in hand), fresh
+    /// within one step. Null on a dedicated server, before the local player is in a world, in a new world's first step,
+    /// on a client build kiln-tools' presentation is not qualified for (the current client is; older builds may not be),
+    /// and on a Kiln before 0.2.0-dev.33.23. Any thread; never throws.</remarks>
+    public static int? HotbarSlot
+    {
+        get
+        {
+            var t = ToolsHotbarNative.Members;
+            if (t == null) return null;
+            var slot = uint.MaxValue;
+            return t->HotbarSlot(&slot) == GameInputNative.Ok && slot < ToolsHotbarNative.Slots ? (int)slot : null;
+        }
+    }
 
     /// <summary>Calls <paramref name="handler"/> for each local input sample until the returned handle is disposed.</summary>
     /// <remarks>On the game's main thread, only while the gates are open (see the class remarks). Handlers run in the
@@ -888,7 +922,9 @@ public sealed unsafe class GameInputPlayer : IDisposable
     /// <summary>Presses <paramref name="action"/>: down for <paramref name="samples"/> samples, then up at the next one,
     /// as a real key pressed that long.</summary>
     /// <remarks>A press of one sample is a tap (a light attack for <see cref="GameAction.PrimaryAttack"/>); one held longer
-    /// than the game's hold time adds the hold input (its heavy attack). The answer comes at the up sample.</remarks>
+    /// than the game's hold time adds the hold input (its heavy attack). The answer comes at the up sample. Read back whether
+    /// this player still keeps it down with <see cref="IsHeld"/>, and the game's state with <see cref="GameInput.IsHeld"/>
+    /// and <see cref="GameInput.WasPressed"/> (every key and player together).</remarks>
     /// <param name="action">The action.</param>
     /// <param name="samples">Samples it stays down: 1 to 36000 (about 10 minutes).</param>
     /// <returns>The step's answer: <see cref="GameInputResult.Ok"/> when every sample was written and the game sent it.</returns>
@@ -920,9 +956,11 @@ public sealed unsafe class GameInputPlayer : IDisposable
     /// <summary>Holds <paramref name="action"/> down from the next sample until <see cref="Release"/> (of this player) lets
     /// it go.</summary>
     /// <remarks>The game adds the action's hold input once it has been down longer than its hold time (a heavy attack, a
-    /// held interaction, a charged special). The answer comes when the hold ends: <see cref="GameInputResult.Ok"/> when a
+    /// held interaction, a charged special). A staff casts when <see cref="GameAction.PrimaryAttack"/> is still down at the end
+    /// of its charge: while <see cref="GameAction.SecondaryAttack"/> is held to aim, hold it too for the staff's charge time; a
+    /// press of a few samples ends before that and casts nothing. The answer comes when the hold ends: <see cref="GameInputResult.Ok"/> when a
     /// <see cref="Release"/> ended it, else refused with what ended it (a closed gate, the end of the world, the player
-    /// disposed: the action goes up at once).</remarks>
+    /// disposed: the action goes up at once). <see cref="IsHeld"/> reads whether it is still down.</remarks>
     /// <param name="action">The action.</param>
     /// <returns>The hold's answer, when it ends.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="action"/> is not a <see cref="GameAction"/>.</exception>
@@ -956,11 +994,42 @@ public sealed unsafe class GameInputPlayer : IDisposable
     /// <exception cref="InvalidOperationException">16 unfinished steps already.</exception>
     public Task<GameInputResult> Release(GameAction action) => Queue(Step(GameInputNative.StepRelease, action, 0, null));
 
+    /// <summary>Whether this player keeps <paramref name="action"/> down: a <see cref="Press(GameAction, int)"/> not yet up
+    /// or a <see cref="Hold(GameAction)"/> not yet released, as of the last sample. Since Kiln 0.2.0-dev.33.23 (mod API
+    /// 0.2.71).</summary>
+    /// <remarks>This player's own steps only, from what kiln.client.game_input writes for it: a step goes down at its first
+    /// sample (false while it waits its turn) and up at its up sample, a release or a closed gate. The keys and other
+    /// players are not counted; the game's own state of every key and player together is <see cref="GameInput.IsHeld"/>.
+    /// False for a value outside <see cref="GameAction"/>, after <see cref="Dispose"/>, where the row
+    /// <c>client.game_input</c> is off and on a Kiln before 0.2.0-dev.33.23. Any thread; never throws.</remarks>
+    /// <param name="action">The action.</param>
+    public bool IsHeld(GameAction action)
+    {
+        var bit = GameInputNative.Bit(action);
+        if (bit == 0 || Core.Ended) return false;
+        var t = GameInputNative.Members;
+        var native = Volatile.Read(ref Core.Native);
+        if (!GameInputNative.HasPlayHeld(t) || native == 0) return false;
+        uint down = 0;
+        try
+        {
+            // NOT_FOUND after an End racing this read: down stays 0
+            return t->PlayHeld(native, &down) == GameInputNative.Ok && (down & bit) != 0;
+        }
+        finally
+        {
+            GC.KeepAlive(this);
+        }
+    }
+
     /// <summary>Selects the action bar's (hotbar's) slot <paramref name="slot"/> (0: the first), as a slot key does.</summary>
     /// <remarks>Kiln writes the game's own selection input for one sample
     /// (<c>keen::ecs::ClientPlayerInput.clientOnlyPlayerInput.actionbarSelection</c>, an absolute slot), and the game turns
     /// it into the slot change it sends; it clamps the slot inside the bar. A build without the action bar's checks (row
-    /// <c>client.actionbar_hold</c> off) answers <see cref="GameInputRefusal.Unsupported"/>.</remarks>
+    /// <c>client.actionbar_hold</c> off) answers <see cref="GameInputRefusal.Unsupported"/>. Read the slot back with
+    /// <see cref="GameInput.HotbarSlot"/> (since 0.2.0-dev.33.23) and what is in hand with <see cref="GameInput.HeldItem"/>;
+    /// on a server, <c>PlayerStates.EquipmentOf(player).HotbarIndex</c> and <c>PlayerHotbarChangedEvent</c> give the
+    /// slot.</remarks>
     /// <param name="slot">The slot: 0 to 127.</param>
     /// <returns>The step's answer.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="slot"/> is outside 0..127.</exception>
@@ -988,6 +1057,53 @@ public sealed unsafe class GameInputPlayer : IDisposable
         {
             Size = (uint)sizeof(GameInputNative.Step),
             Kind = GameInputNative.StepSelect,
+            Flags = GameInputNative.StepRelative,
+            Slot = step,
+        });
+    }
+
+    /// <summary>Chooses the spell of the staff in hand, as the game's own selection keys and its spell wheel do while
+    /// aiming: <paramref name="index"/> is its place in the list the game shows (0: the first). With a bow in hand it is the
+    /// arrow, with a fishing rod the bait, with a building item the material. Since Kiln 0.2.0-dev.33.22 (mod API
+    /// 0.2.70).</summary>
+    /// <remarks>Kiln writes the game's own selection input for one sample
+    /// (<c>keen::ecs::ClientPlayerInput.clientOnlyPlayerInput.inventoryStockSelection</c>, an absolute place), and the game
+    /// sends the item it finds there. The list is the game's: what the player carries for the item in hand, in the order the
+    /// player sorts it by, so a spell's place can change. The answer says the game got the input, not that the choice
+    /// changed: the game ignores a place past the list's end, or an item in hand that has no such list. A build without the
+    /// input answers <see cref="GameInputRefusal.Unsupported"/>. Read the list back with <c>play.Ammo</c> or
+    /// <c>GameInput.Ammo</c> (Kiln.Ui, since 0.2.0-dev.33.23): its entry <c>[index]</c> is the row this picks, and its
+    /// <c>Selected</c> the row the game marks chosen. <c>play.SelectAmmoItem(ItemId)</c> picks by item.</remarks>
+    /// <param name="index">The place in the list: 0 to 127.</param>
+    /// <returns>The step's answer.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is outside 0..127.</exception>
+    /// <exception cref="ObjectDisposedException">The player is disposed.</exception>
+    /// <exception cref="InvalidOperationException">16 unfinished steps already.</exception>
+    public Task<GameInputResult> SelectAmmo(int index)
+    {
+        if (index is < 0 or > 127) throw new ArgumentOutOfRangeException(nameof(index), index, "an index is 0..127");
+        return Queue(new GameInputNative.Step { Size = (uint)sizeof(GameInputNative.Step), Kind = GameInputNative.StepSelectAmmo, Slot = index });
+    }
+
+    /// <summary>Moves the choice of <see cref="SelectAmmo"/> by <paramref name="step"/> (+1 the next spell, arrow, bait or
+    /// material, -1 the previous), as the game's next and previous keys do. Since Kiln 0.2.0-dev.33.22 (mod API
+    /// 0.2.70).</summary>
+    /// <remarks>The game's own relative selection input for one sample; the game wraps it in the list. It takes one for a
+    /// spell or an arrow only while the weapon is raised: hold <see cref="GameAction.SecondaryAttack"/> first
+    /// (<see cref="SelectAmmo"/> needs no aim). Otherwise as <see cref="SelectAmmo"/>; the choice reads back the same way
+    /// (<c>play.Ammo.Selected</c>).</remarks>
+    /// <param name="step">The step: -128 to 127, not 0.</param>
+    /// <returns>The step's answer.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="step"/> is 0 or outside -128..127.</exception>
+    /// <exception cref="ObjectDisposedException">The player is disposed.</exception>
+    /// <exception cref="InvalidOperationException">16 unfinished steps already.</exception>
+    public Task<GameInputResult> StepAmmo(int step)
+    {
+        if (step is 0 or < -128 or > 127) throw new ArgumentOutOfRangeException(nameof(step), step, "a step is -128..127, not 0");
+        return Queue(new GameInputNative.Step
+        {
+            Size = (uint)sizeof(GameInputNative.Step),
+            Kind = GameInputNative.StepSelectAmmo,
             Flags = GameInputNative.StepRelative,
             Slot = step,
         });
@@ -1066,6 +1182,8 @@ public sealed unsafe class GameInputPlayer : IDisposable
         {
             GameInputNative.Ok => Task.FromResult(new GameInputResult(now)),
             GameInputNative.NotFound => Task.FromResult(GameInputResult.Ending),  // ended: disposed, or the mod unloads
+            // its arguments were checked before it was queued: a kiln-core older than the step does not know its kind
+            GameInputNative.InvalidArgument when step.Kind == GameInputNative.StepSelectAmmo => Task.FromResult(GameInputResult.Unknown),
             GameInputNative.BufferTooSmall => throw new InvalidOperationException(
                 $"GameInputPlayer: {GameInputNative.MaxSteps} unfinished steps already"),
             GameInputNative.Unavailable => throw new InvalidOperationException(
@@ -1080,6 +1198,8 @@ public sealed unsafe class GameInputPlayer : IDisposable
 public sealed record GameInputResult : IKilnResult
 {
     internal static readonly GameInputResult Ending = new(GameInputRefusal.Ended, GameInputGate.Open);
+    internal static readonly GameInputResult Unknown = new(GameInputRefusal.Unsupported, GameInputGate.Open);
+    internal static readonly GameInputResult NotListed = new(GameInputRefusal.NotListed, GameInputGate.Open);
 
     internal GameInputResult(in GameInputNative.Result r)
     {
@@ -1137,26 +1257,68 @@ public sealed record GameInputResult : IKilnResult
         GameInputRefusal.Blocked => "a hold (Kiln.ToolInput) keeps it from the game",
         GameInputRefusal.Down => "this player holds the action down already",
         GameInputRefusal.NotDown => "this player does not hold the action down",
+        GameInputRefusal.NotListed => "the item is not in the list the game shows for the item in hand",
         _ => "the game's input record could not be read or written",
     };
 }
 
-/// <summary>kiln.client.game_input v3 (native/core/abi/services/kiln_client_game_input.h; v1 since 0.2.0-dev.31.30, v2's hold
-/// since 0.2.0-dev.32.16, v3's subscribe2, play and play_step since 0.2.0-dev.33.18). Byte-exact with the header: Kiln.Api.Tests' GameInputTests check every size and offset.</summary>
+/// <summary>The one member of kiln.tools (native/core/abi/services/kiln_tools.h; kiln-tools' service) that Kiln.Client
+/// reads: hotbar_slot, since 0.2.0-dev.33.23. Byte-exact with the header up to it: Kiln.Api.Tests' GameInputTests check
+/// it.</summary>
+internal static unsafe class ToolsHotbarNative
+{
+    public const string Service = "kiln.tools";
+    public const int HotbarSlotOffset = 64;  // a table before 0.2.0-dev.33.23 ends here. kiln-game-value: not a game value: Kiln's own C ABI (kiln_tools.h)
+    public const uint Slots = 16;            // actionbarSlotSelection.index: 0..15 (docs/re/player-state.md, the bound kiln-tools checks)
+
+    /// <summary>KilnToolsApi up to hotbar_slot (72 bytes); the members before it are not read here.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Table
+    {
+        public ServiceHeader Header;
+        public nint Status, RegisterAction, UnregisterAction, DefineFamily, RemoveFamily, MaterialSnapshot, PresentationStatus;
+        public delegate* unmanaged[Cdecl]<uint*, int> HotbarSlot;  // since 0.2.0-dev.33.23: read only when the header covers it
+    }
+
+    private sealed record Found(IKilnBackend Backend, nint Table);
+    private static volatile Found? _found;
+
+    /// <summary>kiln.tools' table when its header covers <see cref="Table.HotbarSlot"/>, else null. kiln-tools registers it
+    /// when it loads: a miss is asked again at the next read.</summary>
+    public static Table* Members
+    {
+        get
+        {
+            var backend = Backend.Current;
+            ServiceHeader* h;
+            if (_found is { } found && ReferenceEquals(found.Backend, backend)) h = (ServiceHeader*)found.Table;
+            else
+            {
+                h = Services.Get<ServiceHeader>(Service, 1);
+                if (h != null) _found = new Found(backend, (nint)h);
+            }
+            return h != null && h->Size >= (uint)sizeof(Table) && ((Table*)h)->HotbarSlot != null ? (Table*)h : null;
+        }
+    }
+}
+
+/// <summary>kiln.client.game_input v4 (native/core/abi/services/kiln_client_game_input.h; v1 since 0.2.0-dev.31.30, v2's hold
+/// since 0.2.0-dev.32.16, v3's subscribe2, play and play_step since 0.2.0-dev.33.18, v4's play_held since 0.2.0-dev.33.23). Byte-exact with the header: Kiln.Api.Tests' GameInputTests check every size and offset.</summary>
 internal static unsafe class GameInputNative
 {
     public const string Service = "kiln.client.game_input";
-    public const int Ok = 0, Unavailable = 3, BufferTooSmall = 5, Revoked = 6, NotFound = 2;
+    public const int Ok = 0, InvalidArgument = 1, Unavailable = 3, BufferTooSmall = 5, Revoked = 6, NotFound = 2;
     public const uint ReasonNone = 0, ReasonNoSample = 1, ReasonStale = 2;
     public const uint FlagBowDrawn = 1;
     public const uint HoldActionbar = 1;  // KILN_GAME_HOLD_ACTIONBAR
     public const int V1Size = 40;         // the table up to unsubscribe (v1)
     public const int V2Size = 48;         // ... up to hold (v2)
+    public const int V3Size = 72;         // ... up to play_step (v3)
     public const uint MinRepeatMs = 50;
     public const int MaxSubscriptions = 64;
     public const int ActionCount = 9;
-    public const uint StepPress = 1, StepHold = 2, StepRelease = 3, StepSelect = 4;  // KILN_GAME_STEP_*
-    public const uint StepStick = 1, StepRelative = 2;                               // KILN_GAME_STEP_STICK, _RELATIVE
+    public const uint StepPress = 1, StepHold = 2, StepRelease = 3, StepSelect = 4, StepSelectAmmo = 5;  // KILN_GAME_STEP_*
+    public const uint StepStick = 1, StepRelative = 2;  // KILN_GAME_STEP_STICK, _RELATIVE
     public const uint ResultQueued = 1, ResultAccepted = 2, ResultRefused = 3;       // KILN_GAME_RESULT_*
     public const uint ResultUnchecked = 1;                                           // KILN_GAME_RESULT_UNCHECKED
     public const int MaxSteps = 16;                                                  // KILN_GAME_PLAY_MAX_STEPS
@@ -1199,8 +1361,9 @@ internal static unsafe class GameInputNative
         public ulong FirstSequence, LastSequence;
     }
 
-    /// <summary>KilnClientGameInputApi (72 bytes; a v1 table ends at <see cref="V1Size"/>, before <see cref="Hold"/>; a v2
-    /// table at <see cref="V2Size"/>, before <see cref="Subscribe2"/>).</summary>
+    /// <summary>KilnClientGameInputApi (80 bytes; a v1 table ends at <see cref="V1Size"/>, before <see cref="Hold"/>; a v2
+    /// table at <see cref="V2Size"/>, before <see cref="Subscribe2"/>; a v3 table at <see cref="V3Size"/>, before
+    /// <see cref="PlayHeld"/>).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Table
     {
@@ -1213,14 +1376,18 @@ internal static unsafe class GameInputNative
         public delegate* unmanaged[Cdecl]<ulong, uint, delegate* unmanaged[Cdecl]<Sample*, void*, void>, void*, ulong*, int> Subscribe2;  // v3: HasPlay
         public delegate* unmanaged[Cdecl]<ulong, uint, delegate* unmanaged[Cdecl]<Result*, void*, void>, ulong*, int> Play;  // v3
         public delegate* unmanaged[Cdecl]<ulong, Step*, void*, Result*, int> PlayStep;  // v3
+        public delegate* unmanaged[Cdecl]<ulong, uint*, int> PlayHeld;  // v4: read only when HasPlayHeld
     }
 
     /// <summary>The table has v2's hold (its header covers it).</summary>
     public static bool HasHold(Table* t) => t != null && t->Header.Size >= V2Size && t->Hold != null;
 
-    /// <summary>The table has v3's subscribe2, play and play_step (its header covers the whole <see cref="Table"/>).</summary>
+    /// <summary>The table has v3's subscribe2, play and play_step (its header covers them).</summary>
     public static bool HasPlay(Table* t) =>
-        t != null && t->Header.Size >= (uint)sizeof(Table) && t->Subscribe2 != null && t->Play != null && t->PlayStep != null;
+        t != null && t->Header.Size >= V3Size && t->Subscribe2 != null && t->Play != null && t->PlayStep != null;
+
+    /// <summary>The table has v4's play_held (its header covers the whole <see cref="Table"/>).</summary>
+    public static bool HasPlayHeld(Table* t) => HasPlay(t) && t->Header.Size >= (uint)sizeof(Table) && t->PlayHeld != null;
 
     private sealed record Found(IKilnBackend Backend, nint Table);
     private static volatile Found? _found;

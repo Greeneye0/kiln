@@ -7,14 +7,14 @@ import { ExternalLink } from "lucide-react";
 import { useEffect, useState } from "react";
 import * as api from "../api/commands";
 import type { ModRow } from "./mods";
-import type { LibraryRef, ModKind } from "../api/commands";
+import type { ModKind } from "../api/commands";
 import { useGame, useGameStatus, useNexusEnabled, useSettings } from "../api/hooks";
 import * as nx from "../api/nexus";
 import * as up from "../api/updates";
 import type { CheckReport, ModUpdateStatus, UpdatesRequest, UpdatesSpec } from "../api/updates";
 import { Badge, Banner, Button, Field, KeyValue, Modal, Select, Skeleton, TextInput, errorText, fmtAgo, toast, useTasks } from "../ui";
 import { t, useT } from "../i18n";
-import { CrucibleUpdateModal } from "./CrucibleUpdate";
+import { openCrucibleUpdate } from "./CrucibleUpdate";
 
 const inFlight = new Map<string, Promise<CheckReport>>();
 
@@ -163,21 +163,19 @@ export function watchLibrary(qc: QueryClient, run: () => unknown = () => {
 
 /** A mod row's update notice, in the row's note line. An update is a link to its page (the browser opens it; nothing
  *  is downloaded); a check that could not tell is words only, and never says "up to date". An update a Crucible pack
- *  offers (a mod with no source of its own) opens its dialog instead: where it comes from, and Install. `onUse`: switch
- *  the row's profile to a version the dialog installed. */
-export function UpdateBadge({ status, installed, onUse }: { status: ModUpdateStatus | undefined; installed?: string; onUse?: (ref: LibraryRef) => void }) {
+ *  offers (a mod with no source of its own) opens its dialog instead: where it comes from, and Install. `canUse`: the
+ *  notice stands in the mods list, so the dialog offers to switch its loaded profile to the version it installed. */
+export function UpdateBadge({ status, installed, canUse }: { status: ModUpdateStatus | undefined; installed?: string; canUse?: boolean }) {
   const t = useT();
-  const [crucible, setCrucible] = useState(false);
   if (!noticeable(status, installed)) return null;
   const w = up.updateWords(status);
   const url = up.pageOf(status);
   const pack = up.crucibleOf(status);
   if (pack && up.hasUpdate(status) && rowOffered(status, installed)) {
-    return (<>
+    return (
       <button type="button" className="k-link k-mod-update" data-crucible-badge title={t("updates.crucible.badgeTip", { detail: w.detail, from: up.crucibleFromWords(pack) })}
-        aria-label={t("updates.crucible.badgeAria", { word: w.word, name: status.name })} onClick={() => setCrucible(true)}>{w.word}</button>
-      {crucible && <CrucibleUpdateModal status={status} onClose={() => setCrucible(false)} onUse={onUse} />}
-    </>);
+        aria-label={t("updates.crucible.badgeAria", { word: w.word, name: status.name })} onClick={(e) => openCrucibleUpdate(status, e.currentTarget, canUse)}>{w.word}</button>
+    );
   }
   if (!up.hasUpdate(status) || !rowOffered(status, installed) || !url) return <span className="k-tone-idle k-mod-update" title={w.detail}>{status.state === "unknown" ? (status.stale ? t("shell.modUpdates.stale") : t("shell.modUpdates.unknown")) : w.word}</span>;
   return (

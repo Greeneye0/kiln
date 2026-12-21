@@ -148,6 +148,7 @@ enum: Kill, Collect, Deliver, Reach, Talk, Craft, Build, Knowledge, Custom
 - `static Advance(string quest, QuestHolder holder, string? step = null, bool force = false) -> Task<QuestResult>` — Finishes a holder's current step: objectives that are still open are refused unless they are talk or custom (a...
 - `static Available { get; } -> bool` — Always true: the quest engine is part of Kiln.Quests (see `Quests.Status` for what it holds).
 - `static BindNpc(string fullNpcId, EntityId entity) -> void` — Says that this entity is that NPC (it wins over the search by template).
+- `static BoundNpc(string fullNpcId) -> EntityId` `0.2.71` — The entity `Quests.BindNpc` (or a quest's spawn action, or an NPC copy) bound to the NPC `fullNpcId`, by the same...
 - `static CanStart(string quest, QuestHolder holder) -> bool` — A quest can be started now: never started, or done and repeatable, or failed and retryable, and its requirements hold.
 - `static ChatLanguage { get; set; } -> string` — Text language of chat lines (vanilla clients do not tell the server theirs).
 - `static Complete(string quest, QuestHolder holder) -> QuestResult` — Completes a quest for a holder now (rewards paid; past the remaining steps).

@@ -31,6 +31,24 @@ public sealed unsafe class CreatureRuleQueueTests
         return n;
     }
 
+    // in this class: the test above installs a creatures table, and a timing switch with a table in place would call it
+    [Fact]
+    public void Timing_reads_back_what_was_last_set()
+    {
+        var before = Arsenals.Timing;
+        try
+        {
+            Arsenals.Timing = true;
+            Assert.True(Arsenals.Timing);
+            Arsenals.Timing = false;
+            Assert.False(Arsenals.Timing);
+        }
+        finally
+        {
+            Arsenals.Timing = before;
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

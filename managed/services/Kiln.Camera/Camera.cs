@@ -56,6 +56,7 @@ public static unsafe class Camera
     /// <exception cref="ArgumentException">A value is out of range.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or called outside mod code.</exception>
     /// <exception cref="KilnUnavailableException"><c>camera.server_mode</c> is off.</exception>
+    /// <seealso cref="Changed"/>
     [ServerOnly, TickThreadOnly, RequiresCapability("camera.server_mode")]
     public static Task<CameraResult> SetMode(EntityId player, CameraMode mode, TimeSpan duration,
         CameraTransitionOverride transition = CameraTransitionOverride.None, int priority = 0)
@@ -93,6 +94,7 @@ public static unsafe class Camera
     /// <exception cref="KilnUnavailableException">A row the request needs is off: <c>camera.local_pose</c> (path),
     /// <c>camera.local_profile</c>, <c>camera.local_fov</c> (lens), <c>camera.local_shake</c>, and for AimToo
     /// <c>camera.local_aim</c>.</exception>
+    /// <seealso cref="Changed"/>
     [ClientOnly, TickThreadOnly, RequiresCapability("camera.local")]
     public static Task<CameraResult> SetLocal(CameraOverride request)
     {
@@ -116,6 +118,7 @@ public static unsafe class Camera
     /// <exception cref="InvalidOperationException">Not on the thread of the lease's world, inside a program wrap's
     /// handler, or outside mod code.</exception>
     /// <exception cref="KilnUnavailableException">A row the new request needs is off.</exception>
+    /// <seealso cref="Changed"/>
     [TickThreadOnly, RequiresCapability("camera.service")]
     public static Task<CameraResult> Update(CameraLease lease, CameraOverride replacement, CameraUpdateTiming timing = CameraUpdateTiming.Preserve)
     {
@@ -144,6 +147,7 @@ public static unsafe class Camera
     /// <exception cref="ArgumentException"><paramref name="lease"/> is none.</exception>
     /// <exception cref="InvalidOperationException">Not on the thread of the lease's world, inside a program wrap's
     /// handler, or outside mod code.</exception>
+    /// <seealso cref="Changed"/>
     [TickThreadOnly, RequiresCapability("camera.service")]
     public static Task<CameraResult> End(CameraLease lease)
     {

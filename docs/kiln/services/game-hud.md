@@ -110,11 +110,11 @@ method is EMF's HUD editor (MIT, EMF contributors; see [CREDITS.md](../../../CRE
 |---|---|---|
 | 0 `VITALS` | Health, mana and stamina | `playerStatusParent` |
 | 1 `BUFFS` | Buffs and food | `buffRow` |
-| 2 `HOTBAR` | The hotbar | `doActionbar` |
+| 2 `HOTBAR` | The hotbar | `doActionbar`, inside `doActionbarHudLayer()` |
 | 3 `COMPASS` | The compass | `compassSurvivalMeterParent` |
 | 4 `SHROUD` | Shroud timer and meters | `meterParent` |
 | 5 `QUESTS` | The quest tracker | `journalInfo` |
-| 6 `OXYGEN` | Oxygen and glider | `headDiveAndGliderParent` |
+| 6 `OXYGEN` | Oxygen and glider | `headDiveAndGliderParent`, inside `doActionbarHudLayer()` |
 | 7 `LOOT` | The loot log | `lootLogRoot` |
 | 8 `BOSS` | The boss bar | `bossRoot` |
 | 9 `CROSSHAIR` | The crosshair | `crosshairAligner` |
@@ -134,12 +134,20 @@ The bars of health, mana and stamina alone, and EMF's lines of mod text, are not
 - **`parts`** gives, for every part in id order, three flags (`SEEN`: the game opened its scope since Kiln hooked it;
   `DRAWN`: it closed in the latest completed UI frame; `EDITED`: an edit that moves, hides or scales it is set), the
   rectangle `x, y, w, h` and a name. The rectangle is the game's last layout of the part, one frame old, with Kiln's own move
-  and hide taken out again, and for a part inside another part (buffs in vitals, shroud in the compass) the outer part's move
-  and hide too. An outer part's scale is a transform on the layer, not a layout number, so the inner rectangle does not show
-  it and nothing is taken out. The rectangle is 0 until the part was drawn once. It is in the game's own layout units for
-  that part's node. Whether `ui/node.rect` is relative to the node's parent or absolute is not determined from the code: the
+  and hide taken out again, and for a part inside another part (buffs in vitals, shroud in the compass, oxygen in the
+  hotbar) the outer part's move and hide too. An outer part's scale is a transform on the layer, not a layout number, so the
+  inner rectangle does not show it and nothing is taken out. The rectangle is 0 until the part was drawn once. It is in the
+  game's own layout units for that part's node. Whether `ui/node.rect` is relative to the node's parent or absolute is not determined from the code: the
   crosshair reported `-50, -50, 100 x 100` while the other parts report screen positions, so do not assume one space for all
   13 parts; compare a part with its own earlier values.
+- **Menu screens.** A part is the play HUD's piece. The game also draws its hotbar, with the oxygen and glider meter inside
+  it, on the inventory screen (the Backpack, inside `backpackRoot`) and on a chest's screen (inside `actionbarContainer`),
+  through the same function and the same scope names. The play HUD calls it inside `doActionbarHudLayer()`, the hotbar's
+  and the oxygen meter's home. Kiln moves, hides, scales, outlines and reads those two parts only inside their home. On a
+  menu screen the hotbar stays where the game puts it, and the game's clicks on its slots land where they are drawn.
+  Up to 0.2.0-dev.33.21 a moved hotbar was moved on the inventory screen too, beside its slots, and a click on it still
+  went to the game's place. `SEEN`, `DRAWN` and the rectangle are the play HUD's. No other part is drawn by a menu screen:
+  `ui_game_hud_parts_sigdb_test.py` checks both on every client build at hand (direct calls only).
 - **Move and hide.** Just before the game closes the part's scope, Kiln adds the edit to the position of the scope's layout
   node (the game takes the position at the close). The game resets the position at the first touch of the next frame, so
   Kiln writes once after each reset. Hide moves the part 20000 units up and to the left.
@@ -161,7 +169,7 @@ The bars of health, mana and stamina alone, and EMF's lines of mod text, are not
   `ui.uiPushTransform` and `ui.uiPopTransform`.
 - **sigdb.** The constants come from patterns on the game's own instructions (`ui/scope.outline`, `ui/node.pos`, `ui/ctx.*`,
   `ui/dl.*`); `ui/xform.entry_size` (16) is a fixed value that `ui_game_hud_parts_sigdb_test.py` checks against the code.
-  Both features resolve offline on all six client builds Kiln has a record of, with the same constants on each (see
+  Both features resolve offline on all seven client builds Kiln has a record of, with the same constants on each (see
   [Builds](#builds)). `ui_game_hud_parts_sigdb_test.py` checks every build's record against its exe where the exe is at
   hand, and the layout's static anchors on 27234833.
 
@@ -181,11 +189,13 @@ Not verified (kiln-core's half; the managed half is in [ui.md](../ui.md#the-game
   on screen; `LOOT` and `MULTITOOL` are also not opened through `UiScopeOpen` with their hash on this build, see below);
 - a controller, and any resolution other than 2560x1440;
 - the five older client builds in a game (they resolve offline only);
-- that `lootLogRoot` and `multiToolRoot` can be told by their hash. They are not, on any of the six builds: the game opens
+- that `lootLogRoot` and `multiToolRoot` can be told by their hash. They are not, on any of the seven builds: the game opens
   those two nodes by wrapping an existing node (`0xa43910` on 27234833) and names them afterwards (`0x11fdef0`), so their
   hash is not passed to `UiScopeOpen` and is not in the exe. `LOOT` and `MULTITOOL` will probably never be `SEEN`. The other
   eleven parts, and the play HUD's space, have their hash in the game's code, followed by a call that reaches `UiScopeOpen`;
 - whether `ui/node.rect` is parent-relative for the crosshair (not determined, above);
+- the menu screens' hotbar in a game since the fix (inventory, chest, and the screens that draw the Backpack through a
+  pointer); the rule rests on static analysis of the seven client builds 26404966 to 27410447 and on unit tests;
 - the anchor of a scale on a part that moves (the anchor is chosen from the part's last layout, which already holds the move);
 - whether a part opened under another scope that is itself scaled stacks as intended (it pushes on the stack's top);
 - that no other mod's hook on the same two game functions changes what Kiln sees;
@@ -208,10 +218,11 @@ Not verified (kiln-core's half; the managed half is in [ui.md](../ui.md#the-game
 | 27063612 | on | on | `0xa46640` | `0x11f3f20` | `0x11f1cd0` |
 | 27093864 | on | on | `0xa46b90` | `0x11f34a0` | `0x11f1250` |
 | 27234833 | on | on | `0xa46e00` | `0x11f39d0` | `0x11f1780` |
+| 27410447 | on | on | `0xa46ed0` | `0x11f3c20` | `0x11f19d0` |
 
-The HUD parts resolve offline on all six client builds, with the same constants (`ui/scope.outline` 0x20, `ui/node.pos`
+The HUD parts resolve offline on all seven client builds, with the same constants (`ui/scope.outline` 0x20, `ui/node.pos`
 0x70, `ui/ctx.clip` 0x21d0, the transform stack at 0x21e0 / 0x4208 / 0x4210, `ui/dl.*` 0x3522c and 0x352d2). They were seen
-in a game on 27234833 only.
+in a game on 27234833; on 27410447 only in a player's report (a moved hotbar).
 
 A build where a name does not resolve keeps that feature off with the reason in kiln.log and the capability row.
 
@@ -226,3 +237,10 @@ Neither feature has been seen in a running game. Read from the game's code and G
 - the compass marks' place and scale at other UI scales and aspect ratios, and with the game's compass hidden by a setting.
 
 Since 0.2.0-dev.32.13.
+
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `Ui.GameHints.Set(id, hint)` / `Remove` / `Clear` → `Ui.GameHints.Get(id)` (new): the calling mod's own entry, or null.
+- `Ui.GameCompass.Set(id, mark)` / `Remove` / `Clear` → `Ui.GameCompass.Get(id)` (new): the calling mod's own mark, or null.

@@ -172,6 +172,16 @@ enum: None, DryRun, Equipped, ActionBar, Silent, AsPickup `0.2.39`
 - `PriorCanceled { get; } -> bool` — True when a `PlayerClientActionEvent` handler of the same input canceled it already.
 - `PriorCanceledBy { get; } -> string?` — The mod that canceled it there; null when none did.
 
+## PlayerSelectingAmmoEvent `0.2.71` — A player's game chose ammunition: an arrow, a spell or fishing bait for the item in hand (the player's keys, the spell wheel, the HUD list, or a mod's...
+- `CanCancel { get; } -> bool` — True: the game has not run it and a cancel stops it.
+- `Carried { get; } -> int?` — How many of `PlayerSelectingAmmoEvent.Item` the player carries, by the server's own read of the player's inventories...
+- `Involves(EntityId entity) -> bool` — True when `entity` is the player.
+- `Item { get; } -> ItemId` — The item chosen, as the player's game sent it: not checked against what the player has (read...
+- `ItemName { get; } -> string` — The item's name for players (`Items.DisplayName`'s chain; never null or empty).
+- `Kind { get; } -> AmmoKinds` — Which list: from the item's equipment slot type (one of `AmmoKinds`, as the game's consumer maps it).
+- `Player { get; } -> EntityId` — The player whose game chose.
+- `Previous { get; } -> ItemId?` — What the player's slot of that kind holds before the choice (`ItemId` 0: empty).
+
 ## PlayerStorage `0.2.16` — One storage a mod registered (`Items.RegisterPlayerStorage`): every player of the server world has one.
 - `Activate(EntityId player, int index) -> Task<EquipResult>` — Makes the arrows or spell in slot `index` the player's active ammunition through the backpack: the stack moves into...
 - `static Available { get; } -> bool` — Whether player storage works on this game build (capability `items.storage`)...

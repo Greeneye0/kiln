@@ -94,16 +94,38 @@ Health? h = Combat.GetHealth(entity);            // Current, Max, Dead, HasActor
 int now = Combat.SetHealth(entity, 50);          // clamped 0..max, silent; 0 kills next step (no killer)
 int added = Combat.Heal(entity, 25);             // silent, up to max; fires EntityHealEvent first
 HitResult r = await Combat.Damage(target, 30, attacker, new DamageOptions { Reaction = HitReaction.Medium });
+HitResult p = await Combat.DamageOfKind(target, 20, DamageType.Poison, attacker);  // the game's own poison hit (since 0.2.0-dev.33.23)
 HitResult k = await Combat.Kill(target, attacker);   // a killing blow of exactly its health; credit to attacker
 Combat.SetInvulnerable(player);                  // god mode (per mod; ends when the mod unloads)
 Combat.SetInvulnerable(player, false);
 ```
 
-- `Damage`/`Kill` return `Task<HitResult>` (`State` Applied/Dropped, `HealthBefore`, `HealthAfter`, `KillingBlow`,
+- `Damage`/`DamageOfKind`/`Kill` return `Task<HitResult>` (`State` Applied/Dropped, `HealthBefore`, `HealthAfter`, `KillingBlow`,
   `Steps`). The hit applies in the engine's next hit conclusion (the same step when called in Pre); the task completes
   in the next Pre. Damage is "true damage" (armour and resistances are applied by the engine before hits are queued,
   so they do not apply to Kiln hits). `DamageOptions`: `Reaction`, `PushBack`, `Aggro`, `ForceInterrupt`, `Silent`
   (no HitEvent: no reaction, number or credit for this hit), `NoCredit`, `Source`, `AsGameHit` (see below).
+- **A hit of a damage kind** (since 0.2.0-dev.33.23): `Combat.DamageOfKind(target, amount, DamageType.Poison, attacker)` is
+  the game's own hit of that kind, not Kiln's true damage. Kiln.Abilities runs Kiln's small Impact program
+  (`TypedHits/programs/typed_hit.kimp`) at the target, which calls the game's `applyDamage` from the attacker with the
+  amount in the kind's place of the hit's `DamageSetup`. So the target's resistance to the kind
+  (`DamageSusceptibility`) applies, and its armour where the game armours the kind (cut, pierce, blunt, fire, ice and
+  shroud: the game's armour step leaves poison and lightning as they are, [docs/re/combat.md](../../re/combat.md)
+  "Damage computation"); players see the game's damage number of that kind, and the game's hit events and kill credit
+  follow. The kinds are `DamageType`'s (`Cut` .. `Explosion`, the game's order). The amount is
+  the number before the target's defences: the attacker's stats do not scale it, and it cannot crit or be blocked. A
+  share of the target's maximum health is `(int)(share * Combat.GetHealth(target)!.Max)`; blocks have it built in
+  ([blocks.md](../modding/blocks.md) "Share of maximum health"; `DamageBlock.MaxHealthShareFor(target)` reads what a
+  block's share adds to the next hit on a target). Of `DamageOptions`, only `Reaction` and `PushBack`
+  apply. This hit is always a game hit (`AsGameHit`): `EntityHurtEvent` handlers get it held, in the next Pre. `Silent`,
+  `NoCredit`, `ForceInterrupt`, `Source` and `Aggro` are refused with an `ArgumentException`. The task completes
+  `Applied` once the game reports the target's health change (`HealthBefore`, `HealthAfter`, `KillingBlow`; `Amount` is
+  the amount asked for). It completes `Dropped` when no health changed within 90 steps (the target resisted all of it,
+  god mode, it died or left first) or the target has no health. It needs Kiln.Abilities' programs too
+  (`KilnUnavailableException` without them). While the game's program registry is still loading, it throws
+  `InvalidOperationException`. `Combat.Damage`, without a kind, is unchanged. Reading it back: the task's `HitResult` has the health
+  change, and the `EntityDamagedEvent` of the hit has what each kind took after the target's defences
+  (`e.DamageByType[DamageType.Poison]`; `e.ProgramId` is Kiln's typed-hit program).
 - **Kill credit.** The game gives a death's XP to the target's `ExperienceSource.lastHitPlayerId`: the last player whose
   hit landed (or whose summon or guard hit it), not whoever lands the killing blow. A hit with no attacker leaves it as
   it is, so `Kill(target)` alone still credits a player who hit the target earlier. `NoCredit` clears it first: with no
@@ -311,7 +333,10 @@ All are posted on the tick thread in **Pre** (before the sim step) and only buil
 | `EntityDamagedEvent` | (after LivingDamageEvent) | the Pre after a hit changed an entity's health (no 1-step hold when subscribed alone) | observe only: before/after/max, `KillingBlow`, `ImpactId`, `RootTarget`, `IsWeakSpot`, `ProgramId`, `DamageByType`, `OwnerPlayer` |
 | `EntityDeathEvent` | LivingDeathEvent | the Pre after the game's death program marked the actor dead | observe only (see below). `Killer`/`Source` = the killing blow's, `Origin` Game/Kiln/Other |
 | `EntityDropsEvent` | LivingDropsEvent | a loot container appeared within 4 m of a corpse within 30 s of the death (one event per container, for the nearest such corpse, the latest death on a tie; about 1 s after it appeared, or at a player's first open when that comes first; most enemy containers fill on that open, see below) | `Cancel()` = the container is destroyed; change items with Kiln.Items on `Container`; dev.32.37+: `LootLevel`, `LootNode`, `LootTier` (what it fills with, before `Filled`) |
-| `PlayerRespawnEvent` | PlayerRespawnEvent | a dead player is alive again (respawn or revive) | observe only |
+| `PlayerRespawnEvent` | PlayerRespawnEvent | a dead player is alive again (respawn, revive, or a heal where they lay; since 0.2.0-dev.33.23 `PlayerRevivedEvent` and `PlayerGaveUpEvent` say which) | observe only |
+| `PlayerDownedEvent` | (none) | since 0.2.0-dev.33.23: a player went down (the game marked them Dead), with their `EntityDeathEvent`; they wait for a revive or their own respawn (`Players.IsDowned` reads it) | observe only. `Player`, `Killer`, `Source`, `Origin`, `Position`, `Step` |
+| `PlayerRevivedEvent` | (none) | since 0.2.0-dev.33.23: a downed player is back up where they lay. `Kind`: `Revive` (the game's RevivedPlayerEvent: a friend finished holding revive), `KilnRevive` ([`Players.Revive`](players.md#revive-a-downed-player-since-020-dev3323), which sends the same event, for the player and reviver it started with), both the Pre after the revive; `Heal` (any heal: health back above 0 with no revive, no respawn sequence and no respawn teleport by `PlayerGaveUpEvent.WindowSteps` (12) steps after the downed state cleared, posted then; needs kiln.gameplay's teleport events). A `PlayerRespawnEvent` comes too, as before | observe only. `Player`, `Kind` (`DisplayName()` for players), `Reviver` (None: a revive without one, and a heal), `Health`, `HealthMax`, `Position`, `Step` |
+| `PlayerGaveUpEvent` | (none) | since 0.2.0-dev.33.23: a downed player gave up and respawned: when the downed state cleared or in the `PlayerGaveUpEvent.WindowSteps` (12) steps after, they played the game's respawn sequence (`Player_Respawn`, read through kiln.playerstate) or the game teleported them (kiln.gameplay's `TeleportEvent`, from the moment they went down), with no revive; posted when that window ends, so a revive in it wins. A mod that teleports a downed player and then heals them reads as one too; a downed player who leaves gets none. Needs kiln.gameplay's teleport events | observe only. `Player`, `Health`, `HealthMax`, `Position` (where the downed state cleared), `Step`, `DownedStep` |
 
 Fields of the hit events (`PendingHitEvent`): `Target` (the creature, not its weakspot), `Part` (what the hit landed on),
 `Attacker` (root source: the player for player hits), `Source` (weapon/projectile), `OwnerPlayer` (direct player
@@ -603,6 +628,21 @@ kinds it wants next (`KILN_COMBAT_MASK`); asking for HURT, HEAL or KNOCKBACK tur
 `step`; the managed listener checks `size`), `KilnCombatStatus` grew (falls/regen/attribute flags and counters; the
 service accepts the older size). Sigdb features `combat.falls`, `combat.regen`, `combat.attr_heals` (mid hooks; boot
 log `mid hooks: fall_damage_infliction on, health_recharge on, changeAttributeValue on`).
+
+**Revives (since 0.2.0-dev.33.23):** `KILN_COMBAT_REVIVED` (9) reports the game's RevivedPlayerEvent in Pre: `target` =
+the revived player, `attacker` = `source` = the reviver (0 for none), `health_after`/`health_max`, `position`,
+`is_player`; observe only. kiln.combat reads the event from the game's own queue with a registered ECS program
+(`kiln_combat_revives`, events in `RevivedPlayerEvent`, host only), as it reads deaths; the event's size and its
+`targetEntityId`/`sourceEntityId` offsets come from the build's reflection (`keen::ecs::RevivedPlayerEvent`, 8 bytes on
+every build in sigdb). It rides on `combat.deaths` (the same queue layout); no feature of its own. `KilnCombatStatus.revives`
+is 1 when the program is registered (capability `combat.revives`, `CombatStatus.Revives`). Boot log:
+`program kiln_combat_revives registered through kiln.world (RevivedPlayerEvent in iterator slot N)`, or a warning
+that ends `no revive events` with the reason. RESPAWNED still fires for
+a revive (the dead state cleared); REVIVED tells it apart. Any heal of a downed player (health above 0: `Combat.Heal`,
+`SetHealth`, a heal effect, the game's own heals) clears the dead state at the death program's next run, so RESPAWNED
+fires for it too, with no REVIVED: Kiln.Combat reads a RESPAWNED with no REVIVED, no respawn sequence of that player
+(kiln.playerstate's current action: `Player_Respawn`) and no teleport (kiln.gameplay's
+`TeleportEvent`, which the respawn sequence makes up to its 1.75 s) by 12 steps after it as a heal.
 
 **Attributes (v2, appended after `status`; check `header.size >= offsetof(KilnCombatApi, attribute_add) + sizeof(void*)`):**
 `attribute_ids(kind, KilnAttributeIds*)` runs on any thread. It maps `KILN_ATTR_HEALTH/STAMINA/MANA/BODY_HEAT/OXYGEN`
@@ -1255,7 +1295,7 @@ Combat.OnDamageCalculated((ref DamageCalculation hit) =>
   | `Hit` | Base + every percent bonus, each added as (bonus - 1) x Base: DamageMod (players), the Melee, Ranged or Magic DamageMod of the attack's category and its per-type parts, ToolDamageMod (wood, stone, metal), the skill-shot bonus, DamageModAgainst (melee, ranged or mage enemies, flying, a faction). `HitAmount` is its sum |
   | `PreTarget` | Hit + (`CritFactor` - 1) x Base when the crit roll landed, + the backstab, sneak or merciless increment |
   | `Susceptible` | PreTarget x the target's DamageSusceptibility (Physical or Magical, and the type's own) |
-  | `Final` | after the target's armour (a fraction, then armour points per type, not below 0); `GameAmount` is its sum |
+  | `Final` | after the target's armour (a fraction, then armour points per type, not below 0; cut, pierce, blunt, fire, ice and shroud only: poison and lightning pass unchanged); `GameAmount` is its sum |
 
   So a hit is Σ over types: raw x StatScale x WeaponScale x AttackMod x (crit + bonus + backstab), with crit 1 or
   `CritFactor`. What multiplies with the crit: the main stat (`StatScale`), the weapon category's attribute (`WeaponScale`:
@@ -1710,10 +1750,28 @@ only its subscription. Whole-hit cancellation skips health, stamina, event, reac
 pet, shelter, villager and god-mode protections run on final changes and may still deny them. Tick-only services must
 not be called from the worker; use the supplied facts and queue work for the tick thread instead.
 
-Capability `combat.before_hit` requires the existing qualified hit hooks, GetTemplateComponent and reflected candidate,
-handling flag, item and destructible fields. A missing seam returns UNAVAILABLE; a candidate-copy/write fault latches
-this seam off until restart and reports the reason. Environment damage is not included. Host tests cover actual
-snapshot/write-back entry points, registration, retirement and propagation under ASan/UBSan; no game run yet.
+Kiln enables `combat.before_hit` only when the hit hooks qualify, `GetComponent` and `GetTemplateComponent` resolve,
+and reflection confirms the hit record, handling flag, item ID and destructible health. A missing prerequisite makes
+`hit_subscribe` return UNAVAILABLE. A fault copying the candidate or writing it back disables the hook until restart.
+The capability reports the reason. Environment damage is excluded.
+
+Of the 18 hit fields the hook uses, `keen::ecs::HitCandidate` declares two (`candidateType` and
+`propagatedFromEntityId`). The other 16 belong to `HitEvent` and `BaseHitEvent`. Until 0.2.0-dev.33.20, Kiln searched
+only the candidate's own fields, so the check always stopped at `BaseHitEvent.rootSourceId`.
+
+The base classes start at offset zero. Each field the hook uses must have a unique name, the expected width and a
+non-overlapping range within its declaring class and the 336-byte record. The eight offsets captured from game code
+(`combat/hit.*`) must match reflection. The three component fields still require direct declarations.
+
+Host tests exercise subscription, retirement, propagation and write-back under ASan and UBSan.
+`native/services/combat/tests/inline_hit_dump_test.cpp` checks every full dump against that build's captures.
+It also checks refusals for a wider entity ID, missing or cyclic bases, ambiguous or overlapping fields, a field
+outside its declaring class, a larger record and a changed capture.
+
+On dedicated server build 27410843, a test mod requested 4 damage against a spawned creature. An EMF hit rule
+added 2. The before-hit callback ran once, saw 6 and added 3. The game reported 9 damage and the creature's health
+fell from 119 to 110. This test did not exercise a client or an enemy order.
+
 A managed counterpart needs worker-safe callback lifetime/dispatch support and remains follow-up, not a thin wrapper
 over managed tick events. Native API reference: `native/core/abi/services/kiln_combat.h`.
 
@@ -1744,3 +1802,10 @@ EMF queues these worker copies and delivers guarded `on_hit` after the server st
 into another session. EMF looks up the target position at delivery, outside the worker. Host tests: 50 native
 wrap/subscription checks, four qualified worker-fact checks and 13 EMF delivery checks, ASan/UBSan. Real damage, game save/replication and client rendering remain unverified.
 A managed observer counterpart needs worker-safe dispatch/lifetime support rather than a thin tick-event wrapper.
+
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `Attributes.RestoreShroudTime(collector, seconds)` → `Attributes.Get(entity, GameAttribute.ShroudTime)`: the Shroud time left, in seconds (the call also answers Before and After).
+- `Abilities.AddHealingReceivedWhile(buff, share)` → `Combat.HealingReceivedOf(entity)`.

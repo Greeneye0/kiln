@@ -374,13 +374,15 @@ internal static class BlockRuntime
         if (n > 0 || made == 0) yield return part;
     }
 
-    // A block's ids come from its name, so a rename without Was is a new item, and what the world holds of the old one stays as a placeholder.
+    // A block's ids come from its name, so a rename without Was is a new block: stacks of the old item stay as a placeholder, and what was placed
+    // of it is gone from the world with its next save (Kiln.Content's GameDataMissing.Placed.cs copies the world before that).
     private static void WarnRenames(ModBlocks mod, string prefix)
     {
-        var gone = Host.Placeholders().Where(d => d.Mod == mod.Id && d.Name.StartsWith(prefix, StringComparison.Ordinal)).Select(d => d.Name[prefix.Length..]).OrderBy(x => x, StringComparer.Ordinal).ToList();
-        if (gone.Count == 0) return;
-        var text = $"this world holds items no block of {mod.Id} makes any more: {string.Join(", ", gone.Take(8))}{(gone.Count > 8 ? $" and {gone.Count - 8} more" : "")}. " +
-                   $"They stay as [Missing: ...] so nothing is lost. If you renamed the block, say Was = \"{gone[0]}\" on it (\"was\" in JSON): saves keep it";
+        var missing = Host.Placeholders().Where(d => d.Mod == mod.Id && d.Name.StartsWith(prefix, StringComparison.Ordinal))
+            .Select(d => (Name: d.Name[prefix.Length..], Places: d.DefinitionJson is { } json && GameDataMissing.PlacedEntity(json) is not null))
+            .OrderBy(x => x.Name, StringComparer.Ordinal).ToList();
+        if (missing.Count == 0) return;
+        var text = MissingText(mod.Id, [.. missing.Select(m => m.Name)], [.. missing.Where(m => m.Places).Select(m => m.Name)]);
         lock (mod.Warnings)
         {
             if (mod.Warnings.Contains(text)) return;
@@ -388,6 +390,17 @@ internal static class BlockRuntime
         }
         mod.ReportDirty = true;
         BlocksBridge.Log(LogLevel.Warn, $"blocks: {mod.Id}: {text}");
+    }
+
+    internal static string MissingText(string mod, IReadOnlyList<string> gone, IReadOnlyList<string> places)
+    {
+        static string List(IReadOnlyList<string> names) => string.Join(", ", names.Take(8)) + (names.Count > 8 ? $" and {names.Count - 8} more" : "");
+        var text = $"this world holds items no block of {mod} makes any more: {List(gone)}. Stacks of them stay as [Missing: ...]. ";
+        if (places.Count > 0)
+            text += $"What was placed in the world from {List(places)} does not stay: the game leaves it out, with what is in it, and the world's next save makes " +
+                    "that final (\"missing gamedata\" in kiln.log says whether the world is copied before that, and where). If a block has an error, repair it before you play on. ";
+        return text + $"If you renamed the block, say Was = \"{gone[0]}\" on it (\"was\" in JSON)" +
+               (places.Count > 0 ? " and restore that copy: stacks and placed things then belong to it again" : ": saves keep it");
     }
 
     // The two numbers a spell's and a weapon's power follow from are the game's. A game update that changes them must not silently

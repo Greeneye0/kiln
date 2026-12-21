@@ -185,13 +185,16 @@
 - `Cost { get; init; } -> AbilityCost` — What the cast costs; default free.
 - `DefaultKey { get; init; } -> string?` — The client's default key ("G", "Shift+F"); null = no key binding.
 - `Description { get; init; } -> string?` — A line about the ability; the key's description on the Keys page.
+- `DescriptionIn(string? language) -> string?` `0.2.71` — Its description in a game language, chosen as `AbilityDefinition.NameIn` chooses: its `AbilityDefinition.Texts`...
 - `DisplayName { get; init; } -> string?` — A name for players.
 - `Id { get; init; } -> string` — "\<modid>:\<name>", e.g. "firenova:fire-nova".
 - `Name { get; } -> string` — `AbilityDefinition.DisplayName`, or `AbilityDefinition.Id` when it has none.
+- `NameIn(string? language) -> string` `0.2.71` — Its name in a game language (`"fr-fr"`, `"de"`: `Game.Language` on a client, `Players.LanguageOf` for a player on...
 - `OnCast { get; init; } -> Func<AbilityCast, Task>` — The effect (server, tick thread).
 - `PlayersOnly { get; init; } -> bool` — Only players may cast it through keys and commands (server code may cast for any actor).
 - `Range { get; init; } -> double` — Metres: how far ahead `AbilityTargeting.Forward` aims, and how far `AbilityTargeting.NearestEnemy` looks.
 - `Targeting { get; init; } -> AbilityTargeting` — Where the ability aims.
+- `Texts { get; init; } -> IReadOnlyDictionary<string, ItemTexts>?` `0.2.71` — Texts per language: `["fr"] = new ItemTexts { Name = "Boule de feu", Description = "..." }`, `["de"] = ...` (keys as...
 
 ## AbilityHandle — A registered ability; dispose to take it off (also when the mod unloads).
 - `Definition { get; } -> AbilityDefinition` — The ability's definition.
@@ -339,6 +342,7 @@ enum: Key, Command, Server
 - `Attacker { get; } -> EntityId` — The attacker (argument 1).
 - `AttackMod { get; set; } -> float` — The attack multiplier (variable AttackMod, 1.0 by default).
 - `Cancel() -> void` — The hit does not happen: the program gets 0 and the game's applyDamage does not run.
+- `Canceled { get; } -> bool` `0.2.71` — True once a handler canceled the hit (`DamageCall.Cancel`, this handler's or an earlier one's): the game's...
 - `Damage { get; set; } -> DamageSetup` — The damage setup argument (per-type factors), when connected.
 - `HasAttackMod { get; } -> bool` — True when this call site passes an AttackMod.
 - `ImpactId { get; } -> uint` — The id of the instance whose program made the call.
@@ -467,11 +471,3 @@ enum: NotFriends, Everyone
 - `ScaleFactor { get; init; } -> double?` — The level scaling of a scaled config; null for an unscaled one.
 - `Text { get; init; } -> string?` — The value as kiln.gamedata writes it when it is not a number: a GUID (a buff, a template), an enum name (`Big`)...
 - `Value { get; init; } -> double` — The base value; 0 when the value is not a number (see `GemConfigValue.Text`).
-
-## GemCost `0.2.5` — An amount of one item: what a forge action costs, or what Recycle gives.
-- `GemCost()`
-- `GemCost(ItemId Item, int Count)`
-- `Count { get; init; } -> int` — How many; 0 is nothing.
-- `static Free { get; } -> GemCost` — Nothing.
-- `IsFree { get; } -> bool` — True when this is nothing.
-- `Item { get; init; } -> ItemId` — The item.

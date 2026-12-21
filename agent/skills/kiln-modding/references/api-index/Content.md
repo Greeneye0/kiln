@@ -589,6 +589,7 @@ enum: None, Bool, Int, Float, Time, Guid
 - `Address { get; } -> ulong` — The struct in game memory (diagnostics).
 - `Config(string alias) -> GameDataConfig` — A config value by alias or `0x` id (`ManaCost`, `NoiseRange`, `0xa19409b2`): items, perks and buffs `impactValues`...
 - `DisplayName { get; } -> string` `0.2.32` — What players call the entry, never null or empty (since 0.2.0-dev.31.35).
+- `DisplayNameIn(string? language) -> string` `0.2.71` — What players call the entry in `language` (`"fr-fr"`, `"de"`; null or empty: the game's text language, as...
 - `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `GameDataEntry.DisplayName` comes from.
 - `Event(string type, int k = 0) -> GameDataEvent` — Sequences: the k-th event of a type (`SpawnEntityEvent`, `PayUsageCost`, ...).
 - `Fields(string? prefix = null, int limit = 0) -> IReadOnlyList<GameDataField>` — Every leaf below `prefix` (null: the whole entry), from the game's reflection.

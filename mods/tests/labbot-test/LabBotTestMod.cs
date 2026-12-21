@@ -117,6 +117,8 @@ public sealed partial class LabBotTestMod : Mod
         {
             if (e.Canceled) ObserveOfferResult(e.Host, e.Guest, e.OfferId, e.Step, false, "server guard");
         }, receiveCanceled: true);
+        Events.On<EntityDamagedEvent>(ObserveBotHit);
+        Events.On<EntityFallEvent>(ObserveBotFall);
         Events.On<NetVanillaClientEvent>(LetBotsIn);
         string state;
         try
@@ -185,6 +187,7 @@ public sealed partial class LabBotTestMod : Mod
                 "offer_fixture" => OfferFixture(rq),
                 "native_offer_fixture" => NativeOfferFixture(),
                 "offer_state" => OfferState(rq),
+                "bot_hits" => BotHits(rq),
                 "seat_fixture" => SeatFixture(rq),
                 "seat_end" => SeatEnd(rq),
                 "seat_state" => SeatState(rq),

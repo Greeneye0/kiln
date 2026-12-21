@@ -27,6 +27,11 @@ PYCODE
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -D__fastcall= \
     -I"$here/../../../core/abi" -I"$out" "$here/inline_hit_test.cpp" -o "$out/inline-hit-test"
 "$out/inline-hit-test"
+# The same layout over the game's own reflection of every build Kiln has a type dump of, with that build's hook captures
+# (combat.before_hit was off on every build until 0.2.0-dev.33.20: the record's fields are its bases').
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
+    -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/inline_hit_dump_test.cpp" -o "$out/inline-hit-dump-test"
+"$out/inline-hit-dump-test" "$repo" "$repo"/sigdb/types/*/*.json
 # the lazy fall taps' arm decision (fall_taps.h): fallStore never dropped under a worker's restore
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/fall_taps_test.cpp" -o "$out/fall-taps-test"
 "$out/fall-taps-test"
@@ -86,6 +91,18 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= \
     -I"$here/../../../core/abi" "$here/reflected_test.cpp" -o "$out/reflected-test"
 "$out/reflected-test"
+# revives (since 0.2.0-dev.33.23): the RevivedPlayerEvent queue walk, cut out of engine.cpp, over a fake events-in queue
+python3 -I - "$here/../engine.cpp" "$out/revive_queue_under_test.h" <<'PYCODE'
+from pathlib import Path
+import sys
+s = Path(sys.argv[1]).read_text()
+a = s.index("// The events-in queue of a program")
+b = s.index("}  // namespace kc", s.index("bool walk_revived_queue(", a))
+Path(sys.argv[2]).write_text("namespace kc {\n" + s[a:b] + "}  // namespace kc\n")
+PYCODE
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= '-D__try=try' '-D__except(...)=catch (...)' \
+    -I"$here/../../../core/abi" -I"$out" "$here/revive_queue_test.cpp" -o "$out/revive-queue-test"
+"$out/revive-queue-test"
 # kiln.combat.speed (Kiln's action speed, since 0.2.0-dev.31.30): rate table, routes, clock / graph / bow hooks over fakes;
 # since 0.2.0-dev.32.9 the weapon classes, with the real keen::ItemRegistryResource when KILN_ITEMREG_RESOURCE names its
 # bytes or the game folder is given as above (listed by type; the GUID is not baked into the test)

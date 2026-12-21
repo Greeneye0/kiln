@@ -697,6 +697,20 @@ fn the_cores_new_build_backup_is_on_the_backups_list_and_restores() {
     let names: Vec<_> = super::backup::list(&instance).unwrap().into_iter().filter(|b| b.source == "new-build").map(|b| b.name).collect();
     assert_eq!(names.len(), 2);
     assert!(names.iter().any(|n| n.starts_with("new-build-before-restore-")) && names.contains(&listed[0].name), "{names:?}");
+
+    // (0.2.0-dev.33.23) the core's copy of a world that was about to lose things from mods: the same folder, its own name
+    let lost = "20261220T120000Z-missing-mods";
+    std::fs::rename(set.join(id), set.join(lost)).unwrap();
+    let mut m = m;
+    m["id"] = lost.into();
+    m.as_object_mut().unwrap().remove("newBuild");
+    m["missingContent"] = serde_json::json!({"worlds": [], "missing": ["chestmod:big_chest"]});
+    std::fs::write(set.join(lost).join("backup.json"), m.to_string()).unwrap();
+    let listed: Vec<_> = super::backup::list(&instance).unwrap().into_iter().filter(|b| b.source == "missing-content").collect();
+    assert_eq!(listed.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), [format!("missing-content-{lost}")]);
+    std::fs::write(dir.join("savegame/3ad85aea"), b"world without the chest").unwrap();
+    super::backup::restore(&instance, &listed[0].name, &mut lines).unwrap();
+    assert_eq!(std::fs::read(dir.join("savegame/3ad85aea")).unwrap(), b"world with mod blocks");
     std::fs::remove_dir_all(root).unwrap();
 }
 

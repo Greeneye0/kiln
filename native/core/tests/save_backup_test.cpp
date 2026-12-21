@@ -15,9 +15,20 @@
 //   - the backup folder inside a save folder (saveDirectory "."): never copied into itself;
 //   - off (new_build_backup.enabled false): nothing;
 //   - a kiln-manage restore holding the folder's .lock (Rust's File::try_lock: flock here): nothing listed or copied, no
-//     marker (tried again); an app id of 0 (a non-Steam shortcut's SteamAppId) names no Steam folder.
+//     marker (tried again); an app id of 0 (a non-Steam shortcut's SteamAppId) names no Steam folder;
+// and (0.2.0-dev.33.23) the copies before a world is loaded without the mod content it was saved with:
+//   - run_idle (a start without Kiln's mods): the worlds whose last save Kiln made with mod content in it, Kiln's records of
+//     them and the characters; not a world without mod content, not one the game saved without Kiln since, not the game's
+//     rolling copies; once per state of those worlds (a new-version backup that has them does not count); a record that cannot
+//     be read counts as mod content, as does one of an older Kiln that did not note placed things; the second such start after the loss leaves the copy from before it alone;
+//   - run_world (one loaded world, for Kiln.Content): that world only, only the save the game loaded, before and after; one
+//     the game's save overtook or a full disk cut short is thrown away, with the reason;
+//   - the new-version copies' "keep" never removes one of these, and these keep their own newest ten per world, besides its
+//     first copy, its first for each mod's loss and its first Kiln could not judge; a loss is "done" only in a copy made for it;
+//   - nothing in the save folders changes.
 //   native/core/tests/test-save-backup.sh
 #include <algorithm>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -33,6 +44,7 @@
 #ifndef _WIN32
 #include <fcntl.h>
 #include <sys/file.h>
+#include <sys/resource.h>
 #include <unistd.h>
 #endif
 
@@ -166,6 +178,12 @@ static std::vector<fs::path> backups_in(const fs::path& root) {
         if (fs::is_regular_file(e.path() / "backup.json")) out.push_back(e.path());
     std::sort(out.begin(), out.end());
     return out;
+}
+// No half copy: only finished backups, the markers and the lock.
+static void nothing_left(const fs::path& root) {
+    std::error_code ec;
+    for (const auto& d : fs::directory_iterator(root, ec))
+        CHECK_MSG(d.path().filename() == "builds" || d.path().filename() == ".lock" || fs::is_regular_file(d.path() / "backup.json"), d.path().string());
 }
 static std::set<std::string> keys(const json& j) {
     std::set<std::string> out;
@@ -539,6 +557,760 @@ static void test_restore_lock() {
 #endif
 }
 
+// ---- before a world is loaded without the mod content it was saved with ----
+static const char* const kWorldA = "0a1b2c3d-0000-4000-8000-00000000000a";
+static const char* const kWorldB = "0a1b2c3d-0000-4000-8000-00000000000b";
+static const char* const kWorldC = "0a1b2c3d-0000-4000-8000-00000000000c";
+
+static std::string le32(uint32_t v) { return {static_cast<char>(v), static_cast<char>(v >> 8), static_cast<char>(v >> 16), static_cast<char>(v >> 24)}; }
+// A world file as the game writes it: "SV2C", the GUID at 0x0c in Windows byte order, revision, UTC seconds, the rest.
+static std::string world_bytes(const std::string& guid, uint32_t rev, uint32_t unix_s, const std::string& rest) {
+    std::string hex;
+    for (const char c : guid)
+        if (c != '-') hex += c;
+    std::string raw;
+    for (size_t i = 0; i < 32; i += 2) raw += static_cast<char>(std::stoi(hex.substr(i, 2), nullptr, 16));
+    std::string g{raw[3], raw[2], raw[1], raw[0], raw[5], raw[4], raw[7], raw[6]};
+    g += raw.substr(8);
+    return "SV2C" + std::string(8, '\x01') + g + le32(rev) + le32(unix_s) + rest;
+}
+// Kiln.Saves' record of one save: a manifest under the revision and time, and one blob per bundle.
+static void record(const fs::path& worlds, const std::string& guid, uint32_t rev, uint32_t unix_s, const json& content, const json& gamedata,
+                   bool pending = false) {
+    json bundles = json::object();
+    const auto bundle = [&](const char* scope, const char* key, const json& value) {
+        if (value.is_null()) return;
+        const std::string text = json{{"format", 1}, {"scope", scope}, {"keys", {{key, value}}}}.dump();
+        put(worlds / guid / "blobs" / sha(text).substr(0, 2) / (sha(text) + ".json"), text);
+        bundles[scope] = {{"sha256", sha(text)}, {"size", text.size()}};
+    };
+    bundle("world/kiln.content", "missing-content", content);
+    bundle("world/kiln.gamedata", "missing-gamedata", gamedata);
+    char name[48];
+    if (pending) std::snprintf(name, sizeof name, "%010u.pending.json", rev);
+    else std::snprintf(name, sizeof name, "%010u-%u.json", rev, unix_s);
+    put(worlds / guid / "manifests" / name, json{{"format", 1}, {"world", guid}, {"revision", rev}, {"bundles", bundles}}.dump());
+}
+static const json kItems{{"Format", 1}, {"Items", {{"5f0c9e2a-0000-4000-8000-000000000001", {{"Name", "hidden_drawer"}}}}}};
+static const json kNoItems{{"Format", 1}, {"Items", json::object()}};
+// a save by 0.2.0-dev.33.23 or later: what mods placed was noted, and there was nothing
+static const json kNonePlaced{{"Format", 1}, {"Clones", json::object()}, {"Placed", json::object()}, {"PlacedAt", 7}};
+static const json kPlaced{{"Format", 1}, {"Clones", json::object()}, {"Placed", {{"5f0c9e2a-0000-4000-8000-000000000002", {{"Name", "drawer"}}}}}};
+
+// A client with three worlds: A (Steam) saved with mod content, B (Steam) saved by Kiln without any, C (local) with mod
+// content on its record's revision 5 but saved by the game without Kiln since (revision 6).
+struct Modded {
+    Client c;
+    fs::path remote, data;
+    Env env;
+};
+static Modded modded_fixture(const std::string& name, Log* log) {
+    Modded m{client_fixture(name), {}, {}, {}};
+    m.remote = m.c.steam1 / "userdata" / "111" / "1203620" / "remote";
+    m.data = m.c.game / "kiln" / "data";
+    put(m.remote / "world0.ksd", world_bytes(kWorldA, 40, 1000, "chests of A"));
+    put(m.remote / "world1.ksd", world_bytes(kWorldB, 7, 2000, "B"));
+    put(m.c.saved / "keen games" / "Enshrouded" / "default" / "world2.ksd", world_bytes(kWorldC, 6, 3000, "C, already without its blocks"));
+    put(m.c.saved / "keen games" / "Enshrouded" / "default" / "backup" / "world2.ksd.backup-1", world_bytes(kWorldC, 4, 2500, "rolling"));
+    record(m.data / "worlds", kWorldA, 40, 1000, kItems, nullptr);
+    record(m.data / "worlds", kWorldB, 7, 2000, kNoItems, kNonePlaced);
+    record(m.data / "worlds", kWorldC, 5, 2900, kItems, kPlaced);
+    put(m.data / "worldtables" / "worlds" / (std::string(kWorldA) + ".json"), "materials of A");
+    put(m.data / "worldtables" / "worlds" / (std::string(kWorldC) + ".json"), "materials of C");
+    put(m.data / "kiln.terrain" / kWorldB / "mod.json", "terrain of B");
+    put(m.data / "kiln.terrain" / kWorldA / "mod.json", "terrain of A");
+    m.c.folders = client_folders(m.c.game, {m.c.steam1, m.c.steam2}, "1203620", m.c.saved);
+    m.env = env_for(m.c.game, m.c.folders, kSha1, log);
+    return m;
+}
+static std::set<std::string> copied(const fs::path& backup) {
+    std::set<std::string> out;
+    const json m = json::parse(read(backup / "backup.json"));
+    for (const auto& e : m["entries"]) {
+        const std::string key = e["dir"].get<std::string>() + "/" + e["rel"].get<std::string>();
+        const std::string text = read(backup / e["dir"].get<std::string>() / e["rel"].get<std::string>());
+        CHECK_MSG(e["size"] == text.size() && e["sha256"] == sha(text), key);
+        out.insert(key);
+    }
+    return out;
+}
+static std::string join(const std::set<std::string>& s) {
+    std::string out;
+    for (const auto& x : s) out += x + " ";
+    return out;
+}
+
+static void test_idle_start_copies_modded_worlds() {
+    reset_hooks();
+    Log log;
+    Modded m = modded_fixture("idle", &log);
+    const Snapshot before = client_sources(m.c);
+    const Result r = run_idle(m.env, "unverified", "the player declined to continue with mods");
+    CHECK_MSG(r.outcome == Outcome::Made, log.all());
+    if (r.outcome != Outcome::Made) return;
+    const json j = json::parse(read(r.folder / "backup.json"));
+    CHECK(j["format"] == 1 && j["reason"] == "launch" && j["gameId"] == "client" && j["id"] == r.folder.filename().string());
+    CHECK(j["withoutMods"] == "unverified" && !j.contains("newBuild") && j["note"].is_string());
+    CHECK_MSG(j["missingContent"]["worlds"] == json::array({{{"world", kWorldA}, {"revision", 40}, {"worldUnix", 1000}, {"dir", "steam-111"}, {"rel", "world0.ksd"}}}),
+              j["missingContent"].dump());
+    std::set<std::string> got = copied(r.folder), records;
+    for (auto it = got.begin(); it != got.end();) {
+        if (it->rfind("kiln-worlds/", 0) == 0) records.insert(*it), it = got.erase(it);
+        else ++it;
+    }
+    // A with Kiln's records of it, the characters beside it; not B, not C, no rolling copy, no other world's records
+    const std::set<std::string> want{"steam-111/world0.ksd", "steam-111/character0.ksd", "local/settings.json", "kiln-characters/c1.json",
+                                     "kiln-worldtables/" + std::string(kWorldA) + ".json", "kiln-terrain/" + std::string(kWorldA) + "/mod.json",
+                                     "kiln-terrain/w/witness.bin", "kiln-worldtables/0a1b2c3d.json"};  // the last two: no world's id, so kept
+    CHECK_MSG(got == want, join(got));
+    CHECK_MSG(records.count("kiln-worlds/" + std::string(kWorldA) + "/manifests/0000000040-1000.json") == 1, join(records));
+    for (const std::string& rec : records) CHECK_MSG(rec.find(kWorldB) == std::string::npos && rec.find(kWorldC) == std::string::npos, rec);
+    CHECK(read(r.folder / "steam-111" / "world0.ksd") == world_bytes(kWorldA, 40, 1000, "chests of A"));
+    CHECK(client_sources(m.c) == before);
+    CHECK(!fs::exists(m.env.root / "builds"));  // no marker: the copy itself says what is copied
+    CHECK_MSG(log.has("world0.ksd") && log.has(r.folder.filename().string()), log.all());
+
+    // the same start again (the game was closed without a save): nothing new
+    g_now += 60;
+    Result again = run_idle(m.env, "unverified", "again");
+    CHECK(again.outcome == Outcome::Done && again.folder == r.folder);
+    CHECK(backups_in(m.env.root).size() == 1);
+    // the game loaded A without the mods and saved it: its things are gone from the file, and the copy from before stays
+    put(m.remote / "world0.ksd", world_bytes(kWorldA, 41, 1100, "A without its chests"));
+    g_now += 60;
+    again = run_idle(m.env, "unverified", "again");
+    CHECK(again.outcome == Outcome::Nothing);
+    CHECK(backups_in(m.env.root).size() == 1 && read(r.folder / "steam-111" / "world0.ksd") == world_bytes(kWorldA, 40, 1000, "chests of A"));
+    // played on with the mods: the next start without them copies the newer state
+    put(m.remote / "world0.ksd", world_bytes(kWorldA, 50, 1200, "chests of A, more of them"));
+    record(m.data / "worlds", kWorldA, 50, 1200, nullptr, kPlaced, /*pending=*/true);
+    g_now += 60;
+    again = run_idle(m.env, "no-mods", "again");
+    CHECK_MSG(again.outcome == Outcome::Made && again.folder != r.folder, log.all());
+    CHECK(backups_in(m.env.root).size() == 2);
+}
+
+static void test_idle_start_edges() {
+    reset_hooks();
+    Log log;
+    Modded m = modded_fixture("idle-edges", &log);
+    // nothing at risk: no folder is even made
+    record(m.data / "worlds", kWorldA, 40, 1000, kNoItems, kNonePlaced);
+    CHECK_MSG(run_idle(m.env, "safe-idle", "x").outcome == Outcome::Nothing, log.all());
+    CHECK(!fs::exists(m.env.root));
+    // a record that cannot be read may hold anything: copied
+    put(m.data / "worlds" / kWorldA / "manifests" / "0000000040-1000.json", "{ broken");
+    Result r = run_idle(m.env, "safe-idle", "x");
+    CHECK_MSG(r.outcome == Outcome::Made && log.has("cannot be read"), log.all());
+    // saved by a Kiln before 0.2.0-dev.33.23: no item or clone of a mod, and what was placed was not noted. Copied, once
+    const json older{{"Format", 1}, {"Clones", json::object()}};
+    for (const json& gamedata : {json(nullptr), older}) {
+        Modded o = modded_fixture("idle-older", &log);
+        record(o.data / "worlds", kWorldA, 40, 1000, kNoItems, gamedata);
+        log.lines.clear();
+        r = run_idle(o.env, "safe-idle", "x");
+        CHECK_MSG(r.outcome == Outcome::Made && log.has("older Kiln") && log.has("may have been"), log.all());
+        g_now += 5;
+        CHECK(run_idle(o.env, "safe-idle", "x").outcome == Outcome::Done && backups_in(o.env.root).size() == 1);
+        WorldCopy blind;
+        blind.file = o.remote / "world0.ksd";
+        CHECK(run_world(o.env, blind).outcome == Outcome::Done);
+    }
+    // a blob that is gone counts the same
+    Modded g = modded_fixture("idle-blob-gone", &log);
+    fs::remove_all(g.data / "worlds" / kWorldA / "blobs");
+    CHECK(run_idle(g.env, "safe-idle", "x").outcome == Outcome::Made);
+
+    // a new-version copy of this very start has the world already (the first start of an unknown version, answered with No):
+    // it goes with the newest `keep` of its kind, so the start without mods has its own copy (test_a_loss_has_a_copy_of_its_own)
+    Modded n = modded_fixture("idle-new-build", &log);
+    const Result first = run(n.env);
+    CHECK(first.outcome == Outcome::Made);
+    r = run_idle(n.env, "unverified", "x");
+    CHECK(r.outcome == Outcome::Made && r.folder != first.folder);
+    CHECK(backups_in(n.env.root).size() == 2);
+
+    // off, too big, no room, a restore running, a failure: nothing is left, the player is told, the next start tries again
+    Modded b = modded_fixture("idle-bounds", &log);
+    const Snapshot before = client_sources(b.c);
+    b.env.options.enabled = false;
+    CHECK(run_idle(b.env, "safe-idle", "x").outcome == Outcome::Off);
+    b.env.options.enabled = true;
+    b.env.options.max_bytes = 20;
+    log.lines.clear();
+    r = run_idle(b.env, "safe-idle", "x");
+    CHECK_MSG(r.outcome == Outcome::TooBig && log.has("NOT copied") && log.has("max_mib"), log.all());
+    b.env.options.max_bytes = uint64_t{1} << 40;
+    g_fake_free = 100;
+    CHECK(run_idle(b.env, "safe-idle", "x").outcome == Outcome::NoRoom);
+    reset_hooks();
+    g_fail_at = 2;
+    log.lines.clear();
+    r = run_idle(b.env, "safe-idle", "x");
+    CHECK_MSG(r.outcome == Outcome::Failed && log.has("NOT copied") && log.has("injected read failure"), log.all());
+    CHECK(backups_in(b.env.root).empty());
+#ifndef _WIN32
+    reset_hooks();
+    const int held = ::open((b.env.root / ".lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    CHECK(held >= 0 && ::flock(held, LOCK_EX | LOCK_NB) == 0);
+    CHECK(run_idle(b.env, "safe-idle", "x").outcome == Outcome::Failed && g_copied == 0);
+    ::close(held);
+#endif
+    reset_hooks();
+    CHECK(run_idle(b.env, "safe-idle", "x").outcome == Outcome::Made);
+    CHECK(client_sources(b.c) == before);
+
+    // a dedicated server whose save folder is its game folder: the world and Kiln's records of it, nothing else of the game
+    const fs::path s = fresh("idle-server");
+    put(s / "enshrouded_server.json", R"({"saveDirectory": "."})");
+    put(s / "enshrouded_server.exe", "the game");
+    put(s / "world0.ksd", world_bytes(kWorldA, 3, 10, "server world"));
+    put(s / "backup" / "world0.ksd.backup-0", world_bytes(kWorldA, 3, 10, "server world"));
+    record(s / "kiln" / "data" / "worlds", kWorldA, 3, 10, nullptr, kPlaced);
+    put(s / "kiln" / "backups" / "mine" / "world0.ksd", world_bytes(kWorldA, 3, 10, "server world"));
+    put(s / "3ad85aea", world_bytes(kWorldB, 5, 20, "a world under another file name"));
+    record(s / "kiln" / "data" / "worlds", kWorldB, 5, 20, nullptr, kPlaced);
+    r = run_idle(env_for(s, server_folders(s), kSha1, &log, "server"), "safe-idle", "x");
+    CHECK_MSG(r.outcome == Outcome::Made, log.all());
+    if (r.outcome == Outcome::Made) {
+        std::set<std::string> got = copied(r.folder);
+        CHECK_MSG(got.size() == 6 && got.count("savegame/world0.ksd") == 1 && got.count("savegame/3ad85aea") == 1 && json::parse(read(r.folder / "backup.json"))["gameId"] == "server", join(got));
+    }
+}
+
+static void test_one_loaded_world() {
+    reset_hooks();
+    Log log;
+    Modded m = modded_fixture("world", &log);
+    const Snapshot before = client_sources(m.c);
+    WorldCopy w;
+    w.world = kWorldB;
+    w.revision = 7;
+    w.unix_s = 2000;
+    w.file = m.remote / "world1.ksd";
+    w.note = "Before drawers went missing";
+    w.missing = {"moredrawers:drawer"};
+    Result r = run_world(m.env, w);
+    CHECK_MSG(r.outcome == Outcome::Made, log.all());
+    if (r.outcome != Outcome::Made) return;
+    json j = json::parse(read(r.folder / "backup.json"));
+    CHECK(j["note"] == "Before drawers went missing" && !j.contains("withoutMods") && !j.contains("newBuild") && j["reason"] == "launch");
+    CHECK(j["missingContent"]["missing"] == json::array({"moredrawers:drawer"}) && j["missingContent"]["worlds"][0]["world"] == kWorldB);
+    std::set<std::string> got = copied(r.folder);
+    CHECK_MSG(got.count("steam-111/world1.ksd") == 1 && got.count("kiln-terrain/" + std::string(kWorldB) + "/mod.json") == 1, join(got));
+    for (const std::string& f : got) CHECK_MSG(f == "steam-111/world1.ksd" || (f.rfind("kiln-", 0) == 0 && f.find(kWorldB) != std::string::npos), f);
+    // all of Kiln.Saves' folder of that world (its manifests and blobs, carried items' records among them): going back to the
+    // copy is then a restored backup for them
+    size_t saves_files = 0;
+    for (const auto& e : fs::recursive_directory_iterator(m.data / "worlds" / kWorldB))
+        if (e.is_regular_file()) {
+            ++saves_files;
+            const std::string rel = "kiln-worlds/" + fs::relative(e.path(), m.data / "worlds").generic_string();
+            CHECK_MSG(got.count(rel) == 1, rel + " is not in " + join(got));
+        }
+    CHECK(saves_files >= 2);
+    CHECK(client_sources(m.c) == before);
+    // asked again for the same save: the copy that is there
+    g_now += 5;
+    Result again = run_world(m.env, w);
+    CHECK(again.outcome == Outcome::Done && again.folder == r.folder);
+
+    // the id in another spelling, a time Kiln does not know, a local world below the folder's top
+    WorldCopy c;
+    c.world = "0A1B2C3D-0000-4000-8000-00000000000C";
+    c.revision = 6;
+    c.file = m.c.saved / "keen games" / "Enshrouded" / "default" / "world2.ksd";
+    g_now += 5;
+    r = run_world(m.env, c);
+    CHECK_MSG(r.outcome == Outcome::Made, log.all());
+    if (r.outcome == Outcome::Made) CHECK(copied(r.folder).count("local/default/world2.ksd") == 1);
+
+    // not the save the game loaded: refused, nothing left (a later save, another world, no world, a file elsewhere)
+    const size_t have = backups_in(m.env.root).size();
+    g_now += 5;
+    WorldCopy bad = w;
+    put(m.remote / "world1.ksd", world_bytes(kWorldB, 8, 2100, "saved since"));
+    CHECK(run_world(m.env, bad).outcome == Outcome::Failed);
+    // the same revision saved at another time (a backup put back and played on): not the save that was loaded either
+    bad.revision = 8;
+    bad.unix_s = 2099;
+    CHECK(run_world(m.env, bad).outcome == Outcome::Failed);
+    bad = w;
+    bad.world = kWorldA;
+    CHECK(run_world(m.env, bad).outcome == Outcome::Failed);
+    bad.world = "no id";
+    CHECK(run_world(m.env, bad).outcome == Outcome::Failed);
+    // Kiln could not tell the world, only its file: the file's own header says which save it is. Kiln has no record of that
+    // save with things from mods: nothing to keep. It has one: copied
+    bad.world = "";
+    bad.revision = bad.unix_s = 0;
+    CHECK_MSG(run_world(m.env, bad).outcome == Outcome::Nothing && log.has("no record of things from mods"), log.all());
+    CHECK(backups_in(m.env.root).size() == have);
+    Modded u = modded_fixture("world-unknown", &log);
+    WorldCopy unknown;
+    unknown.file = u.remote / "world0.ksd";
+    r = run_world(u.env, unknown);
+    CHECK_MSG(r.outcome == Outcome::Made, log.all());
+    if (r.outcome == Outcome::Made) CHECK(json::parse(read(r.folder / "backup.json"))["missingContent"]["worlds"][0]["revision"] == 40);
+    bad = w;
+    bad.file = g_scratch / "elsewhere" / "world1.ksd";
+    put(bad.file, world_bytes(kWorldB, 7, 2000, "B"));
+    CHECK(run_world(m.env, bad).outcome == Outcome::Failed);
+    // saved while it was copied (the hook stands for the game's write): the header differs afterwards, so no copy claims it
+    static fs::path target;
+    static std::string later;
+    target = m.remote / "world1.ksd";
+    later = world_bytes(kWorldB, 9, 2200, "saved since");
+    put(target, world_bytes(kWorldB, 8, 2100, "saved since"));
+    bad = w;
+    bad.revision = 8;
+    bad.unix_s = 2100;
+    g_copy_hook = [](const fs::path& src) {
+        if (src == target) return;  // after the world itself, while Kiln's records are copied
+        std::ofstream(target, std::ios::binary | std::ios::trunc) << later;
+    };
+    CHECK(run_world(m.env, bad).outcome == Outcome::Failed);
+    // emptied and not written yet, as the game begins its write: no header at all
+    put(target, world_bytes(kWorldB, 8, 2100, "saved since"));
+    later.clear();
+    CHECK(run_world(m.env, bad).outcome == Outcome::Failed);
+    CHECK(backups_in(m.env.root).size() == have);
+    nothing_left(m.env.root);
+    // saved whole after the check before the copy, and before the world itself is copied: the copy and the file read the same,
+    // but it is not the save that was loaded; only the copy's own header tells
+    put(target, world_bytes(kWorldB, 8, 2100, "saved since"));
+    later = world_bytes(kWorldB, 9, 2200, "saved since");
+    static int tries;
+    tries = 0;
+    g_copy_hook = [](const fs::path& src) {
+        if (src == target) ++tries;
+        if (src != target || later.empty()) return;  // the world itself, once
+        std::ofstream(target, std::ios::binary | std::ios::trunc) << later;
+        later.clear();
+    };
+    CHECK(run_world(m.env, bad).outcome == Outcome::Failed);
+    CHECK_MSG(tries == 1, std::to_string(tries));  // the file is another save now: not tried again
+    CHECK(backups_in(m.env.root).size() == have);
+    nothing_left(m.env.root);
+    g_copy_hook = [](const fs::path& src) {
+        if (src == target) return;
+        std::ofstream(target, std::ios::binary | std::ios::trunc) << later;
+    };
+    // written by somebody who does not begin with the header: the same size and header, other bytes. The first try is
+    // thrown away, the second has the file as it is
+    put(target, world_bytes(kWorldB, 8, 2100, "saved since"));
+    later = world_bytes(kWorldB, 8, 2100, "saved sinCE");
+    r = run_world(m.env, bad);
+    CHECK_MSG(r.outcome == Outcome::Made, log.all());
+    if (r.outcome == Outcome::Made) CHECK(read(r.folder / "steam-111" / "world1.ksd") == later);
+    nothing_left(m.env.root);
+    g_copy_hook = &copy_hook;
+    put(target, world_bytes(kWorldB, 9, 2200, "saved since"));
+    // one of Kiln's records changes meanwhile (a service saved its table at the load): the world is still copied
+    g_change_at = 2;
+    g_copied = 0;
+    bad.revision = 9;
+    bad.unix_s = 2200;
+    CHECK_MSG(run_world(m.env, bad).outcome == Outcome::Made, log.all());
+#ifndef _WIN32
+    // the copy on the disk is not what was written (a disk or a scanner that loses it; a link to /dev/null stands for it).
+    // Nothing but the read-back looks at the copy of Kiln's records: refused at every try, nothing left
+    static fs::path root, record;
+    root = m.env.root;
+    record = m.data / "kiln.terrain" / kWorldB / "mod.json";
+    g_copy_hook = [](const fs::path& src) {
+        if (src != record) return;
+        for (const auto& e : fs::directory_iterator(root)) {
+            const std::string n = e.path().filename().string();
+            if (n.size() < 8 || n.compare(n.size() - 8, 8, ".partial") != 0) continue;
+            const fs::path dst = e.path() / "kiln-terrain" / kWorldB / "mod.json";
+            fs::create_directories(dst.parent_path());
+            fs::create_symlink("/dev/null", dst);
+        }
+    };
+    const size_t had = backups_in(m.env.root).size();
+    g_now += 5;
+    put(target, world_bytes(kWorldB, 10, 2300, "saved since"));
+    bad.revision = 10;
+    bad.unix_s = 2300;
+    log.lines.clear();
+    r = run_world(m.env, bad);
+    CHECK_MSG(r.outcome == Outcome::Failed && log.has("after the copy"), log.all());
+    CHECK(backups_in(m.env.root).size() == had);
+    nothing_left(m.env.root);
+    g_copy_hook = &copy_hook;
+#endif
+}
+
+// A disk that fills up while a big world is copied (a limit on the size of a file stands for it): the half copy is removed,
+// the reason is told, and the world is as it was.
+static void test_a_disk_that_fills_up() {
+#ifndef _WIN32
+    reset_hooks();
+    Log log;
+    Modded m = modded_fixture("disk-full", &log);
+    const std::string big = world_bytes(kWorldB, 7, 2000, std::string(3u << 20, 'b'));
+    put(m.remote / "world1.ksd", big);
+    WorldCopy w;
+    w.world = kWorldB, w.revision = 7, w.unix_s = 2000, w.file = m.remote / "world1.ksd";
+    std::signal(SIGXFSZ, SIG_IGN);
+    rlimit before{};
+    CHECK(::getrlimit(RLIMIT_FSIZE, &before) == 0);
+    rlimit small = before;
+    small.rlim_cur = 2u << 20;
+    const auto untouched = [&] { return backups_in(m.env.root).empty() && read(w.file) == big; };
+    // there is room and the disk still takes no more: every try ends there
+    CHECK(::setrlimit(RLIMIT_FSIZE, &small) == 0);
+    Result r = run_world(m.env, w);
+    CHECK_MSG(r.outcome == Outcome::Failed && r.why.find("the disk refused it") != std::string::npos, r.why);
+    CHECK(log.has("NOT copied") && untouched());
+    nothing_left(m.env.root);
+    // it is full after the check for room: the next try does not begin
+    g_copy_hook = [](const fs::path&) { g_fake_free = 4096; };
+    r = run_world(m.env, w);
+    CHECK_MSG(r.outcome == Outcome::NoRoom && r.why.find("0.0 MiB free on the disk") != std::string::npos, r.why);
+    CHECK(untouched());
+    nothing_left(m.env.root);
+    // the copy for a new game version has one try
+    reset_hooks();
+    g_copy_hook = [](const fs::path&) { g_fake_free = 4096; };
+    r = run(m.env);
+    CHECK_MSG(r.outcome == Outcome::Failed && r.why.find("the disk is full, 0.0 MiB free") != std::string::npos, r.why);
+    CHECK(untouched());
+    nothing_left(m.env.root);
+    CHECK(::setrlimit(RLIMIT_FSIZE, &before) == 0);
+    reset_hooks();
+    CHECK(run_world(m.env, w).outcome == Outcome::Made);
+    g_copy_hook = &copy_hook;
+#endif
+}
+
+static void test_the_two_kinds_keep_their_own() {
+    reset_hooks();
+    Log log;
+    Modded m = modded_fixture("kinds", &log);
+    m.env.options.keep = 2;
+    const Result lost = run_idle(m.env, "unverified", "x");
+    CHECK(lost.outcome == Outcome::Made);
+    // three new game versions later (keep 2): the copy from before the loss is still there, and it counts for nobody else
+    for (const std::string& exe : {kSha2, kSha3, kSha4}) {
+        g_now += 3600;
+        m.env.exe_sha256 = exe;
+        CHECK(run(m.env).outcome == Outcome::Made);
+    }
+    CHECK_MSG(fs::exists(lost.folder / "backup.json"), "the copy from before the loss was pruned");
+    CHECK(backups_in(m.env.root).size() == 3);
+    // many more of world A: its newest ten stay, B's only one and the new-version copies too
+    WorldCopy b;
+    b.world = kWorldB, b.revision = 7, b.unix_s = 2000, b.file = m.remote / "world1.ksd";
+    put(b.file, world_bytes(kWorldB, 7, 2001, "B as no other backup has it"));
+    b.unix_s = 2001;
+    g_now += 3600;
+    const Result only = run_world(m.env, b);
+    CHECK_MSG(only.outcome == Outcome::Made, log.all());
+    std::vector<fs::path> of_a;
+    for (uint32_t i = 0; i < 12; ++i) {
+        WorldCopy a;
+        a.world = kWorldA, a.revision = 60 + i, a.file = m.remote / "world0.ksd";
+        put(a.file, world_bytes(kWorldA, a.revision, 0, "A"));
+        g_now += 3600;
+        const Result r = run_world(m.env, a);
+        CHECK_MSG(r.outcome == Outcome::Made, log.all());
+        of_a.push_back(r.folder);
+    }
+    size_t left = 0;
+    for (const auto& f : of_a) left += fs::exists(f);
+    // the idle start's copy is A's first: it stays (test_the_first_copy_of_a_loss_stays)
+    CHECK_MSG(left == 10 && !fs::exists(of_a[0]) && !fs::exists(of_a[1]) && fs::exists(lost.folder), std::to_string(left));
+    CHECK(fs::exists(only.folder));
+    CHECK(backups_in(m.env.root).size() == 10 + 1 + 2 + 1);
+}
+
+// A world loaded without a mod again and again, with the mod in between (two profiles, a mod that fails now and then): every
+// start without it makes a copy, and each later one already misses what the first loss took. The first copy of the world, and
+// the first that names something missing, never go; past them the newest ten stay.
+static void test_the_first_copy_of_a_loss_stays() {
+    reset_hooks();
+    Log log;
+    Modded m = modded_fixture("first-of-a-loss", &log);
+    std::vector<fs::path> made;
+    for (uint32_t i = 0; i < 14; ++i) {
+        WorldCopy a;
+        a.world = kWorldA, a.revision = 60 + i, a.file = m.remote / "world0.ksd";
+        if (i > 0) a.missing = {"chestmod:big_chest"};  // the first: the copy once after the update (nothing known to be missing)
+        put(a.file, world_bytes(kWorldA, a.revision, 0, i == 1 ? "A with the chest" : "A"));
+        g_now += 3600;
+        const Result r = run_world(m.env, a);
+        CHECK_MSG(r.outcome == Outcome::Made, log.all());
+        made.push_back(r.folder);
+    }
+    CHECK_MSG(fs::exists(made[0] / "backup.json"), "the world's first copy was pruned");
+    CHECK_MSG(fs::exists(made[1] / "backup.json") && read(made[1] / "steam-111" / "world0.ksd") == world_bytes(kWorldA, 61, 0, "A with the chest"),
+              "the first copy of the loss was pruned");
+    CHECK(!fs::exists(made[2]) && !fs::exists(made[3]));
+    for (size_t i = 4; i < made.size(); ++i) CHECK_MSG(fs::exists(made[i]), made[i].string());
+    CHECK(backups_in(m.env.root).size() == 2 + 10);
+}
+
+// A world whose record Kiln cannot read or compare is copied at every start after a save (Kiln.Content's "unknown"), and
+// nothing in it says what is missing. The first such copy may be the only one with what a mod missing at that start took: it
+// stays like the first copy of a loss.
+static void test_a_copy_kiln_could_not_judge_counts_as_a_loss() {
+    reset_hooks();
+    Log log;
+    Modded m = modded_fixture("could-not-judge", &log);
+    std::vector<fs::path> made;
+    for (uint32_t i = 0; i < 14; ++i) {
+        WorldCopy a;
+        a.world = kWorldA, a.revision = 60 + i, a.file = m.remote / "world0.ksd";
+        a.unknown = i > 0;  // the first: the copy once after the update; then every start could not judge the world
+        put(a.file, world_bytes(kWorldA, a.revision, 0, i == 1 ? "A with the chest" : "A"));
+        record(m.data / "worlds", kWorldA, a.revision, 0, kItems, nullptr);  // saved with things from mods
+        g_now += 3600;
+        const Result r = run_world(m.env, a);
+        CHECK_MSG(r.outcome == Outcome::Made, log.all());
+        made.push_back(r.folder);
+        if (i > 1) continue;
+        const json mc = json::parse(read(r.folder / "backup.json"), nullptr, false)["missingContent"];
+        CHECK_MSG(mc.contains("unknown") == (i == 1) && mc["missing"].empty(), mc.dump());
+    }
+    CHECK_MSG(fs::exists(made[1] / "backup.json") && read(made[1] / "steam-111" / "world0.ksd") == world_bytes(kWorldA, 61, 0, "A with the chest"),
+              "the first copy Kiln could not judge was pruned");
+    CHECK(fs::exists(made[0] / "backup.json") && !fs::exists(made[2]) && !fs::exists(made[3]));
+    CHECK(backups_in(m.env.root).size() == 2 + 10);
+}
+
+// A world copied at a start Kiln could not judge, and at another start for a known loss, in either order: the first copy of
+// each kind stays. Each may be the only copy with what a mod took at its start, and neither takes the other's place (the copy
+// that names the missing mod went after ten more when an earlier start had not been judged).
+static void test_the_first_unknown_and_the_first_loss_both_stay() {
+    for (const bool unknown_first : {true, false}) {
+        reset_hooks();
+        Log log;
+        Modded m = modded_fixture(unknown_first ? "unknown-then-loss" : "loss-then-unknown", &log);
+        const auto bytes = [](uint32_t i) { return world_bytes(kWorldA, 60 + i, 0, i == 1 || i == 2 ? "A with chest " + std::to_string(i) : "A"); };
+        std::vector<fs::path> made;
+        for (uint32_t i = 0; i < 15; ++i) {
+            WorldCopy a;
+            a.world = kWorldA, a.revision = 60 + i, a.file = m.remote / "world0.ksd";
+            // 0: the copy once after the update; 1 and 2: the first of each kind; then starts Kiln could not judge
+            if (i == (unknown_first ? 2u : 1u)) a.missing = {"chestmod:big_chest"};
+            else a.unknown = i > 0;
+            put(a.file, bytes(i));
+            record(m.data / "worlds", kWorldA, a.revision, 0, kItems, nullptr);
+            g_now += 3600;
+            const Result r = run_world(m.env, a);
+            CHECK_MSG(r.outcome == Outcome::Made, log.all());
+            made.push_back(r.folder);
+        }
+        for (const uint32_t i : {0u, 1u, 2u})
+            CHECK_MSG(fs::exists(made[i] / "backup.json") && read(made[i] / "steam-111" / "world0.ksd") == bytes(i),
+                      std::string(unknown_first ? "unknown first: " : "loss first: ") + "copy " + std::to_string(i) + " was pruned");
+        CHECK(!fs::exists(made[3]) && !fs::exists(made[4]));
+        CHECK_MSG(backups_in(m.env.root).size() == 3 + 10, std::to_string(backups_in(m.env.root).size()));
+    }
+}
+
+// Kiln.Content could not judge a world (its record could not be read or compared there): the core reads Kiln's record of that
+// save itself, as for a world Kiln could not tell apart. Nothing from mods in it (a player without mods), or no record of that
+// save: no copy, so such starts neither fill the disk nor keep a copy for good.
+static void test_a_world_kiln_could_not_judge_is_copied_only_with_things_from_mods() {
+    reset_hooks();
+    Log log;
+    Modded m = modded_fixture("could-not-judge-nothing", &log);
+    WorldCopy b;  // B: saved by Kiln, with nothing from mods
+    b.world = kWorldB, b.revision = 7, b.unix_s = 2000, b.file = m.remote / "world1.ksd", b.unknown = true;
+    Result r = run_world(m.env, b);
+    CHECK_MSG(r.outcome == Outcome::Nothing && log.has("no record of things from mods"), log.all());
+    WorldCopy c;  // C: saved by the game without Kiln since Kiln's record of it
+    c.world = kWorldC, c.revision = 6, c.file = m.c.saved / "keen games" / "Enshrouded" / "default" / "world2.ksd", c.unknown = true;
+    CHECK_MSG(run_world(m.env, c).outcome == Outcome::Nothing, log.all());
+    CHECK(backups_in(m.env.root).empty());
+    WorldCopy a;  // A: saved with things from mods
+    a.world = kWorldA, a.revision = 40, a.unix_s = 1000, a.file = m.remote / "world0.ksd", a.unknown = true;
+    r = run_world(m.env, a);
+    CHECK_MSG(r.outcome == Outcome::Made, log.all());
+    if (r.outcome == Outcome::Made) CHECK(json::parse(read(r.folder / "backup.json"))["missingContent"]["unknown"] == true);
+    // what Kiln.Content judged is not asked again: a known loss of B is copied
+    b.unknown = false, b.missing = {"chestmod:big_chest"};
+    CHECK_MSG(run_world(m.env, b).outcome == Outcome::Made, log.all());
+}
+
+// A loss is "done" only in a copy that keeps it as a copy made for a loss would be kept. Not in a new-version backup: those go
+// with the newest `keep` of their kind, and the first start of a game version Kiln does not know is when mods most often go
+// missing (its backup, made at that very start, has every world as it was loaded). Nor in a copy Kiln could not judge, which
+// goes with the newest ten: the world would have no first copy of the loss. Each time the copy that names the loss is made,
+// and it is there when nothing else has what the mod took.
+static void test_a_loss_has_a_copy_of_its_own() {
+    reset_hooks();
+    Log log;
+    const std::string chests = world_bytes(kWorldA, 40, 1000, "chests of A");
+    const auto held = [&](const fs::path& root) {
+        for (const fs::path& b : backups_in(root))
+            if (read(b / "steam-111" / "world0.ksd") == chests) return true;
+        return false;
+    };
+    // the first start of a game version: its backup, then the world loaded without a mod (Kiln.Content) or a start without
+    // mods (the player said No to the version); the save then drops the things, and three more game versions come
+    for (const bool idle : {false, true}) {
+        Modded m = modded_fixture(idle ? "loss-at-new-version-idle" : "loss-at-new-version", &log);
+        CHECK(run(m.env).outcome == Outcome::Made);
+        Result r;
+        if (idle) {
+            r = run_idle(m.env, "unverified", "x");
+        } else {
+            WorldCopy a;
+            a.world = kWorldA, a.revision = 40, a.unix_s = 1000, a.file = m.remote / "world0.ksd", a.missing = {"chestmod:big_chest"};
+            r = run_world(m.env, a);
+        }
+        CHECK_MSG(r.outcome == Outcome::Made, std::string(idle ? "idle: " : "loaded: ") + outcome_name(r.outcome) + "\n" + log.all());
+        put(m.remote / "world0.ksd", world_bytes(kWorldA, 41, 1100, "A without its chests"));
+        for (const std::string& exe : {kSha2, kSha3, kSha4}) {
+            g_now += 86400;
+            m.env.exe_sha256 = exe;
+            CHECK(run(m.env).outcome == Outcome::Made);
+        }
+        CHECK_MSG(held(m.env.root), std::string(idle ? "idle: " : "loaded: ") + "no backup has A as it was loaded with the chests");
+    }
+    // a start Kiln could not judge copied the world (not its first such copy), the game was closed without a save, and the next
+    // start misses a mod: the loss has its own copy, and it outlives the newest ten
+    Modded m = modded_fixture("loss-after-unknown", &log);
+    const auto ask = [&](uint32_t rev, const std::string& rest, bool unknown, bool loss) {
+        WorldCopy a;
+        a.world = kWorldA, a.revision = rev, a.file = m.remote / "world0.ksd", a.unknown = unknown;
+        if (loss) a.missing = {"chestmod:big_chest"};
+        put(a.file, world_bytes(kWorldA, rev, 0, rest));
+        record(m.data / "worlds", kWorldA, rev, 0, kItems, nullptr);
+        g_now += 3600;
+        return run_world(m.env, a);
+    };
+    CHECK(ask(60, "A", false, false).outcome == Outcome::Made);  // the copy once after the update
+    CHECK(ask(61, "A", true, false).outcome == Outcome::Made);   // the first copy Kiln could not judge
+    const Result unknown = ask(62, "A with the chest", true, false);
+    CHECK(unknown.outcome == Outcome::Made);
+    const Result loss = ask(62, "A with the chest", false, true);  // the same save, not saved since: the mod is missing now
+    CHECK_MSG(loss.outcome == Outcome::Made && loss.folder != unknown.folder, std::string(outcome_name(loss.outcome)) + "\n" + log.all());
+    for (uint32_t i = 0; i < 12; ++i) CHECK(ask(63 + i, "A", true, false).outcome == Outcome::Made);
+    bool kept = false;
+    for (const fs::path& b : backups_in(m.env.root)) kept = kept || read(b / "steam-111" / "world0.ksd") == world_bytes(kWorldA, 62, 0, "A with the chest");
+    CHECK_MSG(kept, "no backup has A with the chest");
+    CHECK(!fs::exists(unknown.folder));  // the unknown copy of that save went with the newest ten
+    // asked again for that save as a loss: the copy made for it
+    const Result again = ask(62, "A with the chest", false, true);
+    CHECK(again.outcome == Outcome::Done && again.folder == loss.folder);
+}
+
+// A second mod missing at a later start (or a start without mods, then one mod) has things that no earlier copy has: the first
+// copy of each loss stays, by mod, and a mod that comes and goes at every start after it does not push it out. A thing of no
+// known mod ("?:name") is one of its own: two of them may be of two mods. A loss is "done" only in a copy made for it: one
+// made for another mod's loss may not be kept.
+static void test_each_mod_keeps_the_first_copy_of_its_loss() {
+    for (const int order : {0, 1, 2}) {
+        const bool idle_first = order == 1, no_mod = order == 2;
+        reset_hooks();
+        Log log;
+        Modded m = modded_fixture(idle_first ? "two-losses-idle" : no_mod ? "two-losses-no-mod" : "two-losses", &log);
+        const std::string tag = idle_first ? "idle first: " : no_mod ? "no mod: " : "two mods: ";
+        const auto bytes = [](uint32_t i) { return world_bytes(kWorldA, 60 + i, 0, i == 1 || i == 2 ? "A with the things of loss " + std::to_string(i) : "A"); };
+        std::vector<fs::path> made;
+        for (uint32_t i = 0; i < 15; ++i) {
+            put(m.remote / "world0.ksd", bytes(i));
+            record(m.data / "worlds", kWorldA, 60 + i, 0, kItems, nullptr);
+            g_now += 3600;
+            Result r;
+            if (i == 1 && idle_first) {
+                r = run_idle(m.env, "no-mods", "x");
+            } else {
+                WorldCopy a;
+                a.world = kWorldA, a.revision = 60 + i, a.file = m.remote / "world0.ksd";
+                // 0: the copy once after the update; 1: amod's things go (or a start without mods); 2: bmod's; then bmod comes
+                // and goes (its id in any case). No mod: two things of no known mod, then the second comes and goes
+                if (i == 1) a.missing = {no_mod ? "?:chest" : "amod:chest"};
+                if (i >= 2) a.missing = no_mod ? std::vector<std::string>{"?:bench"} : std::vector<std::string>{i == 2 ? "BMod:bench" : "bmod:bench", "bmod:lamp"};
+                r = run_world(m.env, a);
+            }
+            CHECK_MSG(r.outcome == Outcome::Made, tag + std::to_string(i) + "\n" + log.all());
+            made.push_back(r.folder);
+        }
+        for (const uint32_t i : {0u, 1u, 2u})
+            CHECK_MSG(fs::exists(made[i] / "backup.json") && read(made[i] / "steam-111" / "world0.ksd") == bytes(i), tag + "copy " + std::to_string(i) + " was pruned");
+        CHECK(!fs::exists(made[3]) && !fs::exists(made[4]));
+        CHECK_MSG(backups_in(m.env.root).size() == 3 + 10, std::to_string(backups_in(m.env.root).size()));
+    }
+    // amod is missing, the game closes before a save, and the next start misses bmod: the same save, but a loss of its own
+    reset_hooks();
+    Log log;
+    Modded m = modded_fixture("two-losses-one-save", &log);
+    WorldCopy a;
+    a.world = kWorldA, a.revision = 40, a.unix_s = 1000, a.file = m.remote / "world0.ksd", a.missing = {"amod:chest"};
+    const Result of_a = run_world(m.env, a);
+    CHECK(of_a.outcome == Outcome::Made);
+    g_now += 60;
+    a.missing = {"bmod:bench"};
+    const Result of_b = run_world(m.env, a);
+    CHECK_MSG(of_b.outcome == Outcome::Made && of_b.folder != of_a.folder, std::string(outcome_name(of_b.outcome)) + "\n" + log.all());
+    g_now += 60;
+    a.missing = {"BMOD:lamp"};  // bmod again, another of its things, the same save: its copy (a mod's id in any case)
+    const Result again = run_world(m.env, a);
+    CHECK_MSG(again.outcome == Outcome::Done && again.folder == of_b.folder, outcome_name(again.outcome));
+    // things of no known mod, the same save: each has a copy of its own, and is done in it
+    g_now += 60;
+    a.missing = {"?:chest"};
+    const Result of_x = run_world(m.env, a);
+    g_now += 60;
+    a.missing = {"?:bench"};
+    const Result of_y = run_world(m.env, a);
+    CHECK_MSG(of_x.outcome == Outcome::Made && of_y.outcome == Outcome::Made && of_y.folder != of_x.folder,
+              std::string(outcome_name(of_x.outcome)) + " " + outcome_name(of_y.outcome) + "\n" + log.all());
+    g_now += 60;
+    a.missing = {"amod:chest", "?:chest"};  // two copies have the world as it is, neither made for both: one more
+    const Result both = run_world(m.env, a);
+    CHECK(both.outcome == Outcome::Made);
+    g_now += 60;
+    a.missing = {"?:chest"};  // one of them: done in the newest copy made for it, which may name more
+    const Result x_again = run_world(m.env, a);
+    CHECK(x_again.outcome == Outcome::Done && x_again.folder == both.folder);
+}
+
+// A start Kiln could not judge is "done" only in a copy made because Kiln could not judge the world. Here the world was
+// copied for a mod that was missing again (no first of anything, so only among the newest ten), the game was closed before
+// a save, and the next start could not judge it: whatever is missing then is only in that copy. The start has a copy of its
+// own, the world's first copy Kiln could not judge, and it outlives the newest ten. Both ways Kiln asks: a world it names
+// (Kiln.Content could not read or compare its record) and one it could not tell apart (only its file).
+static void test_a_start_kiln_could_not_judge_has_a_copy_of_its_own() {
+    for (const bool blind : {false, true}) {
+        reset_hooks();
+        Log log;
+        Modded m = modded_fixture(blind ? "unknown-after-loss-blind" : "unknown-after-loss", &log);
+        const std::string tag = blind ? "blind: " : "named: ";
+        const auto ask = [&](uint32_t rev, const std::string& rest, bool unknown, bool loss) {
+            WorldCopy a;
+            a.world = unknown && blind ? "" : kWorldA, a.revision = unknown && blind ? 0 : rev, a.file = m.remote / "world0.ksd";
+            a.unknown = unknown;
+            if (loss) a.missing = {"amod:chest"};
+            put(a.file, world_bytes(kWorldA, rev, 0, rest));
+            record(m.data / "worlds", kWorldA, rev, 0, kItems, nullptr);
+            g_now += 3600;
+            return run_world(m.env, a);
+        };
+        CHECK(ask(60, "A", false, false).outcome == Outcome::Made);              // the copy once after the update
+        CHECK(ask(61, "A with amod's chest", false, true).outcome == Outcome::Made);  // amod's first loss
+        const Result loss = ask(62, "A with bmod's bench", false, true);         // amod missing again: no first
+        CHECK(loss.outcome == Outcome::Made);
+        const Result unknown = ask(62, "A with bmod's bench", true, false);     // not saved since; Kiln cannot judge it now
+        CHECK_MSG(unknown.outcome == Outcome::Made && unknown.folder != loss.folder,
+                  tag + outcome_name(unknown.outcome) + " " + unknown.folder.string() + "\n" + log.all());
+        for (uint32_t i = 0; i < 12; ++i) CHECK(ask(63 + i, "A", false, true).outcome == Outcome::Made);  // amod comes and goes
+        bool kept = false;
+        for (const fs::path& b : backups_in(m.env.root)) kept = kept || read(b / "steam-111" / "world0.ksd") == world_bytes(kWorldA, 62, 0, "A with bmod's bench");
+        CHECK_MSG(kept, tag + "no backup has A with bmod's bench");
+        CHECK(!fs::exists(loss.folder));  // amod's second copy went with the newest ten
+        // asked again for that save, Kiln still unable to judge it: the copy made for that
+        const Result again = ask(62, "A with bmod's bench", true, false);
+        CHECK_MSG(again.outcome == Outcome::Done && again.folder == unknown.folder, tag + outcome_name(again.outcome));
+    }
+}
+
 int main() {
     g_free_bytes_hook = &fake_free;
     g_now_hook = &fake_now;
@@ -559,6 +1331,18 @@ int main() {
     test_failures_leave_nothing();
     test_backup_folder_inside_a_save_folder();
     test_restore_lock();
+    test_idle_start_copies_modded_worlds();
+    test_idle_start_edges();
+    test_one_loaded_world();
+    test_a_disk_that_fills_up();
+    test_the_two_kinds_keep_their_own();
+    test_the_first_copy_of_a_loss_stays();
+    test_a_copy_kiln_could_not_judge_counts_as_a_loss();
+    test_the_first_unknown_and_the_first_loss_both_stay();
+    test_a_world_kiln_could_not_judge_is_copied_only_with_things_from_mods();
+    test_a_loss_has_a_copy_of_its_own();
+    test_each_mod_keeps_the_first_copy_of_its_loss();
+    test_a_start_kiln_could_not_judge_has_a_copy_of_its_own();
 
     std::printf("save_backup_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

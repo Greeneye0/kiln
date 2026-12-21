@@ -2,9 +2,10 @@
 // kiln.client.game_input: the local player's game actions at the game's own input writer (abi/services/
 // kiln_client_game_input.h, docs/kiln/services/client.md "Game input"). This part has no game in it: the action bits,
 // the decode and the write, the gates' rule, the held item's kind and the bow's draw, the sample store, the subscriber
-// and repeat lists and their dispatch, v3's plays (their steps, the game mapper's hold, tap and release bits, the stick
-// and the action bar's selection, the results), the stale press guard, and the lazy installer's state. The hooks and the
-// service table are client_game_input_service.cpp's; host tests: native/core/tests/client_game_input_test.cpp.
+// and repeat lists and their dispatch, v3's plays (their steps, the game mapper's hold, tap and release bits, the stick,
+// the action bar's and the ammunition's selection, the results), the stale press guard, and the lazy installer's state.
+// The hooks and the service table are client_game_input_service.cpp's; host tests:
+// native/core/tests/client_game_input_test.cpp.
 //
 // The game side (docs/re/game-input.md, client 26430625): the local input writer 0x3af340 fills the local player's
 // keen::ecs::ClientPlayerInput once per client world step on the main thread; kiln.client's observation (client_input.h,
@@ -33,6 +34,7 @@ constexpr uint32_t kMaxSubscriptions = 64;
 constexpr uint8_t kSlotMelee = 1;   // keen::EquipmentSlotType MeleeWeapon
 constexpr uint8_t kSlotTool = 2;    // Tool (axes, but also the fishing rods, instruments and the camera)
 constexpr uint8_t kSlotBuildTool = 3;  // BuildTool: pickaxes, but also the Construction Hammer, blueprints, water containers
+constexpr uint8_t kSlotMidRange = 4;  // MidRangeWeapon (wands, throwables)
 constexpr uint8_t kSlotRanged = 5;  // RangeWeapon (bows and staffs; wands are MidRangeWeapon 4)
 // keen::ItemFlag bits (KilnItemInfo.item_flags): a BuildTool item is a tool when it is gear that digs (HasPIDE and
 // IsTerraformer: pickaxes), as kiln.combat.speed classifies it (native/services/combat/speed_core.h item_kind_of)
@@ -53,6 +55,14 @@ struct Bits {
     uint8_t sprint;  // since 0.2.0-dev.33.4 (last, for the same reason)
     // since 0.2.0-dev.33.18, optional (kNoBit: KILN_GAME_ACTION_SPECIAL has no bits on the build): SpecialAbility, _Tap, _Hold
     uint8_t special = kNoBit, special_tap = kNoBit, special_hold = kNoBit;
+    // since 0.2.0-dev.33.22, optional, for SECONDARY_ATTACK's aim: ClientPlayerInput's inputMode (keen::InputMode, 1 byte) and
+    // toggleConfig.configuredAsToggle (one bit per PlayerInputType) as offsets in the record (0: not on this build), and
+    // InputMode's KeyboardMouse
+    uint32_t input_mode = 0, toggles = 0;
+    uint8_t keyboard_mouse = kNoBit;
+    // since 0.2.0-dev.33.22, optional, for KILN_GAME_STEP_SELECT_AMMO: ClientPlayerInput's
+    // clientOnlyPlayerInput.inventoryStockSelection (keen::ecs::SelectionInput, 2 bytes) as an offset (0: not on this build)
+    uint32_t ammo = 0;
 };
 
 // The game's input mapper times (docs/re/game-input.md "Holds, taps and releases"; client 27410447 0xeb3510, the same
@@ -83,7 +93,17 @@ struct Layout {
     // ClientPlayerInput.data.movementStick (keen::float2: x, y), KILN_GAME_STEP_STICK's field (sigdb client.movement_input,
     // checked against the reflection at the first use: stick_layout); 0 = not on this build (only the stick is refused)
     uint32_t stick;
+    // SECONDARY_ATTACK's aim (Bits' last ones; aim_layout): 0 = not on this build (it stays RangedCombatArm; a play's aim
+    // follows the player's toggle setting)
+    uint32_t input_mode, toggles;
+    uint8_t keyboard_mouse;
+    uint32_t ammo;  // KILN_GAME_STEP_SELECT_AMMO's field (Bits::ammo); 0 = not on this build (only that step is refused)
 };
+// SECONDARY_ATTACK is the game's aim, and which input aims depends on the sample (docs/re/game-input.md "Aiming"). With
+// keyboard and mouse and a bow, a staff or a wand in hand the game aims that item by Block, the right mouse button's bit:
+// `block_aims`, the layout whose SECONDARY_ATTACK presses Block (its family keeps RangedCombatArm, the game's other aim
+// key). Otherwise (a controller, anything else in hand) it is RangedCombatArm: the layout as it is.
+Layout aim_layout(const Layout& l, bool block_aims);
 // The action-bar hold's offset: the sigdb capture of the selection (`selection`) and of its value byte (`value`, the
 // writer's second read), checked against the build's reflection (`reflected`: clientOnlyPlayerInput + actionbarSelection,
 // `size` its type's size, `record` the ClientPlayerInput's size). The offset, or 0 with *why set.
@@ -133,13 +153,24 @@ struct Ranged {
     int64_t start;        // stateStartTime
     uint32_t item;        // weaponInstance.itemId
 };
-// One item of kiln.items' catalog.
+// One item: from kiln.items' catalog, or from the client world's item registry (item_facts) when that does not know it.
 struct ItemFacts {
     bool found;
     uint8_t equip_slot;  // keen::EquipmentSlotType
     bool bow_name;       // its name has "Bow" in it
     uint32_t item_flags; // keen::ItemFlag bits
 };
+// keen::ItemInfo as item_facts reads it, by name from the build's reflection (kiln.types): offsets in the struct. All 0 when
+// one of them is not there as Kiln reads it (no facts from an ItemInfo then).
+struct ItemLayout {
+    uint32_t slot = 0;   // equipment.slot (keen::EquipmentSlotType, 1 byte)
+    uint32_t flags = 0;  // flags (4 bytes)
+    uint32_t name = 0;   // debugName (keen::BlobString: i32 offset from the field itself, u32 length)
+};
+ItemLayout item_layout(const KilnTypesApi* types);
+// The facts of the ItemInfo at `info`; false when it could not be read.
+bool item_facts(const ItemLayout& l, uintptr_t info, bool (*read)(void* dst, uintptr_t src, size_t n), ItemFacts* out);
+bool names_bow(const char* name, size_t len);  // ItemFacts.bow_name of an item's debug name
 int32_t held_kind(uint32_t held_item, const ItemFacts& item, const Ranged& ranged);  // KILN_GAME_HELD_*
 bool bow_drawn(int32_t kind, uint32_t held_item, const Ranged& ranged, int64_t now);
 
@@ -159,7 +190,7 @@ struct Game {
     bool (*read)(void* dst, uintptr_t src, size_t n);
     bool (*write)(uintptr_t dst, const void* src, size_t n);
     bool (*ranged)(uintptr_t world, KilnEntity entity, Ranged* out);  // false: none (or it could not be read)
-    bool (*item)(uint32_t id, ItemFacts* out);                        // false: kiln.items could not say
+    bool (*item)(uint32_t id, ItemFacts* out);                        // false: nothing here knows it (asked again later)
     // A subscriber's or a condition's call under a structured-exception guard: false when it faulted.
     bool (*call)(KilnGameInputFn fn, KilnGameInputSample* sample, void* user);
     bool (*call_cond)(KilnGameInputCondFn fn, const KilnGameInputSample* sample, void* user, bool* out);
@@ -207,6 +238,8 @@ KilnResult subscribe2(const Env& env, KilnOwner owner, uint32_t flags, KilnGameI
 KilnResult play(const Env& env, KilnOwner owner, uint32_t flags, KilnGameInputDoneFn done, KilnHandle* out);
 KilnResult play_step(const Env& env, KilnHandle play, const KilnGameInputStep* step, void* user,
                      KilnGameInputResult* out_now);
+// v4: the actions the play keeps down as of its last sample (its channels; kiln_client_game_input.h play_held).
+KilnResult play_held(const Env& env, KilnHandle play, uint32_t* out_down);
 // A play's done callback under a structured-exception guard (the service's; nullptr: called directly, the host tests):
 // false when it faulted (that play ends without further calls).
 using DoneGuard = bool (*)(KilnGameInputDoneFn fn, const KilnGameInputResult* result, void* user);

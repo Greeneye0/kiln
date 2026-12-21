@@ -201,7 +201,7 @@ public sealed class AttachmentHandle
     [TickThreadOnly]
     public AttachmentSnapshot Update(AttachmentOffset offset) => Attachments.HandleOperation(this, offset, end: false);
 
-    /// <summary>Requests a voluntary end. A watch or rider recovery may defer or refuse the request.</summary>
+    /// <summary>Requests a voluntary end. A watch can veto it. A player leaves in place without a ground check.</summary>
     [TickThreadOnly]
     public AttachmentSnapshot End() => Attachments.HandleOperation(this, null, end: true);
 

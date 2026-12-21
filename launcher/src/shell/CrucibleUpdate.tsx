@@ -4,8 +4,14 @@
 // second time unless the copy comes from a pack the player installed and names the same, known authors (0.2.0-dev.32.37:
 // the banner says which of other authors, nobody named, or a stranger's pack). The profile is not changed: "Use
 // <version>" does that.
+// The open dialog is kept here and drawn by CrucibleUpdateHost (main.tsx), not by the notice that opened it: once the
+// install is in the Library the next check finds no update, the notice goes, and the dialog went with it before the
+// player could choose "Use <version>". For the same reason "Use <version>" is the mods list's own, as it is when the
+// player chooses it, never one kept from the notice: a kept one would write to the profile loaded back then.
 import { ExternalLink } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
+import { create } from "zustand";
 import * as api from "../api/commands";
 import type { LibraryRef } from "../api/commands";
 import * as up from "../api/updates";
@@ -14,7 +20,53 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Badge, Banner, Button, KeyValue, Modal, errorText, fmtBytes, toast, waitTask } from "../ui";
 import { useT } from "../i18n";
 
-export function CrucibleUpdateModal({ status, onClose, onUse }: { status: ModUpdateStatus; onClose: () => void; onUse?: (ref: LibraryRef) => void }) {
+type Use = (ref: LibraryRef) => void;
+/** What the mods list on screen shows: `at` names its game and loaded profile, `use` puts a Library version of a mod in
+ *  that profile. */
+interface ListProfile { at: string; use: Use }
+/** `at`: the list's when the dialog was opened from one of its notices (elsewhere, a server's page, there is no profile
+ *  to switch); `row`: what the notice stood in. */
+interface OpenUpdate { status: ModUpdateStatus; at?: string; row: Element | null }
+const useUpdateDialog = create<{ open: OpenUpdate | null; list: ListProfile | null }>(() => ({ open: null, list: null }));
+const closeUpdate = () => useUpdateDialog.setState({ open: null });
+
+/** Opens the dialog for `status` as it is now (a later check does not change or close it). `notice`: the button that
+ *  opened it; `canUse`: it stands in the mods list, whose loaded profile can be switched to the new version. */
+export const openCrucibleUpdate = (status: ModUpdateStatus, notice: Element, canUse = false) => useUpdateDialog.setState((s) => ({
+  open: { status, at: canUse ? s.list?.at : undefined, row: notice.closest('li, [role="row"], aside') },
+}));
+
+/** The mods list says which profile it shows (`at`, null: none loaded) and how a mod there is switched to a Library
+ *  version; `use` is always the last render's, so it edits the rows as they are now. */
+export function useListProfile(at: string | null, use: Use) {
+  const now = useRef(use);
+  useEffect(() => { now.current = use; });
+  useEffect(() => {
+    if (at === null) return;
+    const list: ListProfile = { at, use: (ref) => now.current(ref) };
+    useUpdateDialog.setState({ list });
+    return () => useUpdateDialog.setState((s) => (s.list === list ? { list: null } : s));
+  }, [at]);
+}
+
+/** The dialog gives the focus back to the notice that opened it, which is gone once the update is in the Library: the
+ *  focus goes to what took its place in the row (a server's Update), else to the row's mod. */
+const refocus = (row: Element | null) => requestAnimationFrame(() => {
+  if (document.activeElement && document.activeElement !== document.body) return;
+  (row?.querySelector<HTMLElement>("button.k-mod-update") ?? row?.querySelector<HTMLElement>("button.k-mod-name") ?? row?.querySelector<HTMLElement>("button:not([disabled])"))?.focus();
+});
+
+/** The one open dialog. It closes when the player goes to another page; "Use <version>" goes when another profile (or
+ *  none) is loaded while it is open. */
+export function CrucibleUpdateHost() {
+  const { open, list } = useUpdateDialog();
+  const { pathname } = useLocation();
+  useEffect(() => closeUpdate, [pathname]);
+  if (!open) return null;
+  return <CrucibleUpdateModal status={open.status} onClose={() => { closeUpdate(); refocus(open.row); }} onUse={open.at !== undefined && open.at === list?.at ? list.use : undefined} />;
+}
+
+function CrucibleUpdateModal({ status, onClose, onUse }: { status: ModUpdateStatus; onClose: () => void; onUse?: (ref: LibraryRef) => void }) {
   const t = useT();
   const qc = useQueryClient();
   const c = up.crucibleOf(status);

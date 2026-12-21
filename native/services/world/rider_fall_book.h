@@ -22,7 +22,7 @@ struct Hold {
     Key key{};
     const float* fall_record = nullptr;
     uint64_t step = 0;
-    rider_identity::LabRider bot{};
+    rider_identity::AdmittedRider rider{};  // the admitted rider this hold protects (bound exactly once)
 };
 
 // The tick thread serializes mutations. Only current() reads the published proof without the book lock.
@@ -49,10 +49,10 @@ public:
 
     bool valid(uint64_t handle) const { return lookup(handle) != nullptr; }
 
-    bool bind(uint64_t handle, const rider_identity::LabRider& bot) {
+    bool bind(uint64_t handle, const rider_identity::AdmittedRider& rider) {
         auto* hold = lookup(handle);
-        if (!hold || !bot.id || hold->bot.id) return false;
-        hold->bot = bot;
+        if (!hold || !rider.complete() || hold->rider.bound()) return false;
+        hold->rider = rider;
         return true;
     }
 

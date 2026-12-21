@@ -6,7 +6,7 @@
 // server world's step, on its thread, once for each hit the server applied to an entity, from the game's HitEvent:
 // the final numbers, EMF_HIT_KILLED on the killing blow, health_after = the entity's health then, health_before -1.
 // Not for terrain or building hits; a joined player's game sees none. Observe only (const EmfHit*): changing a hit is
-// on_hit_before and the hit rules, which Kiln does not carry yet (api_v40.cpp). At most 16 callbacks; false for a null
+// on_hit_before and the hit rules (api_hit_rules.cpp). At most 16 callbacks; false for a null
 // callback or a 17th. EMF's Lua host (1.23+) builds emf.on_hit on this function.
 //
 // On Kiln: the same source. kiln-emf's own relay program for HitEvent on the server world (api_events.cpp, the one
@@ -19,9 +19,8 @@
 // without EMF mods nothing (kiln-emf registers nothing then).
 // on_hit may be called at any time (EMF: "so a mod or a Lua script can ask for hits at any time"): before on_ready a
 // registration is kept, and after it a callback joins the running relay.
-// What Kiln does not give (docs/kiln/emf-parity.md, and once in the mod's log at its first on_hit): fall, shroud, cold
-// and drowning damage (EMF_HIT_KIND_FALL..DROWNING: EMF reads them from its own hooks on four game programs), and
-// health_after of a placed object whose Health is gone is -1 (EMF answers the object's maximum).
+// Environment observations come from api_environment_hits.cpp when the native service supports them.
+// A placed object whose Health is gone still has health_after = -1 (EMF answers the object's maximum).
 #include <intrin.h>
 
 #include "emf_internal.h"
@@ -39,8 +38,7 @@ std::mutex g_why_mutex;
 std::string g_off_why;
 
 constexpr const char* kGapNote =
-    "on_hit: hits of the server world arrive after its step, as on EMF; on Kiln entity hits only (fall, shroud, cold and "
-    "drowning damage are not reported), and hits cannot be changed (on_hit_before and hit rules are not available yet)";
+    "on_hit: this combat service reports entity hits only, after the server step";
 
 std::string off_why() {
     std::lock_guard lock(g_why_mutex);

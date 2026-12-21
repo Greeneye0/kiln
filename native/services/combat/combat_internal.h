@@ -86,6 +86,9 @@ struct Engine {
     // keen::ecs::EntityDiedEvent: the queue's record size and deadEntityId (kiln.types at on_ready, since 0.2.0-dev.32.16;
     // reflected_hit.h died_layout). -1: no death is read.
     int64_t died_rec = -1, died_entity = -1;
+    // keen::ecs::RevivedPlayerEvent: the record size, targetEntityId and sourceEntityId (kiln.types at on_ready, since
+    // 0.2.0-dev.33.23; reflected_hit.h revived_layout). -1: no revive is read.
+    int64_t revived_rec = -1, revived_target = -1, revived_source = -1;
     // The AttributeComponent and the attribute descriptor as the game's add-to-attribute reads them (sigdb
     // @combat/AttrAdd.layout, since 0.2.0-dev.32.16; inputs of combat.health): the descriptor's u16 index at
     // info + attr_slot; the component's u16 storage offset at + attr_storage, its flags byte (bit 0 initialised) at
@@ -155,6 +158,12 @@ bool read_list(const void* impact_system, uint8_t** data, uint64_t* count);
 bool write_count(void* impact_system, uint64_t count);
 // EntityDiedEvent queue walk: writes up to cap dead entity ids (record stride 0x10, entity at +8). false on a fault.
 bool walk_died_queue(const uint8_t* queue, uint32_t* out, uint32_t cap, uint32_t* count);
+// RevivedPlayerEvent queue walk (since 0.2.0-dev.33.23): writes up to cap (revived player, reviver) pairs. false on a
+// fault or without a layout.
+struct RevivePair {
+    uint32_t target, source;
+};
+bool walk_revived_queue(const uint8_t* queue, RevivePair* out, uint32_t cap, uint32_t* count);
 
 inline double fixed_to_m(int64_t v) { return static_cast<double>(v) / 4294967296.0; }
 

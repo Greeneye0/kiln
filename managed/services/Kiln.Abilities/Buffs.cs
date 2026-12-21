@@ -547,6 +547,7 @@ public static partial class Abilities
             Removals.Clear();
         }
         foreach (var r in open) Finish(r, false, ReasonOf(RemovalState.WorldClosed));
+        CloseRevives();
     }
 
     /// <summary>What a pending removal's program says now. Pure, for the tests.</summary>
@@ -578,6 +579,10 @@ public static partial class Abilities
         lock (Removals)
         {
             _closed = false;  // a step runs: answers are read again (a new session after a closed one)
+        }
+        PollRevives();  // Players.Revive's programs (Revive/PlayerRevives.cs, since 0.2.0-dev.33.23): the same step
+        lock (Removals)
+        {
             if (Removals.Count == 0) return;
             open = Removals.Values.ToList();
         }

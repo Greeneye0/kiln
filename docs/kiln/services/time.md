@@ -232,3 +232,9 @@ else Log.Info($"no client clock: {ClientTime.WhyNot()}");   // main menu, loadin
   for `SetSpeed` and `SetCycle` when the held speed changed (`Before`, `After`: null = the game decides; `By`), through
   the contract's change notices ([contract](../modding/contract.md#3-change-events)).
 - Tested offline: `managed/tests/Kiln.Contract.Tests/Group9ContractTests.cs` and the conformance rules.
+
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `CreativeTools.SetTime(...)` → `Time.OfDay`; `CreativeTools.SetCycle(...)` → `Time.Cycle`.

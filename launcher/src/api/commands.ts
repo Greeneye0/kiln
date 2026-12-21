@@ -1528,6 +1528,9 @@ export interface SaveBackup {
   /** (0.2.0-dev.32.14) Made by Kiln's core in the game folder (kiln/backups/new-build) before the first start of a game build
    *  it has no verified record of, whoever started it (the launcher or Steam's Play button): that exe's SHA-256. */
   newBuild?: string | null;
+  /** (0.2.0-dev.33.23) Made by Kiln's core, in that folder too, because a world was about to lose things from mods it was saved
+   *  with: their "mod:name"s (empty: not known). */
+  missingContent?: { missing: string[] } | null;
 }
 export type ArchiveKind = "world" | "character";
 export type SlotFormat = "ksd" | "legacy-hex" | "legacy-characters";
@@ -2015,8 +2018,10 @@ export interface ServerBackup {
   bytes: number;
   /** (0.2.0-dev.32.9) "mods-off": made by a start whose world loads without Kiln's mods (the save and Kiln's world
    *  records; restored with the server stopped). (0.2.0-dev.32.14) "new-build": made by Kiln's core at the first start of a
-   *  server build it has no verified record of, before any mod ran (the same contents, restored the same way). */
-  source: "kilnctl" | "kiln" | "mods-off" | "new-build";
+   *  server build it has no verified record of, before any mod ran (the same contents, restored the same way).
+   *  (0.2.0-dev.33.23) "missing-content": made by Kiln's core before the first save of a world loaded without things from mods
+   *  it was saved with (that world and Kiln's records of it, restored the same way). */
+  source: "kilnctl" | "kiln" | "mods-off" | "new-build" | "missing-content";
 }
 /** (dev.32.37) What server_world_reset did (kiln_manage::server::reset::WorldReset). */
 export interface WorldReset {
@@ -3005,7 +3010,7 @@ export const foundIcons = (gameId: GameId, profileId: ProfileId) => call<Record<
 export const foundScan = (gameId: GameId, profileId: ProfileId) => call<FoundReport>("found_scan", { gameId, profileId });
 
 /** (0.2.0-dev.33, kiln_manage::doctor) What a Kiln Doctor check looks at. */
-export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods" | "startup-loader" | "community-libraries" | "mixed-components" | "mod-cook" | "runtime-in-library" | "voxel-store" | "compat-layers";
+export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods" | "startup-loader" | "community-libraries" | "mixed-components" | "mod-cook" | "runtime-in-library" | "voxel-store" | "missing-content" | "compat-layers";
 /** Who carries a fix out: Kiln Doctor itself (doctor_repair), the launcher's Runtime repair, "Switch from ShroudForge",
  * update, a page, or steps for the player. */
 export type DoctorFixKind = "doctor" | "runtime-repair" | "switch-from-shroudforge" | "runtime-update" | "page" | "advice";
@@ -3041,7 +3046,7 @@ export interface DoctorFix {
   blocked?: string;
 }
 export interface DoctorFinding {
-  /** game-data-not-steam, outside-loader-<engine>, chain-missing, kiln-files, unlisted-mods, kiln-update-needed, steam-prefers-system32, incomplete-emf-mods, startup-loader-ual, greeneye-support, community-libraries, mixed-components, mod-cook, runtime-in-library, voxel-store-capped, voxel-store-over-vanilla. */
+  /** game-data-not-steam, outside-loader-<engine>, chain-missing, kiln-files, unlisted-mods, kiln-update-needed, steam-prefers-system32, incomplete-emf-mods, startup-loader-ual, greeneye-support, community-libraries, mixed-components, mod-cook, runtime-in-library, voxel-store-capped, voxel-store-over-vanilla, missing-content. */
   id: string;
   check: DoctorCheck;
   level: "problem" | "warning" | "info";

@@ -25,11 +25,14 @@
 // step there is no ground to stand on. Death, the glider, a ladder or a wall end it, and the collision step comes back
 // with the same decision.
 #pragma once
+#include <cfloat>
 #include <cstdint>
 
 namespace flight_math {
 
 constexpr uint8_t kWalking = 0, kSliding = 1, kFalling = 2, kFlying = 3, kSwimming = 9, kDiving = 10, kBuildingFlying = 11;
+// The vertical speed's defaults (KilnRulesPlayer.flight_vertical_speed and flight_vertical_sprint, since 0.2.0-dev.33.23:
+// a rule set may give its own).
 constexpr float kClimb = 8.0f;  // m/s up or down
 constexpr float kFast = 2.5f;   // x with sprint held
 
@@ -80,6 +83,37 @@ inline uint8_t next_state(uint8_t cur, uint8_t game, bool ours, bool armed, bool
     if (ours && ok && game == kFalling && !a.grounded) return kBuildingFlying;
     return game;
 }
+
+// ---- when Kiln's flight of a character is over (since 0.2.0-dev.33.23; flight.cpp owned()) ----
+//
+// Kiln knows its flights by a character's locomotion records. A record it has no record of in BuildingFlying is not its
+// flight, and nothing of Kiln's would end it: the state sticks, and the game's own mover flies the character where the
+// camera points. A hosting game has the player twice (its server world's copy and its prediction's), and the game may
+// set one copy's state from the other's: after Kiln ended both, a copy came back in BuildingFlying, and the player flew
+// on after every rule had ended (the owner's report on 33.23). So a flight Kiln took off is still Kiln's for a while
+// after Kiln ended or landed it: a record of that character in BuildingFlying that Kiln has no record of, up to
+// kEndTicks ticks (the server's and the client's ticks) after Kiln last saw a flight of it end, is Kiln's flight, and
+// ends or flies on by the character's rules like any other. At most kEndTakes such records per take-off: a flight that
+// keeps coming back after that is someone else's (another mod putting the state there every step), and a take-off that
+// another party decided (the state decision turning another state into BuildingFlying while the character's rules do
+// not fly it) is someone else's at once. The building spark is another entity: never Kiln's.
+//
+// The numbers (estimates until a real game counts them: kiln.log's lines say how many ticks after the end each record
+// came back): a correction of a copy from the server arrives within the round trip to the server, a few ticks on a host
+// and well under a second on a joined game. 600 ticks is a few seconds (a host counts its server world's ticks and its
+// client's, a dedicated server its own, a joined game its client's), several times that, and short enough that a flight
+// another mod starts later is not touched. A correction is expected to put back one record per copy, about a dozen at
+// most at a high ping; 64 is several times that, and bounds what a mod that writes the flying state itself, every step,
+// right after Kiln's flight ended, loses: 64 steps (about a second) before Kiln leaves its flight alone.
+constexpr uint64_t kEndTicks = 600;
+constexpr uint32_t kEndTakes = 64;
+
+// `takes`: the records Kiln may still take since the character's last take-off; `until`: the tick until which the end of
+// its flight is Kiln's (0: Kiln has not seen a flight of it end); `now`: the tick now.
+inline bool end_owed(uint32_t takes, uint64_t until, uint64_t now) { return takes > 0 && until != 0 && now <= until; }
+
+// The tick until which the end of a flight that ended at `now` is Kiln's.
+inline uint64_t end_until(uint64_t now) { return now + kEndTicks; }
 
 // ---- the flight's look and the actions in it (since 0.2.0-dev.32.37; flight_pose.cpp, docs/re/rules.md 10) ----
 //
@@ -185,10 +219,16 @@ inline float strafe_lean(float vx, float vz, const float q[4], float game, float
 // the ground there, so a staff casts and a bow draws in the air as on the ground.
 inline bool ranged_ready(bool game_answer, bool kiln_flight) { return game_answer || kiln_flight; }
 
-// DynamicLocomotion.inputVelocity.y while flying.
-inline float climb(bool jump, bool sneak, bool sprint) {
-    const float v = (jump ? kClimb : 0.0f) - (sneak ? kClimb : 0.0f);
-    return sprint ? v * kFast : v;
+// A rule's vertical speed or sprint factor as the flight uses it: a negative or non-finite value is `fallback`.
+inline float vertical(float v, float fallback) { return v >= 0.0f && v <= FLT_MAX ? v : fallback; }
+
+// DynamicLocomotion.inputVelocity.y while flying: `speed` m/s up or down, x `fast` with sprint held (the rule's values,
+// vertical() applied; 8 and 2.5 by default). A product past the float range is held at the largest finite speed.
+inline float climb(bool jump, bool sneak, bool sprint, float speed = kClimb, float fast = kFast) {
+    const float v = (jump ? speed : 0.0f) - (sneak ? speed : 0.0f);
+    if (!sprint) return v;
+    const float f = v * fast;
+    return f > FLT_MAX ? FLT_MAX : f < -FLT_MAX ? -FLT_MAX : f;
 }
 
 // The mover's spring-acceleration rows (Locomotion.springAccelerationConfig, after its `enabled` bool): velocityDefault,

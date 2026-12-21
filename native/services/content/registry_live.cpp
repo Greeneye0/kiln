@@ -4,7 +4,7 @@
 #include "registry_live.h"
 #include "registry_entries.h"
 #include "drop_walk.h"
-#include "fog_live.h"  // Kiln 1.0 live fog: game:fog's render route (fog_live.cpp on the client)
+#include "fog_live.h"  // live fog: game:fog's render route (fog_live.cpp on the client)
 #include "registry/declared.h"
 #include "registry/saves.h"
 #include "resource_read.h"  // gd::note_moved_list: the lists the layers below move into near memory
@@ -6711,10 +6711,10 @@ struct Submission {
     KilnResult rc = KILN_OK;
     std::string error;  // INVALID_ARGUMENT's report text
 };
-// Kiln 1.0 live fog (fog_live.h): a plain edit of a game:fog field goes to the render route instead of the start's boot
+// live fog (fog_live.h): a plain edit of a game:fog field goes to the render route instead of the start's boot
 // back-end when the route carries the field on this process and build (reason left empty). When it does not, a resource field
 // is read at game start as before (Restart, with why the route is off) and a height field is refused: no start writes it.
-// None: not game:fog, or no route installed (host tests, and every behaviour before Kiln 1.0).
+// None: not game:fog, or no route installed (host tests).
 enum class FogRoute { None, Carried, Restart, Refused };
 // Only the ineffective boot writer is replaced by the renderer proof. Missing/edited regmaps still refuse.
 bool fog_height_record(const rmap::RegMap& rm, const std::string& field) {
@@ -6823,7 +6823,7 @@ Submission parse_submission(const SubmitContext& c, const std::string& ir) {
             reason = "RestartRequired: " + edit.registry + " names and descriptions are given at GameStart (the added entry's definition carries them); restart the game to change them";
         }
         else if (const FogRoute route = fog_route(edit, field, in.regmap.get(), &reason); route != FogRoute::None) {
-            if (route == FogRoute::Restart) s.restart = true;  // Kiln 1.0 live fog: carried (reason empty) or refused with why
+            if (route == FogRoute::Restart) s.restart = true;  // live fog: carried (reason empty) or refused with why
         }
         else if (field && field->applies == registry::Applies::Restart) { s.restart = true; reason = "RestartRequired: " + edit.registry + "." + field->name + " is read at game start"; }
         else if (field && !in.decoded.count(edit.registry + "." + field->name)) { s.restart = true; reason = "RestartRequired: the base did not read " + edit.registry + "." + field->name + " at start"; }
@@ -7275,7 +7275,7 @@ void turn(const std::vector<TurnItem>& commit, const std::vector<TurnItem>& repl
             const auto it = g.in->result.fields.find(field);
             return it != g.in->result.fields.end() && has_prefix(it->second, prefix);
         });
-        const bool fog = fog_pending(prefix);  // Kiln 1.0 live fog: written when the renderer reads it, not now
+        const bool fog = fog_pending(prefix);  // live fog: written when the renderer reads it, not now
         reply.outcome = own_pending || fog ? RegistryLiveOutcome::PendingResource : RegistryLiveOutcome::Applied;
         if (fog && reply.reason.empty()) reply.reason = fog_refusal_or(*c.change, kFogPending, /*any=*/true);
         // review2 S2: a worldLoad field is in place before a world's save is read. Written into a running world by
@@ -7800,7 +7800,7 @@ KilnResult registry_live_install_turn(uint64_t ticket, uint32_t flags, std::vect
     // that has happened: never written in this world. Stale in the bindings, as a load of a table the live state waits for is.
     const bool table_loaded = std::any_of(p->out.pending_tables.by_guid.begin(), p->out.pending_tables.by_guid.end(),
                                           [](const auto& kv) { return reg(KILN_CONTENT_DROPS).lookup(kv.first) != nullptr; });
-    // Kiln 1.0 live fog: the renderer's snapshot (and its link) is made on the world thread by apply_changes; a turn whose
+    // live fog: the renderer's snapshot (and its link) is made on the world thread by apply_changes; a turn whose
     // composition holds a fog row of a live point, or that replaces one, lands the classic way
     if (p->classic.empty() && (fog_live_rows(p->result) || fog_live_rows(g.in->result))) p->classic = "game:fog's live fog is handed over by the classic way";
     if (g.bind_epoch != p->bind_epoch || table_loaded || !p->classic.empty()) {
@@ -8428,7 +8428,7 @@ KilnResult gate_apply(const std::string& reg, const std::string& id, const std::
     } else {
         rc = registry_live_commit(w->owner, h, &reply);
     }
-    // Kiln 1.0 live fog: a fog change waits for the renderer's next fog update (PendingResource): kept, and the Gate says pending
+    // live fog: a fog change waits for the renderer's next fog update (PendingResource): kept, and the Gate says pending
     const bool fog_wait = fog && rc == KILN_OK && reply.outcome == RegistryLiveOutcome::PendingResource && fog_pending("live:" + std::to_string(h) + ":");
     if (rc != KILN_OK || (fog ? !fog_wait : reply.outcome != RegistryLiveOutcome::Applied && reply.outcome != RegistryLiveOutcome::PendingWorld))
         return gate_refuse(out, "gate:refused: " + (reply.reason.empty() ? "the registry did not apply the edit (" + std::to_string(rc) + ")" : reply.reason)), KILN_OK;

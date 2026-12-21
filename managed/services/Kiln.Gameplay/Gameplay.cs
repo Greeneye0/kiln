@@ -403,6 +403,7 @@ public static unsafe partial class Gameplay
     /// <c>gameplay.spawn_replace</c> when this kiln.gameplay has no replacement (older DLL, or the spawn hook is off on
     /// this build).
     /// </summary>
+    /// <seealso cref="NaturalSpawnEvent.Replaced"/>
     [AnyThread]
     [RequiresCapability("gameplay.spawn_replace")]
     public static IDisposable ReplaceNaturalSpawns(Guid from, Guid to, double chance = 1)

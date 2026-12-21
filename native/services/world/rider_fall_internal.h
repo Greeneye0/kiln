@@ -29,12 +29,14 @@ struct KilnRiderFallCombatApi {
     bool(KILN_CALL* arm)();
 };
 
-namespace kw::rider_identity { struct LabRider; }
+namespace kw::rider_identity { struct AdmittedRider; }
 
 namespace kw::rider_fall {
-// Attach the admitted synthetic identity to an existing fall hold exactly once.
-bool bind_lab_rider(KilnHandle protection, const rider_identity::LabRider& bot);
+// Attach the admitted rider's identity (a real player or a lab bot) to an existing fall hold exactly once.
+bool bind_rider(KilnHandle protection, const rider_identity::AdmittedRider& rider);
 void init();
+// Tick thread: fall protection can be acquired now (qualified build, layouts, the infliction backstop, a server step).
+bool ready();
 void pre(const KilnTickInfo* tick);
 void stopping();
 // Lock-free at stock application, after the consuming step's fall reset.

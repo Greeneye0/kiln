@@ -66,6 +66,11 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
     const worldsNote = f.args.worlds && hasKey(`${base}.worldsNote`) ? t(`${base}.worldsNote`, args) : "";
     return { title, text: [text, worldsNote].filter(Boolean).join(" ") };
   }
+  if (f.check === "missing-content") {
+    const parts = (["placed", "items"] as const).map((k) => f.args[k] && hasKey(`${base}.${k}`) ? t(`${base}.${k}`, args) : "");
+    const copy = f.args.reason && hasKey(`${base}.${f.args.reason}`) ? t(`${base}.${f.args.reason}`, args) : "";
+    return { title, text: [text, ...parts, copy].filter(Boolean).join(" ") };
+  }
   if (f.check === "compat-layers") {
     const reason = f.args.reason;
     const rTitle = reason && hasKey(`${base}.${reason}Title`) ? t(`${base}.${reason}Title`, args) : title;

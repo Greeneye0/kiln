@@ -307,6 +307,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined '-D__d
     "$here/popups_host_test.cpp" "$here/../../../core/src/services/game_functions_core.cpp" -o "$out/popups_host_test"
 "$out/popups_host_test"
 python3 -I "$here/popups_sigdb_test.py"
+# the game's floating item tooltip (GitHub issue 360, feature ui.item_viewer_popup): its definitions resolve on every client
+# build whose exe copy is here, and the static anchors the tap relies on hold there (read only)
+python3 -I "$here/item_viewer_sigdb_test.py"
 "$out/menu_page_host_test"
 # Kiln's line in the main menu's footer: its text, its mark's place, when Kiln's copy runs (menu_footer.h)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/menu_footer_test.cpp" -o "$out/menu_footer_test"

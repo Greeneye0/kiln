@@ -3,7 +3,7 @@
 // (kiln_client_game_input.h "Plays", the path Kiln.Client's GameInputPlayer takes), under the mod's owner, and its result
 // comes when the game decided the step. Header only, so the host tests run it on the real Gate core and the real service:
 //  - step_from_args: the schema's checked arguments (schema/registry/localPlayer.json input) to the service's step; what the
-//    schema cannot say (a press needs an action, a select a slot, the stick both halves) is refused gate:range;
+//    schema cannot say (a press needs an action, a select or selectAmmo a slot, the stick both halves) is refused gate:range;
 //  - Plays: the binder. One play per (owner, whileUnfocused), made at the owner's first request and ended when it has no
 //    unfinished step left. A request answers PENDING once its step is queued and the step's done answers the Gate (once:
 //    Table::complete); a step refused at once is answered at once. A release goes to the play that holds the action for
@@ -39,7 +39,9 @@ namespace kiln::clientgate::input {
 namespace act = kiln::gate::actions;
 
 // the schema's enum names, in the service's numbers
-inline constexpr const char* kSteps[] = {"press", "hold", "release", "select"};  // KILN_GAME_STEP_PRESS + i
+inline constexpr const char* kSteps[] = {"press", "hold", "release", "select", "selectAmmo"};  // KILN_GAME_STEP_PRESS + i
+inline constexpr uint32_t kStepCount = sizeof kSteps / sizeof *kSteps;
+static_assert(KILN_GAME_STEP_PRESS + kStepCount - 1 == KILN_GAME_STEP_SELECT_AMMO, "one name per step");
 inline constexpr const char* kActions[] = {"primaryAttack", "secondaryAttack", "block", "dodge", "jump",
                                            "interact",      "sneak",           "sprint", "special"};  // KILN_GAME_ACTION_*
 static_assert(sizeof kActions / sizeof *kActions == KILN_GAME_ACTION_COUNT, "one name per action");
@@ -58,25 +60,25 @@ inline bool step_from_args(const act::Args& a, Request* out, std::string* why) {
     KilnGameInputStep& st = out->step;
     st.size = sizeof st;
     const std::string step = a.text("step");
-    for (uint32_t i = 0; i < 4; ++i)
+    for (uint32_t i = 0; i < kStepCount; ++i)
         if (step == kSteps[i]) st.kind = KILN_GAME_STEP_PRESS + i;
-    if (!st.kind) return bad("\"step\" is needed (press, hold, release or select)");
-    const bool select = st.kind == KILN_GAME_STEP_SELECT;
+    if (!st.kind) return bad("\"step\" is needed (press, hold, release, select or selectAmmo)");
+    const bool select = st.kind == KILN_GAME_STEP_SELECT || st.kind == KILN_GAME_STEP_SELECT_AMMO;
     const bool dx = a.has("directionX"), dy = a.has("directionY");
     if (dx != dy) return bad("directionX and directionY come together (the movement stick)");
     if (dx && (select || st.kind == KILN_GAME_STEP_RELEASE)) return bad("a direction is a press's or a hold's");
     if (a.has("samples") && st.kind != KILN_GAME_STEP_PRESS) return bad("\"samples\" is a press's");
     if (select) {
-        if (a.has("action")) return bad("a select takes no \"action\" (the action bar's selection is its own input)");
-        if (!a.has("slot")) return bad("\"slot\" is needed for a select");
+        if (a.has("action")) return bad("a " + step + " takes no \"action\" (a selection is its own input)");
+        if (!a.has("slot")) return bad("\"slot\" is needed for a " + step);
         const int64_t slot = a.integer("slot");
         const bool relative = a.flag("relative");
-        if (relative && slot == 0) return bad("a relative select's slot is a step (+1, -1, ...), not 0");
+        if (relative && slot == 0) return bad("a relative " + step + "'s slot is a step (+1, -1, ...), not 0");
         if (!relative && slot < 0) return bad("\"slot\" is 0..127 (a step only with relative)");
         st.slot = static_cast<int32_t>(slot);
         if (relative) st.flags |= KILN_GAME_STEP_RELATIVE;
     } else {
-        if (a.has("slot") || a.has("relative")) return bad("\"slot\" and \"relative\" are a select's");
+        if (a.has("slot") || a.has("relative")) return bad("\"slot\" and \"relative\" are a select's or a selectAmmo's");
         const std::string action = a.text("action");
         st.action = KILN_GAME_ACTION_COUNT;
         for (uint32_t i = 0; i < KILN_GAME_ACTION_COUNT; ++i)

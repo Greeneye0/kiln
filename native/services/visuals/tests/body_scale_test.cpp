@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Host tests for kiln.visuals body shapes (body_scale_core.h): the published table, owner rows and refusals, the drawn
 // scale, label copies and passes, and lock-free reads against a writer (run under ASan/UBSan and TSan).
+#include <algorithm>
 #include <atomic>
 #include <bit>
 #include <chrono>
@@ -130,15 +131,70 @@ void owners_rules() {
     check(t.live() == 0, "clear_all");
 }
 
+// The game's two readers of a RenderTransform scale, written out from the RE here, apart from body_scale_core.h
+// (docs/re/character-editor-body.md 3.1, C 27410447):
+//  - the drawn model: the render scene's GPU upload packs ONE float scale into keen::RenderInstanceData (+0xc): when the
+//    three axes agree within 0.1 % (at least 0.001; the test at 0xf9d960) their largest, else the largest magnitude
+//    (0x117856..0x11790c);
+//  - the slot matrices held items hang on: body/RenderTransformMatrix (0xfa29b0) multiplies the orientation's rows by
+//    x, y and z apiece (update_animation_graph_slots_2).
+float model_scale(const float s[3]) {
+    const float hi = std::max({s[0], s[1], s[2]}), lo = std::min({s[0], s[1], s[2]});
+    const float tol = std::max(std::max(std::fabs(hi), std::fabs(lo)) * 0.001f, 0.001f);
+    if (tol >= std::fabs(lo - hi)) return hi;
+    return std::max({std::fabs(s[0]), std::fabs(s[1]), std::fabs(s[2])});
+}
+// The body and every slot attachment agree when each slot axis is the model's one scale.
+bool body_and_hands_agree(const float s[3]) {
+    const float m = model_scale(s);
+    return s[0] == m && s[1] == m && s[2] == m;
+}
+
 void drawn() {
-    const float cur[3] = {1.f, 2.f, 0.5f};
     float out[3];
-    kbody::drawn_scale(cur, kbody::Factors{1.5f, 0.8f, 9.f}, out);
-    check(out[0] == 0.8f && out[1] == 3.f && out[2] == 0.4f, "width scales X and Z, height Y, labels nothing");
-    kbody::drawn_scale(cur, kbody::Factors{1.5f, 0.8f, 9.f}, out);
-    check(out[1] == 3.f, "set, not multiplied: the same input gives the same output");
+    // requiredfield's report (0.2.0-dev.33.19): Height 0.8, Width 1.048 on a body at the game's scale. The old stage wrote
+    // (1.048, 0.8, 1.048): the model drew at 1.048 (no visible change) and the sword hung at a 0.8-high hand.
+    const float one[3] = {1.f, 1.f, 1.f};
+    kbody::drawn_scale(one, kbody::Factors{0.8f, 1.048f, 0.8f}, out);
+    check(body_and_hands_agree(out), "an uneven shape: the drawn body and the held items' slots take one scale");
+    check(model_scale(out) == 0.8f, "...the height: the body is drawn 0.8 tall (the width is not drawn)");
+    check(kbody::width_not_drawn(kbody::Factors{0.8f, 1.048f, 0.8f}) && !kbody::width_not_drawn(kbody::Factors{0.8f, 0.8f, 1.f}),
+          "a width other than the height is the one kiln.log names");
+    // BodyShape.Uniform(0.8) drew right on 33.19 (requiredfield) and still does.
+    kbody::drawn_scale(one, kbody::Factors{0.8f, 0.8f, 0.8f}, out);
+    check(body_and_hands_agree(out) && out[1] == 0.8f, "a uniform shape draws at its factor");
+    // A shape on an entity the game (or World.SetTransformScale) scales: what the game would draw, times the height.
+    const float big[3] = {1.25f, 1.25f, 1.25f};
+    kbody::drawn_scale(big, kbody::Factors{0.8f, 1.f, 1.f}, out);
+    check(body_and_hands_agree(out) && out[0] == 1.f, "the game's scale times the height");
+    kbody::drawn_scale(big, kbody::Factors{std::numeric_limits<float>::max(), 1.f, 1.f}, out);
+    check(std::equal(big, big + 3, out), "a height product that overflows leaves the transform intact");
+    const float uneven[3] = {1.3f, 0.75f, 1.3f};
+    kbody::drawn_scale(uneven, kbody::Factors{2.f, 0.5f, 1.f}, out);
+    check(body_and_hands_agree(out) && out[1] == 2.6f,
+          "an unevenly scaled entity with a shape: the largest axis the game draws, times the height, on every axis");
+    const float close_axes[3] = {1.f, 1.0005f, 0.9995f};
+    check(kbody::game_drawn_scale(close_axes) == 1.0005f && kbody::game_drawn_scale(close_axes) == model_scale(close_axes),
+          "axes within the game's 0.1 %: their largest, as the game takes it");
+    const float mirrored[3] = {-1.f, -1.f, -1.f}, flipped[3] = {1.f, -2.f, 1.f};
+    check(kbody::game_drawn_scale(mirrored) == -1.f && kbody::game_drawn_scale(flipped) == 2.f,
+          "the game's sign rule: a uniform scale as it is, an uneven one by magnitude");
+    int apart = 0;
+    for (const float h : {0.25f, 0.8f, 1.f, 1.2f, 3.f})
+        for (const float w : {0.5f, 0.9f, 1.f, 1.048f, 1.6f})
+            for (const float* c : {one, big, uneven}) {
+                kbody::drawn_scale(c, kbody::Factors{h, w, 1.f}, out);
+                if (!body_and_hands_agree(out) || model_scale(out) != kbody::game_drawn_scale(c) * h) ++apart;
+            }
+    check(apart == 0, "every shape on every scale: the body is drawn at its height and the hands agree with it");
+    kbody::drawn_scale(uneven, kbody::Factors{1.5f, 0.8f, 9.f}, out);
+    const float first = out[1];
+    kbody::drawn_scale(uneven, kbody::Factors{1.5f, 0.8f, 9.f}, out);
+    check(out[1] == first, "set, not multiplied: the same input gives the same output");
     check(kbody::unit_drawn(kbody::Factors{1.f, 1.f, 2.f}) && !kbody::unit(kbody::Factors{1.f, 1.f, 2.f}),
           "a labels-only shape draws at the game's size");
+    check(kbody::unit_drawn(kbody::Factors{1.f, 1.3f, 1.f}) && !kbody::unit(kbody::Factors{1.f, 1.3f, 1.f}),
+          "a width-only shape draws at the game's size (the stage leaves it alone)");
 }
 
 struct Ui {
@@ -170,6 +226,8 @@ void labels() {
     Ui ui = game;
     kbody::LabelMemos m;
     auto* p = reinterpret_cast<uint8_t*>(&ui);
+    kbody::scale_labels(reinterpret_cast<const uint8_t*>(&game), p, l, std::numeric_limits<float>::max());
+    check(std::memcmp(&ui, &game, sizeof ui) == 0, "overflow leaves all four label offsets intact");
     check(m.visit(1, p, l, 1.f, 1) == kbody::LabelDone::None && m.size() == 0, "factor 1 without a memo: nothing");
     check(m.visit(1, p, l, 1.5f, 1) == kbody::LabelDone::Wrote && ui.hb_local[1] == 3.f && ui.hb_world[1] == 0.375f &&
               ui.ip_local[1] == 1.5f && ui.pad0[0] == 42.f,

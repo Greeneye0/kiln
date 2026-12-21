@@ -9,6 +9,13 @@
 - `Node { get; init; } -> string` — The node that was asked.
 - `Rule { get; init; } -> string?` — The rule that decided (like `kiln.*` or `-mymod.fly`); null when the default level decided.
 
+## PermissionGroupInfo `0.2.71` — A Kiln group as permissions.json keeps it, read back with `Permissions.Group`: what `Permissions.SetGroup` and `Permissions.SetGroupNode` wrote.
+- `PermissionGroupInfo(string Name, bool Admin, IReadOnlyList<string> Inherits, IReadOnlyDictionary<string, bool> Nodes)`
+- `Admin { get; init; } -> bool` — Whether its members count as admin.
+- `Inherits { get; init; } -> IReadOnlyList<string>` — The groups it inherits, in order.
+- `Name { get; init; } -> string` — The group's name as it was first written (names match without regard to case).
+- `Nodes { get; init; } -> IReadOnlyDictionary<string, bool>` — Its own rules by node or pattern (lower case): true granted, false denied.
+
 ## PermissionLevel — Who has a node when no rule in permissions.json mentions it (Forge's `DefaultPermissionLevel`).
 enum: Everyone, Admin, Console
 
@@ -24,14 +31,20 @@ enum: Everyone, Admin, Console
 - `static Explain(PermissionSubject subject, string node) -> PermissionDecision` — The decision with the rule that made it (for "/perm check" and the dashboard).
 - `static FilePath { get; } -> string` — Full path of permissions.json.
 - `static Find(string node) -> PermissionNode?` — The registered node named `node`, or null when there is none or the name is not a valid node name.
+- `static Group(string group) -> PermissionGroupInfo?` `0.2.71` — The Kiln group named `group` (any case): its admin flag, inherited groups and own rules, as `Permissions.SetGroup`...
+- `static GroupNames { get; } -> IReadOnlyList<string>` `0.2.71` — The names of every Kiln group in permissions.json, in ordinal order ("admin" and "default" are there unless removed).
+- `static GroupNode(string group, string node) -> bool?` `0.2.71` — The group's own rule for `node`, as `Permissions.SetGroupNode` wrote it: true granted, false denied, null no rule...
 - `static GroupsOf(PermissionSubject subject) -> IReadOnlyList<string>` — The Kiln groups that apply to the subject (own, from the user group, "default", inherited).
 - `static Has(EntityId player, string node) -> bool` — Whether the online player with this entity has `node`.
 - `static Has(PermissionSubject subject, string node) -> bool` — Whether `subject` has `node`.
 - `static Has(Player player, string node) -> bool` — Whether an online player has `node`.
 - `static IsAdmin(PermissionSubject subject) -> bool` — Whether the subject counts as admin (for `PermissionLevel.Admin` nodes).
+- `static MappedGroups(string userGroup) -> IReadOnlyList<string>` `0.2.71` — The Kiln groups a server user group (enshrouded_server.json name, any case) is mapped to, as...
 - `static MapUserGroup(string userGroup, IEnumerable<string> groups) -> void` — Maps a server user group (enshrouded_server.json name) to Kiln groups (empty: no mapping).
 - `static Nodes { get; } -> IReadOnlyList<PermissionNode>` — Every registered node, sorted.
 - `static PersonHas(PlayerRef player, string node) -> bool` `0.2.2` — Whether this person has `node`, online or not (`PermissionSubject.ForPerson`: asked by Steam id, so a ref of an...
+- `static PlayerGroups(ulong steamId) -> IReadOnlyList<string>` `0.2.71` — The Kiln groups the player is in by `Permissions.AddPlayerToGroup`, in order; empty for none.
+- `static PlayerNode(ulong steamId, string node) -> bool?` `0.2.71` — The player's own rule for `node`, as `Permissions.SetPlayerNode` wrote it: true granted, false denied, null no rule.
 - `static Register(string node, PermissionLevel defaultLevel = PermissionLevel.Admin, string? description = null) -> PermissionNode` — Registers `node` ("mymod.fly", "mymod.command.home") with the level that has it when permissions.json says nothing.
 - `static Reload() -> void` — Reads permissions.json (and the server's user groups) now.
 - `static RemoveGroup(string group) -> void` — Removes a Kiln group (and players' memberships of it).

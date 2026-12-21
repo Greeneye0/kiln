@@ -188,7 +188,9 @@ popups is open over its UI in the frame the screen is of: the item menu a right-
 drop-down, a context menu, or the game's error popup. Kiln's overlay draws above the game's UI; step aside while it is
 true if you draw over the game's screens (`Ui.Inventory` marks already do). Opening or closing a popup is not a screen
 change: read it from `Ui.Screens.Current`, on `Ui.Screens.UiTick` or in a draw callback. False on a screen read longer
-ago and where capability `ui.popups` is off. Read from the game's code, not yet seen in a running game.
+ago and where capability `ui.popups` is off. Read from the game's code, not yet seen in a running game. The game's floating
+item tooltip (the item details beside the slot the pointer rests on, at a chest) does not count as a popup: it shows
+whenever the pointer is on an item (since 0.2.0-dev.33.23 Kiln reads it too, for `Ui.Inventory` marks only).
 
 ### Custom screens
 ```csharp
@@ -485,6 +487,16 @@ windows, and ImGui's own drag and resize headless in kiln.ui's host tests), not 
 // A tab and a subcategory in the game's own crafting menu (drawn by the game; workshop 0 = the player's own)
 Ui.Crafting.AddTab(workshop: 0, UiText.Of(("en", "Frost"), ("de", "Frost")), new[] { frostEdgeRecipe }, iconFromTab: 0);
 Ui.Crafting.AddSubcategory(workshop: 0x56d94f8, tab: -1, "Kiln picks", new[] { recipeA, recipeB });
+// A tab of headings (since 0.2.0-dev.33.23): no recipes of its own, one subcategory per heading ("Spells — Evocation")
+var spells = Ui.Crafting.AddTab(alchemist, UiText.Of(("en", "Spells"), ("de", "Zauber")), [], iconFromTab: 1);
+if (spells is not null)
+{
+    Ui.Crafting.AddSubcategoryTo(spells, "Evocation", evocationRecipes);
+    Ui.Crafting.AddSubcategoryTo(spells, "Conjuration", conjurationRecipes);
+}
+// The menu's tabs as it shows them: the game's, then mods' (Index, Group, DisplayName, Mod, Subcategories)
+var weapons = CraftingGroupRef.Parse(CraftingGroups.Hand.Weapons).Group;
+int weaponsTab = Ui.Crafting.Tabs(workshop: 0).FirstOrDefault(t => t.Group == weapons)?.Index ?? -1;
 // An info panel next to every open crafting menu (or only some: When = c => c.Workshop == …)
 Ui.Crafting.AddPanel("Recipe info", (ui, c) =>
 {
@@ -497,9 +509,31 @@ var now = Ui.Crafting.Current;   // CraftingScreen?: AtStation, Workshop (keen::
   draws them like its own and lists the recipes the player has unlocked. They show when the menu next rebuilds its
   lists (open it again). Recipes in a Kiln subcategory are not also placed automatically (kiln.content's new
   recipes go to a matching subcategory otherwise).
+- **Which tab** (since 0.2.0-dev.33.23). `AddSubcategory`'s `tab` is the tab's index in the menu as it shows: the game's
+  tabs, then the tabs mods added, in the order they were added. `-1` is the last tab when you call: the workshop's last
+  mod tab when it has one (the subcategory then stays in that tab and goes with it), else the game's last tab. Any other
+  negative index is refused. `AddSubcategoryTo(tab, label, recipes)` puts a subcategory into a tab a mod added with
+  `AddTab`, by what `AddTab` returned, wherever that tab sits; disposing the tab takes it along. Use it for your own tab:
+  an index into mods' tabs moves when another mod's tab comes or goes. When a subcategory of yours goes with another
+  mod's tab, kiln.log says so under your mod's name. Before 33.23 an index past the game's tabs (and `-1` after a mod's
+  tab) went into the game's last tab without a word, and a mod's tab had exactly one list.
+- **Headings in a mod's tab.** The game heads every list "Tab — Subcategory". A tab's own list (the `recipes` given to
+  `AddTab`) has no label, so the game heads it "Unassorted", as the first list of its own tabs. A mod's tab gets one list
+  per subcategory added to it; with no recipes of its own and at least one subcategory it shows only its subcategories, so
+  every list has a heading (`AddTab(..., [], ...)` then `AddSubcategoryTo` per heading).
+- **Reading the menu back:** `Ui.Crafting.Tabs(workshop, language = null)` gives the tabs as the menu shows them once it
+  rebuilds: `CraftingMenuTab` (`Workshop`, `Index` = what `AddSubcategory` takes, `Group` = the tab's GUID, the one
+  `CraftingGroups` constants name, `Label` / `DisplayName` in the game's language or the one asked, `Mod` = the id of the
+  mod that added it, null for the game's, `IsGame`, `Subcategories`) and per list a `CraftingMenuSubcategory` (`Index`,
+  `Id`, `Label` / `DisplayName`, `Mod`). Additions the menu cannot show are not in it. Empty before the game's UI has
+  started, for a workshop the menu does not have, and where the menu extension is off. Any thread; never waits, never
+  throws. What you gave reads back from the `CraftingMenuAddition`: `Label` (and `DisplayName`, in the game's language),
+  `Recipes`, `InTab` (the tab of `AddSubcategoryTo`), `Workshop`, `IsTab`.
 - Limits: the game sizes its menu by the largest tab and subcategory counts in its data (15 tabs, 28 subcategories
-  per tab on 26404966); an addition beyond them is refused (null, logged). `Ui.Crafting.Describe()` lists Kiln's
-  additions as JSON.
+  per tab on 26404966). An addition beyond them, a tab index that is not there, a subcategory or a disposed tab given to
+  `AddSubcategoryTo` are refused: null, and one warning in kiln.log naming your mod and the tab. Nothing lands in another
+  tab. An addition taken before the game's UI is up and not possible when the menu rebuilds is said once in kiln.log then,
+  under your mod's name, and is not shown. `Ui.Crafting.Describe()` lists Kiln's additions as JSON.
 - Panels are Kiln overlay windows in the game's look, first placed along the screen's right edge (or `Left` / `Bottom`), stacked; the player can drag them (the spot is kept);
   their buttons take the mouse while it is over the panel, the keyboard stays the game's. They draw on the render
   thread every frame while a crafting menu is open.
@@ -771,6 +805,17 @@ known (its first frame) or the game's error popup shows, no mark is drawn at all
 the popups (`ui.popups` off) marks are drawn as before. A rule (`MarkWhen`) is not asked for a covered slot. Read from the
 game's code, not yet seen in a running game.
 
+**The game's item tooltip** (since 0.2.0-dev.33.23, GitHub issue 360, thanks TerconTercon). With a chest (or another
+transfer window) open, or on the Character equipment screen, the game shows the details of the item under the pointer
+(or the gamepad's focus) in a floating panel beside its slot. That panel is not one of the popup panels above, so through
+0.2.0-dev.33.22 the marks of the slots it covered were drawn over its text. Kiln now reads its rectangle too (feature
+`ui.item_viewer_popup`, on only with `ui.popups`) and leaves out the mark of every slot it covers, even a slot it covers
+only in part; the other slots keep theirs. In the first frame a tooltip shows, its size is not known yet and the marks
+under it are drawn for that one frame. Where Kiln cannot read the tooltip (`ui.item_viewer_popup` off: another game
+build, or its hook failed, which the row says) marks are drawn over it as before. The backpack screen without a chest
+shows the item's details in a fixed panel beside the slots, which covers none. Read from the game's code (all seven
+supported client builds), not yet seen in a running game.
+
 **Coordinates.** Kiln maps the game's UI units to pixels from the game's own viewport and pixels per unit
 (pixel = viewport + unit * pixels per unit), then scales the game's picture (the viewport's size in pixels) to the window
 or the overlay when their sizes differ. The canvas size is in UI units (1920x1080 times the UI scale, wider or taller to
@@ -987,9 +1032,13 @@ Ui.AmmoList.Provide(AmmoListKind.Arrow | AmmoListKind.Spell, ctx => MyRows(ctx.K
   needs none of the above: `PlayerStorage.Client.ProvideAmmo(fullKey, AmmoKinds.Arrow | AmmoKinds.Spell)` provides the
   storage's rows from Kiln's client copy and its server half checks and equips a pick
   ([player storage](services/player-storage.md#the-client-copy-and-the-huds-ammunition-lists)).
+- **Reading the list back.** Since 0.2.0-dev.33.23, `GameInput.Ammo` (Kiln.Ui) returns the list as the HUD shows it, your
+  rows included, in its order: entry `[i]` is what `GameInputPlayer.SelectAmmo(i)` picks, and `play.SelectAmmoItem(item)`
+  picks by item ([client game input](services/client-game-input.md)). It needs `ui.ammo.list` only.
 - **Unit tests.** The test kit's `KilnHarness.AmmoList` plays the game's side (`Hold` a bow or staff with the game's
   rows, `SetGameRows`, `NewSession`, `KnownItems`), shows what the HUD would (`Shown`, `Provided`, `ModeOf`, `Selected`)
-  and picks a row (`Pick`, raised at the next `Step`).
+  and picks a row (`Pick`, raised at the next `Step`). Since 0.2.0-dev.33.23 `GameInput.Ammo` reads it too, and
+  `Hold`, `Unhold` and `Select` also take an `AmmoKinds` (a building tool's materials, a fishing rod's bait).
 
 ### Tracing a pick of the list (testers)
 
@@ -2510,7 +2559,7 @@ Kiln.Ui follows [the API contract](modding/contract.md) as far as it applies. It
 
 - **Capabilities.** `kiln.ui`, `kiln.render` and the client's sigdb features (`ui.screens`, `ui.main_menu`,
   `ui.menu_page`, `ui.menu_page_sound`, `ui.system_menu`, `ui.crafting`, `ui.error_popup`, `ui.language`, `ui.popups`,
-  `render.camera`), lowered by Kiln.Ui when their service is not loaded. No member throws for a missing capability, so
+  `ui.item_viewer_popup`, `render.camera`), lowered by Kiln.Ui when their service is not loaded. No member throws for a missing capability, so
   none carries `[RequiresCapability]`; the `Available` properties answer as before.
 - **Threads.** `UiDraw` is `[RenderThread]` (it exists only inside a draw callback). `Ui.Screens.Current`,
   `Render.Camera`, `Hud.Toast`, `HudLine.Text`, `UiWindow.Open`, `MenuEntry.Text` and `StatusLines.Set` are
@@ -3762,11 +3811,11 @@ It needs the capabilities `ui.game_hud_parts` (move, hide, read) and `ui.game_hu
 |---|---|---|
 | `Vitals` | Health, mana and stamina | |
 | `Buffs` | Buffs and food | Inside `Vitals` |
-| `Hotbar` | The hotbar | |
+| `Hotbar` | The hotbar | The play HUD's only: on the inventory and chest screens the hotbar stays as the game draws it, also when this one is moved, scaled or hidden |
 | `Compass` | The compass | |
 | `Shroud` | The shroud timer and meters | Inside `Compass` |
 | `Quests` | The quest tracker | |
-| `Oxygen` | Oxygen and the glider | |
+| `Oxygen` | Oxygen and the glider | Inside `Hotbar`, and the play HUD's only, like it |
 | `Loot` | The loot log | Probably never seen on the current build |
 | `Boss` | The boss bar | |
 | `Crosshair` | The crosshair | Its rectangle is not in screen space: no layout entry |
@@ -3863,12 +3912,12 @@ one edit set for kiln-core, and calls it only when the set changed.
   space), and Kiln finds the offset that does it. Near the border between two thirds the pivot can jump
   with a small move, and the drawn rectangle can then differ a little from the one asked for. The managed rule and the
   native one are pinned to the same numbers by a test (`GameHudPartsTests`).
-- **Nested parts.** `Buffs` is laid out inside `Vitals` and `Shroud` inside `Compass`. The outer part's move and scale carry the
-  inner part along. The inner part's offset is relative to the game's own place inside its outer part: with no layout of its own it
-  follows the outer part. Its `GameRect` is the game's own, without the outer part's move. Its `Rect` and `ScreenRect` are the sum: first the
-  inner part's own move and scale, then the outer part's scale about the outer part's pivot, on top of the outer part's move.
-  `MoveTo` on the inner part names the screen position, and Kiln takes the outer part's scale and move out again to find
-  the inner part's own move.
+- **Nested parts.** `Buffs` is laid out inside `Vitals`, `Shroud` inside `Compass` and `Oxygen` inside `Hotbar`. The
+  outer part's move and scale carry the inner part along. The inner part's offset is relative to the game's own place
+  inside its outer part: with no layout of its own it follows the outer part. Its `GameRect` is the game's own, without
+  the outer part's move. Its `Rect` and `ScreenRect` are the sum: first the inner part's own move and scale, then the
+  outer part's scale about the outer part's pivot, on top of the outer part's move. `MoveTo` on the inner part names
+  the screen position, and Kiln takes the outer part's scale and move out again to find the inner part's own move.
 - A saved layout is a difference in UI units, so it holds on another resolution and follows a change of the game's own
   rectangle (the part keeps the same distance from where the game puts it).
 - A profile switch or a managed reload leaves the HUD as the active profile's saved layouts describe it. When Kiln.Ui
@@ -4141,3 +4190,12 @@ Kiln's in-game UI can be drawn without the game:
 
 Game assets stay out of the tree: the harness and the preview read them from the local install at run time into
 `$KILN_OUT`, never into the repository.
+
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `Ui.Values.OpenTooltipDetails()` / `CloseTooltipDetails()` → the Gate's `LocalUi.DetailsOpen`.
+- `Ui.Inventory.Mark(item, mark)` / `Unmark` / `ClearMarks` → `Ui.Inventory.MarkOf(item)` (new): the calling mod's own mark, or null.
+- `Ui.Menus.KilnEntryVisible` can be read as well as set (new): whether the Kiln entry shows in the game menu.
+- `Hud.Show(id, ...)` / `Hud.Remove(id)` → `Hud.Find(id)` (new): the line with that id, or null.

@@ -32,6 +32,16 @@ def seeded():
     return json.loads(SOURCE.read_text(encoding="utf-8"))
 
 
+def held_one(d):
+    """A released feature of D that is held, as a "switchesOn" item."""
+    return next({"version": r["version"], "title": f["title"]} for r in d["released"] for f in r["features"] if "held" in f)
+
+
+def not_held_one(d):
+    return next({"version": r["version"], "title": f["title"]} for r in d["released"] for f in r["features"]
+                if "held" not in f)
+
+
 class LiveSource(unittest.TestCase):
     def test_the_live_source_round_trips_and_validates(self):
         text = LIVE_SOURCE.read_text(encoding="utf-8")
@@ -63,7 +73,14 @@ class Format(unittest.TestCase):
         bad = [
             lambda d: d["released"][0]["features"][0].update(area="nowhere"),
             lambda d: d["released"][0]["features"][0].update(kind="feature"),
-            lambda d: d["released"][0]["features"][0].update(held="all"),  # held without gamePending
+            lambda d: d["released"][0]["features"][0].update(held="sometimes"),
+            lambda d: d["released"][0]["features"][0].update(switchesOn=[held_one(d)]),  # only an upcoming feature
+            lambda d: d["upcoming"][0]["features"][0].update(switchesOn=[]),
+            lambda d: d["upcoming"][0]["features"][0].update(switchesOn=held_one(d)),
+            lambda d: d["upcoming"][0]["features"][0].update(switchesOn=[dict(held_one(d), area="api")]),
+            lambda d: d["upcoming"][0]["features"][0].update(switchesOn=[{"version": "0.2.0-dev.29.18",
+                                                                          "title": "No such feature"}]),
+            lambda d: d["upcoming"][0]["features"][0].update(switchesOn=[not_held_one(d)]),
             lambda d: d["released"][0].update(date="2026-02-30"),
             lambda d: d["released"][0].pop("patch"),
             lambda d: d["released"][0].update(features=[]),
@@ -72,12 +89,44 @@ class Format(unittest.TestCase):
             lambda d: d["released"].reverse(),
             lambda d: d["milestones"][0].update(after="0.2.0-dev.99"),
             lambda d: d["released"][0]["features"][0].update(title="  "),
+            lambda d: d["later"][0].update(note=3),
+            lambda d: d["later"][0].update(status="next"),
+            lambda d: d["milestones"][0].update(colour="red"),
+            lambda d: d["milestones"][0].update(items=[]),
+            lambda d: d["milestones"][0].update(items={"title": "One", "text": "Two", "area": "api"}),
+            lambda d: d["milestones"][0].update(items=[{"title": "One", "text": "Two", "area": "nowhere"}]),
+            lambda d: d["milestones"][0].update(items=[{"title": "One", "text": " ", "area": "api"}]),
+            lambda d: d["milestones"][0].update(items=[{"title": "One", "text": "Two", "area": "api", "note": ""}]),
+            lambda d: d["milestones"][0].update(items=[{"title": "One", "text": "Two", "area": "api", "kind": "fix"}]),
         ]
         for i, change in enumerate(bad):
             d = seeded()
             change(d)
             with self.assertRaises(roadmap.RoadmapError, msg=i):
                 roadmap.validate(d)
+
+    def test_a_held_feature_may_be_game_tested(self):
+        d = seeded()
+        for r in d["released"]:
+            for f in r["features"]:
+                f.pop("gamePending", None)
+        roadmap.validate(d)
+
+    def test_a_milestone_may_list_what_it_needs(self):
+        d = seeded()
+        d["milestones"][0]["items"] = [
+            {"title": "Registries frozen", "text": "They change only by additions.", "area": "api", "note": "Planned"},
+            {"title": "A smaller download", "text": "The launcher fetches the runtime.", "area": "launcher"},
+        ]
+        roadmap.validate(d)
+        self.assertEqual(roadmap.dump(json.loads(roadmap.dump(d))), roadmap.dump(d))
+        with tempfile.TemporaryDirectory() as tmp:
+            site = Path(tmp)
+            (site / "src/lib").mkdir(parents=True)
+            (site / "src/lib/kilnRoadmap.ts").write_text("// stub\n")
+            self.assertTrue(roadmap.write_site(d, site))
+            self.assertEqual(json.loads((site / roadmap.SITE_FILE).read_text())["milestones"][0]["items"],
+                             d["milestones"][0]["items"])
 
 
 class Check(unittest.TestCase):
@@ -92,6 +141,37 @@ class Check(unittest.TestCase):
 
     def test_the_next_minor_patch_passes(self):
         self.assertEqual(self.check(seeded(), "0.2.0-dev.29.19"), [])
+
+    def test_check_rejects_bad_lists_and_milestone_anchors(self):
+        for key in ("milestones", "later", "released", "upcoming"):
+            with self.subTest(key=key), self.assertRaisesRegex(roadmap.RoadmapError, key):
+                self.check(dict(seeded(), **{key: {}}), "0.2.0-dev.29.19")
+        for milestone in ({}, {"after": []}, {"after": {}}):
+            d = seeded()
+            d["milestones"] = [dict(milestone, title="One", text="Two")]
+            with self.subTest(milestone=milestone), self.assertRaisesRegex(roadmap.RoadmapError, "after"):
+                self.check(d, "0.2.0-dev.29.19")
+
+    def test_check_rejects_invalid_or_ambiguous_switches_before_shipping(self):
+        for case in ("bad title", "bad version", "duplicate target", "another release", "ambiguous title"):
+            d = seeded()
+            target = held_one(d)
+            switches = [target]
+            d["upcoming"][0]["features"][0]["switchesOn"] = switches
+            if case == "bad title":
+                target["title"] = []
+            elif case == "bad version":
+                target["version"] = {}
+            elif case == "duplicate target":
+                switches.append(target)
+            elif case == "another release":
+                d["upcoming"][1]["features"][0]["switchesOn"] = [target]
+            else:
+                release = next(r for r in d["released"] if r["version"] == target["version"])
+                feature = next(f for f in release["features"] if f["title"] == target["title"])
+                release["features"].append(feature.copy())
+            with self.subTest(case=case), self.assertRaisesRegex(roadmap.RoadmapError, "switchesOn"):
+                self.check(d, "0.2.0-dev.29.19")
 
     def test_the_next_major_passes_once_it_is_first(self):
         d = seeded()
@@ -157,6 +237,43 @@ class Ship(unittest.TestCase):
         self.assertEqual(d["upcoming"][0]["status"], "next")
         self.assertFalse(any(r["version"] == "0.2.0-dev.30.1" for r in d["released"] + d["upcoming"]),
                          "no patch slot is invented")
+
+    def test_shipping_leaves_the_milestones_and_their_items_alone(self):
+        d = seeded()
+        d["milestones"][0]["after"] = d["upcoming"][0]["version"]
+        d["milestones"][0]["items"] = [{"title": "Registries frozen", "text": "Additions only.", "area": "api"}]
+        before = copy.deepcopy(d["milestones"])
+        self.assertTrue(roadmap.ship(d, "0.2.0-dev.29.19", "2026-11-20"))
+        self.assertEqual(d["milestones"], before)
+
+    def test_an_opt_in_feature_can_become_the_default(self):
+        d = seeded()
+        target = held_one(d)
+        release = next(r for r in d["released"] if r["version"] == target["version"])
+        feature = next(f for f in release["features"] if f["title"] == target["title"])
+        feature["held"] = "opt-in"
+        feature.pop("gamePending", None)
+        d["upcoming"][0]["features"][0]["switchesOn"] = [target]
+        self.assertTrue(roadmap.ship(d, "0.2.0-dev.29.19", "2026-11-20"))
+        self.assertNotIn("held", feature)
+
+    def test_shipping_switches_on_the_held_features_it_names(self):
+        d = seeded()
+        target = held_one(d)
+        others = sum("held" in f for r in d["released"] for f in r["features"]) - 1
+        d["upcoming"][0]["features"][0]["switchesOn"] = [target]
+        roadmap.validate(d)
+        self.assertTrue(roadmap.ship(d, "0.2.0-dev.29.19", "2026-11-20"))
+        top = d["released"][0]
+        self.assertNotIn("switchesOn", top["features"][0])
+        (r,) = [r for r in d["released"] if r["version"] == target["version"]]
+        (f,) = [f for f in r["features"] if f["title"] == target["title"]]
+        self.assertNotIn("held", f)
+        self.assertEqual(sum("held" in f for r in d["released"] for f in r["features"]), others)
+        roadmap.validate(d)
+        before = roadmap.dump(d)
+        self.assertFalse(roadmap.ship(d, "0.2.0-dev.29.19", "2026-11-21"))
+        self.assertEqual(roadmap.dump(d), before)
 
     def test_a_patch_slot_the_source_lists_becomes_next_after_its_major(self):
         d = seeded()

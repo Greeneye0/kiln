@@ -11,8 +11,8 @@
     "native/services/npcspeech/npcspeech.cpp:184": "auto sub_draw = gf::",
     "native/services/npcspeech/npcspeech.cpp:184-194": "auto sub_draw = gf::",
     "native/services/npcspeech/npcspeech.cpp:187": "sub_draw ? gf::npcspeech",
-    "native/services/npcspeech/npcspeech.cpp:566": "auto sub_build = gf::",
-    "native/services/npcspeech/npcspeech.cpp:593": "auto sub_after = gf::npcdialog::dialogUpdate",
-    "native/services/npcspeech/npcspeech.cpp:614": "auto sub_after = say_ok"
+    "native/services/npcspeech/npcspeech.cpp:567": "auto sub_build = gf::",
+    "native/services/npcspeech/npcspeech.cpp:594": "auto sub_after = gf::npcdialog::dialogUpdate",
+    "native/services/npcspeech/npcspeech.cpp:615": "auto sub_after = say_ok"
   }
 }

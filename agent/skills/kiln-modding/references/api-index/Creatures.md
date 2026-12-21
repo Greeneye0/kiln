@@ -219,7 +219,7 @@ enum: Unknown, Invalid, Init, Start, Idle, Roam, Sitting, Sleep, Wakeup, Eating,
 - `static RulesState { get; } -> ArsenalRulesStatus?` — What the arsenal rule system resolved and what ran; null without kiln.creatures.
 - `static SelfTest() -> (int Checked, int Bad)` — Reads every arsenal of the game and writes it back through the writer in memory: how many, and how many differ.
 - `static Status { get; } -> RulesStatus?` — What resolved and what ran; null without kiln.creatures.
-- `static Timing { set; }` — Times the job-thread side (`ArsenalRulesStatus.JobTicks`); a few nanoseconds per Kiln kind while on.
+- `static Timing { get; set; } -> bool` — Times the job-thread side (`ArsenalRulesStatus.JobTicks`); a few nanoseconds per Kiln kind while on.
 
 ## ArsenalSpec — What to write into an arsenal.
 - `Attacks { get; init; } -> List<ArsenalAttack>` — The attacks to write: new ones, or changes to the base arsenal's.
@@ -298,10 +298,16 @@ enum: None, Boss, Phases, Saved, GuardsPlayer, Ally, Weakspot, BossHealthBar, Ca
 ## CreatureKind — What a creature template is (by the AI program its entities run).
 enum: None, Enemy, Wildlife, Animal, Villager
 
+## CreatureRank `0.2.71` — What a creature is for the elite and boss values of a block's damage (`DamageBlock.Elite` and `Boss`) and a status's `"stunImmune": "elite"`: `CreatureRanks.Of`...
+enum: Ordinary, Elite, Boss
+
 ## CreatureRanks `0.2.56` — Which creature templates are elites.
 - `static AddElite(string pattern) -> IDisposable` — Counts the templates named like `pattern` as elites, until the returned handle is disposed or the mod unloads.
 - `static AddNotElite(string pattern) -> IDisposable` — Counts the templates named like `pattern` as no elites, whatever the rule says, until the returned handle is...
+- `static DisplayName(this CreatureRank rank) -> string` `0.2.71` — The rank's name for players, in English, never null or empty ("Ordinary", "Elite", "Boss").
 - `static IsElite(CreatureTemplate template) -> bool` — Whether `template` is an elite: the mods' `CreatureRanks.AddNotElite` patterns say no, their...
+- `static Of(CreatureTemplate template) -> CreatureRank` `0.2.71` — What a creature of `template` is: `CreatureRank.Boss` when the template has the game's `Boss` component...
+- `static Of(EntityId entity) -> CreatureRank?` `0.2.71` — What `entity` is for the elite and boss values of a block's damage (`DamageBlock.Elite`, `Boss`), read as a hit...
 
 ## CreatureRef — One creature or NPC.
 - `Ai { get; } -> AiAccess` — Private template settings of this one creature (Enemy01BehaviorState by default).

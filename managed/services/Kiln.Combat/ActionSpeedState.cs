@@ -182,6 +182,18 @@ internal static unsafe class ActionSpeedState
     internal static bool CastSupported(SpeedNative.Status v) =>
         (v.Parts & SpeedNative.Cast) != 0 && SpeedNative.HasRatesN(SpeedNative.T);
 
+    /// <summary>The effective default of a kind: what every player without values of their own runs at (every mod's
+    /// default multiplied, clamped).</summary>
+    public static double GetDefault(ActionKind kind)
+    {
+        var k = (int)kind;
+        return k is < 0 or >= Kinds ? 1.0 : Current.Default(k);
+    }
+
+    /// <summary>The effective default of a weapon class (every mod's class default multiplied, clamped; 1.0 when none).</summary>
+    public static double GetDefault(WeaponCategory category) =>
+        category.Name.Length == 0 ? 1.0 : Current.ClassDefaults.TryGetValue(category.Name, out var d) ? d : 1.0;
+
     /// <summary>The effective class layer of a player (every mod's value multiplied, clamped).</summary>
     public static double Get(EntityId player, WeaponCategory category) =>
         !player.IsPlayer || category.Name.Length == 0 ? 1.0 : Current.ClassRate(player.Value, category.Name);

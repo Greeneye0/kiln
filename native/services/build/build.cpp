@@ -782,6 +782,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     voxel_store_dynamic_install();  // dynamic uncapped Solid VoxelStore expansion (0.2.0-dev.33.10)
     fog_jobs_install();  // Shroud removal jobs past the fog queue's 16 slots (Flame Altar bases past the 16th)
     water_store_dynamic_install();  // the water simulation's 190 MiB heap grows when it fills (0.2.0-dev.33.17)
+    water_wake_install();  // more than 100 sleeping water chunks whose wake failed are tried again (0.2.0-dev.33.23)
     if (api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &g_pre) != KILN_OK) return KILN_ERR_UNAVAILABLE;
     selftest_init();
     return api->register_service(owner, KilnStr{KILN_BUILD_SERVICE, sizeof(KILN_BUILD_SERVICE) - 1}, &kTable);

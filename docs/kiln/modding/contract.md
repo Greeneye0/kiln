@@ -1,6 +1,6 @@
 # The API contract: errors, identity, threads
 
-Three rules that every Kiln API follows, or is moving to. The value types live in `Kiln.Api`
+The rules that every Kiln API follows, or is moving to. The value types live in `Kiln.Api`
 (`managed/Kiln.Api/Results.cs`, `Identity.cs`, `ThreadingAttributes.cs`) and can be used without referencing a service.
 Capturing entity serials and resolving players require initialized supplying services; merely having the types does
 not make those operations available. Services auto-started by the first service tick are available from the first
@@ -196,3 +196,19 @@ turns ambiguous. So a new shape that takes an identity type gets a name of its o
 `Chat.TellIfOnline(PlayerRef, text)`, `Permissions.PersonHas(PlayerRef, node)`, `PermissionSubject.ForPerson(PlayerRef)`)
 instead of an overload. `managed/tests/Kiln.Contract.Tests/OldCallShapesTests.cs` compiles call shapes of dev.26 against
 the services as they are and refuses a new overload in a method group of the services' `PublicAPI.Shipped.txt`.
+
+## 5. Every do has a get
+
+Whenever Kiln lets a mod do something (set a value, register or add an entry, remove it, turn a switch on), the mod can
+read it back: the same thing, in the same terms the do took (its unit, type and shape), by the same key (the id, node,
+name, item or handle), from the same type or from a sibling the do's docs point to with `<seealso>`. A read follows its
+area's naming (`Get`/`TryGet`/`Find`/`…Of`, a property's getter, `Is`/`Has`), works on the do's side and from any
+thread unless the value lives on the tick, and answers null or false for "nothing set" rather than inventing a value;
+per-mod values read as the do wrote them (the calling mod's own entry) unless the docs say the read is the effective
+value of every mod. An event that reports each change (`Markers.Changed`, `Camera.Changed`) helps, but it is no read: a
+mod that comes late must still be able to ask. New API ships its read in the same change. A do whose effect lives only
+inside the game (a live effect's parameter, a sound's volume after fades) gets its read once Kiln can read the engine
+there; until then its docs say there is none. Since 0.2.0-dev.33.23 (the do/get audit: `Permissions.PlayerNode`,
+`Ui.GameHints.Get`, `Hud.Find`, `VfxParams.TryGet`, `GearState.BuffDuration`, `ActionSpeed.GetDefault` and more). The
+dos that shipped before the rule and still have no read are listed in the 0.2.0-dev.33.23 release notes; Kiln 1.0 adds
+their reads.

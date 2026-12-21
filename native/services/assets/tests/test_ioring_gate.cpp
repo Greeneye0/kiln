@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <cwchar>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -53,6 +54,26 @@ std::atomic<uint32_t> g_ioring_refused{0};
 bool g_hidden = true;  // the start's decision (assets.cpp's ioring_hidden)
 bool ioring_hidden() { return g_hidden; }
 #include "ioring_gate.inc"
+
+// Run the production probe against Windows exports, including the case where Wine has ring stubs.
+using HRESULT = int32_t;
+bool FAILED(HRESULT hr) { return hr < 0; }
+const wchar_t* command_line = L"game";
+bool wine = false, has_ring = true;
+int query_calls = 0;
+HRESULT query_result = 0;
+HRESULT query_caps(void*) { ++query_calls; return query_result; }
+const wchar_t* GetCommandLineW() { return command_line; }
+HMODULE GetModuleHandleW(const wchar_t* name) { return const_cast<wchar_t*>(name); }
+FARPROC GetProcAddress(HMODULE m, LPCSTR name) {
+    if (std::wcscmp(static_cast<const wchar_t*>(m), L"ntdll.dll") == 0)
+        return wine && !std::strcmp(name, "wine_get_version") ? &found : nullptr;
+    if (!has_ring) return nullptr;
+    if (!std::strcmp(name, "QueryIoRingCapabilities"))
+        return reinterpret_cast<FARPROC>(reinterpret_cast<void*>(&query_caps));
+    return !std::strcmp(name, "CreateIoRing") ? &found : nullptr;
+}
+#include "ring_here.inc"
 }  // namespace ka
 
 static int failures = 0;
@@ -118,7 +139,8 @@ int main() {
                   on.find("kept off") == std::string::npos && on.find("NOT") == std::string::npos,
               "ioring.startup-line: the installed hook is reported with the decision pending, not as a game kept off the ring");
         check(off.find("hook NOT installed") != std::string::npos && off.find("kept off") == std::string::npos &&
-                  off.find("--disable-ioring") != std::string::npos && off.find("decision pending") == std::string::npos,
+                  off.find("--disable-ioring") != std::string::npos && off.find("decision pending") == std::string::npos &&
+                  off.find("empty file") == std::string::npos,
               "ioring.startup-line: a hook that is not installed is said as such");
         check(std::string(KA_IORING_DECISION).find("I/O ring decision") != std::string::npos &&
                   on.find("I/O ring decision") != std::string::npos,
@@ -150,9 +172,29 @@ int main() {
               "ioring.setting: an unknown value is ignored (and named); unreadable kiln.json is the default");
     }
 
+    {
+        std::string why;
+        ka::wine = true;
+        check(!ka::ring_here(&why) && ka::query_calls == 0 && why.find("Wine/Proton") != std::string::npos,
+              "ioring.probe: Wine/Proton never calls ring exports, even when present");
+        ka::wine = false;
+        ka::command_line = L"game --disable-ioring";
+        check(!ka::ring_here(&why) && ka::query_calls == 0, "ioring.probe: launch option wins");
+        ka::command_line = L"game";
+        ka::has_ring = false;
+        check(!ka::ring_here(&why) && ka::query_calls == 0, "ioring.probe: older Windows without ring exports");
+        ka::has_ring = true;
+        ka::query_result = -1;
+        check(!ka::ring_here(&why) && ka::query_calls == 1, "ioring.probe: capability query failed");
+        ka::query_result = 0;
+        check(ka::ring_here(&why) && ka::query_calls == 2, "ioring.probe: native ring available");
+    }
+
     // ---- the decision ----
     {
+        // Without the disk container: "auto" before 0.2.0-dev.33.20, and what a start falls back to when the file is not admitted.
         ka::IoRingInputs in;
+        in.disk_default = false;
         check(!ka::decide_ioring(in).hide && ka::decide_ioring(in).needers.empty() &&
                   ka::decide_ioring(in).why == ka::IoRingWhy::Nothing,
               "ioring.decide: no mods: the ring stays");
@@ -216,12 +258,15 @@ int main() {
                   ka::ioring_setting("disk", R"({"assets": {"ioRing": "off"}})").mode == IoRingMode::Disk &&
                   std::string(ka::ioring_mode_name(IoRingMode::Disk)) == "disk",
               "ioring.disk: \"disk\" is read from kiln.json and KILN_IORING (any case), and named");
-        check(!ka::kIoRingDiskByDefault && !ka::ioring_wants_disk(IoRingMode::Auto, true, true),
-              "ioring.disk: \"auto\" does not ask for the disk container by default (Windows equivalence first)");
+        check(ka::kIoRingDiskByDefault && ka::ioring_wants_disk(IoRingMode::Auto, true, true) &&
+                  ka::IoRingInputs{}.disk_default,
+              "ioring.disk: \"auto\" asks for the disk container by default (0.2.0-dev.33.20)");
         check(ka::ioring_wants_disk(IoRingMode::Disk, true, true) && !ka::ioring_wants_disk(IoRingMode::Disk, false, true) &&
                   !ka::ioring_wants_disk(IoRingMode::Disk, true, false) && !ka::ioring_wants_disk(IoRingMode::On, true, true) &&
-                  !ka::ioring_wants_disk(IoRingMode::Off, true, true) && ka::ioring_wants_disk(IoRingMode::Auto, true, true, true),
-              "ioring.disk: asked for only on a client whose game takes the ring, with \"disk\" (or \"auto\" once default)");
+                  !ka::ioring_wants_disk(IoRingMode::Off, true, true) && ka::ioring_wants_disk(IoRingMode::Auto, true, true, true) &&
+                  !ka::ioring_wants_disk(IoRingMode::Auto, false, true) && !ka::ioring_wants_disk(IoRingMode::Auto, true, false) &&
+                  !ka::ioring_wants_disk(IoRingMode::Auto, true, true, false),
+              "ioring.disk: asked for only on a client whose game takes the ring, with \"disk\" or \"auto\" (while default)");
         ka::IoRingInputs in;
         in.mode = IoRingMode::Disk;
         in.serving = {"icons-mod"};
@@ -248,11 +293,25 @@ int main() {
         in.ring = true;
         in.mode = IoRingMode::Auto;
         in.serving = {"icons-mod"};
+        in.disk_default = false;
         d = ka::decide_ioring(in);
         check(d.hide && !d.disk && d.why == ka::IoRingWhy::Serving, "ioring.disk: \"auto\" never uses an admitted container unless it is the default");
         in.disk_default = true;
         d = ka::decide_ioring(in);
         check(!d.hide && d.disk && d.why == ka::IoRingWhy::Disk, "ioring.disk: \"auto\" uses it once it is the default");
+        in.disk = false;
+        d = ka::decide_ioring(in);
+        check(d.hide && !d.disk && d.why == ka::IoRingWhy::DiskFailed,
+              "ioring.disk: \"auto\" (default) not admitted decides without it (hidden: files to serve), and says the disk failed");
+        in.serving.clear();
+        d = ka::decide_ioring(in);
+        check(!d.hide && !d.disk && d.why == ka::IoRingWhy::DiskFailed,
+              "ioring.disk: \"auto\" (default) not admitted with nothing to serve: the ring stays");
+        in.mode = IoRingMode::Off;
+        in.serving = {"icons-mod"};
+        d = ka::decide_ioring(in);
+        check(d.hide && !d.disk && d.why == ka::IoRingWhy::Off, "ioring.disk: \"off\" is the player's way back to the memory container");
+        in.disk = true;
         in.mode = IoRingMode::On;
         d = ka::decide_ioring(in);
         check(!d.hide && !d.disk && d.why == ka::IoRingWhy::On, "ioring.disk: \"on\" never uses it");

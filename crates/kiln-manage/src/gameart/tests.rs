@@ -443,6 +443,15 @@ fn fake_types(tex_layout: u32) -> Vec<Rec> {
 }
 
 #[test]
+fn reflection_uses_the_first_record_in_image_order() {
+    let records = [rec("keen::Repeated", 4, refl::K_U32), rec("keen::Repeated", 8, refl::K_U64)];
+    let pe = refl::PeFile::parse(build_pe(&records)).unwrap();
+    let t = refl::TypeDb::from_pe(&pe).unwrap();
+    assert_eq!(t.get("keen::Repeated").unwrap().size, 4);
+    assert_eq!(t.by_hash(fnv1a32(b"keen::Repeated")).unwrap().size, 4);
+}
+
+#[test]
 fn reflection_finds_fields_by_name() {
     let pe = refl::PeFile::parse(build_pe(&fake_types(0x1234_5678))).unwrap();
     let t = refl::TypeDb::from_pe(&pe).unwrap();

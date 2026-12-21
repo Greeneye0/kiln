@@ -3,7 +3,8 @@
 // The fakes keep the landing contract (rider_landing.h): check() stamps the candidate with the current step, a guarded
 // move is accepted only on that step or the next one, one move is in flight at a time, and the result arrives on a
 // later step.
-#include "../attachment_lab_rider.h"
+#include "../attachment_rider.h"
+#include "../rider_carry_settings.h"
 #include "../rider_landing.h"
 #include "../rider_landing_checks.h"
 #include "../rider_recovery_destinations.h"
@@ -11,6 +12,7 @@
 #include "../world_internal.h"
 #include "../wraps.h"
 #include "services/kiln_labbot.h"
+#include "services/kiln_players.h"
 
 #include <cassert>
 #include <cmath>
@@ -30,6 +32,9 @@ void rider_recovery_provider_ready();
 void rider_recovery_provider_stop();
 void rider_recovery_provider_pre();
 bool rider_recovery_lab_admission();
+bool rider_recovery_player_carry();
+bool rider_recovery_guard_primed();
+attachments::RiderAdmission rider_recovery_admission();
 }
 
 namespace {
@@ -98,12 +103,36 @@ RiderRecoveryTeleportApi make_teleport() {
 }
 const RiderRecoveryTeleportApi teleport = make_teleport();
 std::filesystem::path data_dir;   // <kiln data>
+std::filesystem::path kiln_dir;   // <game>/kiln (kiln.json)
+// kiln.players: the roster snapshot. players_present: the service is registered; the record for entity 1 mirrors
+// lab_session (the bot's in-game record) unless player_record says otherwise.
+bool players_present = false;
+KilnPlayer in_game_record() {
+    KilnPlayer p{};
+    p.size = sizeof p;
+    p.entity = 1, p.slot = 0, p.state = KILN_PLAYER_IN_GAME, p.flags = KILN_PLAYER_FROM_RECORDS;
+    p.handle = 64, p.joined_step = 92;
+    return p;
+}
+KilnPlayer player_record = in_game_record();
+KilnPlayersApi make_players() {
+    KilnPlayersApi t{};
+    t.header = {sizeof(KilnPlayersApi), KILN_PLAYERS_VERSION};
+    t.get = [](KilnEntity e, KilnPlayer* out) -> KilnResult {
+        if (e != player_record.entity) return KILN_ERR_NOT_FOUND;
+        *out = player_record;
+        return KILN_OK;
+    };
+    return t;
+}
+auto players_api = make_players();
 
 const void* KILN_CALL service(KilnStr name, uint32_t) {
     const std::string_view id(name.ptr, name.len);
     if (id == KILN_PLAYERSTATE_SERVICE) return &state_api;
     if (id == KILN_LABBOT_SERVICE) return labbot_present ? &labbot : nullptr;
     if (id == kRiderRecoveryTeleportService) return &teleport;
+    if (id == KILN_PLAYERS_SERVICE) return players_present ? &players_api : nullptr;
     return nullptr;
 }
 KilnResult KILN_CALL register_service(KilnOwner, KilnStr name, const void* table) {
@@ -112,8 +141,9 @@ KilnResult KILN_CALL register_service(KilnOwner, KilnStr name, const void* table
     return KILN_OK;
 }
 KilnResult KILN_CALL path(int32_t kind, char* buffer, size_t capacity, size_t* out_len) {
-    const std::string text = data_dir.string();
-    if (kind != KILN_PATH_DATA || text.size() > capacity) return KILN_ERR_UNAVAILABLE;
+    if (kind != KILN_PATH_DATA && kind != KILN_PATH_KILN) return KILN_ERR_UNAVAILABLE;
+    const std::string text = (kind == KILN_PATH_DATA ? data_dir : kiln_dir).string();
+    if (text.size() > capacity) return KILN_ERR_UNAVAILABLE;
     std::memcpy(buffer, text.data(), text.size());
     *out_len = text.size();
     return KILN_OK;
@@ -272,6 +302,8 @@ Verdict verify(const KilnAttachmentKey&, const Candidate*, const char** why, Pro
 void abandon(uint64_t ticket) {
     if (ticket && flight.ticket == ticket) flight.abandoned = true;
 }
+bool grounded_answer = false;
+bool grounded(const KilnAttachmentKey&) { return grounded_answer; }
 }  // namespace landing
 }  // namespace kw
 
@@ -312,7 +344,16 @@ static void marker(bool present) {
     else std::filesystem::remove(file, ec);
 }
 
-// kiln.world starting with the marker as it is now (the marker is read once, at start).
+// <game>/kiln/kiln.json; nullptr removes it.
+static void kiln_json(const char* text) {
+    std::error_code ec;
+    std::filesystem::create_directories(kiln_dir, ec);
+    const auto file = kiln_dir / "kiln.json";
+    if (text) std::ofstream(file, std::ios::binary | std::ios::trunc) << text;
+    else std::filesystem::remove(file, ec);
+}
+
+// kiln.world starting with the marker and kiln.json as they are now (both are read once, at start).
 static void start_world_service(bool with_marker) {
     marker(with_marker);
     kw::rider_recovery_provider_stop();
@@ -329,9 +370,9 @@ static uint32_t pres(int n) {
     return guard_asked - before;
 }
 
-// Mortal admission is refused on every server but a disposable lab: kiln.labbot available (policy "any" and a lab
-// port) and the lab-only marker present when kiln.world started. Without both, Pre never touches the stock teleport
-// program (no wrap on a player's server); with both, the first server Pre installs the guard, so the first admission
+// The lab source (player carry off here, so it is the only one): a disposable lab admits its bots only with kiln.labbot
+// available (policy "any" and a lab port) and the lab-only marker present when kiln.world started. Without both, Pre
+// never touches the stock teleport program; with both, the first server Pre installs the guard, so the first admission
 // after a start is not refused.
 static void lab_admission_gating() {
     KilnAttachmentRequest request{};
@@ -343,9 +384,12 @@ static void lab_admission_gating() {
     request.child = rider;
     request.offset.orientation[3] = 1.0f;
 
+    // The lab source alone: player carry is off in kiln.json, so only a marked lab admits (its bots).
+    kiln_json(R"({"riding": {"playerCarry": false}})");
     // A player's server: no kiln.labbot at all.
     labbot_present = false, labbot_available = 0, guard_installed = false;
     start_world_service(false);
+    assert(!kw::rider_recovery_player_carry() && !kw::rider_recovery_admission().any());
     assert(!kw::rider_recovery_lab_admission() && !provider->seat(&request) && pres(3) == 0);
     // An open invalidated by a layout change does not prove replacement.
     kw::open_result = KILN_ECS_ERR_STALE;
@@ -467,20 +511,176 @@ static void lab_admission_gating() {
     assert(pres(1) == 1 && pres(3) == 0);
     // Back to a player's server for the placement cases.
     labbot_present = false, labbot_available = 0;
+    kiln_json(nullptr);
     start_world_service(false);
-    std::puts("PASS lab-only mortal admission: marker at start and kiln.labbot available, guard installed at the first Pre");
+    std::puts("PASS lab mortal admission: marker at start and kiln.labbot available, guard installed at the first Pre");
 }
 
-// A voluntary exit's look ahead (core prepare(forced=false)): it may start only when ground is found beside the rider
-// now and its support, path and clearance are current. Only the search index survives a budget wait.
-// No engine destination is offered to a voluntary exit
-// (the rider asked to step off here, not to be taken to a spawn point).
-static void voluntary_look_ahead() {
+// kiln.json "riding": {"playerCarry": ...}: on by default; a side section overrides the top level; a wrong type or a
+// broken file keeps the default (and says so).
+static void carry_settings() {
+    using kw::rider_settings::carry;
+    assert(carry("", true).players && !carry("", true).from_file && carry("", true).note.empty());
+    assert(carry("{}", true).players && carry("{}", true).note.empty());
+    assert(!carry(R"({"riding": {"playerCarry": false}})", true).players);
+    assert(carry(R"({"riding": {"playerCarry": false}})", true).from_file);
+    assert(carry(R"({"riding": {"playerCarry": true}})", false).players);
+    // Comments, as the core reads kiln.json.
+    assert(!carry("{\n  // server owners\n  \"riding\": {\"playerCarry\": false} /* off */\n}", true).players);
+    // The side's own section wins on that side only.
+    const char* split = R"({"riding": {"playerCarry": false}, "server": {"riding": {"playerCarry": true}}})";
+    assert(carry(split, true).players && !carry(split, false).players);
+    const char* client_off = R"({"client": {"riding": {"playerCarry": false}}})";
+    assert(carry(client_off, true).players && !carry(client_off, false).players);
+    // A side section without the key keeps the top level.
+    assert(!carry(R"({"riding": {"playerCarry": false}, "server": {"riding": {}}})", true).players);
+    // Wrong types: the default (or the top level) stays, and the note names the key.
+    const auto wrong = carry(R"({"riding": {"playerCarry": "no"}})", true);
+    assert(wrong.players && !wrong.from_file && wrong.note.find("riding.playerCarry") != std::string::npos);
+    const auto side_wrong = carry(R"({"riding": {"playerCarry": false}, "server": {"riding": {"playerCarry": 0}}})", true);
+    assert(!side_wrong.players && side_wrong.note.find("server.riding.playerCarry") != std::string::npos);
+    const auto not_object = carry(R"({"riding": true})", true);
+    assert(not_object.players && not_object.note.find("riding is not an object") != std::string::npos);
+    const auto broken = carry(R"({"riding": {"playerCarry": false})", true);
+    assert(broken.players && broken.note.find("not valid JSON") != std::string::npos);
+    assert(carry("[1, 2]", true).players && carry("[1, 2]", true).note.empty());
+    std::puts("PASS kiln.json riding.playerCarry: default on, side sections, comments, wrong types keep the default");
+}
+
+// The player source (player carry on, the default): a real player's server admits the exact in-game player of the
+// request through kiln.players and kiln.playerstate, root and point seats alike; the guard installs at the first Pre.
+// Player carry off: no admission and the stock teleport program is never wrapped. On a marked lab, a slot with a live
+// bot is admitted only as that bot; a bot roster outage refuses (it never falls through to the player source).
+static void player_admission() {
+    KilnAttachmentRequest request{};
+    request.size = sizeof request;
+    request.target = KILN_ATTACH_TARGET_ROOT;
+    request.flags = KILN_ATTACH_INHERIT_SCALE;
+    request.parent = {8000, 1, rider.world, 0};
+    request.child = rider;
+    request.child.player_session = kiln::entitystamp::player(lab_session.connection, lab_session.joined_step);
+    request.offset.orientation[3] = 1.0f;
+    KilnAttachmentRequest point = request;
+    point.target = KILN_ATTACH_TARGET_POINT;
+    point.flags = 0;
+    point.point = 5;
+
+    // No kiln.json: player carry on.
+    labbot_present = false, labbot_available = 0, guard_installed = false, players_present = true;
+    kiln_json(nullptr);
+    start_world_service(false);
+    assert(kw::rider_recovery_player_carry() && kw::rider_recovery_admission().players &&
+           !kw::rider_recovery_admission().lab);
+    // The guard installs at the first server Pre (asked until ready), before any rider asks.
+    assert(!kw::rider_recovery_guard_primed());
+    assert(pres(1) == 1);
+    guard_installed = true;
+    assert(pres(1) == 1 && kw::rider_recovery_guard_primed());
+    assert(pres(3) == 0);
+    assert(provider->seat(&request) && provider->seat(&point));
+    // Not this player's session stamp (another join in the slot): refused.
+    auto other_join = request;
+    other_join.child.player_session = kiln::entitystamp::player(lab_session.connection, lab_session.joined_step + 1);
+    assert(!provider->seat(&other_join));
+    auto no_stamp = request;
+    no_stamp.child.player_session = 0;
+    assert(!provider->seat(&no_stamp));
+    // The roster's record must be the same in-game record.
+    player_record.joined_step = 91;
+    assert(!provider->seat(&request));
+    player_record = in_game_record();
+    player_record.handle = 128;
+    assert(!provider->seat(&request));
+    player_record = in_game_record();
+    player_record.state = KILN_PLAYER_LEAVING;
+    assert(!provider->seat(&request));
+    player_record = in_game_record();
+    player_record.flags = 0;  // a log-only record proves no join
+    assert(!provider->seat(&request));
+    player_record = in_game_record();
+    player_record.entity = 2;  // the roster no longer lists the slot
+    assert(!provider->seat(&request));
+    player_record = in_game_record();
+    // Outages refuse: no roster, no input session.
+    players_present = false;
+    assert(!provider->seat(&request));
+    players_present = true;
+    players_api.header.size = offsetof(KilnPlayersApi, get);
+    assert(!provider->seat(&request));
+    players_api = make_players();
+    ++players_api.header.version;
+    assert(!provider->seat(&request));
+    players_api = make_players();
+    state_api.input_session = [](KilnEntity, KilnPlayerInputSession*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
+    assert(!provider->seat(&request));
+    state_api = lab_input();
+    // The live session is another world's or another slot's.
+    lab_session.world_session = 10;
+    assert(!provider->seat(&request));
+    lab_session.world_session = 11;
+    lab_session.connection = 65;
+    assert(!provider->seat(&request));
+    lab_session.connection = 64;
+    assert(provider->seat(&request));
+    // A labbot that is installed but not on a marked lab does not stand in the way of real players.
+    labbot_present = true, labbot_available = 1;
+    assert(provider->seat(&request));
+    // A marked lab with player carry on: the slot's live bot is admitted as the exact lab rider (stamp and machine);
+    // with its machine changed it is refused, never re-admitted as a player.
+    start_world_service(true);
+    assert(kw::rider_recovery_admission().lab && kw::rider_recovery_admission().players);
+    assert(pres(1) == 1 && kw::rider_recovery_guard_primed());
+    assert(provider->seat(&request));
+    ++lab_session.peer;
+    assert(!provider->seat(&request));
+    --lab_session.peer;
+    // A bot roster outage on a marked lab refuses even a real player.
+    labbot.header.size = offsetof(KilnLabBotApi, list);
+    assert(!provider->seat(&request));
+    labbot = make_labbot();
+    // A real player in another slot of a marked lab: the bot roster does not list it, so the player source admits.
+    const KilnPlayerInputSession bot_session = lab_session;
+    lab_session = {11, 30, 2, 65, 7, 0};
+    player_record = in_game_record();
+    player_record.entity = 2, player_record.slot = 1, player_record.handle = 65, player_record.joined_step = 30;
+    auto second = request;
+    second.child = {2, 3, 11, kiln::entitystamp::player(65, 30)};
+    assert(provider->seat(&second));
+    lab_session = bot_session;
+    player_record = in_game_record();
+    labbot_present = false, labbot_available = 0;
+
+    // Player carry off: no player is admitted and the stock teleport program is never wrapped.
+    kiln_json(R"({"riding": {"playerCarry": false}})");
+    guard_installed = false;
+    start_world_service(false);
+    assert(!kw::rider_recovery_player_carry() && !kw::rider_recovery_admission().any());
+    assert(!provider->seat(&request) && !provider->seat(&point) && pres(3) == 0 && !kw::rider_recovery_guard_primed());
+    // A server section turns it back on for the server world.
+    kiln_json(R"({"riding": {"playerCarry": false}, "server": {"riding": {"playerCarry": true}}})");
+    start_world_service(false);
+    assert(kw::rider_recovery_player_carry() && pres(1) == 1);
+    guard_installed = true;
+    assert(pres(1) == 1 && provider->seat(&request));
+    // A broken kiln.json keeps the default (on).
+    kiln_json("{ not json");
+    start_world_service(false);
+    assert(kw::rider_recovery_player_carry());
+    // Restore a player's server without the player roster for the placement cases.
+    kiln_json(nullptr);
+    players_present = false;
+    start_world_service(false);
+    std::puts("PASS player admission: exact in-game player record, root and point seats, player carry off closes it");
+}
+
+// The legacy v2 probe still checks a nearby destination without submitting a move.
+// Voluntary exits have no dependency on this probe.
+static void legacy_nearby_probe() {
     reset();
-    // Ground beside the rider: the exit may start. The look ahead submits no move.
+    // A successful probe submits no move.
     assert(provider->can_place(&rider, Destination::Nearby, 0));
     assert(ground_rays >= 1 && !flight.ticket && moves == 0);
-    // A ground ray alone cannot authorize an exit through a blocked or unverified body.
+    // A ground ray alone cannot clear a path through a blocked or unverified body.
     voxel_support = false;
     assert(!provider->can_place(&rider, Destination::Nearby, 0));
     voxel_support = true;
@@ -490,17 +690,17 @@ static void voluntary_look_ahead() {
     assert(!provider->can_place(&rider, Destination::Nearby, 0));
     check_answer = Verdict::Clear;
     assert(provider->can_place(&rider, Destination::Nearby, 0));
-    // No ground under any nearby offset (a bridge over a gorge, deep water): the rider keeps its seat.
+    // No ground under any nearby offset (a bridge over a gorge, deep water): the probe fails.
     grounds.assign(kw::landing::nearby_offsets.size(), Verdict::Blocked);
     assert(!provider->can_place(&rider, Destination::Nearby, 0));
     // Ground only under the last offset is enough.
     grounds.assign(kw::landing::nearby_offsets.size() - 1, Verdict::Blocked);
     assert(provider->can_place(&rider, Destination::Nearby, 0));
-    // A ray the budget holds back is not a destination: refused now, the rider asks again.
+    // A ray the budget holds back is not a destination: refused now, the probe resumes next step.
     grounds = {Verdict::Pending};
     assert(!provider->can_place(&rider, Destination::Nearby, 0));
     assert(provider->can_place(&rider, Destination::Nearby, 0));
-    // F1: ground behind a solid wall (PathBlocked) is not a voluntary dismount destination; LOS RayBudget also refuses.
+    // F1: ground behind a solid wall (PathBlocked) fails the probe; LOS RayBudget also refuses.
     los_answers.assign(kw::landing::nearby_offsets.size(), Verdict::Blocked);
     assert(!provider->can_place(&rider, Destination::Nearby, 0));
     los_answers = {Verdict::Blocked, Verdict::Clear};
@@ -516,7 +716,7 @@ static void voluntary_look_ahead() {
     assert(!provider->can_place(&rider, Destination::Nearby, 0));
     assert(ground_rays - rays == kw::landing::nearby_offsets.size() - 1);
     los_answers.clear();
-    // Never the engine destination or an escape for a voluntary exit; never for no rider or off-phase.
+    // Never the engine destination or an escape for this probe; never for no rider or off-phase.
     assert(!provider->can_place(&rider, Destination::EngineDestination, 0));
     assert(!provider->can_place(&rider, Destination::Escape, 0));
     assert(!provider->can_place(nullptr, Destination::Nearby, 0));
@@ -529,17 +729,28 @@ static void voluntary_look_ahead() {
     assert(!flight.ticket && moves == 0);
     // The look ahead leaves no search behind: the forced placement that follows starts its own.
     assert(provider->place(&rider, Destination::Nearby, 0, 9) == Place::Accepted);
-    std::puts("PASS voluntary exit look ahead: ground beside the rider now, no move submitted, no engine destination");
+    std::puts("PASS legacy nearby probe: ground beside the rider now, no move submitted, no engine destination");
 }
 
 int main() {
     data_dir = std::filesystem::temp_directory_path() / ("kiln-rider-recovery-provider-" + std::to_string(::getpid()));
+    kiln_dir = data_dir / "game-kiln";
     std::filesystem::create_directories(data_dir);
     kw::rider_recovery_provider_ready();
     assert(provider && provider->place && provider->settled && provider->placement_refused &&
-           provider->standing_here && provider->forget);
+           provider->standing_here && provider->forget && provider->on_ground);
+    // on_ground is the game's own Grounded flag, read as is (no Kiln check of that ground).
+    {
+        const KilnAttachmentKey key{16, 3, 11, 12};
+        kw::landing::grounded_answer = true;
+        assert(provider->on_ground(&key));
+        kw::landing::grounded_answer = false;
+        assert(!provider->on_ground(&key) && !provider->on_ground(nullptr));
+    }
     lab_admission_gating();
-    voluntary_look_ahead();
+    carry_settings();
+    player_admission();
+    legacy_nearby_probe();
 
     // An escape onto a prop needs its slab contact on the step after the complete check. When the slab answer comes
     // later (the one-per-step placement volume was spent elsewhere), that check is too old for the move: the search
@@ -559,7 +770,7 @@ int main() {
         assert(p == Place::Accepted);
     }
 
-    // The core stops placing a rider (Stranded) with forget(): a move already submitted for it is abandoned, so its
+    // The core stops placing a rider (released where it is) with forget(): a move already submitted for it is abandoned, so its
     // final revalidation refuses and the rider is never displaced after the deadline. standing_here() then judges the
     // rider where it is.
     {
@@ -605,7 +816,7 @@ int main() {
     }
     // A native verification the query budget holds back (the per-step budgets, the operator's strict Gate frame-read
     // budget answering FrameBudget, the scanner's entity limit: all read as a budget wait) neither fails the move nor
-    // spends a rung, however long it lasts; the core's settle grace bounds it. The move settles once the budget returns.
+    // spends a rung, however long it lasts; the core's deadline bounds it. The move settles once the budget returns.
     for (const char* why : {"OriginBudget", "VolumeBudget", "OriginScanLimit"}) {
         reset();
         assert(provider->place(&rider, Destination::Nearby, 0, 9) == Place::Accepted);
@@ -750,7 +961,7 @@ int main() {
         assert(last_submitted.feet[0] == kw::m_to_fixed(100) && last_submitted.feet[2] == kw::m_to_fixed(100));
     }
 
-    // Budget retries may settle during grace, but no new submission may start at the placement deadline.
+    // No retry submission may start at the placement deadline.
     {
         reset();
         const auto since = static_cast<uint32_t>(step * 2);
@@ -822,7 +1033,7 @@ int main() {
         std::puts("PASS prop-supported retry re-verifies slab support before resubmitting");
     }
 
-    // After stranding, walking horizontally on level walkable ground counts as standing (standing_here),
+    // After placement stops, walking horizontally on level walkable ground counts as standing (standing_here),
     // while vertical lift/fall (e.g., shallow penetration lift) still prevents premature LateStanding.
     {
         reset();

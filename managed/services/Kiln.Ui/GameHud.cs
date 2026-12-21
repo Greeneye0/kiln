@@ -180,7 +180,8 @@ public sealed class GameHudPartInfo
     public bool Drawn { get; }
     /// <summary>The rectangle the game laid the part out at, in UI units (the game's 1080-high canvas: one unit is a pixel
     /// of a 1920x1080 screen), without Kiln's edits. Empty until the part was drawn once. For a part inside another part
-    /// (<see cref="GameHudPart.Buffs"/>, <see cref="GameHudPart.Shroud"/>) the outer part's move is not in it.</summary>
+    /// (<see cref="GameHudPart.Buffs"/>, <see cref="GameHudPart.Shroud"/>, <see cref="GameHudPart.Oxygen"/>) the outer
+    /// part's move is not in it.</summary>
     public UiRect GameRect { get; }
     /// <summary>The rectangle where the part is placed now, in display pixels, with the player's layout applied (and an
     /// open arrangement's draft): a mod's own panel can sit beside it. The game draws it there while <see cref="Drawn"/> is
@@ -253,8 +254,8 @@ public static partial class Ui
         /// <summary>Hides the game's <paramref name="part"/> for your mod until you dispose the handle or your mod unloads.
         /// A part is hidden while the player's layout hides it or any mod's handle does, and shown while an arrangement is
         /// open so an editor can select it. Moving a part you hid is the player's layout's business. A part inside another
-        /// (<see cref="GameHudPart.Buffs"/>, <see cref="GameHudPart.Shroud"/>) goes with its outer part. The hide takes effect
-        /// at the next UI frame once the hooks are in. Any thread.</summary>
+        /// (<see cref="GameHudPart.Buffs"/>, <see cref="GameHudPart.Shroud"/>, <see cref="GameHudPart.Oxygen"/>) goes with its outer
+        /// part. The hide takes effect at the next UI frame once the hooks are in. Any thread.</summary>
         /// <param name="part">Which part.</param>
         /// <returns>A handle your mod owns: dispose it to show the part again (when nothing else hides it).</returns>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="part"/> is not one of the parts.</exception>
@@ -297,6 +298,17 @@ public static partial class Ui
         [AnyThread]
         public static GameHudResult Set(string id, GameHint hint) => GameHintsRuntime.Set(UiModCalls.Caller, id, hint);
 
+        /// <summary>Your mod's entry <paramref name="id"/> as <see cref="Set"/> kept it, or null when there is none (never set,
+        /// refused, removed, or your mod's entries were cleared). Another mod's entries are not seen. Any thread. Since
+        /// 0.2.0-dev.33.23.</summary>
+        /// <param name="id">Your mod's name for the entry.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
+        /// <example><code>
+        /// if (Ui.GameHints.Get("dig") is null) Ui.GameHints.Set("dig", new GameHint("Dig") { Key = new KeyChord('G', KeyMods.None) });
+        /// </code></example>
+        [AnyThread]
+        public static GameHint? Get(string id) => GameHintsRuntime.Get(UiModCalls.Caller, id);
+
         /// <summary>Takes your mod's entry <paramref name="id"/> away; false when there was none. Any thread.</summary>
         /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
         [AnyThread]
@@ -338,6 +350,14 @@ public static partial class Ui
         /// <exception cref="ArgumentNullException"><paramref name="id"/> or <paramref name="mark"/> is null.</exception>
         [AnyThread]
         public static GameHudResult Set(string id, GameCompassMark mark) => GameCompassRuntime.Set(UiModCalls.Caller, id, mark);
+
+        /// <summary>Your mod's mark <paramref name="id"/> as <see cref="Set"/> kept it, or null when there is none (never set,
+        /// refused, removed, or your mod's marks were cleared). Another mod's marks are not seen. Any thread. Since
+        /// 0.2.0-dev.33.23.</summary>
+        /// <param name="id">Your mod's name for the mark.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
+        [AnyThread]
+        public static GameCompassMark? Get(string id) => GameCompassRuntime.Get(UiModCalls.Caller, id);
 
         /// <summary>Takes your mod's mark <paramref name="id"/> away; false when there was none. Any thread.</summary>
         /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
@@ -567,6 +587,13 @@ internal static unsafe class GameHintsRuntime
         lock (Lock) return Entries.RemoveAll(e => ReferenceEquals(e.Mod, mod) && e.Id == id) > 0;
     }
 
+    /// <summary>The entry <paramref name="mod"/> keeps as <paramref name="id"/>, or null.</summary>
+    internal static GameHint? Get(ModContext? mod, string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        lock (Lock) return Entries.Find(e => ReferenceEquals(e.Mod, mod) && e.Id == id)?.Hint;
+    }
+
     internal static void RemoveOwnedBy(ModContext? mod)
     {
         lock (Lock) Entries.RemoveAll(e => ReferenceEquals(e.Mod, mod));
@@ -727,6 +754,13 @@ internal static unsafe class GameCompassRuntime
     internal static void RemoveOwnedBy(ModContext? mod)
     {
         lock (Lock) _marks = _marks.Where(m => !ReferenceEquals(m.Mod, mod)).ToArray();
+    }
+
+    /// <summary>The mark <paramref name="mod"/> keeps as <paramref name="id"/>, or null.</summary>
+    internal static GameCompassMark? Get(ModContext? mod, string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        lock (Lock) return Array.Find(_marks, m => ReferenceEquals(m.Mod, mod) && m.Id == id)?.Value;
     }
 
     private static void Subscribe()

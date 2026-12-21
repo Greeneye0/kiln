@@ -164,4 +164,5 @@ pub struct KilnToolsApi {
     pub remove_family: Option<unsafe extern "C" fn(KilnOwner, KilnHandle) -> KilnResult>,
     pub material_snapshot: Option<unsafe extern "C" fn(KilnEntity, u32, *mut KilnToolMaterialSnapshot) -> KilnResult>,
     pub presentation_status: Option<unsafe extern "C" fn(*mut KilnToolPresentationStatus) -> KilnResult>,
+    pub hotbar_slot: Option<unsafe extern "C" fn(*mut u32) -> KilnResult>,
 }

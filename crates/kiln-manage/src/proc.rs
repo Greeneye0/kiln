@@ -675,11 +675,6 @@ mod imp {
     }
 }
 
-// The Windows stop test runs a short-lived copy named after the server. Keep its launch/exit out of the
-// restore-data tests' process-table probes: an exiting image can be unreadable and must refuse a real restore.
-#[cfg(all(test, windows))]
-pub(crate) static TEST_GAME_PROCESS_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -792,6 +787,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "process start times are read on Linux and Windows only; macOS isn't a Kiln target")]
     fn own_start_time_is_in_the_past_and_stable() {
         let a = start_time(std::process::id()).expect("own start time");
         let now = std::time::SystemTime::now();
@@ -802,6 +798,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "process liveness is read on Linux and Windows only; macOS isn't a Kiln target")]
     fn self_is_listed_and_alive() {
         assert!(alive(std::process::id()));
         let me = list().unwrap();

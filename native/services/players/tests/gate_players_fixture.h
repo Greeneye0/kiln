@@ -71,6 +71,8 @@ struct Game {
     int reads = 0;  // of the lists: nodes, knowledge, one entry
     uint32_t level_cap = 1000;  // the game's player level cap (SET_LEVEL keeps the level within it)
     uint32_t refuse_node = 0;  // an unlock the game refuses
+    bool after_unread = false;  // 33.23: kiln.progression could not read the values after a change
+    uint32_t after_flags = KILN_PROG_HAS_LEVEL | KILN_PROG_HAS_SKILLS | KILN_PROG_HAS_POINTS;  // what was read after a change
     uint32_t points_left = 1000;  // unowned skill-point knowledge the game still has (GIVE_POINTS gives at most this many)
     int32_t points_given = 0;     // skill points the game gave
     bool progression_off = false;  // kiln.progression's changes are off on this build (submit: UNAVAILABLE)
@@ -368,11 +370,12 @@ struct Game {
         if (const auto it = players.find(rq.entity); it != players.end() && open) {
             const Player& p = it->second;
             res.after.size = sizeof res.after, res.after.entity = rq.entity;
-            res.after.flags = KILN_PROG_HAS_LEVEL | KILN_PROG_HAS_SKILLS | KILN_PROG_HAS_POINTS;
+            res.after.flags = after_flags;
             res.after.level = static_cast<uint32_t>(p.level);
             res.after.experience = static_cast<uint32_t>(p.experience);
             res.after.nodes = static_cast<uint32_t>(p.nodes.size());
             res.after.points_available = static_cast<int32_t>(p.level - 1) + points_given - static_cast<int32_t>(p.nodes.size());
+            if (after_unread) res.after = {};  // the player left or the world closed before kiln.progression read them
         }
         if (res.status == KILN_OK && !res.after.size && !res.reason[0])
             std::snprintf(res.reason, sizeof res.reason, "%s", rq.op == KILN_PROG_OP_GIVE_POINTS ? "queued for the game, but the player left" : "changed, but the player left");

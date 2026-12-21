@@ -132,6 +132,14 @@ KilnResult KILN_CALL release(KilnHandle) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL clear(KilnOwner) { return KILN_OK; }
 KilnResult KILN_CALL status(KilnRenderSurfaceStatus*) { return KILN_ERR_UNAVAILABLE; }
 }  // namespace scene
+// mesh_glow.cpp (kiln.render held-weapon mesh glow, 0.2.0-dev.33.10, kiln#325; game hooks, left out here):
+// render.cpp's table names its members, and its owner cleanup calls clear_owner.
+namespace mglow {
+KilnResult KILN_CALL set(KilnOwner, const KilnRenderGlow*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL clear(KilnOwner, KilnEntity) { return KILN_OK; }
+KilnResult KILN_CALL clear_owner(KilnOwner) { return KILN_OK; }
+KilnResult KILN_CALL status(KilnRenderGlowStatus*) { return KILN_ERR_UNAVAILABLE; }
+}  // namespace mglow
 // gpu_frames.cpp (kiln.render v8; game GPU frame clock, left out here): render.cpp's table names its member.
 namespace gpu_frames {
 KilnResult KILN_CALL query(KilnRenderGpuFrames*) { return KILN_ERR_UNAVAILABLE; }

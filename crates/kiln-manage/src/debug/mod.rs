@@ -105,6 +105,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "process liveness and start times are read on Linux and Windows only (crate::proc); macOS isn't a Kiln target")]
     fn a_live_proxy_holds_the_session_and_a_dead_one_does_not() {
         let t = std::env::temp_dir().join(format!("kiln-debug-session-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&t);

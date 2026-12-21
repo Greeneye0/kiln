@@ -67,7 +67,7 @@ struct Flight {
     uint64_t ticket = 0;
     std::atomic<uint64_t> proof_step{0};  // the Pre that revalidated the move; the worker compares it lock-free
     const char* refusal = "";             // why the last final revalidation refused (a static string)
-    bool abandoned = false;               // the recovery ended or stranded: never move this flight
+    bool abandoned = false;               // the recovery ended or stopped placing: never move this flight
 };
 
 // The stock permit publishes the copy from Pre. The world drains jobs before the next Pre or STOPPING.
@@ -272,10 +272,6 @@ bool within_reach(const KilnVec3& at, const KilnVec3& base) {
            base.y >= at.y - 3.70 && base.y <= at.y + 0.75;
 }
 
-bool pad_range(const KilnVec3& at, const KilnVec3& target) {
-    return std::hypot(at.x - target.x, at.y - target.y, at.z - target.z) < 2000.0;
-}
-
 bool route_matches(const Frame& frame, const Candidate& c, const KilnVec3& at) {
     const auto target = position_of(c.feet);
     switch (c.route) {
@@ -289,7 +285,7 @@ bool route_matches(const Frame& frame, const Candidate& c, const KilnVec3& at) {
     }
     case recover::Destination::EngineDestination: {
         int64_t current[3]{};
-        return c.pad.entity && c.pad.generation && pad_range(at, target) &&
+        return c.pad.entity && c.pad.generation && within_reach(at, target) &&
                frame.stock->pad_target(&c.rider, &c.pad, current) == KILN_OK &&
                std::equal(std::begin(current), std::end(current), c.feet);
     }
@@ -337,9 +333,8 @@ Verdict full_check(const Frame& frame, Candidate& c, uint64_t step, bool final_c
         // support on the consuming Pre, including after an initially prop-supported submission.
         if (final_check || c.route == recover::Destination::Nearby) return *why = "NoSupport", Verdict::Blocked;
     }
-    if (c.route != recover::Destination::EngineDestination) {
-        if (const auto v = los_clear(frame, realm, at, feet, why); v != Verdict::Clear) return v;
-    }
+    // A stock pad is a local exit too. Recheck the path even when its offset is still current.
+    if (const auto v = los_clear(frame, realm, at, feet, why); v != Verdict::Clear) return v;
     if (const auto v = origins(frame, reach, why); v != Verdict::Clear) return v;
     RiderLandingProofRequest volume_box{};
     if (!(supported ? voxel_box(body, surface, &volume_box) : prop_floor_box(body, &volume_box)))
@@ -498,7 +493,7 @@ bool pad_near(const KilnAttachmentKey& rider, Candidate* out, const char** why) 
     const auto rc = find(kPlayerSpawnPoint, pads, kPadMax, &found, kPadSlots);
     if (rc == KILN_ERR_BUFFER_TOO_SMALL) return *why = "SpawnPadSearchTooLarge", false;
     if (rc != KILN_OK || !found) return *why = "NoSpawnPad", false;
-    double best = 2000.0 * 2000.0;
+    double best = INFINITY;
     KilnAttachmentKey chosen{};
     int64_t chosen_feet[3]{};
     bool any_in_range = false;
@@ -507,14 +502,14 @@ bool pad_near(const KilnAttachmentKey& rider, Candidate* out, const char** why) 
         KilnObjectRef ref{};
         if (position(pads[i], &p) != KILN_OK || core_entity_open(rider.world, pads[i], &ref) != KILN_OK) continue;
         const double d = (p.x - at.x) * (p.x - at.x) + (p.y - at.y) * (p.y - at.y) + (p.z - at.z) * (p.z - at.z);
-        if (!(d < best)) continue;
+        if (!(d < best) || !within_reach(at, p)) continue;
         any_in_range = true;
         // A pad has no player session. Without an incarnation two successive
         // opens can agree on zero even if the engine has recycled its ID.
         if (!ref.generation) continue;
         const KilnAttachmentKey candidate{pads[i], ref.generation, rider.world, 0};
         int64_t feet[3]{};
-        if (frame.stock->pad_target(&rider, &candidate, feet) != KILN_OK || !pad_range(at, position_of(feet))) continue;
+        if (frame.stock->pad_target(&rider, &candidate, feet) != KILN_OK || !within_reach(at, position_of(feet))) continue;
         best = d;
         chosen = candidate;
         std::copy(std::begin(feet), std::end(feet), chosen_feet);
@@ -576,6 +571,18 @@ KilnResult move(const Candidate& c, uint64_t protection, KilnTeleportFn callback
     *ticket = flight.ticket;
     seam(Seam::Submitted, c);
     return KILN_OK;
+}
+
+bool grounded(const KilnAttachmentKey& rider) {
+    KilnTickInfo tick{};
+    if (!now(&tick) || !F.dead || L.actor_state < 0) return false;
+    const auto& l = movement_layout();
+    uint32_t size = 0;
+    uint64_t state = 0;
+    const auto* actor = static_cast<const uint8_t*>(component(rider.entity, kActor, &size));
+    if (!actor || static_cast<uint32_t>(L.actor_state) + 8 > size || !seh_copy(&state, actor + L.actor_state, sizeof state))
+        return false;
+    return (state & l.grounded) && !(state & l.dead);
 }
 
 Verdict verify(const KilnAttachmentKey& rider, const Candidate* at, const char** why, Probe* probe) {

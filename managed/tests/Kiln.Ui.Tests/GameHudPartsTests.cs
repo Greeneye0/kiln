@@ -490,6 +490,36 @@ public sealed unsafe class GameHudPartsTests : IDisposable
         Assert.True(lease.Cancel());
     }
 
+    // The game opens the oxygen and glider meter inside the hotbar's scope (ui_game_hud_parts_sigdb_test.py), so the hotbar's
+    // move carries it, and kiln-core's rectangle for it is without the hotbar's move.
+    [Fact]
+    public void The_oxygen_meter_follows_the_hotbar_it_is_inside()
+    {
+        Owner("editor");
+        Running();
+        FakeGameHud.See(GameHudPart.Oxygen, 980, 760, 120, 60);
+        Tick();
+        Plan();
+        SaveLayout(GameHudPart.Hotbar, new(HudAnchor.TopLeft, -300, -40));
+        Tick();
+        Plan();
+        Assert.False(Has(GameHudPart.Oxygen));  // the hotbar's move carries it: no edit of its own
+        Assert.Equal(new UiRect(680 * Ppu, 720 * Ppu, 120 * Ppu, 60 * Ppu), Part(GameHudPart.Oxygen).Rect);
+        Assert.Equal(new UiRect(980, 760, 120, 60), Ui.GameHud.Parts[(int)GameHudPart.Oxygen].GameRect);  // without the hotbar's move
+        Assert.Equal(680 * Ppu, Ui.GameHud.Parts[(int)GameHudPart.Oxygen].ScreenRect!.Value.X, 3);
+        var lease = Begin();
+        // MoveTo names the screen: the hotbar's move is taken out of the meter's own (500 - (980 - 300), 600 - (760 - 40))
+        Assert.True(lease.MoveTo(Part(GameHudPart.Oxygen), 500 * Ppu, 600 * Ppu));
+        Tick();
+        Plan();
+        var edit = Edit(GameHudPart.Oxygen);
+        Assert.Equal(-180, edit.Dx, 2);
+        Assert.Equal(-120, edit.Dy, 2);
+        Assert.Equal(500 * Ppu, Part(GameHudPart.Oxygen).Rect.X, 2);
+        Assert.Equal(600 * Ppu, Part(GameHudPart.Oxygen).Rect.Y, 2);
+        Assert.True(lease.Cancel());
+    }
+
     [Fact]
     public void Reset_and_reset_all_go_back_to_the_games_own_places()
     {

@@ -11,7 +11,7 @@
 #include "creature_visual.h"
 #include "game_functions/items.g.h"
 #include "game_functions/world.g.h"
-#include "attachment_lab_rider.h"
+#include "attachment_rider.h"
 #include "lifetime_ledger.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_types.h"
@@ -19,7 +19,7 @@
 #include "wraps.h"
 
 namespace kw {
-bool rider_recovery_lab_admission();
+attachments::RiderAdmission rider_recovery_admission();
 namespace attachments {
 namespace {
 
@@ -123,10 +123,11 @@ public:
         return (initialized & (uint64_t{1} << index)) != 0;
     }
 
-    bool rider_ready(Key key, LabRider& rider, bool worker) override {
-        return rider_recovery_lab_admission() && lab_rider(key,
-            lab_bots(g_api),
-            worker ? nullptr : lab_player_state(g_api), &rider, worker);
+    // The exact admitted rider (attachment_rider.h): a real player or, on a marked lab, a kiln.labbot bot. Admission
+    // takes the sources open now; a bound rider is checked against its own source only.
+    bool rider_ready(Key key, AdmittedRider& rider, bool worker) override {
+        return admitted_rider(key, rider.bound() || worker ? RiderAdmission{} : rider_recovery_admission(), lab_bots(g_api),
+                              rider_players(g_api), worker ? nullptr : rider_player_state(g_api), &rider, worker);
     }
 
     bool owner_alive(KilnOwner owner) override { return attachments::owner_alive(owner); }

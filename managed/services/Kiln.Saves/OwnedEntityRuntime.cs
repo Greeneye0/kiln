@@ -360,10 +360,14 @@ internal static unsafe class OwnedEntityEngine
     internal static OwnedSpawnQualification QualificationForProfile(ReadOnlySpan<byte> profile, bool incarnations = false) =>
         // These profiles have transient-spawn evidence. Their ECS generation field is the parent ID, not a lifetime stamp,
         // and untracked SpawnTime can be shared by creations in one step: the incarnation comes only from kiln.world's
-        // lifetime ledger, available only where its points are qualified on this exact build.
+        // lifetime ledger, available only where its points are qualified on this exact build. The game clients (hosted and
+        // local worlds) qualify since 0.2.0-dev.33.20 (owner, 2026-12-19: game tested by the community); before, only the
+        // dedicated servers did.
         (profile.StartsWith("enshrouded-server-27054986\0"u8) ||
          profile.StartsWith("enshrouded-server-27235125\0"u8) ||
-         profile.StartsWith("enshrouded-server-27410843\0"u8))
+         profile.StartsWith("enshrouded-server-27410843\0"u8) ||
+         profile.StartsWith("enshrouded-client-27234833\0"u8) ||
+         profile.StartsWith("enshrouded-client-27410447\0"u8))
             ? OwnedSpawnQualification.Transient | (incarnations ? OwnedSpawnQualification.Incarnation : OwnedSpawnQualification.None)
             : OwnedSpawnQualification.None;
 }

@@ -6,7 +6,7 @@ pub type KilnGameInputDoneFn = Option<unsafe extern "C" fn(*const KilnGameInputR
 pub type KilnGameInputFn = Option<unsafe extern "C" fn(*mut KilnGameInputSample, *mut core::ffi::c_void)>;
 pub type KilnGameInputCondFn = Option<unsafe extern "C" fn(*const KilnGameInputSample, *mut core::ffi::c_void) -> bool>;
 pub const KILN_CLIENT_GAME_INPUT_SERVICE: &[u8] = b"kiln.client.game_input\0";
-pub const KILN_CLIENT_GAME_INPUT_VERSION: u32 = 3;
+pub const KILN_CLIENT_GAME_INPUT_VERSION: u32 = 4;
 pub const KILN_GAME_ACTION_BLOCK: i32 = 2;
 pub const KILN_GAME_ACTION_COUNT: i32 = 9;
 pub const KILN_GAME_ACTION_DODGE: i32 = 3;
@@ -58,6 +58,7 @@ pub const KILN_GAME_STEP_PRESS: i32 = 1;
 pub const KILN_GAME_STEP_RELATIVE: i32 = 2;
 pub const KILN_GAME_STEP_RELEASE: i32 = 3;
 pub const KILN_GAME_STEP_SELECT: i32 = 4;
+pub const KILN_GAME_STEP_SELECT_AMMO: i32 = 5;
 pub const KILN_GAME_STEP_STICK: i32 = 1;
 
 #[repr(C)]
@@ -129,4 +130,5 @@ pub struct KilnClientGameInputApi {
     pub subscribe2: Option<unsafe extern "C" fn(KilnOwner, u32, KilnGameInputFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
     pub play: Option<unsafe extern "C" fn(KilnOwner, u32, KilnGameInputDoneFn, *mut KilnHandle) -> KilnResult>,
     pub play_step: Option<unsafe extern "C" fn(KilnHandle, *const KilnGameInputStep, *mut core::ffi::c_void, *mut KilnGameInputResult) -> KilnResult>,
+    pub play_held: Option<unsafe extern "C" fn(KilnHandle, *mut u32) -> KilnResult>,
 }

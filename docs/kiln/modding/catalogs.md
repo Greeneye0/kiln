@@ -39,13 +39,19 @@ kiln catalog search "bronze sword" [--section items] [--limit 20] [--json]
 
 A build takes about a second (release build: client 0.9 s, server 0.7 s).
 
-The launcher makes the client catalog by itself when Pack Studio opens (missing or not current; in the background, the
-same refusals; docs/kiln/launcher/pack-studio.md), so players never need the CLI for it.
+When [Pack Studio](../launcher/pack-studio.md) opens, the launcher builds a missing or outdated client catalog in
+the background. The same refusals apply.
 
 **Current or outdated.** The catalog records the game's `.kfc` version string (it changes with every data build) and
-the extraction `recipe`. `status` reads only the `.kfc` header, so the check is cheap.
+the extraction `recipe`. Kiln compares the catalog with the installed game's `.kfc` header and the current recipe.
+Recipe 7 makes the choice of animation states, VFX parameter names and types repeatable. Older catalogs stay
+readable and rebuild once on the next check by Pack Studio or `kiln catalog build`. No `--force` is needed.
+
 - `current: false`: the game was updated, or Kiln's rules changed. Run `kiln catalog build` again.
 - `current: null`: no game to compare with.
+
+In `kiln catalog path --json`, `current` is false if any existing catalog is outdated and true if all existing
+catalogs are current. It is null if there are no catalogs or Kiln cannot tell.
 
 A build when nothing changed returns at once (`built: false`).
 
@@ -65,7 +71,7 @@ line. Every section and every entry key is optional; readers ignore what they do
 ```jsonc
 {
   "format": 1, "kind": "kiln.catalog", "generator": "kiln-manage 0.2.0-dev catalog",
-  "generated": "2026-11-04T19:40:12Z", "recipe": 1,
+  "generated": "2026-11-04T19:40:12Z", "recipe": 7,
   "game": { "side": "client", "dir": "…/Enshrouded", "steamBuild": "26430625", "build": "26430625", "svn": "1287369",
             "kfcVersion": "1287369|^/game38/branches/release_1.0|2026-11-04T11:17:54.051725Z", "exeSha256": "5d9ef2f1…" },
   "languages": ["en-us", "de-de", "fr-fr", …],          // the game's text languages; displayName is en-us
@@ -90,7 +96,7 @@ where the game has them, plus the per-section fields below.
 | `drops` | every `ecs::DefaultInventoryResource` | – / – / GUID | | 420 |
 | `templates` | every `ecs::TemplateResource` (names read by offset) | name (the GUID when empty) / FNV-1a of the GUID / GUID | `family`, `components` (short type names: what a `templates` path may start with) | 12,269 |
 | `arsenals` | `enemy::EnemyArsenalRegistryResource.arsenals` | GUID / FNV-1a / GUID | `templates` (the templates whose `EnemyArsenalReference` names it) | 201 |
-| `graphs` | every `anim_graph::runtime_graph::AnimationGraphResource2_0` | the shortest name among the templates that use it (the GUID when none) / FNV-1a of the GUID / GUID | `skeleton`, `states` (`{name, id, guid when a sequence names it, clip, seconds, loop, or blend}`), `floatInputs`, `slots`, `nodes`, `templates` | 279 |
+| `graphs` | every `anim_graph::runtime_graph::AnimationGraphResource2_0` | the shortest name among the templates that use it (the GUID when none) / FNV-1a of the GUID / GUID | `skeleton`, `states` (one entry per state id, see below), `floatInputs`, `slots`, `nodes`, `templates` | 279 |
 | `sequences` | every `actor::ActorSequenceResource`, one entry per sub-sequence | sub-sequence name (`<guid>#k` when unnamed or repeated) / FNV-1a(GUID) ^ k·0x9E3779B1 / the sequence GUID | `sequence`, `index` (k > 0), `length` (s) | 2,162 |
 | `configs` | every config id a `keen::ImpactProgram` binds, and the ones the game's code reads | the most used name / config id / – | `names` (every name, most used first), `shared` (true when `name` also names another id), `programs`, `readBy`, `type`, `kind`, `enum` | 348 |
 | `buffs` | `BuffTypeCollectionResource.buffs` | `buff_<id>` / buffTypeId / – | `displayName`, `description`, `slot`, `hidden` | 274 |
@@ -112,6 +118,12 @@ where the game has them, plus the per-section fields below.
 The names and ids follow kiln.content and kiln.gamedata exactly (`native/services/content/gamedata_res.cpp`): what the
 catalog calls `skill_81d8b64f` is what a `skills` section accepts. Display names have the game's markup removed.
 
+**Animation states.** A graph lists one entry per state input `id`, sorted by `name` then `id`. Several transitions
+can send the same id to different states, for example on land and in water. Kiln uses the first matching target in
+the graph's `nodeDefinitions` for the debug name and pose. A plain clip supplies `clip`, `seconds` and `loop`.
+A 1D blend space supplies its float input in `blend`. A state can also lead to another machine and have neither.
+If a sequence names the state, the entry includes its `guid`.
+
 **VFX names.** A VFX gets its `name` in this order:
 - a template whose first `VfxComponentResource` is this VFX (`namedFrom: "template"`, `byName: true`);
 - a sequence whose first `VfxNotifierEvent` plays it (`namedFrom: "sequence"`, `byName: true`);
@@ -122,7 +134,8 @@ catalog calls `skill_81d8b64f` is what a `skills` section accepts. Display names
 is how long Kiln runs it as a one-shot: the larger of `killTime` and its `duration` + `lifetime` parameters, 10 s if it says nothing, 1 to 60 s.
 
 `parameters` are `{name, type, default}`, or `{hash, type, default}` where the name isn't known. The game stores only the FNV-1a of a name, so names are recovered by hashing the strings in your exe and the names of particle state members.
-That finds about a fifth of them (client 1287369: 1,541 of 8,049 uses). `type` comes from the DsTypeId, the FNV-1a of `VfxEffectParameter<Type>`.
+When several names match a hash, Kiln takes the first matching state member name in text order, or the first matching
+string in the exe if no member matches. This finds about a fifth of them (client 1287369: 1,541 of 8,049 uses). `type` comes from the DsTypeId, the FNV-1a of `VfxEffectParameter<Type>`.
 
 **World things.** `spires`, `shrines`, `shroudRoots`, `obelisks` and `bosses` give the world's landmarks stable
 names. The names follow fixed rules on the game's data, so code that reads the running game's data makes the same

@@ -128,6 +128,37 @@ void load_readers() {
     if(!next.context_ok)say("ui.ammo: held-item context reader unavailable on this game build (sigdb feature ui.ammo.context); lists are not observed");
     if(!next.inventory_ok)say("ui.ammo: backpack reader unavailable: InventorySetup size/fields or InventoryCategory names do not match this game build");
 }
+// The lists the game's own selection input reads (kiln.ui.ammo v2 list, since 0.2.0-dev.33.23). The input writer takes
+// place i of GameInputPlayer.SelectAmmo as row i of group[ClientCycleInventoryStock.inventoryStockType] of the HUD's first
+// selector state (play data + ui/ammo.groups), the state a full build (currentOnly 0) fills; the active-group-only build
+// fills the second state, which the input never reads (docs/re/game-input.md "The ammunition's list"). observe copies every
+// group of each full build after Kiln's rows (after) and the tools' filter (presentation.cpp selector_leave), so a mod's
+// list[i] is that row. Owned copies under their own lock, never a game pointer: list() reads them on any thread.
+struct Listing {
+    struct Group {uint32_t count{},total{},selected{},valid{};bool readable{};std::array<KilnUiAmmoListRow,KUA_LIST_CAPACITY> rows{};};
+    uint32_t session{},generation{},player{},held{},active{KUA_STOCK_NONE};
+    uint64_t revision{},step{}; // revision 0: nothing read in this client session
+    std::array<Group,KUA_STOCK_COUNT> groups{};
+    // In place (no 15 KB temporary on a hook's stack).
+    void reset() {
+        session=generation=player=held=0;active=KUA_STOCK_NONE;revision=step=0;
+        for(auto& g:groups){g.count=g.total=g.selected=g.valid=0;g.readable=false;}
+    }
+    // Everything but revision and step.
+    bool same(const Listing& o) const {
+        if(session!=o.session||generation!=o.generation||player!=o.player||held!=o.held||active!=o.active)return false;
+        for(size_t i=0;i<groups.size();++i) {
+            const auto& a=groups[i];const auto& b=o.groups[i];
+            if(a.readable!=b.readable||a.count!=b.count||a.total!=b.total||a.selected!=b.selected||a.valid!=b.valid||
+               std::memcmp(a.rows.data(),b.rows.data(),sizeof(KilnUiAmmoListRow)*a.count)!=0)return false;
+        }
+        return true;
+    }
+};
+std::mutex listing_mutex; // after mutex when both are held (clear_session)
+Listing listing;
+uint64_t listing_revisions{}; // never reset: a revision is never reused, also across sessions
+void clear_listing() {std::lock_guard lock(listing_mutex);listing.reset();}
 int backpack(uint32_t actor,uint32_t item);
 void backpack(uint32_t actor,const uint32_t* items,uint32_t n,int8_t* held);
 // A pick of a provided row that went to the game (GitHub issue 145): logged at debug level from the client Post tick,
@@ -184,6 +215,7 @@ void fault(SelectorGroup* group) {
 void clear_session() {
     for(auto& o:observations)o={};for(auto& p:publications)p.reset();for(auto& k:keeps)k={};pending.clear();drop_hold(0);drop_hold(1);
     catalog[0].clear();catalog[1].clear();catalog_session=0;
+    clear_listing();
 }
 void KILN_CALL lifecycle(const KilnWorldEvent* e,void*) {
     if(e&&e->kind==KILN_WORLD_CLIENT){std::lock_guard lock(mutex);clear_session();}
@@ -229,7 +261,7 @@ bool copy_catalog(void* access,uint32_t session) {
     catalog[0]=std::move(copied[0]);catalog[1]=std::move(copied[1]);catalog_session=session;return true;
 }
 Frame::Frame(SelectorGroup* groups,void*,uint8_t only) {
-    ++builder_depth;
+    ++builder_depth;full=groups&&!only;
     uint8_t active=7;if(groups&&only)read(active,reinterpret_cast<const uint8_t*>(groups)+layout.active);
     const bool tracing=trace.on();
     if(tracing&&groups&&!only)trace_groups.store(reinterpret_cast<uintptr_t>(groups),std::memory_order_relaxed);
@@ -369,6 +401,35 @@ void after(Frame& frame,SelectorGroup* groups,void* access) try {
     }
 }
 catch(...) {fault(nullptr);}
+// A full build's lists, as the selection input will read them (listing above). Called by selector_leave after the tools'
+// filter. A group whose rows cannot be read is dropped alone (list answers NOT_FOUND for it until a build reads it).
+void observe(const Frame& frame,SelectorGroup* groups,void* access) noexcept try {
+    if(!frame.full||!groups||!access||!available()||!readers.context_ok)return;
+    KilnClientState s{};if(!state(s))return;
+    const uint32_t* info=nullptr;uint32_t held=0;uint8_t active=KUA_STOCK_NONE;
+    if(!read(info,static_cast<const uint8_t*>(access)+readers.held_info)||(info&&!read(held,info))||
+       !read(active,reinterpret_cast<const uint8_t*>(groups)+layout.active))return;
+    thread_local Listing next;thread_local std::array<SelectorRow,KUA_LIST_CAPACITY> rows;
+    next.reset();next.session=s.client_session;next.generation=s.generation;next.player=s.local_player;next.held=held;
+    next.active=active<KUA_STOCK_COUNT?active:uint32_t(KUA_STOCK_NONE);next.step=s.client_steps;
+    for(unsigned i=0;i<KUA_STOCK_COUNT;++i) {
+        auto& g=next.groups[i];const SelectorGroup* group=group_at(groups,i);
+        SelectorRow* data=nullptr;uint64_t count=0,capacity=0,selected=0;uint8_t valid=0;
+        if(!read(data,&group->data)||!read(count,&group->count)||!read(capacity,&group->capacity)||count>capacity||count>4096||
+           (!data&&count)||!read(selected,selected_cell(group))||!read(valid,valid_cell(group)))continue;
+        const uint32_t n=uint32_t(std::min<uint64_t>(count,KUA_LIST_CAPACITY));
+        if(n&&!copy_game_value(rows.data(),data,sizeof(SelectorRow)*n))continue;
+        for(uint32_t r=0;r<n;++r)g.rows[r]={rows[r].item,0,rows[r].count};
+        g.count=n;g.total=uint32_t(count);g.selected=uint32_t(std::min<uint64_t>(selected,UINT32_MAX));g.valid=valid!=0;g.readable=true;
+    }
+    std::lock_guard lock(listing_mutex);
+    // The game builds the list every frame and it rarely changes: then only the step moves (no 15 KB copy under the lock
+    // list() readers take).
+    if(listing.revision&&listing.same(next)){listing.step=next.step;return;}
+    next.revision=++listing_revisions;
+    listing=next;
+}
+catch(...) {}
 // Stable, self-validating client ECS reads work on the frame/UI path too; never use legacy server-only component().
 bool component(uint32_t entity,uint32_t hash,void* out,uint32_t size) {
     if(!world_api||!child)return false;
@@ -803,6 +864,26 @@ KilnResult KILN_CALL take_picks(KilnOwner owner,KilnUiAmmoPick* out,uint32_t cap
     }
     return KILN_OK;
 }
+KilnResult KILN_CALL list(uint32_t stock,KilnUiAmmoList* out) {
+    if(!out||out->size<KUA_LIST_HEAD_SIZE||(stock>=KUA_STOCK_COUNT&&stock!=KUA_STOCK_ACTIVE))return KILN_ERR_INVALID_ARGUMENT;
+    const bool rows=out->size>=sizeof *out;
+    std::memset(out,0,rows?sizeof *out:KUA_LIST_HEAD_SIZE);
+    out->size=rows?uint32_t(sizeof *out):KUA_LIST_HEAD_SIZE;out->stock=stock;
+    if(!available())return KILN_ERR_UNAVAILABLE;
+    KilnClientState s{};if(!state(s))return KILN_ERR_NOT_FOUND;
+    std::lock_guard lock(listing_mutex);
+    const auto& l=listing;
+    if(!l.revision||l.session!=s.client_session||l.generation!=s.generation||l.player!=s.local_player)return KILN_ERR_NOT_FOUND;
+    const uint32_t at=stock==KUA_STOCK_ACTIVE?l.active:stock;
+    out->stock=at;out->active=l.active;out->session=l.session;out->generation=l.generation;out->local_player=l.player;
+    out->held_item=l.held;out->revision=l.revision;out->step=l.step;
+    if(at>=KUA_STOCK_COUNT)return KILN_OK; // the item in hand takes no list
+    const auto& g=l.groups[at];
+    if(!g.readable)return KILN_ERR_NOT_FOUND;
+    out->count=g.count;out->total=g.total;out->selected=g.selected;out->valid=g.valid;
+    if(rows&&g.count)std::memcpy(out->rows,g.rows.data(),sizeof(KilnUiAmmoListRow)*g.count);
+    return KILN_OK;
+}
 void retire(KilnOwner owner) {
     std::lock_guard lock(mutex);
     for(unsigned i=0;i<2;++i)if(publications[i]&&publications[i]->owner==owner){publications[i].reset();keeps[i]={};}
@@ -889,5 +970,5 @@ void stop() {
     if(lifecycle_handle&&api&&api->unsubscribe)api->unsubscribe(lifecycle_handle);lifecycle_handle=0;
     std::lock_guard lock(mutex);clear_session();
 }
-const KilnUiAmmoApi table{{sizeof(KilnUiAmmoApi),KILN_UI_AMMO_VERSION},&publish,&context,&take_picks};
+const KilnUiAmmoApi table{{sizeof(KilnUiAmmoApi),KILN_UI_AMMO_VERSION},&publish,&context,&take_picks,&list};
 } // namespace ammo

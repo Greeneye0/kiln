@@ -9,6 +9,8 @@ KilnResult KILN_CALL kiln_tools_define_family(KilnOwner owner,const KilnToolFami
 KilnResult KILN_CALL kiln_tools_remove_family(KilnOwner owner,KilnHandle handle);
 KilnResult KILN_CALL kiln_tools_material_snapshot(KilnEntity actor,uint32_t tool,KilnToolMaterialSnapshot* out);
 KilnResult KILN_CALL kiln_tools_presentation_status(KilnToolPresentationStatus* out);
+// kiln.tools' hotbar_slot (since 0.2.0-dev.33.23): the held-item observer's selected bar slot (kiln_tools.h).
+KilnResult KILN_CALL kiln_tools_hotbar_slot(uint32_t* out_slot);
 // Private native test seam. A provider returns an owned scalar observation, never a game view. It is sampled
 // once per selector/brush invocation. Production publishes it from client Post and validates session/generation.
 using KilnToolHeldItemProvider=uint32_t(KILN_CALL*)();

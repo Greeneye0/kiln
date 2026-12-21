@@ -53,3 +53,18 @@ export function keepRowWhole(list: HTMLElement, row: HTMLElement, panel: HTMLEle
   if (r.bottom <= v.top || r.top >= v.bottom) return;
   revealDetail(list, row, panel);
 }
+
+/** The roles whose controls move with Up/Down/Home/End themselves (a slider, a select, a tab strip, an open menu...). */
+const ARROW_ROLES = ["slider", "spinbutton", "listbox", "option", "combobox", "textbox", "searchbox", "tablist", "tab",
+  "radiogroup", "radio", "menu", "menubar", "menuitem", "menuitemcheckbox", "menuitemradio", "tree", "treeitem", "grid",
+  "gridcell", "treegrid", "scrollbar"].map((r) => `[role="${r}"]`).join(", ");
+
+/** (33.23) Whether the focused `el` uses the arrow keys itself, so the Mods list must leave them to it: a text field,
+ *  a select, an editable text, a control of one of ARROW_ROLES, or a scroll area that has the focus and can scroll. A
+ *  plain button or link (the details panel's actions) has no use for them: Up/Down there go through the list. */
+export function keepsArrows(el: HTMLElement): boolean {
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable) return true;
+  if (el.closest(ARROW_ROLES)) return true;
+  const o = getComputedStyle(el).overflowY;
+  return (o === "auto" || o === "scroll") && el.scrollHeight > el.clientHeight + 1;
+}

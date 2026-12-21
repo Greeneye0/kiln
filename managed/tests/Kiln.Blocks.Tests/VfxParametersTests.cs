@@ -40,6 +40,40 @@ public sealed class VfxParametersTests
     }
 
     [Fact]
+    public void Each_value_reads_back_by_its_name_and_type()
+    {
+        var p = new VfxParams().Set("radius", 2.5f).Set("count", 7).Set("on", true).Set("color", new Color(1, 2, 3, 4))
+            .Set("at", new Vector3(1, 2, 3)).Set("range", new Vector2(4, 5)).Set("tint4", new Vector4(6, 7, 8, 9))
+            .Set("turn", new Quaternion(0, 0, 0, 1)).Set("radius", 3f);
+        Assert.True(p.TryGet("radius", out float radius));
+        Assert.Equal(3f, radius);  // the last one set, as the game takes it
+        Assert.True(p.TryGet("count", out int count));
+        Assert.Equal(7, count);
+        Assert.True(p.TryGet("on", out bool on));
+        Assert.True(on);
+        Assert.True(p.TryGet("color", out Color color));
+        Assert.Equal(new Color(1, 2, 3, 4), color);
+        Assert.True(p.TryGet("at", out Vector3 at));
+        Assert.Equal(new Vector3(1, 2, 3), at);
+        Assert.True(p.TryGet("range", out Vector2 range));
+        Assert.Equal(new Vector2(4, 5), range);
+        Assert.True(p.TryGet("tint4", out Vector4 tint));
+        Assert.Equal(new Vector4(6, 7, 8, 9), tint);
+        Assert.True(p.TryGet("turn", out Quaternion turn));
+        Assert.Equal(Quaternion.Identity, turn);
+        // another type, nothing set, or the name's hash
+        Assert.False(p.TryGet("count", out float _));
+        Assert.False(p.TryGet("turn", out Vector4 _));
+        Assert.False(p.TryGet("nothing", out float none));
+        Assert.Equal(0f, none);
+        Assert.True(p.Has("radius"));
+        Assert.True(p.Has($"#{VfxParam.Fnv1a("radius"):x8}"));
+        Assert.False(p.Has("nothing"));
+        Assert.True(p.TryGet($"#{VfxParam.Fnv1a("count"):x8}", out int byHash));
+        Assert.Equal(7, byHash);
+    }
+
+    [Fact]
     public void A_block_is_the_defaults_with_the_values_written_where_the_layout_says()
     {
         var l = Vfx.Layout(VfxId.Of(Lantern))!;

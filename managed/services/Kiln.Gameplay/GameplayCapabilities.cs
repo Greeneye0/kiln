@@ -91,7 +91,7 @@ public static unsafe partial class Gameplay
 public static unsafe partial class Gameplay
 {
     // kiln.gameplay.protect's rows (mod API 0.2.30): its sigdb features lowered when the table or a part is not here,
-    // gameplay.objects its own, gameplay.objects.client unavailable: Reserved (Kiln 1.0), the client prompt is not built.
+    // gameplay.objects its own, gameplay.objects.client unavailable: Reserved (0.2.0-dev.33.22), the client prompt is not built.
     private static void ReportProtect()
     {
         ServiceCaps.Report(Caps.ObjectsClient, CapabilityState.Unavailable, CapabilityReason.Reserved,

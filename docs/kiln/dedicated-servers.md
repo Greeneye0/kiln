@@ -259,6 +259,10 @@ then rename it to `test.cmd`: Kiln then never reads a half-uploaded file. Detail
 
 Restart the server after adding or removing mods.
 
+**Riding (0.2.0-dev.33.21).** Players can use [ground seats](services/ride-seats.md) supplied by mods.
+To disable player carry, add `"riding": {"playerCarry": false}` to `kiln/kiln.json` and restart the server.
+A `riding.playerCarry` value in the `server` section takes precedence. Flying seats still require a lab bot.
+
 **Changing a mod while the server runs.** `kiln reload <id>` (or a `reload <id>` line in `kiln/control/<name>.cmd`) loads
 a Kiln mod's new version without a restart: its code, data packs, `blocks/` and `quests/` files apply again. Some parts
 only change at the next start, and the reload says so (since 0.2.0-dev.31.17):
@@ -266,7 +270,7 @@ only change at the next start, and the reload says so (since 0.2.0-dev.31.17):
   `kiln.mod.json`, or in its new version's: the running version stays loaded), `RestartRequired: <id> is a native
   mod ...` for a mod in `kiln/native/`, and `RestartRequired: mod <id>'s new version changes "side" ...` for a new
   version with another `"side"` (the running version stays loaded; a mod's side holds until the next start);
-- refused, and the running version stays loaded (since Kiln 1.0): `mod <id> 1.2.0 not loaded: ...` for a new version of
+- refused, and the running version stays loaded (since 0.2.0-dev.33.23): `mod <id> 1.2.0 not loaded: ...` for a new version of
   the mod, or of a mod that depends on it, that this server can never load as it runs: its `kiln.mod.json` does not read,
   or it needs another Kiln version or a feature that is off here. The reply says so when a restart clears it;
 - a mod that depends on `<id>` and that you deleted from `kiln/mods/` while the server ran does not stop the reload. It
@@ -449,7 +453,8 @@ kilnctl: this start runs without Kiln's mods (a game version Kiln has not verifi
   write its save either. If only deleting the old backups failed, the server starts and the line says so.
 - **Which starts:** a start from the Kiln Launcher, `kilnctl run` (so `kilnctl start` and the systemd unit),
   `kilnctl supervise`, and the restarts they make. A server started another way (a rented host's panel, the exe run
-  directly) makes no backup.
+  directly) makes no such backup. Since 0.2.0-dev.33.23 Kiln itself then copies the world, if it runs at all
+  ([below](#a-world-that-misses-a-mod-is-copied-first-020-dev3323)).
 
 **To restore** one, with the server stopped: in the Kiln Launcher, open the server's Backups page and press Restore on
 the backup marked "before mods off" (named `before-mods-off-<UTC time>`). The launcher checks every file first, backs up
@@ -498,6 +503,29 @@ game version" (named `new-build-<UTC time>-<build>`); Restore checks every file,
 the same folder (listed as `new-build-before-restore-<UTC time>`), then puts the files back all together or not at all.
 By hand: stop the server and copy the backup's `savegame/` into the savegame folder and its `kiln-worlds/`,
 `kiln-worldtables/`, `kiln-build-regions/` and `kiln-terrain/` into the four `kiln/data` folders, replacing the files there.
+
+### A world that misses a mod is copied first (0.2.0-dev.33.23)
+
+When a mod is missing for one start (removed, failed to load, or one of its blocks was refused), the server drops that mod's
+placed things as it loads the world, with everything inside them, and its next save makes that final. Kiln copies the world
+first, before that save, whoever started the server:
+
+- Kiln compares every loaded world with its own record of the world's last save. If a placeable thing of a mod is missing, it
+  copies the world file and Kiln's records of that world to `kiln/backups/new-build/<UTC time>-missing-mods/`. The copy runs beside
+  the server; only the first save after the load waits for it, at most 10 seconds.
+- Older versions of Kiln didn't record placed things. So the first start with 0.2.0-dev.33.23 or later copies a world that an
+  older version last saved, once, even if nothing is missing.
+- A start with Kiln idle copies every world whose last save has something from a mod in it to
+  `kiln/backups/new-build/<UTC time>-no-mods/`, before the server opens one.
+- `kiln.log` names the missing things by mod, says whether that mod is loaded, and names the folder. If the copy could not be
+  made, it says so and why, as an error, and the server goes on.
+- A world whose Kiln records are not there is not checked: move `kiln/data` with the savegame folder when you move a server.
+  `kiln.log` says so when it loads such a world.
+
+The Backups page lists these copies as "safety copy for mod content" (named `missing-content-<UTC time>-...`) and restores them
+like those above. Install the mod again first, then restore: a start
+without it loses the things again. Limits and settings are the client's
+([client.md](client.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323)).
 
 Players' games are separate: their Kiln needs to know their game build too. Players with the launcher get that from
 Kiln updates in the launcher.

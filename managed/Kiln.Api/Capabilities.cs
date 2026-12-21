@@ -77,7 +77,7 @@ public enum CapabilityReason
     /// <see cref="SymbolMissing"/> or <see cref="Policy"/>. A pending capability cannot have this reason.</summary>
     NotApplicable = 12,
 
-    /// <summary><c>reserved</c> (since Kiln 1.0) means this version of Kiln has no implementation of what the row names
+    /// <summary><c>reserved</c> (since 0.2.0-dev.33.22) means this version of Kiln has no implementation of what the row names
     /// on this side, on any game build: the feature is not in this version. A later version may build it. The row stays
     /// <see cref="CapabilityState.Unavailable"/> and the member behind it keeps refusing; check
     /// <see cref="Capabilities.Is"/> as for any other row. It is not a failure, a hold or a missing part of this install:

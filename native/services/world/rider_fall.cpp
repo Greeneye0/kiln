@@ -2,7 +2,7 @@
 #include <cmath>
 #include <initializer_list>
 
-#include "attachment_lab_rider.h"
+#include "attachment_rider.h"
 #include "rider_fall_book.h"
 #include "rider_fall_internal.h"
 #include "services/kiln_caps.h"
@@ -10,7 +10,7 @@
 #include "wraps.h"
 
 namespace kw::rider_fall {
-static bool same_lab_rider(Key key, rider_identity::LabRider bot);
+static bool same_rider(Key key, rider_identity::AdmittedRider rider);
 namespace {
 constexpr std::string_view row = "world.rider_fall";
 constexpr std::string_view fall_type = "keen::ecs::DynamicFallDamage";
@@ -183,7 +183,7 @@ bool KILN_CALL valid(KilnHandle handle) {
     const auto& hold = book.at(static_cast<uint32_t>(handle & MaxPlayer));
     return hold.handle == handle && hold.fall_record && hold.step == step && world_ptr &&
            world_ptr == armed_world.load(std::memory_order_acquire) && blocked().empty() &&
-           identity(hold.key) == Identity::same && (!hold.bot.id || same_lab_rider(hold.key, hold.bot));
+           identity(hold.key) == Identity::same && (!hold.rider.bound() || same_rider(hold.key, hold.rider));
 }
 
 KilnResult KILN_CALL release(KilnHandle handle) {
@@ -206,12 +206,14 @@ bool KILN_CALL suppress(KilnEntity entity, uintptr_t world, const float* record,
         if (!book.matches(entity, hold.key.world, hold.key.session, record, current_step)) return false;
     }
     // Read the two any-thread snapshots outside the book lock, then recheck for release or replacement.
+    // The bound rider is checked by its own source: the bot roster (lab) or the player roster (player).
     const auto& key = hold.key;
-    if (identity(key) != Identity::same || (hold.bot.id &&
-        !attachments::lab_rider({entity, key.generation, key.world, key.session},
-            attachments::lab_bots(g_api), nullptr, &hold.bot, true))) return false;
+    auto rider = hold.rider;
+    if (identity(key) != Identity::same || (rider.bound() &&
+        !attachments::admitted_rider({entity, key.generation, key.world, key.session}, {},
+            attachments::lab_bots(g_api), attachments::rider_players(g_api), nullptr, &rider, true))) return false;
     std::lock_guard lock(book_mutex);
-    return book.at(entity).handle == hold.handle && book.at(entity).bot == hold.bot &&
+    return book.at(entity).handle == hold.handle && book.at(entity).rider == hold.rider &&
            book.matches(entity, key.world, key.session, record, current_step) &&
            armed_world.load(std::memory_order_acquire) == world && g_world.load(std::memory_order_acquire) == world;
 }
@@ -220,17 +222,17 @@ const KilnRiderFallApi api{{sizeof(KilnRiderFallApi), KILN_RIDER_FALL_VERSION},
                            &begin, &valid, &release, &suppress, &armed};
 }
 
-static bool same_lab_rider(Key key, rider_identity::LabRider bot) {
-    return attachments::lab_rider({key.entity, key.generation, key.world, key.session},
-        attachments::lab_bots(g_api),
-        attachments::lab_player_state(g_api), &bot);
+// Tick thread: the bound rider is still exactly the one admitted, by its own source.
+static bool same_rider(Key key, rider_identity::AdmittedRider rider) {
+    return rider.complete() && attachments::admitted_rider({key.entity, key.generation, key.world, key.session}, {},
+        attachments::lab_bots(g_api), attachments::rider_players(g_api), attachments::rider_player_state(g_api), &rider);
 }
 
-bool bind_lab_rider(KilnHandle protection, const rider_identity::LabRider& bot) {
-    if (!on_tick() || !bot.id) return false;
+bool bind_rider(KilnHandle protection, const rider_identity::AdmittedRider& rider) {
+    if (!on_tick() || !rider.complete()) return false;
     std::lock_guard lock(book_mutex);
     const auto* hold = book.find(protection);
-    return hold && same_lab_rider(hold->key, bot) && book.bind(protection, bot);
+    return hold && same_rider(hold->key, rider) && book.bind(protection, rider);
 }
 
 bool current(KilnHandle protection, const KilnAttachmentKey& rider, uint64_t current_step) {
@@ -238,6 +240,8 @@ bool current(KilnHandle protection, const KilnAttachmentKey& rider, uint64_t cur
     return world && world == g_world.load(std::memory_order_acquire) &&
            book.current(protection, {rider.world, rider.entity, rider.generation, rider.player_session}, current_step);
 }
+
+bool ready() { return on_tick() && step && g_world.load(std::memory_order_acquire) && blocked().empty(); }
 
 void init() {
     static_assert(kiln::entitystamp::kMaxPlayerId == MaxPlayer);
@@ -275,9 +279,10 @@ void pre(const KilnTickInfo* tick) {
                 armed_world.store(0, std::memory_order_release);
             continue;
         }
-        // Synthetic identity can change while the ECS entity and roster stamp still compare equal.
-        const bool same_bot = !hold.bot.id || same_lab_rider(hold.key, hold.bot);
-        const auto state = step && why.empty() && same == Identity::same && same_bot ? sample(hold.key) : Sample{};
+        // Synthetic identity can change while the ECS entity and roster stamp still compare equal; a player's
+        // machine can too. Only the exact admitted rider keeps its fall state reset.
+        const bool same_admitted = !hold.rider.bound() || same_rider(hold.key, hold.rider);
+        const auto state = step && why.empty() && same == Identity::same && same_admitted ? sample(hold.key) : Sample{};
         const bool applied = state.fall && identity(hold.key) == Identity::same && reset(state);
         book.arm(hold.handle, hold.key, applied ? &state.fall->percentage : nullptr, step);
     }

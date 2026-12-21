@@ -939,7 +939,7 @@ class ProductionAllowlists(unittest.TestCase):
     def test_owned_entity_profiles_catches_stale_and_prefix_allowlists(self):
         with tempfile.TemporaryDirectory() as d:
             src = Path(d) / "OwnedEntityRuntime.cs"
-            self.assertTrue(br.owned_entity_profile_problem(100, src))
+            self.assertTrue(br.owned_entity_profile_problem("server", 100, src))
             src.write_text(
                 '    internal static OwnedSpawnQualification QualificationForProfile(ReadOnlySpan<byte> profile, bool incarnations = false) =>\n'
                 '        (profile.StartsWith("enshrouded-server-100\\0"u8))\n'
@@ -947,8 +947,8 @@ class ProductionAllowlists(unittest.TestCase):
                 '            : OwnedSpawnQualification.None;\n',
                 encoding="utf-8",
             )
-            self.assertIsNone(br.owned_entity_profile_problem(100, src))
-            self.assertTrue(br.owned_entity_profile_problem(101, src))
+            self.assertIsNone(br.owned_entity_profile_problem("server", 100, src))
+            self.assertTrue(br.owned_entity_profile_problem("server", 101, src))
             # Missing NUL terminator or None fallback is refused.
             src.write_text(
                 '    internal static OwnedSpawnQualification QualificationForProfile(ReadOnlySpan<byte> profile, bool incarnations = false) =>\n'
@@ -957,8 +957,8 @@ class ProductionAllowlists(unittest.TestCase):
                 '            : OwnedSpawnQualification.None;\n',
                 encoding="utf-8",
             )
-            self.assertTrue(br.owned_entity_profile_problem(100, src))
-            # Unproven hosted client profiles, unanchored short-circuits, and duplicates are refused.
+            self.assertTrue(br.owned_entity_profile_problem("server", 100, src))
+            # Hosted profiles are distinct even if a server has the same build number.
             src.write_text(
                 '    internal static OwnedSpawnQualification QualificationForProfile(ReadOnlySpan<byte> profile, bool incarnations = false) =>\n'
                 '        (profile.StartsWith("enshrouded-server-100\\0"u8) ||\n'
@@ -967,7 +967,17 @@ class ProductionAllowlists(unittest.TestCase):
                 '            : OwnedSpawnQualification.None;\n',
                 encoding="utf-8",
             )
-            self.assertTrue(br.owned_entity_profile_problem(100, src))
+            self.assertIsNone(br.owned_entity_profile_problem("server", 100, src))
+            self.assertIsNone(br.owned_entity_profile_problem("client", 200, src))
+            self.assertTrue(br.owned_entity_profile_problem("client", 100, src))
+            self.assertTrue(br.owned_entity_profile_problem("server", 200, src))
+            valid = src.read_text(encoding="utf-8")
+            src.write_text(valid.replace("=>", "=> // one list; both sides"), encoding="utf-8")
+            self.assertIsNone(br.owned_entity_profile_problem("client", 200, src))
+            for bad in ["enshrouded-client-200", "enshrouded-client-200-more\\0", "enshrouded-other-200\\0"]:
+                src.write_text(valid.replace("enshrouded-client-200\\0", bad), encoding="utf-8")
+                self.assertTrue(br.owned_entity_profile_problem("server", 100, src))
+            # Unanchored short-circuits and duplicates are refused.
             src.write_text(
                 '    internal static OwnedSpawnQualification QualificationForProfile(ReadOnlySpan<byte> profile, bool incarnations = false) =>\n'
                 '        true || (profile.StartsWith("enshrouded-server-100\\0"u8))\n'
@@ -975,7 +985,7 @@ class ProductionAllowlists(unittest.TestCase):
                 '            : OwnedSpawnQualification.None;\n',
                 encoding="utf-8",
             )
-            self.assertTrue(br.owned_entity_profile_problem(100, src))
+            self.assertTrue(br.owned_entity_profile_problem("server", 100, src))
             src.write_text(
                 '    internal static OwnedSpawnQualification QualificationForProfile(ReadOnlySpan<byte> profile, bool incarnations = false) =>\n'
                 '        (profile.StartsWith("enshrouded-server-100\\0"u8) ||\n'
@@ -984,7 +994,7 @@ class ProductionAllowlists(unittest.TestCase):
                 '            : OwnedSpawnQualification.None;\n',
                 encoding="utf-8",
             )
-            self.assertTrue(br.owned_entity_profile_problem(100, src))
+            self.assertTrue(br.owned_entity_profile_problem("server", 100, src))
 
     def test_production_allowlist_problems_coordinates_record_and_holds(self):
         with tempfile.TemporaryDirectory() as d:
@@ -1032,7 +1042,13 @@ class ProductionAllowlists(unittest.TestCase):
             srv = {"verified": True, "steam_build": 100, "sha256": self.SHA_A, "features": {"characters.server": True}}
             cli = {"verified": True, "steam_build": 200, "sha256": self.SHA_B, "qualified": {"world.entity_incarnation": {"level": "static"}}}
             self.assertEqual([], br.production_allowlist_problems("server", srv, root / "sigdb/symbols", root))
-            # Client checks placement_origins only, not OwnedEntityRuntime (hosted lacks save-exclusion proof).
+            # A lifetime-qualified hosted build needs both placement and owned transient spawn coverage.
+            problems = br.production_allowlist_problems("client", cli, root / "sigdb/symbols", root)
+            self.assertEqual(1, len(problems), problems)
+            self.assertIn("does not list enshrouded-client-200", problems[0])
+            owned = root / "managed/services/Kiln.Saves/OwnedEntityRuntime.cs"
+            owned.write_text(owned.read_text(encoding="utf-8").replace(
+                'u8))', 'u8) || profile.StartsWith("enshrouded-client-200\\0"u8))'), encoding="utf-8")
             self.assertEqual([], br.production_allowlist_problems("client", cli, root / "sigdb/symbols", root))
             # A future build with engine profile + lifetime qualification but stale allowlists fails all three on server.
             (root / "sigdb/engine/server/101.json").write_text("{}", encoding="utf-8")
@@ -1054,18 +1070,18 @@ class ProductionAllowlists(unittest.TestCase):
             cli_unresolved = {**cli, "steam_build": 201, "features": {"world.entity_incarnation": False}}
             (root / "sigdb/engine/client/201.json").write_text("{}", encoding="utf-8")
             self.assertEqual([], br.production_allowlist_problems("client", cli_unresolved, root / "sigdb/symbols", root))
-            # Structural checks still reject unproven hosted client entries even when the newest build holds lifetime.
+            # Structural checks still reject unterminated client entries even when the newest build holds lifetime.
             (root / "managed/services/Kiln.Saves/OwnedEntityRuntime.cs").write_text(
                 '    internal static OwnedSpawnQualification QualificationForProfile(ReadOnlySpan<byte> profile, bool incarnations = false) =>\n'
                 '        (profile.StartsWith("enshrouded-server-100\\0"u8) ||\n'
-                '         profile.StartsWith("enshrouded-client-200\\0"u8))\n'
+                '         profile.StartsWith("enshrouded-client-200"u8))\n'
                 '            ? OwnedSpawnQualification.Transient\n'
                 '            : OwnedSpawnQualification.None;\n',
                 encoding="utf-8",
             )
             held_probs = br.production_allowlist_problems("server", srv_held, root / "sigdb/symbols", root)
             self.assertEqual(1, len(held_probs), held_probs)
-            self.assertIn("hosted client", held_probs[0])
+            self.assertIn("NUL-terminated", held_probs[0])
 
     def test_check_coordinates_vfx_gate_and_production_allowlists(self):
         with tempfile.TemporaryDirectory() as d:
@@ -1120,7 +1136,8 @@ class ProductionAllowlists(unittest.TestCase):
             )
             (root / "managed/services/Kiln.Saves/OwnedEntityRuntime.cs").write_text(
                 '    internal static OwnedSpawnQualification QualificationForProfile(ReadOnlySpan<byte> profile, bool incarnations = false) =>\n'
-                '        (profile.StartsWith("enshrouded-server-100\\0"u8))\n'
+                '        (profile.StartsWith("enshrouded-server-100\\0"u8) ||\n'
+                '         profile.StartsWith("enshrouded-client-200\\0"u8))\n'
                 '            ? OwnedSpawnQualification.Transient\n'
                 '            : OwnedSpawnQualification.None;\n',
                 encoding="utf-8",

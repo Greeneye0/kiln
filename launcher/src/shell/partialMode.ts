@@ -9,7 +9,7 @@ export interface PartialMode {
   pending: number;
   /** Expected on the opposite executable side, not gaps on this side. */
   otherSide: CapabilityRow[];
-  /** (Kiln 1.0) Rows this version of Kiln does not build at all (`unavailable` + `reserved`): listed apart, never counted
+  /** (0.2.0-dev.33.22) Rows this version of Kiln does not build at all (`unavailable` + `reserved`): listed apart, never counted
    *  as off or as a hold. Empty whenever `off` is null: an unpaired report certifies nothing. */
   notInVersion: CapabilityRow[];
   side?: "client" | "server";
@@ -45,7 +45,7 @@ const legacyClientServices = new Set([
   "kiln.steamguard",
 ]);
 
-/** Kiln 1.0 and later report a feature this version does not build as `unavailable` with reason `reserved` (code 13):
+/** Kiln 0.2.0-dev.33.22 and later report a feature this version does not build as `unavailable` with reason `reserved` (code 13):
  * not a failure or a hold. Pending stays pending. Another spelling, an older core's `other-13` or an unknown reason
  * on an unavailable row stays off, and a gate hold of the same name reports policy. */
 function notInThisVersion(row: CapabilityRow): boolean {

@@ -139,6 +139,60 @@ public sealed class PermissionsTests : KilnTest
     }
 
     [Fact]
+    public void Every_edit_reads_back_by_the_same_key()
+    {
+        // 33.23 api-do-get: each edit has a read in its own terms, not only the decision Has/Explain give.
+        Assert.Null(Permissions.PlayerNode(Gus, "t.home"));
+        Permissions.SetPlayerNode(Gus, "T.Home", true, "Gus");
+        Assert.True(Permissions.PlayerNode(Gus, "t.home"));
+        Permissions.SetPlayerNode(Gus, "t.home", false);
+        Assert.False(Permissions.PlayerNode(Gus, "t.home"));
+        Permissions.SetPlayerNode(Gus, "t.home", null);
+        Assert.Null(Permissions.PlayerNode(Gus, "t.home"));
+        Permissions.SetPlayerNode(Gus, "t.build.*", false);
+        Assert.False(Permissions.PlayerNode(Gus, "t.build.*"));
+        Assert.Null(Permissions.PlayerNode(Gus, "t.build.wall"));  // the rule as written, not the decision
+
+        Assert.Null(Permissions.Group("vip"));
+        Assert.Null(Permissions.GroupNode("vip", "t.fly"));
+        Permissions.SetGroup("vip", admin: true, inherits: ["default"]);
+        Permissions.SetGroupNode("vip", "t.fly", true);
+        Permissions.SetGroupNode("vip", "t.nuke", false);
+        Assert.True(Permissions.GroupNode("VIP", "t.fly"));
+        Assert.False(Permissions.GroupNode("vip", "t.nuke"));
+        Assert.Null(Permissions.GroupNode("vip", "t.walk"));
+        Assert.Null(Permissions.GroupNode("nobody", "t.fly"));
+        var vip = Permissions.Group("vip");
+        Assert.NotNull(vip);
+        Assert.Equal("vip", vip.Name);
+        Assert.True(vip.Admin);
+        Assert.Equal(["default"], vip.Inherits);
+        Assert.True(vip.Nodes["t.fly"]);
+        Assert.False(vip.Nodes["t.nuke"]);
+        Assert.Contains("vip", Permissions.GroupNames);
+        Assert.Contains("admin", Permissions.GroupNames);
+
+        Assert.Empty(Permissions.PlayerGroups(Steve));
+        Permissions.AddPlayerToGroup(Steve, "vip");
+        Assert.Equal(["vip"], Permissions.PlayerGroups(Steve));
+        Permissions.RemovePlayerFromGroup(Steve, "vip");
+        Assert.Empty(Permissions.PlayerGroups(Steve));
+
+        Permissions.MapUserGroup("Friend", ["vip"]);
+        Assert.Equal(["vip"], Permissions.MappedGroups("Friend"));
+        Permissions.RemoveGroup("vip");
+        Assert.Null(Permissions.Group("vip"));
+        Assert.DoesNotContain("vip", Permissions.GroupNames);
+        Assert.Empty(Permissions.MappedGroups("Friend"));
+        Assert.Empty(Permissions.MappedGroups("Nobody"));
+
+        // a null node is the caller's mistake, named as such (33.23 review: it was a NullReferenceException)
+        Assert.Throws<ArgumentNullException>(() => Permissions.PlayerNode(Gus, null!));
+        Assert.Throws<ArgumentNullException>(() => Permissions.GroupNode("vip", null!));
+        Assert.Throws<ArgumentException>(() => Permissions.GroupNode("vip", "not a node!"));
+    }
+
+    [Fact]
     public void The_service_tick_never_looks_at_the_files()
     {
         // HTR 2026-12-10: the once-a-second look at permissions.json and enshrouded_server.json ran in the server's Pre and

@@ -111,6 +111,10 @@ internal sealed class EntityWatch : IDisposable
     /// <summary>Pushes the set when subscriptions changed since the last push and the entities are other ones. Any thread.</summary>
     public void Refresh() => Refresh(force: false);
 
+    /// <summary>Pushes the set again now, as when a handler was added: the service takes the kinds wanted now with it (Kiln.Combat's
+    /// typed hit, which waits for a kind no handler asked for). Any thread.</summary>
+    public void Push() => Refresh(force: true);
+
     private void Refresh(bool force)
     {
         lock (_lock)

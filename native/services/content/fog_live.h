@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.content: live fog (Kiln 1.0), the render route of game:fog's WorldLoad and live edits (registry/fog_render.h).
+// kiln.content: live fog, the render route of game:fog's WorldLoad and live edits (registry/fog_render.h).
 //
 // The live back-end (registry_live.cpp) reaches it only through this table, which fog_live.cpp fills in the content service.
 // Without the table (every host test that does not install one) game:fog behaves as before: its fields are read at game start

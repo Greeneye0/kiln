@@ -10,6 +10,7 @@ public sealed partial class LabBotTestMod
     private ulong _probeStep;
     private readonly Dictionary<int, (ulong Step, float X, float Y)> _movement = [];
     private readonly Queue<(EntityId Host, EntityId Guest, uint Offer, ulong Step, bool Accepted, string Source)> _interactionResults = new();
+    private readonly Queue<(EntityId Bot, ulong Step, string Kind, int Before, int After, EntityId Attacker, float Metres)> _botHits = new();
 
     private JsonObject Drive(JsonObject rq)
     {
@@ -77,7 +78,61 @@ public sealed partial class LabBotTestMod
         catch (KilnUnavailableException) { return; }
         if (!bots.Any(b => b.InGame && b.Entity == guest)) return;
         _interactionResults.Enqueue((host, guest, offer, step, accepted, source));
+        if (!accepted && host == _seatBody.Id)
+        {
+            // A released mount can wander a long way before the driver's timeout.
+            var rider = World.Position(guest);
+            var mount = World.Position(host);
+            var distance = rider is { } a && mount is { } b ? a.DistanceTo(b).ToString("F2") : "unknown";
+            Log.Info($"labbot-test: Sit declined at step {step} ({source}), guest {guest} at {rider}, " +
+                     $"mount {host} at {mount}, distance {distance} m, offer {offer} {Offers.Status(host)}, " +
+                     $"client offer {World.Has(host, "ClientInteractionOffer")}, range check {World.Has(host, "CheckPlayerInRange")}");
+        }
         if (_interactionResults.Count > 32) _interactionResults.Dequeue();
+    }
+
+    private static bool IsInGameBot(EntityId entity)
+    {
+        try { return LabBots.All().Any(b => b.InGame && b.Entity == entity); }
+        catch (KilnUnavailableException) { return false; }
+    }
+
+    // Observe only: what took a lab bot's health (a creature's hit names its attacker; a fall says how far), so a ride
+    // lab can tell recovery's drop from the fixture's bite.
+    private void ObserveBotHit(EntityDamagedEvent e)
+    {
+        if (!e.IsPlayer || e.IsWeakSpot || !IsInGameBot(e.Target)) return;
+        KeepHit((e.Target, _probeStep, "hit", e.HealthBefore, e.HealthAfter, e.Attacker, 0f));
+        Log.Info($"labbot-test: bot {e.Target} hit {e.HealthBefore} -> {e.HealthAfter} by attacker {e.Attacker} " +
+                 $"source {e.Source} ({e.Origin}) at step {_probeStep}");
+    }
+
+    private void ObserveBotFall(EntityFallEvent e)
+    {
+        if (!e.IsPlayer || !IsInGameBot(e.Entity)) return;
+        KeepHit((e.Entity, _probeStep, "fall", e.HealthBefore, Math.Max(0, e.HealthBefore - e.Damage), EntityId.None, e.Distance));
+        Log.Info($"labbot-test: bot {e.Entity} fell {e.Distance:F1} m: {e.Damage} of {e.HealthBefore} health at step {_probeStep}");
+    }
+
+    private void KeepHit((EntityId Bot, ulong Step, string Kind, int Before, int After, EntityId Attacker, float Metres) hit)
+    {
+        _botHits.Enqueue(hit);
+        if (_botHits.Count > 64) _botHits.Dequeue();
+    }
+
+    /// <summary>The hits and falls a lab bot took (newest 64 of all bots), oldest first.</summary>
+    private JsonObject BotHits(JsonObject rq)
+    {
+        var bot = InGame(rq);
+        return new JsonObject
+        {
+            ["step"] = _probeStep,
+            ["hits"] = new JsonArray(_botHits.Where(h => h.Bot == bot.Entity).Select(h => (JsonNode)new JsonObject
+            {
+                ["step"] = h.Step, ["kind"] = h.Kind, ["before"] = h.Before, ["after"] = h.After,
+                ["attacker"] = h.Attacker.Value, ["metres"] = h.Metres,
+            }).ToArray()),
+        };
     }
 
     private JsonObject OfferState(JsonObject rq)

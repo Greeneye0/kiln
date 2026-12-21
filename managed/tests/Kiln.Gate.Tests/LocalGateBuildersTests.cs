@@ -37,6 +37,8 @@ public sealed class LocalGateBuildersTests
             LocalPlayer.PlayInput(world, "select", slot: -1, relative: true));
         Assert.Equal(new GateAction("localPlayer[world].input", """{"step":"select","slot":0}"""),
             LocalPlayer.PlayInput(world, "select", slot: 0));
+        Assert.Equal(new GateAction("localPlayer[world].input", """{"step":"selectAmmo","slot":2}"""),
+            LocalPlayer.PlayInput(world, "selectAmmo", slot: 2));
         // the request's own words reach the Gate as they are: the Gate's schema check and the binder refuse what is wrong
         Assert.Equal(new GateAction("localPlayer[world].input", """{"step":""}"""), LocalPlayer.PlayInput(world, ""));
 

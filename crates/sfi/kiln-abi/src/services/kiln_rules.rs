@@ -113,6 +113,8 @@ pub struct KilnRulesPlayer {
     pub rake_radius: f32,
     pub overgrowth_radius: f32,
     pub decay_radius: f32,
+    pub flight_vertical_speed: f32,
+    pub flight_vertical_sprint: f32,
 }
 
 #[repr(C)]

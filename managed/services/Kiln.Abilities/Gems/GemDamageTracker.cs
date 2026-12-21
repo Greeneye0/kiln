@@ -182,6 +182,9 @@ internal static class GemDamageTracker
     internal static bool HasActiveScope => CurrentScope.Value is { Disposed: false } && Game.IsTickThread;
     internal static bool LocalClientAttributionWanted => Volatile.Read(ref _localClientWanted) != 0 || Events.HasSubscribers<GemDamageEvent>();
 
+    // what EnableLocalClientAttribution set (Gems.ClientDamageAttributionEnabled), without the event's subscribers
+    internal static bool LocalClientAttributionSwitch => Volatile.Read(ref _localClientWanted) != 0;
+
     internal static void EnsureSubscriptionHook()
     {
         if (Interlocked.Exchange(ref _subsHooked, 1) != 0) return;

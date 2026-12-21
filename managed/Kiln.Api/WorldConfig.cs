@@ -44,12 +44,15 @@ public static partial class Config
     /// </summary>
     /// <param name="name">For a second per-world config of the mod: becomes part of the file name.</param>
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that registers (Registrant, Config.cs)
     public static WorldConfig<T> RegisterWorld<T>(string? name = null) where T : class, new()
     {
-        if (RegistryContext.Current is { } registry) return RegistryWorldInput<T>(registry, name);
+        var caller = System.Reflection.Assembly.GetCallingAssembly();
+        if (RegistryContext.Current is { } registry) return RegistryWorldInput<T>(registry, name, Registrant(caller, registry.Owner)!);
         Game.AssertTickThread();
-        var mod = ModContext.CurrentMod;
+        var mod = Registrant(caller, ModContext.CurrentMod);
         if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
+        if (mod is { BootEnded: true }) throw new InvalidOperationException(Game.NotInBoot("Config.RegisterWorld"));  // a callback its OnBoot left
         if (mod is null && string.IsNullOrEmpty(name)) throw new InvalidOperationException("Config.RegisterWorld outside a mod needs a name");
         if (name is not null && !ValidName(name)) throw new ArgumentException($"config name '{name}' must be [a-z0-9_.-]", nameof(name));
         var id = (mod?.Info.Id ?? "") is { Length: > 0 } modId ? modId + (name is null ? "" : "-" + name) : name!;

@@ -212,6 +212,9 @@ int main() {
     fake_gf_api.header={sizeof(fake_gf_api),KILN_GATE_FUNCTIONS_VERSION};
     KilnApi fake{};fake.size=sizeof fake;fake.abi_version=KILN_ABI_VERSION;fake.service=&service;fake.subscribe_tick=&tick;fake.unsubscribe=&unsubscribe;fake.owner_revoke=&owner_revoke;
     fake.constant=&catalog_fixture_constant;fake.feature=&catalog_fixture_feature;api=&fake;hooks=&fake_hooks;child=88;retiring=99;
+    // kiln.tools' hotbar_slot (since 0.2.0-dev.33.23): no held observer before the client presentation installs
+    uint32_t hotbar=7;CHECK(kiln_tools_hotbar_slot(&hotbar)==KILN_ERR_UNAVAILABLE&&hotbar==UINT32_MAX);
+    CHECK(kiln_tools_hotbar_slot(nullptr)==KILN_ERR_INVALID_ARGUMENT);
     for(uint32_t i=0;i<KILN_TOOL_HOOK_COUNT;++i)kiln_tools_report_hook(i,1);
     auto first=definition();CHECK(first.tool==3205570361u);
     KilnHandle one=0;CHECK(kiln_tools_define_family(7,&first,&one)==KILN_OK&&one!=0);

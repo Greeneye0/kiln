@@ -1,2 +1,3 @@
 #nullable enable
 Kiln.KnowledgeScope.WithheldExperience.get -> System.Collections.Generic.IReadOnlyCollection<uint>!
+static Kiln.Quests.BoundNpc(string! fullNpcId) -> Kiln.EntityId

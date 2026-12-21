@@ -66,6 +66,11 @@ public sealed record GearState(
     /// all defaults. Null if this snapshot did not include a supported config read.</summary>
     public IReadOnlyDictionary<uint, double>? ConfigOverrides { get; internal init; }
 
+    /// <summary>The base buff duration in seconds <see cref="Items.SetBuffDuration"/> stamped on this copy; null when it keeps
+    /// the default (or this snapshot read no configs, <see cref="ConfigOverrides"/> null). The game's own modifiers are not in
+    /// it, as they are not in what <see cref="Items.SetBuffDuration"/> takes. Since 0.2.0-dev.33.23.</summary>
+    public double? BuffDuration => ConfigOverrides is { } o && o.TryGetValue(ConfigNative.BuffDuration, out var v) ? v : null;
+
     /// <summary>The item has enhancement slots at all (the game's PerkContainerNew): only then can its rarity change.</summary>
     public bool HasEnhancementSlots { get; init; }
 

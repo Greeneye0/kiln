@@ -376,7 +376,7 @@ public static unsafe partial class Combat
     /// <para>Threads: the handler runs synchronously on the thread that runs the game's hit conclusion (a worker of the
     /// server world's step), before the game applies the step's hits. Keep it short; it must not block or call
     /// tick-thread API (queue that work with <c>Context.Scheduler.Post</c>). A call over 0.2 ms is logged.</para>
-    /// <para>Not seen here: <see cref="Damage"/> and <see cref="Kill"/> hits (Kiln's own, true damage), falls,
+    /// <para>Not seen here: <see cref="Damage(EntityId, int, EntityId, DamageOptions)"/> and <see cref="Kill"/> hits (Kiln's own, true damage), falls,
     /// drowning and regeneration (no hit), and calls the game stops before computing (player against player off).
     /// <see cref="EntityHurtEvent"/> comes after, with the amount this handler set; a hurt handler that cancels the hit
     /// then still has the last word.</para>

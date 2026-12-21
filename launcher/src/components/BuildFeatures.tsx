@@ -28,7 +28,7 @@ export function BuildFeatures({ view, compact = false }: { view: PartialMode; co
 }
 
 /** What the panel says under its head: safe idle, the off list (or why there is none), the features this version of
- *  Kiln does not build (Kiln 1.0, collapsed and apart from holds), the other side's features. */
+ *  Kiln does not build (0.2.0-dev.33.22, collapsed and apart from holds), the other side's features. */
 function BuildFeaturesBody({ view, open = false }: { view: PartialMode; open?: boolean }) {
   const t = useT();
   const count = view.off?.length;

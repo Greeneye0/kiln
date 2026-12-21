@@ -1,5 +1,29 @@
 # Ui (Kiln.Ui): part 3 of 4
 
+## ToolInputEnd `0.2.44` — Why a tool input session ended (`ToolInputSession.Ended`).
+enum: None, Closed, GameMenu, Death, World, Unloaded
+
+## ToolInputOptions `0.2.44` — What `ToolInput.Begin` holds back from the game and hands to the mod.
+- `Chords { get; init; } -> IReadOnlyCollection<KeyChord>` — Presses taken only with exactly these modifiers (Ctrl+Z, Shift+R); the same key with other modifiers goes on to the...
+- `DisplayName { get; init; } -> string?` — A name for kiln.log and the refusals of other sessions; null or empty: the mod's id.
+- `HoldActions { get; init; } -> IReadOnlyCollection<GameAction>` — The game's own actions held released at every input sample, whatever the player bound them to (capability...
+- `Hotbar { get; init; } -> bool` — The game's action bar (hotbar) keeps its slot, whatever the player bound to change it: the wheel, the slot keys, a...
+- `Keys { get; init; } -> IReadOnlyCollection<uint>` — Keyboard keys taken with any modifiers, as `KeyPress.Code` gives them (the Keys page's codes: letters and digits are...
+- `OnEnd { get; init; } -> Action<ToolInputEnd>?` — Once, when the session ends, with the reason, on the thread that ended it (as the mod; not for...
+- `OnKey { get; init; } -> Action<KeyPress>?` — A taken key or button: its press, repeats and release (`KeyPress.Owned` for the repeats and the release...
+- `OnWheel { get; init; } -> Action<ToolInputWheel>?` — A taken notch of the wheel.
+- `Pointer { get; init; } -> bool` — The left and right mouse buttons over the game's view go to `ToolInputOptions.OnKey` (press, release, with...
+- `Wheel { get; init; } -> bool` — The wheel's notches go to `ToolInputOptions.OnWheel` (with the modifiers held), not to the game.
+
+## ToolInputSession `0.2.44` — A tool input session (`ToolInput.Begin`).
+- `Active { get; } -> bool` — It began and has not ended.
+- `DisplayName { get; } -> string` — Its name: `ToolInputOptions.DisplayName`, else the mod's id.
+- `Dispose() -> void` — Ends the session (`ToolInputEnd.Closed`); nothing after it.
+- `Ended { get; } -> ToolInputEnd` — Why it ended; `ToolInputEnd.None` while active or when it never began.
+- `IsDown(uint code) -> bool` — A key or button the session took (`ToolInputOptions.Keys`, `ToolInputOptions.Chords`, `ToolInputOptions.Pointer`) is...
+- `Ok { get; } -> bool` — The session began.
+- `Reason { get; } -> string?` — Why it did not begin; null when `ToolInputSession.Ok`.
+
 ## ToolInputWheel `0.2.44` — One notch of the mouse wheel a session took (`ToolInputOptions.Wheel`).
 - `ToolInputWheel()`
 - `ToolInputWheel(int Delta, bool Horizontal, KeyMods Mods)`
@@ -84,13 +108,15 @@ enum: End, AfterStats
 - `static PicksAvailable { get; } -> bool` — Whether `AmmoList.Picked` works on this game build (capability `ui.ammo.pick`).
 - `static Provide(AmmoListKind kinds, Func<AmmoListContext, IReadOnlyList<AmmoListRow>> rows, AmmoListOptions? options = null) -> AmmoListProvider` — Adds rows to the lists in `kinds` (or puts them in place of the game's rows, `AmmoListOptions.Mode`) until the...
 
-## Ui.Crafting — The game's crafting menus: `Ui.Crafting.Current`, `AddPanel`, `AddTab`, `AddSubcategory`.
+## Ui.Crafting — The game's crafting menus: `Ui.Crafting.Current`, `AddPanel`, `AddTab`, `AddSubcategory`, `AddSubcategoryTo`, `Tabs`.
 - `static AddPanel(UiText title, Action<UiDraw, CraftingScreen> draw, CraftingPanelOptions? options = null) -> IDisposable` — A panel drawn next to every open crafting menu (or those `CraftingPanelOptions.When` picks), with the menu's...
-- `static AddSubcategory(uint workshop, int tab, UiText label, IEnumerable<uint> recipes) -> CraftingMenuAddition?` — A new subcategory with its own label at the end of tab `tab` (index, -1 = the last) of `workshop`'s crafting menu.
+- `static AddSubcategory(uint workshop, int tab, UiText label, IEnumerable<uint> recipes) -> CraftingMenuAddition?` — A new subcategory with its own label at the end of tab `tab` of `workshop`'s crafting menu.
+- `static AddSubcategoryTo(CraftingMenuAddition tab, UiText label, IEnumerable<uint> recipes) -> CraftingMenuAddition?` `0.2.71` — A new subcategory (a heading with its own list) at the end of `tab`, a tab a mod added with `Crafting.AddTab`...
 - `static AddTab(uint workshop, UiText label, IEnumerable<uint> recipes, int iconFromTab = -1) -> CraftingMenuAddition?` — A new tab in the crafting menu of `workshop` (keen::WorkshopId; 0 = the player's own crafting), with one subcategory...
 - `static Current { get; } -> CraftingScreen?` — The crafting menu open now (station or own, workshop, selected recipe), or null.
 - `static Describe(uint workshop = 0) -> string` — The menu configuration and Kiln's additions as JSON (0 = every workshop).
 - `static MenuAvailable { get; } -> bool` — The menu extension works on this build (kiln.craftmenu: the client's kiln.content).
+- `static Tabs(uint workshop, string? language = null) -> IReadOnlyList<CraftingMenuTab>` `0.2.71` — The tabs of `workshop`'s crafting menu (0: the player's own crafting) as the menu shows them once it rebuilds its...
 
 ## Ui.DamageNumbers `0.2.51` — Intercept, recolour, reword or hide the game client's floating damage numbers, or read live floating numbers each frame (screen position, age, metadata).
 - `static Available { get; } -> bool` — True when this client build supports intercepting and reading floating damage numbers.
@@ -122,6 +148,7 @@ enum: End, AfterStats
 - `static Available { get; } -> bool` — Marks can show here (capability `ui.game_compass`): a game client whose compass Kiln found, with kiln-core's...
 - `const Capability = "ui.game_compass" -> string` — The capability row: `ui.game_compass`.
 - `static Clear() -> void` — Takes all of your mod's marks away (unloading the mod does too).
+- `static Get(string id) -> GameCompassMark?` `0.2.71` — Your mod's mark `id` as `GameCompass.Set` kept it, or null when there is none (never set, refused, removed, or your...
 - `static Remove(string id) -> bool` — Takes your mod's mark `id` away; false when there was none.
 - `static Set(string id, GameCompassMark mark) -> GameHudResult` — Adds or replaces your mod's mark `id`.
 - `static TryPlace(RenderFrameEvent frame, WorldPosition position, out GameCompassPlace place) -> bool` — Where `position` sits on the game's compass in `frame`, to draw a mark of your own there: false while marks cannot...
@@ -131,6 +158,7 @@ enum: End, AfterStats
 - `static Available { get; } -> bool` — Entries can show here (capability `ui.game_hints`): a game client whose hint bar Kiln found, with kiln-core's...
 - `const Capability = "ui.game_hints" -> string` — The capability row: `ui.game_hints`.
 - `static Clear() -> void` — Takes all of your mod's entries away (unloading the mod does too).
+- `static Get(string id) -> GameHint?` `0.2.71` — Your mod's entry `id` as `GameHints.Set` kept it, or null when there is none (never set, refused, removed, or your...
 - `const MaxShown = 8 -> int` — Entries shown in one bar at most (every mod together).
 - `static Remove(string id) -> bool` — Takes your mod's entry `id` away; false when there was none.
 - `static Set(string id, GameHint hint) -> GameHudResult` — Adds or replaces your mod's entry `id`.
@@ -151,6 +179,7 @@ enum: End, AfterStats
 - `static CapabilityOf(HudScreen screen) -> string` — The capability row of `screen`: `ui.screen_rows.FlameAltar` for `HudScreen.FlameAltar`.
 - `const CapabilityPrefix = "ui.screen_rows." -> string` — The start of every screen's capability row: `ui.screen_rows.`, then the screen's name.
 - `static Clear() -> void` — Takes all of your mod's rows away (unloading the mod does too).
+- `static Get(string id) -> GameScreenRow?` `0.2.71` — Your mod's row `id` as `GameScreenRows.Set` kept it, or null when there is none (never set, refused, removed, or...
 - `static IsAvailable(HudScreen screen) -> bool` — Rows can show on `screen` (`GameScreenRows.Support`).
 - `const MaxRows = 8 -> int` — Rows of one kind on one screen at most, for your mod (a screen shows this many of a kind, every mod together).
 - `const MaxTextBytes = 128 -> int` — UTF-8 bytes of a label, value, next value or tooltip at most.
@@ -169,6 +198,7 @@ enum: End, AfterStats
 - `static Hovered { get; } -> VisibleSlot?` — The slot under the cursor in the game's latest UI frame (null: none, or not known).
 - `static Mark(EntityId item, SlotMark mark) -> void` — Marks the item's slot wherever the game draws it (backpack, chest, hotbar) until `Inventory.Unmark` or your mod unloads.
 - `const MarkCapability = "ui.slots.inspect" -> string` — The capability row of marks and `Inventory.Hovered` (the slot inspection).
+- `static MarkOf(EntityId item) -> SlotMark?` `0.2.71` — Your mod's mark on the item (`Inventory.Mark`), or null when your mod has none on it (never marked...
 - `static MarkWhen(Func<VisibleSlot, SlotMark?> rule) -> IDisposable` — A rule asked for each slot the game drew, every overlay frame (render thread: keep it a lookup). null = no mark.
 - `static OnClick(SlotClickOptions options, Action<SlotClick> handler) -> IDisposable` — Calls `handler` (on the client's main thread, after the next UI frame) for each click matching `options` on a slot...
 - `const PanelCapability = "ui.inventory.panels" -> string` — The capability row of `Inventory.AddPanel` (where the slots are drawn, the chest's entity).
@@ -183,7 +213,7 @@ enum: End, AfterStats
 - `static Add(MenuLocation where, UiText text, Action onClick, int order = 0) -> MenuEntry?` — Adds an entry to the main menu or the pause menu.
 - `static AddToBoth(UiText text, Action onClick, int order = 0) -> (MenuEntry? Main, MenuEntry? Pause)` — Adds the same entry to the main menu and the pause menu.
 - `static Available { get; } -> bool` — The game-menu entries work on this build (features ui.main_menu / ui.system_menu).
-- `static KilnEntryVisible { set; }` — Kiln's own "Mods" entry (both menus; opens the Kiln menu).
+- `static KilnEntryVisible { get; set; } -> bool` — Kiln's own "Mods" entry (both menus; opens the Kiln menu).
 
 ## Ui.PlayerBars `0.2.56` — The local player's own HUD bars: each bar's rectangle as the game laid it out this frame (canvas units and window pixels), whether the game drew it, its value and...
 - `static Available { get; } -> bool` — True on a game client whose bar hooks resolved and installed (`PlayerBars.Capability`).

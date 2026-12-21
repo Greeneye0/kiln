@@ -9,10 +9,10 @@ installed fall-damage interception, and maintains those fields before simulation
 the exact fall record armed for the current world and step before settling a positive fall percentage. The guard leaves
 Gravity, MovementCollider configuration and ordinary hit processing alone.
 
-The private table is separate from mortal attachment admission. Admission still requires qualified placement and a
-bounded recovery route. A fault in the world, record or session check does not authorize an operation on a replacement
+Since 0.2.0-dev.33.21 players can ride by default. [Admission and recovery](rider-recovery.md) require
+the private fall service and a guarded move provider. A fault in the world, record or session check does not authorize an operation on a replacement
 body. The server world requires exact qualification through `sigdb/symbols/server.d/rider-fall.json`
-(dedicated 27054986 and 27235125) or the client build record (hosted 27234833). Hosted prediction and visible
+(dedicated 27054986, 27235125 and 27410843) or the client build record (hosted 27234833 and 27410447). Hosted prediction and visible
 behavior remain open.
 
 Build and run `rider_fall_test.cpp` for the session, generation, step and release checks. The explicit

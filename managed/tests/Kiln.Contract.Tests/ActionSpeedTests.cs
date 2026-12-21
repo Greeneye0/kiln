@@ -143,17 +143,23 @@ public sealed unsafe class ActionSpeedStateTests : FakeTableTest
     [Fact]
     public void A_mod_s_default_applies_to_every_player_and_its_own_value_overrides_it()
     {
+        Assert.Equal(1.0, ActionSpeed.GetDefault(ActionKind.Melee));
         ActionSpeed.SetDefault(ActionKind.Melee, 2.0);
+        Assert.Equal(2.0, ActionSpeed.GetDefault(ActionKind.Melee));  // the default reads back (33.23)
+        Assert.Equal(1.0, ActionSpeed.GetDefault(ActionKind.Bow));
+        Assert.Equal(1.0, ActionSpeed.GetDefault((ActionKind)7));
         Assert.Equal(2.0, ActionSpeed.Get(P1, ActionKind.Melee));
         Assert.Equal(2.0, ActionSpeed.Get(new EntityId(900), ActionKind.Melee));  // a later join too
         Assert.Equal(1.0, ActionSpeed.Get(P1, ActionKind.Bow));
         ActionSpeed.Set(P1, ActionKind.Melee, 3.0);
         Assert.Equal(3.0, ActionSpeed.Get(P1, ActionKind.Melee));
+        Assert.Equal(2.0, ActionSpeed.GetDefault(ActionKind.Melee));  // a player's own value is not the default
         Assert.Equal(2.0, ActionSpeed.Get(P2, ActionKind.Melee));
         ActionSpeed.Clear(P1, ActionKind.Melee);
         Assert.Equal(2.0, ActionSpeed.Get(P1, ActionKind.Melee));  // the mod's default again
         ActionSpeed.ClearDefault(ActionKind.Melee);
         Assert.Equal(1.0, ActionSpeed.Get(P1, ActionKind.Melee));
+        Assert.Equal(1.0, ActionSpeed.GetDefault(ActionKind.Melee));
         // the native table got each effective view, and the last one is the identity again
         var last = Pushed[^1];
         Assert.Equal([1f, 1f, 1f], last.Defaults);
@@ -781,6 +787,9 @@ public sealed unsafe class ActionSpeedClassTests : FakeTableTest
         As(_other);
         ActionSpeed.SetCategoryDefault(Great, 1.2);
         Assert.Equal(1.32, ActionSpeed.GetCategory(P2, Great), 6);   // 1.1 x 1.2
+        Assert.Equal(1.32, ActionSpeed.GetCategoryDefault(Great), 6);  // the default reads back without P1's own (33.23)
+        Assert.Equal(1.0, ActionSpeed.GetCategoryDefault(OneHand));
+        Assert.Equal(1.0, ActionSpeed.GetCategoryDefault(default));
         Assert.Equal(1.8, ActionSpeed.GetCategory(P1, Great), 6);    // 1.5 (the writer's own for P1) x 1.2
         var rows = ClassPushes[^1];
         Assert.Contains((0u, (byte)11, (float)1.32), rows);

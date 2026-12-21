@@ -532,6 +532,8 @@ struct ExpandOutcome {
 struct DestroyOutcome {
     size_t released_pools = 0;
     uint64_t released_bytes = 0;
+    uint64_t primary_bytes = 0;    // the heap's stock size
+    uint64_t peak_used_bytes = 0;  // the most it ever held (the game's own AllocatorStats peak, its Fallback heap not in it)
     StoreSide side = StoreSide::Unknown;
     StoreKind kind = StoreKind::Solid;
 };
@@ -767,6 +769,7 @@ inline DestroyOutcome dynamic_destroy_impl(InstanceSlot& st, void* self, const O
     st.close_and_drain(ops.yield_thread);
     out.side = st.side.load(std::memory_order_acquire);
     out.kind = st.kind;
+    out.primary_bytes = st.primary_size;
 
     ExtraPoolNode* to_free = nullptr;
     {
@@ -775,6 +778,8 @@ inline DestroyOutcome dynamic_destroy_impl(InstanceSlot& st, void* self, const O
         auto* spinlock_word = reinterpret_cast<uint32_t*>(base + off.tlsf_spinlock);
         acquire_tlsf_spinlock(spinlock_word, ops.yield_thread);
 
+        std::memcpy(&out.peak_used_bytes,
+                    base + off.tlsf_stats_used + offsetof(AllocatorStatsSnapshot, peak_used_bytes), sizeof(uint64_t));
         to_free = st.extra_pools_head;
         st.extra_pools_head = nullptr;
         out.released_pools = st.extra_pools_len;

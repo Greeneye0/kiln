@@ -972,7 +972,9 @@ public sealed class GemDamageAttributionTests : IDisposable
         Assert.False(sentToServer[1].Subscribed);
 
         // EnableClientDamageAttribution sends interest=true without requiring GemDamageEvent subscriber.
+        Assert.False(Gems.ClientDamageAttributionEnabled);  // 33.23: the switch reads back (a subscription is not the switch)
         Gems.EnableClientDamageAttribution();
+        Assert.True(Gems.ClientDamageAttributionEnabled);
         Assert.Equal(3, sentToServer.Count);
         Assert.True(sentToServer[2].Subscribed);
 

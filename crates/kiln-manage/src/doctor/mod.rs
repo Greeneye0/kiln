@@ -36,6 +36,7 @@ pub mod admin;
 pub mod compat;
 pub mod depot;
 mod libraries;
+pub mod missing_content;
 pub mod quick;
 pub mod server;
 mod mixed;
@@ -102,6 +103,8 @@ pub enum Check {
     RuntimeInLibrary,
     /// Dynamic Solid VoxelStore expansion or worlds exceeding vanilla's building-memory envelope (0.2.0-dev.33.10+).
     VoxelStore,
+    /// A world that was loaded without things from mods it was saved with (0.2.0-dev.33.23).
+    MissingContent,
     /// Windows compatibility layers (RUNASADMIN, RUNASHIGHEST, ELEVATECREATEPROCESS, older OS modes) in HKCU/HKLM (0.2.0-dev.33.17).
     CompatLayers,
 }
@@ -196,7 +199,7 @@ pub struct Fix {
 pub struct DoctorFinding {
     /// Stable IDs include `game-data-not-steam`, `outside-loader-<engine>`, `chain-missing`, `kiln-files`, `greeneye-support`, `unlisted-mods`,
     /// `kiln-update-needed`, `steam-prefers-system32`, `incomplete-emf-mods`, `startup-loader-ual`, `mixed-components`,
-    /// `mod-cook`, `runtime-in-library`, `voxel-store-capped`, `voxel-store-over-vanilla`, `community-libraries`, `community-libraries-dedicated` and `community-libraries-fixture`.
+    /// `mod-cook`, `runtime-in-library`, `voxel-store-capped`, `voxel-store-over-vanilla`, `missing-content`, `community-libraries`, `community-libraries-dedicated` and `community-libraries-fixture`.
     pub id: String,
     pub check: Check,
     pub level: Level,
@@ -425,6 +428,7 @@ pub fn scan_with_compat(input: &ScanInput<'_>, compat: Option<&CompatRegistries<
     }
     findings.extend(compat::check(install, compat, &mut skipped));
     findings.extend(voxel_store::check(input, &mut skipped));
+    findings.extend(missing_content::check(game));
     let history = read_history(game);
     let history_problem = history.as_ref().err().map(|_| "Kiln Doctor could not read its repair history. It will leave your files alone.".to_string());
     skipped.extend(history_problem.clone());
@@ -2683,6 +2687,7 @@ pub fn report_finding(scan: &Scan) -> Option<crate::report::Finding> {
                 Check::MixedComponents => "review mixed loader components",
                 Check::RuntimeInLibrary => "clean up runtime DLLs in Library",
                 Check::VoxelStore => "check building memory",
+                Check::MissingContent => "restore a world's copy",
                 Check::CompatLayers => "clear Windows compatibility settings",
             };
             format!("{label} ({})", f.id)

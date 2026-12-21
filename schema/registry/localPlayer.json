@@ -164,7 +164,7 @@
       "state": "proven"
     },
     "input": {
-      "doc": "Plays one step of game input for the calling mod through Kiln's own input path (kiln.client.game_input plays, as Kiln.Client's GameInputPlayer Press, Hold, Release and SelectSlot): the game sees it as a key of the local player. The game decides the step at a later sample (a hold: at its release), then it is applied with the samples Kiln wrote, or refused with the reason GameInputResult gives. Old calls (GameInput repeats, holds and players) are recorded here with their mod.",
+      "doc": "Plays one step of game input for the calling mod through Kiln's own input path (kiln.client.game_input plays, as Kiln.Client's GameInputPlayer Press, Hold, Release, SelectSlot and SelectAmmo): the game sees it as a key of the local player. The game decides the step at a later sample (a hold: at its release), then it is applied with the samples Kiln wrote, or refused with the reason GameInputResult gives. Old calls (GameInput repeats, holds and players) are recorded here with their mod.",
       "csBuilder": "PlayInput",
       "arguments": {
         "step": {
@@ -173,9 +173,10 @@
             "press",
             "hold",
             "release",
-            "select"
+            "select",
+            "selectAmmo"
           ],
-          "doc": "What to play: press (the action down for samples samples, then up), hold (down until a release of it), release (ends the calling mod's hold of the action), select (the action bar's selection input for one sample). Needed: a request without it is refused (gate:range).",
+          "doc": "What to play: press (the action down for samples samples, then up), hold (down until a release of it), release (ends the calling mod's hold of the action), select (the action bar's selection input for one sample), selectAmmo (the ammunition's selection input for one sample: the spell of the staff in hand, the arrow of a bow, the bait of a fishing rod, the material of a building item). Needed: a request without it is refused (gate:range).",
           "required": false,
           "csRequired": true
         },
@@ -192,7 +193,7 @@
             "sprint",
             "special"
           ],
-          "doc": "The action (GameAction) of a press, hold or release; needed for those, left out for select.",
+          "doc": "The action (GameAction) of a press, hold or release; needed for those, left out for select and selectAmmo. secondaryAttack is the aim: with keyboard and mouse and a bow, a staff or a wand in hand it is the input block has too, else the game's other aim input.",
           "required": false
         },
         "samples": {
@@ -220,12 +221,12 @@
           "type": "int",
           "min": -128,
           "max": 127,
-          "doc": "Select: the action bar slot (0 = the first, up to 127), or with relative a step (+1 the next slot, -1 the previous; not 0). Needed for select (row client.actionbar_hold).",
+          "doc": "Select: the action bar slot (0 = the first, up to 127; row client.actionbar_hold). SelectAmmo: the place in the list the game shows for the item in hand (0 = the first, up to 127); applied says the input was sent, the game ignores a place past the list's end. With relative a step (+1 the next, -1 the previous; not 0). Needed for both.",
           "required": false
         },
         "relative": {
           "type": "bool",
-          "doc": "Select: slot is a step from the selected slot, not a slot.",
+          "doc": "Select and selectAmmo: slot is a step from the selected one, not a slot or a place. The game takes a relative step of a spell or an arrow only while the weapon is raised (hold secondaryAttack first).",
           "required": false
         },
         "whileUnfocused": {

@@ -69,6 +69,38 @@
     {"name": "summon", "types": ["ecs.EntityId"], "dir": "in", "optional": true, "doc": "op 1: the spawned summon (none: the spawn failed)"},
     {"name": "rule", "types": ["uint32"], "dir": "in", "doc": "FNV-1a-32 of the rule's group, \"<mod>:<block>\""}
    ]
+  },
+  {
+   "name": "kiln.ZoneLine",
+   "hash": "0xa7da3907",
+   "argc": 5,
+   "returns": "op 0 level, 3 copy: 1 when written; op 1 ground: 1 asked, 0 refused (the line stays level); op 2 ready: 1 once every stretch has its ground or stopped waiting; op 4 hit: 1 on the line; op 5 end: 1",
+   "suspends": false,
+   "sync": true,
+   "doc": "Since 0.2.0-dev.33.23. A ZoneBlock's level facing (facing: level) and a line that follows the ground (followsGround): the program asks for the ground under the line's stretches where it is put, kiln.abilities casts Queries.GroundBelow under each on the tick thread between steps (at most 16 rays a step for every line), and the program reads where each VFX copy goes and whether one stands on the line. Registered by the core (owner 0); typed.",
+   "args": [
+    {"name": "op", "types": ["uint32"], "dir": "in", "doc": "0 level, 1 ground, 2 ready, 3 copy, 4 hit, 5 end"},
+    {"name": "n", "types": ["uint32"], "dir": "in", "optional": true, "doc": "op 1: the line's stretches, 1..16 (+0x100 across its heading, centred); op 3: a stretch's index"},
+    {"name": "place", "types": ["WorldTransform"], "dir": "inout", "optional": true, "doc": "op 0: turned to its heading alone; op 1: where the line is put (its start, or its middle across)"},
+    {"name": "v", "types": ["float3"], "dir": "inout", "optional": true, "doc": "op 1: (length, half width, reach) in metres; op 3 out: the world offset to the ground under the stretch; op 4: where one stands"},
+    {"name": "seconds", "types": ["float32"], "dir": "in", "optional": true, "doc": "op 1: how long the zone lasts"}
+   ]
+  },
+  {
+   "name": "kiln.MaxHealthShare",
+   "hash": "0x5abbb6ec",
+   "argc": 5,
+   "returns": "1 (always; pop it)",
+   "suspends": false,
+   "sync": true,
+   "doc": "Since 0.2.0-dev.33.23. A block effect's share of the target's maximum health (DamageBlock.maxHealthShare, Kiln.Blocks MaxHealthShares): copies the effect's damage setup into hit and adds the share of maxHealth per kind, bounded by the cap, with an elite's or a boss's own share or cap (the target's rank from its template: the game's Boss component, CreatureRanks.IsElite; not known: the smallest part). The program deals hit with applyDamage right after. Registered by the core (owner 0); typed.",
+   "args": [
+    {"name": "hit", "types": ["impact.DamageSetup"], "dir": "out", "doc": "the damage the hit deals: the effect's, plus the share"},
+    {"name": "damage", "types": ["impact.DamageSetup"], "dir": "in", "doc": "the effect's own damage setup"},
+    {"name": "target", "types": ["ecs.EntityId"], "dir": "in", "doc": "the target (its rank picks the elite's or the boss's part)"},
+    {"name": "maxHealth", "types": ["sint32"], "dir": "in", "doc": "the target's Health_Max (fetchOptionalAttribute; 0: none, nothing is added)"},
+    {"name": "spec", "types": ["uint32"], "dir": "in", "doc": "the share's id, which Kiln.Blocks gave when it compiled the effect"}
+   ]
   }
  ]
 }

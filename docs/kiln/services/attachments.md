@@ -33,10 +33,17 @@ An accepted `Attach` returns a handle immediately. Wait for `AttachmentHandle.Cu
 
 Watches can veto a planned end or attach. On reparenting they see `BeforeEnd` followed by `BeforeAttach`, and Kiln revalidates the proposal after those calls. A refused replacement leaves the current relation in place. The old relation's `FinalEnd` precedes the new handle's `Attached` notice. Actor death, despawn, disconnection, mod unload, and server-world change can force teardown. Final notices are delivered on the server tick. Teardown checks the exact child before removing the owned engine component.
 
-Player children use Kiln's core rider safety and recovery provider for all attachment calls. Without qualified protection and recovery, they return `GuardUnavailable`. A player relation can defer a requested end while recovery prepares a destination. The generic reparent operation currently applies to prop and creature children.
+Since 0.2.0-dev.33.21 a player can be the child of a root or point attachment. Kiln checks the exact
+in-game record and provides fall protection and recovery even for direct attachment calls. A server
+owner can disable player carry with `"riding": {"playerCarry": false}` in `kiln/kiln.json` and a restart.
+An unqualified rider gets `GuardUnavailable`. Check `Capabilities.Why("attachments.player")` for
+server-wide availability. A voluntary end needs no landing spot. A forced end can set the rider down
+nearby. See [getting off a ground mount](ride-seats.md#getting-off-a-ground-mount).
+
+The generic reparent operation currently applies to prop and creature children.
 
 ## Server animation slots
 
 Check `Capabilities.Is("attachments.slot")` before using `AttachmentTarget.Point(slot)`. Pass the [server slot number](../modding/controlled-creatures.md#attach-a-cosmetic-prop-to-a-joint) for a slot initialized on the live parent and set `InheritScale: false`. The child stays at unit scale. The offset is in metres in the animated joint frame. For a named body point, match its cooked graph and skeleton to the live parent and use the point's `OffsetMetres(parentScale)` conversion once. A numeric slot follows that slot on the parent. An unavailable slot refuses the request, and losing the slot after activation ends the relation.
 
-Point attachments accept creatures and props. Player children require an exact synthetic rider session in a marked disposable lab and a live recovery guard. Joined and hosted players remain on foot. Switching between root and point requires ending the current relation before attaching the new one. A same-kind reparent uses one checked engine write. The server exposes the current confirmed relation and its revision through a read-only native service. Client prediction, render positioning, camera and prompt behavior require separate qualification.
+Point attachments accept creatures, props and admitted player riders (the same admission, protection and recovery as a root). Live rider prediction and rendering at a point are not yet checked in a game client. Switching between root and point requires ending the current relation before attaching the new one. A same-kind reparent uses one checked engine write. The server exposes the current confirmed relation and its revision through a read-only native service. Client prediction, render positioning, camera and prompt behavior require separate qualification.

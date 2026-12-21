@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.assets: Kiln's content container as a real file, so the game's Windows 11 I/O ring reads mod blobs itself
-// (assets.disk_container; kiln.json "assets": {"ioRing": "disk"}; docs/kiln/services/windows-content-and-controller.md).
+// (assets.disk_container; kiln.json "assets": {"ioRing": "auto"} (the default since 0.2.0-dev.33.20) or "disk";
+// docs/kiln/services/windows-content-and-controller.md).
 // Portable C++20 without Windows calls: the store (store.cpp) publishes through this, the Windows file is
 // container_disk_win.cpp, the host tests (tests/test_container_disk.cpp) use a fake file and a real temporary one.
 //

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.content registry: the fog registry's render back-end (Kiln 1.0, live fog).
+// kiln.content registry: the fog registry's render back-end (live fog).
 //
 // game:fog's GameStart edits stay the boot back-end's: they are written into the game's fog resource before the renderer
 // first copies it (regmap/common/fog.json, unchanged). This file is the second, stage-specific route: a WorldLoad edit or a

@@ -115,6 +115,7 @@ Cast on a key, a chat command, an item, or from code. It pays its costs, keeps i
 | `playersOnly` | boolean |  | Keys and commands for players only (default). |
 | `range` | number |  | Metres, for aim (default 20). |
 | `specialCost` | integer |  | Special-ability charge. min 0 |
+| `texts` | [texts](#texts) |  | Its name and description per language (fr, de, pt-BR, ...): the Keys page, its cooldown and a refused cast in each player's game language, the server's replies to a cast in the caster's; a language without a text shows name and description (English). A description in a language needs description too. Since 0.2.0-dev.33.23. |
 | `was` | [name](#name) |  |  |
 
 ## action
@@ -792,12 +793,16 @@ Damage per kind. On a spell the first one is its main hit: the tooltip's number,
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `blunt` | number |  | min 0 |
+| `boss` | [maxHealthPart](#maxhealthpart) |  | 0.2.0-dev.33.23+: share and/or cap for a boss (the game's Boss component on the creature); what it leaves out is elite's, then the ordinary one. |
 | `cut` | number |  | min 0 |
+| `elite` | [maxHealthPart](#maxhealthpart) |  | 0.2.0-dev.33.23+: share and/or cap for an elite creature (the game marks it in the creature's name, as statuses' stunImmune: elite); what it leaves out is the ordinary one. A boss without its own takes these too. |
 | `explosion` | integer |  | min 0 |
 | `fire` | number |  | min 0 |
 | `flat` | boolean |  | On a spell: exactly this number, with no share of the staff's power. |
 | `ice` | number |  | min 0 |
 | `lightning` | number |  | min 0 |
+| `maxHealthCap` | number |  | 0.2.0-dev.33.23+: the most the share part of one hit adds, all kinds together (before resistances). Default: no cap. min 0 |
+| `maxHealthShare` | [maxHealthShare](#maxhealthshare) |  | 0.2.0-dev.33.23+: also a share of the target's maximum health per kind (0.02 = 2%), read at every hit, so each tick of damage over time takes it from the current maximum. Added to this hit's own number of that kind: one typed hit through the target's resistances, the game's own damage number. Not on an item's damage. |
 | `metal` | integer |  | min 0 |
 | `pierce` | number |  | min 0 |
 | `poison` | number |  | min 0 |
@@ -910,6 +915,7 @@ What happens. Parts run in this order: chance decides, area, spawns, vfx, sound,
 | `onFail` | [effects](#effects) |  | Effects that run when this one could not happen: its teleport was refused or did not move the target, its sighted dig was blocked, or at: aim (or a teleport to the aim) found no aim. On the server a step or a few later, on the teleport's target (else the caster), same caster: [{ "on": "caster", "restores": { "mana": 20 } }] gives the cost back. With onFail an effect at the aim that finds none does not happen where it is (a dig or a teleport to the place at the aim never does); [] just refuses. Since 0.2.0-dev.32.37. |
 | `removes` | array of [statusRef](#statusref) |  | Statuses taken off the target: blocks by name, or the game's by their 0x id. |
 | `restores` | object |  | Given back to the target. Less than 0 takes it away. A target without that attribute gets nothing. |
+| `revives` | object |  | A downed player is revived, as when a friend has finished holding revive, with no hold (Players.Revive, a step or two later on the server): health is that share of their maximum. In an area or zone it reaches the downed ones in range (affects: friends for a friendly spell), who get the revive and nothing else; a living target gets the rest and no revive. Since 0.2.0-dev.33.23. |
 | `run` | string |  | A mod's [ImpactNative] method, "<modid>.<Name>", called first when the effect happens, with its parameters bound by name (self, target, attacker, caster, position, attackMod, damage); when it returns false the rest of the effect, then included, does not happen. Its parameters come from that mod's impact/natives.json (kiln lint KL340). max length 90 Pattern `^[a-z0-9][a-z0-9._-]*\.[A-Za-z0-9_]+$`. |
 | `screen` | [screenRef](#screenref) |  | A full-screen effect for the target, when it is a player, or for the players near the place. It needs seconds. |
 | `sound` | string |  | A sound at the target or the place: a cue of this mod (needs clients: mod), "other-mod:name", or a cue's GUID. min length 1 |
@@ -960,6 +966,7 @@ The spell's eternal twin, <name>-eternal: never used up, an item of its own (rol
 | `perks` | [perks](#perks) |  | Default: the starter's. |
 | `rarity` | [rarity](#rarity) |  | Default legendary, as the game's eternals; a lower one leaves rarity upgrades for players to make. |
 | `recipe` | object |  | Default: 20 of the spell at its recipe's station (none when the spell has no recipe). In needs and extra the spell's own block name is the spell's item. |
+| `texts` | [texts](#texts) |  | Its name and description per language (fr, de, pt-BR, ...), shown in each player's game language. A language without its own name shows name (English); with no description of its own, a language without its own description shows the spell's in that language. Since 0.2.0-dev.33.23. |
 
 ## eternalValue
 
@@ -1131,6 +1138,12 @@ The game's tracking of one of the mod's items or recipes. One of of and identity
 | `scope` | `"player"` \| `"world"` \| `"both"` |  | Whose knowledge. Default: both for an item, player for a recipe (always player). |
 | `trigger` | `"pickup"` \| `"craft"` | yes | pickup: an item found (the world's and each player's knowledge); craft: a recipe crafted once (each player's). |
 
+## languageKey
+
+A language a text is for: the game's language keys (fr, de, pt-BR, zh-CN, ...), their primary language (pt for pt-BR), or * for every language.
+
+Type: string
+
 ## level
 
 The tooltip's level; a made item has exactly this. min 1 max 55
@@ -1199,6 +1212,30 @@ Changes a game material in place: what it takes to dig it, its pictures, or both
 | `material` | string | yes | The game material: a GameMaterials name, Cell<id>, or the material's GUID. |
 | `strength` | [strengthRef](#strengthref) |  |  |
 | `surface` | [buildingSurfaceRef](#buildingsurfaceref) |  | New pictures: a layer written here replaces the game's, the rest stays. Asks nothing of other players. |
+
+## maxHealthPart
+
+The max-health share for elites or bosses.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `maxHealthCap` | number |  | min 0 |
+| `maxHealthShare` | [maxHealthShare](#maxhealthshare) |  |  |
+
+## maxHealthShare
+
+A share of the target's maximum health per damage kind: 0.02 is 2%.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `blunt` | number |  | min 0 |
+| `cut` | number |  | min 0 |
+| `fire` | number |  | min 0 |
+| `ice` | number |  | min 0 |
+| `lightning` | number |  | min 0 |
+| `pierce` | number |  | min 0 |
+| `poison` | number |  | min 0 |
+| `shroud` | number |  | min 0 |
 
 ## menu
 
@@ -1351,6 +1388,7 @@ An enhancement on an item, in its perks: it runs while the item is worn or in ha
 | `onHit` | [hits](#hits) |  | What every hit they land does to what was hit. |
 | `onHitTaken` | [hits](#hits) |  | What every hit they take does to whoever dealt it. |
 | `onKill` | [hits](#hits) |  | What a hit that kills does to what it killed. |
+| `texts` | [texts](#texts) |  | Its name and description per language (fr, de, pt-BR, ...), shown in its tooltip in each player's game language; a language without a text shows name and description (English). A description in a language needs description (or the stats it changes) too. Since 0.2.0-dev.33.23. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `value` | string |  | The number the tooltip shows in front of the name: "5%", "12", "2.5", "8s". Default: no number (since 0.2.0-dev.32.37 Kiln guesses none from modifies or a chance; kiln lint KL342). Pattern `^\s*-?[0-9]+(\.[0-9]+)?\s*(%\|s)?\s*$`. |
 | `was` | [name](#name) |  |  |
@@ -1972,6 +2010,7 @@ A sound of the mod's own: one or more clips (each play picks one), how loud and 
 | `perks` | [perks](#perks) |  | Enhancement slots, as a weapon's: the game spawns the unlocked ones while the spell is the equipped one. |
 | `rarity` | [rarity](#rarity) |  | Default: the starter's (a plain spell is common). Above common it needs that many perks (one more than the rank), as a weapon's. |
 | `recipe` | [recipe](#recipe) |  |  |
+| `texts` | [texts](#texts) |  | Its name and description per language (fr, de, pt-BR, ...), shown on its item in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. Since 0.2.0-dev.33.23. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `was` | [name](#name) |  |  |
 
@@ -2069,6 +2108,7 @@ A buff or debuff, shown in the game's buff bar. It lasts its seconds, or while a
 | `stunDiminish` | object |  | With controls: stun, diminishing returns: each stun within window seconds of a creature's earlier ones lasts factor times the one before. Since 0.2.0-dev.32.37. |
 | `stunImmune` | `"none"` \| `"boss"` \| `"elite"` |  | With controls: stun, who shrugs it off: bosses, or elites and bosses; the status ends as it starts on them. Since 0.2.0-dev.32.37. |
 | `tags` | array of [buffTag](#bufftag) |  | What kind of status it is (since 0.2.0-dev.32.37): what cleanses and Abilities.RemoveBuffsTagged take off. |
+| `texts` | [texts](#texts) |  | Its name and description per language (fr, de, pt-BR, ...), shown in the buff bar in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. Since 0.2.0-dev.33.23. |
 | `tickEvery` | number |  | Seconds between onTick (default 1). |
 | `tweak` | [tweak](#tweak) |  |  |
 | `vfx` | [vfx](#vfx) |  |  |

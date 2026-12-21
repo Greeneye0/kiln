@@ -405,6 +405,7 @@ internal static partial class Compiler
         var key = w.Was ?? name;
         var d = new Draft(ctx, low, key, name, cls.Starter!);
         var stats = w.Stats != null ? ctx.Part(w.Stats, "stats") : cls.Stats != null ? ctx.Part(cls.Stats, "class.stats") : new WeaponStats();
+        MaxHealthShares.Refuse(ctx, stats.Damage, "stats.damage");
         var power = stats.Power ?? (stats.Damage != null ? (int)Math.Round(stats.Damage.Total) : null);
         WeaponFields(d, cls, stats, w.Perks, w.Visual, w.Loot, w.Recipe, stats.Damage, power);
         // the starter's rows stay: the block's go into them by row id when content is ready (GearStats.cs)
@@ -439,6 +440,7 @@ internal static partial class Compiler
         var mod = ctx.Mod.Id;
         var d = new Draft(ctx, low, key, name, cls.Starter!);
         var stats = w.Stats != null ? ctx.Part(w.Stats, "stats") : cls.Stats != null ? ctx.Part(cls.Stats, "class.stats") : new WeaponStats();
+        MaxHealthShares.Refuse(ctx, stats.Damage, "stats.damage");
 
         // a wand's own attacks roll its overcharge on every hit, as the game's wand projectiles do (only when it has one: else their programs are as before)
         var overcharge = stats.Overcharge is > 0;
@@ -840,6 +842,7 @@ internal static partial class Compiler
             if (b.Ammo is { } am)
             {
                 if (am.Power is < 0) throw new BlockError(ctx.Block, "ammo.power", $"{am.Power} is less than 0");
+                MaxHealthShares.Refuse(ctx, am.Damage, "ammo.damage");
                 if (am.Damage != null) AddDamageFields(d.Fields, am.Damage, lvl);
                 if (am.Power is { } p)
                 {

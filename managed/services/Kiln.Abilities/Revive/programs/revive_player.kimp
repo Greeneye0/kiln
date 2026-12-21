@@ -1,0 +1,109 @@
+.kimp 1
+; Kiln's player revive (Players.Revive and the "revives" block effect, since 0.2.0-dev.33.23): the outcome of the game's
+; own revive, with no hold. The game's revive program (bde68244-f183-4001-a4d5-4831b3f66e57, run by a reviver holding
+; Interact on a downed friend) waits the reviver's revive time, then, if the target is still Dead: Health = HealthMax *
+; the reviver's Revive Healing (setAttribute), copies the reviver's shroud time, body heat and oxygen onto it, and sends
+; RevivedPlayerEvent(target, reviver). This program runs those same natives from that point, with the share Kiln was
+; given in place of the reviver's Revive Healing. The game's death program then clears the Dead state (Health >= 1).
+; Kiln.Abilities runs it with Abilities.RunProgram at the target: configs { "Target::value" = the downed player,
+; "Reviver::value" = the reviver or none (0), "Share::value" = the share of HealthMax (0 < share <= 1),
+; "CopyReviver::value" = true to copy the reviver's shroud time, body heat and oxygen (a reviver that is not the target) }.
+; It stands down (Revived 0) when the target is not Dead or already has Health >= 1: a respawn or another revive came
+; first. Kiln reads Done and Revived from the instance; it destroys the entity, or the program does after RVM steps.
+; Its GUID is fixed: Abilities.ReviveProgram. Assemble (no game files needed):
+;   python3 tools/impact/impact.py asm revive_player.kimp -o revive_player.bin
+program 6b696c6e-7265-7669-8000-000000000001
+stack 256
+streams none
+
+var $Target::value               ecs.EntityId                          ; configs: the downed player
+var $Reviver::value              ecs.EntityId                          ; configs: the reviver, or 0 (none)
+var $Share::value                float32 = 0.5                         ; configs: the share of HealthMax
+var $CopyReviver::value          bool                                  ; configs: copy the reviver's attributes
+var $Revived::value              bool                                  ; read by Kiln: 1 = revived
+var $Done::value                 bool                                  ; read by Kiln: 1 = the program decided
+var $Health::value               sint32
+var $HealthMax::value            sint32
+var $Multiply::result            sint32
+var $Copy::value                 sint32
+var $Multiply::op                impact_nodes.ValuesMathOperator = Mul
+var $IsDead::state               actor.StateFlag = Dead
+var $Health::attributeRef        AttributeReference = 61f22138-a061-4b3f-a15e-35953e731112   ; Health
+var $HealthMax::attributeRef     AttributeReference = 99d04119-2cee-41c0-b886-c1d69c48963d   ; Health max
+var $FogResistance::attributeRef AttributeReference = 50749714-f3d5-47ea-aa42-c94e8c63af90   ; shroud time
+var $BodyHeat::attributeRef      AttributeReference = 13197077-3e8c-4216-a16a-d09649a2fe0b   ; body heat
+var $Oxygen::attributeRef        AttributeReference = ca75e932-51df-4789-99e7-f1d31bc5ceaf   ; oxygen
+
+code:
+        ecall isInState($IsDead::state, $Target::value)
+        brf done                 ; not Dead: nothing to revive
+        ecall fetchAttribute($Health::value, $Health::attributeRef, $Target::value)
+        pop
+        gload $Health::value     ; Health >= 1 while still Dead: a respawn or another revive came first
+        iconst1
+        ilt
+        brf done
+        ecall fetchAttribute($HealthMax::value, $HealthMax::attributeRef, $Target::value)
+        pop
+        ecall mul($Multiply::result, $Multiply::op, $HealthMax::value, $Share::value)
+        pop
+        gload $Multiply::result  ; at least 1 health: the dead state must clear
+        iconst1
+        ilt
+        brf set
+        iconst1
+        gstore $Multiply::result
+set:    ecall setAttribute($Health::attributeRef, $Target::value, $Multiply::result)
+        pop
+        gload $CopyReviver::value
+        brf event
+        ecall fetchAttribute($Copy::value, $FogResistance::attributeRef, $Reviver::value)
+        pop
+        ecall setAttribute($FogResistance::attributeRef, $Target::value, $Copy::value)
+        pop
+        ecall fetchAttribute($Copy::value, $BodyHeat::attributeRef, $Reviver::value)
+        pop
+        ecall setAttribute($BodyHeat::attributeRef, $Target::value, $Copy::value)
+        pop
+        ecall fetchAttribute($Copy::value, $Oxygen::attributeRef, $Reviver::value)
+        pop
+        ecall setAttribute($Oxygen::attributeRef, $Target::value, $Copy::value)
+        pop
+event:  ecall SendRevivedPlayerEvent($Target::value, $Reviver::value)
+        pop
+        iconst1
+        gstore $Revived::value
+done:   iconst1
+        gstore $Done::value
+        rvm                      ; 30 steps for Kiln to read the answer and destroy the entity
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        rvm
+        dself                    ; nobody came: the program ends itself
+        halt

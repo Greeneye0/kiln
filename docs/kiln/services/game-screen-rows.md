@@ -168,3 +168,9 @@ Not yet seen in a running game. Read from the game's code (`ui/EntityAltarUi`) o
 - the one-frame delay when a screen opens.
 
 Since 0.2.0-dev.32.15.
+
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `Ui.GameScreenRows.Set(id, row)` / `Remove` / `Clear` → `Ui.GameScreenRows.Get(id)` (new): the calling mod's own row, or null.

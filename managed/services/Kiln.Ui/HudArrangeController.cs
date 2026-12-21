@@ -53,7 +53,7 @@ internal sealed class HudArrangeController(IHudLease lease)
     /// <summary>How many entries differ.</summary>
     public int ChangedCount => Draft.Changed(_entries) + (lease is HudBarsArrange bars ? bars.ExtraChangedCount(Draft, _entries) : 0);
 
-    /// <summary>The selected entry is laid out inside another (buffs, shroud): moving the outer part carries it. For a hint.</summary>
+    /// <summary>The selected entry is laid out inside another (buffs, shroud, oxygen): moving the outer part carries it. For a hint.</summary>
     public bool SelectedIsInner => SelectedEntry is { } e && HudList.IsInner(e);
 
     /// <summary>Takes this frame's entries and the display. The first frame with entries is the draft's starting point; entries

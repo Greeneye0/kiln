@@ -379,6 +379,49 @@ With both set to `false`:
 - Admin restart requests (exit `75`) still re-sync and restart in-container, and Kiln policy refusals (`1`, `2`, `3`) still exit with that code.
 - Note that `BACKUP_ON_STOP=true` runs on container `SIGTERM`/`SIGINT` (`docker stop`), not when the server process exits on its own under `AUTO_RESTART=false` or `RESTART_ON_EXIT=false`.
 
+### HashiCorp Nomad (community example)
+
+For multi-instance hosts already running HashiCorp Nomad, [sneh0nja](https://github.com/sneh0nja) contributed a parameterized Nomad job template and host-volume definition (community example; not exercised in Kiln's automated test suite):
+
+- Job template: [`docker/server/examples/nomad/enshrouded.template.hcl`](../../docker/server/examples/nomad/enshrouded.template.hcl)
+- Host volume example: [`docker/server/examples/nomad/enshrouded.example.volume.hcl`](../../docker/server/examples/nomad/enshrouded.example.volume.hcl)
+
+What the template configures:
+
+- **Container & supervision:** runs `registry.frostdev.io/kiln/server:latest` with the Docker (or Podman) driver, `AUTO_RESTART=false` + `RESTART_ON_EXIT=false`, `STOP_TIMEOUT=90`, and `kill_timeout = "120s"` so graceful stop and `BACKUP_ON_STOP=true` finish cleanly.
+- **Networking & ports:** bridge networking (`mode = "bridge"`) with a static UDP game port (`QUERY_PORT`) and optional Kiln control port (`KILN_CONTROL=on`), plus Traefik ingress tags for the Kilnwarden panel.
+- **Optional Consul Connect & HashiCorp Vault:** Kilnwarden binds to `127.0.0.1` inside the container and is routed through a Consul Connect sidecar, while `PASSWORD_ADMIN` and `PASSWORD_PLAYER` are templated from Vault (`kv/data/nomad/<namespace>/enshrouded.<id>`). Both integrations are clearly commented in the HCL so you can remove them if you do not run Consul or Vault.
+
+To launch an instance:
+
+1. Register a host volume per server (Nomad host volumes cannot be templated inside the job):
+   ```bash
+   # Static host directory:
+   nomad volume register docker/server/examples/nomad/enshrouded.example.volume.hcl
+   # Or with the Nomad mkdir host-volume plugin:
+   nomad volume create docker/server/examples/nomad/enshrouded.example.volume.hcl
+   ```
+2. Run the parameterized job:
+   ```bash
+   nomad run \
+     -var='id=example' \
+     -var='name=Example Server' \
+     -var='port=16637' \
+     -var='admin_domain=panel.example.com' \
+     docker/server/examples/nomad/enshrouded.template.hcl
+   ```
+3. If using Consul Connect with intentions enabled, allow Traefik to reach the Kilnwarden service:
+   ```bash
+   consul intention create traefik enshrouded-example-admin
+   ```
+
+Adapting and caveats:
+
+- **Without Vault:** remove the `vault {}` block and the `{{ with secret ... }}` / `{{ end }}` wrapper in the `template` block, and pass passwords through your own secret store or Nomad variables.
+- **Without Consul Connect:** remove the `connect {}` block and the `traefik.consulcatalog.connect=true` tag, expose port `8080` in the `network` block, change `KILNWARDEN_BIND=0.0.0.0`, and set `KILNWARDEN_TRUSTED_PROXIES` to your reverse proxy's IP/CIDR.
+- **Health checks and restart rules:** the example omits Nomad `check` and `restart` stanzas (currently relying on the container's own health check and Nomad's default restarts); add explicit Nomad `restart` / `reschedule` policies and a `kiln-healthcheck` check for production clusters.
+- **Storage:** local host volumes are recommended over network volumes due to savegame I/O latency.
+
 ## Multi-server scaling
 
 Run multiple independent modded servers on the same host by copying the Compose folder (or defining multiple services) with separate `/data` directories and distinct host ports (`15637`, `15638` UDP for `QUERY_PORT`, the same numbers on TCP for the control port, and `8080`, `8081` TCP for Kilnwarden). You can also split `/data/mods` or `/data/backups` per service while sharing the same `registry.frostdev.io/kiln/server` image.

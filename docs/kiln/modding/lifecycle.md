@@ -181,7 +181,7 @@ on clients, a toast. `.kilnpack` files are modpacks, not mods, and are never wat
 still win a same-id conflict, including when a folder arrives after startup. Existing boot/side restart requirements
 still apply. Updates preserve configuration and mod data; only the host's content-cache subtree is replaced.
 
-A `reload` checks the new `kiln.mod.json` of the mod and of its dependents before anything unloads (since Kiln 1.0). When
+A `reload` checks the new `kiln.mod.json` of the mod and of its dependents before anything unloads (since 0.2.0-dev.33.23). When
 this process can never load one of them, the reload is refused and the running versions stay loaded: a file that does not
 read, an `apiVersion` or `kiln` range this Kiln is not in, or a `features` name that is off or depends on the session. The
 reply gives the reason, and says so when a restart of the game or server clears it. A missing dependency, an

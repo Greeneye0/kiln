@@ -63,7 +63,7 @@ What Kiln names, read by name from the build's own reflection (kiln.types) at th
 | Kiln action | Down (held) | Family (also cleared by Press/Release) | Notes |
 |---|---|---|---|
 | `PrimaryAttack` | 0 `MainhandAction`, 51 `RangedCombatShoot`, 52 `RangedCombatShoot_Tap` | + 1 `_Tap`, 2 `_Hold`, 3 `_Release` | the mainhand (melee, tools) and the ranged shot; the press pattern is the one the author's hold-to-repeat writes (beta.6 constant `0x18000000000001`, clear mask `0x1800000000000f`) |
-| `SecondaryAttack` | 50 `RangedCombatArm` | - | the aim of bows and staffs |
+| `SecondaryAttack` | 50 `RangedCombatArm`, or 30 `Block` with keyboard and mouse and a bow, a staff or a wand in hand (since 0.2.0-dev.33.22) | the other of the two in the second case | the aim: "Aiming" below |
 | `Block` | 30 `Block` | - | |
 | `Dodge` | 31 `Evade` | - | |
 | `Jump` | 32 `Jump` | - | |
@@ -74,7 +74,8 @@ What Kiln names, read by name from the build's own reflection (kiln.types) at th
 server: a press Kiln writes for one sample carries no `_Hold`, so a held button turned into one-sample presses gives
 light attacks instead of the heavy attack the game's own hold would give. Which server program reads which bit was not
 traced (as in client.md). `ClientPlayerInput.toggleConfig` (+0x598, `configuredAsToggle`) and `doubleInputBindings`
-(+0x5a0) say which actions the player set to toggle or double-bound; Kiln reads neither.
+(+0x5a0) say which actions the player set to toggle or double-bound; since 0.2.0-dev.33.22 Kiln changes the first while
+it presses an aim input ("Aiming"), and it never reads the second.
 
 ## The input message (`0x3a8970`)
 | RVA | What |
@@ -115,7 +116,11 @@ at the same instruction.
   author relies on the same).
 
 ## The held item's kind
-The held item id is the writer's own lookup key (`0x3af56d`). Kiln classifies it through kiln.items' catalog
+The held item id is the writer's own lookup key (`0x3af56d`). kiln.items' catalog is the server world's, so it is empty on a
+client that joined a server (and for the first seconds of a hosted world); since 0.2.0-dev.33.22 Kiln then asks the client
+world's own registry (the singleton `g38_items::ItemRegistry` through `content/ItemRegistryFind`) for the `ItemInfo`, as the
+writer does itself (`0x3b4103` on 27410447, registry `[input + 0x3e70]`), and reads `equipment.slot`, `flags` and `debugName`
+by name. A held item neither knows is asked again every 30 samples. Kiln classifies it by the same slot and flags
 (`KilnItemInfo.equip_slot`, `ItemInfo +0x104`, `keen::EquipmentSlotType`): MeleeWeapon (1) is Melee, Tool (2) is Tool
 (the axes, and also the fishing rods, instruments and the camera: the game's item table puts them in that slot,
 launcher/src/editor/data/items.json), BuildTool (3) is Tool when the item is gear that digs (`KilnItemInfo.item_flags`
@@ -166,6 +171,121 @@ The same on all six:
   the game as raw input records and window messages only, which kiln.ui edits before the game reads them
   (docs/re/input-ownership.md): a notch a `KeyInput` listener keeps never cycles the hotbar. The hold covers the slot keys,
   a pad, and a mixed raw record kiln.ui could not edit.
+
+## The ammunition's selection (since 0.2.0-dev.33.22)
+How the game chooses the spell of a staff (its spell wheel and number keys), for a play's `KILN_GAME_STEP_SELECT_AMMO`
+(`GameInputPlayer.SelectAmmo`, `StepAmmo`). RVAs are client 27410447's; static only. Checked on 27054636, 27063612,
+27093864, 27234833 and 27410447 by `tools/sigport/tests/test_client_aim_input.py`.
+
+- **One input for all ammunition.** The game calls it the inventory stock: `ClientPlayerInput.clientOnlyPlayerInput`
+  `.inventoryStockSelection` (`keen::ecs::SelectionInput`, 0x5ae on those five builds: `isAbsolute`, then the signed
+  `selection` at 0x5af) **[refl]**. Its stock types are Arrow 0, Spell 1, TerrainMaterial 2, two blueprint materials 3 and 4,
+  OvergrowthMaterial 5 and FishingBait 6.
+- **What it applies to.** The program `client_cycle_inventory_stock` (`0x2b7370`) sets the type from the item in hand (a staff
+  is Spell, a bow Arrow, a fishing rod FishingBait, building items their materials) and whether it may cycle: for Arrow and
+  Spell only while `NetworkRangedWeapon.currentState` is not `Holster`. **[dis]**
+- **The sample.** The client-only fill (`0x249570`) zeroes the field; only while it may cycle does it add
+  `AmmunitionSelectPrevious` / `AmmunitionSelectNext` as a relative step and `AmmunitionSelect0`..`7` as an absolute place.
+  So the player's number keys choose a spell only while aiming. All before kiln.client's observation point. **[dis]**
+- **The update.** The input action writer (`0x3b4200`) reads the field after the input message, at `0x3b45cf..0x3b46a6`:
+  - an absolute place needs only a known type and a place inside the list, not that it may cycle;
+  - a relative step also needs that it may cycle, and wraps in the list (`0x411760`).
+
+  It takes the entry's item and `0x411590` writes it: `data.inventoryStockCycleAction` {version, `selectedItemId`} for Arrow,
+  Spell and FishingBait, `buildingStockCycleAction` for the materials, and the client's own prediction. **[dis]**
+- **So** the server gets an item id, not the place. The place is the entry's in the list as the game shows it, in the order
+  the player sorts it by; it is not a fixed number of a spell. A place written at the observation point is what a number
+  key gives while aiming.
+- **The server's side:** "The server's side of a choice" below (since 0.2.0-dev.33.23).
+
+## The ammunition's list (since 0.2.0-dev.33.23)
+Which list the selection above reads, so that Kiln's copy of it (kiln.ui.ammo v2 `list`, Kiln.Ui `GameInput.Ammo`) has at
+place `i` exactly the item `SelectAmmo(i)` picks. Client 27410447's RVAs; static only. Checked on every pinned client,
+26404966 and 26430625 (neither has the selection input), 27054636, 27063612, 27093864, 27234833 and 27410447, by
+`tools/sigport/tests/test_ammo_list.py` (26404966's sigdb holds no reflection: its code is checked, not its types).
+
+- **Two selector states.** The player UI's update (`0x2bb458..0x2c1e18`) calls the selector's parent `0x4136f0` at
+  `0x2c0119` with the first state at play + `0x14fd0` (`ui/ammo.groups`) and the second at play + `0x196b8`. No branch
+  between `0x2c009e` and the call skips it: it runs at every HUD update. **[dis]**
+- **One list per stock.** A state is seven lists of `0xa20` bytes (`ui/ammo.group_stride`; `0x648` on 26430625), one
+  per stock type in the game's order (Arrow 0, Spell 1, TerrainMaterial 2, BlueprintMaterial_Default 3,
+  BlueprintMaterial_Roof 4, OvergrowthMaterial 5, FishingBait 6), then the active list's byte at `7 * stride`
+  (`ui/ammo.group_active`). A list: its rows' pointer at +0, the count at +8 (Kiln's `SelectorGroup`), 64 rows inline
+  and more on the heap; a row is 24 bytes, the item first and the count at +0x10 (`SelectorRow`); the selected place at
+  +0xa00 with its valid byte at +0xa08. **[dis]**
+- **The parent.** It finds the item in hand's stock (a bow or a staff by its ammunition type through `0xeacd90`, other
+  items by their equipment slot through the table at `0x4137a2`: slots `0xe..0x14` to stocks 0, 1, 6, 2, 3, 4, 5, else
+  7 = none) and writes it into both states' active byte (`0x4137cc`, `0x4137d8`). Then it builds every list of the first
+  state in full: `0x413a10` (`tools/MaterialSelector`) with currentOnly 0 (`0x4137e1`). Last the second state, the item
+  in hand's list only: a copy of the first state's when it is a material list in the same mode, else `0x413a10` with
+  currentOnly 1 (`0x4138fc`). **[dis]**
+- **The selection reads the first state.** The input action writer (`0x3b4200`) takes the stock type from
+  `ClientCycleInventoryStock.inventoryStockType` **[refl]** (`0x3b44cf`; 7 = none), multiplies it by the stride
+  (`0x3b44e8`), and for an absolute place `i` tests `i` against the first state's count (`0x3b45fd`, play + groups +
+  8), reads row `i`'s item from its rows (`0x3b461c..0x3b4628`) and gives it to `ui/AmmoPick` `0x411590` with the first
+  state (`0x3b4698..0x3b46a6`). **[dis]**
+- **What a pick sends.** `0x411590` by stock: Arrow, Spell and FishingBait write
+  `ClientPlayerInputData.inventoryStockCycleAction` (+0x98 the version, +0x9c `selectedItemId`) **[refl]** and the
+  list's pending item and version (+0xa14, +0xa18); the four materials write `buildingStockCycleAction` (+0xa0 the
+  version, then one item per material at +0xa4, +0xa8, +0xac, +0xb0) **[refl]**. **[dis]**
+- **So** Kiln's hook at the end of the full build (`selector_leave`, the builder's mid hook +0xa8a, the one kiln.ui.ammo's
+  rows already use) copies the seven lists of the first state when currentOnly is 0, after Kiln's composed rows and the
+  tools' filter: its place `i` is the row `SelectAmmo(i)` reads. It ignores the second state's builds. The list is
+  built again at every update, so between Kiln's copy and the next input sample it can change (a list sorted by last use
+  or amount, a stack used up): `play.SelectAmmoItem(ItemId)` finds the place when it is called.
+
+## The server's side of a choice (since 0.2.0-dev.33.23)
+What the server does with `inventoryStockCycleAction`, for Kiln.Items' `PlayerSelectingAmmoEvent`. Server 27410843's
+RVAs; static only. Checked on every pinned server, 26404334, 26430253, 27054986, 27094742, 27235125 and 27410843, by
+`tools/sigport/tests/test_ammo_list.py` (26404334's sigdb reflection names none of these types: its code is checked
+against 26430253's, the same offsets and slot types).
+
+- **The consumer** `0xb7f90` runs when `PlayerInput.fromClient.inventoryStockCycleAction`'s version (+0xa0: `fromClient`
+  at +8 and the action at +0x98) differs from `ServerConsumedPlayerInput.consumedInventoryStockCycleAction` (+0x3c).
+  **[refl]** **[dis]**
+- **Only for a player ready for gameplay.** Its one caller is the program `player_control_action_sequence` (`0xca800`,
+  the call at `0xcbabf`), which first tests the actor's effective state (`0x3c620`, `BaseActor.currentState` +0xbf8)
+  for `StateFlag.IsReadyForGameplay` (50, `mov dl, 0x32` at `0xcbaa9`) and skips the consumer without it (`0xcbab2`).
+  `actor_is_ready_for_gameplay` sets that flag only when the player's client says it is ready
+  (`PlayerInput.fromClientIsReadyForGameplay`) and the terrain at the character is loaded (docs/re/player-state.md, "A
+  character with no client"). So a spawned `1_Player` with no client never runs a choice: the version stays pending and
+  the slot unchanged (the 33.23 end-phase lab on 7011a758c7: posted by Kiln, never equipped, never consumed). A lab uses a
+  lab bot with `LabBots.SetReady` instead (mods/tests/ammo-select-test). Equipment changes (`changeEquipmentAction`) are
+  another program, `equipment_actions`, which does not read `Actor` and runs for a spawned character too. **[dis]**
+  **[refl]**
+- **It reads the item** (`selectedItemId`, +0xa4; `0xb8016`), finds it (`0x94ceb0`; unknown: ignored) and takes its
+  equipment slot type (`items/CfgInfo.equipSlot`, +0x104). `0x947b90` gives the slot of a slot type (Arrow `0xe`, Spell
+  `0xf`, FishingBait `0x10`, TerrainMaterial `0x11`, BlueprintMaterial_Default `0x12`, BlueprintMaterial_Roof `0x13`,
+  OvergrowthMaterial `0x14`) and `0x1b0b70` the stock of a slot (the same table as the client's parent); a stock of 7
+  or more (every other slot type) is ignored (`0xb8051`). Then it equips a stack of the item (next point) into that
+  slot, answers the client with `UiInventoryStockCycleEvent` {`playerEntityId`, `selectionResult`} **[refl]** and stores
+  the version as consumed. **[dis]**
+- **It equips only a stack the player carries** (since the 33.23 review). The item id is the client's, and the slot holds
+  a place, not an item: `SlotSelection.equipment`'s slots are `InventorySlotId` {`entityId`, `slotIndex` +4} **[refl]**.
+  The consumer passes the item as the sixth argument (`[rsp+0x28]`, `0xb80aa`) to `0x940e90` with the player's
+  `InventorySetup` (`r8`, `0xb80a6`). That search **[dis]**:
+  - answers 0x15 when `InventorySetup.isInitialized` (+0x53) is 0 (`0x940eaa`);
+  - walks `linksEntities` (+0, 16 links, `0x940f15`, `0x940feb`) until an entity 0, and a link whose `linksCategories`
+    byte (+0x40) is 5 (Virtual) through that entity's own setup (`0x940f25`, `0x940d70`), as kiln.items' read walks
+    them (`native/services/items/engine.cpp` `walk`);
+  - reads each linked `Inventory`'s eight `ItemStack`s (12 bytes: `id` +0, `data.count` +4) and stops at the first
+    whose `id` is the item and whose count is not 0 (`0x941057`..`0x94106c`), answering 0 and that stack's
+    `InventorySlotId` (`0x9410c4`); with none it answers 0x11 (`0x941081`). **[refl]** for every layout.
+
+  Back in the consumer (`0xb8243`): with an answer of 0 and the found stack accepted by `0x1be630` it calls `0x1b80f0`
+  with that `InventorySlotId` and the slot (the equip); otherwise it calls `0x1bcdf0` with a zero `InventorySlotId`
+  (`0xb8275`, 8 zero bytes in `.rdata`), which reads the slot's current place (`0x948680`) and takes its unequip path.
+  So a client that names an item its player does not have (or has none left of) never gets it equipped; static reading
+  says the slot is cleared instead (the end-phase lab's AMMO-NOT-CARRIED checks what a slot holds after one). **[dis]**
+  Kiln's `PlayerSelectingAmmoEvent.Carried` is the server's own count of the item in the same inventories (`Items.Read`
+  of the player), so a handler can tell such a choice apart before the game runs it.
+- **The server sees an item, not a place**, and nothing of the client's list or its order.
+- **Materials** travel in `buildingStockCycleAction` (above), which this consumer does not read; it would still equip a
+  material item sent in `inventoryStockCycleAction`, since the stock table covers them.
+- **Kiln** maps `keen::EquipmentSlotType` names to `AmmoKinds` as this consumer maps them to stocks (the sigport test
+  compares the two for every slot type), and cancels a choice as it does any held client action: Kiln.Players marks the
+  version consumed before the game's programs run.
+- **Not traced:** the consumer of `buildingStockCycleAction`, and what `0x1be630` refuses of a stack it found.
 
 ## Holds, taps and releases: the engine's input mapper (since 0.2.0-dev.33.18)
 What a real key gives the digital word over time, for kiln.client.game_input's plays (`KILN_GAME_STEP_PRESS`, `_HOLD`,
@@ -221,6 +341,45 @@ For a play's direction (`KILN_GAME_STEP_STICK`; `GameInputPlayer.Press(action, d
 - The offset is captured from the x store and checked against the reflection (`data` + `movementStick`, 8 bytes) at the
   first use.
 
+## Aiming (since 0.2.0-dev.33.22)
+For `SecondaryAttack` (kiln#359). RVAs are client 27410447's. The weapon step, both candidates, the camera's decision, the
+toggle and fire rules, the state machine and the message's packer are the same, instruction for instruction, on 27054636,
+27063612, 27093864 and 27234833; the preset, the toggle fill and the turn at `0x480080` were compared only at their start.
+The fields have the same offsets on all five (`tools/sigport/tests/test_client_aim_input.py`). Static only.
+
+- **What the right mouse button writes.** The default keyboard and mouse preset (`0xeb5f20`) binds it to `Block` (30) and
+  `CancelAction` (13). `RangedCombatArm` (51 there) is Q, and a controller's trigger. So a real right click never sets the
+  bit Kiln wrote. **[dis]**
+- **Who reads it.** The ranged weapon step `0x47d120` (program `server_player_ranged_weapon`) asks two candidates which
+  item to aim:
+  - `0x47c3c0`, by `Block`: only when the input's `inputMode` is `KeyboardMouse` (0); it takes the item in hand and wants
+    its equipment slot (`ItemInfo +0x104`) to be `MidRangeWeapon` (4: wands, throwables) or `RangeWeapon` (5: bows, staffs).
+  - `0x47b720`, by `RangedCombatArm`: in both modes; refused with a fishing rod in hand (`ItemInfo +0xcc` is 5); it takes
+    the main hand's item only when that is a `RangeWeapon`, else the item in the ranged equipment slot.
+
+  So **a wand in hand is never aimed by `RangedCombatArm`**: it draws the ranged slot's item instead, or nothing. With both
+  bits set, `RangedCombatArm`'s candidate wins. **[dis]**
+- **What follows from it.** The step's result is the state machine's aim input (`0x47e840`): `Holster` goes to `Aim`, and
+  back when it ends. The aim camera's decision `0x47e100` is the same rule again (ranged, and `RangedCombatArm`, or `Block`
+  with keyboard and mouse). Both read the input the message carried, so a bit in the record is enough; nothing reads the
+  mapper or the mouse. **[dis]**
+- **How long.** The bit is needed at every sample the aim should last; one sample enters `Aim`. **[dis]**
+- **From the record to the step.** The message copies the digital word (packer `0x3b0570`) and `toggleConfig`,
+  `doubleInputBindings` and `inputMode` (`0x3add06..0x3add37`) from the record after kiln.client's observation point; the
+  receiving side unpacks them (`0x4a81a0`, `0x4a7010`) and turns the word into the inputs in use (`0x2eedf0`, `0x480080`).
+  **[dis]**
+- **Toggles.** That turn's rule is `0xea5b90`: an input named in `toggleConfig.configuredAsToggle` flips at each press and stays;
+  any other is as held. So with the aim set to toggle, no release ends an aim a press started. The sample rebuilds
+  `toggleConfig` (`0x247f50`) and `inputMode` (`0x3b6c21`) before the observation point every time, so a bit cleared there
+  counts for that step only. **[dis]**
+- **`CancelAction`** is not written: it only consumes the two aim inputs (`0x2e1553`). **[dis]**
+- **The cast.** A staff fires only in `AimAndCharge`, once `elapsed >= chargeDuration`, with the fire input still down
+  (`0x47a810`). `RangedCombatShoot` for two samples never reaches it. **[dis]**
+- **Not explained.** For a staff or bow in hand every step above takes `RangedCombatArm` too, so this reading does not say
+  why a held `RangedCombatArm` did not aim the staff in kiln#359.
+- **Fields.** `keen::ecs::ClientPlayerInput.toggleConfig` (0x5a0, 8 bytes) and `.inputMode` (0x5a9, 1 byte:
+  `keen::InputMode` `KeyboardMouse` 0, `Gamepad` 1) on those five builds, read by name at the first use. **[refl]**
+
 ## The writer while the window is unfocused (since 0.2.0-dev.33.18)
 For `KILN_GAME_INPUT_WHILE_UNFOCUSED` (`GameInputOptions.WhileUnfocused`): does the game still run its input writer,
 and so Kiln's observation, at each step while its window is not in front? Client 27410447, static only.
@@ -258,4 +417,12 @@ frame pacing there; a background frame cap would mean fewer samples), and nothin
   behave differently from a real key; that the dodge takes its direction from the movement stick at the evade sample; and
   that the writer runs every step while the window is unfocused (read from the code, above; not seen, nor how often the
   game steps in the background).
+- The aim (since 0.2.0-dev.33.22), static only: that `Block` written by Kiln aims a staff, a bow and a wand with the
+  crosshair and the camera as the right mouse button does, and that a cast follows a held `PrimaryAttack`.
+- The ammunition's selection (since 0.2.0-dev.33.22), static only: that a place Kiln writes changes the spell shown and the
+  one the server casts, and that an absolute place works with the staff lowered, as the update's code says.
+- The ammunition's list and the server's side (since 0.2.0-dev.33.23), static only: that Kiln's copy at the full build's
+  end matches the HUD row for row in a game (the native fixture tests copy fixture memory), that a canceled choice
+  leaves the slot as it was, and that a choice of an item the player does not carry equips nothing (and clears the slot).
+  The server half is the end-phase lab of the 33.23 train.
 - Nothing here ran in a game.

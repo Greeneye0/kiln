@@ -51,6 +51,13 @@ So a save requested by the timer in tick N is snapshotted in tick N+1, after tha
 - **World file header** (`<saveDirectory>/world0.ksd`): `"SV2C"`, `+0x0C` GUID (Windows byte order, .NET
   `new Guid(bytes)`), `+0x1C` u32 revision, `+0x20` u32 UTC seconds of the write. `backup/world0.ksd.backup-0` has the
   same revision as the main file (the game writes both); `backup-1..9` are older revisions at uneven spacing.
+- **How the world file is replaced** (read on server 27410843 and client 27410447, same code): in place. The container
+  write (`0x98ce90` [client `0x1069c90`]) opens `world<N>.ksd` itself (`0x5c3150` mode 3: `CreateFileW` with `GENERIC_WRITE`,
+  `FILE_SHARE_READ`, `CREATE_ALWAYS`), so the file is emptied, then written from the start with `WriteFile`; the `backup/`
+  file follows the same way. There is no temporary file and no rename (`MoveFileExW` only moves old saves when they are
+  migrated). A reader that is open meanwhile doesn't stop the game (it has to share writing), but sees the new bytes: an open
+  handle or a hard link doesn't keep the old save. With Steam Cloud the write goes through `ISteamRemoteStorage::FileWrite`;
+  how Steam replaces the file isn't known.
 - All of it resolves on both builds without edits (`sigdb/symbols/server.d/saves.json`, 13 constants, 9 symbols).
 
 ## What a save looks like (lab, kiln.log)

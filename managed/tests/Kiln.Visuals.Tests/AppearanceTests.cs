@@ -649,6 +649,37 @@ public sealed class AppearanceTests : IDisposable
     }
 
     [Fact]
+    public void A_host_that_stops_before_joining_another_world_clears_both_body_tables()
+    {
+        Spawn(P, Preset().Look);
+        AppearanceRuntime.Pump(1);
+        Assert.True(CharacterBody.Set(P, BodyShape.Uniform(1.4f)));
+        var clears = _host.PhysicsClears;
+        VisualsRuntime.OnServerStopping();
+        Assert.Equal(clears + 1, _host.PhysicsClears);
+        Assert.Equal(clears + 1, _host.ShapeClears);
+    }
+
+    [Fact]
+    public void Reusing_a_player_id_between_ticks_drops_the_previous_characters_shape_even_before_setup()
+    {
+        Spawn(P, Preset().Look);
+        AppearanceRuntime.Pump(1);
+        Assert.True(CharacterBody.Set(P, BodyShape.Uniform(0.8f)));
+        _host.Keys[P.Value] = new CharacterKey(8, Guid.NewGuid());
+        var setup = _host.Setups[P.Value];
+        _host.Setups.Remove(P.Value);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal((P.Value, BodyShape.Normal), _host.Physics[^1]);
+        Assert.Equal((P.Value, BodyShape.Normal), _host.Shapes[^1]);
+        _host.Setups[P.Value] = setup;
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(BodyShape.Normal, CharacterBody.Of(P));
+        Assert.Equal(0.8f, _host.Store[Key].Shape!.Height);
+        Assert.Equal(2, _changed.Count(e => e.Source == LookChangeSource.Join));
+    }
+
+    [Fact]
     public void A_villagers_shape_is_for_the_session_and_goes_with_its_entity()
     {
         var villager = new EntityId(30);
@@ -992,5 +1023,239 @@ public sealed class AppearanceTests : IDisposable
         Assert.Null(_host.Entries[^1].Entry);
         Assert.Equal(VisualSlot.Hair, _host.Entries[^1].Slot);
         Assert.Equal(ModLooksTests.Ash, _host.Store[Key].HairColor);           // the carried look keeps it for when the mod is back
+    }
+
+    // ---- a hosted barber's draft: a tile the player picks needs its unlock (0.2.0-dev.33.23) ----
+
+    private const uint Locked = 0x7e5e7901, ModFeet = 0x51a0c0de;
+
+    /// <summary>The host's own player opens the barber (CharacterEditor on this host, with the editor's test host).</summary>
+    private static CharacterEditorTests.FakeEditorHost OpenHostedBarber(CharacterLook look)
+    {
+        var editor = new CharacterEditorTests.FakeEditorHost { IsHosting = true, LocalPlayer = P };
+        CharacterEditorRuntime.ResetForTests(editor);
+        editor.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", look);
+        CharacterEditorRuntime.Pump();
+        return editor;
+    }
+
+    /// <summary>The barber's Apply: the editor finishes and hands its draft over.</summary>
+    private static void Finish(CharacterEditorTests.FakeEditorHost editor)
+    {
+        editor.EnqueueClosed(CharacterEditorNative.ModeBarber, applied: true, Guid.Empty, "");
+        CharacterEditorRuntime.Pump();
+    }
+
+    /// <summary>The game's half of the barber's Apply: its own write of the editor's bytes, which the pump sees as a barber
+    /// change of its own.</summary>
+    private void GameHalf(CharacterEditorTests.FakeEditorHost editor)
+    {
+        _host.Setups[P.Value] = (byte[])editor.DraftSetup.Clone();
+        AppearanceRuntime.Pump(1);
+    }
+
+    /// <summary>The draft the editor handed over, decided on the host's service tick (LiveCharacterEditorHost.ApplyBarberOverlay,
+    /// then CharacterEditorRuntime's service tick).</summary>
+    private static bool HandOver(CharacterEditorTests.FakeEditorHost editor)
+    {
+        CharacterEditorRuntime.OnServiceTick(default);  // 1.0: the finished draft is handed over on the service tick
+        var (overlay, game) = Assert.Single(editor.AppliedBarberOverlays);
+        return AppearanceRuntime.ApplyBarberDraft(P, overlay, game) == true;
+    }
+
+    [Fact]
+    public void A_barber_tile_mark_is_not_part_of_a_look_and_setting_the_style_clears_it()
+    {
+        var look = Preset().Look with { Hair = new(Locked) };
+        var marked = look with { BarberHair = true, BarberBeard = true };
+        Assert.Equal(look, marked);
+        Assert.Equal(look.GetHashCode(), marked.GetHashCode());
+        Assert.True((marked with { Skin = CharacterCatalog.SkinColors[1].Id }).BarberHair);
+        Assert.True(marked.WithPart(BodyPartSlot.Feet, new(ModFeet)).BarberHair);
+        Assert.False((marked with { Hair = new(Locked) }).BarberHair);
+        Assert.True((marked with { Hair = new(Locked) }).BarberBeard);
+        Assert.False(marked.WithPart(BodyPartSlot.Beard, LookItemRef.None).BarberBeard);
+        Assert.False(marked.WithoutPart(BodyPartSlot.Hair).BarberHair);
+
+        var overlay = new LookOverlayValue { Hair = Locked, BarberHair = true };
+        Assert.True(overlay.Copy().BarberHair);
+        Assert.True(overlay.SameAs(new LookOverlayValue { Hair = Locked }));
+        Assert.DoesNotContain("Barber", System.Text.Json.JsonSerializer.Serialize(overlay), StringComparison.Ordinal);
+    }
+
+    /// <summary>The ways a tile the player picked reaches the host in a mod's draft: copied from CurrentLook (alone, with a
+    /// part, through a second copy), or picked in the game's list after the mod drafted. The game's half comes first (as
+    /// on 33.x) or after the draft is decided.</summary>
+    public static TheoryData<string, bool, bool, bool> PickedTiles()
+    {
+        var data = new TheoryData<string, bool, bool, bool>();
+        foreach (var way in new[] { "copied", "copied with a part", "copied twice", "picked after the draft" })
+            foreach (var beard in new[] { false, true })
+                foreach (var grant in new[] { false, true })
+                    foreach (var gameFirst in new[] { true, false })
+                        data.Add(way, beard, grant, gameFirst);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(PickedTiles))]
+    public void A_mod_style_tile_the_player_picks_in_a_hosted_barber_needs_its_unlock_and_a_mod_can_grant_it(string way, bool beard,
+        bool grant, bool gameFirst)
+    {
+        ModLooksTests.RegisterRaces();
+        var original = Preset().Look;
+        Spawn(P, original);
+        AppearanceRuntime.Pump(1);
+        var slot = beard ? BodyPartSlot.Beard : BodyPartSlot.Hair;
+        // Its game style is another one than the character wears: a refused pick must not leave that behind.
+        var basis = beard ? CharacterCatalog.Beards.First(b => !b.IsMod && !b.Id.IsNone && b.Id != original.Beard).Id
+            : CharacterCatalog.HairStyles.First(h => !h.IsMod && !h.Id.IsNone && h.Id != original.Hair).Id;
+        ModLooks.Register(new ModStyle("races", "locked", Locked, beard ? LookItemKind.Beard : LookItemKind.Hair, basis.Value, [], null,
+            LookUnlock.ModOnly));
+        var editor = OpenHostedBarber(original);
+        try
+        {
+            CharacterLook Current() => CharacterEditor.CurrentLook!;
+            void Pick() => editor.DraftSetup = Component(CharacterLook.DecodeComponent(editor.DraftSetup).WithPart(slot, new(Locked)));
+            var want = original with { Skin = new(ModLooksTests.Ember) };
+            if (way == "picked after the draft")
+            {
+                CharacterEditor.SetDraft(Current() with { Skin = want.Skin });
+                Pick();
+            }
+            else
+            {
+                Pick();
+                CharacterEditor.SetDraft(Current() with { Skin = want.Skin });
+                if (way == "copied with a part")
+                {
+                    CharacterEditor.SetDraft(Current().WithPart(BodyPartSlot.Feet, new(ModFeet)));
+                    want = want.WithPart(BodyPartSlot.Feet, new(ModFeet));
+                }
+                if (way == "copied twice")
+                {
+                    CharacterEditor.SetDraft(Current() with { NewProportions = !original.NewProportions });
+                    want = want with { NewProportions = !original.NewProportions };
+                }
+            }
+            Assert.Equal(new LookItemRef(Locked), Current().Part(slot));
+            // A mod that sets the style itself gives it: that is the mod's choice, not the player's pick.
+            if (grant) CharacterEditor.SetDraft(Current().WithPart(slot, new(Locked)));
+            Finish(editor);
+            if (gameFirst) GameHalf(editor);
+            _changing.Clear();
+            Assert.True(HandOver(editor));
+
+            var allowed = grant ? new LookItemRef(Locked) : original.Part(slot)!.Value;
+            Assert.Equal(want.WithPart(slot, allowed), Appearance.Of(P));
+            var game = _host.GameLook(P.Value);
+            Assert.Equal(grant ? basis : original.Part(slot)!.Value, game.Part(slot));
+            Assert.True(CharacterCatalog.IsGameStyle(game.Hair) && CharacterCatalog.IsGameStyle(game.Beard));
+            var stored = _host.Store[Key];
+            Assert.Equal(grant ? Locked : 0u, beard ? stored.Beard : stored.Hair);
+            Assert.Equal(ModLooksTests.Ember, stored.Skin);
+            // The draft's own change offers the handler what the player may have, never a refused pick.
+            Assert.Equal(allowed, Assert.Single(_changing, e => e.Source == LookChangeSource.Barber).Look.Part(slot));
+            if (gameFirst) return;
+
+            // 33.x has no late draft: the game's half after the draft is the player's next barber pick. It never grants the
+            // refused style. A copied tile left its game style in the editor's bytes, and that style then replaces the
+            // put-back.
+            GameHalf(editor);
+            var late = grant ? new LookItemRef(Locked) : way == "picked after the draft" ? original.Part(slot)!.Value : basis;
+            Assert.Equal(want.WithPart(slot, late), Appearance.Of(P));
+            Assert.Equal(grant ? Locked : 0u, beard ? _host.Store[Key].Beard : _host.Store[Key].Hair);
+            Assert.Equal(ModLooksTests.Ember, _host.Store[Key].Skin);
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_refused_tile_puts_back_the_mod_style_the_character_wore_when_the_barber_opened(bool gameFirst)
+    {
+        ModLooksTests.RegisterRaces();
+        var original = Preset().Look;
+        Spawn(P, original);
+        AppearanceRuntime.Pump(1);
+        Assert.True(Appearance.Set(P, original with { Hair = new(ModLooksTests.Braid) }));
+        // The locked style's game style is neither the character's nor Braid's: the game's half takes Braid off.
+        var basis = CharacterCatalog.HairStyles.First(h => !h.IsMod && !h.Id.IsNone && h.Id != original.Hair && h.Id != ModLooksTests.BraidBase).Id;
+        ModLooks.Register(new ModStyle("races", "locked", Locked, LookItemKind.Hair, basis.Value, [], null, LookUnlock.ModOnly));
+        var editor = OpenHostedBarber(_host.GameLook(P.Value));
+        try
+        {
+            editor.DraftSetup = Component(CharacterLook.DecodeComponent(editor.DraftSetup) with { Hair = new(Locked) });
+            CharacterEditor.SetDraft(CharacterEditor.CurrentLook! with { Skin = new(ModLooksTests.Ember) });
+            Finish(editor);
+            if (gameFirst)
+            {
+                GameHalf(editor);
+                Assert.Equal(basis, Appearance.Of(P)!.Hair);
+            }
+            Assert.True(HandOver(editor));
+
+            Assert.Equal(original with { Hair = new(ModLooksTests.Braid), Skin = new(ModLooksTests.Ember) }, Appearance.Of(P));
+            Assert.Equal(ModLooksTests.Braid, _host.Store[Key].Hair);
+            Assert.Equal(ModLooksTests.BraidBase, _host.GameLook(P.Value).Hair);
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_tile_whose_unlock_allows_it_is_given_and_checked_once(bool pickedAfterTheDraft)
+    {
+        ModLooksTests.RegisterRaces();
+        var original = Preset().Look;
+        Spawn(P, original);
+        AppearanceRuntime.Pump(1);
+        var basis = CharacterCatalog.HairStyles.First(h => !h.IsMod && !h.Id.IsNone && h.Id != original.Hair).Id;
+        var checks = 0;
+        ModLooks.Register(new ModStyle("races", "earned", Locked, LookItemKind.Hair, basis.Value, [], null,
+            LookUnlock.When(_ => ++checks > 0, "Earned")));
+        var editor = OpenHostedBarber(original);
+        try
+        {
+            void Pick() => editor.DraftSetup = Component(CharacterLook.DecodeComponent(editor.DraftSetup) with { Hair = new(Locked) });
+            if (!pickedAfterTheDraft) Pick();
+            CharacterEditor.SetDraft(CharacterEditor.CurrentLook! with { Skin = new(ModLooksTests.Ember) });
+            if (pickedAfterTheDraft) Pick();
+            Finish(editor);
+            GameHalf(editor);
+            Assert.True(HandOver(editor));
+
+            Assert.Equal(original with { Hair = new(Locked), Skin = new(ModLooksTests.Ember) }, Appearance.Of(P));
+            Assert.Equal(Locked, _host.Store[Key].Hair);
+            Assert.Equal(basis, _host.GameLook(P.Value).Hair);
+            Assert.Equal(1, checks);
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    [Fact]
+    public void A_game_style_tile_copied_into_a_hosted_barber_draft_needs_no_unlock()
+    {
+        ModLooksTests.RegisterRaces(LookUnlock.ModOnly);
+        var original = Preset().Look;
+        Spawn(P, original);
+        AppearanceRuntime.Pump(1);
+        var other = CharacterCatalog.HairStyles.First(h => !h.IsMod && !h.Id.IsNone && h.Id != original.Hair).Id;
+        var editor = OpenHostedBarber(original);
+        try
+        {
+            editor.DraftSetup = Component(CharacterLook.DecodeComponent(editor.DraftSetup) with { Hair = other });
+            CharacterEditor.SetDraft(CharacterEditor.CurrentLook! with { Skin = new(ModLooksTests.Ember) });
+            Finish(editor);
+            GameHalf(editor);
+            Assert.True(HandOver(editor));
+
+            Assert.Equal(original with { Hair = other, Skin = new(ModLooksTests.Ember) }, Appearance.Of(P));
+            Assert.Equal(other, _host.GameLook(P.Value).Hair);
+            Assert.DoesNotContain(_host.Logs, l => l.Contains("put back", StringComparison.Ordinal));
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
     }
 }

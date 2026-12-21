@@ -19,10 +19,12 @@ bool same(const KilnRulesPlayer& a, const KilnRulesPlayer& b) { return std::memc
 int main() {
     check(offsetof(KilnRulesPlayer, fall_speed) == 68 && offsetof(KilnRulesPlayer, active_altar_placement) == 72,
           "ABI appends scoped placement after the earlier 72-byte layout");
-    check(sizeof(KilnRulesPlayer) == 92 && offsetof(KilnRulesPlayer, dig_radius) == 76 &&
+    check(sizeof(KilnRulesPlayer) == 100 && offsetof(KilnRulesPlayer, dig_radius) == 76 &&
               offsetof(KilnRulesPlayer, rake_radius) == 80 && offsetof(KilnRulesPlayer, overgrowth_radius) == 84 &&
               offsetof(KilnRulesPlayer, decay_radius) == 88,
           "ABI appends the four tool radius factors after the 76-byte layout (0.2.0-dev.32.16)");
+    check(offsetof(KilnRulesPlayer, flight_vertical_speed) == 92 && offsetof(KilnRulesPlayer, flight_vertical_sprint) == 96,
+          "ABI appends the flight's vertical speed and sprint factor after the 92-byte layout (0.2.0-dev.33.23)");
     check(sizeof(KilnRulesStatus) == 280 && offsetof(KilnRulesStatus, tools_scaled) == 256 &&
               offsetof(KilnRulesStatus, tools_skipped) == 264 && offsetof(KilnRulesStatus, mine_any) == 272,
           "the status appends the tool tuning counters after the 256-byte layout");
@@ -150,6 +152,57 @@ int main() {
         t.decay_radius = 1;
         store(g_players[6], &t);
         check(!kiln_rules_bridge::any_tool_radius(), "the live count follows changes, not stores");
+    }
+    {  // since 0.2.0-dev.33.23: the flight's vertical speed and sprint factor (100 bytes); an older caller keeps 8 m/s, x2.5
+        KilnRulesPlayer older = kDefault;
+        older.flight_vertical_speed = older.flight_vertical_sprint = 0;
+        bool kept = true;
+        for (uint32_t size : {24u, 72u, 92u, 95u, 96u, 99u}) {
+            older.size = size;
+            kept = kept && read_in(&older, &out) && out.size == sizeof out &&
+                   out.flight_vertical_speed == (size >= 96 ? 0.0f : flight_math::kClimb) &&
+                   out.flight_vertical_sprint == flight_math::kFast;
+        }
+        check(kept, "an ABI input without a whole vertical speed field keeps 8 m/s and x2.5 (a whole one carries 0)");
+        older.size = 100;
+        older.flight_vertical_speed = 3, older.flight_vertical_sprint = 2;
+        check(read_in(&older, &out) && out.flight_vertical_speed == 3 && out.flight_vertical_sprint == 2,
+              "the 100-byte ABI input carries both values");
+        check(is_default(kDefault) && kDefault.flight_vertical_speed == 8 && kDefault.flight_vertical_sprint == 2.5f,
+              "the default rules fly up and down at 8 m/s, x2.5 with sprint (the speeds before the fields)");
+        auto v = kDefault;
+        v.flight_vertical_speed = 3;
+        check(!is_default(v), "a vertical speed other than 8 is a rule");
+        v = kDefault;
+        v.flight_vertical_sprint = 1;
+        check(!is_default(v), "a sprint factor other than 2.5 is a rule");
+        const float given[] = {NAN, INFINITY, -INFINITY, -1.0f, -0.0f, 0.0f, 3.0f, 1e30f, std::numeric_limits<float>::max()};
+        const float speed[] = {8.0f, 8.0f, 8.0f, 8.0f, 0.0f, 0.0f, 3.0f, 1e30f, std::numeric_limits<float>::max()};
+        const float fast[] = {2.5f, 2.5f, 2.5f, 2.5f, 0.0f, 0.0f, 3.0f, 1e30f, std::numeric_limits<float>::max()};
+        bool all = true;
+        for (int i = 0; i < 9; ++i) {
+            v = kDefault;
+            v.flags = KILN_RULES_CHARACTER_FLIGHT;
+            v.flight_vertical_speed = v.flight_vertical_sprint = given[i];
+            store(g_players[7], &v);
+            load(g_players[7], &out);
+            all = all && out.flight_vertical_speed == speed[i] && out.flight_vertical_sprint == fast[i];
+            store(g_local, &v);
+            load(g_local, &out);
+            all = all && out.flight_vertical_speed == speed[i] && out.flight_vertical_sprint == fast[i];
+        }
+        check(all, "the speeds are held natively: not finite or negative = 8 m/s (x2.5), 0 stays 0, no upper bound");
+        store(g_players[7], nullptr);
+        store(g_local, nullptr);
+        v = kDefault;
+        v.flight_vertical_speed = 3;  // set() reads in, then stores; get() reads the player's snapshot back
+        KilnRulesPlayer got{};
+        check(read_in(&v, &out) && (store(g_players[9], &out), player_rules(9, &got)) && got.flight_vertical_speed == 3 &&
+                  got.flight_vertical_sprint == 2.5f,
+              "a player's vertical speed reads back as set, the sprint factor as the default");
+        store(g_players[9], nullptr);
+        check(!player_rules(9, &got) && got.flight_vertical_speed == 8 && got.flight_vertical_sprint == 2.5f,
+              "a player without rules reads 8 m/s and x2.5");
     }
     {
         auto scoped = kDefault;

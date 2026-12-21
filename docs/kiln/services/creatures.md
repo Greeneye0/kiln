@@ -610,6 +610,12 @@ matches. A mod puts the list right with `CreatureRanks.AddElite(pattern)` and `C
 any run of characters, any case; `AddNotElite` wins over `AddElite`, both win over the rule). Each returns a handle that removes the entry, and
 a mod's entries go when it unloads. A status block's `"stunImmune": "elite"` asks this.
 
+Since 0.2.0-dev.33.23 `CreatureRanks.Of(entity)` reads a creature's rank in one word: `CreatureRank.Boss` (its template has the
+`Boss` component), `Elite` (the rule above, with the mods' entries), `Ordinary` (also a player), or null when Kiln cannot tell
+(no creature template: a prop, a dummy; or the game's reads are off). `CreatureRanks.Of(template)` gives the same for a template.
+`rank.DisplayName()` is its name for players ("Ordinary", "Elite", "Boss"). A block damage's share of maximum health
+([blocks.md](../modding/blocks.md) "Share of maximum health") takes its elite or boss part by this rank.
+
 ## Replication marks
 
 Kiln writes creature components on the tick thread. The engine replicates and saves changes it was told about
@@ -806,3 +812,14 @@ owner isolation, replacement/drop, full-buffer retry, stale/revoked owners, worl
 No Windows/game execution was run in this lane. Managed movement/profile counterparts are follow-up: the older
 hand-written managed native table ends at `target_prefer`, so exposing these coherently also needs its intervening
 slots, owner retirement and command/result models; no existing public C# member changes here.
+
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `CreatureRef.Command.Attack(target)` → `CreatureRef.Target` (the threat system picks the target).
+- `CreatureRef.Command.MoveTo(position)` → `CreatureRef.Home` (MoveTo sets the home).
+- `CreatureRef.Command.Guard(target)` and `StopGuarding(target)` → `Creatures.GuardOrders` (Kiln's guard orders in force) and `CreatureRef.Inspect()?.Guard` (the game's guard target).
+- `CreatureRef.Command.Heal(seconds)` → `Combat.GetHealth(entity)`.
+- `Gameplay.ReplaceNaturalSpawns(from, to)` → `NaturalSpawnEvent.Replaced` on each spawn it replaced.
+- `Arsenals.Timing` can be read as well as set (new).

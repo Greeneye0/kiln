@@ -186,8 +186,6 @@ mod tests {
             std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink()).unwrap();
             return;
         }
-        // Held until Fixture drops and reaps the helper; restore-data fixtures may probe together, but not here.
-        let _process_probe = crate::proc::TEST_GAME_PROCESS_LOCK.write().unwrap_or_else(|e| e.into_inner());
         struct Fixture { dir: std::path::PathBuf, child: Option<Child> }
         impl Drop for Fixture {
             fn drop(&mut self) {

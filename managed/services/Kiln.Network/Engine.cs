@@ -225,6 +225,7 @@ internal static class NetEngine
         foreach (var (k, v) in NpcBodyGate.Properties()) d[k] = v;
         foreach (var (k, v) in NetHandshakeChecks.Properties()) d[k] = v;  // other services' (kiln#236: the skill tree's layout)
         foreach (var (k, v) in BootGate.Properties(hello)) d[k] = v;  // nothing without a boot generation
+        if (hello && PlayerLanguage.Client() is { } language) d[PlayerLanguage.Key] = language;  // Players.LanguageOf on the server (0.2.0-dev.33.23)
         if (hello) NetLibrarySession.Reserved?.DeclareClient(d);
         return d;
     }
@@ -1216,7 +1217,12 @@ internal static class NetEngine
             }
         }
         ExpirePartial(link, now);
-        if (link.State == NetPeerState.Ready && (now - link.PingSentAt).TotalSeconds >= 10) Ping(link);
+        if (link.State == NetPeerState.Ready && (now - link.PingSentAt).TotalSeconds >= 10)
+        {
+            Ping(link);
+            // the player changed the game's language: the server learns it from the HELLO's properties (Players.LanguageOf)
+            if (PlayerLanguage.Client() != link.HelloLanguage) SendHello(link, update: true);
+        }
     }
 
     private static void SendHello(NetPeer link, bool update)
@@ -1224,8 +1230,9 @@ internal static class NetEngine
         var open = AllChannels();
         var chans = open.Select(c => new Wire.ChannelEntry(0, c.Name, c.Version, c.Required)).ToList();
         link.HelloChannels = ChannelsKey(open);
-        var hello = new Wire.Hello(Wire.Protocol, Game.KilnVersion, (uint)Environment.TickCount, LocalMods(client: true), chans,
-            PropertyValues(hello: true));
+        var properties = PropertyValues(hello: true);
+        link.HelloLanguage = properties.GetValueOrDefault(PlayerLanguage.Key);
+        var hello = new Wire.Hello(Wire.Protocol, Game.KilnVersion, (uint)Environment.TickCount, LocalMods(client: true), chans, properties);
         var rc = SendFrame(NetNative.PeerServer, HelloFrame(hello, MaxFrameBytes, out var offerLeftOut), link);
         if (!update) Log(LogLevel.Info, $"handshake: hello #{link.HelloAttempts + 1} to the server ({hello.Mods.Count} mod(s), {chans.Count} channel(s)), rc {rc}");
         if (offerLeftOut && !link.OfferLeftOutLogged)
@@ -1247,13 +1254,22 @@ internal static class NetEngine
     /// past the frame carries as many as fit (the count still says how many there are), or none. The offer to compare boot content
     /// without personal resource patches (<see cref="BootGate.PersonalKey"/> and <see cref="BootGate.SharedKey"/>, EMBER #11) goes whole or
     /// not at all: a HELLO that exceeds its byte or property-count limit with it, after that cut, goes without both keys
-    /// (<paramref name="offerLeftOut"/>), so the server compares kiln.boot. Nothing else is cut here.</summary>
+    /// (<paramref name="offerLeftOut"/>), so the server compares kiln.boot. Before that, the game language (<see cref="PlayerLanguage.Key"/>,
+    /// 0.2.0-dev.33.23; it only chooses texts) is left out, so a HELLO that fit without it goes as it did. Nothing else is cut here.</summary>
     internal static byte[] HelloFrame(Wire.Hello hello, int max, out bool offerLeftOut)
     {
         offerLeftOut = false;
         var frame = FitRegistryFields(hello, max, out var propertyCount);
-        if ((frame.Length <= max && propertyCount <= Wire.MaxProperties) ||
-            !(hello.Properties.ContainsKey(BootGate.PersonalKey) || hello.Properties.ContainsKey(BootGate.SharedKey))) return frame;
+        if (frame.Length <= max && propertyCount <= Wire.MaxProperties) return frame;
+        if (hello.Properties.ContainsKey(PlayerLanguage.Key))
+        {
+            var lean = new Dictionary<string, string>(hello.Properties, StringComparer.Ordinal);
+            lean.Remove(PlayerLanguage.Key);
+            hello = hello with { Properties = lean };
+            frame = FitRegistryFields(hello, max, out propertyCount);
+            if (frame.Length <= max && propertyCount <= Wire.MaxProperties) return frame;
+        }
+        if (!(hello.Properties.ContainsKey(BootGate.PersonalKey) || hello.Properties.ContainsKey(BootGate.SharedKey))) return frame;
         var props = new Dictionary<string, string>(hello.Properties, StringComparer.Ordinal);
         props.Remove(BootGate.PersonalKey);
         props.Remove(BootGate.SharedKey);
@@ -1677,6 +1693,7 @@ internal static class NetworkStartup
         NetAdvertise.WatchFiles();
         NetAdvertise.PrimeServerId();  // the server id file too (read at the first WELCOME/REJECT otherwise)
         PlayerGate.Start();  // Players.Kick, the ban list, PlayerLoginEvent (docs/kiln/services/players.md)
+        PlayerLanguage.Start();  // Players.LanguageOf: the game language a player's Kiln game reported
         ConfigSync.Start();  // docs/kiln/sync.md
         SteamGuardRelay.Start();  // both sides, before any hello: a client's hello lists its channels
         GateNet.Start();  // kiln:gate (the Gate in multiplayer), both sides, before any hello as well

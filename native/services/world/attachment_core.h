@@ -87,7 +87,7 @@ struct Game {
     virtual uint64_t world() = 0;
     virtual bool available() = 0;
     virtual bool point_ready(Key, uint32_t) { return false; }
-    virtual bool rider_ready(Key, LabRider&, bool worker = false) = 0;
+    virtual bool rider_ready(Key, AdmittedRider&, bool worker = false) = 0;
     virtual bool owner_alive(KilnOwner owner) = 0;
     virtual Body inspect(Key key) = 0;
     virtual const KilnAttachmentSafetyApi* safety() = 0;
@@ -138,7 +138,7 @@ private:
         const KilnAttachmentSafetyApi* safety = nullptr;
         KilnHandle guard = 0;
         uint64_t confirmed = 0;
-        LabRider rider{};
+        AdmittedRider rider{};
     };
     struct Row {
         Link current;
@@ -155,7 +155,7 @@ private:
         void* user;
     };
 
-    uint32_t validate(const Request& request, const Row* old, bool* player, LabRider& rider, bool worker = false);
+    uint32_t validate(const Request& request, const Row* old, bool* player, AdmittedRider& rider, bool worker = false);
     uint32_t check_parent(const Request& request);
     bool notify(uint32_t phase, const State& state);
     void retire(Row& row, uint32_t reason);

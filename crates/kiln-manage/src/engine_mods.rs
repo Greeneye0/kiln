@@ -6310,10 +6310,13 @@ mod tests {
         assert_eq!(std::fs::read(dst.join("Native-Plugin.ini")).unwrap(), b"[Plugin]\r\nDll=BuildingTools.dll\r\n[Mine]\r\nKey=1\r\n");
         #[cfg(unix)]
         {
-            // two inis (a Linux folder can hold both spellings): which one XHL-Core reads under Wine is not ours to pick
-            std::fs::write(dst.join("native-plugin.ini"), b"other").unwrap();
-            assert!(park_plugin_ini(game, &dst).unwrap_err().message.contains("more than one"));
-            std::fs::remove_file(dst.join("native-plugin.ini")).unwrap();
+            // two inis (a Linux folder can hold both spellings): which one XHL-Core reads under Wine is not ours to pick.
+            // A folder that ignores case (macOS by default) holds one of them only, so there is nothing to refuse there.
+            if !dst.join("native-plugin.ini").exists() {
+                std::fs::write(dst.join("native-plugin.ini"), b"other").unwrap();
+                assert!(park_plugin_ini(game, &dst).unwrap_err().message.contains("more than one"));
+                std::fs::remove_file(dst.join("native-plugin.ini")).unwrap();
+            }
             // a link in the ini's place is never renamed
             std::fs::remove_file(dst.join("Native-Plugin.ini")).unwrap();
             std::os::unix::fs::symlink(t.join("elsewhere.ini"), dst.join("native-plugin.ini")).unwrap();

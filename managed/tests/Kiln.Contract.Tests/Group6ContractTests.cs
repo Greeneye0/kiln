@@ -155,6 +155,9 @@ public sealed unsafe class HookRowTests : FakeTableTest
         // a kiln.ui table without popups (older than 0.2.0-dev.31.9): ui.popups is lowered, marks ignore the game's popups
         Assert.False(Capabilities.Is("ui.popups"));
         Assert.Equal(CapabilityReason.ServiceOlder, Capabilities.Get("ui.popups").Reason);
+        // the item tooltip (GitHub issue 360) is read only with the popups
+        Assert.False(Capabilities.Is("ui.item_viewer_popup"));
+        Assert.Equal(CapabilityReason.ServiceOlder, Capabilities.Get("ui.item_viewer_popup").Reason);
     }
 
     private static uint _popupsAvailable;
@@ -183,6 +186,9 @@ public sealed unsafe class HookRowTests : FakeTableTest
         // 0.2.0-dev.31.9 (GitHub issue 117): the table has the slot, but kiln.ui says it does not read the game's popups
         Assert.Equal(available != 0, Capabilities.Is("ui.popups"));
         if (available == 0) Assert.Equal(CapabilityReason.Faulted, Capabilities.Get("ui.popups").Reason);
+        // the item tooltip (GitHub issue 360) rides on the popups: down with them
+        Assert.Equal(available != 0, Capabilities.Is("ui.item_viewer_popup"));
+        if (available == 0) Assert.Equal(CapabilityReason.Faulted, Capabilities.Get("ui.item_viewer_popup").Reason);
     }
 
     [Fact]

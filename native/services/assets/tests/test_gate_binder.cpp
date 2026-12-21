@@ -236,6 +236,35 @@ int main() {
     turn();
     gt::check(read(item) == "GAME-ITEM" && entry_of(item_id).is_null(), "the mod removed: its layer is gone, the game's bytes are served");
 
+    std::puts("-- 5b: an asset the game does not have: the writing mod's own new one is replaced by its next write");
+    {
+        const KilnOwner c = g_core.make("mod:retex-c"), d = g_core.make("mod:retex-d");
+        const Key added = key("44444444-5555-6666-7777-888888888888", item_type);
+        const std::string added_ref = "assets[retex-c:resource.b5ce8765/44444444-5555-6666-7777-888888888888].override";
+        g_mod_files["retex-c/one.bin"] = "C-ONE", g_mod_files["retex-c/two.bin"] = "C-TWO", g_mod_files["retex-d/item.bin"] = "D-ITEM";
+        const auto by_key = [&] {  // the handle the game's ResourceByKey hook answers, 0 for none
+            ReadGuard g;
+            const Served* sv = g_res.load()->key(added);
+            return sv && sv->is_new ? sv->handle : 0u;
+        };
+        const uint64_t w1 = gate_write(c, added_ref, R"("retex-c:file/one.bin")");
+        turn();
+        const uint32_t h = by_key();
+        gt::check(gt::res(*g_gate, w1).outcome == KILN_GATE_APPLIED && read(added) == "C-ONE" && h && by_handle(h) == "C-ONE", "the first write makes a new resource");
+        const uint64_t w2 = gate_write(c, added_ref, R"("retex-c:file/two.bin")");
+        turn();
+        gt::check(gt::res(*g_gate, w2).outcome == KILN_GATE_APPLIED && read(added) == "C-TWO" && by_key() == h && by_handle(h) == "C-TWO",
+                  "the next write replaces its bytes, and the game keeps the handle: " + read(added));
+        gate_write(d, added_ref, R"("retex-d:file/item.bin")");
+        turn();
+        gt::check(read(added) == "C-TWO" && by_key() == h, "another mod's override of it is skipped and hides nothing: " + read(added));
+        op_revert_owner(c);
+        op_revert_owner(d);
+        g_core.revoke(c);
+        g_core.revoke(d);
+        turn();
+    }
+
     std::puts("-- 6: a run-time writer's loaded scalar: journaled as its one-time write, put back when it is removed");
     const KilnOwner pkg = g_core.make("mod:sfi-pack");
     KilnAssetKey ik{};

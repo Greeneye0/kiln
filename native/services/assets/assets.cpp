@@ -1347,6 +1347,11 @@ bool ring_here(std::string* why) {
         *why = "the game was started with --disable-ioring";
         return false;
     }
+    // Wine may export Windows API stubs. Keep Proton on the queue Kiln serves without calling a ring stub.
+    if (HMODULE nt = GetModuleHandleW(L"ntdll.dll"); nt && GetProcAddress(nt, "wine_get_version")) {
+        *why = "Wine/Proton uses the game's fallback queue";
+        return false;
+    }
     using QueryFn = HRESULT(WINAPI*)(void*);
     QueryFn query = nullptr;
     for (const wchar_t* dll : {L"kernelbase.dll", L"kernel32.dll"})
@@ -1355,7 +1360,7 @@ bool ring_here(std::string* why) {
             if (query) break;
         }
     if (!query) {
-        *why = "Windows has no I/O ring here (Windows 10, Wine or Proton)";
+        *why = "Windows has no I/O ring here";
         return false;
     }
     alignas(8) uint8_t caps[64] = {};  // IORING_CAPABILITIES is 16 bytes
@@ -1372,7 +1377,7 @@ bool ring_here(std::string* why) {
 void warn_late_locked(const std::string& who) {
     if (!g_ioring_warned.insert(who).second) return;
     if (g_ioring_mode.load() == IoRingMode::On)
-        LOGW("assets: %s has files for Kiln to serve, but kiln.json \"assets\": {\"ioRing\": \"on\"} keeps the game's own file "
+        LOGW("assets: %s has files for Kiln to serve, but \"ioRing\": \"on\" keeps the game's own file "
              "loading: they do not load (its new items keep their base item's icon)", who.c_str());
     else
         LOGW("assets: %s added files for Kiln to serve after the game had opened its files with nothing to serve: they do not "
@@ -1475,8 +1480,8 @@ void ioring_decide_now() {
                  d.needers.empty() ? "" : names.c_str());
             break;
         case IoRingWhy::DiskFailed:
-            LOGW(KA_IORING_DECISION "\"ioRing\": \"disk\" (%s): Kiln's content file could not be used (%s), so this start decides as "
-                 "\"auto\": %s", src, disk_why.c_str(),
+            LOGW(KA_IORING_DECISION "\"ioRing\": \"%s\" (%s): Kiln's content file could not be used (%s), so this start decides "
+                 "without it: %s", ioring_mode_name(setting.mode), src, disk_why.c_str(),
                  d.hide ? "the game's async IO is kept off the Windows 11 I/O ring and reads Kiln's container through the queue "
                           "Kiln serves" : "nothing for Kiln to serve, the game keeps its own file loading");
             break;

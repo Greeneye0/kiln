@@ -24,7 +24,7 @@ struct RiderRecoveryDrillApi {
     // and faulted returns true.
     uint32_t(KILN_CALL* outcome)(KilnHandle token, uint32_t* moves);
     bool(KILN_CALL* faulted)();
-    // Clears the admission seal a deliberate stranded fixture left; only with no recovery active.
+    // Clears the admission seal a deliberate fault fixture left; only with no recovery active.
     KilnResult(KILN_CALL* reset)();
     void(KILN_CALL* seam)(kw::landing::SeamFn fn, void* user);
     // One native verification where the rider stands (mode 0), or a raw self check (landing::lab_self modes 1-3).

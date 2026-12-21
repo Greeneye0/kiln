@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.content, host test: Kiln 1.0 live fog's wiring in the live back-end (registry_live.cpp, fog_live.h) over the real store
+// kiln.content, host test: live fog's wiring in the live back-end (registry_live.cpp, fog_live.h) over the real store
 // and a fake render route (the hook table fog_live.cpp fills on the client). What it proves: which game:fog edits the back-end
 // hands to the route and which keep their old answers, that a change the route carries is answered PendingResource (never
 // Applied), that a field the route refuses at binding fails its change whole before anything is published, and that every
@@ -271,7 +271,7 @@ std::pair<double, size_t> last(const std::string& field) {
     return it == g_pub.back().fields.end() ? std::pair<double, size_t>{0, 0} : it->second;
 }
 
-// Without the route (every process before Kiln 1.0, the host suites): game:fog answers as before.
+// Without the route (the host suites and older releases): game:fog answers as before.
 void without_route() {
     g_fog_live = nullptr;
     start();

@@ -30,7 +30,7 @@ reads these files and leaves feature settings and build policy unchanged.
 includes configuration and unavailable session requirements, not just patch compatibility. Since 0.2.0-dev.32.17,
 `wrong-side` rows appear in a collapsed **Server features (normal on a game client)** group and do not count as off;
 missing client UI services and actual symbol gaps on a client still do. Pending session rows remain a separate count.
-Since Kiln 1.0, **Not in this version** lists features this release lacks on this side. Only an `unavailable`
+Since 0.2.0-dev.33.22, **Not in this version** lists features this release lacks on this side. Only an `unavailable`
 row with reason `reserved` belongs there. It leaves the off count and verification label unchanged. In Hearth Dusk,
 open **Build & features** and expand the group even when the count reads **0 features off**. A live boot without
 a matching report shows **Not reported yet**. A row claiming `available` with any reason except `none` counts as off.

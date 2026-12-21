@@ -2,7 +2,8 @@
 // GitHub issue 117: Ui.Inventory's marks are drawn on Kiln's overlay, above the game's UI, so a mark under the game's item
 // menu (RMB on a slot: Equip, Salvage, Delete) sat on top of the menu. kiln.ui's popups (kiln_ui.h, 0.2.0-dev.31.9) gives
 // the game's popup panels of the last UI frame; DrawMarks leaves out the marks of the slots they cover, all of them while a
-// panel's rectangle is unknown or the error popup shows, and draws as before when Kiln does not read popups.
+// panel's rectangle is unknown or the error popup shows, and draws as before when Kiln does not read popups. Since
+// 0.2.0-dev.33.23 (GitHub issue 360) the game's floating item tooltip is among the rectangles too (PopupTooltip).
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Kiln;
@@ -108,6 +109,26 @@ public sealed unsafe class MarksPopupTests : IDisposable
         Assert.Empty(Marked(Popups(UiNative.PopupPanel | UiNative.PopupUnknown)));
         Assert.Empty(Marked(Popups(UiNative.PopupPanel | UiNative.PopupUnknown, (0, 0, 1, 1))));
         Assert.Empty(Marked(Popups(UiNative.PopupError)));
+    }
+
+    // GitHub issue 360: with a chest open, the item tooltip beside the hovered slot covered other marked slots and their
+    // borders were drawn over its text
+    [Fact]
+    public void The_item_tooltip_hides_the_marks_of_the_slots_it_covers_and_only_those()
+    {
+        // the tooltip right of slot 0 (x 180), 200 x 120 units: over slots 1-3 of row 0 and the top of 5-7 of row 1
+        Assert.Equal([0, 4], Marked(Popups(UiNative.PopupTooltip, (180, 100, 200, 120))));
+        // a slot it covers only in part loses its whole mark (the reporter's chest slot at the tooltip's corner)
+        Assert.Equal([0, 1, 2, 3, 4, 5, 6], Marked(Popups(UiNative.PopupTooltip, (419, 259, 300, 400))));
+        // over the item menu: both hide what they cover
+        Assert.Equal([4], Marked(Popups(UiNative.PopupPanel | UiNative.PopupTooltip, (90, 90, 20, 20), (180, 100, 300, 300))));
+    }
+
+    [Fact]
+    public void An_item_tooltip_without_its_rectangle_hides_nothing()
+    {
+        // its first frame (the panel has no size yet) or a build without ui.item_viewer_popup: marks as before
+        Assert.Equal([0, 1, 2, 3, 4, 5, 6, 7], Marked(Popups(UiNative.PopupTooltip)));
     }
 
     [Fact]

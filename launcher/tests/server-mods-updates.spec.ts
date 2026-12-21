@@ -31,7 +31,7 @@ type Mocks = {
     calls: () => string[]; holdTasks: (kind: string, hold: { gate: string } | null) => void; openGate: (name: string) => void;
     planCommand: (cmd: string, plan: { gate?: string }) => void;
   };
-  u: { source: (kind: string, id: string, repo: string, version?: string) => void; calls: () => { offline?: boolean }[] };
+  u: { source: (kind: string, id: string, repo: string, version?: string) => void; crucible: (id: string, offer: Record<string, unknown> | null) => void; calls: () => { offline?: boolean }[] };
 };
 /** Runs `f` with the launcher mock and the update mock (a function's text: it runs in the page). */
 const mocks = <T,>(page: Page, f: (x: Mocks) => T) =>
@@ -130,6 +130,30 @@ test("a server's Mods page marks the mods with a newer version as the main list 
   await expect(lamps.locator('[data-update-mark="online"]')).toHaveText("Update 1.3.0");
   await expect(tide.locator("[data-update-mark]")).toHaveCount(0);
 
+});
+
+test("an update from a Crucible pack on a server's page: the dialog stays, offers no profile switch, and the row's Update is next", async ({ page }) => {
+  await open(page, "/servers");
+  await mocks(page, ({ m, u }) => {
+    const lamps = m.addLibraryMod("kiln", { id: "ember-lamps", name: "Ember Lamps", version: "1.2.0", side: "server", clients: "none" });
+    m.serverMods.put([{ id: "ember-lamps", name: "Ember Lamps", version: "1.2.0", folder: "ember-lamps", enabled: true, source: lamps, clients: "none", state: null, kind: "kiln" }]);
+    u.crucible("ember-lamps", { version: "1.3.0", pack: { installed: true } });
+  });
+  await go(page, "/servers/lab/mods");
+  const lamps = serverRow(page, "ember-lamps");
+  await page.getByTestId("server-check-updates").click();
+  await lamps.locator('[data-update-mark="online"]').getByRole("button", { name: /Update 1\.3\.0 for Ember Lamps/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Update Ember Lamps from a Crucible pack" });
+  await dialog.getByRole("button", { name: "Install 1.3.0" }).click();
+  await expect(dialog).toContainText("Ember Lamps 1.3.0 is in your Library");
+  // the server's row read the new Library; the dialog is still there
+  const update = lamps.locator('button[data-update-mark="library"]');
+  await expect(update).toHaveText("Update 1.3.0");
+  await expect(dialog).toContainText("Ember Lamps 1.3.0 is in your Library");
+  await expect(dialog.getByRole("button", { name: "Use 1.3.0" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(update).toBeFocused();
 });
 
 test("no wrong Update: a copy put there by hand whose id comes from its name, and versions the check can't order, get no mark", async ({ page }) => {

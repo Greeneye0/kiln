@@ -7,6 +7,16 @@
 // before Kiln's proxy chain, any native mod or any hook runs: once per game exe (a marker per exe SHA-256), all or
 // nothing, bounded (kiln.json "new_build_backup": a size cap, free space left on the disk, the newest N kept).
 //
+// Since 0.2.0-dev.33.23 the same copy is also made before a world that was saved with things from mods in it (a placed
+// chest, a block, an item) is loaded without them: the game drops what it has no template for and its next save makes that
+// final. Two callers, one folder, one format, marked "missingContent" in backup.json:
+//   - run_idle: a start on which Kiln's managed side cannot bring the mods' content back or watch over it (Kiln idle on a
+//     game version it does not know, no mods wanted, .NET off or failed). The core asks before the game reads a save; the
+//     copy has every world whose last save Kiln made with mod content in it, plus the characters.
+//   - run_world: Kiln.Content found, at a world's load, that mod content the world was saved with is missing from this
+//     start (a mod removed, one block refused). The copy has that world, before the game's first save of it.
+// Neither copies again while the same bytes are still in one of the folder's backups.
+//
 // Copy-only: a save file is only ever opened for reading. Nothing here moves, renames, deletes or writes anything outside
 // the backup folder (<game>/kiln/backups/new-build/), and in it only its own backups, partial copies, markers and its
 // .lock: kiln-manage holds that lock while it restores one of these backups (or, on a client, any backup of the game's
@@ -43,7 +53,7 @@ struct Folder {
 struct Options {
     bool enabled = true;                          // "enabled"
     uint64_t max_bytes = uint64_t{4096} << 20;    // "max_mib": a backup bigger than this is not made (1..1048576 MiB)
-    uint32_t keep = 3;                            // "keep": automatic backups kept in the folder, newest first (1..50)
+    uint32_t keep = 3;                            // "keep": new-version backups kept in the folder, newest first (1..50)
 };
 
 struct Env {
@@ -79,6 +89,38 @@ struct Result {
 // Done: info; TooBig, NoRoom: warning; Failed: error), plus a warning when older backups could not be deleted.
 Result run(const Env& env);
 
+// ---- before a world is loaded without the mod content it was saved with (since 0.2.0-dev.33.23, the top of this file) ----
+// A start without Kiln's managed side. `without_mods`: kiln-manage's WithoutMods value, the manifest's "withoutMods"
+// ("no-mods": the player's choice; "unverified": a game version Kiln does not know, without mods; "safe-idle": Kiln cannot
+// run its mods), which every launcher since 0.2.0-dev.32.9 lists as a copy before a start without mods. `why`: the same in
+// words, for kiln.log. A save by a Kiln before 0.2.0-dev.33.23 counts as one with mod content: placed things were not noted
+// then. Outcomes as run()'s, without a marker file: Nothing when no world was last saved with mod content, Done when each
+// such world is already in a copy made before a start without mods as it is now (not a new-version backup: `keep` prunes
+// those). Never throws.
+Result run_idle(const Env& env, const std::string& without_mods, const std::string& why);
+
+// One loaded world, at the managed side's word. The file, and then the copy of it, must be the save the game loaded (the header
+// has `world`, `revision` and, unless 0, `unix_s`), and the file must read the same a second time: the game writes it in place,
+// so its next save can overtake the copy. Else Failed, and no backup is left that says otherwise.
+struct WorldCopy {
+    std::string world;               // the world's id as Kiln names it (a GUID, lower case, with dashes); empty: Kiln could not
+                                     // tell, only the file: its header says it, and it is copied only when Kiln's record
+                                     // of that save holds things from mods, or may (else Nothing)
+    uint32_t revision = 0, unix_s = 0;
+    std::filesystem::path file;      // the world file kiln.saves reads
+    std::string note;                // the manifest's "note": why, for the player (the launcher shows it)
+    std::vector<std::string> missing;  // what is missing, as "mod:name" (the manifest's record, for a support report)
+    bool unknown = false;            // Kiln could not tell what is missing (its record of the world cannot be read, or the
+                                     // comparison failed): copied only if Kiln's record of that save holds things from mods
+                                     // (else Nothing), and its first such copy is kept (missingContent.unknown); Done only
+                                     // in a copy with that mark, as a loss only in one made for each of its mods
+};
+Result run_world(const Env& env, const WorldCopy& w);
+inline constexpr size_t kKeepPerWorld = 10;  // copies of a world these two keep, newest first (kiln-manage's KEEP), besides its
+                                              // first copy, its first made for each mod's loss (a thing of no known mod
+                                              // counts as one of its own; a start without mods as one more) and its first
+                                              // marked unknown, which always stay
+
 // The folders of a dedicated server in `game` (kiln-manage server_backup_dirs): its savegame folder (enshrouded_server.json
 // "saveDirectory", relative to `game`, else <game>/savegame; label savegame, recursive) and Kiln's world records under
 // <game>/kiln/data (kiln-worlds, kiln-worldtables, kiln-build-regions, kiln-terrain).
@@ -101,6 +143,13 @@ bool rel_ok(const std::string& rel);
 // "20261104T120000Z" (a backup's id starts with it) and "2026-11-04T12:00:00Z" (its "created"), UTC.
 std::string stamp(std::time_t t);
 std::string rfc3339(std::time_t t);
+
+// A world file's header ("SV2C"; docs/re/saves.md): its id, revision and the UTC second it was written. False: not one.
+struct WorldHeader {
+    std::string world;
+    uint32_t revision = 0, unix_s = 0;
+};
+bool read_world_header(const std::filesystem::path& file, WorldHeader* out);
 
 // Tests only (null in Kiln): the free bytes of the volume holding `dir`; the time; called before each file is copied
 // (a test throws from it, or changes the file, to stand for a failure or a writer at that point).

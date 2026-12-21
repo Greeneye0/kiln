@@ -32,6 +32,7 @@ internal static class PlayerRulesRegistry
     private static readonly ActiveAltarPlacementRules[] PlacementFlags = Enum.GetValues<ActiveAltarPlacementRules>();
     private static readonly object Gate = new();
     private static string _given = "";
+    private static string? _lastRefusal;
     private static IDisposable? _watch;
     private static volatile DeclaredRegistryValues? _values;
     [ThreadStatic] private static bool _inside;
@@ -75,6 +76,7 @@ internal static class PlayerRulesRegistry
 
     private static DeclaredRegistryValues? Give(Func<string, PlayerRules?> get, IReadOnlyList<string> names, Func<string, string> sourceOf)
     {
+        if (DeclaredNative.Backend() is null) return null;  // presets also work without kiln.content
         var entries = new JsonObject();
         foreach (var n in names)
         {
@@ -102,11 +104,21 @@ internal static class PlayerRulesRegistry
         var text = entries.ToJsonString();
         lock (Gate)
         {
-            if (text == _given) return _values;
-            if (KilnDeclared.Provide(Name, entries) is not null) return null;  // the staged values still describe an earlier publication
-            _watch ??= KilnDeclared.Watch(Name, v => _values = v);
-            _values = KilnDeclared.Values(Name);
-            _given = text;
+            if (text != _given)
+            {
+                if (KilnDeclared.Provide(Name, entries) is { } why)
+                {
+                    // Retry on each lookup, but report a repeated refusal only once. The staged values belong to older presets.
+                    if (why != _lastRefusal)
+                        RulesRuntime.Log(LogLevel.Warn, $"{Name} rejected the preset list. Registry edits are skipped for all presets. {why}");
+                    _lastRefusal = why;
+                    return null;
+                }
+                _watch ??= KilnDeclared.Watch(Name, v => _values = v);
+                _values = KilnDeclared.Values(Name);
+                _given = text;
+            }
+            _lastRefusal = null;
             return _values;
         }
     }

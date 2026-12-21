@@ -2621,6 +2621,7 @@ managed	Kiln.Api	Kiln.CapabilityReason.None = 0 -> Kiln.CapabilityReason	<=0.2.0
 managed	Kiln.Api	Kiln.CapabilityReason.NotApplicable = 12 -> Kiln.CapabilityReason	0.2.0-dev.33.3	0.2.61
 managed	Kiln.Api	Kiln.CapabilityReason.Offline = 8 -> Kiln.CapabilityReason	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.CapabilityReason.Policy = 6 -> Kiln.CapabilityReason	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Api	Kiln.CapabilityReason.Reserved = 13 -> Kiln.CapabilityReason	0.2.0-dev.33.22	0.2.70
 managed	Kiln.Api	Kiln.CapabilityReason.ServiceMissing = 2 -> Kiln.CapabilityReason	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.CapabilityReason.ServiceOlder = 3 -> Kiln.CapabilityReason	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.CapabilityReason.Session = 9 -> Kiln.CapabilityReason	<=0.2.0-dev.26	<=0.2.1
@@ -19070,7 +19071,9 @@ managed	Kiln.Client	Kiln.GameInputPlayer.Options.get -> Kiln.GameInputOptions	0.
 managed	Kiln.Client	Kiln.GameInputPlayer.Press(Kiln.GameAction action, System.Numerics.Vector2 direction, int samples = 1) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Client	Kiln.GameInputPlayer.Press(Kiln.GameAction action, int samples = 1) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Client	Kiln.GameInputPlayer.Release(Kiln.GameAction action) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!	0.2.0-dev.33.18	0.2.68
+managed	Kiln.Client	Kiln.GameInputPlayer.SelectAmmo(int index) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!	0.2.0-dev.33.22	0.2.70
 managed	Kiln.Client	Kiln.GameInputPlayer.SelectSlot(int slot) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!	0.2.0-dev.33.18	0.2.68
+managed	Kiln.Client	Kiln.GameInputPlayer.StepAmmo(int step) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!	0.2.0-dev.33.22	0.2.70
 managed	Kiln.Client	Kiln.GameInputPlayer.StepSlot(int step) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Client	Kiln.GameInputRefusal	0.2.0-dev.33.18	0.2.68
 managed	Kiln.Client	Kiln.GameInputRefusal.Blocked = 8 -> Kiln.GameInputRefusal	0.2.0-dev.33.18	0.2.68

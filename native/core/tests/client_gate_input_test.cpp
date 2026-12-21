@@ -6,7 +6,7 @@
 //    by the game's decision (the advertised flag against the actual completion);
 //  - production keeps it unproven (gate:unproven with its reason, no play made); a test activation runs the binder;
 //  - the mapper's refusals for what the schema cannot say, and the key-only request's;
-//  - press, hold and release (a release finds its hold across whileUnfocused), select, a refused-at-once step;
+//  - press, hold and release (a release finds its hold across whileUnfocused), select, selectAmmo, a refused-at-once step;
 //  - a release always finishes its hold: with the play's 16 steps full (each hold keeps one), with the service's 64
 //    subscriptions full (a release makes no play), after the owner is revoked, after the client session ended, and after
 //    the Gate's result keep time read the hold UNCERTAIN;
@@ -165,6 +165,8 @@ constexpr uint64_t B(int n) { return uint64_t{1} << n; }
 constexpr gi::Bits kBits{0, 1, 2, 3, 5, 6, 7, 30, 31, 32, 50, 51, 52, 55, 53, 9, 10, 11};  // client 26430625 + SpecialAbility
 constexpr uint64_t kBlock = B(30), kJump = B(32);
 constexpr uint32_t kStick = 0x2b8;
+constexpr uint32_t kActionbar = 0x5a4, kAmmo = 0x5a6;  // the two selection inputs, two bytes each: isAbsolute, the selection
+uint32_t g_ammo = 0;  // the ammunition's field in the next fixture's layout; 0: a build without it
 gi::Layout play_layout() {
     gi::Layout l{};
     l.digital = 936;
@@ -172,8 +174,9 @@ gi::Layout play_layout() {
     l.held = 0x14f68;
     l.step = 0xe17e9c;
     l.period = 0xe17e80;
-    l.actionbar = 0x5a4;
+    l.actionbar = kActionbar;
     gi::make_layout(kBits, &l);
+    l.ammo = g_ammo;  // after make_layout, which takes it from the build's bits
     l.stick = kStick;
     return l;
 }
@@ -303,7 +306,7 @@ void catalog_and_production() {
     const size_t at = cat.find("{\"action\":\"localPlayer.input\"");
     const size_t next = at == std::string::npos ? at : cat.find("{\"action\":", at + 1);
     const std::string e = at == std::string::npos ? "" : cat.substr(at, next == std::string::npos ? std::string::npos : next - at);
-    check(has(e, R"("pending":true)") && has(e, R"("step":{"type":"enum","required":false,"values":["press","hold","release","select"])") &&
+    check(has(e, R"("pending":true)") && has(e, R"("step":{"type":"enum","required":false,"values":["press","hold","release","select","selectAmmo"])") &&
               has(e, R"("action":{"type":"enum","required":false,"values":["primaryAttack","secondaryAttack","block","dodge","jump","interact","sneak","sprint","special"])") &&
               has(e, R"("samples":{"type":"int","required":false,"min":1,"max":36000,)") &&
               has(e, R"("directionX":{"type":"number","required":false,"min":-1,"max":1,)") &&
@@ -321,7 +324,7 @@ void catalog_and_production() {
 void mapper_refusals() {
     Fixture f;
     const struct { const char* json; const char* want; } cases[] = {
-        {"{}", R"(gate:range: input: "step" is needed (press, hold, release or select))"},
+        {"{}", R"(gate:range: input: "step" is needed (press, hold, release, select or selectAmmo))"},
         {R"({"step": "press"})", R"(gate:range: input: "action" is needed for a press)"},
         {R"({"step": "hold", "action": "jump", "samples": 3})", R"(gate:range: input: "samples" is a press's)"},
         {R"({"step": "press", "action": "dodge", "directionX": 0.5})", "gate:range: input: directionX and directionY come together"},
@@ -330,7 +333,14 @@ void mapper_refusals() {
         {R"({"step": "select", "slot": 1, "action": "jump"})", "gate:range: input: a select takes no \"action\""},
         {R"({"step": "select", "slot": 0, "relative": true})", "gate:range: input: a relative select's slot is a step"},
         {R"({"step": "select", "slot": -1})", R"(gate:range: input: "slot" is 0..127)"},
-        {R"({"step": "press", "action": "jump", "slot": 2})", R"(gate:range: input: "slot" and "relative" are a select's)"},
+        {R"({"step": "press", "action": "jump", "slot": 2})", R"(gate:range: input: "slot" and "relative" are a select's or a selectAmmo's)"},
+        {R"({"step": "selectAmmo"})", R"(gate:range: input: "slot" is needed for a selectAmmo)"},
+        {R"({"step": "selectAmmo", "slot": 1, "action": "primaryAttack"})", "gate:range: input: a selectAmmo takes no \"action\""},
+        {R"({"step": "selectAmmo", "slot": 0, "relative": true})", "gate:range: input: a relative selectAmmo's slot is a step"},
+        {R"({"step": "selectAmmo", "slot": -1})", R"(gate:range: input: "slot" is 0..127)"},
+        {R"({"step": "selectAmmo", "slot": 128})", R"(gate:range: input: "slot" is int in [-128, 127])"},
+        {R"({"step": "selectAmmo", "slot": 1, "samples": 2})", R"(gate:range: input: "samples" is a press's)"},
+        {R"({"step": "selectAmmo", "slot": 1, "directionX": 0, "directionY": 1})", "gate:range: input: a direction is a press's or a hold's"},
         {R"({"step": "press", "action": "fly"})", R"(gate:range: input: "action" is enum: one of)"},
         {R"({"step": "press", "action": "jump", "samples": 36001})", R"(gate:range: input: "samples" is int in [1, 36000])"},
         {R"({"step": "press", "action": "jump", "keys": 1})", "gate:range: input: no argument \"keys\""},
@@ -353,6 +363,13 @@ void mapper_refusals() {
               ci::step_from_args(a, &q, &why) && q.step.kind == KILN_GAME_STEP_SELECT && q.step.slot == -1 &&
               q.step.flags == KILN_GAME_STEP_RELATIVE && q.step.action == 0 && !q.unfocused,
           "mapper: a relative select: a step of -1");
+    check(A::parse(gs::kLocalPlayerActions[gs::kLocalPlayerActInput], R"({"step": "selectAmmo", "slot": 3})", &a, &why) &&
+              ci::step_from_args(a, &q, &why) && q.step.kind == KILN_GAME_STEP_SELECT_AMMO && q.step.slot == 3 && !q.step.flags &&
+              q.step.action == 0 && q.step.samples == 0 &&
+              A::parse(gs::kLocalPlayerActions[gs::kLocalPlayerActInput], R"({"step": "selectAmmo", "slot": -128, "relative": true})", &a, &why) &&
+              ci::step_from_args(a, &q, &why) && q.step.kind == KILN_GAME_STEP_SELECT_AMMO && q.step.slot == -128 &&
+              q.step.flags == KILN_GAME_STEP_RELATIVE,
+          "mapper: selectAmmo: a place in the item's list, or a step");
     check(A::parse(gs::kLocalPlayerActions[gs::kLocalPlayerActInput], R"({"step": "press", "action": "special"})", &a, &why) &&
               ci::step_from_args(a, &q, &why) && q.step.action == KILN_GAME_ACTION_SPECIAL && q.step.samples == 1,
           "mapper: a press is one sample when samples is left out");
@@ -438,6 +455,40 @@ void select_and_unsupported() {
     check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "no local player in a live client world") && f.plays->open() == 0,
           "press: no sample of the live session: refused at once (" + text(r) + ")");
     g_live = 3;
+}
+
+// ---- selectAmmo (KILN_GAME_STEP_SELECT_AMMO, since 33.22): the ammunition's own field, never the action bar's ----
+void select_ammo() {
+    {
+        Fixture f;
+        const KilnGateResult r = f.c.act(f.c.mod, R"({"step": "selectAmmo", "slot": 1})");
+        check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:unavailable: input: not on this game build") && f.plays->open() == 0,
+              "selectAmmo: a build without the input: refused at once, unavailable (" + text(r) + ")");
+    }
+    g_ammo = kAmmo;
+    {
+        Fixture f;
+        const struct { const char* json; uint8_t absolute, selection; } steps[] = {
+            {R"({"step": "selectAmmo", "slot": 3})", 1, 3},
+            {R"({"step": "selectAmmo", "slot": 0})", 1, 0},
+            {R"({"step": "selectAmmo", "slot": -1, "relative": true})", 0, 0xff},
+        };
+        for (const auto& x : steps) {
+            const uint64_t t = f.c.ask(f.c.mod, x.json);
+            check(f.c.result(t).outcome == KILN_GATE_PENDING, std::string("selectAmmo: pending first: ") + x.json);
+            uint8_t* rec = f.game.record.data();
+            std::memset(rec + kActionbar, 0, 4);  // the game's own fill zeroes both selections
+            f.game.set_digital(0);
+            gi::observe({f.game.rec(), f.game.in(), f.game.w(), kPlayer, g_session, ++g_version}, kGame);
+            check(rec[kAmmo] == x.absolute && rec[kAmmo + 1] == x.selection && !rec[kActionbar] && !rec[kActionbar + 1] && !f.game.digital(),
+                  std::string("selectAmmo: the ammunition's field alone has it at the sample: ") + x.json);
+            gi::message(f.game.rec(), kPlayer, g_version, g_session, kGame);
+            const KilnGateResult r = f.c.result(t);
+            check(r.outcome == KILN_GATE_APPLIED && has(f.c.receipt(t), R"("samples":1,"unchecked":false)") && f.plays->open() == 0,
+                  std::string("selectAmmo: applied at the game's message: ") + x.json + " (" + text(r) + ")");
+        }
+    }
+    g_ammo = 0;
 }
 
 // ---- lost focus ends a hold ----
@@ -777,6 +828,7 @@ int main() {
     press();
     hold_release();
     select_and_unsupported();
+    select_ammo();
     lost_focus();
     saturated_queue();
     subscriptions_full();

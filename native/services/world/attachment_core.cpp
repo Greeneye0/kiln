@@ -122,7 +122,7 @@ uint32_t Lifecycle::check_parent(const Request& request) {
     return KILN_ATTACH_NONE;
 }
 
-uint32_t Lifecycle::validate(const Request& request, const Row* old, bool* player, LabRider& rider, bool worker) {
+uint32_t Lifecycle::validate(const Request& request, const Row* old, bool* player, AdmittedRider& rider, bool worker) {
     if (request.size < sizeof(Request) || request.reserved || !request.child.entity || !request.parent.entity ||
         !valid_offset(request.offset)) return KILN_ATTACH_INVALID;
     if (!request.child.generation || !request.parent.generation) return KILN_ATTACH_STALE;
@@ -158,7 +158,7 @@ State Lifecycle::attach(KilnOwner owner, Request request) {
         return answer(KILN_ATTACH_BUSY);
     if (!old && rows_.size() >= kMaxLinks) return answer(KILN_ATTACH_BUSY);
     bool player = false;
-    LabRider rider{};
+    AdmittedRider rider{};
     if (const auto reason = validate(request, old, &player, rider)) return answer(reason);
     if (player && (old || !game_.safety())) return answer(KILN_ATTACH_GUARD_UNAVAILABLE);
 
@@ -419,8 +419,8 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
             reason = problem(child, true);
             if (!terminal_loss(reason) && !game_.owner_alive(current.state.owner)) reason = KILN_ATTACH_OWNER_UNLOADED;
         }
-        // Voluntary removal has already withdrawn the worker permit. A lost target upgrades the
-        // recovery route before that expected invalid permit can hide the loss.
+        // Record target loss before the expected withdrawal of the worker permit can hide it.
+        // The receipt changes, but recovery still honors the rider's earlier choice to get off in place.
         if (current.guard && current.state.state == KILN_ATTACH_ENDING &&
             current.state.reason == KILN_ATTACH_VOLUNTARY && !terminal_loss(reason)) {
             const auto parent = problem(game_.inspect(current.state.relation.parent), false);

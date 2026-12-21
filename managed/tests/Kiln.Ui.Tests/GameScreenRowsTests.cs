@@ -232,6 +232,9 @@ public sealed unsafe class GameScreenRowsLifetimeTests
                     new GameScreenRow(HudScreen.FlameAltar, "Hidden") { Value = _ => "x", When = _ => false }).Ok);
                 Assert.True(GameScreenRowsRuntime.Set(mod, "upgrade",
                     new GameScreenRow(HudScreen.AltarUpgrade, "Upgrade only") { Value = _ => "1" }).Ok);
+                Assert.Equal("Upgrade only", GameScreenRowsRuntime.Get(mod, "upgrade")!.Label.ToString());  // 33.23: reads back by id
+                Assert.Null(GameScreenRowsRuntime.Get(null, "upgrade"));  // another owner's id is its own
+                Assert.Null(GameScreenRowsRuntime.Get(mod, "nothing"));
 
                 GameScreenRowsRuntime.Tick(On(HudScreen.InGame, 1));
                 Assert.Empty(FakeScreenRows.Sets);  // nothing on a screen without rows
@@ -254,7 +257,10 @@ public sealed unsafe class GameScreenRowsLifetimeTests
                 Assert.Contains(FakeScreenRows.Sets, s => s.Hud == 12 && s.Labels.Length == 0);  // the left screen is cleared
                 Assert.Contains(FakeScreenRows.Sets, s => s.Hud == 13 && s.Labels.SequenceEqual(["Upgrade only"]));
 
+                Assert.True(GameScreenRowsRuntime.Remove(mod, "upgrade"));
+                Assert.Null(GameScreenRowsRuntime.Get(mod, "upgrade"));
                 mod.Retire();  // unload: UiEngine.Retire -> RemoveOwnedBy
+                Assert.Null(GameScreenRowsRuntime.Get(mod, "radius"));
                 FakeScreenRows.Sets.Clear();
                 GameScreenRowsRuntime.Tick(On(HudScreen.AltarUpgrade, 6));
                 var cleared = Assert.Single(FakeScreenRows.Sets);

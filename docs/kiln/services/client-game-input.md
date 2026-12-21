@@ -25,7 +25,7 @@ TSan) and C# tests over a stand-in table cover it.
 
 | Layer | Where |
 |---|---|
-| C table | `native/core/abi/services/kiln_client_game_input.h` (`kiln.client.game_input` v3, in-core; v2's `hold` since 0.2.0-dev.32.16; v3's `subscribe2`, `play` and `play_step` since 0.2.0-dev.33.18) |
+| C table | `native/core/abi/services/kiln_client_game_input.h` (`kiln.client.game_input` v4, in-core; v2's `hold` since 0.2.0-dev.32.16; v3's `subscribe2`, `play` and `play_step` since 0.2.0-dev.33.18; v4's `play_held` since 0.2.0-dev.33.23) |
 | Native | `native/core/src/services/client_game_input.cpp` (rules), `client_game_input_service.cpp` (hooks, gates, table), `client_input.cpp` / `client.cpp` (the shared observation link) |
 | Managed | `managed/services/Kiln.Client/GameInput.cs`: `GameInput`, `GameAction`, `GameInputSample`, `GameInputHandler`; since 0.2.0-dev.33.18 `GameInputOptions`, `GameInputGate`, `GameInputPlayer`, `GameInputResult`, `GameInputRefusal` |
 | sigdb | `sigdb/symbols/client.d/client-input.json` (`client.input_observation`), `client-game-input.json` (`client.game_input_sites`), `client-actionbar.json` (`client.actionbar_input`, since 0.2.0-dev.32.16), `client-movement.json` (`client.movement_input`, since 0.2.0-dev.33.18) |
@@ -57,10 +57,11 @@ var autoRelease = GameInput.OnSample((ref GameInputSample s) =>
 | `GameInput.IsHeld(action)` | held at the last sample, as the game sampled it; false when there is no fresh sample (250 ms) of the live client world. Any thread, never throws |
 | `GameInput.WasPressed(action)` | held at the last sample and not at the one before it in the same world. Any thread, never throws |
 | `GameInput.HeldItem` | `ItemId?`: the item held at the last sample (any item, from the game's own held item); null when nothing is held, without a fresh sample (250 ms) or where `Available` is false. Any thread, never throws. Since 0.2.0-dev.32.17 |
+| `GameInput.HotbarSlot` | `int?`: the local player's selected action bar slot, the game's own `SlotSelection.actionbarSlotSelection.index` (0..15: slot `index % 8` of bar `index / 8`, the number a server reads as `HotbarIndex`), what `SelectSlot` and `StepSlot` change. kiln-tools' held-item observer reads it at each client world step ([kiln.tools](tools.md#hotbar-slot-since-020-dev3323)), fresh within one step. Null on a dedicated server, before a local player is in a world, in a new world's first step and on a client build kiln-tools' presentation is not qualified for (the current client 27410447 is). Any thread, never throws. Since 0.2.0-dev.33.23 |
 | `GameInput.OnSample(handler)` | calls `handler(ref sample)` at each sample while the gates are open, on the game's main thread, until the returned handle is disposed or the mod unloads; five throws in a row remove it |
 | `GameInput.Repeat(action, interval, whileHeld = null)` | presses `action` for one sample, releases it until `interval` (at least 50 ms) after that press, presses again, while `whileHeld` is true (default: the action itself is held) and the gates are open; ends when disposed, when the world ends (it belongs to the world of its first sample) or when the mod unloads |
 | `GameInputSample.Player` | the local player |
-| `GameInputSample.HeldKind` | `ActionKind?` of the held item: Melee, Bow, Tool (axes and pickaxes; also the fishing rods, instruments and camera, which share the axes' equipment slot), or null (`ActionKind` is in Kiln.Api: no Kiln.Combat reference needed) |
+| `GameInputSample.HeldKind` | `ActionKind?` of the held item: Melee, Bow, Tool (axes and pickaxes; also the fishing rods, instruments and camera, which share the axes' equipment slot), or null (`ActionKind` is in Kiln.Api: no Kiln.Combat reference needed). On a server you joined it was always null (and `BowFullyDrawn` false) before 0.2.0-dev.33.22 |
 | `GameInputSample.HeldItem` | `ItemId?` of the held item at this sample, of any kind (not only what `HeldKind` names); null when nothing is held. `Items.Get(id)` gives its name. Since 0.2.0-dev.32.17 |
 | `GameInputSample.BowFullyDrawn` | a bow draw has reached its effective charge duration (`ActionSpeed` included) |
 | `GameInputSample.IsHeld(action)` | the action as the game sampled it, before any handler |
@@ -83,7 +84,8 @@ clear the family.
 | `GameAction` | Down | Family adds | Default input (as the game maps it) |
 |---|---|---|---|
 | `PrimaryAttack` | `MainhandAction`, `RangedCombatShoot`, `RangedCombatShoot_Tap` | `MainhandAction_Tap`, `_Hold`, `_Release` | left mouse: light attack, tool swing, bow shot |
-| `SecondaryAttack` | `RangedCombatArm` | - | right mouse: aim with a bow or staff |
+| `SecondaryAttack`, with keyboard and mouse and a bow, a staff or a wand in hand (since 0.2.0-dev.33.22) | `Block` (held: `RangedCombatArm` too) | `RangedCombatArm` | right mouse: aim |
+| `SecondaryAttack`, otherwise | `RangedCombatArm` | - | the game's other aim input (Q, a controller's trigger) |
 | `Block` | `Block` | - | block |
 | `Dodge` | `Evade` | - | dodge |
 | `Jump` | `Jump` | - | jump |
@@ -91,6 +93,27 @@ clear the family.
 | `Sneak` (since 0.2.0-dev.32.37, `KILN_GAME_ACTION_SNEAK` 6) | `Sneak` | - | sneak (the key as held, before the game's own toggle setting; character flight sinks while it is held) |
 | `Sprint` (since 0.2.0-dev.33.4, `KILN_GAME_ACTION_SPRINT` 7) | `Sprint` | - | sprint (the key as held; character flight is faster while it is held) |
 | `Special` (since 0.2.0-dev.33.18, `KILN_GAME_ACTION_SPECIAL` 8) | `SpecialAbility` | `SpecialAbility_Tap`, `_Hold` | the held weapon's special |
+
+**The aim (since 0.2.0-dev.33.22, kiln#359).** The game has two aim inputs, and the right mouse button is not
+`RangedCombatArm`: with keyboard and mouse it writes `Block`, and the game aims the bow, staff or wand in hand by that bit
+([the game side](../../re/game-input.md#aiming-since-020-dev3322)). Kiln decides at each sample which one `SecondaryAttack`
+is, so a hold goes on when the item in hand or the device changes. A melee weapon, a shield, a tool or an empty hand never
+gets `Block` from it. This is read from the game's code and not yet seen in a running game; for a staff or a bow that code
+takes `RangedCombatArm` too, so why it did not aim the staff in kiln#359 is not known. What follows:
+
+- `IsHeld(SecondaryAttack)` is now true while the player aims with the right mouse button (and a `Repeat` of it runs);
+  `IsHeld(Block)` is too, as before (it is the same input). `Release(SecondaryAttack)` and `ToolInput`'s `HoldActions` keep
+  both aim inputs from the game while such an item is in hand, and leave `Block` alone with any other.
+- With a wand in hand it aims the wand. `RangedCombatArm` draws the bow or staff of the ranged slot there, as it still does
+  with a melee weapon or a tool in hand.
+- The player can set the aim to toggle, and block. While Kiln presses `SecondaryAttack` or `Block`, and for the 8 samples
+  after, that input is as held instead, so letting go always ends it, also when the player had toggled it on before. The
+  player's own setting is back after that, and a button the player holds down themselves meanwhile stays theirs until it
+  goes up.
+- `Block` and this aim are one input: while a `GameInputPlayer` holds one of them, letting go of the other changes nothing
+  and answers `Changed`.
+- A staff casts only when `PrimaryAttack` is still down at the end of its charge. Hold the aim, then hold `PrimaryAttack`
+  for the staff's charge time; a press of a few samples ends before it and casts nothing.
 
 A press written for one sample has no `_Hold`: the game's heavy attack comes from holding, so one-sample presses are
 light attacks. The list may grow (append only). `Sneak`'s and `Sprint`'s bits are named, not numbered: `PlayerInputType` bits 55
@@ -197,8 +220,13 @@ if (await player.SelectSlot(2) is { Ok: false } slot) Log.Info($"slot: {slot.Rea
 | `Press(action, direction, samples = 1)` | the same with the movement stick held toward `direction` while it is down (below) |
 | `Hold(action)` / `Hold(action, direction)` | down from the next sample until this player's `Release(action)`; answered when the hold ends (`Ok` when a `Release` ended it) |
 | `Release(action)` | ends this player's hold of `action`: up at the next sample; answered at that sample (`NotDown` without such a hold, or behind a `Press` of the same action) |
+| `IsHeld(action)` | whether this player keeps `action` down as of the last sample: a `Press` not yet up, a `Hold` not yet released. Its own steps only (the keys and other players are `GameInput.IsHeld`); false while a step waits its turn, after `Dispose`, where the row is off and on a Kiln before 0.2.0-dev.33.23 (`play_held`). Any thread, never throws. Since 0.2.0-dev.33.23 |
 | `SelectSlot(slot)` | the action bar's selection input for one sample: an absolute slot (0 the first, as a slot key) |
-| `StepSlot(step)` | the same as a relative step (+1 next, -1 previous, as a wheel notch); the game wraps it |
+| `StepSlot(step)` | the same as a relative step (+1 next, -1 previous, as a wheel notch); the game wraps it. `GameInput.HotbarSlot` reads the slot back (since 0.2.0-dev.33.23) |
+| `SelectAmmo(index)` | the spell of the staff in hand, for one sample: its place in the list the game shows (0 the first), as the game's number keys while aiming. The arrow with a bow, the bait with a fishing rod, the material with a building item. Since 0.2.0-dev.33.22 |
+| `StepAmmo(step)` | the same as a relative step (+1 next, -1 previous); the game wraps it, and takes one for a spell or an arrow only while aiming. Since 0.2.0-dev.33.22 |
+| `SelectAmmoItem(item)` | Kiln.Ui: the item's place in `play.Ammo` now, then as `SelectAmmo(index)`; `NotListed` at once when the list does not have it. Since 0.2.0-dev.33.23 |
+| `Ammo` | Kiln.Ui: the list `SelectAmmo` picks from (`GameInput.Ammo`, below). Since 0.2.0-dev.33.23 |
 | `Options` | what the player was made with |
 | `Dispose()` | ends the player: what it holds goes up at once, its open steps answer `Ended`; also when the mod unloads, and when the garbage collector finalizes a player dropped without it |
 
@@ -220,6 +248,30 @@ adds its own hold bit), so a release or press-up of one while the other keeps it
 `Changed`; of two slot selections at one sample the later player's is sent, the other answers `Changed`. A player keeps up
 to 16 unfinished steps (`InvalidOperationException` past that).
 
+**A spell (since 0.2.0-dev.33.22).** `SelectAmmo` writes the game's own selection input
+(`ClientPlayerInput.clientOnlyPlayerInput.inventoryStockSelection`), and the game looks the place up in its list for the item
+in hand and sends that item ([the game side](../../re/game-input.md#the-ammunitions-selection-since-020-dev3322)). The list is
+what the player carries, in the order the player sorts it by: a spell's place can change, and differs between players.
+`Ok` says the game got the input. The game ignores a place past the list's end, and an item in hand without such a list,
+without an answer Kiln could pass on. `SelectAmmo` needs no aim; `StepAmmo` does for spells and arrows. The steps of
+`SelectAmmo` and `StepAmmo` run in order with each other and beside every other step; of two at one sample the later
+player's is sent, the other answers `Changed`. A build without the input in its reflection answers `Unsupported` (no
+capability row of its own).
+
+**The list (since 0.2.0-dev.33.23).** Kiln.Ui reads the list back: `GameInput.Ammo` (and `play.Ammo`) is a `PlayerAmmo`,
+the list of the item in hand as the game last built it, in its order, so entry `[i]` is the item `SelectAmmo(i)` picks
+([the game side](../../re/game-input.md#the-ammunitions-list-since-020-dev3323)). It has `Known`, `Kind` (`AmmoKinds`),
+`Held` (the item in hand), `SelectedIndex` and `Selected`, `Truncated` (the game has more than 128 rows; a place past
+them is not readable), `Revision`, `Count`, an indexer, `IndexOf(item)`, `Contains(item)`, and it enumerates
+`AmmoEntry` {`Index`, `Item`, `Count`, `DisplayName`}. `GameInput.AmmoOf(kind)` reads one kind's list whatever is in hand
+(the arrows while a staff is up; only the item in hand's list is the one `SelectAmmo` picks from). Any thread, never
+throws: not `Known` on a server, before the HUD's first build in a world, or where the row `ui.ammo.list` is off. The read
+allocates only when the list changed: the same object comes back while `Revision` stands, so poll it. `SelectAmmoItem(item)`
+looks the place up when it is called; the game builds the list every frame, so a list re-sorted in that frame (by last use
+or amount) can move the item before the sample, and a weapon switched in that frame takes the place in its own list: read
+`Selected` afterwards when that matters. What the game does with the
+choice on the server is `PlayerSelectingAmmoEvent` (Kiln.Items; [player state](player-state.md#choosing-ammunition-since-020-dev3323)).
+
 **A direction.** `direction` is the game's movement stick (`ClientPlayerInputData.movementStick`) from the camera: X right
 (-1 left .. 1 right), Y forward (-1 back .. 1 forward). Kiln writes it in place of the keys' own while the step keeps its
 action down (a later step's direction wins) and gives the game's own back after it. For `Dodge` it is a dodge that way,
@@ -240,13 +292,14 @@ Kiln wrote for it).
 |---|---|
 | `Gate` | a gate is closed (`Gate` says which); a step that was down ends there |
 | `Skipped` | the game skipped its input writer for a sample of it (blocked input): Kiln took its input back out of that message |
-| `Changed` | the game did not get what the step asked for: the record changed before the input message sent it, or another player kept the action down (or chose another slot) at that sample |
+| `Changed` | the game did not get what the step asked for: the record changed before the input message sent it, or another player kept the action down (or chose another slot or spell) at that sample |
 | `NoPlayer` | no local player in a live client world (answered at once), or it changed |
 | `WorldEnded` | the client world ended |
 | `Ended` | the player was disposed (or finalized), or its mod unloaded, first |
-| `Unsupported` | not on this build: `Special`'s names, the stick (`client.game_input_stick`) or the action bar (`client.actionbar_hold`); answered at once |
+| `Unsupported` | not on this build: `Special`'s names, the stick (`client.game_input_stick`), the action bar (`client.actionbar_hold`) or the input of `SelectAmmo`; answered at once |
 | `Blocked` | a Kiln.ToolInput hold releases that action, or holds the action bar |
 | `Down` | `Press` or `Hold` of an action this player holds down: `Release` it first |
+| `NotListed` | Kiln.Ui's `SelectAmmoItem(item)`: the item is not in the list the game shows for the item in hand (answered at once, nothing sent; managed only: native never answers 12). Since 0.2.0-dev.33.23 |
 | `NotDown` | `Release` of an action this player does not hold down |
 | `Fault` | the game's input record could not be read or written |
 
@@ -258,16 +311,17 @@ subscriptions.
 **Multiplayer.** The steps are the local player's own input, sent to the host or server as the game sends the player's
 own; the host or server still decides what happens. Nothing is synced.
 
-**Through the Gate** (registry `localPlayer`, action `input`, client-owned). `LocalPlayer.PlayInput(key, step, action,
-samples, directionX, directionY, slot, relative, whileUnfocused)` builds a request for one step (`press`, `hold`,
-`release` or `select`); the client's Gate turn plays it through these same plays under the calling mod, one play per mod
-and `whileUnfocused`, ended when it has no step left. The request is pending until the game decided the step, then
+**Through the Gate** (registry `localPlayer`, action `input`, client-owned, since 0.2.0-dev.33.23). `LocalPlayer.PlayInput(key,
+step, action, samples, directionX, directionY, slot, relative, whileUnfocused)` builds a request for one step (`press`, `hold`,
+`release`, `select` or `selectAmmo`); the client's Gate turn plays it through these same plays under the calling mod, one play
+per mod and `whileUnfocused`, ended when it has no step left. The request is pending until the game decided the step, then
 applied with a receipt (`samples`, `unchecked`, `firstSequence`, `lastSequence`) or refused with the reason a
 `GameInputResult` gives. A `release` goes to the mod's own hold of that action, whichever play holds it, and always
 finds room: each hold keeps one of its play's 16 steps for its release. A mod that unloads has its open requests dropped
 and its holds go up. A request without `step` (the key-only `LocalPlayer.Input(key)` sends none) is refused `gate:range`.
 A hold longer than the Gate keeps a result (10 minutes) reads `UNCERTAIN` there; the hold stays down until its release,
-which still ends it. The action stays unproven, refused `gate:unproven`, until a game client has played one.
+which still ends it. The action stays unproven until a game client has played one: every request is refused `gate:unproven`
+and nothing is played. Use `GameInput.Play` until then.
 
 ## C (native plugins)
 
@@ -281,7 +335,8 @@ repeat starts again in a new world instead of ending (Kiln.Client ends its own).
 
 Since 0.2.0-dev.33.18 (v3, a 72-byte table: check `header.size >= 72` before these): `subscribe2(owner, flags, fn, user,
 out)` (`KILN_GAME_INPUT_WHILE_UNFOCUSED` or 0), `play(owner, flags, done, out)` and `play_step(play, step, user, out_now)`
-with a `KilnGameInputStep` {size, kind (`KILN_GAME_STEP_PRESS`, `_HOLD`, `_RELEASE`, `_SELECT`), action, samples, flags
+with a `KilnGameInputStep` {size, kind (`KILN_GAME_STEP_PRESS`, `_HOLD`, `_RELEASE`, `_SELECT`; since 0.2.0-dev.33.22
+`_SELECT_AMMO`, 5, which an older Kiln answers `INVALID_ARGUMENT`), action, samples, flags
 (`KILN_GAME_STEP_STICK`, `KILN_GAME_STEP_RELATIVE`), slot, stick_x, stick_y}. `out_now->status` is `KILN_GAME_RESULT_QUEUED`
 (then `done(result, user)` comes once: on the game's main thread, except an `ENDED` from `unsubscribe(play)`, which comes
 on the thread that calls it) or `KILN_GAME_RESULT_REFUSED` at once (`NO_PLAYER`,
@@ -289,6 +344,13 @@ on the thread that calls it) or `KILN_GAME_RESULT_REFUSED` at once (`NO_PLAYER`,
 (`KILN_GAME_RESULT_UNCHECKED`), samples, first_step, last_step, first_sequence, last_sequence}. `unsubscribe(play)`
 answers the open steps `ENDED` through `done` before it returns; a revoked owner's play ends without calls. The header
 has the full rules.
+
+Since 0.2.0-dev.33.23 (v4, an 80-byte table: check `header.size >= 80` before it): `play_held(play, out_down)` sets
+`*out_down` to the actions the play keeps down as of its last sample (bit `1u << KILN_GAME_ACTION_*`): a press from its
+first sample to its up sample, a hold until its release, a closed gate or the play's end. Only the play's own steps, not
+the keys or another play. `*out_down` is 0 on every error: `INVALID_ARGUMENT` (no `out_down`), `NOT_FOUND` (not a play,
+or ended), `UNAVAILABLE` (the row is off). Any thread. The hotbar's selected slot is kiln-tools' `kiln.tools`
+`hotbar_slot` ([tools](tools.md#hotbar-slot-since-020-dev3323)), not this table.
 
 ## Capability rows
 

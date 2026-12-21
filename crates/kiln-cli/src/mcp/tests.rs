@@ -40,7 +40,7 @@ fn the_fixture_parses() {
     assert_eq!(b.assemblies.len(), 2);
     assert!(b.types.iter().any(|t| t.name == "ActionSpeed" && t.members.len() == 5));
     assert!(b.caps.iter().any(|r| r.name == "combat.heal" && r.server.as_deref() == Some("unavailable")));
-    assert_eq!(b.reasons.len(), 8);  // through `reserved` (code 13, Kiln 1.0)
+    assert_eq!(b.reasons.len(), 8);  // through `reserved` (code 13, 0.2.0-dev.33.22)
     assert_eq!(b.released.len(), 3);
     assert!(b.notes.contains_key("0.2.0-dev.31.30"));
     assert!(b.schemas.contains_key("kiln.mod.schema.json") && b.schemas.contains_key("registry/loot.json"));

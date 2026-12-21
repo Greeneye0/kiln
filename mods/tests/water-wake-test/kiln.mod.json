@@ -1,0 +1,9 @@
+{
+  "id": "water-wake-test",
+  "name": "water wake lab test",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "WaterWakeTest.dll",
+  "side": "server",
+  "description": "Lab only: founds Flame Altar bases on open ground, digs a pit in every 8 m water chunk of them and fills it, and shortens the game's 30-minute SceneChunk reset. Driven by tools/labbot/verify_water_wake.py (docs/re/world.md \"Waking a sleeping chunk, and the 100-chunk ceiling\")."
+}

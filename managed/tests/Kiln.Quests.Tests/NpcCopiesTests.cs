@@ -330,4 +330,27 @@ public sealed class NpcCopiesTests
                 foreach (var k in keys) Quests.NpcRegistry.Remove(k);
         }
     }
+
+    [Fact]
+    public void BindNpc_reads_back_by_the_same_full_id()
+    {
+        // 33.23 do/get review: the entity BindNpc bound reads back by the NPC's full id (in this class: the bindings are process-wide)
+        const string Smith = "do-get-mod.smith", Other = "do-get-mod.baker";
+        try
+        {
+            Assert.Equal(EntityId.None, Quests.BoundNpc(Smith));
+            Quests.BindNpc(Smith, new EntityId(81101));
+            Assert.Equal(new EntityId(81101), Quests.BoundNpc(Smith));
+            Assert.Equal(EntityId.None, Quests.BoundNpc(Other));
+            Quests.BindNpc(Smith, new EntityId(81102));  // a new binding replaces the old one
+            Assert.Equal(new EntityId(81102), Quests.BoundNpc(Smith));
+            Dialogues.Unbind(Smith);
+            Assert.Equal(EntityId.None, Quests.BoundNpc(Smith));
+            Assert.Throws<ArgumentNullException>(() => Quests.BoundNpc(null!));
+        }
+        finally
+        {
+            Dialogues.Unbind(Smith);
+        }
+    }
 }

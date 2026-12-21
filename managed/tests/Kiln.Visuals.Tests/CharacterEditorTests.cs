@@ -515,6 +515,54 @@ public sealed unsafe class CharacterEditorTests : IDisposable
     }
 
     [Fact]
+    public void BarberDraft_HandsOverACopiedTileAsThePlayersPick_AndAStyleTheModSetsAsTheMods()
+    {
+        _host.IsHosting = true;
+        _host.LocalPlayer = new EntityId(1);
+        var baseLook = CharacterCatalog.Presets
+            .First(x => x.Offered && CharacterCatalog.IsGameStyle(x.Hair) && CharacterCatalog.IsGameStyle(x.Beard)).Look;
+        var hairColor = CharacterCatalog.HairColors.First(c => c.Id != baseLook.HairColor).Id;
+        LookOverlayValue Visit(Func<CharacterLook, CharacterLook> draft)
+        {
+            _host.AppliedBarberOverlays.Clear();
+            _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", baseLook);
+            CharacterEditorRuntime.Pump();
+            // The player picks a mod's hairstyle in the barber's list (Kiln clients list them): the game's bytes name it.
+            _host.DraftSetup = new byte[CharacterEditorNative.SetupBytes];
+            (baseLook with { Hair = new LookItemRef(ModHairItem) }).EncodeComponent(_host.DraftSetup);
+            CharacterEditor.SetDraft(draft(CharacterEditor.CurrentLook!));
+            _host.EnqueueClosed(CharacterEditorNative.ModeBarber, applied: true, Guid.Empty, "");
+            CharacterEditorRuntime.Pump();
+            CharacterEditorRuntime.OnServiceTick(default);  // 1.0: the finished draft is handed over on the service tick
+            return Assert.Single(_host.AppliedBarberOverlays).Overlay;
+        }
+
+        // A mod copies CurrentLook to change a colour, twice: the tile stays the player's pick.
+        var copied = Visit(cur =>
+        {
+            Assert.True(cur.BarberHair);
+            Assert.False(cur.BarberBeard);
+            CharacterEditor.SetDraft(cur with { HairColor = hairColor });
+            Assert.True(CharacterEditor.CurrentLook!.BarberHair);
+            return CharacterEditor.CurrentLook! with { BeardColor = hairColor };
+        });
+        Assert.Equal(ModHairItem, copied.Hair);
+        Assert.True(copied.BarberHair);
+        Assert.False(copied.BarberBeard);
+
+        // A mod that sets the style itself gives it, even the same one.
+        var given = Visit(cur => cur.WithPart(BodyPartSlot.Hair, new LookItemRef(ModHairItem)));
+        Assert.Equal(ModHairItem, given.Hair);
+        Assert.False(given.BarberHair);
+
+        // Only a hosted barber marks tiles: a joined server takes the vanilla fields alone.
+        _host.IsHosting = false;
+        _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", baseLook with { Hair = new LookItemRef(ModHairItem) });
+        CharacterEditorRuntime.Pump();
+        Assert.False(CharacterEditor.CurrentLook!.BarberHair);
+    }
+
+    [Fact]
     public void BarberDraft_CustomBodyParts_StayWithThePreset_AndGoWhenThePlayerPicksAnotherPreset()
     {
         _host.IsHosting = true;

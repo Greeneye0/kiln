@@ -294,6 +294,7 @@ internal static partial class KilnApis
         "M:Kiln.Chat.TellRichIfOnline(Kiln.PlayerRef,Kiln.ChatText)", // Chat.TellRichIfOnline(PlayerRef, ChatText): Services.RequireTickThread
         "M:Kiln.Combat.AddHealingReceived(Kiln.EntityId,System.Double)", // Combat.AddHealingReceived(EntityId, double): Game.AssertTickThread
         "M:Kiln.Combat.Damage(Kiln.EntityId,System.Int32,Kiln.EntityId,Kiln.DamageOptions)", // Combat.Damage(EntityId, int, EntityId, DamageOptions?): via Combat.Hit(EntityId, int, EntityId, DamageOptions, bool)
+        "M:Kiln.Combat.DamageOfKind(Kiln.EntityId,System.Int32,Kiln.DamageType,Kiln.EntityId,Kiln.DamageOptions)", // Combat.DamageOfKind(EntityId, int, DamageType, EntityId, DamageOptions?): Services.RequireTickThread
         "M:Kiln.Combat.GetHealth(Kiln.EntityId)", // Combat.GetHealth(EntityId): via Combat.TryGetHealth(EntityId, out Health)
         "M:Kiln.Combat.GetMaxHealth(Kiln.EntityId)", // Combat.GetMaxHealth(EntityId): via Combat.MaxHealthCall(EntityId, Combat.MaxHealthOp, int, string)
         "M:Kiln.Combat.Heal(Kiln.EntityId,System.Int32)", // Combat.Heal(EntityId, int): Services.RequireTickThread
@@ -472,6 +473,7 @@ internal static partial class KilnApis
         "M:Kiln.Crops.All(System.Nullable{Kiln.WorldPosition},System.Double)", // Crops.All(WorldPosition?, double): via CropReads.Ready(string)
         "M:Kiln.Crops.IsPlanted(Kiln.EntityId)", // Crops.IsPlanted(EntityId): via Crops.Of(EntityId)
         "M:Kiln.Crops.Of(Kiln.EntityId)", // Crops.Of(EntityId): via CropReads.Ready(string)
+        "M:Kiln.DamageBlock.MaxHealthShareFor(Kiln.EntityId)", // DamageBlock.MaxHealthShareFor(EntityId): via MaxHealthShares.For(DamageBlock, EntityId)
         "M:Kiln.Decisions.LabDecide(Kiln.EntityId,System.Nullable{System.Boolean})", // Decisions.LabDecide(EntityId, bool?): via DecisionBroker.LabDecide(EntityId, bool?, out int)
         "M:Kiln.Decisions.ReevaluatePickup(Kiln.EntityId,Kiln.EntityId)", // Decisions.ReevaluatePickup(EntityId, EntityId): Services.RequireTickThread
         "M:Kiln.Dialogues.ApplyOption(Kiln.EntityId,Kiln.EntityId,System.String,System.String,System.Int32)", // Dialogues.ApplyOption(EntityId, EntityId, string, string, int): Game.AssertTickThread
@@ -885,6 +887,8 @@ internal static partial class KilnApis
         "M:Kiln.Players.Kick(Kiln.PlayerRef,System.String)", // Players.Kick(PlayerRef, string): Game.AssertTickThread
         "M:Kiln.Players.PreferredRespawnAltar", // Players.PreferredRespawnAltar(): Services.RequireTickThread
         "M:Kiln.Players.RespawnPointOf(Kiln.EntityId)", // Players.RespawnPointOf(EntityId): Services.RequireTickThread
+        "M:Kiln.Players.Revive(Kiln.EntityId,System.Single,Kiln.EntityId)", // Players.Revive(EntityId, float, EntityId): Services.RequireTickThread
+        "M:Kiln.Players.ReviveTargetOf(Kiln.EntityId)", // Players.ReviveTargetOf(EntityId): Services.RequireTickThread
         "M:Kiln.Players.SetRespawnAltar(Kiln.EntityId,Kiln.EntityId)", // Players.SetRespawnAltar(EntityId, EntityId): Services.RequireTickThread
         "M:Kiln.ProgramRegistration.Dispose", // ProgramRegistration.Dispose(): Services.RequireTickThread
         "M:Kiln.ProgramWrap.After(Kiln.SliceHandler,System.Nullable{System.Int32})", // ProgramWrap.After(SliceHandler, int?): via ProgramWrap.Add(WrapStage, SliceHandler?, Delegate?, int?)

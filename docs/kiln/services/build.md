@@ -1047,14 +1047,16 @@ On a player's game (hosting or not), for its own water display memory (below):
   grow it there);
 - `water display: Kiln grows this game's water display memory when it fills (joined|hosting, stock 40 MiB)` at the
   first connect (later connects at debug level);
-- `water display: grew (...)` each time Kiln adds a pool, and `water display: closed, released N pool(s) (M MiB)` when
-  the game leaves a world it had grown it in;
+- `water display: grew (...)` each time Kiln adds a pool, and `water display: closed, held X MiB of Y MiB at most,
+  released N pool(s) (M MiB)` each time the game leaves a world, grown or not (not with the growth off): X is the most
+  the water there ever needed;
 - `water display: full and Kiln could not grow it (...)` and `water display: the game's Fallback heap holds water
   display memory now (...)` when the game answers itself;
 - once until the game restarts, in plain words, only where Kiln's growth could not help: `water display: this game's
   water display memory is full and <why> ...` (growth off, a game build Kiln cannot grow it on, or this PC's free-memory
   reserve reached), and `water display: this game skipped some water updates from the server: the game's own 6 MiB
-  buffer for them was full ...` (Kiln never grows that buffer).
+  buffer for them was full ...` or `... the game's own queue for them was full ...` (Kiln never grows that buffer or
+  that queue).
 
 Switches in `kiln/config/build.json` (restart after a change):
 - `"waterStoreDynamic"`: default `true`; `false` keeps the game's fixed 190 MiB heap and its meter on the machine that
@@ -1095,6 +1097,27 @@ seen in a game.
 Saves hold the water itself, not the heap, so a world saved with grown water is the same save format. A server without
 this growth (no Kiln, Kiln before 0.2.0-dev.33.17, or `"waterStoreDynamic": false`) loads such a world into its fixed
 190 MiB: the water that does not fit is what the game cannot load, as before.
+
+### Sleeping water that never flows again (since 0.2.0-dev.33.23)
+
+The game puts water to sleep (the chunk keeps its water but stops flowing) and wakes it when something near it changes.
+When a wake fails, it tries again later, but only while at most 100 chunks are waiting: above that it tries none of them
+again until the world is loaded again, and water poured into them is refused. That can happen when an area everybody left
+resets about 30 minutes later and more than 100 of its 8 m water squares lie inside bases
+([RE notes](../../re/world.md#the-water-store-world-capacity-water-since-020-dev3317)). Kiln empties that waiting list
+when it passes 100, the way the game itself empties it when it loads a world, so the game tries all of them again: at
+once the first time, then at most once a second, so wakes that keep failing cannot keep the game busy. No water is moved,
+added or removed, and worlds that never pass 100 run exactly as before. Both were seen in a lab on a dedicated server (174
+pits of water in 8 bases, the game's own 30 minutes): without the fix 128 chunks stayed still and 124 pits refused water;
+with it all of them flowed again within seconds and every pit took water. That lab ran the fix before it was limited to
+once a second; the limit is checked in Kiln's tests, and its lab check runs before 33.23 is released. A hosted game was
+not tested.
+
+It is always on where the world runs (a dedicated server, or the host of a hosted game), with or without the growth above,
+and has no setting. Players who join need nothing. kiln.log says `water: N sleeping water chunks could not start to flow
+again ...` the first time it acts (later times at debug level, at most one line a minute), and `water: the retry fix for
+sleeping water is off ...` at start on a game build where Kiln does not know the list: the game then acts as without
+Kiln.
 
 ### Dynamic Solid VoxelStore expansion (since 0.2.0-dev.33.10)
 
@@ -1450,7 +1473,9 @@ before boot, then write commands (`info`, `column x z`, `dump`, `surface`, `tile
 `fogsample x y z`: the fog world's store and job queue, its id levels, a Shroud lift job of one's own through the game's
 FogJobPush, and the game's FogSample; `waterstore`, `waterballast <MiB> [block KiB]` and
 `waterfill x y z units radius [n] [step]`: the water heap's use, both meters and the game's trim radius, heap blocks
-taken to fill it (0 gives them back), and real water through the game's Add on an n x n grid) to
+taken to fill it (0 gives them back), and real water through the game's Add on an n x n grid; `waterstore` also says how
+many water chunks flow, sleep, asked to wake and failed to, and `waterwatch [seconds]` follows those counts once a server
+step: `docs/re/world.md` "Waking a sleeping chunk, and the 100-chunk ceiling") to
 `kiln/data/kiln.build/cmd` (see `native/services/build/debug.cpp`).
 
 ## Voxels from tasks (since 0.2.0-dev.30.3)

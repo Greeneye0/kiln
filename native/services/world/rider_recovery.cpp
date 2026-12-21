@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "attachment_safety.h"
-#include "attachment_lab_rider.h"
+#include "attachment_rider.h"
 #include "rider_fall_internal.h"
 #include "rider_recovery_destinations.h"
 #include "rider_recovery_drill.h"
 #include "../../core/src/entity_stamp.h"
+#include "services/kiln_caps.h"
 #include "services/kiln_labbot.h"
 #include "services/kiln_players.h"
 #include "world_internal.h"
@@ -20,6 +21,9 @@ void set_lab_player(bool (*check)(const KilnAttachmentKey&));
 }
 void rider_recovery_provider_pre();
 bool rider_recovery_lab_admission();
+bool rider_recovery_player_carry();
+bool rider_recovery_guard_primed();
+attachments::RiderAdmission rider_recovery_admission();
 
 namespace {
 
@@ -55,12 +59,14 @@ recover::Seat seat_of(const KilnAttachmentRequest& request) {
 struct Frame {
     const RiderRecoveryDestinationsApi* destinations;
     const KilnRiderFallApi* fall;
+    // The sources that may admit an unbound rider through this frame (only begin admits; a bound rider never needs it).
+    attachments::RiderAdmission open{};
 
     bool present() const {
         return fall && fall->begin && fall->valid && fall->release && destinations && destinations->seat &&
-            destinations->live && destinations->qualified && destinations->can_place && destinations->place &&
+            destinations->live && destinations->qualified && destinations->place &&
             destinations->settled && destinations->placement_refused && destinations->standing_here &&
-            destinations->forget;
+            destinations->forget && destinations->on_ground;
     }
     bool qualified(const Key& key) const {
         const auto rider = of(key);
@@ -71,31 +77,27 @@ struct Frame {
         const auto rider = of(key);
         return destinations->live(&rider);
     }
-    Live live(const Key& key, rider_identity::LabRider& bot) const {
+    // The exact admitted rider: unbound, admit it from the open sources (binding its identity); bound, check it against
+    // its own source. A complete read that shows another rider is Replaced; an outage is Unknown (never moved).
+    Live live(const Key& key, rider_identity::AdmittedRider& rider) const {
         const auto state = live(key);
         if (state != Live::Same) return state;
         bool replaced = false;
-        if (attachments::lab_rider(of(key), attachments::lab_bots(g_api),
-                                   attachments::lab_player_state(g_api),
-                                   &bot, false, &replaced)) return Live::Same;
+        if (attachments::admitted_rider(of(key), rider.bound() ? attachments::RiderAdmission{} : open,
+                                        attachments::lab_bots(g_api), attachments::rider_players(g_api),
+                                        attachments::rider_player_state(g_api), &rider, false, &replaced))
+            return Live::Same;
         return replaced ? Live::Replaced : Live::Unknown;
     }
-    KilnHandle acquire(const Key& key, const rider_identity::LabRider& bot) const {
+    KilnHandle acquire(const Key& key, const rider_identity::AdmittedRider& rider) const {
         KilnHandle protection = 0;
         if (fall->begin(key.world, key.child, key.generation, key.player_session, &protection) != KILN_OK) return 0;
-        if (rider_fall::bind_lab_rider(protection, bot)) return protection;
+        if (rider_fall::bind_rider(protection, rider)) return protection;
         fall->release(protection);
         return 0;
     }
     bool protected_now(KilnHandle protection) const { return fall->valid(protection); }
     void release(KilnHandle protection) const { fall->release(protection); }
-    bool try_release(KilnHandle protection) const {
-        return fall && fall->release && fall->release(protection) == KILN_OK;
-    }
-    bool can_place(const Key& key, Destination route, uint32_t clock) const {
-        const auto rider = of(key);
-        return destinations->can_place(&rider, route, clock);
-    }
     Place place(const Key& key, Destination route, uint32_t exit_clock, KilnHandle protection) const {
         const auto rider = of(key);
         return destinations->place(&rider, route, exit_clock, protection);
@@ -112,31 +114,49 @@ struct Frame {
         const auto rider = of(key);
         return destinations->standing_here(&rider);
     }
+    bool on_ground(const Key& key) const {
+        const auto rider = of(key);
+        return destinations->on_ground(&rider);
+    }
     void forget(const Key& key) const {
         const auto rider = of(key);
         destinations->forget(&rider);
         KW_I("rider recovery: rider %u recovery finished", key.child);
     }
-    // Stranded: the provider drops the rider's placement state and refuses any move still in flight.
+    // Placement is over: the provider drops the rider's placement state and refuses any move still in flight.
     void abandon(const Key& key) const {
         const auto rider = of(key);
         destinations->forget(&rider);
-        KW_I("rider recovery: rider %u placement stopped; no further move", key.child);
+        KW_I("rider recovery: rider %u placement stopped; released where it is, with fall protection for the drop",
+             key.child);
     }
 };
 
-Frame frame() {
+Frame frame(attachments::RiderAdmission open = {}) {
     return {
         table<RiderRecoveryDestinationsApi>(kRiderRecoveryDestinationsService, kRiderRecoveryDestinationsVersion),
         table<KilnRiderFallApi>(KILN_RIDER_FALL_SERVICE, KILN_RIDER_FALL_VERSION),
+        open,
     };
 }
 
+// Both private tables are static in kiln.world itself. Retain the endpoints for existing
+// holds only. A failed service lookup never admits a rider or starts another move.
+Frame cleanup{};
 bool providers_present(const Frame& game, uint32_t clock) {
-    if (game.present()) return true;
-    if (recovery.provider_lost(clock))
-        KW_E("rider recovery: provider lost; revoking carry authority and retaining current protection");
+    if (game.present()) {
+        cleanup = {game.destinations, game.fall};
+        return true;
+    }
+    if (recovery.provider_lost(clock, cleanup))
+        KW_E("rider recovery: provider lost; revoking carry authority and retaining current protection; new rides are "
+             "held until every rider is off");
     return false;
+}
+
+// A recovery fault holds new rides only until every rider is off; then riding re-opens by itself, no restart.
+void reopen_when_idle() {
+    if (recovery.reopen_when_idle()) KW_I("rider recovery: every rider is off; new rides re-open");
 }
 
 bool now(KilnTickInfo& tick) {
@@ -150,7 +170,9 @@ KilnResult KILN_CALL begin(KilnOwner, KilnHandle relation, const KilnAttachmentR
     if (!req || !result || req->size < sizeof *req) return KILN_ERR_INVALID_ARGUMENT;
     *result = 0;
     if (!edge()) return KILN_ERR_WRONG_THREAD;
-    auto game = frame();
+    // seat() admitted this exact child from the open sources; begin binds the same source (the same order) to the slot
+    // and the fall hold.
+    auto game = frame(rider_recovery_admission());
     if (!providers_present(game, last_clock) || !game.destinations->seat(req)) return KILN_ERR_UNAVAILABLE;
     *result = recovery.begin(of(req->child), relation, game, seat_of(*req));
     return *result ? KILN_OK : KILN_ERR_UNAVAILABLE;
@@ -169,20 +191,32 @@ bool terminal_rider_loss(uint32_t reason) {
            reason == KILN_ATTACH_DISCONNECTED || reason == KILN_ATTACH_WORLD_ENDED;
 }
 
+// A voluntary exit Kiln refused says why in kiln.log, once per reason and rider (asking again with the same result adds
+// nothing). Getting off needs only the exact admitted rider; there is no ground check.
+void voluntary_refused(uint32_t rider, const char* why) {
+    static uint32_t last_rider = 0;
+    static const char* last_why = nullptr;
+    if (!rider || (last_rider == rider && last_why == why)) return;
+    last_rider = rider;
+    last_why = why;
+    KW_I("rider recovery: rider %u voluntary exit refused: %s", rider, why);
+}
+
 KilnResult KILN_CALL prepare_end(KilnHandle token, uint32_t reason) {
     if (!edge()) return KILN_ERR_WRONG_THREAD;
+    const uint32_t rider = recovery.rider_of(token);
     KilnTickInfo tick{};
     const bool forced = reason != KILN_ATTACH_VOLUNTARY;
     auto game = frame();
-    const bool clock_ready = now(tick);
-    const auto clock = clock_ready ? tick.clock : last_clock;
+    const auto clock = now(tick) ? tick.clock : last_clock;
     const bool present = providers_present(game, clock);
-    if (terminal_rider_loss(reason)) {
-        const bool ended = present ? recovery.end_terminal(token, game) : recovery.defer_terminal(token, game);
-        return ended ? KILN_OK : KILN_ERR_UNAVAILABLE;
-    }
-    if (!forced && (!clock_ready || !present)) return KILN_ERR_UNAVAILABLE;
-    return recovery.prepare(token, forced, clock, game) ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    auto& current = present ? game : cleanup;
+    if (terminal_rider_loss(reason))
+        return recovery.end_terminal(token, current) ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    if (recovery.prepare(token, forced, clock, current)) return KILN_OK;
+    // A refused voluntary exit: the exact admitted rider is not valid now (prepare already revoked or ended it).
+    if (!forced) voluntary_refused(rider, "the rider is no longer the exact admitted rider");
+    return KILN_ERR_UNAVAILABLE;
 }
 
 void KILN_CALL complete_end(KilnHandle token, uint32_t) {
@@ -192,10 +226,50 @@ void KILN_CALL complete_end(KilnHandle token, uint32_t) {
 bool drill_registered = false, drill_primed = false;
 bool lab_available();
 
+// attachments.player: whether a new mortal rider can be admitted now, and if not, why. Mods check it before offering a
+// seat; RideSeats.Board refuses with ProtectionUnavailable unless it is available. A session row (kiln_caps.h): pending
+// from kiln.world's start (before mods load) until a server world decides it, and again when the world stops or while
+// the stock teleport guard is still installing. Reported on change only.
+constexpr std::string_view kPlayerRow = "attachments.player";
+std::string_view admission_reported = "not reported";
+uint32_t admission_reason = ~0u;
+
+void report_admission(std::string_view why, uint32_t reason) {
+    const auto* caps = table<KilnCapsApi>(KILN_CAPS_SERVICE, KILN_CAPS_VERSION);
+    if (!caps || !caps->report || (why == admission_reported && reason == admission_reason)) return;
+    const uint32_t state = why.empty() ? KILN_CAP_AVAILABLE
+                         : reason == KILN_CAP_REASON_SESSION ? KILN_CAP_PENDING : KILN_CAP_UNAVAILABLE;
+    if (caps->report(g_owner, ks(kPlayerRow), state, reason, ks(why)) != KILN_OK) return;
+    admission_reported = why;
+    admission_reason = reason;
+}
+constexpr std::string_view kNoServerWorld = "no server world is running";
+
+void report_admission(const Frame& game) {
+    const auto open = rider_recovery_admission();
+    if (!open.any())
+        return report_admission(rider_recovery_player_carry() ? "no rider source is open"
+            : "player carry is off on this server (kiln.json \"riding\": {\"playerCarry\": false})",
+            KILN_CAP_REASON_POLICY);
+    if (!game.present())
+        return report_admission("rider fall protection or the recovery destinations provider is missing",
+                                KILN_CAP_REASON_SERVICE_MISSING);
+    if (!rider_fall::ready())
+        return report_admission("rider fall protection is unavailable (see world.rider_fall)",
+                                KILN_CAP_REASON_SYMBOL_MISSING);
+    // The provider installs the guard in the first server Pre with a source open; each admission still asks it again.
+    if (!rider_recovery_guard_primed())
+        return report_admission("the stock teleport guard is not installed yet", KILN_CAP_REASON_SESSION);
+    if (recovery.faulted())
+        return report_admission("a recovery fault holds new rides until every rider is off", KILN_CAP_REASON_FAULTED);
+    report_admission({}, KILN_CAP_REASON_NONE);
+}
+
 void KILN_CALL pre(const KilnTickInfo* tick, void*) {
     if (!tick || tick->world_kind != KILN_WORLD_SERVER) return;
     last_clock = tick->clock;
-    // Lab-only mortal admission installs the stock teleport guard in the first server Pre (a no-op elsewhere).
+    // With an admission source open (player carry or a marked lab) the stock teleport guard installs in the first
+    // server Pre (a no-op otherwise).
     rider_recovery_provider_pre();
     // Lab drill only: the stock teleport guard installs its wrap on first use and is ready a step later, so the
     // first start after a server start would be refused once. Ask only while kiln.labbot is available until ready.
@@ -203,22 +277,26 @@ void KILN_CALL pre(const KilnTickInfo* tick, void*) {
         const auto game = frame();
         drill_primed = game.present() && game.qualified(Key{});
     }
-    if (recovery.empty()) return;
+    if (recovery.empty()) {
+        reopen_when_idle();
+        return report_admission(frame());
+    }
     auto game = frame();
-    if (!providers_present(game, tick->clock)) return;
+    const bool present = providers_present(game, tick->clock);
     const bool already_faulted = recovery.faulted();
-    recovery.tick(tick->clock, game);
+    recovery.tick(tick->clock, present ? game : cleanup);
     if (!already_faulted && recovery.faulted())
-        KW_E("rider recovery: a forced exit could not be placed safely in time; the rider keeps fall protection "
-             "until it stands, dies or leaves, and new mortal carry is held");
-    else if (already_faulted && !recovery.faulted())
-        KW_I("rider recovery: stranded rider resolved; new mortal carry resumed");
+        KW_E("rider recovery: fall protection was lost during a recovery; new rides are held until every rider is off");
+    reopen_when_idle();
+    report_admission(game);
 }
 
 void KILN_CALL world_event(const KilnWorldEvent* event, void*) {
     if (event && event->kind == KILN_WORLD_SERVER && event->event == KILN_WORLD_STOPPING) {
         drill_primed = false;
         recovery.world_stopped();
+        cleanup = {};
+        report_admission(kNoServerWorld, KILN_CAP_REASON_SESSION);
     }
 }
 
@@ -278,10 +356,11 @@ KilnResult KILN_CALL drill_start(const KilnAttachmentKey* rider, uint32_t still_
     if (!edge()) return KILN_ERR_WRONG_THREAD;
     if (!lab_available()) return KILN_ERR_UNAVAILABLE;
     KilnTickInfo tick{};
-    auto game = frame();
+    // The drill's rider is always the exact lab bot: its frame opens only the lab source.
+    auto game = frame({true, false});
     if (!now(tick) || !providers_present(game, tick.clock) ||
         !attachments::lab_rider(*rider, attachments::lab_bots(g_api),
-                                attachments::lab_player_state(g_api)))
+                                attachments::rider_player_state(g_api)))
         return KILN_ERR_UNAVAILABLE;
     // A relation handle no attachment can produce: the drill's high bit.
     const auto handle = recovery.begin(of(*rider), (1ull << 63) | ++drill_relation, game);
@@ -378,14 +457,22 @@ void rider_recovery_ready() {
         return;
     }
     const bool lab_admission = rider_recovery_lab_admission();
+    const bool player_carry = rider_recovery_player_carry();
+    // The session row exists before the mods load; a server world decides it in its first Pre.
+    report_admission(kNoServerWorld, KILN_CAP_REASON_SESSION);
     if (!frame().present())
         KW_I("rider recovery: mortal carry is held until fall protection and the recovery provider are available");
-    else if (lab_admission)
-        KW_W("rider recovery: LAB mortal admission marker present (kiln/data/kiln.world/rider-mortal-admission-lab): mortal "
-             "riders are admitted only while kiln.labbot is available (a lab server); never on a player's server; the stock "
-             "teleport guard installs in the first server Pre");
+    if (player_carry)
+        KW_I("rider recovery: player carry is on: players are admitted as mortal riders with fall protection and bounded "
+             "recovery (kiln.json \"riding\": {\"playerCarry\": false} turns it off); the stock teleport guard installs "
+             "in the first server Pre");
     else
-        KW_I("rider recovery: mortal carry admission is refused by default (the Beta 1 owner decision is pending)");
+        KW_I("rider recovery: player carry is off on this server (kiln.json \"riding\": {\"playerCarry\": false}): no "
+             "player is admitted as a mortal rider");
+    if (lab_admission)
+        KW_W("rider recovery: LAB mortal admission marker present (kiln/data/kiln.world/rider-mortal-admission-lab): "
+             "kiln.labbot bots are admitted as lab riders only while kiln.labbot is available (a lab server); never on a "
+             "player's server");
     if (drill_switch()) {
         if (g_api->register_service(g_owner, ks(kRiderRecoveryDrillService), &drill) == KILN_OK) {
             drill_registered = true;

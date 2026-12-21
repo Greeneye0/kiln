@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "../attachment_core.h"
-#include "../attachment_lab_rider.h"
+#include "../attachment_rider.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -25,7 +25,7 @@ struct FakeGame final : Game {
     bool allow_exit = true, guard_valid = true, inside_system = false;
     Key qualified_rider{};
     uint32_t bot_id = 1;
-    bool rider_ready(Key key, LabRider& binding, bool worker) override {
+    bool rider_ready(Key key, AdmittedRider& binding, bool worker) override {
         if (!same(qualified_rider, key) || (worker && !binding.id)) return false;
         if (!binding.id) binding.id = bot_id;
         return binding.id == bot_id;
@@ -297,7 +297,7 @@ void guarded_child() {
     check(f.game.begun == 1, "protect before installing a player relation");
     check(f.service.attach(12, root(f.c, player)).reason == KILN_ATTACH_GUARD_UNAVAILABLE, "guard cannot be transferred by generic reparent");
     f.game.allow_exit = false;
-    check(f.service.end(12, h).reason == KILN_ATTACH_GUARD_UNAVAILABLE, "guard defers voluntary end");
+    check(f.service.end(12, h).reason == KILN_ATTACH_GUARD_UNAVAILABLE, "the test guard can refuse a voluntary request");
     f.game.entities[player.entity].first.player_session = 444;
     f.apply(f.step());
     check(f.game.preparing == 2 && f.game.completed == 1 && f.game.final_reason == KILN_ATTACH_DISCONNECTED,
@@ -364,7 +364,7 @@ void guarded_losses() {
     target.dead = true;
     f.game.guard_valid = false; // the voluntary request has already withdrawn write authority
     f.apply(f.step());
-    check(f.game.final_reason == KILN_ATTACH_PARENT_DIED, "target loss upgrades the pending voluntary recovery");
+    check(f.game.final_reason == KILN_ATTACH_PARENT_DIED, "the pending exit records target loss");
     f.game.guard_valid = true;
     target.dead = false;
     f.step();
@@ -374,14 +374,14 @@ void guarded_losses() {
     f.game.owner = false;
     f.game.guard_valid = false;
     f.apply(f.step());
-    check(f.game.final_reason == KILN_ATTACH_OWNER_UNLOADED, "retiring the owner upgrades voluntary recovery");
+    check(f.game.final_reason == KILN_ATTACH_OWNER_UNLOADED, "the pending exit records owner unload");
     f.step();
     check(f.service.query(12, handle).reason == KILN_ATTACH_OWNER_UNLOADED, "the terminal receipt records unload");
     f.game.guard_valid = f.game.owner = true;
 
     handle = f.attach(f.a, rider);
     f.service.end(12, handle);
-    check(f.service.force_end(12, handle).reason == KILN_ATTACH_FORCED, "forced exit upgrades a voluntary exit");
+    check(f.service.force_end(12, handle).reason == KILN_ATTACH_FORCED, "the pending exit records a later forced end");
     auto& child = f.game.entities[rider.entity].second;
     child.dead = true;
     f.game.owner = false;
@@ -817,8 +817,9 @@ void lab_session_matching() {
     KilnPlayerStateApi input{};
     input.header.size = sizeof input;
     input.input_session = [](KilnEntity, KilnPlayerInputSession* out) -> KilnResult { *out = live; return KILN_OK; };
-    LabRider pinned{};
+    AdmittedRider pinned{};
     check(lab_rider(key, &bots, &input, &pinned), "exact live lab session");
+    check(pinned.source == RiderSource::lab && pinned.complete(), "a lab binding names its source");
     check(lab_rider(key, &bots, nullptr, &pinned, true), "worker checks roster without tick-only input");
     ++row.id;
     check(!lab_rider(key, &bots, nullptr, &pinned, true), "worker rejects another bot with the same handles");
@@ -853,9 +854,188 @@ void lab_session_matching() {
     check(!lab_rider(key, &bots, &input), "old input table refuses");
 }
 
+// The player source: the game's own player record for the key's slot (attachment_rider.h).
+void player_session_matching() {
+    static KilnPlayerInputSession live{37, 91, 2, 65, 0, 0};  // a host's own player: machine 0
+    static KilnPlayer record{};
+    static KilnResult roster = KILN_OK, input_rc = KILN_OK;
+    record = {};
+    record.size = sizeof record;
+    record.entity = 2;
+    record.slot = 1;
+    record.state = KILN_PLAYER_IN_GAME;
+    record.flags = KILN_PLAYER_FROM_RECORDS;
+    record.handle = 65;
+    record.joined_step = 91;
+    KilnPlayersApi players{};
+    players.header = {sizeof players, KILN_PLAYERS_VERSION};
+    players.get = [](KilnEntity, KilnPlayer* out) -> KilnResult {
+        if (roster == KILN_OK) *out = record;
+        return roster;
+    };
+    KilnPlayerStateApi input{};
+    input.header.size = sizeof input;
+    input.input_session = [](KilnEntity, KilnPlayerInputSession* out) -> KilnResult {
+        if (input_rc == KILN_OK) *out = live;
+        return input_rc;
+    };
+    Key key{2, 1, 37, kiln::entitystamp::player(65, 91)};
+    AdmittedRider pinned{};
+    check(player_rider(key, &players, &input, &pinned) && pinned.source == RiderSource::player && pinned.complete(),
+          "exact live player");
+    check(!pinned.id && !pinned.bot_joined && !pinned.in_game && pinned.connection == 65 && pinned.peer == 0 &&
+          pinned.joined == 91, "a player binding has no bot fields, and the local machine may be 0");
+    check(player_rider(key, &players, &input, &pinned), "the bound player still matches");
+    check(player_rider(key, &players, nullptr, &pinned, true), "worker checks the roster without tick-only input");
+    bool replaced = false;
+    ++live.peer;
+    check(!player_rider(key, &players, &input, &pinned, false, &replaced) && replaced,
+          "another machine in the slot under the same record is a replacement");
+    --live.peer;
+    live.connection = 129, live.joined_step = 95, record.handle = 129, record.joined_step = 95;
+    check(!player_rider(key, &players, &input, &pinned, false, &replaced) && replaced, "a reconnect is never the admitted session");
+    check(!player_rider(key, &players, nullptr, &pinned, true, &replaced) && replaced, "the worker sees the reconnect in the roster");
+    AdmittedRider fresh{};
+    check(!player_rider(key, &players, &input, &fresh) && !fresh.bound(), "the new session does not match the old key");
+    live.connection = 65, live.joined_step = 91, record.handle = 65, record.joined_step = 91;
+    input_rc = KILN_ERR_NOT_FOUND;
+    check(!player_rider(key, &players, &input, &pinned, false, &replaced) && replaced, "a player who left is gone");
+    input_rc = KILN_ERR_UNAVAILABLE;
+    check(!player_rider(key, &players, &input, &pinned, false, &replaced) && !replaced, "an input outage is not a disconnect");
+    input_rc = KILN_OK;
+    roster = KILN_ERR_UNAVAILABLE;
+    check(!player_rider(key, &players, &input, &pinned, false, &replaced) && !replaced, "a roster outage is not a disconnect");
+    check(!player_rider(key, &players, nullptr, &pinned, true, &replaced) && !replaced, "the worker refuses a roster outage");
+    roster = KILN_ERR_NOT_FOUND;
+    check(!player_rider(key, &players, &input, &pinned, false, &replaced) && replaced, "the roster no longer lists the player");
+    roster = KILN_OK;
+    record.state = KILN_PLAYER_LEAVING;
+    check(!player_rider(key, &players, &input, &pinned, false, &replaced) && replaced, "a leaving player is not in game");
+    check(!player_rider(key, &players, nullptr, &pinned, true), "the worker refuses a leaving player");
+    record.state = KILN_PLAYER_IN_GAME;
+    record.flags = 0;
+    check(!player_rider(key, &players, &input, &pinned), "a log-only roster entry is not the record");
+    record.flags = KILN_PLAYER_FROM_RECORDS;
+    ++key.world;
+    check(!player_rider(key, &players, &input, &pinned), "previous world");
+    --key.world;
+    ++key.generation;  // the ECS generation is checked by the body (inspect), not the player source
+    check(player_rider(key, &players, &input, &pinned), "the player source does not judge the body generation");
+    --key.generation;
+    live.connection = 66;  // slot bits say slot 2
+    check(!player_rider(key, &players, &input, &pinned), "the connection must name the key's slot");
+    live.connection = 65;
+    key.player_session ^= 1;
+    check(!player_rider(key, &players, &input, &pinned, false, &replaced) && replaced, "another join's stamp");
+    key.player_session ^= 1;
+    AdmittedRider unbound{};
+    check(!player_rider(key, &players, nullptr, &unbound, true) && !unbound.bound(), "a worker never admits");
+    AdmittedRider lab{1, 65, 7, 91, 1, 2, RiderSource::lab};
+    check(!player_rider(key, &players, &input, &lab), "a lab binding is never checked as a player");
+    auto half = pinned;
+    half.id = 3;
+    check(!player_rider(key, &players, nullptr, &half, true), "a player binding with a bot ID is incomplete");
+    check(!player_rider(key, nullptr, &input, &pinned), "no roster, no rider");
+    input.header.size = offsetof(KilnPlayerStateApi, input_session);
+    check(!player_rider(key, &players, &input), "old input table refuses");
+}
+
+// Admission picks one source; a bound rider is checked only by its own source.
+void admission_sources() {
+    static KilnLabBotInfo row{};
+    static KilnResult list_rc = KILN_OK;
+    static uint32_t rows = 1;
+    static KilnPlayerInputSession live{37, 91, 2, 65, 35, 0};
+    static KilnPlayer record{};
+    row = {};
+    row.size = sizeof row;
+    row.id = 4, row.joined_step = 40, row.in_game_step = 50, row.entity = 2, row.slot = 1;
+    row.phase = KILN_LABBOT_IN_GAME, row.machine = 35, row.player = 65;
+    record = {};
+    record.size = sizeof record;
+    record.entity = 2, record.slot = 1, record.state = KILN_PLAYER_IN_GAME, record.flags = KILN_PLAYER_FROM_RECORDS;
+    record.handle = 65, record.joined_step = 91;
+    KilnLabBotApi bots{};
+    bots.header.size = sizeof bots;
+    bots.status = [](KilnLabBotStatus* s) -> KilnResult { s->available = 1; return KILN_OK; };
+    bots.list = [](KilnLabBotInfo* out, uint32_t, uint32_t* count) -> KilnResult {
+        if (list_rc != KILN_OK) return list_rc;
+        if (rows) *out = row;
+        *count = rows;
+        return KILN_OK;
+    };
+    KilnPlayersApi players{};
+    players.header = {sizeof players, KILN_PLAYERS_VERSION};
+    players.get = [](KilnEntity, KilnPlayer* out) -> KilnResult { *out = record; return KILN_OK; };
+    KilnPlayerStateApi input{};
+    input.header.size = sizeof input;
+    input.input_session = [](KilnEntity, KilnPlayerInputSession* out) -> KilnResult { *out = live; return KILN_OK; };
+    const Key key{2, 1, 37, kiln::entitystamp::player(65, 91)};
+    const RiderAdmission none{}, players_only{false, true}, lab_only{true, false}, both{true, true};
+    AdmittedRider r{};
+    check(!admitted_rider(key, none, &bots, &players, &input, &r) && !r.bound(), "no open source admits nobody");
+    check(!admitted_rider(key, both, &bots, &players, &input, nullptr), "admission needs somewhere to bind");
+    // A marked lab's exact bot is a lab rider, even with player carry on.
+    check(admitted_rider(key, both, &bots, &players, &input, &r) && r.source == RiderSource::lab && r.id == 4,
+          "a listed bot on an open lab binds the lab source");
+    r = {};
+    check(admitted_rider(key, lab_only, &bots, &players, &input, &r) && r.source == RiderSource::lab, "lab only: the bot");
+    // A lab bot without the marker is a player like any other (how a lab proves the player path).
+    r = {};
+    check(admitted_rider(key, players_only, &bots, &players, &input, &r) && r.source == RiderSource::player && !r.id,
+          "without the lab source the bot's player record admits it as a player");
+    // A real player on a marked lab: the complete roster has no bot in the slot.
+    rows = 0;
+    r = {};
+    check(admitted_rider(key, both, &bots, &players, &input, &r) && r.source == RiderSource::player,
+          "a real player on an open lab is a player rider");
+    r = {};
+    check(!admitted_rider(key, lab_only, &bots, &players, &input, &r) && !r.bound(),
+          "with player carry off a real player is refused on a lab");
+    rows = 1;
+    // A live bot that is not the exact lab rider (still spawning) is never admitted as a player instead.
+    row.phase = KILN_LABBOT_SPAWNING;
+    r = {};
+    check(!admitted_rider(key, both, &bots, &players, &input, &r) && !r.bound(), "a spawning bot stays on the lab path");
+    // A bot that left keeps its row; it no longer holds the slot.
+    row.phase = KILN_LABBOT_LEFT;
+    check(admitted_rider(key, both, &bots, &players, &input, &r) && r.source == RiderSource::player,
+          "a slot a bot left is a player's");
+    row.phase = KILN_LABBOT_IN_GAME;
+    // A bot roster outage refuses: it never falls through to the player source.
+    list_rc = KILN_ERR_UNAVAILABLE;
+    AdmittedRider o{};
+    check(!admitted_rider(key, both, &bots, &players, &input, &o) && !o.bound(), "a roster outage refuses admission");
+    check(admitted_rider(key, both, &bots, &players, &input, &r), "a bound player ignores the bot roster");
+    list_rc = KILN_OK;
+    // Bound riders: each checked only by its own source, open sources ignored.
+    AdmittedRider lab{};
+    check(admitted_rider(key, lab_only, &bots, &players, &input, &lab) && lab.source == RiderSource::lab, "bind a bot");
+    check(admitted_rider(key, none, &bots, &players, &input, &lab), "a bound bot needs no open source");
+    check(admitted_rider(key, none, &bots, &players, nullptr, &lab, true), "the worker checks the bound bot");
+    ++row.id;
+    bool replaced = false;
+    check(!admitted_rider(key, none, &bots, &players, &input, &lab, false, &replaced) && replaced,
+          "another bot under the same handles replaces the lab rider");
+    check(admitted_rider(key, none, &bots, &players, &input, &r) && r.source == RiderSource::player,
+          "the same swap does not touch a player rider");
+    --row.id;
+    check(admitted_rider(key, none, &bots, &players, nullptr, &r, true), "the worker checks the bound player");
+    ++live.peer;
+    check(!admitted_rider(key, none, &bots, &players, &input, &r, false, &replaced) && replaced,
+          "the player's machine changed: replaced");
+    --live.peer;
+    AdmittedRider unbound{};
+    check(!admitted_rider(key, both, &bots, &players, nullptr, &unbound, true) && !unbound.bound(), "workers never admit");
+    AdmittedRider broken{0, 65, 35, 91, 0, 0, RiderSource::lab};
+    check(!admitted_rider(key, both, &bots, &players, &input, &broken), "an incomplete lab binding is refused");
+}
+
 int main() {
     synthetic_binding();
     lab_session_matching();
+    player_session_matching();
+    admission_sources();
     point_lifecycle();
     graph_and_changes();
     validation_and_retirement();

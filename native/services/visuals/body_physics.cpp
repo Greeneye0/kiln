@@ -120,6 +120,7 @@ HookState& g_hooks = *new HookState();
 
 KilnHandle g_server_pre_sub = 0;
 KilnHandle g_client_pre_sub = 0;
+KilnHandle g_world_sub = 0;
 uint64_t g_server_session = 0;
 uint64_t g_server_pre_ticks = 0;
 
@@ -319,7 +320,7 @@ void on_shape_builder_before(gf::visuals::bodyShapeBuilder::BeforeEvent& ev) {
     if (!g_server_table.may_hold(entity)) return;
     kbody_phys::Factors f;
     uint8_t flags = 0;
-    if (!g_server_table.find(entity, &f, &flags)) return;
+    if (!g_server_table.find_collider(entity, &f, &flags)) return;
     if (f.colliders == 1.f && !(flags & kbody_phys::kEntryResetPending)) return;
 
     bool rebuilt = false;
@@ -518,6 +519,15 @@ void sync_hooks() {
     }
 }
 
+// A host may join a remote world next, with no further server Pre tick to age pending resets.
+// The old records go with the server world. Forget its marker and rows on the destroying thread.
+// Leave hook changes to sync_hooks on the next tick or publication.
+void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
+    if (!event || event->kind != KILN_WORLD_SERVER || event->event != KILN_WORLD_STOPPING) return;
+    g_server_collider_world.store(0, std::memory_order_release);
+    g_server_owners.clear_all();
+}
+
 // ---- world Pre tick listeners ----
 
 void KILN_CALL on_server_pre(const KilnTickInfo* tick, void*) {
@@ -689,6 +699,8 @@ void physics_ready(const KilnCapsApi* caps, const KilnWorldApi* world) {
 
     if (g_api && g_api->subscribe_world_tick) {
         if (can_colliders || can_step) {
+            if (g_api->subscribe_world)
+                (void)g_api->subscribe_world(g_owner, &on_world_event, nullptr, &g_world_sub);
             (void)g_api->subscribe_world_tick(g_owner, KILN_WORLD_SERVER, KILN_TICK_PRE, &on_server_pre, nullptr,
                                               &g_server_pre_sub);
         }
@@ -726,9 +738,11 @@ void physics_unload() {
     }
     unwrap_server_collider_stages();
     if (g_api && g_api->unsubscribe) {
+        if (g_world_sub) (void)g_api->unsubscribe(g_world_sub);
         if (g_server_pre_sub) (void)g_api->unsubscribe(g_server_pre_sub);
         if (g_client_pre_sub) (void)g_api->unsubscribe(g_client_pre_sub);
     }
+    g_world_sub = 0;
     g_server_pre_sub = 0;
     g_client_pre_sub = 0;
     g_server_owners.clear_all();

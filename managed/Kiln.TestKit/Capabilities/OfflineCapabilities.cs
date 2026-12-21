@@ -34,7 +34,7 @@ internal enum CapReason
     Conflict = 11,
     /// <summary>The game build provably never reads what the row names (since 0.2.0-dev.33.3).</summary>
     NotApplicable = 12,
-    /// <summary>This version of Kiln has no implementation of what the row names (since Kiln 1.0): "Not in this version".</summary>
+    /// <summary>This version of Kiln has no implementation of what the row names (since 0.2.0-dev.33.22): "Not in this version".</summary>
     Reserved = 13,
 }
 

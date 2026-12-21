@@ -84,7 +84,7 @@ public enum HitReaction : ushort
 [Flags]
 public enum AttackCategories : byte
 {
-    /// <summary>No kind: a <see cref="Combat.Damage"/> hit, or a hit the game gave none.</summary>
+    /// <summary>No kind: a <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> hit (without a damage kind), or a hit the game gave none.</summary>
     None = 0,
     /// <summary>A melee attack: swords, axes, hammers, daggers, fists, and creatures' bites and swipes.</summary>
     Melee = 0x1,
@@ -239,7 +239,8 @@ public abstract class PendingHitEvent : CancelableEvent, IEntityEvent
 /// <remarks>
 /// Game hits: while anything subscribes, Kiln holds every entity hit for one sim step (about 41 ms on a dedicated
 /// server) so the handlers run on the tick thread before it applies; with no subscriber hits are untouched.
-/// <see cref="Combat.Damage"/> hits fire this synchronously inside the call. Hits that bypass the hit pipeline are not
+/// <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> hits fire this synchronously inside the call (a hit with a damage kind,
+/// <see cref="Combat.DamageOfKind(EntityId, int, DamageType, EntityId, DamageOptions)"/>, is a game hit, held like the others). Hits that bypass the hit pipeline are not
 /// seen: fall damage has its own <see cref="EntityFallEvent"/>; drowning and other direct losses only
 /// <see cref="EntityDeathEvent"/> / <see cref="Combat.SetInvulnerable"/>.
 /// Damage is "true damage" here: armour and resistances were already applied by the engine.
@@ -335,7 +336,7 @@ public sealed class EntityHealEvent : PendingHitEvent
 
 /// <summary>A hit is about to push an entity back or make it stagger (Forge: LivingKnockBackEvent). Posted after the
 /// hit's <see cref="EntityHurtEvent"/> (not at all when that was canceled), for the same held game hits, and inside
-/// <see cref="Combat.Damage"/> for Kiln hits with a push-back or reaction. Cancel: no push-back and no hit reaction
+/// <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> for Kiln hits with a push-back or reaction. Cancel: no push-back and no hit reaction
 /// (the damage still applies). <see cref="Strength"/>, <see cref="Direction"/> and <see cref="Reaction"/> are
 /// writable.</summary>
 /// <remarks>How far a strength pushes is up to the target's own logic (enemies turn it into an impulse, players into
@@ -398,7 +399,7 @@ public sealed class EntityKnockbackEvent : CancelableEvent, IEntityEvent
     public int OriginalStrength { get; }
 
     /// <summary>The hit direction the push follows (attacker → target). Writable; normalised when applied (a zero
-    /// vector keeps the original). Not used by <see cref="Combat.Damage"/> hits (they push away from the attacker).</summary>
+    /// vector keeps the original). Not used by <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> hits (they push away from the attacker).</summary>
     public System.Numerics.Vector3 Direction { get; set; }
 
     /// <summary>The hit direction the engine produced, before any handler changed <see cref="Direction"/>.</summary>
@@ -543,7 +544,7 @@ public sealed class EntityDamagedEvent : KilnEvent, IEntityEvent
     public int PushBack { get; }
     /// <summary>The engine's attack category of the hit, as the raw number the game uses: its AttackCategoryMask, the same
     /// byte as the hit's <see cref="PendingHitEvent.AttackCategory"/> (typed: <see cref="Attacks"/>). 0 for a
-    /// <see cref="Combat.Damage"/> hit. Since 0.2.0-dev.32.37.</summary>
+    /// <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> hit. Since 0.2.0-dev.32.37.</summary>
     public byte AttackCategory { get; }
     /// <summary>The kinds of attack the hit belongs to: melee, ranged (a bow, a thrown weapon) or magic (a staff, a wand,
     /// a spell), and the game's other bits (<see cref="AttackCategories"/>). The same classification as the hit's
@@ -624,8 +625,9 @@ public sealed class EntityDeathEvent : KilnEvent, IEntityEvent
     public ulong Step { get; }
 }
 
-/// <summary>A dead player is alive again (Forge: PlayerRespawnEvent): respawned at a flame altar / bed or revived by
-/// another player. Detected when the game clears the player's dead state (its Health is back above 0).</summary>
+/// <summary>A dead player is alive again (Forge: PlayerRespawnEvent): respawned at a flame altar / bed, revived by
+/// another player, or healed where they lay. Detected when the game clears the player's dead state (its Health is back
+/// above 0). <see cref="PlayerRevivedEvent"/> and <see cref="PlayerGaveUpEvent"/> (since 0.2.0-dev.33.23) say which.</summary>
 public sealed class PlayerRespawnEvent : KilnEvent, IEntityEvent
 {
     /// <summary>For event filters (<see cref="EventFilter"/>): the player. Since 0.2.0-dev.27.</summary>
@@ -650,6 +652,148 @@ public sealed class PlayerRespawnEvent : KilnEvent, IEntityEvent
     public WorldPosition Position { get; }
     /// <summary>The sim step the respawn was reported for.</summary>
     public ulong Step { get; }
+}
+
+/// <summary>A player went down (since 0.2.0-dev.33.23): the game marked them Dead. They wait for a friend's revive, a heal
+/// (any heal stands a downed player up on the spot) or their own respawn: <see cref="PlayerRevivedEvent"/> or
+/// <see cref="PlayerGaveUpEvent"/> says which. Posted with the player's <see cref="EntityDeathEvent"/>, in the same step.
+/// <c>Players.IsDowned</c> reads the state.</summary>
+public sealed class PlayerDownedEvent : KilnEvent, IEntityEvent
+{
+    /// <summary>For event filters (<see cref="EventFilter"/>): the player, the killer or the source.</summary>
+    public bool Involves(EntityId entity) => !entity.IsNone && (Player == entity || Killer == entity || Source == entity);
+
+    internal PlayerDownedEvent(in CombatNative.Event e)
+    {
+        Player = new EntityId(e.Target);
+        Killer = new EntityId(e.Attacker);
+        Source = new EntityId(e.Source);
+        Origin = (CombatOrigin)e.Origin;
+        Position = new WorldPosition(e.Position.X, e.Position.Y, e.Position.Z);
+        Step = e.Step;
+    }
+
+    /// <summary>The player that went down.</summary>
+    public EntityId Player { get; }
+    /// <summary>Root attacker of the killing blow when it was a hit Kiln saw; None otherwise (a fall, drowning, the shroud,
+    /// SetHealth(0)).</summary>
+    public EntityId Killer { get; }
+    /// <summary>The killing blow's direct source (weapon, projectile).</summary>
+    public EntityId Source { get; }
+    /// <summary>Game/Kiln: the killing blow was a hit of that origin; Other: no hit.</summary>
+    public CombatOrigin Origin { get; }
+    /// <summary>Where the player went down (metres).</summary>
+    public WorldPosition Position { get; }
+    /// <summary>The sim step the death was reported for.</summary>
+    public ulong Step { get; }
+}
+
+/// <summary>How a downed player got back up (<see cref="PlayerRevivedEvent.Kind"/>; since 0.2.0-dev.33.23).</summary>
+public enum PlayerReviveKind
+{
+    /// <summary>The game's revive: a friend finished holding revive on them (the game's RevivedPlayerEvent).</summary>
+    Revive = 0,
+    /// <summary>A mod's <c>Players.Revive</c>: the game's revive outcome without the hold (the same RevivedPlayerEvent).</summary>
+    KilnRevive = 1,
+    /// <summary>A heal: their health came back above zero where they lay, with no revive and no respawn. Any heal does
+    /// it: <see cref="Combat.Heal"/>, <see cref="Combat.SetHealth"/>, a heal effect, the game's own heals.</summary>
+    Heal = 2,
+}
+
+/// <summary>Names of <see cref="PlayerReviveKind"/> for players. Since 0.2.0-dev.33.23.</summary>
+public static class PlayerReviveKindNames
+{
+    /// <summary>The kind as players read it, in English: "Revived by a friend", "Revived by a mod", "Healed back up".</summary>
+    public static string DisplayName(this PlayerReviveKind kind) => kind switch
+    {
+        PlayerReviveKind.Revive => "Revived by a friend",
+        PlayerReviveKind.KilnRevive => "Revived by a mod",
+        PlayerReviveKind.Heal => "Healed back up",
+        _ => $"Revive kind {(int)kind}",
+    };
+}
+
+/// <summary>A downed player is back up where they lay (since 0.2.0-dev.33.23), and <see cref="Kind"/> says how: the game's
+/// revive (a friend held revive), a mod's <c>Players.Revive</c> (both send the game's RevivedPlayerEvent, posted in the
+/// step after the revive ran; <see cref="PlayerReviveKind.KilnRevive"/> when a <c>Players.Revive</c> started for that
+/// player naming that reviver), or a heal (their health came back above zero with no revive and no respawn; posted
+/// <see cref="PlayerGaveUpEvent.WindowSteps"/> steps after the downed state cleared, when no revive came and the player
+/// neither ran the game's respawn nor was teleported in that window). A <see cref="PlayerRespawnEvent"/> for the same
+/// player comes too, as before. Revives are off where <see cref="CombatStatus.Revives"/> is false (capability
+/// <c>combat.revives</c>); heals also need kiln.gameplay's teleport events (to tell a heal from a respawn) and are not
+/// posted without them.</summary>
+public sealed class PlayerRevivedEvent : KilnEvent, IEntityEvent
+{
+    /// <summary>For event filters (<see cref="EventFilter"/>): the player or the reviver.</summary>
+    public bool Involves(EntityId entity) => !entity.IsNone && (Player == entity || Reviver == entity);
+
+    internal PlayerRevivedEvent(in CombatNative.Event e, PlayerReviveKind kind)
+    {
+        Player = new EntityId(e.Target);
+        Reviver = kind == PlayerReviveKind.Heal ? default : new EntityId(e.Attacker);
+        Kind = kind;
+        Health = e.HealthAfter;
+        HealthMax = e.HealthMax;
+        Position = new WorldPosition(e.Position.X, e.Position.Y, e.Position.Z);
+        Step = e.Step;
+    }
+
+    /// <summary>The revived player.</summary>
+    public EntityId Player { get; }
+    /// <summary>How they got back up: a friend's revive, a mod's revive, or a heal.</summary>
+    public PlayerReviveKind Kind { get; }
+    /// <summary>Who revived them: the friend who held revive, the reviver a mod named; None for a revive without one and
+    /// for a heal (Kiln does not track who healed).</summary>
+    public EntityId Reviver { get; }
+    /// <summary>The player's health when the revive was reported (-1 unknown).</summary>
+    public int Health { get; }
+    /// <summary>The player's maximum health (-1 unknown).</summary>
+    public int HealthMax { get; }
+    /// <summary>Where the player is (metres).</summary>
+    public WorldPosition Position { get; }
+    /// <summary>The sim step the revive was reported for (for a heal: the step the downed state cleared).</summary>
+    public ulong Step { get; }
+}
+
+/// <summary>A downed player gave up and respawned (since 0.2.0-dev.33.23), at a flame altar or bed: the only way back in
+/// a world of one. Kiln tells it from a revive and a heal by the game's respawn: when the downed state cleared, or within
+/// <see cref="WindowSteps"/> steps after, the player played the game's respawn sequence (Player_Respawn) or the game
+/// teleported them (kiln.gameplay's <c>TeleportEvent</c>, from the moment they went down),
+/// and no revive came. Posted when that window ends, so a revive in it wins. A mod that teleports a downed player and then
+/// heals them gets this event too; a downed player who leaves the game gets neither event. Not posted where
+/// <see cref="CombatStatus.Revives"/> is false or kiln.gameplay's teleport events are not available.</summary>
+public sealed class PlayerGaveUpEvent : KilnEvent, IEntityEvent
+{
+    /// <summary>The steps Kiln waits after a downed player is back for a revive, the game's respawn or its teleport,
+    /// before it calls it a heal (<see cref="PlayerReviveKind.Heal"/>) or a give-up (this event).</summary>
+    public const int WindowSteps = 12;
+
+    /// <summary>For event filters (<see cref="EventFilter"/>): the player.</summary>
+    public bool Involves(EntityId entity) => !entity.IsNone && Player == entity;
+
+    internal PlayerGaveUpEvent(in CombatNative.Event back, ulong downedStep)
+    {
+        Player = new EntityId(back.Target);
+        Health = back.HealthAfter;
+        HealthMax = back.HealthMax;
+        Position = new WorldPosition(back.Position.X, back.Position.Y, back.Position.Z);
+        Step = back.Step;
+        DownedStep = downedStep;
+    }
+
+    /// <summary>The player.</summary>
+    public EntityId Player { get; }
+    /// <summary>The player's health when they were back (-1 unknown).</summary>
+    public int Health { get; }
+    /// <summary>The player's maximum health (-1 unknown).</summary>
+    public int HealthMax { get; }
+    /// <summary>Where the player was when the downed state cleared (metres): where they lay, or already the respawn
+    /// point, depending on which the game did first.</summary>
+    public WorldPosition Position { get; }
+    /// <summary>The sim step the player was back.</summary>
+    public ulong Step { get; }
+    /// <summary>The sim step the player went down.</summary>
+    public ulong DownedStep { get; }
 }
 
 /// <summary>A loot container appeared at a corpse (Forge: LivingDropsEvent, one event per container): an entity of a

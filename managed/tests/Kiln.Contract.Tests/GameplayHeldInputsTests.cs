@@ -212,7 +212,7 @@ public sealed unsafe class GameplayHeldInputsTests : FakeTableTest
         Assert.Empty(Calls);
     }
 
-    // Kiln 1.0: the client's locked prompt is not built, so its row is "not in this version", not an older service.
+    // 0.2.0-dev.33.22: the client's locked prompt is not built, so its row is "not in this version", not an older service.
     [Fact]
     public void The_client_prompt_row_is_not_in_this_version()
     {

@@ -6,7 +6,7 @@ are the common ones; the XML docs and the generated API reference ([docs-map.md]
 
 ## Game UI, HUD, keys
 `Ui.Menus.Add(MenuLocation.MainMenu|PauseMenu, text, onClick)`, `Ui.Screen(title, ui => { ... }, options)` →
-`Open/Close/Toggle`, `Ui.Crafting.AddTab / AddSubcategory / AddPanel`, `Ui.Screens.Current`, `Hud.Show(id, text)`,
+`Open/Close/Toggle`, `Ui.Crafting.AddTab / AddSubcategoryTo / AddSubcategory / Tabs / AddPanel`, `Ui.Screens.Current`, `Hud.Show(id, text)`,
 `Hud.Toast(text)`, `KeyBindings.Register(id, "F8", action, description)`, `UiText.Of(("en", ...), ("de", ...))`.
 Key names: `F8`, `Ctrl+K`, `Shift+Alt+F2`, `Numpad5`, `None`; dev.27+ also the mouse: `Mouse4`, `Mouse5`, `MouseMiddle`,
 `WheelUp`, `WheelDown`, `WheelLeft`, `WheelRight` with modifiers (`Ctrl+WheelUp`, `Shift+Mouse4`; one press per notch, a
@@ -18,6 +18,15 @@ dev.27+: with many entries the pause menu scrolls (`ui.menu_scroll`); where a me
 more than 3 mods add entries, theirs are listed on Kiln's Mods page instead, where `OnClick` runs the same way (the
 player's `modEntries` setting decides). Don't assume your entry is drawn in the game's menu. dev.29+: the pause menu's
 Auto shows every mod's entry whenever it can scroll.
+
+**Crafting tabs with headings (dev.33.23+, mod API 0.2.71, Kiln.Ui; not yet seen in a real game).** For a tab of your own
+with a heading per list ("Spells — Evocation"): `var tab = Ui.Crafting.AddTab(workshop, "Spells", [], iconFromTab: 1)`, then
+`Ui.Crafting.AddSubcategoryTo(tab, "Evocation", recipeIds)` per heading (a tab with no recipes of its own shows only its
+headings; disposing the tab takes them along). Don't aim at a mod's tab by index with `AddSubcategory`: an index past the
+game's tabs counts mods' tabs in add order and moves when one comes or goes. `-1` is the last tab at the call, mods'
+included; an index that isn't there gives null and a kiln.log warning (never another tab). `Ui.Crafting.Tabs(workshop,
+language)` reads the menu back (`CraftingMenuTab`: `Index`, `Group`, `DisplayName`, `Mod`, `IsGame`, `Subcategories`), any
+thread. Page `docs/kiln/ui.md` "Crafting menus".
 
 **Presses as they come (dev.29.19+, Kiln.Ui; not yet seen in a mod in a real game).** For a mod's own "press a key"
 field or shortcut layer; an action the player should remap stays a `KeyBindings.Register` binding.
@@ -162,8 +171,10 @@ load it instead of failing at the first call. Pages: `docs/kiln/modding/game-loo
   width and height are capped at the display since 0.2.37, so a 1560 x 860 page still fits at the largest Kiln size.
 - **The pieces.** Sizes are UI units (pixels at 1920 x 1080, times `ui.Scale`). `UiGameLook` gives the tokens (`UiToken`, `UiMetric`),
   the game's text styles (`GameTextStyle.UiScreenTitle` to `UiPlaceholder`, `ui.StyledText`), its art (`UiGameLook.ArtAt(path)`,
-  `ui.NineSlice`) and controller glyphs; `ui.TokenOverride` changes a token for one window. The widget set: `ui.ActionButton`, `Toggle`,
-  `CheckOption`, `ValueSlider`, `Dropdown`, `TextBox`, `SearchField`, `TabStrip`, `KeyHint`, `HintBar`, `ListRow` with `UiScrollList`,
+  `ui.NineSlice`) and controller glyphs; `UiGameLook.ArtPaths(prefix)` (since 0.2.0-dev.33.23) lists the art paths this
+  build declares, so a mod asks instead of hardcoding names; `ui.TokenOverride` changes a token for one window. The widget
+  set: `ui.ActionButton`, `Toggle`, `CheckOption`, `ValueSlider`, `Dropdown`, `TextBox`, `SearchField`, `TabStrip`, `KeyHint`,
+  `HintBar`, `ListRow` with `UiScrollList`,
   `Card`, `ItemSlotTile`, `ValueRow`, `StateBadge`, `InfoTip`, `InfoLine`, `Meter`, `SectionDivider`, `FocusRing`, `BeginGamePanel` /
   `EndGamePanel`, with `UiWidgetOptions` and `ui.LastWidget`. Check `UiWidgets.Available` (false on a dedicated server); keep a plain
   ImGui path for it.
@@ -264,7 +275,8 @@ Kiln.Ui (dev.33.1+), client only; seen in a game on one build (read, hide, arran
 - **Hide a part.** `var h = Ui.GameHud.Hide(GameHudPart.Compass);` and `h.Dispose()` to show it again. The handle belongs to your
   mod and goes when it unloads. An open arrangement shows hidden parts.
 - **Arrange the parts.** Each seen part is a `Hud.Panels` entry (`ModId` `@kiln`, id `game-<name>`, `GamePart` set) that
-  `HudArrangement` moves, scales, hides and resets like a mod's panel. `Buffs` and `Shroud` follow `Vitals` and `Compass`.
+  `HudArrangement` moves, scales, hides and resets like a mod's panel. `Buffs` and `Shroud` follow `Vitals` and `Compass`, and
+  `Oxygen` follows `Hotbar`.
 
 ## The player's own HUD bars
 Kiln.Ui (dev.32.37+), client only; not yet seen in a running game. Page: `docs/kiln/services/player-bars.md`.
@@ -316,7 +328,9 @@ Ui.Tooltip.AddValues(myItem, (in UiValueContext c, in UiItemView v) => UiTooltip
   dev.32.12): use `Ui.Crafting.Current.Recipe` with `Ui.Crafting.AddPanel`, or `AddTab` / `AddSubcategory`.
   dev.31.9+ (#117; read from the game's code, not yet seen in a game): marks under the game's item menu (right-click a
   slot) and other popups are left out (row `ui.popups`), and `GameScreen.PopupOpen` (`Ui.Screens.Current`, `UiTick`) is
-  true while one is open, for a mod that draws over the game's screens itself.
+  true while one is open, for a mod that draws over the game's screens itself. dev.33.23+ (#360, same caveat): marks under
+  the game's floating item tooltip at a chest or the Character screen are left out too (row `ui.item_viewer_popup`); the
+  tooltip does not make `PopupOpen` true. No API for the tooltip's rectangle.
 - **The item's identity.** `SlotClick.ItemEntity` / `VisibleSlot.ClientEntity` is this game's entity, only for items with an
   item entity of their own (weapons, tools, armour, cans); a plain stack has none. `VisibleSlot.ServerEntity` (30.5) is the
   server's id for the local player's slots and the open container. `VisibleSlot.Rarity` and `Level` (30.5; also on

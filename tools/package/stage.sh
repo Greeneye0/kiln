@@ -493,6 +493,9 @@ api = re.search(r'ApiVersion = "([^"]+)"', open(os.path.join(repo, "managed/Kiln
 # the profile.json forms this core reads: the launcher writes a newer form only for a runtime that declares it
 reader = int(re.search(r"#define KILN_PROFILE_READER (\d+)", open(os.path.join(repo, "native/core/src/profile.h")).read()).group(1))
 nets = sorted(os.listdir(os.path.join(dotnet, "shared/Microsoft.NETCore.App")))
+# The pack checker embeds this same component when it has no installed bundle to read.
+with open(os.path.join(repo, "tools/package/admin.json"), encoding="utf-8") as f:
+    admin = json.load(f)
 known = {
     "core": {"sides": ["server", "client"], "default": True,
              "description": "dinput8 proxy, kiln-core, services, Kiln.Host + Kiln.Api, the private .NET runtime, kiln.json"},
@@ -503,8 +506,7 @@ known = {
     # a default on a server; optional on a game client (optionalSides, 0.2.0-dev.32.37), where Kiln.Admin loads only
     # while it hosts a world: the launcher adds it when a switched-on mod needs kiln-admin (Kilnwarden;
     # kiln_manage::runtime_parts). Not in `sides`, so a launcher of 32.36 or older never installs it on a client
-    "admin": {"sides": ["server"], "optionalSides": ["client"], "default": True, "requires": ["core"],
-              "description": "Kiln.Admin: the file bridge and KAP/1 admin transport"},
+    "admin": admin,
     "emf": {"sides": ["server", "client"], "default": True, "requires": ["core"],
             "description": "kiln-emf and the Lua host: run EMF DLL and Lua mods on Kiln's services"},
     "samples": {"sides": ["server"], "default": False, "requires": ["core"],

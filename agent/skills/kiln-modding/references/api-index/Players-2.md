@@ -1,17 +1,5 @@
 # Players (Kiln.Players): part 2 of 2
 
-## PlayerKickedEvent `0.2.2` — Kiln kicked a player: `Players.Kick`, a ban, or a `PlayerLoginEvent` handler that refused.
-- `Banned { get; } -> bool` — True when Kiln's ban list refused the connection.
-- `By { get; } -> string?` — The mod that kicked; null for Kiln (a ban, a login refusal) or the console.
-- `Name { get; } -> string` — The player's name, "" when unknown.
-- `Player { get; } -> PlayerRef` — The player (Steam id 0 when the connection named only an account).
-- `Reason { get; } -> string` — What the player was told.
-
-## PlayerLeftEvent — A player left (disconnect, kick, shutdown).
-- `Player { get; } -> Player` — The player who left, as they were last seen in game.
-- `Sequence { get; } -> ulong` — kiln.players' running event number.
-- `Step { get; } -> ulong` — The server-world step of the leave.
-
 ## PlayerLevelChangedEvent — A player's level changed: a natural level-up (the game's player_level), a Kiln change (`PlayerLevelChangedEvent.Request` is its id) or anything else the game did.
 - `Entity { get; } -> EntityId` — The player's entity.
 - `NewLevel { get; } -> int` — The level after the change.
@@ -56,6 +44,14 @@ enum: None, KickBan, AccessInventories, EditBase, EditWorld, ExtendBase, Receive
 - `Request { get; } -> ulong` — The Kiln request (`ProgressionResult.Request`).
 - `What { get; } -> string` — `Experience` or `SkillPoints`.
 
+## PlayerReviveResult `0.2.71` — Outcome of `Players.Revive`.
+- `DisplayName { get; } -> string` — In words, never null or empty: "Revived" or "Not revived".
+- `Health { get; } -> int` — The player's health when the result was read (-1 when it could not be read).
+- `HealthMax { get; } -> int` — The player's maximum health when the result was read (-1 when it could not be read).
+- `Ok { get; } -> bool` — True when the game's revive outcome ran on the player: its Health was set and RevivedPlayerEvent sent.
+- `Player { get; } -> EntityId` — The player that was to be revived.
+- `Reason { get; } -> string?` — Why the player was not revived; null when `PlayerReviveResult.Ok`.
+
 ## Players — Who is on the server (kiln.players).
 - `static AimPoint(EntityId player, double maxRange = 50) -> AimTarget?` `0.2.56` — Where `player` aims, including the ground ring and creatures or other players in the way.
 - `static All { get; } -> IReadOnlyList<Player>` — Players in game, in slot order.
@@ -70,17 +66,22 @@ enum: None, KickBan, AccessInventories, EditBase, EditWorld, ExtendBase, Receive
 - `static FindPerson(PlayerRef person) -> Player?` `0.2.2` — The person `person` as a player in game now (their current session, whatever slot it has), or null while they are...
 - `static GroundAimPoint(EntityId player, double maxRange = 50) -> AimTarget?` `0.2.57` — Where a player aims for placement, ignoring creatures and other players.
 - `static InGameplayAvailable { get; } -> bool` `0.2.45` — True when kiln.players reads each in-game player's ready flag (`Player.IsInGameplay`): the capability row...
+- `static IsDowned(EntityId player) -> bool` `0.2.71` — True when the player is downed now: the game marked them Dead (`PlayerStateId.Dead`) and they wait for a friend's...
 - `static IsInvisible(EntityId player) -> bool` `0.2.56` — The player is held invisible now (`Players.SetInvisible` of any mod, or a status).
 - `static IsPlayer(EntityId entity) -> bool` — True if the entity is a player in game.
 - `static Joined -> Action<Player>` — A player logged in (their entity exists).
 - `static JoinedOrPresent -> Action<Player>` `0.2.30` — Every player in game, once: first those already in game when you subscribe (a hot reload, a mod that starts late, a...
 - `static Kick(PlayerRef player, string reason) -> Task<KickResult>` `0.2.2` — Kicks a player who is in game: Kiln sends a Kiln client the reason (its overlay shows it), then the game's login...
+- `static LanguageOf(EntityId player) -> string?` `0.2.71` — The language a player's game shows its texts in, as that player's Kiln reported it to the server: a lower-case game...
 - `static Left -> Action<Player>` — A player left (disconnect, kick, shutdown).
 - `const MaxAimRange = 200 -> double` `0.2.56` — The longest reach accepted by `Players.AimPoint` and `Players.GroundAimPoint`, in metres.
 - `static OnJumpSelecting(JumpSelectingHandler handler) -> IDisposable` `0.2.35` — Changes a candidate jump type before the caller consumes it.
 - `static PositionOf(EntityId entity) -> WorldPosition?` — The player's position now (tick thread) or at the last step (other threads); null if the entity is not a player in...
 - `static PreferredRespawnAltar() -> RespawnAltar?` `0.2.61` — The world's preferred spawn altar (since 0.2.0-dev.33.3): the Flame Altar the altar menu's "Set as preferred spawn...
 - `static RespawnPointOf(EntityId player) -> RespawnPoint?` `0.2.56` — Where `player` respawns (since 0.2.0-dev.32.37): the respawn point the game keeps for the character (a Flame Altar...
+- `static Revive(EntityId player, float healthShare, EntityId reviver = default(EntityId)) -> Task<PlayerReviveResult>` `0.2.71` — Revives a downed player: the game's own revive outcome, as when a friend has finished holding revive, with no hold...
+- `const ReviveCapability = "players.revive" -> string` `0.2.71` — The row of `Players.Revive`: Kiln's revive program can run (reported by Kiln.Abilities).
+- `static ReviveTargetOf(EntityId reviver) -> EntityId` `0.2.71` — The downed player `reviver` is holding revive on now (since 0.2.0-dev.33.23): `EntityId.None` when they are reviving...
 - `static SetInvisible(EntityId player, bool invisible) -> void` `0.2.56` — Makes `player` invisible to everyone, or visible again (since 0.2.0-dev.32.37): the game's own invisibility, so...
 - `static SetRespawnAltar(EntityId player, EntityId altar) -> Task<RespawnChoiceResult>` `0.2.61` — Makes `altar` the world's preferred spawn altar on behalf of `player`, as the altar menu's "Set as preferred spawn...
 - `static Source { get; } -> PlayerSource` — Where the data comes from on this build.
@@ -293,7 +294,7 @@ enum: SetLevel, AddExperience, SetExperience, GiveSkillPoints, Unlock, Lock, Res
 
 ## ProgressionResult — What a progression request did.
 - `ProgressionResult(ulong Request, ProgressionOp Op, EntityId Entity, bool Ok, string Status, int Applied, int Steps, ProgressionSnapshot? Before, ProgressionSnapshot? After, string Reason)`
-- `After { get; init; } -> ProgressionSnapshot?` — The player's progression after the change; null when the game gave none (a request refused before it ran).
+- `After { get; init; } -> ProgressionSnapshot?` — The player's progression after the change; null when the game gave none (a request refused before it ran) or when...
 - `Applied { get; init; } -> int` — SetLevel: the level set.
 - `Before { get; init; } -> ProgressionSnapshot?` — The player's progression before the change; null when the game gave none (a request refused before it ran).
 - `Entity { get; init; } -> EntityId` — The player's entity.

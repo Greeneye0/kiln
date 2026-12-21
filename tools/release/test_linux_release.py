@@ -867,5 +867,47 @@ class SourceArchiveTests(unittest.TestCase):
             with tarfile.open(out) as t:
                 self.assertIn(f"shroudforge-kiln-{commit[:12]}/a.txt", t.getnames())
 
+    def test_check_wants_every_pinned_commit_and_writes_nothing(self):
+        with tempfile.TemporaryDirectory(prefix="kiln-sf-check-") as tmp:
+            root = Path(tmp)
+            git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always"]
+            def run(repo, *args):
+                return subprocess.run([*git, "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
+            def check(checkout, commit):
+                scratch = root / "scratch"
+                scratch.mkdir(exist_ok=True)
+                r = subprocess.run(["bash", str(HERE / "lib" / "sf-source.sh"), "--check", str(checkout), commit], cwd=root,
+                                   env={**os.environ, "TMPDIR": str(scratch)}, capture_output=True, text=True)
+                self.assertEqual(list(scratch.iterdir()), [])
+                self.assertNotIn("Traceback", r.stderr)
+                return r
+            for name in ("inner", "fork"):
+                (root / name).mkdir()
+                run(root / name, "init", "-q")
+                (root / name / "a.txt").write_text("a\n")
+                run(root / name, "add", "a.txt")
+                run(root / name, "commit", "-qm", "a")
+            run(root / "fork", "submodule", "add", "-q", str(root / "inner"), "deps/inner")
+            run(root / "fork", "commit", "-qm", "inner")
+            commit = run(root / "fork", "rev-parse", "HEAD")
+            before = sorted(root.iterdir())
+            r = check(root / "fork", commit)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("its 1 submodules are here", r.stdout)
+            self.assertEqual(sorted(p for p in root.iterdir() if p.name != "scratch"), before)
+            # a new worktree: the fork's folder is there, empty, inside another repository
+            outer = root / "outer"
+            (outer / "third_party" / "shroudforge").mkdir(parents=True)
+            run(outer, "init", "-q")
+            r = check(outer / "third_party" / "shroudforge", commit)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("uninitialized submodule", r.stderr)
+            # the fork cloned without its own submodules, and one that lacks the pin
+            run(root, "clone", "-q", str(root / "fork"), str(root / "clone"))
+            r = check(root / "clone", commit)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("uninitialized submodule: " + str(root / "clone" / "deps/inner"), r.stderr)
+            self.assertNotEqual(check(root / "fork", "0" * 39 + "1").returncode, 0)
+
 if __name__ == "__main__":
     unittest.main()

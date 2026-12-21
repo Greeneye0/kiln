@@ -150,6 +150,16 @@ public sealed class PermissionsChangedEvent : KilnEvent
     public string Reason { get; }
 }
 
+/// <summary>A Kiln group as permissions.json keeps it, read back with <see cref="Permissions.Group"/>: what
+/// <see cref="Permissions.SetGroup"/> and <see cref="Permissions.SetGroupNode"/> wrote.</summary>
+/// <param name="Name">The group's name as it was first written (names match without regard to case).</param>
+/// <param name="Admin">Whether its members count as admin.</param>
+/// <param name="Inherits">The groups it inherits, in order.</param>
+/// <param name="Nodes">Its own rules by node or pattern (lower case): true granted,
+/// false denied. A node it has no rule for is not here; inherited groups' rules are not either.</param>
+/// <remarks>Since 0.2.0-dev.33.23.</remarks>
+public sealed record PermissionGroupInfo(string Name, bool Admin, IReadOnlyList<string> Inherits, IReadOnlyDictionary<string, bool> Nodes);
+
 /// <summary>
 /// Permission nodes (Forge's PermissionAPI). Mods register nodes with a default level and ask
 /// <see cref="Has(PermissionSubject, string)"/>; server owners grant and deny in <c>kiln/config/permissions.json</c>
@@ -290,6 +300,75 @@ public static class Permissions
     /// <summary>Reads permissions.json (and the server's user groups) now. Kiln does this by itself on changes.</summary>
     public static void Reload() => PermissionStore.Load("api");
 
+    // ---- what the edits wrote (any thread; read back by the keys the edits take, since 0.2.0-dev.33.23) ----
+
+    /// <summary>The player's own rule for <paramref name="node"/>, as <see cref="SetPlayerNode"/> wrote it: true granted, false
+    /// denied, null no rule. The same node or pattern finds it (any case, as <see cref="SetPlayerNode"/> takes it). Only the
+    /// player's own rule: <see cref="Explain"/> gives the decision with their groups and the default level.</summary>
+    /// <exception cref="ArgumentNullException"><paramref name="node"/> is null.</exception>
+    /// <exception cref="ArgumentException">The node is not a valid node or pattern (as <see cref="SetPlayerNode"/>).</exception>
+    /// <remarks>Any thread; server side (permissions.json). Since 0.2.0-dev.33.23.</remarks>
+    [AnyThread]
+    public static bool? PlayerNode(ulong steamId, string node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        var pattern = Pattern(node);
+        return PermissionStore.Model.Players.TryGetValue(steamId, out var p) ? RuleOf(p.Rules, pattern) : null;
+    }
+
+    /// <summary>The Kiln groups the player is in by <see cref="AddPlayerToGroup"/>, in order; empty for none. Not the groups
+    /// the player gets from a user group, "default" or inheritance: <see cref="GroupsOf"/> lists those.</summary>
+    /// <remarks>Any thread; server side (permissions.json). Since 0.2.0-dev.33.23.</remarks>
+    [AnyThread]
+    public static IReadOnlyList<string> PlayerGroups(ulong steamId) =>
+        PermissionStore.Model.Players.TryGetValue(steamId, out var p) ? p.Groups.ToArray() : [];
+
+    /// <summary>The group's own rule for <paramref name="node"/>, as <see cref="SetGroupNode"/> wrote it: true granted, false
+    /// denied, null no rule (or no such group). Group names and nodes match without regard to case.</summary>
+    /// <exception cref="ArgumentNullException"><paramref name="group"/> or <paramref name="node"/> is null.</exception>
+    /// <exception cref="ArgumentException">The node is not a valid node or pattern (as <see cref="SetGroupNode"/>).</exception>
+    /// <remarks>Any thread; server side (permissions.json). Since 0.2.0-dev.33.23.</remarks>
+    [AnyThread]
+    public static bool? GroupNode(string group, string node)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+        ArgumentNullException.ThrowIfNull(node);
+        var pattern = Pattern(node);
+        return PermissionStore.Model.Groups.TryGetValue(group, out var g) ? RuleOf(g.Rules, pattern) : null;
+    }
+
+    /// <summary>The Kiln group named <paramref name="group"/> (any case): its admin flag, inherited groups and own rules, as
+    /// <see cref="SetGroup"/> and <see cref="SetGroupNode"/> wrote them; null when there is no such group.</summary>
+    /// <exception cref="ArgumentNullException"><paramref name="group"/> is null.</exception>
+    /// <remarks>Any thread; server side (permissions.json). Since 0.2.0-dev.33.23.</remarks>
+    [AnyThread]
+    public static PermissionGroupInfo? Group(string group)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+        if (!PermissionStore.Model.Groups.TryGetValue(group, out var g)) return null;
+        var nodes = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in g.Rules) nodes[r.Pattern] = r.Allow;
+        return new PermissionGroupInfo(g.Name, g.Admin, g.Inherits.ToArray(), nodes);
+    }
+
+    /// <summary>The names of every Kiln group in permissions.json, in ordinal order ("admin" and "default" are there unless
+    /// removed). <see cref="SetGroup"/> adds one; <see cref="RemoveGroup"/> takes it away.</summary>
+    /// <remarks>Any thread; server side (permissions.json). Since 0.2.0-dev.33.23.</remarks>
+    [AnyThread]
+    public static IReadOnlyList<string> GroupNames =>
+        PermissionStore.Model.Groups.Values.Select(g => g.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+
+    /// <summary>The Kiln groups a server user group (enshrouded_server.json name, any case) is mapped to, as
+    /// <see cref="MapUserGroup"/> wrote them; empty when it has no mapping.</summary>
+    /// <exception cref="ArgumentNullException"><paramref name="userGroup"/> is null.</exception>
+    /// <remarks>Any thread; server side (permissions.json). Since 0.2.0-dev.33.23.</remarks>
+    [AnyThread]
+    public static IReadOnlyList<string> MappedGroups(string userGroup)
+    {
+        ArgumentNullException.ThrowIfNull(userGroup);
+        return PermissionStore.Model.UserGroups.TryGetValue(userGroup, out var list) ? list.ToArray() : [];
+    }
+
     // ---- editing (tick thread; written to permissions.json) ----
 
     /// <summary>Grants (true), denies (false) or clears (null) a node for one player.</summary>
@@ -370,6 +449,12 @@ public static class Permissions
         var neg = n.StartsWith('-');
         var p = PermissionRules.Normalize(neg ? n[1..] : n) ?? throw new ArgumentException($"invalid permission node '{node}'", nameof(node));
         return p;
+    }
+
+    private static bool? RuleOf(List<PermissionRule> rules, string pattern)
+    {
+        foreach (var r in rules) if (r.Pattern == pattern) return r.Allow;
+        return null;
     }
 
     private static string Show(bool? allow) => allow switch { true => "allow", false => "deny", _ => "cleared" };

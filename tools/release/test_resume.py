@@ -502,7 +502,7 @@ class ReleaseShText(unittest.TestCase):
             "quiet linux cargo build", 'quiet low "$src/tools/package/stage.sh" "$stage"', "linux tools/launcher/build-linux.sh",
             'quiet low "$src/managed/Kiln.Sdk/pack.sh"', 'export_tree "$src"',
             "# ---------------------------------------------------------------- 1. export"))
-        for gate in ('"$here/roadmap.py" check', "the release notes --notes $notes are missing or empty",
+        for gate in ('"$here/roadmap.py" check', "the release notes --notes $notes are missing or empty", '"$lib/sf-source.sh" --check',
                      '"VERSION in the export is', '"$here/api-gate.sh" removed', '"$here/api-gate.sh" version-rule',
                      'api_index.py" --build-dir', 'build.sh" --gate-only', 'note "preflight: passed'):
             with self.subTest(gate=gate):

@@ -14,6 +14,7 @@
 - `PlayersOnly { get; init; } -> bool` — Keys and commands work for players only.
 - `Range { get; init; } -> double` — Metres, for `AbilityBlock.Aim`.
 - `SpecialCost { get; init; } -> int` — Special-ability charge, the bar that fills in combat.
+- `Texts { get; init; } -> IReadOnlyDictionary<string, ItemTexts>?` `0.2.71` — Texts per language: `["fr"] = new ItemTexts { Name = "Boule de feu", Description = "..." }`, `["de"] = ...`.
 - `Was { get; init; } -> string?` — The name this block had before a rename.
 
 ## AbilityRef — An ability: what `Blocks.Define` returned, its name in this mod, or `"other-mod:name"`.
@@ -84,6 +85,7 @@ enum: Enemy, Ally, AllyOrSelf, Self, Any
 - `OnHit { get; init; } -> HitsRef?` — What every hit they land does to what was hit: the game's hits and, since 0.2.0-dev.32.37, every hit of a Kiln...
 - `OnHitTaken { get; init; } -> HitsRef?` — What every hit they take does to whoever dealt it.
 - `OnKill { get; init; } -> HitsRef?` — What a hit that kills does to what it killed (the same hits as `PerkBlock.OnHit`).
+- `Texts { get; init; } -> IReadOnlyDictionary<string, ItemTexts>?` `0.2.71` — Texts per language, shown in its tooltip in each player's game language...
 - `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the perk it makes.
 - `Value { get; init; } -> string?` — The number the tooltip shows in front of the name: `"5%"`, `"12"`, `"2.5"`, `"8s"`.
 - `Was { get; init; } -> string?` — The name this block had before a rename.
@@ -177,15 +179,20 @@ enum: Enemy, Ally, AllyOrSelf, Self, Any
 - `When { get; init; } -> IReadOnlyList<PlayerStateRef>?` — Only while the player is in one of these.
 
 ## ZoneBlock — A place that keeps hitting whoever is in it: a circle (the default), a line or a ring, where it was put, moving on its own, or going with the caster.
+- `Across { get; init; } -> bool` `0.2.71` — A line runs across where it faces (its `ZoneBlock.Length` from side to side), centred on where it is put: a wall at...
 - `Affects { get; init; } -> AreaAffects` — Whom it reaches: enemies of the caster (the default) or its friends, as the game's own enemy and friend checks tell.
 - `Ahead { get; init; } -> float` — Metres in front of the caster.
 - `AimRange { get; init; } -> float` `0.2.56` — With `ZoneBlock.At` = aim: how far the caster's view reaches, in metres (more than 0, at most 200).
 - `At { get; init; } -> PlaceAt` `0.2.56` — Where it is put: in front of the caster (`PlaceAt.Here`, `ZoneBlock.Ahead`), or at the point the caster aims at...
+- `const DefaultGroundOffset = 4 -> float` `0.2.71` — The metres above or below a line that follows the ground it looks for the ground, when `ZoneBlock.MaxGroundOffset`...
 - `Effects { get; init; } -> IReadOnlyList<EffectRef>` — What each one in the place gets, at every hit.
+- `Facing { get; init; } -> ZoneFacing` `0.2.71` — Which way it faces: where the caster aims, up or down too (`ZoneFacing.Aim`, the default), or that heading alone...
 - `FollowsCaster { get; init; } -> bool` `0.2.56` — It goes with the caster, at their place and facing theirs (`ZoneBlock.Ahead` in front of them) at each hit: an aura.
+- `FollowsGround { get; init; } -> bool` `0.2.71` — A line puts each stretch (each copy of its `PlacedDelivery.Vfx`, and whom it hits there) on the ground under it...
 - `GroundAim { get; init; } -> bool` `0.2.57` — For a stationary zone at `PlaceAt.Aim`, place its hits and visuals together on the floor below the checked ground...
 - `Inner { get; init; } -> float` `0.2.56` — A ring's inside, in metres from its middle: who stands closer than this is not in it.
-- `Length { get; init; } -> float` `0.2.56` — A line's length in metres, from where it is put along where it faces (a wall of fire ahead of the caster).
+- `Length { get; init; } -> float` `0.2.56` — A line's length in metres, from where it is put along where it faces (a wall of fire ahead of the caster), or with...
+- `MaxGroundOffset { get; init; } -> float?` `0.2.71` — With `ZoneBlock.FollowsGround`: how far above or below the line, in metres, the ground under a stretch is looked for...
 - `Moves { get; init; } -> ZoneMotion?` `0.2.56` — It moves while it lasts: on along where it faces, or after the nearest enemy.
 - `OnFail { get; init; } -> IReadOnlyList<EffectRef>?` `0.2.56` — With `At = PlaceAt.Aim`: effects that run on the caster when there is no aim (the caster is no player, looked at the...
 - `OnStart { get; init; } -> IReadOnlyList<EffectRef>?` `0.2.56` — What each one in it gets when it starts, at its first hit, before that hit's `ZoneBlock.Effects`: a storm's first...
@@ -195,6 +202,9 @@ enum: Enemy, Ally, AllyOrSelf, Self, Any
 - `TickEvery { get; init; } -> double` — Seconds between hits on whoever is in it.
 - `VfxSpacing { get; init; } -> float?` `0.2.56` — Metres between copies of its `PlacedDelivery.Vfx`: a line shows one at the middle of each stretch this long (null...
 - `Width { get; init; } -> float` `0.2.56` — A line's width in metres.
+
+## ZoneFacing `0.2.71` — Which way a `ZoneBlock` faces (`ZoneBlock.Facing`).
+enum: Aim, Level
 
 ## ZoneMotion `0.2.56` — How a `ZoneBlock` moves while it lasts: a step at each of its hits.
 - `AimRange { get; init; } -> float` — With `ZoneToward.Aim`: how far from the caster, in metres, their aim point is looked for (as `ZoneBlock.AimRange`).

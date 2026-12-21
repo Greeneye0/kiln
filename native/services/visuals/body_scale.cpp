@@ -3,9 +3,11 @@
 // kiln.visuals body shapes (char-1b-body; native/core/abi/services/kiln_visuals.h body_shapes):
 //  - Drawn size: an After stage on the client world's render_transform_with_teleport (players), render_transform
 //    (everything else) and render_transform_init (spawn frame, char-1b2-body) sets the entity's RenderTransform scale to
-//    its CurrentTransform scale times the shape's width and height. Everything drawn from RenderTransform follows: the
-//    body, the animation graph's slot matrices and so held items and worn equipment (docs/re/character-editor-body.md
-//    3.1, 3.6). The stages are made when the first row comes and iterate only while there are rows.
+//    the one scale the game draws it at times the shape's height, the same on all three axes. The game draws a model at
+//    one scale (its GPU instance carries a single float) while the animation graph's slot matrices take all three axes,
+//    so only a uniform scale keeps the drawn body, held items and worn equipment together (docs/re/character-editor-body.md
+//    3.1, 3.6; bug-body-scale-3319). The width is not drawn. The stages are made when the first row comes and iterate
+//    only while there are rows.
 //  - Labels: the client program kiln_visuals_body_labels writes each scaled entity's own UiOffsets copy (no game
 //    program writes it, docs/re 3.5): the nameplate, health bar and prompt offsets times the labels factor, and the
 //    game's values again when the factor returns to 1.
@@ -80,6 +82,7 @@ std::atomic<uint64_t> g_pass{0};           // the pass this step runs (0: none)
 std::atomic<uint64_t> g_pass_ran{0};       // the last pass an update ran in
 std::atomic<uint64_t> g_label_writes{0};
 bool g_said_scale = false, g_said_labels = false;
+std::atomic<bool> g_said_width{false};  // a row with a width other than its height (said once: it is drawn at its height)
 
 KilnStr ks(const char* s) { return KilnStr{s, s ? std::strlen(s) : 0}; }
 
@@ -427,7 +430,18 @@ void body_retire(KilnOwner owner) { g_owners.clear_owner(owner); }
 KilnResult KILN_CALL body_shapes(KilnOwner owner, const KilnVisualsBodyShape* rows, uint32_t count, uint32_t row_size,
                                  uint32_t flags) {
     if (!g_api) return KILN_ERR_UNAVAILABLE;
-    return g_owners.apply(owner, rows, count, row_size, flags);
+    const KilnResult rc = g_owners.apply(owner, rows, count, row_size, flags);
+    if (rc != KILN_OK || g_said_width.load(std::memory_order_relaxed) || g_scale_phase.load() == kOff) return rc;
+    for (uint32_t i = 0; i < count; ++i) {
+        KilnVisualsBodyShape r;
+        std::memcpy(&r, reinterpret_cast<const uint8_t*>(rows) + static_cast<size_t>(i) * row_size, sizeof r);
+        if (!kbody::width_not_drawn(kbody::Factors{r.height, r.width, r.labels}) || g_said_width.exchange(true)) continue;
+        logf(KILN_LOG_INFO, "visuals: BodyShape.Width (%.6g) is saved and sent but not drawn. "
+                            "The body, gear and held items use Height (%.6g) on all axes.",
+             static_cast<double>(r.width), static_cast<double>(r.height));
+        break;
+    }
+    return rc;
 }
 
 }  // namespace kbs

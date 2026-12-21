@@ -78,7 +78,7 @@
         {
           "symbol": "npcdialog/DialogWindow",
           "mode": "steer",
-          "at": "native/services/npcspeech/npcspeech.cpp:614"
+          "at": "native/services/npcspeech/npcspeech.cpp:615"
         }
       ],
       "writes": [
@@ -87,11 +87,11 @@
           "via": [
             "npcdialog/DialogWindow"
           ],
-          "at": "native/services/npcspeech/npcspeech.cpp:614"
+          "at": "native/services/npcspeech/npcspeech.cpp:615"
         }
       ],
       "evidence": [
-        "native/services/npcspeech/npcspeech.cpp:614"
+        "native/services/npcspeech/npcspeech.cpp:615"
       ],
       "confidence": "checked",
       "note": "the dialogue window closed by Kiln"
@@ -107,7 +107,7 @@
         {
           "symbol": "npcdialog/DialogUpdate",
           "mode": "steer",
-          "at": "native/services/npcspeech/npcspeech.cpp:593"
+          "at": "native/services/npcspeech/npcspeech.cpp:594"
         }
       ],
       "writes": [
@@ -116,11 +116,11 @@
           "via": [
             "npcdialog/DialogUpdate"
           ],
-          "at": "native/services/npcspeech/npcspeech.cpp:593"
+          "at": "native/services/npcspeech/npcspeech.cpp:594"
         }
       ],
       "evidence": [
-        "native/services/npcspeech/npcspeech.cpp:593"
+        "native/services/npcspeech/npcspeech.cpp:594"
       ],
       "confidence": "checked",
       "note": "a Kiln line in the dialogue menu"
@@ -136,7 +136,7 @@
         {
           "symbol": "npcdialog/BuildTopics",
           "mode": "steer",
-          "at": "native/services/npcspeech/npcspeech.cpp:566"
+          "at": "native/services/npcspeech/npcspeech.cpp:567"
         }
       ],
       "writes": [
@@ -145,11 +145,11 @@
           "via": [
             "npcdialog/BuildTopics"
           ],
-          "at": "native/services/npcspeech/npcspeech.cpp:566"
+          "at": "native/services/npcspeech/npcspeech.cpp:567"
         }
       ],
       "evidence": [
-        "native/services/npcspeech/npcspeech.cpp:566"
+        "native/services/npcspeech/npcspeech.cpp:567"
       ],
       "confidence": "checked",
       "note": "Kiln topics added to the dialogue"

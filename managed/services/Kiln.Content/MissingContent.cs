@@ -20,6 +20,9 @@ internal static unsafe class MissingContent
         public int Format { get; set; } = 1;
         /// <summary>GUID text -> what is needed to rebuild a placeholder.</summary>
         public Dictionary<string, SeenItem> Items { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>When the record was last brought up to date for a save: the items with this <see cref="SeenItem.LastSeen"/>
+        /// (or a later one) were defined then. Since 0.2.0-dev.33.23.</summary>
+        public DateTime Saved { get; set; }
     }
 
     public sealed class SeenItem
@@ -41,6 +44,16 @@ internal static unsafe class MissingContent
     private static bool _stalled;  // the tick's last check for this world failed (logged): retried every ~4 s, not every step
     private static readonly List<string> _placed = new();
     private static EventSubscription? _saving, _loaded;
+    private static readonly List<SavedItem> _atLastSave = new();
+
+    /// <summary>An item that was defined at the world's last save, as that save's record has it.</summary>
+    /// <param name="DisplayName">What players see it called; null: the record has none.</param>
+    /// <param name="Lost">Nobody defines it now, and it got no stand-in before the game read the save: what lay in the
+    /// world's chests is gone.</param>
+    internal sealed record SavedItem(Guid Guid, string Name, string? Mod, string Definition, string? DisplayName, bool Lost);
+
+    /// <summary>The items of the world's last save, read when its record was opened (GameDataMissing.Placed.cs).</summary>
+    internal static IReadOnlyList<SavedItem> AtLastSave => _atLastSave;
 
     /// <summary>Placeholders registered at the last world load ("mod:item (0x...)").</summary>
     public static IReadOnlyList<string> Placed => _placed;
@@ -70,12 +83,35 @@ internal static unsafe class MissingContent
         return true;
     }
 
+    internal static void ResetForTests()
+    {
+        _saving?.Dispose();
+        _loaded?.Dispose();
+        _saving = _loaded = null;
+        _ctx = null;
+        _owner = 0;
+        _lastCount = -1;
+        _world = null;
+        _stalled = false;
+        _placed.Clear();
+        _atLastSave.Clear();
+    }
+
+    /// <summary>The game has loaded the world: a hosted world's record can be read only now, so stand-ins placed here come
+    /// after the game has read its chests (<see cref="SavedItem.Lost"/>).</summary>
+    internal static void WorldLoaded()
+    {
+        if (!Ensure()) return;
+        if (Kiln.Client.IsClient) _world = null;  // a hosted world's record opens with every load, the same world's again too
+        OnWorldLoaded();
+    }
+
     private static void OnWorldLoaded()
     {
         try
         {
             if (_ctx is null || !HasServerWorld || !Content.Ready || !Saves.WorldDataReady) return;
-            if (Saves.WorldId is not null && Saves.WorldId != _world) OnReady(false);
+            if (Saves.WorldId is not null && Saves.WorldId != _world) OnReady(false, late: true);
         }
         catch (Exception e) { Log(LogLevel.Warn, $"world load placeholder check failed: {e.Message}"); }
     }
@@ -85,7 +121,7 @@ internal static unsafe class MissingContent
         try
         {
             if (_ctx is null || !HasServerWorld || !Saves.WorldDataReady || Saves.WorldId != _world) return;
-            Update(AsKiln(() => WorldData.Get<Record>(Key)), NewContent.Definitions());
+            Update(AsKiln(() => WorldData.Get<Record>(Key)), NewContent.Definitions(), saving: true);
         }
         catch (Exception e) { Log(LogLevel.Warn, $"save record update failed: {e.Message}"); }
     }
@@ -109,7 +145,8 @@ internal static unsafe class MissingContent
 
     /// <summary>The registries were (re)applied. World load: placeholders for recorded items that nobody defines, then
     /// the record is brought up to date. Native ready callback (world thread), before mods' OnReady handlers.</summary>
-    internal static void OnReady(bool reload)
+    /// <param name="late">The game has loaded the world already.</param>
+    internal static void OnReady(bool reload, bool late = false)
     {
         try
         {
@@ -122,16 +159,30 @@ internal static unsafe class MissingContent
                 _world = world;
                 _stalled = false;
                 _placed.Clear();
+                _atLastSave.Clear();
+                // a record of before 0.2.0-dev.33.23 has no time of its save: its items of then share the newest time in it
+                var saved = rec.Saved != default || rec.Items.Count == 0 ? rec.Saved : rec.Items.Values.Max(i => i.LastSeen);
+                void Keep(Guid g, SeenItem i, bool lost)
+                {
+                    if (i.LastSeen >= saved) _atLastSave.Add(new SavedItem(g, i.Name, i.Mod, i.Definition, i.DisplayName, lost));
+                }
                 var defined = new HashSet<Guid>(defs.Where(d => d.Kind == ContentKind.Items && d.State != "orphaned" && !d.IsPlaceholder).Select(d => d.Guid));
                 var have = new HashSet<Guid>(defs.Where(d => d.Kind == ContentKind.Items).Select(d => d.Guid));
+                var places = new List<string>();  // the stand-ins of items that place something in the world
                 foreach (var (g, seen) in rec.Items)
                 {
-                    if (!Guid.TryParse(g, out var guid) || defined.Contains(guid)) continue;
-                    if (have.Contains(guid) && defs.Any(d => d.Guid == guid && d.IsPlaceholder && d.State != "orphaned")) continue;
-                    Place(guid, seen);
+                    if (!Guid.TryParse(g, out var guid)) continue;
+                    if (defined.Contains(guid) || (have.Contains(guid) && defs.Any(d => d.Guid == guid && d.IsPlaceholder && d.State != "orphaned")))
+                    {
+                        Keep(guid, seen, lost: false);
+                        continue;
+                    }
+                    var standIn = Place(guid, seen);
+                    Keep(guid, seen, lost: !standIn || late);
+                    if (standIn && GameDataMissing.PlacedEntity(seen.Definition) is not null) places.Add(GameDataMissing.Friendly(seen.DisplayName, seen.Mod, seen.Name));
                 }
                 if (_placed.Count > 0)
-                    Log(LogLevel.Warn, $"{_placed.Count} item(s) of mods that are not loaded are kept as placeholders (their saved stacks stay): {string.Join(", ", _placed)}");
+                    Log(LogLevel.Warn, StandInText(_placed, places, late));
                 else if (rec.Items.Count > 0)
                     Log(LogLevel.Info, $"world {world}: {rec.Items.Count} new item(s) recorded, all defined");
                 defs = NewContent.Definitions();
@@ -142,6 +193,16 @@ internal static unsafe class MissingContent
         {
             Log(LogLevel.Error, $"failed: {e}");
         }
+    }
+
+    /// <summary>What a stand-in keeps, and what not: an item's says nothing about the things placed in the world from it.</summary>
+    internal static string StandInText(IReadOnlyList<string> standIns, IReadOnlyCollection<string> places, bool late)
+    {
+        var text = $"{standIns.Count} item(s) that nothing defines in this start have a stand-in, \"[Missing: ...]\": " +
+                   (late ? "stacks of them in bags stay, but stacks in this hosted world's chests may be gone from it (the game read the chests before the stand-ins were there)"
+                         : "stacks of them in bags and chests stay") + $": {string.Join(", ", standIns)}";
+        return places.Count == 0 ? text : text + $". What was placed in the world from {GameDataMissing.Names([.. places])} has no stand-in and does not stay: the " +
+                                                 "\"missing gamedata\" line after the world's load says what is missing, whether the world is copied, and where";
     }
 
     /// <summary>Every ~4 s: items registered since (a hot-loaded mod, a pack) join the record. While a hosted world
@@ -160,7 +221,7 @@ internal static unsafe class MissingContent
                 // a hosted world's registries come up before the game loads it: now its own record is there
                 if (Saves.WorldDataReady && Saves.WorldId is { } id)
                 {
-                    OnReady(false);
+                    OnReady(false, late: true);
                     _stalled = _world != id;  // it failed (logged): tried again at the ~4 s pace, not every step
                 }
                 return;
@@ -177,9 +238,10 @@ internal static unsafe class MissingContent
         }
     }
 
-    private static void Update(Record rec, IReadOnlyList<ContentDefinition> defs)
+    private static void Update(Record rec, IReadOnlyList<ContentDefinition> defs, bool saving = false)
     {
         var now = DateTime.UtcNow;
+        if (saving) rec.Saved = now;
         var added = 0;
         var items = defs.Where(d => d.Kind == ContentKind.Items && d.Worlds.Contains("server") && !d.IsPlaceholder && d.DefinitionJson != null).ToList();
         foreach (var d in items)
@@ -197,8 +259,12 @@ internal static unsafe class MissingContent
             s.DisplayName = DisplayOf(d.DefinitionJson!);
             s.LastSeen = now;
         }
+        // a stand-in that was there before the game read the save kept its stacks: they are in this save too
+        if (saving)
+            foreach (var i in _atLastSave)
+                if (!i.Lost && rec.Items.TryGetValue(i.Guid.ToString("D"), out var kept)) kept.LastSeen = now;
         _lastCount = items.Count;
-        if (added > 0) Log(LogLevel.Info, $"world {_world}: {added} new item(s) recorded ({rec.Items.Count} in all): kept as placeholders if their mod goes away");
+        if (added > 0) Log(LogLevel.Info, $"world {_world}: {added} new item(s) recorded ({rec.Items.Count} in all): their stacks get a stand-in if their mod goes away");
     }
 
     internal static string? DisplayOf(string json)
@@ -216,7 +282,8 @@ internal static unsafe class MissingContent
 
     /// <summary>An inert placeholder: the recorded base and field values (so stacks, gear and max stack stay valid) and
     /// the recorded references (it looks the same), no loot / drops / knowledge, no recipes, a "[Missing: ...]" name.</summary>
-    private static void Place(Guid guid, SeenItem seen)
+    /// <returns>False: it got none.</returns>
+    private static bool Place(Guid guid, SeenItem seen)
     {
         JsonObject body;
         try
@@ -226,7 +293,7 @@ internal static unsafe class MissingContent
         catch (JsonException e)
         {
             Log(LogLevel.Warn, $"{seen.Name} ({guid}): the recorded definition is unreadable ({e.Message}); its stacks are lost at load");
-            return;
+            return false;
         }
         var ph = Placeholder(guid, seen, body);
         var label = (string?)body["registryId"] ?? $"{seen.Mod ?? "?"}:{seen.Name}";
@@ -234,10 +301,12 @@ internal static unsafe class MissingContent
         {
             var d = NewContent.Define(ContentKind.Items, ph, _owner);
             _placed.Add($"{label} (0x{d.Id:x8})");
+            return true;
         }
         catch (Exception e)
         {
             Log(LogLevel.Warn, $"{label} ({guid}): no placeholder: {e.Message}");
+            return false;
         }
     }
 

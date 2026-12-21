@@ -2,6 +2,8 @@
 // kiln-emf host tests: a stand-in for kiln.types (no game) that answers what native/core/abi/kiln_game_enum.hpp asks:
 // a struct's own fields and size, a type's size, an enum's values, by qualified name. The game numbers and layouts
 // kiln-emf reads by name since 0.2.0-dev.32.16 come from here in the tests, so a test can rename, renumber or drop one.
+// A struct can name a base class (Catalog::derive: KilnTypeInfo.inner, as the game's reflection lists most event
+// fields on a base, e.g. HitCandidate : HitEvent : BaseHitEvent); none by default.
 #pragma once
 #include <cstring>
 #include <map>
@@ -25,6 +27,7 @@ struct Type {
 struct Catalog {
     std::map<std::string, Type> types;
     std::map<uint32_t, Type> scalars;  // the field types, by width
+    std::map<std::string, std::string> bases;  // a struct's base class, by qualified name (KilnTypeInfo.inner)
     Type& add_struct(const std::string& qname, uint32_t size, std::vector<std::pair<std::string, uint64_t>> fields,
                      std::vector<uint32_t> widths = {}) {
         Type& t = types[qname];
@@ -39,6 +42,8 @@ struct Catalog {
         return t;
     }
     void drop(const std::string& qname) { types.erase(qname); }
+    // `qname`'s base class is `base` (the fields of `base` are not `qname`'s own; a base sits at offset 0).
+    void derive(const std::string& qname, const std::string& base) { bases[qname] = base; }
 };
 
 inline Catalog* current = nullptr;
@@ -69,6 +74,11 @@ inline KilnResult KILN_CALL type_info(const KilnType* h, KilnTypeInfo* out) {
     out->type_size = t->size;
     out->kind = t->kind;
     out->field_count = static_cast<uint32_t>(t->kind == KILN_TYPE_ENUM ? t->values.size() : t->fields.size());
+    if (t->kind == KILN_TYPE_STRUCT) {
+        const auto base = current->bases.find(t->qname);
+        const auto bt = base == current->bases.end() ? current->types.end() : current->types.find(base->second);
+        if (bt != current->types.end()) out->inner = reinterpret_cast<const KilnType*>(&bt->second);
+    }
     return KILN_OK;
 }
 inline KilnResult KILN_CALL type_field(const KilnType* h, uint32_t i, KilnTypeField* out) {

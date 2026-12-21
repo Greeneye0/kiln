@@ -200,13 +200,13 @@ typedef struct KilnVisualsModelBox {
 } KilnVisualsModelBox;
 
 /* One entity's drawn body size on this client (char-1b-body). Factors multiply the size the game gives the entity:
- * the model, its held items and worn equipment are drawn height x taller and width x wider; labels scales the
+ * height scales the model, its held items and worn equipment on all axes. Width is stored only. The label factor scales the
  * nameplate, health bar and interaction prompt offsets. 1 is the game's own size. Each factor must be finite and > 0.
  * Client draw only: the entity's game transform, colliders, step height and camera stay as they are. */
 typedef struct KilnVisualsBodyShape {
     uint32_t entity_id; /* the entity id as kiln:visuals3 rows name it (low 32 bits of the server EntityId) */
-    float    height;    /* drawn Y factor */
-    float    width;     /* drawn X and Z factor */
+    float    height;    /* drawn size factor, all three axes (the game draws a model at one scale) */
+    float    width;     /* X and Z factor: kept, not drawn yet (bug-body-scale-3319) */
     float    labels;    /* nameplate / health bar / prompt offset factor */
 } KilnVisualsBodyShape;
 

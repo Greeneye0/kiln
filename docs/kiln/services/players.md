@@ -75,6 +75,82 @@ settings no longer put a change back (since 0.2.0-dev.33.4): Kiln holds the slot
 copy of those settings ([a player with a game client](player-state.md#a-player-with-a-game-client-since-020-dev334)).
 `player.ReleaseGear(slots)` hands slots back to the player's own settings and stops restoring them on join.
 
+## Revive a downed player (since 0.2.0-dev.33.23)
+
+A player whose health reaches 0 goes **down**: the game marks them Dead and they wait, for a friend to hold Interact on
+them (the game's revive) or for their own respawn at a Flame Altar or bed ("give up"). In a world of one only the
+respawn is there.
+
+**Any heal stands a downed player up on the spot.** The game's death program clears the Dead state at its next run
+once the player's Health is above 0, whatever raised it: `Combat.Heal` or `Combat.SetHealth`, a block's `heals` effect,
+the game's own heals. They get up where they lay, with that health. `Players.Revive` is the game's full revive outcome
+on top of that: Health as a share of the maximum, a standing reviver's shroud time, body heat and oxygen copied to the
+player (as the game's revive does), the reviver named, and the game's own RevivedPlayerEvent, so the game and other
+mods see a revive, not a heal.
+
+```csharp
+if (Players.IsDowned(target))                       // the game's Dead state (PlayerStateId.Dead)
+{
+    var r = await Players.Revive(target, 0.5f, caster); // half their maximum health, credited to the caster
+    if (!r.Ok) Log.Info($"no revive: {r.Reason}");
+}
+
+[Subscribe] void Down(PlayerDownedEvent e) { }      // went down (with its EntityDeathEvent)
+[Subscribe] void Up(PlayerRevivedEvent e)           // back up where they lay
+{
+    // e.Kind: Revive (a friend held revive), KilnRevive (Players.Revive), Heal (any heal); e.Reviver for the first two
+}
+[Subscribe] void Home(PlayerGaveUpEvent e) { }      // gave up: respawned at their altar or bed
+
+var downed = Players.ReviveTargetOf(friend);        // the downed player `friend` holds revive on now; None: nobody
+```
+
+| Member | What it does |
+|---|---|
+| `Players.IsDowned(player)` | True while the game marks the player Dead. False for anyone else and when it cannot be read |
+| `Players.Revive(player, healthShare, reviver = None)` | The game's own revive outcome, as when a friend has finished holding revive, with no hold: Health = `healthShare` x maximum (at least 1) through the game's attribute system. A `reviver` in the world is named in the game's revive event; when it is a standing player (in the game, not downed) the player also takes its shroud time, body heat and oxygen, as the game's revive takes them from the player holding revive (a creature, or a downed player, may have none to give). The game then clears the downed state; `PlayerRevivedEvent` (kind `KilnRevive`) follows. Server, tick thread; capability `players.revive`, off with the reason when this build refused Kiln's revive program. The result (`PlayerReviveResult`: `Ok`, `Reason`, `Health`, `HealthMax`) comes about two steps later |
+| `Players.ReviveTargetOf(reviver)` | The downed player `reviver` is holding revive on now; `None` when nobody (not holding revive, not a player, or it cannot be read). The game's revive state of the reviver (`Reviving`) and its interaction target, the one the game's revive program revives when the hold ends. Server, tick thread |
+| `PlayerReviveResult.Reason` | Not downed (they respawned, were healed, or another revive came first), not a player in the game, the server world closed, or Kiln's program could not run |
+| `PlayerRevivedEvent.Kind` | How they got up: `Revive` (the game's revive, a friend's hold), `KilnRevive` (`Players.Revive`, also a `revives` block effect), `Heal` (any heal). `DisplayName()` names it for players. `Reviver` is the friend or the reviver a mod named (None for a heal) |
+| `PlayerGaveUpEvent` | They respawned: Kiln saw the game's respawn (the player's respawn sequence, or its teleport to their altar or bed) with no revive |
+
+It runs on the server, so it works for every player in the world, the host of a hosted world too. `healthShare` is
+more than 0 and at most 1 (`ArgumentOutOfRangeException` otherwise). Kiln sets no other limit: who may revive whom,
+how often and at what cost is the mod's choice. A block's `"revives": { "health": 0.5 }` effect calls it for each downed
+player it reaches (in its area or zone, or its own target, such as a projectile's hit), with the caster as the reviver,
+whatever the delivery ([blocks.md](../modding/blocks.md)).
+
+**Reading it back.** `Players.IsDowned` is the state `Revive` needs and ends; the result and `PlayerRevivedEvent` (its
+`Kind`, `Reviver`, `Health` and `HealthMax`) say what a revive did; `Combat.TryGetHealth` reads the health after it. A
+friend's revive in progress: `Players.ReviveTargetOf(friend)` is the downed player the friend holds revive on (the
+reviver's interaction target in the game, while its revive state is `Reviving`). The game keeps each side's revive
+state, so `PlayerStates.Is(p, PlayerStateId.ReviveReviving)` (the one holding revive) and `PlayerStates.Is(p,
+PlayerStateId.ReviveGettingRevived)` (the downed one), and the attributes `ReviveTime` and `ReviveTimeLeft`, say how far
+it is; after the fact, `PlayerRevivedEvent.Reviver` names who revived whom.
+
+**How Kiln tells them apart.** A revive sends the game's RevivedPlayerEvent (`Revive`; `KilnRevive` when a
+`Players.Revive` started for that player with that reviver). A respawn is the game's respawn sequence (`Player_Respawn`,
+1.75 s), which teleports the player to their altar or bed (kiln.gameplay's
+`TeleportEvent`). Kiln decides `PlayerGaveUpEvent.WindowSteps` steps after the player's `PlayerRespawnEvent` (the downed
+state cleared): a revive in that time is a revive (posted when it comes); else the respawn sequence seen when they were
+back or in that time, or a teleport from the moment they went down, is a give-up (`PlayerGaveUpEvent`); else it was a
+heal (`PlayerRevivedEvent` of kind `Heal`). The limits: a respawn whose sequence Kiln cannot read (it reads it from
+kiln.playerstate) and whose teleport comes after the window reads as a heal; a mod that teleports a downed player
+and then heals them reads as a give-up; a downed player who leaves the game gets neither. Heals and give-ups need
+kiln.gameplay's teleport events; without them only revives are posted.
+
+In a unit test, `KilnHarness.Combat.Revive(player, health, reviver)` plays a friend's revive, `Combat.Heal` or
+`KilnHarness.Combat.Respawn` a heal, and `KilnHarness.Combat.GiveUp(player, health)` a respawn. `IsDowned` reads the
+kit's dead state; `Players.Revive` is offline in the kit (it needs kiln.abilities' programs), and `ReviveTargetOf` reads
+nobody.
+
+How it works: Kiln runs an Impact program at the player (`managed/services/Kiln.Abilities/Revive/programs/revive_player.kimp`)
+with the same natives as the game's revive program after its hold: still Dead and Health below 1, then Health =
+HealthMax x share (`setAttribute`), a standing reviver's attributes copied, `SendRevivedPlayerEvent(target, reviver)`. It runs in
+the game's `impact_simulation` program on the server step, as the game's revive does; a respawn, a heal or another
+revive that came first makes it stand down ("not downed"). Details and the race with a give-up: `docs/re/combat.md`
+"Revive". The pets' revive (the Gate's pet work) is a different thing: this is players only.
+
 ## What you get
 
 `Player` (a record, as of the start of the current server-world step):
@@ -134,9 +210,35 @@ Players.JoinedOrPresent += p => Greet(p);   // Ada and Bob, in game at a hot rel
 | `Players.PositionOf(EntityId)` | tick thread: live; other threads: last step's | null if not a player in game |
 | `Players.Joined`, `Players.Left` (`Action<Player>`) | subscribe on the tick thread from your mod's code | raised on the tick thread at the start of the step after the change, inside your mod's tick: an exception counts as a fault of your mod. Dropped when your mod unloads. No `Joined` for players already in game when you subscribe (use `JoinedOrPresent`) |
 | `Players.JoinedOrPresent` (`Action<Player>`, since 0.2.0-dev.31.33) | as `Joined` | every player in game, once: first those already there when you subscribe (a hot reload, a late start, a hosted world its player reached first), at the start of the next step, then each join. A join the pass covered is not raised again; a player who leaves and comes back is. Each handler gets its own pass. The pass is the opt-in: `Joined`, `Left`, `PlayerJoinedEvent` and Kiln's other events (base visits too) never replay |
+| `Players.LanguageOf(EntityId)` (since 0.2.0-dev.33.23) | any | the game language the player's Kiln game reported (`"de-de"`), or null: [below](#a-players-game-language) |
 | `Players.Diagnostics.Status`, `RawSlot`, `ProbePosition`, `ReplayLog` | see XML docs | for tests and dashboards |
 
 Unavailable service: `All`, `Find`, ... and subscribing throw `NotSupportedException`; check `Players.Available`.
+
+## A player's game language
+
+Since 0.2.0-dev.33.23 (mod API 0.2.71; More Spells, sailia). `Players.LanguageOf(player)` is, on the server, the language
+of that player's game texts as their Kiln game reported it: a lower-case game key such as `"de-de"`, `"fr-fr"`, `"pt-br"`
+(the client's `Game.Language`). Answer each player in their language with it:
+
+```csharp
+Commands.Register("spells", ctx =>
+{
+    var language = Players.LanguageOf(ctx.Source.Player) ?? "en-us";
+    ctx.Reply(TextIn(language, "spells.hint"));   // the mod's locales/<language>.json, English as the fallback
+});
+```
+
+Null when there is no such report: the server's own console (`EntityId.None`), a player whose game has no Kiln or a Kiln
+older than 0.2.0-dev.33.23, a lab bot, and a player before their game's handshake (a few seconds after they connect). A
+game sends `"en-us"` until its interface has drawn a frame and sends its language again within 10 seconds of a change.
+In a world a player's game hosts (single player, a co-op host), the server runs in that game: the host's own player
+(`Game.IsHostPlayer`, once its character is in the world) reads that game's `Game.Language`, current at once; the players
+who joined read what their games reported. The value is the client's word, and only a language key gets through (2 to 12
+letters, digits and `-`; anything else reads as null): use it to choose texts, never to decide what a player may do. Any
+thread.
+
+On the wire it is the handshake property `kiln.language` in the client's HELLO ([network.md](../network.md#join-handshake-and-mod-sync)).
 
 ## Identity: `PlayerRef` from a player
 Kiln.Players supplies the players for the identity types of [modding/contract.md](../modding/contract.md)

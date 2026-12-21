@@ -1,0 +1,10 @@
+{
+  "id": "maxhealth-share-test",
+  "name": "Max-health share lab test",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "MaxHealthShareTest.dll",
+  "side": "server",
+  "clients": "kiln",
+  "description": "Lab only (0.2.0-dev.33.23): once a lab bot is in the world, a status with a poison share of maximum health ticks on an ordinary enemy, an elite and a boss, and Combat.DamageOfKind deals typed hits, printing 'maxhealth-share-test: PASS|FAIL|INFO ...' and 'maxhealth-share-test: done' to kiln.log."
+}

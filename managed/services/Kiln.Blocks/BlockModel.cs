@@ -82,6 +82,14 @@ public sealed record EffectBlock : IBlock
     /// <summary>Mana, stamina and health given to the target. <c>Restore.Mana(20)</c>.</summary>
     public RestoreBlock? Restores { get; init; }
 
+    /// <summary>Revives the target when it is a downed player: the game's own revive outcome, as when a friend has finished
+    /// holding revive, with no hold (<c>Players.Revive</c>), credited to the caster. <c>Revives = new PlayerReviveBlock { Health =
+    /// 0.5 }</c>, JSON <c>"revives": { "health": 0.5 }</c>. In an <see cref="Area"/> or a zone that affects friends it reaches
+    /// the downed friends in it too (the area's other parts skip them: they have no health). Anyone not downed is left as
+    /// they are. It runs on the server a step after the effect. Since 0.2.0-dev.33.23.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PlayerReviveBlock? Revives { get; init; }
+
     /// <summary>Spawned at the target, or at the place: a <c>GameTemplates</c> constant or a template's GUID.</summary>
     public TemplateRef? Spawns { get; init; }
 
@@ -274,16 +282,116 @@ public sealed record DamageBlock
     /// <summary>On a spell: exactly this number, with no share of the staff's power. Elsewhere damage is flat anyway.</summary>
     public bool Flat { get; init; }
 
+    /// <summary>More damage of these kinds as a share of the target's maximum health, found when the hit lands (each tick of
+    /// a status anew, so a target whose maximum changed takes the share of its maximum now): <c>{ "poison": 0.02 }</c> is 2%
+    /// of it as poison damage. It is part of the same hit as the numbers above, so it goes wherever they go: the caster's
+    /// damage bonuses, the target's resistances and armour, and the game's own damage number of the kind. Only an effect's
+    /// damage takes it (a spell's, a status's, a weapon's <c>onHit</c>), not a spell's or a weapon's own item damage.
+    /// <see cref="MaxHealthCap"/> bounds it; <see cref="Elite"/> and <see cref="Boss"/> give elites and bosses their own share or cap.
+    /// Since 0.2.0-dev.33.23.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DamageShares? MaxHealthShare { get; init; }
+
+    /// <summary>The most the <see cref="MaxHealthShare"/> part of one hit deals, all its kinds together (several kinds keep their
+    /// proportions under it). Taken before resistances, as the share itself is. Null: no cap. Since 0.2.0-dev.33.23.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public float? MaxHealthCap { get; init; }
+
+    /// <summary>What an elite takes instead: its own <see cref="MaxHealthPart.MaxHealthShare"/> and/or <see cref="MaxHealthPart.MaxHealthCap"/>
+    /// (what it leaves out is the ordinary one). A boss without its own <see cref="Boss"/> values takes these too. Elites and bosses are
+    /// told from the game's data: a boss has the game's <c>Boss</c> component, an elite is named so by the game (<c>CreatureRanks.IsElite</c>).
+    /// Since 0.2.0-dev.33.23.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MaxHealthPart? Elite { get; init; }
+
+    /// <summary>What a boss takes instead: its own share and/or cap (what it leaves out is <see cref="Elite"/>'s, else the ordinary one).
+    /// <c>"boss": { "maxHealthCap": 150 }</c>. Since 0.2.0-dev.33.23.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MaxHealthPart? Boss { get; init; }
+
+    /// <summary>The damage <see cref="MaxHealthShare"/> adds to one hit on a target with <paramref name="maxHealth"/> maximum health that is
+    /// <paramref name="rank"/>, per kind: the share of the part that rank takes (<see cref="Elite"/>, <see cref="Boss"/>, else the ordinary
+    /// one), within its cap, before the caster's damage bonuses and the target's resistances and armour, as a hit computes it when it lands.
+    /// Only the kinds' numbers are set; 0 without a share or a maximum. With <c>Combat.GetHealth(target)?.Max</c> and
+    /// <c>CreatureRanks.Of(target)</c> it says what the next hit on that target adds. Since 0.2.0-dev.33.23.</summary>
+    /// <param name="maxHealth">The target's maximum health.</param>
+    /// <param name="rank">What the target is (<c>CreatureRanks.Of</c>); null when that is not known: kind by kind the smallest of the
+    /// ordinary, elite and boss parts, as a hit takes then.</param>
+    /// <exception cref="ArgumentException">A share or a cap is negative or not a number (the block would not compile); the message names
+    /// its field.</exception>
+    /// <remarks>One hit's share is never more than 1,000,000,000 (all its kinds together), whatever the share and the cap say: the game
+    /// turns a hit's damage into whole health points.</remarks>
+    public DamageBlock MaxHealthShareFor(int maxHealth, CreatureRank? rank) => MaxHealthShares.For(this, maxHealth, rank);
+
+    /// <summary>The damage <see cref="MaxHealthShare"/> adds to the next hit on <paramref name="target"/>, per kind: its maximum health
+    /// (the game's <c>Health_Max</c>, which a hit reads when it lands) and its rank (<c>CreatureRanks.Of(target)</c>) now, through
+    /// <see cref="MaxHealthShareFor(int, CreatureRank?)"/>. 0 without a share (the target is then not read) or for a target without
+    /// health. Server side, on the tick thread (a hit's own read happens in the world's step). Since 0.2.0-dev.33.23.</summary>
+    /// <param name="target">The creature or player the hit lands on.</param>
+    /// <exception cref="ArgumentException">A share or a cap is negative or not a number; the message names its field.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <exception cref="KilnUnavailableException">The game's health is not readable on this build.</exception>
+    [TickThreadOnly]
+    [RequiresCapability("kiln.combat")]
+    public DamageBlock MaxHealthShareFor(EntityId target) => MaxHealthShares.For(this, target);
+
     /// <summary>The kinds that hurt, added up.</summary>
     [JsonIgnore] public float Total => Cut + Pierce + Blunt + Fire + Ice + Shroud + Lightning + Poison;
 
-    /// <summary>Adds two damages kind by kind. The result is <see cref="Flat"/> if either one is.</summary>
-    public static DamageBlock operator +(DamageBlock a, DamageBlock b) => new()
+    /// <summary>Adds two damages kind by kind. The result is <see cref="Flat"/> if either one is. Shares of maximum health add rank by
+    /// rank: for an ordinary target, an elite and a boss, each side's part for that rank (its <see cref="Elite"/> or <see cref="Boss"/>
+    /// values, else the next one down) adds kind by kind. When both have a share there, their caps add up (each part was bounded by its
+    /// own), and one without a cap leaves the sum without one; when only one has a share there, its cap stays. Several kinds under one
+    /// summed cap keep their proportions, so the sum can deal a kind a little more or less than the two hits apart would.</summary>
+    public static DamageBlock operator +(DamageBlock a, DamageBlock b)
     {
-        Cut = a.Cut + b.Cut, Pierce = a.Pierce + b.Pierce, Blunt = a.Blunt + b.Blunt, Fire = a.Fire + b.Fire, Ice = a.Ice + b.Ice,
-        Shroud = a.Shroud + b.Shroud, Lightning = a.Lightning + b.Lightning, Poison = a.Poison + b.Poison, Wood = a.Wood + b.Wood,
-        Stone = a.Stone + b.Stone, Metal = a.Metal + b.Metal, Explosion = a.Explosion + b.Explosion, Flat = a.Flat || b.Flat,
-    };
+        var (share, cap, elite, boss) = MaxHealthShares.Sum(a, b);
+        return new()
+        {
+            Cut = a.Cut + b.Cut, Pierce = a.Pierce + b.Pierce, Blunt = a.Blunt + b.Blunt, Fire = a.Fire + b.Fire, Ice = a.Ice + b.Ice,
+            Shroud = a.Shroud + b.Shroud, Lightning = a.Lightning + b.Lightning, Poison = a.Poison + b.Poison, Wood = a.Wood + b.Wood,
+            Stone = a.Stone + b.Stone, Metal = a.Metal + b.Metal, Explosion = a.Explosion + b.Explosion, Flat = a.Flat || b.Flat,
+            MaxHealthShare = share, MaxHealthCap = cap, Elite = elite, Boss = boss,
+        };
+    }
+}
+
+/// <summary>A share of the target's maximum health per damage kind (<see cref="DamageBlock.MaxHealthShare"/>): <c>{ "poison": 0.02 }</c> is
+/// 2%. Each is 0 or more (1 is the whole maximum). Since 0.2.0-dev.33.23.</summary>
+public sealed record DamageShares
+{
+    /// <summary>Cutting damage.</summary>
+    public float Cut { get; init; }
+    /// <summary>Piercing damage.</summary>
+    public float Pierce { get; init; }
+    /// <summary>Blunt damage.</summary>
+    public float Blunt { get; init; }
+    /// <summary>Fire damage.</summary>
+    public float Fire { get; init; }
+    /// <summary>Ice damage.</summary>
+    public float Ice { get; init; }
+    /// <summary>Shroud damage.</summary>
+    public float Shroud { get; init; }
+    /// <summary>Lightning damage.</summary>
+    public float Lightning { get; init; }
+    /// <summary>Poison damage.</summary>
+    public float Poison { get; init; }
+
+    /// <summary>The shares added up.</summary>
+    [JsonIgnore] public float Total => Cut + Pierce + Blunt + Fire + Ice + Shroud + Lightning + Poison;
+}
+
+/// <summary>An elite's or a boss's own share of maximum health and cap (<see cref="DamageBlock.Elite"/>, <see cref="DamageBlock.Boss"/>):
+/// <c>"boss": { "maxHealthShare": { "poison": 0.01 }, "maxHealthCap": 150 }</c>. What it leaves out (null) is taken from the next one down.
+/// Since 0.2.0-dev.33.23.</summary>
+public sealed record MaxHealthPart
+{
+    /// <summary>The share of the target's maximum health per kind, instead of the next one down's.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DamageShares? MaxHealthShare { get; init; }
+    /// <summary>The cap, instead of the next one down's.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public float? MaxHealthCap { get; init; }
 }
 
 /// <summary>Shorthands for <see cref="DamageBlock"/>.</summary>
@@ -316,6 +424,11 @@ public sealed record StatusBlock : IBlock, ITweakable
     public required string Name { get; init; }
     /// <summary>What the status does, as players read it. Null: none, not the look's.</summary>
     public string? Description { get; init; }
+    /// <summary>Texts per language, shown in the buff bar in each player's game language: <c>["fr"] = new ItemTexts { Name = "Engelure", Description = "…" }</c>,
+    /// <c>["de"] = …</c>. Only <see cref="ItemTexts.Name"/> and <see cref="ItemTexts.Description"/> are read. A language without its own text, and a text a
+    /// language leaves out, show <see cref="Name"/> and <see cref="Description"/> (English). Keys as an item's: <c>"fr"</c>, <c>"pt-BR"</c>, <c>"*"</c>.
+    /// Since 0.2.0-dev.33.23.</summary>
+    public IReadOnlyDictionary<string, ItemTexts>? Texts { get; init; }
     /// <summary>Seconds it lasts unless whoever applies it says otherwise. Needed unless <see cref="While"/> says when it ends.</summary>
     public double Seconds { get; init; }
     /// <summary>A player has it for as long as they are in this state: any of the game's, <c>PlayerStateId.Gliding</c>, in JSON a name such as <c>"Gliding"</c> or <c>"HangGliding"</c>.</summary>
@@ -547,6 +660,11 @@ public sealed record SpellBlock : IBlock, ITweakable
     public required string Name { get; init; }
     /// <summary>What the spell does, as players read it on its item. Null: none, not the starter's.</summary>
     public string? Description { get; init; }
+    /// <summary>Texts per language, shown on its item in each player's game language: <c>["fr"] = new ItemTexts { Name = "Rayon de givre", Description = "…" }</c>,
+    /// <c>["de"] = …</c>. Only <see cref="ItemTexts.Name"/> and <see cref="ItemTexts.Description"/> are read. A language without its own text, and a text a
+    /// language leaves out, show <see cref="Name"/> and <see cref="Description"/> (English). Keys as an item's: <c>"fr"</c>, <c>"pt-BR"</c>, <c>"*"</c>.
+    /// Its <see cref="EternalSpell"/> has texts of its own (<see cref="EternalSpell.Texts"/>). Since 0.2.0-dev.33.23.</summary>
+    public IReadOnlyDictionary<string, ItemTexts>? Texts { get; init; }
     /// <summary>How it is cast: animation, timing, costs. On a spell <see cref="Like"/> a game spell, a null <see cref="CastBlock.Animation"/> and
     /// <see cref="CastBlock.ChargeSeconds"/> keep that spell's cast and charge time.</summary>
     public required CastBlock Cast { get; init; }
@@ -605,6 +723,11 @@ public sealed record EternalSpell
     public string? Name { get; init; }
     /// <summary>What it does, as players read it. Null: the spell's description.</summary>
     public string? Description { get; init; }
+    /// <summary>Texts per language, as the spell's (<see cref="SpellBlock.Texts"/>): <c>["fr"] = new ItemTexts { Name = "Rayon de givre éternel" }</c>. A language
+    /// without its own name shows <see cref="Name"/> (English: "Eternal " and the spell's name when that is null). With no <see cref="Description"/> of its own, a
+    /// language without its own description shows the spell's description in that language (<see cref="SpellBlock.Texts"/>), else the English one.
+    /// Since 0.2.0-dev.33.23.</summary>
+    public IReadOnlyDictionary<string, ItemTexts>? Texts { get; init; }
     /// <summary>The game's eternal spell it starts from, by item name or GUID (it brings the item of its own and the flags of an eternal). Null:
     /// <see cref="DefaultStarter"/>.</summary>
     public string? Like { get; init; }

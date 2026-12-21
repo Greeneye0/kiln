@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.46",
+  "version": "0.1.45",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -1312,6 +1312,41 @@
         }
       ],
       "returns": "opaquePtr"
+    },
+    {
+      "id": "ui.itemViewerWindow",
+      "displayName": "Item Viewer Window",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/ItemViewerWindow",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "ui.item_viewer_popup",
+      "doc": "Draws the game's floating item tooltip beside a hovered or focused slot (chest-style transfer windows, the Character equipment screen). Scope anchor for its place tap: Kiln leaves out Ui.Inventory marks under the tooltip (GitHub issue 360).",
+      "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "place",
+          "symbol": "ui/ItemViewerPlace",
+          "mode": "observe",
+          "checked": true,
+          "reads": [
+            {
+              "name": "node",
+              "reg": "rcx",
+              "type": "constOpaquePtr"
+            },
+            {
+              "name": "position",
+              "reg": "rdx",
+              "type": "u64"
+            }
+          ],
+          "notes": "Checked read-only mid-hook on ItemViewerWindow's call that sets the tooltip panel's position (UiNodeSetOffset): rcx the panel's layout node, rdx its {x, y} in UI units (two floats). kiln.ui publishes the panel's rectangle (that position, the node's size of the previous layout) with the popup panels."
+        }
+      ]
     },
     {
       "id": "ui.mainMenuEntry",
@@ -25188,6 +25223,29 @@
           "mutatesMemory": true
         }
       ]
+    },
+    {
+      "id": "build.waterMaintenance",
+      "displayName": "Maintain Water Chunks",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/WaterMaintenance",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before"
+      ],
+      "capability": "build.water_wake_retry",
+      "doc": "The water simulation's maintenance, once a step where this process runs a world's water: resets queued scenes and wakes sleeping water chunks that asked to flow again (native/services/build/water_wake.cpp).",
+      "params": [
+        {
+          "name": "simulation",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void",
+      "notes": "Before-hook empties the game's set of failed wakes when it holds more than the game's 100-entry retry array, at most once a second; returns at once otherwise."
     }
   ]
 }

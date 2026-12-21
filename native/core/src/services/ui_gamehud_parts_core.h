@@ -9,6 +9,9 @@
 // The method is EMF's HUD editor (MIT, EMF contributors; src/core/hud_editor and docs/engine_parts/re_ui_scopes.md): a part
 // is the outermost named UI scope of one HUD piece, moved by adding to its node's position just before the scope closes
 // (the game takes the position at the close), hidden by moving it 20000 units away, scaled by a transform on the layer.
+// A part is the play HUD's piece. Where the game's menu screens open the same scope (the hotbar in the inventory and in a
+// chest's screen), the part has a home: the play HUD's own scope around it. Kiln edits and reads it only inside its home, so
+// a menu screen draws it where the game lays it out, and the game's clicks on it land where it is drawn.
 #pragma once
 
 #include <array>
@@ -39,13 +42,27 @@ constexpr uint64_t fnv1a64(std::string_view s) {
     return h;
 }
 
+// The homes: the play HUD's own scopes around a part whose scope the game's menu screens open too. The game draws its hotbar,
+// and the oxygen and glider meter inside it, with one function. The play HUD calls it inside doActionbarHudLayer(); the
+// inventory's Backpack calls it inside backpackRoot and a chest's screen inside actionbarContainer, laid out for those
+// screens, and the game hit-tests the slots there by its own layout. The other parts are only opened by the play HUD.
+// ui_game_hud_parts_sigdb_test.py checks both on every client build at hand.
+struct HomeDef {
+    const char* scope;
+    uint64_t hash;
+};
+// kiln-game-value: kept: the game's UI scope name around the play HUD's hotbar (docs/kiln/services/game-hud.md "Menu screens"); the game passes its hash
+inline constexpr std::array<HomeDef, 1> kHomes = {{{"doActionbarHudLayer()", fnv1a64("doActionbarHudLayer()")}}};
+inline constexpr int kNoHome = -1, kActionbarHome = 0;
+
 struct PartDef {
     const char* id;     // Kiln's short name (KilnUiGameHudPart::name)
     const char* scope;  // the game's UI scope name
     uint64_t hash;      // fnv1a64(scope): the game passes it with every open
+    int home;           // the kHomes entry the part is edited and read inside; kNoHome: everywhere (the play HUD's alone)
 };
 
-constexpr PartDef make(const char* id, const char* scope) { return PartDef{id, scope, fnv1a64(scope)}; }
+constexpr PartDef make(const char* id, const char* scope, int home = kNoHome) { return PartDef{id, scope, fnv1a64(scope), home}; }
 
 // In the order of KILN_UI_GAMEHUD_PART_*. Each scope is the outermost one that holds all the part's visuals (EMF's findings:
 // moving or scaling an inner scope left panels behind).
@@ -53,11 +70,11 @@ constexpr PartDef make(const char* id, const char* scope) { return PartDef{id, s
 inline constexpr std::array<PartDef, KILN_UI_GAMEHUD_PART_COUNT> kParts = {{
     make("vitals", "playerStatusParent"),
     make("buffs", "buffRow"),
-    make("hotbar", "doActionbar"),
+    make("hotbar", "doActionbar", kActionbarHome),
     make("compass", "compassSurvivalMeterParent"),
     make("shroud", "meterParent"),
     make("quests", "journalInfo"),
-    make("oxygen", "headDiveAndGliderParent"),
+    make("oxygen", "headDiveAndGliderParent", kActionbarHome),
     make("loot", "lootLogRoot"),
     make("boss", "bossRoot"),
     make("crosshair", "crosshairAligner"),
@@ -72,10 +89,14 @@ static_assert(kParts.size() == KILN_UI_GAMEHUD_PART_COUNT);
 inline constexpr const char* kUiSpaceScope = "doPlayStateUi()";
 inline constexpr uint64_t kUiSpaceHash = fnv1a64(kUiSpaceScope);
 inline constexpr int kNoPart = -1, kUiSpace = -2;
+// find_scope's answer for home i (kHomes): kFirstHome - i
+inline constexpr int kFirstHome = -3;
+constexpr int home_scope(int home) { return kFirstHome - home; }
 inline constexpr float kDefaultSpaceW = 1920.0f, kDefaultSpaceH = 1080.0f;  // the unit's own screen (kiln_ui_gamehud.h)
+static_assert(kParts.size() + 1 + kHomes.size() < 32, "the lookup table below (32 slots) keeps a free slot");
 
 namespace detail {
-// 32 slots, linear probing on hash & 31; a slot holds a part index, kUiSpace or kNoPart.
+// 32 slots, linear probing on hash & 31; a slot holds a part index, kUiSpace, a home (home_scope) or kNoPart.
 inline constexpr size_t kSlots = 32;
 constexpr std::array<int8_t, kSlots> build_table() {
     std::array<int8_t, kSlots> t{};
@@ -87,12 +108,14 @@ constexpr std::array<int8_t, kSlots> build_table() {
     };
     for (size_t i = 0; i < kParts.size(); ++i) put(kParts[i].hash, static_cast<int>(i));
     put(kUiSpaceHash, kUiSpace);
+    for (size_t i = 0; i < kHomes.size(); ++i) put(kHomes[i].hash, home_scope(static_cast<int>(i)));
     return t;
 }
 inline constexpr std::array<int8_t, kSlots> kTable = build_table();
 }  // namespace detail
 
-// The part with this scope-name hash, kUiSpace for the UI space, else kNoPart. No locks, no allocation.
+// The part with this scope-name hash, kUiSpace for the UI space, home_scope(i) for home i, else kNoPart. No locks, no
+// allocation.
 inline int find_scope(uint64_t hash) {
     if (hash == 0) return kNoPart;
     size_t s = static_cast<size_t>(hash & (detail::kSlots - 1));
@@ -101,6 +124,8 @@ inline int find_scope(uint64_t hash) {
         if (v == kNoPart) return kNoPart;
         if (v == kUiSpace) {
             if (hash == kUiSpaceHash) return kUiSpace;
+        } else if (v <= kFirstHome) {
+            if (kHomes[static_cast<size_t>(kFirstHome - v)].hash == hash) return v;
         } else if (kParts[static_cast<size_t>(v)].hash == hash) {
             return v;
         }
@@ -361,6 +386,12 @@ public:
             if (stack_[i].scope == scope) return true;
         return false;
     }
+    // An open entry of this part (or home_scope) anywhere in the tracker.
+    bool inside(int part) const {
+        for (int i = 0; i < depth_; ++i)
+            if (stack_[i].part == part) return true;
+        return false;
+    }
     // The innermost entry with this scope and node (any node when match_node is false: the node could not be read), removed
     // with the entries above it (opens that never closed; looked for at most 16 deep). found = false when the scope is not
     // tracked.
@@ -548,8 +579,17 @@ public:
             if (std::isfinite(r[2]) && std::isfinite(r[3]) && r[2] > 0 && r[3] > 0) space_.store(pack2(r[2], r[3]), std::memory_order_relaxed);
             return;
         }
-        live_[part].seen.store(true, std::memory_order_relaxed);
         ScopeTracker& tr = tracker();
+        if (part <= kFirstHome) {  // a home: tracked until its close, edits nothing itself
+            tr.opened(OpenScope{scope, node, part, {}});
+            return;
+        }
+        // A part with a home outside it is a menu screen's copy (the hotbar in the inventory or a chest's screen): nothing
+        // is written, pushed or read, so the game draws it where it lays it out and its clicks land where it is drawn. Also
+        // when the home's open was not tracked (the taps came in between, the tracker was full): the game's place.
+        const int home = kParts[static_cast<size_t>(part)].home;
+        if (home != kNoHome && !tr.inside(home_scope(home))) return;
+        live_[part].seen.store(true, std::memory_order_relaxed);
         if (!tr.has_room()) return;
         OpenScope os;
         os.scope = scope;

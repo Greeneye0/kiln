@@ -1228,6 +1228,7 @@ pub struct Finding {
     /// Stable name: `not-installed`, `proxy-not-kiln`, `files-missing`, `files-changed`, `not-loaded`,
     /// `proton-override`, `proton-chained-override`, `unknown-build`, `safe-idle`, `own-loader`, `loader-in-folder`, `unlisted-mods`,
     /// `runtime-in-library`, `voxel-store-capped`, `voxel-store-over-vanilla`, `fog-store-full` (0.2.0-dev.33.17),
+    /// `missing-content` (0.2.0-dev.33.23: a world was loaded without things from mods it was saved with),
     /// `mod-failed`, `hosted-mods`, `hosted-off`, `crash`, `profile-invalid`, `newer-mods`, `mod-built-for-older-game`, `no-game`,
     /// `sf-profile-missing`, `sf-startup-failed`, `sf-startup-skipped`,
     /// `sf-mod-bundled-newer`, `ioring-kiln-content`, `server-usergroups-capital-keys`, `auto-loot-double`,
@@ -2778,13 +2779,14 @@ pub const SF_FOLDER_SUMMARY_MAX: usize = 16;
 fn shroudforge_folder(game: &Path) -> Option<Vec<String>> {
     let dir = crate::sf_paths::ci_child(game, "shroudforge");
     let asked = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "shroudforge".into());
-    // the folder's name as the game folder holds it: on Windows ci_child keeps the name it was asked for (Windows finds any
-    // case of it), which listed a `ShroudForge` folder as `shroudforge/`
-    let name = if cfg!(windows) {
-        std::fs::read_dir(game).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned())
-            .find(|n| n.to_lowercase() == asked.to_lowercase()).unwrap_or(asked)
-    } else {
-        asked
+    // the folder's name as the game folder holds it: where the file system ignores case (Windows, and macOS by default)
+    // ci_child keeps the name it was asked for, which listed a `ShroudForge` folder as `shroudforge/`. An exact match
+    // comes first, so a case-sensitive file system keeps the name ci_child found.
+    let name = {
+        let names: Vec<String> =
+            std::fs::read_dir(game).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        names.iter().find(|n| **n == asked).or_else(|| names.iter().find(|n| n.to_lowercase() == asked.to_lowercase()))
+            .cloned().unwrap_or(asked)
     };
     let md = match std::fs::symlink_metadata(&dir) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
@@ -4469,6 +4471,9 @@ pub fn build(input: &ReportInput) -> Report {
         for f in voxel_findings {
             cx.find(&f.id, f.level, f.text);
         }
+    }
+    if let Some(f) = kiln_text.as_deref().and_then(crate::doctor::missing_content::report_finding) {
+        cx.find(&f.id, f.level, f.text);
     }
     if !facts.running && install.as_ref().is_none_or(|i| i.kind == GameKind::Client) {
         let platform = facts.platform.unwrap_or(if cfg!(windows) { Platform::Windows } else { Platform::Proton });
@@ -6447,7 +6452,15 @@ fn ioring_content_finding(game_log: &str, kiln_log: &str, installed_version: Opt
         return None;
     }
     let what = if mip_tail { "stopped with \"error loading streamed texture mip tail: eof reached\"" } else { "could not read Kiln's content (PopIoRingCompletion: end of file)" };
-    // KR-TQU9: newer installs already keep the game off the ring when Kiln starts. With no boot, explain that it did not.
+    // A real disk container on the ring is expected. A failed read alone cannot identify which file failed.
+    if boot.lines().any(|l| (l.contains("assets: I/O ring decision:") && l.contains("reads Kiln's container from"))
+        || (l.contains("assets: async IO queue ") && l.contains(" + Kiln's as #") && l.contains(", on disk)")))
+    {
+        return Some("The game reported a file read error while using the Windows 11 I/O ring. Kiln served mod content from a file. \
+            To try loading it from memory, set \"assets\": {\"ioRing\": \"off\"} in kiln.json and restart the game. \
+            If you use KILN_IORING, set it to off too.".to_string());
+    }
+    // KR-TQU9: with no boot and the empty placeholder on the ring, explain that Kiln did not start.
     if !boot_found && let Some(version) = installed_version.and_then(crate::semver::SemVersion::try_parse)
         && version.compare(&crate::semver::SemVersion::parse("0.2.0-dev.31.29").expect("valid version")).is_ge()
     {
@@ -6482,7 +6495,7 @@ fn ioring_content_finding(game_log: &str, kiln_log: &str, installed_version: Opt
         "The game {what}. On Windows 11 the game reads its files through the I/O ring (IoRing), and Kiln 0.2.0-dev.31.28 and older \
          answer their own content ({whose} models, materials or VFX) only on the older read path, so the game read an empty file. \
          Add --disable-ioring to Enshrouded's launch options in Steam (Properties > General > Launch Options), or update Kiln: \
-         0.2.0-dev.31.29 and newer keep the game off the I/O ring themselves."))
+         0.2.0-dev.31.29 and newer handle mod content on Windows 11."))
 }
 
 /// An older copy in the player's mods folder is context, never a reason to change that copy or its switch.
@@ -7643,6 +7656,23 @@ mod ioring_content_tests {
         [I 08:30:16.182] [service:kiln-assets.dll] assets: <home>\\AppData\\Local\\Kiln\\library\\kiln\\kiln-auto-loot\\0.2.13+433c9b12: icons 0, textures 0, resources 1, blobs 0, errors 0\n\
         [I 08:30:16.190] [service:kiln-assets.dll] assets: <home>\\AppData\\Local\\Kiln\\library\\kiln\\kiln-storage-terminal\\0.5.1+7b1743a7: icons 0, textures 0, resources 2, blobs 2, errors 0\n\
         [I 08:30:35.952] [service:kiln-assets.dll] assets: content map rebuilt: 101511 game blobs + 58 Kiln entries (generation 60)\n";
+
+    #[test]
+    fn disk_content_on_the_ring_does_not_mean_the_game_read_an_empty_placeholder() {
+        let game = GAME.replace("kiln-content.dat", "kiln-content-123-456.dat");
+        let boot = KILN.replace("31.28", "33.20");
+        for line in [
+            "assets: I/O ring decision: \"ioRing\": \"auto\" (default): the game keeps its Windows 11 I/O ring and reads Kiln's container from C:\\kiln\\data\\assets\\kiln-content-123-456.dat",
+            "assets: async IO queue 0x1: 3 game container(s) + Kiln's as #3 (kiln-content-123-456.dat, on disk)",
+        ] {
+            let disk = format!("{boot}{line}\n");
+            let text = ioring_content_finding(&game, &disk, None, false).unwrap();
+            assert!(text.contains("\"ioRing\": \"off\"") && !text.contains("empty file") && !text.contains("update Kiln"));
+            assert!(ioring_content_finding("Using IoRing for async io...", &disk, None, false).is_none());
+            assert_eq!(ioring_content_finding(GAME, &format!("{disk}{KILN}"), None, false),
+                       ioring_content_finding(GAME, KILN, None, false));
+        }
+    }
 
     #[test]
     fn kzrx_names_ioring_the_launch_option_and_the_mod() {

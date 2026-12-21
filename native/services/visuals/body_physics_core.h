@@ -4,7 +4,7 @@
 // (tests/body_physics_test.cpp).
 //  - Table: double-buffered lock-free open-addressing map (same RCU reader-count protocol as kbody::Table). Tracks
 //    monotonic summary counts (live, nonplayer, collider, move, camera) so worker hooks skip quickly and hooks arm lazily.
-//  - Owners: per-owner rows with newest-wins across owners, all-or-nothing apply, and (for the server scope) bounded
+//  - Owners: per-owner rows with newest-wins across owners, all-or-nothing apply, and (for the server scope) tick-aged
 //    reset-pending entries so entities whose Colliders factor returns to 1 rebuild their Jolt shape back to vanilla
 //    before the ShapeBuilder hook disarms.
 //  - prepare_collider_pose: builds a thread-local pose copy scaled by BodyShape.Colliders and triggers a clean Jolt
@@ -32,6 +32,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "body_factor.h"
 #include "kiln_api.h"
 #include "services/kiln_body_physics.h"
 
@@ -46,10 +47,9 @@ struct Factors {
 inline bool valid(float f) { return std::isfinite(f) && f > 0.f; }
 inline bool unit(const Factors& f) { return f.colliders == 1.f && f.step == 1.f && f.camera == 1.f; }
 
-// kiln-game-value: not a game value: Kiln's own table bounds (max 1024 active shaped entities + up to 256 pending
-// collider resets inside a 2048-slot power-of-two open-addressing table, keeping load factor <= 62.5%)
+// Reset-only ids live beside the table so a full replacement never displaces an older pending reset.
+// kiln-game-value: not a game value: Kiln's active table holds at most 1024 shaped entities at half load.
 constexpr uint32_t kMaxRows = 1024;
-constexpr uint32_t kMaxResets = 256;
 constexpr uint32_t kCap = 2048;
 // kiln-game-value: not a game value: player character ids (1..1023)
 constexpr uint32_t kMaxPlayerEntity = 1023;
@@ -73,8 +73,8 @@ public:
         uint8_t flags = 0;
     };
 
-    bool publish(const std::vector<Entry>& rows) {
-        if (rows.size() > kMaxRows + kMaxResets) return false;
+    bool publish(const std::vector<Entry>& rows, std::vector<uint32_t> resets = {}) {
+        if (rows.size() > kMaxRows) return false;
         for (const Entry& r : rows)
             if (!r.entity) return false;
         const uint32_t target = 1u - active_.load();
@@ -97,7 +97,12 @@ public:
             if (r.f.colliders != 1.f || r.f.step != 1.f) ++move;
             if (r.f.camera != 1.f) ++camera;
         }
-        s.count = static_cast<uint32_t>(rows.size());
+        std::sort(resets.begin(), resets.end());
+        for (uint32_t id : resets)
+            if (id > kMaxPlayerEntity) ++nonplayer;
+        s.resets = std::move(resets);
+        colliders += static_cast<uint32_t>(s.resets.size());
+        s.count = static_cast<uint32_t>(rows.size() + s.resets.size());
         // Raise summary counts before the flip and lower after, so readers never skip an entry of the live table.
         if (s.count > live_.load()) live_.store(s.count);
         if (nonplayer > nonplayer_.load()) nonplayer_.store(nonplayer);
@@ -118,7 +123,20 @@ public:
         return entity && live_.load() && (entity <= kMaxPlayerEntity || nonplayer_.load());
     }
 
-    bool find(uint32_t entity, Factors* out, uint8_t* out_flags = nullptr) const {
+    uint32_t live() const { return live_.load(std::memory_order_relaxed); }
+    uint32_t nonplayer() const { return nonplayer_.load(std::memory_order_relaxed); }
+    uint32_t collider_count() const { return colliders_.load(std::memory_order_relaxed); }
+    uint32_t move_count() const { return move_.load(std::memory_order_relaxed); }
+    uint32_t camera_count() const { return camera_.load(std::memory_order_relaxed); }
+    uint64_t version() const { return version_.load(); }
+
+    // Movement and camera want only active rows. A collider reset from a former host must never
+    // shadow a joined world's prediction row for the same player id.
+    bool find(uint32_t entity, Factors* out) const { return lookup(entity, out, nullptr); }
+    bool find_collider(uint32_t entity, Factors* out, uint8_t* flags) const { return lookup(entity, out, flags); }
+
+private:
+    bool lookup(uint32_t entity, Factors* out, uint8_t* out_flags) const {
         if (!entity) return false;
         for (;;) {
             const uint32_t t = active_.load();
@@ -140,23 +158,21 @@ public:
                     }
                 }
             }
+            if (!hit && out_flags && !s.resets.empty() && std::binary_search(s.resets.begin(), s.resets.end(), entity)) {
+                *out = Factors{};
+                *out_flags = kEntryResetPending;
+                hit = true;
+            }
             readers_[t].fetch_sub(1);
             return hit;
         }
     }
 
-    uint32_t live() const { return live_.load(std::memory_order_relaxed); }
-    uint32_t nonplayer() const { return nonplayer_.load(std::memory_order_relaxed); }
-    uint32_t collider_count() const { return colliders_.load(std::memory_order_relaxed); }
-    uint32_t move_count() const { return move_.load(std::memory_order_relaxed); }
-    uint32_t camera_count() const { return camera_.load(std::memory_order_relaxed); }
-    uint64_t version() const { return version_.load(); }
-
-private:
     struct Slots {
         uint32_t key[kCap] = {};
         Factors f[kCap];
         uint8_t flags[kCap] = {};
+        std::vector<uint32_t> resets;
         uint32_t count = 0;
     };
     Slots tables_[2];
@@ -192,7 +208,8 @@ public:
         auto mine = owners_[owner];
         if (flags & KILN_BODY_PHYSICS_REPLACE) mine.clear();
         for (const KilnBodyPhysicsShape& r : in) {
-            const Factors f{r.colliders, r.step, r.camera};
+            const Factors f{kbody::spatial_factor(r.colliders), kbody::spatial_factor(r.step),
+                            kbody::spatial_factor(r.camera)};
             if (unit(f)) mine.erase(r.entity);
             else mine[r.entity] = Row{f, ++seq_};
         }
@@ -282,7 +299,7 @@ private:
                 }
             }
             for (uint32_t prev : active_colliders_) {
-                if (!now_colliders.count(prev) && pending_resets_.size() < kMaxResets) {
+                if (!now_colliders.count(prev)) {
                     pending_resets_[prev] = 0;
                 }
             }
@@ -290,19 +307,19 @@ private:
         }
 
         std::vector<Table::Entry> out;
-        out.reserve(best.size() + pending_resets_.size());
+        out.reserve(best.size());
         for (const auto& [entity, row] : best) {
             uint8_t fl = 0;
             if (track_resets_ && row.f.colliders == 1.f && pending_resets_.count(entity)) fl |= kEntryResetPending;
             out.push_back(Table::Entry{entity, row.f, fl});
         }
-        if (track_resets_) {
-            for (const auto& [entity, age] : pending_resets_) {
-                (void)age;
-                if (!best.count(entity)) out.push_back(Table::Entry{entity, Factors{}, kEntryResetPending});
-            }
+        std::vector<uint32_t> resets;
+        resets.reserve(pending_resets_.size());
+        for (const auto& [entity, age] : pending_resets_) {
+            (void)age;
+            if (!best.count(entity)) resets.push_back(entity);
         }
-        return table_.publish(out);
+        return table_.publish(out, std::move(resets));
     }
 
     Table& table_;
@@ -373,7 +390,7 @@ inline bool prepare_collider_pose(uint8_t* record, const float orig_pose[8], con
     const float orig_scale = orig_pose[3];
     if (!valid(orig_scale)) return false;
     const float scaled = orig_scale * factor;
-    if (!valid(scaled)) return false;
+    if (!valid(scaled) || !kbody::spatial_length(scaled)) return false;
 
     float rec_scale = 0.f;
     std::memcpy(&rec_scale, record + l.scale, sizeof rec_scale);
@@ -459,40 +476,22 @@ inline bool move_collider_layout(uint32_t size, uint32_t off_width, uint32_t off
 inline bool scale_move_collider(const uint8_t* orig, uint8_t* out, const MoveColliderLayout& l, const Factors& f) {
     if (!orig || !out || !l.ok || (f.colliders == 1.f && f.step == 1.f)) return false;
     if (!valid(f.colliders) || !valid(f.step)) return false;
+    if (!kbody::spatial_length(f.colliders) || !kbody::spatial_length(f.step)) return false;
     std::memcpy(out, orig, l.size);
-    if (f.colliders != 1.f) {
-        float w = 0.f, h = 0.f;
-        std::memcpy(&w, orig + l.off_width, sizeof w);
-        std::memcpy(&h, orig + l.off_height, sizeof h);
-        if (valid(w)) {
-            const float sw = w * f.colliders;
-            if (std::isfinite(sw)) {
-                const float clamped = std::max(sw, kMinMoveWidth);
-                std::memcpy(out + l.off_width, &clamped, sizeof clamped);
-            }
-        }
-        if (valid(h)) {
-            const float sh = h * f.colliders;
-            if (std::isfinite(sh)) {
-                const float clamped = std::max(sh, kMinMoveHeight);
-                std::memcpy(out + l.off_height, &clamped, sizeof clamped);
-            }
-        }
-    }
-    if (f.step != 1.f) {
-        float sv = 0.f, sp = 0.f;
-        std::memcpy(&sv, orig + l.off_step_voxels, sizeof sv);
-        std::memcpy(&sp, orig + l.off_step_props, sizeof sp);
-        if (std::isfinite(sv) && sv >= 0.f) {
-            const float s = sv * f.step;
-            if (std::isfinite(s)) std::memcpy(out + l.off_step_voxels, &s, sizeof s);
-        }
-        if (std::isfinite(sp) && sp >= 0.f) {
-            const float s = sp * f.step;
-            if (std::isfinite(s)) std::memcpy(out + l.off_step_props, &s, sizeof s);
-        }
-    }
-    return true;
+    // Only substitute the copy if the entire configuration is usable. A partial resize can leave a
+    // capsule wider than its original height when the height product overflows.
+    auto scale = [&](uint32_t off, float factor, float floor) {
+        if (factor == 1.f) return true;
+        float v;
+        std::memcpy(&v, orig + off, sizeof v);
+        if (!std::isfinite(v) || v < 0.f || (floor > 0.f && v == 0.f)) return false;
+        const float scaled = std::max(v * factor, floor);
+        if (v != 0.f && !kbody::spatial_length(scaled)) return false;
+        std::memcpy(out + off, &scaled, sizeof scaled);
+        return true;
+    };
+    return scale(l.off_width, f.colliders, kMinMoveWidth) && scale(l.off_height, f.colliders, kMinMoveHeight) &&
+           scale(l.off_step_voxels, f.step, 0.f) && scale(l.off_step_props, f.step, 0.f);
 }
 
 // ---- 3. Local 3C camera (body/CameraEvaluateProfile) ----
@@ -529,19 +528,17 @@ inline bool camera_profile_layout(uint32_t pivot_y, uint32_t local_xy, uint32_t 
 // Scales EvaluatedCameraProfile's pivot world Y, local offset XYZ, and boom arm distance in place by `factor`.
 inline bool scale_camera_profile(uint8_t* profile, const CameraProfileLayout& l, float factor) {
     if (!profile || !l.ok || !valid(factor) || factor == 1.f) return false;
-    auto mul1 = [profile, factor](uint32_t off) {
-        float v = 0.f;
-        std::memcpy(&v, profile + off, sizeof v);
-        if (std::isfinite(v)) {
-            const float s = v * factor;
-            if (std::isfinite(s)) std::memcpy(profile + off, &s, sizeof s);
-        }
-    };
-    mul1(l.pivot_y);
-    mul1(l.local_xy);
-    mul1(l.local_xy + 4);
-    mul1(l.local_z);
-    mul1(l.distance);
+    if (!kbody::spatial_length(factor)) return false;
+    const uint32_t offsets[] = {l.pivot_y, l.local_xy, l.local_xy + 4, l.local_z, l.distance};
+    float scaled[5];
+    for (size_t i = 0; i < std::size(offsets); ++i) {
+        float v;
+        std::memcpy(&v, profile + offsets[i], sizeof v);
+        scaled[i] = v * factor;
+        if (v != 0.f && !kbody::spatial_length(scaled[i])) return false;
+    }
+    for (size_t i = 0; i < std::size(offsets); ++i)
+        std::memcpy(profile + offsets[i], &scaled[i], sizeof(float));
     return true;
 }
 

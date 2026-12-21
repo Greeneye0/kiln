@@ -380,3 +380,9 @@ client (the fill is checked on the host and against the static reads of all nine
   player's game as from the backpack; it cast and fired with no charge time before (the client copy's Cells message,
   kiln.items.client v3). `Items.SelectedCell` (new) and `Items.CaptureSet` name a storage slot an equipment slot
   selects, plain stacks included. Thanks Fuzen777 (kiln#186).
+
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `storage.Activate(player, index)` → `Items.SelectedCell(player, slot) == storage.Slot(player, index)`.

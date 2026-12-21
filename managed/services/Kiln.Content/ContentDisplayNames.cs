@@ -32,26 +32,27 @@ internal static class ContentDisplayNames
         return (DisplayNames.Derived(e.Name, $"{e.Kind}_{e.Id:x8}"), DisplayNameSource.Derived);
     }
 
-    /// <summary>A gamedata entry: a buff, perk, skill node or item by its game name; the rest derived. Never throws.</summary>
-    internal static (string Name, DisplayNameSource Source) Of(GameDataEntry e)
+    /// <summary>A gamedata entry: a buff, perk, skill node or item by its game name; the rest derived. In <paramref name="language"/> (null: the
+    /// game's text language). Never throws.</summary>
+    internal static (string Name, DisplayNameSource Source) Of(GameDataEntry e, string? language = null)
     {
         try
         {
             switch (e.Section)
             {
                 case GameDataSection.Buffs:
-                    if (!e.IsClone && DisplayNames.EditedBuff(e.Id, false, null) is { } editedBuff)
+                    if (!e.IsClone && DisplayNames.EditedBuff(e.Id, false, language) is { } editedBuff)
                         return (editedBuff, DisplayNameSource.Mod);
-                    return DisplayNames.Pick(DisplayNames.GameText(GameNameTags.Buffs.Tag(e.Id)), null, CloneName(e), e.Name, $"buff_{e.Id:x8}");
+                    return DisplayNames.Pick(DisplayNames.GameText(GameNameTags.Buffs.Tag(e.Id), language), null, CloneName(e, language), e.Name, $"buff_{e.Id:x8}");
                 case GameDataSection.Perks:
-                    if (!e.IsClone && DisplayNames.EditedPerk(e.Id, false, null) is { } editedPerk)
+                    if (!e.IsClone && DisplayNames.EditedPerk(e.Id, false, language) is { } editedPerk)
                         return (editedPerk, DisplayNameSource.Mod);
-                    return DisplayNames.Pick(DisplayNames.GameText(DisplayNames.ResourceNameTag(e.Guid, PerkType)), null, CloneName(e), e.Name,
+                    return DisplayNames.Pick(DisplayNames.GameText(DisplayNames.ResourceNameTag(e.Guid, PerkType), language), null, CloneName(e, language), e.Name,
                         $"perk_{e.Id:x8}");
                 case GameDataSection.Skills:
-                    return DisplayNames.SkillNode(e.Id, e.Name);
+                    return DisplayNames.SkillNode(e.Id, e.Name, language);
                 case GameDataSection.Items:
-                    return ItemNames.Of(e.Id, null, e.Name);
+                    return ItemNames.Of(e.Id, null, e.Name, language);
             }
         }
         catch (Exception x) when (x is InvalidOperationException or ArgumentException or NotSupportedException or KilnUnavailableException)
@@ -61,9 +62,9 @@ internal static class ContentDisplayNames
         return (DisplayNames.Derived(e.Name, $"{e.Section}_{e.Id:x8}"), DisplayNameSource.Derived);
     }
 
-    // A perk or buff clone's name: the one its mod's definition gives (displayName, or its texts in the player's language).
-    private static string? CloneName(GameDataEntry e) =>
-        e.IsClone ? GameDataCloneNames.Of(e.Id, GameTextStore.Resolve(null)) : null;
+    // A perk or buff clone's name: the one its mod's definition gives (its texts in the language, else its displayName; null: the player's).
+    private static string? CloneName(GameDataEntry e, string? language) =>
+        e.IsClone ? GameDataCloneNames.Of(e.Id, GameTextStore.Resolve(language)) : null;
 }
 
 /// <summary>The names mods give their perk and buff clones (kiln.gamedata's definitions: <c>displayName</c>, <c>texts</c>),

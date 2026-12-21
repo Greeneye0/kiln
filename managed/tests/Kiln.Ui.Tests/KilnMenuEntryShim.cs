@@ -9,6 +9,7 @@ namespace KilnMenuEntryShim
     internal static class Menus
     {
         public static void ModVisible(bool visible) => Ui.Menus.KilnEntryVisible = visible;
+        public static bool Visible => Ui.Menus.KilnEntryVisible;  // the read (33.23)
         public static void PlayerVisible(bool visible) => Ui.Menus.SetPlayerEntryVisible(visible);
         public static void Attention(bool on) => GameMenuEntries.SafetyAttention(on);
         public static uint NativeFlags(uint asked) => Ui.Menus.KilnEntryNativeFlags(asked);

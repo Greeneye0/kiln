@@ -208,6 +208,7 @@ enum: Unknown, Float, Float2, Float3, Float4, Color, Int, UInt, Bool, Quaternion
 
 ## VfxParams — Named parameters of an effect, set when it starts.
 - `Count { get; } -> int` `0.2.56` — How many values are set.
+- `Has(string name) -> bool` `0.2.71` — Whether a value is set under `name` (or its `"#1a2b3c4d"` hash, which is the same parameter).
 - `Set(string name, Color value) -> VfxParams` — Adds a colour parameter.
 - `Set(string name, Quaternion value) -> VfxParams` `0.2.56` — Adds a rotation parameter.
 - `Set(string name, Vector2 value) -> VfxParams` `0.2.56` — Adds a two-number parameter (most often a min and a max).
@@ -216,6 +217,14 @@ enum: Unknown, Float, Float2, Float3, Float4, Color, Int, UInt, Bool, Quaternion
 - `Set(string name, bool value) -> VfxParams` `0.2.56` — Adds a true-or-false parameter.
 - `Set(string name, float value) -> VfxParams` — Adds a float parameter.
 - `Set(string name, int value) -> VfxParams` — Adds an integer parameter.
+- `TryGet(string name, out Color value) -> bool` `0.2.71` — The colour `VfxParams.Set` set under `name` (the last one); false as `VfxParams.TryGet`.
+- `TryGet(string name, out Quaternion value) -> bool` `0.2.71` — The rotation `VfxParams.Set` set under `name` (the last one); false as `VfxParams.TryGet`.
+- `TryGet(string name, out Vector2 value) -> bool` `0.2.71` — The two numbers `VfxParams.Set` set under `name` (the last one); false as `VfxParams.TryGet`.
+- `TryGet(string name, out Vector3 value) -> bool` `0.2.71` — The vector `VfxParams.Set` set under `name` (the last one); false as `VfxParams.TryGet`.
+- `TryGet(string name, out Vector4 value) -> bool` `0.2.71` — The four numbers `VfxParams.Set` set under `name` (the last one); false as `VfxParams.TryGet`.
+- `TryGet(string name, out bool value) -> bool` `0.2.71` — The true-or-false value `VfxParams.Set` set under `name` (the last one); false as `VfxParams.TryGet`.
+- `TryGet(string name, out float value) -> bool` `0.2.71` — The float `VfxParams.Set` set under `name`: the last one when it was set more than once.
+- `TryGet(string name, out int value) -> bool` `0.2.71` — The integer `VfxParams.Set` set under `name` (the last one); false as `VfxParams.TryGet`.
 
 ## VfxState — Where a VFX stands.
 enum: None, Pending, Playing, Stopped, Failed

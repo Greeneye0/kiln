@@ -1337,7 +1337,7 @@ internal static class AppearanceRuntime
 
     private static void BeginSession(uint serverSession)
     {
-        EnsureImportWatch();
+        if (serverSession != 0) EnsureImportWatch();
         lock (Gate)
         {
             if (serverSession != _session)

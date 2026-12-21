@@ -274,10 +274,21 @@ internal sealed partial class EffectEmitter
         _originPosition = outerPosition;
         if (e.Screen is { } screen) PlayScreen(screen, target, id, $"{path}.screen");
         var hits = e.Damage != null || e.Knockback != Knockback.None;
-        if (hits || e.Heal != null || e.Restores != null || e.Removes is { Count: > 0 } || e.Cleanses is { Count: > 0 } || e.Applies != null || e.Casts != null || e.TakesCharges != null)
+        if (hits || e.Heal != null || e.Restores != null || e.Removes is { Count: > 0 } || e.Cleanses is { Count: > 0 } || e.Applies != null || e.Casts != null || e.TakesCharges != null || e.Revives != null)
         {
             if (target is not { } t)
-                throw new BlockError(_ctx.Block, path, "this place has no target of its own: put damage, heal, restores, removes, cleanses, applies and casts inside an Area, say On = EffectOn.Caster, or use a trigger that has a target");
+                throw new BlockError(_ctx.Block, path, "this place has no target of its own: put damage, heal, restores, removes, cleanses, applies, casts and revives inside an Area, say On = EffectOn.Caster, or use a trigger that has a target");
+            // a revive: the server revives the target when it is a downed player (Players.Revive); not where the target is known
+            // to be alive (an area's or a zone's living ones: its downed ones get it in their own branch, InRange)
+            if (e.Revives is { } revives)
+            {
+                var tag = ReviveTagOf(revives, $"{path}.revives");
+                if (!_livingTargets)
+                {
+                    Signal(AbilityRuntime.ReviverTag, Caster, "reviver");  // who revives, first in the same step (a signal carries no root)
+                    Signal(tag, t, $"revive{tag:x8}");
+                }
+            }
             if (hits) Hit(e, t, id, path);
             if (e.Heal is { } heal) Change("Health", Health, heal, t, id);
             if (e.Restores is { } r)
@@ -365,6 +376,7 @@ internal sealed partial class EffectEmitter
     private void Hit(EffectBlock e, int target, int id, string path)
     {
         var (damage, category, physical, primary) = DamagePart(e, id, path);
+        damage = MaxHealthShare(e, damage, target, id, path);
         var pos = PositionOf(target, id);
         var one = HitAttackMod(id, _attackMods.TryGetValue(id, out var am) ? am : _b.VFloat("one", 1), primary);  // a Run native's attackMod, or 1; a share and overcharge
         var zero = _b.VFloat("zero", 0);
@@ -381,6 +393,34 @@ internal sealed partial class EffectEmitter
             _b.V("material", ImpactType.Material), null, no, yes, no, _b.VByte("visceral", ImpactType.Visceral, 0), no, no);
         _b.Pop();
     }
+
+    /// <summary>The damage setup the hit deals: the effect's own, or with a share of maximum health (MaxHealthShares.cs) a copy that
+    /// kiln.MaxHealthShare fills right before the hit: the effect's numbers plus the share of the target's Health_Max, which the game's
+    /// own fetchOptionalAttribute reads here (0 first: in an area's loop the last target's maximum must not stay for one without health).</summary>
+    private int MaxHealthShare(EffectBlock e, int damage, int target, int id, string path)
+    {
+        if (MaxHealthShares.SpecOf(_ctx, e.Damage, $"{path}.damage") is not { } spec) return damage;
+        if (MaxHealthShares.NativesOff())
+        {
+            // no kiln.MaxHealthShare on this build: a call would stop the program, so the hit deals its own numbers
+            MaxHealthShares.Without(_ctx.Block);
+            return damage;
+        }
+        var specId = MaxHealthShares.Add(spec);
+        var maxHealth = _b.V($"maxHealth{id}", ImpactType.Sint32);
+        _b.Zero(maxHealth);
+        _b.Call("fetchOptionalAttribute", null, maxHealth, _b.VGuid("attrHealthMax", ImpactType.Attribute, MaxHealthShares.HealthMax), target);
+        _b.Pop();
+        var hit = _b.V($"hitDamage{id}", ImpactType.Damage);
+        _b.CallNative(MaxHealthShares.NativeName, MaxHealthShares.NativeHash, $"share{id}",
+            [hit, damage, target, maxHealth, _b.V($"shareSpec{id}", ImpactType.Uint32, BitConverter.GetBytes(specId))]);
+        _b.Pop();
+        Shares.Add(spec);
+        return hit;
+    }
+
+    /// <summary>The shares of maximum health this program's hits take, in the order their effects were compiled (tests read them).</summary>
+    internal List<MaxHealthShares.Spec> Shares { get; } = new();
 
     // The attack kinds of the hits this program deals, in the order their effects were compiled (tests read them).
     private readonly List<byte> _categories = new();
@@ -404,7 +444,10 @@ internal sealed partial class EffectEmitter
         BitConverter.GetBytes(d.Stone).CopyTo(bytes, 40);
         BitConverter.GetBytes(d.Metal).CopyTo(bytes, 44);
         BitConverter.GetBytes(d.Explosion).CopyTo(bytes, 48);
-        var physical = d.Cut + d.Pierce + d.Blunt > 0;
+        // a share of maximum health counts with the numbers (an effect that only has a cutting share is a physical hit)
+        static float Physical(DamageShares? s) => s is null ? 0 : s.Cut + s.Pierce + s.Blunt;
+        var physical = d.Cut + d.Pierce + d.Blunt > 0 ||
+            Physical(d.MaxHealthShare) + Physical(d.Elite?.MaxHealthShare) + Physical(d.Boss?.MaxHealthShare) > 0;
         // the main hit is the spell's blast (Magic, Area); any other is marked Other where the program's hits are marked (a trigger's, a
         // status's, an ability's), and is a plain hit of its kind in a spell's or an item's own delivery (debuff-perkhits, 32.37)
         var category = (byte)((physical ? Melee : Magic) | (main ? AoE : Marked ? Other : 0));
@@ -446,14 +489,40 @@ internal sealed partial class EffectEmitter
     }
 
     private void Area(AreaBlock area, int origin, int id, string path) =>
-        InRange(origin, area.Radius, area.Affects, id, null, (who, _, _) => OnTarget(area.Effects, who, $"{path}.effects"));
+        InRange(origin, area.Radius, area.Affects, id, null, (who, _, _) => OnTarget(area.Effects, who, $"{path}.effects"),
+            reviveFrom: area.Effects, revivePath: $"{path}.effects");
+
+    // InRange's body runs on living ones only (health above 0): an effect's revive is left to the downed branch
+    private bool _livingTargets;
+
+    /// <summary>A revive's signal tag (<see cref="AbilityRuntime.ReviveTag"/>), its health share checked.</summary>
+    private uint ReviveTagOf(PlayerReviveBlock r, string path)
+    {
+        if (!double.IsFinite(r.Health) || r.Health <= 0 || r.Health > 1)
+            throw new BlockError(_ctx.Block, $"{path}.health", $"{r.Health} is not a share of the player's maximum health: more than 0 and at most 1 (0.5 = half)");
+        return AbilityRuntime.ReviveTag(r.Health);
+    }
+
+    /// <summary>The revive tags of these effects (each effect's own revives; not its Then or nested areas), each once.</summary>
+    private List<uint> RevivesIn(IReadOnlyList<EffectRef> effects, string path)
+    {
+        var tags = new List<uint>();
+        for (var i = 0; i < effects.Count; i++)
+            if (_ctx.Effect(effects[i], $"{path}[{i}]") is { Revives: { } r } && ReviveTagOf(r, $"{path}[{i}].revives") is var tag && !tags.Contains(tag))
+                tags.Add(tag);
+        return tags;
+    }
 
     /// <summary>Everyone in range who counts. <paramref name="filter"/> jumps to its label to skip one; <paramref name="body"/> gets the one found, and the labels of the next and of the end.</summary>
     /// <param name="any">Enemies and friends alike: no side test.</param>
     /// <param name="notSelf">Never the caster.</param>
+    /// <param name="reviveFrom">The effects the body runs: when one revives (<see cref="EffectBlock.Revives"/>), a downed one in range
+    /// (the game's Dead state, no health) gets those revives, and nothing else (since 0.2.0-dev.33.23).</param>
+    /// <param name="revivePath">Where <paramref name="reviveFrom"/> is, for errors.</param>
     private void InRange(int origin, float range, AreaAffects affects, int id, Action<int, ProgramBuilder.Label>? filter, Action<int, ProgramBuilder.Label, ProgramBuilder.Label> body,
-        bool any = false, bool notSelf = false)
+        bool any = false, bool notSelf = false, IReadOnlyList<EffectRef>? reviveFrom = null, string? revivePath = null)
     {
+        var revives = reviveFrom is { Count: > 0 } ? RevivesIn(reviveFrom, revivePath ?? "effects") : null;
         var site = $"area{id}";
         var who = _b.V($"who{id}", ImpactType.Entity);
         var index = _b.V($"index{id}", ImpactType.Uint32);
@@ -481,14 +550,41 @@ internal sealed partial class EffectEmitter
         var health = _b.V($"whoHealth{id}", ImpactType.Sint32);
         _b.Zero(health);
         _b.Call("fetchOptionalAttribute", null, health, _b.VGuid("attrHealth", ImpactType.Attribute, Health), who);
-        _b.Pop();
+        if (revives is not { Count: > 0 })
+        {
+            _b.Pop();
+            _b.Load(health);
+            _b.IfFalse(next);
+            filter?.Invoke(who, next);
+            body(who, next, done);
+            _b.Goto(next);
+            _b.Mark(done);
+            return;
+        }
+        // with a revive: one with a Health attribute and no health that the game marks Dead is a downed player; it gets the
+        // revives only (the server checks again before it revives). The living ones get the effects, without the revives.
+        _b.IfFalse(next);  // no Health attribute at all: a child entity
+        var alive = _b.NewLabel();
         _b.Load(health);
+        _b.IfTrue(alive);
+        _b.Call("isInState", null, _b.VByte("stateDead", ImpactType.StateFlag, StateDead), who);
         _b.IfFalse(next);
         filter?.Invoke(who, next);
-        body(who, next, done);
+        Signal(AbilityRuntime.ReviverTag, Caster, "reviver");  // who revives, first in the same step (a signal carries no root)
+        foreach (var tag in revives) Signal(tag, who, $"revive{tag:x8}");
+        _b.Goto(next);
+        _b.Mark(alive);
+        filter?.Invoke(who, next);
+        var outer = _livingTargets;
+        _livingTargets = true;
+        try { body(who, next, done); }
+        finally { _livingTargets = outer; }
         _b.Goto(next);
         _b.Mark(done);
     }
+
+    /// <summary>keen::actor::StateFlag.Dead: the game's dead mark (PlayerStateId.Dead's bit 7 of Actor.currentState).</summary>
+    private const byte StateDead = 7;  // kiln-game-value: kept: keen::actor::StateFlag.Dead, the bit the game's death program sets (docs/re/combat.md "Death", sigdb combat/ActorStateTest's `mov dl,7` witness); the number GV-0440 lists as pending kiln.types; the downed branch's isInState, which the server checks again (api-player-revive 12-20)
 
     /// <summary>What a tooltip shows, from another program of the same block.</summary>
     public void Adopt(EffectEmitter other)

@@ -6,7 +6,8 @@
 // lazy install and the refusals, the holds (v2: actions released after every subscriber, the action bar's selection input
 // zeroed; the action-bar capture's check and its row's reason), v3's plays (the game mapper's hold, tap and release bits,
 // the weapon special, the movement stick, the action bar's selection, the results and every way a step ends, the
-// unfocused opt-in, the guard over plays) and torn-free reads from other threads. Run by test-client-game-input.sh (asan,
+// unfocused opt-in, the guard over plays), the secondary attack's aim (the bit by device and item in hand, the player's
+// toggle setting, every way an aim ends) and torn-free reads from other threads. Run by test-client-game-input.sh (asan,
 // tsan).
 #include "services/client_game_input.h"
 
@@ -100,8 +101,10 @@ bool fake_ranged(uintptr_t, KilnEntity, gi::Ranged* out) {
     return true;
 }
 int g_item_asks = 0;
+bool g_items_loading = false;  // nothing knows an item yet
 bool fake_item(uint32_t id, gi::ItemFacts* out) {
     ++g_item_asks;
+    if (g_items_loading) return false;
     switch (id) {
         case 100: *out = {true, gi::kSlotMelee, false, 0}; return true;   // Weapon_T1_1H_Sword
         case 200: *out = {true, gi::kSlotTool, false, 0}; return true;    // Tool_T1_Axe
@@ -160,6 +163,7 @@ void fresh() {
     g_ranged = {};
     g_writes = 0;
     g_item_asks = 0;
+    g_items_loading = false;
     static FakeGame game;
     game = FakeGame{};
     g_game = &game;
@@ -1112,7 +1116,7 @@ void test_play_refusals() {
     st.size = 16;
     bad(st, "step: short");
     bad(step_of(0, P), "step: kind 0");
-    bad(step_of(5, P), "step: an unknown kind");
+    bad(step_of(KILN_GAME_STEP_SELECT_AMMO + 1, P), "step: an unknown kind");
     bad(step_of(KILN_GAME_STEP_PRESS, KILN_GAME_ACTION_COUNT), "step: an unknown action");
     bad(step_of(KILN_GAME_STEP_PRESS, P, KILN_GAME_PLAY_MAX_SAMPLES + 1), "step: too many samples");
     bad(step_of(KILN_GAME_STEP_HOLD, P, 3), "step: a hold has no samples");
@@ -1340,6 +1344,73 @@ void test_play_hold() {
     gi::unsubscribe(sp);
 }
 
+// v4 play_held (since 0.2.0-dev.33.23, GameInputPlayer.IsHeld): what this play keeps down at its last sample, a do's get.
+void test_play_held() {
+    bound_play();
+    g_done = Done{};
+    visit();
+    const KilnHandle play = new_play();
+    uint32_t down = 0xffffffffu;
+    const auto held = [&](KilnHandle h) {
+        down = 0xffffffffu;
+        return gi::play_held(client(), h, &down);
+    };
+    check(gi::play_held(client(), play, nullptr) == KILN_ERR_INVALID_ARGUMENT, "held: out NULL");
+    check(held(play) == KILN_OK && down == 0, "held: a new play keeps nothing down", hex(down));
+    queue(play, step_of(KILN_GAME_STEP_HOLD, P), 1);
+    check(held(play) == KILN_OK && down == 0, "held: a queued hold is not down before its first sample", hex(down));
+    g_game->set_digital(0);
+    visit();
+    message_now();
+    check(held(play) == KILN_OK && down == A(P), "held: a hold is down from its first sample", hex(down));
+    queue(play, step_of(KILN_GAME_STEP_PRESS, JU, 2), 2);
+    g_game->set_digital(0);
+    visit();
+    message_now();
+    check(held(play) == KILN_OK && down == (A(P) | A(JU)), "held: a press is down for its samples", hex(down));
+    g_game->set_digital(0);
+    visit();
+    message_now();
+    g_game->set_digital(0);
+    visit();  // the press's up sample
+    message_now();
+    check(held(play) == KILN_OK && down == A(P) && g_done.results.size() == 1 && g_done.tags[0] == 2,
+          "held: a press is up after its up sample; the hold goes on", hex(down));
+    g_game->set_digital(B(30));  // the player's own block is not this play's
+    visit();
+    message_now();
+    check(held(play) == KILN_OK && down == A(P), "held: the keys' own actions are not the play's", hex(down));
+    const KilnHandle other = new_play();
+    queue(other, step_of(KILN_GAME_STEP_HOLD, SN), 3);
+    g_game->set_digital(0);
+    visit();
+    message_now();
+    check(held(play) == KILN_OK && down == A(P), "held: another play's hold is not this one's", hex(down));
+    check(held(other) == KILN_OK && down == A(SN), "held: each play its own", hex(down));
+    queue(play, step_of(KILN_GAME_STEP_RELEASE, P), 4);
+    g_game->set_digital(0);
+    visit();
+    message_now();
+    check(held(play) == KILN_OK && down == 0, "held: a release lets it go", hex(down));
+    gi::publish_gate({true, true, 5, false, true});  // the map
+    g_game->set_digital(0);
+    visit();
+    check(held(other) == KILN_OK && down == 0, "held: a closed gate lets go of everything", hex(down));
+    gi::publish_gate(kOpen);
+    gi::unsubscribe(other);
+    check(held(other) == KILN_ERR_NOT_FOUND && down == 0, "held: an ended play: NOT_FOUND, nothing down");
+    check(held(12345) == KILN_ERR_NOT_FOUND && down == 0, "held: not a play: NOT_FOUND");
+    KilnHandle sub = 0;
+    Seen seen;
+    gi::subscribe(client(), kOwner, &on_sample, &seen, &sub);
+    check(held(sub) == KILN_ERR_NOT_FOUND, "held: a subscription is not a play");
+    gi::unsubscribe(sub);
+    const gi::Env server{false, true, 3, &alive};
+    down = 7;
+    check(gi::play_held(server, play, &down) == KILN_ERR_UNAVAILABLE && down == 0, "held: a server has none");
+    gi::unsubscribe(play);
+}
+
 void test_play_stick() {
     bound_play();
     g_done = Done{};
@@ -1423,6 +1494,128 @@ void test_play_select() {
           "select: the action bar held by a hold: BLOCKED");
     gi::unsubscribe(h);
     gi::unsubscribe(play);
+}
+
+// SELECT_AMMO: the same input of the ammunition's own field, a spell of the staff in hand
+constexpr uint32_t kAmmo = 0x5a6;  // beside the action bar's (27410447: 0x5ac and 0x5ae)
+gi::Install ammo_installer(gi::Layout* l, const char**) {
+    *l = play_layout();
+    l->ammo = kAmmo;
+    return gi::Install::Bound;
+}
+void test_play_ammo() {
+    fresh();
+    gi::actionbar_unbound(nullptr);
+    gi::stick_unbound(nullptr);
+    gi::set_installer(&ammo_installer);
+    KilnGameInputSample s{};
+    s.size = sizeof s;
+    gi::last(client(), &s, nullptr);
+    gi::publish_gate(kOpen);
+    g_done = Done{};
+    const auto ammo_of = [](int32_t slot, bool relative) {
+        KilnGameInputStep st = select_of(slot, relative);
+        st.kind = KILN_GAME_STEP_SELECT_AMMO;
+        return st;
+    };
+    const auto ammo = [](int absolute, int selection) {
+        return g_game->record[kAmmo] == absolute && g_game->record[kAmmo + 1] == static_cast<uint8_t>(selection);
+    };
+    const auto game_sample = [] {  // the game's fill zeroes both selections, then Kiln's observation
+        g_game->set_digital(0);
+        g_game->select(0, 0);
+        g_game->record[kAmmo] = g_game->record[kAmmo + 1] = 0;
+        visit();
+    };
+    visit();
+    const KilnHandle play = new_play();
+    queue(play, ammo_of(3, false), 1);
+    game_sample();
+    check(ammo(1, 3) && g_game->selection_zero() && g_game->digital() == 0, "ammo: an absolute place, in its own field only");
+    message_now();
+    check(g_done.results.size() == 1 && g_done.results[0].status == KILN_GAME_RESULT_ACCEPTED && g_done.results[0].samples == 1 &&
+              !g_done.results[0].flags,
+          "ammo: accepted at the message");
+    game_sample();
+    check(ammo(0, 0), "ammo: one sample only");
+    queue(play, ammo_of(0, false), 2);
+    game_sample();
+    check(ammo(1, 0), "ammo: the first place is a selection too");
+    message_now();
+    queue(play, ammo_of(-1, true), 3);
+    game_sample();
+    check(ammo(0, -1), "ammo: a relative step");
+    message_later();  // the game skipped its writer: no second step
+    check(ammo(0, 0), "ammo: a skipped writer: the selection is zeroed");
+    game_sample();
+    check(g_done.results.size() == 3 && (g_done.results[2].flags & KILN_GAME_RESULT_UNCHECKED), "ammo: decided unchecked");
+    // a spell chosen while the aim and the attack are held, and a slot at the same sample: side by side
+    g_done = Done{};
+    queue(play, step_of(KILN_GAME_STEP_HOLD, S), 4);
+    queue(play, ammo_of(2, false), 5);
+    queue(play, select_of(6, false), 6);
+    queue(play, ammo_of(1, false), 7);
+    game_sample();
+    check(g_game->digital() == B(50) && ammo(1, 2) && g_game->record[0x5a4] == 1 && g_game->record[0x5a5] == 6,
+          "ammo: beside a hold and a slot at one sample", hex(g_game->digital()));
+    message_now();
+    check(g_done.results.size() == 2 && g_done.tags[0] == 5 && g_done.tags[1] == 6, "ammo: both answered, the hold goes on");
+    game_sample();
+    check(ammo(1, 1) && g_game->selection_zero(), "ammo: the next one at the next sample, in order");
+    message_now();
+    // the record changed before the message: CHANGED
+    g_done = Done{};
+    queue(play, ammo_of(4, false), 8);
+    game_sample();
+    g_game->record[kAmmo + 1] = 9;
+    message_now();
+    check(g_done.results.size() == 1 && g_done.results[0].reason == KILN_GAME_REFUSED_CHANGED, "ammo: changed under it: CHANGED");
+    // two plays at one sample: the later one's; a hold of the action bar does not keep it
+    g_done = Done{};
+    KilnGameInputHold bar{sizeof(KilnGameInputHold), KILN_GAME_HOLD_ACTIONBAR, 0, 0};
+    KilnHandle h = 0;
+    gi::hold(client(), kOther, &bar, &h);
+    const KilnHandle second = new_play();
+    queue(play, ammo_of(1, false), 9);
+    queue(second, ammo_of(5, false), 10);
+    game_sample();
+    check(ammo(1, 5) && g_done.results.size() == 1 && g_done.tags[0] == 9 && g_done.results[0].reason == KILN_GAME_REFUSED_CHANGED,
+          "ammo: two plays: the later play's, the other CHANGED");
+    message_now();
+    check(g_done.results.size() == 2 && g_done.tags[1] == 10 && g_done.results[1].status == KILN_GAME_RESULT_ACCEPTED,
+          "ammo: two plays: the written one ACCEPTED, the action bar's hold aside");
+    gi::unsubscribe(h);
+    gi::unsubscribe(second);
+    // a closed gate refuses it and writes nothing
+    g_done = Done{};
+    queue(play, ammo_of(1, false), 11);
+    gi::publish_gate({true, true, 9, false, true});
+    game_sample();
+    check(ammo(0, 0) && g_done.results.size() == 2 && g_done.results[1].reason == KILN_GAME_REFUSED_GATE,
+          "ammo: a menu: the hold and it are refused GATE");
+    gi::publish_gate(kOpen);
+    // what a step may hold
+    for (const int32_t slot : {-1, 128}) check(queue(play, ammo_of(slot, false)) == KILN_ERR_INVALID_ARGUMENT, "ammo: a place outside 0..127");
+    for (const int32_t step : {0, -129, 128}) check(queue(play, ammo_of(step, true)) == KILN_ERR_INVALID_ARGUMENT, "ammo: a step of 0 or outside -128..127");
+    KilnGameInputStep bad = ammo_of(1, false);
+    bad.action = 1;
+    check(queue(play, bad) == KILN_ERR_INVALID_ARGUMENT, "ammo: it takes no action");
+    bad = with_stick(ammo_of(1, false), 1, 0);
+    check(queue(play, bad) == KILN_ERR_INVALID_ARGUMENT, "ammo: it takes no stick");
+    bad = ammo_of(1, false);
+    bad.kind = KILN_GAME_STEP_SELECT_AMMO + 1;
+    check(queue(play, bad) == KILN_ERR_INVALID_ARGUMENT, "step: the next kind is unknown");
+    gi::unsubscribe(play);
+    // a build without the field: refused at once, and the action bar's still works
+    bound_play();
+    visit();
+    const KilnHandle old = new_play();
+    KilnGameInputResult now{};
+    check(queue(old, ammo_of(1, false), 0, &now) == KILN_OK && now.status == KILN_GAME_RESULT_REFUSED &&
+              now.reason == KILN_GAME_REFUSED_UNSUPPORTED,
+          "ammo: a build without its field: UNSUPPORTED at once", result_text(now));
+    check(queue(old, select_of(1, false), 0, &now) == KILN_OK && now.status == KILN_GAME_RESULT_QUEUED, "ammo: the action bar is not its field");
+    gi::unsubscribe(old);
 }
 
 // Two plays of one action are two keys bound to it: down wins over the other's up sample, which is refused CHANGED.
@@ -1787,6 +1980,502 @@ void test_play_threads() {
           std::to_string(g_done.results.size()) + " of " + std::to_string(queued.load()));
 }
 
+// ---- SECONDARY_ATTACK's aim: the bit by device and item, and the player's toggle setting (docs/re/game-input.md "Aiming") ----
+constexpr uint32_t kToggles = 0x598, kMode = 0x5a1;  // client 26430625's toggleConfig and inputMode (as layout()'s others)
+constexpr uint64_t kArm = B(50), kBlock = B(30), kCancel = B(13);
+gi::Install aim_installer(gi::Layout* l, const char**) {
+    *l = play_layout();
+    l->toggles = kToggles;
+    l->input_mode = kMode;
+    l->keyboard_mouse = 0;
+    return gi::Install::Bound;
+}
+// The game around it: it writes the player's toggle setting and the device with every sample, and the simulation turns
+// each message's word into the inputs it uses (0xea5b90): a toggle flips at each press, anything else is as held.
+struct Aim {
+    uint64_t setting = 0;  // the player's toggle setting
+    uint8_t mode = 0;      // keen::InputMode: 0 KeyboardMouse, 1 Gamepad
+    uint64_t prev = 0, on = 0;
+    uint64_t toggles() const { uint64_t v; std::memcpy(&v, g_game->record.data() + kToggles, 8); return v; }
+    void taken() {  // the message copies the record
+        const uint64_t word = g_game->digital(), toggle = toggles();
+        on = (word & ~toggle) | (toggle & (on ^ (word & ~prev)));
+        prev = word;
+    }
+    void sample(uint64_t digital = 0) {
+        g_game->set_digital(digital);
+        std::memcpy(g_game->record.data() + kToggles, &setting, 8);
+        g_game->record[kMode] = mode;
+        visit();
+        message_now();
+        taken();
+    }
+    void skipped() {  // the game skips its writer for this step: the message sends the record as it is
+        ++g_version;
+        gi::message(g_game->rec(), kPlayer, g_version, 3, kGame);
+        taken();
+    }
+    bool aiming() const { return (on & (kArm | kBlock)) != 0; }
+};
+void bound_aim() {
+    fresh();
+    gi::actionbar_unbound(nullptr);
+    gi::stick_unbound(nullptr);
+    gi::set_installer(&aim_installer);
+    KilnGameInputSample s{};
+    s.size = sizeof s;
+    gi::last(client(), &s, nullptr);
+    gi::publish_gate(kOpen);
+    g_done = Done{};
+}
+KilnGameInputSample newest() {
+    KilnGameInputSample s{};
+    s.size = sizeof s;
+    gi::last(client(), &s, nullptr);
+    return s;
+}
+
+void test_aim_bits() {
+    struct Case {
+        uint32_t item;
+        uint8_t mode;
+        uint64_t want;
+        const char* text;
+    };
+    const Case cases[] = {
+        {400, 0, kBlock, "aim: a staff with keyboard and mouse: Block, the right mouse button's bit"},
+        {300, 0, kBlock, "aim: a bow with keyboard and mouse: Block"},
+        {500, 0, kBlock, "aim: a wand with keyboard and mouse: Block"},
+        {400, 1, kArm, "aim: a staff with a controller: RangedCombatArm"},
+        {500, 1, kArm, "aim: a wand with a controller: RangedCombatArm"},
+        {100, 0, kArm, "aim: a sword in hand: RangedCombatArm (never a block)"},
+        {200, 0, kArm, "aim: a tool in hand: RangedCombatArm"},
+        {0, 0, kArm, "aim: an empty hand: RangedCombatArm"},
+        {999, 0, kArm, "aim: an item the catalog does not know: RangedCombatArm"},
+    };
+    for (const Case& c : cases) {
+        bound_aim();
+        Aim aim;
+        aim.mode = c.mode;
+        g_game->hold(c.item);
+        aim.sample();
+        const KilnHandle play = new_play();
+        queue(play, step_of(KILN_GAME_STEP_HOLD, S));
+        bool all = true;
+        for (int i = 0; i < 3; ++i) {
+            aim.sample();
+            all = all && g_game->digital() == c.want;
+        }
+        check(all && g_done.results.empty(), c.text, hex(g_game->digital()));
+        queue(play, step_of(KILN_GAME_STEP_RELEASE, S));
+        aim.sample();
+        check(g_game->digital() == 0 && !aim.aiming() && g_done.results.size() == 2 &&
+                  g_done.results[0].status == KILN_GAME_RESULT_ACCEPTED && g_done.results[1].status == KILN_GAME_RESULT_ACCEPTED,
+              "aim: the release ends it, both steps ACCEPTED");
+        gi::unsubscribe(play);
+    }
+    // the item and the device can change while it is held
+    bound_aim();
+    Aim aim;
+    g_game->hold(400);
+    const KilnHandle play = new_play();
+    aim.sample();
+    queue(play, step_of(KILN_GAME_STEP_HOLD, S));
+    queue(play, step_of(KILN_GAME_STEP_HOLD, P));
+    aim.sample();
+    check(g_game->digital() == (kBlock | kPrimaryDown), "aim: the attack is held beside it", hex(g_game->digital()));
+    g_game->hold(100);
+    aim.sample();
+    check(g_game->digital() == (kArm | kPrimaryDown), "aim: the sword is in hand now: no Block", hex(g_game->digital()));
+    g_game->hold(300);
+    aim.sample();
+    check(g_game->digital() == (kBlock | kPrimaryDown), "aim: the bow is in hand now: Block");
+    aim.mode = 1;
+    aim.sample();
+    check(g_game->digital() == (kArm | kPrimaryDown), "aim: the player took the controller: RangedCombatArm");
+    check(g_done.results.empty(), "aim: the hold goes on through all of it");
+    gi::unsubscribe(play);
+    // a subscriber's press and a repeat press the same bit
+    bound_aim();
+    g_game->hold(400);
+    Seen seen;
+    seen.press = A(S);
+    KilnHandle h = 0;
+    gi::subscribe(client(), kOwner, &on_sample, &seen, &h);
+    aim = Aim{};
+    aim.sample();
+    check(g_game->digital() == kBlock, "aim: a subscriber's press of it with a staff: Block");
+    gi::unsubscribe(h);
+    g_cond = true;
+    gi::repeat(client(), kOwner, S, 100, &cond, nullptr, &h);
+    aim.sample();
+    check(g_game->digital() == kBlock, "aim: a repeat of it with a staff: Block");
+    gi::unsubscribe(h);
+    // a build without the fields: as it was
+    bound_play();
+    g_game->hold(400);
+    visit();
+    const KilnHandle old = new_play();
+    queue(old, step_of(KILN_GAME_STEP_HOLD, S));
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == kArm, "aim: a build without the input mode's field: RangedCombatArm");
+    gi::unsubscribe(old);
+}
+
+// the item in hand when the world starts, before anything here knows items: asked again, not once for as long as it is held
+void test_item_retry() {
+    bound_aim();
+    Aim aim;
+    aim.sample();
+    g_items_loading = true;
+    g_game->hold(400);
+    const KilnHandle play = new_play();
+    queue(play, step_of(KILN_GAME_STEP_HOLD, S));
+    for (int i = 0; i < 30; ++i) aim.sample();
+    check(g_item_asks == 1 && g_game->digital() == kArm, "item retry: asked once in its first 30 samples, RangedCombatArm until then",
+          std::to_string(g_item_asks));
+    aim.sample();
+    check(g_item_asks == 2 && g_game->digital() == kArm, "item retry: asked again, not known yet", std::to_string(g_item_asks));
+    g_items_loading = false;
+    for (int i = 0; i < 30; ++i) aim.sample();
+    check(g_item_asks == 3 && g_game->digital() == kBlock && g_done.results.empty(),
+          "item retry: known now: the hold goes on as Block", std::to_string(g_item_asks));
+    for (int i = 0; i < 100; ++i) aim.sample();
+    check(g_item_asks == 3, "item retry: a known item is not asked again");
+    g_game->hold(0);
+    for (int i = 0; i < 100; ++i) aim.sample();
+    check(g_item_asks == 3 && g_game->digital() == kArm, "item retry: an empty hand asks nothing");
+    g_game->hold(999);
+    aim.sample();
+    g_game->hold(100);
+    aim.sample();
+    check(g_item_asks == 5 && newest().held_kind == KILN_GAME_HELD_MELEE, "item retry: another item is asked at once");
+    gi::unsubscribe(play);
+}
+
+// the facts of an ItemInfo of the client world's registry (a client that joined a server has no kiln.items catalog)
+void test_item_facts() {
+    struct Field {
+        const char* name;
+        uint64_t offset;
+        uint32_t size;
+    };
+    struct Type {
+        const char* name;
+        uint32_t size;
+        std::vector<Field> fields;
+    };
+    static std::vector<Type> build;
+    static Type sized[8];
+    static KilnTypesApi api{};
+    api.header.size = sizeof api;
+    api.type_by_name = [](KilnStr n) -> const KilnType* {
+        for (const Type& t : build)
+            if (std::string_view(n.ptr, n.len) == t.name) return reinterpret_cast<const KilnType*>(&t);
+        return nullptr;
+    };
+    api.type_info = [](const KilnType* t, KilnTypeInfo* out) -> KilnResult {
+        const auto* type = reinterpret_cast<const Type*>(t);
+        out->kind = type->fields.empty() ? KILN_TYPE_U8 : KILN_TYPE_STRUCT;
+        out->type_size = type->size;
+        out->field_count = static_cast<uint32_t>(type->fields.size());
+        return KILN_OK;
+    };
+    api.type_field = [](const KilnType* t, uint32_t i, KilnTypeField* out) -> KilnResult {
+        const std::vector<Field>& of = reinterpret_cast<const Type*>(t)->fields;
+        if (i >= of.size()) return KILN_ERR_NOT_FOUND;
+        sized[i] = Type{"a field's type", of[i].size, {}};
+        out->name = KilnStr{of[i].name, std::strlen(of[i].name)};
+        out->offset = of[i].offset;
+        out->type = reinterpret_cast<const KilnType*>(&sized[i]);
+        return KILN_OK;
+    };
+    auto resolve = [&](std::vector<Field> info, std::vector<Field> setup) {
+        build = {{"keen::ItemInfo", 0x100, std::move(info)}, {"keen::EquipmentSetup", 0x20, std::move(setup)}};
+        return gi::item_layout(&api);
+    };
+    const Field equipment{"equipment", 0x40, 0x20}, flags{"flags", 0x10, 4}, name{"debugName", 0x80, 8}, slot{"slot", 4, 1};
+    const gi::ItemLayout l = resolve({equipment, flags, name}, {slot});
+    check(l.slot == 0x44 && l.flags == 0x10 && l.name == 0x80, "item facts: equipment.slot, flags and debugName by name");
+    check(!gi::item_layout(nullptr).slot, "item facts: none without kiln.types");
+    check(!resolve({flags, name}, {slot}).slot && !resolve({equipment, name}, {slot}).slot &&
+              !resolve({equipment, flags}, {slot}).slot && !resolve({equipment, flags, name}, {equipment}).slot,
+          "item facts: none when a field is missing");
+    check(!resolve({equipment, flags, name}, {{"slot", 4, 4}}).slot && !resolve({equipment, {"flags", 0x10, 8}, name}, {slot}).slot &&
+              !resolve({equipment, flags, {"debugName", 0x80, 16}}, {slot}).slot,
+          "item facts: none when a field has another size");
+    check(!resolve({equipment, flags, name}, {{"slot", 0x20, 1}}).slot &&
+              !resolve({{"equipment", 0xf0, 0x20}, flags, name}, {slot}).slot &&
+              !resolve({equipment, {"flags", 0xfe, 4}, name}, {slot}).slot &&
+              !resolve({equipment, flags, {"debugName", 0xfc, 8}}, {slot}).slot,
+          "item facts: none when a field is outside its struct");
+
+    alignas(8) uint8_t info[0x200]{};
+    const uintptr_t at = reinterpret_cast<uintptr_t>(info);
+    auto item = [&](uint8_t equip_slot, uint32_t item_flags, int32_t text_at, const char* text, uint32_t len) {
+        std::memset(info, 0, sizeof info);
+        info[0x44] = equip_slot;
+        std::memcpy(info + 0x10, &item_flags, 4);
+        std::memcpy(info + 0x80, &text_at, 4);
+        std::memcpy(info + 0x84, &len, 4);
+        if (text) std::memcpy(info + 0x80 + text_at, text, std::strlen(text));
+    };
+    gi::ItemFacts f{};
+    item(gi::kSlotRanged, 0x82, 0x80, "Weapon_T1_2H_Bow", 16);
+    check(gi::item_facts(l, at, &fake_read, &f) && f.found && f.equip_slot == gi::kSlotRanged && f.item_flags == 0x82 && f.bow_name,
+          "item facts: a bow's slot, flags and name");
+    item(gi::kSlotRanged, 0, 0x80, "Weapon_T1_2H_Staff", 18);
+    check(gi::item_facts(l, at, &fake_read, &f) && f.found && f.equip_slot == gi::kSlotRanged && !f.item_flags && !f.bow_name,
+          "item facts: a staff has no bow's name, and nothing is left of the item before");
+    item(gi::kSlotRanged, 0, 0x80, "Weapon_T1_2H_Bow", 15);
+    check(gi::item_facts(l, at, &fake_read, &f) && !f.bow_name, "item facts: the name is as long as it says");
+    item(gi::kSlotMelee, 0, 0, nullptr, 0);
+    check(gi::item_facts(l, at, &fake_read, &f) && f.equip_slot == gi::kSlotMelee && !f.bow_name, "item facts: an item without a name");
+    f = gi::ItemFacts{};
+    check(!gi::item_facts(gi::ItemLayout{}, at, &fake_read, &f) && !gi::item_facts(l, 0, &fake_read, &f) && !f.found,
+          "item facts: none without the layout or the item");
+    g_read_fault = true;
+    check(!gi::item_facts(l, at, &fake_read, &f) && !f.found, "item facts: none when it does not read");
+    g_read_fault = false;
+}
+
+void test_aim_read() {
+    bound_aim();
+    Aim aim;
+    g_game->hold(400);
+    aim.sample();
+    aim.sample(kBlock | kCancel);  // the right mouse button by default
+    KilnGameInputSample s = newest();
+    check(s.held == (A(S) | A(BL)) && s.pressed == (A(S) | A(BL)) && s.digital == (kBlock | kCancel),
+          "aim: the right mouse button with a staff is the secondary attack (and Block's input)", hex(s.held));
+    aim.sample(kArm);
+    s = newest();
+    check(s.held == A(S) && s.pressed == 0, "aim: the game's other aim key is too, and going over to it is no new press");
+    g_game->hold(100);
+    aim.sample(kBlock | kCancel);
+    check(newest().held == A(BL), "aim: with a sword the right mouse button blocks");
+    g_game->hold(400);
+    aim.mode = 1;
+    aim.sample(kBlock);
+    check(newest().held == A(BL), "aim: a controller's Block does not aim a staff");
+    // released: every aim key of the item in hand, and only those
+    aim.mode = 0;
+    KilnGameInputHold hold{sizeof(KilnGameInputHold), 0, A(S), 0};
+    KilnHandle h = 0;
+    gi::hold(client(), kOwner, &hold, &h);
+    aim.sample(kBlock | kArm | kCancel);
+    check(g_game->digital() == kCancel && !aim.aiming(), "aim: a hold that releases it keeps a staff from aiming",
+          hex(g_game->digital()));
+    g_game->hold(100);
+    aim.sample(kBlock | kArm);
+    check(g_game->digital() == kBlock, "aim: with a sword it leaves Block alone");
+    gi::unsubscribe(h);
+}
+
+// However an aim ends, the character stops aiming, with the aim keys set to toggle too.
+void test_aim_ends() {
+    const uint64_t other = B(55);  // Sneak, a toggle by default: not Kiln's to change
+    struct Setting {
+        uint64_t toggles;
+        const char* text;
+    };
+    const Setting settings[] = {{other, "held"}, {kArm | kBlock | other, "toggled"}};
+    enum End { Release, Unsubscribe, OwnerGone, Menu, MenuSkipped, Unfocused, Press, Subscriber, kEnds };
+    const char* const names[kEnds] = {"RELEASE", "the play's end", "the mod's unload", "a menu", "a menu the game skips its writer for",
+                                      "the focus lost", "a PRESS", "a subscriber that stops"};
+    for (const Setting& set : settings)
+        for (const uint32_t item : {400u, 100u})  // by Block and by RangedCombatArm
+            for (int end = 0; end < kEnds; ++end) {
+                bound_aim();
+                Aim aim;
+                aim.setting = set.toggles;
+                g_game->hold(item);
+                aim.sample();
+                KilnHandle h = 0;
+                Seen seen;
+                seen.press = A(S);
+                if (end == Subscriber) {
+                    gi::subscribe(client(), kOwner, &on_sample, &seen, &h);
+                } else {
+                    h = new_play();
+                    queue(h, step_of(end == Press ? KILN_GAME_STEP_PRESS : KILN_GAME_STEP_HOLD, S, end == Press ? 5 : 0));
+                }
+                bool on = true;
+                for (int i = 0; i < 5; ++i) {
+                    aim.sample();
+                    on = on && aim.aiming() && (aim.toggles() & other);
+                }
+                switch (end) {
+                    case Release: queue(h, step_of(KILN_GAME_STEP_RELEASE, S)); break;
+                    case Unsubscribe: case Subscriber: gi::unsubscribe(h); break;
+                    case OwnerGone: gi::owner_gone(kOwner); break;
+                    case Menu: case MenuSkipped: gi::publish_gate({true, true, 9, false, true}); break;
+                    case Unfocused: gi::publish_gate({true, true, gi::kHudInGame, false, false}); break;
+                    default: break;
+                }
+                if (end == MenuSkipped) aim.skipped();
+                else aim.sample();
+                bool off = !aim.aiming();
+                for (int i = 0; i < 20; ++i) {
+                    aim.sample();
+                    off = off && !aim.aiming();
+                }
+                const std::string what = std::string("aim, ") + set.text + (item == 400 ? ", a staff: " : ", a sword: ");
+                check(on, (what + "on at every sample of it").c_str());
+                check(off, (what + names[end] + " ends it at once and for good").c_str());
+                check(aim.toggles() == set.toggles, (what + "the player's setting is back").c_str(), hex(aim.toggles()));
+            }
+}
+
+void test_aim_toggle_player() {
+    // the player had toggled the aim on themselves: the play's hold keeps it, its release ends it
+    bound_aim();
+    Aim aim;
+    aim.setting = kArm | kBlock;
+    g_game->hold(400);
+    aim.sample(kBlock);
+    aim.sample();
+    check(aim.aiming(), "toggle: the player's own press turned the aim on");
+    KilnHandle play = new_play();
+    queue(play, step_of(KILN_GAME_STEP_HOLD, S));
+    aim.sample();
+    aim.sample();
+    check(aim.aiming(), "toggle: the hold does not turn it off");
+    queue(play, step_of(KILN_GAME_STEP_RELEASE, S));
+    aim.sample();
+    aim.sample();
+    check(!aim.aiming(), "toggle: the release ends it");
+    for (int i = 0; i < 20; ++i) aim.sample();
+    aim.sample(kBlock);
+    aim.sample();
+    check(aim.aiming(), "toggle: afterwards the player's button toggles as before");
+    aim.sample(kBlock);
+    aim.sample();
+    check(!aim.aiming(), "toggle: on and off");
+    // the player's own button is down when the play ends: theirs until it goes up, then off
+    queue(play, step_of(KILN_GAME_STEP_HOLD, S));
+    aim.sample();
+    gi::unsubscribe(play);
+    bool on = true;
+    for (int i = 0; i < 30; ++i) {
+        aim.sample(kBlock);
+        on = on && aim.aiming();
+    }
+    aim.sample();
+    const bool off = !aim.aiming();
+    for (int i = 0; i < 20; ++i) aim.sample();
+    check(on && off && !aim.aiming(), "toggle: the player's button held over the end aims until it goes up");
+    // without a press of the aim nothing touches the setting
+    play = new_play();
+    queue(play, step_of(KILN_GAME_STEP_HOLD, P));
+    g_writes = 0;
+    aim.sample(kBlock);
+    check(aim.toggles() == (kArm | kBlock), "toggle: a play of something else leaves the setting alone");
+    gi::unsubscribe(play);
+    // another character (a respawn, another world): nothing is let go there
+    play = new_play();
+    queue(play, step_of(KILN_GAME_STEP_HOLD, S));
+    aim.sample();
+    gi::session_ended(3);
+    g_live = 4;
+    gi::publish_gate(kOpen);
+    g_game->set_digital(0);
+    std::memcpy(g_game->record.data() + kToggles, &aim.setting, 8);
+    visit(4);
+    check(aim.toggles() == aim.setting && g_game->digital() == 0, "toggle: the next world starts with the player's setting");
+}
+
+void test_aim_two() {
+    // Block and the aim by Block share a bit: one play's Block going up does not drop another play's aim
+    bound_aim();
+    Aim aim;
+    g_game->hold(400);
+    aim.sample();
+    const KilnHandle hold = new_play(), press = new_play();
+    queue(hold, step_of(KILN_GAME_STEP_HOLD, S), 1);
+    aim.sample();
+    queue(press, step_of(KILN_GAME_STEP_PRESS, BL), 2);
+    bool on = true;
+    for (int i = 0; i < 4; ++i) {
+        aim.sample();
+        on = on && g_game->digital() == kBlock && aim.aiming();
+    }
+    check(on, "two plays: a Block pressed and let go over an aim by Block: the aim stays", hex(g_game->digital()));
+    check(g_done.results.size() == 1 && g_done.tags[0] == 2 && g_done.results[0].reason == KILN_GAME_REFUSED_CHANGED,
+          "two plays: the Block press says so: CHANGED");
+    gi::unsubscribe(press);
+    gi::unsubscribe(hold);
+    aim.sample();
+    check(!aim.aiming(), "two plays: ended: no aim");
+}
+
+// the names and offsets, from a reflection with the record's fields (27054636's numbers)
+void test_aim_names() {
+    struct Field {
+        const char* name;
+        uint64_t offset;
+        uint32_t size;
+    };
+    static std::vector<Field> fields, only;  // ClientPlayerInput's, ClientOnlyPlayerInput's
+    static const fake_types::Enum kModes{"keen::InputMode", {{"KeyboardMouse", 0}, {"Gamepad", 1}}};
+    static std::vector<fake_types::Enum> build = fake_types::kNew;
+    static fake_types::Enum kSized[4];
+    build.push_back(kModes);
+    build.push_back({"keen::ecs::ClientOnlyPlayerInput", {}, 60, KILN_TYPE_STRUCT});
+    static KilnTypesApi api = *fake_types::types();
+    api.type_info = [](const KilnType* t, KilnTypeInfo* out) -> KilnResult {
+        const KilnResult rc = fake_types::info(t, out);
+        if (out->kind == KILN_TYPE_STRUCT && out->field_count == 0)
+            out->field_count = static_cast<uint32_t>((out->type_size == 60 ? only : fields).size());
+        return rc;
+    };
+    api.type_field = [](const KilnType* t, uint32_t i, KilnTypeField* out) -> KilnResult {
+        const std::vector<Field>& of = reinterpret_cast<const fake_types::Enum*>(t)->size == 60 ? only : fields;
+        if (i >= of.size()) return KILN_ERR_NOT_FOUND;
+        kSized[i] = fake_types::Enum{"a field's type", {}, of[i].size, KILN_TYPE_U8};
+        out->name = KilnStr{of[i].name, std::strlen(of[i].name)};
+        out->offset = of[i].offset;
+        out->type = reinterpret_cast<const KilnType*>(&kSized[i]);
+        return KILN_OK;
+    };
+    fake_types::present = true;
+    fake_types::use(build);
+    auto resolve = [&](std::vector<Field> f) {
+        fields = std::move(f);
+        gi::Bits b{};
+        std::string missing;
+        check(gi::resolve_bits(&api, &b, &missing) && missing.empty(), "aim names: game input resolves", missing);
+        gi::Layout l{};
+        gi::make_layout(b, &l);
+        return l;
+    };
+    gi::Layout l = resolve({{"toggleConfig", 1440, 8}, {"inputMode", 1449, 1}});
+    check(l.toggles == 1440 && l.input_mode == 1449 && l.keyboard_mouse == 0, "aim names: toggleConfig and inputMode by name");
+    const gi::Layout block = gi::aim_layout(l, true), arm = gi::aim_layout(l, false);
+    check(block.down[S] == B(30) && block.family[S] == (B(30) | B(51)) && arm.down[S] == B(51) && arm.family[S] == B(51) &&
+              block.down[BL] == B(30) && block.down[P] == l.down[P],
+          "aim names: Block or RangedCombatArm, by this build's numbers");
+    l = resolve({{"toggleConfig", 1440, 4}, {"inputMode", 1449, 4}});
+    check(l.toggles == 0 && l.input_mode == 0, "aim names: a field of another size is not read");
+    l = resolve({{"toggleConfig", 1540, 8}, {"inputMode", 1544, 1}});
+    check(l.toggles == 0 && l.input_mode == 0, "aim names: nor one outside the record");
+    l = resolve({});
+    check(l.toggles == 0 && l.input_mode == 0 && l.down[S] == B(51), "aim names: a build without them keeps RangedCombatArm");
+    check(l.ammo == 0, "ammo names: nor the ammunition's selection");
+    const Field part{"clientOnlyPlayerInput", 1452, 60};
+    only = {{"actionbarSelection", 0, 2}, {"inventoryStockSelection", 2, 2}};
+    check(resolve({part}).ammo == 1454, "ammo names: the ammunition's selection by name, inside the client-only part");
+    check(resolve({{"clientOnlyPlayerInput", 1500, 60}}).ammo == 0, "ammo names: a part outside the record is not used");
+    only = {{"inventoryStockSelection", 2, 4}};
+    check(resolve({part}).ammo == 0, "ammo names: a field of another size is not used");
+    only = {{"inventoryStockSelection", 60, 2}};
+    check(resolve({part}).ammo == 0, "ammo names: nor one outside its part");
+    only = {{"actionbarSelection", 0, 2}};
+    check(resolve({part}).ammo == 0, "ammo names: a build without it has none");
+    fake_types::use(fake_types::kOld);
+}
+
 int main() {
     test_bits();
     names_per_build();
@@ -1809,13 +2498,23 @@ int main() {
     test_play_refusals();
     test_play_press();
     test_play_hold();
+    test_play_held();
     test_play_stick();
     test_play_select();
+    test_play_ammo();
     test_play_two();
     test_play_gates();
     test_play_results();
     test_play_reentry();
     test_play_threads();
+    test_aim_bits();
+    test_item_retry();
+    test_item_facts();
+    test_aim_read();
+    test_aim_ends();
+    test_aim_toggle_player();
+    test_aim_two();
+    test_aim_names();
     test_step_register();
     test_threads();
     std::printf("%d passed, %d failed\n", passed, failed);

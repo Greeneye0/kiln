@@ -18,7 +18,15 @@ internal sealed class FakeHost : IHostServices, IKilnBackend
     public bool OnServerWorldThread => ServerWorldThread?.Invoke() ?? IsTickThread;
     public Func<string, bool>? Feature;
     public bool HasFeature(string name) => Feature?.Invoke(name) ?? name != "no.such.feature";
-    public void Log(ulong owner, LogLevel level, string text) => Log(level, text);
+    public void Log(ulong owner, LogLevel level, string text)
+    {
+        // the tag the core writes before the line (native/core/src/registry.cpp, owner_name)
+        var source = owner == 0 ? "kiln" : Revoked.Contains(owner) ? "(revoked)" : OwnerIds.GetValueOrDefault(owner, "(revoked)");
+        lock (Tagged) Tagged.Add($"[{source}] {text}");
+        Log(level, text);
+    }
+    /// <summary>The lines logged for an owner, as kiln.log shows them: <c>[owner's id] text</c>.</summary>
+    public readonly List<string> Tagged = [];
     public readonly Dictionary<string, nint> Services = [];
     public int ServiceLookups;
     public nint Service(string name, uint minVersion) { ++ServiceLookups; return Services.GetValueOrDefault(name); }

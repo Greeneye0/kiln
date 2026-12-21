@@ -513,7 +513,7 @@ void Broker::step_body(uint32_t b, std::vector<Op>* ops) {
         return;
     }
     const BodyRead r = game_->read(body.key.entity);
-    // the ledger had no answer this Pre (its writers kept it busy): not another entity. Nothing is driven and nothing
+    // A busy or unavailable ledger cannot confirm an identity change. Nothing is driven and nothing
     // decided for this body this step; the next Pre asks again.
     if (same_ && r.exists && r.lifetime_busy) return;
     if (!alive(body, r)) {

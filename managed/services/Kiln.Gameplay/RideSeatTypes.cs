@@ -28,10 +28,10 @@ public readonly record struct RideFlight(
 public readonly record struct RideSeat(
     AttachmentEntity Body, AttachmentOffset Offset, float BoardingRange, bool InheritScale)
 {
-    /// <summary>The seat frame, defaulting to the body root. Boarding an animated player seat requires rider qualification.</summary>
+    /// <summary>The seat frame, defaulting to the body root. Any admitted rider (a player, since 0.2.0-dev.33.21) can board a root or an animated point seat; a point also needs live attachment slots.</summary>
     public AttachmentTarget Target { get; init; } = AttachmentTarget.Root;
 
-    /// <summary>Optional flight controller selection, defaulting to null for an ordinary ground seat. Chosen once at boarding with no live mode switch. Boarding a flying seat requires a matching synthetic lab session and native flight qualification.</summary>
+    /// <summary>Optional flight controller selection, defaulting to null for an ordinary ground seat. Chosen once at boarding with no live mode switch. Flying seats carry Kiln's lab bots only until ridden flight is verified with real characters: a player is refused with <see cref="RideReason.ProtectionUnavailable"/>. Flight also needs native flight qualification.</summary>
     public RideFlight? Flight { get; init; }
 }
 
@@ -98,7 +98,9 @@ public enum RideReason
     /// <summary>The required player action hold could not be acquired or stopped reporting installation.</summary>
     ActionsUnavailable,
 
-    /// <summary>The seat could not obtain the required rider protection and recovery.</summary>
+    /// <summary>The seat could not obtain the required rider protection and recovery, or no rider can be admitted now:
+    /// <c>Capabilities.Why("attachments.player")</c> says why (player carry off in the server's kiln.json, protection
+    /// missing, a held fault). Also a player on a flying seat (lab bots only for now).</summary>
     ProtectionUnavailable,
 
     /// <summary>The attachment operation was refused or the relation stopped being active.</summary>

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# kiln.content: Kiln 1.0 live fog's wiring in the live back-end over a fake render route (fog_live_wiring_test.cpp), on the host.
+# kiln.content: live fog's wiring in the live back-end over a fake render route (fog_live_wiring_test.cpp), on the host.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 : "${KILN_OUT:?set KILN_OUT to the build directory}"

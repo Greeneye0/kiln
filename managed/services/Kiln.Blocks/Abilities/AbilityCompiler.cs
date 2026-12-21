@@ -196,6 +196,21 @@ internal static partial class Compiler
                     throw new BlockError(ctx.Block, $"{path}.inner", $"{z.Inner}: a ring's inside is more than 0 and less than its radius ({z.Radius})");
                 if (z.Shape != AreaShape.Ring && z.Inner != 0) throw new BlockError(ctx.Block, $"{path}.inner", "inner is a ring's: say shape ring, or leave it out");
                 if (z.FollowsCaster && z.At == PlaceAt.Aim) throw new BlockError(ctx.Block, $"{path}.at", "it goes with the caster (followsCaster): it can't be put at the aim too");
+                // since 0.2.0-dev.33.23: across, a level facing, the ground under a line
+                if (!Enum.IsDefined(z.Facing)) throw new BlockError(ctx.Block, $"{path}.facing", $"{z.Facing} is not a facing: aim or level");
+                if (z.Across && z.Shape != AreaShape.Line) throw new BlockError(ctx.Block, $"{path}.across", "across is a line's: say shape line, or leave it out");
+                if (z.FollowsGround)
+                {
+                    if (z.Shape != AreaShape.Line) throw new BlockError(ctx.Block, $"{path}.followsGround", "only a line follows the ground: say shape line, or leave it out");
+                    if (z.Moves != null || z.FollowsCaster)
+                        throw new BlockError(ctx.Block, $"{path}.followsGround", "only a line that stays where it is put follows the ground (no moves, no followsCaster)");
+                }
+                if (z.MaxGroundOffset is { } reach)
+                {
+                    if (!z.FollowsGround) throw new BlockError(ctx.Block, $"{path}.maxGroundOffset", "maxGroundOffset is followsGround's: set followsGround, or leave it out");
+                    if (!(reach >= ZoneLineTable.MinReach && reach <= ZoneLineTable.MaxReach))
+                        throw new BlockError(ctx.Block, $"{path}.maxGroundOffset", $"{reach} must be from {ZoneLineTable.MinReach} to {ZoneLineTable.MaxReach}: metres above or below the line");
+                }
                 Positive(z.Seconds, "seconds");
                 Positive(z.TickEvery, "tickEvery");
                 if (z.Moves is { } m)
@@ -305,10 +320,12 @@ internal static partial class Compiler
         if (ResistOverflow.Adds(p.Modifies)) low.AfterCommit(ResistOverflow.Need);  // resistances add up with a status's and a talent's
         var guid = BlockIds.Derive(mod, "perk", key);
         var description = p.Description ?? (p.Modifies.Count > 1 ? StatsText(p.Modifies) : null);
+        BlockTexts.Check(ctx, p.Texts, description, "a perk");
         var fields = new JsonObject { ["impact"] = program.ToString(), ["simpleAttributeBuff"] = false };
         // No description: none, not the starter's ("Chance to poison enemies on hit"). A loca tag no table has shows as nothing.
         if (string.IsNullOrEmpty(description)) fields["description"] = BlockIds.Derive(mod, "text", $"{key}.perk.description").ToString();
-        low.Clone("perks", guid, game, PerkStarter, fields, p.Name, string.IsNullOrEmpty(description) ? null : description);
+        // its texts per language (since 0.2.0-dev.33.23): kiln.content shows each player's language, and Name / the description above in the others
+        low.Clone("perks", guid, game, PerkStarter, fields, p.Name, string.IsNullOrEmpty(description) ? null : description, texts: BlockTexts.ForClone(p.Texts));
 
         // The number in front of its name in a tooltip: the block's Value, else none, and nothing of the starter's. Since 0.2.0-dev.32.37
         // nothing is guessed from Modifies or a chance: a single entry's number is not always what players should read (a mod attribute
@@ -332,6 +349,7 @@ internal static partial class Compiler
     private static BlockHandle DefineAbility(BlockContext ctx, Lowered low, string name, AbilityBlock a)
     {
         RequireName(ctx, a.Name, "an ability");
+        BlockTexts.Check(ctx, a.Texts, a.Description, "an ability");
         var key = a.Was ?? name;
         var mod = ctx.Mod.Id;
         var id = $"{mod}:{key}";
@@ -368,6 +386,8 @@ internal static partial class Compiler
             ["id"] = id, ["name"] = a.Name, ["description"] = a.Description, ["key"] = a.Key, ["command"] = a.Command,
             ["mana"] = cast.ManaCost, ["stamina"] = cast.StaminaCost, ["special"] = a.SpecialCost, ["cooldown"] = a.Cooldown, ["aim"] = a.Aim.ToString(), ["range"] = a.Range,
         };
+        var texts = BlockTexts.ForItem(a.Texts);
+        if (texts != null) info["texts"] = BlockTexts.Languages(texts);
 
         if (delivery is SelfBlock { Vfx: null, Tweak.Count: 0 } own && cast.Animation == null)
         {
@@ -432,7 +452,7 @@ internal static partial class Compiler
         var handle = new BlockHandle<AbilityBlock>(mod, name, BlockIds.Derive(mod, "ability", key), id, a);
         var definition = new AbilityDefinition
         {
-            Id = id, DisplayName = a.Name, Description = a.Description, DefaultKey = a.Key, ChatCommand = a.Command,
+            Id = id, DisplayName = a.Name, Description = a.Description, Texts = texts, DefaultKey = a.Key, ChatCommand = a.Command,
             Cost = new AbilityCost(cast.ManaCost, cast.StaminaCost, a.SpecialCost), Cooldown = TimeSpan.FromSeconds(a.Cooldown), CastTime = TimeSpan.FromSeconds(release),
             CastSequence = sequence, Targeting = a.Aim, Range = a.Range, PlayersOnly = a.PlayersOnly,
             OnCast = async c =>

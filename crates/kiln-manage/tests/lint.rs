@@ -1232,12 +1232,15 @@ fn a_native_with_a_kiln_natives_hash_is_refused() {
     std::fs::write(d.join("impact/natives.json"), r#"{"format":1,"natives":[
         {"name":"spoof.XxHpgN7","argc":0},
         {"name":"spoof.3aGaqE","argc":4},
+        {"name":"spoof.iipg4L","argc":5},
+        {"name":"spoof.N20BqY","argc":5},
         {"name":"spoof.Fine","argc":0}
     ]}"#).unwrap();
     let report = run(&[d], &opts());
     let hash: Vec<_> = report.diagnostics.iter().filter(|d| d.code == "KL514").collect();
-    assert_eq!(hash.len(), 2, "{}", report.to_text());
-    for (name, builtin) in [("spoof.XxHpgN7", "kiln.AimPoint"), ("spoof.3aGaqE", "kiln.ZoneGround")] {
+    assert_eq!(hash.len(), 4, "{}", report.to_text());
+    for (name, builtin) in [("spoof.XxHpgN7", "kiln.AimPoint"), ("spoof.3aGaqE", "kiln.ZoneGround"), ("spoof.iipg4L", "kiln.ZoneLine"),
+                            ("spoof.N20BqY", "kiln.MaxHealthShare")] {
         assert!(hash.iter().any(|d| d.message.contains(name) && d.message.contains(builtin)), "{}", report.to_text());
     }
 }
@@ -1494,6 +1497,26 @@ fn materials_lint_as_the_games_start_reads_them() {
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Texts per language (0.2.0-dev.33.23): a language's description needs the block's English one (KL109, as Kiln.Blocks' BlockTexts.Check),
+/// on an inline status as on a section's; a status with its English description, and a name alone in a language, pass.
+#[test]
+fn texts_description_needs_the_english_one_inline_too() {
+    let dir = tmp("texts-english");
+    let path = dir.join("blocks/texts.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let status = |description: Option<&str>, texts: Value| {
+        let mut s = serde_json::json!({"name": "Chilled", "seconds": 2, "texts": texts});
+        if let Some(d) = description { s["description"] = d.into(); }
+        serde_json::json!({"format": 1, "effects": {"chill": {"applies": {"status": s}}}})
+    };
+    let lint = |doc: Value| refuses(&lint::lint_text(&path, &doc.to_string(), &opts()), &[]);
+    let errors = lint(status(None, serde_json::json!({"fr": {"name": "Glacé", "description": "Gelé."}, "de": {"name": "Gekühlt"}})));
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].starts_with("KL109 texts.fr.description: give a status a description too"), "{errors:?}");
+    assert!(lint(status(Some("Frozen."), serde_json::json!({"fr": {"description": "Gelé."}}))).is_empty());
+    assert!(lint(status(None, serde_json::json!({"fr": {"name": "Glacé", "description": "  "}}))).is_empty());   // a blank text is none
 }
 
 /// Template clones accept copyComponents (donor by name, GUID, 0x id, or item:<name>) and growArrays (integer 1..64 or

@@ -394,11 +394,29 @@
      "readOnly": false,
      "type": "float"
     },
+    "decayRadius": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 4,
+     "min": 0.25,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
     "digDamage": {
      "applies": "now",
      "joinedClient": "serverOnly",
      "max": 1.7976931348623157e+308,
      "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "digRadius": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 4,
+     "min": 0.25,
      "ops": "number",
      "readOnly": false,
      "type": "float"
@@ -555,6 +573,13 @@
      "readOnly": false,
      "type": "float"
     },
+    "mineAnyMaterial": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
     "noClip": {
      "applies": "now",
      "joinedClient": "now",
@@ -575,6 +600,15 @@
      "ops": "set",
      "readOnly": false,
      "type": "bool"
+    },
+    "overgrowthRadius": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 4,
+     "min": 0.25,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
     },
     "playerCompassDistance": {
      "applies": "now",
@@ -603,6 +637,15 @@
      "readOnly": false,
      "type": "float"
     },
+    "rakeRadius": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 4,
+     "min": 0.25,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
     "unlimitedGliding": {
      "applies": "now",
      "joinedClient": "now",
@@ -611,7 +654,7 @@
      "type": "bool"
     }
    },
-   "version": "0.1.4"
+   "version": "0.1.5"
   },
   "kiln:rarityRolls": {
    "backend": "binder",

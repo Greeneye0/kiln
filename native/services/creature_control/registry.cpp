@@ -130,7 +130,7 @@ KilnResult Broker::bind(KilnOwner owner, KilnEntity entity, uint32_t baseline_ki
     // then fail the bound body's check, and bind a second body to the same live entity.
     const BodyRead r = game_->read(entity);
     if (same_ && r.exists && r.lifetime_busy) {
-        log(KILN_LOG_INFO, "bind %u refused for now: kiln.world's lifetime ledger had no answer (busy); try again", entity);
+        log(KILN_LOG_INFO, "bind %u refused for now: kiln.world's lifetime ledger had no answer; try again", entity);
         return KILN_ERR_UNAVAILABLE;
     }
     if (const auto it = by_entity_.find(entity); it != by_entity_.end()) {

@@ -216,6 +216,8 @@ void selector_leave(uintptr_t frame,SelectorGroup* groups) noexcept {
             if(!filter_selector_view(terrain_group,call->family->materials,sel_off,val_off))
                 clear_selector_view(terrain_group,sel_off,val_off);
         }
+        // Last: the lists as the game's selection input will read them (kiln.ui.ammo v2 list).
+        ammo::observe(call->ammo_frame,call->groups,call->access);
     }
     selector_calls.pop();
 }
@@ -620,6 +622,16 @@ KilnResult KILN_CALL kiln_tools_presentation_status(KilnToolPresentationStatus* 
         !build.verified||!build.hooks_enabled?KILN_CAP_REASON_POLICY:out->picker&&out->preview&&out->brushes&&out->identity?KILN_CAP_REASON_NONE:
         !pres_qualified?KILN_CAP_REASON_POLICY:any_conflict?KILN_CAP_REASON_CONFLICT:any_refused?KILN_CAP_REASON_FAULTED:KILN_CAP_REASON_SYMBOL_MISSING;
     return KILN_OK;
+}
+// kiln.tools' hotbar_slot (since 0.2.0-dev.33.23): the held-item observer's own read of the local player's selected bar
+// slot, the index byte of the SlotSelection snapshot it already takes each client Post for the held item. Any thread.
+KilnResult KILN_CALL kiln_tools_hotbar_slot(uint32_t* out_slot) {
+    if(!out_slot)return KILN_ERR_INVALID_ARGUMENT;
+    *out_slot=UINT32_MAX;
+    if(!held_observer.running())return KILN_ERR_UNAVAILABLE;
+    const uint32_t slot=held_observer.slot();
+    if(slot==UINT32_MAX)return KILN_ERR_NOT_FOUND;
+    *out_slot=slot;return KILN_OK;
 }
 void kiln_tools_presentation_install(const KilnApi* value,KilnOwner parent,bool lifecycle) {
     api=value;parent_owner=parent;struct Report {~Report(){report_caps();}} report;

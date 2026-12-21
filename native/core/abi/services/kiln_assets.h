@@ -84,7 +84,7 @@ enum {
 /* resource_put() flags */
 enum {
     KILN_ASSET_PUT_NEW = 1,      /* the key must not exist in the game (a new resource) */
-    KILN_ASSET_PUT_OVERRIDE = 2, /* the key must exist in the game (replace its bytes) */
+    KILN_ASSET_PUT_OVERRIDE = 2, /* the key must exist in the game, or be this owner's own new resource (replace its bytes) */
     KILN_ASSET_PUT_PIN = 4,      /* pin the key for this process (below); combines with either of the above */
     KILN_ASSET_PUT_GAME_LAYOUT = 8, /* an override that keeps the game's layout (below): it follows the game's copy */
     /* neither: either */
@@ -301,11 +301,14 @@ typedef struct KilnAssetsApi {
      *   The bytes are the resource exactly as the game keeps it (its reflected struct with its BlobArray/BlobString
      *   data behind it; self-relative offsets inside the copy). New resources of a type are added to the game's
      *   list of that type. KILN_ERR_UNAVAILABLE: resources are off on this build, or the key is pinned or is the
-     *   reserved player graph (KILN_ASSET_PUT_PIN above).
+     *   reserved player graph (KILN_ASSET_PUT_PIN above). KILN_OK says the put was taken, not that the game gets it: a
+     *   put whose flags do not fit the game (a new resource whose key it has, an override of a key it lacks) is skipped,
+     *   with a kiln.log line and "skipped" in the asset registry's entry.
      * resource_remove: takes this owner's resource / override off. KILN_ERR_UNAVAILABLE: the key is pinned (nothing
      *   is taken off, from any owner).
      * resource_read: the bytes the game gets for `key` now (an override if any, else the game's own). out_len is set
-     *   even when the buffer is too small (KILN_ERR_BUFFER_TOO_SMALL). KILN_ERR_NOT_FOUND: no such resource.
+     *   even when the buffer is too small (KILN_ERR_BUFFER_TOO_SMALL). KILN_ERR_NOT_FOUND: no such resource. A skipped
+     *   put is never returned, by resource_data neither: what the game gets for the key is.
      * resource_list: every key of a type (the game's plus new ones), out_count set even when cap is too small.
      *   KILN_ERR_UNAVAILABLE (out_count 0): the game's list of the type cannot be read now (resources off, the
      *   resource system not up yet, or the game's enumeration failed); a readable list without keys is KILN_OK, 0. */

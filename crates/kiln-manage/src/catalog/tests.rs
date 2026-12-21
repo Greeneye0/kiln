@@ -15,6 +15,7 @@ fn fixture_loads_and_has_every_section() {
     let c = Catalog::load(&fixture().join("client.json")).unwrap();
     assert_eq!(c.kind, KIND);
     assert_eq!(c.format, FORMAT);
+    assert_eq!(c.recipe, Some(RECIPE));
     assert_eq!(c.game.side, "client");
     for s in SECTIONS {
         assert!(!c.section(s).is_empty(), "fixture section {s} is empty");
@@ -121,7 +122,7 @@ fn find_and_status() {
     assert_eq!(st[1].current, Some(false));
     assert_eq!(st[1].game_build.as_deref(), Some("999"));
     std::fs::write(game.join("enshrouded_server.kfc"), kfc(c.game.kfc_version.as_deref().unwrap())).unwrap();
-    assert_eq!(status(&tmp, Some(&game)).unwrap()[1].current, Some(c.recipe == Some(RECIPE)));
+    assert_eq!(status(&tmp, Some(&game)).unwrap()[1].current, Some(true));
     assert_eq!(status(&tmp, Some(&game)).unwrap()[0].current, None, "the client side is not compared with a server");
     let _ = std::fs::remove_dir_all(&tmp);
 }
@@ -524,6 +525,8 @@ mod build {
         let mut prog = rec("keen::ImpactProgram", 64, K_STRUCT);
         prog.fields = vec![("dataLayout", "keen::BlobArray<keen::ImpactVariable>", 40)];
         t.push(prog);
+        // Both names map to "float32" in Impact. The plain keen:: type must keep priority.
+        t.push(rec("keen::ds::float32", 4, K_STRUCT));
         t.push(rec("keen::float32", 4, K_F32));
         // a VFX: what the catalog reads of it, and the components and events that name it
         t.push(rec("keen::ObjectReference<keen::VfxDefinition>", 16, K_OBJECT_REF));
@@ -944,19 +947,24 @@ mod build {
         assert_eq!((s.state, s.built), (AutoState::Ready, Some(true)), "an outdated game build is rebuilt");
         assert!(std::fs::read_to_string(&f).unwrap().contains("4242|^/test"));
         // Kiln's rules changed (an older recipe): made again, also by the process that found it current before
-        let text = std::fs::read_to_string(&f).unwrap();
-        let older = text.replacen(&format!("\"recipe\": {RECIPE}"), &format!("\"recipe\": {}", RECIPE - 1), 1);
-        assert_ne!(older, text, "the recipe is in the header");
-        std::fs::write(&f, older).unwrap();
+        let mut older = Catalog::load(&f).unwrap();
+        older.recipe = Some(RECIPE - 1);
+        write(&f, &older).unwrap();
+        // Make the replacement visible to the cached check even on filesystems with coarse timestamps.
+        std::fs::File::options().write(true).open(&f).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+        let st = &status(&out.0, Some(&game.0)).unwrap()[0];
+        assert_eq!(st.error, None);
+        assert_eq!(st.current, Some(false));
         let s = a.ensure(Some(&game.0), &out.0, &mut crate::task::NoProgress);
         assert_eq!((s.state, s.built), (AutoState::Ready, Some(true)), "an older recipe is rebuilt");
+        assert_eq!(Catalog::load(&f).unwrap().recipe, Some(RECIPE));
         assert_eq!(status(&out.0, Some(&game.0)).unwrap()[0].current, Some(true));
         // a check that runs already is not started twice
         assert!(a.begin());
         assert!(!a.begin());
         assert_eq!(a.status().state, AutoState::Building);
         let s = a.run(Some(&game.0), &out.0, &mut crate::task::NoProgress);
-        assert_eq!(s.state, AutoState::Ready);
+        assert_eq!((s.state, s.built), (AutoState::Ready, Some(false)));
         // no client: NoGame, the existing file still named
         let s = AutoCatalog::new().ensure(None, &out.0, &mut crate::task::NoProgress);
         assert_eq!(s.state, AutoState::NoGame);
@@ -1169,5 +1177,164 @@ fn station_water_knows_the_tanks() {
     assert_eq!(TANK_STATIONS.len(), 6);
     for (id, _) in DRY_STATIONS {
         assert!(!TANK_STATIONS.iter().any(|t| t.0 == *id), "0x{id:08x} in both tables");
+    }
+}
+
+/// The graphs section's states from a decoded graph (the decoder's JSON shape): one entry per state id, and when one id
+/// enters several state nodes, the node first in `nodeDefinitions`, whatever the order of the transitions and however
+/// often the build runs. Through 0.2.0-dev.33.20 the pick depended on hash table iteration order.
+#[cfg(feature = "gameart")]
+mod graph_states {
+    use super::super::extract::graph_states;
+    use serde_json::{Value, json};
+    use std::collections::HashMap;
+
+    const STATE_INPUT: u64 = 0x5D2B_FB0A;
+    const IDLE: u32 = 0x1490_bed7;
+    const RUN: u32 = 0x2868_9701;
+    const HIT: u32 = 0xd201_f9d9;
+    const RELEASED: u32 = 0x9c0f_90bf;
+
+    fn r(x: u64) -> Value {
+        json!({ "value": x })
+    }
+    fn node(id: u64, mut body: Value) -> Value {
+        body["id"] = r(id);
+        json!({ "$type": "keen::anim_graph::runtime_graph::NodeDefinition", "value": body })
+    }
+    fn cond(id: u64, state: u32) -> Value {
+        node(id, json!({ "type": "IdParameterEqualsConstant", "parameterHash": r(STATE_INPUT), "parameterId": r(STATE_INPUT), "value": r(state as u64) }))
+    }
+    fn clip(id: u64, animation: &str, seconds: f64, looped: bool) -> Value {
+        node(id, json!({ "type": "SampleAnimationClip", "animation": animation, "animationDuration": seconds, "loop": looped }))
+    }
+    fn blend(id: u64, input: u64) -> Value {
+        node(id, json!({ "type": "BlendSpace_1D", "parameterHash": r(input) }))
+    }
+    fn pose(id: u64, input: u64) -> Value {
+        node(id, json!({ "type": "PoseResult", "input": r(input) }))
+    }
+    fn state(id: u64, name: &str, pose: u64, machine: u64) -> Value {
+        node(id, json!({ "type": "StateMachineState", "debugName": name, "poseResult": r(pose), "parentStateMachineId": r(machine) }))
+    }
+    /// Pad the globals with a valid reference in the land graph. Ignoring the count would make Run enter Idle.
+    fn machine(id: u64, name: &str, globals: &[(u64, u64)]) -> Value {
+        let mut list: Vec<Value> = globals.iter().map(|(to, c)| json!({ "toState": r(*to), "conditionNode": r(*c) })).collect();
+        list.push(json!({ "toState": r(0x12), "conditionNode": r(0x81) }));
+        node(id, json!({ "type": "StateMachine", "debugName": name, "numGlobalTransitions": globals.len(), "globalTransitions": list }))
+    }
+    fn transition(id: u64, from: u64, to: u64, c: u64) -> Value {
+        node(id, json!({ "type": "StateMachineTransition", "fromState": r(from), "toState": r(to), "conditionNode": r(c) }))
+    }
+
+    /// A graph shaped like the game's conflicts (`tools/kfc` over the server's 281 graphs: 104 of 3,406 state ids
+    /// enter several state nodes): a land and a water copy of one machine (Run / Swim_Fast), a state inside a nested
+    /// machine and the outer state holding that machine (Hit), and a global transition against a local one in the same
+    /// machine (Released / Releasing, the local transition's node before the machine's). Inputs before users, as the
+    /// game writes the poses. `swap` changes the order of the machines and transitions.
+    fn graph(swap: bool) -> Value {
+        let mut defs = vec![
+            clip(0x10, "idle-clip", 2.0, true),
+            pose(0x11, 0x10),
+            state(0x12, "Idle", 0x11, 0x40),
+            clip(0x13, "run-clip", 0.8333, true),
+            pose(0x14, 0x13),
+            state(0x15, "Run", 0x14, 0x40),
+            clip(0x20, "hit-clip", 1.0, false),
+            pose(0x21, 0x20),
+            state(0x22, "Hit", 0x21, 0x23),
+            machine(0x23, "SM_Hit", &[(0x22, 0x82)]),
+            pose(0x24, 0x23),
+            state(0x25, "Hit", 0x24, 0x40),
+            clip(0x30, "released-clip", 0.0667, true),
+            pose(0x31, 0x30),
+            state(0x32, "Released", 0x31, 0x40),
+            clip(0x33, "releasing-clip", 1.6667, false),
+            pose(0x34, 0x33),
+            state(0x35, "Releasing", 0x34, 0x40),
+            transition(0x36, 0x12, 0x35, 0x83),
+            blend(0x50, 0xab_cdef),
+            pose(0x51, 0x50),
+            state(0x52, "Swim_Fast", 0x51, 0x41),
+            cond(0x80, IDLE),
+            cond(0x81, RUN),
+            cond(0x82, HIT),
+            cond(0x83, RELEASED),
+            node(0x84, json!({ "type": "IdParameterEqualsConstant", "parameterHash": r(0x1234), "value": r(0x7777) })),
+        ];
+        let mut land = vec![(0x12, 0x80), (0x15, 0x81), (0x25, 0x82), (0x32, 0x83), (0x15, 0x84)];
+        if swap {
+            land.reverse();
+            let t = defs.iter().position(|n| n["value"]["type"] == "StateMachineTransition").unwrap();
+            let moved = defs.remove(t);
+            defs.push(moved);
+        }
+        defs.push(machine(0x41, "SM_Water", &[(0x52, 0x81)]));
+        defs.push(machine(0x40, "SM_Land", &land));
+        if swap {
+            let n = defs.len();
+            defs.swap(n - 1, n - 2);
+        }
+        defs.push(pose(0x60, 0x40));
+        json!({ "nodeDefinitions": defs, "rootNode": r(0x60) })
+    }
+
+    fn guids() -> HashMap<u32, String> {
+        HashMap::from([(IDLE, "2e701760-0000-4000-8000-000000000001".to_string())])
+    }
+
+    #[test]
+    fn one_state_per_id_and_the_first_node_wins() {
+        let (states, nodes) = graph_states(&graph(false), &guids());
+        assert_eq!(nodes, 30);
+        assert_eq!(
+            Value::Array(states),
+            json!([
+                { "name": "Hit", "id": "0xd201f9d9", "clip": "hit-clip", "seconds": 1.0, "loop": false },
+                { "name": "Idle", "id": "0x1490bed7", "guid": "2e701760-0000-4000-8000-000000000001", "clip": "idle-clip", "seconds": 2.0, "loop": true },
+                { "name": "Released", "id": "0x9c0f90bf", "clip": "released-clip", "seconds": 0.067, "loop": true },
+                { "name": "Run", "id": "0x28689701", "clip": "run-clip", "seconds": 0.833, "loop": true },
+            ]),
+            "Hit: the nested machine's state (with the clip), not the outer one; Run: the land machine's, not Swim_Fast; \
+             Released: the machine's global target, which comes before the local transition's Releasing"
+        );
+    }
+
+    #[test]
+    fn transition_order_does_not_choose() {
+        assert_eq!(graph_states(&graph(true), &guids()), graph_states(&graph(false), &guids()));
+    }
+
+    #[test]
+    fn the_node_order_does_choose() {
+        // Swim_Fast moved before Run: it is the first node the id enters now
+        let mut g = graph(false);
+        let defs = g["nodeDefinitions"].as_array_mut().unwrap();
+        let at = |defs: &Vec<Value>, id: u64| defs.iter().position(|n| n["value"]["id"]["value"] == id).unwrap();
+        for id in [0x52, 0x51, 0x50] {
+            let n = defs.remove(at(defs, id));
+            defs.insert(0, n);
+        }
+        let (states, _) = graph_states(&g, &guids());
+        let run: Vec<&Value> = states.iter().filter(|s| s["id"] == "0x28689701").collect();
+        assert_eq!(run, [&json!({ "name": "Swim_Fast", "id": "0x28689701", "blend": "0x00abcdef" })]);
+    }
+
+    #[test]
+    fn two_targets_in_one_machine_use_definition_order() {
+        // Both transitions belong to the same machine, so a first-transition pick fails for every hash seed.
+        // The earlier target also has the larger node id. Equal names must sort by state id.
+        for globals in [[(1, 3), (2, 3), (1, 4)], [(2, 3), (1, 3), (1, 4)]] {
+            let g = json!({ "nodeDefinitions": [
+                clip(7, "first", 1.0, true), pose(8, 7), state(2, "Same", 8, 6),
+                blend(9, 0xab), pose(10, 9), state(1, "Same", 10, 6),
+                cond(3, RUN), cond(4, IDLE), machine(6, "Main", &globals)
+            ] });
+            let (states, _) = graph_states(&g, &HashMap::new());
+            assert_eq!(Value::Array(states), json!([
+                { "name": "Same", "id": "0x1490bed7", "blend": "0x000000ab" },
+                { "name": "Same", "id": "0x28689701", "clip": "first", "seconds": 1.0, "loop": true }
+            ]));
+        }
     }
 }

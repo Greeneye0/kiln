@@ -63,3 +63,16 @@ Tick thread; each edit writes the file (comments regenerated) and posts `Permiss
 allow?)`, `SetGroup(group, admin?, inherits?)`, `RemoveGroup`, `MapUserGroup(userGroup, groups)`, `Reload()`.
 Reads: `Nodes`, `Find`, `GroupsOf`, `UserGroupOf`, `IsAdmin`, `ServerUserGroups`, `ToJson()` (the whole model plus
 the registered nodes), `FilePath`.
+
+Read each edit back by the key it took (any thread, since 0.2.0-dev.33.23): `PlayerNode(steamId, node)` and
+`GroupNode(group, node)` give the rule the edit wrote (true granted, false denied, null none; the player's or group's
+own rule, not the decision: that is `Explain`), `PlayerGroups(steamId)` the groups `AddPlayerToGroup` put the player in
+(`GroupsOf` adds the user group's, "default" and inherited ones), `Group(name)` a group's admin flag, inherited groups
+and own rules (`PermissionGroupInfo`), `GroupNames` every group, `MappedGroups(userGroup)` what `MapUserGroup` wrote.
+
+```csharp
+Permissions.SetGroupNode("builders", "mymod.build.*", true);
+bool? rule = Permissions.GroupNode("builders", "mymod.build.*");    // true
+var vip = Permissions.Group("vip");                                  // null when there is no such group
+bool? own = Permissions.PlayerNode(steamId, "mymod.fly");            // null: no rule of the player's own
+```

@@ -426,3 +426,9 @@ The managed image-object counterpart needs Kiln.Ui integration and is follow-up;
 Host evidence: `appearance_test`, `world_label.picture_distance_and_graphical_bar`, `wire.appearance_schema_3`,
 `link.appearance_schema_3_snapshot_delta_and_old_peer`, and EMF's `markers_test` and `glue_test` image-cache checks.
 No client rendering or joined-player test has run in this lane.
+
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `Markers.Send`, `Markers.Unsend`, `Markers.SuppressSent` and `Markers.ClearSent` → the `Markers.Changed` event (each change, with its recipient). There is no read of a sent marker by its player and id yet (nor of a local one, `Markers.Set`); the Gate's `PlayerMarkers.Sent` only counts the sends a player got.

@@ -3,7 +3,7 @@
   "kind": "kiln.catalog",
   "generator": "kiln-manage 0.2.0-dev catalog (synthetic fixture)",
   "generated": "2026-11-04T12:00:00Z",
-  "recipe": 3,
+  "recipe": 7,
   "game": {
     "side": "client",
     "dir": "/invented/Enshrouded",

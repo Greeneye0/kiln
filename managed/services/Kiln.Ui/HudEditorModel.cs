@@ -207,8 +207,8 @@ internal static class HudList
         return keys;
     }
 
-    /// <summary>The entry is a game part laid out inside another (buffs inside the vitals, the shroud inside the compass): the
-    /// editor says moving the outer part moves it too.</summary>
+    /// <summary>The entry is a game part laid out inside another (buffs inside the vitals, the shroud inside the compass, the
+    /// oxygen meter inside the hotbar): the editor says moving the outer part moves it too.</summary>
     public static bool IsInner(HudEntry e) => e.Part is { } p && GameHudPartsPlan.ParentOf(p) != null;
 }
 

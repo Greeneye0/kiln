@@ -321,13 +321,24 @@ One slot after `drop_target`, a size-guarded tail: `popups` at byte 1080; the ta
   UI units, the space of `KilnUiVisibleSlot.outer_ui`: map them with `kiln.ui.inventory`'s mapping like a slot. `flags`:
   `KILN_UI_POPUP_PANEL` (a panel was drawn), `KILN_UI_POPUP_UNKNOWN` (a panel without a readable rectangle: its first
   frame, or more than `KILN_UI_POPUPS_MAX` 4 panels; treat everything as covered), `KILN_UI_POPUP_ERROR` (the error
-  popup, modal over the whole canvas; feature `ui.error_popup`). `frame` is the UI frame (`KilnUiScreen.frame`).
+  popup, modal over the whole canvas; feature `ui.error_popup`), `KILN_UI_POPUP_TOOLTIP` (since 0.2.0-dev.33.23, GitHub
+  issue 360: the game's floating item tooltip was drawn, feature `ui.item_viewer_popup`; its rectangle is among
+  `rect[]` when Kiln could read it, not on its first frame; not a panel, so a caller that asks "is a menu open" masks it
+  out). `frame` is the UI frame (`KilnUiScreen.frame`).
   Any thread. `KILN_ERR_UNAVAILABLE` with `available` 0: feature `ui.popups` off (a pattern or constant that does not
   resolve on this build, the hook refused): nothing is known about popups. `INVALID_ARGUMENT`: NULL or too small.
 - How: a raw link on the game's popup-panel builder (`ui/PopupWindowBegin`) reads, after the builder returns, its panel
   node's laid-out rectangle (`frame + ui/popup.panel`, then `node + ui/node.rect`), the previous frame's layout. No
   game function is called and nothing is written. Kiln.Ui leaves out the `Ui.Inventory` marks of the slots under a panel
   ([ui.md](../ui.md#the-games-inventory-slots-020-dev30)).
+- The item tooltip (`ui.item_viewer_popup`, on only with `ui.popups`): a checked read-only mid-function tap on the
+  tooltip builder's call that places its panel (`ui/ItemViewerPlace` in `ui/ItemViewerWindow`, gameFunctions
+  `ui.itemViewerWindow#place`) reads the panel's node (rcx) and this frame's position (rdx: `{x, y}` in UI units); the
+  size is the node's laid-out rectangle (`node + ui/node.rect`) of the previous frame (none on the tooltip's first frame:
+  the flag without a rectangle). The tap sits after the builder's own return for a slot without an item, so it runs
+  only while a tooltip shows. Where the feature resolved but the tap is not resolved, is refused at start or is switched
+  off after a fault, kiln.ui reports the row `ui.item_viewer_popup` unavailable (`faulted`, kiln.caps) and kiln.log says
+  why; the panels are read as before. docs/re/game-ui.md "The item tooltip over the inventory".
 
 ## A window's state for docking (0.2.0-dev.31.16, mod API 0.2.23, GitHub issue 149)
 
@@ -419,7 +430,8 @@ mod rows are shown; without `ui.ammo.context` the lists are not observed, so `co
 before reading its local copy. A missing or changed layout is unreadable, never proof that an item is absent;
 synthetic picks are refused and `kiln.log` names the missing layout. No API changes.
 
-`kiln.ui.ammo` is a **new v1 table** (`native/core/abi/services/kiln_ui_ammo.h`, 32 bytes), served by kiln-tools on its
+`kiln.ui.ammo` is a **new v1 table** (`native/core/abi/services/kiln_ui_ammo.h`, 32 bytes; **v2**, 40 bytes, adds `list`
+since 0.2.0-dev.33.23: check `header.version >= 2` and `header.size >= 40` before calling it), served by kiln-tools on its
 existing checked list-builder chain, client only. Managed: `Ui.AmmoList` (Kiln.Ui), page
 [../ui.md](../ui.md#the-huds-ammunition-and-spell-lists-020-dev306). Capabilities `ui.ammo.list` and `ui.ammo.pick`
 ([caps.md](caps.md)). The game's hooks read only owned immutable snapshots; nothing calls into a mod from a hook.
@@ -437,8 +449,9 @@ confirmation. The provider still owns spell counts and item swaps: publish the u
 | `publish(owner, KilnUiAmmoPublish*)` | client main / UI | Copies up to 64 `KilnUiAmmoRow` rows (`item`, shown `count`, `flags` 0, `row`: the publisher's key, echoed in picks) for one kind (`KUA_KIND_ARROW` 1, `KUA_KIND_SPELL` 2) with `KUA_MODE_APPEND` 1 or `KUA_MODE_REPLACE` 2; `KUA_MODE_GAME` 0 clears. `serial` and `session` must be the context's. `KILN_ERR_INVALID_ARGUMENT`: a malformed, duplicate or unknown item (not of that kind in the client's catalog), more than 64 rows, a stale serial or session; `KUA_ERR_BUSY` (200): another owner holds the kind; `KILN_ERR_NOT_FOUND`: no context yet; `KILN_ERR_UNAVAILABLE`: the row is off. A `REPLACE` snapshot is also drawn over the game's newer builds of its list in the same client session, generation, local player and held item, as if made for them, until the owner publishes or clears that kind again, retires, or the world stops, at most 1 s from the first such build; then the game's own rows show until the next publication, and `kiln.log` says so once at info level (`ui.ammo: the spell list shows the game's own rows: ...`). `APPEND` snapshots apply to their own serial only (since 0.2.0-dev.31.21, GitHub issue 151). |
 | `context(owner, kind, KilnUiAmmoContext*)` | any | An owned copy of what the list is built for: `session`, `local_player`, `held_item`, the game's own rows (`game_count`, `game_rows[64]`) and `game_serial`, which changes with the held item, the game's rows, sources or counts, the actor or the session. `reason` is a diagnostic: `KUA_REASON_NO_SESSION` 1, `NO_CONTEXT` 2 and `STALE` 4 come with `KILN_ERR_NOT_FOUND` and `ok` 0 (also before the game first built a list); `CATALOG` 6 (the client's item catalog not read yet) with `KILN_OK` and `ok` 0; `LIMIT` 3 with `ok` 1: a usable context of which only the game's first 64 rows fit; `FAULT` 5. The game's rows are the last observed ones, not proof that a stack still exists at a pick (the pick checks the backpack again). |
 | `take_picks(owner, KilnUiAmmoPick*, capacity, written*)` | client main / UI | Drains the owner's queue (at most 64 a call; the oldest is dropped on overflow) of selections of the owner's rows that the game did not list itself (in either mode) and whose item has no stack in the backpack: `kind`, `item`, `count`, `row`, `session`, `step`. Since 0.2.0-dev.31.10 (GitHub issue 145) also a row the game listed with stock whose stack the backpack held when the rows were bound and no longer holds at the pick, and, while the game's new rows show before the owner publishes for them (`APPEND`, or `REPLACE` past its 1 s), a provided item's count-0 game row whose item has no stack; a `REPLACE` snapshot drawn over a newer build is bound to that build's rows, so its picks are decided as for any bound row. Kiln keeps the game's equip request for those rows from running and moves no item; since 0.2.0-dev.31.12 (GitHub issue 140) a pick the player made (the game's cycle or direct selection, not its automatic selection) of the list the HUD shows also shows that list again for its usual time, as the host's answer to a game row's pick does; a pick of a provided row that goes to the game is logged at debug level (`ui.ammo: a pick of ... went to the game: ...`, at most 8 lines a second). The caller drops an earlier session's picks. |
+| `list(stock, KilnUiAmmoList*)` (v2, since 0.2.0-dev.33.23) | any | An owned copy of one list as the last full build of the HUD's first selector state left it: the state the game's selection input reads row `i` of for place `i` (`GameInputPlayer.SelectAmmo(i)`), after Kiln's composed rows and the tools' filter. No owner. `stock`: `KUA_STOCK_ARROW` 0, `SPELL` 1, `TERRAIN` 2, `BLUEPRINT` 3, `ROOF` 4, `OVERGROWTH` 5, `BAIT` 6 (the game's stock types), or `KUA_STOCK_ACTIVE` (`0xffffffff`) for the item in hand's (`stock` comes back `KUA_STOCK_NONE` 7 when it takes none). `out->size`: `sizeof(KilnUiAmmoList)` (2112) for up to `KUA_LIST_CAPACITY` 128 rows {`item`, `count`}, or `KUA_LIST_HEAD_SIZE` 64 for the head alone, a cheap poll of `revision`. The head: `stock`, `active`, `count` (rows written), `total` (the game's), `selected` and `valid`, `session`, `generation`, `local_player`, `held_item`, `revision` (changes whenever any list, the item in hand or the session changes; 0 none read) and `step`. `KILN_ERR_INVALID_ARGUMENT`: no `out`, a smaller size, an unknown stock; `KILN_ERR_UNAVAILABLE`: `ui.ammo.list` off (a server, an unqualified build, a faulted adapter); `KILN_ERR_NOT_FOUND`: no build of this client session, world and player yet, or that list's rows could not be read at the last build. Managed: `GameInput.Ammo` (Kiln.Ui, [client game input](client-game-input.md)). |
 
-Kiln.Ui calls all three under one owner of its own: it composes every mod's providers into one snapshot per kind, builds it
+Kiln.Ui calls the first three under one owner of its own: it composes every mod's providers into one snapshot per kind, builds it
 again when `game_serial` or the session changes, and drains the picks at the start of each UI frame (`kiln.ui`'s
 `subscribe_ui_tick`), before it publishes again: a pick carries no publication of its own, so its `row` key (the row's
 index in the publication) is read against the publication that was up when it was queued, and a key that does not name

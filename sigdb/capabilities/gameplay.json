@@ -379,7 +379,7 @@
       "evidence": [
         "native/services/gameplay/demand_hooks.cpp:36-47",
         "native/services/gameplay/hooks.cpp:528-569",
-        "managed/services/Kiln.Gameplay/Gameplay.cs:691"
+        "managed/services/Kiln.Gameplay/Gameplay.cs:692"
       ],
       "confidence": "checked",
       "note": "Session row of the craft hook group: an observe detour (see gameplay.craft for the kiln-items station context it sets)."
@@ -560,7 +560,7 @@
         "native/services/gameplay/demand_hooks.cpp:36-47",
         "native/services/gameplay/entities.cpp:238-240",
         "native/services/gameplay/entities.cpp:286-292",
-        "managed/services/Kiln.Gameplay/Gameplay.cs:503"
+        "managed/services/Kiln.Gameplay/Gameplay.cs:504"
       ],
       "confidence": "checked",
       "note": "Session row of the entity hook group."

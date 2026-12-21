@@ -68,15 +68,17 @@
 #endif
 
 #include "fall_math.h"
+#include "flight_math.h"
 #include "glide_math.h"
 #include "glide_steer_math.h"
 #include "material_scaling.h"
 #include "tool_tuning.h"
 
-static_assert(sizeof(KilnRulesPlayer) == 92 && offsetof(KilnRulesPlayer, player_compass_distance) == 56 &&
+static_assert(sizeof(KilnRulesPlayer) == 100 && offsetof(KilnRulesPlayer, player_compass_distance) == 56 &&
               offsetof(KilnRulesPlayer, player_nameplate_distance) == 60 && offsetof(KilnRulesPlayer, player_near_distance) == 64 &&
               offsetof(KilnRulesPlayer, fall_speed) == 68 && offsetof(KilnRulesPlayer, active_altar_placement) == 72 &&
-              offsetof(KilnRulesPlayer, dig_radius) == 76 && offsetof(KilnRulesPlayer, decay_radius) == 88);
+              offsetof(KilnRulesPlayer, dig_radius) == 76 && offsetof(KilnRulesPlayer, decay_radius) == 88 &&
+              offsetof(KilnRulesPlayer, flight_vertical_speed) == 92 && offsetof(KilnRulesPlayer, flight_vertical_sprint) == 96);
 static_assert(sizeof(KilnRulesStatus) == 280 && offsetof(KilnRulesStatus, detail) == 64 &&
               offsetof(KilnRulesStatus, zone_forced) == 224 && offsetof(KilnRulesStatus, tools_scaled) == 256);
 static_assert(sizeof(KilnRulesLanding) == 32 && offsetof(KilnRulesLanding, fall_speed) == 28);  // since 0.2.0-dev.32.17
@@ -103,7 +105,7 @@ void logf(int level, const char* fmt, ...) {
 // ============================================================================================= rules ===========
 
 constexpr KilnRulesPlayer kDefault{sizeof(KilnRulesPlayer), 0, 1.0f, 1.0f, 1.0f, 0, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                                   0.0f, 0.0f, 0.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f};
+                                   0.0f, 0.0f, 0.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, flight_math::kClimb, flight_math::kFast};
 
 // Copy a whole rule set under the lock, then release it before touching game memory. A tick-thread update must not
 // publish a new boost flag alongside the previous speed/sink values to a prediction or program thread.
@@ -193,7 +195,8 @@ bool is_default(const KilnRulesPlayer& r) {
            r.glide_sink == 1.0f && (r.player_compass_distance == 0.0f || r.player_compass_distance == 200.0f) &&
            (r.player_nameplate_distance == 0.0f || r.player_nameplate_distance == 70.0f) &&
            (r.player_near_distance == 0.0f || r.player_near_distance == 50.0f) && r.fall_speed == 1.0f &&
-           r.active_altar_placement == 0 && !kiln_tool_tuning::any_radius(r);
+           r.active_altar_placement == 0 && !kiln_tool_tuning::any_radius(r) && r.flight_vertical_speed == flight_math::kClimb &&
+           r.flight_vertical_sprint == flight_math::kFast;
 }
 
 // A caller's struct, any accepted size, as the current one (the fields an older caller does not know keep defaults).
@@ -212,6 +215,8 @@ bool read_in(const KilnRulesPlayer* r, KilnRulesPlayer* out) {
     if (r->size < offsetof(KilnRulesPlayer, rake_radius) + sizeof(float)) out->rake_radius = 1.0f;
     if (r->size < offsetof(KilnRulesPlayer, overgrowth_radius) + sizeof(float)) out->overgrowth_radius = 1.0f;
     if (r->size < offsetof(KilnRulesPlayer, decay_radius) + sizeof(float)) out->decay_radius = 1.0f;
+    if (r->size < offsetof(KilnRulesPlayer, flight_vertical_speed) + sizeof(float)) out->flight_vertical_speed = flight_math::kClimb;
+    if (r->size < offsetof(KilnRulesPlayer, flight_vertical_sprint) + sizeof(float)) out->flight_vertical_sprint = flight_math::kFast;
     // Normalize before set_rules decides whether a non-player entity needs one of its limited extra slots.
     out->active_altar_placement &= KILN_RULES_ALTAR_PLACEMENT_MASK;
     out->size = sizeof *out;
@@ -246,6 +251,8 @@ void store(Slot& s, const KilnRulesPlayer* r) {
     d.rake_radius = kiln_tool_tuning::clean(d.rake_radius);
     d.overgrowth_radius = kiln_tool_tuning::clean(d.overgrowth_radius);
     d.decay_radius = kiln_tool_tuning::clean(d.decay_radius);
+    d.flight_vertical_speed = flight_math::vertical(d.flight_vertical_speed, flight_math::kClimb);
+    d.flight_vertical_sprint = flight_math::vertical(d.flight_vertical_sprint, flight_math::kFast);
     g_flags_seen.fetch_or(d.flags, std::memory_order_relaxed);
     bool need_sync = false;
     bool local_vr_changed = false;

@@ -21,7 +21,9 @@
 // ui-game-hud-parts.json: features ui.game_hud_parts and ui.game_hud_scale; after EMF's HUD editor, MIT). kiln.hooks taps on
 // the game's UI scope open and close, through the Gate's function table (gf::ui):
 //   ui.uiScopeOpen  AFTER           the scope is filled in: one lookup of the game's name hash; a HUD part's scope and node are
-//                                   tracked on this thread, a transform pushed for a scaled part (ui/UiPushTransform)
+//                                   tracked on this thread, a transform pushed for a scaled part (ui/UiPushTransform); a
+//                                   part the game's menu screens draw too (the hotbar) only inside its play-HUD home
+//                                   (parts::kHomes), so the inventory's and a chest's copies keep the game's layout
 //   ui.uiScopeClose BEFORE          the part's laid-out rectangle is read, and its edit added to the node's position (the game
 //                                   takes the position at the close)
 //   ui.uiScopeClose AFTER           the transform pushed at the open is popped (ui/UiPopTransform; a stack that does not

@@ -420,10 +420,19 @@ test("a mod preset: its game Base's body and starter clothes with its own parts;
   expect(gone.fallbacks).toEqual([{ what: "preset", why: "unknown", detail: "7f00dddd" }]);
 });
 
-test("the body size: the root's scale is (width, height, width); a width left out follows the height", () => {
+test("the preview draws one scale from height and retains the saved width", () => {
   const look = lookOf(1);
   expect(P.resolveModel({ look, shape: { height: 1.2 } }, index, mods).scale).toEqual([1.2, 1.2, 1.2]);
-  expect(P.resolveModel({ look, shape: { height: 1.1, width: 0.9 } }, index, mods).scale).toEqual([0.9, 1.1, 0.9]);
+  const shape = { height: 0.8, width: 1.048 };
+  const model = P.resolveModel({ look, shape }, index, mods);
+  expect(model.shape).toEqual(shape);
+  expect(model.scale).toEqual([0.8, 0.8, 0.8]);
+  for (const height of [1e-30, 1e30]) {
+    const extreme = P.resolveModel({ look, shape: { height, width: 1.048 } }, index, mods);
+    expect(extreme.shape.height).toBe(height);
+    expect(extreme.scale).toEqual([1, 1, 1]);
+  }
+  expect(P.resolveModel({ look, shape: { width: 1.15 } }, index, mods).scale).toEqual([1, 1, 1]);
   expect(P.resolveModel({ look, shape: { height: -1, width: Number.NaN } }, index, mods).scale).toEqual([1, 1, 1]);
   expect(P.resolveModel({ look: { ...look, newProportions: false } }, index, mods).newProportions).toBe(false);
 });

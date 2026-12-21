@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "kiln.ui's popup panels (feature ui.popups, GitHub issue 117; client 26430625, enshrouded.exe 5d9ef2f1, static analysis only, nothing of it run). Evidence: docs/re/game-ui.md \"Popup panels over the inventory\". PopupWindowBegin(frame*, u8* closed, params*, name*) returns frame: the game's builder of its popup panels (\"ContextMenuWindow\", the item menu an RMB on an inventory slot opens with Equip / Salvage / Delete, reached through 0xb7bab0 from the backpack 0xb507e0 and the chest window 0xb9d0f0; also drop-downs, the map's and the settings' context menus, \"mainMenuSubmenu\"). It opens a window at the params' layer (params+0x174) over the canvas and the panel as a child frame at frame+popup.subframe, whose layout node is at frame+popup.panel (= subframe + 8). UiNodeRect(node) is lea rax,[node+node.rect]: the node's laid-out rect {x, y, w, h} in UI units, the same space as ItemSlot's result rect (ItemSlot copies it from its slot node at 0xc05302). Read right after the builder returns, the panel's rect is the previous UI frame's layout (the builder itself clamps the panel by it).",
+  "comment": "kiln.ui's popup panels (feature ui.popups, GitHub issue 117; client 26430625, enshrouded.exe 5d9ef2f1, static analysis only, nothing of it run). Evidence: docs/re/game-ui.md \"Popup panels over the inventory\". PopupWindowBegin(frame*, u8* closed, params*, name*) returns frame: the game's builder of its popup panels (\"ContextMenuWindow\", the item menu an RMB on an inventory slot opens with Equip / Salvage / Delete, reached through 0xb7bab0 from the backpack 0xb507e0 and the chest window 0xb9d0f0; also drop-downs, the map's and the settings' context menus, \"mainMenuSubmenu\"). It opens a window at the params' layer (params+0x174) over the canvas and the panel as a child frame at frame+popup.subframe, whose layout node is at frame+popup.panel (= subframe + 8). UiNodeRect(node) is lea rax,[node+node.rect]: the node's laid-out rect {x, y, w, h} in UI units, the same space as ItemSlot's result rect (ItemSlot copies it from its slot node at 0xc05302). Read right after the builder returns, the panel's rect is the previous UI frame's layout (the builder itself clamps the panel by it). Since 0.2.0-dev.33.23 (GitHub issue 360) also the game's floating item tooltip, ItemViewerWindow (feature ui.item_viewer_popup, on only with ui.popups): its panel is placed by UiNodeSetOffset at ui/ItemViewerPlace, where Kiln reads the position and the panel node's size.",
   "symbols": {
     "ui/PopupWindowBegin": {
       "find": [
@@ -42,6 +42,27 @@
           "pattern": "48 8D 81 {ui/node.rect:d32} C3"
         }
       ]
+    },
+    "ui/ItemViewerWindow": {
+      "comment": "GitHub issue 360: the game's floating item tooltip, ItemViewerWindow(view*, anchor rect*): returns at once when the view holds no item ([rcx+8] == 0), else opens the window \"itemViewerWindow\" (UiLayerBegin, layer 0xe), the root frame \"itemViewerWindowRoot\" and the panel frame \"itemViewerContainer\" (its layout node the frame's second word), places the panel beside the anchor (the hovered or focused slot's node rect: the chest window's UI state +0xb58 / +0xb68), clamped by the root's rect, and draws the item's details in it (ItemDetail's wrapper). Called by the chest-style transfer window (ChestWindow) and the Character equipment screen; not built through PopupWindowBegin, so ui.popups never saw it. Client 26430625 0xc140a0, 27410447 0xc204c0; the same code on all seven client builds (26404966..27410447).",
+      "find": [
+        {
+          "pattern": "4C 8B DC 49 89 5B 10 57 48 81 EC 00 01 00 00 83 79 08 00 48 8B DA 48 8B F9 0F 84 ?? ?? 00 00 49 89 73 08 48 8D 05 ?? ?? ?? ?? 41 0F 29 73 E8 48 8D 54 24 30 41 0F 29 7B D8 49 8D 4B 90 45 0F 29 43 C8 33 F6 45 0F 29 4B B8 41 B9 0E 00 00 00 89 74 24 28 41 B0 01 45 0F 29 53 A8 48 89 44 24 30 48 C7 44 24 38 10 00 00 00 C7 44 24 20 FF FF FF FF E8"
+        }
+      ]
+    },
+    "ui/ItemViewerPlace": {
+      "comment": "GitHub issue 360: ItemViewerWindow's call that sets the panel's position, UiNodeSetOffset(node rcx, {x, y} rdx) (mov [rcx+0x70], rdx; ret on all seven builds): rcx is the \"itemViewerContainer\" frame's layout node (rsp+0x50, the node whose rect the function read for its clamp), rdx the two floats x, y in UI units, the space of the anchor slot's node rect (x = anchor.x + anchor.width, or left of the slot when the panel would leave the root; y clamped into the root). The tap reads both before the call; the panel's size is its node's rect (ui/node.rect) of the previous UI frame's layout (zero on its first frame). Client 26430625 0xc142fc, 27410447 0xc2071c (function + 0x25c on all seven).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ItemViewerWindow",
+            "size": 768
+          },
+          "pattern": "F3 0F 10 43 08 F3 0F 58 03 F3 0F 10 4B 04 48 8B 4C 24 ?? F3 0F 58 CF F3 41 0F 58 C1 F3 0F 58 CE 0F 14 C1 66 48 0F 7E C2 E8 ?? ?? ?? ?? 33 D2 48 8B CF E8",
+          "offset": 40
+        }
+      ]
     }
   },
   "constants": {
@@ -65,6 +86,20 @@
       "constants": [
         "ui/popup.subframe",
         "ui/popup.panel",
+        "ui/node.rect"
+      ]
+    },
+    "ui.item_viewer_popup": {
+      "requires": [
+        "ui.popups"
+      ],
+      "symbols": [
+        "ui/GameUiFrame",
+        "ui/ItemViewerWindow",
+        "ui/ItemViewerPlace",
+        "ui/UiNodeRect"
+      ],
+      "constants": [
         "ui/node.rect"
       ]
     }

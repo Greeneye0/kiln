@@ -162,6 +162,16 @@ pub fn needed<'a>(mods: &[&KilnManifest], absent: &'a [PartMod]) -> Vec<&'a Part
     out
 }
 
+/// The pack check has no installed game or runtime zip. Read the same manifest and component
+/// that tools/package/stage.sh puts in this build's bundle. Only admin installs a default Kiln mod.
+#[cfg(feature = "zip")]
+pub(crate) fn bundled_admin() -> Result<(PartMod, crate::bundle::RuntimeComponent)> {
+    let manifest = crate::manifest::parse_kiln(include_str!("../../../mods/Kiln.Admin/kiln.mod.json"))?;
+    let component = serde_json::from_str(include_str!("../../../tools/package/admin.json"))?;
+    let part = PartMod { part: "admin".into(), folder: format!("kiln/mods/{}", manifest.id), manifest };
+    Ok((part, component))
+}
+
 /// The parts of `needed`, each once, sorted.
 pub fn parts_of(needed: &[&PartMod]) -> Vec<String> {
     let mut parts: Vec<String> = needed.iter().map(|p| p.part.clone()).collect();
@@ -204,4 +214,20 @@ pub fn refuse_foreign_folders(game: &Path, bundle: &Path, manifest: &RuntimeMani
         }
     }
     Ok(())
+}
+
+#[cfg(all(test, feature = "zip"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundled_admin_is_a_server_default_and_optional_for_hosts() {
+        let (admin, component) = bundled_admin().unwrap();
+        assert_eq!(admin.manifest.id, "kiln-admin");
+        assert_eq!(admin.manifest.side, crate::manifest::Side::Server);
+        assert_eq!(admin.folder, "kiln/mods/kiln-admin");
+        assert!(component.is_default_for(RunSide::Server));
+        assert!(!component.is_default_for(RunSide::Client));
+        assert!(component.is_for(RunSide::Client));
+    }
 }

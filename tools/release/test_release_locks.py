@@ -184,11 +184,15 @@ class ReleaseShUsesThem(unittest.TestCase):
         self.assertLess(self.at('release_lock "$work"'), self.at('release_lock "$glibc"'))
         self.assertLess(self.at('release_lock "$glibc"'), self.at('rm -rf "$out"'))
         self.assertLess(self.at('rm -rf "$out"'), self.at('mkdir -p "$out" "$work"'))
+        # the check of ShroudForge's source too, and after the locks: a worktree without it still hears of the other run
+        check = self.at('"$lib/sf-source.sh" --check')
+        self.assertLess(self.at('release_lock "$glibc"'), check)
+        self.assertLess(check, self.at('rm -rf "$out"'))
 
     def test_the_reset_follows_the_source_tarballs_and_precedes_the_builds(self):
         reset = self.at('fresh_mtimes "$src"')
         self.assertLess(self.at('-czf "$work/source/kiln-$version-src.tar.gz" src'), reset)
-        self.assertLess(self.at('"$lib/sf-source.sh"'), reset)
+        self.assertLess(self.at('"$lib/sf-source.sh" "$repo/third_party/shroudforge" "$sfpin" "$sf_tar"'), reset)
         self.assertLess(self.at('KILN_RELEASE_OVERLAY"/. "$src"/'), reset)
         self.assertLess(reset, self.at("# ---------------------------------------------------------------- 2. environment"))
 

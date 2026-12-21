@@ -17,9 +17,15 @@ static void test_book_fall_holds() {
     assert(book.arm(handle, first, &record, 10));
     assert(book.matches(16, 4, 101, &record, 10));
     assert(book.current(handle, first, 10) && !book.current(handle, first, 11));
-    const kw::rider_identity::LabRider bot{42, 79, 4, 3, 1, 2};
-    assert(!book.bind(handle, {}) && book.bind(handle, bot) && !book.bind(handle, bot));
-    assert(book.find(handle)->bot == bot);
+    using kw::rider_identity::RiderSource;
+    const kw::rider_identity::AdmittedRider bot{42, 79, 4, 3, 1, 2, RiderSource::lab};
+    // Only a complete binding binds: no source, a lab bot without its ID or machine, a player carrying bot fields.
+    assert(!book.bind(handle, {}) && !book.bind(handle, {42, 79, 4, 3, 1, 2}));
+    assert(!book.bind(handle, {0, 79, 4, 3, 1, 2, RiderSource::lab}) && !book.bind(handle, {42, 79, 0, 3, 1, 2, RiderSource::lab}));
+    assert(!book.bind(handle, {42, 79, 4, 3, 0, 0, RiderSource::player}) && !book.bind(handle, {0, 0, 4, 3, 0, 0, RiderSource::player}));
+    assert(book.bind(handle, bot) && !book.bind(handle, bot));
+    assert(!book.bind(handle, {0, 79, 4, 3, 0, 0, RiderSource::player}));  // bound once, never rebound to another source
+    assert(book.find(handle)->rider == bot);
     assert(!book.current(handle, same_slot, 10) && !book.current(handle, another, 10));
     assert(!book.current(handle, {4, 16, 0, 102}, 10) && !book.current(handle, {4, 16, 8, 101}, 10));
     assert(!book.current(handle, {5, 16, 0, 101}, 10));
@@ -34,7 +40,9 @@ static void test_book_fall_holds() {
     assert(!book.release(handle) && !book.current(handle, first, 10));
     const auto second = book.begin(same_slot);
     assert(second && second != handle && !book.arm(handle, first, &record, 11));
-    assert(!book.find(second)->bot.id && !book.bind(handle, bot));
+    assert(!book.find(second)->rider.bound() && !book.bind(handle, bot));
+    // A player's hold binds the same way (the local machine of a hosted world may be machine 0).
+    assert(book.bind(second, {0, 79, 0, 3, 0, 0, RiderSource::player}) && book.find(second)->rider.source == RiderSource::player);
     assert(book.arm(second, same_slot, &record, 11));
     assert(book.matches(16, 4, 102, &record, 11));
     assert(book.current(second, same_slot, 11) && !book.current(handle, same_slot, 11));
@@ -48,7 +56,7 @@ static void test_book_fall_holds() {
 }
 
 #include "../rider_fall_internal.h"
-#include "../attachment_lab_rider.h"
+#include "../attachment_rider.h"
 #include "../world_internal.h"
 #include "../wraps.h"
 #include "../../core/src/entity_stamp.h"
@@ -156,6 +164,7 @@ bool fake_combat_arm_ok = true;
 bool fake_combat_saw_armed = false;
 uint32_t fake_combat_arm_calls = 0;
 uint64_t fake_world_session = 7;
+uint32_t fake_peer = 42;  // the machine the live input session reports for every slot
 
 struct FakePlayerSlot {
     bool in_game = false;
@@ -243,7 +252,7 @@ const KilnPlayerStateApi state_api = [] {
     t.header = {offsetof(KilnPlayerStateApi, read_input), KILN_PLAYERSTATE_VERSION};
     t.input_session = [](KilnEntity e, KilnPlayerInputSession* session) -> KilnResult {
         assert(fake_on_tick);
-        *session = {fake_world_session, 5, e, fake_slots[e].handle, 42, 0};
+        *session = {fake_world_session, 5, e, fake_slots[e].handle, fake_peer, 0};
         return KILN_OK;
     };
     return t;
@@ -465,9 +474,9 @@ static void test_service_lifecycle_handshake_and_no_global_target_bonus() {
     ++tick.step;
     kw::rider_fall::pre(&tick);
     assert(svc_fall->valid(h_new_world) && fake_slots[16].velocity.y == 0);
-    const kw::rider_identity::LabRider bot{bot_id, 0x10f, 42, 5, 1, 2};
-    assert(kw::rider_fall::bind_lab_rider(h_new_world, bot));
-    assert(!kw::rider_fall::bind_lab_rider(h_new_world, bot));
+    const kw::rider_identity::AdmittedRider bot{bot_id, 0x10f, 42, 5, 1, 2, kw::rider_identity::RiderSource::lab};
+    assert(kw::rider_fall::bind_rider(h_new_world, bot));
+    assert(!kw::rider_fall::bind_rider(h_new_world, bot));
     fake_on_tick = false;
     assert(svc_fall->suppress(16, 0x50000, &fake_slots[16].fall.percentage, tick.step));
     ++bot_id;
@@ -493,9 +502,84 @@ static void test_service_lifecycle_handshake_and_no_global_target_bonus() {
     std::puts("PASS rider fall lifecycle, lazy tap handshake rollback, release -> normal fall, and zero hidden target bonus");
 }
 
+// A real player's hold (the player source): bound to the game's own record (connection, machine, join step). The fall
+// state is reset each Pre and fall damage suppressed on the worker only while the exact player is still that record; a
+// machine swap, a reconnect into the same slot or a roster outage withdraws it at once, as for a replaced lab bot.
+static void test_player_rider_fall_hold() {
+    using kw::rider_identity::AdmittedRider;
+    using kw::rider_identity::RiderSource;
+    ++fake_world_session;
+    kw::g_world.store(0x60000);
+    reset_slot(17, 4, 0x250, 5);  // slot 16: 0x250 & 63 == 16
+    const uint64_t s17 = kiln::entitystamp::player(0x250, 5);
+    KilnTickInfo tick{};
+    tick.size = sizeof tick;
+    tick.world_kind = KILN_WORLD_SERVER;
+    tick.step = 500;
+    kw::rider_fall::pre(&tick);
+    KilnHandle h = 0;
+    assert(svc_fall->begin(fake_world_session, 17, 4, s17, &h) == KILN_OK && h && svc_fall->valid(h));
+    const AdmittedRider player{0, 0x250, 42, 5, 0, 0, RiderSource::player};
+    auto other = player;
+    other.peer = 43;
+    assert(!kw::rider_fall::bind_rider(h, other));          // another machine
+    other = player;
+    other.joined = 6;
+    assert(!kw::rider_fall::bind_rider(h, other));          // another join
+    other = player;
+    other.connection = 0x290;
+    assert(!kw::rider_fall::bind_rider(h, other));          // another connection
+    other = player;
+    other.source = RiderSource::lab;
+    assert(!kw::rider_fall::bind_rider(h, other));          // the player is not a lab bot
+    fake_on_tick = false;
+    assert(!kw::rider_fall::bind_rider(h, player));         // tick thread only
+    fake_on_tick = true;
+    assert(kw::rider_fall::bind_rider(h, player) && !kw::rider_fall::bind_rider(h, player));
+    // Worker: the bound handles and the roster snapshot. Tick: the live input session as well.
+    fake_on_tick = false;
+    assert(svc_fall->suppress(17, 0x60000, &fake_slots[17].fall.percentage, tick.step));
+    fake_on_tick = true;
+    ++tick.step;
+    fake_slots[17].velocity.y = -12;
+    kw::rider_fall::pre(&tick);
+    assert(svc_fall->valid(h) && fake_slots[17].velocity.y == 0 && fake_slots[17].fall.was_falling == 0);
+    // The slot's machine changes under the same record and stamp: the tick refuses at once and Pre stops resetting.
+    fake_peer = 43;
+    assert(!svc_fall->valid(h));
+    fake_slots[17].velocity.y = -12;
+    ++tick.step;
+    kw::rider_fall::pre(&tick);
+    assert(fake_slots[17].velocity.y == -12 && !kw::rider_fall::current(h, {17, 4, fake_world_session, s17}, tick.step));
+    fake_peer = 42;
+    ++tick.step;
+    kw::rider_fall::pre(&tick);
+    assert(svc_fall->valid(h) && fake_slots[17].velocity.y == 0);
+    // A roster outage is not a disconnect: the hold stays but authorizes nothing (no suppression on the worker).
+    fake_roster_error = true;
+    fake_on_tick = false;
+    assert(!svc_fall->suppress(17, 0x60000, &fake_slots[17].fall.percentage, tick.step));
+    fake_on_tick = true;
+    assert(!svc_fall->valid(h));
+    fake_roster_error = false;
+    assert(svc_fall->valid(h));
+    // A reconnect into the same slot (a new connection generation): the old hold never protects the new session.
+    fake_slots[17].handle = 0x290;
+    fake_on_tick = false;
+    assert(!svc_fall->suppress(17, 0x60000, &fake_slots[17].fall.percentage, tick.step));
+    fake_on_tick = true;
+    assert(!svc_fall->valid(h));
+    ++tick.step;
+    kw::rider_fall::pre(&tick);
+    assert(!svc_fall->valid(h) && !svc_fall->armed());  // released by the Pre that saw the player gone
+    kw::rider_fall::stopping();
+    std::puts("PASS player rider fall hold: bound to connection, machine and join; machine swap, outage, reconnect withdraw it");
+}
+
 int main(int argc, char**) {
     process_side = argc > 1 ? KILN_SIDE_CLIENT : KILN_SIDE_SERVER;
     test_book_fall_holds();
     test_service_lifecycle_handshake_and_no_global_target_bonus();
+    test_player_rider_fall_hold();
     return 0;
 }

@@ -410,6 +410,7 @@ KilnResult KILN_CALL api_register_service_services(KilnOwner owner, KilnStr name
 // kiln-world receives creature visual requests from Kiln.Blocks (native/services/world/creature_visual.h).
 // The host passes the calling mod's owner to that table, which checks it again in the server program.
 // kiln-creature-control hands Kiln.Taming the held refunds the world's load brought (kiln.internal.pets.state, 1.0).
+// kiln-visuals receives Kiln.Visuals' body physics and camera factors (kiln.internal.body_physics).
 // Every other internal name stays unresolved.
 constexpr std::string_view kRegistryHostService = "kiln.internal.registry";
 constexpr std::string_view kRegistryNumbersService = "kiln.internal.registry.numbers";
@@ -441,6 +442,10 @@ constexpr std::string_view kPlayerHoldsLinkService = "kiln.internal.player_actio
 // kiln-creature-control's petState binder hands Kiln.Taming the held refunds its world's load brought (1.0, R2-4 F3;
 // services/creature_control/kiln_pets_state_internal.h).
 constexpr std::string_view kPetsStateHostService = "kiln.internal.pets.state";
+// kiln-visuals takes Kiln.Visuals' body physics and camera factors (abi/services/kiln_body_physics.h, since
+// 0.2.0-dev.33.18; the host view resolves it since bug-body-scale-3319: before, every Kiln.Visuals lookup got null and
+// colliders, step height and camera stayed the game's).
+constexpr std::string_view kBodyPhysicsService = "kiln.internal.body_physics";
 const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_version) {
     if (sv(name) == kLibraryObservationsService)
         return g_hooks && min_version <= 1 ? gate::game_functions::observation_table() : nullptr;
@@ -453,7 +458,7 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
         return g_hooks && min_version <= KILN_UI_VALUES_HOST_VERSION ? uivalues::host_table() : nullptr;
     if (sv(name) == kRegistryHostService ||
         sv(name) == kHudPanelsHostService || sv(name) == kPlayerHoldsLinkService ||
-        sv(name) == kCreatureVisualsHostService || sv(name) == kPetsStateHostService)
+        sv(name) == kCreatureVisualsHostService || sv(name) == kPetsStateHostService || sv(name) == kBodyPhysicsService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)
     if (sv(name) == KILN_TASKS_HOST_SERVICE)
         return min_version <= KILN_TASKS_HOST_VERSION ? tasks_svc::host_table() : nullptr;

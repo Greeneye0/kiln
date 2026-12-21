@@ -297,10 +297,11 @@ A bar moves in whole UI units, snaps like the rest and is picked before the vita
 (**Reset selected** clears its offset only, and hiding, colours and order are on the HUD page, as are exact values with its steppers).
 **Apply** saves the bars with the rest, **Cancel** shows the saved bars again.
 
-A part inside another (the buffs inside the vitals, the shroud timer inside the compass) moves and resizes with the outer part;
-the panel says so when you choose one. A rectangle never leaves the screen. A hidden part is shown while you arrange so you can
-choose it, and hides again when you are done. Where your game build cannot resize the game's own parts, only moving and hiding
-work for them.
+A part inside another (the buffs inside the vitals, the shroud timer inside the compass, the oxygen and glider meter inside
+the hotbar) moves and resizes with the outer part; the panel says so when you choose one. The inventory and chest screens keep
+the game's own hotbar, whatever you do to the one on the HUD. A rectangle never leaves the screen. A hidden part is shown while
+you arrange so you can choose it, and hides again when you are done. Where your game build cannot resize the game's own parts,
+only moving and hiding work for them.
 
 ### Server
 

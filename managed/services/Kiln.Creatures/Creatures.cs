@@ -186,6 +186,11 @@ public static unsafe partial class Creatures
         return (DisplayNames.Derived(templateName, entity.IsNone ? null : $"entity_{entity.Value:x8}"), DisplayNameSource.Derived);
     }
 
+    /// <summary>A catalog template by GUID from the catalog already read (read once when none is), without checking whether the
+    /// catalog has changed since: the cheap lookup of a hit's rank (CreatureRanks.RankOfEntity, any thread).</summary>
+    internal static CreatureTemplate? Known(Guid id) =>
+        _byId is { } byId ? byId.TryGetValue(id, out var t) ? t : null : Template(id);
+
     /// <summary>A catalog template by GUID; null if it is not a creature/NPC template.</summary>
     public static CreatureTemplate? Template(Guid id)
     {

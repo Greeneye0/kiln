@@ -32,7 +32,14 @@
 //    CharacterCatalog.Nearest: redmean, ties to the earlier in the creator's list). A mod hairstyle, beard or body part is
 //    its glTF (WornLook.Model, its female file and fit variants) or the game item it is `Like`. A mod look this launcher can't find (mod not installed,
 //    no glTF, unknown id) falls back to what the game's own bytes hold (`base`), then the preset's: never a blank slot.
-//  - Body size (Kiln's look layer `Shape`): the root's scale is (width, height, width) (`visuals.body_scale`).
+//  - Body size (Kiln's look layer `Shape`): keep width in the look and draw height on every axis (`visuals.body_scale`).
+// Match body_factor.h for an ordinary unit model. Keep the saved height even when the game
+// cannot represent its squared length as a normal float.
+export function drawnHeight(height) {
+  const squared = Math.fround(height) ** 2;
+  return height > 0 && squared >= 2 ** -126 && Number.isFinite(Math.fround(squared)) ? height : 1;
+}
+
 /** keen::BlendShapeFlags, in the game's order (tools/kfc/kfc/mesh.py BLEND_SHAPES). */
 export const JAWS = Array.from({ length: 16 }, (_, i) => `Jaw${String(i + 1).padStart(2, '0')}`);
 export const BLEND_FLAGS = ['Female', 'Hat', 'Hood', ...JAWS, 'NoArmor', 'Shield', 'Tight', 'ArmsTight01', 'LegsBeltTight',
@@ -560,6 +567,7 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
   const ok = (x) => typeof x === 'number' && Number.isFinite(x) && x > 0;
   const h = ok(input?.shape?.height) ? input.shape.height : 1;
   const w = ok(input?.shape?.width) ? input.shape.width : h;
+  const scale = drawnHeight(h);
 
   return {
     format: 1,
@@ -574,7 +582,7 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
     parts,
     colors,
     shape: { height: h, width: w },
-    scale: [w, h, w],
+    scale: [scale, scale, scale],
     newProportions: look.newProportions !== false,
     fallbacks,
   };

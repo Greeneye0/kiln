@@ -223,7 +223,7 @@ A bonus applies at the next equip or hotbar switch; a revert, the mod's unload o
 | What | How |
 |---|---|
 | Ids | From the mod id and the block's name. Stable across restarts; stored items keep them. |
-| Texts | `Description` and `Source` (where to get it, in the tooltip) are yours or absent: an item does not show the texts of the hidden starter it is made from. In JSON `description`, `source`. Other languages: `Texts`, on `ItemBlock`. |
+| Texts | `Description` and `Source` (where to get it, in the tooltip) are yours or absent: an item does not show the texts of the hidden starter it is made from. In JSON `description`, `source`. Other languages: `Texts`, on `ItemBlock` (and since 0.2.0-dev.33.23 on spells, statuses, perks and abilities: [blocks.md](blocks.md#texts-in-other-languages)). |
 | The crafted-item rule | The recipe tooltip reads `rarity` and `itemLevelRange.minLevel`, while a craft uses `generateRarity` and a level roll. Gear gets `generateRarity` off and one level, so a craft is what the tooltip shows. |
 | Enhancement slots | An item's rarity is its perk count less one, so the slot its rarity needs must be filled. Classes bring the perks. A tool has 3 slots: above Rare, name the perk or Kiln refuses it. |
 | Damage | `power = int(int(10 × 0.15 × level + 10) × dmgMod × speedMod)`, solved for `Power`. |

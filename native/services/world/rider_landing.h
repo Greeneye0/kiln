@@ -55,7 +55,7 @@ bool pad_near(const KilnAttachmentKey& rider, Candidate* out, const char** why);
 // The callback reports the stock displacement only. One move at a time across all riders.
 KilnResult move(const Candidate& c, uint64_t protection, KilnTeleportFn callback, void* user, uint64_t* ticket);
 bool moving();
-// The rider's recovery is over (finished or stranded): the move `ticket`, if still in flight, is refused at its final
+// The rider's recovery is over (finished, or placement stopped): the move `ticket`, if still in flight, is refused at its final
 // revalidation, and its step's proof is withdrawn so the stock write in this step cannot use it either.
 void abandon(uint64_t ticket);
 // Why the last final revalidation refused its destination ("" if it did not); a static string.
@@ -76,6 +76,10 @@ struct Probe {
 // within tolerance of that target (a lift onto a blocker fails). Blocked names a positive overlap or displacement;
 // Pending means not yet grounded or no budget this step. Spends one origin scan and one volume query.
 Verdict verify(const KilnAttachmentKey& rider, const Candidate* at, const char** why, Probe* probe = nullptr);
+
+// The game's own view: the rider's actor is Grounded and not Dead now. No Kiln check of that ground and no query
+// budget spent (one component read). A released rider's drop is over once this holds for a moment.
+bool grounded(const KilnAttachmentKey& rider);
 
 // Lab drill only: one raw check of the rider's own body where it stands. mode 1: the placement volume's collider
 // check on the full body; 2: the origin check on the full body; 3: the origin check above the feet; 4 and 5: the

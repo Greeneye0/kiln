@@ -1,11 +1,27 @@
 # Blocks (Kiln.Blocks): core, part 2 of 2
 
+## Knockback — How far a hit pushes its target: the game's push-back strength, by its number.
+enum: None, Small, Normal, Big, VeryBig, VerySmall, PullSmall, PullNormal
+
+## LeechBlock `0.2.56` — Shares of the damage a hit actually dealt (what the target lost, after armour) that the caster gets back (`EffectBlock.Leech`): 0.25 is a quarter.
+- `Health { get; init; } -> float` — Share given back as health.
+- `Mana { get; init; } -> float` — Share given back as mana.
+- `Stamina { get; init; } -> float` — Share given back as stamina.
+
+## MaxHealthPart `0.2.71` — An elite's or a boss's own share of maximum health and cap (`DamageBlock.Elite`, `DamageBlock.Boss`)...
+- `MaxHealthCap { get; init; } -> float?` — The cap, instead of the next one down's.
+- `MaxHealthShare { get; init; } -> DamageShares?` — The share of the target's maximum health per kind, instead of the next one down's.
+
 ## NpcCombat `0.2.63` — A combat body for one `NpcBlock` clone.
 - `Brain { get; init; } -> string` — The tuning premade his enemy brain comes from (`AIs`): `"companion"` (the default: the game's own player-ally...
 - `Styles { get; init; } -> IReadOnlyList<VillagerFightStyle>` — The move sets his graph gets (kiln.playeranim's villager merge); a fight order picks one of them.
 
 ## PlaceAt `0.2.56` — Where an effect's place, a zone or a summon is (`EffectBlock.At`, `ZoneBlock.At`, `SummonBlock.At`).
 enum: Here, Aim
+
+## PlayerReviveBlock `0.2.71` — A revive of a downed player (`EffectBlock.Revives`, since 0.2.0-dev.33.23).
+- `DisplayName { get; } -> string` — In words, never null or empty: "Revive at 50% health".
+- `Health { get; init; } -> double` — The share of the player's maximum health they get back: above 0, at most 1 (0.5 = half; to a thousandth).
 
 ## ProjectileBlock — A projectile: it flies, and where it stops `ProjectileBlock.OnImpact` happens.
 - `Count { get; init; } -> int` `0.2.56` — How many fly at each shot, fanned out by `ProjectileBlock.Spread` around the aim: a staff spell's, a wand attack's...
@@ -127,6 +143,7 @@ enum: Here, Aim
 - `Perks { get; init; } -> IReadOnlyList<PerkRef>?` `0.2.56` — Its enhancements, as `WeaponBlock.Perks`: a game perk by name or GUID, a `PerkBlock` of this mod, `none`.
 - `Rarity { get; init; } -> Rarity?` `0.2.56` — Its rarity: the colour and how many enhancements it has (one more than the rank).
 - `Recipe { get; init; } -> RecipeBlock?` — How it is crafted.
+- `Texts { get; init; } -> IReadOnlyDictionary<string, ItemTexts>?` `0.2.71` — Texts per language, shown on its item in each player's game language...
 - `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the item it makes: `Tweak = { { GameFields.Items.MaxStackSize, 5 } }`.
 - `Was { get; init; } -> string?` — The name this block had before a rename.
 
@@ -274,6 +291,7 @@ enum: Points, Share, Resist
 - `StunDiminish { get; init; } -> StunDiminish?` `0.2.56` — With `StatusBlock.Controls` = stun: each stun a creature gets within `StunDiminish.Window` seconds of its earlier...
 - `StunImmune { get; init; } -> StunImmunity` `0.2.56` — With `StatusBlock.Controls` = stun: who shrugs it off.
 - `Tags { get; init; } -> IReadOnlyList<BuffTag>?` `0.2.56` — What kind of status it is (`BuffTag`: `"poison"`, `"frost"`, a mod's own): what `BuffTags.Of` answers for it, and...
+- `Texts { get; init; } -> IReadOnlyDictionary<string, ItemTexts>?` `0.2.71` — Texts per language, shown in the buff bar in each player's game language...
 - `TickEvery { get; init; } -> double` — Seconds between runs of `StatusBlock.OnTick`.
 - `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the buff it makes: `Tweak = { { GameFields.Buffs.HideInUi, true } }`.
 - `Vfx { get; init; } -> VfxRef?` — A VFX on whoever has it, for as long as they have it.

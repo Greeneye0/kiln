@@ -79,7 +79,7 @@ enum Class {
     Missing,
     /// unavailable, wrong-side: a capability of the other side (a client one on a server), as expected
     OtherSide,
-    /// unavailable, reserved (Kiln 1.0): this version of Kiln does not build it; not a fault or a hold
+    /// unavailable, reserved (0.2.0-dev.33.22): this version of Kiln does not build it; not a fault or a hold
     NotInVersion,
     /// A future state or a contradictory claim of availability.
     Other,
@@ -347,7 +347,7 @@ mod tests {
         }
     }
 
-    /// 1.0: a feature this version of Kiln does not build (`unavailable`, reason `reserved`) is counted apart, as the
+    /// 0.2.0-dev.33.22: a feature this version of Kiln does not build (`unavailable`, reason `reserved`) is counted apart, as the
     /// launcher's Build & features panel lists it under "Not in this version": not `missing`, still in `not_ok`. Only that
     /// exact state and reason; a newer reason or an unknown state stays where it was.
     #[test]

@@ -5,8 +5,8 @@
   "anchors": {
     "managed/services/Kiln.Gameplay/Gameplay.cs:347": "var row=(zone.Deny &",
     "managed/services/Kiln.Gameplay/Gameplay.cs:362": "throw ServiceCaps.Unavailable(\"gameplay.build_hooks",
-    "managed/services/Kiln.Gameplay/Gameplay.cs:503": "throw ServiceCaps.Unavailable(\"gameplay.entities_hooks",
-    "managed/services/Kiln.Gameplay/Gameplay.cs:691": "internal static readonly",
+    "managed/services/Kiln.Gameplay/Gameplay.cs:504": "throw ServiceCaps.Unavailable(\"gameplay.entities_hooks",
+    "managed/services/Kiln.Gameplay/Gameplay.cs:692": "internal static readonly",
     "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:22": "public const string EntityEvents",
     "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:47": "public const string ZoneOverlap",
     "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:52": "public const string HeldInputs",

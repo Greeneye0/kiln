@@ -248,6 +248,14 @@ static void parts_tests() {
           KILN_UI_GAMEHUD_PART_CROSSHAIR == 9 && KILN_UI_GAMEHUD_PART_CHAT == 10 && KILN_UI_GAMEHUD_PART_NOTIFICATIONS == 11 &&
           KILN_UI_GAMEHUD_PART_MULTITOOL == 12);
     CHECK(pt::find_scope(pt::kUiSpaceHash) == pt::kUiSpace);
+    // the play HUD's home of the hotbar and of the oxygen meter inside it; the menu screens' scopes are nothing to Kiln
+    CHECK(pt::kHomes.size() == 1 && std::string(pt::kHomes[0].scope) == "doActionbarHudLayer()" &&
+          pt::kHomes[0].hash == 0x13f452c88fc6561eull);
+    CHECK(pt::find_scope(0x13f452c88fc6561eull) == pt::home_scope(pt::kActionbarHome) && pt::home_scope(0) < pt::kUiSpace);
+    for (size_t i = 0; i < 13; ++i)
+        CHECK(pt::kParts[i].home == (i == KILN_UI_GAMEHUD_PART_HOTBAR || i == KILN_UI_GAMEHUD_PART_OXYGEN ? pt::kActionbarHome
+                                                                                                          : pt::kNoHome));
+    CHECK(pt::find_scope(pt::fnv1a64("backpackRoot")) == pt::kNoPart && pt::find_scope(pt::fnv1a64("actionbarContainer")) == pt::kNoPart);
     CHECK(pt::find_scope(pt::fnv1a64("vitalBars")) == pt::kNoPart);
     CHECK(pt::find_scope(0) == pt::kNoPart);
     CHECK(pt::find_scope(pt::kParts[0].hash ^ 0x100000000ull) == pt::kNoPart);  // same low bits, another hash
@@ -458,6 +466,12 @@ static void tracker_tests() {
     CHECK(cb.found && cb.scope.part == 5);
     auto ca = t.closed(1, 11);
     CHECK(ca.found && ca.scope.part == 0 && t.depth() == 0);
+
+    // inside: an open entry of a home (or part) at any depth
+    t.opened({3, 13, pt::home_scope(0), {}});
+    t.opened({4, 14, 2, {}});
+    CHECK(t.inside(pt::home_scope(0)) && t.inside(2) && !t.inside(6) && !t.inside(pt::home_scope(1)));
+    CHECK(t.closed(3, 13).found && t.depth() == 0 && !t.inside(pt::home_scope(0)));
 
     // an open that never closed is dropped, and reported, when an outer scope closes
     t.opened({1, 11, 0, {}});
@@ -895,18 +909,22 @@ static void engine_tests() {
         close(a, &none);
         CHECK(near(eng.live(4).rect[0], 704) && near(eng.live(4).rect[1], 56));
     }
-    {  // DRAWN: closed in the latest completed UI frame
+    {  // DRAWN: closed in the latest completed UI frame (the play HUD's hotbar: inside its home)
         engine_start(false);
-        Node n;
+        Node home, n;
         n.set_rect(1, 2, 3, 4);
         CHECK(!eng.live(2).seen && !eng.live(2).drawn);
+        open(home, "doActionbarHudLayer()", nullptr);
         open(n, "doActionbar", nullptr);
         close(n, nullptr);
+        close(home, nullptr);
         CHECK(eng.live(2).seen && !eng.live(2).drawn);  // the frame is not complete yet
         eng.frame_end();
         CHECK(eng.live(2).drawn && eng.frames() == 1);
+        open(home, "doActionbarHudLayer()", nullptr);
         open(n, "doActionbar", nullptr);  // drawn again, mid-frame: still the last completed frame's too
         close(n, nullptr);
+        close(home, nullptr);
         CHECK(eng.live(2).drawn);
         eng.frame_end();
         CHECK(eng.live(2).drawn);
@@ -1160,6 +1178,160 @@ static void review_tests() {
     }
 }
 
+// ---- the play HUD's parts and the menu screens' copies ----
+
+// The game draws its hotbar, with the oxygen and glider meter inside it, through one function: the play HUD calls it inside
+// doActionbarHudLayer(), the inventory's Backpack inside backpackRoot and a chest's screen inside actionbarContainer (client
+// 27410447: 0xb498b0, 0xb58110, 0xb59da0; docs/kiln/services/game-hud.md "Menu screens"). The player's edit is the play
+// HUD's. The menus' copies keep the game's place, so the game's own clicks on their slots land where they are drawn
+// (V-Astra 12-20: a moved hotbar sat beside the inventory's slots, and its clicks went to the old place).
+static void menu_screen_tests() {
+    const uint32_t kHotbar = KILN_UI_GAMEHUD_PART_HOTBAR, kOxygen = KILN_UI_GAMEHUD_PART_OXYGEN;
+    {  // a moved and outlined hotbar: the play HUD's moves; the inventory's and the chest's stay; parts reads the play HUD's
+        engine_start(false);
+        pt::EditSnapshot s = active();
+        set_edit(s, kHotbar, 300, -40, 1.0f, false, true);
+        Node home, hud, backpack, inv, chest_root, chest;
+        for (int frame = 0; frame < 2; ++frame) {
+            hud.set_pos(717, 813), inv.set_pos(80, 700), chest.set_pos(90, 760);  // the game resets the inputs each frame
+            // the rectangles of the last layout: the play HUD's holds Kiln's move from the second frame on
+            hud.set_rect(frame ? 1017.0f : 717.0f, frame ? 773.0f : 813.0f, 650, 266);
+            inv.set_rect(80, 700, 650, 266), chest.set_rect(90, 760, 650, 266);
+            open(home, "doActionbarHudLayer()", &s);  // doPlayStateUi draws the play HUD first, then the screen
+            open(hud, "doActionbar", &s);
+            close(hud, &s);
+            close(home, &s);
+            open(backpack, "backpackRoot", &s);
+            open(inv, "doActionbar", &s);
+            close(inv, &s);
+            close(backpack, &s);
+            open(chest_root, "actionbarContainer", &s);
+            open(chest, "doActionbar", &s);
+            close(chest, &s);
+            close(chest_root, &s);
+            eng.frame_end();
+            CHECK(hud.x() == 1017.0f && hud.y() == 773.0f);
+            CHECK(inv.x() == 80.0f && inv.y() == 700.0f);
+            CHECK(chest.x() == 90.0f && chest.y() == 760.0f);
+            CHECK(get<uint8_t>(hud.scope, 0x20) == 1 && get<uint8_t>(inv.scope, 0x20) == 0 && get<uint8_t>(chest.scope, 0x20) == 0);
+            const pt::PartLive v = eng.live(kHotbar);
+            CHECK(v.seen && v.drawn && near(v.rect[0], 717) && near(v.rect[1], 813) && near(v.rect[2], 650));
+        }
+        CHECK(pt::Engine::tracker().depth() == 0 && eng.on());
+    }
+    {  // hidden: the inventory's hotbar is still there
+        engine_start(false);
+        pt::EditSnapshot s = active();
+        set_edit(s, kHotbar, 0, 0, 1.0f, true);
+        Node home, hud, backpack, inv;
+        hud.set_pos(717, 813), inv.set_pos(80, 700);
+        open(home, "doActionbarHudLayer()", &s);
+        open(hud, "doActionbar", &s);
+        close(hud, &s);
+        close(home, &s);
+        open(backpack, "backpackRoot", &s);
+        open(inv, "doActionbar", &s);
+        close(inv, &s);
+        close(backpack, &s);
+        CHECK(hud.x() == 717.0f - 20000.0f && inv.x() == 80.0f && inv.y() == 700.0f);
+    }
+    {  // scaled: one transform for the play HUD's, none for the inventory's
+        Layer f;
+        Node home, hud, backpack, inv;
+        f.attach(hud), f.attach(inv);
+        hud.set_rect(717, 813, 650, 266), inv.set_rect(80, 700, 650, 266);
+        engine_start(true, &f);
+        pt::EditSnapshot s = active();
+        set_edit(s, kHotbar, 0, 0, 1.4f);
+        open(home, "doActionbarHudLayer()", &s);
+        open(hud, "doActionbar", &s);
+        CHECK(f.pushes == 1);
+        close(hud, &s);
+        close(home, &s);
+        open(backpack, "backpackRoot", &s);
+        open(inv, "doActionbar", &s);
+        close(inv, &s);
+        close(backpack, &s);
+        eng.frame_end();
+        CHECK(f.pushes == 1 && f.pops == 1 && f.count() == 0 && !eng.scale_turned_off() && eng.scale_on());
+    }
+    {  // the oxygen meter inside the inventory's hotbar stays too; inside the play HUD's it takes its own move
+        engine_start(false);
+        pt::EditSnapshot s = active();
+        set_edit(s, kOxygen, 25, 0);
+        Node home, hud, hud_oxy, backpack, inv, inv_oxy;
+        hud_oxy.set_pos(10, 10), inv_oxy.set_pos(10, 10);
+        open(home, "doActionbarHudLayer()", &s);
+        open(hud, "doActionbar", &s);
+        open(hud_oxy, "headDiveAndGliderParent", &s);
+        close(hud_oxy, &s);
+        close(hud, &s);
+        close(home, &s);
+        open(backpack, "backpackRoot", &s);
+        open(inv, "doActionbar", &s);
+        open(inv_oxy, "headDiveAndGliderParent", &s);
+        close(inv_oxy, &s);
+        close(inv, &s);
+        close(backpack, &s);
+        CHECK(hud_oxy.x() == 35.0f && inv_oxy.x() == 10.0f);
+    }
+    {  // on the play HUD the meter is inside the hotbar, inside the home: its rectangle is without the hotbar's move and its
+       // own, and the home is no outer part of it (Kiln.Ui's GameHudPartsPlan.ParentOf adds the hotbar's move back)
+        engine_start(false);
+        pt::EditSnapshot s = active();
+        set_edit(s, kHotbar, 300, -40);
+        set_edit(s, kOxygen, 25, 0);
+        Node home, hud, oxy;
+        for (int frame = 0; frame < 2; ++frame) {
+            hud.set_pos(717, 813), oxy.set_pos(10, 10);
+            // the rectangles of the last layout: both moves are in the meter's from the second frame on
+            hud.set_rect(frame ? 1017.0f : 717.0f, frame ? 773.0f : 813.0f, 650, 266);
+            oxy.set_rect(frame ? 1305.0f : 980.0f, frame ? 720.0f : 760.0f, 120, 60);
+            open(home, "doActionbarHudLayer()", &s);
+            open(hud, "doActionbar", &s);
+            open(oxy, "headDiveAndGliderParent", &s);
+            close(oxy, &s);
+            close(hud, &s);
+            close(home, &s);
+            eng.frame_end();
+            const pt::PartLive o = eng.live(kOxygen), h = eng.live(kHotbar);
+            CHECK(o.drawn && near(o.rect[0], 980) && near(o.rect[1], 760) && near(h.rect[0], 717) && near(h.rect[1], 813));
+            CHECK(oxy.x() == 35.0f && hud.x() == 1017.0f);
+        }
+    }
+    {  // only a menu screen draws the hotbar (the play HUD is not drawn under it): not SEEN, nothing written
+        engine_start(false);
+        pt::EditSnapshot s = active();
+        set_edit(s, kHotbar, 300, -40);
+        Node backpack, inv;
+        inv.set_pos(80, 700), inv.set_rect(80, 700, 650, 266);
+        open(backpack, "backpackRoot", &s);
+        open(inv, "doActionbar", &s);
+        close(inv, &s);
+        close(backpack, &s);
+        eng.frame_end();
+        CHECK(inv.x() == 80.0f && !eng.live(kHotbar).seen && !eng.live(kHotbar).drawn && g_writes == 0);
+        // after the play HUD's home closed, a hotbar opened outside it is not the play HUD's either
+        Node home, later;
+        later.set_pos(5, 5);
+        open(home, "doActionbarHudLayer()", &s);
+        close(home, &s);
+        open(later, "doActionbar", &s);
+        close(later, &s);
+        CHECK(later.x() == 5.0f && g_writes == 0 && pt::Engine::tracker().depth() == 0);
+    }
+    {  // the parts the menu screens never draw are edited wherever the game opens them (no home): vitals, alone
+        engine_start(false);
+        pt::EditSnapshot s = active();
+        set_edit(s, KILN_UI_GAMEHUD_PART_VITALS, 10, 0);
+        Node vitals;
+        vitals.set_pos(20, 20);
+        open(vitals, "playerStatusParent", &s);
+        close(vitals, &s);
+        CHECK(vitals.x() == 30.0f);
+    }
+}
+
 int main() {
     parts_tests();
     edit_tests();
@@ -1173,6 +1345,7 @@ int main() {
     scale_tests();
     engine_tests();
     review_tests();
+    menu_screen_tests();
     if (g_failed) {
         std::fprintf(stderr, "ui_gamehud_parts_test: %d failed\n", g_failed);
         return 1;

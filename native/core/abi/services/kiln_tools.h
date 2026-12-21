@@ -148,7 +148,7 @@ typedef struct KilnToolsApi {
     /* Any thread. Set out->size first. */
     KilnResult(KILN_CALL* status)(KilnToolsStatus* out);
     /* Reserved ABI slot. Always KILN_ERR_UNAVAILABLE, *out=0: declarative tool actions only in this release.
-     * No callback is retained or invoked, on any thread. tools.callbacks reports RESERVED since Kiln 1.0. */
+     * No callback is retained or invoked, on any thread. tools.callbacks reports RESERVED since 0.2.0-dev.33.22. */
     KilnResult(KILN_CALL* register_action)(KilnOwner owner, const KilnToolActionDef* definition, KilnHandle* out);
     /* Reserved ABI slot. No arbitrary handler registrations exist in this release; KILN_ERR_NOT_FOUND. */
     KilnResult(KILN_CALL* unregister_action)(KilnOwner owner, KilnHandle handle);
@@ -161,6 +161,14 @@ typedef struct KilnToolsApi {
     KilnResult(KILN_CALL* material_snapshot)(KilnEntity actor, uint32_t tool, KilnToolMaterialSnapshot* out);
     /* Any thread. Set out->size. Installed hooks do not imply an active session or available stock. */
     KilnResult(KILN_CALL* presentation_status)(KilnToolPresentationStatus* out);
+    /* Since 0.2.0-dev.33.23 (Kiln.Client GameInput.HotbarSlot); a table before it ends here: check header.size. Any
+     * thread. The local player's selected action bar slot, keen::ecs::SlotSelection.actionbarSlotSelection.index (0..15:
+     * slot index & 7 of bar index >> 3, the number a server reads as the player's hotbar index), as the held-item
+     * observer read it at the client world's last Post, fresh within one client step. *out_slot is UINT32_MAX on every
+     * error: INVALID_ARGUMENT: out_slot NULL; UNAVAILABLE: no observer (a server, a build without the slot's layout, a
+     * kiln-tools without its presentation); NOT_FOUND: no fresh read (no local player, a new world, an index outside
+     * the bar). */
+    KilnResult(KILN_CALL* hotbar_slot)(uint32_t* out_slot);
     /* Append new rows here. */
 } KilnToolsApi;
 #ifdef __cplusplus

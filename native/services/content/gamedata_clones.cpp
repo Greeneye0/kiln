@@ -1941,7 +1941,8 @@ void register_perk(Def& d, uintptr_t world) {
                 d.state = "error", d.problem = "the placeholder's resource cannot be rebuilt in place (restart the server)";
                 return;
             }
-            std::memcpy(reinterpret_cast<void*>(d.data), bytes.data(), bytes.size());
+            // without the spare room: lists are in it, this clone's and those of others near it
+            std::memcpy(reinterpret_cast<void*>(d.data), bytes.data(), bytes.size() - kCloneRoom);
         } else if (A->resource_data(&key, &p, &n) == KILN_OK && p) {
             d.data = reinterpret_cast<uintptr_t>(p);  // an earlier world of this process
         } else {

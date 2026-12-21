@@ -1432,7 +1432,7 @@ void json_file() {
               rep(o, "z.unread2", KILN_CAP_PENDING, KILN_CAP_REASON_NOT_APPLICABLE, "x") == KILN_ERR_INVALID_ARGUMENT &&
               get("z.unread2").rc == KILN_ERR_NOT_FOUND,
           "caps: a not-applicable row can only be stored unavailable");
-    // 1.0 v1-availability: a feature this version of Kiln does not build, appended after not-applicable (12)
+    // 0.2.0-dev.33.22: a feature this version of Kiln does not build, appended after not-applicable (12)
     CHECK(row("z.reserved")["reason"] == "reserved" && row("z.reserved")["state"] == "unavailable" &&
               row("z.reserved")["reasonText"] == "this version of Kiln does not build it" &&
               KILN_CAP_REASON_RESERVED == 13 && KILN_CAP_REASON_NOT_APPLICABLE == 12,

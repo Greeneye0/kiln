@@ -45,7 +45,14 @@ struct BodyRead {
     bool action_active = false;  // Actor currentAction.playbackContext.state IsActive
     bool trigger_queued = false; // ActorInput triggerContext.sequenceRuntimeId.sequenceId != 0
     uint32_t incarnation = 0;    // kiln.world's entity lifetime ledger: the entity's incarnation now (0: none, or no ledger)
-    bool lifetime_busy = false;  // the ledger gave no answer now (its writers kept it busy): incarnation unknown, retry
+    bool lifetime_busy = false;  // no answer from the ledger, keep the snapshot for a later step
+
+    void observe_lifetime(KilnResult result, uint32_t value) {
+        incarnation = result == KILN_OK ? value : 0;
+        // Only a confirmed absence or a different incarnation ends a binding. An unavailable ledger
+        // cannot prove the creature is gone. Keep its steering snapshot so release can finish on recovery.
+        lifetime_busy = result != KILN_OK && result != KILN_ERR_NOT_FOUND;
+    }
 };
 
 // The game as the broker needs it. Every call is on the tick thread with no world job running.

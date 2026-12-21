@@ -2180,7 +2180,7 @@ fn natives(out: &mut Out, m: &LMod, f: &LFile) {
             out.push(Diagnostic::new(&f.display, codes::NATIVE_HASH, a.span, &format!("argc {argc} but {} args are listed", args.len())));
         }
         // Keep in sync with kKilnOwnedNatives in kiln.abilities' natives_core.h.
-        if let Some(kiln) = ["kiln.AimPoint", "kiln.Summon", "kiln.ZoneGround"].into_iter().find(|k| *k != name && fnv1a(k.as_bytes()) == want) {
+        if let Some(kiln) = ["kiln.AimPoint", "kiln.Summon", "kiln.ZoneGround", "kiln.ZoneLine", "kiln.MaxHealthShare"].into_iter().find(|k| *k != name && fnv1a(k.as_bytes()) == want) {
             out.push(Diagnostic::new(&f.display, codes::NATIVE_HASH, name_node.span, &format!(
                 "FNV-1a(\"{name}\") = 0x{want:08x} matches the reserved hash of {kiln}. Rename the mod native before registering it."
             )));
@@ -3090,6 +3090,23 @@ fn block_relations(out: &mut Out, file: &str, n: &Node, kind: &str, ptr: &str) {
             // DropPlace defaults countMax to 1; a LootEntry instead defaults it to countMin.
             check("countMax", number("countMax").unwrap_or(1.0) < number("countMin").unwrap_or(1.0), "countMax (default 1) must be at least countMin".into());
         }
+        // texts per language (0.2.0-dev.33.23): a status (a section's, or inline where a status may be), a spell and its eternal, a perk, an ability
+        "statuses" | "status" | "removes" | "keeps" | "feeds" => texts_need_english(out, file, n, ptr, "a status", n.str_of("description")),
+        "abilities" => texts_need_english(out, file, n, ptr, "an ability", n.str_of("description")),
+        "perks" => {
+            // Kiln.Blocks writes a perk's description from its modifies when there is more than one and it gives none
+            let stats = n.get("modifies").and_then(Node::as_object).is_some_and(|m| m.len() > 1);
+            let english = if n.get("description").is_some() { n.str_of("description") } else if stats { Some("stats") } else { None };
+            texts_need_english(out, file, n, ptr, "a perk", english);
+        }
+        "spells" => {
+            texts_need_english(out, file, n, ptr, "a spell", n.str_of("description"));
+            if let Some(eternal) = n.get("eternal").filter(|e| e.as_object().is_some()) {
+                // the twin without a description of its own shows the spell's
+                let english = if eternal.get("description").is_some() { eternal.str_of("description") } else { n.str_of("description") };
+                texts_need_english(out, file, eternal, &format!("{ptr}/eternal"), "an eternal spell", english);
+            }
+        }
         _ => {}
     }
     for member in obj {
@@ -3107,6 +3124,22 @@ fn block_relations(out: &mut Out, file: &str, n: &Node, kind: &str, ptr: &str) {
             _ => key,
         };
         block_relations(out, file, &member.value, child_kind, &format!("{ptr}/{}", ptr_seg(key)));
+    }
+}
+
+/// A language's description in a block's `texts` (spells and their eternal, statuses, perks, abilities: 0.2.0-dev.33.23) needs the block's
+/// own English description: it is what every language without its own shows, and without it those would show the text of the game status,
+/// perk or spell the block starts from. Kiln.Blocks refuses such a block at load (BlockTexts.Check); the schema cannot say it. A blank
+/// text is none.
+fn texts_need_english(out: &mut Out, file: &str, n: &Node, ptr: &str, what: &str, english: Option<&str>) {
+    if english.is_some_and(|e| !e.trim().is_empty()) {
+        return;
+    }
+    for language in n.get("texts").and_then(Node::as_object).into_iter().flatten() {
+        let Some(description) = language.value.get("description").filter(|d| d.as_str().is_some_and(|t| !t.trim().is_empty())) else { continue };
+        out.push(Diagnostic::new(file, codes::SCHEMA_RULE, description.span, &format!(
+            "texts.{}.description: give {what} a description too: it is the English text, and what every language without its own shows (without it they would show the game's text it starts from)",
+            language.key)).pointer(&format!("{ptr}/texts/{}/description", ptr_seg(&language.key))));
     }
 }
 

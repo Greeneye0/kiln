@@ -75,6 +75,7 @@ internal static class AbilitiesCaps
         Abilities.ReportBuffItemCapability();
         ReportImpacts();
         HarvestCaps.Refresh();  // abilities.harvest (since 0.2.0-dev.32.17): the buffs' route, aimed by the game's data
+        ReviveConnect.Refresh();  // players.revive (since 0.2.0-dev.33.23): the buffs' route at a downed player
         ExplosionGuard.Refresh();  // abilities.explosion_guard.exact / .carrier (33.x): ExplosionSpec.Blockable's two paths
         ReportNatives();
         // Abilities.SpecialAbility (0.2.0-dev.32.37, kiln#259): kiln-players' kiln.special_ability; the row itself is the sigdb
@@ -307,5 +308,6 @@ internal static class AbilitiesStartup
         AimCache.Start();          // 0.2.0-dev.32.37 (More Spells K3): the native kiln.AimPoint, and its aim cache once asked
         AimBodies.Install();       // aim-entities: the aim stops at creatures, sized from their templates
         VillagerAttackChoicePlays.Install();  // 0.2.0-dev.33.3 (ask S2): a villager's chosen sequence or ability starts here
+        TypedHits.Install();       // 0.2.0-dev.33.23: Combat.DamageOfKind runs Kiln's typed hit program
     }
 }

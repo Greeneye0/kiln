@@ -2,7 +2,7 @@
 // gate: binder localPlayer (the game client's world session, local player, input writer and game input kiln.client
 // reads and emits through the local player's own input path: the client-owned kind localPlayer,
 // schema/registry/localPlayer.json; DESIGN 8.1 G15)
-// kiln.client.game_input v3 (abi/services/kiln_client_game_input.h): the table, the live facts and the hooks. The rules
+// kiln.client.game_input v4 (abi/services/kiln_client_game_input.h): the table, the live facts and the hooks. The rules
 // are client_game_input.cpp's (host-tested); this file gives them the game:
 //  - the samples: kiln.client's observation of the local input writer (client_input.h; one link shared with building
 //    input, client/InputObserved), which hands each visit of the local player here (set_consumer);
@@ -10,8 +10,9 @@
 //    copies the record (r13 = the record, edi = its entity, the message's step in the build's register: r14d on
 //    26430625, r12d on 27054636, captured per build as client/msg.step_modrm);
 //  - the gates, from kiln.ui (its screen and status) and the foreground window, at each client world Pre;
-//  - the held item's kind from kiln.items' catalog and the bow's draw from the local player's NetworkRangedWeapon in the
-//    client world (the game's GetComponent);
+//  - the held item's slot and kind from kiln.items' catalog, or, where that has no such item (it is the server world's: empty on
+//    a client that joined a server), from the client world's own item registry; and the bow's draw from the local player's
+//    NetworkRangedWeapon in the client world (the game's GetComponent);
 //  - v2's action-bar hold: the record's actionbarSelection from sigdb client.actionbar_input (its own feature: without it
 //    only that hold is refused), checked against the build's reflection at the first use (resolve_names);
 //  - v3's play stick: the record's movementStick from sigdb client.movement_input (its own feature: without it only
@@ -31,10 +32,12 @@
 #include "../registry.h"
 #include "../sigdb.h"
 #include "../tick.h"
+#include "../worldinfo.h"
 #include "client_game_input.h"
 #include "client_gate_build.h"
 #include "client_input.h"
 #include "game_functions/client.g.h"
+#include "game_functions/content.g.h"
 #include "game_functions/world.g.h"
 #include "game_functions_host.h"
 #include "kiln_game_enum.hpp"
@@ -87,6 +90,7 @@ gi::Layout g_layout_ready{};
 struct RangedLayout {
     uint32_t hash, state, type, charge, start, item, size;
 } g_rw{};
+gi::ItemLayout g_item_layout{};   // keen::ItemInfo by name (resolve_names, before the first sample)
 std::atomic<bool> g_live{false};  // the hooks are in: the client Pre reads the gate facts
 // client.actionbar_input's two captures (ready_actionbar; 0: not on this build), checked at the first use
 int64_t g_actionbar_selection = 0, g_actionbar_value = 0;
@@ -121,7 +125,7 @@ bool ranged(uintptr_t world, KilnEntity entity, gi::Ranged* out) {
 }
 
 // kiln.items is published by kiln-items.dll, not an in-core service (ui_values_service.cpp asks the same way).
-bool item(uint32_t id, gi::ItemFacts* out) {
+bool catalog_item(uint32_t id, gi::ItemFacts* out) {
     static std::atomic<const KilnItemsApi*> items{nullptr};
     const KilnItemsApi* t = items.load(std::memory_order_acquire);
     if (!t) {
@@ -132,15 +136,23 @@ bool item(uint32_t id, gi::ItemFacts* out) {
     KilnItemInfo info{};
     info.size = sizeof info;
     if (t->item_info(id, &info) != KILN_OK) return false;
-    gi::ItemFacts f{};
-    f.found = true;
-    f.equip_slot = info.equip_slot;
-    f.item_flags = info.item_flags;
-    for (size_t i = 0; info.name.ptr && i + 3 <= info.name.len; ++i)
-        if (std::memcmp(info.name.ptr + i, "Bow", 3) == 0) f.bow_name = true;
-    *out = f;
+    *out = {true, info.equip_slot, gi::names_bow(info.name.ptr, info.name.len), info.item_flags};
     return true;
 }
+
+// The client world's own item registry, the one the game's input writer looks the held item up in (docs/re/game-input.md).
+bool client_world_item(uint32_t id, gi::ItemFacts* out) {
+    const KilnGateFunctionsApi* gf_api = gate::game_functions::table();
+    if (!gf_api || !g_item_layout.slot) return false;
+    const uintptr_t registry = worldinfo::singleton(worldinfo::world(KILN_WORLD_CLIENT), "g38_items::ItemRegistry");
+    if (!registry) return false;
+    const auto found = gf::content::itemRegistryFind::call(gf_api, 0, id, reinterpret_cast<void*>(registry));
+    return found.ok() && gi::item_facts(g_item_layout, reinterpret_cast<uintptr_t>(found.value), &read, out);
+}
+
+// kiln.items' catalog is the server world's: empty on a client that joined a server, and for the first seconds of a world
+// this game hosts.
+bool item(uint32_t id, gi::ItemFacts* out) { return catalog_item(id, out) || client_world_item(id, out); }
 
 bool call(KilnGameInputFn fn, KilnGameInputSample* sample, void* user) {
     unsigned long code = 0;
@@ -422,6 +434,10 @@ const char* resolve_names(gi::Layout* l) {
                    static_cast<unsigned long long>(g_stick_x));
         }
     }
+    g_item_layout = gi::item_layout(t);
+    if (!g_item_layout.slot)
+        KLOG_W("client.game_input: this build's reflection lacks keen::ItemInfo's equipment.slot, flags or debugName: on a "
+               "server this client joins, the item in hand has no kind and GameAction.SecondaryAttack is always RangedCombatArm");
     KLOG_I("client.game_input: PlayerInputType MainhandAction %u, ContextualAction %u, Block %u, Evade %u, Jump %u, "
            "RangedCombatArm %u, RangedCombatShoot %u, RangedCombatShoot_Tap %u",
            static_cast<unsigned>(bits.mainhand), static_cast<unsigned>(bits.contextual), static_cast<unsigned>(bits.block),
@@ -539,6 +555,7 @@ KilnResult KILN_CALL c_play(KilnOwner owner, uint32_t flags, KilnGameInputDoneFn
 KilnResult KILN_CALL c_play_step(KilnHandle play, const KilnGameInputStep* step, void* user, KilnGameInputResult* out) {
     return gi::play_step(env(), play, step, user, out);
 }
+KilnResult KILN_CALL c_play_held(KilnHandle play, uint32_t* out_down) { return gi::play_held(env(), play, out_down); }
 
 const KilnClientGameInputApi kTable = {
     {sizeof(KilnClientGameInputApi), KILN_CLIENT_GAME_INPUT_VERSION},
@@ -550,6 +567,7 @@ const KilnClientGameInputApi kTable = {
     &c_subscribe2,
     &c_play,
     &c_play_step,
+    &c_play_held,
 };
 
 bool init() {

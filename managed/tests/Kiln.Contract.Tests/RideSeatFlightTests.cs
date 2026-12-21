@@ -206,31 +206,35 @@ public sealed class RideSeatFlightTests
         Assert.Equal(RideReason.None, RideSeats.ValidateFlight(root.Flight));
 
         // Default and unknown modes are always InvalidSeat, even for lab riders.
-        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(default(RideFlight), labRider: true));
-        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(default(RideFlight), labRider: false));
-        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(new RideFlight((RideFlightMode)99), labRider: true));
+        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(default(RideFlight), RideSeats.RiderSource.Lab));
+        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(default(RideFlight), RideSeats.RiderSource.None));
+        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(new RideFlight((RideFlightMode)99), RideSeats.RiderSource.Lab));
 
         // Hover defaults and explicit valid profile require labRider.
         var hoverDefaults = new RideFlight(RideFlightMode.Hover);
         var hoverExplicit = new RideFlight(RideFlightMode.Hover, ValidProfile);
         Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.ValidateFlight(hoverDefaults));
-        Assert.Equal(RideReason.None, RideSeats.ValidateFlight(hoverDefaults, labRider: true));
+        Assert.Equal(RideReason.None, RideSeats.ValidateFlight(hoverDefaults, RideSeats.RiderSource.Lab));
+        // A real player's flying seat stays refused (ridden flight is lab-only until S4).
+        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.ValidateFlight(hoverDefaults, RideSeats.RiderSource.Player));
+        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.ValidateFlight(hoverExplicit, RideSeats.RiderSource.Player));
         Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.ValidateFlight(hoverExplicit));
-        Assert.Equal(RideReason.None, RideSeats.ValidateFlight(hoverExplicit, labRider: true));
+        Assert.Equal(RideReason.None, RideSeats.ValidateFlight(hoverExplicit, RideSeats.RiderSource.Lab));
 
         // Hover cannot carry momentum limits.
-        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(new RideFlight(RideFlightMode.Hover, ValidProfile, ValidMomentum), labRider: true));
-        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(new RideFlight(RideFlightMode.Hover, null, ValidMomentum), labRider: false));
+        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(new RideFlight(RideFlightMode.Hover, ValidProfile, ValidMomentum), RideSeats.RiderSource.Lab));
+        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(new RideFlight(RideFlightMode.Hover, null, ValidMomentum), RideSeats.RiderSource.None));
 
         // Momentum defaults and explicit Profile+Momentum require labRider; half-specified momentum is invalid.
         var momentumDefaults = new RideFlight(RideFlightMode.Momentum);
         var momentumExplicit = new RideFlight(RideFlightMode.Momentum, ValidProfile, ValidMomentum);
         Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.ValidateFlight(momentumDefaults));
-        Assert.Equal(RideReason.None, RideSeats.ValidateFlight(momentumDefaults, labRider: true));
+        Assert.Equal(RideReason.None, RideSeats.ValidateFlight(momentumDefaults, RideSeats.RiderSource.Lab));
         Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.ValidateFlight(momentumExplicit));
-        Assert.Equal(RideReason.None, RideSeats.ValidateFlight(momentumExplicit, labRider: true));
-        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(new RideFlight(RideFlightMode.Momentum, ValidProfile, null), labRider: true));
-        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(new RideFlight(RideFlightMode.Momentum, null, ValidMomentum), labRider: true));
+        Assert.Equal(RideReason.None, RideSeats.ValidateFlight(momentumExplicit, RideSeats.RiderSource.Lab));
+        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.ValidateFlight(momentumExplicit, RideSeats.RiderSource.Player));
+        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(new RideFlight(RideFlightMode.Momentum, ValidProfile, null), RideSeats.RiderSource.Lab));
+        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(new RideFlight(RideFlightMode.Momentum, null, ValidMomentum), RideSeats.RiderSource.Lab));
 
         // Out-of-range and non-finite limits fail with InvalidSeat before lab checks.
         foreach (var badProfile in new[]
@@ -248,7 +252,7 @@ public sealed class RideSeatFlightTests
         })
         {
             Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(new RideFlight(RideFlightMode.Hover, badProfile)));
-            Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(new RideFlight(RideFlightMode.Momentum, badProfile, ValidMomentum), labRider: true));
+            Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(new RideFlight(RideFlightMode.Momentum, badProfile, ValidMomentum), RideSeats.RiderSource.Lab));
         }
 
         foreach (var badMomentum in new[]
@@ -264,11 +268,12 @@ public sealed class RideSeatFlightTests
             Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(new RideFlight(RideFlightMode.Momentum, ValidProfile, badMomentum)));
         }
 
-        // Ground root and animated point rules remain unchanged.
+        // Ground root and animated point seats take any admitted rider.
         Assert.Equal(RideReason.None, RideSeats.ValidateFrame(root));
         var point = root with { Target = AttachmentTarget.Point(3), InheritScale = false };
         Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.ValidateFrame(point));
-        Assert.Equal(RideReason.None, RideSeats.ValidateFrame(point, labRider: true));
+        Assert.Equal(RideReason.None, RideSeats.ValidateFrame(point, RideSeats.RiderSource.Lab));
+        Assert.Equal(RideReason.None, RideSeats.ValidateFrame(point, RideSeats.RiderSource.Player));
     }
 
     [Fact]
@@ -989,6 +994,82 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
     private static ulong _nextLease = 100;
     private static int _releaseControlCalls, _releaseBodyCalls;
     private static bool _leaseReleased;
+    private static Players.NativePlayer _player;
+    private static bool _hasPlayer;
+    private static bool _hosting;
+
+    // kiln.players' table up to the members RideSeats reads (Get), laid out as Players.Table.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FakePlayersTable
+    {
+        public ServiceHeader Header;
+        public nint Status, List;
+        public delegate* unmanaged[Cdecl]<uint, Players.NativePlayer*, int> Get;
+        public nint FindName, FindSteamId, Position, Events, LastSeq, Subscribe, Unsubscribe, RawSlot, ReplayLog, ProbePosition;
+    }
+
+    // kiln.client's table: State only (hosting, the local player).
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FakeClientState
+    {
+        public uint Size, Side, Session, Generation, LocalPlayer, Flags, ClientSession, ServerSession;
+        public ulong ClientSteps, ServerSteps;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FakeClientTable
+    {
+        public ServiceHeader Header;
+        public delegate* unmanaged[Cdecl]<FakeClientState*, int> State;
+        public nint SubscribeTick, Unsubscribe, Post, OnClientThread, ClientWorld;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakePlayerGet(uint entity, Players.NativePlayer* outPlayer)
+    {
+        if (!_hasPlayer || entity != _player.Entity) return 2;  // NotFound
+        *outPlayer = _player;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeClientStateFn(FakeClientState* state)
+    {
+        state->Side = 1;
+        state->Session = _hosting ? 2u : 0u;  // ClientState.Hosting
+        state->LocalPlayer = 1;
+        state->Flags = 1;
+        return 0;
+    }
+
+    private void ServePlayersAndClient()
+    {
+        var players = Alloc<FakePlayersTable>();
+        players->Header = new ServiceHeader { Size = (uint)sizeof(FakePlayersTable), Version = 1 };
+        players->Get = &FakePlayerGet;
+        var playersField = typeof(Players).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Swap(typeof(Players), "_table", Pointer.Box(null, playersField.FieldType));
+        Swap(typeof(Players), "_looked", false);
+        Backend.Tables["kiln.players"] = (nint)players;
+
+        var client = Alloc<FakeClientTable>();
+        client->Header = new ServiceHeader { Size = (uint)sizeof(FakeClientTable), Version = 1 };
+        client->State = &FakeClientStateFn;
+        var clientField = typeof(Client).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Swap(typeof(Client), "_table", Pointer.Box(null, clientField.FieldType));
+        Backend.Tables["kiln.client"] = (nint)client;
+    }
+
+    private static Players.NativePlayer InGamePlayer(uint entity = 1, uint handle = 64, ulong joined = 10) => new()
+    {
+        Size = (uint)sizeof(Players.NativePlayer),
+        Entity = entity,
+        Slot = entity - 1,
+        State = 2,       // InGame
+        Flags = 0x10,    // the game's player record
+        Handle = handle,
+        JoinedStep = joined,
+    };
 
     [StructLayout(LayoutKind.Sequential)]
     private struct FakeControlBodyKey
@@ -1174,6 +1255,8 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
 
     private void InstallFakeTables()
     {
+        _hasPlayer = false;
+        _hosting = false;
         _openCalls = 0;
         _overridePlayerStamp = null;
         _bodyX = 50;
@@ -1241,6 +1324,14 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
         _labAvailable = false;
         _hasBot = false;
 
+        // 0. Without kiln.world's attachments.player row (player carry off, protection missing, a held fault) nothing
+        //    is admitted: ProtectionUnavailable before any capture, whatever the seat.
+        var groundRoot = new RideSeat(body, new AttachmentOffset(new Vector3(0, 2, 0), Quaternion.Identity), 10f, true);
+        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.Board(groundRoot, rider).Reason);
+        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.Board(hoverSeat, rider).Reason);
+        Assert.Equal(0, _openCalls);
+        Backend.Features.Add(RideSeats.PlayerCarryCapability);
+
         var nonLabHover = RideSeats.Board(hoverSeat, rider);
         Assert.Equal(RideStatus.Refused, nonLabHover.Status);
         Assert.Equal(RideReason.ProtectionUnavailable, nonLabHover.Reason);
@@ -1281,15 +1372,16 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
         Assert.Equal(RideReason.ProtectionUnavailable, mismatched.Reason);
         Assert.Equal(0, _openCalls);
 
-        // 4. Ordinary root ground seat (Flight == null) keeps normal eligibility path (not blocked by flight lab gate).
+        // 4. A root ground seat (Flight == null): a live bot holds the slot but is not this session, so the rider is
+        //    neither that lab bot nor a player; the seat's admission check refuses it (after capture).
         var groundRootSeat = new RideSeat(body, new AttachmentOffset(new Vector3(0, 2, 0), Quaternion.Identity), 10f, true);
         var groundRefused = RideSeats.Board(groundRootSeat, rider);
         Assert.Equal(RideStatus.Refused, groundRefused.Status);
-        Assert.Equal(RideReason.Ineligible, groundRefused.Reason);
+        Assert.Equal(RideReason.ProtectionUnavailable, groundRefused.Reason);
         Assert.True(_openCalls > 0);
         _openCalls = 0;
 
-        // 5. Animated point ground seat still requires a matching lab rider.
+        // 5. An animated point ground seat needs an admitted rider before any capture.
         var groundPointSeat = new RideSeat(body, new AttachmentOffset(Vector3.Zero, Quaternion.Identity), 10f, false)
             { Target = AttachmentTarget.Point(2) };
         var pointRefused = RideSeats.Board(groundPointSeat, rider);
@@ -1342,6 +1434,7 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
             { Flight = new RideFlight(RideFlightMode.Hover, new FlightProfile(6f, 4f, 20f, 24f)) };
 
 #pragma warning disable KILNX001
+        Backend.Features.Add(RideSeats.PlayerCarryCapability);
         Backend.Features.Add(LabBots.Capability);
         Backend.Features.Add("attachments.root");
         Backend.Features.Add("creature_control");
@@ -1430,5 +1523,126 @@ public sealed unsafe class RideSeatFlightAdmissionTests : FakeTableTest
         Step();
         Assert.Equal(1, _releaseBodyCalls);
 #pragma warning restore KILNX001
+    }
+
+    [Fact]
+    public void BoardAdmitsTheExactInGamePlayerOnGroundSeatsAndEndsWhenTheRecordChanges()
+    {
+        InstallFakeTables();
+        ServePlayersAndClient();
+        var body = new AttachmentEntity(new AttachmentNative.Key { Entity = 4096, Generation = 7, World = 99 });
+        var rider = new EntityId(1);
+        var root = new RideSeat(body, new AttachmentOffset(new Vector3(0, 2, 0), Quaternion.Identity), 10f, true);
+        var point = new RideSeat(body, new AttachmentOffset(Vector3.Zero, Quaternion.Identity), 10f, false)
+            { Target = AttachmentTarget.Point(2) };
+        var hover = root with { Flight = new RideFlight(RideFlightMode.Hover, new FlightProfile(6f, 4f, 20f, 24f)) };
+
+        Backend.Features.Add("attachments.root");
+        Backend.Features.Add("attachments.slot");
+        Backend.Features.Add("creature_control");
+        Backend.Features.Add("creature_control.ground");
+        Backend.Features.Add("creature_control.flight");
+        Backend.Features.Add("creature_control.flight.landing");
+        Backend.Features.Add("creature_control.flight.profiles");
+        _hasSession = true;
+        _session = new PlayerStates.Native.InputSessionData { WorldSession = 99, JoinedStep = 10, Entity = 1, Connection = 64, Peer = 0 };
+        _inputFields = (uint)(PlayerInputFields.Move | PlayerInputFields.Look | PlayerInputFields.Jump | PlayerInputFields.Sneak);
+        _labAvailable = false;
+        _hasBot = false;
+        _hasPlayer = true;
+        _player = InGamePlayer();
+        _hosting = true;  // the host's own player (machine 0 on a hosted world)
+
+        // Player carry off (or no protection): refused before capture.
+        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.Board(root, rider).Reason);
+        Assert.Equal(0, _openCalls);
+        Backend.Features.Add(RideSeats.PlayerCarryCapability);
+
+        // The game's record must be this session's: same slot, connection and join, in game.
+        _player = InGamePlayer(joined: 9);
+        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.Board(point, rider).Reason);
+        _player = InGamePlayer(handle: 128);
+        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.Board(point, rider).Reason);
+        _player = InGamePlayer();
+        _player.State = 3;  // leaving
+        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.Board(point, rider).Reason);
+        _player = InGamePlayer();
+        _hasPlayer = false;
+        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.Board(point, rider).Reason);
+        _hasPlayer = true;
+        Assert.Equal(0, _openCalls);
+
+        // A real player's flying seat stays refused (lab bots only until S4), before capture.
+        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.Board(hover, rider).Reason);
+        Assert.Equal(0, _openCalls);
+
+        // Root and animated point seats admit the exact player and reach the ordinary checks.
+        Assert.Equal(RideReason.OutOfRange, RideSeats.Board(root, rider).Reason);
+        Assert.Equal(RideReason.OutOfRange, RideSeats.Board(point, rider).Reason);
+        Assert.True(_openCalls > 0);
+        Backend.Features.Remove("attachments.slot");
+        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.Board(point, rider).Reason);
+        Backend.Features.Add("attachments.slot");
+
+        // On both frames a joined player needs the exact ready peer and matching mod.
+        // The authorized peer still cannot board from 50 m away.
+        _hosting = false;
+        _session.Peer = 77;
+        var peer = new NetPeer(77) { Player = rider };
+        Swap(typeof(NetEngine), "_serverSnapshot", new[] { peer });
+        foreach (var seat in new[] { root, point })
+        {
+            peer.State = NetPeerState.Connecting;
+            peer.Mods = [new(Mod.Info.Id, Mod.Info.Version, ModSide.Both)];
+            Assert.Equal(RideReason.Ineligible, RideSeats.Board(seat, rider).Reason);
+            peer.State = NetPeerState.Ready;
+            peer.Mods = [];
+            Assert.Equal(RideReason.Ineligible, RideSeats.Board(seat, rider).Reason);
+            peer.Mods = [new(Mod.Info.Id, "wrong-version", ModSide.Both)];
+            Assert.Equal(RideReason.Ineligible, RideSeats.Board(seat, rider).Reason);
+            peer.Mods = [new(Mod.Info.Id, Mod.Info.Version, ModSide.Both)];
+            _session.Peer = 78;
+            Assert.Equal(RideReason.Ineligible, RideSeats.Board(seat, rider).Reason);
+            _session.Peer = 77;
+            Assert.Equal(RideReason.OutOfRange, RideSeats.Board(seat, rider).Reason);
+        }
+        _session.Peer = 0;
+        _hosting = true;
+
+#pragma warning disable KILNX001
+        // On a lab server a live bot holding the slot that is not this session refuses the player source.
+        Backend.Features.Add(LabBots.Capability);
+        _labAvailable = true;
+        _hasBot = true;
+        _bot = new LabBotNative.Info
+        {
+            Size = (uint)sizeof(LabBotNative.Info),
+            Id = 1,
+            Phase = (uint)LabBotPhase.Loading,
+            Slot = 0,
+            Machine = 77,
+            Player = 64,
+            JoinedStep = 10,
+        };
+        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.Board(root, rider).Reason);
+        // A bot that left keeps its row but no longer holds the slot.
+        _bot.Phase = (uint)LabBotPhase.Left;
+        Assert.Equal(RideReason.OutOfRange, RideSeats.Board(root, rider).Reason);
+        _hasBot = false;
+#pragma warning restore KILNX001
+
+        // In range the player boards; a changed record (another join under the same session) ends it at once.
+        _bodyX = 2;
+        var boarding = RideSeats.Board(root, rider);
+        Assert.Equal(RideStatus.Boarding, boarding.Status);
+        Assert.Equal(0, _releaseControlCalls);
+        _player = InGamePlayer(joined: 11);
+        Step();
+        var after = RideSeats.Inspect(boarding.Id);
+        Assert.Equal(RideStatus.Ended, after.Status);
+        Assert.Equal(RideReason.ProtectionUnavailable, after.Reason);
+        Assert.Equal(1, _releaseControlCalls);
+        Step();
+        Assert.Equal(1, _releaseBodyCalls);
     }
 }

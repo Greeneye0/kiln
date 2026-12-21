@@ -978,6 +978,13 @@ uint32_t KILN_CALL api_stop_owner(KilnOwner owner, int64_t fade_ns) {
     return n;
 }
 
+// VoiceoverSetPosition receives signed 32.32 metres. The largest double
+// below +2^31 still rounds inside int64_t when scaled by 2^32.
+inline bool voice_position_fits(const KilnVec3& at) {
+    const auto fits = [](double m) { return m >= -0x1p31 && m < 0x1p31; };
+    return fits(at.x) && fits(at.y) && fits(at.z);
+}
+
 KilnSound KILN_CALL api_voiceover_play(KilnOwner owner, const uint8_t vo[16], KilnEntity speaker, const KilnVec3* pos) {
     const auto session = g_voice_session.load();
     if (!H.voiceover || !vo || zero16(vo)) return 0;

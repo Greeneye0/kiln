@@ -220,6 +220,8 @@ test("the hair and beard colours come from their gradients; morphs, gender and s
   await drawn(page);
   const sized = await stats(page);
   expect(sized.shape).toEqual({ height: 1.2, width: 1.1 });
+  expect(await page.evaluate(() => (window as unknown as Win).__cv.view.debug.scene.getObjectByName("body").scale.toArray()))
+    .toEqual([1.2, 1.2, 1.2]);
   const dist = (c: { position: number[]; target: number[] }) => Math.hypot(...c.position.map((v, i) => v - c.target[i]));
   expect(dist(sized.camera)).toBeCloseTo(dist(before.camera) * 1.2, 4);
   await page.evaluate(() => (window as unknown as Win).__cv.view.debug.setDebug(null));

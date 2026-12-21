@@ -96,6 +96,7 @@ Every member is optional (null: no opinion).
 | `CharacterFlight` | `Off`, `Unlimited`, `BuildingArea` | the character itself flies (see "Character flight"); only when the server's rules.json allows it | server + client |
 | `NoClip` | switch | the character flies through terrain, blocks and props (see "NoClip"); only when the server's rules.json allows it, and only for a player whose game confirmed the hook | server + client |
 | `FlightPose` | `Superman`, `Hover`, `None`, `Levitate` | how the character looks during character flight or NoClip. Defaults to `Superman`. See "How it looks" for version requirements. | server + client |
+| `FlightVerticalSpeed`, `FlightVerticalSprintFactor` | m/s, factor | how fast character flight and NoClip go up and down: a held jump climbs and a held sneak sinks at `FlightVerticalSpeed` m/s (null = 8), times `FlightVerticalSprintFactor` while sprint is held (null = 2.5). 0 is no vertical movement; negative, NaN or infinite values are refused; there is no upper limit. Across stays the game's movement speed. Only for a player whose game reads them; any other flies at 8 m/s, on the server too (see "Vertical speed"). Since 0.2.0-dev.33.23 | server + client |
 | `SkillCost` | factor 0..1 | what unlocking a skill node costs, as a factor of the game's points: 0 free, 0.5 half (rounded up: a 1-point node still costs 1), null the game's; out of range throws `ArgumentOutOfRangeException` (since mod API 0.2.30; see "Skill unlock cost") | server + client |
 
 **How rule sets combine** (several mods, scopes and times at once):
@@ -110,6 +111,8 @@ Every member is optional (null: no opinion).
 - `GlideSteer` takes the largest `MaxClimbAngle` (the server's `maxGlideSteerAngle` holds it);
 - `CharacterFlight`: an explicit `Off` wins, then the widest mode;
 - `FlightPose`: the rule set set last that names one wins (a look, not a permission);
+- `FlightVerticalSpeed` and `FlightVerticalSprintFactor`: the same, each value on its own (the rule set set last that
+  names a speed wins, whether it is faster or slower);
 - `NoClip` is a switch, with one addition: a death or a teleport of the player uses up the request of every rule set
   that asked then. Such a set asks anew when it is updated (`Update`, also with the rules it already has) or applied
   again; an explicit `false` is never used up;
@@ -1099,7 +1102,8 @@ ask for it too (an explicit `Off` wins, then the widest mode). Like the glider i
 it is held back until the game confirms its flight hooks on Kiln's v4 rules channel.
 
 How it plays (with the default take-off, **Jump**): jump (or walk off a ledge) and the character takes off; hold **jump** to climb, **sneak** to sink,
-**sprint** for speed (8 m/s up or down, x2.5 with sprint; across, the game's own movement speed). It hovers with no
+**sprint** for speed (up or down 8 m/s by default, x2.5 with sprint, or a rule's `FlightVerticalSpeed` and
+`FlightVerticalSprintFactor`, see "Vertical speed"; across, the game's own movement speed). It hovers with no
 input. Sneak sinks while the key is held, whether the game's sneak key is set to toggle or to hold, and the game's own
 sneak mode (which that key switches) changes nothing in the flight (since 0.2.0-dev.28; GitHub issue #25). Sinking onto the ground lands it; touching the ground otherwise keeps flying (low hover). Opening the glider,
 water, climbing, death, the rule ending, or leaving the building zone in `BuildingArea` mode ends it in the air and the
@@ -1156,7 +1160,7 @@ press in the air opens the glider. Up (Y) or jump takes off at once, with flight
 With the Construction Hammer or another build tool out (a blueprint, a pickaxe, a water container: any item in the game's
 BuildTool equipment slot), flight did not answer the game's sneak or sprint key, default or rebound, while Creative Mode
 (Nexus 146) flew on its own keys (reported 12-12). Flight reads only the game's **Sneak** and **Sprint** bits from the replicated
-input (`flight.cpp`: a held Sneak sinks, a held Sprint is 2.5 times faster), and with a build tool out they do not arrive.
+input (`flight.cpp`: a held Sneak sinks, a held Sprint is faster, by default 2.5 times), and with a build tool out they do not arrive.
 Which layer of the game drops them (its key handling, as the build mode's own use of those keys suggests, or a program on the
 way to the server) is not traced, so the fix does not depend on it. Kiln has its own keys for the two, `kiln.flight.sink` (**C**) and
 `kiln.flight.fast` (**Left Shift**), the keys Creative Mode uses. Both are Keys page bindings with a keyboard and a controller
@@ -1215,7 +1219,9 @@ spring-acceleration row in all four of its rows. The mover picks the row from th
 flags, and the crouched and strafing rows of a player's body say "do not steer" at speed and when braking: in the
 game's sneak mode a flight at speed ignored the sneak key and drifted on after letting go (0.2.0-dev.27, issue #25;
 docs/re/rules.md 8.1). The game's own rows are never written. All three run in the server world and in the player's prediction
-with the same rules and the same replicated input. The building spark (no rules) keeps its own state. Counters:
+with the same rules and the same replicated input. The building spark (no rules) keeps its own state, and so does a
+flight Kiln did not start; a flight Kiln ended stays ended, also where a copy of the character is in the flying state
+again right after (see the ownership of a flight under NoClip below). Counters:
 `KilnRulesCreative.flight_takeoffs`, `flight_landings`, `flight_ends`.
 
 A lab (a spawned player character, its PlayerInput's held bits written by the test, `allowCharacterFlight`
@@ -1223,6 +1229,39 @@ on): `character flight: state rva 0x1e043f, gravity 0xa0f1f, mover 0x1d09d0`, `a
 takes off: state 11, 20.0 m up`, `it hovers with no input: +0.00 m over 50 steps`, `holding jump climbs: +11.0 m over 30
 steps`, `holding sneak sinks and lands it: state 0, grounded True`, `turned off in the air, it falls: -8.6 m over 20
 steps`. Without `allowCharacterFlight`: `Character flight stays off ... this server's rules.json does not allow it`.
+
+### Vertical speed (since 0.2.0-dev.33.23)
+How fast the flight goes up and down is a rule: `PlayerRules.FlightVerticalSpeed` in m/s (null = 8, the speed before
+this rule) and `PlayerRules.FlightVerticalSprintFactor`, the factor while sprint is held (null = 2.5). A held jump climbs
+and a held sneak sinks at the speed; sprint multiplies it. The flight key's up and down keys and `kiln.flight.sink` and
+`kiln.flight.fast` press those same jump, sneak and sprint, so they get the same speeds. Across stays the game's own
+movement speed. 0 stops the vertical movement; a factor of 0 stops it while sprint is held, and 1 makes sprint change
+nothing up or down. `Rules.Apply` and `Update` refuse a negative, NaN or infinite value with an `ArgumentException`, as
+they do every value `PlayerRules.Problems` names. There is no upper limit: past the float range, kiln.rules holds the
+largest finite speed. For example, More Spells' Fly (`CharacterFlight = Unlimited`, `FlightPose = Levitate`) can set
+`FlightVerticalSpeed = 3` for a slow float.
+
+- **Several rule sets**: the rule set set last that names a speed wins, each value on its own, as with `FlightPose`. A
+  set that leaves a value null has no say on it. "Last" is the order of `Rules.Active` (the order the sets were applied):
+  `RuleSet.Update` changes a set's speed in its place, so a mod that changes the speed mid-flight with `Update` still
+  loses to a set applied after it that names one. When the winning set ends, the one before it that names a value wins.
+- **NoClip too**: NoClip is the same flight without collision (the same mover hook, the same jump, sneak and sprint), so
+  the speeds apply to it as `FlightPose` does. They take effect only while there is a flight (`CharacterFlight` or
+  `NoClip`); without one they change nothing, and they grant nothing in creative mode.
+- **Read back**: `Rules.Of(player).FlightVerticalSpeed` and `.FlightVerticalSprintFactor`, the speeds in effect: 8 and
+  2.5 when no rule set names one, and also for a player whose game cannot read them (below). While such a player flies,
+  `EffectiveRules.Denied` holds `flightVerticalSpeedUnavailable` (and `flightVerticalSprintFactorUnavailable` for the
+  factor). Past the float range the read-back is the largest float, as flown. The player's summary line in kiln.log names
+  a speed that is not the default, as in `character flight (anywhere, up and down 3 m/s, x2 with sprint)` or
+  `NoClip (up and down 3 m/s)`.
+- **Players' games**: the climb runs in the flying player's game too (its prediction). The server appends the two values
+  to the player's rules (kiln:rules message 0, only when one is not the default), and a game from 0.2.0-dev.33.23 on says
+  it reads them (a second word in message 2, sent with its flight hook; older peers ignore both, and the channel version
+  stays 4). Until a connection says so (a game before 0.2.0-dev.33.23 never does), the server keeps both its own world
+  and that player's game at 8 m/s and x2.5, as with `Levitate`: that player flies at the old speed and is never
+  corrected every step. The host's own player and single player always get the rule's speeds. In the C ABI they are
+  `KilnRulesPlayer.flight_vertical_speed` and `flight_vertical_sprint` (`size` 100; a 92-byte struct is still accepted
+  and keeps 8 and 2.5; a zeroed field is 0 m/s, so start from `get`).
 
 ### How it looks, and what works in the air (since 0.2.0-dev.32.37)
 The game has no animation for the state the character flies in (`BuildingFlying`, the building spark's). The game's
@@ -1321,7 +1360,8 @@ using var set = Rules.Apply(player, new PlayerRules { NoClip = true });   // or 
 
 **How it plays.** The moment it is on, the character lifts off, also from the ground and from water, and flies as in
 character flight: the movement keys steer, **jump** climbs, **sneak** sinks, **sprint** is faster (8 m/s up or down,
-x2.5 with sprint), and it hovers with no input; sneak sinks while held, also in the game's own sneak mode (see
+x2.5 with sprint, unless the rules set `FlightVerticalSpeed` or `FlightVerticalSprintFactor`: NoClip is the same flight,
+see "Vertical speed"), and it hovers with no input; sneak sinks while held, also in the game's own sneak mode (see
 "Character flight"). Nothing stops it: it goes through the ground, walls, blocks and props.
 It never lands, because without collision there is no ground. Water does not end it.
 
@@ -1399,6 +1439,19 @@ knows its flights by the character and its locomotion record; when the game move
 taken away), a record of the same character in the flying state is the same flight, as long as Kiln has not seen
 that flight end (`flight.cpp`; `kiln.log` says so for the first few moves of a world: `character flight: entity N's
 locomotion record moved`). The
+end is Kiln's too (since 0.2.0-dev.33.23). A host runs the player twice, in its server world and in its prediction,
+and a copy of the character could be in the flying state again right after Kiln ended its flight, at a record Kiln
+had no record of: nobody's flight, so the player flew on after every rule had ended, where the camera pointed and
+with no up and down (the game's own mover). Now, for 600 ticks after Kiln ends or lands its flight of a character
+(the server's and the client's ticks together: a few seconds), a record of that character in the flying state that
+Kiln has no record of is still that flight, and ends or flies on by the character's rules, at most 64 times per
+take-off. A take-off another party decides (the state decision turning another state into the flying one) ends this
+at once, and its flight is left alone. The one trade-off: a mod that writes the flying state itself, not through the
+state decision, within those 600 ticks has its flight ended up to 64 times (about a second) before Kiln leaves it
+alone. A flight that starts later is never touched, and the building spark is another character (`flight_math.h`
+`end_owed`). `kiln.log` names the first few records taken back of a world, with the thread and the ticks since the
+end (`character flight: entity N is in the flying state at a locomotion record Kiln had no record of`), and once a
+world one that Kiln left alone because the 600 ticks or the 64 records were over. The
 feature `rules.noclip` is on only where the game's code is the code this was written for: the step's first test, the
 branch it takes with the switch off, and that branch's target byte for byte (unset the results, return).
 `KilnRulesApi.noclip(entity, &state)` gives what the hook did.

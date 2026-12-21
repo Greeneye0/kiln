@@ -363,7 +363,9 @@
       "noInventories": "Aucun inventaire reçu.",
       "slotsUsed": "{slots} emplacements utilisés",
       "levelBadge": "Niveau {level}",
-      "equipped": "équipé"
+      "equipped": "équipé",
+      "giveWhat": "Donner {count} × {item}",
+      "levelOwn": "propre à l'objet"
     },
     "connection": {
       "transportAuto": "Auto (TCP, puis pont de fichiers)",
@@ -525,7 +527,11 @@
       "permissions": "Permissions",
       "content": "Contenu",
       "saves": "Sauvegardes",
-      "crashes": "Plantages"
+      "crashes": "Plantages",
+      "spawners": "Générateurs",
+      "raids": "Raids",
+      "teams": "Équipes et PvP",
+      "bases": "Bases"
     },
     "common": {
       "whatNeedsNewer": "{what} exige un Kiln.Admin plus récent",
@@ -1728,7 +1734,8 @@
       "quitTitle": "Quitter Kiln ?",
       "quit": "Quitter",
       "unsavedNamed": "Vos changements sur {name} dans l'éditeur de sauvegarde ne sont pas enregistrés.",
-      "unsaved": "Vos changements sur le personnage dans l'éditeur de sauvegarde ne sont pas enregistrés."
+      "unsaved": "Vos changements sur le personnage dans l'éditeur de sauvegarde ne sont pas enregistrés.",
+      "busy": "L'éditeur de sauvegardes écrit une sauvegarde en ce moment. Attendez qu'il ait terminé avant de quitter."
     },
     "dataFolder": {
       "title": "Dossier de données",
@@ -1921,7 +1928,11 @@
       "layout": "Configuration de la manette : modèle {gamepad} par défaut de Steam. Option de lancement facultative : {flag}.",
       "gamepad": "Manette",
       "controls": "Commandes",
-      "touch": "L'écran tactile marche partout. Clavier : flèches, Entrée, Échap, Q et E pour les onglets."
+      "touch": "L'écran tactile marche partout. Clavier : flèches, Entrée, Échap, Q et E pour les onglets.",
+      "addGame": "Ajouter un jeu",
+      "addNonSteam": "Ajouter un jeu non-Steam",
+      "gameModeStep2": "Ouvrez Steam. Dans {library}, choisissez {addGame} (en bas à gauche), puis {addNonSteam}.",
+      "loadedWithout": "Kiln s'est lancé sans elle à votre dernier démarrage."
     },
     "addMods": {
       "fileMods": "{file} ({count} mods)",
@@ -2576,7 +2587,8 @@
       "reserved": "Places réservées",
       "removeGroup": "Retirer le groupe",
       "banned": "Comptes bannis",
-      "bannedSub": "SteamID64, un par ligne"
+      "bannedSub": "SteamID64, un par ligne",
+      "leaveWhat": "les paramètres du serveur"
     },
     "backups": {
       "made": "Copie de secours faite",
@@ -2593,6 +2605,8 @@
       "modsOffHint": "Faite avant un démarrage qui a chargé le monde sans les mods de Kiln : la sauvegarde et les données de monde de Kiln d'avant ce démarrage.",
       "newBuild": "avant une nouvelle version du jeu",
       "newBuildHint": "Faite par Kiln au premier démarrage d'une version du jeu qu'il n'avait pas encore vérifiée, avant qu'aucun mod ne s'exécute : la sauvegarde et les données de monde de Kiln d'avant ce démarrage.",
+      "missingContent": "copie de sécurité du contenu de mods",
+      "missingContentHint": "Faite par Kiln avant la première sauvegarde d'un monde chargé sans des éléments de mods avec lesquels il avait été sauvegardé, ou une fois après une mise à jour de Kiln : le monde et les données de Kiln à son sujet.",
       "restore": "Restaurer",
       "title": "Copies de secours",
       "subRunning": "Une copie de secours faite maintenant est créée juste après une nouvelle sauvegarde.",
@@ -3695,6 +3709,14 @@
       "lookEdit": "Modifier l'apparence",
       "lookBack": "Toutes les parties",
       "lookDone": "Terminé"
+    },
+    "frame": {
+      "allServers": "‹ Tous les serveurs",
+      "live": "en direct",
+      "switch": "Autres serveurs",
+      "switchItem": "{name}, {state}",
+      "unknown": "État inconnu",
+      "updating": "Mise à jour"
     }
   },
   "play": {
@@ -4819,6 +4841,7 @@
       "withoutMods": "avant un lancement sans mods",
       "unverified": "avant un lancement non vérifié",
       "newBuild": "avant une nouvelle version du jeu",
+      "missingContent": "copie de sécurité du contenu de mods",
       "profileSwap": "avant changement de profil"
     },
     "title": "Copies de secours",
@@ -4837,6 +4860,7 @@
     "noneHint": "Kiln fait une copie de secours avant un lancement avec d'autres mods et avant chaque lancement sans mods.",
     "restoreAsk": "Restaurer cette copie de secours ?",
     "restoreMessage": "Vos sauvegardes actuelles sont d'abord copiées. Steam Cloud peut ensuite demander quelle copie garder : choisissez {local}.",
+    "missingContentFirst": "Installez les mods avec lesquels ce monde a été sauvegardé avant de le restaurer : un démarrage sans eux fait de nouveau perdre leurs éléments.",
     "local": "locale",
     "restored": "Restaurée",
     "deleteAsk": "Supprimer cette copie de secours ?",
@@ -5205,7 +5229,11 @@
       "switchBackDetail": "Ce jeu avait Kiln {from} de la bêta ; celui de la version publiée va avec ce lanceur.",
       "profileNotReady": "Le jeu n’a pas démarré. Vérifiez votre profil dans les paramètres et réessayez. {reason}",
       "switchBackFailed": "Kiln {to} n'a pas pu être installé : le jeu se lance avec Kiln {from} de la bêta",
-      "directly": "Lancé directement."
+      "directly": "Lancé directement.",
+      "partsAdding": "Ajout du composant {parts} de Kiln avant le lancement du jeu",
+      "partsAdded": "Composant {parts} de Kiln ajouté",
+      "partsAddedDetail": "Un mod que vous avez activé en a besoin.",
+      "partsFailed": "Le composant {parts} de Kiln n'a pas pu être ajouté, et le jeu n'a pas démarré. Désactivez les mods qui en ont besoin, ou corrigez ceci et appuyez à nouveau sur Jouer"
     },
     "startProgress": {
       "quietMods": "Le jeu attend à son menu : Kiln charge les mods quand le jeu les demande (sur certains PC, seulement au chargement d'un monde).",
@@ -5799,6 +5827,14 @@
         "buildTitle": "Enshrouded a été mis à jour",
         "buildBody": "Kiln n'a pas encore vérifié cette version du jeu. Ouvrez Kiln Launcher avant de jouer."
       }
+    },
+    "leaveGuard": {
+      "title": "Quitter sans enregistrer ?",
+      "text": "Pas encore enregistré : {what}.",
+      "cannotSave": "Il ne peut pas être enregistré pour l'instant. Restez pour conserver les modifications, ou ignorez-les.",
+      "stay": "Rester",
+      "discard": "Ignorer les modifications",
+      "save": "Enregistrer et quitter"
     }
   },
   "format": {
@@ -7690,14 +7726,41 @@
         "modPart": "Certaines apparences de mods ne s'affichent pas encore en 3D ; l'apparence du jeu les remplace.",
         "restoring": "Rétablissement de la vue 3D…",
         "noStatus": "Le lanceur n'a pas pu vérifier les fichiers du personnage 3D.",
-        "actions": {"prepare": "Créer maintenant", "update": "Mettre à jour", "retry": "Réessayer", "cancel": "Annuler", "games": "Ouvrir les Paramètres", "render": "Ouvrir les Paramètres", "again": "Réessayer", "refresh": "Réessayer"}
+        "actions": {
+          "prepare": "Créer maintenant",
+          "update": "Mettre à jour",
+          "retry": "Réessayer",
+          "cancel": "Annuler",
+          "games": "Ouvrir les Paramètres",
+          "render": "Ouvrir les Paramètres",
+          "again": "Réessayer",
+          "refresh": "Réessayer"
+        }
       },
-      "views": {"body": "Corps entier", "head": "Tête", "eyes": "Yeux"},
-      "tabs": {"shape": "Taille du corps", "parts": "Parties du corps"},
+      "views": {
+        "body": "Corps entier",
+        "head": "Tête",
+        "eyes": "Yeux"
+      },
+      "tabs": {
+        "shape": "Taille du corps",
+        "parts": "Parties du corps"
+      },
       "takeOff": "Retirer",
       "takeOffParts": "Retirer les parties du corps",
       "someMod": "Un mod",
-      "modKinds": {"body": "Corps d'un mod", "preset": "Préréglage d'un mod", "voice": "Voix d'un mod", "hair": "Coiffure d'un mod", "beard": "Barbe d'un mod", "hairColor": "Couleur de cheveux d'un mod", "beardColor": "Couleur de barbe d'un mod", "skin": "Couleur de peau d'un mod", "eyeBrows": "Couleur de sourcils d'un mod", "eyes": "Couleur des yeux d'un mod"},
+      "modKinds": {
+        "body": "Corps d'un mod",
+        "preset": "Préréglage d'un mod",
+        "voice": "Voix d'un mod",
+        "hair": "Coiffure d'un mod",
+        "beard": "Barbe d'un mod",
+        "hairColor": "Couleur de cheveux d'un mod",
+        "beardColor": "Couleur de barbe d'un mod",
+        "skin": "Couleur de peau d'un mod",
+        "eyeBrows": "Couleur de sourcils d'un mod",
+        "eyes": "Couleur des yeux d'un mod"
+      },
       "modPart": "Partie du corps d'un mod",
       "partHidden": "Masquée",
       "races": "Races",
@@ -7706,12 +7769,29 @@
       "runtimeOld": "Le Kiln de ce jeu est trop ancien pour ces apparences ; Kiln {version} ou plus récent les applique.",
       "runtimeNone": "Kiln n'est pas installé dans ce jeu ; Kiln {version} ou plus récent applique ces apparences.",
       "lockedMod": "Son mod décide qui peut la porter",
-      "slots": {"head": "Tête", "hair": "Cheveux", "eyebrow": "Sourcils", "beard": "Barbe", "neck": "Cou", "collar": "Épaules", "chest": "Torse", "waist": "Taille", "crotch": "Hanches", "upperarms": "Bras", "lowerarms": "Avant-bras", "hands": "Mains", "upperlegs": "Cuisses", "lowerlegs": "Jambes", "feet": "Pieds"},
+      "slots": {
+        "head": "Tête",
+        "hair": "Cheveux",
+        "eyebrow": "Sourcils",
+        "beard": "Barbe",
+        "neck": "Cou",
+        "collar": "Épaules",
+        "chest": "Torse",
+        "waist": "Taille",
+        "crotch": "Hanches",
+        "upperarms": "Bras",
+        "lowerarms": "Avant-bras",
+        "hands": "Mains",
+        "upperlegs": "Cuisses",
+        "lowerlegs": "Jambes",
+        "feet": "Pieds"
+      },
       "partsNone": "Aucune partie du corps de mod.",
       "modsNone": "Aucune apparence de mod.",
       "gameSize": "Taille normale",
       "height": "Hauteur",
       "width": "Largeur",
+      "widthSaved": "Largeur (enregistrée uniquement)",
       "widthFollows": "Suit la hauteur",
       "play": "Écouter la voix",
       "presetHint": "Un préréglage change toutes les parties.",
@@ -8786,6 +8866,14 @@
           "other": "Votre bibliothèque contient {count} fichiers d'exécution Kiln ou .NET importés comme mods ({files}). Ce ne sont pas des mods et ils encombrent votre liste. Fermez le jeu, retirez ceux ajoutés à un profil, puis ouvrez Paramètres > Mods et profils > Bibliothèque > Nettoyer."
         }
       },
+      "missing-content": {
+        "title": "Un monde a été chargé sans du contenu de mods avec lequel il a été sauvegardé",
+        "text": "Le monde a été sauvegardé avec ces éléments de mods, et ce démarrage ne les a pas. Ce qui s'en trouvait dans le monde, le jeu l'a laissé de côté, avec tout ce qui s'y trouvait, et la prochaine sauvegarde du monde rend cela définitif. Si vous avez retiré le mod volontairement, il n'y a rien à faire.",
+        "placed": "Éléments à placer : {placed}.",
+        "items": "Objets qui se trouvaient peut-être dans ses coffres : {items}.",
+        "copied": "Kiln a copié le monde d'avant cela dans {folder}.",
+        "notCopied": "Kiln n'a pas pu copier le monde avant : {why}."
+      },
       "voxel-store": {
         "title": "Le monde dépasse la mémoire de construction vanilla",
         "text": "Ce monde peut nécessiter plus de mémoire pour les constructions. Kiln {version} et les versions ultérieures l’augmentent automatiquement. Par défaut, les joueurs sans Kiln ne peuvent pas rejoindre ce monde. Faites une copie de vos sauvegardes avant de jouer sans Kiln.",
@@ -8828,6 +8916,11 @@
         "shroudforgeOffServer": "Retirez le dossier placé manuellement pour {mods} de mods/ sur le serveur.\nAjoutez le mod via « Ajouter des mods » pour que Kiln place sa propre copie activée, puis redémarrez le serveur."
       },
       "runtime-in-library": "Si certaines de ces DLL d'exécution ont été ajoutées à un profil, retirez-les d'abord du profil.\nFermez Enshrouded, puis ouvrez Paramètres > Mods et profils > Bibliothèque et cliquez sur Nettoyer pour supprimer les copies inutilisées.",
+      "missing-content": {
+        "copied": "Fermez le jeu ou arrêtez le serveur. Ne continuez pas à jouer dans ce monde avant cela : la copie ne contient rien de ce qui se passe ensuite.\nRéinstallez le mod manquant. S'il est installé mais a eu des erreurs, mettez-le à jour ou réparez-le.\nSur la page des sauvegardes (pour un serveur : sa page de copies de secours), restaurez la copie marquée « copie de sécurité du contenu de mods ». Elle ne remet que ce monde.\nRelancez avec Kiln.",
+        "notCopied": "Copiez votre dossier de sauvegarde en lieu sûr avant de continuer à jouer : son dossier « backup » contient d'anciennes sauvegardes du jeu lui-même.\nRéinstallez le mod manquant. S'il est installé mais a eu des erreurs, mettez-le à jour ou réparez-le.\nSi les éléments ont disparu, remettez une sauvegarde d'avant, puis relancez avec Kiln.",
+        "unknown": "Copiez votre dossier de sauvegarde en lieu sûr avant de continuer à jouer : son dossier « backup » contient d'anciennes sauvegardes du jeu lui-même.\nRéinstallez le mod manquant. S'il est installé mais a eu des erreurs, mettez-le à jour ou réparez-le.\nSi les éléments ont disparu, remettez une sauvegarde d'avant, puis relancez avec Kiln."
+      },
       "voxel-store": "Fermez les applications gourmandes en mémoire (navigateurs, autres jeux) avant de charger de grands mondes afin que Kiln dispose de suffisamment de RAM libre.\nSi vous avez défini un plafond manuel, ouvrez {config} et augmentez {setting} (ou définissez-le sur 0 pour utiliser automatiquement la RAM disponible).",
       "compat-layers": "Cliquez sur Réparer dans Paramètres de Windows, plus bas. Windows demande une fois l’accord d’un administrateur, et Annuler remet tout.\nOu faites-le vous-même ({programs}) : clic droit sur le programme, ouvrez Propriétés > Compatibilité, cliquez sur « Modifier les paramètres pour tous les utilisateurs », puis décochez « Exécuter ce programme en tant qu'administrateur » et tout mode de compatibilité."
     },
@@ -9362,5 +9455,92 @@
     "sponsored": {
       "label": "Sponsorisé"
     }
+  },
+  "liveNotice": {
+    "regionLabel": "Mises à jour et annonces en direct",
+    "pillUpdateAvailable": "MISE À JOUR DISPONIBLE",
+    "pillDownloading": "TÉLÉCHARGEMENT",
+    "pillUpdateReady": "MISE À JOUR PRÊTE",
+    "pillUpdated": "MIS À JOUR",
+    "pillNexusUpdate": "NOUVELLE VERSION SUR NEXUS",
+    "pillInfo": "NOTIFICATION",
+    "pillWarning": "AVERTISSEMENT",
+    "pillCritical": "ALERTE",
+    "updateAvailable": "Kiln {version} est disponible",
+    "downloading": "Téléchargement de Kiln {version}",
+    "downloadingProgress": "Téléchargement de Kiln {version} : {progress}",
+    "updateReady": "Kiln {version} est prêt à être appliqué",
+    "justUpdated": "Mis à jour vers Kiln {version}",
+    "nexusAvailable": "Kiln {version} est disponible sur Nexus Mods",
+    "updateNow": "Mettre à jour",
+    "downloadNow": "Télécharger",
+    "releaseNotes": "Notes de version",
+    "restartNow": "Mettre à jour et redémarrer",
+    "later": "Plus tard",
+    "ackOk": "OK",
+    "openNexus": "Ouvrir Nexus Mods",
+    "dismiss": "Ignorer",
+    "moreCount": {
+      "one": "+{count} notification de plus",
+      "other": "+{count} notifications de plus"
+    },
+    "moreHeading": "Notifications actives",
+    "notesModalTitle": "Notes de version de Kiln {version}",
+    "notesEmpty": "Aucun résumé n'a été fourni pour cette version.",
+    "openFullNotes": "Ouvrir les notes complètes",
+    "close": "Fermer",
+    "installFailed": "Impossible de lancer la mise à jour du lanceur.",
+    "restartFailed": "Impossible de redémarrer dans la mise à jour."
+  },
+  "capabilityConflicts": {
+    "title": "Fonctionnalités bloquées",
+    "sub": "Un autre module a modifié le code du jeu dont ces fonctionnalités ont besoin. Si vous reconnaissez le mod, essayez de le désactiver et de redémarrer le jeu.",
+    "asOf": "Signalé {time}",
+    "changedBy": "Modifié par {module}",
+    "path": "Fichier : {path}",
+    "symbol": "Fonction du jeu : {symbol}"
+  },
+  "datapackImport": {
+    "title": "Ajouter un pack de données",
+    "add": "Ajouter un pack",
+    "active": "Profil actif · {name}",
+    "addedTo": "{name} est prêt dans {profile}.",
+    "addedToLibrary": "{name} a été enregistré dans la Bibliothèque.",
+    "adding": "Ajout…",
+    "all": "Affecte chaque entrée",
+    "currentVersion": "Actuellement dans ce profil · {version}",
+    "findGame": "Configurez Enshrouded dans Kiln avant d'ajouter ce pack.",
+    "installKiln": "Installez Kiln dans Enshrouded avant d'ajouter ce pack.",
+    "library": "Kiln enregistrera le pack dans la Bibliothèque. Vous pourrez l'ajouter à un profil plus tard.",
+    "loading": "Lecture du pack de données…",
+    "moreSections": "{count} de plus dans le JSON ci-dessous",
+    "new": "Kiln créera le profil {name} et y ajoutera le pack.",
+    "restart": "Les modifications s'appliquent au prochain lancement d'Enshrouded.",
+    "resume": "Kiln réactivera {name} et y ajoutera le pack.",
+    "saveToLibrary": "Enregistrer dans la Bibliothèque",
+    "section": {
+      "abilities": "Capacités",
+      "arsenals": "Arsenaux",
+      "buffs": "Bonus",
+      "creatures": "Créatures",
+      "drops": "Tables de butin",
+      "gear": "Équipement",
+      "gearRules": "Règles d'équipement",
+      "itemdata": "Données d'objets",
+      "items": "Objets",
+      "loot": "Butin aléatoire",
+      "options": "Options du pack",
+      "perks": "Atouts",
+      "recipes": "Recettes",
+      "registry": "Progression et autres réglages du registre",
+      "sequences": "Séquences",
+      "skills": "Compétences",
+      "templates": "Modèles"
+    },
+    "update": "Mettre à jour le pack",
+    "viewJson": "Voir le JSON du pack de données"
+  },
+  "kwDeck": {
+    "readOnly": "Votre rôle peut les consulter mais pas les modifier."
   }
 }

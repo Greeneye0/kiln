@@ -30,6 +30,38 @@ public sealed class FurnitureFieldsTests : IDisposable
         return handle;
     }
 
+    /// <summary>A placed thing names its template by GUID, so a renamed block keeps it only with Was (docs/kiln/modding/blocks.md).</summary>
+    [Fact]
+    public void A_renamed_placed_block_keeps_its_templates_GUID_with_Was_and_only_then()
+    {
+        static string Guid(JsonObject j) => (string)Template(j)["guid"]!;
+        var mod = Mod("furniture-renamed");
+        var visual = new VisualBlock { Like = "Prop_Decoration_T2_Vase_Clay_01" };
+        var chest = Guid(Lower(new ContainerBlock { Name = "Chest", Visual = visual, Slots = 24 }, "big_chest", mod));
+        Assert.Equal(chest, Guid(Lower(new ContainerBlock { Name = "Chest", Visual = visual, Slots = 24, Was = "big_chest" }, "oak_chest", mod)));
+        Assert.NotEqual(chest, Guid(Lower(new ContainerBlock { Name = "Chest", Visual = visual, Slots = 24 }, "oak_chest", mod)));
+        var lamp = Guid(Lower(new PropBlock { Name = "Lamp", Visual = visual }, "lamp", mod));
+        Assert.Equal(lamp, Guid(Lower(new PropBlock { Name = "Lamp", Visual = visual, Was = "lamp" }, "lantern", mod)));
+        var forge = Guid(Lower(new StationBlock { Name = "Forge" }, "forge", mod));
+        Assert.Equal(forge, Guid(Lower(new StationBlock { Name = "Forge", Was = "forge" }, "cold_forge", mod)));
+    }
+
+    [Fact]
+    public void The_line_about_blocks_that_are_gone_says_what_does_not_stay()
+    {
+        var items = BlockRuntime.MissingText("chestmod", ["ruby"], []);
+        Assert.Contains("Stacks of them stay as [Missing: ...]", items, StringComparison.Ordinal);
+        Assert.EndsWith("say Was = \"ruby\" on it (\"was\" in JSON): saves keep it", items, StringComparison.Ordinal);
+        Assert.DoesNotContain("placed", items, StringComparison.Ordinal);
+        var placed = BlockRuntime.MissingText("chestmod", ["big_chest", "ruby"], ["big_chest"]);
+        Assert.Contains("no block of chestmod makes any more: big_chest, ruby.", placed, StringComparison.Ordinal);
+        Assert.Contains("What was placed in the world from big_chest does not stay", placed, StringComparison.Ordinal);
+        Assert.Contains("repair it before you play on", placed, StringComparison.Ordinal);
+        Assert.Contains("Was = \"big_chest\"", placed, StringComparison.Ordinal);
+        Assert.Contains("restore that copy", placed, StringComparison.Ordinal);
+        Assert.DoesNotContain("nothing is lost", items + placed, StringComparison.Ordinal);
+    }
+
     private static string?[] Names(JsonNode? list) => list is JsonArray a ? [.. a.Select(x => (string?)x)] : [];
 
     public void Dispose()

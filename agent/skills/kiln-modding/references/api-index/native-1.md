@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.69): part 1 of 4
+# Native ABI rows (mod API 0.2.71): part 1 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -333,7 +333,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_client_crosshair.h `KilnClientCrosshairApi.get` @8 `0.2.22` — The newest sample, copied into *out (out->size >= sizeof(KilnCrosshairHit)); *out_reason (may be NULL)...
 
 ## services/kiln_client_game_input.h — service `kiln.client.game_input`
-### KilnClientGameInputApi — 72 bytes
+### KilnClientGameInputApi — 80 bytes
 - kiln_client_game_input.h `KilnClientGameInputApi.last` @8 `0.2.28` — The newest sample into *out (out->size >= sizeof(KilnGameInputSample)); *out_reason (may be NULL) says...
 - kiln_client_game_input.h `KilnClientGameInputApi.subscribe` @16 `0.2.28` — fn(sample, user) at every sample whose gate is OPEN, until unsubscribe or the owner is revoked.
 - kiln_client_game_input.h `KilnClientGameInputApi.repeat` @24 `0.2.28` — Presses 'action' for one sample and releases it at the following ones, again every interval_ms (raised to...
@@ -342,6 +342,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_client_game_input.h `KilnClientGameInputApi.subscribe2` @48 `0.2.68` — v3: subscribe with flags (KILN_GAME_INPUT_WHILE_UNFOCUSED, or 0: subscribe itself).
 - kiln_client_game_input.h `KilnClientGameInputApi.play` @56 `0.2.68` — v3: a play (above): steps queued with play_step, each decided once through done, until unsubscribe(*out)...
 - kiln_client_game_input.h `KilnClientGameInputApi.play_step` @64 `0.2.68` — v3: queues *step on the play 'play'.
+- kiln_client_game_input.h `KilnClientGameInputApi.play_held` @72 `0.2.71` — v4 (since 0.2.0-dev.33.23; Kiln.Client GameInputPlayer.IsHeld): the actions the play 'play' keeps down as...
 
 ## services/kiln_client_skill_input.h — service `kiln.client.skill_input`
 ### KilnClientSkillInputApi — 32 bytes

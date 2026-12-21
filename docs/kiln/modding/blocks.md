@@ -67,10 +67,11 @@ An effect is what happens. It has no resource of its own: it becomes statements 
 | `Vfx` | A VFX there: see [VFX](#vfx) |
 | `Sound` | A sound there, for everyone near who has Kiln: a cue of this mod (needs `clients: mod`), `"other-mod:name"`, or a cue's GUID |
 | `Screen` | A full-screen effect for the target when it is a player, or for players near the place: [screen-effects.md](screen-effects.md) |
-| `Damage`, `Knockback`, `Flinch` | A hit. `Damage.Ice(40) + Damage.Fire(10)`. `Wood`, `Stone`, `Metal` and `Explosion` (`"wood"`, `"stone"`, ...) are the game's damage to things, not creatures: `Stone` hurts terrain, rocks and structures only and takes no health from a creature or a player. An earth spell that should hurt creatures deals `Blunt` (and `Stone` beside it to break rock) |
+| `Damage`, `Knockback`, `Flinch` | A hit. `Damage.Ice(40) + Damage.Fire(10)`; plus a share of the target's maximum health, since 0.2.0-dev.33.23 (**Share of maximum health** below). `Wood`, `Stone`, `Metal` and `Explosion` (`"wood"`, `"stone"`, ...) are the game's damage to things, not creatures: `Stone` hurts terrain, rocks and structures only and takes no health from a creature or a player. An earth spell that should hurt creatures deals `Blunt` (and `Stone` beside it to break rock) |
 | `Heal`, `Restores` | `Restore.Mana(20) + Restore.Stamina(10)`. Less than 0 takes it away. A target without that attribute gets nothing: most creatures have no mana |
 | `Removes` | Statuses taken off: blocks by name, or `GameBuffs` constants |
 | `Cleanses` | Since 0.2.0-dev.32.37: every debuff of these kinds taken off, a step later on the server (`Abilities.RemoveBuffsTagged`): `Cleanses = [BuffTag.Poison]` is an antidote, JSON `"cleanses": ["poison"]`. Kinds: `poison`, `fire`, `frost`, `slow`, `bleed`, `shroud`, `stun`, `wet` (from the game's data, [abilities.md](../services/abilities.md)), or a mod's own tag. A status of that kind the same effect applies goes too |
+| `Revives` | Since 0.2.0-dev.33.23: a downed player is revived, as when a friend has finished holding revive, with no hold ([`Players.Revive`](../services/players.md#revive-a-downed-player-since-020-dev3323), a step or two later on the server): `Revives = new PlayerReviveBlock { Health = 0.5 }` brings them back with half their maximum health (JSON `"revives": { "health": 0.5 }`; more than 0, at most 1). In an `Area` or a zone (`Around`, `Cone`, `Zone` deliveries too) it reaches the downed ones in range, who get the revive and none of the effect's other parts; the living ones get the rest and no revive. A friendly spell says `Affects = AreaAffects.Friends`. On a target of its own (a projectile's hit, `On = Caster`) the server revives it only when it is a downed player. A resurrection: `new AroundBlock { Radius = 6, Affects = AreaAffects.Friends, Effects = [new EffectBlock { Revives = new PlayerReviveBlock { Health = 0.5 } }] }`. A plain `Heal` that reaches a downed player stands them up too, as any heal does (the game clears the downed state once their health is above 0; `PlayerRevivedEvent` kind `Heal`); `Revives` is the game's full revive outcome on top: a share of the maximum, the caster's shroud time, body heat and oxygen when the caster is a player standing (a creature's revive copies nothing), and the game's revive event (kind `KilnRevive`) naming the caster, whatever the delivery |
 | `Applies` | A status put on: a block, or a `GameBuffs` constant. `new StatusApply { Status = chilled, Seconds = 4 }` to set the time |
 | `Then` | More effects, after this one, at the same target or place |
 | `Casts` | An ability the target casts, as from code: its costs and cooldown apply. `new EffectBlock { On = EffectOn.Caster, Casts = "flame-step" }` on a perk's hit casts it for the one who hit |
@@ -122,10 +123,65 @@ damage event's actual amount, matched to the spell's item, then heals the caster
 
 **Damage numbers.** On a spell, the first `Damage` is its main hit: `Damage.Ice(40)` is the number in the tooltip, and the staff's power adds to it in a cast, as the game does. `Flat = true` makes it exactly the number written. Everything else is exactly the number written. The target's armour and the attacker's stats apply after, as for every hit.
 
+**Share of maximum health** (since 0.2.0-dev.33.23). A damage also takes a share of the target's maximum health, per kind,
+with a cap and an elite's and a boss's own share or cap:
+```json
+"onTick": [ { "damage": { "poison": 6, "flat": true, "maxHealthShare": { "poison": 0.02 }, "maxHealthCap": 80,
+                          "boss": { "maxHealthCap": 40 } } } ]
+```
+```csharp
+Damage = Damage.Poison(6) with { Flat = true, MaxHealthShare = new DamageShares { Poison = 0.02f }, MaxHealthCap = 80,
+                                 Boss = new MaxHealthPart { MaxHealthCap = 40 } }
+```
+- Each tick deals 6 poison plus 2% of the target's maximum health as poison: 26 on a 1,000-health wolf. The share is at most
+  80 for an ordinary target and at most 40 for a boss.
+- `maxHealthShare` takes `cut`, `pierce`, `blunt`, `fire`, `ice`, `shroud`, `lightning` and `poison` (0.02 is 2%).
+- `maxHealthCap` is the most the share part of one hit adds, all its kinds together, before resistances. Several kinds keep
+  their proportions under it. With no cap, the share has no other limit than 1,000,000,000 a hit (beyond any creature's
+  health: the game turns a hit's damage into whole health points).
+- The share is part of the same hit as the fixed numbers: one typed hit. So the target's resistance to the kind applies to
+  it, and its armour where the game armours that kind (cut, pierce, blunt, fire, ice and shroud: the game's armour step
+  leaves poison and lightning as they are); players see the game's own damage number of that kind, and the caster's damage
+  bonuses scale it as they scale the rest of the hit.
+- `elite` and `boss` each take their own `maxHealthShare` and/or `maxHealthCap`. What one leaves out comes from the next one
+  down: a boss without values takes the elite's, and an elite without them takes the ordinary ones.
+- Elites and bosses come from the game's data, not from a Kiln list. A boss is a creature whose template has the game's
+  `Boss` component (`CreatureTemplate.IsBoss`). An elite is a creature the game names an elite (`CreatureRanks.IsElite`, the
+  rule statuses' `"stunImmune": "elite"` uses); a mod adjusts it with `CreatureRanks.AddElite` and `AddNotElite`. When Kiln
+  cannot tell a target's rank (a prop, a dummy, or the game's reads are off), the hit takes the smallest of the three
+  values, kind by kind. A boss never gets an uncapped share by mistake.
+- The maximum is read when the hit lands: the game's `Health_Max`, which the target's health bar also shows. So each tick of
+  a status takes the share of the maximum the target has at that moment: one that grew or shrank (a buff, a level, another
+  mod's `MaxHealth`) takes the share of its new maximum. A target with no maximum health takes the fixed numbers only.
+- It is for an effect's damage: a delivery's effects, a status's `onTick`, `onApply` and `onExpire`, an `onHit`, an
+  `area`. A spell's or a weapon's own item damage (`SpellBlock.Damage` with a game delivery, `WeaponStats.Damage`,
+  `AmmoBlock.Damage`) is dealt by the game itself, so a share there is refused when the block compiles.
+- In the program it compiles to the game's `fetchOptionalAttribute(Health_Max)` and Kiln's native `kiln.MaxHealthShare`
+  ([impact.md](impact.md)), right before the hit's `applyDamage`. Where Kiln's synchronous natives are off on a game build
+  (`abilities.natives.sync` unavailable), the effect compiles without its share and the hit deals its fixed numbers only;
+  kiln.log says so once.
+- From C#, the same typed hit for one number is `Combat.DamageOfKind(target, amount, DamageType.Poison, attacker)`
+  ([combat.md](../services/combat.md)).
+- Reading it back: `d.MaxHealthShareFor(target)` (server, tick thread) is what the share of `DamageBlock d` adds to the next
+  hit on that target, per kind (a `DamageBlock` with only the kinds set), before the caster's bonuses and the target's
+  defences: its maximum health and rank now. `d.MaxHealthShareFor(maxHealth, rank)` is the same for numbers you have
+  (any thread), e.g. a tooltip's "2% of 1,000". `CreatureRanks.Of(target)` is the rank a hit uses (`CreatureRank.Ordinary`,
+  `Elite`, `Boss`; null when Kiln cannot tell), and `rank.DisplayName()` names it. What a hit really took, per kind, is
+  `EntityDamagedEvent.DamageByType[DamageType.Poison]`.
+  ```csharp
+  var gas = Damage.Poison(6) with { Flat = true, MaxHealthShare = new DamageShares { Poison = 0.02f }, MaxHealthCap = 80,
+                                    Boss = new MaxHealthPart { MaxHealthCap = 40 } };
+  float next = gas.MaxHealthShareFor(target).Poison;   // 2% of its maximum now, at most 80 (40 on a boss)
+  ```
+- `a + b` adds two damages' shares rank by rank: for an ordinary target, an elite and a boss, each side's share for that
+  rank adds kind by kind, and the caps add when both sides have a share there (one without a cap leaves it without one).
+  Several kinds under one summed cap keep their proportions, so the sum can split its cap a little differently than the two
+  hits apart would.
+
 ## Statuses
 A buff or debuff in the game's buff bar. `Seconds`, `Kind`, `Look` (its icon and body effect: `StatusLook.Frost`, the frost slow's snail; `Poison`; `Fire`, the game's Burning with flames on the chest; without one a debuff has a timer's icon and a buff a blessing's, and neither a body effect), `Refreshes`, the three triggers above, `TickEvery`, `Screen` (a [screen effect](screen-effects.md) on its player while it lasts), and:
 
-`Description` is yours or absent: a status never shows the text of the game status its look comes from.
+`Description` is yours or absent: a status never shows the text of the game status its look comes from. Other languages: `Texts` ([Texts in other languages](#texts-in-other-languages)).
 
 **Applied again while it runs** (lab, server 27235125, 0.2.0-dev.32.37). With `Refreshes` (the default) the status goes on:
 its timer starts over (30 s status, 24 s left, applied again: 30 s left), and **`OnApply` does not run again**, nor
@@ -270,7 +326,7 @@ A stun can say who shrugs it off and how it wears off with use (since 0.2.0-dev.
 ```
 
 ## Spells
-`Cast` (`ManaCost`, `StaminaCost`, `Charges`, `Animation`, `ReleaseAt`), `Delivery`, `OnCast`, `Level`, `MaxCharges`, `Recipe`, `Description` (yours or none: never the text of the game spell it starts from). A cast takes its costs and `Charges` from the stack: 1 by default, 0 for a spell that is never used up. The tooltip's rows follow from the spell: mana, stamina, charge time, the first status's time, the first area's radius.
+`Cast` (`ManaCost`, `StaminaCost`, `Charges`, `Animation`, `ReleaseAt`), `Delivery`, `OnCast`, `Level`, `MaxCharges`, `Recipe`, `Description` (yours or none: never the text of the game spell it starts from), `Texts` (other languages: [Texts in other languages](#texts-in-other-languages)). A cast takes its costs and `Charges` from the stack: 1 by default, 0 for a spell that is never used up. The tooltip's rows follow from the spell: mana, stamina, charge time, the first status's time, the first area's radius.
 
 A spell's own programs can't `Leech` (they read no hit: [KL341](lint.md#kl341-leech-place)): give the caster a perk with the leech, which runs on every hit of the spell ([Spell hits and triggers](#spell-hits-and-triggers)), or leech from code with the C# recipe under [Effects](#effects) (**Leech from code**: `EntityDamagedEvent`, `Abilities.CauseOf`, `Combat.Heal`).
 
@@ -351,7 +407,7 @@ How a spell, a wand's attack or an ability gets there. A spell's staff and a wan
 | `AroundBlock` | Everyone within `Radius` of the caster | `around` |
 | `ConeBlock` | Everyone within `Range`, inside the whole aperture `Angle` (0 < angle ≤ 360 degrees); 360 reaches all around, and with `Affects` friends the caster too, as `around` does (below 360 the caster is never in its own cone). Its `Vfx` faces the aim; since 0.2.0-dev.32.37 `VfxAhead` puts it that many metres out along the aim (default: the cone's middle for a game VFX with a `radius` of its own, drawn at the cone's half-width there, else the hand). A breath, spray or beam-like VFX suits the hand; an area VFX (a storm, a pool, `Enemy_Bat_Frost_Attack_SnowStorm`) needs `VfxAhead`, about half the range, or it plays on the caster | `cone` |
 | `BeamBlock` | Everyone along a line, `Range` long and `Width` wide. With `Seconds` it keeps hitting every `TickEvery`, turning with the caster. On a held spell, the game's channel beam ([Held spells](#held-spells-channel)) | `beam` |
-| `ZoneBlock` | Hits every `TickEvery` for `Seconds` in a circle, line or ring. Place it `Ahead` of the caster or at the caster’s aim within `AimRange` with `At = PlaceAt.Aim` (JSON `"at": "aim"`, since 0.2.0-dev.32.37). See [Zones](#zones) for movement and [ground placement](#ground-placement-for-zones) for a stationary zone. | `zone` |
+| `ZoneBlock` | Hits every `TickEvery` for `Seconds` in a circle, line or ring. Place it `Ahead` of the caster or at the caster’s aim within `AimRange` with `At = PlaceAt.Aim` (JSON `"at": "aim"`, since 0.2.0-dev.32.37). See [Zones](#zones) for movement, [ground placement](#ground-placement-for-zones) for a stationary zone, and [walls](#walls-across-level-and-on-the-ground) for a line across the facing, level, on the ground (since 0.2.0-dev.33.23). | `zone` |
 | `ChainBlock` | The first within `Range` and `Angle`, then `Jumps` more, each within `JumpRange` of the last, never one twice. `Targets` picks whom, the caster included ([Chains](#chains-whom-they-reach)) | `chain` |
 | `SummonBlock` | `Count` of a `GameTemplates` template in front of the caster, or with `At = PlaceAt.Aim` (since 0.2.0-dev.32.37) side by side at the point the caster aims at, as its children; they go with their caster and `Max` caps them ([Summons: caster, cap and lifetime](#summons-caster-cap-and-lifetime)). `Side` and `Style` ([Summons](#summons-side-and-look)) | `summon` |
 
@@ -371,7 +427,8 @@ which act on every hit, ticks included.
 
 Since 0.2.0-dev.32.37 a zone has a shape, can move, and can start with a burst:
 - **`Shape`**: `Circle` (the default, `Radius`), `Line` (`Length` metres from where it is put along where it faces, `Width`
-  across: a wall of fire ahead of the caster with `Ahead`), `Ring` (`Radius`, and not within `Inner` of its middle). A
+  across: a wall of fire ahead of the caster with `Ahead`; since 0.2.0-dev.33.23 across the facing with `Across`,
+  [Walls](#walls-across-level-and-on-the-ground)), `Ring` (`Radius`, and not within `Inner` of its middle). A
   circle and a ring need a `Radius` (a missing one is an error by name), a line a `Length`. A line measures where each one
   stands, as the zone's query counts them, and is level with where it was put: who stands more than half its `Width` above
   or below it is not on it. A circle's or a ring's game VFX with a `radius` parameter draws at the zone's `Radius` unless
@@ -478,6 +535,80 @@ Pass a non-null name and call from live mod code on the tick thread. Kiln throws
 for a null name and `InvalidOperationException` on other threads, in program-wrap handlers, during boot,
 block-kind staging or unload. Reflection wraps these exceptions in `TargetInvocationException`.
 
+#### Walls: across, level and on the ground
+
+Since 0.2.0-dev.33.23 a zone says three more things. All three are off by default: a zone that says none of them
+compiles to the same program as before.
+
+- **`Across`** (`"across": true`, a line's only): the line runs across where it faces, `Length` from side to side,
+  centred on where it is put, instead of from there on along the facing. With `At = PlaceAt.Aim` and `GroundAim` it is a
+  wall at the aim point; with `Ahead` a wall in front of the caster. Its VFX copies spread along it as before, a copy at
+  the middle of each stretch of `VfxSpacing` metres.
+- **`Facing`** (`"facing": "level"`, any zone): `ZoneFacing.Aim` (the default) faces where the caster aims, up or down
+  too: a line aimed up rises, `Ahead` goes up the aim, and the VFX tilt with it. `ZoneFacing.Level` keeps the heading
+  alone: aiming up or down tilts neither the zone, the way it is put `Ahead`, its line nor its VFX. A zone that
+  `FollowsCaster` is levelled again at each hit. Looking straight down, the heading is where the top of the view points.
+- **`FollowsGround`** (`"followsGround": true`, a line that stays where it is put: no `Moves`, no `FollowsCaster`): each
+  stretch of the line (the stretches its VFX copies stand on, one per `VfxSpacing` metres, at most 16) sits on the ground
+  under its middle. Its copy stands there, and whom it hits there is measured from there. A line that follows the ground
+  faces level. `MaxGroundOffset` (0.5 to 32 m, default 4) is how far above or below the line Kiln looks for that ground.
+
+More Spells' Wall of Fire as a wall where the caster aims, on a slope:
+```json
+{
+  "type": "zone", "at": "aim", "groundAim": true, "aimRange": 30,
+  "shape": "line", "length": 15, "width": 2, "across": true, "followsGround": true,
+  "seconds": 15, "tickEvery": 1, "vfxSpacing": 2,
+  "vfx": "game:Zone_Spell_Fire_Pillar_1",
+  "effects": [{ "damage": { "fire": 18 } }]
+}
+```
+```csharp
+var wall = new ZoneBlock
+{
+    At = PlaceAt.Aim, GroundAim = true, AimRange = 30, Shape = AreaShape.Line, Length = 15, Width = 2,
+    Across = true, FollowsGround = true, Seconds = 15, TickEvery = 1, VfxSpacing = 2,
+    Vfx = new VfxRef("game:Zone_Spell_Fire_Pillar_1"), Effects = [new EffectBlock { Damage = Damage.Fire(18) }],
+};
+```
+
+**How the ground is found.** A world program can't cast a voxel ray, so the zone asks Kiln's
+[`kiln.ZoneLine`](../services/abilities.md#kilnzoneline-since-020-dev3323) once, where it is put, and waits for the
+answer before its VFX and its first hit. Between steps, on the server's tick thread, Kiln casts
+[`Queries.GroundBelow`](../services/queries.md) under the middle of each stretch: from 0.25 m above the line down
+`MaxGroundOffset` and 0.25 m. Where that ray starts inside the ground (the ground rises above the line there), Kiln climbs:
+the next ray starts 1 m higher and looks down to where the last one started, until one starts in the air, at most up to
+`MaxGroundOffset` above the line (in at most 8 such rays: longer steps for a `MaxGroundOffset` over 8.25 m). So the
+stretch stands on the ground it runs into, not on a roof, a ceiling or an overhang above that ground. A stretch costs one
+ray, and one more per metre where the ground rises above the line: at most 5 with the default 4 m, once for the zone.
+Every line together casts at most 16 rays a step, out of
+the step's shared 64 ([the budget](../services/queries.md#the-budget)); a line usually starts a step after it is put,
+a few steps when many lines are put at once, and never waits more than 1.25 s. After that its hits cast no rays: each
+hit costs one call of the native per creature or player the zone's query found.
+
+**What it stands on.**
+- **A cliff's edge or a drop**: a stretch with no ground within `MaxGroundOffset` below it stays at the line's height,
+  in the air.
+- **A wall or a steep rise**: ground more than `MaxGroundOffset` above the line leaves that stretch at the line's height,
+  inside it.
+- **Water**: the game's voxel rays don't see water. A stretch over shallow water stands on its bed, under the water; over
+  water deeper than `MaxGroundOffset` it stays at the line's height.
+- **A building**: its blocks are voxels, so a stretch over a floor or a roof stands on it. Props (furniture, plants) and
+  creatures are not ground.
+- **Ground not loaded**: asked again each step for 1 s, then that stretch stays at the line's height.
+- **A place apart from the overworld** (the Cinder Vault a new character starts in): the rays are the overworld's, as the
+  aim's are, and answer "not loaded" there, so the line starts after 1 s and stays at its height.
+- **Refused** (a game client, or more than 256 lines at once): the whole line is level at its height and hit as a level
+  line, as without `FollowsGround`.
+- **No `kiln.ZoneLine`** (the game build has no `abilities.natives.sync`, or an older `kiln-abilities.dll`): Kiln can't
+  register the native, so a zone with `FollowsGround` or `Facing = ZoneFacing.Level` stops before it starts, as a zone
+  at the aim does without [`kiln.AimPoint`](../services/abilities.md#kilnaimpoint-since-020-dev3237). The capability
+  row `abilities.natives.sync` or `kiln.log` says why.
+
+Each stretch hits who stands within half the line's `Width` of it, at that stretch's height, as a level line does along
+its length; one who stands at a step between two stretches is tested against both. A line needs Kiln 0.2.0-dev.33.23
+(API 0.2.71) for these fields: an older Kiln refuses a block that says them.
+
 ### Chains: whom they reach
 `Targets` (since 0.2.0-dev.32.37, in place of `Affects`): `Enemy`, `Ally` (never the caster), `AllyOrSelf` (the ally in
 front, or the caster when there is none), `Self` (the caster), `Any` (enemy or friend, never the caster). With `Jumps = 0`
@@ -564,7 +695,7 @@ The ability above as data:
 } } }
 ```
 
-`Aim` is `Forward` or `NearestEnemy` (none in `Range`: no cast). `SpecialCost` costs the special-ability bar. Without `Cast.Animation` nothing plays and the delivery leaves at once, or after `ReleaseAt`; with one, the caster plays it and its event sends the delivery. `Item` makes an item that casts it when used: `Cast.Charges` is how many a cast takes, 0 keeps it, and a refused cast gives back what it took. A `Key` needs `clients: mod`; a chat command works on any client.
+`Aim` is `Forward` or `NearestEnemy` (none in `Range`: no cast). `SpecialCost` costs the special-ability bar. Without `Cast.Animation` nothing plays and the delivery leaves at once, or after `ReleaseAt`; with one, the caster plays it and its event sends the delivery. `Item` makes an item that casts it when used: `Cast.Charges` is how many a cast takes, 0 keeps it, and a refused cast gives back what it took. A `Key` needs `clients: mod`; a chat command works on any client. `Texts` gives its name and description in other languages ([Texts in other languages](#texts-in-other-languages)).
 
 ## Perks
 An enhancement in an item's `Perks`. The game's rule applies: it runs while the item is worn or in hand, once a player has unlocked that enhancement at an upgrade. A weapon's `OnHit` is the same with no unlock.
@@ -572,7 +703,7 @@ An enhancement in an item's `Perks`. The game's rule applies: it runs while the 
 var edge = Blocks.Define("frost-edge-perk", new PerkBlock { Name = "Frost Edge", Value = "5%", OnHit = [new EffectBlock { Chance = 0.05, Applies = chilled }] });
 Blocks.Define("glacier", new WeaponBlock { Name = "Glacier", Class = WeaponClass.Sword, Perks = [edge] });
 ```
-`Modifies`, `OnHit`, `OnKill`, `OnHitTaken`, `Description` (yours, what several `Modifies` entries say, or none: never the text of the game perk it starts from). `Value` is the number in front of its name in the tooltip (`"5%"`, `"12"`, `"2.5"`, `"8s"`); left out, there is none. Since 0.2.0-dev.32.37 Kiln no longer takes it from one `Modifies` entry or one on-hit `Chance` (a mod attribute used as a code, 8, showed as "+800%"): say it, and `kiln lint` warns ([KL342](lint.md#kl342-perk-value)) about a perk with a stat or a chance and no `Value`. `Icon` takes a game perk's icon, or a PNG in the mod's folder by the status icon's route.
+`Modifies`, `OnHit`, `OnKill`, `OnHitTaken`, `Description` (yours, what several `Modifies` entries say, or none: never the text of the game perk it starts from), `Texts` (other languages: [Texts in other languages](#texts-in-other-languages)). `Value` is the number in front of its name in the tooltip (`"5%"`, `"12"`, `"2.5"`, `"8s"`); left out, there is none. Since 0.2.0-dev.32.37 Kiln no longer takes it from one `Modifies` entry or one on-hit `Chance` (a mod attribute used as a code, 8, showed as "+800%"): say it, and `kiln lint` warns ([KL342](lint.md#kl342-perk-value)) about a perk with a stat or a chance and no `Value`. `Icon` takes a game perk's icon, or a PNG in the mod's folder by the status icon's route.
 
 ## Talents
 A `TalentBlock` is a node: in a tree of its own, or in the game's tree with `Game`. `Cost` per level, `MaxLevel`, `Requires`, `Modifies` (per level), `OnHit`, `OnKill`, `OnHitTaken`, `Keeps` a status, `OnStart`, and `Unlocks` an ability only those with it can cast.
@@ -591,6 +722,45 @@ Blocks.Define("ember-ward", new TalentBlock { Name = "Ember Ward", MaxLevel = 3,
 A tree goes on Kiln's own screen ([skills.md](../services/skills.md), part B): `Points`, `Menu`, `Key`, `Respec`; nodes without `Column` and `Row` are laid out from what leads where. A node's tooltip is its name, level and cost, and its `Description`, or what its `Modifies` say. The node names are what saves keep. A talent with `Game` is a node of the game's own tree (part A): its screen draws it and its skill points pay for it. Past the game's room it is a shadow node. A dedicated server reads its tree before mods load, so a node defined in code or a data file is in from the next start (Kiln.Sdk's bake cannot help here: a talent block needs the game to load, [baked.md](baked.md); `GameTree.Define` nodes are baked). Both need `clients: mod`. Names in `Requires`, `Unlocks` and `Keeps` are block references, so code and JSON can
 share them. Keep the tree, node and ability names stable: saves use them. `Skills.Unlock`, `Lock` and `Respec`
 exercise the server rules; a client still has to confirm the screen, key binding and learned talent presentation.
+
+## Texts in other languages
+Since 0.2.0-dev.33.23 (mod API 0.2.71). Spells and their `eternal`, statuses, perks and abilities take the `texts` map an
+[item](item-blocks.md) and a talent take: a name and a description per language, shown in each player's game language.
+`name` and `description` of the block are the English texts, and what a language shows when it has none of its own.
+```jsonc
+"frostbite": {
+  "name": "Frostbite", "description": "Frozen to the bone.", "seconds": 4,
+  "texts": {
+    "fr": { "name": "Engelure", "description": "Gelé jusqu'aux os." },
+    "de": { "name": "Frostbiss" }            // German shows the English description
+  }
+}
+```
+```csharp
+Blocks.Define("frostbite", new StatusBlock
+{
+    Name = "Frostbite", Description = "Frozen to the bone.", Seconds = 4,
+    Texts = new Dictionary<string, ItemTexts> { ["fr"] = new() { Name = "Engelure", Description = "Gelé jusqu'aux os." }, ["de"] = new() { Name = "Frostbiss" } },
+});
+```
+
+| Where | What a language changes |
+|---|---|
+| Spell (`SpellBlock.Texts`) | The spell item's name and tooltip text; `Items.DisplayNameIn(item, language)` and `Items.DescriptionIn(item, language)` read them. |
+| Eternal (`EternalSpell.Texts`) | The twin's. With no `description` of its own the twin shows the spell's, per language; its name is "Eternal " and the spell's name in English, so give `eternal.texts.<language>.name` for each language. |
+| Status (`StatusBlock.Texts`) | Its name and text in the buff bar. Read its name back in a language with its registry entry: `Content.Buffs.Get(handle.Guid)?.DisplayNameIn(language)` (`GameDataEntry.DisplayNameIn`; `DisplayName` in the game's language). `BuffId.DisplayName` and `EntityBuff.DisplayName` name the game's buffs only ([display-names.md](display-names.md)). |
+| Perk (`PerkBlock.Texts`) | Its line in the item's tooltip. Its name in a language: `Content.Perks.Get(handle.Guid)?.DisplayNameIn(language)`. |
+| Ability (`AbilityBlock.Texts`, `AbilityDefinition.Texts`) | Its name on the Keys page, in its cooldown line and in a refused cast's message; the server's reply to `/cast` and to its command in the caster's language ([`Players.LanguageOf`](../services/players.md#a-players-game-language)). `AbilityDefinition.NameIn(language)` and `DescriptionIn(language)` read them from code. |
+
+A language is chosen as for an item: the game's key (`"fr-fr"`, `"pt-br"`), then its primary language (`"fr"`, `"pt"`), then
+`"en"`, then `"*"`, then the block's English text. Keys are the game's (`"fr"`, `"de"`, `"pt-BR"`, `"zh-CN"`; `_` and `-`
+alike, any case) or `"*"`, 2 to 12 letters, digits, `-` or `_`. Only `name` and `description`; a blank one is none.
+
+Refused at load, with the error in the mod's report, and by `kiln lint`: a key that is no language, another field (`caption`,
+`lore`...), and a description in a language when the block has no English `description` (no English text to fall back on:
+the languages without one would show the text of the game status, perk or spell it starts from; lint
+[KL109](lint.md#kl109-schema-rule)). A perk whose `modifies` write its description has one; an eternal without a
+`description` of its own has the spell's. Older Kiln refuses `texts` on these blocks as an unknown field.
 
 ## What players do
 Any of the game's player states and actions ([player-states.md](player-states.md)) can drive effects:
@@ -762,7 +932,9 @@ An affix's and an affix pool's id is `"mod:name"` itself, as rolled items keep i
 
 To rename a block, keep the oldest name in `Was`: `Blocks.Define("frostlance", new SpellBlock { Was = "frostbolt", ... })`. Nothing in a save notices.
 
-A rename without `Was` makes a new item, and what the world holds of the old one stays as `[Missing: mod:item]`, so nothing is lost. Kiln logs a warning naming the old block, and `kiln blocks list` shows it.
+A rename without `Was` makes a new block. Stacks of the old item stay as `[Missing: mod:item]`. Anything placed in the world from the old block does not stay: the game leaves it out as it loads the world, with what was inside, and the next save makes that final. The same happens when a block has an error and is refused. Kiln logs a warning naming the old block, `kiln blocks list` shows it, and since 0.2.0-dev.33.23 Kiln [copies the world before that save](../client.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323).
+
+To get placed things back, add `Was` (or repair the block), restore that copy and start again. `Was` keeps the old block's GUIDs, so a chest in the copy is your renamed chest, with the same items.
 
 ## When a mod's blocks are there
 `Blocks.Find(name, mod)` gives a block's handle: its `Id` (an item's, a status's), `Guid`, `GameName`, and for a spell
@@ -859,3 +1031,9 @@ kiln blocks list [--mod ID] [--server SERVER]     the mods with blocks, their er
 kiln blocks show frostbolt [--programs]           the items, recipes, templates, buffs and rules it became, its programs as listings
 ```
 From a test: `Blocks.Lowered(name)`, `Blocks.Report()`, `Blocks.Warnings()`, and `Blocks.DumpPrograms(folder)` for `tools/impact/impact.py dis` and `lint`.
+
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `Blocks.UseGroundAim(name)` → `ZoneBlock.GroundAim` on the compiled spell or ability.

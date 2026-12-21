@@ -15,8 +15,8 @@
 // Content (assets.content): ContentSubmit looks a ContentHash up in the KFC content map (KfcContentMap(reader) =
 // header + 0x30: {buckets, keys, values} self-relative arrays; bucket = hash0 & (n-1); value {u48 offset,
 // u16 container, u32 0, u32 0}). A merged map points mod blobs and overridden game hashes at an extra AsyncIoCreate
-// path. The memory backend answers ReadFile on an empty placeholder and posts IOCP completions. The opt-in disk
-// backend supplies a verified file that the game reads directly. The stock path leaves the map and queue unchanged.
+// path. The memory backend answers ReadFile on an empty placeholder and posts IOCP completions. The disk backend (the
+// default on a Windows 11 client since 0.2.0-dev.33.20) supplies a verified file that the game reads directly. The stock path leaves the map and queue unchanged.
 //
 // UI icons (assets.ui_icons, client): UiTexturePopulate(cache) runs every UI frame and returns while the byte
 // cache+uitex.populated is 1; else it lists every UiTextureResource (ResourcesByType) and inserts unknown keys.
@@ -478,7 +478,7 @@ void on_io_create_override(gf::assets::asyncIoCreate::OverrideEvent& ev) {
     // on the I/O ring where Windows has one. Kiln's container stays out (g_container_index 0xFFFF): no content map lists a
     // blob of Kiln's, so the game never asks for one.
     const bool hidden = ioring_hidden();
-    // The disk container (assets.disk_container, kiln.json "ioRing": "disk"): the game keeps its ring and opens Kiln's own
+    // The disk container (assets.disk_container, "auto" or "disk"): the game keeps its ring and opens Kiln's own
     // file, which holds every blob the content map lists (store.cpp writes and reads each back first). hk_CreateFileW lets
     // the game's open share writing for that path only, so Kiln keeps adding blobs registered later.
     const std::string& disk_utf8 = ioring_disk_path();
