@@ -19,7 +19,8 @@
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" />
     <ProjectReference Include="../../services/Kiln.Players/Kiln.Players.csproj" />
     <ProjectReference Include="../../services/Kiln.Client/Kiln.Client.csproj" />
-    <ProjectReference Include="../../services/Kiln.Network/Kiln.Network.csproj" />
+    <!-- netapi: the static class Kiln.Network, which this project's namespace Kiln.Network hides (HandshakePropertyTests) -->
+    <ProjectReference Include="../../services/Kiln.Network/Kiln.Network.csproj" Aliases="global,netapi" />
     <!-- Kiln.Host beside it, as in kiln/host: BootGateTests read its boot fingerprints through BootGate's reflection seam. Not on the
          service autostart list, so loading it starts nothing. -->
     <ProjectReference Include="../../Kiln.Host/Kiln.Host.csproj" />
@@ -33,5 +34,7 @@
     <Compile Include="../../../mods/tests/labbot-test/BotPeers.cs" Link="LabBotPeers.cs" />
     <!-- Every labbot:control request gets an answer, an error when its op threw (LabBotRepliesTests). -->
     <Compile Include="../../../mods/tests/labbot-test/Replies.cs" Link="LabBotReplies.cs" />
+    <!-- The late-call check (HandshakePropertyTests): a late call reads nothing and changes nothing. -->
+    <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
   </ItemGroup>
 </Project>

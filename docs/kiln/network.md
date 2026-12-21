@@ -62,6 +62,10 @@ ch.SendTo(player, msg); ch.SendTo(peer, msg); ch.SendToAll(msg, except: peer); c
   `Network.ServerVanilla`, `Network.Disconnected`.
 - `Network.SetHandshakeProperty(key, () => value)`: extra key/value pairs sent in HELLO and WELCOME. This is the seam
   for content hashes and config sync; the other side reads them in `NetPeer.Properties`.
+  `Network.HandshakeProperty(key)` (since 1.0) reads back the provider kept for a key, without running it. Keys are
+  kept by key alone, so the provider is whoever set the key last: this mod, another mod or Kiln. Compare it with your
+  own to see whether yours is in force. It is null when nothing set the key, when the mod that set it unloaded, and
+  for a late call from a mod that already unloaded.
 
 ## Join handshake and mod sync
 1. The client's transport comes up (its GameClient has a socket for channel 12 toward the server). One second later

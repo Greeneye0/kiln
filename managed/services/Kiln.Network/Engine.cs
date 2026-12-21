@@ -209,6 +209,13 @@ internal static class NetEngine
         }
     }
 
+    /// <summary>The provider <see cref="SetProperty"/> keeps for <paramref name="key"/> (null: none), whoever set it: the one
+    /// <see cref="PropertyValues"/> runs for that key (Network.HandshakeProperty, since 1.0).</summary>
+    public static Func<string>? PropertyOf(string key)
+    {
+        lock (Lock) return Properties.TryGetValue(key, out var p) ? p.Provider : null;
+    }
+
     private static Dictionary<string, string> PropertyValues(bool hello = false)
     {
         KeyValuePair<string, (Func<string> Provider, ModContext? Owner)>[] list;

@@ -2,3 +2,4 @@
 Kiln.SteamMessageLease.AcceptedIds.get -> System.Collections.Generic.IReadOnlyList<ulong>!
 Kiln.SteamMessageLease.AcceptMode.get -> Kiln.SteamAcceptMode
 static Kiln.NetEntityHolds.HoldOf(Kiln.EntityId entity) -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>?
+static Kiln.Network.HandshakeProperty(string! key) -> System.Func<string!>?
