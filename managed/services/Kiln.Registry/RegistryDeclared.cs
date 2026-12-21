@@ -255,7 +255,7 @@ public static partial class Registries
     /// <summary>Takes back a live change of declared registries this mod made.</summary>
     /// <param name="handle">What <see cref="ChangeDeclared"/> gave.</param>
     /// <returns>True when it was taken back. False for a late call (as for <see cref="Declare"/>), which takes back nothing
-    /// (Kiln took the mod's changes back when it unloaded; since 1.0).</returns>
+    /// (an unloaded mod's changes went with it; since 1.0).</returns>
     [AnyThread, RequiresCapability("kiln.registry")]
     [Experimental("KILNX031")]
     public static bool RevertDeclared(ulong handle)

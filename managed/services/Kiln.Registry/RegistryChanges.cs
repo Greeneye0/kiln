@@ -74,8 +74,8 @@ public sealed class RegistryChange
     /// <summary>The last copied outcome (safe to retain after a callback or unload).</summary>
     public RegistryChangeResult Result { get; private set; }
     /// <summary>Reverts on the active world's thread. Foreign bytes are skipped, and an expired handle is refused. A late call
-    /// (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it) reverts nothing (Kiln
-    /// took the mod's changes back when it unloaded) and returns <see cref="Result"/>.</summary>
+    /// (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it; a boot-time author's
+    /// code after its OnBoot) reverts nothing and returns <see cref="Result"/> (an unloaded mod's changes went with it).</summary>
     [TickThreadOnly, RequiresCapability("kiln.registry.live")]
     public RegistryChangeResult Revert()
     {
