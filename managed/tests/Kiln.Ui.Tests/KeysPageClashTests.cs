@@ -1113,6 +1113,32 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         Assert.False(page.Back(ctx));
     });
 
+    // Unbind comes up where Cancel stood: the second click of a double-click on Cancel unbound the key (seen in the game)
+    [Theory]
+    [InlineData(KeepButton)]
+    [InlineData("kiln.keys.cancel")]  // "Cancel rebind", while the page listens
+    public void The_second_click_of_a_double_click_presses_nothing_that_came_up_under_it(string first) => Asking("Ask Twice", (page, b) =>
+    {
+        const string unbind = "kiln.keys.unbind";
+        if (first == KeepButton)
+        {
+            PressKey(0x4B);
+            UiEngine.ResetCaptureForTests();
+        }
+        _clickButton = first;
+        DrawPage(page, 0);
+        Assert.Null(_clickButton);
+        Assert.Contains(unbind, DrawnButtons(page));
+        _clickButton = unbind;
+        DrawPage(page, 0);
+        Assert.Null(_clickButton);  // it was pressed
+        Assert.Equal("F9", b.Key.ToString());
+        page.ForgetAnswerForTests();  // a click of its own, later
+        _clickButton = unbind;
+        DrawPage(page, 0);
+        Assert.Equal("None", b.Key.ToString());
+    });
+
     [Theory]
     [InlineData(ConfirmButton)]
     [InlineData(KeepButton)]

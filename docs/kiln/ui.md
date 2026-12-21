@@ -1788,6 +1788,8 @@ Left and right mouse buttons remain unavailable as bindings.
   **Confirm**. Cancel has the focus, so Enter or A keeps the old key; Esc and B do too. The press that was captured never
   answers the question, also when it is Enter, Space or A and is held. The question goes, and the key stays, when the player
   selects another action or cell, leaves the page, filters the row away, or when the binding gets another key or is gone.
+  For half a second after an answer or **Cancel rebind** the side panel's buttons take no press: Unbind comes up where
+  Cancel stood, and a double-click would press it.
   The same key again asks nothing, and unbinding and the resets work as before. `KeyBindings.Rebind` and the other calls
   from code never ask. The section's plain Keys tab (without `kiln.ui.widgets`) asks in the action's row, without the other
   actions of the new key; there closing the menu or choosing another section drops the question.
