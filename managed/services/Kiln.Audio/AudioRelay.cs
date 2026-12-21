@@ -34,12 +34,13 @@ internal static class AudioRelay
     internal sealed record PositionMsg(uint Token, WorldPosition At);         // since 1.0
 
     /// <summary>Server: a relayed sound while the server can know it plays (VolumeOf, and who a later set goes to).</summary>
-    private sealed class Sent_(ModContext? owner, byte kind, EntityId player, float volume, double? ends, long seq)
+    private sealed class Sent_(ModContext? owner, byte kind, EntityId player, float volume, double? ends, bool loop, long seq)
     {
         public ModContext? Owner { get; } = owner;
         public byte Kind { get; } = kind;
         public EntityId Player { get; } = player;  // Kind2D: the one player it went to
         public double? Ends { get; } = ends;       // a cooked one-shot: its length and the clients' margin; null: until stopped
+        public bool Loop { get; } = loop;          // a mod's cue cooked with loop, or the music track: plays until stopped
         public long Seq { get; } = seq;
         public float Volume = volume;              // the last volume sent: the play's, then each SetVolume's (under Lock)
     }
@@ -47,8 +48,9 @@ internal static class AudioRelay
     /// <summary>How many relayed sounds without a known end (loops, the game's own cues) the server keeps at least, for
     /// VolumeOf: no client tells the server a sound ended, so this bounds the server's memory. It matches the 4096 live
     /// sounds a client's kiln.audio holds. Once the server holds twice as many records (or twice as many as after its last
-    /// clean-up), it forgets what has run out and the oldest beyond 4096 without a known end (VolumeOf null; a set for one
-    /// still goes to every client).</summary>
+    /// clean-up), it forgets what has run out and, beyond 4096 without a known end, the game's own cues first (oldest first)
+    /// and a known loop (a mod's cue cooked with loop, the music track) last (VolumeOf null; a set for one still goes to
+    /// every client; an unload no longer stops it there).</summary>
     internal const int KeepUnended = 4096;
 
     /// <summary>How many stops of an unloaded mod's relayed sounds go out per server tick. A mod that played thousands of
@@ -199,14 +201,16 @@ internal static class AudioRelay
     // The server's record of a relayed sound: its last volume sent, while it can know the sound plays.
     private static void Remember(uint token, ModContext? owner, byte kind, EntityId player, float volume, SoundId cue)
     {
-        double? ends = CookIndex.Cue(cue.Cue) is { Loop: false, DurationMs: > 0 } c
+        var info = CookIndex.Cue(cue.Cue);
+        double? ends = info is { Loop: false, DurationMs: > 0 } c
             ? Now + (c.DurationMs + Lengths.MarginMs(c.DurationMs)) / 1000.0  // the clients end it there at the latest (Lengths)
             : null;
+        var loop = kind == KindMusic || info is { Loop: true };
         lock (Lock)
         {
             if (kind == KindMusic)  // it replaces the Kiln track on every client (KILN_AUDIO_MUSIC_SLOT)
                 foreach (var k in Tokens.Where(kv => kv.Value.Kind == KindMusic).Select(kv => kv.Key).ToList()) Tokens.Remove(k);
-            Tokens[token] = new Sent_(owner, kind, player, volume, ends, ++_seq);
+            Tokens[token] = new Sent_(owner, kind, player, volume, ends, loop, ++_seq);
             if (Tokens.Count > _pruneAt)
             {
                 Prune();
@@ -217,12 +221,15 @@ internal static class AudioRelay
         }
     }
 
-    // Under Lock: forgets what has run out, then the oldest of more than KeepUnended without a known end.
+    // Under Lock: forgets what has run out, then of more than KeepUnended without a known end the game's own cues first
+    // (most of them ended long ago on the clients), oldest first, and known loops last: one mod's ambient loop must not be
+    // pushed out by every mod's hit sounds.
     private static void Prune()
     {
         var now = Now;
         foreach (var k in Tokens.Where(kv => kv.Value.Ends is { } end && end <= now).Select(kv => kv.Key).ToList()) Tokens.Remove(k);
-        var unended = Tokens.Where(kv => kv.Value.Ends is null).OrderBy(kv => kv.Value.Seq).Select(kv => kv.Key).ToList();
+        var unended = Tokens.Where(kv => kv.Value.Ends is null).OrderBy(kv => kv.Value.Loop).ThenBy(kv => kv.Value.Seq)
+            .Select(kv => kv.Key).ToList();
         for (var i = 0; i < unended.Count - KeepUnended; i++) Tokens.Remove(unended[i]);
     }
 

@@ -322,8 +322,8 @@ public static unsafe class Sound
     /// step the fade), while the server can know it still plays: until <see cref="Stop"/>, its mod unloading, the next
     /// <see cref="PlayMusic"/> for a music track, or the end of a cooked one-shot's length. The server can't see a loop or
     /// any of the game's own cues end (no client reports it), so such a sound reads its last volume until one of those
-    /// happens, also after it has ended on the clients; of those the server keeps at least the 4096 newest, and an older
-    /// one it has let go of reads null.</para>
+    /// happens, also after it has ended on the clients. Of those the server keeps 4096: past that it lets the game's own
+    /// cues go first, oldest first, and a mod's cue cooked with <c>loop</c> last; one it has let go of reads null.</para>
     /// <para>Null for <see cref="SoundHandle.None"/>, an unknown or expired handle, a sound that has ended or been stopped
     /// (from the stop on, as <see cref="State"/> reads it), a voice-over line or narration (the player's setting), and
     /// where kiln.audio is not here or older. Never throws, also when a mod that has unloaded calls it.</para></summary>

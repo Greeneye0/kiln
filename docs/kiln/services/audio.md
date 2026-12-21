@@ -110,9 +110,10 @@ anything). `Sound.VolumeOf` on the server reads the last volume sent (a fade's t
 clients step it). The server keeps that per sound until it is stopped, its mod unloads, the next `PlayMusic` replaces a
 music track, or a mod's cooked one-shot has played its length plus the cooked-length margin. A sound whose end it
 cannot know (any game cue, a loop) reads its last volume until one of those, also after it has ended on the clients;
-the server keeps at least the 4096 newest of those, and one it has let go of reads null. The server has no read of a
-remote handle's position: where it plays is the clients' (`Info` there), and a `PlayOn` sound follows its entity, whose
-position the server reads itself.
+the server keeps 4096 of those (past that the game's own cues go first, oldest first, and a mod's cue cooked with `loop`
+or the music track last), and one it has let go of reads null and is not stopped on the clients when its mod unloads.
+The server has no read of a remote handle's position: where it plays is the clients' (`Info` there), and a `PlayOn`
+sound follows its entity, whose position the server reads itself.
 
 When a mod unloads, the server stops its relayed sounds on the clients too (50 ms fade), as a client does with its own
 (since 1.0: before, a relayed loop played on). The stops go out from the next server tick, at most 256 a tick, and

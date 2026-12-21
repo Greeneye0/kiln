@@ -421,12 +421,12 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
         Assert.Equal(0, AudioRelay.Queued);
     }
 
-    /// <summary>A cooked cue of <paramref name="durationMs"/> (no loop) in Kiln.Audio's cue index, as a mod's audio.json
-    /// gives one; removed again by the returned action.</summary>
-    private static Action Cooked(SoundId cue, int durationMs)
+    /// <summary>A cooked cue of <paramref name="durationMs"/> in Kiln.Audio's cue index, as a mod's audio.json gives one;
+    /// removed again by the returned action.</summary>
+    private static Action Cooked(SoundId cue, int durationMs, bool loop = false)
     {
         var cues = (ConcurrentDictionary<Guid, CueInfo>)typeof(CookIndex).GetField("CueByGuid", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
-        cues[cue.Cue] = new CueInfo("writer", "shot", cue, null, SoundScene.Ui, false, null, null, 1f, durationMs, false);
+        cues[cue.Cue] = new CueInfo("writer", loop ? "loop" : "shot", cue, null, SoundScene.Ui, loop, null, null, 1f, durationMs, false);
         return () => cues.TryRemove(cue.Cue, out _);
     }
 
@@ -499,6 +499,34 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
         Assert.Equal(1_500_000_000L, AudioCore.FadeNs(TimeSpan.FromSeconds(1.5)));
         Assert.Equal((long.MaxValue / 100 - 1) * 100, AudioCore.FadeNs(TimeSpan.FromTicks(long.MaxValue / 100 - 1)));
         Assert.Equal(long.MaxValue, AudioCore.FadeNs(TimeSpan.FromTicks(long.MaxValue / 100)));
+    }
+
+    // Review: the records are every mod's together, and most of the game's own cues ended long ago on the clients. Past the
+    // bound those go first, so one mod's cooked loop is not pushed out by thousands of hit sounds (its VolumeOf, and the
+    // stop its unload sends).
+    [Fact]
+    public void A_mods_cooked_loop_outlasts_the_games_own_cues_past_the_bound()
+    {
+        ClientIn(null);
+        NoAudio();
+        var loopCue = SoundId.Of("6b1f0c55-0a4e-4d38-9d55-2f7f1d0a0b05");
+        var uncook = Cooked(loopCue, 2000, loop: true);
+        Swap(typeof(AudioRelay), "_pruneAt", 2 * AudioRelay.KeepUnended);
+        var handles = new List<SoundHandle>();
+        try
+        {
+            var loop = Sound.Play2D(loopCue, 0.7f);
+            handles.Add(loop);
+            for (var i = 0; i < 2 * AudioRelay.KeepUnended; i++) handles.Add(Sound.Play2D(Cue, 0.5f));
+            Assert.Null(Sound.VolumeOf(handles[1]));  // the oldest game cue went
+            Assert.Equal(0.7f, Sound.VolumeOf(loop));  // the older loop stays
+            Assert.Equal(0.5f, Sound.VolumeOf(handles[^1]));
+        }
+        finally
+        {
+            foreach (var h in handles) Sound.Stop(h);
+            uncook();
+        }
     }
 
     // Review: records whose end is known but still to come are not forgotten early, and the server does not look again at
