@@ -79,8 +79,14 @@ enough or long enough it goes on as it would have: it fights again if it still h
   too much, with the numbers. A villager (`NpcBlock`) counts Kiln's rule too and is refused where it does not fit
   ([AI and behaviour for a villager](npc-blocks.md#ai-and-behaviour-for-a-villager)).
 - That arsenal is counted where the block's arsenal is written: on a dedicated server when the block is defined, and for a block a game client
-  defines in its menu when the world it hosts starts. Until then the block's `Blocks.Lowered` shows Kiln's rule with `"ifRoom": true`. Where that
-  arsenal cannot be counted, Kiln leaves its rule out and says so.
+  defines in its menu when the world it hosts starts. Until then the block's `Blocks.Lowered` shows Kiln's rule with `"ifRoom": true`, and from
+  then on as it was written: the rule without the mark, or no rule. Where that arsenal cannot be counted, Kiln leaves its rule out and says so. So
+  it does where another mod has added rules to that arsenal (`Arsenals.Extend`) and they would fill the 32: the running game counts them with the
+  game's, and Kiln cannot tell them apart.
+- Another owner can add to the block's own arsenal too: another mod with `Arsenals.Extend` of its `CreatureHandle.Arsenal`, or a data pack that
+  `extends` it. Those rules count in its 32, and Kiln cannot count them, so its rule steps back wherever there are any, whether they come before
+  the block's or after: the block's arsenal is then written without it, and kiln.log and the mod's report say so. It does not come back when they
+  go; the block's next load decides again.
 
 ### Who fights whom
 The game decides it in five small functions over the factions (`keen::FactionType`): "would a fight b" (enemy targeting's candidate check and the

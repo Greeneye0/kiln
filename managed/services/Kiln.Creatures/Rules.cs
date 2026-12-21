@@ -713,6 +713,11 @@ public static unsafe class Arsenals
     private static readonly List<ArsenalHandle> Handles = [];
     private static int _generation;
 
+    /// <summary>Told on the tick thread before an owner's additions are written to an arsenal, with the arsenal, that owner and the source it writes
+    /// for. Kiln.Blocks takes the rule it adds to a creature block's arsenal out again where another owner adds to that arsenal
+    /// (NpcCompiler.OnArsenalWrite).</summary>
+    internal static Action<Guid, Creatures.OwnerKey, string>? Writing;
+
     /// <summary>True when arsenals can be written on this build.</summary>
     public static bool Available => RulesState is { Writer: true };
 
@@ -1041,6 +1046,7 @@ public static unsafe class Arsenals
         ArgumentNullException.ThrowIfNull(spec);
         var t = Creatures.Tick("Arsenals");
         if (t->Header.Size < (uint)sizeof(CreaturesNative.Table)) throw CreaturesCaps.Older("Arsenals needs a newer kiln.creatures");
+        Writing?.Invoke(id, owner, source);
         // A new handle replaces what this owner wrote here before.
         foreach (var old in HandlesOf(id).Where(h => h.Owner.Native == owner.Native).ToList()) Remove(old);
         var h = new ArsenalHandle(id, owner, source) { PickAttack = spec.PickAttack, PickTarget = spec.PickTarget, PickEvery = spec.PickEvery };
