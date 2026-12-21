@@ -95,10 +95,11 @@ public static partial class Ui
         }
 
         /// <summary>The providers <see cref="Ui.Tooltip"/> holds now for <paramref name="item"/> as they were added
-        /// (<see cref="ItemId"/> 0: the every-item ones), lines and stat factors, as <see cref="Providers"/> lists them: "does
-        /// anyone add lines to this item's detail, and who". Every mod's and Kiln's, by handle. Empty when none does, on a
-        /// server, and for a late call. Any thread. Since 1.0.</summary>
-        /// <param name="item">The item they were added for (0: every item).</param>
+        /// (<see cref="ItemId"/> 0: the every-item ones), lines and stat factors, as <see cref="Providers"/> lists them: who
+        /// added something for exactly this key. An item's detail also gets the every-item providers, which
+        /// <c>ProvidersOf(default)</c> lists. Every mod's and Kiln's, by handle. Empty when none does, on a server, and for a
+        /// late call. Any thread. Since 1.0.</summary>
+        /// <param name="item">The item they were added for (0: every item; an item's own list leaves those out).</param>
         /// <seealso cref="Providers"/>
         [ClientOnly, AnyThread]
         [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread

@@ -1113,8 +1113,9 @@ A key that runs an action. The player can rebind it in the Kiln menu's Keys tab;
 | `additionalKeys` | object |  | Other defaults by stable slot ID. Use the opposite primary or a named slot such as keyboard.num or controller.alt. |
 | `category` | string |  | The group in the Keys tab. Default: the mod's name. min length 1 |
 | `comment` | string |  |  |
-| `contextLabel` | [uiText](#uitext) |  | When the key works, in a few words ("While gliding", "World map"): the Keys page shows it beside the description and where another action shares the key, and its search finds it. Text for the player only: it changes nothing about when the key fires. Since 1.0. |
-| `description` | [uiText](#uitext) |  | What the Keys tab says. Default: the block's name. |
+| `context` | [uiKeyContext](#uikeycontext) |  | Fire only while a value is this one: { "of": "game.screen", "is": "Map" }. Left out: everywhere. Since 1.0. |
+| `contextLabel` | [uiText](#uitext) |  | When the key works, in a few words ("While gliding", "World map"): the Keys page shows it beside the description and where another action shares the key, and its search finds it. Text for the player only: it changes nothing about when the key fires (context does). Since 1.0. |
+| `description` | [uiText](#uitext) |  | What the Keys tab says. Default: the block's name. Plain or per language; since 1.0 it follows a change of the game's language. |
 | `does` | [uiAction](#uiaction) | yes |  |
 | `help` | [uiText](#uitext) |  | Optional help text shown in the Keys page's Binding Inspector while this binding is selected. |
 | `key` | string | yes | The default key: F8, Ctrl+K, Shift+Alt+F2, Numpad5, or None to bind it only once the player chooses. min length 1 |
@@ -2357,7 +2358,7 @@ What a button or a key does: exactly one of command, toggle, set, castAbility, a
 
 ## uiBind
 
-A value: state.<key> (the window's state), mod.<id> (the mod's own data), world.local.<name> / world.server.<name> (live game values), stats.<mod>/<id>, or game.<name> (fps, frameMs, state, inGame, screen, language, clock) or config.<path> of this mod's config (config.<config id>/<path> when two configs have the path).
+A value: state.<key> (the window's state), mod.<id> (the mod's own data), world.local.<name> / world.server.<name> (live game values), stats.<mod>/<id>, or game.<name> (fps, frameMs, state, inGame, screen, menuTab, language, clock) or config.<path> of this mod's config (config.<config id>/<path> when two configs have the path).
 
 Type: string
 
@@ -2381,6 +2382,15 @@ Type: string
 |---|---|---|---|
 | `id` | string | yes | The row's id, unique in the window (nested rows included). Pattern `^[a-z][a-z0-9_-]{0,63}$`. |
 | `type` | `"bool"` \| `"int64"` \| `"uInt64"` \| `"decimal"` \| `"float64"` \| `"string"` | yes |  |
+
+## uiKeyContext
+
+When the key fires: only while the value named in "of" equals "is". Keys that follow one value and wait for different values can never fire together, so the Keys page does not show them as sharing a key. While the value cannot be read the key does not fire. A key that types fires in play only: for one of the game's screens it needs onGameScreens too. Since 1.0.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `is` | boolean \| number \| string | yes | What it has to be: true or false, a number, or a text; one of its names for game.screen, game.menuTab, game.state, game.language and an enum entry. |
+| `of` | [uiBind](#uibind) | yes | The value's name, any single value but a window's state, a row's or a node's: game.screen, game.menuTab, game.state, game.inGame, config.<path>, mod.<id>, world.local.<name>. |
 
 ## uiMenu
 

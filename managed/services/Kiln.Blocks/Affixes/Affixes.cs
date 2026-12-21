@@ -72,19 +72,19 @@ public static class Affixes
     /// route or in a <c>blocks/*.json</c> file, replaces it, as for every block.</summary>
     /// <param name="name">Unique among the mod's blocks: lower-case letters, digits, '-' and '_', at most 64.</param>
     /// <param name="block">The affix.</param>
-    /// <returns>The affix's handle. A late call with the gone mod on the thread (its code after its unload, or a boot-time
-    /// author's code after its OnBoot) defines nothing and answers a handle of nothing defined (<see cref="Find"/> finds
-    /// none), since 1.0.</returns>
+    /// <returns>The affix's handle. A late call with the gone mod on the thread, a boot-time author's code after its OnBoot,
+    /// defines nothing and answers a handle of nothing defined (<see cref="Find"/> finds none), since 1.0.</returns>
     /// <exception cref="BlockError">The name or a field is wrong: which field and why; or the name is another kind of
     /// block of the mod.</exception>
-    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a mod's code; or a late call with no mod on
-    /// the thread (a thread, a timer or an await of a mod that unloaded), which defines nothing (it says that the mod has
-    /// unloaded, since 1.0).</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a mod's code; the retired instance's own
+    /// call (code of the mod that Kiln runs as it unloads, after its OnUnload), which is not live mod code, as before 1.0; or a
+    /// late call with no mod on the thread (a thread, a timer or an await of a mod that unloaded), which defines nothing (it
+    /// says that the mod has unloaded, since 1.0).</exception>
     [TickThreadOnly]
     public static AffixHandle Define(string name, AffixBlock block)
     {
         ArgumentNullException.ThrowIfNull(block);
-        if (AffixRuntime.CallerMod("Affixes.Define") is { Gone: true } late) return new AffixHandle(late.Info.Id, name ?? "", block);
+        if (AffixRuntime.LateDefinition("Affixes.Define", out var late)) return (AffixHandle)AffixRuntime.Inert(late, name, block);
         return AffixRuntime.DefineAffix(name, block);
     }
 
@@ -93,18 +93,19 @@ public static class Affixes
     /// <c>blocks/*.json</c> file of the mod (compiled when the pool names them).</summary>
     /// <param name="name">Unique among the mod's blocks, as an affix's name.</param>
     /// <param name="block">The pool.</param>
-    /// <returns>The pool's handle. A late call with the gone mod on the thread (its code after its unload, or a boot-time
-    /// author's code after its OnBoot) defines nothing and answers a handle of nothing defined (<see cref="Roll"/> refuses it
-    /// as a pool whose mod has unloaded), since 1.0.</returns>
+    /// <returns>The pool's handle. A late call with the gone mod on the thread, a boot-time author's code after its OnBoot,
+    /// defines nothing and answers a handle of nothing defined, since 1.0: <see cref="FindPool"/> finds none, and its
+    /// <see cref="AffixPoolHandle.Roll"/> rolls nothing and throws nothing (not Ok, the mod has unloaded).</returns>
     /// <exception cref="BlockError">The name or a field is wrong, or it names an affix that is not defined.</exception>
-    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a mod's code; or a late call with no mod on
-    /// the thread (a thread, a timer or an await of a mod that unloaded), which defines nothing (it says that the mod has
-    /// unloaded, since 1.0).</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a mod's code; the retired instance's own
+    /// call (code of the mod that Kiln runs as it unloads, after its OnUnload), which is not live mod code, as before 1.0; or a
+    /// late call with no mod on the thread (a thread, a timer or an await of a mod that unloaded), which defines nothing (it
+    /// says that the mod has unloaded, since 1.0).</exception>
     [TickThreadOnly]
     public static AffixPoolHandle DefinePool(string name, AffixPoolBlock block)
     {
         ArgumentNullException.ThrowIfNull(block);
-        if (AffixRuntime.CallerMod("Affixes.DefinePool") is { Gone: true } late) return new AffixPoolHandle(late.Info.Id, name ?? "", block);
+        if (AffixRuntime.LateDefinition("Affixes.DefinePool", out var late)) return (AffixPoolHandle)AffixRuntime.Inert(late, name, block);
         return AffixRuntime.DefinePool(name, block);
     }
 
@@ -117,18 +118,18 @@ public static class Affixes
     ///   "pools": { "blades": { "items": [ "Weapon_T1_1H_SwordEpic_01" ], "affixes": [ { "affix": "bear" } ] } } }
     /// </code></summary>
     /// <param name="json">The file's text.</param>
-    /// <returns>The handles of what the file defined. A late call with the gone mod on the thread (its code after its
-    /// unload, or a boot-time author's code after its OnBoot) reads nothing, defines nothing and answers no handles, since
-    /// 1.0.</returns>
+    /// <returns>The handles of what the file defined. A late call with the gone mod on the thread, a boot-time author's code
+    /// after its OnBoot, reads nothing, defines nothing and answers no handles, since 1.0.</returns>
     /// <exception cref="BlockError">The text is not such a file, or a block in it is wrong.</exception>
-    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a mod's code; or a late call with no mod on
-    /// the thread (a thread, a timer or an await of a mod that unloaded), which defines nothing (it says that the mod has
-    /// unloaded, since 1.0).</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a mod's code; the retired instance's own
+    /// call (code of the mod that Kiln runs as it unloads, after its OnUnload), which is not live mod code, as before 1.0; or a
+    /// late call with no mod on the thread (a thread, a timer or an await of a mod that unloaded), which defines nothing (it
+    /// says that the mod has unloaded, since 1.0).</exception>
     [TickThreadOnly]
     public static AffixFile Load(string json)
     {
         ArgumentNullException.ThrowIfNull(json);
-        if (AffixRuntime.CallerMod("Affixes.Load") is { Gone: true }) return new AffixFile([], []);
+        if (AffixRuntime.LateDefinition("Affixes.Load", out _)) return new AffixFile([], []);
         return AffixRuntime.Load(json);
     }
 
@@ -166,9 +167,12 @@ public static class Affixes
     /// <returns><see cref="AffixResult.Ok"/> false when the pool is not for this item type, the item already has
     /// affixes and <paramref name="replace"/> is false, or fewer than the pool's <c>Min</c> affixes can roll on this item
     /// now (an affix's mod is not loaded, no tier for the item's level, or the rest share a group); the item keeps what it
-    /// had then.</returns>
+    /// had then. A pool of nothing defined (what a late <see cref="DefinePool"/> answers, since 1.0) rolls nothing for any
+    /// caller on any thread and throws nothing: not Ok, the mod has unloaded, with empty <see cref="AffixResult.Affixes"/>
+    /// (the item is not read).</returns>
     /// <exception cref="ArgumentNullException"><paramref name="pool"/> is null.</exception>
-    /// <exception cref="ArgumentException">A none, stamp-less or stale ref, or a pool whose mod has unloaded.</exception>
+    /// <exception cref="ArgumentException">A none, stamp-less or stale ref, or a pool whose mod has unloaded since it defined
+    /// it.</exception>
     /// <exception cref="KilnUnavailableException"><c>blocks.affixes</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [ServerOnly]
@@ -177,6 +181,7 @@ public static class Affixes
     public static AffixResult Roll(ItemInstanceRef item, AffixPoolHandle pool, Random? random = null, bool replace = false)
     {
         ArgumentNullException.ThrowIfNull(pool);
+        if (pool.LateOf is not null) return AffixRuntime.InertRoll(item, pool);
         return AffixRuntime.Guarded("Affixes.Roll", key => AffixRuntime.Roll(item, key, pool, random ?? Random.Shared, replace));
     }
 

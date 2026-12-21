@@ -373,6 +373,15 @@ nothing the next load of the same mod id would see. The helpers are internal to 
   instance and API, so name the member as a mod author would search for it. A member that is handed the instance (a
   dispatcher, a handle) asks `ModContext.LateCall("Area.Member", mod)`. The existing "the mod is unloading" throws for a
   call during the unload stay as they are.
+- **The retired instance's own call** (Kiln running the mod's code as it unloads, after its `OnUnload`: a `Retiring`
+  handler, the instance on the thread) is not a late call. It keeps exactly its 33.23 answer, a documented "the mod
+  retired", "live mod code" or "is unloading" throw included. A member with such a throw reads its caller with
+  `ModContext.TryCallerOrRetired`, which lets that instance through (unlogged) and answers false for the late shapes
+  (Kiln.Ui's `UiModCalls.TryCaller` is the same rule). Registries, Affixes' definitions and Attachments use it.
+- **Inert handles never throw.** The handle a late call answers (an affix pool of nothing defined, a refused
+  `RegistryChange`) answers its refused or empty value from every member, for every caller on every thread, and logs
+  once (`ModContext.LateCall` with the gone mod it keeps weakly). A real handle whose mod really unloaded keeps its
+  documented refusal (`Affixes.Roll`'s "belongs to a mod instance that has unloaded").
 - **Register** with `ModContext.TryRegister(add, undo, cleanup)`: it refuses a gone mod, and when the mod goes while
   `add` runs it runs `undo`. `add`, `undo` and the cleanup share the service's lock (or a concurrent collection), and
   `undo` and the cleanup must be safe to run both (an unload that races the add may run both). Both compare the

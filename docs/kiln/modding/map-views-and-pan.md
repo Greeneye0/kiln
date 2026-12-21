@@ -78,8 +78,8 @@ public static class IslandQuest
 - A limit lasts for the world it was set in (set in the main menu: for the next world). Dispose it, unload the mod, or
   enter another world, and it is gone.
 - `Map.PanLimitOf(limit)` reads one of your limits back (since 1.0, any thread): its bounds while it lasts, null once it
-  is gone (also when the player entered another world and you never disposed it). Only your own limits read back; a late
-  call (your code after your mod unloaded) reads null and never throws.
+  is gone (also when the player entered another world and you never disposed it). Whoever holds the limit reads it (code
+  you hand it to as well); a late call (your code after your mod unloaded) reads null and never throws.
 - It acts on the world map only (the M map and the in-game menu's map tab), not on a canvas or the skill tree.
 - `Map.PanLimitsAvailable` / `Map.PanLimitsUnavailableReason` say whether it works here; where it does not, `LimitPan`
   still returns a limit that does nothing.

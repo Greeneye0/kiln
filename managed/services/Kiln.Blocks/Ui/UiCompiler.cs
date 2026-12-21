@@ -151,7 +151,13 @@ internal sealed class WindowPlan
 
 internal sealed record HudPlan(string Mod, string Name, string Id, HudLineBlock Block, UiLine Text, UiCondition? When, Color Color);
 
-internal sealed record KeyPlan(string Mod, string Name, string Id, KeyBindingBlock Block, KeyChord Key, ActionPlan Does);
+internal sealed record KeyPlan(string Mod, string Name, string Id, KeyBindingBlock Block, KeyChord Key, ActionPlan Does)
+{
+    public KeyContextPlan? Context { get; init; }
+}
+
+/// <summary>A key's context, checked: the value it follows and, as <see cref="UiKeyContexts.Canonical"/> writes it, what that has to be.</summary>
+internal sealed record KeyContextPlan(UiBinding Of, string Is, IReadOnlyList<string>? Options);
 
 internal static class UiColors
 {
@@ -951,9 +957,10 @@ internal static class UiCompile
         }
         if (k.Description != null) Line(ctx, k.Description, "description", templated: false, required: true, "a description");
         if (k.Category != null && string.IsNullOrWhiteSpace(k.Category)) throw Fail(ctx, "category", "a category with no name: leave it out for the mod's name");
+        var context = KeyContext(ctx, k.Context);
         var does = Action(ctx, low, name, k.Does, "does");
         var id = $"{mod}:{k.Was ?? name}";
-        var plan = new KeyPlan(mod, name, id, k, chord, does);
+        var plan = new KeyPlan(mod, name, id, k, chord, does) { Context = context };
         var keyJson = new JsonObject { ["id"] = id, ["key"] = k.Key.Trim(), ["does"] = does.Describe(), ["onGameScreens"] = k.OnGameScreens, ["whileCapturing"] = k.WhileCapturing };
         if (k.AdditionalKeys is { } keys)
         {
@@ -963,9 +970,74 @@ internal static class UiCompile
         }
         if (k.Help != null && !string.IsNullOrWhiteSpace(k.Help.For("en"))) keyJson["help"] = k.Help.For("en");
         if (k.ContextLabel != null && !string.IsNullOrWhiteSpace(k.ContextLabel.For("en"))) keyJson["contextLabel"] = k.ContextLabel.For("en");
+        if (context != null)
+        {
+            keyJson["context"] = new JsonObject { ["of"] = context.Of.Name, ["is"] = context.Is };
+            if (!k.OnGameScreens && NeverOnScreen(context, KeyBindings.DefineSlots(chord, k.AdditionalKeys)) is { } silent)
+                low.AfterCommit(() => Warn(ctx.Mod, $"{ctx.Block}: context: {silent} fires in play only, so never while {context.Of.Name} is {context.Is}: "
+                    + "say \"onGameScreens\": true (the context keeps it to that screen), or take a function key or one with Ctrl or Alt"));
+        }
         low.Json["keyBinding"] = keyJson;
         low.AfterCommit(() => UiRuntime.Register(plan));
         return new BlockHandle<KeyBindingBlock>(mod, name, BlockIds.Derive(mod, "keybinding", k.Was ?? name), id, k);
+    }
+
+    /// <summary>A key's context, checked as a condition's <c>of == is</c> is, and more: a text out of a list has to be on it.</summary>
+    private static KeyContextPlan? KeyContext(BlockContext ctx, UiKeyContext? c)
+    {
+        if (c == null) return null;
+        if (string.IsNullOrWhiteSpace(c.Of)) throw Fail(ctx, "context.of", "name the value the key follows: game.screen, game.inGame, config.<path>, mod.<id>");
+        var of = Bind(ctx, c.Of, "context.of");
+        if (!of.Scalar) throw Fail(ctx, "context.of", $"{of.Name} is a set, rows or a tree, not one value");
+        var text = c.Is switch
+        {
+            System.Text.Json.JsonElement j => j.ValueKind switch
+            {
+                System.Text.Json.JsonValueKind.True => "true",
+                System.Text.Json.JsonValueKind.False => "false",
+                System.Text.Json.JsonValueKind.Number => j.GetRawText(),
+                System.Text.Json.JsonValueKind.String => j.GetString()!.Trim(),
+                System.Text.Json.JsonValueKind.Null => "",
+                _ => throw Fail(ctx, "context.is", "a value is true or false, a number or a text"),
+            },
+            string s => s.Trim(),
+            var v => UiBindings.Normalize(v) is double d ? d.ToString("R", CultureInfo.InvariantCulture) : UiBindings.Text(UiBindings.Normalize(v), null),
+        };
+        if (text.Length == 0) throw Fail(ctx, "context.is", $"say what {of.Name} has to be for the key to fire");
+        var is_ = Resolved(ctx, "context.is", () => UiCondition.EqualTo(of, text));
+        // an int entry's literal is any number a condition may compare it with; one with a fraction never is the value
+        if (of.Type is UiValueType.Int64 or UiValueType.UInt64 && is_ is decimal m && m != decimal.Truncate(m)) throw Fail(ctx, "context.is", $"{of.Name} is a whole number: {text} has a fraction");
+        var options = of.Source == UiSource.Game ? UiGameValues.Find(of.Name[5..])?.Options?.Invoke() : of.EntryType == "enum" && of.Options is { Count: > 0 } o ? o : null;
+        if (options != null && UiKeyContexts.Option(options, text) == null)
+            throw Fail(ctx, "context.is", $"\"{text}\" is not one of {of.Name}'s values: {string.Join(", ", options)}" + NoValue(of, text));
+        return new KeyContextPlan(of, UiKeyContexts.Canonical(of, is_, options)!, options);
+    }
+
+    // "None" for game.menuTab: the value is not there without the menu, and a context can't wait for a value that isn't there
+    private static string NoValue(UiBinding of, string text) =>
+        of.Name == "game.menuTab" && text.Equals(nameof(MapMenuTab.None), StringComparison.OrdinalIgnoreCase)
+            ? " (without the menu game.menuTab has no value, so no key can wait for that; in play game.screen is InGame)"
+            : "";
+
+    /// <summary>A default of a key that fires in play only (KeyBinding.OnGameScreens) while its context waits for one of the game's own
+    /// screens: the key would do nothing, and nothing would say why.</summary>
+    private static string? NeverOnScreen(KeyContextPlan context, KeyAssignment[] slots)
+    {
+        // a menu with tabs is always one of them
+        if (context.Of.Name != "game.menuTab" && (context.Of.Name != "game.screen" || context.Is is nameof(ScreenKind.InGame) or nameof(ScreenKind.None))) return null;
+        return slots.FirstOrDefault(s => !s.Default.IsNone && UiEngine.ForPlay(s.Default.VirtualKey, s.Default.Mods))?.Default.ToString();
+    }
+
+    // said once per load, in kiln.log and with the mod's warnings (kiln blocks)
+    private static void Warn(ModBlocks mod, string text)
+    {
+        lock (mod.Warnings)
+        {
+            if (mod.Warnings.Contains(text)) return;
+            mod.Warnings.Add(text);
+        }
+        mod.ReportDirty = true;
+        BlocksBridge.Log(LogLevel.Warn, $"blocks: {mod.Id}: {text}");
     }
 }
 

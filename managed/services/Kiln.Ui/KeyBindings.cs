@@ -379,9 +379,9 @@ public sealed partial class KeyBinding : IDisposable
         Id = id;
         Default = defaultKey;
         Defaults = defaults ?? KeyBindings.DefineSlots(defaultKey, null);
-        _keys = KeySlots.Of(defaultKey) with { Items = Array.AsReadOnly(Defaults) };
+        _keys = KeySlots.Of(defaultKey) with { Items = KeyBindings.Listed(Defaults) };
         OnPress = onPress;
-        Description = description;
+        _description = new Words(description, null, null);
         Category = category;
         Owner = owner;
     }
@@ -389,8 +389,30 @@ public sealed partial class KeyBinding : IDisposable
     /// <summary>The id the binding was registered under ("mymod.toggle").</summary>
     public string Id { get; }
     /// <summary>What the key does, as the Keys page shows it. Kiln's own bindings set it again when the language of
-    /// Kiln's texts changes (internal set, any thread).</summary>
-    public string Description { get; internal set; }
+    /// Kiln's texts changes (internal set, any thread). A data pack's description in several languages reads in the game's
+    /// current one.</summary>
+    public string Description
+    {
+        get
+        {
+            var words = Volatile.Read(ref _description);
+            if (words.Texts is not { } texts) return words.Shown;
+            var language = GameLanguage.Current;
+            if (string.Equals(words.Language, language, StringComparison.Ordinal)) return words.Shown;
+            var now = new Words(texts.For(language), texts, language);
+            // a text set meanwhile stays: only the words this read began with are replaced
+            Interlocked.CompareExchange(ref _description, now, words);
+            return now.Shown;
+        }
+        internal set => Volatile.Write(ref _description, new Words(value, null, null));
+    }
+
+    /// <summary>The description in several languages: <see cref="Description"/> then follows the game's language.</summary>
+    internal UiText DescriptionText { set => Volatile.Write(ref _description, new Words("", value, null)); }
+
+    // Shown is Texts in Language, kept because the Keys page reads every binding's description each frame. Replaced whole.
+    private sealed record Words(string Shown, UiText? Texts, string? Language);
+    private Words _description;
 
     private UiText? _help;
 
@@ -590,16 +612,25 @@ public static partial class KeyBindings
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         if ((additional is not null || clickModifier) && (OneKey(id) || id == MenuId))
             throw new ArgumentException("This built-in binding only accepts its original key.", nameof(id));
-        var defaults = DefineSlots(chord, additional, clickModifier || window);
+        // every action but a click modifier and the chat log's one key gets the player's second key (1.0)
+        var defaults = DefineSlots(chord, additional, clickModifier || window, second: !clickModifier && !OneKey(id));
         // a late call registers nothing, not even as Kiln's own: a binding never listed (so it never fires, never takes a key
         // from another binding and never reaches keybinds.json), disposed already; checked before anything is started or read
         var api = clickModifier ? "KeyBindings.RegisterClickModifier" : window ? "KeyBindings.RegisterWindowKey"
             : additional is not null ? "KeyBindings.RegisterSlots" : "KeyBindings.Register";
         if (!ModContext.TryCaller(api, out var owner))
+        {
+            // the retired instance's own call (Kiln running its code as it unloads) keeps the refusal it had before 1.0 for an
+            // id another binding holds (its own went with its unload)
+            if (owner is { Alive: false })
+                lock (Lock)
+                    if (_all.Any(x => x.Id == id && !ReferenceEquals(x.Owner, owner)))
+                        throw new InvalidOperationException($"key binding {id} is already registered");
             return new KeyBinding(id, chord, onPress, description ?? id, category ?? owner?.Info.Name ?? "Kiln", null, defaults)
             {
                 ClickModifier = clickModifier, Consume = !clickModifier, WindowOnly = window, Disposed = true,
             };
+        }
         UiEngine.EnsureStarted();
         Load();
         UiModCalls.Watch(owner);
@@ -660,10 +691,11 @@ public static partial class KeyBindings
     /// registered again since the page read it gets nothing).</summary>
     internal static bool RebindSoon(string id, KeyChord key, bool? pad = null, long token = 0) => Set(id, key, pad, saveNow: false, token: token);
 
-    /// <summary><see cref="Reset"/> as <see cref="RebindSoon"/> does it.</summary>
-    internal static void ResetSoon(string id) => ResetCore(id, saveNow: false);
+    /// <summary><see cref="Reset"/> as <see cref="RebindSoon"/> does it, <paramref name="token"/> too (not 0: only that
+    /// registration of the binding is reset, checked under the bindings' lock).</summary>
+    internal static void ResetSoon(string id, long token = 0) => ResetCore(id, saveNow: false, token);
 
-    private static void ResetCore(string id, bool saveNow)
+    private static void ResetCore(string id, bool saveNow, long token = 0)
     {
         if (id == MenuId)
         {
@@ -673,7 +705,7 @@ public static partial class KeyBindings
         Load();
         lock (Lock)
         {
-            if (Find(id) is not { } b) return;
+            if (Find(id) is not { } b || (token != 0 && b.Token != token)) return;
             _saved.Remove(id);
             _savedPad.Remove(id);
             _choices.Remove(id);

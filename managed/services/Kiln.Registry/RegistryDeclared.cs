@@ -141,6 +141,8 @@ public static partial class Registries
     /// <returns>Ok, or every reason Kiln refused it. A late call (code of a mod that already unloaded: its own thread, a timer
     /// or an await that resumed after it; a boot-time author's code after its OnBoot) declares nothing: not Ok, "the mod has
     /// unloaded" (since 1.0).</returns>
+    /// <exception cref="RegistryContextException">The retired instance's own call (the mod's code that Kiln runs as it unloads,
+    /// after its OnUnload): the mod retired, as before 1.0.</exception>
     [AnyThread, RequiresCapability("kiln.registry")]
     [Experimental("KILNX031")]
     public static RegistryDeclareResult Declare(string schemaJson)
@@ -173,6 +175,8 @@ public static partial class Registries
     /// <param name="entries">The entries.</param>
     /// <returns>Ok, or every reason Kiln refused them. A late call (as for <see cref="Declare"/>) sets nothing: not Ok, "the
     /// mod has unloaded" (since 1.0).</returns>
+    /// <exception cref="RegistryContextException">The retired instance's own call: the mod retired, as before 1.0 (see
+    /// <see cref="Declare"/>).</exception>
     [AnyThread, RequiresCapability("kiln.registry")]
     [Experimental("KILNX031")]
     public static RegistryDeclareResult SetDeclaredEntries(string registry, JsonObject entries)
@@ -191,6 +195,8 @@ public static partial class Registries
     /// <param name="changed">The handler.</param>
     /// <returns>The watch. A late call (as for <see cref="Declare"/>) watches nothing: its watch never calls, and disposing it
     /// does nothing (since 1.0).</returns>
+    /// <exception cref="RegistryContextException">The retired instance's own call: the mod retired, as before 1.0 (see
+    /// <see cref="Declare"/>).</exception>
     [AnyThread, RequiresCapability("kiln.registry")]
     [Experimental("KILNX031")]
     public static IDisposable WatchDeclared(string registry, Action<DeclaredRegistryValues> changed)
@@ -206,6 +212,8 @@ public static partial class Registries
     /// <param name="edits">The edits, as an IR "edits" array.</param>
     /// <returns>The change. A late call (as for <see cref="Declare"/>) changes nothing: handle 0, nothing taken, refused with
     /// "the mod has unloaded" (since 1.0).</returns>
+    /// <exception cref="RegistryContextException">The retired instance's own call: the mod retired, as before 1.0 (see
+    /// <see cref="Declare"/>).</exception>
     [AnyThread, RequiresCapability("kiln.registry")]
     [Experimental("KILNX031")]
     public static DeclaredChange ChangeDeclared(JsonArray edits)
@@ -219,6 +227,8 @@ public static partial class Registries
     /// <summary>Submit one reversible set under a key local to this mod. Revert the handle before reusing the key.
     /// A successful submission can still be overridden by another writer. Older registry hosts refuse the envelope. A late
     /// call (as for <see cref="Declare"/>) submits nothing: handle 0, refused with "the mod has unloaded" (since 1.0).</summary>
+    /// <exception cref="RegistryContextException">The retired instance's own call: the mod retired, as before 1.0 (see
+    /// <see cref="Declare"/>).</exception>
     [Experimental("KILNX031"), TickThreadOnly, RequiresCapability("kiln.registry")]
     public static DeclaredChange SetDeclaredNumber(string key, DeclaredNumberField target, int value)
     {
@@ -256,6 +266,8 @@ public static partial class Registries
     /// <param name="handle">What <see cref="ChangeDeclared"/> gave.</param>
     /// <returns>True when it was taken back. False for a late call (as for <see cref="Declare"/>), which takes back nothing
     /// (an unloaded mod's changes went with it; since 1.0).</returns>
+    /// <exception cref="RegistryContextException">The retired instance's own call: the mod retired, as before 1.0 (see
+    /// <see cref="Declare"/>).</exception>
     [AnyThread, RequiresCapability("kiln.registry")]
     [Experimental("KILNX031")]
     public static bool RevertDeclared(ulong handle)

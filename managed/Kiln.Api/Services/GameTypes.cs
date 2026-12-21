@@ -593,12 +593,15 @@ public static unsafe class GameSystems
     public static void SetEnabled(string name, bool enabled)
     {
         Services.RequireTickThread("GameSystems.SetEnabled");
-        // a late call of a mod that unloaded switches nothing (not even as Kiln's own, which no unload releases)
-        if (!ModContext.TryCaller("GameSystems.SetEnabled", out var mod)) return;
+        // a late call of a mod that unloaded switches nothing (not even as Kiln's own, which no unload releases). The retired
+        // instance's own call (Kiln runs its code as it unloads) gets its 0.2.0-dev.33.23 answer: the name and service
+        // throws below, and kiln.types' own answer for its owner (a switch until the owner is revoked, which releases a
+        // revoked owner's switches itself; then KILN_ERR_REVOKED, the NotSupportedException below)
+        if (!ModContext.TryCallerOrRetired("GameSystems.SetEnabled", out var mod)) return;
         var s = Find(name) ?? throw new ArgumentException($"no system named '{name}'");
         var table = Table;
         if (table == null) throw new NotSupportedException("kiln.types is not running");
-        if (!TrackOwner(mod)) return;
+        if (!TrackOwner(mod) && mod is not { Alive: false }) return;
         var r = table->SystemSetEnabled(OwnerOf(mod), (uint)s.Index, enabled);
         if (r != 0) throw new NotSupportedException($"systems cannot be switched on this build ({r})");
     }
@@ -609,7 +612,7 @@ public static unsafe class GameSystems
     public static int TurnAllOn()
     {
         Services.RequireTickThread("GameSystems.TurnAllOn");
-        if (!ModContext.TryCaller("GameSystems.TurnAllOn", out _)) return 0;
+        if (!ModContext.TryCallerOrRetired("GameSystems.TurnAllOn", out _)) return 0;  // the retired instance: SetEnabled's 33.23 answers
         var n = 0;
         foreach (var s in All.Where(s => !s.Enabled))
         {
@@ -811,10 +814,11 @@ public static unsafe class GameEvents
     /// handles it at the start of the next step. False when its queue is full this step. Throws for an unknown type,
     /// a type the world has no stream for, or a value that does not fit. The name is resolved once per process. A late
     /// call (code of a mod that already unloaded: from a thread, a timer or an await) posts nothing and answers false,
-    /// before any check (since 1.0).</summary>
+    /// before any check (since 1.0). Code Kiln runs for a mod as it unloads gets the answers it got in 0.2.0-dev.33.23,
+    /// including the tick-thread refusal and the throws above.</summary>
     public static bool Post(string type, IReadOnlyDictionary<string, object?> fields)
     {
-        if (!ModContext.TryCaller("GameEvents.Post", out var caller)) return false;
+        if (!ModContext.TryCallerOrRetired("GameEvents.Post", out var caller)) return false;
         Services.RequireTickThread("GameEvents.Post");
         ArgumentNullException.ThrowIfNull(fields);
         var tbl = GameTypes.Table;
@@ -824,10 +828,11 @@ public static unsafe class GameEvents
 
     /// <summary><see cref="Post(string, IReadOnlyDictionary{string, object})"/> for a type resolved once. Throws
     /// <see cref="ArgumentException"/> when <paramref name="type"/> is not an ECS event type. A late call posts nothing and
-    /// answers false (since 1.0). Since 0.2.0-dev.30.3 (mod API 0.2.13).</summary>
+    /// answers false (since 1.0); code Kiln runs for a mod as it unloads gets its 0.2.0-dev.33.23 answers. Since
+    /// 0.2.0-dev.30.3 (mod API 0.2.13).</summary>
     public static bool Post(GameType type, IReadOnlyDictionary<string, object?> fields)
     {
-        if (!ModContext.TryCaller("GameEvents.Post", out var caller)) return false;
+        if (!ModContext.TryCallerOrRetired("GameEvents.Post", out var caller)) return false;
         Services.RequireTickThread("GameEvents.Post");
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(fields);
@@ -836,7 +841,7 @@ public static unsafe class GameEvents
         return PostOf(tbl, RequireEvent(tbl, type, type.QualifiedName), fields, caller);
     }
 
-    // caller: the calling mod, as ModContext.TryCaller read it (null: Kiln's own): its owner is what Services.CallerOwner
+    // caller: the calling mod, as ModContext.TryCallerOrRetired read it (null: Kiln's own): its owner is what Services.CallerOwner
     // answers for the same thread, so a live mod's post is recorded for it as before
     private static bool PostOf(TypesNative.Table* tbl, GameType t, IReadOnlyDictionary<string, object?> fields, ModContext? caller)
     {

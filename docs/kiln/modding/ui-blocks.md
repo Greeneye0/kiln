@@ -55,7 +55,8 @@ A value is a name. Three places take one: a row's `bind`, a `{name}` inside a te
 | `game.frameMs` | Milliseconds the overlay's last frame took on the CPU |
 | `game.state` | `Menu`, `Hosting` (this game hosts the world), `Remote` (it joined one), `DedicatedServer` |
 | `game.inGame` | true while playing, hosting or joined |
-| `game.screen` | The game screen that is open: `InGame`, `PauseMenu`, `MainMenu`, `Inventory`, `Map`, `Crafting`, ... ([../ui.md](../ui.md), `ScreenKind`) |
+| `game.screen` | The game screen that is open: `InGame`, `PauseMenu`, `MainMenu`, `Inventory`, `Map`, `Crafting`, ... ([../ui.md](../ui.md), `ScreenKind`): how the menu was opened, not the tab it shows |
+| `game.menuTab` (since 1.0) | The tab the game's menu with tabs shows, however it was opened: `Map`, `Journal`, `Crafting`, `Inventory` (the Backpack tab), `Character`, `Skills`, `Social`, or `Other` for one Kiln does not name. The same in every language. Without that menu, and on a dedicated server, it is not there: an empty text, and in a condition `game.menuTab` and `game.menuTab == Map` do not hold, `!game.menuTab` and `game.menuTab != Map` do. A key's `context` cannot wait for it to be missing: `"is": "None"` is refused. C#: [`Map.State.Tab`](../services/map.md) |
 | `game.language` | The game's text language: `en-us`, `de-de`, ... |
 | `game.clock` | The computer's time, `HH:mm` |
 
@@ -160,10 +161,11 @@ A line whose condition is false, or whose text is empty, is **not on the screen 
 | Field | Means |
 |---|---|
 | `key` | required; the default: `F8`, `Ctrl+K`, `Shift+Alt+F2`, `Numpad5`, a mouse input (dev.27+: `Shift+Mouse4`, `Ctrl+WheelUp`, [ui.md](../ui.md#key-bindings)), or `None` to bind it once the player chooses |
-| `additionalKeys` | optional map of extra default slots, such as `{ "keyboard.num": "NumpadAdd", "controller": "Pad:RS+Up" }` alongside `"key": "RightBracket"`. Keep the IDs stable. All slots run the same action. See [Key bindings](../ui.md#key-bindings). |
-| `description`, `category` | what the Keys tab says; the group (default: the mod's name) |
+| `additionalKeys` | optional map of extra default slots, such as `{ "keyboard.num": "NumpadAdd", "controller": "Pad:RS+Up" }` alongside `"key": "RightBracket"`. Keep the IDs stable. All slots run the same action. The player can add a second key to any pack key on the Keys page (Kiln's `keyboard.extra` and `controller.extra` slots, since 1.0); declare those IDs here only to give them a default. See [Key bindings](../ui.md#key-bindings). |
+| `description`, `category` | what the Keys tab says, plain or per language (since 1.0 it follows a change of the game's language); the group (default: the mod's name) |
 | `help` | optional help text shown in the Keys page's Binding Inspector while the binding is selected: a plain string or per-language `UiText` object (`{ "en": "...", "de": "..." }`) |
 | `contextLabel` (since 1.0) | optional: when the key works, in a few words (`"While gliding"`, `{ "en": "World map", "de": "Weltkarte" }`). The Keys page shows it beside the description and where another action shares the key, and its search finds it. Text for the player only: it changes nothing about when the key fires. The page shows the game's current language. In code, `KeyBindings.Find("<mod>:<name>")?.ContextLabel` gives the same text back ([ui.md](../ui.md#key-bindings)) |
+| `context` (since 1.0) | optional: `{ "of": "game.screen", "is": "Map" }`, the key fires only while that value is this one ([below](#a-key-that-works-in-one-place-only-since-10)) |
 | `does` | required; an action |
 | `onGameScreens`, `whileCapturing` | as `KeyBinding`: a key that types fires in play only, unless true; also fire while the Kiln menu is open |
 | `was` | the name this block had before a rename |
@@ -200,6 +202,60 @@ Blocks.Define("highlight", new KeyBindingBlock
   }
 }
 ```
+
+### A key that works in one place only (since 1.0)
+
+`context` names a [value](#values) and what it has to be. The key fires only while that holds:
+
+```jsonc
+{
+  "format": 1,
+  "keyBindings": {
+    "pin": {
+      "key": "P",
+      "description": "Pin this place",
+      "contextLabel": "World map",
+      "context": { "of": "game.screen", "is": "Map" },
+      "onGameScreens": true,
+      "does": { "command": "map-pin" }
+    },
+    "push": {
+      "key": "P",
+      "description": "Push",
+      "contextLabel": "On foot",
+      "context": { "of": "game.screen", "is": "InGame" },
+      "does": { "command": "push" }
+    }
+  }
+}
+```
+
+- **`of`** is any single value a HUD line's condition may test: `game.*`, `config.*`, `mod.*`, `world.*`, `stats.*`, not a window's
+  `state.*`. **`is`** is true or false, a number or a text, compared as `of == is` in a condition. Kiln checks both when the block
+  compiles: `"is": "Mpa"` is refused with the screens there are.
+- **Two keys that can never fire together are not shared.** `pin` and `push` follow one value and wait for different ones, so the Keys
+  page does not mark `P` as a conflict. For a `game.*` value that holds between two packs too.
+- **On a game screen a letter also needs `onGameScreens`.** A letter, a digit, Space, the wheel and a controller button fire in play
+  only, because the game's text fields don't say when they have the keyboard. Without it `pin` would never fire, and Kiln warns of it in
+  `kiln.log`. With it the key works on that screen, and types there too: while the player names a map marker, `P` pins. A function
+  key, or one with Ctrl or Alt, has neither problem.
+- **`game.screen` is the screen the player opened, not the tab on it.** Opened with the map key it is `Map`, and stays `Map` while the
+  player looks at the Journal or Backpack tab. The menu reopened on its last tab (`I`) is `Inventory`, also when that tab is the map. So
+  `pin` fires on every tab of a menu that was opened as the map. For the map itself, say `{ "of": "game.menuTab", "is": "Map" }`. `pin`
+  and `push` then follow two values, and the Keys page calls their key shared, though they can't fire together.
+- **A value that cannot be read now** (no world yet, nothing published, the config is gone) is no value: the key does not fire.
+- Kiln looks at the value once a tick, and at a `game.*` or `config.*` value again at each press. So a key is right in the pause menu of
+  an offline world too, where nothing ticks.
+- `contextLabel` stays the player's text. Kiln does not write one from `context`.
+
+In C# the same is `Context = new UiKeyContext { Of = "game.screen", Is = "Map" }`. Kiln keeps one `KeyContext` per value and gives it to
+the bindings as [`SetContext`](../ui.md#key-bindings) does; its `Follows` is the value's name (`"game.screen"`, null for a context a mod made).
+A mod may set that context's `Active` itself: Kiln writes it again when the value next changes, not before. A late write (your mod has
+unloaded: its own thread, a timer or an await) changes nothing, since every pack's keys on that value share the context.
+
+To read a key back as the pack wrote it, `Blocks.Find("pin", "<mod>")` gives a `BlockHandle<KeyBindingBlock>` whose `Block.Context` and
+`Block.Description` (every language it gives) are the block's own. The bound key is `KeyBindings.Find("<mod>:pin")`: its `Description` is
+the text in the game's current language, and the context Kiln gave it is the one [`SetContext`](../ui.md#key-bindings) set.
 
 ## Richer windows (since 0.2.0-dev.31)
 

@@ -8,6 +8,7 @@ names	ModContext.Owner	agent/skills/kiln-modding/references/pitfalls.md	delibera
 names	ModContext.Owner	docs/kiln/ui.md	internal member, named in the table of what the native calls became so the maintainer can find the old code
 names	ModContext.CurrentMod	docs/kiln/services/README.md	internal member (Mod.cs), named in the service author's guide for the code that tracks the calling mod
 names	ModContext.TryCaller	docs/kiln/services/README.md	internal member (Mod.cs), named in the service author's guide to late calls (since 1.0)
+names	ModContext.TryCallerOrRetired	docs/kiln/services/README.md	internal member (Mod.cs), named in the service author's guide to late calls (since 1.0)
 names	ModContext.LateCall	docs/kiln/services/README.md	internal member (Mod.cs), named in the service author's guide to late calls (since 1.0)
 names	ModContext.TryRegister	docs/kiln/services/README.md	internal member (Mod.cs), named in the service author's guide to late calls (since 1.0)
 names	ModContext.TryOnRetiring	docs/kiln/services/README.md	internal member (Mod.cs), named in the service author's guide to late calls (since 1.0)

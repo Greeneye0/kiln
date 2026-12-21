@@ -220,13 +220,15 @@ internal static class NetEngine
         lock (Lock) return Open_.FirstOrDefault(c => c.ServerId == id);
     }
 
-    public static void SetProperty(string key, Func<string> provider)
+    public static void SetProperty(string key, Func<string> provider, System.Reflection.Assembly? calling = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(provider);
         // A late call (code of a mod that already unloaded: its thread, a timer, an await) sets nothing: with no mod on the
         // thread it used to be kept as Kiln's own key, its provider (the mod's code) run in every handshake and never removed.
-        if (!NetModCalls.TryCaller("Network.SetHandshakeProperty", out var owner)) return;
+        // A live mod's set from its own thread, a timer or an await is the mod's (its provider, its calling code or its flow;
+        // R6, the handshake review's F3): its unload removes the key, as for a set on the tick.
+        if (!NetModCalls.TryCaller("Network.SetHandshakeProperty", out var owner, calling, provider)) return;
         NetModCalls.Register(owner,
             () => { lock (Lock) Properties[key] = (provider, owner); },
             () =>

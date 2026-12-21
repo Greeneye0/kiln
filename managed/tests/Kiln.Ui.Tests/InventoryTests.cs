@@ -319,7 +319,8 @@ public sealed unsafe class InventoryTests : IDisposable
     }
 
     // A late call is code of a mod that already unloaded (its thread, a timer, an await) that still calls Kiln. Its dead
-    // instance is refused as before ("the mod is unloading"); with no mod on its thread it used to act as Kiln's own.
+    // instance's Mark and MarkWhen are refused exactly as before ("the mod is unloading"); with no mod on its thread they used
+    // to act as Kiln's own: now they mark nothing and throw nothing. Unmark and ClearMarks throw nothing in any shape.
     [Fact]
     public void A_late_call_of_an_unloaded_mod_marks_nothing_and_clears_nothing_of_kiln()
     {
@@ -327,10 +328,10 @@ public sealed unsafe class InventoryTests : IDisposable
         var kilnOwn = new SlotMark(Color.Green);
         Ui.Inventory.Mark(new EntityId(911), kilnOwn);   // Kiln's own (no mod)
         int Marks() => UiInventoryBridge.ByItem().Count;
-        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.Inventory.Mark(new EntityId(910), new SlotMark(Color.Red)), Marks, refused: Kiln.TestKit.LateCalls.IsUnloadingRefusal);
-        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.Inventory.MarkWhen(_ => new SlotMark(Color.Red)), () => UiInventoryBridge.RuleCount, refused: Kiln.TestKit.LateCalls.IsUnloadingRefusal);
-        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.Inventory.Unmark(new EntityId(911)), Marks, refused: Kiln.TestKit.LateCalls.IsUnloadingRefusal);
-        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.Inventory.ClearMarks(), Marks, refused: Kiln.TestKit.LateCalls.IsUnloadingRefusal);
+        UiLateExact.KeepsItsThrow(mod, () => Ui.Inventory.Mark(new EntityId(910), new SlotMark(Color.Red)), Marks);
+        UiLateExact.KeepsItsThrow(mod, () => Ui.Inventory.MarkWhen(_ => new SlotMark(Color.Red)), () => UiInventoryBridge.RuleCount);
+        UiLateExact.ThrowsNothing(mod, () => Ui.Inventory.Unmark(new EntityId(911)), Marks);
+        UiLateExact.ThrowsNothing(mod, () => Ui.Inventory.ClearMarks(), Marks);
         Assert.Equal(kilnOwn, Ui.Inventory.MarkOf(new EntityId(911)));
         Ui.Inventory.ClearMarks();
     }

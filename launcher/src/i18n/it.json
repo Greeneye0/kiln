@@ -5671,6 +5671,7 @@
     "empty": "Ancora nessuna config",
     "emptyHint": "Le mod scrivono config e schema la prima volta che si caricano.",
     "files": "File di config",
+    "openFolder": "Apri cartella config",
     "rawTip": "Nessuno snapshot dello schema: solo modifica grezza",
     "raw": "grezzo",
     "schemaSub": "{version} · schema {ago}",

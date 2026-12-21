@@ -259,6 +259,68 @@ public sealed class ModContext
         return !LateCall(api, caller, kind);
     }
 
+    /// <summary><see cref="TryCaller"/> for a member that keeps its 33.23 answer for the retired instance's own call (1.0,
+    /// DECISIONS "the retired instance keeps its 33.23 throw everywhere", 12-21): Kiln running the mod's code as it unloads
+    /// (a <see cref="Retiring"/> handler; the instance, no longer <see cref="Alive"/>, is <see cref="CurrentMod"/>) passes,
+    /// with <paramref name="caller"/> that instance and no log line, so the member goes on to its pre-1.0 refusal of a retired
+    /// mod (a documented "the mod retired", "live mod code" or "is unloading" throw). The late shapes still answer false,
+    /// logged once, and the member does nothing: no mod on the thread under a gone mod's flow (its own thread, a timer, an
+    /// await) and a boot author's code after its OnBoot (alive, but <see cref="BootEnded"/>). Kiln.Ui's
+    /// <c>UiModCalls.TryCaller</c> is the same rule (it logs the retired instance's call as well). Any thread.</summary>
+    /// <param name="api">The member as the log says it.</param>
+    /// <param name="caller">The calling mod (set also when false).</param>
+    /// <param name="kind">How the log line reads (<see cref="LateCall"/>).</param>
+    internal static bool TryCallerOrRetired(string api, out ModContext? caller, LateCallKind kind = LateCallKind.DidNothing)
+    {
+        caller = CurrentMod;
+        return caller is { Alive: false } || !LateCall(api, caller, kind);
+    }
+
+    /// <summary><see cref="TryCaller(string, out ModContext?, LateCallKind)"/> for a member a mod may call off the tick
+    /// thread that files what it does under its caller (1.0, DECISIONS "Late calls from unloaded mods: the 1.0 plan",
+    /// decision 3): with no mod on the thread (a live mod's own thread, a timer, the rest of an await), the call is the mod's
+    /// whose code it is, so it is cleaned up at that mod's unload and reads back as that mod's, never as Kiln's own. In order:
+    /// the mod whose callback runs on this thread (<see cref="CurrentMod"/>); else the mod of <paramref name="code"/> when
+    /// given (a handler or provider the call hands over: <see cref="OwnerOf"/>); else, with <paramref name="calling"/>, the
+    /// mod of the calling code (<see cref="ModAttribution.Calling"/>: its load context, the nearest mod frame above a
+    /// framework frame, then the mod this logical thread descends from); else (no <paramref name="calling"/>: a member
+    /// reached through a service's shared helper, several frames below the mod's call) the mod this logical thread descends
+    /// from (<see cref="ModAttribution.FlowedMod"/>: a thread, a timer, a <c>Task.Run</c> or an await the mod started in
+    /// a Kiln callback). On the tick thread, where Kiln sets <see cref="CurrentMod"/> around every entry into a mod, only the
+    /// delegate's mod and the calling code's own load context count, never the flow: Kiln's own code there clears
+    /// <see cref="CurrentMod"/> (not always the flow) around what it registers for itself inside a mod's entry (its own
+    /// channels and handshake keys), and that must stay Kiln's. False for a late call from any of these
+    /// (<see cref="LateCall"/>, logged once): the member does nothing. True with null: Kiln's own call (none of these names a
+    /// mod). A member that passes
+    /// <paramref name="calling"/> is <c>[MethodImpl(MethodImplOptions.NoInlining)]</c> and takes
+    /// <c>Assembly.GetCallingAssembly()</c> itself, so the assembly is its caller's. Any thread.</summary>
+    /// <param name="api">The member as the log says it.</param>
+    /// <param name="calling">The assembly of the code that called the member, or null (the flow alone names the mod).</param>
+    /// <param name="caller">The calling mod (set also when false).</param>
+    /// <param name="code">A delegate the call hands over, whose mod comes before the calling code's; null when none.</param>
+    /// <param name="kind">How the log line reads (<see cref="LateCall"/>).</param>
+    internal static bool TryCaller(string api, System.Reflection.Assembly? calling, out ModContext? caller, Delegate? code = null,
+        LateCallKind kind = LateCallKind.DidNothing) =>
+        TryCaller(api, out caller, kind) && (caller is not null || TryAttributed(api, calling, code, out caller, kind));
+
+    /// <summary><see cref="TryCallerOrRetired(string, out ModContext?, LateCallKind)"/> with the attribution of
+    /// <see cref="TryCaller(string, System.Reflection.Assembly?, out ModContext?, Delegate?, LateCallKind)"/>: the retired
+    /// instance's own call (Kiln running its code as it unloads, the instance on the thread) passes, for the member's 33.23
+    /// refusal; with no mod on the thread a live mod's call is that mod's, and a gone mod's is late (false, logged once).
+    /// Any thread.</summary>
+    internal static bool TryCallerOrRetired(string api, System.Reflection.Assembly? calling, out ModContext? caller,
+        Delegate? code = null, LateCallKind kind = LateCallKind.DidNothing) =>
+        TryCallerOrRetired(api, out caller, kind) && (caller is not null || TryAttributed(api, calling, code, out caller, kind));
+
+    // No mod on the thread and no late flow (TryCaller passed with null): whose code is it?
+    private static bool TryAttributed(string api, System.Reflection.Assembly? calling, Delegate? code, out ModContext? caller, LateCallKind kind)
+    {
+        caller = (code is null ? null : OwnerOf(code)) ??
+                 (Backend.Current.IsTickThread ? (calling is null ? null : OwnerOfAssembly(calling))
+                     : calling is null ? ModAttribution.FlowedMod : ModAttribution.Calling(api, calling));
+        return !LateCall(api, caller, kind);
+    }
+
     /// <summary>The mod whose code calls an any-thread read: the one rule of <c>Markers.Get</c>,
     /// <c>Network.HandshakeProperty</c>, <c>Sound.ReplacementOf</c>, <c>OwnedEntityRecords.Body</c> and the named-code reads
     /// (<c>Blocks.FindBrain</c>, <c>EmfLua.FindExport</c>, ...). The mod whose callback runs on this thread

@@ -3344,6 +3344,8 @@ export const libraryLint = (entry: LibraryRef | null, profileId: ProfileId | nul
 
 // config.rs
 export const configList = (target: ConfigTarget) => call<ConfigFileInfo[]>("config_list", { target });
+/** The Configs window's "Open config folder": the folder those files are in, in the file manager. The backend knows where it is. */
+export const configOpenFolder = (target: ConfigTarget) => call<null>("config_open_folder", { target });
 export const configRead = (target: ConfigTarget, file: string) => call<ConfigDocument>("config_read", { target, file });
 export const configSet = (target: ConfigTarget, file: string, path: string, value: Json) =>
   call<ConfigDocument>("config_set", { target, file, path, value });
@@ -3899,7 +3901,7 @@ export const COMMANDS = [
   "profile_deactivate", "profile_active", "activation_notices", "notices_unseen", "notices_shown",
   "mod_package_files",
   "library_list", "library_detect", "library_icon", "library_import", "library_remove", "library_remove_many", "library_remove_settings", "library_unused", "library_users", "library_lint", "library_take_over", "library_rollback", "library_replace_dll",
-  "config_list", "config_read", "config_set", "config_write", "config_reset", "config_native_state", "config_native_set", "config_clear_orphans", "config_copy",
+  "config_list", "config_open_folder", "config_read", "config_set", "config_write", "config_reset", "config_native_state", "config_native_set", "config_clear_orphans", "config_copy",
   "launch_play", "launch_state", "launch_prestart", "launch_begin", "launch_progress", "launch_end", "launch_health_log",
   "logs_list", "logs_read", "logs_follow", "logs_unfollow", "logs_crash_reports",
   "registry_report_read", "registry_pack_level_cap",

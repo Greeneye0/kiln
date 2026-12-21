@@ -1,0 +1,150 @@
+// rules: common config of mod "kiln", written by Kiln from the mod's schema.
+// Edit and save while the server runs: Kiln reloads it. Entries marked "Requires a restart" apply after the
+// mod reloads. Values outside a range are clamped; keys the mod does not know are kept.
+{
+  // Players may get the building fly mode outside bases (FlyAnywhere).
+  // Default: true
+  "allowFlyAnywhere": true,
+
+  // Players may build outside bases (BuildOutsideBases).
+  // Default: true
+  "allowBuildOutsideBases": true,
+
+  // Players may build in the game's no-build zones around points of interest, dungeons and altars (IgnoreNoBuildZones).
+  // Default: true
+  "allowIgnoreNoBuildZones": true,
+
+  // Players may build with enemies nearby (IgnoreEnemiesNearby).
+  // Default: true
+  "allowIgnoreEnemiesNearby": true,
+
+  // Players may build inside the Shroud (BuildInShroud).
+  // Default: true
+  "allowBuildInShroud": true,
+
+  // Players may build in other players' bases without their permission (IgnoreBasePermissions). Off by default: other players' bases stay theirs.
+  // Default: false
+  "allowIgnoreBasePermissions": false,
+
+  // Players may build farther away than the game's reach (IgnoreTooFarAway).
+  // Default: true
+  "allowIgnoreTooFarAway": true,
+
+  // Players may place where something already is, into terrain, blocks and props (IgnoreAreaOccupied).
+  // Default: true
+  "allowIgnoreAreaOccupied": true,
+
+  // Players may place on surfaces of any angle (IgnoreSurfaceAngle).
+  // Default: true
+  "allowIgnoreSurfaceAngle": true,
+
+  // Players may place on any terrain material (IgnoreTerrainMaterial).
+  // Default: true
+  "allowIgnoreTerrainMaterial": true,
+
+  // Players may build in water (BuildInWater).
+  // Default: true
+  "allowBuildInWater": true,
+
+  // Allow rules for placement within an active Flame Altar's bounds (ActiveAltarPlacement).
+  // Default: true
+  "allowActiveAltarPlacement": true,
+
+  // Allow rules to waive the removal inhibitor check inside an active Flame Altar's bounds.
+  // Default: true
+  "allowIgnoreActiveAltarRemovalInhibitors": true,
+
+  // Players may be made invulnerable (Invulnerable).
+  // Default: true
+  "allowInvulnerable": true,
+
+  // Water containers may get water back (Water).
+  // Default: true
+  "allowWater": false,
+
+  // The lowest building cost multiplier any rule may give (0 = free building allowed).
+  // Default: 0 | Range: 0 .. 1000
+  "minBuildCost": 0.25,
+
+  // The highest dig damage multiplier any rule may give (1000 = one hit breaks anything breakable).
+  // Default: 1000 | Range: 1 .. 1000000
+  "maxDigDamage": 250.5,
+
+  // The largest tool radius factor rules may give, 1..4 (x the game's dig, rake, overgrowth and decay radius; 1 = no larger radii).
+  // Default: 4 | Range: 1 .. 4
+  "maxToolRadius": 4,
+
+  // A player's tools may break any material, unbreakable ones included (MineAnyMaterial).
+  // Default: true
+  "allowMineAnyMaterial": true,
+
+  // The highest health floor any rule may keep (1 = full).
+  // Default: 1 | Range: 0 .. 1
+  "maxHealthFloor": 1,
+
+  // The highest stamina floor any rule may keep (1 = full).
+  // Default: 1 | Range: 0 .. 1
+  "maxStaminaFloor": 1,
+
+  // The highest mana floor any rule may keep (1 = full).
+  // Default: 1 | Range: 0 .. 1
+  "maxManaFloor": 1,
+
+  // The Shroud timer may be frozen for a player (FreezeShroudTimer).
+  // Default: true
+  "allowFreezeShroudTimer": true,
+
+  // The highest Shroud timer floor any rule may keep (1 = full).
+  // Default: 1 | Range: 0 .. 1
+  "maxShroudFloor": 1,
+
+  // Gliding may cost no stamina for a player (UnlimitedGliding).
+  // Default: true
+  "allowUnlimitedGliding": true,
+
+  // Holding sprint may push a glider along the view (GlideBoost).
+  // Default: true
+  "allowGlideBoost": true,
+
+  // The fastest a boosted glider may go, m/s. At the default 60, a Creative player's boost strength may still multiply it (cap that with glideBoost.maxStrength in rules/creative.json); any other value holds every glider to it, strength included.
+  // Default: 60 | Range: 0 .. 120
+  "maxGlideSpeed": 80,
+
+  // The glider's own nose may be steered for a player (GlideSteer): S raises it, letting go holds it, W dives. Applied only for a player whose game confirms it steers too; others glide as before.
+  // Default: true
+  "allowGlideSteer": true,
+
+  // How far above level a steered glider's nose may rise, degrees (85 = almost straight up, 0 = level at most).
+  // Default: 85 | Range: 0 .. 85
+  "maxGlideSteerAngle": 85,
+
+  // Falls may do no damage for a player (NoFallDamage).
+  // Default: true
+  "allowNoFallDamage": true,
+
+  // Allows requesting FreeCrafting; currently unavailable without an authoritative transaction hook.
+  // Default: true
+  "allowFreeCrafting": false,
+
+  // Allows requesting KeepConsumables (arrows, ammunition, food, potions are not used up).
+  // Default: true
+  "allowKeepConsumables": true,
+
+  // The character itself may fly for a player (CharacterFlight). Off until the server turns it on: new, and tested on fewer setups than the rest.
+  // Default: false
+  "allowCharacterFlight": true,
+
+  // A player may move through terrain, blocks and props (NoClip, also /noclip). Off until the server turns it on: a tool for admins and for debugging, not for normal play.
+  // Default: false
+  "allowNoClip": true,
+
+  // The lowest skill unlock cost factor rules may set, 0..1 (0 free, 0.5 half, 1 = skill-cost rules off).
+  // Default: 0
+  "minSkillCost": 0.5,
+
+  // Unknown key: not used by the mod, kept as written.
+  "serverNote": "kept by Kiln, the admin's own",
+
+  // Unknown key: not used by the mod, kept as written.
+  "adminExtras": { "list": [1, 2.50, 3], "flag": null, "nested": { "a": "b" } }
+}

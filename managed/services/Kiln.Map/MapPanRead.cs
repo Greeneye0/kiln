@@ -11,24 +11,24 @@ namespace Kiln;
 
 public static partial class Map
 {
-    /// <summary>The bounds <paramref name="limit"/> keeps the world map in now: one of the calling mod's own
-    /// <see cref="LimitPan"/> answers, as kiln.map holds it (the map keeps to the intersection of every mod's limits,
-    /// <see cref="PanBounds"/>). Null once the limit ended (disposed, its mod unloaded, the player left the world it was set
-    /// in for another), when it never took effect (where pan limits do not act: <see cref="PanLimitsAvailable"/>), when it
-    /// is another mod's (a mod reads only its own limits) or not a <see cref="LimitPan"/> answer, with a kiln-core older
-    /// than 1.0, and for a late call (code of a mod that already unloaded: its thread, a timer, an await that resumed after
-    /// the unload), which reads null and never throws. A limit set with no world loaded reads its bounds already: it acts
-    /// from the next world entered. Any thread. Since 1.0.</summary>
+    /// <summary>The bounds <paramref name="limit"/> keeps the world map in now: a <see cref="LimitPan"/> answer, as kiln.map
+    /// holds it (the map keeps to the intersection of every mod's limits, <see cref="PanBounds"/>). Whoever holds the answer
+    /// reads it: the mod that set it, or code it handed the limit to. Null once the limit ended (disposed, its mod unloaded,
+    /// the player left the world it was set in for another), when it never took effect (where pan limits do not act:
+    /// <see cref="PanLimitsAvailable"/>), when it is not a <see cref="LimitPan"/> answer, with a kiln-core older than 1.0,
+    /// and for a late call (code of a mod that already unloaded: its thread, a timer, an await that resumed after the
+    /// unload), which reads null and never throws. A limit set with no world loaded reads its bounds already: it acts from
+    /// the next world entered. Any thread. Since 1.0.</summary>
     /// <param name="limit">The limit <see cref="LimitPan"/> returned.</param>
     /// <exception cref="ArgumentNullException"><paramref name="limit"/> is null.</exception>
     /// <seealso cref="LimitPan"/>
     /// <seealso cref="PanBounds"/>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: whose the caller is, and a late call from the mod's own thread
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: a late call from the mod's own thread
     public static MapWorldBounds? PanLimitOf(IDisposable limit)
     {
         ArgumentNullException.ThrowIfNull(limit);
-        return ModContext.TryReader("Map.PanLimitOf", Assembly.GetCallingAssembly(), out var reader) ? MapPanRead.BoundsOf(limit, reader) : null;
+        return ModContext.TryReader("Map.PanLimitOf", Assembly.GetCallingAssembly(), out _) ? MapPanRead.BoundsOf(limit) : null;
     }
 }
 
@@ -68,10 +68,11 @@ internal static unsafe class MapPanRead
         }
     }
 
-    internal static MapWorldBounds? BoundsOf(IDisposable limit, ModContext? reader)
+    internal static MapWorldBounds? BoundsOf(IDisposable limit)
     {
-        // a mod reads only its own limits (Kiln registers none of its own: an unattributed call has no owner)
-        if (limit is not MapPanLimit p || p.Mod is null || !ReferenceEquals(p.Mod, reader) || p.IsDisposed) return null;
+        // The answer is the key: whoever holds it reads it (bounds only, no code; Map.PanBounds shows every limit's
+        // intersection to anyone). Kiln registers none of its own: an unattributed call has no owner, and its answer is inert.
+        if (limit is not MapPanLimit p || p.Mod is null || p.IsDisposed) return null;
         var handle = p.Handle;
         var t = T;
         if (handle == 0 || t == null) return null;

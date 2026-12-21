@@ -429,6 +429,14 @@ Keep copied values, not contexts/entries/lists. Their operations fail with `Regi
 (`Closed`), unload (`Unloaded`), on another thread (`WrongThread`), or a world switch (`WorldChanged`). Metadata and copied
 results remain snapshots. A resolved `Registries.Read(stage => ...)` frame is expiring and read-only.
 
+Late calls (since 1.0): code of a mod that already unloaded (its own thread, a timer, an await) and a boot mod's code after
+its `OnBoot` change, read, declare and watch nothing and throw nothing. `Registries.Change` answers a `Refused` change
+("the mod has unloaded", nothing to revert; its `Revert` answers its `Result` for every caller and never throws), `Read`
+runs no reader, `Reauthor`, `Declare` and `SetDeclaredEntries` answer not Ok, `ChangeDeclared` and `SetDeclaredNumber` a
+change with handle 0, `RevertDeclared` false, and `WatchDeclared` and `Ready +=` subscribe nothing. The mod's own code
+that Kiln still runs while it unloads, after `OnUnload`, gets what it got before 1.0: `RegistryContextException`
+(`Unloaded`, the mod retired) from each of them (`Ready -=` takes its handler off).
+
 ### Entry add and remove (GameStart only)
 
 | Registry | Add | Remove |

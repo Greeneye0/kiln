@@ -162,6 +162,80 @@ public sealed partial class ChannelReadyTests
 
     private static void WithMod(ModContext? mod, Action call) => WithMod(mod, () => { call(); return 0; });
 
+    // The mod's own thread (a timer, the rest of an await): no mod on it, the flow of the mod that started it.
+    private static void OnItsOwnThread(ModContext mod, Action call)
+    {
+        Exception? error = null;
+        var flow = ModAttribution.Enter(mod);
+        try
+        {
+            var worker = new Thread(() =>
+            {
+                try { call(); }
+                catch (Exception e) { error = e; }
+            }) { IsBackground = true };
+            worker.Start();
+            Assert.True(worker.Join(TimeSpan.FromSeconds(30)));
+        }
+        finally { ModAttribution.Restore(flow); }
+        Assert.Null(error);
+    }
+
+    // R6 (the handshake review's F3; the late-call plan's decision 3): a LIVE mod's SetHandshakeProperty from its own thread, a
+    // timer or an await is the mod's: it reads back as the mod's key and goes when the mod unloads. Before, it was kept as
+    // Kiln's own (read back as "Kiln"), never removed, and its provider ran in every handshake after the unload. Its own Ready
+    // and client event handlers likewise.
+    [Fact]
+    public void A_live_mods_handshake_key_and_handlers_from_its_own_thread_are_its_own_and_go_when_it_unloads()
+    {
+        const string key = LatePrefix + "own-thread";
+        var mod = NewMod("own-thread-property", 5221);
+        var ch = Open(LatePrefix + "own-thread-ready");
+        var ready = NetChannelReady.Count;
+        var disconnected = NetEngine.DisconnectedHandlers.Count;
+        try
+        {
+            _backend.OnTick = false;  // its own thread is not the tick thread
+            OnItsOwnThread(mod, () =>
+            {
+                NetworkApi.SetHandshakeProperty(key, () => "mine");
+                ch.Ready += _ => { };
+                NetworkApi.Disconnected += _ => { };
+            });
+            _backend.OnTick = true;
+            Assert.Same(mod, NetEngine.PropertyOf(key)!.Value.Owner);  // before R6: null, Kiln's own
+            Assert.Equal((ready + 1, disconnected + 1), (NetChannelReady.Count, NetEngine.DisconnectedHandlers.Count));
+            mod.Retire();
+            Assert.Null(NetEngine.PropertyOf(key));
+            Assert.Equal((ready, disconnected), (NetChannelReady.Count, NetEngine.DisconnectedHandlers.Count));
+        }
+        finally
+        {
+            _backend.OnTick = true;
+            ForgetProperty(key);
+        }
+    }
+
+    // R6: NetModCalls.Invoke runs no code of a gone mod: one that unloaded (as before) or a boot author's after its OnBoot
+    // returned (before 1.0 that still ran: Invoke checked Alive only).
+    [Fact]
+    public void Invoke_runs_no_code_of_a_boot_author_after_its_OnBoot()
+    {
+        var boot = NewMod("boot-invoke", 5222);
+        var ran = 0;
+        Assert.True(NetModCalls.Invoke(boot, () => ran++, "r6 handler"));
+        boot.EndBoot();
+        Assert.False(NetModCalls.Invoke(boot, () => ran++, "r6 handler"));
+        Assert.Equal(1, ran);
+        var live = NewMod("live-invoke", 5223);
+        Assert.True(NetModCalls.Invoke(live, () => ran++, "r6 handler"));
+        Assert.True(NetModCalls.Invoke(null, () => ran++, "r6 handler"));
+        Assert.Equal(3, ran);
+        live.Retire();
+        Assert.False(NetModCalls.Invoke(live, () => ran++, "r6 handler"));
+        Assert.Equal(3, ran);
+    }
+
     private static void ForgetProperty(string key)
     {
         var properties = (System.Collections.IDictionary)typeof(NetEngine)

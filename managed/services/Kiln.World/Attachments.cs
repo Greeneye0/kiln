@@ -195,19 +195,29 @@ public sealed class AttachmentHandle
     public ulong Id { get; }
 
     /// <summary>The latest verified state of this relation. Refused with <see cref="AttachmentReason.OwnerUnloaded"/> for a late
-    /// call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it).</summary>
+    /// call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it; a boot-time
+    /// author's code after its OnBoot).</summary>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a live mod's code (Kiln's own call), as
+    /// before 1.0; so also the retired instance's own call (the mod's code that Kiln runs as it unloads, after its OnUnload):
+    /// "requires a live Kiln mod context".</exception>
     [TickThreadOnly]
     public AttachmentSnapshot Current => Attachments.HandleOperation(this, null, end: false);
 
     /// <summary>Proposes a change to the local offset. Check Current or watch for confirmation. A late call (code of a mod that
     /// already unloaded: its own thread, a timer or an await that resumed after it) changes nothing and is refused with
     /// <see cref="AttachmentReason.OwnerUnloaded"/>.</summary>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a live mod's code (Kiln's own call), as
+    /// before 1.0; so also the retired instance's own call (the mod's code that Kiln runs as it unloads, after its OnUnload):
+    /// "requires a live Kiln mod context".</exception>
     [TickThreadOnly]
     public AttachmentSnapshot Update(AttachmentOffset offset) => Attachments.HandleOperation(this, offset, end: false);
 
     /// <summary>Requests a voluntary end. A watch can veto it. A player leaves in place without a ground check. A late call
     /// (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it) ends nothing (Kiln
     /// ended the mod's relations when it unloaded) and is refused with <see cref="AttachmentReason.OwnerUnloaded"/>.</summary>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a live mod's code (Kiln's own call), as
+    /// before 1.0; so also the retired instance's own call (the mod's code that Kiln runs as it unloads, after its OnUnload):
+    /// "requires a live Kiln mod context".</exception>
     [TickThreadOnly]
     public AttachmentSnapshot End() => Attachments.HandleOperation(this, null, end: true);
 
@@ -225,6 +235,9 @@ public static unsafe class Attachments
     /// <summary>Captures this entity's world and generation. Returns null when the entity cannot be captured. A late call
     /// (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it; a boot-time author's
     /// code after its OnBoot) captures nothing and returns null.</summary>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a live mod's code (Kiln's own call), as
+    /// before 1.0; so also the retired instance's own call (the mod's code that Kiln runs as it unloads, after its OnUnload):
+    /// "requires a live Kiln mod context".</exception>
     [ServerOnly]
     [TickThreadOnly]
     public static AttachmentEntity? Capture(EntityRef entity)
@@ -240,6 +253,9 @@ public static unsafe class Attachments
     /// acceptance of scale inheritance. A player child also requires Kiln's rider safety and recovery. A late call (code of
     /// a mod that already unloaded: its own thread, a timer or an await that resumed after it; a boot-time author's code
     /// after its OnBoot) attaches nothing and is refused with <see cref="AttachmentReason.OwnerUnloaded"/>.</summary>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a live mod's code (Kiln's own call), as
+    /// before 1.0; so also the retired instance's own call (the mod's code that Kiln runs as it unloads, after its OnUnload):
+    /// "requires a live Kiln mod context".</exception>
     [ServerOnly]
     [TickThreadOnly]
     public static AttachmentStart Attach(AttachmentRelation relation)
@@ -259,6 +275,9 @@ public static unsafe class Attachments
     /// BeforeAttach. Later notices report completed changes and ignore the callback's return value. A late call (code of a
     /// mod that already unloaded: its own thread, a timer or an await that resumed after it; a boot-time author's code after
     /// its OnBoot) watches nothing: the watch it answers never calls, and disposing it does nothing (since 1.0).</summary>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from a live mod's code (Kiln's own call), as
+    /// before 1.0; so also the retired instance's own call (the mod's code that Kiln runs as it unloads, after its OnUnload):
+    /// "requires a live Kiln mod context".</exception>
     [ServerOnly]
     [TickThreadOnly]
     public static IDisposable Watch(Func<AttachmentNotice, bool> callback)
@@ -325,11 +344,13 @@ public static unsafe class Attachments
 
     private static AttachmentSnapshot Refused(AttachmentReason reason) => new(0, AttachmentStatus.Refused, reason, default);
 
-    // null: a late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it),
-    // logged once, before the tick check
+    // null: a late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it; a
+    // boot-time author's code after its OnBoot), logged once, before the tick check. The retired instance's own call (its code
+    // that Kiln runs as it unloads) is not late here: it gets 33.23's tick check and "requires a live Kiln mod context" (1.0,
+    // "the retired instance keeps its 33.23 throw everywhere").
     private static ModContext? LiveCaller(string api, string operation)
     {
-        if (!ModContext.TryCaller(api, out var mod)) return null;
+        if (!ModContext.TryCallerOrRetired(api, out var mod)) return null;
         Services.RequireTickThread(operation);
         return mod is { Alive: true, Owner: not 0 } owner ? owner :
             throw new InvalidOperationException($"{operation} requires a live Kiln mod context");

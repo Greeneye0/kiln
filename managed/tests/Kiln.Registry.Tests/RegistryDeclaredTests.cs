@@ -273,7 +273,9 @@ public sealed class RegistryDeclaredTests : IDisposable
     // 1.0: a late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it; a
     // boot-time author's code after its OnBoot) declares, sets, watches, changes and reverts nothing and reaches no back-end,
     // and throws nothing: Declare and SetDeclaredEntries answer not Ok, ChangeDeclared and SetDeclaredNumber a change with
-    // handle 0, RevertDeclared false, WatchDeclared a watch that never calls ("the mod has unloaded")
+    // handle 0, RevertDeclared false, WatchDeclared a watch that never calls ("the mod has unloaded"). The retired instance's
+    // own call (Kiln running the mod's code as it unloads) keeps its 33.23 answer: RegistryContextException, the mod retired
+    // (DECISIONS 1.0, 12-21 1:53 PM).
     private static int Watchers() => ((System.Collections.ICollection)typeof(DataRegistry).Assembly.GetType("Kiln.Registry.DeclaredWatchers")!
         .GetField("Handlers", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!).Count;
 
@@ -301,12 +303,12 @@ public sealed class RegistryDeclaredTests : IDisposable
     {
         var old = Mod();
         var seen = 0;
-        var answers = new System.Collections.Concurrent.ConcurrentQueue<(string, string)>();
         var watchers = Watchers();
+        const string Retired = "RegistryContextException: the mod retired";
+        // T and Tw (the retired instance on the tick and on a worker), W and Wt (no mod on a worker and on the tick, its flow)
         foreach (var (name, call) in DeclaredCalls(_ => Interlocked.Increment(ref seen)))
-            Kiln.TestKit.LateCalls.LateCall(old, () => answers.Enqueue((name, call())), () => (_fake.Calls.Count, Watchers(), Volatile.Read(ref seen)));
-        Assert.Equal(18, answers.Count);
-        Assert.All(answers, a => Assert.Equal(LateAnswers[a.Item1], a.Item2));
+            Assert.Equal([Retired, Retired, LateAnswers[name], LateAnswers[name]],
+                LateShapes.Retired(old, call, () => (_fake.Calls.Count, Watchers(), Volatile.Read(ref seen))));
         Assert.Empty(_fake.Calls);
         Assert.Equal(watchers, Watchers());
         Assert.Equal(0, seen);
@@ -327,6 +329,8 @@ public sealed class RegistryDeclaredTests : IDisposable
             {
                 foreach (var (name, call) in DeclaredCalls(_ => seen++)) Assert.Equal(LateAnswers[name], call());
             });
+            // the same on a worker (Bw)
+            foreach (var (name, call) in DeclaredCalls(_ => Interlocked.Increment(ref seen))) Assert.Equal(LateAnswers[name], LateShapes.OnWorker(boot, call));
             Assert.Empty(_fake.Calls);
             Assert.Equal(watchers, Watchers());
             Assert.Equal(0, seen);

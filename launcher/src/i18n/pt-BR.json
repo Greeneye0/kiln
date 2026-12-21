@@ -4513,6 +4513,7 @@
     "empty": "Nenhuma configuração ainda",
     "emptyHint": "Os mods escrevem sua configuração e seu schema na primeira vez que carregam.",
     "files": "Arquivos de configuração",
+    "openFolder": "Abrir pasta de configuração",
     "rawTip": "Sem cópia do schema: só edição bruta",
     "raw": "bruto",
     "schemaSub": "{version} · schema {ago}",

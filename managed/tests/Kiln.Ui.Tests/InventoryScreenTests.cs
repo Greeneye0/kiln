@@ -219,13 +219,14 @@ public sealed unsafe class InventoryScreenTests : IDisposable
     }
 
     // A late call is code of a mod that already unloaded (its thread, a timer, an await) that still calls Kiln. Its dead
-    // instance is refused as before ("the mod is unloading"); with no mod on its thread it used to add Kiln's own panel.
+    // instance is refused exactly as before ("the mod is unloading"); with no mod on its thread it used to add Kiln's own
+    // panel: now it adds nothing and throws nothing.
     [Fact]
     public void A_late_call_of_an_unloaded_mod_adds_no_panel_not_even_as_kiln()
     {
         var mod = HostAccess.CreateContext(new ModInfo("panel-late", "Late", "1.0", "."), 94, ".");
         UiInventoryScreens.ScreenChanged(Screen(HudScreen.Backpack));
-        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.Inventory.AddPanel("late", (_, _) => { }), () => UiInventoryScreens.Showing().Count, refused: Kiln.TestKit.LateCalls.IsUnloadingRefusal);
+        UiLateExact.KeepsItsThrow(mod, () => Ui.Inventory.AddPanel("late", (_, _) => { }), () => UiInventoryScreens.Showing().Count);
         Assert.Empty(UiInventoryScreens.Showing());
     }
 

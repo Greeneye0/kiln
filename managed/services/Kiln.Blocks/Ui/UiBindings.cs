@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // What a window, a HUD line or a condition can show: the values it binds to, and the small languages that name them.
-//   game.<name>               a read-only value Kiln.Ui and Kiln.Client already expose (game.fps, game.state, ...): UiGameValues
+//   game.<name>               a read-only value Kiln.Ui, Kiln.Client and Kiln.Map already expose (game.fps, game.state, game.menuTab, ...): UiGameValues
 //   config.<path>             an entry of one of the mod's own configs; config.<config id>/<path> when two configs have the path
 //   "FPS {game.fps:0}"        a template: {name} or {name:format}, {{ and }} for braces
 //   "game.inGame && !config.x", "game.screen == InGame", "game.fps < 30"      a condition: terms joined by &&
@@ -118,8 +118,13 @@ internal static class UiConfigs
     public static Func<string, IUiConfig?> Find = static id => Config.Find(id) is { } f ? new RealConfig(f) : null;
 }
 
-/// <summary>A read-only value of the running game. Each is safe to read from any thread, and costs a native read at most.</summary>
-internal sealed record GameValue(string Name, UiValueType Type, string Doc, Func<object?> Read);
+/// <summary>A read-only value of the running game. Each is safe to read from any thread (a key press reads it on the window's or the
+/// pad-poll thread), and costs a native read at most: a copy made under short locks.</summary>
+internal sealed record GameValue(string Name, UiValueType Type, string Doc, Func<object?> Read)
+{
+    /// <summary>Every text the value can be, for one that is a name out of a list.</summary>
+    public Func<IReadOnlyList<string>>? Options { get; init; }
+}
 
 internal static class UiGameValues
 {
@@ -132,10 +137,11 @@ internal static class UiGameValues
     [
         new("fps", UiValueType.Number, "frames per second the game presents, measured over at least half a second", Fps),
         new("frameMs", UiValueType.Number, "milliseconds the overlay's last frame took on the CPU", () => Safe(() => Ui.Status.FrameMs, 0.0)),
-        new("state", UiValueType.Text, "what runs here: Menu, Hosting (this game hosts the world), Remote (it joined one), DedicatedServer", () => Safe(() => Client.Available ? Client.State.ToString() : "Menu", "Menu")),
+        new("state", UiValueType.Text, "what runs here: Menu, Hosting (this game hosts the world), Remote (it joined one), DedicatedServer", () => Safe(() => Client.Available ? Client.State.ToString() : "Menu", "Menu")) { Options = Enum.GetNames<ClientState> },
         new("inGame", UiValueType.Bool, "playing, hosting or joined", () => Safe(() => Client.Available && Client.InGame, false)),
-        new("screen", UiValueType.Text, "the game screen that is open: InGame, PauseMenu, MainMenu, Inventory, Map, Crafting, ... (docs/kiln/ui.md ScreenKind)", () => Safe(() => Ui.Screens.Current.Kind.ToString(), "None")),
-        new("language", UiValueType.Text, "the game's text language: en-us, de-de, ...", () => Safe(() => GameLanguage.Current, "en-us")),
+        new("screen", UiValueType.Text, "the game screen that is open: InGame, PauseMenu, MainMenu, Inventory, Map, Crafting, ... (docs/kiln/ui.md ScreenKind)", () => Safe(() => Ui.Screens.Current.Kind.ToString(), "None")) { Options = Enum.GetNames<ScreenKind> },
+        new("menuTab", UiValueType.Text, "the tab the in-game menu shows, however it was opened: Map, Journal, Crafting, Inventory, Character, Skills, Social, Other (docs/kiln/services/map.md MapMenuTab); nothing without that menu", () => Safe(MenuTab, null)) { Options = static () => Enum.GetNames<MapMenuTab>()[1..] },
+        new("language", UiValueType.Text, "the game's text language: en-us, de-de, ...", () => Safe(() => GameLanguage.Current, "en-us")) { Options = static () => GameLanguage.All },
         new("clock", UiValueType.Text, "the computer's time, HH:mm", () => DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture)),
     ];
 
@@ -148,6 +154,10 @@ internal static class UiGameValues
         try { return read(); }
         catch (Exception e) when (e is not OutOfMemoryException) { return fallback; }
     }
+
+    // null without the menu (and where Kiln cannot read it): a value that is not there, so a key that waits for a tab does not fire.
+    // Map.State.Tab, read alone: Map.State would also start the map's clicks and, while the map shows, read its view.
+    private static string? MenuTab() => MapControl.ReadTab() is not MapMenuTab.None and var tab ? tab.ToString() : null;
 
     private static object? Fps()
     {
@@ -486,6 +496,9 @@ internal sealed class UiCondition
         }
         return c;
     }
+
+    /// <summary>What <c>name == lit</c> compares <paramref name="binding"/> with, or a <see cref="FormatException"/>: not of its type.</summary>
+    internal static object EqualTo(UiBinding binding, string lit) => Literal(binding, $"{binding.Name} == {lit}", "==", lit);
 
     private static object Literal(UiBinding binding, string term, string op, string lit)
     {

@@ -399,7 +399,7 @@ if (!teleport.Ok) Log.Warn($"map menu: {teleport.Reason}");   // no game client 
   tab, also on another tab than the map), `Center` and `Zoom` (as `Map.View`), `ZoomStep` and `ZoomStepCount` (the map's
   zoom step, 0 its widest view; null while it does not show), `CanZoom` (this build's zoom steps are read), `Closing`,
   `InGame`, and `Handle`: the `MapScreen` that shows. `MapView.Screen` is the screen a view (and so a `MapClick`) was made
-  on.
+  on. A data pack reads the tab as `game.menuTab` ([ui-blocks.md](../modding/ui-blocks.md#values), since 1.0).
 - **`Map.CenterOn(position, zoomStep, screen)`** centres the map that shows on a world position with the **map's own
   focus**, the function the game's map calls when it shows a marker: the view glides there (about two thirds of a second)
   and stays on the map; a position beyond the map's edge is kept on the edge (`Y` is not used). `zoomStep` steps the zoom

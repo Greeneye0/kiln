@@ -128,8 +128,12 @@ public static partial class Gems
     {
         if ((kinds & ~GemSocketKinds.All) != 0) throw new ArgumentOutOfRangeException(nameof(kinds), kinds, "unknown kind");
         if (!(rollChance >= 0 && rollChance <= 1)) throw new ArgumentOutOfRangeException(nameof(rollChance), rollChance, "a chance is 0..1");
-        // a late call allows nothing, not even as Kiln's own (an allowance and rolls no unload would ever take back)
-        if (!ModContext.TryCaller("Gems.AllowSockets", out var mod)) return Unloaded(kinds);
+        // a late call allows nothing, not even as Kiln's own (an allowance and rolls no unload would ever take back). A retired
+        // mod's own call (its instance on the thread: Kiln running its code as it unloads) built for the Gate still goes to the
+        // registry, which gives it the answer it had before 1.0 (Registries' refusal of a retired mod); an older mod's sets
+        // nothing (before 1.0 it kept an allowance for the gone mod, never taken back)
+        if (!ModContext.TryCaller("Gems.AllowSockets", out var mod) && !(mod is { Alive: false } && UsesRegistry(mod)))
+            return Unloaded(kinds);
         var owner = mod?.Owner ?? 0;
         string? serverWhy;
         if (UsesRegistry(mod))

@@ -24,21 +24,27 @@ internal static class UiModCalls
 
     /// <summary>The calling mod of the Kiln.Ui member <paramref name="api"/> (null: Kiln's own call), or false for a late call:
     /// code of a mod that unloaded with no mod on its thread (its own thread, a timer, or an await that resumes after the
-    /// unload), or of a boot author after its OnBoot. <see cref="ModContext.TryCaller"/> logs that once per mod and API; the
-    /// member then returns its "did nothing" value and throws nothing. A retired mod's own call (its instance on the thread)
-    /// passes, so a member's existing "the mod is unloading" throw (<see cref="RequireAlive"/>) stays as it was. A member
-    /// without that throw asks <see cref="ModContext.TryCaller"/> itself, which refuses every late shape. Any thread.</summary>
-    internal static bool TryCaller(string api, out ModContext? mod) => ModContext.TryCaller(api, out mod) || mod is { Alive: false };
+    /// unload), or of a boot author after its OnBoot. <see cref="ModContext.TryCaller(string, out ModContext?, LateCallKind)"/>
+    /// logs that once per mod and API; the member then returns its "did nothing" value and throws nothing. A retired mod's own
+    /// call (its instance on the thread) passes, logged as well, so a member's existing "the mod is unloading" throw
+    /// (<see cref="RequireAlive"/>) stays as it was. A LIVE mod's call with no mod on the thread (its own thread, a timer, an
+    /// await; off the tick thread) is that mod's (1.0, the late-call plan's decision 3, R6: its flow, through
+    /// <see cref="ModContext.TryCallerOrRetired(string, System.Reflection.Assembly?, out ModContext?, Delegate?, LateCallKind)"/>),
+    /// so what it adds goes when the mod unloads; before, it was kept as Kiln's own. A member without the "is unloading"
+    /// throw asks <see cref="ModContext.TryCaller(string, out ModContext?, LateCallKind)"/> itself, which refuses every late
+    /// shape. Any thread.</summary>
+    internal static bool TryCaller(string api, out ModContext? mod) => TryCaller(api, null, out mod);
 
     /// <summary><see cref="TryCaller(string, out ModContext?)"/> for a member that, with no mod on the thread, takes the mod
-    /// whose code it was handed (<see cref="ModContext.OwnerOf"/> of <paramref name="code"/>: a handler, a provider). False
-    /// also when that mod is a boot author after its OnBoot (<see cref="Late"/>).</summary>
-    internal static bool TryCaller(string api, Delegate code, out ModContext? mod)
+    /// whose code it was handed first (<see cref="ModContext.OwnerOf"/> of <paramref name="code"/>: a handler, a provider).
+    /// False also when that mod is gone (it unloaded, or a boot author after its OnBoot): code a gone mod hands over from its
+    /// own thread is a late call, never the retired instance's own.</summary>
+    internal static bool TryCaller(string api, Delegate? code, out ModContext? mod)
     {
-        if (!TryCaller(api, out mod)) return false;
-        if (mod is not null) return true;
-        mod = ModContext.OwnerOf(code);
-        return !Late(api, mod);
+        if (!ModContext.TryCallerOrRetired(api, null, out mod, code)) return false;
+        // the retired instance on the thread: on to the member's "the mod is unloading" (RequireAlive), logged as before
+        if (mod is { Alive: false }) ModContext.LateCall(api, mod);
+        return true;
     }
 
     /// <summary>The native owner id of a mod (0 = Kiln's own).</summary>
@@ -82,7 +88,9 @@ internal static class UiModCalls
     /// the result must say whether the callback actually ran.</summary>
     public static bool Invoke<T>(ModContext? mod, Action<T> fn, T arg, string what, bool requireRun = false)
     {
-        if (mod is not null && !mod.Alive) return false;
+        // a gone mod's code never runs: one that unloaded, or a boot author's whose OnBoot returned (its load context is
+        // unloaded then; before 1.0 its callbacks still ran here). Logged once per mod and callback.
+        if (ModContext.Skips(what, mod)) return false;
         using var admission = ModAttribution.Admit(mod);
         if (admission.Refused) return !requireRun;
         var prevMod = ModAttribution.Capture();
@@ -1353,7 +1361,7 @@ internal static unsafe partial class UiEngine
                 // One selector value per press, even if the first callback changes it.
                 contexts ??= [];
                 if (!contexts.TryGetValue(scope.Context, out var active))
-                    contexts[scope.Context] = active = scope.Context.Active;
+                    contexts[scope.Context] = active = scope.Context.AtPress();
                 if (active != scope.Value)
                 {
                     if (b.ClickModifier && k.Repeat == 0) b.Hold(physical, active: false);

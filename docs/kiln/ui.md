@@ -182,7 +182,8 @@ Events.On<ScreenChangedEvent>(e => …);                                        
 ```
 `ScreenKind`: None, Title, MainMenu, Loading, Cinematic, Credits, InGame, PauseMenu, Settings, Inventory, Map, Journal,
 Character, Crafting, SkillTree, Storage, Dialog, Chat, Other. `GameScreen.StationWorkshop` is the workshop id of the
-crafting station the player uses (0 when none). The event observes only: the game's change has already happened (no cancel).
+crafting station the player uses (0 when none). In the menu with tabs the kind is the screen the player opened (`Map` with
+the map key) and stays so on every tab: ask [`Map.State.Tab`](services/map.md) for the tab (a data pack: [`game.menuTab`](modding/ui-blocks.md#values)). The event observes only: the game's change has already happened (no cancel).
 `GameScreen.PopupOpen` (since 0.2.0-dev.31.9, mod API 0.2.19, GitHub issue 117) is true while one of the game's own
 popups is open over its UI in the frame the screen is of: the item menu a right-click on an inventory slot opens, a
 drop-down, a context menu, or the game's error popup. Kiln's overlay draws above the game's UI; step aside while it is
@@ -741,8 +742,8 @@ How it behaves:
 
 **Reading them back** (API contract, section 5; since 1.0). `Ui.Tooltip.Providers` lists every provider added with
 `AddLines`, `AddInstanceLines`, `AddValues` and `AddInstanceValues`, every mod's and Kiln's, by item and handle;
-`Ui.Tooltip.ProvidersOf(item)` is those added for one item (`default`: added for every item): does anyone else add lines
-to this item's detail, and who. Each is a `UiTooltipProviderInfo`: `Item`, `Values` (a stat factor rather than lines),
+`Ui.Tooltip.ProvidersOf(item)` is those added for exactly that item (`default`: those added for every item, which an
+item's detail shows too, so "who adds to this item's detail" is both lists). Each is a `UiTooltipProviderInfo`: `Item`, `Values` (a stat factor rather than lines),
 `Instance` (added with an `AddInstance…` member), `Place` (the lines' place; `End` for a factor), the registration's
 `Handle`, `Mod` (null for Kiln's own), `Mine` for the calling mod's and a `DisplayName` (`<holder>: <what>`, the item by
 the name players see, "Ada's Tips: item detail lines of Water Bucket, after the stats"). Never the provider. A
@@ -1795,6 +1796,15 @@ when drawing prompts. Each snapshot lists the keyboard column then the controlle
 and includes empty slots. `RightBracket` is the ] key and `NumpadAdd` is NumPlus. A duplicate shortcut fires
 the action once per physical press. Distinct keys can be held together.
 
+**A second key (since 1.0).** Every action has two more slots, `keyboard.extra` and `controller.extra`, for a
+second key the player sets on the Keys page (Esc and Mouse4 on one action, say). A window key has `keyboard.extra`
+only; a click modifier and the chat log's key have neither. Both are `None` by default, and `Assignments` lists one
+only while it holds a key, after all of the action's own slots (`keyboard.extra` first): no index of your own slots
+ever moves, and `Assignments[^1]` is a second key once the player sets one. `RebindSlot(id, "keyboard.extra", "Mouse4")`
+and `ResetSlot` work on them like on any slot. Either key fires the action, each with its own release; `IsDown`
+stays true while either is held. A key on two actions shows as a clash on the Keys page, a second key too. An action
+that declares `keyboard.extra` or `controller.extra` itself keeps it as its own slot, listed in its place.
+
 **Contexts and clicks.** Values of a single `KeyContext` are mutually exclusive. Assign `find.Active = "inside"`
 while Find is open, and `"outside"` on close. Null disables all its values. The Keys page warns both actions
 about a global Tab binding even when only one can fire. Separate selectors, including ones with identical
@@ -1802,6 +1812,10 @@ labels, can overlap. Call `SetContext(null)` to return to global dispatch. Disab
 Since 1.0 the binding reads it back: `KeyBinding.Context` is the selector the last `SetContext` gave (the same
 instance) and `KeyBinding.ContextValue` its value, both null when the binding has none. Any thread; they stay after
 `Dispose`. The selector's own `Active` is a separate value: it says which value fires now.
+
+A data pack's key can have a context too: [`"context": { "of": "game.screen", "is": "Map" }`](modding/ui-blocks.md#a-key-that-works-in-one-place-only-since-10)
+(since 1.0). Kiln makes that `KeyContext`, one per value, and sets its `Active` each time the value changes; `Follows` is the name the
+pack wrote in `of` (a config entry's in full: `config.<config id>/<path>`), and null for a context your mod made.
 
 For `RegisterClickModifier`, the mod supplies the hit test and the left click. The player taps and releases
 Ctrl, Shift or Alt alone to choose a modifier. The modifier reaches the game by default. Read `IsDown` in
@@ -1943,7 +1957,7 @@ Left and right mouse buttons remain unavailable as bindings.
   restores all defaults. Use `RebindSlot(id, "keyboard.num", "None")` to clear one slot or
   `ResetSlot(id, "keyboard.num")` to follow its default again. Each press gets its own release and `IsDown`
   stays true while any assigned key is held. The chat log keeps one key across both devices. Window keys
-  remain keyboard-only.
+  remain keyboard-only. `KeyboardKey` and `PadKey` can be a second key when the first one in that column is cleared.
 - **Saved preferences.** In the profile's `keybinds.json`, `slots` maps each edited action ID to its overrides.
   An omitted slot inherits the current default, a chord pins the player's choice and `None` explicitly clears it.
   A whole-action clear uses `"*": "None"`. Under it, a reset slot uses `inherit`. The legacy `bindings` and
@@ -1953,6 +1967,9 @@ Left and right mouse buttons remain unavailable as bindings.
   revert to defaults and the old file can no longer distinguish inherited choices from explicit ones. In particular
   a saved controller `None` stays empty even when the mod adds a controller default. Select that empty cell and
   choose **Reset to default**. Files from before 0.2.0-dev.33.1 retain their single key or action-wide clear.
+  A second key (1.0) is kept in `slots`: 0.2.0-dev.33.20 to 33.25 don't use it, keep every other key and write it
+  back, so it is there again after the upgrade. One corner: an action whose only keyboard key is its second key
+  (the first one cleared) has no keyboard key on 33.24. Before 33.20 a save drops second keys with the rest of `slots`.
 - The Kiln menu's
   **Keys** tab remaps keys by press: click the key, press the new one (a key, the middle or a side mouse button, or a
   notch of the wheel, with the modifiers held); a second click cancels. Left and right click keep working the page.

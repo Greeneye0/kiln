@@ -215,8 +215,13 @@ public static partial class Ui
         /// <remarks>A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) keeps nothing and is
         /// refused with the reason "the mod has unloaded". Since 1.0.</remarks>
         [AnyThread]
-        public static GameHudResult Set(string id, GameScreenRow row) =>
-            UiModCalls.TryCaller("Ui.GameScreenRows.Set", out var mod) ? GameScreenRowsRuntime.Set(mod, id, row) : GameHudResult.No(UiModCalls.Unloaded);
+        public static GameHudResult Set(string id, GameScreenRow row)
+        {
+            // the documented ArgumentNullException comes first, for a late call too (as before 1.0)
+            ArgumentNullException.ThrowIfNull(id);
+            ArgumentNullException.ThrowIfNull(row);
+            return UiModCalls.TryCaller("Ui.GameScreenRows.Set", out var mod) ? GameScreenRowsRuntime.Set(mod, id, row) : GameHudResult.No(UiModCalls.Unloaded);
+        }
 
         /// <summary>Your mod's row <paramref name="id"/> as <see cref="Set"/> kept it, or null when there is none (never set,
         /// refused, removed, or your mod's rows were cleared). Another mod's rows are not seen. Any thread. Since
@@ -226,14 +231,22 @@ public static partial class Ui
         /// <remarks>A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) reads null. Since
         /// 1.0.</remarks>
         [AnyThread]
-        public static GameScreenRow? Get(string id) => ModContext.TryCaller("Ui.GameScreenRows.Get", out var mod) ? GameScreenRowsRuntime.Get(mod, id) : null;
+        public static GameScreenRow? Get(string id)
+        {
+            ArgumentNullException.ThrowIfNull(id);  // documented: first, for a late call too (as before 1.0)
+            return ModContext.TryCaller("Ui.GameScreenRows.Get", out var mod) ? GameScreenRowsRuntime.Get(mod, id) : null;
+        }
 
         /// <summary>Takes your mod's row <paramref name="id"/> away (from the next UI frame on); false when there was none.
         /// A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) takes nothing away and
         /// answers false (since 1.0). Any thread.</summary>
         /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
         [AnyThread]
-        public static bool Remove(string id) => ModContext.TryCaller("Ui.GameScreenRows.Remove", out var mod) && GameScreenRowsRuntime.Remove(mod, id);
+        public static bool Remove(string id)
+        {
+            ArgumentNullException.ThrowIfNull(id);  // documented: first, for a late call too (as before 1.0)
+            return ModContext.TryCaller("Ui.GameScreenRows.Remove", out var mod) && GameScreenRowsRuntime.Remove(mod, id);
+        }
 
         /// <summary>Takes all of your mod's rows away (unloading the mod does too). A late call
         /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) takes nothing away (since 1.0). Any

@@ -561,11 +561,15 @@ const char* order_hint(const Program& p, uint32_t kind) {
     return p.native_bound || p.native_binding[kind] ? kNativeHint : kBothHint;
 }
 
+// The text around the hint in validate()'s refusal over the type order (layout.h): order_refusal says it the same way,
+// and rehint_side finds the hint between the two.
+const std::string kOrderHead = "the engine's type order differs from name order for these components";
+const std::string kOrderTail = " (name order, engine type index; * moves in the engine's order): ";
+
 // The reason validate() gives a program in name order where `slots`' world (of `kind`) orders its types otherwise
 // (g_mutex held).
 std::string order_refusal(const Program& p, uint32_t kind, const WorldSlots& slots) {
-    return std::string("the engine's type order differs from name order for these components") + order_hint(p, kind) +
-           " (name order, engine type index; * moves in the engine's order): " + slots.moved;
+    return kOrderHead + order_hint(p, kind) + kOrderTail + slots.moved;
 }
 
 void register_into(uintptr_t world) {
@@ -680,6 +684,21 @@ void refuse_side(Program* p, Side& s, uint32_t kind, const std::string& why) {  
     s.state.store(KILN_PROGRAM_REFUSED);
     s.reason.store(intern_reason(why));
     KW_E("program %s refused for the %s: %s", p->name.c_str(), world_name(kind), why.c_str());
+}
+
+// A bind into a client world that refused a mod's declaration over the type order before the bind: the side's reason
+// (program_world_state) gets the hint of the binding now (order_hint) in place of the one at the registration. A native
+// plugin that binds late reads the native binder's hint (kNativeHint), also for a "both" declaration that world refused
+// while no native plugin had bound it; Kiln.Api's binding reads the two-worlds advice (kBothHint) again. Any other
+// reason stays (g_mutex held).
+void rehint_side(const Program& p, Side& s, uint32_t kind) {
+    const std::string* why = s.reason.load();
+    if (p.reserved_mod.empty() || s.state.load() != KILN_PROGRAM_REFUSED || !why || why->rfind(kOrderHead, 0) != 0)
+        return;
+    const size_t tail = why->find(kOrderTail, kOrderHead.size());
+    if (tail == std::string::npos) return;
+    const std::string text = kOrderHead + order_hint(p, kind) + why->substr(tail);
+    if (text != *why) s.reason.store(intern_reason(text));
 }
 
 // Sets the process latch once (g_mutex held): no client-world program registers again in this process. The row is
@@ -2002,6 +2021,7 @@ KilnResult KILN_CALL bind_program_world(KilnOwner owner, KilnStr mod, KilnStr ke
         // another order refuses the program, as it did then; the binding stays for later client worlds)
         p->native_binding[kind] = !kiln_api;
         if (!kiln_api) native_name_order(*p, kind);
+        rehint_side(*p, s, kind);  // a type-order refusal this client world gave before the bind: in its binder's words
         s.owner.store(owner);
         s.each.store(each);
         s.update.store(update);

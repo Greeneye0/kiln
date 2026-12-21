@@ -33,6 +33,12 @@ An accepted `Attach` returns a handle immediately. Wait for `AttachmentHandle.Cu
 
 Watches can veto a planned end or attach. On reparenting they see `BeforeEnd` followed by `BeforeAttach`, and Kiln revalidates the proposal after those calls. A refused replacement leaves the current relation in place. The old relation's `FinalEnd` precedes the new handle's `Attached` notice. Actor death, despawn, disconnection, mod unload, and server-world change can force teardown. Final notices are delivered on the server tick. Teardown checks the exact child before removing the owned engine component.
 
+Late calls (since 1.0): code of a mod that already unloaded (its own thread, a timer, an await) or of a boot mod after its
+`OnBoot` captures, attaches, updates and ends nothing: `Capture` answers null, `Attach` and the handle's members a refusal
+with `OwnerUnloaded`, and `Watch` a watch that never calls (disposing it does nothing). None of them throws there. The mod's
+own code that Kiln still runs while it unloads, after `OnUnload`, gets what it got before 1.0: "requires a live Kiln mod
+context" on the tick ("must be called on the tick thread" elsewhere).
+
 Since 0.2.0-dev.33.21 a player can be the child of a root or point attachment. Kiln checks the exact
 in-game record and provides fall protection and recovery even for direct attachment calls. A server
 owner can disable player carry with `"riding": {"playerCarry": false}` in `kiln/kiln.json` and a restart.

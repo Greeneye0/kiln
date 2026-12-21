@@ -87,10 +87,10 @@ internal static partial class KilnApis
         "M:Kiln.Affixes.Active(Kiln.EntityId)", // Affixes.Active(EntityId): Services.RequireTickThread
         "M:Kiln.Affixes.Add(Kiln.ItemInstanceRef,System.String,System.Int32,System.Nullable{System.Double},System.Random)", // Affixes.Add(ItemInstanceRef, string, int, double?, Random?): via AffixRuntime.Guarded<T>(string, Func<InstanceKey<AffixData>, T>)
         "M:Kiln.Affixes.Clear(Kiln.ItemInstanceRef)", // Affixes.Clear(ItemInstanceRef): via AffixRuntime.Guarded<T>(string, Func<InstanceKey<AffixData>, T>)
-        "M:Kiln.Affixes.Define(System.String,Kiln.AffixBlock)", // Affixes.Define(string, AffixBlock): via AffixRuntime.CallerMod(string)
-        "M:Kiln.Affixes.DefinePool(System.String,Kiln.AffixPoolBlock)", // Affixes.DefinePool(string, AffixPoolBlock): via AffixRuntime.CallerMod(string)
+        "M:Kiln.Affixes.Define(System.String,Kiln.AffixBlock)", // Affixes.Define(string, AffixBlock): via AffixRuntime.LateDefinition(string, out ModContext?)
+        "M:Kiln.Affixes.DefinePool(System.String,Kiln.AffixPoolBlock)", // Affixes.DefinePool(string, AffixPoolBlock): via AffixRuntime.LateDefinition(string, out ModContext?)
         "M:Kiln.Affixes.LabTrack(Kiln.EntityId,System.Boolean)", // Affixes.LabTrack(EntityId, bool): Services.RequireTickThread
-        "M:Kiln.Affixes.Load(System.String)", // Affixes.Load(string): via AffixRuntime.CallerMod(string)
+        "M:Kiln.Affixes.Load(System.String)", // Affixes.Load(string): via AffixRuntime.LateDefinition(string, out ModContext?)
         "M:Kiln.Affixes.Of(Kiln.ItemInstanceRef)", // Affixes.Of(ItemInstanceRef): via AffixRuntime.Guarded<T>(string, Func<InstanceKey<AffixData>, T>)
         "M:Kiln.Affixes.Remove(Kiln.ItemInstanceRef,System.String)", // Affixes.Remove(ItemInstanceRef, string): via AffixRuntime.Guarded<T>(string, Func<InstanceKey<AffixData>, T>)
         "M:Kiln.Affixes.Roll(Kiln.ItemInstanceRef,Kiln.AffixPoolHandle,System.Random,System.Boolean)", // Affixes.Roll(ItemInstanceRef, AffixPoolHandle, Random?, bool): via AffixRuntime.Guarded<T>(string, Func<InstanceKey<AffixData>, T>)

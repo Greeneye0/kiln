@@ -619,6 +619,50 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
     }
 
     [Fact]
+    public void A_description_in_several_languages_follows_the_games_language_on_an_open_page()
+    {
+        var b = Register("desc.lang." + Guid.NewGuid().ToString("N"), "F", "Dive bomb", "Worst Map Mod");
+        b.DescriptionText = UiText.Of(("en", "Dive bomb"), ("de", "Sturzflug"));
+        var page = new PageKeys();
+        page.SearchForTests("Worst Map");
+        var cell = "##kiln.keys." + b.Id + ".k";
+
+        SetScreenLanguage(1);  // en-us
+        var (list, info, _, _, _) = Draw(page, cell);
+        Assert.Contains("Dive bomb", Join(list));
+        Assert.Contains("Dive bomb", Join(info));
+
+        SetScreenLanguage(3);  // de-de, with nothing else changed
+        (list, info, _, _, _) = Draw(page, cell);
+        Assert.Equal("Sturzflug", b.Description);
+        Assert.Contains("Sturzflug", Join(list));
+        Assert.Contains("Sturzflug", Join(info));
+        Assert.DoesNotContain("Dive bomb", Join(list) + Join(info));
+
+        SetScreenLanguage(5);  // fr-fr: not given, so English
+        Draw(page, cell);
+        Assert.Equal("Dive bomb", b.Description);
+
+        b.Description = "Dive";  // a plain text set later is the text for every language
+        SetScreenLanguage(3);
+        (list, _, _, _, _) = Draw(page, cell);
+        Assert.Equal("Dive", b.Description);
+        Assert.DoesNotContain("Sturzflug", Join(list));
+    }
+
+    [Fact]
+    public void Reading_a_description_in_several_languages_again_makes_no_new_text()
+    {
+        var b = Register("desc.same." + Guid.NewGuid().ToString("N"), "F", "Dive bomb", "Worst Map Mod");
+        b.DescriptionText = UiText.Of(("en", "Dive bomb"), ("de", "Sturzflug"));
+        SetScreenLanguage(3);
+        Assert.Equal("Sturzflug", b.Description);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 100; i++) _ = b.Description;  // the Keys page reads every binding's each frame
+        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+    }
+
+    [Fact]
     public void Inspector_follows_game_language_and_UiText_fallbacks_even_when_key_and_label_never_change()
     {
         var b = Register("help.lang." + Guid.NewGuid().ToString("N"), "F", "Highlight nearby", "Worst Map Mod");

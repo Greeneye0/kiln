@@ -5906,6 +5906,7 @@
     "empty": "No configs yet",
     "emptyHint": "Mods write their config and schema the first time they load.",
     "files": "Config files",
+    "openFolder": "Open config folder",
     "rawTip": "No schema snapshot: raw edit only",
     "raw": "raw",
     "schemaSub": "{version} · schema {ago}",

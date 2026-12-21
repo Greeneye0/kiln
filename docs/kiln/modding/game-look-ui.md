@@ -170,9 +170,9 @@ your `TokenOverride`. It is cheap to ask every frame.
 scope ends (Kiln's widgets, `TokenLook`, `StyledText`); nothing else changes. Dispose the scope (`using`). Since 1.0 the
 override reads back what each `Set` gave it: `TryGetColor`, `TryGetType`, `TryGetMetric` and `TryGetMotion` answer the last
 value set for that token, and false for one the override leaves alone (it keeps Kiln's design) or one outside Kiln's list
-(`SetType` takes only Kiln's own styles, the `GameTextStyle` members named `Ui…` such as `GameTextStyle.UiBody`). They read
-the builder, not the tokens in effect: `UiGameLook.Tokens` reads those. Like the setters they work on any thread, one at a
-time, and a late call reads the builder as well.
+(`SetType` takes only Kiln's own `GameTextStyle` values, the ones named `Ui…` such as `GameTextStyle.UiScreenTitle`).
+They read the builder, not the tokens in effect: `UiGameLook.Tokens` reads those. Like the setters they work on any thread,
+one at a time, and a late call reads the builder as well.
 
 **Plain ImGui in the game look.** `ui.TokenLook()` styles the plain ImGui widgets drawn inside from the tokens (opaque
 surfaces, square corners, the design's paddings at the UI scale, the game's font at the body size), for a child region

@@ -62,3 +62,4 @@ static Kiln.Ui.Tooltip.Providers.get -> System.Collections.Generic.IReadOnlyList
 static Kiln.Ui.Tooltip.ProvidersOf(Kiln.ItemId item = default(Kiln.ItemId)) -> System.Collections.Generic.IReadOnlyList<Kiln.UiTooltipProviderInfo!>!
 static Kiln.UiTooltipProviderInfo.operator !=(Kiln.UiTooltipProviderInfo? left, Kiln.UiTooltipProviderInfo? right) -> bool
 static Kiln.UiTooltipProviderInfo.operator ==(Kiln.UiTooltipProviderInfo? left, Kiln.UiTooltipProviderInfo? right) -> bool
+Kiln.KeyContext.Follows.get -> string?

@@ -4908,6 +4908,7 @@
     "empty": "暂无配置",
     "emptyHint": "首次加载模组时，会生成配置文件和设置项定义。",
     "files": "配置文件",
+    "openFolder": "打开配置文件夹",
     "rawTip": "缺少设置项定义，请直接编辑配置文件。",
     "raw": "文本",
     "schemaSub": "{version} · 定义更新于{ago}",
