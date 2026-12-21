@@ -1014,6 +1014,25 @@
       "hideFound": "Hide found",
       "chestLevel": "Chest level",
       "chestLevelTo": "to",
+      "chestLevelMin": "Minimum chest level",
+      "chestLevelMax": "Maximum chest level",
+      "resetChestLevelTip": "Reset chest level to 5–50",
+      "showFoundTip": "Show markers marked as found",
+      "activeFiltersLabel": "Active map filters",
+      "filterChestLevelRange": "Chest level {min}–{max}",
+      "filterChestLevelSingle": "Chest level {level}",
+      "filterHiddenCount": "{n} hidden",
+      "filterFoundHidden": {
+        "one": "{count:N0} found hidden",
+        "other": "{count:N0} found hidden"
+      },
+      "catCountFiltered": "{shown}/{total}",
+      "catCountFilteredTip": "{label} ({shown} of {total} shown)",
+      "markersHiddenNote": {
+        "one": "{count:N0} marker in enabled categories hidden by active filters.",
+        "other": "{count:N0} markers in enabled categories hidden by active filters."
+      },
+      "finderChestLevelNote": "Filtered to chest level {range}.",
       "toggleGroup": "Show or hide the whole group",
       "mapLook": "Map look",
       "contourEvery": "Contour lines every",

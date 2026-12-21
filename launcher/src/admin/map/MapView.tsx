@@ -33,6 +33,7 @@ import { boxFromRadius, boxText, okSize, type BoxSize, type Plan } from "./zoneb
 import { altarGroups, altarShapes, altarsCount, altarsHidden, altarsNote, baseOverlay, type AltarGroup, type AltarShape, type AltarsResult, type MapBox } from "./altars";
 import { Height, KIND_COLOR, MapEngine, ZONE_COLOR, markerSetKey, posTxt, withLevel, type FindData, type Finder, type FinderKind, type Look, type MarkerData, type MenuTarget, type Route, type Spot } from "./engine";
 import { SIZE_SCALE, loadReadability, saveReadability, type MapFont, type MapReadability, type MapSize } from "./readability";
+import { CHEST_LV_STEPS, countMarkers, isChestLvNarrowed, normalizeChestLv, resetChestLv, setChestLvMax, setChestLvMin, type MarkerFilterCounts } from "./filters";
 import { hostSpotEntries } from "./hostSpot";
 import { findMapArt, sameArt, setMapArtShown, type MapArtSource } from "./artSource";
 import { FindError, NEUTRAL_PIN, deadIcon, finderIconUrls, forgetDeadIcons, iconUrls, isRemoteUrl, liveIconUrls, rootOf, type FindProblem, type FindSource } from "./finder";
@@ -110,11 +111,14 @@ const DEF: MapUi = {
   look: { spacing: 8, fog: true, flame: 5, animate: true }, chestLv: [5, 50], surfaceOnly: false, enemies: false, altars: true, route: null, follow: null, open: {},
   lang: null, foundKey: null,
 };
+// `chestLv` intentionally persists in localStorage across reloads and admin-page navigation so deliberate level bands
+// are preserved, paired with normalizeChestLv validation and an always-visible on-map filter pill + one-click Reset.
 const loadUi = (): MapUi => {
   try {
-    return { ...DEF, ...(JSON.parse(localStorage.getItem(STORE) ?? "{}") as Partial<MapUi>) };
+    const raw = JSON.parse(localStorage.getItem(STORE) ?? "{}") as Partial<MapUi>;
+    return { ...DEF, ...raw, chestLv: normalizeChestLv(raw.chestLv) };
   } catch {
-    return { ...DEF };
+    return { ...DEF, chestLv: resetChestLv() };
   }
 };
 
@@ -214,10 +218,21 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   const uiRef = useRef(ui);
   uiRef.current = ui;
   const setUi = useCallback((p: Partial<MapUi>) => setUiState((u) => ({ ...u, ...p })), []);
+  const saveUiNow = useCallback((value: MapUi) => {
+    try { localStorage.setItem(STORE, JSON.stringify(value)); } catch { /* full */ }
+  }, []);
   useEffect(() => {
-    const timer = setTimeout(() => { try { localStorage.setItem(STORE, JSON.stringify(ui)); } catch { /* full */ } }, 200);
+    const timer = setTimeout(() => saveUiNow(ui), 200);
     return () => clearTimeout(timer);
-  }, [ui]);
+  }, [ui, saveUiNow]);
+  useEffect(() => {
+    const flush = () => saveUiNow(uiRef.current);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [saveUiNow]);
 
   const box = useRef<HTMLDivElement>(null);
   const eng = useRef<MapEngine | null>(null);
@@ -396,7 +411,7 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
     }, (err) => toastError({ message: tr("admin.map.markerTexts", { message: (err as Error).message }) }));
   }, [setUi]);
   useEffect(() => { if (D && ui.vis) eng.current?.applyMarkers(ui.vis, ui.names, ui.found, ui.hideFound, ui.chestLv); }, [D, ui.vis, ui.names, ui.found, ui.hideFound, ui.chestLv]);
-  useEffect(() => { if (F) eng.current?.setFinders(ui.finders, ui.surfaceOnly); }, [F, ui.finders, ui.surfaceOnly, ui.chestLv]);
+  useEffect(() => { if (F) eng.current?.setFinders(ui.finders, ui.surfaceOnly, ui.chestLv); }, [F, ui.finders, ui.surfaceOnly, ui.chestLv]);
   useEffect(() => { eng.current?.setLook(ui.look); }, [ui.look]);
   useEffect(() => { eng.current?.setReadability(readability); }, [readability, art]);
   // the team colour on a player's dot is Kilnwarden's (catalog.ts "protect")
@@ -707,6 +722,10 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   }, [q, F, findSrc, D, artRoot, players, hist.waypoints, zones.data, zoneKinds, altars, ui.altars, ui.finders, ui.vis, t]);
 
   // ---------------------------------------------------------------- render
+  const chestLv = useMemo(() => normalizeChestLv(ui.chestLv), [ui.chestLv]);
+  const chestNarrowed = isChestLvNarrowed(chestLv);
+  const counts = useMemo(() => countMarkers(D, ui.vis, ui.found, ui.hideFound, chestLv), [D, ui.vis, ui.found, ui.hideFound, chestLv]);
+  const resetChestLevel = useCallback(() => setUi({ chestLv: resetChestLv() }), [setUi]);
   const route = ui.route;
   const ra = route ? (route.from.kind === "player" ? (() => { const p = players.find((x) => x.entity === (route.from as { entity: number }).entity); return p?.pos ? { ...p.pos, name: playerName(p) } : null; })() : route.from) : null;
   return (
@@ -736,8 +755,8 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
           {([["layers", t("admin.map.tabMarkers")], ["find", t("admin.map.tabFind")], ["live", t("admin.map.tabLive")]] as const).map(([k, l]) => <button key={k} role="tab" className={ui.tab === k ? "on" : ""} onClick={() => setUi({ tab: k })}>{l}</button>)}
         </div>
         <div className="ka-map-panel" onClick={() => setResultsOpen(false)}>
-          {ui.tab === "layers" ? <LayersPanel D={D} ui={ui} setUi={setUi} assets={assets} artRoot={artRoot} hosted={art ? art.remote : false} noArt={noArt?.markers ?? noArt?.title ?? undefined} lang={markerLang} onLang={changeLang} readability={readability} onReadability={changeReadability} /> : null}
-          {ui.tab === "find" ? <FindPanel F={F} src={findSrc} missing={findMissing} onRetry={retryFind} ui={ui} findQ={findQ} setFindQ={setFindQ} toggle={toggleFinder} addAll={addFinders} dropsBy={eng.current?.dropsBy ?? {}} clear={() => setUi({ finders: [] })} setUi={setUi} /> : null}
+          {ui.tab === "layers" ? <LayersPanel D={D} ui={ui} setUi={setUi} counts={counts} chestLv={chestLv} chestNarrowed={chestNarrowed} onResetChestLv={resetChestLevel} assets={assets} artRoot={artRoot} hosted={art ? art.remote : false} noArt={noArt?.markers ?? noArt?.title ?? undefined} lang={markerLang} onLang={changeLang} readability={readability} onReadability={changeReadability} /> : null}
+          {ui.tab === "find" ? <FindPanel F={F} src={findSrc} missing={findMissing} onRetry={retryFind} ui={ui} chestLv={chestLv} chestNarrowed={chestNarrowed} onResetChestLv={resetChestLevel} findQ={findQ} setFindQ={setFindQ} toggle={toggleFinder} addAll={addFinders} dropsBy={eng.current?.dropsBy ?? {}} clear={() => setUi({ finders: [] })} setUi={setUi} /> : null}
           {ui.tab === "live" ? (
             <LivePanel artRoot={artRoot} players={players} connected={st.ready} reason={st.error?.message} waypoints={hist.waypoints}
               graves={graves} gravesOn={gravesOn} gravesCleared={hist.gravesClearedAt != null} onShowGraves={(on) => setGravesShown(id, on)} onClearGraves={() => void askClearGraves()} zones={zones.data ?? []} zoneKinds={zoneKinds} ui={ui} setUi={setUi}
@@ -777,6 +796,35 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
           </div>
         ) : null}
         <button className="ka-map-sidetoggle" title={t("admin.map.toggleSide")} onClick={() => setUi({ side: !ui.side })}>☰</button>
+        {chestNarrowed || (ui.hideFound && counts.hiddenByFound > 0) ? (
+          <div className="ka-map-filters" role="region" aria-label={t("admin.map.activeFiltersLabel")}>
+            {chestNarrowed ? (
+              <div className="ka-map-filter" data-map-filter="chest-level">
+                <i className="ka-map-filter-dot" aria-hidden="true" />
+                <span>
+                  <b>
+                    {chestLv[0] === chestLv[1]
+                      ? t("admin.map.filterChestLevelSingle", { level: chestLv[0] })
+                      : t("admin.map.filterChestLevelRange", { min: chestLv[0], max: chestLv[1] })}
+                  </b>
+                  {counts.hiddenByLevel > 0 ? <small> · {t("admin.map.filterHiddenCount", { n: fmtN(counts.hiddenByLevel) })}</small> : null}
+                </span>
+                <button type="button" className="ka-map-filter-btn" title={t("admin.map.resetChestLevelTip")} onClick={resetChestLevel}>
+                  {t("common.reset")}
+                </button>
+              </div>
+            ) : null}
+            {ui.hideFound && counts.hiddenByFound > 0 ? (
+              <div className="ka-map-filter" data-map-filter="hide-found">
+                <i className="ka-map-filter-dot found" aria-hidden="true" />
+                <span>{t("admin.map.filterFoundHidden", { count: counts.hiddenByFound })}</span>
+                <button type="button" className="ka-map-filter-btn" title={t("admin.map.showFoundTip")} onClick={() => setUi({ hideFound: false })}>
+                  {t("common.show")}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         {route ? (
           <div className="ka-map-route">
             {ra ? (
@@ -963,8 +1011,10 @@ function ReadabilityControls({ value, onChange }: { value: MapReadability; onCha
   );
 }
 
-function LayersPanel({ D, ui, setUi, assets, artRoot, hosted, noArt, lang, onLang, readability, onReadability }: {
-  D: MarkerData | null; ui: MapUi; setUi: (p: Partial<MapUi>) => void; assets: boolean | null; noArt?: ReactNode; lang: string | null; onLang: (code: string) => void;
+function LayersPanel({ D, ui, setUi, counts, chestLv, chestNarrowed, onResetChestLv, assets, artRoot, hosted, noArt, lang, onLang, readability, onReadability }: {
+  D: MarkerData | null; ui: MapUi; setUi: (p: Partial<MapUi>) => void;
+  counts: MarkerFilterCounts; chestLv: readonly [number, number]; chestNarrowed: boolean; onResetChestLv: () => void;
+  assets: boolean | null; noArt?: ReactNode; lang: string | null; onLang: (code: string) => void;
   /** where the map art is read (its icons); `hosted`: it is the host's hosted copy (AdminHost.mapArtRoot) */
   artRoot: string; hosted: boolean;
   readability: MapReadability; onReadability: (value: MapReadability) => void;
@@ -974,10 +1024,8 @@ function LayersPanel({ D, ui, setUi, assets, artRoot, hosted, noArt, lang, onLan
   if (assets === false) return <><p className="ka-map-muted">{noArt ?? t("admin.map.noMapData")}</p><ReadabilityControls value={readability} onChange={onReadability} /></>;
   if (!D || !ui.vis) return <p className="ka-map-muted">{t("admin.map.loadingMarkers")}</p>;
   const vis = ui.vis;
-  const groups: { name: string; cats: MarkerData["cats"] }[] = [];
-  for (const c of D.cats) { let g = groups.find((x) => x.name === c.group); if (!g) groups.push((g = { name: c.group, cats: [] })); g.cats.push(c); }
-  const LV = [5, 10, 13, 15, 20, 27, 30, 35, 40, 45, 50];
-  const shown = D.points.filter((p) => vis[D.cats[p[0]].id]).length;
+  const groups: { name: string; cats: { cat: MarkerData["cats"][number]; idx: number }[] }[] = [];
+  D.cats.forEach((c, idx) => { let g = groups.find((x) => x.name === c.group); if (!g) groups.push((g = { name: c.group, cats: [] })); g.cats.push({ cat: c, idx }); });
   const look = (p: Partial<Look>) => setUi({ look: { ...ui.look, ...p } });
   return (
     <>
@@ -986,23 +1034,38 @@ function LayersPanel({ D, ui, setUi, assets, artRoot, hosted, noArt, lang, onLan
         <Button size="s" variant="secondary" onClick={() => setUi({ vis: Object.fromEntries(D.cats.map((c) => [c.id, false])) })}>{t("admin.map.hideAll")}</Button>
         <label><input type="checkbox" checked={ui.names} onChange={(e) => setUi({ names: e.target.checked })} /> {t("admin.map.placeNames")}</label>
         <label><input type="checkbox" checked={ui.hideFound} onChange={(e) => setUi({ hideFound: e.target.checked })} /> {t("admin.map.hideFound")}</label>
-        <label>{t("admin.map.chestLevel")} <select value={ui.chestLv[0]} onChange={(e) => { const v = +e.target.value; setUi({ chestLv: [v, Math.max(v, ui.chestLv[1])] }); }}>{LV.map((v) => <option key={v}>{v}</option>)}</select>
-          {t("admin.map.chestLevelTo")} <select value={ui.chestLv[1]} onChange={(e) => { const v = +e.target.value; setUi({ chestLv: [Math.min(ui.chestLv[0], v), v] }); }}>{LV.map((v) => <option key={v}>{v}</option>)}</select></label>
+        <div className={"ka-map-inline ka-map-lv" + (chestNarrowed ? " active" : "")} role="group" aria-label={t("admin.map.chestLevel")}>
+          <span>{t("admin.map.chestLevel")}</span>
+          <select aria-label={t("admin.map.chestLevelMin")} value={chestLv[0]} onChange={(e) => setUi({ chestLv: setChestLvMin(chestLv, +e.target.value) })}>{CHEST_LV_STEPS.map((v) => <option key={v} value={v}>{v}</option>)}</select>
+          <span>{t("admin.map.chestLevelTo")}</span>
+          <select aria-label={t("admin.map.chestLevelMax")} value={chestLv[1]} onChange={(e) => setUi({ chestLv: setChestLvMax(chestLv, +e.target.value) })}>{CHEST_LV_STEPS.map((v) => <option key={v} value={v}>{v}</option>)}</select>
+          {chestNarrowed ? <Button size="s" variant="ghost" onClick={onResetChestLv} title={t("admin.map.resetChestLevelTip")}>{t("common.reset")}</Button> : null}
+        </div>
       </div>
       {groups.map((g) => {
         const isOpen = ui.open[g.name] ?? true;
-        const on = g.cats.filter((c) => vis[c.id]).length;
+        const on = g.cats.filter(({ cat }) => vis[cat.id]).length;
         return (
           <section key={g.name} className="ka-map-group">
-            <h3><span onClick={() => { const v = g.cats.some((c) => !vis[c.id]); setUi({ vis: { ...vis, ...Object.fromEntries(g.cats.map((c) => [c.id, v])) } }); }} title={t("admin.map.toggleGroup")}>{g.name}</span>
+            <h3><span onClick={() => { const v = g.cats.some(({ cat }) => !vis[cat.id]); setUi({ vis: { ...vis, ...Object.fromEntries(g.cats.map(({ cat }) => [cat.id, v])) } }); }} title={t("admin.map.toggleGroup")}>{g.name}</span>
               <small onClick={() => setUi({ open: { ...ui.open, [g.name]: !isOpen } })}>{on}/{g.cats.length} {isOpen ? "▾" : "▸"}</small></h3>
             {isOpen ? (
               <div className="ka-map-cats">
-                {g.cats.map((c) => (
-                  <button key={c.id} type="button" className={"ka-map-cat" + (vis[c.id] ? "" : " off")} title={c.label} onClick={() => setUi({ vis: { ...vis, [c.id]: !vis[c.id] } })}>
-                    <MapIcon urls={artIcon(artRoot, c.icon)} /><span>{c.label}</span><small>{fmtN(c.count)}</small>
-                  </button>
-                ))}
+                {g.cats.map(({ cat: c, idx }) => {
+                  const cc = counts.byCat[idx];
+                  const filtered = !!cc?.filtered;
+                  const countText = cc && filtered
+                    ? t("admin.map.catCountFiltered", { shown: fmtN(cc.shown), total: fmtN(cc.total) })
+                    : fmtN(cc ? cc.total : c.count);
+                  const tipText = cc && filtered
+                    ? t("admin.map.catCountFilteredTip", { label: c.label, shown: fmtN(cc.shown), total: fmtN(cc.total) })
+                    : c.label;
+                  return (
+                    <button key={c.id} type="button" className={"ka-map-cat" + (vis[c.id] ? "" : " off")} title={tipText} onClick={() => setUi({ vis: { ...vis, [c.id]: !vis[c.id] } })}>
+                      <MapIcon urls={artIcon(artRoot, c.icon)} /><span>{c.label}</span><small className={filtered ? "filtered" : undefined}>{countText}</small>
+                    </button>
+                  );
+                })}
               </div>
             ) : null}
           </section>
@@ -1021,7 +1084,8 @@ function LayersPanel({ D, ui, setUi, assets, artRoot, hosted, noArt, lang, onLan
           <label title={t("admin.map.namesInTip")}>{t("admin.map.namesIn")} <select value={lang ?? D.lang ?? ""} onChange={(e) => onLang(e.target.value)}>{D.langs.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}</select></label>
         ) : null}
       </section>
-      <p className="ka-map-muted">{t("admin.map.markersOn", { shown: fmtN(shown), total: fmtN(D.points.length), found: fmtN(ui.found.length) })}</p>
+      <p className="ka-map-muted">{t("admin.map.markersOn", { shown: fmtN(counts.shown), total: fmtN(counts.total), found: fmtN(ui.found.length) })}</p>
+      {counts.hiddenTotal > 0 ? <p className="ka-map-muted ka-map-hidden-note" data-markers-hidden={counts.hiddenTotal}>{t("admin.map.markersHiddenNote", { count: counts.hiddenTotal })}</p> : null}
       <p className="ka-map-muted" data-marker-source={D.source ?? "copy"} data-art-source={hosted ? "api" : "local"}>{hosted && D.source === "game"
         ? t("admin.map.sourceApiBuild", { build: D.build ?? "?" })
         : D.source === "game" ? (D.build ? t("admin.map.sourceGameBuild", { build: D.build }) : t("admin.map.sourceGame")) : t("admin.map.sourceCopy")}</p>
@@ -1029,8 +1093,10 @@ function LayersPanel({ D, ui, setUi, assets, artRoot, hosted, noArt, lang, onLan
   );
 }
 
-function FindPanel({ F, src, missing, onRetry, ui, findQ, setFindQ, toggle, addAll, dropsBy, clear, setUi }: {
-  F: FindData | null; src: FindSource | null; missing?: FindProblem | null; onRetry: () => void; ui: MapUi; findQ: string; setFindQ: (s: string) => void; toggle: (k: FinderKind, s: string) => void; addAll: (l: [FinderKind, string][]) => void;
+function FindPanel({ F, src, missing, onRetry, ui, chestLv, chestNarrowed, onResetChestLv, findQ, setFindQ, toggle, addAll, dropsBy, clear, setUi }: {
+  F: FindData | null; src: FindSource | null; missing?: FindProblem | null; onRetry: () => void; ui: MapUi;
+  chestLv: readonly [number, number]; chestNarrowed: boolean; onResetChestLv: () => void;
+  findQ: string; setFindQ: (s: string) => void; toggle: (k: FinderKind, s: string) => void; addAll: (l: [FinderKind, string][]) => void;
   dropsBy: Record<string, string[]>; clear: () => void; setUi: (p: Partial<MapUi>) => void;
 }) {
   const t = useT();
@@ -1075,6 +1141,12 @@ function FindPanel({ F, src, missing, onRetry, ui, findQ, setFindQ, toggle, addA
             <small>{kindCount(e.kind, e.c)}</small><button className="ka-map-x" title={t("common.remove")} onClick={() => toggle(e.kind, e.slug)}>✕</button>
           </div>
         )) : <p className="ka-map-muted">{t("admin.map.filterEmpty")}</p>}
+        {chestNarrowed && mine.some((e) => e.kind === "chests") ? (
+          <p className="ka-map-muted ka-map-lv-note">
+            <span>{t("admin.map.finderChestLevelNote", { range: chestLv[0] === chestLv[1] ? String(chestLv[0]) : `${chestLv[0]}–${chestLv[1]}` })}</span>
+            <Button size="s" variant="ghost" onClick={onResetChestLv} title={t("admin.map.resetChestLevelTip")}>{t("common.reset")}</Button>
+          </p>
+        ) : null}
       </section>
       <TextInput type="search" aria-label={t("admin.map.filterLabel")} placeholder={t("admin.map.filterPlaceholder")} value={findQ} onChange={(e) => setFindQ(e.target.value)} />
       {groups.map((g) => {

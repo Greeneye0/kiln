@@ -20,6 +20,7 @@ import { draggedRadius, type AltarShape, type MapBox } from "./altars";
 import { dragGrip, gripAt, planBox, type Grip, type Plan } from "./zonebox";
 import { GameMapLayer, Height, WORLD } from "./gamemap";
 import { DEFAULT_READABILITY, SIZE_SCALE, markerRadius, type MapReadability, type MapSize } from "./readability";
+import { DEFAULT_CHEST_LV, isLevelFilteredOut, normalizeChestLv } from "./filters";
 import { ART_FILE_TIMEOUT_MS, ART_JSON_TIMEOUT_MS, hostedInit } from "./artSource";
 import { NEUTRAL_PIN, REMOTE_INIT, chestIconUrls, deadIcon, finderIconUrls, iconUrls, isRemoteUrl, liveIconUrls, loadFindData, type FindSource } from "./finder";
 
@@ -347,7 +348,7 @@ export class MapEngine {
   follow: number | null = null;
   route: Route | null = null;
   active = true;
-  chestLv: [number, number] = [5, 50];
+  chestLv: [number, number] = [...DEFAULT_CHEST_LV];
   surfaceOnly = false;
   private readability: MapReadability = { ...DEFAULT_READABILITY };
 
@@ -616,7 +617,7 @@ export class MapEngine {
   applyMarkers(vis: Record<string, boolean>, names: boolean, found: number[], hideFound: boolean, chestLv: [number, number]) {
     const D = this.D;
     if (!D) return;
-    this.chestLv = chestLv;
+    this.chestLv = normalizeChestLv(chestLv);
     const f = new Set(found);
     for (const g of Object.values(this.catLayers)) g.clearLayers();
     this.pointMk.forEach((mk, i) => {
@@ -635,7 +636,7 @@ export class MapEngine {
     else this.labelLayer?.remove();
   }
   private lvOut(lv: number) {
-    return !!lv && (lv < this.chestLv[0] || lv > this.chestLv[1]);
+    return isLevelFilteredOut(lv, this.chestLv);
   }
 
   // ------------------------------------------------------------------ finder ("Find & filter")
@@ -677,9 +678,10 @@ export class MapEngine {
     if (kinds.has("ore") && !this.ORE) { const ore = (await (await get("ore.json")).json()) as NonNullable<MapEngine["ORE"]>; if (same()) this.ORE = ore; }
   }
 
-  async setFinders(finders: Finder[], surfaceOnly: boolean) {
+  async setFinders(finders: Finder[], surfaceOnly: boolean, chestLv?: readonly [number, number]) {
     const gen = ++this.finderGen;
     this.surfaceOnly = surfaceOnly;
+    if (chestLv) this.chestLv = normalizeChestLv(chestLv);
     const F = this.F;
     if (!F) return;
     try {
