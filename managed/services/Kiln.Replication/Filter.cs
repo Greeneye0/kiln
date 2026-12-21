@@ -115,6 +115,7 @@ public static partial class Replication
         Services.RequireTickThread("Replication.RemapItems");
         if ((ReplNetNative.Capabilities() & ReplNetNative.CapRemap) == 0)
             throw ReplicationCaps.Off(ReplicationCaps.ItemRemap, "kiln.repl.net has no item remap here");
+        if (ModContext.LateCall("Replication.RemapItems", mod)) return ItemRemap.NotInForce(peers);  // the retired instance: 33.23's checks, then nothing
         return ItemRemap.AddSelector(peers, mod);
     }
 
@@ -261,6 +262,8 @@ internal static unsafe class FilterHost
             if ((options.Channels & ReplChannels.Prediction) != 0 && !info.MayBeOnPredictionChannel)
                 throw new ArgumentException($"{component} does not travel on the prediction channel", nameof(options));
         }
+        // the retired instance's own call: through 33.23's checks above, then no filter is added, logged once
+        if (ModContext.LateCall("Replication.Filter", mod)) return Replication.NoHandle;
         var box = new Box { Body = body, Invoke = invoke, Size = (uint)size, Component = component, Peers = peers, Owner = owner };
         box.Self = GCHandle.Alloc(box);
         var initial = PeersOf(peers);

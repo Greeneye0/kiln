@@ -81,6 +81,8 @@ public sealed unsafe class ReplWatch : IDisposable
         var limit = receive ? MaxReceiveWatches : MaxWatches;
         if (Live.Values.Count(x => x._receive == receive) >= limit)
             throw new InvalidOperationException($"{limit} replication {(receive ? "receive " : "")}watches are on already");
+        // the retired instance's own call: through 33.23's checks above, then nothing is watched, logged once
+        if (ModContext.LateCall(receive ? "Replication.WatchReceived" : "Replication.Watch", mod)) return Inert(entity, peer);
         var id = Interlocked.Increment(ref _next);
         var w = new ReplWatch(id, mod, entity, peer) { _receive = receive };
         Live[id] = w;
