@@ -53,7 +53,7 @@ namespace DocSnippets.skill_api_taming_2
     {
         public async Task Run()
         {
-#line 80 "agent/skills/kiln-modding/references/api-taming.md"
+#line 81 "agent/skills/kiln-modding/references/api-taming.md"
 if (!Capabilities.Is(Taming.Capability)) return;                         // "taming.steps": a server world runs
 var r = await Taming.Begin(player, EntityRef.Of(wolf), "my-mod:wolf", TamingRequest.New());   // a begin takes no token
 if (!r.Ok || r.Progress is not { } p) { Log.Info(r.Reason ?? "refused"); return; }     // Busy, TemplateMismatch, OutOfRange, DefinitionUnknown, ...

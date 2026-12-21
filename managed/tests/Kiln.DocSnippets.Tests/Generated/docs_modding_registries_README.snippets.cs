@@ -110,7 +110,7 @@ namespace DocSnippets.docs_modding_registries_README_6
     {
         public override void OnLoad()
         {
-#line 1045 "docs/kiln/modding/registries/README.md"
+#line 1048 "docs/kiln/modding/registries/README.md"
 Registries.Ready += _ =>
 {
     foreach (var o in Registries.Outcomes().Where(o => !o.Won))

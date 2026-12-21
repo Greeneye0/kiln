@@ -11,7 +11,7 @@ namespace DocSnippets.docs_modding_registries_perks_1
         {
             if (!Kiln.Registry.Registries.Available) return;
             var registry = Kiln.Registry.Registries.For(context);
-#line 79 "docs/kiln/modding/registries/perks.md"
+#line 80 "docs/kiln/modding/registries/perks.md"
 registry.Alter(stage =>
 {
     stage.Perks["game:perk_damage_ice"].Value = stage.Perks["game:perk_damage_ice"].Value * 2;

@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_modding_registries_movement_1
 {
-#line 79 "docs/kiln/modding/registries/movement.md"
+#line 82 "docs/kiln/modding/registries/movement.md"
 [RegistryEntryPoints(RegistryEntryPoint.GameStart | RegistryEntryPoint.WorldLoad)]
 public sealed class Climber : Mod
 {

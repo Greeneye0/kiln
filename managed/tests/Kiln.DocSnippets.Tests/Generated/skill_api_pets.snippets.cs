@@ -85,7 +85,7 @@ namespace DocSnippets.skill_api_pets_3
     {
         public async Task Run()
         {
-#line 138 "agent/skills/kiln-modding/references/api-pets.md"
+#line 139 "agent/skills/kiln-modding/references/api-pets.md"
 Events.On<PetDowningEvent>(e =>                         // a down is coming: choose what it becomes (it cannot be refused)
 {
     if (e.Pet.Definition == "my-mod:hound" && FarFromOwner(e.Pet)) e.Outcome = PetDownedOutcome.Release;
@@ -103,7 +103,7 @@ namespace DocSnippets.skill_api_pets_4
     {
         public async Task Run()
         {
-#line 215 "agent/skills/kiln-modding/references/api-pets.md"
+#line 216 "agent/skills/kiln-modding/references/api-pets.md"
 if (!Animals.CanRead) return;                           // capability rows animals.read and animals.write
 if (!Animals.CanWrite) return;
 foreach (var a in Animals.List())                       // AnimalInfo: Kind, Needs, Hungry, Feeders, FeederSearch, Bed, Home...
