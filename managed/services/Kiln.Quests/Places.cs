@@ -59,6 +59,7 @@ internal static class QuestPlaces
     {
         Encounters.Clear();
         Waiting.Clear();
+        Parked.Clear();
         Searching.Clear();
         Checks.Clear();
         MemorySites.Clear();
@@ -417,6 +418,7 @@ internal static class QuestPlaces
         QuestMarkers.Forget(h);
         // what they are owed waits for them: Restore picks it up
         foreach (var e in Encounters.Where(e => e.Holder.Key == h.Key)) e.Holder = e.Holder with { Entity = EntityId.None };
+        foreach (var p in Parked.Where(p => p.Holder.Key == h.Key)) p.Holder = p.Holder with { Entity = EntityId.None };
     }
 
     /// <summary>A step is over for a holder.</summary>
@@ -434,25 +436,121 @@ internal static class QuestPlaces
         foreach (var e in Encounters.Where(e => e.Quest == q && e.Holder.Key == h.Key).ToArray()) End(e, "the quest is over");
     }
 
-    /// <summary>A quest definition went (its mod unloaded): its encounters end now (their creatures
-    /// are removed, as when the quest is over for a holder) and its waiting steps go. Before 1.0 they stayed until the step
-    /// moved on, which a removed quest's step never does, so they kept the definition, and with it the mod's code (an
-    /// objective's or an action's delegate), for the rest of the world: the gone mod's load context could not unload. The
-    /// next load's definition of the same quest starts its own when its step shows again. Tick thread (the mod's unload).</summary>
+    /// <summary>A quest definition went (its mod unloaded): its encounters and waiting steps let go of it now. Before 1.0 they
+    /// kept it until the step moved on, which a removed quest's step never does, so they kept the definition, and with it the
+    /// mod's code (an objective's or an action's delegate), for the rest of the world: the gone mod's load context could not
+    /// unload. What they were showing is parked as data (<see cref="Parked"/>): a definition of the same quest by the next
+    /// tick (a hot reload) takes the encounters over with their creatures, as 33.23 kept them going; with none, their
+    /// creatures are removed then (<see cref="SweepParked"/>), as when the quest is over for a holder, and the steps show
+    /// again when the quest is defined later. Tick thread (the mod's unload).</summary>
     public static void Removed(QuestDefinition q)
     {
+        foreach (var w in Waiting.Where(w => ReferenceEquals(w.Q, q)))
+            Park(new ParkedStep { Quest = q.FullId, Step = w.S.Id, Holder = w.H });
         Waiting.RemoveAll(w => ReferenceEquals(w.Q, q));
         foreach (var e in Encounters.Where(e => ReferenceEquals(e.Quest, q)).ToArray())
         {
+            Encounters.Remove(e);
+            var index = e.Key.LastIndexOf('#') is var hash and >= 0 && int.TryParse(e.Key.AsSpan(hash + 1), out var i) ? i : -1;
+            Park(new ParkedStep
+            {
+                Quest = q.FullId, Step = e.Step.Id, Holder = e.Holder, Spawn = index, Site = e.Site, Alive = [.. e.Alive],
+                Tag = e.Tag, Template = e.Spec.Template, Attempts = e.Attempts, GaveUp = e.GaveUp,
+            });
+        }
+    }
+
+    // ---- a removed definition's steps (data only: never the definition, nor the mod's code) -------------------------------
+    private sealed class ParkedStep
+    {
+        public required string Quest;    // the full id
+        public required string Step;
+        public required QuestHolder Holder;
+        public int Spawn = -1;           // an encounter's spawn index; -1: a waiting step, or an encounter that cannot resume
+        public WorldPosition Site;
+        public List<EntityId> Alive = [];
+        public string Tag = "", Template = "";
+        public int Attempts;
+        public bool GaveUp;
+    }
+
+    private static readonly List<ParkedStep> Parked = [];
+
+    private static void Park(ParkedStep p)
+    {
+        // one entry a quest, step, holder and spawn (an unload, a load and an unload again before a tick)
+        Parked.RemoveAll(x => x.Quest == p.Quest && x.Step == p.Step && x.Holder.Key == p.Holder.Key && x.Spawn == p.Spawn);
+        Parked.Add(p);
+    }
+
+    /// <summary>Tests: what is parked for a quest (its full id): (holder key, step, spawn index, creatures held).</summary>
+    internal static IReadOnlyList<(string Holder, string Step, int Spawn, int Alive)> ParkedOf(string fullQuest) =>
+        Parked.Where(p => p.Quest == fullQuest).Select(p => (p.Holder.Key, p.Step, p.Spawn, p.Alive.Count)).ToArray();
+
+    /// <summary>Every tick on the server (also with no quest defined): a parked step whose quest is defined again (a hot
+    /// reload's next load, or a later load) resumes. Its encounter is taken over with its creatures, and the step shows
+    /// again for a holder who is here (one who is not: when they come, <see cref="Restore"/>). Creatures whose quest is not
+    /// defined by then are removed, and their step stays parked as data until it is: then its encounter starts over.</summary>
+    public static void SweepParked()
+    {
+        if (Parked.Count == 0) return;
+        foreach (var p in Parked.ToArray())
+        {
+            var q = Quests.Find(p.Quest);
+            if (q is null)
+            {
+                // its creatures go, and its encounter starts over when the quest is defined again (one whose creatures had all
+                // died stays as it was: nothing comes back that the players killed)
+                if (p.Alive.Count > 0)
+                {
+                    RemoveCreatures(p, "its quest was removed (its mod unloaded)");
+                    p.Spawn = -1;
+                }
+                continue;
+            }
+            Parked.Remove(p);
+            if (q.Step(p.Step) is not { } step || !HasPlace(q, step) || Quests.RecordFor(q, p.Holder) is not { Status: QuestStatus.Active } rec ||
+                rec.StepId != step.Id)
+            {
+                RemoveCreatures(p, "its quest was defined again without that step");
+                continue;
+            }
+            // the encounter as it was: its creatures, or none when they all died (then it is not filled again, as in 33.23)
+            if (p.Spawn >= 0 && p.Spawn < step.Spawns.Count)
+            {
+                var e = new Encounter
+                {
+                    Key = $"{p.Holder.Key}|{q.FullId}.{step.Id}#{p.Spawn}", Quest = q, Step = step, Spec = step.Spawns[p.Spawn],
+                    Holder = p.Holder, Record = rec, Tag = p.Tag, Site = p.Site, Attempts = p.Attempts, GaveUp = p.GaveUp,
+                };
+                e.Alive.AddRange(p.Alive);
+                if (!Encounters.Any(x => x.Key == e.Key)) Encounters.Add(e);
+                else RemoveCreatures(p, "its quest was defined again");
+            }
+            else RemoveCreatures(p, "its quest was defined again without that spawn");  // none for a waiting step
+            // the step shows again (its marker, its waypoint, what is still owed) for a holder who is here
+            if (p.Holder.IsWorld || SyntheticInput.IsSynthetic(p.Holder) || !p.Holder.Entity.IsNone)
+                if (!Parked.Any(x => x.Quest == p.Quest && x.Step == p.Step && x.Holder.Key == p.Holder.Key)) _ = Show(q, p.Holder, rec, step);
+        }
+    }
+
+    private static void RemoveCreatures(ParkedStep p, string why)
+    {
+        if (p.Alive.Count == 0) return;
+        var left = 0;
+        foreach (var id in p.Alive)
+        {
             try
             {
-                End(e, "its quest was removed (its mod unloaded)");  // it leaves the list first, whatever the removal does
+                if (Spawn.Exists(id) && !Died.Contains(id.Value) && Spawn.Destroy(id)) left++;
             }
             catch (Exception x) when (x is NotSupportedException or InvalidOperationException or SpawnException)
             {
-                QuestsInternals.Warn($"{q.FullId} step {e.Step.Id}: removing its creatures: {x.Message}");
+                QuestsInternals.Warn($"{p.Quest} step {p.Step}: removing {p.Template} {id}: {x.Message}");
             }
         }
+        p.Alive.Clear();
+        if (left > 0) QuestsInternals.Info($"{p.Holder.Key} {p.Quest} step {p.Step}: {why}: {left} {p.Template} removed");
     }
 
     /// <summary>Tests: how many encounters hold <paramref name="q"/>, and one added for it without spawning anything.</summary>
@@ -460,6 +558,18 @@ internal static class QuestPlaces
 
     internal static void AddEncounterForTests(QuestDefinition q, QuestStep step, QuestSpawn spec, QuestHolder h, QuestRecord rec) =>
         Encounters.Add(new Encounter { Key = $"{h.Key}|{q.FullId}.{step.Id}#test", Quest = q, Step = step, Spec = spec, Holder = h, Record = rec, Tag = "test" });
+
+    /// <summary>Tests: the encounter of <paramref name="step"/>'s spawn <paramref name="index"/>, holding
+    /// <paramref name="alive"/> (nothing is spawned).</summary>
+    internal static void AddEncounterForTests(QuestDefinition q, QuestStep step, int index, QuestHolder h, QuestRecord rec, params EntityId[] alive)
+    {
+        var e = new Encounter
+        {
+            Key = $"{h.Key}|{q.FullId}.{step.Id}#{index}", Quest = q, Step = step, Spec = step.Spawns[index], Holder = h, Record = rec, Tag = "test",
+        };
+        e.Alive.AddRange(alive);
+        Encounters.Add(e);
+    }
 
     // ---- creatures a step spawns ------------------------------------------------------------------------------------------
     private sealed class Encounter

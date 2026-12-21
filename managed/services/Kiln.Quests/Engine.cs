@@ -207,7 +207,7 @@ public static partial class Quests
         lock (Gate)
             if (Registry.TryGetValue(e.Def.FullId, out var cur) && ReferenceEquals(cur, e))
                 Registry.Remove(e.Def.FullId);
-        QuestPlaces.Removed(e.Def);  // its encounters hold the definition (and the mod's code in it): they end with it
+        QuestPlaces.Removed(e.Def);  // its encounters hold the definition (and the mod's code in it): they let go of it
         QuestObjectives.Rebuild();
         QuestsInternals.Info($"quest {e.Def.FullId} removed (its mod unloaded)");
     }
@@ -473,6 +473,7 @@ public static partial class Quests
             _commands = true;
             QuestCommands.Start();
         }
+        QuestPlaces.SweepParked();  // a removed quest's steps: taken over by its next definition, else its creatures go
         lock (Gate)
             if (Registry.Count == 0 && DialogueRegistry.Count == 0) return;
         if (_ticks % 12 == 0) QuestObjectives.PollFast();

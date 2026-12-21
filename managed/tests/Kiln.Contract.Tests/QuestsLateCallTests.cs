@@ -87,6 +87,111 @@ public sealed class QuestsLateCallTests : ContractTest
         }
     }
 
+    private static QuestDefinition Hunt(string id) => new()
+    {
+        Id = id,
+        Scope = QuestScope.World,
+        Steps =
+        {
+            new QuestStep
+            {
+                Id = "only", Objectives = { new QuestObjective { Kind = QuestObjectiveKind.Custom } },
+                Spawns = { new QuestSpawn { Template = "kiln-test-wolf", Count = 2 } },
+            },
+        },
+    };
+
+    // R3a review: a hot reload of a quest mod (its unload, then its next load's Define of the same quest) ended the step's
+    // encounters with the definition, removing their creatures, and nothing showed the step again until the player came
+    // back; 33.23 kept them going (holding the gone mod's code). The next load's definition takes them over now, with their
+    // creatures. With no new definition by the next tick the creatures go, and the step stays parked (data only) until the
+    // quest is defined again.
+    [Fact]
+    public void A_hot_reload_hands_a_quests_encounters_with_their_creatures_to_its_next_definition()
+    {
+        var first = NewMod("reload-quests", 917);
+        var quest = Hunt("reload-hunt");
+        HostAccess.Current = first;
+        Quests.Define(quest);
+        HostAccess.Current = null;
+        var book = Quests.BookOf(QuestHolder.World);
+        var record = new QuestRecord { StepId = "only" };
+        book.Quests[quest.FullId] = record;
+        var wolves = new[] { new EntityId(91701), new EntityId(91702) };
+        QuestPlaces.AddEncounterForTests(quest, quest.Steps[0], 0, QuestHolder.World, record, wolves);
+        try
+        {
+            first.Retire();
+            Assert.Equal(0, QuestPlaces.EncountersOf(quest));             // it holds the gone definition (and code) no more
+            var next = NewMod("reload-quests", 918);
+            var again = Hunt("reload-hunt");
+            HostAccess.Current = next;
+            Quests.Define(again);
+            HostAccess.Current = null;
+            Assert.Equal(quest.FullId, again.FullId);
+            QuestPlaces.SweepParked();                                      // the next tick
+            Assert.Equal(1, QuestPlaces.EncountersOf(again));
+            Assert.Equal(wolves, QuestPlaces.AliveOf(again.FullId, "only", QuestHolder.World.Key));
+            Assert.Empty(QuestPlaces.ParkedOf(again.FullId));
+
+            next.Retire();                                                  // an unload with no next load
+            QuestPlaces.SweepParked();
+            Assert.Equal(0, QuestPlaces.EncountersOf(again));
+            Assert.Empty(QuestPlaces.AliveOf(again.FullId, "only", QuestHolder.World.Key));
+            var parked = QuestPlaces.ParkedOf(again.FullId);
+            Assert.Contains(parked, p => p is { Holder: "world", Step: "only" });
+            Assert.All(parked, p => Assert.Equal(0, p.Alive));              // removed (as far as the game had them)
+
+            var later = NewMod("reload-quests", 919);                       // a later load: the encounter starts over (its
+            HostAccess.Current = later;                                     // step shows again and fills it), never one
+            Quests.Define(Hunt("reload-hunt"));                             // taken over with no creatures, which nothing
+            HostAccess.Current = null;                                      // would fill again
+            QuestPlaces.SweepParked();
+            Assert.Equal(0, QuestPlaces.EncountersOf(Quests.Find(quest.FullId)!));
+            Assert.Empty(QuestPlaces.ParkedOf(quest.FullId));
+            later.Retire();
+        }
+        finally
+        {
+            book.Quests.Remove(quest.FullId);
+            HostAccess.Current = null;
+        }
+    }
+
+    // An encounter whose creatures had all died is taken over as it was: nothing the players killed comes back.
+    [Fact]
+    public void A_hot_reload_hands_an_encounter_whose_creatures_all_died_to_its_next_definition_as_it_was()
+    {
+        var first = NewMod("reload-dead", 920);
+        var quest = Hunt("reload-dead-hunt");
+        HostAccess.Current = first;
+        Quests.Define(quest);
+        HostAccess.Current = null;
+        var book = Quests.BookOf(QuestHolder.World);
+        var record = new QuestRecord { StepId = "only" };
+        book.Quests[quest.FullId] = record;
+        QuestPlaces.AddEncounterForTests(quest, quest.Steps[0], 0, QuestHolder.World, record);
+        try
+        {
+            first.Retire();
+            var next = NewMod("reload-dead", 921);
+            var again = Hunt("reload-dead-hunt");
+            HostAccess.Current = next;
+            Quests.Define(again);
+            HostAccess.Current = null;
+            QuestPlaces.SweepParked();
+            Assert.Equal(1, QuestPlaces.EncountersOf(again));
+            Assert.Empty(QuestPlaces.AliveOf(again.FullId, "only", QuestHolder.World.Key));
+            next.Retire();
+            QuestPlaces.SweepParked();
+        }
+        finally
+        {
+            book.Quests.Remove(quest.FullId);
+            HostAccess.Current = null;
+        }
+    }
+
     [Fact]
     public void A_quest_action_of_an_unloaded_mod_runs_none_of_its_code_not_even_as_kiln()
     {
