@@ -534,8 +534,7 @@ public sealed class KeysPageCaptureTests : IDisposable
 
     public void Dispose()
     {
-        UiEngine.ArmCapture(null);
-        UiEngine.EndMenuFrame();
+        UiEngine.ResetCaptureForTests();  // also the press that ended a capture: the next class's presses are its own
         KilnShell.SetForTests(open: false);
         _binding.Dispose();
         Backend.Current = _previous;

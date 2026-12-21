@@ -1113,6 +1113,88 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         Assert.False(page.Back(ctx));
     });
 
+    // Unbind comes up where Cancel stood: the second click of a double-click on Cancel unbound the key (seen in the game)
+    [Theory]
+    [InlineData(KeepButton)]
+    [InlineData("kiln.keys.cancel")]  // "Cancel rebind", while the page listens
+    public void The_second_click_of_a_double_click_presses_nothing_that_came_up_under_it(string first) => Asking("Ask Twice", (page, b) =>
+    {
+        const string unbind = "kiln.keys.unbind";
+        if (first == KeepButton)
+        {
+            PressKey(0x4B);
+            UiEngine.ResetCaptureForTests();
+        }
+        _clickButton = first;
+        DrawPage(page, 0);
+        Assert.Null(_clickButton);
+        Assert.Contains(unbind, DrawnButtons(page));
+        _clickButton = unbind;
+        DrawPage(page, 0);
+        Assert.Null(_clickButton);  // it was pressed
+        Assert.Equal("F9", b.Key.ToString());
+        page.ForgetPressForTests();  // a click of its own, later
+        _clickButton = unbind;
+        DrawPage(page, 0);
+        Assert.Equal("None", b.Key.ToString());
+    });
+
+    // The buttons stand from the panel's foot up: unbinding a key puts Reset where Unbind stood, and resetting an unbound key
+    // puts Unbind where Reset stood (here the owner's reset stays: another of its keys is changed). The second click of a
+    // double-click on either pressed the other, and the key was back as it had been.
+    [Fact]
+    public void A_double_click_on_Unbind_or_Reset_presses_only_that_button() => Asking("Ask Double", (page, b) =>
+    {
+        const string unbind = "kiln.keys.unbind", reset = "kiln.keys.reset", owner = "kiln.keys.resetowner", raw = "kiln.keys.raw";
+        var other = Register("ask.o." + Guid.NewGuid().ToString("N"), "F8", "Open the log", "Ask Double");
+        Assert.True(KeyBindings.Rebind(other.Id, "F11"));
+        page.RefreshForTests();
+        void Click(string id)
+        {
+            _clickButton = id;
+            DrawPage(page, 0);
+            Assert.Null(_clickButton);  // drawn and pressed
+        }
+        Click("kiln.keys.cancel");      // the page stops listening
+        page.ForgetPressForTests();
+        Assert.Equal([unbind, owner, raw], DrawnButtons(page));
+        Click(unbind);
+        Assert.Equal("None", b.Key.ToString());
+        Assert.Equal([reset, owner, raw], DrawnButtons(page));
+        Click(reset);                   // the second click
+        Assert.Equal("None", b.Key.ToString());
+        page.ForgetPressForTests();     // a click of its own, later
+        Click(reset);
+        Assert.Equal("F9", b.Key.ToString());
+        Assert.Equal([unbind, owner, raw], DrawnButtons(page));
+        Click(unbind);                  // the second click
+        Assert.Equal("F9", b.Key.ToString());
+        page.ForgetPressForTests();
+        Click(unbind);
+        Assert.Equal("None", b.Key.ToString());
+        Assert.Equal("F11", other.Key.ToString());
+    });
+
+    // Enter and a controller's A press the button with the focus, and a button that comes up has none: the guard holds only
+    // the pointer, so a quick press from the keys or a controller is never lost
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Keys_and_a_controller_are_not_held_after_an_answer(bool pad) => Asking("Ask Nav", (page, b) =>
+    {
+        var device = pad ? ShellDevice.Gamepad : ShellDevice.Keyboard;
+        PressKey(0x4B);
+        UiEngine.ResetCaptureForTests();
+        _clickButton = KeepButton;
+        DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: true, device: device);
+        Assert.Null(_clickButton);
+        Assert.Equal("F9", b.Key.ToString());
+        _clickButton = "kiln.keys.unbind";
+        DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: true, device: device);
+        Assert.Null(_clickButton);
+        Assert.Equal("None", b.Key.ToString());
+    });
+
     [Theory]
     [InlineData(ConfirmButton)]
     [InlineData(KeepButton)]

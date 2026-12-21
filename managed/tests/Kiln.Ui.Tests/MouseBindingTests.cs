@@ -201,6 +201,7 @@ public sealed class MouseBindingTests : IDisposable
         FakeUiTable.MenuOpen = true;
         Remapping.SetValue(null, original.Id);
         Assert.True(Send(223, captured: true));  // Windows layout: grave/backtick gives VK_OEM_8
+        UiEngine.AnswerInTab(change: true);
         FakeUiTable.MenuOpen = false;
         // dev.28 names VK_OEM_8 Oem8 (it was Key223). This press carries no scan code; a real UK backquote key (scan 0x29)
         // is saved as Backquote instead (KeyNameTests.The_Keys_page_saves_the_physical_name_of_a_punctuation_key).
@@ -414,6 +415,7 @@ public sealed class MouseBindingTests : IDisposable
         FakeUiTable.MenuOpen = true;
         Remapping.SetValue(null, middle.Id);
         Assert.True(Send(0x06, KeyMods.Alt, captured: true));
+        UiEngine.AnswerInTab(change: true);
         Assert.Equal("Alt+Mouse5", middle.Key.ToString());
         FakeUiTable.MenuOpen = false;
     }
@@ -440,13 +442,16 @@ public sealed class MouseBindingTests : IDisposable
         FakeUiTable.MenuOpen = true;  // the Kiln menu on Keys: Kiln captures input
         Remapping.SetValue(null, b.Id);
         Assert.True(Send(0x101, KeyMods.Alt, captured: true));
+        UiEngine.AnswerInTab(change: true);
         Assert.Equal("Alt+WheelDown", b.Key.ToString());
         Assert.Null(Remapping.GetValue(null));
         Remapping.SetValue(null, b.Id);
         Assert.True(Send(0x05, KeyMods.Ctrl | KeyMods.Shift, captured: true));
+        UiEngine.AnswerInTab(change: true);
         Assert.Equal("Ctrl+Shift+Mouse4", b.Key.ToString());
         Remapping.SetValue(null, b.Id);
         Assert.True(Send(0x04, captured: true));
+        UiEngine.AnswerInTab(change: true);
         Assert.Equal("MouseMiddle", b.Key.ToString());
         Assert.Equal("MouseMiddle", (string?)SavedBindings()[b.Id]);
         // the Kiln menu's own key: the wheel is refused (scrolling the menu would close it), the press is still taken

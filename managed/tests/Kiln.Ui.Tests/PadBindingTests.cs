@@ -510,6 +510,7 @@ public sealed unsafe class PadBindingTests : IDisposable
         Assert.True(PadEdge(LS, 2, true, KeyMods.PadLT));
         PadEdge(LS, 2, false);
         PadEdge(LT, 2, false);
+        UiEngine.AnswerInTab(change: true);
         Assert.Equal("Pad:LT+LS", b.Key.ToString());
     }
 
@@ -542,6 +543,7 @@ public sealed unsafe class PadBindingTests : IDisposable
         Send(0x10, KeyMods.Shift);
         Assert.Equal("Ctrl", click.Key.ToString());
         Send(0x10, down: false);
+        UiEngine.AnswerInTab(change: true);
         Assert.Equal("Shift", click.Key.ToString());
         Assert.Null(Remapping.GetValue(null));
     }
@@ -750,6 +752,7 @@ public sealed unsafe class PadBindingTests : IDisposable
             Assert.True(Send(LB));                     // held: a combination may follow
             Assert.Equal("F9", b.Key.ToString());
             Assert.True(Send(A, KeyMods.PadLB));
+            UiEngine.AnswerInTab(change: true);
             Assert.Equal("Pad:LB+A", b.PadKey.ToString());
             Assert.Equal("F9", b.KeyboardKey.ToString());   // the keyboard key stays beside the button
             Assert.Null(Remapping.GetValue(null));
@@ -758,10 +761,12 @@ public sealed unsafe class PadBindingTests : IDisposable
             Remapping.SetValue(null, "t.x");
             Assert.True(Send(LT));
             Assert.True(Send(LT, down: false));       // let go alone: LT itself
+            UiEngine.AnswerInTab(change: true);
             Assert.Equal("Pad:LT", b.PadKey.ToString());
 
             Remapping.SetValue(null, "t.x");
             Assert.True(Send(B));                     // B is a button like any other here (a kept B is not Escape)
+            UiEngine.AnswerInTab(change: true);
             Assert.Equal("Pad:B", b.PadKey.ToString());
             Assert.Equal("F9", b.Key.ToString());
             var saved = File.ReadAllText(Path.Combine(_root, "config", "keybinds.json"));

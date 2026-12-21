@@ -356,6 +356,7 @@ public sealed unsafe class MouseBackTests : IDisposable
         Remapping.SetValue(null, binding.Id);
         Assert.True(SendKey(0x05));
         SendKey(0x05, down: false);
+        UiEngine.AnswerInTab(change: true);
         Assert.Equal("Mouse4", binding.Key.ToString());
         Assert.Null(Remapping.GetValue(null));
     }

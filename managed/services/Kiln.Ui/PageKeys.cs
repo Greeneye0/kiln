@@ -1597,6 +1597,22 @@ internal sealed class PageKeys : IKilnPage
     private static float QuestionHeight(SystemDraw d, string text, float width) =>
         d.Wrap(text, GameTextStyle.UiBody, 22, width).Length * d.Measure("A", GameTextStyle.UiBody, 22).H * 1.3f;
 
+    /// <summary>How long after a press on one of the side panel's buttons the panel takes no other press, in milliseconds
+    /// (Windows' default double-click time). The buttons stand from the panel's foot up, so a press that changes them puts
+    /// another one where the pressed one stood: Unbind where Cancel or Cancel rebind stood, Reset (or the owner's reset) where
+    /// Unbind stood, Unbind where Reset stood, Keep where the owner's reset stood. The second click of a double-click is not
+    /// meant for it. Measured on <see cref="Environment.TickCount64"/>: real time, the same at any frame rate and while the
+    /// game is paused. Only the pointer is held: Enter and a controller's A press the button with the focus, and a button
+    /// that comes up has none (an answer sends it back to the cell, as Reset and Unbind do on a controller; the owner's
+    /// reset gives it to Keep, the safe answer).</summary>
+    private const int DoubleClickMs = 500;
+
+    // When a press here last changed the panel's buttons (Environment.TickCount64; render thread only)
+    private long _pressedAt = long.MinValue / 2;
+
+    /// <summary>Tests: the last press on the side panel is long ago.</summary>
+    internal void ForgetPressForTests() => _pressedAt = long.MinValue / 2;
+
     private void DrawButtons(SystemDraw d, PageRect r, float x0, KeyAction? a, KeyAction? listening, KeyChange? asked,
         IReadOnlyList<KeysButton> buttons)
     {
@@ -1638,6 +1654,11 @@ internal sealed class PageKeys : IKilnPage
             if (!pressed) continue;
             // the press that was captured reaches ImGui too (Enter, Space, a controller's A): it never answers its own question
             if (b is KeysButton.KeepKey or KeysButton.ConfirmKey && UiEngine.CaptureJustEnded(BoxId)) continue;
+            // the second click of a double-click: another button came up where this one stood (DoubleClickMs; the pointer only)
+            var now = Environment.TickCount64;
+            if (!d.Ctx.NavVisible && now - _pressedAt < DoubleClickMs) continue;
+            // every press but the raw ID's changes the buttons (an answer, Cancel rebind, Unbind, Reset, the owner's reset)
+            if (b is not KeysButton.Raw) _pressedAt = now;
             act();
             // a controller's press that takes its button away (Reset, Unbind, the owner's question answered) would leave the
             // focus on nothing: it goes back to the cell
