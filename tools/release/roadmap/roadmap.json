@@ -8511,6 +8511,13 @@
           "area": "content",
           "kind": "fix",
           "gamePending": true
+        },
+        {
+          "title": "EMF programs that read DynamicAggro and CurrentTransform run",
+          "text": "EMF mods whose programs read components such as DynamicAggro and CurrentTransform together now run as they do on EMF, instead of being refused when the world starts. Thanks to Maskinen (pull request 376).",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
         }
       ]
     },
