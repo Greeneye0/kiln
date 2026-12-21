@@ -540,7 +540,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_time.h `KilnTimeApi.client_get` @112 `0.2.40` — The client world's clock as of the end of its last step with a good read (out->step; a step whose read was...
 
 ## services/kiln_tools.h — service `kiln.tools`
-### KilnToolsApi — 64 bytes
+### KilnToolsApi — 72 bytes
 - kiln_tools.h `KilnToolsApi.status` @8 `0.2.14` — Any thread.
 - kiln_tools.h `KilnToolsApi.register_action` @16 `0.2.14` — Reserved ABI slot.
 - kiln_tools.h `KilnToolsApi.unregister_action` @24 `0.2.14` — Reserved ABI slot.
@@ -548,7 +548,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_tools.h `KilnToolsApi.remove_family` @40 `0.2.14` — Tick thread/before first tick.
 - kiln_tools.h `KilnToolsApi.material_snapshot` @48 `0.2.14` — Any thread; observation only, never payment/edit authority.
 - kiln_tools.h `KilnToolsApi.presentation_status` @56 `0.2.14` — Any thread.
-- kiln_tools.h `KilnToolsApi.hotbar_slot` `upcoming` — Since 0.2.0-dev.33.23 (Kiln.Client GameInput.HotbarSlot); a table before it ends here: check header.size.
+- kiln_tools.h `KilnToolsApi.hotbar_slot` @64 `upcoming` — Since 0.2.0-dev.33.23 (Kiln.Client GameInput.HotbarSlot); a table before it ends here: check header.size.
 
 ## services/kiln_toolwear.h — service `kiln.toolwear`
 ### KilnToolWearApi — 48 bytes
