@@ -14,7 +14,11 @@ namespace Kiln.Api.Tests;
 
 public sealed class CallerAttributionTests : KilnTest
 {
-    public CallerAttributionTests() => ModAttribution.ForgetLogged();
+    public CallerAttributionTests()
+    {
+        ModAttribution.ForgetLogged();
+        Backend.TickThread = false;  // the fake's tick thread: none, unless a test says (the shapes below run off the tick)
+    }
 
     public override void Dispose()
     {
@@ -121,6 +125,39 @@ public sealed class CallerAttributionTests : KilnTest
         }
         finally { ModAttribution.Restore(outer); }
     }
+
+    // On the tick thread Kiln sets CurrentMod around every entry into a mod, so a call there with none comes from Kiln's own
+    // code, which clears CurrentMod (not always the flow) around what it registers for itself inside a mod's entry: its own
+    // channels and handshake keys (ContentSync.Start, CreativeNet). The flow never names a mod there; the calling code's own
+    // load context and a handed delegate still do (a mod's await continuation that a Kiln pump runs inline).
+    [Fact]
+    public void On_the_tick_thread_with_no_mod_on_it_only_the_mods_own_code_names_it_never_its_flow()
+    {
+        Backend.TickThread = true;
+        var live = NewMod("tick-lamp");
+        var flow = ModAttribution.Enter(live);
+        try
+        {
+            Assert.Null(ModContext.CurrentMod);
+            Assert.Equal("pass kiln", AttributionProbe.Member(true));   // Kiln's own frame under the mod's flow: Kiln's
+            Assert.Equal("pass kiln", AttributionProbe.Member(false));
+        }
+        finally { ModAttribution.Restore(flow); }
+        var alc = new System.Runtime.Loader.AssemblyLoadContext("attribution-tick-mod", isCollectible: true);
+        try
+        {
+            var code = alc.LoadFromAssemblyPath(typeof(AttributionProbe).Assembly.Location);
+            ModContext.Remember(code, live);
+            var probe = code.GetType(typeof(AttributionProbe).FullName!)!;
+            Assert.Equal("pass tick-lamp", (string)probe.GetMethod(nameof(AttributionProbe.Here))!.Invoke(null, [true])!);   // the mod's own code
+            Assert.Equal("pass kiln", (string)probe.GetMethod(nameof(AttributionProbe.Here))!.Invoke(null, [false])!);
+            var handed = (Delegate)probe.GetMethod(nameof(AttributionProbe.Handler))!.Invoke(null, null)!;
+            Assert.Equal("pass tick-lamp", AttributionProbe.WithCode(handed));
+            live.Retire();
+            Assert.Equal("late tick-lamp", (string)probe.GetMethod(nameof(AttributionProbe.Here))!.Invoke(null, [true])!);
+        }
+        finally { alc.Unload(); }
+    }
 }
 
 /// <summary>Stands in for a Kiln member that files its call under the caller. Its assembly is also loaded again in a
@@ -140,6 +177,10 @@ public static class AttributionProbe
     internal static string WithCode(Delegate code) => Show(ModContext.TryCaller("Test.Attributed", null, out var c, code), c);
 
     private static string Show(bool passed, ModContext? c) => passed ? $"pass {c?.Info.Id ?? "kiln"}" : $"late {c?.Info.Id ?? "none"}";
+
+    /// <summary>The mod's own code calling the member on this thread.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static string Here(bool assembly) => Member(assembly) + "";
 
     /// <summary>A mod's handler: in the copy loaded for a mod, its method is that mod's code.</summary>
     public static Delegate Handler() => new Func<int>(static () => 1);

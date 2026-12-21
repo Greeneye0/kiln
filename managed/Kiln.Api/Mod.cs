@@ -286,8 +286,12 @@ public sealed class ModContext
     /// framework frame, then the mod this logical thread descends from); else (no <paramref name="calling"/>: a member
     /// reached through a service's shared helper, several frames below the mod's call) the mod this logical thread descends
     /// from (<see cref="ModAttribution.FlowedMod"/>: a thread, a timer, a <c>Task.Run</c> or an await the mod started in
-    /// a Kiln callback). False for a late call from any of these (<see cref="LateCall"/>, logged once): the member does
-    /// nothing. True with null: Kiln's own call (none of these names a mod). A member that passes
+    /// a Kiln callback). On the tick thread, where Kiln sets <see cref="CurrentMod"/> around every entry into a mod, only the
+    /// delegate's mod and the calling code's own load context count, never the flow: Kiln's own code there clears
+    /// <see cref="CurrentMod"/> (not always the flow) around what it registers for itself inside a mod's entry (its own
+    /// channels and handshake keys), and that must stay Kiln's. False for a late call from any of these
+    /// (<see cref="LateCall"/>, logged once): the member does nothing. True with null: Kiln's own call (none of these names a
+    /// mod). A member that passes
     /// <paramref name="calling"/> is <c>[MethodImpl(MethodImplOptions.NoInlining)]</c> and takes
     /// <c>Assembly.GetCallingAssembly()</c> itself, so the assembly is its caller's. Any thread.</summary>
     /// <param name="api">The member as the log says it.</param>
@@ -311,7 +315,9 @@ public sealed class ModContext
     // No mod on the thread and no late flow (TryCaller passed with null): whose code is it?
     private static bool TryAttributed(string api, System.Reflection.Assembly? calling, Delegate? code, out ModContext? caller, LateCallKind kind)
     {
-        caller = (code is null ? null : OwnerOf(code)) ?? (calling is null ? ModAttribution.FlowedMod : ModAttribution.Calling(api, calling));
+        caller = (code is null ? null : OwnerOf(code)) ??
+                 (Backend.Current.IsTickThread ? (calling is null ? null : OwnerOfAssembly(calling))
+                     : calling is null ? ModAttribution.FlowedMod : ModAttribution.Calling(api, calling));
         return !LateCall(api, caller, kind);
     }
 
