@@ -24,4 +24,8 @@
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" />
     <ProjectReference Include="../../services/Kiln.Registry/Kiln.Registry.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- the late-call tests (Kiln.Api's internals for it) -->
+    <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
+  </ItemGroup>
 </Project>

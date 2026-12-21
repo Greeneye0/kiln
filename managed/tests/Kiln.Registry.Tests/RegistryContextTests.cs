@@ -678,4 +678,44 @@ public sealed class RegistryContextTests
     }
 
     public sealed class Settings { public int Value { get; set; } = 3; }
+
+    // 1.0: a late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it)
+    // queues, reverts and subscribes nothing and reaches no back-end; Change and Read (an object, a reader) keep their
+    // RegistryContextException, worded "has unloaded"
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_queues_reverts_and_subscribes_nothing()
+    {
+        var (reauthor, revert, manual, read) = (RegistryRuntime.Reauthor, RegistryRuntime.Revert, RegistryRuntime.Manual, RegistryRuntime.Read);
+        var calls = 0;
+        RegistryRuntime.Reauthor = (_, _) => { Interlocked.Increment(ref calls); return null; };
+        RegistryRuntime.Revert = (_, _) => { Interlocked.Increment(ref calls); return new(5, 0, 0, 0, 1, 2, 0, ""); };
+        RegistryRuntime.Manual = (_, _) => { Interlocked.Increment(ref calls); return new(0, 1, 0, 0, 1, 1, 9, ""); };
+        RegistryRuntime.Read = (_, _) => Interlocked.Increment(ref calls);
+        var handlers = (System.Collections.ICollection)typeof(DataRegistry)
+            .GetField("Handlers", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+        var old = Mod();
+        try
+        {
+            var change = new RegistryChange(old, new(0, 1, 0, 0, 1, 1, 9, ""));
+            var answers = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            var state = () => (Volatile.Read(ref calls), handlers.Count);
+            Action<RegistryReady> handler = _ => { };
+            Kiln.TestKit.LateCalls.LateCall(old, () => { var r = DataRegistry.Reauthor(); answers.Enqueue($"reauthor {r.Ok} {r.Reason}"); }, state);
+            Kiln.TestKit.LateCalls.LateCall(old, () => answers.Enqueue($"revert {ReferenceEquals(change.Revert(), change.Result)}"), state);
+            Kiln.TestKit.LateCalls.LateCall(old, () => DataRegistry.Ready += handler, state);
+            Kiln.TestKit.LateCalls.LateCall(old, () => DataRegistry.Ready -= handler, state);
+            static bool Unloaded(Exception e) => e is RegistryContextException { Code: RegistryContextError.Unloaded } &&
+                                                 e.Message.Contains("has unloaded", StringComparison.Ordinal);
+            Kiln.TestKit.LateCalls.LateCall(old, () => DataRegistry.Change(_ => { }), state, refused: Unloaded);
+            Kiln.TestKit.LateCalls.LateCall(old, () => DataRegistry.Read(_ => { }), state, refused: Unloaded);
+            Assert.Equal(6, answers.Count);
+            Assert.Equal(3, answers.Count(a => a == "reauthor False the mod has unloaded"));
+            Assert.Equal(3, answers.Count(a => a == "revert True"));
+            Assert.Equal(0, calls);
+        }
+        finally
+        {
+            (RegistryRuntime.Reauthor, RegistryRuntime.Revert, RegistryRuntime.Manual, RegistryRuntime.Read) = (reauthor, revert, manual, read);
+        }
+    }
 }

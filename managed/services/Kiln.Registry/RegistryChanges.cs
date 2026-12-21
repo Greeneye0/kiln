@@ -69,13 +69,16 @@ public sealed class RegistryChange
         => (_owner, _handle, Result) = (new(owner), value.Handle, RegistryChangeResult.From(value));
     /// <summary>The last copied outcome (safe to retain after a callback or unload).</summary>
     public RegistryChangeResult Result { get; private set; }
-    /// <summary>Reverts on the active world's thread. Foreign bytes are skipped, and an expired handle is refused.</summary>
+    /// <summary>Reverts on the active world's thread. Foreign bytes are skipped, and an expired handle is refused. A late call
+    /// (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it) reverts nothing (Kiln
+    /// took the mod's changes back when it unloaded) and returns <see cref="Result"/>.</summary>
     [TickThreadOnly, RequiresCapability("kiln.registry.live")]
     public RegistryChangeResult Revert()
     {
+        if (!ModContext.TryCaller("RegistryChange.Revert", out var caller)) return Result;
         if (!_owner.TryGetTarget(out var owner) || !owner.Alive)
             throw new RegistryContextException(RegistryContextError.Unloaded, "the registry change's mod retired");
-        if (ModContext.CurrentMod is { } caller && !ReferenceEquals(caller, owner)) throw new ArgumentException("the change belongs to another mod");
+        if (caller is not null && !ReferenceEquals(caller, owner)) throw new ArgumentException("the change belongs to another mod");
         Game.AssertTickThread();
         if (_handle == 0) return Result;
         var revert = RegistryRuntime.Revert ?? throw new KilnUnavailableException("kiln.registry.live");
@@ -122,7 +125,8 @@ public static partial class Registries
     /// <summary>Raised after a complete stage/live application. A late subscriber gets a copied notification on its next tick.</summary>
     /// <remarks>Subscribe in <c>OnLoad</c> (a handler added from a game-start author throws <see cref="RegistryContextException"/>). The
     /// handler runs on the tick thread, never on the loader thread that finished the application. Use it to read the settled
-    /// data (<see cref="Read"/>) or to learn that a live <see cref="Change"/> may now apply.</remarks>
+    /// data (<see cref="Read"/>) or to learn that a live <see cref="Change"/> may now apply. A late call (code of a mod that already
+    /// unloaded: its own thread, a timer or an await that resumed after it) subscribes and removes nothing.</remarks>
     /// <example><code>
     /// Registries.Ready += ready =&gt; Log.Info($"registry generation {ready.Generation} is in force ({ready.Phase})");
     /// </code></example>
@@ -133,25 +137,26 @@ public static partial class Registries
         add
         {
             ArgumentNullException.ThrowIfNull(value);
-            var mod = CallingMod();
+            if (!ModContext.TryCaller("Registries.Ready", out var caller)) return;
+            var mod = Live(caller);
             if (RegistryContext.Current?.EntryPoint == RegistryEntryPoint.GameStart)
                 throw new RegistryContextException(RegistryContextError.ReadOnly, "register runtime ready handlers in OnLoad, not a game-start author");
             RegistryReady? last;
             lock (ReadyGate)
             {
-                Handlers.Add((mod, value)); last = _lastReady;
                 if (!ReadyRetirements.ContainsKey(mod))
                 {
                     Action retirement = () => DropReadyOwner(mod);
-                    ReadyRetirements.Add(mod, retirement); mod.Retiring += retirement;
+                    if (!mod.TryOnRetiring(retirement)) return;  // went gone after the late check: its Retiring never runs
+                    ReadyRetirements.Add(mod, retirement);
                 }
+                Handlers.Add((mod, value)); last = _lastReady;
             }
             if (last is not null) mod.Scheduler.Post(() => ModInvoke.Run(mod, () => value(last), "registry ready"));
         }
         remove
         {
-            if (value is null) return;
-            var owner = ModContext.CurrentMod;
+            if (value is null || !ModContext.TryCaller("Registries.Ready", out var owner)) return;
             lock (ReadyGate)
             {
                 Handlers.RemoveAll(x => x.Handler == value && ReferenceEquals(x.Owner, owner));
@@ -192,7 +197,7 @@ public static partial class Registries
     [Experimental("KILNX031")]
     public static RegistryChange Change(Action<RegistryStage> edits)
     {
-        ArgumentNullException.ThrowIfNull(edits); var owner = CallingMod();
+        ArgumentNullException.ThrowIfNull(edits); var owner = CallingMod("Registries.Change");
         var run = RegistryRuntime.Manual ?? throw new KilnUnavailableException("kiln.registry.live");
         return new(owner, run(owner, context => edits(For(context))));
     }
@@ -203,7 +208,8 @@ public static partial class Registries
     /// <returns>Ok when the pass is queued (or will run anyway at the next world's load, when no world is loaded). Not Ok, with
     /// the reason (also in kiln.log), when the mod declares no WorldLoad point (<see cref="RegistryEntryPointsAttribute"/>), the
     /// call is made inside an <see cref="Mod.OnRegistry"/> callback (ask when settings or game state change, never from the
-    /// pass), or the live back-end is not there.</returns>
+    /// pass), or the live back-end is not there. Not Ok (the mod has unloaded) for a late call: code of a mod that already
+    /// unloaded (its own thread, a timer or an await that resumed after it) queues nothing.</returns>
     /// <exception cref="InvalidOperationException">Called outside a loaded mod's callback.</exception>
     /// <exception cref="RegistryContextException">The mod retired.</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>kiln.registry.live</c> is off.</exception>
@@ -238,7 +244,8 @@ public static partial class Registries
     [Experimental("KILNX031")]
     public static RegistryReauthorResult Reauthor()
     {
-        var owner = CallingMod();
+        if (!ModContext.TryCaller("Registries.Reauthor", out var caller)) return new(false, "the mod has unloaded");
+        var owner = Live(caller);
         var run = RegistryRuntime.Reauthor ?? throw new KilnUnavailableException("kiln.registry.live");
         // inside a pass the request would queue the pass again from the pass itself (every tick, for a mod that asks in each
         // OnRegistry): it belongs where settings or game state change
@@ -264,11 +271,19 @@ public static partial class Registries
     public static void Read(Action<RegistryStage> read)
     {
         ArgumentNullException.ThrowIfNull(read);
-        (RegistryRuntime.Read ?? throw new KilnUnavailableException("kiln.registry"))(CallingMod(), context => read(For(context)));
+        (RegistryRuntime.Read ?? throw new KilnUnavailableException("kiln.registry"))(CallingMod("Registries.Read"), context => read(For(context)));
     }
-    private static ModContext CallingMod()
+    // A late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it) is refused
+    // with RegistryContextException (Unloaded), logged once: Change and Read answer an object or run the reader, so they keep
+    // their documented "the mod retired" throw.
+    private static ModContext CallingMod(string api = "Registries") =>
+        ModContext.TryCaller(api, out var mod) ? Live(mod)
+            : throw new RegistryContextException(RegistryContextError.Unloaded,
+                $"{api}: the mod has unloaded; it is called by code of the mod that outlived it (a thread, a timer or an await)");
+
+    private static ModContext Live(ModContext? mod)
     {
-        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException("registry runtime access belongs inside a loaded mod callback");
+        if (mod is null) throw new InvalidOperationException("registry runtime access belongs inside a loaded mod callback");
         if (!mod.Alive) throw new RegistryContextException(RegistryContextError.Unloaded, "the mod retired");
         return mod;
     }
