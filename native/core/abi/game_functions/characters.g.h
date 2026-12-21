@@ -425,7 +425,7 @@ inline CallResult<void*> invoke_for_test(void* resultOut, void* blob, void* serv
 namespace characters::decodeEntity {
 
 inline constexpr const char* kId = "characters.decodeEntity";
-inline constexpr uint32_t kStableId = 0x0036028au;
+inline constexpr uint32_t kStableId = 0x0036028cu;
 inline constexpr const char* kSymbol = "characters/DecodeEntity";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_SERVER;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_SERVER_TICK;

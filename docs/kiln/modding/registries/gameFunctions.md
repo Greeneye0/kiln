@@ -6,11 +6,11 @@ This page lists the built-in game functions a mod may call or hook, and the poin
 
 From mod API 0.2.64, both C# views and the native registry also list [community game functions](../community-libraries.md#share-a-game-function) while their providers are loaded. Look them up by provider and member ID, such as `orchard:api.harvest`. Use the provider's typed contract with `Context.Libraries` to call or hook the function. Compatible [numeric hooks](../../services/hooks.md#share-a-hook-with-another-mod) share the same subscription order and override winner. The table below covers built-in entries.
 
-- Version: 0.1.45, stable
+- Version: 0.1.46, stable
 - C ABI service: `kiln.gate.functions` (`kiln_gate_functions.h`)
 - C++20 typed bindings: `game_functions/<area>.g.h` or `game_functions.g.h` (`namespace kiln::gate::functions`)
 - C#: `Kiln.GameFunctions` (Kiln.Hooks) and `Registries.GameFunctions` (Kiln.Registry)
-- Listed: the service and advanced tiers (314 functions). Internal-tier functions are Kiln's own and are not listed.
+- Listed: the service and advanced tiers (317 functions). Internal-tier functions are Kiln's own and are not listed.
 
 How to read it: **Stages** are the ways a mod may use a function (call it; observe, before, after, cancel or override its entry). **Thread** is the game thread it runs on. **Arguments** give each argument's zero-based position, the accessor that reads it from a hooked call (`ArgInt`, `ArgF32`, `ArgF64`) and its kind. A tap's **write_mask** is the set it may change, as `GameFunctionTapInfo.WriteMask` reports it; 0 means observe only.
 
@@ -104,6 +104,9 @@ A before that cancels (where the function allows it) skips the rest of the befor
 | `rules.flightMover` | Character Flight Mover | both | jobWorker | service | observe, before, after | `rules.flight` | - |
 | `rules.quatRotate` | Quaternion Rotate Vector | both | any | advanced | call | `-` | - |
 | `decisions.pickupInRange` | Walk-Over Pickup Helper | both | jobWorker | service | taps only | `events.pickup` | entry |
+| `decisions.buildBlockLoop` | Block Placement Event Loop | both | jobWorker | service | taps only | `events.build.pieces` | head |
+| `decisions.buildPropLoop` | Prop Placement Event Loop | both | jobWorker | service | taps only | `events.build.pieces` | head |
+| `decisions.buildCursorTransform` | Build Cursor Transform | both | jobWorker | service | call | `events.build.pieces` | - |
 | `gameplay.terraformImpact` | Terraform Impact Native | both | jobWorker | service | observe, before, after, cancel, override | `-` | - |
 | `core.simStep` | Simulation Step | both | any | service | observe, before, after | `-` | - |
 | `spawn.spawnWrapper` | Spawn Entity Wrapper | both | any | service | call, observe, before, after, cancel, override | `-` | - |
@@ -1296,6 +1299,43 @@ Hooked at entry via checked MidHook2 (priority 100) because trailing stack argum
 | Tap | Mode | Checked | Capability | Reads | Writes | write_mask |
 |---|---|---|---|---|---|---|
 | `entry` | modify | yes | `events.pickup` | resultOut, ctx, source, templateSlot, stackPtr | returnVal, trampolineRsp | `0x200010000` |
+
+### `decisions.buildBlockLoop`
+
+- Stable id: `0x0036028d`
+- Side and thread: both, jobWorker
+- Tier: service; capability: `events.build.pieces`
+- Stages: taps only
+- Arguments: none
+- Returns: nothing
+
+| Tap | Mode | Checked | Capability | Reads | Writes | write_mask |
+|---|---|---|---|---|---|---|
+| `head` | observe (mutates memory) | yes | `events.build.pieces` | frameBase, material, programCtx | - | `0x0` |
+
+### `decisions.buildPropLoop`
+
+- Stable id: `0x0036028e`
+- Side and thread: both, jobWorker
+- Tier: service; capability: `events.build.pieces`
+- Stages: taps only
+- Arguments: none
+- Returns: nothing
+
+| Tap | Mode | Checked | Capability | Reads | Writes | write_mask |
+|---|---|---|---|---|---|---|
+| `head` | observe (mutates memory) | yes | `events.build.pieces` | frameBase, programCtx | - | `0x0` |
+
+### `decisions.buildCursorTransform`
+
+The placement programs' cursor transform selector: copies the 56-byte transform both programs place with (the PlayerInput's cursor input, or its second transform in two actor states) into out and returns out. A leaf that only reads its arguments.
+
+- Stable id: `0x0036028f`
+- Side and thread: both, jobWorker
+- Tier: service; capability: `events.build.pieces`
+- Stages: call
+- Arguments: 0 `out`: pointer (ArgInt), 1 `actor`: read-only pointer (ArgInt), 2 `input`: read-only pointer (ArgInt)
+- Returns: pointer
 
 ### `gameplay.terraformImpact`
 

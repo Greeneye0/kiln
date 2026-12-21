@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.45, stable
+- Version: 0.1.46, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -162,14 +162,15 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `items.wearItem` | Wear Item | both | jobWorker | service | call, before, after | `items.tool_wear_debit` | `items/WearItem` | - |
 | `items.wearDelta` | Wear Delta | both | jobWorker | service | call, observe, before, after | `items.tool_wear_debit` | `items/WearDelta` | - |
 | `items.enableDurability` | Enable Durability Setting | both | any | internal | call | `items.tool_wear_debit` | `items/EnableDurability` | - |
-| `items.recordFromStack` | Record From Stack | both | serverTick | internal | call | `items.storage` | `items/RecordFromStack` | - |
+| `items.recordFromStack` | Record From Stack | both | serverTick | internal | call, observe, after | `items.storage` | `items/RecordFromStack` | - |
 | `items.recordWrite` | Record Write | both | serverTick | internal | call | `items.storage` | `items/RecordWrite` | - |
 | `items.recordRead` | Record Read | both | serverTick | internal | call | `items.storage` | `items/RecordRead` | - |
-| `items.pideFromRecord` | PIDE From Record | both | serverTick | internal | call | `items.storage` | `items/PideFromRecord` | - |
+| `items.pideFromRecord` | PIDE From Record | both | serverTick | internal | call, observe, after | `items.storage` | `items/PideFromRecord` | - |
 | `items.createEntity` | World Create Entity Wrapper | both | serverTick | internal | call | `items.storage` | `items/CreateEntity` | - |
-| `characters.capture` | Character Save Capture | both | serverTick | internal | observe, after | `items.storage` | `characters/Capture` | - |
+| `characters.capture` | Character Save Capture | both | serverTick | internal | observe, before, after | `items.storage` | `characters/Capture` | - |
 | `characters.read` | Character Save Read | both | serverTick | internal | observe, after | `items.storage` | `characters/Read` | - |
 | `characters.joinApply` | Character Join Apply | both | serverTick | internal | observe, before, after | `items.storage` | `characters/JoinApply` | - |
+| `characters.decodeEntity` | Character Entity Decode | server | serverTick | internal | call | `characters.server` | `characters/DecodeEntity` | - |
 | `saves.capturesDone` | Save Captures Done | both | serverTick | internal | observe, after | `items.storage` | `saves/CapturesDone` | - |
 | `stations.baseAtPosition` | Base At Position | both | any | service | call | `-` | `stations/BaseAtPosition` | - |
 | `stations.autoTransferRecipe` | Station Auto Transfer Recipe | both | jobWorker | service | call | `-` | `stations/AutoTransferRecipe` | - |
@@ -230,6 +231,9 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `rules.quatRotate` | Quaternion Rotate Vector | both | any | advanced | call | `-` | `rules/QuatRotate` | - |
 | `rules.stepDelta` | Program Step Delta Nanoseconds | both | jobWorker | internal | call | `-` | `rules/StepDelta` | - |
 | `decisions.pickupInRange` | Walk-Over Pickup Helper | both | jobWorker | service | taps only | `events.pickup` | `events/PickupInRange` | entry |
+| `decisions.buildBlockLoop` | Block Placement Event Loop | both | jobWorker | service | taps only | `events.build.pieces` | `events/BuildBlockHead` | head |
+| `decisions.buildPropLoop` | Prop Placement Event Loop | both | jobWorker | service | taps only | `events.build.pieces` | `events/BuildPropHead` | head |
+| `decisions.buildCursorTransform` | Build Cursor Transform | both | jobWorker | service | call | `events.build.pieces` | `events/BuildCursorTransform` | - |
 | `gameplay.terraformImpact` | Terraform Impact Native | both | jobWorker | service | observe, before, after, cancel, override | `-` | `gameplay/TerraformImpact` | - |
 | `core.simStep` | Simulation Step | both | any | service | observe, before, after | `-` | `SimStep` | - |
 | `spawn.spawnWrapper` | Spawn Entity Wrapper | both | any | service | call, observe, before, after, cancel, override | `-` | `SpawnWrapper` | - |
@@ -2305,6 +2309,16 @@ Applies a joining player's character blob to a player slot (Result8* via sret rc
 - Parameters: resultOut: sretPtr (rcx), blob: opaquePtr (rdx), server: opaquePtr (r8), slot: u32 (r9d), setup: opaquePtr (stack0)
 - Returns: `opaquePtr`
 
+### `characters.decodeEntity`
+
+Decompresses a saved character's entity section (the bytes after its 14-byte S2BH header) into a bounded buffer; returns the decoded size, 0 when nothing was decoded.
+
+- Stable id: `0x0036028c`
+- Symbol: `characters/DecodeEntity` (server, serverTick, win64)
+- Stability: internal; capability: `characters.server`
+- Parameters: dst: opaquePtr (rcx), capacity: u64 (rdx), src: constOpaquePtr (r8), size: u64 (r9)
+- Returns: `u64`
+
 ### `saves.capturesDone`
 
 Finalizes a save batch after all character captures complete.
@@ -2925,6 +2939,44 @@ Walk-over pickup helper called by loot_pickup_in_range. Hooked at entry via chec
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `entry` | `events/PickupInRange` | modify | yes | `events.pickup` | resultOut:opaquePtr (rcx), ctx:opaquePtr (rdx), source:constOpaquePtr (r8), templateSlot:constOpaquePtr (r9), stackPtr:opaquePtr (rsp) | returnVal:opaquePtr (rax), trampolineRsp:opaquePtr (trampoline_rsp) |
+
+### `decisions.buildBlockLoop`
+
+Scope anchor for the event loop head of player_building_blueprints (blocks and blueprints): the program has collected its window's sequence events into a local array and looked at none of them (kiln.decisions, kind 32).
+
+- Stable id: `0x0036028d`
+- Symbol: `events/BuildBlockHead` (both, jobWorker, win64)
+- Stability: service; capability: `events.build.pieces`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `head` | `events/BuildBlockHead` | observe (mutates memory) | yes | `events.build.pieces` | frameBase:opaquePtr (rbp), material:constOpaquePtr (rsi), programCtx:opaquePtr (r15) | - |
+
+### `decisions.buildPropLoop`
+
+Scope anchor for the event loop head of player_building_place_prop: the program has collected its window's sequence events into a local array and looked at none of them (kiln.decisions, kind 32).
+
+- Stable id: `0x0036028e`
+- Symbol: `events/BuildPropHead` (both, jobWorker, win64)
+- Stability: service; capability: `events.build.pieces`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `head` | `events/BuildPropHead` | observe (mutates memory) | yes | `events.build.pieces` | frameBase:opaquePtr (rbp), programCtx:opaquePtr (r15) | - |
+
+### `decisions.buildCursorTransform`
+
+The placement programs' cursor transform selector: copies the 0x38-byte transform both programs place with (the PlayerInput's cursor input, or its second transform in two actor states) into out and returns out. A leaf that only reads its arguments.
+
+- Stable id: `0x0036028f`
+- Symbol: `events/BuildCursorTransform` (both, jobWorker, win64)
+- Stability: service; capability: `events.build.pieces`
+- Parameters: out: opaquePtr (rcx), actor: constOpaquePtr (rdx), input: constOpaquePtr (r8)
+- Returns: `opaquePtr`
 
 ### `gameplay.terraformImpact`
 

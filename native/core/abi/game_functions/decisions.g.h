@@ -157,7 +157,7 @@ struct tap_entry {
 namespace decisions::buildBlockLoop {
 
 inline constexpr const char* kId = "decisions.buildBlockLoop";
-inline constexpr uint32_t kStableId = 0x0036028bu;
+inline constexpr uint32_t kStableId = 0x0036028du;
 inline constexpr const char* kSymbol = "events/BuildBlockHead";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_BOTH;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_JOB_WORKER;
@@ -247,7 +247,7 @@ struct tap_head {
 namespace decisions::buildPropLoop {
 
 inline constexpr const char* kId = "decisions.buildPropLoop";
-inline constexpr uint32_t kStableId = 0x0036028cu;
+inline constexpr uint32_t kStableId = 0x0036028eu;
 inline constexpr const char* kSymbol = "events/BuildPropHead";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_BOTH;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_JOB_WORKER;
@@ -336,7 +336,7 @@ struct tap_head {
 namespace decisions::buildCursorTransform {
 
 inline constexpr const char* kId = "decisions.buildCursorTransform";
-inline constexpr uint32_t kStableId = 0x0036028du;
+inline constexpr uint32_t kStableId = 0x0036028fu;
 inline constexpr const char* kSymbol = "events/BuildCursorTransform";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_BOTH;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_JOB_WORKER;
