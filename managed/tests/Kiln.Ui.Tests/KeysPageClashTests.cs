@@ -336,7 +336,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         var s = size > 0 ? size : UiGameLook.Tokens.TypeOf((GameTextStyle)style).Size;
         if (s <= 0) s = 18;
         var ts = _textScale > 0 ? _textScale : 1f;  // kiln.ui measures with the player's text scale
-        *w = text.Len * s * 0.45f * ts * _scale;
+        *w = (_letters ? Str(text).EnumerateRunes().Sum(c => c.Value >= 0x2E80 ? 1f : 0.6f) : text.Len * 0.45f) * s * ts * _scale;
         *h = s * 1.2f * ts * _scale;
     }
 
@@ -421,6 +421,9 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         _clickButton = null;
         return WidgetsNative.Clicked;
     }
+
+    // text measured by its letters, about as wide as a bold serif's (a CJK one is a square), instead of by its bytes
+    private static bool _letters;
 
     // the side panel's button the player presses on the next frame (part of its id)
     private static string? _clickButton;
@@ -1964,8 +1967,8 @@ public sealed unsafe class KeysPageClashTests : IDisposable
             Assert.NotEmpty(heading);
             var under = heading.Max(t => t.Y) + 43 * UiKit.LineEm * textScale * s;  // the heading's last line's bottom
             Assert.Equal(5, ButtonPlaces.Count);  // Reset to default, Unbind keyboard, Add a second key, Reset <owner>, Show raw ID
-            // every label is cut with "…" where the panel is narrow (FitButton)
-            Assert.StartsWith("Add a second", ButtonPlaces[2].Label, StringComparison.Ordinal);
+            // a label the narrow panel does not fit is its short one, or cut with "…" (FitButton)
+            Assert.StartsWith("Add ", ButtonPlaces[2].Label, StringComparison.Ordinal);
             var top = float.MinValue;
             foreach (var (label, x, y, width, compact) in ButtonPlaces)
             {
@@ -2797,5 +2800,106 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         page.FilterForTests(conflictsOnly: false, changedOnly: true);
         Assert.Equal([a.Id], page.ShownForTests.SelectMany(g => g.Actions).Select(x => x.Id));
         page.FilterForTests(false, false);
+    }
+
+    // At a large Kiln size and text scale "Add a second key" and "Add a second button" were both cut to "Add a second…": a
+    // player could not tell the Keyboard column's button from the Controller column's. Where the whole label does not fit, the
+    // panel uses its short one, in every language.
+    [Theory]
+    [InlineData("en")]
+    [InlineData("de")]
+    [InlineData("es")]
+    [InlineData("fr")]
+    [InlineData("it")]
+    [InlineData("ja")]
+    [InlineData("ko")]
+    [InlineData("pl")]
+    [InlineData("pt-BR")]
+    [InlineData("ru")]
+    [InlineData("zh-CN")]
+    public void The_second_keys_buttons_can_be_told_apart_at_the_largest_sizes(string language)
+    {
+        KilnText.Directory = Path.Combine(RepoRoot(), "runtime", "locales");
+        KilnText.Configure(language);
+        var free = Register("short.a." + Guid.NewGuid().ToString("N"), "F9", "Dash", "Short Labels");
+        var full = Register("short.b." + Guid.NewGuid().ToString("N"), "F8", "Jump", "Short Labels");
+        Assert.True(KeyBindings.RebindSlot(free.Id, "controller", "Pad:Y"));
+        Assert.True(KeyBindings.RebindSlot(full.Id, "keyboard.extra", "F7"));
+        Assert.True(KeyBindings.RebindSlot(full.Id, "controller.extra", "Pad:X"));
+        var page = new PageKeys();
+        try
+        {
+            page.SearchForTests("Short Labels");
+            _recording = true;
+            _letters = true;
+            string Shown(string cell, string button, float scale, float textScale)
+            {
+                _focusSelectableId = "##kiln.keys." + cell;
+                DrawPageAt(page, 1920, 1080, scale, textScale, 0, navVisible: true);
+                Calls.Clear();
+                DrawPageAt(page, 1920, 1080, scale, textScale, 0, navVisible: true);
+                var at = Calls.Where(c => c.StartsWith("button ", StringComparison.Ordinal)).ToList()
+                    .FindIndex(c => c.EndsWith("kiln.keys." + button, StringComparison.Ordinal));
+                Assert.True(at >= 0, $"no {button} on {cell}");
+                return ButtonPlaces[at].Label.Split("##")[0];
+            }
+            Assert.NotEqual(Shown(free.Id + ".k", "addkey", 1.5f, 1.4f), Shown(free.Id + ".c", "addkey", 1.5f, 1.4f));
+            Assert.NotEqual(Shown(full.Id + ".k.1", "unbind", 1.5f, 1.4f), Shown(full.Id + ".c.1", "unbind", 1.5f, 1.4f));
+            foreach (var (key, cell, button) in new[]
+                     {
+                         ("add_key", free.Id + ".k", "addkey"), ("add_button", free.Id + ".c", "addkey"),
+                         ("remove_key", full.Id + ".k.1", "unbind"), ("remove_button", full.Id + ".c.1", "unbind"),
+                     })
+            {
+                var whole = KilnText.T("keyspage." + key);
+                var brief = KilnText.T("keyspage." + key + "_short");
+                Assert.True(brief.Length < whole.Length, $"{language}: '{brief}' is not shorter than '{whole}'");
+                Assert.Equal(whole, Shown(cell, button, 1f, 1f));  // the whole label where it fits
+                // else the short one (cut in its turn where that is too long too)
+                var shown = Shown(cell, button, 1.5f, 1.4f);
+                if (shown.EndsWith('…')) Assert.StartsWith(shown[..^1].TrimEnd(), brief, StringComparison.Ordinal);
+                else Assert.Contains(shown, new[] { whole, brief });
+                if (language == "en" && button == "addkey") Assert.Equal(brief, shown);
+            }
+        }
+        finally
+        {
+            _recording = false;
+            _letters = false;
+            _focusSelectableId = null;
+        }
+    }
+
+    // A side panel button whose label is short or cut says it whole in a tip while the pointer is on it or it has the focus,
+    // as a row whose name was cut does.
+    [Fact]
+    public void A_button_whose_label_does_not_fit_says_it_whole_in_a_tip()
+    {
+        var b = Register("tip." + Guid.NewGuid().ToString("N"), "J", "Open workshop orders", "Busy Hands Workshop");
+        Assert.True(KeyBindings.Rebind(b.Id, "Ctrl+J"));
+        var page = new PageKeys();
+        try
+        {
+            page.SearchForTests("Busy Hands Workshop");
+            _focusSelectableId = "##kiln.keys." + b.Id + ".k";
+            DrawPageAt(page, 1920, 1080, 1.5f, 1.4f, 0, navVisible: true);
+            _focusSelectableId = null;
+            string[] Tips(string? button, float scale, float textScale, bool nav)
+            {
+                _focusButton = button;
+                var (_, texts) = DrawPageAt(page, 1920, 1080, scale, textScale, 0, navVisible: nav);
+                return [.. texts.Where(t => t.Style == (uint)GameTextStyle.UiControl).Select(t => t.Text)];
+            }
+            Assert.Contains("Add a second key", Tips("kiln.keys.addkey", 1.5f, 1.4f, nav: true));
+            Assert.Contains(KilnText.T("keyspage.reset_owner", ("owner", "Busy Hands Workshop")), Tips("kiln.keys.resetowner", 1.5f, 1.4f, nav: true));
+            Assert.DoesNotContain("Add a second key", Tips(null, 1.5f, 1.4f, nav: true));
+            Assert.DoesNotContain("Add a second key", Tips("kiln.keys.addkey", 1.5f, 1.4f, nav: false));  // a clicked button keeps ImGui's focus: no tip stays up
+            Assert.DoesNotContain("Add a second key", Tips("kiln.keys.addkey", 1f, 1f, nav: true));  // whole on the button
+        }
+        finally
+        {
+            _focusSelectableId = null;
+            _focusButton = null;
+        }
     }
 }

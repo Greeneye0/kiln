@@ -219,7 +219,8 @@ and a **Controller** column. The columns have a fixed layout: nothing to drag or
   entire group after confirming. Saving changes in older Kiln versions can discard the extra shortcuts.
 - **A second key** (since 1.0): an action can have one more key in each column, so that two keys do the same thing
   (Esc and a mouse side button, say). Select a cell and choose **Add a second key** (Keyboard) or **Add a second
-  button** (Controller) in the side panel: a new cell appears under it and waits for your press. A key the action
+  button** (Controller) in the side panel: a new cell appears under it and waits for your press. (At a large Kiln size
+  the buttons read **Add key** and **Add button**, and a tip has the whole label.) A key the action
   already has is refused, and Kiln keeps waiting. To take a second key away, select its cell and choose **Remove this
   key** or **Remove this button**; resetting the mod's group takes it away too. Click modifiers, the chat log, the
   menu's own key and EMF mods' keys have none. A shortcut that works only inside a mod's windows takes a second

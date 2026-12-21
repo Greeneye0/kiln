@@ -1627,15 +1627,17 @@ internal sealed class PageKeys : IKilnPage
         return compact with { AskLines = lines, AskHeight = lines * askLine };
     }
 
-    // A button's label (its "##id" kept) cut with "…" to the panel's room, and its width in UI units: 0 (the label's own) when
-    // it fits, else the room.
-    private static (string Label, float Width) FitButton(SystemDraw d, string label, float room)
+    // A button's label (its "##id" kept) in the panel's room, and its width in UI units: 0 (the label's own) when it fits,
+    // else the room. One that does not fit is its short label, where it has one ("Add a second key" and "Add a second
+    // button" would both be cut to "Add a second…"), cut with "…" where that does not fit either; Whole is false then, and a
+    // tip says the label whole (DrawButtons).
+    private static (string Label, float Width, bool Whole) FitButton(SystemDraw d, string label, string? brief, float room)
     {
         var at = label.IndexOf("##", StringComparison.Ordinal);
         var (shown, id) = at < 0 ? (label, "") : (label[..at], label[at..]);
         var text = room - d.U(2 * UiKit.ButtonPadUnits);
-        if (d.Measure(shown, GameTextStyle.UiButton).W <= text) return (label, 0);
-        return (d.Fit(shown, GameTextStyle.UiButton, 0, text) + id, room / d.U(1));
+        if (d.Measure(shown, GameTextStyle.UiButton).W <= text) return (label, 0, true);
+        return (d.Fit(brief ?? shown, GameTextStyle.UiButton, 0, text) + id, room / d.U(1), false);
     }
 
     // One action of a clash, with its key on the clashing column (key).
@@ -1768,10 +1770,16 @@ internal sealed class PageKeys : IKilnPage
             // the next control: the safe answer, or the first button when a controller's Right came from a row
             if (focus || toButtons) ui.FocusKeyboardHere();
             toButtons = false;
-            var (fitted, width) = FitButton(d, label, room);
+            var (fitted, width, whole) = FitButton(d, label, BriefLabel(b, a, listening), room);
             var pressed = ui.ActionButton(fitted, kind, new UiWidgetOptions { DefaultFocus = focus, Compact = foot.Compact, Width = width });
             _onButtons |= ui.LastWidget.Focused;
             var (top, bottom) = (y, y + step - foot.Gap);  // the button's own height: its step less the gap under it
+            // a label that is short or cut shows whole over its button, as a row's cut name does over the row
+            if (!whole && (ui.LastWidget.Hovered || (ui.LastWidget.Focused && d.Ctx.NavVisible)))
+            {
+                var said = label[..label.IndexOf("##", StringComparison.Ordinal)];
+                d.Tip(x0, (top + bottom - d.Measure(said, GameTextStyle.UiControl, 21).H) / 2, said, r.Right - d.U(12));
+            }
             y += step;
             if (!pressed) continue;
             // the press that was captured reaches ImGui too (Enter, Space, a controller's A): it never answers its own question
@@ -1800,6 +1808,17 @@ internal sealed class PageKeys : IKilnPage
         _pendingFocus = CellKey(a.Id, _column, _index);
         _restoreCell = false;
     }
+
+    // The short label of the second key's buttons, for a panel their whole one does not fit (a large Kiln size and text
+    // scale); null for the other buttons, which are cut.
+    private string? BriefLabel(KeysButton b, KeyAction? a, KeyAction? listening) => b switch
+    {
+        KeysButton.AddKey => KilnText.T(_column == KeyDevice.Controller ? "keyspage.add_button_short" : "keyspage.add_key_short"),
+        KeysButton.Unbind when (listening ?? a) is { OneKey: false } one && (listening is null ? _column : Capture.Device) is var device &&
+                               one.Slot(device, listening is null ? _index : Capture.Index) is { Second: true } =>
+            KilnText.T(device == KeyDevice.Controller ? "keyspage.remove_button_short" : "keyspage.remove_key_short"),
+        _ => null,
+    };
 
     // One side-panel button: its label (with its ImGui id), look, deed and whether it takes the focus. Keep and Confirm answer
     // the question the panel shows (asked), not one asked since.
