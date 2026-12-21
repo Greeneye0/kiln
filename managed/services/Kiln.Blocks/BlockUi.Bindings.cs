@@ -40,7 +40,8 @@ public static partial class BlockUi
         /// tree with a repeated key, a missing parent or a loop, or rows with a repeated key, are refused whole (the last
         /// publication stays); a newer publication before the commit makes this one Superseded. A mod that already unloaded
         /// publishes nothing: <c>Unloaded</c> (a late call: from a thread, a timer or an await; from a thread or a timer too,
-        /// and where there is no overlay, since 1.0).</summary>
+        /// and where there is no overlay, since 1.0). Code Kiln runs for a mod as it unloads still meets the overlay and snapshot
+        /// checks it made before 1.0, then publishes nothing: <c>Unloaded</c>.</summary>
         /// <exception cref="ArgumentException">The snapshot does not fit the schema (shape, a missing field, a field's type).</exception>
         /// <exception cref="InvalidOperationException">Called outside a mod's code.</exception>
         /// <exception cref="KilnUnavailableException"><c>ui.blocks.bindings</c> is off.</exception>
@@ -49,8 +50,10 @@ public static partial class BlockUi
         public static Task<UiDataPublishResult> Publish(string id, UiDataSnapshot snapshot)
         {
             // a late call (code of the mod after it unloaded: its thread, a timer, an await) publishes nothing, before the
-            // overlay check; a call from no mod's code still meets the overlay check first, as in 33.23
-            if (!ModContext.TryCaller("BlockUi.Bindings.Publish", out var caller)) return Task.FromResult(new UiDataPublishResult(false, Unloaded(caller), 0));
+            // overlay check; a call from no mod's code still meets the overlay check first, as in 33.23. The unloading
+            // instance's own call (Kiln running its code as it unloads) meets 33.23's overlay and snapshot checks, then
+            // publishes nothing: UiDataRegistry.Publish answers Unloaded for it, logged once
+            if (!ModContext.TryCallerOrRetired("BlockUi.Bindings.Publish", out var caller)) return Task.FromResult(new UiDataPublishResult(false, Unloaded(caller), 0));
             if (!UiRuntime.Active) throw new KilnUnavailableException(Capability, "no overlay here: mods' data is shown only on a player's game");
             return UiDataRegistry.Publish(ModId(caller), id, snapshot, caller);
         }

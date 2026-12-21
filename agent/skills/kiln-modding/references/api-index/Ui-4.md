@@ -214,6 +214,9 @@ enum: Left, Right, Middle
 ## UiSelectableFlags — Flags of the sized `UiDraw.Selectable`.
 enum: None, SpanAllColumns, AllowDoubleClick, Disabled, AllowOverlap, Highlight
 
+## UiSortDirection `upcoming` — Which way a sortable table's column sorts (`UiDraw.TableSort`).
+enum: Ascending, Descending
+
 ## UiStatus — Diagnostics of the overlay (`Ui.Status`).
 - `UiStatus()`
 - `UiStatus(bool Hooked, bool Device, bool Swapchain, bool Window, uint Width, uint Height, uint Format, long Presents, long FramesDrawn, double FrameMs, float Scale, string Error)`
@@ -242,10 +245,19 @@ enum: WindowPadding, FramePadding, ItemSpacing, ItemInnerSpacing, FrameRounding,
 - `Name { get; init; } -> string` — The header text; ImGui's "##" id rule applies (the text after "##" is not shown).
 - `NoResize { get; init; } -> bool` — The player cannot drag this column's edge.
 - `Sizing { get; init; } -> UiColumnSizing` — How the column takes its width: `UiColumnSizing.Stretch` (the default) or `UiColumnSizing.Fixed`.
+- `Sortable { get; init; } -> bool` `upcoming` — False: the player cannot sort by this column (an actions column, say) - its header carries no sort arrow and...
 - `Width { get; init; } -> float` — Fixed: the width in UI units (pixels at UI scale 1, times `UiDraw.Scale`), 0 = fits its header and cells.
 
 ## UiTableOptions `0.2.60` — How `UiDraw.BeginTableWith` draws a table.
 - `HeaderRow { get; init; } -> bool` — Kiln draws the header row from the columns' names (the default).
+- `Sortable { get; init; } -> bool` `upcoming` — Sortable headers: the player clicks one to sort the table by it and clicks it again to reverse the direction (Dear...
+
+## UiTableSort `upcoming` — A sortable table's current sort (`UiDraw.TableSort`).
+- `UiTableSort()`
+- `UiTableSort(int Column, UiSortDirection Direction, bool Changed)`
+- `Changed { get; init; } -> bool` — True on every read in the frame the table first answers this sort - the player clicked a header, or this is the...
+- `Column { get; init; } -> int` — The sorted column's index, in the `UiTableColumn` order the table was begun with.
+- `Direction { get; init; } -> UiSortDirection` — Which way the column sorts.
 
 ## UiText — A text in several languages: Kiln shows the one for the game's text language (exact key like "pt-br", then the primary language "pt", then "en", then "*").
 - `UiText(IReadOnlyDictionary<string, string> texts)` — A text per language: the keys are language keys ("en", "pt-br") or `*` for any language.

@@ -29,9 +29,11 @@ internal static class OwnedEntityRuntime
             !(definition.HalfWidth is >= 0.05 and <= 8) || !(definition.HalfDepth is >= 0.05 and <= 8) ||
             !(definition.Height is >= 0.05 and <= 16))
             throw new ArgumentException("the owned body needs the mod's own definition ID, a template, a payload version and valid bounds", nameof(definition));
-        var entry = new Definition(definition, mod, scope, ++_nextDefinition);
-        if (!Definitions.TryAdd(definition.Id, entry))
+        if (Definitions.ContainsKey(definition.Id))
             throw new ArgumentException($"owned body '{definition.Id}' is already registered", nameof(definition));
+        if (ModContext.LateCall("OwnedEntityRecords.DefineBody", mod)) return;  // the retired instance, after the checks (R6, rule (b))
+        var entry = new Definition(definition, mod, scope, ++_nextDefinition);
+        Definitions.Add(definition.Id, entry);
         void Forget()
         {
             if (Definitions.GetValueOrDefault(definition.Id) == entry)

@@ -240,7 +240,8 @@ public static partial class MapActions
     /// world. Read it back with <see cref="FindHandler"/>.</summary>
     /// <exception cref="ArgumentException">A bad id, or the mod already declared it.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or a late call of a mod's unloaded instance
-    /// (its thread, a timer, an await that resumed after the unload; logged once), which declares nothing. A late call of a
+    /// (its thread, a timer, an await that resumed after the unload; logged once), which declares nothing, as does code Kiln
+    /// runs for a mod as it unloads ("the mod is unloading"). A late call of a
     /// boot author's code after its OnBoot returned does not throw: it declares nothing and returns a handle whose
     /// <see cref="IDisposable.Dispose"/> does nothing (logged once).</exception>
     /// <seealso cref="FindHandler"/>
@@ -334,7 +335,8 @@ public static partial class MapActions
     /// failed.</summary>
     /// <exception cref="ArgumentException">A bad id, or an argument longer than <see cref="MaxArgumentBytes"/>.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or a late call of a mod's unloaded instance
-    /// (its thread, a timer, an await that resumed after the unload; logged once), which sends nothing. A late call of a boot
+    /// (its thread, a timer, an await that resumed after the unload; logged once), which sends nothing, as does code Kiln runs
+    /// for a mod as it unloads ("the mod is unloading"). A late call of a boot
     /// author's code after its OnBoot returned does not throw: it sends nothing and answers failed (logged once).</exception>
     [ClientOnly, AnyThread]
     public static Task<MapActionResult> Run(string id, MapClick click, string? argument = null)

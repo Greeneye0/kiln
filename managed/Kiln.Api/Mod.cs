@@ -357,6 +357,19 @@ public sealed class ModContext
             return LiveByInfo.TryGetValue(info, out var weak) && weak.TryGetTarget(out var mod) && mod.Alive ? mod : null;
     }
 
+    /// <summary>Another instance of <paramref name="mod"/> (the same id and side) runs: a reload of it. What the retired
+    /// instance still saves then gives way to what that one saves (Kiln.Saves). A boot author's context whose OnBoot returned
+    /// runs nothing and does not count. Any thread.</summary>
+    internal static bool Replaced(ModContext mod)
+    {
+        lock (LiveGate)
+            foreach (var (info, weak) in LiveByInfo)
+                if (info.Side == mod.Info.Side && string.Equals(info.Id, mod.Info.Id, StringComparison.Ordinal) &&
+                    weak.TryGetTarget(out var other) && !other.Gone && !ReferenceEquals(other, mod))
+                    return true;
+        return false;
+    }
+
     /// <summary>Native owner id: everything this mod registers in the core is revoked with it.</summary>
     internal ulong Owner { get; init; }
 

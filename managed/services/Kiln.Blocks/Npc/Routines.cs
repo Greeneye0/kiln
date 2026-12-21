@@ -46,12 +46,15 @@ public static unsafe partial class Routines
         ArgumentNullException.ThrowIfNull(npc);
         ArgumentNullException.ThrowIfNull(plan);
         var t = Table("Routines.Assign");
-        // a late call of a mod that already unloaded: Revoked, as Gate answers it, before the plan's checks (its plans went with it)
-        if (Mod("Routines.Assign") is not { } mod) return Gone(npc.NpcId);
+        // a late call of a mod that already unloaded: Revoked, as Gate answers it, before the plan's checks (its plans went with
+        // it). The unloading instance's own call (Kiln running its code as it unloads) gets 0.2.0-dev.33.23's plan checks first,
+        // then Revoked with nothing sent or saved, before 1.0's travel rows (33.23 sent the assignment there)
+        if (Mod("Routines.Assign", retiredPasses: true) is not { } mod) return Gone(npc.NpcId);
         if (!string.Equals(plan.Mod, mod.Info.Id, StringComparison.Ordinal))
             throw new ArgumentException($"the routine {plan} is a plan of mod {plan.Mod}: a mod assigns the plans it defined itself", nameof(plan));
         var def = RoutineRegistry.Find(plan)
                   ?? throw new ArgumentException($"the routine {plan} is not defined now (was its mod reloaded? Define it again and use the new handle)", nameof(plan));
+        if (ModContext.LateCall("Routines.Assign", mod)) return Gone(npc.NpcId);
         RequireTravel(t, def.Plan);
         if (Gate(t, mod, npc.NpcId) is { } wait) return wait;
         var wire = Encoding.UTF8.GetBytes(def.Plan.Wire);
@@ -193,10 +196,11 @@ public static unsafe partial class Routines
     private static Task<RoutineResult> Gone(uint npcId) => System.Threading.Tasks.Task.FromResult(new RoutineResult(false, "Revoked", npcId, 0));
 
     // The calling mod; null for a late call (ModContext.LateCall: code of a mod that unloaded, logged once), which the
-    // caller answers Revoked with nothing changed.
-    private static ModContext? Mod(string api)
+    // caller answers Revoked with nothing changed. With retiredPasses, the unloading instance's own call (the instance, no
+    // longer alive, on the thread) is answered too, for the member's 0.2.0-dev.33.23 checks; the member then answers Revoked.
+    private static ModContext? Mod(string api, bool retiredPasses = false)
     {
-        if (!ModContext.TryCaller(api, out var mod)) return null;
+        if (!(retiredPasses ? ModContext.TryCallerOrRetired(api, out var mod) : ModContext.TryCaller(api, out mod))) return null;
         if (mod is null) throw new InvalidOperationException($"{api} must be called from mod code");
         RoutineRuntime.Start();
         return mod;

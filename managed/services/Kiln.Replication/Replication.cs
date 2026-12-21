@@ -43,6 +43,7 @@ public static partial class Replication
         if (!TryCaller("Replication.Stats", out var mod)) return [];
         Services.RequireTickThread("Replication.Stats");
         RequireObserve();
+        if (ModContext.LateCall("Replication.Stats", mod)) return [];
         return StatsFor(OwnerOf(mod), mod);
     }
 
@@ -65,6 +66,7 @@ public static partial class Replication
         ReplicationCaps.Rows.Ensure();
         if ((ReplNative.Capabilities() & ReplNative.CapClient) == 0 || !Capabilities.Is(ReplicationCaps.Client))
             throw ReplicationCaps.Off(ReplicationCaps.Client, "the receive side runs on a game client");
+        if (ModContext.LateCall("Replication.ReceivedStats", mod)) return [];
         var owner = OwnerOf(mod);
         lock (Gate)
         {
@@ -230,10 +232,16 @@ public static partial class Replication
 
     /// <summary>The calling mod (null outside a mod; <see cref="OwnerOf"/> gives its native owner, Kiln.Replication's own
     /// for code that runs outside a mod), unless the call is late: code of a mod that already unloaded (its own thread, a timer, or an await that resumes
-    /// after the unload). Then false, logged once per mod and <paramref name="api"/>, and the member answers its "did nothing"
-    /// value. Before 1.0 such a call with no mod on the thread ran as Kiln.Replication's own owner, and one with the gone
-    /// instance on the thread handed that mod's revoked owner to kiln.repl.</summary>
-    internal static bool TryCaller(string api, out ModContext? mod) => ModContext.TryCaller(api, out mod);
+    /// after the unload; a boot-time author's code after its OnBoot). Then false, logged once per mod and <paramref name="api"/>,
+    /// and the member answers its "did nothing" value. Before 1.0 such a call with no mod on the thread ran as
+    /// Kiln.Replication's own owner, and one with the gone instance on the thread handed that mod's revoked owner to kiln.repl.
+    /// The retired instance's own call (Kiln running the mod's code as it unloads: the instance, no longer alive, on the thread)
+    /// passes (<see cref="ModContext.TryCallerOrRetired(string, out ModContext?, LateCallKind)"/>): the member goes through
+    /// its 33.23 checks (the tick thread, its arguments, the capability), which throw for it as they did, and stops where it
+    /// would act, where <c>if (ModContext.LateCall(api, mod)) return nothing;</c> answers its late value, logged once (33.23
+    /// acted there, or answered kiln.repl's refusal of the revoked owner, which a Retiring handler, run before the owner is
+    /// revoked, never reached; DECISIONS "Late calls R6", rule (b)).</summary>
+    internal static bool TryCaller(string api, out ModContext? mod) => ModContext.TryCallerOrRetired(api, out mod);
 
     /// <summary>The native owner of <paramref name="mod"/> as <see cref="TryCaller"/> read it, or Kiln.Replication's own for
     /// code that runs outside a mod.</summary>

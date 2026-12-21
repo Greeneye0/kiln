@@ -41,13 +41,15 @@ public static unsafe partial class Queries
     [ServerOnly, TickThreadOnly, RequiresCapability("queries.path")]
     public static QueryCancelResult CancelPath(ulong request)
     {
-        // a late call (code of the mod after it unloaded: its thread, a timer, an await) cancels nothing, before the tick check
-        if (!ModContext.TryCaller("Queries.CancelPath", out _)) return new QueryCancelResult(false, "OwnerRetired", request);
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) cancels nothing, before the tick check.
+        // The unloading instance's own call (a Retiring handler) is checked as 0.2.0-dev.33.23 checked it, then cancels nothing
+        if (!ModContext.TryCallerOrRetired("Queries.CancelPath", out var mod)) return new QueryCancelResult(false, "OwnerRetired", request);
         Services.RequireTickThread("Queries.CancelPath");
         if (request == 0) throw new ArgumentException("Queries.CancelPath: request 0", nameof(request));
         QueriesCaps.Rows.Ensure();
         var t = QueriesNative.T;
         if (t == null) throw ServiceCaps.Unavailable(QueriesCaps.Path);
+        if (ModContext.LateCall("Queries.CancelPath", mod)) return new QueryCancelResult(false, "OwnerRetired", request);
         if (!PathPump.TryOwnerOfCaller("Queries.CancelPath", out var owner)) return new QueryCancelResult(false, "OwnerRetired", request);  // it went meanwhile
         return PathPump.Cancel(t, owner, request);
     }
@@ -60,11 +62,13 @@ public static unsafe partial class Queries
     [ServerOnly, TickThreadOnly, RequiresCapability("queries.reachability")]
     public static Task<QueryReachabilityResult> CanReach(QueryPathRequest request, CancellationToken cancellationToken = default)
     {
-        // a late call (code of the mod after it unloaded: its thread, a timer, an await) asks nothing, before the tick check
-        if (!ModContext.TryCaller("Queries.CanReach", out _)) return Task.FromResult(LateReach);
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) asks nothing, before the tick check.
+        // The unloading instance's own call is checked as 0.2.0-dev.33.23 checked it, then asks nothing
+        if (!ModContext.TryCallerOrRetired("Queries.CanReach", out var mod)) return Task.FromResult(LateReach);
         Services.RequireTickThread("Queries.CanReach");
         RequirePath(request, "Queries.CanReach");
         QueriesCaps.Require(QueriesCaps.Reachability);
+        if (ModContext.LateCall("Queries.CanReach", mod)) return Task.FromResult(LateReach);
         if (!PathPump.TryOwnerOfCaller("Queries.CanReach", out var owner)) return Task.FromResult(LateReach);  // it went meanwhile
         var key = PathPump.ReachKey(owner, request);
         // Each cancellable call owns its cancellation; sharing its search would cancel an unrelated caller too.
@@ -102,13 +106,15 @@ public static unsafe partial class Queries
     private static QueryPathTicket Submit(QueryPathRequest request, string capability, string api)
     {
         // a late call (code of the mod after it unloaded: its thread, a timer, an await) asks nothing: the refusal a request
-        // of a retired mod ends with, before the tick check, so it never throws there
-        if (!ModContext.TryCaller(api, out _)) return Refused(QueryPathStatus.OwnerRetired, "OwnerRetired");
+        // of a retired mod ends with, before the tick check, so it never throws there. The unloading instance's own call is
+        // checked as 0.2.0-dev.33.23 checked it, then asks nothing
+        if (!ModContext.TryCallerOrRetired(api, out var mod)) return Refused(QueryPathStatus.OwnerRetired, "OwnerRetired");
         Services.RequireTickThread(api);
         RequirePath(request, api);
         QueriesCaps.Require(capability);
         if (!Capabilities.Is(QueriesCaps.Path)) throw ServiceCaps.Unavailable(capability);
         var t = QueriesNative.T;
+        if (ModContext.LateCall(api, mod)) return Refused(QueryPathStatus.OwnerRetired, "OwnerRetired");
         if (!PathPump.TryOwnerOfCaller(api, out var owner)) return Refused(QueryPathStatus.OwnerRetired, "OwnerRetired");  // it went meanwhile
         var native = new QueriesNative.PathRequest
         {

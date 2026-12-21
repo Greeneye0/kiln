@@ -65,6 +65,72 @@ public sealed class CreaturesLateCallTests
         next.Retire();
     }
 
+    // The retired instance's own call (Kiln running the mod's code as it unloads, the instance on the thread; review3 For R6
+    // C3, C17): 0.2.0-dev.33.23 made these members' checks (a condition or action name another mod holds; a variant's id,
+    // base and owner; a spawn rule's variant and chance) and then bound or added under the mod, whose owner is revoked after
+    // its Retiring handlers. 1.0 makes the same checks, each throwing as there (none has a tick check: on a worker too), and
+    // then binds and adds nothing (DECISIONS "Late calls R6", rule (b)).
+    [Fact]
+    public void The_retired_instances_names_variants_and_spawn_rules_get_33_23s_checks_and_throws_and_then_add_nothing()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Spawned.AddTemplate("Enemy_Test_Base", TemplateKind.Creature, "Base");
+        kiln.Step(2);
+        var holder = TestMod("retired-holder");
+        IDisposable? held = null;
+        As(holder, () =>
+        {
+            Arsenals.Condition("retired-rules:held", _ => true);
+            Arsenals.Action("retired-rules:held", _ => { });
+            held = CreatureVariants.Register(new CreatureVariant { Id = "retired-rules:held", Base = "Enemy_Test_Base" });
+        });
+        var old = TestMod("retired-rules");
+        Func<string>[] calls =
+        [
+            () => { Arsenals.Condition("retired-rules:held", _ => true); return "done"; },
+            () => { Arsenals.Condition("retired-rules:free", _ => true); return "done"; },
+            () => { Arsenals.Action("retired-rules:held", _ => { }); return "done"; },
+            () => { Arsenals.Action("retired-rules:free", _ => { }); return "done"; },
+            () => { _ = CreatureVariants.Register(new CreatureVariant { Id = "", Base = "Enemy_Test_Base" }); return "done"; },
+            () => { _ = CreatureVariants.Register(new CreatureVariant { Id = "retired-rules:held", Base = "Enemy_Test_Base" }); return "done"; },
+            () => { _ = CreatureVariants.Register(new CreatureVariant { Id = "retired-rules:alpha", Base = "Enemy_No_Such" }); return "done"; },
+            () => { _ = CreatureVariants.Register(new CreatureVariant { Id = "retired-rules:alpha", Base = "Enemy_Test_Base" }); return "done"; },
+            () => { _ = CreatureVariants.AddSpawnRule(new CreatureSpawnRule("Enemy_Test_Base", "retired-rules:none")); return "done"; },
+            () => { _ = CreatureVariants.AddSpawnRule(new CreatureSpawnRule("Enemy_Test_Base", "retired-rules:held", Chance: 2)); return "done"; },
+            () => { _ = CreatureVariants.AddSpawnRule(new CreatureSpawnRule("Enemy_Test_Base", "retired-rules:held")); return "done"; },
+        ];
+        var rules = (System.Collections.IList)typeof(CreatureVariants)
+            .GetField("Rules", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        var before = rules.Count;
+        old.Retire();
+        var onTick = kiln.Run(() => calls.Select(c => RetiredInstance.Try(() => RetiredInstance.Under(old, c))).ToList());
+        var onWorker = calls.Select(c => RetiredInstance.Try(() => RetiredInstance.OnWorker(old, c))).ToList();
+        string[] expected =
+        [
+            "InvalidOperationException: condition 'retired-rules:held' is already registered by retired-holder", "done",
+            "InvalidOperationException: action 'retired-rules:held' is already registered by retired-holder", "done",
+            "ArgumentException: a variant needs an id",
+            "ArgumentException: variant id 'retired-rules:held' belongs to retired-holder",
+            "ArgumentException: variant retired-rules:alpha: unknown base template 'Enemy_No_Such'", "done",
+            "ArgumentException: spawn rule: unknown variant 'retired-rules:none'",
+            "ArgumentException: spawn rule: chance must be 0..1", "done",
+        ];
+        Assert.Equal(expected, onTick);
+        Assert.Equal(expected, onWorker);
+        Assert.Null(CreatureVariants.EntryOf("retired-rules:alpha"));
+        Assert.Equal(before, rules.Count);
+        // the next load of the same mod takes the free names: the retired instance bound none of them
+        var next = TestMod("retired-rules");
+        As(next, () =>
+        {
+            Arsenals.Condition("retired-rules:free", _ => false);
+            Arsenals.Action("retired-rules:free", _ => { });
+        });
+        next.Retire();
+        held!.Dispose();
+        holder.Retire();
+    }
+
     // A late Creatures.ApplyJson (a late Content.Apply never gets here: Content refuses it before any section runs). Its late
     // key matched no caller, so the variants went under the named owner "mod:<id>", which nothing removes; a late revert took
     // that owner's layers. Each logs its own member once.

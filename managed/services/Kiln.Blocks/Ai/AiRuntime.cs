@@ -314,13 +314,20 @@ internal static class AiRuntime
         }
     }
 
-    internal static void RegisterFilter(string name, Func<NpcView, EntityId, bool> filter)
+    // calling: the assembly of the code that called Blocks.SenseFilter (null: Kiln's own call through no entry).
+    internal static void RegisterFilter(string name, Func<NpcView, EntityId, bool> filter, System.Reflection.Assembly? calling = null)
     {
-        if (!ModContext.TryCaller("Blocks.SenseFilter", out var context)) return;
-        var mod = context?.Info.Id ?? BlocksBridge.CallerModId ?? "kiln";
-        Watch(mod, context);
+        // Whose filter it is: the mod whose callback runs on this thread; with no mod on it (a live mod's own thread, a timer,
+        // an await), the mod whose code the filter is, else the mod of the calling code (1.0, decision 3). Never Kiln's
+        // ("kiln") for a live mod's filter: filed so, the mod's unload took Kiln's own filters with it, and its own stayed. A
+        // late call (code of a mod that already unloaded; a boot author's after OnBoot) registers nothing, before any check.
+        if (!ModContext.TryCallerOrRetired("Blocks.SenseFilter", calling, out var context, filter)) return;
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(filter);
+        // the unloading instance's own call (Kiln running its code as it unloads): 0.2.0-dev.33.23's argument checks, then nothing
+        if (ModContext.LateCall("Blocks.SenseFilter", context)) return;
+        var mod = context?.Info.Id ?? "kiln";
+        Watch(mod, context);
         var key = context == null || name.Contains(':') ? name : $"{mod}:{name}";
         lock (Gate)
         {

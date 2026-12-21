@@ -6,8 +6,9 @@ namespace UiSample;
 /// <summary>
 /// Kiln.Ui in three parts:
 ///  - a HUD line (top right): overlay frames per second and the client state;
-///  - a window (F8, remappable in the Kiln menu's Keys tab) with a checkbox, a slider, a text field, a button and,
-///    optionally, the game's own status icons, listed by the paths UiGameLook.ArtPaths discovers (experimental);
+///  - a window (F8, remappable in the Kiln menu's Keys tab) with a checkbox, a slider, a text field, a button, a
+///    sortable table and, optionally, the game's own status icons, listed by the paths UiGameLook.ArtPaths discovers
+///    (experimental);
 ///  - a toast when the window's button is pressed.
 /// </summary>
 public sealed class UiSampleMod : Mod
@@ -22,6 +23,12 @@ public sealed class UiSampleMod : Mod
     private float _size = 1.0f;
     private string _name = "Kiln";
     private int _clicks;
+    private bool _showTable;
+    private (string Name, int Count)[] _tableRows =
+    [
+        ("Slider", 3), ("Text field", 64), ("Button", 1), ("Toast", 2), ("HUD line", 1), ("Table", 1),
+    ];
+    private bool _tableSorted;
 
     public override void OnLoad()
     {
@@ -95,6 +102,37 @@ public sealed class UiSampleMod : Mod
                 else ui.Space(16, 16);  // still loading or missing: keep the row's place
                 ui.SameLine();
                 ui.Text(path);
+            }
+        }
+        ui.Separator();
+        ui.Checkbox("Show a sortable table", ref _showTable);
+        if (_showTable)
+        {
+            // UiTableOptions.Sortable gives the headers Dear ImGui's sort arrows: the player clicks one to sort the
+            // table by it and clicks it again to reverse the direction. The rows are the mod's to sort: TableSort
+            // answers the current sort (from the first frame: the player's last one, else the first column, ascending),
+            // and the rows are ordered by it when it changed, or when they are new: after a hot reload the table still
+            // has its sort, unchanged. Sorting uses Dear ImGui's header row, so every header is left.
+            if (ui.BeginTableWith("sample", new UiTableOptions { Sortable = true },
+                    new UiTableColumn("Widget"), new UiTableColumn("Count", 56, UiColumnSizing.Fixed)))
+            {
+                if (ui.TableSort() is { } s && (s.Changed || !_tableSorted))
+                {
+                    var rows = s.Column == 0
+                        ? _tableRows.OrderBy(r => r.Name, StringComparer.Ordinal)
+                        : _tableRows.OrderBy(r => r.Count);
+                    _tableRows = (s.Direction == UiSortDirection.Descending ? rows.Reverse() : rows).ToArray();
+                    _tableSorted = true;
+                }
+                foreach (var (name, count) in _tableRows)
+                {
+                    ui.NextRow();
+                    ui.NextColumn();
+                    ui.Text(name);
+                    ui.NextColumn();
+                    ui.Text(count.ToString());
+                }
+                ui.EndTable();
             }
         }
     }

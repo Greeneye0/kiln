@@ -412,7 +412,7 @@ enum: Set, Removed, Moved, Gone
 - `Result { get; } -> PaidChangeResult` — What became of it.
 
 ## PaidChangeRefusal `0.2.54` — Why a paid change was refused.
-enum: None, Cost, RequestConflict, NotKept
+enum: None, Cost, RequestConflict, NotKept, ModUnloaded `upcoming`
 
 ## PaidChangeResult `0.2.54` — A paid change's outcome.
 - `Cost { get; } -> CostReceipt?` — The cost's receipt (null while `PaidChangeState.Pending`, or when no receipt is known).

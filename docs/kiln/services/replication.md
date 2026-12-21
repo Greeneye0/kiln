@@ -213,7 +213,8 @@ entities with that component that a peer with the extension was sent; a value th
 so a value can never land on a reused id. A client reads it with `TryGet` (any thread) and `Changed` (main thread); a
 hosted world's own client reads the server's values directly. A mod's providers and `Changed` handlers go when that mod
 unloads, on any mod's (or Kiln's) extension, and a late call (code of a mod that already unloaded) adds none (since
-1.0). A vanilla client, and a Kiln client without the extension, never get a frame. Since 0.2.0-dev.32.28, when Kiln's
+1.0). The unloading instance's own `Extension` call keeps the name checks and throws it had before 1.0, then registers
+nothing. A vanilla client, and a Kiln client without the extension, never get a frame. Since 0.2.0-dev.32.28, when Kiln's
 buffer for a machine was full and dropped records (a `Gap`: it drops whole records, so it cannot say which ids went and
 came back inside them), the server stops trusting that peer's generations: it sends every value of that peer again with
 `createTick` 0 (a CLEAR for one the client may still hold that is gone now), which the client applies to the generation
@@ -297,7 +298,8 @@ Players without Kiln (and Kiln players without a mod's content) must never be se
   thread) reads back the calling mod's selectors still in force, in call order (the instances given;
   `PeerSelector.Description` names each). Empty when it has none. Another mod's and Kiln's own rule are not in it; a
   disposed handle and the mod's unload take its selector out. A late call of a mod that already unloaded (an await that
-  resumes after the unload) remaps nothing.
+  resumes after the unload) remaps nothing. The unloading instance's own call of `RemapItems`, `Filter`, `OnMessage`,
+  `Watch`, `WatchReceived`, `Stats` or `ReceivedStats` keeps the checks and throws it had before 1.0, then does nothing.
 - **Not covered yet:** item ids in the game's other messages (a character's save slice, factories, traders, knowledge),
   and items other loaders add (they count as the game's). A vanilla player who picks up a remapped item gets the real item
   on the server: their own inventory shows its look-alike or an empty slot.

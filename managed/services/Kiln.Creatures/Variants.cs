@@ -149,8 +149,10 @@ public static class CreatureVariants
     /// Tick thread or OnLoad.</summary>
     public static IDisposable Register(CreatureVariant variant)
     {
-        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("CreatureVariants.Register"), "CreatureVariants.Register", out var owner))
-            return new Registration(static () => { });  // a late call of an unloaded mod registers nothing
+        // a late call of an unloaded mod registers nothing (the retired instance's own call: Add's 33.23 checks first)
+        var key = Creatures.OwnerKey.Caller("CreatureVariants.Register", retiredChecks: true);
+        if (!Creatures.TryOwner(key, "CreatureVariants.Register", out var owner, () => CheckAdd(variant, key.Mod?.Owner ?? 0)))
+            return new Registration(static () => { });
         Add(variant, owner, "code");
         return new Registration(() => Remove(variant.Id, owner));
     }
@@ -165,8 +167,10 @@ public static class CreatureVariants
     /// <summary>Adds a natural-spawn rule for the calling mod (removed when it unloads, or when disposed).</summary>
     public static IDisposable AddSpawnRule(CreatureSpawnRule rule)
     {
-        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("CreatureVariants.AddSpawnRule"), "CreatureVariants.AddSpawnRule", out var owner))
-            return new Registration(static () => { });  // a late call of an unloaded mod adds nothing
+        // a late call of an unloaded mod adds nothing (the retired instance's own call: AddRule's 33.23 checks first)
+        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("CreatureVariants.AddSpawnRule", retiredChecks: true), "CreatureVariants.AddSpawnRule", out var owner,
+                () => CheckRule(rule)))
+            return new Registration(static () => { });
         var r = AddRule(rule, owner, "code");
         return new Registration(() =>
         {
@@ -176,6 +180,17 @@ public static class CreatureVariants
     }
 
     // ---------------------------------------------------------------------------------------------- internals ----
+
+    // Add's checks before it registers anything (the retired instance's own Register runs them, then registers nothing): an
+    // id and a base, an id no other owner holds, a base known now or later.
+    private static void CheckAdd(CreatureVariant v, ulong owner)
+    {
+        if (string.IsNullOrWhiteSpace(v.Id)) throw new ArgumentException("a variant needs an id");
+        if (string.IsNullOrWhiteSpace(v.Base)) throw new ArgumentException($"variant {v.Id} needs a base template");
+        if (ById.TryGetValue(v.Id, out var old) && old.Owner.Native != owner)
+            throw new ArgumentException($"variant id '{v.Id}' belongs to {old.Owner.Name}");
+        if (Resolve(v.Base) is null && !IsKnownLater(v.Base)) throw new ArgumentException($"variant {v.Id}: unknown base template '{v.Base}'");
+    }
 
     internal static Entry Add(CreatureVariant v, Creatures.OwnerKey owner, string source)
     {
@@ -233,12 +248,18 @@ public static class CreatureVariants
         if (ById.TryGetValue(id, out var e) && e.Owner.Native == owner.Native) ById.Remove(id);
     }
 
-    internal static Rule AddRule(CreatureSpawnRule spec, Creatures.OwnerKey owner, string source)
+    // AddRule's checks before it adds anything (also the retired instance's own AddSpawnRule, which then adds nothing).
+    private static void CheckRule(CreatureSpawnRule spec)
     {
         if (!ById.ContainsKey(spec.Variant)) throw new ArgumentException($"spawn rule: unknown variant '{spec.Variant}'");
         if (spec.Chance is < 0 or > 1) throw new ArgumentException("spawn rule: chance must be 0..1");
         if (Resolve(spec.Template) is null && !IsKnownLater(spec.Template))
             throw new ArgumentException($"spawn rule: unknown template '{spec.Template}'");
+    }
+
+    internal static Rule AddRule(CreatureSpawnRule spec, Creatures.OwnerKey owner, string source)
+    {
+        CheckRule(spec);
         var r = new Rule { Spec = spec, Owner = owner, Source = source };
         Rules.Add(r);
         EnsureNaturalHook();
@@ -508,9 +529,11 @@ public static partial class Creatures
     public static Task<EntityId> Spawn(string variantOrTemplate, WorldPosition position, float yawDegrees = 0,
         CreatureSpawnOptions? options = null)
     {
-        // before the tick check: a late call from a thread or a timer answers too, and never throws there
-        if (!ModContext.TryCaller("Creatures.Spawn", out var mod)) return Task.FromResult(EntityId.None);
+        // before the tick check: a late call from a thread or a timer answers too, and never throws there. The retired
+        // instance's own call gets 33.23's tick check (on a worker, its refusal), then spawns nothing (33.23 spawned there).
+        if (!ModContext.TryCallerOrRetired("Creatures.Spawn", out var mod)) return Task.FromResult(EntityId.None);
         Services.RequireTickThread("Creatures.Spawn");
+        if (ModContext.LateCall("Creatures.Spawn", mod)) return Task.FromResult(EntityId.None);
         var o = options ?? new CreatureSpawnOptions();
         if (CreatureVariants.EntryOf(variantOrTemplate) is { } e) return CreatureVariants.SpawnVariant(e, position, yawDegrees, o, mod);
         return CreatureVariants.SpawnPlain(variantOrTemplate, position, yawDegrees, o, mod);

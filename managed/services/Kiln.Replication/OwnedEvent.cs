@@ -3,8 +3,9 @@ namespace Kiln;
 
 /// <summary>A static event of Kiln.Replication whose handlers belong to the mod that added them: they go when that mod
 /// unloads, and a late add (code of a mod that already unloaded: its own thread, a timer, or an await that resumes after the
-/// unload) adds nothing. Raising it is unchanged: the handlers run in order on the raising thread, as a plain event's do, read
-/// without a lock. Before 1.0 <see cref="Replication.Touched"/> and <see cref="Replication.Injected"/> were plain events, and
+/// unload) adds nothing. A handler added with no mod on the thread (a live mod's own thread, a timer, an await) is the mod's
+/// whose code it is (since 1.0; before, Kiln's own for the process). Raising it is unchanged: the handlers run in order on the
+/// raising thread, as a plain event's do, read without a lock. Before 1.0 <see cref="Replication.Touched"/> and <see cref="Replication.Injected"/> were plain events, and
 /// every handler (with its mod's code) stayed for the process.</summary>
 /// <remarks>Each handler added is kept as its own entries (one per delegate of its invocation list) with the mod that added
 /// it, so a mod's unload takes out exactly the entries that mod added and still holds, never an equal delegate another mod (or
@@ -20,14 +21,20 @@ internal sealed class OwnedEvent<T>(string api) where T : Delegate
     private Entry[] _entries = [];  // under _gate; what _handlers is made of, in order
     private T? _handlers;
 
-    private sealed class Entry(Delegate handler, ModContext? owner)
+    internal sealed class Entry(Delegate handler, ModContext? owner)
     {
         internal Delegate Handler { get; } = handler;
+
+        /// <summary>The mod that added it (null: Kiln's own code, no mod).</summary>
         internal ModContext? Owner { get; } = owner;
     }
 
     /// <summary>The handlers now (null: none); invoke it as a plain event's field.</summary>
     internal T? Handlers => Volatile.Read(ref _handlers);
+
+    /// <summary>The handlers now with the mod that added each, in order (empty: none): for a raise that runs each handler as
+    /// its own mod (<see cref="ReplicatedExtension{T}.RaiseChanged"/>). Read without a lock, as <see cref="Handlers"/>.</summary>
+    internal Entry[] Entries => Volatile.Read(ref _entries);
 
     /// <summary>How many delegates it holds now (tests).</summary>
     internal int Count
@@ -40,7 +47,9 @@ internal sealed class OwnedEvent<T>(string api) where T : Delegate
 
     internal void Add(T? handler)
     {
-        if (handler is null || !ModContext.TryCaller(api, out var mod)) return;
+        // With no mod on the thread (a live mod's own thread, a timer, an await), the handler is the mod's whose code it is
+        // (1.0, decision 3), so its unload takes it out; before, it was kept as Kiln's own for the process.
+        if (handler is null || !ModContext.TryCaller(api, null, out var mod, handler)) return;
         var added = Array.ConvertAll(handler.GetInvocationList(), d => new Entry(d, mod));
         if (mod is null)
         {
@@ -57,7 +66,7 @@ internal sealed class OwnedEvent<T>(string api) where T : Delegate
     {
         // a late -= (code of a mod that already unloaded) takes out nothing: its own entries went at its unload, and an equal
         // delegate left is another mod's (or Kiln's)
-        if (handler is null || !ModContext.TryCaller(api, out var mod)) return;
+        if (handler is null || !ModContext.TryCaller(api, null, out var mod, handler)) return;
         var run = handler.GetInvocationList();
         lock (_gate)
         {
@@ -114,10 +123,10 @@ internal sealed class OwnedEvent<T>(string api) where T : Delegate
         lock (_gate) Publish(Array.FindAll(_entries, e => Array.IndexOf(added, e) < 0));
     }
 
-    // Under _gate. The raising side reads _handlers alone (no lock), in the order of the entries.
+    // Under _gate. The raising side reads _handlers (or _entries) alone (no lock), in the order of the entries.
     private void Publish(Entry[] entries)
     {
-        _entries = entries;
+        Volatile.Write(ref _entries, entries);
         Volatile.Write(ref _handlers, (T?)Delegate.Combine(Array.ConvertAll(entries, e => e.Handler)));
     }
 }

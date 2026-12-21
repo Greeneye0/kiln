@@ -71,6 +71,36 @@ public sealed class OwnedEntityBodyReadTests : IDisposable
         Assert.Empty(OwnedEntityRecords.Bodies);
     }
 
+    // R6 (DECISIONS "Late calls R6", rule (b); For R6 B19, C6): code Kiln runs for a mod as it unloads (the retired instance
+    // on the thread) gets DefineBody's 0.2.0-dev.33.23 checks and their throws (bounds out of range, an ID the next load
+    // registered), then registers nothing, logged once: 33.23 registered a body that nothing removed. Code of the gone mod
+    // with no mod on the thread (its own thread, a timer, an await) makes no check and registers nothing.
+    [Fact]
+    public void The_retired_instances_DefineBody_gets_33_23s_checks_and_then_registers_nothing()
+    {
+        var old = NewMod("stable-r");
+        _retired.Add(old);
+        var next = NewMod("stable-r");
+        TestMods.As(next, () => OwnedEntityRecords.DefineBody(Def("stable-r:cart")));
+        var thrown = new List<string>();
+        void Try(OwnedEntityBodyDefinition d)
+        {
+            try { OwnedEntityRecords.DefineBody(d); }
+            catch (ArgumentException e) { lock (thrown) thrown.Add(e.Message); }
+        }
+        Kiln.TestKit.LateCalls.LateCall(old, () =>
+        {
+            Try(Def("stable-r:horse", halfWidth: 20));  // bounds out of range
+            Try(Def("stable-r:cart"));                   // the next load's
+            Try(Def("stable-r:horse"));                  // fine: registers nothing
+        }, () => string.Join(",", Bodies(next).Select(b => b.Id)));
+        Assert.Equal(4, thrown.Count);  // the retired instance, on the tick and on a worker
+        Assert.Equal(2, thrown.Count(m => m.Contains("valid bounds", StringComparison.Ordinal)));
+        Assert.Equal(2, thrown.Count(m => m.Contains("owned body 'stable-r:cart' is already registered", StringComparison.Ordinal)));
+        TestMods.As(next, () => OwnedEntityRecords.DefineBody(Def("stable-r:horse")));  // free: the retired instance took none
+        Assert.Equal(new[] { "stable-r:cart", "stable-r:horse" }, Bodies(next).Select(b => b.Id).ToArray());
+    }
+
     [Fact]
     public void An_unloaded_mod_reads_nothing_and_its_late_calls_never_throw()
     {

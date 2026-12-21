@@ -389,7 +389,8 @@ public sealed class ReplicationLateCallTests : IDisposable
         var dead = kiln.As(handle, () => ModContext.CurrentMod)!;
         kiln.Unload(handle, checkCollected: false);
         var answers = new List<object>();
-        kiln.Run(() => LateCalls.LateCall(dead, () =>
+        var state = () => (kiln.Repl.StatsCalls.Count, kiln.Repl.Counting, kiln.Repl.WatchSlots);
+        void Calls()
         {
             var stats = Replication.Stats();
             var watch = Replication.Watch(new EntityId(4242));
@@ -397,8 +398,14 @@ public sealed class ReplicationLateCallTests : IDisposable
             var hook = Replication.OnMessage(GameChannel.ChatMessages, MessageDirection.Send,
                 (NetPeer? _, ReadOnlySpan<byte> _, ref MessageRewrite _) => MessageAction.Pass);
             lock (answers) answers.AddRange([stats, watch, filter, hook]);
-        }, () => (kiln.Repl.StatsCalls.Count, kiln.Repl.Counting, kiln.Repl.WatchSlots)));
-        Assert.Equal(12, answers.Count);
+        }
+        // the retired instance on the tick (Kiln running its code as it unloads: 33.23's checks pass, then nothing), and its own
+        // thread, a timer or an await (no mod on the thread): nothing, no throw
+        kiln.Run(() => LateCalls.LateCall(dead, Calls, state, LateCallShapes.OnTick | LateCallShapes.NullUnderFlow, refused: static _ => false));
+        // the retired instance on a worker: 33.23's tick refusal of the first call, Stats (each member's own: ReplicationRetiredTests)
+        kiln.Run(() => LateCalls.LateCall(dead, Calls, state, LateCallShapes.DeadOnWorker,
+            refused: static e => e is InvalidOperationException { Message: "Replication.Stats must be called on the tick thread (use Scheduler.Post)" }));
+        Assert.Equal(8, answers.Count);
         Assert.All(answers.OfType<IReadOnlyList<ReplPeerStats>>(), s => Assert.Empty(s));
         Assert.All(answers.OfType<ReplWatch>(), w => Assert.False(w.IsActive));
         Assert.All(answers.OfType<IDisposable>(), d => d.Dispose());      // handles that stand for nothing

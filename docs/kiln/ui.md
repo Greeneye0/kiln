@@ -381,6 +381,61 @@ if (ui.BeginTableWith("cats",
 }
 ```
 
+### Sortable table headers (since 1.0)
+A table's columns can sort: `UiTableOptions.Sortable` gives the headers Dear ImGui's sort arrows — the player clicks one
+to sort the table by that column and clicks it again to reverse the direction. The rows are yours to sort:
+`ui.TableSort()` answers the table's current sort between the table's begin and end, and you order your rows by it.
+
+| Member | What it does |
+|---|---|
+| `UiTableOptions.Sortable` | sortable headers; default false. Sorting uses Dear ImGui's header row, so every header must be left (`UiTableColumn.HeaderAlign`): a table whose header is not left has Kiln's own plain-cell row, which carries no sort |
+| `UiTableColumn.Sortable` | false: the player cannot sort by this column (an actions column, say) — its header carries no arrow and clicking it does nothing; true by default |
+| `ui.TableSort()` | the current sort as a `UiTableSort` (`Column`, `Direction`, `Changed`), null when the table has no sort (below). `Column`: the sorted column's index in the columns the table was begun with. `Direction`: `UiSortDirection.Ascending` or `.Descending`. `Changed`: true on every read in the frame the table first answers this sort — the player clicked a header, or this is the table's first sort: sort your rows then, and keep the sorted order |
+
+Call `TableSort()` between `BeginTableWith` and `EndTable` of a sortable table, as often as you like: a read has no side
+effect, so two places reading the same table in a frame agree, and the next frame answers `Changed = false` until the
+sort is another one. A frame you don't read loses nothing: the next read says `Changed`. Two tables drawn with the same id
+in one window are one table to Dear ImGui and share one sort; each of them answers a change once.
+
+`Changed` is about the sort, not your rows: also sort when your rows are new. The table keeps its sort when your mod is hot
+reloaded or fills its rows again, and says `Changed = false` then. The example does both with one test: `_sorted` is null
+until the rows were sorted, and set back to null when `_cats` changes.
+
+A sortable table has a sort from its first frame, and the first read says `Changed`: the sort the player left it with, else
+its first column whose `Sortable` is not false, ascending. The player's sort is kept across game starts with the column
+widths, in a mod's windows and screens (not in a `FullScreen` screen or on a page of the Kiln menu). A sort never sits on
+a column whose `Sortable` is false: when the sorted column stops sorting, the table goes to that first sort. A table without
+a header the player can click (`HeaderRow` false, or a header that is not left) keeps the sort it has.
+
+`TableSort()` answers null outside a table, for a table that is not sortable or whose every column has `Sortable = false`,
+and on a kiln.ui without the sort slot (an older kiln-ui.dll), which answers no sort at all: a table asked to sort is then
+drawn without sort headers rather than with headers that sort nothing. So a null from a table you began with `Sortable`
+(and a column that sorts) tells you the player has no sort headers: draw your rows in your own order.
+
+```csharp
+if (ui.BeginTableWith("cats", new UiTableOptions { Sortable = true },
+        new UiTableColumn("Name"),
+        new UiTableColumn("Cost", 60, UiColumnSizing.Fixed)))
+{
+    if (ui.TableSort() is { } s && (s.Changed || _sorted == null))   // a new sort, or new rows
+    {
+        var up = s.Direction == UiSortDirection.Ascending;
+        _sorted = s.Column == 0
+            ? (up ? _cats.OrderBy(c => c.Name) : _cats.OrderByDescending(c => c.Name)).ToArray()
+            : (up ? _cats.OrderBy(c => c.Cost) : _cats.OrderByDescending(c => c.Cost)).ToArray();
+    }
+    foreach (var c in _sorted ?? _cats)                              // null: no sort headers (an older kiln.ui)
+    {
+        ui.NextRow();
+        ui.NextColumn();
+        ui.Text(c.Name);
+        ui.NextColumn();
+        ui.Text(c.Cost.ToString());
+    }
+    ui.EndTable();
+}
+```
+
 ### Content scale (since 0.2.0-dev.33.2)
 A window can lay itself out smaller or larger than the player's UI scale, so a whole card shrinks on a small screen at a
 high UI scale (a Kiln Shaper ask): `UiWindowOptions.ContentScale` (default 1, as before) and `UiWindow.ContentScale`

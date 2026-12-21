@@ -47,15 +47,19 @@ public static unsafe class Rules
     /// calling mod unloads, <paramref name="duration"/> runs out, or (for a single player) the player leaves. A late call
     /// (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it; a boot-time author's
     /// code after its OnBoot) applies nothing and answers a set that has already ended (<see cref="RuleSet.Active"/> false;
-    /// its <see cref="RuleSet.Owner"/> the gone mod's id, or empty when its thread names no mod).</summary>
+    /// its <see cref="RuleSet.Owner"/> the gone mod's id, or empty when its thread names no mod). Code Kiln runs for the mod
+    /// as it unloads gets the checks (the tick thread, the values) and their throws, then applies nothing the same way
+    /// (since 1.0).</summary>
     /// <exception cref="ArgumentException">A value is out of range (named in the message).</exception>
     [TickThreadOnly]
     public static RuleSet Apply(RuleScope scope, PlayerRules rules, TimeSpan? duration = null, string? label = null)
     {
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(rules);
-        // before the tick check: a late call never throws from its thread, timer or await
-        if (!ModContext.TryCaller("Rules.Apply", out var mod)) return RuleSet.Late(scope, rules, mod, label);
+        // before the tick check: a late call never throws from its thread, timer or await. The retired instance's own call
+        // (Kiln running its code as it unloads) goes on to 0.2.0-dev.33.23's checks below, each throwing as there, and then
+        // applies nothing, logged once (R6, For R6 B17, rule (b): 33.23 applied a set that nothing removed)
+        if (!ModContext.TryCallerOrRetired("Rules.Apply", out var mod)) return RuleSet.Late(scope, rules, mod, label);
         return Apply(scope, rules, duration, label, null, mod);
     }
 
@@ -71,6 +75,8 @@ public static unsafe class Rules
         Game.AssertTickThread();
         var problems = rules.Problems();
         if (problems.Count > 0) throw new ArgumentException(string.Join("; ", problems), nameof(rules));
+        // the retired instance (its own Apply, or a protected teleport it asked for), after the checks (R6, rule (b))
+        if (mod is { Alive: false } && ModContext.LateCall("Rules.Apply", mod)) return RuleSet.Late(scope, rules, mod, label);
         RulesRuntime.Start();
         var set = new RuleSet(scope, rules, mod?.Info.Id ?? "kiln", label, duration is { } d ? DateTime.UtcNow + d : null);
         made?.Invoke(set);

@@ -570,7 +570,12 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
     [TickThreadOnly]
     [RequiresCapability("gamedata.template_clones")]
     public GameDataDefinition Define(JsonObject definition) =>
-        Content.TryOwner("GameDataRegistry.Define", out var owner) ? Define(definition, owner) : NotDefined(definition);
+        Content.TryOwner("GameDataRegistry.Define", out var owner, out _, retired: () =>
+        {
+            // the unloading instance's own call: 0.2.0-dev.33.23's checks before kiln.gamedata (Define(definition, owner))
+            ArgumentNullException.ThrowIfNull(definition);
+            Content.RequireGD("GameDataRegistry.Define");
+        }) ? Define(definition, owner) : NotDefined(definition);
 
     /// <summary>The <see cref="GameDataDefinition.Error"/> of a late define.</summary>
     internal const string LateError = "the calling mod has unloaded (a late call): nothing was defined";
@@ -679,12 +684,14 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
         RequireBuffs(nameof(Define));
         ArgumentNullException.ThrowIfNull(definition);
         var timing = DefinitionRegistration.Timing(options, nameof(options));
-        if (!ModContext.TryCaller("GameDataRegistry.Define", out _)) return LateRefusal(definition);  // before any native call, on any thread
+        // a late call: before any native call, on any thread. The unloading instance's own call (Kiln running its code as it
+        // unloads) meets 0.2.0-dev.33.23's checks (the tick thread, kiln.gamedata's buff table), then defines nothing
+        if (!ModContext.TryCallerOrRetired("GameDataRegistry.Define", out _)) return LateRefusal(definition);
         Services.RequireTickThread("GameDataRegistry.Define");
         var t = GameDataNative.Buffs(Content.GD);
         if (t == null) throw ContentCaps.Off(ContentCaps.BuffRegistration, "this kiln.gamedata has no result-bearing buff definitions (update Kiln)");
-        if (!Content.TryOwner("GameDataRegistry.Define", out var owner, out var mod, "buff clones must be defined from mod code"))
-            return LateRefusal(definition);  // it went meanwhile
+        if (!Content.TryOwner("GameDataRegistry.Define", out var owner, out var mod, "buff clones must be defined from mod code", retired: static () => { }))
+            return LateRefusal(definition);  // the unloading instance, or it went meanwhile
         using var j = new ContentNative.Utf8(definition.ToJsonString());
         var reply = KilnDefinitionReply.New();
         var buf = stackalloc byte[GameDataNative.AnswerReport + 1];

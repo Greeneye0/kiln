@@ -179,6 +179,7 @@ public static partial class Replication
         var t = ReplNetNative.T;
         if (t == null || (t->Capabilities() & (ReplNetNative.CapMessagesSend | ReplNetNative.CapMessagesReceive)) == 0)
             throw ReplicationCaps.Off(ReplicationCaps.Messages, "kiln.repl.net has no message hooks here");
+        if (ModContext.LateCall("Replication.OnMessage", mod)) return NoHandle;  // the retired instance: 33.23's checks, then nothing is hooked
         var box = new MessageHost.Box { Handler = handler, Channel = channel };
         box.Self = GCHandle.Alloc(box);
         ulong h = 0;

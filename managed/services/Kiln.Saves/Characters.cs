@@ -60,7 +60,9 @@ public readonly record struct CharacterKey(ulong Account, Guid Id)
 /// <para>The native analogue is the world's quest and base state: world knowledge and <c>known_users</c>.</para>
 /// <para>A late call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) reads,
 /// writes, moves and deletes nothing and does not throw, here and in <see cref="Carried"/>: each member says what it
-/// answers. Since 1.0.</para>
+/// answers. Code Kiln still runs for the mod while it unloads saves (<see cref="Set{T}(CharacterKey, string, T)"/> here and in
+/// <see cref="Carried"/>), removes (<see cref="Remove"/> here) and reads, as with <see cref="WorldData"/>; it moves nothing
+/// (<see cref="MigrateFromPlayerData"/>) and removes no carried value. Since 1.0.</para>
 /// </remarks>
 public static class CharacterData
 {
@@ -393,22 +395,20 @@ internal static class CharacterStore
 
     /// <summary>The calling mod's bundle for the character; null for a late call (<see cref="WorldStore.IsLate"/>, checked
     /// first: nothing starts, nothing is made) or a mod gone meanwhile.</summary>
-    private static (WorldStore store, ModContext mod, WorldStore.Bundle b)? Bundle(string prefix, CharacterKey c, string api)
+    private static (WorldStore store, ModContext mod, WorldStore.Bundle b)? Bundle(string prefix, CharacterKey c, string api, bool writes = false)
     {
         if (WorldStore.IsLate(api, out var caller)) return null;
         var store = Store(api);
         var mod = WorldStore.CallerMod(api, caller);
         CheckCharacter(c);
         if (prefix == CharacterData.CarriedPrefix) CharacterSync.EnsureStarted();  // a mod's carried data travels, whichever service started first
-        return store.GetBundle(Scope(prefix, c, mod.Info.Id), mod) is { } b ? (store, mod, b) : null;
+        return store.DataBundle(Scope(prefix, c, mod.Info.Id), mod, writes) is { } b ? (store, mod, b) : null;
     }
 
     internal static T Get<T>(string prefix, CharacterKey c, string key, string api) where T : class, new()
     {
         if (Bundle(prefix, c, api) is not (var store, var mod, var b)) return new T();
-        CheckModKey(key);
-        if (!b.Keys.TryGetValue(key, out var s)) b.Keys[key] = s = new WorldStore.Slot();
-        return store.GetOrCreate<T>(s, mod, b.Scope, key, create: true);
+        return store.GetValue<T>(b.Keys, mod, b.Scope, CheckModKey(key));
     }
 
     internal static bool TryGet<T>(string prefix, CharacterKey c, string key, string api, [NotNullWhen(true)] out T? value) where T : class
@@ -423,12 +423,18 @@ internal static class CharacterStore
     internal static void Set<T>(string prefix, CharacterKey c, string key, T value, string api) where T : class
     {
         ArgumentNullException.ThrowIfNull(value);
-        if (Bundle(prefix, c, api) is not (_, _, var b)) return;
-        b.Keys[CheckModKey(key)] = new WorldStore.Slot { Value = value, Type = typeof(T) };
+        if (Bundle(prefix, c, api, writes: true) is not (var store, var mod, var b)) return;
+        store.Put(b.Keys, mod, b.Scope, CheckModKey(key), value, typeof(T), api);
     }
 
-    internal static bool Remove(string prefix, CharacterKey c, string key, string api) =>
-        Bundle(prefix, c, api) is (_, _, var b) && b.Keys.Remove(CheckModKey(key));
+    internal static bool Remove(string prefix, CharacterKey c, string key, string api)
+    {
+        if (Bundle(prefix, c, api) is not (var store, var mod, var b)) return false;
+        CheckModKey(key);
+        // the retired instance gets the checks, then nothing for a carried value: only its Set is among the saves that act again
+        if (prefix == CharacterData.CarriedPrefix && ModContext.LateCall(api, mod)) return false;
+        return store.Drop(b.Keys, mod, key, api);
+    }
 
     internal static bool Contains(string prefix, CharacterKey c, string key, string api) =>
         Bundle(prefix, c, api) is (_, _, var b) && b.Keys.ContainsKey(CheckModKey(key));
@@ -453,6 +459,8 @@ internal static class CharacterStore
     {
         if (Bundle(prefix, c, api) is not (var store, var mod, var b)) return false;
         CheckModKey(key);
+        // the retired instance gets the checks, then nothing: the legacy value stays where the next load can move it
+        if (ModContext.LateCall(api, mod)) return false;
         // A first visit with a server character must not claim a personal character's legacy values.
         if (ServerCharacters.Enabled) return false;
         if (b.Keys.TryGetValue(key, out var have) && (have.Value != null || have.Json != null)) return false;

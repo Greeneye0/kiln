@@ -271,7 +271,8 @@ public static class NativeTaming
     /// Returns none if placement fails, the bait goes away, or the animal does not choose it within the observation
     /// window. Kiln logs the reason and removes only its own unclaimed pending spawn. A pickup or another animal
     /// taking the bait never costs a player an item. A selected bait stays in the game even on mod unload. A late call (code
-    /// of the mod after it unloaded: from a thread, a timer or an await) places nothing and returns none (since 1.0).</returns>
+    /// of the mod after it unloaded: from a thread, a timer or an await) places nothing and returns none (since 1.0); code Kiln
+    /// runs for the mod as it unloads gets the exceptions below, then places nothing the same way (since 1.0).</returns>
     /// <exception cref="ArgumentException">The creature is no tameable wild animal with a bait.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A coordinate or the distance in use is invalid.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
@@ -291,8 +292,10 @@ public static class NativeTaming
     public static Task<EntityId> PlaceBait(EntityId creature, WorldPosition? at = null, double distance = 2.5)
     {
         // a late call (code of the mod after it unloaded: its thread, a timer, an await) places nothing: none, before the tick
-        // check, so it never throws there
-        if (!ModContext.TryCaller("NativeTaming.PlaceBait", out _)) return Task.FromResult(EntityId.None);
+        // check, so it never throws there. The retired instance's own call (Kiln running its code as it unloads) makes the
+        // checks below (0.2.0-dev.33.23's, as they read in 1.0), each throwing as there, then places nothing, logged once
+        // (R6, For R6 B20, C21, rule (b): 33.23 spawned the bait)
+        if (!ModContext.TryCallerOrRetired("NativeTaming.PlaceBait", out var mod)) return Task.FromResult(EntityId.None);
         Services.RequireTickThread("NativeTaming.PlaceBait");
         NativeTamingRuntime.Require("NativeTaming.PlaceBait");
         var owner = NativeBaitRuntime.Owner();
@@ -308,6 +311,7 @@ public static class NativeTaming
                 throw new ArgumentOutOfRangeException(nameof(at));
         }
         else if (distance < 0 || !double.IsFinite(distance)) throw new ArgumentOutOfRangeException(nameof(distance));
+        if (ModContext.LateCall("NativeTaming.PlaceBait", mod)) return Task.FromResult(EntityId.None);  // the retired instance
         return NativeBaitRuntime.Place(owner, state, at, distance);
     }
 
@@ -382,7 +386,8 @@ public static class NativeTaming
     /// (<see cref="NativeTamedOutcome"/>; default: the game's farm animal stays). One hook per id: the most specific one
     /// applies (an exact id before the longest prefix). The hook goes with the returned handle or the mod's unload. A late call
     /// (code of the mod after it unloaded: from a thread, a timer or an await) hooks nothing and returns a handle that does
-    /// nothing (since 1.0). A mod's
+    /// nothing (since 1.0); code Kiln runs for the mod as it unloads gets the exceptions below, then hooks nothing the same
+    /// way (since 1.0). A mod's
     /// creature runs the game's taming when its body is a tameable wild animal's (its template's Wildlife, the creatures
     /// registry's <c>tameable</c>); an enemy's body has no such program.</summary>
     /// <exception cref="ArgumentException">Not a creature id (<c>mod:name</c>, lower case), or no hook.</exception>
@@ -393,11 +398,15 @@ public static class NativeTaming
         ArgumentNullException.ThrowIfNull(hook);
         ArgumentException.ThrowIfNullOrWhiteSpace(creature);
         // a late call (code of the mod after it unloaded: its thread, a timer, an await) hooks nothing and keeps nothing of the
-        // mod: a handle that does nothing, before the tick check, so it never throws there
-        if (!ModContext.TryCaller("NativeTaming.Hook", out var mod)) return NativeTamingRuntime.NoHook;
+        // mod: a handle that does nothing, before the tick check, so it never throws there. The retired instance's own call
+        // (Kiln running its code as it unloads) makes 0.2.0-dev.33.23's checks (the tick, the id, an id hooked already), each
+        // throwing as there, then hooks nothing, logged once (R6, For R6 B20, C21, rule (b): 33.23 hooked it for good)
+        if (!ModContext.TryCallerOrRetired("NativeTaming.Hook", out var mod)) return NativeTamingRuntime.NoHook;
         Services.RequireTickThread("NativeTaming.Hook");
         if (creature != creature.ToLowerInvariant() || !creature.Contains(':') || creature.IndexOf('*') is var star && star >= 0 && star != creature.Length - 1)
             throw new ArgumentException($"\"{creature}\" is not a creature id (my-mod:fox, game:animal_wildlife_dog_*; lower case)", nameof(creature));
+        if (mod is { Alive: false }) NativeTamingRuntime.CheckUnhooked(creature);
+        if (ModContext.LateCall("NativeTaming.Hook", mod)) return NativeTamingRuntime.NoHook;
         return NativeTamingRuntime.AddHook(creature, hook, mod);
     }
 }
@@ -799,6 +808,15 @@ internal static class NativeTamingRuntime
     private sealed class NoHookHandle : IDisposable
     {
         public void Dispose() { }
+    }
+
+    /// <summary><see cref="AddHook"/>'s throw for an id hooked already, hooking nothing: for the retired instance's own
+    /// <see cref="NativeTaming.Hook"/>, which then hooks nothing (R6, rule (b)).</summary>
+    internal static void CheckUnhooked(string creature)
+    {
+        lock (Hooks)
+            if (Hooks.FirstOrDefault(h => h.Creature == creature) is { } held)
+                throw new InvalidOperationException($"NativeTaming.Hook: {creature} is hooked already (by {held.Mod?.Info.Id ?? "kiln"}); one hook per creature id");
     }
 
     internal static IDisposable AddHook(string creature, NativeTamingHook hook, ModContext? mod)
