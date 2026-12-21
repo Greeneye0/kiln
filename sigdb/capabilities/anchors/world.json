@@ -8,7 +8,7 @@
     "docs/re/rider-realm.md:28-42": {"text": "## The recovery input", "offset": 1},
     "managed/Kiln.Api/EcsPrograms.cs:63": "public const string ClientWorldCapability",
     "managed/services/Kiln.Systems/Define.cs:155-180": "[TickThreadOnly, ServerOnly",
-    "managed/services/Kiln.Systems/Systems.cs:182-194": "[TickThreadOnly, RequiresCapability(\"systems.wraps.",
+    "managed/services/Kiln.Systems/Systems.cs:184-196": "[TickThreadOnly, RequiresCapability(\"systems.wraps.",
     "managed/services/Kiln.World/KeepArea.cs:184-229": "/// <summary>How long a",
     "managed/services/Kiln.World/ProgramBudget.cs:43": "public const string Capability",
     "managed/services/Kiln.World/TransformScale.cs:173": "var write = WriteAt(",

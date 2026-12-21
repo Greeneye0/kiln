@@ -371,7 +371,7 @@
       "evidence": [
         "native/services/world/wraps.cpp:516",
         "native/services/world/wraps.cpp:916-924",
-        "managed/services/Kiln.Systems/Systems.cs:182-194"
+        "managed/services/Kiln.Systems/Systems.cs:184-196"
       ],
       "confidence": "checked",
       "note": "Same wrap mechanism; each typed view checks its contract against the live descriptor."

@@ -9,7 +9,7 @@ world. Since 0.2.0-dev.29.
 |---|---|
 | `systems.wraps` | wraps work on this build; unavailable while native SET is loaded (reason `policy`) |
 | `systems.wraps.typed` | typed wraps (`Systems.Wrap<T>` with a view of Kiln.Game's `Ecs.Programs`); follows `systems.wraps` (each wrap checks its view's contract against the live descriptor) |
-| `systems.wraps.client` | wraps on the client world's programs (`WrapOptions.World = WorldKind.Client`), in a game client; `wrong-side` on a dedicated server. On since 0.2.0-dev.29 (held in dev.28); run in a real game on client 27410447 with 0.2.0-dev.33.22, where `06a-wraps.client-exit` passed and `06a-wraps.client` and `-client-stop` failed on the first slice's budget only ([Limits](#limits)) |
+| `systems.wraps.client` | wraps on the client world's programs (`WrapOptions.World = WorldKind.Client`), in a game client; `wrong-side` on a dedicated server. On since 0.2.0-dev.29 (held in dev.28); run in a real game on client 27410447 with 0.2.0-dev.33.22, where `06a-wraps.client-exit` passed; `06a-wraps.client` and `-client-stop` failed there on the first slice's budget only and pass since 0.2.0-dev.33.24, which compiles a stage before its first slice ([Limits](#limits)) |
 | `systems.wraps.prediction` | wraps on the programs the prediction storage runs (`WrapOptions.World = WorldKind.Prediction`, since 0.2.0-dev.29.18, mod API 0.2.10): on where `systems.wraps.client` is, off where it is off, with the same reason. Not yet run in a real game ([below](#the-prediction-storage-worldkindprediction-since-020-dev2918)) |
 | `systems.define` | `Systems.Define`: a program of the mod's own over a `[Query]` struct, reserved at boot (kiln.world's own programs, `world.programs`) |
 | `systems.threads` | the server world's players mask can be read (what puts program slices on the game's workers) |
@@ -153,6 +153,14 @@ task workers once one is (the client world always uses workers). So:
   world's own thread. Use `Slice.Post(action)` to run work on the tick thread before the next step, in your mod.
 - Keep state per slice, or share it through atomics; several slices of one program run at once.
 - **Budget:** 1 ms per stage per slice, the game's own update excluded. Ten slices in a row over it turn the stage off.
+- **The first slice** (since 0.2.0-dev.33.24): .NET compiles a method when it is called first, and inside a slice every
+  worker would wait for that. So before the stage's first slice Kiln compiles your handler, its own code around it and the
+  Kiln methods your handler calls (a view's reads and writes of a component), without calling any of your code. A wrap made
+  before any world started (in `OnLoad`, say) is ready at once. One made later is made ready on another thread (up to 20 ms
+  for the first, then well under one); until then it is `Pending`, and its slices are the game's: a `Replace` runs the
+  game's update, a Before or After stage leaves them out. What your handler calls of your own code is still compiled at
+  its first call (and a static constructor of yours runs at its first use, as always): keep that small, or call it once
+  in `OnLoad`.
 - **Faults and exceptions** turn off that stage only, at once; the other stages of the wrap keep running. The wrap
   raises `Disabled` (`WrapDisabledEvent`, tick thread) with the reason, and a managed exception also counts toward the
   host's fault policy of the mod (five in 60 s disable the mod).
@@ -390,4 +398,7 @@ keep memory the plugin frees itself alive.
   0.2.0-dev.33.22, a hosted local world) client-world and hosted-world wraps ran on the game's 7 workers, stayed through two
   leaves and rejoins and through the exit, and left on Dispose: guided check `06a-wraps.client-exit` passed;
   `06a-wraps.client` and `06a-wraps.client-stop` failed on one line only, the budget: a new wrap's first slice took over
-  1 ms on each worker (GitHub issue 369). What a player sees of a wrap's writes has not run (`06a-wraps.waterworks`).
+  1 ms on each worker (GitHub issue 369). With that fixed (0.2.0-dev.33.24) both passed on a 0.2.0-dev.33.23 build with the
+  fix, with no slice over the budget through two rejoins, and four wraps made in play (a slice stage, a filtered one, an
+  entity view and a typed view) ran about two million slices without one. What a player sees of a wrap's writes has not
+  run (`06a-wraps.waterworks`).
