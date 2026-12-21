@@ -587,14 +587,18 @@ public sealed class TamingRefundsReturnedEvent : KilnEvent
 }
 
 /// <summary>Refunds Kiln held for an owner who was not in game were not given: the hold ran out (<see cref="Expired"/>) or
-/// the server world ended (<see cref="WorldEnded"/>). The items stay spent. Posted on the tick thread. Not cancelable.
-/// Since 0.2.0-dev.32.</summary>
+/// the server world ended (<see cref="WorldEnded"/>). The items stay spent. A hold forfeited with <see cref="WorldEnded"/>
+/// that the world's save carries (it was held in that world before it ended) is not gone for good: when that world runs
+/// again (after a restart, or a host who goes back to it), Kiln holds it again with the time it had left, and the same
+/// attempt can still end with <see cref="TamingRefundsReturnedEvent"/> (or with this event again). Posted on the tick
+/// thread. Not cancelable. Since 0.2.0-dev.32.</summary>
 [ServerOnly]
 public sealed class TamingRefundsForfeitedEvent : KilnEvent
 {
     /// <summary><see cref="Cause"/>: the hold ran out.</summary>
     public const string Expired = "Expired";
-    /// <summary><see cref="Cause"/>: the server world ended (a restart, another world).</summary>
+    /// <summary><see cref="Cause"/>: the server world ended (a restart, another world). A hold that world's save carries
+    /// comes back when the world runs again.</summary>
     public const string WorldEnded = "WorldEnded";
 
     internal TamingRefundsForfeitedEvent(TameAttemptId attempt, PlayerRef owner, string definition, IReadOnlyList<CostReceipt> paid, string cause)

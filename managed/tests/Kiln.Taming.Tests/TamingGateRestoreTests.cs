@@ -2,8 +2,9 @@
 // A world's saved held refunds that land after Kiln.Taming wrote its list (1.0 review 2, R2-4): the Gate hands a saved list
 // back at a turn after the world loads, and that can be after Kiln.Taming's first tick of the session (a host's world switch,
 // a hold made or ended in a world's first seconds). Whatever the save brings is adopted while the window runs, even after
-// Kiln.Taming wrote; an attempt this process already held is never adopted again; Kiln.Taming's own writes are never held
-// back; the window ends and nothing is read after it.
+// Kiln.Taming wrote; an attempt held, adopted or ended in this world session is never adopted again in it, and a receipt
+// given back is never held again in this process; a hold that ended only because its world did comes back with that world
+// (R2-4 review 1); Kiln.Taming's own writes are never held back; the window ends and nothing is read after it.
 using System.Text.Json;
 using Kiln;
 using Xunit;
@@ -50,6 +51,8 @@ public sealed class TamingGateRestoreTests
             List = "";
             _queue.Clear();
         }
+
+        public void Leftover() => _queue.Clear();  // a tree without kiln.pets' reset (33.22): the rows go on, the old queue is gone
 
         private void Apply(string ops)
         {
@@ -200,6 +203,31 @@ public sealed class TamingGateRestoreTests
     }
 
     [Fact]
+    public void A_worlds_list_never_carries_the_holds_of_the_session_before()
+    {
+        // world A's hold is still held as B starts (the engine forfeits it at B's first look at its holds, or a tick later when
+        // a refund of it was on its way): no write in B carries it, so no save of B can
+        var b = new Binder();
+        var w = new FakeTamingWorld { WorldEpoch = 1, Now = 0 };
+        var store = Store(b, w);
+        var x = Guid.NewGuid();
+        var hold = Hold(x, 1, 600);
+        store.Save(hold);
+        Holds(b, x);
+        w.WorldEpoch = 2;
+        w.Now = 1;
+        b.NewWorld();
+        Assert.Empty(store.Restore(2, 1));   // B's first check, before the forfeit
+        store.Save(hold with { Tries = 1 });  // A's hold kept as its refund's answer comes in B
+        var y = Guid.NewGuid();
+        store.Save(Hold(y, 2, 600));          // and B's own hold
+        for (var i = 1; i < b.Writes.Count; i++) Assert.DoesNotContain(x, b.Written(i));
+        Holds(b, y);
+        store.Remove(new TameAttemptId(x));   // forfeited as its world ended
+        Holds(b, y);
+    }
+
+    [Fact]
     public void The_dedicated_order_is_unchanged_the_saved_list_is_there_first()
     {
         var b = new Binder();
@@ -254,18 +282,223 @@ public sealed class TamingGateRestoreTests
         Assert.Single(f.Costs.RefundsTo);
         Assert.Single(f.Events.OfType<TamingRefundsReturnedEvent>());
         Holds(b);
-        // the host goes back to A: its save still holds the hold forfeited at the switch, never adopted again
+        // the host goes back to A: its save still holds the hold forfeited at the switch. That hold ended only because its world
+        // did (R2-4 review 1): it comes back with A, and its owner, in game, gets it once
         f.World.WorldEpoch = 3;
         f.World.Now += 0.25;
         b.NewWorld();
         b.Land(Saved(p.Id.Value, steam: f.A.SteamId, character: f.A.CharacterId));
         f.Tick();
-        f.World.Now += 2;
+        f.World.Now += 1;
+        f.Tick();
+        f.World.Now += 1.5;
+        f.Tick();
         f.Tick();
         Assert.Equal(0, f.Engine.HeldRefunds);
         Holds(b);
-        Assert.Single(f.Costs.RefundsTo);
+        Assert.Equal(2, f.Costs.RefundsTo.Count);
+        Assert.Equal(2, f.Events.OfType<TamingRefundsReturnedEvent>().Count());
         Assert.Single(f.Events.OfType<TamingRefundsForfeitedEvent>());
+    }
+
+    [Fact]
+    public void A_host_back_in_a_world_gets_the_hold_its_switch_forfeited_once_and_the_other_world_never_takes_one()
+    {
+        // a tree without kiln.pets' reset (33.22): the rows go on into the next world, and the old world's last write, still
+        // waiting for the Gate's turn when the world stops, is gone
+        var b = new Binder { Lag = true };
+        TamingFixture f = null!;
+        f = new TamingFixture(new TamingGateStore
+        {
+            Write = b.Write, Read = b.Read, Now = () => f.World.Now, Mods = () => ["mod-a"], Epoch = () => f.World.WorldEpoch,
+        }).With(Escrow());
+        // world A: q (player A's) and p (player B's) are held for their owners, who left
+        var q = f.Begin().Progress!;
+        Assert.True(f.Advance(q, f.Stack(Bait)).Ok);
+        f.World.Owners.Remove(f.A);
+        f.Tick();
+        var p = f.Begin(who: f.B).Progress!;
+        Assert.True(f.Advance(p, f.Stack(Bait, owner: f.B), who: f.B).Ok);
+        f.World.Owners.Remove(f.B);
+        f.Tick();
+        b.Turn();
+        Holds(b, p.Id.Value, q.Id.Value);
+        // q's owner is back and gets it. The list without q still waits for the Gate's turn as the host leaves A, so A's save
+        // (and the rows the next world starts with) still carry q
+        f.World.Owners[f.A] = new TamingOwner(f.A, f.A.Entity, 9, new WorldPosition(0, 0, 0));
+        f.World.Now += 1.5;
+        f.Tick();
+        f.Tick();
+        Assert.Single(f.Costs.RefundsTo);
+        var savedA = b.List;
+        Holds(b, p.Id.Value, q.Id.Value);
+
+        // world B: p is forfeited as its world ended; neither p nor q is ever B's, and B's list never carries them
+        f.World.WorldEpoch = 2;
+        f.World.Now += 0.25;
+        b.Leftover();
+        var first = b.Writes.Count;
+        for (var i = 0; i < 5; i++)
+        {
+            f.Tick();
+            b.Turn();
+            f.World.Now += 1;
+        }
+        Assert.Equal(0, f.Engine.HeldRefunds);
+        Assert.Equal(TamingRefundsForfeitedEvent.WorldEnded, Assert.Single(f.Events.OfType<TamingRefundsForfeitedEvent>()).Cause);
+        Assert.NotEqual(first, b.Writes.Count);
+        for (var i = first; i < b.Writes.Count; i++) Assert.Empty(b.Written(i));
+        Holds(b);
+        Assert.Single(f.Costs.RefundsTo);
+
+        // back in A, whose save lands: p comes back (its hold ended only because its world did) and its owner gets it once;
+        // q, given back already, never comes back
+        f.World.WorldEpoch = 3;
+        f.World.Now += 0.25;
+        b.NewWorld();
+        b.List = savedA;
+        f.Tick();
+        b.Turn();
+        f.World.Now += 1;
+        f.Tick();
+        b.Turn();
+        Assert.Equal(1, f.Engine.HeldRefunds);
+        Holds(b, p.Id.Value);
+        f.World.Owners[f.B] = new TamingOwner(f.B, f.B.Entity, 10, new WorldPosition(1, 0, 0));
+        f.World.Now += 1.5;
+        f.Tick();
+        f.Tick();
+        b.Turn();
+        Assert.Equal(0, f.Engine.HeldRefunds);
+        Assert.Equal(2, f.Costs.RefundsTo.Count);
+        Assert.Equal(2, f.Costs.RefundsTo.Select(r => r.Paid.RequestId).Distinct().Count());
+        Assert.Equal(new[] { q.Id, p.Id }, f.Events.OfType<TamingRefundsReturnedEvent>().Select(e => e.Attempt));
+        Holds(b);
+
+        // B and A once more, A with the same save: nothing is held or given again
+        foreach (var (epoch, save) in new[] { (4ul, ""), (5ul, savedA) })
+        {
+            f.World.WorldEpoch = epoch;
+            f.World.Now += 0.25;
+            b.NewWorld();
+            b.List = save;
+            for (var i = 0; i < 3; i++)
+            {
+                f.Tick();
+                b.Turn();
+                f.World.Now += 1;
+            }
+            Assert.Equal(0, f.Engine.HeldRefunds);
+        }
+        Assert.Equal(2, f.Costs.RefundsTo.Count);
+        Assert.Single(f.Events.OfType<TamingRefundsForfeitedEvent>());
+        Holds(b);
+    }
+
+    [Fact]
+    public void A_receipt_given_back_is_never_held_again_and_the_rest_of_the_hold_comes_back_with_its_world()
+    {
+        var b = new Binder();
+        var w = new FakeTamingWorld { WorldEpoch = 1, Now = 0 };
+        var store = Store(b, w);
+        var x = Guid.NewGuid();
+        static CostReceipt Paid() => new(Bait, 1, 1, true) { RequestId = Guid.NewGuid(), Kind = CostKind.StackTake };
+        var (r1, r2, r3) = (Paid(), Paid(), Paid());
+        var hold = Hold(x, 1, 600) with { Paid = [r1, r2, r3] };
+        store.Save(hold);
+        var savedA = b.List;  // A's save, written before the owner got some of it back
+        // r1 given back, r3's refund uncertain (it may have been): neither is ever held again; r2 is still held
+        store.Save(hold with
+        {
+            Paid = [r2],
+            Done = [new TamingRefund(r1, new CostReceipt(Bait, 1, 1, true) { RefundOf = r1.RequestId }),
+                    new TamingRefund(r3, new CostReceipt(Bait, 1, 0, false) { RefundOf = r3.RequestId, Uncertain = true })],
+        });
+        // world B: the hold is forfeited as its world ended
+        w.WorldEpoch = 2;
+        w.Now = 10;
+        b.NewWorld();
+        store.Remove(new TameAttemptId(x));
+        Assert.Empty(store.Restore(2, 10));
+        // back in A, whose save carries all three: the hold comes back with r2 only, and the list is written again so
+        w.WorldEpoch = 3;
+        w.Now = 20;
+        b.NewWorld();
+        b.List = savedA;
+        var back = Assert.Single(store.Restore(3, 20));
+        Assert.Equal((x, 3ul), (back.Attempt.Value, back.WorldEpoch));
+        Assert.Equal(r2.RequestId, Assert.Single(back.Paid).RequestId);
+        var listed = JsonSerializer.Deserialize<JsonElement[]>(b.List)!;
+        Assert.Equal(r2.RequestId, Assert.Single(listed).GetProperty("request").GetGuid());
+    }
+
+    [Fact]
+    public void Two_taming_mods_each_get_their_own_holds_back_with_their_world()
+    {
+        var lists = new Dictionary<string, string>(StringComparer.Ordinal);
+        var w = new FakeTamingWorld { WorldEpoch = 1, Now = 0 };
+        var store = new TamingGateStore
+        {
+            Write = (mod, ops) =>
+            {
+                using var j = JsonDocument.Parse(ops);
+                lists[mod] = j.RootElement.TryGetProperty("set", out var s) ? s.GetRawText() : "[]";
+                return true;
+            },
+            Read = mod => lists.GetValueOrDefault(mod, "[]"), Now = () => w.Now, Mods = () => ["mod-a", "mod-b"], Epoch = () => w.WorldEpoch,
+        };
+        HashSet<Guid> In(string mod) =>
+            JsonSerializer.Deserialize<JsonElement[]>(lists.GetValueOrDefault(mod, "[]"))!.Select(e => e.GetProperty("attempt").GetGuid()).ToHashSet();
+        var (pa, pb) = (Guid.NewGuid(), Guid.NewGuid());
+        store.Save(Hold(pa, 1, 600));
+        store.Save(Hold(pb, 1, 600) with { Definition = "mod-b:cat" });
+        var savedA = new Dictionary<string, string>(lists);
+        Assert.Equal(new[] { pa }, In("mod-a"));
+        Assert.Equal(new[] { pb }, In("mod-b"));
+        // world B: both are forfeited as their world ended; B's lists carry neither
+        w.WorldEpoch = 2;
+        w.Now = 5;
+        lists.Clear();
+        store.Remove(new TameAttemptId(pa));
+        store.Remove(new TameAttemptId(pb));
+        Assert.Empty(store.Restore(2, 5));
+        Assert.Empty(In("mod-a"));
+        Assert.Empty(In("mod-b"));
+        // back in A: each mod's saved list lands (mod-a's with a copy of mod-b's element in it). Each hold comes back under its
+        // own mod, once, and each list is written again with that mod's holds only
+        w.WorldEpoch = 3;
+        w.Now = 10;
+        lists.Clear();
+        lists["mod-a"] = savedA["mod-a"].TrimEnd(']') + "," + savedA["mod-b"].TrimStart('[');
+        lists["mod-b"] = savedA["mod-b"];
+        var back = store.Restore(3, 10);
+        Assert.Equal(new[] { pa, pb }.Order(), back.Select(h => h.Attempt.Value).Order());
+        Assert.Equal("mod-b:cat", back.Single(h => h.Attempt.Value == pb).Definition);
+        Assert.Equal(new[] { pa }, In("mod-a"));
+        Assert.Equal(new[] { pb }, In("mod-b"));
+        w.Now = 11;
+        Assert.Empty(store.Restore(3, 11));
+    }
+
+    [Fact]
+    public void A_list_that_is_never_the_mods_costs_one_write_a_check_and_none_after_the_window()
+    {
+        // the Gate takes none of the mod's writes (or another writer puts its element back each time): the list is never the
+        // mod's holds. The store writes once a check while the window runs, never more, and reads nothing after it
+        var (writes, reads) = (0, 0);
+        var w = new FakeTamingWorld { WorldEpoch = 2, Now = 0 };
+        var store = new TamingGateStore
+        {
+            Write = (_, _) => ++writes < 0,
+            Read = _ =>
+            {
+                reads++;
+                return """[{"note":"not a hold"}]""";
+            },
+            Now = () => w.Now, Mods = () => ["mod-a"], Epoch = () => w.WorldEpoch,
+        };
+        for (w.Now = 0; w.Now <= TamingGateStore.RestoreWindowSeconds + 30; w.Now++) Assert.Empty(store.Restore(2, w.Now));
+        Assert.Equal((121, 121), (writes, reads));
     }
 
     [Fact]

@@ -126,7 +126,10 @@ check them (comments and trailing commas allowed, as `DefineJson` reads them); r
 `HoldRefunds`, a `TimeSpan`; default zero: none) is how long Kiln holds the refund of an owner who is not in game when
 the attempt ends, and gives it to the same character once they are back in the same server world
 (`TamingRefundsReturnedEvent`; `TamingRefundsForfeitedEvent` when the hold or the world ends first, its `Cause`
-`TamingRefundsForfeitedEvent.Expired` or `.WorldEnded`). A full inventory keeps it held and it is tried again.
+`TamingRefundsForfeitedEvent.Expired` or `.WorldEnded`). A full inventory keeps it held and it is tried again. Held
+refunds are saved with the world: a hold forfeited only because its world ended (`.WorldEnded`) comes back when that
+world runs again (a restart, or a host who goes back to it), and the same attempt can still end with
+`TamingRefundsReturnedEvent`.
 
 Step kinds:
 

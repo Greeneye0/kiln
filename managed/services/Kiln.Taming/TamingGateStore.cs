@@ -32,9 +32,15 @@ internal sealed class TamingGateStore : ITamingHeldStore
     internal const double RestoreWindowSeconds = 120;
 
     private readonly Dictionary<TameAttemptId, (string Mod, TamingHeldRefunds Hold)> _holds = new();
-    // 1.0 review 2 (R2-4): every attempt this process held a refund of (saved, adopted; given back, forfeited or not yet): never
-    // adopted from a list again (a save's older list, or a read before the Gate's turn applied Kiln.Taming's own write)
+    // R2-4: the attempts of this world session, never adopted from a list again in it: held, adopted or ended in it (a read
+    // that lags Kiln.Taming's own write by a turn, a save's older copy of the list), and the holds still held from the session
+    // before (they end in this one). It starts anew with each session (R2-4 review 1): a hold that ended only because its
+    // world did is still in that world's save, and comes back when that world runs again, as after a restart.
     private readonly HashSet<TameAttemptId> _seen = new();
+    // every paid receipt this process gave back, or may have (an uncertain refund, or one with no answer): never held again
+    // from a list, in any session (a world's save written before its last write reached the Gate, a list one world left in
+    // kiln.pets' rows for the next on a tree without its reset)
+    private readonly HashSet<Guid> _given = new();
     private readonly List<TamingHeldRefunds> _back = new();  // adopted by a write's read: for the engine at the next Restore
     private ulong _epoch;
     private double _since = double.NaN;
@@ -59,16 +65,24 @@ internal sealed class TamingGateStore : ITamingHeldStore
 
     public void Save(TamingHeldRefunds hold)
     {
+        var now = Now();
+        var open = Window(Epoch?.Invoke() ?? _epoch, now);  // the session first: a hold of this session is in its set
         var mod = ModOf(hold.Definition);
+        Given(hold);
         _seen.Add(hold.Attempt);
         _holds[hold.Attempt] = (mod, hold);
-        Flush(mod);
+        Flush(mod, now, open);
     }
 
-    public void Remove(TameAttemptId attempt)
+    public void Remove(TameAttemptId attempt) => End(new TamingHeldRefunds { Attempt = attempt });
+
+    public void End(TamingHeldRefunds last)
     {
-        if (!_holds.Remove(attempt, out var was)) return;
-        Flush(was.Mod);
+        var now = Now();
+        var open = Window(Epoch?.Invoke() ?? _epoch, now);
+        Given(last);
+        _seen.Add(last.Attempt);
+        if (_holds.Remove(last.Attempt, out var was)) Flush(was.Mod, now, open);
     }
 
     public IReadOnlyList<TamingHeldRefunds> Restore(ulong epoch, double now)
@@ -82,22 +96,33 @@ internal sealed class TamingGateStore : ITamingHeldStore
         return back;
     }
 
+    // the receipts given back (or that may have been) as a hold changed or ended
+    private void Given(TamingHeldRefunds hold)
+    {
+        foreach (var d in hold.Done)
+            if (d.Refund is null or { Committed: true } or { Uncertain: true }) _given.Add(d.Paid.RequestId);
+    }
+
     // a mod's list as the Gate keeps it (the whole list each time; an empty list clears it). While the window runs the list is
     // read first, so a saved one that landed is adopted and kept: a write is never held back, and never loses a saved hold
-    private void Flush(string mod)
+    private void Flush(string mod, double now, bool open)
     {
-        var now = Now();
-        if (Window(Epoch?.Invoke() ?? _epoch, now)) Absorb(mod, now);
+        if (open) Absorb(mod, now);
         Put(mod, now);
     }
 
     private void Put(string mod, double now)
     {
-        var mine = _holds.Values.Where(v => v.Mod == mod).SelectMany(v => Record(v.Hold, now)).ToArray();  // one element per receipt
+        var mine = Mine(mod).SelectMany(h => Record(h, now)).ToArray();  // one element per receipt
         Write(mod, mine.Length == 0 ? """{"clear":true}""" : JsonSerializer.Serialize(new { set = mine }, Json));
     }
 
-    // the session's window for the Gate's restored lists, from the first call that sees the session (0, no world: none)
+    // the mod's holds of this world session: a hold of the session before ends in this one and is never written into its list
+    private IEnumerable<TamingHeldRefunds> Mine(string mod) =>
+        _holds.Values.Where(v => v.Mod == mod && (_epoch == 0 || v.Hold.WorldEpoch == _epoch)).Select(v => v.Hold);
+
+    // the session's window for the Gate's restored lists, from the first call that sees the session (0, no world: none). A new
+    // session's set starts with the holds still held from the one before
     private bool Window(ulong epoch, double now)
     {
         if (epoch == 0) return false;
@@ -105,14 +130,16 @@ internal sealed class TamingGateStore : ITamingHeldStore
         {
             _epoch = epoch;
             _since = now;
+            _seen.Clear();
+            _seen.UnionWith(_holds.Keys);
         }
         return now - _since <= RestoreWindowSeconds;
     }
 
-    // The mod's list now. An element of an attempt this process never held, of a definition of this mod, is the world's save
-    // (adopted). Nothing else is: an attempt held before, another mod's definition, an element Kiln.Taming does not write.
-    // False: the list is not the mod's holds (the save's list replaced Kiln.Taming's own as it landed, or another writer
-    // changed it): written again.
+    // The mod's list now. An element of an attempt this session has not had, of a definition of this mod, is the world's save
+    // (adopted), without the receipts this process gave back. Nothing else is: another mod's definition, an element
+    // Kiln.Taming does not write. False: the list is not the mod's holds (the save's list replaced Kiln.Taming's own as it
+    // landed, or another writer changed it): written again.
     private bool Absorb(string mod, double now)
     {
         string? json;
@@ -121,13 +148,16 @@ internal sealed class TamingGateStore : ITamingHeldStore
         if (json is null) return true;  // the Gate has none to give
         var rows = Rows(json);
         foreach (var h in Holds(rows ?? [], _epoch, now))
-            if (ModOf(h.Definition) == mod && _seen.Add(h.Attempt))
-            {
-                _holds[h.Attempt] = (mod, h);
-                _back.Add(h);
-            }
+        {
+            if (ModOf(h.Definition) != mod || !_seen.Add(h.Attempt)) continue;
+            var paid = h.Paid.Where(p => !_given.Contains(p.RequestId)).ToArray();
+            if (paid.Length == 0) continue;
+            var hold = paid.Length == h.Paid.Count ? h : h with { Paid = paid };
+            _holds[h.Attempt] = (mod, hold);
+            _back.Add(hold);
+        }
         var listed = rows?.Select(r => r is null ? default : (r.Attempt, r.Request)).Order();
-        var mine = _holds.Values.Where(v => v.Mod == mod).SelectMany(v => v.Hold.Paid.Select(p => (v.Hold.Attempt.Value, p.RequestId))).Order();
+        var mine = Mine(mod).SelectMany(h => h.Paid.Select(p => (h.Attempt.Value, p.RequestId))).Order();
         return listed is not null && listed.SequenceEqual(mine);
     }
 
@@ -159,10 +189,19 @@ internal sealed class TamingGateStore : ITamingHeldStore
     // a saved list -> holds of this world session: the time they had left from now; receipts of no ledger of this process
     internal static IReadOnlyList<TamingHeldRefunds> Parse(string json, ulong epoch, double now) => Holds(Rows(json) ?? [], epoch, now);
 
+    // each element on its own: one Kiln.Taming cannot read (not an object, a field of another type) is null and costs only
+    // itself; null when the list is no JSON array
     private static Element?[]? Rows(string json)
     {
-        try { return json.Length == 0 ? [] : JsonSerializer.Deserialize<Element?[]>(json, Json) ?? []; }
+        if (json.Length == 0) return [];
+        JsonElement[] all;
+        try { all = JsonSerializer.Deserialize<JsonElement[]>(json) ?? []; }
         catch (JsonException) { return null; }
+        return all.Select(e =>
+        {
+            try { return e.ValueKind == JsonValueKind.Object ? e.Deserialize<Element>(Json) : null; }
+            catch (JsonException) { return null; }
+        }).ToArray();
     }
 
     // a hold's time left is at most what a definition may hold (an element with more, or none, is no save's)
