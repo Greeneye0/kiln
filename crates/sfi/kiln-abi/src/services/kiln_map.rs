@@ -45,6 +45,7 @@ pub const KILN_MAP_OP_REVEAL: u32 = 5;
 pub const KILN_MAP_OP_SWITCH_TAB: i32 = 3;
 pub const KILN_MAP_PAN_ACTIVE: i32 = 2;
 pub const KILN_MAP_PAN_IDLE: i32 = 1;
+pub const KILN_MAP_PAN_LIMIT_NEXT_WORLD: i32 = 1;
 pub const KILN_MAP_PAN_OFF: i32 = 0;
 pub const KILN_MAP_REASON: u32 = 160;
 pub const KILN_MAP_REFUSED: i32 = 2;
@@ -91,6 +92,7 @@ pub const KILN_MAP_TILE_MISSING: i32 = 3;
 pub const KILN_MAP_TILE_PENDING: i32 = 2;
 pub const KILN_MAP_V4_SIZE: u32 = 160;
 pub const KILN_MAP_V5_SIZE: u32 = 216;
+pub const KILN_MAP_V6_SIZE: u32 = 224;
 pub const KILN_MAP_VERSION: u32 = 4;
 pub const KILN_MAP_VIEW_CLIP: i32 = 2;
 pub const KILN_MAP_VIEW_CURSOR: i32 = 8;
@@ -340,6 +342,15 @@ pub struct KilnMapPanInfo {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnMapPanLimitInfo {
+    pub size: u32,
+    pub flags: u32,
+    pub owner: KilnOwner,
+    pub bounds: KilnMapWorldBounds,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnMapApi {
     pub header: KilnServiceHeader,
     pub view: Option<unsafe extern "C" fn(*mut KilnMapView) -> KilnResult>,
@@ -368,4 +379,5 @@ pub struct KilnMapApi {
     pub pan_limit: Option<unsafe extern "C" fn(KilnOwner, *const KilnMapWorldBounds, *mut KilnHandle) -> KilnResult>,
     pub pan_limit_remove: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
     pub pan_info: Option<unsafe extern "C" fn(*mut KilnMapPanInfo) -> KilnResult>,
+    pub pan_limit_info: Option<unsafe extern "C" fn(KilnHandle, *mut KilnMapPanLimitInfo) -> KilnResult>,
 }

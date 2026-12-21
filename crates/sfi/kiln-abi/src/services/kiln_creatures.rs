@@ -262,6 +262,14 @@ pub struct KilnRuleWork {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnRuleJobHandlerInfo {
+    pub size: u32,
+    pub id: u32,
+    pub owner: KilnOwner,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnAttackOverride {
     pub size: u32,
     pub forced: i32,
@@ -433,4 +441,6 @@ pub struct KilnCreaturesApi {
     pub villager_return_to_post: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnVec3) -> KilnResult>,
     pub target_forget: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnEntity) -> KilnResult>,
     pub control_target: Option<unsafe extern "C" fn(KilnEntity, *mut KilnCreatureControlTarget) -> KilnResult>,
+    pub rules_job_handler_get: Option<unsafe extern "C" fn(u32, *mut KilnRuleJobHandlerInfo) -> KilnResult>,
+    pub rules_job_handlers: Option<unsafe extern "C" fn(*mut KilnRuleJobHandlerInfo, u32, *mut u32) -> KilnResult>,
 }
