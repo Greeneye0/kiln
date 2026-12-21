@@ -260,11 +260,27 @@ internal static class ProtectedTrips
         lock (Gate) return ByPlayer.TryGetValue(player, out var t) ? t.Handle.Id : 0;
     }
 
+    private static uint NextId()
+    {
+        var id = unchecked((uint)Interlocked.Increment(ref _next));
+        return id != 0 ? id : unchecked((uint)Interlocked.Increment(ref _next));
+    }
+
+    // A late ProtectedTeleport.To's trip (code of a mod that already unloaded; a boot-time author's code after its OnBoot):
+    // it has ended, Refused, before anything was read, applied or moved, and only the late call's one line is logged.
+    // Refused, not abandoned: a canceled Completion would throw into the late code's await.
+    internal static ProtectedTrip Late(EntityId player, WorldPosition target, ModContext? mod)
+    {
+        var handle = new ProtectedTrip(NextId(), player, default, target, mod?.Info.Id ?? "");
+        handle.Finish(new ProtectedTeleportResult(ProtectedTeleportOutcome.Refused, player, default, target, "the mod has unloaded",
+            TimeSpan.Zero, false));
+        return handle;
+    }
+
     internal static ProtectedTrip Start(EntityId player, WorldPosition target, ProtectedTeleportOptions o, ModContext? mod)
     {
         EnsureStarted();
-        var id = unchecked((uint)Interlocked.Increment(ref _next));
-        if (id == 0) id = unchecked((uint)Interlocked.Increment(ref _next));
+        var id = NextId();
         var began = DateTime.UtcNow;
         var start = World.TryGetPosition(player, out var at) ? at : default;
         var handle = new ProtectedTrip(id, player, start, target, mod?.Info.Id ?? "kiln");
@@ -308,8 +324,14 @@ internal static class ProtectedTrips
         if (mod is not null)
         {
             Action retire = () => Abandon(trip);
-            mod.Retiring += retire;
             trip.Unhook = () => mod.Retiring -= retire;
+            // a mod that went gone while its set was applied: its Retiring never runs, so the trip ends here (after the
+            // add, so a retirement that runs meanwhile finds it)
+            if (!mod.TryOnRetiring(retire))
+            {
+                Abandon(trip);
+                return handle;
+            }
         }
         RulesRuntime.Dirty();  // the player's game hears the trip's id with its rules
         RulesRuntime.Log(LogLevel.Info, $"{handle.DisplayName}: started by {handle.Owner} from {start}" +

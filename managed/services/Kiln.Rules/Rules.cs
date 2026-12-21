@@ -45,9 +45,9 @@ public static unsafe class Rules
 
     /// <summary>Applies <paramref name="rules"/> to <paramref name="scope"/> until the returned handle is disposed, the
     /// calling mod unloads, <paramref name="duration"/> runs out, or (for a single player) the player leaves. A late call
-    /// (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it) applies nothing and
-    /// answers a set that has already ended (<see cref="RuleSet.Active"/> false; its <see cref="RuleSet.Owner"/> the gone
-    /// mod's id, or empty when its thread names no mod).</summary>
+    /// (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it; a boot-time author's
+    /// code after its OnBoot) applies nothing and answers a set that has already ended (<see cref="RuleSet.Active"/> false;
+    /// its <see cref="RuleSet.Owner"/> the gone mod's id, or empty when its thread names no mod).</summary>
     /// <exception cref="ArgumentException">A value is out of range (named in the message).</exception>
     [TickThreadOnly]
     public static RuleSet Apply(RuleScope scope, PlayerRules rules, TimeSpan? duration = null, string? label = null)
@@ -185,7 +185,8 @@ public sealed class RuleSet : IDisposable
     /// <summary>The rules this set asks for. <see cref="Update"/> replaces them.</summary>
     public PlayerRules Rules { get; private set; }
 
-    /// <summary>Id of the mod that applied it ("kiln" outside mod code).</summary>
+    /// <summary>Id of the mod that applied it ("kiln" outside mod code). "" for the ended set of a late Apply with no mod on
+    /// its thread.</summary>
     public string Owner { get; }
 
     /// <summary>A name for the set, for logs and listings; empty when none was given.</summary>

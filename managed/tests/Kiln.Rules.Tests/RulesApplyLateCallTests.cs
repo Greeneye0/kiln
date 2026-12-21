@@ -39,4 +39,60 @@ public sealed class RulesApplyLateCallTests
         k.Run(own.Dispose);
         Assert.False(own.Active);
     }
+
+    // ProtectedTeleport.To read its caller raw: code of a mod that already unloaded started a trip on the tick (its protection
+    // then ended at once in 1.0, refused with a reason about the player's rules), and with no mod on the tick started one as
+    // Kiln's own. Now it starts nothing and answers a trip that has ended, Refused, "the mod has unloaded", before the tick
+    // check: no throw, no set, no trip.
+    [Fact]
+    public void A_late_protected_teleport_starts_nothing_and_answers_a_refused_trip()
+    {
+        using var k = new KilnHarness();
+        var player = k.Players.Join("LateTrip");
+        k.Step();
+        var old = HostAccess.CreateContext(new ModInfo("late-trip", "late-trip", "1.0.0", Path.GetTempPath()), 0x7203, Path.GetTempPath());
+        var trips = new System.Collections.Concurrent.ConcurrentQueue<ProtectedTrip>();
+        var state = () => (rulesapi::Kiln.Rules.Active.Count, ProtectedTeleport.Of(player.Entity) is null);
+        k.Run(() => LateCalls.LateCall(old, () => trips.Enqueue(ProtectedTeleport.To(player.Entity, new WorldPosition(10, 20, 30))), state));
+        Assert.Equal(3, trips.Count);
+        Assert.All(trips, t =>
+        {
+            Assert.Equal(ProtectedTripPhase.Ended, t.Phase);
+            Assert.True(t.Completion.IsCompletedSuccessfully);
+            Assert.Equal((ProtectedTeleportOutcome.Refused, "the mod has unloaded"), (t.Completion.Result.Outcome, t.Completion.Result.Reason));
+            Assert.NotEqual(0u, t.Id);
+        });
+        Assert.Equal(2, trips.Count(t => t.Owner == "late-trip"));
+        Assert.Equal(1, trips.Count(t => t.Owner == ""));
+        Assert.Equal((0, true), k.Run(state));
+    }
+
+    // A boot-time author's code after its OnBoot (a handler it left, on the tick) is late too: in 33.23 its Apply and To
+    // acted; now they answer the ended set and the refused trip, with no throw and nothing left on its context.
+    [Fact]
+    public void A_boot_authors_rule_set_and_trip_after_its_OnBoot_do_nothing()
+    {
+        using var k = new KilnHarness();
+        var player = k.Players.Join("BootRules");
+        k.Step();
+        var boot = HostAccess.CreateContext(new ModInfo("boot-rules", "boot-rules", "1.0.0", Path.GetTempPath()), 0x7204, Path.GetTempPath());
+        boot.EndBoot();
+        var (set, trip) = k.Run(() =>
+        {
+            var outer = ModContext.CurrentMod;
+            ModContext.CurrentMod = boot;
+            try
+            {
+                return (rulesapi::Kiln.Rules.Apply(player.Entity, new PlayerRules { NoGlider = true }),
+                        ProtectedTeleport.To(player.Entity, new WorldPosition(10, 20, 30)));
+            }
+            finally { ModContext.CurrentMod = outer; }
+        });
+        Assert.False(set.Active);
+        Assert.Equal("boot-rules", set.Owner);
+        Assert.Equal((ProtectedTeleportOutcome.Refused, "the mod has unloaded"), (trip.Completion.Result.Outcome, trip.Completion.Result.Reason));
+        Assert.Equal(0, k.Run(() => rulesapi::Kiln.Rules.Active.Count));
+        Assert.Null(ProtectedTeleport.Of(player.Entity));
+        Assert.Equal(0, boot.RetiringHandlers);
+    }
 }
