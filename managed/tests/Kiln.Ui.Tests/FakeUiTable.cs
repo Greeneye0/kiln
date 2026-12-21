@@ -70,7 +70,9 @@ internal static unsafe class FakeUiTable
     {
         public readonly List<string> Logs = [];
         public string Version => "test";
-        public bool IsTickThread => true;
+        /// <summary>The tick thread's managed id; 0 (the default): every thread is the tick thread.</summary>
+        public int TickThreadId;
+        public bool IsTickThread => TickThreadId == 0 || Environment.CurrentManagedThreadId == TickThreadId;
         public bool HasFeature(string name) => Features.Contains(name);
         public void Log(ulong owner, LogLevel level, string text) { lock (Logs) Logs.Add($"{level}: {text}"); }
         public nint Service(string name, uint minVersion) =>
