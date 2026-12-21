@@ -394,9 +394,9 @@ public sealed partial class ClientPassMod
     private static void StopChecks(CheckContext c, string[] log, int from, string what)
     {
         var lines = log.Skip(from).ToArray();
-        c.Expect(lines.Any(l => l.Contains("hooks: typed link \"world/slice-record\" on rva ", StringComparison.Ordinal)) ||
-                 log.Take(from).Any(l => l.Contains("hooks: typed link \"world/slice-record\" on rva ", StringComparison.Ordinal)),
-            $"{what}: the scoped link is on the runner (hooks: typed link \"world/slice-record\" on rva ...)", "");
+        // The runner has one hook for everyone, named after the game function; kiln.world's link on it is a subscription.
+        c.Expect(log.Any(l => l.Contains("hooks: typed link \"types.programRunner\" on rva ", StringComparison.Ordinal)),
+            $"{what}: the program runner is hooked (hooks: typed link \"types.programRunner\" on rva ...)", "");
         c.Expect(log.Any(l => l.Contains("WhenArchetype reads each slice's archetype from the engine's slice record (a scoped checked link", StringComparison.Ordinal)),
             $"{what}: kiln.world's scoped success line", "");
         foreach (var bad in StopForbidden)
@@ -404,7 +404,7 @@ public sealed partial class ClientPassMod
             var hit = lines.FirstOrDefault(l => l.Contains(bad, StringComparison.Ordinal));
             c.Expect(hit is null, $"{what}: no \"{bad}\" line", hit?.Trim() ?? "none");
         }
-        var fault = lines.FirstOrDefault(l => l.Contains("typed link \"world/slice-record\"", StringComparison.Ordinal) && l.Contains("faulted", StringComparison.Ordinal));
+        var fault = lines.FirstOrDefault(l => l.Contains("subscriber \"world/slice-record\"", StringComparison.Ordinal) && l.Contains(" faulted ", StringComparison.Ordinal));
         c.Expect(fault is null, $"{what}: the slice-record link never faulted", fault?.Trim() ?? "none");
         var waits = lines.Count(l => l.Contains("waiting for world jobs before STOPPING (WaitWorldJobs)", StringComparison.Ordinal));
         var dones = lines.Count(l => l.Contains("its jobs are drained by the engine (WaitWorldJobs, ", StringComparison.Ordinal));

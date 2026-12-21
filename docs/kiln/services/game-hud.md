@@ -194,8 +194,8 @@ Not verified (kiln-core's half; the managed half is in [ui.md](../ui.md#the-game
   hash is not passed to `UiScopeOpen` and is not in the exe. `LOOT` and `MULTITOOL` will probably never be `SEEN`. The other
   eleven parts, and the play HUD's space, have their hash in the game's code, followed by a call that reaches `UiScopeOpen`;
 - whether `ui/node.rect` is parent-relative for the crosshair (not determined, above);
-- the menu screens' hotbar in a game since the fix (inventory, chest, and the screens that draw the Backpack through a
-  pointer); the rule rests on static analysis of the seven client builds 26404966 to 27410447 and on unit tests;
+- the hotbar on the other menu screens since the fix, those that draw the Backpack through a pointer (Backpack and chest
+  are checked, below); there the rule rests on static analysis of the seven client builds 26404966 to 27410447 and on unit tests;
 - the anchor of a scale on a part that moves (the anchor is chosen from the part's last layout, which already holds the move);
 - whether a part opened under another scope that is itself scaled stacks as intended (it pushes on the stack's top);
 - that no other mod's hook on the same two game functions changes what Kiln sees;
@@ -222,7 +222,10 @@ Not verified (kiln-core's half; the managed half is in [ui.md](../ui.md#the-game
 
 The HUD parts resolve offline on all seven client builds, with the same constants (`ui/scope.outline` 0x20, `ui/node.pos`
 0x70, `ui/ctx.clip` 0x21d0, the transform stack at 0x21e0 / 0x4208 / 0x4210, `ui/dl.*` 0x3522c and 0x352d2). They were seen
-in a game on 27234833; on 27410447 only in a player's report (a moved hotbar).
+in a game on 27234833, and the hotbar on 27410447 (0.2.0-dev.33.22, a hosted local world, 2560x1440, edits through the debug
+bridge): moved, hidden and scaled 1.5 it shows so in play. With it moved or hidden, the Backpack's own hotbar stays where
+the game puts it, and so it does on a chest's screen with it moved, where a hover and a right click reach the slot that
+is drawn there. An empty edit set puts it back.
 
 A build where a name does not resolve keeps that feature off with the reason in kiln.log and the capability row.
 
