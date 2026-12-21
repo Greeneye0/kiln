@@ -74,12 +74,14 @@ has stopped running depends on the mod API its mod is made for: the manifest's `
   home. In the game a creature that stops running cowers where it is until something hits it (the state `WaitAfterFlee`), and only a rule ends
   that, so Kiln adds the rule the game gives its own birds. It is called `<block>.afterFlee`; if a rule of yours already has that name, yours keeps
   it and Kiln's takes a number (`<block>.afterFlee#2`).
-- **A mod made before 1.0** (an `apiVersion` of 0.x, and no `kilnBuild.api` of 1.0 or later). Kiln adds no rule, and the block loads as it did
-  before 1.0: the same arsenal, with the same room in its 32 rules. After running away the creature waits as the game has it. kiln.log says so
-  once for the block, as info; the mod's report does not. To end the wait, write the rule below yourself, or build the mod for mod API 1.0.
+- **A mod made before 1.0** (a `kilnBuild.api` before 1.0, or no `kilnBuild.api` and an `apiVersion` of 0.x, or a manifest with neither).
+  Kiln adds no rule, and the block loads as it did before 1.0: the same arsenal, with the same room in its 32 rules. After running away the
+  creature waits as the game has it. kiln.log says so once for the block, as info; the mod's report does not. To end the wait, write the rule
+  below yourself, or build the mod for mod API 1.0.
 - **A rule of your own on the wait.** Any rule of the block's with `Is.InState(EnemyState.WaitAfterFlee)` in its `When` (not negated, alone or
-  among other states) leaves the wait to you: Kiln adds none, whatever your rule does there. This is the rule Kiln adds, and a mod made before 1.0
-  can write it the same way:
+  among other states) leaves the wait to you: Kiln adds none, whatever your rule does there. So does the game's own `StateConstrain` on that
+  state written out (`Is.Game`, or `"type"` in a data file), in any form the game reads: names in any case, a list, a mask. This is the rule Kiln
+  adds, and a mod made before 1.0 can write it the same way:
 
   ```csharp
   new RuleBlock
