@@ -238,8 +238,8 @@ Events.On<PlayerSelectingAmmoEvent>(e =>
 ### Good to know about plays
 
 - **Results.** `result.Ok`, or `result.Refusal` and `result.Reason`: a closed gate (a menu, Kiln's UI), `NoPlayer` (no
-  world yet), `Unsupported` (this game build lacks it: the special's names, the stick, the hotbar's or the spell's input), `Blocked`
-  (another mod's tool mode keeps that input), `Down` (a second hold of the same action: release it first), `NotListed`
+  world yet, or no player in it), `Unsupported` (this game build lacks it: the special's names, the stick, the hotbar's
+  or the spell's input), `Blocked` (another mod's tool mode keeps that input), `Down` (a second hold of the same action: release it first), `NotListed`
   (`SelectAmmoItem(item)` of an item the list does not have), and more
   ([the list](../services/client-game-input.md#plays-since-020-dev3318)).
 - **Nothing gets stuck.** Opening a menu, leaving the world, disposing the player or unloading your mod lets go of

@@ -293,7 +293,7 @@ Kiln wrote for it).
 | `Gate` | a gate is closed (`Gate` says which); a step that was down ends there |
 | `Skipped` | the game skipped its input writer for a sample of it (blocked input): Kiln took its input back out of that message |
 | `Changed` | the game did not get what the step asked for: the record changed before the input message sent it, or another player kept the action down (or chose another slot or spell) at that sample |
-| `NoPlayer` | no local player in a live client world (answered at once), or it changed |
+| `NoPlayer` | no live client world (answered at once), no local player in it for about a second after the call, or it changed |
 | `WorldEnded` | the client world ended |
 | `Ended` | the player was disposed (or finalized), or its mod unloaded, first |
 | `Unsupported` | not on this build: `Special`'s names, the stick (`client.game_input_stick`), the action bar (`client.actionbar_hold`) or the input of `SelectAmmo`; answered at once |
@@ -340,7 +340,9 @@ with a `KilnGameInputStep` {size, kind (`KILN_GAME_STEP_PRESS`, `_HOLD`, `_RELEA
 (`KILN_GAME_STEP_STICK`, `KILN_GAME_STEP_RELATIVE`), slot, stick_x, stick_y}. `out_now->status` is `KILN_GAME_RESULT_QUEUED`
 (then `done(result, user)` comes once: on the game's main thread, except an `ENDED` from `unsubscribe(play)`, which comes
 on the thread that calls it) or `KILN_GAME_RESULT_REFUSED` at once (`NO_PLAYER`,
-`UNSUPPORTED`; no `done`). `KilnGameInputResult` {size, status, reason (`KILN_GAME_REFUSED_*`), gate, flags
+`UNSUPPORTED`; no `done`). Steps queued before the session's first sample (the first use puts the hooks in) wait for it
+since 0.2.0-dev.33.24, keep the time between them, and end `NO_PLAYER` through `done` when none comes for about a second; an
+older Kiln refuses them at once. `KilnGameInputResult` {size, status, reason (`KILN_GAME_REFUSED_*`), gate, flags
 (`KILN_GAME_RESULT_UNCHECKED`), samples, first_step, last_step, first_sequence, last_sequence}. `unsubscribe(play)`
 answers the open steps `ENDED` through `done` before it returns; a revoked owner's play ends without calls. The header
 has the full rules.

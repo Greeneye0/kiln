@@ -110,7 +110,8 @@ public enum GameInputRefusal
     /// sent it, or another <see cref="GameInputPlayer"/> kept the action down at that sample (two players of one action are
     /// two keys bound to it: down wins over the other's release) or selected another slot (or spell) at it.</summary>
     Changed = 3,
-    /// <summary>No local player in a live client world, or it changed (a respawn as a new entity).</summary>
+    /// <summary>No local player in a live client world, or it changed (a respawn as a new entity). In a live client world
+    /// that has no player yet the step waits about a second for one first (since 0.2.0-dev.33.24).</summary>
     NoPlayer = 4,
     /// <summary>The client world ended.</summary>
     WorldEnded = 5,

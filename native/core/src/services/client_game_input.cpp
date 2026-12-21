@@ -103,6 +103,12 @@ struct PlayStep {
     uint32_t samples = 0;   // samples written for it (the result's)
     uint32_t first_step = 0, last_step = 0;
     uint64_t first_seq = 0;
+    // whose it is: the client session it was queued in, and that session's player (0: none was sampled yet, so it waits
+    // for the session's first sample: first_sample_locked, client_step)
+    uint32_t session = 0;
+    KilnEntity player = 0;
+    int64_t at = 0;             // waiting: when it was queued; once the first sample came: when it may start
+    uint32_t client_steps = 0;  // waiting: g_client_steps when it was queued
 };
 // One action of one play: down from `since` while `holder` (a PRESS running or a HOLD) keeps it.
 struct Channel {
@@ -117,6 +123,12 @@ struct Play {
     uint32_t count = 0, next_id = 0;
     std::array<Channel, KILN_GAME_ACTION_COUNT> chans{};
 };
+
+// A step queued before the session's first sample ends NO_PLAYER when none came for this long and for this many client
+// steps (a loading hitch is one long step).
+constexpr int64_t kFirstSampleNs = 1'000'000'000;
+constexpr uint32_t kFirstSampleSteps = 3;
+std::atomic<uint32_t> g_client_steps{0};  // client_step calls
 
 // ---- subscriptions ----
 enum class Kind : uint8_t { Handler, Repeat, Hold, Play };
@@ -489,19 +501,52 @@ void accept_locked(Slot& slot, uint32_t i, uint32_t gate_now, uint64_t seq, uint
     deliver_locked(slot, e.r, e.user);
 }
 
-// Every step of the play queued before now ends with `reason` (steps queued from inside these calls wait for the next
-// sample); its actions go up (Kiln stops writing them).
-void end_steps_locked(Slot& slot, uint32_t reason, uint32_t gate_now, uint64_t seq) {
+// Every step of the play queued before now ends with why(step), 0 keeps it (steps queued from inside these calls wait for
+// the next sample); its actions go up (Kiln stops writing them).
+template <class Why>
+void end_each_step_locked(Slot& slot, Why why, uint32_t gate_now, uint64_t seq) {
     Play& p = slot.play;
     const uint32_t newest = p.next_id;
     for (uint32_t i = 0; i < p.count;) {
-        if (p.steps[i].id > newest) {
-            ++i;
-            continue;
-        }
-        refuse_locked(slot, i, reason, gate_now, seq);
+        const uint32_t reason = p.steps[i].id > newest ? uint32_t{KILN_GAME_REFUSED_NONE} : why(p.steps[i]);
+        if (reason) refuse_locked(slot, i, reason, gate_now, seq);
+        else ++i;
     }
     for (Channel& c : p.chans) c = Channel{};
+}
+void end_steps_locked(Slot& slot, uint32_t reason, uint32_t gate_now, uint64_t seq) {
+    end_each_step_locked(slot, [reason](const PlayStep&) { return reason; }, gate_now, seq);
+}
+
+// The sample's player is the step's: the one it was queued for, or the first of the session it waits for.
+bool for_player(const PlayStep& st, const KilnGameInputSample& s) {
+    return st.session == s.client_session && (!st.player || st.player == s.player);
+}
+
+// The first sample the play's waiting steps get: the first of them may start now, each later one as long after it as it
+// was queued after it.
+void first_sample_locked(Play& p, const KilnGameInputSample& s, int64_t now) {
+    bool first = true;
+    int64_t late = 0;
+    for (uint32_t i = 0; i < p.count; ++i) {
+        PlayStep& st = p.steps[i];
+        if (st.player || st.session != s.client_session) continue;
+        if (first) late = now - st.at;
+        first = false;
+        st.player = s.player;
+        st.at += late;
+    }
+}
+
+// The play's steps that waited for a first sample longer than they may (client_step): NO_PLAYER.
+void end_waiting_locked(Slot& slot, int64_t now, uint32_t steps) {
+    Play& p = slot.play;
+    const uint32_t newest = p.next_id;
+    for (uint32_t i = 0; i < p.count && !slot.dead;) {
+        const PlayStep& st = p.steps[i];
+        if (st.player || st.id > newest || now - st.at < kFirstSampleNs || steps - st.client_steps < kFirstSampleSteps) ++i;
+        else refuse_locked(slot, i, KILN_GAME_REFUSED_NO_PLAYER, gate(), 0);
+    }
 }
 
 // The steps that kept an action down lost a sample (g_play_gap): they end with `reason`, their actions up.
@@ -628,8 +673,10 @@ void run_play_locked(Slot& slot, Frame& f) {
     const uint32_t newest = p.next_id;  // steps queued during this sample wait for the next one
     bool busy[kAmmoChannel + 1] = {};
     for (Channel& c : p.chans) c.written = false;
+    first_sample_locked(p, s, f.now);
     for (uint32_t i = 0; i < p.count && !slot.dead;) {
         PlayStep& st = p.steps[i];
+        if (!st.player || st.at > f.now) break;  // its time has not come: neither it nor what was queued after it
         const uint32_t kind = st.step.kind;
         if (st.id > newest || (kind == KILN_GAME_STEP_HOLD && st.started)) {  // a started HOLD: its channel, below
             ++i;
@@ -1135,12 +1182,17 @@ void observe(const Observation& o, const Game& g) {
     const bool open = s.gate == KILN_GAME_INPUT_GATE_OPEN || unfocused;
     if (!open || !same) {
         // Closed (or a new session or player): nobody is asked, nothing is written, and every repeat starts over; the
-        // plays' steps end (a new player: NO_PLAYER; closed: GATE), their actions up.
+        // plays' steps end (another player's: NO_PLAYER; closed: GATE), their actions up. Steps that waited for this
+        // player's first sample stay when the gate is open: it plays them.
+        const auto why = [&](const PlayStep& st) -> uint32_t {
+            if (!for_player(st, s)) return KILN_GAME_REFUSED_NO_PLAYER;
+            return open ? KILN_GAME_REFUSED_NONE : KILN_GAME_REFUSED_GATE;
+        };
         if (!g_repeats_reset) reset_repeats_locked();
         g_repeats_reset = true;
         for (uint32_t i = 0; i < n; ++i)
             if (g_slots[i].kind == Kind::Play && !g_slots[i].dead)
-                end_steps_locked(g_slots[i], same ? KILN_GAME_REFUSED_GATE : KILN_GAME_REFUSED_NO_PLAYER, s.gate, s.sequence);
+                end_each_step_locked(g_slots[i], why, s.gate, s.sequence);
         if (!open) {
             settle_aim(base, o.record, 0, digital, g);
             retire_locked();
@@ -1340,6 +1392,19 @@ void message(uintptr_t record, KilnEntity entity, uint32_t step, uint32_t live_s
     if (k.ammo && g_layout.ammo) unselect(g_layout.ammo, k.ammo_selection);
 }
 
+void client_step() {
+    const uint32_t steps = g_client_steps.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (!g_live_count.load(std::memory_order_acquire)) return;
+    std::unique_lock lock(g_list_mu, std::try_to_lock);
+    if (!lock.owns_lock()) return;  // the next step looks again
+    const int64_t now = now_ns();
+    const uint32_t n = g_count;
+    for (uint32_t i = 0; i < n; ++i)
+        if (g_slots[i].kind == Kind::Play && !g_slots[i].dead)
+            end_waiting_locked(g_slots[i], now, steps);
+    retire_locked();
+}
+
 void session_ended(uint32_t session) {
     uint32_t ended = g_ended.load(std::memory_order_acquire);
     while (session > ended && !g_ended.compare_exchange_weak(ended, session, std::memory_order_acq_rel)) {
@@ -1459,15 +1524,14 @@ bool step_valid(const KilnGameInputStep& st) {
     }
 }
 
-// A sample of the live client session is there (the player a step would play for).
-bool have_player(const Env& env) {
+// The player of the last sample of `session`, 0 while it has none.
+KilnEntity sampled_player(uint32_t session) {
     KilnGameInputSample got{};
     int64_t at = 0;
-    return env.live_session && load(&got, &at) && got.sequence && got.client_session == env.live_session &&
-           env.live_session > g_ended.load(std::memory_order_acquire);
+    return load(&got, &at) && got.sequence && got.client_session == session ? got.player : 0;
 }
 
-KilnResult queue_locked(KilnHandle handle, const KilnGameInputStep& st, void* user, KilnGameInputResult* r) {
+KilnResult queue_locked(KilnHandle handle, const KilnGameInputStep& st, void* user, uint32_t session, KilnGameInputResult* r) {
     Slot* sl = find_locked(handle);
     if (!sl || sl->kind != Kind::Play || sl->dead) return KILN_ERR_NOT_FOUND;
     Play& p = sl->play;
@@ -1478,6 +1542,12 @@ KilnResult queue_locked(KilnHandle handle, const KilnGameInputStep& st, void* us
     ps.step.size = sizeof ps.step;
     ps.user = user;
     ps.id = ++p.next_id;
+    ps.session = session;
+    ps.player = sampled_player(session);
+    if (!ps.player) {
+        ps.at = now_ns();
+        ps.client_steps = g_client_steps.load(std::memory_order_relaxed);
+    }
     r->status = KILN_GAME_RESULT_QUEUED;
     return KILN_OK;
 }
@@ -1497,7 +1567,7 @@ KilnResult play_step(const Env& env, KilnHandle handle, const KilnGameInputStep*
     KilnGameInputResult r{};
     r.size = sizeof r;
     r.gate = gate();
-    // refused at once: not on this build, or no player to play for (done is not called for these)
+    // refused at once: not on this build, or no live client world to play in (done is not called for these)
     uint32_t reason = KILN_GAME_REFUSED_NONE;
     const Selects which = selects(st.kind);
     if (which == Selects::ActionBar ? !actionbar_usable(nullptr)
@@ -1506,15 +1576,16 @@ KilnResult play_step(const Env& env, KilnHandle handle, const KilnGameInputStep*
         reason = KILN_GAME_REFUSED_UNSUPPORTED;
     else if ((st.flags & KILN_GAME_STEP_STICK) && !stick_usable(nullptr))
         reason = KILN_GAME_REFUSED_UNSUPPORTED;
-    else if (!have_player(env))
-        reason = KILN_GAME_REFUSED_NO_PLAYER;
     KilnResult rc = KILN_OK;
     {
         std::unique_lock<std::mutex> lock;
         if (!t_dispatching) lock = std::unique_lock(g_list_mu);  // from inside a callback the list is this thread's
         Slot* sl = find_locked(handle);
         if (!sl || sl->kind != Kind::Play || sl->dead) return KILN_ERR_NOT_FOUND;
-        if (!reason) rc = queue_locked(handle, st, user, &r);
+        // no live session (0), or one that ended; asked under the list: session_ended marks the session, then ends its steps
+        if (!reason && env.live_session <= g_ended.load(std::memory_order_acquire))
+            reason = KILN_GAME_REFUSED_NO_PLAYER;
+        if (!reason) rc = queue_locked(handle, st, user, env.live_session, &r);
     }
     if (rc != KILN_OK) return rc;
     if (reason) {
@@ -1742,6 +1813,7 @@ void reset_for_tests() {
     g_pending_n = 0;
     g_pending_live.store(0, std::memory_order_release);
     g_pending_at = PendingAt{};
+    g_client_steps = 0;
     g_done_guard.store(nullptr, std::memory_order_release);
     g_prev_session = 0;
     g_prev_entity = 0;
