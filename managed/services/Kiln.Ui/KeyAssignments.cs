@@ -289,7 +289,8 @@ public static partial class KeyBindings
         var keys = Effective(b.Defaults, choices, b.ClickModifier, b.WindowOnly);
         if (b.WindowOnly && (!WindowKeySupports(keys.Keyboard) ||
             (KeyChord.TryParse(choices.GetValueOrDefault(Controller), out var old) && old.IsPad)))
-            return Effective(b.Defaults, []);
+            // the first key is one a window key cannot take: its default, and the second key stays the player's
+            return Effective(b.Defaults, new(choices.Where(c => c.Key == KeyboardSecond), StringComparer.Ordinal), window: true);
         if (OneKey(b.Id) && !keys.Keyboard.IsNone && !keys.Pad.IsNone)
             return Effective(b.Defaults, new() { [Keyboard] = keys.Keyboard.ToString(), [Controller] = "None" });
         return keys;
