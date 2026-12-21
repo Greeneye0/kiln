@@ -202,9 +202,12 @@ internal static class VfxRelay
     public static VfxHandle Play(byte kind, Guid vfx, WorldPosition at, Quaternion? rotation, float scale, EntityId entity, Slot slot, Offset offset,
         long lifetimeNs, VfxParams? parameters, float radius, EntityId player)
     {
+        var owner = VfxCore.Caller();  // watched: its loops stop and its records go when it unloads, also on a dedicated server
+        // a late call of an unloaded mod plays nothing (VfxCore.Caller watches no gone mod): no unload would stop its loop on
+        // the clients any more, and Loops would keep the gone mod for good (docs/kiln/services/README.md, "Late calls")
+        if (ModContext.LateCall(PlayApi(kind), owner)) return VfxHandle.None;
         Start();
         var token = NextToken();
-        var owner = VfxCore.Caller();  // watched: its loops stop and its records go when it unloads, also on a dedicated server
         var ps = parameters?.Items.Take(16).ToList() ?? [];
         var m = new PlayMsg(kind, vfx, at, rotation ?? Quaternion.Identity, scale, entity, (byte)slot, offset.Local, offset.World,
             offset.Rotation ?? Quaternion.Identity, lifetimeNs, token, ps);
@@ -237,8 +240,11 @@ internal static class VfxRelay
             ? VfxCore.PlayLocal(vfx, VfxNative.On | VfxNative.At | VfxNative.Verify, at, rotation, scale, entity, slot, offset, lifetimeNs, parameters, VerifyRadius)
             : VfxCore.PlayLocal(vfx, VfxNative.At, at, rotation, scale, EntityId.None, Slot.Root, default, lifetimeNs, parameters);
 
+    // Stop, Set and Move: off the tick thread with the relay open they throw before anything changes (as Kiln.Audio's Stop and
+    // the screen relay's): the host's own copy stays as the clients have it, and an unload still stops the loop on them.
     public static void Stop(VfxHandle h, bool immediate)
     {
+        var ch = SendsFrom("Vfx.Stop (server relay)");
         VfxHandle local;
         lock (Lock)
         {
@@ -246,29 +252,26 @@ internal static class VfxRelay
             Loops.Remove(h.Value);
         }
         if (!local.IsNone) Vfx.Stop(local, immediate);
-        SendStop(h.Value, immediate);
-        lock (Lock) Tokens.Remove(h.Value);  // once the stop went out: a stop that threw (off the tick thread) leaves it playing on the clients
+        if (ch is not null) Interlocked.Add(ref _sent, ch.SendToAll(new StopMsg(h.Value, immediate)));
+        lock (Lock) Tokens.Remove(h.Value);
     }
 
-    private static void SendStop(uint token, bool immediate)
+    // The channel when this call sends to the clients (server code), after the tick-thread check; null when it sends nothing (no
+    // relay, or a hosting client's own thread, which plays only its own copy).
+    private static NetChannel? SendsFrom(string api)
     {
-        if (_channel is { } ch && !Client.IsClientThread)
-        {
-            Services.RequireTickThread("Vfx.Stop (server relay)");
-            Interlocked.Add(ref _sent, ch.SendToAll(new StopMsg(token, immediate)));
-        }
+        if (_channel is not { } ch || Client.IsClientThread) return null;
+        Services.RequireTickThread(api);
+        return ch;
     }
 
     public static void Set(VfxHandle h, VfxParam param)
     {
+        var ch = SendsFrom("Vfx.Set (server relay)");
         VfxHandle local;
         lock (Lock) HostLocal.TryGetValue(h.Value, out local);
         if (!local.IsNone) VfxCore.SetLocal(local, param);
-        if (_channel is { } ch && !Client.IsClientThread)
-        {
-            Services.RequireTickThread("Vfx.Set (server relay)");
-            Interlocked.Add(ref _sent, ch.SendToAll(new ParamMsg(h.Value, param)));
-        }
+        if (ch is not null) Interlocked.Add(ref _sent, ch.SendToAll(new ParamMsg(h.Value, param)));
         lock (Lock)
             if (Tokens.TryGetValue(h.Value, out var s) && Plays(s)) Note(s, param);
     }
@@ -340,12 +343,12 @@ internal static class VfxRelay
     /// move theirs). <see cref="VfxMoveResult.Unavailable"/> without the channel and without a copy here.</summary>
     public static VfxMoveResult Move(VfxHandle h, WorldPosition to, Quaternion? rotation)
     {
+        var ch = SendsFrom("Vfx.Move (server relay)");
         VfxHandle local;
         lock (Lock) HostLocal.TryGetValue(h.Value, out local);
         var here = local.IsNone ? VfxMoveResult.NotFound : VfxCore.MoveLocal(local, to, rotation);
-        if (_channel is { } ch && !Client.IsClientThread)
+        if (ch is not null)
         {
-            Services.RequireTickThread("Vfx.Move (server relay)");
             Interlocked.Add(ref _sent, ch.SendToAll(new MoveMsg(h.Value, to, rotation)));
             // the host's copy knows when the effect follows an entity: so does every client's
             return here == VfxMoveResult.Attached ? here : VfxMoveResult.Sent;
@@ -354,8 +357,9 @@ internal static class VfxRelay
     }
 
     /// <summary>A mod unloads: its loops on clients stop too; nothing else would ever end them. A host's own copies stop at once;
-    /// the clients' stops go out from the next server tick (<see cref="Flush"/>), at most <see cref="StopsPerTick"/> a tick.
-    /// Kiln's cleanup, not the mod's call: any thread, and it never throws.</summary>
+    /// the clients' stops go out from the next server tick (<see cref="Flush"/>), at most <see cref="StopsPerTick"/> a tick. When
+    /// the server stops (or a hosted world ends) no tick follows: on the tick thread they go out at once, with any still waiting
+    /// (as Kiln.Audio's). Kiln's cleanup, not the mod's call: any thread, and it never throws.</summary>
     public static void Retire(ModContext mod)
     {
         try
@@ -373,6 +377,8 @@ internal static class VfxRelay
                 foreach (var t in Tokens.Where(kv => ReferenceEquals(kv.Value.Owner, mod)).Select(kv => kv.Key).ToList()) Tokens.Remove(t);
             }
             foreach (var local in locals) Vfx.Stop(local);
+            // the server stops (its mods unload in its last step): no tick sends the queue later (as AudioRelay.Retire)
+            if (Lifecycle.Phase == ServerPhase.Stopping && Game.IsTickThread) Flush(int.MaxValue);
         }
         catch (Exception e)
         {
@@ -381,10 +387,12 @@ internal static class VfxRelay
     }
 
     /// <summary>The service tick (tick thread): at most <see cref="StopsPerTick"/> of the stops unloaded mods left.</summary>
-    internal static void Flush()
+    internal static void Flush() => Flush(StopsPerTick);
+
+    private static void Flush(int stops)
     {
         if (_channel is not { } ch) return;
-        for (var i = 0; i < StopsPerTick; i++)
+        for (var i = 0; i < stops; i++)
         {
             uint token;
             lock (Lock)
@@ -490,6 +498,9 @@ internal static class VfxRelay
     }
 
     private static string KindName(byte k) => k switch { KindAt => "at", KindOn => "on", KindFor => "for-player", _ => "?" };
+
+    // the Vfx member a relayed play of this kind comes from, as a late call's log line names it
+    private static string PlayApi(byte k) => k switch { KindOn => "Vfx.PlayOn", KindFor => "Vfx.PlayFor", _ => "Vfx.PlayAt" };
 }
 
 /// <summary>Started by the service autostart (or the first use of Kiln.Vfx): opens the relay channel so a client receives server VFX even

@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Kiln.TestKit;
 using Xunit;
 
 namespace Kiln.Contract.Tests;
@@ -552,6 +553,74 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
             foreach (var h in handles) Sound.Stop(h);
             uncook();
         }
+    }
+
+    // Fresh look (v1-fresh-look-5b): a late call of an unloaded mod relays nothing, as Kiln.Vfx's relay. Its sound would play on
+    // the clients with no unload left to stop it, its record would keep the gone mod, and the raw Retiring += stored a cleanup
+    // on the retired mod that never runs (Kiln.Audio's watch now subscribes with TryOnRetiring).
+    [Fact]
+    public void A_late_relayed_play_of_an_unloaded_mod_relays_nothing_and_stores_nothing_on_it()
+    {
+        ClientIn(null);
+        NoAudio();
+        var records = (System.Collections.ICollection)typeof(AudioRelay).GetField("Tokens", BindingFlags.Static | BindingFlags.NonPublic)!
+            .GetValue(null)!;
+        var at = new WorldPosition(1, 2, 3);
+        foreach (var play in new Func<SoundHandle>[]
+                 {
+                     () => Sound.PlayAt(Cue, at, 0.5f), () => Sound.Play2D(Cue), () => Sound.PlayFor(new EntityId(7), Cue),
+                     () => Sound.PlayMusic(Track),
+                 })
+            LateCalls.LateCall(Mod, () => Assert.True(play().IsNone), () => (records.Count, AudioRelay.Sent));
+        // a live mod is watched once, and its unload still runs its cleanup
+        var live = HostAccess.CreateContext(new ModInfo("player", "Player", "1.0.0", "."), 79, ".");
+        HostAccess.Current = live;
+        var before = live.RetiringHandlers;
+        var h = Sound.PlayAt(Cue, at, 0.5f);
+        Sound.PlayAt(Cue, at, 0.5f);
+        Assert.Equal(before + 1, live.RetiringHandlers);
+        Assert.Equal(0.5f, Sound.VolumeOf(h));
+        live.Retire();
+        Assert.Null(Sound.VolumeOf(h));
+        HostAccess.Current = Mod;
+    }
+
+    // Fresh look: a server that stops unloads its mods in its last step, and no tick sends the paced stops after it. On the
+    // tick thread they go out in the unload's own call then, all of them (a music or UI sound would play on in a client's
+    // menu: a client's world end stops only its game and ambience sounds). Off the tick thread they still wait.
+    [Fact]
+    public void When_the_server_stops_an_unloading_mods_relayed_stops_go_out_at_once()
+    {
+        ClientIn(null);
+        NoAudio();
+        RelayOpen();
+        var sounds = Enumerable.Range(0, AudioRelay.StopsPerTick + 10).Select(_ => Sound.Play2D(Cue, 0.5f, SoundScene.Music)).ToList();
+        Swap(typeof(Lifecycle), "_phase", (int)ServerPhase.Stopping);
+        Mod.Retire();
+        Assert.All(sounds, h => Assert.Null(Sound.VolumeOf(h)));
+        Assert.Equal(0, AudioRelay.Queued);  // every stop went out in the unload's call: no tick follows
+    }
+
+    [Fact]
+    public void When_the_server_stops_off_the_tick_thread_the_stops_still_wait_for_a_tick()
+    {
+        ClientIn(null);
+        NoAudio();
+        RelayOpen();
+        Sound.Play2D(Cue, 0.5f);
+        Swap(typeof(Lifecycle), "_phase", (int)ServerPhase.Stopping);
+        Backend.TickThread = false;
+        try
+        {
+            Mod.Retire();  // the sends need the tick thread: nothing throws into the unload
+        }
+        finally
+        {
+            Backend.TickThread = true;
+        }
+        Assert.Equal(1, AudioRelay.Queued);
+        AudioRelay.Flush();
+        Assert.Equal(0, AudioRelay.Queued);
     }
 
     [Fact]

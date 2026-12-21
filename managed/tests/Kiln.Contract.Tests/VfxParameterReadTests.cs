@@ -3,6 +3,7 @@ using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Kiln.TestKit;
 using Xunit;
 
 namespace Kiln.Contract.Tests;
@@ -445,12 +446,67 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
         Assert.Equal(before + 1, Mod.RetiringHandlers);  // a live mod: watched once, its loops stop when it unloads
         Mod.Retire();
         Assert.Equal(0, Mod.RetiringHandlers);
-        // a late call (the mod's leftover timer) on a dedicated server: no cleanup is stored on the retired mod (it would never run)
+        // a late call (the mod's leftover timer) on a dedicated server: no cleanup is stored on the retired mod (it would never run),
+        // and (fresh look) it relays nothing: no unload is left to stop its loop on the clients, and Loops would keep the gone mod
+        var (recorded, loops) = (VfxRelay.Recorded, LoopCount());
         var late = Vfx.PlayAt(Fx, Here, parameters: p, lifetime: Vfx.UntilStopped);
-        Assert.True(late.IsRemote);
+        Assert.True(late.IsNone);
         Assert.Equal(0, Mod.RetiringHandlers);
-        Assert.False(Vfx.TryGet(late, "Duration", out float _));  // and its reads are late calls: false
-        foreach (var h in new[] { one, two, late }) Vfx.Stop(h);
+        Assert.Equal((recorded, loops), (VfxRelay.Recorded, LoopCount()));
+        foreach (var h in new[] { one, two }) Vfx.Stop(h);
+    }
+
+    private static int LoopCount() =>
+        ((System.Collections.ICollection)typeof(VfxRelay).GetField("Loops", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!).Count;
+
+    // Fresh look (v1-fresh-look-5b): each of the three relayed plays, as each shape of a late call (the dead mod on the tick, on a
+    // worker, or only its flow on a worker): nothing relayed, recorded or watched.
+    [Fact]
+    public void A_late_relayed_play_of_an_unloaded_mod_relays_nothing_in_any_shape()
+    {
+        NoVfx();
+        foreach (var play in new Func<VfxHandle>[]
+                 {
+                     () => Vfx.PlayAt(Fx, Here, lifetime: Vfx.UntilStopped), () => Vfx.PlayFor(new EntityId(7), Fx, Here, lifetime: Vfx.UntilStopped),
+                 })
+            LateCalls.LateCall(Mod, () => Assert.True(play().IsNone), () => (VfxRelay.Recorded, LoopCount(), VfxRelay.Sent));
+    }
+
+    // Fresh look: Stop, Set and Move throw off the tick thread before anything changes, as Kiln.Audio's Stop and the screen
+    // relay's. Before, a Stop forgot the loop first, so the mod's unload no longer stopped it on the clients that still play it.
+    [Fact]
+    public void A_relayed_stop_that_throws_off_the_tick_thread_leaves_the_loop_to_the_unloads_stop()
+    {
+        NoVfx();
+        Swap(typeof(VfxRelay), "_channel", VfxRelay.Register(new NetChannel(VfxRelay.ChannelName, VfxRelay.ChannelVersion, false, null, 65536)));
+        var h = Vfx.PlayAt(Fx, Here, lifetime: Vfx.UntilStopped);
+        Backend.TickThread = false;
+        try
+        {
+            Assert.Throws<InvalidOperationException>(() => Vfx.Stop(h));
+            Assert.Throws<InvalidOperationException>(() => Vfx.Move(h, Here, null));
+        }
+        finally
+        {
+            Backend.TickThread = true;
+        }
+        Mod.Retire();
+        Assert.Equal(1, VfxRelay.QueuedStops);  // the clients still play it: the unload stops it
+        VfxRelay.Flush();
+        Assert.Equal(0, VfxRelay.QueuedStops);
+    }
+
+    // Fresh look: a server that stops unloads its mods in its last step, and no tick sends the paced stops after it: on the tick
+    // thread they go out in the unload's call (as Kiln.Audio's).
+    [Fact]
+    public void When_the_server_stops_an_unloading_mods_loop_stops_go_out_at_once()
+    {
+        NoVfx();
+        Swap(typeof(VfxRelay), "_channel", VfxRelay.Register(new NetChannel(VfxRelay.ChannelName, VfxRelay.ChannelVersion, false, null, 65536)));
+        for (var i = 0; i < VfxRelay.StopsPerTick + 10; i++) Vfx.PlayAt(Fx, Here, lifetime: Vfx.UntilStopped);
+        Swap(typeof(Lifecycle), "_phase", (int)ServerPhase.Stopping);
+        Mod.Retire();
+        Assert.Equal(0, VfxRelay.QueuedStops);
     }
 
     // Review (v1-vfx-review): an unloading mod's stops are Kiln's own burst, as Kiln.Audio's. They go out from the next server tick, at

@@ -41,7 +41,8 @@ Vfx.Preload(Boom);                                                              
   handle is remote: it can be stopped and set, and `Vfx.TryGet` reads what the server sent it (since 1.0); it can't be observed otherwise.
   When the mod unloads, the server tells the clients to stop its effects that run until stopped. Before 1.0 a dedicated server missed
   this and the clients played them on. The stops go out from the next server tick, at most 256 a tick, as Kiln.Audio's do: kiln.net
-  holds 8,192 frames for all clients together. A host's own copies stop at once.
+  holds 8,192 frames for all clients together. When the server stops no tick follows, so they go out at once. A host's own copies
+  stop at once. A late call (code of a mod that has unloaded) relays nothing (since 1.0).
   Vanilla clients see nothing, and a joiner doesn't see what started before. For what every player must see, start the effect from data: an entity, a
   sequence or a buff.
 - **Entity ids.** On a joined client, ids aren't proven to match the server's. `PlayOn` sends id and position, and the client attaches only if its entity of that id

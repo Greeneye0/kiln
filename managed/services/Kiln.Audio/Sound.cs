@@ -548,8 +548,9 @@ internal static unsafe class AudioCore
         if (mod is null) return 0;
         lock (Lock)
         {
-            if (Watched.Add(mod))
-                mod.Retiring += () =>
+            // TryOnRetiring, as Kiln.Vfx's VfxCore.Caller: a mod that is already gone (a late call) is not watched, so no
+            // cleanup is left stored on it and this set never holds it. Its owner is revoked: kiln.audio plays nothing for it.
+            if (!Watched.Contains(mod) && mod.TryOnRetiring(() =>
                 {
                     var t = AudioNative.T;
                     if (t != null)
@@ -560,7 +561,8 @@ internal static unsafe class AudioCore
                     Subtitles.Retire(mod);
                     AudioRelay.Retire(mod);  // its relayed sounds (server code): stopped on the clients, forgotten here
                     lock (Lock) Watched.Remove(mod);
-                };
+                }))
+                Watched.Add(mod);
         }
         return mod.Owner;
     }

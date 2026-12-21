@@ -162,8 +162,10 @@ internal static class AudioRelay
         float radius, long fadeNs, EntityId player)
     {
         if (cue.IsNone) return SoundHandle.None;
+        // a late call of an unloaded mod plays nothing: no unload would stop it on the clients any more, and its record would
+        // keep the gone mod (as Kiln.Vfx's relay; docs/kiln/services/README.md, "Late calls")
+        if (!ModContext.TryCaller(PlayApi(kind), out var owner)) return SoundHandle.None;
         Start();
-        var owner = ModContext.CurrentMod;
         if (owner is not null) AudioCore.Owner();  // its sounds stop on the clients too when it unloads (Retire)
         var token = NextToken();
         var m = new PlayMsg(kind, (byte)scene, cue.Cue, at, entity, Math.Clamp(volume, 0f, 1f), fadeNs, token);
@@ -321,11 +323,13 @@ internal static class AudioRelay
 
     /// <summary>The service tick (tick thread): sends the sets made off it since, then at most <see cref="StopsPerTick"/>
     /// of the stops unloaded mods left.</summary>
-    internal static void Flush()
+    internal static void Flush() => Flush(StopsPerTick);
+
+    private static void Flush(int stops)
     {
         if (_channel is not { } ch) return;
         FlushOutbox(ch);
-        for (var i = 0; i < StopsPerTick; i++)
+        for (var i = 0; i < stops; i++)
         {
             uint token;
             lock (Lock)
@@ -352,7 +356,8 @@ internal static class AudioRelay
     /// <summary>A mod unloads: its relayed sounds stop on the clients too (50 ms, as its own sounds do), a host's own copies
     /// with them, and the server forgets them. The clients' stops go out from the next server tick, at most
     /// <see cref="StopsPerTick"/> a tick, and only for sounds that may still play (a cooked one-shot past its length has
-    /// ended there). Kiln's cleanup, not the mod's call: any thread, and it never throws.</summary>
+    /// ended there). When the server stops (or a hosted world ends) no tick follows: on the tick thread they go out at once,
+    /// with any still waiting. Kiln's cleanup, not the mod's call: any thread, and it never throws.</summary>
     public static void Retire(ModContext mod)
     {
         try
@@ -371,6 +376,10 @@ internal static class AudioRelay
             }
             foreach (var (_, _, local) in mine)
                 if (!local.IsNone) Sound.Stop(local, UnloadFade);
+            // the server stops (Lifecycle: its mods unload in its last step): no tick sends the queue later, and the session
+            // ends with this step, so kiln.net's queue of refused frames no longer matters (a music-scene sound would
+            // otherwise play on in a client's menu)
+            if (Lifecycle.Phase == ServerPhase.Stopping && Game.IsTickThread) Flush(int.MaxValue);
         }
         catch (Exception e)
         {
@@ -548,6 +557,12 @@ internal static class AudioRelay
     private static string KindName(byte k) => k switch
     {
         Kind2D => "2D-for-player", KindAt => "at", KindOn => "on", KindMusic => "music", KindAll2D => "2D", _ => "?",
+    };
+
+    // the Sound member a relayed play of this kind comes from, as a late call's log line names it
+    private static string PlayApi(byte k) => k switch
+    {
+        Kind2D => "Sound.PlayFor", KindAt => "Sound.PlayAt", KindOn => "Sound.PlayOn", KindMusic => "Sound.PlayMusic", _ => "Sound.Play2D",
     };
 }
 

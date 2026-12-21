@@ -117,7 +117,9 @@ sound follows its entity, whose position the server reads itself.
 
 When a mod unloads, the server stops its relayed sounds on the clients too (50 ms fade), as a client does with its own
 (since 1.0: before, a relayed loop played on). The stops go out from the next server tick, at most 256 a tick, and
-none for a cooked one-shot whose length has run out. A client from before 1.0 gets them too (`Stop` is message 2).
+none for a cooked one-shot whose length has run out; when the server stops no tick follows, so they go out at once (a
+music or UI sound would otherwise play on in a client's menu). A client from before 1.0 gets them too (`Stop` is
+message 2). A late call (code of a mod that has unloaded) relays nothing (since 1.0).
 Relayed voice-over lines play out: the relay has no stop for one line (`Voiceover.Stop` stops them all).
 
 Messages (`AudioRelay.cs`, little-endian): 1 `Play` {u8 kind (0 2D-for-player, 1 at, 2 on, 3 music, 4 2D), u8 scene,
