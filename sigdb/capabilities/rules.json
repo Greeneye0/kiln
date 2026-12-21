@@ -1821,7 +1821,7 @@
       "writes": [
         {
           "what": "nothing of its own: one rule set on the teleported player only (FallSpeed 0, NoGlider, NoFallDamage; then NoGlider + NoFallDamage while it lands), applied as the calling mod with a 5-minute cap, and the game's teleport (Teleport.To) to the target or back to the start; the landing read (rules.landing) and the client's report choose when the set is lifted",
-          "at": "managed/services/Kiln.Rules/ProtectedTrips.cs:287"
+          "at": "managed/services/Kiln.Rules/ProtectedTrips.cs:303"
         }
       ],
       "api": [
@@ -1832,8 +1832,8 @@
       ],
       "evidence": [
         "managed/services/Kiln.Rules/ProtectedTrips.cs:232-233",
-        "managed/services/Kiln.Rules/ProtectedTrips.cs:287-312",
-        "managed/services/Kiln.Rules/ProtectedTrips.cs:406-440",
+        "managed/services/Kiln.Rules/ProtectedTrips.cs:303-328",
+        "managed/services/Kiln.Rules/ProtectedTrips.cs:428-462",
         "managed/services/Kiln.Rules/RulesCapabilities.cs:75-98"
       ],
       "note": "since 0.2.0-dev.32.17. The game writes are the input rows' (rules.no_glider, rules.fall_speed, combat.falls, world.teleport); this row only decides when they start and end. Off, with each missing input named, while any input is off; a joined client without kiln:rules v4's landing report fails a trip closed (Refused with the reason), never a blind wait."
