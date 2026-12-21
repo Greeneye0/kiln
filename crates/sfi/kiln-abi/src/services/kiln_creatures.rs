@@ -31,6 +31,9 @@ pub const KILN_CREATURE_CMD_CONTROL: i32 = 5;
 pub const KILN_CREATURE_CMD_GUARD: i32 = 2;
 pub const KILN_CREATURE_CMD_HEAL: i32 = 4;
 pub const KILN_CREATURE_CMD_STOP_GUARD: i32 = 3;
+pub const KILN_CREATURE_CT_GONE: i32 = 4;
+pub const KILN_CREATURE_CT_HOLDS: i32 = 1;
+pub const KILN_CREATURE_CT_PENDING: i32 = 2;
 pub const KILN_CREATURE_ENEMY: i32 = 1;
 pub const KILN_CREATURE_EV_STATE: i32 = 1;
 pub const KILN_CREATURE_EV_TARGET: i32 = 2;
@@ -184,6 +187,15 @@ pub struct KilnCreatureEvent {
     pub previous: KilnEntity,
     pub reserved: u32,
     pub step: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnCreatureControlTarget {
+    pub size: u32,
+    pub target: KilnEntity,
+    pub flags: u32,
+    pub reserved: u32,
 }
 
 #[repr(C)]
@@ -420,4 +432,5 @@ pub struct KilnCreaturesApi {
     pub anim_state_status: Option<unsafe extern "C" fn(*mut KilnAnimStateStatus) -> KilnResult>,
     pub villager_return_to_post: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnVec3) -> KilnResult>,
     pub target_forget: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnEntity) -> KilnResult>,
+    pub control_target: Option<unsafe extern "C" fn(KilnEntity, *mut KilnCreatureControlTarget) -> KilnResult>,
 }

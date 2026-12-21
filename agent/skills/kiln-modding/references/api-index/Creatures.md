@@ -237,6 +237,13 @@ enum: Unknown, Invalid, Init, Start, Idle, Roam, Sitting, Sleep, Wakeup, Eating,
 - `Force(string name) -> void` — Forces the calling mod's attack by name, in the arsenal the creature reads now.
 - `Natural() -> void` — The game chooses as it does without an override, and an arsenal with `ArsenalSpec.PickAttack` stops waiting.
 
+## ControlledTargetInfo `upcoming` — What a creature holds through `CreatureCommands.ControlTarget`, as `CreatureRef.ControlledTarget` reads it: the target the game's `ControlCombatTarget` names now, or...
+- `Creature { get; init; } -> EntityId` — The controller: the creature that holds `ControlledTargetInfo.Target`.
+- `DisplayName { get; init; } -> string` — The name players see for `ControlledTargetInfo.Target` (its `EntityInfo.DisplayName` at the read), else a name made...
+- `DisplayNameSource { get; init; } -> DisplayNameSource` — Where `ControlledTargetInfo.DisplayName` comes from.
+- `Pending { get; init; } -> bool` — True when the hold is a ControlTarget the game has not read yet (it reads it in the next sim step: one or two steps...
+- `Target { get; init; } -> EntityId` — The held target, as ControlTarget took it.
+
 ## CreatureAdminCommands — The `/creature` command tree (admins only; permission node `kiln.command.creature`).
 - `static Register() -> CommandRegistration` — Asks for `/creature` on behalf of the calling mod.
 
@@ -247,7 +254,7 @@ enum: Unknown, Invalid, Init, Start, Idle, Roam, Sitting, Sleep, Wakeup, Eating,
 
 ## CreatureCommands — Commands for one creature, sent as the game's own events in the next sim step.
 - `Attack(EntityId target, float threat = 1000) -> void` — "Attack that": adds threat on the target (AddThreatTargetEvent; the threat system picks it).
-- `ControlTarget(EntityId target) -> void` — A player-controlled combat target (RegisterControlledCombatTargetEvent, as companions get).
+- `ControlTarget(EntityId target) -> void` — Makes this creature the controller of `target` for a short hold: the game's `RegisterControlledCombatTargetEvent`...
 - `Guard(EntityId target) -> void` — Guard (follow and protect) an entity, a player for companions: the game's StartGuardingEvent (its Guard state walks...
 - `Guard(EntityId target, GuardOptions options) -> void` — Guard with explicit options (`GuardOptions.EventOnly` = only the game's event).
 - `Heal(float seconds = 3) -> void` — Restore health over `seconds` (RestoreEnemyHealthEvent).
@@ -315,6 +322,7 @@ enum: Ordinary, Elite, Boss
 - `Arsenal { get; set; } -> Guid` — The arsenal (attacks and behaviour rules) its enemy AI uses.
 - `Attacks { get; } -> AttackControl` — Overrides the creature's attack choice, on every path the game starts an attack by.
 - `Command { get; } -> CreatureCommands` — Commands sent as the game's own events (applied in the next sim step).
+- `ControlledTarget { get; } -> ControlledTargetInfo?` `upcoming` — The target this creature holds through `CreatureCommands.ControlTarget`, or null when it holds none.
 - `DamageFactor { get; set; } -> float` — Damage multiplier (DamageMod_Multiplier; DamageMod = base * multiplier + adder).
 - `Entity { get; } -> EntityId` — The creature's entity.
 - `Exists { get; } -> bool` — The entity exists now.

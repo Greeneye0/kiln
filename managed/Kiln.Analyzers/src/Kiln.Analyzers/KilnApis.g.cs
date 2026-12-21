@@ -442,6 +442,7 @@ internal static partial class KilnApis
         "M:Kiln.CreatureRef.SetPhase(System.String)", // CreatureRef.SetPhase(string): via CreatureRef.SetPhase(Guid)
         "M:Kiln.CreatureRef.get_AiEnabled", // CreatureRef.AiEnabled.get: via Creatures.Tick(string)
         "M:Kiln.CreatureRef.get_Arsenal", // CreatureRef.Arsenal.get: via Creatures.Tick(string)
+        "M:Kiln.CreatureRef.get_ControlledTarget", // CreatureRef.ControlledTarget.get: via Creatures.Tick(string)
         "M:Kiln.CreatureRef.get_DamageFactor", // CreatureRef.DamageFactor.get: via CreatureRef.GetRaw(uint, uint)
         "M:Kiln.CreatureRef.get_Faction", // CreatureRef.Faction.get: via CreatureRef.GetRaw(uint, uint)
         "M:Kiln.CreatureRef.get_Home", // CreatureRef.Home.get: via CreatureRef.GetRaw(uint, uint)
