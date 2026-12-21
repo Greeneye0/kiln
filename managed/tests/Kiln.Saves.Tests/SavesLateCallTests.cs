@@ -113,4 +113,25 @@ public sealed class SavesLateCallTests : IDisposable
         Assert.Contains("world/late-saves{kept={\"Text\":\"world\"}}", State());
         Assert.Contains($"player/{Steam}/late-saves{{kept={{\"Text\":\"player\"}}}}", State());
     }
+
+    // R3a review: on a player entity, EntityData looked the player's Steam id up before PlayerData's late check, so a late call
+    // for a player whose Steam id is not known (kiln.players unavailable, the player gone) threw, where EntityData's docs say a
+    // late call does not throw. The late check comes first now.
+    [Fact]
+    public void A_late_call_on_a_player_entity_with_no_known_Steam_id_does_nothing_and_does_not_throw()
+    {
+        var mod = TestMods.Create("late-player-entity");
+        var player = new EntityId(5);
+        Assert.True(player.IsPlayer);
+        var wrong = new List<string>();
+        LateCalls.LateCall(mod, () =>
+        {
+            if (EntityData.Get<Note>(player, "kept").Text != "") wrong.Add("EntityData.Get");
+            if (EntityData.TryGet<Note>(player, "kept", out var v) || v is not null) wrong.Add("EntityData.TryGet");
+            EntityData.Set(player, "late", new Note { Text = "late" });
+            if (EntityData.Remove(player, "kept")) wrong.Add("EntityData.Remove");
+            if (EntityData.Has(player, "kept")) wrong.Add("EntityData.Has");
+        }, () => InstanceHarness.Store.BundlesWithPrefix("").Count(b => b.Mod == mod.Info.Id));
+        Assert.Empty(wrong);
+    }
 }

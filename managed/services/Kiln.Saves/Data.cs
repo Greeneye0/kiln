@@ -245,7 +245,7 @@ public static class EntityData
     [TickThreadOnly]
     public static T Get<T>(EntityId entity, string key) where T : class, new()
     {
-        if (entity.IsPlayer) return PlayerData.Get<T>(SteamOfEntity(entity), key);
+        if (entity.IsPlayer) return PlayerLate("EntityData.Get") ? new T() : PlayerData.Get<T>(SteamOfEntity(entity), key);
         if (Keys(entity, "EntityData.Get", create: true) is not (var store, var mod, var keys)) return new T();
         WorldStore.CheckKey(key);
         if (!keys!.TryGetValue(key, out var s)) keys[key] = s = new WorldStore.Slot();
@@ -260,8 +260,8 @@ public static class EntityData
     [TickThreadOnly]
     public static bool TryGet<T>(EntityId entity, string key, [NotNullWhen(true)] out T? value) where T : class
     {
-        if (entity.IsPlayer) return PlayerData.TryGet(SteamOfEntity(entity), key, out value);
         value = null;
+        if (entity.IsPlayer) return !PlayerLate("EntityData.TryGet") && PlayerData.TryGet(SteamOfEntity(entity), key, out value);
         if (Keys(entity, "EntityData.TryGet", create: false) is not (var store, var mod, var keys) || keys == null || !keys.TryGetValue(WorldStore.CheckKey(key), out var s) || (s.Value == null && s.Json is null or "null")) return false;
         value = store.GetOrCreate<T>(s, mod, "entity/" + mod.Info.Id, key, create: false);
         return true;
@@ -278,7 +278,7 @@ public static class EntityData
         ArgumentNullException.ThrowIfNull(value);
         if (entity.IsPlayer)
         {
-            PlayerData.Set(SteamOfEntity(entity), key, value);
+            if (!PlayerLate("EntityData.Set")) PlayerData.Set(SteamOfEntity(entity), key, value);
             return;
         }
         if (Keys(entity, "EntityData.Set", create: true) is not (_, _, var keys)) return;
@@ -293,7 +293,7 @@ public static class EntityData
     [TickThreadOnly]
     public static bool Remove(EntityId entity, string key)
     {
-        if (entity.IsPlayer) return PlayerData.Remove(SteamOfEntity(entity), key);
+        if (entity.IsPlayer) return !PlayerLate("EntityData.Remove") && PlayerData.Remove(SteamOfEntity(entity), key);
         return Keys(entity, "EntityData.Remove", create: false) is (_, _, { } keys) && keys.Remove(WorldStore.CheckKey(key));
     }
 
@@ -304,7 +304,7 @@ public static class EntityData
     [TickThreadOnly]
     public static bool Has(EntityId entity, string key)
     {
-        if (entity.IsPlayer) return PlayerData.Contains(SteamOfEntity(entity), key);
+        if (entity.IsPlayer) return !PlayerLate("EntityData.Has") && PlayerData.Contains(SteamOfEntity(entity), key);
         return Keys(entity, "EntityData.Has", create: false) is (_, _, { } keys) && keys.ContainsKey(WorldStore.CheckKey(key));
     }
 
@@ -367,6 +367,10 @@ public static class EntityData
             return store.Entities.MatchedFor(mod.Info.Id);
         }
     }
+
+    // A player entity's late call (logged once): checked before the player's Steam id is looked up, which throws when it is not
+    // known (kiln.players unavailable, the player gone), so a late call answers as the docs say and never throws.
+    private static bool PlayerLate(string api) => WorldStore.IsLate(api, out _);
 
     private static ulong SteamOfEntity(EntityId e) => PlayersLink.SteamId(e) is var id and not 0
         ? id
