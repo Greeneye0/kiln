@@ -145,27 +145,38 @@ internal static class NetEngine
     // ------------------------------------------------------------------------------------------------------------
     // Registry
 
+    /// <summary>Tests: runs between Open's caller check and its watch of the mod (the window an unload or a boot's end can
+    /// fall into).</summary>
+    internal static Action<ModContext?>? OpenRaceForTests;
+
+    // The answer to a late Open. The dead instance (Alive false) keeps the throw it always had, also when it went gone during
+    // the call (before 1.0 Open threw then as well). Any other late shape (no mod on the thread under a gone mod's flow, or a
+    // boot author's code after its OnBoot returned) gets a channel that is closed already, as the mod's channels were closed
+    // at its unload: nothing is opened, sent or announced, nothing the mod registers on it is kept, and nothing throws. Before
+    // 1.0 the first opened the channel as Kiln's own, which nothing closes, and the second as the boot author's.
+    private static NetChannel LateChannel(ModContext? owner, string name, string version, bool required, int maxMessageBytes, bool log = false)
+    {
+        if (log) ModContext.LateCall("Network.Channel", owner);
+        if (owner is { Alive: false }) throw new ObjectDisposedException(owner.Info.Id);
+        var limit = maxMessageBytes > 0 ? Math.Min(maxMessageBytes, _config.MaxMessageBytes) : _config.MaxMessageBytes;
+        return new NetChannel(name, version, required, null, limit) { Closed = true };
+    }
+
     public static NetChannel Open(string name, string version, bool required, int maxMessageBytes)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(version);
         if (name.Length > 128 || version.Length > 64) throw new ArgumentException("channel name or version too long");
-        if (!NetModCalls.TryCaller("Network.Channel", out var owner))
-        {
-            // A late call (code of a mod that already unloaded). Its dead instance on the thread keeps the throw it always had;
-            // with no mod on the thread (its own thread, a timer, an await under its flow) it used to open the channel as
-            // Kiln's own, which nothing closes: now it gets a channel that is closed already, as the mod's channels were
-            // closed at its unload. Nothing is opened, sent or announced, and nothing the mod registers on it is kept.
-            if (owner is { Alive: false }) throw new ObjectDisposedException(owner.Info.Id);
-            var limitNow = maxMessageBytes > 0 ? Math.Min(maxMessageBytes, _config.MaxMessageBytes) : _config.MaxMessageBytes;
-            return new NetChannel(name, version, required, null, limitNow) { Closed = true };
-        }
+        // A late call (code of a mod that already unloaded): see LateChannel
+        if (!NetModCalls.TryCaller("Network.Channel", out var owner)) return LateChannel(owner, name, version, required, maxMessageBytes);
+        OpenRaceForTests?.Invoke(owner);
         EnsureStarted();
-        if (!NetModCalls.Watch(owner)) throw new ObjectDisposedException(owner!.Info.Id);  // it went gone since: as above
+        // it went gone since (logged once): as a late call
+        if (!NetModCalls.Watch(owner)) return LateChannel(owner, name, version, required, maxMessageBytes, log: true);
         NetChannel ch;
         lock (Lock)
         {
-            if (owner is { Gone: true }) throw new ObjectDisposedException(owner.Info.Id);
+            if (owner is { Gone: true }) return LateChannel(owner, name, version, required, maxMessageBytes, log: true);
             var existing = Open_.FirstOrDefault(c => c.Name == name);
             if (existing != null)
             {

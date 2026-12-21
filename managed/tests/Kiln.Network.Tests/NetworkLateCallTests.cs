@@ -62,6 +62,34 @@ public sealed partial class ChannelReadyTests
         Assert.Equal(before, NetEngine.DisconnectedHandlers.Count);
     }
 
+    // R3a review: a boot author whose OnBoot ended while its Channel call ran (after the call's check of the caller, before
+    // its watch of the mod, or with the mod watched already, before the lock) was thrown ObjectDisposedException, a new throw
+    // on its own thread: before 1.0 the channel opened. It gets a closed channel now, as the late call it became.
+    [Fact]
+    public void A_boot_author_whose_boot_ends_during_its_Channel_call_gets_a_closed_channel_and_no_throw()
+    {
+        const string first = LatePrefix + "boot-race.1", second = LatePrefix + "boot-race.2";
+        foreach (var watchedBefore in new[] { false, true })
+        {
+            var boot = NewMod("boot-race-" + (watchedBefore ? "watched" : "new"), watchedBefore ? 5211UL : 5210UL);
+            NetChannel? earlier = null;
+            try
+            {
+                if (watchedBefore) earlier = WithMod(boot, () => NetworkApi.Channel(first, required: false));  // the mod is watched
+                NetEngine.OpenRaceForTests = m => m?.EndBoot();
+                var ch = WithMod(boot, () => NetworkApi.Channel(second, required: false));
+                Assert.True(ch.Closed);
+                Assert.DoesNotContain(NetEngine.AllChannels(), c => c.Name == second);
+            }
+            finally
+            {
+                NetEngine.OpenRaceForTests = null;
+                earlier?.Dispose();
+                foreach (var c in NetEngine.AllChannels().Where(c => c.Name is first or second).ToList()) c.Dispose();
+            }
+        }
+    }
+
     [Fact]
     public void A_late_call_of_an_unloaded_mod_opens_no_channel_and_gets_one_that_is_closed()
     {
