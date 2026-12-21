@@ -554,20 +554,49 @@ if (W->register_program(owner, &d, &g_prog) == KILN_OK)
 - **Slots**: `program_slot(handle, kind, name)` gives the qword index into the iterator; it is computed from the
   descriptor at registration, in name order. The engine orders TPL/READ/WRITE/OTHER slots by the world's type index,
   and type-index order is **not** name order in general (the game numbers its component types in an order of its own;
-  `Durability` and `WeaponGemSlot` disagree with name order on both server builds). kiln.world checks your program's
+  `Durability` and `WeaponGemSlot` disagree with name order on both server builds, and the `Dynamic...` half of a
+  component stands under the component's own name: `DynamicAggro` #7, `AnimalSaved` #12, `CurrentTransform` #129 on
+  client 27410447). kiln.world checks your program's
   name-order slots against the world's type indices when the world registers it and refuses the program if any differ,
   because you may already hold a slot number from `program_slot`. kiln.log names the group, each component with its
   engine index and the ones that move (`program X refused: ... other_write: Durability #5, Fuel #10, Health #40*,
-  WeaponGemSlot #30*`); list names whose indices follow name order, or split the program. `program_info.iter_size` is
-  the iterator size. kiln.world also compares the engine's group counts with its own on every update. (Kiln's own
-  tracked-write program is not held to name order: see "Tracked writes for native services".)
+  WeaponGemSlot #30*`); list names whose indices follow name order, split the program, or take the world's own order
+  (next point). `program_info.iter_size` is the iterator size. kiln.world also compares the engine's group counts with
+  its own on every update.
+- **Slots in the world's own order** (since 1.0): with `KILN_PROGRAM_WORLD_SLOTS` in `flags` the type order never refuses
+  your program. Each world that registers it (a server world; a client world for a program of `register_program_world`) lays
+  it out by its own type indices, and `program_slot` answers that world's slots, from its registration to its
+  `KILN_WORLD_STOPPING`. Before, after and in a world that refused the program every name answers -1. So ask inside your
+  update, never at registration; once per world is enough. Take it when you do not choose the names yourself (a loader
+  that runs other people's mods), when they cannot follow the type order, or when a game update that reorders them must
+  not stop you. Kiln's own tracked-write program and kiln-emf's programs use it.
+
+  ```c
+  d.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY | KILN_PROGRAM_WORLD_SLOTS;   /* SYSTEM: one update per step */
+  d.events_in = (KilnNames){kEvents, 2, 0};
+
+  static int32_t g_hit = -1;                                /* -1 again in your KILN_WORLD_STOPPING handler */
+  static void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* it, KilnEntity e, void* user) {
+      if (g_hit < 0) g_hit = W->program_slot(g_prog, KILN_SLOT_EVENT_IN, (KilnStr){"HitEvent", 8});
+      if (g_hit < 0) return;
+      /* it[g_hit] is this step's queue of HitEvents */
+  }
+  ```
+
+  An unknown name still refuses the whole program. When a world's order is not name order, kiln.log says it once per
+  program (again only when a later world moves other types), with the game build (the start of the exe's SHA-256) and
+  the types: `program X: on this game build
+  (0123456789ab) the server world orders types differently from their names, and its slots follow the world (...):
+  events_in: DiedEvent #30*, HitEvent #10*`. The flag is kiln.world's own and never reaches the engine; it is for a
+  program of one world, as every native registration is. An older kiln.world refuses it as an unsupported flag, so check
+  `capabilities() & KILN_WORLD_CAP_WORLD_SLOTS`.
 - **Inside the update** (game worker thread, in parallel with every program you do not conflict with): only touch what
   you declared. `mark_written(ctx, &it[slot])` before writing through a WRITE slot; `read_other(ctx, it[slot], entity,
   &size)` for OTHER_READ; `queue_add` / `queue_remove` (kind 3 / 4 records, applied at the end of the step; an existing
   component keeps its data) or raw `queue_push`. `component`, `transform`, `exists` also work there for data you
   declared. Never create/destroy entities or call `find` from inside an update.
 - Limits: tpl 8, read+write 42, singletons 64 per list, other_tpl 9, other 92, events 24, iterator 4096 bytes; a name
-  may appear once per access group. events_in slots resolve only when the list has a single event.
+  may appear once per access group.
 
 ### World reads from task threads
 
@@ -1119,10 +1148,10 @@ The program
 (`kiln_world_writes`, SYSTEM | HOST_ONLY, the listed types as `other_write`, `impact::AttributeRegistry` as an optional
 read singleton) exists only when something is listed: a server whose mods list nothing gets no extra program.
 kiln.items keeps its own program for water and moves; nothing was moved onto this one.
-**Its slots (since 0.2.0-dev.32.11).** The program never hands a slot number out before the world, so it is not held
-to name order as other programs are: each server world's registration lays it out by that world's type indices (the
-engine's own order) and kiln.log lists them (`program kiln_world_writes: laid out by this world's type indices:
-other_read SpawnTime #N @2, other_write ... #N @slot, ...`). At the program's first update in that world, before any
+**Its slots (since 0.2.0-dev.32.11).** The program is registered with `KILN_PROGRAM_WORLD_SLOTS` (public since 1.0, see
+"Slots in the world's own order" above), so it is not held to name order: each server world's registration lays it out by
+that world's type indices (the engine's own order) and kiln.log lists them (`program kiln_world_writes: laid out by this
+world's type indices: other_read SpawnTime #N @2, other_write ... #N @slot, ...`). At the program's first update in that world, before any
 write, every other-entity accessor the engine put in the iterator must hold the engine type index of the component that
 layout gives its slot, every listed type must have exactly one slot, and every index must still be the world's
 component map's. Anything else (a missing, ambiguous or mismatched slot) turns tracked writes off until the server
