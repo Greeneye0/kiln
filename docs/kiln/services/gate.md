@@ -37,7 +37,7 @@ Every value is a field of a space, named by one text form (the report uses it to
   identity source makes, names no entity (`gate:no_key`). The encodings are `native/core/src/entity_stamp.h`'s (since
   dev.32 INT3b's fix).
   A ref whose serial is kiln.world's incarnation (since 1.0 `EntityRef.Of` gives one to an entity no source stamps, a
-  placed prop for one) is sent as `e:<id>` (b 0), the key such a ref had before 1.0: the binders check players' and
+  prop the save loaded for one) is sent as `e:<id>` (b 0), the key such a ref had before 1.0: the binders check players' and
   spawn stamps only.
 
 `resolve(ref)` gives the field (`KilnGateField`: its handle `id`, space, type, holds, cadence, flags, side, mapping, world and

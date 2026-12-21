@@ -298,6 +298,39 @@ public sealed class ExplosionTests
         Assert.Equal(runs, (await crater).Ran);
     }
 
+    private const ulong Incarnation41 = 0x4000_0007_0000_0029, Incarnation42 = 0x4000_0007_0000_002A, Spawned = 0x3000_0000_0000_004D;
+
+    // 1.0 review (v1-entityref-alive R1): an owner the save loaded is known by kiln.world's incarnation (its EntityRef serial).
+    // When kiln.world has no answer at one of the two looks (its ledger busy through every try, or it forgot the id), the
+    // owner reads Unstamped there: that tells nothing, as EntityRef.IsAlive answers then, so the queued blast and the crater
+    // still run (before, both were refused as "the original owner could not be verified"). Another incarnation, a spawn
+    // stamp, or no owner at all still refuse.
+    [Theory]
+    [InlineData(Incarnation41, ExplosionCore.Unstamped, true)]
+    [InlineData(ExplosionCore.Unstamped, Incarnation41, true)]
+    [InlineData(Incarnation41, Incarnation41, true)]
+    [InlineData(Incarnation41, Incarnation42, false)]
+    [InlineData(Incarnation41, Spawned, false)]
+    [InlineData(Spawned, ExplosionCore.Unstamped, false)]
+    [InlineData(Incarnation41, 0UL, false)]
+    public async Task AWaitingBlastOfAnOwnerKnownByItsIncarnationRunsWhileKilnWorldHasNoAnswer(ulong captured, ulong after, bool runs)
+    {
+        var core = Core();
+        for (var i = 0; i < Explosions.ExplosionsPerTick; ++i)
+            await core.Explode("mod", At, new ExplosionSpec());
+        _w.Serial = captured;
+        var queued = core.Explode("mod", At, new ExplosionSpec { ExactRadius = true, Owner = new EntityId(0x9000) });
+        _w.Serial = after;
+        _w.Advance();
+        Assert.Equal(runs, (await queued).Exploded);
+        _w.AnswersOn = false;
+        _w.Serial = captured;
+        var crater = core.Damage("other", At, 1, TerrainStrength.Tnt, new TerrainDamageOptions { Owner = new EntityId(0x9000) });
+        _w.Serial = after;
+        _w.Advance();
+        Assert.Equal(runs, (await crater).Ran);
+    }
+
     [Theory]
     [InlineData(10UL, true)]
     [InlineData(11UL, false)]

@@ -4,7 +4,7 @@ using Xunit;
 namespace Kiln.Api.Tests;
 
 /// <summary>1.0 (v1-entityref-alive): <see cref="EntityRef.Of"/> gives an entity the identity sources leave at stamp 0 (a
-/// prop a player placed, an entity the save loaded) kiln.world's incarnation of the id with the world session
+/// prop, station or NPC the save loaded) kiln.world's incarnation of the id with the world session
 /// (<see cref="IdentitySources.Incarnations"/>: Kiln.World's <see cref="WorldIncarnationStamps"/> over kiln.world's entity
 /// open), so <see cref="EntityRef.IsAlive"/> turns false once the id belongs to another entity. The game here is a fake
 /// spawn source and a fake entity open (<see cref="Game"/>); everything else is the production code.</summary>
@@ -80,7 +80,7 @@ public sealed class EntityRefIncarnationTests : KilnTest
         };
     }
 
-    private static readonly EntityId Table = new(5000);  // a crafting table a player placed: kiln.spawn has no stamp for it
+    private static readonly EntityId Table = new(5000);  // a crafting table the save loaded: kiln.spawn has no stamp for it
 
     private void Prop(EntityId e, uint incarnation)
     {

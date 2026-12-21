@@ -39,8 +39,8 @@ internal interface IExplosionWorld
     ExplosionBudget? LocalBudget => null;
     /// <summary>Identity of this server world. Pending work cannot follow the mod into its next world.</summary>
     long Session => 0;
-    /// <summary>A spawn or player-session stamp for work that has to wait. Zero means absent or unverified;
-    /// <see cref="ExplosionCore.Unstamped"/> means it exists without a stamp.</summary>
+    /// <summary>A spawn or player-session stamp, or kiln.world's incarnation (1.0), for work that has to wait. Zero means
+    /// absent or unverified; <see cref="ExplosionCore.Unstamped"/> means it exists without a stamp.</summary>
     ulong OwnerSerial(EntityId owner);
     /// <summary>The server step.</summary>
     ulong Step { get; }
@@ -383,15 +383,25 @@ internal sealed class ExplosionCore(IExplosionWorld world)
 
     private const string OwnerEnded = "the blast's original owner could not be verified after waiting";
 
-    /// <summary><see cref="IExplosionWorld.OwnerSerial"/> of an owner that exists without a spawn stamp (an entity loaded
-    /// from the save that Kiln did not spawn): only its existence can be checked, as <see cref="EntityRef.IsAlive"/>. Never
-    /// a real stamp: those keep their source's place + 1 (1 to 3) in bits 60 to 63.</summary>
+    /// <summary><see cref="IExplosionWorld.OwnerSerial"/> of an owner that exists without a serial (an entity loaded from
+    /// the save that Kiln did not spawn, while kiln.world has no incarnation for it): only its existence can be checked, as
+    /// <see cref="EntityRef.IsAlive"/>. Never a real stamp: those keep their place + 1 (1 to 4) in bits 60 to 63.</summary>
     internal const ulong Unstamped = ulong.MaxValue;
 
     // Only a wait needs a stamp. A reused numeric id must never inherit a queued hit or crater. An unstamped owner can
     // only be checked for existence, as EntityRef.IsAlive.
     private ulong Capture(EntityId id, bool waiting) => id.IsNone || !waiting ? 0 : world.OwnerSerial(id);
-    private bool Changed(EntityId id, ulong stamp) => !id.IsNone && (stamp == 0 || world.OwnerSerial(id) != stamp);
+    // An owner known by kiln.world's incarnation (1.0) that reads Unstamped at one of the two looks (kiln.world had no answer
+    // then) is the same owner as far as anyone can tell, as EntityRef.IsAlive answers.
+    private bool Changed(EntityId id, ulong stamp)
+    {
+        if (id.IsNone) return false;
+        if (stamp == 0) return true;
+        var now = world.OwnerSerial(id);
+        return now == 0 || !IdentitySources.SameSerial(SerialOf(stamp), SerialOf(now));
+    }
+
+    private static ulong SerialOf(ulong ownerSerial) => ownerSerial == Unstamped ? 0 : ownerSerial;
 
     /// <summary>Waits for a turn of <paramref name="owner"/>'s lane: false when its queue is full.</summary>
     private async Task<bool> Admit(object owner, int kind, int limit, long session)

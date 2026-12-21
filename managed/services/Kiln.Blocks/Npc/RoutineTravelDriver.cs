@@ -313,7 +313,7 @@ internal static unsafe class RoutineTravelDriver
     {
         var owner = f.Mod.Owner;
         if (Seated(f.Mod.Info.Id, f.Npc.NpcId, f.Name)) { f.Told = false; return; }
-        if (f.Target is not { } target || Capture(f.Mod, target.Ref) != target || PositionOf(target.Ref) is not { } p || !Walkable(p))
+        if (f.Target is not { } target || !SameCapture(target, Capture(f.Mod, target.Ref)) || PositionOf(target.Ref) is not { } p || !Walkable(p))
         {
             TargetGone(f);
             return;
@@ -454,7 +454,7 @@ internal static unsafe class RoutineTravelDriver
         // stock or filled its slots, so only competing effects need a new availability check.
         var earlier = Effects.Select(j => j.Hold);
         if (!replay) earlier = Holds.TakeWhile(h => h != own).Concat(earlier).Distinct();
-        bool Same(EntityId e) => station.Inventories[e] is { } saved && Capture(station.Mod, e) == saved;
+        bool Same(EntityId e) => station.Inventories[e] is { } saved && SameCapture(saved, Capture(station.Mod, e));
         foreach (var group in def.Needs.GroupBy(n => (n.Inventory, n.Item)))
         {
             var (inventory, item) = group.Key;
@@ -973,6 +973,12 @@ internal static unsafe class RoutineTravelDriver
         }
         return Known.GetValueOrDefault(npcId);
     }
+
+    // The same capture: session, generation (kiln.world's incarnation while its ledger runs) and ref. A ref serial of
+    // kiln.world's incarnation and one without a serial (kiln.world had no answer for EntityRef.Of at that capture) are
+    // the same entity: the generation already tells (1.0, IdentitySources.SameEntity).
+    internal static bool SameCapture((EntityRef Ref, ulong Session, uint Generation) saved, (EntityRef Ref, ulong Session, uint Generation)? now) =>
+        now is { } n && n.Session == saved.Session && n.Generation == saved.Generation && IdentitySources.SameEntity(saved.Ref, n.Ref);
 }
 
 /// <summary>The game's leash of a villager, as the routine driver uses it (tests fake it).</summary>

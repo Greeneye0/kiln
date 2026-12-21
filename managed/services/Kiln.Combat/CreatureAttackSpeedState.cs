@@ -87,7 +87,7 @@ internal static unsafe class CreatureAttackSpeedState
             foreach (var values in ByMod.Values)
                 if (values.TryGetValue(e, out var v) && v.Incarnation == now)
                 {
-                    if (creature.HasSerial && v.Serial != creature.Serial) return 1.0;
+                    if (creature.HasSerial && !SameBody(v, creature.Serial)) return 1.0;
                     p.Multiply(v.Multiplier);
                 }
             // A queued stage can fail after Set returned. A ledger hit by itself
@@ -201,19 +201,28 @@ internal static unsafe class CreatureAttackSpeedState
             throw new ArgumentException($"CreatureAttackSpeed.{api}: {creature.Id} is a player; a player's attacks are ActionSpeed's", nameof(creature));
     }
 
-    // Only the tick thread may ask the spawn source. Keep the stamp for Get on worker threads.
+    // Only the tick thread may ask the spawn source. Keep the stamp for Get on worker threads. A ref with a serial keeps its
+    // own while EntityRef.Of names the same entity, also when kiln.world has no answer for Of this time (1.0: a creature the
+    // save loaded is known by kiln.world's incarnation; IsAlive's rule); one without takes the serial Of gives now.
     private static bool TrySerial(EntityRef creature, out ulong serial)
     {
         try
         {
-            serial = EntityRef.Of(creature.Id).Serial;
+            var now = EntityRef.Of(creature.Id);
+            serial = creature.HasSerial ? creature.Serial : now.Serial;
+            return !creature.HasSerial || IdentitySources.SameEntity(creature, now);
         }
         catch (KilnUnavailableException)
         {
             serial = 0;
+            return !creature.HasSerial;
         }
-        return !creature.HasSerial || serial == creature.Serial;
     }
+
+    // The body a read names: a ref with kiln.world's incarnation names it by that incarnation, the one this table keeps per
+    // value (the same ledger), also when the value was set from a ref without a serial; any other serial by the one kept.
+    private static bool SameBody(in Value v, ulong serial) =>
+        IdentitySources.IsIncarnationStamp(serial) ? (uint)serial == v.Incarnation : v.Serial == serial;
 
     internal static int Incarnation(uint entity, out uint incarnation)
     {

@@ -165,7 +165,7 @@ public readonly record struct GateKey
     /// or hold through it is DROPPED <c>gate:stale_key</c> once the id names another spawn, or (a player) once another session
     /// plays the slot. A ref without a serial is <see cref="Of(EntityId)"/>'s key.</summary>
     /// <remarks>A ref whose serial is kiln.world's incarnation of the id (since 1.0 <see cref="EntityRef.Of"/> gives one to
-    /// an entity no other source stamps, a placed prop for one) is <see cref="Of(EntityId)"/>'s key as well, as it was
+    /// an entity no other source stamps, a prop the save loaded for one) is <see cref="Of(EntityId)"/>'s key as well, as it was
     /// before 1.0 when such a ref had no serial: the Gate's binders check players' and spawn stamps, not that one.</remarks>
     public static GateKey Of(EntityRef entity) =>
         new(GateKeyKind.Entity, entity.Id.Value, IdentitySources.IsIncarnationStamp(entity.Serial) ? 0 : entity.Serial, null);

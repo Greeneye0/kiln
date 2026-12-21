@@ -258,8 +258,10 @@ public static class Offers
         }
     }
 
+    // A serial of kiln.world's incarnation read again without one (kiln.world had no answer this time) tells nothing: the
+    // same entity, as EntityRef.IsAlive answers then (1.0).
     private static bool SameEntity(Entry e) => e.WorldSession == Lifecycle.ServerSession &&
-        (!e.Reference.HasSerial || World.Reference(e.Entity) == e.Reference);
+        (!e.Reference.HasSerial || IdentitySources.SameEntity(e.Reference, World.Reference(e.Entity)));
 
     private static bool StillOurs(Entry e) => SameEntity(e) && World.ReadRuntime(e.Entity) is { } got &&
         got.Sequence == e.Spec.Sequence && got.Verb == e.Spec.Verb;
@@ -626,9 +628,9 @@ internal sealed unsafe class NativeOfferWorld : IOfferWorld
 
     public EntityRef Reference(uint entity)
     {
-        var id = new EntityId(entity);
-        try { return EntityRef.Of(id); }
-        catch (KilnUnavailableException) { return new EntityRef(id, 0); }
+        // No source can tell now: none, never "the same entity without a serial" (an offer kept with a serial goes).
+        try { return EntityRef.Of(new EntityId(entity)); }
+        catch (KilnUnavailableException) { return EntityRef.None; }
     }
 
     public (uint Sequence, uint Verb)? ReadRuntime(uint entity)

@@ -357,6 +357,69 @@ public sealed unsafe class CreatureSpeedStateTests : FakeTableTest
         finally { IdentitySources.Entities = previous; }
     }
 
+    /// <summary>kiln.spawn without a stamp for any creature (one the save loaded) and kiln.world's incarnations, whose ledger can
+    /// have no answer for a moment (busy through every try).</summary>
+    private sealed class LoadedCreatures : IEntityStampSource, IEntityIncarnationSource
+    {
+        public bool Busy;
+        public uint Incarnation = 3;
+
+        public EntitySerialAnswer Query(EntityId entity, out ulong stamp)
+        {
+            stamp = 0;
+            return EntitySerialAnswer.Alive;
+        }
+
+        public ulong StampOf(EntityId entity) => Busy ? 0 : IdentitySources.IncarnationStamp(7, Incarnation);
+        public ulong Session() => 7;
+    }
+
+    private static void WithLoadedCreatures(Action<LoadedCreatures> body)
+    {
+        EntitySourceOrder[] places = [EntitySourceOrder.Players, EntitySourceOrder.Items, EntitySourceOrder.Spawn];
+        var entities = IdentitySources.Entities;
+        var sources = places.Select(IdentitySources.EntitySource).ToArray();
+        var incarnations = IdentitySources.Incarnations;
+        var world = new LoadedCreatures();
+        try
+        {
+            IdentitySources.Entities = null;
+            foreach (var p in places) IdentitySources.SetEntitySource(p, null);
+            IdentitySources.SetEntitySource(EntitySourceOrder.Spawn, world);
+            IdentitySources.Incarnations = world;
+            body(world);
+        }
+        finally
+        {
+            IdentitySources.Entities = entities;
+            for (var i = 0; i < places.Length; i++) IdentitySources.SetEntitySource(places[i], sources[i]);
+            IdentitySources.Incarnations = incarnations;
+        }
+    }
+
+    // 1.0 review (v1-entityref-alive R1): a creature the save loaded is known by kiln.world's incarnation. A Set or Clear with
+    // its ref while kiln.world has no answer for EntityRef.Of (that tells nothing, as IsAlive answers then) still sets and
+    // clears; before, both were dropped without a word. A rate set from a ref without a serial reads back with the stamped one.
+    [Fact]
+    public void A_loaded_creatures_rate_is_set_read_and_cleared_while_kiln_world_has_no_answer() => WithLoadedCreatures(world =>
+    {
+        var wolf = EntityRef.Of(new EntityId(Wolf));
+        Assert.True(IdentitySources.IsIncarnationStamp(wolf.Serial));
+        world.Busy = true;
+        CreatureAttackSpeed.Set(wolf, 2.0);
+        Assert.Equal([(Wolf, 3u, 2f)], CreatureSpeedFake.Last);
+        Assert.Equal(2.0, CreatureAttackSpeed.Get(wolf));
+        CreatureAttackSpeed.Clear(wolf);
+        Assert.Empty(CreatureSpeedFake.Last);
+
+        CreatureAttackSpeed.Set(C(Wolf), 1.5);  // no serial in the ref, and none from kiln.world now
+        world.Busy = false;
+        Assert.Equal(1.5, CreatureAttackSpeed.Get(wolf));
+        Assert.Equal(1.5, CreatureAttackSpeed.Get(C(Wolf)));
+        world.Incarnation = 4;  // another creature has the id now: its stamp is another
+        Assert.Equal(1.0, CreatureAttackSpeed.Get(EntityRef.Of(new EntityId(Wolf))));
+    });
+
     [Fact]
     public void The_menu_and_the_client_world_cannot_publish_authority()
     {

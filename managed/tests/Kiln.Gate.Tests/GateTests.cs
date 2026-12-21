@@ -247,7 +247,7 @@ public sealed class GateTests : IDisposable
     [Fact]
     public void AnEntityRefWithKilnWorldsIncarnationKeysTheEntityNowAsBefore10()
     {
-        // 1.0 (v1-entityref-alive): EntityRef.Of gives an entity no source stamps (a placed prop, a save-loaded creature)
+        // 1.0 (v1-entityref-alive): EntityRef.Of gives an entity no source stamps (a prop or a creature the save loaded)
         // kiln.world's incarnation stamp. The native binders (entity_stamp.h) check players' and spawn stamps only and
         // would refuse that b, so the key stays the one such a ref had before 1.0, when its serial was 0: the entity now.
         var prop = new EntityRef(new EntityId(5000), IdentitySources.IncarnationStamp(7, 41));

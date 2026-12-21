@@ -1302,6 +1302,51 @@ public sealed class RoutineTravelTests : IDisposable
         Assert.Null(_places.Last().At);
     }
 
+    // 1.0 review (v1-entityref-alive R1): an entity the save loaded is captured with kiln.world's incarnation as its EntityRef
+    // serial and as the ECS generation. When kiln.world has no answer for EntityRef.Of at one capture (its ledger busy through
+    // every try), that ref has no serial: with the same session and generation it is still the same entity (before, a
+    // follower was told TargetGone, and a station defined in such a moment never had its ingredients again). Another
+    // generation is another entity, as before.
+    private const ulong Incarnation41 = 0x4000_0007_0000_0029;
+
+    [Fact]
+    public void A_follower_keeps_a_loaded_target_whose_ref_had_no_serial_for_a_moment()
+    {
+        Assign(Travel, 1);
+        var target = new EntityId(77);
+        var npc = new Villager(new EntityId(1001), 1);
+        _entities[npc.Entity] = new WorldPosition(2.1, 0, 0);
+        _entities[target] = new WorldPosition(5, 0, 0);
+        RoutineTravelDriver.Capture = (_, e) => (new EntityRef(e, Incarnation41), 1ul, 41u);
+        RoutineTravelDriver.Follow(_mod, npc, "market", target);
+        RoutineTravelDriver.Capture = (_, e) => (new EntityRef(e, 0), 1ul, 41u);
+        _entities[target] = new WorldPosition(5.5, 0, 0);
+        Step();
+        Assert.Equal((WorldPosition?)_entities[target], _places.Last().At);
+        Assert.Equal(RoutineNative.WhyNone, _places.Last().Why);
+        RoutineTravelDriver.Capture = (_, e) => (new EntityRef(e, 0), 1ul, 42u);
+        Step();
+        Assert.Equal(RoutineNative.WhyTargetGone, _places.Last().Why);
+    }
+
+    [Fact]
+    public void A_station_defined_while_its_chests_ref_had_no_serial_still_finds_its_ingredients()
+    {
+        Assign(Mills(), 1, 2);
+        _stock[(Chest, Log)] = 2;
+        RoutineTravelDriver.Capture = (_, e) => (new EntityRef(e, 0), 1ul, 41u);
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation
+        {
+            Spots = [SpotA], Needs = [new(Chest, Log, 2)],
+            Work = _ => System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done),
+        });
+        RoutineTravelDriver.Capture = (_, e) => (new EntityRef(e, Incarnation41), 1ul, 41u);
+        Step();
+        RoutineTravelDriver.VillagerOf = npc => npc == 1 ? null : new Villager(new EntityId(1234), npc);
+        Step();
+        Assert.Equal((2u, "mill", (WorldPosition?)SpotA, RoutineNative.WhyNone), _places.Last());
+    }
+
     [Fact]
     public void A_followed_place_moves_past_half_the_smallest_radius_and_says_TargetGone_while_away()
     {

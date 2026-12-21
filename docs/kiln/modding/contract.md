@@ -90,13 +90,13 @@ spawned, a chest it watches, an item) holds a number, not an entity. The ref typ
   spawned at run time, by the game or by Kiln), else the kiln.spawn tracker serial of a record re-found after a
   restart, else 0. **Players** (Kiln.Players): player slots (ids 1 to 1023), stamped per session, so the next player
   in the same slot is another entity.
-- **Since 1.0, kiln.world's incarnation** for an entity those sources leave at 0 (a prop a player placed; a prop,
-  station or NPC the save loaded): `EntityRef.Of` captures kiln.world's incarnation of the id with the server
+- **Since 1.0, kiln.world's incarnation** for an entity those sources leave at 0 (a prop, station or NPC the save
+  loaded: no `SpawnTime`; a prop placed while the world runs has one, so its spawn stamp): `EntityRef.Of` captures kiln.world's incarnation of the id with the server
   world's session (capability `world.entity_incarnation`, [docs/re/entity-lifetime.md](../../re/entity-lifetime.md)).
   kiln.world gives an id a new incarnation at every birth, so `IsAlive` turns false once the prop is dismantled and its
   id goes to the next thing placed, once another world (the next one a host loads) has the id, and once the game makes
   the entity again, even under the same id (an area that unloads and loads back makes its entities again: capture the
-  ref again with `Of`).
+  ref again with `Of`; a dedicated server keeps its bases' areas loaded).
   Its serials never compare equal to the sources' (a place of its own) nor across two worlds. Entities that already had
   a serial keep exactly the one they had. `GateKey.Of(EntityRef)` keys such a ref by its id alone (`e:<id>`), as before
   1.0 ([services/gate.md](../services/gate.md)).

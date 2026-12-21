@@ -64,8 +64,8 @@ if (!r.Ok) c.Reply($"not equipped: {r.Reason}");                                
   `CharacterKey`.
   `ItemInstanceRef(EntityRef Entity, ItemId Item)` (not Kiln.Blocks' `ItemRef`). `ItemId` moved to Kiln.Api (old builds
   load unchanged). Tick thread, from the first tick, not in `OnLoad`. Sources: players, item entities, every entity
-  kiln.spawn can inspect. An entity they leave unstamped (a placed prop; a prop, station or NPC the save loaded, no
-  `SpawnTime`) gets kiln.world's incarnation since 1.0 (`world.entity_incarnation`): its `IsAlive` turns false once the id
+  kiln.spawn can inspect. An entity they leave unstamped (a prop, station or NPC the save loaded: no `SpawnTime`; a
+  prop placed while the world runs has one) gets kiln.world's incarnation since 1.0 (`world.entity_incarnation`): its `IsAlive` turns false once the id
   is another entity's, in another world, or the entity was made again (an area unloaded and loaded back). Serial 0
   (`HasSerial` false: `IsAlive` only says the id exists) remains without that row, for an entity from before Kiln's
   hooks or one the ledger forgot, and when the ledger stayed busy at `Of`; `IsAlive` on an incarnation ref the ledger

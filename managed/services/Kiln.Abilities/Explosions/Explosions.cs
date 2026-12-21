@@ -163,8 +163,8 @@ internal sealed class ExplosionWorld : IExplosionWorld
     {
         try
         {
-            // Players always carry a session stamp. An entity loaded from the save that Kiln did not spawn has none: it
-            // can only be checked for existence, as EntityRef.IsAlive does. A stamped spawn that reuses its id differs.
+            // Players carry a session stamp; an entity the save loaded kiln.world's incarnation (1.0), or none while kiln.world
+            // has no answer: then only its existence is checked, as EntityRef.IsAlive does. A stamped spawn reusing the id differs.
             var now = EntityRef.Of(owner);
             return now.IsNone ? 0 : now.Serial != 0 ? now.Serial : ExplosionCore.Unstamped;
         }

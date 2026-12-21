@@ -185,6 +185,50 @@ public sealed class OffersTests : KilnTest
         Assert.Equal(GameplayNative.Cancel, Gameplay.Dispatch(&e));
     }
 
+    // 1.0 review (v1-entityref-alive R1): a prop the save loaded carries kiln.world's incarnation as its EntityRef serial. While
+    // kiln.world has no answer (its ledger busy through every try, or it forgot the id), EntityRef.Of gives the prop no serial:
+    // that tells nothing, as EntityRef.IsAlive answers then, so the offer stays and its accept runs. Before, a check that met
+    // such a moment took the offer off at the next upkeep and dropped the player's accept.
+    [Fact]
+    public void An_offer_on_a_prop_with_an_incarnation_stays_while_kiln_world_has_no_answer()
+    {
+        const uint guest = 7;
+        _w.Spawn(guest);
+        _w.Serials[Prop] = IdentitySources.IncarnationStamp(7, 41);
+        var mod = NewMod("a");
+        var accepted = 0;
+        As(mod, () => Offers.Add(new EntityId(Prop), null, OfferVerbs.Inspect, _ => accepted++));
+        _w.EndStep();
+        Run();
+        Assert.Equal(OfferStatus.Active, As(mod, () => Offers.Status(new EntityId(Prop))));
+
+        _w.Serials[Prop] = 0;  // EntityRef.Of(prop) has no serial now
+        Assert.Equal(OfferStatus.Active, As(mod, () => Offers.Status(new EntityId(Prop))));
+        Offers.OnAccepted(guest, Prop);
+        Assert.Equal(1, accepted);
+        Run(Offers.UpkeepSteps + 1);
+        Assert.All(Three, h => Assert.True(_w.Has(Prop, h)));
+        _w.Serials[Prop] = IdentitySources.IncarnationStamp(7, 41);
+        Assert.Equal(OfferStatus.Active, As(mod, () => Offers.Status(new EntityId(Prop))));
+    }
+
+    // The other side of the rule: another incarnation is another entity, and a spawn stamp read again without a serial is
+    // not kiln.world's "no answer" (as before 1.0): both take the offer off.
+    [Theory]
+    [InlineData(0x4000_0007_0000_0029UL, 0x4000_0007_0000_002AUL)]  // incarnation 41, then 42 under the id
+    [InlineData(0x3000_0000_0000_000BUL, 0UL)]                      // a spawn stamp, then none
+    public void An_offer_goes_when_its_prop_is_another_entity(ulong kept, ulong now)
+    {
+        _w.Serials[Prop] = kept;
+        var mod = NewMod("a");
+        As(mod, () => Offers.Add(new EntityId(Prop), null, OfferVerbs.Inspect, _ => { }));
+        _w.EndStep();
+        Run();
+        Assert.Equal(OfferStatus.Active, As(mod, () => Offers.Status(new EntityId(Prop))));
+        _w.Serials[Prop] = now;
+        Assert.Equal(OfferStatus.None, As(mod, () => Offers.Status(new EntityId(Prop))));
+    }
+
     [Fact]
     public void Remove_takes_off_only_what_kiln_added()
     {
