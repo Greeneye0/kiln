@@ -83,8 +83,8 @@ public sealed class NewItemTextsAtOnceTests : IDisposable
 
         // the mod registers its spell and twin (NewContent.Define: kiln.content lists them "defined"; no world yet)
         Volatile.Write(ref listing, Listing("defined"));
-        ContentNames.Defined();
-        ContentNames.Defined();
+        ContentNames.Defined(NewContent.IdOf(Shard));
+        ContentNames.Defined(NewContent.IdOf(Eternal));
         AssertTexts("right after the registration, before the world");
         Assert.Equal(2, reads);  // one read on the asking thread, for both registrations
 
@@ -93,6 +93,59 @@ public sealed class NewItemTextsAtOnceTests : IDisposable
         Interlocked.Add(ref now, ContentNames.Stale + 1);
         AssertTexts("in the running world");
         Assert.Null(Items.DisplayNameIn(new ItemId(0x12345678), "fr-fr"));  // an id that is no item: still none
+    }
+
+    [Fact]
+    public void After_a_registration_a_miss_for_another_id_reads_nothing_on_the_asking_thread()
+    {
+        // 33.24 review: Items.DisplayName and DescriptionIn are for any thread, a draw callback too, and never wait for a read. Only
+        // the first ask for the item just registered reads kiln.content's listing there; a game item asked before the world, an
+        // unknown id, keep to the background reads and their backoff.
+        long now = 100;
+        var reads = 0;
+        var listing = "[]";
+        ContentNames.Clock = () => Interlocked.Read(ref now);
+        ContentNames.ListingOverride = () =>
+        {
+            Interlocked.Increment(ref reads);
+            return Volatile.Read(ref listing);
+        };
+        ContentNames.Read();
+        Volatile.Write(ref listing, Listing("defined"));
+        ContentNames.Defined(NewContent.IdOf(Shard));
+        ContentNames.Defined(NewContent.IdOf(Eternal));
+        for (var i = 0; i < 10; i++)
+        {
+            Assert.Null(ContentNames.Find(0x12345678u + (uint)i));  // no new item: the read is not due, none runs here
+            Assert.Null(Items.DisplayNameIn(new ItemId(0x22345678u + (uint)i), "fr-fr"));
+        }
+        Assert.Equal(1, reads);
+        AssertTexts("the registered item, asked after the other ids");  // its first ask reads, once, for both registrations
+        Assert.Equal(2, reads);
+        Assert.Null(ContentNames.Find(0x12345678));  // that read covered the registrations: a miss goes back to the backoff
+        Assert.Equal(2, reads);
+    }
+
+    [Fact]
+    public void FindNow_reads_for_an_item_registered_since_the_last_read()
+    {
+        // Kiln.Ui's item icons ask FindNow (a worker that may wait): within the backoff it answered null for the item just registered
+        long now = 100;
+        var reads = 0;
+        var listing = "[]";
+        ContentNames.Clock = () => Interlocked.Read(ref now);
+        ContentNames.ListingOverride = () =>
+        {
+            Interlocked.Increment(ref reads);
+            return Volatile.Read(ref listing);
+        };
+        ContentNames.Read();
+        Assert.Null(ContentNames.FindNow(0x12345678));  // within the backoff, no new item by that id: no read
+        Assert.Equal(1, reads);
+        Volatile.Write(ref listing, Listing("defined"));
+        ContentNames.Defined(NewContent.IdOf(Shard));
+        Assert.Equal(Shard, ContentNames.FindNow(NewContent.IdOf(Shard))?.Guid);
+        Assert.Equal(2, reads);
     }
 
     [Fact]
@@ -113,7 +166,8 @@ public sealed class NewItemTextsAtOnceTests : IDisposable
         };
         Assert.Null(ContentNames.Find(1));  // a miss: the background read starts, and is held
         Assert.True(held.Wait(TimeSpan.FromSeconds(5)));
-        ContentNames.Defined();
+        ContentNames.Defined(NewContent.IdOf(Shard));
+        ContentNames.Defined(NewContent.IdOf(Eternal));
         AssertTexts("while an older read is under way");
         Assert.Equal(2, reads);
         release.Set();
