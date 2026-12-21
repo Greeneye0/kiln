@@ -108,11 +108,16 @@ public static class Taming
         ArgumentNullException.ThrowIfNull(definition);
         Services.RequireTickThread("Taming.Define");
         TamingCaps.Require(TamingCaps.Service);
-        // a late call of a mod that unloaded defines nothing (not as the mod's next load, not as Kiln's own)
-        if (!ModContext.TryCaller("Taming.Define", out var caller)) return new TamingDefinitionResult(false, "DefinitionGone: the mod has unloaded", null);
+        // a late call of a mod that unloaded defines nothing (not as the mod's next load, not as Kiln's own). The retired
+        // instance's own call (Kiln running its code as it unloads) makes 0.2.0-dev.33.23's checks (the id's prefix, the
+        // definition), each throwing as there, then defines nothing, logged once (R6, For R6 C21, rule (b): 33.23 defined it
+        // for good)
+        if (!ModContext.TryCallerOrRetired("Taming.Define", out var caller)) return new TamingDefinitionResult(false, "DefinitionGone: the mod has unloaded", null);
         var mod = caller?.Info.Id;
         if (mod is not null && !definition.Id.StartsWith(mod.ToLowerInvariant() + ":", StringComparison.Ordinal))
             throw new ArgumentException($"taming definition ids of mod {mod} start with \"{mod.ToLowerInvariant()}:\", not \"{definition.Id}\"", nameof(definition));
+        if (caller is { Alive: false }) TamingEngine.Validate(definition);
+        if (ModContext.LateCall("Taming.Define", caller)) return new TamingDefinitionResult(false, "DefinitionGone: the mod has unloaded", null);
         return TamingRuntime.Define(definition, mod ?? "kiln", caller);
     }
 

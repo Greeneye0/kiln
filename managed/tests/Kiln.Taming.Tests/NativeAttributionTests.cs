@@ -436,6 +436,39 @@ public sealed class NativeAttributionTests : IDisposable
 
     // A late call (code of a mod that already unloaded: its thread, a timer, an await) hooked the id with the gone mod's
     // hook: its code stayed referenced, its taming went to it, and the next load of the mod was refused ("hooked already").
+    // R6 (DECISIONS "Late calls R6", rule (b); For R6 B20, C21): code Kiln runs for a mod as it unloads (the retired
+    // instance on the thread) gets Hook's 0.2.0-dev.33.23 checks and their throws (an id that is none, an id another load
+    // hooks already), then hooks nothing, logged once: 33.23 hooked it for good. Code of the gone mod with no mod on the
+    // thread makes no check and hooks nothing.
+    [Fact]
+    public void The_retired_instances_hook_gets_33_23s_checks_and_then_hooks_nothing()
+    {
+        var old = new ModContext(new ModInfo("retired-hook", "retired-hook", "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath()) { Owner = 0x7d03 };
+        var next = new ModContext(new ModInfo("retired-hook", "retired-hook", "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath()) { Owner = 0x7d04 };
+        var was = ModContext.CurrentMod;
+        ModContext.CurrentMod = next;
+        try { _ = NativeTaming.Hook("retired-hook:fox", new NativeTamingHook { Progress = _ => { } }); }
+        finally { ModContext.CurrentMod = was; }
+        var held = NativeTamingRuntime.HookOf("retired-hook:fox");
+        var thrown = new List<string>();
+        void Try(Action hook)
+        {
+            try { hook(); }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException) { lock (thrown) thrown.Add(e.GetType().Name); }
+        }
+        Kiln.TestKit.LateCalls.LateCall(old, () =>
+        {
+            Try(() => NativeTaming.Hook("Retired-Hook:Fox", new NativeTamingHook { Progress = _ => { } }));
+            Try(() => NativeTaming.Hook("retired-hook:fox", new NativeTamingHook { Progress = _ => { } }));
+            Try(() => NativeTaming.Hook("retired-hook:wolf", new NativeTamingHook { Progress = _ => { } }).Dispose());
+        }, () => (NativeTamingRuntime.HookOf("retired-hook:fox") == held, NativeTamingRuntime.HookOf("retired-hook:wolf") is null));
+        // the retired instance, on the tick and on a worker: a bad id, then the next load's id
+        Assert.Equal(["ArgumentException", "InvalidOperationException", "ArgumentException", "InvalidOperationException"], thrown);
+        Assert.Null(NativeTamingRuntime.HookOf("retired-hook:wolf"));
+        next.Retire();
+        Assert.Null(NativeTamingRuntime.HookOf("retired-hook:fox"));
+    }
+
     [Fact]
     public void A_late_call_of_an_unloaded_mod_hooks_nothing_and_leaves_the_id_to_the_next_load()
     {

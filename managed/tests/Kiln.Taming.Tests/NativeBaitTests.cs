@@ -518,6 +518,28 @@ public sealed class NativeBaitTests : IDisposable
         }
     }
 
+    // R6 (DECISIONS "Late calls R6", rule (b); For R6 B20, C21): code Kiln runs for a mod as it unloads (the retired instance
+    // on the thread) gets PlaceBait's checks and their throws (here an invalid distance), then places nothing, logged once:
+    // 33.23 spawned the bait. Code of the gone mod with no mod on the thread (its own thread, a timer, an await) makes no
+    // check and places nothing.
+    [Fact]
+    public void The_retired_instances_placement_gets_the_checks_and_then_places_nothing()
+    {
+        var old = HostAccess.CreateContext(new ModInfo("retired-bait", "retired-bait", "1", "."), 124, ".");
+        var thrown = new List<string>();
+        var answers = new List<string>();
+        Kiln.TestKit.LateCalls.LateCall(old, () =>
+        {
+            try { _ = NativeTaming.PlaceBait(Dog, distance: -1); }
+            catch (ArgumentOutOfRangeException e) { lock (thrown) thrown.Add(e.ParamName ?? ""); }
+            var t = NativeTaming.PlaceBait(Dog);
+            lock (answers) answers.Add($"{t.IsCompletedSuccessfully} {t.Result.IsNone}");
+        }, () => (_w.Spawned.Count, NativeBaitRuntime.Count));
+        Assert.Equal(["distance", "distance"], thrown);  // the retired instance, on the tick and on a worker
+        Assert.Equal(["True True", "True True", "True True"], answers);
+        Assert.Empty(_w.Spawned);
+    }
+
     [Fact]
     public void Zero_generation_is_not_an_animal_identity_even_when_the_read_succeeded()
     {
