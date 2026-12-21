@@ -723,6 +723,9 @@ int main() {
         d.other_read=KilnNames{other,4,0};
         KilnHandle h=0;
         check(register_program(5,&d,&h,false)==KILN_OK,"kiln#376: the probe's program is accepted at the call, as on 33.23");
+        auto slot=[&](const char* n) {return program_slot(h,KILN_SLOT_OTHER_READ,kstr(n));};
+        check(slot("DynamicAggro")==-1 && slot("CurrentTransform")==-1,
+              "kiln#376: no slots before a world (kiln-emf asks for them at each program_read_other)");
         last_error.clear();last_info.clear();
         register_into(world);
         KilnWorldProgramInfo info{};
@@ -731,14 +734,24 @@ int main() {
         if (info.state!=KILN_PROGRAM_ACTIVE) std::fprintf(stderr,"kiln#376 probe: state %d, kiln.log:\n%s",info.state,last_error.c_str());
         check(info.state==KILN_PROGRAM_ACTIVE && last_error.empty(),
               "kiln#376: DynamicAggro with CurrentTransform, as kiln-emf registers it, runs in a world of the game's type order");
-        const int32_t aggro=program_slot(h,KILN_SLOT_OTHER_READ,kstr("DynamicAggro")),
-                      transform=program_slot(h,KILN_SLOT_OTHER_READ,kstr("CurrentTransform"));
-        check(aggro>0 && transform>aggro,"kiln#376: its slots follow the world (DynamicAggro #7 before CurrentTransform #129)");
-        check(last_info.find("program order_probe_server: on this game build (unknown) the server world orders types differently "
-                             "from their names")!=std::string::npos &&
+        const int32_t aggro=slot("DynamicAggro");
+        check(aggro>0 && slot("CurrentTransform")==aggro+1 && slot("Durability")==aggro+2 && slot("Health")==aggro+3,
+              "kiln#376: its slots follow the world (DynamicAggro #7, CurrentTransform #129, Durability #159, Health #239)");
+        auto times=[](const std::string& text,const char* needle) {
+            int n=0;
+            for (size_t at=text.find(needle);at!=std::string::npos;at=text.find(needle,at+1)) ++n;
+            return n;
+        };
+        check(times(last_info,"program order_probe_server: on this game build (unknown) the server world orders types "
+                              "differently from their names")==1 &&
               last_info.find("other_read: CurrentTransform #129*, Durability #159*, DynamicAggro #7*, Health #239")!=std::string::npos,
               "kiln#376: kiln.log names the types that moved, once");
         check(g_programs[h-1]->desc.flags==(KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY),"kiln#376: the engine never sees Kiln's own bit");
+        g_world=world;
+        KilnWorldEvent stop{};
+        stop.size=sizeof stop;stop.event=KILN_WORLD_STOPPING;stop.kind=KILN_WORLD_SERVER;stop.world=world;
+        programs_world_event(&stop);
+        check(slot("DynamicAggro")==-1 && slot("CurrentTransform")==-1,"kiln#376: no slots once the world stopped, until the next");
         for (Program* p : g_programs) delete p;
         g_programs.clear();
         std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
