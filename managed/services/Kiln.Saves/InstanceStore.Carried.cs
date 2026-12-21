@@ -172,11 +172,7 @@ internal sealed partial class InstanceStore
             if (slot is null || keys is null) return null;
             keys.Remove(key);
             if (keys.Count == 0) live.Values.ByMod.Remove(mod);
-            if (live.Values.IsEmpty)
-            {
-                _live.Remove(live.Ref.Entity.Id.Value);
-                Unfollow(live);
-            }
+            if (live.Values.IsEmpty) DropEmptied(live);
             return null;
         }
         if (keys is null) live.Values.ByMod[mod] = keys = new SortedDictionary<string, InstanceSlot>(StringComparer.Ordinal);

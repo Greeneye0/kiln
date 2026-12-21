@@ -59,11 +59,7 @@ internal sealed partial class InstanceStore
             SlotOf(live, GateKey, create: true)!.Json ??= "{}";
             return live.RecordId;
         }
-        if (live.Values.IsEmpty)  // made for the mark alone: nothing to keep
-        {
-            _live.Remove(live.Ref.Entity.Id.Value);
-            Unfollow(live);
-        }
+        if (live.Values.IsEmpty) DropEmptied(live);  // made for the mark alone: nothing to keep
         return null;
     }
 

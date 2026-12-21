@@ -334,6 +334,11 @@ internal sealed partial class InstanceStore
     private readonly WorldStore _owner;
     private IInstanceWorld? _world;
     private readonly Dictionary<uint, LiveItem> _live = new();
+    // An item whose last value was removed in this session, by entity id: its ref and its record id. Given a value again, the
+    // same item (the same stamp) keeps its record, as an item that never lost its last value does: a mod that removes its
+    // value and sets it again leaves the item the item a carried snapshot was made of (InstanceStore.Carried.cs). One per
+    // entity id; another stamp on the id is another item, with a record of its own.
+    private readonly Dictionary<uint, (EntityRef Entity, string Id)> _emptied = new();
     private readonly List<HolderEntry> _holders = [];
     private readonly Dictionary<uint, HolderEntry> _byEntity = new();
     private readonly List<Pending> _pending = [];
@@ -431,6 +436,7 @@ internal sealed partial class InstanceStore
         foreach (var l in _live.Values) Unfollow(l);
         foreach (var p in _pending) Unfollow(p.Item);
         _live.Clear();
+        _emptied.Clear();
         _holders.Clear();
         _inactiveCharacters.Clear();
         _origins.Clear();
@@ -660,7 +666,7 @@ internal sealed partial class InstanceStore
         live = new LiveItem
         {
             Ref = new ItemInstanceRef(item.Entity, n.Fields.Item),
-            RecordId = NewRecordId(),
+            RecordId = _emptied.TryGetValue(id, out var was) && was.Entity.Serial == item.Entity.Serial ? was.Id : NewRecordId(),
             Place = n.Place,
             Fields = n.Fields,
             Holder = holder,
@@ -668,7 +674,16 @@ internal sealed partial class InstanceStore
         if (live.Holder.Kind == HolderKind.Player && RetiredVisit(live.Place.Holder, live.Holder.Visit)) return null;
         live.Follow = w.Follow(live.Ref);
         _live[id] = live;
+        _emptied.Remove(id);
         return live;
+    }
+
+    /// <summary>Drops an item that has no value left. Given one again, the same item keeps its record (<see cref="_emptied"/>).</summary>
+    private void DropEmptied(LiveItem live)
+    {
+        _live.Remove(live.Ref.Entity.Id.Value);
+        Unfollow(live);
+        _emptied[live.Ref.Entity.Id.Value] = (live.Ref.Entity, live.RecordId);
     }
 
     private static void CheckAllowed(InstanceKeyInfo? info, ItemId actual, ItemInstanceRef item)
@@ -703,11 +718,7 @@ internal sealed partial class InstanceStore
     {
         if (!live.Values.ByMod.TryGetValue(info.ModId, out var keys) || !keys.Remove(info.Name)) return false;
         if (keys.Count == 0) live.Values.ByMod.Remove(info.ModId);
-        if (live.Values.IsEmpty)
-        {
-            _live.Remove(live.Ref.Entity.Id.Value);
-            Unfollow(live);
-        }
+        if (live.Values.IsEmpty) DropEmptied(live);
         if (info.ModId == VisualsOwner) BumpVisualsVersion();
         return true;
     }
@@ -795,20 +806,12 @@ internal sealed partial class InstanceStore
         if (taken.Count == 0 && parts.Count == 0 && UidRefusal(r, live) is { } refusal)
         {
             // the admin's claim of a record that holds only an item id the item cannot take
-            if (existed is null && live.Values.IsEmpty)
-            {
-                _live.Remove(live.Ref.Entity.Id.Value);  // made for this claim only
-                Unfollow(live);
-            }
+            if (existed is null && live.Values.IsEmpty) DropEmptied(live);  // made for this claim only
             return new InstanceClaimResult(live.Ref, r.Id, mod ?? "", [mod is null ? $"{UidOwner}:{UidKeyName}" : UidKeyName], false, refusal);
         }
         if (taken.Count > 0)
         {
-            if (existed is null && live.Values.IsEmpty)
-            {
-                _live.Remove(live.Ref.Entity.Id.Value);  // made for this claim only
-                Unfollow(live);
-            }
+            if (existed is null && live.Values.IsEmpty) DropEmptied(live);  // made for this claim only
             return new InstanceClaimResult(live.Ref, r.Id, mod ?? "", taken, false,
                 $"the item already has {string.Join(", ", taken)}: remove {(taken.Count == 1 ? "it" : "them")} first");
         }

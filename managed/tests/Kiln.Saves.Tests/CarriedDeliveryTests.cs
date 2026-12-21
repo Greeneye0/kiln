@@ -4104,6 +4104,26 @@ public sealed class CarriedDeliveryTests : IDisposable
         Assert.Equal(31, Travels(_h.World.At(onB2, 3)));
     }
 
+    // A mod that removes its value and sets the same value again on the same item changes nothing: the item stays the item
+    // the last snapshot was made of. The save without a snapshot marks nothing, the world's next session (read from that
+    // save) knows the item too, and the trip goes on.
+    [Fact]
+    public void CarriedRoundTwelveAModThatRemovesItsValueAndSetsItAgainChangesNothingTheMarksSee()
+    {
+        var (a, _) = FirstVisit();
+        var sword = _h.World.At(a, 3);
+        TestMods.As(_h.Mod, () => sword.Remove(_travels));
+        SetTravels(sword, 7);
+        SaveWithoutCaptures("none", a, 2);
+        Assert.Null(RecordHere().ChangedHere);
+        uint b = 0;
+        var onB = Visit(_rootB, "world-b", null, CarriedVerdict.Accept);
+        SetTravels(_h.World.At(onB, 3), 8);
+        Save(onB, ++b);
+        var home = Visit(_h.Root, "world-a", 2, CarriedVerdict.Accept);
+        Assert.Equal(8, Travels(_h.World.At(home, 3)));
+    }
+
     // Most hosted worlds end like this: quit from the pause menu, which stops an offline world's steps. The leave save and
     // the shutdown save run at one step, so no tick and no scan of the players comes between the leave save's capture and the
     // close. The host's copy must still be its leave save's.

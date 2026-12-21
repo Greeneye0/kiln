@@ -724,9 +724,10 @@ world changed after the character's last snapshot) is kept here, and the player'
   join, or it was destroyed just before and waits 50 steps in case the player was leaving), or its record of the inventory
   that waits for it or was set aside. The same item type with the same value on any other item is another item and never
   hides a removal: in extra storage, picked up since the join, a record of an item that came after the snapshot, one set
-  aside when an earlier copy was taken, or a value a mod moved onto another item of the same kind. The marks count the
-  same way. A join's item destroyed earlier, after the join and before the decision, counts as gone: the copy is kept,
-  as for a dispute. A record kept by a build before this rule knows no such items: its next copy is kept, once.
+  aside when an earlier copy was taken, or a value a mod moved onto another item of the same kind. An item keeps its Kiln
+  record while it lives, also when a mod removes its last value and sets one again. The marks count the same way. A
+  join's item destroyed earlier, after the join and before the decision, counts as gone: the copy is kept, as for a
+  dispute. A record kept by a build before this rule knows no such items: its next copy is kept, once.
 - **Claim.** A kept value goes only onto an item of the record's type in that character's inventory, under the rules
   of its visit: imports on, not a server-held character, a visit decided and not refused by the progress decision, the
   key still declared Carried by a loaded mod and allowed on that item, and `CarriedItemsImportingEvent` not
