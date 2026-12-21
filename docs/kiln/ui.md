@@ -1795,6 +1795,15 @@ when drawing prompts. Each snapshot lists the keyboard column then the controlle
 and includes empty slots. `RightBracket` is the ] key and `NumpadAdd` is NumPlus. A duplicate shortcut fires
 the action once per physical press. Distinct keys can be held together.
 
+**A second key (since 1.0).** Every action has two more slots, `keyboard.extra` and `controller.extra`, for a
+second key the player sets on the Keys page (Esc and Mouse4 on one action, say). A window key has `keyboard.extra`
+only; a click modifier and the chat log's key have neither. Both are `None` by default, and `Assignments` lists one
+only while it holds a key, after all of the action's own slots (`keyboard.extra` first): no index of your own slots
+ever moves, and `Assignments[^1]` is a second key once the player sets one. `RebindSlot(id, "keyboard.extra", "Mouse4")`
+and `ResetSlot` work on them like on any slot. Either key fires the action, each with its own release; `IsDown`
+stays true while either is held. A key on two actions shows as a clash on the Keys page, a second key too. An action
+that declares `keyboard.extra` or `controller.extra` itself keeps it as its own slot, listed in its place.
+
 **Contexts and clicks.** Values of a single `KeyContext` are mutually exclusive. Assign `find.Active = "inside"`
 while Find is open, and `"outside"` on close. Null disables all its values. The Keys page warns both actions
 about a global Tab binding even when only one can fire. Separate selectors, including ones with identical
@@ -1945,7 +1954,7 @@ Left and right mouse buttons remain unavailable as bindings.
   restores all defaults. Use `RebindSlot(id, "keyboard.num", "None")` to clear one slot or
   `ResetSlot(id, "keyboard.num")` to follow its default again. Each press gets its own release and `IsDown`
   stays true while any assigned key is held. The chat log keeps one key across both devices. Window keys
-  remain keyboard-only.
+  remain keyboard-only. `KeyboardKey` and `PadKey` can be a second key when the first one in that column is cleared.
 - **Saved preferences.** In the profile's `keybinds.json`, `slots` maps each edited action ID to its overrides.
   An omitted slot inherits the current default, a chord pins the player's choice and `None` explicitly clears it.
   A whole-action clear uses `"*": "None"`. Under it, a reset slot uses `inherit`. The legacy `bindings` and
@@ -1955,6 +1964,9 @@ Left and right mouse buttons remain unavailable as bindings.
   revert to defaults and the old file can no longer distinguish inherited choices from explicit ones. In particular
   a saved controller `None` stays empty even when the mod adds a controller default. Select that empty cell and
   choose **Reset to default**. Files from before 0.2.0-dev.33.1 retain their single key or action-wide clear.
+  A second key (1.0) is kept in `slots`: 0.2.0-dev.33.20 to 33.25 don't use it, keep every other key and write it
+  back, so it is there again after the upgrade. One corner: an action whose only keyboard key is its second key
+  (the first one cleared) has no keyboard key on 33.24. Before 33.20 a save drops second keys with the rest of `slots`.
 - The Kiln menu's
   **Keys** tab remaps keys by press: click the key, press the new one (a key, the middle or a side mouse button, or a
   notch of the wheel, with the modifiers held); a second click cancels. Left and right click keep working the page.

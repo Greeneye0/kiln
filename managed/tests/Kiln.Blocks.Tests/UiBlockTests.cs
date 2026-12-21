@@ -1182,6 +1182,38 @@ public sealed class UiBlockTests : IDisposable
     }
 
     [Fact]
+    public void A_packs_key_takes_a_second_key_from_the_player_after_its_own_slots()
+    {
+        var before = KilnPaths.Root;
+        var dir = Path.Combine(Path.GetTempPath(), "kiln-packkeys-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(dir, "config"));
+        try
+        {
+            KilnPaths.Root = dir;  // keybinds.json in a temporary folder
+            KilnPaths.Config = null!;
+            var block = Json<KeyBindingBlock>("""
+                { "key":"RightBracket", "additionalKeys":{"keyboard.num":"NumpadAdd"}, "does":{"toast":"zoom"} }
+                """);
+            var plan = new KeyPlan(Mod, "zoom", $"{Mod}:zoom-{Guid.NewGuid():N}", block, KeyChord.Parse(block.Key), new ToastPlan("zoom"));
+            using var handle = new KilnUiBackend().BindKey(plan, "Test", () => { });
+            var binding = Assert.IsType<KeyBinding>(handle);
+            Assert.Equal(["keyboard", "keyboard.num", "controller"], binding.Assignments.Select(s => s.Id));
+            Assert.True(KeyBindings.RebindSlot(binding.Id, "keyboard.extra", "Mouse4"));
+            Assert.Equal(["keyboard", "keyboard.num", "controller", "keyboard.extra"], binding.Assignments.Select(s => s.Id));
+            Assert.Equal("Mouse4", binding.Assignments[^1].Key.ToString());
+            Assert.True(KeyBindings.ResetSlot(binding.Id, "keyboard.extra"));
+            Assert.Equal(["RightBracket", "NumpadAdd", "None"], binding.Assignments.Select(s => s.Key.ToString()));
+        }
+        finally
+        {
+            KilnPaths.Root = before;
+            KilnPaths.Config = null!;
+            try { Directory.Delete(dir, true); }
+            catch (IOException) { }
+        }
+    }
+
+    [Fact]
     public void KilnUiBackend_BindKey_passes_block_help_through_for_C_sharp_and_JSON_blocks()
     {
         var backend = new KilnUiBackend();

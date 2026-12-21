@@ -5,15 +5,17 @@ namespace Kiln;
 /// Keep its ID stable when changing or reordering defaults.</summary>
 public sealed class KeyAssignment
 {
-    internal KeyAssignment(string id, KeyChord defaultKey, KeyChord key, bool overridden)
+    internal KeyAssignment(string id, KeyChord defaultKey, KeyChord key, bool overridden, bool second = false)
     {
         Id = id;
         Default = defaultKey;
         Key = key;
         IsOverridden = overridden;
+        Second = second;
     }
 
-    /// <summary>Stable slot ID, e.g. "keyboard", "keyboard.num" or "controller".</summary>
+    /// <summary>Stable slot ID, e.g. "keyboard", "keyboard.num" or "controller". The player's second key on an action is
+    /// "keyboard.extra" or "controller.extra" (since 1.0), unless the action declares that ID itself.</summary>
     public string Id { get; }
     /// <summary>The pad column, even when the slot is empty.</summary>
     public bool IsController => Id.StartsWith("controller", StringComparison.Ordinal);
@@ -23,6 +25,10 @@ public sealed class KeyAssignment
     public KeyChord Key { get; }
     /// <summary>True for a player choice, even if it matches the current default.</summary>
     public bool IsOverridden { get; }
+
+    /// <summary>Kiln's slot for the player's second key ("keyboard.extra", "controller.extra"; since 1.0): listed only while it
+    /// holds a key.</summary>
+    internal bool Second { get; }
 }
 
 /// <summary>One mutually exclusive choice, such as which map tool is active. Share one instance across
@@ -73,7 +79,12 @@ internal sealed record KeyScope(KeyContext Context, string Value)
 
 public sealed partial class KeyBinding
 {
-    /// <summary>Read-only snapshot in column order, primary first in each column. Read again after edits.</summary>
+    /// <summary>Read-only snapshot in column order, primary first in each column. Read again after edits. Since 1.0 every
+    /// action except a click modifier also has Kiln's "keyboard.extra" and "controller.extra" slots (a window key only
+    /// "keyboard.extra") for a second key the player sets on the Keys page or with <see cref="KeyBindings.RebindSlot"/>; one
+    /// is listed only while it holds a key, after all the action's own slots ("keyboard.extra" first), so no index of the
+    /// action's own slots ever moves and <c>[^1]</c> is a second key once the player sets one. An action that declares one of
+    /// these IDs keeps it as its own slot, in its place.</summary>
     public IReadOnlyList<KeyAssignment> Assignments => Keys.Items;
 
     internal volatile KeyScope? Scope;
@@ -132,9 +143,14 @@ public static partial class KeyBindings
     internal const string Keyboard = "keyboard", Controller = "controller";
     private const string AllSlots = "*", Inherit = "inherit";
 
+    /// <summary>Kiln's slots for the player's second key on an action (since 1.0), None by default.</summary>
+    internal const string KeyboardSecond = "keyboard.extra", ControllerSecond = "controller.extra";
+
     /// <summary>Register one action with extra defaults. The original key occupies "keyboard" or "controller".
     /// The opposite primary and additional named slots ("keyboard.num", "controller.alt") may be supplied in
-    /// <paramref name="additionalKeys"/>. A key of "None" leaves its slot selectable. Never writes player settings.</summary>
+    /// <paramref name="additionalKeys"/>. A key of "None" leaves its slot selectable. Never writes player settings.
+    /// Kiln adds "keyboard.extra" and "controller.extra" for the player's second key (since 1.0; see
+    /// <see cref="KeyBinding.Assignments"/>) unless they are given here.</summary>
     public static KeyBinding RegisterSlots(string id, string defaultKey, IReadOnlyDictionary<string, string> additionalKeys,
         Action? onPress, string? description = null, string? category = null)
     {
@@ -155,7 +171,10 @@ public static partial class KeyBindings
     internal static bool ValidModifier(KeyChord key) =>
         key.Mods == KeyMods.None && key.VirtualKey is 0 or 0x10 or 0x11 or 0x12;
 
-    internal static KeyAssignment[] DefineSlots(KeyChord first, IReadOnlyDictionary<string, string>? extra, bool keyboardOnly = false)
+    /// <summary>The slots of an action: its own (<paramref name="extra"/> checked), then with <paramref name="second"/> Kiln's
+    /// for the player's second key that the action does not declare itself ("controller.extra" not on a keyboard-only one).</summary>
+    internal static KeyAssignment[] DefineSlots(KeyChord first, IReadOnlyDictionary<string, string>? extra, bool keyboardOnly = false,
+        bool second = false)
     {
         var keyboard = first.IsPad ? KeyChord.None : first;
         var pad = first.IsPad ? first : KeyChord.None;
@@ -176,19 +195,26 @@ public static partial class KeyBindings
             }
         }
         var primary = new KeyAssignment(Keyboard, keyboard, keyboard, false);
-        if (keyboardOnly) return [primary];
-        return [primary, .. more.Where(s => !s.IsController), new KeyAssignment(Controller, pad, pad, false),
-            .. more.Where(s => s.IsController)];
+        KeyAssignment[] own = keyboardOnly ? [primary] : [primary, .. more.Where(s => !s.IsController),
+            new KeyAssignment(Controller, pad, pad, false), .. more.Where(s => s.IsController)];
+        if (!second) return own;
+        // after every own slot, so no index of the action's own slots moves when the player sets one
+        var seconds = new List<KeyAssignment>(2);
+        foreach (var id in keyboardOnly ? new[] { KeyboardSecond } : new[] { KeyboardSecond, ControllerSecond })
+            if (!more.Any(s => s.Id == id)) seconds.Add(new KeyAssignment(id, KeyChord.None, KeyChord.None, false, second: true));
+        return [.. own, .. seconds];
     }
 
     /// <summary>Set one registered slot. "None" clears it. Returns false for an unknown slot or an invalid key, and for a late
-    /// call (your mod has unloaded; since 1.0), which changes and saves nothing.</summary>
+    /// call (your mod has unloaded; since 1.0), which changes and saves nothing. "keyboard.extra" and "controller.extra" set
+    /// the action's second key (since 1.0; see <see cref="KeyBinding.Assignments"/>).</summary>
     public static bool RebindSlot(string id, string slot, string key) =>
         KeyChord.TryParse(key, out var chord) && ModContext.TryCaller("KeyBindings.RebindSlot", out _) &&
         EditSlot(id, slot, chord, saveNow: true);
 
     /// <summary>Inherit this slot's current and future defaults again. Other choices stay intact. False for a late call (your
-    /// mod has unloaded; since 1.0), which changes and saves nothing.</summary>
+    /// mod has unloaded; since 1.0), which changes and saves nothing. On "keyboard.extra" or "controller.extra" it removes the
+    /// action's second key (since 1.0).</summary>
     public static bool ResetSlot(string id, string slot) =>
         ModContext.TryCaller("KeyBindings.ResetSlot", out _) && EditSlot(id, slot, null, saveNow: true);
 
@@ -229,31 +255,38 @@ public static partial class KeyBindings
     private static Dictionary<string, string> Choices(string id) =>
         _choices.TryGetValue(id, out var overrides) ? overrides : Legacy(_saved.GetValueOrDefault(id), _savedPad.GetValueOrDefault(id));
 
-    private static KeySlots Effective(KeyAssignment[] defaults, Dictionary<string, string> choices, bool click = false)
+    private static KeySlots Effective(KeyAssignment[] defaults, Dictionary<string, string> choices, bool click = false, bool window = false)
     {
-        var items = new KeyAssignment[defaults.Length];
+        var items = new List<KeyAssignment>(defaults.Length);
         var cleared = string.Equals(choices.GetValueOrDefault(AllSlots), "None", StringComparison.OrdinalIgnoreCase);
         KeyChord keyboard = default, pad = default;
-        for (var i = 0; i < items.Length; i++)
+        foreach (var d in defaults)
         {
-            var slot = defaults[i];
+            var slot = d;
             var text = choices.GetValueOrDefault(slot.Id);
-            if (KeyChord.TryParse(text, out var value) && (value.IsNone || value.IsPad == slot.IsController) && (!click || ValidModifier(value)))
-                slot = new KeyAssignment(slot.Id, slot.Default, value, true);
+            // a window key's second key that it cannot take (a hand-edited mouse button) is ignored, never its first key
+            if (KeyChord.TryParse(text, out var value) && (value.IsNone || value.IsPad == slot.IsController) && (!click || ValidModifier(value)) &&
+                !(window && slot.Second && !WindowKeySupports(value)))
+                slot = new KeyAssignment(slot.Id, slot.Default, value, true, slot.Second);
             else if (cleared && text != Inherit)
                 // Only an explicit reset can opt a slot back in. Ignore malformed overrides.
-                slot = new KeyAssignment(slot.Id, slot.Default, KeyChord.None, true);
-            items[i] = slot;
+                slot = new KeyAssignment(slot.Id, slot.Default, KeyChord.None, true, slot.Second);
+            if (slot.Second && slot.Key.IsNone) continue;  // a second key is listed while it holds one
+            items.Add(slot);
             if (slot.IsController && pad.IsNone) pad = slot.Key;
             if (!slot.IsController && keyboard.IsNone) keyboard = slot.Key;
         }
-        return new KeySlots(keyboard, pad) { Items = Array.AsReadOnly(items) };
+        return new KeySlots(keyboard, pad) { Items = items.AsReadOnly() };
     }
+
+    /// <summary>A binding's slots before any player choice: <paramref name="defaults"/> without the free second keys.</summary>
+    internal static IReadOnlyList<KeyAssignment> Listed(KeyAssignment[] defaults) =>
+        Array.AsReadOnly(defaults.Where(s => !s.Second || !s.Key.IsNone).ToArray());
 
     private static KeySlots SavedKeys(KeyBinding b)
     {
         var choices = Choices(b.Id);
-        var keys = Effective(b.Defaults, choices, b.ClickModifier);
+        var keys = Effective(b.Defaults, choices, b.ClickModifier, b.WindowOnly);
         if (b.WindowOnly && (!WindowKeySupports(keys.Keyboard) ||
             (KeyChord.TryParse(choices.GetValueOrDefault(Controller), out var old) && old.IsPad)))
             return Effective(b.Defaults, []);
