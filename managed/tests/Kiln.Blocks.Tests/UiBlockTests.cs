@@ -1291,7 +1291,8 @@ public sealed class UiBlockTests : IDisposable
             return Assert.IsType<KeyBinding>(KeyBindings.Find(plan.Id));
         }
         var does = new UiAction { Toast = "ping" };
-        var labelled = Bind("dive", new KeyBindingBlock { Key = "F8", ContextLabel = UiText.Of(("en", "While gliding"), ("de", "Beim Gleiten")), Does = does }, out var a);
+        var gliding = UiText.Of(("en", "While gliding"), ("de", "Beim Gleiten"));
+        var labelled = Bind("dive", new KeyBindingBlock { Key = "F8", Description = "Dive bomb", ContextLabel = gliding, Does = does }, out var a);
         var slots = Bind("zoom", new KeyBindingBlock
         {
             Key = "F9", AdditionalKeys = new Dictionary<string, string> { ["controller"] = "Pad:RS+Up" }, ContextLabel = "World map", Does = does,
@@ -1299,10 +1300,25 @@ public sealed class UiBlockTests : IDisposable
         var none = Bind("plain", new KeyBindingBlock { Key = "F10", Does = does }, out var c);
         using (a) using (b) using (c)
         {
+            // the binding holds the block's own text, so it is in every language the block gave and the Keys page picks the
+            // player's language from it as it does for a label a mod set (KeyBinding.ContextLabel)
+            Assert.Same(gliding, labelled.ContextLabel);
             Assert.Equal("While gliding", labelled.ContextLabel!.For("en-us"));
             Assert.Equal("Beim Gleiten", labelled.ContextLabel.For("de-de"));
             Assert.Equal("World map", slots.ContextLabel!.For("en-us"));
             Assert.Null(none.ContextLabel);
+
+            // the Keys page shows and searches a pack's label in the player's language
+            var bindings = new[] { labelled, slots, none };
+            var en = KeysModel.Filter(KeysModel.Build(bindings, KeyChord.Parse("Insert"), "Kiln", "Open Kiln menu", language: "en-us"), "glid");
+            var row = Assert.Single(Assert.Single(en).Actions);
+            Assert.Equal("Dive bomb", row.Name);
+            Assert.Equal("While gliding", row.ContextLabel);
+            var de = KeysModel.Build(bindings, KeyChord.Parse("Insert"), "Kiln", "Open Kiln menu", language: "de-de");
+            Assert.Equal("Beim Gleiten", Assert.Single(Assert.Single(KeysModel.Filter(de, "gleit")).Actions).ContextLabel);
+            Assert.Empty(KeysModel.Filter(de, "glid"));
+            Assert.Null(KeysModel.Build(bindings, KeyChord.Parse("Insert"), "Kiln", "Open Kiln menu", language: "en-us")
+                .SelectMany(g => g.Actions).Single(x => x.Id == none.Id).ContextLabel);
         }
     }
 
