@@ -471,10 +471,12 @@ public sealed class SfiBridgeTests : IDisposable
         SfiBridge.OnIo = what => { lock (io) io.Add((what, Environment.CurrentManagedThreadId)); };
         using var release = new ManualResetEventSlim();
         using var writing = new ManualResetEventSlim();
+        var wrote = 0;  // 1 once the held write went on (released, or its 60 s ran out)
         SfiBridge.Enqueue = (g, l, m, e, a, v) =>
         {
             writing.Set();
             release.Wait(TimeSpan.FromSeconds(60));
+            Volatile.Write(ref wrote, 1);
             return SfiBridgeFiles.EnqueueAction(g, l, m, e, a, v);
         };
         SfiBridge.Cleanup = (g, current) => { release.Wait(TimeSpan.FromSeconds(60)); return []; };
@@ -490,7 +492,7 @@ public sealed class SfiBridgeTests : IDisposable
                 Thread.Sleep(10);
             }
             Assert.True(slowest < TimeSpan.FromSeconds(2), $"a frame took {slowest} while the write was held");
-            Assert.False(release.IsSet);  // every one of those frames was drawn with the write held
+            Assert.Equal(0, Volatile.Read(ref wrote));  // every one of those frames was drawn with the write still held
             lock (io) Assert.Contains(io, x => x.What == "enqueue");
         }
         finally { release.Set(); }

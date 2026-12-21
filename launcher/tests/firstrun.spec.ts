@@ -112,7 +112,7 @@ test("first run: finds the game, Install Kiln on Play, drop a mod into My mods, 
   const confirm = page.getByRole("dialog", { name: "Install Kiln" });
   await expect(confirm.getByText("0.2.0-dev+20261104.0f1ffa6")).toBeVisible();
   await shot(page, "3-confirm");
-  await holdToasts(page, "installed"); // a short toast, checked only once the install is done
+  await holdToasts(page, "Kiln 0.2.0-dev+20261104.0f1ffa6 installed"); // a short toast, checked only once the install is done
   await confirm.getByRole("button", { name: "Install" }).click();
   await expect(page).toHaveURL(/#\/$/);
   await expect(mouth(page)).toHaveAccessibleName("Installing Kiln");

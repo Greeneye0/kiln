@@ -253,19 +253,41 @@ test("the Deck: R2's Switch off and Switch on report in a dialog whose OK keeps 
   await expect.poll(() => page.evaluate(() => document.activeElement?.textContent ?? null)).toBe("OK");
   await expect.poll(enabled).toEqual(before.filter((id) => !two.includes(id)));
   await idle();
+  const last = page.locator('[data-deck-id="mod-kiln-new-items"]'); // the row R2 was pressed on
   await pad("a");
   await expect(notice).toHaveCount(0);
   await expect(page.locator(".deck-toasts")).toHaveCount(0);
   expect(await enabled()).toEqual(before.filter((id) => !two.includes(id)));
-  // Switch on (the selection is still there): Undo, reached on the dialog, puts both back off
+  // the player is back on the row they were on, not at the top of the list
+  await expect(last).toBeFocused();
+  // Switch on (the selection is still there): B closes the dialog as OK does, and the mods stay on
   await menuPick("sel-on");
   await expect(notice).toContainText("Switched 2 mods on");
   await expect.poll(enabled).toEqual(before);
   await idle();
-  await notice.locator(".deck-btn", { hasText: "Undo" }).focus();
+  await pad("b");
+  await expect(notice).toHaveCount(0);
+  expect(await enabled()).toEqual(before);
+  await expect(last).toBeFocused();
+  // Switch off again: Undo, reached on the dialog with the D-pad, puts both back on
+  await menuPick("sel-off");
+  await expect(notice).toContainText("Switched 2 mods off");
+  await expect.poll(enabled).toEqual(before.filter((id) => !two.includes(id)));
+  await idle();
+  await expect(notice.locator(".deck-btn", { hasText: "OK" })).toBeFocused();
+  await pad("right");
+  await expect(notice.locator(".deck-btn", { hasText: "Undo" })).toBeFocused();
   await pad("a");
   await expect(notice).toHaveCount(0);
-  await expect.poll(enabled).toEqual(before.filter((id) => !two.includes(id)));
+  await expect.poll(enabled).toEqual(before);
+  await expect(last).toBeFocused();
+  // A on one row still switches it with no notice at all
+  await idle();
+  await pad("a");
+  await expect.poll(enabled).toEqual(before.filter((id) => id !== "new-items"));
+  await page.waitForTimeout(300);
+  await expect(notice).toHaveCount(0);
+  await expect(page.locator(".deck-toasts")).toHaveCount(0);
 });
 
 // review of 9aeffac9, P2: the selection belongs to one loaded profile of one game
