@@ -216,6 +216,8 @@ public static partial class Ui
         /// the bar. A label edit replaces the bar's label. The provider knows the item's type, not which exact item it is:
         /// <see cref="UiItemView.ServerEntity"/> is always <see cref="EntityId.None"/> here (see
         /// <see cref="InstanceItemBar(ItemId, UiBarProvider)"/>).</summary>
+        /// <seealso cref="Providers"/>
+        /// <seealso cref="ProvidersOf"/>
         [ClientOnly, AnyThread, RequiresCapability(DetailCapability)]
         public static UiValueRegistration ItemBar(ItemId item, UiBarProvider provider) =>
             UiValueBridge.Register(UiValueKind.Detail, item, provider);
@@ -230,6 +232,8 @@ public static partial class Ui
         /// Kiln's slot capture (row <c>ui.slots.inspect</c>: a little work in every UI frame from then on), and without that
         /// row, or on a Kiln older than this call, the provider works and <c>ServerEntity</c> stays None. A slot bar
         /// (<see cref="SlotBar(ItemId, UiBarProvider)"/>) is never given the entity. New in the next release.</summary>
+        /// <seealso cref="Providers"/>
+        /// <seealso cref="ProvidersOf"/>
         [ClientOnly, AnyThread, RequiresCapability(DetailCapability)]
         public static UiValueRegistration InstanceItemBar(ItemId item, UiBarProvider provider) =>
             UiValueBridge.Register(UiValueKind.Detail, item, provider, instance: true);
@@ -238,18 +242,24 @@ public static partial class Ui
         /// drawn; Current/Max are raw fuel units. A slot whose water is 0/0 is drawn full by the game and stays full
         /// when the providers pass. The provider knows the item's type only (<see cref="UiItemView.ServerEntity"/> is
         /// always <see cref="EntityId.None"/>).</summary>
+        /// <seealso cref="Providers"/>
+        /// <seealso cref="ProvidersOf"/>
         [ClientOnly, AnyThread, RequiresCapability(SlotCapability)]
         public static UiValueRegistration SlotBar(ItemId item, UiBarProvider provider) =>
             UiValueBridge.Register(UiValueKind.Slot, item, provider);
 
         /// <summary>Replaces the held item's indicator pair (raw fuel units; Max above 0). Not called while nothing with
         /// fuel is held or the game's maximum is 0.</summary>
+        /// <seealso cref="Providers"/>
+        /// <seealso cref="ProvidersOf"/>
         [ClientOnly, AnyThread, RequiresCapability(HeldCapability)]
         public static UiValueRegistration HeldBar(UiBarProvider provider) =>
             UiValueBridge.Register(UiValueKind.Held, default, provider);
 
         /// <summary>Replaces one of the local player's HUD pairs (Current/Max in the vital's units; Max above 0). The
         /// stamina pair's bar on screen is not identified yet.</summary>
+        /// <seealso cref="Providers"/>
+        /// <seealso cref="ProvidersOf"/>
         [ClientOnly, AnyThread, RequiresCapability(HudCapability)]
         public static UiValueRegistration Hud(HudValue vital, UiBarProvider provider)
         {
@@ -413,6 +423,9 @@ internal static unsafe class UiValueBridge
     }
 
     internal static int Count => Regs.Count;
+
+    /// <summary>The registrations held now (Ui.Values.Providers reads them; a live view of the concurrent table).</summary>
+    internal static IEnumerable<Reg> Registered => Regs.Values;
 
     internal static Reg? GateFind(ulong handle) => UiGateRemoval.Find(Regs, handle);
 

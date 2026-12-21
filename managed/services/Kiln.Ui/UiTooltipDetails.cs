@@ -68,6 +68,8 @@ public static partial class Ui
         /// <summary>Adds lines for <paramref name="item"/> (0: every item) to Kiln's "Item details" window. The lines are
         /// collected when the game draws the item's detail view; the player opens the window from the pause menu ("Item
         /// details") or a mod opens it with <see cref="OpenTooltipDetails"/>.</summary>
+        /// <seealso cref="Providers"/>
+        /// <seealso cref="ProvidersOf"/>
         [ClientOnly, AnyThread, RequiresCapability(TooltipCapability)]
         public static UiValueRegistration TooltipLines(ItemId item, UiTooltipProvider provider) =>
             UiTooltipBridge.Register(item, provider);
@@ -141,6 +143,9 @@ internal static unsafe class UiTooltipBridge
     internal const float MinSide = 160;
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<long, UiValueBridge.Reg> Regs = new();
     private static long _next;
+
+    /// <summary>The TooltipLines registrations held now (Ui.Values.Providers reads them).</summary>
+    internal static IEnumerable<UiValueBridge.Reg> Registered => Regs.Values;
     private static readonly object Lock = new();
     private static UiWindow? _window;
     private static MenuEntry? _menu;

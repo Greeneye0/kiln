@@ -7,3 +7,30 @@ Kiln.KeyBinding.ContextValue.get -> string?
 [KILNX033]Kiln.UiTokenOverride.TryGetMetric(Kiln.UiMetric metric, out float units) -> bool
 [KILNX033]Kiln.UiTokenOverride.TryGetMotion(Kiln.UiMotion motion, out float value) -> bool
 [KILNX033]Kiln.UiTokenOverride.TryGetType(Kiln.GameTextStyle style, out Kiln.UiTypeToken type) -> bool
+Kiln.UiValueProviderInfo
+Kiln.UiValueProviderInfo.<Clone>$() -> Kiln.UiValueProviderInfo!
+Kiln.UiValueProviderInfo.DisplayName.get -> string!
+Kiln.UiValueProviderInfo.DisplayName.init -> void
+Kiln.UiValueProviderInfo.Equals(Kiln.UiValueProviderInfo? other) -> bool
+Kiln.UiValueProviderInfo.Handle.get -> ulong
+Kiln.UiValueProviderInfo.Handle.init -> void
+Kiln.UiValueProviderInfo.Instance.get -> bool
+Kiln.UiValueProviderInfo.Instance.init -> void
+Kiln.UiValueProviderInfo.Item.get -> Kiln.ItemId
+Kiln.UiValueProviderInfo.Item.init -> void
+Kiln.UiValueProviderInfo.Kind.get -> Kiln.UiValueKind
+Kiln.UiValueProviderInfo.Kind.init -> void
+Kiln.UiValueProviderInfo.Mine.get -> bool
+Kiln.UiValueProviderInfo.Mine.init -> void
+Kiln.UiValueProviderInfo.Mod.get -> string?
+Kiln.UiValueProviderInfo.Mod.init -> void
+Kiln.UiValueProviderInfo.TooltipLines.get -> bool
+Kiln.UiValueProviderInfo.TooltipLines.init -> void
+Kiln.UiValueProviderInfo.UiValueProviderInfo() -> void
+override Kiln.UiValueProviderInfo.Equals(object? obj) -> bool
+override Kiln.UiValueProviderInfo.GetHashCode() -> int
+override Kiln.UiValueProviderInfo.ToString() -> string!
+static Kiln.Ui.Values.Providers.get -> System.Collections.Generic.IReadOnlyList<Kiln.UiValueProviderInfo!>!
+static Kiln.Ui.Values.ProvidersOf(Kiln.UiValueKind kind, Kiln.ItemId item = default(Kiln.ItemId)) -> System.Collections.Generic.IReadOnlyList<Kiln.UiValueProviderInfo!>!
+static Kiln.UiValueProviderInfo.operator !=(Kiln.UiValueProviderInfo? left, Kiln.UiValueProviderInfo? right) -> bool
+static Kiln.UiValueProviderInfo.operator ==(Kiln.UiValueProviderInfo? left, Kiln.UiValueProviderInfo? right) -> bool

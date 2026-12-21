@@ -671,6 +671,17 @@ native plugin's own registration (dispose those where they were made). A request
 `LocalUi.Provider(key)` sends none) is refused `gate:range`. Registering a provider stays code. The action stays
 unproven, refused `gate:unproven`, until a game client has shown it.
 
+**Reading the providers back** (API contract, section 5; since 1.0). `Ui.Values.Providers` lists every provider that
+replaces what the game draws now: the bars (`ItemBar`, `InstanceItemBar`, `SlotBar`, `HeldBar`), the HUD pairs (`Hud`)
+and the Item details lines (`TooltipLines`), every mod's and Kiln's, by kind, item and handle.
+`Ui.Values.ProvidersOf(kind, item)` is those of one kind and item (`default`: registered for every item): which mod's
+bar draws a slot's fraction, and whether another one comes after yours. Each is a `UiValueProviderInfo`: `Kind`, `Item`,
+`Instance` (an `InstanceItemBar`), `TooltipLines`, the registration's `Handle`, `Mod` (null for Kiln's own), `Mine` for
+the calling mod's and a `DisplayName` ("holder: what"). Never the provider. A registration the game refused (`Ok`
+false), one disposed and an unloaded mod's are not there; a late call reads nothing. A provider registered in `OnLoad`
+reads back at once. Any thread. `Ui.Tooltip`'s providers, the slot and Gem Forge observers are not in it.
+`Slots()` and `GemForgeCandidates()` are reads already: there is nothing of a mod's to read back.
+
 ### Lines and numbers inside the game's item detail view (Ui.Tooltip, equipment wave)
 `Ui.Tooltip` draws lines into the game's **own** item detail view, and scales the numbers its stats block draws, on
 this client. Native: `tooltip_lines_native` and `tooltip_values` in `kiln_ui_values.h` (since 0.2.0-dev.29.19); the game
