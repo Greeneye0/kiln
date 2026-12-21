@@ -290,8 +290,9 @@ text is about Kiln's own kind it says "Kiln mods".
   the nearest one above it. When it cannot open, a toast says "Could not open the folder" and why. A remote server has
   no button: `config_list` refuses it (`unsupported`), so its window says "Configs unavailable". The Configs page of a
   running server is the web admin's (`admin/pages/AdminConfigsPage.tsx`) and does not share the component: for a server
-  on this PC the launcher hands it the same button for its head (`openServerPath`), a remote server and the web admin
-  have none.
+  on this PC the launcher hands it the same button (`ConfigFolderButton`, the server named, `config_open_folder`) for
+  its head, on the settings view and not on "Locked for players". A remote server has none there either (and the
+  backend refuses one, as above); the web admin has none.
 - **Above the list**: Filter (words in the name or id) and Kind (when more than one kind is present), shown with more
   than six rows; then the actions, one group on one line: Check for updates, Load order, Engines, Catalog (Nexus builds),
   Notes (N) when the last activation said something about mod folders (below), Last adds, Add mods (the file dialog:
