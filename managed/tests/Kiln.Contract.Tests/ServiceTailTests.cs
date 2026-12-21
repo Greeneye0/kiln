@@ -16,7 +16,8 @@ public sealed unsafe class ServiceTailTests
         Assert.Equal(320, (int)Marshal.OffsetOf<ContentTable>(nameof(ContentTable.GameItemText)));
         Assert.Equal(328, (int)Marshal.OffsetOf<ContentTable>(nameof(ContentTable.ExportGameTexts)));
         Assert.Equal(336, (int)Marshal.OffsetOf<ContentTable>(nameof(ContentTable.ReplaceGameTexts)));
-        Assert.Equal(344, sizeof(ContentTable));
+        Assert.Equal(344, (int)Marshal.OffsetOf<ContentTable>(nameof(ContentTable.DefinitionVersion)));
+        Assert.Equal(352, sizeof(ContentTable));
     }
 
     [Fact]

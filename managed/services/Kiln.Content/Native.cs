@@ -147,6 +147,9 @@ internal static unsafe class ContentNative
         public delegate* unmanaged[Cdecl]<uint, uint, NativeStr, byte*, nuint, nuint*, int> GameItemText;
         public delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int> ExportGameTexts;
         public delegate* unmanaged[Cdecl]<uint, NativeStr, int> ReplaceGameTexts;
+
+        // ---- appended to v4 since 1.0 (check Header.Size, HasDefinitionVersion): the definitions' version (ContentNames.cs) ----
+        public delegate* unmanaged[Cdecl]<uint, ulong*, int> DefinitionVersion;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -172,6 +175,10 @@ internal static unsafe class ContentNative
     internal static bool HasGameItemText(Table* t) => Has(t, 4) && t->Header.Size >= GameTextEnd && t->GameItemText != null;
     internal static bool HasGameExport(Table* t) => Has(t, 4) && t->Header.Size >= GameTextEnd + sizeof(nint) && t->ExportGameTexts != null;
     internal static bool HasGameImport(Table* t) => Has(t, 4) && t->Header.Size >= GameTextEnd + 2 * sizeof(nint) && t->ReplaceGameTexts != null;
+
+    private static readonly uint DefinitionVersionEnd = (uint)Marshal.OffsetOf<Table>(nameof(Table.DefinitionVersion)) + (uint)sizeof(nint);
+    /// <summary>The table has the definition_version slot (appended to v4 in 1.0). Cheap enough for a draw callback.</summary>
+    internal static bool HasDefinitionVersion(Table* t) => t != null && t->Header.Size >= DefinitionVersionEnd && t->DefinitionVersion != null;
 
     /// <summary>The table has the OwnText slot (appended to v4 in 0.2.0-dev.32.37).</summary>
     internal static bool HasOwnText(Table* t) =>
