@@ -34,7 +34,8 @@ earlier session never answers for whoever has that entity slot now. They have na
 (With a profile loaded, the file is in the profile's config folder: [files.md](files.md).)
 
 Written with defaults (and comments) the first time Kiln.Permissions is used; re-read within ~1 s when it or
-`enshrouded_server.json` changes (polled on the service tick); a broken file keeps the previous rules.
+`enshrouded_server.json` changes (looked at once a second on a pool timer, off the tick thread); a broken file keeps
+the previous rules.
 ```jsonc
 {
   "kickBanIsAdmin": true,          // a user group that may kick/ban counts as admin for "admin" nodes

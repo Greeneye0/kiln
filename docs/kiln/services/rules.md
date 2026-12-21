@@ -211,8 +211,9 @@ A mod or the server then applies it with `Rules.Apply(scope, Rules.Preset("easy-
 could name a preset too (an item that applies one while held, a quest reward of a timed rule set); not built yet.
 
 ### The server's limits: `<configDir>/rules.json`
-`<configDir>` is the server's `kiln/config`, and for a world you host the config folder of your loaded profile
-([where Kiln keeps your files](../files.md)). The limits are:
+`<configDir>` is the server's `kiln/config`. For a world you host, it is your game's settings folder: your loaded
+profile's when you use the launcher, else the game folder's `kiln/config` ([where Kiln keeps your files](../files.md)).
+The limits are:
 `allowFlyAnywhere`, `allowBuildOutsideBases`, `allowIgnoreNoBuildZones`, `allowIgnoreEnemiesNearby`,
 `allowIgnoreTooFarAway`, `allowIgnoreAreaOccupied`, `allowIgnoreSurfaceAngle`, `allowIgnoreTerrainMaterial`,
 `allowBuildInWater` (all true; since 0.2.0-dev.32.2), `allowBuildInShroud`, `allowIgnoreBasePermissions` (**false** by default: other players' bases stay theirs),
