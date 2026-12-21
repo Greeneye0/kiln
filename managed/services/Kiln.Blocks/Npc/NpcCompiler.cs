@@ -846,7 +846,7 @@ internal static partial class NpcCompiler
             else
             {
                 if (Interlocked.Exchange(ref _hooked, 1) == 0) Arsenals.Writing += OnArsenalWrite;
-                KilnRuleIn[id] = new KilnRuleWritten(spec, owner, mod, source, ctx.Mod, ctx.Block, put);
+                KilnRuleIn[id] = new KilnRuleWritten(spec, owner, mod, source, ctx.Mod, ctx.Block, put, ModContext.CurrentMod);
             }
         }
         catch (Exception e) when (e is ArgumentException or NotSupportedException or InvalidOperationException or KeyNotFoundException)
@@ -857,8 +857,10 @@ internal static partial class NpcCompiler
         }
     }
 
-    // The block arsenals Kiln's rule went into, with what to write there without it.
-    private sealed record KilnRuleWritten(ArsenalSpec Spec, Creatures.OwnerKey Owner, string ModId, string Source, ModBlocks Mod, string Block, AfterFleeRule Rule);
+    // The block arsenals Kiln's rule went into, with what to write there without it, and the mod it was written as (null: Kiln's own work, as a
+    // data file's block is).
+    private sealed record KilnRuleWritten(ArsenalSpec Spec, Creatures.OwnerKey Owner, string ModId, string Source, ModBlocks Mod, string Block, AfterFleeRule Rule,
+        ModContext? WrittenAs);
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, KilnRuleWritten> KilnRuleIn = new();
     private static int _hooked;
 
@@ -873,11 +875,16 @@ internal static partial class NpcCompiler
         if (!LayersOn(id).Any(l => l.Owner == w.Owner.Native && l.Source == w.Source)) return;   // its mod has gone, and its additions with it
         SayNoRoom(w.Mod, NoRoomText(w.Block, w.Rule.Field, NoRoom.Others, w.Rule.Template));
         w.Rule.Shown.Decided(false, shown: true);
+        // written as the block's own write was, not as the other owner's call it runs in: what the block's rules run by code (a cast, an effect,
+        // its target picker) goes with its own mod, or none, and the other owner's unload later stops none of it
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(w.WrittenAs);
         try { WriteArsenal(id, w.Spec, w.Owner, w.ModId, w.Source); }
         catch (Exception e) when (e is ArgumentException or NotSupportedException or InvalidOperationException or KeyNotFoundException)
         {
             NpcServerSide.Fail(w.Mod, new BlockError(w.Block, "behaviour", e.Message).Message);
         }
+        finally { outer.Restore(); }
     }
 
     private static ArsenalSpec WithRule(ArsenalSpec spec, ArsenalRule rule) => new()

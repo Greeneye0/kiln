@@ -84,9 +84,10 @@ enough or long enough it goes on as it would have: it fights again if it still h
   it does where another mod has added rules to that arsenal (`Arsenals.Extend`) and they would fill the 32: the running game counts them with the
   game's, and Kiln cannot tell them apart.
 - Another owner can add to the block's own arsenal too: another mod with `Arsenals.Extend` of its `CreatureHandle.Arsenal`, or a data pack that
-  `extends` it. Those rules count in its 32, and Kiln cannot count them, so its rule steps back wherever there are any, whether they come before
-  the block's or after: the block's arsenal is then written without it, and kiln.log and the mod's report say so. It does not come back when they
-  go; the block's next load decides again.
+  `extends` it. Every owner but the mod code that defined the block is one, so a data pack of the block's own mod is too, and so is that mod's code
+  for a block of a data file. Those rules count in its 32, and Kiln cannot count them, so its rule steps back wherever there are any, whether they
+  come before the block's or after: the block's arsenal is then written without it, and kiln.log and the mod's report say so. It does not come back
+  when they go; the block's next load decides again.
 
 ### Who fights whom
 The game decides it in five small functions over the factions (`keen::FactionType`): "would a fight b" (enemy targeting's candidate check and the

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 // AIBlock's newer fields and the rule kinds of Ai/RuleKinds.cs, with no game: what they lower to, what is refused by block and field, and that a data
 // file's forms say what the C# says. Compiled as a game client does (off the tick thread): the creature's server part waits, its Lowered is written.
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using Xunit;
 
@@ -465,6 +468,163 @@ public sealed class NpcAiTests : IDisposable
             Assert.Equal(1, writes);
             Assert.Empty(game.Layers);
             Assert.DoesNotContain(mod.Warnings, w => w.Contains("another owner adds", StringComparison.Ordinal));
+        }
+        finally { (NpcCompiler.ArsenalsHere, NpcCompiler.StartRulesOf, NpcCompiler.WriteArsenal, NpcCompiler.LayersOn) = (here, startOf, write, layers); }
+    }
+
+    // kiln.creatures' table as far as Arsenals.Write and RulePump use it, on the tick thread: every call succeeds and does nothing.
+    private static unsafe class FakeArsenals
+    {
+        private sealed class OnTheTickThread : IKilnBackend
+        {
+            public string Version => "test";
+            public bool IsTickThread => true;
+            public bool HasFeature(string name) => false;
+            public void Log(ulong owner, LogLevel level, string text) { }
+            public nint Service(string name, uint minVersion) => 0;
+        }
+
+        [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+        private static int Define(ulong owner, NativeStr json, byte* error, nuint cap, nuint* len) => CreaturesNative.Ok;
+
+        [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+        private static int Remove(ulong owner, CreaturesNative.GuidBytes* g) => CreaturesNative.Ok;
+
+        [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+        private static int Pick(ulong owner, CreaturesNative.GuidBytes* g, uint on) => CreaturesNative.Ok;
+
+        [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+        private static int Override(ulong owner, uint e, CreaturesNative.AttackOverride* o) => CreaturesNative.Ok;
+
+        [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+        private static int Clear(uint slot) => CreaturesNative.Ok;
+
+        [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+        private static void Pump(uint flags) { }
+
+        // Inside run only (a creature block's Register, outside it, finds no kiln.creatures and leaves it); a run inside a run keeps the outer table.
+        public static void Run(Action run)
+        {
+            var table = new CreaturesNative.Table
+            {
+                ArsenalDefine = &Define, ArsenalRemove = &Remove, AttackPickArsenal = &Pick, SetAttackOverride = &Override, RulesConditionClear = &Clear,
+                RulesPump = &Pump,
+            };
+            *(uint*)&table = (uint)sizeof(CreaturesNative.Table);
+            var field = typeof(CreaturesNative).GetField("_t", BindingFlags.Static | BindingFlags.NonPublic)!;
+            var (previous, backend) = (field.GetValue(null), Backend.Current);
+            try
+            {
+                field.SetValue(null, Pointer.Box(&table, typeof(CreaturesNative.Table*)));
+                Backend.Current = new OnTheTickThread();
+                run();
+            }
+            finally
+            {
+                Backend.Current = backend;
+                field.SetValue(null, previous);
+            }
+        }
+    }
+
+    // What a rule of a block runs by code (a cast, an effect, its target picker) goes with the mod it was written for: a data file's block is
+    // Kiln's own work, and no mod's unload stops it. Where another mod's Arsenals.Extend takes Kiln's rule out, the block's arsenal is written again
+    // inside that mod's call; it is written as the block's own write was, so that mod's unload later stops nothing of the block's, as before 1.0.
+    [Fact]
+    public void A_block_written_again_for_another_owner_runs_its_rules_as_before_when_that_owner_unloads()
+    {
+        var (here, startOf, write) = (NpcCompiler.ArsenalsHere, NpcCompiler.StartRulesOf, NpcCompiler.WriteArsenal);
+        var other = HostAccess.CreateContext(new ModInfo("ai-extends", "ai-extends", "1.0.0", "no-such-folder"), 7301, "no-such-folder");
+        var writtenAs = new List<(ModContext? Mod, bool Kilns)>();
+        var mod = Mod("ai-rewritten");
+        Guid? id = null;
+        try
+        {
+            NpcCompiler.ArsenalsHere = () => true;
+            NpcCompiler.StartRulesOf = t => t == "Enemy_Vukah_Melee" ? (1, true) : null;
+            NpcCompiler.WriteArsenal = (arsenal, spec, owner, m, source) => FakeArsenals.Run(() =>
+            {
+                writtenAs.Add((ModContext.CurrentMod, spec.Rules.Any(r => r.Name == "full.afterFlee")));
+                Arsenals.DefineFor(arsenal, spec, owner, m, source);
+            });
+            NpcServerSide.OnTickThread = () => true;
+            NpcServerSide.IsClient = () => false;
+            Assert.Null(ModContext.CurrentMod);   // as a data file's block is compiled: Kiln's own work
+            Compiler.Define(mod, "full", new CreatureBlock
+            {
+                Body = Bodies.Vukah, AI = AIs.Vukah with { Flee = new FleeBlock { Below = 0.3 }, PickTarget = _ => default },
+                Behaviour = Behaviours.VukahMelee with { Rules = Own(3) },
+            });
+            id = Guid.Parse((string)mod.Lowered["full"]["creature"]!["arsenal"]!);
+            var first = Assert.Single(writtenAs);
+            Assert.True(first.Kilns);
+            ModContext.CurrentMod = other;   // the other mod's code
+            try { FakeArsenals.Run(() => Arsenals.Extend(id.Value, new ArsenalSpec { Rules = [new ArsenalRule { Name = "theirs", If = [Is.HealthBelow(0.2)], Do = [Act.Immune()] }] })); }
+            finally { ModContext.CurrentMod = null; }
+            Assert.Equal(2, writtenAs.Count);
+            Assert.False(writtenAs[1].Kilns);   // written again without Kiln's rule
+            // the other mod unloads (Creatures.Retire: Arsenals.Retire, then RulePump.Retire): its code goes, the block's stays
+            FakeArsenals.Run(() => Arsenals.RemoveOwned(new Creatures.OwnerKey(other.Owner, other, other.Info.Id), null));
+            RulePump.Retire(other);
+            var block = Assert.Single(Arsenals.HandlesOf(id.Value));
+            var actions = (System.Collections.IDictionary)typeof(RulePump).GetField("ActionsById", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+            Assert.NotEmpty(block.Actions);   // its target picker
+            Assert.All(block.Actions, a => Assert.NotNull(actions[a]!.GetType().GetField("Fn")!.GetValue(actions[a])));
+            Assert.All(writtenAs, w => Assert.Null(w.Mod));   // both writes as Kiln's own work, as the block was compiled
+        }
+        finally
+        {
+            if (id is { } arsenal) FakeArsenals.Run(() => { foreach (var h in Arsenals.HandlesOf(arsenal)) Arsenals.Remove(h); });
+            RulePump.Retire(other);
+            (NpcCompiler.ArsenalsHere, NpcCompiler.StartRulesOf, NpcCompiler.WriteArsenal) = (here, startOf, write);
+        }
+    }
+
+    // At exactly 32 before 1.0 with more owners than one, or with one that adds and takes its additions away again: the Vukah's 1, 28 rules of the
+    // block's own and Flee.Below, and 1 rule of each other owner's. What loaded before 1.0 loads so still, in any order; and where the others have
+    // gone again before the block's arsenal is written, Kiln's rule has its room (32 with it).
+    [Theory]
+    [InlineData(2, 0, 0)]
+    [InlineData(2, 1, 0)]
+    [InlineData(2, 2, 0)]
+    [InlineData(1, 1, 1)]
+    [InlineData(1, 0, 1)]
+    public void More_owners_and_one_that_goes_again_leave_what_loaded_before(int others, int before, int goneBefore)
+    {
+        var (here, startOf, write, layers) = (NpcCompiler.ArsenalsHere, NpcCompiler.StartRulesOf, NpcCompiler.WriteArsenal, NpcCompiler.LayersOn);
+        var game = new FakeWriter(1);
+        void Other(int n)
+        {
+            var o = Creatures.OwnerKey.Named($"another-mod-{n}");
+            Arsenals.Writing?.Invoke(game.Id, o, "");
+            game.Write(game.Id, o.Native, "", 1, false);
+        }
+        try
+        {
+            NpcCompiler.ArsenalsHere = () => true;
+            NpcCompiler.StartRulesOf = t => t == "Enemy_Vukah_Melee" ? (1, true) : null;
+            NpcCompiler.WriteArsenal = (id, spec, owner, _, source) => game.Write(id, owner.Native, source, spec.Rules.Count, spec.Rules.Any(r => r.Name == "many.afterFlee"));
+            NpcCompiler.LayersOn = _ => game.Layers.Select(l => (l.Owner, l.Source));
+            NpcServerSide.OnTickThread = () => true;
+            NpcServerSide.IsClient = () => false;
+            var mod = Mod($"ai-many-{others}-{before}-{goneBefore}");
+            for (var n = 0; n < goneBefore; n++)
+            {
+                Other(100 + n);
+                game.Layers.RemoveAll(l => l.Owner == Creatures.OwnerKey.Named($"another-mod-{100 + n}").Native);   // its mod unloads
+            }
+            for (var n = 0; n < before; n++) Other(n);
+            Compiler.Define(mod, "many", new CreatureBlock
+            {
+                Body = Bodies.Vukah, AI = AIs.Vukah with { Flee = new FleeBlock { Below = 0.3 } }, Behaviour = Behaviours.VukahMelee with { Rules = Own(others == 2 ? 28 : 29) },
+            });
+            Assert.Equal(before == 0, game.Layers.Single(l => l.Source == "blocks:many").Kilns);   // room for it where the block's are alone
+            for (var n = before; n < others; n++) Other(n);
+            Assert.Equal(others + 1, game.Layers.Count);
+            Assert.Equal(game.Layers, game.Applied());   // nothing refused
+            Assert.DoesNotContain(game.Layers, l => l.Kilns);
+            Assert.Equal(32, 1 + game.Layers.Sum(l => l.Rules));
+            Assert.Single(mod.Warnings, w => w.Contains("many: ai.flee: another owner adds to its arsenal", StringComparison.Ordinal));
         }
         finally { (NpcCompiler.ArsenalsHere, NpcCompiler.StartRulesOf, NpcCompiler.WriteArsenal, NpcCompiler.LayersOn) = (here, startOf, write, layers); }
     }
