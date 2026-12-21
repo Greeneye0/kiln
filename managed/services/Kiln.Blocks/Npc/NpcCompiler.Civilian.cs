@@ -21,6 +21,7 @@ internal static partial class NpcCompiler
 
     // kiln-game-value: kept: the weights all 58 villager templates of build 27410843 have (idle 2, inspect 6, sit 3, roam 1;
     // docs/re/villager-combat.md 1.7): what "on" means. On a build whose villagers have others, he still does it, as often as these say.
+    // Reviewed in the v1 fresh-look 5a review 12-21: tools/kfc read every template's decisionSetup on server 27410843, each the same.
     private const string RoamsAsTheGames = "1", InspectsAsTheGames = "6";
 
     // Not 0: the game's Roam state, which every walk of his is in, a GoTo's too, ends at once with a range of 0. This one only ever takes him
