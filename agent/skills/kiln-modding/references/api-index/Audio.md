@@ -67,12 +67,13 @@
 - `static Replace(SoundId cue, SoundId replacement) -> bool` — Makes the vanilla (or any) cue `cue` play `replacement`'s takes and settings: the replacement's...
 - `static Restore(SoundId cue) -> void` — Undoes `Sound.Replace` for `cue` (the calling mod's override).
 - `static SetPosition(SoundHandle h, WorldPosition at) -> void` — Moves a playing sound (ends following an entity).
-- `static SetVolume(SoundHandle h, float volume, TimeSpan fade = default(TimeSpan)) -> void` — Changes a playing sound's volume (0..1), optionally fading.
+- `static SetVolume(SoundHandle h, float volume, TimeSpan fade = default(TimeSpan)) -> void` — Changes a sound's volume (0..1, clamped; a value that is not a number is ignored), optionally fading: Kiln moves it...
 - `static State(SoundHandle h) -> SoundState` — The handle's state (client).
 - `static Status { get; } -> AudioStatus?` — kiln.audio's state (client), null on a server or unsupported build.
 - `static StatusJson() -> string` — Diagnostics as JSON (status, recent handles, the game's own SoundStart threads).
 - `static Stop(SoundHandle h, TimeSpan fade = default(TimeSpan)) -> void` — Stops a sound (any thread on a client; tick thread for server handles).
 - `static StopAll(TimeSpan fade = default(TimeSpan)) -> int` — Stops every sound the calling mod started (client).
+- `static VolumeOf(SoundHandle h) -> float?` `upcoming` — The sound's volume now, 0 to 1, in the terms `Sound.SetVolume` and the play calls take (not times the cue's own...
 
 ## SoundEndReason — Why a sound is `SoundState.Stopped` or `SoundState.Failed`.
 enum: None, Finished, Stopped, EntityGone, StartFailed, NoSoundSystem, TimedOut, Replaced, Silent, Refused, WorldEnded, NotFound, Remote

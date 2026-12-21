@@ -989,9 +989,10 @@
             "subscribe_vibration": 104,
             "unsubscribe_vibration": 112,
             "voiceover_play": 72,
-            "voiceover_stop": 80
+            "voiceover_stop": 80,
+            "volume": 120
           },
-          "size": 120
+          "size": 128
         },
         "KilnAudioPlay": {
           "align": 8,
@@ -1070,7 +1071,7 @@
           "size": 88
         }
       },
-      "sha256": "9a97e2f80f0fdc81b59d5b54ea15b6c1e7db21589d51d94251bd7110a0077c67"
+      "sha256": "98c82daba6701e454f6b14c0f5f86b0aa6c6a52ec5a82047a08eb52c92718c15"
     },
     "native/core/abi/services/kiln_base_count.h": {
       "function_macros": [],
@@ -16830,14 +16831,14 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "324f27525e3eab3b1e9ad2c926dba7622be02cc30964443571d0b68112ee097e",
+    "src/layout.rs": "5bcc35ab754600161c36cf65a13bb91cf31abc9ec7304e94f112fcbd94a1f715",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
     "src/services/kiln_assets_vfx.rs": "90ed8ce5ad512bbf4f002db3277bc3b439d648ca437a58d4477eac4ce46c3b81",
     "src/services/kiln_attachments.rs": "77f14a59c1d3e4c6df3c5ce3290a751220e96ad97b6238b3dbc394fc618e826f",
     "src/services/kiln_attributes.rs": "a38abfd19f3ac830b3114e5a32b0b3d9c48e67e154895cc1d6ed4499cbf0e3e6",
-    "src/services/kiln_audio.rs": "98c1de944a269f33a3ebaa16e7a29c46bc7ebc20880ba501a11d056cdf0e7561",
+    "src/services/kiln_audio.rs": "4b55dac549580bbbbdc56062190ece8e05469ddf755ad5fc1da989b2139a975f",
     "src/services/kiln_base_count.rs": "c12fe9ed109a1ac4076d3a893e770d29411ea7fbbb27b1f894b4315014513042",
     "src/services/kiln_base_rules.rs": "051981ceeb97a78f02f625d8fb573289c0b388bd10a2dd303fa99a20fd53c53a",
     "src/services/kiln_body_physics.rs": "0db3c4b230d1cd75026036dd2a51c9c3d0d20ca135ac85344a28b455783863a9",

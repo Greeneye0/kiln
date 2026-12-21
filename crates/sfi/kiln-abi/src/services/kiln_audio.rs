@@ -144,4 +144,5 @@ pub struct KilnAudioApi {
     pub status_json: Option<unsafe extern "C" fn(*mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
     pub subscribe_vibration: Option<unsafe extern "C" fn(KilnOwner, KilnAudioVibrationFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
     pub unsubscribe_vibration: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
+    pub volume: Option<unsafe extern "C" fn(KilnSound, *mut f32) -> KilnResult>,
 }

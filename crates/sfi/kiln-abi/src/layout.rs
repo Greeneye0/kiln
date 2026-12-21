@@ -743,7 +743,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_audio::KilnAudioVibration, position) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_audio::KilnAudioVibration, name) == 72);
     assert!(core::mem::offset_of!(crate::services::kiln_audio::KilnAudioVibration, listener) == 136);
-    assert!(core::mem::size_of::<crate::services::kiln_audio::KilnAudioApi>() == 120);
+    assert!(core::mem::size_of::<crate::services::kiln_audio::KilnAudioApi>() == 128);
     assert!(core::mem::align_of::<crate::services::kiln_audio::KilnAudioApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_audio::KilnAudioApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_audio::KilnAudioApi, status) == 8);
@@ -760,6 +760,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_audio::KilnAudioApi, status_json) == 96);
     assert!(core::mem::offset_of!(crate::services::kiln_audio::KilnAudioApi, subscribe_vibration) == 104);
     assert!(core::mem::offset_of!(crate::services::kiln_audio::KilnAudioApi, unsubscribe_vibration) == 112);
+    assert!(core::mem::offset_of!(crate::services::kiln_audio::KilnAudioApi, volume) == 120);
     assert!(core::mem::size_of::<crate::services::kiln_base_count::KilnBaseCountState>() == 208);
     assert!(core::mem::align_of::<crate::services::kiln_base_count::KilnBaseCountState>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_base_count::KilnBaseCountState, size) == 0);

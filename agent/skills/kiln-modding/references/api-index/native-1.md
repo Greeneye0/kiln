@@ -168,11 +168,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_attributes.h `KilnAttributesApi.read_many` @24 `0.2.56` — Several attributes of one entity in one call: out[i] for ids[i] (each out[i].size set by the caller).
 
 ## services/kiln_audio.h — service `kiln.audio`
-### KilnAudioApi — 120 bytes
+### KilnAudioApi — 128 bytes
 - kiln_audio.h `KilnAudioApi.status` @8
 - kiln_audio.h `KilnAudioApi.play` @16 — A cue in a scene: 2D (no AT/FOLLOW), at a position, or following an entity.
 - kiln_audio.h `KilnAudioApi.stop` @24 — fade_ns 0 = the game's default (immediate); typical 20..100 ms.
-- kiln_audio.h `KilnAudioApi.set_volume` @32
+- kiln_audio.h `KilnAudioApi.set_volume` @32 — volume 0..1 (clamped; INVALID_ARGUMENT when not finite). fade_ns > 0: kiln.audio fades from the volume now...
 - kiln_audio.h `KilnAudioApi.set_position` @40 — Moves the sound (and ends FOLLOW).
 - kiln_audio.h `KilnAudioApi.state` @48
 - kiln_audio.h `KilnAudioApi.info` @56
@@ -183,6 +183,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_audio.h `KilnAudioApi.status_json` @96 — Diagnostics as JSON (status, live handles, the game's SoundStart threads). out_len gets the full length.
 - kiln_audio.h `KilnAudioApi.subscribe_vibration` @104 `0.2.56` — since 0.2.0-dev.32.37 (mod API 0.2.56): the game's vibration sounds (above); check header.size ----...
 - kiln_audio.h `KilnAudioApi.unsubscribe_vibration` @112 `0.2.56`
+- kiln_audio.h `KilnAudioApi.volume` @120 `upcoming` — volume: the get of play's volume and set_volume: the sound's volume now, 0..1, in set_volume's terms (not...
 
 ## services/kiln_base_count.h — service `kiln.rules.base_count`
 ### KilnBaseCountApi — 24 bytes
