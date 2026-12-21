@@ -251,6 +251,10 @@ In C# the same is `Context = new UiKeyContext { Of = "game.screen", Is = "Map" }
 the bindings as [`SetContext`](../ui.md#key-bindings) does; its `Follows` is the value's name (`"game.screen"`, null for a context a mod made).
 A mod may set that context's `Active` itself: Kiln writes it again when the value next changes, not before.
 
+To read a key back as the pack wrote it, `Blocks.Find("pin", "<mod>")` gives a `BlockHandle<KeyBindingBlock>` whose `Block.Context` and
+`Block.Description` (every language it gives) are the block's own. The bound key is `KeyBindings.Find("<mod>:pin")`: its `Description` is
+the text in the game's current language, and the context Kiln gave it is the one [`SetContext`](../ui.md#key-bindings) set.
+
 ## Richer windows (since 0.2.0-dev.31)
 
 Mod API 0.2.17. Window blocks also have text fields, tables, tabs, trees and pictures, a typed state of their own, a mod's own data,
