@@ -3618,14 +3618,22 @@ void menu_sync(const WorldState& ws) {
 // Kiln's. Labels are new LocaTagReference GUIDs whose tag ids (FNV-1a of the GUID) the loca hooks answer (set_texts).
 // Rebuilt from the original data whenever the set of additions changes; before that, the automatic placements of new
 // recipes (g_menu) are put back so that they are redone on the new layout. UI thread (the lookup hook).
+// Since 0.2.0-dev.33.23 (kiln.craftmenu v2): a subcategory's tab is an index into the menu as it shows, the game's tabs
+// and then Kiln's placed tabs in add order, or a Kiln tab by its handle (set_add_to, and -1 when the workshop has a Kiln
+// tab at the call: its last); a Kiln tab gets as many lists as it has subcategories (its own unnamed list only when it has
+// recipes of its own or no others).
+// Before, an index past the game's tabs (and -1 after a Kiln tab) landed in the game's last tab without a word.
+// A target that is not there is refused: at the call when the menu's configuration is up, else once in kiln.log (under
+// the adding mod's name) when the menu rebuilds; nothing lands elsewhere.
 struct CmAdd {
     KilnHandle handle;
     KilnOwner owner;
-    bool tab;            // a new tab (true) or a subcategory in tab `tab_index`
+    bool tab;               // a new tab (true) or a subcategory (false)
     uint32_t workshop;
-    int32_t tab_index;   // set: target tab (-1 = last); tab: icon source (-1 = last)
-    uint8_t label[16];   // LocaTagReference GUID (zero for a new tab's single subcategory)
-    uint8_t id[16];      // groupId / recipeSetId
+    int32_t tab_index;      // set: target tab in the menu as shown (-1 = the game's last); tab: icon source, a game tab (-1 = the game's last)
+    KilnHandle parent = 0;  // set: the Kiln tab (its handle) it goes into (set_add_to; -1 with a Kiln tab at the call); 0 = by tab_index
+    uint8_t label[16];      // LocaTagReference GUID (zero for a new tab's single subcategory)
+    uint8_t id[16];         // groupId / recipeSetId
     std::vector<uint32_t> recipes;
     std::string label_json;
 };
@@ -3664,13 +3672,171 @@ CmLayout cm_read_layout() {
     return c;
 }
 
+// CL, read once; any thread (the tabs read and the checks of set_add / tab_add run on the caller's)
 void cm_layout() {
-    static bool tried = false;
-    if (tried) return;
-    tried = true;
-    CL = cm_read_layout();
-    LOGI("kiln.craftmenu: layout %s (tab %u B, subcategory %u B, labels +0x%llx / +0x%llx)", CL.ok ? "ok" : "MISMATCH: additions off",
-         CL.gsize, CL.ssize, (unsigned long long)CL.g_label, (unsigned long long)CL.s_label);
+    static std::once_flag once;
+    std::call_once(once, [] {
+        CL = cm_read_layout();
+        LOGI("kiln.craftmenu: layout %s (tab %u B, subcategory %u B, labels +0x%llx / +0x%llx)", CL.ok ? "ok" : "MISMATCH: additions off",
+             CL.gsize, CL.ssize, (unsigned long long)CL.g_label, (unsigned long long)CL.s_label);
+    });
+}
+
+// A label for kiln.log: "text", or the English (else "*", else the first) text of {"en": "...", ...}
+std::string cm_word(const std::string& s) {
+    if (s.empty() || s.front() != '{') return s;
+    try {
+        const json j = json::parse(s);
+        for (const char* k : {"en", "en-us", "*"})
+            if (j.contains(k) && j[k].is_string()) return j[k].get<std::string>();
+        for (auto it = j.begin(); it != j.end(); ++it)
+            if (it.value().is_string()) return it.value().get<std::string>();
+    } catch (...) {
+    }
+    return s;
+}
+
+// One workshop's menu with Kiln's additions, planned from the game's tabs (ocount, each with osets[i] lists) and the additions for that
+// workshop in add order: cm_build lays it out, cm_tabs reads it, cm_add checks a new addition with it. Pure (host-tested).
+struct CmRefusal {
+    const CmAdd* add;
+    KilnResult rc;    // NOT_FOUND: its tab is not there; UNAVAILABLE: the game's menu holds no more
+    std::string why;  // for kiln.log, naming the addition, its tab and the workshop
+};
+struct CmPlan {
+    uint32_t ocount = 0;
+    std::vector<const CmAdd*> tabs;               // the Kiln tabs placed, in add order: menu index ocount + j
+    std::vector<std::vector<const CmAdd*>> sets;  // per tab of the menu (ocount + tabs): Kiln's subcategories, in add order
+    std::vector<bool> own;                        // per placed Kiln tab: it keeps its own unnamed list
+    std::vector<CmRefusal> refused;               // the additions not shown
+    KilnResult rc_of(const CmAdd* a) const {
+        for (const CmRefusal& r : refused)
+            if (r.add == a) return r.rc;
+        return KILN_OK;
+    }
+};
+CmPlan cm_plan(uint32_t wid, uint32_t ocount, const std::vector<uint32_t>& osets, uint32_t max_groups, uint32_t max_sets,
+               const std::vector<const CmAdd*>& list) {
+    CmPlan p;
+    p.ocount = ocount;
+    char b[512];
+    for (const CmAdd* a : list) {
+        if (!a->tab) continue;
+        if (ocount + p.tabs.size() + 1 > max_groups) {
+            std::snprintf(b, sizeof b, "tab '%s' of workshop 0x%08x not shown: that menu has %u tabs, the most the game's menu holds",
+                          cm_word(a->label_json).c_str(), wid, static_cast<unsigned>(ocount + p.tabs.size()));
+            p.refused.push_back({a, KILN_ERR_UNAVAILABLE, b});
+            continue;
+        }
+        p.tabs.push_back(a);
+    }
+    const uint32_t ng = ocount + static_cast<uint32_t>(p.tabs.size());
+    p.sets.resize(ng);
+    std::vector<uint32_t> used(ng, 0);  // lists per tab so far
+    for (uint32_t i = 0; i < ocount; ++i) used[i] = i < osets.size() ? osets[i] : 0;
+    for (size_t j = 0; j < p.tabs.size(); ++j) used[ocount + j] = p.tabs[j]->recipes.empty() ? 0 : 1;
+    for (const CmAdd* a : list) {
+        if (a->tab) continue;
+        const std::string w = cm_word(a->label_json);
+        uint32_t ti = UINT32_MAX;
+        std::string tab_name;  // the tab as kiln.log names it
+        if (a->parent) {
+            const CmAdd* parent = nullptr;  // that tab's addition, placed or refused
+            for (const CmAdd* t : list)
+                if (t->tab && t->handle == a->parent) parent = t;
+            for (size_t j = 0; j < p.tabs.size(); ++j)
+                if (p.tabs[j]->handle == a->parent) ti = ocount + static_cast<uint32_t>(j);
+            tab_name = parent ? "'" + cm_word(parent->label_json) + "'" : "#" + std::to_string(a->parent);
+            if (ti == UINT32_MAX) {
+                std::snprintf(b, sizeof b, "subcategory '%s' for tab %s of workshop 0x%08x not shown: %s", w.c_str(), tab_name.c_str(), wid,
+                              parent ? "that tab is not shown (the game's menu holds no more tabs)" : "that tab was removed");
+                p.refused.push_back({a, parent ? KILN_ERR_UNAVAILABLE : KILN_ERR_NOT_FOUND, b});
+                continue;
+            }
+        } else if (a->tab_index < 0) {
+            // -1 with no Kiln tab of that workshop at the call (cm_add gives one as the parent): the game's last tab
+            ti = ocount ? ocount - 1 : UINT32_MAX;
+            tab_name = "-1";
+        } else {
+            tab_name = std::to_string(a->tab_index);
+            if (static_cast<uint32_t>(a->tab_index) < ng) ti = static_cast<uint32_t>(a->tab_index);
+        }
+        if (ti == UINT32_MAX) {
+            std::snprintf(b, sizeof b, "subcategory '%s' for tab %s of workshop 0x%08x not shown: that menu has %u tab(s) (0 to %d; -1 = the last)",
+                          w.c_str(), tab_name.c_str(), wid, ng, static_cast<int>(ng) - 1);
+            p.refused.push_back({a, KILN_ERR_NOT_FOUND, b});
+            continue;
+        }
+        if (used[ti] + 1 > max_sets) {
+            std::snprintf(b, sizeof b, "subcategory '%s' for tab %s (index %u) of workshop 0x%08x not shown: that tab has %u lists, the most the game's menu holds",
+                          w.c_str(), tab_name.c_str(), ti, wid, used[ti]);
+            p.refused.push_back({a, KILN_ERR_UNAVAILABLE, b});
+            continue;
+        }
+        ++used[ti];
+        p.sets[ti].push_back(a);
+    }
+    p.own.resize(p.tabs.size());
+    for (size_t j = 0; j < p.tabs.size(); ++j) p.own[j] = !p.tabs[j]->recipes.empty() || p.sets[ocount + j].empty();
+    return p;
+}
+
+// What cm_build said in kiln.log: each refused addition once, under the name of the mod (owner) that added it. UI thread.
+std::set<KilnHandle> g_cm_said;
+void cm_refusal(const CmAdd* a, const std::string& why) {
+    if (!g_cm_said.insert(a->handle).second) return;
+    const std::string text = "kiln.craftmenu: " + why;
+    if (a->owner && a->owner != g_owner && g_api && g_api->log) g_api->log(a->owner, KILN_LOG_WARN, KilnStr{text.data(), text.size()});
+    else LOGW("%s", text.c_str());
+}
+
+// A workshop's tabs in the game's data, before Kiln's: where its tree header is, its 8 original bytes, and per tab its lists. The tree
+// header may show Kiln's copy (cm_build): g_cm_trees keeps the original. Any thread (g_cm_mu).
+struct CmOrig {
+    uintptr_t tree = 0;
+    uint64_t orig = 0;
+    uintptr_t groups = 0;  // the game's tabs
+    uint32_t count = 0;
+    std::vector<uint32_t> sets;  // lists per tab
+};
+// KILN_OK, NOT_FOUND (the menu has no such workshop), UNAVAILABLE (no UI configuration yet, or the layout differs)
+KilnResult cm_orig(uint32_t wid, uintptr_t cfg, CmOrig* o, uint32_t* max_groups = nullptr, uint32_t* max_sets = nullptr) {
+    cm_layout();
+    if (!CL.ok || !cfg) return KILN_ERR_UNAVAILABLE;
+    const uintptr_t coll = cfg + N.menu_ws;
+    if (max_groups) rdv(coll + CL.max_groups, *max_groups);
+    if (max_sets) rdv(coll + CL.max_sets, *max_sets);
+    const BlobRef wss = blob_at(coll);
+    if (wss.count > 4096) return KILN_ERR_UNAVAILABLE;
+    uint32_t wi = UINT32_MAX;
+    for (uint32_t i = 0; i < wss.count; ++i) {
+        uint32_t w = 0;
+        if (rdv(wss.data + i * 4ull, w) && w == wid) wi = i;
+    }
+    if (wi == UINT32_MAX) return KILN_ERR_NOT_FOUND;
+    o->tree = blob_at(coll + 8).data + wi * 8ull;
+    bool known = false;
+    {
+        std::lock_guard lock(g_cm_mu);
+        // (a header of another trees array, which a station's own menus replaced (own_build): this one holds the game's tree, rebased)
+        if (const auto it = g_cm_trees.find(wid); it != g_cm_trees.end() && it->second.first == o->tree) o->orig = it->second.second, known = true;
+    }
+    if (!known && !rdv(o->tree, o->orig)) return KILN_ERR_UNAVAILABLE;
+    int32_t ooff = 0;
+    std::memcpy(&ooff, &o->orig, 4);
+    std::memcpy(&o->count, reinterpret_cast<const uint8_t*>(&o->orig) + 4, 4);
+    o->groups = ooff ? o->tree + static_cast<intptr_t>(ooff) : 0;
+    if (!o->groups || !o->count || o->count > 256) return KILN_ERR_UNAVAILABLE;
+    o->sets.resize(o->count);
+    for (uint32_t i = 0; i < o->count; ++i) o->sets[i] = blob_at(o->groups + i * uintptr_t(CL.gsize) + N.cat_subs).count;
+    return KILN_OK;
+}
+
+// The UI configuration, or 0 before the UI is up
+uintptr_t cm_cfg() {
+    uintptr_t app = 0, cfg = 0;
+    if (!rdv(N.ui_app, app) || !app || !rdv(app + N.app_config, cfg)) return 0;
+    return cfg;
 }
 
 // "text" or {"en": "...", "de": "..."} -> TextSet
@@ -3751,80 +3917,54 @@ void cm_reset_placements() {
 void cm_build(uintptr_t cfg) {
     cm_layout();
     std::vector<CmAdd> adds;
+    std::map<uint32_t, std::pair<uintptr_t, uint64_t>> trees;
     {
         std::lock_guard lock(g_cm_mu);
         adds = g_cm_adds;
+        trees = g_cm_trees;
     }
     cm_reset_placements();
     std::vector<Write> writes;
     // every tree header back to the original first
-    for (auto& [wid, tr] : g_cm_trees) {
+    for (auto& [wid, tr] : trees) {
         Write w{tr.first, 8, {}};
         std::memcpy(w.bytes, &tr.second, 8);
         writes.push_back(w);
     }
     std::set<uintptr_t> kh, kg;
     std::set<uint32_t> kr;
-    const uintptr_t coll = cfg + N.menu_ws;
-    const BlobRef wss = blob_at(coll);
     uint32_t max_groups = 0, max_sets = 0;
     if (CL.ok) {
-        rdv(coll + CL.max_groups, max_groups);
-        rdv(coll + CL.max_sets, max_sets);
+        rdv(cfg + N.menu_ws + CL.max_groups, max_groups);
+        rdv(cfg + N.menu_ws + CL.max_sets, max_sets);
     }
     std::map<uint32_t, std::vector<const CmAdd*>> by_ws;
     for (const CmAdd& a : adds) by_ws[a.workshop].push_back(&a);
     uint32_t placed_tabs = 0, placed_sets = 0;
     for (auto& [wid, list] : by_ws) {
         if (!CL.ok) break;
-        uint32_t wi = UINT32_MAX;
-        for (uint32_t i = 0; i < wss.count; ++i) {
-            uint32_t w = 0;
-            if (rdv(wss.data + i * 4ull, w) && w == wid) wi = i;
-        }
-        if (wi == UINT32_MAX) {
-            LOGW("kiln.craftmenu: the crafting menu has no workshop 0x%08x: %zu addition(s) not shown", wid, list.size());
+        CmOrig o;
+        const KilnResult orc = cm_orig(wid, cfg, &o);
+        if (orc == KILN_ERR_NOT_FOUND) {
+            for (const CmAdd* a : list) {
+                char b[320];
+                std::snprintf(b, sizeof b, "%s '%s' not shown: the crafting menu has no workshop 0x%08x", a->tab ? "tab" : "subcategory",
+                              cm_word(a->label_json).c_str(), wid);
+                cm_refusal(a, b);
+            }
             continue;
         }
-        const uintptr_t tree = blob_at(coll + 8).data + wi * 8ull;
-        auto known = g_cm_trees.find(wid);
-        uint64_t orig = 0;
-        // (a header of another trees array, which a station's own menus replaced (own_build): this one holds the game's tree, rebased)
-        if (known != g_cm_trees.end() && known->second.first == tree) orig = known->second.second;
-        else if (!rdv(tree, orig)) continue;
-        g_cm_trees[wid] = {tree, orig};
-        // the original tabs (read through the original header: the tree header may still show Kiln's copy until the
-        // batch below is written)
-        int32_t ooff = 0;
-        uint32_t ocount = 0;
-        std::memcpy(&ooff, &orig, 4);
-        std::memcpy(&ocount, reinterpret_cast<const uint8_t*>(&orig) + 4, 4);
-        const uintptr_t ogroups = ooff ? tree + static_cast<intptr_t>(ooff) : 0;
-        if (!ogroups || !ocount || ocount > 256) continue;
-        const uint32_t gs = CL.gsize, ss = CL.ssize;
-        // per original tab: Kiln subcategories added to it
-        std::vector<std::vector<const CmAdd*>> sets_for(ocount);
-        std::vector<const CmAdd*> tabs;
-        for (const CmAdd* a : list) {
-            if (a->tab) {
-                if (ocount + tabs.size() + 1 > max_groups) {
-                    LOGW("kiln.craftmenu: workshop 0x%08x already has %u tab(s); the game's menu holds %u: tab refused", wid,
-                         static_cast<unsigned>(ocount + tabs.size()), max_groups);
-                    continue;
-                }
-                tabs.push_back(a);
-            } else {
-                const uint32_t ti = a->tab_index < 0 || static_cast<uint32_t>(a->tab_index) >= ocount ? ocount - 1 : static_cast<uint32_t>(a->tab_index);
-                const BlobRef os = blob_at(ogroups + ti * static_cast<uintptr_t>(gs) + N.cat_subs);
-                if (os.count + sets_for[ti].size() + 1 > max_sets) {
-                    LOGW("kiln.craftmenu: tab %u of workshop 0x%08x already has %u subcategories; the game's menu holds %u: refused", ti,
-                         wid, static_cast<unsigned>(os.count + sets_for[ti].size()), max_sets);
-                    continue;
-                }
-                sets_for[ti].push_back(a);
-            }
+        if (orc != KILN_OK) continue;
+        {
+            std::lock_guard lock(g_cm_mu);
+            g_cm_trees[wid] = {o.tree, o.orig};
         }
-        const uint32_t ng = ocount + static_cast<uint32_t>(tabs.size());
+        const uintptr_t tree = o.tree, ogroups = o.groups;
+        const uint32_t ocount = o.count;
+        const uint32_t gs = CL.gsize, ss = CL.ssize;
+        const CmPlan plan = cm_plan(wid, ocount, o.sets, max_groups, max_sets, list);
+        for (const CmRefusal& r : plan.refused) cm_refusal(r.add, r.why);
+        const uint32_t ng = ocount + static_cast<uint32_t>(plan.tabs.size());
         auto* groups = static_cast<uint8_t*>(near_alloc(tree, size_t(ng) * gs));
         if (!groups) {
             LOGW("kiln.craftmenu: no memory near the menu configuration");
@@ -3832,16 +3972,34 @@ void cm_build(uintptr_t cfg) {
         }
         const uintptr_t G = reinterpret_cast<uintptr_t>(groups);
         bool ok = true;
+        // a Kiln subcategory (or a Kiln tab's own unnamed list: label and id zero) at sets[k]
+        const auto kiln_set = [&](uint8_t* sets, uintptr_t S, uint32_t k, const CmAdd* a, bool unnamed) {
+            uint8_t* s = sets + size_t(k) * ss;
+            std::memset(s, 0, ss);
+            if (!unnamed) {
+                std::memcpy(s + CL.s_label, a->label, 16);
+                std::memcpy(s + CL.s_id, a->id, 16);
+            }
+            auto* ids = static_cast<uint32_t*>(near_alloc(tree, std::max<size_t>(4, a->recipes.size() * 4)));
+            if (!ids) return false;
+            if (!a->recipes.empty()) std::memcpy(ids, a->recipes.data(), a->recipes.size() * 4);
+            const uintptr_t hdr = S + k * uintptr_t(ss) + N.sub_recipes;
+            if (!cm_point(s + N.sub_recipes, hdr, reinterpret_cast<uintptr_t>(ids), static_cast<uint32_t>(a->recipes.size()))) return false;
+            kh.insert(hdr);
+            for (uint32_t r : a->recipes) kr.insert(r);
+            return true;
+        };
         for (uint32_t i = 0; i < ocount && ok; ++i) {
             const uintptr_t src = ogroups + i * static_cast<uintptr_t>(gs);
             uint8_t* dst = groups + size_t(i) * gs;
             for (uint32_t b = 0; b < gs; ++b) rdv(src + b, dst[b]);
-            if (sets_for[i].empty()) {
+            const std::vector<const CmAdd*>& mine = plan.sets[i];
+            if (mine.empty()) {
                 ok = cm_rebase(src + N.cat_subs, G + i * uintptr_t(gs) + N.cat_subs, dst + N.cat_subs);
                 continue;
             }
             const BlobRef os = blob_at(src + N.cat_subs);
-            const uint32_t ns = os.count + static_cast<uint32_t>(sets_for[i].size());
+            const uint32_t ns = os.count + static_cast<uint32_t>(mine.size());
             auto* sets = static_cast<uint8_t*>(near_alloc(tree, size_t(ns) * ss));
             if (!sets) {
                 ok = false;
@@ -3853,49 +4011,38 @@ void cm_build(uintptr_t cfg) {
                 for (uint32_t b = 0; b < ss; ++b) rdv(s0 + b, sets[size_t(k) * ss + b]);
                 ok = cm_rebase(s0 + N.sub_recipes, S + k * uintptr_t(ss) + N.sub_recipes, sets + size_t(k) * ss + N.sub_recipes);
             }
-            for (size_t j = 0; j < sets_for[i].size() && ok; ++j) {
-                const CmAdd* a = sets_for[i][j];
-                const uint32_t k = os.count + static_cast<uint32_t>(j);
-                uint8_t* s = sets + size_t(k) * ss;
-                std::memset(s, 0, ss);
-                std::memcpy(s + CL.s_label, a->label, 16);
-                std::memcpy(s + CL.s_id, a->id, 16);
-                auto* ids = static_cast<uint32_t*>(near_alloc(tree, std::max<size_t>(4, a->recipes.size() * 4)));
-                if (!ids) {
-                    ok = false;
-                    break;
-                }
-                std::memcpy(ids, a->recipes.data(), a->recipes.size() * 4);
-                ok = cm_point(s + N.sub_recipes, S + k * uintptr_t(ss) + N.sub_recipes, reinterpret_cast<uintptr_t>(ids),
-                              static_cast<uint32_t>(a->recipes.size()));
-                kh.insert(S + k * uintptr_t(ss) + N.sub_recipes);
-                for (uint32_t r : a->recipes) kr.insert(r);
-                ++placed_sets;
+            for (size_t j = 0; j < mine.size() && ok; ++j) {
+                ok = kiln_set(sets, S, os.count + static_cast<uint32_t>(j), mine[j], false);
+                if (ok) ++placed_sets;
             }
             if (ok) ok = cm_point(dst + N.cat_subs, G + i * uintptr_t(gs) + N.cat_subs, S, ns);
         }
-        for (size_t j = 0; j < tabs.size() && ok; ++j) {
-            const CmAdd* a = tabs[j];
+        for (size_t j = 0; j < plan.tabs.size() && ok; ++j) {
+            const CmAdd* a = plan.tabs[j];
             const uint32_t i = ocount + static_cast<uint32_t>(j);
             const uint32_t from = a->tab_index < 0 || static_cast<uint32_t>(a->tab_index) >= ocount ? ocount - 1 : static_cast<uint32_t>(a->tab_index);
             uint8_t* dst = groups + size_t(i) * gs;
             std::memcpy(dst, groups + size_t(from) * gs, gs);  // the icon (and anything else) of tab `from`
             std::memcpy(dst + CL.g_id, a->id, 16);
             std::memcpy(dst + CL.g_label, a->label, 16);
-            auto* set = static_cast<uint8_t*>(near_alloc(tree, ss));
-            auto* ids = static_cast<uint32_t*>(near_alloc(tree, std::max<size_t>(4, a->recipes.size() * 4)));
-            if (!set || !ids) {
+            // its lists: its own unnamed one (like the first one of the game's tabs) when it has recipes of its own or nothing else,
+            // then its subcategories in add order
+            const std::vector<const CmAdd*>& mine = plan.sets[i];
+            const uint32_t own = plan.own[j] ? 1u : 0u;
+            const uint32_t ns = own + static_cast<uint32_t>(mine.size());
+            auto* sets = static_cast<uint8_t*>(near_alloc(tree, size_t(ns) * ss));
+            if (!sets) {
                 ok = false;
                 break;
             }
-            std::memset(set, 0, ss);  // one unnamed subcategory, like the first one of the game's tabs
-            std::memcpy(ids, a->recipes.data(), a->recipes.size() * 4);
-            const uintptr_t S = reinterpret_cast<uintptr_t>(set);
-            ok = cm_point(set + N.sub_recipes, S + N.sub_recipes, reinterpret_cast<uintptr_t>(ids), static_cast<uint32_t>(a->recipes.size())) &&
-                 cm_point(dst + N.cat_subs, G + i * uintptr_t(gs) + N.cat_subs, S, 1);
-            kh.insert(S + N.sub_recipes);
+            const uintptr_t S = reinterpret_cast<uintptr_t>(sets);
+            if (own) ok = kiln_set(sets, S, 0, a, true);
+            for (size_t k = 0; k < mine.size() && ok; ++k) {
+                ok = kiln_set(sets, S, own + static_cast<uint32_t>(k), mine[k], false);
+                if (ok) ++placed_sets;
+            }
+            if (ok) ok = cm_point(dst + N.cat_subs, G + i * uintptr_t(gs) + N.cat_subs, S, ns);
             kg.insert(G + i * uintptr_t(gs));
-            for (uint32_t r : a->recipes) kr.insert(r);
             ++placed_tabs;
         }
         if (!ok) {
@@ -4058,7 +4205,8 @@ KilnResult KILN_CALL cm_subscribe(KilnOwner owner, KilnCraftMenuFn fn, void* use
 }
 
 KilnResult cm_add(KilnOwner owner, bool tab, uint32_t workshop, int32_t index, KilnStr label, const uint32_t* recipes, uint32_t count,
-                  KilnHandle* out) {
+                  KilnHandle* out, KilnHandle parent = 0) {
+    if (out) *out = 0;
     if (!N.menu) return KILN_ERR_UNAVAILABLE;
     if (count > 1024 || (count && !recipes)) return KILN_ERR_INVALID_ARGUMENT;
     CmAdd a;
@@ -4066,27 +4214,60 @@ KilnResult cm_add(KilnOwner owner, bool tab, uint32_t workshop, int32_t index, K
     a.tab = tab;
     a.workshop = workshop;
     a.tab_index = index;
+    a.parent = parent;
     a.label_json.assign(label.ptr ? label.ptr : "", label.ptr ? label.len : 0);
-    a.recipes.assign(recipes, recipes + count);
-    const std::string key = std::string(tab ? "tab:" : "set:") + std::to_string(workshop) + ":" + std::to_string(index) + ":" + a.label_json;
+    if (count) a.recipes.assign(recipes, recipes + count);
+    std::string key = std::string(tab ? "tab:" : "set:") + std::to_string(workshop) + ":" + std::to_string(index) + ":" + a.label_json;
+    std::vector<CmAdd> same;  // the additions for that workshop so far, for the check below
+    {
+        std::lock_guard lock(g_cm_mu);
+        if (parent) {
+            // set_add_to: a subcategory of a Kiln tab; its workshop is the tab's, its ids follow from the tab's (the same every start)
+            const auto it = std::find_if(g_cm_adds.begin(), g_cm_adds.end(), [&](const CmAdd& t) { return t.handle == parent; });
+            if (it == g_cm_adds.end() || !it->tab) return KILN_ERR_NOT_FOUND;
+            a.workshop = workshop = it->workshop;
+            a.tab_index = -1;
+            key = "tabset:" + std::to_string(workshop) + ":" + std::to_string(it->tab_index) + ":" + it->label_json + ":" + a.label_json;
+        } else if (!tab && index < 0) {
+            // -1: the last tab at this call: the workshop's last Kiln tab when it has one (the subcategory follows that tab, and goes
+            // with it), else the game's last tab. A tab added later never takes it.
+            for (const CmAdd& t : g_cm_adds)
+                if (t.tab && t.workshop == workshop) a.parent = t.handle;
+        }
+        for (const CmAdd& x : g_cm_adds)
+            if (x.workshop == workshop) same.push_back(x);
+    }
     cm_guid(key + ":label", a.label);
     cm_guid(key + ":id", a.id);
-    if (tab) {
-        // the tab shows the label; its single subcategory has none
-    }
     const TextSet texts = cm_texts(a.label_json);
     if (texts.empty()) return KILN_ERR_INVALID_ARGUMENT;
+    a.handle = g_cm_next.fetch_add(1);
+    // With the menu's configuration up, the menu it would make now must show it: a tab past the game's room, or a subcategory for a
+    // tab that is not there or full, is refused here (the caller says so) instead of in kiln.log at the next rebuild.
+    CmOrig o;
+    uint32_t max_groups = 0, max_sets = 0;
+    if (cm_orig(workshop, cm_cfg(), &o, &max_groups, &max_sets) == KILN_OK) {
+        std::vector<const CmAdd*> list;
+        for (const CmAdd& x : same) list.push_back(&x);
+        list.push_back(&a);
+        if (const KilnResult rc = cm_plan(workshop, o.count, o.sets, max_groups, max_sets, list).rc_of(&a); rc != KILN_OK) return rc;
+    }
     set_texts(fnv1a(a.label, 16), texts);
     {
         std::lock_guard lock(g_cm_mu);
         if (g_cm_adds.size() >= 256) return KILN_ERR_UNAVAILABLE;
-        a.handle = g_cm_next.fetch_add(1);
+        if (a.parent && std::none_of(g_cm_adds.begin(), g_cm_adds.end(), [&](const CmAdd& t) { return t.handle == a.parent; }))
+            return KILN_ERR_NOT_FOUND;  // the tab went meanwhile
         g_cm_adds.push_back(a);
     }
     g_cm_version.fetch_add(1);
     if (out) *out = a.handle;
-    LOGI("kiln.craftmenu: %s '%s' for workshop 0x%08x (%s %d, %u recipe(s)); shown when the crafting menu rebuilds", tab ? "tab" : "subcategory",
-         a.label_json.c_str(), workshop, tab ? "icon of tab" : "in tab", index, count);
+    if (a.parent)
+        LOGI("kiln.craftmenu: subcategory '%s' for workshop 0x%08x (in Kiln tab #%llu, %u recipe(s)); shown when the crafting menu rebuilds",
+             a.label_json.c_str(), workshop, static_cast<unsigned long long>(a.parent), count);
+    else
+        LOGI("kiln.craftmenu: %s '%s' for workshop 0x%08x (%s %d, %u recipe(s)); shown when the crafting menu rebuilds", tab ? "tab" : "subcategory",
+             a.label_json.c_str(), workshop, tab ? "icon of tab" : "in tab", index, count);
     return KILN_OK;
 }
 
@@ -4098,12 +4279,19 @@ KilnResult KILN_CALL cm_tab_add(KilnOwner owner, uint32_t workshop, int32_t icon
                                 uint32_t count, KilnHandle* out) {
     return cm_add(owner, true, workshop, icon_from, label, recipes, count, out);
 }
+// v2: a subcategory in a Kiln tab, by the handle tab_add gave
+KilnResult KILN_CALL cm_set_add_to(KilnOwner owner, KilnHandle tab, KilnStr label, const uint32_t* recipes, uint32_t count, KilnHandle* out) {
+    if (out) *out = 0;
+    if (!tab) return KILN_ERR_NOT_FOUND;
+    return cm_add(owner, false, 0, -1, label, recipes, count, out, tab);
+}
 KilnResult KILN_CALL cm_remove(KilnHandle h) {
     bool hit = false;
     {
         std::lock_guard lock(g_cm_mu);
         const size_t n = g_cm_adds.size();
-        std::erase_if(g_cm_adds, [&](const CmAdd& a) { return a.handle == h; });
+        // a tab takes the subcategories added to it with set_add_to along
+        std::erase_if(g_cm_adds, [&](const CmAdd& a) { return a.handle == h || (h && a.parent == h); });
         hit = g_cm_adds.size() != n;
         const size_t m = g_cm_subs.size();
         std::erase_if(g_cm_subs, [&](const CmSub& s) { return s.handle == h; });
@@ -4111,6 +4299,72 @@ KilnResult KILN_CALL cm_remove(KilnHandle h) {
     }
     if (!hit) return KILN_ERR_NOT_FOUND;
     g_cm_version.fetch_add(1);
+    return KILN_OK;
+}
+
+// v2: a workshop's tabs as its menu shows them once it rebuilds (the game's, then Kiln's placed tabs), with their lists, and Kiln's
+// additions for it that are not shown. GUIDs as the 16 bytes in memory order (hex). Any thread; reads the configuration only.
+std::string cm_hex(const uint8_t g[16]) {
+    static const char* d = "0123456789abcdef";
+    std::string s(32, '0');
+    for (int i = 0; i < 16; ++i) s[i * 2] = d[g[i] >> 4], s[i * 2 + 1] = d[g[i] & 15];
+    return s;
+}
+KilnResult KILN_CALL cm_tabs(uint32_t workshop, char* buf, size_t cap, size_t* out_len) {
+    if (out_len) *out_len = 0;
+    if (!N.menu) return KILN_ERR_UNAVAILABLE;
+    const uintptr_t cfg = cm_cfg();
+    CmOrig o;
+    uint32_t max_groups = 0, max_sets = 0;
+    if (const KilnResult rc = cm_orig(workshop, cfg, &o, &max_groups, &max_sets); rc != KILN_OK) return rc;
+    std::vector<CmAdd> same;
+    {
+        std::lock_guard lock(g_cm_mu);
+        for (const CmAdd& x : g_cm_adds)
+            if (x.workshop == workshop) same.push_back(x);
+    }
+    std::vector<const CmAdd*> list;
+    for (const CmAdd& x : same) list.push_back(&x);
+    const CmPlan plan = cm_plan(workshop, o.count, o.sets, max_groups, max_sets, list);
+    static const uint8_t zero[16] = {};
+    const auto label_tag = [](const uint8_t g[16]) -> uint32_t { return std::memcmp(g, zero, 16) ? fnv1a(g, 16) : 0u; };
+    const auto kiln_set = [&](const CmAdd* a, bool unnamed) {
+        json s = {{"id", cm_hex(unnamed ? zero : a->id)}, {"labelTag", unnamed ? 0u : fnv1a(a->label, 16)}, {"kiln", a->handle}};
+        if (!unnamed) s["label"] = a->label_json;
+        return s;
+    };
+    json tabs = json::array();
+    for (uint32_t i = 0; i < o.count; ++i) {
+        const uintptr_t g = o.groups + i * uintptr_t(CL.gsize);
+        uint8_t id[16] = {}, label[16] = {};
+        rd(g + CL.g_id, id, 16);
+        rd(g + CL.g_label, label, 16);
+        json sets = json::array();
+        const BlobRef os = blob_at(g + N.cat_subs);
+        for (uint32_t k = 0; k < os.count && k < 1024; ++k) {
+            uint8_t sid[16] = {}, sl[16] = {};
+            rd(os.data + k * uintptr_t(CL.ssize) + CL.s_id, sid, 16);
+            rd(os.data + k * uintptr_t(CL.ssize) + CL.s_label, sl, 16);
+            sets.push_back({{"id", cm_hex(sid)}, {"labelTag", label_tag(sl)}, {"kiln", 0}});
+        }
+        for (const CmAdd* a : plan.sets[i]) sets.push_back(kiln_set(a, false));
+        tabs.push_back({{"index", i}, {"group", cm_hex(id)}, {"labelTag", label_tag(label)}, {"kiln", 0}, {"sets", sets}});
+    }
+    for (size_t j = 0; j < plan.tabs.size(); ++j) {
+        const CmAdd* a = plan.tabs[j];
+        const uint32_t i = o.count + static_cast<uint32_t>(j);
+        json sets = json::array();
+        if (plan.own[j]) sets.push_back(kiln_set(a, true));
+        for (const CmAdd* s : plan.sets[i]) sets.push_back(kiln_set(s, false));
+        tabs.push_back({{"index", i}, {"group", cm_hex(a->id)}, {"labelTag", fnv1a(a->label, 16)}, {"kiln", a->handle}, {"label", a->label_json},
+                        {"sets", sets}});
+    }
+    json refused = json::array();
+    for (const CmRefusal& r : plan.refused) refused.push_back({{"kiln", r.add->handle}, {"why", r.why}});
+    const std::string s = json{{"tabs", tabs}, {"refused", refused}, {"maxTabs", max_groups}, {"maxSets", max_sets}}.dump();
+    if (out_len) *out_len = s.size();
+    if (!buf || cap <= s.size()) return KILN_ERR_BUFFER_TOO_SMALL;
+    std::memcpy(buf, s.c_str(), s.size() + 1);
     return KILN_OK;
 }
 KilnResult KILN_CALL cm_describe(uint32_t workshop, char* buf, size_t cap, size_t* out_len) {
@@ -4137,7 +4391,7 @@ KilnResult KILN_CALL cm_describe(uint32_t workshop, char* buf, size_t cap, size_
     return KILN_OK;
 }
 const KilnCraftMenuApi kCraftMenu = {{sizeof(KilnCraftMenuApi), KILN_CRAFTMENU_VERSION}, &cm_subscribe, &cm_set_add, &cm_tab_add,
-                                     &cm_remove, &cm_describe};
+                                     &cm_remove, &cm_describe, &cm_set_add_to, &cm_tabs};
 
 // A station's own workshop ("workshop:<guid>" recipes) is in the crafting menu's lists once own_build has given it a menu of its own. Until
 // then, or when that fails, the game's screens that ask for it, such as a running station's recipe picker ("Change recipe", client

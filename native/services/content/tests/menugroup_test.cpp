@@ -2,11 +2,13 @@
 // kiln.content, since 0.2.0-dev.30.5: a recipe definition's "menuGroup" (a tab of a crafting menu the game has, "0x<workshop>/<tab GUID>[/<list
 // GUID>]", parse_menu_group) and "trackCrafted" (the game's "crafted once" completion query on the recipe's own id, crafted_query), on the host:
 // newcontent.cpp over the fakes of itemfind_test.cpp, with the game's reflection of keen::KnowledgeQueryData and its enums (client 26430625)
-// and an Alchemist menu for the registration order of new recipes (#356).
+// and an Alchemist menu for the registration order of new recipes (#356). Since 0.2.0-dev.33.23: kiln.craftmenu's tabs and
+// subcategories (cm_plan, cm_build, cm_tabs) in a menu laid out as the game's keen::FbUiCraftingRecipeCollection.
 #include <windows.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <array>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -56,6 +58,27 @@ struct Menu {
     uint32_t original[2] = {902, 901};
     uint32_t copy[64];
 } menu{};
+// kiln.craftmenu: a menu laid out as keen::FbUiCraftingRecipeCollection is (the reflection below): the player's own menu (one tab)
+// and an Alchemist's (two tabs: two lists, one list). Kiln's copies go into `arena` (near_alloc) so that every header reaches.
+struct Craft {
+    Array workshops, trees;
+    uint32_t max_groups = 4, max_sets = 4;  // +0x10 / +0x14
+    uint32_t ws[2] = {0, 0xc86873f9};
+    Array tree[2];
+    struct Tab {
+        uint8_t id[16], icon[16], label[16];
+        Array sets;
+    } tabs[3];
+    struct Set {
+        uint8_t label[16], id[16];
+        Array entries;
+    } sets[4];
+    uint32_t entries[4] = {501, 502, 503, 504};
+    alignas(16) uint8_t arena[1 << 16];
+    size_t used = 0;
+};
+static_assert(sizeof(Craft::Tab) == 0x38 && sizeof(Craft::Set) == 0x28, "the game's tab and list sizes");
+Craft craft{};
 size_t writes = 0;                 // header writes (write_batch)
 std::vector<uint32_t> own_listed;  // what the last own_publish was asked to list in stations' own menus
 
@@ -165,9 +188,14 @@ KilnResult KILN_CALL session(KilnSessionInfo* s) {
     return KILN_OK;
 }
 
+void KILN_CALL api_log(KilnOwner owner, int32_t, KilnStr text) {  // a line under an owner's name (kiln.craftmenu's refusals)
+    lines.push_back("[owner " + std::to_string(owner) + "] " + std::string(text.ptr, text.len));
+}
+
 KilnApi api = [] {
     KilnApi a{};
     a.size = sizeof a;
+    a.log = &api_log;
     a.service = &service;
     a.symbol = &symbol;
     a.constant = &constant;
@@ -230,6 +258,14 @@ bool rd(uintptr_t p, void* out, size_t n) {
 void* near_alloc(uintptr_t anchor, size_t n) {
     if (anchor == reinterpret_cast<uintptr_t>(&fake::menu.set.entries))
         return n <= sizeof fake::menu.copy ? fake::menu.copy : nullptr;
+    auto& c = fake::craft;
+    if (anchor >= reinterpret_cast<uintptr_t>(&c) && anchor < reinterpret_cast<uintptr_t>(&c + 1)) {
+        const size_t at = (c.used + 15) & ~size_t(15);
+        if (at + n > sizeof c.arena) return nullptr;
+        c.used = at + n;
+        std::memset(c.arena + at, 0, n);
+        return c.arena + at;
+    }
     return std::calloc(1, n ? n : 1);
 }
 size_t write_batch(std::vector<Write>& writes, uintptr_t*) {
@@ -275,11 +311,18 @@ void boot_late_check() {}
 void barber_sync(const std::vector<BarberItem>&) {}
 bool build_schema(const char*, const std::vector<std::string>&, Schema*, std::string*) { return false; }
 int64_t field_offset(const char* type, const char* field) {
-    if (std::string(type) != "keen::KnowledgeQueryData") return -1;
+    const std::string t(type), g(field);  // the crafting menu's, as on client 27234833 (docs/re/game-ui.md)
+    if (t == "keen::FbUiCraftingRecipeCollection") return g == "maxRecipeGroupCount" ? 0x10 : g == "maxRecipeSetCount" ? 0x14 : -1;
+    if (t == "keen::FbUiCraftingRecipeGroup") return g == "groupId" ? 0 : g == "label" ? 0x20 : -1;
+    if (t == "keen::FbUiCraftingRecipeSet") return g == "label" ? 0 : g == "recipeSetId" ? 0x10 : -1;
+    if (t != "keen::KnowledgeQueryData") return -1;
     const std::string f(field);  // the game's reflection, client 26430625
     return f == "knowledgeOrQueryId" ? 0 : f == "compareValue" ? 4 : f == "compareOperator" ? 8 : f == "type" ? 9 : f == "isExplicitPlayerKnowledgeQuery" ? 10 : -1;
 }
-uint32_t type_size(const char*) { return 0; }
+uint32_t type_size(const char* type) {
+    const std::string t(type);
+    return t == "keen::FbUiCraftingRecipeGroup" ? 0x38 : t == "keen::FbUiCraftingRecipeSet" ? 0x28 : 0;
+}
 bool enum_values(const char* type, std::vector<std::pair<std::string, int64_t>>* out) {
     const std::string t(type);
     if (t == "keen::CompareOperator") *out = {{"GreaterThan", 0}, {"LessThan", 1}, {"Equals", 2}};
@@ -852,6 +895,162 @@ void item_record() {
     kc::g_data_dir = "D:\\kiln\\data";
 }
 
+// kiln.craftmenu, since 0.2.0-dev.33.23: subcategories (headings) in a mod's own tab, by handle (set_add_to), by its index in the menu
+// and with -1 after the tab; an index past the tabs and a full tab refused at the call, nothing landing in another tab; a refusal the
+// rebuild finds said once under the mod's name; the tabs read (cm_tabs).
+void craft_tabs() {
+    std::printf("== crafting menu: Kiln tabs and their subcategories\n");
+    auto& c = fake::craft;
+    constexpr uint32_t kAlch = 0xc86873f9;
+    const auto fill = [](uint8_t* g, uint8_t v) { std::memset(g, v, 16); };
+    c.workshops.point_to(c.ws, 2);
+    c.trees.point_to(c.tree, 2);
+    c.tree[0].point_to(&c.tabs[0], 1);
+    c.tree[1].point_to(&c.tabs[1], 2);
+    for (int i = 0; i < 3; ++i) fill(c.tabs[i].id, uint8_t(0x10 + i)), fill(c.tabs[i].icon, uint8_t(0x20 + i)), fill(c.tabs[i].label, uint8_t(0x30 + i));
+    for (int i = 0; i < 4; ++i) fill(c.sets[i].id, uint8_t(0x40 + i)), fill(c.sets[i].label, i == 1 ? 0 : uint8_t(0x50 + i));
+    c.tabs[0].sets.point_to(&c.sets[0], 1);
+    c.tabs[1].sets.point_to(&c.sets[1], 2);  // the Alchemist's first tab: an unnamed list and a named one
+    c.tabs[2].sets.point_to(&c.sets[3], 1);
+    for (int i = 0; i < 4; ++i) c.sets[i].entries.point_to(&c.entries[i], 1);
+    const uintptr_t cfg = reinterpret_cast<uintptr_t>(&c);
+    uintptr_t app = reinterpret_cast<uintptr_t>(&cfg);
+    struct Restore {
+        uintptr_t was_ui_app = kc::N.ui_app;
+        bool was_menu = kc::N.menu;
+        ~Restore() {
+            kc::N.ui_app = was_ui_app, kc::N.menu = was_menu;
+            kc::g_cm_adds.clear(), kc::g_cm_trees.clear(), kc::g_cm_recipes.clear(), kc::g_cm_headers.clear(), kc::g_cm_groups.clear();
+        }
+    } restore;
+    kc::N.ui_app = reinterpret_cast<uintptr_t>(&app);
+    kc::N.menu = true;
+    kc::cm_layout();
+    check(kc::CL.ok, "the menu's layout from the reflection");
+    const auto txt = [](const char* s) { return KilnStr{s, std::strlen(s)}; };
+    const auto ids = [](std::initializer_list<uint32_t> l) { return std::vector<uint32_t>(l); };
+    std::vector<uint32_t> none;
+    KilnHandle h = 0;
+    const auto set = [&](KilnOwner o, int32_t tab, const char* label, std::vector<uint32_t> r) {
+        h = 0;
+        return kc::cm_set_add(o, kAlch, tab, txt(label), r.data(), static_cast<uint32_t>(r.size()), &h);
+    };
+    const auto set_to = [&](KilnOwner o, KilnHandle tab, const char* label, std::vector<uint32_t> r) {
+        h = 0;
+        return kc::cm_set_add_to(o, tab, txt(label), r.data(), static_cast<uint32_t>(r.size()), &h);
+    };
+    const auto tab = [&](KilnOwner o, const char* label, std::vector<uint32_t> r) {
+        h = 0;
+        return kc::cm_tab_add(o, kAlch, 0, txt(label), r.data(), static_cast<uint32_t>(r.size()), &h);
+    };
+
+    // red before 33.23: tab 5 of a menu of two tabs went into its last tab (the clamp); now refused at the call, nothing added
+    check(set(7, 5, "Nowhere", ids({90})) == KILN_ERR_NOT_FOUND && h == 0 && kc::g_cm_adds.empty(), "an index past the tabs: NOT_FOUND, nothing added");
+    check(set(7, -1, "Old", ids({11})) == KILN_OK && h, "-1 with no Kiln tab: accepted");
+    const KilnHandle old = h;
+    check(tab(7, "Spells", none) == KILN_OK && h, "a tab with no recipes of its own");
+    const KilnHandle spells = h;
+    check(set_to(7, spells, "Core", ids({1, 2})) == KILN_OK && h, "heading 1 by the tab's handle");
+    const KilnHandle core = h;
+    check(set_to(7, spells, "Evocation", ids({3})) == KILN_OK && h, "heading 2 by the tab's handle");
+    check(set(7, -1, "Last", ids({4})) == KILN_OK && h, "-1 after the tab");
+    const KilnHandle last = h;
+    check(set(7, 2, "ByIndex", ids({5})) == KILN_OK && h, "index 2: the Kiln tab, after the game's two");
+    check(set_to(7, spells, "Fifth", ids({6})) == KILN_ERR_UNAVAILABLE && h == 0, "a fifth list in a tab of a menu that holds four: UNAVAILABLE");
+    check(tab(8, "Extra", ids({9})) == KILN_OK && h, "a second Kiln tab, with recipes of its own");
+    const KilnHandle extra = h;
+    check(tab(8, "Third", none) == KILN_ERR_UNAVAILABLE && h == 0, "a fifth tab in a menu that holds four: UNAVAILABLE");
+    check(set_to(7, old, "NotATab", none) == KILN_ERR_NOT_FOUND && set_to(7, 999, "Gone", none) == KILN_ERR_NOT_FOUND,
+          "set_add_to with a subcategory's handle or an unknown one: NOT_FOUND");
+    // one accepted while the UI was not up (no check possible), for a tab that is not there: the rebuild refuses it, once, by name
+    uintptr_t no_cfg = 0, no_app = reinterpret_cast<uintptr_t>(&no_cfg);
+    kc::N.ui_app = reinterpret_cast<uintptr_t>(&no_app);
+    check(set(9, 7, "Late", ids({70})) == KILN_OK && h, "before the UI is up an index is taken on trust");
+    kc::N.ui_app = reinterpret_cast<uintptr_t>(&app);
+    const size_t lines_before = fake::lines.size();
+    kc::cm_sync(static_cast<int32_t>(kAlch));
+    const auto said = [&](const std::string& part) {
+        size_t n = 0;
+        for (size_t i = lines_before; i < fake::lines.size(); ++i) n += fake::lines[i].find(part) != std::string::npos;
+        return n;
+    };
+    check(said("[owner 9] kiln.craftmenu: subcategory 'Late' for tab 7 of workshop 0xc86873f9 not shown: that menu has 4 tab(s)") == 1,
+          "the rebuild says the refusal once, under the mod's name, naming the subcategory and the tab");
+
+    // the menu as written: the game's two tabs, then Spells (four headings, no unnamed list) and Extra (its own list)
+    const auto groups = kc::blob_at(reinterpret_cast<uintptr_t>(&c.tree[1]));
+    check(groups.count == 4, "four tabs: the game's two, then Kiln's two");
+    const auto group = [&](uint32_t i) { return groups.data + i * 0x38ull; };
+    const auto sets_of = [&](uint32_t i) { return kc::blob_at(group(i) + 0x30); };
+    const auto recipes_of = [&](uint32_t i, uint32_t k) {
+        const auto e = kc::blob_at(sets_of(i).data + k * 0x28ull + 0x20);
+        std::vector<uint32_t> v(e.count);
+        if (e.count) std::memcpy(v.data(), reinterpret_cast<const void*>(e.data), e.count * 4ull);
+        return v;
+    };
+    const auto label_of = [&](uint32_t i, uint32_t k) {
+        std::array<uint8_t, 16> g{};
+        std::memcpy(g.data(), reinterpret_cast<const void*>(sets_of(i).data + k * 0x28ull), 16);
+        return g;
+    };
+    const auto add = [&](KilnHandle x) -> const kc::CmAdd* {
+        for (const auto& a : kc::g_cm_adds)
+            if (a.handle == x) return &a;
+        return nullptr;
+    };
+    const auto same_label = [&](uint32_t i, uint32_t k, KilnHandle x) {
+        const auto* a = add(x);
+        return a && !std::memcmp(label_of(i, k).data(), a->label, 16);
+    };
+    check(sets_of(0).count == 2 && recipes_of(0, 0) == ids({502}) && recipes_of(0, 1) == ids({503}), "the game's first tab as it was");
+    check(sets_of(1).count == 2 && recipes_of(1, 0) == ids({504}) && recipes_of(1, 1) == ids({11}) && same_label(1, 1, old),
+          "-1 before any Kiln tab: the game's last tab");
+    check(!std::memcmp(reinterpret_cast<const void*>(group(2) + 0x20), add(spells)->label, 16) &&
+              !std::memcmp(reinterpret_cast<const void*>(group(2) + 0x10), c.tabs[1].icon, 16),
+          "Spells: its label, the icon of the game's tab 0");
+    check(sets_of(2).count == 4 && same_label(2, 0, core) && recipes_of(2, 0) == ids({1, 2}) && recipes_of(2, 1) == ids({3}) &&
+              same_label(2, 2, last) && recipes_of(2, 2) == ids({4}) && recipes_of(2, 3) == ids({5}),
+          "Spells: Core, Evocation, Last (-1 after it), ByIndex (index 2), each under its own label, no unnamed list");
+    check(sets_of(3).count == 1 && recipes_of(3, 0) == ids({9}) && label_of(3, 0) == std::array<uint8_t, 16>{}, "Extra: its own unnamed list");
+    check(kc::g_cm_recipes == std::set<uint32_t>{1, 2, 3, 4, 5, 9, 11} && !kc::g_cm_recipes.count(70),
+          "Kiln lists those recipes, and not the refused one's (no other tab took it)");
+    // a rebuild says nothing again
+    kc::cm_remove(extra);
+    kc::cm_sync(static_cast<int32_t>(kAlch));
+    check(said("'Late'") == 1, "the refusal is said once, not at every rebuild");
+    check(kc::blob_at(reinterpret_cast<uintptr_t>(&c.tree[1])).count == 3, "Extra removed: three tabs");
+
+    // the tabs read
+    std::string j;
+    size_t len = 0;
+    check(kc::cm_tabs(kAlch, nullptr, 0, &len) == KILN_ERR_BUFFER_TOO_SMALL && len > 0, "tabs: the length needed");
+    j.resize(len + 1);
+    check(kc::cm_tabs(kAlch, j.data(), j.size(), &len) == KILN_OK, "tabs: read");
+    const kc::json t = kc::json::parse(j.c_str());
+    const auto& tabs = t["tabs"];
+    check(tabs.size() == 3 && tabs[0]["index"] == 0 && tabs[0]["kiln"] == 0 && tabs[0]["group"] == "11111111111111111111111111111111" &&
+              tabs[0]["sets"].size() == 2 && tabs[0]["sets"][0]["labelTag"] == 0 && tabs[0]["sets"][1]["labelTag"] != 0,
+          "tabs: the game's tab 0, its GUID bytes, an unnamed and a named list");
+    check(tabs[2]["index"] == 2 && tabs[2]["kiln"] == spells && tabs[2]["label"] == "Spells" && tabs[2]["sets"].size() == 4 &&
+              tabs[2]["sets"][0]["kiln"] == core && tabs[2]["sets"][0]["label"] == "Core",
+          "tabs: Spells at index 2, by its handle, with its headings in order");
+    check(t["refused"].size() == 1 && t["refused"][0]["why"].get<std::string>().find("'Late'") != std::string::npos && t["maxTabs"] == 4,
+          "tabs: the refused one and why; the limits");
+    check(kc::cm_tabs(0x1234, j.data(), j.size(), &len) == KILN_ERR_NOT_FOUND, "tabs: a workshop the menu has not: NOT_FOUND");
+
+    // removing a tab takes its headings (by handle and -1) along; an index stays an index
+    check(kc::cm_remove(spells) == KILN_OK && kc::cm_remove(core) == KILN_ERR_NOT_FOUND && kc::cm_remove(last) == KILN_ERR_NOT_FOUND,
+          "removing Spells removes Core and Last with it");
+    check(set_to(7, spells, "After", none) == KILN_ERR_NOT_FOUND, "set_add_to a removed tab: NOT_FOUND");
+    const size_t before_rebuild = fake::lines.size();
+    kc::cm_sync(static_cast<int32_t>(kAlch));
+    bool by_index_said = false;
+    for (size_t i = before_rebuild; i < fake::lines.size(); ++i)
+        by_index_said |= fake::lines[i].find("[owner 7] kiln.craftmenu: subcategory 'ByIndex' for tab 2") != std::string::npos;
+    check(kc::blob_at(reinterpret_cast<uintptr_t>(&c.tree[1])).count == 2 && by_index_said && sets_of(1).count == 2,
+          "ByIndex's tab 2 is gone: refused and said, not put in the game's last tab");
+}
+
 }  // namespace
 
 int main() {
@@ -861,6 +1060,7 @@ int main() {
     recipe_record_robust();
     item_record();
     menu_order();
+    craft_tabs();
     std::printf(failures ? "menugroup-test: %d FAILED\n" : "menugroup-test: all passed\n", failures);
     return failures ? 1 : 0;
 }
