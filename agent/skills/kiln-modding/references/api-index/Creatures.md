@@ -205,12 +205,16 @@ enum: Unknown, Invalid, Init, Start, Idle, Roam, Sitting, Sleep, Wakeup, Eating,
 
 ## Arsenals — Arsenals as data, and rules with Kiln's own kinds.
 - `static Action(string name, Action<NpcView> run) -> void` — Registers an action by name for rules that name it (`Act.Named`, `{"custom": name}` in a data pack).
+- `static Actions { get; } -> IReadOnlyList<NamedCodeInfo>` `upcoming` — Every action registered by name now (`Arsenals.Action`, `Blocks.Action`), by name (ordinal): every mod's and Kiln's...
 - `static Available { get; } -> bool` — True when arsenals can be written on this build.
 - `static Condition(string name, Func<NpcView, bool> check, double every = 1) -> void` — Registers a condition by name for rules that name it (`Is.Named`, `{"custom": name}` in a data pack).
+- `static Conditions { get; } -> IReadOnlyList<NamedCodeInfo>` `upcoming` — Every condition registered by name now (`Arsenals.Condition`, `Blocks.Condition`), by name (ordinal): every mod's...
 - `static ConditionStats(RuleCondition condition) -> (ulong Evaluated, ulong True)` — How many times a condition slot was evaluated, and came out true.
 - `static Define(string name, ArsenalSpec spec) -> ArsenalHandle` — A new arsenal of the calling mod: GUID `UUIDv5(<mod>:arsenal:<name>)`.
 - `static Extend(Guid arsenal, ArsenalSpec spec) -> ArsenalHandle` — Adds to an arsenal the game has, for every creature that uses it, by its GUID.
 - `static Extend(string template, ArsenalSpec spec) -> ArsenalHandle` — Adds to the arsenal a template names.
+- `static FindAction(string name) -> NamedCodeInfo?` `upcoming` — The action `Arsenals.Action` (or `Blocks.Action`) registered under `name`, as rules name it: whose it is, never the...
+- `static FindCondition(string name) -> NamedCodeInfo?` `upcoming` — The condition `Arsenals.Condition` (or `Blocks.Condition`) registered under `name`, as rules name it: whose it is...
 - `static Info(Guid id) -> ArsenalInfo?` — The arsenal with this GUID as the AI reads it now, or null.
 - `static JobHandler(uint id, nint function, nint user = 0) -> void` — Registers a handler for `Is.Job` and `Act.Job`, with any id but 0: an `[UnmanagedCallersOnly]` function...
 - `static OfTemplate(string template) -> Guid?` — The arsenal a template names, or null.

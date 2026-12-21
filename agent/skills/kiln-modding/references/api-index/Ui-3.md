@@ -1,8 +1,5 @@
 # Ui (Kiln.Ui): part 3 of 4
 
-## ToolInputEnd `0.2.44` — Why a tool input session ended (`ToolInputSession.Ended`).
-enum: None, Closed, GameMenu, Death, World, Unloaded
-
 ## ToolInputOptions `0.2.44` — What `ToolInput.Begin` holds back from the game and hands to the mod.
 - `Chords { get; init; } -> IReadOnlyCollection<KeyChord>` — Presses taken only with exactly these modifiers (Ctrl+Z, Shift+R); the same key with other modifiers goes on to the...
 - `DisplayName { get; init; } -> string?` — A name for kiln.log and the refusals of other sessions; null or empty: the mod's id.
@@ -279,6 +276,8 @@ enum: End, AfterStats
 - `static ItemDetail(ItemId item, int? level = null, ItemRarity? rarity = null) -> UiItemDetailResult` `0.2.14` — Reads the most recently inspected matching variant in this client session, optionally constrained by level and rarity.
 - `const ItemDetailCapability = "ui.item_detail" -> string` `0.2.14` — Passive capture of the game's item-detail text and computed numbers, not on-demand computation or drawing.
 - `static OpenTooltipDetails() -> UiTooltipOpenResult` — Opens the details window on the last inspected item's lines (a frozen snapshot, refreshed only by its Refresh button).
+- `static Providers { get; } -> IReadOnlyList<UiValueProviderInfo>` `upcoming` — Every value provider held now, every mod's and Kiln's: the bars (`Values.ItemBar`, `Values.InstanceItemBar`...
+- `static ProvidersOf(UiValueKind kind, ItemId item = default(ItemId)) -> IReadOnlyList<UiValueProviderInfo>` `upcoming` — The value providers held now for `kind` and `item` as they were registered (`ItemId` 0: the every-item ones; the...
 - `static SlotBar(ItemId item, UiBarProvider provider) -> UiValueRegistration` — Replaces the bar on `item`'s inventory slots (0: every item).
 - `const SlotCapability = "ui.values.slot" -> string` — The capability rows.
 - `static Slots() -> VisibleSlotsResult` — The slots of the latest completed UI frame (a copy).

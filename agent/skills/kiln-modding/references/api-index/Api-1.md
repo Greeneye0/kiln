@@ -428,8 +428,21 @@ enum: Derived, Game, Catalog, Mod
 - `static TryBind(string key, EcsProgramCallback callback, WorldKind world) -> EcsProgramBinding` `0.2.4` — Binds the calling mod's declaration `key` of its kiln.programs.json to `callback` for the world of `world`.
 
 ## EmfLua `0.2.64` — Versioned functions and notifications this mod shares with installed EMF Lua scripts.
+- `static AllExports { get; } -> IReadOnlyList<EmfLuaExportInfo>` `upcoming` — Every loaded mod's EMF Lua exports (`EmfLua.Provide`, `EmfLua.Hook`), by mod id, then in each mod's declaration...
+- `Exports { get; } -> IReadOnlyList<EmfLuaExportInfo>` `upcoming` — This mod's exports as they are now (`EmfLua.Provide` and `EmfLua.Hook`), in the order they were declared: name...
+- `static FindExport(string name, int major, LibraryRole role = LibraryRole.Authority) -> EmfLuaExportInfo?` `upcoming` — The export `name` (the full name, `mod:member`, as Lua scripts name it) of major `major` and `role`, as its mod...
 - `Hook(string member, int major, LibraryRole role = LibraryRole.Authority) -> EmfLuaHook` — Declares a notification channel.
 - `Provide(string member, int major, Func<string, Json.JsonElement, Json.JsonElement> handler, LibraryRole role = LibraryRole.Authority) -> void` — Exposes a function to local Lua mods.
+
+## EmfLuaExportInfo `upcoming` — One export a mod shares with EMF Lua scripts (`EmfLua.Provide` or `EmfLua.Hook`) as Kiln keeps it now: its name, version, role and whose it is, never the handler...
+- `DisplayName { get; init; } -> string` — Whose and which, for a player or an admin: "\<holder>: \<member> v\<major>", the holder being the mod's name (its id...
+- `Hook { get; init; } -> bool` — A notification channel (`EmfLua.Hook`) rather than a function (`EmfLua.Provide`).
+- `Major { get; init; } -> int` — The major version it was declared with.
+- `Member { get; init; } -> string` — The member as given to `EmfLua.Provide` or `EmfLua.Hook` (`api.quote`).
+- `Mine { get; init; } -> bool` — The mod whose code reads declared it (the same mod load).
+- `Mod { get; init; } -> string` — The id of the mod that declared it (an export is always a mod's).
+- `Name { get; init; } -> string` — The full name Lua scripts call it by: the mod's id, a colon and `EmfLuaExportInfo.Member` (`example:api.quote`).
+- `Role { get; init; } -> LibraryRole` — The role it was declared for: `LibraryRole.Authority` (the server world's side) or `LibraryRole.Client`.
 
 ## EmfLuaHook `0.2.64` — One explicitly published, versioned notification for the bundled EMF Lua host.
 - `Publish(Json.JsonElement value) -> bool` — Queues a copy for local Lua listeners on the same world.
@@ -506,21 +519,3 @@ enum: Default, Allow, Deny
 - `static Register(object target) -> IReadOnlyList<EventSubscription>` — Subscribes every `SubscribeAttribute` method of `target` (instance and static methods of its type; pass a `Type` for...
 - `static Subscriptions { get; } -> IReadOnlyList<EventSubscription>` — All active subscriptions (diagnostics).
 - `static Unregister(object target) -> int` — Removes every subscription `Events.Register` made for `target`.
-
-## Events.Diagnostics — Handler timings and counters.
-- `static HandlerCalls { get; } -> long` — Handler calls, since the start.
-- `static Handlers { get; } -> IReadOnlyList<EventHandlerInfo>` — Every active handler with its timing, slowest total first.
-- `static Posts { get; } -> long` — Posts that had at least one handler, since the start.
-- `static Queued { get; } -> int` — Events waiting in `Events.Enqueue`'s queue.
-- `static ResetStats() -> void` — Zeroes every handler's timing (not the fault counts).
-
-## EventSubscription — One handler on the bus.
-- `Active { get; } -> bool` — False once the subscription was removed: disposed, its mod unloaded, or too many faults.
-- `Dispose() -> void` — Unsubscribes the handler.
-- `Filter { get; } -> EventFilter?` `0.2.2` — What this handler receives (`Events.On`); null: every event of its type.
-- `Name { get; } -> string` — "Type.Method" of the handler (diagnostics).
-- `Owner { get; } -> string` — Id of the mod that subscribed ("kiln" for Kiln's own code).
-- `Priority { get; } -> EventPriority` — Where the handler runs among the handlers of the event.
-- `ReceiveCanceled { get; } -> bool` — Whether it also runs for events an earlier handler canceled.
-- `Stats { get; } -> EventHandlerStats` — The time this handler has used.
-- `Type { get; } -> Type` — The event type the handler subscribed to; a handler of a base class also receives derived events.

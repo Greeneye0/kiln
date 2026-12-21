@@ -377,6 +377,16 @@ enum: Added, Removed, Faulted
 - `Kind { get; } -> UiValueKind` — The kind of value the provider replaces.
 - `Mod { get; } -> string` — The id of the mod that registered it ("kiln" for Kiln's own).
 
+## UiValueProviderInfo `upcoming` — One value provider of `Values` as Kiln.Ui holds it now (`Values.Providers`, `Values.ProvidersOf`): what it replaces, for which item, and whose it is, never the provider.
+- `DisplayName { get; init; } -> string` — Whose and what it replaces, for a player or an admin: "\<holder>: \<what>", the holder being the mod's name (its id...
+- `Handle { get; init; } -> ulong` — The registration's native handle, as `UiValueRegistration.Handle`: a mod tells its own registrations apart by it.
+- `Instance { get; init; } -> bool` — An `Values.InstanceItemBar`: told the exact item's server entity.
+- `Item { get; init; } -> ItemId` — The item it was registered for; `ItemId` 0 for every item (and for the held and HUD kinds, which take no item).
+- `Kind { get; init; } -> UiValueKind` — Which value it replaces: `UiValueKind.Detail` (`Values.ItemBar`, `Values.InstanceItemBar`, `Values.TooltipLines`)...
+- `Mine { get; init; } -> bool` — The mod whose code reads registered it (the same mod load).
+- `Mod { get; init; } -> string?` — The id of the loaded mod that registered it; null for Kiln's own.
+- `TooltipLines { get; init; } -> bool` — A `Values.TooltipLines` provider (lines for Kiln's "Item details" window) rather than a bar.
+
 ## UiValueProviderRefusedEvent `0.2.3` — A value provider refused (Ok false, or its label did not fit the text budget).
 - `UiValueProviderRefusedEvent(UiValueKind kind, string mod, ulong frame, string reason)`
 - `Frame { get; } -> ulong` — The game UI frame in which it refused.

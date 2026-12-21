@@ -1,5 +1,13 @@
 # Blocks (Kiln.Blocks): npc, part 2 of 2
 
+## NpcBodyBuildState `0.2.17` — Where an NPC block's body of its own stands (`NpcBodies.Status`).
+enum: PendingRestart, Ready, Failed, RemovalPendingRestart, Removed
+
+## NpcBrain — Your code in place of the game's AI, for each creature whose behaviour names it: `Behaviour = new BehaviourBlock { Brain = () => new MyBrain() }`.
+- `virtual Start(NpcControl npc) -> void` — Once, when it takes the creature over.
+- `virtual Stop(NpcControl npc) -> void` — Once, when the creature is gone or the mod unloads.
+- `abstract Tick(NpcControl npc) -> void` — Every step while the creature lives.
+
 ## NpcControl — One creature as a brain sees and drives it.
 - `Alive { get; } -> bool` — True while the creature exists and is not dead.
 - `Attack(string name) -> bool` — Starts one of its attacks by name: its sequence plays, and its hit lands where it lands.

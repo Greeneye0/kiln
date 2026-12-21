@@ -353,11 +353,17 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 Extension members (C# 14): call them on the receiver (`Act.X`, `Blocks.X`), not on `NpcBlocksApi`.
 - `Blocks.Action(string name, Action<NpcView> run) -> void` — A rule action for data files: `{ "custom": "name" }`.
 - `Blocks.AttackPicker(string name, Func<NpcView, string?> pick) -> void` — An attack picker for data files: `"pickAttack": "name"`.
+- `Blocks.AttackPickers { get; } -> IReadOnlyList<NamedCodeInfo>` `upcoming` — Every attack picker `NpcBlocksApi.AttackPicker` keeps now, by name (ordinal), every mod's and Kiln's.
 - `Blocks.Brain(string name, Func<NpcBrain> make) -> void` — A brain for blocks in data files to name: `"brain": "name"`.
+- `Blocks.Brains { get; } -> IReadOnlyList<NamedCodeInfo>` `upcoming` — Every brain `NpcBlocksApi.Brain` keeps now, by name (ordinal): every mod's and Kiln's, `NamedCodeInfo.Mine` marking...
 - `Blocks.Condition(string name, Func<NpcView, bool> check, double every = 1) -> void` — A rule condition for data files: `{ "custom": "name" }`.
 - `Act.Effect(EffectRef effect, NpcEffectOn on = NpcEffectOn.Target) -> RuleAction` — Runs an effect block: on the creature's combat target (it did it), or on itself.
+- `Blocks.FindAttackPicker(string name) -> NamedCodeInfo?` `upcoming` — The attack picker `NpcBlocksApi.AttackPicker` keeps for `name`: whose it is, never the code.
+- `Blocks.FindBrain(string name) -> NamedCodeInfo?` `upcoming` — The brain `NpcBlocksApi.Brain` keeps for `name`, as data files name it: whose it is (`NamedCodeInfo.Mod`...
+- `Blocks.FindTarget(string name) -> NamedCodeInfo?` `upcoming` — The target picker `NpcBlocksApi.Target` keeps for `name`: whose it is, never the code.
 - `Blocks.Spawn(string creature, WorldPosition at, float yawDegrees = 0, CreatureSpawnOptions? options = null) -> Task<EntityId>` — Spawns a creature block of this mod (or `"other-mod:name"`) with all its parts.
 - `Blocks.Target(string name, Func<NpcView, EntityId> pick) -> void` — A target picker for data files: `"pickTarget": "name"`.
+- `Blocks.Targets { get; } -> IReadOnlyList<NamedCodeInfo>` `upcoming` — Every target picker `NpcBlocksApi.Target` keeps now, by name (ordinal), every mod's and Kiln's.
 
 ## NpcBodies `0.2.17` — The build status of NPC blocks with a body of their own (`body.model`): whether this start's boot build made it, why not, or whether it waits for a restart.
 - `static Status(BlockHandle<NpcBlock> npc) -> NpcBodyBuildResult` — The status of the NPC block `npc`.
@@ -379,11 +385,3 @@ Extension members (C# 14): call them on the receiver (`Act.X`, `Blocks.X`), not 
 - `Reason { get; init; } -> string?` — Why the body is not ready (the boot build's refusal, `NoDefinition`, or a restart it waits for); null when Ok.
 - `State { get; init; } -> NpcBodyBuildState` — Where the body stands: ready, failed, waiting for a restart, or removed.
 - `Template { get; init; } -> Guid` — The clone the build used; empty when it has none.
-
-## NpcBodyBuildState `0.2.17` — Where an NPC block's body of its own stands (`NpcBodies.Status`).
-enum: PendingRestart, Ready, Failed, RemovalPendingRestart, Removed
-
-## NpcBrain — Your code in place of the game's AI, for each creature whose behaviour names it: `Behaviour = new BehaviourBlock { Brain = () => new MyBrain() }`.
-- `virtual Start(NpcControl npc) -> void` — Once, when it takes the creature over.
-- `virtual Stop(NpcControl npc) -> void` — Once, when the creature is gone or the mod unloads.
-- `abstract Tick(NpcControl npc) -> void` — Every step while the creature lives.

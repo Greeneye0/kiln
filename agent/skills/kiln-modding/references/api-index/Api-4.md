@@ -230,6 +230,12 @@ enum: Pending, Loaded, Disabled, Failed, Skipped, Unloaded
 - `Steps { get; init; } -> long` — The steps the mod's Pre handlers have run in since it was loaded.
 - `TotalMs { get; init; } -> double` — The time spent in its handlers, Pre and Post together, in milliseconds.
 
+## NamedCodeInfo `upcoming` — One piece of code registered by name (a creature brain, a target or attack picker, a rule condition or action, a sense filter, a map action or a map offer provider)...
+- `DisplayName { get; init; } -> string` — Whose and which, for a player or an admin: "\<holder>: \<name>", the holder being the mod's name (its id when the...
+- `Mine { get; init; } -> bool` — The mod whose code reads registered it (the same mod load; a mod loaded again starts without the old load's entries).
+- `Mod { get; init; } -> string?` — The id of the loaded mod it is filed under; null when no mod's code registered it (Kiln itself).
+- `Name { get; init; } -> string` — The name as Kiln keeps it, and as data files, rules and calls name it: the name given (a sense filter a mod...
+
 ## OverrideInfo — One claim in force (`Overrides.Active`).
 - `OverrideInfo(string Mod, string Target, string Detail)`
 - `Detail { get; init; } -> string` — For a resource field: its path and value.
