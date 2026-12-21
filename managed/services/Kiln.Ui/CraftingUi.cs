@@ -177,10 +177,10 @@ public static unsafe partial class Ui
 
         /// <summary>A new tab in the crafting menu of <paramref name="workshop"/> (keen::WorkshopId; 0 = the player's own
         /// crafting), with one subcategory holding <paramref name="recipes"/> (recipe ids; the player sees the ones
-        /// unlocked for them). Its icon is the one of the game's tab <paramref name="iconFromTab"/> (-1 = the game's last). The
-        /// game sizes its menu by the largest tab count in its data, so a workshop already at that count gets no new tab (null,
-        /// and a warning in kiln.log naming your mod).
-        /// Shown when the menu next rebuilds its lists (open it again). Owned by the calling mod.</summary>
+        /// unlocked for them). Its icon is the one of the game's tab <paramref name="iconFromTab"/> (-1, or an index past the
+        /// game's tabs: the game's last). The game sizes its menu by the largest tab count in its data, so a workshop already at
+        /// that count gets no new tab (null, and a warning in kiln.log naming your mod). Shown when the menu next rebuilds its
+        /// lists (open it again). Owned by the calling mod.</summary>
         /// <remarks>The tab's own list has no heading: the game heads it "Unassorted", as the first list of its own tabs. For a
         /// tab of headings, give it no recipes of its own and add each list with <see cref="AddSubcategoryTo"/>: a mod's tab
         /// with no recipes of its own and at least one subcategory shows only its subcategories (since 0.2.0-dev.33.23).
@@ -193,13 +193,14 @@ public static unsafe partial class Ui
         /// <remarks>
         /// <para><paramref name="tab"/> is the tab's index in the menu as it shows (<see cref="CraftingMenuTab.Index"/> of
         /// <see cref="Tabs"/>): the game's tabs, then the tabs mods added, in the order they were added. -1 = the last tab now: the
-        /// workshop's last mod tab when it has one (the subcategory then stays in that tab, and goes with it), else the game's
-        /// last tab. For a tab your mod added, <see cref="AddSubcategoryTo"/> is surer: an index moves when another mod's tab
-        /// comes or goes.</para>
-        /// <para>A tab that is not there, or a tab with the most lists the game's menu holds, is refused: null, and one warning in
-        /// kiln.log naming your mod and the tab. Since 0.2.0-dev.33.23; before, an index past the game's tabs (and -1 after a
-        /// mod's tab) went into the game's last tab without a word. An index taken before the game's UI is up and missing when
-        /// the menu rebuilds is said in kiln.log then, once, and the subcategory is not shown.</para>
+        /// workshop's last mod tab when it has one (the subcategory then stays in that tab, and goes with it: when that is another
+        /// mod's tab, kiln.log says so under your mod's name), else the game's last tab. For a tab your mod added,
+        /// <see cref="AddSubcategoryTo"/> is surer: an index into mods' tabs moves when another mod's tab comes or goes.</para>
+        /// <para>A tab that is not there (an index past the tabs, or a negative one other than -1), or a tab with the most lists the
+        /// game's menu holds, is refused: null, and one warning in kiln.log naming your mod and the tab. Since 0.2.0-dev.33.23;
+        /// before, an index past the game's tabs (and -1 after a mod's tab) went into the game's last tab without a word. An index
+        /// taken before the game's UI is up and missing when the menu rebuilds is said in kiln.log then, once, and the subcategory
+        /// is not shown.</para>
         /// </remarks>
         public static CraftingMenuAddition? AddSubcategory(uint workshop, int tab, UiText label, IEnumerable<uint> recipes) =>
             Add(false, workshop, tab, label, recipes, null);
@@ -210,7 +211,8 @@ public static unsafe partial class Ui
         /// mod and the tab, when <paramref name="tab"/> is a subcategory or disposed, when the tab already has the most lists the
         /// game's menu holds, and on a Kiln whose crafting menu extension predates it. Shown when the menu next rebuilds its lists
         /// (open it again). Owned by the calling mod. Since 0.2.0-dev.33.23 (mod API 0.2.71).</summary>
-        /// <param name="tab">What <see cref="AddTab"/> returned (yours or another mod's).</param>
+        /// <param name="tab">What <see cref="AddTab"/> returned (yours or another mod's: when another mod's tab goes, your
+        /// subcategory goes with it and kiln.log says so under your mod's name).</param>
         /// <param name="label">The heading.</param>
         /// <param name="recipes">The recipe ids it lists (the player sees the ones unlocked for them).</param>
         /// <example><code>
@@ -302,6 +304,7 @@ public static unsafe partial class Ui
                         : $"that menu has no tab {index} (Ui.Crafting.Tabs({where}) lists them; -1 = the last)")
                     : rc == UiNative.Unavailable
                         ? (tab ? "that menu already has the most tabs the game's menu holds" : "that tab already has the most lists the game's menu holds")
+                          + " (or the crafting menu extension is off on this game build)"
                         : $"rc {rc}");
                 return null;
             }

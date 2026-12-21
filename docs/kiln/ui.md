@@ -511,11 +511,12 @@ var now = Ui.Crafting.Current;   // CraftingScreen?: AtStation, Workshop (keen::
   recipes go to a matching subcategory otherwise).
 - **Which tab** (since 0.2.0-dev.33.23). `AddSubcategory`'s `tab` is the tab's index in the menu as it shows: the game's
   tabs, then the tabs mods added, in the order they were added. `-1` is the last tab when you call: the workshop's last
-  mod tab when it has one (the subcategory then stays in that tab and goes with it), else the game's last tab.
-  `AddSubcategoryTo(tab, label, recipes)` puts a subcategory into a tab a mod added with `AddTab`, by what `AddTab`
-  returned, wherever that tab sits; disposing the tab takes it along. Use it for your own tab: an index moves when another
-  mod's tab comes or goes. Before 33.23 an index past the game's tabs (and `-1` after a mod's tab) went into the game's
-  last tab without a word, and a mod's tab had exactly one list.
+  mod tab when it has one (the subcategory then stays in that tab and goes with it), else the game's last tab. Any other
+  negative index is refused. `AddSubcategoryTo(tab, label, recipes)` puts a subcategory into a tab a mod added with
+  `AddTab`, by what `AddTab` returned, wherever that tab sits; disposing the tab takes it along. Use it for your own tab:
+  an index into mods' tabs moves when another mod's tab comes or goes. When a subcategory of yours goes with another
+  mod's tab, kiln.log says so under your mod's name. Before 33.23 an index past the game's tabs (and `-1` after a mod's
+  tab) went into the game's last tab without a word, and a mod's tab had exactly one list.
 - **Headings in a mod's tab.** The game heads every list "Tab — Subcategory". A tab's own list (the `recipes` given to
   `AddTab`) has no label, so the game heads it "Unassorted", as the first list of its own tabs. A mod's tab gets one list
   per subcategory added to it; with no recipes of its own and at least one subcategory it shows only its subcategories, so
