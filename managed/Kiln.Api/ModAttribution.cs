@@ -42,6 +42,19 @@ internal static class ModAttribution
     {
         private readonly WeakReference<ModContext>? _mod = mod is null ? null : new(mod);
         internal ModContext? Mod => _mod is not null && _mod.TryGetTarget(out var m) ? m : null;
+
+        /// <summary>The mod's id, for the late-call log line after its context was collected ("" for Kiln's tokens).</summary>
+        internal string Id { get; } = mod?.Info.Id ?? "";
+
+        // Set when the mod retires or its OnBoot ends (MarkGone): the weak handle cannot answer once the context is collected,
+        // and a worker the mod started can outlive that.
+        private volatile bool _gone = mod is { Gone: true };
+
+        /// <summary>The mod this flow descends from is <see cref="ModContext.Gone"/> (also after its context was collected).
+        /// False for Kiln's own tokens.</summary>
+        internal bool Gone => _gone || Mod is { Gone: true };
+
+        internal void MarkGone() => _gone = true;
     }
 
     private static readonly ConditionalWeakTable<ModContext, FlowToken> Tokens = new();
@@ -191,9 +204,73 @@ internal static class ModAttribution
         }
     }
 
-    /// <summary>The mod this logical thread descends from, or null (none, or its context is gone). It may be unloading or
-    /// unloaded: the API then refuses as it does for any call of an unloading mod.</summary>
+    /// <summary>The mod this logical thread descends from, or null (none, or its context was collected). It may be unloading
+    /// or gone: a service checks the call with <see cref="ModContext.LateCall"/> before it acts.</summary>
     internal static ModContext? FlowedMod => Flowed.Value?.Mod;
+
+    /// <summary>This logical thread descends from a mod that is <see cref="ModContext.Gone"/> (retired, or a boot author whose
+    /// OnBoot ended), also when that mod's context was collected since: the work runs on a thread, a timer, a <c>Task.Run</c>
+    /// or a continuation the mod started and that outlived it. False with no flow, Kiln's own (<see cref="Enter"/> with null),
+    /// or a live mod's. One <see cref="AsyncLocal{T}"/> read. A long-lived thread or timer of Kiln's own must therefore start
+    /// without a mod's flow (<see cref="WithoutModFlow{T}"/>), or once that mod is gone its own calls would read as late.</summary>
+    internal static bool FlowGone => Flowed.Value is { } token && token.Gone;
+
+    /// <summary>Marks the flow token of <paramref name="mod"/> gone (Retire and EndBoot call it, after the mod's flag flipped),
+    /// so <see cref="FlowGone"/> stays true for its workers after its context is collected.</summary>
+    internal static void MarkGone(ModContext mod)
+    {
+        if (Tokens.TryGetValue(mod, out var token)) token.MarkGone();
+    }
+
+    /// <summary>Starts Kiln's own long-lived work (a thread, a timer, a pump task) with no mod's flow: <paramref name="start"/>
+    /// runs with the flow switched to none (as <see cref="Enter"/> with null) and the flow is put back after it. What it starts
+    /// captures the execution context then, so the work never names the mod whose entry it happened to start in: neither as
+    /// <see cref="FlowedMod"/> (which <see cref="Calling"/> attributes a Kiln frame's call to) nor, after that mod unloads, as
+    /// a late call (<see cref="FlowGone"/>). Every other async-local value still flows. Use it at a start site that can run
+    /// inside a mod's entry (a lazy first use, a static constructor, a service call from a mod); boot-time starts need none.
+    /// One-shot work done for the calling mod (a <c>Task.Run</c> whose result the call returns) keeps the mod's flow.</summary>
+    internal static T WithoutModFlow<T>(Func<T> start)
+    {
+        var previous = EnterToken(null);
+        try
+        {
+            return start();
+        }
+        finally
+        {
+            Restore(previous);
+        }
+    }
+
+    /// <summary><see cref="WithoutModFlow{T}"/> for a start that returns nothing (<c>thread.Start()</c>).</summary>
+    internal static void WithoutModFlow(Action start)
+    {
+        var previous = EnterToken(null);
+        try
+        {
+            start();
+        }
+        finally
+        {
+            Restore(previous);
+        }
+    }
+
+    /// <summary><see cref="WithoutModFlow{T}"/> as a scope, for a start method whose whole body starts Kiln's own work:
+    /// <c>using var noModFlow = ModAttribution.WithoutModFlow();</c> clears the flow until the method returns (its body
+    /// stays in place, for the tests that read a start method's IL).</summary>
+    internal static NoModFlowScope WithoutModFlow() => new(EnterToken(null));
+
+    /// <summary>The scope <see cref="WithoutModFlow()"/> returns: disposing it puts the flow back. Dispose once, on the thread
+    /// that made it.</summary>
+    internal readonly struct NoModFlowScope : IDisposable
+    {
+        private readonly FlowToken? _previous;
+
+        internal NoModFlowScope(FlowToken? previous) => _previous = previous;
+
+        public void Dispose() => Restore(_previous);
+    }
 
     /// <summary>The mod a call into an any-thread API belongs to when <see cref="ModContext.CurrentMod"/> is null (and the
     /// API's own argument, a delegate, did not name one): the mod of the calling code, then (only when that frame is a
@@ -216,7 +293,8 @@ internal static class ModAttribution
             if (FlowedMod is { } flowed) return flowed;
             if (kind == AssemblyKind.Kiln) return null;  // Kiln's own call (rumble for a game event, say): nothing to attribute, no failure
         }
-        LogOnce(api);
+        // a gone mod's worker whose context was collected since: no "could not tell" line; the service's LateCall says it
+        if (!FlowGone) LogOnce(api);
         return null;
     }
 
@@ -313,6 +391,38 @@ internal static class ModAttribution
         }
     }
 
+    // Per mod instance (its flow token: one per context, kept after the context is collected while a worker holds it) the
+    // APIs whose late call was logged.
+    private static readonly ConditionalWeakTable<FlowToken, ConcurrentDictionary<string, byte>> LoggedLate = new();
+
+    /// <summary>The line of <see cref="ModContext.LateCall"/>, once per mod instance and
+    /// <paramref name="api"/>: Kiln's own (owner 0, since the mod's owner is revoked by then), naming the mod, so its author
+    /// can find the thread, timer or await that outlived the unload. Never throws.</summary>
+    /// <param name="api">The member as the log says it.</param>
+    /// <param name="caller">The late caller; null: the gone mod of this logical thread's flow.</param>
+    internal static void LogLate(string api, ModContext? caller)
+    {
+        try
+        {
+            var token = caller is not null ? TokenOf(caller) : Flowed.Value;
+            if (token is null) return;
+            if (!LoggedLate.GetValue(token, static _ => new ConcurrentDictionary<string, byte>(StringComparer.Ordinal)).TryAdd(api, 0)) return;
+            var how = (caller ?? token.Mod) is { BootEnded: true } ? "after its OnBoot returned" : "after the mod unloaded";
+            var id = caller?.Info.Id ?? token.Id;
+            Backend.Current.Log(0, LogLevel.Warn,
+                $"{id}: {api} was called {how}, so it did nothing. Code of the mod outlived it (a thread, a timer, a Task.Run " +
+                "or an await); stop it in OnUnload (docs/kiln/modding/lifecycle.md). Logged once per API.");
+        }
+        catch
+        {
+            // a log line must not fail the call
+        }
+    }
+
     /// <summary>Forgets what was logged, so a test sees the line again.</summary>
-    internal static void ForgetLogged() => Logged.Clear();
+    internal static void ForgetLogged()
+    {
+        Logged.Clear();
+        LoggedLate.Clear();
+    }
 }

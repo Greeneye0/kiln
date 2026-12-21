@@ -202,6 +202,46 @@ public sealed class ModContext
     private volatile bool _alive = true;
     internal bool Alive => _alive;
 
+    /// <summary>The instance is no mod's runtime any more: it retired (<see cref="Retire"/> began, so <see cref="Alive"/> is
+    /// false) or it is a boot author's context whose OnBoot returned (<see cref="BootEnded"/>). Code of such an instance that
+    /// still runs (a thread, a timer or an await that outlived it) makes late calls: a service answers them with its "did
+    /// nothing" value (see <see cref="LateCall"/>), never with a change that nobody would undo. Never true
+    /// during <see cref="Mod.OnUnload"/>, which runs while the mod is still alive. Any thread; one volatile read each.</summary>
+    internal bool Gone => !_alive || _bootEnded;
+
+    /// <summary>A call of <paramref name="caller"/> comes after it was gone: the caller is <see cref="Gone"/>, or it is null (no
+    /// mod's callback runs on this thread: a thread, a timer, a <c>Task.Run</c> or a continuation) and the logical thread
+    /// descends from a mod that is gone (<see cref="ModAttribution.FlowGone"/>). False for Kiln's own null caller (no flow, or
+    /// a live mod's flow), so nothing changes for live mods. Pure: it logs nothing (<see cref="LateCall"/>
+    /// does). Any thread.</summary>
+    /// <param name="caller">The calling mod as the service resolved it: <see cref="CurrentMod"/>, or
+    /// <see cref="ModAttribution.Calling"/>'s answer for an any-thread API.</param>
+    internal static bool IsLateCall(ModContext? caller) => caller is null ? ModAttribution.FlowGone : caller.Gone;
+
+    /// <summary>The one check a service makes before it acts for its caller: true when the call is late
+    /// (<see cref="IsLateCall"/>), and then it logs once per mod instance and <paramref name="api"/> that the call did nothing,
+    /// as Kiln's own line naming the mod (its owner is revoked by then). The service then returns its "did nothing" value
+    /// (void, false, null, an inert handle) without a throw: a late caller is a thread, a timer or a pool continuation, where an
+    /// exception faults a task nobody observes or ends the process. Any thread.</summary>
+    /// <param name="api">The member as the log says it: <c>Hud.Show</c>.</param>
+    /// <param name="caller">The calling mod as the service resolved it (null: none on this thread).</param>
+    internal static bool LateCall(string api, ModContext? caller)
+    {
+        if (!IsLateCall(caller)) return false;
+        ModAttribution.LogLate(api, caller);
+        return true;
+    }
+
+    /// <summary><see cref="LateCall"/> for the mod whose callback runs on this thread
+    /// (<see cref="CurrentMod"/>): false (log once, do nothing) for a late call, else true with <paramref name="caller"/> that
+    /// mod (null for Kiln's own call). The replacement for a raw <c>ModContext.CurrentMod</c> read in a service's caller
+    /// helper.</summary>
+    internal static bool TryCaller(string api, out ModContext? caller)
+    {
+        caller = CurrentMod;
+        return !LateCall(api, caller);
+    }
+
     // A snapshot's exact metadata object identifies its loaded instance. Weak values avoid retaining a retired
     // context, and reference keys keep equal mod ids (or client/server instances) from sharing a lifetime.
     private static readonly object LiveGate = new();
@@ -238,13 +278,17 @@ public sealed class ModContext
     /// <summary>A boot author's context whose OnBoot has returned (Kiln.Host's RunBootAuthor). Its instance is gone and its native
     /// owner is revoked, but a callback it left with the framework can still run its code. That code is not the mod's runtime:
     /// nothing unregisters what it registers (a boot author's context is never retired).</summary>
-    internal bool BootEnded { get; private set; }
+    internal bool BootEnded => _bootEnded;
+    private volatile bool _bootEnded;
 
     /// <summary>OnBoot returned or threw. The lines its leftover code still logs read as Kiln.Host's own lines about a boot
-    /// mod ("boot: id: ..."), not as a revoked owner's.</summary>
+    /// mod ("boot: id: ..."), not as a revoked owner's. From now on the context is <see cref="Gone"/>, and so is the flow of
+    /// the work its OnBoot started.</summary>
     internal void EndBoot()
     {
-        BootEnded = true;
+        _bootEnded = true;
+        Interlocked.MemoryBarrier();  // as Retire: a TryRegister that added before this point is seen as gone after it
+        ModAttribution.MarkGone(this);
         Log.OwnerGone($"boot: {Info.Id}: ");
     }
 
@@ -373,8 +417,100 @@ public sealed class ModContext
     }
 
     /// <summary>Runs when the mod unloads, after OnUnload: services drop per-mod state (pending requests,
-    /// callbacks) here so the mod's load context can be collected.</summary>
+    /// callbacks) here so the mod's load context can be collected. A handler added while the handlers run (one service's
+    /// cleanup that subscribes another) runs too, in the same <see cref="Retire"/>. One added after Retire finished is stored
+    /// and never runs: a service that may subscribe for a mod that is already gone (a late call) uses
+    /// <see cref="TryOnRetiring"/> or <see cref="TryRegister(Action, Action, Action)"/> instead, which refuse then.</summary>
     internal event Action? Retiring;
+
+    // TryOnRetiring's check-and-subscribe and each round of Retire's cleanup loop take it. Retire marks the mod gone before
+    // its first round, so a subscription either lands before a round (and that round runs it) or comes after the last one
+    // and sees the mod gone (and is refused): never stored and missed.
+    private readonly object _retireLock = new();
+
+    // A cleanup that subscribes a cleanup that subscribes ... must not hang the unload on the tick. Far above any real chain
+    // (a service's cleanup reaching another service's tracker is one or two rounds deep).
+    private const int MaxRetireRounds = 1000;
+
+    /// <summary>Subscribes <paramref name="cleanup"/> to run once when this mod retires, unless it is already
+    /// <see cref="Gone"/>: then it stores nothing and answers false, and the caller backs out of what it was about to register
+    /// for the mod (the decision for 1.0: a late subscription never runs later, since running it later would remove state that
+    /// a newer load of the same mod id holds). True means <paramref name="cleanup"/> runs in <see cref="Retire"/>, exactly once
+    /// (unless removed with <c>Retiring -=</c>). Race-free against Retire on another thread: see <see cref="TryRegister(Action, Action, Action)"/> for
+    /// the ordering. Any thread.</summary>
+    internal bool TryOnRetiring(Action cleanup)
+    {
+        ArgumentNullException.ThrowIfNull(cleanup);
+        lock (_retireLock)
+        {
+            if (Gone) return false;
+            Retiring += cleanup;
+            return true;
+        }
+    }
+
+    /// <summary>Registers something for this mod so that its unload cannot miss it, the check, add, check-again-and-undo idiom
+    /// of <c>Events.Watch</c> and <c>Overrides.Hook</c> in one place: when the mod is <see cref="Gone"/> it runs nothing and
+    /// answers false; else it subscribes <paramref name="cleanup"/> (when given) with <see cref="TryOnRetiring"/>, runs
+    /// <paramref name="add"/>, and checks again: a mod that went gone meanwhile has <paramref name="undo"/> run (and the
+    /// subscription removed) and the answer is false. True: the registration stands, and the mod's retirement will see it.
+    /// Any thread.</summary>
+    /// <remarks>
+    /// <para>The ordering that makes it race-free. <see cref="Retire"/> (1) sets <see cref="Alive"/> false and issues a full
+    /// fence, then (2) runs the <see cref="Retiring"/> handlers in rounds until a round finds none, each round taking them
+    /// under the lock <see cref="TryOnRetiring"/> checks and subscribes under. Here: (a) gone? refuse; (b) <see cref="TryOnRetiring"/>; (c)
+    /// <paramref name="add"/>; (d) a full fence; (e) gone? undo. Then either (e) sees (1), and the caller undoes, or (1) comes
+    /// after (d), so every handler Retire runs in (2) runs after (c) and sees the entry; with the fences on both sides the
+    /// two cannot both miss each other (a store-then-load pair on each side). (b) succeeding means the handler runs in (2);
+    /// failing means (1) already happened.</para>
+    /// <para>So <paramref name="add"/>, <paramref name="undo"/> and the mod's cleanup must agree on shared state (the service's
+    /// lock, or a concurrent collection), as any state they share already must, and <paramref name="undo"/> and the cleanup
+    /// must be idempotent with each other: when the unload races the add, both may run. A cleanup the service subscribed
+    /// earlier (a per-mod tracker's) counts as <paramref name="cleanup"/>: pass null for it here.</para>
+    /// <para>The gate is <see cref="Gone"/>, never <see cref="Unloading"/>: a registration from <see cref="Mod.OnUnload"/>
+    /// still stands (and is removed by the cleanup right after).</para>
+    /// </remarks>
+    internal bool TryRegister(Action add, Action undo, Action? cleanup = null)
+    {
+        ArgumentNullException.ThrowIfNull(add);
+        ArgumentNullException.ThrowIfNull(undo);
+        return TryRegister(() => { add(); return true; }, _ => undo(), cleanup, out _);
+    }
+
+    /// <summary><see cref="TryRegister(Action, Action, Action)"/> for a registration that makes something (a handle, an
+    /// entry): <paramref name="added"/> is what <paramref name="add"/> returned when the answer is true, else default (and
+    /// <paramref name="undo"/> got it when the mod went gone while it was added).</summary>
+    internal bool TryRegister<T>(Func<T> add, Action<T> undo, Action? cleanup, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out T added)
+    {
+        ArgumentNullException.ThrowIfNull(add);
+        ArgumentNullException.ThrowIfNull(undo);
+        added = default;
+        if (Gone) return false;
+        if (cleanup is not null && !TryOnRetiring(cleanup)) return false;
+        T made;
+        try
+        {
+            made = add();
+        }
+        catch
+        {
+            if (cleanup is not null) Retiring -= cleanup;
+            throw;
+        }
+        Interlocked.MemoryBarrier();  // (d): the add is visible before the second look at the flag Retire set
+        if (!Gone)
+        {
+            added = made;
+            return true;
+        }
+        if (cleanup is not null) Retiring -= cleanup;  // no effect when Retire already took it: it runs as well
+        undo(made);
+        return false;
+    }
+
+    /// <summary>How many handlers <see cref="Retiring"/> holds now (0 once the mod retired, unless something was added after
+    /// Retire finished: what a late call must never do). For tests and diagnostics.</summary>
+    internal int RetiringHandlers => Volatile.Read(ref Retiring)?.GetInvocationList().Length ?? 0;
 
     internal readonly Queue<Action> Pending = new();
     internal readonly object PendingLock = new();
@@ -388,10 +524,26 @@ public sealed class ModContext
             _alive = false;
             if (LiveByInfo.TryGetValue(Info, out var weak) && weak.TryGetTarget(out var current) && ReferenceEquals(current, this)) LiveByInfo.Remove(Info);
         }
-        if (Retiring is { } retiring)
+        // (1) of TryRegister's ordering: whoever adds after this fence sees the mod gone, and whoever added before it is seen
+        // by the cleanups below.
+        Interlocked.MemoryBarrier();
+        ModAttribution.MarkGone(this);
+        // (2): every handler, also those subscribed while the handlers run (one service's cleanup reaching another's tracker),
+        // until a round finds none. Each round takes them under _retireLock; TryOnRetiring refuses from here on (gone).
+        for (var round = 0; ; round++)
+        {
+            Action? retiring;
+            lock (_retireLock) retiring = Interlocked.Exchange(ref Retiring, null);
+            if (retiring is null) break;
+            if (round == MaxRetireRounds)
+            {
+                Backend.Current.Log(0, LogLevel.Error,
+                    $"{Info.Id}: its unload's cleanups kept subscribing new cleanups for {MaxRetireRounds} rounds; the rest are dropped.");
+                break;
+            }
             foreach (Action cleanup in retiring.GetInvocationList())
                 try { cleanup(); } catch { /* one service's cleanup must not stop the others or the unload */ }
-        Retiring = null;
+        }
         // Retirement finishes polling. A completed step can capture a participant, its assembly
         // and the entire collectible load context even when only a stale ModContext is retained.
         _unloadSteps = [];
