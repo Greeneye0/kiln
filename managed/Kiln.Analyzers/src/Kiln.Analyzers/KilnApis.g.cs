@@ -390,14 +390,14 @@ internal static partial class KilnApis
         "M:Kiln.CreatureAttachments.TryList(Kiln.EntityRef,System.Collections.Generic.IReadOnlyList{Kiln.CreatureAttachment}@,System.String@)", // CreatureAttachments.TryList(EntityRef, out IReadOnlyList<CreatureAttachment>, out string): via CreatureAttachments.Read(EntityRef, string, bool)
         "M:Kiln.CreatureAttackSpeed.Clear(Kiln.EntityRef)", // CreatureAttackSpeed.Clear(EntityRef): via CreatureAttackSpeedState.Clear(EntityRef)
         "M:Kiln.CreatureAttackSpeed.Set(Kiln.EntityRef,System.Double)", // CreatureAttackSpeed.Set(EntityRef, double): via CreatureAttackSpeedState.Set(EntityRef, double)
-        "M:Kiln.CreatureCommands.Attack(Kiln.EntityId,System.Single)", // CreatureCommands.Attack(EntityId, float): via CreatureCommands.Send(uint, EntityId, float, uint)
-        "M:Kiln.CreatureCommands.ControlTarget(Kiln.EntityId)", // CreatureCommands.ControlTarget(EntityId): via CreatureCommands.Send(uint, EntityId, float, uint)
+        "M:Kiln.CreatureCommands.Attack(Kiln.EntityId,System.Single)", // CreatureCommands.Attack(EntityId, float): via CreatureCommands.Send(uint, EntityId, float, uint, string)
+        "M:Kiln.CreatureCommands.ControlTarget(Kiln.EntityId)", // CreatureCommands.ControlTarget(EntityId): via CreatureCommands.Send(uint, EntityId, float, uint, string)
         "M:Kiln.CreatureCommands.Guard(Kiln.EntityId)", // CreatureCommands.Guard(EntityId): via CreatureCommands.Guard(EntityId, GuardOptions)
-        "M:Kiln.CreatureCommands.Guard(Kiln.EntityId,Kiln.GuardOptions)", // CreatureCommands.Guard(EntityId, GuardOptions): via CreatureCommands.Send(uint, EntityId, float, uint)
-        "M:Kiln.CreatureCommands.Heal(System.Single)", // CreatureCommands.Heal(float): via CreatureCommands.Send(uint, EntityId, float, uint)
+        "M:Kiln.CreatureCommands.Guard(Kiln.EntityId,Kiln.GuardOptions)", // CreatureCommands.Guard(EntityId, GuardOptions): via CreatureCommands.Send(uint, EntityId, float, uint, string)
+        "M:Kiln.CreatureCommands.Heal(System.Single)", // CreatureCommands.Heal(float): via CreatureCommands.Send(uint, EntityId, float, uint, string)
         "M:Kiln.CreatureCommands.MoveTo(Kiln.WorldPosition)", // CreatureCommands.MoveTo(WorldPosition): via CreatureRef.Home.set
         "M:Kiln.CreatureCommands.Stay", // CreatureCommands.Stay(): via CreatureRef.Inspect()
-        "M:Kiln.CreatureCommands.StopGuarding(Kiln.EntityId)", // CreatureCommands.StopGuarding(EntityId): via CreatureCommands.Send(uint, EntityId, float, uint)
+        "M:Kiln.CreatureCommands.StopGuarding(Kiln.EntityId)", // CreatureCommands.StopGuarding(EntityId): via CreatureCommands.Send(uint, EntityId, float, uint, string)
         "M:Kiln.CreatureControl.Acquire(Kiln.EntityRef,Kiln.ControlRole,Kiln.ControlRequestId)", // CreatureControl.Acquire(EntityRef, ControlRole, ControlRequestId): via CreatureControl.Table(string)
         "M:Kiln.CreatureControl.DriveFlight(Kiln.ControlLeaseSnapshot,System.Numerics.Vector3,System.Numerics.Vector3)", // CreatureControl.DriveFlight(ControlLeaseSnapshot, Vector3, Vector3): Services.RequireTickThread
         "M:Kiln.CreatureControl.DriveGround(Kiln.ControlLeaseSnapshot,Kiln.GroundDriveCommand)", // CreatureControl.DriveGround(ControlLeaseSnapshot, GroundDriveCommand): Services.RequireTickThread
