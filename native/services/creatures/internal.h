@@ -319,6 +319,8 @@ KilnResult KILN_CALL rules_phase_set_api(KilnEntity e, uint32_t phase);
 KilnResult KILN_CALL rules_phase_get_api(KilnEntity e, uint32_t* out);
 KilnResult KILN_CALL rules_status_api(KilnRulesStatus* out);
 KilnResult KILN_CALL rules_job_handler_api(KilnOwner owner, uint32_t id, KilnRuleJobFn fn, void* user);
+KilnResult KILN_CALL rules_job_handler_get_api(uint32_t id, KilnRuleJobHandlerInfo* out);  // since 1.0, any thread
+KilnResult KILN_CALL rules_job_handlers_api(KilnRuleJobHandlerInfo* out, uint32_t capacity, uint32_t* count);  // since 1.0
 KilnResult KILN_CALL attack_override_api(KilnOwner owner, KilnEntity e, const KilnAttackOverride* o);
 KilnResult KILN_CALL attack_pick_arsenal_api(KilnOwner owner, const KilnGuid* arsenal, uint32_t enabled);
 KilnResult KILN_CALL ai_switch_api(KilnOwner owner, KilnEntity e, uint32_t enabled);

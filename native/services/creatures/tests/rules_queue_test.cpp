@@ -588,6 +588,76 @@ int test_no_table_is_full() {
     check(rules_status_api(&status) == KILN_OK && status.handlers == live_handlers() && status.handlers > kMore, "the status counts them all");
     for (const KilnOwner o : {80u, 91u, 200u, 202u}) rules_close_owner(o);
     check(!live_handlers(), "and none after their owners went");
+
+    // ---- the job handlers read back (since 1.0: rules_job_handler_get, rules_job_handlers): whose an id is ----
+    uint32_t n = 77;
+    check(rules_job_handlers_api(nullptr, 0, &n) == KILN_OK && n == 0, "read: no handler after their owners went");
+    const size_t named_before = g_handler_index.size();
+    KilnRuleJobHandlerInfo one{};
+    one.size = sizeof one;
+    check(rules_job_handler_get_api(12'345, &one) == KILN_ERR_NOT_FOUND && g_handler_index.size() == named_before,
+          "read: an id never named is not there, and reading it names nothing");
+    check(rules_job_handler_api(300, 42, fn, user_of(42)) == KILN_OK && rules_job_handler_api(300, 7, fn, user_of(7)) == KILN_OK &&
+              rules_job_handler_api(301, 1'000'000, fn, nullptr) == KILN_OK,
+          "read: owners 300 and 301 register");
+    rules_job_index(99);  // a rule names 99 without a handler
+    check(rules_job_handlers_api(nullptr, 0, &n) == KILN_OK && n == 3, "read: three handlers; a named id without one is none");
+    check(rules_job_handler_get_api(99, &one) == KILN_ERR_NOT_FOUND, "read: a rule's id without a handler is not found");
+    one = {};
+    one.size = sizeof one;
+    check(rules_job_handler_get_api(42, &one) == KILN_OK && one.id == 42 && one.owner == 300 && one.size == sizeof one,
+          "read: an id reads its owner");
+    struct Wide {  // a newer caller's longer record: the size it set stays, and so does its tail
+        KilnRuleJobHandlerInfo info;
+        uint64_t tail;
+    } wide[3];
+    for (auto& w : wide) w.info.size = 0xDEAD, w.tail = 0xFEEDu;
+    wide[0].info.size = sizeof(Wide);
+    check(rules_job_handlers_api(&wide[0].info, 2, &n) == KILN_OK && n == 3, "read: a short list counts every handler");
+    check(wide[0].info.id == 7 && wide[0].info.owner == 300 && wide[1].info.id == 42 && wide[1].info.owner == 300,
+          "read: by id, at the caller's stride");
+    check(wide[0].info.size == sizeof(Wide) && wide[1].info.size == sizeof(Wide) && wide[0].tail == 0xFEEDu &&
+              wide[1].tail == 0xFEEDu && wide[2].info.size == 0xDEAD,
+          "read: each row's size is the stride, the tails stay, nothing past capacity is written");
+    KilnRuleJobHandlerInfo all[4]{};
+    all[0].size = sizeof all[0];
+    check(rules_job_handlers_api(all, 4, &n) == KILN_OK && n == 3 && all[2].id == 1'000'000 && all[2].owner == 301 && all[3].id == 0,
+          "read: every handler, the last one past them untouched");
+    KilnRuleJobHandlerInfo short_rec{};
+    short_rec.size = sizeof short_rec - 1;
+    check(rules_job_handler_get_api(0, &one) == KILN_ERR_INVALID_ARGUMENT && rules_job_handler_get_api(42, nullptr) == KILN_ERR_INVALID_ARGUMENT &&
+              rules_job_handler_get_api(42, &short_rec) == KILN_ERR_INVALID_ARGUMENT && short_rec.id == 0,
+          "read: get refuses id 0, no record and a short one, and writes nothing then");
+    check(rules_job_handlers_api(all, 1, nullptr) == KILN_ERR_INVALID_ARGUMENT && rules_job_handlers_api(nullptr, 1, &n) == KILN_ERR_INVALID_ARGUMENT &&
+              rules_job_handlers_api(&short_rec, 1, &n) == KILN_ERR_INVALID_ARGUMENT && rules_job_handlers_api(&short_rec, 0, &n) == KILN_OK && n == 3,
+          "read: the list refuses no count, and a capacity without a whole record; capacity 0 only counts");
+    check(rules_job_handler_api(300, 7, nullptr, nullptr) == KILN_OK && rules_job_handler_get_api(7, &one) == KILN_ERR_NOT_FOUND,
+          "read: a handler NULL removed is gone");
+    kiln::retire::mark(301);  // the revoke began; rules_close_owner has not run yet
+    check(rules_job_handler_get_api(1'000'000, &one) == KILN_ERR_NOT_FOUND && rules_job_handlers_api(all, 4, &n) == KILN_OK && n == 1 &&
+              all[0].id == 42,
+          "read: an owner being revoked has none from the moment the revoke began");
+    rules_close_owner(301);
+    // read while another thread registers and the tables grow (ThreadSanitizer in run.sh)
+    std::atomic<bool> reading{true};
+    std::atomic<int> bad{0};
+    std::thread reader([&] {
+        KilnRuleJobHandlerInfo rows[8]{};
+        while (reading.load(std::memory_order_acquire)) {
+            uint32_t c = 0;
+            rows[0].size = sizeof rows[0];
+            if (rules_job_handlers_api(rows, 8, &c) != KILN_OK || c < 1) ++bad;
+            for (uint32_t i = 1; i < std::min<uint32_t>(c, 8); ++i)
+                if (rows[i].id <= rows[i - 1].id || !rows[i].owner) ++bad;
+        }
+    });
+    for (uint32_t i = 0; i < 2000; ++i)
+        if (rules_job_handler_api(302, 50'000 + i, fn, nullptr) != KILN_OK) ++bad;
+    reading.store(false, std::memory_order_release);
+    reader.join();
+    check(bad == 0 && rules_job_handlers_api(nullptr, 0, &n) == KILN_OK && n == 2001, "read: lists stay whole while handlers come");
+    for (const KilnOwner o : {300u, 302u}) rules_close_owner(o);
+    check(rules_job_handlers_api(nullptr, 0, &n) == KILN_OK && n == 0, "read: none once their owners went");
     g_tracks.clear();
     std::lock_guard lock(g_want_mu);
     g_want.clear();

@@ -25,6 +25,7 @@
 
 #include <intrin.h>
 
+#include <algorithm>
 #include <bit>
 #include <cstdio>
 #include <deque>
@@ -1413,6 +1414,57 @@ KilnResult KILN_CALL rules_job_handler_api(KilnOwner owner, uint32_t id, KilnRul
         h.owner = fn ? owner : 0;
     }
     if (fn && on_tick() && !rules_ensure_hooks()) return KILN_ERR_UNAVAILABLE;
+    return KILN_OK;
+}
+
+// ---- the job handlers read back (since 1.0; rules_job_handler_get, rules_job_handlers) ----
+// Whose a handler id is, never its function or user. Any thread, under g_handler_mu only (the lock of the registrations and
+// of the owner-retiring observer): a handler is there while it holds a function for an owner the core has not begun to
+// revoke (rules_close_owner clears it at the revoke; a mark seen before that close is honoured too). Never creates an entry.
+namespace {
+bool job_handler_listed(const Handler& h) {
+    return h.owner && h.fn.load(std::memory_order_relaxed) && !kiln::retire::gone(h.owner);
+}
+
+void job_handler_fill(KilnRuleJobHandlerInfo* out, uint32_t id, KilnOwner owner) {
+    KilnRuleJobHandlerInfo r{};
+    r.size = sizeof r;
+    r.id = id;
+    r.owner = owner;
+    const uint32_t keep = out->size;  // the caller's size and the tail past this record's stay
+    std::memcpy(out, &r, sizeof r);
+    out->size = keep;
+}
+}  // namespace
+
+KilnResult KILN_CALL rules_job_handler_get_api(uint32_t id, KilnRuleJobHandlerInfo* out) {
+    if (id == 0 || !out || out->size < sizeof(KilnRuleJobHandlerInfo)) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(g_handler_mu);
+    const auto it = g_handler_index.find(id);
+    const Handler* h = it != g_handler_index.end() ? g_handlers.at(it->second) : nullptr;
+    if (!h || !job_handler_listed(*h)) return KILN_ERR_NOT_FOUND;
+    job_handler_fill(out, id, h->owner);
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL rules_job_handlers_api(KilnRuleJobHandlerInfo* out, uint32_t capacity, uint32_t* count) {
+    if (!count) return KILN_ERR_INVALID_ARGUMENT;
+    if (capacity && (!out || out[0].size < sizeof(KilnRuleJobHandlerInfo))) return KILN_ERR_INVALID_ARGUMENT;
+    std::vector<std::pair<uint32_t, KilnOwner>> held;
+    {
+        std::lock_guard lock(g_handler_mu);
+        for (const auto& [id, index] : g_handler_index)
+            if (const Handler* h = g_handlers.at(index); h && job_handler_listed(*h)) held.emplace_back(id, h->owner);
+    }
+    std::sort(held.begin(), held.end());
+    *count = static_cast<uint32_t>(held.size());
+    const uint32_t stride = capacity ? out[0].size : 0;
+    auto* base = reinterpret_cast<uint8_t*>(out);
+    for (uint32_t i = 0; i < capacity && i < held.size(); ++i) {
+        auto* row = reinterpret_cast<KilnRuleJobHandlerInfo*>(base + static_cast<size_t>(i) * stride);
+        row->size = stride;  // each row keeps the caller's stride as its size
+        job_handler_fill(row, held[i].first, held[i].second);
+    }
     return KILN_OK;
 }
 

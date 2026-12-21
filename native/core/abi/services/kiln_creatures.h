@@ -276,6 +276,14 @@ enum {
  * handler id, `arg` the rule's own number ("arg"). */
 typedef uint32_t(KILN_CALL* KilnRuleJobFn)(KilnEntity entity, uint32_t id, uint32_t arg, void* user);
 
+/* One job handler read back (since 1.0; rules_job_handler_get, rules_job_handlers): its id and whose it is, never its function
+ * or user. */
+typedef struct KilnRuleJobHandlerInfo {
+    uint32_t size;   /*  0  set by the caller: sizeof(KilnRuleJobHandlerInfo); a list's out[0].size is its stride */
+    uint32_t id;     /*  4  the handler id, as rules_job_handler took it and KILN_RC_JOB / KILN_RA_JOB rules name it */
+    KilnOwner owner; /*  8  the owner that registered it (never 0) */
+} KilnRuleJobHandlerInfo; /* 16 bytes */
+
 typedef struct KilnAttackOverride {
     uint32_t size;
     int32_t forced;      /* attack index to start whenever the creature attacks, -1 = none */
@@ -527,7 +535,8 @@ typedef struct KilnCreaturesApi {
      * there, call no tick API, return fast. Any id but 0 (older services: 1..63, INVALID_ARGUMENT for more); one handler has
      * an id, whichever owner took it first. NULL removes it. Removed when `owner` is released. Any thread.
      * Since 0.2.0-dev.32.25 (bugs-1206): also removed when the core revokes `owner` (see release_owner); KILN_ERR_REVOKED
-     * for a revoked owner's new handler; NULL leaves another owner's handler for that id in place (KILN_OK). */
+     * for a revoked owner's new handler; NULL leaves another owner's handler for that id in place (KILN_OK).
+     * Read back (since 1.0): rules_job_handler_get, rules_job_handlers. */
     KilnResult(KILN_CALL* rules_job_handler)(KilnOwner owner, uint32_t id, KilnRuleJobFn fn, void* user);
 
     /* Attack override of `owner` for one creature; the newest owner's wins. override NULL drops owner's. A forced attack is
@@ -664,6 +673,21 @@ typedef struct KilnCreaturesApi {
      *   creatures.reflection feature; kiln.log says which, once; asked again on the next call).
      * Check header.size first. */
     KilnResult(KILN_CALL* control_target)(KilnEntity entity, KilnCreatureControlTarget* out);
+
+    /* ---- since 1.0: the job handlers read back (appended; a reader checks header.size >= 456, offsetof(KilnCreaturesApi,
+     * rules_job_handlers) + sizeof(void*), and uses neither with a smaller table: an older kiln.creatures has no read) ----
+     * What rules_job_handler holds, by the same id. Any thread: each takes the handlers' lock only, never calls a handler or a
+     * game function, and copies what it answers. A handler is there while rules_job_handler holds a function for its id: not
+     * after NULL removed it, nor once its owner was released or the core began revoking it (also before the release that
+     * starts has finished). An id a rule names without a handler is not one. Never the function or its user.
+     * rules_job_handler_get: the handler of `id`. KILN_OK with *out filled (out->size kept); KILN_ERR_NOT_FOUND: there is
+     *   none; KILN_ERR_INVALID_ARGUMENT: id 0, out NULL or out->size smaller than sizeof(KilnRuleJobHandlerInfo).
+     * rules_job_handlers: every handler, by id (ascending). KILN_OK with *count the handlers there are and min(capacity,
+     *   *count) of them written at stride out[0].size (each row's size is the stride; the caller's tail of each stays); a
+     *   smaller capacity is no error. KILN_ERR_INVALID_ARGUMENT: count NULL, or capacity > 0 with out NULL or out[0].size
+     *   smaller than sizeof(KilnRuleJobHandlerInfo). */
+    KilnResult(KILN_CALL* rules_job_handler_get)(uint32_t id, KilnRuleJobHandlerInfo* out);
+    KilnResult(KILN_CALL* rules_job_handlers)(KilnRuleJobHandlerInfo* out, uint32_t capacity, uint32_t* count);
 } KilnCreaturesApi;
 
 #if defined(__cplusplus) && (defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__))
@@ -673,8 +697,11 @@ static_assert(offsetof(KilnCreaturesApi, anim_state_set) == 392, "KilnCreaturesA
 static_assert(offsetof(KilnCreaturesApi, villager_return_to_post) == 416, "KilnCreaturesApi.villager_return_to_post (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerPostNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, target_forget) == 424, "KilnCreaturesApi.target_forget (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, TargetForgetNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, control_target) == 432, "KilnCreaturesApi.control_target (managed mirror: Kiln.Creatures/ControlledTarget.cs, ControlTargetNative.Table)");
-static_assert(sizeof(KilnCreaturesApi) == 440, "KilnCreaturesApi ends after control_target (append rows after it; managed mirror: ControlTargetNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, rules_job_handler_get) == 440, "KilnCreaturesApi.rules_job_handler_get (managed mirror: Kiln.Creatures/JobHandlers.cs, JobHandlersNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, rules_job_handlers) == 448, "KilnCreaturesApi.rules_job_handlers (managed mirror: Kiln.Creatures/JobHandlers.cs, JobHandlersNative.Table)");
+static_assert(sizeof(KilnCreaturesApi) == 456, "KilnCreaturesApi ends after rules_job_handlers (440 before 1.0's job handler reads; append rows after it; managed mirror: JobHandlersNative.Table)");
 static_assert(sizeof(KilnCreatureControlTarget) == 16, "KilnCreatureControlTarget (managed mirror: Kiln.Creatures/ControlledTarget.cs, ControlTargetNative.Out)");
+static_assert(sizeof(KilnRuleJobHandlerInfo) == 16 && offsetof(KilnRuleJobHandlerInfo, owner) == 8, "KilnRuleJobHandlerInfo (managed mirror: Kiln.Creatures/JobHandlers.cs, JobHandlersNative.Info)");
 #endif
 
 #ifdef __cplusplus

@@ -916,12 +916,15 @@ public static unsafe class Arsenals
     /// <c>[UnmanagedCallersOnly]</c> function <c>uint (uint entity, uint id, uint arg, void* user)</c>. It runs on the game's job
     /// threads inside the sim step. Zero removes it; it also goes when the mod unloads. Requires a current mod context. An id
     /// is one mod's while its handler is there: another mod's handler for the same id is refused. A late call (code of the
-    /// mod after it unloaded: from a thread, a timer or an await) registers nothing and returns (since 1.0).</summary>
+    /// mod after it unloaded: from a thread, a timer or an await) registers nothing and returns (since 1.0). Read it back with
+    /// <see cref="FindJobHandler"/> and <see cref="JobHandlers"/> (since 1.0).</summary>
     /// <remarks>Register on the tick thread with the calling mod context (OnLoad or a Kiln callback). The raw function
     /// runs directly from native code, without that context or a managed exception boundary. It must catch all its own
     /// exceptions: an exception escaping UnmanagedCallersOnly terminates the process. In particular, Keep and
     /// OriginalCode require a mod context and refuse this unattributed job thread; cache their pointers,
     /// bytes or addresses during OnLoad instead of calling them in the handler.</remarks>
+    /// <seealso cref="FindJobHandler"/>
+    /// <seealso cref="JobHandlers"/>
     [RequiresCapability("kiln.creatures")]
     [AdvancedApi]
     [TickThreadOnly]
@@ -933,7 +936,41 @@ public static unsafe class Arsenals
         if (caller is null) throw new InvalidOperationException("Arsenals.JobHandler must be called from a mod (on the tick thread or in OnLoad)");
         var t = Creatures.Tick("Arsenals.JobHandler");
         if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Arsenals.JobHandler"), "Arsenals.JobHandler", out var o)) return;
+        JobHandlerReads.Remember(o.Native, caller);  // before native holds it: FindJobHandler then never reads it as native code's
         Creatures.Check(t->RulesJobHandler(o.Native, id, (void*)function, (void*)user), $"job handler {id}");
+    }
+
+    /// <summary>The job handler <see cref="JobHandler"/> registered under <paramref name="id"/>, as kiln.creatures holds it now:
+    /// whose it is (<see cref="JobHandlerInfo.Mod"/>, <see cref="JobHandlerInfo.Mine"/>), never its function or user. Null when
+    /// no handler has the id (a rule may name it before one does: the rule then does nothing), after
+    /// <c>JobHandler(id, 0)</c> removed it, once its mod unloaded (its handlers go with it), with no kiln.creatures or one
+    /// older than 1.0, and for a late call (code of a mod that already unloaded: its thread, a timer, an await that resumed
+    /// after the unload), which reads null and never throws. A handler registered in OnLoad reads back at once. Any thread:
+    /// kiln.creatures reads its handlers under their own lock. Since 1.0.</summary>
+    /// <param name="id">The handler id (0 is none: null).</param>
+    /// <seealso cref="JobHandler"/>
+    /// <seealso cref="JobHandlers"/>
+    [RequiresCapability("kiln.creatures")]
+    [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+    public static JobHandlerInfo? FindJobHandler(uint id) =>
+        ModContext.TryReader("Arsenals.FindJobHandler", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
+            ? JobHandlerReads.Find(id, reader)
+            : null;
+
+    /// <summary>Every job handler kiln.creatures holds now (<see cref="JobHandler"/>), by id: every mod's and native code's,
+    /// <see cref="JobHandlerInfo.Mine"/> marking the calling mod's. Ids that rules name but no handler has are not in it.
+    /// Empty with no kiln.creatures or one older than 1.0, and for a late call, without a throw. Any thread. Since
+    /// 1.0.</summary>
+    /// <seealso cref="FindJobHandler"/>
+    [RequiresCapability("kiln.creatures")]
+    [AnyThread]
+    public static IReadOnlyList<JobHandlerInfo> JobHandlers
+    {
+        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+        get => ModContext.TryReader("Arsenals.JobHandlers", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
+            ? JobHandlerReads.All(reader)
+            : [];
     }
 
     /// <summary>What the tick side of Kiln's kinds has cost so far: this mod's and other mods' conditions, actions and picks, in the Pre they ran in.</summary>

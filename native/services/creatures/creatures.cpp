@@ -480,6 +480,7 @@ const KilnCreaturesApi kTable = {
     &anim_state_set_api, &anim_state_get_api, &anim_state_status_api,
     &villager_return_to_post_api, &target_forget_api,
     &program_control_target,
+    &rules_job_handler_get_api, &rules_job_handlers_api,
 };
 
 }  // namespace

@@ -403,6 +403,7 @@ A condition or action that throws is logged once and counts as false. Each table
 `[AdvancedApi]` `Is.Job`, `Act.Job` and `Arsenals.JobHandler` are the one exception, for a hot path you have measured: an
 `[UnmanagedCallersOnly]` function on the job thread. Native plugins get the same through `rules_job_handler`. A handler's id is any
 number but 0, and one mod's: another mod's handler for the same id is refused while the first is there, so pick numbers others won't.
+`Arsenals.FindJobHandler(id)` says whose an id is now, and `Arsenals.JobHandlers` lists them all (since 1.0; any thread).
 
 ### Conditions and actions
 
@@ -680,6 +681,10 @@ binder, one claim under `owner`: [villager-combat.md](villager-combat.md#native)
 flags}`, the game's `ControlCombatTarget.targetId` by reflection, or the command Kiln queued or sent that the field does
 not show yet (`KILN_CREATURE_CT_PENDING`); `KILN_CREATURE_CT_HOLDS` when the creature has the component and `Actor`; a
 despawned target reads 0 with `KILN_CREATURE_CT_GONE`; `NOT_FOUND` with no server world; `CreatureRef.ControlledTarget`).
+Since 1.0, appended after `control_target` (`header.size` >= 456): `rules_job_handler_get(id, &out)` and
+`rules_job_handlers(out, capacity, &count)` (any thread; whose a job handler id is: `KilnRuleJobHandlerInfo {size, id,
+owner}`, never the function or user; a list counts every handler in `*count` and writes `min(capacity, count)` by id at
+stride `out[0].size`; a revoked owner's handlers are gone at the revoke; `Arsenals.FindJobHandler`, `Arsenals.JobHandlers`).
 Game-state functions return `KILN_ERR_WRONG_THREAD` off the tick thread. Native plugins:
 `api->service({"kiln.creatures", 14}, 1)` in `on_ready`.
 
@@ -855,4 +860,10 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
   is an unloaded mod's; a late call (code of a mod that already unloaded) reads nothing, on any thread, and never throws. A
   name registered in `OnLoad` reads back at once. Tick thread: off it, a live mod's read throws `InvalidOperationException`
   (a hosting client runs `OnLoad` off the tick, so read there from the tick, e.g. in `Tick.Pre`).
-  `Arsenals.JobHandler` has no read yet: its table is kiln.creatures' native one.
+- `Arsenals.JobHandler(id, function, user)` → `Arsenals.FindJobHandler(id)` and `Arsenals.JobHandlers` (since 1.0): whose
+  a handler id is, never its function or user (a `JobHandlerInfo`: `Id`, `Mod`, `Mine` for the calling mod's, `DisplayName`
+  such as `Wolf Pack: job handler 17`). Every handler kiln.creatures holds is listed by id, a native plugin's too (`Mod`
+  null, `DisplayName` `Native plugin: job handler <id>`). An id a rule names without a handler is not there, nor one
+  `JobHandler(id, 0)` removed, nor an unloaded mod's; a handler registered in `OnLoad` reads back at once. Any thread:
+  kiln.creatures reads its handlers under their own lock (native: `rules_job_handler_get` and `rules_job_handlers`). A late
+  call reads null or empty and never throws, and so does a kiln.creatures older than 1.0.

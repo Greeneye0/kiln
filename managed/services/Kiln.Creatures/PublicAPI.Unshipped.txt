@@ -23,3 +23,22 @@ static Kiln.Arsenals.FindAction(string! name) -> Kiln.NamedCodeInfo?
 static Kiln.Arsenals.FindCondition(string! name) -> Kiln.NamedCodeInfo?
 static Kiln.ControlledTargetInfo.operator !=(Kiln.ControlledTargetInfo? left, Kiln.ControlledTargetInfo? right) -> bool
 static Kiln.ControlledTargetInfo.operator ==(Kiln.ControlledTargetInfo? left, Kiln.ControlledTargetInfo? right) -> bool
+Kiln.JobHandlerInfo
+Kiln.JobHandlerInfo.<Clone>$() -> Kiln.JobHandlerInfo!
+Kiln.JobHandlerInfo.DisplayName.get -> string!
+Kiln.JobHandlerInfo.DisplayName.init -> void
+Kiln.JobHandlerInfo.Equals(Kiln.JobHandlerInfo? other) -> bool
+Kiln.JobHandlerInfo.Id.get -> uint
+Kiln.JobHandlerInfo.Id.init -> void
+Kiln.JobHandlerInfo.JobHandlerInfo() -> void
+Kiln.JobHandlerInfo.Mine.get -> bool
+Kiln.JobHandlerInfo.Mine.init -> void
+Kiln.JobHandlerInfo.Mod.get -> string?
+Kiln.JobHandlerInfo.Mod.init -> void
+override Kiln.JobHandlerInfo.Equals(object? obj) -> bool
+override Kiln.JobHandlerInfo.GetHashCode() -> int
+override Kiln.JobHandlerInfo.ToString() -> string!
+static Kiln.Arsenals.FindJobHandler(uint id) -> Kiln.JobHandlerInfo?
+static Kiln.Arsenals.JobHandlers.get -> System.Collections.Generic.IReadOnlyList<Kiln.JobHandlerInfo!>!
+static Kiln.JobHandlerInfo.operator !=(Kiln.JobHandlerInfo? left, Kiln.JobHandlerInfo? right) -> bool
+static Kiln.JobHandlerInfo.operator ==(Kiln.JobHandlerInfo? left, Kiln.JobHandlerInfo? right) -> bool
