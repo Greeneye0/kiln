@@ -6,7 +6,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { PackServerInstallPlan, PackServerInstallResult, ServerExactOptions, TaskId } from "../../api/commands";
 import { confirm } from "../../admin/ui";
 import { t, useT } from "../../i18n";
-import { Banner, runTask, toast } from "../../ui";
+import { Banner, runTask, toast, undoAction } from "../../ui";
 import { EffectBadges, askFirst } from "./ServerModsPanes";
 import { askOf, joinAsk } from "./serverModsModel";
 import { undoRemoval } from "./serverModsFlows";
@@ -66,7 +66,7 @@ function doneToast(o: PutPackOptions, r: PackServerInstallResult) {
   const detail = [removed.length ? t("studio.serverPack.removed", { names: removed.join(", ") }) : "",
     r.kept?.length ? t("studio.serverPack.kept", { names: r.kept.join(", ") }) : "", ...(r.notes ?? [])].filter(Boolean).join(" ");
   const backup = r.backup;
-  const actions = backup ? [{ label: t("servers.mods.undo"), onClick: () => void undoRemoval({ id: o.server.id, name: o.server.name, qc: o.qc, running: false }, backup) }] : [];
+  const actions = backup ? [undoAction(() => void undoRemoval({ id: o.server.id, name: o.server.name, qc: o.qc, running: false }, backup), t("servers.mods.undo"))] : [];
   toast.ok(o.done, detail || (r.modpack?.file ?? undefined), backup ? { ms: 20_000, actions } : {});
 }
 

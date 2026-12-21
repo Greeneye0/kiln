@@ -13,7 +13,7 @@ import type { GameStatus } from "../api/commands";
 import { invalidateGame, qk, useGame, useGameStatus, useNexusEnabled } from "../api/hooks";
 import * as nx from "../api/nexus";
 import type { CatalogFile, InstallReport, NexusAccount } from "../api/nexus";
-import { runTask, toast } from "../ui";
+import { runTask, toast, undoAction } from "../ui";
 import { offerAdded } from "./greeneye";
 import { notifyAdd } from "./notices";
 import { goneBefore, removedLine } from "./addWords";
@@ -120,7 +120,7 @@ export function useReportToast() {
       !r.add.profileId && (r.add.import.imported.length || r.add.import.existing.length) ? t("shell.catalogInstall.noProfile") : "",
     ].filter(Boolean).join(" ");
     const actions = [
-      ...(r.add.changes.length ? [{ label: t("common.undo"), onClick: () => void undo(r) }] : []),
+      ...(r.add.changes.length ? [undoAction(() => void undo(r))] : []),
       ...need.slice(0, 2).map((q) => ({ label: t("shell.catalogInstall.get", { name: q.name }), onClick: () => nav(`/catalog?mod=${q.modId}`) })),
     ];
     if (r.add.added.length) toast.ok(update ? t("shell.catalogInstall.updated", { name: r.name }) : t("shell.catalogInstall.added", { name: r.name }), more || undefined, { actions });

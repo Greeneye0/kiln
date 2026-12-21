@@ -14,7 +14,7 @@ import type { EngineConfigChanged, EngineSettings, Json, LiveConfig, ModKind, Pr
 import { KIND_NAME } from "../api/kinds";
 import { useActiveProfile, useGameStatus } from "../api/hooks";
 import { t, useT } from "../i18n";
-import { Badge, Banner, Button, EmptyState, Field, Modal, SchemaForm, Skeleton, TextArea, TextInput, Toggle, errorText, fmtAgo, toast } from "../ui";
+import { Badge, Banner, Button, EmptyState, Field, Modal, SchemaForm, Skeleton, TextArea, TextInput, Toggle, errorText, fmtAgo, toast, undoAction } from "../ui";
 import { OwnFolderRow, useOwnFolders } from "./OwnFolders";
 
 type Obj = Record<string, Json>;
@@ -196,7 +196,7 @@ export function LiveConfigCard({ c, kind, id, profileId, gameId, blocked, onChan
       const kept = r.change.kept;
       if (!r.change.changed) { toast.info(t("engineSettings.live.alreadyDefault", { file: c.file })); return; }
       toast.ok(t("engineSettings.live.usingDefault", { file: c.file }), t("engineSettings.live.usingDefaultHint", { file: c.file }),
-        kept ? { actions: [{ label: t("engineSettings.live.undo"), onClick: () => restore.mutate(kept) }], ms: 15_000 } : {});
+        kept ? { actions: [undoAction(() => restore.mutate(kept), t("engineSettings.live.undo"))], ms: 15_000 } : {});
     },
     onError: (e) => { setAsk(false); onFailed?.(); toast.error(e, t("engineSettings.live.resetFailed")); },
   });

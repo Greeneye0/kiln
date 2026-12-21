@@ -14,7 +14,7 @@ import { useCreatureRows } from "../pick/CreaturePicker";
 import { EntryIcon, GAMEDATA_SECTIONS, GameDataEntryPicker, gameDataHit, type GameDataRow as Hit } from "../pick/EntryPicker";
 import { Name, entryLabel, useGameNames } from "../pick/names";
 import { LiveInput, entryLeaves, gameDataSpec, sameValue, showValue } from "../pick/fields";
-import { Badge, Button, Card, EmptyState, JsonView, NameId, Page, PageHeader, Table, TextInput, confirm, toast, toastError, toastOk } from "../ui";
+import { Badge, Button, Card, EmptyState, JsonView, NameId, Page, PageHeader, Table, TextInput, confirm, toast, toastError, toastOk, undoAction } from "../ui";
 
 interface Field { path: string; type: string; value: unknown; writable: boolean; original: unknown }
 // template_fields returns null for original until the game records a layer on this field.
@@ -120,10 +120,10 @@ function EntryCard({ hit }: { hit: Hit }) {
     const wasGame = typed && !templateFieldChanged(f);
     const before = f.value;
     return set.mutateAsync({ section: hit.section, entry: hit.name, path: f.path, value: value as never }).then((r) => {
-      toast.ok(t("admin.gameData.setDone", { n: r.applied }), f.path, { actions: wasGame && !canReset ? [] : [{ label: t("common.undo"), onClick: () => (wasGame ? undo(f.path) : set.mutate(
+      toast.ok(t("admin.gameData.setDone", { n: r.applied }), f.path, { actions: wasGame && !canReset ? [] : [undoAction(() => (wasGame ? undo(f.path) : set.mutate(
         { section: hit.section, entry: hit.name, path: f.path, value: before as never },
         { onSuccess: (x) => { toastOk(t("admin.gameData.setDone", { n: x.applied }), f.path); refresh(); }, onError: (e) => toastError(e) },
-      )) }] });
+      )))] });
       refresh();
     }, (e) => { toastError(e); refresh(); });
   };
