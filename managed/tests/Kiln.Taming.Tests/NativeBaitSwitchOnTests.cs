@@ -45,8 +45,9 @@ public sealed unsafe class NativeBaitSwitchOnTests : IDisposable
         public string Version => "test";
         public bool IsTickThread => true;
         public bool OnServerWorldThread { get; set; } = true;
+        // the sigdb features a placement needs, and the two session rows it needs (here with no row of their own: on)
         public bool HasFeature(string name) => name is "taming.native" or "world.entity_incarnation" or "world.ecs_read"
-            or "spawn.create" or "spawn.destroy" or "world.find";
+            or "spawn.create" or "spawn.destroy" or "world.find" or "spawn.world" or "identity.entities";
         public nint Service(string name, uint minVersion) => Tables.TryGetValue(name, out var t) ? t : 0;
         public void Log(ulong owner, LogLevel level, string text) { }
     }
@@ -105,15 +106,17 @@ public sealed unsafe class NativeBaitSwitchOnTests : IDisposable
         TamingCaps.Rows.Refresh();
     }
 
-    // The production path: any server mod (not the lab mod, no lab file), on a dedicated server and on a game client that
-    // hosts the world (Game.IsHost), with the server world's thread running the mods. The bait counts once the animal's own
-    // sensor names it, as everywhere.
+    // The production path: any mod (not the lab mod, no lab file), on a dedicated server and on a game client that hosts the
+    // world (Game.IsHost), with the server world's thread running the mods. The bait counts once the animal's own sensor
+    // names it, as everywhere. A host's hosted world drives its client mods on that thread too: one of them was answered
+    // none, "Unloaded: no live server mod", while it was loaded and the row said on (review round 1).
     [Theory]
     [InlineData(false, "some-mod", ModSide.Server)]
     [InlineData(false, "another-mod", ModSide.Both)]
     [InlineData(true, "some-mod", ModSide.Server)]
     [InlineData(true, "another-mod", ModSide.Both)]
-    public void Any_server_mod_places_a_bait_where_a_server_world_runs_dedicated_or_hosted(bool hosted, string id, ModSide side)
+    [InlineData(true, "ui-mod", ModSide.Client)]
+    public void Any_mod_places_a_bait_where_a_server_world_runs_dedicated_or_hosted(bool hosted, string id, ModSide side)
     {
         _mod = Mod(id, side);
         if (hosted) Here(ServerPhase.Running, serverThread: true, ClientSide, Hosting);
@@ -176,6 +179,87 @@ public sealed unsafe class NativeBaitSwitchOnTests : IDisposable
         Assert.Equal(0, NativeBaitRuntime.Count);
         Assert.Contains(_said, s => s.StartsWith("WorldEnded"));
         Assert.DoesNotContain(_said, s => s.Contains("Cleanup pending"));
+    }
+
+    // GameNativeTamingWorld.BaitReady also asks for spawn.world (kiln.spawn's world: the save is loaded) and identity.entities
+    // (the entity serials). The row did not: while one of them waited in a running world, the row said on and PlaceBait
+    // answered none ("Unavailable: the server or its entity identity service is unavailable") instead of the row's
+    // exception (review round 1). The row now waits, naming what it waits for.
+    [Theory]
+    [InlineData("spawn.world", "the server world is not running yet (its save loads first)")]
+    [InlineData("identity.entities", "no service supplies entity serials yet (the services that do start at the first tick)")]
+    public void The_row_waits_for_everything_a_placement_needs(string need, string text)
+    {
+        _mod = Mod("some-mod", ModSide.Server);
+        ServiceCaps.Report(need, CapabilityState.Pending, CapabilityReason.Session, text);
+        _w.Ready = false;                                           // what BaitReady answers then
+        Here(ServerPhase.Running, serverThread: true, ServerSide, Dedicated);
+        var row = Capabilities.Get(NativeTaming.BaitCapability);
+        Assert.Equal((CapabilityState.Pending, CapabilityReason.Session), (row.State, row.Reason));
+        Assert.Equal($"waiting for {need}: {text}", row.ReasonText);
+        var e = Assert.Throws<KilnUnavailableException>(() => { _ = NativeTaming.PlaceBait(Dog); });
+        Assert.Equal(NativeTaming.BaitCapability, e.Capability);
+        Assert.Contains($"waiting for {need}", e.Message);
+        Assert.Empty(_w.Spawned);
+
+        ServiceCaps.Report(need, CapabilityState.Available);       // the world's save is loaded, the serials are there
+        _w.Ready = true;
+        TamingCaps.Rows.Refresh();
+        Assert.Equal(CapabilityState.Available, Capabilities.Get(NativeTaming.BaitCapability).State);
+        _ = NativeTaming.PlaceBait(Dog);
+        Assert.Single(_w.Spawned);
+    }
+
+    // The row follows the session every 25 steps of the service tick. A mod that places a bait as its world starts (its
+    // ServerStartedEvent, a hosted world's first steps) met the menu's row still waiting and was refused "no server world
+    // runs here" in a running world (review round 1). PlaceBait now answers where it is called, and the row follows at once,
+    // both ways.
+    [Fact]
+    public void A_world_s_first_steps_place_and_the_menu_refuses_before_the_row_s_next_refresh()
+    {
+        _mod = Mod("some-mod", ModSide.Server);
+        Here(ServerPhase.Idle, serverThread: false, ClientSide, Menu);
+        Assert.Equal(CapabilityState.Pending, Capabilities.Get(NativeTaming.BaitCapability).State);
+
+        // the host's world starts: its first step on its own thread, before the row's next refresh
+        Lifecycle.Phase = ServerPhase.Running;
+        _process.OnServerWorldThread = true;
+        (s_side, s_session) = (ClientSide, Hosting);
+        var placed = NativeTaming.PlaceBait(Dog);
+        Assert.Single(_w.Spawned);
+        Assert.False(placed.IsCompleted);
+        Assert.Equal(CapabilityState.Available, Capabilities.Get(NativeTaming.BaitCapability).State);
+
+        // the host leaves to the menu: Kiln's next step there, the row still on from the world
+        Lifecycle.Phase = ServerPhase.Idle;
+        _process.OnServerWorldThread = false;
+        s_session = Menu;
+        var e = Assert.Throws<KilnUnavailableException>(() => { _ = NativeTaming.PlaceBait(Dog); });
+        Assert.Contains("no server world runs here", e.Message);
+        var row = Capabilities.Get(NativeTaming.BaitCapability);
+        Assert.Equal((CapabilityState.Pending, CapabilityReason.Session), (row.State, row.Reason));
+        Assert.Single(_w.Spawned);
+    }
+
+    // A game client runs Kiln's service tick in its main menu (the UI thread) and in a joined game (the main thread), where
+    // kiln.world answers WRONG_THREAD. With a mod listening to the native taming events, the watch called World.Find there
+    // every 5 steps and the service tick logged "kiln service tick 'kiln.taming' threw" (review round 1). The watch reads
+    // the world on the server world's thread only; a hosted world's watch is unchanged.
+    [Theory]
+    [InlineData(Menu)]
+    [InlineData(Joined)]
+    public void The_taming_watch_reads_no_world_off_the_server_world_s_thread(uint session)
+    {
+        NativeTamingRuntime.Listening = () => true;
+        Here(ServerPhase.Idle, serverThread: false, ClientSide, session);
+        _w.FindThrows = new InvalidOperationException("World.Find(DynamicWildlife): wrong thread (game state is tick-thread only)");
+        for (ulong step = 5; step <= 50; step += 5) NativeTamingRuntime.Tick(step);
+        Assert.Equal(0, _w.Finds);
+
+        Here(ServerPhase.Running, serverThread: true, ClientSide, Hosting);
+        _w.FindThrows = null;
+        NativeTamingRuntime.Tick(55);
+        Assert.Equal(1, _w.Finds);
     }
 
     // The game's stop event runs on the hosted world's own thread with the world intact (ServerStopping, then the server

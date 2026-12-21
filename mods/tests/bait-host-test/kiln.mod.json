@@ -1,0 +1,10 @@
+{
+  "id": "bait-host-test",
+  "name": "taming.native_bait: hosted-world check",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "BaitHostTest.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "The host types /bait-host near a wild animal the game can tame: Kiln places its favourite bait (NativeTaming.PlaceBait) and kiln.log says what became of it, one bait-host: line each (placed, refused, chosen, none, eaten, gone)."
+}

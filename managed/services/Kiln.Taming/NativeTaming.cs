@@ -276,7 +276,7 @@ public static class NativeTaming
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>taming.native</c> is off.</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>taming.native_bait</c> is off or waiting: no server world
-    /// runs here (a joined game, the main menu), or what a placement needs is off on this build.</exception>
+    /// runs on this thread (a joined game, the main menu), or what a placement needs is off on this build or still waits.</exception>
     /// <remarks>Experimental (KILNX002): no real game client has shown it yet. The game's bait sensor takes the nearest entity
     /// of the animal's favourite bait template in its sensor range, in view beyond a short distance and in line of sight, while
     /// it is not eating or after another bait (docs/re/taming.md 11); a thrown bait and one Kiln spawns are the same template
@@ -615,6 +615,7 @@ internal static class NativeTamingRuntime
     internal static NativeTamingState? Read(EntityId creature, bool placement = false)
     {
         if (creature.IsNone) return null;
+        SameWorld();
         var d = World.ReadBytes(creature, "DynamicWildlife");
         if (d is null || d.Length != DynamicSize) return null;   // another build's layout (shorter or longer): refused, never misread
         if ((placement ? CurrentSetup(creature) : SetupOf(creature)) is not { } setup) return null;
@@ -683,6 +684,22 @@ internal static class NativeTamingRuntime
     private static readonly Dictionary<EntityId, (PlayerRef By, double At)> Pending = new();
     private static IReadOnlyList<EntityId> _wild = [];
     private static ulong _listed;
+    private static ulong _world;   // the server world the watch's state is of (NativeBaitRuntime.Epoch, Lifecycle.ServerSession)
+
+    // The watch's state is one server world's. A host that leaves its world and hosts again (another world or the same one)
+    // starts it anew in this process, where entity ids start over: an animal of the new world is never read against the old
+    // one of its id (its progress, its bait, its petter, its tame, the taming setups the world's mods gave).
+    private static void SameWorld()
+    {
+        var world = NativeBaitRuntime.Epoch();
+        if (world == _world) return;
+        _world = world;
+        Watched.Clear();
+        Pending.Clear();
+        Setups.Clear();
+        _wild = [];
+        _listed = 0;
+    }
     internal static Func<bool> Observing = () => Capabilities.Is(NativeTaming.ObserveCapability);
     internal static Func<bool> Listening = () =>
         Hooks.Count > 0 || Events.HasSubscribers<NativeTamingProgressEvent>() || Events.HasSubscribers<NativeTamedEvent>() || Events.HasSubscribers<NativeBaitEatenEvent>();
@@ -806,6 +823,7 @@ internal static class NativeTamingRuntime
         lock (Hooks) Hooks.Clear();
         _wild = [];
         _listed = 0;
+        _world = 0;
     }
 
     // who pets which animal now, by the players' own state: the interaction host of the sequence a player plays (the game's
@@ -871,11 +889,13 @@ internal static class NativeTamingRuntime
         }
     }
 
-    /// <summary>One look (the service tick calls it every step; it works every 5th).</summary>
+    /// <summary>One look (the service tick calls it every step; it works every 5th), on the server world's thread only: a game
+    /// client also runs the service tick in its main menu and in a joined game, where kiln.world answers WRONG_THREAD.</summary>
     internal static void Tick(ulong step)
     {
         NativeBaitRuntime.Tick(step);   // Kiln's placed baits, whether anyone listens to the events or not
-        if (step % 5 != 0 || !Available() || !Listening() || DynamicLayout().Why is not null) return;
+        if (step % 5 != 0 || !Backend.Current.OnServerWorldThread || !Available() || !Listening() || DynamicLayout().Why is not null) return;
+        SameWorld();
         if (_listed == 0 || step >= _listed + 50)
         {
             _wild = World.Find("DynamicWildlife");

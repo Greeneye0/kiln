@@ -81,9 +81,13 @@ internal static class TamingCaps
             ServiceCaps.Report(NativeObserve, CapabilityState.Unavailable, CapabilityReason.SymbolMissing, observeWhy);
         else ServiceCaps.Report(NativeObserve, CapabilityState.Available);
         // a bait Kiln places: on while a server world runs here (a dedicated server, or a world this game hosts) and what a
-        // placement needs is on; waiting in the menu and in a joined game. PlaceBait also asks for the server world's thread.
-        ServiceCaps.Session(NativeTaming.BaitCapability, Lifecycle.IsServerRunning && NativeBaitRuntime.Needs.All(Capabilities.Is),
-            NativeTaming.NoServerWorld, NativeBaitRuntime.Needs);
+        // placement needs is on; waiting in the menu and in a joined game, and in a server world for a need that still waits
+        // (named: spawn.world until its save is loaded). PlaceBait also asks for the server world's thread.
+        var waitingFor = server ? NativeBaitRuntime.Needs.FirstOrDefault(n => !Capabilities.Is(n)) : null;
+        ServiceCaps.Session(NativeTaming.BaitCapability, server && waitingFor is null,
+            waitingFor is null ? NativeTaming.NoServerWorld
+            : Capabilities.Get(waitingFor).ReasonText is { Length: > 0 } why ? $"waiting for {waitingFor}: {why}" : $"waiting for {waitingFor}",
+            NativeBaitRuntime.Needs);
     }
 }
 

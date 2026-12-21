@@ -233,7 +233,7 @@ Since 0.2.0-dev.32.16, the native reader resolves `DynamicWildlife`, `Actor` and
 | `NativeTaming.Read(creature)` | the animal's taming now: tameable, progress, required steps, phase (wild, pursuing, eating, tamed, dead), its bait and favourite bait template, sensor range, eat time |
 | `NativeTaming.PlaceBait(creature, at, distance)` | **Experimental (KILNX002).** Places the animal's favourite bait at `at`, or on the ground `distance` metres ahead. Returns the bait once this animal has chosen it, or none after 15 seconds of simulation, and logs why. Takes no item: the cost is your mod's. Any player can pick the bait up. On wherever a server world runs (`taming.native_bait`: a dedicated server, or a world a game hosts); in the main menu and in a joined game it throws naming the row and spawns nothing. In a server lab on build 27410843 (a dedicated server with a bot player), wild dogs chose, pursued and ate baits it placed, a petting step on one counted for the player, a player who is no admin picked one up through the game's own pickup, and none was left after a restart. Not tried live yet: hosted worlds, other animals, several players, many baits. |
 | `NativeTaming.PetStep(creature)` / `PetStep(creature, by)` | one step made by the server: the animal plays its own synced pet sequence (the game's own, as a player's petting starts it; nothing is written), and the game counts the step 3.75 s later, consuming the bait (refused unless it eats its bait and needs steps). Lab-proven with a bot player (round 2). With `by`, the step is that player's: `by` is a player in game now (one who is not, who left or never joined, is refused `OwnerOffline` and nothing is played), named as they are in game, also where `taming.native_observe` is off. `PetStep(creature, by)` is a normal API (owner 11-27); `PetStep(creature)`, nobody named, stays **experimental (KILNX002)** until a real client shows the pet animation |
-| `NativeTamingProgressEvent`, `NativeTamedEvent`, `NativeBaitEatenEvent` | the watch, every 5 steps while anyone listens (or a hook is set): progress (a step, with who made it, or a startle), the farm transformation (with who tamed it), a bait eaten with or without a step |
+| `NativeTamingProgressEvent`, `NativeTamedEvent`, `NativeBaitEatenEvent` | the watch, every 5 steps while anyone listens (or a hook is set), on the server world's thread (never in a game client's main menu or a joined game): progress (a step, with who made it, or a startle), the farm transformation (with who tamed it), a bait eaten with or without a step. It starts anew with each world a game hosts, so an animal is never read against another world's animal of the same id |
 | `NativeTaming.Hook(creature, hook)` | a mod's hook on the game's own taming of its creatures: their steps, baits and tame, and what becomes of the tamed animal (below) |
 | `NativeStep` in a definition | Kiln's attempt waits for the game's own count, so a mod chooses native, Kiln steps, or both |
 
@@ -252,11 +252,13 @@ a reason such as `NotSensed`, `OtherBait`, `BaitGone` or `OutOfRange`. Cleanup r
 pending transient spawn. Pickup, another animal's claim, a successful placement and reused entity ids are left alone.
 
 **Where it runs.** On the server world's own thread: a dedicated server's tick, or the thread of a world a game hosts
-(it drives the mods while that world runs). A game client also runs mods in its main menu and in a joined game: there
-`PlaceBait` throws (`taming.native_bait` waits for a server world) and nothing is spawned. When a hosted world closes, its
-pending placements end with none (`WorldEnded`) and Kiln touches nothing from the menu: the bait was transient and went
-with the world. At the world's stop event, a placement still pending is removed on the world's own thread. The game never
-saves a bait; the restart check of the lab is in [the research](../../re/taming.md#11-placing-a-bait-the-game-senses-v1-bait-server-27410843-static).
+(it drives every mod while that world runs, so a server, both or client mod can place one there). A game client also runs
+mods in its main menu and in a joined game: there `PlaceBait` throws (`taming.native_bait` waits for a server world) and
+nothing is spawned. In a running world the row also waits until `spawn.world` (the world's save is loaded) and
+`identity.entities` are on, and its reason names which. When a hosted world closes, its pending placements end with none
+(`WorldEnded`) and Kiln touches nothing from the menu: the bait was transient and went with the world. At the world's stop
+event, a placement still pending is removed on the world's own thread. The game never saves a bait; the restart check of
+the lab is in [the research](../../re/taming.md#11-placing-a-bait-the-game-senses-v1-bait-server-27410843-static).
 
 Server mods can change `tameable`, `tamingSteps` and `favoriteBait` in the [creatures registry](../modding/registries/creatures.md).
 Changes apply to animals already in the world. Enabling taming requires a creature with the game's pet interaction

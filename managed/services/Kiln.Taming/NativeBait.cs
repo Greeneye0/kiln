@@ -21,9 +21,12 @@ internal static class NativeBaitRuntime
 
     /// <summary>What a placement needs besides a server world, so taming.native_bait follows them (TamingCaps): the game's
     /// taming, the entity identity that tells this bait from a reused id (GameNativeTamingWorld.Identity), the wildlife
-    /// scan of a removal (Adopted), and Kiln's spawn and destroy. A build without one has the row off with its reason.</summary>
+    /// scan of a removal (Adopted), Kiln's spawn and destroy, and what GameNativeTamingWorld.BaitReady asks of the session:
+    /// kiln.spawn's world (spawn.world: the server world's save is loaded) and the entity serials (identity.entities). A build
+    /// without one has the row off with its reason; one that still waits keeps the row waiting, named.</summary>
     internal static readonly string[] Needs =
-        [NativeTaming.Capability, "world.entity_incarnation", WorldConcurrent.Capability, "world.find", "spawn.create", "spawn.destroy"];
+        [NativeTaming.Capability, "world.entity_incarnation", WorldConcurrent.Capability, "world.find", "spawn.create", "spawn.destroy",
+         "spawn.world", "identity.entities"];
 
     /// <summary>True on the thread the server world steps on while that world is here: a dedicated server's tick, or a world
     /// this game hosts (its own thread drives the mods while it runs, and its stop event runs there with the world intact).
@@ -34,12 +37,16 @@ internal static class NativeBaitRuntime
         Phase() is var phase && (phase == ServerPhase.Running || !running && phase == ServerPhase.Stopping) &&
         Backend.Current.OnServerWorldThread;
 
-    /// <summary>PlaceBait's switch (NativeTamingRuntime.BaitOn): the row is on, and a server world runs on this thread now
-    /// (the row follows the session every 25 steps; this answers at once).</summary>
+    /// <summary>PlaceBait's switch (NativeTamingRuntime.BaitOn): the row is on, and a server world runs on this thread now.
+    /// The row follows the session every 25 steps; where it disagrees with this thread (a world started or ended since), it is
+    /// reported again here, so a world's first steps (a ServerStartedEvent handler) are not refused and a refusal names the
+    /// row's reason of now.</summary>
     internal static bool On()
     {
         TamingCaps.Rows.Ensure();
-        return Capabilities.Is(NativeTaming.BaitCapability) && ServerWorld(running: true);
+        var here = ServerWorld(running: true);
+        if (here != Capabilities.Is(NativeTaming.BaitCapability)) TamingCaps.Rows.Refresh();
+        return here && Capabilities.Is(NativeTaming.BaitCapability);
     }
 
     /// <summary>The exception of a PlaceBait the switch refuses: the row's own reason, or, where the row still says available,
@@ -68,13 +75,14 @@ internal static class NativeBaitRuntime
     private static INativeTamingWorld World => NativeTamingRuntime.World;
     internal static int Count { get { lock (Gate) return Pending.Count; } }
 
-    private static bool Active(object? owner) => owner is not null &&
-        (owner is not ModContext mod || mod is { Alive: true, Unloading: false } && mod.Info.Side != ModSide.Client);
+    // Any live mod whose code runs on the server world's thread (PlaceBait's switch): a server or both mod, and on a host a
+    // client mod too, since the hosted world drives every mod there. A placement belongs to its mod until it unloads.
+    private static bool Active(object? owner) => owner is not null && (owner is not ModContext mod || mod is { Alive: true, Unloading: false });
 
     internal static Task<EntityId> Place(object? owner, NativeTamingState s, WorldPosition? at, double distance)
     {
         var creature = s.Creature;
-        if (!Active(owner)) return Refuse(owner, "Unloaded", "no live server mod");
+        if (!Active(owner)) return Refuse(owner, "Unloaded", "no live mod");
         if (!s.Bait.IsNone || s.Phase is NativeTamingPhase.PursuingBait or NativeTamingPhase.EatingBait)
             return Refuse(owner, "HasBait", $"{creature} already chose {s.Bait}");
         if (s.Required <= s.Progress) return Refuse(owner, "Complete", $"{creature} has no remaining steps");

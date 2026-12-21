@@ -63,7 +63,9 @@
           "world.ecs_read",
           "world.find",
           "spawn.create",
-          "spawn.destroy"
+          "spawn.destroy",
+          "spawn.world",
+          "identity.entities"
         ]
       },
       "writes": [
@@ -77,7 +79,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Taming/NativeTaming.cs:233-245",
-        "managed/services/Kiln.Taming/TamingStartup.cs:85-86"
+        "managed/services/Kiln.Taming/TamingStartup.cs:86-90"
       ],
       "confidence": "checked"
     },
@@ -116,8 +118,8 @@
         "NativeTamingState.TamedBy"
       ],
       "evidence": [
-        "managed/services/Kiln.Taming/NativeTaming.cs:581-595",
-        "managed/services/Kiln.Taming/NativeTaming.cs:726-768",
+        "managed/services/Kiln.Taming/NativeTaming.cs:668-681",
+        "managed/services/Kiln.Taming/NativeTaming.cs:831-890",
         "managed/services/Kiln.Taming/TamingStartup.cs:57-76"
       ],
       "confidence": "checked",

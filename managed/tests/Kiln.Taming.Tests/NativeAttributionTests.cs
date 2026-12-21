@@ -176,6 +176,42 @@ public sealed class NativeAttributionTests : IDisposable
 
     // ---- hooks of a mod's creature ----
 
+    // A host leaves its world and hosts another one, or the same one again, in the same process: entity ids start over. The
+    // watch kept the first world's state, so an animal of the second world with a reused id was read against the old one: a
+    // step, a bait eaten, a tame (and a hook's Remove took the second world's pet), and NativeTaming.Read named the first
+    // world's petter (review round 1). The watch starts anew with each server world (Lifecycle.ServerSession).
+    [Fact]
+    public void A_new_hosted_world_starts_the_watch_anew()
+    {
+        ulong world = 1;
+        NativeBaitRuntime.Epoch = () => world;
+        using var h = NativeTaming.Hook("game:animal_wildlife_dog_*", new NativeTamingHook { Tamed = _ => NativeTamedOutcome.Remove });
+        Tick();                                                       // world 1: the dog's first sight
+        _w.Alive.Add(new EntityId(9001));
+        _w.Set(Dog, NativeTamingRuntime.StateEat, bait: 9001);
+        NativeTamingRuntime.Petted(Dog, BotRef);                      // a mod's PetStep for the bot
+        Tick();
+        _w.Set(Dog, NativeTamingRuntime.StateEat, bait: 9001, progress: 1);
+        Tick();
+        Assert.Equal(BotRef, NativeTaming.Read(Dog)!.LastStepBy);
+        NativeTamingRuntime.Petted(Dog, OtherRef);                    // a PetStep for the other player, no step from it yet
+        _events.Clear();
+
+        world = 2;                                                    // the host closes it and hosts another world
+        _w.Alive.Remove(new EntityId(9001));                          // there 2042 is a tamed farm animal, its steps done
+        _w.Set(Dog, 0, progress: 2);
+        _w.Parts[(Dog, "IsTame")] = [1];
+        Assert.Null(NativeTaming.Read(Dog)!.LastStepBy);
+        for (var i = 0; i < 12; i++) Tick();
+        Assert.Empty(_events);
+        Assert.Empty(_w.Destroyed);
+
+        _w.Set(Dog, 0, progress: 1);                                  // world 2's own changes are watched as before
+        Tick();
+        var ev = Assert.IsType<NativeTamingProgressEvent>(Assert.Single(_events));
+        Assert.Equal((2, 1, NativeTamingCause.Other, (PlayerRef?)null), (ev.Before, ev.After, ev.Cause, ev.By));
+    }
+
     [Fact]
     public void A_hook_on_a_creature_gets_its_steps_and_decides_what_becomes_of_the_tamed_animal()
     {

@@ -48,7 +48,15 @@ public sealed class NativeTamingTests : IDisposable
         public Guid? TemplateOf(EntityId e) => Templates.TryGetValue(e, out var g) ? g : null;
         public bool Has(EntityId e, string component) => Parts.ContainsKey((e, component));
         public bool Exists(EntityId e) => Alive.Contains(e);
-        public IReadOnlyList<EntityId> Find(string component) => Parts.Keys.Where(k => k.Item2 == component).Select(k => k.Item1).ToList();
+        // kiln.world's scan; Finds counts the calls, FindThrows answers as kiln.world does off the server world's thread
+        public int Finds;
+        public Exception? FindThrows;
+        public IReadOnlyList<EntityId> Find(string component)
+        {
+            Finds++;
+            if (FindThrows is { } x) throw x;
+            return Parts.Keys.Where(k => k.Item2 == component).Select(k => k.Item1).ToList();
+        }
         public WorldPosition? Position(EntityId e) => Alive.Contains(e) ? At : null;
         public float? Yaw(EntityId e) => YawDeg;
 
