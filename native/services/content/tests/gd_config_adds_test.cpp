@@ -158,7 +158,7 @@ void setup() {
     // the resource (80 bytes): parts header +0, the part's events header +8, one PayUsageCost variant +16 with its payload at
     // +32 (time +32, impactValues +40: simple +40 with one variant at +56, scaled +48 none), the event's mana config at +72
     // (100). Kiln's near memory: the arena from +256 on.
-    arena.assign(1 << 16, 0);
+    arena.assign(1 << 18, 0);  // room for join_sync_flushes' items and their lists
     resource = reinterpret_cast<uintptr_t>(arena.data()), resource_size = 80;
     near_next = arena.data() + 256, near_end = arena.data() + arena.size();
     put_at<int32_t>(arena, 0, 8), put_at<uint32_t>(arena, 4, 1);
@@ -706,6 +706,163 @@ void transaction_rollback() {
     expect({{MANA, 100}, {SPECIAL, 7}, {FOURTH, 3}}, "after the rollback: code's add after b's");
     drop_owner(K);
 }
+
+// Batch 2A. The documented limit (gamedata.md, "Limit (1.0): content transactions"): a rollback puts the owner's list and values back,
+// not Kiln's note of its adds. A config taken off inside the transaction is in the list again after the rollback; a reset of it then
+// takes the owner's value off but leaves the config, with its default value, until the owner's next add to the list takes it off.
+void transaction_rollback_limit() {
+    apply_packs({with(A, {{path(STAMINA), 11}})});
+    const KilnOwner K = 53;
+    set_owner_label(K, "mod k");
+    uint64_t txn = 0;
+    {
+        std::lock_guard lock(store_mutex());
+        std::string err;
+        check(code_value(K, FOURTH, 8, &err), "code adds a config: " + err);
+        store_flush(&err);
+        check(store_txn_begin(K, &txn), "code's transaction begins");
+        check(code_value(K, FOURTH, gjson{{"reset", true}}, &err), "code takes its add off inside the transaction: " + err);
+        store_flush(&err);
+        check(game_list() == List{{MANA, 100}, {STAMINA, 11}}, "inside the transaction the add is off: " + text(game_list()));
+        KilnOwner o = 0;
+        uint32_t n = 0;
+        std::string why;
+        check(store_txn_rollback(txn, [] { after_changes(); }, &o, &n, &why) == TxnOutcome::Restored, "the rollback reads back as restored: " + why);
+    }
+    expect({{MANA, 100}, {STAMINA, 11}, {FOURTH, 8}}, "the rollback puts code's list and its value back");
+    {
+        std::lock_guard lock(store_mutex());
+        std::string err;
+        check(code_value(K, FOURTH, gjson{{"reset", true}}, &err), "code resets the config again: " + err);
+        store_flush(&err);
+    }
+    expect({{MANA, 100}, {STAMINA, 11}, {FOURTH, 3}}, "the limit: the reset takes code's value off, the config stays with its default value");
+    {
+        std::lock_guard lock(store_mutex());
+        std::string err;
+        check(code_value(K, THIRD, 5, &err), "code adds another config to the list: " + err);
+        store_flush(&err);
+    }
+    expect({{MANA, 100}, {STAMINA, 11}, {THIRD, 5}}, "code's next add to the list takes the config off");
+    drop_owner(K);
+    // the same through a reset of a path above the config (the entry's configs)
+    {
+        std::lock_guard lock(store_mutex());
+        std::string err;
+        check(code_value(K, FOURTH, 8, &err), "code adds the config again: " + err);
+        store_flush(&err);
+        check(store_txn_begin(K, &txn), "a second transaction begins");
+        check(code_value(K, FOURTH, gjson{{"reset", true}}, &err), "code takes its add off inside it: " + err);
+        store_flush(&err);
+        KilnOwner o = 0;
+        uint32_t n = 0;
+        std::string why;
+        check(store_txn_rollback(txn, [] { after_changes(); }, &o, &n, &why) == TxnOutcome::Restored, "the second rollback: " + why);
+        check(reset_path(K, KILN_GD_SEQUENCES, ge, "impactValues"), "code resets the event's configs");
+        store_flush(&err);
+    }
+    expect({{MANA, 100}, {STAMINA, 11}, {FOURTH, 3}}, "the limit, by a path above it: code's value off, the config stays with its default value");
+    drop_owner(K);
+    expect({{MANA, 100}, {STAMINA, 11}}, "code goes: its list goes with it");
+}
+
+// Batch 2A. A joining game on a modded server: two mods add a config each to many items (their packs, one item path at a time as
+// packs.cpp applies an "items" section through gd_item_path), then the content sync applies the server's state, a value for every
+// config the mods added to every item. Each of those configs is in the item's list already, so the sync's values move no path: the
+// whole state is one flush at its end, not one per item (EMBER #3; R1's F1). Every item's list keeps both mods' configs.
+void join_sync_flushes() {
+    constexpr int kItems = 48;
+    struct Guard {  // gd_item_path resolves an item path from the items registry's type: the event's layout here
+        const TType* was = fixture_registry.type;
+        Guard() { fixture_registry.type = &event; }
+        ~Guard() { fixture_registry.type = was; }
+    } guard;
+    // each item: the event's layout (time +0, simple configs header +8, scaled +16), one variant at +24, its mana config at +40
+    std::vector<Entry> items(kItems);
+    for (int i = 0; i < kItems; ++i) {
+        auto* p = static_cast<uint8_t*>(near_alloc(0, 48));
+        check(p != nullptr, "room for the items");
+        const int32_t list_rel = 16, el_rel = 12, mana = 100 + i;
+        const uint32_t one = 1, hash = 11, size = 8, id = MANA;
+        std::memcpy(p + 8, &list_rel, 4), std::memcpy(p + 12, &one, 4);
+        std::memcpy(p + 24, &hash, 4), std::memcpy(p + 28, &el_rel, 4), std::memcpy(p + 32, &size, 4);
+        std::memcpy(p + 40, &id, 4), std::memcpy(p + 44, &mana, 4);
+        items[i].id = 1000u + static_cast<uint32_t>(i), items[i].name = "Item_" + std::to_string(i), items[i].addr = reinterpret_cast<uintptr_t>(p);
+    }
+    auto item_list = [](const Entry& it) {
+        List out;
+        int32_t rel = 0;
+        uint32_t n = 0;
+        const uintptr_t h = it.addr + 8;
+        std::memcpy(&rel, reinterpret_cast<const void*>(h), 4), std::memcpy(&n, reinterpret_cast<const void*>(h + 4), 4);
+        for (uint32_t k = 0; rel && k < n; ++k) {
+            uint32_t hh = 0, sz = 0;
+            uintptr_t d = 0;
+            if (!blob_variant(h + rel + k * 12, &hh, &d, &sz)) return List{{0, 0}};
+            uint32_t id = 0;
+            int32_t v = 0;
+            std::memcpy(&id, reinterpret_cast<const void*>(d), 4), std::memcpy(&v, reinterpret_cast<const void*>(d + 4), 4);
+            out.push_back({id, v});
+        }
+        return out;
+    };
+    auto item_paths = [&](KilnOwner o, uint64_t seq, const std::vector<std::pair<uint32_t, int32_t>>& values, const std::string& src) {
+        for (const Entry& it : items)
+            for (const auto& [id, v] : values) {
+                std::string err;
+                check(gd_item_path(o, seq, it, path(id), v, src, &err) == 1, it.name + ": " + path(id) + ": " + err);
+            }
+    };
+    // the mods' packs (as content.cpp applies them: every pack owner's layers off, each pack in load order, a flush per document)
+    gd_packs_begin();
+    {
+        std::lock_guard lock(store_mutex());
+        for (KilnOwner o : kPackOwners) store_drop_owner(o);
+        std::string err;
+        store_flush(&err);
+        item_paths(A.owner, pack_seq(0, 1) + (++g_n), {{STAMINA, 11}}, source(A));
+        store_flush(&err);
+        item_paths(B.owner, pack_seq(1, 1) + (++g_n), {{SPECIAL, 7}}, source(B));
+    }
+    gd_packs_end();
+    for (int i = 0; i < kItems; ++i)
+        check(item_list(items[i]) == List{{MANA, 100 + i}, {STAMINA, 11}, {SPECIAL, 7}}, items[i].name + ": both mods' adds: " + text(item_list(items[i])));
+    // the content sync: the server's state, a value of both mods' configs on every item (the same values: both run the mods)
+    const KilnOwner Z = 52;
+    set_owner_label(Z, "sync");
+    {
+        std::lock_guard lock(store_mutex());
+        check(!store_layout_pending(), "after the packs nothing waits for a flush");
+        const uint64_t before = store_flush_count();
+        item_paths(Z, next_code_seq(), {{STAMINA, 11}, {SPECIAL, 7}}, "sync");
+        check(store_flush_count() == before, "the sync's " + std::to_string(2 * kItems) + " values of configs the mods added flush nothing per item (" +
+                                                 std::to_string(store_flush_count() - before) + " flushes)");
+        check(!store_layout_pending(), "nothing waits for a flush that moves a path");
+        std::string err;
+        store_flush(&err);
+        check(store_flush_count() == before + 1 && err.empty(), "the whole state is one flush at its end: " + err);
+    }
+    for (int i = 0; i < kItems; ++i)
+        check(item_list(items[i]) == List{{MANA, 100 + i}, {STAMINA, 11}, {SPECIAL, 7}}, items[i].name + ": after the sync: " + text(item_list(items[i])));
+    check(list_conflicts() == 0, "the sync's values over both mods' adds are no conflict on any list");
+    // b unloads (the server's state still holds b's config): the sync's add keeps it on every item, after a's
+    gd_packs_begin();
+    {
+        std::lock_guard lock(store_mutex());
+        for (KilnOwner o : kPackOwners) store_drop_owner(o);
+        std::string err;
+        store_flush(&err);
+        item_paths(A.owner, pack_seq(0, 1) + (++g_n), {{STAMINA, 11}}, source(A));
+    }
+    gd_packs_end();
+    for (int i = 0; i < kItems; ++i)
+        check(item_list(items[i]) == List{{MANA, 100 + i}, {STAMINA, 11}, {SPECIAL, 7}}, items[i].name + ": b gone, the sync's add of b's config stays: " +
+                                                                                       text(item_list(items[i])));
+    drop_owner(Z);
+    apply_packs({});
+    for (int i = 0; i < kItems; ++i)
+        check(item_list(items[i]) == List{{MANA, 100 + i}}, items[i].name + ": every owner gone: the item's own list: " + text(item_list(items[i])));
+}
 }  // namespace
 
 int main() {
@@ -716,7 +873,8 @@ int main() {
              {"match the server", match_the_server}, {"code reset", code_reset},
              {"values of added configs are leaves", values_of_added_configs_are_leaves}, {"registry copy of a config", registry_copy_of_a_config},
              {"reset before a flush", reset_before_a_flush}, {"transaction rollback", transaction_rollback},
-             {"conflicts only where an add is lost", conflicts_only_where_an_add_is_lost}, {"reset of a field", reset_of_a_field}}) {
+             {"conflicts only where an add is lost", conflicts_only_where_an_add_is_lost}, {"reset of a field", reset_of_a_field},
+             {"join sync flushes", join_sync_flushes}, {"transaction rollback limit", transaction_rollback_limit}}) {
         try {
             run();
         } catch (const std::exception& e) {

@@ -119,8 +119,10 @@ which only sizes the search for candidates; see [creatures.md](creatures.md), "S
     **Limit (1.0): content transactions.** A transaction's rollback ([content.md](content.md), "Content transactions") puts the
     owner's list and its values back, but not Kiln's note of which configs that owner adds to the list. At the owner's next
     add to the same list, a config it added inside the rolled-back transaction comes back (with the config's default value,
-    the one it was built from, unless another owner sets one), and a config it took off inside it goes again. Only Kiln.Blocks'
-    routed weapons use transactions today.
+    the one it was built from, unless another owner sets one), and a config it took off inside it goes again. Until that next
+    add, a reset of a config it took off inside the transaction (by the config's path or by a path above it) takes the owner's
+    value off but leaves the config in the list, with its default value. Only Kiln.Blocks' routed weapons use transactions
+    today.
 - **Read-only**: identity fields (`guid`, `configId`, `configGuid`, `objectId`, `buffTypeId`, `resourceId`, `itemId`,
   `programId`); BlobStrings (names). References (`TemplateReference`, `ObjectReference<…>`) are writable when Kiln can
   check the target: a loaded resource of that type, by GUID or by name (`"SpawnTemplate": "Explosion_Player_Spell_IceBolt_1"`),
