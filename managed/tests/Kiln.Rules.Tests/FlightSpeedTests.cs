@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System.Reflection;
+using System.Runtime.InteropServices;
 using Xunit;
 
 namespace Kiln.Rules.Tests;
@@ -41,6 +42,9 @@ public class FlightSpeedTests
         // the native struct of an unset rule carries the defaults (kiln.rules' store() keeps them)
         var native = RulesNative.Of(Combine(Flight).Native);
         Assert.Equal(100u, native.Size);
+        Assert.Equal(100, Marshal.SizeOf<RulesNative.Player>());  // kiln_rules.h: appended after the 92-byte layout
+        Assert.Equal(92, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.FlightVerticalSpeed)));
+        Assert.Equal(96, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.FlightVerticalSprint)));
         Assert.Equal(8f, native.FlightVerticalSpeed);
         Assert.Equal(2.5f, native.FlightVerticalSprint);
     }
