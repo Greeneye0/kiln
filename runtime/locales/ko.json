@@ -729,6 +729,7 @@
     "not_default": "기본값이 아님",
     "confirm": "확인",
     "keep_key": "취소",
+    "cancel": "변경 취소",
     "shared_with": "함께 사용 중: {owner}: {action}",
     "owner_action": "{owner}: {action}",
     "action_context": "{action} ({context})",

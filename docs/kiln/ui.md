@@ -1803,6 +1803,10 @@ Since 1.0 the binding reads it back: `KeyBinding.Context` is the selector the la
 instance) and `KeyBinding.ContextValue` its value, both null when the binding has none. Any thread; they stay after
 `Dispose`. The selector's own `Active` is a separate value: it says which value fires now.
 
+A data pack's key can have a context too: [`"context": { "of": "game.screen", "is": "Map" }`](modding/ui-blocks.md#a-key-that-works-in-one-place-only-since-10)
+(since 1.0). Kiln makes that `KeyContext`, one per value, and sets its `Active` each time the value changes; `Follows` is the name the
+pack wrote in `of` (a config entry's in full: `config.<config id>/<path>`), and null for a context your mod made.
+
 For `RegisterClickModifier`, the mod supplies the hit test and the left click. The player taps and releases
 Ctrl, Shift or Alt alone to choose a modifier. The modifier reaches the game by default. Read `IsDown` in
 the click handler after selecting the target, even when the player began holding the key over another target.

@@ -69,6 +69,9 @@ public static class GameLanguage
         "cs-cz", "da-dk", "fi-fi", "el-gr", "hu-hu", "no-no", "nb-no", "ro-ro", "sv-se", "uk-ua",
     ];
 
+    /// <summary>Every key <see cref="Current"/> can be.</summary>
+    internal static IReadOnlyList<string> All { get; } = Keys[1..];
+
     /// <summary>"de-de", "en-us", ...; "en-us" when unknown (dedicated server, the game's source strings, an older build).</summary>
     public static string Current => KeyOf(Ui.Screens.Current.LanguageId);
 

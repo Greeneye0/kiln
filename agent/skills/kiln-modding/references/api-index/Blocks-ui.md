@@ -38,6 +38,7 @@
 - `AdditionalKeys { get; init; } -> IReadOnlyDictionary<string, string>?` `0.2.63` — Other default shortcuts by stable slot ID.
 - `Category { get; init; } -> string?` — The group in the Keys tab.
 - `Comment { init; }` — A note in a data file, ignored.
+- `Context { get; init; } -> UiKeyContext?` `upcoming` — Fire only while a value is this one: `new UiKeyContext { Of = "game.screen", Is = "Map" }`.
 - `ContextLabel { get; init; } -> UiText?` `upcoming` — When the key works, in a few words ("While gliding", "World map"): the Keys page shows it beside the description and...
 - `Description { get; init; } -> UiText?` — What the Keys tab says.
 - `Does { get; init; } -> UiAction` — What the key does.
@@ -213,6 +214,10 @@ enum: Blur, Enter
 - `Key { get; init; } -> string` — The slot's key, `l:` + 8 hex digits of the page + `:` + the slot index: the row key a table tells slots apart by.
 - `Pide { get; init; } -> uint` — The stack's own item entity in this game's world; 0 for a plain stack without one.
 - `SlotIndex { get; init; } -> byte` — The slot's index in its page.
+
+## UiKeyContext `upcoming` — When a `KeyBindingBlock`'s key fires: only while the value `UiKeyContext.Of` names is `UiKeyContext.Is`.
+- `Is { get; init; } -> object` — What it has to be: a true/false, a number or a text, as the value takes (an option of `game.screen`, of `game.state`...
+- `Of { get; init; } -> string` — The value's name: any single value a condition may test outside a window (`game.screen`, `game.inGame`...
 
 ## UiMenu — An entry in the game's own menus that opens a window.
 - `In { get; init; } -> UiMenuIn` — Which of the game's menus holds the entry.

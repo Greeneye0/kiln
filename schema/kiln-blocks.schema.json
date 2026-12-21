@@ -4414,6 +4414,29 @@
       "pattern": "^(game|config|state|mod|world|stats|row|node)\\.[A-Za-z0-9_.\\-/:]+$",
       "description": "A value: state.<key> (the window's state), mod.<id> (the mod's own data), world.local.<name> / world.server.<name> (live game values), stats.<mod>/<id>, or game.<name> (fps, frameMs, state, inGame, screen, language, clock) or config.<path> of this mod's config (config.<config id>/<path> when two configs have the path)."
     },
+    "uiKeyContext": {
+      "type": "object",
+      "required": [
+        "of",
+        "is"
+      ],
+      "description": "When the key fires: only while the value named in \"of\" equals \"is\". Keys that follow one value and wait for different values can never fire together, so the Keys page does not show them as sharing a key. While the value cannot be read the key does not fire. A key that types fires in play only: for one of the game's screens it needs onGameScreens too. Since 1.0.",
+      "properties": {
+        "of": {
+          "$ref": "#/$defs/uiBind",
+          "description": "The value's name, any single value but a window's state, a row's or a node's: game.screen, game.state, game.inGame, config.<path>, mod.<id>, world.local.<name>."
+        },
+        "is": {
+          "type": [
+            "boolean",
+            "number",
+            "string"
+          ],
+          "description": "What it has to be: true or false, a number, or a text; one of its names for game.screen, game.state, game.language and an enum entry."
+        }
+      },
+      "additionalProperties": false
+    },
     "uiSet": {
       "type": "object",
       "required": [
@@ -5542,7 +5565,7 @@
         },
         "description": {
           "$ref": "#/$defs/uiText",
-          "description": "What the Keys tab says. Default: the block's name."
+          "description": "What the Keys tab says. Default: the block's name. Plain or per language; since 1.0 it follows a change of the game's language."
         },
         "help": {
           "$ref": "#/$defs/uiText",
@@ -5550,7 +5573,11 @@
         },
         "contextLabel": {
           "$ref": "#/$defs/uiText",
-          "description": "When the key works, in a few words (\"While gliding\", \"World map\"): the Keys page shows it beside the description and where another action shares the key, and its search finds it. Text for the player only: it changes nothing about when the key fires. Since 1.0."
+          "description": "When the key works, in a few words (\"While gliding\", \"World map\"): the Keys page shows it beside the description and where another action shares the key, and its search finds it. Text for the player only: it changes nothing about when the key fires (context does). Since 1.0."
+        },
+        "context": {
+          "$ref": "#/$defs/uiKeyContext",
+          "description": "Fire only while a value is this one: { \"of\": \"game.screen\", \"is\": \"Map\" }. Left out: everywhere. Since 1.0."
         },
         "category": {
           "type": "string",

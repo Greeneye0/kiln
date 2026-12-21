@@ -1353,7 +1353,7 @@ internal static unsafe partial class UiEngine
                 // One selector value per press, even if the first callback changes it.
                 contexts ??= [];
                 if (!contexts.TryGetValue(scope.Context, out var active))
-                    contexts[scope.Context] = active = scope.Context.Active;
+                    contexts[scope.Context] = active = scope.Context.AtPress();
                 if (active != scope.Value)
                 {
                     if (b.ClickModifier && k.Repeat == 0) b.Hold(physical, active: false);

@@ -23,6 +23,8 @@ Kiln.JobTask.Radius.get -> double
 Kiln.JobTask.Radius.init -> void
 Kiln.JobTask.Station.get -> string!
 Kiln.JobTask.Station.init -> void
+Kiln.KeyBindingBlock.Context.get -> Kiln.UiKeyContext?
+Kiln.KeyBindingBlock.Context.init -> void
 Kiln.KeyBindingBlock.ContextLabel.get -> Kiln.UiText?
 Kiln.KeyBindingBlock.ContextLabel.init -> void
 Kiln.MaterialBlock.ShaderConstants.get -> System.Collections.Generic.IReadOnlyList<float>?
@@ -194,3 +196,16 @@ Kiln.StationMenuLayer.Station.get -> Kiln.BlockHandle<Kiln.StationBlock!>!
 static Kiln.StationMenus.Find(string! key) -> Kiln.StationMenuLayer?
 static Kiln.StationMenus.Layers(Kiln.BlockHandle<Kiln.StationBlock!>! station) -> System.Collections.Generic.IReadOnlyList<Kiln.StationMenuLayer!>!
 Kiln.NpcControl.PoseState.get -> Kiln.AnimState?
+Kiln.UiKeyContext
+Kiln.UiKeyContext.<Clone>$() -> Kiln.UiKeyContext!
+Kiln.UiKeyContext.Equals(Kiln.UiKeyContext? other) -> bool
+Kiln.UiKeyContext.Is.get -> object!
+Kiln.UiKeyContext.Is.init -> void
+Kiln.UiKeyContext.Of.get -> string!
+Kiln.UiKeyContext.Of.init -> void
+Kiln.UiKeyContext.UiKeyContext() -> void
+override Kiln.UiKeyContext.Equals(object? obj) -> bool
+override Kiln.UiKeyContext.GetHashCode() -> int
+override Kiln.UiKeyContext.ToString() -> string!
+static Kiln.UiKeyContext.operator !=(Kiln.UiKeyContext? left, Kiln.UiKeyContext? right) -> bool
+static Kiln.UiKeyContext.operator ==(Kiln.UiKeyContext? left, Kiln.UiKeyContext? right) -> bool
