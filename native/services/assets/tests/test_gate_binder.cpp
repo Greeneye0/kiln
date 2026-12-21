@@ -104,7 +104,7 @@ KilnResult KILN_CALL r_copy(const KilnAssetKey* key, void* buffer, size_t capaci
     ++g_rules_copies;
     return rules_answer(key, "-AS-SERVED", buffer, capacity, out_len, why, why_cap);
 }
-const KilnResourceRulesApi g_rules = {{sizeof(KilnResourceRulesApi), KILN_RESOURCE_RULES_VERSION}, &r_read, nullptr, nullptr, &r_copy, nullptr, nullptr};
+const KilnResourceRulesApi g_rules = {{sizeof(KilnResourceRulesApi), KILN_RESOURCE_RULES_VERSION}, &r_read, nullptr, nullptr, &r_copy, nullptr, nullptr, nullptr, nullptr};
 
 const void* KILN_CALL services(KilnStr name, uint32_t version) {
     if (std::string_view(name.ptr, name.len) == KILN_GATE_INTERNAL_SERVICE) return &g_table;

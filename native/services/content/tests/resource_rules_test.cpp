@@ -10,6 +10,7 @@
 // both; the RR_TODAY build is the red run of the cases a player can notice (PART-B-DESIGN.md).
 #include <windows.h>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -22,6 +23,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include "../code_frontend.h"
 #include "../content.h"
 #include "../store.cpp"
 #include "../resource_rules.cpp"
@@ -451,6 +453,7 @@ void fresh() {
     g_assets_on = true;
     g_keep_place = false;
     g_world = false;
+    store_settle_due(false);
 }
 size_t logged(const std::string& part) {
     return static_cast<size_t>(std::count_if(g_log.begin(), g_log.end(), [&](const std::string& l) { return l.find(part) != std::string::npos; }));
@@ -967,6 +970,102 @@ void hold_is_the_store_lock() {
     sees(view(served(k)), 10.f, 2, 150, "the edit");
 }
 
+// try_hold and held: Overrides takes the store lock without waiting while it holds its own lock, and asks whether this thread holds
+// it already (a pack section's code runs under it) before it waits for its own.
+void try_hold_and_held() {
+    const KilnResourceRulesApi* T = rr::table();
+    check(T->held() == 0, "held: no hold yet");
+    int other = -1;
+    std::thread([&] {
+        other = T->try_hold();
+        if (other) T->release();
+    }).join();
+    check(other == 1, "try_hold: a free lock is taken");
+    T->hold();
+    check(T->held() == 1, "held: under a hold");
+    check(T->try_hold() == 1, "try_hold: this thread holds it already (recursive)");
+    T->release();
+    std::thread([&] {
+        other = T->try_hold();
+        if (other) T->release();
+        if (T->held()) other = 2;
+    }).join();
+    check(other == 0, "try_hold: another thread's lock is not waited for");
+    T->release();
+    check(T->held() == 0, "held: released");
+    {
+        std::lock_guard lock(store_mutex());  // kiln.content's own code (a pack section runs under this)
+        check(T->held() == 1, "held: under kiln.content's own lock");
+    }
+}
+
+// A Gate mod's Content writes wait on the tick thread and land together at the store lock's next taking (code_frontend.h settle),
+// or at the step's end. A field edit took no store lock before 1.0 and landed none of them; now it takes the lock, as a read does
+// (codefront::Look, content.cpp read_lock): a registry turn and a flush per edit would bring back a write-per-turn loop's cost and,
+// mid-step, write items the world's job threads read. probe_settle is codefront::settle's own test of the Look.
+int g_landed = 0;
+void probe_settle() {
+    if (!codefront::tl_look) ++g_landed;
+}
+void hold_lands_nothing_that_waits() {
+    const KilnAssetKey k = key_of(27);
+    game(k);
+    const KilnResourceRulesApi* T = rr::table();
+    g_landed = 0;
+    store_settle_due(true, &probe_settle);
+    T->hold();
+    T->release();
+    check(g_landed == 0, "a hold lands no Gate write that waits (" + std::to_string(g_landed) + " landings)");
+    Edits e(k);
+    check(edit(e, 24, int32_t{150}) != 0, "a put without a hold: " + e.why);
+    check(g_landed == 0, "a put lands none either (" + std::to_string(g_landed) + " landings)");
+    give_back(e, e.claims.begin()->first);
+    check(g_landed == 0, "a remove lands none either (" + std::to_string(g_landed) + " landings)");
+    std::lock_guard lock(store_mutex());  // anything else that takes the lock lands them, as before
+    check(g_landed == 1, "the next lock lands them");
+    store_settle_due(false);
+}
+
+// How long a field edit holds the store lock (Overrides' hold around kiln.content's put): what the tick thread, or a world job thread
+// acquiring a drop table (content.cpp note_table), can wait for a Set on another thread. Over this resource in a world, with a rule
+// on it and a list a rule made longer, a new value each time (a new block each time). Printed; bound loosely (a loaded runner).
+void a_put_holds_the_store_lock_briefly() {
+    const KilnAssetKey k = key_of(28);
+    game(k);
+    Edits e(k);
+    check(edit(e, 24, int32_t{150}) != 0, "an edit before the world: " + e.why);
+    world_start([&] {
+        rule_scale(kRuleX, served(k), 0, 2.f);
+        rule_add_config(kRuleList, served(k), 3, 0.75f);
+    });
+    const KilnResourceRulesApi* T = rr::table();
+    constexpr int kPuts = 2000;
+    double total = 0, longest = 0;
+    uint64_t last = 0;
+    for (int i = 0; i < kPuts; ++i) {
+        if (last) e.claims.erase(last);  // Overrides replaces the mod's claim on the field
+        const auto t0 = std::chrono::steady_clock::now();
+        T->hold();
+        last = edit(e, 4, 1.f + static_cast<float>(i));
+        T->release();
+        const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
+        check(last != 0, "edit " + std::to_string(i) + ": " + e.why);
+        total += us, longest = std::max(longest, us);
+    }
+    View v = view(served(k));
+    sees(v, 20.f, 3, 150, "after the puts: x2 once, the rule's entry, the edit before the world");
+    eq(v.speed, static_cast<float>(kPuts), "the last edit");
+    std::printf("     a put under the hold: %.1f us on average, %.1f us at most (%d puts of a %zu-byte resource)\n", total / kPuts, longest,
+                kPuts, size_t{64});
+#if defined(__SANITIZE_ADDRESS__)
+    constexpr double kBound = 10000.0;  // ASan makes it about ten times slower (198 us on win1 against 19 us plain)
+#else
+    constexpr double kBound = 1000.0;
+#endif
+    check(total / kPuts < kBound, "a put holds the store lock for " + std::to_string(total / kPuts) + " us on average (bound " +
+                                      std::to_string(kBound) + " us)");
+}
+
 struct Case {
     const char* name;
     void (*fn)();
@@ -993,6 +1092,9 @@ const Case kCases[] = {
     {"a world end adds no block", world_end_adds_no_block, true},
     {"a world end under another override", world_end_under_another_override, true},
     {"hold is the store lock", hold_is_the_store_lock, true},
+    {"try_hold and held", try_hold_and_held, true},
+    {"a hold lands nothing that waits", hold_lands_nothing_that_waits, true},
+    {"a put holds the store lock briefly", a_put_holds_the_store_lock_briefly, true},
 };
 }  // namespace
 

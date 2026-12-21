@@ -18,8 +18,12 @@
  * Threads: any. put and remove take kiln.content's store lock; read and copy take only leaf locks (they may be called under
  * another service's lock, as the Gate's write is). Lock order: kiln.content's store lock comes before Overrides' own lock (a pack
  * section's code, kiln.gamedata register_section, runs under the store lock and may call Overrides), so Overrides takes it with
- * hold() before its own and lets it go with release() (put and remove then take it again, recursively). `why` (optional,
- * NUL-terminated, cut to why_cap) says what went wrong.
+ * hold() or try_hold() before its own and lets it go with release() (put and remove then take it again, recursively). A mod's own
+ * code may run under Overrides' lock (an Overrides.Claim's apply or restore) and take the store lock too (a Content write), so
+ * Overrides never waits for one of the two while it holds the other, except while held() says kiln.content's code holds the store
+ * lock on this thread (Kiln.Api's Overrides.cs). The lock is taken as a read takes it: the Gate's Content writes that wait on the
+ * thread (code_frontend.h) are not landed by hold, put or remove. `why` (optional, NUL-terminated, cut to why_cap) says what went
+ * wrong.
  */
 #ifndef KILN_RESOURCE_RULES_H
 #define KILN_RESOURCE_RULES_H
@@ -77,10 +81,15 @@ typedef struct KilnResourceRulesApi {
      *   included), each list, text, optional and variant they refer to outside them read where it lies and put behind them, its
      *   offset corrected, so the copy reads right at any address. Results as for read. */
     KilnResult(KILN_CALL* copy)(const KilnAssetKey* key, void* buffer, size_t capacity, size_t* out_len, char* why, size_t why_cap);
-    /* hold: takes kiln.content's store lock (recursive) on this thread; release: lets it go, on the same thread, once per hold.
-     *   Overrides holds it around every change it puts through put or remove, before its own lock (Threads, above). */
+    /* hold: takes kiln.content's store lock (recursive) on this thread; release: lets it go, on the same thread, once per hold
+     *   or try_hold that gave 1. Overrides holds it around every change it puts through put or remove, before its own lock
+     *   (Threads, above). */
     void(KILN_CALL* hold)(void);
     void(KILN_CALL* release)(void);
+    /* try_hold: as hold when the lock is free or this thread holds it (1), else 0 at once. held: 1 when this thread holds the
+     *   store lock (kiln.content runs a pack section's code under it, or a hold), else 0. */
+    int(KILN_CALL* try_hold)(void);
+    int(KILN_CALL* held)(void);
 } KilnResourceRulesApi;
 
 #ifdef __cplusplus

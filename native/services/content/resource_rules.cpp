@@ -29,6 +29,7 @@
 #include <mutex>
 #include <set>
 
+#include "code_frontend.h"
 #include "gamedata.h"
 
 namespace kc::rr {
@@ -561,8 +562,20 @@ KilnResult KILN_CALL t_copy(const KilnAssetKey* key, void* buffer, size_t capaci
     return give(bytes, buffer, capacity, out_len);
 }
 
-void KILN_CALL t_hold() { store_mutex().lock(); }
+// Overrides' hold, put and remove take the store lock as a read does (content.cpp read_lock): a field edit took no store lock before
+// 1.0, so the Gate's Content writes that wait on this thread (code_frontend.h) land at the next other taking or the step's end, as
+// they did, not at each edit (a registry turn and a flush per edit, mid-step too).
+void KILN_CALL t_hold() {
+    const codefront::Look look;
+    store_mutex().lock();
+}
 void KILN_CALL t_release() { store_mutex().unlock(); }
+int KILN_CALL t_try_hold() { return store_mutex().try_lock() ? 1 : 0; }  // try_lock lands nothing
+int KILN_CALL t_held() { return store_locked_here() ? 1 : 0; }
+std::unique_lock<StoreMutex> quiet_lock() {
+    const codefront::Look look;
+    return std::unique_lock<StoreMutex>(store_mutex());
+}
 
 KilnResult KILN_CALL t_put(KilnOwner owner, const KilnAssetKey* key, const void* original, size_t len, const KilnResourceEdit* edits,
                            size_t count, char* why, size_t why_cap) {
@@ -573,7 +586,7 @@ KilnResult KILN_CALL t_put(KilnOwner owner, const KilnAssetKey* key, const void*
     if (!A || !A->resource_put || !A->resource_data) return say(why, why_cap, "kiln.assets is not here"), KILN_ERR_UNAVAILABLE;
     const TType* type = resource_type(key->type);
     if (!type) return say(why, why_cap, "its type is not in the game's reflection"), KILN_ERR_UNAVAILABLE;
-    std::lock_guard lock(store_mutex());
+    const auto lock = quiet_lock();
     const KeyBytes kb = key_bytes(*key);
     const auto it = g_records.find(kb);
     Record r = it != g_records.end() ? it->second : Record{};
@@ -625,7 +638,7 @@ KilnResult KILN_CALL t_remove(KilnOwner owner, const KilnAssetKey* key, uint32_t
     if (!key || !owner) return KILN_ERR_INVALID_ARGUMENT;
     const KilnAssetsApi* A = assets_api();
     if (!A || !A->resource_remove) return KILN_ERR_UNAVAILABLE;
-    std::lock_guard lock(store_mutex());
+    const auto lock = quiet_lock();
     const KeyBytes kb = key_bytes(*key);
     const auto it = g_records.find(kb);
     if (it != g_records.end() && !(flags & KILN_RESOURCE_RULES_FORGET) && g_running && it->second.home &&
@@ -655,7 +668,7 @@ KilnResult KILN_CALL t_remove(KilnOwner owner, const KilnAssetKey* key, uint32_t
 }
 
 const KilnResourceRulesApi kTable = {{sizeof(KilnResourceRulesApi), KILN_RESOURCE_RULES_VERSION}, &t_read, &t_put, &t_remove, &t_copy,
-                                     &t_hold, &t_release};
+                                     &t_hold, &t_release, &t_try_hold, &t_held};
 
 }  // namespace
 
