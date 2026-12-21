@@ -150,6 +150,64 @@ public sealed unsafe class CameraFakeTests
         }
     }
 
+    // review of L8: where 1.0's fake follows kiln.camera (state.cpp) more closely than 33.22's (the release note's three cases)
+    [Fact]
+    public void AHolderStaysUntilItsSuccessorAppliesAndALeaseEndedBeforeItsAnswerIsCancelled()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        kiln.Step(2);
+        nint tag = 0x3c02;
+        var mem = (byte*)NativeMemory.AllocZeroed(1024);
+        var req = (CameraAbi.Request*)mem;
+        var lease = (ulong*)(mem + 256);
+        var handle = (ulong*)(mem + 320);
+        try
+        {
+            Assert.Equal(FakeTables.Ok, T->Subscribe(0, &OnChange, (void*)tag, handle));
+            *req = Mode(7, 10);
+            Assert.Equal(FakeTables.Ok, kiln.Run(() => T->Apply(1, req, lease, &OnDone, (void*)tag)));
+            var holder = *lease;
+            kiln.Step();
+            Take(tag);
+
+            // (a) a higher priority of another owner waits: the holder stays in force until the step its successor applies
+            *req = Mode(7, 20);
+            Assert.Equal(FakeTables.Ok, kiln.Run(() => T->Apply(2, req, lease, &OnDone, (void*)tag)));
+            var successor = *lease;
+            Assert.Equal([holder, successor], kiln.Camera.Leases);
+            // (c) the holder's update while its successor waits: Busy (one apply or update in flight), not UnknownLease
+            *req = Mode(7, 10);
+            Assert.Equal(FakeTables.Ok, kiln.Run(() => T->Update(1, holder, 0, req, &OnDone, (void*)tag)));
+            kiln.Step();
+            var seen = Take(tag);
+            Assert.Contains($"done {holder} ok=0 reason={CameraAbi.Busy} flags=0 rev=1", seen);
+            // the holder ends superseded just before its successor's answer and APPLIED (the fake answers in the order of the calls)
+            Assert.Equal([$"change {holder} kind=3 end={CameraAbi.EndSuperseded} rev=1", $"done {successor} ok=1 reason=0 flags=0 rev=1",
+                $"change {successor} kind=1 end=0 rev=1"], seen.Where(s => !s.StartsWith($"done {holder} ", StringComparison.Ordinal)).ToArray());
+            Assert.Equal([successor], kiln.Camera.Leases);
+
+            // (b) a lease its owner ends before its answer: the apply is answered Cancelled (24), the lease ends
+            // CancelledBeforeApply and never applies; the service's order: the apply's answer, the end's, then the change
+            *req = Mode(8, 1);
+            Assert.Equal(FakeTables.Ok, kiln.Run(() => T->Apply(3, req, lease, &OnDone, (void*)tag)));
+            var early = *lease;
+            Assert.Equal(FakeTables.Ok, kiln.Run(() => T->End(3, early, &OnDone, (void*)tag)));
+            Assert.DoesNotContain(early, kiln.Camera.Leases);
+            kiln.Step();
+            Assert.Equal([$"done {early} ok=0 reason=24 flags=0 rev=0", $"done {early} ok=1 reason=0 flags=0 rev=0",
+                $"change {early} kind=3 end={CameraAbi.EndCancelledBeforeApply} rev=0"], Take(tag));
+            kiln.Step();
+            Assert.Empty(Take(tag));
+            Assert.Equal([successor], kiln.Camera.Leases);
+        }
+        finally
+        {
+            T->Unsubscribe(*handle);
+            NativeMemory.Free(mem);
+        }
+    }
+
     [Fact]
     public void LeasesAnswerTheStepAfterTheCallInTheServicesOrder()
     {

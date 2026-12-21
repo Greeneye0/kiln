@@ -583,6 +583,8 @@ internal sealed unsafe class CameraFake : IKitFake
                         state.Ended[id] = owner;
                         // a lease still waiting for its apply's answer ends CancelledBeforeApply (the apply is answered Cancelled)
                         var why = lease.Applied ? CameraAbi.EndReleased : CameraAbi.EndCancelledBeforeApply;
+                        // as the service: a lease that never applied has no revision, so its end's answer and change say 0
+                        if (!lease.Applied) lease.Revision = 0;
                         state.Queue.Add(() => Answer(fn, u, lease, id, true, 0));
                         state.Queue.Add(() => Raise(lease, CameraAbi.Ended, why));
                     }
