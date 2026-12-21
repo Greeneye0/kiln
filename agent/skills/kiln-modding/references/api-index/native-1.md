@@ -109,7 +109,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_assets.h `KilnAssetsApi.icon_register_file` @16
 - kiln_assets.h `KilnAssetsApi.icon_remove` @24
 - kiln_assets.h `KilnAssetsApi.icon_state` @32
-- kiln_assets.h `KilnAssetsApi.resource_put` @40 — resource_put: serve 'data' (copied) for 'key': a new resource, or the replacement of a game resource (flags).
+- kiln_assets.h `KilnAssetsApi.resource_put` @40 — resource_put: serve 'data' (copied) for 'key': a new resource, or the replacement of one the game has or...
 - kiln_assets.h `KilnAssetsApi.resource_remove` @48
 - kiln_assets.h `KilnAssetsApi.resource_read` @56
 - kiln_assets.h `KilnAssetsApi.resource_list` @64
