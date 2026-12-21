@@ -36,6 +36,7 @@ struct Task {
 std::mutex g_mutex;
 std::unordered_map<KilnOwner, std::string> g_owners;  // live owners
 std::unordered_set<KilnOwner> g_host_owners;          // the live ones owner_create_managed_host made
+std::unordered_set<KilnOwner> g_host_made;            // every one it made, also once revoked (ids are never reused)
 std::unordered_set<KilnOwner> g_external_owners;      // the live ones owner_create_external made
 std::unordered_map<KilnOwner, uint32_t> g_grants;     // KILN_OWNER_GRANT_* of live owners that hold any
 KilnOwner g_next_owner = 1;
@@ -65,12 +66,19 @@ KilnOwner owner_create_managed_host(std::string_view id) {
     const KilnOwner o = g_next_owner++;
     g_owners.emplace(o, std::string(id));
     g_host_owners.insert(o);
+    g_host_made.insert(o);
     return o;
 }
 
 bool owner_managed_host(KilnOwner owner) {
     std::lock_guard lock(g_mutex);
     return g_host_owners.count(owner) != 0;
+}
+
+bool owner_made_by_managed_host(KilnOwner owner) {
+    if (owner == 0) return false;
+    std::lock_guard lock(g_mutex);
+    return g_host_made.count(owner) != 0;
 }
 
 KilnOwner owner_create_external(std::string_view id) {
@@ -200,8 +208,10 @@ KilnResult KILN_CALL api_owner_id(KilnOwner owner, char* buf, size_t cap, size_t
     }
     return id.size() + 1 > cap ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
 }
+uint32_t KILN_CALL api_owner_managed_host(KilnOwner owner) { return owner_made_by_managed_host(owner) ? 1u : 0u; }
 const KilnOwnersInternalApi g_owners_internal = {
-    {sizeof(KilnOwnersInternalApi), KILN_OWNERS_INTERNAL_VERSION}, &api_owner_grant, &api_owner_grants, &api_owner_id};
+    {sizeof(KilnOwnersInternalApi), KILN_OWNERS_INTERNAL_VERSION}, &api_owner_grant, &api_owner_grants, &api_owner_id,
+    &api_owner_managed_host};
 }  // namespace
 
 const KilnOwnersInternalApi* owners_internal_table() { return &g_owners_internal; }
