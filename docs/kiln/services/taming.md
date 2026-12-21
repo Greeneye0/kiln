@@ -168,12 +168,13 @@ A step's cost is exact and receipted ([item-costs.md](item-costs.md)): `Progress
   save). With the Gate's save, a world session reads its saved holds back for its first 120 seconds of world time (the
   Gate hands the list back at a turn after the world loads, which can come after Kiln.Taming has written the list in
   that session): what the save brings is kept and written again with the holds of that session. A world's list carries
-  only that world session's holds. Within a session, an attempt held, given back or forfeited in it is never taken from
-  a list again, and neither is an element of another taming mod's definition; a receipt given back (or whose refund is
-  uncertain) is never held again while the server process runs. A hold forfeited only because its world ended
-  (`WorldEnded`) stays in that world's save: when that world runs again (a restart, or a host who goes back to it), the
-  hold comes back with the time it had left, and its owner can still get it (`TamingRefundsReturnedEvent` of the same
-  attempt). A list that lands after the 120 seconds is not read. A paid receipt is still given back at most once, whichever path or id asks (kiln.item_costs keeps its own
+  only that world session's holds, and each world's rows start empty (kiln.pets), so a world never takes another
+  world's holds. Within a session, an attempt held, given back or forfeited in it as that session's hold is never taken
+  from a list again, and neither is an element of another taming mod's definition; a receipt given back (or whose refund
+  is uncertain, or that kiln.item_costs answers `AlreadyRefunded`) is never held again while the server process runs. A
+  hold forfeited only because its world ended (`WorldEnded`) stays in that world's save: when that world runs again (a
+  restart, or a host who goes back to it, straight away or after another world), the hold comes back once with the time
+  it had left, and its owner can still get it (`TamingRefundsReturnedEvent` of the same attempt). A list that lands after the 120 seconds is not read. A paid receipt is still given back at most once, whichever path or id asks (kiln.item_costs keeps its own
   record of every paid receipt, and a hold never has two tries running). A tool's durability is not given back
   in a later session: the tool is another item entity then (the receipt says `StaleSelection`).
 - **Not promised:** crash atomicity across the inventory and the pet record. A committed receipt means the inventory
