@@ -91,13 +91,17 @@ public static partial class Villagers
     internal static readonly VillagerArrivals Arrivals = new();
     private static readonly Dictionary<ModContext, ArrivalMod> ArrivalMods = [];
 
+    /// <summary>Tests: how many mods' arrival handlers are kept.</summary>
+    internal static int ArrivalModsForTest => ArrivalMods.Count;
+
     /// <summary>Every villager in the world, once: first those already there when you subscribe (at the start of the next
     /// step), then each one that appears: the world loading, a villager streamed in as a player comes near, a spawn
     /// (<c>Spawn.Entity</c> of an NPC template), a recruited NPC arriving. Kiln looks about once a second, so a villager
     /// is raised within about a second of appearing. One that goes (streamed out, destroyed) and comes back is raised
     /// again; another server world (a hosted world loaded again) starts over. Raised on the tick thread in your mod's tick;
     /// each handler gets its own pass. Dropped when your mod unloads. Server world only: on a joined client nothing is
-    /// raised. Since 0.2.0-dev.31.34 (Living Legends #30), the villagers' form of <c>Players.JoinedOrPresent</c>.
+    /// raised. Since 0.2.0-dev.31.34 (Living Legends #30), the villagers' form of <c>Players.JoinedOrPresent</c>. A late
+    /// subscription (code of the mod after it unloaded: from a thread, a timer or an await) adds nothing (since 1.0).
     /// <para><see cref="VillagerStateEvent"/> stays as it was: it reports state changes of villagers already known and
     /// never a villager's arrival.</para></summary>
     /// <exception cref="InvalidOperationException">Not subscribed from a mod's code.</exception>
@@ -107,20 +111,27 @@ public static partial class Villagers
         add
         {
             if (value is null) return;
-            var ctx = ModContext.CurrentMod ?? throw new InvalidOperationException(
+            // a late call (code of the mod after it unloaded: its thread, a timer, an await) subscribes nothing, before the
+            // tick check, so it never throws there; the handler (the gone mod's code) is not kept
+            if (!ModContext.TryCaller("Villagers.AppearedOrPresent", out var ctx)) return;
+            if (ctx is null) throw new InvalidOperationException(
                 "Villagers.AppearedOrPresent: subscribe from your mod's code on the tick thread (OnLoad, a tick handler, Scheduler.Post)");
             Services.RequireTickThread("Villagers.AppearedOrPresent");
             if (!ArrivalMods.TryGetValue(ctx, out var m))
             {
-                ArrivalMods[ctx] = m = new ArrivalMod();
-                m.Pump = (in TickInfo _) => PumpArrivals(m);
+                m = new ArrivalMod();
+                var mine = m;
+                // refused when the mod is gone (a dead instance on the tick): nothing of it is kept
+                if (!ctx.TryOnRetiring(() =>
+                    {
+                        ArrivalMods.Remove(ctx);
+                        mine.Handlers.Clear();
+                        mine.Pump = null;
+                    }))
+                    return;
+                ArrivalMods[ctx] = m;
+                m.Pump = (in TickInfo _) => PumpArrivals(mine);
                 ctx.Tick.Pre += m.Pump;
-                ctx.Retiring += () =>
-                {
-                    ArrivalMods.Remove(ctx);
-                    m.Handlers.Clear();
-                    m.Pump = null;
-                };
             }
             m.Handlers.Add(new VillagerArrivals.Handler(value));
         }

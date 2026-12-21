@@ -98,11 +98,13 @@ public readonly unsafe struct CreatureRef
     [TickThreadOnly]
     public void SetPhase(string name) => SetPhase(RuleIds.Phase(name));
 
-    /// <summary>Sets the phase by GUID. Tick thread.</summary>
+    /// <summary>Sets the phase by GUID. Tick thread. A late call (code of the mod after it unloaded: from a thread, a timer or
+    /// an await) does nothing (since 1.0).</summary>
     [RequiresCapability("kiln.creatures")]
     [TickThreadOnly]
     public void SetPhase(Guid phase)
     {
+        if (Creatures.IsLate(_owner, "CreatureRef.SetPhase")) return;  // a late call of an unloaded mod: nothing
         var t = Creatures.Tick("CreatureRef.SetPhase");
         Creatures.Check(t->RulesPhaseSet(Entity.Value, RuleIds.Fnv(phase)), $"entity {Entity}: phase");
         Creatures.Changed(Entity, "Phase");
@@ -499,10 +501,15 @@ public readonly unsafe struct CreatureRef
             set => _c.SetRaw(CreaturesNative.Resist, (uint)kind, new CreaturesNative.Value { Number = value }, $"Resistance[{kind}]");
         }
 
-        /// <summary>Drops the calling mod's change of one kind.</summary>
+        /// <summary>Drops the calling mod's change of one kind. A late call (code of the mod after it unloaded: from a thread,
+        /// a timer or an await) does nothing (since 1.0).</summary>
         [TickThreadOnly]
         [RequiresCapability("kiln.creatures")]
-        public void Reset(DamageKind kind) => _c.ResetField(CreaturesNative.Resist, (uint)kind);
+        public void Reset(DamageKind kind)
+        {
+            if (Creatures.IsLate(_c._owner, "CreatureRef.Resistance.Reset")) return;  // a late call of an unloaded mod: nothing
+            _c.ResetField(CreaturesNative.Resist, (uint)kind);
+        }
     }
 
     /// <summary>The loot of one creature (<see cref="Loot"/>): its random loot, and what its death loot fills with.</summary>
@@ -639,11 +646,13 @@ public readonly unsafe struct CreatureRef
         [RequiresCapability("kiln.creatures")]
         public void Disable(EnemyFeatures f) => _c.SetRaw(CreaturesNative.FeaturesOff, 0, new CreaturesNative.Value { Number = (uint)f }, "Features.Disable");
 
-        /// <summary>Drops the calling mod's feature changes.</summary>
+        /// <summary>Drops the calling mod's feature changes. A late call (code of the mod after it unloaded: from a thread, a
+        /// timer or an await) does nothing (since 1.0).</summary>
         [TickThreadOnly]
         [RequiresCapability("kiln.creatures")]
         public void Reset()
         {
+            if (Creatures.IsLate(_c._owner, "CreatureRef.Features.Reset")) return;  // a late call of an unloaded mod: nothing
             _c.ResetField(CreaturesNative.FeaturesOn, 0);
             _c.ResetField(CreaturesNative.FeaturesOff, 0);
         }

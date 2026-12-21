@@ -22,7 +22,7 @@ public sealed unsafe partial class ChaseLeashTests
     private static EntityId Spawned(KilnHarness kiln, CreatureVariants.Entry v)
     {
         if (kiln.Run(() => Spawn.Lookup("Enemy_Vukah_Melee")) is null) kiln.Spawned.AddTemplate("Enemy_Vukah_Melee", TemplateKind.Creature, "Vukah");
-        var t = kiln.Run(() => CreatureVariants.SpawnVariant(v, new WorldPosition(20, 0, 20), 0, new CreatureSpawnOptions()));
+        var t = kiln.Run(() => CreatureVariants.SpawnVariant(v, new WorldPosition(20, 0, 20), 0, new CreatureSpawnOptions(), null));
         kiln.Step();
         return t.Result;
     }

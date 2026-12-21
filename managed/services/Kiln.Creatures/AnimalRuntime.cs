@@ -350,11 +350,19 @@ internal static class AnimalRuntime
         }
     }
 
+    /// <summary>A late call's answer: a request that was never added (disposing it removes nothing).</summary>
+    internal static IDisposable NoRepair => new Repair(TimeSpan.Zero);
+
     internal static IDisposable AddRepair(TimeSpan after, ModContext? mod)
     {
         var r = new Repair(after);
-        lock (RepairGate) Repairs.Add(r);
-        if (mod is not null) mod.Retiring += r.Dispose;
+        void Add()
+        {
+            lock (RepairGate) Repairs.Add(r);
+        }
+        if (mod is null) Add();  // an admin's (/creature animals autorepair): Kiln's own
+        // the mod's unload takes it back; refused (nothing added) when the mod went meanwhile
+        else if (!mod.TryRegister(Add, r.Dispose, r.Dispose)) return r;
         EnsureTick();
         return r;
     }

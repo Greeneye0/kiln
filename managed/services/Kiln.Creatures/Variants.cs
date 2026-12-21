@@ -346,6 +346,10 @@ public static class CreatureVariants
     // noLeash: why its spawn could not make room for a leash
     internal static IReadOnlyList<string> ApplyTo(EntityId entity, Entry e, bool natural, string? noLeash = null)
     {
+        // A variant of a mod that is gone (its spawn landed after the unload began: a mod's unload inside the spawn's
+        // handlers) applies nothing: no layer, no record, no saved mark, no event. Its layers would be refused one by one
+        // anyway (a gone owner's key), but its record and its EntityData mark would stay with nobody to take them back.
+        if (ModContext.Skips("CreatureVariants.Apply", e.Owner.Mod)) return [];
         var v = e.Variant;
         var c = new CreatureRef(entity, e.Owner);
         var errors = new List<string>();
@@ -383,9 +387,9 @@ public static class CreatureVariants
         return errors;
     }
 
-    internal static async Task<EntityId> SpawnVariant(Entry e, WorldPosition pos, float yaw, CreatureSpawnOptions o)
+    // mod: the spawning mod (Creatures.Spawn's caller; null: Kiln's own spawn)
+    internal static async Task<EntityId> SpawnVariant(Entry e, WorldPosition pos, float yaw, CreatureSpawnOptions o, ModContext? mod)
     {
-        var mod = ModContext.CurrentMod;
         if (!TryResolveBase(e)) throw new SpawnException($"variant {e.Variant.Id}: base template '{e.Variant.Base}' is not loaded", 2);
         // by name: kiln.spawn finds kiln.content clones by name as soon as they are registered
         string? noLeash = null;
@@ -398,9 +402,8 @@ public static class CreatureVariants
         return id;
     }
 
-    internal static async Task<EntityId> SpawnPlain(string template, WorldPosition position, float yaw, CreatureSpawnOptions o)
+    internal static async Task<EntityId> SpawnPlain(string template, WorldPosition position, float yaw, CreatureSpawnOptions o, ModContext? mod)
     {
-        var mod = ModContext.CurrentMod;
         var id = await Spawn.Entity(template, position, yaw, new SpawnOptions { Tag = o.Tag, Flags = o.Flags });  // completes at once (SpawnVariant)
         if (o.DespawnOnUnload && mod != null) TrackDespawn(mod, id);
         return id;
@@ -498,13 +501,18 @@ public static partial class Creatures
 {
     /// <summary>Spawns a variant (by id) or a plain template (by name/GUID) and applies the variant's overrides in
     /// the same step, before any client sees the creature. The task is complete when it returns. Tick thread.</summary>
+    /// <remarks>A late call (code of a mod that already unloaded: its thread, a timer, or an await that resumes after the
+    /// unload) spawns nothing: the task is complete with <see cref="EntityId.None"/>, and kiln.log says so once. Since 1.0;
+    /// before, the creature was spawned (and with <see cref="CreatureSpawnOptions.DespawnOnUnload"/> false it stayed).</remarks>
     [TickThreadOnly]
     public static Task<EntityId> Spawn(string variantOrTemplate, WorldPosition position, float yawDegrees = 0,
         CreatureSpawnOptions? options = null)
     {
+        // before the tick check: a late call from a thread or a timer answers too, and never throws there
+        if (!ModContext.TryCaller("Creatures.Spawn", out var mod)) return Task.FromResult(EntityId.None);
         Services.RequireTickThread("Creatures.Spawn");
         var o = options ?? new CreatureSpawnOptions();
-        if (CreatureVariants.EntryOf(variantOrTemplate) is { } e) return CreatureVariants.SpawnVariant(e, position, yawDegrees, o);
-        return CreatureVariants.SpawnPlain(variantOrTemplate, position, yawDegrees, o);
+        if (CreatureVariants.EntryOf(variantOrTemplate) is { } e) return CreatureVariants.SpawnVariant(e, position, yawDegrees, o, mod);
+        return CreatureVariants.SpawnPlain(variantOrTemplate, position, yawDegrees, o, mod);
     }
 }

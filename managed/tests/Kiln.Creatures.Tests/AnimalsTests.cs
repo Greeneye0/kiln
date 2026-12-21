@@ -664,6 +664,17 @@ public sealed class AnimalsTests : IDisposable
         Assert.Single(lost);
     }
 
+    // A late call (code of a mod that already unloaded: its thread, a timer, an await) used to add a request that its unload,
+    // already past, never took back (or, with no mod on its thread, one of Kiln's own): repairs on for good.
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_asks_for_no_AutoRepair()
+    {
+        var old = new ModContext(new ModInfo("late-repair", "late-repair", "1.0.0", Path.GetTempPath()), new Logger(0), Path.GetTempPath()) { Owner = 0x7b01 };
+        Kiln.TestKit.LateCalls.LateCall(old, () => Animals.AutoRepair(TimeSpan.FromSeconds(30)).Dispose(), () => Animals.AutoRepairAfter);
+        Kiln.TestKit.LateCalls.LateCall(old, () => _ = Animals.AutoRepair(TimeSpan.FromSeconds(30)), () => Animals.AutoRepairAfter);
+        Assert.Null(Animals.AutoRepairAfter);
+    }
+
     [Fact]
     public void AutoRepair_is_off_until_asked_and_resets_an_animal_whose_feeder_search_waits_on_one_query()
     {

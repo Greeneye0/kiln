@@ -912,7 +912,8 @@ public static unsafe class Arsenals
     /// <summary>Registers a handler for <see cref="Is.Job"/> and <see cref="Act.Job"/>, with any id but 0: an
     /// <c>[UnmanagedCallersOnly]</c> function <c>uint (uint entity, uint id, uint arg, void* user)</c>. It runs on the game's job
     /// threads inside the sim step. Zero removes it; it also goes when the mod unloads. Requires a current mod context. An id
-    /// is one mod's while its handler is there: another mod's handler for the same id is refused.</summary>
+    /// is one mod's while its handler is there: another mod's handler for the same id is refused. A late call (code of the
+    /// mod after it unloaded: from a thread, a timer or an await) registers nothing and returns (since 1.0).</summary>
     /// <remarks>Register on the tick thread with the calling mod context (OnLoad or a Kiln callback). The raw function
     /// runs directly from native code, without that context or a managed exception boundary. It must catch all its own
     /// exceptions: an exception escaping UnmanagedCallersOnly terminates the process. In particular, Keep and
@@ -923,7 +924,10 @@ public static unsafe class Arsenals
     [TickThreadOnly]
     public static void JobHandler(uint id, nint function, nint user = 0)
     {
-        CreaturesGate.RequireMod("Arsenals.JobHandler");
+        // a late call (code of the mod after it unloaded: from a thread, a timer or an await) registers nothing, before the
+        // tick check, so it never throws there
+        if (!ModContext.TryCaller("Arsenals.JobHandler", out var caller)) return;
+        if (caller is null) throw new InvalidOperationException("Arsenals.JobHandler must be called from a mod (on the tick thread or in OnLoad)");
         var t = Creatures.Tick("Arsenals.JobHandler");
         if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Arsenals.JobHandler"), "Arsenals.JobHandler", out var o)) return;
         Creatures.Check(t->RulesJobHandler(o.Native, id, (void*)function, (void*)user), $"job handler {id}");

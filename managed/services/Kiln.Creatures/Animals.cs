@@ -123,7 +123,8 @@ public static class Animals
     /// the shortest threshold counts (<see cref="AutoRepairAfter"/>). Kiln looks about once a second.</summary>
     /// <param name="stuckFor">How long one search may wait before the animal is reset (default 60 s; at least 5 s). A
     /// healthy search ends within a second.</param>
-    /// <returns>Dispose it to take your request back; your mod's unload takes it back too.</returns>
+    /// <returns>Dispose it to take your request back; your mod's unload takes it back too. A late call (code of the mod after
+    /// it unloaded: from a thread, a timer or an await) asks for nothing and gets a handle that does nothing (since 1.0).</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="stuckFor"/> is under 5 s.</exception>
     /// <exception cref="KilnUnavailableException"><c>animals.write</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
@@ -133,8 +134,11 @@ public static class Animals
         var after = stuckFor ?? AnimalRuntime.DefaultStuck;
         if (after < TimeSpan.FromSeconds(5))
             throw new ArgumentOutOfRangeException(nameof(stuckFor), after, "Animals.AutoRepair: at least 5 s (a healthy search takes about a second)");
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) asks for nothing: a handle that does
+        // nothing, before the capability and tick checks, so it never throws there
+        if (!ModContext.TryCaller("Animals.AutoRepair", out var mod)) return AnimalRuntime.NoRepair;
         _ = AnimalCaps.UseWrite("Animals.AutoRepair");
-        return AnimalRuntime.AddRepair(after, ModContext.CurrentMod);
+        return AnimalRuntime.AddRepair(after, mod);
     }
 
     /// <summary>The threshold <see cref="AutoRepair"/> works with now: the shortest any mod or admin asked for; null when
