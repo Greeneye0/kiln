@@ -234,6 +234,7 @@ enum: Connecting, Ready, Vanilla, Rejected, Closed
 - `static Config { get; } -> NetworkConfig` — The settings in use (`kiln/config/network.json`).
 - `static ConfigError { get; } -> string?` — The last network.json load error (null when it loaded or is absent).
 - `static Disconnected -> Action<NetPeer>?` — Client: the connection to the server is gone.
+- `static HandshakeProperty(string key) -> Func<string>?` `upcoming` — The provider `Network.SetHandshakeProperty` keeps for `key`: the one this side's handshake runs for that key when it...
 - `static Kick(NetPeer peer, string reason) -> Task<KickResult>` `0.2.2` — Server side: refuses a connection, also one whose player the game has not made yet (from `NetClientHandshakeEvent`...
 - `static PeerOf(EntityId player) -> NetPeer?` — Server side: the peer of a player (null when not connected).
 - `static Peers { get; } -> IReadOnlyList<NetPeer>` — Server side: connected clients (Kiln or vanilla), a snapshot.
