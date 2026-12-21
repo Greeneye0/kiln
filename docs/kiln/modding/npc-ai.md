@@ -66,28 +66,69 @@ A player with a bow who stands outside the leash can therefore hit it without an
   kiln.log says `leash: ...` with the reason, and the creature is otherwise as the block says.
 
 ### Running away
-`Flee.Below` makes a creature run once its health is at or below that share; a rule can make it run too, with `Act.Flee()`. When it has run far
-enough or long enough it goes on as it would have: it fights again if it still has a target, and otherwise walks home.
+`Flee.Below` makes a creature run once its health is at or below that share; a rule can make it run too, with `Act.Flee()`. What it does when it
+has stopped running depends on the mod API its mod is made for: the manifest's `kilnBuild.api`, or else its `apiVersion`
+([manifest.md](manifest.md)).
 
-- In the game a creature that stops running cowers where it is until something hits it (the state `WaitAfterFlee`); only a rule ends that. Kiln adds
-  the rule the game gives its own birds. If you want something else there, write a rule of your own with `Is.InState(EnemyState.WaitAfterFlee)` that
-  does `TriggerStateConditionAction` with `IsFinished`: Kiln then adds none, and yours decides how long it waits. Kiln's rule is called
-  `<block>.afterFlee`; if a rule of yours already has that name, yours keeps it and Kiln's takes a number (`<block>.afterFlee#2`).
-- The game keeps 32 rules for a creature, and Kiln's count, with the rules of the game's arsenal a `behaviour.template` starts from. `Flee.Below`
-  takes one, `PickTarget` one, and the rule that ends the wait one more where there is room for it. Where the 32 are full without it, Kiln leaves it
-  out: the creature waits as the game has it, and kiln.log and the mod's report say so. A block with more than 32 is refused at the field that is
-  too much, with the numbers. A villager (`NpcBlock`) counts Kiln's rule too and is refused where it does not fit
-  ([AI and behaviour for a villager](npc-blocks.md#ai-and-behaviour-for-a-villager)).
-- That arsenal is counted where the block's arsenal is written: on a dedicated server when the block is defined, and for a block a game client
-  defines in its menu when the world it hosts starts. Until then the block's `Blocks.Lowered` shows Kiln's rule with `"ifRoom": true`, and from
-  then on as it was written: the rule without the mark, or no rule. Where that arsenal cannot be counted, Kiln leaves its rule out and says so. So
-  it does where another mod has added rules to that arsenal (`Arsenals.Extend`) and they would fill the 32: the running game counts them with the
-  game's, and Kiln cannot tell them apart.
-- Another owner can add to the block's own arsenal too: another mod with `Arsenals.Extend` of its `CreatureHandle.Arsenal`, or a data pack that
-  `extends` it. Every owner but the mod code that defined the block is one, so a data pack of the block's own mod is too, and so is that mod's code
-  for a block of a data file. Those rules count in its 32, and Kiln cannot count them, so its rule steps back wherever there are any, whether they
-  come before the block's or after: the block's arsenal is then written without it, and kiln.log and the mod's report say so. It does not come back
-  when they go; the block's next load decides again.
+- **A mod made for mod API 1.0 or later.** The creature goes on as it would have: it fights again if it still has a target, and otherwise walks
+  home. In the game a creature that stops running cowers where it is until something hits it (the state `WaitAfterFlee`), and only a rule ends
+  that, so Kiln adds the rule the game gives its own birds. It is called `<block>.afterFlee`; if a rule of yours already has that name, yours keeps
+  it and Kiln's takes a number (`<block>.afterFlee#2`).
+- **A mod made before 1.0** (an `apiVersion` of 0.x, and no `kilnBuild.api` of 1.0 or later). Kiln adds no rule, and the block loads as it did
+  before 1.0: the same arsenal, with the same room in its 32 rules. After running away the creature waits as the game has it. kiln.log says so
+  once for the block, as info; the mod's report does not. To end the wait, write the rule below yourself, or build the mod for mod API 1.0.
+- **A rule of your own on the wait.** Any rule of the block's with `Is.InState(EnemyState.WaitAfterFlee)` in its `When` (not negated, alone or
+  among other states) leaves the wait to you: Kiln adds none, whatever your rule does there. This is the rule Kiln adds, and a mod made before 1.0
+  can write it the same way:
+
+  ```csharp
+  new RuleBlock
+  {
+      On = RuleMode.OnEnterState,
+      When = [Is.InState(EnemyState.WaitAfterFlee)],
+      Do = [Act.Game("TriggerStateConditionAction", ("condition", "IsFinished"))],
+  }
+  ```
+
+  In JSON: `{ "on": "onEnterState", "when": [ { "state": ["WaitAfterFlee"] } ], "do": [ { "type": "TriggerStateConditionAction", "condition": "IsFinished" } ] }`.
+  A rule of yours that does something else there (heals, waits a little) keeps the creature in the wait until it is hit or your rule ends it.
+- **The 32 rules.** The game keeps 32 rules for a creature, and Kiln's count, with the rules of the game's arsenal a `behaviour.template` starts
+  from. `Flee.Below` takes one, `PickTarget` one, and the rule that ends the wait one more where there is room for it. Where the 32 are full
+  without it, Kiln leaves it out: the creature waits as the game has it, and kiln.log and the mod's report say so. A block with more than 32 is
+  refused at the field that is too much, with the numbers. A villager (`NpcBlock`) counts Kiln's rule too, whatever its mod is made for, and is
+  refused where it does not fit ([AI and behaviour for a villager](npc-blocks.md#ai-and-behaviour-for-a-villager)).
+- **When it is counted.** That arsenal is counted where the block's arsenal is written: on a dedicated server when the block is defined, and for
+  a block a game client defines in its menu when the world it hosts starts. Until then the block's `Blocks.Lowered` shows Kiln's rule with
+  `"ifRoom": true`, and from then on as it was written: the rule without the mark, or no rule. Where that arsenal cannot be counted, Kiln leaves
+  its rule out and says so. So it does where another mod has added rules to that arsenal (`Arsenals.Extend`) and they would fill the 32: the
+  running game counts them with the game's, and Kiln cannot tell them apart.
+- **Another owner's rules.** Another owner can add to the block's own arsenal too: another mod with `Arsenals.Extend` of its
+  `CreatureHandle.Arsenal`, or a data pack that `extends` it. Those rules count in its 32, and Kiln cannot count them, so for a block of a mod made
+  for 1.0 its rule steps back wherever there are any, whether they come before the block's or after: the block's arsenal is then written without
+  it, and kiln.log and the mod's report say so. It does not come back when they go; the block's next load decides again. Every owner but the one
+  that wrote the block's arsenal is another; a data pack's `extends` always is, also one of the block's own mod. The mod's code writes it for a
+  block it defines in code, and for a block of its data files that its code looks up (`Blocks.Find`) before the data files are read: the code's
+  own `Arsenals.Extend` of it is then no other owner's, and replaces the block's arsenal as an `Extend` by the same owner does, with nothing
+  logged. A block of a data file compiled with the data files is written by an owner Kiln keeps for the mod (`blocks:<mod>`), so there the mod's
+  code is another owner too. Blocks of mods made before 1.0 have no rule of Kiln's, so nothing steps back: other owners' rules go in as before 1.0.
+- **What Kiln did, read back.** A block that runs away has `arsenal.afterFlee` in its `Blocks.Lowered`, and a block that doesn't has none:
+
+  | `arsenal.afterFlee` | Kiln's rule |
+  |---|---|
+  | `"in"` | is in the arsenal written |
+  | `"ifRoom"` | is not counted yet (a block a game client defines in its menu, until the world it hosts starts) |
+  | `"ownRule"` | is not added: a rule of the block's own names `WaitAfterFlee` |
+  | `"notBuiltFor1.0"` | is not added: the mod is made for a mod API before 1.0 |
+  | `"full"` | is left out: the 32 are full without it |
+  | `"uncounted"` | is left out: the arsenal the behaviour starts from could not be counted |
+  | `"extended"` | is left out: another mod adds rules to the arsenal the behaviour starts from |
+  | `"others"` | is left out: another owner adds to the block's own arsenal |
+
+- **Known limit: an arsenal that starts from the block's.** Another owner can build an arsenal from the block's own: `ArsenalSpec.From` set to
+  its `CreatureHandle.Arsenal`, or a data pack's `"from"`. For a block of a mod made for 1.0 that arsenal starts with Kiln's rule among the
+  block's, so it has one rule fewer for its own additions: one that came to exactly 32 without Kiln's rule is refused. One rule fewer makes it fit: in the
+  block (Kiln's rule still has room) or in the other arsenal's additions. A block of a mod made before 1.0 has no rule of Kiln's, so such an
+  arsenal has the room it had before 1.0.
 
 ### Who fights whom
 The game decides it in five small functions over the factions (`keen::FactionType`): "would a fight b" (enemy targeting's candidate check and the
