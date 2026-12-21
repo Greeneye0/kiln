@@ -296,23 +296,29 @@ point.
     back into the game's range at the next start. With `persist`, EMF sets it again after the load, with no range.
 - **Programs:**
   - `register_program(_def)` = a `kiln.world` SYSTEM|HOST_ONLY program in `each` mode. The mod's
-    `fn(program_context)` runs inside it on a worker thread.
+    `fn(program_context)` runs inside it on a worker thread. With `EMF_WORLD_CLIENT` it is a SYSTEM program through
+    `register_program_world` (HOST_ONLY is for server programs).
   - `program_singleton` / `program_read_other` read the iterator slots.
   - `emit_event` = the game's emitter through the job in the events-out slot, as `kiln.gameplay` does
     (`gameplay/JobEventBuffer`, `JobProgramId`, `EmitEvent`, and `ProgramTime` for the timestamp). The size comes from
     reflection; 256 bytes or more is refused.
-  - `read_events` walks the events-in queue: one event type per program, the limit of `kiln.world` v1.
+  - `read_events` walks the queue of one declared events-in name; `kiln.world` v2 resolves every events-in slot of the
+    program (v1 had one event type per program).
   - Probe: 3 StopGuardingEvents with a marker (a guarding entity nobody has) were sent and read back the next step.
 - **on_event:** one SYSTEM program `emf_ev` reads every event type asked for (events_in = up to 24 of them, then
-  `emf_ev_2`). It copies records during the step and delivers them in Post. Up to 0.2.0-dev.33.22 each type had a program
-  of its own, which took ten of kiln.world's 64 slots with EMF's own mods (kiln#364).
+  `emf_ev_2`); the client world's is `emf_evc`. It copies records during the step and delivers them in Post. Up to
+  0.2.0-dev.33.23 each type had a program of its own, which took ten of kiln.world's 64 slots with EMF's own mods
+  (kiln#364).
   - The world refuses a whole program over one unknown event name. So only the types in the game's own list
     (`kiln.types`, without the two base types `Event` and `GameEvent`, which no world registers) share a program; any
-    other name keeps one of its own, `emf_ev_<Event>`.
-  - kiln.world lays event slots out in name order and refuses the program if the world's type order differs. All 130
-    event types of the server and the client world are in name order (client 27410447, server 27410843).
-  - The record stride is the event's reflected size. EMF refuses sizes that are not a multiple of 8, and kiln-emf
-    refuses them too.
+    other name keeps one of its own, `emf_ev_<Event>`. Without `kiln.types` every type has a program of its own.
+  - kiln.world lays event slots out in name order and refuses the program if the world's type order differs
+    (`program emf_ev refused: the engine's type order differs from name order ...` in kiln.log, with the types). A
+    game build that changes that order would stop every event of the shared program, not only the moved ones.
+    Throwaway programs that listed all 130 event types in name order were accepted in a hosted server world and a
+    client world (client 27410447) and on a dedicated server (27410843).
+  - The record stride is the event's reflected size. EMF refuses sizes that are not a multiple of 8; kiln-emf takes
+    any size from 1 to 2047 bytes (12-byte events included).
   - Queue layout: `combat/evq.*` constants, the walk `kiln.combat` uses.
   - Live sizes on svn 1285601: EntityDiedEvent 16, HitEvent 248, PickupEvent 48, CraftRecipeEvent 56.
 - **Hooks and patterns:**
