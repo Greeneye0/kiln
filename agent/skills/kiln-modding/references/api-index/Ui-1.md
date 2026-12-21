@@ -577,6 +577,7 @@ enum: Backpack, Chest, All
 - `Assignments { get; } -> IReadOnlyList<KeyAssignment>` `0.2.63` — Read-only snapshot in column order, primary first in each column.
 - `Category { get; } -> string` — Groups bindings in the Kiln menu (default: the mod's name).
 - `Consume { get; set; } -> bool` — Keep the key from the game when it matches (default true).
+- `ContextLabel { get; set; } -> UiText?` `upcoming` — Optional short text that says when this shortcut works ("While gliding", "World map").
 - `Default { get; } -> KeyChord` — The key the binding was registered with: its default on that key's device (a "Pad:" chord the controller's, any...
 - `Description { get; } -> string` — What the key does, as the Keys page shows it.
 - `Dispose() -> void` — Removes the binding.
