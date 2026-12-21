@@ -2,7 +2,10 @@
 // kiln.content's new items as a game client's UI needs them (0.2.0-dev.29.15): their name in a language (Kiln.Items'
 // Items.DisplayName finds NameOf by reflection) and the UI texture the game draws for them (Kiln.Ui's item icons). Read from
 // kiln.content's listing of definitions (definitions(): "displayName", the definition's "texts", "iconGuid", "baseGuid"),
-// in the background: an answer never waits for the listing, which takes kiln.content's store lock.
+// in the background: an answer never waits for the listing, which takes kiln.content's store lock. One exception (33.24): a miss
+// after a mod registered an item (NewContent.Define -> Defined) reads the listing once on the asking thread, so the item's
+// name and description answer from its definition at once (Items.DisplayNameIn / DescriptionIn were null until a later
+// background read, which looked like "until the world runs").
 using System.Text.Json;
 
 namespace Kiln;
@@ -37,6 +40,15 @@ internal static class ContentNames
     private static Task? _reading;
     private static string? _lastListing;
     private static int _unchanged;    // reads in a row that found the same listing (or none)
+    private static long _defines;        // items registered through NewContent.Define since the start (Defined)
+    private static long _listedDefines;  // _defines when the read of the published listing began: older reads never replace it
+
+    /// <summary>NewContent.Define registered an item: the next miss reads the listing on the asking thread (once), whatever
+    /// <see cref="Stale"/> says, so the item answers from its definition at once.</summary>
+    internal static void Defined()
+    {
+        lock (Gate) _defines++;
+    }
 
     /// <summary>How long a miss waits before the listing is read again: 2 s after a read that found something new, then
     /// twice as long after each read that found the same listing (an id that is no new item: a game item drawn or named, an
@@ -53,12 +65,31 @@ internal static class ContentNames
     /// answers). A miss reads the listing again in the background, at most every <see cref="Stale"/>.</summary>
     public static Def? Find(uint id, bool refresh = false)
     {
+        bool running;
         lock (Gate)
         {
             _defs.TryGetValue(id, out var d);
-            if (d is null || refresh) RefreshIfDue(Stale);
-            return d;
+            if (d is not null || _defines == _listedDefines)
+            {
+                if (d is null || refresh) RefreshIfDue(Stale);
+                return d;
+            }
+            // a miss after an item was registered: read now, on this thread (a background read under way may have begun
+            // before the registration; this one publishes over it, never the other way round)
+            running = _reading != null;
+            if (!running) _reading = Task.CompletedTask;
         }
+        try
+        {
+            ReadListing(clearReading: !running);
+        }
+        finally
+        {
+            if (!running)
+                lock (Gate)
+                    if (ReferenceEquals(_reading, Task.CompletedTask)) _reading = null;
+        }
+        lock (Gate) return _defs.GetValueOrDefault(id);
     }
 
     // Gate held. One background read supplies names, icons and live item references.
@@ -100,8 +131,14 @@ internal static class ContentNames
     }
 
     /// <summary>Reads the listing now (a worker thread; tests).</summary>
-    internal static void Read()
+    internal static void Read() => ReadListing(clearReading: true);
+
+    // clearReading: this read is the one _reading names (the background read, or a reader that marked it); false: another read
+    // runs beside it and keeps its mark
+    private static void ReadListing(bool clearReading)
     {
+        long from;
+        lock (Gate) from = _defines;
         Dictionary<uint, Def>? next = null;
         string? json = null;
         try
@@ -115,11 +152,16 @@ internal static class ContentNames
         }
         lock (Gate)
         {
-            if (next != null) _defs = next;
-            _unchanged = json != null && json != _lastListing ? 0 : _unchanged + 1;
-            _lastListing = next == null ? null : json;
+            // a read that began before a later read's registration never replaces that read's listing
+            if (from >= _listedDefines)
+            {
+                if (next != null) _defs = next;
+                _unchanged = json != null && json != _lastListing ? 0 : _unchanged + 1;
+                _lastListing = next == null ? null : json;
+                _listedDefines = from;  // also when it failed: the misses go back to the background reads and their backoff
+            }
             _readAt = Clock();
-            _reading = null;
+            if (clearReading) _reading = null;
         }
     }
 
@@ -135,6 +177,8 @@ internal static class ContentNames
             _reading = null;
             _lastListing = null;
             _unchanged = 0;
+            _defines = 0;
+            _listedDefines = 0;
             ListingOverride = null;
             Clock = () => Environment.TickCount64;
         }

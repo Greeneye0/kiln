@@ -574,6 +574,7 @@ public static unsafe class NewContent
         catch (JsonException) { }
         if (rc == ContentNative.Unavailable) throw ContentCaps.Off(ContentCaps.New, $"{kind} register: {error ?? "unavailable on this build"}");
         if (rc != ContentNative.Ok) throw new ArgumentException($"{kind} register {(string?)j["name"]}: {error ?? ContentNative.Message(rc)}");
+        if (kind == ContentKind.Items) ContentNames.Defined();  // its name and description answer from the definition at once
         var guid = Guid.Parse((string)j["guid"]!);
         return new ContentDefinition(kind, guid, id != null ? ParseId(id) : IdOf(guid), (string)j["name"]!, state ?? "defined", [], null, warning);
     }
