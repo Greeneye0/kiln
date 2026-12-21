@@ -751,14 +751,38 @@ fn is_lock_name(name: &str) -> bool {
     name.to_lowercase().ends_with(".lock")
 }
 
-/// Lock files inside Kiln's own subfolders (`nexus/*.lock`, `updates/*.lock`): never copied as data.
+/// `<copy id>.lock` in `cooktools/`: the lock `cooktools::unpack` takes beside the copy it writes (the copy id: 16 hex
+/// digits, the first 8 bytes of a sha256).
+fn is_cooktools_lock(name: &str) -> bool {
+    name.len() == 21 && name.is_char_boundary(16) && is_lock_name(&name[16..]) && name.as_bytes()[..16].iter().all(u8::is_ascii_hexdigit)
+}
+
+/// Lock files inside the data folder's folders, by folder and name (`names`: the path below the data root). Not data:
+/// a move never copies, reads or proves them, the inventory counts them apart ([`Inventory::locks`]), the old copy's go
+/// with it, and the new place's owner makes its own. Some are held for as long as a launcher runs, and Windows refuses
+/// to read a file another handle has locked (ERROR_LOCK_VIOLATION, os error 33: kiln#381).
+/// - `nexus/*.lock`: the Nexus links' `instance.lock` (held by the launcher that takes them, for its whole session) and
+///   the catalog's state locks (`handler`, `catalog`, `inbox`, `install`, `oauth`);
+/// - `updates/*.lock`: `updates/.lock` (`updates::lock`);
+/// - `crucible/instance.lock`: held by the launcher that takes kiln:// links, for its whole session
+///   (`crucible::links`);
+/// - `cooktools/<copy id>.lock`: the cook tools' unpack ([`is_cooktools_lock`]);
+/// - `state/render-startup.lock`: held by the Linux launcher for its whole session (its renderer's start).
+///
+/// Any other `*.lock`, in those folders or deeper, is a file the launcher does not know: copied and kept as any other.
+/// The lock files at the top: [`is_top_lock`], [`is_lock_folder`].
 pub(crate) fn is_subdir_lock(names: &[String], style: PathStyle) -> bool {
-    names.len() == 2 && (style.same_name(&names[0], "nexus") || style.same_name(&names[0], "updates")) && is_lock_name(&names[1])
+    let [dir, name] = names else { return false };
+    let is = |b: &str| style.same_name(dir, b);
+    ((is("nexus") || is("updates")) && is_lock_name(name))
+        || (is("crucible") && style.same_name(name, "instance.lock"))
+        || (is("cooktools") && is_cooktools_lock(name))
+        || (is("state") && style.same_name(name, "render-startup.lock"))
 }
 
 /// The lock files at the top of a data folder: `quick.lock`, `library-usage.lock` and [`LOCK`], by exact name. Any other `*.lock`
-/// there is an entry the launcher does not know (copied, kept). Inside `nexus/` every `*.lock` is a lock file, and so is
-/// every file of the save backups' lock folder ([`is_lock_folder`]).
+/// there is an entry the launcher does not know (copied, kept). Below the top: the lock files of the data folder's
+/// folders ([`is_subdir_lock`]) and every file of the save backups' lock folder ([`is_lock_folder`]).
 pub fn is_top_lock(name: &str, style: PathStyle) -> bool {
     style.same_name(name, "quick.lock") || style.same_name(name, "library-usage.lock") || style.same_name(name, LOCK)
 }
@@ -893,8 +917,9 @@ pub struct Inventory {
     /// (and their `.tmp`), the markers [`MARKER`] and [`MOVE_MARKER`], and the entry that holds Kiln's state or settings
     /// folder (Windows: `state\` in the default root). Not in the totals.
     pub stays: Vec<EntrySize>,
-    /// Lock files (`quick.lock` and [`LOCK`] at the top, `nexus/*.lock`, the files of the save backups' lock folder
-    /// `save-locks/*`, [`is_lock_folder`]): not data, not in the totals.
+    /// Lock files (`quick.lock`, `library-usage.lock` and [`LOCK`] at the top, the files of the save backups' lock folder
+    /// `save-locks/*` ([`is_lock_folder`]), and below the top `nexus/*.lock`, `crucible/instance.lock` and the others of
+    /// [`is_subdir_lock`]): not data, not in the totals.
     pub locks: Vec<String>,
     /// Caches a move does not copy (`state/file-hashes.json`): not in the totals.
     #[serde(default)]
@@ -964,7 +989,7 @@ fn walk(path: &Path, names: &mut Vec<String>, style: PathStyle, w: &mut Walk) ->
         }
     };
     if m.is_file() {
-        // nexus/*.lock and updates/*.lock: state and instance locks
+        // the lock files of the data folder's folders (nexus/*.lock, crucible/instance.lock, ...): never data
         if is_subdir_lock(names, style) {
             w.locks.push(rel);
             return Ok((0, 0));

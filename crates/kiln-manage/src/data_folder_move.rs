@@ -1237,7 +1237,8 @@ struct Item {
 }
 
 /// Every folder and file of `entries` below `root`, folders before what is in them. A link or a special file stops it
-/// (named); `nexus/*.lock` files and the hash cache (`state/file-hashes.json`) are left out.
+/// (named); the lock files of the data folder's folders (`nexus/*.lock`, `crucible/instance.lock`, ...:
+/// [`df::is_subdir_lock`], never read: kiln#381) and the hash cache (`state/file-hashes.json`) are left out.
 fn walk_source(root: &Path, entries: &[String], style: PathStyle, out: &mut Vec<Item>) -> Result<()> {
     fn go(root: &Path, names: &mut Vec<String>, style: PathStyle, out: &mut Vec<Item>) -> Result<()> {
         let path = names.iter().fold(root.to_path_buf(), |p, n| p.join(n));
@@ -1688,7 +1689,9 @@ fn stopped(step: Step) -> Error {
 /// A move never copies into, replaces or removes anything in the target that it did not make: an entry the target
 /// keeps for itself (its state or settings folder, [`crate::data_folder::own_entries`]) is not copied and stays in the
 /// old folder; a file or folder already there fails the move (`conflict`). `state/file-hashes.json` (a cache keyed by
-/// absolute paths) is never copied.
+/// absolute paths) is never copied, and lock files never are (`quick.lock` and the others at the top, the save backups'
+/// lock folder, and those a running launcher holds below the top, `crucible/instance.lock` and the others of
+/// [`df::is_subdir_lock`]): never read either, the new place's owner makes its own.
 ///
 /// A cancel, an error, a full disk or a file that cannot be read before the commit: what the move made in the target
 /// is removed (also the file a failed copy step had just made), the journal too, and the old place is as it was and in
@@ -2461,8 +2464,10 @@ pub fn remove_old_copy(env: &DataEnv, progress: &mut dyn Progress) -> Result<Cle
         }
     }
     // what is left of the launcher's own entries: the hash cache (by its exact name, never in a `state` the old root
-    // keeps for itself), lock files (`quick.lock`, `data-folder.lock`, `nexus/*.lock`), the old markers, then empty
-    // folders. One that cannot be removed is kept, with the OS error (the next call tries again).
+    // keeps for itself), lock files (`quick.lock`, `data-folder.lock`, those of its folders: `nexus/*.lock`,
+    // `state/render-startup.lock`, ... by `df::is_subdir_lock`; removed by name, never read: this launcher may still hold
+    // them until its restart), the old markers, then empty folders. One that cannot be removed is kept, with the OS error
+    // (the next call tries again).
     let st = PathStyle::of(env);
     let is = |a: &str, b: &str| st.same_name(a, b);
     let file = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file());
@@ -2488,9 +2493,9 @@ pub fn remove_old_copy(env: &DataEnv, progress: &mut dyn Progress) -> Result<Cle
     let recorded: BTreeSet<PathBuf> = record.files.iter().filter_map(|f| below(&from, &f.path)).collect();
     for e in journal.entries.iter().filter(|e| e.known) {
         let p = from.join(&e.name);
-        if (is(&e.name, "nexus") || is(&e.name, "updates")) && no_link_on_the_way(&from, &p) {
+        if no_link_on_the_way(&from, &p) {
             for l in std::fs::read_dir(&p).into_iter().flatten().flatten() {
-                if l.file_name().to_string_lossy().to_lowercase().ends_with(".lock") && file(&l.path()) {
+                if df::is_subdir_lock(&[e.name.clone(), l.file_name().to_string_lossy().into_owned()], st) && file(&l.path()) {
                     remove(&l.path(), &mut c);
                 }
             }
@@ -2760,7 +2765,7 @@ pub mod partial_reason {
     pub const SPECIAL: &str = "it is not a plain file or folder";
     /// A top-level entry the journal does not list.
     pub const NOT_COPIED: &str = "the move copied nothing by this name";
-    /// A file the move never copies (`nexus/*.lock`, `state/file-hashes.json`).
+    /// A file the move never copies (a lock file: `nexus/*.lock`, `crucible/instance.lock`, ...; `state/file-hashes.json`).
     pub const NEVER_COPIED: &str = "the move never copies this file";
     /// An empty folder the old folder does not have.
     pub const NO_SUCH_FOLDER: &str = "the old folder has no such folder, so Kiln cannot tell that the move made it";
