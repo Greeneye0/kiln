@@ -134,6 +134,8 @@ void refresh_resumes_in_a_new_world() {
     past_refresh_interval();
     check(declared() == 1, "declared in the next world");
     check(list_calls >= 1, "the refresh asks the game again in the next world");
+    // the vocabulary is rebuilt from the next world's programs (5 now, 3 before): each one's data is read once
+    check(data_calls == 5, "the next world's refresh reads each of its 5 programs");
 }
 
 // exit-begun: kiln.content's exit step (on_unload) closes the reads for good, a world running or not
