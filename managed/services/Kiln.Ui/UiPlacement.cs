@@ -335,10 +335,13 @@ internal sealed class UiPlacer
     public UiPlan PlanWindow(in UiViewport vp, UiWindowOptions o, bool playerPlacing = false)
     {
         var (move, size, appearing, resetting) = Take();
-        // what the player can't change comes from the mod each time the window appears (Appearing, so ImGui's saved place in
-        // imgui.ini loses too): its last MoveTo / Resize, else its options; a remembered one is the player's from before the
-        // lock and is left out. An AutoResize window's size is its content's either way.
+        // what the player can't change comes from the mod each time the window appears (over ImGui's saved place in imgui.ini
+        // too): its last MoveTo / Resize, else its options; a remembered one is the player's from before the lock and is left
+        // out. An AutoResize window's size is its content's either way. Always on its first frame: ImGui's Appearing needs a
+        // frame without the window, which a Hide + Show or a mod reload between two frames does not give. Always after "Clear
+        // UI placement" too: a resize from the left or top edge (a Resizable window) may have moved it.
         bool lockedPlace = !o.Movable, lockedSize = !o.Resizable && !o.AutoResize;
+        var lockedCond = appearing || resetting ? UiPlan.Always : UiPlan.Appearing;
         (float X, float Y, float Px, float Py)? modMove;
         (float W, float H)? modSize;
         lock (_lock) (modMove, modSize) = (_modMove, _modSize);
@@ -353,14 +356,14 @@ internal sealed class UiPlacer
         // (that would flash it at the options' size for a frame, and move a centre-pivot window by half the difference)
         // a locked size without Width or Height: (0, 0), ImGui fits it to the contents (over a size in imgui.ini)
         if (o.Width > 0 || o.Height > 0 || lockedSize) plan = plan.WithSize(o.Width * s, o.Height * s,
-            lockedSize ? UiPlan.Appearing : resetting && !o.AutoResize ? UiPlan.Always : (Id is null || o.AutoResize) ? UiPlan.FirstUseEver : UiPlan.Appearing);
+            lockedSize ? lockedCond : resetting && !o.AutoResize ? UiPlan.Always : (Id is null || o.AutoResize) ? UiPlan.FirstUseEver : UiPlan.Appearing);
         (float W, float H)? known = _last is { } l ? (l.W, l.H) : plan.HasSize && o.Width > 0 && o.Height > 0 ? (plan.W, plan.H) : null;
         var remembered = Remembered;
         var ownSize = lockedSize ? modSize : remembered is { } saved && !o.AutoResize ? (saved.Width, saved.Height) : null;
         if (ownSize is { } own)
         {
             known = ClampSize(vp, own.W * s, own.H * s);
-            plan = plan.WithSize(known.Value.W, known.Value.H, UiPlan.Appearing);
+            plan = plan.WithSize(known.Value.W, known.Value.H, lockedSize ? lockedCond : UiPlan.Appearing);
         }
         if (size is { } z)
         {
@@ -384,8 +387,7 @@ internal sealed class UiPlacer
                 ? (lp.X, lp.Y, o.FirstUsePivot?.X ?? 0.5f, o.FirstUsePivot?.Y ?? 0.5f)
                 : (0.5f, 0.5f, 0.5f, 0.5f));
             var (x, y) = ClampAnchor(vp, ax * vp.Width, ay * vp.Height, px, py, known);
-            // Always after "Clear UI placement": a resize from the left or top edge (a Resizable window) may have moved it
-            plan = plan.WithPos(x, y, resetting ? UiPlan.Always : UiPlan.Appearing, px, py);
+            plan = plan.WithPos(x, y, lockedCond, px, py);
         }
         else if (at is { } r)
         {

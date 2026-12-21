@@ -325,12 +325,15 @@ without a game, not yet seen in a running game. In the test kit: `KilnHarness.Ui
 
 ### Windows the player cannot move or resize (since 0.2.0-dev.33.25, mod API 0.2.72)
 A panel your mod places itself (docked at a screen edge, following another window) can keep the player from dragging or
-resizing it. Both options are on by default, so existing windows do not change; `window.Options` reads them back.
+resizing it. Both options are on by default, so existing windows do not change. They are set when you make the window
+(to change one later, make the window again); `window.Options` reads them back. They are for the windows your own client
+code makes with `Ui.Window`: a [server window](services/server-ui.md) is a page of the Kiln menu, and a data pack's window
+has no such options.
 
 | Option | When false |
 |---|---|
 | `UiWindowOptions.Movable` | the player can't drag the window (ImGui's `NoMove`). Each time it appears it goes where your mod put it last with `MoveTo`, else to `Position`, else to the screen's centre |
-| `UiWindowOptions.Resizable` | the player can't resize it and the corner grip is gone (ImGui's `NoResize`). Each time it appears it has the size your mod gave it last with `Resize`, else `Width` and `Height` (0 = fit the contents); an `AutoResize` window follows its contents as before |
+| `UiWindowOptions.Resizable` | the player can't resize it and the corner grip is gone (ImGui's `NoResize`). Each time it appears it has the size your mod gave it last with `Resize`, else `Width` and `Height` (0 = fit the contents as it appears); an `AutoResize` window follows its contents as before |
 
 ```csharp
 _window = Ui.Window("Build palette", DrawPalette, new UiWindowOptions { Width = 320, Height = 600, Movable = false, Resizable = false });
@@ -338,18 +341,24 @@ _window.MoveTo(1, 0.5f, pivotX: 1);  // your own calls still place it: here, its
 ```
 
 - **Your own calls still work.** `MoveTo`, `Resize` and docking move and size a locked window, before and after it opens.
+  A `Resize` alone keeps the top left corner until the window next appears, so for a window you place by another point
+  (`pivotX: 1`), call `MoveTo` again after it. Kiln does not remember these calls for the next game start.
+- **A size larger than the screen.** `Width` and `Height` are used as given (`Resize` is kept to the screen), and the
+  player cannot make a locked window smaller: choose a size that fits small screens too.
 - **What the player left before.** A player may have dragged or resized the window under an older version of your mod.
   A locked window does not use that: the locked half comes from your mod, over ImGui's saved place (imgui.ini) and over a
   remembered one, so it cannot stay stuck. The other half is as before: a window they can move but not resize opens where
   they left it, at your size; one they can resize but not move opens at your place, at their size.
 - **Nothing is thrown away.** With `RememberPlacement`, Kiln leaves the locked half in `ui-placement.json` as it was, so
   when a later version unlocks the window their old place or size is back (`RememberedPlacement` reads the file as it is).
-  A window locked both ways writes nothing there. Without `RememberPlacement` the place and size are ImGui's (imgui.ini),
+  If nothing was remembered yet, a window locked one way saves the place or size it was first drawn with for that half, and
+  a window locked both ways writes nothing there. Without `RememberPlacement` the place and size are ImGui's (imgui.ini),
   which follows what is on the screen.
 - **One lock only.** With `Movable` off and `Resizable` on, a resize from the left or top edge moves that edge, as
   resizing does; the window is back at your place the next time it appears.
 - **Dock groups** behave as before: a drag or resize of another window of the group still moves a locked window with it.
-  The player cannot take hold of the locked window itself, so they cannot drag or Shift-drag it out of its dock.
+  The player cannot take hold of the locked window itself, so they cannot drag or Shift-drag it out of its dock;
+  a Shift-drag of the window it is docked to still parts the two.
 - **Clear UI placement** does not move a locked window from where your mod put it.
 
 Not yet seen in a real game (unit tests only).

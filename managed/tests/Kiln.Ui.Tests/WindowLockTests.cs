@@ -198,8 +198,8 @@ public sealed unsafe class WindowLockTests : IDisposable
         File.WriteAllText(PlacementFile, Left);
         var w = Window(Remembering with { Movable = movable, Resizable = resizable });
         var (pos, size) = Frame(w);
-        At((x, y, Appearing, 0.5f, 0.5f), pos);
-        Assert.Equal((width, height, Appearing), size);
+        At((x, y, movable ? Appearing : Always, 0.5f, 0.5f), pos);
+        Assert.Equal((width, height, resizable ? Appearing : Always), size);
     }
 
     [Theory]
@@ -255,9 +255,9 @@ public sealed unsafe class WindowLockTests : IDisposable
 
     [Theory]
     [InlineData(true, true, FirstUseEver, FirstUseEver)]
-    [InlineData(false, true, Appearing, FirstUseEver)]
-    [InlineData(true, false, FirstUseEver, Appearing)]
-    [InlineData(false, false, Appearing, Appearing)]
+    [InlineData(false, true, Always, FirstUseEver)]
+    [InlineData(true, false, FirstUseEver, Always)]
+    [InlineData(false, false, Always, Always)]
     public void A_locked_half_overrides_imgui_ini_whenever_the_window_appears(bool movable, bool resizable, uint posCond, uint sizeCond)
     {
         var w = Window(new UiWindowOptions { Movable = movable, Resizable = resizable, Width = 400, Height = 300, Position = (0.5f, 0.5f) });
@@ -270,8 +270,8 @@ public sealed unsafe class WindowLockTests : IDisposable
     public void Locked_without_a_position_or_size_it_is_centred_and_fits_its_contents()
     {
         var (pos, size) = Frame(Window(new UiWindowOptions { Movable = false, Resizable = false }));
-        At((960, 540, Appearing, 0.5f, 0.5f), pos);
-        Assert.Equal((0f, 0f, Appearing), size);  // (0, 0): ImGui fits the window to its contents
+        At((960, 540, Always, 0.5f, 0.5f), pos);
+        Assert.Equal((0f, 0f, Always), size);  // (0, 0): ImGui fits the window to its contents
         // an AutoResize window follows its contents as before: nothing about its size is forced
         (_, size) = Frame(Window(new UiWindowOptions { Resizable = false, AutoResize = true }, "Auto"));
         Assert.Null(size);
@@ -286,7 +286,7 @@ public sealed unsafe class WindowLockTests : IDisposable
         Assert.Empty(Begun);  // no viewport yet: nothing is placed, the first real frame still counts as appearing
         Viewport(1920, 1080);
         var (pos, _) = Frame(w);
-        At((1720, 930, Appearing, 0.5f, 0.5f), pos);
+        At((1720, 930, Always, 0.5f, 0.5f), pos);
     }
 
     // ---- the mod's own calls ----
@@ -322,8 +322,40 @@ public sealed unsafe class WindowLockTests : IDisposable
         w.Hide();
         w.Show();
         (pos, size) = Frame(w);
-        At((1920, 0, Appearing, 1, 0), pos);
-        Assert.Equal((320f, 1080f, Appearing), size);
+        At((1920, 0, Always, 1, 0), pos);
+        Assert.Equal((320f, 1080f, Always), size);
+    }
+
+    // ImGui calls a window "appearing" only when it was not drawn the frame before (Begin: LastFrameActive < frame - 1), so
+    // Appearing would do nothing here: hidden and shown again, or made again by a reload of its mod, between two frames.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_window_back_in_the_very_next_frame_still_takes_the_mods_place_and_size(bool remade)
+    {
+        var o = new UiWindowOptions { Width = 400, Height = 300, Position = (0.5f, 0.5f), Movable = false, Resizable = false };
+        var w = Window(remade ? o with { Movable = true, Resizable = true } : o);  // the old version of the mod did not lock it
+        Frame(w);
+        _rect = (100, 80, 700, 600);  // where it is on the screen (the player's drag, or a dock's place)
+        Frame(w);
+        if (remade)
+        {
+            w.Dispose();
+            w = Window(o);
+        }
+        else
+        {
+            w.Hide();
+            w.Show();
+        }
+        var (pos, size) = Frame(w);
+        At((960, 540, Always, 0.5f, 0.5f), pos);
+        Assert.Equal((400f, 300f, Always), size);
+        _rect = (760, 390, 400, 300);
+        Frame(w);
+        // open and in place: only a real appearance places it again, so it never fights a resize the player may do
+        (pos, size) = Frame(w);
+        Assert.Equal((Appearing, Appearing), (pos!.Value.Cond, size!.Value.Cond));
     }
 
     [Fact]
@@ -340,6 +372,6 @@ public sealed unsafe class WindowLockTests : IDisposable
         w.Placer.ClearRemembered();
         var (pos, size) = Frame(w);
         At((0, 0, Always, 0, 0), pos);
-        Assert.Equal((500f, 400f, Appearing), size);
+        Assert.Equal((500f, 400f, Always), size);
     }
 }
