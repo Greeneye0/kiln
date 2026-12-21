@@ -601,6 +601,7 @@ static void test_components(KilnWorldApi &world) {
         return KILN_OK;
     };
     world.unbind_program_world = [](KilnHandle h) -> KilnResult { unbound.push_back(h); return KILN_OK; };
+    world.capabilities = []() -> uint32_t { return KILN_WORLD_CAP_WORLD_SLOTS; };  // 1.0's kiln.world: the flag is known
     world.unregister_program = [](KilnHandle h) -> KilnResult { unregistered.push_back(h); return KILN_OK; };
     world.program_slot = [](KilnHandle,int32_t kind,KilnStr name)->int32_t {
         const std::string key(name.ptr,name.len);

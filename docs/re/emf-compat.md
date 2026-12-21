@@ -297,7 +297,9 @@ point.
 - **Programs:**
   - `register_program(_def)` = a `kiln.world` SYSTEM|HOST_ONLY|WORLD_SLOTS program in `each` mode. The mod's
     `fn(program_context)` runs inside it on a worker thread. With `EMF_WORLD_CLIENT` it is a SYSTEM|WORLD_SLOTS program
-    through `register_program_world` (HOST_ONLY is for server programs).
+    through `register_program_world` (HOST_ONLY is for server programs). WORLD_SLOTS only where kiln.world reports
+    `KILN_WORLD_CAP_WORLD_SLOTS`: an older kiln.world refuses the bit, so there the programs and the relays below keep
+    name order, as before.
   - `program_singleton` / `program_read_other` read the iterator slots, asked for at each call. With WORLD_SLOTS these are
     the running world's own, so a mod may list components whose type order is not their name order, as in EMF. Without
     it kiln.world refused such a program in every world: `CurrentTransform` with `DynamicAggro` for one (type indices 129

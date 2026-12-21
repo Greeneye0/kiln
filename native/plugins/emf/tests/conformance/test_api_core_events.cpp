@@ -134,6 +134,9 @@ KilnResult KILN_CALL w_register_program_world(KilnOwner owner, uint32_t, const K
 // kiln.world: a program with KILN_PROGRAM_WORLD_SLOTS has no slots while no world has it (g_world_up), and that world's
 // own type order while one does (g_events_reversed: its event types are not in name order).
 bool g_world_up = false, g_events_reversed = false;
+// kiln.world's capability word: KILN_WORLD_CAP_WORLD_SLOTS as on 1.0; 0 for an older kiln.world, which refuses the flag
+uint32_t g_world_caps = KILN_WORLD_CAP_WORLD_SLOTS;
+uint32_t KILN_CALL w_capabilities() { return g_world_caps; }
 int32_t KILN_CALL w_program_slot(KilnHandle h, int32_t kind, KilnStr name) {
     if (h == 0 || h > g_registered.size()) return -1;
     const Registered& r = g_registered[h - 1];
@@ -305,6 +308,7 @@ struct Fixture {
         g_registered.clear();
         g_register_ok = true;
         g_world_up = g_events_reversed = false;
+        g_world_caps = KILN_WORLD_CAP_WORLD_SLOTS;
         g_other = {};
         g_emit = {};
         g_type_sizes.clear();
@@ -329,6 +333,7 @@ struct Fixture {
         g_kworld.register_program = &w_register_program;
         g_kworld.register_program_world = &w_register_program_world;
         g_kworld.program_slot = &w_program_slot;
+        g_kworld.capabilities = &w_capabilities;
         g_kworld.read_other = &w_read_other;
         g_kworld.write_other = &w_write_other;
         S.world = &g_kworld;
@@ -970,6 +975,34 @@ TEST_CASE("api v8: register_program_def takes singletons and other_read; a v3-si
             CK((r->flags & KILN_PROGRAM_WORLD_SLOTS) != 0);
         }
         CK(f.program("old") != nullptr && f.program("old")->singletons.empty() && f.program("old")->other_read.empty());
+    });
+}
+
+TEST_CASE("kiln-emf on an older kiln.world (no KILN_WORLD_CAP_WORLD_SLOTS): its programs keep name order and still run") {
+    in_child("older world", [](ChildChecks& ck) {
+        Fixture f;
+        g_world_caps = 0;  // an older kiln.world: it would refuse KILN_PROGRAM_WORLD_SLOTS as an unsupported flag
+        g_event_names = {"keen::ecs::HitEvent", "keen::ecs::PickupEvent"};
+        for (const char* n : {"HitEvent", "PickupEvent"}) {
+            f.sized(n, 24);
+            CK(ask(&f.table, EMF_WORLD_SERVER, n, 0));
+        }
+        const char* singletons[] = {"g38_items::ItemRegistry", nullptr};
+        const char* other[] = {"PlayerInput", "CurrentTransform", nullptr};
+        const EmfProgramDef def = v8_def(singletons, other);
+        CK(f.table.register_program_def(&def));
+        f.ready();
+        const Registered *relay = f.program("emf_ev"), *mod = f.program("v8prog");
+        CK(relay && relay->flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY));
+        CK(mod && mod->flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY));
+        CK(events_relay_registered("HitEvent") && events_relay_registered("PickupEvent"));
+        Queue hit, pickup;
+        hit.fill(1, 24, 200);
+        pickup.fill(1, 24, 300);
+        f.run("emf_ev", {0, reinterpret_cast<uint64_t>(hit.q), reinterpret_cast<uint64_t>(pickup.q)});
+        events_after_step(nullptr, EMF_WORLD_SERVER);
+        CK(g_got["HitEvent"].size() == 1 && g_got["HitEvent"][0].value == 200);
+        CK(g_got["PickupEvent"].size() == 1 && g_got["PickupEvent"][0].value == 300);
     });
 }
 

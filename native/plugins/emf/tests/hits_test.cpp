@@ -242,6 +242,7 @@ static void setup(KilnApi& api, KilnWorldApi& world) {
         return KILN_OK;
     };
     world.program_slot = [](KilnHandle, int32_t kind, KilnStr) -> int32_t { return kind == KILN_SLOT_EVENT_IN ? 0 : -1; };
+    world.capabilities = []() -> uint32_t { return KILN_WORLD_CAP_WORLD_SLOTS; };  // 1.0's kiln.world: the flag is known
     world.unregister_program = [](KilnHandle) -> KilnResult { return KILN_OK; };
     S.world = &world;
     combat.header.size = sizeof combat;
