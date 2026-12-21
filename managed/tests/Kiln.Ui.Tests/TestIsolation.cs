@@ -8,7 +8,9 @@
 // WidgetsNative and PreviewNative from carrying a table (or its absence) from one test to the next. The Back a game-look
 // widget took (UiWidgets.HeldBack) and the letter board in use belong to overlay frame numbers: every test's own UiDraw counts
 // from frame 0 again, so a frame-0 press an earlier test left noted swallowed the next test's Escape (PanelFocusTests,
-// MouseBackTests, in a full run only, by the order the runner happened to take).
+// MouseBackTests, in a full run only, by the order the runner happened to take). A "press a key" capture (UiEngine's box or
+// rebind) a test started or ended is the same: a press that ends one keeps UiEngine.CaptureJustEnded true for 300 ms, and a
+// click of the next test inside them was swallowed (a Keys row after KeysPageCaptureTests); every test ends without one.
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Xunit.v3;
@@ -40,11 +42,17 @@ internal static class TestIsolation
 }
 
 /// <summary>Runs <see cref="TestIsolation.Between"/> before and after every test of the assembly: before, so a table an earlier
-/// class left cached is gone when this test's first read comes; after, so this test does not hand its own to the next.</summary>
+/// class left cached is gone when this test's first read comes; after, so this test does not hand its own to the next. After
+/// each test it also ends the test's "press a key" capture and forgets one that just ended.</summary>
 [AttributeUsage(AttributeTargets.Assembly)]
 public sealed class TestIsolationAttribute : BeforeAfterTestAttribute
 {
     public override void Before(MethodInfo methodUnderTest, IXunitTest test) => TestIsolation.Between();
 
-    public override void After(MethodInfo methodUnderTest, IXunitTest test) => TestIsolation.Between();
+    public override void After(MethodInfo methodUnderTest, IXunitTest test)
+    {
+        TestIsolation.Between();
+        // not before: Before runs after the test class's constructor, which may set up a capture its tests read
+        UiEngine.ResetCaptureForTests();
+    }
 }
