@@ -174,6 +174,41 @@ int main() {
     void* it[4] = {&e, dyn, input, &spring};
     f::mover_pre(reinterpret_cast<uint8_t*>(it));
     check(reinterpret_cast<float*>(dyn)[1] == flight_math::kClimb, "replicated held jump drives vertical flight");
+    {  // since 0.2.0-dev.33.23: the rule's vertical speed and sprint factor reach the mover (Jump 32, Sprint 53, Sneak 55 here)
+        auto* vy = reinterpret_cast<float*>(dyn) + 1;
+        auto slow = rule;
+        slow.flight_vertical_speed = 3, slow.flight_vertical_sprint = 2;
+        set_rule(e, &slow);
+        f::mover_pre(reinterpret_cast<uint8_t*>(it));
+        const bool up = *vy == 3;
+        input[1] = (uint64_t{1} << 32) | (uint64_t{1} << 53);
+        f::mover_pre(reinterpret_cast<uint8_t*>(it));
+        const bool fast = *vy == 6;
+        input[1] = (uint64_t{1} << 55) | (uint64_t{1} << 53);
+        f::mover_pre(reinterpret_cast<uint8_t*>(it));
+        check(up && fast && *vy == -6, "server world: the player's rule climbs at 3 m/s, x2 with sprint, and sinks the same");
+        input[1] = uint64_t{1} << 32;
+        slow.flight_vertical_speed = 0;
+        set_rule(e, &slow);
+        f::mover_pre(reinterpret_cast<uint8_t*>(it));
+        check(*vy == 0, "a vertical speed of 0: a held jump does not climb");
+        // a joined client: no per-entity rules in its process, the local player's own (set_local) for the prediction
+        set_rule(e, nullptr);
+        auto mine = kDefault;
+        mine.flags = KILN_RULES_NOCLIP, mine.flight_vertical_speed = 0.5f, mine.flight_vertical_sprint = 4;
+        store(g_local, &mine);
+        f::g_local_player.store(e);
+        input[1] = (uint64_t{1} << 32) | (uint64_t{1} << 53);
+        f::mover_pre(reinterpret_cast<uint8_t*>(it));
+        check(*vy == 2, "a joined client's prediction (NoClip's flight too) climbs at its own rule's speed and factor");
+        store(g_local, nullptr);
+        f::g_local_player.store(0);
+        set_rule(e, &rule);
+        f::mover_pre(reinterpret_cast<uint8_t*>(it));
+        check(*vy == flight_math::kClimb * flight_math::kFast, "a rule that leaves the speeds alone flies at 8 m/s, x2.5 with sprint");
+        input[1] = uint64_t{1} << 32;
+        f::mover_pre(reinterpret_cast<uint8_t*>(it));
+    }
     // Server 27054986 inserted BuildingModeFlyHorizonLock at 40 into keen::ecs::PlayerInputType: Sprint 54, Walk 55,
     // Sneak 56. Flight reads the build's numbers.
     fake_types::use(fake_types::kNew);

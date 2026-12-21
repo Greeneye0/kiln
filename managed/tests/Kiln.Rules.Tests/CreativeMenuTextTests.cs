@@ -213,7 +213,7 @@ public sealed partial class CreativeMenuTextTests
             "no-consume:9:KeepConsumables", "mining:10:DigDamage", "invulnerability:11:Invulnerable+MinHealth",
             "no-fall:12:NoFallDamage", "stamina:13:MinStamina", "mana:14:MinMana", "shroud-timer:15:FreezeShroudTimer+MinShroudTime",
             "unlimited-gliding:16:UnlimitedGliding", "glider-sink:17:GlideSink", "glider-boost:18:GlideBoost",
-            "glider-steering:19:GlideSteer", "water:20:Water", "character-flight:21:CharacterFlight+CharacterFlightTakeoff+FlightPose", "no-clip:22:NoClip",
+            "glider-steering:19:GlideSteer", "water:20:Water", "character-flight:21:CharacterFlight+CharacterFlightTakeoff+FlightPose+FlightVerticalSpeed+FlightVerticalSprintFactor", "no-clip:22:NoClip",
         ];
         Assert.Equal(expected, CreativeEffects.All.Select(e => $"{e.Name}:{e.Id}:{string.Join('+', e.Fields.Select(f => f.Name))}"));
         foreach (var e in CreativeEffects.All)

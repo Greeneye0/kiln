@@ -19,6 +19,8 @@ namespace Kiln;
 /// <item><see cref="Water"/>: the most generous wins (the fastest rate; the items of every rule set).</item>
 /// <item><see cref="GlideBoost"/>, <see cref="GlideSteer"/>: the most generous wins (each value separately).</item>
 /// <item><see cref="CharacterFlight"/>: an explicit <see cref="CharacterFlightMode.Off"/> wins, then the widest mode.</item>
+/// <item><see cref="FlightPose"/>, <see cref="FlightVerticalSpeed"/>, <see cref="FlightVerticalSprintFactor"/>: the rule set
+/// set last that names one wins.</item>
 /// <item><see cref="SkillCost"/>: the smallest wins (the server's <c>minSkillCost</c> is its floor).</item>
 /// <item>Player view distances: the smallest explicitly set value wins; unset contributes nothing.</item>
 /// <item><see cref="NoClip"/>: a switch like the others (an explicit false wins), and each rule set's request is used up
@@ -262,6 +264,25 @@ public sealed record PlayerRules
     /// 0.2.0-dev.32.37.</summary>
     public FlightPose? FlightPose { get; init; }
 
+    /// <summary>How fast the character flies up and down, in m/s (<see cref="CharacterFlight"/>, and <see cref="NoClip"/>'s
+    /// flight: Kiln's flight is one flight): a held jump climbs and a held sneak sinks at this speed, times
+    /// <see cref="FlightVerticalSprintFactor"/> while sprint is held. The horizontal speed stays the game's. Null (the
+    /// usual): no opinion, 8 m/s. 0: no vertical movement. Negative, NaN or infinite values are refused
+    /// (<see cref="Problems"/>); there is no upper limit. When rule sets disagree, the one set last that names a speed
+    /// wins. The climb runs in the flying player's game too, so a player whose game has no Kiln that reads it (before
+    /// 0.2.0-dev.33.23) flies at 8 m/s, on the server too. Read back the speed in effect with
+    /// <see cref="EffectiveRules.FlightVerticalSpeed"/> (<see cref="Kiln.Rules.Of"/>). It changes nothing while there is no
+    /// flight. Since 0.2.0-dev.33.23.</summary>
+    public double? FlightVerticalSpeed { get; init; }
+
+    /// <summary>x <see cref="FlightVerticalSpeed"/> while the player holds sprint in Kiln's flight. Null (the usual): no
+    /// opinion, 2.5. 1: sprint does not change the vertical speed; 0: no vertical movement while sprint is held. Negative,
+    /// NaN or infinite values are refused (<see cref="Problems"/>); there is no upper limit. Combined and delivered as
+    /// <see cref="FlightVerticalSpeed"/> (the one set last that names a factor wins); read back the factor in effect with
+    /// <see cref="EffectiveRules.FlightVerticalSprintFactor"/>. It changes nothing while there is no flight. Since
+    /// 0.2.0-dev.33.23.</summary>
+    public double? FlightVerticalSprintFactor { get; init; }
+
     /// <summary>The character moves through terrain, blocks and props: it flies as with <see cref="CharacterFlight"/>
     /// (at once, from the ground and from water too; jump climbs, sneak sinks, sprint is faster) and the game's
     /// collision step is skipped for it while it does. It needs Kiln in the player's game with the same hook (the
@@ -432,6 +453,8 @@ public sealed record PlayerRules
         CharacterFlight = other.CharacterFlight ?? CharacterFlight,
         CharacterFlightTakeoff = other.CharacterFlightTakeoff ?? CharacterFlightTakeoff,
         FlightPose = other.FlightPose ?? FlightPose,
+        FlightVerticalSpeed = other.FlightVerticalSpeed ?? FlightVerticalSpeed,
+        FlightVerticalSprintFactor = other.FlightVerticalSprintFactor ?? FlightVerticalSprintFactor,
         NoClip = other.NoClip ?? NoClip,
         SkillCost = other.SkillCost ?? SkillCost,
         PlayerCompassDistance = other.PlayerCompassDistance ?? PlayerCompassDistance,
@@ -472,6 +495,9 @@ public sealed record PlayerRules
         Mult("glideSink", GlideSink);
         Mult("fallSpeed", FallSpeed);
         if (FlightPose is { } pose && !Enum.IsDefined(pose)) p.Add($"flightPose: {(int)pose} is not a flight pose");
+        if (FlightVerticalSpeed is { } vs && !(double.IsFinite(vs) && vs >= 0))
+            p.Add($"flightVerticalSpeed: {vs} is not a speed (0 or more m/s)");
+        Mult("flightVerticalSprintFactor", FlightVerticalSprintFactor);
         if (FallSpeed is > FallSpeedLimit) p.Add($"fallSpeed: {FallSpeed} is over {FallSpeedLimit} (x the game's fall)");
         if (GlideBoost is { } g)
         {
@@ -737,6 +763,19 @@ public sealed record EffectiveRules
     /// else <see cref="Kiln.FlightPose.Superman"/>. It changes nothing while there is no flight. Since 0.2.0-dev.32.37.</summary>
     public FlightPose FlightPose { get; init; }
 
+    /// <summary>How fast the character flies up and down in m/s (<see cref="PlayerRules.FlightVerticalSpeed"/>): the last
+    /// rule set's speed, else 8. 8 also for a player whose game does not read the speed (a Kiln before 0.2.0-dev.33.23,
+    /// or one that has not said so yet), who flies at 8 m/s on the server too; while that player flies,
+    /// <see cref="Denied"/> holds <c>flightVerticalSpeedUnavailable</c>. Past the float range it is the largest float.
+    /// It changes nothing while there is no flight. Since 0.2.0-dev.33.23.</summary>
+    public double FlightVerticalSpeed { get; init; } = RulesNativePart.DefaultFlightVerticalSpeed;
+
+    /// <summary>x <see cref="FlightVerticalSpeed"/> while sprint is held (<see cref="PlayerRules.FlightVerticalSprintFactor"/>):
+    /// the last rule set's factor, else 2.5. 2.5 also for a player whose game does not read it, as
+    /// <see cref="FlightVerticalSpeed"/> (<c>flightVerticalSprintFactorUnavailable</c> in <see cref="Denied"/>). It changes
+    /// nothing while there is no flight. Since 0.2.0-dev.33.23.</summary>
+    public double FlightVerticalSprintFactor { get; init; } = RulesNativePart.DefaultFlightVerticalSprint;
+
     // With FlightKey: the player turned flight on with the flight key (their game says so over kiln:rules). Sent to the
     // native hooks as KILN_RULES_FLIGHT_ON on both sides; the server's rules still decide whether there is a flight at all.
     internal bool FlightOn { get; init; }
@@ -807,7 +846,12 @@ public sealed record EffectiveRules
         (float)SkillCost, PlayerCompassDistance: PlayerCompassDistance, PlayerNameplateDistance: PlayerNameplateDistance,
         PlayerNearDistance: PlayerNearDistance, FallSpeed: (float)FallSpeed, ActiveAltarPlacement: ActiveAltarPlacement,
         DigRadius: (float)DigRadius, RakeRadius: (float)RakeRadius, OvergrowthRadius: (float)OvergrowthRadius,
-        DecayRadius: (float)DecayRadius);
+        DecayRadius: (float)DecayRadius,
+        FlightVerticalSpeed: FlightArmed || NoClip ? Single(FlightVerticalSpeed) : RulesNativePart.DefaultFlightVerticalSpeed,
+        FlightVerticalSprint: FlightArmed || NoClip ? Single(FlightVerticalSprintFactor) : RulesNativePart.DefaultFlightVerticalSprint);
+
+    // A speed or factor as kiln.rules takes it: one past the float range is the largest float (no upper limit), never Infinity.
+    internal static float Single(double v) => (float)Math.Min(v, float.MaxValue);
 
     // KILN_RULES_FLIGHT_POSE_*: sent only with a flight (CharacterFlight or NoClip), so the bits never stand alone.
     internal static uint PoseBits(FlightPose pose) => pose switch
@@ -817,6 +861,19 @@ public sealed record EffectiveRules
         FlightPose.Levitate => RulesNative.FlightPoseLevitate,
         _ => 0,
     };
+
+    // The flight's vertical speed in the summary line where it is not the default ("up and down 3 m/s, x2 with sprint");
+    // empty when it is.
+    private string VerticalText
+    {
+        get
+        {
+            var speed = FlightVerticalSpeed != RulesNativePart.DefaultFlightVerticalSpeed;
+            var sprint = FlightVerticalSprintFactor != RulesNativePart.DefaultFlightVerticalSprint;
+            return (speed ? $"up and down {FlightVerticalSpeed:0.##} m/s" : "") + (speed && sprint ? ", " : "") +
+                   (sprint ? $"{(speed ? "" : "up and down ")}x{FlightVerticalSprintFactor:0.##} with sprint" : "");
+        }
+    }
 
     // The CharacterFlight bit: anywhere, or inside a verified building area.
     private bool FlightArmed => CharacterFlight == CharacterFlightMode.Unlimited ||
@@ -871,8 +928,8 @@ public sealed record EffectiveRules
         if (CharacterFlight != CharacterFlightMode.Off)
             parts.Add((CharacterFlight == CharacterFlightMode.BuildingArea ? "character flight (building areas" : "character flight (anywhere") +
                       (CharacterFlightTakeoff == CharacterFlightTakeoff.FlightKey ? FlightOn ? ", flight key: on" : ", flight key: off" : "") +
-                      (FlightPose != FlightPose.Superman ? ", pose: " + FlightPose : "") + ")");
-        if (NoClip) parts.Add("NoClip");
+                      (FlightPose != FlightPose.Superman ? ", pose: " + FlightPose : "") + (VerticalText is { Length: > 0 } v ? ", " + v : "") + ")");
+        if (NoClip) parts.Add(CharacterFlight == CharacterFlightMode.Off && VerticalText is { Length: > 0 } nv ? $"NoClip ({nv})" : "NoClip");
         if (SkillCost != 1) parts.Add(SkillCost == 0 ? "free skills" : $"skills x{SkillCost:0.##}");
         if (PlayerCompassDistance is { } compass) parts.Add($"player compass {compass:0.##} m");
         if (PlayerNameplateDistance is { } nameplate) parts.Add($"player nameplate {nameplate:0.##} m");
@@ -996,6 +1053,8 @@ internal static class RulesMath
             CharacterFlight = Flight(sets.Select(s => s.Rules.CharacterFlight)),
             CharacterFlightTakeoff = Takeoff(sets.Select(s => s.Rules.CharacterFlightTakeoff)) ?? pick,
             FlightPose = Pose(sets.Select(s => s.Rules.FlightPose)),
+            FlightVerticalSpeed = InFloat(Last(sets.Select(s => s.Rules.FlightVerticalSpeed)) ?? RulesNativePart.DefaultFlightVerticalSpeed),
+            FlightVerticalSprintFactor = InFloat(Last(sets.Select(s => s.Rules.FlightVerticalSprintFactor)) ?? RulesNativePart.DefaultFlightVerticalSprint),
             NoClip = Switch(r => r.NoClip),
             SkillCost = Smallest(r => r.SkillCost),
             PlayerCompassDistance = Distance(r => r.PlayerCompassDistance),
@@ -1065,6 +1124,20 @@ internal static class RulesMath
             if (p is { } v && Enum.IsDefined(v)) pose = v;
         return pose;
     }
+
+    // The last rule set that names a value (sets are in the order they were set); none: null. A value that is not a
+    // speed or factor (negative, NaN, infinite) has no say. Since 0.2.0-dev.33.23 (the flight's vertical speed).
+    public static double? Last(IEnumerable<double?> values)
+    {
+        double? last = null;
+        foreach (var v in values)
+            if (v is { } x && double.IsFinite(x) && x >= 0) last = x;
+        return last;
+    }
+
+    // A speed or factor as kiln.rules flies it, so the read-back is what is in effect: past the float range the largest
+    // float (no upper limit, never Infinity), and -0 as 0. Since 0.2.0-dev.33.23.
+    public static double InFloat(double v) => v == 0 ? 0 : Math.Min(v, float.MaxValue);
 
     // The most generous of each value.
     public static GlideBoostRule? Boost(IEnumerable<GlideBoostRule?> rules)

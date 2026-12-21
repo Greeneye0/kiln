@@ -149,6 +149,11 @@ dev.32.38+ **Levitate**. Set `FlightPose = FlightPose.Levitate` on that player's
 `"flightPose": "Levitate"`) for relaxed, upright character flight without swimming or starting a staff charge.
 The pose grants no flight. Use it with an allowed `CharacterFlight` or NoClip. Both the server and the flier's
 game need `rules.flight_levitate` and the flight and pose hooks. An older flier keeps the default `Superman` pose.
+dev.33.23+ **Vertical speed**. `PlayerRules.FlightVerticalSpeed` (m/s up or down, null = 8) and
+`FlightVerticalSprintFactor` (x with sprint, null = 2.5) set how fast character flight and NoClip climb and sink; 0
+stops it, negative/NaN/infinite are refused, no upper limit; the rule set set last that names one wins. Read back with
+`Rules.Of(player).FlightVerticalSpeed` (the speed in effect). A flier whose game has an older Kiln flies at 8 m/s, on
+the server too: `Rules.Of` says 8 for them, with `flightVerticalSpeedUnavailable` in `Denied`.
 dev.27+ **NoClip** (one real game: switched on and off; death, teleport and other players' view not tried):
 `PlayerRules.NoClip = true` in a rule set, or Kiln's own switch `NoClip.Set(player, on)` → `NoClipResult` (`Ok`, `On`,
 `Reason`). `NoClip.Of(player)` (`On`, `Active`, `LastFree`, `Restoring`), `NoClip.Available`, capability
