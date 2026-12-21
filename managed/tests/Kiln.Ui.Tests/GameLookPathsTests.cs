@@ -3,8 +3,8 @@
 // way kiln.ui.theme's art_path resolves them (native/services/ui/game_art.cpp walks keen::FbUiBundle and its nested
 // structs; a field of type keen::UiTexture or keen::UiNineSliceTexture is a path, its .image and .border are not). The
 // tree is the bundle's shape at invented sizes — own fields then base classes, a derived name hiding the base's, a cycle,
-// a typedef, an array, a 300-char field past ArtAt's 255 bound — so no game install is needed and the answer is checked
-// path for path. The theme table is a header only: Available is all ArtPaths asks of it.
+// a typedef, an array, a 300-char field past ArtAt's 255 bound, names ArtAt's valid_path refuses — so no game install is
+// needed and the answer is checked path for path. The theme table is a header only: Available is all ArtPaths asks of it.
 #pragma warning disable KILNX033
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -35,8 +35,9 @@ public sealed unsafe class GameLookPathsTests : IDisposable
     private sealed record Meta(string Name, string Qualified, GameTypeKind Kind, int Size, nint Inner,
         (string Name, nint Type, int Offset)[] Fields);
 
-    // The bundle's shape walked: every texture field, sorted; the 300-char field is past ArtAt's bound, the typedef,
-    // the array and the primitives lead nowhere, the cycle is walked once, and a derived name hides the base's.
+    // The bundle's shape walked: every texture field, sorted; the 300-char field is past ArtAt's bound, the names with a
+    // '-', a non-ASCII letter or nothing are ones ArtAt refuses, the typedef, the array and the primitives lead nowhere,
+    // the cycle is walked once, and a derived name hides the base's.
     private static readonly string[] Expected =
     [
         "cycle.leaf",
@@ -92,8 +93,8 @@ public sealed unsafe class GameLookPathsTests : IDisposable
         var icons = Type("FbUiIcons", "keen::FbUiIcons", GameTypeKind.Struct, 256,
             [("statusIcons", statusIcons, 0), ("taming", taming, 160), ("flameIcon", texture, 192)]);
         var longField = new string('l', 300);  // past ArtAt's 255-byte path bound: not offered
-        var longs = Type("FbUiLong", "keen::FbUiLong", GameTypeKind.Struct, 32,
-            [("ok", texture, 0), (longField, texture, 16)]);
+        var longs = Type("FbUiLong", "keen::FbUiLong", GameTypeKind.Struct, 96,
+            [("ok", texture, 0), (longField, texture, 16), ("bad-name", texture, 32), ("über", texture, 48), ("", texture, 64)]);
         var alias = Type("FbUiBundleAlias", "keen::FbUiBundleAlias", GameTypeKind.Typedef, 64, inner: uiBundle);
         var grid = Type("FbUiGrid", "keen::FbUiGrid", GameTypeKind.StaticArray, 64, inner: texture);
         Type("FbUiBundle", "keen::FbUiBundle", GameTypeKind.Struct, 640, inner: uiBundle,
@@ -114,7 +115,8 @@ public sealed unsafe class GameLookPathsTests : IDisposable
         ThemeNative.ResetForTests();
         UiGameLook.ResetDeclaredPathsForTests();
         var cache = (Dictionary<nint, GameType>)typeof(GameTypes).GetField("Cache", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
-        foreach (var p in _types.Keys) cache.Remove(p);
+        lock (cache)  // GameTypes.Of takes the same lock
+            foreach (var p in _types.Keys) cache.Remove(p);
         foreach (var p in _memory) Marshal.FreeHGlobal(p);
         GC.KeepAlive(_callbacks);
     }
@@ -138,7 +140,7 @@ public sealed unsafe class GameLookPathsTests : IDisposable
     {
         var p = Alloc(8);
         var cache = (Dictionary<nint, GameType>)typeof(GameTypes).GetField("Cache", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
-        cache.Remove(p);  // another fixture may have used this address before us
+        lock (cache) cache.Remove(p);  // another fixture may have used this address before us (GameTypes.Of's lock)
         _types[p] = new Meta(name, qualified, kind, size, inner, fields ?? []);
         return p;
     }
@@ -185,6 +187,15 @@ public sealed unsafe class GameLookPathsTests : IDisposable
         Assert.DoesNotContain(paths, p => p.EndsWith(".image", StringComparison.Ordinal)
             || p.EndsWith(".border", StringComparison.Ordinal));  // a leaf's members are no paths of their own
         Assert.All(paths, p => Assert.True(p.Length <= 255, p));  // ArtAt's bound; the 300-char field is not offered
+    }
+
+    // ArtAt's valid_path (game_art.h) takes [A-Za-z0-9_] segments only: a field named otherwise could never be asked for.
+    [Fact]
+    public void Paths_leaves_out_names_ArtAt_refuses()
+    {
+        var paths = UiGameLook.ArtPaths("longs.");
+        Assert.Equal(["longs.ok"], paths);
+        Assert.All(UiGameLook.ArtPaths(), p => Assert.Matches("^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)*$", p));
     }
 
     [Theory]

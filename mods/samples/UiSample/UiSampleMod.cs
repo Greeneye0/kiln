@@ -18,6 +18,7 @@ public sealed class UiSampleMod : Mod
     private double _fps, _acc;
     private bool _showHud = true;
     private bool _showIcons;
+    private IReadOnlyList<string> _iconPaths = [];
     private float _size = 1.0f;
     private string _name = "Kiln";
     private int _clicks;
@@ -81,8 +82,10 @@ public sealed class UiSampleMod : Mod
         {
             // UiGameLook.ArtPaths (experimental) lists the UI-config texture fields this game build declares; ArtAt
             // resolves each path. A hardcoded name turns into a Missing picture silently when a game update
-            // renames the field; this list is what the build the player runs actually has.
-            var paths = UiGameLook.ArtPaths("icons.statusIcons.");
+            // renames the field; this list is what the build the player runs actually has. It holds for the
+            // process, so it is asked once (again only while it is empty) rather than every frame.
+            if (_iconPaths.Count == 0) _iconPaths = UiGameLook.ArtPaths("icons.statusIcons.");
+            var paths = _iconPaths;
             ui.TextDisabled(paths.Count == 0
                 ? "No UI config here (a dedicated server, or no keen::FbUiBundle in this build)."
                 : $"{paths.Count} icons.statusIcons.* paths this build declares:");

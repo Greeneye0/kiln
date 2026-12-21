@@ -839,8 +839,11 @@ public static unsafe class UiGameLook
     /// says the field is in this build; whether its picture can be read stays <see cref="ArtAt"/>'s answer (Loading,
     /// then Ready or Missing). Empty where kiln.ui.theme is not here (a dedicated server) or the game's reflection has
     /// no keen::FbUiBundle. The walk runs once per process and is kept: the tree is the build's static reflection
-    /// (kiln.types reads it at boot and never replaces it). The paths are the game's own field names: a game update
-    /// that renames one changes this list on the next start — which is why asking beats a hardcoded name. Any thread.</summary>
+    /// (kiln.types reads it at boot and never replaces it), so a mod can ask once and keep the list (with a prefix, each
+    /// ask makes a new list). Only paths <see cref="ArtAt"/> takes are listed: dotted names of letters, digits and '_',
+    /// at most 255 characters. The paths are the game's own field names: a game update that renames one changes this
+    /// list on the next start — which is why asking beats a hardcoded name. Any thread. Since 0.2.0-dev.33.23 (mod API
+    /// 0.2.71).</summary>
     [AnyThread]
     public static IReadOnlyList<string> ArtPaths(string? prefix = null)
     {
@@ -876,6 +879,16 @@ public static unsafe class UiGameLook
     // or the other; ArtAt's walk follows whatever the field's type is.
     private static bool IsTextureType(GameType t) => t.Kind == GameTypeKind.Struct && t.Name is "UiTexture" or "UiNineSliceTexture";
 
+    // A segment kiln.ui.theme's valid_path takes (game_art.h): one or more of [A-Za-z0-9_]. ArtAt refuses a path with any
+    // other character, so such a field is not listed; every listed path is ASCII, so its length is ArtAt's byte bound.
+    private static bool IsPathName(string name)
+    {
+        if (name.Length == 0) return false;
+        foreach (var c in name)
+            if (!char.IsAsciiLetterOrDigit(c) && c != '_') return false;
+        return true;
+    }
+
     // The bundle's field tree walked, or null when kiln.types does not (yet) have the bundle.
     private static List<string>? WalkDeclaredPaths()
     {
@@ -888,7 +901,8 @@ public static unsafe class UiGameLook
     // field_ref's walk (game_art.cpp): the type's own fields, then its base classes at offset 0 (at most 16 deep);
     // a name a derived class declares hides the base class's. A texture-typed field is a leaf (its `.image` and
     // `.border` are not paths of their own); other struct fields recurse, the types on the current path guarding
-    // cycles. Primitives, arrays, typedefs and references lead nowhere ArtAt can reach, so they are not walked.
+    // cycles. Primitives, arrays, typedefs and references lead nowhere ArtAt can reach, so they are not walked. A name
+    // ArtAt would refuse still hides the base class's field of that name (as in field_ref), and is then skipped.
     private static void WalkStruct(GameType root, string prefix, List<string> paths, HashSet<GameType> onPath)
     {
         if (!onPath.Add(root)) return;
@@ -898,7 +912,7 @@ public static unsafe class UiGameLook
         {
             foreach (var f in t.Fields)
             {
-                if (!declared.Add(f.Name)) continue;
+                if (!declared.Add(f.Name) || !IsPathName(f.Name)) continue;
                 var path = prefix + f.Name;
                 if (IsTextureType(f.Type))
                 {
