@@ -8,8 +8,6 @@ internal static class UiModCalls
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
     private static readonly object Lock = new();
 
-    public static ModContext? Caller => ModContext.CurrentMod;
-
     /// <summary>A late call of <paramref name="api"/> (<see cref="ModContext.LateCall"/>, logged once) that
     /// <see cref="RequireAlive"/> does not refuse: no mod on the thread and the flow of a mod that unloaded (it would act as
     /// Kiln's own), or a boot author's code after its OnBoot. The member then adds nothing. A retired mod's own call still
