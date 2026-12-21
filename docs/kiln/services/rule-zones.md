@@ -34,8 +34,8 @@ Server side (a dedicated server, or a game that hosts), tick thread. A game join
 |---|---|
 | `RuleZones.Available` | capability `rules.zones` (below). The first call starts the service (kiln.saves too) and takes up the world's saved zones: a mod that sets zones asks it in `OnLoad` |
 | `RuleZones.AvailableRules` | the rules a zone can hold here: those none of whose rows is off (a rule whose hooks are still being installed counts) |
-| `RuleZones.Set(key, zone)` | sets the calling mod's zone `key` (1 to 100 characters, the mod's own name), replacing the one it had (a replaced zone keeps its place in the order). Ok, `RuleUnavailable` (a rule's row is off: the reason names it; nothing changed), `NoAltar`, `TooMany` (1,024 per world) |
-| `RuleZones.Remove(key)`, `Get(key)` | the calling mod's zone; `NotFound` / null when it has none |
+| `RuleZones.Set(key, zone)` | sets the calling mod's zone `key` (1 to 100 characters, the mod's own name), replacing the one it had (a replaced zone keeps its place in the order). Ok, `RuleUnavailable` (a rule's row is off: the reason names it; nothing changed), `NoAltar`, `TooMany` (1,024 per world), `Revoked` (below) |
+| `RuleZones.Remove(key)`, `Get(key)` | the calling mod's zone; `NotFound` / null when it has none; `Remove` answers `Revoked` (below) |
 | `RuleZones.All` | every mod's zones, in the order they were made |
 | `RuleZones.At(position)` | the zone that decides there (`RuleZoneInfo`), null for none |
 | `RuleZones.RulesFor(player, position)` | the rules that apply to that player there: the deciding zone's enforced rules, `None` when exempt |
@@ -47,6 +47,11 @@ Server side (a dedicated server, or a game that hosts), tick thread. A game join
 A bad value (an empty key, a box with no size, an unknown rule, a non-finite position, an empty group name) is an
 `ArgumentException` naming it; a capability that is off is a `KilnUnavailableException`; what the server decides is a
 `RuleZoneResult` with `Ok` and `Reason`.
+
+A call of `RuleZones.Set` or `Remove`, or of `AltarClasses.Set` or `Remove`, from a mod that already unloaded (its own
+thread, a timer, or an await that resumes after the unload) answers `Revoked` at once (since 1.0) and changes nothing:
+no zone or class is set or removed, neither for the gone mod nor as Kiln's own, and Kiln logs it once per mod and member.
+A call from the mod's `OnUnload` is still the mod's and acts as before.
 
 ## The zone
 
@@ -142,8 +147,8 @@ refuses taking (the zone's `Loot`/`Transfer` deny); a mod that wants such chests
 | Member | What |
 |---|---|
 | `AltarClasses.Available` | capability `rules.altar_classes`: a server world runs and `kiln.gameplay`, `kiln.build`, `kiln.saves` are on. When on, it starts kiln.saves, which hands back the classes kept with the altars: a mod that gates altars asks it in `OnLoad`, so its gates hold again after a restart |
-| `AltarClasses.Set(altar, class)` | marks a Flame Altar of `Build.Bases` (replacing its class, whoever set it). Ok, `NotAnAltar`, `PartUnavailable` (`Uncounted` or `Hidden` asked where its row is off: the reason names the row; or `Uncounted` past the room under the game's 16 base structures: the reason says so; nothing changed) |
-| `AltarClasses.Remove(altar)`, `Get(altar)`, `All` | `NotFound` / null when it has none |
+| `AltarClasses.Set(altar, class)` | marks a Flame Altar of `Build.Bases` (replacing its class, whoever set it). Ok, `NotAnAltar`, `PartUnavailable` (`Uncounted` or `Hidden` asked where its row is off: the reason names the row; or `Uncounted` past the room under the game's 16 base structures: the reason says so; nothing changed), `Revoked` (a call of a mod that already unloaded, above) |
+| `AltarClasses.Remove(altar)`, `Get(altar)`, `All` | `NotFound` / null when it has none; `Remove` answers `Revoked` (above) |
 | `AltarClass` | `Name`, `NoTeleport` (players not exempt cannot fast travel to it), `Uncounted` (it does not count toward the base limit), `Hidden` (other players' games are not sent it), `Exempt` (as a zone's; the host always) |
 | `AltarClassInfo` | `Altar`, `Owner`, `DisplayName` (the name, else "altar" and the entity), `Class`, `Active` (its mod is loaded), `Kept` (kept with the altar for a restart) |
 | `AltarTeleportRefusedEvent` | a fast travel was refused: `Player`, `Altar`, `From` |

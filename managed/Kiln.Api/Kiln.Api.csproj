@@ -59,6 +59,8 @@
     <InternalsVisibleTo Include="Kiln.Vfx" />
     <InternalsVisibleTo Include="Kiln.Quests" />
     <InternalsVisibleTo Include="Kiln.Rules" />
+    <!-- 1.0 late calls: Kiln.Rules' tests run RuleZones and AltarClasses as code of an unloaded mod (TestKit's LateCalls.cs) -->
+    <InternalsVisibleTo Include="Kiln.Rules.Tests" />
     <InternalsVisibleTo Include="Kiln.PlayerAnim" />
     <InternalsVisibleTo Include="Kiln.Blocks" />
     <!-- dev.28 06a: Kiln.Systems (program wraps) and its tests -->

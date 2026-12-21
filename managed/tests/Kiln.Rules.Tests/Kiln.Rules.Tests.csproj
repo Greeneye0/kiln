@@ -16,5 +16,6 @@
     <ProjectReference Include="../../services/Kiln.Rules/Kiln.Rules.csproj" Aliases="global,rulesapi" />
     <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
     <Compile Include="../../../mods/Kiln.Admin/Ops.Rules.cs" Link="AdminOps.Rules.cs" />
+    <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
   </ItemGroup>
 </Project>

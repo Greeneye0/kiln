@@ -1,1 +1,3 @@
 #nullable enable
+Kiln.AltarClassStatus.Revoked = 4 -> Kiln.AltarClassStatus
+Kiln.RuleZoneStatus.Revoked = 5 -> Kiln.RuleZoneStatus

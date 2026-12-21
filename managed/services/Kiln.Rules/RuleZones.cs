@@ -101,6 +101,9 @@ public enum RuleZoneStatus
     NoAltar = 3,
     /// <summary>The world holds 1,024 rule zones already; nothing changed.</summary>
     TooMany = 4,
+    /// <summary>The calling mod has unloaded: the call came from its code that outlived the unload (its own thread, a timer,
+    /// an await that resumed later); nothing changed. A call during the mod's <c>OnUnload</c> still acts. Since 1.0.</summary>
+    Revoked = 5,
 }
 
 /// <summary>The result of a <see cref="RuleZones"/> call. Since 0.2.0-dev.32.16.</summary>
@@ -245,7 +248,9 @@ public static class RuleZones
     /// <param name="zone">The area, the rules and who is exempt.</param>
     /// <returns>Ok; <see cref="RuleZoneStatus.RuleUnavailable"/> (a rule's mechanism is off here: the reason names it),
     /// <see cref="RuleZoneStatus.NoAltar"/>, <see cref="RuleZoneStatus.TooMany"/>. A rule whose mechanism is being installed
-    /// (the building hooks wait for a safe moment) is set and holds once it is in (<see cref="RuleZoneInfo.Enforced"/>).</returns>
+    /// (the building hooks wait for a safe moment) is set and holds once it is in (<see cref="RuleZoneInfo.Enforced"/>).
+    /// <see cref="RuleZoneStatus.Revoked"/> when the calling mod has unloaded (code of it that outlived the unload; logged once):
+    /// answered at once, before the checks below, and nothing changed.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="zone"/> is null.</exception>
     /// <exception cref="ArgumentException">The key, the shape or another value is out of range (the message names it).</exception>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
@@ -255,17 +260,22 @@ public static class RuleZones
     public static RuleZoneResult Set(string key, RuleZone zone)
     {
         ArgumentNullException.ThrowIfNull(zone);
+        if (!RuleZoneRuntime.TryCallerId("RuleZones.Set", out var owner)) return RuleZoneRuntime.Revoked(key);
         var core = RuleZoneRuntime.Require("RuleZones.Set");
-        return core.Set(RuleZoneRuntime.CallerId, key, zone);
+        return core.Set(owner, key, zone);
     }
 
     /// <summary>Removes the calling mod's zone <paramref name="key"/> (from the world's data too).</summary>
-    /// <returns>Ok, or <see cref="RuleZoneStatus.NotFound"/>.</returns>
+    /// <returns>Ok, or <see cref="RuleZoneStatus.NotFound"/>. <see cref="RuleZoneStatus.Revoked"/> when the calling mod has
+    /// unloaded (code of it that outlived the unload; logged once): answered at once, and the zone stays.</returns>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
     [RequiresCapability("rules.zones")]
-    public static RuleZoneResult Remove(string key) => RuleZoneRuntime.Require("RuleZones.Remove").Remove(RuleZoneRuntime.CallerId, key);
+    public static RuleZoneResult Remove(string key) =>
+        RuleZoneRuntime.TryCallerId("RuleZones.Remove", out var owner)
+            ? RuleZoneRuntime.Require("RuleZones.Remove").Remove(owner, key)
+            : RuleZoneRuntime.Revoked(key);
 
     /// <summary>The calling mod's zone <paramref name="key"/>; null when it has none.</summary>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>

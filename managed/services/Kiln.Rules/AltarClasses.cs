@@ -43,6 +43,9 @@ public enum AltarClassStatus
     /// <summary>A part of the class cannot work here (the reason names its capability), or Uncounted has no room under the
     /// game's base structures now; nothing changed.</summary>
     PartUnavailable = 3,
+    /// <summary>The calling mod has unloaded: the call came from its code that outlived the unload (its own thread, a timer,
+    /// an await that resumed later); nothing changed. A call during the mod's <c>OnUnload</c> still acts. Since 1.0.</summary>
+    Revoked = 4,
 }
 
 /// <summary>The result of an <see cref="AltarClasses"/> call. Since 0.2.0-dev.32.16.</summary>
@@ -187,7 +190,9 @@ public static class AltarClasses
 
     /// <summary>Marks <paramref name="altar"/> with <paramref name="value"/> (replacing its class, whoever set it).</summary>
     /// <returns>Ok; <see cref="AltarClassStatus.NotAnAltar"/>; <see cref="AltarClassStatus.PartUnavailable"/> (the reason
-    /// names the capability, or says that Uncounted has no room).</returns>
+    /// names the capability, or says that Uncounted has no room). <see cref="AltarClassStatus.Revoked"/> when the calling mod
+    /// has unloaded (code of it that outlived the unload; logged once): answered at once, before the checks below, and
+    /// nothing changed.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="value"/> is null.</exception>
     /// <exception cref="ArgumentException">A value is out of range (the message names it).</exception>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
@@ -197,18 +202,23 @@ public static class AltarClasses
     public static AltarClassResult Set(EntityId altar, AltarClass value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        var r = AltarClassRuntime.Require("AltarClasses.Set").Set(RuleZoneRuntime.CallerId, altar, value);
+        if (!RuleZoneRuntime.TryCallerId("AltarClasses.Set", out var owner)) return AltarClassRuntime.Revoked(altar);
+        var r = AltarClassRuntime.Require("AltarClasses.Set").Set(owner, altar, value);
         if (r.Ok && (value.Hidden || value.Uncounted)) AltarClassParts.Now();  // held before the next players' push
         return r;
     }
 
     /// <summary>Removes <paramref name="altar"/>'s class (from the altar's kept data too).</summary>
-    /// <returns>Ok, or <see cref="AltarClassStatus.NotFound"/>.</returns>
+    /// <returns>Ok, or <see cref="AltarClassStatus.NotFound"/>. <see cref="AltarClassStatus.Revoked"/> when the calling mod
+    /// has unloaded (code of it that outlived the unload; logged once): answered at once, and the class stays.</returns>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
     [RequiresCapability("rules.altar_classes")]
-    public static AltarClassResult Remove(EntityId altar) => AltarClassRuntime.Require("AltarClasses.Remove").Remove(altar);
+    public static AltarClassResult Remove(EntityId altar) =>
+        RuleZoneRuntime.TryCallerId("AltarClasses.Remove", out _)
+            ? AltarClassRuntime.Require("AltarClasses.Remove").Remove(altar)
+            : AltarClassRuntime.Revoked(altar);
 
     /// <summary><paramref name="altar"/>'s class; null when it has none.</summary>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
