@@ -21,7 +21,7 @@ public sealed unsafe class GameEventLookupTests : IDisposable
         public nint Types, World;
         public int Services;
         public string Version => "test";
-        public bool IsTickThread => true;
+        public bool IsTickThread => _tick == 0 || Environment.CurrentManagedThreadId == _tick;
         public bool HasFeature(string name) => false;
         public void Log(ulong owner, LogLevel level, string text) { }
         public nint Service(string name, uint minVersion)
@@ -34,6 +34,7 @@ public sealed unsafe class GameEventLookupTests : IDisposable
     // the counters and the fake's state (static: the fake's functions are UnmanagedCallersOnly)
     static int _byName, _eventCount, _eventAt, _info, _field, _each, _posts, _postValue;
     static bool _off;
+    static int _tick;  // the tick thread's id; 0: every thread is (the tests that do not look at threads)
     static int _deliver;  // events EventEach delivers for the deposit event
     static string[] _names = [];
     static readonly Dictionary<string, int> ByName = new(StringComparer.Ordinal);
@@ -49,6 +50,7 @@ public sealed unsafe class GameEventLookupTests : IDisposable
     {
         _byName = _eventCount = _eventAt = _info = _field = _each = _posts = _postValue = 0;
         _off = false;
+        _tick = 0;
         _deliver = 0;
         _names = ["keen::int32", "keen::ecs::Health", "keen::ecs::AreaDepositEvent",
                   .. Enumerable.Range(0, Fillers).Select(i => $"keen::ecs::FillerEvent{i}")];
@@ -231,32 +233,62 @@ public sealed unsafe class GameEventLookupTests : IDisposable
         Assert.Equal((7, 9903ul), (_postValue, _postOwner));
     }
 
-    // A late call (code of a mod that already unloaded: its thread, a timer, an await) posted the event: for the gone mod's
-    // owner on the tick, or for no mod from its own thread. It posts nothing now and answers false; a live mod's post is
-    // recorded for it as before (above).
+    // A late call (code of a mod that already unloaded: its thread, a timer, an await) posted the event for no mod. It posts
+    // nothing now and answers false; a live mod's post is recorded for it as before (above). R6 (DECISIONS 12-21 1:53 PM):
+    // the retired instance's own call (Kiln running its code as it unloads, the instance on the thread) gets its
+    // 0.2.0-dev.33.23 answers again, which R3c had turned into the late answer: on the tick it posts for its owner and
+    // answers true, a null field list throws, and on a worker the tick-thread refusal comes first.
     [Fact]
-    public void A_late_call_of_an_unloaded_mod_posts_nothing_and_answers_false()
+    public void A_late_call_posts_nothing_and_the_retired_instances_own_call_gets_its_33_23_answers()
     {
         var tail = (TypesNative.TableTail*)Alloc(sizeof(TypesNative.TableTail));
         tail->Base = *(TypesNative.Table*)_backend.Types;
         tail->Base.Header.Size = (uint)sizeof(TypesNative.TableTail);
         tail->EventPostBy = &EventPostBy;
         _backend.Types = (nint)tail;
+        _tick = Environment.CurrentManagedThreadId;
         var old = HostAccess.CreateContext(new ModInfo("late-poster", "late-poster", "1.0.0", Path.GetTempPath()), 9904, Path.GetTempPath());
+        old.Retire();
+        var deposit = GameTypes.Find("AreaDepositEvent")!;
         var answers = new List<bool>();
+        // its own thread, a timer, an await: nothing posted, false, no throw
         Kiln.TestKit.LateCalls.LateCall(old, () =>
         {
             var posted = GameEvents.Post("AreaDepositEvent", new Dictionary<string, object?> { ["amount"] = 8 });
             lock (answers) answers.Add(posted);
-        }, () => _posts, refused: static _ => false);
+        }, () => _posts, Kiln.TestKit.LateCallShapes.NullUnderFlow, refused: static _ => false);
         Kiln.TestKit.LateCalls.LateCall(old, () =>
         {
-            var posted = GameEvents.Post(GameTypes.Find("AreaDepositEvent")!, new Dictionary<string, object?> { ["amount"] = 9 });
+            var posted = GameEvents.Post(deposit, new Dictionary<string, object?> { ["amount"] = 9 });
             lock (answers) answers.Add(posted);
-        }, () => _posts, refused: static _ => false);
-        Assert.Equal(6, answers.Count);
-        Assert.All(answers, Assert.False);
+        }, () => _posts, Kiln.TestKit.LateCallShapes.NullUnderFlow, refused: static _ => false);
+        Assert.Equal([false, false], answers);
         Assert.Equal(0, _posts);
+
+        // the retired instance on a worker: the tick-thread refusal, as in 33.23 (its tick check came first), nothing posted
+        static bool TickRefusal(Exception e) => e is InvalidOperationException && e.Message.Contains("must be called on the tick thread", StringComparison.Ordinal);
+        Kiln.TestKit.LateCalls.LateCall(old, () => GameEvents.Post("AreaDepositEvent", new Dictionary<string, object?> { ["amount"] = 10 }),
+            () => _posts, Kiln.TestKit.LateCallShapes.DeadOnWorker, refused: TickRefusal);
+        Kiln.TestKit.LateCalls.LateCall(old, () => GameEvents.Post(deposit, new Dictionary<string, object?> { ["amount"] = 11 }),
+            () => _posts, Kiln.TestKit.LateCallShapes.DeadOnWorker, refused: TickRefusal);
+        Assert.Equal(0, _posts);
+
+        // on the tick: 33.23's checks throw, and a post goes through for its owner
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = old;
+        try
+        {
+            Assert.Throws<ArgumentNullException>(() => GameEvents.Post("AreaDepositEvent", null!));
+            Assert.Throws<ArgumentNullException>(() => GameEvents.Post(deposit, null!));
+            Assert.Throws<ArgumentException>(() => GameEvents.Post("NoSuchEvent", new Dictionary<string, object?>()));
+            Assert.True(GameEvents.Post("AreaDepositEvent", new Dictionary<string, object?> { ["amount"] = 12 }));
+            Assert.True(GameEvents.Post(deposit, new Dictionary<string, object?> { ["amount"] = 13 }));
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+        }
+        Assert.Equal((2, 13, 9904ul), (_posts, _postValue, _postOwner));
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
