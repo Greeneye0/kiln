@@ -3,7 +3,8 @@
 // one limit every time (pan_limit_info), over the fake kiln.map of MapCanvasTests (FakeMapV5; the real row is tested in
 // native/core/tests/ui_map_canvas_test.inc). A limit reads its own bounds (not the intersection) while kiln.map holds it;
 // one kiln.map ended alone (another world, its owner's retirement) reads null although the mod never disposed it; a disposed
-// limit, another mod's, an unloaded mod's, a late call, a server and an older kiln-core read null; a mod's own thread reads.
+// limit, an unloaded mod's, a late call, a server and an older kiln-core read null; whoever holds the limit reads it (another
+// mod it was handed to, Kiln's own code), and so does a mod's own thread.
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Kiln;
@@ -78,12 +79,14 @@ public sealed unsafe class MapPanReadTests : MapTestBase, IDisposable
         Assert.Null(As(_ada, () => Map.PanLimitOf(east)));
     }
 
+    // The answer is the key (review rules-l10, P3: no refusal without a constraint): another mod or Kiln's own code that holds
+    // it reads the same bounds; it only ever gives bounds, which Map.PanBounds' intersection already shows anyone.
     [Fact]
-    public void OnlyTheCallersOwnLimitReadsBack()
+    public void WhoeverHoldsTheLimitReadsIt()
     {
         var island = As(_ada, () => Map.LimitPan(Island));
-        Assert.Null(As(_bo, () => Map.PanLimitOf(island)));                          // another mod's limit
-        Assert.Null(As(null, () => Map.PanLimitOf(island)));                         // Kiln's own code: no mod
+        Assert.Equal(Island, As(_bo, () => Map.PanLimitOf(island)));                 // a mod it was handed to
+        Assert.Equal(Island, As(null, () => Map.PanLimitOf(island)));                // Kiln's own code: no mod
         Assert.Null(As(_ada, () => Map.PanLimitOf(new MemoryStream())));             // not a LimitPan answer
         Assert.Throws<ArgumentNullException>(() => Map.PanLimitOf(null!));
         FakeMapV5.LimitOwners[HandleOf(island)] = 4242;                              // a handle kiln.map holds for another owner
@@ -130,7 +133,7 @@ public sealed unsafe class MapPanReadTests : MapTestBase, IDisposable
             ModContext.Remember(code, _ada);
             var read = code.GetType(typeof(MapPanBareThreadReads).FullName!)!.GetMethod(nameof(MapPanBareThreadReads.Of))!;
             Assert.Equal(Island, (MapWorldBounds?)read.Invoke(null, [island]));
-            Assert.Null(MapPanBareThreadReads.Of(island));                           // the same code in no mod's load context
+            Assert.Equal(Island, MapPanBareThreadReads.Of(island));                  // the same code in no mod's load context
 
             _ada.Retire();                                                           // its thread outlives it: a late call
             Assert.Null(read.Invoke(null, [island]));
