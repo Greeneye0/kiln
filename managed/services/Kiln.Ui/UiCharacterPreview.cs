@@ -172,8 +172,9 @@ public static unsafe partial class Ui
     /// <summary>Creates a session/local-player-bound character preview (each dimension 1..4096). On a dedicated server,
     /// older runtime or contract-only build returns an Unavailable preview, never an engine pointer. Drawing it draws
     /// nothing until a backend produces a frame. Dispose it when finished; mod unload also disposes it. Create, resize,
-    /// inspect and dispose may be called on any thread; engine work belongs to the backend's main-loop stage.
-    /// Since 0.2.0-dev.32.2.</summary>
+    /// inspect and dispose may be called on any thread; engine work belongs to the backend's main-loop stage. A late call
+    /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) gets an Unavailable preview whose
+    /// detail is "the mod has unloaded" (since 1.0). Since 0.2.0-dev.32.2.</summary>
     public static UiCharacterPreview CreateCharacterPreview(int width, int height) => CreatePreview(null, width, height);
 
     /// <summary>Client support for previews of equipped characters. A particular entity still needs to be present
@@ -186,7 +187,8 @@ public static unsafe partial class Ui
     /// wait until the client resolves their gear and never fall back to the local player. An incompatible model
     /// skeleton causes <see cref="UiCharacterPreviewState.Failed"/>. A despawn, reused id, changed generation
     /// or template, loss of equipment components, or changed client binding ends the preview.
-    /// Each dimension must be 1..4096. Dispose when finished. Since 0.2.0-dev.33.7.</summary>
+    /// Each dimension must be 1..4096. Dispose when finished. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+    /// gets an Unavailable preview whose detail is "the mod has unloaded" (since 1.0). Since 0.2.0-dev.33.7.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The entity id is zero or a dimension is outside 1..4096.</exception>
     public static UiCharacterPreview CreateEntityPreview(EntityId subject, int width, int height)
     {
@@ -197,7 +199,9 @@ public static unsafe partial class Ui
     private static UiCharacterPreview CreatePreview(EntityId? subject, int width, int height)
     {
         UiCharacterPreview.ValidateSize(width, height);
-        var owner = UiModCalls.Caller;
+        // a late call: an Unavailable preview Kiln does not keep, not even as Kiln's own
+        if (!UiModCalls.TryCaller(subject is null ? "Ui.CreateCharacterPreview" : "Ui.CreateEntityPreview", out var owner))
+            return new UiCharacterPreview(null, 0, width, height, null, UiModCalls.Unloaded, subject);
         UiModCalls.RequireAlive(owner);
         UiCaps.Rows.Ensure();
         var table = PreviewNative.T;

@@ -411,7 +411,8 @@ public static partial class Render
     /// <summary>A render texture of <paramref name="width"/> x <paramref name="height"/> pixels (1..4096 each) for the
     /// calling mod (since 0.2.0-dev.32.14). Never null: where render textures do not work it is Unavailable, past a limit
     /// (16 a mod, 64 in all, 128 MiB a mod, 512 MiB in all) Failed, and <see cref="RenderTexture.Detail"/> says why.
-    /// Dispose it when done; the mod's unload does too. Any thread.</summary>
+    /// Dispose it when done; the mod's unload does too. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+    /// gets an Unavailable texture whose Detail is "the mod has unloaded" (since 1.0). Any thread.</summary>
     /// <param name="width">Width in pixels, 1..4096.</param>
     /// <param name="height">Height in pixels, 1..4096.</param>
     /// <param name="displayName">A name for logs and tools; null: "Render texture WxH".</param>
@@ -421,10 +422,11 @@ public static partial class Render
     public static unsafe RenderTexture CreateTexture(int width, int height, string? displayName = null)
     {
         RenderTexture.ValidateSize(width, height);
-        var owner = UiModCalls.Caller;
+        var name = string.IsNullOrWhiteSpace(displayName) ? $"Render texture {width}x{height}" : displayName;
+        // a late call: an Unavailable texture Kiln does not keep, not even as Kiln's own
+        if (!UiModCalls.TryCaller("Render.CreateTexture", out var owner)) return new RenderTexture(null, 0, width, height, name, null, UiModCalls.Unloaded);
         UiModCalls.RequireAlive(owner);
         UiCaps.Rows.Ensure();
-        var name = string.IsNullOrWhiteSpace(displayName) ? $"Render texture {width}x{height}" : displayName;
         var table = UiNative.Available ? RenderNative.T6 : null;
         ulong handle = 0;
         var detail = !UiNative.Available ? "Kiln's overlay (kiln.ui) is not here"
