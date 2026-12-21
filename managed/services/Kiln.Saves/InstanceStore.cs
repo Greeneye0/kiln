@@ -303,10 +303,6 @@ internal sealed partial class InstanceStore
     /// <summary>Witness ids of a player's join states have this bit set (save witnesses are generation numbers).</summary>
     internal const uint JoinIdBase = InstanceMatcher.JoinIdBase;
 
-    /// <summary>The join counter's part of a join witness id (the rest: <see cref="JoinIdBase"/>,
-    /// <see cref="InstanceMatcher.JoinOrderedBit"/>).</summary>
-    internal const uint JoinCountMask = ~(InstanceMatcher.JoinIdBase | InstanceMatcher.JoinOrderedBit);
-
     /// <summary>A player's states kept as possible character files: the join and the saves after it, the newest this many.
     /// A client brings back the file of the last save it received; the server times out a dead connection well within
     /// this many autosaves.</summary>
@@ -1313,7 +1309,7 @@ internal sealed partial class InstanceStore
             var asMade = RunMatch(w, entry, items, storageHolders);
             // The join: the character file the client brought. A later file is this one or a later save's; earlier ones are
             // gone. Settled only when the items are as the loader made them (else the read may not be the file).
-            var id = JoinIdBase | LoadOrder.OrderedJoinBit(items) | (++entry.Joins & JoinCountMask);
+            var id = NextJoinId(entry, items);
             entry.Witness[id] = new Witness(items.Select(i => new WitnessEntry(i.Place.FlatSlot, i.Fields)).ToList(), asMade, ++entry.WitnessOrder);
             entry.States.RemoveAll(st => st.Id == id || st.PreInit ||
                 ((st.Entity != entity || st.Visit != visit) &&
@@ -1337,6 +1333,13 @@ internal sealed partial class InstanceStore
             EndPass();
         }
         return true;
+    }
+
+    /// <summary>The witness id of a player's next join state.</summary>
+    private static uint NextJoinId(HolderEntry entry, IReadOnlyList<InstanceItem> items)
+    {
+        var count = ++entry.Joins & InstanceMatcher.JoinCountMask;
+        return JoinIdBase | count | (LoadOrder.HasOrderedLookAlikes(items) ? InstanceMatcher.OrderedJoinMark(count) : 0);
     }
 
     private static void Trim(HolderEntry e)
@@ -2091,7 +2094,7 @@ internal sealed partial class InstanceStore
         if (parsedWitnesses is not null)
             foreach (var (g, witness) in parsedWitnesses)
             {
-                if (g >= JoinIdBase) h.Joins = Math.Max(h.Joins, g & JoinCountMask);
+                if (g >= JoinIdBase) h.Joins = Math.Max(h.Joins, g & InstanceMatcher.JoinCountMask);
                 h.WitnessOrder = Math.Max(h.WitnessOrder, witness.Order);
                 if (h.Witness.TryGetValue(g, out var existing))
                 {

@@ -233,15 +233,13 @@ internal static class LoadOrder
         return true;
     }
 
-    /// <summary><see cref="InstanceMatcher.JoinOrderedBit"/> when a join state's list has look-alikes in two of the
-    /// character's links and its links were made in the loader's order (<see cref="InLoaderOrder"/>), so the look-alikes
-    /// cannot have traded places before the list was read; else 0.</summary>
-    internal static uint OrderedJoinBit(IReadOnlyList<InstanceItem> items) =>
+    /// <summary>Whether a join state's list has look-alikes in two of the character's links and its links were made in the
+    /// loader's order (<see cref="InLoaderOrder"/>), so the look-alikes cannot have traded places before the list was read.
+    /// Its witness id says so (<see cref="InstanceMatcher.OrderedJoinMark"/>).</summary>
+    internal static bool HasOrderedLookAlikes(IReadOnlyList<InstanceItem> items) =>
         items.Where(i => !IsStorageSlot(i.Place.FlatSlot)).GroupBy(i => i.Fields.Stable)
             .Any(g => g.Select(i => LinkGroup(i.Place.FlatSlot)).Distinct().Skip(1).Any()) &&
-        InLoaderOrder(items.Select(i => (i.Place.FlatSlot, i.Ref.Entity.Id.Value)))
-            ? InstanceMatcher.JoinOrderedBit
-            : 0;
+        InLoaderOrder(items.Select(i => (i.Place.FlatSlot, i.Ref.Entity.Id.Value)));
 
     /// <summary>The same question for a player's inventory just after its join, where the character loader's order is not
     /// the flat-slot order: a real join (dev26-playtest, 2026-11-12) made the item in flat slot 256 (worn) before the
@@ -698,10 +696,20 @@ internal static class InstanceMatcher
 
     internal const uint JoinIdBase = 0x80000000u;
 
-    /// <summary>A join witness id with this bit: the character's links were made in the loader's order at that join
-    /// (<see cref="LoadOrder.InLoaderOrder"/>), so look-alikes in two of them are read as they were loaded
-    /// (0.2.0-dev.33.25; an earlier Kiln reads it as any join witness).</summary>
-    internal const uint JoinOrderedBit = 0x40000000u;
+    /// <summary>The join counter's part of a join witness id (the rest: <see cref="JoinIdBase"/> and, at times,
+    /// <see cref="OrderedJoinMark"/>).</summary>
+    internal const uint JoinCountMask = 0xFFFFu;
+
+    /// <summary>What join <paramref name="count"/>'s witness id carries besides <see cref="JoinIdBase"/> and the counter
+    /// when the character's links were made in the loader's order at that join (<see cref="LoadOrder.InLoaderOrder"/>), so
+    /// look-alikes in two of them are read as they were loaded (0.2.0-dev.33.25; an earlier Kiln reads it as any join
+    /// witness). It is tied to the counter: an earlier Kiln that loads such a store counts on from the whole id, and the
+    /// ids it makes that way, with no such check, do not carry it (<see cref="IsOrderedJoin"/>).</summary>
+    internal static uint OrderedJoinMark(uint count) => 0x40000000u | ((~count & 0x3FFFu) << 16);
+
+    /// <summary>Whether <paramref name="id"/> is a join witness id with its <see cref="OrderedJoinMark"/>.</summary>
+    internal static bool IsOrderedJoin(uint id) =>
+        id >= JoinIdBase && (id & ~(JoinIdBase | JoinCountMask)) == OrderedJoinMark(id & JoinCountMask);
 
     /// <summary>Whether <paramref name="stable"/> appears in two or more distinct player link groups in
     /// <paramref name="entries"/>; with <paramref name="linksOrdered"/>, the character's own links count as one.</summary>
@@ -722,10 +730,10 @@ internal static class InstanceMatcher
     /// <summary>Whether witness <paramref name="w"/> is settled for <paramref name="stable"/>: a join witness
     /// (<see cref="JoinIdBase"/>) may have recorded <c>Settled = true</c> while cross-group look-alikes with identical
     /// durability/fuel stood in two links, so it is settled for every single-group fingerprint and unsettled for any
-    /// fingerprint that appeared across multiple link groups in that join. With <see cref="JoinOrderedBit"/> only Kiln
-    /// player storage against the rest counts.</summary>
+    /// fingerprint that appeared across multiple link groups in that join. In an <see cref="IsOrderedJoin"/> witness only
+    /// Kiln player storage against the rest counts.</summary>
     private static bool IsSettledFor(uint obsId, Witness w, StableFingerprint stable) =>
-        w.Settled && (obsId < JoinIdBase || !HasCrossGroup(w.Entries, stable, (obsId & JoinOrderedBit) != 0));
+        w.Settled && (obsId < JoinIdBase || !HasCrossGroup(w.Entries, stable, IsOrderedJoin(obsId)));
 
     /// <summary>Whether <paramref name="candidate"/> may be strictly newer than <paramref name="baseline"/>.
     /// When both witnesses carry a monotonic per-holder <see cref="Witness.Order"/>, ordering is exact even across

@@ -2232,4 +2232,19 @@ public sealed class InstanceMatcherTests
         var before = join.Select(i => new WitnessEntry(i.Slot, i.Fields)).ToArray();
         Assert.False(LoadOrder.AsMadeByLinks(traded, out why, out _, null, [before]), why);
     }
+
+    [Fact]
+    public void AJoinIdAnEarlierKilnCountsOnFromSaysNothingAboutTheLinkOrder()
+    {
+        for (uint count = 1; count < 3000; count++)
+        {
+            var id = InstanceMatcher.JoinIdBase | count | InstanceMatcher.OrderedJoinMark(count);
+            Assert.True(InstanceMatcher.IsOrderedJoin(id));
+            Assert.False(InstanceMatcher.IsOrderedJoin(InstanceMatcher.JoinIdBase | count));
+            // 0.2.0-dev.33.24 takes everything below JoinIdBase as its counter and adds one for each join
+            for (uint later = 1; later <= 20; later++)
+                Assert.False(InstanceMatcher.IsOrderedJoin(id + later), $"{count}+{later}");
+        }
+        Assert.False(InstanceMatcher.IsOrderedJoin(0x40000000u | (0x3FFEu << 16) | 1u));  // a save generation
+    }
 }

@@ -62,7 +62,7 @@ internal sealed partial class InstanceStore
             var certain = partReady && wholeReady && whole.Select(i => i.Place.FlatSlot).Distinct().Count() == whole.Count;
             if (certain && validVisit)
             {
-                var id = JoinIdBase | LoadOrder.OrderedJoinBit(whole) | (++entry.Joins & JoinCountMask);
+                var id = NextJoinId(entry, whole);
                 entry.Witness[id] = new Witness(whole.Select(i => new WitnessEntry(i.Place.FlatSlot, i.Fields)).ToList(), true, ++entry.WitnessOrder);
                 entry.States.RemoveAll(st => st.PreInit && st.Entity == player && st.Visit == visit);
                 AddState(entry, id, player, whole, visit: visit);

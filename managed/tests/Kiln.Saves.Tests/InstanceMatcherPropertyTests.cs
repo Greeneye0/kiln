@@ -378,7 +378,7 @@ public sealed class InstanceMatcherPropertyTests(ITestOutputHelper output)
             if (useJoinWitness && !unknownOrder && !swappedBeforeJoin1 &&
                 state.Where(kv => !LoadOrder.IsStorageSlot(kv.Key)).GroupBy(kv => kv.Value.Fields.Stable)
                     .Any(g => g.Select(kv => LoadOrder.LinkGroup(kv.Key)).Distinct().Count() > 1))
-                save1 |= InstanceMatcher.JoinOrderedBit;
+                save1 |= InstanceMatcher.OrderedJoinMark(1);
             var witnesses = new Dictionary<uint, Witness>
             {
                 [save1] = new(state.Select(kv => new WitnessEntry(kv.Key, kv.Value.Fields)).ToList(), save1Settled),

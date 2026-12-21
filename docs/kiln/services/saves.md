@@ -342,8 +342,9 @@ a rejoin only if the player's link tree comes back the same; that is not proven 
     "crowded": true,          // another entity of its template stood within the radius at the save (omitted: false)
     "aside": "<reason>",      // the holder itself was not certain: its records of then are set aside (each by its "state")
     "last": 3011,             // a player: the newest witness taken while in game
-    "joins": 1,               // a player: joins counted (a join's witness id is 2147483648 + this count, + 1073741824
-                              // when look-alikes sat in two of the character's links, in the loader's link order)
+    "joins": 1,               // a player: joins counted (a join's witness id is 2147483648 + this count; when look-alikes
+                              // sat in two of the character's links, in the loader's link order, it also carries
+                              // 1073741824 + (16383 - count mod 16384) x 65536, which an earlier Kiln counting on cannot forge)
     "witness": { "3011": { "settled": true,   // read at the snapshot staging or a shutdown save, or in the same step as one
                            "items": [ [flat slot, item, count, level, dur, durMax, fuel, fuelMax, dye, perksAvail, perksUnlocked, gem, gemLevel], ... ] } },
     "records": [ {
