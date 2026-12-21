@@ -94,6 +94,23 @@ public sealed class EmfLuaExportReadsTests : ModsFixture
         Assert.Throws<ArgumentNullException>(() => EmfLua.FindExport(null!, 1));
     }
 
+    // AllExports and FindExport walk every loaded mod and never make an EmfLua for one that has none (EmfLuaIfMade): a read
+    // leaves each mod as it found it.
+    [Fact]
+    public void TheReadsMakeNoEmfLuaForAModThatHasNone()
+    {
+        var cy = HostAccess.CreateContext(new ModInfo("l9-cy", "Cy", "1", Root), 9733, DataDir);
+        try
+        {
+            ModsBackend.Current = new Listed(_bo, _ada, cy);
+            Assert.Null(cy.EmfLuaIfMade);
+            Assert.Equal(3, As(_bo, () => EmfLua.AllExports).Count);
+            Assert.Null(As(_bo, () => EmfLua.FindExport("l9-cy:api.none", 1)));
+            Assert.Null(cy.EmfLuaIfMade);
+        }
+        finally { cy.Retire(); }
+    }
+
     [Fact]
     public void TheOwnersUnloadTakesItsExports()
     {
