@@ -578,15 +578,17 @@ void craft_menu_tree() {
     for (int i = 0; i < 2; ++i) cm.tabs[i].sets.point_to(&cm.sets[i], 1), cm.sets[i].recipes.point_to(&cm.ids[i], 1);
     const uintptr_t cfg = reinterpret_cast<uintptr_t>(&cm);
     const auto view_reads = [&](uintptr_t header, size_t element) { return moved_lists::view_reads(cfg, sizeof cm, header, element); };
+    kc::cm_layout();  // once per process: the reflection's layout, then this configuration's (the fakes have no reflection of it)
     struct Restore {
+        kc::CmLayout layout = kc::CL;  // the reflection's layout, put back for the tests after this one (craft_tabs reads its tree with it)
         ~Restore() {
+            kc::CL = layout;
             fake::cm_next = nullptr;
             kc::g_cm_adds.clear(), kc::g_cm_trees.clear();
             kc::g_cm_headers.clear(), kc::g_cm_groups.clear(), kc::g_cm_recipes.clear();
         }
     } restore;
     fake::cm_next = fake::cm_arena;
-    kc::cm_layout();  // once per process: the reflection's layout, then this configuration's (the fakes have no reflection of it)
     kc::CL.ok = true;
     kc::CL.max_groups = offsetof(fake::CmConfig, max_groups), kc::CL.max_sets = offsetof(fake::CmConfig, max_sets);
     kc::CL.g_label = 0, kc::CL.g_id = 0x10, kc::CL.s_label = 0, kc::CL.s_id = 0x10;
