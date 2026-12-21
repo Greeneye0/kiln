@@ -19,7 +19,14 @@ public sealed class UiKeyContextTests : IDisposable
         public string Id => id;
         public bool ServerKind => false;
         public IReadOnlyList<ConfigEntry> Entries => entries;
-        public object? Get(string path) => Values.TryGetValue(path, out var v) ? v : throw new KeyNotFoundException(path);
+        /// <summary>Runs between reading a value and handing it back: a test holds a read there.</summary>
+        public Action? Reading { get; set; }
+        public object? Get(string path)
+        {
+            var v = Values.TryGetValue(path, out var x) ? x : throw new KeyNotFoundException(path);
+            Reading?.Invoke();
+            return v;
+        }
         public bool IsFromServer(string path) => false;
         public bool TrySet(string path, object? value, out string error) { error = ""; Values[path] = value; return true; }
     }
@@ -262,6 +269,38 @@ public sealed class UiKeyContextTests : IDisposable
         Assert.False(Press(play));
         Screen(ScreenKind.InGame);
         Assert.True(Press(play));
+    }
+
+    [Fact]
+    public void A_tick_that_read_before_a_press_does_not_write_its_older_value_over_the_press()
+    {
+        // The tick reads the setting; before it writes what it read, the player changes the setting and presses the key on the
+        // window's thread. The press's read is the newer one, and the tick's must not take it back.
+        var on = Bind(Key("config.tool.on", true)).Key;
+        _config.Values["tool.on"] = false;
+        UiRuntime.Pump();
+        Assert.False(Fires(on));
+        using var reading = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var armed = 1;
+        _config.Reading = () =>
+        {
+            if (Interlocked.Exchange(ref armed, 0) == 0) return;
+            reading.Set();  // the tick has read false
+            release.Wait(TimeSpan.FromSeconds(10));
+        };
+        var tick = Task.Run(UiKeyContexts.Update);
+        Assert.True(reading.Wait(TimeSpan.FromSeconds(10)));
+        _config.Values["tool.on"] = true;
+        Assert.True(Press(on));
+        release.Set();
+        Assert.True(tick.Wait(TimeSpan.FromSeconds(10)));
+        Assert.Equal("true", on.Scope!.Context.Active);
+        Assert.True(Fires(on));
+        // and the next tick still follows a change
+        _config.Values["tool.on"] = false;
+        UiRuntime.Pump();
+        Assert.False(Fires(on));
     }
 
     [Fact]

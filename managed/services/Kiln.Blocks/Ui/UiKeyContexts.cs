@@ -31,6 +31,8 @@ internal static class UiKeyContexts
         public UiDemandRegistration? Demand;
         public long AskAt;
         public bool Told;         // that asking failed, once
+        public long Reads;        // reads begun (Interlocked): each read's turn
+        public long Applied;      // the turn of the read Raw came from (under Gate): an older read is not written over it
     }
 
     private static readonly object Gate = new();
@@ -111,10 +113,15 @@ internal static class UiKeyContexts
     {
         if (f.Plan.Of.World != UiWorldFields.None) Ask(f);
         var plan = f.Plan;
+        var turn = Interlocked.Increment(ref f.Reads);
         var raw = Read(f.Mod, plan.Of);  // outside the lock: a config or a world read takes its own
         lock (Gate)
         {
-            if (f.Keys == 0 || (raw != null && raw.Equals(f.Raw))) return;
+            // The tick and a press read at the same time: the read that began later is the newer value, so one that began
+            // earlier and ends last (the tick's, overtaken by a press on the key's thread) does not write its older value.
+            if (f.Keys == 0 || turn < f.Applied) return;
+            f.Applied = turn;
+            if (raw != null && raw.Equals(f.Raw)) return;
             f.Raw = raw;
             var now = Canonical(plan.Of, raw, plan.Options);
             if (now == f.Written) return;
