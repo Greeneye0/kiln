@@ -763,22 +763,35 @@ fn written_since(game: &Path, at: &str, hash: bool) -> bool {
     newest.is_some_and(|s| s > at) && !kiln_wrote(game, at, newest.unwrap_or_default(), hash)
 }
 
-/// Kiln's own last pass wrote the live data files, by that pass's own record, not by their times alone (KR-2QZ6):
-/// - kiln-eml's ownership receipt (`kiln/eml/ownership/enshrouded.json`) names the live pair as its output (the
-///   header's digest, the resources' size; [`mixed::kiln_eml_output_live`]); or
-/// - Kiln's adapter hosted ShroudForge in Kiln's last start and ShroudForge recorded that start's pass
-///   ([`crate::sf_startup::hosted_pass_end`]), the pass ended after the request at `at`, no data file was written after it
-///   ended (`newest`, with the same two minutes of clock slack [`crate::sf_startup::applied`] allows), and no ShroudForge
-///   loader of its own is next to the game or chained, whose writes that record could not tell from the pass's.
+/// Kiln's own last pass wrote the live data files, by that pass's own record, not by their times alone (KR-2QZ6). The
+/// pass is one of
+/// - kiln-eml's: its completed ownership receipt (`kiln/eml/ownership/enshrouded.json`) names the live pair as its
+///   output (the header's digest, the resources' size), and the pass ended when kiln-eml wrote it
+///   ([`mixed::kiln_eml_pass_end`]);
+/// - Kiln's hosted ShroudForge's: Kiln's adapter hosted ShroudForge in Kiln's last start and ShroudForge recorded that
+///   start's pass ([`crate::sf_startup::hosted_pass_end`]);
+///
+/// and it explains the writes: it ended at or after the request at `at`, and no data file was written after it ended
+/// (`newest`, with the same two minutes of clock slack [`crate::sf_startup::applied`] allows). A receipt or record from
+/// before the request, or a write after the pass, is someone else's. So is every write while a loader that rewrites the
+/// data files itself is next to the game or chained ([`data_loader_beside`]): a pass's record cannot tell its writes
+/// from that loader's in the same start (KR-2QZ6 had ShroudForge's own loader and Kiln's hosted pass both).
 fn kiln_wrote(game: &Path, at: i64, newest: i64, hash: bool) -> bool {
-    if mixed::kiln_eml_output_live(game, hash) {
-        return true;
-    }
-    let Some(end) = crate::sf_startup::hosted_pass_end(game).and_then(|e| i64::try_from(e).ok()) else { return false };
-    end >= at
-        && newest <= end.saturating_add(crate::sf_startup::BOOT_SLACK as i64)
-        && !crate::own_loaders::find(game, None).iter().any(|l| l.engine == crate::engines::Engine::ShroudForge
-            && matches!(l.via, crate::own_loaders::Via::Proxy | crate::own_loaders::Via::Chain | crate::own_loaders::Via::EmfChain))
+    let explains = |end: i64| end >= at && newest <= end.saturating_add(crate::sf_startup::BOOT_SLACK as i64);
+    let pass = mixed::kiln_eml_pass_end(game, hash).is_some_and(explains)
+        || crate::sf_startup::hosted_pass_end(game).and_then(|e| i64::try_from(e).ok()).is_some_and(explains);
+    pass && !data_loader_beside(game)
+}
+
+/// A loader that rewrites the game's data files itself is there: ShroudForge's own or EML's next to the game or chained
+/// (`kiln/chain.ini`, EMF's `dinput8-chain.ini`), the data-writing loaders of `stale_backup`, or EML-R's next to the
+/// game (as `own_loaders::interpreter_blocker` looks for it; [`crate::own_loaders::find`] lists it under no kind).
+fn data_loader_beside(game: &Path) -> bool {
+    use crate::engines::Engine;
+    use crate::own_loaders::Via;
+    crate::own_loaders::find(game, None).iter()
+        .any(|l| matches!(l.engine, Engine::ShroudForge | Engine::Eml) && matches!(l.via, Via::Proxy | Via::Chain | Via::EmfChain))
+        || crate::engines::scan_proxies(game).iter().any(|s| s.class.kind == crate::pe::ProxyKind::EmlR)
 }
 
 /// The data files differ from Steam's again after Steam's check was asked for: something rewrites them at every start

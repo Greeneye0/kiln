@@ -429,11 +429,26 @@ fn kilns_own_pass_after_steams_check_is_not_another_loader() {
     }
     // ShroudForge's own loader in the game folder: the record cannot tell its writes from Kiln's pass
     hosted_sf_pass(&fx, now - 1300, now - 1200);
-    fx.write("winmm.dll", &crate::pe::build_test_dll(&["timeGetTime"], b"shroudforge/shroudforge-runtime.dll"));
+    let sf_loader = crate::pe::build_test_dll(&["timeGetTime"], b"shroudforge/shroudforge-runtime.dll");
+    fx.write("winmm.dll", &sf_loader);
     for f in both(&fx) {
         assert_eq!(reason(&f), "verifyLoop");
     }
     std::fs::remove_file(fx.game.join("winmm.dll")).unwrap();
+    // nor with EML's own loader there (review): it rewrites the data files in the same start, within the pass's slack
+    let eml_loader = crate::pe::build_test_dll(&[], b"EML_LOG_FILE_PATH");
+    fx.write("dbghelp.dll", &eml_loader);
+    for f in both(&fx) {
+        assert_eq!(reason(&f), "verifyLoop", "EML's own loader beside Kiln's pass");
+    }
+    std::fs::remove_file(fx.game.join("dbghelp.dll")).unwrap();
+    // a record dated more than the slack ahead places no pass (review): else every later write would be Kiln's
+    hosted_sf_pass(&fx, now - 1300, now + 4000);
+    for f in both(&fx) {
+        assert_eq!(reason(&f), "verifyLoop", "a future completedAt");
+    }
+    hosted_sf_pass(&fx, now - 1300, now - 1200);
+    assert_eq!(reason(&fx.quick().findings.into_iter().find(|f| f.id == "game-data-not-steam").unwrap()), "size");
     std::fs::remove_file(fx.game.join("shroudforge/state.json")).unwrap();
     for f in both(&fx) {
         assert_eq!(reason(&f), "verifyLoop", "no pass on record");
@@ -453,6 +468,27 @@ fn kilns_own_pass_after_steams_check_is_not_another_loader() {
     for f in both(&fx) {
         assert_eq!((f.level, reason(&f).as_str()), (Level::Problem, "size"), "{}", f.text);
     }
+    // review: the receipt is kiln-eml's pass, and the pass must explain the writes as hosted ShroudForge's must
+    const RECEIPT: &str = "kiln/eml/ownership/enshrouded.json";
+    // a receipt written before the request: those bytes came back after it (a loader restoring kiln-eml's old output)
+    touch(&fx, RECEIPT, now - 4000);
+    for f in both(&fx) {
+        assert_eq!(reason(&f), "verifyLoop", "a receipt from before the request");
+    }
+    touch(&fx, RECEIPT, now - 1300);
+    assert_eq!(reason(&fx.quick().findings.into_iter().find(|f| f.id == "game-data-not-steam").unwrap()), "size");
+    // a write after kiln-eml's pass ended
+    touch(&fx, DATA_FILES[0], now - 600);
+    for f in both(&fx) {
+        assert_eq!(reason(&f), "verifyLoop", "a write after kiln-eml's pass");
+    }
+    touch(&fx, DATA_FILES[0], now - 1210);
+    // ShroudForge's own loader beside kiln-eml: kiln-eml writing last does not make the loop Kiln's
+    fx.write("winmm.dll", &sf_loader);
+    for f in both(&fx) {
+        assert_eq!(reason(&f), "verifyLoop", "ShroudForge's own loader beside kiln-eml");
+    }
+    std::fs::remove_file(fx.game.join("winmm.dll")).unwrap();
     // the same size, other bytes: not what kiln-eml wrote
     let other: Vec<u8> = modded.iter().map(|b| b ^ 1).collect();
     fx.write("kiln/eml/ownership/enshrouded.json", receipt(&other).as_bytes());

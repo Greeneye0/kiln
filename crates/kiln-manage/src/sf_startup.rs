@@ -548,8 +548,10 @@ pub fn failure(game_dir: &Path, wine: bool) -> Option<SfStartupFailure> {
 
 /// When ShroudForge's last startup pass ended (`completedAt`, unix seconds), when Kiln's adapter hosted it in Kiln's last
 /// start ([`ran`]; not ShroudForge's own loader): a pass that `applied` wrote its mods into the game's data files, one that
-/// `failed` put the data back. None: no such record, a pass still `preparing` or cut off, or one Kiln did not host.
-/// Kiln Doctor reads it to tell Kiln's own writes from another loader's (KR-2QZ6). Reads only.
+/// `failed` put the data back. None: no such record, a pass still `preparing` or cut off, one Kiln did not host, or a
+/// `completedAt` more than [`BOOT_SLACK`] in the future, which cannot place the pass (as [`applied`] refuses it: else
+/// every later write would look like the pass's). Kiln Doctor reads it to tell Kiln's own writes from another loader's
+/// (KR-2QZ6). Reads only.
 pub(crate) fn hosted_pass_end(game_dir: &Path) -> Option<u64> {
     let assets = record(game_dir)?;
     let status = assets.get("status")?.as_str()?;
@@ -557,6 +559,9 @@ pub(crate) fn hosted_pass_end(game_dir: &Path) -> Option<u64> {
         return None;
     }
     let completed = assets.get("completedAt")?.as_u64()?;
+    if completed > crate::util::now_unix().max(0).unsigned_abs().saturating_add(BOOT_SLACK) {
+        return None;
+    }
     let ran = ran(game_dir, Some(completed), status == "applied")?;
     (!ran.own_loader).then_some(completed)
 }
