@@ -407,8 +407,7 @@ internal sealed unsafe class SaveWriter
             _runner = task;
             _graceLogged = false;
             DisarmStartCheck();
-            _startCheck = new Timer(static s => ((SaveWriter)((object[])s!)[0]).StartCheck((int)((object[])s!)[1]), new object[] { this, gen },
-                                    StartGrace, Timeout.InfiniteTimeSpan);
+            ArmStartCheck(gen);
             return null;
         }
         catch (Exception e)
@@ -458,8 +457,7 @@ internal sealed unsafe class SaveWriter
         _runner = null;
         _graceLogged = false;
         DisarmStartCheck();
-        _startCheck = new Timer(static s => ((SaveWriter)((object[])s!)[0]).StartCheck((int)((object[])s!)[1]), new object[] { this, gen },
-                                StartGrace, Timeout.InfiniteTimeSpan);
+        ArmStartCheck(gen);
         if (_fallbacks.Count < 16 && _fallbacks.Add("own thread: " + why))
             note = (LogLevel.Warn, $"Kiln.Saves: Kiln's task pool is off here ({why}); the writer runs on a thread of its own instead, " +
                                    "off the tick, as before 0.2.0-dev.30 (logged once)");
@@ -474,6 +472,14 @@ internal sealed unsafe class SaveWriter
             : null;
         return $"Kiln's task pool cannot run the writer: {why}";
     }
+
+    // The start check re-arms itself every 250 ms until the runner is in its loop and meanwhile writes every mod's queued jobs.
+    // The save that arms it can be a mod's call: the timer is Kiln's, so it starts without that mod's flow (a mod that unloads
+    // meanwhile must not make the writes read as its late calls).
+    private void ArmStartCheck(int gen) =>
+        _startCheck = ModAttribution.WithoutModFlow(() =>
+            new Timer(static s => ((SaveWriter)((object[])s!)[0]).StartCheck((int)((object[])s!)[1]), new object[] { this, gen },
+                      StartGrace, Timeout.InfiniteTimeSpan));
 
     private void DisarmStartCheck()
     {
