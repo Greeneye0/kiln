@@ -66,11 +66,16 @@ public static class ModValues
     [RequiresCapability("stats.own")]
     public static ModValueDefinitionResult Define(string id, ModValueOptions options)
     {
-        if (ModValuesService.IsLate("ModValues.Define", out var mod)) return new(false, ModValueReasons.DefinitionRetired, null);
+        // the retired instance's own call (Kiln running its code as it unloads) makes 0.2.0-dev.33.23's checks (the tick
+        // thread, a mod with a canonical id, the options), each throwing as there, then activates nothing, logged once:
+        // DefinitionRetired (R6, For R6 B13, rule (b); 33.23 activated a definition its unload had already passed, kept
+        // for the process)
+        if (!ModContext.TryCallerOrRetired("ModValues.Define", out var mod)) return new(false, ModValueReasons.DefinitionRetired, null);
         ModValuesService.EnsureStarted();
         Services.RequireTickThread("ModValues.Define");
         var owner = ModValuesService.CallerOwner("ModValues.Define", mod);
         var def = Def.FromOptions(owner, id, options);
+        if (ModContext.LateCall("ModValues.Define", mod)) return new(false, ModValueReasons.DefinitionRetired, null);
         // a game client in its main menu (a both-side mod's OnLoad): kept, and active when this client hosts a world
         if (!ModValuesCaps.ServerRole && Mods.Side == ModSide.Client) return ModValuesService.DeferDefine(def, mod);
         ModValuesService.NeedLedger("ModValues.Define");
@@ -124,12 +129,22 @@ public static class ModValues
     public static ModValueResult Reset(CharacterKey character, ModValueKey key, ModValueVersion? expected = null) =>
         Change("ModValues.Reset", character, key, ChangeOp.Reset, 0, expected);
 
-    // Add, Spend, Set and Reset: a late call is refused with DefinitionRetired and changes nothing (since 1.0)
+    // Add, Spend, Set and Reset: a late call is refused with DefinitionRetired and changes nothing (since 1.0). The retired
+    // instance's own call makes 0.2.0-dev.33.23's checks (the capability, the tick thread, the service, a mod with a canonical
+    // id, a character), each throwing as there, then changes nothing, logged once: DefinitionRetired (R6, rule (b)). 33.23
+    // changed nothing for it either: its definitions retire when its unload starts, and a mod writes only its own values.
     private static ModValueResult Change(string api, CharacterKey character, ModValueKey key, ChangeOp op, long amount, ModValueVersion? expected)
     {
-        if (ModValuesService.IsLate(api, out var mod)) return new(false, ModValueReasons.DefinitionRetired, null, null);
+        if (!ModContext.TryCallerOrRetired(api, out var mod)) return new(false, ModValueReasons.DefinitionRetired, null, null);
         var ledger = ModValuesService.NeedLedger(api);
-        return ledger.Change(ModValuesService.CallerOwner(api, mod), character, key, op, amount, expected, 0);
+        var owner = ModValuesService.CallerOwner(api, mod);
+        if (mod is { Alive: false })
+        {
+            if (character.IsNone) throw new ArgumentException("no character", "c");
+            ModContext.LateCall(api, mod);
+            return new(false, ModValueReasons.DefinitionRetired, null, null);
+        }
+        return ledger.Change(owner, character, key, op, amount, expected, 0);
     }
 
     /// <summary>Client: this player's copy of a value, as the server last sent it (any thread). The caller is the mod

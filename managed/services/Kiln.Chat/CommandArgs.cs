@@ -121,8 +121,8 @@ public static class Arg
     // The argument suggests for the calling mod (or, outside a mod's callback, for the mod the delegate belongs to). A late
     // call of an unloaded mod gets one that suggests nothing and holds nothing of the mod.
     private static SuggestArg Suggesting(string api, Func<string, CommandSource, IEnumerable<string>> suggest, bool quotable) =>
-        ModCalls.TryCaller(api, out var caller)
-            ? new SuggestArg(suggest, caller ?? ModContext.OwnerOf(suggest), quotable)
+        ModCalls.TryCaller(api, out var caller, suggest)
+            ? new SuggestArg(suggest, caller, quotable)
             : new SuggestArg(static (_, _) => [], null, quotable);
 
     /// <summary>One online player: name (exact, else a unique prefix, any case), entity id, <c>@s</c> (the player

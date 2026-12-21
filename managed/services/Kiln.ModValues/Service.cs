@@ -180,6 +180,9 @@ internal static class ModValuesService
     {
         var owner = OwnerName(api, caller);
         var mod = caller!;
+        // the retired instance (Kiln running its code as it unloads): its unload already started, so nothing is hooked on
+        // it (a hook would never run and would keep the instance)
+        if (!mod.Alive) return owner;
         lock (Gate)
             if (Hooked.Add(mod))
                 mod.UnloadStarting += () =>

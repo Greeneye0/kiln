@@ -149,6 +149,35 @@ public sealed unsafe class MemoryTests : IDisposable
         finally { NativeMemory.Free((void*)cell); }
     }
 
+    // R6, rule (b): Kiln running the mod's code as it unloads (the retired instance on the thread, on the tick or a worker)
+    // gets 0.2.0-dev.33.23's check of the service (no kiln.hooks: KilnUnavailableException; before R6 it returned at once),
+    // then writes nothing; with no mod on the thread, nothing and no throw.
+    [Fact]
+    public void The_retired_instances_write_gets_33_23s_service_check_and_then_writes_nothing()
+    {
+        HooksNative.UseForTests(null);
+        var old = Mod(80);
+        var cell = (nuint)NativeMemory.AllocZeroed(16);
+        try
+        {
+            var thrown = new List<string>();
+            Kiln.TestKit.LateCalls.LateCall(old, () =>
+            {
+                try { Memory.Write(cell, 98); }
+                catch (KilnUnavailableException e) { lock (thrown) thrown.Add(e.Message); }
+            }, () => *(int*)cell, Kiln.TestKit.LateCallShapes.OnTick | Kiln.TestKit.LateCallShapes.DeadOnWorker);
+            Assert.Equal(2, thrown.Count);
+            Assert.All(thrown, m => Assert.Contains("kiln.hooks is unavailable", m));
+            Kiln.TestKit.LateCalls.LateCall(old, () => Memory.Write(cell, 97), () => *(int*)cell, Kiln.TestKit.LateCallShapes.NullUnderFlow,
+                refused: static _ => false);
+            Install(owned: true);
+            Kiln.TestKit.LateCalls.LateCall(old, () => Memory.Write(cell, 96), () => (*(int*)cell, Calls.Count), refused: static _ => false);
+            Assert.Equal(0, *(int*)cell);
+            Assert.Empty(Calls);
+        }
+        finally { NativeMemory.Free((void*)cell); }
+    }
+
     // The tracker of a mod's hooks subscribed its unhook on a boot author whose OnBoot ended, whose context is never retired: a cleanup kept
     // that never runs.
     [Fact]
