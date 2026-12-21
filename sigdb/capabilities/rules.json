@@ -752,24 +752,24 @@
         ],
         "literals": [
           "native/services/rules/flight.cpp:93 keen::actor::StateFlag Grounded=0, Dead=7, Climbing=34, Attached=36, HangGliding=37, FloatingOnWater=43, UnderWater=44",
-          "native/services/rules/flight.cpp:301 DynamicLocomotion inputVelocity.y read at +4"
+          "native/services/rules/flight.cpp:434 DynamicLocomotion inputVelocity.y read at +4"
         ]
       },
       "hooks": [
         {
           "symbol": "rules/LocoStateWrite",
           "mode": "steer",
-          "at": "native/services/rules/flight.cpp:557"
+          "at": "native/services/rules/flight.cpp:704"
         },
         {
           "symbol": "rules/FlightGravity",
           "mode": "steer",
-          "at": "native/services/rules/flight.cpp:558"
+          "at": "native/services/rules/flight.cpp:705"
         },
         {
           "symbol": "rules/FlightMover",
           "mode": "steer",
-          "at": "native/services/rules/flight.cpp:559"
+          "at": "native/services/rules/flight.cpp:706"
         }
       ],
       "writes": [
@@ -788,7 +788,7 @@
             "native/services/rules/flight_math.h:33 keen::ecs::LocomotionState Walking=0 Sliding=1 Falling=2 Swimming=9 Diving=10 BuildingFlying=11",
             "native/services/rules/flight.cpp:93 StateFlag numbers"
           ],
-          "at": "native/services/rules/flight.cpp:314"
+          "at": "native/services/rules/flight.cpp:451"
         },
         {
           "what": "gravity strength (xmm6) zeroed for an actor that may fly",
@@ -798,7 +798,7 @@
           "constants": [
             "rules/flight.grav_actor"
           ],
-          "at": "native/services/rules/flight.cpp:327"
+          "at": "native/services/rules/flight.cpp:464"
         },
         {
           "what": "DynamicLocomotion.inputVelocity.y from held Jump/Sneak/Sprint",
@@ -816,10 +816,10 @@
             "keen::ecs::PlayerInputType.Sneak"
           ],
           "literals": [
-            "native/services/rules/flight.cpp:346 DynamicLocomotion float[1] (+4) inputVelocity.y",
-            "native/services/rules/flight.cpp:343 held bits at input.mask + 8"
+            "native/services/rules/flight.cpp:483 DynamicLocomotion float[1] (+4) inputVelocity.y",
+            "native/services/rules/flight.cpp:480 held bits at input.mask + 8"
           ],
-          "at": "native/services/rules/flight.cpp:346"
+          "at": "native/services/rules/flight.cpp:483"
         },
         {
           "what": "the mover iterator's Locomotion slot pointed at a pinned copy of the spring rows for the call",
@@ -831,9 +831,9 @@
             "rules/flight.spring_rows"
           ],
           "literals": [
-            "native/services/rules/flight_math.h:208 spring rows: 4 rows of 16 bytes"
+            "native/services/rules/flight_math.h:239 spring rows: 4 rows of 16 bytes"
           ],
-          "at": "native/services/rules/flight.cpp:409"
+          "at": "native/services/rules/flight.cpp:546"
         }
       ],
       "api": [
@@ -842,11 +842,11 @@
         "PlayerRules.FlightVerticalSprintFactor"
       ],
       "evidence": [
-        "native/services/rules/flight.cpp:286-316",
-        "native/services/rules/flight.cpp:317-328",
-        "native/services/rules/flight.cpp:332-347",
-        "native/services/rules/flight.cpp:387-424",
-        "native/services/rules/flight.cpp:517-567",
+        "native/services/rules/flight.cpp:415-445",
+        "native/services/rules/flight.cpp:454-465",
+        "native/services/rules/flight.cpp:469-484",
+        "native/services/rules/flight.cpp:524-561",
+        "native/services/rules/flight.cpp:664-714",
         "native/services/rules/game_bits.h:37-42"
       ],
       "note": "cb12eff7: PlayerInputType Jump/Sprint/Sneak are NOT compiled in (game_bits.h:39 kiln::game_enum::value by name; the old kSprint=53/kSneak=55 are gone, 27054986 renumbered them to 54/56). StateFlag and LocomotionState numbers are still literals. Installed at the first world (arm_payments), off while Creative Mode runs. Also on the write path, captured inside sigdb patterns (not declared keys, so not listed in via): rules/ActorStateTest, rules/CurrentEntityId."
@@ -876,8 +876,8 @@
           "rules/anim.ids"
         ],
         "literals": [
-          "native/services/rules/flight_math.h:144 Airborne idle state, PrimaryAnimationSet id input and wand variant",
-          "native/services/rules/flight_math.h:148 the nine known animation set choices",
+          "native/services/rules/flight_math.h:175 Airborne idle state, PrimaryAnimationSet id input and wand variant",
+          "native/services/rules/flight_math.h:179 the nine known animation set choices",
           "native/services/rules/flight_pose.cpp:107 four AnimationGraphIdInput slots",
           "native/services/rules/flight_math.h:33 LocomotionState Flying=3"
         ]
@@ -998,7 +998,7 @@
             "rules/loco.state"
           ],
           "literals": [
-            "native/services/rules/flight_math.h:113 the shown state per pose",
+            "native/services/rules/flight_math.h:144 the shown state per pose",
             "native/services/rules/flight_pose.cpp:116 StateFlag numbers"
           ],
           "at": "native/services/rules/flight_pose.cpp:166"
