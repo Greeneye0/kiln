@@ -1587,8 +1587,10 @@ internal sealed partial class PetRoster
         }
         var target = op.Order == PetOrder.Attack ? op.Target : EntityRef.None;
         // the order the pet has: a target captured again without a serial while kiln.world had no answer is the one it attacks
-        // (EntityRef's same-entity rule, 1.0); the kept ref stays
-        if (p.Order == op.Order && (target.IsNone ? p.Target.IsNone : IdentitySources.SameEntity(p.Target, target)))
+        // (EntityRef's same-entity rule, 1.0); the kept ref stays. A kept target without a serial ordered again with one is
+        // ordered again: the pet keeps the ref that tells a later entity under the id apart
+        if (p.Order == op.Order && (target.IsNone ? p.Target.IsNone
+                : p.Target == target || !target.HasSerial && IdentitySources.SameEntity(p.Target, target)))
         {
             Complete(op, true, null, p);
             return;
