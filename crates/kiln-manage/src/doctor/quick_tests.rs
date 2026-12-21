@@ -315,8 +315,19 @@ fn a_mismatch_back_after_steams_check_is_a_loop_with_steps_not_another_check() {
             assert_eq!(f.args["mismatch"], "size");
             assert_eq!(f.args["file"], DATA_FILES[0]);
             assert_eq!(f.args["mods"], "some-eml-mod");
-            assert!(f.text.contains("although Steam's file check ran"), "{}", f.text);
-            assert!(f.title.starts_with("Steam already checked"), "{}", f.title);
+            assert_eq!(f.args["verifyState"], state);
+            assert_eq!(f.args["verifyAt"], crate::util::rfc3339(now - 3600));
+            // KR-2QZ6: a request still waiting is no proof that Steam's check ran. Its words say it was asked for
+            // and not seen to finish; only a record Kiln saw finish says the check ran.
+            if state == "done" {
+                assert!(f.text.contains("although Steam's file check ran"), "{}", f.text);
+                assert!(f.title.starts_with("Steam already checked"), "{}", f.title);
+            } else {
+                assert!(f.title.starts_with("Kiln asked Steam to check"), "{}", f.title);
+                assert!(f.text.contains(&format!("Kiln asked Steam to check the game's files at {}", crate::util::rfc3339(now - 3600))), "{}", f.text);
+                assert!(f.text.contains("has not seen that check finish"), "{}", f.text);
+                assert!(!f.text.contains("check ran") && !f.title.contains("already checked"), "{} / {}", f.title, f.text);
+            }
             let fix = f.fix.as_ref().unwrap();
             assert_eq!((fix.kind, fix.action.as_deref(), fix.game_closed, fix.undo), (FixKind::Advice, None, false, false));
             assert!(fix.changes.is_empty() && fix.blocked.is_none());
@@ -347,6 +358,143 @@ fn a_mismatch_back_after_steams_check_is_a_loop_with_steps_not_another_check() {
     fx.write("enshrouded.kfc", kfc);
     assert!(!ids(&fx.quick()).contains(&"game-data-not-steam"));
     assert_eq!(scan(&fx.input()).history[0].state, RecordState::Done);
+}
+
+/// Sets the modified time of a game file to `at` (unix seconds).
+fn touch(fx: &Fx, rel: &str, at: i64) {
+    let t = std::time::UNIX_EPOCH + Duration::from_secs(u64::try_from(at).unwrap());
+    std::fs::File::options().write(true).open(fx.game.join(rel)).unwrap().set_modified(t).unwrap();
+}
+
+/// Kiln's own ShroudForge with its record of a pass in Kiln's last start: the start (`kiln/state/boot.json`) began at
+/// `started`, Kiln's adapter hosted ShroudForge then (`kiln/state/shroudforge.json`), and ShroudForge's pass applied at `pass`.
+fn hosted_sf_pass(fx: &Fx, started: i64, pass: i64) {
+    let at = crate::util::rfc3339;
+    fx.write("kiln/plugins/kiln-shroudforge.dll", b"x");
+    fx.write("kiln/plugins/shroudforge/shroudforge-runtime.dll", b"x");
+    fx.write("kiln/plugins/shroudforge/version.json", br#"{"version":"1.8.5","build":"kiln.0000000","host":"kiln"}"#);
+    fx.write("kiln/state/boot.json", serde_json::json!({
+        "format": 1, "kiln": "0.2.0-dev.33.25", "pid": 412, "started": at(started), "written": at(started + 2), "side": "client",
+    }).to_string().as_bytes());
+    fx.write("kiln/state/shroudforge.json", serde_json::json!({
+        "mode": "hosted", "source": "bundled", "pid": 412, "updated": started + 1, "startupPrepared": true,
+        "bundled": {"version": "1.8.5", "build": "kiln.0000000"},
+    }).to_string().as_bytes());
+    fx.write("shroudforge/state.json", serde_json::json!({"schemaVersion": 1, "assets": {
+        "schemaVersion": 1, "status": "applied", "phase": "startup", "target": "enshrouded", "completedAt": pass,
+        "mods": [{"id": "sf-mod", "version": "1.0.0"}],
+    }}).to_string().as_bytes());
+}
+
+#[test]
+fn kilns_own_pass_after_steams_check_is_not_another_loader() {
+    let fx = Fx::new("own-pass");
+    let kfc = b"steam's own header file";
+    let modded = b"a modded header, longer than steam's one";
+    fx.steam_lists(&[("enshrouded.kfc", kfc.len() as u64, Some(sha1_of(kfc))), ("enshrouded.kfc_resources", 64, None)]);
+    fx.profile_with_eml();
+    fx.write("enshrouded.kfc_resources", &[0u8; 64]);
+    fx.write("enshrouded.kfc", modded);
+    let data = |findings: Vec<DoctorFinding>| findings.into_iter().find(|f| f.id == "game-data-not-steam").expect("the data finding");
+    let reason = |f: &DoctorFinding| f.args.get("reason").cloned().unwrap_or_default();
+    let both = |fx: &Fx| [data(fx.quick().findings), data(scan(&fx.input()).findings)];
+    let now = crate::util::now_unix();
+    verify_record(&fx, "waiting", now - 3600);
+    for name in DATA_FILES {
+        touch(&fx, name, now - 1210);
+    }
+    // a write after the request that no record of Kiln's explains: the loop's steps, as before
+    for f in both(&fx) {
+        assert_eq!(reason(&f), "verifyLoop");
+    }
+
+    // Kiln's hosted ShroudForge wrote them in its pass of Kiln's last start, after the request: that is Kiln's own
+    // work, not another loader, so Steam's check stays on offer
+    hosted_sf_pass(&fx, now - 1300, now - 1200);
+    for f in both(&fx) {
+        assert_eq!((f.level, reason(&f).as_str()), (Level::Problem, "size"), "{}", f.text);
+        assert_eq!(f.fix.as_ref().and_then(|x| x.action.as_deref()), Some("steam-verify"));
+        assert!(!f.text.contains("Another mod loader"), "{}", f.text);
+    }
+    // a write after Kiln's pass ended is someone else's
+    touch(&fx, DATA_FILES[0], now - 600);
+    for f in both(&fx) {
+        assert_eq!(reason(&f), "verifyLoop");
+    }
+    touch(&fx, DATA_FILES[0], now - 1210);
+    // a pass that ended before the request did not write the files written after it
+    hosted_sf_pass(&fx, now - 4100, now - 4000);
+    for f in both(&fx) {
+        assert_eq!(reason(&f), "verifyLoop");
+    }
+    // ShroudForge's own loader in the game folder: the record cannot tell its writes from Kiln's pass
+    hosted_sf_pass(&fx, now - 1300, now - 1200);
+    fx.write("winmm.dll", &crate::pe::build_test_dll(&["timeGetTime"], b"shroudforge/shroudforge-runtime.dll"));
+    for f in both(&fx) {
+        assert_eq!(reason(&f), "verifyLoop");
+    }
+    std::fs::remove_file(fx.game.join("winmm.dll")).unwrap();
+    std::fs::remove_file(fx.game.join("shroudforge/state.json")).unwrap();
+    for f in both(&fx) {
+        assert_eq!(reason(&f), "verifyLoop", "no pass on record");
+    }
+
+    // kiln-eml's ownership receipt names the live pair as its own output
+    let digest = |b: &[u8]| serde_json::json!({"size": b.len(), "sha256": crate::hash::sha256_hex(b)});
+    let receipt = |header: &[u8]| serde_json::json!({
+        "format": 1, "stem": "enshrouded",
+        "files": {"enshrouded.kfc": digest(header), "enshrouded.kfc_resources": digest(&[0u8; 64])},
+        "backups": {"enshrouded.kfc.bak": digest(kfc)},
+    }).to_string();
+    fx.write("kiln/eml/ownership/enshrouded.json", receipt(modded).as_bytes());
+    for name in DATA_FILES {
+        touch(&fx, name, now - 1210);
+    }
+    for f in both(&fx) {
+        assert_eq!((f.level, reason(&f).as_str()), (Level::Problem, "size"), "{}", f.text);
+    }
+    // the same size, other bytes: not what kiln-eml wrote
+    let other: Vec<u8> = modded.iter().map(|b| b ^ 1).collect();
+    fx.write("kiln/eml/ownership/enshrouded.json", receipt(&other).as_bytes());
+    for f in both(&fx) {
+        assert_eq!(reason(&f), "verifyLoop");
+    }
+}
+
+#[test]
+fn quick_check_finds_shroudforges_own_loader_with_drop_in_only_mods() {
+    let fx = Fx::new("sf-dropins");
+    let profile = |dropins: &str| fx.write(crate::paths::game::PROFILE,
+        format!(r#"{{"format": 1, "id": "p", "generation": 1, "dropins": {dropins}, "mods": {{}}}}"#).as_bytes());
+    // Kiln's ShroudForge, a ShroudForge package in ShroudForge's mods folder, and ShroudForge's own loader (KR-2QZ6)
+    fx.write("kiln/plugins/kiln-shroudforge.dll", b"x");
+    fx.write("kiln/plugins/shroudforge/shroudforge-runtime.dll", b"x");
+    fx.write("mods/sf-pack/mod.json", br#"{"id": "sf-pack", "name": "SF pack", "version": "1.0.0", "capabilities": ["patch"]}"#);
+    fx.write("mods/sf-pack/extended.mod.json", br#"{"schemaVersion": 1, "enabled": true, "targets": ["enshrouded"], "settings": {}}"#);
+    fx.write("winmm.dll", &crate::pe::build_test_dll(&["timeGetTime"], b"shroudforge/shroudforge-runtime.dll"));
+    let page = |fx: &Fx| scan(&fx.input()).findings.into_iter().map(|f| f.id).collect::<Vec<_>>();
+    const ID: &str = "outside-loader-shroudforge";
+    // drop-ins only: Kiln hosts ShroudForge for them, and ShroudForge's own loader takes its place
+    for dropins in ["true", r#"["shroudforge"]"#] {
+        profile(dropins);
+        let q = fx.quick();
+        assert!(ids(&q).contains(&ID), "{dropins}: {:?} {:?}", ids(&q), q.skipped);
+        assert!(page(&fx).iter().any(|id| id == ID), "{dropins}: the page too");
+    }
+    let f = fx.quick().findings.into_iter().find(|f| f.id == ID).unwrap();
+    assert_eq!(f.args["files"], "winmm.dll");
+    // the page's plan: Kiln's hosted ShroudForge reads the same folder, so no drop-in stops running
+    let page_finding = scan(&fx.input()).findings.into_iter().find(|f| f.id == ID).unwrap();
+    assert_eq!(page_finding.args["onlyThere"], "");
+    // drop-ins off and no ShroudForge mod: the loader runs its own folder on purpose
+    profile("false");
+    assert!(!ids(&fx.quick()).contains(&ID));
+    assert!(!page(&fx).iter().any(|id| id == ID));
+    // without Kiln's ShroudForge, Kiln hosts nothing for the drop-ins either
+    profile("true");
+    std::fs::remove_file(fx.game.join("kiln/plugins/kiln-shroudforge.dll")).unwrap();
+    assert!(!ids(&fx.quick()).contains(&ID));
+    assert!(!page(&fx).iter().any(|id| id == ID));
 }
 
 #[test]
