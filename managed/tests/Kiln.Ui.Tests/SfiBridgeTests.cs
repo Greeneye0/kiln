@@ -458,7 +458,10 @@ public sealed class SfiBridgeTests : IDisposable
     // ---- threads
 
     /// <summary>The render thread (here: the test's thread, which draws the frames) does no file IO for an action: the
-    /// state read, the waiting count, the write and the cleanup run on workers, and a slow write never holds a frame.</summary>
+    /// state read, the waiting count, the write and the cleanup run on workers, and a slow write never holds a frame.
+    /// (33.25) The frames are drawn once the write is known to be held: the click's worker may start late on a loaded
+    /// runner (hz1: 20 frames, 226 ms, and its task had not read the state yet), and frames drawn before it got there
+    /// would prove nothing about a held write.</summary>
     [Fact]
     public void No_file_io_on_the_render_thread()
     {
@@ -467,23 +470,27 @@ public sealed class SfiBridgeTests : IDisposable
         var io = new List<(string What, int Thread)>();
         SfiBridge.OnIo = what => { lock (io) io.Add((what, Environment.CurrentManagedThreadId)); };
         using var release = new ManualResetEventSlim();
+        using var writing = new ManualResetEventSlim();
         SfiBridge.Enqueue = (g, l, m, e, a, v) =>
         {
-            release.Wait(TimeSpan.FromSeconds(10));
+            writing.Set();
+            release.Wait(TimeSpan.FromSeconds(60));
             return SfiBridgeFiles.EnqueueAction(g, l, m, e, a, v);
         };
-        SfiBridge.Cleanup = (g, current) => { release.Wait(TimeSpan.FromSeconds(10)); return []; };
+        SfiBridge.Cleanup = (g, current) => { release.Wait(TimeSpan.FromSeconds(60)); return []; };
         try
         {
             var page = Page(Mod(ActionPackage()));
             FakeUiTable.Click = "Reset progress";
-            var slowest = Frame(page);
+            var slowest = Frame(page);  // the click: the action goes to a worker
+            Assert.True(writing.Wait(TimeSpan.FromSeconds(30)), "the action's write never started");
             for (var i = 0; i < 20; i++)
             {
                 slowest = TimeSpan.FromTicks(Math.Max(slowest.Ticks, Frame(page).Ticks));
                 Thread.Sleep(10);
             }
             Assert.True(slowest < TimeSpan.FromSeconds(2), $"a frame took {slowest} while the write was held");
+            Assert.False(release.IsSet);  // every one of those frames was drawn with the write held
             lock (io) Assert.Contains(io, x => x.What == "enqueue");
         }
         finally { release.Set(); }
