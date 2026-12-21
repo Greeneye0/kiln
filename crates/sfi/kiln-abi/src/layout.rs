@@ -7502,7 +7502,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_routines::KilnRoutinesApi, hold) == 88);
     assert!(core::mem::offset_of!(crate::services::kiln_routines::KilnRoutinesApi, release) == 96);
     assert!(core::mem::offset_of!(crate::services::kiln_routines::KilnRoutinesApi, hold_flags) == 104);
-    assert!(core::mem::size_of::<crate::services::kiln_rules::KilnRulesPlayer>() == 92);
+    assert!(core::mem::size_of::<crate::services::kiln_rules::KilnRulesPlayer>() == 100);
     assert!(core::mem::align_of::<crate::services::kiln_rules::KilnRulesPlayer>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesPlayer, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesPlayer, flags) == 4);
@@ -7527,6 +7527,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesPlayer, rake_radius) == 80);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesPlayer, overgrowth_radius) == 84);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesPlayer, decay_radius) == 88);
+    assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesPlayer, flight_vertical_speed) == 92);
+    assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesPlayer, flight_vertical_sprint) == 96);
     assert!(core::mem::size_of::<crate::services::kiln_rules::KilnRulesCreative>() == 96);
     assert!(core::mem::align_of::<crate::services::kiln_rules::KilnRulesCreative>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesCreative, size) == 0);

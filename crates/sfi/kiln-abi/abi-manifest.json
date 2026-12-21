@@ -10775,6 +10775,8 @@
             "dig_radius": 76,
             "fall_speed": 68,
             "flags": 4,
+            "flight_vertical_speed": 92,
+            "flight_vertical_sprint": 96,
             "glide_climb": 48,
             "glide_coast": 44,
             "glide_lift": 40,
@@ -10791,7 +10793,7 @@
             "shroud_floor": 24,
             "size": 0
           },
-          "size": 92
+          "size": 100
         },
         "KilnRulesStatus": {
           "align": 8,
@@ -10818,7 +10820,7 @@
           "size": 280
         }
       },
-      "sha256": "aa25c597080d20d240996ee8e729f792c6baa5da6e43ecb64a807305f31b99eb"
+      "sha256": "03220a95b3d5924518dedfbe2de165aa4e27d9dba86c4258f72f775077c3a9e1"
     },
     "native/core/abi/services/kiln_saves.h": {
       "function_macros": [],
@@ -16731,7 +16733,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "8568d3e93ea564b8d65de7e1650a2bfd47de1965afb04075d75b157c14f54df9",
+    "src/layout.rs": "a49b22019c62ccd6ab19456d3708e6f8b555248ef1b2faa938b00508b69289fe",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -16826,7 +16828,7 @@
     "src/services/kiln_render.rs": "500a3e4ccb5bcbd20440279e9b1c598b8844fef770c974b605eab58c8d8c2485",
     "src/services/kiln_repl.rs": "8c2db82ccb6fe51694e7afc836137c9505b03378d7dc3952a24356b1952b3974",
     "src/services/kiln_routines.rs": "0fc673ffd0779da62c111ea49bd1d31c40c47edbf6a6ca6659d5f49bdf959c21",
-    "src/services/kiln_rules.rs": "7bb5cd7c8f2cbc9fde64144074ebd1e94475db406023ee31e04215bf8322d687",
+    "src/services/kiln_rules.rs": "72712b4ff29f01a11eec7b49dda93bbfa4787c2e769b067d5d91876828b59a19",
     "src/services/kiln_saves.rs": "5fd5115e53d4752eb34066f5ffde817ecaa7d3d252643a8baa0c1b8e7ecbfdbd",
     "src/services/kiln_screen.rs": "032f65c777b06cad73efa46a9e2d7ca01ee41e65b6582507951b855bd387ae4b",
     "src/services/kiln_settings.rs": "c2b371407f1abf45cdc8e813343cd7d11b6933efbd63b83409e0ddefc4b87626",
