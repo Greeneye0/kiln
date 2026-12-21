@@ -507,8 +507,11 @@ public sealed class RulesPolicy
     [Comment("Falls may do no damage for a player (NoFallDamage).")]
     public bool AllowNoFallDamage { get; set; } = true;
 
-    /// <summary>Allows requesting <see cref="PlayerRules.FreeCrafting"/>. Currently unavailable without an authoritative transaction hook. Default true.</summary>
-    [Comment("Allows requesting FreeCrafting; currently unavailable without an authoritative transaction hook.")]
+    /// <summary>Allows requesting <see cref="PlayerRules.FreeCrafting"/>: a craft from a crafting menu (the inventory, a crafting
+    /// station, an NPC crafter) takes no materials. The server pays it inside the game's own transaction; a recipe's water and a
+    /// production station's cycle still cost. The Craft buttons light up without the materials only in a game with Kiln. Off on a
+    /// game build where Kiln's hook is missing (<see cref="Rules.Status"/>). Default true.</summary>
+    [Comment("Allows requesting FreeCrafting: a craft from a crafting menu (inventory, crafting station, NPC crafter) takes no materials, paid on the server. A recipe's water and a production station's cycle (smelter, loom, ...) still cost. Craft lights up without the materials only in a game with Kiln.")]
     public bool AllowFreeCrafting { get; set; } = true;
 
     /// <summary>Allows requesting <see cref="PlayerRules.KeepConsumables"/>: arrows, ammunition, food and potions are not used up. Default true.</summary>

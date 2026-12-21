@@ -106,8 +106,10 @@ public sealed record PlayerRules
     /// and dismantling turns into a material source.</summary>
     public double? BuildRefund { get; init; }
 
-    /// <summary>Requests crafting without input costs. Currently unavailable: effective rules deny it until an
-    /// authoritative transaction hook is available; the game keeps its own crafting behavior.</summary>
+    /// <summary>Requests crafting without input costs: a craft from a crafting menu (the inventory, a crafting station, an NPC
+    /// crafter) takes no materials, paid on the server inside the game's own transaction. A recipe's water and a production
+    /// station's cycle still cost. Denied by the server's <c>allowFreeCrafting</c>, and off on a game build where Kiln's hook is
+    /// missing (<c>Denied</c> lists <c>freeCraftingUnavailable</c>).</summary>
     public bool? FreeCrafting { get; init; }
 
     /// <summary>Used consumables are not removed: fired arrows, thrown items and staff ammunition, food, drinks,
