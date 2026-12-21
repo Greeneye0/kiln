@@ -112,9 +112,9 @@ enum: ToServer, ToClient, Both
 - `static Available { get; } -> bool` — True when holds work here (`NetEntityHolds.Capability`).
 - `const Capability = "net.entity_hold" -> string` — The capability: holds keep entities out of players' games here.
 - `static Hold(EntityId entity, IReadOnlyCollection<EntityId>? seenBy = null) -> NetHoldResult` — Holds `entity` (and its child entities) back from every player's game except the host's and those of `seenBy`...
+- `static HoldOf(EntityId entity) -> IReadOnlyList<EntityId>?` `upcoming` — This mod's hold of `entity`: the players its last `NetEntityHolds.Hold` that was in place names (`seenBy`), each...
 - `static IsHeld(EntityId entity) -> bool` — True when some mod holds `entity` back from some players.
 - `static Release(EntityId entity) -> bool` — Lets this mod's hold of `entity` go.
-- `static SeenBy(EntityId entity) -> IReadOnlyList<EntityId>?` `upcoming` — This mod's hold of `entity`: the players its last `NetEntityHolds.Hold` that was in place names (`seenBy`), each...
 
 ## NetFormatException — A message could not be decoded (truncated, oversized field, bad value).
 - `NetFormatException(string message)`
