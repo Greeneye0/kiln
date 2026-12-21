@@ -112,6 +112,10 @@ internal static unsafe partial class UiEngine
     public static void EnsureStarted()
     {
         if (Interlocked.CompareExchange(ref _started, 1, 0) != 0) return;
+        // The first UI call can be a mod's (its OnLoad): what starts here (the look and graphics watchers, the ShroudForge and
+        // sfi watchers, the notices' workers) is Kiln.Ui's own and runs for the session, so it starts without that mod's flow,
+        // as the keys below are registered without the mod (CurrentMod null).
+        using var noModFlow = ModAttribution.WithoutModFlow();
         if (!UiNative.Subscribe())
         {
             Log(LogLevel.Info, "kiln.ui is not available here (dedicated server, or no overlay on this build)");

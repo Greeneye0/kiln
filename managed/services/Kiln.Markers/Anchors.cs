@@ -242,7 +242,7 @@ internal static unsafe class MarkerAnchors
                 return Task.FromResult(new MarkerAnchorResult(false, $"Full: {PendingTotal} captures wait for the next client step", null));
             Waiting.Add(ticket);
             WatchLocked(mod);
-            _timer ??= new Timer(_ => CheckEpochs(), null, TimerPeriod, TimerPeriod);
+            _timer ??= ModAttribution.WithoutModFlow(() => new Timer(_ => CheckEpochs(), null, TimerPeriod, TimerPeriod));  // made in a mod's call: not its flow
         }
         if (cancel.CanBeCanceled)
         {

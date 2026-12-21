@@ -33,8 +33,10 @@ internal sealed class OffTickPoller : IDisposable
         _name = name;
         _everyMs = everyMs;
         _look = look;
-        // the state is this poller: a static field of its user holds it, and the timer holds no closure
-        _timer = new Timer(static s => ((OffTickPoller)s!).Fire(), this, everyMs, everyMs);
+        // the state is this poller: a static field of its user holds it, and the timer holds no closure. A poller is made on
+        // first use, which can be a mod's call (Config.Register in OnLoad): its timer must not carry that mod's flow
+        // (ModAttribution.WithoutModFlow), or every look after the mod unloaded would read as that mod's late call.
+        _timer = ModAttribution.WithoutModFlow(() => new Timer(static s => ((OffTickPoller)s!).Fire(), this, everyMs, everyMs));
     }
 
     /// <summary>Looks done so far (tests, status).</summary>

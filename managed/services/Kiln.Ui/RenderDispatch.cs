@@ -71,7 +71,8 @@ internal static class RenderDispatch
         }
         UiEngine.EnsureStarted();
         // Subscriptions come and go with mods; a few checks a second keep the overlay's frames wanted only while someone listens.
-        _watch = new Timer(_ => Check(), null, 0, 250);
+        // made by the first subscription, a mod's: the session-long watch starts without that mod's flow
+        _watch = ModAttribution.WithoutModFlow(() => new Timer(_ => Check(), null, 0, 250));
         UiEngine.Log(LogLevel.Info, $"render: frame events on; camera {(Render.CameraAvailable ? "on" : "off (feature render.camera)")}");
     }
 

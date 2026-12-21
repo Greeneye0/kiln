@@ -178,7 +178,7 @@ internal static class Subtitles
         lock (Lock)
         {
             Lines.Add(new Line(h, hud, ModContext.CurrentMod, keepMs));
-            _timer ??= new Timer(_ => Sweep(), null, 200, 200);
+            _timer ??= ModAttribution.WithoutModFlow(() => new Timer(_ => Sweep(), null, 200, 200));  // made in a mod's call: not its flow
         }
         AudioLog.Info($"subtitle for {h}: \"{t}\"");
     }

@@ -623,7 +623,7 @@ internal static unsafe class Lengths
         lock (Lock)
         {
             Live[h.Value] = new Tracked(h, durationMs, line);
-            _timer ??= new Timer(_ => Sweep(), null, 100, 100);
+            _timer ??= ModAttribution.WithoutModFlow(() => new Timer(_ => Sweep(), null, 100, 100));  // made in a mod's call: not its flow
         }
     }
 

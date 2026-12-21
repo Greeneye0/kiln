@@ -443,7 +443,9 @@ internal sealed unsafe class SaveWriter
         var gen = ++_runnerGen;
         try
         {
-            new Thread(() => RunnerBody(static () => false, gen, ownThread: true)) { IsBackground = true, Name = OwnThreadName }.Start();
+            // a save a mod's call started can make it: the thread stays (Kiln's, for every mod), so not with that mod's flow
+            var thread = new Thread(() => RunnerBody(static () => false, gen, ownThread: true)) { IsBackground = true, Name = OwnThreadName };
+            ModAttribution.WithoutModFlow(thread.Start);
         }
         catch (Exception e) when (e is OutOfMemoryException or ThreadStartException)
         {

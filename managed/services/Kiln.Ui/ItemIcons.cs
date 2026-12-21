@@ -488,7 +488,7 @@ internal static unsafe class ItemIcons
         {
             if (_worker != null) return;
             _worker = new Thread(WorkerLoop) { IsBackground = true, Name = "Kiln item icons", Priority = ThreadPriority.BelowNormal };
-            _worker.Start();
+            ModAttribution.WithoutModFlow(_worker.Start);  // the first icon can be a mod's ask: the worker is Kiln's, for the session
         }
     }
 
