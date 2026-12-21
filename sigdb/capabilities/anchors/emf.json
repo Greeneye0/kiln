@@ -21,7 +21,7 @@
     "native/plugins/emf/src/plugin.cpp:451": "api->register_service(owner, kstr(KILN_EMF_HUD_SERVICE",
     "native/plugins/emf/src/plugin.cpp:460": "api->register_service(owner, kstr(KILN_EMF_CANVAS_SERVICE",
     "native/plugins/emf/src/settings.cpp:843": "return g_api->session",
-    "native/services/abilities/abilities.cpp:4305-4309": {"text": "if (feat(\"abilities.attributes", "offset": 1},
+    "native/services/abilities/abilities.cpp:4312-4316": {"text": "if (feat(\"abilities.attributes", "offset": 1},
     "native/services/creatures/creatures.cpp:127-133": "if (feat(\"creatures.commands",
     "native/services/decisions/component_changes.cpp:170": "lower(\"events.component_net\", KILN_CAP_REASON_FAULTED",
     "native/services/decisions/component_changes.cpp:391-424": "lower(\"events.component_net\", reason",
