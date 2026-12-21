@@ -226,7 +226,7 @@ test("the Deck: R2's Switch off and Switch on report in a dialog whose OK keeps 
   await page.goto("/?deck=steamdeck#/deck/mods");
   await expect(page.getByText(/12 mods on, 15 off/)).toBeVisible({ timeout: 10_000 });
   const before = await enabled();
-  const two = ["big-stacks", "new-items"];
+  const two = ["more-hotbars", "new-items"]; // both on in Ember run
   for (const id of two) expect(before).toContain(id);
   for (const id of two) {
     const r = page.locator(`[data-deck-id="mod-kiln-${id}"]`);

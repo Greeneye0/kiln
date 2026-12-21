@@ -134,8 +134,8 @@ test("(33.25) each folded notice's buttons name their notice for a screen reader
   const fold = items()[0];
   expect(fold.folded?.length).toBe(3);
   const html = renderToStaticMarkup(<ToastCard item={fold} close={() => {}} />);
-  const named = [...html.matchAll(/<button[^>]*class="([^"]*)"[^>]*?(?:aria-label="([^"]*)")?[^>]*>([^<]*)<\/button>/g)]
-    .filter((m) => m[1].includes("k-btn")).map((m) => [m[3], m[2]]);
+  const named = [...html.matchAll(/<button([^>]*)>([^<]*)<\/button>/g)]
+    .filter((m) => /class="[^"]*\bk-btn\b/.test(m[1])).map((m) => [m[2], /aria-label="([^"]*)"/.exec(m[1])?.[1]]);
   expect(named).toEqual([
     ["OK", "OK: Kept 0"], ["Undo", "Undo: Kept 0"],
     ["OK", "OK: Updated Shaper: 1.6.0 → 1.6.1"], ["Undo", "Undo: Updated Shaper: 1.6.0 → 1.6.1"],
