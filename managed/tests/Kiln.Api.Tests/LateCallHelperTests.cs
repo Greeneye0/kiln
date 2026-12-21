@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: MIT
+// The shared late-call check (Kiln.TestKit/Shared/LateCalls.cs, Kiln 1.0 R5) every converted service's test makes: what it
+// finds and what it lets pass, on two small services written here (one as R2-R4 convert a service, one as services read
+// their caller today), and one proof use on a real member (Chat.Styles.Prefix, fixed for the dead instance in cc5d7460f6).
+using Kiln.TestKit;
+using Xunit;
+
+namespace Kiln.Api.Tests;
+
+public sealed class LateCallHelperTests : KilnTest
+{
+    // A value per mod id, as many services keep: the risky kind, since the same mod loaded again reads the same id.
+    private static readonly Dictionary<string, string> Values = new(StringComparer.Ordinal);
+    private static readonly object Lock = new();
+
+    private static string State()
+    {
+        lock (Lock) return string.Join(";", Values.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + "=" + p.Value));
+    }
+
+    /// <summary>A member converted as R2-R4 convert one: TryCaller, then TryRegister with the per-mod cleanup.</summary>
+    private static void Converted(string value)
+    {
+        if (!ModContext.TryCaller("Test.Converted", out var mod)) return;
+        var id = mod?.Info.Id ?? "kiln";
+        void Remove() { lock (Lock) Values.Remove(id); }
+        if (mod is null)
+        {
+            lock (Lock) Values[id] = value;
+            return;
+        }
+        mod.TryRegister(() => { lock (Lock) Values[id] = value; }, Remove, Remove);
+    }
+
+    /// <summary>A member as most read their caller today: the raw field, null as Kiln's, the plain subscription.</summary>
+    private static void Raw(string value)
+    {
+        var mod = ModContext.CurrentMod;
+        var id = mod?.Info.Id ?? "kiln";
+        lock (Lock) Values[id] = value;
+        if (mod is not null) mod.Retiring += () => { lock (Lock) Values.Remove(id); };
+    }
+
+    public LateCallHelperTests()
+    {
+        lock (Lock) Values.Clear();
+        Chat.ResetRichForTests();
+        ModAttribution.ForgetLogged();
+    }
+
+    public override void Dispose()
+    {
+        lock (Lock) Values.Clear();
+        Chat.ResetRichForTests();
+        ModAttribution.ForgetLogged();
+        base.Dispose();
+    }
+
+    [Fact]
+    public void A_converted_member_passes_in_every_shape_and_still_acts_for_a_live_mod()
+    {
+        var mod = NewMod("lantern");
+        As(mod, () => Converted("lit"));
+        Assert.Equal("lantern=lit", State());
+        LateCalls.LateCall(mod, () => Converted("late"), State);  // the cleanup removed it; nothing comes back
+        Assert.Equal("", State());
+        var next = NewMod("lantern");
+        As(next, () => Converted("again"));
+        LateCalls.LateCall(mod, () => Converted("late"), State);
+        Assert.Equal("lantern=again", State());  // the next load keeps its own
+        Assert.True(Backend.Logged("lantern: Test.Converted was called after the mod unloaded, so it did nothing"));
+    }
+
+    [Fact]
+    public void A_raw_member_is_caught_changing_state_as_the_dead_instance()
+    {
+        var mod = NewMod("lantern");
+        var failed = Assert.Throws<LateCallException>(() => LateCalls.LateCall(mod, () => Raw("late"), State));
+        Assert.StartsWith("OnTick: the late call of lantern changed the state: before , after lantern=late", failed.Message);
+    }
+
+    [Fact]
+    public void A_late_plain_subscription_is_caught_even_when_nothing_else_changed()
+    {
+        var mod = NewMod("watcher");
+        var failed = Assert.Throws<LateCallException>(() =>
+            LateCalls.LateCall(mod, () => { if (ModContext.CurrentMod is { } m) m.Retiring += () => { }; }, State));
+        Assert.StartsWith("OnTick: the late call of watcher subscribed 1 cleanup(s) on the retired mod", failed.Message);
+    }
+
+    [Fact]
+    public void A_check_of_the_dead_instance_alone_misses_the_null_caller_under_its_flow()
+    {
+        // the check most late-call fixes made so far: the dead instance refused, a null caller filed as Kiln's
+        void Checked()
+        {
+            if (ModContext.CurrentMod is { Alive: false }) return;
+            Raw("late");
+        }
+        var mod = NewMod("timer-mod");
+        LateCalls.LateCall(mod, Checked, State, LateCallShapes.OnTick | LateCallShapes.DeadOnWorker);
+        var failed = Assert.Throws<LateCallException>(() => LateCalls.LateCall(mod, Checked, State, LateCallShapes.NullUnderFlow));
+        Assert.StartsWith("NullUnderFlow: the late call of timer-mod changed the state: before , after kiln=late", failed.Message);
+    }
+
+    [Fact]
+    public void The_kept_unloading_throws_pass_and_any_other_throw_fails()
+    {
+        var mod = NewMod("thrower");
+        LateCalls.LateCall(mod, () => throw new InvalidOperationException("the mod is unloading"), State);
+        LateCalls.LateCall(mod, () => throw new InvalidOperationException("This must run on the tick thread; use Scheduler.Post."), State);
+        var failed = Assert.Throws<LateCallException>(() => LateCalls.LateCall(mod, () => throw new NullReferenceException("oops"), State));
+        Assert.StartsWith("OnTick: the late call of thrower threw NullReferenceException: oops", failed.Message);
+        // a test that pins "silent" refuses every throw
+        Assert.Throws<LateCallException>(() =>
+            LateCalls.LateCall(mod, () => throw new InvalidOperationException("the mod is unloading"), State, refused: _ => false));
+    }
+
+    [Fact]
+    public void The_shapes_run_as_the_sweep_describes_them()
+    {
+        var mod = NewMod("shapes");
+        var seen = new List<string>();
+        var thread = Environment.CurrentManagedThreadId;
+        LateCalls.LateCall(mod, () =>
+        {
+            lock (seen)
+                seen.Add($"{(Environment.CurrentManagedThreadId == thread ? "this" : "worker")}:" +
+                         $"{(ReferenceEquals(ModContext.CurrentMod, mod) ? "dead" : ModContext.CurrentMod is null ? "null" : "other")}:" +
+                         $"{(ReferenceEquals(ModAttribution.FlowedMod, mod) ? "flow" : "no flow")}:{ModContext.IsLateCall(ModContext.CurrentMod)}");
+        });
+        Assert.Equal(["this:dead:flow:True", "worker:dead:flow:True", "worker:null:flow:True"], seen);
+        Assert.Null(ModContext.CurrentMod);  // the calling thread is back as it was
+        Assert.Null(ModAttribution.FlowedMod);
+    }
+
+    // ---- a proof use on a real member ----
+
+    [Fact]
+    public void Chat_Styles_Prefix_does_nothing_for_its_dead_instance_and_R2_closes_the_null_caller()
+    {
+        var old = NewMod("loot-mod");
+        As(old, () => Chat.Styles.Prefix(ChatText.Of("[Old] ")));
+        old.Retire();  // a reload: the old instance unloads, then the same mod loads again and sets its own
+        var next = NewMod("loot-mod");
+        As(next, () => Chat.Styles.Prefix(ChatText.Of("[Next] ")));
+        (string?, string?) Prefixes() => (Chat.PrefixOf("loot-mod")?.Plain, Chat.PrefixOf("kiln")?.Plain);
+        // the prefix is kept by the mod's id, which the next load holds: the old instance's late call must not touch it
+        LateCalls.LateCall(old, () => Chat.Styles.Prefix(ChatText.Of("[Late] ")), Prefixes,
+            LateCallShapes.OnTick | LateCallShapes.DeadOnWorker);
+        Assert.Equal(("[Next] ", (string?)null), Prefixes());
+        // Today Kiln.Chat's caller helper (ModCalls.Caller) reads the raw field, so the mod's own thread sets Kiln's prefix.
+        // R2 converts that helper: this assertion then fails, and the call above takes every shape.
+        var failed = Assert.Throws<LateCallException>(() =>
+            LateCalls.LateCall(old, () => Chat.Styles.Prefix(ChatText.Of("[Late] ")), Prefixes, LateCallShapes.NullUnderFlow));
+        Assert.Contains("after ([Next] , [Late] )", failed.Message);
+    }
+}
