@@ -77,6 +77,7 @@
 #include "game_functions/content.g.h"
 #include "game_functions/core.g.h"
 #include "services/kiln_hooks.h"
+#include "services/kiln_types.h"  // whether it is up: an item icon needs it (register_icon)
 #include "services/kiln_ui.h"  // kiln.craftmenu (the crafting menu extension point, implemented here)
 
 namespace kc {
@@ -7495,6 +7496,57 @@ size_t nc_pack_journal_copies() {
     return g_journal.copies;
 }
 
+// ---- an item's own icon ("icon": "<file>.png"), registered with kiln.assets under the item's GUID ----
+// kiln.assets reads a texture's layout from kiln.types, and this service is loaded before that one: on a client an icon
+// that comes with a definition before then (the null item's, a boot generation's) waits for on_ready (nc_ready).
+bool g_icons_ready = false;           // store_mutex: nc_ready ran
+std::vector<DefPtr> g_icons_waiting;  // store_mutex
+
+void register_icon(const DefPtr& d) {
+    const KilnAssetsApi* a = assets_api();
+    if (!a || !a->icon_register_file) return;
+    const bool client = g_api->side() == KILN_SIDE_CLIENT;
+    const bool types = g_api->service(KilnStr{KILN_TYPES_SERVICE, std::strlen(KILN_TYPES_SERVICE)}, 1) != nullptr;
+    KilnOwner owner = 0;
+    uint8_t guid[16];
+    std::string name, file;
+    {
+        std::lock_guard lock(store_mutex());
+        if (d->orphan || d->icon_file.empty()) return;
+        if (client && !types && !g_icons_ready) {
+            if (std::find(g_icons_waiting.begin(), g_icons_waiting.end(), d) == g_icons_waiting.end()) g_icons_waiting.push_back(d);
+            return;
+        }
+        owner = d->owner;
+        std::memcpy(guid, d->guid, sizeof guid);
+        name = d->name, file = d->icon_file;
+    }
+    const KilnResult rc = a->icon_register_file(owner, guid, KilnStr{file.data(), file.size()});
+    if (rc == KILN_ERR_UNAVAILABLE && !client) return;  // a dedicated server draws no icons
+    std::string problem;
+    if (rc == KILN_OK) LOGI("new content: item %s: icon %s registered with kiln.assets", name.c_str(), file.c_str());
+    else {
+        problem = "icon " + file + (rc == KILN_ERR_UNAVAILABLE
+                                        ? ": kiln.assets cannot take icons (unavailable: its client parts are off on this build, or a "
+                                          "line of its own in kiln.log says why)"
+                                        : " refused by kiln.assets (" + std::to_string(rc) + ")");
+        LOGW("new content: item %s: %s; the base item's icon stays", name.c_str(), problem.c_str());
+    }
+    std::lock_guard lock(store_mutex());
+    if (d->icon_file == file) d->icon_problem = std::move(problem);
+}
+
+// on_ready: every service is up.
+void nc_ready() {
+    std::vector<DefPtr> waiting;
+    {
+        std::lock_guard lock(store_mutex());
+        g_icons_ready = true;
+        waiting.swap(g_icons_waiting);
+    }
+    for (const DefPtr& d : waiting) register_icon(d);
+}
+
 uint32_t nc_pack_rollback(KilnOwner owner) {
     std::vector<DefPtr> rebuilt;  // their definition changed back: its texts and icon again
     uint32_t n = 0;
@@ -7550,9 +7602,7 @@ uint32_t nc_pack_rollback(KilnOwner owner) {
     for (const DefPtr& d : rebuilt) {
         if (d->kind == KILN_CONTENT_ITEMS) {
             for (int i = 0; i < kTextSlots; ++i) set_texts(d->tags[i], d->texts[i]);
-            if (!d->icon_file.empty())  // its own icon file again, as nc_define registers it
-                if (const KilnAssetsApi* a = assets_api(); a && a->icon_register_file)
-                    a->icon_register_file(d->owner, d->guid, KilnStr{d->icon_file.data(), d->icon_file.size()});
+            if (!d->icon_file.empty()) register_icon(d);  // its own icon file again, as nc_define registers it
         } else if (!d->display.empty()) {
             set_text(d->tags[0], d->display);
         }
@@ -7808,17 +7858,7 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
     }
     for (int i = 0; i < (kind == KILN_CONTENT_ITEMS ? kTextSlots : 0); ++i)
         set_texts(d->tags[i], d->texts[i], t_boot_text_owner == owner ? owner : 0);
-    if (kind == KILN_CONTENT_ITEMS && !d->icon_file.empty())
-        if (const KilnAssetsApi* a = assets_api(); a && a->icon_register_file) {
-            const KilnResult irc = a->icon_register_file(owner, d->guid, KilnStr{d->icon_file.data(), d->icon_file.size()});
-            if (irc == KILN_OK) LOGI("new content: item %s: icon %s registered with kiln.assets", d->name.c_str(), d->icon_file.c_str());
-            else if (irc != KILN_ERR_UNAVAILABLE) {
-                LOGW("new content: item %s: icon %s refused by kiln.assets (%d); the base item's icon stays", d->name.c_str(),
-                     d->icon_file.c_str(), irc);
-                std::lock_guard lock(store_mutex());
-                d->icon_problem = "icon " + d->icon_file + " refused by kiln.assets (" + std::to_string(irc) + ")";
-            }
-        }
+    if (kind == KILN_CONTENT_ITEMS && !d->icon_file.empty()) register_icon(d);
     if (kind == KILN_CONTENT_RECIPES && !d->display.empty())
         set_text(d->tags[0], d->display, t_boot_text_owner == owner ? owner : 0);
     if (changed) {

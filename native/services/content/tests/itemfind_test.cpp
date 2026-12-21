@@ -220,7 +220,19 @@ std::vector<uint8_t> served;
 int32_t KILN_CALL icon_state(const uint8_t guid[16]) {
     return std::find(served.begin(), served.end(), guid[0]) != served.end() ? KILN_ICON_SERVED : KILN_ICON_PENDING;
 }
-KilnResult KILN_CALL icon_register_file(KilnOwner, const uint8_t[16], KilnStr) { return KILN_OK; }
+// kiln.assets reads a texture's layout from kiln.types, so it takes no icon before that service is up; on a dedicated
+// server, or where the build lacks its client parts (icons_off), never
+bool types_up = false, icons_off = false;
+int icon_asks = 0;                    // every icon_register_file call
+std::vector<std::string> icons;       // the ones it took: "<owner> <first GUID byte> <path>"
+KilnResult KILN_CALL icon_register_file(KilnOwner owner, const uint8_t guid[16], KilnStr path) {
+    ++icon_asks;
+    if (!client || !types_up || icons_off) return KILN_ERR_UNAVAILABLE;
+    const std::string file(path.ptr, path.len);
+    if (file.find("broken") != std::string::npos) return KILN_ERR_INVALID_ARGUMENT;
+    icons.push_back(std::to_string(owner) + " " + std::to_string(guid[0]) + " " + file);
+    return KILN_OK;
+}
 KilnAssetsApi assets = [] {
     KilnAssetsApi a{};
     a.header.size = sizeof a;
@@ -230,9 +242,12 @@ KilnAssetsApi assets = [] {
     return a;
 }();
 
+KilnServiceHeader types_table{sizeof(KilnServiceHeader), 1};  // only looked up
+
 const void* KILN_CALL service(KilnStr name, uint32_t version) {
     const std::string n(name.ptr, name.len);
     if (n == KILN_ASSETS_SERVICE) return assets_available ? &assets : nullptr;
+    if (n == KILN_TYPES_SERVICE) return types_up ? &types_table : nullptr;
     if (n == KILN_CLIENT_GAME_INPUT_SERVICE) return input_available && version <= KILN_CLIENT_GAME_INPUT_VERSION ? &game_input : nullptr;
     if (n == KILN_GATE_FUNCTIONS_SERVICE) return &gf_api;
     return nullptr;
@@ -645,6 +660,80 @@ void case_null_item_no_icon_file() {
     check(d && d->internal && d->icon_file.empty(), "a client whose kiln folder has no icon file: no icon (the sword's own shows)");
 }
 
+// An item with an icon of its own, defined by owner 7: its GUID starts with byte `first`.
+KilnResult define_icon_item(const char* guid, const char* name, const char* icon) {
+    std::string rep;
+    return kc::nc_define(7, KILN_CONTENT_ITEMS,
+                         std::string(R"({"guid":")") + guid + R"(","name":")" + name +
+                             R"(","base":"Weapon_T1_1H_SwordEpic_01","icon":")" + icon + R"("})",
+                         false, "test", &rep);
+}
+kc::DefPtr def_of(const char* guid) {
+    uint8_t g[16];
+    kc::guid_parse(guid, g);
+    return kc::find_def(KILN_CONTENT_ITEMS, g);
+}
+constexpr const char *kIconA = "0000000a-5a44-4c1b-9e0f-1c2d3e4f5a6b", *kIconB = "0000000b-5a44-4c1b-9e0f-1c2d3e4f5a6b";
+
+// This service loads before kiln.types: an icon defined until on_ready waits for it, without a word in kiln.log, and is
+// registered there (GitHub issue 365: "Missing mod item" showed the sword it is cloned from).
+void case_icons_wait_for_types() {
+    fake::client = fake::assets_available = true;
+    boot();
+    const std::string null_icon = "1 " + std::to_string(null_def()->guid[0]) + " " + fake::kiln_root + "\\assets\\missing-mod-item.png";
+    check(define_icon_item(kIconA, "Test_A", "C:/a1.png") == KILN_OK && define_icon_item(kIconB, "Test_B", "C:/broken.png") == KILN_OK,
+          "two items with icons, defined while the services load");
+    check(define_icon_item(kIconA, "Test_A", "C:/a2.png") == KILN_OK, "one of them again, with another icon");
+    check(fake::icons.empty() && fake::icon_asks == 0, "before kiln.types is up kiln.assets is not asked (it would warn)");
+    check(!fake::logged("icon"), "and kiln.log has no line about icons yet");
+    fake::types_up = true;
+    kc::nc_ready();
+    check(fake::icons == std::vector<std::string>{null_icon, "7 10 C:/a2.png"},
+          "on_ready registers them in the order they were defined, each once, with its last icon and its own owner");
+    check(fake::logged("item Kiln_Unknown_Item: icon ") && fake::logged("item Test_B: icon C:/broken.png refused by kiln.assets (") &&
+              def_of(kIconB)->icon_problem.find("refused by kiln.assets") != std::string::npos && def_of(kIconA)->icon_problem.empty(),
+          "one kiln.assets refuses then is said, in kiln.log and on the item");
+    check(define_icon_item(kIconB, "Test_B", "C:/b.png") == KILN_OK && fake::icons.size() == 3 && fake::icons.back() == "7 11 C:/b.png",
+          "from then on an icon is registered with its definition");
+    check(def_of(kIconB)->icon_problem.empty(), "and a good one ends the item's icon problem");
+    kc::nc_ready();
+    check(fake::icons.size() == 3, "nothing waits twice");
+}
+
+// kiln.types up already (a definition from a mod's on_ready): no waiting.
+void case_icons_types_up() {
+    fake::client = fake::assets_available = fake::types_up = true;
+    boot();
+    check(fake::icons.size() == 1 && fake::icon_asks == 1, "with kiln.types up the icon is registered with the definition");
+    kc::nc_ready();
+    check(fake::icon_asks == 1, "and not again in on_ready");
+}
+
+// Refused as unavailable for good: a client says so, a dedicated server has no icons to miss.
+void case_icons_unavailable() {
+    fake::client = fake::assets_available = fake::icons_off = true;
+    boot();
+    fake::types_up = true;
+    kc::nc_ready();
+    check(fake::icons.empty() && fake::logged("Kiln_Unknown_Item: icon ") && fake::logged("cannot take icons (unavailable"),
+          "a client whose kiln.assets takes no icons: kiln.log names the item and the reason");
+    check(null_def()->icon_problem.find("unavailable") != std::string::npos, "and the item has it as its icon problem");
+    fake::lines.clear();
+    check(define_icon_item(kIconA, "Test_A", "C:/a.png") == KILN_OK && fake::logged("Test_A: icon C:/a.png") &&
+              fake::logged("cannot take icons (unavailable"),
+          "a later definition says it at once");
+}
+void case_icons_server() {
+    fake::client = false;
+    fake::assets_available = true;
+    boot();
+    check(define_icon_item(kIconA, "Test_A", "C:/a.png") == KILN_OK, "a dedicated server defines an item with an icon");
+    fake::types_up = true;
+    kc::nc_ready();
+    check(define_icon_item(kIconB, "Test_B", "C:/b.png") == KILN_OK, "another one after on_ready");
+    check(!fake::logged("icon") && def_of(kIconA)->icon_problem.empty() && def_of(kIconB)->icon_problem.empty(),
+          "it draws none: no line, no icon problem");
+}
 
 // ============================================================================================= the answers' kinds ====
 // A keen::ItemInfo of kRec bytes: 0x00 id, 0x04 objectId (16), tags (16 each) at 0x20 name, 0x30 caption, 0x40 description, 0x50
@@ -1220,6 +1309,10 @@ int main(int argc, char** argv) {
         {"the null item on a client", &case_null_item_client},
         {"the null item without locale files", &case_null_item_no_files},
         {"the null item without its icon file", &case_null_item_no_icon_file},
+        {"icons wait for kiln.types", &case_icons_wait_for_types},
+        {"icons with kiln.types up", &case_icons_types_up},
+        {"icons unavailable on a client", &case_icons_unavailable},
+        {"icons on a dedicated server", &case_icons_server},
         {"copies on the real item's base", &case_copy_kinds},
         {"copies that cannot be made, and the cap", &case_copy_failures},
         {"the server's item index", &case_index_rows},
