@@ -1670,8 +1670,8 @@ public sealed class InstanceMatcherTests
             (257, 12556u, fullSword),           // link 0
             (266, 12557u, Ring),                // link 1 (twin ring #1)
             (267, 12558u, Ring),                // link 1 (twin ring #2)
-            (10, 12559u, consumable),           // backpack (cross-link look-alike #1)
-            (11, 12560u, fullSword),            // backpack (cross-link look-alike #2)
+            (10, 12553u, consumable),           // backpack (cross-link look-alike #1); made before the worn links here,
+            (11, 12554u, fullSword),            // backpack (cross-link look-alike #2)  which is not the loader's order
         ];
 
         Assert.True(LoadOrder.AsMadeByLinks(join, out var why, out var cross), why);
@@ -1718,13 +1718,16 @@ public sealed class InstanceMatcherTests
         var halfLantern = Rec.Of(Rec.Can, level: 7, durability: 0, durabilityMax: 0, fuel: 50, fuelMax: 100);
         var diffFuelMax = Rec.Of(Rec.Can, level: 7, durability: 0, durabilityMax: 0, fuel: 100, fuelMax: 200);
 
+        // In every list here the backpack was made before the worn links, which is not the loader's order: the ids cannot
+        // rule out that whole links traded places (InstanceTwinRelogTests and ...InTheLoadersLinkOrder... cover that order).
+
         // 1. Differing durability across links fails whole holder.
         List<(int Slot, uint Id, InstanceFields Fields)> diffDur =
         [
             (256, 500u, fullSword),
             (266, 501u, Ring),
             (267, 502u, Ring),
-            (10, 503u, wornSword),
+            (10, 499u, wornSword),
         ];
         Assert.False(LoadOrder.AsMadeByLinks(diffDur, out var why, out var cross));
         Assert.Contains("differing durability/fuel", why);
@@ -1736,7 +1739,7 @@ public sealed class InstanceMatcherTests
             (256, 500u, fullThousandSword),
             (266, 501u, Ring),
             (267, 502u, Ring),
-            (10, 503u, nearToleranceSword),
+            (10, 499u, nearToleranceSword),
         ];
         Assert.False(LoadOrder.AsMadeByLinks(nearTol, out why, out cross));
         Assert.Contains("differing durability/fuel", why);
@@ -1746,21 +1749,21 @@ public sealed class InstanceMatcherTests
         List<(int Slot, uint Id, InstanceFields Fields)> diffMax =
         [
             (256, 500u, fullSword),
-            (10, 501u, diffMaxSword),
+            (10, 499u, diffMaxSword),
         ];
         Assert.False(LoadOrder.AsMadeByLinks(diffMax, out _, out cross));
         Assert.Empty(cross);
 
         // 4. Differing Fuel and FuelMax fail whole holder.
-        Assert.False(LoadOrder.AsMadeByLinks([(256, 500u, fullLantern), (10, 501u, halfLantern)], out _, out _));
-        Assert.False(LoadOrder.AsMadeByLinks([(256, 500u, fullLantern), (10, 501u, diffFuelMax)], out _, out _));
+        Assert.False(LoadOrder.AsMadeByLinks([(256, 500u, fullLantern), (10, 499u, halfLantern)], out _, out _));
+        Assert.False(LoadOrder.AsMadeByLinks([(256, 500u, fullLantern), (10, 499u, diffFuelMax)], out _, out _));
 
         // 5. Third item in the same group with differing durability also fails whole holder (prevents 3-item rotation).
         List<(int Slot, uint Id, InstanceFields Fields)> thirdDiff =
         [
             (256, 500u, fullSword),
-            (10, 501u, fullSword),
-            (11, 502u, wornSword),
+            (10, 498u, fullSword),
+            (11, 499u, wornSword),
             (266, 503u, Ring),
             (267, 504u, Ring),
         ];
@@ -1792,8 +1795,9 @@ public sealed class InstanceMatcherTests
         Assert.True(LoadOrder.AsMadeByLinks(items, out why, out cross), why);             // the holder map unknown: same zones
         Assert.Contains(lowLamp.Stable, cross);
 
-        // A third lamp in a worn link: two links of the character's own zone with differing fuel still fail the holder.
-        List<(int Slot, uint Id, InstanceFields Fields)> inTwoCharacterLinks = [.. items, (257, 12554u, highLamp)];
+        // A third lamp in a worn link made after the backpack (not the loader's order): two links of the character's own
+        // zone with differing fuel still fail the holder.
+        List<(int Slot, uint Id, InstanceFields Fields)> inTwoCharacterLinks = [.. items, (257, 12558u, highLamp)];
         Assert.False(LoadOrder.AsMadeByLinks(inTwoCharacterLinks, out why, out cross, holders));
         Assert.Contains("differing durability/fuel", why);
         Assert.Empty(cross);
@@ -1842,7 +1846,7 @@ public sealed class InstanceMatcherTests
             (256, 500u, lit),       // worn link 0
             (266, 501u, Ring),      // worn link 1 (twin ring #1)
             (267, 502u, Ring),      // worn link 1 (twin ring #2)
-            (10, 503u, spare),      // the backpack
+            (10, 499u, spare),      // the backpack, made before the worn links (not the loader's order)
         ];
         var fullBoth = Entries((256, spare), (266, Ring), (267, Ring), (10, spare)); // both full: before the torch was lit
         var asNow = Entries((256, lit), (266, Ring), (267, Ring), (10, spare));
@@ -1925,7 +1929,7 @@ public sealed class InstanceMatcherTests
             var now = new Dictionary<int, InstanceFields>(loaded);
             for (var i = 0; i < slots.Length; i++) now[slots[i]] = loaded[order[i]];   // the unseen reordering (maybe none)
             uint id = 100;
-            var items = now.OrderBy(kv => kv.Key >= 256 ? 0 : 1).ThenBy(kv => kv.Key)       // worn links first, then the backpack
+            var items = now.OrderBy(kv => kv.Key >= 256 ? 1 : 0).ThenBy(kv => kv.Key)       // the backpack first: an unknown order
                 .Select(kv => (kv.Key, id++, kv.Value)).ToList();
             checkedJoins++;
             if (!LoadOrder.AsMadeByLinks(items, out _, out var cross, null, states.Values.Select(w => w.Entries))) continue;
@@ -1996,8 +2000,8 @@ public sealed class InstanceMatcherTests
             (256, 12555u, consumable),          // link 0
             (266, 12556u, Ring),                // link 1 (twin ring #1)
             (267, 12557u, Ring),                // link 1 (twin ring #2)
-            (10, 12558u, consumable),           // backpack
-            (11, 12559u, bow),                  // backpack
+            (10, 12553u, consumable),           // backpack, made before the worn links (not the loader's order)
+            (11, 12554u, bow),                  // backpack
             (1024, 12962u, lantern),            // storage 0 (restored >400 ids later)
             (1025, 12963u, bow),                // storage 0 (cross-link duplicate of backpack bow)
         ];
@@ -2033,14 +2037,14 @@ public sealed class InstanceMatcherTests
         // fingerprint spanning 10 slots across links: crossGroupLookAlikes must contain ALL 10 fingerprints,
         // while the diagnostic why string stays bounded with "+N more" summaries instead of dumping everything.
         var join = new List<(int Slot, uint Id, InstanceFields Fields)>();
-        uint id = 5000;
+        uint worn = 5030, id = 5000;  // the backpack's items were made first: not the loader's link order
         var expected = new List<StableFingerprint>();
         for (var k = 0; k < 10; k++)
         {
             var f = Rec.Of(new ItemId((uint)(700 + k)), level: 1, durability: 100, durabilityMax: 100);
             expected.Add(f.Stable);
             // Put one in worn links (256 + k: spans link 0 and link 1)
-            join.Add((256 + k, id++, f));
+            join.Add((256 + k, worn++, f));
         }
         // Add 10 backpack copies of fingerprint 0 (total 11 slots across links for fp0) plus 1 each for 1..9
         for (var s = 0; s < 10; s++)
@@ -2114,8 +2118,8 @@ public sealed class InstanceMatcherTests
             (257, 101u, bow),
             (266, 102u, Ring),
             (267, 103u, Ring),
-            (10, 104u, fullSword),
-            (11, 105u, wornBow),
+            (10, 98u, fullSword),
+            (11, 99u, wornBow),
         ];
         Assert.False(LoadOrder.AsMadeByLinks(mixed, out var mixedWhy, out var mixedCross));
         Assert.Contains("differing durability/fuel", mixedWhy);
@@ -2136,7 +2140,7 @@ public sealed class InstanceMatcherTests
         ];
         // Live = join1 (identical swords): attaches Ring A -> 266, Ring B -> 267!
         List<(int Slot, uint Id, InstanceFields Fields)> liveJoin1 =
-            [(256, 200u, fullSword), (266, 201u, Ring), (267, 202u, Ring), (10, 203u, fullSword)];
+            [(256, 200u, fullSword), (266, 201u, Ring), (267, 202u, Ring), (10, 199u, fullSword)];
         Assert.True(LoadOrder.AsMadeByLinks(liveJoin1, out _, out var crossJoin1));
         var rJoin1 = InstanceMatcher.Match(dir3Rings, dir3States, liveJoin1.Select(x => I(x.Slot, x.Fields)).ToArray(),
             null, asMade: true, world: false, crossGroupLookAlikes: crossJoin1);
@@ -2145,11 +2149,87 @@ public sealed class InstanceMatcherTests
 
         // Live = Save 2 (differing swords): AsMadeByLinks = false -> both rings set aside!
         List<(int Slot, uint Id, InstanceFields Fields)> liveSave2 =
-            [(256, 200u, wornSword), (266, 201u, Ring), (267, 202u, Ring), (10, 203u, fullSword)];
+            [(256, 200u, wornSword), (266, 201u, Ring), (267, 202u, Ring), (10, 199u, fullSword)];
         Assert.False(LoadOrder.AsMadeByLinks(liveSave2, out _, out var crossSave2));
         var rSave2 = InstanceMatcher.Match(dir3Rings, dir3States, liveSave2.Select(x => I(x.Slot, x.Fields)).ToArray(),
             null, asMade: false, world: false, crossGroupLookAlikes: crossSave2);
         Assert.Equal(MatchKind.SetAside, rSave2[0].Kind);
         Assert.Equal(MatchKind.SetAside, rSave2[1].Kind);
+    }
+
+    // ---- the character loader's link order (GitHub #394, 0.2.0-dev.33.25) ----
+
+    [Fact]
+    public void OnlyTheMadeOrderPassesBothLinkChecksHoweverTheItemsTradePlaces()
+    {
+        // Every way to put the ids of up to 7 items back into the slots of 2 to 4 links, sized every way. The per-link
+        // checks alone (distinct fingerprints) pass each order of whole runs of ids, so links can trade all their items, and
+        // with links of different sizes some items move and others stay. The loader's link order leaves only the made one.
+        int[] linksInLoaderOrder = [256, 264, 0, 304, 312];        // links 0 and 1, the backpack, links 6 and 7
+        var layouts = 0;
+        for (var mask = 1; mask < 1 << linksInLoaderOrder.Length; mask++)
+        {
+            var links = linksInLoaderOrder.Where((_, i) => (mask & 1 << i) != 0).ToArray();
+            if (links.Length is < 2 or > 4) continue;
+            for (var total = links.Length; total <= 7; total++)
+                foreach (var sizes in Compositions(total, links.Length))
+                {
+                    var slots = links.SelectMany((first, l) => Enumerable.Range(first, sizes[l])).ToArray();
+                    var made = Enumerable.Range(1, total).Select(i => (uint)i).ToArray();
+                    var passLinks = 0;
+                    var passOrder = new List<uint[]>();
+                    foreach (var ids in Permutations(made))
+                    {
+                        var items = slots.Select((s, i) => (s, ids[i], new StableFingerprint(new ItemId((uint)(100 + i)), 1, default, 0, 0, default, 0))).ToArray();
+                        if (!LoadOrder.AsMadeByLinks(items, out _)) continue;
+                        passLinks++;
+                        if (LoadOrder.InLoaderOrder(items.Select(x => (x.s, x.Item2)))) passOrder.Add(ids);
+                    }
+                    Assert.Equal(Enumerable.Range(1, links.Length).Aggregate(1, (a, b) => a * b), passLinks);
+                    Assert.Equal(made, Assert.Single(passOrder));
+                    layouts++;
+                }
+        }
+        Assert.True(layouts > 300, $"{layouts} layouts");
+
+        static IEnumerable<int[]> Compositions(int total, int parts) =>
+            parts == 1 ? [[total]] : Enumerable.Range(1, total - parts + 1)
+                .SelectMany(first => Compositions(total - first, parts - 1).Select(rest => rest.Prepend(first).ToArray()));
+
+        static IEnumerable<uint[]> Permutations(uint[] a) =>
+            a.Length == 1 ? [a] : a.SelectMany(first => Permutations(a.Where(x => x != first).ToArray()).Select(rest => rest.Prepend(first).ToArray()));
+    }
+
+    [Fact]
+    public void LinksTheLoaderOrderSaysNothingAboutNeverPassIt()
+    {
+        Assert.True(LoadOrder.InLoaderOrder([(256, 1u), (264, 2u), (0, 3u), (304, 4u), (384, 5u)]));
+        Assert.True(LoadOrder.InLoaderOrder([(0, 3u), (1024, 900u)]));            // player storage is checked apart
+        Assert.False(LoadOrder.InLoaderOrder([(0, 1u), (256, 2u)]));              // the backpack before a worn link
+        Assert.False(LoadOrder.InLoaderOrder([(0, 2u), (304, 1u)]));              // a later link before the backpack
+        Assert.False(LoadOrder.InLoaderOrder([(312, 1u), (304, 2u)]));
+        for (var link = 2; link <= 5; link++)
+            Assert.False(LoadOrder.InLoaderOrder([(0, 1u), (256 + link * 8, 2u)]), $"link {link}");
+    }
+
+    [Fact]
+    public void LookAlikesInTwoLinksMadeInTheLoadersOrderKeepRuleOneWhateverTheirWear()
+    {
+        var lit = Rec.Of(Rec.Can, level: 1, durability: 0, durabilityMax: 0, fuel: 60, fuelMax: 100);
+        var spare = lit with { Fuel = 100 };
+        List<(int Slot, uint Id, InstanceFields Fields)> join = [(256, 500u, lit), (266, 501u, Ring), (267, 502u, Ring), (10, 503u, spare)];
+        var swapped = new[] { new WitnessEntry(256, spare), new WitnessEntry(266, Ring), new WitnessEntry(267, Ring), new WitnessEntry(10, lit) };
+
+        Assert.True(LoadOrder.AsMadeByLinks(join, out var why, out var cross, null, [swapped]), why);
+        Assert.Empty(cross);
+        Assert.DoesNotContain("excluded", why);
+
+        // The two torches trading places shows: their links are no longer in the loader's order. They lose rule 1 as
+        // before, and the holder fails where a saved state has them the other way round.
+        List<(int Slot, uint Id, InstanceFields Fields)> traded = [(256, 503u, spare), (266, 501u, Ring), (267, 502u, Ring), (10, 500u, lit)];
+        Assert.True(LoadOrder.AsMadeByLinks(traded, out why, out cross, null, [swapped]), why);
+        Assert.Equal(lit.Stable, Assert.Single(cross));
+        var before = join.Select(i => new WitnessEntry(i.Slot, i.Fields)).ToArray();
+        Assert.False(LoadOrder.AsMadeByLinks(traded, out why, out _, null, [before]), why);
     }
 }

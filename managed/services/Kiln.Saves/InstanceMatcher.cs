@@ -216,6 +216,33 @@ internal static class LoadOrder
             ? string.Join(", ", groups.Select(GroupName))
             : $"{string.Join(", ", groups.Take(MaxGroupsInNote).Select(GroupName))}, ... (+{groups.Length - MaxGroupsInNote} more)";
 
+    /// <summary>Whether the character's items were made in the character loader's link order, as every real join log has
+    /// shown it (2026-11-12 to 12-21): links 0 and 1 (worn), then the backpack, then links 6 and up in rising order. Links 2
+    /// to 5 have never been seen with items, so their place is not known. Kiln player storage is left out
+    /// (<see cref="CheckLinkOrder"/> anchors it). Then the ids rise along that one order, and no items of the character
+    /// can have traded places since they were made, whole links included: any such trade breaks it.</summary>
+    internal static bool InLoaderOrder(IEnumerable<(int Slot, uint Id)> items)
+    {
+        uint last = 0;
+        foreach (var (slot, id) in items.Where(i => !IsStorageSlot(i.Slot))
+                     .OrderBy(i => i.Slot < UnsavedSlotBase ? 2 : LinkGroup(i.Slot)).ThenBy(i => i.Slot))
+        {
+            if (LinkGroup(slot) is >= 2 and <= 5 || id <= last) return false;
+            last = id;
+        }
+        return true;
+    }
+
+    /// <summary><see cref="InstanceMatcher.JoinOrderedBit"/> when a join state's list has look-alikes in two of the
+    /// character's links and its links were made in the loader's order (<see cref="InLoaderOrder"/>), so the look-alikes
+    /// cannot have traded places before the list was read; else 0.</summary>
+    internal static uint OrderedJoinBit(IReadOnlyList<InstanceItem> items) =>
+        items.Where(i => !IsStorageSlot(i.Place.FlatSlot)).GroupBy(i => i.Fields.Stable)
+            .Any(g => g.Select(i => LinkGroup(i.Place.FlatSlot)).Distinct().Skip(1).Any()) &&
+        InLoaderOrder(items.Select(i => (i.Place.FlatSlot, i.Ref.Entity.Id.Value)))
+            ? InstanceMatcher.JoinOrderedBit
+            : 0;
+
     /// <summary>The same question for a player's inventory just after its join, where the character loader's order is not
     /// the flat-slot order: a real join (dev26-playtest, 2026-11-12) made the item in flat slot 256 (worn) before the
     /// backpack's, and Kiln player storage restores each storage holder asynchronously after the character load. So the
@@ -262,9 +289,12 @@ internal static class LoadOrder
     }
 
     /// <summary>Checks player join load order per link group with per-<see cref="StableFingerprint"/> scoping for
-    /// cross-group look-alikes. When checks 1–3 pass, an unseen reordering that still passes them can only exchange
-    /// look-alikes between the links of one zone (<see cref="LinkZone"/>). Where, in every zone, a cross-group look-alike
-    /// fingerprint's live items all have exactly identical <c>(Durability, DurabilityMax, Fuel, FuelMax)</c> or sit in one
+    /// cross-group look-alikes. When checks 1–3 pass, an unseen reordering that still passes them can only move whole runs
+    /// of ids between the links of one zone (<see cref="LinkZone"/>). Where the character's links were also made in the
+    /// loader's order (<see cref="InLoaderOrder"/>), no reordering of the character's items passes, so look-alikes in two
+    /// of its links keep rule 1 like any others (0.2.0-dev.33.25). What follows is for the rest: a character whose links
+    /// are not in that order, and look-alikes that also sit in Kiln player storage. Where, in every zone, a cross-group
+    /// look-alike fingerprint's live items all have exactly identical <c>(Durability, DurabilityMax, Fuel, FuelMax)</c> or sit in one
     /// link, such a reordering cannot change <see cref="InstanceMatcher.SameAsWitness"/> for any witness and cannot affect
     /// unrelated fingerprints; returns <c>true</c> and reports the cross-group fingerprints in
     /// <paramref name="crossGroupLookAlikes"/> so <see cref="InstanceMatcher.Match"/> keeps rule 1 and
@@ -307,10 +337,13 @@ internal static class LoadOrder
         HashSet<StableFingerprint>? crossGroup = null;
         List<string>? crossNotes = null;
         List<IReadOnlyList<WitnessEntry>>? states = null;
+        var ordered = InLoaderOrder(items.Select(i => (i.Slot, i.Id)));
         foreach (var same in items.GroupBy(i => i.Fields.Stable))
         {
             var where = same.Select(i => LinkGroup(i.Slot)).Distinct().ToArray();
             if (where.Length < 2) continue;
+            var inStorage = where.Any(IsStorageGroup);
+            if (ordered && !inStorage) continue;  // the ids rule out every trade of places between them
             var firstFields = same.First().Fields;
             var wearDiffers = same.Any(i => !SameWear(i.Fields, firstFields));
             var notAliasing = false;
@@ -320,6 +353,7 @@ internal static class LoadOrder
                     var zoneGroups = zone.Select(i => LinkGroup(i.Slot)).Distinct().ToArray();
                     var zoneFirst = zone.First().Fields;
                     if (zoneGroups.Length < 2 || zone.All(i => SameWear(i.Fields, zoneFirst))) continue;
+                    if (zone.Key == CharacterZone && ordered) continue;
                     var aliasing = -1;
                     if (zone.Key == CharacterZone && saved is not null)
                     {
@@ -343,6 +377,7 @@ internal static class LoadOrder
             {
                 crossNotes ??= [];
                 crossNotes.Add($"{same.Key} in {FormatGroups(where)} (slots {FormatSlots(same.Select(x => x.Slot))}" +
+                               $"; {(inStorage ? "one of them is in Kiln player storage" : "the links were not made in the loader's known order, so whole links could have traded places")}" +
                                $"{(notAliasing ? "; durability/fuel differ between the character's links, in an arrangement no saved state has otherwise"
                                    : wearDiffers ? "; durability/fuel differ only where the ids rule out a swap" : "")})");
             }
@@ -365,7 +400,8 @@ internal static class LoadOrder
 
     /// <summary>The zone of a player's link group: the links an unseen reordering that passes checks 1-3
     /// (<see cref="CheckLinkOrder"/>) may exchange items between. The character's own links (the backpack, worn and nested
-    /// links) are one zone: their runs may come in any order. Kiln player storage is another, since every storage item's
+    /// links) are one zone: for those checks their runs may come in any order (<see cref="InLoaderOrder"/> pins it). Kiln
+    /// player storage is another, since every storage item's
     /// id must be above every character item's (3b), and the slots of each part are fixed, so the character's slots keep
     /// exactly the lowest ids. With the storage holders known, each holder's links are a zone of their own: their ids
     /// must lie after that holder and before the next one (3b), so no item passes from one holder's run to another's.</summary>
@@ -662,15 +698,21 @@ internal static class InstanceMatcher
 
     internal const uint JoinIdBase = 0x80000000u;
 
+    /// <summary>A join witness id with this bit: the character's links were made in the loader's order at that join
+    /// (<see cref="LoadOrder.InLoaderOrder"/>), so look-alikes in two of them are read as they were loaded
+    /// (0.2.0-dev.33.25; an earlier Kiln reads it as any join witness).</summary>
+    internal const uint JoinOrderedBit = 0x40000000u;
+
     /// <summary>Whether <paramref name="stable"/> appears in two or more distinct player link groups in
-    /// <paramref name="entries"/>.</summary>
-    internal static bool HasCrossGroup(IReadOnlyList<WitnessEntry> entries, StableFingerprint stable)
+    /// <paramref name="entries"/>; with <paramref name="linksOrdered"/>, the character's own links count as one.</summary>
+    internal static bool HasCrossGroup(IReadOnlyList<WitnessEntry> entries, StableFingerprint stable, bool linksOrdered = false)
     {
         var first = int.MinValue;
         foreach (var e in entries)
         {
             if (e.Fields.Stable != stable) continue;
             var g = LoadOrder.LinkGroup(e.Slot);
+            if (linksOrdered && !LoadOrder.IsStorageGroup(g)) g = -1;
             if (first == int.MinValue) first = g;
             else if (g != first) return true;
         }
@@ -680,9 +722,10 @@ internal static class InstanceMatcher
     /// <summary>Whether witness <paramref name="w"/> is settled for <paramref name="stable"/>: a join witness
     /// (<see cref="JoinIdBase"/>) may have recorded <c>Settled = true</c> while cross-group look-alikes with identical
     /// durability/fuel stood in two links, so it is settled for every single-group fingerprint and unsettled for any
-    /// fingerprint that appeared across multiple link groups in that join.</summary>
+    /// fingerprint that appeared across multiple link groups in that join. With <see cref="JoinOrderedBit"/> only Kiln
+    /// player storage against the rest counts.</summary>
     private static bool IsSettledFor(uint obsId, Witness w, StableFingerprint stable) =>
-        w.Settled && (obsId < JoinIdBase || !HasCrossGroup(w.Entries, stable));
+        w.Settled && (obsId < JoinIdBase || !HasCrossGroup(w.Entries, stable, (obsId & JoinOrderedBit) != 0));
 
     /// <summary>Whether <paramref name="candidate"/> may be strictly newer than <paramref name="baseline"/>.
     /// When both witnesses carry a monotonic per-holder <see cref="Witness.Order"/>, ordering is exact even across

@@ -228,6 +228,11 @@ internal sealed class HolderEntry
     public bool LegacyCrowded;
     public uint LastWitness;
 
+    /// <summary>A player: the step of the newest inventory reads, and the saves that read it then (session memory): a
+    /// shutdown save at the same step vouches for them.</summary>
+    public ulong ReadStep;
+    public readonly List<uint> ReadAtStep = [];
+
     /// <summary>A load (until <see cref="InstanceStore.OnLoaded"/>): a saved holder object of this key without a holder-level
     /// aside was read, so the holder-level flags come from such objects only (B1, 0.2.0-dev.33.16).</summary>
     public bool AbsorbedClean;
@@ -251,6 +256,15 @@ internal sealed class HolderEntry
     public readonly List<SavedRecord> Records = [];
 
     public bool IsBound => !Bound.IsNone;
+
+    /// <summary>A save read this player's whole inventory at <paramref name="step"/> into witness <paramref name="gen"/>.</summary>
+    public void NoteRead(uint gen, ulong step)
+    {
+        if (ReadStep != step) ReadAtStep.Clear();
+        ReadStep = step;
+        ReadAtStep.Add(gen);
+    }
+
     public string Describe => Name is null ? Key.Text : $"{Name} {Key.Text}";
 }
 
@@ -288,6 +302,10 @@ internal sealed partial class InstanceStore
 
     /// <summary>Witness ids of a player's join states have this bit set (save witnesses are generation numbers).</summary>
     internal const uint JoinIdBase = InstanceMatcher.JoinIdBase;
+
+    /// <summary>The join counter's part of a join witness id (the rest: <see cref="JoinIdBase"/>,
+    /// <see cref="InstanceMatcher.JoinOrderedBit"/>).</summary>
+    internal const uint JoinCountMask = ~(InstanceMatcher.JoinIdBase | InstanceMatcher.JoinOrderedBit);
 
     /// <summary>A player's states kept as possible character files: the join and the saves after it, the newest this many.
     /// A client brings back the file of the last save it received; the server times out a dead connection well within
@@ -1295,7 +1313,7 @@ internal sealed partial class InstanceStore
             var asMade = RunMatch(w, entry, items, storageHolders);
             // The join: the character file the client brought. A later file is this one or a later save's; earlier ones are
             // gone. Settled only when the items are as the loader made them (else the read may not be the file).
-            var id = JoinIdBase | (++entry.Joins & ~JoinIdBase);
+            var id = JoinIdBase | LoadOrder.OrderedJoinBit(items) | (++entry.Joins & JoinCountMask);
             entry.Witness[id] = new Witness(items.Select(i => new WitnessEntry(i.Place.FlatSlot, i.Fields)).ToList(), asMade, ++entry.WitnessOrder);
             entry.States.RemoveAll(st => st.Id == id || st.PreInit ||
                 ((st.Entity != entity || st.Visit != visit) &&
@@ -2073,7 +2091,7 @@ internal sealed partial class InstanceStore
         if (parsedWitnesses is not null)
             foreach (var (g, witness) in parsedWitnesses)
             {
-                if (g >= JoinIdBase) h.Joins = Math.Max(h.Joins, g & ~JoinIdBase);
+                if (g >= JoinIdBase) h.Joins = Math.Max(h.Joins, g & JoinCountMask);
                 h.WitnessOrder = Math.Max(h.WitnessOrder, witness.Order);
                 if (h.Witness.TryGetValue(g, out var existing))
                 {
@@ -2181,19 +2199,22 @@ internal sealed partial class InstanceStore
     /// <param name="json">The mods' serializer options.</param>
     /// <param name="settled">This staging is the snapshot staging, or a shutdown save's: no simulation step comes between
     /// this read and the game's snapshot, so the witness taken now can vouch for the holder (rule 1).</param>
-    public List<(string Scope, byte[] Data)> Stage(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled = false) =>
-        CaptureStage(gen, json, settled)();
+    /// <param name="shutdown">This staging is a shutdown save's (and not late): a player's inventory read at this same step
+    /// by an earlier save (a leave from a world that does not step any more) can vouch too, since nothing ran since.</param>
+    public List<(string Scope, byte[] Data)> Stage(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled = false,
+        bool shutdown = false) => CaptureStage(gen, json, settled, shutdown)();
 
     /// <summary>Reads game state and freezes mod values on the tick. The returned encoder owns its holder, record,
     /// witness and JSON-string copies: it may run later on the save writer, with no reference to mutable mod values.</summary>
-    internal Func<List<(string Scope, byte[] Data)>> CaptureStage(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled = false)
+    internal Func<List<(string Scope, byte[] Data)>> CaptureStage(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled = false,
+        bool shutdown = false)
     {
         // Item reads can synchronously announce moves back to this store. Share the same identity cache with them.
         _stagingHolders = new();
         BeginPass();
         try
         {
-            return StageSnapshot(gen, json, settled);
+            return StageSnapshot(gen, json, settled, shutdown);
         }
         finally
         {
@@ -2202,9 +2223,20 @@ internal sealed partial class InstanceStore
         }
     }
 
-    private Func<List<(string Scope, byte[] Data)>> StageSnapshot(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled)
+    private Func<List<(string Scope, byte[] Data)>> StageSnapshot(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled,
+        bool shutdown)
     {
         var w = _world;
+        // A world hosted offline does not step while its pause menu is up, and its leave and shutdown saves run like that,
+        // the player entity gone by the second (a player's log, 2026-12-04: both at step 149740). No simulation ran since
+        // the leave save read the inventory, so what it read is what it wrote: that list vouches (0.2.0-dev.33.25). With
+        // no shutdown save (a crash), or a step in between, it stays as it was read.
+        if (shutdown && w is not null)
+            foreach (var h in _holders)
+                if (h.ReadStep == w.Step)
+                    foreach (var read in h.ReadAtStep)
+                        if (h.Witness.TryGetValue(read, out var list) && !list.Settled)
+                            h.Witness[read] = list with { Settled = true };
         var reads = false;
         if (w is not null)
         {
@@ -2388,6 +2420,7 @@ internal sealed partial class InstanceStore
                             if (key.Kind == HolderKind.Player)
                             {
                                 entry.LastWitness = gen;
+                                entry.NoteRead(gen, w!.Step);
                                 AddState(entry, gen, holder, list, visit: visit);
                                 playersRead.Add((holderId, key.Character, visit));
                             }
@@ -2480,6 +2513,7 @@ internal sealed partial class InstanceStore
                     entry.Witness[gen] = new Witness(list.Select(i => new WitnessEntry(i.Place.FlatSlot, i.Fields)).ToList(), settled, ++entry.WitnessOrder);
                     witnessed.Add(entry);
                     entry.LastWitness = gen;
+                    entry.NoteRead(gen, w.Step);
                 }
                 AddState(entry, gen, entity, list, visit: visit, preInit: preInit);
             }

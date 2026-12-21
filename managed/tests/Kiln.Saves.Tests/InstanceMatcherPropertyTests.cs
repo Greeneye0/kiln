@@ -279,6 +279,15 @@ public sealed class InstanceMatcherPropertyTests(ITestOutputHelper output)
         [1024, 1025, 1026],      // Kiln player storage band 0 (group 96)
     ];
 
+    // The same with links the loader's order says nothing about (2 and 3): made in any order.
+    private static readonly int[][] UnknownOrderLinkSlots =
+    [
+        [0, 1, 2, 3],
+        [272, 273, 274],         // group 2
+        [280, 281, 282, 283],    // group 3
+        [1024, 1025, 1026],
+    ];
+
     [Theory]
     [InlineData(20261217, 4000)]
     [InlineData(1337, 4000)]
@@ -288,6 +297,7 @@ public sealed class InstanceMatcherPropertyTests(ITestOutputHelper output)
         var rng = new Random(seed);
         var counts = new Dictionary<MatchKind, int>();
         int crossGroupAllowed = 0, crossGroupRuleOneTwins = 0, diffDurFuelRejected = 0, storageJoins = 0, joinWitnessRuns = 0;
+        var orderedCrossLinkRuleOne = 0;
         var failures = new List<string>();
 
         for (var j = 0; j < joins; j++)
@@ -295,7 +305,8 @@ public sealed class InstanceMatcherPropertyTests(ITestOutputHelper output)
             var nextIdentity = 0;
             var hasStorage = rng.NextDouble() < 0.4;
             var groupCount = hasStorage ? 4 : 3;
-            var allSlots = PlayerLinkSlots.Take(groupCount).SelectMany(x => x).ToArray();
+            var unknownOrder = rng.NextDouble() < 0.4;
+            var allSlots = (unknownOrder ? UnknownOrderLinkSlots : PlayerLinkSlots).Take(groupCount).SelectMany(x => x).ToArray();
             // Mix exact identical durability/fuel (to exercise cross-group scoping) and differing durability/fuel (to
             // exercise witness-aliasing rejection).
             var sharedDur = rng.NextDouble() < 0.6;
@@ -322,6 +333,7 @@ public sealed class InstanceMatcherPropertyTests(ITestOutputHelper output)
             // pre-match swap of identical cross-group look-alikes before TryBindPlayer recorded join1!
             var useJoinWitness = rng.NextDouble() < 0.4;
             var save1 = useJoinWitness ? InstanceMatcher.JoinIdBase | 1u : 1u;
+            var swappedBeforeJoin1 = false;
             const uint save2 = 2u;
             var story = new List<string>();
             var save1Snapshot = state.ToDictionary(kv => kv.Key, kv => new Thing { Identity = kv.Value.Identity, Fields = kv.Value.Fields });
@@ -352,7 +364,7 @@ public sealed class InstanceMatcherPropertyTests(ITestOutputHelper output)
                         if (pair is { } identicalPair) identicalCrossPairs.Add(identicalPair);
                     }
                 }
-                if (diffCrossAtJoin1) save1Settled = false;
+                if (diffCrossAtJoin1 && unknownOrder) save1Settled = false;
                 else if (identicalCrossPairs.Count > 0 && rng.NextDouble() < 0.6)
                 {
                     // Swap identical cross-group look-alikes in live state BEFORE join1 is recorded, while
@@ -360,8 +372,13 @@ public sealed class InstanceMatcherPropertyTests(ITestOutputHelper output)
                     var (a, b) = identicalCrossPairs[rng.Next(identicalCrossPairs.Count)];
                     (state[a], state[b]) = (state[b], state[a]);
                     story.Add($"pre-join1: swap {a}<->{b}");
+                    swappedBeforeJoin1 = true;
                 }
             }
+            if (useJoinWitness && !unknownOrder && !swappedBeforeJoin1 &&
+                state.Where(kv => !LoadOrder.IsStorageSlot(kv.Key)).GroupBy(kv => kv.Value.Fields.Stable)
+                    .Any(g => g.Select(kv => LoadOrder.LinkGroup(kv.Key)).Distinct().Count() > 1))
+                save1 |= InstanceMatcher.JoinOrderedBit;
             var witnesses = new Dictionary<uint, Witness>
             {
                 [save1] = new(state.Select(kv => new WitnessEntry(kv.Key, kv.Value.Fields)).ToList(), save1Settled),
@@ -441,10 +458,12 @@ public sealed class InstanceMatcherPropertyTests(ITestOutputHelper output)
                 .ToDictionary(kv => kv.Key, kv => new Thing { Identity = kv.Value.Identity, Fields = kv.Value.Fields, AddedSinceSave = kv.Value.AddedSinceSave });
             story.Add(broughtSave1 ? "client: save1" : "client: latest");
 
-            // Loader creates vanilla link groups in a random link order (within each link: ascending slot order),
-            // then storage band 0 (if present) after its own storage holder entity (>100 ids later).
+            // Loader creates vanilla link groups in its order (the worn links, then the backpack), or for links nothing is
+            // known about in a random one (within each link: ascending slot order), then storage band 0 (if present) after its
+            // own storage holder entity (>100 ids later).
             uint counter = 10000;
-            var vanillaGroups = loaded.Keys.Where(s => !LoadOrder.IsStorageSlot(s)).Select(LoadOrder.LinkGroup).Distinct().OrderBy(_ => rng.Next()).ToArray();
+            var vanillaGroups = loaded.Keys.Where(s => !LoadOrder.IsStorageSlot(s)).Select(LoadOrder.LinkGroup).Distinct()
+                .OrderBy(g => unknownOrder ? rng.Next() : g < 0 ? 2 : g).ToArray();
             foreach (var g in vanillaGroups)
                 foreach (var (slot, t) in loaded.Where(kv => LoadOrder.LinkGroup(kv.Key) == g).OrderBy(kv => kv.Key))
                 {
@@ -553,6 +572,8 @@ public sealed class InstanceMatcherPropertyTests(ITestOutputHelper output)
                 var ruleOne = recAsMade && vouched.Kind == Vouch.Slot;
                 if (ruleOne && crossGroup.Count > 0 && matchItems.Count(i => i.Fields.Stable == rec.Stable) > 1)
                     crossGroupRuleOneTwins++;
+                if (ruleOne && matchItems.Where(i => i.Fields.Stable == rec.Stable).Select(i => LoadOrder.LinkGroup(i.Slot)).Distinct().Count() > 1)
+                    orderedCrossLinkRuleOne++;
 
                 if (isCross)
                 {
@@ -571,13 +592,14 @@ public sealed class InstanceMatcherPropertyTests(ITestOutputHelper output)
         }
 
         output.WriteLine($"multi-link seed {seed}: {joins} joins ({joinWitnessRuns} join1 witnesses), {storageJoins} with storage, {crossGroupAllowed} passed with cross-group look-alikes, " +
-                         $"{crossGroupRuleOneTwins} Rule-1 twin attachments alongside cross-group look-alikes, {diffDurFuelRejected} rejected for differing dur/fuel; " +
+                         $"{crossGroupRuleOneTwins} Rule-1 twin attachments alongside cross-group look-alikes, {orderedCrossLinkRuleOne} Rule-1 attachments of look-alikes in two links, {diffDurFuelRejected} rejected for differing dur/fuel; " +
                          string.Join(", ", counts.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key} {kv.Value}")));
         foreach (var f in failures) output.WriteLine(f);
         Assert.True(joinWitnessRuns > 0, "JoinIdBase witnesses were not exercised");
         Assert.True(crossGroupAllowed > 0, "cross-group scoped AsMadeByLinks was not exercised");
         Assert.True(crossGroupRuleOneTwins > 0, "Rule 1 twin attachments alongside cross-group look-alikes were not exercised");
         Assert.True(diffDurFuelRejected > 0, "differing durability/fuel rejection was not exercised");
+        Assert.True(orderedCrossLinkRuleOne > 0, "Rule 1 for look-alikes in two links made in the loader's order was not exercised");
         Assert.True(failures.Count == 0, string.Join("\n", failures));
     }
 }
