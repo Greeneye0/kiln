@@ -738,6 +738,7 @@
     "not_default": "Diferente do padrão",
     "confirm": "Confirmar",
     "keep_key": "Cancelar",
+    "cancel": "Cancelar a alteração",
     "shared_with": "Compartilhado com {owner}: {action}",
     "owner_action": "{owner}: {action}",
     "action_context": "{action} ({context})",

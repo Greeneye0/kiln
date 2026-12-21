@@ -729,6 +729,7 @@
     "not_default": "既定から変更",
     "confirm": "確定",
     "keep_key": "キャンセル",
+    "cancel": "変更をキャンセル",
     "shared_with": "{owner} と共有: {action}",
     "owner_action": "{owner}: {action}",
     "action_context": "{action}（{context}）",

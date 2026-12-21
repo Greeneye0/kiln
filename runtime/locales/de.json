@@ -740,6 +740,7 @@
     "not_default": "Nicht der Standard",
     "confirm": "Bestätigen",
     "keep_key": "Abbrechen",
+    "cancel": "Änderung abbrechen",
     "shared_with": "Geteilt mit {owner}: {action}",
     "owner_action": "{owner}: {action}",
     "action_context": "{action} ({context})",
