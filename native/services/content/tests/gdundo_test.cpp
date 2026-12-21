@@ -171,6 +171,8 @@ uint64_t next_code_seq() { return 1; }
 bool store_original(uintptr_t, uint8_t, uint8_t*) { return false; }
 bool store_below_registry(uintptr_t, uint8_t, uint8_t*) { return false; }  // attr-gear: no layers here (memory as it is)
 bool store_put(KilnOwner, uint64_t, uint32_t, uint32_t, int32_t, int32_t, uintptr_t, uint8_t, const uint8_t*, const std::string&) { return false; }
+bool store_put_eval_below(KilnOwner, uint64_t, uint32_t, uint32_t, int32_t, int32_t, uintptr_t, uint8_t, LayerEval, const std::string&) { return false; }
+void store_set_gate(uintptr_t) {}
 namespace gd {
 GRegistry g_none;
 GRegistry& greg(uint32_t) { return g_none; }

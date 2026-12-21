@@ -51,6 +51,17 @@ bool store_put(KilnOwner, uint64_t, uint32_t, uint32_t, int32_t, int32_t, uintpt
 }
 bool store_drop(KilnOwner, uintptr_t) { return false; }
 uint64_t next_code_seq() { static uint64_t seq = 0; return ++seq; }  // reorder's internal layer
+// a config add's layer on the list header, evaluated over what memory holds (no layer below here) and written at once, as store_put writes
+bool store_put_eval_below(KilnOwner, uint64_t, uint32_t, uint32_t, int32_t, int32_t, uintptr_t addr, uint8_t n, LayerEval eval, const std::string&) {
+    uint8_t below[16] = {}, out[16] = {};
+    std::memcpy(below, reinterpret_cast<const void*>(addr), n);
+    std::string why;
+    if (!eval(below, n, out, &why)) return true;  // the layer holds the value below
+    if (!originals.count(addr)) std::memcpy(originals[addr].data(), reinterpret_cast<const void*>(addr), n);
+    std::memcpy(reinterpret_cast<void*>(addr), out, n);
+    return true;
+}
+void store_set_gate(uintptr_t) {}
 bool encode(const Field& f, const KilnContentValue& v, uint8_t* bytes, std::string*) {  // whole numbers only (the costs' Sint32 configs)
     const int64_t i = v.i;
     std::memcpy(bytes, &i, f.bytes);

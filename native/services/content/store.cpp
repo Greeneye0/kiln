@@ -124,9 +124,9 @@ void pristine_erase(uintptr_t addr) {
 // another layer put on or taken off one of them flushes (evaluates) the entry's evaluated slots again.
 std::map<std::pair<uint32_t, uint32_t>, std::set<uintptr_t>> g_evals;
 void mark_entry_evals(uint32_t kind, uint32_t id, uintptr_t except);
-bool has_eval_layer(const Slot& s) {
+bool has_eval_layer(const Slot& s) {  // one that reads its entry's other fields: below_only layers read the value below alone
     for (const Layer& l : s.layers)
-        if (l.eval) return true;
+        if (l.eval && !l.below_only) return true;
     return false;
 }
 void sync_eval_slot(uintptr_t addr, const Slot& s) {
@@ -399,7 +399,8 @@ LayerModScope::~LayerModScope() { t_layer_mod = std::move(prev_); }
 
 namespace {
 bool put_layer(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_t field, int32_t sub, uintptr_t addr, uint8_t n,
-               const uint8_t* bytes, std::shared_ptr<const LayerEval> eval, std::string source, const std::string* mod = nullptr) {
+               const uint8_t* bytes, std::shared_ptr<const LayerEval> eval, std::string source, const std::string* mod = nullptr,
+               bool below_only = false) {
     if (n == 0 || n > kSlotBytes) return false;
     std::lock_guard lock(g_mu);
     auto [it, fresh] = g_slots.try_emplace(addr);
@@ -432,6 +433,7 @@ bool put_layer(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_
     l->source = std::move(source);
     l->mod = mod ? *mod : t_layer_mod;
     l->eval = std::move(eval);
+    l->below_only = is_eval && below_only;
     if (bytes) std::memcpy(l->bytes, bytes, n);
     std::sort(s.layers.begin(), s.layers.end(), [](const Layer& a, const Layer& b) { return a.seq < b.seq; });
     owner_slots_add(owner, addr);
@@ -439,10 +441,10 @@ bool put_layer(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_
     else s.old_changed = true, ++g_below_gen;
     g_eval_epoch.fetch_add(1, std::memory_order_release);
     mark(addr, s, t_leaf_puts > 0 && !is_eval);
-    if (is_eval) g_evals[{s.kind, s.id}].insert(addr);
+    if (is_eval && !below_only) g_evals[{s.kind, s.id}].insert(addr);
     else {
         sync_eval_slot(addr, s);
-        mark_entry_evals(s.kind, s.id, addr);
+        if (!is_eval) mark_entry_evals(s.kind, s.id, addr);
     }
     return true;
 }
@@ -467,6 +469,12 @@ bool store_put_eval(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, i
                     uint8_t n, LayerEval eval, const std::string& source) {
     if (!eval) return false;
     return put_layer(owner, seq, kind, id, field, sub, addr, n, nullptr, std::make_shared<const LayerEval>(std::move(eval)), source);
+}
+
+bool store_put_eval_below(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_t field, int32_t sub, uintptr_t addr,
+                          uint8_t n, LayerEval eval, const std::string& source) {
+    return put_layer(owner, seq, kind, id, field, sub, addr, n, nullptr, std::make_shared<const LayerEval>(std::move(eval)), source,
+                     nullptr, true);
 }
 
 bool store_put_prepared(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_t field, int32_t sub, uintptr_t addr,
@@ -586,6 +594,7 @@ size_t store_put_prepared_many(KilnOwner owner, std::vector<PreparedLayer>& laye
         l->mod = p.mod;
         if (released && l->eval) released->push_back(std::move(l->eval));  // its last holder may be here: freed by the caller
         l->eval = std::move(p.eval);
+        l->below_only = false;
         if (s.layers.size() > 1) std::sort(s.layers.begin(), s.layers.end(), [](const Layer& a, const Layer& b) { return a.seq < b.seq; });
         if (!owner_set) owner_set = &g_owner_slots[owner];
         owner_set->insert(p.addr);
@@ -1373,6 +1382,15 @@ static std::string layer_mod(const Layer& l) {
 // Two layers of one slot that disagree. A clone's definition and its own mod's later layers on it are not a conflict: they
 // are one author's, the definition being the clone's starting value (a block writes none until a game VFX's name is known,
 // then a rule writes that VFX). Between other layers, a mod's own pack and code included, a disagreement is reported.
+namespace {
+// Every layer above layers[i], up to top, evaluated (it computes from the value below): what layers[i] gives is what they build on.
+bool kept_by_evals(const Slot& s, size_t i, size_t top) {
+    for (size_t k = i + 1; k < top; ++k)
+        if (!excluded(s, s.layers[k]) && !s.layers[k].eval) return false;
+    return true;
+}
+}  // namespace
+
 std::vector<Conflict> store_conflicts() {
     PhaseTimer pt(PH_CONFLICTS);
     std::lock_guard lock(g_mu);
@@ -1397,6 +1415,9 @@ std::vector<Conflict> store_conflicts() {
             if (is_standin_seq(l.seq)) continue;
             if (l.owner == win.owner || std::memcmp(l.bytes, win.bytes, s.n) == 0) continue;
             if ((!l.mod.empty() || !win.mod.empty()) && !win_mod.empty() && layer_mod(l) == win_mod) continue;
+            // a configs list with only evaluated layers above it (config adds: each adds its configs after the list below,
+            // gamedata_packs.cpp and the registry's): its configs are in the list the game reads, none set aside
+            if (s.sub == kGdSubAdd && kept_by_evals(s, i, top)) continue;
             if (what.empty()) what = slot_what(s, &field, &f);
             out.push_back(Conflict{what, win.source, l.source, layer_value(s, f, win.bytes), layer_value(s, f, l.bytes)});
         }

@@ -241,6 +241,7 @@ struct Layer {
     std::string source;
     std::string mod;  // the mod a shared owner put it for (a gamedata definition's layer); empty: the owner's label says ("mod <id>", "pack <id>")
     std::shared_ptr<const LayerEval> eval;  // an evaluated layer (store_put_eval): bytes hold its last value
+    bool below_only = false;  // store_put_eval_below: its value is computed from the value below alone
 };
 struct Slot {
     uint32_t kind = 0, id = 0;
@@ -331,6 +332,11 @@ bool store_put(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_
 // The same with an evaluated layer: its value is eval(value below) at every flush of the slot.
 bool store_put_eval(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_t field, int32_t sub, uintptr_t addr,
                     uint8_t n, LayerEval eval, const std::string& source);
+// The same for a value computed from the value below alone (a configs list that one owner's config adds append to,
+// gamedata_packs.cpp): a put or a drop of another field of its entry does not evaluate it again (a put or a drop on its own slot
+// does), so a leaf value put on its entry moves no path (store_layout_pending, EMBER #3).
+bool store_put_eval_below(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_t field, int32_t sub, uintptr_t addr,
+                          uint8_t n, LayerEval eval, const std::string& source);
 // A layer evaluated ahead (dev.32: a registry turn prepared off the world thread): as store_put_eval, with its evaluation shared
 // and its strings moved in, and `mod` as the layer's mod (no LayerModScope).
 bool store_put_prepared(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_t field, int32_t sub, uintptr_t addr,

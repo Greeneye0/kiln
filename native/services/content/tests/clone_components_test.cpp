@@ -445,6 +445,16 @@ bool store_put(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_
     else slot.layers.push_back(l);
     return true;
 }
+// a config add's list layer: evaluated once over what memory holds, a plain layer of this fake
+bool store_put_eval_below(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_t field, int32_t sub, uintptr_t addr,
+                          uint8_t n, LayerEval eval, const std::string& source) {
+    uint8_t below[16] = {}, out[16] = {};
+    std::memcpy(below, reinterpret_cast<const void*>(addr), n);
+    std::string why;
+    if (!eval(below, n, out, &why)) std::memcpy(out, below, n);
+    return store_put(owner, seq, kind, id, field, sub, addr, n, out, source);
+}
+void store_set_gate(uintptr_t) {}
 bool store_drop(KilnOwner owner, uintptr_t addr) {
     auto it = fake::slots.find(addr);
     if (it == fake::slots.end()) return false;
