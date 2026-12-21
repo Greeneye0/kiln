@@ -1278,6 +1278,37 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         }
     }
 
+    // A press reaches its capture on the window thread; the player may choose the same cell again on the render thread in
+    // between (StartCapture: a new capture). The old capture's press asks nothing then: its question would come up once the new
+    // capture is cancelled, for a key the player is no longer choosing.
+    [Fact]
+    public void A_press_for_a_capture_replaced_meanwhile_asks_nothing() => Asking("Ask Late", (page, b) =>
+    {
+        var first = page.Capture;
+        var firstBox = (UiEngine.CaptureBox)typeof(UiEngine)
+            .GetField("_box", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);  // the cell chosen again
+        DrawPage(page, 0);
+        first.Arm(b.Id, KeyDevice.Keyboard);  // the old capture still had the press it was taking when the new one came
+        Assert.Equal(UiEngine.CaptureResult.Done, firstBox.Take(0x4B, 0, KeyMods.None, true, -1, false));  // K
+        Assert.Null(page.AskedForTests);
+        Assert.True(page.Capture.Armed);
+        Assert.True(page.Back(new ShellPageContext(new ShellNav())));  // the new capture cancelled
+        Assert.DoesNotContain(ConfirmButton, DrawnButtons(page));
+        page.Answer(true);
+        Assert.Equal("F9", b.Key.ToString());
+
+        // a question there while a capture listens is not kept for after it
+        page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);
+        DrawPage(page, 0);
+        page.AskForTests(page.Action(b.Id)!, KeyDevice.Keyboard, KeyChord.Parse("K"));
+        DrawPage(page, 0);
+        Assert.Null(page.AskedForTests);
+        Assert.True(page.Back(new ShellPageContext(new ShellNav())));
+        Assert.DoesNotContain(ConfirmButton, DrawnButtons(page));
+        Assert.Equal("F9", b.Key.ToString());
+    });
+
     [Fact]
     public void The_filters_stand_beside_the_title_and_on_a_line_of_their_own_where_they_do_not_fit()
     {

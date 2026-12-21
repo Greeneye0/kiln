@@ -50,7 +50,9 @@ internal sealed class PageKeys : IKilnPage
     internal static float RowHeightUnits(bool shared, float grow = 1) => (shared ? SharedRowUnits : RowUnits) * grow;
 
     private readonly SystemDraw _d = new();
-    internal KeyCapture Capture { get; private set; } = new();
+    // the render thread replaces it (StartCapture); the window thread reads it to tell whether its press is for the current one
+    internal KeyCapture Capture { get => _capture; private set => _capture = value; }
+    private volatile KeyCapture _capture = new();
     private IReadOnlyList<KeyGroup> _groups = [];
     private IReadOnlyList<KeyGroup> _shown = [];  // the groups the search and the filters leave (all of them without either)
     private bool _conflictsOnly, _changedOnly;    // the filters (for the session)
@@ -296,7 +298,7 @@ internal sealed class PageKeys : IKilnPage
     internal void AskForTests(KeyAction a, KeyDevice device, KeyChord chord)
     {
         (_selected, _column, _index) = (a.Id, device, 0);
-        Ask(a, device, 0, chord);
+        _asked = ChangeOf(a, device, 0, chord);
     }
 
     /// <summary>Tests: the captured key the page asks about.</summary>
@@ -462,8 +464,10 @@ internal sealed class PageKeys : IKilnPage
         if (!a.Accepts(device) || (uint)index >= a.Count(device)) return;
         // Each window callback keeps the action and capture it was armed with. A late press can't take a newer row's key.
         Capture.Cancel();
-        _asked = null;
         var capture = Capture = new KeyCapture();
+        // a question goes with a new capture; dropped after the capture is replaced, so that a press the old capture took on the
+        // window thread just now either sees the new one and drops its own question (Ask), or has asked already and is dropped here
+        _asked = null;
         capture.Arm(a.Id, device, single: a.Emf is not null, modifierOnly: a.ClickModifier, index: index);
         _selected = a.Id;
         _column = device;
@@ -489,27 +493,41 @@ internal sealed class PageKeys : IKilnPage
     private bool _focusAsked;             // the next draw of its buttons gives the safe one the focus
     private bool _showAsked;              // and the one after it shows that focus: ImGui gives Enter only to one it shows
 
-    // The captured key becomes a question; the same key again changes nothing, so nothing is asked.
-    private void Ask(KeyAction action, KeyChord chord, KeyCapture capture) => Ask(action, capture.Device, capture.Index, chord);
-
-    private void Ask(KeyAction action, KeyDevice device, int index, KeyChord chord)
+    // The key captured for that slot as a question; null for the same key again, which changes nothing, so nothing is asked.
+    private static KeyChange? ChangeOf(KeyAction action, KeyDevice device, int index, KeyChord chord)
     {
         var old = action.On(device, index);
-        _asked = chord == old ? null : new KeyChange(action, device, index, old, chord);
+        return chord == old ? null : new KeyChange(action, device, index, old, chord);
+    }
+
+    // The captured key becomes a question (the window thread's press, or the render thread's look at a shoulder button let go).
+    // A press for a capture the page has replaced meanwhile (StartCapture: the player chose the cell again) asks nothing: its
+    // question would stand for a key nobody is choosing any more, and could come up after the new capture was cancelled.
+    // The exchange is a full fence: either the new capture is seen here, or StartCapture's drop of the question comes after.
+    private void Ask(KeyAction action, KeyChord chord, KeyCapture capture)
+    {
+        if (ChangeOf(action, capture.Device, capture.Index, chord) is not { } q) return;
+        Interlocked.Exchange(ref _asked, q);
+        if (!ReferenceEquals(Capture, capture)) Interlocked.CompareExchange(ref _asked, null, q);
     }
 
     /// <summary>The player's answer to the captured key: <paramref name="change"/> takes it, else the old one stays.</summary>
-    internal void Answer(bool change)
+    internal void Answer(bool change) => Answer(change, null);
+
+    // shown: the question a side panel's button answers (only that one: the panel drew it), null for whichever is asked (Back)
+    private void Answer(bool change, KeyChange? shown)
     {
-        if (_asked is not { } q) return;
-        _asked = null;
+        var q = shown is null ? Interlocked.Exchange(ref _asked, null)
+            : ReferenceEquals(Interlocked.CompareExchange(ref _asked, null, shown), shown) ? shown : null;
+        if (q is null) return;
         _restoreCell = true;
         if (change) Apply(q);
         else UiGameLook.PlaySound(UiSound.Cancel);
     }
 
     // Each frame: a question that no longer fits what is on the page goes with its key unchanged (another action or cell was
-    // chosen, its binding went or got another key, a filter or a search took its row); a new one takes the focus.
+    // chosen, a capture listens again, its binding went or got another key, a filter or a search took its row); a new one takes
+    // the focus.
     private void TickAsked()
     {
         if (_asked is not { } q)
@@ -518,10 +536,11 @@ internal sealed class PageKeys : IKilnPage
             _focusAsked = _showAsked = false;
             return;
         }
-        if (_selected != q.Action.Id || _column != q.Device || _index != q.Index || !Shows(_shown, q.Action.Id) ||
+        if (Capture.Armed || _selected != q.Action.Id || _column != q.Device || _index != q.Index || !Shows(_shown, q.Action.Id) ||
             !Available(q.Action) || Find(q.Action.Id)?.On(q.Device, q.Index) != q.Old)
         {
-            _asked = _askedSeen = null;
+            Interlocked.CompareExchange(ref _asked, null, q);
+            _askedSeen = null;
             _focusAsked = _showAsked = false;
             return;
         }
@@ -1314,6 +1333,8 @@ internal sealed class PageKeys : IKilnPage
         var width = x1 - x0;
         var a = Find(_selected);
         var listening = Capture.Armed ? Find(Capture.Id) : null;
+        // the question is read once for the frame (the window thread may ask another meanwhile): what the panel says, its
+        // buttons and what they answer are about the same one
         var asked = listening is null ? _asked : null;
         if (asked is not null && a is null) asked = null;
         string heading, text;
@@ -1338,7 +1359,7 @@ internal sealed class PageKeys : IKilnPage
         // what the inspector says stays over its foot's buttons (a large Kiln size or text scale, a long translation): each
         // paragraph takes the lines that fit above them (cut with "…") and the room the raw ID's line needs when it is asked
         // for, the clashes only the room left
-        var buttons = InfoButtons(a, listening);
+        var buttons = InfoButtons(a, listening, asked);
         var bottomRoom = d.FootBottom(r) - buttons.Count * d.U(49 + 15);
         if (asked is not null) bottomRoom -= QuestionHeight(d, Question(asked), width) + d.U(12);  // it stands over its answers
         var y = asked is null ? d.InfoTop(r, InfoIcon, KilnText.T("keyspage.info.caption"), heading) : AskedTop(d, r, heading, bottomRoom);
@@ -1393,7 +1414,7 @@ internal sealed class PageKeys : IKilnPage
         // the clashes: of the action shown, or all of them (their caption only where a line of them fits under it)
         if (y + d.U(16 + 10 + 42) + d.Line(GameTextStyle.UiCaption, 16) > bottomRoom)
         {
-            DrawButtons(d, r, x0, a, listening, buttons);
+            DrawButtons(d, r, x0, a, listening, asked, buttons);
             return;
         }
         y = d.Divider(x0, x1, y, KilnText.T("keyspage.info.conflict"));
@@ -1412,7 +1433,7 @@ internal sealed class PageKeys : IKilnPage
             if (y + rowHeight > bottomRoom) break;
             y = ClashLine(d, x0, x1, y, x, k, rowHeight, stack);
         }
-        DrawButtons(d, r, x0, a, listening, buttons);
+        DrawButtons(d, r, x0, a, listening, asked, buttons);
     }
 
     // One action of a clash, with its key on the clashing column (key).
@@ -1472,9 +1493,9 @@ internal sealed class PageKeys : IKilnPage
     private List<(KeyAction Action, KeyChord Key)> _used = [];
 
     // The side panel's buttons for the action shown (top to bottom; KeysModel.InfoButtons).
-    private IReadOnlyList<KeysButton> InfoButtons(KeyAction? a, KeyAction? listening) =>
+    private IReadOnlyList<KeysButton> InfoButtons(KeyAction? a, KeyAction? listening, KeyChange? asked) =>
         KeysModel.InfoButtons(a, _column, listening, _confirmGroup is not null, a is not null && GroupOf(a.Id) is { CanReset: true }, _index,
-            asked: _asked is not null);
+            asked: asked is not null);
 
     // "Change F9 to K?", the keys as their cells show them
     private static string Question(KeyChange q)
@@ -1508,7 +1529,8 @@ internal sealed class PageKeys : IKilnPage
     private static float QuestionHeight(SystemDraw d, string text, float width) =>
         d.Wrap(text, GameTextStyle.UiBody, 22, width).Length * d.Measure("A", GameTextStyle.UiBody, 22).H * 1.3f;
 
-    private void DrawButtons(SystemDraw d, PageRect r, float x0, KeyAction? a, KeyAction? listening, IReadOnlyList<KeysButton> buttons)
+    private void DrawButtons(SystemDraw d, PageRect r, float x0, KeyAction? a, KeyAction? listening, KeyChange? asked,
+        IReadOnlyList<KeysButton> buttons)
     {
         var ui = d.Ui;
         var step = d.U(49 + 15);
@@ -1519,7 +1541,7 @@ internal sealed class PageKeys : IKilnPage
             var wide = r.Right - d.U(35) - x0;
             d.Paragraph(x0, d.FootBottom(r) - 2 * step - QuestionHeight(d, question, wide), wide, question, GameTextStyle.UiBody, 22, UiToken.Ink);
         }
-        if (listening is null && _asked is { } change)
+        if (asked is { } change)
         {
             Over(Question(change));
             if (_showAsked) ui.ShowFocus();
@@ -1536,7 +1558,7 @@ internal sealed class PageKeys : IKilnPage
         _toButtons = false;
         foreach (var b in buttons)
         {
-            if (Button(b, a, listening, focusKeep) is not { } button) continue;
+            if (Button(b, a, listening, asked, focusKeep) is not { } button) continue;
             var (label, kind, act, focus) = button;
             d.At(x0, y);
             // the next control: the safe answer, or the first button when a controller's Right came from a row
@@ -1567,8 +1589,10 @@ internal sealed class PageKeys : IKilnPage
         _restoreCell = false;
     }
 
-    // One side-panel button: its label (with its ImGui id), look, deed and whether it takes the focus.
-    private (string Label, UiButtonKind Kind, Action Do, bool Focus)? Button(KeysButton b, KeyAction? a, KeyAction? listening, bool focusKeep)
+    // One side-panel button: its label (with its ImGui id), look, deed and whether it takes the focus. Keep and Confirm answer
+    // the question the panel shows (asked), not one asked since.
+    private (string Label, UiButtonKind Kind, Action Do, bool Focus)? Button(KeysButton b, KeyAction? a, KeyAction? listening,
+        KeyChange? asked, bool focusKeep)
     {
         switch (b)
         {
@@ -1591,9 +1615,9 @@ internal sealed class PageKeys : IKilnPage
                 return (label + "##kiln.keys.unbind", UiButtonKind.Secondary, () => Unbind(one, column, listening is null ? _index : Capture.Index), false);
             }
             case KeysButton.KeepKey:
-                return (KilnText.T("keyspage.keep_key") + "##kiln.keys.keepkey", UiButtonKind.Secondary, () => Answer(false), focusKeep);
+                return (KilnText.T("keyspage.keep_key") + "##kiln.keys.keepkey", UiButtonKind.Secondary, () => Answer(false, asked), focusKeep);
             case KeysButton.ConfirmKey:
-                return (KilnText.T("keyspage.confirm") + "##kiln.keys.confirm", UiButtonKind.Primary, () => Answer(true), false);
+                return (KilnText.T("keyspage.confirm") + "##kiln.keys.confirm", UiButtonKind.Primary, () => Answer(true, asked), false);
             case KeysButton.Keep:
                 return (KilnText.T("keyspage.keep") + "##kiln.keys.keep", UiButtonKind.Secondary, () =>
                 {
