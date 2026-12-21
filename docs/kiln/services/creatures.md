@@ -248,7 +248,9 @@ changes is not in v1 (a decision would have to be taken on the worker thread fro
 ### Commands (`CreatureRef.Command`)
 
 Sent as the game's own events by Kiln's SYSTEM program `kiln_creatures` with the game's emitter (the same path
-kiln.gameplay's inject uses); their readers get them in the next sim step.
+kiln.gameplay's inject uses); their readers get them in the next sim step. A command still queued when the server world
+stops (sent in the world's last tick) is dropped, not sent in the next world you host (since 0.2.0-dev.33.24; the NPC
+commands too).
 
 | Command | Game event → reader | Lab (player-free, forced readiness) |
 |---|---|---|
