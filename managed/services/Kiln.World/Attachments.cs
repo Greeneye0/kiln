@@ -222,8 +222,9 @@ public static unsafe class Attachments
     [AnyThread]
     public static bool RootAvailable => Capabilities.Is("attachments.root");
 
-    /// <summary>Captures this entity's world and generation. Returns null when the entity cannot be captured. A late call (code of a mod that already unloaded: its own thread, a timer or an await that
-    /// resumed after it) captures nothing and returns null.</summary>
+    /// <summary>Captures this entity's world and generation. Returns null when the entity cannot be captured. A late call
+    /// (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it; a boot-time author's
+    /// code after its OnBoot) captures nothing and returns null.</summary>
     [ServerOnly]
     [TickThreadOnly]
     public static AttachmentEntity? Capture(EntityRef entity)
@@ -236,8 +237,9 @@ public static unsafe class Attachments
     }
 
     /// <summary>Proposes a relation or replaces this mod's current relation for the child. Root requires explicit
-    /// acceptance of scale inheritance. A player child also requires Kiln's rider safety and recovery. A late call (code of a mod that already unloaded: its own thread, a timer or an await that
-    /// resumed after it) attaches nothing and is refused with <see cref="AttachmentReason.OwnerUnloaded"/>.</summary>
+    /// acceptance of scale inheritance. A player child also requires Kiln's rider safety and recovery. A late call (code of
+    /// a mod that already unloaded: its own thread, a timer or an await that resumed after it; a boot-time author's code
+    /// after its OnBoot) attaches nothing and is refused with <see cref="AttachmentReason.OwnerUnloaded"/>.</summary>
     [ServerOnly]
     [TickThreadOnly]
     public static AttachmentStart Attach(AttachmentRelation relation)
@@ -254,14 +256,15 @@ public static unsafe class Attachments
     }
 
     /// <summary>Watches attachment changes until disposed or this mod unloads. Return false to veto BeforeEnd or
-    /// BeforeAttach. Later notices report completed changes and ignore the callback's return value. A late call (code of a mod that already unloaded: its own thread, a timer or an await that
-    /// resumed after it) watches nothing and throws <see cref="InvalidOperationException"/> (the mod has unloaded).</summary>
+    /// BeforeAttach. Later notices report completed changes and ignore the callback's return value. A late call (code of a
+    /// mod that already unloaded: its own thread, a timer or an await that resumed after it; a boot-time author's code after
+    /// its OnBoot) watches nothing: the watch it answers never calls, and disposing it does nothing (since 1.0).</summary>
     [ServerOnly]
     [TickThreadOnly]
     public static IDisposable Watch(Func<AttachmentNotice, bool> callback)
     {
         ArgumentNullException.ThrowIfNull(callback);
-        var owner = LiveCaller("Attachments.Watch", nameof(Watch)) ?? throw Unloaded("Attachments.Watch");
+        if (LiveCaller("Attachments.Watch", nameof(Watch)) is not { } owner) return NoWatch.Instance;
         var table = AttachmentNative.T;
         if (table == null) throw new KilnUnavailableException(AttachmentNative.Service, "the native attachment service is absent");
         var token = Interlocked.Increment(ref _nextWatch);
@@ -270,8 +273,7 @@ public static unsafe class Attachments
             throw new KilnUnavailableException(AttachmentNative.Service, "the native attachment service refused the watch");
         var watch = new WatchBinding(owner, callback, token, handle);
         Watches[token] = watch;
-        if (!watch.Track()) throw Unloaded("Attachments.Watch");  // went gone after the late check: taken back at once
-        return watch;
+        return watch.Track() ? watch : NoWatch.Instance;  // went gone after the late check: taken back at once
     }
 
     internal static AttachmentSnapshot HandleOperation(AttachmentHandle handle, AttachmentOffset? offset, bool end)
@@ -333,8 +335,12 @@ public static unsafe class Attachments
             throw new InvalidOperationException($"{operation} requires a live Kiln mod context");
     }
 
-    private static InvalidOperationException Unloaded(string api) =>
-        new($"{api}: the mod has unloaded; it is called by code of the mod that outlived it (a thread, a timer or an await)");
+    // A late Watch's answer: a watch of nothing.
+    private sealed class NoWatch : IDisposable
+    {
+        internal static readonly NoWatch Instance = new();
+        public void Dispose() { }
+    }
 
     private static readonly ConcurrentDictionary<long, WatchBinding> Watches = new();
     private static long _nextWatch;
