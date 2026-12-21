@@ -112,6 +112,7 @@ test("first run: finds the game, Install Kiln on Play, drop a mod into My mods, 
   const confirm = page.getByRole("dialog", { name: "Install Kiln" });
   await expect(confirm.getByText("0.2.0-dev+20261104.0f1ffa6")).toBeVisible();
   await shot(page, "3-confirm");
+  await holdToasts(page, "installed"); // a short toast, checked only once the install is done
   await confirm.getByRole("button", { name: "Install" }).click();
   await expect(page).toHaveURL(/#\/$/);
   await expect(mouth(page)).toHaveAccessibleName("Installing Kiln");
@@ -120,6 +121,7 @@ test("first run: finds the game, Install Kiln on Play, drop a mod into My mods, 
 
   // 4. done: My mods is made and loaded, and Play is ready
   await expect(toastWith(page, "Kiln 0.2.0-dev+20261104.0f1ffa6 installed")).toBeVisible({ timeout: 10_000 });
+  await toastWith(page, "Kiln 0.2.0-dev+20261104.0f1ffa6 installed").getByRole("button", { name: "Dismiss" }).click(); // held: closed here
   await myModsReady(page);
   await expect(hero.getByText("Add your first mod")).toBeVisible();
   await expect(mouth(page)).toHaveAccessibleName("Play My mods");
@@ -385,6 +387,7 @@ test("Add to which profile? makes a new profile with the dropped mod in it, and 
 test("Load it while another profile is still loading is refused, and the first load stays", async ({ page }) => {
   await start(page, null, "/");
   await loadNoProfile(page);
+  await holdToasts(page, "Added Night Owl"); // both toasts' buttons are clicked after other steps
   await dropOn(page, page.locator(".k-hero"), "night-owl-1.2.0.zip");
   await toastWith(page, "Added Night Owl, switched off").getByRole("button", { name: "Add to a profile" }).click();
   await page.getByRole("dialog", { name: "Add to which profile?" }).getByRole("button", { name: /Ember run/ }).click();
@@ -392,9 +395,13 @@ test("Load it while another profile is still loading is refused, and the first l
   await expect(added).toBeVisible({ timeout: 10_000 });
   await page.evaluate(() => { location.hash = "#/settings/mods"; });
   const vanilla = page.getByRole("region", { name: "Profiles" }).getByRole("listitem").filter({ hasText: "Vanilla plus" });
-  await vanilla.getByRole("button", { name: "Load" }).click(); // the mock takes 1.5 s
+  // (33.25) the first load waits at a gate until the second click was refused: the mock's 1.5 s ran out first on a
+  // loaded runner, and Load it then simply loaded
+  await page.evaluate(() => (window as unknown as PlanMock).__kilnMock.planCommand("profile_activate", { gate: "first-load" }));
+  await vanilla.getByRole("button", { name: "Load" }).click();
   await added.getByRole("button", { name: "Load it" }).click();
   await expect(toastWith(page, "Could not load Ember run")).toContainText("Kiln is still loading a profile in this game. Try again when that is done.");
+  await page.evaluate(() => (window as unknown as { __kilnMock: { openGate: (g: string) => void } }).__kilnMock.openGate("first-load"));
   await expect(vanilla).toContainText("Loaded", { timeout: 10_000 });
   await page.waitForTimeout(500);
   await expect.poll(async () => (await page.evaluate(async () => (await import("/src/api/commands.ts")).profileActive("client-steam")))?.profileId).toBe("vanilla-plus");
