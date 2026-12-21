@@ -679,7 +679,8 @@ bar draws a slot's fraction, and whether another one comes after yours. Each is 
 `Instance` (an `InstanceItemBar`), `TooltipLines`, the registration's `Handle`, `Mod` (null for Kiln's own), `Mine` for
 the calling mod's and a `DisplayName` ("holder: what"). Never the provider. A registration the game refused (`Ok`
 false), one disposed and an unloaded mod's are not there; a late call reads nothing. A provider registered in `OnLoad`
-reads back at once. Any thread. `Ui.Tooltip`'s providers, the slot and Gem Forge observers are not in it.
+reads back at once. Any thread. `Ui.Tooltip`'s providers read back through `Ui.Tooltip.Providers` (below); the slot
+and Gem Forge observers are not in it.
 `Slots()` and `GemForgeCandidates()` are reads already: there is nothing of a mod's to read back.
 
 ### Lines and numbers inside the game's item detail view (Ui.Tooltip, equipment wave)
@@ -708,6 +709,7 @@ Ui.Tooltip.AddInstanceLines((in UiValueContext c, in UiItemView v) =>
 | `AddInstanceLines(item, provider, place)`, `AddInstanceLines(provider, place)` | `AddLines`, for a provider that reads the exact item: it is given `UiItemView.ServerEntity` (see Identity above) and brings in the slot capture | the rows of `AddLines`, and `ui.slots.inspect` for the entity |
 | `AddInstanceValues(item, provider)`, `AddInstanceValues(provider)` | `AddValues`, for a provider that reads the exact item (Kiln's own gear tooltip is one) | `ui.tooltip.values` (`equip.c9`), and `ui.slots.inspect` for the entity |
 | `InGame` | true while lines are drawn into the game's view | – |
+| `Providers`, `ProvidersOf(item)` (since 1.0) | the providers added now, every mod's and Kiln's, whose each is and what it adds (`UiTooltipProviderInfo`), never the provider: see "Reading them back" below | – |
 
 How it behaves:
 - **Inside the scrolled content.** A line is the last child of the detail's scrolled content list (or sits right after
@@ -736,6 +738,19 @@ How it behaves:
 - **On for every player** (0.2.0-dev.30: nothing is held; `equip.c5` to `equip.c9` are the guided checks a real game
   confirms). When a row is down (its sigdb feature missing on a game build, or lowered after a fault), `AddLines`
   still works (Item details window) and `AddValues` throws `KilnUnavailableException`.
+
+**Reading them back** (API contract, section 5; since 1.0). `Ui.Tooltip.Providers` lists every provider added with
+`AddLines`, `AddInstanceLines`, `AddValues` and `AddInstanceValues`, every mod's and Kiln's, by item and handle;
+`Ui.Tooltip.ProvidersOf(item)` is those added for one item (`default`: added for every item): does anyone else add lines
+to this item's detail, and who. Each is a `UiTooltipProviderInfo`: `Item`, `Values` (a stat factor rather than lines),
+`Instance` (added with an `AddInstance…` member), `Place` (the lines' place; `End` for a factor), the registration's
+`Handle`, `Mod` (null for Kiln's own), `Mine` for the calling mod's and a `DisplayName` (`<holder>: <what>`, the item by
+the name players see, "Ada's Tips: item detail lines of Water Bucket, after the stats"). Never the provider. A
+registration the game refused (`Ok` false), one disposed or removed after five faults, and an unloaded mod's are not
+there. A provider added in `OnLoad` reads back at once. Any thread; empty on a server. A late call (code of a mod that
+already unloaded: its thread, a timer, an await) reads nothing and throws nothing. On a Kiln core without the item
+detail slots (older than 0.2.0-dev.29.19) `AddLines` falls back to a `Ui.Values.TooltipLines` provider, which
+`Ui.Values.Providers` lists.
 
 **The tooltip probe** (for the guided client session, not for players): `"tooltipProbe": true` (or a key name) in
 kiln.json, or the environment variable `KILN_TOOLTIP_PROBE=1`, draws a fixed test block through the same path, stepped

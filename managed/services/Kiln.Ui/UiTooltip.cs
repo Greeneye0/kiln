@@ -622,5 +622,9 @@ internal static unsafe class UiTooltipNative
 
     internal static UiValueBridge.Reg? GateFind(ulong handle) => UiGateRemoval.Find(Regs, handle);
 
+    /// <summary>Every registration of the table (lines, values, and Kiln's internal perk and stat rows), for the read-back
+    /// (Ui.Tooltip.Providers, UiTooltipProviders.cs; since 1.0).</summary>
+    internal static IEnumerable<UiValueBridge.Reg> Registered => Regs.Values;
+
     internal static void ResetForTests() => Regs.Clear();
 }

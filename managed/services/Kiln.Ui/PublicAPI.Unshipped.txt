@@ -35,3 +35,30 @@ static Kiln.Ui.Values.Providers.get -> System.Collections.Generic.IReadOnlyList<
 static Kiln.Ui.Values.ProvidersOf(Kiln.UiValueKind kind, Kiln.ItemId item = default(Kiln.ItemId)) -> System.Collections.Generic.IReadOnlyList<Kiln.UiValueProviderInfo!>!
 static Kiln.UiValueProviderInfo.operator !=(Kiln.UiValueProviderInfo? left, Kiln.UiValueProviderInfo? right) -> bool
 static Kiln.UiValueProviderInfo.operator ==(Kiln.UiValueProviderInfo? left, Kiln.UiValueProviderInfo? right) -> bool
+Kiln.UiTooltipProviderInfo
+Kiln.UiTooltipProviderInfo.<Clone>$() -> Kiln.UiTooltipProviderInfo!
+Kiln.UiTooltipProviderInfo.DisplayName.get -> string!
+Kiln.UiTooltipProviderInfo.DisplayName.init -> void
+Kiln.UiTooltipProviderInfo.Equals(Kiln.UiTooltipProviderInfo? other) -> bool
+Kiln.UiTooltipProviderInfo.Handle.get -> ulong
+Kiln.UiTooltipProviderInfo.Handle.init -> void
+Kiln.UiTooltipProviderInfo.Instance.get -> bool
+Kiln.UiTooltipProviderInfo.Instance.init -> void
+Kiln.UiTooltipProviderInfo.Item.get -> Kiln.ItemId
+Kiln.UiTooltipProviderInfo.Item.init -> void
+Kiln.UiTooltipProviderInfo.Mine.get -> bool
+Kiln.UiTooltipProviderInfo.Mine.init -> void
+Kiln.UiTooltipProviderInfo.Mod.get -> string?
+Kiln.UiTooltipProviderInfo.Mod.init -> void
+Kiln.UiTooltipProviderInfo.Place.get -> Kiln.TooltipPlace
+Kiln.UiTooltipProviderInfo.Place.init -> void
+Kiln.UiTooltipProviderInfo.UiTooltipProviderInfo() -> void
+Kiln.UiTooltipProviderInfo.Values.get -> bool
+Kiln.UiTooltipProviderInfo.Values.init -> void
+override Kiln.UiTooltipProviderInfo.Equals(object? obj) -> bool
+override Kiln.UiTooltipProviderInfo.GetHashCode() -> int
+override Kiln.UiTooltipProviderInfo.ToString() -> string!
+static Kiln.Ui.Tooltip.Providers.get -> System.Collections.Generic.IReadOnlyList<Kiln.UiTooltipProviderInfo!>!
+static Kiln.Ui.Tooltip.ProvidersOf(Kiln.ItemId item = default(Kiln.ItemId)) -> System.Collections.Generic.IReadOnlyList<Kiln.UiTooltipProviderInfo!>!
+static Kiln.UiTooltipProviderInfo.operator !=(Kiln.UiTooltipProviderInfo? left, Kiln.UiTooltipProviderInfo? right) -> bool
+static Kiln.UiTooltipProviderInfo.operator ==(Kiln.UiTooltipProviderInfo? left, Kiln.UiTooltipProviderInfo? right) -> bool
