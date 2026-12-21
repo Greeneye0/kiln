@@ -7,8 +7,10 @@
 // once (ResourceCopy), as before.
 //
 // Lock order: kiln.content's store lock, then Overrides' Gate. A pack section's code (Content.RegisterSection) runs under the
-// store lock and may call Overrides (ReflectedResource.Original, Set); put and remove take the store lock. So every Overrides path
-// that puts through kiln.content takes it first (Hold), and never waits for it while it holds Gate.
+// store lock and may call Overrides (ReflectedResource.Original, Set); put and remove take the store lock; a mod's own code under
+// Gate (an Overrides.Claim's apply or restore) may take it too (a Content write, a field change). So every Overrides path that puts
+// through kiln.content holds both and never waits for one while it holds the other (Overrides.EnterFields). The lock is taken as a
+// read takes it: the Gate's Content writes waiting on the thread land where they did before 1.0, not at a field change.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -42,6 +44,8 @@ internal static unsafe class ResourceRules
         public delegate* unmanaged[Cdecl]<ResourceStore.Key*, void*, nuint, nuint*, byte*, nuint, int> Copy;   // the Gate's, not ours
         public delegate* unmanaged[Cdecl]<void> Hold;
         public delegate* unmanaged[Cdecl]<void> Release;
+        public delegate* unmanaged[Cdecl]<int> TryHold;
+        public delegate* unmanaged[Cdecl]<int> HeldHere;
     }
 
     // An internal table that is often not there (no kiln.content: a client-only setup, the test kit) is no missing capability:
@@ -52,7 +56,7 @@ internal static unsafe class ResourceRules
         {
             var t = (Table*)Backend.Current.Service(Name, Version);
             return t != null && t->Header.Version == Version && t->Header.Size >= (uint)sizeof(Table) && t->Read != null && t->Put != null &&
-                   t->Remove != null && t->Hold != null && t->Release != null
+                   t->Remove != null && t->Hold != null && t->Release != null && t->TryHold != null && t->HeldHere != null
                 ? t
                 : null;
         }
@@ -163,6 +167,28 @@ internal static unsafe class ResourceRules
         if (t == null) return default;
         t->Hold();
         return new Held(t);
+    }
+
+    /// <summary>True when kiln.content composes field edits here (the table is there): Overrides takes its store lock.</summary>
+    public static bool Present => T != null;
+
+    /// <summary>As <see cref="Hold"/> when the store lock is free or this thread holds it; false at once when another thread
+    /// holds it (<paramref name="held"/> holds nothing then). True without the table (nothing to hold).</summary>
+    public static bool TryHold(out Held held)
+    {
+        held = default;
+        var t = T;
+        if (t == null) return true;
+        if (t->TryHold() == 0) return false;
+        held = new Held(t);
+        return true;
+    }
+
+    /// <summary>This thread holds kiln.content's store lock: its code runs a pack section's (a mod's) under it, or a hold.</summary>
+    public static bool HeldHere()
+    {
+        var t = T;
+        return t != null && t->HeldHere() != 0;
     }
 
     /// <summary>A <see cref="Hold"/>: Dispose lets the store lock go, on the thread that took it. Dispose it once (a using).</summary>

@@ -222,6 +222,100 @@ public partial class ReflectedResourceTests
         mod.Retire();
     }
 
+    // A mod's Claim apply writes content (a Content write takes kiln.content's store lock) while a Set runs on another thread. Before
+    // 1.0 a Set never took the store lock; now it takes it and Overrides' Gate without waiting for one while it holds the other, so
+    // neither thread waits for ever.
+    [Fact]
+    public void A_claim_writing_content_while_another_thread_sets_a_field_does_not_wait_for_ever()
+    {
+        using var rules = new FakeRules(_game, Backend) { StoreWait = TimeSpan.FromSeconds(3) };
+        var claimer = NewMod("claimer");
+        var setter = NewMod("setter");
+        var sword = As(setter, () => Res(Sword));
+        OverrideResult? set = null;
+        var other = new Thread(() => set = sword.Set("stack", 5));
+        var claim = As(claimer, () => Overrides.Claim("claimer:content", () =>
+        {
+            other.Start();                                                         // takes the store lock, then wants Gate
+            Assert.True(rules.HoldTaken.Wait(TimeSpan.FromSeconds(10)));
+            Thread.Sleep(100);
+            rules.ContentWrite();                                                  // the apply's Content write: the store lock
+        }, () => { }));
+        Assert.True(other.Join(TimeSpan.FromSeconds(20)));
+        Assert.False(rules.StoreWaitTimedOut, "a Set held kiln.content's store lock while it waited for Overrides' Gate");
+        Assert.True(claim.Ok, claim.Message);
+        Assert.True(set!.Ok, set.Message);
+        Assert.Equal(5L, Res(Sword)["stack"]);
+        claimer.Retire();
+        setter.Retire();
+    }
+
+    // The same with a field set inside the Claim's apply (a buff that changes a resource while it is claimed): it takes the store
+    // lock while this thread holds Gate, so the other thread's Set must not hold the store lock while it waits for Gate.
+    [Fact]
+    public void A_field_set_in_a_claim_while_another_thread_sets_one_does_not_wait_for_ever()
+    {
+        using var rules = new FakeRules(_game, Backend) { StoreWait = TimeSpan.FromSeconds(3) };
+        var claimer = NewMod("claimer");
+        var setter = NewMod("setter");
+        var sword = As(setter, () => Res(Sword));
+        var shield = As(claimer, () => Res(Shield));
+        OverrideResult? set = null, inner = null;
+        var other = new Thread(() => set = sword.Set("stack", 5));
+        var claim = As(claimer, () => Overrides.Claim("claimer:buff", () =>
+        {
+            other.Start();
+            Assert.True(rules.HoldTaken.Wait(TimeSpan.FromSeconds(10)));
+            Thread.Sleep(100);
+            inner = shield.Set("stack", 7);
+        }, () => shield.Restore("stack")));
+        Assert.True(other.Join(TimeSpan.FromSeconds(20)));
+        Assert.False(rules.StoreWaitTimedOut, "a Set held kiln.content's store lock while it waited for Overrides' Gate");
+        Assert.True(claim.Ok, claim.Message);
+        Assert.True(inner!.Ok, inner.Message);
+        Assert.True(set!.Ok, set.Message);
+        Assert.Equal(7L, Res(Shield)["stack"]);
+        Assert.Equal(5L, Res(Sword)["stack"]);
+        claimer.Retire();
+        setter.Retire();
+        Assert.Empty(Overrides.Active);
+    }
+
+    // A pack section's code holds the store lock and uses Overrides while another thread's Claim apply sets a field: that Set
+    // would wait for the store lock while it holds Gate, which the section waits for. It is refused (nothing changed) instead of
+    // waiting, the apply ends, and the section goes on.
+    [Fact]
+    public void A_field_set_in_a_claim_while_a_pack_section_waits_for_overrides_is_refused_not_waited_for()
+    {
+        using var rules = new FakeRules(_game, Backend) { StoreWait = TimeSpan.FromSeconds(3) };
+        var claimer = NewMod("claimer");
+        var shield = As(claimer, () => Res(Shield));
+        var before = Res(Shield)["stack"];
+        var inApply = new ManualResetEventSlim();
+        OverrideResult? claim = null, inner = null;
+        var other = new Thread(() => claim = As(claimer, () => Overrides.Claim("claimer:buff", () =>
+        {
+            inApply.Set();
+            inner = shield.Set("stack", 7);
+        }, () => { })));
+        object? original;
+        using (rules.SectionRuns())                                                // this thread: a section's code, under the store lock
+        {
+            other.Start();
+            Assert.True(inApply.Wait(TimeSpan.FromSeconds(10)));
+            original = Res(Sword).Original("stack");                                // Overrides' Gate: the Claim holds it
+        }
+        Assert.True(other.Join(TimeSpan.FromSeconds(20)));
+        Assert.False(rules.StoreWaitTimedOut, "a Set in a Claim's apply waited for the store lock a pack section held while it waited for Overrides");
+        Assert.Equal(1L, original);
+        Assert.True(claim!.Ok, claim.Message);
+        Assert.Equal(OverrideStatus.Unavailable, inner!.Status);
+        Assert.Contains("waits for Overrides", inner.Message);
+        Assert.Equal(before, Res(Shield)["stack"]);
+        Assert.Empty(rules.Puts);
+        claimer.Retire();
+    }
+
     private sealed partial class FakeGame
     {
         /// <summary>An override of another owner (a data rule's bytes, say), as kiln.assets serves it.</summary>
@@ -246,11 +340,13 @@ public partial class ReflectedResourceTests
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int PutFn(ulong owner, nint key, nint original, nuint length, nint edits, nuint count, nint why, nuint whyCap);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int RemoveFn(ulong owner, nint key, uint flags);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void LockFn();
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int AskFn();
 
         private readonly object _store = new();
         public TimeSpan StoreWait = TimeSpan.FromSeconds(30);
         public bool StoreWaitTimedOut;
         public readonly ManualResetEventSlim Waiting = new();                      // a thread waits for the store lock
+        public readonly ManualResetEventSlim HoldTaken = new();                    // a hold (Overrides) got the store lock
 
         private bool EnterStore()
         {
@@ -264,6 +360,17 @@ public partial class ReflectedResourceTests
         private void ExitStore()
         {
             if (Monitor.IsEntered(_store)) Monitor.Exit(_store);
+        }
+
+        private void HoldStore()
+        {
+            if (EnterStore()) HoldTaken.Set();
+        }
+
+        /// <summary>A Content write: it takes the store lock and lets it go.</summary>
+        public void ContentWrite()
+        {
+            if (EnterStore()) ExitStore();
         }
 
         /// <summary>This thread runs as a pack section's code does: under the store lock, until disposed.</summary>
@@ -306,8 +413,10 @@ public partial class ReflectedResourceTests
             Bind("Put", new PutFn(PutCall));
             Bind("Remove", new RemoveFn(Remove));
             Bind("Copy", new ReadFn(Read));
-            Bind("Hold", new LockFn(() => EnterStore()));
+            Bind("Hold", new LockFn(HoldStore));
             Bind("Release", new LockFn(ExitStore));
+            Bind("TryHold", new AskFn(() => Monitor.TryEnter(_store) ? 1 : 0));
+            Bind("HeldHere", new AskFn(() => Monitor.IsEntered(_store) ? 1 : 0));
             _registration = new FakeServiceRegistration(backend.Tables, ResourceRules.Name, _table);
         }
 

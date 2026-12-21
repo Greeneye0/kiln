@@ -54,7 +54,9 @@ public sealed record OverrideInfo(string Mod, string Target, string Detail);
 /// the calling thread. On a background thread no mod is running, so <see cref="Claim"/>, <see cref="Release"/> and
 /// <see cref="RestoreAll"/> throw <see cref="InvalidOperationException"/> there; a <see cref="ReflectedResource"/> your mod got
 /// in its own code keeps your mod and may be changed from any thread.
-/// Apply and restore callbacks are serialized with claim changes; do not wait for another thread that is changing claims.
+/// Apply and restore callbacks are serialized with claim changes; do not wait for another thread that is changing claims. A
+/// field change made inside them is refused (<see cref="OverrideStatus.Unavailable"/>) while kiln.content runs a data pack's
+/// section on another thread that waits for Overrides.
 /// </summary>
 /// <example>
 /// <code>
@@ -70,6 +72,90 @@ public static class Overrides
     private static readonly Dictionary<string, GenericClaim> Generic = new(StringComparer.Ordinal);
     private static readonly Dictionary<ResourceId, ResourceState> Resources = new();
     private static readonly HashSet<ModContext> Hooked = new();
+
+    // ---- Gate and kiln.content's store lock -------------------------------------------------------------------------
+    // A field change puts through kiln.content (ResourceRules), which takes its store lock. A pack section's code runs under the
+    // store lock and may call Overrides (Gate). A mod's own code runs under Gate (a Claim's apply or restore) and may take the store
+    // lock (a Content write, a field change). Before 1.0 a field change never took the store lock, so:
+    // - a field change takes both and never waits for one while it holds the other (EnterFields): it closes no cycle;
+    // - inside a Claim's apply or restore (this thread holds Gate) it waits for the store lock only while no thread that holds it
+    //   waits for Gate: that wait would never end, so the change is refused instead (FieldsRefused);
+    // - a thread that holds the store lock (kiln.content's code) and waits for Gate says so while it waits (EnterGate).
+    // Mod code on both sides (a section calling Overrides while a Claim's apply writes Content) can wait for ever, as before 1.0.
+    private static int _storeHoldersAtGate;
+
+    private readonly struct Locked : IDisposable
+    {
+        private readonly bool _gate;
+        private readonly ResourceRules.Held _store;
+
+        public Locked(bool gate, ResourceRules.Held store) => (_gate, _store) = (gate, store);
+
+        public bool Refused => !_gate;
+
+        public void Dispose()
+        {
+            if (_gate) Monitor.Exit(Gate);
+            _store.Dispose();
+        }
+    }
+
+    // Gate alone: state that puts nothing through kiln.content, and a mod's own apply and restore code.
+    private static Locked EnterGate()
+    {
+        if (!Monitor.TryEnter(Gate))
+        {
+            var underStore = ResourceRules.HeldHere();
+            if (underStore) Interlocked.Increment(ref _storeHoldersAtGate);
+            try { Monitor.Enter(Gate); }
+            finally { if (underStore) Interlocked.Decrement(ref _storeHoldersAtGate); }
+        }
+        return new Locked(true, default);
+    }
+
+    // kiln.content's store lock and Gate, for a change that puts through kiln.content. Refused: nothing is held.
+    private static Locked EnterFields()
+    {
+        if (!ResourceRules.Present) return EnterGate();
+        ResourceRules.Held store;
+        if (Monitor.IsEntered(Gate))
+        {
+            // a Claim's apply or restore of this thread changes a field: Gate stays held while the store lock is waited for
+            var spin = new SpinWait();
+            while (!ResourceRules.TryHold(out store))
+            {
+                if (Volatile.Read(ref _storeHoldersAtGate) > 0) return new Locked(false, default);
+                spin.SpinOnce();
+            }
+            Monitor.Enter(Gate);
+            return new Locked(true, store);
+        }
+        if (ResourceRules.HeldHere())
+        {
+            // kiln.content's code holds the store lock on this thread (a pack section's): it stays held while Gate is waited for
+            store = ResourceRules.Hold();
+            try { EnterGate(); }
+            catch
+            {
+                store.Dispose();
+                throw;
+            }
+            return new Locked(true, store);
+        }
+        while (true)
+        {
+            store = ResourceRules.Hold();
+            if (Monitor.TryEnter(Gate)) return new Locked(true, store);
+            store.Dispose();
+            Monitor.Enter(Gate);
+            if (ResourceRules.TryHold(out store)) return new Locked(true, store);
+            Monitor.Exit(Gate);
+        }
+    }
+
+    private const string FieldsRefused =
+        "another thread runs kiln.content's code (a data pack's section) under its store lock and waits for Overrides, which this " +
+        "thread holds while an Overrides.Claim's apply or restore runs; nothing was changed (change the field outside the apply or restore)";
 
     private sealed record Holder(string Mod, ModContext? Context);
     private sealed record GenericClaim(Holder Holder, string Target, Action Restore, long Seq);
@@ -116,7 +202,7 @@ public static class Overrides
         if (who.Context is not { } mod || !Hooked.Add(mod)) return;
         Action retire = () =>
         {
-            lock (Gate) Hooked.Remove(mod);
+            using (EnterGate()) Hooked.Remove(mod);
             ReleaseHeldBy(who, unloading: true);
         };
         mod.Retiring += retire;
@@ -149,7 +235,7 @@ public static class Overrides
         var who = Who(what: "Overrides.Claim");
         var again = false;
         OverrideResult? refused = null;
-        lock (Gate)
+        using (EnterGate())
         {
             RequireLive(who);
             if (Generic.TryGetValue(target, out var held))
@@ -188,7 +274,7 @@ public static class Overrides
         ArgumentException.ThrowIfNullOrEmpty(target);
         var who = Who(what: "Overrides.Release");
         GenericClaim? claim;
-        lock (Gate)
+        using (EnterGate())
         {
             if (!Generic.TryGetValue(target, out claim) || claim.Holder != who) return false;
             Generic.Remove(target);
@@ -204,7 +290,7 @@ public static class Overrides
     /// <summary>The id of the mod that holds <paramref name="target"/> (a <see cref="Claim"/> name), or null.</summary>
     public static string? HolderOf(string target)
     {
-        lock (Gate) return Generic.TryGetValue(target, out var c) ? c.Holder.Mod : null;
+        using (EnterGate()) return Generic.TryGetValue(target, out var c) ? c.Holder.Mod : null;
     }
 
     /// <summary>Every claim in force, by every mod, oldest first.</summary>
@@ -212,7 +298,7 @@ public static class Overrides
     {
         get
         {
-            lock (Gate)
+            using (EnterGate())
             {
                 var all = new List<(long Seq, OverrideInfo Info)>();
                 foreach (var c in Generic.Values) all.Add((c.Seq, new OverrideInfo(c.Holder.Mod, c.Target, "")));
@@ -229,12 +315,13 @@ public static class Overrides
         var fields = 0;
         var problems = new List<string>();
         bool holdsFields;
-        lock (Gate) holdsFields = Resources.Values.Any(st => st.Claims.Any(c => c.Holder == who));
-        // its fields first, kiln.content's store lock taken before Gate (ResourceRules: a pack section's code holds it and may
-        // call Overrides); then its other claims, under Gate alone: their restore code is the mod's and runs without the store lock
+        using (EnterGate()) holdsFields = Resources.Values.Any(st => st.Claims.Any(c => c.Holder == who));
+        // its fields first, with kiln.content's store lock (EnterFields); then its other claims, under Gate alone: their restore
+        // code is the mod's and runs without the store lock
         if (holdsFields)
-            using (ResourceRules.Hold())
-                lock (Gate)
+            using (var locks = EnterFields())
+                if (locks.Refused) problems.Add($"its fields stay changed for now: {FieldsRefused}");
+                else
                     foreach (var (id, st) in Resources.ToList())
                     {
                         var n = st.Claims.RemoveAll(c => c.Holder == who);
@@ -251,7 +338,7 @@ public static class Overrides
                         }
                         if (st.Claims.Count == 0) Resources.Remove(id);
                     }
-        lock (Gate)
+        using (EnterGate())
         {
             foreach (var c in Generic.Values.Where(c => c.Holder == who).ToList())
             {
@@ -350,8 +437,10 @@ public static class Overrides
             return new(OverrideStatus.Unavailable, "kiln.assets is not running here: nothing was changed");
         var who = Who(captured, "ReflectedResource.Set");
         OverrideResult result;
-        using (ResourceRules.Hold())                                   // kiln.content's store lock before Gate (ResourceRules)
-            lock (Gate) result = SetFieldLocked(who, id, type, path, value);
+        using (var locks = EnterFields())                              // kiln.content's store lock and Gate
+            result = locks.Refused
+                ? new(OverrideStatus.Unavailable, $"{path} of {id.Describe(type)} was not changed for mod '{who.Mod}': {FieldsRefused}")
+                : SetFieldLocked(who, id, type, path, value);
         if (result.Ok && ResourceStore.IsNew(id)) FollowReloads();
         Say(who, result.Ok ? LogLevel.Debug : LogLevel.Warn, "overrides: " + result.Message);
         return result;
@@ -450,7 +539,7 @@ public static class Overrides
     // handlers.
     private static void FollowReloads()
     {
-        lock (Gate)
+        using (EnterGate())
         {
             if (_followsReloads) return;
             _followsReloads = true;
@@ -473,8 +562,13 @@ public static class Overrides
     private static void Rebase()
     {
         var gone = new List<(Holder Who, string Text)>();
-        using (ResourceRules.Hold())                                   // kiln.content's store lock before Gate (ResourceRules)
-        lock (Gate)
+        using (var locks = EnterFields())                              // kiln.content's store lock and Gate
+        {
+            if (locks.Refused)
+            {
+                Backend.Current.Log(0, LogLevel.Warn, $"overrides: the field changes on resources a mod registered again keep the bytes from before: {FieldsRefused}");
+                return;
+            }
             foreach (var (id, st) in Resources.Where(r => ResourceStore.IsNew(r.Key)).ToList())
             {
                 if (st.Composed) ResourceRules.Remove(SharedOwner, id, forget: true);
@@ -513,6 +607,7 @@ public static class Overrides
                 if (st.Claims.Count == 0) Resources.Remove(id);
                 else if (Recompose(id, st) is { } problem && problem != NotServed) gone.Add((st.Claims[^1].Holder, $"{id.Describe(st.Type)}: {problem}"));
             }
+        }
         foreach (var (who, text) in gone) Say(who, LogLevel.Warn, "overrides: " + text);
     }
 
@@ -520,9 +615,13 @@ public static class Overrides
     {
         var who = Who(captured, "ReflectedResource.Restore");
         var removed = 0;
-        using (ResourceRules.Hold())                                   // kiln.content's store lock before Gate (ResourceRules)
-        lock (Gate)
+        using (var locks = EnterFields())                              // kiln.content's store lock and Gate
         {
+            if (locks.Refused)
+            {
+                Say(who, LogLevel.Warn, $"overrides: {path} of {id.Describe(type)} was not given back: {FieldsRefused}");
+                return false;
+            }
             if (!Resources.TryGetValue(id, out var st)) return false;
             var spot = ResourceLayout.Locate(st.Original, type, path);
             removed = st.Claims.RemoveAll(c => c.Holder == who && Overlaps(c, spot.Offset, spot.Type.Size));
@@ -538,9 +637,13 @@ public static class Overrides
     {
         var who = Who(captured, "ReflectedResource.RestoreAll");
         int removed;
-        using (ResourceRules.Hold())                                   // kiln.content's store lock before Gate (ResourceRules)
-        lock (Gate)
+        using (var locks = EnterFields())                              // kiln.content's store lock and Gate
         {
+            if (locks.Refused)
+            {
+                Say(who, LogLevel.Warn, $"overrides: {id.Describe(null)} was not given back: {FieldsRefused}");
+                return 0;
+            }
             if (!Resources.TryGetValue(id, out var st)) return 0;
             removed = st.Claims.RemoveAll(c => c.Holder == who);
             if (removed == 0) return 0;
@@ -553,7 +656,7 @@ public static class Overrides
 
     internal static string? FieldHolder(ResourceId id, GameType type, string path)
     {
-        lock (Gate)
+        using (EnterGate())
         {
             if (!Resources.TryGetValue(id, out var st)) return null;
             var spot = ResourceLayout.Locate(st.Original, type, path);
@@ -565,13 +668,13 @@ public static class Overrides
     /// when nobody holds a field of it.</summary>
     internal static byte[]? OriginalBytes(ResourceId id)
     {
-        lock (Gate) return Resources.TryGetValue(id, out var st) ? st.Shown ?? st.Original : null;
+        using (EnterGate()) return Resources.TryGetValue(id, out var st) ? st.Shown ?? st.Original : null;
     }
 
     /// <summary>Drops every claim (tests).</summary>
     internal static void ResetForTests()
     {
-        lock (Gate)
+        using (EnterGate())
         {
             Generic.Clear();
             Resources.Clear();
