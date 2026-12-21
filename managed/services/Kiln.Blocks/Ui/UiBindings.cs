@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // What a window, a HUD line or a condition can show: the values it binds to, and the small languages that name them.
-//   game.<name>               a read-only value Kiln.Ui and Kiln.Client already expose (game.fps, game.state, ...): UiGameValues
+//   game.<name>               a read-only value Kiln.Ui, Kiln.Client and Kiln.Map already expose (game.fps, game.state, game.menuTab, ...): UiGameValues
 //   config.<path>             an entry of one of the mod's own configs; config.<config id>/<path> when two configs have the path
 //   "FPS {game.fps:0}"        a template: {name} or {name:format}, {{ and }} for braces
 //   "game.inGame && !config.x", "game.screen == InGame", "game.fps < 30"      a condition: terms joined by &&
@@ -118,7 +118,8 @@ internal static class UiConfigs
     public static Func<string, IUiConfig?> Find = static id => Config.Find(id) is { } f ? new RealConfig(f) : null;
 }
 
-/// <summary>A read-only value of the running game. Each is safe to read from any thread, and costs a native read at most.</summary>
+/// <summary>A read-only value of the running game. Each is safe to read from any thread (a key press reads it on the window's or the
+/// pad-poll thread), and costs a native read at most: a copy made under short locks.</summary>
 internal sealed record GameValue(string Name, UiValueType Type, string Doc, Func<object?> Read)
 {
     /// <summary>Every text the value can be, for one that is a name out of a list.</summary>
