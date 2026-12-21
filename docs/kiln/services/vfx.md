@@ -43,7 +43,8 @@ Vfx.Preload(Boom);                                                              
   No game instance of it exists on the server.
   When the mod unloads, the server tells the clients to stop its effects that run until stopped. Before 1.0 a dedicated server missed
   this and the clients played them on. The stops go out from the next server tick, at most 256 a tick, as Kiln.Audio's do: kiln.net
-  holds 8,192 frames for all clients together. When the server stops no tick follows, so they go out at once. A host's own copies
+  holds 8,192 frames for all clients together. When the server stops (or a hosted world closes) no tick follows, so they go out at
+  once, with any an earlier unload left waiting. A host's own copies
   stop at once. A late call (code of a mod that has unloaded) relays nothing (since 1.0).
   Vanilla clients see nothing, and a joiner doesn't see what started before. For what every player must see, start the effect from data: an entity, a
   sequence or a buff.

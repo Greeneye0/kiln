@@ -792,7 +792,8 @@ public static unsafe partial class Vfx
     }
 
     /// <summary>Client: holds a reference on the VFX for the session, so its first real play does not start late (pipelines load in the
-    /// background on first use). No effect on a server.</summary>
+    /// background on first use). No effect on a server. A request kiln.vfx doesn't take (it can't reach the game, or 256 other VFX
+    /// already wait for the game's VFX system) is dropped: <see cref="IsPreloaded"/> reads false for it.</summary>
     /// <seealso cref="IsPreloaded"/>
     public static void Preload(VfxId vfx)
     {

@@ -37,7 +37,7 @@ internal static class VfxRelay
     private static readonly Dictionary<uint, ModContext?> Loops = new();     // server: tokens with no end of their own, by owner
     private static readonly Dictionary<uint, Sent_> Tokens = new();          // server: what Vfx.TryGet, Info and State read of a relayed effect (since 1.0)
     private static readonly Queue<uint> UnloadStops = new();  // server: an unloaded mod's relayed loops, StopsPerTick a tick
-    private static IDisposable? _tick;
+    private static IDisposable? _tick, _stopping;
     private static long _sent, _received, _seq;
 
     /// <summary>How many stops of an unloaded mod's relayed effects go out per server tick. A mod that left thousands of effects
@@ -130,6 +130,7 @@ internal static class VfxRelay
             {
                 _channel = Register(Network.Channel(ChannelName, ChannelVersion, required: false));
                 _tick ??= ServiceTick.Add("kiln vfx relay", static (in TickInfo _) => Flush());
+                _stopping ??= WatchStop();
             }
             catch (Exception e)
             {
@@ -301,7 +302,8 @@ internal static class VfxRelay
 
     // Under Lock after the add, a record whose mod went gone since Play's late-call check (its unload ended the mod's records before
     // this one was there: a play on a Kiln worker while the tick unloads it) ends at once and lets go of the mod, as the unload would
-    // have. Retire marks the mod gone before it takes Lock, so one of the two always sees the other.
+    // have, and so does the loop Play noted for that unload. Retire marks the mod gone before it takes Lock, so one of the two always
+    // sees the other.
     internal static void Remember(uint token, ModContext? owner, long lifetimeNs, IReadOnlyList<VfxParam> values, byte kind, WorldPosition at,
         Quaternion? rotation, float scale, EntityId entity, Slot slot, Offset offset)
     {
@@ -319,7 +321,11 @@ internal static class VfxRelay
             };
             foreach (var v in values) Note(s, v);
             Tokens[token] = s;
-            if (owner is { Gone: true }) End(s);
+            if (owner is { Gone: true })
+            {
+                End(s);
+                Loops.Remove(token);
+            }
             if (Tokens.Count > 2 * KeepNewest) PruneTokens();
         }
     }
@@ -486,8 +492,8 @@ internal static class VfxRelay
                     if (_channel is not null) UnloadStops.Enqueue(t);
                 }
                 // its records end at once, also of one-shots that may still play: TryGet reads false for them from now on, State
-                // stopped; and they let go of the mod
-                foreach (var s in Tokens.Values.Where(s => ReferenceEquals(s.Owner, mod))) End(s);
+                // stopped; and they let go of the mod. One of a world that ended before keeps that end (WorldEnded).
+                foreach (var s in Tokens.Values.Where(s => ReferenceEquals(s.Owner, mod))) End(Current(s));
             }
             foreach (var local in locals) Vfx.Stop(local);
             // the server stops (its mods unload in its last step): no tick sends the queue later (as AudioRelay.Retire)
@@ -498,6 +504,22 @@ internal static class VfxRelay
             VfxLog.Warn($"{mod.Info.Id} unloaded: its relayed loops could not all be stopped: {e.Message}");
         }
     }
+
+    /// <summary>The server stops (or a hosted world ends): no tick follows, so the stops an earlier unload left waiting go out
+    /// now, before the mods unload (each of those unloads sends its own at once: <see cref="Retire"/>; as Kiln.Audio's). Kiln's own
+    /// handler: <see cref="Start"/> subscribes it with no mod current.</summary>
+    internal static EventSubscription WatchStop() =>
+        Events.On<ServerStoppingEvent>(static _ =>
+        {
+            try
+            {
+                if (Game.IsTickThread) Flush(int.MaxValue);
+            }
+            catch (Exception e)
+            {
+                VfxLog.Warn($"server stopping: the relayed loops' stops still waiting could not all be sent: {e.Message}");
+            }
+        }, EventPriority.Lowest);
 
     /// <summary>The service tick (tick thread): at most <see cref="StopsPerTick"/> of the stops unloaded mods left.</summary>
     internal static void Flush() => Flush(StopsPerTick);

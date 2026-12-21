@@ -332,6 +332,62 @@ public sealed unsafe class VfxInfoReadTests : FakeTableTest
         Assert.Equal(VfxState.Playing, VfxRelay.StateOf(live));
     }
 
+    // Fresh look 6a: the loop Play noted for its mod's unload (Loops) goes with that record too: the unload already ran, so the
+    // static map would keep the gone mod's entry for good.
+    [Fact]
+    public void A_loop_added_after_its_mods_unload_is_not_kept_for_that_unload()
+    {
+        NoVfx();
+        var gone = HostAccess.CreateContext(new ModInfo("racer", "Racer", "1.0.0", "."), 79, ".");
+        gone.Retire();
+        var loops = (System.Collections.IDictionary)typeof(VfxRelay).GetField("Loops", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        var token = VfxCore.RemoteBit | 0x7000_0021u;
+        loops[token] = gone;  // what Play notes before it adds the record
+        VfxRelay.Remember(token, gone, -1, [], VfxRelay.KindAt, Here, null, 1f, EntityId.None, Slot.Root, default);
+        Assert.False(loops.Contains(token));
+    }
+
+    // Fresh look 6a: the server stops with loop stops an earlier unload left waiting (more than a tick's worth). No tick follows, so
+    // they go out at once at ServerStopping, also when no mod Kiln.Vfx watches unloads in that stop (as Kiln.Audio's).
+    [Fact]
+    public void When_the_server_stops_the_loop_stops_an_earlier_unload_left_waiting_go_out_at_once()
+    {
+        NoVfx();
+        Swap(typeof(VfxRelay), "_channel", VfxRelay.Register(new NetChannel(VfxRelay.ChannelName, VfxRelay.ChannelVersion, false, null, 65536)));
+        HostAccess.Current = null;  // Kiln's own subscription, as Start makes it: the test's mod retires below
+        using var stopping = VfxRelay.WatchStop();
+        HostAccess.Current = Mod;
+        try
+        {
+            for (var i = 0; i < VfxRelay.StopsPerTick + 10; i++) Vfx.PlayAt(Fx, Here, lifetime: Vfx.UntilStopped);
+            Mod.Retire();  // a reload while the world runs: its stops go out over the next ticks
+            VfxRelay.Flush();
+            Assert.Equal(10, VfxRelay.QueuedStops);
+            Swap(typeof(Lifecycle), "_phase", (int)ServerPhase.Stopping);
+            Events.Post(new ServerStoppingEvent(1, "SIGINT"));  // then the unloads, none of them a mod Kiln.Vfx watches
+            Assert.Equal(0, VfxRelay.QueuedStops);
+        }
+        finally
+        {
+            while (VfxRelay.QueuedStops > 0) VfxRelay.Flush();  // the queue is static: nothing left for the next test
+        }
+    }
+
+    // Fresh look 6a: a both-sides mod's loop of a hosted world that closed, which nothing read before the mod unloaded: its record keeps
+    // the world's end (WorldEnded), not the unload's (Stopped).
+    [Fact]
+    public void A_record_of_a_world_that_ended_keeps_that_end_when_its_mod_unloads_later()
+    {
+        NoVfx();
+        using var phase = new ServerPhaseScope();
+        Lifecycle.Phase = ServerPhase.Running;
+        var loop = Vfx.PlayAt(Fx, Here, lifetime: Vfx.UntilStopped);
+        Lifecycle.Phase = ServerPhase.Idle;  // the menu: nothing reads it there
+        Mod.Retire();
+        Assert.Equal(VfxEndReason.WorldEnded, VfxRelay.InfoOf(loop)!.Reason);  // read as Kiln (the mod's own read is a late call)
+        Assert.Equal(VfxState.Stopped, VfxRelay.StateOf(loop.Value));
+    }
+
     // A hosted world closed: its "both" mods stay loaded, so no unload ends their loops' records, and the effects went with the world.
     // A record of the world before reads stopped (reason WorldEnded) in the menu and in the next world, never playing for good.
     [Fact]

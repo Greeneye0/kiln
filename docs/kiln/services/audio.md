@@ -114,7 +114,9 @@ the clients step the fade. Off the tick thread they go out with the next server 
 (after any queued before). `Stop` on a remote handle stays tick-thread (it throws elsewhere, before it changes
 anything). `Sound.VolumeOf` on the server reads the last volume sent (a fade's target: the server does not see the
 clients step it). The server keeps that per sound until it is stopped, its mod unloads, the next `PlayMusic` replaces a
-music track, or a mod's cooked one-shot has played its length plus the cooked-length margin. A sound whose end it
+music track, a mod's cooked one-shot has played its length plus the cooked-length margin, or, for a Game or Ambience sound
+and a `PlayOn` one, its hosted world closes (a client's world end stops those; a mod for both sides stays loaded, and its
+sounds of the world before read null in the menu and the next world; a Music or Ui sound plays on into the menu). A sound whose end it
 cannot know (any game cue, a loop) reads its last volume until one of those, also after it has ended on the clients;
 the server keeps 4096 of those (past that the game's own cues go first, oldest first, and a mod's cue cooked with `loop`
 or the music track last), and one it has let go of reads null and is not stopped on the clients when its mod unloads.
@@ -123,8 +125,9 @@ sound follows its entity, whose position the server reads itself.
 
 When a mod unloads, the server stops its relayed sounds on the clients too (50 ms fade), as a client does with its own
 (since 1.0: before, a relayed loop played on). The stops go out from the next server tick, at most 256 a tick, and
-none for a cooked one-shot whose length has run out; when the server stops no tick follows, so they go out at once (a
-music or UI sound would otherwise play on in a client's menu). A client from before 1.0 gets them too (`Stop` is
+none for a cooked one-shot whose length has run out; when the server stops (or a hosted world closes) no tick follows,
+so they go out at once, with any an earlier unload left waiting (a music or UI sound would otherwise play on in a client's
+menu). A client from before 1.0 gets them too (`Stop` is
 message 2). A late call (code of a mod that has unloaded) relays nothing (since 1.0).
 Relayed voice-over lines play out: the relay has no stop for one line (`Voiceover.Stop` stops them all).
 

@@ -320,9 +320,11 @@ public static unsafe class Sound
     /// started yet reads the volume it starts at (0 with a fade-in). Since 1.0.
     /// <para>Client: kiln.audio's value. A server's (relayed) handle: the last volume sent (a fade's target: the clients
     /// step the fade), while the server can know it still plays: until <see cref="Stop"/>, its mod unloading, the next
-    /// <see cref="PlayMusic"/> for a music track, or the end of a cooked one-shot's length. The server can't see a loop or
-    /// any of the game's own cues end (no client reports it), so such a sound reads its last volume until one of those
-    /// happens, also after it has ended on the clients. Of those the server keeps 4096: past that it lets the game's own
+    /// <see cref="PlayMusic"/> for a music track, the end of a cooked one-shot's length, or, for a <see cref="SoundScene.Game"/>
+    /// or <see cref="SoundScene.Ambience"/> sound and a <see cref="PlayOn"/> one, the end of its hosted world (a client's
+    /// world end stops those; a mod for both sides stays loaded, and the next hosted world doesn't read them). The server can't
+    /// see a loop or any of the game's own cues end (no client reports it), so such a sound reads its last volume until one
+    /// of those happens, also after it has ended on the clients. Of those the server keeps 4096: past that it lets the game's own
     /// cues go first, oldest first, and a mod's cue cooked with <c>loop</c> last; one it has let go of reads null.</para>
     /// <para>Null for <see cref="SoundHandle.None"/>, an unknown or expired handle, a sound that has ended or been stopped
     /// (from the stop on, as <see cref="State"/> reads it), a voice-over line or narration (the player's setting), and
