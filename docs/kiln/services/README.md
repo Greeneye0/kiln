@@ -382,7 +382,7 @@ nothing the next load of the same mod id would see. The helpers are internal to 
   `if (ModContext.LateCall("Area.Member", mod)) return <nothing>;`. A refusal that only native code makes is not
   reproduced. The exception, said in the member's comment: saving a player's data, and cleanup that Kiln's revoke does not
   redo, acts as in 33.23. Kiln.Saves' data writes do it through `Store` (stored as JSON at once, never as the mod's object,
-  and nothing while a reload of the mod runs, `ModContext.Replaced`).
+  and nothing while a reload of the mod runs).
 - **Inert handles never throw.** The handle a late call answers (an affix pool of nothing defined, a refused
   `RegistryChange`) answers its refused or empty value from every member, for every caller on every thread, and logs
   once (`ModContext.LateCall` with the gone mod it keeps weakly). A real handle whose mod really unloaded keeps its

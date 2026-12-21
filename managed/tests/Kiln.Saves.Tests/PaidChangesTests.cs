@@ -731,11 +731,13 @@ public sealed unsafe class PaidChangesTests : IDisposable
             try { PaidChanges.Apply(Stack(Stock), 2, Guid.Empty, sword, Paid(7)); }
             catch (ArgumentException e) { lock (thrown) thrown.Add(e.Message); }
             var task = PaidChanges.Apply(Stack(Stock), 2, Guid.NewGuid(), sword, Paid(7));
-            lock (results) results.Add(task.Result);
+            // answered at once: a task still waiting for the game's cost fails here, and never hangs the run
+            lock (results) results.Add(task.IsCompleted ? task.Result : default!);
         }, () => (_table.Submitted.Count, Store.Instances.LiveOf(sword) is null, _h.Count(sword)));
         Assert.Equal(2, thrown.Count);  // the retired instance, on the tick and on a worker
         Assert.All(thrown, m => Assert.Contains("an empty request id", m));
         Assert.Equal(3, results.Count);
+        Assert.All(results, Assert.NotNull);
         Assert.All(results, r => Assert.Equal((PaidChangeState.Refused, PaidChangeRefusal.ModUnloaded, false), (r.State, r.Refusal, r.Ok)));
         Assert.All(results, r => Assert.Contains("has unloaded: nothing was taken or changed", r.Reason));
         Assert.Empty(_table.Submitted);
