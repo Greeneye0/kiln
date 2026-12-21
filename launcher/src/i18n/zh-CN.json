@@ -9085,6 +9085,8 @@
         "standaloneEml": "{writer} 在上次启动时修改了 {file}，但未保留 Kiln 所需的完整干净备份对。只要 {writerFile} 仍留在游戏文件夹中，在 Steam 中验证文件完整性后下次启动仍会重复出现此差异。若继续使用 {writerFile}，无需重复在 Steam 中验证；若改由 Kiln 管理，请先将 {writerFile} 移出游戏文件夹，再在 Steam 中验证一次。",
         "verifyLoopTitle": "Steam 已经验证过游戏文件，但每次启动时都有程序再次修改它们",
         "verifyLoop": "这个游戏已经在 Steam 中验证过文件，但数据文件又发生了变化。另一个模组加载器或工具会在每次启动游戏时重写它们，所以再次在 Steam 中验证也无法解决。",
+        "verifyLoopWaitingTitle": "Kiln 已请求 Steam 验证游戏文件，但之后文件又发生了变化",
+        "verifyLoopWaiting": "Kiln 已在 {verifyAt} 请求 Steam 验证游戏文件，但尚未看到该验证完成，而数据文件在那之后发生了变化。如果另一个模组加载器或工具会在每次启动游戏时重写它们，再次在 Steam 中验证也无法解决。",
         "verifyLoopLoaders": "Kiln 发现了 {staleBackupLoaders} 和旧备份 {staleBackupFiles}：再次验证前，请将旧备份移出游戏文件夹，并将这些加载器也移出或关闭。"
       },
       "outside-loader": {

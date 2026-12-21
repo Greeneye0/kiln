@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fill, flatten, placeholders } from "../src/i18n/format";
 import en from "../src/i18n/en.json";
 import { doctorSteps, doctorWords } from "../src/pages/doctor/words";
+import { fmtTime } from "../src/ui/format";
 import { doctorCanUndo, type DoctorCheck, type DoctorRecord } from "../src/api/commands";
 
 const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader", "community-libraries", "mixed-components", "mod-cook", "runtime-in-library", "voxel-store"];
@@ -547,6 +548,57 @@ describe("Kiln Doctor", () => {
           expect(table[key], `${name} ${key} is translated`).not.toBe(english[key]);
         }
       }
+    }
+  });
+
+  test("(33.25, KR-2QZ6) a loop after a Steam check Kiln asked for but did not see finish never says the check ran", () => {
+    const english = flatten(en);
+    const t = (key: string, ...values: unknown[]) => fill(english[key], values as Record<string, unknown>[], "en");
+    const loop = (args: Record<string, string>) => ({
+      id: "game-data-not-steam", check: "game-data" as const, level: "warning" as const, title: "Backend title", text: "Backend English",
+      args: { reason: "verifyLoop", mismatch: "size", file: "enshrouded.kfc", size: "9437201", steamSize: "9437184", mods: "mod-a", verifyAt: "2026-12-21T14:50:00Z", ...args },
+      fix: { kind: "advice" as const, changes: [], lines: [], undo: false, gameClosed: false, token: "", steps: ["Backend step 1", "Backend step 2", "Backend step 3"] },
+    });
+    // the launcher's own words for it (review: every locale has them), never the "already ran" words
+    const waiting = doctorWords(t, loop({ verifyState: "waiting" }));
+    expect(waiting.title).toBe(english["doctor.finding.game-data.verifyLoopWaitingTitle"]);
+    const asked = fill(english["doctor.finding.game-data.verifyLoopWaiting"], [{ verifyAt: fmtTime("2026-12-21T14:50:00Z") }], "en");
+    expect(waiting.text).toBe([fill(english["doctor.finding.game-data.size"], [{ file: "enshrouded.kfc", size: "9437201", steamSize: "9437184" }], "en"),
+      asked, fill(english["doctor.finding.game-data.affectedMods"], [{ mods: "mod-a" }], "en")].join(" "));
+    // the request's time in the shown language's format (ui/format fmtTime), not the record's RFC 3339
+    expect(waiting.text).not.toContain("2026-12-21T14:50:00Z");
+    expect(waiting.text).not.toContain(english["doctor.finding.game-data.verifyLoop"]);
+    // a record Kiln saw finish, or a backend before 33.25 (no state): Steam's check ran, as before
+    for (const args of [{ verifyState: "done" }, {}]) {
+      const done = doctorWords(t, loop(args));
+      expect(done.title).toBe(english["doctor.finding.game-data.verifyLoopTitle"]);
+      expect(done.text).toContain(english["doctor.finding.game-data.verifyLoop"]);
+    }
+    // the steps stay the same: the state changes only what the finding says happened
+    expect(doctorSteps(t, loop({ verifyState: "waiting" }))).toEqual(doctorSteps(t, loop({ verifyState: "done" })));
+  });
+
+  test("(33.25, KR-2QZ6) every locale has its own words for a loop after a Steam check Kiln did not see finish", () => {
+    const dir = import.meta.dir + "/../src/i18n/";
+    const english = flatten(en);
+    const key = "doctor.finding.game-data.verifyLoopWaiting";
+    for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+      const table = flatten(JSON.parse(readFileSync(dir + name, "utf8")));
+      for (const k of [key, `${key}Title`]) {
+        expect(table[k], name + " " + k).toBeTruthy();
+        // not the words of a check Kiln saw finish
+        expect(table[k], name + " " + k).not.toBe(table[k.replace("Waiting", "")]);
+        if (name !== "en.json") expect(table[k], name + " " + k).not.toBe(english[k]);
+      }
+      expect(placeholders(table[key]), name).toEqual(["verifyAt"]);
+      const t = (k: string, ...values: unknown[]) => fill(table[k], values as Record<string, unknown>[], name.slice(0, -5));
+      const words = doctorWords(t, {
+        id: "game-data-not-steam", check: "game-data", level: "warning", title: "Backend title", text: "Backend English",
+        args: { reason: "verifyLoop", mismatch: "different", verifyState: "waiting", verifyAt: "2026-12-21T14:50:00Z" },
+        fix: { kind: "advice", changes: [], lines: [], undo: false, gameClosed: false, token: "", steps: [] },
+      });
+      expect(words.title, name).toBe(table[`${key}Title`]);
+      expect(words.text, name).toContain(fill(table[key], [{ verifyAt: fmtTime("2026-12-21T14:50:00Z") }], name.slice(0, -5)));
     }
   });
 

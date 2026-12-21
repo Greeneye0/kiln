@@ -1250,19 +1250,42 @@ fn hotfix9_quick_check_at_the_reported_client_sizes() {
     for (rel, bytes) in [(DATA_FILES[1], 217_948_160), (BACKUP_FILES[1], 217_018_368)] {
         std::fs::OpenOptions::new().write(true).open(fx.game.join(rel)).unwrap().set_len(bytes).unwrap();
     }
-    let q = quick::check(&fx.input(), quick::BUDGET);
+    let q = quick::check(&fx.input(), quick::TEST_BUDGET);
     assert!(!q.timed_out, "{} ms", q.ms);
     eprintln!("Hotfix 9 mixed pair at reported sizes took {} ms", q.ms);
+    // the check stays cheap at the reported sizes (a generous bound: loaded runners took 100-177 ms here)
+    assert!(q.ms < quick::TEST_CHEAP_MS, "{} ms", q.ms);
     let found = q.findings.iter().find(|f| f.id == MIXED_ID).unwrap();
     assert_eq!(found.args["file"], DATA_FILES[1]);
     assert_eq!(found.args["size"], "217948160");
     assert_eq!(found.args["steamSize"], "217018368");
+    // The bound alone would let a read or hash of these 208 MiB through on a fast machine (review). The same pair 48 GiB
+    // larger (sparse files, unix) would not: the check reads the header prefixes and the resources' sizes only.
+    #[cfg(unix)]
+    {
+        const MORE: u64 = 48 << 30;
+        let mut listed = header.clone();
+        listed[24..32].copy_from_slice(NEW_HEADER);
+        let resize = |more: u64| {
+            fx.steam_lists(&listed, 217_018_368 + more);
+            for (rel, bytes) in [(DATA_FILES[1], 217_948_160 + more), (BACKUP_FILES[1], 217_018_368 + more)] {
+                std::fs::OpenOptions::new().write(true).open(fx.game.join(rel)).unwrap().set_len(bytes).unwrap();
+            }
+        };
+        resize(MORE);
+        let big = quick::check(&fx.input(), quick::TEST_BUDGET);
+        eprintln!("Hotfix 9 mixed pair, 48 GiB more resources, took {} ms", big.ms);
+        assert!(big.ms < quick::TEST_CHEAP_MS, "{} ms", big.ms);
+        assert_eq!(big.findings.iter().find(|f| f.id == MIXED_ID).unwrap().args["size"], (217_948_160 + MORE).to_string());
+        resize(0);
+    }
     // A normal modded pair of the same build needs only the header prefixes.
     header[24..32].copy_from_slice(NEW_HEADER);
     fx.write(BACKUP_FILES[0], &header);
-    let normal = quick::check(&fx.input(), quick::BUDGET);
+    let normal = quick::check(&fx.input(), quick::TEST_BUDGET);
     eprintln!("Hotfix 9 same build took {} ms", normal.ms);
     assert!(!normal.timed_out && !normal.findings.iter().any(|f| f.id == MIXED_ID));
+    assert!(normal.ms < quick::TEST_CHEAP_MS, "{} ms", normal.ms);
 }
 
 fn kfc4_header(size: usize, tag: &[u8]) -> Vec<u8> {
@@ -1353,7 +1376,7 @@ fn hotfix9_hosted_shroudforge_mixed_pair_warns_names_all_mods_and_uses_steam_ver
     let expected_mods = ["eml-pack-a", "eml-pack-b", "eml-pack-c", "sf-mod-a", "sf-mod-b", "eml-routed-d"];
 
     // 1. Pre-Play quick check catches the same-size changed header within budget and names all 6 mods.
-    let q = quick::check(&fx.input(), quick::BUDGET);
+    let q = quick::check(&fx.input(), quick::TEST_BUDGET);
     assert!(!q.timed_out, "{} ms", q.ms);
     let qf = q.findings.iter().find(|f| f.id == MIXED_ID).expect("quick check must catch ShroudForge mixed pair");
     assert_eq!(qf.args["file"], DATA_FILES[1]);
@@ -1420,7 +1443,7 @@ fn hotfix9_proton_mixed_pair_and_case_variants_work_end_to_end() {
     })).unwrap());
     list_pair(&fx, &new_kfc, CLEAN);
 
-    let q = quick::check(&fx.input(), quick::BUDGET);
+    let q = quick::check(&fx.input(), quick::TEST_BUDGET);
     assert!(!q.timed_out);
     assert!(q.findings.iter().any(|f| f.id == MIXED_ID), "quick check must handle Proton case variants");
 
@@ -1450,8 +1473,8 @@ fn hotfix9_quick_catches_rollback_and_same_version_baseline_mismatch() {
         std::fs::OpenOptions::new().write(true).open(fx.game.join(rel)).unwrap().set_len(bytes).unwrap();
     }
     // Rollback (live revision < saved revision): caught quickly without hashing 9.47 MiB.
-    let q = quick::check(&fx.input(), quick::BUDGET);
-    assert!(!q.timed_out, "{} ms", q.ms);
+    let q = quick::check(&fx.input(), quick::TEST_BUDGET);
+    assert!(!q.timed_out && q.ms < quick::TEST_CHEAP_MS, "{} ms", q.ms);
     assert!(q.findings.iter().any(|f| f.id == MIXED_ID), "rollback must be flagged");
 
     // Same-version-tag, same-size update (dev.30.6 shape) with baseline.json recording the older SHA-1.
@@ -1479,7 +1502,7 @@ fn hotfix9_quick_catches_rollback_and_same_version_baseline_mismatch() {
             "resources": {"size": 217_018_368, "modified": "1", "sha256": "b".repeat(64), "sha1": "0".repeat(40)}
         }
     })).unwrap());
-    let q3 = quick::check(&fx.input(), quick::BUDGET);
+    let q3 = quick::check(&fx.input(), quick::TEST_BUDGET);
     assert!(!q3.timed_out && !q3.findings.iter().any(|f| f.id == MIXED_ID));
 }
 
@@ -1877,7 +1900,7 @@ fn ual_failed_pre_device_startup_is_diagnosed_conditionally_as_non_blocking_advi
     assert!(report_finding(&s).is_none());
 
     // Pre-Play quick check stays non-blocking and never surfaces startup-loader-ual.
-    let q = quick::check(&fx.input(), quick::BUDGET);
+    let q = quick::check(&fx.input(), quick::TEST_BUDGET);
     assert!(!q.timed_out, "{} ms", q.ms);
     assert!(q.findings.iter().all(|qf| qf.id != "startup-loader-ual"), "{q:#?}");
 
@@ -2200,9 +2223,9 @@ fn standalone_eml_active_writer_names_writer_and_avoids_steam_verify_loop_in_ful
         report_finding(&s)
     );
 
-    // 2. Quick check matches the full scan finding (bar cleared token) within BUDGET.
-    let q = quick::check(&fx.input(), quick::BUDGET);
-    assert!(!q.timed_out, "{} ms", q.ms);
+    // 2. Quick check matches the full scan finding (bar cleared token), and stays cheap.
+    let q = quick::check(&fx.input(), quick::TEST_BUDGET);
+    assert!(!q.timed_out && q.ms < quick::TEST_CHEAP_MS, "{} ms", q.ms);
     let qf = q.findings.iter().find(|f| f.id == MIXED_ID).expect("quick standaloneEml");
     assert_eq!(qf.args.get("reason").map(String::as_str), Some("standaloneEml"));
     assert_eq!(qf.args.get("writerFile").map(String::as_str), Some("dbghelp.dll"));
@@ -2214,7 +2237,7 @@ fn standalone_eml_active_writer_names_writer_and_avoids_steam_verify_loop_in_ful
     *in_place_kfc.last_mut().unwrap() ^= 0x55;
     fx.write(DATA_FILES[0], &in_place_kfc);
     assert_eq!(fx.finding(MIXED_ID).unwrap().args.get("reason").map(String::as_str), Some("standaloneEml"));
-    let q_inplace = quick::check(&fx.input(), quick::BUDGET);
+    let q_inplace = quick::check(&fx.input(), quick::TEST_BUDGET);
     assert!(!q_inplace.timed_out, "{} ms", q_inplace.ms);
     assert_eq!(
         q_inplace.findings.iter().find(|f| f.id == MIXED_ID).unwrap().args.get("reason").map(String::as_str),
@@ -2249,7 +2272,7 @@ fn standalone_eml_preserves_healthy_installs_ambiguous_ownership_and_306_recover
         let fx = standalone_eml_fixture("standalone-eml-healthy");
         fx.write(BACKUP_FILES[1], &[0u8; 64]);
         assert!(fx.finding(MIXED_ID).is_none());
-        assert!(quick::check(&fx.input(), quick::BUDGET).findings.iter().all(|f| f.id != MIXED_ID));
+        assert!(quick::check(&fx.input(), quick::TEST_BUDGET).findings.iter().all(|f| f.id != MIXED_ID));
     }
 
     // 2. Filename-only dbghelp.dll (not PE-classified as EML): never attributed to standalone EML -> retains steam-verify.
@@ -2286,7 +2309,7 @@ fn standalone_eml_preserves_healthy_installs_ambiguous_ownership_and_306_recover
         let clean_kfc = kfc4_header(128, b"1326332|release_1.0|2026-12-15");
         fx.write(DATA_FILES[0], &clean_kfc);
         assert_eq!(fx.finding(MIXED_ID).unwrap().fix.unwrap().action.as_deref(), Some("steam-verify"));
-        let q = quick::check(&fx.input(), quick::BUDGET);
+        let q = quick::check(&fx.input(), quick::TEST_BUDGET);
         assert_eq!(q.findings.iter().find(|f| f.id == MIXED_ID).unwrap().fix.as_ref().unwrap().action.as_deref(), Some("steam-verify"));
     }
 
@@ -2341,7 +2364,7 @@ fn standalone_eml_preserves_healthy_installs_ambiguous_ownership_and_306_recover
                 "resources": {"size": 64, "modified": "1", "sha256": "b".repeat(64), "sha1": "0".repeat(40)}
             }
         })).unwrap());
-        let q = quick::check(&fx.input(), quick::BUDGET);
+        let q = quick::check(&fx.input(), quick::TEST_BUDGET);
         assert!(!q.timed_out, "{} ms", q.ms);
         assert_eq!(
             q.findings.iter().find(|f| f.id == MIXED_ID).unwrap().fix.as_ref().unwrap().action.as_deref(),
@@ -2368,7 +2391,7 @@ fn standalone_eml_preserves_healthy_installs_ambiguous_ownership_and_306_recover
         });
         fx.write("kiln/eml/ownership/enshrouded.json", serde_json::to_string(&receipt).unwrap().as_bytes());
         assert_eq!(fx.finding(MIXED_ID).unwrap().args.get("reason").map(String::as_str), Some("standaloneEml"));
-        let q = quick::check(&fx.input(), quick::BUDGET);
+        let q = quick::check(&fx.input(), quick::TEST_BUDGET);
         assert!(!q.timed_out, "{} ms", q.ms);
         assert_eq!(
             q.findings.iter().find(|f| f.id == MIXED_ID).unwrap().args.get("reason").map(String::as_str),
@@ -2458,8 +2481,8 @@ fn stale_backup_with_separate_loaders_explains_repeat_verify_loop_and_preserves_
         assert!(f.args["staleBackupFiles"].contains("enshrouded.kfc_resources.bak"));
 
         // Pre-Play quick check stays light and does not run the full-scan loader/mods sweep.
-        let q = quick::check(&fx.input(), quick::BUDGET);
-        assert!(!q.timed_out, "{} ms", q.ms);
+        let q = quick::check(&fx.input(), quick::TEST_BUDGET);
+        assert!(!q.timed_out && q.ms < quick::TEST_CHEAP_MS, "{} ms", q.ms);
         let qf = q.findings.iter().find(|f| f.id == MIXED_ID).expect("quick check still flags mismatch");
         assert_eq!(qf.fix.as_ref().unwrap().action.as_deref(), Some("steam-verify"));
         assert!(!qf.args.contains_key("staleBackupLoaders"));
@@ -2520,8 +2543,8 @@ fn stale_backup_with_separate_loaders_explains_repeat_verify_loop_and_preserves_
         // Files untouched by scan.
         assert!(fx.game.join(BACKUP_FILES[0]).is_file() && fx.game.join(BACKUP_FILES[1]).is_file());
         // Pre-Play quick check stays light and skips staleBackupAfterVerify.
-        let q = quick::check(&fx.input(), quick::BUDGET);
-        assert!(!q.timed_out, "{} ms", q.ms);
+        let q = quick::check(&fx.input(), quick::TEST_BUDGET);
+        assert!(!q.timed_out && q.ms < quick::TEST_CHEAP_MS, "{} ms", q.ms);
         assert!(q.findings.iter().all(|x| x.id != MIXED_ID), "quick check must stay clean when live files match Steam: {:?}", q.findings);
 
         // State C (33.13): the next start reapplies the stale pair, so the files differ again after Steam's check. The
@@ -2539,7 +2562,9 @@ fn stale_backup_with_separate_loaders_explains_repeat_verify_loop_and_preserves_
         assert!(step.contains("out of the game folder") && step.contains("winmm.dll") && step.contains("dbghelp.dll"), "{step}");
         assert!(step.contains("built-in feature"), "the modified EML note stays: {step}");
         assert!(!step.contains("(ShroudForge) out of"), "a loader's label is not where it goes: {step}");
-        assert!(f.text.contains("although Steam's file check ran") && f.text.contains("built-in feature"), "{}", f.text);
+        // the record of the Fix above still waits (Kiln has not seen Steam's files since): asked for, not "ran" (KR-2QZ6)
+        assert_eq!(f.args["verifyState"], "waiting");
+        assert!(f.text.contains("has not seen that check finish") && f.text.contains("built-in feature"), "{}", f.text);
         assert!(f.args["staleBackupLoaders"].contains("winmm.dll (ShroudForge)"), "{:?}", f.args);
         // the launcher's own words for that step: each loader's action, and the modified EML loader
         let moved = &f.args["staleLoadersMove"];

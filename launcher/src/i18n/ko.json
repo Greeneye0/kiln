@@ -8756,6 +8756,8 @@
         "standaloneEml": "마지막 실행 시 {writer}가 Kiln의 깨끗한 백업 쌍을 유지하지 않고 {file}을(를) 패치했습니다. {writerFile}이(가) 게임 폴더에 남아 있는 상태에서 Steam 무결성 검사를 실행하면 다음 실행 시 같은 불일치가 반복됩니다. {writerFile}을(를) 계속 사용하려면 Steam 검사를 반복하지 말고, Kiln이 관리하도록 하려면 {writerFile}을(를) 게임 폴더 밖으로 옮긴 뒤 Steam에서 한 번만 무결성 검사를 실행하세요.",
         "verifyLoopTitle": "Steam이 이미 게임 파일을 검사했지만, 실행할 때마다 무언가가 다시 바꿉니다",
         "verifyLoop": "이 게임은 이미 Steam 파일 검사를 실행했지만 데이터 파일이 다시 바뀌었습니다. 다른 모드 로더나 도구가 게임을 실행할 때마다 파일을 다시 쓰므로, Steam에서 다시 검사해도 해결되지 않습니다.",
+        "verifyLoopWaitingTitle": "Kiln이 Steam에 게임 파일 검사를 요청했지만, 그 후 파일이 다시 바뀌었습니다",
+        "verifyLoopWaiting": "Kiln이 {verifyAt}에 Steam에 게임 파일 검사를 요청했지만 그 검사가 끝난 것을 아직 확인하지 못했고, 그 후 데이터 파일이 바뀌었습니다. 다른 모드 로더나 도구가 게임을 실행할 때마다 파일을 다시 쓴다면, Steam에서 다시 검사해도 해결되지 않습니다.",
         "verifyLoopLoaders": "Kiln이 {staleBackupLoaders}와(과) 오래된 백업 {staleBackupFiles}을(를) 찾았습니다. 다시 검사하기 전에 오래된 백업을 게임 폴더 밖으로 옮기고, 이 로더들도 옮기거나 끄세요."
       },
       "outside-loader": {

@@ -8692,6 +8692,8 @@
         "standaloneEml": "{writer} hat beim letzten Start {file} gepatcht, ohne Kilns sauberes Backup-Paar zu erhalten. Eine Steam-Überprüfung, solange {writerFile} im Spielordner bleibt, führt beim nächsten Start erneut zu dieser Abweichung. Nutze {writerFile} weiter ohne wiederholte Steam-Überprüfung oder verschiebe {writerFile} aus dem Spielordner, bevor du die Dateien einmal in Steam für Kiln überprüfst.",
         "verifyLoopTitle": "Steam hat die Spieldateien schon überprüft, aber etwas ändert sie bei jedem Start wieder",
         "verifyLoop": "Die Steam-Überprüfung lief für dieses Spiel bereits, aber die Spieldaten haben sich wieder geändert. Ein anderer Mod-Loader oder ein anderes Tool schreibt sie bei jedem Spielstart neu, deshalb hilft eine weitere Überprüfung in Steam nicht.",
+        "verifyLoopWaitingTitle": "Kiln hat Steam gebeten, die Spieldateien zu überprüfen, aber sie haben sich danach wieder geändert",
+        "verifyLoopWaiting": "Kiln hat Steam am {verifyAt} gebeten, die Spieldateien zu überprüfen, und hat noch nicht gesehen, dass diese Überprüfung fertig wurde, aber die Spieldaten haben sich danach geändert. Wenn ein anderer Mod-Loader oder ein anderes Tool sie bei jedem Spielstart neu schreibt, hilft eine weitere Überprüfung in Steam nicht.",
         "verifyLoopLoaders": "Kiln hat {staleBackupLoaders} und das alte Backup {staleBackupFiles} gefunden: Verschiebe das alte Backup aus dem Spielordner und verschiebe auch diese Loader oder schalte sie aus, bevor du erneut überprüfst."
       },
       "outside-loader": {

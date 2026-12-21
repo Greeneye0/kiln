@@ -23,6 +23,18 @@ use std::time::{Duration, Instant};
 /// launcher waits for it a little longer at most, then starts anyway.
 pub const BUDGET: Duration = Duration::from_millis(100);
 
+/// The budget of the tests whose point is what the check finds, not how fast it is. On a loaded runner (win1 capped at
+/// x4.65) the work that takes 10-30 ms on an idle machine took 100-177 ms, [`BUDGET`] ran out, the findings were
+/// dropped and a different test failed each run (bugs-3324-tests review). The out-of-time path has its own test with
+/// a zero budget; the tests that prove the check stays cheap assert [`TEST_CHEAP_MS`] on its measured time.
+#[cfg(test)]
+pub(crate) const TEST_BUDGET: Duration = Duration::from_secs(30);
+
+/// The most a quick check of a test game at real sizes may take: ten times [`BUDGET`], generous on a loaded runner
+/// and still far under what reading or hashing a game data file of 48 GiB, or the page's full inventory, would take.
+#[cfg(test)]
+pub(crate) const TEST_CHEAP_MS: u64 = 1000;
+
 /// The quick check's result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -144,13 +156,17 @@ fn outside_loaders(game: &Path, start: Instant, budget: Duration) -> std::result
             .map(|e| (format!("kiln/{}", e.path), true)));
     }
     let mut found = Vec::new();
+    let sf_dropins = std::cell::OnceCell::new();
     for (name, chained) in names {
         if start.elapsed() >= budget { break; }
         let Ok(Some(path)) = game_file(game, &name) else { continue };
         let Some(class) = proxy_class(&path).filter(|c| c.modified.is_none()) else { continue };
         let Some(engine) = crate::engines::Engine::of_proxy(class.kind).filter(|e| hosted_engine(*e)) else { continue };
-        if !ModKind::ALL.into_iter().any(|k| (k.engine() == Some(engine)
-            || (engine == crate::engines::Engine::ShroudForge && k == ModKind::Eml)) && view.enabled(k).next().is_some()) {
+        // the page's gate ([`super::loader_counts`]), over the kinds that engine's loader runs (ShroudForge's runs EML too)
+        let kinds: Vec<ModKind> = ModKind::ALL.into_iter()
+            .filter(|k| k.engine() == Some(engine) || (engine == crate::engines::Engine::ShroudForge && *k == ModKind::Eml))
+            .collect();
+        if !loader_counts(game, &view, engine, &kinds, &sf_dropins) {
             continue;
         }
         let id = format!("outside-loader-{}", engine_word(engine));
