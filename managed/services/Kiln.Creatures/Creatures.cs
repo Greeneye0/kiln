@@ -293,7 +293,9 @@ public static unsafe partial class Creatures
 
     private static readonly HashSet<ModContext> WatchedMods = [];
 
-    private static void Watch(ModContext mod)
+    // Subscribes Kiln.Creatures' unload cleanup (Retire) once per loaded mod instance (a reload's new context gets its
+    // own): OwnerKey.Caller and a DespawnOnUnload spawn.
+    internal static void Watch(ModContext mod)
     {
         lock (WatchedMods)
             if (!WatchedMods.Add(mod))

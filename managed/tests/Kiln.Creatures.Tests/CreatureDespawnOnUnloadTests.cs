@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: MIT
+// Creatures.Spawn(..., DespawnOnUnload: true): the spawning mod's creatures go when it unloads, also for a mod that only
+// spawns (nothing else of it registers Kiln.Creatures' unload cleanup) and for one that unloads while the spawn is under way.
+using Xunit;
+using Kiln;
+using Kiln.TestKit;
+
+namespace Kiln.CreaturesTests;
+
+public sealed class CreatureDespawnOnUnloadTests
+{
+    private static readonly WorldPosition At = new(20, 0, 20);
+
+    private static KilnHarness Start()
+    {
+        var kiln = new KilnHarness();
+        kiln.Spawned.AddTemplate("Animal_Wolf_T1", TemplateKind.Creature, "Wolf");
+        kiln.Spawned.AddTemplate("Enemy_Vukah_Melee", TemplateKind.Creature, "Vukah Melee");
+        kiln.Step(2);
+        return kiln;
+    }
+
+    private static EntityId Spawned(Task<EntityId> spawn)
+    {
+        Assert.True(spawn.IsCompletedSuccessfully, spawn.Exception?.ToString());
+        return spawn.Result;
+    }
+
+    private static int Destroys(KilnHarness kiln, EntityId e) =>
+        kiln.Spawned.Calls.Count(c => c.Kind == FakeSpawnKind.Destroy && c.Entity == e);
+
+    [Fact]
+    public void A_mod_that_only_spawns_loses_its_DespawnOnUnload_creatures_when_it_unloads()
+    {
+        using var kiln = Start();
+        var mod = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("despawn-spawn-only"));
+        kiln.Step();
+
+        var goes = Spawned(kiln.As(mod, () => Creatures.Spawn("Animal_Wolf_T1", At)));
+        var stays = Spawned(kiln.As(mod, () => Creatures.Spawn("Enemy_Vukah_Melee", At,
+            options: new CreatureSpawnOptions { DespawnOnUnload = false })));
+        Assert.Equal(2, kiln.Spawned.All.Count);
+
+        kiln.Unload(mod, checkCollected: false);
+        kiln.Step();
+
+        var left = kiln.Spawned.All.Select(s => s.Entity).ToList();
+        Assert.DoesNotContain(goes, left);
+        Assert.Contains(stays, left);   // DespawnOnUnload false: unchanged, the creature stays
+    }
+
+    [Fact]
+    public void A_mod_that_only_spawns_is_collected_after_its_unload()
+    {
+        using var kiln = Start();
+        var mod = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("despawn-collected"));
+        kiln.Step();
+        Spawned(kiln.As(mod, () => Creatures.Spawn("Animal_Wolf_T1", At)));
+
+        kiln.Unload(mod);   // checks the load context is collected: the despawn record must not pin the mod
+        Assert.Empty(kiln.Spawned.All);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_mod_that_unloads_while_its_spawn_is_under_way_loses_the_creature_at_once(bool variant)
+    {
+        using var kiln = Start();
+        var mod = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("despawn-mid-spawn"));
+        kiln.Step();
+        if (variant) kiln.As(mod, () => CreatureVariants.Register(new CreatureVariant { Id = "wolf_mid", Base = "Animal_Wolf_T1" }));
+        var context = mod.Context;
+
+        // The mod's unload lands between the spawn and its result (Kiln's own handler: no mod owns it).
+        var retire = kiln.Run(() => Events.On<EntitySpawnedEvent>(_ => context.Retire()));
+        var e = Spawned(kiln.As(mod, () => Creatures.Spawn(variant ? "wolf_mid" : "Animal_Wolf_T1", At)));
+        kiln.Run(retire.Dispose);
+
+        Assert.False(context.Alive);
+        Assert.DoesNotContain(e, kiln.Spawned.All.Select(s => s.Entity));
+        Assert.Equal(1, Destroys(kiln, e));
+    }
+
+    [Fact]
+    public void A_hot_reload_takes_the_old_loads_creatures_and_leaves_the_new_loads_to_its_own_unload()
+    {
+        using var kiln = Start();
+        var mod = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("despawn-reload"));
+        kiln.Step();
+        var oldContext = mod.Context;
+        var old = Spawned(kiln.As(mod, () => Creatures.Spawn("Animal_Wolf_T1", At)));
+
+        kiln.Reload(mod, checkCollected: false);
+        kiln.Step();
+        Assert.NotSame(oldContext, mod.Context);
+        Assert.DoesNotContain(old, kiln.Spawned.All.Select(s => s.Entity));
+
+        // same mod id, new instance: it subscribes its own cleanup and the old one's is spent
+        var fresh = Spawned(kiln.As(mod, () => Creatures.Spawn("Enemy_Vukah_Melee", At)));
+        kiln.Step();
+        Assert.Contains(fresh, kiln.Spawned.All.Select(s => s.Entity));
+
+        kiln.Unload(mod, checkCollected: false);
+        kiln.Step();
+        Assert.Empty(kiln.Spawned.All);
+        Assert.Equal(1, Destroys(kiln, old));
+        Assert.Equal(1, Destroys(kiln, fresh));
+    }
+
+    [Fact]
+    public void A_mod_that_also_uses_Creatures_Of_gets_each_creature_destroyed_once()
+    {
+        using var kiln = Start();
+        var mod = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("despawn-with-of"));
+        kiln.Step();
+
+        var first = Spawned(kiln.As(mod, () => Creatures.Spawn("Animal_Wolf_T1", At)));
+        kiln.As(mod, () => { _ = Creatures.Of(first); });   // OwnerKey.Caller registers the same cleanup
+        var second = Spawned(kiln.As(mod, () => Creatures.Spawn("Enemy_Vukah_Melee", At)));
+
+        kiln.Unload(mod, checkCollected: false);
+        kiln.Step();
+
+        Assert.Empty(kiln.Spawned.All);
+        Assert.Equal(1, Destroys(kiln, first));
+        Assert.Equal(1, Destroys(kiln, second));
+    }
+}

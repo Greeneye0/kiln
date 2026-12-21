@@ -326,10 +326,20 @@ public static class CreatureVariants
                 try { Spawn.Destroy(e); } catch { /* not on the tick thread or already gone */ }
     }
 
-    internal static void TrackDespawn(ModContext mod, EntityId e)
+    // A DespawnOnUnload spawn has landed (tick thread, as the unload). A mod that only spawns calls nothing else that
+    // subscribes the unload cleanup, so subscribe it here; a mod that unloaded while the spawn was under way is past its
+    // cleanup, so its creature goes at once (false: destroyed).
+    internal static bool TrackDespawn(ModContext mod, EntityId e)
     {
+        if (!mod.Alive)
+        {
+            try { Spawn.Destroy(e); } catch { /* already gone */ }
+            return false;
+        }
+        Creatures.Watch(mod);
         if (!Despawn.TryGetValue(mod, out var l)) Despawn[mod] = l = [];
         l.Add(e);
+        return true;
     }
 
     // noLeash: why its spawn could not make room for a leash
@@ -379,16 +389,18 @@ public static class CreatureVariants
         // by name: kiln.spawn finds kiln.content clones by name as soon as they are registered
         string? noLeash = null;
         var settings = e.Variant.Leash != null ? ChaseLeash.For(e.BaseName, out noLeash) : null;
+        // Spawn.Entity completes before it returns (Task.FromResult), so this runs in the same call and is never a
+        // dropped continuation; Creatures.Spawn promises as much. If that ever changes, tracking must move before the await.
         var id = await Spawn.Entity(e.BaseName, pos, yaw, new SpawnOptions { Tag = o.Tag, Flags = o.Flags, Components = settings != null ? [settings] : null });
+        if (o.DespawnOnUnload && mod != null && !TrackDespawn(mod, id)) return id;  // the mod is gone: no layers for it
         ApplyTo(id, e, natural: false, noLeash);
-        if (o.DespawnOnUnload && mod != null) TrackDespawn(mod, id);
         return id;
     }
 
     internal static async Task<EntityId> SpawnPlain(string template, WorldPosition position, float yaw, CreatureSpawnOptions o)
     {
         var mod = ModContext.CurrentMod;
-        var id = await Spawn.Entity(template, position, yaw, new SpawnOptions { Tag = o.Tag, Flags = o.Flags });
+        var id = await Spawn.Entity(template, position, yaw, new SpawnOptions { Tag = o.Tag, Flags = o.Flags });  // completes at once (SpawnVariant)
         if (o.DespawnOnUnload && mod != null) TrackDespawn(mod, id);
         return id;
     }
