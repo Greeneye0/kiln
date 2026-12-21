@@ -244,7 +244,7 @@ Blocks.Define("highlight", new KeyBindingBlock
   ([`Map.State`](../services/map.md)).
 - **A value that cannot be read now** (no world yet, nothing published, the config is gone) is no value: the key does not fire.
 - Kiln looks at the value once a tick, and at a `game.*` or `config.*` value again at each press. So a key is right in the pause menu of
-  an offline world and in the main menu too, where nothing ticks.
+  an offline world too, where nothing ticks.
 - `contextLabel` stays the player's text. Kiln does not write one from `context`.
 
 In C# the same is `Context = new UiKeyContext { Of = "game.screen", Is = "Map" }`. Kiln keeps one `KeyContext` per value and gives it to

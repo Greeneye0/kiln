@@ -3,7 +3,7 @@
 // value its key names: one KeyContext per value, shared by every key that names it (a game.* value's by every pack's), its
 // Active the value now in one written form (Canonical), which is what a key's `is` was compiled to. UiRuntime's tick writes
 // Active when the value changes, and only then: what a mod's code set there meanwhile stays until that. A key press looks too:
-// the pause menu of an offline world and the main menu have no ticks.
+// an offline world has no ticks while it is paused.
 using System.Globalization;
 
 namespace Kiln;
