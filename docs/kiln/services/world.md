@@ -414,8 +414,9 @@ presentation; a program that must change what others see belongs in the server w
   `write_other` refuses it in a client program. Not because of the save (per the notes the game's WriteOther marks only a
   server-world block) but because the other-entity path of a client job has not been read in a client run; the foreign
   views' `foreign_write` and `foreign_attr_changed` refuse from a client program too. A `TryWrite` raises `ClientComponentWrittenEvent` (Kiln.World; entity,
-  component, the bytes before and after, `Writer` `"<modid>/program:<key>"`) while it has listeners. Whether every game
-  version leaves such an unmarked write alone has not been run in a game: guided check `programs.client-visual`.
+  component, the bytes before and after, `Writer` `"<modid>/program:<key>"`) while it has listeners. A write does not
+  always show: on client 27410447 a `RenderTransform` write to a placed barrel landed, but the barrel was still drawn at
+  its old place (guided check `programs.client-visual`, failed).
   `World.Write` has no client world.
 - **Events.** `EcsProgramRefusedEvent` and `ClientComponentWrittenEvent` arrive on the game's main thread, in the client
   world's next Pre (on a host too, never on the server's tick), where a handler may touch the client world; one of a
@@ -435,9 +436,10 @@ presentation; a program that must change what others see belongs in the server w
   kiln.caps. Nothing is added to the game's tables and the server world's programs dispatch as before. Once a client
   declaration was accepted at the start (or a native service registered one) every client world registers it, also
   after its mod unloaded (inert): the slot and that cost stay for the process.
-- Not yet run in a game client: guided checks `programs.client-baseline`, `14-client-world-programs`,
-  `programs.client-joined`, `14-q4`, `programs.client-emf`, `programs.client-visual`, `programs.client-persistence`,
-  `programs.client-rejoin`, `programs.client-delayed-stop`, `programs.client-exit`
+- Run in a game client (27410447, 0.2.0-dev.33.22, a hosted local world): guided checks `14-client-world-programs`,
+  `14-q4`, `programs.client-emf` and `programs.client-exit` passed; `programs.client-visual` failed (Writes, above). Not
+  yet run: `programs.client-baseline`, `programs.client-joined`, `programs.client-persistence`, `programs.client-rejoin`,
+  `programs.client-delayed-stop`
   (mods/tests/client-pass, with the fixture mods/tests/client-programs-fixture and the EMF probe mods/tests/emf-client-test).
 - Native code: `register_program_world`, `program_world_state`, `bind_program_world` and `unbind_program_world` at the
   end of the kiln.world table (offsets 496 to 520, after the foreign views at 448 to 488; the table is 528 bytes;
