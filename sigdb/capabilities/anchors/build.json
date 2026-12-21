@@ -5,9 +5,9 @@
   "anchors": {
     "docs/re/build.md:762-817": "## 15. Prop scale, and",
     "docs/re/build.md:1029-1093": "## 19. The fog VoxelWorld",
-    "docs/re/world.md:1126-1357": "## The water store: World",
-    "docs/re/world.md:1226-1296": "**Waking a sleeping chunk",
-    "docs/re/world.md:1358-1453": "### A player's water",
+    "docs/re/world.md:1130-1361": "## The water store: World",
+    "docs/re/world.md:1230-1300": "**Waking a sleeping chunk",
+    "docs/re/world.md:1362-1457": "### A player's water",
     "managed/services/Kiln.Build/BaseLimits.cs:64-94": "public static BaseLimits",
     "managed/services/Kiln.Build/BaseLimits.cs:77": "private struct NetworkServerProgress",
     "managed/services/Kiln.Build/Blocks.cs:254-255": "[TickThreadOnly, RequiresCapability(\"build.block_info",
