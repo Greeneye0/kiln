@@ -267,7 +267,7 @@ Kiln.Saves/Backups.cs	1	0	0
 Kiln.Saves/CarriedSync.cs	1	0	0
 Kiln.Saves/CharacterSync.cs	1	0	0
 Kiln.Saves/InstanceCommand.cs	1	0	0
-Kiln.Saves/InstanceData.cs	3	0	0
+Kiln.Saves/InstanceData.cs	2	0	0
 Kiln.Saves/InstanceSync.cs	1	0	0
 Kiln.Saves/ItemUid.cs	1	0	0
 Kiln.Saves/PaidChanges.cs	2	0	1

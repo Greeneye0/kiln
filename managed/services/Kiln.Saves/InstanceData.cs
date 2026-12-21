@@ -195,6 +195,9 @@ public static partial class InstanceData
     /// <c>OnLoad</c>; the same name again returns the same key. On a game client too (since 0.2.0-dev.27): the client
     /// side of a mod declares the key the same way, with the same <see cref="InstanceKeyOptions.Sync"/>, and reads the
     /// server's values with it (<see cref="Synced{T}(EntityId, InstanceKey{T})"/>).</summary>
+    /// <remarks>A late call of the mod's unloaded instance (a delegate of it that still runs on the tick after its unload;
+    /// logged once) declares nothing: the key it gets is declared nowhere, and its uses are refused as an unloaded mod's key
+    /// are (since 1.0; before, the key was declared for the unloaded instance and kept for the process).</remarks>
     /// <param name="name">Unique within the mod, at most 200 characters.</param>
     /// <param name="options">Where values are kept, which item types may carry them, and which players get them.</param>
     /// <exception cref="ArgumentException">An empty or too long name, an unknown <see cref="Kiln.Persist"/> or
@@ -214,9 +217,14 @@ public static partial class InstanceData
         if (!(options.NearbyRadius >= InstanceKeyOptions.MinNearbyRadius && options.NearbyRadius <= InstanceKeyOptions.MaxNearbyRadius))
             throw new ArgumentException($"NearbyRadius {options.NearbyRadius} is outside {InstanceKeyOptions.MinNearbyRadius} to {InstanceKeyOptions.MaxNearbyRadius} metres", nameof(options));
         if (options.Items is { Count: 0 }) throw new ArgumentException("Items lists no item type; give at least one, or null for any item", nameof(options));
-        if (options.Persist == Persist.Carried && !CarriedDeclarable(ModContext.CurrentMod))
+        var caller = ModContext.CurrentMod;
+        if (options.Persist == Persist.Carried && !CarriedDeclarable(caller))
             throw new KilnUnavailableException(CarriedCapability, CarriedReason);
-        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException(
+        // A late call of the mod's unloaded instance (a delegate of it run on the tick after its unload; logged once) declares
+        // nothing: its key is declared nowhere, so its uses are refused as an unloaded mod's key, as they were before 1.0, when
+        // it was declared for that instance and kept, with T (the gone mod's type), for the process.
+        if (caller is { Alive: false } && ModContext.LateCall("InstanceData.Key", caller)) return InstanceStore.Undeclared<T>(caller, name, options);
+        var mod = caller ?? throw new InvalidOperationException(
             "InstanceData.Key must be called from a mod's code (OnLoad, its handlers, or a static field of the mod's class read there)");
         var key = SavesRuntime.Store.Instances.Declare<T>(mod, name, options);
         InstanceCommand.Ensure();

@@ -23,6 +23,23 @@ public sealed class SavesLateCallTests : IDisposable
         _native.Dispose();
     }
 
+    // R3a second review (the first review's "not fixed" InstanceData.Declare): a late Key of the mod's unloaded instance (a
+    // delegate of it run on the tick after its unload) declared the key for that instance and kept it, with T (a type of the
+    // gone mod's assembly), for the process: the drop of a mod's keys at its unload had run. Its uses were refused anyway (the
+    // key's mod has unloaded). It declares nothing now, and its key is refused the same way.
+    [Fact]
+    public void A_late_Key_of_an_unloaded_mods_instance_declares_and_keeps_nothing()
+    {
+        var mod = TestMods.Create("late-key");
+        var instances = InstanceHarness.Store.Instances;
+        InstanceKey<Kills>? key = null;
+        LateCalls.LateCall(mod, () => key = InstanceData.Key<Kills>("kills"), () => instances.HoldsKeysOf(mod), LateCallShapes.OnTick);
+        Assert.NotNull(key);
+        Assert.Equal("late-key", key.Mod);
+        Assert.False(instances.HoldsKeysOf(mod));
+        Assert.False(instances.IsDeclared(key.Info));
+    }
+
     [Fact]
     public void A_late_call_of_an_unloaded_mod_reads_writes_and_deletes_no_saved_data_of_its_next_load()
     {

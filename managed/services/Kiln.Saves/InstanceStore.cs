@@ -485,12 +485,23 @@ internal sealed partial class InstanceStore
                                             $"{(have.Items is null ? "" : $", {have.Items.Count} items")}, Sync {have.Sync})", nameof(name));
             return (InstanceKey<T>)have.Key!;
         }
+        var key = Undeclared<T>(mod, name, options);
+        map[name] = key.Info;
+        return key;
+    }
+
+    /// <summary>A key of <paramref name="mod"/> that is declared nowhere (<see cref="IsDeclared"/> false): what a late
+    /// <see cref="InstanceData.Key{T}"/> of the mod's unloaded instance answers. Nothing keeps it but its caller.</summary>
+    internal static InstanceKey<T> Undeclared<T>(ModContext mod, string name, InstanceKeyOptions options) where T : class, new()
+    {
         var info = new InstanceKeyInfo(mod, name, typeof(T), options.Persist, options.Items) { Sync = options.Sync, NearbyRadius = options.NearbyRadius };
         var key = new InstanceKey<T>(info);
         info.Key = key;
-        map[name] = info;
         return key;
     }
+
+    /// <summary>Tests: a key of <paramref name="mod"/> is declared here (its map of keys exists).</summary>
+    internal bool HoldsKeysOf(ModContext mod) => _keys.ContainsKey(mod);
 
     internal bool IsDeclared(InstanceKeyInfo info) =>
         info.Mod.Alive && _keys.TryGetValue(info.Mod, out var map) && map.TryGetValue(info.Name, out var have) && ReferenceEquals(have, info);
