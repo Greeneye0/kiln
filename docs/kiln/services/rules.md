@@ -1240,7 +1240,9 @@ largest finite speed. For example, More Spells' Fly (`CharacterFlight = Unlimite
 `FlightVerticalSpeed = 3` for a slow float.
 
 - **Several rule sets**: the rule set set last that names a speed wins, each value on its own, as with `FlightPose`. A
-  set that leaves a value null has no say on it.
+  set that leaves a value null has no say on it. "Last" is the order of `Rules.Active` (the order the sets were applied):
+  `RuleSet.Update` changes a set's speed in its place, so a mod that changes the speed mid-flight with `Update` still
+  loses to a set applied after it that names one. When the winning set ends, the one before it that names a value wins.
 - **NoClip too**: NoClip is the same flight without collision (the same mover hook, the same jump, sneak and sprint), so
   the speeds apply to it as `FlightPose` does. They take effect only while there is a flight (`CharacterFlight` or
   `NoClip`); without one they change nothing, and they grant nothing in creative mode.
