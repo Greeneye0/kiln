@@ -4513,6 +4513,7 @@
     "empty": "Noch keine Konfigurationen",
     "emptyHint": "Mods schreiben ihre Konfiguration und ihr Schema beim ersten Laden.",
     "files": "Konfigurationsdateien",
+    "openFolder": "Konfigurationsordner öffnen",
     "rawTip": "Kein Schema-Abbild: nur Rohbearbeitung",
     "raw": "roh",
     "schemaSub": "{version} · Schema {ago}",

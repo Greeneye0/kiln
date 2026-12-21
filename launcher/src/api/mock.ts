@@ -1399,7 +1399,21 @@ const newItemsSchema: SchemaSnapshot = {
 const configs = new Map<string, Map<string, MockFile>>();
 const targetKey = (t: ConfigTarget) => JSON.stringify(t);
 
+/** A remote server's configs are its admin pages' (commands/config.rs `config_dir` refuses it): every config command
+ *  fails, so its Configs window shows "Configs unavailable" and no "Open config folder". */
+const REMOTE_CONFIGS = "Remote servers edit configs through the admin pages.";
+/** Where a target's configs are on disk, with `config_dir`'s refusals (commands/config.rs): what "Open config folder" opens. */
+function configFolderPath(t: ConfigTarget): string {
+  if ("profile" in t) return profiles.has(t.profile) ? `${mockDataDir()}/profiles/${t.profile}/config` : reject("not_found", `No profile '${t.profile}'.`);
+  if ("server" in t) {
+    const s = mockServers.get(t.server) ?? reject("not_found", `No server '${t.server}'.`);
+    return `${s.inst.dir || reject("unsupported", REMOTE_CONFIGS)}/kiln/config`;
+  }
+  const g = games.find((x) => x.id === t.game) ?? reject("not_found", `No game '${t.game}'. Detect or add it on Play.`);
+  return `${g.path}/kiln/config`;
+}
 function configFolder(t: ConfigTarget): Map<string, MockFile> {
+  if ("server" in t && mockServers.has(t.server) && !mockServers.get(t.server)!.inst.dir) reject("unsupported", REMOTE_CONFIGS);
   const k = targetKey(t);
   let f = configs.get(k);
   if (!f) {
@@ -3174,6 +3188,7 @@ const handlers: Record<string, Handler> = {
     return [...configFolder(target).entries()].map(([file, f]): ConfigFileInfo =>
       ({ file, mod: f.mod, kind: f.kind, hasSchema: !!f.schema, modVersion: f.schema?.modVersion ?? null, modified: f.modified, orphaned: "profile" in target && mockOrphaned(installed, file, f.mod) }));
   },
+  config_open_folder: (a) => { openedPaths.push(configFolderPath(a.target as ConfigTarget)); return null; },
   config_read: (a) => { const f = configFolder(a.target as ConfigTarget).get(S(a.file)) ?? reject("not_found", `No config ${S(a.file)}.`); return doc(S(a.file), f); },
   config_set: (a) => {
     const folder = configFolder(a.target as ConfigTarget);

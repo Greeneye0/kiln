@@ -4534,6 +4534,7 @@
     "empty": "Pas encore de configuration",
     "emptyHint": "Les mods écrivent leur configuration et leur schéma la première fois qu'ils se chargent.",
     "files": "Fichiers de configuration",
+    "openFolder": "Ouvrir le dossier de configuration",
     "rawTip": "Pas d'instantané du schéma : modification brute uniquement",
     "raw": "brut",
     "schemaSub": "{version} · schéma {ago}",
