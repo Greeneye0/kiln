@@ -61,7 +61,7 @@ test("Add imports a mod from a folder its loader does not read, and it is on", a
   await expect(listRow(page, "Pack Mule").getByRole("button", { name: "Duplicate installation" })).toBeVisible();
   const p = await api<{ mods: Record<string, { id: string; enabled: boolean }[]> }>(page, "profileGet", "ember-run");
   expect(p.mods.emf.find((m) => m.id === "pack-mule")?.enabled).toBe(true);
-  // the Library copy is a row of its own, on
+  // the Library row is on
   await expect(page.locator(".k-hero").getByRole("switch", { name: "Pack Mule" })).toHaveAttribute("aria-checked", "true");
 });
 

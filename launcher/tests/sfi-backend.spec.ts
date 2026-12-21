@@ -36,9 +36,9 @@ async function again(page: Page) {
 const card = (page: Page) => page.getByRole("region", { name: "ShroudForge", exact: true });
 const row = (page: Page, b: string) => card(page).getByTestId(`sf-backend-${b}`);
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Change the ShroudForge backend?" });
-/** ShroudForge 1.8 as a backend ("sf18", "1.8"). "My installed ShroudForge" names the versions it is for ("1.8.4 or older",
- *  029e87d114), which is not that backend: a version with a third part does not count. */
-const SF18 = /sf18|1\.8(?![.\d])/;
+/** ShroudForge 1.8 as a backend ("sf18", "1.8", "1.8." at a sentence's end). "My installed ShroudForge" names the versions
+ *  it is for ("1.8.4 or older", 029e87d114), which is not that backend: a version with a third part does not count. */
+const SF18 = /sf18|1\.8(?!\.?\d)/;
 
 test("default, then the older switch, then a choice that replaces it (one key written)", async ({ page }) => {
   await open(page);
