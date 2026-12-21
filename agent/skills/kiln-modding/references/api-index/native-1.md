@@ -251,7 +251,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_build.h `KilnBuildApi.voxel_store_stats` @272 `0.2.65` — Appended at 272 (since 0.2.0-dev.33.10; check header.size).
 
 ## services/kiln_camera.h — service `kiln.camera`
-### KilnCameraApi — 88 bytes
+### KilnCameraApi — 104 bytes
 - kiln_camera.h `KilnCameraApi.capabilities` @8 `0.2.17` — Which KILN_CAMERA_CAP_* work for 'endpoint' (KILN_CAMERA_SERVER_MODE, ...).
 - kiln_camera.h `KilnCameraApi.apply` @16 `0.2.17` — A new lease.
 - kiln_camera.h `KilnCameraApi.update` @24 `0.2.17` — Replaces the lease's whole request (not a merge).
@@ -262,6 +262,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_camera.h `KilnCameraApi.bind_transport` @64 `0.2.17` — Framework-private: one bridge at a time; the table is copied. unbind after the bridge drained its work.
 - kiln_camera.h `KilnCameraApi.unbind_transport` @72 `0.2.17`
 - kiln_camera.h `KilnCameraApi.transport_ended` @80 `0.2.17` — The client ended a remote lease by itself.
+- kiln_camera.h `KilnCameraApi.lease_info` @88 `upcoming` — The reads of apply, update and end: any owner's lease, any thread.
+- kiln_camera.h `KilnCameraApi.leases_of` @96 `upcoming`
 
 ## services/kiln_caps.h — service `kiln.caps`
 ### KilnCapsApi — 64 bytes

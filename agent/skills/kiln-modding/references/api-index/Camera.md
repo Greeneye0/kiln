@@ -2,9 +2,12 @@
 
 ## Camera `0.2.17` — Camera overrides.
 - `static Changed -> Action<CameraChange>?` — Every change of every camera lease: applied, updated, ended (with the reason).
+- `static CurrentOf(CameraEndpoint endpoint, EntityId player = default(EntityId)) -> CameraLeaseInfo?` `upcoming` — The lease in force on one camera (Active or Ending), or null: the camera is the game's own, or only a Pending...
 - `static End(CameraLease lease) -> Task<CameraResult>` — Ends a lease of the calling mod.
 - `static GetCapabilities(CameraEndpoint endpoint, EntityId player = default(EntityId)) -> CameraCapability` — What the camera service can do for `endpoint`.
 - `static GetVisual() -> CameraVisualResult` — The camera the newest frame was drawn with.
+- `static InfoOf(CameraLease lease) -> CameraLeaseInfo?` `upcoming` — The lease as kiln.camera holds it now: its state, the request in force and whose it is.
+- `static LeasesOf(CameraEndpoint endpoint, EntityId player = default(EntityId)) -> IReadOnlyList<CameraLeaseInfo>` `upcoming` — The live leases of one camera: the one in force (Active or Ending) first, then the one that waits to replace it...
 - `static Set(EntityId player, CameraOverride request) -> Task<CameraResult>` — A camera request of the server for `player`: a mode lock (see `Camera.SetMode`), or visual parts for a player whose...
 - `static SetLocal(CameraOverride request) -> Task<CameraResult>` — A camera for this client's own player: a path, a follow profile, a lens, a shake.
 - `static SetMode(EntityId player, CameraMode mode, TimeSpan duration, CameraTransitionOverride transition = CameraTransitionOverride.None, int priority = 0) -> Task<CameraResult>` — Locks `player`'s camera to one of the game's own modes for `duration`.
@@ -59,6 +62,21 @@ enum: VisualOnly, StockMode, AimToo
 - `Player { get; init; } -> EntityId` — The player whose camera it is.
 - `SessionGeneration { get; init; } -> uint` — The world the lease belongs to: it ends when that world stops.
 - `Value { get; init; } -> ulong` — The lease's number; never reused while the game runs.
+
+## CameraLeaseInfo `upcoming` — One live camera lease as kiln.camera holds it now (`Camera.InfoOf`, `Camera.LeasesOf`, `Camera.CurrentOf`): its state, the request in force and whose it is.
+- `DisplayName { get; init; } -> string` — Whose lease and what it does, for a player or an admin: "\<holder>: \<parts>".
+- `Elapsed { get; init; } -> TimeSpan` — Time on the lease's clock as this process saw it, in whole milliseconds: from the step its first revision took...
+- `FromServer { get; init; } -> bool` — A server's `Camera.Set` as this client shows it (a joined client, or a hosting client's own player): a...
+- `Lease { get; init; } -> CameraLease` — The lease, as `CameraResult.Lease` gave it.
+- `Mine { get; init; } -> bool` — The mod whose code reads it holds it (the same native owner: on a hosting client a mod's client and server instances...
+- `Mod { get; init; } -> string?` — The id of the loaded mod that holds it; null when none does (Kiln's own, a native plugin, or a server's request...
+- `Request { get; init; } -> CameraOverride` — The whole request in force (an `Camera.Update` replaces it whole); while `CameraLeaseState.Pending`, the one asked.
+- `Revision { get; init; } -> ulong` — The revision in force: 1 after the first apply, higher after each update (as `CameraResult.Revision`); 0 while...
+- `State { get; init; } -> CameraLeaseState` — Pending, Active or Ending.
+- `UpdatePending { get; init; } -> bool` — An `Camera.Update` of it waits for its answer; `CameraLeaseInfo.Request` and `CameraLeaseInfo.Revision` are still...
+
+## CameraLeaseState `upcoming` — Where a live camera lease stands (`CameraLeaseInfo.State`).
+enum: Pending, Active, Ending
 
 ## CameraLens `0.2.17` — A field of view, alone or next to a path, profile or shake.
 - `CameraLens(float FieldOfViewDegrees)`
