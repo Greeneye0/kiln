@@ -4448,7 +4448,8 @@ pub fn build(input: &ReportInput) -> Report {
             if let Some(words) = &st.world_writes_off {
                 cx.find("world-writes-off", Level::Problem, format!(
                     "Kiln's own world write program did not start at the last start, so World.Write was off: mods that change creatures, items or \
-                     other things in the world through it did not work (kiln.log: {words})."));
+                     other things in the world through it did not work (kiln.log: {words}). If the world program slots were full too, \
+                     switch off a mod you do not need."));
             }
             if !st.world_programs_refused.is_empty() {
                 const NAMED: usize = 8;
@@ -4456,8 +4457,8 @@ pub fn build(input: &ReportInput) -> Report {
                 let more = st.world_programs_refused.len().saturating_sub(NAMED);
                 let more = if more > 0 { format!(" and {more} more") } else { String::new() };
                 cx.find("world-programs-full", Level::Warning, format!(
-                    "Kiln's 64 world program slots were full at the last start, so these programs of mods did not start: {named}{more}. \
-                     Parts of those mods did not work. Switch off mods you do not need."));
+                    "Kiln's 64 world program slots were full at the last start, so these world programs did not start: {named}{more}. \
+                     Parts of the mods that use them did not work. Switch off mods you do not need."));
             }
         }
     } else {
