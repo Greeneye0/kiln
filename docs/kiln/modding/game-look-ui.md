@@ -255,6 +255,34 @@ if (frame is null || !ui.NineSlice(frame, x0, y0, x1, y1, t[UiToken.Trim]))
     ui.DrawRect(UiLayer.Window, x0, y0, x1, y1, t[UiToken.Edge], 0, 2 * ui.Scale);  // the flat fallback: an outline
 ```
 
+### Discovering paths
+
+`UiGameLook.ArtPaths(prefix)` lists the texture field paths this build's UI configuration declares — the dotted names
+`ArtAt` takes — so you do not hardcode them. It walks the game's own reflection, the same field tree `ArtAt` resolves
+against (`keen::FbUiBundle` and its nested structs, the fields of type `UiTexture` or `UiNineSliceTexture`), sorted;
+`prefix` keeps the paths that start with it (ordinal, on the whole dotted path; null or empty lists them all). It is a
+plain string prefix, not matched per path segment: a trailing dot (`"icons.statusIcons."`) scopes the list to that
+subtree. A path
+says the field exists in this build; whether its picture can be read stays `ArtAt`'s answer (`Loading`, then `Ready`
+or `Missing`). Empty on a dedicated server, or where the game's reflection has no `keen::FbUiBundle`. The walk runs
+once per process and is kept.
+
+The paths are the game's own field names, so they follow a game update: ask at run time and a renamed field shows up
+as a changed list, never as a `Missing` picture in a shipped mod. The animal status icons a mod's table wants are
+under `icons.statusIcons.` (`happy`, `sheltered`, `bed`, `food`, `foodAnimals`, `warmth`, `location`, and the game's
+own `bedStandlone`, `shelteredStandlone`, `fullfilledNpcNeeds`), the taming ones under `icons.taming.`
+(`tamingIconEmpty`, `tamingIconPending`, `tamingIconFull`, `tamingAttention`, `tamingAlert`, `tamingAlertOutline`);
+the rest of `icons.` (`genericIcons.`, `baseInfo.`, ...) holds the game's other icon sets.
+
+```csharp
+foreach (var path in UiGameLook.ArtPaths("icons.statusIcons."))
+{
+    var art = UiGameLook.ArtAt(path);  // Loading on the first frames, then Ready or Missing
+    if (art is { State: UiArtState.Ready })
+        ui.NineSlice(art, sx, sy, sx + 32 * ui.Scale, sy + 32 * ui.Scale);  // screen pixels; white masks read on the dark window
+}
+```
+
 ## Sounds
 
 `UiGameLook.PlaySound(UiSound.Confirm)` plays one of the game's own menu sounds (hover, focus, click, confirm, back,
