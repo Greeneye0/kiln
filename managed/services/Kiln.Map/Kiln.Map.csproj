@@ -26,6 +26,8 @@
     <ProjectReference Include="../Kiln.Queries/Kiln.Queries.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Build/Kiln.Build.csproj" Private="false" />
     <InternalsVisibleTo Include="Kiln.Map.Tests" />
+    <!-- game.menuTab's tests set the screen state (MapNative.StateOverride) -->
+    <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
     <!-- Kiln.Admin's world_ground op runs FindGroundAsync's search (MapGroundFinder) for a map spot -->
     <InternalsVisibleTo Include="Kiln.Admin" />
   </ItemGroup>

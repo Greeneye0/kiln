@@ -110,7 +110,7 @@
       "code": "KL104",
       "col": 28,
       "file": "blocks/ui.json",
-      "line": 36,
+      "line": 37,
       "message": "missing \"is\"",
       "severity": "error"
     },
@@ -118,7 +118,7 @@
       "code": "KL101",
       "col": 68,
       "file": "blocks/ui.json",
-      "line": 37,
+      "line": 38,
       "message": "expected true or false, a number or a string, found a list",
       "severity": "error"
     },
@@ -126,7 +126,7 @@
       "code": "KL101",
       "col": 39,
       "file": "blocks/ui.json",
-      "line": 38,
+      "line": 39,
       "message": "expected an object, found a string",
       "severity": "error"
     }

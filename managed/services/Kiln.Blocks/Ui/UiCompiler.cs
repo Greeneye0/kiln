@@ -1016,7 +1016,8 @@ internal static class UiCompile
     /// screens: the key would do nothing, and nothing would say why.</summary>
     private static string? NeverOnScreen(KeyContextPlan context, KeyAssignment[] slots)
     {
-        if (context.Of.Name != "game.screen" || context.Is is nameof(ScreenKind.InGame) or nameof(ScreenKind.None)) return null;
+        // a menu with tabs is always one of them
+        if (context.Of.Name != "game.menuTab" && (context.Of.Name != "game.screen" || context.Is is nameof(ScreenKind.InGame) or nameof(ScreenKind.None))) return null;
         return slots.FirstOrDefault(s => !s.Default.IsNone && UiEngine.ForPlay(s.Default.VirtualKey, s.Default.Mods))?.Default.ToString();
     }
 

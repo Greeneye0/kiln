@@ -182,7 +182,8 @@ Events.On<ScreenChangedEvent>(e => …);                                        
 ```
 `ScreenKind`: None, Title, MainMenu, Loading, Cinematic, Credits, InGame, PauseMenu, Settings, Inventory, Map, Journal,
 Character, Crafting, SkillTree, Storage, Dialog, Chat, Other. `GameScreen.StationWorkshop` is the workshop id of the
-crafting station the player uses (0 when none). The event observes only: the game's change has already happened (no cancel).
+crafting station the player uses (0 when none). In the menu with tabs the kind is the screen the player opened (`Map` with
+the map key) and stays so on every tab: ask [`Map.State.Tab`](services/map.md) for the tab. The event observes only: the game's change has already happened (no cancel).
 `GameScreen.PopupOpen` (since 0.2.0-dev.31.9, mod API 0.2.19, GitHub issue 117) is true while one of the game's own
 popups is open over its UI in the frame the screen is of: the item menu a right-click on an inventory slot opens, a
 drop-down, a context menu, or the game's error popup. Kiln's overlay draws above the game's UI; step aside while it is

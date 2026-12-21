@@ -2349,7 +2349,7 @@ What a button or a key does: exactly one of command, toggle, set, castAbility, a
 
 ## uiBind
 
-A value: state.<key> (the window's state), mod.<id> (the mod's own data), world.local.<name> / world.server.<name> (live game values), stats.<mod>/<id>, or game.<name> (fps, frameMs, state, inGame, screen, language, clock) or config.<path> of this mod's config (config.<config id>/<path> when two configs have the path).
+A value: state.<key> (the window's state), mod.<id> (the mod's own data), world.local.<name> / world.server.<name> (live game values), stats.<mod>/<id>, or game.<name> (fps, frameMs, state, inGame, screen, menuTab, language, clock) or config.<path> of this mod's config (config.<config id>/<path> when two configs have the path).
 
 Type: string
 
@@ -2380,8 +2380,8 @@ When the key fires: only while the value named in "of" equals "is". Keys that fo
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `is` | boolean \| number \| string | yes | What it has to be: true or false, a number, or a text; one of its names for game.screen, game.state, game.language and an enum entry. |
-| `of` | [uiBind](#uibind) | yes | The value's name, any single value but a window's state, a row's or a node's: game.screen, game.state, game.inGame, config.<path>, mod.<id>, world.local.<name>. |
+| `is` | boolean \| number \| string | yes | What it has to be: true or false, a number, or a text; one of its names for game.screen, game.menuTab, game.state, game.language and an enum entry. |
+| `of` | [uiBind](#uibind) | yes | The value's name, any single value but a window's state, a row's or a node's: game.screen, game.menuTab, game.state, game.inGame, config.<path>, mod.<id>, world.local.<name>. |
 
 ## uiMenu
 

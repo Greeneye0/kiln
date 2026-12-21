@@ -139,6 +139,7 @@ internal static class UiGameValues
         new("state", UiValueType.Text, "what runs here: Menu, Hosting (this game hosts the world), Remote (it joined one), DedicatedServer", () => Safe(() => Client.Available ? Client.State.ToString() : "Menu", "Menu")) { Options = Enum.GetNames<ClientState> },
         new("inGame", UiValueType.Bool, "playing, hosting or joined", () => Safe(() => Client.Available && Client.InGame, false)),
         new("screen", UiValueType.Text, "the game screen that is open: InGame, PauseMenu, MainMenu, Inventory, Map, Crafting, ... (docs/kiln/ui.md ScreenKind)", () => Safe(() => Ui.Screens.Current.Kind.ToString(), "None")) { Options = Enum.GetNames<ScreenKind> },
+        new("menuTab", UiValueType.Text, "the tab the in-game menu shows, however it was opened: Map, Journal, Crafting, Inventory, Character, Skills, Social, Other (docs/kiln/services/map.md MapMenuTab); nothing without that menu", () => Safe(MenuTab, null)) { Options = static () => Enum.GetNames<MapMenuTab>()[1..] },
         new("language", UiValueType.Text, "the game's text language: en-us, de-de, ...", () => Safe(() => GameLanguage.Current, "en-us")) { Options = static () => GameLanguage.All },
         new("clock", UiValueType.Text, "the computer's time, HH:mm", () => DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture)),
     ];
@@ -152,6 +153,9 @@ internal static class UiGameValues
         try { return read(); }
         catch (Exception e) when (e is not OutOfMemoryException) { return fallback; }
     }
+
+    // null without the menu (and where Kiln cannot read it): a value that is not there, so a key that waits for a tab does not fire
+    private static string? MenuTab() => Map.State.Tab is not MapMenuTab.None and var tab ? tab.ToString() : null;
 
     private static object? Fps()
     {

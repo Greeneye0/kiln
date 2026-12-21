@@ -60,6 +60,15 @@ public sealed class UiKeyContextTests : IDisposable
         UiConfigs.OfMod = static mod => [.. Config.All.Where(f => f.ModId == mod).Select(f => (IUiConfig)new RealConfig(f))];
         UiConfigs.Find = static id => Config.Find(id) is { } f ? new RealConfig(f) : null;
         Screens.SetValue(null, _screens);
+        MapNative.StateOverride = null;
+        MapRuntime.IsClientOverride = null;
+    }
+
+    /// <summary>The game's in-game menu shows this tab (0: no menu with tabs); null: Kiln cannot read it.</summary>
+    private static void Tab(uint? tab)
+    {
+        MapRuntime.IsClientOverride = static () => true;
+        MapNative.StateOverride = () => tab is { } t ? new MapStateData(t != 0 ? MapNative.StateMenu : 0, 1, 1, t != 0 ? 1u : 0u, t == 1 ? 2u : 0u, t, 0, 0, "") : null;
     }
 
     private static void Screen(ScreenKind kind) =>
@@ -141,6 +150,7 @@ public sealed class UiKeyContextTests : IDisposable
         Assert.Equal("Hammer", Is("config.tool.kind", "HAMMER"));
         Assert.Equal("big saw", Is("config.tool.name", "Big Saw"));
         Assert.Equal("120", Is("world.local.health", 120));
+        Assert.Equal("Skills", Is("game.menuTab", "skills"));
     }
 
     [Theory]
@@ -154,6 +164,8 @@ public sealed class UiKeyContextTests : IDisposable
     [InlineData("config.tool.kind", "Axe", "context.is", "Saw, Hammer")]
     [InlineData("game.screen", "", "context.is", "say what game.screen has to be")]
     [InlineData("game.screen", null, "context.is", "say what game.screen has to be")]
+    [InlineData("game.menuTab", "Backpack", "context.is", "Map, Journal, Crafting, Inventory, Character, Skills, Social, Other")]
+    [InlineData("game.menuTab", "None", "context.is", "is not one of game.menuTab's values")]
     [InlineData("game.scren", "Map", "context.of", "not a game value")]
     [InlineData("config.nope", "x", "context.of", "no config entry")]
     [InlineData("state.open", true, "context.of", "state")]
@@ -187,6 +199,10 @@ public sealed class UiKeyContextTests : IDisposable
         Assert.Empty(Warnings(Key("game.screen", "Map", "None")));
         Assert.Empty(Warnings(Key("game.screen", "InGame", "P")));
         Assert.Empty(Warnings(Key("game.inGame", true, "P")));
+        // a menu with tabs is one of the game's screens too, whichever tab it shows
+        Assert.Contains("game.menuTab is Map", Assert.Single(Warnings(Key("game.menuTab", "Map", "P"))));
+        Assert.Empty(Warnings(Key("game.menuTab", "Map", "P", screens: true)));
+        Assert.Empty(Warnings(Key("game.menuTab", "Map", "F8")));
     }
 
     // ---- in the game -----------------------------------------------------------------------------------------------------
@@ -315,6 +331,45 @@ public sealed class UiKeyContextTests : IDisposable
         Assert.Equal(0, reads);
         UiRuntime.Pump();
         Assert.NotEqual(0, reads);
+    }
+
+    [Fact]
+    public void The_menus_tab_is_followed_and_no_tab_fires_nothing()
+    {
+        Tab(0);
+        var map = Bind(Key("game.menuTab", "Map")).Key;
+        var bag = Bind(Key("game.menuTab", "inventory"), Other).Key;
+        Assert.Equal("game.menuTab", map.Scope!.Context.Follows);
+        Assert.True(map.Scope.Excludes(bag.Scope));
+        Assert.Null(map.Scope.Context.Active);
+        Assert.Equal([false, false], new[] { map, bag }.Select(Fires));
+        // the screen stays the one the player opened; the tab is the one that shows
+        Screen(ScreenKind.Map);
+        Tab(1);
+        UiRuntime.Pump();
+        Assert.Equal([true, false], new[] { map, bag }.Select(Fires));
+        Tab(4);
+        UiRuntime.Pump();
+        Assert.Equal([false, true], new[] { map, bag }.Select(Fires));
+        Tab(99);  // a tab Kiln does not name
+        UiRuntime.Pump();
+        Assert.Equal("Other", map.Scope.Context.Active);
+        Tab(null);
+        UiRuntime.Pump();
+        Assert.Null(map.Scope.Context.Active);
+    }
+
+    [Fact]
+    public void The_menus_tab_reads_as_nothing_in_a_text_and_a_condition_without_a_menu()
+    {
+        var tab = UiGameValues.Find("menuTab")!;
+        Tab(0);
+        Assert.Null(tab.Read());
+        Assert.Equal("", UiBindings.Text(tab.Read(), null));
+        Tab(2);
+        Assert.Equal("Journal", tab.Read());
+        MapRuntime.IsClientOverride = static () => false;  // a dedicated server
+        Assert.Null(tab.Read());
     }
 
     [Fact]
