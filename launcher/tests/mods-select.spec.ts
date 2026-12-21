@@ -214,6 +214,58 @@ test("the Deck: L2 selects the focused mod, R2 opens what to do with the selecte
   await expect(page.locator('.deck-hint[data-hint="rt"]')).toHaveCount(0);
 });
 
+// (33.25) the Deck's bar draws no buttons, so the switch's Undo used to be out of reach: it is the notice dialog now,
+// OK first (primary, focused: A closes it and keeps the switch), Undo last, reachable with the D-pad
+test("the Deck: R2's Switch off and Switch on report in a dialog whose OK keeps the switch and whose Undo puts it back", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const pad = async (button: string) => {
+    for (const pressed of [true, false]) await page.evaluate(([b, p]) => (window as unknown as Mock).__kilnMock.emit("kiln://gamepad", { kind: "button", button: b, pressed: p, repeat: false, device: "event9" }), [button, pressed] as const);
+  };
+  const enabled = async () => (await profileMods(page)).kiln.filter((m) => m.enabled).map((m) => m.id).sort();
+  const idle = () => expect.poll(async () => page.evaluate(async () => (await import("/src/pages/profiles/useProfileEdit.ts")).profileQueueState("ember-run").idle)).toBe(true);
+  await page.goto("/?deck=steamdeck#/deck/mods");
+  await expect(page.getByText(/12 mods on, 15 off/)).toBeVisible({ timeout: 10_000 });
+  const before = await enabled();
+  const two = ["big-stacks", "new-items"];
+  for (const id of two) expect(before).toContain(id);
+  for (const id of two) {
+    const r = page.locator(`[data-deck-id="mod-kiln-${id}"]`);
+    await r.focus();
+    await pad("lt");
+    await expect(r).toHaveAttribute("aria-label", /, selected$/);
+  }
+  const notice = page.locator('[data-deck-dialog="notice"]');
+  const buttons = () => notice.locator(".deck-btn").evaluateAll((els) => els.map((e) => `${e.textContent}${e.classList.contains("primary") ? ":primary" : ""}`));
+  const menuPick = async (id: string) => {
+    await pad("rt");
+    const menu = page.locator('[data-deck-dialog="selected"]');
+    await expect(menu).toBeVisible();
+    await menu.locator(`[data-deck-id="${id}"]`).focus();
+    await pad("a");
+    await expect(menu).toHaveCount(0);
+  };
+  // Switch off: the dialog, OK focused; A on it closes it and the mods stay off
+  await menuPick("sel-off");
+  await expect(notice).toContainText("Switched 2 mods off");
+  expect(await buttons()).toEqual(["OK:primary", "Undo"]);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.textContent ?? null)).toBe("OK");
+  await expect.poll(enabled).toEqual(before.filter((id) => !two.includes(id)));
+  await idle();
+  await pad("a");
+  await expect(notice).toHaveCount(0);
+  await expect(page.locator(".deck-toasts")).toHaveCount(0);
+  expect(await enabled()).toEqual(before.filter((id) => !two.includes(id)));
+  // Switch on (the selection is still there): Undo, reached on the dialog, puts both back off
+  await menuPick("sel-on");
+  await expect(notice).toContainText("Switched 2 mods on");
+  await expect.poll(enabled).toEqual(before);
+  await idle();
+  await notice.locator(".deck-btn", { hasText: "Undo" }).focus();
+  await pad("a");
+  await expect(notice).toHaveCount(0);
+  await expect.poll(enabled).toEqual(before.filter((id) => !two.includes(id)));
+});
+
 // review of 9aeffac9, P2: the selection belongs to one loaded profile of one game
 test("a selection made in one profile is gone once another is loaded; Switch off acts on the new one only", async ({ page }) => {
   await desktop(page);
