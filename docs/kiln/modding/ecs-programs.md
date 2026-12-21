@@ -94,7 +94,7 @@ A client program runs after the game's client programs it conflicts with (so a w
 drawn from the next client step), and the entities the server sends keep the server's ids in your client world: see
 [services/world.md](../services/world.md#a-client-program-on-the-games-entities-what-holds-020-dev2918).
 
-`systems.wraps.client` is open since 0.2.0-dev.29. Managed callers select `WrapOptions.World = WorldKind.Client`; native plugins can select the client world too, when symbols and lifecycle support resolve and no conflicting runtime disables wraps. Native callers must release and drain before freeing callback memory. The implemented `06a-wraps.client` guided check counts callbacks and filtered admissions on workers; real-game confirmation is still pending.
+`systems.wraps.client` is open since 0.2.0-dev.29. Managed callers select `WrapOptions.World = WorldKind.Client`; native plugins can select the client world too, when symbols and lifecycle support resolve and no conflicting runtime disables wraps. Native callers must release and drain before freeing callback memory. The implemented `06a-wraps.client` guided check counts callbacks and filtered admissions on workers; what ran in a real game is in [kiln.systems' limits](../services/systems.md#limits).
 
 ```csharp
 hook = GameSystems.Hook("combat_experience_source",
