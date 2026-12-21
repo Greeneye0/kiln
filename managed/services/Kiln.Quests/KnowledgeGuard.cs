@@ -52,6 +52,7 @@ public sealed partial class KnowledgeScope
     /// <param name="ids">The knowledge ids.</param>
     /// <exception cref="InvalidOperationException">The world scope, not the tick thread, or this mod's access is revoked.</exception>
     /// <exception cref="ArgumentException">More than 65,536 ids, or the entity is no player slot.</exception>
+    /// <seealso cref="WithheldExperience"/>
     [TickThreadOnly]
     public KnowledgeGuardResult TryWithholdExperience(IReadOnlyCollection<uint> ids) => Withhold(ids, nameof(TryWithholdExperience));
 

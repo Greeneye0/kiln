@@ -300,6 +300,7 @@ public sealed partial class KnowledgeScope
     /// <see cref="KnowledgeShareStatus.GuardReady"/> / <see cref="Knowledge.WhenGuardReady"/> say when to set the ids
     /// again.</exception>
     /// <exception cref="NotSupportedException">The player is not in game.</exception>
+    /// <seealso cref="WithheldExperience"/>
     [TickThreadOnly]
     [RequiresCapability("quests.experience_guard")]
     public unsafe void WithholdExperience(IReadOnlyCollection<uint> ids)
