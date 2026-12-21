@@ -6,6 +6,8 @@
 //    owner-retiring barrier"). A self-retirement (from inside the owner's own callback) does not wait; a wait that
 //    times out says so loudly and returns.
 // 2. World stops and owner retirements on another thread against the tick thread's Mode step, writes, results and Pre.
+// 3. The lease read of 1.0 (lease_info, leases_of) on a third thread against both: the model's lock only, and a lease of an
+//    owner that retired before the read began never reads live.
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -325,7 +327,8 @@ void KILN_CALL stress_changed(const KilnCameraChange*, void* user) { stress_call
 
 // The tick thread steps the Mode backend and the core and applies, updates and ends leases of a moving owner; another
 // thread stops the world and retires owners at random moments. When owner_retiring returns, no callback into that
-// owner runs and none starts afterwards; nothing crashes or races (the two sanitizer builds).
+// owner runs and none starts afterwards; nothing crashes or races (the two sanitizer builds). A third thread reads the
+// leases back all the while (review of L8): each read is whole, and a retired owner's lease is never live.
 void test_stops_and_retirements_against_the_tick_thread(int rounds) {
     TestEnv env;
     Core core(&env);
@@ -356,6 +359,35 @@ void test_stops_and_retirements_against_the_tick_thread(int rounds) {
                 s.retired.store(true);
                 retirements.fetch_add(1);
             }
+        }
+    });
+
+    // Owners retire in order (only `current` retires, and it moves on only once retired): those below the first one not
+    // retired yet had all retired before a read that starts after this scan.
+    std::atomic<int> reads{0};
+    std::thread reader([&] {
+        KilnCameraKey keys[4] = {};
+        while (!done.load()) {
+            KilnOwner gone = kBase;
+            while (gone < kBase + kOwners && g_owner[gone - kBase].retired.load()) ++gone;
+            for (const KilnEntity p : {A, B}) {
+                KilnCameraLease ids[4] = {};
+                uint32_t n = 99;
+                CHECK(core.leases_of(KILN_CAMERA_SERVER_MODE, p, ids, 4, &n) == KILN_OK && n <= 2);
+                for (uint32_t k = 0; k < n; ++k) {
+                    KilnCameraLeaseInfo info{};
+                    info.size = sizeof info;
+                    const KilnResult rc = core.lease_info(ids[k], &info, keys, 4);
+                    CHECK(rc == KILN_OK || rc == KILN_ERR_NOT_FOUND);  // it may have ended since leases_of
+                    if (rc != KILN_OK) continue;
+                    CHECK(info.lease == ids[k] && info.state >= KILN_CAMERA_LEASE_PENDING && info.state <= KILN_CAMERA_LEASE_ENDING);
+                    CHECK(info.owner >= gone);  // hidden from the moment its owner retired
+                    CHECK(info.request.parts == KILN_CAMERA_MODE && info.request.player_entity == p && info.request.key_count == 0);
+                    CHECK((info.state == KILN_CAMERA_LEASE_PENDING) == (info.revision == 0));
+                    reads.fetch_add(1);
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::microseconds(20));  // a reader, not a third lock-holder spinning
         }
     });
 
@@ -393,13 +425,14 @@ void test_stops_and_retirements_against_the_tick_thread(int rounds) {
     }
     done = true;
     other.join();
+    reader.join();
     core.world_stopping(kServer, 0);
     mode.step();
     world.deliver();
     for (const OwnerState& s : g_owner) CHECK(s.late.load() == 0 && s.running.load() == 0);
     CHECK(env.count("still run") == 0);
-    std::printf("camera threads: stress %d rounds, %d applies, %d world stops, %d retirements\n", rounds, applies.load(), stops.load(),
-                retirements.load());
+    std::printf("camera threads: stress %d rounds, %d applies, %d world stops, %d retirements, %d live leases read on a third thread\n", rounds,
+                applies.load(), stops.load(), retirements.load(), reads.load());
 }
 
 }  // namespace
