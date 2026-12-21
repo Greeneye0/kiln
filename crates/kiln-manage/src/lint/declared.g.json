@@ -394,6 +394,29 @@
      "readOnly": false,
      "type": "float"
     },
+    "characterFlight": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "enum",
+     "values": [
+      "off",
+      "unlimited",
+      "buildingArea"
+     ]
+    },
+    "characterFlightTakeoff": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "enum",
+     "values": [
+      "jump",
+      "flightKey"
+     ]
+    },
     "decayRadius": {
      "applies": "now",
      "joinedClient": "serverOnly",
@@ -469,6 +492,13 @@
      "type": "float"
     },
     "flyAnywhere": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "freeCrafting": {
      "applies": "now",
      "joinedClient": "now",
      "ops": "set",
