@@ -90,7 +90,9 @@ public static partial class Replication
     /// send them becomes the item's look-alike (its declared <c>VanillaLook</c>) or an empty slot (the id with its count
     /// and item entity).
     /// </summary>
-    /// <returns>Dispose it to stop (Kiln's own rule stays). <see cref="Remaps"/> lists the mod's selectors in force.</returns>
+    /// <returns>Dispose it to stop (Kiln's own rule stays). <see cref="Remaps"/> lists the mod's selectors in force. A late
+    /// call of a mod that already unloaded (an await that resumes after the unload) remaps nothing; its handle stops
+    /// nothing.</returns>
     /// <exception cref="KilnUnavailableException"><c>repl.itemremap</c> is off.</exception>
     /// <seealso cref="Remaps"/>
     [ServerOnly]

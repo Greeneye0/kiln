@@ -295,7 +295,8 @@ Players without Kiln (and Kiln players without a mod's content) must never be se
   sample `mods/samples/ItemFallback` (`/fallback`) show what it did. `Replication.Remaps()` (since 1.0, server, tick
   thread) reads back the calling mod's selectors still in force, in call order (the instances given;
   `PeerSelector.Description` names each). Empty when it has none. Another mod's and Kiln's own rule are not in it; a
-  disposed handle and the mod's unload take its selector out.
+  disposed handle and the mod's unload take its selector out. A late call of a mod that already unloaded (an await that
+  resumes after the unload) remaps nothing.
 - **Not covered yet:** item ids in the game's other messages (a character's save slice, factories, traders, knowledge),
   and items other loaders add (they count as the game's). A vanilla player who picks up a remapped item gets the real item
   on the server: their own inventory shows its look-alike or an empty slot.

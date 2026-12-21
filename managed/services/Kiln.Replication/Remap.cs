@@ -43,8 +43,15 @@ internal static unsafe class ItemRemap
     internal static IDisposable AddSelector(PeerSelector peers)
     {
         var selection = new Selection(peers, ModContext.CurrentMod);
+        // A late call of a mod that already unloaded (an await that resumes after the unload): its Retiring ran, so nothing
+        // would take the selector out again. It remaps nothing, and its handle stops nothing.
+        if (selection.Mod is { Alive: false }) return selection;
         lock (Gate) Selectors.Add(selection);
-        if (selection.Mod is { } mod) mod.Retiring += selection.Dispose;
+        if (selection.Mod is { } mod)
+        {
+            mod.Retiring += selection.Dispose;
+            if (!mod.Alive) selection.Dispose();  // it retired meanwhile: its Retiring may have run without this one
+        }
         return selection;
     }
 
