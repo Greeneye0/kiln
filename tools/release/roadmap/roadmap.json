@@ -8308,6 +8308,13 @@
           "gamePending": true
         },
         {
+          "title": "Mods can list the game's UI art",
+          "text": "A mod can ask which of the game's UI pictures this game build has, such as its status and taming icons, instead of hardcoding a name that a game update can rename. Thanks to crypticjunk.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
           "title": "Mod spells, buffs, perks and abilities in your language",
           "text": "Mods can give their spells, eternal spells, buffs, perks and abilities a name and description in other languages, as they already could for items. Your game shows them in its language, and in English where a mod has none. A server mod can also answer each player in chat in the language of their game.",
           "area": "api",
