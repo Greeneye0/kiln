@@ -433,8 +433,11 @@ internal static class ModAttribution
             var boot = caller is { BootEnded: true } || (caller is null && token.BootEnded);
             var how = boot ? "after its OnBoot returned" : "after the mod unloaded";
             var id = caller?.Info.Id ?? token.Id;
-            const string outlived = "Code of the mod outlived it (a thread, a timer, a Task.Run or an await); stop it in OnUnload " +
-                                    "(docs/kiln/modding/lifecycle.md). Logged once per API.";
+            // the retired instance itself on the thread: Kiln runs its code as it unloads, so nothing of it outlived anything
+            var outlived = caller is { Alive: false } && ReferenceEquals(caller, ModContext.CurrentMod)
+                ? "Kiln was still running the mod's code as it unloaded (a Retiring handler, or the rest of a Kiln task). Logged once per API."
+                : "Code of the mod outlived it (a thread, a timer, a Task.Run or an await); stop it in OnUnload " +
+                  "(docs/kiln/modding/lifecycle.md). Logged once per API.";
             Backend.Current.Log(0, LogLevel.Warn, kind switch
             {
                 LateCallKind.Skipped =>
