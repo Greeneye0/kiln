@@ -644,6 +644,9 @@ int main() {
         const KilnProgramDesc held_events=desc("mod_held",in,3,0),held_same=desc("mod_held_same",agree_mod,2,0);
         check(reserve_program("some-mod","held",&held_events)==KILN_OK && reserve_program("some-mod","held_same",&held_same)==KILN_OK,
               "and two declarations a native binder holds");
+        // ... and one asked from inside another program's call, which is outside its own calls too
+        const KilnProgramDesc other_call=desc("mod_other_call",in,3,0);
+        check(reserve_program("some-mod","other_call",&other_call)==KILN_OK,"and one asked from another program's call");
         // a "both" declaration on a dedicated server: only its server world is reserved, so it is laid out per world too,
         // and its boot snapshot still says "both"
         const KilnProgramDesc both_dedicated=desc("mod_both_dedicated",agree_mod,2,0);
@@ -654,7 +657,7 @@ int main() {
             return KilnHandle{0};
         };
         const KilnHandle hm=reserved("events"),hms=reserved("same"),hh=reserved("held"),hhs=reserved("held_same"),
-                         hbd=reserved("both_dedicated");
+                         hbd=reserved("both_dedicated"),hoc=reserved("other_call");
         auto snapshot=[&](const char* key) {
             uint32_t n=0;
             program_reservation(kstr("some-mod"),kstr(key),nullptr,0,&n);
@@ -692,6 +695,14 @@ int main() {
               slot(hhs,"PickupEvent")==2 && !g_programs[hh-1]->engine_slots && g_programs[hh-1]->held_name_order &&
               !g_programs[hhs-1]->engine_slots && count(last_info,"so it keeps name order")==2,
               "asked outside its call before a world: the name-order slots, as before 1.0, and name order from then on");
+        {
+            Program* const was=t_prog;
+            t_prog=g_programs[ho-1];  // inside another program's call (the flagged native one)
+            const int32_t s=slot(hoc,"HitEvent");
+            t_prog=was;
+            check(s==2 && !g_programs[hoc-1]->engine_slots && g_programs[hoc-1]->held_name_order,
+                  "asked from inside another program's call, which is outside its own: the name-order slot, and name order from then on");
+        }
         check(g_programs[ho-1]->desc.flags==(KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY),"the engine's descriptor never holds Kiln's own bit");
         last_error.clear();last_info.clear();
         const uintptr_t first=world(0);
@@ -701,10 +712,14 @@ int main() {
         check(st(hm)==KILN_PROGRAM_ACTIVE && last_error.find("program mod_declaration refused")==std::string::npos &&
               slot(hm,"HitEvent")==1 && slot(hm,"PickupEvent")==2 && slot(hm,"DiedEvent")==3,
               "a mod's declaration out of the world's order registers, with this world's slots (RED before 1.0: refused)");
+        check(g_programs[hm-1]->engine_slots && !g_programs[hm-1]->held_name_order,
+              "asked outside its call while a world has laid it out: that world's slots, and nothing is held");
         check(st(hh)==KILN_PROGRAM_REFUSED && last_error.find("program mod_held refused")!=std::string::npos &&
               last_error.find("its binder asked program_slot outside the program's update")!=std::string::npos &&
               slot(hh,"HitEvent")==2,
               "a declaration its binder held in name order: refused where the order differs, as before 1.0, and says why");
+        check(st(hoc)==KILN_PROGRAM_REFUSED && last_error.find("program mod_other_call refused")!=std::string::npos,
+              "and so is the one asked from another program's call");
         check(st(hhs)==KILN_PROGRAM_ACTIVE && slot(hhs,"HitEvent")==1 && slot(hhs,"PickupEvent")==2,
               "and one whose names follow the world's order runs with the slots its binder already holds");
         check(st(hms)==KILN_PROGRAM_ACTIVE && slot(hms,"HitEvent")==slot(hs,"HitEvent") && slot(hms,"PickupEvent")==slot(hs,"PickupEvent") &&
@@ -739,11 +754,26 @@ int main() {
         check(slot(ho,"HitEvent")==1 && last_info.find("0123456789ab")==std::string::npos,"the next world of the same build: said once only");
         stops(second);
         known_components[t("DiedEvent")]=1;
-        register_into(world(2));
+        const uintptr_t third=world(2);
+        register_into(third);
         check(slot(ho,"DiedEvent")==1 && slot(ho,"HitEvent")==2 && slot(ho,"PickupEvent")==3 && last_info.find("0123456789ab")==std::string::npos,
               "a world in name order: its own slots, and no line about moved types");
         check(st(hm)==KILN_PROGRAM_ACTIVE && slot(hm,"DiedEvent")==1 && slot(hm,"HitEvent")==2 && slot(hm,"PickupEvent")==3,
               "a mod's declaration in a world of other type indices: that world's slots (two worlds, two layouts)");
+        check(st(hhs)==KILN_PROGRAM_ACTIVE && !g_programs[hhs-1]->engine_slots && slot(hhs,"HitEvent")==1 && slot(hhs,"PickupEvent")==2,
+              "a held declaration stays in name order in every later world");
+        // held for good: a later world whose order differs from its names refuses it, while the same names that nobody
+        // asked outside a call follow that world's order
+        stops(third);
+        known_components[t("PickupEvent")]=2;  // Died #1, Pickup #2, Hit #10: PickupEvent now before HitEvent
+        last_error.clear();
+        register_into(world(0));
+        check(st(hhs)==KILN_PROGRAM_REFUSED && last_error.find("program mod_held_same refused")!=std::string::npos &&
+              last_error.find("its binder asked program_slot outside the program's update")!=std::string::npos,
+              "held for good: a later world whose type order differs from its names refuses it, as before 1.0");
+        check(st(hms)==KILN_PROGRAM_ACTIVE && in_call(hms,"PickupEvent")==1 && in_call(hms,"HitEvent")==2 &&
+              g_programs[hms-1]->engine_slots && !g_programs[hms-1]->held_name_order,
+              "while a declaration of the same names, asked only in its calls (as Kiln.Api asks), follows that world's order");
         for (Program* p : g_programs) delete p;
         g_programs.clear();
         std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);

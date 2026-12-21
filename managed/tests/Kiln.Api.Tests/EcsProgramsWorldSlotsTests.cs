@@ -149,14 +149,16 @@ public sealed unsafe class EcsProgramsWorldSlotsTests : KilnTest
         _native.Caps = Programs | WorldSlots;
         var undeclared = new List<bool>();
         var calls = new List<Call>();
-        var r = As(NewMod("aggro-mod"), () => EcsPrograms.TryBind("aggro", c =>
+        var mod = NewMod("aggro-mod");
+        EcsProgramCallback callback = c =>
         {
             var read = c.TryRead("CurrentTransform", out int transform) & c.TryRead("DynamicAggro", out int aggro);
             var wrote = c.TryWrite("AggroTarget", transform + 1) | c.TryReadWritable("Health", out int _);
             calls.Add(new Call(transform, aggro, read, wrote));
             try { c.TryRead("Mana", out int _); undeclared.Add(false); }
             catch (ArgumentException) { undeclared.Add(true); }  // never declared: still the caller's mistake
-        }, WorldKind.Server));
+        };
+        var r = As(mod, () => EcsPrograms.TryBind("aggro", callback, WorldKind.Server));
         var binding = (EcsPrograms.Binding)r.Handle!;
         _native.Start(WorldKind.Server, WorldA, transform: 100, aggro: 7);
         _native.Layout = null;
@@ -169,9 +171,91 @@ public sealed unsafe class EcsProgramsWorldSlotsTests : KilnTest
         Assert.Equal(new Call(100, 7, true, true), calls[^1]);
         Assert.Equal([true, true, true], undeclared);
         Assert.False(binding.Failed);
+        const string NoLayoutLine = "ECS program 'aggro' (Server world): a call ran while kiln.world had no layout";
         lock (Backend.Lines)
-            Assert.Single(Backend.Lines, l => l.Contains("ECS program 'aggro' (Server world): a call ran while kiln.world had no layout", StringComparison.Ordinal));
+            Assert.Single(Backend.Lines, l => l.Contains(NoLayoutLine, StringComparison.Ordinal));
         binding.Dispose();
+        // bound again (as after the mod reloads): the new binding says it once more, and only once
+        var again = (EcsPrograms.Binding)As(mod, () => EcsPrograms.TryBind("aggro", callback, WorldKind.Server)).Handle!;
+        _native.Layout = null;
+        _native.Run("aggro", WorldA);
+        _native.Run("aggro", WorldA);
+        lock (Backend.Lines)
+            Assert.Equal(2, Backend.Lines.Count(l => l.Contains(NoLayoutLine, StringComparison.Ordinal)));
+        Assert.False(again.Failed);
+        again.Dispose();
+    }
+
+    // A call that began in world A still runs when world B is laid out (kiln.world keeps this from happening: the server
+    // registers between steps, and a client world's stop stops a slice before its next entity and waits for the calls).
+    // The call keeps world A's slots for the names it already has and reads and writes nothing for the others: never
+    // world B's slot on world A's iterator, where it is another component's.
+    [Fact]
+    public void A_call_that_began_in_one_world_never_takes_the_next_worlds_slot()
+    {
+        _native.Caps = Programs | WorldSlots;
+        var seen = new List<(bool Transform, int TransformValue, bool Aggro, int AggroValue, bool Wrote)>();
+        Action? meanwhile = null;
+        var r = As(NewMod("aggro-mod"), () => EcsPrograms.TryBind("aggro", c =>
+        {
+            var transform = c.TryRead("CurrentTransform", out int t);
+            var next = meanwhile;
+            meanwhile = null;
+            next?.Invoke();
+            var aggro = c.TryRead("DynamicAggro", out int a);
+            var wrote = c.TryWrite("Health", 1234);
+            seen.Add((transform, t, aggro, a, wrote));
+        }, WorldKind.Server));
+        Assert.True(r.Ok, r.Reason);
+        var binding = (EcsPrograms.Binding)r.Handle!;
+        _native.Start(WorldKind.Server, WorldA, transform: 100, aggro: 7);
+        meanwhile = () =>
+        {
+            _native.Stop(WorldKind.Server);
+            _native.Start(WorldKind.Server, WorldB, transform: 200, aggro: 9);
+        };
+        _native.Run("aggro", WorldA);  // world A's iterator from start to end
+        // world A's CurrentTransform (asked before B); nothing for DynamicAggro and Health, whose world B slots (2 and 4) are
+        // world A's CurrentTransform and AggroTarget
+        Assert.Equal((true, 100, false, 0, false), seen[^1]);
+        Assert.Equal((200, 9, 0, 0), (_native.Value("CurrentTransform"), _native.Value("DynamicAggro"), _native.Value("AggroTarget"),
+            _native.Value("Health")));
+        Assert.False(binding.Failed);
+        _native.Run("aggro");  // world B's own call: its slots
+        Assert.Equal((true, 200, true, 9, true), seen[^1]);
+        Assert.Equal((0, 1234), (_native.Value("AggroTarget"), _native.Value("Health")));
+        binding.Dispose();
+    }
+
+    // kiln.world holds a declaration in name order for the rest of the process when program_slot is asked outside the
+    // program's own calls while no world has laid it out (a native binder that asks at bind, as before 1.0;
+    // programs.cpp hold_name_order). Kiln.Api is never that asker, or a managed mod would lose each world's order:
+    // binding, world changes, disposal and binding again ask nothing outside a call.
+    [Theory]
+    [InlineData(WorldKind.Server)]
+    [InlineData(WorldKind.Client)]
+    [InlineData(WorldKind.Prediction)]
+    public void Kiln_Api_asks_program_slot_only_inside_a_call_so_it_never_holds_a_declaration_in_name_order(WorldKind world)
+    {
+        _native.Caps = Programs | WorldSlots;
+        var calls = new List<Call>();
+        var binding = Bind(world, calls);
+        Assert.Empty(_native.SlotAsks);  // binding asks nothing
+        _native.Start(world, WorldA, transform: 1, aggro: 2);
+        _native.Run("aggro");
+        _native.Stop(world);
+        _native.Start(world, WorldB, transform: 3, aggro: 4);
+        _native.Run("aggro");
+        _native.Stop(world);
+        binding.Dispose();
+        binding = Bind(world, calls);  // bound again (as after a reload): nothing asked either
+        _native.Start(world, WorldA, transform: 5, aggro: 6);
+        _native.Run("aggro");
+        _native.Stop(world);
+        binding.Dispose();
+        Assert.Equal([new Call(1, 2, true, true), new Call(3, 4, true, true), new Call(5, 6, true, true)], calls);
+        Assert.Equal(3 * 4, _native.SlotAsks.Count);
+        Assert.Equal(0, _native.OutsideAsks);
     }
 
     [Fact]
@@ -309,6 +393,10 @@ public sealed unsafe class EcsProgramsWorldSlotsTests : KilnTest
         internal readonly List<(int Kind, string Name, int Answer)> SlotAsks = [];
         internal int SessionReads;
         internal Action? AfterAsk;
+        // program_slot asked while no call of the program runs: kiln.world would hold a declaration in name order for it
+        // (programs.cpp hold_name_order), so Kiln.Api must never do it
+        internal bool InCall;
+        internal int OutsideAsks;
         private readonly Dictionary<string, (nint Callback, nint User)> _bound = [];
         private readonly Dictionary<ulong, string> _handles = [];
         private ulong _next;
@@ -360,7 +448,9 @@ public sealed unsafe class EcsProgramsWorldSlotsTests : KilnTest
             iterator[0] = 11;
             if ((iteratorLayout ?? Layout) is { } layout)
                 foreach (var ((_, name), slot) in layout) iterator[slot] = (ulong)(_values + Array.IndexOf(Names, name));
-            ((delegate* unmanaged[Cdecl]<void*, ulong*, uint, void*, void>)b.Callback)((void*)1234, iterator, 11, (void*)b.User);
+            InCall = true;
+            try { ((delegate* unmanaged[Cdecl]<void*, ulong*, uint, void*, void>)b.Callback)((void*)1234, iterator, 11, (void*)b.User); }
+            finally { InCall = false; }
         }
 
         public void Dispose()
@@ -392,6 +482,7 @@ public sealed unsafe class EcsProgramsWorldSlotsTests : KilnTest
             var n = name.ToString();
             var answer = handle == 1 && self.Layout is { } layout && layout.TryGetValue((kind, n), out var s) ? s : -1;
             lock (self.SlotAsks) self.SlotAsks.Add((kind, n, answer));
+            if (!self.InCall) Interlocked.Increment(ref self.OutsideAsks);
             var after = self.AfterAsk;
             self.AfterAsk = null;
             after?.Invoke();
