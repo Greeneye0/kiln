@@ -362,11 +362,12 @@ public static partial class Map
         return MapFogCalls.SetZoom(scales);
     }
 
-    /// <summary>The calling mod's zoom steps: the scales of its newest <see cref="SetZoomSteps"/> whose handle is not
-    /// disposed, as it gave them (the game's unit, widest view first), or null when it has none (it never set a list, it
-    /// disposed the newest one, it is unloading, or <c>map.zoom</c> is off here, as on a dedicated server). The mod's own
-    /// list, not the one the map shows: when several mods set one, the newest mod's wins (<see cref="MapState.ZoomStepCount"/>
-    /// counts the steps of the window that shows). Code outside a mod reads Kiln.Map's own. Any thread. Since 1.0.</summary>
+    /// <summary>The calling mod's zoom steps: the scales of its newest <see cref="SetZoomSteps"/> while that call's handle
+    /// is held, as it gave them (the game's unit, widest view first), or null when it has none (it never set a list, it
+    /// disposed its newest handle, even with an older one still held, it is unloading, or <c>map.zoom</c> was off when it
+    /// called, as on a dedicated server). The mod's own list, not the one the map shows: when several mods set one, the newest
+    /// mod's wins (<see cref="MapState.ZoomStepCount"/> counts the steps of the window that shows). Code outside a mod reads
+    /// Kiln.Map's own. Any thread. Since 1.0.</summary>
     /// <seealso cref="SetZoomSteps"/>
     [AnyThread]
     public static IReadOnlyList<float>? ZoomSteps => MapFogCalls.ZoomOf(ModContext.CurrentMod);

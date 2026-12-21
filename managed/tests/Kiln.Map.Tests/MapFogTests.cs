@@ -202,6 +202,12 @@ public sealed class MapFogTests : MapTestBase
 
         second.Dispose();
         Assert.Null(Map.ZoomSteps);  // the game's own steps again
+        var older = Map.SetZoomSteps(1f, 2f);
+        var newer = Map.SetZoomSteps(1f, 4f);
+        newer.Dispose();  // the newest handle gone: the game's own steps, even with the older handle still held
+        Assert.Null(Map.ZoomSteps);
+        older.Dispose();
+        Assert.Null(Map.ZoomSteps);
         _flags = MapNative.FogReadOn;  // map.zoom off here (a dedicated server has no map either): nothing can be set
         Assert.Throws<KilnUnavailableException>(() => Map.SetZoomSteps(1f, 2f));
         Assert.Null(Map.ZoomSteps);

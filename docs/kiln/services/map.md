@@ -491,10 +491,10 @@ back when the list goes. One list per mod; the newest mod's list wins. `Map.Stat
 in a game yet.** The map's texture budget (a closer zoom may draw the terrain blurry where the game's own budget runs out)
 is not changed: see "Not covered yet".
 
-`Map.ZoomSteps` (since 1.0, any thread) reads back the calling mod's list: the scales of its newest `SetZoomSteps` whose
-handle is not disposed, as it gave them, or null when it has none (never set, the newest handle disposed, the mod
-unloading, or `map.zoom` off, as on a dedicated server). It is the mod's own list, not necessarily the one the map
-shows: the newest mod's wins there. Code outside a mod reads Kiln.Map's own.
+`Map.ZoomSteps` (since 1.0, any thread) reads back the calling mod's list: the scales of its newest `SetZoomSteps` while
+that call's handle is held, as it gave them, or null when it has none (never set, the newest handle disposed even with an
+older one still held, the mod unloading, or `map.zoom` off when it called, as on a dedicated server). It is the mod's own
+list, not necessarily the one the map shows: the newest mod's wins there. Code outside a mod reads Kiln.Map's own.
 
 ## The game's own markers (`MapGameMarkers`)
 
