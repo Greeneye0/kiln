@@ -346,6 +346,9 @@ Ui.Tooltip.AddValues(myItem, (in UiValueContext c, in UiItemView v) => UiTooltip
 - **Controller keys** (30.5): `KeyBindings.Register("fav.mark", "Pad:LS", ...)`. Names `Pad:A` `B` `X` `Y` `LB` `RB` `LT`
   `RT` `LS` `RS` `Start` `Back` `Up` `Down` `Left` `Right`, and combinations with a shoulder or trigger held (`Pad:LB+A`).
   They never mix with Ctrl, Shift or Alt; an older Kiln's `KeyChord.TryParse` says false. `KeyChord.IsPad`.
+- **Key contexts** (`KeyContext`, `binding.SetContext(context, value)`): the binding fires only while
+  `context.Active == value`; `SetContext(null)` makes it global again. 1.0+: `binding.Context` (the same `KeyContext`
+  instance) and `binding.ContextValue` read it back, null when none; any thread. Page `docs/kiln/ui.md` "Contexts and clicks".
 - **Controller rumble** (dev.32.37+, mod API 0.2.56, Kiln.Ui, client only; not yet tried in a real game): `PadRumble.Play(
   PadRumble.ActiveController, low: 0.8f, high: 0.3f, TimeSpan.FromMilliseconds(250), fade: true)` returns a `RumbleHandle`
   (default = refused or not available; `IsValid`). `low` = the heavy left motor, `high` = the light right one, 0..1 (clamped);

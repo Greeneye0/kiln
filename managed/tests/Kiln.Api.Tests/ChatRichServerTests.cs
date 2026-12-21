@@ -243,6 +243,44 @@ public sealed class ChatRichServerTests : KilnTest
     }
 
     [Fact]
+    public void A_mod_reads_back_its_own_prefix()
+    {
+        var loot = NewMod("loot-mod");
+        var other = NewMod("other-mod");
+        Assert.Null(As(loot, Chat.Styles.PrefixOf));  // nothing set yet
+        var prefix = ChatText.Parse("<aqua>[L]</aqua> ");
+        As(loot, () => Chat.Styles.Prefix(prefix));
+        Assert.Same(prefix, As(loot, Chat.Styles.PrefixOf));
+        Assert.Null(As(other, Chat.Styles.PrefixOf));  // another mod's prefix is not read
+        Assert.Null(Chat.Styles.PrefixOf());  // outside a mod: Kiln's own ("kiln"), none here
+        var kiln = ChatText.Of("[K] ");
+        Chat.Styles.Prefix(kiln);
+        try
+        {
+            Assert.Same(kiln, Chat.Styles.PrefixOf());
+            Assert.Same(prefix, As(loot, Chat.Styles.PrefixOf));
+        }
+        finally
+        {
+            Chat.Styles.Prefix(null);  // Kiln's own is process-wide: no later test sees it
+        }
+        Assert.Null(Chat.Styles.PrefixOf());
+
+        // the server's chat.json entry wins when a line is sent; the read stays the mod's own
+        File.WriteAllText(Path.Combine(Root, "config", "chat.json"), """{ "prefixes": { "loot-mod": "<gold>[Loot]</gold> " } }""");
+        ChatConfig.ResetForTests();
+        Assert.Equal("[Loot] ", Chat.PrefixOf("loot-mod")!.Plain);
+        Assert.Same(prefix, As(loot, Chat.Styles.PrefixOf));
+
+        As(loot, () => Chat.Styles.Prefix(null));
+        Assert.Null(As(loot, Chat.Styles.PrefixOf));
+
+        As(loot, () => Chat.Styles.Prefix(prefix));
+        loot.Retire();  // unloading drops it: the same mod loaded again starts with none
+        Assert.Null(As(NewMod("loot-mod"), Chat.Styles.PrefixOf));
+    }
+
+    [Fact]
     public void A_hosted_worlds_own_player_gets_the_pieces_in_process()
     {
         var local = new EntityId(9);

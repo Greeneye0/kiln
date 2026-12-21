@@ -301,6 +301,11 @@ var who = MapActions.OfferProvider("give-altar", r => Online().Select(p => new M
   heading (default: the mod's name). `Order` sorts within the heading or submenu. `Argument` goes to the action
   (`MapActionRequest.Argument`). `Children` is a submenu of any depth: each child runs the same action with its own
   argument.
+- **Reading them back.** `MapActions.Offers` (since 1.0, any thread) is the calling mod's offers still held, by id, each
+  the `MapOffer` it gave (the same instance). Empty when it offers nothing (never, every handle disposed, the mod
+  unloading) and outside a mod's code. A mod reads only its own. It is a copy taken at the call, and it says nothing about
+  who is sent an entry or whether the action is declared yet (kiln.log says so). Kiln sends the entries as they were when
+  offered, so a `Children` list changed afterwards is not sent: offer again.
 - **Where it shows.** In Kiln's map menu, beside the entries of the player's own mods. Kiln's menu opens where a mod in
   the player's game opted in (`MapGameMenu`, above), or on the server's trigger: `MapActions.SetMenuTrigger(trigger)`
   is sent with the offers and applies while no mod in that game moved the game's own menu (a client mod's `Rebind`
@@ -486,6 +491,11 @@ back when the list goes. One list per mod; the newest mod's list wins. `Map.Stat
 in a game yet.** The map's texture budget (a closer zoom may draw the terrain blurry where the game's own budget runs out)
 is not changed: see "Not covered yet".
 
+`Map.ZoomSteps` (since 1.0, any thread) reads back the calling mod's list: the scales of its newest `SetZoomSteps` whose
+handle is not disposed, as it gave them, or null when it has none (never set, the newest handle disposed, the mod
+unloading, or `map.zoom` off, as on a dedicated server). It is the mod's own list, not necessarily the one the map
+shows: the newest mod's wins there. Code outside a mod reads Kiln.Map's own.
+
 ## The game's own markers (`MapGameMarkers`)
 
 Since 0.2.0-dev.32.13. Rules on the markers the game itself puts on its map (towns, shrines, chests, ...): hide a type,
@@ -566,10 +576,10 @@ base list guard. Kiln does not guess the missing older-build list piece to adver
 | `Map.State`, `Map.CanControl`, `Map.ControlUnavailableReason` | any |
 | `Map.GameMarkersAvailable`, `Map.GameMarkersUnavailableReason`, `MapView.GameMarker` | any |
 | `Map.Close`, `Map.Open`, `Map.OpenMenu`, `Map.SwitchTab`, `Map.CenterOn` | the game's main thread (elsewhere `WrongThread`). The task completes there after the UI frame Kiln acted in |
-| `MapFog.CanRead`, `CanReveal`, `Grid`, `ScaleDiscoveryRange`, `Map.SetZoomSteps`, `MapGameMarkers` members | any |
+| `MapFog.CanRead`, `CanReveal`, `Grid`, `ScaleDiscoveryRange`, `Map.SetZoomSteps`, `Map.ZoomSteps`, `MapGameMarkers` members | any |
 | `MapFog.Read` | the game's main thread (elsewhere `InvalidOperationException`) |
 | `MapFog.Reveal` | the game's main thread (elsewhere `WrongThread`); the task completes there after the UI frame that ended it |
-| `MapActions.Offer`, `OfferProvider`, `SetMenuTrigger`, `MenuTrigger`, `RefreshOffers`, `MapMenu.ServerTrigger` | any |
+| `MapActions.Offer`, `Offers`, `OfferProvider`, `SetMenuTrigger`, `MenuTrigger`, `RefreshOffers`, `MapMenu.ServerTrigger` | any |
 | a map action's permission check and handler, an offer's check, a provider | the server world's tick thread |
 | the press decision, the popup | Kiln's own (the window thread, the overlay); only `Opening` handlers run there |
 

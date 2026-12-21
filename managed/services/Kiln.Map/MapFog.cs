@@ -338,13 +338,14 @@ public static partial class Map
     /// the zoom reaches the window's first or last step, keeping the zoom where it is (Worst Map's sliding window). Written
     /// at the next frame that draws the map. One list per mod (a new call replaces the mod's earlier one); the newest mod's
     /// list wins. <see cref="MapState.ZoomStep"/> and <see cref="CenterOn"/>'s zoom step count the steps of the window
-    /// that shows. Any thread. Since 0.2.0-dev.32.13.</summary>
+    /// that shows. Any thread. <see cref="ZoomSteps"/> reads the mod's list back. Since 0.2.0-dev.32.13.</summary>
     /// <param name="scales">2 to <see cref="MaxZoomSteps"/> scales from the widest view (the smallest) to the closest,
     /// each larger than the one before.</param>
     /// <returns>Dispose it to give the game's own steps back (if it is still this mod's newest list).</returns>
     /// <exception cref="ArgumentException">Fewer than 2 or more than <see cref="MaxZoomSteps"/> scales, a scale not a
     /// positive finite number, or scales not rising.</exception>
     /// <exception cref="KilnUnavailableException"><c>map.zoom</c> is off here.</exception>
+    /// <seealso cref="ZoomSteps"/>
     [AnyThread, RequiresCapability("map.zoom")]
     public static IDisposable SetZoomSteps(params float[] scales)
     {
@@ -360,6 +361,15 @@ public static partial class Map
         }
         return MapFogCalls.SetZoom(scales);
     }
+
+    /// <summary>The calling mod's zoom steps: the scales of its newest <see cref="SetZoomSteps"/> whose handle is not
+    /// disposed, as it gave them (the game's unit, widest view first), or null when it has none (it never set a list, it
+    /// disposed the newest one, it is unloading, or <c>map.zoom</c> is off here, as on a dedicated server). The mod's own
+    /// list, not the one the map shows: when several mods set one, the newest mod's wins (<see cref="MapState.ZoomStepCount"/>
+    /// counts the steps of the window that shows). Code outside a mod reads Kiln.Map's own. Any thread. Since 1.0.</summary>
+    /// <seealso cref="SetZoomSteps"/>
+    [AnyThread]
+    public static IReadOnlyList<float>? ZoomSteps => MapFogCalls.ZoomOf(ModContext.CurrentMod);
 }
 
 /// <summary>kiln.map v3's fog() answer (KilnMapFog).</summary>
@@ -570,7 +580,20 @@ internal static unsafe class MapFogCalls
         {
             var owner = Setting(ZoomCap, MapNative.FogZoomSteps);
             Check(Zoom(owner, (float[])scales.Clone()), ZoomCap);
-            return Hold(owner, ZoomKind, () => Zoom(owner, []));
+            return Hold(owner, ZoomKind, () => Zoom(owner, []), Array.AsReadOnly((float[])scales.Clone()));
+        }
+    }
+
+    /// <summary>Map.ZoomSteps: the list of <paramref name="mod"/>'s newest zoom handle still held (null: Kiln.Map's own),
+    /// or null. The owner as <see cref="OwnerOf"/> picks it, but never creates Kiln.Map's: before Kiln.Map made one,
+    /// nothing was set under it.</summary>
+    internal static IReadOnlyList<float>? ZoomOf(ModContext? mod)
+    {
+        if (mod is { Alive: false }) return null;  // kiln.map dropped the retired owner's list
+        lock (Lock)
+        {
+            var owner = mod is { Owner: not 0 } ? mod.Owner : _owner;
+            return Newest.TryGetValue((owner, ZoomKind), out var h) ? ((Handle)h).Value as IReadOnlyList<float> : null;
         }
     }
 
@@ -604,16 +627,19 @@ internal static unsafe class MapFogCalls
         }
     }
 
-    private static IDisposable Hold(ulong owner, int kind, Func<int> drop)
+    private static IDisposable Hold(ulong owner, int kind, Func<int> drop, object? value = null)
     {
-        var h = new Handle(owner, kind, drop);
+        var h = new Handle(owner, kind, drop, value);
         Newest[(owner, kind)] = h; // SetRange / SetZoom hold Lock across the native update and publication.
         return h;
     }
 
-    private sealed class Handle(ulong owner, int kind, Func<int> drop) : IDisposable
+    private sealed class Handle(ulong owner, int kind, Func<int> drop, object? value) : IDisposable
     {
         private int _done;
+
+        /// <summary>What the setting gave, for its read (SetZoom: the scales).</summary>
+        public object? Value { get; } = value;
 
         public void Dispose()
         {

@@ -103,6 +103,10 @@ ChatClientFeatures f = Chat.ClientFeatures(player);       // Rich | LineColor | 
   `ServerLines = Spoken` lines are always plain. A rich broadcast goes player by player (a player still loading gets no
   copy); while no connected player draws rich lines it is the plain `Broadcast(string)` call. A hosted world's own player
   gets the pieces in-process, with nothing on the wire. Offline (single player) has no server chat (see "In a game client").
+- **The mod's prefix.** `Chat.Styles.Prefix(text)` sets it and `Prefix(null)` removes it; it goes when the mod unloads.
+  `Chat.Styles.PrefixOf()` (since 1.0, any thread) reads back the calling mod's own: the `ChatText` it gave, or null.
+  Code outside a mod sets and reads Kiln's own (`"kiln"`). A mod reads only its own, and the server's `chat.json`
+  `"prefixes"` entry, which wins over it when a line goes out, is not part of the read.
 - What other loaders see is unchanged: the line in the game's chat system is the plain text (EMF and ShroudForge hooks on
   `ChatLogAdd` see that); tag2 is the only addition. `Chat.Diagnostics.LastLine().Tag2` reads it back when this build's
   sigdb has `chat/node.tag2`.

@@ -1715,6 +1715,9 @@ the action once per physical press. Distinct keys can be held together.
 while Find is open, and `"outside"` on close. Null disables all its values. The Keys page warns both actions
 about a global Tab binding even when only one can fire. Separate selectors, including ones with identical
 labels, can overlap. Call `SetContext(null)` to return to global dispatch. Disabled bindings stay out of conflicts.
+Since 1.0 the binding reads it back: `KeyBinding.Context` is the selector the last `SetContext` gave (the same
+instance) and `KeyBinding.ContextValue` its value, both null when the binding has none. Any thread; they stay after
+`Dispose`. The selector's own `Active` is a separate value: it says which value fires now.
 
 For `RegisterClickModifier`, the mod supplies the hit test and the left click. The player taps and releases
 Ctrl, Shift or Alt alone to choose a modifier. The modifier reaches the game by default. Read `IsDown` in

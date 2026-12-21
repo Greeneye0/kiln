@@ -154,8 +154,10 @@ public static unsafe partial class Chat
     {
         /// <summary>Puts <paramref name="prefix"/> in front of every rich line the calling mod sends (<see cref="TellRich"/>,
         /// <see cref="BroadcastRich"/>, <see cref="CommandContext.ReplyRich"/>), after <see cref="ServerPrefix"/>; null removes it.
-        /// The server's <c>chat.json</c> <c>"prefixes"</c> entry for the mod wins over it. Kept until the mod unloads.</summary>
+        /// The server's <c>chat.json</c> <c>"prefixes"</c> entry for the mod wins over it. Kept until the mod unloads.
+        /// <see cref="PrefixOf"/> reads it back.</summary>
         /// <example><code>Chat.Styles.Prefix(ChatText.Parse("&lt;gold&gt;[Loot]&lt;/gold&gt; "));</code></example>
+        /// <seealso cref="PrefixOf"/>
         public static void Prefix(ChatText? prefix)
         {
             var mod = ModCalls.Caller;
@@ -166,6 +168,19 @@ public static unsafe partial class Chat
                 if (prefix is null) ModPrefixes.Remove(key);
                 else ModPrefixes[key] = prefix;
             }
+        }
+
+        /// <summary>The calling mod's own prefix: the <see cref="ChatText"/> its last <see cref="Prefix"/> gave (the same
+        /// instance), or null when it set none or removed it with null. Unloading drops it, so a mod loaded again starts with
+        /// none. Code outside a mod reads Kiln's own (<c>"kiln"</c>). Only the calling mod's: another mod's prefix is not
+        /// read here. The server's <c>chat.json</c> <c>"prefixes"</c> entry, which wins over it when a line is sent, is not
+        /// reported. Any thread. Since 1.0.</summary>
+        /// <seealso cref="Prefix"/>
+        [AnyThread]
+        public static ChatText? PrefixOf()
+        {
+            var key = ModCalls.Caller?.Info.Id ?? "kiln";
+            lock (PrefixLock) return ModPrefixes.TryGetValue(key, out var own) ? own : null;
         }
     }
 

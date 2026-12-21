@@ -344,6 +344,7 @@ internal static class MapOfferServer
         public required MapScope Scope;
         public string? Group;
         public required IReadOnlyList<Flat> Nodes;
+        public required MapOffer Given;  // the MapOffer the mod passed, for MapActions.Offers
         public ModContext? Owner;
         public long Seq;
         public volatile bool Live = true;
@@ -411,7 +412,8 @@ internal static class MapOfferServer
         var nodes = Flatten(offer, null);
         var o = new Offer_
         {
-            Mod = who.Id, ModName = who.Name, Id = id, Scope = offer.Scope, Group = offer.Group, Nodes = nodes, Owner = who.Mod,
+            Mod = who.Id, ModName = who.Name, Id = id, Scope = offer.Scope, Group = offer.Group, Nodes = nodes, Given = offer,
+            Owner = who.Mod,
         };
         lock (Lock)
         {
@@ -432,6 +434,17 @@ internal static class MapOfferServer
                 _gen++;
             }
         });
+    }
+
+    /// <summary>MapActions.Offers: <paramref name="mod"/>'s live offers by id, in the order they were made (a copy).</summary>
+    internal static IReadOnlyDictionary<string, MapOffer> OffersOf(string? mod)
+    {
+        var mine = new Dictionary<string, MapOffer>(StringComparer.Ordinal);
+        if (mod is null) return mine;
+        lock (Lock)
+            foreach (var o in Offers.Values.Where(o => o.Live && o.Mod == mod).OrderBy(o => o.Seq))
+                mine[o.Id] = o.Given;
+        return mine;
     }
 
     internal static IDisposable AddProvider(string id, Func<MapActionRequest, IReadOnlyList<MapOffer>?> fn)

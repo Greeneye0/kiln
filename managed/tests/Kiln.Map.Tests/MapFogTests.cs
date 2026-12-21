@@ -163,6 +163,50 @@ public sealed class MapFogTests : MapTestBase
         Assert.False(Map.CanSetZoomSteps);
     }
 
+    [Fact]
+    public void ZoomStepsReadBackTheCallingModsNewestList()
+    {
+        Assert.Null(Map.ZoomSteps);  // nothing set
+        var steps = new[] { 0.5f, 1f, 2f, 4f };
+        var first = Map.SetZoomSteps(steps);
+        steps[0] = 99;  // the caller's array changed afterwards: the read keeps what was set
+        Assert.Equal(new[] { 0.5f, 1f, 2f, 4f }, Map.ZoomSteps);
+        var second = Map.SetZoomSteps(1f, 3f);
+        Assert.Equal(new[] { 1f, 3f }, Map.ZoomSteps);
+        first.Dispose();  // replaced already: the newest stays
+        Assert.Equal(new[] { 1f, 3f }, Map.ZoomSteps);
+        Assert.Throws<ArgumentException>(() => Map.SetZoomSteps(4f, 2f));  // refused: unchanged
+        Assert.Equal(new[] { 1f, 3f }, Map.ZoomSteps);
+
+        var previous = ModContext.CurrentMod;
+        var a = HostAccess.CreateContext(new ModInfo("zoom-a", "Zoom A", "1.0.0", Path.GetTempPath()), 901, Path.GetTempPath());
+        var b = HostAccess.CreateContext(new ModInfo("zoom-b", "Zoom B", "1.0.0", Path.GetTempPath()), 902, Path.GetTempPath());
+        try
+        {
+            ModContext.CurrentMod = a;
+            Assert.Null(Map.ZoomSteps);  // Kiln.Map's own list is not mod a's
+            using var mine = Map.SetZoomSteps(2f, 8f);
+            Assert.Equal(new[] { 2f, 8f }, Map.ZoomSteps);
+            ModContext.CurrentMod = b;
+            Assert.Null(Map.ZoomSteps);  // another mod's list is not read
+            ModContext.CurrentMod = null;
+            Assert.Equal(new[] { 1f, 3f }, Map.ZoomSteps);
+            ModContext.CurrentMod = a;
+            a.Retire();  // unloading: kiln.map drops the mod's list
+            Assert.Null(Map.ZoomSteps);
+        }
+        finally
+        {
+            ModContext.CurrentMod = previous;
+        }
+
+        second.Dispose();
+        Assert.Null(Map.ZoomSteps);  // the game's own steps again
+        _flags = MapNative.FogReadOn;  // map.zoom off here (a dedicated server has no map either): nothing can be set
+        Assert.Throws<KilnUnavailableException>(() => Map.SetZoomSteps(1f, 2f));
+        Assert.Null(Map.ZoomSteps);
+    }
+
     [Theory]
     [InlineData(0, false)] // discovery range: update/publication
     [InlineData(1, false)] // zoom steps: update/publication

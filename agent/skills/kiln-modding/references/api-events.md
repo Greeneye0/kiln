@@ -100,7 +100,9 @@ first service tick (`Kiln.Creatures`, `CommandPermission.Admin`).
 `Chat.Say(player, text, to)`, `Chat.Players`, `Chat.FindPlayer(name)`. Tick thread for sends.
 dev.29.17+: a `/` line that names no Kiln command passes through untouched to the game and other mods (other loaders'
 slash commands work). `"unknownCommands": "reply"` in `kiln/config/chat.json` brings back Kiln's "Unknown command";
-`Commands.UnknownCommands` reads or sets it. Page `docs/kiln/services/chat.md`.
+`Commands.UnknownCommands` reads or sets it. Rich lines (dev.32.11+): `Chat.Styles.Prefix(chatText)` puts the calling
+mod's prefix in front of its rich lines (null removes it; the server's `chat.json` `"prefixes"` wins when sent); 1.0+
+`Chat.Styles.PrefixOf()` reads the mod's own back (null: none). Page `docs/kiln/services/chat.md`.
 
 ## Players and progression
 `Players.Available`, `Players.All`, `Players.Find(name | EntityId)`, `FindBySteamId`, `PositionOf`,

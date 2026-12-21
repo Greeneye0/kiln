@@ -54,7 +54,10 @@ public sealed partial class KeyBinding
     internal KeyAssignment[] Defaults { get; }
 
     /// <summary>Restrict this action to one value of a shared selector. Pass null to remove the restriction.
-    /// Changing the active value affects dispatch, while the Keys page shows all possible conflicts.</summary>
+    /// Changing the active value affects dispatch, while the Keys page shows all possible conflicts.
+    /// <see cref="Context"/> and <see cref="ContextValue"/> read it back.</summary>
+    /// <seealso cref="Context"/>
+    /// <seealso cref="ContextValue"/>
     public void SetContext(KeyContext? context, string? value = null)
     {
         if (context is null) Scope = null;
@@ -64,6 +67,21 @@ public sealed partial class KeyBinding
             Scope = new KeyScope(context, value);
         }
     }
+
+    /// <summary>The selector the last <see cref="SetContext"/> restricted this action to (the same instance), or null: never
+    /// restricted, or restricted again with null. Kept after <see cref="Dispose"/>. Any thread; a <see cref="SetContext"/> on
+    /// another thread at the same time can land between this read and <see cref="ContextValue"/>. Since 1.0.</summary>
+    /// <seealso cref="SetContext"/>
+    /// <seealso cref="ContextValue"/>
+    [AnyThread]
+    public KeyContext? Context => Scope?.Context;
+
+    /// <summary>The value of <see cref="Context"/> this action fires for (the <c>value</c> the last <see cref="SetContext"/>
+    /// took, as given), or null when <see cref="Context"/> is null. Any thread. Since 1.0.</summary>
+    /// <seealso cref="SetContext"/>
+    /// <seealso cref="Context"/>
+    [AnyThread]
+    public string? ContextValue => Scope?.Value;
 
     // Match once per action, including when several slots resolve to the same physical key on this layout.
     internal bool Matches(uint vk, uint scan, KeyMods mods, bool pad)

@@ -51,7 +51,8 @@ public static partial class MapActions
     /// runs the action as <see cref="Run"/> would, and the permission is checked again with the click. The answer shows as
     /// Kiln's toast: an ok's message, or the reason for a refusal or a failure. Removed when the returned handle is disposed
     /// or the mod unloads. Players see it where Kiln's map menu opens: where a mod in their game opened it
-    /// (<see cref="MapGameMenu"/>), or on the trigger this server sets (<see cref="SetMenuTrigger"/>).</summary>
+    /// (<see cref="MapGameMenu"/>), or on the trigger this server sets (<see cref="SetMenuTrigger"/>). <see cref="Offers"/>
+    /// reads the mod's offers back.</summary>
     /// <param name="id">The map action (<see cref="Handle(string, MapPermission, Func{MapActionRequest, MapActionResult})"/>)
     /// of the calling mod. Until it is declared the offer goes to nobody (kiln.log says so once).</param>
     /// <param name="offer">The entry: its label, scope, heading, order, argument and submenu.</param>
@@ -59,6 +60,7 @@ public static partial class MapActions
     /// key, or an argument longer than <see cref="MaxArgumentBytes"/>.</exception>
     /// <exception cref="ArgumentNullException"><paramref name="offer"/>, a label, a scope or a child is null.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or the mod is unloading.</exception>
+    /// <seealso cref="Offers"/>
     [ServerOnly, AnyThread]
     public static IDisposable Offer(string id, MapOffer offer)
     {
@@ -66,6 +68,16 @@ public static partial class MapActions
         ArgumentNullException.ThrowIfNull(offer);
         return MapOfferServer.AddOffer(id, offer);
     }
+
+    /// <summary>The calling mod's offers (<see cref="Offer"/>) still held, by the id each was offered under, each the
+    /// <see cref="MapOffer"/> it gave (the same instance; Kiln sends the entries as they were when offered). Empty when it
+    /// offers nothing: never offered, every handle disposed, the mod is unloading (its offers go then), or not called from
+    /// a mod's code. Only the calling mod's: another mod's offers are not read here. A copy, taken now. Says nothing about
+    /// who is sent an offer (its action's permission decides at each send) or whether its action is declared yet. Any
+    /// thread. Since 1.0.</summary>
+    /// <seealso cref="Offer"/>
+    [ServerOnly, AnyThread]
+    public static IReadOnlyDictionary<string, MapOffer> Offers => MapOfferServer.OffersOf(MapMenuModel.CallerIdOrNull());
 
     /// <summary>Adds a submenu to the calling mod's offer <paramref name="id"/>, made on the server each time a player opens
     /// a menu where the offer applies: online players, teams. <paramref name="children"/> runs on the server's tick

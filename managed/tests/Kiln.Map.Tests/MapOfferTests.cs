@@ -135,6 +135,53 @@ public sealed class OfferServerTests : MapTestBase
     }
 
     [Fact]
+    public void OffersReadBackTheCallingModsOwnOffers()
+    {
+        Assert.Empty(MapActions.Offers);  // nothing offered
+        var place = new MapOffer("Place") { Scope = MapScope.Ground, Order = 2, Argument = "small" };
+        var give = new MapOffer("Give to") { Children = [new MapOffer("Myself") { Argument = "self" }] };
+        var hp = MapActions.Offer("place", place);
+        var hg = MapActions.Offer("give", give);
+        var mine = MapActions.Offers;
+        Assert.Equal(["give", "place"], mine.Keys.Order());
+        Assert.Same(place, mine["place"]);  // the MapOffer the mod gave
+        Assert.Same(give, mine["give"]);
+        Assert.Throws<ArgumentException>(() => MapActions.Offer("place", new MapOffer("again")));  // refused: unchanged
+        Assert.Same(place, MapActions.Offers["place"]);
+
+        MapMenuModel.TestCaller = ("modB", "Mod B");
+        Assert.Empty(MapActions.Offers);  // another mod's offers are not read
+        var theirs = new MapOffer("B's place");
+        using var hb = MapActions.Offer("place", theirs);
+        Assert.Same(theirs, Assert.Single(MapActions.Offers).Value);
+        MapMenuModel.TestCaller = ("modA", "Mod A");
+        Assert.Same(place, MapActions.Offers["place"]);
+
+        hp.Dispose();
+        Assert.Equal(["give"], MapActions.Offers.Keys);
+        hg.Dispose();
+        Assert.Equal(["give", "place"], mine.Keys.Order());  // a copy: an earlier read does not change
+        Assert.Empty(MapActions.Offers);
+        MapMenuModel.TestCaller = null;  // not a mod's code: no calling mod, nothing offered
+        Assert.Empty(MapActions.Offers);
+
+        var previous = ModContext.CurrentMod;
+        var mod = HostAccess.CreateContext(new ModInfo("offer-mod", "Offer Mod", "1.0.0", Path.GetTempPath()), 903, Path.GetTempPath());
+        try
+        {
+            ModContext.CurrentMod = mod;
+            MapActions.Offer("x", new MapOffer("X"));
+            Assert.Equal(["x"], MapActions.Offers.Keys);
+            mod.Retire();  // unloading: its offers go
+            Assert.Empty(MapActions.Offers);
+        }
+        finally
+        {
+            ModContext.CurrentMod = previous;
+        }
+    }
+
+    [Fact]
     public void SentAtJoinAndAgainOnlyWhenSomethingChanged()
     {
         var a = Joined(1, "Ana", 7);

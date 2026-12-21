@@ -59,6 +59,11 @@ internal static class MapMenuModel
         return (mod, mod.Info.Id, string.IsNullOrWhiteSpace(mod.Info.Name) ? mod.Info.Id : mod.Info.Name);
     }
 
+    /// <summary>For a read: the calling mod's id as <see cref="Caller"/> gives it, or null where Caller would throw (no
+    /// mod's code, or the mod is unloading).</summary>
+    internal static string? CallerIdOrNull() =>
+        TestCaller is { } t ? t.Id : ModContext.CurrentMod is { Alive: true } mod ? mod.Info.Id : null;
+
     /// <summary>An entry and its whole submenu, any depth (no recursion over the mod's depth). One entry in several places
     /// is fine; an entry inside its own submenu is not (that menu has no end).</summary>
     internal static void Validate(MapMenuEntry root, string param)
