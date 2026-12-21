@@ -83,7 +83,9 @@ Kiln patch kept; runtime ABI 12 and the bootstrap exports unchanged; Kiln still 
 `kfc-runtime.dll`, now built from upstream's static parts. Section 11b lists what 1.8.5 changes next to Kiln (KR-PA47:
 mods that need ShroudForge 1.8.5). 0.2.0-dev.33.18 pins `ba7f090a` (on `3e094b30`, KR-4HAR): a fault in one mod's
 own native code ends that call and turns off only that mod's native functions, a stopped update logs why, and the
-`shroudforge_kiln_update_step` export names the step for Kiln's failure line ("Mods loop" below).
+`shroudforge_kiln_update_step` export names the step for Kiln's failure line ("Mods loop" below). 0.2.0-dev.33.25 pins
+`95e5a973` (on `ba7f090a`, KR-2QZ6): the runtime's start never starts ShroudForge's Updater controller (`d2d07570`), so
+a standalone ShroudForge's Updater beside Kiln can no longer queue an update that puts its own loader back.
 
 ## 1. How ShroudForge loads (source facts)
 
@@ -654,7 +656,9 @@ are validated before preparation. The `kiln.eml` v2 reservation prevents two sta
    Foreign export faults and C++ worker exceptions stop SF and report failure. The unload callback (kiln-core never calls it) and process detach only signal,
    with no loader-lock wait; worker handles and runtime modules remain alive until process teardown. Callback code stays mapped for the worker lifetime.
 6. On a writer thread next to the loop, every 2 s: mirror SF's log and publish heartbeat/status. The adapter skips SF's bootstrap update check/pending-update install
-   and Debug Console. SF's own exported preparation can still start its config controller.
+   and Debug Console. Since 0.2.0-dev.33.25 (fork `d2d07570`, KR-2QZ6) SF's own exported preparation no longer starts
+   its config controller either: next to Kiln that is a standalone ShroudForge's own Updater, whose queued system update
+   put SF's own loader (1.8.5: `dbghelp.dll`) back in the game folder.
 
 Startup preparation and SF's loop can run when the build policy allows mods, even if Kiln then goes idle for lack of
 symbol definitions: the adapter uses SF's own exact-build profiles and needs no Kiln hook. A declined unverified start
