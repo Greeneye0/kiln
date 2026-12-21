@@ -1095,15 +1095,20 @@ public static partial class Hud
     /// <summary>Removes <paramref name="line"/> from the screen.</summary>
     public static void Remove(HudLine line) => UiEngine.RemoveHud(line);
 
-    /// <summary>Removes the line with <paramref name="id"/>, if there is one.</summary>
+    /// <summary>Removes the line with <paramref name="id"/>, if there is one and it is your mod's (shown by your mod's
+    /// <see cref="Show(string,string,HudAnchor,Color?)"/>). Since 1.0 another mod's line of that id, and Kiln's own, stay; a
+    /// late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) removes nothing (before,
+    /// any line of that id went, also the one the next load of your mod shows).</summary>
     public static void Remove(string id)
     {
-        if (UiEngine.FindHud(id) is { } l) UiEngine.RemoveHud(l);
+        // a mod removes only its own line (Kiln's own code only Kiln's): never another mod's, nor the next load's of that id
+        if (!ModContext.TryCaller("Hud.Remove", out var mod)) return;
+        if (UiEngine.FindHud(id) is { } l && ReferenceEquals(l.Owner, mod)) UiEngine.RemoveHud(l);
     }
 
     /// <summary>The line <see cref="Show(string,string,HudAnchor,Color?)"/> made with <paramref name="id"/>, or null when there
     /// is none (never shown, or removed). Lines are kept by id alone, as <see cref="Show(string,string,HudAnchor,Color?)"/>
-    /// and <see cref="Remove(string)"/> take them: read its <see cref="HudLine.Text"/>, <see cref="HudLine.Anchor"/> and
+    /// takes them (<see cref="Remove(string)"/> removes only your mod's own): read its <see cref="HudLine.Text"/>, <see cref="HudLine.Anchor"/> and
     /// <see cref="HudLine.Color"/>, or change them. Any thread. Since 0.2.0-dev.33.23.</summary>
     /// <param name="id">The line's id.</param>
     /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
