@@ -385,7 +385,7 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:224"
+          "at": "native/core/src/services/client.cpp:232"
         }
       ],
       "writes": [
@@ -444,8 +444,8 @@
         "native/core/src/services/client_game_input.cpp:1206",
         "native/core/src/services/client_game_input.cpp:1631-1649",
         "native/core/src/services/client_game_input.cpp:1708-1747",
-        "native/core/src/services/client_game_input_service.cpp:378-396",
-        "native/core/src/services/client_game_input_service.cpp:429-447"
+        "native/core/src/services/client_game_input_service.cpp:405-423",
+        "native/core/src/services/client_game_input_service.cpp:456-474"
       ],
       "confidence": "checked",
       "note": "the offset is captured twice by sigdb client.actionbar_input (the input sample's call of its client-only fill and the action-bar update's read) and checked against the build's reflection at the first use; a mismatch turns only this row off (client.game_input stays on)"
@@ -467,7 +467,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/client-actionbar.json:1",
-        "native/core/src/services/client_game_input_service.cpp:455-473",
+        "native/core/src/services/client_game_input_service.cpp:456-474",
         "tools/sigport/tests/test_client_actionbar_input.py:141"
       ],
       "confidence": "checked",
@@ -509,12 +509,12 @@
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:224"
+          "at": "native/core/src/services/client.cpp:232"
         },
         {
           "symbol": "client/InputMessageCopy",
           "mode": "steer",
-          "at": "native/core/src/services/client_game_input_service.cpp:282"
+          "at": "native/core/src/services/client_game_input_service.cpp:285"
         }
       ],
       "writes": [
@@ -602,7 +602,7 @@
       ],
       "evidence": [
         "native/core/src/services/caps.cpp:574-598",
-        "native/core/src/services/client_game_input_service.cpp:364-378",
+        "native/core/src/services/client_game_input_service.cpp:391-405",
         "native/core/src/services/client_game_input.cpp:855-874",
         "native/core/src/services/client_game_input.cpp:1015-1034",
         "native/core/src/services/client_game_input.cpp:1184-1225"
@@ -630,12 +630,12 @@
         {
           "symbol": "client/InputMessageCopy",
           "mode": "steer",
-          "at": "native/core/src/services/client_game_input_service.cpp:282"
+          "at": "native/core/src/services/client_game_input_service.cpp:285"
         },
         {
           "symbol": "client/InputObserved",
           "mode": "steer",
-          "at": "native/core/src/services/client.cpp:224"
+          "at": "native/core/src/services/client.cpp:232"
         }
       ],
       "writes": [
@@ -693,13 +693,13 @@
         "GameInput.Available"
       ],
       "evidence": [
-        "native/core/src/services/client_game_input_service.cpp:282",
-        "native/core/src/services/client_game_input_service.cpp:364-378",
+        "native/core/src/services/client_game_input_service.cpp:285",
+        "native/core/src/services/client_game_input_service.cpp:391-405",
         "native/core/src/services/client_game_input.cpp:855-874",
         "native/core/src/services/client_game_input.cpp:1102-1131",
         "native/core/src/services/client_game_input.cpp:1282",
         "native/core/src/services/client_game_input.cpp:1368-1374",
-        "native/core/src/services/client.cpp:224"
+        "native/core/src/services/client.cpp:232"
       ],
       "confidence": "checked",
       "note": "installed by kiln.client.game_input; the 13 PlayerInputType bits are read by name from kiln.types and digitalInput is bounded by the reflected ClientPlayerInput size at the first use (since a4bfe820, client 27054636); also needs kiln.items (held item kind). Reads the bow's NetworkRangedWeapon through GetComponent with client/nrw.* (a read: state, type, charge, start, item); the held item's kind comes from kiln.items (a name containing \"Bow\"), the gates from kiln.ui's screen. client/WorldTimeOf and client/input.entity, client/input.slot are capture-only"
@@ -732,7 +732,7 @@
         {
           "symbol": "client/InputMessageCopy",
           "mode": "steer",
-          "at": "native/core/src/services/client_game_input_service.cpp:284"
+          "at": "native/core/src/services/client_game_input_service.cpp:285"
         }
       ],
       "writes": [
@@ -752,7 +752,7 @@
             "keen::ecs::ClientPlayerInputData.movementStick",
             "keen::ecs::ClientPlayerInput@size"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1205"
+          "at": "native/core/src/services/client_game_input.cpp:1257"
         }
       ],
       "api": [
@@ -762,10 +762,10 @@
       ],
       "evidence": [
         "native/core/src/services/caps.cpp:634-658",
-        "native/core/src/services/client_game_input.cpp:1678-1697",
-        "native/core/src/services/client_game_input.cpp:1326-1331",
-        "native/core/src/services/client_game_input_service.cpp:422-435",
-        "native/core/src/services/client_game_input_service.cpp:474-491"
+        "native/core/src/services/client_game_input.cpp:1749-1768",
+        "native/core/src/services/client_game_input.cpp:1378-1383",
+        "native/core/src/services/client_game_input_service.cpp:423-436",
+        "native/core/src/services/client_game_input_service.cpp:475-492"
       ],
       "confidence": "checked",
       "note": "the offset is captured from the input sample's two stores by sigdb client.movement_input and checked against the build's reflection (ClientPlayerInput.data + ClientPlayerInputData.movementStick, 8 bytes) at the first use; a mismatch or a build without the feature turns only this row off (a step with a direction is refused UNSUPPORTED; client.game_input stays on)"
@@ -788,7 +788,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/client-movement.json:1",
-        "native/core/src/services/client_game_input_service.cpp:448-465",
+        "native/core/src/services/client_game_input_service.cpp:475-492",
         "tools/sigport/tests/test_client_play_input.py:141"
       ],
       "confidence": "checked",
@@ -1655,7 +1655,7 @@
         {
           "symbol": "client/InputMessageCopy",
           "mode": "steer",
-          "at": "native/core/src/services/client_game_input_service.cpp:284"
+          "at": "native/core/src/services/client_game_input_service.cpp:285"
         }
       ],
       "writes": [
@@ -1668,14 +1668,14 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1230"
+          "at": "native/core/src/services/client_game_input.cpp:1282"
         }
       ],
       "api": [
         "Kiln.GameInput"
       ],
       "evidence": [
-        "native/core/src/services/client_game_input_service.cpp:560-584"
+        "native/core/src/services/client_game_input_service.cpp:561-585"
       ],
       "confidence": "checked"
     },
@@ -1949,7 +1949,7 @@
         {
           "symbol": "client/InputMessageCopy",
           "mode": "steer",
-          "at": "native/core/src/services/client_game_input_service.cpp:284"
+          "at": "native/core/src/services/client_game_input_service.cpp:285"
         }
       ],
       "writes": [
@@ -1987,7 +1987,7 @@
         "native/core/src/services/client.cpp:450-457",
         "native/core/src/services/client.cpp:543-554",
         "native/core/src/services/client_aim.cpp:66-82",
-        "native/core/src/services/client_game_input_service.cpp:266-312",
+        "native/core/src/services/client_game_input_service.cpp:267-313",
         "native/core/src/api.cpp:314-317",
         "native/core/src/api.cpp:368-372"
       ],
@@ -2202,8 +2202,8 @@
       "evidence": [
         "native/core/src/tickstats_internal.h:18-24",
         "native/core/src/tickstats_internal.h:60",
-        "native/core/src/api.cpp:306",
-        "native/core/src/api.cpp:455",
+        "native/core/src/api.cpp:308",
+        "native/core/src/api.cpp:473",
         "native/core/src/tick.cpp:378-383"
       ],
       "confidence": "checked",
