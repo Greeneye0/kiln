@@ -522,7 +522,7 @@ internal static class NativeTamingRuntime
     internal static NativeTamingState? Read(EntityId creature)
     {
         if (creature.IsNone) return null;
-        var d = World.ReadBytes(creature, "DynamicWildlife");
+        var d = ThisWorld().ReadBytes(creature, "DynamicWildlife");
         if (d is null || d.Length != DynamicSize) return null;   // another build's layout (shorter or longer): refused, never misread
         if (SetupOf(creature) is not { } setup) return null;
         // the steps as the template has them now (a registry edit of creatures.tamingSteps reaches every animal at once);
@@ -784,10 +784,37 @@ internal static class NativeTamingRuntime
         }
     }
 
-    /// <summary>One look (the service tick calls it every step; it works every 5th).</summary>
+    // The watch's state is one server world's (Lifecycle.ServerSession: raised as each world boots, a dedicated server's one
+    // or each world a game hosts). A host that leaves its world and hosts again (another world or the same one) starts it
+    // anew in this process, where entity ids start over: an animal of the new world is never read against the old one of its
+    // id (its progress, its bait, its petter, its tame, the taming setups the world's mods gave).
+    private static long _world;
+
+    private static void SameWorld()
+    {
+        var world = Lifecycle.ServerSession;
+        if (world == _world) return;
+        _world = world;
+        Watched.Clear();
+        Pending.Clear();
+        Setups.Clear();
+        _wild = [];
+        _listed = 0;
+    }
+
+    /// <summary>The game's world, once the watch's state is this server world's (SameWorld): Read's way in.</summary>
+    private static INativeTamingWorld ThisWorld()
+    {
+        SameWorld();
+        return World;
+    }
+
+    /// <summary>One look (the service tick calls it every step; it works every 5th), on the server world's thread only: a game
+    /// client also runs the service tick in its main menu and in a joined game, where kiln.world answers WRONG_THREAD.</summary>
     internal static void Tick(ulong step)
     {
-        if (step % 5 != 0 || !Available() || !Listening() || DynamicLayout().Why is not null) return;
+        if (step % 5 != 0 || !Backend.Current.OnServerWorldThread || !Available() || !Listening() || DynamicLayout().Why is not null) return;
+        SameWorld();
         if (_listed == 0 || step >= _listed + 50)
         {
             _wild = World.Find("DynamicWildlife");

@@ -27,8 +27,11 @@ public sealed class NativeAttributionTests : IDisposable
         public bool HasFeature(string name) => false;
         public nint Service(string name, uint minVersion) => 0;
         public void Log(ulong owner, LogLevel level, string text) { }
+        // a dedicated server's tick, or a hosted world's own thread; a game client's menu and a joined game are not
+        public bool OnServerWorldThread { get; set; } = true;
     }
 
+    private readonly Backend _backend = new();
     private readonly NativeTamingTests.FakeWorld _w = new();
     private readonly List<KilnEvent> _events = new();
     private readonly List<string> _logged = new();
@@ -38,7 +41,7 @@ public sealed class NativeAttributionTests : IDisposable
 
     public NativeAttributionTests()
     {
-        Kiln.Backend.Current = new Backend();
+        Kiln.Backend.Current = _backend;
         NativeTamingRuntime.Reset();
         NativeTamingTests.InstallLayouts();
         NativeTamingRuntime.World = _w;
@@ -172,6 +175,98 @@ public sealed class NativeAttributionTests : IDisposable
         Assert.Equal(((PlayerRef?)BotRef, "game:animal_wildlife_dog_05_white_ag2"), (tamed.TamedBy, tamed.CreatureId));
         Assert.Equal([OtherRef, BotRef], tamed.StepsBy);
         Assert.Equal((PlayerRef?)BotRef, NativeTaming.Read(Dog)!.TamedBy);
+    }
+
+    // ---- one server world at a time, on its own thread ----
+
+    // A host leaves its world and hosts another one, or the same one again, in the same process: entity ids start over. The
+    // watch kept the first world's state, so an animal of the second world with a reused id was read against the old one: a
+    // step, a bait eaten, a tame (and a hook's Remove took the second world's farm animal), and NativeTaming.Read named the
+    // first world's petter. The watch starts anew with each server world (Lifecycle.ServerSession, raised as each boots).
+    [Fact]
+    public void A_new_hosted_world_starts_the_watch_anew()
+    {
+        var phase = Lifecycle.Phase;
+        try
+        {
+            Lifecycle.Phase = ServerPhase.Booting;                    // world 1, a world this game hosts
+            Lifecycle.Phase = ServerPhase.Running;
+            using var h = NativeTaming.Hook("game:animal_wildlife_dog_*", new NativeTamingHook { Tamed = _ => NativeTamedOutcome.Remove });
+            Tick();                                                   // world 1: the dog's first sight
+            _w.Alive.Add(new EntityId(9001));
+            _w.Set(Dog, NativeTamingRuntime.StateEat, bait: 9001);
+            NativeTamingRuntime.Petted(Dog, BotRef);                  // a mod's PetStep for the bot
+            Tick();
+            _w.Set(Dog, NativeTamingRuntime.StateEat, bait: 9001, progress: 1);
+            Tick();
+            Assert.Equal(BotRef, NativeTaming.Read(Dog)!.LastStepBy);
+            NativeTamingRuntime.Petted(Dog, OtherRef);                // a PetStep for the other player, no step from it yet
+            _events.Clear();
+
+            Lifecycle.Phase = ServerPhase.Idle;                       // the host closes it and hosts another world
+            Lifecycle.Phase = ServerPhase.Booting;
+            Lifecycle.Phase = ServerPhase.Running;
+            _w.Alive.Remove(new EntityId(9001));                      // there 2042 is a tamed farm animal, its steps done
+            _w.Set(Dog, 0, progress: 2);
+            _w.Parts[(Dog, "IsTame")] = [1];
+            for (var i = 0; i < 12; i++) Tick();                      // the watch's own looks, no mod's read before them
+            Assert.Empty(_events);
+            Assert.Empty(_w.Destroyed);
+            Assert.Null(NativeTaming.Read(Dog)!.LastStepBy);
+
+            _w.Set(Dog, 0, progress: 1);                              // world 2's own changes are watched as before
+            Tick();
+            var ev = Assert.IsType<NativeTamingProgressEvent>(Assert.Single(_events));
+            Assert.Equal((2, 1, NativeTamingCause.Other, (PlayerRef?)null), (ev.Before, ev.After, ev.Cause, ev.By));
+        }
+        finally { Lifecycle.Phase = phase; }
+    }
+
+    // A mod's NativeTaming.Read in a new world before the watch's first look there: the id is another animal's, so the
+    // first world's petter is not its last step's player.
+    [Fact]
+    public void A_read_in_a_new_hosted_world_names_nobody_of_the_last_one()
+    {
+        var phase = Lifecycle.Phase;
+        try
+        {
+            Lifecycle.Phase = ServerPhase.Booting;                    // world 1, a world this game hosts
+            Lifecycle.Phase = ServerPhase.Running;
+            Tick();
+            _w.Set(Dog, NativeTamingRuntime.StateEat, bait: 77);
+            NativeTamingRuntime.Petted(Dog, BotRef);                  // a mod's PetStep for the bot
+            Tick();
+            _w.Set(Dog, NativeTamingRuntime.StateEat, bait: 77, progress: 1);
+            Tick();
+            Assert.Equal(BotRef, NativeTaming.Read(Dog)!.LastStepBy);
+
+            Lifecycle.Phase = ServerPhase.Idle;                       // the host closes it and hosts another world
+            Lifecycle.Phase = ServerPhase.Booting;
+            Lifecycle.Phase = ServerPhase.Running;
+            Assert.Null(NativeTaming.Read(Dog)!.LastStepBy);          // no look of the watch in world 2 yet
+        }
+        finally { Lifecycle.Phase = phase; }
+    }
+
+    // A game client runs Kiln's service tick in its main menu (the UI thread) and in a joined game (the main thread), where
+    // kiln.world answers WRONG_THREAD. With a mod listening to the native taming events, the watch called World.Find there
+    // every 5 steps and kiln.log showed "kiln service tick 'kiln.taming' threw" at Error level. The watch reads the world on
+    // the server world's thread only: a dedicated server's tick, a hosted world's own thread.
+    [Fact]
+    public void The_watch_reads_no_world_off_the_server_world_s_thread()
+    {
+        _backend.OnServerWorldThread = false;                         // the menu's UI thread, a joined game's main thread
+        _w.FindThrows = new InvalidOperationException("World.Find(DynamicWildlife): wrong thread (game state is tick-thread only)");
+        var finds = _w.Finds;
+        _w.Set(Dog, NativeTamingRuntime.StateEat, bait: 77, progress: 1);
+        for (var i = 0; i < 12; i++) Tick();                          // 60 steps: a list was due
+        Assert.Equal(finds, _w.Finds);
+        Assert.Empty(_events);
+
+        _backend.OnServerWorldThread = true;                          // a world this game hosts, on its own thread
+        _w.FindThrows = null;
+        Tick();
+        Assert.Equal(finds + 1, _w.Finds);
     }
 
     // ---- hooks of a mod's creature ----
