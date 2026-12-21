@@ -4,8 +4,8 @@ import { expect, test, type Page } from "@playwright/test";
 
 const SHOTS = process.env.KILN_SHOTS_DIR;
 const opened = (page: Page) => page.evaluate(() => (window as unknown as { __kilnMock: { openedPaths: () => string[] } }).__kilnMock.openedPaths());
-async function go(page: Page, route: string) {
-  await page.goto(`/#${route}`);
+async function go(page: Page, route: string, query = "") {
+  await page.goto(`/${query}#${route}`);
   await page.locator(".k-splash").waitFor({ state: "detached" });
 }
 
@@ -85,4 +85,42 @@ test("the button's words stay inside it in every language, also with 140 % text"
     }
   }
   expect(outside).toEqual([]);
+});
+
+const folderButton = (page: Page) => page.getByRole("button", { name: "Open config folder" });
+
+test("a server on this PC has the button running and stopped, and it opens the server's folder", async ({ page }) => {
+  await go(page, "/servers/lab/configs");
+  await expect(page.locator(".ka-page")).toBeVisible();  // the live page, over the server's admin connection
+  await expect(folderButton(page)).toHaveCount(1);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/server-running.png` });
+  // the path inside the server's folder, as every "Open" of a server's file asks for it (openServerPath)
+  await folderButton(page).click();
+  await expect.poll(() => opened(page)).toEqual(["kiln/config"]);
+  await page.evaluate(() => (window as unknown as { __kilnMock: { setServer: (s: { running: boolean }) => void } }).__kilnMock.setServer({ running: false }));
+  await expect(page.getByRole("listbox", { name: "Config files" })).toBeVisible({ timeout: 15_000 });
+  await expect(folderButton(page)).toHaveCount(1);
+  await folderButton(page).click();
+  await expect.poll(() => opened(page)).toEqual(["kiln/config", "/home/player/srv/enshrouded/lab/kiln/config"]);
+});
+
+test("a remote server's folder is not on this PC: no button", async ({ page }) => {
+  await go(page, "/servers/frostwood/configs", "?servers=3");
+  await expect(page.locator(".ka-page")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Configs" })).toBeVisible();
+  await expect(folderButton(page)).toHaveCount(0);
+});
+
+test("a running remote server whose record names a folder has no button: that folder is the other machine's", async ({ page }) => {
+  await go(page, "/servers");
+  await page.evaluate(async () => {
+    const api = (await import("/src/api/commands.ts")) as unknown as { serverGet: (id: string) => Promise<Record<string, unknown>> };
+    const lab = await api.serverGet("lab");
+    const mock = (window as unknown as { __kilnMock: { planCommand: (cmd: string, plan: unknown) => void } }).__kilnMock;
+    for (let i = 0; i < 12; i++) mock.planCommand("server_get", { result: { ...lab, runner: "remote" } });
+    location.hash = "#/servers/lab/configs";
+  });
+  await expect(page.locator(".ka-page")).toBeVisible();
+  await expect(page.locator(".k-server-page").getByRole("tab").first()).toBeVisible();  // the page has its files
+  await expect(folderButton(page)).toHaveCount(0);
 });
