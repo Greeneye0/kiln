@@ -31,6 +31,8 @@ earlier session never answers for whoever has that entity slot now. They have na
 `ForPlayer` and `Has`, so code written for dev.26 compiles as it did.
 
 ## kiln/config/permissions.json
+(With a profile loaded, the file is in the profile's config folder: [files.md](files.md).)
+
 Written with defaults (and comments) the first time Kiln.Permissions is used; re-read within ~1 s when it or
 `enshrouded_server.json` changes (polled on the service tick); a broken file keeps the previous rules.
 ```jsonc

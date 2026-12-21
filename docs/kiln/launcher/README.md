@@ -17,6 +17,7 @@
 | [windows-checklist.md](windows-checklist.md) | Windows: what was checked under Wine and what still needs a real PC |
 | [contracts.md](contracts.md) | every format, path, flow, Tauri command, event, error code and crate module (the contracts) |
 | [admin-protocol.md](admin-protocol.md) | KAP/1: Kiln.Admin over TCP (framing, handshake, ops, SSH tunnels) |
+| [../files.md](../files.md) | for players: which folder holds your settings, rules, logs and mod data, and which one the game uses |
 | [../dedicated-servers.md](../dedicated-servers.md) | for server owners: Kiln on a dedicated server (rented with FTP, own Windows PC, own Linux with kilnctl), checking it, admin, mods, game updates, removing it |
 | [releasing.md](releasing.md) | versions, the launcher's self-update (sources, channels, signatures), the release folder and the steps to publish |
 | [catalog.md](catalog.md) | the online catalog on Nexus Mods: the Kiln-mod rule, Nexus's rules for apps, adding and updates, Mod Manager Download (nxm://), tests, the real-API checklist; for mod authors: [catalog-authors.md](catalog-authors.md) |

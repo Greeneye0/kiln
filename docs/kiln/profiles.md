@@ -3,7 +3,7 @@
 A **profile** says which mods a game start loads and where their configs live. The Kiln Launcher writes it when you
 activate a profile; Kiln reads it at every start, so Steam's own Play button starts the last activated profile too.
 Formats: [launcher/contracts.md](launcher/contracts.md) (sections 5.1-5.3, 5.9), `schema/profile.schema.json`.
-Native (DLL) mods: [native-mods.md](native-mods.md).
+Native (DLL) mods: [native-mods.md](native-mods.md). For players, which folder holds what: [files.md](files.md).
 
 ## Where Kiln looks, in this order
 | What is there | Mode (`kiln.profile`, boot.json `profile.mode`) | What loads |
