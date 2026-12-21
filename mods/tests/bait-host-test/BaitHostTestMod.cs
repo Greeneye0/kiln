@@ -1,22 +1,27 @@
 // SPDX-License-Identifier: MIT
-// The hosted-world check of NativeTaming.PlaceBait (taming.native_bait; out/v1-bait/SWITCH-ON-R1.md, "Hosted check"). A
+// The hosted-world check of NativeTaming.PlaceBait (taming.native_bait; out/v1-bait/SWITCH-ON.md, "Hosted check"). A
 // server mod: on a game client it loads with each world the game hosts and unloads when that world closes. The host types
 // /bait-host in chat near a wild animal the game can tame. Kiln places that animal's favourite bait in front of it
 // (PlaceBait with no spot) and kiln.log says what became of it, one "bait-host:" line per stage:
+//   bait-host: loaded; ...    OnLoad, with the row as it is then (a hosted world's mods load before the world runs: waiting)
+//   bait-host: row ...        the row taming.native_bait each time it changes (Available once the world runs, its save loaded)
 //   bait-host: placed: ...    PlaceBait took it; the bait is pending until the animal chooses it
 //   bait-host: refused: ...   PlaceBait threw (its exception, and the row with its reason)
 //   bait-host: chosen: ...    the task answered the bait: the animal chose it
 //   bait-host: none: ...      the task answered none; Kiln's own line just before it says why (NotSensed, BaitGone, ...)
 //   bait-host: eaten: ...     a chosen bait was eaten (NativeBaitEatenEvent), with or without a step
 //   bait-host: gone: ...      a chosen bait went without a meal (a pickup, or another animal's)
-// "/bait-host row" logs the row only. The mod takes or gives no item and writes nothing.
+//   bait-host: progress: ...  Kiln's watch saw any animal's taming change (NativeTamingProgressEvent), in this world
+//   bait-host: tamed: ...     Kiln's watch saw the game tame any animal (NativeTamedEvent), in this world
+// "/bait-host row" logs the row only. On a dedicated server only an admin may place; in a world a game hosts, anyone in it.
+// The mod takes or gives no item, writes nothing and has no hook (it never decides what becomes of a tamed animal).
 using Kiln;
 
 namespace BaitHostTest;
 
 public sealed class BaitHostTestMod : Mod
 {
-    private const double Reach = 40;   // metres from the host to the animal
+    private const double Reach = 40;   // metres from the player to the animal
 
     private sealed class Watch
     {
@@ -27,6 +32,7 @@ public sealed class BaitHostTestMod : Mod
     }
 
     private readonly List<Watch> _watches = new();
+    private string _row = "";
 
     private void Say(string line) => Log.Info("bait-host: " + line);
 
@@ -57,8 +63,12 @@ public sealed class BaitHostTestMod : Mod
                 _watches.Remove(w);
             }
         });
+        // every change Kiln's watch reports in this world: none for an animal of another world (a host's earlier world)
+        Events.On<NativeTamingProgressEvent>(e => Say($"progress: {e} by {e.By?.ToString() ?? "nobody named"}; {e.CreatureId ?? "?"}"));
+        Events.On<NativeTamedEvent>(e => Say($"tamed: {e} by {e.TamedBy?.ToString() ?? "nobody named"}; {e.CreatureId ?? "?"}"));
         Context.Tick.Pre += (in TickInfo t) => Follow(t.Step);
-        Say($"loaded; host {Game.IsHost}; {Row()}");
+        _row = Row();
+        Say($"loaded; host {Game.IsHost}; {_row}");
     }
 
     public override void OnUnload() =>
@@ -79,6 +89,12 @@ public sealed class BaitHostTestMod : Mod
         }
         try
         {
+            // left installed on a dedicated server, it never lets every player make free baits
+            if (!Game.IsHost && !c.Source.IsAdmin)
+            {
+                Reply("refused: on a dedicated server only an admin may place one");
+                return;
+            }
             if (!c.Source.IsPlayer || World.Position(c.Source.Player) is not { } me)
             {
                 Reply("refused: run it as a player in game (the host)");
@@ -116,11 +132,17 @@ public sealed class BaitHostTestMod : Mod
         }
     }
 
-    // Every 5 steps: a task that answered, a chosen bait that is gone. NativeBaitEatenEvent can come a little after the bait
-    // is gone (Kiln's watch looks every 5 steps), so "gone" is said only once 60 steps passed without it.
+    // Every 5 steps: the row when it changed, a task that answered, a chosen bait that is gone. NativeBaitEatenEvent can come
+    // a little after the bait is gone (Kiln's watch looks every 5 steps), so "gone" is said only once 60 steps passed without it.
     private void Follow(ulong step)
     {
-        if (step % 5 != 0 || _watches.Count == 0) return;
+        if (step % 5 != 0) return;
+        if (Row() is var row && row != _row)
+        {
+            _row = row;
+            Say(row);
+        }
+        if (_watches.Count == 0) return;
         foreach (var w in _watches.ToList())
         {
             try

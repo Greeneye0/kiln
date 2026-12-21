@@ -38,16 +38,29 @@ internal static class NativeBaitRuntime
         Backend.Current.OnServerWorldThread;
 
     /// <summary>PlaceBait's switch (NativeTamingRuntime.BaitOn): the row is on, and a server world runs on this thread now.
-    /// The row follows the session every 25 steps; where it disagrees with this thread (a world started or ended since), it is
-    /// reported again here, so a world's first steps (a ServerStartedEvent handler) are not refused and a refusal names the
-    /// row's reason of now.</summary>
+    /// The row follows the session every 25 steps. Before a refusal it is reported again here, so a world's first steps (a
+    /// ServerStartedEvent handler) are not refused by the menu's row, and a refusal names the row's reason of now (in the menu
+    /// after a world whose save still loaded: the menu, not "waiting for spawn.world"). Only a refusal pays for the
+    /// report.</summary>
     internal static bool On()
     {
         TamingCaps.Rows.Ensure();
-        var here = ServerWorld(running: true);
-        if (here != Capabilities.Is(NativeTaming.BaitCapability)) TamingCaps.Rows.Refresh();
-        return here && Capabilities.Is(NativeTaming.BaitCapability);
+        if (ServerWorld(running: true) && Capabilities.Is(NativeTaming.BaitCapability)) return true;
+        TamingCaps.Rows.Refresh();
+        return ServerWorld(running: true) && Capabilities.Is(NativeTaming.BaitCapability);
     }
+
+    /// <summary>Why a placement cannot run in this step, though the row may still say on: the row follows the session every
+    /// 25 steps, and kiln.spawn's spawn.world row too, so in a world's first steps (a host that went from one world straight
+    /// into the next) kiln.spawn's world may not be there yet. The first need that is off now, named; null when all are on.
+    /// GameNativeTamingWorld.BaitReady's reason, logged with the none a placement answers then.</summary>
+    internal static string? NotReady() =>
+        !Lifecycle.IsServerRunning ? "no server world runs here"
+        : !Spawn.WorldRunning ? "spawn.world: the server world is not running yet (its save loads first)"
+        : !WorldConcurrent.IsAvailable ? $"{WorldConcurrent.Capability}: kiln.world's reads are off on this build"
+        : Needs.FirstOrDefault(n => !Capabilities.Is(n)) is { } off ? $"{off}: {Capabilities.Why(off)}"
+        : !Content.GameDataAvailable ? "kiln.gamedata is not available on this build"
+        : null;
 
     /// <summary>The exception of a PlaceBait the switch refuses: the row's own reason, or, where the row still says available,
     /// that no server world runs on this thread.</summary>

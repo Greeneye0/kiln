@@ -241,6 +241,28 @@ public sealed unsafe class NativeBaitSwitchOnTests : IDisposable
         Assert.Single(_w.Spawned);
     }
 
+    // A host leaves a world whose save was still loading: the row last said "waiting for spawn.world". In the menu, before the
+    // row's next refresh, PlaceBait's refusal named that wait, not the menu (review round 2): the round-1 switch reported the
+    // row again only where the row said on and the thread said no, or the reverse. A refusal now reports the row first.
+    [Fact]
+    public void A_refusal_in_the_menu_names_the_menu_not_the_last_world_s_wait()
+    {
+        _mod = Mod("another-mod", ModSide.Both);
+        ServiceCaps.Report("spawn.world", CapabilityState.Pending, CapabilityReason.Session, "the server world is not running yet (its save loads first)");
+        Here(ServerPhase.Running, serverThread: true, ClientSide, Hosting);
+        Assert.StartsWith("waiting for spawn.world", Capabilities.Get(NativeTaming.BaitCapability).ReasonText);
+
+        // the host leaves to the menu before the save loaded: Kiln's next step there, before the row's next refresh
+        Lifecycle.Phase = ServerPhase.Idle;
+        _process.OnServerWorldThread = false;
+        s_session = Menu;
+        var e = Assert.Throws<KilnUnavailableException>(() => { _ = NativeTaming.PlaceBait(Dog); });
+        Assert.Equal(NativeTaming.BaitCapability, e.Capability);
+        Assert.Contains("no server world runs here", e.Message);
+        Assert.DoesNotContain("spawn.world", e.Message);
+        Assert.Empty(_w.Spawned);
+    }
+
     // A game client runs Kiln's service tick in its main menu (the UI thread) and in a joined game (the main thread), where
     // kiln.world answers WRONG_THREAD. With a mod listening to the native taming events, the watch called World.Find there
     // every 5 steps and the service tick logged "kiln service tick 'kiln.taming' threw" (review round 1). The watch reads

@@ -465,10 +465,10 @@ internal sealed class GameNativeTamingWorld : INativeTamingWorld
 
     public bool BaitReady(Guid template, out string? why)
     {
-        why = GameSystems.InHookCallback ? "called in a GameSystems.Hook callback, mid-step: post it with Scheduler.Post" : "the server or its entity identity service is unavailable";
-        if (!Lifecycle.IsServerRunning || GameSystems.InHookCallback || !Spawn.WorldRunning ||
-            !CanIdentify || !WorldConcurrent.IsAvailable || !Capabilities.Is("spawn.world") || !Capabilities.Is("spawn.destroy") ||
-            !Capabilities.Is("spawn.create") || !Capabilities.Is("identity.entities") || !Capabilities.Is("world.find")) return false;
+        why = GameSystems.InHookCallback ? "called in a GameSystems.Hook callback, mid-step: post it with Scheduler.Post" : NativeBaitRuntime.NotReady();
+        // the session's needs as they are now (NativeBaitRuntime.Needs: kiln.spawn's world, the entity serials, the identity
+        // reads), the first one off named, never one sentence for all: the row can still say on in a world's first steps
+        if (why is not null) return false;
         var binding = Capabilities.CurrentBinding.Epoch;
         if (_reader == 0 || _readerBinding != binding)
         {

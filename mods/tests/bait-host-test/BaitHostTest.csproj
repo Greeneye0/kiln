@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The hosted-world check of NativeTaming.PlaceBait (taming.native_bait; out/v1-bait/SWITCH-ON-R1.md, "Hosted check"):
+  <!-- The hosted-world check of NativeTaming.PlaceBait (taming.native_bait; out/v1-bait/SWITCH-ON.md, "Hosted check"):
        a server mod, so it loads with each world the game hosts. The host's chat command /bait-host places a bait for the
-       nearest wild animal the game can tame and logs its fate in kiln.log. -->
+       nearest wild animal the game can tame and logs its fate in kiln.log, with the row as it changes and the taming events of
+       Kiln's watch. On a dedicated server only an admin may place one. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>

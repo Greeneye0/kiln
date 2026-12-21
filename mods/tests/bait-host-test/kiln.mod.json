@@ -6,5 +6,5 @@
   "entryAssembly": "BaitHostTest.dll",
   "side": "server",
   "clients": "none",
-  "description": "The host types /bait-host near a wild animal the game can tame: Kiln places its favourite bait (NativeTaming.PlaceBait) and kiln.log says what became of it, one bait-host: line each (placed, refused, chosen, none, eaten, gone)."
+  "description": "The host types /bait-host near a wild animal the game can tame: Kiln places its favourite bait (NativeTaming.PlaceBait) and kiln.log says what became of it, one bait-host: line each (placed, refused, chosen, none, eaten, gone), with the row as it changes and the taming events of Kiln's watch. On a dedicated server only an admin may place one."
 }

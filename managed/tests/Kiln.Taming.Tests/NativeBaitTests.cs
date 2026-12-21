@@ -77,6 +77,23 @@ public sealed class NativeBaitTests : IDisposable
         finally { depth.SetValue(null, 0); }
     }
 
+    // The row follows the session every 25 steps, and kiln.spawn's own spawn.world row too, so in a world's first steps the
+    // row can still say on while kiln.spawn's world is not there yet (a host that went from one world straight into the
+    // next). A placement then answers none, as documented, but logged "the server or its entity identity service is
+    // unavailable" (review round 2). It now names the need that is off now.
+    [Fact]
+    public void A_placement_whose_world_is_not_there_yet_names_spawn_world_as_its_reason()
+    {
+        var phase = Lifecycle.Phase;
+        Lifecycle.Phase = ServerPhase.Running;   // a server world runs; this process has no kiln.spawn world (Spawn.WorldRunning)
+        try
+        {
+            Assert.False(new GameNativeTamingWorld().BaitReady(DogBait, out var why));
+            Assert.StartsWith("spawn.world: the server world is not running yet", why);
+        }
+        finally { Lifecycle.Phase = phase; }
+    }
+
     // one look of the watch, after the game's clock moved on
     private void Step(double seconds = 0.5)
     {
