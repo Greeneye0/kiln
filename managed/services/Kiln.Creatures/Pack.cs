@@ -37,7 +37,7 @@ public static unsafe partial class Creatures
     public static CreaturesPackReport ApplyJson(string sectionJson, string owner, string source = "")
     {
         Services.RequireTickThread("Creatures.ApplyJson");
-        var key = PackOwner(owner);
+        var key = PackOwner(owner, "Creatures.ApplyJson");
         // a late call (code of a mod that already unloaded): nothing is added, under no owner (logged once)
         if (key.Late) return new CreaturesPackReport(0, ["creatures: the calling mod has unloaded; nothing was applied"], []);
         var errors = new List<string>();
@@ -101,7 +101,7 @@ public static unsafe partial class Creatures
     /// mod that already unloaded removes nothing and returns 0 (since 1.0).</summary>
     public static int RevertJson(string owner, string? source = null)
     {
-        var key = PackOwner(owner);
+        var key = PackOwner(owner, "Creatures.RevertJson");
         if (key.Late) return 0;  // a late call: nothing is removed (its own layers went at its unload)
         var n = CreatureVariants.RemoveOwned(key, source);
         n += Arsenals.RemoveOwned(key, source);
@@ -117,9 +117,10 @@ public static unsafe partial class Creatures
     // "mod:<id>" from Content.Apply in the calling mod's code belongs to that mod; everything else gets a named owner. A
     // late call (code of a mod that already unloaded) gets its late key, whatever it names: it adds and removes nothing,
     // neither for the gone mod nor under a named owner that nothing would remove.
-    private static OwnerKey PackOwner(string owner)
+    // (api: the member, as the late-call log line names it)
+    private static OwnerKey PackOwner(string owner, string api)
     {
-        var caller = OwnerKey.Caller("Content.Apply");
+        var caller = OwnerKey.Caller(api);
         if (caller.Late) return caller;
         if (!caller.IsNone && (owner == caller.Name || owner == "mod:" + caller.Name)) return caller;
         return OwnerKey.Named(owner);
