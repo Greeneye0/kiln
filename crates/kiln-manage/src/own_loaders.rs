@@ -313,22 +313,35 @@ fn find_routed_with_env(game_dir: &Path, profile: Option<&ProfileView>, route: &
     if matches!(route, crate::sfi_routing::Route::Legacy(crate::sfi_routing::Legacy::EmlR(_))) {
         return out;
     }
-    let plugin = "kiln/plugins/kiln-shroudforge.dll";
+    if hosts_shroudforge_with_env(game_dir, profile, env) {
+        out.push(OwnLoader { kind: ModKind::Eml, engine: Engine::ShroudForge, file: HOSTED_SF_PLUGIN.into(), via: Via::HostedShroudForge,
+            folder: sf_folder(game_dir), delivery: Delivery::Placed });
+    }
+    out
+}
+
+const HOSTED_SF_PLUGIN: &str = "kiln/plugins/kiln-shroudforge.dll";
+
+/// Kiln's adapter would host ShroudForge for this profile on the legacy route ([`find`]'s [`Via::HostedShroudForge`]),
+/// whether or not ShroudForge's own loader is next to the game (then the adapter steps aside for it).
+fn hosts_shroudforge_with_env(game_dir: &Path, profile: Option<&ProfileView>, env: ShroudForgeEnv) -> bool {
     let runtime = game_dir.join("kiln/plugins/shroudforge/shroudforge-runtime.dll").is_file()
         || game_dir.join(crate::shroudforge::RUNTIME_DLL).is_file();
     // With drop-ins on, the adapter hosts ShroudForge when its `legacy_wanted` (native/plugins/shroudforge/src/plugin.cpp)
     // says so: a switched-on ShroudForge package in its mods folder, or a startup patch of an earlier start in its state
     // file (ShroudForge then puts the game data back). The launcher must reach the same answer: it places the profile's
     // EML mods for the loader that runs them (`sf_paths::adapter_hosts_dropins`).
-    if env != ShroudForgeEnv::ForceOff && runtime && game_dir.join(plugin).is_file() {
-        let hosts = env == ShroudForgeEnv::ForceOn
-            || profile.is_some_and(|p| p.enabled(ModKind::ShroudForge).next().is_some() || !p.eml_runtime.is_empty() || (p.dropins_shroudforge && crate::sf_paths::adapter_hosts_dropins(game_dir)));
-        if hosts {
-            out.push(OwnLoader { kind: ModKind::Eml, engine: Engine::ShroudForge, file: plugin.into(), via: Via::HostedShroudForge, folder: sf_folder(game_dir),
-                delivery: Delivery::Placed });
-        }
-    }
-    out
+    env != ShroudForgeEnv::ForceOff && runtime && game_dir.join(HOSTED_SF_PLUGIN).is_file()
+        && (env == ShroudForgeEnv::ForceOn
+            || profile.is_some_and(|p| p.enabled(ModKind::ShroudForge).next().is_some() || !p.eml_runtime.is_empty() || (p.dropins_shroudforge && crate::sf_paths::adapter_hosts_dropins(game_dir))))
+}
+
+/// Kiln hosts ShroudForge for `profile` in `game_dir` on the legacy route, as [`find`] decides it (an enabled ShroudForge
+/// mod, an EML package that needs ShroudForge's runtime, ShroudForge drop-ins the adapter runs, or `KILN_SHROUDFORGE=1`),
+/// with Kiln's ShroudForge plugin and runtime in the game folder. It reads no route: Kiln Doctor asks it about a game
+/// folder with ShroudForge's own loader next to the game, which keeps the legacy route ([`crate::sfi_routing`]), KR-2QZ6.
+pub fn hosts_shroudforge(game_dir: &Path, profile: &ProfileView) -> bool {
+    hosts_shroudforge_with_env(game_dir, Some(profile), ShroudForgeEnv::current())
 }
 
 /// Kiln's interpreter runs the profile's EML mods (as Kiln's hosted ShroudForge would, [`find`]): the profile has a

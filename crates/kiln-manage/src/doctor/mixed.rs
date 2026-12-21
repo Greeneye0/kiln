@@ -262,6 +262,17 @@ pub(super) fn has_kiln_eml_live_header(game: &Path, live_header_size: u64, hash:
     sha256_file(&path).ok() == Some((owned.sha256.clone(), owned.size))
 }
 
+/// kiln-eml's completed ownership receipt names the live data pair as its own output: the resources file has the size it
+/// recorded, and the header its digest ([`has_kiln_eml_live_header`]; before Play a header over 16 MiB by size). Kiln
+/// Doctor then knows Kiln wrote them, not another loader (KR-2QZ6).
+pub(super) fn kiln_eml_output_live(game: &Path, hash: bool) -> bool {
+    let Ok((r, _)) = receipt(game) else { return false };
+    let size = |name: &str| regular(game, name).ok().and_then(|p| fs::metadata(p).ok()).map(|m| m.len());
+    let Some(header) = size(DATA_FILES[0]) else { return false };
+    r.files.get(DATA_FILES[1]).is_some_and(|d| d.size > 0 && size(DATA_FILES[1]) == Some(d.size))
+        && has_kiln_eml_live_header(game, header, hash)
+}
+
 pub(super) fn standalone_eml_finding(
     writer: &StandaloneEmlWriter,
     changed_files: &str,
