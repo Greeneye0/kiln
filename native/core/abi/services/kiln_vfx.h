@@ -176,13 +176,18 @@ typedef struct KilnVfxApi {
     KilnResult(KILN_CALL* set_param)(KilnVfx vfx, uint32_t name_hash, uint32_t type_id, const void* data, size_t size);
     uint32_t(KILN_CALL* state)(KilnVfx vfx);
     /* out->size set first. Writes sizeof(KilnVfxInfo) bytes when out->size is at least that, else KILN_VFX_INFO_V1_SIZE without
-       the play's values (1.0), and that size into out->size. KILN_ERR_INVALID_ARGUMENT: out NULL or out->size below
-       KILN_VFX_INFO_V1_SIZE. KILN_ERR_NOT_FOUND: no such handle (or it expired, 60 s after it ended). */
+       the play's values (1.0), and that size into out->size. Nothing past out->size is ever written. KILN_ERR_INVALID_ARGUMENT: out
+       NULL or out->size below KILN_VFX_INFO_V1_SIZE. KILN_ERR_NOT_FOUND: no such handle (or it expired, 60 s after it ended).
+       A kiln.vfx older than 1.0 writes its 88 bytes and leaves out->size as given: zero the struct before the call, and
+       play_flags 0 then says the play's values were not written. */
     KilnResult(KILN_CALL* info)(KilnVfx vfx, KilnVfxInfo* out);
     uint32_t(KILN_CALL* stop_owner)(KilnOwner owner, int immediate);
     /* 1 registered, 0 not, -1 the VFX system is not known or not ready yet */
     int32_t(KILN_CALL* is_registered)(const uint8_t guid[16]);
-    /* Holds a reference on the VFX, for the session, so its first real play does not start late. Queued like play. */
+    /* Holds a reference on the VFX, for the session, so its first real play does not start late. Queued like play, until the VFX
+       system is ready. Taken once per VFX for the process and never released (it has no owner: a mod's unload keeps it); a request
+       of one already taken or waiting is KILN_OK and nothing more. KILN_ERR_BUFFER_TOO_SMALL (since 1.0; before, KILN_OK): 256 VFX
+       already wait, and this one is not taken. KILN_ERR_UNAVAILABLE: kiln.vfx cannot reach the game. */
     KilnResult(KILN_CALL* preload)(const uint8_t guid[16]);
     KilnResult(KILN_CALL* status_json)(char* buf, size_t cap, size_t* out_len); /* status + recent handles */
     /* A VFX defined from code: {"format": 1, "mod": id, "dir": folder, "vfx": {...}}, the same blocks as a JSON file in a mod's blocks folder.

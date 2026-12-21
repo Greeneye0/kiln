@@ -19,6 +19,8 @@
 
 #include "../game.h"
 
+static int g_drop_warnings = 0, g_drop_lines = 0;  // start_params' "dropped at the start" lines: warnings, and all of them
+
 namespace kvx {
 void vlog(int level, const char* fmt, ...) {
     char buf[1024];
@@ -26,6 +28,10 @@ void vlog(int level, const char* fmt, ...) {
     va_start(ap, fmt);
     std::vsnprintf(buf, sizeof buf, fmt, ap);
     va_end(ap);
+    if (std::strstr(buf, "dropped at the start")) {
+        ++g_drop_lines;
+        if (level == KILN_LOG_WARN) ++g_drop_warnings;
+    }
     if (std::getenv("VFX_TEST_LOG")) std::printf("  log[%d] %s\n", level, buf);
 }
 uint32_t thread_id() { return 7; }
@@ -674,6 +680,51 @@ static void test_info_given(const uint8_t known[16]) {
     check(core_state(b) == KILN_VFX_STOPPED && info(b).slot == 8 && info(b).local_offset[0] == 0.5f, "given: and after it ended, until the handle expires");
 }
 
+// The drop of a mis-sized queued value (since 1.0) says so once per start, as a warning for the first 40 starts and at debug level after
+// that: a mod that queues one at every play must not fill the log.
+static void test_drop_lines_bounded(const uint8_t known2[16]) {
+    const uint32_t kFloat = 0x90b5085du, duration = fnv("duration");
+    const float two[2] = {7.f, 8.f};
+    const int lines = g_drop_lines;
+    std::vector<KilnVfx> hs;
+    for (int i = 0; i < 60; ++i) {
+        auto p = at(known2, -1);
+        const KilnVfx h = core_play(1, &p);
+        core_set_param(h, duration, kFloat, two, 8);  // pending: taken, dropped at the start
+        hs.push_back(h);
+    }
+    ticks(2);
+    bool playing = true;
+    for (KilnVfx h : hs) playing = playing && core_state(h) == KILN_VFX_PLAYING;
+    check(playing && g_drop_lines - lines == 60, "drops: each start that drops a queued value says so once");
+    check(g_drop_warnings <= 40, "drops: at most 40 of those lines are warnings, the rest debug (no flood)");
+    for (KilnVfx h : hs) core_stop(h, 1);
+    ticks(1);
+}
+
+// preload (since 1.0): a VFX already taken or waiting takes no second place in the queue, and past 256 waiting a request is refused
+// (KILN_ERR_BUFFER_TOO_SMALL), not answered KILN_OK and dropped, so Vfx.IsPreloaded never says true for one kiln.vfx did not take.
+static void test_preload_queue(const uint8_t known2[16]) {
+    const uint64_t asked = sim_preloads();
+    uint8_t g[16];
+    auto other = [&](int i) {
+        std::memset(g, 0, sizeof g);
+        g[0] = 0xa7;
+        g[1] = static_cast<uint8_t>(i);
+        g[2] = static_cast<uint8_t>(i >> 8);
+        return g;
+    };
+    bool ok = core_preload(known2) == KILN_OK && core_preload(known2) == KILN_OK;  // the second is no new request
+    for (int i = 0; i < 255; ++i) ok = ok && core_preload(other(i)) == KILN_OK;      // 256 different VFX wait
+    check(ok, "preload queue: 256 different VFX wait, a repeated one counted once");
+    check(core_preload(other(255)) == KILN_ERR_BUFFER_TOO_SMALL, "preload queue: the 257th different VFX is refused, not answered OK");
+    check(core_preload(known2) == KILN_OK && core_preload(other(3)) == KILN_OK, "preload queue: one already waiting is still OK when full");
+    ticks(1);
+    check(sim_preloads() == asked + 1, "preload queue: the game is asked once for the registered one");
+    check(core_preload(other(255)) == KILN_OK, "preload queue: drained, a new request is taken again");
+    ticks(1);
+}
+
 int main(int argc, char** argv) {
     static_assert(sizeof(KilnVfxPlay) == 128 && sizeof(KilnVfxInfo) == 160 && sizeof(KilnVfxStatus) == 64 && KILN_VFX_INFO_V1_SIZE == 88);
     test_map_rules();
@@ -1123,6 +1174,7 @@ int main(int argc, char** argv) {
     core_preload(unknown);
     ticks(1);
     check(sim_preloads() == 1, "preload of an unknown GUID: the game is not asked");
+    test_preload_queue(known2);
 
     // ---- a registered VFX the builder turned off, and its update hook ----
     static int build_updates = 0;
@@ -1158,6 +1210,7 @@ int main(int argc, char** argv) {
     test_move(known);
     test_param_reads(known, known2);
     test_param_sizes(known2);
+    test_drop_lines_bounded(known2);
     test_info_given(known);
 
     std::printf("%d PASS, %d FAIL\n", g_pass, g_fail);

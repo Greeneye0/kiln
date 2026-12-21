@@ -94,7 +94,8 @@ number reads the VFX's unsigned parameter, else a signed one of that name. `Vfx.
   anything else. `ParametersOf` is null: the defaults and the names are known only once the effect starts.
 - **Ended.** Once the effect ends or is stopped, `TryGet` reads false and `ParametersOf` null, as `Vfx.State` says.
 - **Server.** On a relayed handle `TryGet` reads the last value the server sent under that name, at the play or with `Set`. It keeps
-  it until `Stop` or the mod unloads for an effect that runs until stopped, for the lifetime the play gave, and for 60 s otherwise.
+  it until `Stop`, the mod unloads or its hosted world closes for an effect that runs until stopped, for the lifetime the play gave,
+  and for 60 s otherwise.
   The server has no VFX, so it knows no defaults and doesn't check names. It keeps at least the 1,024 newest effects it relayed
   (2,048 at most, whatever their lifetime), and 32 names for each effect. `ParametersOf` is null: the server has no instance.
 - Without kiln.vfx, with one older than 1.0, or where kiln.vfx can't read the VFX's parameters on this game build, `TryGet` reads
@@ -109,16 +110,19 @@ normalized, a scale of 0 or less as 1, a non-finite offset as 0); `Info` answers
   a caller of the 88-byte struct of before gets those 88 bytes). A kiln.vfx older than 1.0 answers the 88 bytes, and the four read null.
 - **Server.** A relayed handle reads what the server sent: the play, the last move it sent (a relayed `PlayOn` keeps the entity's
   position at the play, as the effect follows the entity), the entity, slot, offset and lifetime. `Vfx.State` is `Playing` until
-  `Stop`, its mod unloading (reason `Stopped`) or its lifetime (reason `Finished`; 60 s for a one-shot without one, as the server
-  has no VFX to ask its length), then `Stopped` for 60 s, then `None`, as kiln.vfx keeps an ended handle. The game's side
-  (`FxHandle`, `Instance`, `Thread`, `Attached`, `Unmatched`, `StartDelay`) is each client's own: 0, false or null. A one-shot's
-  `Lifetime` is null. The record is the one `TryGet` reads, with the same bound. A late call from a mod that has unloaded reads
-  `None` and null; another mod sees its effects stopped.
+  `Stop`, its mod unloading (reason `Stopped`), its hosted world closing (reason `WorldEnded`: a mod for both sides stays loaded,
+  its effects go with the world) or its lifetime (reason `Finished`; 60 s for a one-shot without one, as the server has no VFX to
+  ask its length), then `Stopped` for 60 s, then `None`, as kiln.vfx keeps an ended handle. A `Stop` after the end keeps its reason. The game's side (`FxHandle`, `Instance`, `Thread`, `Attached`, `Unmatched`, `StartDelay`) is
+  each client's own: 0, false or null. A one-shot's `Lifetime` is null. The record is the one `TryGet` reads, with the same bound:
+  past 2,048 records the ended ones go first, so one may read `None` before its 60 s are up. A late call from a mod that has
+  unloaded reads `None` and null; another mod sees its effects stopped. `Info` and `State` work on any thread.
 
-`Vfx.IsPreloaded(vfx)` says a `Vfx.Preload` of it was taken by kiln.vfx in this process. A preload holds the VFX for the whole
-session whichever mod asked, so the answer is every mod's and stays true after that mod unloads. A VFX the game doesn't have is
-ignored at the next update, as a play of it is (`Vfx.IsKnown` says whether the game has it). False on a server, for a game name not
-resolved yet, and for a late call from a mod that has unloaded.
+`Vfx.IsPreloaded(vfx)` says kiln.vfx took a `Vfx.Preload` of it in this process. kiln.vfx takes each VFX's preload once and never
+releases it (it has no owner), so the answer is every mod's and stays true after the mod that asked unloads. A request kiln.vfx
+didn't take reads false: it couldn't reach the game, or 256 VFX already waited for the game's VFX system to be ready (since 1.0
+kiln.vfx says so with `KILN_ERR_BUFFER_TOO_SMALL`; before, it answered `KILN_OK` and dropped the request). A VFX the game doesn't
+have is ignored at the next update, as a play of it is (`Vfx.IsKnown` says whether the game has it). False on a server, for a
+game name not resolved yet (the preload waits for it), and for a late call from a mod that has unloaded. Any thread.
 
 ## Parameters on templates and entities
 Since 0.2.0-dev.32.37 (K12). A VFX that an entity carries (a projectile, a prop, an effect's carrier, a clone of your own) starts with the

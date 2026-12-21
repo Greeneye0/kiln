@@ -428,7 +428,7 @@ public enum VfxEndReason
     StartFailed = 5,
     /// <summary>Waited 10 s for an FxController update: there is no client world, or the VFX system isn't ready.</summary>
     TimedOut = 6,
-    /// <summary>The client world ended.</summary>
+    /// <summary>The client world ended. A relayed handle (since 1.0): the hosted server world it played in closed.</summary>
     WorldEnded = 7,
     /// <summary>A game call faulted: kiln.vfx plays nothing more this session.</summary>
     Fault = 8,
@@ -817,10 +817,12 @@ public static unsafe partial class Vfx
     }
 
     /// <summary>Client: <see cref="Preload"/> asked kiln.vfx to hold <paramref name="vfx"/> in this session, and it took the request.
-    /// Process-wide: a preload holds the VFX for the whole session whichever mod asked, so this stays true after that mod unloads,
-    /// and answers for every mod. It says the request was taken: a VFX the game doesn't have is ignored at the game's next update of
-    /// its effects, as a play of it is (see <see cref="IsKnown"/>). False on a server (no kiln.vfx), for a game name not resolved
-    /// yet (a <see cref="Preload"/> of a name waits for it), and for a late call of a mod that has unloaded. Any thread. Since 1.0.</summary>
+    /// Process-wide: kiln.vfx takes each VFX's preload once and never releases it (it has no owner), so this stays true after the
+    /// mod that asked unloads, and answers for every mod. It says the request was taken: a VFX the game doesn't have is ignored at
+    /// the game's next update of its effects, as a play of it is (see <see cref="IsKnown"/>). False for a request kiln.vfx did not
+    /// take (it could not reach the game, or 256 VFX already waited for the game's VFX system), on a server (no kiln.vfx), for a
+    /// game name not resolved yet (a <see cref="Preload"/> of a name waits for it), and for a late call of a mod that has
+    /// unloaded. Any thread. Since 1.0.</summary>
     /// <seealso cref="Preload"/>
     [AnyThread]
     public static bool IsPreloaded(VfxId vfx)
@@ -831,9 +833,11 @@ public static unsafe partial class Vfx
     }
 
     /// <summary>The handle's state. Client: kiln.vfx's. Server (since 1.0, a relayed handle): as the server knows it,
-    /// <see cref="VfxState.Playing"/> until <see cref="Stop"/>, its mod unloading or its lifetime (60 s for a one-shot without one:
-    /// the server has no VFX to ask its length), then <see cref="VfxState.Stopped"/> for 60 s, then <see cref="VfxState.None"/>;
-    /// <see cref="VfxState.None"/> as well for a late call of a mod that has unloaded.</summary>
+    /// <see cref="VfxState.Playing"/> until <see cref="Stop"/>, its mod unloading, its hosted world closing
+    /// (<see cref="VfxEndReason.WorldEnded"/>) or its lifetime (60 s for a one-shot without one: the server has no VFX to ask its
+    /// length), then <see cref="VfxState.Stopped"/> for 60 s (sooner past 2,048 records, which
+    /// drop the ended ones first), then <see cref="VfxState.None"/>; <see cref="VfxState.None"/> as well for a late call of a mod
+    /// that has unloaded. Any thread.</summary>
     /// <seealso cref="Stop"/>
     [AnyThread]
     public static VfxState State(VfxHandle h)

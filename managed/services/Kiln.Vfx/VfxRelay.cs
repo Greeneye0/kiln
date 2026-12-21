@@ -46,15 +46,17 @@ internal static class VfxRelay
     internal const int StopsPerTick = 256;
 
     /// <summary>Server: a relayed effect as the server sent it, for <see cref="Vfx.Info"/> and <see cref="Vfx.State"/>: the play, the
-    /// last move, and how it ended (a stop, its mod unloading, its lifetime), kept <see cref="KeepEndedSeconds"/> past its end as
-    /// kiln.vfx keeps an ended handle. While the server can know it plays, the last value it gave under each name (the play's
-    /// parameters, then each <see cref="Vfx.Set(VfxHandle,string,float)"/>) for <see cref="Vfx.TryGet(VfxHandle,string,out float)"/>.
+    /// last move, and how it ended (a stop, its mod unloading, its hosted world closing, its lifetime), kept
+    /// <see cref="KeepEndedSeconds"/> past its end as kiln.vfx keeps an ended handle. While the server can know it plays, the last
+    /// value it gave under each name (the play's parameters, then each <see cref="Vfx.Set(VfxHandle,string,float)"/>) for <see cref="Vfx.TryGet(VfxHandle,string,out float)"/>.
     /// Since 1.0. Every field under Lock.</summary>
-    private sealed class Sent_(ModContext? owner, double? ends, long seq)
+    private sealed class Sent_(ModContext? owner, double? ends, long seq, long session)
     {
         public ModContext? Owner { get; set; } = owner;  // null once its mod unloaded: the record holds no unloaded mod
         public double? Ends { get; } = ends;  // its lifetime, or 60 s for a one-shot without one; null: until stopped
         public long Seq { get; } = seq;
+        public long Session { get; } = session;  // the server world it played in (Lifecycle.ServerSession)
+        public bool WorldEnded;  // its server world ended while it played (a hosted world closed)
         public readonly List<VfxParam> Values = [];  // the last value per name, oldest set first; emptied when it ends
         public byte Kind;
         public WorldPosition At;      // the play's position, then the last move's
@@ -272,7 +274,7 @@ internal static class VfxRelay
         if (!local.IsNone) Vfx.Stop(local, immediate);
         if (ch is not null) Interlocked.Add(ref _sent, ch.SendToAll(new StopMsg(h.Value, immediate)));
         lock (Lock)
-            if (Tokens.TryGetValue(h.Value, out var s)) End(s);  // it reads stopped (Stopped) for KeepEndedSeconds
+            if (Tokens.TryGetValue(h.Value, out var s)) End(Current(s));  // it reads stopped (Stopped) for KeepEndedSeconds
     }
 
     // The channel when this call sends to the clients (server code), after the tick-thread check; null when it sends nothing (no
@@ -297,7 +299,10 @@ internal static class VfxRelay
 
     // ---- the server's record of a relayed effect (Vfx.TryGet, Info, State; since 1.0) ----
 
-    private static void Remember(uint token, ModContext? owner, long lifetimeNs, IReadOnlyList<VfxParam> values, byte kind, WorldPosition at,
+    // Under Lock after the add, a record whose mod went gone since Play's late-call check (its unload ended the mod's records before
+    // this one was there: a play on a Kiln worker while the tick unloads it) ends at once and lets go of the mod, as the unload would
+    // have. Retire marks the mod gone before it takes Lock, so one of the two always sees the other.
+    internal static void Remember(uint token, ModContext? owner, long lifetimeNs, IReadOnlyList<VfxParam> values, byte kind, WorldPosition at,
         Quaternion? rotation, float scale, EntityId entity, Slot slot, Offset offset)
     {
         double? ends = lifetimeNs switch
@@ -308,12 +313,13 @@ internal static class VfxRelay
         };
         lock (Lock)
         {
-            var s = new Sent_(owner, ends, ++_seq)
+            var s = new Sent_(owner, ends, ++_seq, Lifecycle.ServerSession)
             {
                 Kind = kind, At = at, Rotation = rotation, Scale = scale, Entity = entity, Slot = slot, Offset = offset, LifetimeNs = lifetimeNs,
             };
             foreach (var v in values) Note(s, v);
             Tokens[token] = s;
+            if (owner is { Gone: true }) End(s);
             if (Tokens.Count > 2 * KeepNewest) PruneTokens();
         }
     }
@@ -331,13 +337,26 @@ internal static class VfxRelay
     private static void PruneTokens()
     {
         var now = Now;
-        foreach (var k in Tokens.Where(kv => kv.Value.EndedAt(now) is not null).Select(kv => kv.Key).ToList()) Tokens.Remove(k);
+        foreach (var k in Tokens.Where(kv => Current(kv.Value).EndedAt(now) is not null).Select(kv => kv.Key).ToList()) Tokens.Remove(k);
         if (Tokens.Count <= KeepNewest) return;
         var oldest = Tokens.OrderBy(kv => kv.Value.Seq).Select(kv => kv.Key).ToList();
         for (var i = 0; i < oldest.Count - KeepNewest; i++) Tokens.Remove(oldest[i]);
     }
 
-    private static bool Plays(Sent_ s) => s.EndedAt(Now) is null;
+    private static bool Plays(Sent_ s) => Current(s).EndedAt(Now) is null;
+
+    // Under Lock: a record of a server world that has ended (a hosted world closed: its "both" mods stay loaded, so nothing unloads
+    // them, and its effects went with the world) ends when it is next looked at, with reason WorldEnded, as kiln.vfx ends a
+    // client's handles when its world ends. Else a loop of the world before would read Playing in the next one.
+    private static Sent_ Current(Sent_ s)
+    {
+        if ((s.Session != Lifecycle.ServerSession || Lifecycle.Phase == ServerPhase.Idle) && s.EndedAt(Now) is null)
+        {
+            End(s);
+            s.WorldEnded = true;
+        }
+        return s;
+    }
 
     // Under Lock: a stop or its mod's unload ended it. Its values go (TryGet reads false from now on); Info and State read it stopped.
     // One its lifetime already ended keeps that end and reads finished.
@@ -354,13 +373,13 @@ internal static class VfxRelay
     {
         if (!Tokens.TryGetValue(token, out var s)) return null;
         var now = Now;
-        if (s.EndedAt(now) is not { } ended || now < ended + KeepEndedSeconds) return s;
+        if (Current(s).EndedAt(now) is not { } ended || now < ended + KeepEndedSeconds) return s;
         Tokens.Remove(token);
         return null;
     }
 
     /// <summary>Server: a relayed effect's state as the server knows it: <see cref="VfxState.Playing"/> until <see cref="Vfx.Stop"/>,
-    /// its mod unloading or its lifetime (60 s for a one-shot without one), then <see cref="VfxState.Stopped"/> for
+    /// its mod unloading, its hosted world closing or its lifetime (60 s for a one-shot without one), then <see cref="VfxState.Stopped"/> for
     /// <see cref="KeepEndedSeconds"/>; <see cref="VfxState.None"/> for one never relayed or forgotten. Any thread.</summary>
     public static VfxState StateOf(uint token)
     {
@@ -376,7 +395,8 @@ internal static class VfxRelay
         {
             if (Find(h.Value) is not { } s) return null;
             var now = Now;
-            var reason = s.EndedAt(now) is null ? VfxEndReason.None : s.StoppedAt is not null ? VfxEndReason.Stopped : VfxEndReason.Finished;
+            var reason = s.EndedAt(now) is null ? VfxEndReason.None : s.WorldEnded ? VfxEndReason.WorldEnded
+                : s.StoppedAt is not null ? VfxEndReason.Stopped : VfxEndReason.Finished;
             var on = s.Kind == KindOn;
             return new VfxInfo(h, reason == VfxEndReason.None ? VfxState.Playing : VfxState.Stopped, reason, 0, 0, 0,
                 on ? s.Entity : EntityId.None, false, false, null,
@@ -394,7 +414,7 @@ internal static class VfxRelay
     // record keeps the entity's position at the play: the effect follows the entity.
     private static void Moved(uint token, WorldPosition to, Quaternion? rotation)
     {
-        if (!Tokens.TryGetValue(token, out var s) || s.Kind == KindOn || s.EndedAt(Now) is not null) return;
+        if (!Tokens.TryGetValue(token, out var s) || s.Kind == KindOn || Current(s).EndedAt(Now) is not null) return;
         s.At = to;
         if (rotation is { } q) s.Rotation = q;
     }

@@ -315,6 +315,64 @@ public sealed unsafe class VfxInfoReadTests : FakeTableTest
         HostAccess.Current = Mod;
     }
 
+    // A play that raced its mod's unload: Play's late-call check passed, then the unload ended the mod's records before this one was
+    // added. The record ends at once (it reads stopped, not playing for good) and holds no gone mod.
+    [Fact]
+    public void A_record_added_after_its_mods_unload_ended_its_records_ends_at_once()
+    {
+        NoVfx();
+        var gone = HostAccess.CreateContext(new ModInfo("racer", "Racer", "1.0.0", "."), 79, ".");
+        gone.Retire();
+        var token = VfxCore.RemoteBit | 0x7000_0001u;
+        VfxRelay.Remember(token, gone, -1, [], VfxRelay.KindAt, Here, null, 1f, EntityId.None, Slot.Root, default);
+        Assert.Equal(VfxState.Stopped, VfxRelay.StateOf(token));
+        Assert.Equal(VfxEndReason.Stopped, VfxRelay.InfoOf(new VfxHandle(token))!.Reason);
+        var live = VfxCore.RemoteBit | 0x7000_0002u;  // a live mod's record plays on
+        VfxRelay.Remember(live, Mod, -1, [], VfxRelay.KindAt, Here, null, 1f, EntityId.None, Slot.Root, default);
+        Assert.Equal(VfxState.Playing, VfxRelay.StateOf(live));
+    }
+
+    // A hosted world closed: its "both" mods stay loaded, so no unload ends their loops' records, and the effects went with the world.
+    // A record of the world before reads stopped (reason WorldEnded) in the menu and in the next world, never playing for good.
+    [Fact]
+    public void A_relayed_loop_ends_with_its_hosted_world()
+    {
+        NoVfx();
+        using var phase = new ServerPhaseScope();
+        Lifecycle.Phase = ServerPhase.Running;
+        var loop = Vfx.PlayAt(Fx, Here, lifetime: Vfx.UntilStopped);
+        var token = VfxCore.RemoteBit | 0x7000_0011u;
+        VfxRelay.Remember(token, Mod, -1, [new VfxParam(7, VfxLayouts.TypeFloat, BitConverter.GetBytes(2.5f))], VfxRelay.KindAt, Here, null, 1f,
+            EntityId.None, Slot.Root, default);
+        Span<byte> value = stackalloc byte[4];
+        Assert.True(VfxRelay.TryRead(token, 7, VfxLayouts.TypeFloat, value));
+        Assert.Equal(VfxState.Playing, Vfx.State(loop));
+
+        Lifecycle.Phase = ServerPhase.Idle;  // the hosted world ended: the menu, the mod still loaded
+        Assert.Equal(VfxState.Stopped, Vfx.State(loop));
+        Assert.False(Vfx.IsPlaying(loop));
+        Assert.Equal(VfxEndReason.WorldEnded, Vfx.Info(loop)!.Reason);
+        Assert.False(VfxRelay.TryRead(token, 7, VfxLayouts.TypeFloat, value));
+
+        // the next hosted world: what played in the one before reads stopped, also when nothing read it in between
+        Lifecycle.Phase = ServerPhase.Booting;
+        Lifecycle.Phase = ServerPhase.Running;
+        var unread = Vfx.PlayAt(Fx, Here, lifetime: Vfx.UntilStopped);
+        Assert.Equal(VfxState.Playing, Vfx.State(unread));
+        Lifecycle.Phase = ServerPhase.Booting;
+        Lifecycle.Phase = ServerPhase.Running;
+        Assert.Equal(VfxState.Stopped, Vfx.State(unread));
+        Assert.Equal(VfxEndReason.WorldEnded, Vfx.Info(unread)!.Reason);
+        Vfx.Stop(unread);  // a late stop keeps the world's end
+        Assert.Equal(VfxEndReason.WorldEnded, Vfx.Info(unread)!.Reason);
+        var next = Vfx.PlayAt(Fx, Here, lifetime: Vfx.UntilStopped);
+        Assert.Equal(VfxState.Playing, Vfx.State(next));
+        VfxRelay.NowOverride = 1000 + VfxRelay.KeepEndedSeconds;  // then none, as any ended record
+        Assert.Equal(VfxState.None, Vfx.State(loop));
+        Assert.Equal(VfxState.Playing, Vfx.State(next));
+        Vfx.Stop(next);
+    }
+
     [Fact]
     public void Unknown_relayed_handles_read_none()
     {

@@ -37,6 +37,7 @@ constexpr uint32_t kFloatType = 0x90b5085du;       // DsTypeId of a float parame
 constexpr float kDefaultVerifyRadius = 10.f;
 constexpr size_t kMaxParams = 16, kMaxParamBytes = 16;
 constexpr int kLogFirst = 40;  // info lines for the first N plays, ends, failures; then debug
+constexpr size_t kMaxPreloads = 256;  // VFX waiting for the VFX system to be ready (core_preload)
 constexpr size_t kMaxRefusalLines = 256;
 
 struct ParamOp {
@@ -91,7 +92,7 @@ std::vector<std::string> g_preload_queue;
 KilnVfx g_next = 1;
 uint32_t g_live = 0;
 uint64_t g_played = 0, g_failed = 0, g_moves = 0, g_resent = 0;
-int g_logged_plays = 0, g_logged_ends = 0, g_logged_fails = 0;
+int g_logged_plays = 0, g_logged_ends = 0, g_logged_fails = 0, g_logged_drops = 0;
 uint64_t g_last_sweep = 0;
 bool g_said_no_game = false;
 
@@ -212,11 +213,13 @@ size_t start_params(Game& game, void* fxc, Entry& e, FxParams* block) {
     }
     std::memcpy(e.block, l.defaults, sizeof e.block);
     // A value queued before the start in a size other than the parameter's (core_set_param refuses those once the layout is known)
-    // is dropped here: the game's setter would write it past the parameter.
+    // is dropped here: the game's setter would write it past the parameter. One line per start that drops any; a warning for the
+    // first kLogFirst of them, then debug, so a mod that does it at every play does not flood the log.
     const size_t queued = e.params.size();
     std::erase_if(e.params, [&](const ParamOp& p) { return mis_sized(l, p.hash, p.type, p.size); });
     if (e.params.size() != queued)
-        KV_W("vfx: %zu parameter value(s) of a size other than the VFX's parameter dropped at the start of handle %u", queued - e.params.size(), e.id);
+        vlog(g_logged_drops++ < kLogFirst ? KILN_LOG_WARN : KILN_LOG_DEBUG,
+             "vfx: %zu parameter value(s) of a size other than the VFX's parameter dropped at the start of handle %u", queued - e.params.size(), e.id);
     if (e.params.empty() || !l.count) return 0;
     std::memcpy(block->data, l.defaults, sizeof block->data);
     const size_t before = e.params.size();
@@ -929,13 +932,18 @@ int32_t core_is_registered(const uint8_t guid[16]) {
     return game->is_registered(g_fxc.load(std::memory_order_acquire), guid);
 }
 
+// A preload is taken once per VFX and held for the process (no owner: a mod's unload does not release it). It waits in a queue of at
+// most kMaxPreloads VFX until the VFX system is ready; one already taken or waiting is no new request. Past that bound the request is
+// not taken and says so (since 1.0; before, it answered KILN_OK and was dropped, so Vfx.IsPreloaded would say true for it).
 KilnResult core_preload(const uint8_t guid[16]) {
     if (!guid || zero16(guid)) return KILN_ERR_INVALID_ARGUMENT;
     Game* game = core_game();
     if (!game || !game->can_play()) return KILN_ERR_UNAVAILABLE;
     std::lock_guard lk(g_mu);
     std::string s(reinterpret_cast<const char*>(guid), 16);
-    if (!g_preload_done.count(s) && g_preload_queue.size() < 256) g_preload_queue.push_back(std::move(s));
+    if (g_preload_done.count(s) || std::find(g_preload_queue.begin(), g_preload_queue.end(), s) != g_preload_queue.end()) return KILN_OK;
+    if (g_preload_queue.size() >= kMaxPreloads) return KILN_ERR_BUFFER_TOO_SMALL;
+    g_preload_queue.push_back(std::move(s));
     return KILN_OK;
 }
 
