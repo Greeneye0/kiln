@@ -265,6 +265,86 @@ public sealed unsafe class GateReloadTests : ModsFixture
         }
     }
 
+    private static int Begins(string mod)
+    {
+        lock (Calls) return Calls.Count(c => c.Mod == mod && c.Phase == KilnRegistryHostApi.GateReloadBegin);
+    }
+
+    // Review of A3 (round 1): a second reload of a mod whose first reload's unload still waits (a package polled twice, a console
+    // reload twice) tells the Gate a reload began again. Each BEGIN gets its own END, and both come in the one Pre where the unload
+    // finishes, before that step's Gate turn: the Gate keeps reloads as a set, so no turn sees the first END while the second is
+    // open. The mod runs once afterwards
+    [Fact]
+    public void Two_reloads_of_a_mod_whose_unload_waits_each_end_once_in_the_pre_it_finishes()
+    {
+        InstallHello();
+        var host = new FakeHost();
+        _host = host;
+        var table = TableV4();
+        host.Services["kiln.internal.registry"] = table;
+        try
+        {
+            using var mods = NewManager(host);
+            mods.LoadAll();
+            mods.Pre(Tick(1), []);
+            var held = true;
+            mods.Find("hello")!.ModContext.UnloadStarting += () => held ? "fixture call" : null;
+            var first = mods.ReloadCore("hello");
+            var second = mods.ReloadCore("hello");
+            Assert.True(first.Ok && first.Message.Contains("its unload waits", StringComparison.Ordinal), first.Message);
+            Assert.True(second.Ok && second.Message.Contains("its unload waits", StringComparison.Ordinal), second.Message);
+            Assert.Equal(2, Begins("hello"));
+            Assert.Equal(0, Ends("hello"));
+            mods.Pre(Tick(2), []);
+            Assert.Equal(0, Ends("hello"));
+            held = false;
+            mods.Pre(Tick(3), []);
+            Assert.True(Ends("hello") == 2, host.Dump());
+            Assert.Single(mods.Mods, m => m.Id == "hello");
+            mods.Pre(Tick(4), []);
+            mods.UnloadAll("test shutdown");
+            Assert.Equal(2, Begins("hello"));
+            Assert.Equal(2, Ends("hello"));
+        }
+        finally
+        {
+            NativeMemory.Free((void*)table);
+        }
+    }
+
+    // ... and both left open at shutdown: one END each (before, the reloads were kept by mod id, so the second overwrote the
+    // first and the shutdown sent one END for two BEGINs)
+    [Fact]
+    public void Two_reloads_of_a_mod_left_open_at_shutdown_each_end_once()
+    {
+        InstallHello();
+        var host = new FakeHost();
+        _host = host;
+        var table = TableV4();
+        host.Services["kiln.internal.registry"] = table;
+        try
+        {
+            using var mods = NewManager(host);
+            mods.LoadAll();
+            mods.Pre(Tick(1), []);
+            var held = true;
+            mods.Find("hello")!.ModContext.UnloadStarting += () => held ? "fixture call" : null;
+            Assert.True(mods.ReloadCore("hello").Ok);
+            Assert.True(mods.ReloadCore("hello").Ok);
+            Assert.Equal(2, Begins("hello"));
+            held = false;
+            mods.UnloadAll("test shutdown");
+            Assert.Equal(2, Ends("hello"));
+            mods.Pre(Tick(2), []);
+            Assert.Equal(2, Ends("hello"));
+            Assert.Null(mods.Find("hello"));
+        }
+        finally
+        {
+            NativeMemory.Free((void*)table);
+        }
+    }
+
     [Fact]
     public void A_refused_reload_tells_the_gate_nothing_and_a_plain_unload_is_no_reload()
     {
