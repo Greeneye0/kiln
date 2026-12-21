@@ -216,20 +216,100 @@ public static class NpcBlocksApi
 
     extension(Blocks)
     {
-        /// <summary>A brain for blocks in data files to name: <c>"brain": "name"</c>. Call in <c>OnLoad</c>.</summary>
+        /// <summary>A brain for blocks in data files to name: <c>"brain": "name"</c>. Call in <c>OnLoad</c>. Names are
+        /// shared by every mod: the last registration of a name is the one kept. Read it back with
+        /// <see cref="FindBrain"/>.</summary>
+        /// <seealso cref="FindBrain"/>
+        /// <seealso cref="Brains"/>
         public static void Brain(string name, Func<NpcBrain> make) => NpcRuntime.Named(NpcRuntime.Brains, name, make);
 
-        /// <summary>A target picker for data files: <c>"pickTarget": "name"</c>.</summary>
+        /// <summary>A target picker for data files: <c>"pickTarget": "name"</c>. Read it back with
+        /// <see cref="FindTarget"/>.</summary>
+        /// <seealso cref="FindTarget"/>
         public static void Target(string name, Func<NpcView, EntityId> pick) => NpcRuntime.Named(NpcRuntime.Targets, name, pick);
 
-        /// <summary>An attack picker for data files: <c>"pickAttack": "name"</c>.</summary>
+        /// <summary>An attack picker for data files: <c>"pickAttack": "name"</c>. Read it back with
+        /// <see cref="FindAttackPicker"/>.</summary>
+        /// <seealso cref="FindAttackPicker"/>
         public static void AttackPicker(string name, Func<NpcView, string?> pick) => NpcRuntime.Named(NpcRuntime.AttackPicks, name, pick);
 
-        /// <summary>A rule condition for data files: <c>{ "custom": "name" }</c>. Runs on the tick thread, as <see cref="Is.Custom"/>.</summary>
+        /// <summary>A rule condition for data files: <c>{ "custom": "name" }</c>. Runs on the tick thread, as <see cref="Is.Custom"/>.
+        /// The same registry as <see cref="Arsenals.Condition"/>: read it back with <see cref="Arsenals.FindCondition"/>.</summary>
+        /// <seealso cref="Arsenals.FindCondition"/>
         public static void Condition(string name, Func<NpcView, bool> check, double every = 1) => Arsenals.Condition(name, check, every);
 
-        /// <summary>A rule action for data files: <c>{ "custom": "name" }</c>. Runs on the tick thread.</summary>
+        /// <summary>A rule action for data files: <c>{ "custom": "name" }</c>. Runs on the tick thread. The same registry as
+        /// <see cref="Arsenals.Action"/>: read it back with <see cref="Arsenals.FindAction"/>.</summary>
+        /// <seealso cref="Arsenals.FindAction"/>
         public static void Action(string name, Action<NpcView> run) => Arsenals.Action(name, run);
+
+        /// <summary>The brain <see cref="Brain"/> keeps for <paramref name="name"/>, as data files name it: whose it is
+        /// (<see cref="NamedCodeInfo.Mod"/>, <see cref="NamedCodeInfo.Mine"/>), never the code. Null when no loaded mod or
+        /// Kiln registered it (also once its mod unloaded: its names go with it), and for a late call (code of a mod that
+        /// already unloaded). A name registered in a mod's OnLoad reads back at once, from every mod. Any thread. Since
+        /// 1.0.</summary>
+        /// <param name="name">The name as given to <see cref="Brain"/> (ordinal).</param>
+        /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+        /// <seealso cref="Brain"/>
+        /// <seealso cref="Brains"/>
+        [AnyThread]
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+        public static NamedCodeInfo? FindBrain(string name) =>
+            NpcRuntime.NamedInfo("Blocks.FindBrain", System.Reflection.Assembly.GetCallingAssembly(), NpcRuntime.Brains, name);
+
+        /// <summary>Every brain <see cref="Brain"/> keeps now, by name (ordinal): every mod's and Kiln's,
+        /// <see cref="NamedCodeInfo.Mine"/> marking the calling mod's. Empty for a late call. Any thread. Since 1.0.</summary>
+        /// <seealso cref="FindBrain"/>
+        [AnyThread]
+        public static IReadOnlyList<NamedCodeInfo> Brains
+        {
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+            get => NpcRuntime.NamedInfos("Blocks.Brains", System.Reflection.Assembly.GetCallingAssembly(), NpcRuntime.Brains);
+        }
+
+        /// <summary>The target picker <see cref="Target"/> keeps for <paramref name="name"/>: whose it is, never the code.
+        /// Null when none is registered under it (also once its mod unloaded), and for a late call. Any thread. Since
+        /// 1.0.</summary>
+        /// <param name="name">The name as given to <see cref="Target"/> (ordinal).</param>
+        /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+        /// <seealso cref="Target"/>
+        /// <seealso cref="Targets"/>
+        [AnyThread]
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+        public static NamedCodeInfo? FindTarget(string name) =>
+            NpcRuntime.NamedInfo("Blocks.FindTarget", System.Reflection.Assembly.GetCallingAssembly(), NpcRuntime.Targets, name);
+
+        /// <summary>Every target picker <see cref="Target"/> keeps now, by name (ordinal), every mod's and Kiln's. Empty for
+        /// a late call. Any thread. Since 1.0.</summary>
+        /// <seealso cref="FindTarget"/>
+        [AnyThread]
+        public static IReadOnlyList<NamedCodeInfo> Targets
+        {
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+            get => NpcRuntime.NamedInfos("Blocks.Targets", System.Reflection.Assembly.GetCallingAssembly(), NpcRuntime.Targets);
+        }
+
+        /// <summary>The attack picker <see cref="AttackPicker"/> keeps for <paramref name="name"/>: whose it is, never the
+        /// code. Null when none is registered under it (also once its mod unloaded), and for a late call. Any thread.
+        /// Since 1.0.</summary>
+        /// <param name="name">The name as given to <see cref="AttackPicker"/> (ordinal).</param>
+        /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+        /// <seealso cref="AttackPicker"/>
+        /// <seealso cref="AttackPickers"/>
+        [AnyThread]
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+        public static NamedCodeInfo? FindAttackPicker(string name) =>
+            NpcRuntime.NamedInfo("Blocks.FindAttackPicker", System.Reflection.Assembly.GetCallingAssembly(), NpcRuntime.AttackPicks, name);
+
+        /// <summary>Every attack picker <see cref="AttackPicker"/> keeps now, by name (ordinal), every mod's and Kiln's.
+        /// Empty for a late call. Any thread. Since 1.0.</summary>
+        /// <seealso cref="FindAttackPicker"/>
+        [AnyThread]
+        public static IReadOnlyList<NamedCodeInfo> AttackPickers
+        {
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+            get => NpcRuntime.NamedInfos("Blocks.AttackPickers", System.Reflection.Assembly.GetCallingAssembly(), NpcRuntime.AttackPicks);
+        }
 
         /// <summary>Spawns a creature block of this mod (or <c>"other-mod:name"</c>) with all its parts. Tick thread.</summary>
         public static Task<EntityId> Spawn(string creature, WorldPosition at, float yawDegrees = 0, CreatureSpawnOptions? options = null)
@@ -616,6 +696,41 @@ internal static class NpcRuntime
     internal static T? Lookup<T>(Dictionary<string, T> table, string name) where T : class
     {
         lock (Gate) return table.TryGetValue(name, out var v) ? v : null;
+    }
+
+    // ---- the read-back of Named (Blocks.FindBrain, FindTarget, FindAttackPicker and their lists; since 1.0) ----
+
+    /// <summary>The entry <see cref="Named"/> keeps for <paramref name="name"/> in <paramref name="table"/>, for the read
+    /// <paramref name="api"/>: whose it is, never the code. Null for none, for a gone owner's leftover, and for a late
+    /// call. Any thread.</summary>
+    internal static NamedCodeInfo? NamedInfo<T>(string api, System.Reflection.Assembly calling, Dictionary<string, T> table, string name)
+        where T : Delegate
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        if (!ModContext.TryReader(api, calling, out var reader)) return null;
+        lock (Gate) return table.TryGetValue(name, out var code) ? NamedEntry(table, name, code, reader) : null;
+    }
+
+    /// <summary>Every entry of <paramref name="table"/> by name (ordinal), for the read <paramref name="api"/>; empty for a
+    /// late call. Any thread.</summary>
+    internal static IReadOnlyList<NamedCodeInfo> NamedInfos<T>(string api, System.Reflection.Assembly calling, Dictionary<string, T> table)
+        where T : Delegate
+    {
+        if (!ModContext.TryReader(api, calling, out var reader)) return [];
+        var list = new List<NamedCodeInfo>();
+        lock (Gate)
+            foreach (var (name, code) in table.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+                if (NamedEntry(table, name, code, reader) is { } info)
+                    list.Add(info);
+        return list;
+    }
+
+    // The owner as Callback finds it when Kiln runs the code (the registration's, else the mod whose code it is); an entry
+    // whose owner is gone is a leftover no read reports (its mod unloaded: Kiln runs none of its code). Under Gate.
+    private static NamedCodeInfo? NamedEntry<T>(Dictionary<string, T> table, string name, T code, ModContext? reader) where T : Delegate
+    {
+        var owner = NamedOwners.GetValueOrDefault((table, name)) ?? ModContext.OwnerOf(code);
+        return owner is { Gone: true } ? null : NamedCodeInfo.Of(name, owner, reader);
     }
 
     // ---- effects from rules ----

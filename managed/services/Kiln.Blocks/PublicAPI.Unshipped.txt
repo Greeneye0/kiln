@@ -100,6 +100,22 @@ override Kiln.JobTask.ToString() -> string!
 override Kiln.RoutineJob.Equals(object? obj) -> bool
 override Kiln.RoutineJob.GetHashCode() -> int
 override Kiln.RoutineJob.ToString() -> string!
+static Kiln.AiRulesApi.FindSenseFilter(string! name) -> Kiln.NamedCodeInfo?
+static Kiln.AiRulesApi.extension(Kiln.Blocks!).FindSenseFilter(string! name) -> Kiln.NamedCodeInfo?
+static Kiln.AiRulesApi.extension(Kiln.Blocks!).SenseFilters.get -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
+static Kiln.AiRulesApi.get_SenseFilters() -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
+static Kiln.NpcBlocksApi.FindAttackPicker(string! name) -> Kiln.NamedCodeInfo?
+static Kiln.NpcBlocksApi.FindBrain(string! name) -> Kiln.NamedCodeInfo?
+static Kiln.NpcBlocksApi.FindTarget(string! name) -> Kiln.NamedCodeInfo?
+static Kiln.NpcBlocksApi.extension(Kiln.Blocks!).AttackPickers.get -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
+static Kiln.NpcBlocksApi.extension(Kiln.Blocks!).Brains.get -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
+static Kiln.NpcBlocksApi.extension(Kiln.Blocks!).FindAttackPicker(string! name) -> Kiln.NamedCodeInfo?
+static Kiln.NpcBlocksApi.extension(Kiln.Blocks!).FindBrain(string! name) -> Kiln.NamedCodeInfo?
+static Kiln.NpcBlocksApi.extension(Kiln.Blocks!).FindTarget(string! name) -> Kiln.NamedCodeInfo?
+static Kiln.NpcBlocksApi.extension(Kiln.Blocks!).Targets.get -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
+static Kiln.NpcBlocksApi.get_AttackPickers() -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
+static Kiln.NpcBlocksApi.get_Brains() -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
+static Kiln.NpcBlocksApi.get_Targets() -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
 ~override Kiln.RoutineRoom.Equals(object obj) -> bool
 override Kiln.RoutineRoom.GetHashCode() -> int
 ~override Kiln.RoutineRoom.ToString() -> string

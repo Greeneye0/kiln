@@ -143,8 +143,38 @@ public static class AiRulesApi
 
     extension(Blocks)
     {
-        /// <summary>A sense filter for data files: <c>"senseFilter": "name"</c>. Runs on the tick thread, as <see cref="AIBlock.SenseFilter"/>.</summary>
+        /// <summary>A sense filter for data files: <c>"senseFilter": "name"</c>. Runs on the tick thread, as <see cref="AIBlock.SenseFilter"/>.
+        /// A mod's filter is kept as <c>mod:name</c> (a name with a colon as given). Read it back with
+        /// <see cref="FindSenseFilter"/>.</summary>
+        /// <seealso cref="FindSenseFilter"/>
+        /// <seealso cref="SenseFilters"/>
         public static void SenseFilter(string name, Func<NpcView, EntityId, bool> filter) => AiRuntime.RegisterFilter(name, filter);
+
+        /// <summary>The sense filter <see cref="SenseFilter"/> keeps for <paramref name="name"/>, found as the calling mod's
+        /// data files find it: a name without a colon is the calling mod's own (<c>mod:name</c>) when it has one, else the
+        /// name as kept (Kiln's own); <c>other-mod:name</c> names another mod's. Whose it is
+        /// (<see cref="NamedCodeInfo.Name"/> is the key as kept), never the code. Null when none is kept under it (also once
+        /// its mod unloaded: its filters go with it), and for a late call (code of a mod that already unloaded). Any thread.
+        /// Since 1.0.</summary>
+        /// <param name="name">The name as a data file's <c>"senseFilter"</c> gives it (ordinal).</param>
+        /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+        /// <seealso cref="SenseFilter"/>
+        /// <seealso cref="SenseFilters"/>
+        [AnyThread]
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+        public static NamedCodeInfo? FindSenseFilter(string name) =>
+            AiRuntime.FilterInfo("Blocks.FindSenseFilter", System.Reflection.Assembly.GetCallingAssembly(), name);
+
+        /// <summary>Every sense filter <see cref="SenseFilter"/> keeps now, by key (ordinal): every mod's
+        /// (<c>mod:name</c>) and Kiln's, <see cref="NamedCodeInfo.Mine"/> marking the calling mod's. Empty for a late call.
+        /// Any thread. Since 1.0.</summary>
+        /// <seealso cref="FindSenseFilter"/>
+        [AnyThread]
+        public static IReadOnlyList<NamedCodeInfo> SenseFilters
+        {
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+            get => AiRuntime.FilterInfos("Blocks.SenseFilters", System.Reflection.Assembly.GetCallingAssembly());
+        }
     }
 
     internal static SummonSpec SummonSpec(string creature, string mod, int count, double radius, double seconds, SummonSide side)

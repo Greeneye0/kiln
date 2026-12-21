@@ -261,6 +261,17 @@ is off for that creature, and with it the game's perception: `NpcControl` sees f
 rule; `Target`, the nearest). `MoveTo`, `Stop`, `Face`, `Attack(name)`, `Pose(state)`, `Effect(...)`; `Creature` for its values. `Tick` runs on the tick
 thread every step. You lose what the game's combat states did; a creature still takes hits and plays its sequences.
 
+**Which names are registered** (API contract, section 5; since 1.0). `Blocks.FindBrain(name)`, `Blocks.FindTarget(name)`
+and `Blocks.FindAttackPicker(name)` say whose the code under a name is, never the code: a `NamedCodeInfo` with `Name`,
+`Mod` (the registering mod's id; null for Kiln's own), `Mine` (the calling mod's) and `DisplayName` ("holder: name").
+`Blocks.Brains`, `Blocks.Targets` and `Blocks.AttackPickers` list every name, by name. A name is one table's: a brain
+and a target picker may share one. The last registration of a name is the one kept, and the read says whose that is.
+Null (and not listed) for a name nothing registered, once its mod unloaded, and for a late call (code of a mod that
+already unloaded). A name registered in `OnLoad` reads back at once, before the other mods have loaded. Any thread: from
+the mod's own thread or task, `Mine` is still its own. `Blocks.Condition` and `Blocks.Action` register in kiln.creatures:
+read those back with `Arsenals.FindCondition` and `Arsenals.FindAction`
+([creatures.md](../services/creatures.md#read-it-back)).
+
 **Read it back** (API contract, section 5; since 1.0). `npc.PoseState` is the state the game holds in the creature's
 animation state input now (what `Pose` writes), read from the world at each call, on the tick thread: the state this
 brain last posed when the input holds its id, else the engine's state of that id (`AnimState.Walk`, ...), else the

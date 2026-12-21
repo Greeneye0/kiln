@@ -350,6 +350,43 @@ internal static class AiRuntime
         }
     }
 
+    // ---- the read-back of RegisterFilter (Blocks.FindSenseFilter, Blocks.SenseFilters; since 1.0) ----
+
+    /// <summary>The filter a data file of the reading mod names by <paramref name="name"/> (FilterKey): whose it is, never
+    /// the code. Null for none, for a gone owner's leftover (Retire runs on a later tick), and for a late call.</summary>
+    internal static NamedCodeInfo? FilterInfo(string api, System.Reflection.Assembly calling, string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        if (!ModContext.TryReader(api, calling, out var reader)) return null;
+        lock (Gate)
+        {
+            var key = FilterKey(reader?.Info.Id ?? "kiln", name);
+            return Filters.ContainsKey(key) ? FilterEntry(key, reader) : null;
+        }
+    }
+
+    /// <summary>Every filter kept, by key (ordinal); empty for a late call.</summary>
+    internal static IReadOnlyList<NamedCodeInfo> FilterInfos(string api, System.Reflection.Assembly calling)
+    {
+        if (!ModContext.TryReader(api, calling, out var reader)) return [];
+        var list = new List<NamedCodeInfo>();
+        lock (Gate)
+            foreach (var key in Filters.Keys.Order(StringComparer.Ordinal))
+                if (FilterEntry(key, reader) is { } info)
+                    list.Add(info);
+        return list;
+    }
+
+    // RegisterFilter files a filter under its mod's id ("kiln" for none), and its instance when one called. Under Gate.
+    private static NamedCodeInfo? FilterEntry(string key, ModContext? reader)
+    {
+        var owner = FilterContexts.GetValueOrDefault(key);
+        if (owner is { Gone: true }) return null;
+        var mod = owner?.Info.Id ?? FilterMods.GetValueOrDefault(key);
+        if (owner is null && mod == "kiln") mod = null;  // RegisterFilter's name for no mod: Kiln's own
+        return NamedCodeInfo.Of(key, mod, owner, reader);
+    }
+
     private static ModContext? FilterContext(string mod, string name)
     {
         lock (Gate) return FilterContexts.GetValueOrDefault(FilterKey(mod, name));
