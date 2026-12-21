@@ -6,6 +6,7 @@
 // over a fake game: an ImpactHierarchy per entity and a fake applyDamage.
 // With -DOBSERVE_BENCH (observe_root_test.sh builds it once more, -O2, no sanitizer) it prints what the read adds to one
 // observed call; it fails only on a wrong answer.
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>

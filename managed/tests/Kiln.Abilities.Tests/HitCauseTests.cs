@@ -758,6 +758,47 @@ public sealed class HitCauseTests : IDisposable
         Assert.Equal("Fire Totem Spell", dot.DisplayName);
     }
 
+    // 33.25 (runtime-3325): an observed native's Impact.Root is read at the call, so the ImpactBuffEvent of a program that ends
+    // its entity in that step (an area's explosion applying a burn) names its caster where the next Pre's read gave None. In
+    // the applier's attribution the root is the last resort: it fills an owner nothing else gave and never replaces one.
+    [Fact]
+    public void A_one_shot_appliers_root_fills_a_missing_owner_and_never_replaces_one()
+    {
+        var caster = new EntityId(1);
+        var other = new EntityId(2);
+        Abilities.EnableOwnerResolution();
+
+        // The area's entity has no snapshot and no spawn record. With the root the next Pre read (None), its burn had no owner;
+        // with the root read at the call, the burn names the caster.
+        HitCauseTracker.RecordBuffSource(new ImpactRef(620, 0xA1EAu, new EntityId(2080), EntityId.None), new EntityId(2081), 621);
+        Assert.True(Abilities.CauseOf(EntityId.None, new EntityId(2081), 621).OwnerPlayer.IsNone);
+        var burn = new EntityId(2083);
+        HitCauseTracker.RecordBuffSource(new ImpactRef(622, 0xA1EAu, new EntityId(2082), caster), burn, 623);
+        var tick = Abilities.CauseOf(EntityId.None, burn, 623);
+        Assert.Equal(HitCauseKind.DoT, tick.Kind);
+        Assert.Equal(caster, tick.OwnerPlayer);
+
+        // An owner the applier's own snapshot gives stays, whatever its root says.
+        var owned = new EntityId(2084);
+        HitCauseTracker.RecordSyntheticSnapshot(new HitCauseTracker.SourceSnap
+        {
+            Entity = owned,
+            Spawner = caster,
+            OwnerPlayer = caster,
+            ImpactId = 624,
+            ProgramId = 0xA1EAu,
+        });
+        HitCauseTracker.RecordBuffSource(new ImpactRef(624, 0xA1EAu, owned, other), new EntityId(2085), 625);
+        Assert.Equal(caster, Abilities.CauseOf(EntityId.None, new EntityId(2085), 625).OwnerPlayer);
+
+        // Another player's one-shot refreshing the running burn: the burn keeps its caster.
+        HitCauseTracker.RecordImpactStarted(623, 0x72c71373u, burn, new EntityId(2082), caster);
+        HitCauseTracker.RecordBuffSource(new ImpactRef(626, 0xA1EAu, new EntityId(2086), other), burn, 623);
+        var refreshed = Abilities.CauseOf(EntityId.None, burn, 623, 0x72c71373u);
+        Assert.Equal(HitCauseKind.DoT, refreshed.Kind);
+        Assert.Equal(caster, refreshed.OwnerPlayer);
+    }
+
     [Fact]
     public void Mod_origin_and_unknown_fallbacks_never_return_null_display_name()
     {
