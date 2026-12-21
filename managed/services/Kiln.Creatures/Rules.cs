@@ -836,77 +836,80 @@ public static unsafe class Arsenals
     /// <summary>The condition <see cref="Condition"/> (or <c>Blocks.Condition</c>) registered under <paramref name="name"/>,
     /// as rules name it: whose it is (<see cref="NamedCodeInfo.Mod"/>, <see cref="NamedCodeInfo.Mine"/>), never the code.
     /// Null when none is registered under it (a rule may name it before it is: it is false until it is), once its mod
-    /// unloaded (its conditions go with it), and for a late call (code of a mod that already unloaded). A name registered
-    /// in a mod's OnLoad reads back at once. Tick thread: the conditions are the tick's. Since 1.0.</summary>
+    /// unloaded (its conditions go with it), and for a late call (code of a mod that already unloaded: its thread, a timer,
+    /// an await that resumed after the unload), which reads null on any thread and never throws. A name registered in a
+    /// mod's OnLoad reads back at once. Tick thread: the conditions are the tick's. Since 1.0.</summary>
     /// <param name="name">The name as given to <see cref="Condition"/> (ordinal).</param>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
-    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread (a live mod's or Kiln's code).</exception>
     /// <seealso cref="Condition"/>
     /// <seealso cref="Conditions"/>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
     public static NamedCodeInfo? FindCondition(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        Services.RequireTickThread("Arsenals.FindCondition");
-        return ModContext.TryReader("Arsenals.FindCondition", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
+        return NamedReader("Arsenals.FindCondition", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
             ? RulePump.ConditionInfo(name, reader)
             : null;
     }
 
     /// <summary>Every condition registered by name now (<see cref="Condition"/>, <c>Blocks.Condition</c>), by name
     /// (ordinal): every mod's and Kiln's, <see cref="NamedCodeInfo.Mine"/> marking the calling mod's. Names that rules
-    /// give but nothing registered are not in it. Empty for a late call. Tick thread. Since 1.0.</summary>
-    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// give but nothing registered are not in it. Empty for a late call, on any thread, without a throw. Tick thread.
+    /// Since 1.0.</summary>
+    /// <exception cref="InvalidOperationException">Read off the tick thread (a live mod's or Kiln's code).</exception>
     /// <seealso cref="FindCondition"/>
     [TickThreadOnly]
     public static IReadOnlyList<NamedCodeInfo> Conditions
     {
-        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
-        get
-        {
-            Services.RequireTickThread("Arsenals.Conditions");
-            return ModContext.TryReader("Arsenals.Conditions", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
-                ? RulePump.ConditionInfos(reader)
-                : [];
-        }
+        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+        get => NamedReader("Arsenals.Conditions", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
+            ? RulePump.ConditionInfos(reader)
+            : [];
     }
 
     /// <summary>The action <see cref="Action"/> (or <c>Blocks.Action</c>) registered under <paramref name="name"/>, as rules
     /// name it: whose it is, never the code. Null when none is registered under it, once its mod unloaded, and for a late
-    /// call. Tick thread: the actions are the tick's. Since 1.0.</summary>
+    /// call, which reads null on any thread and never throws. Tick thread: the actions are the tick's. Since 1.0.</summary>
     /// <param name="name">The name as given to <see cref="Action"/> (ordinal).</param>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
-    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread (a live mod's or Kiln's code).</exception>
     /// <seealso cref="Action"/>
     /// <seealso cref="Actions"/>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
     public static NamedCodeInfo? FindAction(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        Services.RequireTickThread("Arsenals.FindAction");
-        return ModContext.TryReader("Arsenals.FindAction", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
+        return NamedReader("Arsenals.FindAction", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
             ? RulePump.ActionInfo(name, reader)
             : null;
     }
 
     /// <summary>Every action registered by name now (<see cref="Action"/>, <c>Blocks.Action</c>), by name (ordinal): every
-    /// mod's and Kiln's, <see cref="NamedCodeInfo.Mine"/> marking the calling mod's. Empty for a late call. Tick thread.
-    /// Since 1.0.</summary>
-    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// mod's and Kiln's, <see cref="NamedCodeInfo.Mine"/> marking the calling mod's. Empty for a late call, on any thread,
+    /// without a throw. Tick thread. Since 1.0.</summary>
+    /// <exception cref="InvalidOperationException">Read off the tick thread (a live mod's or Kiln's code).</exception>
     /// <seealso cref="FindAction"/>
     [TickThreadOnly]
     public static IReadOnlyList<NamedCodeInfo> Actions
     {
-        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
-        get
-        {
-            Services.RequireTickThread("Arsenals.Actions");
-            return ModContext.TryReader("Arsenals.Actions", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
-                ? RulePump.ActionInfos(reader)
-                : [];
-        }
+        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+        get => NamedReader("Arsenals.Actions", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
+            ? RulePump.ActionInfos(reader)
+            : [];
+    }
+
+    // The mod whose code reads a named condition or action (ModContext.TryReader), as OwnedEntityRecords.Body finds it. A late
+    // call answers false first, on any thread and without the tick check (its tick frame, its flow, or its own thread with
+    // nothing flowed to it): the "nothing" answer, never a throw on a thread nobody watches. Then the tick-thread rule, which
+    // throws for a live caller off the tick. Null with true: no mod's code (Kiln's own).
+    private static bool NamedReader(string api, System.Reflection.Assembly calling, out ModContext? reader)
+    {
+        if (!ModContext.TryReader(api, calling, out reader)) return false;
+        Services.RequireTickThread(api);
+        return true;
     }
 
     /// <summary>Registers a handler for <see cref="Is.Job"/> and <see cref="Act.Job"/>, with any id but 0: an

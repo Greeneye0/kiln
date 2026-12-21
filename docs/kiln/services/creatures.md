@@ -852,5 +852,7 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
   `Arsenals.Action(name, run)` → `Arsenals.FindAction(name)` and `Arsenals.Actions`: whose the code under a name is, never
   the code (a `NamedCodeInfo`: `Name`, `Mod`, `Mine` for the calling mod's, `DisplayName`). `Blocks.Condition` and
   `Blocks.Action` register here too. A name a rule gives but nothing registered is not there (it is false until it is), nor
-  is an unloaded mod's; a late call reads nothing. A name registered in `OnLoad` reads back at once. Tick thread, as the
-  registrations. `Arsenals.JobHandler` has no read yet: its table is kiln.creatures' native one.
+  is an unloaded mod's; a late call (code of a mod that already unloaded) reads nothing, on any thread, and never throws. A
+  name registered in `OnLoad` reads back at once. Tick thread: off it, a live mod's read throws `InvalidOperationException`
+  (a hosting client runs `OnLoad` off the tick, so read there from the tick, e.g. in `Tick.Pre`).
+  `Arsenals.JobHandler` has no read yet: its table is kiln.creatures' native one.

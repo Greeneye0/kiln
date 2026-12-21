@@ -124,16 +124,20 @@ public sealed class NamedRuleReadsTests : IDisposable
         As(_bo, () => Arsenals.Condition(P + "late", _ => true));
         As(_bo, () => Arsenals.Action(P + "late", _ => { }));
         var seen = new List<object?>();
-        // on the tick: nothing; on a worker the tick-only read refuses first ("tick thread", a kept refusal)
+        // on the tick, on a worker and under its flow: nothing, and no throw at all. A late call answers before the tick
+        // check (as OwnedEntityRecords.Body): its own thread or timer never gets a throw that nobody catches.
         LateCalls.LateCall(_ada, () =>
         {
-            seen.Add(Arsenals.FindCondition(P + "late"));
-            seen.Add(Arsenals.Conditions.Count == 0 ? null : "listed");
-            seen.Add(Arsenals.FindAction(P + "late"));
-            seen.Add(Arsenals.Actions.Count == 0 ? null : "listed");
-        }, () => As(_bo, () => Arsenals.Conditions.Count + Arsenals.Actions.Count));
+            lock (seen)
+            {
+                seen.Add(Arsenals.FindCondition(P + "late"));
+                seen.Add(Arsenals.Conditions.Count == 0 ? null : "listed");
+                seen.Add(Arsenals.FindAction(P + "late"));
+                seen.Add(Arsenals.Actions.Count == 0 ? null : "listed");
+            }
+        }, () => As(_bo, () => Arsenals.Conditions.Count + Arsenals.Actions.Count), refused: static _ => false);
 
-        Assert.Equal(4, seen.Count);
+        Assert.Equal(3 * 4, seen.Count);
         Assert.All(seen, Assert.Null);
         Assert.True(As(_bo, () => Arsenals.FindCondition(P + "late"))!.Mine);
     }
