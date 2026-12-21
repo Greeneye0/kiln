@@ -111,7 +111,7 @@ internal static unsafe class FakeCraft
     }
 }
 
-[Collection(UiSerial.Name)]
+[Collection(Kiln.FakeUi.UiSerial.Name)]
 public sealed unsafe class CraftingTabsTests : IDisposable
 {
     private const uint Alchemist = 0xc86873f9;
