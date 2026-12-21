@@ -630,7 +630,7 @@
       "evidence": [
         "managed/services/Kiln.Saves/InstanceSync.cs:805-837",
         "managed/services/Kiln.Saves/InstanceSynced.cs:143",
-        "managed/services/Kiln.Blocks/Affixes/Affixes.cs:284-293"
+        "managed/services/Kiln.Blocks/Affixes/Affixes.cs:287-296"
       ],
       "confidence": "checked",
       "note": "the server sends items' instance data to clients on a Kiln channel; follows kiln.net only. Kept in blocks.json (the skeleton's choice); producer is Kiln.Saves."
