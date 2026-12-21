@@ -1576,9 +1576,9 @@ internal sealed class PageKeys : IKilnPage
             if (_showAsked) ui.ShowFocus();
             (focusKeep, _showAsked, _focusAsked) = (_focusAsked, _focusAsked, false);
         }
-        else if (listening is null && _confirmGroup is { } asked)
+        else if (listening is null && _confirmGroup is { } group)
         {
-            Over(KilnText.T("keyspage.reset_group_ask", ("owner", asked)));
+            Over(KilnText.T("keyspage.reset_group_ask", ("owner", group)));
             focusKeep = _focusConfirm;
             _focusConfirm = false;
         }
