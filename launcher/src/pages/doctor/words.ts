@@ -93,7 +93,9 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
   if (reason === "verifyLoop") {
     // (0.2.0-dev.33.13) Steam's check already ran and the files changed again: steps, never another check. The size
     // line of the mismatch it replaces leads; Kiln's own find of the loader and its old backup follows, when it has one.
-    // (33.25, KR-2QZ6) a request Kiln has not seen finish ("waiting") is no proof that Steam's check ran: its own words
+    // (33.25, KR-2QZ6) a request Kiln has not seen finish ("waiting") is no proof that Steam's check ran, so never the
+    // verifyLoop words: its own (verifyLoopWaitingTitle, verifyLoopWaiting) once every locale has them, until then the
+    // backend's English, which words it by the record's state
     const loop = f.args.verifyState === "waiting" ? "verifyLoopWaiting" : "verifyLoop";
     if (!hasKey(`${base}.${loop}Title`) || !hasKey(`${base}.${loop}`)) return { title: f.title || title, text: f.text || [text, mods].filter(Boolean).join(" ") };
     const { mismatch } = f.args;

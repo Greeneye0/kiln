@@ -558,14 +558,10 @@ describe("Kiln Doctor", () => {
       args: { reason: "verifyLoop", mismatch: "size", file: "enshrouded.kfc", size: "9437201", steamSize: "9437184", mods: "mod-a", verifyAt: "2026-12-21T14:50:00Z", ...args },
       fix: { kind: "advice" as const, changes: [], lines: [], undo: false, gameClosed: false, token: "", steps: ["Backend step 1", "Backend step 2", "Backend step 3"] },
     });
+    // no launcher words for it yet in every locale: the backend's English, never the "already ran" words
     const waiting = doctorWords(t, loop({ verifyState: "waiting" }));
-    expect(waiting.title).toBe(english["doctor.finding.game-data.verifyLoopWaitingTitle"]);
-    expect(waiting.text).toContain("hasn't seen that check finish");
-    expect(waiting.text).toContain(new Date("2026-12-21T14:50:00Z").toLocaleString());
+    expect(waiting).toEqual({ title: "Backend title", text: "Backend English" });
     expect(waiting.text).not.toContain(english["doctor.finding.game-data.verifyLoop"]);
-    expect(waiting.text).not.toContain("already ran");
-    expect(waiting.text).toContain("mod-a");
-    expect(waiting.text).not.toContain("{");
     // a record Kiln saw finish, or a backend before 33.25 (no state): Steam's check ran, as before
     for (const args of [{ verifyState: "done" }, {}]) {
       const done = doctorWords(t, loop(args));

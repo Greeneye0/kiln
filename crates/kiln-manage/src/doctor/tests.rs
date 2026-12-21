@@ -2542,7 +2542,9 @@ fn stale_backup_with_separate_loaders_explains_repeat_verify_loop_and_preserves_
         assert!(step.contains("out of the game folder") && step.contains("winmm.dll") && step.contains("dbghelp.dll"), "{step}");
         assert!(step.contains("built-in feature"), "the modified EML note stays: {step}");
         assert!(!step.contains("(ShroudForge) out of"), "a loader's label is not where it goes: {step}");
-        assert!(f.text.contains("although Steam's file check ran") && f.text.contains("built-in feature"), "{}", f.text);
+        // the record of the Fix above still waits (Kiln has not seen Steam's files since): asked for, not "ran" (KR-2QZ6)
+        assert_eq!(f.args["verifyState"], "waiting");
+        assert!(f.text.contains("has not seen that check finish") && f.text.contains("built-in feature"), "{}", f.text);
         assert!(f.args["staleBackupLoaders"].contains("winmm.dll (ShroudForge)"), "{:?}", f.args);
         // the launcher's own words for that step: each loader's action, and the modified EML loader
         let moved = &f.args["staleLoadersMove"];
