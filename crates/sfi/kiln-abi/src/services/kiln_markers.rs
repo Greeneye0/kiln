@@ -53,6 +53,8 @@ pub const KILN_MARKER_PEER_LEFT: i32 = 3;
 pub const KILN_MARKER_PLAYER_DELETED: i32 = 6;
 pub const KILN_MARKER_READY: i32 = 0;
 pub const KILN_MARKER_RECEIVED: i32 = 3;
+pub const KILN_MARKER_RECORD_FOLLOWS: i32 = 1;
+pub const KILN_MARKER_RECORD_SUPPRESSED: i32 = 2;
 pub const KILN_MARKER_REMOVED: i32 = 2;
 pub const KILN_MARKER_REQUIRES_CLIENT: i32 = 3;
 pub const KILN_MARKER_SERVER_BROADCAST: i32 = 1;
@@ -183,6 +185,37 @@ pub struct KilnMarkerCatalogChange {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnMarkerRecord {
+    pub size: u32,
+    pub source: u32,
+    pub recipient: u32,
+    pub flags: u32,
+    pub owner: KilnOwner,
+    pub publisher_generation: u64,
+    pub follow: u64,
+    pub follow_entity: u32,
+    pub surfaces: u32,
+    pub position: KilnVec3,
+    pub height: f32,
+    pub max_distance: f32,
+    pub icon_type: u32,
+    pub rgba: u32,
+    pub priority: i32,
+    pub map_label_mode: u32,
+    pub text_style: u32,
+    pub show_icon: u32,
+    pub appearance: u32,
+    pub bar: f32,
+    pub image: KilnHandle,
+    pub shape: u32,
+    pub reserved: u32,
+    pub ns: [core::ffi::c_char; 65],
+    pub key: [core::ffi::c_char; 65],
+    pub text: [core::ffi::c_char; 129],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnMarkersApi {
     pub header: KilnServiceHeader,
     pub bind_owner: Option<unsafe extern "C" fn(KilnOwner, KilnStr) -> KilnResult>,
@@ -204,6 +237,9 @@ pub struct KilnMarkersApi {
     pub unsubscribe: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
     pub set_local_ex: Option<unsafe extern "C" fn(KilnOwner, *const KilnMarkerSpecEx, *mut KilnMarkerResult) -> KilnResult>,
     pub send_ex: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnMarkerSpecEx, *mut KilnMarkerResult) -> KilnResult>,
+    pub get_local: Option<unsafe extern "C" fn(KilnOwner, KilnStr, *mut KilnMarkerRecord) -> KilnResult>,
+    pub list_client: Option<unsafe extern "C" fn(*mut KilnMarkerRecord, u32, *mut u32) -> KilnResult>,
+    pub list_sent: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *mut KilnMarkerRecord, u32, *mut u32) -> KilnResult>,
 }
 
 #[repr(C)]
