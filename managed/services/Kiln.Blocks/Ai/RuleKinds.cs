@@ -147,7 +147,9 @@ public static class AiRulesApi
         /// A mod's filter is kept as <c>mod:name</c> (a name with a colon as given). Read it back with
         /// <see cref="FindSenseFilter"/>; <c>Blocks.SenseFilters</c> lists them all.</summary>
         /// <seealso cref="FindSenseFilter"/>
-        public static void SenseFilter(string name, Func<NpcView, EntityId, bool> filter) => AiRuntime.RegisterFilter(name, filter);
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        public static void SenseFilter(string name, Func<NpcView, EntityId, bool> filter) =>
+            AiRuntime.RegisterFilter(name, filter, System.Reflection.Assembly.GetCallingAssembly());
 
         /// <summary>The sense filter <see cref="SenseFilter"/> keeps for <paramref name="name"/>, found as the calling mod's
         /// data files find it: a name without a colon is the calling mod's own (<c>mod:name</c>) when it has one, else the

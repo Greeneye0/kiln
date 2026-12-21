@@ -420,15 +420,59 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
     public void A_late_Assign_of_an_unloaded_mod_answers_Revoked_also_once_its_plans_went_with_it()
     {
         // the unload resets the mod's blocks (ModBlocks.Reset -> RoutineRegistry.Forget), so the handle a late call holds
-        // is no longer defined: the call still answers Revoked, as routines.md says, and does not throw
+        // is no longer defined: a late call (no mod on the thread, the gone load's flow: its thread, a timer, an await) still
+        // answers Revoked, as routines.md says, and does not throw
         _mod.Retire();
         RoutineRegistry.Forget(ModId);
         var claims = Claims.Count;
-        var assign = Routines.Assign(_villager, _day);
-        Assert.True(assign.IsCompletedSuccessfully);
-        Assert.Equal(new RoutineResult(false, "Revoked", 7, 0), assign.Result);
+        var results = new System.Collections.Concurrent.ConcurrentQueue<RoutineResult>();
+        Kiln.TestKit.LateCalls.LateCall(_mod, () => results.Enqueue(Routines.Assign(_villager, _day).Result),
+            () => Claims.Count, Kiln.TestKit.LateCallShapes.NullUnderFlow);
+        Assert.Equal([new RoutineResult(false, "Revoked", 7, 0)], results);
         Assert.Equal(claims, Claims.Count);
         Assert.DoesNotContain(Calls, c => c.Function == "assign");
+    }
+
+    // The retired instance's own call (Kiln running the mod's code as it unloads, the instance on the thread): 0.2.0-dev.33.23
+    // checked the plan first (another mod's, one not defined now: ArgumentException) and then assigned it (its owner is
+    // revoked after its Retiring handlers); 1.0 makes the same checks, each throwing as there, and then assigns nothing:
+    // Revoked, logged once (DECISIONS "Late calls R6", rule (b)). On a worker too: Assign has no tick check of its own.
+    [Fact]
+    public void The_retired_instances_Assign_gets_33_23s_plan_checks_and_then_answers_Revoked_with_nothing_sent()
+    {
+        const string NotDefined = "the routine {0} is not defined now (was its mod reloaded? Define it again and use the new handle) (Parameter 'plan')";
+        var other = new BlockHandle<RoutineBlock>("other.mod", "day", Guid.NewGuid(), "other_day", _day.Block);
+        var answers = new List<string>();
+        void Answer(Func<Task<RoutineResult>> call)
+        {
+            try { answers.Add(call().Result.ToString()); }
+            catch (Exception e) { answers.Add($"{e.GetType().Name}: {e.Message}"); }
+        }
+        void OnWorker(Action body)
+        {
+            var t = new Thread(() => { HostAccess.Current = _mod; body(); });
+            t.Start();
+            t.Join();
+        }
+        _mod.Retire();                                                       // HostAccess.Current is still _mod: the instance
+        var claims = Claims.Count;
+        Answer(() => Routines.Assign(_villager, other));
+        Answer(() => Routines.Assign(_villager, _day));
+        OnWorker(() => Answer(() => Routines.Assign(_villager, _day)));
+        RoutineRegistry.Forget(ModId);                                       // the unload's ModBlocks.Reset
+        Answer(() => Routines.Assign(_villager, _day));
+        OnWorker(() => Answer(() => Routines.Assign(_villager, _day)));
+        Assert.Equal(
+        [
+            $"ArgumentException: the routine {other} is a plan of mod other.mod: a mod assigns the plans it defined itself (Parameter 'plan')",
+            new RoutineResult(false, "Revoked", 7, 0).ToString(),
+            new RoutineResult(false, "Revoked", 7, 0).ToString(),
+            "ArgumentException: " + string.Format(NotDefined, _day),
+            "ArgumentException: " + string.Format(NotDefined, _day),
+        ], answers);
+        Assert.Equal(claims, Claims.Count);
+        Assert.DoesNotContain(Calls, c => c.Function == "assign");
+        Assert.Single(_backend.Logged, l => l.Contains("Routines.Assign was called after the mod unloaded, so it did nothing", StringComparison.Ordinal));
     }
 
     [Fact]

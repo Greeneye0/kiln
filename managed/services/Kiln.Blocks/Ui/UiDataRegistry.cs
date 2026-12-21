@@ -157,16 +157,20 @@ internal static partial class UiDataRegistry
 
     /// <summary>Copies and checks a publication, then queues it for the next Pump. A replaced queued publication answers Superseded.
     /// <paramref name="caller"/>: the mod instance that calls (BlockUi.Bindings.Publish); one that already unloaded publishes
-    /// nothing (the source of its id may be the same mod's next load's).</summary>
+    /// nothing (the source of its id may be the same mod's next load's): Kiln running its code as it unloads (a Retiring
+    /// handler) still meets 0.2.0-dev.33.23's checks of the snapshot (null, its fit to the source's schema), then gets
+    /// Unloaded, logged once.</summary>
     public static Task<UiDataPublishResult> Publish(string mod, string id, UiDataSnapshot snapshot, ModContext? caller = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         Source? s;
-        lock (Gate)
-        {
-            if (caller is { Alive: false }) return Task.FromResult(new UiDataPublishResult(false, $"{UiStateReasons.Unloaded}: mod {mod} unloaded", 0));
-            Sources.TryGetValue((mod, id), out s);
-        }
+        lock (Gate) Sources.TryGetValue((mod, id), out s);
+        // the unloading instance's own call: 33.23 checked its snapshot against the schema (ArgumentException; a refusal was an
+        // answer) and queued it; 1.0 makes the check and publishes nothing (DECISIONS "Late calls R6", rule (b))
+        if (caller is { Alive: false } && s != null)
+            try { _ = Build(s.Schema, snapshot); } catch (UiDataRefusal) { }
+        if (caller is not null && ModContext.LateCall("BlockUi.Bindings.Publish", caller))
+            return Task.FromResult(new UiDataPublishResult(false, $"{UiStateReasons.Unloaded}: mod {mod} unloaded", 0));
         if (s == null) return Task.FromResult(new UiDataPublishResult(false, $"{UiStateReasons.UnknownKey}: mod {mod} has no data source \"{id}\"", 0));
         object value;
         try { value = Build(s.Schema, snapshot); }

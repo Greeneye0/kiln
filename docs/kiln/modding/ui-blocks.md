@@ -359,7 +359,8 @@ sources and demands:
   disposed or the mod unloads.
 - A `Define` or `Publish` of a mod that already unloaded (an await that resumes after the unload) is refused `Unloaded`
   and changes nothing, and its `Schema`, `Defined` and `Current` answer null and empty: the same mod loaded again defines
-  the id and keeps its own sources.
+  the id and keeps its own sources. The unloading instance's own `Publish` keeps the checks and throws it had before
+  1.0, then does nothing.
 - `BlockUi.Bindings.Publish(id, snapshot)` → `BlockUi.Bindings.Current(id)`: a `UiDataPublication` with the last
   **committed** snapshot, in the terms Publish took (a scalar; rows in their order with their fields; a tree's nodes each
   before its children) and the version it was committed at. A publication shows there once its task completed `Ok`, not

@@ -631,6 +631,66 @@ public sealed class UiRichBlockTests : IDisposable
         }
     }
 
+    // The retired instance's own Publish (Kiln running the mod's code as it unloads, the instance on the thread; review3 For R6
+    // C23): 0.2.0-dev.33.23 made Publish's checks (an overlay here; the snapshot: not null, fit to its source's schema) and
+    // then queued it. 1.0 makes the same checks, each throwing as there (Publish has no tick check: on a worker too), and
+    // then publishes nothing: Unloaded (DECISIONS "Late calls R6", rule (b)).
+    [Fact]
+    public void The_retired_instances_Publish_gets_33_23s_checks_and_throws_and_then_publishes_nothing()
+    {
+        var outer = ModContext.CurrentMod;
+        var old = HostAccess.CreateContext(new ModInfo(Mod, Mod, "1", ""), 0x56, "");
+        var gold = new UiDataSchema(UiDataShape.Scalar, ScalarType: UiScalarType.Int64);
+        UiDataSnapshot seven = new UiDataSnapshot.Scalar(new UiScalar.Int64(7));
+        static string Show(Task<UiDataPublishResult> t) => $"{t.IsCompletedSuccessfully} {t.Result.Ok} {t.Result.Reason}";
+        Func<string>[] calls =
+        [
+            () => Show(BlockUi.Bindings.Publish("gold", seven)),
+            () => Show(BlockUi.Bindings.Publish("gold", null!)),
+            () => Show(BlockUi.Bindings.Publish("gold", new UiDataSnapshot.Rows([]))),
+            () => Show(BlockUi.Bindings.Publish("silver", seven)),
+        ];
+        string Try(Func<string> call)
+        {
+            var previous = ModContext.CurrentMod;
+            ModContext.CurrentMod = old;
+            try { return call(); }
+            catch (Exception e) { return $"{e.GetType().Name}: {e.Message}"; }
+            finally { ModContext.CurrentMod = previous; }
+        }
+        try
+        {
+            ModContext.CurrentMod = old;
+            Assert.True(BlockUi.Bindings.Define("gold", gold).Ok);
+            ModContext.CurrentMod = outer;
+            old.Retire();  // its sources stay until Kiln.Blocks' own cleanup (UiDataRegistry.Forget) runs
+            var onTick = calls.Select(Try).ToList();
+            var onWorker = new List<string>();
+            var worker = new Thread(() => onWorker.AddRange(calls.Select(Try)));
+            worker.Start();
+            Assert.True(worker.Join(TimeSpan.FromSeconds(30)));
+            _game.Available = false;
+            var noOverlay = Try(calls[0]);
+            _game.Available = true;
+            var unloaded = $"True False {UiStateReasons.Unloaded}: mod {Mod} unloaded";
+            string[] expected =
+            [
+                unloaded, "ArgumentNullException: Value cannot be null. (Parameter 'snapshot')",
+                "ArgumentException: the source is a Scalar source; a Rows publication does not fit it", unloaded,
+            ];
+            Assert.Equal(expected, onTick);
+            Assert.Equal(expected, onWorker);
+            Assert.Equal("KilnUnavailableException: ui.blocks.bindings is not available: no overlay here: mods' data is shown only on a player's game", noOverlay);
+            UiDataRegistry.Commit();
+            Assert.Equal(0ul, UiDataRegistry.VersionOf(Mod, "gold"));  // nothing was queued
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+            UiDataRegistry.Forget(Mod);
+        }
+    }
+
     // From a thread or a timer the mod started (no mod on the thread, under its flow) a late call threw "called from a
     // mod's code", and Publish threw where there is no overlay.
     [Fact]

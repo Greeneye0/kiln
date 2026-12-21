@@ -160,4 +160,70 @@ public sealed unsafe class FactionsPairTests : IDisposable
         Kiln.TestKit.LateCalls.LateCall(old, () => Factions.Reset(), calls, refused: static _ => false);
         Assert.Empty(Calls);
     }
+
+    // The retired instance's own call (Kiln running the mod's code as it unloads, the instance on the thread; review3 For R6
+    // B5): 0.2.0-dev.33.23 made these members' checks (the arguments, kiln.npcai loaded, the tick assertion) and then set or
+    // gave back relations under the mod's id. 1.0 makes the same checks, each throwing as there, and then sets and gives back
+    // nothing, logged once per member: the unload gives back the mod's relations (DECISIONS "Late calls R6", rule (b)).
+    [Fact]
+    public void The_retired_instances_relations_get_33_23s_checks_and_throws_and_then_set_and_give_back_nothing()
+    {
+        Install();
+        var old = Mod();
+        var previous = Backend.Current;
+        var tick = new TickBackend(previous, Thread.CurrentThread);
+        Backend.Current = tick;
+        ModAttribution.ForgetLogged();
+        try
+        {
+            Action[] members =
+            [
+                () => Factions.RelatePair(new EntityId(10), new EntityId(20), Relation.Neutral, 30),
+                () => Factions.RelatePair(new EntityId(10), new EntityId(10), Relation.Neutral),
+                () => Factions.ResetPairs(new EntityId(10)),
+                () => Factions.Relate(Faction.Fogger, Faction.Vukah, Relation.Hostile),
+                () => Factions.Relate(Faction.None, Faction.Vukah, Relation.Hostile),
+                () => Factions.Reset(),
+            ];
+            old.Retire();
+            string Try(Action call)
+            {
+                var outer = ModContext.CurrentMod;
+                ModContext.CurrentMod = old;
+                try
+                {
+                    call();
+                    return "done";
+                }
+                catch (Exception e) { return $"{e.GetType().Name}: {e.Message}"; }
+                finally { ModContext.CurrentMod = outer; }
+            }
+            var onTick = members.Select(Try).ToList();
+            var onWorker = new List<string>();
+            var worker = new Thread(() => onWorker.AddRange(members.Select(Try)));
+            worker.Start();
+            Assert.True(worker.Join(TimeSpan.FromSeconds(30)));
+            var self = $"ArgumentException: Factions.RelatePair: {new EntityId(10)} toward itself";
+            const string None = "ArgumentException: Faction.None is not a faction";
+            const string OffTick = "InvalidOperationException: This must run on the tick thread; use Scheduler.Post.";
+            Assert.Equal(["done", self, "done", "done", None, "done"], onTick);
+            Assert.Equal([OffTick, self, OffTick, OffTick, None, OffTick], onWorker);
+            Assert.Empty(Calls);
+            foreach (var api in new[] { "RelatePair", "ResetPairs", "Relate", "Reset" })
+                Assert.Equal(1, tick.Count($"{old.Info.Id}: Factions.{api} was called after the mod unloaded, so it did nothing"));
+        }
+        finally { Backend.Current = previous; }
+    }
+
+    // A backend whose tick thread is the test's: Factions' tick assertion answers as on a server.
+    private sealed class TickBackend(IKilnBackend inner, Thread tick) : IKilnBackend
+    {
+        private readonly List<string> _lines = [];
+        public string Version => inner.Version;
+        public bool IsTickThread => Thread.CurrentThread == tick;
+        public bool HasFeature(string name) => inner.HasFeature(name);
+        public void Log(ulong owner, LogLevel level, string text) { lock (_lines) _lines.Add(text); }
+        public nint Service(string name, uint minVersion) => inner.Service(name, minVersion);
+        public int Count(string start) { lock (_lines) return _lines.Count(l => l.StartsWith(start, StringComparison.Ordinal)); }
+    }
 }
