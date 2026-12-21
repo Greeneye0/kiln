@@ -26,5 +26,9 @@
     }
   },
   "hudLines": { "fps": { "text": "{game.fps}", "anchor": "top", "refresh": 0 } },
-  "keyBindings": { "open": { "key": "F8", "does": { "openWindow": "main" } }, "bad": { "key": "F9" } }
+  "keyBindings": { "open": { "key": "F8", "does": { "openWindow": "main" } }, "bad": { "key": "F9" },
+    "glide": { "key": "F10", "contextLabel": { "en": "While gliding", "de": "Beim Gleiten" }, "does": { "toast": "x" } },
+    "map": { "key": "F11", "contextLabel": "World map", "does": { "toast": "x" } },
+    "number": { "key": "F12", "contextLabel": 42, "does": { "toast": "x" } },
+    "empty": { "key": "F7", "contextLabel": {}, "does": { "toast": "x" } } }
 }
