@@ -374,10 +374,15 @@ nothing the next load of the same mod id would see. The helpers are internal to 
   dispatcher, a handle) asks `ModContext.LateCall("Area.Member", mod)`. The existing "the mod is unloading" throws for a
   call during the unload stay as they are.
 - **The retired instance's own call** (Kiln running the mod's code as it unloads, after its `OnUnload`: a `Retiring`
-  handler, the instance on the thread) is not a late call. It keeps exactly its 33.23 answer, a documented "the mod
-  retired", "live mod code" or "is unloading" throw included. A member with such a throw reads its caller with
-  `ModContext.TryCallerOrRetired`, which lets that instance through (unlogged) and answers false for the late shapes
-  (Kiln.Ui's `UiModCalls.TryCaller` is the same rule). Registries, Affixes' definitions and Attachments use it.
+  handler, the rest of a cancelled Kiln task, the instance on the thread) is not a late call. It gets every check and throw
+  0.2.0-dev.33.23 made for it, in 33.23's order (a tick refusal on a worker, an argument, a taken name, a capability, a
+  documented "the mod retired", "live mod code" or "is unloading" throw), and only then does nothing, logged once. Read
+  the caller with `ModContext.TryCallerOrRetired`, which lets that instance through (unlogged) and answers false for the
+  late shapes (Kiln.Ui's `UiModCalls.TryCaller` is the same rule); make the checks; then
+  `if (ModContext.LateCall("Area.Member", mod)) return <nothing>;`. A refusal that only native code makes is not
+  reproduced. The exception, said in the member's comment: saving a player's data, and cleanup that Kiln's revoke does not
+  redo, acts as in 33.23. Kiln.Saves' data writes do it through `Store` (stored as JSON at once, never as the mod's object,
+  and nothing while a reload of the mod runs, `ModContext.Replaced`).
 - **Inert handles never throw.** The handle a late call answers (an affix pool of nothing defined, a refused
   `RegistryChange`) answers its refused or empty value from every member, for every caller on every thread, and logs
   once (`ModContext.LateCall` with the gone mod it keeps weakly). A real handle whose mod really unloaded keeps its
