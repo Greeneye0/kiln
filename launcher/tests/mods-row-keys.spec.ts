@@ -63,6 +63,13 @@ async function clickWhere(page: Page, row: Locator, pick: string) {
   // the pointer over the row first: its checkbox shows on hover
   await row.hover({ position: { x: 4, y: 4 } });
   await settle(page);
+  if (!["background", "text", "sub", "kind"].includes(pick)) {
+    // a control: the middle of its box (the checkbox sits in the gutter, outside the row's box)
+    const box = await row.locator(pick).first().boundingBox();
+    expect(box, `the row's ${pick}`).not.toBeNull();
+    await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    return;
+  }
   const at = await row.evaluate((li, how) => {
     const r = li.getBoundingClientRect();
     for (let y = r.top + 2; y < r.bottom - 1; y += 2) {
@@ -72,8 +79,7 @@ async function clickWhere(page: Page, row: Locator, pick: string) {
         const ok = how === "background" ? el === li
           : how === "text" ? el.matches(".k-mod-text")
           : how === "sub" ? !!el.closest(".k-d6-mod-sub, .k-mod-ver") && !el.closest("button, a")
-          : how === "kind" ? !!el.closest(".k-mod-kind")
-          : !!el.closest(how);
+          : !!el.closest(".k-mod-kind");
         if (ok) return { x, y };
       }
     }
@@ -135,7 +141,8 @@ test.describe("Mods list: Up/Down after a mouse click (HadToRegister, 33.23)", (
     expect(await page.evaluate(() => (document.activeElement as HTMLElement).matches('li.k-mod[data-pos="6"] button.k-mod-switch'))).toBe(true);
     await press(page, "ArrowUp");
     await expect.poll(async () => (await focus(page)).pos).toBe(5);
-    await clickWhere(page, rowAt(page, 8), "kind");
+    // (the kind badge is hidden beside the open panel: the version text is the click outside a control here)
+    await clickWhere(page, rowAt(page, 8), "sub");
     await press(page, "ArrowDown");
     await expect.poll(async () => (await focus(page)).pos).toBe(9);
   });
