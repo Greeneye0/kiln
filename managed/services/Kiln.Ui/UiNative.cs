@@ -1383,6 +1383,30 @@ internal static unsafe class UiNative
         public delegate* unmanaged[Cdecl]<ulong, uint, int, NativeStr, uint*, uint, ulong*, int> TabAdd;
         public delegate* unmanaged[Cdecl]<ulong, int> Remove;
         public delegate* unmanaged[Cdecl]<uint, byte*, nuint, nuint*, int> Describe;
+        // v2 (0.2.0-dev.33.23): set_add_to (a subcategory in a Kiln tab, by its handle) and tabs (a workshop's tabs as JSON)
+        public delegate* unmanaged[Cdecl]<ulong, ulong, NativeStr, uint*, uint, ulong*, int> SetAddTo;
+        public delegate* unmanaged[Cdecl]<uint, byte*, nuint, nuint*, int> Tabs;
+    }
+
+    // kiln.craftmenu v1's size: the table is looked up by it, so that an older kiln.content keeps AddTab / AddSubcategory (v2's slots:
+    // CraftHasV2)
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CraftMenuTableV1
+    {
+        public ServiceHeader Header;
+        public nint Subscribe, SetAdd, TabAdd, Remove, Describe;
+    }
+
+    /// <summary>The kiln.craftmenu table has v2's slots (set_add_to, tabs; 0.2.0-dev.33.23): an older kiln.content's ends before them.</summary>
+    public static bool CraftHasV2
+    {
+        get
+        {
+            var t = Craft;
+            if (t == null) return false;
+            var end = (nuint)((byte*)&t->Tabs - (byte*)t) + (nuint)sizeof(void*);
+            return t->Header.Size >= end && t->SetAddTo != null && t->Tabs != null;
+        }
     }
 
     private static CraftMenuTable* _craft;
@@ -1394,7 +1418,7 @@ internal static unsafe class UiNative
             if (!_craftTried)
             {
                 _craftTried = true;
-                _craft = Services.Get<CraftMenuTable>("kiln.craftmenu", 1);
+                _craft = (CraftMenuTable*)Services.Get<CraftMenuTableV1>("kiln.craftmenu", 1);
             }
             return _craft;
         }
@@ -1496,6 +1520,8 @@ internal static unsafe class UiNative
         ForgetTables();
         _blocks = null;
         _blocksTried = false;
+        _craft = null;
+        _craftTried = false;
         _input = null;
         LooksOverride = null;
         ImageExOverride = null;

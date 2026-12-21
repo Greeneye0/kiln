@@ -48,3 +48,52 @@ static Kiln.GameInputAmmo.get_Ammo() -> Kiln.PlayerAmmo!
 static Kiln.GameInputAmmo.get_Ammo(Kiln.GameInputPlayer! play) -> Kiln.PlayerAmmo!
 ~override Kiln.AmmoEntry.Equals(object obj) -> bool
 [KILNX033]static Kiln.UiGameLook.ArtPaths(string? prefix = null) -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.CraftingMenuAddition.DisplayName.get -> string!
+Kiln.CraftingMenuAddition.InTab.get -> Kiln.CraftingMenuAddition?
+Kiln.CraftingMenuAddition.Label.get -> Kiln.UiText!
+Kiln.CraftingMenuAddition.Recipes.get -> System.Collections.Generic.IReadOnlyList<uint>!
+Kiln.CraftingMenuSubcategory
+Kiln.CraftingMenuSubcategory.<Clone>$() -> Kiln.CraftingMenuSubcategory!
+Kiln.CraftingMenuSubcategory.CraftingMenuSubcategory(int Index, System.Guid Id, Kiln.GameLabel! Label, string? Mod) -> void
+Kiln.CraftingMenuSubcategory.Deconstruct(out int Index, out System.Guid Id, out Kiln.GameLabel! Label, out string? Mod) -> void
+Kiln.CraftingMenuSubcategory.DisplayName.get -> string!
+Kiln.CraftingMenuSubcategory.Equals(Kiln.CraftingMenuSubcategory? other) -> bool
+Kiln.CraftingMenuSubcategory.Id.get -> System.Guid
+Kiln.CraftingMenuSubcategory.Id.init -> void
+Kiln.CraftingMenuSubcategory.Index.get -> int
+Kiln.CraftingMenuSubcategory.Index.init -> void
+Kiln.CraftingMenuSubcategory.Label.get -> Kiln.GameLabel!
+Kiln.CraftingMenuSubcategory.Label.init -> void
+Kiln.CraftingMenuSubcategory.Mod.get -> string?
+Kiln.CraftingMenuSubcategory.Mod.init -> void
+Kiln.CraftingMenuTab
+Kiln.CraftingMenuTab.<Clone>$() -> Kiln.CraftingMenuTab!
+Kiln.CraftingMenuTab.CraftingMenuTab(uint Workshop, int Index, System.Guid Group, Kiln.GameLabel! Label, string? Mod, System.Collections.Generic.IReadOnlyList<Kiln.CraftingMenuSubcategory!>! Subcategories) -> void
+Kiln.CraftingMenuTab.Deconstruct(out uint Workshop, out int Index, out System.Guid Group, out Kiln.GameLabel! Label, out string? Mod, out System.Collections.Generic.IReadOnlyList<Kiln.CraftingMenuSubcategory!>! Subcategories) -> void
+Kiln.CraftingMenuTab.DisplayName.get -> string!
+Kiln.CraftingMenuTab.Equals(Kiln.CraftingMenuTab? other) -> bool
+Kiln.CraftingMenuTab.Group.get -> System.Guid
+Kiln.CraftingMenuTab.Group.init -> void
+Kiln.CraftingMenuTab.Index.get -> int
+Kiln.CraftingMenuTab.Index.init -> void
+Kiln.CraftingMenuTab.IsGame.get -> bool
+Kiln.CraftingMenuTab.Label.get -> Kiln.GameLabel!
+Kiln.CraftingMenuTab.Label.init -> void
+Kiln.CraftingMenuTab.Mod.get -> string?
+Kiln.CraftingMenuTab.Mod.init -> void
+Kiln.CraftingMenuTab.Subcategories.get -> System.Collections.Generic.IReadOnlyList<Kiln.CraftingMenuSubcategory!>!
+Kiln.CraftingMenuTab.Subcategories.init -> void
+Kiln.CraftingMenuTab.Workshop.get -> uint
+Kiln.CraftingMenuTab.Workshop.init -> void
+override Kiln.CraftingMenuSubcategory.Equals(object? obj) -> bool
+override Kiln.CraftingMenuSubcategory.GetHashCode() -> int
+override Kiln.CraftingMenuSubcategory.ToString() -> string!
+override Kiln.CraftingMenuTab.Equals(object? obj) -> bool
+override Kiln.CraftingMenuTab.GetHashCode() -> int
+override Kiln.CraftingMenuTab.ToString() -> string!
+static Kiln.CraftingMenuSubcategory.operator !=(Kiln.CraftingMenuSubcategory? left, Kiln.CraftingMenuSubcategory? right) -> bool
+static Kiln.CraftingMenuSubcategory.operator ==(Kiln.CraftingMenuSubcategory? left, Kiln.CraftingMenuSubcategory? right) -> bool
+static Kiln.CraftingMenuTab.operator !=(Kiln.CraftingMenuTab? left, Kiln.CraftingMenuTab? right) -> bool
+static Kiln.CraftingMenuTab.operator ==(Kiln.CraftingMenuTab? left, Kiln.CraftingMenuTab? right) -> bool
+static Kiln.Ui.Crafting.AddSubcategoryTo(Kiln.CraftingMenuAddition! tab, Kiln.UiText! label, System.Collections.Generic.IEnumerable<uint>! recipes) -> Kiln.CraftingMenuAddition?
+static Kiln.Ui.Crafting.Tabs(uint workshop, string? language = null) -> System.Collections.Generic.IReadOnlyList<Kiln.CraftingMenuTab!>!

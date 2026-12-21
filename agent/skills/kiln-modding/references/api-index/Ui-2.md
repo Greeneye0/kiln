@@ -1,5 +1,18 @@
 # Ui (Kiln.Ui): part 2 of 4
 
+## KeyBindings — Key bindings: register, remap, persist (`<configDir>/keybinds.json`: kiln/config or the profile's configDir).
+- `static All { get; } -> IReadOnlyList<KeyBinding>` — Every registered binding.
+- `static FilePath { get; } -> string?` — The path of keybinds.json (the profile's config folder when one is active, else kiln/config); null when it cannot be...
+- `static Find(string id) -> KeyBinding?` — The binding with this id, or null.
+- `static Rebind(string id, KeyChord key) -> bool` — Sets the key of `id` and saves keybinds.json, like `KeyBindings.Rebind` with a chord already parsed.
+- `static Rebind(string id, string key) -> bool` — Sets the key of `id` and saves keybinds.json.
+- `static RebindSlot(string id, string slot, string key) -> bool` `0.2.63` — Set one registered slot.
+- `static Register(string id, string defaultKey, Action? onPress, string? description = null, string? category = null) -> KeyBinding` — Registers `id` ("mymod.toggle") with `defaultKey` ("F8", "Ctrl+K").
+- `static RegisterClickModifier(string id, string defaultKey, string? description = null, string? category = null) -> KeyBinding` `0.2.63` — Register just the held part of a fixed left-click gesture.
+- `static RegisterSlots(string id, string defaultKey, IReadOnlyDictionary<string, string> additionalKeys, Action? onPress, string? description = null, string? category = null) -> KeyBinding` `0.2.63` — Register one action with extra defaults.
+- `static Reset(string id) -> void` — Puts `id` back on all its current defaults and saves keybinds.json.
+- `static ResetSlot(string id, string slot) -> bool` `0.2.63` — Inherit this slot's current and future defaults again.
+
 ## KeyChord — A key with modifiers, written like "F8", "Ctrl+K", "Shift+Alt+F2", "Insert", "Numpad5", "Backquote", "Key223", or a mouse input (since 0.2.0-dev.27): "Mouse4"...
 - `KeyChord()`
 - `KeyChord(uint VirtualKey, KeyMods Mods)`
@@ -530,18 +543,3 @@ enum: Info, Success, Warning, Error
 - `static Available { get; } -> bool` — Sessions can begin here (capability `ui.tool_input`).
 - `static Begin(ToolInputOptions options) -> ToolInputSession` — Begins a session with `options`: from now until it ends, what they name is the mod's and not the game's.
 - `static HotbarAvailable { get; } -> bool` — `ToolInputOptions.Hotbar` works here (capabilities `ui.tool_input` and `client.actionbar_hold`).
-
-## ToolInputEnd `0.2.44` — Why a tool input session ended (`ToolInputSession.Ended`).
-enum: None, Closed, GameMenu, Death, World, Unloaded
-
-## ToolInputOptions `0.2.44` — What `ToolInput.Begin` holds back from the game and hands to the mod.
-- `Chords { get; init; } -> IReadOnlyCollection<KeyChord>` — Presses taken only with exactly these modifiers (Ctrl+Z, Shift+R); the same key with other modifiers goes on to the...
-- `DisplayName { get; init; } -> string?` — A name for kiln.log and the refusals of other sessions; null or empty: the mod's id.
-- `HoldActions { get; init; } -> IReadOnlyCollection<GameAction>` — The game's own actions held released at every input sample, whatever the player bound them to (capability...
-- `Hotbar { get; init; } -> bool` — The game's action bar (hotbar) keeps its slot, whatever the player bound to change it: the wheel, the slot keys, a...
-- `Keys { get; init; } -> IReadOnlyCollection<uint>` — Keyboard keys taken with any modifiers, as `KeyPress.Code` gives them (the Keys page's codes: letters and digits are...
-- `OnEnd { get; init; } -> Action<ToolInputEnd>?` — Once, when the session ends, with the reason, on the thread that ended it (as the mod; not for...
-- `OnKey { get; init; } -> Action<KeyPress>?` — A taken key or button: its press, repeats and release (`KeyPress.Owned` for the repeats and the release...
-- `OnWheel { get; init; } -> Action<ToolInputWheel>?` — A taken notch of the wheel.
-- `Pointer { get; init; } -> bool` — The left and right mouse buttons over the game's view go to `ToolInputOptions.OnKey` (press, release, with...
-- `Wheel { get; init; } -> bool` — The wheel's notches go to `ToolInputOptions.OnWheel` (with the modifiers held), not to the game.

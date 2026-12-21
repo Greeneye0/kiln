@@ -1667,25 +1667,41 @@ typedef struct KilnUiTickApi {
 } KilnUiTickApi;
 
 /* ====================================================================================================================
- * kiln.craftmenu v1: the crafting menu's categories (tabs) and subcategories, implemented by kiln.content's hook on
+ * kiln.craftmenu v2: the crafting menu's categories (tabs) and subcategories, implemented by kiln.content's hook on
  * the menu's category lookup (native/services/content/newcontent.cpp, docs/re/game-ui.md "Crafting menus").
  *  - The menu shows, per workshop id, the tabs (keen::FbUiCraftingRecipeGroup: icon, label, subcategories) of its UI
  *    configuration, and in each subcategory (keen::FbUiCraftingRecipeSet: label, recipe ids) the recipes the player
  *    has unlocked. A recipe in no subcategory is never shown.
- *  - set_add: a new subcategory with its own label at the end of tab `tab` (index into that workshop's tabs; -1 =
- *    the last) holding `recipes`. Recipes listed in a Kiln subcategory are not also placed automatically.
- *  - tab_add: a new tab (icon copied from tab `icon_from`, -1 = the last) holding one subcategory with `recipes`.
+ *  - set_add: a new subcategory with its own label at the end of tab `tab` holding `recipes`. `tab` is an index into
+ *    the workshop's menu as it shows: the game's tabs, then Kiln's placed tabs in the order they were added (an index
+ *    into Kiln's tabs moves when an earlier one is added or removed; set_add_to does not). -1 = the last tab at the call:
+ *    the workshop's last Kiln tab when it has one (the subcategory then stays in that tab, and is removed with it), else
+ *    the game's last tab. Since 0.2.0-dev.33.23 an index past the tabs, and any other negative one, is refused
+ *    (KILN_ERR_NOT_FOUND); before, it (and -1 after a Kiln tab) went into the game's last tab. Recipes listed in a Kiln
+ *    subcategory are not also placed automatically.
+ *  - tab_add: a new tab (icon copied from the game's tab `icon_from`, -1 = the game's last) holding one unnamed
+ *    subcategory with `recipes` (the game heads an unnamed list "Unassorted", as the first list of its own tabs). Since
+ *    0.2.0-dev.33.23 a Kiln tab gets one list per subcategory added to it, and a tab with no recipes of its own and at
+ *    least one subcategory shows only its subcategories (so every list has a heading).
+ *  - set_add_to (v2): set_add into the Kiln tab `tab` (a handle tab_add gave), wherever it sits; removing that tab
+ *    removes it too. KILN_ERR_NOT_FOUND: `tab` is not a tab of tab_add (or was removed).
+ *  - remove(tab) takes the subcategories in that tab (set_add_to, and -1 after it) along; when one is another owner's,
+ *    kiln.log says so once under that owner's name.
  *  - Labels: `label_texts` = "text" or a JSON object {"en": "...", "de": "...", "*": "..."}; answered in the game's
  *    language by kiln.content's loca hook.
  *  - Limits: the game sizes its menu by the largest tab / subcategory counts in its data (keen::
- *    FbUiCraftingRecipeCollection.maxRecipeGroupCount / maxRecipeSetCount): additions beyond those are refused
- *    (KILN_ERR_UNAVAILABLE, logged).
+ *    FbUiCraftingRecipeCollection.maxRecipeGroupCount / maxRecipeSetCount): additions beyond those are refused.
+ *  - Refusals: when the menu's configuration is up (the client's UI has started), set_add / set_add_to / tab_add check
+ *    the menu they would make: KILN_ERR_NOT_FOUND for a tab that is not there (an index past the tabs), and
+ *    KILN_ERR_UNAVAILABLE for a menu or tab with no room; nothing is added. An addition that is accepted and later
+ *    not shown (made before the UI was up, or other additions changed) is said once in kiln.log under its owner's
+ *    name, naming it and its tab, when the menu rebuilds. Nothing lands in another tab.
  *  - Changes apply when the menu next rebuilds its lists (reopen it). Remove with remove(handle).
  *  - subscribe: fn(info) on the UI thread each time the menu looks up a workshop's tabs (when a crafting menu opens
  *    or rebuilds its lists).
  * ================================================================================================================== */
 #define KILN_CRAFTMENU_SERVICE "kiln.craftmenu"
-#define KILN_CRAFTMENU_VERSION 1u
+#define KILN_CRAFTMENU_VERSION 2u
 
 typedef struct KilnCraftMenuInfo {
     uint32_t size;
@@ -1709,6 +1725,18 @@ typedef struct KilnCraftMenuApi {
     KilnResult(KILN_CALL* remove)(KilnHandle handle);
     /* JSON: per workshop the tabs and subcategories (labels as tag ids, recipe counts) and Kiln's additions */
     KilnResult(KILN_CALL* describe)(uint32_t workshop, char* json, size_t capacity, size_t* out_len);
+    /* v2 (since 0.2.0-dev.33.23; Kiln.Ui Ui.Crafting.AddSubcategoryTo): set_add into the Kiln tab `tab` (a tab_add handle),
+     * wherever it sits; removed with that tab. KILN_ERR_NOT_FOUND: not a tab_add handle, or that tab was removed. */
+    KilnResult(KILN_CALL* set_add_to)(KilnOwner owner, KilnHandle tab, KilnStr label_texts, const uint32_t* recipes,
+                                      uint32_t count, KilnHandle* out);
+    /* v2 (since 0.2.0-dev.33.23; Kiln.Ui Ui.Crafting.Tabs): JSON of the tabs of `workshop` (0 = the player's own crafting) as
+     * its menu shows them once it rebuilds: {"tabs": [{"index", "group" (the 16 GUID bytes in memory order, hex),
+     * "labelTag" (0: none), "kiln" (the tab_add handle; 0: the game's), "label" (Kiln's: label_texts), "sets": [{"id",
+     * "labelTag", "kiln", "label"}]}], "refused": [{"kiln", "why"}], "maxTabs", "maxSets"}. `index` is what set_add takes.
+     * Any thread; reads the configuration only. KILN_ERR_NOT_FOUND: the menu has no such workshop; KILN_ERR_UNAVAILABLE:
+     * the UI has not started, or this build's menu layout is not the one Kiln knows; KILN_ERR_BUFFER_TOO_SMALL sets
+     * *out_len to the length needed. */
+    KilnResult(KILN_CALL* tabs)(uint32_t workshop, char* json, size_t capacity, size_t* out_len);
 } KilnCraftMenuApi;
 
 #ifdef __cplusplus

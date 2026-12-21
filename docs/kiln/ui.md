@@ -487,6 +487,16 @@ windows, and ImGui's own drag and resize headless in kiln.ui's host tests), not 
 // A tab and a subcategory in the game's own crafting menu (drawn by the game; workshop 0 = the player's own)
 Ui.Crafting.AddTab(workshop: 0, UiText.Of(("en", "Frost"), ("de", "Frost")), new[] { frostEdgeRecipe }, iconFromTab: 0);
 Ui.Crafting.AddSubcategory(workshop: 0x56d94f8, tab: -1, "Kiln picks", new[] { recipeA, recipeB });
+// A tab of headings (since 0.2.0-dev.33.23): no recipes of its own, one subcategory per heading ("Spells — Evocation")
+var spells = Ui.Crafting.AddTab(alchemist, UiText.Of(("en", "Spells"), ("de", "Zauber")), [], iconFromTab: 1);
+if (spells is not null)
+{
+    Ui.Crafting.AddSubcategoryTo(spells, "Evocation", evocationRecipes);
+    Ui.Crafting.AddSubcategoryTo(spells, "Conjuration", conjurationRecipes);
+}
+// The menu's tabs as it shows them: the game's, then mods' (Index, Group, DisplayName, Mod, Subcategories)
+var weapons = CraftingGroupRef.Parse(CraftingGroups.Hand.Weapons).Group;
+int weaponsTab = Ui.Crafting.Tabs(workshop: 0).FirstOrDefault(t => t.Group == weapons)?.Index ?? -1;
 // An info panel next to every open crafting menu (or only some: When = c => c.Workshop == …)
 Ui.Crafting.AddPanel("Recipe info", (ui, c) =>
 {
@@ -499,9 +509,31 @@ var now = Ui.Crafting.Current;   // CraftingScreen?: AtStation, Workshop (keen::
   draws them like its own and lists the recipes the player has unlocked. They show when the menu next rebuilds its
   lists (open it again). Recipes in a Kiln subcategory are not also placed automatically (kiln.content's new
   recipes go to a matching subcategory otherwise).
+- **Which tab** (since 0.2.0-dev.33.23). `AddSubcategory`'s `tab` is the tab's index in the menu as it shows: the game's
+  tabs, then the tabs mods added, in the order they were added. `-1` is the last tab when you call: the workshop's last
+  mod tab when it has one (the subcategory then stays in that tab and goes with it), else the game's last tab. Any other
+  negative index is refused. `AddSubcategoryTo(tab, label, recipes)` puts a subcategory into a tab a mod added with
+  `AddTab`, by what `AddTab` returned, wherever that tab sits; disposing the tab takes it along. Use it for your own tab:
+  an index into mods' tabs moves when another mod's tab comes or goes. When a subcategory of yours goes with another
+  mod's tab, kiln.log says so under your mod's name. Before 33.23 an index past the game's tabs (and `-1` after a mod's
+  tab) went into the game's last tab without a word, and a mod's tab had exactly one list.
+- **Headings in a mod's tab.** The game heads every list "Tab — Subcategory". A tab's own list (the `recipes` given to
+  `AddTab`) has no label, so the game heads it "Unassorted", as the first list of its own tabs. A mod's tab gets one list
+  per subcategory added to it; with no recipes of its own and at least one subcategory it shows only its subcategories, so
+  every list has a heading (`AddTab(..., [], ...)` then `AddSubcategoryTo` per heading).
+- **Reading the menu back:** `Ui.Crafting.Tabs(workshop, language = null)` gives the tabs as the menu shows them once it
+  rebuilds: `CraftingMenuTab` (`Workshop`, `Index` = what `AddSubcategory` takes, `Group` = the tab's GUID, the one
+  `CraftingGroups` constants name, `Label` / `DisplayName` in the game's language or the one asked, `Mod` = the id of the
+  mod that added it, null for the game's, `IsGame`, `Subcategories`) and per list a `CraftingMenuSubcategory` (`Index`,
+  `Id`, `Label` / `DisplayName`, `Mod`). Additions the menu cannot show are not in it. Empty before the game's UI has
+  started, for a workshop the menu does not have, and where the menu extension is off. Any thread; never waits, never
+  throws. What you gave reads back from the `CraftingMenuAddition`: `Label` (and `DisplayName`, in the game's language),
+  `Recipes`, `InTab` (the tab of `AddSubcategoryTo`), `Workshop`, `IsTab`.
 - Limits: the game sizes its menu by the largest tab and subcategory counts in its data (15 tabs, 28 subcategories
-  per tab on 26404966); an addition beyond them is refused (null, logged). `Ui.Crafting.Describe()` lists Kiln's
-  additions as JSON.
+  per tab on 26404966). An addition beyond them, a tab index that is not there, a subcategory or a disposed tab given to
+  `AddSubcategoryTo` are refused: null, and one warning in kiln.log naming your mod and the tab. Nothing lands in another
+  tab. An addition taken before the game's UI is up and not possible when the menu rebuilds is said once in kiln.log then,
+  under your mod's name, and is not shown. `Ui.Crafting.Describe()` lists Kiln's additions as JSON.
 - Panels are Kiln overlay windows in the game's look, first placed along the screen's right edge (or `Left` / `Bottom`), stacked; the player can drag them (the spot is kept);
   their buttons take the mouse while it is over the panel, the keyboard stays the game's. They draw on the render
   thread every frame while a crafting menu is open.

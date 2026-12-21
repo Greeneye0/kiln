@@ -15,7 +15,7 @@ pub type KilnUiPointerFn = Option<unsafe extern "C" fn(*const KilnUiPointerPress
 pub type KilnUiFrameTickFn = Option<unsafe extern "C" fn(u64, *mut core::ffi::c_void)>;
 pub type KilnCraftMenuFn = Option<unsafe extern "C" fn(*const KilnCraftMenuInfo, *mut core::ffi::c_void)>;
 pub const KILN_CRAFTMENU_SERVICE: &[u8] = b"kiln.craftmenu\0";
-pub const KILN_CRAFTMENU_VERSION: u32 = 1;
+pub const KILN_CRAFTMENU_VERSION: u32 = 2;
 pub const KILN_UI_AMD_UPSCALER_AUTO: i32 = 0;
 pub const KILN_UI_AMD_UPSCALER_FSR3: i32 = 1;
 pub const KILN_UI_AMD_UPSCALER_FSR4: i32 = 2;
@@ -1007,4 +1007,6 @@ pub struct KilnCraftMenuApi {
     pub tab_add: Option<unsafe extern "C" fn(KilnOwner, u32, i32, KilnStr, *const u32, u32, *mut KilnHandle) -> KilnResult>,
     pub remove: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
     pub describe: Option<unsafe extern "C" fn(u32, *mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
+    pub set_add_to: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, KilnStr, *const u32, u32, *mut KilnHandle) -> KilnResult>,
+    pub tabs: Option<unsafe extern "C" fn(u32, *mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
 }

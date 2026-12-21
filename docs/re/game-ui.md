@@ -280,7 +280,10 @@ of 5d9ef2f1. Helper: `kx.py` (copied from the NoClip research) over the exe as a
   second detour): Kiln tabs and subcategories are copies of a workshop's tab array in near memory with Kiln's entries
   appended; the tree header is pointed at the copy; labels are new LocaTagReference GUIDs whose tag ids content's loca
   hooks answer. Info panels next to the menu are Kiln overlay windows (they know station, workshop and selected
-  recipe). **[dis] [rt]**
+  recipe). **[dis] [rt]** v2 (0.2.0-dev.33.23): a Kiln tab's `sets` array holds one `FbUiCraftingRecipeSet` per
+  subcategory added to it (its own unnamed list first, left out when it has no recipes and at least one subcategory);
+  subcategory indices count the game's tabs then Kiln's in add order, and an index the menu lacks is refused, no longer
+  clamped to the game's last tab; `tabs` reads the result back. **[data]** (offline: menugroup_test.cpp `craft_tabs`)
 
 ## 5a. Names and icons for mod UIs (client 26430625 / server 26430253; 0.2.0-dev.29.15) **[refl] [data]**
 What Kiln reads to name and draw items, workshops and recipes in mod windows (Kiln.Items' `GameNames`, Kiln.Ui's
