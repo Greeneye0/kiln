@@ -653,6 +653,24 @@ public sealed record UiWindowOptions
     /// <summary>Whether the window has a title bar. Default true.</summary>
     public bool TitleBar { get; init; } = true;
 
+    /// <summary>Whether the player can move the window. Default true. False: they can't drag it (ImGui's NoMove), and each time
+    /// it appears it goes where your mod put it last with <see cref="UiWindow.MoveTo"/>, else to <see cref="Position"/>, else
+    /// to the screen's centre. A place the player dragged it to before (remembered, or saved by ImGui) is not used.
+    /// <see cref="UiWindow.MoveTo"/> and docking still move it, and so does a drag or resize of another window of its dock
+    /// group. With <see cref="RememberPlacement"/> the remembered place stays in the file, to apply again if you make the
+    /// window movable.</summary>
+    /// <remarks>Since 0.2.0-dev.33.25 (mod API 0.2.72).</remarks>
+    public bool Movable { get; init; } = true;
+
+    /// <summary>Whether the player can resize the window. Default true. False: they can't and the corner grip is gone (ImGui's
+    /// NoResize), and each time it appears it has the size your mod gave it last with <see cref="UiWindow.Resize"/>, else
+    /// <see cref="Width"/> and <see cref="Height"/> (0 = fit the contents). A size the player gave it before (remembered, or
+    /// saved by ImGui) is not used. <see cref="UiWindow.Resize"/> still resizes it. With <see cref="RememberPlacement"/> the
+    /// remembered size stays in the file, to apply again if you make the window resizable. An <see cref="AutoResize"/> window
+    /// follows its contents either way.</summary>
+    /// <remarks>Since 0.2.0-dev.33.25 (mod API 0.2.72).</remarks>
+    public bool Resizable { get; init; } = true;
+
     /// <summary>Background opacity (0..1), null = the theme's.</summary>
     public float? BackgroundAlpha { get; init; }
 
@@ -670,7 +688,8 @@ public sealed record UiWindowOptions
     /// <see cref="Height"/>, which apply each time it appears while nothing is remembered (the first time, and again after
     /// the player clears your mod's placement with Clear UI placement in its Kiln settings; an <see cref="AutoResize"/>
     /// window's size only the first time); <see cref="UiWindow.MoveTo"/> and <see cref="UiWindow.Resize"/> win over it.
-    /// Default false.</summary>
+    /// A half the player can't change (<see cref="Movable"/> or <see cref="Resizable"/> off) is your mod's, never the
+    /// remembered one. Default false.</summary>
     /// <remarks>Since 0.2.0-dev.31.11, mod API 0.2.20.</remarks>
     public bool RememberPlacement { get; init; }
 
@@ -880,7 +899,8 @@ public sealed partial class UiWindow : IDisposable
 
     /// <summary>What Kiln remembers for this window (<see cref="UiWindowOptions.RememberPlacement"/>), read from Kiln's store
     /// now, before the window's first frame too (a window made with <see cref="UiWindowOptions.StartOpen"/> false, or not shown
-    /// yet). Needs no viewport. Null when the window does not remember its placement, nothing is remembered yet, or the window
+    /// yet). A half the player can't change (<see cref="UiWindowOptions.Movable"/> or <see cref="UiWindowOptions.Resizable"/>
+    /// off) reads as the file has it, which the window does not use. Needs no viewport. Null when the window does not remember its placement, nothing is remembered yet, or the window
     /// was removed. A placement an older Kiln remembered reads as its centre (pivot 0.5, 0.5). Any thread.</summary>
     /// <remarks>Since 0.2.0-dev.33.3. Client only.</remarks>
     [ClientOnly, AnyThread]
@@ -974,8 +994,9 @@ public sealed partial class UiWindow : IDisposable
     /// its centre; 0, 0 = its top left corner) goes to (<paramref name="x"/>, <paramref name="y"/>), fractions of the
     /// viewport (0..1), the whole window kept inside it when its size is known. Applied once, on the next frame the window
     /// is drawn (a hidden window: the first frame after it shows; a later call replaces one not yet applied); it wins over
-    /// the remembered placement and <see cref="UiWindowOptions.Position"/>, and the player can drag it again after. Does
-    /// nothing on a removed window. Any thread.</summary>
+    /// the remembered placement and <see cref="UiWindowOptions.Position"/>, and the player can drag it again after. On a
+    /// window with <see cref="UiWindowOptions.Movable"/> off it also works, and the window comes back here each time it
+    /// appears, until your next call. Does nothing on a removed window. Any thread.</summary>
     /// <exception cref="ArgumentOutOfRangeException">A position that is not a finite number, or a pivot outside 0..1.</exception>
     /// <remarks>Since 0.2.0-dev.31.11, mod API 0.2.20.</remarks>
     [AnyThread]
@@ -988,7 +1009,9 @@ public sealed partial class UiWindow : IDisposable
     /// <summary>Resizes the window to <paramref name="width"/> x <paramref name="height"/> pixels at UI scale 1, at most the
     /// viewport; ImGui's minimum window size still applies, and an <see cref="UiWindowOptions.AutoResize"/> window keeps
     /// following its contents. Applied once, like <see cref="MoveTo"/>; a resize alone keeps the window's top left corner,
-    /// moved back in when the new size would cross the viewport's edge. Does nothing on a removed window. Any thread.</summary>
+    /// moved back in when the new size would cross the viewport's edge. On a window with <see cref="UiWindowOptions.Resizable"/>
+    /// off it also works, and the window has this size each time it appears, until your next call. Does nothing on a removed
+    /// window. Any thread.</summary>
     /// <exception cref="ArgumentOutOfRangeException">A size that is not a finite number above 0.</exception>
     /// <remarks>Since 0.2.0-dev.31.11, mod API 0.2.20.</remarks>
     [AnyThread]

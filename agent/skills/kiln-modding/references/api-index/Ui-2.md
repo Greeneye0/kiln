@@ -543,3 +543,6 @@ enum: Info, Success, Warning, Error
 - `static Available { get; } -> bool` — Sessions can begin here (capability `ui.tool_input`).
 - `static Begin(ToolInputOptions options) -> ToolInputSession` — Begins a session with `options`: from now until it ends, what they name is the mod's and not the game's.
 - `static HotbarAvailable { get; } -> bool` — `ToolInputOptions.Hotbar` works here (capabilities `ui.tool_input` and `client.actionbar_hold`).
+
+## ToolInputEnd `0.2.44` — Why a tool input session ended (`ToolInputSession.Ended`).
+enum: None, Closed, GameMenu, Death, World, Unloaded

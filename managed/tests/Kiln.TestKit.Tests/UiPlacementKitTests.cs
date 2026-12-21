@@ -13,6 +13,29 @@ public sealed class UiPlacementKitTests
     private sealed class PlacementMod : Mod;
 
     [Fact]
+    public void A_locked_window_takes_the_mod_s_size_and_keeps_the_remembered_one()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<PlacementMod>(new ModManifest("shaper-kit"));
+        kiln.Step();
+        var o = new UiWindowOptions { Width = 400, Height = 300, RememberPlacement = true, PlacementId = "panel" };
+        var w = kiln.As(mod, () => Ui.Window("Panel", _ => { }, o));
+        kiln.UiPlacement.Frame(w);
+        kiln.UiPlacement.PlayerPlaces(w, 0.3f, 0.4f, 700, 600);
+        kiln.UiPlacement.Frame(w);
+        w.Dispose();
+
+        // the next version of the mod locks the size: it has the mod's, and the player's stays in the file
+        kiln.UiPlacement.Restart();
+        var locked = kiln.As(mod, () => Ui.Window("Panel", _ => { }, o with { Resizable = false }));
+        var p = kiln.UiPlacement.Frame(locked)!.Value;
+        Assert.Equal((0.3f, 0.4f, 400f, 300f), (p.X, p.Y, p.Width, p.Height));
+        var kept = kiln.UiPlacement.Remembered(locked)!.Value;
+        Assert.Equal((700f, 600f), (kept.Width, kept.Height));
+        locked.Dispose();
+    }
+
+    [Fact]
     public void A_mod_opens_its_screen_beside_another_mod_s()
     {
         using var kiln = new KilnHarness();

@@ -12,7 +12,9 @@
 //
 // Precedence per frame: an explicit MoveTo / Resize (Always, that frame only), then the remembered placement, then the
 // options (screens and remembering windows whenever they appear, other windows on first use; an AutoResize window's size
-// on first use). Settings' "Clear UI placement" (UiPlacements.RemoveMod + UiEngine.ClearPlacementOfMod) sends a mod's
+// on first use). A window the player can't move or resize (UiWindowOptions.Movable / Resizable off, 0.2.0-dev.33.25) takes
+// that half from the mod each time it appears (its last MoveTo / Resize, else its options), never from ImGui or the file, and
+// the file keeps that half as it was. Settings' "Clear UI placement" (UiPlacements.RemoveMod + UiEngine.ClearPlacementOfMod) sends a mod's
 // remembering screens and windows, open or closed, back to their options (a window without a Position: the viewport's
 // centre) on the next frame each draws, and holds the save until the player moves or resizes one. Pivot placement and
 // that hold also read kiln.ui's optional window_state to skip hidden measurement frames and yield to a player drag or
@@ -136,6 +138,9 @@ internal sealed class UiPlacer
     private readonly object _lock = new();
     private (float X, float Y, float Px, float Py)? _move;
     private (float W, float H)? _size;
+    // the mod's last MoveTo / Resize, applied or not: a window the player can't move / resize takes them again when it appears
+    private (float X, float Y, float Px, float Py)? _modMove;
+    private (float W, float H)? _modSize;
     private UiPlacement? _placement;
     private bool _appearing = true;
     // "Clear UI placement" cleared this window's or screen's remembered placement (ClearRemembered, open or closed):
@@ -213,13 +218,13 @@ internal sealed class UiPlacer
     public void Move(float x, float y, float pivotX, float pivotY)
     {
         CheckMove(x, y, pivotX, pivotY);
-        lock (_lock) _move = (x, y, pivotX, pivotY);
+        lock (_lock) _move = _modMove = (x, y, pivotX, pivotY);
     }
 
     public void Resize(float width, float height)
     {
         CheckSize(width, height);
-        lock (_lock) _size = (width, height);
+        lock (_lock) _size = _modSize = (width, height);
     }
 
     public static void CheckMove(float x, float y, float pivotX, float pivotY)
@@ -321,14 +326,22 @@ internal sealed class UiPlacer
 
     // Beginning at 0 x 0 would spend FirstUseEver / Appearing and any queued calls without placing the pivot.
     internal bool WaitForViewport(in UiViewport vp, UiWindowOptions o) =>
-        !vp.Valid && (Id != null && RememberPivot != null || o.Position != null && o.FirstUsePivot != null);
+        !vp.Valid && (Id != null && RememberPivot != null || o.Position != null && o.FirstUsePivot != null || !o.Movable);
 
     /// <summary>A window's frame: its options (a window that does not remember: FirstUseEver, as before; a remembering one:
     /// whenever it appears, so a cleared one is not pinned by imgui.ini; an AutoResize window's size: FirstUseEver), the
-    /// remembered placement whenever it appears, the waiting calls over all of them.</summary>
+    /// remembered placement whenever it appears, the waiting calls over all of them. A half the player can't change
+    /// (<see cref="UiWindowOptions.Movable"/>, <see cref="UiWindowOptions.Resizable"/>) is the mod's whenever it appears.</summary>
     public UiPlan PlanWindow(in UiViewport vp, UiWindowOptions o, bool playerPlacing = false)
     {
         var (move, size, appearing, resetting) = Take();
+        // what the player can't change comes from the mod each time the window appears (Appearing, so ImGui's saved place in
+        // imgui.ini loses too): its last MoveTo / Resize, else its options; a remembered one is the player's from before the
+        // lock and is left out. An AutoResize window's size is its content's either way.
+        bool lockedPlace = !o.Movable, lockedSize = !o.Resizable && !o.AutoResize;
+        (float X, float Y, float Px, float Py)? modMove;
+        (float W, float H)? modSize;
+        lock (_lock) (modMove, modSize) = (_modMove, _modSize);
         var s = vp.Scale;
         var plan = default(UiPlan);
         // a pending clamp waits for a frame that knows the size (a new appearance decides again)
@@ -338,13 +351,15 @@ internal sealed class UiPlacer
         // "Clear UI placement" forces the options' size back on its next frame (Always). An AutoResize window's size is its
         // content's: its options' size stays a first-use hint (FirstUseEver), never forced back on an appearance or a clear
         // (that would flash it at the options' size for a frame, and move a centre-pivot window by half the difference)
-        if (o.Width > 0 || o.Height > 0) plan = plan.WithSize(o.Width * s, o.Height * s,
-            resetting && !o.AutoResize ? UiPlan.Always : (Id is null || o.AutoResize) ? UiPlan.FirstUseEver : UiPlan.Appearing);
+        // a locked size without Width or Height: (0, 0), ImGui fits it to the contents (over a size in imgui.ini)
+        if (o.Width > 0 || o.Height > 0 || lockedSize) plan = plan.WithSize(o.Width * s, o.Height * s,
+            lockedSize ? UiPlan.Appearing : resetting && !o.AutoResize ? UiPlan.Always : (Id is null || o.AutoResize) ? UiPlan.FirstUseEver : UiPlan.Appearing);
         (float W, float H)? known = _last is { } l ? (l.W, l.H) : plan.HasSize && o.Width > 0 && o.Height > 0 ? (plan.W, plan.H) : null;
         var remembered = Remembered;
-        if (remembered is { } saved && !o.AutoResize)
+        var ownSize = lockedSize ? modSize : remembered is { } saved && !o.AutoResize ? (saved.Width, saved.Height) : null;
+        if (ownSize is { } own)
         {
-            known = ClampSize(vp, saved.Width * s, saved.Height * s);
+            known = ClampSize(vp, own.W * s, own.H * s);
             plan = plan.WithSize(known.Value.W, known.Value.H, UiPlan.Appearing);
         }
         if (size is { } z)
@@ -355,13 +370,24 @@ internal sealed class UiPlacer
 
         // A previous content size can be wrong in either direction. Place the requested point first and
         // use the actual outer rect for the one-time correction, even on a reopen or after a scale change.
-        var firstPivot = remembered is null && o.Position != null && o.FirstUsePivot != null;
-        var pivotPlacement = remembered != null && RememberPivot != null || firstPivot;
+        var at = lockedPlace ? null : remembered;
+        var firstPivot = at is null && o.Position != null && o.FirstUsePivot != null;
+        // a locked place is moved inside the viewport once its size is known too: the player can't drag it back
+        var pivotPlacement = lockedPlace || at != null && RememberPivot != null || firstPivot;
         if (pivotPlacement && o.AutoResize && size is null) known = null;
-        if (appearing && pivotPlacement && (remembered != null || Id != null || _last is null))
+        if (appearing && pivotPlacement && (lockedPlace || at != null || Id != null || _last is null))
             _clamp = ClampPhase.Measuring;
 
-        if (remembered is { } r)
+        if (lockedPlace)
+        {
+            var (ax, ay, px, py) = modMove ?? (o.Position is { } lp
+                ? (lp.X, lp.Y, o.FirstUsePivot?.X ?? 0.5f, o.FirstUsePivot?.Y ?? 0.5f)
+                : (0.5f, 0.5f, 0.5f, 0.5f));
+            var (x, y) = ClampAnchor(vp, ax * vp.Width, ay * vp.Height, px, py, known);
+            // Always after "Clear UI placement": a resize from the left or top edge (a Resizable window) may have moved it
+            plan = plan.WithPos(x, y, resetting ? UiPlan.Always : UiPlan.Appearing, px, py);
+        }
+        else if (at is { } r)
         {
             var (ax, ay, px, py) = AnchorOf(r, RememberPivot, vp);
             var x = ax * vp.Width;
@@ -453,8 +479,11 @@ internal sealed class UiPlacer
     /// the rect in ui-placement.json when it moved by half a pixel or more. <paramref name="keepPosition"/>: the place came
     /// from a dock (window docking), not the player or the mod: only the size is remembered, the remembered position stays
     /// (nothing is written while nothing is remembered yet). <paramref name="autoResize"/>: the window sizes itself to its
-    /// content (<see cref="UiWindowOptions.AutoResize"/>), so only a move ends the hold after "Clear UI placement".</summary>
-    public void Drawn(in UiViewport vp, float x, float y, float w, float h, bool visible, bool keepPosition = false, bool autoResize = false)
+    /// content (<see cref="UiWindowOptions.AutoResize"/>), so only a move ends the hold after "Clear UI placement".
+    /// <paramref name="movable"/> / <paramref name="resizable"/> false (a window's options): the player can't change that half,
+    /// so what the file holds of it stays as it is; both false: nothing is written.</summary>
+    public void Drawn(in UiViewport vp, float x, float y, float w, float h, bool visible, bool keepPosition = false, bool autoResize = false,
+        bool movable = true, bool resizable = true)
     {
         if (!visible || !vp.Valid || !(w > 0 && h > 0) || !float.IsFinite(x + y + w + h)) return;
         bool arming;
@@ -495,7 +524,7 @@ internal sealed class UiPlacer
                     _holdSave = false;  // moved or resized: remember from here on
             }
         }
-        if (skipSave) return;
+        if (skipSave || !movable && !resizable) return;
         var s = vp.SafeScale;
         var old = UiPlacements.Get(Mod, IsWindow, id);
         // the remembered point of the window (RememberPivot, 33.x): its pivot where it was drawn; the centre is written too
@@ -507,6 +536,13 @@ internal sealed class UiPlacer
             if (old is not { } kept) return;
             p = p with { X = kept.X, Y = kept.Y };
             anchor = kept.Anchor;
+        }
+        // a locked half is left as the file has it: the player's from before the lock, for when the mod unlocks the window
+        // (nothing remembered yet: written as drawn)
+        if (old is { } was)
+        {
+            if (!movable) (p, anchor) = (p with { X = was.X, Y = was.Y }, was.Anchor);
+            if (!resizable) p = p with { Width = was.Width, Height = was.Height };
         }
         if (old is { } o &&
             MathF.Abs(o.X - p.X) * vp.Width < 0.5f && MathF.Abs(o.Y - p.Y) * vp.Height < 0.5f &&
