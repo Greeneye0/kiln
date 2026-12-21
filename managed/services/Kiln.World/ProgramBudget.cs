@@ -26,8 +26,9 @@ public sealed record ProgramAccessLimits(uint Templates, uint ReadWrite, uint Si
 /// world of that kind. A receipt for this process only: never save or send it.</param>
 /// <param name="KilnSlots">Kiln's own quota, for the process: 64 programs for Kiln's services, compat loaders and mods
 /// together. <see cref="CapacityInfo.KilnUsed"/> the programs that run or wait for a world, <see cref="CapacityInfo.Reserved"/>
-/// the slots of programs that cannot run (refused, faulted, a declaration no loaded mod bound): a slot is never freed in
-/// a process. Its counts are 0 whenever <paramref name="Ok"/> is false.</param>
+/// the slots of programs that cannot run (refused, faulted, a declaration no loaded mod bound: a slot is never freed in
+/// a process) and the free slot kept for Kiln's write program until it is made (on a game client, until it hosts a
+/// world), which no mod can have. Its counts are 0 whenever <paramref name="Ok"/> is false.</param>
 /// <param name="EngineSlots">The world's own program table (896 entries): <see cref="CapacityInfo.GameUsed"/> the game's
 /// programs, <see cref="CapacityInfo.KilnUsed"/> those Kiln registered there, <see cref="CapacityInfo.Reserved"/> another
 /// loader's direct registrations. Its counts are 0 whenever <paramref name="Ok"/> is false.</param>

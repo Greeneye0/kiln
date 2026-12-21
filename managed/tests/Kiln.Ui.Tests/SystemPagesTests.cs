@@ -602,6 +602,8 @@ public sealed class KeysPageCaptureTests : IDisposable
         Frame();
         KilnShell.TakeQueuedForTests();
         Assert.True(Press(0x51));  // Q
+        Assert.Equal("F2", _binding.Key.ToString());  // asked first (KeysPageClashTests)
+        _page.Answer(true);
         Assert.Equal("Q", _binding.Key.ToString());
         var (steps, letters) = KilnShell.TakeQueuedForTests();
         Assert.Equal(0, steps);

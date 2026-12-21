@@ -69,6 +69,25 @@ internal sealed record KeyAction(string Id, string Name, string Group, KeyChord 
         KeyboardSlots.Length > 0 ? KeyboardSlots.Any(s => s.IsOverridden) || ControllerSlots.Any(s => s.IsOverridden) :
         Key != DefaultOn(KeyDevice.Keyboard) || Pad != DefaultOn(KeyDevice.Controller);
 
+    /// <summary>This one slot's key is not its default (a cleared default and a filled empty slot too): what the page marks and
+    /// "Non-default only" lists. Not <see cref="KeyAssignment.IsOverridden"/>, which stays for a player's choice of the default
+    /// key itself (<see cref="Changed"/>: what a reset takes back).</summary>
+    public bool Differs(KeyDevice d, int index = 0) =>
+        Emf is { } e ? d == KeyDevice.Keyboard && e.Changed : On(d, index) != DefaultOn(d, index);
+
+    /// <summary>Any of the action's slots <see cref="Differs(KeyDevice, int)"/>.</summary>
+    public bool AnyDiffers
+    {
+        get
+        {
+            for (var i = 0; i < Count(KeyDevice.Keyboard); i++)
+                if (Differs(KeyDevice.Keyboard, i)) return true;
+            for (var i = 0; i < Count(KeyDevice.Controller); i++)
+                if (Differs(KeyDevice.Controller, i)) return true;
+            return false;
+        }
+    }
+
     /// <summary>The column may be captured into (the menu's key is never a controller button).</summary>
     public bool Accepts(KeyDevice d) => Emf is { } e ? d == KeyDevice.Keyboard && e.Locked is null : !((Menu || ClickModifier || Window is not null) && d == KeyDevice.Controller);
 }
@@ -183,6 +202,40 @@ internal static partial class KeysModel
         return groups.Where(g => g.Name.Contains(t, StringComparison.OrdinalIgnoreCase)).ToArray();
     }
 
+    /// <summary>The groups the search leaves (<see cref="Filter(IReadOnlyList{KeyGroup}, string)"/>), each with the rows the
+    /// page's filters leave: with <paramref name="conflictsOnly"/> the actions that share a key (<paramref name="clashes"/>:
+    /// the whole page's, so a clash with a mod the search hides counts), with <paramref name="changedOnly"/> those with a key
+    /// that is not its default (<see cref="KeyAction.AnyDiffers"/>), with both those that are both. A group without a row
+    /// goes.</summary>
+    public static IReadOnlyList<KeyGroup> Filter(IReadOnlyList<KeyGroup> groups, string? term, bool conflictsOnly, bool changedOnly,
+        IReadOnlyDictionary<KeyChord, IReadOnlyList<KeyAction>> clashes)
+    {
+        var found = Filter(groups, term);
+        if (!conflictsOnly && !changedOnly) return found;
+        var left = new List<KeyGroup>();
+        foreach (var g in found)
+        {
+            var rows = g.Actions.Where(a => (!changedOnly || a.AnyDiffers) && (!conflictsOnly || SharedWith(a, clashes).Count > 0)).ToArray();
+            if (rows.Length > 0) left.Add(new KeyGroup(g.Name, rows));
+        }
+        return left;
+    }
+
+    /// <summary>Where the focus goes when the row <paramref name="id"/> left the list (its key is the default again under
+    /// "Non-default only"): the next row of the list as it was (<paramref name="before"/>) that is still <paramref
+    /// name="shown"/>, else the nearest one over it; null when no row is left.</summary>
+    public static string? NextShown(IReadOnlyList<KeyGroup> before, IReadOnlyList<KeyGroup> shown, string id)
+    {
+        var there = shown.SelectMany(g => g.Actions).Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
+        var ids = before.SelectMany(g => g.Actions).Select(a => a.Id).ToArray();
+        var at = Array.IndexOf(ids, id);
+        for (var i = at + 1; i < ids.Length; i++)
+            if (there.Contains(ids[i])) return ids[i];
+        for (var i = at - 1; i >= 0; i--)
+            if (there.Contains(ids[i])) return ids[i];
+        return null;
+    }
+
     /// <summary>The key columns' widths in UI units (plate 03: 146 and 135, never narrower), grown to the widest key cap
     /// (<paramref name="widestKey"/>, its cap's width) and the widest controller combination in words (<paramref
     /// name="widestPad"/>) plus their cells' padding, so a long chord is not cut; together never more than half the row
@@ -294,6 +347,21 @@ internal static partial class KeysModel
         return shared;
     }
 
+    /// <summary>Who uses <paramref name="chord"/> already, if <paramref name="a"/> took it: the other actions a press of it
+    /// would fire too, each with its own key.</summary>
+    public static List<(KeyAction Action, KeyChord Key)> UsedBy(IReadOnlyList<KeyGroup> groups, KeyAction a, KeyChord chord)
+    {
+        // the action with that key alone, beside everyone else's keys
+        var taken = a with
+        {
+            Key = chord.IsPad ? KeyChord.None : chord, Pad = chord.IsPad ? chord : KeyChord.None, KeyboardSlots = [], ControllerSlots = [],
+        };
+        var all = groups.Select(g => new KeyGroup(g.Name, g.Actions.Select(x => x.Id == a.Id ? taken : x).ToArray()));
+        var clash = ClashKey(taken, chord);
+        return SharedOn(taken, chord.IsPad ? KeyDevice.Controller : KeyDevice.Keyboard, Clashes(all))
+            .Select(x => (x, KeyOf(x, clash, taken.AnyModifiers))).ToList();
+    }
+
     public static IReadOnlyList<KeyAction> SharedWith(KeyAction a, IReadOnlyDictionary<KeyChord, IReadOnlyList<KeyAction>> clashes) =>
         SharedOn(a, KeyDevice.Keyboard, clashes).Union(SharedOn(a, KeyDevice.Controller, clashes)).ToArray();
 
@@ -371,6 +439,10 @@ internal enum KeysButton
     Cancel,
     /// <summary>Unbind the column's key (the listening column's, or the selected cell's); both for a one-key action.</summary>
     Unbind,
+    /// <summary>"Change F9 to K?": the old key stays.</summary>
+    KeepKey,
+    /// <summary>"Change F9 to K?": the captured key is taken.</summary>
+    ConfirmKey,
     /// <summary>"Put every key of the owner back?": keep them.</summary>
     Keep,
     /// <summary>"Put every key of the owner back?": reset them.</summary>
@@ -386,15 +458,17 @@ internal enum KeysButton
 internal static partial class KeysModel
 {
     /// <summary>The side panel's buttons, top to bottom (the controller's focus goes down them in this order): while a column
-    /// listens (<paramref name="listening"/>) Cancel and its Unbind; while the owner's reset is asked
+    /// listens (<paramref name="listening"/>) Cancel and its Unbind; while a captured key is asked about
+    /// (<paramref name="asked"/>) Cancel and Confirm; while the owner's reset is asked
     /// (<paramref name="confirming"/>) Keep and Reset; else, for the selected action and the column of its cell
     /// (<paramref name="column"/>), Reset when a key differs from its default, Unbind when that column has a key (any column
     /// of a one-key action), the owner's reset when <paramref name="ownerCanReset"/>, and the raw ID.</summary>
     public static IReadOnlyList<KeysButton> InfoButtons(KeyAction? selected, KeyDevice column, KeyAction? listening, bool confirming,
-        bool ownerCanReset, int? index = null)
+        bool ownerCanReset, int? index = null, bool asked = false)
     {
         if (listening is not null)
             return listening.Menu || listening.Emf is not null ? [KeysButton.Cancel] : [KeysButton.Cancel, KeysButton.Unbind];
+        if (asked) return [KeysButton.KeepKey, KeysButton.ConfirmKey];
         if (confirming) return [KeysButton.Keep, KeysButton.ResetGroup];
         if (selected is not { } a) return [];
         var list = new List<KeysButton>(4);

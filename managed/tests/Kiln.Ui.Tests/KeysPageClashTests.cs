@@ -90,7 +90,8 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         _themeTable->GetPadGlyph = &GetPadGlyph;
         FakeUiTable.Other[ThemeNative.Service] = (nint)_themeTable;
 
-        _widgetsTable = (WidgetsNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(WidgetsNative.Table));
+        _widgetsTable = (WidgetsNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(WidgetsNative.Table3));
+        ((WidgetsNative.Table3*)_widgetsTable)->ShowFocus = &ShowFocus;  // seen by a test that says the table is that large
         _widgetsTable->Header = new ServiceHeader { Size = (uint)sizeof(WidgetsNative.Table), Version = 1 };
         _widgetsTable->Place = &WidgetPlace;
         _widgetsTable->GetState = &GetWidgetState;
@@ -127,6 +128,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         WidgetsNative.ResetForTests();
         KilnText.ResetForTests();
         KilnShell.ResetForTests();
+        UiEngine.ResetCaptureForTests();  // no capture an earlier test ended just now (CaptureJustEnded keeps clicks off a row)
 
         Rects.Clear();
         Texts.Clear();
@@ -181,6 +183,8 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         _recording = false;
         _focusButton = null;
         _lastButton = null;
+        _tick = null;
+        Checks.Clear();
         try { Directory.Delete(_tempRoot, true); }
         catch (IOException) { }
     }
@@ -363,7 +367,13 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void WidgetPlace(float x0, float y0, float x1, float y1) => _lastButton = null;
+    private static void WidgetPlace(float x0, float y0, float x1, float y1)
+    {
+        _lastButton = null;
+        _placed = (x0, y0, x1, y1);
+    }
+
+    private static (float X0, float Y0, float X1, float Y1) _placed;  // the next widget's rectangle (PlaceNextWidget)
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int GetWidgetState(WidgetsNative.State* s)
@@ -395,14 +405,34 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     {
         _lastButton = Str(id);
         if (_recording) Calls.Add("button " + _lastButton);
-        return 0;
+        if (_clickButton is null || !_lastButton.Contains(_clickButton, StringComparison.Ordinal)) return 0;
+        _clickButton = null;
+        return WidgetsNative.Clicked;
     }
+
+    // the side panel's button the player presses on the next frame (part of its id)
+    private static string? _clickButton;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint WidgetToggle(NativeStr id, NativeStr label, byte* v, uint flags, NativeStr error) => 0;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static uint WidgetCheck(NativeStr id, NativeStr label, byte* v, uint flags, NativeStr error) => 0;
+    private static uint WidgetCheck(NativeStr id, NativeStr label, byte* v, uint flags, NativeStr error)
+    {
+        _lastButton = Str(id);
+        if (_recording) Calls.Add("check " + _lastButton);
+        Checks[_lastButton] = (*v != 0, Str(label));
+        CheckRects[_lastButton] = _placed;
+        if (_tick is null || !_lastButton.Contains(_tick, StringComparison.Ordinal)) return 0;
+        _tick = null;
+        *v = (byte)(*v == 0 ? 1 : 0);
+        return WidgetsNative.Changed;
+    }
+
+    // the page's check boxes as drawn last (by id: on, label), and the one the player clicks on the next frame (part of its id)
+    private static readonly Dictionary<string, (bool On, string Label)> Checks = [];
+    private static readonly Dictionary<string, (float X0, float Y0, float X1, float Y1)> CheckRects = [];
+    private static string? _tick;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint WidgetSlider(NativeStr id, NativeStr label, float* v, float min, float max, float step, NativeStr fmt, uint flags, NativeStr error) => 0;
@@ -431,8 +461,12 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     private static uint WidgetSearch(NativeStr id, byte* buf, nuint cap, NativeStr placeholder, uint flags, NativeStr error)
     {
         _lastButton = null;
+        if (Str(id) == "##kiln.keys.search") (_searchHint, _searchField) = (Str(placeholder), _placed);
         return 0;
     }
+
+    private static string? _searchHint;  // the Keys page's search field's hint as drawn last, and the field
+    private static (float X0, float Y0, float X1, float Y1) _searchField;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint WidgetTabs(NativeStr id, NativeStr* labels, uint count, int* sel, uint flags, NativeStr error) => 0;
@@ -699,6 +733,674 @@ public sealed unsafe class KeysPageClashTests : IDisposable
             Assert.Equal(new[] { "Alpha Sort Demo", "Zulu Sort Demo" }, page.ShownForTests.Select(g => g.Name).Order().ToArray());
         }
         finally { _chooseSort = null; }
+    }
+
+    // ---- the filters: "Conflicts only" (#334) and "Non-default only" (#336); the model's rules are KeysPageFilterTests' ----
+
+    private const string ConflictsBox = "kiln.keys.conflicts", ChangedBox = "kiln.keys.changed";
+
+    private string[] FilterRows(PageKeys page) => page.ShownForTests.SelectMany(g => g.Actions).Select(a => a.Name).ToArray();
+
+    // three mods: a clash of the first two, a changed key of the second, the third as it came
+    private (KeyBinding Air, KeyBinding Map, KeyBinding Quiet) FilterDemo()
+    {
+        var n = Guid.NewGuid().ToString("N");
+        var air = Register("filter.air." + n, "F9", "Loop", "Air Filter Demo");
+        var map = Register("filter.map." + n, "F8", "Copy", "Map Filter Demo");
+        var quiet = Register("filter.quiet." + n, "F7", "Hum", "Quiet Filter Demo");
+        Assert.True(KeyBindings.Rebind(map.Id, "F9"));
+        return (air, map, quiet);
+    }
+
+    [Fact]
+    public void The_check_boxes_filter_the_list_and_unticked_the_whole_list_is_back_under_the_same_search()
+    {
+        FilterDemo();
+        var page = new PageKeys();
+        page.SearchForTests("Filter Demo");
+        string[] Captions() => DrawPage(page, 0).Texts.Select(t => t.Text).Where(t => t.EndsWith("FILTER DEMO")).ToArray();
+        string[] all = ["AIR FILTER DEMO", "MAP FILTER DEMO", "QUIET FILTER DEMO"];
+        try
+        {
+            Assert.Equal(all, Captions());
+            Assert.Contains(Checks, c => c.Key.Contains(ConflictsBox) && !c.Value.On && c.Value.Label == "Conflicts only");
+            Assert.Contains(Checks, c => c.Key.Contains(ChangedBox) && !c.Value.On && c.Value.Label == "Non-default only");
+            _tick = ConflictsBox;
+            Assert.Equal(["AIR FILTER DEMO", "MAP FILTER DEMO"], Captions());  // at once, on the click's own frame
+            _tick = ChangedBox;
+            Assert.Equal(["MAP FILTER DEMO"], Captions());                     // both: a clash and changed
+            _tick = ConflictsBox;
+            Assert.Equal(["MAP FILTER DEMO"], Captions());
+            _tick = ChangedBox;
+            Assert.Equal(all, Captions());                                     // the search stayed
+        }
+        finally { _tick = null; }
+    }
+
+    [Fact]
+    public void Only_the_changed_key_has_the_mark_and_a_reset_takes_it_away()
+    {
+        var n = Guid.NewGuid().ToString("N");
+        Register("mark.same." + n, "F9", "As it came", "Mark Demo");
+        var b = Register("mark.pad." + n, "F8", "Pad changed", "Mark Demo");
+        Assert.True(KeyBindings.RebindSlot(b.Id, "controller", "Pad:A"));
+        var page = new PageKeys();
+        page.SearchForTests("Mark Demo");
+        // the round marks among the drawn rects, in the list
+        (float X, float Y)[] Marks() => DrawPage(page, 0).Rects
+            .Where(r => r.Color == UiGameLook.Tokens[UiToken.CaptionGold] && r.Rounding > 0 && Math.Abs(r.X1 - r.X0 - PageKeys.MarkUnits) < 0.01f && r.Y0 < _bodyY + _bodyH)
+            .Select(r => (r.X0, r.Y0)).ToArray();
+        var texts = DrawPage(page, 0).Texts;
+        var controller = texts.First(t => t.Text == "CONTROLLER").X;
+        var row = texts.First(t => t.Text == "Pad changed").Y;
+        var mark = Assert.Single(Marks());
+        Assert.True(mark.X >= controller, "in the Controller column");
+        Assert.InRange(mark.Y, row - 24, row + 24);
+        Assert.Contains(texts, t => t.Text == "Not the default");  // the foot says what the mark means
+        Assert.True(KeyBindings.ResetSlot(b.Id, "controller"));
+        Assert.Empty(Marks());
+        Assert.DoesNotContain(DrawPage(page, 0).Texts, t => t.Text == "Not the default");
+        Assert.True(KeyBindings.RebindSlot(b.Id, "keyboard", "None"));   // a cleared default is a change
+        Assert.True(Assert.Single(Marks()).X < controller, "in the Keyboard column");
+        Assert.True(KeyBindings.RebindSlot(b.Id, "keyboard", "F8"));     // the default again, chosen by hand
+        Assert.Empty(Marks());
+    }
+
+    [Fact]
+    public void A_row_back_at_its_default_leaves_the_list_and_a_controllers_focus_goes_on()
+    {
+        var n = Guid.NewGuid().ToString("N");
+        var a = Register("leave.a." + n, "F9", "First", "Leave Demo");
+        var b = Register("leave.b." + n, "F8", "Second", "Leave Demo");
+        Assert.True(KeyBindings.Rebind(a.Id, "F10"));
+        Assert.True(KeyBindings.Rebind(b.Id, "F11"));
+        var page = new PageKeys();
+        page.SearchForTests("Leave Demo");
+        // (each frame here opens the page anew, so the first row's Keyboard cell has the default focus: the Controller cells tell)
+        List<string> Frame()
+        {
+            Calls.Clear();
+            DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: true, device: ShellDevice.Gamepad);
+            return [.. Calls];
+        }
+        static bool FocusOn(List<string> calls, string what)
+        {
+            var i = calls.FindIndex(c => c.Contains(what, StringComparison.Ordinal));
+            Assert.True(i >= 0, what + " is not drawn");
+            return i > 0 && calls[i - 1] == "focus";
+        }
+        try
+        {
+            _recording = true;
+            _tick = ChangedBox;
+            Frame();
+            Assert.Equal(["First", "Second"], FilterRows(page));
+            _focusSelectableId = "##kiln.keys." + a.Id + ".c";
+            Frame();
+            // the side panel's Reset to default, pressed on a controller: its row goes at once
+            _focusSelectableId = null;
+            _focusButton = "kiln.keys.reset";
+            Frame();
+            KeyBindings.Reset(a.Id);
+            _focusButton = null;
+            var calls = Frame();
+            Assert.Equal(["Second"], FilterRows(page));
+            Assert.True(FocusOn(calls, "cell ##kiln.keys." + b.Id + ".c"));
+            _focusSelectableId = "##kiln.keys." + b.Id + ".c";
+            Assert.False(FocusOn(Frame(), "cell ##kiln.keys." + b.Id + ".c"));  // once
+            // the last row: the focus goes to the filter that is on
+            KeyBindings.Reset(b.Id);
+            _focusSelectableId = null;
+            calls = Frame();
+            Assert.Empty(FilterRows(page));
+            Assert.True(FocusOn(calls, "##" + ChangedBox));
+            Assert.False(FocusOn(calls, "##" + ConflictsBox));
+            Assert.False(FocusOn(Frame(), "##" + ChangedBox));  // once
+            // off again: nothing kept a wish for the focus of a row that had gone
+            _tick = ChangedBox;
+            Frame();
+            calls = Frame();
+            Assert.False(FocusOn(calls, "cell ##kiln.keys." + a.Id + ".c") || FocusOn(calls, "cell ##kiln.keys." + b.Id + ".c"));
+        }
+        finally
+        {
+            _recording = false;
+            _tick = null;
+            _focusSelectableId = null;
+            _focusButton = null;
+        }
+    }
+
+    [Fact]
+    public void With_the_mouse_a_row_that_leaves_the_list_moves_no_focus()
+    {
+        var n = Guid.NewGuid().ToString("N");
+        var a = Register("mouse.a." + n, "F9", "First", "Mouse Demo");
+        var b = Register("mouse.b." + n, "F8", "Second", "Mouse Demo");
+        Assert.True(KeyBindings.Rebind(a.Id, "F10"));
+        Assert.True(KeyBindings.Rebind(b.Id, "F11"));
+        var page = new PageKeys();
+        page.SearchForTests("Mouse Demo");
+        try
+        {
+            _tick = ChangedBox;
+            DrawPage(page, 0);
+            _focusSelectableId = "##kiln.keys." + a.Id + ".c";
+            DrawPage(page, 0);
+            _focusSelectableId = null;
+            KeyBindings.Reset(a.Id);
+            Calls.Clear();
+            _recording = true;
+            var (_, texts) = DrawPage(page, 0);
+            var cell = Calls.IndexOf("cell ##kiln.keys." + b.Id + ".c");
+            Assert.True(cell > 0 && Calls[cell - 1] != "focus");
+            // the side panel still shows the action that was reset
+            Assert.Contains(texts, t => t.X >= 1280 && t.Text.Contains("First", StringComparison.Ordinal));
+        }
+        finally
+        {
+            _recording = false;
+            _tick = null;
+            _focusSelectableId = null;
+        }
+    }
+
+    [Theory]
+    [InlineData(ConflictsBox, "Empty Demo", "No shortcuts match the search and the filters.")]
+    [InlineData(ChangedBox, "Empty Demo", "No shortcuts match the search and the filters.")]
+    [InlineData(null, "no such mod", "No mods match that search.")]
+    public void An_empty_list_says_why(string? box, string term, string says)
+    {
+        Register("empty." + Guid.NewGuid().ToString("N"), "Ctrl+Alt+F9", "Alone", "Empty Demo");
+        var page = new PageKeys();
+        page.SearchForTests(term);
+        try
+        {
+            _tick = box;
+            Assert.Contains(DrawPage(page, 0).Texts, t => t.Text == says);
+        }
+        finally { _tick = null; }
+    }
+
+    [Fact]
+    public void An_empty_list_without_a_search_names_the_filter()
+    {
+        Assert.Equal("No shortcuts share a key.", PageKeys.EmptyText("", true, false));
+        Assert.Equal("Every shortcut is at its default.", PageKeys.EmptyText(" ", false, true));
+        Assert.Equal("No shortcuts match both filters.", PageKeys.EmptyText("", true, true));  // no search to name
+        Assert.Equal("No shortcuts match the search and the filters.", PageKeys.EmptyText("x", true, true));
+        Assert.Equal("No mods match that search.", PageKeys.EmptyText("x", false, false));
+    }
+
+    [Fact]
+    public void An_action_opened_directly_is_never_hidden_by_a_filter()
+    {
+        var (_, _, quiet) = FilterDemo();
+        var page = new PageKeys();
+        try
+        {
+            _tick = ConflictsBox;
+            DrawPage(page, 0);
+            Assert.DoesNotContain("Hum", FilterRows(page));
+            Assert.True(page.Open("binding:" + quiet.Id, new ShellPageContext(new ShellNav())));
+            Assert.Contains("Hum", FilterRows(page));
+            DrawPage(page, 0);
+            Assert.Contains(Checks, c => c.Key.Contains(ConflictsBox) && !c.Value.On);  // the box says so
+        }
+        finally { _tick = null; }
+    }
+
+    [Fact]
+    public void Ticking_a_filter_ends_a_listening_capture()
+    {
+        var (air, _, _) = FilterDemo();
+        var page = new PageKeys();
+        FakeUiTable.MenuOpen = true;
+        try
+        {
+            page.StartCapture(page.Action(air.Id)!, KeyDevice.Keyboard);
+            DrawPage(page, 0);
+            Assert.True(page.Capture.Armed);
+            _tick = ChangedBox;  // the listening row goes from the list: the next key press must not rebind it unseen
+            DrawPage(page, 16);
+            Assert.False(page.Capture.Armed);
+            Assert.Null(UiEngine.CaptureId);
+        }
+        finally
+        {
+            _tick = null;
+            UiEngine.ResetCaptureForTests();
+            FakeUiTable.MenuOpen = false;
+        }
+    }
+
+    // ---- a captured key asks first (#335) ----
+
+    private const string ConfirmButton = "kiln.keys.confirm", KeepButton = "kiln.keys.keepkey";
+
+    private static bool PressKey(uint vk, KeyMods mods = KeyMods.None)
+    {
+        var down = new UiNative.Key { Size = 24, Vk = vk, Down = 1, Mods = (uint)mods, Captured = 1 };
+        var taken = UiEngine.Key(down);
+        UiEngine.Key(down with { Down = 0 });
+        return taken;
+    }
+
+    // one action on F9 and the page listening for its new keyboard key, with the menu open; the test's end puts all back
+    private void Asking(string mod, Action<PageKeys, KeyBinding> test, string key = "F9", KeyDevice device = KeyDevice.Keyboard)
+    {
+        var b = Register("ask." + Guid.NewGuid().ToString("N"), key, "Open the map", mod);
+        var page = new PageKeys();
+        FakeUiTable.MenuOpen = true;
+        _recording = true;
+        try
+        {
+            page.SearchForTests(mod);
+            page.StartCapture(page.Action(b.Id)!, device);
+            DrawPage(page, 0);
+            test(page, b);
+        }
+        finally
+        {
+            _recording = false;
+            _clickButton = null;
+            _focusSelectableId = null;
+            UiEngine.ResetCaptureForTests();
+            FakeUiTable.MenuOpen = false;
+        }
+    }
+
+    private static List<string> DrawnButtons(PageKeys page)
+    {
+        Calls.Clear();
+        DrawPage(page, 0);
+        return Calls.Where(c => c.StartsWith("button ", StringComparison.Ordinal)).Select(c => c[(c.LastIndexOf("##", StringComparison.Ordinal) + 2)..]).ToList();
+    }
+
+    [Fact]
+    public void A_captured_key_is_only_proposed_until_the_player_confirms_it() => Asking("Ask Demo", (page, b) =>
+    {
+        Assert.True(PressKey(0x4B));  // K
+        Assert.False(page.Capture.Armed);
+        Assert.Equal("F9", b.Key.ToString());
+        var texts = DrawPage(page, 0).Texts;
+        Assert.Contains(texts, t => t.Text == "Change F9 to K?");
+        Assert.Equal(2, texts.Count(t => t.Text == "Open the map"));  // its row, and the panel's heading
+        Assert.Contains(texts, t => t.Text.StartsWith("Ask Demo", StringComparison.Ordinal));
+        Assert.Equal([KeepButton, ConfirmButton], DrawnButtons(page));
+        UiEngine.ResetCaptureForTests();  // the moment the captured press itself is ignored for has passed
+        _clickButton = ConfirmButton;
+        DrawPage(page, 0);
+        Assert.Equal("K", b.Key.ToString());
+        Assert.DoesNotContain(ConfirmButton, DrawnButtons(page));
+    });
+
+    [Fact]
+    public void Cancel_and_Back_keep_the_key_there_was() => Asking("Ask Cancel", (page, b) =>
+    {
+        PressKey(0x4B);
+        DrawPage(page, 0);
+        UiEngine.ResetCaptureForTests();
+        _clickButton = KeepButton;
+        DrawPage(page, 0);
+        Assert.Equal("F9", b.Key.ToString());
+        Assert.DoesNotContain(KeepButton, DrawnButtons(page));
+
+        page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);
+        DrawPage(page, 0);
+        PressKey(0x4B);
+        DrawPage(page, 0);
+        var ctx = new ShellPageContext(new ShellNav());
+        Assert.True(page.Back(ctx));   // Escape or B: the question goes, the page stays
+        Assert.Equal("F9", b.Key.ToString());
+        Assert.DoesNotContain(KeepButton, DrawnButtons(page));
+        Assert.False(page.Back(ctx));
+    });
+
+    [Theory]
+    [InlineData(ConfirmButton)]
+    [InlineData(KeepButton)]
+    public void The_press_that_was_captured_never_answers_its_own_question(string button) => Asking("Ask Enter", (page, b) =>
+    {
+        Assert.True(PressKey(0x0D));  // Enter: ImGui gets that press too, and it lands on the button with the focus
+        _clickButton = button;
+        DrawPage(page, 0);
+        Assert.Equal("F9", b.Key.ToString());
+        Assert.Equal([KeepButton, ConfirmButton], DrawnButtons(page));  // still asked
+    });
+
+    [Fact]
+    public void The_question_takes_the_focus_once_on_the_answer_that_changes_nothing() => Asking("Ask Focus", (page, b) =>
+    {
+        PressKey(0x4B);
+        bool FocusOn(string what)
+        {
+            Calls.Clear();
+            DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: true, device: ShellDevice.Gamepad);
+            var i = Calls.FindIndex(c => c.Contains(what, StringComparison.Ordinal));
+            return i > 0 && Calls[i - 1] == "focus";
+        }
+        Assert.True(FocusOn(KeepButton));
+        Assert.False(FocusOn(KeepButton) || FocusOn(ConfirmButton));
+        Assert.False(page.RestoresCellForTests);
+        page.Answer(false);
+        Assert.True(page.RestoresCellForTests);
+    });
+
+    // ImGui gives Enter (and a controller's A) only to a focus it shows, and a focus taken after a click is not shown: the
+    // question came from a press, so its outline shows too, one frame after the focus was taken, once.
+    [Fact]
+    public void The_question_shows_its_focus_so_that_Enter_answers_it_after_a_click_too() => Asking("Ask Shown", (page, b) =>
+    {
+        _widgetsTable->Header.Size = (uint)sizeof(WidgetsNative.Table3);
+        int Shown()
+        {
+            Calls.Clear();
+            DrawPage(page, 0);
+            return Calls.Count(c => c == "show focus");
+        }
+        bool Taken() => Calls.FindIndex(c => c.Contains(KeepButton, StringComparison.Ordinal)) is > 0 and var i && Calls[i - 1] == "focus";
+        Assert.Equal(0, Shown());  // listening
+        PressKey(0x4B);
+        Assert.Equal(0, Shown());  // the focus is taken
+        Assert.True(Taken());
+        Assert.Equal(1, Shown());  // and shown
+        Assert.False(Taken());
+        Assert.Equal(0, Shown());  // a moved pointer may hide it again
+
+        void AskAgain()
+        {
+            page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);
+            DrawPage(page, 0);
+            PressKey(0x4C);
+        }
+        AskAgain();
+        DrawPage(page, 0);
+        page.Answer(false);        // answered before it was shown: nothing to show, nor to be left over for the next one
+        Assert.Equal(0, Shown());
+        AskAgain();
+        Assert.Equal(0, Shown());
+        Assert.Equal(1, Shown());
+    });
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void ShowFocus()
+    {
+        if (_recording) Calls.Add("show focus");
+    }
+
+    [Theory]
+    [InlineData(1f, 1f)]
+    [InlineData(1.5f, 1f)]
+    [InlineData(1.5f, 1.4f)]  // the largest Kiln size and text scale
+    public void The_question_stands_clear_under_its_actions_name_at_every_size(float scale, float text)
+    {
+        var b = Register("ask.size." + Guid.NewGuid().ToString("N"), "F9", "Open the storage terminal of the settlement", "Ask Size");
+        var page = new PageKeys();
+        FakeUiTable.MenuOpen = true;
+        try
+        {
+            page.SearchForTests("Ask Size");
+            page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);
+            DrawPageAt(page, 1920, 1080, scale, text, 0);
+            PressKey(0x4B);
+            var texts = DrawPageAt(page, 1920, 1080, scale, text, 0).Texts;
+            var name = texts.Where(t => t.Style == (uint)GameTextStyle.UiWindowTitle).ToArray();
+            Assert.Equal(2, name.Length);
+            var question = Assert.Single(texts, t => t.Text.StartsWith("Change F9", StringComparison.Ordinal));
+            Assert.True(name[1].Y + 43 * 1.2f * scale * text <= question.Y + 0.5f, $"the name ends at {name[1].Y + 43 * 1.2f * scale * text}, the question starts at {question.Y}");
+            Assert.True(texts.Single(t => t.Text == "BINDING INSPECTOR").Y < name[0].Y);
+        }
+        finally
+        {
+            UiEngine.ResetCaptureForTests();
+            FakeUiTable.MenuOpen = false;
+        }
+    }
+
+    [Fact]
+    public void The_same_key_again_asks_nothing() => Asking("Ask Same", (page, b) =>
+    {
+        PressKey(0x78);  // F9
+        Assert.DoesNotContain(ConfirmButton, DrawnButtons(page));
+        Assert.Equal("F9", b.Key.ToString());
+        Assert.False(page.Action(b.Id)!.Changed);
+    });
+
+    [Fact]
+    public void An_action_without_a_key_is_asked_in_other_words() => Asking("Ask Unbound", (page, b) =>
+    {
+        PressKey(0x20F);  // Y on a controller
+        var texts = DrawPage(page, 0).Texts;
+        Assert.Contains(texts, t => t.Text == "Bind it to Y? Nothing is bound there now.");
+        page.Answer(true);
+        Assert.Equal("Pad:Y", b.PadKey.ToString());
+        Assert.Equal("F9", b.KeyboardKey.ToString());
+    }, device: KeyDevice.Controller);
+
+    [Fact]
+    public void The_question_names_who_uses_the_new_key_already()
+    {
+        Register("ask.other." + Guid.NewGuid().ToString("N"), "K", "Hold a torch", "Torch Mod");
+        Asking("Ask Clash", (page, b) =>
+        {
+            Assert.DoesNotContain(DrawPage(page, 0).Texts, t => t.Text == "Hold a torch");
+            PressKey(0x4B);
+            var texts = DrawPage(page, 0).Texts;
+            Assert.Contains(texts, t => t.Text == "Hold a torch");
+            Assert.Contains(texts, t => t.Text == "Torch Mod");
+        });
+    }
+
+    [Fact]
+    public void A_question_nobody_can_see_or_answer_rightly_any_more_is_dropped() => Asking("Ask Drop", (page, b) =>
+    {
+        var other = Register("ask.drop." + Guid.NewGuid().ToString("N"), "F8", "Another one", "Ask Drop");
+        page.RefreshForTests();
+        void Ask()
+        {
+            page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);
+            DrawPage(page, 0);
+            PressKey(0x4B);
+            Assert.Contains(ConfirmButton, DrawnButtons(page));
+        }
+        void Gone()
+        {
+            Assert.DoesNotContain(ConfirmButton, DrawnButtons(page));
+            page.Answer(true);
+            Assert.NotEqual("K", b.Key.ToString());
+        }
+        Ask();
+        ((IKilnPage)page).Hidden();                                        // another section, or the menu closed
+        Gone();
+        Ask();
+        _focusSelectableId = "##kiln.keys." + other.Id + ".c";             // another action's cell
+        DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: true);
+        _focusSelectableId = null;
+        Gone();
+        Ask();
+        page.StartCapture(page.Action(other.Id)!, KeyDevice.Keyboard);     // ... or its capture
+        page.Answer(true);
+        Assert.Equal("F9", b.Key.ToString());
+        UiEngine.ResetCaptureForTests();
+        DrawPage(page, 0);
+        Ask();
+        Assert.True(KeyBindings.Rebind(b.Id, "F7"));                       // the key it asked about is another one now
+        Gone();
+        Ask();
+        b.Dispose();                                                       // its mod went
+        DrawPage(page, 0);
+        page.Answer(true);
+        Assert.Null(KeyBindings.Find(b.Id));
+    });
+
+    // One way each to lose sight of the question: whichever it is, its key is never taken afterwards.
+    [Theory]
+    [InlineData("another action")]
+    [InlineData("the other column")]
+    [InlineData("the action's second key")]
+    [InlineData("a search without its row")]
+    [InlineData("registered anew")]
+    public void A_question_is_dropped_by(string what)
+    {
+        var id = "ask.lost." + Guid.NewGuid().ToString("N");
+        KeyBinding Zoom() => KeyBindings.RegisterSlots(id, "F9", new Dictionary<string, string>
+        {
+            ["keyboard.num"] = "NumpadAdd", ["controller"] = "Pad:RS+Up",
+        }, null, "Zoom the map", "Ask Lost");
+        var b = Zoom();
+        var other = Register("ask.lost.other." + Guid.NewGuid().ToString("N"), "F8", "Another one", "Ask Lost");
+        var page = new PageKeys();
+        FakeUiTable.MenuOpen = true;
+        try
+        {
+            page.SearchForTests("Ask Lost");
+            page.StartCapture(page.Action(id)!, KeyDevice.Keyboard);
+            DrawPage(page, 0);
+            PressKey(0x4B);
+            DrawPage(page, 0);
+            Assert.NotNull(page.AskedForTests);
+            void Focus(string cell)
+            {
+                _focusSelectableId = "##kiln.keys." + cell;
+                DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: true);
+                _focusSelectableId = null;
+            }
+            switch (what)
+            {
+                case "another action": Focus(other.Id + ".k"); break;
+                case "the other column": Focus(id + ".c"); break;
+                case "the action's second key": Focus(id + ".k.1"); break;
+                case "a search without its row": page.SearchForTests("no such mod"); break;
+                default:  // the same id and key from another owner: not the binding that was asked about
+                    b.Dispose();
+                    b = Zoom();
+                    page.RefreshForTests();
+                    break;
+            }
+            DrawPage(page, 0);
+            Assert.Null(page.AskedForTests);
+            page.Answer(true);
+            Assert.Equal("F9", b.Key.ToString());
+        }
+        finally
+        {
+            b.Dispose();
+            _focusSelectableId = null;
+            UiEngine.ResetCaptureForTests();
+            FakeUiTable.MenuOpen = false;
+        }
+    }
+
+    // A press reaches its capture on the window thread; the player may choose the same cell again on the render thread in
+    // between (StartCapture: a new capture). The old capture's press asks nothing then: its question would come up once the new
+    // capture is cancelled, for a key the player is no longer choosing.
+    [Fact]
+    public void A_press_for_a_capture_replaced_meanwhile_asks_nothing() => Asking("Ask Late", (page, b) =>
+    {
+        var first = page.Capture;
+        var firstBox = (UiEngine.CaptureBox)typeof(UiEngine)
+            .GetField("_box", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);  // the cell chosen again
+        DrawPage(page, 0);
+        first.Arm(b.Id, KeyDevice.Keyboard);  // the old capture still had the press it was taking when the new one came
+        Assert.Equal(UiEngine.CaptureResult.Done, firstBox.Take(0x4B, 0, KeyMods.None, true, -1, false));  // K
+        Assert.Null(page.AskedForTests);
+        Assert.True(page.Capture.Armed);
+        Assert.True(page.Back(new ShellPageContext(new ShellNav())));  // the new capture cancelled
+        Assert.DoesNotContain(ConfirmButton, DrawnButtons(page));
+        page.Answer(true);
+        Assert.Equal("F9", b.Key.ToString());
+
+        // a question there while a capture listens is not kept for after it
+        page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);
+        DrawPage(page, 0);
+        page.AskForTests(page.Action(b.Id)!, KeyDevice.Keyboard, KeyChord.Parse("K"));
+        DrawPage(page, 0);
+        Assert.Null(page.AskedForTests);
+        Assert.True(page.Back(new ShellPageContext(new ShellNav())));
+        Assert.DoesNotContain(ConfirmButton, DrawnButtons(page));
+        Assert.Equal("F9", b.Key.ToString());
+    });
+
+    [Fact]
+    public void The_filters_stand_beside_the_title_and_on_a_line_of_their_own_where_they_do_not_fit()
+    {
+        // widths in units: the page's line, the title, the two boxes with their words, and with their shorter words
+        var beside = PageKeys.FilterPlaces(861, 300, 170, 190, 120, 110);
+        Assert.False(beside.OwnLine || beside.Stacked || beside.Short);
+        Assert.Equal(861, beside.Changed + 190, 2);                       // up to the line's right end
+        Assert.True(beside.Conflicts >= 300 + 24);                        // clear of the title
+        Assert.True(beside.Conflicts + 170 < beside.Changed);
+        var under = PageKeys.FilterPlaces(861, 500, 170, 190, 120, 110);
+        Assert.True(under.OwnLine);
+        Assert.False(under.Stacked || under.Short);
+        Assert.Equal(0, under.Conflicts);
+        Assert.True(under.Conflicts + 170 < under.Changed && under.Changed + 190 <= 861);
+    }
+
+    // The largest Kiln size with a large text scale (and a long translation) cut both boxes' words ("Conflicts o…",
+    // "Non-defa…"): where they do not fit side by side the boxes take their shorter words, where even those do not, they stand
+    // one under the other; a word is cut only where it is longer than the whole line.
+    [Fact]
+    public void Filters_too_long_for_their_line_take_shorter_words_or_stand_one_under_the_other_and_are_never_cut()
+    {
+        var brief = PageKeys.FilterPlaces(400, 300, 230, 260, 150, 140);
+        Assert.True(brief.OwnLine && brief.Short);
+        Assert.False(brief.Stacked);
+        Assert.Equal((150f, 140f), (brief.ConflictsWidth, brief.ChangedWidth));  // whole
+        Assert.True(brief.ConflictsWidth < brief.Changed && brief.Changed + brief.ChangedWidth <= 400);
+        var stacked = PageKeys.FilterPlaces(300, 300, 230, 260, 170, 160);      // the shorter ones side by side: 344
+        Assert.True(stacked.OwnLine && stacked.Stacked);
+        Assert.False(stacked.Short);                                             // each line has room for the words
+        Assert.Equal((0f, 230f, 0f, 260f), (stacked.Conflicts, stacked.ConflictsWidth, stacked.Changed, stacked.ChangedWidth));
+        var narrow = PageKeys.FilterPlaces(200, 300, 230, 260, 170, 160);
+        Assert.True(narrow.Stacked && narrow.Short);
+        Assert.Equal((170f, 160f), (narrow.ConflictsWidth, narrow.ChangedWidth));
+        var cut = PageKeys.FilterPlaces(150, 300, 230, 260, 170, 160);          // only a word longer than the line
+        Assert.Equal((150f, 150f), (cut.ConflictsWidth, cut.ChangedWidth));
+    }
+
+    [Theory]
+    [InlineData(1920, 1080, 1f, 1f)]
+    [InlineData(1920, 1080, 1.5f, 1f)]
+    [InlineData(1920, 1080, 1.5f, 1.4f)]
+    [InlineData(1280, 720, 1.5f, 1.4f)]
+    [InlineData(1024, 768, 1.5f, 1.4f)]
+    public void The_filters_words_are_never_cut_at_any_size(float width, float height, float scale, float textScale)
+    {
+        var page = new PageKeys();
+        Checks.Clear();
+        CheckRects.Clear();
+        DrawPageAt(page, width, height, scale, textScale, 0);
+        var labels = Checks.Where(c => c.Key.Contains(ConflictsBox) || c.Key.Contains(ChangedBox)).Select(c => c.Value.Label).ToArray();
+        Assert.Equal(2, labels.Length);
+        Assert.All(labels, l => Assert.DoesNotContain("…", l));
+        Assert.Contains(labels, l => l is "Conflicts only" or "Conflicts");
+        Assert.Contains(labels, l => l is "Non-default only" or "Changed");
+        // side by side or one under the other, never over each other
+        var (a, b) = (CheckRects.Single(c => c.Key.Contains(ConflictsBox)).Value, CheckRects.Single(c => c.Key.Contains(ChangedBox)).Value);
+        Assert.True(a.X1 <= b.X0 || a.Y1 <= b.Y0, $"{a} and {b}");
+    }
+
+    // kiln.ui draws an empty search field's hint whole, past the field's end ("Search by mod name" ran into the sort selector
+    // at the largest Kiln size): the page cuts it to the field (its magnifier and padding: 55 units of it)
+    [Theory]
+    [InlineData(1920, 1080, 1f)]
+    [InlineData(1920, 1080, 1.5f)]
+    [InlineData(1024, 768, 1.5f)]
+    public void The_search_hint_is_cut_to_its_field(float width, float height, float scale)
+    {
+        var page = new PageKeys();
+        _searchHint = null;
+        DrawPageAt(page, width, height, scale, 1f, 0);
+        Assert.NotNull(_searchHint);
+        var room = (_searchField.X1 - _searchField.X0) / _scale - 55;
+        var size = UiGameLook.Tokens.TypeOf(GameTextStyle.UiPlaceholder).Size;  // the fake's measure: 0.45 of the size a character
+        if (size <= 0) size = 18;
+        Assert.True(_searchHint!.Length * size * 0.45f <= room + 0.5f, $"\"{_searchHint}\" in {room} units");
+        if ("Search by mod name".Length * size * 0.45f <= room) Assert.Equal("Search by mod name", _searchHint);
+        else Assert.EndsWith("…", _searchHint);
     }
 
     // The sort selector's open list takes the arrows and Enter, and it is no text field: a capture that was listening would take
@@ -1090,6 +1792,8 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         {
             page.StartCapture(page.Action(c.Id)!, KeyDevice.Keyboard);
             Assert.True(UiEngine.Key(new UiNative.Key { Size = 24, Vk = 0x75, Down = 1, Captured = 1 }));  // F6
+            Assert.False(page.AttentionDot);  // only asked about so far
+            page.Answer(true);
             Assert.True(page.AttentionDot);
         }
         finally

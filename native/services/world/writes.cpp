@@ -23,7 +23,6 @@ namespace {
 
 namespace gf = kiln::gate::functions;
 
-constexpr const char* kProgramName = "kiln_world_writes";
 constexpr const char* kAttributeRegistry = "impact::AttributeRegistry";
 constexpr const char* kSpawnTime = "SpawnTime";  // an entity's generation: set when it is spawned, 8 bytes (docs/re/spawn.md)
 
@@ -257,7 +256,7 @@ bool verify(ProgramCtx* ctx, const uint64_t* iter) {
     g_seen_world.store(world);
     g_verified.store(true);
     KW_I("tracked writes: program %s runs in world 0x%llx, %u accessor(s) verified against the world's type indices and "
-         "component map, attribute formulas %s, generations (SpawnTime) %s", kProgramName, static_cast<unsigned long long>(world),
+         "component map, attribute formulas %s, generations (SpawnTime) %s", kWriteProgramName, static_cast<unsigned long long>(world),
          static_cast<unsigned>(verified), got.registry_slot >= 0 && iter[got.registry_slot] ? "on" : "off",
          got.spawn_slot >= 0 ? "on" : "off");
     return true;
@@ -632,7 +631,7 @@ void writes_before_world(uintptr_t world) {
         KilnProgramDesc d{};
         d.size = sizeof d;
         d.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY;
-        d.name = kstr(kProgramName);
+        d.name = kstr(kWriteProgramName);
         d.update = &writes_update;
         if (gf::items::attrChanged::is_resolved()) {
             d.singletons_read = KilnNames{&registry, 1, 0};
@@ -641,7 +640,7 @@ void writes_before_world(uintptr_t world) {
         d.other_write = KilnNames{other.data(), static_cast<uint32_t>(other.size()), 0};
         if (g_generations.load()) d.other_read = KilnNames{&spawn_time, 1, 0};
         if (register_program(g_owner, &d, &g_program, false) != KILN_OK) {
-            KW_E("tracked writes: program %s could not be made; World.Write is off", kProgramName);
+            KW_E("tracked writes: program %s could not be made; World.Write is off", kWriteProgramName);
             g_types.set_program(false, true);
             return;
         }
@@ -663,7 +662,7 @@ void writes_after_world() {
     uint32_t declared = 0, refused = 0;
     g_types.counts(&declared, &refused);
     if (active) KW_I("tracked writes: %u component type(s) can be written, %u listed name(s) refused", declared, refused);
-    else KW_E("tracked writes: program %s was not registered (state %u); World.Write is off", kProgramName, info.state);
+    else KW_E("tracked writes: program %s was not registered (state %u); World.Write is off", kWriteProgramName, info.state);
 }
 
 uint32_t writes_capability() { return writes_available() ? KILN_WORLD_CAP_TRACKED_WRITES : 0; }

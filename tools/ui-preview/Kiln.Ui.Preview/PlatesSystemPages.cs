@@ -135,7 +135,11 @@ internal static unsafe class PlatesSystemPages
 
     /// <summary>The shell scenes keys-many and keys-many-large (not a plate): Kiln's own three bindings as a player sees them
     /// (the menu's key, Commands, the Systems window), the preview's sample mods' and seven more, three actions sharing F6.</summary>
-    public static void KeysMany(PlateRun r) => Shell(r, ShellSection.Keys, _ =>
+    public static void KeysMany(PlateRun r) => KeysFiltered(r, changed: false, conflictsOnly: false, changedOnly: false);
+
+    /// <summary>The same bindings with the page's filters; <paramref name="changed"/>: four of them with a key that is not
+    /// the default (the mark in the cell), one of those a cleared one and one in a slot that has no default.</summary>
+    public static void KeysFiltered(PlateRun r, bool changed, bool conflictsOnly, bool changedOnly) => Shell(r, ShellSection.Keys, _ =>
     {
         static void Add(string id, string key, string name, string? owner)
         {
@@ -150,8 +154,36 @@ internal static unsafe class PlatesSystemPages
         Add("dressed-to-kill.holster", "H", "Holster weapon", "Dressed to Kill");
         Add("dressed-to-kill.outfit", "Pad:Up", "Swap outfit", "Dressed to Kill");
         Add("flamebound-ledger.open", "L", "Open the storage terminal", "Flamebound Ledger");
-        if (KilnShell.Provided(ShellSection.Keys) is PageKeys k) k.RefreshForTests();
+        foreach (var (id, key) in ((string, string)[])[("busy-hands.orders", "Ctrl+J"), ("hearth-home.ledger", "F7"),
+                     ("dressed-to-kill.holster", "None"), ("flamebound-ledger.open", "Pad:LB+X")])
+            if (changed) KeyBindings.Rebind(id, key);
+            else KeyBindings.Reset(id);
+        if (KilnShell.Provided(ShellSection.Keys) is PageKeys k)
+        {
+            k.RefreshForTests();
+            k.FilterForTests(conflictsOnly, changedOnly);
+        }
     });
+
+    /// <summary>A captured key that is asked about: the altar ledger's F6 becomes <paramref name="key"/> (J: another mod's key
+    /// already; a controller combination for its empty Controller cell).</summary>
+    public static void KeysAsked(PlateRun r, string key)
+    {
+        KeysFiltered(r, changed: false, conflictsOnly: false, changedOnly: false);
+        if (KilnShell.Provided(ShellSection.Keys) is not PageKeys k || k.Action("flame-altars.ledger") is not { } a) return;
+        var chord = KeyChord.Parse(key);
+        k.Open("binding:" + a.Id, null!);  // its row has the focus, as after the click that started the capture
+        for (var i = 0; i < 4; i++) r.Frame();
+        if (chord.IsPad)
+        {
+            // the capture was the Controller cell's: the focus there (one Right from the Keyboard cell), or the next frame
+            // selects the Keyboard cell again and the question goes as for any other cell chosen
+            Plates.Key(ImGuiKeyRight, 1); r.Frame(); Plates.Key(ImGuiKeyRight, 0);
+            for (var i = 0; i < 3; i++) r.Frame();
+        }
+        k.AskForTests(a, chord.IsPad ? KeyDevice.Controller : KeyDevice.Keyboard, chord);
+        for (var i = 0; i < 4; i++) r.Frame();
+    }
 
     // ---- 04 Server, 14 Server setup ----
 
@@ -169,7 +201,7 @@ internal static unsafe class PlatesSystemPages
         r.Settle(4);
     }
 
-    private const int ImGuiKeyUp = 515, ImGuiKeyDown = 516;
+    private const int ImGuiKeyRight = 514, ImGuiKeyUp = 515, ImGuiKeyDown = 516;
 
     // ---- 05 Conflicts ----
 

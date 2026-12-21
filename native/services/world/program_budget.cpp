@@ -84,7 +84,7 @@ KilnResult KILN_CALL program_budget(uint32_t kind, KilnProgramBudgetReply* out) 
 
     uint64_t print = 0xcbf29ce484222325ull;
     for (uint64_t v : {uint64_t{kind}, uint64_t{readiness}, uint64_t{gen}, count, game, kiln, uint64_t{ledger.taken}, uint64_t{ledger.active},
-                       static_cast<uint64_t>(L.programs_max)})
+                       uint64_t{ledger.kept}, static_cast<uint64_t>(L.programs_max)})
         print = mix(print, v);
     uint64_t rev;
     {
@@ -96,8 +96,10 @@ KilnResult KILN_CALL program_budget(uint32_t kind, KilnProgramBudgetReply* out) 
     if (readiness == KILN_CAPACITY_VALID) {
         const uint64_t other = count >= game + kiln ? count - game - kiln : UINT64_MAX;  // another loader's direct entries
         const bool engine_ok = kiln::capacity::publish(&out->engine_slots, static_cast<uint64_t>(L.programs_max), game, kiln, other, scope, rev, false);
-        const bool kiln_ok = kiln::capacity::publish(&out->kiln_slots, program_quota(), 0, ledger.active, ledger.taken - ledger.active, process,
-                                                     rev, true);
+        // Reserved: the slots of programs that cannot run, and a free slot kept for Kiln's write program until it is made
+        // (kiln#364): no mod can have it, so it is not Available
+        const bool kiln_ok = kiln::capacity::publish(&out->kiln_slots, program_quota(), 0, ledger.active,
+                                                     uint64_t{ledger.taken} - ledger.active + ledger.kept, process, rev, true);
         if (!engine_ok || !kiln_ok) readiness = KILN_CAPACITY_ACCOUNTING_MISMATCH;
     }
     if (readiness != KILN_CAPACITY_VALID) {

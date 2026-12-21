@@ -727,6 +727,17 @@
   "keyspage": {
     "search": "Rechercher par nom de mod",
     "no_match": "Aucun mod ne correspond à la recherche.",
+    "only_conflicts": "Conflits seulement",
+    "only_changed": "Modifiés seulement",
+    "only_conflicts_short": "Conflits",
+    "only_changed_short": "Modifiés",
+    "no_conflicts": "Aucun raccourci ne partage une touche.",
+    "no_changed": "Tous les raccourcis sont à leur valeur par défaut.",
+    "no_filtered": "Aucun raccourci ne correspond à la recherche et aux filtres.",
+    "no_both": "Aucun raccourci ne correspond aux deux filtres.",
+    "not_default": "Différent du défaut",
+    "confirm": "Confirmer",
+    "keep_key": "Annuler",
     "shared_with": "Partagée avec {owner} : {action}",
     "owner_action": "{owner} : {action}",
     "shared_more": {
@@ -740,7 +751,9 @@
       "emf_key": "Le mod ne peut pas utiliser cette touche. Appuie sur une autre."
     },
     "info": {
-      "emf_line": "{owner} · Par défaut : {default}. Une touche du clavier, gardée dans les réglages du mod."
+      "emf_line": "{owner} · Par défaut : {default}. Une touche du clavier, gardée dans les réglages du mod.",
+      "change": "Remplacer {from} par {to} ?",
+      "bind": "Attribuer {to} ? Rien n'est attribué ici pour l'instant."
     }
   },
   "network": {

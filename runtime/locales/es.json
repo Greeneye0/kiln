@@ -729,6 +729,17 @@
   "keyspage": {
     "search": "Buscar por nombre de mod",
     "no_match": "Ningún mod coincide con la búsqueda.",
+    "only_conflicts": "Solo conflictos",
+    "only_changed": "Solo modificadas",
+    "only_conflicts_short": "Conflictos",
+    "only_changed_short": "Modificadas",
+    "no_conflicts": "Ninguna asignación comparte tecla.",
+    "no_changed": "Todas las asignaciones tienen su valor predeterminado.",
+    "no_filtered": "Ninguna asignación coincide con la búsqueda y los filtros.",
+    "no_both": "Ninguna asignación coincide con ambos filtros.",
+    "not_default": "No es la predeterminada",
+    "confirm": "Confirmar",
+    "keep_key": "Cancelar",
     "shared_with": "Compartida con {owner}: {action}",
     "owner_action": "{owner}: {action}",
     "shared_more": {
@@ -742,7 +753,9 @@
       "emf_key": "El mod no puede usar esa tecla. Pulsa otra."
     },
     "info": {
-      "emf_line": "{owner} · Predeterminada: {default}. Una tecla del teclado, guardada en los ajustes del mod."
+      "emf_line": "{owner} · Predeterminada: {default}. Una tecla del teclado, guardada en los ajustes del mod.",
+      "change": "¿Cambiar {from} por {to}?",
+      "bind": "¿Asignar {to}? Aquí no hay nada asignado ahora."
     }
   },
   "network": {

@@ -183,7 +183,7 @@ struct Queue {
 };
 alignas(8) static uint8_t died_blocks[4][256], hit_blocks[8][256];
 static Queue died_q, hit_q;
-static uint64_t iter[1];
+static uint64_t iter[2];
 static void fill(Queue& q, uint8_t (*blocks)[256], const std::vector<std::vector<uint8_t>>& recs, uint32_t stride) {
     std::memset(blocks, 0, sizeof(uint8_t[256]) * 4);
     size_t b = 0, off = 0;
@@ -211,6 +211,7 @@ static std::vector<uint8_t> hit(uint32_t target, uint32_t source) {
     std::memcpy(r.data() + 148, &target, 4);
     return r;
 }
+constexpr int32_t kDiedSlot = 0, kHitSlot = 1;
 // One server step at `ms`: the relays copy this step's events, then the after-step parts run (events, then players).
 static void step(uint64_t ms, const std::vector<uint32_t>& deaths = {}, const std::vector<std::pair<uint32_t, uint32_t>>& hits = {}) {
     clock_ms = ms;
@@ -219,14 +220,10 @@ static void step(uint64_t ms, const std::vector<uint32_t>& deaths = {}, const st
     for (auto [t, s] : hits) h.push_back(hit(t, s));
     fill(died_q, died_blocks, d, 16);
     fill(hit_q, hit_blocks, h, 248);
-    if (programs.count("emf_ev_EntityDiedEvent")) {
-        iter[0] = reinterpret_cast<uintptr_t>(&died_q);
-        auto& p = programs.at("emf_ev_EntityDiedEvent");
-        p.each(nullptr, iter, 0, p.user);
-    }
-    if (programs.count("emf_ev_HitEvent")) {
-        iter[0] = reinterpret_cast<uintptr_t>(&hit_q);
-        auto& p = programs.at("emf_ev_HitEvent");
+    if (programs.count("emf_ev")) {  // one relay for both, each type in its own slot
+        iter[kDiedSlot] = reinterpret_cast<uintptr_t>(&died_q);
+        iter[kHitSlot] = reinterpret_cast<uintptr_t>(&hit_q);
+        auto& p = programs.at("emf_ev");
         p.each(nullptr, iter, 0, p.user);
     }
     events_after_step(server(), EMF_WORLD_SERVER);
@@ -277,7 +274,11 @@ static void setup(KilnApi& api, KilnWorldApi& world) {
         *h = programs.size();
         return KILN_OK;
     };
-    world.program_slot = [](KilnHandle, int32_t kind, KilnStr) -> int32_t { return kind == KILN_SLOT_EVENT_IN ? 0 : -1; };
+    world.program_slot = [](KilnHandle, int32_t kind, KilnStr n) -> int32_t {
+        const std::string s(n.ptr, n.len);
+        if (kind != KILN_SLOT_EVENT_IN) return -1;
+        return s == "EntityDiedEvent" ? kDiedSlot : s == "HitEvent" ? kHitSlot : -1;
+    };
     world.unregister_program = [](KilnHandle) -> KilnResult { return KILN_OK; };
     S.world = &world;
 
@@ -324,6 +325,11 @@ static void setup(KilnApi& api, KilnWorldApi& world) {
             if (s == t->name) return as_type(t);
         return nullptr;
     };
+    types.event_type_count = []() -> uint32_t { return 4; };  // the game's event list, its base types included
+    types.event_type_at = [](uint32_t i) -> const KilnType* {
+        const FakeType* events[] = {&base_hit, &died_event, &game_event, &hit_event};
+        return i < 4 ? as_type(events[i]) : nullptr;
+    };
     types.type_info = [](const KilnType* t, KilnTypeInfo* out) -> KilnResult {
         if (!t || !out || out->size != sizeof(KilnTypeInfo)) return KILN_ERR_INVALID_ARGUMENT;
         const FakeType* f = of(t);
@@ -352,7 +358,7 @@ static void test_roster(EmfApi& t) {
     players_on_ready(true);
     events_on_ready();
     players_after_ready();
-    CHECK(programs.count("emf_ev_EntityDiedEvent") == 1 && programs.count("emf_ev_HitEvent") == 1);
+    CHECK(programs.size() == 1 && programs.count("emf_ev") == 1 && programs.at("emf_ev").events_in.count == 2);
 
     // the host (1), a player whose game still loads (2), one whose account is not known yet (3)
     players_now = {{2, 0x22, KILN_PLAYER_HAS_GAMEPLAY}, {1, 0x11, KILN_PLAYER_HAS_GAMEPLAY}, {3, 0, 0}};

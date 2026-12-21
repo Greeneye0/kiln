@@ -131,6 +131,14 @@ int main() {
     g_table.pop_back();
     const auto r2 = ask(KILN_WORLD_SERVER).second;
     check(r2.engine_slots.revision > rev && r2.engine_slots.reserved == 1, "a change: a higher revision");
+    // A free slot kept for Kiln's write program until it is made (kiln#364): no mod can have it, so it is reserved
+    g_ledger.kept = 1;
+    const auto r3 = ask(KILN_WORLD_SERVER).second;
+    check(r3.readiness == KILN_CAPACITY_VALID && r3.kiln_slots.capacity == 64 && r3.kiln_slots.kiln_used == 13 &&
+              r3.kiln_slots.reserved == 3 && r3.kiln_slots.revision > r2.kiln_slots.revision,
+          "a slot kept for the write program is reserved: 64, 13 in use, 3 reserved (48 left), a new revision");
+    g_ledger.kept = 0;
+    check(ask(KILN_WORLD_SERVER).second.kiln_slots.reserved == 2, "made, it is one of the taken slots: nothing kept");
     check(ask(KILN_WORLD_CLIENT).second.readiness == KILN_CAPACITY_NO_WORLD, "the client kind on a dedicated server: NoWorld");
 
     // counts that do not add up are never room

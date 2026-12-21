@@ -4628,6 +4628,30 @@ fn clr_failure_emits_problem_and_marks_mods_json_stale() {
 }
 
 #[test]
+fn full_world_program_slots_and_no_world_write_are_told() {
+    let f = Fx::healthy("world-slots");
+    let head = "[I 11:00:00.000] [kiln] Kiln 0.2.0-dev.22 starting (pid 412)\n[I 11:00:00.100] [kiln] boot complete; handing control to the game\n";
+    let refused = |n: usize| (0..n).map(|i| format!("[E 11:00:01.000] [service:kiln-world.dll] program 'prog_{i}' refused: kiln.world holds 64 programs at most (all of Kiln's services and mods together)\n")).collect::<String>();
+    f.w("kiln/logs/kiln.log", format!("{head}{}[E 11:00:09.000] [service:kiln-world.dll] tracked writes: program kiln_world_writes could not be made; World.Write is off\n", refused(10)));
+    let r = build(&f.input());
+    let off = finding(&r, "world-writes-off");
+    assert_eq!(off.level, Level::Problem);
+    assert!(off.text.contains("World.Write was off") && off.text.contains("kiln_world_writes could not be made"), "{}", off.text);
+    assert!(off.text.ends_with("If the world program slots were full too, switch off a mod you do not need."), "{}", off.text);
+    let full = finding(&r, "world-programs-full");
+    assert_eq!(full.level, Level::Warning);
+    assert!(full.text.contains("prog_0, prog_1") && full.text.contains("prog_7 and 2 more.") && !full.text.contains("prog_8"), "{}", full.text);
+    assert!(full.text.contains("these world programs did not start") && full.text.contains("the mods that use them"), "{}", full.text);
+    assert!(r.summary.contains("World.Write was off"), "{}", r.summary);
+
+    // one program too many and Kiln's own there: the warning alone
+    f.w("kiln/logs/kiln.log", format!("{head}{}", refused(1)));
+    let r = build(&f.input());
+    assert!(finding(&r, "world-programs-full").text.contains("did not start: prog_0. Parts"));
+    assert!(!r.findings.iter().any(|x| x.id == "world-writes-off"), "{:#?}", r.findings);
+}
+
+#[test]
 fn mods_json_mismatched_boot_id_and_legacy_timestamps_detect_staleness() {
     let f = Fx::healthy("mods-bootid-stale");
     f.w("kiln/state/boot.json", serde_json::to_vec(&serde_json::json!({
