@@ -181,8 +181,8 @@ public static class CreatureVariants
 
     // ---------------------------------------------------------------------------------------------- internals ----
 
-    // Add's checks before it registers anything (the retired instance's own Register runs them, then registers nothing): an
-    // id and a base, an id no other owner holds, a base known now or later.
+    // Add's checks before it registers anything (also the retired instance's own Register, which then registers nothing): an
+    // id and a base, an id no other owner holds, a base known now or later (not a typo).
     private static void CheckAdd(CreatureVariant v, ulong owner)
     {
         if (string.IsNullOrWhiteSpace(v.Id)) throw new ArgumentException("a variant needs an id");
@@ -194,17 +194,11 @@ public static class CreatureVariants
 
     internal static Entry Add(CreatureVariant v, Creatures.OwnerKey owner, string source)
     {
-        if (string.IsNullOrWhiteSpace(v.Id)) throw new ArgumentException("a variant needs an id");
-        if (string.IsNullOrWhiteSpace(v.Base)) throw new ArgumentException($"variant {v.Id} needs a base template");
-        if (ById.TryGetValue(v.Id, out var old) && old.Owner.Native != owner.Native)
-            throw new ArgumentException($"variant id '{v.Id}' belongs to {old.Owner.Name}");
+        CheckAdd(v, owner.Native);
         var e = new Entry { Variant = v, Owner = owner, Source = source };
+        // a kiln.content clone that is not in kiln.spawn's list yet: keep it and resolve on first use
         if (!TryResolveBase(e))
-        {
-            // a kiln.content clone that is not in kiln.spawn's list yet, or a typo: keep it and resolve on first use
-            if (!IsKnownLater(v.Base)) throw new ArgumentException($"variant {v.Id}: unknown base template '{v.Base}'");
             Backend.Current.Log(0, LogLevel.Info, $"Kiln.Creatures: variant {v.Id}: base '{v.Base}' is not loaded yet; resolved when it appears");
-        }
         ById[v.Id] = e;
         if (v.Persist && owner.Mod is { } mod) StartPersistPump(mod);
         return e;
