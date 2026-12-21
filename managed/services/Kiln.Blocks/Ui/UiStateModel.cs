@@ -348,6 +348,23 @@ public abstract record UiDataSnapshot
 /// <param name="Version">The source's version after the publication was committed.</param>
 public sealed record UiDataPublishResult(bool Ok, string? Reason, ulong Version) : IKilnResult;
 
+/// <summary>A data source's last committed publication (<see cref="BlockUi.Bindings.Current"/>): what
+/// <see cref="BlockUi.Bindings.Publish"/> took, and the version it was committed at. Since 1.0.</summary>
+/// <param name="Snapshot">The publication in the terms Publish took: a scalar, rows in their order, or a tree's nodes
+/// (each node before its children, children in the order they were given).</param>
+/// <param name="Version">The source's version it was committed at: the <see cref="UiDataPublishResult.Version"/> its
+/// Publish answered, and <see cref="UiBindingValueChangedEvent.NewVersion"/>.</param>
+public sealed record UiDataPublication(UiDataSnapshot Snapshot, ulong Version)
+{
+    /// <summary>"3 rows at version 4", "A value at version 1", "5 nodes at version 2". Never null or empty.</summary>
+    public string DisplayName => Snapshot switch
+    {
+        UiDataSnapshot.Rows r => $"{r.Values?.Count ?? 0} row{(r.Values?.Count == 1 ? "" : "s")} at version {Version}",
+        UiDataSnapshot.Tree t => $"{t.Values?.Count ?? 0} node{(t.Values?.Count == 1 ? "" : "s")} at version {Version}",
+        _ => $"A value at version {Version}",
+    };
+}
+
 /// <summary>A data source of a mod (<see cref="BlockUi.Bindings.Define"/>). Dispose it to take the source away.</summary>
 public sealed class UiDataRegistration : IKilnResult, IDisposable
 {

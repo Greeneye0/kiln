@@ -121,8 +121,76 @@ public static class StationMenus
     /// workshop, or is listed twice; a station without a workshop of its own.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
     /// <exception cref="KilnUnavailableException"><c>stationmenus.store</c>: this Kiln has no store for station menus.</exception>
+    /// <seealso cref="Find"/>
+    /// <seealso cref="Layers"/>
     [TickThreadOnly, RequiresCapability("stationmenus.store")]
     public static MenuDefinitionResult Define(BlockHandle<StationBlock> station, StationMenuDefinition definition) => StationMenuRuntime.Define(station, definition);
+
+    /// <summary>
+    /// The calling mod's layer of the key <paramref name="key"/> (<see cref="StationMenuDefinition.Key"/>): the station and the
+    /// definition as <see cref="Define"/> took them, while the store holds it. Null when this mod has no layer of that key: never
+    /// defined (a Define that answered Ok false changed nothing, so an earlier layer of the key still reads), its registration
+    /// was disposed, or the mod unloaded or reloaded. Since 1.0.
+    /// </summary>
+    /// <remarks>One layer per key: the same key over another station moved it there, and this reads where it is now. It reads
+    /// the layout as defined: a recipe the store left out later because it went from the game (at a content change) is still
+    /// listed. Another mod's layer of the same key is not this one (<see cref="Layers"/> lists every mod's). Needs no
+    /// capability: without <c>stationmenus.store</c> nothing was defined, and it answers null.</remarks>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
+    [TickThreadOnly]
+    public static StationMenuLayer? Find(string key) => StationMenuRuntime.Find(key);
+
+    /// <summary>
+    /// Every mod's layers that <see cref="Define"/> laid over <paramref name="station"/> on this game and the store holds,
+    /// in the order the store took them: the last one lies over the others. Each with the mod that defined it, its definition
+    /// as Define took it, and the generation the store took it at. Empty when none, and for a station without a workshop of
+    /// its own. A new list each call. Since 1.0.
+    /// </summary>
+    /// <remarks>
+    /// <para>These are the mods' run-time layers only. What the menu shows can still differ: a station's own tabs
+    /// (<see cref="MenuBlock.Tabs"/>, read from its block) are a layer of the store too, under these until the store takes them
+    /// again at a content change; the <c>kiln:stationMenus</c> registry can move recipes between tabs; and a game joined to a
+    /// server shows the server's menus over its own. A layer of a mod that unloaded leaves the list with it.</para>
+    /// <para>Needs no capability: without <c>stationmenus.store</c> it is empty.</para>
+    /// </remarks>
+    /// <param name="station">A station of any loaded mod, as <see cref="Blocks.Define{T}"/> or <see cref="Blocks.Find"/> gave it.</param>
+    /// <exception cref="ArgumentException">A handle that does not say where its station's workshop is (not one Blocks gave).</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    [TickThreadOnly]
+    public static IReadOnlyList<StationMenuLayer> Layers(BlockHandle<StationBlock> station) => StationMenuRuntime.Layers(station);
+}
+
+/// <summary>A layout a mod laid over a station's menu with <see cref="StationMenus.Define"/>, as the store holds it
+/// (<see cref="StationMenus.Find"/>, <see cref="StationMenus.Layers"/>). Since 1.0.</summary>
+public sealed class StationMenuLayer
+{
+    internal StationMenuLayer(string mod, BlockHandle<StationBlock> station, StationMenuDefinition definition, Guid definitionId, ulong generation)
+    {
+        Mod = mod;
+        Station = station;
+        Definition = definition;
+        DefinitionId = definitionId;
+        Generation = generation;
+    }
+
+    /// <summary>The id of the mod that defined it.</summary>
+    public string Mod { get; }
+
+    /// <summary>The station it lies over, as Define took it.</summary>
+    public BlockHandle<StationBlock> Station { get; }
+
+    /// <summary>The layout as Define took it (a copy: changing its lists changes nothing in Kiln).</summary>
+    public StationMenuDefinition Definition { get; }
+
+    /// <summary>The layout's id: <see cref="StationMenuRegistration.DefinitionId"/>.</summary>
+    public Guid DefinitionId { get; }
+
+    /// <summary>The generation of this game's station menus when the store took this layout (the same layout defined again
+    /// keeps it). A larger one was taken later.</summary>
+    public ulong Generation { get; }
+
+    /// <summary>"spells (rune-mod, 3 tabs)". Never null or empty.</summary>
+    public string DisplayName => $"{Definition.Key} ({Mod}, {Definition.Tabs.Count} tab{(Definition.Tabs.Count == 1 ? "" : "s")})";
 }
 
 /// <summary>A <see cref="StationRecipeRef"/> in JSON: a string, <c>"key"</c> or <c>"mod:key"</c>, checked as it is read.</summary>

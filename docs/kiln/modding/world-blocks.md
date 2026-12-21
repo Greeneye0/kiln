@@ -188,6 +188,14 @@ Blocks.Define("bolts", new ItemBlock { Name = "Bolts", Recipe = new RecipeBlock 
   content), `PeersLackStationMenus` (a player in the world has a Kiln too old for menus), `NoHoldGate`.
   `StationMenuDefinitionChangedEvent` follows every change; on a game client `StationMenuAppliedEvent` says when the
   game built the menu (or refused it, with the reason).
+- **Read it back** (API contract, section 5; since 1.0). On the tick thread, `StationMenus.Find(key)` gives the calling
+  mod's layer of that key as `StationMenus.Define` took it: a `StationMenuLayer` with the station, the definition (a
+  copy, as written: a recipe the store left out later is still listed), its `DefinitionId` and the `Generation` the
+  store took it at. Null when the mod has none of that key: never defined (an `Ok = false` changed nothing), disposed,
+  or the mod unloaded. `StationMenus.Layers(station)` lists every mod's layers over a station in the order the store
+  took them, the last lying over the others; a layer of a mod that unloaded leaves the list with it. These are the mods'
+  code layers only: the block's own tabs, the `kiln:stationMenus` registry and, on a joined game, the server's menus
+  can still change what the menu shows.
 - **Players.** A server sends its menus to Kiln players (channel `kiln:station-menu`, [../sync.md](../sync.md#station-menus)).
   While a menu exists, a player whose Kiln is too old for it is refused before entering the world ("station-menu
   protocol1 required"). Players without Kiln are not refused for it: they never get a mod's own station.

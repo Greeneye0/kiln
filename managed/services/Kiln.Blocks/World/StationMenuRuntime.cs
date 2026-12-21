@@ -32,6 +32,13 @@ internal static class StationMenuRuntime
         public string State = "pending";
         public string Reason = StationMenuCompiler.PendingContent;
         public string? Told;
+        /// <summary>A layer of StationMenus.Define: the station and the definition as Define took them (a copy), for the
+        /// reads (StationMenus.Find, Layers). Null for a station's own tabs.</summary>
+        public BlockHandle<StationBlock>? DefinedOn;
+        public StationMenuDefinition? Definition;
+        /// <summary>The store's generation when it took <see cref="Record"/> (an identical define keeps the earlier one): the
+        /// order in which the store took the layers.</summary>
+        public ulong StoredAt;
     }
 
     private static readonly object Gate = new();
@@ -176,6 +183,7 @@ internal static class StationMenuRuntime
             return;
         }
         (intent.Accepted, intent.Record, intent.Handle, intent.State, intent.Reason, intent.Told) = (true, res.Record, r.Handle, "applied", "", null);
+        intent.StoredAt = r.Generation;
         var tabs = intent.Menu.Tabs.Count;
         BlocksBridge.Log(LogLevel.Info, $"blocks: {intent.Mod}: station {intent.Station.Mod}:{intent.Station.Key}, menu {intent.Menu.Key}: {tabs} tab(s) stored"
             + (res.Pruned > 0 ? $", {res.Pruned} recipe(s) left out (no longer in the game)" : "") + $" (generation {r.Generation})");
@@ -224,9 +232,12 @@ internal static class StationMenuRuntime
         StationMenuRegistration? registration;
         lock (Gate)
         {
+            // the same record again is no change to the store: the layer keeps the generation it was taken at
+            var stored = Intents.GetValueOrDefault((owner, menu.Id)) is { Record: { } was, StoredAt: > 0 } old && was == res.Record ? old.StoredAt : r.Generation;
             Intents[(owner, menu.Id)] = new Intent(info, menu, owner, caller.Info.Id, null)
             {
                 Attempted = true, Accepted = true, Record = res.Record, Handle = r.Handle, State = "applied", Reason = "",
+                DefinedOn = station, Definition = Copy(definition), StoredAt = stored,
             };
             if (!Registrations.TryGetValue(r.Handle, out registration) || registration.Disposed)
                 Registrations[r.Handle] = registration = new StationMenuRegistration(owner, r.Handle, menu.Id);
@@ -234,6 +245,44 @@ internal static class StationMenuRuntime
         Watch(caller, owner);
         return new MenuDefinitionResult { Ok = true, Registration = registration, Generation = r.Generation };
     }
+
+    // ---- StationMenus.Find and Layers ----------------------------------------------------------------------------------
+
+    /// <summary>The calling mod's layer of <paramref name="key"/> (StationMenus.Find); null when it has none.</summary>
+    internal static StationMenuLayer? Find(string key)
+    {
+        Services.RequireTickThread("StationMenus.Find");
+        var caller = ModContext.CurrentMod ?? throw new InvalidOperationException("StationMenus.Find must be called from a mod's code");
+        if (!StationMenuCompiler.ValidKey(key)) return null;
+        var id = BlockIds.Derive(caller.Info.Id, "menu-layout", key);
+        var owner = caller.Owner;  // Define's owner (BlocksBridge.CallerOwner), without its content tracking
+        lock (Gate) return Intents.GetValueOrDefault((owner, id)) is { } i && Layer(i) is { } layer ? layer : null;
+    }
+
+    /// <summary>Every mod's layers over <paramref name="station"/>, in the order the store took them (StationMenus.Layers).</summary>
+    internal static IReadOnlyList<StationMenuLayer> Layers(BlockHandle<StationBlock> station)
+    {
+        ArgumentNullException.ThrowIfNull(station);
+        Services.RequireTickThread("StationMenus.Layers");
+        if (station is not StationHandle { MenuStation: { } info })
+            throw new ArgumentException($"{station}: this handle does not say where the station's workshop is: use the handle Blocks.Define or Blocks.Find gave", nameof(station));
+        if (!info.Own) return [];
+        lock (Gate)
+            return [.. Intents.Values.Where(i => i.Station.WorkshopId == info.WorkshopId && !RetiredOwners.Contains(i.Owner))
+                .OrderBy(i => i.StoredAt).ThenBy(i => i.Handle).Select(Layer).OfType<StationMenuLayer>()];
+    }
+
+    // A layer of StationMenus.Define the store holds, as the reads give it; null for a station's own tabs or one not stored.
+    private static StationMenuLayer? Layer(Intent i) =>
+        i is { Inline: false, Accepted: true, Record: not null, DefinedOn: { } station, Definition: { } definition } && !RetiredOwners.Contains(i.Owner)
+            ? new StationMenuLayer(i.Mod, station, Copy(definition), i.Menu.Id, i.StoredAt)
+            : null;
+
+    // A definition's lists as they are now: what Define took stays as it took it, and a read's copy is the caller's to change.
+    private static StationMenuDefinition Copy(StationMenuDefinition d) => d with
+    {
+        Tabs = [.. d.Tabs.Select(t => t with { Sets = [.. t.Sets.Select(s => s with { Recipes = [.. s.Recipes] })] })],
+    };
 
     internal static void Dispose(StationMenuRegistration registration)
     {

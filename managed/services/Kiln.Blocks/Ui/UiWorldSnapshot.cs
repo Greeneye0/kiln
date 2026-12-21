@@ -79,14 +79,22 @@ public sealed record UiWorldReadResult(bool Ok, string? Reason, UiWorldSnapshot?
 public sealed class UiDemandRegistration : IKilnResult, IDisposable
 {
     private Action? _release;
+    private readonly UiWorldFields _fields;
 
-    internal UiDemandRegistration(bool ok, string? reason, ulong handle, Action? release)
+    internal UiDemandRegistration(bool ok, string? reason, ulong handle, Action? release, UiWorldFields fields = UiWorldFields.None)
     {
         Ok = ok;
         Reason = reason;
         Handle = handle;
         _release = release;
+        _fields = release == null ? UiWorldFields.None : fields;
     }
+
+    /// <summary>The groups this registration asks kiln-core to collect: the <c>fields</c> <see cref="BlockUi.DemandWorld"/>
+    /// took. <see cref="UiWorldFields.None"/> when it was refused, and once it is disposed (it asks for nothing then).
+    /// Only this registration's: <see cref="BlockUi.ReadWorld"/> has what every demand together collects. Any thread.
+    /// Since 1.0.</summary>
+    public UiWorldFields Fields => Volatile.Read(ref _release) == null ? UiWorldFields.None : _fields;
 
     /// <inheritdoc/>
     public bool Ok { get; }

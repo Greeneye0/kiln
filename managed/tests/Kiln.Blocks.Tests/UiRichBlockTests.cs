@@ -492,6 +492,96 @@ public sealed class UiRichBlockTests : IDisposable
         Assert.Single(_events.OfType<UiBindingValueChangedEvent>());
     }
 
+    [Fact]
+    public async Task Bindings_read_back_the_schema_the_ids_and_the_last_committed_publication()
+    {
+        var outer = ModContext.CurrentMod;
+        var mine = HostAccess.CreateContext(new ModInfo(Mod, Mod, "1", ""), 0x51, "");
+        ModContext.CurrentMod = mine;
+        try
+        {
+            var rows = new UiDataSchema(UiDataShape.Rows, Fields: [new("name", UiScalarType.String), new("done", UiScalarType.Bool), new("n", UiScalarType.UInt64)]);
+            var gold = new UiDataSchema(UiDataShape.Scalar, ScalarType: UiScalarType.Decimal);
+            var tree = new UiDataSchema(UiDataShape.Tree, Fields: [new("w", UiScalarType.Float64), new("d", UiScalarType.Int64)]);
+            Assert.Null(BlockUi.Bindings.Schema("quests"));
+            Assert.Empty(BlockUi.Bindings.Defined);
+            using var q = BlockUi.Bindings.Define("quests", rows);
+            using var g = BlockUi.Bindings.Define("gold", gold);
+            var t = BlockUi.Bindings.Define("map", tree);
+            Assert.Same(rows, BlockUi.Bindings.Schema("quests"));
+            Assert.Same(tree, BlockUi.Bindings.Schema("map"));
+            Assert.Equal(["gold", "map", "quests"], BlockUi.Bindings.Defined);
+            Assert.Null(BlockUi.Bindings.Current("quests"));                 // defined, nothing published
+
+            UiDataRow Quest(string key, string name, bool done, ulong n) => new(key, new Dictionary<string, UiScalar>
+            {
+                ["name"] = new UiScalar.String(name), ["done"] = new UiScalar.Bool(done), ["n"] = new UiScalar.UInt64(n),
+            });
+            var published = BlockUi.Bindings.Publish("quests", new UiDataSnapshot.Rows([Quest("q2", "Well", true, 3), Quest("q1", "Spring", false, ulong.MaxValue)]));
+            Assert.Null(BlockUi.Bindings.Current("quests"));                 // queued: not committed yet
+            UiDataRegistry.Commit();
+            var result = await published;
+            var current = BlockUi.Bindings.Current("quests")!;
+            Assert.Equal(result.Version, current.Version);
+            var back = Assert.IsType<UiDataSnapshot.Rows>(current.Snapshot);
+            Assert.Equal(["q2", "q1"], back.Values.Select(r => r.Key));     // in the order published
+            Assert.Equal(3, back.Values[0].Values.Count);                    // the fields only: the key is the row's Key
+            Assert.Equal((UiScalar)new UiScalar.String("Well"), back.Values[0].Values["name"]);
+            Assert.Equal((UiScalar)new UiScalar.Bool(true), back.Values[0].Values["done"]);
+            Assert.Equal((UiScalar)new UiScalar.UInt64(ulong.MaxValue), back.Values[1].Values["n"]);
+            Assert.Equal($"2 rows at version {result.Version}", current.DisplayName);
+
+            // a refused publication leaves the last committed one
+            Assert.False((await BlockUi.Bindings.Publish("quests", new UiDataSnapshot.Rows([Quest("q1", "a", false, 1), Quest("q1", "b", false, 2)]))).Ok);
+            UiDataRegistry.Commit();
+            Assert.Equal(result.Version, BlockUi.Bindings.Current("quests")!.Version);
+
+            var coins = BlockUi.Bindings.Publish("gold", new UiDataSnapshot.Scalar(new UiScalar.Decimal(1.50m)));
+            // a tree: each node before its children, children in the order given
+            var map = BlockUi.Bindings.Publish("map", new UiDataSnapshot.Tree([
+                new("b", "a", "B", new Dictionary<string, UiScalar> { ["w"] = new UiScalar.Float64(0.25), ["d"] = new UiScalar.Int64(-2) }),
+                new("a", null, "A", new Dictionary<string, UiScalar> { ["w"] = new UiScalar.Float64(1), ["d"] = new UiScalar.Int64(0) }),
+                new("c", "a", "C", new Dictionary<string, UiScalar> { ["w"] = new UiScalar.Float64(2), ["d"] = new UiScalar.Int64(long.MinValue) }),
+            ]));
+            UiDataRegistry.Commit();
+            Assert.Equal((UiScalar)new UiScalar.Decimal(1.50m), Assert.IsType<UiDataSnapshot.Scalar>(BlockUi.Bindings.Current("gold")!.Snapshot).Value);
+            Assert.Equal((await coins).Version, BlockUi.Bindings.Current("gold")!.Version);
+            var nodes = Assert.IsType<UiDataSnapshot.Tree>(BlockUi.Bindings.Current("map")!.Snapshot).Values;
+            Assert.Equal(["a", "b", "c"], nodes.Select(n => n.Key));
+            Assert.Equal(new string?[] { null, "a", "a" }, nodes.Select(n => n.ParentKey));
+            Assert.Equal(["A", "B", "C"], nodes.Select(n => n.Label.For("*")));
+            Assert.Equal((UiScalar)new UiScalar.Float64(0.25), nodes[1].Values["w"]);
+            Assert.Equal((UiScalar)new UiScalar.Int64(long.MinValue), nodes[2].Values["d"]);
+            Assert.True((await map).Ok);
+
+            // another mod reads none of these
+            ModContext.CurrentMod = HostAccess.CreateContext(new ModInfo("rich-other", "rich-other", "1", ""), 0x52, "");
+            Assert.Null(BlockUi.Bindings.Schema("quests"));
+            Assert.Empty(BlockUi.Bindings.Defined);
+            Assert.Null(BlockUi.Bindings.Current("quests"));
+            ModContext.CurrentMod = mine;
+
+            // disposed: gone
+            t.Dispose();
+            Assert.Null(BlockUi.Bindings.Schema("map"));
+            Assert.Null(BlockUi.Bindings.Current("map"));
+            Assert.Equal(["gold", "quests"], BlockUi.Bindings.Defined);
+            Assert.Null(BlockUi.Bindings.Schema(null!));
+            Assert.Null(BlockUi.Bindings.Current(null!));
+
+            // outside a mod's code: the do's error
+            ModContext.CurrentMod = null;
+            Assert.Throws<InvalidOperationException>(() => BlockUi.Bindings.Schema("quests"));
+            Assert.Throws<InvalidOperationException>(() => BlockUi.Bindings.Defined);
+            Assert.Throws<InvalidOperationException>(() => BlockUi.Bindings.Current("quests"));
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+            UiDataRegistry.Forget(Mod);
+        }
+    }
+
     [Theory]
     [InlineData("b", "a", "a", "b")]       // a loop
     [InlineData("a", null, "a", "zz")]     // a missing parent

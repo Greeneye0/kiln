@@ -290,6 +290,25 @@ is open the overlay keeps key presses and typed characters from the game and its
 so no movement key stays held. Tab moves to the next widget, Enter and Escape as above. A text is cut at a character to its
 `maxBytes` before anything is written, and never holds a NUL.
 
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 1.0). Each mod reads only its own
+sources and demands:
+
+- `BlockUi.Bindings.Define(id, schema)` → `BlockUi.Bindings.Schema(id)` (the schema as Define took it) and
+  `BlockUi.Bindings.Defined` (the ids of the mod's sources now, in ordinal order). Null and empty once the registration is
+  disposed or the mod unloads.
+- `BlockUi.Bindings.Publish(id, snapshot)` → `BlockUi.Bindings.Current(id)`: a `UiDataPublication` with the last
+  **committed** snapshot, in the terms Publish took (a scalar; rows in their order with their fields; a tree's nodes each
+  before its children) and the version it was committed at. A publication shows there once its task completed `Ok`, not
+  while it waits; a refused or superseded one never does. Null before the first commit, and on a dedicated server, where
+  Publish is refused.
+- `BlockUi.DemandWorld(fields)` → `UiDemandRegistration.Fields`: the groups this demand asks for (not what every demand
+  together collects); `None` when it was refused or after `Dispose`.
+
+`Schema`, `Defined` and `Current` work on any thread and on every side, like `Define`, and need no capability; outside a
+mod's code they throw `InvalidOperationException`.
+
 ## What it costs
 
 - **A closed window costs nothing.** It is not drawn and reads nothing.

@@ -290,6 +290,26 @@ public sealed unsafe class UiWorldSnapshotBindingTests : IDisposable
     }
 
     [Fact]
+    public void A_demand_reads_back_the_fields_it_asked_for_until_it_is_disposed()
+    {
+        var d = BlockUi.DemandWorld(UiWorldFields.LocalVitals | UiWorldFields.HostTime);
+        var e = BlockUi.DemandWorld(UiWorldFields.LocalInventory);
+        Assert.Equal(UiWorldFields.LocalVitals | UiWorldFields.HostTime, d.Fields);
+        Assert.Equal(UiWorldFields.LocalInventory, e.Fields);  // its own, not what every demand together collects
+        d.Dispose();
+        Assert.Equal(UiWorldFields.None, d.Fields);
+        Assert.Equal(UiWorldFields.LocalInventory, e.Fields);
+        e.Dispose();
+        Assert.Equal(UiWorldFields.None, e.Fields);
+        // refused: it asks for nothing
+        _demandOk = 0;
+        _demandReason = N.ReasonBudget;
+        var refused = BlockUi.DemandWorld(UiWorldFields.LocalPosition);
+        Assert.False(refused.Ok);
+        Assert.Equal(UiWorldFields.None, refused.Fields);
+    }
+
+    [Fact]
     public void A_refused_demand_is_Ok_false_with_its_reason()
     {
         _demandOk = 0;

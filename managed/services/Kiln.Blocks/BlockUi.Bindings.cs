@@ -24,6 +24,8 @@ public static partial class BlockUi
         /// the source on every side and publish where there is an overlay.</summary>
         /// <exception cref="ArgumentException">A bad id or schema (fields: at most 16, ids <c>[a-z][a-z0-9_-]{0,63}</c>, none of the built-in key/label/parent/depth).</exception>
         /// <exception cref="InvalidOperationException">Called outside a mod's code.</exception>
+        /// <seealso cref="Schema"/>
+        /// <seealso cref="Defined"/>
         [AnyThread]
         public static UiDataRegistration Define(string id, UiDataSchema schema)
         {
@@ -38,11 +40,44 @@ public static partial class BlockUi
         /// <exception cref="ArgumentException">The snapshot does not fit the schema (shape, a missing field, a field's type).</exception>
         /// <exception cref="InvalidOperationException">Called outside a mod's code.</exception>
         /// <exception cref="KilnUnavailableException"><c>ui.blocks.bindings</c> is off.</exception>
+        /// <seealso cref="Current"/>
         [ClientOnly, AnyThread, RequiresCapability(Capability)]
         public static Task<UiDataPublishResult> Publish(string id, UiDataSnapshot snapshot)
         {
             var mod = Owner();
             return UiDataRegistry.Publish(mod, id, snapshot);
+        }
+
+        /// <summary>The schema of this mod's data source <paramref name="id"/>, as <see cref="Define"/> took it; null when
+        /// this mod has none of that id (never defined, or its registration was disposed, or the mod unloaded). Another
+        /// mod's source of the same id is not this one. Every side, like Define. Since 1.0.</summary>
+        /// <exception cref="InvalidOperationException">Called outside a mod's code.</exception>
+        [AnyThread]
+        public static UiDataSchema? Schema(string id)
+        {
+            var mod = Mod();
+            return id == null ? null : UiDataRegistry.SchemaOf(mod, id);
+        }
+
+        /// <summary>The ids of this mod's data sources now (<see cref="Define"/>d and not disposed), in ordinal order. A new
+        /// list each call. Every side. Since 1.0.</summary>
+        /// <exception cref="InvalidOperationException">Called outside a mod's code.</exception>
+        [AnyThread]
+        public static IReadOnlyList<string> Defined => UiDataRegistry.IdsOf(Mod());
+
+        /// <summary>The last committed publication of this mod's data source <paramref name="id"/> (what windows show), in
+        /// the terms <see cref="Publish"/> took, with the version it was committed at. Null before the first commit, and
+        /// when this mod has no source of that id. Since 1.0.</summary>
+        /// <remarks>A publication shows here once its Publish task completed Ok (at Kiln's next service tick), not while it
+        /// waits; one refused or superseded never does. A tree's nodes come each before its children, children in the
+        /// order they were given. A dedicated server, where Publish is refused, answers null. Needs no capability (null
+        /// without <c>ui.blocks.bindings</c>). The value is a new copy each call.</remarks>
+        /// <exception cref="InvalidOperationException">Called outside a mod's code.</exception>
+        [AnyThread]
+        public static UiDataPublication? Current(string id)
+        {
+            var mod = Mod();
+            return id == null ? null : UiDataRegistry.PublicationOf(mod, id);
         }
 
         private static string Owner()

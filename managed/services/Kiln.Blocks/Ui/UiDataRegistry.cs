@@ -47,6 +47,54 @@ internal static partial class UiDataRegistry
         lock (Gate) return Sources.TryGetValue((mod, id), out var s) ? s.Version : 0;
     }
 
+    /// <summary>The ids of a mod's sources now, in ordinal order (BlockUi.Bindings.Defined).</summary>
+    public static IReadOnlyList<string> IdsOf(string mod)
+    {
+        lock (Gate) return [.. Sources.Keys.Where(k => k.Mod == mod).Select(k => k.Id).Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>The last committed publication of a source in the terms Publish took (BlockUi.Bindings.Current), with the
+    /// version it was committed at; null before the first commit or when there is no such source. Rebuilt from the
+    /// committed immutable value, so a publication costs nothing more for it.</summary>
+    public static UiDataPublication? PublicationOf(string mod, string id)
+    {
+        UiDataSchema schema;
+        object? latest;
+        ulong version;
+        lock (Gate)
+        {
+            if (!Sources.TryGetValue((mod, id), out var s) || s.Latest == null) return null;
+            (schema, latest, version) = (s.Schema, s.Latest, s.Version);
+        }
+        UiDataSnapshot snapshot = latest switch
+        {
+            UiRowsValue rows => new UiDataSnapshot.Rows([.. rows.Rows.Select(r => new UiDataRow(r.Key, Unbox(schema.Fields ?? [], r.Values)))]),
+            UiTreeValue tree => new UiDataSnapshot.Tree([.. tree.Nodes.Select(n => new UiTreeDataNode(n.Key, n.Parent, n.Label, Unbox(schema.Fields ?? [], n.Values)))]),
+            var value => new UiDataSnapshot.Scalar(Unbox(value, schema.ScalarType ?? UiScalarType.String)),
+        };
+        return new UiDataPublication(snapshot, version);
+    }
+
+    // a row's or node's field values as Publish took them: the schema's fields only (a row's built-in "key" is its Key)
+    private static IReadOnlyDictionary<string, UiScalar> Unbox(IReadOnlyList<UiField> fields, ImmutableDictionary<string, object> values)
+    {
+        var b = ImmutableDictionary.CreateBuilder<string, UiScalar>(StringComparer.Ordinal);
+        foreach (var f in fields)
+            if (values.TryGetValue(f.Id, out var v)) b[f.Id] = Unbox(v, f.Type);
+        return b.ToImmutable();
+    }
+
+    // UiTypedNames.Box undone: the field's type says which scalar the box was
+    private static UiScalar Unbox(object value, UiScalarType type) => type switch
+    {
+        UiScalarType.Bool => new UiScalar.Bool((bool)value),
+        UiScalarType.Int64 => new UiScalar.Int64((long)value),
+        UiScalarType.UInt64 => new UiScalar.UInt64((ulong)value),
+        UiScalarType.Decimal => new UiScalar.Decimal((decimal)value),
+        UiScalarType.Float64 => new UiScalar.Float64((double)value),
+        _ => new UiScalar.String((string)value),
+    };
+
     public static UiDataRegistration Define(string mod, string id, UiDataSchema schema)
     {
         ArgumentNullException.ThrowIfNull(schema);

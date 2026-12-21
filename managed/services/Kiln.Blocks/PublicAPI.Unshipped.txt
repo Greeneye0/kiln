@@ -147,3 +147,31 @@ static Kiln.Routines.PlaceOf(Kiln.Villager! npc, string! name) -> Kiln.RoutinePl
 static Kiln.Routines.Places(Kiln.Villager! npc) -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.RoutinePlace>!
 static Kiln.Routines.Station(string! name) -> Kiln.RoutineStation?
 static Kiln.Routines.Stations.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.RoutineStation!>!
+Kiln.UiDataPublication
+Kiln.UiDataPublication.<Clone>$() -> Kiln.UiDataPublication!
+Kiln.UiDataPublication.Deconstruct(out Kiln.UiDataSnapshot! Snapshot, out ulong Version) -> void
+Kiln.UiDataPublication.DisplayName.get -> string!
+Kiln.UiDataPublication.Equals(Kiln.UiDataPublication? other) -> bool
+Kiln.UiDataPublication.Snapshot.get -> Kiln.UiDataSnapshot!
+Kiln.UiDataPublication.Snapshot.init -> void
+Kiln.UiDataPublication.UiDataPublication(Kiln.UiDataSnapshot! Snapshot, ulong Version) -> void
+Kiln.UiDataPublication.Version.get -> ulong
+Kiln.UiDataPublication.Version.init -> void
+override Kiln.UiDataPublication.Equals(object? obj) -> bool
+override Kiln.UiDataPublication.GetHashCode() -> int
+override Kiln.UiDataPublication.ToString() -> string!
+static Kiln.UiDataPublication.operator !=(Kiln.UiDataPublication? left, Kiln.UiDataPublication? right) -> bool
+static Kiln.UiDataPublication.operator ==(Kiln.UiDataPublication? left, Kiln.UiDataPublication? right) -> bool
+static Kiln.BlockUi.Bindings.Current(string! id) -> Kiln.UiDataPublication?
+static Kiln.BlockUi.Bindings.Defined.get -> System.Collections.Generic.IReadOnlyList<string!>!
+static Kiln.BlockUi.Bindings.Schema(string! id) -> Kiln.UiDataSchema?
+Kiln.UiDemandRegistration.Fields.get -> Kiln.UiWorldFields
+Kiln.StationMenuLayer
+Kiln.StationMenuLayer.Definition.get -> Kiln.StationMenuDefinition!
+Kiln.StationMenuLayer.DefinitionId.get -> System.Guid
+Kiln.StationMenuLayer.DisplayName.get -> string!
+Kiln.StationMenuLayer.Generation.get -> ulong
+Kiln.StationMenuLayer.Mod.get -> string!
+Kiln.StationMenuLayer.Station.get -> Kiln.BlockHandle<Kiln.StationBlock!>!
+static Kiln.StationMenus.Find(string! key) -> Kiln.StationMenuLayer?
+static Kiln.StationMenus.Layers(Kiln.BlockHandle<Kiln.StationBlock!>! station) -> System.Collections.Generic.IReadOnlyList<Kiln.StationMenuLayer!>!

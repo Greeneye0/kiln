@@ -692,6 +692,77 @@ public sealed class StationMenuTests : IDisposable
     }
 
     [Fact]
+    public void Find_and_Layers_read_back_what_Define_laid_over_a_station()
+    {
+        var (_, forge) = Forge(ExampleTabs);
+        InGame();
+        _host.Apply();
+        var example = Context("menu-example", 7);
+        var other = Context("other-mod", 9);
+        ModContext.CurrentMod = other;
+        Assert.Null(StationMenus.Find("winter"));
+        Assert.Empty(StationMenus.Layers(forge));  // the station's own tabs are its block's (MenuBlock.Tabs), not a layer of Define
+
+        var recipes = new List<StationRecipeRef> { "menu-example:bolts" };
+        var winter = new StationMenuDefinition
+        {
+            Key = "winter",
+            Tabs = [new StationMenuTabBlock { Key = "cold", Name = Text(("en", "Cold"), ("de", "Kalt")), IconFromTab = 2, Sets = [new StationMenuSetBlock { Key = "main", Recipes = recipes }] }],
+        };
+        var r = StationMenus.Define(forge, winter);
+        Assert.True(r.Ok, r.Reason);
+        var found = StationMenus.Find("winter")!;
+        Assert.Equal(("other-mod", r.Registration!.DefinitionId, r.Generation), (found.Mod, found.DefinitionId, found.Generation));
+        Assert.Same(forge, found.Station);
+        var tab = Assert.Single(found.Definition.Tabs);
+        Assert.Equal(("winter", "cold", 2, "Kalt", "main"), (found.Definition.Key, tab.Key, tab.IconFromTab, tab.Name.For("de"), Assert.Single(tab.Sets).Key));
+        Assert.Equal(["menu-example:bolts"], tab.Sets[0].Recipes.Select(x => x.Value));  // as written
+        Assert.Equal("winter (other-mod, 1 tab)", found.DisplayName);
+        // Define took a copy: changing the caller's list afterwards changes nothing it reads back
+        recipes.Add("menu-example:reclaim");
+        Assert.Equal(["menu-example:bolts"], StationMenus.Find("winter")!.Definition.Tabs[0].Sets[0].Recipes.Select(x => x.Value));
+        Assert.NotSame(found.Definition, StationMenus.Find("winter")!.Definition);  // each read its own copy
+        Assert.Null(StationMenus.Find("Winter"));
+        Assert.Null(StationMenus.Find("no key"));
+
+        // each mod's own: the station's mod has no layer of that key, and its own tabs' key is no layer of Define
+        ModContext.CurrentMod = example;
+        Assert.Null(StationMenus.Find("winter"));
+        Assert.Null(StationMenus.Find("forge.menu"));
+        var spring = StationMenus.Define(forge, new StationMenuDefinition { Key = "spring", Tabs = [Tab("warm", Set("main"))] });
+        Assert.True(spring.Ok, spring.Reason);
+        // every mod's layers over the station, in the order the store took them
+        Assert.Equal(["winter", "spring"], StationMenus.Layers(forge).Select(l => l.Definition.Key));
+        Assert.Equal(["other-mod", "menu-example"], StationMenus.Layers(forge).Select(l => l.Mod));
+
+        // the same layout again is no change to the store: the layer keeps its place and the generation it was taken at
+        ModContext.CurrentMod = other;
+        var same = StationMenus.Define(forge, winter with { Tabs = [.. winter.Tabs.Select(t => t with { Sets = [t.Sets[0] with { Recipes = ["menu-example:bolts"] }] })] });
+        Assert.Same(r.Registration, same.Registration);
+        Assert.Equal(r.Generation, StationMenus.Find("winter")!.Generation);
+        Assert.Equal(["winter", "spring"], StationMenus.Layers(forge).Select(l => l.Definition.Key));
+        // a changed one was taken last, so it lies over the others
+        var changed = StationMenus.Define(forge, new StationMenuDefinition { Key = "winter", Tabs = [Tab("ice", Set("main", "menu-example:reclaim"))] });
+        Assert.True(changed.Ok, changed.Reason);
+        Assert.Equal(["spring", "winter"], StationMenus.Layers(forge).Select(l => l.Definition.Key));
+        Assert.Equal(changed.Generation, StationMenus.Find("winter")!.Generation);
+        Assert.Equal("ice", Assert.Single(StationMenus.Find("winter")!.Definition.Tabs).Key);
+
+        // a retired mod's layers leave the list at once, before the store is cleaned
+        ModContext.CurrentMod = _outer;
+        example.Retire();
+        Assert.Equal(["winter"], StationMenus.Layers(forge).Select(l => l.Definition.Key));
+        // disposed: gone
+        ModContext.CurrentMod = other;
+        changed.Registration!.Dispose();
+        Assert.Null(StationMenus.Find("winter"));
+        Assert.Empty(StationMenus.Layers(forge));
+
+        // a station that is not one of Blocks' handles
+        Assert.Throws<ArgumentException>(() => StationMenus.Layers(new BlockHandle<StationBlock>("m", "s", Guid.NewGuid(), "s", new StationBlock { Name = "S", Kind = StationKind.Forge })));
+    }
+
+    [Fact]
     public void A_retired_or_reloaded_mod_takes_its_layers_with_it()
     {
         var (m, forge) = Forge(ExampleTabs);

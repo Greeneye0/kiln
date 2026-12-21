@@ -46,6 +46,7 @@ public static partial class BlockUi
     /// <exception cref="ArgumentException"><paramref name="fields"/> is <see cref="UiWorldFields.None"/> or has an unknown bit.</exception>
     /// <exception cref="KilnUnavailableException"><c>ui.blocks.world</c> is off.</exception>
     /// <exception cref="InvalidOperationException">The calling mod is unloading.</exception>
+    /// <seealso cref="UiDemandRegistration.Fields"/>
     [ClientOnly, AnyThread, RequiresCapability("ui.blocks.world")]
     public static UiDemandRegistration DemandWorld(UiWorldFields fields)
     {

@@ -170,6 +170,13 @@ starters do not support several boxes. The placement check uses the enclosing bo
 gives your own shape that list. Read at game or server start only (a later one is stored for the next start); needs
 `clients: mod`. A player whose pools differ is refused at the join. `kiln lint` checks pools (KL334). Sample
 `MaterialPools`.
+
+**Station menus from code (1.0+ reads).** `StationMenus.Define(station, new StationMenuDefinition { Key, Tabs })` lays a
+layout over a station with a workshop of its own (tick thread; the newest wins). Read it back on the tick thread:
+`StationMenus.Find(key)` is the calling mod's layer of that key (`StationMenuLayer`: `Station`, `Definition` as written,
+`DefinitionId`, `Generation`), null after `Dispose` or unload; `StationMenus.Layers(station)` lists every mod's layers in
+store order, the last on top. The block's own tabs, the `kiln:stationMenus` registry and a joined server's menus are not
+in that list.
 Wiki: [world blocks](https://frostdev.io/kiln/wiki/world-blocks).
 
 ## UI as data
@@ -197,6 +204,11 @@ tables or tabs: use `Ui.Window` / `Ui.Screen` for those.
 Unloading removes windows, menus, HUD and keys and drops pending commands/config writes. Do not keep old handles across
 reload. Rebinding persists under `<mod>:<name>`; use `was` when renaming a key. Real rendering, clicks, gamepad input and
 joined-server actions need a client check. Wiki: [UI blocks](https://frostdev.io/kiln/wiki/ui-blocks).
+
+Read back what a mod set (1.0+, its own only): `BlockUi.Bindings.Schema(id)` and `.Defined` (sources it `Define`d),
+`BlockUi.Bindings.Current(id)` (the last **committed** `Publish`: `UiDataPublication` with `Snapshot` and `Version`; null
+before the first commit and on a dedicated server), and `UiDemandRegistration.Fields` (what that `DemandWorld` asked for;
+`None` if refused or disposed). Any thread; outside mod code they throw.
 
 ## Spell deliveries (0.2.0-dev.32.37)
 

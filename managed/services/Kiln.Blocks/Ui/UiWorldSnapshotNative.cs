@@ -298,7 +298,7 @@ internal static unsafe class UiWorldSnapshotNative
         {
             var table = T;
             if (table != null) table->DemandRemove(handle);  // NOT_FOUND after the owner was revoked: fine
-        });
+        }, fields);
     }
 
     // ---- UiWorldSource's defaults (the block runtime): never throw ----
