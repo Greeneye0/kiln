@@ -46,6 +46,10 @@ public sealed class RulesApplyLateCallTests
         Isolated(nameof(RulesApplyLateCallScenario.LateProtectedTeleport));
 
     [Fact]
+    public void The_retired_instances_rule_set_and_trip_get_33_23s_checks_and_then_do_nothing() =>
+        Isolated(nameof(RulesApplyLateCallScenario.RetiredInstanceChecks));
+
+    [Fact]
     public void A_boot_authors_rule_set_and_trip_after_its_OnBoot_do_nothing() =>
         Isolated(nameof(RulesApplyLateCallScenario.BootAuthorAfterOnBoot));
 }
@@ -59,18 +63,22 @@ public static class RulesApplyLateCallScenario
         var player = k.Players.Join("LateRules");
         k.Step();
         var old = HostAccess.CreateContext(new ModInfo("late-rules", "late-rules", "1.0.0", Path.GetTempPath()), 0x7202, Path.GetTempPath());
-        var answers = new System.Collections.Concurrent.ConcurrentQueue<rulesapi::Kiln.RuleSet>();
+        var answers = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var state = () => rulesapi::Kiln.Rules.Active.Count;
+        void Answer(Func<rulesapi::Kiln.RuleSet> apply)
+        {
+            try { var s = apply(); answers.Enqueue($"{s.Active} {s.Owner}"); }
+            catch (InvalidOperationException e) when (e.Message.Contains("must run on the tick thread", StringComparison.Ordinal)) { answers.Enqueue("tick"); }
+        }
         k.Run(() =>
         {
-            LateCalls.LateCall(old, () => answers.Enqueue(rulesapi::Kiln.Rules.Apply(player.Entity, new PlayerRules { NoGlider = true })), state);
-            LateCalls.LateCall(old, () => answers.Enqueue(rulesapi::Kiln.Rules.Apply(RuleScope.ForPlayer(player.Entity),
+            LateCalls.LateCall(old, () => Answer(() => rulesapi::Kiln.Rules.Apply(player.Entity, new PlayerRules { NoGlider = true })), state);
+            LateCalls.LateCall(old, () => Answer(() => rulesapi::Kiln.Rules.Apply(RuleScope.ForPlayer(player.Entity),
                 new PlayerRules { NoFallDamage = true }, TimeSpan.FromMinutes(1), "late")), state);
         });
-        Assert.Equal(6, answers.Count);
-        Assert.All(answers, s => Assert.False(s.Active));
-        Assert.Equal(4, answers.Count(s => s.Owner == "late-rules"));  // the shapes whose thread names the gone mod
-        Assert.Equal(2, answers.Count(s => s.Owner == ""));            // a thread of it with no mod on it
+        // the retired instance on the tick: an ended set of the gone mod; on a worker: 0.2.0-dev.33.23's tick assertion (R6,
+        // rule (b)); a thread of the gone mod with no mod on it: an ended set, no owner
+        Assert.Equal(["False late-rules", "tick", "False ", "False late-rules", "tick", "False "], answers);
         Assert.Equal(0, k.Run(state));
 
         // Kiln's own set (no mod on the thread, as a rule zone's) still applies and ends as before
@@ -84,7 +92,8 @@ public static class RulesApplyLateCallScenario
     // ProtectedTeleport.To read its caller raw: code of a mod that already unloaded started a trip on the tick (its protection
     // then ended at once in 1.0, refused with a reason about the player's rules), and with no mod on the tick started one as
     // Kiln's own. Now it starts nothing and answers a trip that has ended, Refused, "the mod has unloaded", before the tick
-    // check: no throw, no set, no trip.
+    // check: no throw, no set, no trip. The retired instance's own call on the tick gets 33.23's checks first, so where the
+    // capability is off (as in this harness) it throws 33.23's KilnUnavailableException (R6, rule (b)).
     public static void LateProtectedTeleport()
     {
         using var k = new KilnHarness();
@@ -92,9 +101,18 @@ public static class RulesApplyLateCallScenario
         k.Step();
         var old = HostAccess.CreateContext(new ModInfo("late-trip", "late-trip", "1.0.0", Path.GetTempPath()), 0x7203, Path.GetTempPath());
         var trips = new System.Collections.Concurrent.ConcurrentQueue<ProtectedTrip>();
+        var ticks = 0;
+        var unavailable = 0;
+        var available = k.Run(() => ProtectedTeleport.Available);
         var state = () => (rulesapi::Kiln.Rules.Active.Count, ProtectedTeleport.Of(player.Entity) is null);
-        k.Run(() => LateCalls.LateCall(old, () => trips.Enqueue(ProtectedTeleport.To(player.Entity, new WorldPosition(10, 20, 30))), state));
-        Assert.Equal(3, trips.Count);
+        k.Run(() => LateCalls.LateCall(old, () =>
+        {
+            try { trips.Enqueue(ProtectedTeleport.To(player.Entity, new WorldPosition(10, 20, 30))); }
+            catch (InvalidOperationException e) when (e.Message.Contains("must run on the tick thread", StringComparison.Ordinal)) { Interlocked.Increment(ref ticks); }
+            catch (KilnUnavailableException e) when (e.Capability == ProtectedTeleport.Capability) { Interlocked.Increment(ref unavailable); }
+        }, state));
+        Assert.Equal(1, ticks);  // the retired instance on a worker: 0.2.0-dev.33.23's tick assertion (R6, rule (b))
+        Assert.Equal(available ? (2, 0) : (1, 1), (trips.Count, unavailable));  // the retired instance on the tick: 33.23's checks
         Assert.All(trips, t =>
         {
             Assert.Equal(ProtectedTripPhase.Ended, t.Phase);
@@ -105,8 +123,40 @@ public static class RulesApplyLateCallScenario
             Assert.Equal((default(WorldPosition), default(WorldPosition), false), (t.Start, t.Completion.Result.Position, t.Recovering));
             Assert.False(k.Run(t.Cancel));
         });
-        Assert.Equal(2, trips.Count(t => t.Owner == "late-trip"));
+        Assert.Equal(available ? 1 : 0, trips.Count(t => t.Owner == "late-trip"));
         Assert.Equal(1, trips.Count(t => t.Owner == ""));
+        Assert.Equal((0, true), k.Run(state));
+    }
+
+    // R6 (DECISIONS "Late calls R6", rule (b); For R6 B17, B18, C20): code Kiln runs for a mod as it unloads (the retired
+    // instance on the tick) gets Apply's and To's 0.2.0-dev.33.23 checks and their throws (a value out of range, a target
+    // outside the world, the capability), then applies and starts nothing, logged once: 33.23 applied a set, and started a
+    // trip whose protection was a set, that nothing removed.
+    public static void RetiredInstanceChecks()
+    {
+        using var k = new KilnHarness();
+        var player = k.Players.Join("RetiredRules");
+        k.Step();
+        var old = HostAccess.CreateContext(new ModInfo("retired-rules", "retired-rules", "1.0.0", Path.GetTempPath()), 0x7205, Path.GetTempPath());
+        var thrown = new List<string>();
+        var answers = new List<string>();
+        var state = () => (rulesapi::Kiln.Rules.Active.Count, ProtectedTeleport.Of(player.Entity) is null);
+        var available = k.Run(() => ProtectedTeleport.Available);
+        k.Run(() => LateCalls.LateCall(old, () =>
+        {
+            try { rulesapi::Kiln.Rules.Apply(player.Entity, new PlayerRules { DigDamage = -1 }); }
+            catch (ArgumentException e) { thrown.Add(e.Message); }
+            try { ProtectedTeleport.To(player.Entity, new WorldPosition(double.NaN, 0, 0)); }
+            catch (ArgumentException e) { thrown.Add(e.Message); }
+            var set = rulesapi::Kiln.Rules.Apply(player.Entity, new PlayerRules { NoGlider = true });
+            answers.Add($"{set.Active} {set.Owner}");
+            try { answers.Add(ProtectedTeleport.To(player.Entity, new WorldPosition(10, 20, 30)).Completion.Result.Reason ?? ""); }
+            catch (KilnUnavailableException e) { answers.Add(e.Capability); }
+        }, state, LateCallShapes.OnTick));
+        Assert.Equal(2, thrown.Count);
+        Assert.Contains("digDamage: -1 is not a multiplier", thrown[0]);
+        Assert.Contains("is not finite or is outside the world", thrown[1]);
+        Assert.Equal(["False retired-rules", available ? "the mod has unloaded" : ProtectedTeleport.Capability], answers);
         Assert.Equal((0, true), k.Run(state));
     }
 
