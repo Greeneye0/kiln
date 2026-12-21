@@ -45,7 +45,8 @@ internal static partial class NpcSpeechEngine
     private static readonly object Order = new();
     private static readonly Dictionary<uint, SpeechEffect> Applied = new();   // what this process's bubbles were told (greetings)
     private static readonly Dictionary<uint, SpeechEffect> Sent = new();      // what the clients were sent (host)
-    private static readonly HashSet<string> Watched = new(StringComparer.Ordinal);
+    // The mod instances whose unload drops what they set (reference keys: a reload's new instance is its own entry).
+    private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
     private static NetChannel? _channel;
     private static bool _started;
     private static int _warned;
@@ -95,21 +96,67 @@ internal static partial class NpcSpeechEngine
         }
     }
 
-    /// <summary>The calling mod's id ("kiln" outside a mod); its state goes when it unloads.</summary>
-    internal static string Owner()
+    /// <summary>The calling mod's id ("kiln" outside a mod) and instance (<paramref name="mod"/>); what it sets goes when
+    /// that instance unloads. <paramref name="late"/>: a late call (<see cref="ModContext.LateCall"/>, logged once), whose
+    /// handle changes nothing.</summary>
+    internal static string Owner(string api, out ModContext? mod, out bool late)
     {
         Start();
-        var mod = ModContext.CurrentMod;
+        late = !ModContext.TryCaller(api, out mod);
         if (mod is null) return "kiln";
-        var id = mod.Info.Id;
+        if (!late && !Watch(mod))
+        {
+            ModContext.LateCall(api, mod);  // it unloaded since the check: log it as one
+            late = true;
+        }
+        return mod.Info.Id;
+    }
+
+    private static bool Watch(ModContext mod)
+    {
         lock (Gate)
-            if (Watched.Add(id))
-                mod.Retiring += () =>
-                {
-                    lock (Gate) Watched.Remove(id);
-                    foreach (var npc in Book.DropOwner(id)) ChangedAll(npc);
-                };
-        return id;
+        {
+            if (Watched.Contains(mod)) return true;
+            if (!mod.TryOnRetiring(() => Drop(mod))) return false;  // it unloaded: nothing of it may stay
+            Watched.Add(mod);
+            return true;
+        }
+    }
+
+    // An instance's lines, Says and topics go with it; a newer instance of the mod (the same id) keeps what it set.
+    private static void Drop(ModContext mod)
+    {
+        lock (Gate)
+        {
+            Watched.Remove(mod);
+            if (NewerOf(mod)) return;
+        }
+        foreach (var npc in Book.DropOwner(mod.Info.Id)) ChangedAll(npc);
+    }
+
+    private static bool NewerOf(ModContext mod)
+    {
+        foreach (var other in Watched)
+            if (other != mod && other.Info.Id == mod.Info.Id) return true;
+        return false;
+    }
+
+    /// <summary>What a handle of a mod that has unloaded returns: it changed nothing.</summary>
+    internal static readonly SpeechResult Unloaded = SpeechResult.No("the mod has unloaded");
+
+    /// <summary>A handle's change for its mod (<paramref name="mod"/>; null: Kiln's): nothing when the call is late or the
+    /// mod has unloaded since (logged once); a change that raced the unload is undone (<paramref name="undo"/>), as the
+    /// unload would have dropped it.</summary>
+    internal static SpeechResult ForMod(string api, ModContext? mod, bool late, Func<SpeechResult> change, Action undo)
+    {
+        if (late || mod is not null && ModContext.LateCall(api, mod)) return Unloaded;
+        var r = change();
+        Interlocked.MemoryBarrier();  // the change is in before Gone is read again (ModContext.TryRegister's fence)
+        if (mod is not { Gone: true }) return r;
+        lock (Gate)
+            if (Watched.Contains(mod) || NewerOf(mod)) return r;  // its unload's Drop is still to come, or the id is a newer load's
+        undo();
+        return Unloaded;
     }
 
     internal static SpeechResult Set(EntityId npc, string owner, SpeechMode mode, UiText[] lines, int priority) =>

@@ -149,7 +149,7 @@ internal static unsafe class RoutineTravelDriver
     public static void Placed(ModContext mod, Villager npc, string name, WorldPosition? at)
     {
         Known[npc.NpcId] = npc;
-        Watch(mod);
+        if (!Watch(mod)) return;
         if (at is { } p) Points[(mod.Info.Id, npc.NpcId, name)] = p;
         else Points.Remove((mod.Info.Id, npc.NpcId, name));
     }
@@ -159,7 +159,7 @@ internal static unsafe class RoutineTravelDriver
         var key = (mod.Info.Id, npc.NpcId, name);
         Points.Remove(key);
         Known[npc.NpcId] = npc;
-        Watch(mod);
+        if (!Watch(mod)) return;
         // A mod can destroy a target in Pre, after our service tick but before native publication.
         // This handler belongs to the service, independently of the lifetime of the first follower's mod.
         if (_destroyed == null)
@@ -212,7 +212,7 @@ internal static unsafe class RoutineTravelDriver
     {
         CheckSession();
         var station = new Station(mod, name, def);
-        Watch(mod);
+        if (!Watch(mod)) return;
         Undefine(mod.Info.Id, name);
         Stations[(mod.Info.Id, name)] = station;
         // a job of this station whose effect began in an earlier session (or before the mod's reload) and did not end
@@ -841,14 +841,18 @@ internal static unsafe class RoutineTravelDriver
         _scanned = false;
     }
 
-    private static void Watch(ModContext mod)
+    // False for a mod that has unloaded: what it would set could never go, so the caller sets nothing.
+    private static bool Watch(ModContext mod)
     {
-        if (!Watched.Add(mod)) return;
-        mod.Retiring += () =>
-        {
-            Watched.Remove(mod);
-            Retire(mod);
-        };
+        if (Watched.Contains(mod)) return true;
+        if (!mod.TryOnRetiring(() =>
+            {
+                Watched.Remove(mod);
+                Retire(mod);
+            }))
+            return false;
+        Watched.Add(mod);
+        return true;
     }
 
     // A mod unloads: its stations, places and followers go (kiln.routines drops its places with its owner).

@@ -63,11 +63,9 @@ Kiln.Blocks/Npc/NpcBodies.cs	1	0	0
 Kiln.Blocks/Npc/NpcCompiler.Civilian.cs	1	0	0
 Kiln.Blocks/Npc/NpcCompiler.cs	2	1	0
 Kiln.Blocks/Npc/NpcRuntime.cs	1	9	1
-Kiln.Blocks/Npc/RoutineTravel.cs	1	0	0
-Kiln.Blocks/Npc/RoutineTravelDriver.cs	0	5	1
-Kiln.Blocks/Npc/Routines.cs	1	0	1
+Kiln.Blocks/Npc/RoutineTravelDriver.cs	0	5	0
 Kiln.Blocks/Npc/Speech/NpcDialogEngine.cs	0	4	0
-Kiln.Blocks/Npc/Speech/NpcSpeechEngine.cs	2	0	1
+Kiln.Blocks/Npc/Speech/NpcSpeechEngine.cs	1	0	0
 Kiln.Blocks/Npc/VillagerMinds.cs	0	2	1
 Kiln.Blocks/ServerUi/ServerUi.cs	2	0	1
 Kiln.Blocks/ServerUi/ServerUiChannel.cs	1	0	0

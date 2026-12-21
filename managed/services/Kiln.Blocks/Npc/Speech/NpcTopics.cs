@@ -155,11 +155,21 @@ public sealed class NpcTopicContext
 /// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/npc-dialogue.md">NPC dialogue: the modder's guide</seealso>
 public sealed class NpcTopics
 {
-    internal NpcTopics(EntityId npc, string owner)
+    internal NpcTopics(EntityId npc, string owner, ModContext? mod = null, bool late = false)
     {
         Npc = npc;
         ModId = owner;
+        _mod = mod;
+        _late = late;
     }
+
+    // As NpcSpeech's: once the mod that made the handle has unloaded, the handle changes nothing.
+    private readonly ModContext? _mod;
+    private readonly bool _late;
+
+    private SpeechResult Change(NpcTopic[] topics) =>
+        NpcSpeechEngine.ForMod("Npcs.Topics", _mod, _late, () => NpcSpeechEngine.SetTopics(Npc, ModId, topics),
+            () => NpcSpeechEngine.SetTopics(Npc, ModId, []));
 
     /// <summary>The most topics a page shows (every mod's together).</summary>
     public const int MaxTopics = 16;
@@ -181,7 +191,7 @@ public sealed class NpcTopics
     public SpeechResult Set(params NpcTopic[] topics)
     {
         ArgumentNullException.ThrowIfNull(topics);
-        return NpcSpeechEngine.SetTopics(Npc, ModId, topics);
+        return Change(topics);
     }
 
     /// <summary>Adds a topic at the end, or replaces this mod's topic with the same id where it is. Any thread.</summary>
@@ -196,16 +206,16 @@ public sealed class NpcTopics
         var i = list.FindIndex(t => t.Id == topic.Id);
         if (i >= 0) list[i] = topic;
         else list.Add(topic);
-        return NpcSpeechEngine.SetTopics(Npc, ModId, list.ToArray());
+        return Change(list.ToArray());
     }
 
     /// <summary>Removes this mod's topic with that id (nothing when there is none). Any thread.</summary>
     /// <param name="id">The topic's id.</param>
     /// <returns>As <see cref="Set"/>.</returns>
-    public SpeechResult Remove(string id) => NpcSpeechEngine.SetTopics(Npc, ModId, List.Where(t => t.Id != id).ToArray());
+    public SpeechResult Remove(string id) => Change(List.Where(t => t.Id != id).ToArray());
 
     /// <summary>Removes all of this mod's topics of the NPC. Any thread.</summary>
-    public void Clear() => NpcSpeechEngine.SetTopics(Npc, ModId, []);
+    public void Clear() => Change([]);
 
     /// <summary>The NPC, the mod and how many topics.</summary>
     public override string ToString() => $"topics of {Npc} by {ModId}: {List.Count}";

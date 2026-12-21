@@ -226,8 +226,8 @@ public static unsafe partial class Routines
     private static string? Reader(string api)
     {
         Services.RequireTickThread(api);
-        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException($"{api} must be called from mod code");
-        return mod.Alive ? mod.Info.Id : null;
+        if (!ModContext.TryCaller(api, out var mod)) return null;
+        return (mod ?? throw new InvalidOperationException($"{api} must be called from mod code")).Info.Id;
     }
 
     // The calling mod, when travel serves `bit` at this moment (else the exception naming the capability); its owner is
@@ -242,8 +242,7 @@ public static unsafe partial class Routines
         if ((RoutineNative.Travel(t) & bit) == 0)
             throw ServiceCaps.Unavailable(capability, RoutineNative.HasTravel(t) ? "kiln.routines does not serve travel on this build (kiln.log says why)" : "this kiln.routines is older than 1.0");
         Services.RequireTickThread(api);
-        var mod = Mod(api);
-        if (!mod.Alive) return null;
+        if (Mod(api) is not { } mod) return null;
         RoutineTravelDriver.CheckSession();
         RoutineNative.Claim(t, mod.Owner, mod.Info.Id);
         return mod;

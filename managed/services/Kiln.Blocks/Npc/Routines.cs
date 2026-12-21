@@ -46,9 +46,8 @@ public static unsafe partial class Routines
         ArgumentNullException.ThrowIfNull(npc);
         ArgumentNullException.ThrowIfNull(plan);
         var t = Table("Routines.Assign");
-        var mod = Mod("Routines.Assign");
         // a late call of a mod that already unloaded: Revoked, as Gate answers it, before the plan's checks (its plans went with it)
-        if (!mod.Alive) return Gone(npc.NpcId);
+        if (Mod("Routines.Assign") is not { } mod) return Gone(npc.NpcId);
         if (!string.Equals(plan.Mod, mod.Info.Id, StringComparison.Ordinal))
             throw new ArgumentException($"the routine {plan} is a plan of mod {plan.Mod}: a mod assigns the plans it defined itself", nameof(plan));
         var def = RoutineRegistry.Find(plan)
@@ -77,7 +76,7 @@ public static unsafe partial class Routines
     {
         ArgumentNullException.ThrowIfNull(npc);
         var t = Table("Routines.Remove");
-        var mod = Mod("Routines.Remove");
+        if (Mod("Routines.Remove") is not { } mod) return Gone(npc.NpcId);
         if (Gate(t, mod, npc.NpcId) is { } wait) return wait;
         // A saved routine the restart refused or deferred is not in kiln.routines. Remove the saved row here.
         if (RoutineSaves.RemoveMismatch(npc.NpcId, mod.Info.Id) is var removed and not 0)
@@ -101,7 +100,7 @@ public static unsafe partial class Routines
     {
         ArgumentNullException.ThrowIfNull(npc);
         var t = Table("Routines.Resume");
-        var mod = Mod("Routines.Resume");
+        if (Mod("Routines.Resume") is not { } mod) return Gone(npc.NpcId);
         if (Gate(t, mod, npc.NpcId) is { } wait) return wait;
         // The calling mod's routine: a Follow on the villager ends now, before the Resume is queued, so no GoTo of it is
         // sent after the Resume (one sent before is dropped by kiln.routines at the Resume's step). Since 0.2.0-dev.31.33 a
@@ -193,9 +192,12 @@ public static unsafe partial class Routines
     // The answer to a call of a mod that already unloaded: Revoked at once, nothing changed.
     private static Task<RoutineResult> Gone(uint npcId) => System.Threading.Tasks.Task.FromResult(new RoutineResult(false, "Revoked", npcId, 0));
 
-    private static ModContext Mod(string api)
+    // The calling mod; null for a late call (ModContext.LateCall: code of a mod that unloaded, logged once), which the
+    // caller answers Revoked with nothing changed.
+    private static ModContext? Mod(string api)
     {
-        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException($"{api} must be called from mod code");
+        if (!ModContext.TryCaller(api, out var mod)) return null;
+        if (mod is null) throw new InvalidOperationException($"{api} must be called from mod code");
         RoutineRuntime.Start();
         return mod;
     }
@@ -239,7 +241,8 @@ public static unsafe partial class Routines
         var npcId = pending.NpcId;
         if (rc == RoutineNative.Ok)
         {
-            RoutineRuntime.Watch(pending.Mod);
+            // a mod that unloaded since its check has no unload left to revoke it: revoke it now (its answer is canceled)
+            if (!RoutineRuntime.Watch(pending.Mod)) Retire(pending.Mod);
             return pending.Source.Task;
         }
         // refused at once: no ticket, and the callback is never called
@@ -341,15 +344,21 @@ internal static unsafe class RoutineRuntime
         _subscription = handle;
     }
 
-    public static void Watch(ModContext mod)
+    /// <summary>Revokes the mod's routines when it unloads; false when it already has (nothing watches it then).</summary>
+    public static bool Watch(ModContext mod)
     {
         lock (Gate)
-            if (!Watched.Add(mod)) return;
-        mod.Retiring += () =>
         {
-            lock (Gate) Watched.Remove(mod);
-            Routines.Retire(mod);
-        };
+            if (Watched.Contains(mod)) return true;
+            if (!mod.TryOnRetiring(() =>
+                {
+                    lock (Gate) Watched.Remove(mod);
+                    Routines.Retire(mod);
+                }))
+                return false;
+            Watched.Add(mod);
+            return true;
+        }
     }
 
     public static void Forget()

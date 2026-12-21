@@ -931,4 +931,50 @@ public sealed unsafe partial class NpcDialogTests : IDisposable
         Assert.Contains($"next {Ramone.Value} 2 0", Snapshot());
         Assert.Equal([Local], calls);
     }
+
+    // A late call is code of a mod that already unloaded (its thread, a timer, an await, a handle it kept) that still calls
+    // Kiln. It used to set lines under the mod's id over the next load's own, where no unload dropped them again.
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_changes_no_npc_speech_and_leaves_the_next_loads()
+    {
+        const string id = "speech-late";
+        var old = HostAccess.CreateContext(new ModInfo(id, "Speech Late", "1", "."), 0, ".");
+        var next = HostAccess.CreateContext(new ModInfo(id, "Speech Late", "1", "."), 0, ".");
+        var previous = ModContext.CurrentMod;
+        try
+        {
+            ModContext.CurrentMod = old;
+            var kept = Npcs.Speech(Ramone);                 // handles the mod keeps past its unload
+            var keptTopics = Npcs.Topics(Ramone);
+            ModContext.CurrentMod = previous;
+            old.Retire();
+            ModContext.CurrentMod = next;                   // the reload sets its own
+            Assert.True(Npcs.Farewells(Ramone).Replace("Come back soon.").Ok);
+            ModContext.CurrentMod = previous;
+            string State()
+            {
+                var book = NpcSpeechEngine.Book;
+                var e = book.Effective(Ramone.Value, _now);
+                return $"{e.Mode} {e.Say is not null} {book.EffectiveTopics(Ramone.Value).Count} " +
+                       $"{book.ModeOf(SpeechLayer.Local, Ramone.Value, id, NpcLineKind.Farewell)} " +
+                       $"{book.ModeOf(SpeechLayer.Local, Ramone.Value, "kiln", NpcLineKind.Farewell)}";
+            }
+            Kiln.TestKit.LateCalls.LateCall(old, () =>
+            {
+                Npcs.Speech(Ramone).Suppress();
+                Npcs.Say(Ramone, "Still here", TimeSpan.FromSeconds(5));
+                Npcs.Farewells(Ramone).Clear();
+                Npcs.Topics(Ramone).Set(Feed());
+                kept.Replace("Kept");
+                keptTopics.Set(Feed());
+            }, State);
+            next.Retire();                                  // the next load was watched: its farewell goes with it
+            Assert.Equal(SpeechMode.Game, NpcSpeechEngine.Book.ModeOf(SpeechLayer.Local, Ramone.Value, id, NpcLineKind.Farewell));
+        }
+        finally
+        {
+            ModContext.CurrentMod = previous;
+            next.Retire();
+        }
+    }
 }

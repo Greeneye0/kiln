@@ -399,6 +399,23 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
         Assert.DoesNotContain(Calls, c => c.Function is "assign" or "remove" or "resume");
     }
 
+    // Every shape of a late call (the load's own await, its thread, a continuation with no mod on the thread whose flow is
+    // the gone load's) answers Revoked with nothing sent or claimed; the last one used to throw "must be called from mod code".
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_in_any_shape_answers_Revoked_and_sends_nothing()
+    {
+        _snapshot = Snapshot;
+        var results = new System.Collections.Concurrent.ConcurrentQueue<RoutineResult>();
+        int State() => Calls.Count(c => c.Function is "assign" or "remove" or "resume") + 100 * Claims.Count;
+        Kiln.TestKit.LateCalls.LateCall(_mod, () =>
+        {
+            foreach (var task in new[] { Routines.Assign(_villager, _day), Routines.Remove(_villager), Routines.Resume(_villager) })
+                results.Enqueue(task.Result);
+        }, State);
+        Assert.Equal(9, results.Count);
+        Assert.All(results, r => Assert.Equal(new RoutineResult(false, "Revoked", 7, 0), r));
+    }
+
     [Fact]
     public void A_late_Assign_of_an_unloaded_mod_answers_Revoked_also_once_its_plans_went_with_it()
     {

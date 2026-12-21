@@ -37,12 +37,24 @@ public sealed record SayOptions(bool Interrupt = true);
 /// <see cref="Clear"/>, when the mod unloads, or when the world ends.</summary>
 public sealed class NpcSpeech
 {
-    internal NpcSpeech(EntityId npc, string owner, NpcLineKind kind = NpcLineKind.Greeting)
+    internal NpcSpeech(EntityId npc, string owner, NpcLineKind kind = NpcLineKind.Greeting, ModContext? mod = null, bool late = false)
     {
         Npc = npc;
         ModId = owner;
         Kind = kind;
+        _mod = mod;
+        _late = late;
     }
+
+    // The mod instance that made the handle (null: Kiln's) and whether that was a late call: once the mod has unloaded,
+    // its handle changes nothing (a timer or a thread of the unloaded mod may still hold it).
+    private readonly ModContext? _mod;
+    private readonly bool _late;
+
+    private SpeechResult Change(SpeechMode mode, UiText[] lines) =>
+        NpcSpeechEngine.ForMod(Kind == NpcLineKind.Greeting ? "Npcs.Speech" : Kind == NpcLineKind.Farewell ? "Npcs.Farewells" : "Npcs.MenuLine",
+            _mod, _late, () => NpcSpeechEngine.Set(Npc, ModId, Kind, mode, lines, Priority, Pick),
+            () => NpcSpeechEngine.Set(Npc, ModId, Kind, SpeechMode.Game, [], Priority, Pick));
 
     /// <summary>The NPC.</summary>
     public EntityId Npc { get; }
@@ -77,7 +89,7 @@ public sealed class NpcSpeech
     /// gets the NPC's menu). Greetings only: farewells and the menu line are <see cref="NpcLines"/>, which have none.
     /// Any thread.</summary>
     public SpeechResult Suppress() => Kind == NpcLineKind.Greeting
-        ? NpcSpeechEngine.Set(Npc, ModId, Kind, SpeechMode.Suppress, [], Priority, Pick)
+        ? Change(SpeechMode.Suppress, [])
         : SpeechResult.No($"a {(Kind == NpcLineKind.Farewell ? "farewell" : "menu line")} cannot be suppressed: Replace it, or Clear for the game's");
 
     /// <summary>The NPC shows one of these lines instead of its own (a new pick each time it greets, as
@@ -103,11 +115,11 @@ public sealed class NpcSpeech
             throw new ArgumentException($"Replace takes 1 to {SpeechText.MaxLines} lines, not {all.Length}", nameof(lines));
         for (var i = 0; i < all.Length; i++)
             if (SpeechText.Problem(all[i]) is { } p) throw new ArgumentException($"line {i}: {p}", nameof(lines));
-        return NpcSpeechEngine.Set(Npc, ModId, Kind, SpeechMode.Replace, all, Priority, Pick);
+        return Change(SpeechMode.Replace, all);
     }
 
     /// <summary>Ends this override: the next mod's shows, else the game's own lines. Any thread.</summary>
-    public void Clear() => NpcSpeechEngine.Set(Npc, ModId, Kind, SpeechMode.Game, [], Priority, Pick);
+    public void Clear() => Change(SpeechMode.Game, []);
 
     /// <summary>Asks a <see cref="SpeechPick.By"/> callback again for every player now (its condition changed), instead
     /// of at each player's next greeting. Nothing for the other picks. Any thread; the callback runs on the tick thread.
@@ -129,7 +141,8 @@ public sealed class NpcSpeech
 public sealed class NpcLines
 {
     private readonly NpcSpeech _speech;
-    internal NpcLines(EntityId npc, string owner, NpcLineKind kind) => _speech = new NpcSpeech(npc, owner, kind);
+    internal NpcLines(EntityId npc, string owner, NpcLineKind kind, ModContext? mod = null, bool late = false) =>
+        _speech = new NpcSpeech(npc, owner, kind, mod, late);
 
     /// <summary>The NPC.</summary>
     public EntityId Npc => _speech.Npc;
@@ -222,11 +235,17 @@ public static class Npcs
         if (duration < MinSay || duration > MaxSay)
             throw new ArgumentException($"a Say lasts {MinSay.TotalSeconds} to {MaxSay.TotalSeconds} s, not {duration.TotalSeconds} s", nameof(duration));
         if (SpeechText.Problem(text) is { } p) throw new ArgumentException(p, nameof(text));
-        return NpcSpeechEngine.Say(npc, NpcSpeechEngine.Owner(), text, duration, options ?? new SayOptions());
+        var owner = NpcSpeechEngine.Owner("Npcs.Say", out var mod, out var late);
+        return NpcSpeechEngine.ForMod("Npcs.Say", mod, late, () => NpcSpeechEngine.Say(npc, owner, text, duration, options ?? new SayOptions()),
+            () => NpcSpeechEngine.StopSay(npc, owner));
     }
 
     /// <summary>Ends the calling mod's Say over the NPC before its time (another mod's Say stays). Any thread.</summary>
-    public static void StopSaying(EntityId npc) => NpcSpeechEngine.StopSay(npc, NpcSpeechEngine.Owner());
+    public static void StopSaying(EntityId npc)
+    {
+        var owner = NpcSpeechEngine.Owner("Npcs.StopSaying", out _, out var late);
+        if (!late) NpcSpeechEngine.StopSay(npc, owner);
+    }
 
     /// <summary>The calling mod's override of the NPC's greeting bubble (a new handle each call; they all name the same
     /// override). Any thread.</summary>
@@ -235,7 +254,8 @@ public static class Npcs
     {
         if (npc.IsNone) throw new ArgumentException("no NPC (EntityId.None)", nameof(npc));
         NpcSpeechEngine.Start();
-        return new NpcSpeech(npc, NpcSpeechEngine.Owner());
+        var owner = NpcSpeechEngine.Owner("Npcs.Speech", out var mod, out var late);
+        return new NpcSpeech(npc, owner, NpcLineKind.Greeting, mod, late);
     }
 
     /// <summary>The calling mod's override of the NPC's farewell: the line in the dialogue menu's speech box when a
@@ -258,7 +278,8 @@ public static class Npcs
     {
         if (npc.IsNone) throw new ArgumentException("no NPC (EntityId.None)", nameof(npc));
         NpcSpeechEngine.Start();
-        return new NpcLines(npc, NpcSpeechEngine.Owner(), NpcLineKind.Farewell);
+        var owner = NpcSpeechEngine.Owner("Npcs.Farewells", out var mod, out var late);
+        return new NpcLines(npc, owner, NpcLineKind.Farewell, mod, late);
     }
 
     /// <summary>The calling mod's override of the NPC's own line in its dialogue menu: the speech box's text when a
@@ -282,7 +303,8 @@ public static class Npcs
     {
         if (npc.IsNone) throw new ArgumentException("no NPC (EntityId.None)", nameof(npc));
         NpcSpeechEngine.Start();
-        return new NpcLines(npc, NpcSpeechEngine.Owner(), NpcLineKind.MenuLine);
+        var owner = NpcSpeechEngine.Owner("Npcs.MenuLine", out var mod, out var late);
+        return new NpcLines(npc, owner, NpcLineKind.MenuLine, mod, late);
     }
 
     /// <summary>Shows <paramref name="text"/> in the speech box of <paramref name="player"/>'s dialogue menu with the
@@ -336,7 +358,8 @@ public static class Npcs
     {
         if (npc.IsNone) throw new ArgumentException("no NPC (EntityId.None)", nameof(npc));
         NpcSpeechEngine.Start();
-        return new NpcTopics(npc, NpcSpeechEngine.Owner());
+        var owner = NpcSpeechEngine.Owner("Npcs.Topics", out var mod, out var late);
+        return new NpcTopics(npc, owner, mod, late);
     }
 
     /// <summary>What the NPC's greeting bubble does now, from every mod's overrides (a Say aside). Any thread.</summary>
