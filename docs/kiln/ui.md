@@ -3344,7 +3344,8 @@ catch (KilnUnavailableException e)
   not update during the wait), `TargetGone`, `NoWorkshop`, `Replaced` (another screen or entity took the HUD first: the
   player closed it, another interaction), `NotSeen` (asked, but no later update came to see it), `Busy` (the runtime
   cannot queue another request; older runtimes cap the queue at 16), `NoCraftingMenu` (since 0.2.0-dev.32.11: the game set the crafting screen up but drew no crafting menu for the
-  entity; the HUD is back). They are results, not exceptions. `target` `EntityId.None` throws `ArgumentException`, a value that is not an
+  entity; the HUD is back), `ModUnloaded` (64, since 1.0: a late call, from code of a mod that already unloaded, asked
+  nothing; Kiln.Ui's own answer, never kiln-core's). They are results, not exceptions. `target` `EntityId.None` throws `ArgumentException`, a value that is not an
   `EntityScreenKind` `ArgumentOutOfRangeException`.
 - **One at a time.** The HUD shows one screen, so one request is asked at a time for the whole client, in order. Since
   0.2.0-dev.32.17 mod requests have no Kiln-side queue cap beyond the native pending count's `uint32_t` representation.

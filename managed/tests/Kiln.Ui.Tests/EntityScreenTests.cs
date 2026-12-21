@@ -181,8 +181,11 @@ public sealed class EntityScreenTests : IDisposable
         // the kinds and the refusals are the header's numbers
         Assert.Equal((1, 2, 3, 4, 5), ((int)EntityScreenKind.NpcCrafting, (int)EntityScreenKind.StationCrafting,
             (int)EntityScreenKind.StorageChest, (int)EntityScreenKind.Factory, (int)EntityScreenKind.FlameAltar));
-        Assert.Equal(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19 },
+        // (64 ModUnloaded is Kiln.Ui's own answer to a late call, since 1.0: never one of the header's, nor read from one)
+        Assert.Equal(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 64 },
             Enum.GetValues<EntityScreenRefusal>().Select(v => (int)v));
+        Assert.Equal(64, (int)EntityScreenRefusal.ModUnloaded);
+        Assert.Equal(EntityScreenRefusal.NotSeen, UiEntityScreens.RefusalOf(64));
         Assert.Equal(18, (int)EntityScreenRefusal.NoCraftingMenu);  // kiln#179 (0.2.0-dev.32.11)
         Assert.Equal(19, (int)EntityScreenRefusal.Protected);  // 0.2.0-dev.32.17
         // the altar's pages (v4, 0.2.0-dev.32.17) and the result's F_CONFIRMED

@@ -1,4 +1,5 @@
 #nullable enable
+Kiln.EntityScreenRefusal.ModUnloaded = 64 -> Kiln.EntityScreenRefusal
 Kiln.KeyBinding.Context.get -> Kiln.KeyContext?
 Kiln.KeyBinding.ContextLabel.get -> Kiln.UiText?
 Kiln.KeyBinding.ContextLabel.set -> void

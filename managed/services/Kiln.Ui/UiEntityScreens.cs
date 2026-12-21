@@ -147,6 +147,11 @@ public enum EntityScreenRefusal
     /// it is part of) or a protection zone at it that denies the player Interact, as it declines the player's own press.
     /// Since 0.2.0-dev.32.17.</summary>
     Protected = 19,
+
+    /// <summary>The calling mod has unloaded: the call came from its code that outlived the unload (its own thread, a
+    /// timer, an await that resumed later), so Kiln asked the game nothing. Kiln.Ui's own answer, never one of kiln-core's
+    /// reasons (they stay below 64). Since 1.0.</summary>
+    ModUnloaded = 64,
 }
 
 /// <summary>What <see cref="Ui.OpenEntityScreen"/> did. <see cref="Opened"/> (and <see cref="Ok"/>) when the game shows the
@@ -261,7 +266,7 @@ public static partial class Ui
     /// <param name="screen">The screen to open about it.</param>
     /// <param name="cancellationToken">Cancels the task and the request.</param>
     /// <returns>What the game showed. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
-    /// asks nothing: its task is canceled at once, as the unload cancels the requests a mod left open (since 1.0).</returns>
+    /// asks nothing: its task completes at once, refused with <see cref="EntityScreenRefusal.ModUnloaded"/> (since 1.0).</returns>
     /// <exception cref="ArgumentException"><paramref name="target"/> is <see cref="EntityId.None"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="screen"/> is not an <see cref="EntityScreenKind"/>.</exception>
     /// <exception cref="KilnUnavailableException">Not available here (<see cref="EntityScreenUnavailableReason"/>: a
@@ -419,8 +424,12 @@ internal static unsafe class UiEntityScreens
     internal static Action<Action> PostToUi = static work => UiKeyDispatch.Post(work, release: true);
 
     internal static Task<EntityScreenOpenResult> Start(EntityId target, EntityScreenKind screen, CancellationToken ct) =>
-        // a late call asks nothing, not even as Kiln's own: its task is canceled, as the unload cancels the mod's requests
-        UiModCalls.TryCaller("Ui.OpenEntityScreen", out var mod) ? Start(target, screen, ct, mod, 0) : UiModCalls.Canceled<EntityScreenOpenResult>();
+        // a late call asks nothing, not even as Kiln's own: refused with ModUnloaded (an await of it never throws)
+        UiModCalls.TryCaller("Ui.OpenEntityScreen", out var mod) ? Start(target, screen, ct, mod, 0) : Task.FromResult(Unloaded(target, screen));
+
+    /// <summary>A late call's answer: refused with <see cref="EntityScreenRefusal.ModUnloaded"/>, nothing asked.</summary>
+    internal static EntityScreenOpenResult Unloaded(EntityId target, EntityScreenKind screen) =>
+        new(target, screen, EntityScreenRefusal.ModUnloaded, UiModCalls.Unloaded);
 
     /// <summary>A request; with <paramref name="nav"/> (a navigation session's native id, v3) the session's switch:
     /// kiln-core moves the session to the screen when it asks the game (nav_switch).</summary>
@@ -555,6 +564,7 @@ internal static unsafe class UiEntityScreens
     {
         >= 1 and <= 8 => (EntityScreenRefusal)why,
         >= 10 and <= 19 => (EntityScreenRefusal)why,  // v2 (0.2.0-dev.32.3); 18 NoCraftingMenu (0.2.0-dev.32.11); 19 Protected (0.2.0-dev.32.17)
+        // 9 Busy and 64 ModUnloaded are Kiln.Ui's own answers, never kiln-core's
         _ => EntityScreenRefusal.NotSeen,  // a reason a newer kiln-core added: not seen open
     };
 

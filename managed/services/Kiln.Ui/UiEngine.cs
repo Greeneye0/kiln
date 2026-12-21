@@ -18,12 +18,9 @@ internal static class UiModCalls
     /// handle's Detail).</summary>
     internal const string Unloaded = "the mod has unloaded";
 
-    /// <summary>The handle a late call gets where the member returns one: disposing it does nothing.</summary>
-    internal static IDisposable Nothing() => new UiEngine.Handle(static () => { });
-
-    /// <summary>The task a late call gets where the member returns one: canceled, as the mod's unload cancels the requests
-    /// it left open.</summary>
-    internal static Task<T> Canceled<T>() => Task.FromCanceled<T>(new CancellationToken(canceled: true));
+    /// <summary>The handle a late call gets where the member returns one: disposing it does nothing. One shared instance.</summary>
+    internal static IDisposable Nothing() => NoHandle;
+    private static readonly IDisposable NoHandle = new UiEngine.Handle(static () => { });
 
     /// <summary>The calling mod of the Kiln.Ui member <paramref name="api"/> (null: Kiln's own call), or false for a late call:
     /// code of a mod that unloaded with no mod on its thread (its own thread, a timer, or an await that resumes after the
