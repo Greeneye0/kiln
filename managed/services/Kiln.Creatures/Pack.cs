@@ -26,7 +26,8 @@ public static unsafe partial class Creatures
     /// "xp"?, "speed"?, "damage"?, "resistances"?: {"Fire": 0.5}, "loot"?: {"labels", "slots": [min, max],
     /// "disabled"}, "features"?: ["-FleeHome", "+Sleep"], "ai"?: {"aggroSetup.viewRange": 30}, "persist"?} ],
     /// "spawnRules": [ {"replace", "with", "chance"?, "night"?, "day"?} ] }</c>. Applying the same (owner, source)
-    /// again replaces what it added before. Tick thread.
+    /// again replaces what it added before. Tick thread. A call of a mod that already unloaded (code of it that outlived
+    /// the unload) adds nothing and answers one error that says so (since 1.0).
     /// </summary>
     /// <param name="sectionJson">The section's value.</param>
     /// <param name="owner">Who owns it: "pack:&lt;mod id&gt;" for data packs, a mod id, or any name.</param>
@@ -37,6 +38,8 @@ public static unsafe partial class Creatures
     {
         Services.RequireTickThread("Creatures.ApplyJson");
         var key = PackOwner(owner);
+        // a late call (code of a mod that already unloaded): nothing is added, under no owner (logged once)
+        if (key.Late) return new CreaturesPackReport(0, ["creatures: the calling mod has unloaded; nothing was applied"], []);
         var errors = new List<string>();
         var warnings = new List<string>();
         var applied = 0;
@@ -94,10 +97,12 @@ public static unsafe partial class Creatures
     }
 
     /// <summary>Removes what <paramref name="owner"/> added (one source, or all of them; all also reverts the changes
-    /// its variants made to live creatures). Returns the number of variants and rules removed. Tick thread.</summary>
+    /// its variants made to live creatures). Returns the number of variants and rules removed. Tick thread. A call of a
+    /// mod that already unloaded removes nothing and returns 0 (since 1.0).</summary>
     public static int RevertJson(string owner, string? source = null)
     {
         var key = PackOwner(owner);
+        if (key.Late) return 0;  // a late call: nothing is removed (its own layers went at its unload)
         var n = CreatureVariants.RemoveOwned(key, source);
         n += Arsenals.RemoveOwned(key, source);
         var t = CreaturesNative.T;
@@ -109,10 +114,13 @@ public static unsafe partial class Creatures
         return n;
     }
 
-    // "mod:<id>" from Content.Apply in the calling mod's code belongs to that mod; everything else gets a named owner.
+    // "mod:<id>" from Content.Apply in the calling mod's code belongs to that mod; everything else gets a named owner. A
+    // late call (code of a mod that already unloaded) gets its late key, whatever it names: it adds and removes nothing,
+    // neither for the gone mod nor under a named owner that nothing would remove.
     private static OwnerKey PackOwner(string owner)
     {
         var caller = OwnerKey.Caller("Content.Apply");
+        if (caller.Late) return caller;
         if (!caller.IsNone && (owner == caller.Name || owner == "mod:" + caller.Name)) return caller;
         return OwnerKey.Named(owner);
     }

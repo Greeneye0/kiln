@@ -201,7 +201,10 @@ A variant = a base template (a vanilla template or a kiln.content clone, by name
 
 kiln.content hands a pack's `"creatures"` section to `Creatures.ApplyJson(json, owner, source)` (registered with
 `Content.RegisterSection` when Kiln.Creatures loads; sections that arrived earlier are replayed). Applying the same
-owner/source again replaces what it added; `RevertJson(owner, source?)` removes it (owner-wide: its layers too).
+owner/source again replaces what it added; `RevertJson(owner, source?)` removes it (owner-wide: its layers too). A call
+of a mod that already unloaded (its own thread, a timer, or an await that resumes after the unload; a `Content.Apply` of
+it reaches here) adds and removes nothing, under no owner: `ApplyJson` answers one error that says so, `RevertJson` 0
+(since 1.0).
 
 ```json
 { "creatures": {
