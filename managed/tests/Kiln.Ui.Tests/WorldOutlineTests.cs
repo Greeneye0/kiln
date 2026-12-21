@@ -197,8 +197,8 @@ public sealed unsafe class WorldOutlineTests : IDisposable
         using var kilnOwn = Ui.World.Outline(Chest);   // Kiln's own (no mod)
         var mod = NewMod(95);
         (int, int, int) State() => (FakeRender.Added.Count, FakeRender.Cleared.Count, WorldOutlines.LiveCount);
-        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.World.Outline(Chest), State);
-        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.World.ClearOutlines(), State);
+        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.World.Outline(Chest), State, refused: Kiln.TestKit.LateCalls.IsUnloadingRefusal);
+        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.World.ClearOutlines(), State, refused: Kiln.TestKit.LateCalls.IsUnloadingRefusal);
         Assert.Equal((1, 0, 1), State());
     }
 

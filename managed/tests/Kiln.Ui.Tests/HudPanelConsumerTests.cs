@@ -77,9 +77,9 @@ public sealed unsafe class HudPanelConsumerTests : IDisposable
         var mod = Mod("hud-late", 0x5c01);
         Action<UiDraw> draw = _ => { };
         (int, int, int) State() => (UiEngine.HudLines().Length, UiEngine.FrameHandlers.Count, UiEngine.ConfigPageCount);
-        Kiln.TestKit.LateCalls.LateCall(mod, () => Hud.Show("hud-late-line", "late"), State);
-        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.Frame += draw, State);
-        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.AddConfigPage("hud-late", draw), State);
+        Kiln.TestKit.LateCalls.LateCall(mod, () => Hud.Show("hud-late-line", "late"), State, refused: Kiln.TestKit.LateCalls.IsUnloadingRefusal);
+        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.Frame += draw, State, refused: Kiln.TestKit.LateCalls.IsUnloadingRefusal);
+        Kiln.TestKit.LateCalls.LateCall(mod, () => Ui.AddConfigPage("hud-late", draw), State, refused: Kiln.TestKit.LateCalls.IsUnloadingRefusal);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
