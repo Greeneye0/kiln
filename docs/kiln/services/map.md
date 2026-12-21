@@ -216,7 +216,7 @@ MapActions.Handle("remove-base", MapPermission.AnyOf(MapPermission.Admin, MapPer
   for the calling mod's, `DisplayName`). `MapActions.Handlers` lists every declared action, by mod and id. Any mod reads
   every mod's: a mod that offers or runs another mod's action can check it is there. Null (and not listed) once the
   handle is disposed or the mod unloaded, and for a late call. Server side, any thread; an action declared in `OnLoad`
-  reads back at once.
+  reads back at once. A joined client reads its own process's, so none of its server's.
 
 ### Ground-selection contract
 

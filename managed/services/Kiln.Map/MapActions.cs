@@ -265,8 +265,9 @@ public static partial class MapActions
     /// (<see cref="Handle(string, MapPermission, Func{MapActionRequest, MapActionResult})"/>): whose it is
     /// (<see cref="NamedCodeInfo.Name"/> is the id, <see cref="NamedCodeInfo.Mine"/> true for the calling mod's own), never
     /// its permission or handler. Null when that mod does not declare it (never declared, its handle disposed, or the mod
-    /// unloaded: its actions go with it), and for a late call (code of a mod that already unloaded). Any thread. Since
-    /// 1.0.</summary>
+    /// unloaded: its actions go with it), and for a late call (code of a mod that already unloaded). It reads the
+    /// declarations of this process, as Handle makes them (a dedicated server, or the hosting client's server world): on a
+    /// joined client, whose server is another process, the server's actions are not here. Any thread. Since 1.0.</summary>
     /// <param name="mod">The declaring mod's id (each mod's ids are its own).</param>
     /// <param name="id">The action's id.</param>
     /// <exception cref="ArgumentNullException"><paramref name="mod"/> or <paramref name="id"/> is null.</exception>
@@ -285,8 +286,8 @@ public static partial class MapActions
 
     /// <summary>Every map action declared on this server
     /// (<see cref="Handle(string, MapPermission, Func{MapActionRequest, MapActionResult})"/>), by mod id, then id (ordinal):
-    /// every mod's, <see cref="NamedCodeInfo.Mine"/> marking the calling mod's. Empty for a late call. Any thread. Since
-    /// 1.0.</summary>
+    /// every mod's, <see cref="NamedCodeInfo.Mine"/> marking the calling mod's. Empty for a late call. This process's, as
+    /// <see cref="FindHandler"/> (a joined client has none of its server's). Any thread. Since 1.0.</summary>
     /// <seealso cref="FindHandler"/>
     [ServerOnly, AnyThread]
     public static IReadOnlyList<NamedCodeInfo> Handlers
@@ -297,7 +298,8 @@ public static partial class MapActions
 
     /// <summary>The offer provider (<see cref="OfferProvider"/>) that the mod <paramref name="mod"/> holds for its offer
     /// <paramref name="id"/>: whose it is, never the provider. Null when it holds none for that id (never added, its handle
-    /// disposed, or the mod unloaded), and for a late call. Any thread. Since 1.0.</summary>
+    /// disposed, or the mod unloaded), and for a late call. This process's, as <see cref="FindHandler"/> (a joined client
+    /// has none of its server's). Any thread. Since 1.0.</summary>
     /// <param name="mod">The mod's id.</param>
     /// <param name="id">The offer's (the map action's) id.</param>
     /// <exception cref="ArgumentNullException"><paramref name="mod"/> or <paramref name="id"/> is null.</exception>
@@ -315,8 +317,8 @@ public static partial class MapActions
     }
 
     /// <summary>Every offer provider held on this server (<see cref="OfferProvider"/>), by mod id, then offer id (ordinal):
-    /// every mod's, <see cref="NamedCodeInfo.Mine"/> marking the calling mod's. Empty for a late call. Any thread. Since
-    /// 1.0.</summary>
+    /// every mod's, <see cref="NamedCodeInfo.Mine"/> marking the calling mod's. Empty for a late call. This process's, as
+    /// <see cref="FindHandler"/> (a joined client has none of its server's). Any thread. Since 1.0.</summary>
     /// <seealso cref="FindOfferProvider"/>
     [ServerOnly, AnyThread]
     public static IReadOnlyList<NamedCodeInfo> OfferProviders
