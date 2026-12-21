@@ -16,6 +16,48 @@ public sealed class EmfLuaHook
     public bool Publish(JsonElement value) => _endpoint.TryGetTarget(out var target) && target.Publish(value);
 }
 
+/// <summary>One export a mod shares with EMF Lua scripts (<see cref="EmfLua.Provide"/> or <see cref="EmfLua.Hook"/>) as
+/// Kiln keeps it now: its name, version, role and whose it is, never the handler (another mod's code is never handed out).
+/// Read with <see cref="EmfLua.Exports"/>, <see cref="EmfLua.AllExports"/> and <see cref="EmfLua.FindExport"/>. A
+/// snapshot: read again for a newer one. Since 1.0.</summary>
+public sealed record EmfLuaExportInfo
+{
+    /// <summary>The full name Lua scripts call it by: the mod's id, a colon and <see cref="Member"/>
+    /// (<c>example:api.quote</c>).</summary>
+    public required string Name { get; init; }
+
+    /// <summary>The member as given to <see cref="EmfLua.Provide"/> or <see cref="EmfLua.Hook"/> (<c>api.quote</c>).</summary>
+    public required string Member { get; init; }
+
+    /// <summary>The major version it was declared with.</summary>
+    public int Major { get; init; }
+
+    /// <summary>The role it was declared for: <see cref="LibraryRole.Authority"/> (the server world's side) or
+    /// <see cref="LibraryRole.Client"/>.</summary>
+    public LibraryRole Role { get; init; }
+
+    /// <summary>A notification channel (<see cref="EmfLua.Hook"/>) rather than a function (<see cref="EmfLua.Provide"/>).</summary>
+    public bool Hook { get; init; }
+
+    /// <summary>The id of the mod that declared it (an export is always a mod's).</summary>
+    public required string Mod { get; init; }
+
+    /// <summary>The mod whose code reads declared it (the same mod load). False for another mod's and outside mod
+    /// code.</summary>
+    public bool Mine { get; init; }
+
+    private readonly string _displayName = "EMF Lua export";
+
+    /// <summary>Whose and which, for a player or an admin: "&lt;holder&gt;: &lt;member&gt; v&lt;major&gt;", the holder
+    /// being the mod's name (its id when the name is empty) ("Quotes: api.quote v1"). Never null or empty: an empty value
+    /// reads "EMF Lua export".</summary>
+    public string DisplayName
+    {
+        get => _displayName;
+        init => _displayName = string.IsNullOrEmpty(value) ? "EMF Lua export" : value;
+    }
+}
+
 /// <summary>Versioned functions and notifications this mod shares with installed EMF Lua scripts.
 /// Register in OnLoad. Only explicitly declared members are visible, under this mod's own ID.</summary>
 /// <remarks>Replies and hook notifications are delivered later in the same process and world.
@@ -46,6 +88,88 @@ public sealed unsafe class EmfLua
     public EmfLuaHook Hook(string member, int major, LibraryRole role = LibraryRole.Authority) =>
         new(Register(member, major, role, null));
 
+    /// <summary>This mod's exports as they are now (<see cref="Provide"/> and <see cref="Hook"/>), in the order they were
+    /// declared: name, major, role and kind, never the handler. Empty when it declared none, once its unload began (its
+    /// exports go then), and for a late call (code of a mod that already unloaded). <see cref="EmfLuaExportInfo.Mine"/>
+    /// is true when this mod's own code reads. Whether a Lua script can reach an export now (the bundled host is there, the
+    /// world's role matches) is not part of it. Any thread. Since 1.0.</summary>
+    /// <seealso cref="Provide"/>
+    /// <seealso cref="Hook"/>
+    /// <seealso cref="AllExports"/>
+    /// <seealso cref="FindExport"/>
+    [AnyThread]
+    public IReadOnlyList<EmfLuaExportInfo> Exports
+    {
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+        get => ModContext.TryReader("EmfLua.Exports", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
+            ? Snapshot(reader)
+            : [];
+    }
+
+    /// <summary>Every loaded mod's EMF Lua exports (<see cref="Provide"/>, <see cref="Hook"/>), by mod id, then in each
+    /// mod's declaration order: whose each is, never its handler. <see cref="EmfLuaExportInfo.Mine"/> marks the calling
+    /// mod's own. An unloaded mod's exports are gone (they go when its unload begins); a late call reads empty. Any
+    /// thread. Since 1.0.</summary>
+    /// <seealso cref="FindExport"/>
+    /// <seealso cref="Exports"/>
+    [AnyThread]
+    public static IReadOnlyList<EmfLuaExportInfo> AllExports
+    {
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+        get
+        {
+            if (!ModContext.TryReader("EmfLua.AllExports", System.Reflection.Assembly.GetCallingAssembly(), out var reader)) return [];
+            var seen = new HashSet<ModContext>(ReferenceEqualityComparer.Instance);
+            var all = new List<EmfLuaExportInfo>();
+            foreach (var m in Mods.All.OrderBy(m => m.Id, StringComparer.Ordinal))
+                if (m.Info is { } info && ModContext.FindLive(info) is { } mod && seen.Add(mod) && mod.EmfLuaIfMade is { } lua)
+                    all.AddRange(lua.Snapshot(reader));
+            return all;
+        }
+    }
+
+    /// <summary>The export <paramref name="name"/> (the full name, <c>mod:member</c>, as Lua scripts name it) of major
+    /// <paramref name="major"/> and <paramref name="role"/>, as its mod declared it with <see cref="Provide"/> or
+    /// <see cref="Hook"/>: whose it is, never its handler. Null when no loaded mod declared it (also once that mod's
+    /// unload began), and for a late call. Any thread. Since 1.0.</summary>
+    /// <param name="name">The full name: the declaring mod's id, a colon and the member (<c>example:api.quote</c>).</param>
+    /// <param name="major">The major version it was declared with.</param>
+    /// <param name="role">The role it was declared for.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    /// <seealso cref="AllExports"/>
+    /// <seealso cref="Provide"/>
+    [AnyThread]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+    public static EmfLuaExportInfo? FindExport(string name, int major, LibraryRole role = LibraryRole.Authority)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        if (!ModContext.TryReader("EmfLua.FindExport", System.Reflection.Assembly.GetCallingAssembly(), out var reader)) return null;
+        var colon = name.IndexOf(':');
+        if (colon <= 0 || Mods.Get(name[..colon])?.Info is not { } info || ModContext.FindLive(info)?.EmfLuaIfMade is not { } lua) return null;
+        return lua.Snapshot(reader).FirstOrDefault(e => e.Name == name && e.Major == major && e.Role == role);
+    }
+
+    // This provider's exports as the reader sees them (a copy under the list's lock). None once the mod is gone or closed.
+    private List<EmfLuaExportInfo> Snapshot(ModContext? reader)
+    {
+        if (_owner.Gone) return [];
+        var mine = reader is not null && ReferenceEquals(reader, _owner);
+        var holder = NamedCodeInfo.Holder(_owner);
+        var prefix = _owner.Info.Id.Length + 1;
+        lock (_entries)
+            return _entries.Select(e => new EmfLuaExportInfo
+            {
+                Name = e.Name,
+                Member = e.Name[prefix..],
+                Major = e.Major,
+                Role = e.Role,
+                Hook = e.Handler is null,
+                Mod = _owner.Info.Id,
+                Mine = mine,
+                DisplayName = $"{holder}: {e.Name[prefix..]} v{e.Major}",
+            }).ToList();
+    }
+
     private Endpoint Register(string member, int major, LibraryRole role, Func<string, JsonElement, JsonElement>? handler)
     {
         if (!ReferenceEquals(ModContext.CurrentMod, _owner) || !_owner.Alive || _owner.Unloading || _closed ||
@@ -64,15 +188,18 @@ public sealed unsafe class EmfLua
             throw new ArgumentException("Use a local dotted member name such as api.quote.", nameof(member));
         var full = $"{_owner.Info.Id}:{member}";
         if (Encoding.UTF8.GetByteCount(full) > 192) throw new ArgumentException("The full name exceeds 192 bytes.", nameof(member));
-        if (_entries.Any(e => e.Name == full && e.Major == major && e.Role == role))
-            throw new InvalidOperationException($"Duplicate EMF Lua export {full} v{major}.");
-        if (_entries.Count == 0)
-        {
-            _owner.UnloadStarting += Close;
-            _owner.Tick.Pre += Pump;
-        }
         var entry = new Endpoint(this, full, major, role, handler);
-        _entries.Add(entry);
+        lock (_entries)  // the reads (Exports, AllExports, FindExport) copy the list from any thread
+        {
+            if (_entries.Any(e => e.Name == full && e.Major == major && e.Role == role))
+                throw new InvalidOperationException($"Duplicate EMF Lua export {full} v{major}.");
+            if (_entries.Count == 0)
+            {
+                _owner.UnloadStarting += Close;
+                _owner.Tick.Pre += Pump;
+            }
+            _entries.Add(entry);
+        }
         return entry;
     }
 
@@ -202,12 +329,15 @@ public sealed unsafe class EmfLua
         var api = _api;
         _api = null;
         var available = api != null && (nint)api == Backend.Current.Service("kiln.emf.libraries", 1);
-        foreach (var endpoint in _entries)
+        lock (_entries)
         {
-            if (available && endpoint.Id != 0) api->Retire(api->Self, endpoint.Id);
-            endpoint.Id = 0;
+            foreach (var endpoint in _entries)
+            {
+                if (available && endpoint.Id != 0) api->Retire(api->Self, endpoint.Id);
+                endpoint.Id = 0;
+            }
+            _entries.Clear();
         }
-        _entries.Clear();
         _buffer = null;
         return null;
     }

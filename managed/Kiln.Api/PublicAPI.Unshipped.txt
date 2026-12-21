@@ -1,1 +1,46 @@
 #nullable enable
+Kiln.EmfLua.Exports.get -> System.Collections.Generic.IReadOnlyList<Kiln.EmfLuaExportInfo!>!
+Kiln.EmfLuaExportInfo
+Kiln.EmfLuaExportInfo.<Clone>$() -> Kiln.EmfLuaExportInfo!
+Kiln.EmfLuaExportInfo.DisplayName.get -> string!
+Kiln.EmfLuaExportInfo.DisplayName.init -> void
+Kiln.EmfLuaExportInfo.EmfLuaExportInfo() -> void
+Kiln.EmfLuaExportInfo.Equals(Kiln.EmfLuaExportInfo? other) -> bool
+Kiln.EmfLuaExportInfo.Hook.get -> bool
+Kiln.EmfLuaExportInfo.Hook.init -> void
+Kiln.EmfLuaExportInfo.Major.get -> int
+Kiln.EmfLuaExportInfo.Major.init -> void
+Kiln.EmfLuaExportInfo.Member.get -> string!
+Kiln.EmfLuaExportInfo.Member.init -> void
+Kiln.EmfLuaExportInfo.Mine.get -> bool
+Kiln.EmfLuaExportInfo.Mine.init -> void
+Kiln.EmfLuaExportInfo.Mod.get -> string!
+Kiln.EmfLuaExportInfo.Mod.init -> void
+Kiln.EmfLuaExportInfo.Name.get -> string!
+Kiln.EmfLuaExportInfo.Name.init -> void
+Kiln.EmfLuaExportInfo.Role.get -> Kiln.LibraryRole
+Kiln.EmfLuaExportInfo.Role.init -> void
+Kiln.NamedCodeInfo
+Kiln.NamedCodeInfo.<Clone>$() -> Kiln.NamedCodeInfo!
+Kiln.NamedCodeInfo.DisplayName.get -> string!
+Kiln.NamedCodeInfo.DisplayName.init -> void
+Kiln.NamedCodeInfo.Equals(Kiln.NamedCodeInfo? other) -> bool
+Kiln.NamedCodeInfo.Mine.get -> bool
+Kiln.NamedCodeInfo.Mine.init -> void
+Kiln.NamedCodeInfo.Mod.get -> string?
+Kiln.NamedCodeInfo.Mod.init -> void
+Kiln.NamedCodeInfo.Name.get -> string!
+Kiln.NamedCodeInfo.Name.init -> void
+Kiln.NamedCodeInfo.NamedCodeInfo() -> void
+override Kiln.EmfLuaExportInfo.Equals(object? obj) -> bool
+override Kiln.EmfLuaExportInfo.GetHashCode() -> int
+override Kiln.EmfLuaExportInfo.ToString() -> string!
+override Kiln.NamedCodeInfo.Equals(object? obj) -> bool
+override Kiln.NamedCodeInfo.GetHashCode() -> int
+override Kiln.NamedCodeInfo.ToString() -> string!
+static Kiln.EmfLua.AllExports.get -> System.Collections.Generic.IReadOnlyList<Kiln.EmfLuaExportInfo!>!
+static Kiln.EmfLua.FindExport(string! name, int major, Kiln.LibraryRole role = Kiln.LibraryRole.Authority) -> Kiln.EmfLuaExportInfo?
+static Kiln.EmfLuaExportInfo.operator !=(Kiln.EmfLuaExportInfo? left, Kiln.EmfLuaExportInfo? right) -> bool
+static Kiln.EmfLuaExportInfo.operator ==(Kiln.EmfLuaExportInfo? left, Kiln.EmfLuaExportInfo? right) -> bool
+static Kiln.NamedCodeInfo.operator !=(Kiln.NamedCodeInfo? left, Kiln.NamedCodeInfo? right) -> bool
+static Kiln.NamedCodeInfo.operator ==(Kiln.NamedCodeInfo? left, Kiln.NamedCodeInfo? right) -> bool

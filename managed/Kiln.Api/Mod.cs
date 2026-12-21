@@ -181,6 +181,10 @@ public sealed class ModContext
     /// <summary>Publish versioned functions and hooks to local scripts in Kiln's bundled EMF Lua host.</summary>
     public EmfLua EmfLua => _emfLua ??= new(this);
 
+    /// <summary>The mod's EMF Lua provider when it made one (<see cref="EmfLua"/> was read), else null: the static reads
+    /// of every mod's exports (<see cref="Kiln.EmfLua.AllExports"/>) never make one.</summary>
+    internal EmfLua? EmfLuaIfMade => Volatile.Read(ref _emfLua);
+
     /// <summary>Typed contracts with other mods in this process. Declare or bind members during <see cref="Mod.OnLoad"/>.</summary>
     public ModLibraries Libraries { get; internal set; } = ModLibraries.None;
 
@@ -240,6 +244,21 @@ public sealed class ModContext
     {
         caller = CurrentMod;
         return !LateCall(api, caller);
+    }
+
+    /// <summary>The mod whose code calls an any-thread read, as <c>Markers.Get</c>, <c>Camera.InfoOf</c> and
+    /// <c>Network.HandshakeProperty</c> find it: the mod whose callback runs on this thread (<see cref="TryCaller"/>), else
+    /// the mod whose load context holds <paramref name="calling"/> (its own thread or task, where no mod is on the thread:
+    /// <see cref="OwnerOfAssembly"/>). False for a late call from either (<see cref="LateCall"/>, logged once): the read
+    /// answers its "nothing" value. True with null: no mod's code (Kiln's own). The read passes
+    /// <c>Assembly.GetCallingAssembly()</c> and is <c>[MethodImpl(MethodImplOptions.NoInlining)]</c>, so the calling
+    /// assembly is its caller's.</summary>
+    internal static bool TryReader(string api, System.Reflection.Assembly calling, out ModContext? reader)
+    {
+        if (!TryCaller(api, out reader)) return false;
+        if (reader is not null) return true;
+        reader = OwnerOfAssembly(calling);
+        return !LateCall(api, reader);
     }
 
     // A snapshot's exact metadata object identifies its loaded instance. Weak values avoid retaining a retired

@@ -59,6 +59,8 @@
     <ProjectReference Include="@(KilnSample)" ReferenceOutputAssembly="false" />
     <!-- Kiln.Admin's staged updates (update_* ops), as it is, and the path rules it shares with native/core/src/staged.cpp. -->
     <Compile Include="../../../mods/Kiln.Admin/Staging.cs" Link="AdminStaging.cs" />
+    <!-- the shared late-call check (Kiln 1.0; EmfLuaExportReadsTests) -->
+    <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
     <None Include="../../../schema/fixtures/staged/paths.json" Link="fixtures/staged-paths.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- The pack acceptance job supplies a real rejected image. Never count that test without it. -->

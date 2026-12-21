@@ -260,6 +260,14 @@ still succeeds and `Publish` returns `false`. There is no remote call or automat
 handler calls another C# library, declare its import and bind during setup as usual. Kiln attributes
 the library call to the C# adapter. See [Lua limits and failure handling](../emf-lua-api.md#calling-a-c-mod-from-lua).
 
+Read the exports back (API contract, section 5; since 1.0). `Context.EmfLua.Exports` is one mod's, as registered:
+each an `EmfLuaExportInfo` with the full `Name` (`priceboard:api.quote`), the `Member`, `Major`, `Role`, `Hook` (a
+channel from `Hook`, else a function from `Provide`), the `Mod`, `Mine` for the calling mod's and a `DisplayName`.
+`EmfLua.AllExports` is every loaded mod's, by mod id, and `EmfLua.FindExport(name, major, role)` finds one by the
+name a script calls (`priceboard:api.quote`): another mod sees what a script can call before it relies on it. Never the
+handler or the channel. Empty (null) once the mod unloaded and for a late call. An export registered in `OnLoad` reads
+back at once, so a mod that loads before another one does not see that one's exports from its own `OnLoad`. Any thread.
+
 ## Give a package a public name
 
 The loader takes the owner from the selected manifest. In [Market's manifest](../../../mods/samples/Community/Local/Market/kiln.mod.json) the local name `api.quote` becomes `market:api.quote`. The SDK generates `Kiln.Contracts.Market.Api.Quote` inside each authorized project. A C# namespace grants no rights. The contract carries the kind, member version, input and output, units, effect, role, scope and legal thread.
