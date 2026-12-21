@@ -7,6 +7,7 @@ Kiln.AmmoKinds.RoofMaterial = 32 -> Kiln.AmmoKinds
 Kiln.AmmoKinds.TerrainMaterial = 8 -> Kiln.AmmoKinds
 Kiln.PlayerSelectingAmmoEvent
 Kiln.PlayerSelectingAmmoEvent.CanCancel.get -> bool
+Kiln.PlayerSelectingAmmoEvent.Carried.get -> int?
 Kiln.PlayerSelectingAmmoEvent.Involves(Kiln.EntityId entity) -> bool
 Kiln.PlayerSelectingAmmoEvent.Item.get -> Kiln.ItemId
 Kiln.PlayerSelectingAmmoEvent.ItemName.get -> string!

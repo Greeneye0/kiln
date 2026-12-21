@@ -86,6 +86,34 @@ public sealed class AmmoSelectionTests : IDisposable
         Assert.Null(AmmoSelectGuard.Decode(new EntityId(5), Choice(0x201), canCancel: true));
     }
 
+    // Security (review of 33.23): the item comes from the player's game. The game's consumer equips only a stack of it that
+    // the player carries (docs/re/game-input.md "The server's side of a choice"); the event says how many the player has,
+    // by the server's own read, so a handler never has to trust the client's item.
+    [Fact]
+    public void TheEventSaysHowManyOfTheItemThePlayerCarriesByTheServersOwnRead()
+    {
+        using var kiln = Kiln();
+        var player = kiln.Players.Join("Archer", 76561198000003323, position: new WorldPosition(0, 0, 0));
+        var fire = kiln.Items.AddItem("Ammo_Arrow_Fire", 99, ItemCategory.Ammunition);
+        var ice = kiln.Items.AddItem("Ammo_Arrow_Ice", 99, ItemCategory.Ammunition);
+        kiln.Items.PlayerInventories = 2;
+        kiln.Step(2);
+        var bag = kiln.Items.Of(player.Entity)!;
+        Assert.Equal(120, bag.Put(fire, 120));  // two stacks: 99 + 21
+        AmmoSelectGuard.KindOverride = _ => AmmoKinds.Arrow;
+        PlayerSelectingAmmoEvent Choose(ItemId item) => kiln.Run(() => AmmoSelectGuard.Decode(player.Entity, Choice(item.Value), true))!;
+        Assert.Equal(120, Choose(fire).Carried);
+        Assert.Equal(0, Choose(ice).Carried);                  // a choice of an item the player does not have
+        Assert.Equal(0, Choose(new ItemId(0x7777)).Carried);    // nor any item at all
+        Assert.Contains("carries 0", Choose(ice).ToString());
+        // not known: the server cannot read the player's inventory (no tick thread here; kiln.items off): null, no throw
+        Assert.Null(AmmoSelectGuard.Decode(player.Entity, Choice(fire.Value), true)!.Carried);
+        AmmoSelectGuard.CarriedOverride = (_, _) => null;
+        Assert.Null(Choose(fire).Carried);
+        AmmoSelectGuard.CarriedOverride = (p, i) => p == player.Entity && i == ice ? 5 : 0;
+        Assert.Equal((5, 0), (Choose(ice).Carried, Choose(fire).Carried));
+    }
+
     [Fact]
     public void TheEquipmentSlotTypesNamesGiveTheKinds()
     {

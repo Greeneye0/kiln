@@ -9,6 +9,9 @@
 // Kiln.Players cannot hold one action alone, the generic PlayerClientActionEvent is followed instead (CanCancel says
 // which). The server never sees the client's list, so the event carries the item, never a place in a list. The game's
 // client sends building materials in another action (buildingStockCycleAction, four materials at once), not covered here.
+// The item is the client's: Kiln posts it as the game's client sent it, and the game's consumer checks it afterwards (it
+// equips only a stack of that item the player carries, docs/re/game-input.md). Carried is the server's own count of it
+// (Items.Read of the player, the inventories the consumer searches), so a handler never has to trust the client's item.
 using System.Buffers.Binary;
 
 namespace Kiln;
@@ -21,6 +24,11 @@ namespace Kiln;
 /// for every held client action) and the slot keeps <see cref="Previous"/>. The player's game is not told; its HUD shows
 /// the pick until the game builds the list again from the equipped item. Mechanism, not policy: Kiln itself refuses
 /// nothing here.</para>
+/// <para><b>The item is the client's.</b> <see cref="Item"/> is what the player's game sent, as it sent it: Kiln does not
+/// check that the player has it. The game checks it after the handlers: it equips only a stack of <see cref="Item"/> that
+/// the player carries (in the player's own inventories, a count above 0), and with none it equips nothing (its code clears
+/// that kind's slot instead). <see cref="Carried"/> is the server's own count of the item: read it before you give, take
+/// or decide anything on the strength of a choice.</para>
 /// <para>The server does not know the client's list or its order: read the place on the client (<c>GameInput.Ammo</c>).
 /// What a player has equipped afterwards: <c>PlayerStates.EquipmentOf(player)</c> and
 /// <c>PlayerEquipmentChangedEvent</c> (<see cref="PlayerEquipSlot.Arrow"/>, <see cref="PlayerEquipSlot.Spell"/>,
@@ -39,7 +47,7 @@ namespace Kiln;
 /// Events.On&lt;PlayerSelectingAmmoEvent&gt;(e =&gt;
 /// {
 ///     if (e.Kind == AmmoKinds.Spell &amp;&amp; e.Item == ForbiddenSpell) e.Cancel();
-///     else Log.Info($"{e.Player} chose {e.ItemName} instead of {e.Previous}");
+///     else if (e.Carried &gt; 0) Log.Info($"{e.Player} chose {e.ItemName} instead of {e.Previous}");
 /// });
 /// </code></example>
 [ServerOnly]
@@ -47,13 +55,15 @@ public sealed class PlayerSelectingAmmoEvent : CancelableEvent, IEntityEvent
 {
     static PlayerSelectingAmmoEvent() => AmmoSelectGuard.Start();
 
-    internal PlayerSelectingAmmoEvent(EntityId player, AmmoKinds kind, ItemId item, ItemId? previous, bool canCancel)
+    internal PlayerSelectingAmmoEvent(EntityId player, AmmoKinds kind, ItemId item, ItemId? previous, bool canCancel,
+        int? carried)
     {
         Player = player;
         Kind = kind;
         Item = item;
         Previous = previous;
         CanCancel = canCancel;
+        Carried = carried;
     }
 
     /// <summary>The player whose game chose.</summary>
@@ -66,8 +76,15 @@ public sealed class PlayerSelectingAmmoEvent : CancelableEvent, IEntityEvent
     /// cannot tell.</summary>
     public AmmoKinds Kind { get; }
 
-    /// <summary>The item chosen.</summary>
+    /// <summary>The item chosen, as the player's game sent it: not checked against what the player has (read
+    /// <see cref="Carried"/>).</summary>
     public ItemId Item { get; }
+
+    /// <summary>How many of <see cref="Item"/> the player carries, by the server's own read of the player's inventories
+    /// (<see cref="Items.Read(EntityId)"/>, the inventories the game searches) when the event was posted. 0: the player has
+    /// none, and the game will not equip it (a stale choice, or a game that sent an item its player does not have). Null:
+    /// not known (row <c>kiln.items</c> off, or the read failed). Since 0.2.0-dev.33.23 (mod API 0.2.71).</summary>
+    public int? Carried { get; }
 
     /// <summary>The item's name for players (<see cref="Items.DisplayName(ItemId)"/>'s chain; never null or empty).</summary>
     public string ItemName => ItemNames.Of(Item).Name;
@@ -84,7 +101,8 @@ public sealed class PlayerSelectingAmmoEvent : CancelableEvent, IEntityEvent
     public bool Involves(EntityId entity) => entity == Player;
 
     /// <summary>The event in one line, for a log.</summary>
-    public override string ToString() => $"player {Player} chooses {Kind} {ItemName} (0x{Item.Value:x8})";
+    public override string ToString() =>
+        $"player {Player} chooses {Kind} {ItemName} (0x{Item.Value:x8}), carries {(Carried is { } n ? n.ToString() : "?")}";
 }
 
 /// <summary>Kiln.Players' named filter of <c>inventoryStockCycleAction</c> and the event's producer (started by the
@@ -196,7 +214,27 @@ internal static class AmmoSelectGuard
         var item = new ItemId(BinaryPrimitives.ReadUInt32LittleEndian(payload[at..]));
         if (item.IsNone) return null;  // the game finds no item 0 and ignores it
         var kind = KindOfItem(item);
-        return new PlayerSelectingAmmoEvent(player, kind, item, canCancel ? PreviousOf(player, kind) : null, canCancel);
+        return new PlayerSelectingAmmoEvent(player, kind, item, canCancel ? PreviousOf(player, kind) : null, canCancel,
+            CarriedOf(player, item));
+    }
+
+    /// <summary>How many of <paramref name="item"/> the player carries (the server's read of every inventory the player's
+    /// InventorySetup links, as the game's consumer searches them); null when not known. Tick thread (Pre); never throws.</summary>
+    internal static int? CarriedOf(EntityId player, ItemId item)
+    {
+        if (CarriedOverride is { } f) return f(player, item);
+        try
+        {
+            if (!Items.Available || Items.Read(player) is not { } bag) return null;
+            long n = 0;
+            foreach (var s in bag.Slots)
+                if (s.Item == item && s.Count > 0) n += s.Count;
+            return (int)Math.Min(n, int.MaxValue);
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The item field's offset in the action (kiln.types), read once; -1 when not named.</summary>
@@ -267,10 +305,11 @@ internal static class AmmoSelectGuard
         }
     }
 
-    /// <summary>Test seams: the item field's offset, an item's kind, a player's slot.</summary>
+    /// <summary>Test seams: the item field's offset, an item's kind, a player's slot, how many the player carries.</summary>
     internal static int? ItemOffsetOverride;
     internal static Func<ItemId, AmmoKinds>? KindOverride;
     internal static Func<EntityId, AmmoKinds, ItemId?>? PreviousOverride;
+    internal static Func<EntityId, ItemId, int?>? CarriedOverride;
 
     /// <summary>Test hook.</summary>
     internal static void ResetForTests()
@@ -288,5 +327,6 @@ internal static class AmmoSelectGuard
         ItemOffsetOverride = null;
         KindOverride = null;
         PreviousOverride = null;
+        CarriedOverride = null;
     }
 }

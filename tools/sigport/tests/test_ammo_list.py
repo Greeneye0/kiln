@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Read-only exact-build checks for the ammunition's list (kiln.ui.ammo v2 list, Kiln.Ui GameInput.Ammo,
-play.SelectAmmo(ItemId)) and the server's side of a choice (Kiln.Items PlayerSelectingAmmoEvent), since 0.2.0-dev.33.23;
+play.SelectAmmoItem(ItemId)) and the server's side of a choice (Kiln.Items PlayerSelectingAmmoEvent), since 0.2.0-dev.33.23;
 docs/re/game-input.md "The ammunition's list" and "The server's side of a choice". These tests never execute a game
 binary.
 
@@ -110,6 +110,35 @@ CONSUMER = re.compile(rb"\x48\x8b\xbe(....)(?:.{0,8})\x8b\x8f(....)\xe8....\x48\
                       rb"\x0f\x83", re.S)
 # ... its version test before it: mov rbx, [rcx + a]; ...; mov eax, [rbx + version]; cmp [rcx + consumed], eax; je done
 VERSION = re.compile(rb"\x48\x8b\x99(....).{0,96}?\x8b\x83(....)\x39\x41(.)\x0f\x84", re.S)
+# ... then the item goes to a search of the player's own inventories (review of 33.23: what the server checks):
+# mov eax, [rdi + item]; lea rcx, [rsp + result]; mov r9, [rsi + ..]; mov rdx, r15 (the player); mov r8, [rsi + ..] (the
+# player's InventorySetup); mov [rsp + 0x28], eax (the sixth argument: the item); mov rax, [rsi + ..]; mov [rsp + 0x20], rax;
+# (mov [rsp + ..], r13;) call <search>
+OWN_CALL = re.compile(rb"\x8b\x87(....)\x48\x8d\x4c\x24(.)\x4c\x8b\x8e....\x49\x8b\xd7\x4c\x8b\x46.\x89\x44\x24\x28"
+                      rb"\x48\x8b\x86....\x48\x89\x44\x24\x20(?:\x4c\x89\xac\x24....)?\xe8(....)", re.S)
+# the search: its prologue (the sixth argument lands at rbp + 0xc8), then cmp byte [r8 + isInitialized], 0
+SEARCH = re.compile(rb"\x48\x89\x74\x24\x20\x55\x41\x54\x41\x55\x41\x56\x41\x57\x48\x8d\x6c\x24\x90\x48\x81\xec\x70\x01\x00\x00"
+                    rb"\x41\x80\x78(.)\x00", re.S)
+# ... each link: mov ebx, [rsi + rdi*4] (linksEntities[k]); test ebx, ebx; je end; movzx eax, byte [rsi + rdi + <cats>];
+# cmp al, 5 (Virtual: another InventorySetup, searched in turn)
+LINKS = re.compile(rb"\x8b\x1c\xbe\x85\xdb\x0f\x84....\x0f\xb6\x44\x3e(.)\x3c\x05", re.S)
+# ... for k < <links>: cmp rdi, <links>
+LINK_COUNT = re.compile(rb"\x48\xff\xc7\x48\x83\xff(.)\x73", re.S)
+# ... every stack of each inventory: mov ebx, [rbp + 0xc8] (the item); ...; cmp [rax], ebx (ItemStack.id); jne next;
+# cmp [rax + <count>], r15d (0); jne found; inc rcx; add rax, <stack size>; cmp rcx, <stacks>; jb
+SCAN = re.compile(rb"\x8b\x9d\xc8\x00\x00\x00.{0,128}?\x39\x18\x75\x06\x44\x39\x78(.)\x75(.)\x48\xff\xc1\x48\x83\xc0(.)"
+                  rb"\x48\x83\xf9(.)\x72.", re.S)
+# ... found: mov [rbp + s], edi (the inventory); mov [rbp + s + slotIndex], cl (its slot); mov rax, [rbp + s];
+# mov [r14 + 8], rax (the InventorySlotId); mov byte [r14], r15b (0: found)
+FOUND = re.compile(rb"\x89\xbd(....)\x88\x8d(....)\x48\x8b\x85(....)\x49\x89\x46\x08\x45\x88\x3e", re.S)
+# ... none: xor eax, eax; mov [r14 + 8], rax; mov byte [r14], 0x11
+NONE = re.compile(rb"\x33\xc0\x49\x89\x46\x08\x41\xc6\x06\x11", re.S)
+# the consumer after it: cmp byte [rsp + result], 0; (mov r13, [rsp + ..];) jne other; test dil, dil; je other;
+# mov r8, [rsp + result + 8] (the stack found); lea rdx; movzx r9d, bl (the slot); lea rcx; call <equip>; jmp;
+# other: mov r8, [rip + <zero>] (no stack); lea rdx; movzx r9d, bl; lea rcx; call <another>
+BRANCH = re.compile(rb"\x80\x7c\x24(.)\x00(?:\x4c\x8b\xac\x24....)?\x75(.)\x40\x84\xff\x74(.)\x4c\x8b\x44\x24(.)"
+                    rb"\x48\x8d\x95....\x44\x0f\xb6\xcb\x48\x8d\x8d....\xe8(....)\xeb."
+                    rb"\x4c\x8b\x05(....)\x48\x8d\x95....\x44\x0f\xb6\xcb\x48\x8d\x8d....\xe8(....)", re.S)
 # the slot of a slot type: cmp cl, <last>; ja default; lea rdx, [base]; movzx eax, cl; mov eax, [rdx + rax*4 + table];
 # add rax, rdx; jmp rax (each case: mov al, <slot>; ret)
 SLOT_FN = re.compile(rb"\x80\xf9(.)\x77(.)\x48\x8d\x15....\x0f\xb6\xc1\x8b\x84\x82(....)\x48\x03\xc2\xff\xe0", re.S)
@@ -343,6 +372,56 @@ class ServerCode(unittest.TestCase):
             for name, value in v.items():
                 expected = s[STOCKS[name][0]] if name in STOCKS else 7
                 self.assertEqual(expected, stock_of(value), f"{build} {name}")
+
+    def test_the_consumer_equips_only_a_stack_of_the_item_that_the_player_carries(self):
+        """The client's item is not taken on trust (review of 33.23): the consumer searches the player's own inventories
+        (InventorySetup's links, a Virtual link's setup in turn) for a stack of that item with a count, and equips that
+        stack's place (an InventorySlotId) into the slot. Without one it equips nothing: it calls another function with a
+        zero InventorySlotId (its code clears the slot). Kiln's PlayerSelectingAmmoEvent.Carried counts the same stacks."""
+        for build, img in sorted(self.images.items()):
+            t = reflection("server", SERVERS[REFLECTED_AS.get(build, build)])
+            setup, stack = offsets(t, "keen::ecs::InventorySetup"), offsets(t, "keen::ItemStack")
+            types = {f["name"]: f["type"] for f in t["keen::ecs::InventorySetup"]["fields"]}
+            self.assertEqual("keen::StaticArray<keen::ecs::EntityId,16>", types["linksEntities"], build)
+            self.assertEqual("keen::StaticArray<keen::ItemStack,8>",
+                             {f["name"]: f["type"] for f in t["keen::ecs::Inventory"]["fields"]}["slots"], build)
+            c = list(CONSUMER.finditer(img))[0]
+            call = OWN_CALL.search(img, c.end(), c.end() + 0x200)
+            self.assertIsNotNone(call, build)
+            action = offsets(t, "keen::ecs::PlayerInput")["fromClient"] + \
+                offsets(t, "keen::ecs::ClientPlayerInputData")["inventoryStockCycleAction"]
+            self.assertEqual(action + offsets(t, ACTION)["selectedItemId"], u32(call.group(1)), build)  # the client's item
+            result = call.group(2)[0]
+            search = call.end() + i32(call.group(3))
+            head = SEARCH.match(img, search)
+            self.assertIsNotNone(head, build)
+            self.assertEqual(setup["isInitialized"], head.group(1)[0], build)
+            body = (search, search + 0x300)
+            links = LINKS.search(img, *body)
+            self.assertIsNotNone(links, build)
+            self.assertEqual((0, setup["linksCategories"]), (setup["linksEntities"], links.group(1)[0]), build)
+            self.assertEqual(16, LINK_COUNT.search(img, links.end(), body[1]).group(1)[0], build)
+            scan = SCAN.search(img, *body)
+            self.assertIsNotNone(scan, build)
+            self.assertEqual(0, stack["id"], build)
+            count = stack["data"] + offsets(t, "keen::ItemData")["count"]
+            self.assertEqual((count, t["keen::ItemStack"]["size"], 8),
+                             (scan.group(1)[0], scan.group(3)[0], scan.group(4)[0]), build)
+            found = FOUND.match(img, scan.start(2) + 1 + scan.group(2)[0])
+            self.assertIsNotNone(found, build)
+            self.assertEqual(offsets(t, "keen::InventorySlotId")["slotIndex"], u32(found.group(2)) - u32(found.group(1)), build)
+            self.assertEqual(u32(found.group(1)), u32(found.group(3)), build)
+            self.assertIsNotNone(NONE.search(img, scan.end(), body[1]), build)
+            # the consumer: the found stack's place goes to one call, anything else to another with a zero place
+            branch = BRANCH.search(img, call.end(), call.end() + 0x300)
+            self.assertIsNotNone(branch, build)
+            self.assertEqual((result, result + 8), (branch.group(1)[0], branch.group(4)[0]), build)
+            other = branch.start(6) - 3
+            self.assertEqual(other, branch.start(2) + 1 + branch.group(2)[0], build)  # not found
+            self.assertEqual(other, branch.start(3) + 1 + branch.group(3)[0], build)  # found, but refused (0x1be630)
+            zero = branch.end(6) + i32(branch.group(6))
+            self.assertEqual(bytes(8), img[zero:zero + 8], build)
+            self.assertNotEqual(branch.end(5) + i32(branch.group(5)), branch.end(7) + i32(branch.group(7)), build)
 
 
 if __name__ == "__main__":

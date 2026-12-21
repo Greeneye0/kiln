@@ -14,6 +14,8 @@ namespace AmmoSelectTest;
 /// and the game equips the arrow.</item>
 /// <item>AMMO-CANCEL: a handler cancels; the event is posted, the arrow slot keeps the old one, and the version is
 /// consumed (the game does not run it later).</item>
+/// <item>AMMO-NOT-CARRIED (review of 33.23): a choice of a third arrow the player does not carry is posted with
+/// Carried 0, and the game does not equip it (static reading: it clears the slot; the line logs what the slot holds).</item>
 /// <item>AMMO-NONE: with no listener the game equips at once and nothing is posted.</item>
 /// </list>
 /// PASS and FAIL lines in kiln.log, then <c>ammo-select-test done: N PASS, M FAIL</c>.
@@ -108,14 +110,15 @@ public sealed class AmmoSelectTestMod : Mod
         Check(_world != 0, "a world pointer for the input writes");
         if (_world == 0) return;
 
-        // two kinds of a player's arrows (not an enemy projectile's ammunition): the game puts them in the arrow slot
+        // three kinds of a player's arrows (not an enemy projectile's ammunition): the game puts them in the arrow slot.
+        // The player gets the first two; the third is one it does not carry (AMMO-NOT-CARRIED).
         var arrows = Items.All
             .Where(i => i.Category == ItemCategory.Ammunition && !i.Name.Contains("Enemy", StringComparison.OrdinalIgnoreCase) &&
                         new PlayerItem(i.Id.Value).SlotType == "Arrow")
-            .OrderBy(i => i.Name.Length).ThenBy(i => i.Name, StringComparer.Ordinal).Take(2).ToList();
-        Check(arrows.Count == 2, $"two kinds of arrows: {string.Join(", ", arrows.Select(a => a.Name))}");
-        if (arrows.Count < 2) return;
-        ItemId a = arrows[0].Id, b = arrows[1].Id;
+            .OrderBy(i => i.Name.Length).ThenBy(i => i.Name, StringComparer.Ordinal).Take(3).ToList();
+        Check(arrows.Count == 3, $"three kinds of arrows: {string.Join(", ", arrows.Select(a => a.Name))}");
+        if (arrows.Count < 3) return;
+        ItemId a = arrows[0].Id, b = arrows[1].Id, c = arrows[2].Id;
 
         var made = new List<EntityId>();
         var seen = new List<PlayerSelectingAmmoEvent>();
@@ -131,7 +134,8 @@ public sealed class AmmoSelectTestMod : Mod
             await Items.Give(p, a, 20);
             await Items.Give(p, b, 20);
             await Wait(12);
-            Log.Info($"ammo-select-test: arrows {arrows[0].Name} 0x{a.Value:x8}, {arrows[1].Name} 0x{b.Value:x8}; slot 0x{Arrow(p):x8}");
+            Log.Info($"ammo-select-test: arrows {arrows[0].Name} 0x{a.Value:x8}, {arrows[1].Name} 0x{b.Value:x8}, not carried " +
+                     $"{arrows[2].Name} 0x{c.Value:x8}; slot 0x{Arrow(p):x8}");
 
             try
             {
@@ -154,13 +158,13 @@ public sealed class AmmoSelectTestMod : Mod
             Choose(p, a);
             await Wait(6);
             var first = seen.LastOrDefault();
-            Check(first is { Kind: AmmoKinds.Arrow, CanCancel: true } && first.Item == a && Arrow(p) == a.Value,
+            Check(first is { Kind: AmmoKinds.Arrow, CanCancel: true, Carried: 20 } && first.Item == a && Arrow(p) == a.Value,
                 $"AMMO-ALLOW the first choice: {first?.ToString() ?? "no event"}, slot 0x{Arrow(p):x8}");
             seen.Clear();
             var v = Choose(p, b);
             await Wait(6);
             var second = seen.LastOrDefault();
-            Check(seen.Count == 1 && second is { Kind: AmmoKinds.Arrow, CanCancel: true } && second.Item == b && second.Previous == a &&
+            Check(seen.Count == 1 && second is { Kind: AmmoKinds.Arrow, CanCancel: true, Carried: 20 } && second.Item == b && second.Previous == a &&
                   second.ItemName.Length > 0 && Arrow(p) == b.Value && Consumed(p) == v,
                 $"AMMO-ALLOW posted once with the previous arrow, then equipped: {seen.Count} event(s), {second?.ToString() ?? "none"}, " +
                 $"previous 0x{second?.Previous?.Value:x8}, slot 0x{Arrow(p):x8}, consumed {Consumed(p)} of v{v}");
@@ -176,6 +180,19 @@ public sealed class AmmoSelectTestMod : Mod
             await Wait(30);
             Check(Arrow(p) == b.Value, $"AMMO-CANCEL still kept 30 steps later: slot 0x{Arrow(p):x8}");
             cancel = false;
+
+            // AMMO-NOT-CARRIED: c, which the player does not have, as a client could send it: posted with Carried 0 (the
+            // server's own count), allowed by the handler, and the game equips nothing of it
+            seen.Clear();
+            v = Choose(p, c);
+            await Wait(6);
+            var forged = seen.LastOrDefault();
+            Check(seen.Count == 1 && forged is { Kind: AmmoKinds.Arrow, CanCancel: true, Canceled: false, Carried: 0 } && forged.Item == c &&
+                  forged.Previous == b,
+                $"AMMO-NOT-CARRIED posted with the server's count: {seen.Count} event(s), {forged?.ToString() ?? "none"}");
+            Check(Arrow(p) != c.Value && Consumed(p) == v,
+                $"AMMO-NOT-CARRIED equips nothing of it: slot 0x{Arrow(p):x8} ({(Arrow(p) == 0 ? "cleared" : Arrow(p) == b.Value ? "kept" : "other")}), " +
+                $"consumed {Consumed(p)} of v{v}");
 
             // AMMO-NONE: nobody listens: the game equips a at once and nothing is posted
             sub.Dispose();
