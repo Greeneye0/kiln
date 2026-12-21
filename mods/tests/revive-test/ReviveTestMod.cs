@@ -15,8 +15,9 @@
 //  - a heal (Combat.Heal, a quarter of the maximum) of a downed Ash: up where they lay, PlayerRevivedEvent kind Heal
 //    after PlayerGaveUpEvent.WindowSteps, no give-up (owner 12-20: any heal stands a downed player up); the log says
 //    which action Ash runs when back (a heal must not read as the game's respawn sequence);
-//  - a give-up: a lab bot cannot press the game's Respawn, so the stand-in is what Kiln reads of one, a teleport of the
-//    downed Ash (Teleport.To, kiln.gameplay's TeleportEvent) then a health write: PlayerGaveUpEvent, no heal.
+//  - a give-up: a lab bot cannot press the game's Respawn, so the stand-in is what Kiln reads of one, a health write then a
+//    teleport of Ash in the window after the Dead state clears (Teleport.To, kiln.gameplay's TeleportEvent; Kiln's teleport
+//    refuses a downed player, "the entity is dead"): PlayerGaveUpEvent, no heal.
 using System.Diagnostics;
 using Kiln;
 
@@ -220,17 +221,20 @@ public sealed class ReviveTestMod : Mod
             $"PlayerRevivedEvent kind Heal, no reviver: {string.Join(" | ", back6)}");
         Check(Seen("gaveup").Count == gaveBefore, "no PlayerGaveUpEvent for a heal");
 
-        // 7. a give-up as Kiln reads one (a lab bot cannot press the game's Respawn): a teleport of the downed player, then
-        //    health back
+        // 7. a give-up as Kiln reads one (a lab bot cannot press the game's Respawn): health back, then a teleport in the
+        //    window after the Dead state clears (Kiln reads a teleport while down or in that window as the respawn's; a
+        //    teleport of a downed player is refused: "the entity is dead", lab 12-20)
         if (!await Down(ash, "give up")) return;
         await Steps(3);
         before = Seen("revived").Count;
-        if (World.Position(ash) is { } p7)
-        {
-            var tp = await Teleport.To(ash, new WorldPosition(p7.X + 20, p7.Y, p7.Z));
-            Info($"teleport of the downed ash: {tp}; downed {Players.IsDowned(ash)}");
-        }
+        var p7 = World.Position(ash);
         Combat.SetHealth(ash, max);
+        for (var i = 0; i < PlayerGaveUpEvent.WindowSteps / 2 && Players.IsDowned(ash); i++) await Steps(1);
+        if (p7 is { } at7)
+        {
+            var tp = await Teleport.To(ash, new WorldPosition(at7.X + 20, at7.Y, at7.Z));
+            Info($"teleport of ash back from down: {tp}; downed {Players.IsDowned(ash)}");
+        }
         for (var i = 0; i < 30 && Seen($"gaveup {ash.Value} ").Count == 0; i++) await Steps(1);
         Check(Seen($"gaveup {ash.Value} ").Count == gaveBefore + 1, $"PlayerGaveUpEvent: {Seen("gaveup").LastOrDefault()}");
         await Steps(PlayerGaveUpEvent.WindowSteps + 10);
