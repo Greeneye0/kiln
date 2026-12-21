@@ -420,3 +420,15 @@ export function neighbourKey(rows: readonly { key: string }[], key: string): str
   if (i < 0) return null;
   return rows[i + 1]?.key ?? rows[i - 1]?.key ?? null;
 }
+
+/** (33.23, HadToRegister) Where Up/Down/Home/End take the keyboard in a list of `count` rows from row `from`: the row's
+ *  position, or null for any other key. Up on the first row and Down on the last stay on it. */
+export function rowStep(key: string, from: number, count: number): number | null {
+  if (count <= 0 || !Number.isFinite(from)) return null;
+  const at = Math.max(0, Math.min(count - 1, from));
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  if (key === "ArrowDown") return Math.min(at + 1, count - 1);
+  if (key === "ArrowUp") return Math.max(at - 1, 0);
+  return null;
+}
