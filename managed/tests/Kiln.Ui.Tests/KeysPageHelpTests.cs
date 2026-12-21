@@ -857,6 +857,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         _clickButtonId = "kiln.keys.unbind";
         Draw(page, cell, 1280, 720, 1.5f, 1.4f);
         Assert.True(zoom.Assignments[1].Key.IsNone);
+        page.ForgetPressForTests();  // Reset now stands where Unbind did: a click of its own, not a double-click's second
         _clickButtonId = "kiln.keys.reset";
         Draw(page, cell, 1280, 720, 1.5f, 1.4f);
         Assert.Equal("NumpadAdd", zoom.Assignments[1].Key.ToString());

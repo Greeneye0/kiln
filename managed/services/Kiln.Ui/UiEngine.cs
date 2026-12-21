@@ -748,13 +748,57 @@ internal static unsafe partial class UiEngine
     {
         if (_remapping is not null) ClassicCapture.Cancel();
         _remapping = id;
+        // a question goes with a new rebind; dropped after the rebind is armed, so that a press the old one took on the window
+        // thread just now either sees the new rebind and drops its own question (AskInTab), or has asked already and is dropped here
+        if (id is not null) _tabAsked = null;
+    }
+
+    /// <summary>A key pressed for an action in the Keys tab, until the player answers in its row (the Keys page's question,
+    /// PageKeys, #335): the key the action had on that device then, and the new one.</summary>
+    private sealed record TabKeyChange(string Id, KeyChord Old, KeyChord New);
+
+    private static volatile TabKeyChange? _tabAsked;  // set by the window thread's press, answered and dropped by the render thread
+
+    private static KeyChord KeyOn(KeySlots keys, bool pad) => pad ? keys.Pad : keys.Keyboard;
+
+    // The pressed key as a question (window thread); nothing for the same key again. A key the action can't have is refused now,
+    // with its reason. A rebind armed meanwhile (the player clicked a key in the tab again) asks nothing: the exchange is a full
+    // fence, so either the new rebind is seen here, or SetRemapping's drop of the question comes after (as PageKeys.Ask).
+    private static void AskInTab(string id, KeyChord chord)
+    {
+        if (KeyBindings.Refuses(id, chord))
+        {
+            RemapTo(id, chord);
+            return;
+        }
+        var old = id == KeyBindings.MenuId ? KeyBindings.MenuKey : KeyBindings.Find(id) is { } b ? KeyOn(b.Keys, chord.IsPad) : chord;
+        if (old == chord) return;
+        var q = new TabKeyChange(id, old, chord);
+        Interlocked.Exchange(ref _tabAsked, q);
+        if (_remapping is not null) Interlocked.CompareExchange(ref _tabAsked, null, q);
+    }
+
+    /// <summary>The player's answer in the action's row: <paramref name="change"/> takes the new key, else the old one stays.</summary>
+    internal static void AnswerInTab(bool change)
+    {
+        if (Interlocked.Exchange(ref _tabAsked, null) is { } q && change) RemapTo(q.Id, q.New);
+    }
+
+    // The answer to the question the row drew (only that one, not one asked since)
+    private static void AnswerInTab(bool change, TabKeyChange shown)
+    {
+        if (ReferenceEquals(Interlocked.CompareExchange(ref _tabAsked, null, shown), shown) && change) RemapTo(shown.Id, shown.New);
     }
 
     /// <summary>A rebind armed in the Keys tab lasts only while the tab is drawn: kiln.ui closes the menu on Escape
     /// before Kiln.Ui sees the key, and another section or a closed menu must not take the next key.</summary>
     internal static void EndMenuFrame()
     {
-        if (!_keysDrawn) SetRemapping(null);
+        if (!_keysDrawn)
+        {
+            SetRemapping(null);
+            _tabAsked = null;
+        }
         _keysDrawn = false;
         if (!_boxDrawn) _box = null;
         _boxDrawn = false;
@@ -800,11 +844,15 @@ internal static unsafe partial class UiEngine
     internal static void ResetCaptureForTests()
     {
         SetRemapping(null);
+        _tabAsked = null;
         _keysDrawn = false;  // a test that drew the Keys page without the frame's end (KeyRemapTests reads the next frame)
         _box = null;
         _boxDrawn = false;
         _boxEnded = null;
     }
+
+    /// <summary>Tests: the press that ended a box is long ago (CaptureJustEnded's 300 ms).</summary>
+    internal static void ForgetCaptureEndForTests() => _boxEnded = null;
 
     /// <summary>A "press a key" waits (the Keys tab's rebind or a capture box): its key, Escape and B are its own (the Kiln
     /// shell's pages hold the keys meanwhile, so the press that ends it is not also Back).</summary>
@@ -1178,7 +1226,7 @@ internal static unsafe partial class UiEngine
                 {
                     SetRemapping(null);
                     _boxEnded = Tuple.Create(RemapBox + id, Environment.TickCount64);
-                    if (step == CaptureStep.Bind) RemapTo(id, chord);
+                    if (step == CaptureStep.Bind) AskInTab(id, chord);
                     return true;
                 }
                 if (down) return step != CaptureStep.Pass;
@@ -1585,7 +1633,11 @@ internal static unsafe partial class UiEngine
         // Escape and the menu key close the menu inside kiln.ui, and no frame is built while it is closed: a gap since the tab
         // was last drawn means the menu was closed in between, and a rebind armed before that is gone
         var now = Environment.TickCount64;
-        if (now - _keysDrawnAtMs > 250) SetRemapping(null);
+        if (now - _keysDrawnAtMs > 250)
+        {
+            SetRemapping(null);
+            _tabAsked = null;
+        }
         _keysDrawnAtMs = now;
         // wrapped: a single line was cut off at the menu's width in the game (inbox 40)
         ui.TextWrapped(UiNative.MouseKeysAvailable ? KilnText.T("keys.help_mouse") : KilnText.T("keys.help"));
@@ -1599,7 +1651,8 @@ internal static unsafe partial class UiEngine
     }
 
     /// <summary>One row of the Keys page: the action, its key (click to rebind), the default, Reset when it differs and
-    /// Unbind (the key becomes None) for every binding but the menu's own key, which would lock the menu away.</summary>
+    /// Unbind (the key becomes None) for every binding but the menu's own key, which would lock the menu away. While a pressed
+    /// key waits for the player's answer: the question under the action, with Cancel and Confirm.</summary>
     internal static void KeyLine(UiDraw ui, string id, string what, KeyChord key, KeyChord def) => KeyLine(ui, id, what, KeySlots.Of(key), def);
 
     /// <summary><see cref="KeyLine(UiDraw, string, string, KeyChord, KeyChord)"/> for a binding's two keys: both show ("F8 /
@@ -1613,6 +1666,25 @@ internal static unsafe partial class UiEngine
         ui.NextColumn();
         ui.Text(what);
         ui.Tooltip(id);
+        // a pressed key waits for the player's answer; another key from elsewhere meanwhile (a mod's code) ends the question
+        var asked = _tabAsked is { } q && q.Id == id ? q : null;
+        if (asked is not null && KeyOn(keys, asked.New.IsPad) != asked.Old)
+        {
+            Interlocked.CompareExchange(ref _tabAsked, null, asked);
+            asked = null;
+        }
+        if (asked is not null)
+        {
+            ui.TextWrapped(asked.Old.IsNone
+                ? KilnText.T("keyspage.info.bind", ("to", KeyLayout.Show(asked.New)))
+                : KilnText.T("keyspage.info.change", ("from", KeyLayout.Show(asked.Old)), ("to", KeyLayout.Show(asked.New))));
+            // here, not in the last column: once answered, Reset and Unbind stand there, and a double-click pressed them too
+            var cancel = ui.SmallButton(KilnText.T("keyspage.keep_key"));
+            ui.SameLine();
+            var confirm = ui.SmallButton(KilnText.T("keyspage.confirm"));
+            // the press that was captured is no answer, Cancel or Confirm (ImGui gets that Enter or Space too)
+            if ((cancel || confirm) && !CaptureJustEnded(RemapBox + id)) AnswerInTab(confirm, asked);
+        }
         ui.NextColumn();
         // the names in the player's keyboard layout (KeyLayout: "Ü" where Kiln stores LeftBracket); the stored form stays.
         // One id while the label changes, so ImGui's navigation may press it with the Enter or Space that just ended the
@@ -1623,6 +1695,7 @@ internal static unsafe partial class UiEngine
         ui.NextColumn();
         ui.TextDisabled(KeyLayout.Show(def));
         ui.NextColumn();
+        if (asked is not null) return;  // one question at a time
         var reset = keys.Items.Count != 0 ? keys.Items.Any(s => s.IsOverridden) : keys != KeySlots.Of(def);
         if (reset && ui.SmallButton(KilnText.T("keys.reset"))) KeyBindings.Reset(id);
         if (id == KeyBindings.MenuId || key.IsNone) return;

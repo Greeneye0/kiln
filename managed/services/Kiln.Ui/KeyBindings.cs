@@ -663,12 +663,16 @@ public static partial class KeyBindings
         else SaveSoon();
     }
 
+    /// <summary><paramref name="id"/> can never have <paramref name="key"/>: the Kiln menu's key on the wheel or a controller,
+    /// the chat log's on the mouse.</summary>
+    internal static bool Refuses(string id, KeyChord key) =>
+        id == MenuId ? MouseKeys.IsWheel(key.VirtualKey) || key.IsPad : id == ChatLogKey.Id && ChatLogKey.Refused(key);
+
     internal static bool Set(string id, KeyChord key, bool? pad, bool saveNow, string? slot = null, bool reset = false, long token = 0)
     {
         // A raw chord must be representable without dropping unknown modifiers or binding primary clicks.
         if (!KeyChord.TryParse(key.ToString(), out var parsed) || parsed != key) return false;
-        if (id == MenuId && (MouseKeys.IsWheel(key.VirtualKey) || key.IsPad)) return false;
-        if (id == ChatLogKey.Id && ChatLogKey.Refused(key)) return false;
+        if (Refuses(id, key)) return false;
         Load();
         KeyBinding? b;
         lock (Lock)
