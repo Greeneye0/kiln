@@ -455,6 +455,20 @@ typedef struct KilnContentApi {
      * the stable id in either direction. [] withdraws all three registries. Never accepts a tag or address. */
     KilnResult(KILN_CALL* export_game_texts)(char* buffer, size_t cap, size_t* out_len);
     KilnResult(KILN_CALL* replace_game_texts)(uint32_t session, KilnStr snapshot);
+
+    /* ---- appended to v4, since 1.0 (check header.size) ---- */
+
+    /* definition_version: whether an item has a definition here, and how old a copy of definitions() may be. The version
+     * grows with every change of the definitions: a definition added, redefined, set aside (its owner went away, undefine_owner,
+     * a pack that dropped it), taken back (a pack that threw), taken out (a boot generation that was not published) or given
+     * another owner label or source. A world that builds the definitions does not change it.
+     * item_id 0: KILN_OK and the version. Else: KILN_OK and the version when the id is an item Kiln has a definition for, by
+     * any front-end (define, a registry add, a data pack, server sync; one set aside counts, as definitions() lists it);
+     * KILN_ERR_NOT_FOUND (out_version untouched) for every other id (a game item, an unknown id, a recipe's).
+     * KILN_ERR_INVALID_ARGUMENT: out_version NULL. Any thread; reads nothing of the game, copies nothing and never waits for a
+     * definition, a world's build or definitions(). A caller reads the version before definitions(), so that a change made
+     * during the read is seen next time. */
+    KilnResult(KILN_CALL* definition_version)(uint32_t item_id, uint64_t* out_version);
 } KilnContentApi;
 
 

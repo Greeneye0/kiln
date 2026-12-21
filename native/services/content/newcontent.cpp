@@ -1134,6 +1134,24 @@ std::vector<DefPtr> g_defs;         // in definition order
 uint64_t g_export_changes = 0;     // store_mutex: real mutations remain visible even after an A -> B -> A change
 std::atomic<uint64_t> g_version{1};  // +1 per change of the definitions
 
+// The ids of the item definitions in g_defs, kept beside g_version for kiln.content's definition_version, which Kiln's item names ask
+// on any thread, a draw callback too: store_mutex() is held for long by build steps (a world's registration, the drop tables, the
+// listing), so that question never takes it. A leaf lock: nothing else is taken under it. A multiset: two GUIDs may hash alike.
+// The null item is not in it, as it is not in the listing.
+std::mutex g_ids_mu;
+std::unordered_multiset<uint32_t> g_item_ids;
+
+void ids_add(const Def& d) {
+    if (d.kind != KILN_CONTENT_ITEMS) return;
+    std::lock_guard lock(g_ids_mu);
+    g_item_ids.insert(d.id);
+}
+void ids_remove(const Def& d) {
+    if (d.kind != KILN_CONTENT_ITEMS) return;
+    std::lock_guard lock(g_ids_mu);
+    if (const auto it = g_item_ids.find(d.id); it != g_item_ids.end()) g_item_ids.erase(it);
+}
+
 // The definitions by GUID, name and id (under store_mutex), so that a lookup costs the same however many there are: registering
 // thousands looks up each one's base and stacks. g_defs only grows, and a definition keeps its kind, GUID and place; a
 // redefinition may change its name.
@@ -7815,6 +7833,7 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
     out["id"] = idb;
     out["name"] = d->name;
     bool changed = false;
+    bool relabeled = false;  // only its owner's label or its source changed (the listing shows both): a version too
     {
         PhaseTimer lt(PH_DEFINE_LOCKED);
         std::lock_guard lock(store_mutex());
@@ -7846,6 +7865,7 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
             const bool takeover = cur->placeholder && !d->placeholder;
             journal_change(cur, owner, pack, !same);  // a pack of a marked owner: as it was, for its rollback (a copy only for a new text)
             if (cur->owner != owner) ++g_export_changes;  // a hot reload can change managed mod eligibility
+            relabeled = cur->owner_label != d->owner_label || cur->source != source;
             cur->owner = owner, cur->owner_label = d->owner_label, cur->source = source, cur->pack = pack;
             cur->seen = true;
             if (cur->orphan) {
@@ -7876,6 +7896,7 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
             g_defs.push_back(d);
             ++g_export_changes;
             g_index.add(d);
+            ids_add(*d);
             journal_added(d, owner, pack);
             changed = true;
             out["state"] = d->placeholder ? "placeholder" : "defined";
@@ -7891,6 +7912,8 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
         LOGI("new content: %s %s %s (%s, id %s) by %s%s", kind == KILN_CONTENT_ITEMS ? "item" : "recipe", d->name.c_str(),
              out["state"].get<std::string>().c_str(), d->guid_s.c_str(), idb, d->owner_label.c_str(),
              source.empty() ? "" : (" from " + source).c_str());
+    } else if (relabeled) {
+        g_version.fetch_add(1);
     }
     // On the active world's thread with its registries loaded: in now, so the caller (a pack, OnReady) can use it.
     const uintptr_t aw = active_world();
@@ -8012,6 +8035,15 @@ uint64_t nc_export_fingerprint() {
 }
 
 uint64_t nc_export_changes() { std::lock_guard lock(store_mutex()); return g_export_changes; }
+
+// since 1.0: kiln.content's definition_version (kiln_content.h). Any thread; never takes store_mutex().
+KilnResult KILN_CALL nc_definition_version_api(uint32_t item_id, uint64_t* out_version) {
+    if (!out_version) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(g_ids_mu);
+    if (item_id && !g_item_ids.count(item_id)) return KILN_ERR_NOT_FOUND;
+    *out_version = g_version.load();
+    return KILN_OK;
+}
 
 std::string nc_definitions_json() {
     PhaseTimer pt(PH_LISTING);
@@ -8185,6 +8217,7 @@ uint32_t nc_forget_unbound(KilnOwner owner) {
             for (const DefPtr& d : g_defs)
                 if (d->owner == owner) gone.push_back(d);
             for (const DefPtr& d : gone) {
+                ids_remove(*d);
                 if (auto it = g_index.guid.find(DefIndex::key(d->kind, d->guid)); it != g_index.guid.end() && it->second == d) g_index.guid.erase(it);
                 if (d->kind == KILN_CONTENT_ITEMS)
                     if (auto it = g_index.guid_text.find(d->guid_s); it != g_index.guid_text.end() && it->second == d) g_index.guid_text.erase(it);
@@ -8391,6 +8424,7 @@ void define_null_item() {
     std::lock_guard lock(store_mutex());
     if (const DefPtr d = find_def(KILN_CONTENT_ITEMS, g); rc == KILN_OK && d && d->id == kNullItemId) {
         d->internal = true;
+        ids_remove(*d);  // in no list, so no definition to definition_version either
         g_unknown_id = d->id;
     } else {
         LOGW("new content: the null item (Missing mod item) was refused (%d): %s", rc, rep.c_str());

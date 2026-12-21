@@ -242,6 +242,7 @@ KilnResult KILN_CALL nc_offer_texts_api(KilnStr) { return KILN_ERR_UNAVAILABLE; 
 KilnResult KILN_CALL nc_game_item_text_api(uint32_t, uint32_t, KilnStr, char*, size_t, size_t*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL nc_export_game_texts_api(char*, size_t, size_t*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL nc_replace_game_texts_api(uint32_t, KilnStr) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL nc_definition_version_api(uint32_t, uint64_t*) { return KILN_ERR_UNAVAILABLE; }  // since 1.0
 }  // namespace kc
 
 // ============================================================================================= the cases =========
