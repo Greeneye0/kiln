@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
-// kiln.audio's own volume fades (the real audio.cpp; the game layer stubbed, the fade clock injected).
+// kiln.audio's own volume fades and the volume read (the real audio.cpp; the game layer stubbed, the fade clock injected).
 // The game's SoundSetVolume never reads its fade argument (docs/re/audio.md, "SoundSetVolume's fade"), so kiln.audio steps
 // set_volume's fade and play's fade_in_ns itself: each drain hands the game the fade's value for the time with a fade of 0.
 // What this proves on the host: the values handed to the game (start, every step, the exact end), a set_volume during a
 // fade going on from where the fade stood, the fade state dropped when the sound ends, is stopped, its world ends or its
-// owner unloads, and the same curve at 30, 60 and 144 drains a second and at uneven frames.
+// owner unloads, the same curve at 30, 60 and 144 drains a second and at uneven frames, and volume() reading each point.
 // What it cannot prove: what a player hears (the mixer; end-phase lab).
 #include <cstdio>
 #include <map>
@@ -114,12 +114,11 @@ std::vector<Call> calls_of(KilnSound h) {
         if (c.instance == inst) out.push_back(c);
     return out;
 }
-// The volume a sound stands at now, from kiln.audio's own state (the value the drains hand the game; this build's table
-// has no read): a pending one, the volume it starts at (0 with a fade-in).
-float vol(KilnSound h) {
-    const Entry& e = g_entries[h];
-    if (e.state == KILN_SOUND_PENDING) return e.fade_in > 0 ? 0.f : e.volume;
-    return volume_at(e, fade_clock());
+float vol(KilnSound h, KilnResult* rc = nullptr) {
+    float v = -1.f;
+    const KilnResult r = api_volume(h, &v);
+    if (rc) *rc = r;
+    return r == KILN_OK ? v : -1.f;
 }
 // The linear fade: from `from` at `start` to `to` over `len`.
 double ramp(double from, double to, uint64_t start, int64_t len, uint64_t at) {
@@ -142,7 +141,7 @@ void fade_in_at_play() {
     check(g_calls.empty(), "nothing else is handed to the game at the start");
     drain_at(t0 + 250 * kMs);
     drain_at(t0 + 500 * kMs);
-    check(near(vol(h), 0.4), "half way: the volume reads 0.4 (got " + std::to_string(vol(h)) + ")");
+    check(near(vol(h), 0.4), "half way: volume() reads 0.4 (got " + std::to_string(vol(h)) + ")");
     drain_at(t0 + 999 * kMs);
     drain_at(t0 + 1000 * kMs);
     drain_at(t0 + 1500 * kMs);
@@ -157,7 +156,7 @@ void fade_in_at_play() {
     check(on_line, "every value handed to the game is on the 0 -> 0.8 line for its time");
     check(no_game_fade, "the game is handed a fade of 0 (its own fade argument is ignored anyway)");
     check(!c.empty() && c.back().volume == 0.8f && c.back().at == t0 + 1000 * kMs, "the fade ends on the target exactly");
-    check(vol(h) == 0.8f && g_entries[h].fade_ns == 0, "after the fade: the volume reads the target and no fade runs");
+    check(vol(h) == 0.8f && g_entries[h].fade_ns == 0, "after the fade: volume() reads the target and no fade runs");
     check((g_entries[h].info_flags & KILN_AUDIO_INFO_FADE_IN) != 0, "info still says it faded in");
 }
 
@@ -233,7 +232,7 @@ void set_volume_mid_fade() {
 }
 
 // A sound that ends, is stopped, loses its world or its owner mid-fade: its fade state goes, the game gets no more steps,
-// and the stop keeps the game's own fade.
+// the stop keeps the game's own fade, and volume() reads nothing.
 void ends_mid_fade() {
     reset();
     const uint64_t t0 = 40'000'000'000;
@@ -248,9 +247,14 @@ void ends_mid_fade() {
     g_alive.erase(g_entries[a].instance);  // the one-shot ran out
     g_ns = t0 + 600 * kMs;
     api_stop(b, 80 * kMs);
+    KilnResult rc = KILN_OK;
+    vol(b, &rc);
+    check(rc == KILN_ERR_NOT_FOUND, "a stop asked for: volume() reads nothing at once");
     KilnWorldEvent w{sizeof(KilnWorldEvent), KILN_WORLD_STOPPING, KILN_WORLD_CLIENT, 1, 0x1000};
     on_world(&w, nullptr);
     owner_retiring(kOther, nullptr);
+    vol(d, &rc);
+    check(rc == KILN_ERR_NOT_FOUND, "an unloading owner's sound reads nothing at once (a late call from the mod)");
     std::map<KilnSound, size_t> before;
     for (KilnSound h : {a, b, c, d, e}) before[h] = calls_of(h).size();
     drain_at(t0 + 700 * kMs);
@@ -258,6 +262,8 @@ void ends_mid_fade() {
         check(final_state(g_entries[h].state), "#" + std::to_string(h) + " has ended");
         check(g_entries[h].fade_ns == 0, "#" + std::to_string(h) + " dropped its fade");
         check(calls_of(h).size() == before[h], "#" + std::to_string(h) + " got no step in the drain that ended it");
+        vol(h, &rc);
+        check(rc == KILN_ERR_NOT_FOUND, "#" + std::to_string(h) + " reads nothing once ended");
     }
     bool b_fade = false, d_fade = false;
     for (const auto& [inst, fade] : g_stops) {
@@ -334,6 +340,29 @@ void frame_rate_independent() {
     check(steps[0] < steps[1] && steps[1] < steps[2], "more drains a second give more (smaller) steps, not another curve");
 }
 
+void reads() {
+    reset();
+    g_ns = 60'000'000'000;
+    KilnResult rc = KILN_OK;
+    vol(0, &rc);
+    check(rc == KILN_ERR_NOT_FOUND, "handle 0 reads nothing");
+    vol(999999, &rc);
+    check(rc == KILN_ERR_NOT_FOUND, "an unknown handle reads nothing");
+    const KilnSound h = play(30, 0.6f);
+    check(api_volume(h, nullptr) == KILN_ERR_INVALID_ARGUMENT, "out NULL is refused");
+    H.voiceover = true;
+    H.narration = true;
+    KilnWorldEvent w{sizeof(KilnWorldEvent), KILN_WORLD_STARTED, KILN_WORLD_CLIENT, 7, 0x1000};
+    on_world(&w, nullptr);
+    const uint8_t line[16] = {0x40};
+    const KilnSound vo = api_voiceover_play(kMod, line, 0, nullptr);
+    check(vo != 0, "a voice-over line is queued");
+    vol(vo, &rc);
+    check(rc == KILN_ERR_UNAVAILABLE, "a voice-over line has no volume of its own (the player's setting)");
+    check(api_set_volume(vo, 0.5f, 0) == KILN_ERR_UNAVAILABLE, "and set_volume refuses it, as before");
+    check(kTable.volume == &api_volume && kTable.header.size == sizeof(KilnAudioApi) && sizeof(KilnAudioApi) == 128,
+          "the table carries volume, appended after unsubscribe_vibration (128 bytes)");
+}
 }  // namespace
 
 int main() {
@@ -344,6 +373,7 @@ int main() {
     set_volume_mid_fade();
     ends_mid_fade();
     frame_rate_independent();
+    reads();
     std::printf("audio fade_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

@@ -201,9 +201,10 @@ public sealed record AudioStatus(
 /// <see cref="Stop"/>); a looping cue plays until stopped. Volumes are 0..1 and multiply the cue's own volume and the
 /// player's volume slider for the scene.</para>
 /// <para><b>Server</b> (dedicated server, or code on a hosting client's server-world tick thread): <see cref="PlayAt"/>,
-/// <see cref="PlayOn"/>, <see cref="PlayFor"/>, <see cref="PlayMusic"/> and <see cref="Stop"/> are relayed to Kiln
-/// clients over the channel <c>kiln:audio</c> (vanilla clients hear nothing new); a host's own client plays them
-/// directly. The returned handle is <see cref="SoundHandle.IsRemote"/>: it can be stopped, not observed.</para>
+/// <see cref="PlayOn"/>, <see cref="PlayFor"/>, <see cref="PlayMusic"/>, <see cref="Stop"/>, <see cref="SetVolume"/> and
+/// <see cref="SetPosition"/> are relayed to Kiln clients over the channel <c>kiln:audio</c> (vanilla clients hear nothing
+/// new); a host's own client plays them directly. The returned handle is <see cref="SoundHandle.IsRemote"/>: it can be
+/// stopped, moved and given a new volume, and <see cref="VolumeOf"/> reads the last volume sent; its state is not observed.</para>
 /// <para>A mod's sounds stop when it unloads. Cues of a mod come from its cooked audio (<c>tools/soundcook</c>,
 /// <c>assets/assets.json</c>); see <see cref="SoundId.Named(ModContext, string)"/>.</para>
 /// </remarks>
@@ -216,6 +217,7 @@ public static unsafe class Sound
 
     /// <summary>A sound without a position (UI style). <paramref name="scene"/> null: the cue's cooked default
     /// (playScene), else <see cref="SoundScene.Ui"/>.</summary>
+    /// <seealso cref="VolumeOf"/>
     public static SoundHandle Play2D(SoundId cue, float volume = 1f, SoundScene? scene = null)
     {
         var s = scene ?? CookIndex.Cue(cue.Cue)?.DefaultScene ?? SoundScene.Ui;
@@ -226,6 +228,7 @@ public static unsafe class Sound
 
     /// <summary>A positional sound at <paramref name="at"/> (Game scene). Server: relayed to Kiln clients within
     /// <paramref name="radius"/> metres (0 = the cue's max distance, else 60 m).</summary>
+    /// <seealso cref="VolumeOf"/>
     public static SoundHandle PlayAt(SoundId cue, WorldPosition at, float volume = 1f, float radius = 0)
     {
         if (AudioCore.ServerSide)
@@ -237,6 +240,7 @@ public static unsafe class Sound
     /// ids equal the server's). It stops when the entity is gone. Server: relayed with the entity's id and position;
     /// a client follows its entity of the same id when that one is within 10 m of the sent position, else plays at the
     /// position (see docs/kiln/services/audio.md "Entity ids").</summary>
+    /// <seealso cref="VolumeOf"/>
     public static SoundHandle PlayOn(SoundId cue, EntityId entity, float volume = 1f)
     {
         if (entity.IsNone) throw new ArgumentException("no entity", nameof(entity));
@@ -251,6 +255,7 @@ public static unsafe class Sound
 
     /// <summary>Server: a 2D sound for one player (their Kiln client). Client: plays only when
     /// <paramref name="player"/> is the local player.</summary>
+    /// <seealso cref="VolumeOf"/>
     public static SoundHandle PlayFor(EntityId player, SoundId cue, float volume = 1f)
     {
         var s = CookIndex.Cue(cue.Cue)?.DefaultScene ?? SoundScene.Ui;
@@ -260,8 +265,11 @@ public static unsafe class Sound
     }
 
     /// <summary>Music (the Music scene, the player's music slider) in Kiln's music slot: starting one stops the previous
-    /// Kiln track (fading over <paramref name="fadeIn"/>, at least 250 ms). Use a cue cooked with <c>loop</c> for a
-    /// track that repeats. Server: relayed to every Kiln client.</summary>
+    /// Kiln track (fading over <paramref name="fadeIn"/>, at least 250 ms). With <paramref name="fadeIn"/> the track starts
+    /// silent and Kiln fades it up to <paramref name="volume"/>, linearly (<see cref="VolumeOf"/> reads where it is; since
+    /// 0.2.0-dev.33.24: before, it started at full volume). Use a cue cooked with <c>loop</c> for a track that repeats. Server: relayed
+    /// to every Kiln client.</summary>
+    /// <seealso cref="VolumeOf"/>
     public static SoundHandle PlayMusic(SoundId cue, float volume = 1f, TimeSpan fadeIn = default)
     {
         var fade = Math.Max(0, fadeIn.Ticks * 100);
@@ -283,21 +291,72 @@ public static unsafe class Sound
         if (t != null) t->Stop(h.Value, Math.Max(0, fade.Ticks * 100));
     }
 
-    /// <summary>Changes a playing sound's volume (0..1), optionally fading.</summary>
+    /// <summary>Changes a sound's volume (0..1, clamped; a value that is not a number is ignored), optionally fading:
+    /// Kiln moves it from where it stands now (a fade running is cut there) to <paramref name="volume"/>, linearly over
+    /// <paramref name="fade"/>, a step each frame (since 0.2.0-dev.33.24: before, the change was instant, as the game ignores its own
+    /// fade argument). <see cref="VolumeOf"/> reads it back. A sound that has not started yet starts at it (or fades in to
+    /// it). A voice-over line or narration has no volume of its own (the player's setting): nothing changes.
+    /// <para>Client: any thread. A server's (relayed) handle: sent to the Kiln clients that play it (a client from before
+    /// 0.2.0-dev.33.28 ignores it) and set on a host's own copy; any thread, and a call off the tick thread is sent with the next
+    /// tick.</para></summary>
+    /// <seealso cref="VolumeOf"/>
     [AnyThread]
     public static void SetVolume(SoundHandle h, float volume, TimeSpan fade = default)
     {
+        if (h.IsNone || !float.IsFinite(volume)) return;
+        var v = Math.Clamp(volume, 0f, 1f);
+        if (h.IsRemote)
+        {
+            AudioRelay.SetVolume(h, v, fade);
+            return;
+        }
         var t = AudioNative.T;
-        if (t == null || h.IsNone || h.IsRemote) return;
-        t->SetVolume(h.Value, Math.Clamp(volume, 0f, 1f), Math.Max(0, fade.Ticks * 100));
+        if (t == null) return;
+        t->SetVolume(h.Value, v, Math.Max(0, fade.Ticks * 100));
     }
 
-    /// <summary>Moves a playing sound (ends following an entity).</summary>
+    /// <summary>The sound's volume now, 0 to 1, in the terms <see cref="SetVolume"/> and the play calls take (not times
+    /// the cue's own volume or the player's slider): the last <see cref="SetVolume"/> or the play's volume, and during a
+    /// fade (<see cref="SetVolume"/>'s, <see cref="PlayMusic"/>'s fade-in) the point it has reached. A sound that has not
+    /// started yet reads the volume it starts at (0 with a fade-in). Since 0.2.0-dev.33.28.
+    /// <para>Client: kiln.audio's value. A server's (relayed) handle: the last volume sent (a fade's target: the clients
+    /// step the fade), while the server can know it still plays: until <see cref="Stop"/>, its mod unloading, the next
+    /// <see cref="PlayMusic"/> for a music track, or the end of a cooked one-shot's length. A sound whose end the server
+    /// can't know (a loop, a cue of the game's own) reads until then; the server keeps at least the 4096 newest of
+    /// those.</para>
+    /// <para>Null for <see cref="SoundHandle.None"/>, an unknown or expired handle, a sound that has ended or been stopped
+    /// (from the stop on, as <see cref="State"/> reads it), a voice-over line or narration (the player's setting), and
+    /// where kiln.audio is not here or older. Never throws, also when a mod that has unloaded calls it.</para></summary>
+    /// <seealso cref="SetVolume"/>
+    /// <seealso cref="Play2D"/>
+    /// <seealso cref="PlayAt"/>
+    /// <seealso cref="PlayOn"/>
+    /// <seealso cref="PlayFor"/>
+    /// <seealso cref="PlayMusic"/>
+    [AnyThread]
+    public static float? VolumeOf(SoundHandle h)
+    {
+        if (h.IsNone) return null;
+        if (h.IsRemote) return AudioRelay.VolumeOf(h.Value);
+        if (!AudioNative.HasVolume) return null;
+        float v;
+        return AudioNative.T->Volume(h.Value, &v) == AudioNative.Ok ? v : null;
+    }
+
+    /// <summary>Moves a playing sound (ends following an entity). <see cref="Info"/> reads the position back on a client.
+    /// <para>Client: any thread. A server's (relayed) handle: sent to the Kiln clients that play it and set on a host's own
+    /// copy, as <see cref="SetVolume"/> is.</para></summary>
     [AnyThread]
     public static void SetPosition(SoundHandle h, WorldPosition at)
     {
+        if (h.IsNone || !double.IsFinite(at.X) || !double.IsFinite(at.Y) || !double.IsFinite(at.Z)) return;
+        if (h.IsRemote)
+        {
+            AudioRelay.SetPosition(h, at);
+            return;
+        }
         var t = AudioNative.T;
-        if (t == null || h.IsNone || h.IsRemote) return;
+        if (t == null) return;
         var v = new AudioNative.Vec3(at);
         t->SetPosition(h.Value, &v);
     }
@@ -494,6 +553,7 @@ internal static unsafe class AudioCore
                         if (n > 0) AudioLog.Info($"{mod.Info.Id} unloaded: {n} sound(s) stopped");
                     }
                     Subtitles.Retire(mod);
+                    AudioRelay.Retire(mod);  // its relayed sounds (server code): stopped on the clients, forgotten here
                     lock (Lock) Watched.Remove(mod);
                 };
         }

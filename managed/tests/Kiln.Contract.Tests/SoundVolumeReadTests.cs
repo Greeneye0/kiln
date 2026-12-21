@@ -1,0 +1,429 @@
+// SPDX-License-Identifier: MIT
+using System.Buffers.Binary;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Xunit;
+
+namespace Kiln.Contract.Tests;
+
+/// <summary>Sound.VolumeOf (since 1.0), the get of a play's volume and SetVolume, and the relay's volume and position
+/// messages (kiln:audio 4 and 5): kiln.audio's volume row (appended after the vibration slots, used only when the header covers
+/// it) on a client, the relay's last value sent on a server, a hosting client's own copy, and what reaches a joined client.
+/// kiln.audio is a fake that keeps each sound's volume as set (the native fade stepping and its read are
+/// native/services/audio/tests/fade_test.cpp's); what these prove is the managed plumbing: the slot, the ns of a fade, the
+/// relay's records, the wire codecs both ways, the threads, and an unloading mod.</summary>
+public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
+{
+    private const uint Playing = 2, StatusSystem = 8, StatusPlay = 1;
+    private static readonly Dictionary<uint, (ulong Owner, float Volume)> Live = [];
+    private static readonly List<(uint H, float Volume, long FadeNs)> Sets = [];
+    private static readonly List<(uint H, double X, double Y, double Z)> Moves = [];
+    private static readonly List<(uint H, long FadeNs)> Stops = [];
+    private static uint _next, _volumeCalls;
+    private static long _lastFadeIn;
+    private static bool _onClientThread;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ClientStateMirror
+    {
+        public uint Size, Side, Session, Generation, LocalPlayer, Flags, ClientSession, ServerSession;
+        public ulong ClientSteps, ServerSteps;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ClientTableMirror
+    {
+        public ServiceHeader Header;
+        public delegate* unmanaged[Cdecl]<ClientStateMirror*, int> State;
+        public nint SubscribeTick, Unsubscribe, Post;
+        public delegate* unmanaged[Cdecl]<byte> OnClientThread;
+        public nint ClientWorld;
+    }
+
+    private static ClientState _session;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeClientState(ClientStateMirror* s)
+    {
+        s->Side = 1;  // a game client
+        s->Session = (uint)_session;
+        s->LocalPlayer = 0x91;
+        s->Flags = 1;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte FakeOnClientThread() => _onClientThread ? (byte)1 : (byte)0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeStatus(AudioNative.Status* s)
+    {
+        s->Flags = StatusPlay | StatusSystem;
+        return AudioNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint FakePlay(ulong owner, AudioNative.Play* p)
+    {
+        var h = ++_next;
+        _lastFadeIn = p->FadeInNs;
+        Live[h] = (owner, p->FadeInNs > 0 ? 0f : p->Volume);  // as kiln.audio reads a fade-in's start
+        return h;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeSetVolume(uint h, float volume, long fadeNs)
+    {
+        Sets.Add((h, volume, fadeNs));
+        if (!Live.TryGetValue(h, out var s)) return AudioNative.NotFound;
+        Live[h] = (s.Owner, volume);  // the fake jumps to the target; the stepping is native (fade_test.cpp)
+        return AudioNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeSetPosition(uint h, AudioNative.Vec3* at)
+    {
+        Moves.Add((h, at->X, at->Y, at->Z));
+        return Live.ContainsKey(h) ? AudioNative.Ok : AudioNative.NotFound;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeStop(uint h, long fadeNs)
+    {
+        Stops.Add((h, fadeNs));
+        return Live.Remove(h) ? AudioNative.Ok : AudioNative.NotFound;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint FakeState(uint h) => Live.ContainsKey(h) ? Playing : 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint FakeStopOwner(ulong owner, long fadeNs)
+    {
+        var mine = Live.Where(kv => kv.Value.Owner == owner).Select(kv => kv.Key).ToList();
+        foreach (var h in mine)
+        {
+            Stops.Add((h, fadeNs));
+            Live.Remove(h);
+        }
+        return (uint)mine.Count;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeVolume(uint h, float* v)
+    {
+        _volumeCalls++;
+        if (!Live.TryGetValue(h, out var s)) return AudioNative.NotFound;
+        *v = s.Volume;
+        return AudioNative.Ok;
+    }
+
+    public SoundVolumeReadTests()
+    {
+        Live.Clear();
+        Sets.Clear();
+        Moves.Clear();
+        Stops.Clear();
+        _next = 100;
+        _volumeCalls = 0;
+        _lastFadeIn = 0;
+        _onClientThread = false;
+        Swap(typeof(AudioRelay), nameof(AudioRelay.NowOverride), 1000.0);
+        // kiln.types names the game's scene numbers (a local play maps its scene by name)
+        EnumType("keen::SoundSceneType", 1, ("Music", 0), ("Ui", 1), ("Game", 2), ("Ambience", 3), ("LoreVoiceover", 6));
+    }
+
+    public override void Dispose()
+    {
+        AudioNative.SetForTests(null);
+        base.Dispose();
+    }
+
+    /// <summary>kiln.audio as a fake whose header is <paramref name="size"/> bytes (128: with volume).</summary>
+    private static AudioNative.Table* Audio(uint size = AudioNative.VolumeSize)
+    {
+        var t = Alloc<AudioNative.Table>();
+        t->Header = new ServiceHeader { Size = size, Version = 1 };
+        t->GetStatus = &FakeStatus;
+        t->Play = &FakePlay;
+        t->Stop = &FakeStop;
+        t->SetVolume = &FakeSetVolume;
+        t->SetPosition = &FakeSetPosition;
+        t->State = &FakeState;
+        t->StopOwner = &FakeStopOwner;
+        t->Volume = &FakeVolume;
+        AudioNative.SetForTests(t);
+        return t;
+    }
+
+    private static void NoAudio() => AudioNative.SetForTests(null);
+
+    /// <summary>kiln.client as a fake: a game client in <paramref name="session"/>; null: none, as on a dedicated server.</summary>
+    private void ClientIn(ClientState? session)
+    {
+        var field = typeof(Client).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
+        if (session is not { } s)
+        {
+            Swap(typeof(Client), "_table", Pointer.Box(null, field.FieldType));
+            return;
+        }
+        _session = s;
+        var c = Alloc<ClientTableMirror>();
+        c->Header = new ServiceHeader { Size = (uint)sizeof(ClientTableMirror), Version = 1 };
+        c->State = &FakeClientState;
+        c->OnClientThread = &FakeOnClientThread;
+        Swap(typeof(Client), "_table", Pointer.Box(c, field.FieldType));
+    }
+
+    private static readonly SoundId Cue = SoundId.Of("6b1f0c55-0a4e-4d38-9d55-2f7f1d0a0b01");
+    private static readonly SoundId Track = SoundId.Of("6b1f0c55-0a4e-4d38-9d55-2f7f1d0a0b02");
+
+    [Fact]
+    public void Volume_is_appended_after_the_vibration_slots()
+    {
+        Assert.Equal(120, (int)Marshal.OffsetOf<AudioNative.Table>(nameof(AudioNative.Table.Volume)));
+        Assert.Equal(128, sizeof(AudioNative.Table));
+        Assert.Equal(128u, AudioNative.VolumeSize);
+        Assert.Equal(120u, AudioNative.VibrationSize);  // the slots before it, as before
+    }
+
+    [Fact]
+    public void The_header_must_cover_the_volume_slot()
+    {
+        ClientIn(ClientState.Remote);
+        var t = Audio(AudioNative.VibrationSize);  // an older kiln.audio: its table ends before volume
+        var h = Sound.Play2D(Cue, 0.5f);
+        Assert.False(h.IsNone);
+        Assert.False(AudioNative.HasVolume);
+        Assert.Null(Sound.VolumeOf(h));
+        Assert.Equal(0u, _volumeCalls);  // a pointer past an older table's end is never called
+        t->Header.Size = AudioNative.VolumeSize;
+        Assert.True(AudioNative.HasVolume);
+        Assert.Equal(0.5f, Sound.VolumeOf(h));
+        t->Volume = null;
+        Assert.Null(Sound.VolumeOf(h));
+    }
+
+    [Fact]
+    public void A_client_reads_the_volume_of_its_play_and_of_each_set()
+    {
+        ClientIn(ClientState.Remote);
+        Audio();
+        var h = Sound.Play2D(Cue, 0.6f);
+        Assert.False(h.IsRemote);
+        Assert.Equal(0.6f, Sound.VolumeOf(h));
+        Sound.SetVolume(h, 0.2f, TimeSpan.FromSeconds(1.5));
+        Assert.Equal((h.Value, 0.2f, 1_500_000_000L), Sets[^1]);  // the fade as ns: kiln.audio steps it
+        Assert.Equal(0.2f, Sound.VolumeOf(h));
+        Sound.SetVolume(h, 4f);  // clamped
+        Assert.Equal((h.Value, 1f, 0L), Sets[^1]);
+        var n = Sets.Count;
+        Sound.SetVolume(h, float.NaN);  // not a number: nothing is asked
+        Assert.Equal(n, Sets.Count);
+        Assert.Equal(1f, Sound.VolumeOf(h));
+        Sound.Stop(h);
+        Assert.Null(Sound.VolumeOf(h));
+        Assert.Null(Sound.VolumeOf(new SoundHandle(12345)));  // never played
+        var calls = _volumeCalls;
+        Assert.Null(Sound.VolumeOf(SoundHandle.None));
+        Assert.Equal(calls, _volumeCalls);  // None never reaches kiln.audio
+        var music = Sound.PlayMusic(Track, 0.8f, TimeSpan.FromSeconds(2));
+        Assert.Equal(2_000_000_000L, _lastFadeIn);
+        Assert.Equal(0f, Sound.VolumeOf(music));  // starts silent: kiln.audio fades it up
+    }
+
+    [Fact]
+    public void Without_kiln_audio_VolumeOf_reads_null_and_never_throws()
+    {
+        ClientIn(ClientState.Remote);
+        NoAudio();
+        Assert.Null(Sound.VolumeOf(new SoundHandle(5)));
+        Sound.SetVolume(new SoundHandle(5), 0.5f);  // does nothing there, as the read says
+        Sound.SetPosition(new SoundHandle(5), new WorldPosition(1, 2, 3));
+        Assert.Null(Sound.VolumeOf(new SoundHandle(5)));
+    }
+
+    [Fact]
+    public void A_server_reads_the_last_volume_it_sent_until_the_sound_is_stopped()
+    {
+        ClientIn(null);  // a dedicated server: no kiln.client, no kiln.audio
+        NoAudio();
+        var h = Sound.PlayAt(Cue, new WorldPosition(10, 20, 30), 0.7f);
+        Assert.True(h.IsRemote);
+        Assert.Equal(0.7f, Sound.VolumeOf(h));
+        Sound.SetVolume(h, 0.25f, TimeSpan.FromSeconds(2));
+        Assert.Equal(0.25f, Sound.VolumeOf(h));  // the fade's target: the clients step the fade
+        Sound.SetVolume(h, 9f);
+        Assert.Equal(1f, Sound.VolumeOf(h));
+        Sound.SetVolume(h, float.NaN);
+        Assert.Equal(1f, Sound.VolumeOf(h));
+        AudioRelay.NowOverride = 1_000_000;  // a sound whose end the server can't know reads until it is stopped
+        Assert.Equal(1f, Sound.VolumeOf(h));
+        Sound.Stop(h);
+        Assert.Null(Sound.VolumeOf(h));
+        Sound.SetVolume(h, 0.5f);  // after the stop: nothing kept
+        Assert.Null(Sound.VolumeOf(h));
+        Assert.Null(Sound.VolumeOf(new SoundHandle(AudioCore.RemoteBit | 0x7fff_fff0)));  // never relayed
+        // music: the next track replaces the last one on every client
+        var first = Sound.PlayMusic(Track, 0.4f, TimeSpan.FromSeconds(1));
+        Assert.Equal(0.4f, Sound.VolumeOf(first));
+        var second = Sound.PlayMusic(Track, 0.9f);
+        Assert.Null(Sound.VolumeOf(first));
+        Assert.Equal(0.9f, Sound.VolumeOf(second));
+        Sound.Stop(second);
+    }
+
+    [Fact]
+    public void A_server_keeps_at_least_the_newest_sounds_it_cannot_see_end()
+    {
+        ClientIn(null);
+        NoAudio();
+        var handles = new List<SoundHandle>();
+        for (var i = 0; i <= 2 * AudioRelay.KeepUnended; i++) handles.Add(Sound.Play2D(Cue, 0.5f));
+        Assert.Null(Sound.VolumeOf(handles[0]));  // past twice the bound the oldest went
+        Assert.Equal(0.5f, Sound.VolumeOf(handles[^1]));
+        Assert.Equal(0.5f, Sound.VolumeOf(handles[^AudioRelay.KeepUnended]));  // the newest 4096 are kept
+        foreach (var h in handles) Sound.Stop(h);
+    }
+
+    [Fact]
+    public void The_relay_carries_a_set_volume_and_position_to_the_client_that_plays_the_sound()
+    {
+        ClientIn(ClientState.Remote);  // a client joined to a server
+        Audio();
+        const uint token = AudioCore.RemoteBit | 0x1234;
+        AudioRelay.Loopback(new AudioRelay.PlayMsg(AudioRelay.KindAt, (byte)SoundScene.Game, Cue.Cue, new WorldPosition(1, 2, 3), EntityId.None, 0.5f, 0, token));
+        var local = AudioRelay.ReceivedFor(token);
+        Assert.False(local.IsNone);
+        Assert.Equal(0.5f, Sound.VolumeOf(local));
+        AudioRelay.Loopback(new AudioRelay.VolumeMsg(token, 0.3f, 500_000_000));
+        Assert.Equal((local.Value, 0.3f, 500_000_000L), Sets[^1]);
+        AudioRelay.Loopback(new AudioRelay.VolumeMsg(token, 2f, -7));  // clamped, a negative fade is none
+        Assert.Equal((local.Value, 1f, 0L), Sets[^1]);
+        AudioRelay.Loopback(new AudioRelay.PositionMsg(token, new WorldPosition(-4.5, 6, 7.25)));
+        Assert.Equal((local.Value, -4.5, 6.0, 7.25), Moves[^1]);
+        var (sets, moves) = (Sets.Count, Moves.Count);
+        AudioRelay.Loopback(new AudioRelay.VolumeMsg(token, float.NaN, 0));
+        AudioRelay.Loopback(new AudioRelay.PositionMsg(token, new WorldPosition(double.NaN, 0, 0)));
+        AudioRelay.Loopback(new AudioRelay.VolumeMsg(AudioCore.RemoteBit | 0x9999, 0.1f, 0));  // a sound this client never got
+        AudioRelay.Loopback(new AudioRelay.PositionMsg(AudioCore.RemoteBit | 0x9999, new WorldPosition(1, 1, 1)));
+        Assert.Equal((sets, moves), (Sets.Count, Moves.Count));
+        AudioRelay.Loopback(new AudioRelay.StopMsg(token, 0));
+        Assert.Null(Sound.VolumeOf(local));
+        AudioRelay.Loopback(new AudioRelay.VolumeMsg(token, 0.6f, 0));  // after the stop: the token is gone here
+        Assert.Equal(sets, Sets.Count);
+    }
+
+    [Fact]
+    public void The_wire_messages_are_little_endian_token_first()
+    {
+        var w = new NetWriter();
+        AudioRelay.EncodeVolume(new AudioRelay.VolumeMsg(0x8000_0102, 0.25f, 300_000_000), w);
+        var b = w.WrittenSpan.ToArray();
+        Assert.Equal(16, b.Length);  // u32 token, f32 volume, i64 fadeNs
+        Assert.Equal(0x8000_0102u, BinaryPrimitives.ReadUInt32LittleEndian(b));
+        Assert.Equal(0.25f, BinaryPrimitives.ReadSingleLittleEndian(b.AsSpan(4)));
+        Assert.Equal(300_000_000L, BinaryPrimitives.ReadInt64LittleEndian(b.AsSpan(8)));
+        w = new NetWriter();
+        AudioRelay.EncodePosition(new AudioRelay.PositionMsg(0x8000_0103, new WorldPosition(1.5, -2, 3)), w);
+        b = w.WrittenSpan.ToArray();
+        Assert.Equal(28, b.Length);  // u32 token, f64 x y z
+        Assert.Equal(0x8000_0103u, BinaryPrimitives.ReadUInt32LittleEndian(b));
+        Assert.Equal(1.5, BinaryPrimitives.ReadDoubleLittleEndian(b.AsSpan(4)));
+        Assert.Equal(-2.0, BinaryPrimitives.ReadDoubleLittleEndian(b.AsSpan(12)));
+        Assert.Equal(3.0, BinaryPrimitives.ReadDoubleLittleEndian(b.AsSpan(20)));
+    }
+
+    [Fact]
+    public void A_hosting_client_sets_its_own_copy_and_reads_the_last_volume_sent()
+    {
+        ClientIn(ClientState.Hosting);
+        Audio();
+        // the server world's call on a hosting client: relayed to the joiners, and played by the host itself
+        var h = AudioRelay.Play(AudioRelay.KindAt, Cue, SoundScene.Game, new WorldPosition(1, 2, 3), EntityId.None, 0.8f, 30, 0, EntityId.None);
+        Assert.True(h.IsRemote);
+        var local = new SoundHandle(_next);
+        Assert.Equal(0.8f, Live[local.Value].Volume);
+        Assert.Equal(0.8f, Sound.VolumeOf(h));
+        Sound.SetVolume(h, 0.4f, TimeSpan.FromMilliseconds(250));
+        Assert.Equal((local.Value, 0.4f, 250_000_000L), Sets[^1]);  // the host's own copy
+        Assert.Equal(0.4f, Sound.VolumeOf(h));
+        Sound.SetPosition(h, new WorldPosition(5, 6, 7));
+        Assert.Equal((local.Value, 5.0, 6.0, 7.0), Moves[^1]);
+        Sound.Stop(h);
+        Assert.Contains(Stops, s => s.H == local.Value);
+        Assert.Null(Sound.VolumeOf(h));
+    }
+
+    [Fact]
+    public void Off_the_tick_thread_a_relayed_set_goes_out_with_the_next_tick_and_a_stop_changes_nothing()
+    {
+        ClientIn(null);
+        NoAudio();
+        var h = Sound.PlayAt(Cue, new WorldPosition(1, 2, 3), 0.8f);
+        // the relay open, with kiln:audio's messages (no peers here)
+        Swap(typeof(AudioRelay), "_channel", AudioRelay.Register(new NetChannel(AudioRelay.ChannelName, AudioRelay.ChannelVersion, false, null, 65536)));
+        Backend.TickThread = false;
+        Sound.SetVolume(h, 0.2f, TimeSpan.FromSeconds(1));  // any thread: no throw
+        Sound.SetPosition(h, new WorldPosition(4, 5, 6));
+        Assert.Equal(0.2f, Sound.VolumeOf(h));  // read back at once
+        Assert.Equal(2, AudioRelay.Queued);     // sent with the next tick, in call order
+        Assert.Throws<InvalidOperationException>(() => Sound.Stop(h));  // Stop stays tick-thread for a relayed sound
+        Assert.Equal(0.2f, Sound.VolumeOf(h));  // and the stop that threw changed nothing: the clients still play it
+        Backend.TickThread = true;
+        AudioRelay.Flush();
+        Assert.Equal(0, AudioRelay.Queued);
+        Sound.SetVolume(h, 0.3f);  // on the tick thread: at once
+        Assert.Equal(0, AudioRelay.Queued);
+        Sound.Stop(h);
+        Assert.Null(Sound.VolumeOf(h));
+    }
+
+    [Fact]
+    public void A_mod_that_unloads_stops_its_sounds_and_its_late_calls_read_null()
+    {
+        // a client: its own sound
+        ClientIn(ClientState.Remote);
+        Audio();
+        var mine = Sound.Play2D(Cue, 0.5f);
+        Assert.Equal(0.5f, Sound.VolumeOf(mine));
+        // a server: a relayed one (the same mod; Kiln.Audio watches it once)
+        ClientIn(null);
+        var relayed = Sound.PlayAt(Cue, new WorldPosition(1, 2, 3), 0.6f);
+        Assert.Equal(0.6f, Sound.VolumeOf(relayed));
+        Mod.Retire();
+        Assert.Contains(Stops, s => s.H == mine.Value && s.FadeNs == 50_000_000);  // its own, with the 50 ms unload fade
+        // late calls from the unloaded mod: null, no throw
+        Assert.Null(Sound.VolumeOf(relayed));
+        Assert.Null(Sound.VolumeOf(mine));
+        Sound.SetVolume(relayed, 0.9f);
+        Sound.SetPosition(relayed, new WorldPosition(0, 0, 0));
+        Assert.Null(Sound.VolumeOf(relayed));
+    }
+
+    [Fact]
+    public void A_mod_that_unloads_off_the_tick_thread_stops_its_relayed_sounds_with_the_next_tick()
+    {
+        ClientIn(null);
+        NoAudio();
+        var h = Sound.PlayAt(Cue, new WorldPosition(1, 2, 3), 0.8f);
+        var other = Sound.PlayMusic(Track, 0.5f);
+        Swap(typeof(AudioRelay), "_channel", AudioRelay.Register(new NetChannel(AudioRelay.ChannelName, AudioRelay.ChannelVersion, false, null, 65536)));
+        Backend.TickThread = false;
+        Mod.Retire();  // Kiln's cleanup: it never throws half-way, also off the tick thread
+        Assert.Null(Sound.VolumeOf(h));
+        Assert.Null(Sound.VolumeOf(other));
+        Assert.Equal(2, AudioRelay.Queued);  // both stops, sent with the next tick
+        Backend.TickThread = true;
+        AudioRelay.Flush();
+        Assert.Equal(0, AudioRelay.Queued);
+    }
+
+    [Fact]
+    public void The_read_and_the_sets_are_any_thread()
+    {
+        foreach (var name in new[] { nameof(Sound.VolumeOf), nameof(Sound.SetVolume), nameof(Sound.SetPosition) })
+            Assert.NotNull(typeof(Sound).GetMethod(name)!.GetCustomAttribute<AnyThreadAttribute>());
+    }
+}

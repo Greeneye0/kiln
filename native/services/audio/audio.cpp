@@ -957,6 +957,21 @@ KilnResult KILN_CALL api_set_volume(KilnSound h, float volume, int64_t fade_ns) 
     return KILN_OK;
 }
 
+// The sound's volume now (volume_at), as the drains hand it to the game; any thread. A pending sound: the volume it starts
+// at (0 with a fade-in).
+KilnResult KILN_CALL api_volume(KilnSound h, float* out) {
+    if (!out) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lk(g_mu);
+    auto it = g_entries.find(h);
+    if (it == g_entries.end()) return KILN_ERR_NOT_FOUND;
+    const Entry& e = it->second;
+    if (e.kind != KILN_AUDIO_KIND_SOUND) return KILN_ERR_UNAVAILABLE;  // voice-over volume is the player's setting
+    // ended, or a stop asked for (reads stopped at once, as api_state), or its owner revoked (the next drain stops it)
+    if (final_state(e.state) || e.stop_req || kiln::retire::gone(e.owner)) return KILN_ERR_NOT_FOUND;
+    *out = e.state == KILN_SOUND_PENDING ? (e.fade_in > 0 ? 0.f : e.volume) : volume_at(e, fade_clock());
+    return KILN_OK;
+}
+
 KilnResult KILN_CALL api_set_position(KilnSound h, const KilnVec3* pos) {
     if (!pos || !std::isfinite(pos->x) || !std::isfinite(pos->y) || !std::isfinite(pos->z))
         return KILN_ERR_INVALID_ARGUMENT;
@@ -1167,7 +1182,7 @@ KilnResult KILN_CALL api_status_json(char* buf, size_t cap, size_t* out_len) {
 
 // the managed mirror (managed/services/Kiln.Audio/AudioNative.cs) relies on these sizes
 static_assert(sizeof(KilnAudioPlay) == 72 && sizeof(KilnSoundInfo) == 88 && sizeof(KilnAudioStatus) == 144 &&
-              sizeof(KilnAudioApi) == 120 && sizeof(KilnAudioVibration) == 160 && offsetof(KilnAudioVibration, duration_ns) == 40 &&
+              sizeof(KilnAudioApi) == 128 && offsetof(KilnAudioApi, volume) == 120 && sizeof(KilnAudioVibration) == 160 && offsetof(KilnAudioVibration, duration_ns) == 40 &&
               offsetof(KilnAudioVibration, position) == 48 && offsetof(KilnAudioVibration, name) == 72 &&
               offsetof(KilnAudioVibration, listener) == 136);
 
@@ -1298,6 +1313,7 @@ const KilnAudioApi kTable = {
     &api_status_json,
     &vibration_subscribe,
     &vibration_unsubscribe,
+    &api_volume,
 };
 
 void KILN_CALL on_ready(void*) {

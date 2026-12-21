@@ -249,6 +249,15 @@ typedef struct KilnAudioApi {
      * Any thread. */
     KilnResult(KILN_CALL* subscribe_vibration)(KilnOwner owner, KilnAudioVibrationFn fn, void* user, KilnHandle* out);
     KilnResult(KILN_CALL* unsubscribe_vibration)(KilnHandle subscription);
+
+    /* ---- since 0.2.0-dev.33.28 (appended; check header.size >= offsetof(KilnAudioApi, volume) + sizeof(void*)) ----
+     * volume: the get of play's volume and set_volume: the sound's volume now, 0..1, in set_volume's terms (not times the
+     *   cue's own volume or the player's slider); during a fade, the point the fade has reached, as the drains hand it to
+     *   the game. A PENDING sound: the volume it starts at (0 with fade_in_ns). KILN_ERR_NOT_FOUND: unknown or expired
+     *   handle, or the sound has ended (also once a stop was asked for, as state reads it, and once its owner was
+     *   revoked). KILN_ERR_UNAVAILABLE: a voice-over line or narration (their volume is the player's setting).
+     *   KILN_ERR_INVALID_ARGUMENT: out NULL. Any thread. */
+    KilnResult(KILN_CALL* volume)(KilnSound sound, float* out);
 } KilnAudioApi;
 
 #ifdef __cplusplus

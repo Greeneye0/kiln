@@ -34,6 +34,7 @@ SoundHandle h = Sound.Play2D(chime);                                   // UI sty
 Sound.PlayAt(other, new WorldPosition(x, y, z), volume: 0.8f);         // positional, Game scene
 var loop = Sound.PlayOn(hum, Client.LocalPlayer);                       // follows the entity, stops when it is gone
 Sound.SetVolume(loop, 0.3f, TimeSpan.FromMilliseconds(200));
+float? now = Sound.VolumeOf(loop);                                     // the volume Kiln last set, mid-fade too (0.2.0-dev.33.28)
 Sound.Stop(loop, TimeSpan.FromMilliseconds(100));
 Sound.PlayMusic(SoundId.Named(Context, "music_track"), 0.8f, TimeSpan.FromSeconds(1));  // Kiln's music slot
 bool on = Sound.IsPlaying(h);                                          // Pending or Playing
@@ -86,6 +87,8 @@ Voiceover.Stop();
   value; a sound that ends mid-fade (it finishes, `Stop`, world end, mod unload) drops its fade. Stop fades stay the
   game's own (`SoundStop` reads its fade). A fade-in of a streamed take that is still loading runs on the clock, so the
   part that passes before its audio begins is not heard.
+  `Sound.VolumeOf(h)` (since 0.2.0-dev.33.28) reads the volume Kiln last set, the current point of a fade included; null
+  when the handle is not live.
 - **Scenes** (`SoundScene`): Music, Ui, Game (the world), Ambience, LoreVoiceover. `Play2D` uses the cue's cooked
   `playScene` (Ui/Music/Ambience; `Game` would sit at the origin, so it becomes Ui). `PlayAt`/`PlayOn` use Game.
   Since 0.2.0-dev.32.16 these public Kiln ids translate by `keen::SoundSceneType` name at the client boundary, with one cached mapping. A missing or ambiguous scene refuses its own playback (`SoundHandle.None`, with a warning in `kiln.log`); other named scenes still play. `Sound.Info` returns null for an unnameable scene, and the corresponding `Sound.Status.Scenes` entry is 0 when it cannot be mapped. Relay messages keep Kiln's stable ids.
@@ -103,16 +106,29 @@ On a hosting client only the server world's tick thread counts as server code; t
 continuations play on the host's own client (a thread-pool call used to count as server code, and `PlayOn` threw there).
 Server code (a dedicated server, or a hosting client's server thread; tick thread) calls the same methods:
 `PlayAt(cue, at, volume, radius)` (Kiln clients within `radius`, default the cue's max distance or 60 m), `PlayOn`,
-`PlayFor(player, cue)`, `PlayMusic`, `Play2D` (everyone), `Stop`, `Voiceover.Play/PlayFor/Narrate/NarrateFor/Stop`.
+`PlayFor(player, cue)`, `PlayMusic`, `Play2D` (everyone), `Stop`, `SetVolume`, `SetPosition` (both since 0.2.0-dev.33.28),
+`Voiceover.Play/PlayFor/Narrate/NarrateFor/Stop`.
 They become `kiln:audio` messages; vanilla clients have no channel and hear nothing new. A hosting client's own
 player is not a network peer, so the host plays the server's sounds itself. The handle is remote
-(`SoundHandle.IsRemote`): it can be stopped, not observed (`IsPlaying` false). Server `Sound.Available` is true when a
+(`SoundHandle.IsRemote`): it can be stopped, moved and given a new volume, not observed (`IsPlaying` false). Server `Sound.Available` is true when a
 Kiln client with the channel is connected (or the host can play locally).
+
+`SetVolume` and `SetPosition` on a remote handle reach the clients that play it (a 2D sound for one player: that player);
+the clients step the fade. Off the tick thread they go out with the next server tick, in call order; on it, at once.
+`Stop` on a remote handle stays tick-thread (it throws elsewhere, before it changes anything). `Sound.VolumeOf` on the
+server reads the last volume sent (a fade's target: the server does not see the clients step it). The server keeps
+that per sound until it is stopped, its mod unloads, the next `PlayMusic` replaces a music track, or a mod's cooked
+one-shot has played its length plus the cooked-length margin; a sound whose end it cannot know (a game cue, a loop)
+is kept until stopped, at least the 4096 newest. When a mod unloads, the server stops its relayed sounds on the
+clients (50 ms fade), as a client does with its own.
 
 Messages (`AudioRelay.cs`, little-endian): 1 `Play` {u8 kind (0 2D-for-player, 1 at, 2 on, 3 music, 4 2D), u8 scene,
 Guid cue, f64 x y z, u32 entity, f32 volume, i64 fadeNs, u32 token}; 2 `Stop` {u32 token, i64 fadeNs}; 3 `Voice` {u8
-kind (1 line, 2 narrate, 3 stop all), Guid line, u32 speaker, bool hasPosition, f64 x y z, u32 token, i64 fadeNs}.
-Tokens have bit 31 set.
+kind (1 line, 2 narrate, 3 stop all), Guid line, u32 speaker, bool hasPosition, f64 x y z, u32 token, i64 fadeNs};
+since 0.2.0-dev.33.28, 4 `Volume` {u32 token, f32 volume, i64 fadeNs} and 5 `Position` {u32 token, f64 x y z}. Tokens have bit 31
+set. 4 and 5 were added without a channel version change: a client from before 0.2.0-dev.33.28 drops a message id it does not
+know and plays on as before (its sound keeps its volume and place), and a server from before 0.2.0-dev.33.28 never sends them. A
+client applies them only to a sound it got from that server, while it is live.
 
 ### Entity ids (server → client)
 What holds for the mapping:
@@ -385,7 +401,8 @@ sound (ids match) answers the remote entity-id question (C9).
 - `Voiceover.Play` for a remote client's relayed line has no speaker entity (position only).
 - Narration cannot be withdrawn while queued behind another line; Stop applies when it reaches the head.
 - A streamed take's fade-in runs from its start on the clock (see Fades); `PlayParams` flag bits stay 0 (their meaning is [hyp]).
-- The relay has no feedback: server handles cannot be observed.
+- The relay has no feedback: server handles cannot be observed; `VolumeOf` there reads the last volume sent, and a
+  remote handle's position has no read on the server (`Info` is the client's).
 - Without kiln.ui (no `kiln.ui.tick`) sounds start only in game (client steps).
 
 ## The contract (dev.27)
@@ -398,7 +415,7 @@ Kiln.Audio follows [the API contract](../modding/contract.md) as far as it appli
   steps) says what `Sound.Available` and `Voiceover.Available` say there: available while a Kiln client with the
   `kiln:audio` channel is connected (or this host's own client can play), pending while the channel is open and
   nobody listens, unavailable without the channel (`needs kiln.net`), `wrong-side` in a client that only joined.
-- **Threads.** Reads (`IsPlaying`, `State`, `Info`, `Describe`, `Status`, `SetVolume`, `SetPosition`) are `[AnyThread]`
+- **Threads.** Reads (`IsPlaying`, `State`, `Info`, `Describe`, `Status`, `VolumeOf`, `SetVolume`, `SetPosition`) are `[AnyThread]`
   (kiln_audio.h: every function any thread). The play and stop calls carry no thread attribute: any thread in the
   game client, the tick thread on the server side, where they go through the relay. The analyzer rule KILN101 reads
   the code and still lists them as tick-thread calls.
