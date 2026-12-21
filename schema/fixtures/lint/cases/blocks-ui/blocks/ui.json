@@ -30,5 +30,10 @@
     "glide": { "key": "F10", "contextLabel": { "en": "While gliding", "de": "Beim Gleiten" }, "does": { "toast": "x" } },
     "map": { "key": "F11", "contextLabel": "World map", "does": { "toast": "x" } },
     "number": { "key": "F12", "contextLabel": 42, "does": { "toast": "x" } },
-    "empty": { "key": "F7", "contextLabel": {}, "does": { "toast": "x" } } }
+    "empty": { "key": "F7", "contextLabel": {}, "does": { "toast": "x" } },
+    "pin": { "key": "P", "onGameScreens": true, "context": { "of": "game.screen", "is": "Map" }, "does": { "toast": "x" } },
+    "saw": { "key": "P", "context": { "of": "config.tool.on", "is": true }, "does": { "toast": "x" } },
+    "half": { "key": "F6", "context": { "of": "game.screen" }, "does": { "toast": "x" } },
+    "list": { "key": "F6", "context": { "of": "game.screen", "is": ["Map", "InGame"] }, "does": { "toast": "x" } },
+    "when": { "key": "F6", "context": "game.inGame", "does": { "toast": "x" } } }
 }

@@ -26,6 +26,7 @@
 
 ## KeyContext `0.2.63` — One mutually exclusive choice, such as which map tool is active.
 - `Active { get; set; } -> string?` — Which value can fire now, or null to activate none.
+- `Follows { get; } -> string?` `upcoming` — The value Kiln sets `KeyContext.Active` from ("game.screen"), for the context of a data pack's key (its `context`)...
 
 ## KeyInput `0.2.11` — Key and mouse presses as they come, for a mod that reads them itself (its own "press a key" field, a key it handles by state, a shortcut layer of its own).
 - `static Listen(Func<KeyPress, bool> onKey, KeyListenFlags flags = KeyListenFlags.Mouse) -> KeyListener` — Calls `onKey` for every key press and release Kiln's overlay gets, and with `KeyListenFlags.Mouse` (the default) for...

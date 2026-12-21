@@ -364,6 +364,7 @@ internal static class UiRuntime
         UiActions.Drain();
         UiEdits.Flush(now);
         UiDataRegistry.Commit();
+        UiKeyContexts.Update();
         var windows = _windows;
         // a new world: every window's state goes back to its initial values (with a new session token)
         ulong session = 0;
@@ -436,6 +437,7 @@ internal static class UiRuntime
         UiActions.Clear();
         UiEdits.Clear();
         UiDataRegistry.ResetForTests();
+        UiKeyContexts.ResetForTests();
         UiStats.ResetForTests();
         UiImages.ResetForTests();
         _sessionSeen = false;
@@ -544,7 +546,21 @@ internal sealed class KilnUiBackend : IUiBackend
         b.ContextLabel = plan.Block.ContextLabel;
         b.OnGameScreens = plan.Block.OnGameScreens;
         b.WhileCapturing = plan.Block.WhileCapturing;
-        return b;
+        if (plan.Context is not { } context) return b;
+        b.SetContext(UiKeyContexts.Follow(plan.Mod, context), context.Is);
+        return new ContextKey(b, plan.Mod, context);
+    }
+
+    // a key with a context: when it goes, its value may have no key left to follow it for
+    private sealed class ContextKey(KeyBinding key, string mod, KeyContextPlan context) : IDisposable
+    {
+        private int _gone;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _gone, 1) != 0) return;
+            key.Dispose();
+            UiKeyContexts.Leave(mod, context);
+        }
     }
 
     public void Toast(string text, ToastKind kind) => Hud.Toast(text, kind, 3.5);

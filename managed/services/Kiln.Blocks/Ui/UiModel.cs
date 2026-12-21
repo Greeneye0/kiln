@@ -446,11 +446,14 @@ public sealed record KeyBindingBlock : IUiBlock
     public UiText? Help { get; init; }
     /// <summary>When the key works, in a few words ("While gliding", "World map"): the Keys page shows it beside the description and
     /// where another action shares the key, and its search finds it. Text for the player only: it changes nothing about when the key
-    /// fires. Plain text or per-language (<see cref="UiText"/>): the page shows the game's current language. Null or blank text shows
+    /// fires (<see cref="Context"/> does). Plain text or per-language (<see cref="UiText"/>): the page shows the game's current language. Null or blank text shows
     /// none. The binding's <see cref="KeyBinding.ContextLabel"/> (<c>KeyBindings.Find("&lt;mod&gt;:&lt;name&gt;")</c>) gives this
     /// text back, and a mod may set it again there. Since 1.0.</summary>
     [JsonConverter(typeof(UiBlockTextConverter))]
     public UiText? ContextLabel { get; init; }
+    /// <summary>Fire only while a value is this one: <c>new UiKeyContext { Of = "game.screen", Is = "Map" }</c>. Null: always. A key that
+    /// types needs <see cref="OnGameScreens"/> too to fire on one of the game's screens. Since 1.0.</summary>
+    public UiKeyContext? Context { get; init; }
     /// <summary>The group in the Keys tab. Default: the mod's name.</summary>
     public string? Category { get; init; }
     /// <summary>What the key does. Required.</summary>
@@ -465,6 +468,19 @@ public sealed record KeyBindingBlock : IUiBlock
     /// <summary>A note in a data file, ignored.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public JsonElement Comment { init { } }
+}
+
+/// <summary>When a <see cref="KeyBindingBlock"/>'s key fires: only while the value <see cref="Of"/> names is <see cref="Is"/>. Keys of one
+/// value and different <see cref="Is"/> can never fire together, so the Keys page does not call them shared. While the value cannot be read
+/// (no world yet, nothing published) the key does not fire. Since 1.0.</summary>
+public sealed record UiKeyContext
+{
+    /// <summary>The value's name: any single value a condition may test outside a window (<c>game.screen</c>, <c>game.inGame</c>,
+    /// <c>config.&lt;path&gt;</c>, <c>mod.&lt;id&gt;</c>, <c>world.local.available</c>). Required.</summary>
+    public required string Of { get; init; }
+    /// <summary>What it has to be: a true/false, a number or a text, as the value takes (an option of <c>game.screen</c>, of
+    /// <c>game.state</c> or of an enum config entry by its name). Compared as a condition's <c>==</c> does. Required.</summary>
+    public required object Is { get; init; }
 }
 
 /// <summary>A <see cref="UiText"/> in JSON: a string, or an object of language to string (<c>{ "en": "Save", "de": "Speichern" }</c>, <c>"*"</c> for every other language).</summary>
