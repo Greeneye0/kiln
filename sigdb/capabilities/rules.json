@@ -2355,19 +2355,19 @@
       "writes": [
         {
           "what": "one kiln.gameplay zone per active rule zone (ZoneOverlap.SmallestWins, allowed SteamIDs = the exempt players) denying Build/Break (no building), Terraform (no terraforming) and Loot/Transfer/Craft/Altar/Break (visitors only); the game-side refusal is kiln.gameplay's",
-          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:404"
+          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:417"
         },
         {
           "what": "PlayerRules.NoGlider for each player inside a no-glider zone who is not exempt (kiln.rules' glider gate)",
-          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:428"
+          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:441"
         },
         {
           "what": "a dead player's respawn teleport moved out of a no-respawn zone (TeleportEvent.Target), else Teleport.To after the respawn",
-          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:257"
+          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:270"
         },
         {
           "what": "the zones and last allowed respawn points kept in Kiln.Rules' world data (kiln.saves WorldData, key rule-zones)",
-          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:386"
+          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:399"
         }
       ],
       "api": [
@@ -2385,8 +2385,8 @@
       ],
       "evidence": [
         "managed/services/Kiln.Rules/RuleZoneCore.cs:164-187",
-        "managed/services/Kiln.Rules/RuleZoneRuntime.cs:99-103",
-        "managed/services/Kiln.Rules/RuleZones.cs:230-240"
+        "managed/services/Kiln.Rules/RuleZoneRuntime.cs:112-116",
+        "managed/services/Kiln.Rules/RuleZones.cs:233-243"
       ],
       "note": "The row rests on exactly these inputs; each rule's own rows (gameplay.build_hooks, gameplay.terraform_hooks, kiln.rules + rules.no_glider, kiln.combat + kiln.world, gameplay.intercept + gameplay.transfer + gameplay.altar_actions) are checked when a zone is set and in RuleZoneInfo.Enforced, not folded into this row (S5 scope). No game write of its own: the writes go through kiln.gameplay, kiln.rules, kiln.world and kiln.saves."
     },
@@ -2409,11 +2409,11 @@
       "writes": [
         {
           "what": "a fast travel of a living player who is not exempt to a gated Flame Altar canceled (kiln.gameplay's TeleportEvent)",
-          "at": "managed/services/Kiln.Rules/AltarClassCore.cs:271"
+          "at": "managed/services/Kiln.Rules/AltarClassCore.cs:275"
         },
         {
           "what": "the class kept with the altar in kiln.saves' entity data (strict scope kiln:altarclasses)",
-          "at": "managed/services/Kiln.Rules/AltarClassCore.cs:295"
+          "at": "managed/services/Kiln.Rules/AltarClassCore.cs:299"
         }
       ],
       "api": [
@@ -2427,8 +2427,8 @@
       "evidence": [
         "managed/services/Kiln.Rules/AltarClassCore.cs:17",
         "managed/services/Kiln.Rules/AltarClassCore.cs:19-26",
-        "managed/services/Kiln.Rules/AltarClassCore.cs:237-244",
-        "managed/services/Kiln.Rules/AltarClasses.cs:166-179"
+        "managed/services/Kiln.Rules/AltarClassCore.cs:241-248",
+        "managed/services/Kiln.Rules/AltarClasses.cs:169-182"
       ],
       "note": "That a fast travel names the altar itself as TeleportEvent.TargetEntity is not yet seen in a running game."
     },
