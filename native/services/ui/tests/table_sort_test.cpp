@@ -8,11 +8,14 @@
 // table not drawn for a while; a table whose end the draw scope's recovery made (no EndTable from the mod: nothing repeats);
 // nested sortable tables (a click in the inner one is the inner one's alone); two tables drawn with the same id in one
 // frame (Dear ImGui's instances of one table: one sort, and each instance answers a change once, also one made in the
-// other instance after it drew); and the table's append-only layout.
+// other instance after it drew); the same sort again (two clicks the mod did not read, a table Dear ImGui compacted while
+// it was not drawn) is no change; a sort on a column that stopped sorting goes to the first column that sorts; the player's
+// sort comes back from imgui.ini; what Kiln keeps does not grow with the frames; and the table's append-only layout.
 #include "../draw_slots.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 namespace kui {
 bool drawing = false;
@@ -68,6 +71,7 @@ struct Setup {
     bool cats = true, read_cats = true, twice = true;  // draw cats; read its sort; read it twice
     bool cats_unended = false;                          // leave cats open: the draw scope's recovery ends it
     bool nested = false, twins = false;
+    bool name_sorts = true, cost_sorts = true;  // cats: Sortable = false on Name or Cost
 };
 struct Seen {
     Read cats[2], plain, outer, inner, twin[2], no_table;
@@ -98,8 +102,9 @@ static Seen frame(const Setup& cfg) {
     ImGuiErrorRecoveryState at_begin;
     ImGui::ErrorRecoveryStoreState(&at_begin);
     if (cfg.cats && ImGui::BeginTable("cats", 3, ImGuiTableFlags_Sortable | ImGuiTableFlags_Resizable)) {
-        ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("Cost", ImGuiTableColumnFlags_WidthStretch);
+        const auto sorts = [](bool yes) { return yes ? ImGuiTableColumnFlags_None : ImGuiTableColumnFlags_NoSort; };
+        ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch | sorts(cfg.name_sorts));
+        ImGui::TableSetupColumn("Cost", ImGuiTableColumnFlags_WidthStretch | sorts(cfg.cost_sorts));
         ImGui::TableSetupColumn("Actions", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoSort, 120);
         ImGui::TableHeadersRow();
         headers(g_cats, 3);
@@ -166,13 +171,32 @@ static Seen click(Centre at, const Setup& cfg = {}) {
     return s;
 }
 
-int main() {
-    // ---- before any ImGui context, and outside a frame callback: false, and never into ImGui ----
-    KilnUiTableSort out{};
-    out.size = sizeof out;
-    CHECK(!kui_draw::t_table_sort_specs(&out));
-    CHECK(!kui_draw::t_table_sort_specs(nullptr));
+// A sortable table in a window whose settings Dear ImGui saves, as a mod's UiWindow (all but FullScreen): "Left" and
+// "Right" (right_sorts false: Sortable = false on it); at: the header centres.
+static Read saved_frame(bool right_sorts, Centre* at = nullptr) {
+    Read r;
+    ImGui::GetIO().DeltaTime = 1.0f / 60;
+    ImGui::NewFrame();
+    kui::drawing = true;
+    ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(600, 400), ImGuiCond_Always);
+    ImGui::Begin("Saved###kiln.sort.saved", nullptr, ImGuiWindowFlags_NoTitleBar);
+    if (ImGui::BeginTable("kept", 2, ImGuiTableFlags_Sortable)) {
+        ImGui::TableSetupColumn("Left");
+        ImGui::TableSetupColumn("Right", right_sorts ? ImGuiTableColumnFlags_None : ImGuiTableColumnFlags_NoSort);
+        ImGui::TableHeadersRow();
+        if (at) headers(at, 2);
+        r = read();
+        ImGui::EndTable();
+    }
+    ImGui::End();
+    kui::drawing = false;
+    ImGui::Render();
+    return r;
+}
 
+static void new_context() {
+    if (ImGui::GetCurrentContext()) ImGui::DestroyContext();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
@@ -185,6 +209,16 @@ int main() {
     io.Fonts->AddFontDefault();
     io.Fonts->GetTexDataAsRGBA32(&pixels, &fw, &fh);
     move(-FLT_MAX, -FLT_MAX);
+}
+
+int main() {
+    // ---- before any ImGui context, and outside a frame callback: false, and never into ImGui ----
+    KilnUiTableSort out{};
+    out.size = sizeof out;
+    CHECK(!kui_draw::t_table_sort_specs(&out));
+    CHECK(!kui_draw::t_table_sort_specs(nullptr));
+
+    new_context();
 
     // ---- the first frame: Dear ImGui's first sort (the first sortable column, ascending) with no click, and every read
     // in that frame says changed (a read has no side effect another read sees); no table, or not sortable: false ----
@@ -319,6 +353,88 @@ int main() {
         CHECK(is(s.twin[1], 1, KILN_UI_SORT_ASCENDING, 0));
         s = frame(twins);
         CHECK(is(s.twin[0], 1, KILN_UI_SORT_ASCENDING, 0) && is(s.twin[1], 1, KILN_UI_SORT_ASCENDING, 0));
+    }
+
+    // ---- the same sort again is no change: the player turns the direction and back while the mod does not read ----
+    {
+        Setup quiet;
+        quiet.read_cats = false;
+        s = frame({});
+        CHECK(is(s.cats[0], 1, KILN_UI_SORT_ASCENDING, 0));
+        click(g_cats[1], quiet);  // descending
+        click(g_cats[1], quiet);  // ascending again
+        s = frame({});
+        CHECK(is(s.cats[0], 1, KILN_UI_SORT_ASCENDING, 0) && is(s.cats[1], 1, KILN_UI_SORT_ASCENDING, 0));
+    }
+
+    // ---- nor is a table Dear ImGui compacted while it was not drawn (ConfigMemoryCompactTimer: a minute in Kiln), which
+    // marks its sort dirty again ----
+    {
+        Setup gone;
+        gone.cats = false;
+        const float timer = ImGui::GetIO().ConfigMemoryCompactTimer;
+        ImGui::GetIO().ConfigMemoryCompactTimer = 0.05f;
+        for (int i = 0; i < 10; ++i) frame(gone);
+        ImGui::GetIO().ConfigMemoryCompactTimer = timer;
+        s = frame({});
+        CHECK(is(s.cats[0], 1, KILN_UI_SORT_ASCENDING, 0) && is(s.cats[1], 1, KILN_UI_SORT_ASCENDING, 0));
+    }
+
+    // ---- the sorted column stops sorting (Sortable = false from now on): the table goes to its first sort, never the
+    // column the player cannot sort by; with no column left, no sort; and it sorts again when a column does ----
+    {
+        Setup no_cost;
+        no_cost.cost_sorts = false;
+        s = frame(no_cost);
+        CHECK(is(s.cats[0], 0, KILN_UI_SORT_ASCENDING, 1) && is(s.cats[1], 0, KILN_UI_SORT_ASCENDING, 1));
+        s = frame(no_cost);
+        CHECK(is(s.cats[0], 0, KILN_UI_SORT_ASCENDING, 0));
+        Setup none = no_cost;
+        none.name_sorts = false;
+        s = frame(none);
+        CHECK(!s.cats[0].ok && !s.cats[1].ok);
+        s = frame(none);
+        CHECK(!s.cats[0].ok && !s.cats[1].ok);
+        Setup no_name;
+        no_name.name_sorts = false;
+        s = frame(no_name);
+        CHECK(is(s.cats[0], 1, KILN_UI_SORT_ASCENDING, 1) && is(s.cats[1], 1, KILN_UI_SORT_ASCENDING, 1));
+    }
+
+    // ---- what Kiln keeps is one entry for each table instance read, and none more for the frames ----
+    {
+        Setup all;
+        all.nested = all.twins = true;
+        frame(all);
+        const size_t kept = kui_draw::sort_reads().size();
+        CHECK(kept == 5);  // cats, outer, inner, twin and its second instance; plain (not sortable) has none
+        for (int i = 0; i < 100; ++i) frame(all);
+        CHECK(kui_draw::sort_reads().size() == kept);
+    }
+
+    // ---- the player's sort is kept in imgui.ini (a mod's UiWindow, all but FullScreen): the next game start's first frame
+    // has it, and says changed; a saved sort on a column that no longer sorts goes to the first sort ----
+    {
+        new_context();
+        Centre at[2];
+        CHECK(is(saved_frame(true, at), 0, KILN_UI_SORT_ASCENDING, 1));
+        move(at[1].x, at[1].y);
+        saved_frame(true);
+        button(true);
+        saved_frame(true);
+        button(false);
+        CHECK(is(saved_frame(true), 1, KILN_UI_SORT_ASCENDING, 1));
+        size_t n = 0;
+        const char* text = ImGui::SaveIniSettingsToMemory(&n);
+        const std::string ini(text, n);
+        for (const bool right_sorts : {true, false}) {
+            new_context();
+            kui_draw::sort_reads().clear();  // another game start: Kiln has answered nothing yet
+            ImGui::LoadIniSettingsFromMemory(ini.data(), ini.size());
+            const uint32_t column = right_sorts ? 1 : 0;
+            CHECK(is(saved_frame(right_sorts), column, KILN_UI_SORT_ASCENDING, 1));
+            CHECK(is(saved_frame(right_sorts), column, KILN_UI_SORT_ASCENDING, 0));
+        }
     }
 
     ImGui::DestroyContext();
