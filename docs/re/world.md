@@ -51,7 +51,8 @@ register if they move). Struct: `native/services/world/world_internal.h` (`Engin
   `KILN_PROGRAM_SKIPPED`.
 - Slot order = bit order of the access bitsets = the u16 values from those maps. kiln.world lays slots out by name
   (`"keen::ecs::"+name`, byte order) at `register_program`, recomputes them from the real type indices at world
-  registration, and refuses the program if they differ (never seen).
+  registration, and refuses the program if they differ. A program with `KILN_PROGRAM_WORLD_SLOTS` takes the world's
+  order instead (docs/kiln/services/world.md, "Slots in the world's own order").
 
 ### The update and its iterator
 - Corrected 2026-11 (dev.28 RE, server 26430253 `f0d824be…`, client 26430625 `5d9ef2f1…`): `0x64ab18` is the

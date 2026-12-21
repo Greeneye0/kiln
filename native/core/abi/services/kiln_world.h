@@ -60,7 +60,8 @@ typedef struct KilnNames {
     uint32_t reserved;
 } KilnNames;
 
-/* KilnProgramDesc.flags (the engine's own program flag bits; others are refused). */
+/* KilnProgramDesc.flags: the engine's own program flag bits, and KILN_PROGRAM_WORLD_SLOTS, which is kiln.world's (the
+ * engine never sees it). Others are refused. */
 enum {
     KILN_PROGRAM_SYSTEM = 0x0004u,    /* no entity query: one update per step with no entities (singletons, other-
                                          entity access and the command buffer still work) */
@@ -71,6 +72,10 @@ enum {
     KILN_PROGRAM_CHUNKED = 0x0200u,   /* one task per archetype chunk (more parallel) instead of one task for all */
     KILN_PROGRAM_PINNED = 0x0400u,    /* task affinity 1 (the engine's main worker); does not stop other programs */
     KILN_PROGRAM_BARRIER = 0x0800u,   /* conflicts with every program: runs after all earlier programs, alone */
+    KILN_PROGRAM_WORLD_SLOTS = 0x10000u, /* since 1.0: laid out by the type order of each world that registers it, so the
+                                         order never refuses the program. Without it the layout is in name order and a world
+                                         whose types are in another order refuses the program. Its slots belong to one world:
+                                         ask program_slot again in every world (see there). Check KILN_WORLD_CAP_WORLD_SLOTS */
 };
 
 /* Per-entity update (KilnProgramDesc.each): kiln.world runs the iteration and calls you once per entity of the slice
@@ -897,7 +902,12 @@ typedef struct KilnWorldApi {
      * accepted here and still end up KILN_PROGRAM_REFUSED: check program_info after the first step if you care. */
     KilnResult(KILN_CALL* register_program)(KilnOwner owner, const KilnProgramDesc* desc, KilnHandle* out);
     /* Qword index into the iterator of `name` in list `kind` (KILN_SLOT_*), or -1 when it is not declared there. The
-     * layout is computed from the descriptor at registration and is the same for every update. Any thread. */
+     * layout is computed from the descriptor at registration and is the same for every update. Any thread.
+     * With KILN_PROGRAM_WORLD_SLOTS (since 1.0) it is the layout of the world the program is registered in now: a server
+     * world, or a client world for a client or prediction program (register_program_world). It holds from that world's
+     * registration until its KILN_WORLD_STOPPING; before, after and in a world that refused the program every name
+     * answers -1. So ask in your update (once per world is enough: forget the slots at KILN_WORLD_STOPPING), never at
+     * registration. */
     int32_t(KILN_CALL* program_slot)(KilnHandle program, int32_t kind, KilnStr name);
     KilnResult(KILN_CALL* program_info)(KilnHandle program, KilnWorldProgramInfo* out);
 
@@ -1427,6 +1437,7 @@ enum {
     KILN_WORLD_CAP_ECS_WRITE = 1u << 5,       /* appended in v4: ecs_compare_exchange can write on this build */
     KILN_WORLD_CAP_NAMED_READ = 1u << 6,      /* since 0.2.0-dev.30.3: named services open and snapshot on this build */
     KILN_WORLD_CAP_NAMED_WRITE = 1u << 7,     /* since 0.2.0-dev.30.3: named_service_compare_exchange can write here */
+    KILN_WORLD_CAP_WORLD_SLOTS = 1u << 8,     /* since 1.0: KILN_PROGRAM_WORLD_SLOTS is known (an older kiln.world refuses it) */
 };
 
 #ifdef __cplusplus

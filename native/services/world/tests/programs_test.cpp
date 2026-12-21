@@ -21,14 +21,15 @@ std::atomic<uint64_t> g_internal_runs{0};
 std::atomic<bool> g_world_live{false};
 thread_local bool t_in_program=false;
 std::string last_error;  // the KW_E lines since it was cleared (refusal reasons)
+std::string last_info;   // the KW_I lines since it was cleared
 void logf(int level,const char* format,...) {
-    if (level!=KILN_LOG_ERROR) return;
+    if (level!=KILN_LOG_ERROR && level!=KILN_LOG_INFO) return;
     char b[2048];
     va_list args;
     va_start(args,format);
     std::vsnprintf(b,sizeof b,format,args);
     va_end(args);
-    last_error+=std::string(b)+"\n";
+    (level==KILN_LOG_ERROR ? last_error : last_info)+=std::string(b)+"\n";
 }
 uint32_t fnv1a(std::string_view value,uint32_t hash) { for (unsigned char c:value) hash=(hash^c)*16777619u;return hash; }
 uint32_t component_hash(std::string_view value) { return fnv1a(value); }
@@ -260,6 +261,10 @@ int main() {
     // The write program is registered without the names the world does not know; every other program is refused whole.
     check((program_capabilities()&KILN_WORLD_CAP_TRACKED_WRITES)!=0,"the capability word carries tracked writes");
     check((program_capabilities()&KILN_WORLD_CAP_NAMED_READ)!=0,"the capability word carries the named services");
+    check((program_capabilities()&KILN_WORLD_CAP_WORLD_SLOTS)!=0,"the capability word carries KILN_PROGRAM_WORLD_SLOTS");
+    static_assert(KILN_PROGRAM_WORLD_SLOTS==0x10000u && KILN_WORLD_CAP_WORLD_SLOTS==(1u<<8),
+                  "frozen at 1.0, and the 33.x port carries the same values: never renumber them");
+    static_assert((KILN_PROGRAM_WORLD_SLOTS&0x5e1du)==0,"no bit the game's own program descriptors use (sigdb/programs: 0x5e1d)");
     static uintptr_t fake_world[4]{};
     static uintptr_t fake_registry[64]{};
     fake_world[0]=reinterpret_cast<uintptr_t>(fake_registry);
@@ -468,14 +473,13 @@ int main() {
             return d;
         };
         KilnProgramDesc raw=writer_desc("raw_consumer"),own=writer_desc("kiln_world_writes");
+        own.flags|=KILN_PROGRAM_WORLD_SLOTS;
         KilnHandle hraw=0,hown=0;
         check(register_program(g_owner,&raw,&hraw,false)==KILN_OK && register_program(g_owner,&own,&hown,false)==KILN_OK,
               "a raw consumer and the write program, same lists");
         check(program_slot(hraw,KILN_SLOT_OTHER_WRITE,kstr("Health"))==5 && program_slot(hraw,KILN_SLOT_OTHER_WRITE,kstr("WeaponGemSlot"))==6,
               "before the world: provisional slots by name (what a raw consumer may hold)");
         program_set_prune(hown,[](std::string_view name) {pruned_names.emplace_back(name);});
-        check(program_set_engine_slots(hown),"the write program is laid out by each world's type indices");
-        check(!program_set_engine_slots(9999),"no such program: refused");
         last_error.clear();
         register_into(w1);
         auto st=[&](KilnHandle h) { KilnProgramInfo x{};x.size=sizeof x;program_info(h,&x);return x.state; };
@@ -561,7 +565,8 @@ int main() {
         KilnProgramDesc amb=writer_desc("kiln_world_writes");
         amb.other_write=KilnNames{ow2,2,0};
         KilnHandle hamb=0;
-        check(register_program(g_owner,&amb,&hamb,false)==KILN_OK && program_set_engine_slots(hamb),"a write program with an alias");
+        amb.flags|=KILN_PROGRAM_WORLD_SLOTS;
+        check(register_program(g_owner,&amb,&hamb,false)==KILN_OK,"a write program with an alias");
         const int calls=engine_calls;
         last_error.clear();
         register_into(w1);
@@ -574,6 +579,107 @@ int main() {
         for (Program* p : g_programs) delete p;
         g_programs.clear();
         std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+    }
+    // KILN_PROGRAM_WORLD_SLOTS (kiln#367): any native plugin's program laid out by each world's own type order. A game build
+    // that orders its event types differently costs it nothing, where a program of provisional slots is refused.
+    {
+        static std::vector<uint8_t> tables[3];
+        static uintptr_t registry[64]{};
+        const uintptr_t reg=reinterpret_cast<uintptr_t>(registry);
+        L.programs_count=0;L.programs_table=0x40;L.programs_stride=0x30;L.programs_max=896;L.entry_id=8;
+        L.world_storage=0x10;L.reg_components=8;L.reg_templates=16;L.reg_singletons=24;L.reg_events=32;
+        F.singletons=F.events=true;engine_on=true;engine_skip.clear();
+        auto world=[&](int i) {
+            tables[i].assign(0x40+896*0x30,0);
+            std::memcpy(tables[i].data()+0x10,&reg,8);
+            return reinterpret_cast<uintptr_t>(tables[i].data());
+        };
+        auto stops=[](uintptr_t at) {
+            g_world=at;
+            KilnWorldEvent e{};
+            e.size=sizeof e;e.event=KILN_WORLD_STOPPING;e.kind=KILN_WORLD_SERVER;e.world=at;
+            programs_world_event(&e);
+        };
+        auto t=[](const char* n) {return fnv1a(n,fnv1a("keen::ecs::"));};
+        auto st=[&](KilnHandle h) { KilnProgramInfo x{};x.size=sizeof x;program_info(h,&x);return x.state; };
+        auto count=[](const std::string& text,const char* needle) {
+            int n=0;
+            for (size_t at=text.find(needle);at!=std::string::npos;at=text.find(needle,at+1)) ++n;
+            return n;
+        };
+        api.build_info=[](KilnBuildInfo* out) -> KilnResult {
+            std::memset(out->exe_sha256,0,sizeof out->exe_sha256);
+            std::memcpy(out->exe_sha256,"0123456789abcdef",16);
+            return KILN_OK;
+        };
+        for (Program* p : g_programs) delete p;
+        g_programs.clear();
+        std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+        g_registered_once=false;
+        // By name: DiedEvent, HitEvent, PickupEvent. This build's type order: Hit, Pickup, Died.
+        known_components={{t("DiedEvent"),30},{t("HitEvent"),10},{t("PickupEvent"),20},{t("OtherEvent"),5}};
+        const KilnStr in[]={kstr("DiedEvent"),kstr("HitEvent"),kstr("PickupEvent")};
+        const KilnStr odd[]={kstr("HitEvent"),kstr("NoSuchEvent")};
+        auto desc=[&](const char* name,const KilnStr* events,uint32_t n,uint32_t flags) {
+            KilnProgramDesc d{};
+            d.size=sizeof d;d.flags=KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY|flags;d.name=kstr(name);
+            d.each=[](KilnProgramCtx*,uint64_t*,KilnEntity,void*) {};
+            d.events_in=KilnNames{events,n,0};
+            return d;
+        };
+        const KilnProgramDesc plain=desc("plain",in,3,0),ordered=desc("ordered",in,3,KILN_PROGRAM_WORLD_SLOTS),
+                              unknown=desc("unknown",odd,2,KILN_PROGRAM_WORLD_SLOTS);
+        KilnHandle hp=0,ho=0,hu=0;
+        check(register_program(5,&plain,&hp,false)==KILN_OK && register_program(5,&ordered,&ho,false)==KILN_OK &&
+              register_program(5,&unknown,&hu,false)==KILN_OK,"a program of each kind, for any owner");
+        const KilnProgramDesc declared_events=desc("mod_declaration",in,3,0);
+        check(reserve_program("some-mod","events",&declared_events)==KILN_OK,"and a mod's own declaration");
+        // without the flag, in an order the world shares (HitEvent #10, PickupEvent #20): as before 1.0, name-order slots
+        // before, in and after every world, and the engine's descriptor as it was
+        const KilnStr agree[]={kstr("HitEvent"),kstr("PickupEvent")};
+        const KilnProgramDesc same=desc("plain_same_order",agree,2,0);
+        KilnHandle hs=0;
+        check(register_program(5,&same,&hs,false)==KILN_OK,"a plain program whose names follow the world's order");
+        auto slot=[&](KilnHandle h,const char* n) {return program_slot(h,KILN_SLOT_EVENT_IN,kstr(n));};
+        check(slot(hp,"HitEvent")==2 && slot(ho,"HitEvent")==-1,"before a world: provisional slots by name, or none with the flag");
+        check(g_programs[ho-1]->desc.flags==(KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY),"the engine's descriptor never holds Kiln's own bit");
+        last_error.clear();last_info.clear();
+        const uintptr_t first=world(0);
+        register_into(first);
+        check(st(hp)==KILN_PROGRAM_REFUSED && last_error.find("events_in: DiedEvent #30*, HitEvent #10*, PickupEvent #20*")!=std::string::npos &&
+              count(last_error,"registered without KILN_PROGRAM_WORLD_SLOTS")==1,"the plain one is refused, and the reason names the flag that helps");
+        check(last_error.find("program mod_declaration refused: the engine's type order differs from name order for these components (")!=std::string::npos,
+              "a mod's declaration has no such flag: its refusal does not name one");
+        check(st(ho)==KILN_PROGRAM_ACTIVE,"the flagged one is registered in the same world");
+        check(st(hs)==KILN_PROGRAM_ACTIVE && slot(hs,"HitEvent")==1 && slot(hs,"PickupEvent")==2 &&
+              g_programs[hs-1]->desc.flags==(KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY) &&
+              last_info.find("program plain_same_order: on this game build")==std::string::npos,
+              "without the flag: registered as before, its name-order slots, no line about moved types");
+        check(slot(ho,"HitEvent")==1 && slot(ho,"PickupEvent")==2 && slot(ho,"DiedEvent")==3 && slot(ho,"OtherEvent")==-1,
+              "program_slot answers in this world's type order; a name it did not declare is still -1");
+        check(count(last_info,"0123456789ab")==1 && last_info.find("program ordered: ")!=std::string::npos &&
+              last_info.find("events_in: DiedEvent #30*, HitEvent #10*, PickupEvent #20*")!=std::string::npos,
+              "kiln.log names the build and the types that moved");
+        check(st(hu)==KILN_PROGRAM_REFUSED && slot(hu,"HitEvent")==-1 && last_error.find("events_in: unknown event 'NoSuchEvent'")!=std::string::npos,
+              "an unknown name still refuses a flagged program, and it has no slots");
+        stops(first);
+        check(slot(ho,"HitEvent")==-1 && st(ho)==KILN_PROGRAM_PENDING,"the world stopped: no slots until the next one");
+        check(slot(hs,"HitEvent")==1 && slot(hs,"PickupEvent")==2 && slot(hp,"HitEvent")==2,
+              "without the flag a program keeps answering its name-order slots after the stop, as before 1.0");
+        // the same order again: nothing new to say; then an order by name: other slots, nothing moved
+        last_info.clear();
+        const uintptr_t second=world(1);
+        register_into(second);
+        check(slot(ho,"HitEvent")==1 && last_info.find("0123456789ab")==std::string::npos,"the next world of the same build: said once only");
+        stops(second);
+        known_components[t("DiedEvent")]=1;
+        register_into(world(2));
+        check(slot(ho,"DiedEvent")==1 && slot(ho,"HitEvent")==2 && slot(ho,"PickupEvent")==3 && last_info.find("0123456789ab")==std::string::npos,
+              "a world in name order: its own slots, and no line about moved types");
+        for (Program* p : g_programs) delete p;
+        g_programs.clear();
+        std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+        known_components.clear();engine_on=false;F.singletons=F.events=false;g_world=0;api.build_info=nullptr;
     }
     // review-gem-slot-replace: the production declarations and kiln.world's real register/validate path over a
     // fake world/program dump, with and without WeaponGemSlot. Only the optional variant may be refused.

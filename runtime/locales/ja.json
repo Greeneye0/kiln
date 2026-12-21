@@ -716,7 +716,7 @@
     }
   },
   "keyspage": {
-    "search": "モッド名で検索",
+    "search": "モッドとラベルを検索",
     "no_match": "検索に一致するモッドはありません。",
     "only_conflicts": "競合のみ",
     "only_changed": "変更済みのみ",

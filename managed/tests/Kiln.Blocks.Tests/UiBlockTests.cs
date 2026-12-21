@@ -1264,6 +1264,77 @@ public sealed class UiBlockTests : IDisposable
     }
 
     [Fact]
+    public void A_key_binding_block_reads_an_optional_plain_or_localized_context_label_in_C_sharp_and_JSON()
+    {
+        var cs = new KeyBindingBlock { Key = "F8", ContextLabel = "While gliding", Does = new UiAction { Toast = "ping" } };
+        Assert.Equal("While gliding", cs.ContextLabel!.For("en-us"));
+
+        var plain = Json<KeyBindingBlock>("""{ "key": "F8", "contextLabel": "While gliding", "does": { "toast": "ping" } }""");
+        Assert.Equal("While gliding", plain.ContextLabel!.For("de-de"));
+        var local = Json<KeyBindingBlock>("""{ "key": "F8", "contextLabel": { "en": "While gliding", "de": "Beim Gleiten" }, "does": { "toast": "ping" } }""");
+        Assert.Equal("Beim Gleiten", local.ContextLabel!.For("de-de"));
+        Assert.Equal("While gliding", local.ContextLabel.For("fr-fr"));
+
+        Assert.Null(Json<KeyBindingBlock>("""{ "key": "F8", "does": { "toast": "ping" } }""").ContextLabel);
+        Assert.ThrowsAny<JsonException>(() => Json<KeyBindingBlock>("""{ "key": "F8", "contextLabel": 42, "does": { "toast": "ping" } }"""));
+    }
+
+    [Fact]
+    public void A_blocks_context_label_is_its_bindings_ContextLabel()
+    {
+        var backend = new KilnUiBackend();
+        var suffix = Guid.NewGuid().ToString("N");
+        KeyBinding Bind(string name, KeyBindingBlock block, out IDisposable? handle)
+        {
+            var plan = new KeyPlan(Mod, name, $"{Mod}:{name}-{suffix}", block, KeyChord.Parse(block.Key), new ToastPlan("ping"));
+            handle = backend.BindKey(plan, "Test Mod", () => { });
+            return Assert.IsType<KeyBinding>(KeyBindings.Find(plan.Id));
+        }
+        var does = new UiAction { Toast = "ping" };
+        var gliding = UiText.Of(("en", "While gliding"), ("de", "Beim Gleiten"));
+        var labelled = Bind("dive", new KeyBindingBlock { Key = "F8", Description = "Dive bomb", ContextLabel = gliding, Does = does }, out var a);
+        var slots = Bind("zoom", new KeyBindingBlock
+        {
+            Key = "F9", AdditionalKeys = new Dictionary<string, string> { ["controller"] = "Pad:RS+Up" }, ContextLabel = "World map", Does = does,
+        }, out var b);
+        var none = Bind("plain", new KeyBindingBlock { Key = "F10", Does = does }, out var c);
+        using (a) using (b) using (c)
+        {
+            // the binding holds the block's own text, so it is in every language the block gave and the Keys page picks the
+            // player's language from it as it does for a label a mod set (KeyBinding.ContextLabel)
+            Assert.Same(gliding, labelled.ContextLabel);
+            Assert.Equal("While gliding", labelled.ContextLabel!.For("en-us"));
+            Assert.Equal("Beim Gleiten", labelled.ContextLabel.For("de-de"));
+            Assert.Equal("World map", slots.ContextLabel!.For("en-us"));
+            Assert.Null(none.ContextLabel);
+
+            // the Keys page shows and searches a pack's label in the player's language
+            var bindings = new[] { labelled, slots, none };
+            var en = KeysModel.Filter(KeysModel.Build(bindings, KeyChord.Parse("Insert"), "Kiln", "Open Kiln menu", language: "en-us"), "glid");
+            var row = Assert.Single(Assert.Single(en).Actions);
+            Assert.Equal("Dive bomb", row.Name);
+            Assert.Equal("While gliding", row.ContextLabel);
+            var de = KeysModel.Build(bindings, KeyChord.Parse("Insert"), "Kiln", "Open Kiln menu", language: "de-de");
+            Assert.Equal("Beim Gleiten", Assert.Single(Assert.Single(KeysModel.Filter(de, "gleit")).Actions).ContextLabel);
+            Assert.Empty(KeysModel.Filter(de, "glid"));
+            Assert.Null(KeysModel.Build(bindings, KeyChord.Parse("Insert"), "Kiln", "Open Kiln menu", language: "en-us")
+                .SelectMany(g => g.Actions).Single(x => x.Id == none.Id).ContextLabel);
+        }
+    }
+
+    [Fact]
+    public void A_context_label_is_in_the_lowered_json_unless_it_is_blank()
+    {
+        var mod = NewMod();
+        string? Label(string name, UiText? label) =>
+            (string?)Lower(mod, name, new KeyBindingBlock { Key = "F8", ContextLabel = label, Does = new UiAction { Toast = "ping" } }).Low.Json["keyBinding"]!["contextLabel"];
+        Assert.Equal("While gliding", Label("both", UiText.Of(("en", "While gliding"), ("de", "Beim Gleiten"))));
+        Assert.Equal("Beim Gleiten", Label("german", UiText.Of(("de", "Beim Gleiten"))));
+        Assert.Null(Label("blank", "  "));
+        Assert.Null(Label("none", null));
+    }
+
+    [Fact]
     public void A_key_that_toggles_a_config_value_writes_it_on_the_tick()
     {
         Define("flip", new KeyBindingBlock { Key = "Ctrl+K", Does = new UiAction { Toggle = "config.clock.show" } });
