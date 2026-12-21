@@ -1033,10 +1033,10 @@ internal sealed class PageKeys : IKilnPage
         return rows;
     }
 
-    // How many wrapped lines of optional help fit without pushing device guidance, raw ID, conflicts, reset confirmation
-    // or foot buttons out of the space they already occupy.
+    // How many wrapped lines of optional help fit without pushing device guidance, raw ID, conflicts or the foot (its buttons
+    // and the owner's reset question: bottomRoom is above them) out of the space they already occupy.
     private static int HelpLines(SystemDraw d, float width, float y, float bottomRoom, float reserve, string? rawId, float rawH,
-        string? how, int clashRows, string? confirmGroup)
+        string? how, int clashRows)
     {
         if (width <= 0) return 0;
         var afterY = y;
@@ -1076,14 +1076,7 @@ internal sealed class PageKeys : IKilnPage
                 conflictsNeeded = dividerH + Math.Max(1, visible) * clashRowH;
             }
         }
-        var floor = bottomRoom;
-        if (confirmGroup is { } asked)
-        {
-            var (_, th) = d.Measure("A", GameTextStyle.UiBody, 22);
-            var askLines = d.Wrap(KilnText.T("keyspage.reset_group_ask", ("owner", asked)), GameTextStyle.UiBody, 22, width).Length;
-            floor = Math.Min(floor, bottomRoom - askLines * th * 1.3f);
-        }
-        var maxAfterHelp = floor - howGap - sectionGap - rawSection - conflictsNeeded;
+        var maxAfterHelp = bottomRoom - howGap - sectionGap - rawSection - conflictsNeeded;
         if (rawFitsWithoutHelp) maxAfterHelp = Math.Min(maxAfterHelp, bottomRoom - howGap - sectionGap - rawH);
         if (howShown > 0)
             maxAfterHelp = Math.Min(maxAfterHelp, bottomRoom - reserve - ParagraphHeight(d, howShown, GameTextStyle.UiSecondary, 19, 1.3f));
@@ -1121,12 +1114,12 @@ internal sealed class PageKeys : IKilnPage
         }
         var caption = KilnText.T("keyspage.info.caption");
         var buttons = InfoButtons(a, listening);
-        var foot = FootOf(d, r, caption, heading, buttons.Count);
+        var foot = FootOf(d, r, caption, heading, buttons.Count, Ask(d, r, listening));
         var y = d.InfoTop(r, "icons.genericIcons.edit", caption, heading, foot.Motif);
-        // what the inspector says stays over its foot's buttons (a large Kiln size or text scale, a long translation): each
-        // paragraph takes the lines that fit above them (cut with "…") and the room the raw ID's line needs when it is asked
-        // for, the clashes only the room left
-        var bottomRoom = d.FootBottom(r) - buttons.Count * foot.Step;
+        // what the inspector says stays over its foot (the buttons, and the owner's question over them; a large Kiln size or
+        // text scale, a long translation): each paragraph takes the lines that fit above it (cut with "…") and the room the
+        // raw ID's line needs when it is asked for, the clashes only the room left
+        var bottomRoom = d.FootBottom(r) - buttons.Count * foot.Step - foot.AskHeight;
         var rawId = _raw ? (listening ?? a)?.Id : null;
         var rawH = d.Measure("A", GameTextStyle.UiSecondary, 17).H;
         var reserve = rawId is null ? 0 : d.U(12 + SystemDraw.InfoSectionGap) + rawH;
@@ -1139,7 +1132,7 @@ internal sealed class PageKeys : IKilnPage
         // first, and omits itself when there is no room; capture prompts take precedence
         if (listening is null && a is { Help: { } help })
         {
-            var helpLines = HelpLines(d, width, y, bottomRoom, reserve, rawId, rawH, how, rows.Count, _confirmGroup);
+            var helpLines = HelpLines(d, width, y, bottomRoom, reserve, rawId, rawH, how, rows.Count);
             if (helpLines > 0)
             {
                 var grow = PageSettings.Grow(d.T);
@@ -1198,23 +1191,49 @@ internal sealed class PageKeys : IKilnPage
         DrawButtons(d, r, x0, a, listening, buttons, foot);
     }
 
-    // The side panel's foot: each button's step (its height and the gap under it), whether the buttons are the compact ones and
-    // whether the inspector keeps its motif over the heading.
-    private readonly record struct Foot(float Step, float Gap, bool Compact, bool Motif);
+    // The side panel's foot: each button's step (its height and the gap under it), whether the buttons are the compact ones,
+    // whether the inspector keeps its motif over the heading, and the owner's reset question over the buttons (its text, the
+    // lines of it shown and their height; none when it is not asked).
+    private readonly record struct Foot(float Step, float Gap, bool Compact, bool Motif, string Ask, int AskLines, float AskHeight);
 
-    // At a large Kiln size and text scale four buttons (Reset to default, Unbind, the owner's Reset, Show raw ID) ran over
-    // the heading: the foot keeps the full buttons and the motif where they fit under the heading; else the motif (only a
-    // picture) is left out, and the buttons are the compact ones where the full ones still do not fit.
-    private static Foot FootOf(SystemDraw d, PageRect r, string caption, string heading, int count)
+    // The owner's reset question ("Put every key of … back to its default?") over Keep and Reset, and how many lines it wraps
+    // to across the panel's text; none while the page listens or when nothing is asked.
+    private (string Text, int Lines) Ask(SystemDraw d, PageRect r, KeyAction? listening)
     {
-        var full = new Foot(d.U(49 + 15), d.U(15), false, true);
-        bool Fits(Foot f) => count == 0 || d.InfoBodyTop(r, caption, heading, f.Motif) + count * f.Step - f.Gap <= d.FootBottom(r);
-        if (Fits(full)) return full;
-        var plain = full with { Motif = false };
-        return Fits(plain) ? plain : new Foot(d.U(CompactButton + 10), d.U(10), true, false);
+        if (listening is not null || _confirmGroup is not { } asked) return ("", 0);
+        var text = KilnText.T("keyspage.reset_group_ask", ("owner", asked));
+        return (text, d.Wrap(text, GameTextStyle.UiBody, 22, r.Width - d.U(2 * 35)).Length);
     }
 
-    private const float CompactButton = 40, ButtonPadX = 19;  // kiln.ui.widgets' compact button height, a label's room each side
+    // At a large Kiln size and text scale four buttons (Reset to default, Unbind, the owner's Reset, Show raw ID) ran over
+    // the heading, and the owner's question over Keep and Reset ran over it too. The foot (the question and the buttons; with
+    // no question, a line of the body's text kept over them: what to press, while the page listens) keeps the full buttons
+    // and the motif where it fits under the heading; else the motif (only a picture) is left out, and the buttons are the
+    // compact ones where the full ones still do not fit. The question then keeps the lines that fit (cut with "…").
+    private static Foot FootOf(SystemDraw d, PageRect r, string caption, string heading, int count, (string Text, int Lines) ask)
+    {
+        var (_, th) = d.Measure("A", GameTextStyle.UiBody, 22);
+        var askLine = th * 1.3f;  // the question's line (DrawButtons)
+        // the heading's last line as drawn at the player's text scale reaches past the kit's line (UiKit.LineHeight is the
+        // unscaled one), as the help's tail in InfoBody
+        var grow = PageSettings.Grow(d.T);
+        var tail = (grow - 1f) * d.Line(GameTextStyle.UiWindowTitle, 43);
+        // the body's first line (the action's owner and default, or what to press); the question goes before it
+        var bodyLine = ask.Lines > 0 ? 0 : grow * d.Line(GameTextStyle.UiBody, 24);
+        var full = new Foot(d.U(d.T.Metric(UiMetric.ButtonHeight) + 15), d.U(15), false, true, ask.Text, ask.Lines, ask.Lines * askLine);
+        float Top(Foot f) => d.InfoBodyTop(r, caption, heading, f.Motif) + tail + bodyLine;
+        // over FootBottom: the buttons (no gap under the last one), and the question with a button's gap under it
+        float Height(Foot f) => count * f.Step - f.Gap + (f.AskLines > 0 ? f.Gap + f.AskHeight : 0);
+        bool Fits(Foot f) => count == 0 || Top(f) + Height(f) <= d.FootBottom(r);
+        if (Fits(full)) return full;
+        var plain = full with { Motif = false };
+        if (Fits(plain)) return plain;
+        var compact = plain with { Step = d.U(UiKit.CompactButtonHeightUnits + 10), Gap = d.U(10), Compact = true };
+        if (Fits(compact)) return compact;
+        var room = d.FootBottom(r) - count * compact.Step - Top(compact);
+        var lines = Math.Clamp((int)MathF.Floor(room / askLine), 0, ask.Lines);
+        return compact with { AskLines = lines, AskHeight = lines * askLine };
+    }
 
     // A button's label (its "##id" kept) cut with "…" to the panel's room, and its width in UI units: 0 (the label's own) when
     // it fits, else the room.
@@ -1222,7 +1241,7 @@ internal sealed class PageKeys : IKilnPage
     {
         var at = label.IndexOf("##", StringComparison.Ordinal);
         var (shown, id) = at < 0 ? (label, "") : (label[..at], label[at..]);
-        var text = room - d.U(2 * ButtonPadX);
+        var text = room - d.U(2 * UiKit.ButtonPadUnits);
         if (d.Measure(shown, GameTextStyle.UiButton).W <= text) return (label, 0);
         return (d.Fit(shown, GameTextStyle.UiButton, 0, text) + id, room / d.U(1));
     }
@@ -1291,13 +1310,12 @@ internal sealed class PageKeys : IKilnPage
         var step = foot.Step;
         var room = r.Right - d.U(35) - x0;
         var focusKeep = false;
-        if (listening is null && _confirmGroup is { } asked)
+        if (listening is null && _confirmGroup is not null)
         {
-            var (_, th) = d.Measure("A", GameTextStyle.UiBody, 22);
-            var ask = KilnText.T("keyspage.reset_group_ask", ("owner", asked));
-            var lines = d.Wrap(ask, GameTextStyle.UiBody, 22, r.Right - d.U(35) - x0);
-            var ty = d.FootBottom(r) - 2 * step - lines.Length * th * 1.3f;
-            d.Paragraph(x0, ty, r.Right - d.U(35) - x0, ask, GameTextStyle.UiBody, 22, UiToken.Ink);
+            // the owner's question, over the buttons (FootOf: its lines that fit)
+            if (foot.AskLines > 0)
+                d.Paragraph(x0, d.FootBottom(r) - buttons.Count * step - foot.AskHeight, room, foot.Ask, GameTextStyle.UiBody, 22, UiToken.Ink,
+                    maxLines: foot.AskLines);
             focusKeep = _focusConfirm;
             _focusConfirm = false;
         }
