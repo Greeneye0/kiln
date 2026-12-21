@@ -332,6 +332,25 @@ public sealed class ReflectedSafetyTests : IDisposable
     }
 
     [Fact]
+    public void A_retired_instances_switch_passes_33_23s_checks_and_then_switches_nothing()
+    {
+        // R6, DECISIONS rule (b): Kiln running a mod's code as it unloads (a Retiring handler: the retired instance on the
+        // tick) gets the checks 0.2.0-dev.33.23 made before switching, then switches nothing (it did for its owner in 33.23,
+        // which kiln.types released with the revoked owner anyway)
+        using var native = new NativeReflection();
+        var mod = Kiln.HostAccess.CreateContext(new ModInfo("types-retired", "types-retired", "1", "/tmp"), 457, "/tmp");
+        mod.Retire();
+        Kiln.HostAccess.Current = mod;
+        try
+        {
+            GameSystems.SetEnabled("stamina_depletion_sprint", false);
+            Assert.Equal(0, GameSystems.TurnAllOn());
+        }
+        finally { Kiln.HostAccess.Current = null; }
+        Assert.Equal(0ul, native.LastSystemOwner);
+    }
+
+    [Fact]
     public void SystemOwnershipIsReleasedWhenTheCallingModRetires()
     {
         using var native = new NativeReflection();

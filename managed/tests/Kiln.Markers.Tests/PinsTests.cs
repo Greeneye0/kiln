@@ -209,12 +209,11 @@ public sealed class PinsTests : MarkersFixture
         Assert.Throws<ArgumentNullException>(Call(() => As(mod, () => Markers.Pins.CreateAsync(Spec() with { Name = null! }))));
         Assert.Throws<ArgumentException>(Call(() => As(mod, () => Markers.Pins.RemoveAsync(default))));
         Assert.Throws<InvalidOperationException>(Call(() => As(null, () => Markers.Pins.CreateAsync(Spec()))));
-        // after its unload: a late call (Kiln 1.0; it threw "the mod is unloading" before) queues nothing and is Cancelled at once
+        // code Kiln runs for a mod as it unloads (the retired instance on the thread) keeps 0.2.0-dev.33.23's throw (R6, A9)
         var gone = Mod("gone.mod", 78);
         gone.Retire();
-        var late = As(gone, () => Markers.Pins.RemoveAsync(new PinId(1)));
-        Assert.True(late.IsCompletedSuccessfully);
-        Assert.Equal(PinResultStatus.Cancelled, late.Result.Status);
+        Assert.Contains("the mod gone.mod is unloading",
+            Assert.Throws<InvalidOperationException>(Call(() => As(gone, () => Markers.Pins.RemoveAsync(new PinId(1))))).Message);
         Assert.IsAssignableFrom<IKilnResult>(full);
     }
 
@@ -247,8 +246,9 @@ public sealed class PinsTests : MarkersFixture
     [Fact]
     public void A_late_call_of_an_unloaded_mod_queues_no_pin_request_not_even_as_Kiln()
     {
-        // code of a mod that already unloaded (its thread, a timer, an await): nothing reaches kiln.pins, nothing waits, nothing
-        // is watched, and nothing throws (with the fix off: "the mod is unloading", or "from a mod's code" off a mod's thread)
+        // code of a mod that already unloaded (its thread, a timer, an await: no mod on the thread): nothing reaches kiln.pins,
+        // nothing waits, nothing is watched, nothing throws, and it is logged once. The retired instance's own call (on the
+        // tick or a worker) keeps 0.2.0-dev.33.23's "the mod is unloading" throw at the call, before any task (R6, A9).
         var mod = Mod("late.pins", 77);
         var answers = new List<PinResult>();
         Kiln.TestKit.LateCalls.LateCall(mod, () =>
@@ -256,13 +256,59 @@ public sealed class PinsTests : MarkersFixture
             answers.Add(Markers.Pins.CreateAsync(Spec()).Result);
             answers.Add(Markers.Pins.RemoveAsync(new PinId(0x100000001)).Result);
         }, () => (PinRequests.WaitingCount, FakePins.Calls.Count(c => c.StartsWith("create ", StringComparison.Ordinal) || c.StartsWith("remove ", StringComparison.Ordinal))),
-            refused: static _ => false);
-        Assert.Equal(3 * 2, answers.Count);
+            refused: Kiln.TestKit.LateCalls.IsUnloadingRefusal);
+        Assert.Equal(2, answers.Count);  // the no-mod shape only: the other two threw at their first call
         Assert.All(answers, a =>
         {
             Assert.Equal(PinResultStatus.Cancelled, a.Status);
             Assert.Contains("a late call", a.Reason);
         });
+        Assert.Single(Backend.Lines, l => l.Contains("Markers.Pins.CreateAsync", StringComparison.Ordinal) && l.Contains("late.pins", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_live_mods_own_thread_creates_and_removes_its_pins_as_the_mod()
+    {
+        // R6, decision 3: a loaded mod's own thread, timer or await (no mod on the thread, the mod's flow) is the mod's: the
+        // request is queued under its owner and unloading it cancels what is still waiting. Before: "must be called from a
+        // mod's code". Kiln's own call off the tick (no mod, no flow) still throws that.
+        var mod = Mod("threaded.pins", 77);
+        Backend.TickThreadId = Environment.CurrentManagedThreadId;
+        Task<PinResult>? created = null, removed = null;
+        Exception? kiln = null;
+        OnBareThread(mod, () =>
+        {
+            created = Markers.Pins.CreateAsync(Spec("mine"));
+            removed = Markers.Pins.RemoveAsync(new PinId(0x100000001));
+        });
+        OnBareThread(null, () =>
+        {
+            try { Markers.Pins.CreateAsync(Spec("kiln's")); }
+            catch (Exception e) { kiln = e; }
+        });
+        Assert.Contains("must be called from a mod's code", Assert.IsType<InvalidOperationException>(kiln).Message);
+        Assert.Equal(["create 77 mine", "remove 77 0x100000001"], FakePins.Calls.Where(c => c.StartsWith("create ", StringComparison.Ordinal) || c.StartsWith("remove ", StringComparison.Ordinal)));
+        Assert.Equal(PinResultStatus.NotFound, (await removed!).Status);  // this fake has no such pin; asked as the mod all the same
+        Assert.Equal(1, PinRequests.WaitingCount);
+        mod.Retire();
+        Assert.Equal(PinResultStatus.Cancelled, (await created!).Status);
+        Assert.Equal(0, PinRequests.WaitingCount);
+    }
+
+    // A thread of its own with no mod on it, started under the mod's flow (null: no flow), as a mod's own thread is.
+    private static void OnBareThread(ModContext? flow, Action action)
+    {
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            try { action(); }
+            catch (Exception e) { error = e; }
+        }) { IsBackground = true };
+        var previous = flow is null ? ModAttribution.Enter(null) : ModAttribution.Enter(flow);
+        try { thread.Start(); }
+        finally { ModAttribution.Restore(previous); }
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
+        if (error is not null) throw new Xunit.Sdk.XunitException("the thread threw: " + error);
     }
 
     [Fact]

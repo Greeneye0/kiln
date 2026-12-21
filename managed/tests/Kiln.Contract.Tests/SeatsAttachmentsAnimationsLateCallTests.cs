@@ -2,9 +2,9 @@
 // 1.0 late calls (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it) of
 // RideSeats, Attachments and ActorAnimations: they board, attach, watch, request and release nothing, neither under the
 // gone mod nor as Kiln's own, and answer the API's refusal (RideReason.OwnerUnloaded, AttachmentReason.OwnerUnloaded, an
-// AnimationRequest without a lease, false, a watch of nothing) instead of a throw. A boot-time author's code after its OnBoot
+// AnimationRequest without a lease, false, a watch of nothing) instead of a throw. The retired instance's own call (Kiln
+// running the mod's code as it unloads) keeps its 0.2.0-dev.33.23 answer, throws included. A boot-time author's code after its OnBoot
 // is late as well: Attachments.Watch and Attach acted for it in 33.23, so it gets the same answers, never a new throw.
-using System.Collections.Concurrent;
 using System.Numerics;
 using Kiln.Contract.Tests;
 using Kiln.TestKit;
@@ -16,18 +16,33 @@ public sealed class SeatsAttachmentsAnimationsLateCallTests : ContractTest
 {
     private static ModContext Old(string id, ulong owner) => HostAccess.CreateContext(new ModInfo(id, id, "1.0.0", "."), owner, ".");
 
+    // Each shape with its exact answer. The late shapes (W: no mod on a worker under the gone mod's flow; Wt: the same on the
+    // tick; a boot author's code after its OnBoot) board, read and end no ride and answer Refused OwnerUnloaded. The retired
+    // instance's own call (T on the tick, Tw on a worker) keeps its 0.2.0-dev.33.23 answer (R6, For R6 A1-A3; R3 had given it
+    // the late answer): the tick check, then "Seat sessions require a live Kiln mod.".
     [Fact]
     public void A_late_call_of_an_unloaded_mod_boards_reads_and_ends_no_ride_and_answers_OwnerUnloaded()
     {
         var old = Old("late-rider", 81);
         var id = new RideSessionId(9, new EntityId(4096), 7, 1UL << 40);
         var seat = new RideSeat(default, new AttachmentOffset(Vector3.Zero, Quaternion.Identity), 3, InheritScale: true);
-        var answers = new ConcurrentQueue<(RideStatus, RideReason)>();
-        LateCalls.LateCall(old, () => { var r = RideSeats.Board(seat, new EntityId(1)); answers.Enqueue((r.Status, r.Reason)); });
-        LateCalls.LateCall(old, () => { var r = RideSeats.Inspect(id); answers.Enqueue((r.Status, r.Reason)); });
-        LateCalls.LateCall(old, () => { var r = RideSeats.End(id); answers.Enqueue((r.Status, r.Reason)); });
-        Assert.Equal(9, answers.Count);
-        Assert.All(answers, a => Assert.Equal((RideStatus.Refused, RideReason.OwnerUnloaded), a));
+        const string live = "InvalidOperationException: Seat sessions require a live Kiln mod.";
+        const string tick = "InvalidOperationException: RideSeats must be called on the tick thread (use Scheduler.Post)";
+        const string late = "Refused OwnerUnloaded";
+        static string Answer(RideSnapshot r) => $"{r.Status} {r.Reason}";
+        Kiln.Backend.Current = new TickOnly(Backend, Thread.CurrentThread);  // the tick is this thread only, as on a server
+        try
+        {
+            Assert.Equal([live, tick, late, late], Shapes(old, () => Answer(RideSeats.Board(seat, new EntityId(1)))));
+            Assert.Equal([live, tick, late, late], Shapes(old, () => Answer(RideSeats.Inspect(id))));
+            Assert.Equal([live, tick, late, late], Shapes(old, () => Answer(RideSeats.End(id))));
+            var boot = Old("boot-rider", 85);
+            boot.EndBoot();
+            Assert.Equal(late, Under(boot, boot, () => Answer(RideSeats.Board(seat, new EntityId(1)))));
+            Assert.Equal(late, OnWorker(boot, () => Answer(RideSeats.End(id))));
+            Assert.Equal(live, Under(null, null, () => Answer(RideSeats.Inspect(id))));  // Kiln's own call: as in 33.23
+        }
+        finally { Kiln.Backend.Current = Backend; }
     }
 
     // Each shape with its exact answer (out/v1-late-r3c-review/REVIEW.md): no mod on the thread under the gone mod's flow (W on
@@ -160,23 +175,37 @@ public sealed class SeatsAttachmentsAnimationsLateCallTests : ContractTest
         finally { ModContext.CurrentMod = outer; }
     }
 
+    // The late shapes request, set and release nothing (a refused AnimationRequest, false). The retired instance's own call
+    // keeps its 0.2.0-dev.33.23 answer (R6, For R6 A4-A8 and B14): on a worker the tick assertion; on the tick, outside an
+    // authoritative server tick (as here) "ActorAnimations requires the authoritative server tick" for a request or a set, and
+    // Release's lookup (false: its requests ended when its unload began).
     [Fact]
     public void A_late_call_of_an_unloaded_mod_requests_and_releases_no_animation()
     {
         var old = Old("late-animator", 83);
         var lease = (AnimationLease)Activator.CreateInstance(typeof(AnimationLease), nonPublic: true)!;
-        var answers = new ConcurrentQueue<string>();
         var actor = new EntityId(2048);
-        LateCalls.LateCall(old, () => { var r = ActorAnimations.OverrideLocomotion(actor, Guid.NewGuid(), null); answers.Enqueue($"request {r.Ok} {r.Reason}"); });
-        LateCalls.LateCall(old, () => { var r = ActorAnimations.OverrideLocomotionStates(actor, 1, 2); answers.Enqueue($"request {r.Ok} {r.Reason}"); });
-        LateCalls.LateCall(old, () => { var r = ActorAnimations.Play(actor, "wave"); answers.Enqueue($"request {r.Ok} {r.Reason}"); });
-        LateCalls.LateCall(old, () => { var r = PlayerAnimStates.RequestPose(new EntityId(16), "sit"); answers.Enqueue($"request {r.Ok} {r.Reason}"); });
-        LateCalls.LateCall(old, () => answers.Enqueue($"set {ActorAnimations.SetLocomotion(lease, null, null)}"));
-        LateCalls.LateCall(old, () => answers.Enqueue($"set {ActorAnimations.SetLocomotionStates(lease, 1, null)}"));
-        LateCalls.LateCall(old, () => answers.Enqueue($"release {ActorAnimations.Release(lease)}"));
-        Assert.Equal(21, answers.Count);
-        Assert.Equal(12, answers.Count(a => a == "request False the mod has unloaded"));
-        Assert.Equal(6, answers.Count(a => a == "set False"));
-        Assert.Equal(3, answers.Count(a => a == "release False"));
+        const string server = "InvalidOperationException: ActorAnimations requires the authoritative server tick";
+        const string tick = "InvalidOperationException: This must run on the tick thread; use Scheduler.Post.";
+        const string refused = "request False the mod has unloaded";
+        static string Request(AnimationRequest r) => $"request {r.Ok} {r.Reason}";
+        Kiln.Backend.Current = new TickOnly(Backend, Thread.CurrentThread);
+        try
+        {
+            Assert.Equal([server, tick, refused, refused], Shapes(old, () => Request(ActorAnimations.OverrideLocomotion(actor, Guid.NewGuid(), null))));
+            Assert.Equal([server, tick, refused, refused], Shapes(old, () => Request(ActorAnimations.OverrideLocomotionStates(actor, 1, 2))));
+            Assert.Equal([server, tick, refused, refused], Shapes(old, () => Request(ActorAnimations.Play(actor, "wave"))));
+            Assert.Equal([server, tick, "set False", "set False"], Shapes(old, () => $"set {ActorAnimations.SetLocomotion(lease, null, null)}"));
+            Assert.Equal([server, tick, "set False", "set False"], Shapes(old, () => $"set {ActorAnimations.SetLocomotionStates(lease, 1, null)}"));
+            Assert.Equal(["release False", tick, "release False", "release False"], Shapes(old, () => $"release {ActorAnimations.Release(lease)}"));
+            // PlayerAnimStates.RequestPose shares the caller check (33.23: Caller(), as the requests above)
+            Assert.Equal([server, tick, refused, refused], Shapes(old, () => Request(PlayerAnimStates.RequestPose(new EntityId(16), "sit"))));
+            var boot = Old("boot-animator", 86);
+            boot.EndBoot();
+            Assert.Equal(refused, Under(boot, boot, () => Request(ActorAnimations.Play(actor, "wave"))));
+            Assert.Equal("release False", OnWorker(boot, () => $"release {ActorAnimations.Release(lease)}"));
+        }
+        finally { Kiln.Backend.Current = Backend; }
+        Assert.Contains(Backend.Lines, l => l.Contains("late-animator: ActorAnimations.Release was called after the mod unloaded, so it did nothing", StringComparison.Ordinal));
     }
 }

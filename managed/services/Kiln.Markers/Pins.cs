@@ -241,16 +241,18 @@ public static unsafe partial class Markers
         /// <returns><c>Accepted</c>, or a refusal: <c>Invalid</c> (checked before anything is queued), <c>Unavailable</c>,
         /// <c>QueueFull</c>, <c>Full</c> (the game's 1024), <c>NotReady</c>, <c>Cancelled</c>, <c>GameRefused</c>.</returns>
         /// <remarks>A late call (code of a mod that already unloaded: its thread, a timer, an await that resumed after the
-        /// unload; logged once) queues nothing, not even as Kiln: <c>Cancelled</c> at once.</remarks>
+        /// unload; logged once) queues nothing, not even as Kiln: <c>Cancelled</c> at once. A live mod's own thread, timer or
+        /// await is the mod's (since 1.0; before, it threw as Kiln's own call).</remarks>
         /// <exception cref="ArgumentNullException"><paramref name="spec"/> or its name is null.</exception>
-        /// <exception cref="InvalidOperationException">No mod on the calling thread (Kiln's own call outside a mod, or a loaded
-        /// mod's own thread or timer, which Kiln cannot tell from Kiln's), or the mod has no native owner.</exception>
+        /// <exception cref="InvalidOperationException">No mod's code calls it (Kiln's own call), the mod has no native owner,
+        /// or code Kiln runs for the mod as it unloads ("the mod is unloading", as before 1.0).</exception>
         [ClientOnly, AnyThread]
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // the calling assembly names the mod
         public static Task<PinResult> CreateAsync(PinSpec spec)
         {
             ArgumentNullException.ThrowIfNull(spec);
             ArgumentNullException.ThrowIfNull(spec.Name, nameof(spec) + ".Name");
-            if (PinRequests.Caller(nameof(CreateAsync)) is not { } mod) return PinRequests.Late;
+            if (PinRequests.Caller(nameof(CreateAsync), System.Reflection.Assembly.GetCallingAssembly()) is not { } mod) return PinRequests.Late;
             if (Check(spec, out var pin) is { } invalid) return Task.FromResult(invalid);
             var t = PinsNative.T;
             if (t == null) return Task.FromResult(PinRequests.Unavailable());
@@ -269,15 +271,17 @@ public static unsafe partial class Markers
         /// before the request ran), <c>Unavailable</c>, <c>QueueFull</c>, <c>NotReady</c>, <c>Cancelled</c>,
         /// <c>GameRefused</c>.</returns>
         /// <remarks>A late call (code of a mod that already unloaded: its thread, a timer, an await that resumed after the
-        /// unload; logged once) removes nothing, not even as Kiln: <c>Cancelled</c> at once.</remarks>
+        /// unload; logged once) removes nothing, not even as Kiln: <c>Cancelled</c> at once. A live mod's own thread, timer or
+        /// await is the mod's (since 1.0; before, it threw as Kiln's own call).</remarks>
         /// <exception cref="ArgumentException"><paramref name="id"/> is <c>default(PinId)</c>.</exception>
-        /// <exception cref="InvalidOperationException">No mod on the calling thread (Kiln's own call outside a mod, or a loaded
-        /// mod's own thread or timer, which Kiln cannot tell from Kiln's), or the mod has no native owner.</exception>
+        /// <exception cref="InvalidOperationException">No mod's code calls it (Kiln's own call), the mod has no native owner,
+        /// or code Kiln runs for the mod as it unloads ("the mod is unloading", as before 1.0).</exception>
         [ClientOnly, AnyThread]
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // the calling assembly names the mod
         public static Task<PinResult> RemoveAsync(PinId id)
         {
             if (id.Value == 0) throw new ArgumentException("the id must not be default(PinId): use a Pin.Id", nameof(id));
-            if (PinRequests.Caller(nameof(RemoveAsync)) is not { } mod) return PinRequests.Late;
+            if (PinRequests.Caller(nameof(RemoveAsync), System.Reflection.Assembly.GetCallingAssembly()) is not { } mod) return PinRequests.Late;
             var t = PinsNative.T;
             if (t == null) return Task.FromResult(PinRequests.Unavailable());
             var request = PinRequests.Begin(mod);
@@ -350,11 +354,15 @@ internal static unsafe class PinRequests
 
     /// <summary>The calling mod, as Markers' binding asks for it; null for a late call (code of a mod that already unloaded:
     /// its thread, a timer, an await; logged once): the request answers <see cref="Late"/> and nothing is queued. Before 1.0
-    /// that call threw "the mod is unloading" (and a boot author's code after its OnBoot acted).</summary>
-    internal static ModContext? Caller(string api)
+    /// that call threw "the mod is unloading" (and a boot author's code after its OnBoot acted). The retired instance's own
+    /// call (Kiln running its code as it unloads) still throws "the mod is unloading", as in 0.2.0-dev.33.23 (R6, For R6 A9).
+    /// A live mod's own thread, timer or await is the mod's (its calling code, <paramref name="calling"/>, or its flow; R6,
+    /// decision 3): before 1.0 it threw "must be called from a mod's code".</summary>
+    internal static ModContext? Caller(string api, System.Reflection.Assembly calling)
     {
-        if (!ModContext.TryCaller($"Markers.Pins.{api}", out var mod)) return null;
+        if (!ModContext.TryCallerOrRetired($"Markers.Pins.{api}", calling, out var mod)) return null;
         if (mod is null) throw new InvalidOperationException($"Markers.Pins.{api} must be called from a mod's code");
+        if (!mod.Alive) throw new InvalidOperationException($"Markers.Pins.{api}: the mod {mod.Info.Id} is unloading");
         if (mod.Owner == 0) throw new InvalidOperationException($"Markers.Pins.{api}: the mod {mod.Info.Id} has no native owner (no Kiln core in this process)");
         return mod;
     }
