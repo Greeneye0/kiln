@@ -117,7 +117,8 @@ var downed = Players.ReviveTargetOf(friend);        // the downed player `friend
 It runs on the server, so it works for every player in the world, the host of a hosted world too. `healthShare` is
 more than 0 and at most 1 (`ArgumentOutOfRangeException` otherwise). Kiln sets no other limit: who may revive whom,
 how often and at what cost is the mod's choice. A block's `"revives": { "health": 0.5 }` effect calls it for each downed
-player its area or zone reaches ([blocks.md](../modding/blocks.md)).
+player it reaches (in its area or zone, or its own target, such as a projectile's hit), with the caster as the reviver,
+whatever the delivery ([blocks.md](../modding/blocks.md)).
 
 **Reading it back.** `Players.IsDowned` is the state `Revive` needs and ends; the result and `PlayerRevivedEvent` (its
 `Kind`, `Reviver`, `Health` and `HealthMax`) say what a revive did; `Combat.TryGetHealth` reads the health after it. A

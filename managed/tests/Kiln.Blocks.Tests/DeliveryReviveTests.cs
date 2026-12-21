@@ -68,6 +68,152 @@ public sealed partial class DeliveryChannelZoneTests
         Assert.Equal([(101u, 0.25f)], vm.Revives);
     }
 
+    // lab 12-20 (lab-3323-final revive2): Birch's Resurrection revived Ash, but PlayerRevivedEvent said "by 0". An around's
+    // program signals its revives and destroys its entity in the same step, and a signal's root is read a step later from that
+    // entity (a signal carries no root, as EffectActions' By says). The program names its caster in the same step, before its revives.
+    [Fact]
+    public void An_areas_revive_names_its_caster_in_the_same_step()
+    {
+        var around = new AroundBlock { Radius = 5, Affects = AreaAffects.Friends, Effects = [new EffectBlock { Heal = 4, Revives = Half }] };
+        var (vm, _) = Delivered(around, Four, friends: [1, 2, 4], downed: [2, 3]);
+        Assert.Equal([(2u, 101u)], vm.RevivedBy);
+    }
+
+    [Fact]
+    public void A_zones_revive_names_its_caster_at_each_tick_and_so_does_one_on_a_target_of_its_own()
+    {
+        var zone = new ZoneBlock
+        {
+            Radius = 4, Seconds = 2, TickEvery = 1, Affects = AreaAffects.Friends,
+            Effects = [new EffectBlock { Revives = new PlayerReviveBlock { Health = 1 } }],
+        };
+        var (vm, _) = Delivered(zone, Four, friends: [1, 2], downed: [2]);
+        Assert.NotEmpty(vm.RevivedBy);
+        Assert.All(vm.RevivedBy, r => Assert.Equal((2u, 101u), r));
+        var (self, _) = Delivered(new SelfBlock { Effects = [new EffectBlock { Revives = Half }] }, [], [], []);
+        Assert.Equal([(101u, 101u)], self.RevivedBy);
+    }
+
+    [Fact]
+    public void The_server_credits_a_revive_to_the_caster_its_program_signalled_in_the_same_step()
+    {
+        var revived = new List<(EntityId Who, float Share, EntityId By)>();
+        AbilityRuntime.ReviveOverride = (who, share, by) => revived.Add((who, share, by));
+        try
+        {
+            var tag = AbilityRuntime.ReviveTag(0.6);
+            // as in the lab: the one-shot area's entity is gone when its signals are read, so they carry no root
+            AbilityRuntime.OnSignal(Signal(31, SignalTags.Revive, 15, step: 7, root: 0));
+            AbilityRuntime.OnSignal(Signal(31, tag, 16, step: 7, root: 0));
+            Assert.Equal([(new EntityId(16), 0.6f, new EntityId(15))], revived);
+
+            // another impact's caster, or this impact's from another step, is not this revive's: it has the root (none here)
+            revived.Clear();
+            AbilityRuntime.OnSignal(Signal(32, tag, 17, step: 7, root: 0));
+            AbilityRuntime.OnSignal(Signal(31, tag, 18, step: 9, root: 0));
+            Assert.Equal([(new EntityId(17), 0.6f, EntityId.None), (new EntityId(18), 0.6f, EntityId.None)], revived);
+
+            // a program that signalled no caster (a signal the core dropped) still has its root where it lasts (a zone's entity)
+            revived.Clear();
+            AbilityRuntime.OnSignal(Signal(34, tag, 21, step: 9, root: 15));
+            Assert.Equal([(new EntityId(21), 0.6f, new EntityId(15))], revived);
+
+            // a caster revived by their own effect names no reviver, as before
+            revived.Clear();
+            AbilityRuntime.OnSignal(Signal(33, SignalTags.Revive, 19, step: 9, root: 0));
+            AbilityRuntime.OnSignal(Signal(33, tag, 19, step: 9, root: 0));
+            Assert.Equal([(new EntityId(19), 0.6f, EntityId.None)], revived);
+        }
+        finally
+        {
+            AbilityRuntime.ReviveOverride = null;
+        }
+    }
+
+    // review 12-20: one caster's area reaching two downed friends names that caster for each of them
+    [Fact]
+    public void An_areas_revive_of_two_downed_friends_names_its_caster_for_each()
+    {
+        var around = new AroundBlock { Radius = 5, Affects = AreaAffects.Friends, Effects = [new EffectBlock { Revives = Half }] };
+        var (vm, _) = Delivered(around, Four, friends: [1, 2, 3], downed: [2, 3]);
+        Assert.Equal([(2u, 101u), (3u, 101u)], vm.RevivedBy.OrderBy(r => r.Who));
+    }
+
+    // review 12-20: two one-shot spells in one step (their signals interleave: two job threads push them), and one caster
+    // reviving two players, each named; a caster signal of none (a program with no root) does not hide the root
+    [Fact]
+    public void Two_casters_reviving_in_one_step_are_each_named_for_their_own_revives()
+    {
+        var revived = new List<(EntityId Who, float Share, EntityId By)>();
+        AbilityRuntime.ReviveOverride = (who, share, by) => revived.Add((who, share, by));
+        try
+        {
+            var tag = AbilityRuntime.ReviveTag(0.5);
+            AbilityRuntime.OnSignal(Signal(41, SignalTags.Revive, 15, step: 20, root: 0));
+            AbilityRuntime.OnSignal(Signal(42, SignalTags.Revive, 25, step: 20, root: 0));
+            AbilityRuntime.OnSignal(Signal(41, tag, 16, step: 20, root: 0));
+            AbilityRuntime.OnSignal(Signal(42, tag, 26, step: 20, root: 0));
+            AbilityRuntime.OnSignal(Signal(41, SignalTags.Revive, 15, step: 20, root: 0));
+            AbilityRuntime.OnSignal(Signal(41, tag, 17, step: 20, root: 0));
+            Assert.Equal([(new EntityId(16), 0.5f, new EntityId(15)), (new EntityId(26), 0.5f, new EntityId(25)), (new EntityId(17), 0.5f, new EntityId(15))], revived);
+
+            revived.Clear();
+            AbilityRuntime.OnSignal(Signal(43, SignalTags.Revive, 0, step: 20, root: 15));
+            AbilityRuntime.OnSignal(Signal(43, tag, 18, step: 20, root: 15));
+            Assert.Equal([(new EntityId(18), 0.5f, new EntityId(15))], revived);
+        }
+        finally
+        {
+            AbilityRuntime.ReviveOverride = null;
+        }
+    }
+
+    // review 12-20: whatever carries the revive, its program signals its caster right before its revives. An around and a cone
+    // destroy their entity in the step they signal; so do an item's use or a cast's spawned template (SelfProgram) and a target
+    // Kiln names (TargetProgram); a projectile's flight ends at its hit. A zone, a wielder's hits and a leftover place too.
+    [Fact]
+    public void Every_program_that_revives_signals_its_caster_just_before_its_revives()
+    {
+        static BlockContext Ctx()
+        {
+            var mod = new ModBlocks("revive-test", 1);
+            return new BlockContext(mod, "ability rez") { Low = new Lowered(mod) };
+        }
+        var listings = new (string Name, string Listing)[]
+        {
+            ("around", EffectEmitter.DeliveryProgram(Ctx(), "around", new AroundBlock { Radius = 5, Affects = AreaAffects.Friends, Effects = [new EffectBlock { Heal = 2, Revives = Half }] },
+                "delivery", null, "onCast", false).Listing),
+            ("cone", EffectEmitter.DeliveryProgram(Ctx(), "cone", new ConeBlock { Range = 5, Angle = 90, Affects = AreaAffects.Friends, Effects = [new EffectBlock { Revives = Half }] },
+                "delivery", null, "onCast", false).Listing),
+            ("zone", EffectEmitter.DeliveryProgram(Ctx(), "zone", new ZoneBlock { Radius = 4, Seconds = 2, TickEvery = 1, Affects = AreaAffects.Friends, Effects = [new EffectBlock { Revives = Half }] },
+                "delivery", null, "onCast", false).Listing),
+            ("self", EffectEmitter.SelfProgram(Ctx(), "self", [new EffectBlock { Revives = Half }], "onUse").Listing),
+            ("target", EffectEmitter.TargetProgram(Ctx(), "target", [new EffectBlock { Revives = Half }], "effects").Listing),
+            ("point", EffectEmitter.PointProgram(Ctx(), "point", [new EffectBlock { Area = new AreaBlock { Radius = 3, Affects = AreaAffects.Friends, Effects = [new EffectBlock { Revives = Half }] } }],
+                "onImpact", false).Listing),
+            ("projectile", EffectEmitter.ProjectileProgram(Ctx(), "bolt", [new EffectBlock { Revives = Half }], "onCast", [new EffectBlock { Revives = Half }], "onHit", false).Listing),
+            ("wielder", EffectEmitter.OnHitProgram(Ctx(), "wield", [new EffectBlock { Revives = Half }], "onHit").Listing),
+        };
+        foreach (var (name, listing) in listings)
+        {
+            var lines = listing.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var revives = Enumerable.Range(0, lines.Length).Where(i => IsRevive(lines[i])).ToList();
+            Assert.True(revives.Count > 0, $"{name}: no revive\n{listing}");
+            foreach (var i in revives)
+                Assert.True(i > 0 && (lines[i - 1] == "kiln.Signal(caster, reviver)" || IsRevive(lines[i - 1])), $"{name}: line {i}, a revive with no caster before it\n{listing}");
+        }
+        // a projectile's cast (on the caster) and its hit (on what it struck) both
+        var flight = listings.Single(l => l.Name == "projectile").Listing.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        Assert.Contains(flight, l => IsRevive(l) && l.StartsWith("kiln.Signal(caster, ", StringComparison.Ordinal));
+        Assert.Contains(flight, l => IsRevive(l) && !l.StartsWith("kiln.Signal(caster, ", StringComparison.Ordinal));
+
+        static bool IsRevive(string line) =>
+            line.StartsWith("kiln.Signal(", StringComparison.Ordinal) && line.Contains(", revive", StringComparison.Ordinal) && !line.EndsWith(", reviver)", StringComparison.Ordinal);
+    }
+
+    private static ImpactSignalEvent Signal(uint impact, uint tag, uint value, ulong step, uint root) =>
+        new(new ImpactRef(impact, 1, new EntityId(100), new EntityId(root)), tag, 1, 0, BitConverter.GetBytes(value), step);
+
     [Theory]
     [InlineData(0)]
     [InlineData(-0.5)]

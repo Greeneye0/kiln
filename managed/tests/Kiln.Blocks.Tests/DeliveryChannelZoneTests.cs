@@ -718,6 +718,10 @@ public sealed partial class DeliveryChannelZoneTests
         public uint[] Downed = [];
         /// <summary>The revives the program signalled: who, and the health share the tag carries.</summary>
         public readonly List<(uint Who, float Share)> Revives = [];
+        /// <summary>Each revive's reviver: the caster the program signalled before it in the same step (the revive space with no
+        /// share, <see cref="SignalTags.Revive"/>); 0 when it signalled none.</summary>
+        public readonly List<(uint Who, uint By)> RevivedBy = [];
+        private (int Step, uint Who) _reviver = (-1, 0);
         public readonly List<(int Step, uint Who)> Hits = [];
         public readonly List<(int Step, uint Who, int Amount)> Heals = [];
         public readonly List<Vector3> Moves = [];
@@ -932,8 +936,13 @@ public sealed partial class DeliveryChannelZoneTests
                 case 0x38b05baf: // kiln.Signal
                     Signals++;
                     if (Value(a[0]).Length == 56) SignalledPlaces.Add(Vec(a[0]));
+                    else if (Value(a[0]).Length == 4 && (uint)Get(a[1]) == SignalTags.Revive)
+                        _reviver = (_step, (uint)Get(a[0]));
                     else if (Value(a[0]).Length == 4 && AbilityRuntime.ReviveShareOf((uint)Get(a[1])) is { } share)
+                    {
                         Revives.Add(((uint)Get(a[0]), share));
+                        RevivedBy.Add(((uint)Get(a[0]), _reviver.Step == _step ? _reviver.Who : 0));
+                    }
                     else if (Value(a[0]).Length == 4 && EffectActions.SpecOf((uint)Get(a[1])) is { } action)
                         EntitySignals.Add(((uint)Get(a[0]), action));
                     break;
