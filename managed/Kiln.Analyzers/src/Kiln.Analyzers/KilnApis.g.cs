@@ -814,7 +814,7 @@ internal static partial class KilnApis
         "M:Kiln.Overrides.RestoreAll", // Overrides.RestoreAll(): via Overrides.Who(ModContext?, string)
         "M:Kiln.OwnedEntityRecords.Body(System.String)", // OwnedEntityRecords.Body(string): Services.RequireTickThread
         "M:Kiln.OwnedEntityRecords.Create(Kiln.CharacterKey,System.String,System.String,System.UInt32,System.String,System.Boolean)", // OwnedEntityRecords.Create(CharacterKey, string, string, uint, string, bool): via OwnedEntityRecords.Access(string)
-        "M:Kiln.OwnedEntityRecords.DefineBody(Kiln.OwnedEntityBodyDefinition)", // OwnedEntityRecords.DefineBody(OwnedEntityBodyDefinition): via WorldStore.CallerMod(string)
+        "M:Kiln.OwnedEntityRecords.DefineBody(Kiln.OwnedEntityBodyDefinition)", // OwnedEntityRecords.DefineBody(OwnedEntityBodyDefinition): via WorldStore.CallerMod(string, ModContext?)
         "M:Kiln.OwnedEntityRecords.Delete(Kiln.OwnedEntityRecord)", // OwnedEntityRecords.Delete(OwnedEntityRecord): via OwnedEntityRecords.Access(string)
         "M:Kiln.OwnedEntityRecords.Find(Kiln.CharacterKey,System.Guid)", // OwnedEntityRecords.Find(CharacterKey, Guid): via OwnedEntityRecords.Access(string)
         "M:Kiln.OwnedEntityRecords.For(Kiln.CharacterKey)", // OwnedEntityRecords.For(CharacterKey): via OwnedEntityRecords.Access(string)
@@ -863,7 +863,7 @@ internal static partial class KilnApis
         "M:Kiln.PlayerData.Remove(System.UInt64,System.String)", // PlayerData.Remove(ulong, string): via PlayerData.Bundle(ulong, string)
         "M:Kiln.PlayerData.Set``1(System.UInt64,System.String,``0)", // PlayerData.Set<T>(ulong, string, T): via PlayerData.Bundle(ulong, string)
         "M:Kiln.PlayerData.TryGet``1(System.UInt64,System.String,``0@)", // PlayerData.TryGet<T>(ulong, string, out T?): via PlayerData.Bundle(ulong, string)
-        "M:Kiln.PlayerData.get_Players", // PlayerData.Players.get: via WorldStore.CallerMod(string)
+        "M:Kiln.PlayerData.get_Players", // PlayerData.Players.get: via WorldStore.CallerMod(string, ModContext?)
         "M:Kiln.PlayerHostility.Clear", // PlayerHostility.Clear(): via PlayerHostility.Table(string, bool)
         "M:Kiln.PlayerHostility.ClearGroup(Kiln.EntityId)", // PlayerHostility.ClearGroup(EntityId): via PlayerHostility.SetGroup(EntityId, int)
         "M:Kiln.PlayerHostility.GroupOf(Kiln.EntityId)", // PlayerHostility.GroupOf(EntityId): Services.RequireTickThread
