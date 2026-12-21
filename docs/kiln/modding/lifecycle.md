@@ -211,7 +211,11 @@ the next load of the same mod sees after a `reload`. Kiln logs one line per mod 
 Stop such code in `OnUnload`: cancel your loops, dispose your timers and watchers, and end your threads
 ([KILN106](analyzers.md#kiln106) points at the ones it can see). Kiln cancels the mod's own Kiln tasks for you
 ([tasks.md](tasks.md)). Calls made in `OnUnload` itself still act, and what they register is removed right after it. A
-member that refused a call during the unload before ("the mod is unloading") still refuses it.
+member that refused a call during the unload before ("the mod is unloading") still refuses it, and so does every member
+that refused your code that Kiln still runs while the mod unloads, after `OnUnload`: it answers exactly as in
+0.2.0-dev.33.23 (for example `Registries.Change` throws that the mod retired, `Attachments.Watch` that it requires a live
+Kiln mod context). A handle that a late call returns (an affix pool of nothing defined, a refused `RegistryChange`)
+never throws later: each of its members answers "nothing" and Kiln logs it once.
 
 ## Per-world config (`WorldConfig<T>`)
 Settings that an admin tunes for each world: one file per world, in the world's folder next to `WorldData`

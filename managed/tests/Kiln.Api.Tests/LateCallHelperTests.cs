@@ -155,6 +155,44 @@ public sealed class LateCallHelperTests : KilnTest
         Assert.Null(ModAttribution.FlowedMod);
     }
 
+    // 1.0 (DECISIONS, 12-21 1:53 PM): the retired instance's own call keeps its 33.23 answer everywhere, so a member with a
+    // documented refusal of a retired mod reads its caller with TryCallerOrRetired. That instance passes, with no log line;
+    // every late shape still answers false (logged once); a live mod and Kiln's own call pass as with TryCaller.
+    [Fact]
+    public void TryCallerOrRetired_lets_the_retired_instance_through_and_refuses_every_late_shape()
+    {
+        static string Ask() => ModContext.TryCallerOrRetired("Test.Kept", out var c) ? $"pass {c?.Info.Id ?? "kiln"}" : $"late {c?.Info.Id ?? "none"}";
+        var live = NewMod("lamp");
+        Assert.Equal("pass lamp", As(live, Ask));
+        Assert.Equal("pass kiln", As(null, Ask));
+        var boot = NewMod("boot-lamp");
+        boot.EndBoot();  // a boot author's code after its OnBoot: alive, never retired, but gone
+        Assert.Equal("late boot-lamp", As(boot, Ask));
+        Assert.True(Backend.Logged("boot-lamp: Test.Kept was called after its OnBoot returned, so it did nothing"));
+        var old = NewMod("old-lamp");
+        var answers = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        // the dead instance on the tick and on a worker: passed to the member's own 33.23 refusal, unlogged
+        LateCalls.LateCall(old, () => answers.Enqueue(Ask()), State, LateCallShapes.OnTick | LateCallShapes.DeadOnWorker);
+        Assert.Equal(["pass old-lamp", "pass old-lamp"], answers);
+        Assert.False(Backend.Logged("old-lamp: Test.Kept"));
+        // its own thread, a timer, an await (no mod on the thread, its flow): late, logged once
+        LateCalls.LateCall(old, () => answers.Enqueue(Ask()), State, LateCallShapes.NullUnderFlow);
+        Assert.Equal(["pass old-lamp", "pass old-lamp", "late none"], answers);
+        Assert.True(Backend.Logged("old-lamp: Test.Kept was called after the mod unloaded, so it did nothing"));
+        // the same on the tick: no mod on the thread under the gone mod's flow
+        var flow = ModAttribution.Enter(old);
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = null;  // not As(null, ...): HostAccess.Current enters the mod's flow as well
+        try { Assert.Equal("late none", Ask()); }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+            ModAttribution.Restore(flow);
+        }
+        // TryCaller, for comparison, refuses the retired instance as well
+        Assert.False(As(old, () => ModContext.TryCaller("Test.Plain", out _)));
+    }
+
     // ---- a proof use on a real member ----
 
     [Fact]

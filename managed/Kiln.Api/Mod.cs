@@ -259,6 +259,23 @@ public sealed class ModContext
         return !LateCall(api, caller, kind);
     }
 
+    /// <summary><see cref="TryCaller"/> for a member that keeps its 33.23 answer for the retired instance's own call (1.0,
+    /// DECISIONS "the retired instance keeps its 33.23 throw everywhere", 12-21): Kiln running the mod's code as it unloads
+    /// (a <see cref="Retiring"/> handler; the instance, no longer <see cref="Alive"/>, is <see cref="CurrentMod"/>) passes,
+    /// with <paramref name="caller"/> that instance and no log line, so the member goes on to its pre-1.0 refusal of a retired
+    /// mod (a documented "the mod retired", "live mod code" or "is unloading" throw). The late shapes still answer false,
+    /// logged once, and the member does nothing: no mod on the thread under a gone mod's flow (its own thread, a timer, an
+    /// await) and a boot author's code after its OnBoot (alive, but <see cref="BootEnded"/>). Kiln.Ui's
+    /// <c>UiModCalls.TryCaller</c> is the same rule (it logs the retired instance's call as well). Any thread.</summary>
+    /// <param name="api">The member as the log says it.</param>
+    /// <param name="caller">The calling mod (set also when false).</param>
+    /// <param name="kind">How the log line reads (<see cref="LateCall"/>).</param>
+    internal static bool TryCallerOrRetired(string api, out ModContext? caller, LateCallKind kind = LateCallKind.DidNothing)
+    {
+        caller = CurrentMod;
+        return caller is { Alive: false } || !LateCall(api, caller, kind);
+    }
+
     /// <summary>The mod whose code calls an any-thread read: the one rule of <c>Markers.Get</c>,
     /// <c>Network.HandshakeProperty</c>, <c>Sound.ReplacementOf</c>, <c>OwnedEntityRecords.Body</c> and the named-code reads
     /// (<c>Blocks.FindBrain</c>, <c>EmfLua.FindExport</c>, ...). The mod whose callback runs on this thread
