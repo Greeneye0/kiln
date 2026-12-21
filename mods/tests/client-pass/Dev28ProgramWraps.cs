@@ -404,7 +404,10 @@ public sealed partial class ClientPassMod
             var hit = lines.FirstOrDefault(l => l.Contains(bad, StringComparison.Ordinal));
             c.Expect(hit is null, $"{what}: no \"{bad}\" line", hit?.Trim() ?? "none");
         }
-        var fault = lines.FirstOrDefault(l => l.Contains("subscriber \"world/slice-record\"", StringComparison.Ordinal) && l.Contains(" faulted ", StringComparison.Ordinal));
+        // kiln.world's subscription faulting (game_functions' line), or the runner's hook itself (kiln.hooks' line)
+        var fault = lines.FirstOrDefault(l => (l.Contains("subscriber \"world/slice-record\"", StringComparison.Ordinal) ||
+                                               l.Contains("hooks: typed link \"types.programRunner\" (", StringComparison.Ordinal)) &&
+                                              l.Contains(" faulted ", StringComparison.Ordinal));
         c.Expect(fault is null, $"{what}: the slice-record link never faulted", fault?.Trim() ?? "none");
         var waits = lines.Count(l => l.Contains("waiting for world jobs before STOPPING (WaitWorldJobs)", StringComparison.Ordinal));
         var dones = lines.Count(l => l.Contains("its jobs are drained by the engine (WaitWorldJobs, ", StringComparison.Ordinal));
