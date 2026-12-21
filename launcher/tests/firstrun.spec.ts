@@ -284,6 +284,8 @@ test("players with profiles: a drop is on in the loaded one; the setting can tur
 });
 
 test("the first run's Play states fit 1024×640", async ({ page }) => {
+  // the whole first run up to a started game: 29 s with 5 workers on PC, 53-60 s on win1 at 16
+  test.slow();
   await page.setViewportSize({ width: 1024, height: 640 });
   await holdLooking(page);
   await start(page, "fresh");
