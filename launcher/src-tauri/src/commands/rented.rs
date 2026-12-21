@@ -193,7 +193,9 @@ pub async fn rented_kiln_plan(app: AppHandle, server_id: String, version: String
     let (s, spec) = rented(&server_id)?;
     let secret = need_secret(&server_id, &spec)?;
     Ok(spawn_task(&app, "rented_kiln_plan", format!("Planning Kiln {version} on {}", s.name), move |p| {
-        to_value(kiln_manage::rented::kiln::plan(&dirs()?, &server_id, &spec, &secret, &version, p)?)
+        // the launcher's own runtime may have to be downloaded first
+        let chosen = crate::pair::ready(&dirs()?, &version, p)?;
+        to_value(kiln_manage::rented::kiln::plan(&server_id, &spec, &secret, &chosen.bundle.file, chosen.checked.as_ref(), &mut chosen.rest(p))?)
     }))
 }
 

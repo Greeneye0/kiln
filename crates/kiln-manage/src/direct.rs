@@ -777,6 +777,12 @@ pub fn known_in_game(game: &Path, side: &str, sha: &str) -> Option<bool> {
 /// the runtime zip `bundle` gives (the one the launcher would install; asked only then). None when neither is there or the exe cannot be read. The exe's
 /// sha256 is remembered while the file is unchanged (`filecache`).
 pub fn build_check(install: &GameInstall, bundle: impl FnOnce() -> Option<PathBuf>) -> Option<BuildCheck> {
+    build_check_by(install, |side, sha| bundle_known(&bundle()?, side, sha))
+}
+
+/// [`build_check`] where the runtime the launcher would install answers for itself: whether it knows the exe with this
+/// SHA-256 on this side (a direct launcher's paired runtime says so before it is downloaded).
+pub fn build_check_by(install: &GameInstall, knows: impl FnOnce(crate::manifest::RunSide, &str) -> Option<bool>) -> Option<BuildCheck> {
     let (side, run_side) = match install.kind {
         GameKind::Client => ("client", crate::manifest::RunSide::Client),
         GameKind::Server => ("server", crate::manifest::RunSide::Server),
@@ -798,12 +804,13 @@ pub fn build_check(install: &GameInstall, bundle: impl FnOnce() -> Option<PathBu
         }
         return Some(BuildCheck { sha256: sha, short, known, from: "game".into(), policy, pack });
     }
-    let known = bundle_known(&bundle()?, run_side, &sha)?;
+    let known = knows(run_side, &sha)?;
     Some(BuildCheck { sha256: sha, short, known, from: "bundle".into(), policy, pack: None })
 }
 
+/// Whether the bundle `zip` has a verified record of the exe with this SHA-256 (None: the zip cannot be read).
 #[cfg(feature = "zip")]
-fn bundle_known(zip: &Path, side: crate::manifest::RunSide, sha: &str) -> Option<bool> {
+pub fn bundle_known(zip: &Path, side: crate::manifest::RunSide, sha: &str) -> Option<bool> {
     use std::sync::{Arc, LazyLock};
     static MANIFESTS: LazyLock<crate::filecache::Memo<Arc<crate::bundle::RuntimeManifest>>> = LazyLock::new(|| crate::filecache::Memo::new(8));
     let m = MANIFESTS.get(zip, |p| crate::bundle::read(p).map(Arc::new)).ok()?;
@@ -811,7 +818,7 @@ fn bundle_known(zip: &Path, side: crate::manifest::RunSide, sha: &str) -> Option
 }
 
 #[cfg(not(feature = "zip"))]
-fn bundle_known(_zip: &Path, _side: crate::manifest::RunSide, _sha: &str) -> Option<bool> {
+pub fn bundle_known(_zip: &Path, _side: crate::manifest::RunSide, _sha: &str) -> Option<bool> {
     None
 }
 

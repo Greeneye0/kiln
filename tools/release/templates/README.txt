@@ -24,7 +24,8 @@ Most players want the Kiln Launcher. It installs Kiln into the game, manages mod
 @SMARTSCREEN@
 
 Then open the launcher, let it find Enshrouded in your Steam libraries, and press Install on Play. The launcher
-carries the matching Kiln runtime (@RUNTIME_VERSION@).
+downloads the matching Kiln runtime (@RUNTIME_VERSION@) the first time. On a PC without internet: add
+runtime/kiln-runtime-@VERSION@.zip on the launcher's Runtime page first.
 
 Add mods: download the mod archive in your browser, then drop it on the launcher window or import it through
 Library. This works without a Nexus account in the launcher or a Mod Manager Download handler.
@@ -33,6 +34,7 @@ Server owners and tinkerers:
   runtime/kiln-server-@VERSION@.zip    the server pack: unzip it into a dedicated server's folder (also over FTP on a
                                        rented server); KILN-SERVER-README.txt inside
   runtime/kiln-runtime-@VERSION@.zip   the Kiln runtime alone, for a dedicated server or a manual install
+  runtime/kiln-runtime-@VERSION@.tar.zst  the same runtime, smaller: what the launcher downloads by itself
   runtime/kilnctl, runtime/kilnctl.exe  the command line that installs it (runtime/INSTALL-RUNTIME.txt)
   runtime/*.service, runtime/*.timer   systemd user units for a kilnctl server on Linux
 

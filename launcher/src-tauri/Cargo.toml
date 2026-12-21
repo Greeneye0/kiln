@@ -15,12 +15,16 @@ name = "kiln-launcher"
 path = "src/main.rs"
 
 [features]
-default = ["self-update", "sfi"]
+default = ["self-update", "runtime-fetch", "sfi"]
 # The launcher's self-update (src/selfupdate: tauri-plugin-updater, the frostdev.io and GitHub Releases feeds). On in
 # the direct builds (frostdev.io, GitHub); off in the Nexus Mods build (--no-default-features, with
 # tauri.nexus.conf.json), because Nexus Mods does not allow programs that update themselves. The feature is the
 # distribution: on = "direct", off = "nexus" (src/distribution.rs, docs/kiln/launcher/releasing.md).
 self-update = ["dep:tauri-plugin-updater"]
+# Downloading the Kiln runtime the launcher is paired with (src/pair.rs, kiln_manage::runtime_fetch), so a direct build
+# does not carry it: the pin build.rs bakes says which one (KILN_LAUNCHER_RUNTIME_PIN, set by tools/release). On in the
+# direct builds only, with self-update; the Nexus Mods build has neither and ships its runtime.
+runtime-fetch = ["self-update", "kiln-manage/runtime-fetch"]
 # QA builds only: the KILN_DEV_EVAL_DIR hook (always on in debug builds). Never in shipped bundles.
 dev-eval = []
 # Update tests only: KILN_UPDATE_FEEDS may point the self-update at loopback feeds (always on in debug builds). Never in

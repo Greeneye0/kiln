@@ -17,17 +17,18 @@
 //                                          (0.2.0-dev.31.12) Play's banner offers the same Update game (updateGame).
 // Only in builds that update themselves: the Nexus Mods build (app_info.distribution "nexus") has no word, no notice
 // and no update feed (api/distribution.ts).
-import { useIsMutating, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent, type ReactNode, type RefObject } from "react";
 import * as api from "../api/commands";
 import type { UpdateStatus } from "../api/commands";
-import { useDistribution, useGame, useGameStatus, useRuntimeChanges } from "../api/hooks";
+import { qk, useDistribution, useGame, useGameStatus, useRuntimeChanges } from "../api/hooks";
 import { readyVersion, useUpdate, useUpdateFeed, useUpdateStore } from "../api/update";
 import { buildLabel } from "../api/channel";
 import { Button, IconButton, ProgressBar, toast, useTasks, waitTask } from "../ui";
 import { updateGame } from "./runtimeChange";
 import { RuntimeFailure } from "./RuntimeFailure";
+import { useRuntimeDownload } from "./runtimeDownload";
 import { useLaunchMemo } from "./play";
 import { useStartWarnings } from "./sfiWarnings";
 import { applyKey, applyWait, autoTried, loadDecided, restartHold, runtimeToApply, saveDecided, sessionStore, type ApplyWait, type RestartDecision } from "./updateApply";
@@ -519,7 +520,9 @@ function useApplyAfterUpdate(s: UpdateStatus | null): ApplyPlan {
   const gs = useGameStatus(game?.id);
   const change = useRuntimeChanges((x) => (game ? x.last[game.id] : undefined));
   const next = to ? runtimeToApply(gs.data, s?.shippedRuntime) : null;
-  const wait = to && game ? applyWait(gs.data) : null;
+  const bundles = useQuery({ queryKey: qk.runtimeList, queryFn: api.runtimeList, enabled: !!next });
+  const pending = !next || bundles.isError ? false : bundles.data ? bundles.data.some((b) => b.version === next && !!b.pending) : null;
+  const wait = to && game ? applyWait(gs.data, pending) : null;
   const applying = change?.state === "running";
   // (0.2.0-dev.31.12) an install of this very Kiln already failed in this session (Play's Update game clicked before the
   // update status answered, which can take up to 10 s, or Runtime): that was the try, none follows by itself
@@ -674,6 +677,7 @@ function JustUpdated({ s, apply, onClose }: { s: UpdateStatus; apply: ApplyPlan;
   // test build it is older than the game's, which came with the test build (InstallState.switchBack)
   const back = rt?.installed ? rt.switchBack ?? null : null;
   const next = rt?.installed ? rt.upgradeAvailable ?? back?.to ?? null : null;
+  const downloading = useRuntimeDownload();
   const failed = !apply.applying && !!next && change?.state === "failed" && change.version === next;
   const holdTitle = running ? t("shell.updateNotice.closeGame") : steamUpdating ? t("play.banner.behindSteam") : undefined;
   const ack = () => {
@@ -699,6 +703,7 @@ function JustUpdated({ s, apply, onClose }: { s: UpdateStatus; apply: ApplyPlan;
       {apply.applying && next && <span className="k-hint" role="status" data-testid="update-game-applying">{t("shell.updateNotice.applying", { version: next })}</span>}
       {!apply.applying && apply.next && apply.wait === "running" && <span className="k-hint" data-testid="update-game-waiting">{t("shell.updateNotice.afterGame", { version: apply.next })}</span>}
       {!apply.applying && apply.next && apply.wait === "steam" && <span className="k-hint" data-testid="update-game-waiting">{t("shell.updateNotice.afterSteam", { version: apply.next })}</span>}
+      {!apply.applying && apply.next && apply.wait === "download" && downloading && <span className="k-hint" role="status" data-testid="update-game-waiting">{t("shell.updateNotice.afterDownload", { version: apply.next })}</span>}
       {back && !rt?.upgradeAvailable && <span className="k-hint" data-testid="switch-back-runtime">{t("shell.updateNotice.switchBack", { from: back.from, to: back.to })}</span>}
       {failed && (
         <div className="k-hint k-error-text" role="alert" data-testid="update-game-failed">

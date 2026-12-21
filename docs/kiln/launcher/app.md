@@ -77,7 +77,7 @@ are translated into the launcher's eleven built-in languages. Dedicated servers 
 | `/profiles` | Profiles (`pages/ProfilesPage.tsx`; optional header tab hidden by default in Settings > General > Tabs): the saved profiles list and actions ("Copy this profile…", "New empty profile…", single-dialog guided creation with 3 worlds & characters choices, automatic backup before touching saves, load-now switch and persistent summary banner, Load, Rename, Folders and notes, Worlds & characters, Delete, "No profile") and Crucible packs card, matching Settings > Mods & profiles | `profile_*`, `saves_profile_*` |
 | `/profiles/:id/<tab>`, `/library` | old places, redirected (`pages/mods/OldRoutes.tsx`): a tab of the loaded profile → its new place (Mods, EMF → Play; Native → `/mods/native`; Engines → `/mods/engines`; Configs → `/mods/configs`); Saves → `/saves`; another profile's → Settings, Profiles (where it can be loaded); `/library` → Play | |
 | `/catalog` | Enshrouded's mods on Nexus Mods ([catalog.md](catalog.md)): Kiln mods (default), All Enshrouded, Installed; search, sort; cards with endorsements, downloads, what the mod is and its state (Installed, Update <version>); an updates banner; `?mod=<id>` opens a mod's details (pictures, description, requirements, files, Add / Update / Download on Nexus Mods, Open on Nexus Mods). Mod Manager Download links are taken anywhere in the app (`shell/catalogInstall.tsx`, `NxmListener`) | `nexus_*` |
-| `/runtime` | install/update/rollback per bundle (bundles of one version and day are ordered by when they were built, never by the git id), uninstall (typed), proxy chain (receipt + live `boot.json` chain), switch from ShroudForge (typed), add bundle | `runtime_*` |
+| `/runtime` | install/update/rollback per bundle (bundles of one version and day are ordered by when they were built, never by the git id), uninstall (typed), proxy chain (receipt + live `boot.json` chain), switch from ShroudForge (typed), add bundle; while the launcher's own runtime is not downloaded: its size (and what is left of a download that stopped), and the file to add by hand on a PC without internet | `runtime_*` |
 | `/logs` | the support report above the tabs ("Save report..." through "What's in this report", where other mods' logs can be left out; "Copy summary": [support-report.md](support-report.md)); kiln.log, game log, proxy.log, the launcher's own launcher.log (Launcher tab, 0.2.0-dev.32, kiln#164; its Open folder shows the file in `<data>/logs`), mod logs (follow, filter), crash reports, tick stats (sparklines); Engines: one line per engine plugin that wrote `kiln/state/<engine>.json` or has mods in the active profile (EML `phase`, ShroudForge `mode`, `reason`, each mod's state and reason; ShroudForge's own per-mod runtime report while it is current, never shown as proof of a gameplay effect; the XHL-Core check when the profile has XHL companions or the host was recognized), plus read-only shared archive backup guidance | `logs_*`, `report_save`, `report_preview`, `report_summary`, `engine_status`, `eml_backup` |
 | `/saves` | save files, backups, manual backup, restore (refused while running; Steam Cloud hint), delete | `saves_*` |
 | `/conflicts` | Registry conflicts ([registry-conflicts.md](registry-conflicts.md)) | `registry_*` |
@@ -579,10 +579,11 @@ window, Play. The mod is in the list on Play, switched on.
   once per start by itself, also when the initial game list fails. Play says "Looking for Enshrouded in your Steam libraries." (the mouth: "Looking"), then
   either the game, or "Kiln did not find Enshrouded…" with Add a folder and Look again.
 - **Install Kiln on Play**: the game is there but Kiln is not: the mouth is lit and says Install; it (and the Install
-  Kiln link) opens one confirm (`InstallKilnModal`: the version, Install), which runs the Runtime page's install task
+  Kiln link) opens one confirm (`InstallKilnModal`: the version, what there is to download, Install), which runs the Runtime page's install task
   (`shell/runtimeChange.ts`: the newest client bundle, default parts) with its step track in place of the links. When it is
   done, `profile_ensure_default` makes "My mods" and activates it when there is no profile at all, and Play is ready
   ("No mods yet.", the list says how to add one). ShroudForge's switch stays on Runtime (typed).
+  The first install downloads Kiln's runtime ("The first install downloads Kiln", below).
 - **Drop a mod anywhere** (`shell/drop.tsx`): files dragged over the window (Tauri's drag-drop events; HTML5 drag
   events in the browser mock) show the niche over a dimmed window, "Drop to add", "Added and switched on". The drop runs
   `library_add` (import, switch on in the loaded profile, write profile.json; contracts.md section 7 "Add a mod"). The toast
@@ -626,6 +627,29 @@ window, Play. The mod is in the list on Play, switched on.
 Optional slots for server pages (picked up by `import.meta.glob`, no route edit needed):
 `src/pages/servers/ServersPage.tsx` (the `/servers` index), `ServerLayout.tsx` (wraps `/servers/:id/*`),
 `ModpackOffer.tsx` (props `{gameId, lastServer, open, onClose}`; Play opens it from the refusal banner).
+
+### The first install downloads Kiln
+The launcher from frostdev.io or GitHub is only the launcher. The part that goes into the game, Kiln's runtime, is
+downloaded when you first press Install. The launcher from Nexus Mods carries its runtime and never downloads one.
+
+- **What happens:** Install says how much there is to download, then shows the progress. Kiln checks the file, then installs it.
+  Nothing in the game folder changes before that. The download comes from frostdev.io, or from Kiln's GitHub page when
+  frostdev.io does not answer.
+- **You need the internet for it once.** After that the runtime is on your PC, and installing it again, also into another
+  game folder or a server, downloads nothing. A new launcher version brings a new runtime: it is downloaded after the update,
+  also while you play, and goes into the game when the game is closed.
+- **Cancel, or a lost connection:** nothing was installed, and what arrived is kept. Press Install again and it goes on from
+  there. If you start the game during the download, Kiln is not installed under it: close the game and press Install again.
+- **A PC without internet:** the launcher's Runtime page names the file it needs (`kiln-runtime-<version>.zip`) and links to it. Get it on
+  another PC, then add it on the Runtime page or drop it on the window. Play's Install then works without a download.
+  Take the runtime of the launcher's own version. If Kiln says it is not the file that belongs to this launcher, the copy is
+  damaged: get it again.
+- **What gets cleaned up:** after a new runtime is downloaded, Kiln removes older ones it downloaded itself. It keeps the newest
+  two and every one a game or server on this PC, or a rented server you linked, still uses. **A runtime zip you added yourself
+  is never deleted.** Runtimes that an older launcher brought stay too. On Windows, the launcher also removes the copy of the
+  runtime that an older launcher kept in its own program folder.
+
+How it works inside: [bundle.md](bundle.md#the-runtime-a-direct-launcher-downloads).
 
 ### Updating a pack without the game (0.2.0-dev.32.25)
 Owner 12-06: "crucible pack updates need to be quicker and allow the user to "update" the pack without launching the
@@ -744,7 +768,9 @@ dropped there in the webview (headless checks on Xvfb drive the real app with it
   `~/.cache/tauri`: linuxdeploy and its AppImage/GTK plugins (AppImage), the NSIS bundle (Windows). Later builds reuse the cache. `cargo-xwin` downloads the MSVC CRT/SDK into `~/.cache/cargo-xwin` once.
 
 ## Packaging
-- Both build scripts ship a Kiln runtime in the app ([bundle.md](bundle.md), "The bundle a launcher ships"): about 75 MB more.
+- Both build scripts ship a Kiln runtime in the app unless they are told `--runtime none` ([bundle.md](bundle.md), "The bundle a
+  launcher ships"). A release's direct launchers are built with `--runtime none` and the pin of the runtime they download; the Nexus
+  Mods launchers ship theirs.
 - Linux: `tools/launcher/build-linux.sh` → AppImage + deb in `$KILN_OUT/bundles/linux/` (`bun x tauri build`;
   `beforeBuildCommand` is `bun run build:web`, so a type error does not block packaging; run tsc
   separately).
@@ -759,7 +785,7 @@ dropped there in the webview (headless checks on Xvfb drive the real app with it
 - Wine test environments for servers: never `mscoree=` in `WINEDLLOVERRIDES` (the .NET host then fails with
   `0x8007007E`, linux-server.md); `mscoree=` is fine for `--selftest`, which starts no .NET.
 - Both scripts take `--version V` (a release version, [releasing.md](releasing.md)), `--config JSON|FILE` (more Tauri
-  config, merged in order), `--nexus` (the Nexus Mods build: no self-update; `bundles/{linux,windows}-nexus/`) and, on
+  config, merged in order), `--nexus` (the Nexus Mods build: no self-update and no runtime download; `bundles/{linux,windows}-nexus/`) and, on
   Linux, `--features` (QA builds: `dev-eval`, `update-test-feeds`) and an rpm in `--bundles`. A release is
   `tools/release/release.sh` (the whole release folder with both builds, signed and checked).
 
@@ -808,7 +834,13 @@ Cloudflare) from your network address.
   `/kiln/updates/` and its agent is not the updater's, so the Nexus Mods build still holds nothing the release check
   `release.py updater --absent` looks for (a test in `game_start.rs` reads that check's list).
 
-frostdev.io answers both without an access log: nginx keeps none for `/kiln/updates/`, and none for
+One more request is a download, not a count: **Kiln's runtime** (direct builds only; the Nexus Mods build carries its runtime).
+When you install Kiln, or once after a launcher update when a game has Kiln, the launcher gets the runtime it belongs to from
+`https://frostdev.io/kiln/downloads/<version>/runtime/`, or from Kiln's releases on GitHub when that does not work. It is a
+`GET` for a file with a fixed name, with the user agent `kiln/<version>`, and where to go on when part of it is here already (`Range`).
+It says nothing about you, your game or your mods. When the runtime is on the PC already, nothing is asked.
+
+frostdev.io answers the first two without an access log: nginx keeps none for `/kiln/updates/`, and none for
 `/kiln/game-start/` once that location (a 204, frostdev.io's `ops/public-site.nginx.conf`) is deployed, which has to
 happen before a launcher that sends the count ships (until then the path falls to `location ^~ /kiln/`, which logs).
 Cloudflare, which delivers frostdev.io, sees the requests like any other under its own privacy policy; frostdev.io
@@ -1627,7 +1659,8 @@ launcher that holds no token). Its tools call the functions the pages call and a
 data dirs + settings round trip; Steam discovery on a fake tree (schema/fixtures/vdf) + `game::add`; PE proxy
 classification; a bundle built twice (deterministic) and verified; installed over an EMF proxy (chained, receipt) and
 uninstalled byte-identically; the resolver parity fixtures (schema/fixtures/resolver, embedded at build time); kiln.json
-JSONC edits (comments kept, range refused); zstd round trip; play-once render/decide/expiry; Z: path translation
+JSONC edits (comments kept, range refused); zstd round trip; where the runtime comes from (a direct release's pin can be read
+and is this launcher's; nothing is downloaded); play-once render/decide/expiry; Z: path translation
 (not on Windows); on Windows profile activation with native paths in folders with spaces and non-ASCII names
 (profile.json, chain.ini [profile], UTF-8) and the process lookup by image path (+ the registry's Steam roots, listed).
 Exit 0 when every check passes; the JSON report lists each check with its detail. Release builds are GUI programs on

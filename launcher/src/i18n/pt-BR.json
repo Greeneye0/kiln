@@ -4062,6 +4062,24 @@
     "addBundle": "Adicionar um pacote do runtime",
     "readingBundle": "Lendo o pacote…",
     "bundleFilter": "Runtime do Kiln",
+    "download": {
+      "pill": "Não baixado ({size})",
+      "size": "{size} para baixar",
+      "left": "Faltam {left} de {size} para baixar",
+      "again": "O arquivo neste PC não é o certo e será baixado de novo.",
+      "byHand": "Este PC não tem internet? Baixe {file} ({size}) em outro e adicione aqui.",
+      "error": {
+        "offline": "Não foi possível baixar o Kiln {kiln}: os servidores de download não respondem. Nada foi instalado. Confira a conexão deste PC com a internet e tente de novo. Se um antivírus ou firewall estiver bloqueando, a página Runtime tem o arquivo para baixar à mão.",
+        "stopped": "O download do Kiln {kiln} parou porque a conexão caiu. Tente de novo: ele continua de onde parou.",
+        "unavailable": "O Kiln {kiln} não pode ser baixado agora. Nada foi instalado. Tente mais tarde, ou baixe {file} você mesmo e adicione na página Runtime.",
+        "full": "Não há espaço para baixar o Kiln {kiln}: o disco com a pasta de dados do Kiln tem {free} livres e são necessários {need}. Libere espaço e tente de novo.",
+        "unwritable": "O Kiln não conseguiu salvar o download em {folder}. Confira se o disco tem espaço e se nenhum antivírus bloqueia essa pasta, e tente de novo. Nada foi instalado.",
+        "gone": "Um arquivo baixado sumiu de {folder}. Um antivírus pode ter removido: adicione uma exceção para essa pasta e tente de novo. Nada foi instalado.",
+        "inTheWay": "{path} está atrapalhando o download. Mova para outro lugar e tente de novo.",
+        "wrongFile": "{name} não é o Kiln {kiln} deste launcher. O arquivo pode estar danificado ou incompleto. Baixe {file} de novo em {url}.",
+        "changed": "O arquivo do Kiln {kiln} mudou durante a instalação. Nada foi instalado. Tente de novo."
+      }
+    },
     "uninstallAsk": "Desinstalar o Kiln?",
     "uninstallFiles": "Os arquivos do Kiln não alterados saem da pasta do jogo e os arquivos que ele substituiu voltam, como o dinput8.dll original, a não ser que um arquivo de outro loader tenha pegado o nome dele desde então: esse fica, e o resultado diz onde está o original. As cópias de mods não alteradas que ele colocou fora de kiln/ saem também; as alteradas ficam e são listadas. kiln/ (configurações, dados, logs) fica.",
     "uninstallEml": "Os arquivos do jogo que o EML modificou continuam modificados. Para desfazer isso, desative os mods EML e inicie o jogo uma vez pelo Kiln antes; isso restaura só os arquivos que o plugin EML do Kiln gravou e que não mudaram desde então. Os arquivos que outro loader modificou ficam como estão.",
@@ -5209,6 +5227,7 @@
       "switchBackDetail": "Este jogo tinha o Kiln {from} do beta; o da versão estável vem com este launcher.",
       "profileNotReady": "O jogo não foi iniciado. Confira seu perfil nas configurações e tente novamente. {reason}",
       "switchBackFailed": "Não foi possível instalar o Kiln {to}: o jogo inicia com o Kiln {from} do beta",
+      "halfInstalled": "O jogo não foi iniciado: o Kiln está instalado só em parte. Repare o Kiln e inicie o jogo de novo",
       "directly": "Iniciado diretamente."
     },
     "startProgress": {
@@ -5685,6 +5704,7 @@
         "other": "{files} sumiram da pasta do launcher. Um antivírus pode tê-los posto em quarentena. Restaure-os da quarentena e adicione uma exceção, ou instale o launcher de novo."
       }
     },
+    "runtimeHalf": "O Kiln está instalado só em parte neste jogo. Instale ou repare de novo antes de jogar.",
     "runtimeBlocked": {
       "file": "O Windows não deixou o Kiln gravar {file}.",
       "why": "Um antivírus ou outro programa pode estar bloqueando.",
@@ -5768,7 +5788,8 @@
       "updatedTo": "Atualizado para {build}",
       "switchBack": "Este jogo tem o Kiln {from} da versão de teste; isto instala o Kiln {to}.",
       "closeGame": "Feche o jogo primeiro",
-      "updateGame": "Atualizar jogo"
+      "updateGame": "Atualizar jogo",
+      "afterDownload": "O Kiln {version} está sendo baixado. Depois, ele é instalado no jogo."
     },
     "useMods": {
       "notLoadedNow": "{name} não é mais o perfil carregado",

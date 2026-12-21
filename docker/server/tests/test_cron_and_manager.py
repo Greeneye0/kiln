@@ -280,6 +280,37 @@ class CronAndManagerTests(unittest.TestCase):
             self.assertTrue(seen["server_json_exists"])
             self.assertIn("query_port = 16000", seen["toml_text"])
 
+    def test_update_on_start_off_still_installs_a_half_installed_kiln_again(self) -> None:
+        """UPDATE_ON_START=false: no update at the container's start. A Kiln an install left half installed
+        (kiln/.install.changing) is installed again at its own version (the updater's repair_only): `kilnctl run` refuses
+        that folder, so without it the container halted at every start."""
+        for marked in (False, True):
+            with self.subTest(marked=marked), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                env = make_env_for_root(
+                    root,
+                    UPDATE_ON_START="false",
+                    BACKUP_ON_STOP="false",
+                    BACKUP_CRON="off",
+                    REQUIRE_NTSYNC="false",
+                )
+                (root / "server" / "enshrouded_server.exe").write_bytes(b"MZ-stub")
+                if marked:
+                    (root / "server" / "kiln").mkdir(parents=True, exist_ok=True)
+                    (root / "server" / "kiln" / ".install.changing").write_text(json.dumps({"receipt": None}))
+                calls: list[dict[str, Any]] = []
+                mgr = manager.ServerManager(
+                    environ=env,
+                    popen_fn=lambda *_a, **_kw: _FakePopenProc(exit_after_rc=2),
+                    run_fn=lambda cmd, **_: subprocess.CompletedProcess(cmd, 0, "", ""),
+                    ensure_prefix_fn=lambda *_: None,
+                    preflight_fn=lambda *_: None,
+                    update_fn=lambda **kw: calls.append(kw),
+                    enable_socket=False,
+                )
+                self.assertEqual(mgr.run_forever(), 2)
+                self.assertEqual([c.get("repair_only") for c in calls], [True] if marked else [])
+
     def test_reap_zombies_preserves_protected_child_exit_status(self) -> None:
         # Ensure waiting for other children with waitpid(-1) never steals self.proc's refusal exit code
         with tempfile.TemporaryDirectory() as td:

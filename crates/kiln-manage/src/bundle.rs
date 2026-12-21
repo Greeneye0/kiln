@@ -13,6 +13,8 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 pub const MANIFEST: &str = "kiln-runtime.json";
+/// The largest `kiln-runtime.json` taken where its size is not known beforehand (a real one is about 300 KB).
+pub const MAX_MANIFEST: u64 = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -642,6 +644,14 @@ mod imp {
         move |e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display()))
     }
 
+    /// [`zip_err`] while a zip is written: the system's error keeps its kind.
+    fn unwritten(zip: &Path) -> impl Fn(zip::result::ZipError) -> Error + '_ {
+        move |e| match e {
+            zip::result::ZipError::Io(e) => crate::util::io_at(zip, "writing")(e),
+            e => zip_err(zip)(e),
+        }
+    }
+
     /// A bundle zip as a [`Source`]: its own modes are never read.
     pub struct ZipSource {
         a: zip::ZipArchive<std::fs::File>,
@@ -696,34 +706,66 @@ mod imp {
             .unwrap_or_else(|_| zip::DateTime::default_for_write())
     }
 
+    /// The one writer of bundle zips: deflate at level 6, every entry's time the commit's, the modes of a Unix zip. The
+    /// same entries in the same order give the same bytes, so a bundle made again from its files is the published one
+    /// (`crate::runtime_pack`).
+    ///
+    /// A disk that is full or cannot be written is an I/O error here at every step, never "this is no zip": its caller
+    /// decides by that whether another download would help.
+    pub struct ZipOut {
+        w: zip::ZipWriter<std::io::BufWriter<std::fs::File>>,
+        opts: zip::write::SimpleFileOptions,
+        path: PathBuf,
+    }
+
+    impl ZipOut {
+        pub fn create(path: &Path, epoch: i64) -> Result<ZipOut> {
+            let f = std::fs::File::create(path).map_err(crate::util::io_at(path, "writing"))?;
+            let opts = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated)
+                .compression_level(Some(6))
+                .last_modified_time(zip_time(epoch))
+                .unix_permissions(0o644)
+                .system(zip::System::Unix)
+                .large_file(false);
+            Ok(ZipOut { w: zip::ZipWriter::new(std::io::BufWriter::new(f)), opts, path: path.to_path_buf() })
+        }
+
+        /// The next entry, whole. `executable`: packed 0755 (kiln-eml-inspect, super::executable).
+        pub fn add(&mut self, name: &str, data: &[u8], executable: bool) -> Result<()> {
+            let o = if data.len() as u64 >= 0xFFFF_0000 { self.opts.large_file(true) } else { self.opts };
+            let o = if executable { o.unix_permissions(0o755) } else { o };
+            self.w.start_file(name, o).map_err(unwritten(&self.path))?;
+            self.w.write_all(data).map_err(crate::util::io_at(&self.path, "writing"))
+        }
+
+        /// The end of the zip, flushed to the disk.
+        pub fn finish(self) -> Result<()> {
+            let at = |e| crate::util::io_at(&self.path, "writing")(e);
+            let mut inner = self.w.finish().map_err(unwritten(&self.path))?;
+            inner.flush().map_err(at)?;
+            inner.into_inner().map_err(|e| at(e.into_error()))?.sync_all().map_err(at)
+        }
+    }
+
     pub fn write_zip(out: &Path, entries: &[(String, Vec<u8>)], epoch: i64,
                      // (kiln-eml-inspect: the entries packed 0755, super::executable)
                      executable: &std::collections::BTreeSet<&str>,
     ) -> Result<()> {
         let tmp = crate::util::with_suffix(out, ".tmp");
-        let f = std::fs::File::create(&tmp).map_err(crate::util::io_at(&tmp, "writing"))?;
-        let mut w = zip::ZipWriter::new(std::io::BufWriter::new(f));
-        let opts = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated)
-            .compression_level(Some(6))
-            .last_modified_time(zip_time(epoch))
-            .unix_permissions(0o644)
-            .system(zip::System::Unix)
-            .large_file(false);
+        let mut w = ZipOut::create(&tmp, epoch)?;
         let mut sorted: Vec<&(String, Vec<u8>)> = entries.iter().collect();
         sorted.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
         for (name, data) in sorted {
-            let o = if data.len() as u64 >= 0xFFFF_0000 { opts.large_file(true) } else { opts };
-            let o = if executable.contains(name.as_str()) { o.unix_permissions(0o755) } else { o };
-            w.start_file(name.as_str(), o).map_err(zip_err(out))?;
-            w.write_all(data)?;
+            w.add(name, data, executable.contains(name.as_str()))?;
         }
-        let mut inner = w.finish().map_err(zip_err(out))?;
-        inner.flush()?;
-        inner.into_inner().map_err(|e| Error::from(e.into_error()))?.sync_all()?;
+        w.finish()?;
         crate::util::rename_replace(&tmp, out)
     }
 }
+
+#[cfg(feature = "runtime-pack")]
+pub(crate) use imp::ZipOut;
 
 /// Staging folder layout for [`create`]: `<stage>/kiln-runtime.json` = the manifest without `files` (plus
 /// `"config": ["kiln/kiln.json", ...]`, the user-editable files) and one folder per component holding its files at
@@ -825,6 +867,23 @@ pub fn read(bundle: &Path) -> Result<RuntimeManifest> {
     MANIFESTS.get(bundle, |z| read_manifest(&mut *open_source(z)?).map(std::sync::Arc::new)).map(|m| (*m).clone())
 }
 
+/// The bytes of `kiln-runtime.json` as they are in the bundle, at most [`MAX_MANIFEST`].
+pub fn manifest_bytes(bundle: &Path) -> Result<Vec<u8>> {
+    let mut text = Vec::new();
+    open_source(bundle)?.open(MANIFEST)?.take(MAX_MANIFEST + 1).read_to_end(&mut text).map_err(crate::util::io_at(bundle, "reading"))?;
+    if text.len() as u64 > MAX_MANIFEST {
+        return Err(Error::new(ErrorCode::Schema, format!("{}: {MANIFEST} is larger than {}", bundle.display(), crate::util::human_size(MAX_MANIFEST))));
+    }
+    Ok(text)
+}
+
+/// The manifest in `text`, its own rules checked ([`validate`]).
+pub fn parse_manifest(text: &[u8]) -> Result<RuntimeManifest> {
+    let m: RuntimeManifest = serde_json::from_slice(text).map_err(|e| Error::new(ErrorCode::Parse, format!("{MANIFEST}: {e}")))?;
+    validate(&m)?;
+    Ok(m)
+}
+
 /// One file of a bundle (zip or folder) by its manifest path, at most `max` bytes, checked against the manifest's size
 /// and sha256 as an install checks it. For small files the launcher reads without installing (a part's kiln.mod.json).
 pub fn read_file(bundle: &Path, path: &str, max: u64) -> Result<Vec<u8>> {
@@ -845,6 +904,26 @@ pub fn read_file(bundle: &Path, path: &str, max: u64) -> Result<Vec<u8>> {
 pub fn verify(bundle: &Path, progress: &mut dyn Progress) -> Result<RuntimeManifest> {
     verify_source(&mut *open_source(bundle)?, progress)
 }
+
+/// [`verify`] for an install of a runtime its caller checked just before (`checked`: the manifest it found; `None`: the
+/// caller checked nothing). The file is read again by its path, and everything after this goes by the manifest returned
+/// here, so a file put in the checked one's place meanwhile must not become the runtime that is installed.
+pub fn verify_checked(bundle: &Path, checked: Option<&RuntimeManifest>, progress: &mut dyn Progress) -> Result<RuntimeManifest> {
+    let Some(checked) = checked else { return verify(bundle, progress) };
+    let changed = |why: String| Error::new(ErrorCode::HashMismatch, format!(
+        "The file with Kiln {} changed on this PC while it was being installed. Nothing was installed. Try again.", checked.kiln))
+        .with_detail(serde_json::json!({ "system": why, SAID: { "why": "changed", "kiln": checked.kiln } }));
+    match verify(bundle, progress) {
+        Ok(m) if m == *checked => Ok(m),
+        Ok(m) => Err(changed(format!("{} now holds another runtime ({})", bundle.display(), m.version))),
+        Err(e) if matches!(e.code, ErrorCode::HashMismatch | ErrorCode::Parse | ErrorCode::Schema | ErrorCode::NotFound) => Err(changed(e.message)),
+        Err(e) => Err(e),
+    }
+}
+
+/// `detail.runtimeFile` of an error about the runtime's file: `why` is which one, and the rest the names and numbers in
+/// it. The launcher says it in the player's language by that (launcher/src/ui/format.ts has the list).
+pub const SAID: &str = "runtimeFile";
 
 /// Unpacks `files` (entries of the bundle's manifest) below `dest`, checking each one's size and sha256 while it is
 /// written (zip-slip guarded), from the zip or the unpacked folder. The installer stages with it.
@@ -902,11 +981,16 @@ fn describe(zip: &Path, m: &RuntimeManifest) -> Result<RuntimeBundle> {
         let t = std::fs::metadata(zip).and_then(|md| md.modified()).ok()?;
         Some(crate::util::rfc3339(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64))
     });
-    Ok(RuntimeBundle {
+    Ok(describe_as(zip, m, cached_sha(zip)?, created))
+}
+
+/// What the launcher lists of the bundle at `file` with this manifest, SHA-256 and build time.
+pub(crate) fn describe_as(file: &Path, m: &RuntimeManifest, sha256: String, created: Option<String>) -> RuntimeBundle {
+    RuntimeBundle {
         version: m.version.clone(),
         kiln: m.kiln.clone(),
-        file: zip.to_path_buf(),
-        sha256: cached_sha(zip)?,
+        file: file.to_path_buf(),
+        sha256,
         created,
         sides: sides(m),
         components: m.components.keys().cloned().collect(),
@@ -922,7 +1006,7 @@ fn describe(zip: &Path, m: &RuntimeManifest) -> Result<RuntimeBundle> {
                 description: c.description.clone(),
             })
             .collect(),
-    })
+    }
 }
 
 /// Which bundle is newer: the version (semver, then the build date), then when it was built (`created`). Two builds
@@ -995,10 +1079,19 @@ pub fn import_shipped(dirs: &crate::paths::DataDirs, zip: &Path) -> Result<Optio
     import(dirs, zip).map(Some)
 }
 
-/// The bundle of `version` in `<data>/runtime/`.
+/// The bundle of `version` in a [`list`]: the file with its name ([`file_name`], in capitals or not: Windows has one file
+/// for both), which is the one an import and a download write and check, before any other zip there that says it is that
+/// version.
+pub fn named<'a>(list: &'a [RuntimeBundle], version: &str) -> Option<&'a RuntimeBundle> {
+    let name = file_name(version);
+    let same = || list.iter().filter(|b| b.version == version);
+    let called = |b: &&RuntimeBundle, f: fn(&str, &str) -> bool| b.file.file_name().and_then(|n| n.to_str()).is_some_and(|n| f(n, &name));
+    same().find(|b| called(b, |a, b| a == b)).or_else(|| same().find(|b| called(b, str::eq_ignore_ascii_case))).or_else(|| same().next())
+}
+
+/// The bundle of `version` in `<data>/runtime/` ([`named`]).
 pub fn find(dirs: &crate::paths::DataDirs, version: &str) -> Result<RuntimeBundle> {
-    list(dirs)?
-        .into_iter()
-        .find(|b| b.version == version)
+    named(&list(dirs)?, version)
+        .cloned()
         .ok_or_else(|| Error::not_found(format!("no runtime bundle {version} in {}", dirs.runtime().display())))
 }

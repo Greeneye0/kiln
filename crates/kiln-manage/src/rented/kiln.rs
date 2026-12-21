@@ -28,6 +28,7 @@ use crate::task::Progress;
 use crate::{Error, ErrorCode, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 /// Folders a server-pack install replaces whole (Kiln.Admin's Staging.PackFolders).
 const PACK_FOLDERS: [&str; 4] = ["kiln/dotnet", "kiln/host", "kiln/services", "kiln/sigdb"];
@@ -70,16 +71,24 @@ fn listed(s: &mut Session, paths: impl IntoIterator<Item = String>) -> Result<BT
     Ok(out)
 }
 
-/// Plans Kiln `version` (a bundle in the launcher's Runtime list) for the server. Nothing on the server changes.
-pub fn plan(dirs: &DataDirs, id: &str, spec: &super::RentedSpec, secret: &super::Secret, version: &str, progress: &mut dyn Progress) -> Result<Plan> {
-    plan_at(dirs, id, Layout::of(id)?, &mut super::ops::open(spec, secret)?, version, progress)
+/// Plans the Kiln in `bundle` for the server. `checked`: the manifest the caller found in that file just before, when it
+/// checked it ([`crate::bundle::verify_checked`]). Nothing on the server changes.
+pub fn plan(id: &str, spec: &super::RentedSpec, secret: &super::Secret, bundle: &Path,
+            checked: Option<&crate::bundle::RuntimeManifest>, progress: &mut dyn Progress) -> Result<Plan> {
+    plan_file(id, Layout::of(id)?, &mut super::ops::open(spec, secret)?, bundle, checked, progress)
 }
 
+/// [`plan`] with Kiln `version` as the launcher's Runtime list has it.
 pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, version: &str, progress: &mut dyn Progress) -> Result<Plan> {
-    let bundle = crate::bundle::list(dirs)?
-        .into_iter()
-        .find(|b| b.version == version)
-        .ok_or_else(|| Error::not_found(format!("No runtime bundle {version}: import it on the Runtime page.")))?;
+    let bundle = crate::bundle::find(dirs, version).map_err(|e| match e.code {
+        ErrorCode::NotFound => Error::not_found(format!("No runtime bundle {version}: import it on the Runtime page.")),
+        _ => e,
+    })?;
+    plan_file(id, layout, s, &bundle.file, None, progress)
+}
+
+pub(super) fn plan_file(id: &str, layout: Layout, s: &mut Session, bundle: &Path,
+             checked: Option<&crate::bundle::RuntimeManifest>, progress: &mut dyn Progress) -> Result<Plan> {
     let _lock = layout.lock()?;
     push::recover(s, &layout, progress)?;
     drop_plan(&layout)?;
@@ -95,7 +104,7 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, versi
         }
     }
     progress.report(None, "checking the runtime bundle");
-    let manifest = crate::bundle::verify(&bundle.file, progress)?;
+    let manifest = crate::bundle::verify_checked(bundle, checked, progress)?;
     let old = crate::install::read_receipt(&m)?;
     if let Some(o) = &old
         && o.side != RunSide::Server
@@ -166,7 +175,7 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, versi
     }
     // the receipt, always (it says which version and files Kiln has there now)
     let now = crate::util::now_rfc3339();
-    let bundle_sha = crate::bundle::zip_sha256(&bundle.file)?;
+    let bundle_sha = crate::bundle::zip_sha256(bundle)?;
     let receipt = InstallReceipt {
         format: 1,
         install_id: match &old { Some(o) => o.install_id.clone(), None => crate::util::uuid_v4()? },
@@ -187,7 +196,7 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, versi
     let stage = pd.join("kiln-stage");
     let todo: Vec<_> = files.iter().filter(|f| upload.contains(&f.path)).cloned().collect();
     if !todo.is_empty() {
-        crate::bundle::extract(&bundle.file, &todo, &stage, progress)?;
+        crate::bundle::extract(bundle, &todo, &stage, progress)?;
     }
     let rp = RPath::new(RECEIPT)?.on(&stage);
     std::fs::create_dir_all(rp.parent().expect("parent")).map_err(crate::util::io_at(&rp, "creating"))?;

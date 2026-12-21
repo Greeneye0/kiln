@@ -8,7 +8,7 @@ import type {
   Activation, AddReport, BootSnapshot, CapabilitiesJson, EmfDepProblem, BundlePart, RunSide, AddedMod, AdminEndpoint, AppInfo, BootJson, BootState, ConfigDocument, CookJob, CookReason, CookedMod, ConfigFileInfo, ConfigTarget, CrashReport, ReportFinding, ReportSaved, Detected, Distribution,
   FoundMod, FoundReport, ModFolder, ModFolders, GameInstall, GameStatus, ImportReport, InstallReceipt, InstallResult, InstallState, Json, KilnError, LastServer, LaunchRequest, NewerKilnMod, GraphicsToolNote, GraphicsStepAside, GraphicsStateFile,
   LaunchResult, LauncherSettings, RenderInfo, SettingsFor, SandboxInfo, DesktopInfo, LibraryEntry, LibraryRef, LibraryVersion, RollbackReport, VersionRef, TakenOver, LogFile, LogTarget, ModKind, ModpackInstallRequest, ModpackInstallResult, ModsJson,
-  NativeJson, NativePlanEntry, NativeUserState, PreStart, Profile, ProfileChange, ProfileMod, ProfileSummary, ProxyClass, Rejection, RemoveReport, ResolvePreview, SettingsRemoval, RuntimeBundle, SaveBackup, SaveSlot,
+  NativeJson, NativePlanEntry, NativeUserState, PreStart, Profile, ProfileChange, ProfileMod, ProfileSummary, ProxyClass, Rejection, RemoveReport, ResolvePreview, SettingsRemoval, RuntimeBundle, RuntimePending, SaveBackup, SaveSlot,
   LogicalSaveSlot, SaveArchive, ArchiveSlotResult, SlotOccupancy, RestoreArchiveResult, SaveOwner, SeedMode, ProfileSavesStatus, SetIsolationResult, StashedProfileInfo,
   TransferScope, TransferProfileMeta, TransferSummary, TransferExportResult, TransferInspectResult, TransferImportResult,
   WorldVoxelEnvelope, VoxelEnvelopeReport,
@@ -180,6 +180,9 @@ const ACTIVATE_MS = 1500;
 /** The next runtime install fails with this message as an `io` error, or with this whole error (a `permission` error with
  *  `detail.blocked`: a DLL Windows refused, inbox 92) (tests: `__kilnMock.failNextInstall`). */
 let failNextInstall: string | KilnError | null = null;
+/** The parts of Kiln a switched-on mod needs and the game lacks (ResolvePreview.runtimeParts; tests:
+ *  `__kilnMock.setNeededParts`). */
+let neededParts: string[] = [];
 /** Steam does not load Kiln's proxy (tests: `__kilnMock.setNoProxy`): starts keep play-once.ini, write no boot.json, the
  *  launch option is not set, and the process "started" 31 s before the launch so the launcher's grace has passed. */
 let noProxy = false;
@@ -224,6 +227,23 @@ const bundles: RuntimeBundle[] = [
     created: "2026-11-01T18:00:00Z", sides: ["server", "client"], components: ["core", "admin", "emf", "samples"],
     parts: [mockPart("core"), mockPart("admin", ["server"]), mockPart("emf"), mockPart("samples", ["server"], false)] },
 ];
+
+/** The bundle is the launcher's own runtime and is not downloaded (RuntimeBundle.pending). */
+function setPending(b: RuntimeBundle, pending: Partial<RuntimePending>) {
+  const zipName = `kiln-runtime-${b.kiln}.zip`;
+  b.pending = { state: "missing", size: 82179657, arrived: 0, zipName, zipSize: 142230211, zipUrl: `https://example.org/${b.kiln}/${zipName}`, ...pending };
+}
+/** `?runtime=download`: a launcher that downloads its runtime, before it did. */
+if (typeof location !== "undefined" && new URLSearchParams(location.search).get("runtime") === "download") setPending(bundles[0], {});
+
+/** The task reports while a runtime that is not there yet is downloaded (src-tauri/src/pair.rs), at an install's start. */
+function downloadSteps(b: RuntimeBundle): TaskStep[] {
+  const p = b.pending;
+  if (!p) return [];
+  const mb = (n: number) => `${Math.round(n / 1048576)} MB`;
+  return [...[0, 0.5, 1].map((f) => ({ stage: "runtime_download", message: `Downloading Kiln ${b.kiln}: ${mb(p.arrived + (p.size - p.arrived) * f)} of ${mb(p.size)}` })),
+    { stage: "runtime_install", message: "Kiln is downloaded and checked" }];
+}
 
 // ---------------------------------------------------------------- library
 
@@ -817,14 +837,18 @@ let taskSeq = 0;
 function emitTask(t: Task) { tasks.set(t.id, t); mockEmit("kiln://task", clone(t)); }
 
 /** Tasks of a kind held before their last step until a test opens the gate (`__kilnMock.holdTasks(kind, gate)`): a slow
- *  activation of that kind. `fail`: the task then fails with this message instead of finishing. */
-const taskHolds = new Map<string, { gate: string; fail?: string }>();
+ *  activation of that kind. `fail`: the task then fails with this message, or this whole error, instead of finishing. */
+const taskHolds = new Map<string, TaskHold>();
 
 type TaskStep = string | { stage: string; message: string };
+/** Waits for `gate` before the task's end, or before it leaves `stage`; then goes on, or fails with `fail`. */
+type TaskHold = { gate: string; fail?: string | KilnError; stage?: string };
 
 /** A fake long task: `steps` progress messages and optional stage IDs, then `finish()` gives the result. `failed`:
- *  called when it fails instead (a held task's `fail`, or `finish` throwing). */
-function startTask(kind: string, title: string, steps: readonly TaskStep[], finish: () => unknown, stepMs = 450, failed?: () => void): string {
+ *  called when it fails instead (a held task's `fail`, or `finish` throwing). `ended`: it failed or was canceled with
+ *  this error; what it gives back is the error the task ends with (what the backend says of what it left behind). */
+function startTask(kind: string, title: string, steps: readonly TaskStep[], finish: () => unknown, stepMs = 450, failed?: () => void,
+  ended?: (e: KilnError) => KilnError): string {
   const id = `t${++taskSeq}-${kind}`;
   let t: Task = { id, kind, title, state: "running", progress: 0, message: null, started: now(), finished: null };
   const emitStep = (step: TaskStep, progress: number) => {
@@ -836,28 +860,36 @@ function startTask(kind: string, title: string, steps: readonly TaskStep[], fini
   else emitTask(t);
   const hold = taskHolds.get(kind);
   let i = 0;
+  const stageAt = (n: number) => { const s = steps[n]; return typeof s === "object" ? s.stage : undefined; };
+  const holds = () => !!hold && !gateOf(hold.gate).open
+    && (hold.stage ? stageAt(i) === hold.stage && stageAt(i + 1) !== hold.stage : i + 1 >= steps.length);
   const end = () => {
     let state: TaskState = "done";
     let result: unknown = null;
     let error: KilnError | undefined;
     try {
-      if (hold?.fail) reject("io", hold.fail);
+      if (typeof hold?.fail === "string") reject("io", hold.fail);
+      if (hold?.fail) reject(hold.fail.code, hold.fail.message, hold.fail.detail);
       result = finish();
-    } catch (e) { state = "failed"; error = e as KilnError; failed?.(); }
+    } catch (e) { state = "failed"; error = e as KilnError; failed?.(); if (ended) error = ended(error); }
     emitTask({ ...t, state, progress: 1, message: error ? error.message : "Done", finished: now(), result, error });
   };
   const tick = () => {
-    if (cancels.has(id)) { emitTask({ ...t, state: "canceled", message: "Canceled", finished: now(), error: { code: "canceled", message: "Canceled." } }); return; }
+    if (cancels.has(id)) {
+      const canceled: KilnError = { code: "canceled", message: "Canceled." };
+      emitTask({ ...t, state: "canceled", message: "Canceled", finished: now(), error: ended ? ended(canceled) : canceled });
+      return;
+    }
+    // held: a cancel ends it at once (the task feed's Cancel), else it goes on when the gate opens
+    if (hold && holds()) {
+      heldTasks.set(id, tick);
+      gateOf(hold.gate).waiters.push(() => setTimeout(() => { if (heldTasks.delete(id)) (hold.stage && !hold.fail ? tick : end)(); }, 0));
+      return;
+    }
     i++;
     if (i < steps.length) {
       emitStep(steps[i], i / steps.length);
       setTimeout(tick, stepMs);
-      return;
-    }
-    // held: a cancel ends it at once (the task feed's Cancel), else it ends when the gate opens
-    if (hold && !gateOf(hold.gate).open) {
-      heldTasks.set(id, tick);
-      gateOf(hold.gate).waiters.push(() => setTimeout(() => { if (heldTasks.delete(id)) end(); }, 0));
       return;
     }
     end();
@@ -1022,6 +1054,17 @@ export function scriptStoppedStart(kind: StopScript) { stopScript = kind; }
 function refusePending(gameId: string) {
   if (mockHoldsNextStart(gameId, !!live(gameId))) reject("busy", "The game is already starting.", { kind: "already_starting" });
 }
+/** How an install that failed or was canceled ends (kiln_manage::install): one that says it left the game half installed
+ *  marks the game (InstallState.halfInstalled, until an install goes through), and one over a marked game says so too
+ *  (undone, the game is as it was: half installed). */
+function halfEnd(gameId: string, e: KilnError): KilnError {
+  const st = runtime[gameId];
+  const said = !!e.detail && typeof e.detail === "object" && (e.detail as { halfInstalled?: unknown }).halfInstalled === true;
+  if (!said && !st?.halfInstalled) return e;
+  if (st && !st.halfInstalled) { runtime[gameId] = { ...st, halfInstalled: true }; emitGame(gameId, "status"); }
+  return said ? e : { ...e, detail: { ...(e.detail && typeof e.detail === "object" ? e.detail as object : {}), halfInstalled: true } };
+}
+
 function launch(gameId: string, req: LaunchRequest): LaunchResult {
   // launch_play never starts a start whose warnings nobody acknowledged
   if (!sfConfirming) sfChecks.push(`play ${gameId} ${req.mode}`);
@@ -1033,6 +1076,10 @@ function launch(gameId: string, req: LaunchRequest): LaunchResult {
   // a scripted start Steam never made a game for (noProcess) is no game: Play again replaces it (once its wait is over)
   if (running[gameId] && running[gameId]!.from !== Infinity) reject("game_running", "The game is already running.");
   refusePending(gameId);
+  // kiln_manage::launch: a Kiln an install left half installed starts only vanilla (install::half_refusal)
+  if (req.mode !== "vanilla" && runtime[gameId]?.halfInstalled) {
+    reject("refused", "Kiln is only partly installed in this folder: an install stopped before it finished and could not put every file back, or the launcher closed while it ran. Repair Kiln on the Runtime page, then start again. Nothing was started.", { halfInstalled: true });
+  }
   if (req.mode === "once" && !req.profileId) reject("invalid_argument", "Pick a profile to play once.");
   const st = runtime[gameId];
   if (!st?.installed && req.mode !== "vanilla") reject("unsupported", "Kiln is not installed in this game.");
@@ -2640,7 +2687,9 @@ const handlers: Record<string, Handler> = {
     runtimeInstallCalls.push({ version: b.version, options: clone(opts) });
     // runtime_rollback's own task, as the backend names it (its kind and "Roll back to <version>")
     const back = a.rollback === true;
-    return startTask(back ? "runtime_rollback" : "runtime_install", back ? `Roll back to ${b.version}` : `Install Kiln ${b.kiln}`, ["Staging", "Verifying hashes", "Classifying dinput8.dll", "Backing up", "Placing files", "Writing receipt"], () => {
+    return startTask(back ? "runtime_rollback" : "runtime_install", back ? `Roll back to ${b.version}` : `Install Kiln ${b.kiln}`, [...downloadSteps(b), "Staging", "Verifying hashes", "Classifying dinput8.dll", "Backing up", "Placing files", "Writing receipt"], () => {
+      if (b.pending && running[gameId]) { delete b.pending; reject("game_running", "Close the game first."); }
+      delete b.pending;
       const st = runtime[gameId];
       if (typeof fail === "string") reject("io", fail);
       if (fail) reject(fail.code, fail.message, fail.detail);
@@ -2708,7 +2757,7 @@ const handlers: Record<string, Handler> = {
       // the active profile, written again for this runtime (quick::resume_active): a planned report stands for what it kept
       const activation = activationPlan && activations[gameId] ? activate(activations[gameId]!.profileId, gameId) : null;
       return { ...receipt, changedBackedUp: changed, backup, resumedProfile: null, activation } satisfies InstallResult;
-    });
+    }, 450, undefined, (e) => halfEnd(gameId, e));
   },
   runtime_uninstall: (a) => {
     const gameId = S(a.gameId);
@@ -2767,7 +2816,10 @@ const handlers: Record<string, Handler> = {
     }
     return null;
   },
-  profile_resolve: (a) => resolve(profiles.get(S(a.profileId)) ?? reject("not_found", "No such profile."), (a.side as "client" | "server") ?? "client", a.gameId ? S(a.gameId) : null),
+  profile_resolve: (a) => {
+    const pre = resolve(profiles.get(S(a.profileId)) ?? reject("not_found", "No such profile."), (a.side as "client" | "server") ?? "client", a.gameId ? S(a.gameId) : null);
+    return neededParts.length ? { ...pre, runtimeParts: [...neededParts] } : pre;
+  },
   // the real activation answers after it has resolved and written the profile (seconds with big mods): the UI must
   // not wait for the answer to show the new name
   profile_activate: async (a) => {
@@ -3711,7 +3763,8 @@ const handlers: Record<string, Handler> = {
     const b = bundles.find((x) => x.version === version) ?? reject("not_found", `No runtime bundle ${version} with a server side. Import one on the Runtime page.`, { page: "runtime" });
     if (rec.inst.kind === "remote") reject("unsupported", "A remote server has no folder on this PC.");
     if (rec.status.pid) reject("conflict", "Stop the server before installing Kiln.");
-    return startTask("server_deploy", `Installing Kiln ${version} on ${rec.inst.id}`, ["Verifying the bundle", "Staging", "Placing files", "Writing receipt"], () => {
+    return startTask("server_deploy", `Installing Kiln ${version} on ${rec.inst.id}`, [...downloadSteps(b), "Verifying the bundle", "Staging", "Placing files", "Writing receipt"], () => {
+      delete b.pending;
       rec.running = { ...rec.running, installed: b.version, kiln: b.kiln };
       setServerStatus(rec, { ...rec.status, installed: b.version });
       const receipt: InstallReceipt = { ...baseReceipt, side: "server", installed: now(), runtime: { version: b.version, sha256: b.sha256, components: resolveParts(b, "server", null), deselected: [] } };
@@ -4896,9 +4949,9 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
     liveConfigs.set(`${kind}/${id}`, { file: "config.txt", owner: "kiln", live: null, def: null, kept: [], ...liveConfigs.get(`${kind}/${id}`), ...c });
   },
   setCookPace: (ms: number) => { cookStepMs = ms; },
-  /** Tasks of `kind` started from now on wait before their last step until `openGate(gate)`; with `fail`, they then
-   *  fail with that message. null clears it. */
-  holdTasks: (kind: string, hold: { gate: string; fail?: string } | null) => { if (hold) taskHolds.set(kind, hold); else taskHolds.delete(kind); },
+  /** Tasks of `kind` started from now on wait at their last step (or at the last one of `stage`) until
+   *  `openGate(gate)`; with `fail`, they then fail with that message. null clears it. */
+  holdTasks: (kind: string, hold: TaskHold | null) => { if (hold) taskHolds.set(kind, hold); else taskHolds.delete(kind); },
   /** app_assets_status answers again (`?charArt=error` made it fail). */
   assetsReadable: () => { assetsUnreadable = false; },
   /** Start and restart tasks from now on name their stages (Task.stage), or not (`false`: a backend before stages). */
@@ -4916,6 +4969,16 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   },
   setGameFileUsers: (users: Record<string, string[]>) => { gameFileUsers = users; },
   failNextInstall: (failure: string | KilnError) => { failNextInstall = failure; },
+  /** The game's Kiln as an install left it half installed before this launcher started (InstallState.halfInstalled).
+   *  `shroudforge`: the undo of a switch from ShroudForge put ShroudForge's loader back as dinput8.dll. */
+  markHalfInstalled: (gameId: string, proxy?: "shroudforge") => {
+    const st = runtime[gameId];
+    if (!st) return;
+    const sf: ProxyClass = { kind: "shroudforge", version: "0.9.2", abi: null, sha256: hex("shroudforge"), size: 81_920, detail: "ShroudForge loader" };
+    runtime[gameId] = { ...st, halfInstalled: true, ...(proxy === "shroudforge" ? { proxy: sf } : {}) };
+    emitGame(gameId, "status");
+  },
+  setNeededParts: (parts: string[]) => { neededParts = [...parts]; },
   /** The player changes a mod's files in its Library folder ("Open folder", mod.json edited): its newest version. */
   editInLibrary: (kind: ModKind, id: string, change: { name?: string; version?: string }) => {
     const e = library.find((l) => l.kind === kind && l.id === id);
@@ -5025,6 +5088,18 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   setSaveFiles: (files: SaveSlot[], gameId = "client-steam") => {
     liveSaveFiles[gameId] = clone(files);
     emitGame(gameId, "status");
+  },
+  /** The launcher's own runtime is not downloaded: `version` of the bundle list (null: it is there). */
+  setRuntimePending: (version: string, pending: Partial<RuntimePending> | null = {}) => {
+    const b = bundles.find((x) => x.version === version);
+    if (!b) throw new Error(`no bundle ${version}`);
+    if (pending) setPending(b, pending);
+    else delete b.pending;
+  },
+  /** The download by itself after a launcher update (pair.rs start). */
+  downloadRuntime: (version: string) => {
+    const b = bundles.find((x) => x.version === version)!;
+    return startTask("runtime_download", `Download Kiln ${b.kiln}`, downloadSteps(b), () => { delete b.pending; return b; });
   },
   setRuntimeBundles: (versions: string[], installed?: string, gameId = "client-steam") => {
     bundles.length = 0;

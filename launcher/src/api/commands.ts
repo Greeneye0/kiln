@@ -508,6 +508,21 @@ export interface RuntimeBundle {
   components: string[];
   /** Every component with its sides and whether it is a default (kiln_manage::bundle::BundlePart). */
   parts: BundlePart[];
+  /** The runtime this launcher belongs to, while it is not downloaded: an install downloads it first. Absent for
+   *  a bundle that is there, and in builds that ship their runtime. */
+  pending?: RuntimePending;
+}
+/** What the download of a runtime is (kiln_manage::runtime_fetch::PairStatus). */
+export interface RuntimePending {
+  /** "different": a file has its name and is not it (damaged, or another build's). */
+  state: "missing" | "different";
+  /** Bytes to download, and how many of them arrived already. */
+  size: number;
+  arrived: number;
+  /** The file to get by hand on a PC without internet, and where it is. */
+  zipName: string;
+  zipSize: number;
+  zipUrl: string;
 }
 export interface BundlePart {
   name: string;
@@ -619,6 +634,10 @@ export interface InstallState {
    *  the receipt's version while the file is the receipt's. Absent: no core, one that cannot be told, older backends.
    *  The last start's boot.json says only which core ran then. */
   coreVersion?: string | null;
+  /** An install stopped in the game and could not put every file back, or the launcher closed while one ran
+   *  (kiln_manage::install::half_refusal): every start with Kiln is refused until an install goes through, so Runtime
+   *  offers Repair even when every file the receipt lists is as it says. Absent: no such stop, older backends. */
+  halfInstalled?: boolean;
 }
 
 // profiles

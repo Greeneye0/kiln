@@ -22,14 +22,12 @@
 
 use super::manifest::{redirect_hosts, Component, VendorFile, HOSTS};
 use super::store::{Receipt, ReceiptFile, ReceiptLicense, Store, PART_SUFFIX, RECEIPT, RECEIPT_FORMAT};
-use crate::net::{Client, Policy, Request, Response};
+use crate::fetch::{self, remove_plain, Meter, PinnedFile, Stop};
+use crate::net::{Client, Policy};
 use crate::task::Progress;
 use crate::{Error, ErrorCode, Result};
 use serde::{Deserialize, Serialize};
-use sha2::Digest;
-use std::io::{Read, Seek, Write};
 use std::path::Path;
-use std::time::{Duration, Instant};
 
 /// Every host a vendor download may reach (the manifest's hosts and the redirect targets), none with a credential.
 pub fn policy() -> Policy {
@@ -140,23 +138,16 @@ pub fn download(store: &Store, c: &Component, client: &Client, installer: &str, 
     Ok(DownloadReport { receipt, folder: Store::rel(&c.vendor, &c.version), fetched, kept, replaced, warnings })
 }
 
-thread_local! {
-    static FREE: std::cell::Cell<Option<Option<u64>>> = const { std::cell::Cell::new(None) };
-}
-
 /// Runs `f` with the game disk's free space answered as `free` (None: not known), for tests of the disk check.
 #[doc(hidden)]
 pub fn with_free_space_for_tests<R>(free: Option<u64>, f: impl FnOnce() -> R) -> R {
-    let before = FREE.with(|c| c.replace(Some(free)));
-    let out = f();
-    FREE.with(|c| c.set(before));
-    out
+    crate::fetch::with_free_space_for_tests(free, f)
 }
 
 /// Refuses a download the game's disk has no room for, before anything is written or fetched: the bytes still to
-/// come (a file there with the manifest's size counts as there, a part file as arrived) need the data folder's
-/// margin on top ([`crate::data_folder::needed_bytes`]: 256 MiB and 5 %), so a download never fills the disk the
-/// game saves to. A disk whose free space is not known is not refused.
+/// come (a file there with the manifest's size counts as there, a part file as arrived) need a margin on top
+/// ([`crate::fetch::room`]), so a download never fills the disk the game saves to. A disk whose free space is not known
+/// is not refused.
 fn check_space(folder: &Path, c: &Component) -> Result<()> {
     let len = |p: &Path| std::fs::symlink_metadata(p).ok().filter(|m| m.is_file()).map(|m| m.len());
     let (mut bytes, mut files) = (0u64, 0u64);
@@ -168,235 +159,42 @@ fn check_space(folder: &Path, c: &Component) -> Result<()> {
         bytes += f.size - part;
         files += 1;
     }
-    if bytes == 0 {
-        return Ok(());
-    }
-    let space = match FREE.with(|c| c.get()) {
-        Some(free) => free.map(|free| crate::data_folder::Space { free, unit: 4096 }),
-        None => folder.ancestors().find(|p| p.is_dir()).and_then(crate::data_folder::space_at),
-    };
-    let Some(s) = space else { return Ok(()) };
-    let need = crate::data_folder::needed_bytes(bytes, files, s.unit);
-    if s.free < need {
-        return Err(Error::new(ErrorCode::Refused, format!(
+    crate::fetch::room(folder, bytes, files).map_err(|(free, need)| {
+        Error::new(ErrorCode::Refused, format!(
             "The game's disk has {} free. {} needs {} there, with room to spare so the disk does not fill up. Free some space, then try again. Nothing was downloaded.",
-            crate::util::human_size(s.free), c.name, crate::util::human_size(need))));
-    }
-    Ok(())
+            crate::util::human_size(free), c.name, crate::util::human_size(need)))
+    })
 }
 
 fn canceled() -> Error {
     Error::new(ErrorCode::Canceled, "The download was canceled. What arrived is kept, so the next download goes on from there.")
 }
 
-fn remove_plain(p: &Path) -> Result<()> {
-    std::fs::remove_file(p).map_err(crate::util::io_at(p, "removing"))
-}
-
-#[derive(Clone, Copy)]
-struct Meter {
-    /// Bytes of the files before this one.
-    done: u64,
-    /// Bytes of every file this run fetches.
-    total: u64,
-}
-
-/// The sink of one file: writes to the part file, hashes, reports, and stops when the task is canceled.
-struct Sink<'p> {
-    file: std::fs::File,
-    hasher: sha2::Sha256,
-    /// Bytes in the part file (what was there plus what arrived).
-    have: u64,
-    size: u64,
-    meter: Meter,
-    name: String,
-    progress: &'p mut dyn Progress,
-    canceled: bool,
-    last: Instant,
-}
-
-impl Write for Sink<'_> {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        if self.progress.canceled() {
-            self.canceled = true;
-            return Err(std::io::Error::other("canceled"));
-        }
-        self.file.write_all(buf)?;
-        self.hasher.update(buf);
-        self.have += buf.len() as u64;
-        if self.last.elapsed() >= Duration::from_millis(100) {
-            self.last = Instant::now();
-            let at = self.meter.done + self.have.min(self.size);
-            let fraction = if self.meter.total == 0 { None } else { Some((at as f64 / self.meter.total as f64) as f32) };
-            let msg = format!("Downloading {}: {} of {}", self.name, crate::util::human_size(self.have), crate::util::human_size(self.size));
-            self.progress.report(fraction, &msg);
-        }
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        self.file.flush()
-    }
-}
-
-/// What one request for a file gave.
-enum Outcome {
-    /// The file is whole in the part file and verified.
-    Verified,
-    /// Start again from byte 0 (a resume that did not continue the same file).
-    Restart,
-}
-
-/// Fetches one file into `<folder>/<name>.part`, verifies it and renames it. Returns the bytes fetched.
+/// Fetches one file into `<folder>/<name>.part`, verifies it and renames it ([`crate::fetch::fetch`]). Returns the bytes
+/// fetched; a failure is worded for the player here.
 fn fetch_file(folder: &Path, c: &Component, f: &VendorFile, client: &Client, meter: Meter, progress: &mut dyn Progress) -> Result<u64> {
-    let part = folder.join(format!("{}{PART_SUFFIX}", f.name));
-    let dest = folder.join(&f.name);
-    let mut fetched = 0u64;
-    for attempt in 0..2 {
-        match std::fs::symlink_metadata(&part) {
-            Ok(m) if !m.is_file() => return Err(Error::new(ErrorCode::Refused, format!("{} is not a plain file. Remove it, then try again.", part.display()))),
-            Ok(m) if attempt > 0 || m.len() >= f.size => remove_plain(&part)?,
-            _ => {}
-        }
-        let (outcome, n) = fetch_once(&part, c, f, client, meter, progress)?;
-        fetched += n;
-        match outcome {
-            Outcome::Verified => {
-                crate::util::rename_replace(&part, &dest)?;
-                return Ok(fetched);
-            }
-            Outcome::Restart => continue,
-        }
-    }
-    let _ = std::fs::remove_file(&part);
-    Err(mismatch(c, f))
-}
-
-fn mismatch(c: &Component, f: &VendorFile) -> Error {
-    let host = crate::net::policy::parse_url(&f.url).map(|u| u.host).unwrap_or_default();
-    Error::new(ErrorCode::HashMismatch, format!(
-        "{} from {} is not the file Kiln expects: its size or SHA-256 differs from the one this build of Kiln pinned. Kiln deleted it. \
-         Try again later; if it happens again, the file changed at {} and Kiln needs an update.", f.name, from(c, &host), c.vendor_name))
-        .with_detail(serde_json::json!({ "file": f.name, "url": f.url, "size": f.size, "sha256": f.sha256 }))
-}
-
-/// One request: from byte 0, or the rest of the part file with a range request. Hashes what is there first.
-fn fetch_once(part: &Path, c: &Component, f: &VendorFile, client: &Client, meter: Meter, progress: &mut dyn Progress) -> Result<(Outcome, u64)> {
-    let mut file = std::fs::OpenOptions::new().read(true).append(true).create(true).open(part).map_err(crate::util::io_at(part, "writing"))?;
-    let mut hasher = sha2::Sha256::new();
-    let mut have = 0u64;
-    {
-        file.seek(std::io::SeekFrom::Start(0)).map_err(crate::util::io_at(part, "reading"))?;
-        let mut buf = vec![0u8; 256 * 1024];
-        loop {
-            let n = file.read(&mut buf).map_err(crate::util::io_at(part, "reading"))?;
-            if n == 0 {
-                break;
-            }
-            hasher.update(&buf[..n]);
-            have += n as u64;
-        }
-    }
-    let start = have;
-    let url = crate::net::policy::parse_url(&f.url)?;
-    // identity: the bytes on the wire are the file's, so the size bound, the hash and a range all count the same
-    // bytes (the real transport would otherwise ask for gzip, and a range of a compressed answer is not the file's)
-    let mut req = Request::get(&f.url).header("Accept-Encoding", "identity").max_response(f.size - start).allow_redirect_to(redirect_hosts(&url.host));
-    if start > 0 {
-        req = req.header("Range", &format!("bytes={start}-"));
-    }
-    let mut sink = Sink { file, hasher, have, size: f.size, meter, name: f.name.clone(), progress, canceled: false, last: Instant::now() - Duration::from_secs(1) };
-    let answer = client.download(req, &mut sink);
-    let fetched = sink.have - start;
-    // a part file this request made and left empty (a refusal, an error answer) is not kept
-    let drop_empty = |p: &Path| {
-        if std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file() && m.len() == 0) {
-            let _ = std::fs::remove_file(p);
-        }
-    };
-    if sink.canceled {
-        let _ = sink.file.sync_all();
-        return Err(canceled());
-    }
-    let r: Response = match answer {
-        Ok(r) => r,
-        // more than the file's size: not the file (a resume answered with the whole file lands here too)
-        Err(e) if crate::net::is_too_large(&e) => {
-            drop(sink);
-            remove_plain(part)?;
-            if start > 0 {
-                return Ok((Outcome::Restart, fetched));
-            }
-            return Err(Error::new(ErrorCode::HashMismatch, format!(
-                "{} from {} is larger than the {} this build of Kiln expects. Kiln deleted what arrived.", f.name, from(c, &url.host), crate::util::human_size(f.size))));
-        }
-        Err(e) if e.code == ErrorCode::Refused => {
-            drop(sink);
-            drop_empty(part);
-            return Err(Error::new(ErrorCode::Refused, format!("{} Nothing more was downloaded.", e.message)));
-        }
-        // the part file could not be written (a full disk, a folder made read-only): the disk, not the network
-        Err(e) if e.code == ErrorCode::Io => {
-            drop(sink);
-            drop_empty(part);
-            return Err(Error::new(ErrorCode::Io, format!(
-                "Kiln could not write {} into {}. Check the game's disk has room and can be written to, then try again. What arrived is kept.",
-                f.name, folder_of(part))));
-        }
-        Err(e) => {
-            let _ = sink.file.sync_all();
-            drop(sink);
-            drop_empty(part);
-            return Err(Error::new(ErrorCode::Network, format!(
-                "The download of {} from {} stopped ({}). What arrived is kept: Try again goes on from there.", f.name, from(c, &url.host), e.message.trim_end_matches('.'))));
-        }
-    };
-    match (r.status, start) {
-        (200, 0) => {}
-        (206, s) if s > 0 && content_range_is(&r, s, f.size) => {}
-        // a resume the server did not continue (whole file, unsatisfiable, another range): from the start
-        (200 | 206 | 416, s) if s > 0 => {
-            drop(sink);
-            remove_plain(part)?;
-            return Ok((Outcome::Restart, fetched));
-        }
-        (status, _) => {
-            drop(sink);
-            drop_empty(part);
-            let what = match status {
-                404 | 410 => "the file is not where this build of Kiln expects it".to_string(),
-                403 | 429 => "it refused or limited the request; try again later".to_string(),
-                s if (500..600).contains(&s) => "it had a problem; try again later".to_string(),
-                s => format!("it answered {s}"),
-            };
-            return Err(Error::new(ErrorCode::Network, format!("{} answered {} for {}: {what}. Nothing was kept from this answer.", from(c, &url.host), r.status, f.name)));
-        }
-    }
-    let Sink { file, hasher, have, .. } = sink;
-    file.sync_all().map_err(crate::util::io_at(part, "flushing"))?;
-    drop(file);
-    let sha = crate::hash::hex(hasher.finalize().as_slice());
-    if have == f.size && sha == f.sha256 {
-        return Ok((Outcome::Verified, fetched));
-    }
-    remove_plain(part)?;
-    if start > 0 {
-        // the piece that was there and the rest that came are not one file: once more, whole
-        return Ok((Outcome::Restart, fetched));
-    }
-    Err(if have < f.size {
-        Error::new(ErrorCode::Network, format!("The download of {} from {} ended early ({} of {}). Kiln deleted what arrived. Try again.",
-            f.name, from(c, &url.host), crate::util::human_size(have), crate::util::human_size(f.size)))
-    } else {
-        mismatch(c, f)
+    let host = crate::net::policy::parse_url(&f.url)?.host;
+    let pinned = PinnedFile { name: &f.name, label: &f.name, url: &f.url, size: f.size, sha256: &f.sha256, redirects: redirect_hosts(&host) };
+    let size = crate::util::human_size;
+    fetch::fetch(folder, &pinned, client, meter, progress).map_err(|stop| match stop {
+        Stop::Canceled => canceled(),
+        Stop::NotPlain(p) => Error::new(ErrorCode::Refused, format!("{} is not a plain file. Remove it, then try again.", p.display())),
+        Stop::Refused(e) => Error::new(ErrorCode::Refused, format!("{} Nothing more was downloaded.", e.message)),
+        Stop::Disk(_) => Error::new(ErrorCode::Io, format!(
+            "Kiln could not write {} into {}. Check the game's disk has room and can be written to, then try again. What arrived is kept.",
+            f.name, folder.display())),
+        Stop::Lost(e) => Error::new(ErrorCode::Network, format!(
+            "The download of {} from {} stopped ({}). What arrived is kept: Try again goes on from there.", f.name, from(c, &host), e.message.trim_end_matches('.'))),
+        Stop::Status(s) => Error::new(ErrorCode::Network, format!(
+            "{} answered {s} for {}: {}. Nothing was kept from this answer.", from(c, &host), f.name, fetch::status_means(s))),
+        Stop::TooLong => Error::new(ErrorCode::HashMismatch, format!(
+            "{} from {} is larger than the {} this build of Kiln expects. Kiln deleted what arrived.", f.name, from(c, &host), size(f.size))),
+        Stop::Short(have) => Error::new(ErrorCode::Network, format!(
+            "The download of {} from {} ended early ({} of {}). Kiln deleted what arrived. Try again.", f.name, from(c, &host), size(have), size(f.size))),
+        Stop::Mismatch => Error::new(ErrorCode::HashMismatch, format!(
+            "{} from {} is not the file Kiln expects: its size or SHA-256 differs from the one this build of Kiln pinned. Kiln deleted it. \
+             Try again later; if it happens again, the file changed at {} and Kiln needs an update.", f.name, from(c, &host), c.vendor_name))
+            .with_detail(serde_json::json!({ "file": f.name, "url": f.url, "size": f.size, "sha256": f.sha256 })),
+        Stop::Other(e) => e,
     })
-}
-
-fn folder_of(part: &Path) -> String {
-    part.parent().map(|p| p.display().to_string()).unwrap_or_default()
-}
-
-/// `Content-Range: bytes <start>-<size-1>/<size>`
-fn content_range_is(r: &Response, start: u64, size: u64) -> bool {
-    r.header("content-range").is_some_and(|v| v.trim() == format!("bytes {start}-{}/{size}", size - 1))
 }
