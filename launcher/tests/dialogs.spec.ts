@@ -66,14 +66,30 @@ test("a menu left open on the page closes when a dialog opens over it", async ({
   const second = rows.nth(1).getByRole("button", { name: /^More for / });
   await first.click({ timeout: 10_000 });
   await expect(page.getByRole("menu")).toHaveCount(1);
-  // the keyboard reaches another row's menu without a click anywhere: the first one stays open (it closes on a click
-  // elsewhere, on Escape, on a resize and on a scroll of its row)
+  // a menu lives on the body, outside what a dialog's cover hides: a dialog that opens sends k-covered
+  // (ui/Modal.tsx useCoverPage) and the menu left open closes. A start's "No profile loaded" question
+  // (shell/sfiWarnings.ts) is a real dialog that opens with no click or key, so nothing else closes the menu
+  await page.evaluate(async () => {
+    const { confirmProfileChoice } = await import("/src/shell/sfiWarnings.ts");
+    void confirmProfileChoice({ mode: "profile" } as never, true).catch(() => {});
+  });
+  const ask = page.getByRole("dialog", { name: "No profile loaded" });
+  await expect(ask).toBeVisible();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(ask).toHaveCount(0);
+  // while a menu is open the keyboard is that menu's (ui/Menu.tsx menuKeys, one menu at a time since a573460b97):
+  // Escape closes it, and then the keyboard opens another row's menu
+  await first.click();
+  await expect(page.getByRole("menu")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
   await second.focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("menu")).toHaveCount(2);
-  // Remove in the second menu, by the keyboard: its dialog covers the page, and the first menu (which lives on the
-  // body, outside what the cover hides) goes with it
-  await page.getByRole("menu").last().getByRole("menuitem", { name: "Remove", exact: true }).focus();
+  await expect(page.getByRole("menu")).toHaveCount(1);
+  await expect(page.getByRole("menu")).toHaveAccessibleName((await second.getAttribute("aria-label"))!);
+  // Remove in that menu, by the keyboard: its dialog covers the page and no menu is left over it
+  await page.getByRole("menu").getByRole("menuitem", { name: "Remove", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.getByRole("menu")).toHaveCount(0);
