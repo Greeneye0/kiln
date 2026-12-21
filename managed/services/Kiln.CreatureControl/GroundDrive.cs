@@ -41,7 +41,9 @@ public static unsafe partial class CreatureControl
     /// <summary>Queues one world update of ground input under the caller's exact winning lease transition.</summary>
     /// <remarks>Read a current snapshot after a lease becomes active. The most recent accepted command for the
     /// body wins. With no refresh, the next update neutralizes movement while that transition still owns input.
-    /// Game locomotion can first consume the new input in the following step.</remarks>
+    /// Game locomotion can first consume the new input in the following step. A late call (code of the mod after it
+    /// unloaded: from a thread, a timer or an await) queues nothing and answers <see cref="GroundDriveResult.NoAuthority"/>
+    /// (since 1.0).</remarks>
     /// <exception cref="ArgumentException">A direction is non-finite, or the gait is invalid.</exception>
     /// <exception cref="InvalidOperationException">Not on the server tick thread.</exception>
     [TickThreadOnly]
@@ -52,6 +54,8 @@ public static unsafe partial class CreatureControl
         if (!float.IsFinite(command.Move.X) || !float.IsFinite(command.Move.Y) ||
             !float.IsFinite(command.Look.X) || !float.IsFinite(command.Look.Y) || !Enum.IsDefined(command.Gait))
             throw new ArgumentException("ground direction must be finite and the gait must be defined", nameof(command));
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) drives nothing, before the tick check
+        if (!ModContext.TryCaller("CreatureControl.DriveGround", out var mod)) return GroundDriveResult.NoAuthority;
         Services.RequireTickThread("CreatureControl.DriveGround");
 
         var table = CreatureControlNative.T;
@@ -78,7 +82,7 @@ public static unsafe partial class CreatureControl
             Jump = command.Jump ? 1u : 0u,
         };
         uint result;
-        var rc = ground->DriveGround(OwnerOfCaller(), &request, &result);
+        var rc = ground->DriveGround(OwnerOf(mod), &request, &result);
         Check(rc, "CreatureControl.DriveGround");
         return (GroundDriveResult)result;
     }

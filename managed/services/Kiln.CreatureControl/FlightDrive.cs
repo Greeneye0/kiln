@@ -69,7 +69,8 @@ public static unsafe partial class CreatureControl
     /// <summary>Requests native takeoff from the ground or takes over an already-airborne compatible body.</summary>
     /// <remarks>The caller must own this exact active <see cref="ControlRole.PetFollow"/> transition. A <see cref="ControlRole.Ridden"/>
     /// transition qualifies only in a marked lab session with ridden flight switched on. The profile is fixed for the transition. The
-    /// native transition finishes before steering begins. This operation controls the creature alone.</remarks>
+    /// native transition finishes before steering begins. This operation controls the creature alone. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
+    /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
     public static FlightState StartFlight(ControlLeaseSnapshot authority, FlightProfile profile)
@@ -77,19 +78,22 @@ public static unsafe partial class CreatureControl
 
     /// <summary>Starts scripted hover with the body's spawned run speed and the declared acceleration multiplier.</summary>
     /// <remarks>Limits are sampled once for the lease transition. The multiplier scales the template acceleration. The horizontal speed and acceleration are capped
-    /// at 60. Vertical speed is capped at 4 m/s and the clearance ceiling is 24 m.</remarks>
+    /// at 60. Vertical speed is capped at 4 m/s and the clearance ceiling is 24 m. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
+    /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.FlightProfiles)]
     public static FlightState StartFlight(ControlLeaseSnapshot authority)
     {
         ArgumentNullException.ThrowIfNull(authority);
+        if (!ModContext.TryCaller("CreatureControl.StartFlight", out _)) return LateFlight();  // a late call, before the tick check
         Services.RequireTickThread("CreatureControl.StartFlight");
         return Capabilities.Is(Caps.FlightProfiles) ? StartFlightCore(authority, null, null) : UnavailableFlight();
     }
 
     /// <summary>Starts a scripted flight using bounded turns and release-to-coast momentum.</summary>
     /// <remarks>The controller starts from the creature's measured velocity. The chosen mode remains in effect for
-    /// this lease transition. A subsequent controller can choose a different mode on a new lease transition.</remarks>
+    /// this lease transition. A subsequent controller can choose a different mode on a new lease transition. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
+    /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
     public static FlightState StartMomentumFlight(ControlLeaseSnapshot authority, FlightProfile profile, FlightMomentum momentum)
@@ -103,12 +107,14 @@ public static unsafe partial class CreatureControl
 
     /// <summary>Starts scripted momentum flight using the body's spawned speed and the declared momentum profile.</summary>
     /// <remarks>Each new flight lease transition samples acceleration, deceleration and turn rate together.
-    /// Subsequent pack edits apply on a new transition.</remarks>
+    /// Subsequent pack edits apply on a new transition. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
+    /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.FlightProfiles)]
     public static FlightState StartMomentumFlight(ControlLeaseSnapshot authority)
     {
         ArgumentNullException.ThrowIfNull(authority);
+        if (!ModContext.TryCaller("CreatureControl.StartMomentumFlight", out _)) return LateFlight();  // a late call, before the tick check
         Services.RequireTickThread("CreatureControl.StartMomentumFlight");
         return Capabilities.Is(Caps.FlightProfiles)
             ? StartFlightCore(authority, null, null, momentumDefaults: true) : UnavailableFlight();
@@ -124,7 +130,10 @@ public static unsafe partial class CreatureControl
               profile.AccelerationMetresPerSecondSquared is >= 0.5f and <= 60 &&
               profile.CeilingMetres is >= 2 and <= 200))
             throw new ArgumentOutOfRangeException("profile", "flight limits must be finite and within their supported ranges");
-        Services.RequireTickThread(momentum.HasValue || momentumDefaults ? "CreatureControl.StartMomentumFlight" : "CreatureControl.StartFlight");
+        var api = momentum.HasValue || momentumDefaults ? "CreatureControl.StartMomentumFlight" : "CreatureControl.StartFlight";
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) asks nothing, before the tick check
+        if (!ModContext.TryCaller(api, out var mod)) return LateFlight();
+        Services.RequireTickThread(api);
 
         var table = FlightTable();
         if (table == null || table->Start == null || table->Drive == null || table->Inspect == null)
@@ -143,7 +152,7 @@ public static unsafe partial class CreatureControl
         };
         CreatureControlNative.FlightState state = default;
         state.Size = (uint)sizeof(CreatureControlNative.FlightState);
-        Check(table->Start(OwnerOfCaller(), &key, explicitProfile.HasValue || momentumDefaults ? &request : null, &state), "CreatureControl.StartFlight");
+        Check(table->Start(OwnerOf(mod), &key, explicitProfile.HasValue || momentumDefaults ? &request : null, &state), "CreatureControl.StartFlight");
         return ConvertFlight(in state);
     }
 
@@ -152,7 +161,8 @@ public static unsafe partial class CreatureControl
     /// <param name="move">World X/Z direction of length at most one and vertical input between -1 and +1.</param>
     /// <param name="look">World facing. Zero preserves the prior facing request.</param>
     /// <remarks>Input expires after the next server step without a refresh. In hover, expired input decelerates toward
-    /// a stationary position. Physics may first consume the next command in the following step.</remarks>
+    /// a stationary position. Physics may first consume the next command in the following step. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
+    /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
     public static FlightResult DriveFlight(ControlLeaseSnapshot authority, Vector3 move, Vector3 look)
@@ -160,6 +170,8 @@ public static unsafe partial class CreatureControl
         ArgumentNullException.ThrowIfNull(authority);
         if (!FiniteFlightVector(move) || !FiniteFlightVector(look))
             throw new ArgumentException("flight directions must be finite");
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) drives nothing, before the tick check
+        if (!ModContext.TryCaller("CreatureControl.DriveFlight", out var mod)) return FlightResult.NoAuthority;
         Services.RequireTickThread("CreatureControl.DriveFlight");
 
         var table = FlightTable();
@@ -169,23 +181,25 @@ public static unsafe partial class CreatureControl
             Size = (uint)sizeof(CreatureControlNative.FlightCommand), Authority = FlightKey(authority), Move = move, Look = look,
         };
         uint result;
-        Check(table->Drive(OwnerOfCaller(), &request, &result), "CreatureControl.DriveFlight");
+        Check(table->Drive(OwnerOf(mod), &request, &result), "CreatureControl.DriveFlight");
         return (FlightResult)result;
     }
 
-    /// <summary>Reads the flight phase for a transition owned by the caller.</summary>
+    /// <summary>Reads the flight phase for a transition owned by the caller. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
+    /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</summary>
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
     public static FlightState InspectFlight(ControlLeaseSnapshot authority)
     {
         ArgumentNullException.ThrowIfNull(authority);
+        if (!ModContext.TryCaller("CreatureControl.InspectFlight", out var mod)) return LateFlight();  // a late call, before the tick check
         Services.RequireTickThread("CreatureControl.InspectFlight");
         var table = FlightTable();
         if (table == null || table->Inspect == null) return UnavailableFlight();
         var key = FlightKey(authority);
         CreatureControlNative.FlightState state = default;
         state.Size = (uint)sizeof(CreatureControlNative.FlightState);
-        Check(table->Inspect(OwnerOfCaller(), &key, &state), "CreatureControl.InspectFlight");
+        Check(table->Inspect(OwnerOf(mod), &key, &state), "CreatureControl.InspectFlight");
         return ConvertFlight(in state);
     }
 
@@ -194,7 +208,8 @@ public static unsafe partial class CreatureControl
     /// <param name="site">The intended standing surface at its centre, in world metres. Approach within 3 m
     /// horizontally and 32 m above the site before requesting landing.</param>
     /// <remarks>Keep the lease while the approach runs. The controller revalidates support and body space before
-    /// stopping native flight and verifies supported contact before reporting Grounded.</remarks>
+    /// stopping native flight and verifies supported contact before reporting Grounded. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
+    /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Landing)]
     public static FlightState LandFlight(ControlLeaseSnapshot authority, WorldPosition site)
@@ -202,6 +217,7 @@ public static unsafe partial class CreatureControl
         ArgumentNullException.ThrowIfNull(authority);
         if (!double.IsFinite(site.X) || !double.IsFinite(site.Y) || !double.IsFinite(site.Z))
             throw new ArgumentException("landing coordinates must be finite", nameof(site));
+        if (!ModContext.TryCaller("CreatureControl.LandFlight", out var mod)) return LateFlight();  // a late call, before the tick check
         Services.RequireTickThread("CreatureControl.LandFlight");
         var table = CreatureControlNative.T;
         if (table == null || table->Header.Size < sizeof(CreatureControlNative.LandingTable)) return UnavailableFlight();
@@ -211,7 +227,7 @@ public static unsafe partial class CreatureControl
         var request = new CreatureControlNative.FlightSite { X = site.X, Y = site.Y, Z = site.Z };
         CreatureControlNative.FlightState state = default;
         state.Size = (uint)sizeof(CreatureControlNative.FlightState);
-        Check(landing->Land(OwnerOfCaller(), &key, &request, &state), "CreatureControl.LandFlight");
+        Check(landing->Land(OwnerOf(mod), &key, &request, &state), "CreatureControl.LandFlight");
         return ConvertFlight(in state);
     }
 
@@ -220,6 +236,9 @@ public static unsafe partial class CreatureControl
                state.Clearance >= 0 ? state.Clearance : null);
 
     private static FlightState UnavailableFlight() => new(FlightPhase.Grounded, FlightResult.Unavailable, 0, default, null);
+
+    // a late call's answer (code of a mod that already unloaded): its snapshot authorizes nothing any more
+    private static FlightState LateFlight() => new(FlightPhase.Grounded, FlightResult.NoAuthority, 0, default, null);
 
     private static bool FiniteFlightVector(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 

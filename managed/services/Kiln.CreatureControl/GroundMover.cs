@@ -23,7 +23,9 @@ public sealed class GroundMover
     public ControlLeaseId Lease => Initial.Lease;
 
     /// <summary>Revokes the mover's lease immediately and requests retirement at the next safe server step.</summary>
-    /// <returns>True when retirement was accepted. If the mover is gone, stale or owned by another mod, returns false.</returns>
+    /// <returns>True when retirement was accepted. If the mover is gone, stale or owned by another mod, returns false. A late
+    /// call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and returns false: the
+    /// unload already retired the mod's movers (since 1.0).</returns>
     [ServerOnly, TickThreadOnly]
     [RequiresCapability("kiln.creature_control")]
     public bool Retire() => CreatureControl.RetireGroundMover(Body);
@@ -43,7 +45,8 @@ public static unsafe partial class CreatureControl
     /// <summary>Creates a transient mover from a mod body template and requests its permanent ground lease.</summary>
     /// <remarks>The body must have compatible ground locomotion. Wait for its lease to become active before driving
     /// it. Its AI is then permanently absent. Retire it through <see cref="GroundMover.Retire"/> when finished.
-    /// The caller picks a suitable loaded position in the server world.</remarks>
+    /// The caller picks a suitable loaded position in the server world. A late call (code of the mod after it unloaded: from
+    /// a thread, a timer or an await) spawns nothing: no mover, "the mod owner was retired" (since 1.0).</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Ground)]
     public static GroundMoverResult SpawnGroundMover(Guid template, string displayName, WorldPosition position, float yawDegrees = 0)
@@ -52,6 +55,8 @@ public static unsafe partial class CreatureControl
         if (template == Guid.Empty || !double.IsFinite(position.X) || !double.IsFinite(position.Y) ||
             !double.IsFinite(position.Z) || !float.IsFinite(yawDegrees))
             throw new ArgumentException("the mover needs a template and a finite position and yaw");
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) spawns nothing, before the tick check
+        if (!ModContext.TryCaller("CreatureControl.SpawnGroundMover", out var mod)) return new(null, LateReason);
         Services.RequireTickThread("CreatureControl.SpawnGroundMover");
 
         var table = MoverTable();
@@ -69,7 +74,9 @@ public static unsafe partial class CreatureControl
         };
         CreatureControlNative.State state = default;
         state.Size = (uint)sizeof(CreatureControlNative.State);
-        var owner = OwnerOfCaller();
+        // the mod's unload cancels its waits: subscribed before anything is asked (refused when it went meanwhile)
+        if (mod is not null) lock (Gate) if (!WatchRetirement(mod)) return new(null, LateReason);
+        var owner = OwnerOf(mod);
         var code = table->SpawnMover(owner, &request, &state);
         switch (code)
         {
@@ -87,12 +94,14 @@ public static unsafe partial class CreatureControl
         Check(code, "CreatureControl.SpawnGroundMover");
         var snapshot = Convert(in state);
         if (state.Lease == 0) return new(null, snapshot.Reason);
-        Track(state.Lease, owner, state.Body, ModContext.CurrentMod, mine: false, snapshot);
+        Track(state.Lease, owner, state.Body, mod, mine: false, snapshot);
         return new(new GroundMover(displayName.Trim(), snapshot), null);
     }
 
     internal static bool RetireGroundMover(ControlBodyKey body)
     {
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) retires nothing, before the tick check
+        if (!ModContext.TryCaller("GroundMover.Retire", out var mod)) return false;
         Services.RequireTickThread("GroundMover.Retire");
         var table = MoverTable();
         if (table == null || table->RetireMover == null) return false;
@@ -102,7 +111,7 @@ public static unsafe partial class CreatureControl
             BodyGeneration = body.BodyGeneration,
             Entity = body.Entity.Value,
         };
-        var code = table->RetireMover(OwnerOfCaller(), key);
+        var code = table->RetireMover(OwnerOf(mod), key);
         if (code is CreatureControlNative.NotFound or CreatureControlNative.Unavailable) return false;
         Check(code, "GroundMover.Retire");
         return true;

@@ -70,16 +70,19 @@ public static unsafe partial class CreatureControl
     public static bool Available => CreatureControlNative.T != null;
 
     /// <summary>A new request id for the calling mod (unique, increasing). Take it right before <see cref="Acquire"/>:
-    /// an id at or below one already admitted is refused as expired.</summary>
+    /// an id at or below one already admitted is refused as expired. A late call (code of the mod after it unloaded: from
+    /// a thread, a timer or an await) takes no id and answers id 0, none (since 1.0).</summary>
     /// <exception cref="KilnUnavailableException"><c>kiln.creature_control</c> is not loaded.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or the ids are used up.</exception>
     [TickThreadOnly]
     [RequiresCapability(Caps.Service)]
     public static ControlRequestId NewRequestId()
     {
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) takes nothing, before the tick check
+        if (!ModContext.TryCaller("CreatureControl.NewRequestId", out var mod)) return default;
         var t = Table("CreatureControl.NewRequestId");
         ulong id = 0;
-        var rc = t->NextRequest(OwnerOfCaller(), &id);
+        var rc = t->NextRequest(OwnerOf(mod), &id);
         if (rc == CreatureControlNative.BufferTooSmall) throw new InvalidOperationException("request ids are used up for this mod");
         Check(rc, "CreatureControl.NewRequestId");
         return new ControlRequestId(id);
@@ -89,7 +92,8 @@ public static unsafe partial class CreatureControl
     /// is Pending and grants nothing until <see cref="WaitActive"/> says it is Active. The body is bound as a game creature
     /// with its own AI; the binding goes when the mod's last lease on it ends.</summary>
     /// <returns>Ok with the Pending lease; or Ok false with the broker's reason (the body is gone or taken, a ceiling, an
-    /// expired request id, the body cannot be controlled).</returns>
+    /// expired request id, the body cannot be controlled). A late call (code of the mod after it unloaded: from a thread, a
+    /// timer or an await) asks for nothing, whatever its arguments: Ok false, "the mod owner was retired" (since 1.0).</returns>
     /// <exception cref="ArgumentException">No body, a player or reserved id, role None, Quarantine or Vehicle (vehicles
     /// use <see cref="SpawnGroundMover"/>), request id 0, or a request id used for another request.</exception>
     /// <exception cref="KilnUnavailableException"><c>creature_control</c> is off.</exception>
@@ -98,6 +102,9 @@ public static unsafe partial class CreatureControl
     [RequiresCapability(Caps.Operational)]
     public static ControlRequestResult Acquire(EntityRef body, ControlRole role, ControlRequestId requestId)
     {
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) asks for nothing, first: the id 0
+        // a late NewRequestId answers is no reason to throw from its thread
+        if (!ModContext.TryCaller("CreatureControl.Acquire", out var mod)) return Refused(LateReason);
         if (body.IsNone) throw new ArgumentException("no body", nameof(body));
         if (body.Id.Value < 1024 || body.Id.Value > 0x7fffffff)
             throw new ArgumentException($"entity {body.Id} is a player or a reserved id, not a body Kiln can control", nameof(body));
@@ -108,7 +115,9 @@ public static unsafe partial class CreatureControl
         if (requestId.Value == 0) throw new ArgumentException("request id 0", nameof(requestId));
         var t = Table("CreatureControl.Acquire");
         if (!Capabilities.Is(Caps.Operational)) throw Off(Caps.Operational, "the creature control broker cannot take new leases");
-        return AcquireCore(t, OwnerOfCaller(), ModContext.CurrentMod, body, role, requestId);
+        // the mod's unload releases its leases: subscribed before anything is asked (refused when it went meanwhile)
+        if (mod is not null) lock (Gate) if (!WatchRetirement(mod)) return Refused(LateReason);
+        return AcquireCore(t, OwnerOf(mod), mod, body, role, requestId);
     }
 
     // Kiln's own services (Kiln.Blocks' brains): a lease under the service's own native owner, for a body the mod `mod`
@@ -191,7 +200,7 @@ public static unsafe partial class CreatureControl
         {
             if (ServiceOwners.TryGetValue(service, out var have)) return have;
             var made = Backend.Current.OwnerCreate(service);
-            if (made == 0) made = OwnerOfCaller();
+            if (made == 0) made = ModContext.TryCaller(service, out var mod) ? OwnerOf(mod) : FacadeOwner();
             ServiceOwners[service] = made;
             return made;
         }
@@ -274,7 +283,9 @@ public static unsafe partial class CreatureControl
 
     /// <summary>Waits until <paramref name="lease"/> is Active (the body is yours), at most
     /// <paramref name="timeoutSimSeconds"/> of simulation time. A timeout answers Ok false and keeps the lease: release it
-    /// yourself if you give up. A lease that ended answers Ok false with its reason.</summary>
+    /// yourself if you give up. A lease that ended answers Ok false with its reason. A late call (code of the mod after it
+    /// unloaded: from a thread, a timer or an await) waits for nothing: Ok false, "the mod owner was retired", no snapshot
+    /// (since 1.0).</summary>
     /// <exception cref="ArgumentException">Lease 0, or a timeout outside 0.01..10 s.</exception>
     /// <exception cref="KilnUnavailableException"><c>kiln.creature_control</c> is not loaded.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
@@ -285,16 +296,18 @@ public static unsafe partial class CreatureControl
         if (lease.Value == 0) throw new ArgumentException("lease 0", nameof(lease));
         if (!double.IsFinite(timeoutSimSeconds) || timeoutSimSeconds < MinWait || timeoutSimSeconds > MaxWait)
             throw new ArgumentOutOfRangeException(nameof(timeoutSimSeconds), timeoutSimSeconds, "a wait is 0.01 to 10 simulation seconds");
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) waits for nothing, before the tick check
+        if (!ModContext.TryCaller("CreatureControl.WaitActive", out var mod)) return Task.FromResult(LateLease);
         var t = Table("CreatureControl.WaitActive");
         var now = Query(t, lease.Value);
         if (now is null) return Task.FromResult(new ControlLeaseResult(false, "ExpiredHandle: no such lease", null));
         if (now.CanDrive) return Task.FromResult(new ControlLeaseResult(true, null, now));
         if (now.IsTerminal) return Task.FromResult(new ControlLeaseResult(false, now.Reason, now));
-        var wait = new Waiter(WaitKind.Active, ModContext.CurrentMod, SimSeconds + timeoutSimSeconds);
+        var wait = new Waiter(WaitKind.Active, mod, SimSeconds + timeoutSimSeconds);
         lock (Gate)
         {
+            if (!WatchRetirement(wait.Mod)) return Task.FromResult(LateLease);  // it went meanwhile: nothing waits for it
             var tracked = TrackLocked(lease.Value, 0, now.Body, null, mine: false, now);
-            WatchRetirement(wait.Mod);
             tracked.Waiters.Add(wait);
         }
         EnsureTick();
@@ -318,7 +331,9 @@ public static unsafe partial class CreatureControl
     /// <summary>Releases the calling mod's lease. Drive permission ends at once; the task completes when the broker has
     /// restored the body (or handed it to the next lease) and the lease is Released: Ok. Releasing a lease that already
     /// ended Released is Ok again (its reason kept); one that ended by a failure (the body or the world gone, a restore
-    /// that failed) answers Ok false with that reason.</summary>
+    /// that failed) answers Ok false with that reason. A late call (code of the mod after it unloaded: from a thread, a timer
+    /// or an await) releases nothing (the unload released the mod's leases): Ok false, "the mod owner was retired", no
+    /// snapshot (since 1.0).</summary>
     /// <exception cref="ArgumentException">Lease 0.</exception>
     /// <exception cref="KilnUnavailableException"><c>kiln.creature_control</c> is not loaded.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
@@ -327,8 +342,10 @@ public static unsafe partial class CreatureControl
     public static Task<ControlLeaseResult> Release(ControlLeaseId lease)
     {
         if (lease.Value == 0) throw new ArgumentException("lease 0", nameof(lease));
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) releases nothing, before the tick check
+        if (!ModContext.TryCaller("CreatureControl.Release", out var mod)) return Task.FromResult(LateLease);
         var t = Table("CreatureControl.Release");
-        var owner = OwnerOfCaller();
+        var owner = OwnerOf(mod);
         var rc = t->ReleaseControl(owner, lease.Value);
         var now = Query(t, lease.Value);
         if (rc == CreatureControlNative.NotFound)
@@ -338,11 +355,11 @@ public static unsafe partial class CreatureControl
         Check(rc, "CreatureControl.Release");
         if (now is null) return Task.FromResult(new ControlLeaseResult(false, "ExpiredHandle: no such lease", null));
         if (now.IsTerminal) return Task.FromResult(Ended(now));
-        var wait = new Waiter(WaitKind.Released, ModContext.CurrentMod, double.PositiveInfinity);
+        var wait = new Waiter(WaitKind.Released, mod, double.PositiveInfinity);
         lock (Gate)
         {
+            if (!WatchRetirement(wait.Mod)) return Task.FromResult(LateLease);  // it went meanwhile: nothing waits for it
             var tracked = TrackLocked(lease.Value, owner, now.Body, null, mine: false, now);
-            WatchRetirement(wait.Mod);
             tracked.Waiters.Add(wait);
         }
         EnsureTick();
@@ -396,7 +413,9 @@ public static unsafe partial class CreatureControl
     private static Lease TrackLocked(ulong handle, ulong owner, ControlBodyKey body, CreatureControlNative.BodyKey? native, bool mine,
         ControlLeaseSnapshot last, ModContext? mod = null)
     {
-        WatchRetirement(mod);
+        // A mod's own calls subscribed it before asking (Acquire, SpawnGroundMover). Kiln's own lease for a mod's body
+        // (AcquireAs) subscribes here; refused for a mod already gone, whose lease then ends with the lease itself.
+        _ = WatchRetirement(mod);
         if (Tracked.TryGetValue(handle, out var have))
         {
             if (mine && !have.Mine)
@@ -420,9 +439,13 @@ public static unsafe partial class CreatureControl
 
     // Called under Gate. Native owner retirement disposes of permanent movers.
     // Their managed waits still need cancellation, even without a temporary binding.
-    private static void WatchRetirement(ModContext? mod)
+    // False when the mod is gone (a dead instance on the tick): nothing is subscribed on it (it would never run).
+    private static bool WatchRetirement(ModContext? mod)
     {
-        if (mod is not null && Watched.Add(mod)) mod.Retiring += () => Retire(mod);
+        if (mod is null || Watched.Contains(mod)) return true;
+        if (!mod.TryOnRetiring(() => Retire(mod))) return false;
+        Watched.Add(mod);
+        return true;
     }
 
     private static int Bind(ulong owner, CreatureControlNative.BodyKey key, int delta)
@@ -587,12 +610,20 @@ public static unsafe partial class CreatureControl
         }
     }
 
-    private static ulong OwnerOfCaller()
+    // The native owner of the caller ModContext.TryCaller answered: the mod's, or the facade's for Kiln's own call (no mod).
+    // A late call never gets here: each member answers its "nothing" first.
+    private static ulong OwnerOf(ModContext? mod) => mod is { Owner: not 0 } ? mod.Owner : FacadeOwner();
+
+    private static ulong FacadeOwner()
     {
-        if (ModContext.CurrentMod is { Owner: not 0 } mod) return mod.Owner;
         if (_facadeOwner == 0) _facadeOwner = Backend.Current.OwnerCreate("kiln.creature_control.managed");
         return _facadeOwner != 0 ? _facadeOwner : 1;
     }
+
+    // A late call's answers (code of a mod that already unloaded: its thread, a timer, an await): the refusal the broker
+    // gives a retired owner.
+    private const string LateReason = "the mod owner was retired";
+    private static ControlLeaseResult LateLease => new(false, LateReason, null);
 
     private static bool StillThere(EntityRef body)
     {

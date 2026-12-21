@@ -144,8 +144,6 @@ Kiln.Content/MissingContent.cs	0	1	0
 Kiln.Content/NewContent.cs	1	0	0
 Kiln.Content/StationMenuSync.cs	2	0	0
 Kiln.Content/Texts.cs	1	0	0
-Kiln.CreatureControl/CreatureControl.cs	4	0	1
-Kiln.CreatureControl/GroundMover.cs	1	0	0
 Kiln.Creatures/AnimalRuntime.cs	1	0	0
 Kiln.Creatures/CreatureCommands.cs	2	0	0
 Kiln.Creatures/Creatures.cs	1	0	0
