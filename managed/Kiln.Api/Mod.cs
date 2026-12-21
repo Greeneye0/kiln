@@ -263,7 +263,11 @@ public sealed class ModContext
     /// DECISIONS "the retired instance keeps its 33.23 throw everywhere", 12-21): Kiln running the mod's code as it unloads
     /// (a <see cref="Retiring"/> handler; the instance, no longer <see cref="Alive"/>, is <see cref="CurrentMod"/>) passes,
     /// with <paramref name="caller"/> that instance and no log line, so the member goes on to its pre-1.0 refusal of a retired
-    /// mod (a documented "the mod retired", "live mod code" or "is unloading" throw). The late shapes still answer false,
+    /// mod (a documented "the mod retired", "live mod code" or "is unloading" throw). A member that acted for that instance
+    /// in 33.23 makes every check 33.23 made before acting, in its order, each throwing as there, and then does nothing,
+    /// logged once: <c>if (LateCall(api, caller)) return nothing;</c> right after the checks (DECISIONS "Late calls R6", rule
+    /// (b), 12-21 4:01 PM). The exception, named per member in its comment: the mod saving a player's data, or cleanup
+    /// that Kiln's revoke does not redo, acts as in 33.23. The late shapes still answer false,
     /// logged once, and the member does nothing: no mod on the thread under a gone mod's flow (its own thread, a timer, an
     /// await) and a boot author's code after its OnBoot (alive, but <see cref="BootEnded"/>). Kiln.Ui's
     /// <c>UiModCalls.TryCaller</c> is the same rule (it logs the retired instance's call as well). Any thread.</summary>
