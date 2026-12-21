@@ -130,7 +130,8 @@ with `After.Refunds`). All have `After`, `Before`, `Cause` (a word: Expired, Bod
 A refund goes back to the same owner in the same world. For a player who has left, it is held only when the definition says so
 (`HoldRefunds`, a TimeSpan, JSON `holdRefundsSeconds`, default none): the same character back in this world before the hold
 ends gets it (`TamingRefundsReturnedEvent`), else it is forfeited (`TamingRefundsForfeitedEvent`, `Cause` `Expired` or
-`WorldEnded`). Holds live in the running server only (not across a restart yet). Each owner's game can show its own
+`WorldEnded`). Holds are saved with the world: one forfeited `WorldEnded` comes back when that world runs again (a restart,
+or a host back in it), so the same attempt can still end with `TamingRefundsReturnedEvent`. Each owner's game can show its own
 attempts: `TamingClient.Snapshot` (`TamingOwnerView`, channel `kiln:taming`, `TamingClient.Capability`); a request made on
 a view names `TamingRequest.New(view.Token)`.
 

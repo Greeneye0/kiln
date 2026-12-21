@@ -63,6 +63,9 @@ internal interface ITamingHeldStore
     void Save(TamingHeldRefunds hold);
     /// <summary>A hold ended: given back, or forfeited.</summary>
     void Remove(TameAttemptId attempt);
+    /// <summary>A hold ended (given back, refused or forfeited), as it was then: its <see cref="TamingHeldRefunds.Done"/> says
+    /// what was given back. <see cref="Remove"/> by default.</summary>
+    void End(TamingHeldRefunds last) => Remove(last.Attempt);
     /// <summary>Holds a save kept from an earlier world session, handed back once in this one (<paramref name="epoch"/>): asked
     /// at every check while a new session starts (the Gate's store, <see cref="TamingGateStore"/>). None by default.</summary>
     IReadOnlyList<TamingHeldRefunds> Restore(ulong epoch, double now) => [];
@@ -199,18 +202,20 @@ internal sealed class TamingEngine
     /// <summary>The mods that define tamings now (the Gate's held-refund lists are per mod).</summary>
     internal IReadOnlyList<string> DefinitionMods => _defs.Values.Select(v => v.Mod).Distinct(StringComparer.Ordinal).ToArray();
 
-    // every change of a hold goes to its store; a hold that ended leaves it
-    private void Keep(HeldRefund h) => _heldStore.Save(new TamingHeldRefunds
-    {
-        Attempt = h.Attempt, Owner = h.Owner, Definition = h.Definition, WorldEpoch = h.Epoch, Until = h.Until, Paid = h.Paid.ToArray(), Done = h.Done.ToArray(),
-        Tries = h.Tries, NextTry = h.NextTry,
-    });
+    // every change of a hold goes to its store; a hold that ended leaves it, with what was given back of it
+    private void Keep(HeldRefund h) => _heldStore.Save(Snapshot(h));
 
     private void Drop(HeldRefund h)
     {
         _held.Remove(h);
-        _heldStore.Remove(h.Attempt);
+        _heldStore.End(Snapshot(h));
     }
+
+    private static TamingHeldRefunds Snapshot(HeldRefund h) => new()
+    {
+        Attempt = h.Attempt, Owner = h.Owner, Definition = h.Definition, WorldEpoch = h.Epoch, Until = h.Until, Paid = h.Paid.ToArray(), Done = h.Done.ToArray(),
+        Tries = h.Tries, NextTry = h.NextTry,
+    };
 
     private sealed class Attempt
     {
