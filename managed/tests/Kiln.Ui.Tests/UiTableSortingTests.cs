@@ -132,7 +132,7 @@ public sealed unsafe class UiTableSortingTests : IDisposable
     [Fact]
     public void TableSort_is_null_when_the_table_has_no_sort_now()
     {
-        _sortAnswered = false;  // ImGui answers no specs: no header clicked, or a table that is not sortable
+        _sortAnswered = false;  // kiln.ui answers no sort: a table that is not sortable, or whose every column has NoSort
         Assert.Null(_ui.TableSort());
     }
 }

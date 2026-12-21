@@ -48,8 +48,10 @@ public sealed record UiTableOptions
     /// (Dear ImGui's own sortable table). Read the sort with <see cref="UiDraw.TableSort"/> between the table's begin and
     /// end and order your rows by it — the rows are yours to sort, Kiln only draws the headers. False (the default): the headers
     /// do not sort. Sorting uses Dear ImGui's header row, so every header must be left (<see cref="UiTableColumn.HeaderAlign"/>):
-    /// a table whose header is not left has Kiln's own plain-cell row, which carries no sort. A kiln.ui without the sort slot
-    /// answers no sort at all: such a table is drawn without sort headers.</summary>
+    /// a table whose header is not left has Kiln's own plain-cell row, which carries no sort. The table has a sort from its first
+    /// frame (its first column whose <see cref="UiTableColumn.Sortable"/> is not false, ascending) until the player clicks a
+    /// header. A kiln.ui without the sort slot answers no sort at all: such a table is drawn without sort headers, and
+    /// <see cref="UiDraw.TableSort"/> answers null (read it back that way).</summary>
     public bool Sortable { get; init; }
 }
 
@@ -150,9 +152,11 @@ public sealed unsafe partial class UiDraw
     /// (<see cref="UiTableSort.Changed"/>). Call it between <see cref="BeginTableWith(string, UiTableOptions, UiTableColumn[])"/>
     /// and <see cref="EndTable"/> of a table begun with <see cref="UiTableOptions.Sortable"/>, as often as you like (a read
     /// has no side effect), and order your rows by
-    /// <see cref="UiTableSort.Column"/> and <see cref="UiTableSort.Direction"/> — the rows are yours to sort. Null: no current
-    /// table, a table that is not sortable, no sort yet (no header clicked), or a kiln.ui without the slot (an older kiln-ui.dll:
-    /// a table asked to sort is then drawn without sort headers at all).</summary>
+    /// <see cref="UiTableSort.Column"/> and <see cref="UiTableSort.Direction"/> — the rows are yours to sort. A sortable table has
+    /// a sort from its first frame: its first column whose <see cref="UiTableColumn.Sortable"/> is not false, ascending, until the
+    /// player clicks a header. Null: outside a table or a frame callback, a table that is not sortable or whose every column has
+    /// <see cref="UiTableColumn.Sortable"/> false, or a kiln.ui without the slot (an older kiln-ui.dll: a table asked to sort is
+    /// then drawn without sort headers at all).</summary>
     public UiTableSort? TableSort()
     {
         var f = UiNative.TableSortSpecsSlot;
