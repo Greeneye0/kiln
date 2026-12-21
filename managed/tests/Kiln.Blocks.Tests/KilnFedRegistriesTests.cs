@@ -21,12 +21,14 @@ public sealed class KilnFedRegistriesTests : IDisposable
         public readonly Dictionary<string, string> Text = new(StringComparer.Ordinal);
         public readonly Dictionary<string, ulong> Owners = new(StringComparer.Ordinal);
         public int Calls;
+        public readonly Dictionary<string, int> CallsTo = new(StringComparer.Ordinal);  // Entries calls per registry
         public string? Refuse;
         public string? Broken;
         public (int Rc, string Text) Declare(ulong owner, string schema) => (0, "{\"ok\":true}");
         public (int Rc, string Text) Entries(ulong owner, string registry, string entries)
         {
             Calls++;
+            CallsTo[registry] = CallsTo.GetValueOrDefault(registry) + 1;
             if (registry == Broken) return (1, "");
             if (Refuse is { } why) return (1, new JsonObject { ["ok"] = false, ["error"] = why }.ToJsonString());
             Owners[registry] = owner;
@@ -605,11 +607,14 @@ public sealed class KilnFedRegistriesTests : IDisposable
             var next = new ModBlocks(id, 103);
             Compiler.Define(next, "fox", CostBlock());
             Publish(id, "axe", ledger: next);
-            var before = _fake.Calls;
+            // kiln:toolFamilies' snapshots only. The unload resets the mod's blocks, and that gives kiln:lootTables its first,
+            // empty, entries when nothing gave them before in this process (LootTableRegistry keeps what it last gave for the
+            // process: whether it gives now depends on the tests that ran before, as alone it always does)
+            var before = _fake.CallsTo.GetValueOrDefault(Families);
             caller.Retire();
-            Assert.Equal(before + 1, _fake.Calls); // one tool snapshot after both owners leave
+            Assert.Equal(before + 1, _fake.CallsTo.GetValueOrDefault(Families)); // one tool snapshot after both owners leave
             BlockJson.Unloaded(data);
-            Assert.Equal(before + 1, _fake.Calls); // a later pass cannot repeat the removal
+            Assert.Equal(before + 1, _fake.CallsTo.GetValueOrDefault(Families)); // a later pass cannot repeat the removal
             Assert.Null(data.DataOwner);
             late(Assert.Fail);
             Assert.Null(Pets.Definition($"{id}:fawn"));
