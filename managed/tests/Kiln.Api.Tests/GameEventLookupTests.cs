@@ -231,6 +231,31 @@ public sealed unsafe class GameEventLookupTests : IDisposable
         Assert.Equal((7, 9903ul), (_postValue, _postOwner));
     }
 
+    // A late call (code of a mod that already unloaded: its thread, a timer, an await) posted the event: for the gone mod's
+    // owner on the tick, or for no mod from its own thread. It posts nothing now and answers false; a live mod's post is
+    // recorded for it as before (above).
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_posts_nothing_and_answers_false()
+    {
+        var tail = (TypesNative.TableTail*)Alloc(sizeof(TypesNative.TableTail));
+        tail->Base = *(TypesNative.Table*)_backend.Types;
+        tail->Base.Header.Size = (uint)sizeof(TypesNative.TableTail);
+        tail->EventPostBy = &EventPostBy;
+        _backend.Types = (nint)tail;
+        var old = HostAccess.CreateContext(new ModInfo("late-poster", "late-poster", "1.0.0", Path.GetTempPath()), 9904, Path.GetTempPath());
+        var answers = new List<bool>();
+        Kiln.TestKit.LateCalls.LateCall(old, () =>
+        {
+            var posted = GameEvents.Post("AreaDepositEvent", new Dictionary<string, object?> { ["amount"] = 8 });
+            lock (answers) answers.Add(posted);
+        }, () => _posts);
+        Kiln.TestKit.LateCalls.LateCall(old, () => GameEvents.Post(GameTypes.Find("AreaDepositEvent")!, new Dictionary<string, object?> { ["amount"] = 9 }),
+            () => _posts);
+        Assert.Equal(3, answers.Count);
+        Assert.All(answers, Assert.False);
+        Assert.Equal(0, _posts);
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static nuint ServerWorld() => 1;
 

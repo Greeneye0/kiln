@@ -809,30 +809,36 @@ public static unsafe class GameEvents
 
     /// <summary>Posts an event with the named fields set (checked; unnamed fields, including timeStamp, are 0). The game
     /// handles it at the start of the next step. False when its queue is full this step. Throws for an unknown type,
-    /// a type the world has no stream for, or a value that does not fit. The name is resolved once per process.</summary>
+    /// a type the world has no stream for, or a value that does not fit. The name is resolved once per process. A late
+    /// call (code of a mod that already unloaded: from a thread, a timer or an await) posts nothing and answers false,
+    /// before any check (since 1.0).</summary>
     public static bool Post(string type, IReadOnlyDictionary<string, object?> fields)
     {
+        if (!ModContext.TryCaller("GameEvents.Post", out var caller)) return false;
         Services.RequireTickThread("GameEvents.Post");
         ArgumentNullException.ThrowIfNull(fields);
         var tbl = GameTypes.Table;
         if (tbl == null) throw new NotSupportedException("kiln.types is not running");
-        return PostOf(tbl, EventType(tbl, type), fields);
+        return PostOf(tbl, EventType(tbl, type), fields, caller);
     }
 
     /// <summary><see cref="Post(string, IReadOnlyDictionary{string, object})"/> for a type resolved once. Throws
-    /// <see cref="ArgumentException"/> when <paramref name="type"/> is not an ECS event type. Since 0.2.0-dev.30.3
-    /// (mod API 0.2.13).</summary>
+    /// <see cref="ArgumentException"/> when <paramref name="type"/> is not an ECS event type. A late call posts nothing and
+    /// answers false (since 1.0). Since 0.2.0-dev.30.3 (mod API 0.2.13).</summary>
     public static bool Post(GameType type, IReadOnlyDictionary<string, object?> fields)
     {
+        if (!ModContext.TryCaller("GameEvents.Post", out var caller)) return false;
         Services.RequireTickThread("GameEvents.Post");
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(fields);
         var tbl = GameTypes.Table;
         if (tbl == null) throw new NotSupportedException("kiln.types is not running");
-        return PostOf(tbl, RequireEvent(tbl, type, type.QualifiedName), fields);
+        return PostOf(tbl, RequireEvent(tbl, type, type.QualifiedName), fields, caller);
     }
 
-    private static bool PostOf(TypesNative.Table* tbl, GameType t, IReadOnlyDictionary<string, object?> fields)
+    // caller: the calling mod, as ModContext.TryCaller read it (null: Kiln's own): its owner is what Services.CallerOwner
+    // answers for the same thread, so a live mod's post is recorded for it as before
+    private static bool PostOf(TypesNative.Table* tbl, GameType t, IReadOnlyDictionary<string, object?> fields, ModContext? caller)
     {
         if (t.Size <= 0 || t.Size >= 0x100) throw new ArgumentException($"{t} is too big to post");
         var v = ReflectedValue.Owned(t, new byte[t.Size]);
@@ -844,7 +850,7 @@ public static unsafe class GameEvents
         var tail = (TypesNative.TableTail*)tbl;
         fixed (byte* p = bytes)
             r = tbl->Header.Size >= (uint)sizeof(TypesNative.TableTail) && tail->EventPostBy != null
-                ? tail->EventPostBy(Services.CallerOwner, (nuint)world, t.Hash, p, (uint)bytes.Length)  // the Gate records it for the mod
+                ? tail->EventPostBy(caller?.Owner ?? 0, (nuint)world, t.Hash, p, (uint)bytes.Length)  // the Gate records it for the mod
                 : tbl->EventPost((nuint)world, t.Hash, p, (uint)bytes.Length);
         return r switch
         {
