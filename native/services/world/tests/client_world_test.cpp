@@ -647,6 +647,37 @@ int main(int argc, char** argv) {
                   w.find("DiedEvent #30*, HitEvent #10*, PickupEvent #20*") != std::string::npos && hit(hbn) == 2,
               "world slots: a both declaration a native plugin binds: refused with the native binder's reason (splitting it would "
               "not change a native binding's order), not the both one");
+        // A both declaration this client world refused while nobody had bound it (the both reason above), bound late in
+        // the same world (Main's 2c9133c2bf, with 1.0's texts): the reason is its binder's. A native plugin reads the native
+        // binder's reason, not the two-worlds advice it cannot act on; a Kiln.Api binding after it reads that advice again.
+        // Neither runs here, and the slots stay name order.
+        {
+            Seen seen_both_late;
+            seen_both_late.program = hmb;
+            KilnHandle bnl = 0, bal = 0;
+            std::string native_why, api_why;
+            const bool native = bind_program_world(kNativeOwner, kstr("writer"), kstr("cw_both"), KILN_WORLD_CLIENT, look,
+                                                   nullptr, &seen_both_late, &bnl) == KILN_OK;
+            const int native_state = state_of(hmb, KILN_WORLD_CLIENT, &native_why);
+            run(hmb, client.storage());
+            const bool unbound = unbind_program_world(bnl) == KILN_OK;
+            const bool api = bind_program_world(11, kstr("writer"), kstr("cw_both"), KILN_WORLD_CLIENT, look, nullptr,
+                                                &seen_both_late, &bal) == KILN_OK;
+            const int api_state = state_of(hmb, KILN_WORLD_CLIENT, &api_why);
+            check(native && native_state == KILN_PROGRAM_REFUSED &&
+                      native_why.find("and a native plugin bound the declaration, which keeps name order for it as before "
+                                      "1.0") != std::string::npos &&
+                      native_why.find("\"world\": \"both\"") == std::string::npos &&
+                      native_why.find("DiedEvent #30*, HitEvent #10*, PickupEvent #20*") != std::string::npos && unbound,
+                  "world slots: a both declaration refused before a native plugin binds it late: the native binder's reason, "
+                  "not the both one (RED before the rehint_side port)");
+            check(api && api_state == KILN_PROGRAM_REFUSED && api_why.find("\"world\": \"both\"") != std::string::npos &&
+                      api_why.find("and a native plugin bound the declaration") == std::string::npos &&
+                      api_why.find("DiedEvent #30*, HitEvent #10*, PickupEvent #20*") != std::string::npos &&
+                      seen_both_late.calls == 0 && hit(hmb) == 2,
+                  "world slots: and Kiln.Api's binding after it: the both reason again; no call ran, name-order slots");
+            check(unbind_program_world(bal) == KILN_OK, "world slots: that late binding unbinds");
+        }
         run(hmn, client.storage());
         check(state_of(hmn, KILN_WORLD_CLIENT, &w) == KILN_PROGRAM_REFUSED &&
                   w.find("and a native plugin bound the declaration, which keeps name order for it as before 1.0") !=
