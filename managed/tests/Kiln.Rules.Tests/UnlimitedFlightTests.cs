@@ -303,7 +303,7 @@ public static unsafe class UnlimitedFlightScenario
     }
 
     // Record the existing native tables; no game, no hooks or packets are installed by these tests.
-    private sealed class Environment : IDisposable
+    internal sealed class Environment : IDisposable  // also FlightPoseInEffectScenario's
     {
         private readonly List<(FieldInfo Field, object? Before, nint Memory)> _fields = [];
         private readonly Type _engine = typeof(Network).Assembly.GetType("Kiln.NetEngine", true)!;

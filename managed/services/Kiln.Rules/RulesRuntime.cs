@@ -333,6 +333,7 @@ internal static unsafe class RulesRuntime
         var input = key ? RulesNet.FlightInputOf(player) : default;
         var rules = WithFlightKey(RulesCrafting.Supported(RulesMath.Combine(player, matching, _limits, input.Takeoff)), input, key);
         rules = WithFlightSpeeds(rules, CanPredictFlightSpeeds(player));
+        rules = WithFlightPose(rules, CanPredictLevitate(player));
         if (rules.CharacterFlight != CharacterFlightMode.BuildingArea) return rules;
         try
         {
@@ -389,6 +390,20 @@ internal static unsafe class RulesRuntime
     // joined game once its connection says it reads them (kiln:rules message 2's features word, since 0.2.0-dev.33.23).
     internal static bool CanPredictFlightSpeeds(EntityId player) => ClientOf(player) is RulesClient.Host or RulesClient.Simulated ||
         Network.Available && RulesNet.FlightSpeedsReady(Network.PeerOf(player));
+
+    /// <summary>The flight pose in effect for <paramref name="rules"/>: <see cref="FlightPose.Levitate"/> for a player whose
+    /// game has not confirmed it (<paramref name="ready"/> false: a Kiln before 0.2.0-dev.32.38, a game without the upright
+    /// idle, or one that has not said so yet) is <see cref="FlightPose.Superman"/> on both sides (Held), so the read-back
+    /// says that too. A fallback, not a refusal: Denied names nothing, as for a server without Levitate
+    /// (RulesCrafting.Supported). The other poses need no confirmation.</summary>
+    internal static EffectiveRules WithFlightPose(EffectiveRules rules, bool ready) =>
+        ready || rules.FlightPose != FlightPose.Levitate ? rules : rules with { FlightPose = FlightPose.Superman };
+
+    // Levitate reaches the player's prediction: the host's own player and Kiln's characters always (this server's hooks and
+    // rules.flight_levitate decide, RulesCrafting.Supported), a joined game once its connection confirms the pose hook
+    // (kiln:rules message 2, since 0.2.0-dev.32.38).
+    internal static bool CanPredictLevitate(EntityId player) => ClientOf(player) is RulesClient.Host or RulesClient.Simulated ||
+        Network.Available && RulesNet.LevitateReady(Network.PeerOf(player));
 
     internal static EffectiveRules InFlightArea(EffectiveRules rules, WorldPosition? at, IReadOnlyList<PlayerBase> bases) =>
         rules with { FlightAreaAllowed = at is { } p && bases.Any(b => b.Contains(p)) };
@@ -588,10 +603,9 @@ internal static unsafe class RulesRuntime
     private static RulesNativePart Held(PlayerState s)
     {
         var part = s.Effective.Native;
-        // Downgrade both the server and the player's prediction together until this connection confirms Levitate.
-        if ((part.Flags & RulesNative.FlightPoseMask) == RulesNative.FlightPoseLevitate &&
-            ClientOf(s.Entity) is not (RulesClient.Host or RulesClient.Simulated) &&
-            (!Network.Available || !RulesNet.LevitateReady(Network.PeerOf(s.Entity))))
+        // Downgrade both the server and the player's prediction together until this connection confirms Levitate. Combine
+        // already says Superman for such a player (WithFlightPose); this holds it from the step its connection changes.
+        if ((part.Flags & RulesNative.FlightPoseMask) == RulesNative.FlightPoseLevitate && !CanPredictLevitate(s.Entity))
             part = part with { Flags = part.Flags & ~RulesNative.FlightPoseMask };
         // The same for the flight's vertical speeds (since 0.2.0-dev.33.23): an older game would climb at 8 m/s in its
         // prediction while the server's character climbs at the rule's speed, and be corrected every step. Combine already

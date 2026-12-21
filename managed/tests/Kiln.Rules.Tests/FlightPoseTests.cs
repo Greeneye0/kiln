@@ -104,6 +104,29 @@ public class FlightPoseTests
     }
 
     [Fact]
+    public void TheReadBackSaysSupermanForAPlayerWhoseGameCannotShowLevitate()
+    {
+        var levitate = Combine(Flight with { FlightPose = FlightPose.Levitate });
+        Assert.Same(levitate, RulesRuntime.WithFlightPose(levitate, ready: true));
+        // a game that has not confirmed Levitate flies as Superman on both sides (Held): Rules.Of says so
+        var held = RulesRuntime.WithFlightPose(levitate, ready: false);
+        Assert.Equal(FlightPose.Superman, held.FlightPose);
+        Assert.Equal(Combine(Flight).Native, held.Native);
+        Assert.Equal(levitate.Native.Flags & ~RulesNative.FlightPoseMask, held.Native.Flags);  // what Held gives the hooks
+        Assert.Empty(held.Denied);  // a fallback, as on a server without Levitate (RulesCrafting.Supported)
+        Assert.DoesNotContain("pose:", held.ToString());
+        // the other poses need no confirmation; NoClip's flight is held the same way
+        foreach (var pose in new[] { FlightPose.Superman, FlightPose.Hover, FlightPose.None })
+        {
+            var r = Combine(Flight with { FlightPose = pose });
+            Assert.Same(r, RulesRuntime.WithFlightPose(r, ready: false));
+        }
+        var clip = RulesRuntime.WithFlightPose(Combine(new PlayerRules { NoClip = true, FlightPose = FlightPose.Levitate }), ready: false);
+        Assert.Equal(FlightPose.Superman, clip.FlightPose);
+        Assert.Equal(0u, clip.Native.Flags & RulesNative.FlightPoseMask);
+    }
+
+    [Fact]
     public void TheRuleSetSetLastWins()
     {
         Assert.Equal(FlightPose.None, Combine(Flight, new PlayerRules { FlightPose = FlightPose.Hover }, new PlayerRules { FlightPose = FlightPose.None }).FlightPose);
