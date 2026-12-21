@@ -3931,12 +3931,12 @@
             "ui/xp.textSize"
           ],
           "literals": [
-            "native/core/src/services/ui_values_internal.h:745 0x150 (text object size bounding the fields)",
+            "native/core/src/services/ui_values_internal.h:746 0x150 (text object size bounding the fields)",
             "native/core/src/services/ui_values_service.cpp:413 0x80 (frame buffer; the game's is 0x28)",
             "native/core/src/services/ui_values_service.cpp:399 0x200 (text object buffer)",
             "native/core/src/services/ui_values_service.cpp:419 8 (small-size flag)",
             "native/core/src/services/ui_native_hudline.cpp:339 +5 (rip past the draw call)",
-            "native/core/src/services/ui_values_internal.h:745 0x150 (text object size bounding the fields)"
+            "native/core/src/services/ui_values_internal.h:746 0x150 (text object size bounding the fields)"
           ],
           "at": "native/core/src/services/ui_values_service.cpp:408"
         },
@@ -4145,9 +4145,9 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:812 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
           "native/core/src/services/ui_values_slots.cpp:363 22 / 41 / 28 (HudScreenType numbers: chest, chest-style transfer, factory; the screens whose container is proven)",
-          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4209,8 +4209,8 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:812 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
-          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4361,14 +4361,14 @@
             "ui/tt.palUnique"
           ],
           "literals": [
-            "native/core/src/services/ui_values_internal.h:745 0x150 (the game's text object size bounding the field offsets)",
+            "native/core/src/services/ui_values_internal.h:746 0x150 (the game's text object size bounding the field offsets)",
             "native/core/src/services/ui_values_service.cpp:306 0x200 (Kiln's buffer for the text object)",
             "native/core/src/services/ui_values_service.cpp:316 {1, 0} (UiNodeSize mode)",
             "native/core/src/services/ui_values_service.cpp:324 0x40 / bits |= 1 (colour flags)",
             "native/core/src/services/ui_values_service.cpp:330 8 (small-size flag)",
             "native/core/src/services/ui_values_tooltip.cpp:308 0x101 / 0x102 (alignment)",
             "native/core/src/services/ui_values_tooltip.cpp:164 0x100 (palette entry bound)",
-            "native/core/src/services/ui_values_internal.h:745 0x150 (the game's text object size bounding the field offsets)"
+            "native/core/src/services/ui_values_internal.h:746 0x150 (the game's text object size bounding the field offsets)"
           ],
           "at": "native/core/src/services/ui_values_service.cpp:303"
         }
@@ -4384,9 +4384,9 @@
         "native/core/src/services/ui_values_tooltip.cpp:274-312",
         "native/core/src/services/ui_values_tooltip.cpp:792-821",
         "native/core/src/services/ui_values_service.cpp:300-347",
-        "native/core/src/services/ui_values_internal.h:728-745",
+        "native/core/src/services/ui_values_internal.h:729-746",
         "native/core/src/services/ui_values_tooltip.cpp:792-821",
-        "native/core/src/services/ui_values_internal.h:728-745"
+        "native/core/src/services/ui_values_internal.h:729-746"
       ],
       "confidence": "checked"
     },
@@ -4588,8 +4588,8 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:812 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
-          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4653,8 +4653,8 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:812 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
-          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4786,8 +4786,8 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:812 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
-          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4841,8 +4841,8 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:812 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
-          "native/core/src/services/ui_values_internal.h:642 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
