@@ -53,4 +53,28 @@ public sealed class GemSocketsGateTests
         Assert.Equal(3, answers.Count);
         Assert.All(answers, r => Assert.Equal(new GemSocketsSetup(GemSocketKinds.Rings, false, "the mod has unloaded", false, "the mod has unloaded"), r));
     }
+
+    // The retired instance's own call (Kiln running its code as it unloads) of a mod built for the Gate goes where it went
+    // before 1.0: the registry path, where a server's Registries answer a retired mod. Here (no kiln.items, no kiln.ui.values)
+    // that is the answer a live mod gets, not the late one, and it allows nothing. With no mod on its thread the same mod's
+    // call is late.
+    [Fact]
+    public void A_gate_mods_retired_instance_keeps_its_answer_from_before_1_0()
+    {
+        var late = new GemSocketsSetup(GemSocketKinds.Rings, false, "the mod has unloaded", false, "the mod has unloaded");
+        GemSocketsSetup live;
+        var was = ModContext.CurrentMod;
+        ModContext.CurrentMod = Mod(1);
+        try { live = Gems.AllowSockets(GemSocketKinds.Rings, 0.5); }
+        finally { ModContext.CurrentMod = was; }
+        Assert.NotEqual(late, live);
+        var mod = Mod(1);
+        var answers = new List<GemSocketsSetup>();
+        void Call() { var r = Gems.AllowSockets(GemSocketKinds.Rings, 0.5); lock (answers) answers.Add(r); }
+        LateCalls.LateCall(mod, Call, () => Gems.SocketKinds, LateCallShapes.OnTick | LateCallShapes.DeadOnWorker, refused: static _ => false);
+        Assert.Equal(new[] { live, live }, answers);
+        answers.Clear();
+        LateCalls.LateCall(mod, Call, () => Gems.SocketKinds, LateCallShapes.NullUnderFlow, refused: static _ => false);
+        Assert.Equal(late, Assert.Single(answers));
+    }
 }
