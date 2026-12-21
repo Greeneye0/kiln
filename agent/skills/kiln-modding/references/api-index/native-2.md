@@ -584,7 +584,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_npcai.h `KilnNpcAiApi.relation_get` @32 `0.2.0` — The table's relation of a toward b (KILN_REL_GAME when none).
 - kiln_npcai.h `KilnNpcAiApi.entity_row` @40 `0.2.0` — Entity e toward every faction: 256 relations (KILN_REL_*), or NULL to clear.
 - kiln_npcai.h `KilnNpcAiApi.pair_set` @48 `0.2.0` — Entity e toward entity other, for 'seconds' (0..86400, finite; 0: until cleared).
-- kiln_npcai.h `KilnNpcAiApi.pair_clear` @56 `0.2.0` — Clears every pair of e this owner set.
+- kiln_npcai.h `KilnNpcAiApi.pair_clear` @56 `0.2.0` — Clears every pair and mark of e this owner set.
 - kiln_npcai.h `KilnNpcAiApi.query` @64 `0.2.0` — What the game's checks answer for entity a about entity b, as the hooks answer them (Kiln's relation, else...
 - kiln_npcai.h `KilnNpcAiApi.query_factions` @72 `0.2.0` — The same by faction value, the table, else HostileValue(a, b) and FriendValue(a, b).
 - kiln_npcai.h `KilnNpcAiApi.status` @80 `0.2.0` — Thread-safe; entity counts and mapped count describe the last Pre.
@@ -604,3 +604,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_npcspeech.h `KilnNpcSpeechApi.dialog_status` @72 `0.2.33` — Any thread.
 - kiln_npcspeech.h `KilnNpcSpeechApi.menu_say` @80 `0.2.33` — One text (a tag) in the speech box of the NPC's dialogue menu on this game: now if it is open, else when...
 - kiln_npcspeech.h `KilnNpcSpeechApi.topics` @88 `0.2.33` — The NPC's Kiln topics (0..KILN_SPEECH_MAX_TOPICS; replaces the last call's, n 0 clears): rows after the...
+
+## services/kiln_pacing.h — service `kiln.pacing`
+### KilnPacingApi — 48 bytes
+- kiln_pacing.h `KilnPacingApi.sites` @8 `0.2.0` — The places this build has (KILN_PACING_*).
+- kiln_pacing.h `KilnPacingApi.set_receiver` @16 `0.2.0` — The one receiver of loop and server waits (the managed half; either may be NULL).
+- kiln_pacing.h `KilnPacingApi.arm` @24 `0.2.0` — Which places deliver now (KILN_PACING_LOOP_WAIT | MESSAGE_WAIT | SERVER_WAIT).
+- kiln_pacing.h `KilnPacingApi.cap_task_workers` @32 `0.2.0` — Caps the worker threads each task group starts with (0: leave a group).
+- kiln_pacing.h `KilnPacingApi.status` @40 `0.2.0`

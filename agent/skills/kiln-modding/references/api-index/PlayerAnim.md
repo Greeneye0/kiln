@@ -2,12 +2,23 @@
 
 ## ActorAnimations `0.2.58` — Animation-only requests on the authoritative server world.
 - `static DefineSequence(BootContext boot, string name, Guid state, TimeSpan duration) -> bool` — Declares a one-shot animation of an actor during the mod's `Mod.OnBoot`.
+- `static FindSequence(string mod, string name) -> ActorSequenceInfo?` `upcoming` — Mod `mod`'s actor sequence `name` as `ActorAnimations.DefineSequence` declared it in this process, and whether the...
 - `static OverrideLocomotion(EntityId actor, Guid? idle, Guid? moving, int priority = 0) -> AnimationRequest` — Supplies the actor's declared idle and moving states.
 - `static OverrideLocomotionStates(EntityId actor, uint? idle, uint? moving, int priority = 0) -> AnimationRequest` — Supplies idle and moving state IDs from a body's animation registry.
 - `static Play(EntityId actor, string sequence, int priority = 0) -> AnimationRequest` — Requests this mod's declared animation on the actor.
 - `static Release(AnimationLease lease) -> bool` — Releases an owned request.
 - `static SetLocomotion(AnimationLease lease, Guid? idle, Guid? moving) -> bool` — Updates an owned locomotion request in place.
 - `static SetLocomotionStates(AnimationLease lease, uint? idle, uint? moving) -> bool` — Updates an owned locomotion request using state IDs from a body's animation registry.
+
+## ActorSequenceInfo `upcoming` — An actor sequence a mod declared with `ActorAnimations.DefineSequence`, as `ActorAnimations.FindSequence` reads it back: the declaration in the terms it took, and...
+- `ActorSequenceInfo(string Mod, string Name, Guid State, TimeSpan Duration, bool? Served, string? Reason)`
+- `DisplayName { get; } -> string` — A readable name made from `ActorSequenceInfo.Name` (`DisplayNames.FromDebugName`), or the name as it stands; never...
+- `Duration { get; init; } -> TimeSpan` — How long it plays, as declared.
+- `Mod { get; init; } -> string` — The declaring mod's id (the `BootContext`'s mod).
+- `Name { get; init; } -> string` — The sequence's name, as declared: what `ActorAnimations.Play` takes.
+- `Reason { get; init; } -> string?` — Null when served; otherwise why it is not served, or why Kiln cannot ask here.
+- `Served { get; init; } -> bool?` — True: the game serves the sequence in the running server world, so `ActorAnimations.Play` can request it.
+- `State { get; init; } -> Guid` — The actor's animation state it plays, as declared.
 
 ## AnimationLease `0.2.58` — A world- and spawn-qualified request owned by the mod that made it.
 - `Status { get; } -> AnimationPlaybackStatus` — The status of this request.

@@ -1,5 +1,11 @@
 # Blocks (Kiln.Blocks): items, part 2 of 2
 
+## LootStack — What a roll gave: an item, by the name the game and `Items.Give` know it by, and how many.
+- `LootStack()`
+- `LootStack(string Item, int Count)`
+- `Count { get; init; } -> int` — How many, 1..65535.
+- `Item { get; init; } -> string` — The item's name in the game.
+
 ## LootTableBlock — A table of what drops.
 - `DropsLike { get; init; } -> ItemRef?` — Not a field of a loot table: see `DropPlace.DropsLike`.
 - `Entries { get; init; } -> IReadOnlyList<LootEntry>` — What can come up.
@@ -191,9 +197,9 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 enum: Harvest, Flatten, Glide, Hook, Fish, Light
 
 ## VisualBlock — What an item looks like.
-- `Animated { get; init; } -> AnimatedModel?` — A model with moving parts for the hand: a skinned model of the mod's own and the graph that plays its clip.
+- `Animated { get; init; } -> AnimatedModel?` — A model with moving parts: a skinned model of the mod's own and the graph that moves it.
 - `Dropped { get; init; } -> ItemRef?` — A game item, or an item of this mod, whose model this item shows lying on the ground.
-- `Icon { get; init; } -> string?` — The icon alone: `item:<name>`, or a PNG in the mod's folder (then `clients: mod`).
+- `Icon { get; init; } -> string?` — The icon alone: `item:<name>`, or a PNG in the mod's folder.
 - `Like { get; init; } -> ItemRef?` — A game item, or an item of this mod, whose whole look this item takes: held or worn model, dropped model, collection...
 - `Model { get; init; } -> string?` — The model alone: `item:<name>`, or the GUID of a model your `assets/assets.json` serves (then `clients: mod`).
 - `Tint { get; init; } -> string?` — `#rrggbb`: the colour of the parts the game lets you tint.

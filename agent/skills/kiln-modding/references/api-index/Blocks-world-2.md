@@ -1,14 +1,5 @@
 # Blocks (Kiln.Blocks): world, part 2 of 2
 
-## MaterialTweakBlock — Changes a game material in place: `Material = GameMaterials.StoneRough, Strength = new() { Hardness = Hardness.Unbreakable }`.
-- `Material { get; init; } -> string` — The game material: a `GameMaterials` name, `Cell<id>`, or the material's GUID.
-- `Strength { get; init; } -> PartRef<StrengthBlock>?` — What it takes to dig it.
-- `Surface { get; init; } -> PartRef<SurfaceBlock>?` — New pictures for it: a layer written here replaces the game's, the rest stays.
-
-## MenuBlock — The crafting menu a station opens.
-- `Like { get; init; } -> StationKind?` — The station whose menu it opens.
-- `Tabs { get; init; } -> IReadOnlyList<StationMenuTabBlock>?` `0.2.17` — The menu in tabs of its own: each tab a name, the icon of a tab of the menu it is `MenuBlock.Like`, and sets of...
-
 ## MenuDefinitionResult `0.2.17` — What `StationMenus.Define` answered.
 - `Generation { get; init; } -> ulong` — The generation of this game's station menus after the call.
 - `Ok { get; init; } -> bool` — The layout is stored and shows on the station's menu.
@@ -242,6 +233,14 @@ enum: Done, Partial, NotEnough, NoRoom, NotAStation, NoBase, NoRecipe, WrongWork
 - `Key { get; init; } -> string` — The layout's key in your mod: letters, digits, '.', '_' and '-', at most 64.
 - `Tabs { get; init; } -> IReadOnlyList<StationMenuTabBlock>` — The tabs, 1 to 15.
 
+## StationMenuLayer `upcoming` — A layout a mod laid over a station's menu with `StationMenus.Define`, as the store holds it (`StationMenus.Find`, `StationMenus.Layers`).
+- `Definition { get; } -> StationMenuDefinition` — The layout as Define took it (a copy: changing its lists changes nothing in Kiln).
+- `DefinitionId { get; } -> Guid` — The layout's id: `StationMenuRegistration.DefinitionId`.
+- `DisplayName { get; } -> string` — "spells (rune-mod, 3 tabs)".
+- `Generation { get; } -> ulong` — The generation of this game's station menus when the store took this layout (the same layout defined again keeps it).
+- `Mod { get; } -> string` — The id of the mod that defined it.
+- `Station { get; } -> BlockHandle<StationBlock>` — The station it lies over, as Define took it.
+
 ## StationMenuRegistration `0.2.17` — A layout `StationMenus.Define` laid over a station's menu.
 - `DefinitionId { get; } -> Guid` — The layout's id: the same for your mod and the definition's key on every machine.
 - `Dispose() -> void` — Takes the layout off.
@@ -249,6 +248,8 @@ enum: Done, Partial, NotEnough, NoRoom, NotAStation, NoBase, NoRecipe, WrongWork
 
 ## StationMenus `0.2.17` — Station menus with tabs of their own, laid out at run time.
 - `static Define(BlockHandle<StationBlock> station, StationMenuDefinition definition) -> MenuDefinitionResult` — Lays `definition` over the menu of `station`, as a layer of the calling mod.
+- `static Find(string key) -> StationMenuLayer?` `upcoming` — The calling mod's layer of the key `key` (`StationMenuDefinition.Key`): the station and the definition as...
+- `static Layers(BlockHandle<StationBlock> station) -> IReadOnlyList<StationMenuLayer>` `upcoming` — Every mod's layers that `StationMenus.Define` laid over `station` on this game and the store holds, in the order the...
 
 ## StationMenuSetBlock `0.2.17` — A set of recipes in a tab, under a heading of its own.
 - `Heading { get; init; } -> UiText?` — The heading over the set.

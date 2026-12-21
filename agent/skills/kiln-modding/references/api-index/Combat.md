@@ -13,8 +13,8 @@
 - `static GameComboSpeedWith(ItemId weapon, IEnumerable<uint> skillNodes) -> GameComboSpeed?` `0.2.37` — The same for any set of skill nodes (skill node ids, unlocked or not): what those nodes would do to the weapon's combo.
 - `static Get(EntityId player, ActionKind kind) -> double` — The effective multiplier: every mod's value multiplied, clamped to [`ActionSpeed.Min`, `ActionSpeed.Max`].
 - `static GetCategory(EntityId player, WeaponCategory category) -> double` `0.2.37` — The effective multiplier of one weapon class for a player: every mod's value multiplied, clamped.
-- `static GetCategoryDefault(WeaponCategory category) -> double` `0.2.71` — The effective default multiplier of one weapon class: what `ActionSpeed.SetCategoryDefault` set, every mod's default...
-- `static GetDefault(ActionKind kind) -> double` `0.2.71` — The effective default multiplier of `kind`: what `ActionSpeed.SetDefault` set, every mod's default multiplied and...
+- `static GetCategoryDefault(WeaponCategory category) -> double` `upcoming` — The effective default multiplier of one weapon class: what `ActionSpeed.SetCategoryDefault` set, every mod's default...
+- `static GetDefault(ActionKind kind) -> double` `upcoming` — The effective default multiplier of `kind`: what `ActionSpeed.SetDefault` set, every mod's default multiplied and...
 - `static GetEffective(EntityId player, ActionKind kind, WeaponCategory category) -> double` `0.2.37` — The multiplier an action of `kind` with an item of `category` runs at: the kind's effective multiplier times the...
 - `static GetEffectiveForItem(EntityId player, ActionKind kind, ItemId item) -> double` `0.2.56` — The multiplier an action of `kind` with `item` runs at for a player: the kind's effective multiplier times the...
 - `static GetItem(ItemId item) -> double` `0.2.56` — The effective factor of one item: every mod's value and the items registry's `attackSpeed` factor multiplied...
@@ -113,7 +113,7 @@ enum: None, Melee, Ranged, Magic, Tool, Other, Area, SkillShot
 - `static AddHealingReceived(EntityId entity, double share) -> IDisposable` `0.2.56` — Changes the healing `entity` receives by `share`: 0.25 is a quarter more, -0.5 half, -1 none.
 - `static Available { get; } -> bool` — True when health access works on this build and a server world runs.
 - `static Damage(EntityId target, int amount, EntityId attacker = default(EntityId), DamageOptions? options = null) -> Task<HitResult>` — Deals `amount` damage to `target` as an engine hit from `attacker` (kill credit and XP go to the attacker when it is...
-- `static DamageOfKind(EntityId target, int amount, DamageType kind, EntityId attacker = default(EntityId), DamageOptions? options = null) -> Task<HitResult>` `0.2.71` — Deals `amount` damage of kind `kind` to `target` as the game's own hit from `attacker`: the target's resistances to...
+- `static DamageOfKind(EntityId target, int amount, DamageType kind, EntityId attacker = default(EntityId), DamageOptions? options = null) -> Task<HitResult>` `upcoming` — Deals `amount` damage of kind `kind` to `target` as the game's own hit from `attacker`: the target's resistances to...
 - `static GetHealth(EntityId entity) -> Health?` — The entity's health, or null when it has none (props without Health, unknown ids).
 - `static GetMaxHealth(EntityId entity) -> MaxHealthResult` `0.2.39` — The entity's maximum health with Kiln's raise of it (`MaxHealthResult.Natural`, `MaxHealthResult.Bonus`, the targets).
 - `static Heal(EntityId entity, int amount) -> int` — Heals up to max, silently (no HitEvent).
@@ -180,7 +180,7 @@ enum: Game, Kiln, Other
 - `Regeneration { get; init; } -> bool` — Natural regeneration reaches `EntityHealEvent`.
 - `RegenSeen { get; init; } -> ulong` — Natural regeneration events kiln.combat saw (see `EntityHealEvent`).
 - `RepeatHits { get; init; } -> ulong` — Held hits not reported because they repeat an impact on a target that the engine skips.
-- `Revives { get; init; } -> bool` `0.2.71` — The game's revives are read on this build: `PlayerRevivedEvent` and `PlayerGaveUpEvent` are posted (since...
+- `Revives { get; init; } -> bool` `upcoming` — The game's revives are read on this build: `PlayerRevivedEvent` and `PlayerGaveUpEvent` are posted (since...
 
 ## CostEvent `0.2.56` — One usage cost as the game reads it (`Combat.OnCost`): who pays, from which pool, the game's amount, and the `CostEvent.Amount` the game pays or checks.
 - `Amount { get; set; } -> int` — What the game pays or checks: starts at `CostEvent.GameAmount`, or at what the handler before this one left.
@@ -560,7 +560,7 @@ enum: Value, Base, Multiplier, Adder
 - `Target { get; } -> EntityId` — The entity whose health changes (a creature, not its weakspot).
 - `WeaponCategory { get; } -> byte` — The engine's weapon category of the hit, as the raw number the game uses.
 
-## PlayerDownedEvent `0.2.71` — A player went down (since 0.2.0-dev.33.23): the game marked them Dead.
+## PlayerDownedEvent `upcoming` — A player went down (since 0.2.0-dev.33.23): the game marked them Dead.
 - `Involves(EntityId entity) -> bool` — For event filters (`EventFilter`): the player, the killer or the source.
 - `Killer { get; } -> EntityId` — Root attacker of the killing blow when it was a hit Kiln saw; None otherwise (a fall, drowning, the shroud...
 - `Origin { get; } -> CombatOrigin` — Game/Kiln: the killing blow was a hit of that origin; Other: no hit.
@@ -569,7 +569,7 @@ enum: Value, Base, Multiplier, Adder
 - `Source { get; } -> EntityId` — The killing blow's direct source (weapon, projectile).
 - `Step { get; } -> ulong` — The sim step the death was reported for.
 
-## PlayerGaveUpEvent `0.2.71` — A downed player gave up and respawned (since 0.2.0-dev.33.23), at a flame altar or bed: the only way back in a world of one.
+## PlayerGaveUpEvent `upcoming` — A downed player gave up and respawned (since 0.2.0-dev.33.23), at a flame altar or bed: the only way back in a world of one.
 - `DownedStep { get; } -> ulong` — The sim step the player went down.
 - `Health { get; } -> int` — The player's health when they were back (-1 unknown).
 - `HealthMax { get; } -> int` — The player's maximum health (-1 unknown).
@@ -607,7 +607,7 @@ enum: Value, Base, Multiplier, Adder
 - `Position { get; } -> WorldPosition` — Where the player is (metres).
 - `Step { get; } -> ulong` — The sim step the respawn was reported for.
 
-## PlayerRevivedEvent `0.2.71` — A downed player is back up where they lay (since 0.2.0-dev.33.23), and `PlayerRevivedEvent.Kind` says how: the game's revive (a friend held revive), a mod's...
+## PlayerRevivedEvent `upcoming` — A downed player is back up where they lay (since 0.2.0-dev.33.23), and `PlayerRevivedEvent.Kind` says how: the game's revive (a friend held revive), a mod's...
 - `Health { get; } -> int` — The player's health when the revive was reported (-1 unknown).
 - `HealthMax { get; } -> int` — The player's maximum health (-1 unknown).
 - `Involves(EntityId entity) -> bool` — For event filters (`EventFilter`): the player or the reviver.
@@ -617,10 +617,10 @@ enum: Value, Base, Multiplier, Adder
 - `Reviver { get; } -> EntityId` — Who revived them: the friend who held revive, the reviver a mod named; None for a revive without one and for a heal...
 - `Step { get; } -> ulong` — The sim step the revive was reported for (for a heal: the step the downed state cleared).
 
-## PlayerReviveKind `0.2.71` — How a downed player got back up (`PlayerRevivedEvent.Kind`; since 0.2.0-dev.33.23).
+## PlayerReviveKind `upcoming` — How a downed player got back up (`PlayerRevivedEvent.Kind`; since 0.2.0-dev.33.23).
 enum: Revive, KilnRevive, Heal
 
-## PlayerReviveKindNames `0.2.71` — Names of `PlayerReviveKind` for players.
+## PlayerReviveKindNames `upcoming` — Names of `PlayerReviveKind` for players.
 - `static DisplayName(this PlayerReviveKind kind) -> string` — The kind as players read it, in English: "Revived by a friend", "Revived by a mod", "Healed back up".
 
 ## RegenEvent `0.2.56` — One step of a pool's regeneration (`Combat.OnRegen`): whose pool, the game's rate now, and the `RegenEvent.Rate` the game applies.

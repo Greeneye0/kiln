@@ -516,3 +516,12 @@ enum: Ok, NotAChest, NotPersistent, NoPolicy, NoLock, Busy
 - `Materials { get; } -> IReadOnlyList<Guid>` — Affected material GUIDs, copied at observation.
 - `NewHash { get; } -> string` — The committed table hash; unchanged for a deferred definition.
 - `OldHash { get; } -> string` — The previously observed table hash.
+
+## MaterialTweakBlock — Changes a game material in place: `Material = GameMaterials.StoneRough, Strength = new() { Hardness = Hardness.Unbreakable }`.
+- `Material { get; init; } -> string` — The game material: a `GameMaterials` name, `Cell<id>`, or the material's GUID.
+- `Strength { get; init; } -> PartRef<StrengthBlock>?` — What it takes to dig it.
+- `Surface { get; init; } -> PartRef<SurfaceBlock>?` — New pictures for it: a layer written here replaces the game's, the rest stays.
+
+## MenuBlock — The crafting menu a station opens.
+- `Like { get; init; } -> StationKind?` — The station whose menu it opens.
+- `Tabs { get; init; } -> IReadOnlyList<StationMenuTabBlock>?` `0.2.17` — The menu in tabs of its own: each tab a name, the icon of a tab of the menu it is `MenuBlock.Like`, and sets of...

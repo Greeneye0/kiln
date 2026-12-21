@@ -128,6 +128,12 @@
 - `Version { get; } -> UiStateVersion` — The window's state version after the change.
 - `Window { get; } -> WindowRef` — The window the tab bar or tree is in.
 
+## UiDataPublication `upcoming` — A data source's last committed publication (`Bindings.Current`): what `Bindings.Publish` took, and the version it was committed at.
+- `UiDataPublication(UiDataSnapshot Snapshot, ulong Version)`
+- `DisplayName { get; } -> string` — "3 rows at version 4", "A value at version 1", "5 nodes at version 2".
+- `Snapshot { get; init; } -> UiDataSnapshot` — The publication in the terms Publish took: a scalar, rows in their order, or a tree's nodes (each node before its...
+- `Version { get; init; } -> ulong` — The source's version it was committed at: the `UiDataPublishResult.Version` its Publish answered, and...
+
 ## UiDataPublishResult `0.2.17` — What `Bindings.Publish` returned: the source's version after the publication was committed, or why not (`UiStateReasons.Superseded` when a newer one replaced it first).
 - `UiDataPublishResult(bool Ok, string? Reason, ulong Version)`
 - `Ok { get; init; } -> bool` — True when the publication was committed.
@@ -178,6 +184,7 @@ enum: Scalar, Rows, Tree
 
 ## UiDemandRegistration `0.2.17` — A request that the world collector gather some groups (`BlockUi.DemandWorld`).
 - `Dispose() -> void` — Stops asking.
+- `Fields { get; } -> UiWorldFields` `upcoming` — The groups this registration asks kiln-core to collect: the `fields BlockUi.DemandWorld` took.
 - `Handle { get; } -> ulong` — The collector's handle; 0 when refused.
 - `Ok { get; } -> bool`
 - `Reason { get; } -> string?`

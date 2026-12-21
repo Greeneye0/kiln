@@ -1,13 +1,5 @@
 # Blocks (Kiln.Blocks): npc, part 2 of 2
 
-## NpcBodyBuildState `0.2.17` — Where an NPC block's body of its own stands (`NpcBodies.Status`).
-enum: PendingRestart, Ready, Failed, RemovalPendingRestart, Removed
-
-## NpcBrain — Your code in place of the game's AI, for each creature whose behaviour names it: `Behaviour = new BehaviourBlock { Brain = () => new MyBrain() }`.
-- `virtual Start(NpcControl npc) -> void` — Once, when it takes the creature over.
-- `virtual Stop(NpcControl npc) -> void` — Once, when the creature is gone or the mod unloads.
-- `abstract Tick(NpcControl npc) -> void` — Every step while the creature lives.
-
 ## NpcControl — One creature as a brain sees and drives it.
 - `Alive { get; } -> bool` — True while the creature exists and is not dead.
 - `Attack(string name) -> bool` — Starts one of its attacks by name: its sequence plays, and its hit lands where it lands.
@@ -22,6 +14,7 @@ enum: PendingRestart, Ready, Failed, RemovalPendingRestart, Removed
 - `Pet { get; } -> PetSnapshot?` `0.2.33` — The pet this creature is, when its body is a pet's of a definition with `PetMovementMode.Brain` (Kiln.Pets): its...
 - `PetOwner { get; } -> EntityId` `0.2.33` — The player entity of the pet's owner while they are in game (`NpcControl.Pet`); none otherwise.
 - `Pose(AnimState state) -> void` — Holds a state of its animation while no sequence plays (the state input when nothing else sets one)...
+- `PoseState { get; } -> AnimState?` `upcoming` — The state the game holds in this creature's animation state input now (`ActorInput.defaultAnimationStateId`, what...
 - `Position { get; } -> WorldPosition?` — Where the creature is in metres, or null when it does not exist or has no transform.
 - `Seen { get; } -> IReadOnlyList<EntityId>` — Enemies within its sight, nearest first, looked for four times a second.
 - `Stop() -> void` — Stands still.
@@ -234,6 +227,13 @@ enum: Assigned, ManualSuspended, PendingSpawn, VersionMismatch, Removed
 ## RoutineJobOutcome `upcoming` — How a job ends (`RoutineStation.Work`, `Routines.SettleJob`).
 enum: Done, Failed, NoIngredients, NoOutputSpace
 
+## RoutinePlace `upcoming` — A place of a villager as `Routines.SetPlace` or `Routines.SetPlace` set it (`Routines.PlaceOf`): a point, or the entity it follows.
+- `RoutinePlace()`
+- `RoutinePlace(WorldPosition? At, EntityId Target)`
+- `At { get; init; } -> WorldPosition?` — The point it was set to; null when it follows an entity.
+- `DisplayName { get; } -> string` — "Point (10.0, 0.0, 5.0)" or "Follows entity 42".
+- `Target { get; init; } -> EntityId` — The entity it follows, as SetPlace took it; `EntityId.None` for a point.
+
 ## RoutineResult `0.2.17` — The answer to a change of a villager's routine (assign, remove, resume).
 - `RoutineResult(bool Ok, string? Reason, uint NpcId, ulong Revision)`
 - `NpcId { get; init; } -> uint` — The villager.
@@ -254,12 +254,16 @@ enum: Done, Failed, NoIngredients, NoOutputSpace
 - `static ClearPlace(Villager npc, string name) -> void` `upcoming` — Takes the place `name` of `npc` away: a task that names it is refused `PlaceMissing` until it is set again, and a...
 - `static DefineStation(string name, RoutineStation station) -> void` `upcoming` — Defines the calling mod's station `name` for its routines' `JobTask` windows that name it, or replaces it.
 - `static Inspect(Villager npc) -> RoutineSnapshot?` — The routine on `npc` now (any mod's), or null when it has none.
+- `static PlaceOf(Villager npc, string name) -> RoutinePlace?` `upcoming` — The place `name` of `npc` as the calling mod set it (`Routines.SetPlace` or `Routines.SetPlace`): its point, or the...
+- `static Places(Villager npc) -> IReadOnlyDictionary<string, RoutinePlace>` `upcoming` — Every place the calling mod set on `npc`, by name (as `Routines.PlaceOf` reads each).
 - `static Remove(Villager npc) -> Task<RoutineResult>` — Takes the calling mod's routine off `npc`: the game chooses for it again.
 - `static RemoveStation(string name) -> bool` `upcoming` — Takes the calling mod's station `name` away: its villagers' jobs end without their effect (a job whose effect has...
 - `static Resume(Villager npc) -> Task<RoutineResult>` — Ends the suspension a manual command put on `npc`'s routine: it decides again at the villager's next decision...
 - `static SetPlace(Villager npc, string name, EntityId target) -> void` `upcoming` — Sets the place `name` of `npc` to follow an entity: a player, a creature, another villager.
 - `static SetPlace(Villager npc, string name, WorldPosition at) -> void` `upcoming` — Sets the place `name` of `npc` for the calling mod's routine: its `GoToTask` windows that name it as their anchor...
 - `static SettleJob(Villager npc, ulong invocation, RoutineJobOutcome outcome) -> bool` `upcoming` — Settles the job a villager of the calling mod's routine works at: the job task `invocation`...
+- `static Station(string name) -> RoutineStation?` `upcoming` — The calling mod's station `name` as `Routines.DefineStation` took it (the same spots, needs, room and...
+- `static Stations { get; } -> IReadOnlyDictionary<string, RoutineStation>` `upcoming` — Every station of the calling mod, by name (as `Routines.Station` reads each).
 
 ## RoutineSnapshot `0.2.17` — A villager's routine at one moment.
 - `RoutineSnapshot(uint NpcId, string Owner, string Key, uint PlanVersion, ulong Revision, RoutineAssignmentState Assignment, int WindowIndex, ulong Invocation, RoutineTask? Task, RoutineTaskState TaskState, VillagerState NativeState, string? LastReason)`

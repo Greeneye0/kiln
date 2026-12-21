@@ -2,14 +2,6 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
-## services/kiln_pacing.h — service `kiln.pacing`
-### KilnPacingApi — 48 bytes
-- kiln_pacing.h `KilnPacingApi.sites` @8 `0.2.0` — The places this build has (KILN_PACING_*).
-- kiln_pacing.h `KilnPacingApi.set_receiver` @16 `0.2.0` — The one receiver of loop and server waits (the managed half; either may be NULL).
-- kiln_pacing.h `KilnPacingApi.arm` @24 `0.2.0` — Which places deliver now (KILN_PACING_LOOP_WAIT | MESSAGE_WAIT | SERVER_WAIT).
-- kiln_pacing.h `KilnPacingApi.cap_task_workers` @32 `0.2.0` — Caps the worker threads each task group starts with (0: leave a group).
-- kiln_pacing.h `KilnPacingApi.status` @40 `0.2.0`
-
 ## services/kiln_pets.h — service `kiln.pets`
 ### KilnPetsApi — 128 bytes
 - kiln_pets.h `KilnPetsApi.bind` @8 `0.2.33` — A guard row for a body the owner bound in kiln.creature_control.
@@ -310,7 +302,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_repl.h `KilnReplNetApi.message_inject_by` @144 `0.2.33` — since 0.2.0-dev.32 (the Gate, lane G10).
 
 ## services/kiln_routines.h — service `kiln.routines`
-### KilnRoutinesApi — 136 bytes
+### KilnRoutinesApi — 144 bytes
 - kiln_routines.h `KilnRoutinesApi.assign` @8 `0.2.17` — Queues "bind this plan to the villager".
 - kiln_routines.h `KilnRoutinesApi.remove` @16 `0.2.17` — Queues "take the routine off the villager".
 - kiln_routines.h `KilnRoutinesApi.resume` @24 `0.2.17` — Queues "end the manual suspension".
@@ -327,6 +319,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_routines.h `KilnRoutinesApi.set_place` @112 `upcoming` — Sets the place 'name' stands for, for the villager, in the owner's mod's plans: a position (place->why 0)...
 - kiln_routines.h `KilnRoutinesApi.settle_job` @120 `upcoming` — Settles the job the villager works now (the invocation of its task events): why KILN_ROUTINE_WHY_NONE done...
 - kiln_routines.h `KilnRoutinesApi.travel_flags` @128 `upcoming` — KILN_ROUTINES_TRAVEL_GOTO and KILN_ROUTINES_TRAVEL_JOB when they serve here (routines.decisions on, the...
+- kiln_routines.h `KilnRoutinesApi.worker_rests` @136 `upcoming` — Whether the worker of a villager held with KILN_ROUTINES_HOLD_REST_WORKER rests: KILN_OK when it rested in...
 
 ## services/kiln_rules.h — service `kiln.rules`
 ### KilnRulesApi — 88 bytes
@@ -353,7 +346,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_saves.h `KilnSavesApi.gate_table` @64 `0.2.33` — Appended (0.2.0-dev.32, the Gate; check header.size).
 
 ## services/kiln_screen.h — service `kiln.screen`
-### KilnScreenApi — 72 bytes
+### KilnScreenApi — 80 bytes
 - kiln_screen.h `KilnScreenApi.status` @8
 - kiln_screen.h `KilnScreenApi.play` @16 — 0: refused (off, or KILN_SCREEN_MAX_EFFECTS already playing).
 - kiln_screen.h `KilnScreenApi.stop` @24 — immediate: gone from the next frame.
@@ -362,6 +355,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_screen.h `KilnScreenApi.stop_owner` @48 — Stops all of an owner's effects, fading unless immediate.
 - kiln_screen.h `KilnScreenApi.backdrop` @56 `0.2.35` — the backdrop (appended in 0.2.0-dev.32.2, experimental: fields and defaults may still change; check...
 - kiln_screen.h `KilnScreenApi.backdrop_status` @64 `0.2.35`
+- kiln_screen.h `KilnScreenApi.effect_info` @72 `upcoming` — effect_info: what an effect plays at (the get of play's strength and set_strength) and how much of it the...
 
 ## services/kiln_settings.h — service `kiln.settings`
 ### KilnSettingsApi — 96 bytes
@@ -553,7 +547,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_tools.h `KilnToolsApi.remove_family` @40 `0.2.14` — Tick thread/before first tick.
 - kiln_tools.h `KilnToolsApi.material_snapshot` @48 `0.2.14` — Any thread; observation only, never payment/edit authority.
 - kiln_tools.h `KilnToolsApi.presentation_status` @56 `0.2.14` — Any thread.
-- kiln_tools.h `KilnToolsApi.hotbar_slot` @64 `0.2.71` — Since 0.2.0-dev.33.23 (Kiln.Client GameInput.HotbarSlot); a table before it ends here: check header.size.
+- kiln_tools.h `KilnToolsApi.hotbar_slot` @64 `upcoming` — Since 0.2.0-dev.33.23 (Kiln.Client GameInput.HotbarSlot); a table before it ends here: check header.size.
 
 ## services/kiln_toolwear.h — service `kiln.toolwear`
 ### KilnToolWearApi — 48 bytes

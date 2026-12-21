@@ -1,6 +1,6 @@
 # Ui (Kiln.Ui): part 1 of 4
 
-## AmmoEntry `0.2.71` — One row of a `PlayerAmmo` list: the item at a place and the count the game shows next to it.
+## AmmoEntry `upcoming` — One row of a `PlayerAmmo` list: the item at a place and the count the game shows next to it.
 - `AmmoEntry()`
 - `AmmoEntry(int Index, ItemId Item, int Count)`
 - `Count { get; init; } -> int` — The count the game shows (its stock, a picture: not inventory authority).
@@ -73,15 +73,15 @@ enum: None, Closed, GameMenu, Death, World, Unloaded, Fault
 - `TargetNormal { get; } -> Vector3?` — The target's surface normal (unit length) while one is set; null otherwise.
 
 ## CraftingMenuAddition — A tab or subcategory Kiln added to the game's crafting menu.
-- `DisplayName { get; } -> string` `0.2.71` — Its name for players: `CraftingMenuAddition.Label` in the game's language; never null or empty ("Mod tab" or "Mod...
+- `DisplayName { get; } -> string` `upcoming` — Its name for players: `CraftingMenuAddition.Label` in the game's language; never null or empty ("Mod tab" or "Mod...
 - `Dispose() -> void` — Takes it out of the menu (the menu shows the change when it next rebuilds its lists: reopen it).
-- `InTab { get; } -> CraftingMenuAddition?` `0.2.71` — The tab it was added to with `Crafting.AddSubcategoryTo` (it stays in that tab, and goes when the tab is disposed)...
+- `InTab { get; } -> CraftingMenuAddition?` `upcoming` — The tab it was added to with `Crafting.AddSubcategoryTo` (it stays in that tab, and goes when the tab is disposed)...
 - `IsTab { get; } -> bool` — True for a tab, false for a subcategory.
-- `Label { get; } -> UiText` `0.2.71` — Its label, as given.
-- `Recipes { get; } -> IReadOnlyList<uint>` `0.2.71` — The recipe ids it lists, as given (each once, in their first order).
+- `Label { get; } -> UiText` `upcoming` — Its label, as given.
+- `Recipes { get; } -> IReadOnlyList<uint>` `upcoming` — The recipe ids it lists, as given (each once, in their first order).
 - `Workshop { get; } -> uint` — The `keen::WorkshopId` of the station whose menu it was added to.
 
-## CraftingMenuSubcategory `0.2.71` — A list (subcategory) of a crafting menu tab: the game heads it "Tab - Subcategory" (`CraftingMenuTab.Subcategories`).
+## CraftingMenuSubcategory `upcoming` — A list (subcategory) of a crafting menu tab: the game heads it "Tab - Subcategory" (`CraftingMenuTab.Subcategories`).
 - `CraftingMenuSubcategory(int Index, Guid Id, GameLabel Label, string? Mod)`
 - `DisplayName { get; } -> string` — The heading's name for players (`GameLabel.DisplayName` of `CraftingMenuSubcategory.Label`; never null or empty).
 - `Id { get; init; } -> Guid` — Its GUID in the menu's data (`FbUiCraftingRecipeSet.recipeSetId`; `Guid.Empty` for a tab's unnamed list): the...
@@ -89,7 +89,7 @@ enum: None, Closed, GameMenu, Death, World, Unloaded, Fault
 - `Label { get; init; } -> GameLabel` — Its heading in the language asked: the game's text, or a mod's; for an unnamed list the game's "Unassorted".
 - `Mod { get; init; } -> string?` — The id of the mod that added it (a mod's tab's unnamed list: that mod's); `"kiln"` for one Kiln or a native plugin...
 
-## CraftingMenuTab `0.2.71` — A tab of a workshop's crafting menu, as the menu shows it once it rebuilds its lists: the game's tabs, then those mods added in the order they were added...
+## CraftingMenuTab `upcoming` — A tab of a workshop's crafting menu, as the menu shows it once it rebuilds its lists: the game's tabs, then those mods added in the order they were added...
 - `CraftingMenuTab(uint Workshop, int Index, Guid Group, GameLabel Label, string? Mod, IReadOnlyList<CraftingMenuSubcategory> Subcategories)`
 - `DisplayName { get; } -> string` — The tab's name for players (`GameLabel.DisplayName` of `CraftingMenuTab.Label`; never null or empty).
 - `Group { get; init; } -> Guid` — Its GUID in the menu's data (`FbUiCraftingRecipeGroup.groupId`): for the game's tabs the one...
@@ -322,7 +322,7 @@ enum: Vitals, Buffs, Hotbar, Compass, Shroud, Quests, Oxygen, Loot, Boss, Crossh
 - `Ok { get; init; } -> bool` — The entry or mark is kept (it shows where its conditions hold).
 - `Reason { get; init; } -> string` — Why not, in plain words; empty when `Ok`.
 
-## GameInputAmmo `0.2.71` — The ammunition list's reads and the pick by item: `GameInput.Ammo`, `GameInput.AmmoOf(kind)`, `play.Ammo` and `play.SelectAmmoItem(item)`.
+## GameInputAmmo `upcoming` — The ammunition list's reads and the pick by item: `GameInput.Ammo`, `GameInput.AmmoOf(kind)`, `play.Ammo` and `play.SelectAmmoItem(item)`.
 Extension members (C# 14): call them on the receiver (`GameInput.X`, `GameInputPlayer.X`), not on `GameInputAmmo`.
 - `GameInputPlayer.Ammo { get; } -> PlayerAmmo` — The list the game shows for the local player's item in hand, in its own order: entry `[i]` is what...
 - `GameInput.Ammo { get; } -> PlayerAmmo` — The list the game shows for the local player's item in hand, in its own order: entry `[i]` is what...
@@ -431,7 +431,7 @@ enum: None, Preload, PreGame, Load, LoreIntro, LoreOutro, Credits, Play
 ## Hud — HUD lines, self-drawn panels, layout editing and short pop-up messages.
 - `static Available { get; } -> bool` `0.2.57` — Whether this client can arrange panels.
 - `static BeginArrangement() -> HudArrangement?` `0.2.57` — Start an exclusive layout preview as the calling mod.
-- `static Find(string id) -> HudLine?` `0.2.71` — The line `Hud.Show` made with `id`, or null when there is none (never shown, or removed).
+- `static Find(string id) -> HudLine?` `upcoming` — The line `Hud.Show` made with `id`, or null when there is none (never shown, or removed).
 - `static IsArranging { get; } -> bool` `0.2.57` — Whether an editor currently has the exclusive arrangement lease.
 - `static Panel(string id, HudPanelOptions options) -> HudPanel` `0.2.57` — Register a self-drawn HUD panel from live mod code.
 - `static Panels { get; } -> IReadOnlyList<HudPanelSnapshot>` `0.2.57` — Detached snapshots of registered panels and measured shared HUD-line boxes, including hidden ones.
@@ -577,6 +577,8 @@ enum: Backpack, Chest, All
 - `Assignments { get; } -> IReadOnlyList<KeyAssignment>` `0.2.63` — Read-only snapshot in column order, primary first in each column.
 - `Category { get; } -> string` — Groups bindings in the Kiln menu (default: the mod's name).
 - `Consume { get; set; } -> bool` — Keep the key from the game when it matches (default true).
+- `Context { get; } -> KeyContext?` `upcoming` — The selector the last `KeyBinding.SetContext` restricted this action to (the same instance), or null: never...
+- `ContextValue { get; } -> string?` `upcoming` — The value of `KeyBinding.Context` this action fires for (the `value` the last `KeyBinding.SetContext` took, as...
 - `Default { get; } -> KeyChord` — The key the binding was registered with: its default on that key's device (a "Pad:" chord the controller's, any...
 - `Description { get; } -> string` — What the key does, as the Keys page shows it.
 - `Dispose() -> void` — Removes the binding.

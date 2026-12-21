@@ -2,7 +2,7 @@
 
 ## AIs — The game's AI tunings.
 - `static readonly Companion -> AIBlock` `0.2.30` — A companion that fights at your side: the game's own player-ally fighter (the necromancy gem's skeleton, 20 m sight...
-- `static readonly Heavy -> AIBlock` — A heavy fighter: the Vukah's AI, slower to turn away, holding its ground longer.
+- `static readonly Heavy -> AIBlock` — A heavy fighter: the Vukah's AI that holds its ground: it chases no farther than 40 m from its home (`AIBlock.Leash`).
 - `static readonly Scavenger -> AIBlock` — The scavenger melee fighter.
 - `static readonly Still -> AIBlock` — One that stands where it is put and never starts a fight: guards, townsfolk.
 - `static readonly Vukah -> AIBlock` — The Vukah: a melee fighter that sees 18 m by day (11 m at night) and keeps its distance while it waits.
@@ -333,9 +333,9 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Stiffness { get; init; } -> double` — One stiffness for stretch and bend, above 0 and at most 1.
 
 ## NpcBlock — A friendly NPC: a creature with a conversation (`NpcBlock.Talk`, the quests' `DialogueDefinition`), wares and a place in the roster.
-- `AI { get; init; } -> PartRef<AIBlock>?` — Tunes the enemy brain his `NpcBlock.Combat` body gives him, as `AIBlock` tunes a creature's: its values and feature...
+- `AI { get; init; } -> PartRef<AIBlock>?` — How he behaves, as `AIBlock` says it for a creature.
 - `Animation { get; init; } -> PartRef<AnimationBlock>?` — Only with an authored roster body (`BodyBlock.Model`): its cooked clips and graph.
-- `Behaviour { get; init; } -> PartRef<BehaviourBlock>?` — Decides for him while he fights: a `BehaviourBlock.Brain` drives him (moves, faces, attacks) from the moment a fight...
+- `Behaviour { get; init; } -> PartRef<BehaviourBlock>?` — Decides for him.
 - `Body { get; init; } -> PartRef<BodyBlock>` — The body, as a block or the name of one defined once: a game NPC's (`Bodies.Villager`, `Bodies.Fisher`), or an...
 - `Combat { get; init; } -> NpcCombat?` `0.2.63` — Give this clone a combat body at startup.
 - `Motions { get; init; } -> PartRef<NpcMotionsBlock>?` `0.2.17` — The authored graph states for this roster body's sit, sleep, dialogue and navigation motions.
@@ -379,3 +379,11 @@ Extension members (C# 14): call them on the receiver (`Act.X`, `Blocks.X`), not 
 - `Reason { get; init; } -> string?` — Why the body is not ready (the boot build's refusal, `NoDefinition`, or a restart it waits for); null when Ok.
 - `State { get; init; } -> NpcBodyBuildState` — Where the body stands: ready, failed, waiting for a restart, or removed.
 - `Template { get; init; } -> Guid` — The clone the build used; empty when it has none.
+
+## NpcBodyBuildState `0.2.17` — Where an NPC block's body of its own stands (`NpcBodies.Status`).
+enum: PendingRestart, Ready, Failed, RemovalPendingRestart, Removed
+
+## NpcBrain — Your code in place of the game's AI, for each creature whose behaviour names it: `Behaviour = new BehaviourBlock { Brain = () => new MyBrain() }`.
+- `virtual Start(NpcControl npc) -> void` — Once, when it takes the creature over.
+- `virtual Stop(NpcControl npc) -> void` — Once, when the creature is gone or the mod unloads.
+- `abstract Tick(NpcControl npc) -> void` — Every step while the creature lives.

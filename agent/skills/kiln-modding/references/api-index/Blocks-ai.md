@@ -12,7 +12,7 @@
 - `Hears { get; init; } -> bool?` — False: it does not react to noise (`noiseListenerSetup.isEnabled`).
 - `HelpRadius { get; init; } -> double?` — Metres its call reaches (`callForHelpSetup.radius`).
 - `Key { get; init; } -> string` — How JSON names a premade.
-- `Leash { get; init; } -> double?` — How far from home it chases before it goes back.
+- `Leash { get; init; } -> double?` — How far from its home it chases a target, in metres (the game's `EnemySettings.maxTargetDistanceToHomeZone`).
 - `Like { get; init; } -> string?` — In JSON, the premade this one starts from.
 - `Moves { get; init; } -> bool?` — False: it stands where it is (the game's Move, Roaming and Patrol off).
 - `NightSight { get; init; } -> double?` — 0..4: the share of `AIBlock.Sight` it sees at night (`combatCommitmentSetup.view.nightRangeFactor`; the Vukah's 0.6).

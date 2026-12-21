@@ -169,7 +169,7 @@ enum: Player, Container, BaseStorage, PlayerThenBaseStorage
 - `static AttributeHit(EntityId attacker, EntityId source, uint impactId) -> GemAttribution?` `0.2.51` — Resolves gem attribution from hit identifiers (`attacker`, `source`, `impactId`), or null when unknown.
 - `static BeginAttribution(GemTriggerContext context) -> IDisposable` `0.2.51` — Opens an attribution scope for `context` until the returned handle is disposed, preserving...
 - `static Catalog { get; } -> IReadOnlyList<GemInfo>` — Every gem item: the game's and those mods added (items of category `ItemCategory.WeaponGem`), with the program and...
-- `static ClientDamageAttributionEnabled { get; } -> bool` `0.2.71` — True once `Gems.EnableClientDamageAttribution` ran in this process (any mod's call; it stays on).
+- `static ClientDamageAttributionEnabled { get; } -> bool` `upcoming` — True once `Gems.EnableClientDamageAttribution` ran in this process (any mod's call; it stays on).
 - `const CraftCapability = "gems.craft" -> string` — The capability row of the forge actions and their events.
 - `static EnableClientDamageAttribution() -> void` `0.2.51` — Opts a joined Kiln client into `kiln:gemdmg` attribution packets so `Gems.AttributeClientImpact` stays populated...
 - `static Equipped(EntityId player) -> IReadOnlyList<EquippedGem>` — The gems whose effects run for a player now, one per equipment impact slot with a socketed gem (the held item...
@@ -516,11 +516,3 @@ enum: None, EntityGone, ImpactGone, Replaced
 - `StackSize { get; init; } -> int` — The program's stack size.
 - `Streams { get; init; } -> int` — The streams the program uses, as bits: OnCollision 1, OnHit 2, OnParry 4, EntityInRange 8.
 - `Variables { get; init; } -> int` — The number of variables.
-
-## ImpactRef — A running Impact program instance: the game's impact id, its program, the entity it runs on and that entity's ImpactHierarchy root (the caster of a player ability...
-- `ImpactRef()`
-- `ImpactRef(uint ImpactId, uint ProgramId, EntityId Self, EntityId Root)`
-- `ImpactId { get; init; } -> uint` — The game's id of the instance.
-- `ProgramId { get; init; } -> uint` — The id of the instance's program (FNV-1a of its GUID's bytes).
-- `Root { get; init; } -> EntityId` — The entity's ImpactHierarchy root: the caster of a player ability; none when it has none.
-- `Self { get; init; } -> EntityId` — The entity the program runs on.

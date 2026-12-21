@@ -114,6 +114,7 @@ enum: ToServer, ToClient, Both
 - `static Hold(EntityId entity, IReadOnlyCollection<EntityId>? seenBy = null) -> NetHoldResult` — Holds `entity` (and its child entities) back from every player's game except the host's and those of `seenBy`...
 - `static IsHeld(EntityId entity) -> bool` — True when some mod holds `entity` back from some players.
 - `static Release(EntityId entity) -> bool` — Lets this mod's hold of `entity` go.
+- `static SeenBy(EntityId entity) -> IReadOnlyList<EntityId>?` `upcoming` — This mod's hold of `entity`: the players its last `NetEntityHolds.Hold` that was in place names (`seenBy`), each...
 
 ## NetFormatException — A message could not be decoded (truncated, oversized field, bad value).
 - `NetFormatException(string message)`
@@ -345,6 +346,8 @@ enum: None, Any, Listed
 
 ## SteamMessageLease `0.2.13` — A lease on an inclusive range of Steam message channels (`SteamMessages.Open`).
 - `Accept(ulong steamId) -> SteamAcceptResult` — Accepts a pending session request of `steamId` by hand (any lease may).
+- `AcceptedIds { get; } -> IReadOnlyList<ulong>` `upcoming` — The Steam ids this lease's `SteamAcceptMode.Listed` policy names, as the last `SteamMessageLease.SetAcceptPolicy`...
+- `AcceptMode { get; } -> SteamAcceptMode` `upcoming` — Whom this lease accepts when a Steam user asks for a session: the mode of the last...
 - `AnswersSessions { get; } -> bool` — This lease answers Steam's session requests through its accept policy.
 - `Dispose() -> void` — Closes the lease.
 - `FirstChannel { get; } -> ushort` — The lease's first channel.

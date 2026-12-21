@@ -5,7 +5,8 @@
 - `Delivery { get; init; } -> IDeliveryBlock?` — A flight of its own.
 - `Power { get; init; } -> int?` — The power it adds to the bow's.
 
-## AnimatedModel — A held model that moves: the skinned model and the graph, each a GUID or the name of the `model` or `graph` step of `assets/cook.json` that makes it (the cook derives...
+## AnimatedModel — A model that moves, for the hand, a chest or a door: the skinned model and the graph, each a GUID or the name of the `model` or `graph` step of `assets/cook.json`...
+- `DisplayName { get; } -> string` `upcoming` — Its name for people, never null or empty: `AnimatedModel.Model` as written, else "Animated model".
 - `Graph { get; init; } -> string?` — The graph that plays its clip: a GUID, or the name of its `graph` step.
 - `LeftGraph { get; init; } -> string?` — Daggers only: the left hand's graph.
 - `LeftModel { get; init; } -> string?` — Daggers only: the left hand's model.
@@ -357,9 +358,3 @@ enum: None, Craft, Loot, Give
 
 ## LootPick — What one roll of a `LootTableBlock` does.
 enum: Each, One
-
-## LootStack — What a roll gave: an item, by the name the game and `Items.Give` know it by, and how many.
-- `LootStack()`
-- `LootStack(string Item, int Count)`
-- `Count { get; init; } -> int` — How many, 1..65535.
-- `Item { get; init; } -> string` — The item's name in the game.
