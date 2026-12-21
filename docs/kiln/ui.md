@@ -390,10 +390,12 @@ to sort the table by that column and clicks it again to reverse the direction. T
 |---|---|
 | `UiTableOptions.Sortable` | sortable headers; default false. Sorting uses Dear ImGui's header row, so every header must be left (`UiTableColumn.HeaderAlign`): a table whose header is not left has Kiln's own plain-cell row, which carries no sort |
 | `UiTableColumn.Sortable` | false: the player cannot sort by this column (an actions column, say) — its header carries no arrow and clicking it does nothing; true by default |
-| `ui.TableSort()` | the current sort as a `UiTableSort` (`Column`, `Direction`, `Changed`), null when the table has no sort now. `Column`: the sorted column's index in the columns the table was begun with. `Direction`: `UiSortDirection.Ascending` or `.Descending`. `Changed`: true on the frame the sort changed — the player clicked a header, or this is the table's first sort: sort your rows then, or keep the sorted order |
+| `ui.TableSort()` | the current sort as a `UiTableSort` (`Column`, `Direction`, `Changed`), null when the table has no sort now. `Column`: the sorted column's index in the columns the table was begun with. `Direction`: `UiSortDirection.Ascending` or `.Descending`. `Changed`: true on every read in the frame the table first answers a new sort — the player clicked a header, or this is the table's first sort: sort your rows then, or keep the sorted order |
 
-Call `TableSort()` once per frame, between `BeginTableWith` and `EndTable` of a sortable table: the answer clears
-Dear ImGui's dirty flag, so the next frame answers `Changed = false` until the sort changes again. Until the first header
+Call `TableSort()` between `BeginTableWith` and `EndTable` of a sortable table, as often as you like: a read has no side
+effect, so two places reading the same table in a frame agree, and the next frame answers `Changed = false` until the
+sort changes again. A frame you don't read loses nothing: the next read says `Changed`. Two tables drawn with the same id
+in one window are one table to Dear ImGui and share one sort; each of them answers a change once. Until the first header
 click the table has no sort and `TableSort()` answers null: the rows keep whatever order you give them until then.
 A kiln.ui without the sort slot (an older kiln-ui.dll) answers no sort at all: a table asked to sort is then drawn
 without sort headers rather than with headers that sort nothing, and `TableSort()` answers null.

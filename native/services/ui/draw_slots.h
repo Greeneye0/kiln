@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 
 #include "imgui.h"
 #include "imgui_errors.h"
@@ -168,18 +169,48 @@ void KILN_CALL t_table_headers_row() { IN_FRAME(); ImGui::TableHeadersRow(); }
 void KILN_CALL t_table_next_row() { IN_FRAME(); ImGui::TableNextRow(); }
 bool KILN_CALL t_table_next_column() { IN_FRAME(false); return ImGui::TableNextColumn(); }
 void KILN_CALL t_end_table() { IN_FRAME(); ImGui::EndTable(); }
-// A sortable table's current sort (ImGui's TableGetSortSpecs): the sorted column and its direction, and whether the
-// sort changed since the last call (ImGui's SpecsDirty, cleared here: the next call answers 0 until it changes again).
+// table_sort_specs' changed. Dear ImGui keeps one SpecsDirty per table for its user to clear after sorting; Kiln clears
+// it at the read that first sees it and counts the change for the table. Each instance of the table (the same id drawn
+// twice in one frame is one ImGui table with two instances) keeps the count it answered last and the frame of that read:
+// every read in the frame an instance first sees a change answers changed, so no read has a side effect another read can
+// see. Nothing depends on the mod's EndTable (the draw scope's recovery can end the table instead), a frame the mod does
+// not read loses nothing (the next read answers it), and a change made in another instance after this one drew is
+// answered at this one's next read.
+struct SortRead {
+    uint32_t changes = 0;  // the table's change count at this instance's last read
+    int frame = -1;        // the frame of that read
+    bool changed = false;  // what the reads in that frame answer
+};
+inline std::unordered_map<ImGuiID, uint32_t>& sort_changes() {  // by table id
+    static std::unordered_map<ImGuiID, uint32_t> m;
+    return m;
+}
+inline std::unordered_map<ImGuiID, SortRead>& sort_reads() {  // by table instance id
+    static std::unordered_map<ImGuiID, SortRead> m;
+    return m;
+}
+// A sortable table's current sort (ImGui's TableGetSortSpecs): the sorted column and its direction, and whether this
+// frame is the one the table (this instance of it) first answers a new sort in.
 bool KILN_CALL t_table_sort_specs(KilnUiTableSort* out) {
     IN_FRAME(false);
     if (!out || out->size < sizeof(KilnUiTableSort)) return false;
-    ImGuiTableSortSpecs* specs = ImGui::TableGetSortSpecs();
-    if (!specs || specs->SpecsCount <= 0) return false;
+    ImGuiTable* table = ImGui::GetCurrentTable();
+    ImGuiTableSortSpecs* specs = ImGui::TableGetSortSpecs();  // null: no current table, or one that is not sortable
+    if (!table || !specs) return false;
+    uint32_t& changes = sort_changes()[table->ID];
+    if (specs->SpecsDirty) {
+        ++changes;
+        specs->SpecsDirty = false;
+    }
+    SortRead& r = sort_reads()[ImGui::TableGetInstanceID(table, table->InstanceCurrent)];
+    const int frame = ImGui::GetFrameCount();
+    if (r.frame != frame) r.changed = false, r.frame = frame;
+    if (r.changes != changes) r.changed = true, r.changes = changes;
+    if (specs->SpecsCount <= 0) return false;  // every column NoSort: no sort
     const ImGuiTableColumnSortSpecs& s = specs->Specs[0];
     out->column = s.ColumnIndex >= 0 ? static_cast<uint32_t>(s.ColumnIndex) : 0;
     out->direction = s.SortDirection == ImGuiSortDirection_Descending ? KILN_UI_SORT_DESCENDING : KILN_UI_SORT_ASCENDING;
-    out->changed = specs->SpecsDirty ? 1u : 0u;
-    specs->SpecsDirty = false;
+    out->changed = r.changed ? 1u : 0u;
     return true;
 }
 bool KILN_CALL t_begin_tab_bar(KilnStr id) { IN_FRAME(false); return ImGui::BeginTabBar(z(id)); }

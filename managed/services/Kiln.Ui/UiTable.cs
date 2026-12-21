@@ -65,9 +65,10 @@ public enum UiSortDirection
 /// <summary>A sortable table's current sort (<see cref="UiDraw.TableSort"/>).</summary>
 /// <param name="Column">The sorted column's index, in the <see cref="UiTableColumn"/> order the table was begun with.</param>
 /// <param name="Direction">Which way the column sorts.</param>
-/// <param name="Changed">True on the frame the sort changed — the player clicked a header, or this is the table's first sort:
-    /// sort your rows then, or keep the sorted order. The answer clears Dear ImGui's dirty flag, so the next frame says false
-    /// until it changes again.</param>
+/// <param name="Changed">True on every read in the frame the table first answers a new sort — the player clicked a header, or
+/// this is the table's first sort: sort your rows then, or keep the sorted order. False in the next frames until it changes
+/// again. A read has no side effect: two places reading the same table in a frame agree, and a frame you don't read loses
+/// nothing (the next read says true).</param>
 public readonly record struct UiTableSort(int Column, UiSortDirection Direction, bool Changed);
 
 public sealed unsafe partial class UiDraw
@@ -145,9 +146,10 @@ public sealed unsafe partial class UiDraw
         SetCursor(c.X + (align == TextAlign.Center ? room / 2 : room), c.Y);
     }
 
-    /// <summary>A sortable table's current sort: the sorted column and its direction, and whether the sort changed since the
-    /// last call. Call it once per frame between <see cref="BeginTableWith(string, UiTableOptions, UiTableColumn[])"/> and
-    /// <see cref="EndTable"/> of a table begun with <see cref="UiTableOptions.Sortable"/>, and order your rows by
+    /// <summary>A sortable table's current sort: the sorted column and its direction, and whether it is new this frame
+    /// (<see cref="UiTableSort.Changed"/>). Call it between <see cref="BeginTableWith(string, UiTableOptions, UiTableColumn[])"/>
+    /// and <see cref="EndTable"/> of a table begun with <see cref="UiTableOptions.Sortable"/>, as often as you like (a read
+    /// has no side effect), and order your rows by
     /// <see cref="UiTableSort.Column"/> and <see cref="UiTableSort.Direction"/> — the rows are yours to sort. Null: no current
     /// table, a table that is not sortable, no sort yet (no header clicked), or a kiln.ui without the slot (an older kiln-ui.dll:
     /// a table asked to sort is then drawn without sort headers at all).</summary>

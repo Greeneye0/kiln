@@ -1114,9 +1114,11 @@ typedef struct KilnUiTableSort {
     uint32_t size;      /* set to sizeof(KilnUiTableSort) before calling table_sort_specs() */
     uint32_t column;    /* the sorted column's index, in the TableSetupColumn order the table was begun with */
     uint32_t direction; /* KILN_UI_SORT_ASCENDING / KILN_UI_SORT_DESCENDING */
-    uint32_t changed;   /* 1: the sort changed since the last call (the player clicked a header, or this is the
-                         * table's first sort); the call clears Dear ImGui's dirty flag, so the next call answers 0
-                         * until it changes again */
+    uint32_t changed;   /* 1 on every call in the frame the table first answers a new sort (its first sort, or the
+                         * player clicked a header), 0 in the next frames until it changes again. A call has no side
+                         * effect another call can see: Kiln clears Dear ImGui's dirty flag itself. A frame without a
+                         * call loses nothing (the next call answers 1); each instance of a table drawn twice with one
+                         * id in a frame answers a change once */
 } KilnUiTableSort;      /* 16 bytes */
 
 typedef struct KilnUiApi {
@@ -1647,10 +1649,11 @@ typedef struct KilnUiApi {
     bool(KILN_CALL* mod_keys_blocked)(void);
     /* Additive size-guarded tail (check header.size >= offsetof(KilnUiApi, table_sort_specs) + sizeof(void*) and the
      * pointer): the sort a sortable table's headers carry now, read between its begin_table and end_table while it
-     * draws (Dear ImGui's TableGetSortSpecs). column: the sorted column's index in TableSetupColumn order; direction:
-     * KILN_UI_SORT_*; changed: 1 on the frames the sort changed, the call clearing Dear ImGui's dirty flag — call it
-     * once per frame. False: no current table, a table that is not sortable, no sort yet (no header clicked), out NULL
-     * or too small, or outside a frame callback. One column at a time: Kiln's tables do not sort on several. */
+     * draws (Dear ImGui's TableGetSortSpecs). A sortable table has a sort from its first frame: the first column without
+     * NoSort, ascending, until the player clicks a header. column: the sorted column's index in TableSetupColumn order;
+     * direction: KILN_UI_SORT_*; changed: see KilnUiTableSort (any number of calls per frame). False: no current table,
+     * a table that is not sortable, one whose every column has NoSort, out NULL or too small, or outside a frame
+     * callback. One column at a time: Kiln's tables do not sort on several (no ImGuiTableFlags_SortMulti). */
     bool(KILN_CALL* table_sort_specs)(KilnUiTableSort* out);
 } KilnUiApi;
 
