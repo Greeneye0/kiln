@@ -28,6 +28,7 @@ public sealed class UiSampleMod : Mod
     [
         ("Slider", 3), ("Text field", 64), ("Button", 1), ("Toast", 2), ("HUD line", 1), ("Table", 1),
     ];
+    private bool _tableSorted;
 
     public override void OnLoad()
     {
@@ -109,18 +110,19 @@ public sealed class UiSampleMod : Mod
         {
             // UiTableOptions.Sortable gives the headers Dear ImGui's sort arrows: the player clicks one to sort the
             // table by it and clicks it again to reverse the direction. The rows are the mod's to sort: TableSort
-            // answers the current sort (from the first frame: the first column, ascending), and the rows are ordered by
-            // it when it changed. Sorting uses Dear ImGui's header row, so every header is left.
+            // answers the current sort (from the first frame: the player's last one, else the first column, ascending),
+            // and the rows are ordered by it when it changed, or when they are new: after a hot reload the table still
+            // has its sort, unchanged. Sorting uses Dear ImGui's header row, so every header is left.
             if (ui.BeginTableWith("sample", new UiTableOptions { Sortable = true },
                     new UiTableColumn("Widget"), new UiTableColumn("Count", 56, UiColumnSizing.Fixed)))
             {
-                var sort = ui.TableSort();
-                if (sort is { } s && s.Changed)
+                if (ui.TableSort() is { } s && (s.Changed || !_tableSorted))
                 {
                     var rows = s.Column == 0
                         ? _tableRows.OrderBy(r => r.Name, StringComparer.Ordinal)
                         : _tableRows.OrderBy(r => r.Count);
                     _tableRows = (s.Direction == UiSortDirection.Descending ? rows.Reverse() : rows).ToArray();
+                    _tableSorted = true;
                 }
                 foreach (var (name, count) in _tableRows)
                 {
