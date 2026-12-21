@@ -215,12 +215,14 @@ public static class Mods
     /// <param name="method">A name the receiver understands, e.g. <c>"register-recipe"</c>.</param>
     /// <param name="payload">Any object. Use types both mods can see: BCL types, Kiln types, or types from an
     /// assembly the receiver exports (<c>exports</c> in its manifest) — not types private to the sender.</param>
-    /// <returns>False when the target is not loaded.</returns>
+    /// <returns>False when the target is not loaded, and for a late call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload), which sends nothing, not even
+    /// as Kiln's (since 1.0).</returns>
     public static bool Send(string targetId, string method, object? payload = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(targetId);
         ArgumentException.ThrowIfNullOrEmpty(method);
-        return ModsBackend.Current?.Send(ModContext.CurrentMod, targetId, method, payload) ?? false;
+        if (!ModContext.TryCaller("Mods.Send", out var sender)) return false;
+        return ModsBackend.Current?.Send(sender, targetId, method, payload) ?? false;
     }
 
     /// <summary>Reloads a mod from disk at the start of the next step, together with every mod that depends on it

@@ -78,10 +78,22 @@ internal static class RulesPresets
         if (!ValidName(name)) throw new ArgumentException($"preset name '{name}' must be [A-Za-z0-9._-], at most 64", nameof(name));
         var problems = rules.Problems();
         if (problems.Count > 0) throw new ArgumentException(string.Join("; ", problems), nameof(rules));
-        lock (Lock) Defined[name] = (rules, mod);
         var handle = new Handle(name, rules);
-        if (mod != null) mod.Retiring += handle.Dispose;
+        void Add()
+        {
+            lock (Lock) Defined[name] = (rules, mod);
+        }
+        if (mod is null) Add();
+        else if (!mod.TryRegister(Add, handle.Dispose, handle.Dispose)) return NothingDefined;  // gone meanwhile: none stays
         return handle;
+    }
+
+    /// <summary>What a late <see cref="Rules.DefinePreset"/> returns: a handle that holds nothing.</summary>
+    internal static readonly IDisposable NothingDefined = new Nothing();
+
+    private sealed class Nothing : IDisposable
+    {
+        public void Dispose() { }
     }
 
     private sealed class Handle(string name, PlayerRules rules) : IDisposable

@@ -278,11 +278,15 @@ public static class RuleZones
             : RuleZoneRuntime.Revoked(key);
 
     /// <summary>The calling mod's zone <paramref name="key"/>; null when it has none.</summary>
+    /// <remarks>A late call (code of a mod that already unloaded: its thread, a timer, an await that resumed after the unload;
+    /// logged once) reads nothing and answers null: never the zone of the mod's next load, nor Kiln's own. The service does not
+    /// start for it.</remarks>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
     [RequiresCapability("rules.zones")]
-    public static RuleZoneInfo? Get(string key) => RuleZoneRuntime.Require("RuleZones.Get").Get(RuleZoneRuntime.CallerId, key);
+    public static RuleZoneInfo? Get(string key) =>
+        RuleZoneRuntime.TryCallerId("RuleZones.Get", out var owner) ? RuleZoneRuntime.Require("RuleZones.Get").Get(owner, key) : null;
 
     /// <summary>Every mod's zones, in the order they were made.</summary>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>

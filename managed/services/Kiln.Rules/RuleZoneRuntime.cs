@@ -29,12 +29,9 @@ internal static class RuleZoneRuntime
     /// <summary>The rules now (tests, the lab); null before the first use.</summary>
     internal static RuleZoneCore? Core => _core;
 
-    /// <summary>The calling mod's id (Kiln's own without a mod's context), for a read.</summary>
-    internal static string CallerId => ModContext.CurrentMod?.Info.Id ?? RuleZoneCore.KilnOwner;
-
-    /// <summary>The calling mod's id for a change (Kiln's own without a mod's context); false for a late call: code of a mod
-    /// that already unloaded (its thread, a timer, an await; <see cref="ModContext.LateCall"/> logs it once), which the
-    /// caller answers Revoked with nothing changed, never as Kiln.</summary>
+    /// <summary>The calling mod's id for a change or a read (Kiln's own without a mod's context); false for a late call: code of
+    /// a mod that already unloaded (its thread, a timer, an await; <see cref="ModContext.LateCall"/> logs it once), which the
+    /// caller answers with nothing (Revoked for a change, null for a read), never as Kiln.</summary>
     internal static bool TryCallerId(string api, out string id)
     {
         var live = ModContext.TryCaller(api, out var mod);

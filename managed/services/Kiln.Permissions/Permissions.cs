@@ -190,34 +190,42 @@ public static class Permissions
     /// <summary>
     /// Registers <paramref name="node"/> ("mymod.fly", "mymod.command.home") with the level that has it when
     /// permissions.json says nothing. Owned by the calling mod (gone when it unloads). Registering a node again
-    /// (same owner) replaces it. Any thread.
+    /// (same owner) replaces it. Any thread. A late call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload)
+    /// registers nothing, not even as Kiln's, and returns the node it asked for, unregistered (since 1.0).
     /// </summary>
     [AnyThread]
     public static PermissionNode Register(string node, PermissionLevel defaultLevel = PermissionLevel.Admin, string? description = null)
     {
         var n = PermissionRules.Normalize(node) ?? throw new ArgumentException($"invalid permission node '{node}' (letters, digits, _ - separated by dots)", nameof(node));
         if (n.EndsWith(".*") || n == "*") throw new ArgumentException("register a node, not a wildcard", nameof(node));
-        var mod = ModContext.CurrentMod;
+        var live = ModContext.TryCaller("Permissions.Register", out var mod);
         var info = new PermissionNode(n, defaultLevel, description ?? "", mod?.Info.Id ?? "kiln");
+        if (!live) return info;
         lock (Lock)
         {
+            // the owner's unload removes its nodes; a mod gone meanwhile registers none (its cleanup would never run)
+            if (mod is not null && !Watched.Contains(mod))
+            {
+                if (!mod.TryOnRetiring(() => Forget(mod))) return info;
+                Watched.Add(mod);
+            }
             if (Registered.TryGetValue(n, out var existing) && existing.Node.Owner != info.Owner &&
                 existing.Owner is not { Alive: false } && existing.Node.DefaultLevel != defaultLevel)
                 Backend.Current.Log(0, LogLevel.Warn,
                     $"permissions: {info.Owner} registers {n} as {defaultLevel}; {existing.Node.Owner} registered it as {existing.Node.DefaultLevel} (kept)");
             if (!Registered.TryGetValue(n, out existing) || existing.Owner is { Alive: false } || existing.Node.Owner == info.Owner)
                 Registered[n] = (info, mod);
-            if (mod is not null && Watched.Add(mod))
-                mod.Retiring += () =>
-                {
-                    lock (Lock)
-                    {
-                        Watched.Remove(mod);
-                        foreach (var k in Registered.Where(kv => ReferenceEquals(kv.Value.Owner, mod)).Select(kv => kv.Key).ToList())
-                            Registered.Remove(k);
-                    }
-                };
             return Registered[n].Node;
+        }
+    }
+
+    private static void Forget(ModContext mod)
+    {
+        lock (Lock)
+        {
+            Watched.Remove(mod);
+            foreach (var k in Registered.Where(kv => ReferenceEquals(kv.Value.Owner, mod)).Select(kv => kv.Key).ToList())
+                Registered.Remove(k);
         }
     }
 

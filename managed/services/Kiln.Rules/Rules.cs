@@ -93,8 +93,11 @@ public static unsafe class Rules
     /// <summary>Names of every preset: the server's files, the mods', Kiln's.</summary>
     public static IReadOnlyList<string> Presets => RulesPresets.Names();
 
-    /// <summary>Defines a preset for as long as the calling mod is loaded (a server file of the same name wins).</summary>
-    public static IDisposable DefinePreset(string name, PlayerRules rules) => RulesPresets.Define(name, rules, ModContext.CurrentMod);
+    /// <summary>Defines a preset for as long as the calling mod is loaded (a server file of the same name wins). A late call
+    /// (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) defines nothing and returns a handle that
+    /// holds nothing (since 1.0).</summary>
+    public static IDisposable DefinePreset(string name, PlayerRules rules) =>
+        ModContext.TryCaller("Rules.DefinePreset", out var mod) ? RulesPresets.Define(name, rules, mod) : RulesPresets.NothingDefined;
 
     /// <summary>The server's limits on everyone's rules (<c>&lt;configDir&gt;/rules.json</c>; edits apply within a second).</summary>
     public static RulesPolicy Policy => RulesRuntime.Policy;
