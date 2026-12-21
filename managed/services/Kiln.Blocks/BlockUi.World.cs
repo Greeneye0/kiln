@@ -53,7 +53,8 @@ public static partial class BlockUi
         if (!UiWorldSnapshotNative.ValidFields(fields))
             throw new ArgumentException($"no known group of live game values in {fields}", nameof(fields));
         UiWorldCaps.Require();
-        return UiWorldSnapshotNative.Demand(UiWorldSnapshotNative.OwnerOf(ModContext.CurrentMod), fields, strict: true);
+        var mod = ModContext.CurrentMod;
+        return UiWorldSnapshotNative.Demand(UiWorldSnapshotNative.OwnerOf(mod), fields, strict: true, mod);
     }
 }
 

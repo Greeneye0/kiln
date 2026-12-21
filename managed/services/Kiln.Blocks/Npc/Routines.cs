@@ -32,7 +32,8 @@ public static unsafe partial class Routines
     /// change is made before the next sim step and the task completes after that step.</summary>
     /// <returns><c>Ok</c> with the assignment's revision; or <c>Ok = false</c> with <c>OwnedBy:&lt;mod&gt;</c> (another
     /// mod's routine is on the villager), <c>WorldStopped</c> (no world runs, or it stopped before the change was made),
-    /// <c>Revoked</c>, <c>QueueFull</c> (256 changes already wait for the next step) or <c>WorldLoading</c> (the world's
+    /// <c>Revoked</c> (the calling mod unloaded: a late call of it is answered so at once and changes nothing), <c>QueueFull</c>
+    /// (256 changes already wait for the next step) or <c>WorldLoading</c> (the world's
     /// saved routines are not bound again yet: its data or a mod's data files are not there; try again at a later step).</returns>
     /// <exception cref="ArgumentException">A plan another mod defined, or one that is no longer defined (its mod was
     /// reloaded: define it again and use the new handle).</exception>
@@ -65,7 +66,8 @@ public static unsafe partial class Routines
 
     /// <summary>Takes the calling mod's routine off <paramref name="npc"/>: the game chooses for it again.</summary>
     /// <returns><c>Ok</c> (also when the villager had no routine: then the revision is 0 and no event follows); or
-    /// <c>Ok = false</c> with <c>OwnedBy:&lt;mod&gt;</c>, <c>WorldStopped</c>, <c>Revoked</c>, <c>QueueFull</c> or <c>WorldLoading</c>.</returns>
+    /// <c>Ok = false</c> with <c>OwnedBy:&lt;mod&gt;</c>, <c>WorldStopped</c>, <c>Revoked</c> (the
+    /// calling mod unloaded: a late call of it is answered so at once and changes nothing), <c>QueueFull</c> or <c>WorldLoading</c>.</returns>
     /// <exception cref="KilnUnavailableException"><c>routines.decisions</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
     [TickThreadOnly, RequiresCapability(Capability)]
@@ -88,7 +90,8 @@ public static unsafe partial class Routines
     /// <summary>Ends the suspension a manual command put on <paramref name="npc"/>'s routine: it decides again at the
     /// villager's next decision, without a teleport. A <see cref="Villager.Follow"/> on it ends with the resume.</summary>
     /// <returns><c>Ok</c> (also when it was not suspended: then nothing changed and no event follows); or
-    /// <c>Ok = false</c> with <c>NotAssigned</c>, <c>OwnedBy:&lt;mod&gt;</c>, <c>WorldStopped</c>, <c>Revoked</c>, <c>QueueFull</c> or <c>WorldLoading</c>.</returns>
+    /// <c>Ok = false</c> with <c>NotAssigned</c>, <c>OwnedBy:&lt;mod&gt;</c>, <c>WorldStopped</c>, <c>Revoked</c> (the
+    /// calling mod unloaded: a late call of it is answered so at once and changes nothing), <c>QueueFull</c> or <c>WorldLoading</c>.</returns>
     /// <exception cref="KilnUnavailableException"><c>routines.decisions</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
     [TickThreadOnly, RequiresCapability(Capability)]
@@ -173,8 +176,13 @@ public static unsafe partial class Routines
 
     // The restart's saved routines first (a change before them would land under the saved revisions or be undone by
     // them), and the owner the calling mod's calls come with named to kiln.routines. A refusal to wait, or null.
+    // A mod that already unloaded (an await that resumes after the unload) is refused Revoked at once, before anything:
+    // claim_mod would name its gone owner for the mod again (moving the routines of the same mod loaded again to it), and
+    // Remove would take the saved row of the mod's next load. Every call of Assign, Remove and Resume passes here before
+    // it reaches kiln.routines or the saved book.
     private static Task<RoutineResult>? Gate(RoutineNative.Table* t, ModContext mod, uint npcId)
     {
+        if (!mod.Alive) return System.Threading.Tasks.Task.FromResult(new RoutineResult(false, "Revoked", npcId, 0));
         if (RoutineSaves.Ensure() is { } wait) return System.Threading.Tasks.Task.FromResult(new RoutineResult(false, wait, npcId, 0));
         RoutineSaves.Claim(t, mod.Owner, mod.Info.Id);
         return null;

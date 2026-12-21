@@ -80,21 +80,23 @@ public sealed class UiDemandRegistration : IKilnResult, IDisposable
 {
     private Action? _release;
     private readonly UiWorldFields _fields;
+    private readonly ModContext? _mod;  // the mod that asked (BlockUi.DemandWorld): kiln-core drops its demands when it unloads
 
-    internal UiDemandRegistration(bool ok, string? reason, ulong handle, Action? release, UiWorldFields fields = UiWorldFields.None)
+    internal UiDemandRegistration(bool ok, string? reason, ulong handle, Action? release, UiWorldFields fields = UiWorldFields.None, ModContext? mod = null)
     {
         Ok = ok;
         Reason = reason;
         Handle = handle;
         _release = release;
         _fields = release == null ? UiWorldFields.None : fields;
+        _mod = mod;
     }
 
     /// <summary>The groups this registration asks kiln-core to collect: the <c>fields</c> <see cref="BlockUi.DemandWorld"/>
-    /// took. <see cref="UiWorldFields.None"/> when it was refused, and once it is disposed (it asks for nothing then).
-    /// Only this registration's: <see cref="BlockUi.ReadWorld"/> has what every demand together collects. Any thread.
-    /// Since 1.0.</summary>
-    public UiWorldFields Fields => Volatile.Read(ref _release) == null ? UiWorldFields.None : _fields;
+    /// took. <see cref="UiWorldFields.None"/> when it was refused, once it is disposed, and once the mod that asked for it
+    /// unloaded (kiln-core drops a mod's demands with it): it asks for nothing then. Only this registration's:
+    /// <see cref="BlockUi.ReadWorld"/> has what every demand together collects. Any thread. Since 1.0.</summary>
+    public UiWorldFields Fields => Volatile.Read(ref _release) == null || _mod is { Alive: false } ? UiWorldFields.None : _fields;
 
     /// <inheritdoc/>
     public bool Ok { get; }

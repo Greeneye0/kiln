@@ -391,6 +391,8 @@ kiln.log as `routines: counters (...)` lines, at a world's stop and about every 
   canceled when the calling mod unloads first.
 - A refusal (another mod's routine, the queue, a stopped world, a revoked owner, `NotAssigned` for a resume without a
   routine): `Ok = false` with the reason. Never an exception.
+- A call of `Assign`, `Remove` or `Resume` of a mod that already unloaded (an await that resumes after the unload)
+  answers `Ok = false` with `Revoked` at once and changes nothing: the routines of the same mod loaded again stay its own.
 - A bad argument: `ArgumentException` (`BlockError` at `Define`; at `Assign` a plan of another mod, or a handle that is
   no longer defined because its mod was reloaded: define it again and use the new handle).
 - `routines.decisions` off: `KilnUnavailableException` naming `routines.decisions`, decided from what is true at the call.

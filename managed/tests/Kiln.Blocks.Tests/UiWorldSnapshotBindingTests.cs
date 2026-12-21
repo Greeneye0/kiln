@@ -310,6 +310,28 @@ public sealed unsafe class UiWorldSnapshotBindingTests : IDisposable
     }
 
     [Fact]
+    public void A_demand_asks_for_nothing_once_its_mod_unloaded()
+    {
+        var outer = ModContext.CurrentMod;
+        var mod = HostAccess.CreateContext(new ModInfo("demand-reads", "demand-reads", "1", ""), 0x61, "");
+        ModContext.CurrentMod = mod;
+        try
+        {
+            var d = BlockUi.DemandWorld(UiWorldFields.LocalVitals);
+            Assert.Equal(UiWorldFields.LocalVitals, d.Fields);
+            // the mod unloads: kiln-core drops its demands with its owner, so the registration asks for nothing
+            mod.Retire();
+            Assert.Equal(UiWorldFields.None, d.Fields);
+            d.Dispose();                                                      // still safe
+            Assert.Equal(UiWorldFields.None, d.Fields);
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+        }
+    }
+
+    [Fact]
     public void A_refused_demand_is_Ok_false_with_its_reason()
     {
         _demandOk = 0;

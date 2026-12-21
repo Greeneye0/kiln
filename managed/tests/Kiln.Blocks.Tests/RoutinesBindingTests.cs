@@ -381,6 +381,25 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
     }
 
     [Fact]
+    public void A_late_call_of_an_unloaded_mod_claims_nothing_and_answers_Revoked_at_once()
+    {
+        // the mod unloads; an await of that load resumes later, with CurrentMod still that load
+        _mod.Retire();
+        var claims = Claims.Count;
+        _snapshot = Snapshot;                                                 // its routine still reads on the villager
+        var assign = Routines.Assign(_villager, _day);
+        var remove = Routines.Remove(_villager);
+        var resume = Routines.Resume(_villager);
+        foreach (var task in new[] { assign, remove, resume })
+        {
+            Assert.True(task.IsCompletedSuccessfully);
+            Assert.Equal(new RoutineResult(false, "Revoked", 7, 0), task.Result);
+        }
+        Assert.Equal(claims, Claims.Count);                                   // its gone owner was not named for the mod again
+        Assert.DoesNotContain(Calls, c => c.Function is "assign" or "remove" or "resume");
+    }
+
+    [Fact]
     public void A_teardown_event_is_posted_with_Teardown_set_and_an_unreadable_event_is_logged_not_thrown()
     {
         _ = Routines.Remove(_villager);                                       // subscribes

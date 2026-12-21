@@ -260,7 +260,7 @@ internal static unsafe class UiWorldSnapshotNative
 
     /// <summary>Adds a demand. <paramref name="strict"/>: the public API's error rule (ArgumentException, KilnUnavailableException,
     /// InvalidOperationException); else every failure is a refused registration (the block runtime).</summary>
-    internal static UiDemandRegistration Demand(ulong owner, UiWorldFields fields, bool strict)
+    internal static UiDemandRegistration Demand(ulong owner, UiWorldFields fields, bool strict, ModContext? mod = null)
     {
         if (!ValidFields(fields))
         {
@@ -298,7 +298,7 @@ internal static unsafe class UiWorldSnapshotNative
         {
             var table = T;
             if (table != null) table->DemandRemove(handle);  // NOT_FOUND after the owner was revoked: fine
-        }, fields);
+        }, fields, mod);
     }
 
     // ---- UiWorldSource's defaults (the block runtime): never throw ----

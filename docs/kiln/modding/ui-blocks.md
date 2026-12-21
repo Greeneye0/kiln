@@ -298,13 +298,17 @@ sources and demands:
 - `BlockUi.Bindings.Define(id, schema)` → `BlockUi.Bindings.Schema(id)` (the schema as Define took it) and
   `BlockUi.Bindings.Defined` (the ids of the mod's sources now, in ordinal order). Null and empty once the registration is
   disposed or the mod unloads.
+- A `Define` or `Publish` of a mod that already unloaded (an await that resumes after the unload) is refused `Unloaded`
+  and changes nothing, and its `Schema`, `Defined` and `Current` answer null and empty: the same mod loaded again defines
+  the id and keeps its own sources.
 - `BlockUi.Bindings.Publish(id, snapshot)` → `BlockUi.Bindings.Current(id)`: a `UiDataPublication` with the last
   **committed** snapshot, in the terms Publish took (a scalar; rows in their order with their fields; a tree's nodes each
   before its children) and the version it was committed at. A publication shows there once its task completed `Ok`, not
   while it waits; a refused or superseded one never does. Null before the first commit, and on a dedicated server, where
   Publish is refused.
 - `BlockUi.DemandWorld(fields)` → `UiDemandRegistration.Fields`: the groups this demand asks for (not what every demand
-  together collects); `None` when it was refused or after `Dispose`.
+  together collects); `None` when it was refused, after `Dispose`, and once the mod that asked unloaded (kiln-core
+  drops a mod's demands with it).
 
 `Schema`, `Defined` and `Current` work on any thread and on every side, like `Define`, and need no capability; outside a
 mod's code they throw `InvalidOperationException`.

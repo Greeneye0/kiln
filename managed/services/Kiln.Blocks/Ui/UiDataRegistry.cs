@@ -95,13 +95,19 @@ internal static partial class UiDataRegistry
         _ => new UiScalar.String((string)value),
     };
 
-    public static UiDataRegistration Define(string mod, string id, UiDataSchema schema)
+    /// <summary>Declares a source. <paramref name="caller"/>: the mod instance that calls (BlockUi.Bindings.Define); one that
+    /// already unloaded is refused Unloaded.</summary>
+    public static UiDataRegistration Define(string mod, string id, UiDataSchema schema, ModContext? caller = null)
     {
         ArgumentNullException.ThrowIfNull(schema);
         if (!UiTypedNames.IsId(id)) throw new ArgumentException($"\"{id}\" is not a data source id: [a-z][a-z0-9_-]{{0,63}}", nameof(id));
         CheckSchema(schema);
         lock (Gate)
         {
+            // A late call of a mod that already unloaded: its sources went with it (Forget runs in its Retiring handler, after
+            // it stopped being alive, and takes this lock), and a source added now would stay for the same mod loaded again,
+            // whose Define of the id it would refuse.
+            if (caller is { Alive: false }) return new UiDataRegistration(false, $"{UiStateReasons.Unloaded}: mod {mod} unloaded", id, null);
             if (Sources.ContainsKey((mod, id))) return new UiDataRegistration(false, $"AlreadyDefined: mod {mod} already defined data source \"{id}\"", id, null);
             var source = new Source(mod, id, schema);
             Sources[(mod, id)] = source;
@@ -149,12 +155,18 @@ internal static partial class UiDataRegistry
         }
     }
 
-    /// <summary>Copies and checks a publication, then queues it for the next Pump. A replaced queued publication answers Superseded.</summary>
-    public static Task<UiDataPublishResult> Publish(string mod, string id, UiDataSnapshot snapshot)
+    /// <summary>Copies and checks a publication, then queues it for the next Pump. A replaced queued publication answers Superseded.
+    /// <paramref name="caller"/>: the mod instance that calls (BlockUi.Bindings.Publish); one that already unloaded publishes
+    /// nothing (the source of its id may be the same mod's next load's).</summary>
+    public static Task<UiDataPublishResult> Publish(string mod, string id, UiDataSnapshot snapshot, ModContext? caller = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         Source? s;
-        lock (Gate) Sources.TryGetValue((mod, id), out s);
+        lock (Gate)
+        {
+            if (caller is { Alive: false }) return Task.FromResult(new UiDataPublishResult(false, $"{UiStateReasons.Unloaded}: mod {mod} unloaded", 0));
+            Sources.TryGetValue((mod, id), out s);
+        }
         if (s == null) return Task.FromResult(new UiDataPublishResult(false, $"{UiStateReasons.UnknownKey}: mod {mod} has no data source \"{id}\"", 0));
         object value;
         try { value = Build(s.Schema, snapshot); }

@@ -582,6 +582,55 @@ public sealed class UiRichBlockTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task A_late_Define_or_Publish_of_an_unloaded_mod_does_nothing_and_its_next_loads_Define_of_the_id_works()
+    {
+        var outer = ModContext.CurrentMod;
+        var old = HostAccess.CreateContext(new ModInfo(Mod, Mod, "1", ""), 0x53, "");
+        var gold = new UiDataSchema(UiDataShape.Scalar, ScalarType: UiScalarType.Int64);
+        ModContext.CurrentMod = old;
+        try
+        {
+            Assert.True(BlockUi.Bindings.Define("gold", gold).Ok);
+            // the mod unloads: it is no longer alive, then Kiln.Blocks' cleanup takes its sources (its Retiring handler:
+            // BlocksStartup.Retired, BlockJson.Unloaded, ModBlocks.Reset, UiRuntime.Forget, UiDataRegistry.Forget)
+            old.Retire();
+            UiDataRegistry.Forget(Mod);
+
+            // an await of the unloaded load resumes: its Define adds nothing
+            var late = BlockUi.Bindings.Define("gold", gold);
+            Assert.False(late.Ok);
+            Assert.StartsWith(UiStateReasons.Unloaded, late.Reason);
+            late.Dispose();
+            Assert.Null(UiDataRegistry.SchemaOf(Mod, "gold"));
+
+            // the same mod loaded again defines the id
+            var next = HostAccess.CreateContext(new ModInfo(Mod, Mod, "1", ""), 0x54, "");
+            ModContext.CurrentMod = next;
+            using var mine = BlockUi.Bindings.Define("gold", gold);
+            Assert.True(mine.Ok);
+            Assert.Same(gold, BlockUi.Bindings.Schema("gold"));
+
+            // a late Publish of the unloaded load does not reach the next load's source, and its reads answer nothing
+            ModContext.CurrentMod = old;
+            var published = await BlockUi.Bindings.Publish("gold", new UiDataSnapshot.Scalar(new UiScalar.Int64(7)));
+            Assert.False(published.Ok);
+            Assert.StartsWith(UiStateReasons.Unloaded, published.Reason);
+            Assert.Null(BlockUi.Bindings.Schema("gold"));
+            Assert.Empty(BlockUi.Bindings.Defined);
+            Assert.Null(BlockUi.Bindings.Current("gold"));
+            UiDataRegistry.Commit();
+            ModContext.CurrentMod = next;
+            Assert.Null(BlockUi.Bindings.Current("gold"));                   // nothing was queued for it
+            Assert.Equal(0ul, UiDataRegistry.VersionOf(Mod, "gold"));
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+            UiDataRegistry.Forget(Mod);
+        }
+    }
+
     [Theory]
     [InlineData("b", "a", "a", "b")]       // a loop
     [InlineData("a", null, "a", "zz")]     // a missing parent

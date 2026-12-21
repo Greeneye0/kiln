@@ -208,7 +208,8 @@ joined-server actions need a client check. Wiki: [UI blocks](https://frostdev.io
 Read back what a mod set (1.0+, its own only): `BlockUi.Bindings.Schema(id)` and `.Defined` (sources it `Define`d),
 `BlockUi.Bindings.Current(id)` (the last **committed** `Publish`: `UiDataPublication` with `Snapshot` and `Version`; null
 before the first commit and on a dedicated server), and `UiDemandRegistration.Fields` (what that `DemandWorld` asked for;
-`None` if refused or disposed). Any thread; outside mod code they throw.
+`None` if refused, disposed or its mod unloaded). Any thread; outside mod code they throw. A late call of an unloaded mod
+(an await resuming after the unload): Define/Publish refused `Unloaded`, reads null/empty; the reloaded mod keeps its own.
 
 ## Spell deliveries (0.2.0-dev.32.37)
 
