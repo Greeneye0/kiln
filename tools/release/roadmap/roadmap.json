@@ -8504,6 +8504,13 @@
           "area": "api",
           "kind": "fix",
           "gamePending": true
+        },
+        {
+          "title": "Effects keep the values a mod set",
+          "text": "An effect a mod changed with Vfx.Set after it started keeps those values when the game re-creates it, instead of going back to its start values.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
         }
       ]
     },
