@@ -41,7 +41,7 @@ public partial class ReflectedResourceTests
         Assert.Equal(BitConverter.GetBytes(3), edit.Bytes);
         Assert.True(edit.Id > 0);
         Assert.Equal(0, _game.Puts);                                                // nothing put past kiln.content
-        Assert.Equal(2.5, Res(Sword).Original("weight"));                           // the value the rules work on
+        Assert.Equal(5.0, Res(Sword).Original("weight"));                           // what was served at the first edit, the rule's 5 in it
         var reads = rules.Reads;
 
         Assert.True(Res(Sword).Set("weight", 8f).Ok);
@@ -66,7 +66,63 @@ public partial class ReflectedResourceTests
         Assert.Contains("the list 'tags'", result.Message);
         Assert.Empty(Overrides.Active);
         Assert.Equal(before, _game.Served(Sword));
-        Assert.Equal(0u, Assert.Single(rules.Removes).Flags);                      // back to what was served before the call
+        Assert.Empty(rules.Removes);                                                // kiln.content changed nothing: nothing to put back
+    }
+
+    // Original and "(was X)" are what they were before kiln.content composed (33.22): what the resource serves now, rules' values
+    // in, until its first edit; from then on what it served at that edit. Before the world (no rule on yet) that is the value
+    // without rules, as before.
+    [Fact]
+    public void Original_is_what_was_served_at_the_first_edit_with_the_rules()
+    {
+        using var rules = new FakeRules(_game, Backend);
+        RuleDoublesSwordWeight(rules);
+        Assert.Equal(5.0, Res(Sword).Original("weight"));                           // nobody edited it: what it serves, the rule's 5
+
+        Assert.True(Res(Sword).Set("stack", 3).Ok);                                 // a first edit, of another field
+        Assert.Equal(5.0, Res(Sword).Original("weight"));                           // the same before and after it
+
+        for (var call = 0; call < 2; call++)
+        {
+            var result = Res(Sword).Set("weight", (double)Res(Sword).Original("weight")! * 1.5);
+            Assert.True(result.Ok, result.Message);
+            Assert.Contains("(was 5)", result.Message);
+            Assert.Equal(BitConverter.GetBytes(7.5f), rules.Puts[^1].Edits[^1].Bytes);   // 1.5 times what the game had, both times
+        }
+        Assert.Equal(_game.Resources[KeyOf(Sword)], rules.Puts[^1].Original);      // kiln.content still composes without the rule
+    }
+
+    [Fact]
+    public void Original_before_the_world_is_the_value_without_rules_as_before()
+    {
+        using var rules = new FakeRules(_game, Backend);                           // no rule on it yet: served as the game has it
+
+        Assert.Equal(2.5, Res(Sword).Original("weight"));
+        var result = Res(Sword).Set("weight", 4f);
+
+        Assert.True(result.Ok, result.Message);
+        Assert.Contains("(was 2.5)", result.Message);
+        Assert.Equal(2.5, Res(Sword).Original("weight"));
+        Assert.Equal(4.0, Res(Sword)["weight"]);
+    }
+
+    // kiln.content refuses an edit and changes nothing: the edits held before are not put again (each put is a new block kiln.assets
+    // keeps, and the game would get a new address for the same bytes).
+    [Fact]
+    public void A_refused_edit_puts_nothing_again()
+    {
+        using var rules = new FakeRules(_game, Backend);
+        Assert.True(Res(Sword).Set("stack", 3).Ok);
+        rules.Refuse = "the field lies in the list 'tags', which a data rule replaced: the game reads the rule's list";
+
+        var result = Res(Sword).Set("tags[0].weight", 11);
+
+        Assert.Equal(OverrideStatus.Unavailable, result.Status);
+        Assert.Contains("the list 'tags'", result.Message);
+        Assert.Equal(2, rules.Puts.Count);                                          // the first edit's, and the refused one
+        Assert.Empty(rules.Removes);
+        Assert.Equal(3L, Res(Sword)["stack"]);
+        Assert.Single(Overrides.Active);
     }
 
     [Fact]

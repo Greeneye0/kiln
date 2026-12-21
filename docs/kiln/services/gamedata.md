@@ -194,8 +194,10 @@ result until that world ends.
 - When the last edit is given back while the world runs and the rules lie on kiln.content's copy, the resource keeps the rules
   until the world ends; then the override goes.
 - An edit of an element of a list that a rule replaced is refused, and the message names the list: the game reads the rule's list,
-  so the edit would change nothing. A rule that replaces the list after the edit was taken logs a warning, once.
-- `Original(path)` of an edited resource is its value without the rules (the value they work on).
+  so the edit would change nothing. A rule that replaces the list after an edit made while the world runs was taken logs a
+  warning, once. An edit made before the world lies under the rule, which made its list over it: nothing is logged.
+- `Original(path)` and the "(was X)" of `Set`'s message are as before: what the resource served when the first edit was made,
+  the rules' values of that moment included (before the world starts, the value without them).
 - The Gate's asset `override` that names another asset copies that asset without its data rules, every list inside the copy; one
   whose list can't be read is refused with the list's name.
 

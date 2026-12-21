@@ -286,8 +286,7 @@ public sealed class ReflectedResource
     }
 
     /// <summary>The value at <paramref name="path"/> before any change made through <see cref="Overrides"/> (what the game
-    /// has, or had when the first change was made). With kiln.content, a changed resource's value without the data rules: the
-    /// value they work on.</summary>
+    /// has, or had when the first change was made; data rules' values included, as they were then).</summary>
     public object? Original(string path)
     {
         var data = Overrides.OriginalBytes(_id) ?? Snapshot();

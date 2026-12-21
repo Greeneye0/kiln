@@ -210,7 +210,7 @@ sword.Restore("maxStackSize");                      // the original comes back; 
   resource and the field (the indexer logs it too and does not throw), and what was changed before holds again when the resource is
   back.
 - `Overrides.Active` lists every claim in force. `sword.HeldBy("path")` says who has a field. `sword.Original("path")` reads what the
-  game had before any change (of a changed resource, without data packs' rules: the value they work on).
+  game had before any change (what it serves, or served when the first change was made, data packs' rules included).
 - **Data rules on the same resource** (a data pack's change of it, a list a pack made longer): a field you set before the world
   starts is the value that data rules work on; a field you set while the world runs replaces their result until that world ends.
   Fields you don't set keep the rules' values, also when a rule is added, changed or removed while the world runs, and each rule

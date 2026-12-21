@@ -84,6 +84,10 @@ public static class Overrides
         // kiln.content composes it with its data rules (ResourceRules): Original is the bytes without rules, and the claims are
         // put through it. False: the earlier path, Original as the game served it with every list in it (ResourceCopy).
         public bool Composed;
+        // What a mod is shown as the original (ReflectedResource.Original, the "(was X)" of a change) while Composed: what the game
+        // served at the first claim, the data rules' values of that moment in, as before kiln.content composed (ResourceCopy; the
+        // bytes as served when a list can't be copied). Null: Original, which is those bytes.
+        public byte[]? Shown;
     }
 
     // Who a change belongs to: the mod running on this thread, else the mod that made the handle (a ReflectedResource keeps
@@ -285,8 +289,12 @@ public static class Overrides
 
     // Puts the resource together from the original bytes and every claim, oldest claim first; no claims: the game's own again.
     // Null when it worked, else what went wrong. Under Gate.
-    private static string? Recompose(ResourceId id, ResourceState st)
+    private static string? Recompose(ResourceId id, ResourceState st) => Recompose(id, st, out _);
+
+    // unchanged: kiln.content refused or could not compose, and changed nothing (what was served before the call still is).
+    private static string? Recompose(ResourceId id, ResourceState st, out bool unchanged)
     {
+        unchanged = false;
         var owner = SharedOwner;
         if (st.Composed)
         {
@@ -296,7 +304,9 @@ public static class Overrides
                 return null;
             }
             var edits = st.Claims.OrderBy(c => c.Seq).Select(c => (c.Seq, c.Offset, c.Bytes)).ToList();
-            return ResourceRules.Put(owner, id, st.Original, edits, out var why) switch
+            var outcome = ResourceRules.Put(owner, id, st.Original, edits, out var why);
+            unchanged = outcome is ResourceRules.Outcome.Refused or ResourceRules.Outcome.Unavailable;
+            return outcome switch
             {
                 ResourceRules.Outcome.Ok => null,
                 ResourceRules.Outcome.NotFound => NotServed,
@@ -348,7 +358,8 @@ public static class Overrides
         byte[]? original;
         var own = existing?.Own ?? 0;
         var composed = existing?.Composed ?? false;
-        try { original = existing?.Original ?? ReadOriginal(id, type, out own, out composed); }   // served elsewhere from now on, so with everything it refers to
+        var firstServed = existing?.Shown;
+        try { original = existing?.Original ?? ReadOriginal(id, type, out own, out composed, out firstServed); }   // served elsewhere from now on, so with everything it refers to
         catch (ResourceCopyException e)
         {
             return new(OverrideStatus.Unavailable, $"{what} was not changed for mod '{who.Mod}': {e.Message}");
@@ -358,34 +369,52 @@ public static class Overrides
         var bytes = ResourceLayout.Encode(spot, value, path);
         if (existing?.Claims.FirstOrDefault(c => c.Holder != who && Overlaps(c, spot.Offset, bytes.Length)) is { } other)
             return Conflict(who, other.Holder.Mod, what, $" (set to {other.Value})");
-        var state = existing ?? new ResourceState(original, type) { Own = own, Composed = composed };
+        var state = existing ?? new ResourceState(original, type) { Own = own, Composed = composed, Shown = firstServed };
         var before = state.Claims.ToList();
         state.Claims.RemoveAll(c => c.Holder == who && Overlaps(c, spot.Offset, bytes.Length));
         var shown = Show(spot.Type, bytes);
         state.Claims.Add(new FieldClaim(who, path, spot.Offset, bytes.Length, bytes, shown, ++_seq));
-        if (Recompose(id, state) is { } problem)
+        if (Recompose(id, state, out var unchanged) is { } problem)
         {
             state.Claims.Clear();
             state.Claims.AddRange(before);
-            Recompose(id, state);                                    // back to what was served before this call
+            if (!unchanged) Recompose(id, state);                    // back to what was served before this call (a refusal changed nothing)
             if (state.Claims.Count == 0) Resources.Remove(id);
             return new(OverrideStatus.Unavailable, $"{what} was not changed for mod '{who.Mod}': {problem}") { LogOnly = problem is NotServed };
         }
         Resources[id] = state;
-        return new(OverrideStatus.Applied, $"{what} = {shown} (was {Show(spot.Type, original.AsSpan(spot.Offset, bytes.Length))})");
+        return new(OverrideStatus.Applied, $"{what} = {shown} (was {Was(state, path, spot, bytes.Length)})");
+    }
+
+    // The field's value before any claim, as a mod is shown it ("(was X)", ReflectedResource.Original): from what the game served
+    // at the first claim (Shown, while kiln.content composes), else from Original, which is that. Found again by its path: a list
+    // the copy brought in may lie elsewhere in Shown.
+    private static string Was(ResourceState st, string path, ResourceLayout.Spot spot, int size)
+    {
+        if (st.Shown is { } served)
+            try
+            {
+                var at = ResourceLayout.Locate(served, st.Type, path);
+                if (at.Offset >= 0 && at.Offset <= served.Length - size) return Show(at.Type, served.AsSpan(at.Offset, size));
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidDataException) { }
+        return Show(spot.Type, st.Original.AsSpan(spot.Offset, size));
     }
 
     // The bytes a resource's claims go on: with kiln.content, its bytes without data rules (the rules go on over them and follow
     // them while the world runs); else as the game serves it, with every list it refers to (ResourceCopy). Null: not served.
+    // shown: with kiln.content, what the game serves now (the rules' values in), what a mod is shown as the original; else null.
     // ResourceCopyException: a list can't be read (the message names it).
-    private static byte[]? ReadOriginal(ResourceId id, GameType type, out int own, out bool composed)
+    private static byte[]? ReadOriginal(ResourceId id, GameType type, out int own, out bool composed, out byte[]? shown)
     {
         composed = false;
+        shown = null;
         switch (ResourceRules.Read(id, out var bytes, out var why))
         {
             case ResourceRules.Outcome.Ok when bytes != null:
                 own = bytes.Length;
                 composed = true;
+                shown = ServedNow(id, type);
                 return bytes;
             case ResourceRules.Outcome.NotFound:
                 own = 0;
@@ -395,6 +424,14 @@ public static class Overrides
                 throw new ResourceCopyException(why.Length > 0 ? why : "kiln.content could not read it");
         }
         return ResourceCopy.Read(id, type, out own);
+    }
+
+    // What the game serves now, with the data rules' values and every list it refers to (what Original was before kiln.content
+    // composed); the bytes as served when a list can't be copied (a read through it then throws, as on a resource nobody changed).
+    private static byte[]? ServedNow(ResourceId id, GameType type)
+    {
+        try { return ResourceCopy.Read(id, type, out _); }
+        catch (ResourceCopyException) { return ResourceStore.Read(id); }
     }
 
     private static bool _followsReloads;
@@ -437,8 +474,8 @@ public static class Overrides
                 var own = 0;
                 try
                 {
-                    now = ReadOriginal(id, st.Type, out own, out var composed);
-                    if (now != null) st.Composed = composed;
+                    now = ReadOriginal(id, st.Type, out own, out var composed, out var shown);
+                    if (now != null) (st.Composed, st.Shown) = (composed, shown);   // what it registers now, as Original was before
                 }
                 catch (ResourceCopyException e) { gone.Add((st.Claims[^1].Holder, $"{id.Describe(st.Type)}: the changes stay on the bytes from before: {e.Message}")); }
                 if (now != null && !now.AsSpan().SequenceEqual(st.Original))
@@ -513,11 +550,11 @@ public static class Overrides
         }
     }
 
-    /// <summary>What the game served before the first claim on the resource (with kiln.content, without its data rules), or null
+    /// <summary>What the game served before the first claim on the resource (the data rules' values of that moment in), or null
     /// when nobody holds a field of it.</summary>
     internal static byte[]? OriginalBytes(ResourceId id)
     {
-        lock (Gate) return Resources.TryGetValue(id, out var st) ? st.Original : null;
+        lock (Gate) return Resources.TryGetValue(id, out var st) ? st.Shown ?? st.Original : null;
     }
 
     /// <summary>Drops every claim (tests).</summary>
