@@ -22,7 +22,8 @@
  * issue 44 phase 2, internal to Kiln.Ui, refused from native plugins): rich lines in the game's chat, then draw_scope_begin
  * and draw_scope_end (0.2.0-dev.32.17): whose drawing follows, so Dear ImGui's errors name that mod, and what it left open,
  * then is_window_hovered (0.2.0-dev.32.28): whether the window being drawn is the one under the pointer,
- * then mod_keys_blocked: whether chat, the Kiln menu or a wheel has the keyboard.
+ * then mod_keys_blocked: whether chat, the Kiln menu or a wheel has the keyboard, then table_sort_specs (1.0): the sort a
+ * sortable table's headers carry.
  *
  * How (docs/re/client-render.md):
  *  - The game loads vulkan-1.dll at run time and presents with vkQueuePresentKHR on queue family 0 (no static Vulkan
@@ -1104,6 +1105,22 @@ typedef struct KilnUiChatLogRecord {
                                                           RichLine body */
 } KilnUiChatLogRecord;          /* 32 bytes, then the bytes; the next record at the next multiple of 8 */
 
+/* table_sort_specs: the sort a sortable table's headers carry now (Dear ImGui's TableGetSortSpecs). A table is
+ * sortable when it was begun with Dear ImGui's ImGuiTableFlags_Sortable (Kiln.Ui: UiTableOptions.Sortable). */
+enum {
+    KILN_UI_SORT_ASCENDING = 1u,  /* 0->9, A->Z (Dear ImGui's ImGuiSortDirection_Ascending) */
+    KILN_UI_SORT_DESCENDING = 2u, /* 9->0, Z->A (Dear ImGui's ImGuiSortDirection_Descending) */
+};
+typedef struct KilnUiTableSort {
+    uint32_t size;      /* set to sizeof(KilnUiTableSort) before calling table_sort_specs() */
+    uint32_t column;    /* the sorted column's index, in the TableSetupColumn order the table was begun with */
+    uint32_t direction; /* KILN_UI_SORT_ASCENDING / KILN_UI_SORT_DESCENDING */
+    uint32_t changed;   /* 1 on every call in the frame the table first answers this sort (its first sort, or the player
+                         * clicked a header), 0 in the next frames until the sort is another one. A call has no side
+                         * effect another call can see. A frame without a call loses nothing (the next call answers 1);
+                         * each instance of a table drawn twice with one id in a frame answers a change once */
+} KilnUiTableSort;      /* 16 bytes */
+
 typedef struct KilnUiApi {
     KilnServiceHeader header; /* { sizeof(KilnUiApi), KILN_UI_VERSION } */
     KilnResult(KILN_CALL* status)(KilnUiStatus* out);
@@ -1630,6 +1647,15 @@ typedef struct KilnUiApi {
      * has typing focus (even an empty field, independent of history and completion). Chat focus follows the last
      * game UI frame where supported. An ordinary mod window alone leaves this false. Reads no keys or text. */
     bool(KILN_CALL* mod_keys_blocked)(void);
+    /* Additive size-guarded tail (check header.size >= offsetof(KilnUiApi, table_sort_specs) + sizeof(void*) and the
+     * pointer): the sort a sortable table's headers carry now, read between its begin_table and end_table while it
+     * draws (Dear ImGui's TableGetSortSpecs). A sortable table has a sort from its first frame: the player's last one from
+     * imgui.ini (a window without ImGuiWindowFlags_NoSavedSettings), else the first column without NoSort, ascending;
+     * never a column with NoSort. column: the sorted column's index in TableSetupColumn order; direction: KILN_UI_SORT_*;
+     * changed: see KilnUiTableSort (any number of calls per frame). False: no current table, a table that is not sortable,
+     * one whose every column has NoSort, out NULL or too small, or outside a frame callback. One column at a time: Kiln's
+     * tables do not sort on several (no ImGuiTableFlags_SortMulti). */
+    bool(KILN_CALL* table_sort_specs)(KilnUiTableSort* out);
 } KilnUiApi;
 
 /* chat_lines op 8 (issue 44 phase 5, players' name colours; Kiln.Ui's call only, like the others): data/data_len = a name

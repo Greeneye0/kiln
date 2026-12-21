@@ -76,11 +76,13 @@ public sealed class ImGuiFlagsTests
         Assert.Equal(ImGuiFlags.NoNav, H("ImGuiWindowFlags_NoNav"));
         Assert.Equal(ImGuiFlags.NoInputs, H("ImGuiWindowFlags_NoInputs"));
         Assert.Equal(ImGuiFlags.TableResizable, H("ImGuiTableFlags_Resizable"));
+        Assert.Equal(ImGuiFlags.TableSortable, H("ImGuiTableFlags_Sortable"));
         Assert.Equal(ImGuiFlags.TableRowBg, H("ImGuiTableFlags_RowBg"));
         Assert.Equal(ImGuiFlags.TableBordersInnerH, H("ImGuiTableFlags_BordersInnerH"));
         Assert.Equal(ImGuiFlags.TableColumnWidthStretch, H("ImGuiTableColumnFlags_WidthStretch"));
         Assert.Equal(ImGuiFlags.TableColumnWidthFixed, H("ImGuiTableColumnFlags_WidthFixed"));
         Assert.Equal(ImGuiFlags.TableColumnNoResize, H("ImGuiTableColumnFlags_NoResize"));
+        Assert.Equal(ImGuiFlags.TableColumnNoSort, H("ImGuiTableColumnFlags_NoSort"));
         Assert.Equal(ImGuiFlags.TreeDefaultOpen, H("ImGuiTreeNodeFlags_DefaultOpen"));
         Assert.Equal(ImGuiFlags.InputReadOnly, H("ImGuiInputTextFlags_ReadOnly"));
         // the old numbers are what they are now: no Kiln window asks for the unsaved bullet or an unused bit
