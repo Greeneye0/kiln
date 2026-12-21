@@ -462,6 +462,101 @@ int main(int argc, char** argv) {
     check(state_of(hs, KILN_WORLD_SERVER) == KILN_PROGRAM_SKIPPED, "a reused world address still checks finalization");
     reset_programs();
 
+    // ---- KILN_PROGRAM_WORLD_SLOTS (kiln#367): laid out by each client world's own type order, as in the server world ----
+    {
+        // By name: DiedEvent, HitEvent, PickupEvent. This client's type order: Hit, Pickup, Died.
+        client.make(KILN_WORLD_CLIENT, 817);
+        client2.make(KILN_WORLD_CLIENT, 817);
+        client.know_event("DiedEvent", 30), client.know_event("HitEvent", 10), client.know_event("PickupEvent", 20);
+        client2.know_event("DiedEvent", 1), client2.know_event("HitEvent", 9), client2.know_event("PickupEvent", 4);
+        const KilnStr in[] = {kstr("DiedEvent"), kstr("HitEvent"), kstr("PickupEvent")};
+        const KilnStr odd[] = {kstr("HitEvent"), kstr("NoSuchEvent")};
+        struct Seen {
+            KilnHandle program = 0;
+            int calls = 0;
+            int32_t died = -2, hit = -2, pickup = -2;
+        } seen, seen_prediction;
+        auto look = [](KilnProgramCtx*, uint64_t*, KilnEntity, void* user) {  // its slots, asked inside its own call
+            auto* s = static_cast<Seen*>(user);
+            ++s->calls;
+            s->died = program_slot(s->program, KILN_SLOT_EVENT_IN, kstr("DiedEvent"));
+            s->hit = program_slot(s->program, KILN_SLOT_EVENT_IN, kstr("HitEvent"));
+            s->pickup = program_slot(s->program, KILN_SLOT_EVENT_IN, kstr("PickupEvent"));
+        };
+        auto with_events = [&](const char* name, uint32_t flags, const KilnStr* events, uint32_t n) {
+            KilnProgramDesc d = system_desc(name, KILN_PROGRAM_SYSTEM | flags);
+            d.name = kstr(name);  // the literal: system_desc's own list of names may move before the call
+            d.events_in = KilnNames{events, n, 0};
+            return d;
+        };
+        KilnProgramDesc plain = with_events("cw_plain_events", 0, in, 3);
+        KilnProgramDesc ordered = with_events("cw_world_slots", KILN_PROGRAM_WORLD_SLOTS, in, 3);
+        KilnProgramDesc predicted = with_events("cw_world_slots_prediction", KILN_PROGRAM_WORLD_SLOTS, in, 3);
+        KilnProgramDesc unknown = with_events("cw_world_slots_unknown", KILN_PROGRAM_WORLD_SLOTS, odd, 2);
+        ordered.each = predicted.each = look;
+        ordered.user = &seen;
+        predicted.user = &seen_prediction;
+        KilnHandle hp = 0, hu = 0;
+        check(register_program_world(5, KILN_WORLD_CLIENT, &plain, &hp) == KILN_OK &&
+                  register_program_world(5, KILN_WORLD_CLIENT, &ordered, &seen.program) == KILN_OK &&
+                  register_program_world(5, KILN_WORLD_PREDICTION, &predicted, &seen_prediction.program) == KILN_OK &&
+                  register_program_world(5, KILN_WORLD_CLIENT, &unknown, &hu) == KILN_OK,
+              "world slots: client and prediction programs are accepted with the flag");
+        auto hit = [](KilnHandle h) { return program_slot(h, KILN_SLOT_EVENT_IN, kstr("HitEvent")); };
+        check(hit(seen.program) == -1 && hit(seen_prediction.program) == -1, "world slots: none before a client world");
+        on_world(client.at());
+        std::string w;
+        check(state_of(hp, KILN_WORLD_CLIENT, &w) == KILN_PROGRAM_REFUSED && w.find("KILN_PROGRAM_WORLD_SLOTS") != std::string::npos,
+              "world slots: a program without the flag is refused in a world of another type order, and told of it");
+        check(state_of(seen.program, KILN_WORLD_CLIENT) == KILN_PROGRAM_ACTIVE &&
+                  state_of(seen_prediction.program, KILN_WORLD_PREDICTION) == KILN_PROGRAM_ACTIVE,
+              "world slots: the flagged ones are registered in it");
+        check(g_programs[seen.program - 1]->side[KILN_WORLD_CLIENT].desc.flags == (KILN_PROGRAM_SYSTEM | kClientFlag) &&
+                  g_programs[seen_prediction.program - 1]->side[KILN_WORLD_PREDICTION].desc.flags == KILN_PROGRAM_SYSTEM,
+              "world slots: the client table's descriptors never hold Kiln's own bit");
+        check(state_of(hu, KILN_WORLD_CLIENT, &w) == KILN_PROGRAM_REFUSED && w == "events_in: unknown event 'NoSuchEvent'" && hit(hu) == -1,
+              "world slots: an unknown name refuses that program alone");
+        auto run = [&](KilnHandle h, const uint8_t* storage) {
+            Job job(storage, {});
+            job.bytes[0x38] = 3;  // the engine's count of events in
+            slice(g_programs[h - 1], job);
+        };
+        run(seen.program, client.storage());
+        run(seen_prediction.program, prediction.mem.data());
+        check(seen.calls == 1 && seen.hit == 1 && seen.pickup == 2 && seen.died == 3,
+              "world slots: inside the client program's call, that world's type order");
+        check(seen_prediction.calls == 1 && seen_prediction.hit == 1 && seen_prediction.died == 3, "world slots: and inside the prediction program's");
+        client_stops(client.at());
+        check(hit(seen.program) == -1 && hit(seen_prediction.program) == -1, "world slots: none once the client world stopped");
+        on_world(client2.at());  // the next client world, in another order
+        run(seen.program, client2.storage());
+        check(seen.calls == 2 && seen.died == 1 && seen.pickup == 2 && seen.hit == 3 && hit(seen_prediction.program) == 3,
+              "world slots: the next client world's own order");
+        server.make(KILN_WORLD_SERVER, 758);
+        on_world(server.at());  // a server world sets up while the client world runs
+        check(hit(seen.program) == 3 && hit(seen_prediction.program) == 3, "world slots: a server world's setup leaves the client world's");
+        world_event(KILN_WORLD_STOPPING, KILN_WORLD_SERVER, server.at());
+        check(hit(seen.program) == 3, "world slots: and so does its stop");
+        // a closed table (a refusal of the whole world) leaves none either, also when the last world's stop never came
+        client.mem[0] = 1;
+        on_world(client.at());
+        check(state_of(seen.program, KILN_WORLD_CLIENT) == KILN_PROGRAM_REFUSED && hit(seen.program) == -1,
+              "world slots: none in a world that took no programs");
+        // one layout per program: a declaration for two worlds, which may differ in their type order, cannot have it
+        g_registered_once = false;
+        KilnProgramDesc both = with_events("cw_world_slots_both", KILN_PROGRAM_WORLD_SLOTS, in, 3);
+        check(reserve_program_world("writer", "both", &both, kWorldBitServer | kWorldBitClient) == KILN_ERR_INVALID_ARGUMENT &&
+                  logged_has("KILN_PROGRAM_WORLD_SLOTS is for a program of one world"),
+              "world slots: refused for a program of two worlds");
+        for (FakeWorld* f : {&client, &client2}) {
+            const uintptr_t events = f->map(M_EVENT);
+            std::erase_if(maps, [&](const auto& m) { return m.first.first == events; });
+        }
+        reset_programs();
+        std::lock_guard lock(log_mu);
+        logged.clear();
+    }
+
     // ---- the table's state bytes (the owner's 29.18 client: every client world was refused) ----
     // A client world is made with its may-finalize byte set and finalizes at its first step, after RegisterAllPrograms:
     // only world+0 (finalized) closes its table. The server world keeps both checks.
