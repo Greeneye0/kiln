@@ -101,6 +101,9 @@ public static class RulesApplyLateCallScenario
             Assert.True(t.Completion.IsCompletedSuccessfully);
             Assert.Equal((ProtectedTeleportOutcome.Refused, "the mod has unloaded"), (t.Completion.Result.Outcome, t.Completion.Result.Reason));
             Assert.NotEqual(0u, t.Id);
+            // the rest of the trip is inert too: nothing was read (no start, nothing moved), and there is nothing to cancel
+            Assert.Equal((default(WorldPosition), default(WorldPosition), false), (t.Start, t.Completion.Result.Position, t.Recovering));
+            Assert.False(k.Run(t.Cancel));
         });
         Assert.Equal(2, trips.Count(t => t.Owner == "late-trip"));
         Assert.Equal(1, trips.Count(t => t.Owner == ""));
