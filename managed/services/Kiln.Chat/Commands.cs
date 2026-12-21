@@ -712,7 +712,10 @@ public static class Commands
     /// command with the default prefix (name or alias <c>/set</c> is typed <c>//set</c>). Throws when a name or alias
     /// is taken by another mod; the same mod registering a name again replaces its command. A late call
     /// (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) registers nothing and returns a registration
-    /// that holds nothing (its <see cref="CommandRegistration.Dispose"/> does nothing; since 1.0).</summary>
+    /// that holds nothing (its <see cref="CommandRegistration.Dispose"/> does nothing; since 1.0). Code Kiln runs for the mod
+    /// as it unloads gets the same throws, then registers nothing either (since 1.0). A loaded mod's call from its own
+    /// thread, a timer or an await is the mod's: its unload removes the command (since 1.0; before, it stayed as
+    /// Kiln's).</summary>
     /// <param name="name">Name without the prefix, e.g. "time".</param>
     /// <param name="handler">Runs on the tick thread, in the registering mod's context.</param>
     /// <param name="permission">Who may run it (default level of its node <c>&lt;mod&gt;.command.&lt;name&gt;</c>).</param>
@@ -724,7 +727,10 @@ public static class Commands
         params string[] aliases)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        var late = !ModCalls.TryCaller("Commands.Register", out var owner);
+        // the retired instance's own call (Kiln running its code as it unloads) makes 0.2.0-dev.33.23's checks (the names,
+        // the doubled prefix, a name another owner holds) and then registers nothing, logged once (R6, For R6 C1, rule (b)).
+        // A live mod's call from its own thread, a timer or an await is its own (its handler; R6, decision 3).
+        var late = !ModCalls.TryCallerOrRetired("Commands.Register", out var owner, code: handler);
         var names = new[] { name }.Concat(aliases ?? Array.Empty<string>()).Select(n => (n ?? "").Trim()).ToArray();
         foreach (var n in names)
             if (!ValidName(n)) throw new ArgumentException($"invalid command name '{n}'", nameof(name));
@@ -734,7 +740,14 @@ public static class Commands
         {
             UsageLines = [(primary + " " + (usage ?? "")).TrimEnd()],
         };
-        return late ? Unregistered(info) : Add(new Entry(info, handler, owner), names);
+        if (late) return Unregistered(info);
+        if (owner is { Alive: false })
+        {
+            CheckAdd(names, owner);
+            ModContext.LateCall("Commands.Register", owner);
+            return Unregistered(info);
+        }
+        return Add(new Entry(info, handler, owner), names);
     }
 
     /// <summary>A command word: the root of a typed command (its name) or a subcommand.</summary>
@@ -748,16 +761,34 @@ public static class Commands
     /// arguments in order), tells the source what is wrong, writes usage and completions. Owned by the calling mod.
     /// <see cref="LiteralNode.Requires"/> on the root sets the command's own node and level. A late call
     /// (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) registers nothing (no command, no permission
-    /// node) and returns a registration that holds nothing (since 1.0).</summary>
+    /// node) and returns a registration that holds nothing (since 1.0). Code Kiln runs for the mod as it unloads gets the
+    /// throws of a registration (a name another mod holds), then registers nothing either (since 1.0). A loaded mod's call
+    /// from its own thread, a timer or an await is the mod's (since 1.0).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // the calling assembly names the mod
     public static CommandRegistration Register(LiteralNode root, CommandPermission permission = CommandPermission.Everyone,
         string? description = null, params string[] aliases)
     {
         ArgumentNullException.ThrowIfNull(root);
-        if (!ModCalls.TryCaller("Commands.Register", out var owner))
+        // a live mod's call from its own thread, a timer or an await is its own (its calling code, else its flow; R6,
+        // decision 3)
+        if (!ModCalls.TryCallerOrRetired("Commands.Register", out var owner, System.Reflection.Assembly.GetCallingAssembly()))
             return Unregistered(new CommandInfo(root.Name, [.. root.Aliases, .. aliases ?? []], "", description ?? root.Description ?? "",
                 permission, ModCalls.OwnerName(owner)));
         if (aliases is { Length: > 0 }) root.Alias(aliases);
-        return AddTyped(root, permission, description, owner);
+        return RegisterTyped(root, permission, description, owner, "Commands.Register");
+    }
+
+    /// <summary>Registers a typed command for <paramref name="owner"/> as the calling mod resolved it. The retired instance
+    /// (Kiln running its code as it unloads) gets 0.2.0-dev.33.23's checks (the tree, the doubled prefix, a name another
+    /// owner holds) and then nothing is registered, no permission node either, logged once as <paramref name="api"/> (R6,
+    /// For R6 C1/C2, rule (b)).</summary>
+    internal static CommandRegistration RegisterTyped(LiteralNode root, CommandPermission permission, string? description, ModContext? owner, string api)
+    {
+        if (owner is not { Alive: false }) return AddTyped(root, permission, description, owner);
+        var info = TypedInfo(root, permission, description, ModCalls.OwnerName(owner), nodes: false);
+        CheckAdd([root.Name, .. root.Aliases], owner);
+        ModContext.LateCall(api, owner);
+        return Unregistered(info);
     }
 
     /// <summary>The answer to a late registration: the command it would have been, registered nowhere, and a
@@ -767,11 +798,14 @@ public static class Commands
     /// <summary>Registers every <see cref="CommandAttribute"/> method of <paramref name="target"/> (a
     /// <see cref="Type"/>: its static methods). Kiln does this for each <see cref="Mod"/> before <c>OnLoad</c>. A late call
     /// (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) registers nothing and returns an empty list
-    /// (since 1.0).</summary>
+    /// (since 1.0). Code Kiln runs for the mod as it unloads gets the throws of a registration, then registers nothing and
+    /// returns an empty list (since 1.0). A loaded mod's call from its own thread, a timer or an await is the mod's (since
+    /// 1.0).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // the calling assembly names the mod
     public static IReadOnlyList<CommandRegistration> RegisterAll(object target)
     {
         ArgumentNullException.ThrowIfNull(target);
-        return CommandMethods.RegisterAll(target);
+        return CommandMethods.RegisterAll(target, System.Reflection.Assembly.GetCallingAssembly());
     }
 
     /// <summary>Asks for a command that belongs to Kiln on behalf of the calling mod: a service's command tree (such as
@@ -875,8 +909,9 @@ public static class Commands
     private static CommandRegistration AddTyped(LiteralNode root, CommandPermission permission, string? description, ModContext? owner) =>
         Add(new Entry(TypedInfo(root, permission, description, ModCalls.OwnerName(owner)), null, owner), [root.Name, .. root.Aliases]);
 
-    // A typed command's info; registers the permission nodes of its subcommand requirements.
-    private static CommandInfo TypedInfo(LiteralNode root, CommandPermission permission, string? description, string ownerName)
+    // A typed command's info; registers the permission nodes of its subcommand requirements (unless !nodes: the retired
+    // instance's checks only).
+    private static CommandInfo TypedInfo(LiteralNode root, CommandPermission permission, string? description, string ownerName, bool nodes = true)
     {
         var level = root.RequiredNode is not null ? root.RequiredLevel : permission;
         var node = root.RequiredNode is { Length: > 0 } explicitNode ? explicitNode : $"{ownerName}.command.{root.Name}";
@@ -886,7 +921,7 @@ public static class Commands
         {
             if (ReferenceEquals(n, root)) continue;
             if (n.RequiredNode is "") SetRequiredNode(n, $"{ownerName}.command.{path}");
-            RegisterNode(n.RequiredNode!, n.RequiredLevel, $"{Prefix}{path.Replace('.', ' ')}");
+            if (nodes) RegisterNode(n.RequiredNode!, n.RequiredLevel, $"{Prefix}{path.Replace('.', ' ')}");
         }
         var usage = CommandTree.Usage(root, null);
         var first = usage.Count > 0 ? usage[0] : root.Name;
@@ -914,6 +949,22 @@ public static class Commands
         n.Frozen = frozen;
     }
 
+    // The checks Add makes before it adds, in 0.2.0-dev.33.23's order: a doubled-prefix name without the prefix, then a name
+    // or alias another owner (or the game) holds. For the retired instance's own call, which then adds nothing (rule (b)).
+    private static void CheckAdd(string[] names, ModContext? owner)
+    {
+        if (names.Any(n => n.StartsWith('/')) && !DoubledPrefixAvailable)
+            throw ServiceCaps.Unavailable(DoublePrefixCapability);
+        lock (Lock) CheckNamesLocked(names, owner);
+    }
+
+    private static void CheckNamesLocked(string[] names, ModContext? owner)
+    {
+        foreach (var n in names)
+            if (ByName.TryGetValue(n, out var other) && (other.Native || !ReferenceEquals(other.Owner, owner)))
+                throw new InvalidOperationException($"command '{n}' is already registered by {other.Info.Owner}");
+    }
+
     private static CommandRegistration Add(Entry entry, string[] names)
     {
         if (names.Any(n => n.StartsWith('/')) && !DoubledPrefixAvailable)
@@ -924,9 +975,7 @@ public static class Commands
             {
                 lock (Lock)
                 {
-                    foreach (var n in names)
-                        if (ByName.TryGetValue(n, out var other) && (other.Native || !ReferenceEquals(other.Owner, owner)))
-                            throw new InvalidOperationException($"command '{n}' is already registered by {other.Info.Owner}");
+                    CheckNamesLocked(names, owner);
                     foreach (var n in names)
                         if (ByName.TryGetValue(n, out var mine)) RemoveLocked(mine);
                     AddLocked(entry);
@@ -1057,7 +1106,7 @@ public static class Commands
     /// changes nothing, not even to clear another mod's check (since 1.0).</summary>
     public static void SetAdminCheck(Func<CommandSource, bool>? check)
     {
-        if (!ModCalls.TryCaller("Commands.SetAdminCheck", out var owner)) return;
+        if (!ModCalls.TryCaller("Commands.SetAdminCheck", out var owner, check)) return;
         (Func<CommandSource, bool> Check, ModContext? Owner)? set = check is null ? null : (check, owner);
         ModCalls.Register(owner, () => { lock (Lock) _adminCheck = set; }, () =>
         {

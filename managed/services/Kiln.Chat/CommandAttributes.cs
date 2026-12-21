@@ -71,10 +71,15 @@ internal static class CommandMethods
 
     /// <summary>Builds and registers the trees of <paramref name="target"/>'s [Command] methods (instance and static;
     /// a <see cref="Type"/> for static only).</summary>
-    public static IReadOnlyList<CommandRegistration> RegisterAll(object target)
+    public static IReadOnlyList<CommandRegistration> RegisterAll(object target, Assembly? calling = null)
     {
-        // a late call of an unloaded mod registers nothing, not even the permission nodes of its stricter methods
-        if (!ModCalls.TryCaller("Commands.RegisterAll", out var caller)) return [];
+        // a late call of an unloaded mod registers nothing, not even the permission nodes of its stricter methods. The
+        // retired instance's own call (Kiln running its code as it unloads) makes 0.2.0-dev.33.23's checks (a [Command]
+        // without a name, each tree, the doubled prefix, a name another owner holds) and then registers nothing, no node
+        // either, logged once: [] (R6, For R6 C2, rule (b)). A live mod's call from its own thread, a timer or an await is
+        // its own (its calling code, else its flow; R6, decision 3).
+        if (!ModCalls.TryCallerOrRetired("Commands.RegisterAll", out var caller, calling)) return [];
+        var retired = caller is { Alive: false };
         var staticOnly = target is Type;
         var type = target as Type ?? target.GetType();
         var flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly |
@@ -104,18 +109,20 @@ internal static class CommandMethods
                     rootNode ??= m.Attr.Node;
                     root.Alias(m.Attr.Aliases);
                 }
-                Add(root, m, rootLevel, caller);
+                Add(root, m, rootLevel, caller, retired);
             }
             if (rootNode is not null) root.Requires(rootLevel, rootNode);
             if (description is not null) root.Describe(description);
-            var registration = Commands.Register(root, rootLevel, description);
+            var registration = Commands.RegisterTyped(root, rootLevel, description, caller, "Commands.RegisterAll");
+            if (retired) continue;
             if (list.Any(m => m.Attr.Sensitive)) registration.Sensitive();
             result.Add(registration);
         }
+        if (retired) ModContext.LateCall("Commands.RegisterAll", caller);
         return result;
     }
 
-    private static void Add(LiteralNode root, Method m, CommandPermission rootLevel, ModContext? caller)
+    private static void Add(LiteralNode root, Method m, CommandPermission rootLevel, ModContext? caller, bool retired = false)
     {
         CommandNode node = root;
         for (var i = 1; i < m.Words.Length; i++)
@@ -143,7 +150,7 @@ internal static class CommandMethods
         if (m.Words.Length == 1 && level > rootLevel)
         {
             extra = m.Attr.Node ?? $"{ModCalls.OwnerName(caller)}.command.{root.Name}.run";
-            Commands.RegisterNode(extra, level, $"run {Commands.Prefix}{root.Name} itself");
+            if (!retired) Commands.RegisterNode(extra, level, $"run {Commands.Prefix}{root.Name} itself");
         }
         var handler = MakeHandler(m, ps, first, extra, level, root.Name);
         // Optional parameters: the node before the first optional one already executes (with the defaults).

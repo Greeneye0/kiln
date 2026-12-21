@@ -275,7 +275,7 @@ public static unsafe partial class Chat
         {
             if (value is null) return;
             // A late call (code of a mod that already unloaded) adds nothing; an unload racing the add takes it back.
-            if (!ModCalls.TryCaller("Chat.Received", out var owner)) return;
+            if (!ModCalls.TryCaller("Chat.Received", out var owner, value)) return;
             if (!ModCalls.Register(owner,
                     () => { lock (Lock) Handlers.Add((value, owner, 0)); },
                     () => { lock (Lock) Handlers.RemoveAll(h => ReferenceEquals(h.Owner, owner)); })) return;
