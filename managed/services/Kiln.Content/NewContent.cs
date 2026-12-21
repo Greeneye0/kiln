@@ -358,7 +358,14 @@ public static unsafe class NewContent
     /// <exception cref="ArgumentException">The definition is invalid (the message says why).</exception>
     [RequiresCapability("content.new")]
     public static ContentDefinition Register(ItemDefinition def) =>
-        Content.TryOwner("NewContent.Register", out var owner) ? Register(def, owner) : NotRegistered(ContentKind.Items, def?.Guid, def?.Name);
+        Content.TryOwner("NewContent.Register", out var owner, out _, retired: () =>
+        {
+            // the unloading instance's own call: 0.2.0-dev.33.23's checks before kiln.content (Register(def, owner) without
+            // keeping the look-alike), then nothing is registered
+            _ = def.VanillaLook;
+            _ = ToJson(def);
+            Table($"Content.{ContentKind.Items}.Register");
+        }) ? Register(def, owner) : NotRegistered(ContentKind.Items, def?.Guid, def?.Name);
 
     /// <summary>Registers a new item as a given owner (Kiln.Blocks: a data-only mod's blocks).</summary>
     internal static ContentDefinition Register(ItemDefinition def, ulong owner)
@@ -449,7 +456,12 @@ public static unsafe class NewContent
     /// <remarks>A late call (code of a mod that already unloaded) registers nothing: as <see cref="Register(ItemDefinition)"/>.</remarks>
     [RequiresCapability("content.new")]
     public static ContentDefinition Register(RecipeDefinition def) =>
-        Content.TryOwner("NewContent.Register", out var owner) ? Register(def, owner) : NotRegistered(ContentKind.Recipes, def?.Guid, def?.Name);
+        Content.TryOwner("NewContent.Register", out var owner, out _, retired: () =>
+        {
+            // the unloading instance's own call: 0.2.0-dev.33.23's checks before kiln.content, then nothing is registered
+            _ = ToJson(def);
+            Table($"Content.{ContentKind.Recipes}.Register");
+        }) ? Register(def, owner) : NotRegistered(ContentKind.Recipes, def?.Guid, def?.Name);
 
     /// <summary>Registers a new recipe as a given owner (Kiln.Blocks: a data-only mod's blocks).</summary>
     internal static ContentDefinition Register(RecipeDefinition def, ulong owner) => Define(ContentKind.Recipes, ToJson(def), owner);
@@ -490,7 +502,13 @@ public static unsafe class NewContent
     [RequiresCapability("content.new")]
     public static ContentDefinition RegisterJson(ContentKind kind, string json)
     {
-        if (!Content.TryOwner("NewContent.RegisterJson", out var owner)) return NotRegistered(kind, json);
+        if (!Content.TryOwner("NewContent.RegisterJson", out var owner, out _, retired: () =>
+            {
+                // the unloading instance's own call: 0.2.0-dev.33.23's checks before kiln.content, then nothing is registered
+                _ = JsonNode.Parse(json) as JsonObject ?? throw new ArgumentException("a JSON object is expected");
+                Table($"Content.{kind}.Register");
+            }))
+            return NotRegistered(kind, json);
         return Define(kind, JsonNode.Parse(json) as JsonObject ?? throw new ArgumentException("a JSON object is expected"), owner);
     }
 

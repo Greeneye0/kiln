@@ -132,10 +132,12 @@ public static unsafe partial class Content
     public static void OnReady(Action<ContentReadyEvent> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        // a late call of an unloaded mod keeps nothing of it (nor subscribes on the retired mod)
-        if (!ModContext.TryCaller("Content.OnReady", out var caller)) return;
+        // a late call of an unloaded mod keeps nothing of it (nor subscribes on the retired mod). The unloading instance's own
+        // call (Kiln running its code as it unloads) meets 0.2.0-dev.33.23's checks, then keeps nothing either
+        if (!ModContext.TryCallerOrRetired("Content.OnReady", out var caller)) return;
         var mod = caller ?? throw new InvalidOperationException("Content.OnReady must be called from mod code");
         var t = Require("Content.OnReady");
+        if (ModContext.LateCall("Content.OnReady", mod)) return;
         if (!Track(mod)) return;
         if (!mod.TryRegister(() => { lock (Lock) ReadyHandlers.Add((mod, handler)); },
                 () => { lock (Lock) ReadyHandlers.RemoveAll(h => ReferenceEquals(h.Mod, mod)); })) return;
@@ -183,7 +185,8 @@ public static unsafe partial class Content
     [RequiresCapability("kiln.content")]
     public static ContentReport Apply(string json, string? source = null)
     {
-        if (!TryOwner("Content.Apply", out var owner, out var mod)) return LateReport;  // before any native write
+        // before any native write; the unloading instance's own call meets 33.23's checks first (Require), then applies nothing
+        if (!TryOwner("Content.Apply", out var owner, out var mod, retired: static () => Require("Content.Apply"))) return LateReport;
         return ApplyAs(owner, json, source ?? $"mod {mod.Info.Id}");
     }
 
@@ -233,7 +236,8 @@ public static unsafe partial class Content
     [RequiresCapability("kiln.content")]
     public static ContentReport ApplyFile(string path)
     {
-        if (!ModContext.TryCaller("Content.ApplyFile", out var caller)) return LateReport;
+        // a late call reads no file; the unloading instance's own call reads it as 33.23 did (its throws), then Apply's checks
+        if (!ModContext.TryCallerOrRetired("Content.ApplyFile", out var caller)) return LateReport;
         var mod = caller ?? throw new InvalidOperationException("Content.ApplyFile must be called from mod code");
         var full = Path.IsPathRooted(path) ? path : Path.Combine(ModFiles.ContentDirectory(mod.Info.Directory), path);
         return Apply(File.ReadAllText(full), $"mod {mod.Info.Id}: {Path.GetFileName(full)}");
@@ -361,12 +365,18 @@ public static unsafe partial class Content
     /// <param name="owner">The owner; 0 when false.</param>
     /// <param name="mod">The calling mod when true.</param>
     /// <param name="outside">The message of the throw for Kiln's own call outside a mod.</param>
+    /// <param name="retired">For a member that keeps 0.2.0-dev.33.23's checks for the unloading instance's own call (Kiln
+    /// running the mod's code as it unloads, the instance on the thread): those checks (the tick thread, the service, the
+    /// arguments), run for that instance in 33.23's order and throwing as they did; then false, logged once, and the member
+    /// does nothing. Null: that call is late, as every other.</param>
     internal static bool TryOwner(string api, out ulong owner, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ModContext? mod,
-        string outside = "content changes must be made from mod code")
+        string outside = "content changes must be made from mod code", Action? retired = null)
     {
         owner = 0;
-        if (!ModContext.TryCaller(api, out mod)) return false;
+        if (!(retired is null ? ModContext.TryCaller(api, out mod) : ModContext.TryCallerOrRetired(api, out mod))) return false;
         if (mod is null) throw new InvalidOperationException(outside);
+        if (!mod.Alive) retired?.Invoke();  // the unloading instance's own call: 33.23's checks, throwing as they did
+        if (ModContext.LateCall(api, mod)) return false;
         if (!Track(mod))
         {
             ModContext.LateCall(api, mod);  // it went meanwhile
