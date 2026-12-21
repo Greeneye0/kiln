@@ -563,7 +563,7 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
     /// <exception cref="NotSupportedException">Clones of this section are not available on this build.</exception>
     [TickThreadOnly]
     [RequiresCapability("gamedata.template_clones")]
-    public GameDataDefinition Define(JsonObject definition) => Define(definition, Content.Owner());
+    public GameDataDefinition Define(JsonObject definition) => Define(definition, Content.Owner("GameDataRegistry.Define"));
 
     /// <summary>Defines a clone as a given owner (Kiln.Blocks: a data-only mod's blocks).</summary>
     internal GameDataDefinition Define(JsonObject definition, ulong owner)
@@ -661,8 +661,7 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
         Services.RequireTickThread("GameDataRegistry.Define");
         var t = GameDataNative.Buffs(Content.GD);
         if (t == null) throw ContentCaps.Off(ContentCaps.BuffRegistration, "this kiln.gamedata has no result-bearing buff definitions (update Kiln)");
-        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException("buff clones must be defined from mod code");
-        var owner = Content.Owner();
+        var owner = Content.Owner("GameDataRegistry.Define", out var mod, "buff clones must be defined from mod code");
         using var j = new ContentNative.Utf8(definition.ToJsonString());
         var reply = KilnDefinitionReply.New();
         var buf = stackalloc byte[GameDataNative.AnswerReport + 1];
@@ -883,7 +882,7 @@ public sealed unsafe partial class GameDataEntry
     public int SetJson(string path, string json)
     {
         var t = Content.RequireGD("GameDataEntry.Set");
-        var owner = Content.Owner();
+        if (!Content.TryOwner("GameDataEntry.Set", out var owner)) return 0;  // a late call of an unloaded mod: nothing
         using var p = new ContentNative.Utf8(path);
         using var v = new ContentNative.Utf8(json);
         var (rc, text) = GameDataNative.Json((b, c, l) => Content.GD->SetJson(owner, (uint)Section, Id, p.Str, v.Str, (byte*)b, c, (nuint*)l), 8192);
@@ -901,7 +900,7 @@ public sealed unsafe partial class GameDataEntry
     public bool Reset(string path)
     {
         var t = Content.RequireGD("GameDataEntry.Reset");
-        var owner = Content.Owner();
+        if (!Content.TryOwner("GameDataEntry.Reset", out var owner)) return false;  // a late call of an unloaded mod: nothing
         using var p = new ContentNative.Utf8(path);
         return t->Reset(owner, (uint)Section, Id, p.Str) == ContentNative.Ok;
     }

@@ -354,7 +354,7 @@ public static unsafe class NewContent
     /// <summary>Registers a new item as the calling mod's (see <see cref="ItemDefinition"/>).</summary>
     /// <exception cref="ArgumentException">The definition is invalid (the message says why).</exception>
     [RequiresCapability("content.new")]
-    public static ContentDefinition Register(ItemDefinition def) => Register(def, Content.Owner());
+    public static ContentDefinition Register(ItemDefinition def) => Register(def, Content.Owner("NewContent.Register"));
 
     /// <summary>Registers a new item as a given owner (Kiln.Blocks: a data-only mod's blocks).</summary>
     internal static ContentDefinition Register(ItemDefinition def, ulong owner)
@@ -443,7 +443,7 @@ public static unsafe class NewContent
 
     /// <summary>Registers a new recipe as the calling mod's (see <see cref="RecipeDefinition"/>).</summary>
     [RequiresCapability("content.new")]
-    public static ContentDefinition Register(RecipeDefinition def) => Register(def, Content.Owner());
+    public static ContentDefinition Register(RecipeDefinition def) => Register(def, Content.Owner("NewContent.Register"));
 
     /// <summary>Registers a new recipe as a given owner (Kiln.Blocks: a data-only mod's blocks).</summary>
     internal static ContentDefinition Register(RecipeDefinition def, ulong owner) => Define(ContentKind.Recipes, ToJson(def), owner);
@@ -560,7 +560,7 @@ public static unsafe class NewContent
         return t;
     }
 
-    private static ContentDefinition Define(ContentKind kind, JsonObject j) => Define(kind, j, Content.Owner());
+    private static ContentDefinition Define(ContentKind kind, JsonObject j) => Define(kind, j, Content.Owner("NewContent.RegisterJson"));
 
     /// <summary>Defines as a Kiln owner (content sync, missing-content placeholders): any thread.</summary>
     internal static ContentDefinition Define(ContentKind kind, JsonObject j, ulong owner)

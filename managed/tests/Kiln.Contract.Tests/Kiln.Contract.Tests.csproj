@@ -12,6 +12,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../../mods/Kiln.Admin/GameplayHookRows.cs" Link="GameplayHookRows.cs" />
+    <!-- the shared late-call check (Kiln 1.0), internal to Kiln.TestKit -->
+    <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
     <Compile Include="../../../mods/samples/CritMultiplies/CritMultipliesMod.cs" Link="CritMultipliesMod.cs" />
     <Compile Include="../../../mods/tests/client-pass/VfxBudgetProof.cs" Link="VfxBudgetProof.cs" />
     <Compile Include="../../../mods/tests/client-pass/SlotIdentityProof.cs" Link="SlotIdentityProof.cs" />

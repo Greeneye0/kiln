@@ -137,9 +137,9 @@ Kiln.Combat/ReleaseNative.cs	0	2	1
 Kiln.Combat/Shelter.cs	1	0	1
 Kiln.Combat/TypedHits.cs	1	0	0
 Kiln.Content/BlocksBridge.cs	3	2	1
-Kiln.Content/Content.cs	5	5	1
+Kiln.Content/Content.cs	2	5	0
 Kiln.Content/ContentSync.cs	1	0	0
-Kiln.Content/GameData.cs	1	1	0
+Kiln.Content/GameData.cs	0	1	0
 Kiln.Content/GameDataMissing.Placed.cs	0	1	0
 Kiln.Content/LootRoll.cs	1	2	1
 Kiln.Content/MissingContent.cs	0	1	0

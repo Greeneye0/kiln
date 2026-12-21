@@ -44,7 +44,7 @@ internal static unsafe class BlocksBridge
     }
 
     /// <summary>The calling mod's owner: its layers come off with it.</summary>
-    public static ulong CallerOwner() => Content.Owner();
+    public static ulong CallerOwner() => Content.Owner("StationMenus.Define");
 
     /// <summary>An owner of Kiln's for a data-only mod's blocks.</summary>
     public static ulong ServiceOwner(string label)
