@@ -276,10 +276,18 @@ test.describe("Mods list: Up/Down after a mouse click (HadToRegister, 33.23)", (
     await press(page, "ArrowDown", 2);
     await expect.poll(async () => (await focus(page)).pos).toBe(8);
 
-    // focus outside the list: the arrows are the page's (nothing in the list takes them)
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    // focus outside the list: the arrows are the page's (nothing in the list takes them, none is default-prevented)
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      const w = window as unknown as { keyLog: { key: string; prevented: boolean }[] };
+      w.keyLog = [];
+      window.addEventListener("keydown", (e) => w.keyLog.push({ key: e.key, prevented: e.defaultPrevented }));
+    });
     await press(page, "ArrowDown");
+    await press(page, "End");
     expect((await focus(page)).pos).toBeNull();
+    const log = await page.evaluate(() => (window as unknown as { keyLog: { key: string; prevented: boolean }[] }).keyLog);
+    expect(log).toEqual([{ key: "ArrowDown", prevented: false }, { key: "End", prevented: false }]);
   });
 
   test("a long virtual list: fast repeated keys lose none, and the row is scrolled in and focused", async ({ page }) => {
@@ -313,5 +321,55 @@ test.describe("Mods list: Up/Down after a mouse click (HadToRegister, 33.23)", (
     await press(page, "ArrowDown");
     await expect.poll(async () => (await focus(page)).pos).toBe(4);
     expect((await focus(page)).seen).toBe(true);
+  });
+
+  test("a held Down: the focus moves with every repeat, and the panel catches up once, when the key is let go", async ({ page }) => {
+    await open(page, "new", 12);
+    await clickWhere(page, rowAt(page, 1), "button.k-mod-name");
+    await expect(page.getByTestId("mod-details")).toBeVisible();
+    await press(page, "ArrowDown");
+    await expect.poll(async () => (await focus(page)).pos).toBe(2);
+    await expect(detailTitle(page)).toHaveText((await focus(page)).name!);
+    // the key's repeats, as a held key sends them (one every few ms, each in its own task)
+    const held = await page.evaluate(async () => {
+      const panel = document.querySelector<HTMLElement>('[data-testid="mod-details"]')!;
+      let swaps = 0;
+      const mo = new MutationObserver(() => { swaps++; });
+      mo.observe(panel, { attributes: true, attributeFilter: ["data-mod-key"] });
+      let prevented = true;
+      for (let i = 0; i < 6; i++) {
+        const ev = new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown", repeat: true, bubbles: true, cancelable: true });
+        (document.activeElement as HTMLElement).dispatchEvent(ev);
+        prevented &&= ev.defaultPrevented;
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      const during = swaps;
+      await new Promise((r) => setTimeout(r, 400));
+      mo.disconnect();
+      return { prevented, during, after: swaps };
+    });
+    expect(held.prevented).toBe(true);
+    await expect.poll(async () => (await focus(page)).pos).toBe(8);
+    await expect(detailTitle(page)).toHaveText((await focus(page)).name!);
+    // not once per repeat (6): the panel waits for the key to be let go (a loaded runner may let one through early)
+    expect(held.during).toBeLessThan(3);
+    expect(held.after).toBeLessThan(4);
+    await expect(rowAt(page, 8).locator("button.k-mod-name")).toHaveAttribute("aria-expanded", "true");
+  });
+
+  test("selecting a row's text with the mouse keeps the selection: the click neither takes the focus nor opens the panel", async ({ page }) => {
+    await open(page, "new", 12);
+    await clickWhere(page, rowAt(page, 1), "button.k-mod-name");
+    await expect(page.getByTestId("mod-details")).toBeVisible();
+    const first = (await detailTitle(page).textContent())!;
+    const ver = rowAt(page, 3).locator(".k-d6-mod-sub code").first();
+    const box = (await ver.boundingBox())!;
+    await page.mouse.move(box.x + 1, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width - 1, box.y + box.height / 2, { steps: 5 });
+    await page.mouse.up();
+    expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).not.toBe("");
+    expect((await focus(page)).pos).not.toBe(3);
+    await expect(detailTitle(page)).toHaveText(first);
   });
 });

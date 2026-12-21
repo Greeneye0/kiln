@@ -218,6 +218,8 @@ function useBarFit(bar: RefObject<HTMLDivElement | null>, acts: RefObject<HTMLDi
 }
 
 const VIRTUALIZE_FROM = 50;
+/** (33.23) How long after a held Up/Down/Home/End's last repeat the details panel catches up with the focused row. */
+const HOLD_FOLLOW_MS = 120;
 /** The Active Loadout's rows rose in once already this session (33.12 R3): never again. */
 let loadoutEntered = false;
 
@@ -270,6 +272,9 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const [source, setSource] = useState<{ kind: ModKind; id: string; name: string } | null>(null);
   const [replaceConfirm, setReplaceConfirm] = useState<{ message: string; run: () => Promise<void> } | null>(null);
   const [detailKey, setDetailKey] = useState<string | null>(null);
+  // the details panel's catch-up after a held key (keys(), HOLD_FOLLOW_MS), dropped with the page
+  const holdFollow = useRef(0);
+  useEffect(() => () => clearTimeout(holdFollow.current), []);
   const pid = mods.profileId;
   // " (replaced DLL, 15 Nov)" after the version of a build a DLL replacement made
   const replacedNote = (r: ModRow) => {
@@ -585,7 +590,18 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       e.preventDefault();
       if (to !== pos || !li) focusRow(to, sel);
       const next = shown[to];
-      if (detailMod && next && next.key !== detailMod.key) setDetailKey(next.key);
+      if (holdFollow.current) { clearTimeout(holdFollow.current); holdFollow.current = 0; }
+      if (detailMod && next && next.key !== detailMod.key) {
+        // a held key (the key's repeats) moves the focus at once and the panel once it is let go: no re-render and no
+        // crossfade (SwapFade copies the whole panel) per repeat. A click on a row drops the catch-up, and a panel
+        // closed meanwhile (Escape) stays closed.
+        if (e.repeat) {
+          holdFollow.current = window.setTimeout(() => {
+            holdFollow.current = 0;
+            setDetailKey((cur) => (cur ? next.key : cur));
+          }, HOLD_FOLLOW_MS);
+        } else setDetailKey(next.key);
+      }
     } else if (e.key === "Tab" && virtualize && li) {
       dropPendingRow();
       const stops = [...li.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, [tabindex]")]
@@ -975,11 +991,15 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
    *  the list (a menu, a dialog), one through React from a portal (not in the row's DOM), and text being selected. */
   const claimRowFocus = (li: HTMLElement, target: HTMLElement) => {
     if (!li.contains(target)) return;
+    if (holdFollow.current) { clearTimeout(holdFollow.current); holdFollow.current = 0; }
     const at = document.activeElement;
     const kept = at && at !== document.body && at !== document.documentElement;
     // a control of this row has it, or something outside the list took it (another row's control gives it up)
     if (kept && (li.contains(at) || !listEl.current?.contains(at))) return;
-    if (window.getSelection()?.toString()) return;
+    // text being selected on this row (a drag, a double-click) keeps its selection; one left elsewhere on the page (the
+    // panel's description: a click on a button need not clear it) does not stop the row taking the keyboard
+    const s = window.getSelection();
+    if (s && !s.isCollapsed && s.toString() && s.containsNode(li, true)) return;
     const hit = target.closest<HTMLElement>("button, a[href]");
     const to = hit && li.contains(hit) && hit.tabIndex >= 0 && !(hit as HTMLButtonElement).disabled
       ? hit : li.querySelector<HTMLElement>("button.k-mod-name");
