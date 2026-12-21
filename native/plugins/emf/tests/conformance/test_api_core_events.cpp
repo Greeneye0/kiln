@@ -830,6 +830,59 @@ TEST_CASE("kiln-emf's relay: its slots are each world's own, so a build that ord
     });
 }
 
+TEST_CASE("kiln-emf's relays on a host: a world's stop makes only that world's relay ask for its slots again") {
+    in_child("relay hosted stops", [](ChildChecks& ck) {
+        Fixture f;
+        g_side = KILN_SIDE_CLIENT;  // a host: the server world and a client world in one process
+        g_event_names = {"keen::ecs::HitEvent", "keen::ecs::PickupEvent"};
+        g_kworld.unbind_program_world = [](KilnHandle) -> KilnResult { return KILN_OK; };
+        static KilnCapsApi caps{};
+        caps.header.size = sizeof caps;
+        caps.find = [](KilnStr, KilnCapRow* row) -> KilnResult { return row->state = KILN_CAP_AVAILABLE, KILN_OK; };
+        static const auto with_types = g_kapi.service;
+        g_kapi.service = [](KilnStr n, uint32_t v) -> const void* {
+            return std::string_view(n.ptr, n.len) == KILN_CAPS_SERVICE ? &caps : with_types(n, v);
+        };
+        for (const char* n : {"HitEvent", "PickupEvent"}) {
+            f.sized(n, 24);
+            CK(ask(&f.table, EMF_WORLD_SERVER, n, 0));
+        }
+        CK(f.table.on_event(EMF_WORLD_CLIENT, "HitEvent", 0, &keep, const_cast<char*>("client HitEvent")));
+        CK(f.table.on_event(EMF_WORLD_CLIENT, "PickupEvent", 0, &keep, const_cast<char*>("client PickupEvent")));
+        f.ready();
+        CK(f.program("emf_ev") && f.program("emf_evc"));
+        Queue hit, pickup;
+        hit.fill(1, 24, 200);
+        pickup.fill(1, 24, 300);
+        const uint64_t h = reinterpret_cast<uint64_t>(hit.q), p = reinterpret_cast<uint64_t>(pickup.q);
+        auto step = [](const Fixture& fx, const char* relay, uint8_t kind, std::vector<uint64_t> iter) {
+            fx.run(relay, std::move(iter));
+            events_after_step(nullptr, kind);
+        };
+        // both worlds order PickupEvent before HitEvent
+        g_events_reversed = true;
+        step(f, "emf_ev", EMF_WORLD_SERVER, {0, p, h});
+        step(f, "emf_evc", EMF_WORLD_CLIENT, {0, p, h});
+        // the client world stops and the next one is in name order. kiln.world now answers name order for every program,
+        // but the server world goes on in its own: its relay keeps the slots it asked for and must not ask again.
+        events_world_stopping(EMF_WORLD_CLIENT);
+        g_events_reversed = false;
+        step(f, "emf_ev", EMF_WORLD_SERVER, {0, p, h});
+        step(f, "emf_evc", EMF_WORLD_CLIENT, {0, h, p});
+        // then the server world stops; the next one is in name order too
+        events_world_stopping();
+        step(f, "emf_ev", EMF_WORLD_SERVER, {0, h, p});
+        auto all = [](const std::vector<Got>& got, size_t n, uint32_t value) {
+            if (got.size() != n) return false;
+            for (const Got& g : got)
+                if (g.value != value) return false;
+            return true;
+        };
+        CK(all(g_got["HitEvent"], 3, 200) && all(g_got["PickupEvent"], 3, 300));
+        CK(all(g_got["client HitEvent"], 2, 200) && all(g_got["client PickupEvent"], 2, 300));
+    });
+}
+
 TEST_CASE("kiln-emf's relay: one event type that cannot be read does not stop the others") {
     in_child("relay one bad type", [](ChildChecks& ck) {
         Fixture f;
