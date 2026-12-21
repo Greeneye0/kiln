@@ -1139,14 +1139,16 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         Assert.Equal("None", b.Key.ToString());
     });
 
-    // The buttons stand from the panel's foot up: unbinding a key at its default puts Reset where Unbind stood, and resetting
-    // an unbound key puts Unbind where Reset stood. The second click of a double-click on either pressed the other, and the
-    // key was back as it had been.
+    // The buttons stand from the panel's foot up: unbinding a key puts Reset where Unbind stood, and resetting an unbound key
+    // puts Unbind where Reset stood (here the owner's reset stays: another of its keys is changed). The second click of a
+    // double-click on either pressed the other, and the key was back as it had been.
     [Fact]
     public void A_double_click_on_Unbind_or_Reset_presses_only_that_button() => Asking("Ask Double", (page, b) =>
     {
-        const string unbind = "kiln.keys.unbind", reset = "kiln.keys.reset";
-        static int FromFoot(List<string> buttons, string id) => buttons.Count - buttons.IndexOf(id);
+        const string unbind = "kiln.keys.unbind", reset = "kiln.keys.reset", owner = "kiln.keys.resetowner", raw = "kiln.keys.raw";
+        var other = Register("ask.o." + Guid.NewGuid().ToString("N"), "F8", "Open the log", "Ask Double");
+        Assert.True(KeyBindings.Rebind(other.Id, "F11"));
+        page.RefreshForTests();
         void Click(string id)
         {
             _clickButton = id;
@@ -1155,23 +1157,22 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         }
         Click("kiln.keys.cancel");      // the page stops listening
         page.ForgetPressForTests();
-        var before = DrawnButtons(page);
-        Assert.DoesNotContain(reset, before);
+        Assert.Equal([unbind, owner, raw], DrawnButtons(page));
         Click(unbind);
         Assert.Equal("None", b.Key.ToString());
-        var after = DrawnButtons(page);
-        Assert.Equal(FromFoot(before, unbind), FromFoot(after, reset));
+        Assert.Equal([reset, owner, raw], DrawnButtons(page));
         Click(reset);                   // the second click
         Assert.Equal("None", b.Key.ToString());
         page.ForgetPressForTests();     // a click of its own, later
         Click(reset);
         Assert.Equal("F9", b.Key.ToString());
-        Assert.Equal(FromFoot(after, reset), FromFoot(DrawnButtons(page), unbind));
+        Assert.Equal([unbind, owner, raw], DrawnButtons(page));
         Click(unbind);                  // the second click
         Assert.Equal("F9", b.Key.ToString());
         page.ForgetPressForTests();
         Click(unbind);
         Assert.Equal("None", b.Key.ToString());
+        Assert.Equal("F11", other.Key.ToString());
     });
 
     [Theory]

@@ -1599,9 +1599,10 @@ internal sealed class PageKeys : IKilnPage
 
     /// <summary>How long after a press on one of the side panel's buttons the panel takes no other press, in milliseconds
     /// (Windows' default double-click time). The buttons stand from the panel's foot up, so a press that changes them puts
-    /// another one where the pressed one stood: Unbind where Cancel or Cancel rebind stood, Reset where Unbind stood, Unbind
-    /// where Reset stood, Keep where the owner's reset stood. The second click of a double-click is not meant for it. Measured
-    /// on <see cref="Environment.TickCount64"/>: real time, the same at any frame rate and while the game is paused.</summary>
+    /// another one where the pressed one stood: Unbind where Cancel or Cancel rebind stood, Reset (or the owner's reset) where
+    /// Unbind stood, Unbind where Reset stood, Keep where the owner's reset stood. The second click of a double-click is not
+    /// meant for it. Measured on <see cref="Environment.TickCount64"/>: real time, the same at any frame rate and while the
+    /// game is paused.</summary>
     private const int DoubleClickMs = 500;
 
     // When a press here last changed the panel's buttons (Environment.TickCount64; render thread only)
