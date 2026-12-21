@@ -69,10 +69,11 @@ A Kiln VFX (a `VfxBlock`) describes `color`, `size`, `speed`, `brightness` and `
 ([vfx-cook.md](vfx-cook.md#per-play-parameters)). Colour, size and brightness are read at every draw, so `Vfx.Set` changes them on what is alive;
 count and speed apply to what spawns afterwards.
 
-When the FxController makes a new instance of an effect, the new instance starts from the play's block. In the code this happens to a
-looping effect that goes past its culling distance and comes back; no client has shown it yet. Since 1.0 kiln.vfx sends the values
-`Vfx.Set` gave after the start to the new instance again, as the old one had them. Before 1.0 they were lost. The status line counts
-these re-sends (`resent`).
+When the FxController makes a new instance of an effect that already had one, the new instance starts from the play's block. In the
+code this follows a start the FxController retries ([docs/re/vfx.md](../../re/vfx.md) 4.1: an instance with an end time is destroyed
+past its culling distance, one without is only parked there); no client has shown it yet. Since 1.0 kiln.vfx sends the values `Vfx.Set`
+gave after the start to the new instance again, as the old one had them. Before 1.0 they were lost. The status line counts these
+re-sends (`resent`); an effect's first instance, even one that comes late (an attachment resolved later), is not one.
 
 ### Reading a parameter back (since 1.0)
 `Vfx.TryGet(h, "radius", out float r)` reads a parameter of a playing effect, in any of the eight types `VfxParams` takes. A whole
@@ -80,14 +81,15 @@ number reads the VFX's unsigned parameter, else a signed one of that name. `Vfx.
 `Vfx.Layout(vfx)` says where each parameter lies in it. Both work on any thread.
 - **Client.** kiln.vfx keeps a copy of the block each effect it played starts with: the play's values over the VFX's defaults, which
   it reads from the game at the start. Only Kiln writes that block after the start, so each `Vfx.Set` the VFX takes updates the copy,
-  and a read is exact. A name or type the VFX doesn't have reads false, as `Set` ignores it.
+  and a read is exact. A name or type the VFX doesn't have reads false, as `Set` ignores it. (Through the C ABI, a `set_param` whose
+  size is not the parameter's is not in the copy: the game copies it in as given.)
 - **Pending.** Before the game's next update starts the effect, `TryGet` reads a value set under that name and type, and false for
   anything else. `ParametersOf` is null: the defaults and the names are known only once the effect starts.
 - **Ended.** Once the effect ends or is stopped, `TryGet` reads false and `ParametersOf` null, as `Vfx.State` says.
 - **Server.** On a relayed handle `TryGet` reads the last value the server sent under that name, at the play or with `Set`. It keeps
   it until `Stop` or the mod unloads for an effect that runs until stopped, for the lifetime the play gave, and for 60 s otherwise.
-  The server has no VFX, so it knows no defaults and doesn't check names. It keeps at least the 1,024 newest effects that run until
-  stopped, and 32 names for each effect. `ParametersOf` is null: the server has no instance.
+  The server has no VFX, so it knows no defaults and doesn't check names. It keeps at least the 1,024 newest effects it relayed
+  (2,048 at most, whatever their lifetime), and 32 names for each effect. `ParametersOf` is null: the server has no instance.
 - Without kiln.vfx, with one older than 1.0, or where kiln.vfx can't read the VFX's parameters on this game build, `TryGet` reads
   false and `ParametersOf` null. A late call from a mod that has unloaded reads false too.
 

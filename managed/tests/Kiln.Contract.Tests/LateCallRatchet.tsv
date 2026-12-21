@@ -351,7 +351,7 @@ Kiln.Ui/UiWindowChrome.cs	1	0	0
 Kiln.Ui/UrlPromptDialog.cs	1	0	0
 Kiln.Vfx/ScreenEffects.cs	2	0	1
 Kiln.Vfx/ScreenRelay.cs	1	0	0
-Kiln.Vfx/Vfx.cs	1	0	1
+Kiln.Vfx/Vfx.cs	1	0	0
 Kiln.Vfx/VfxRelay.cs	1	0	0
 Kiln.Visuals/Editor/CharacterEditorRuntime.cs	3	3	1
 Kiln.Visuals/Looks/AppearanceRuntime.cs	1	1	0

@@ -338,11 +338,11 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
         NoVfx();
         var p = new VfxParams().Set("Duration", 1f);
         var handles = new List<VfxHandle>();
-        for (var i = 0; i <= 2 * VfxRelay.KeepUnended; i++) handles.Add(Vfx.PlayAt(Fx, Here, parameters: p, lifetime: Vfx.UntilStopped));
+        for (var i = 0; i <= 2 * VfxRelay.KeepNewest; i++) handles.Add(Vfx.PlayAt(Fx, Here, parameters: p, lifetime: Vfx.UntilStopped));
         Assert.False(Vfx.TryGet(handles[0], "Duration", out float _));  // past twice the bound the oldest went
         Assert.True(Vfx.TryGet(handles[^1], "Duration", out float _));
-        Assert.True(Vfx.TryGet(handles[^VfxRelay.KeepUnended], "Duration", out float _));  // the newest 1024 are kept
-        Assert.True(VfxRelay.Recorded <= 2 * VfxRelay.KeepUnended);
+        Assert.True(Vfx.TryGet(handles[^VfxRelay.KeepNewest], "Duration", out float _));  // the newest 1024 are kept
+        Assert.True(VfxRelay.Recorded <= 2 * VfxRelay.KeepNewest);
         foreach (var h in handles) Vfx.Stop(h);
         Assert.False(Vfx.TryGet(handles[^1], "Duration", out float _));
     }
@@ -363,13 +363,32 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
             last = VfxRelay.Recorded;
             loops.Add(Vfx.PlayAt(Fx, Here, parameters: p, lifetime: Vfx.UntilStopped));
         } while (VfxRelay.Recorded > last);  // until the play past twice the bound prunes
-        Assert.True(loops.Count > VfxRelay.KeepUnended);
+        Assert.True(loops.Count > VfxRelay.KeepNewest);
         VfxRelay.NowOverride = 1000;  // back before their end: a record the prune had kept would read again
         Assert.All(shots, s => Assert.False(Vfx.TryGet(s, "Duration", out float _)));  // what ran out went
         Assert.False(Vfx.TryGet(loops[0], "Duration", out float _));                     // then the oldest loops
         Assert.True(Vfx.TryGet(loops[^1], "Duration", out float _));
-        Assert.True(Vfx.TryGet(loops[^VfxRelay.KeepUnended], "Duration", out float _));
+        Assert.True(Vfx.TryGet(loops[^VfxRelay.KeepNewest], "Duration", out float _));
         foreach (var h in shots.Concat(loops)) Vfx.Stop(h);
+    }
+
+    [Fact]
+    public void A_server_bounds_effects_with_a_long_lifetime_too()
+    {
+        NoVfx();
+        var p = new VfxParams().Set("Duration", 1f);
+        var hour = TimeSpan.FromHours(1);
+        var handles = new List<VfxHandle>();
+        for (var i = 0; i <= 2 * VfxRelay.KeepNewest; i++) handles.Add(Vfx.PlayAt(Fx, Here, parameters: p, lifetime: hour));
+        // none ran out: the prune still keeps only the newest, so the record never grows past twice the bound and the next
+        // plays do not scan it again
+        Assert.True(VfxRelay.Recorded <= VfxRelay.KeepNewest);
+        Assert.False(Vfx.TryGet(handles[0], "Duration", out float _));
+        Assert.True(Vfx.TryGet(handles[^1], "Duration", out float _));
+        Assert.True(Vfx.TryGet(handles[^VfxRelay.KeepNewest], "Duration", out float _));
+        for (var i = 0; i < VfxRelay.KeepNewest; i++) handles.Add(Vfx.PlayAt(Fx, Here, parameters: p, lifetime: hour));
+        Assert.True(VfxRelay.Recorded <= 2 * VfxRelay.KeepNewest);
+        foreach (var h in handles) Vfx.Stop(h);
     }
 
     [Fact]
@@ -413,6 +432,25 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
         Assert.Equal(2f, d);
         Vfx.Stop(kept);
         HostAccess.Current = Mod;
+    }
+
+    [Fact]
+    public void A_relayed_play_watches_a_live_mod_once_and_never_subscribes_on_a_mod_that_is_gone()
+    {
+        NoVfx();
+        var p = new VfxParams().Set("Duration", 2f);
+        var before = Mod.RetiringHandlers;
+        var one = Vfx.PlayAt(Fx, Here, parameters: p, lifetime: Vfx.UntilStopped);
+        var two = Vfx.PlayAt(Fx, Here, parameters: p, lifetime: Vfx.UntilStopped);
+        Assert.Equal(before + 1, Mod.RetiringHandlers);  // a live mod: watched once, its loops stop when it unloads
+        Mod.Retire();
+        Assert.Equal(0, Mod.RetiringHandlers);
+        // a late call (the mod's leftover timer) on a dedicated server: no cleanup is stored on the retired mod (it would never run)
+        var late = Vfx.PlayAt(Fx, Here, parameters: p, lifetime: Vfx.UntilStopped);
+        Assert.True(late.IsRemote);
+        Assert.Equal(0, Mod.RetiringHandlers);
+        Assert.False(Vfx.TryGet(late, "Duration", out float _));  // and its reads are late calls: false
+        foreach (var h in new[] { one, two, late }) Vfx.Stop(h);
     }
 
     [Fact]

@@ -607,16 +607,17 @@ public static unsafe partial class Vfx
     /// parameter given at the play in any of <see cref="VfxParams"/>' eight types reads back in the same type. Since 1.0.
     /// <para><b>Client.</b> kiln.vfx keeps its own copy of the 64-byte block each effect it played plays with, and only Kiln
     /// writes that block after the start, so the value is exact: the block the effect started with (the play's values over the
-    /// VFX's defaults), then each value set since that the VFX takes. A new instance the game makes of the effect (when it was
-    /// culled and comes back, or a start it retried) gets those values again. While the effect is pending
-    /// (<see cref="VfxState.Pending"/>, before the game's next update of its effects): the last value set under that name and
-    /// type; false for anything not set yet, as the VFX's defaults and the names it has are known only once it started.</para>
+    /// VFX's defaults), then each value set since that the VFX takes. A new instance the game makes of the effect after an
+    /// earlier one (from the code: a start it retries; not seen in a client yet) gets those values again. While the effect is
+    /// pending (<see cref="VfxState.Pending"/>, before the game's next update of its effects): the last value set under that
+    /// name and type; false for anything not set yet, as the VFX's defaults and the names it has are known only once it
+    /// started.</para>
     /// <para><b>Server</b> (a relayed handle, <see cref="VfxHandle.IsRemote"/>): the last value the server gave under that name, at
     /// the play or with <see cref="Set(VfxHandle,string,float)"/>, while it can know the effect plays: until <see cref="Stop"/> or its
     /// mod unloading for one that runs until stopped, for its lifetime when the play gave one, and for 60 s at most otherwise (the
     /// server can't know the effect's own length; a one-shot of the game's runs 1 to 60 s). The server keeps at least the 1024
-    /// newest effects that run until stopped. It has no VFX: it does not know the defaults, and does not check the name against
-    /// the VFX.</para>
+    /// newest effects it relayed (2048 at most). It has no VFX: it does not know the defaults, and does not check the name
+    /// against the VFX.</para>
     /// <para>False for a name or type the VFX does not have (where <see cref="Set(VfxHandle,string,float)"/> is ignored),
     /// <see cref="VfxHandle.None"/>, an unknown or expired handle, an effect that has ended or been stopped (from the stop on, as
     /// <see cref="State"/> reads it), where kiln.vfx is not here or older or cannot read the VFX's parameters on this game build,
@@ -995,15 +996,15 @@ internal static unsafe class VfxCore
 
     /// <summary>The calling mod (null outside one), watched so that its effects stop when it unloads: kiln.vfx's, and the ones
     /// it relayed from server code (<see cref="VfxRelay.Retire"/>; the relay watches it here too since 1.0, as a dedicated
-    /// server never plays one itself).</summary>
+    /// server never plays one itself). The watch subscribes with <c>ModContext.TryOnRetiring</c>: a mod that is already
+    /// gone (a late call) is not watched, so no cleanup is left stored on it and the static set never holds it (since 1.0).</summary>
     public static ModContext? Caller()
     {
         var mod = ModContext.CurrentMod;
         if (mod is null) return null;
         lock (Lock)
         {
-            if (Watched.Add(mod))
-                mod.Retiring += () =>
+            if (!Watched.Contains(mod) && mod.TryOnRetiring(() =>
                 {
                     var t = VfxNative.T;
                     if (t != null)
@@ -1013,7 +1014,8 @@ internal static unsafe class VfxCore
                     }
                     VfxRelay.Retire(mod);
                     lock (Lock) Watched.Remove(mod);
-                };
+                }))
+                Watched.Add(mod);
         }
         return mod;
     }

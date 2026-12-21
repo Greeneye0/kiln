@@ -49,10 +49,12 @@ internal static class VfxRelay
         public readonly List<VfxParam> Values = [];  // the last value per name, oldest set first (under Lock)
     }
 
-    /// <summary>How many relayed effects that run until stopped the server keeps at least for TryGet: no client tells the server
-    /// an effect ended, so this bounds its memory. It matches the 1024 live effects a client's kiln.vfx holds. Past twice as many,
-    /// the oldest beyond it are forgotten (TryGet false; a Set or Stop of one still goes to every client).</summary>
-    internal const int KeepUnended = 1024;
+    /// <summary>How many relayed effects the server keeps at least for TryGet, the newest: no client tells the server an effect
+    /// ended, and a play's lifetime can be as long as a mod likes, so this bounds its memory. It matches the 1024 live effects a
+    /// client's kiln.vfx holds. Past twice as many, what ran out goes first, then the oldest beyond it of any kind (TryGet false;
+    /// a Set or Stop of one still goes to every client). So the record never holds more than twice this, and the prune runs at
+    /// most once per this many plays.</summary>
+    internal const int KeepNewest = 1024;
 
     /// <summary>The most names one relayed effect's record keeps: a VFX has at most 32 parameters kiln.vfx reads. Past it, the name
     /// set longest ago is forgotten.</summary>
@@ -275,7 +277,7 @@ internal static class VfxRelay
             var s = new Sent_(owner, ends, ++_seq);
             foreach (var v in values) Note(s, v);
             Tokens[token] = s;
-            if (Tokens.Count > 2 * KeepUnended) PruneTokens();
+            if (Tokens.Count > 2 * KeepNewest) PruneTokens();
         }
     }
 
@@ -287,13 +289,15 @@ internal static class VfxRelay
         s.Values.Add(v);
     }
 
-    // Under Lock: forgets what has run out, then the oldest of more than KeepUnended without a known end.
+    // Under Lock: forgets what has run out, then the oldest of any kind past KeepNewest (a loop, or an effect with a long lifetime:
+    // timed records must not pile up either, or every play past the bound would scan them all again).
     private static void PruneTokens()
     {
         var now = Now;
         foreach (var k in Tokens.Where(kv => kv.Value.Ends is { } end && end <= now).Select(kv => kv.Key).ToList()) Tokens.Remove(k);
-        var unended = Tokens.Where(kv => kv.Value.Ends is null).OrderBy(kv => kv.Value.Seq).Select(kv => kv.Key).ToList();
-        for (var i = 0; i < unended.Count - KeepUnended; i++) Tokens.Remove(unended[i]);
+        if (Tokens.Count <= KeepNewest) return;
+        var oldest = Tokens.OrderBy(kv => kv.Value.Seq).Select(kv => kv.Key).ToList();
+        for (var i = 0; i < oldest.Count - KeepNewest; i++) Tokens.Remove(oldest[i]);
     }
 
     private static bool Plays(Sent_ s) => s.Ends is not { } end || end > Now;
