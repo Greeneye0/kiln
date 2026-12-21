@@ -33,7 +33,7 @@ checks the mod's owner on every lease call and closes its leases when it unloads
 Since 1.0, `lease.AcceptMode` and `lease.AcceptedIds` read the policy back (the mode and `Listed` ids kiln.net kept;
 `None` and empty before any, without `answerSessions`, or once closed).
 Entity holds (`NetEntityHolds`, server, tick thread; `docs/kiln/network.md` "Entity holds"): `Hold(entity, seenBy)` keeps
-an entity out of every game but the host's and `seenBy`'s, `Release`, `IsHeld`; since 1.0 `SeenBy(entity)` reads this
+an entity out of every game but the host's and `seenBy`'s, `Release`, `IsHeld`; since 1.0 `HoldOf(entity)` reads this
 mod's own hold back (its players in id order; null: it holds none).
 Item remap (`Replication`, server, tick thread; `docs/kiln/services/replication.md`): `RemapItems(PeerSelector)` hides
 Kiln-only items from more peers; since 1.0 `Remaps()` lists the calling mod's selectors still in force, in call order.

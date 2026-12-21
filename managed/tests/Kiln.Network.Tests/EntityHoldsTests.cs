@@ -104,7 +104,7 @@ public sealed class EntityHoldsTests
         Assert.False(book2.IsHeld(Altar));
     }
 
-    // Kiln 1.0, contract section 5 ("every do has a get"): NetEntityHolds.SeenBy reads back the calling mod's own Hold.
+    // Kiln 1.0, contract section 5 ("every do has a get"): NetEntityHolds.HoldOf reads back the calling mod's own Hold.
     [Fact]
     public void HoldOfReadsBackEachModsOwnHold()
     {
@@ -143,13 +143,13 @@ public sealed class EntityHoldsTests
     }
 
     [Fact]
-    public void SeenByDeclaresTheThreadAndCapabilityOfHold()
+    public void HoldOfDeclaresTheThreadAndCapabilityOfHold()
     {
-        var seenBy = typeof(NetEntityHolds).GetMethod(nameof(NetEntityHolds.SeenBy))!;
+        var holdOf = typeof(NetEntityHolds).GetMethod(nameof(NetEntityHolds.HoldOf))!;
         var hold = typeof(NetEntityHolds).GetMethod(nameof(NetEntityHolds.Hold))!;
-        Assert.True(Attribute.IsDefined(seenBy, typeof(TickThreadOnlyAttribute)));
+        Assert.True(Attribute.IsDefined(holdOf, typeof(TickThreadOnlyAttribute)));
         Assert.True(Attribute.IsDefined(hold, typeof(TickThreadOnlyAttribute)));
-        Assert.Equal(NetEntityHolds.Capability, seenBy.GetCustomAttributes(typeof(RequiresCapabilityAttribute), false)
+        Assert.Equal(NetEntityHolds.Capability, holdOf.GetCustomAttributes(typeof(RequiresCapabilityAttribute), false)
             .Cast<RequiresCapabilityAttribute>().Single().Name);
     }
 

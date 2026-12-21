@@ -69,14 +69,14 @@ public static class NetEntityHolds
 
     /// <summary>Holds <paramref name="entity"/> (and its child entities) back from every player's game except the host's
     /// and those of <paramref name="seenBy"/> (player entities; null or empty: from every other game). Replaces this mod's
-    /// earlier hold of the entity. <see cref="SeenBy"/> reads the mod's hold back.</summary>
+    /// earlier hold of the entity. <see cref="HoldOf"/> reads the mod's hold back.</summary>
     /// <returns>Ok, or not with the reason (1024 entities are held already; kiln.net refused it; this mod already unloaded:
     /// a late call, an await that resumes after the unload, holds nothing).</returns>
     /// <exception cref="ArgumentException"><paramref name="entity"/> is none, or <paramref name="seenBy"/> names more than
     /// 64 players.</exception>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or no server world runs here.</exception>
-    /// <seealso cref="SeenBy"/>
+    /// <seealso cref="HoldOf"/>
     [TickThreadOnly]
     [RequiresCapability("net.entity_hold")]
     public static NetHoldResult Hold(EntityId entity, IReadOnlyCollection<EntityId>? seenBy = null)
@@ -96,7 +96,7 @@ public static class NetEntityHolds
     /// it).</returns>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or no server world runs here.</exception>
-    /// <seealso cref="SeenBy"/>
+    /// <seealso cref="HoldOf"/>
     [TickThreadOnly]
     [RequiresCapability("net.entity_hold")]
     public static bool Release(EntityId entity)
@@ -131,9 +131,9 @@ public static class NetEntityHolds
     /// <seealso cref="Release"/>
     [TickThreadOnly]
     [RequiresCapability("net.entity_hold")]
-    public static IReadOnlyList<EntityId>? SeenBy(EntityId entity)
+    public static IReadOnlyList<EntityId>? HoldOf(EntityId entity)
     {
-        var book = NetHolds.Require("NetEntityHolds.SeenBy");
+        var book = NetHolds.Require("NetEntityHolds.HoldOf");
         return NetHolds.CallerGone ? null : book.HoldOf(NetHolds.Caller, entity);
     }
 }
@@ -198,7 +198,7 @@ internal sealed class NetHoldBook(INetHoldTarget target)
     public IReadOnlyList<EntityId>? SeenBy(EntityId entity) => _holds.TryGetValue(entity, out var b) ? Combined(b) : null;
 
     /// <summary>The players <paramref name="owner"/>'s own hold of <paramref name="entity"/> names, in id order; null
-    /// when it holds none (NetEntityHolds.SeenBy).</summary>
+    /// when it holds none (NetEntityHolds.HoldOf).</summary>
     public IReadOnlyList<EntityId>? HoldOf(string owner, EntityId entity) =>
         _holds.TryGetValue(entity, out var b) && b.TryGetValue(owner, out var seen) ? seen.OrderBy(e => e.Value).ToList() : null;
 

@@ -453,7 +453,7 @@ replication queue (sigdb feature `net.withhold`).
 | `NetEntityHolds.Hold(entity, seenBy)` | holds `entity` back from every player's game but the host's and `seenBy`'s (player entities; null or empty: nobody's). Replaces this mod's earlier hold of it. `NetHoldResult`: `Ok`, or not with the `Reason` (1024 entities are held already; kiln.net refused it; the mod already unloaded) |
 | `NetEntityHolds.Release(entity)` | lets this mod's hold go; true when it held it |
 | `NetEntityHolds.IsHeld(entity)` | some mod holds it |
-| `NetEntityHolds.SeenBy(entity)` | since 1.0, reads back this mod's own hold: the players its last `Hold` that was in place names, in id order (empty: kept from every game but the host's); null when this mod does not hold it. Another mod's hold of the entity is not in it |
+| `NetEntityHolds.HoldOf(entity)` | since 1.0, reads back this mod's own hold: the players its last `Hold` that was in place names, in id order (empty: kept from every game but the host's); null when this mod does not hold it. Another mod's hold of the entity is not in it |
 
 How it works: when the game queues the entity for a player (it comes into the player's range, or it changes), kiln.net
 keeps it back if the entity or a parent is held from that player's slot, and remembers it. Once nothing holds it from

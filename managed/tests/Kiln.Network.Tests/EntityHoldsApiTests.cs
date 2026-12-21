@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// NetEntityHolds' public calls over a fake kiln.net.holds (kiln_net_holds.h), as a mod calls them: SeenBy reads back the
+// NetEntityHolds' public calls over a fake kiln.net.holds (kiln_net_holds.h), as a mod calls them: HoldOf reads back the
 // calling mod's own Hold as kiln.net was told it, and a late call of a mod that already unloaded (an await that resumes
 // after the unload) neither holds, lets go nor reads one. The book keeps holds by the mod's id, so the same mod loaded
 // again owns its own.
@@ -57,24 +57,24 @@ public sealed unsafe class EntityHoldsApiTests : IDisposable
     }
 
     [Fact]
-    public void SeenBy_reads_back_this_mods_hold_as_kiln_net_was_told_it()
+    public void HoldOf_reads_back_this_mods_hold_as_kiln_net_was_told_it()
     {
         Assert.True(NetEntityHolds.Available);
-        Assert.Null(NetEntityHolds.SeenBy(Chest));                       // nothing held yet
+        Assert.Null(NetEntityHolds.HoldOf(Chest));                       // nothing held yet
         Assert.True(NetEntityHolds.Hold(Chest, [Bo, Ann, Bo]).Ok);
-        Assert.Equal(new[] { Ann, Bo }, NetEntityHolds.SeenBy(Chest));   // each once, in id order
+        Assert.Equal(new[] { Ann, Bo }, NetEntityHolds.HoldOf(Chest));   // each once, in id order
         Assert.Equal(new uint[] { 2, 3 }, Held[700]);
         Assert.True(NetEntityHolds.Hold(Chest).Ok);                      // replaces it: kept from every game but the host's
-        Assert.Empty(NetEntityHolds.SeenBy(Chest)!);
+        Assert.Empty(NetEntityHolds.HoldOf(Chest)!);
         Assert.Empty(Held[700]);
 
         ModContext.CurrentMod = null;                                    // Kiln's own code is another holder
-        Assert.Null(NetEntityHolds.SeenBy(Chest));
+        Assert.Null(NetEntityHolds.HoldOf(Chest));
         Assert.True(NetEntityHolds.IsHeld(Chest));
         ModContext.CurrentMod = _mod;
 
         Assert.True(NetEntityHolds.Release(Chest));
-        Assert.Null(NetEntityHolds.SeenBy(Chest));
+        Assert.Null(NetEntityHolds.HoldOf(Chest));
         Assert.False(Held.ContainsKey(700));
         Assert.True(NetEntityHolds.Hold(Altar, [Ann]).Ok);
         _mod.Retire();                                                   // the mod unloads: its holds go
@@ -97,14 +97,14 @@ public sealed unsafe class EntityHoldsApiTests : IDisposable
         Assert.False(late.Ok);
         Assert.Contains("unloaded", late.Reason);
         Assert.False(Held.ContainsKey(700));                             // kiln.net was told nothing: every player gets the chest
-        Assert.Null(NetEntityHolds.SeenBy(Altar));                       // the next load's hold is not its own
-        Assert.Null(NetEntityHolds.SeenBy(Chest));
+        Assert.Null(NetEntityHolds.HoldOf(Altar));                       // the next load's hold is not its own
+        Assert.Null(NetEntityHolds.HoldOf(Chest));
         Assert.False(NetEntityHolds.Release(Altar));                     // nor can it let that hold go
         Assert.Equal(new uint[] { 3 }, Held[600]);
 
         ModContext.CurrentMod = next;                                    // the next load has its own, and nothing of the late calls
-        Assert.Equal(new[] { Bo }, NetEntityHolds.SeenBy(Altar));
-        Assert.Null(NetEntityHolds.SeenBy(Chest));
+        Assert.Equal(new[] { Bo }, NetEntityHolds.HoldOf(Altar));
+        Assert.Null(NetEntityHolds.HoldOf(Chest));
         next.Retire();
         Assert.Empty(Held);
     }
