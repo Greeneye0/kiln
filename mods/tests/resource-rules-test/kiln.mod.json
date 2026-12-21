@@ -1,0 +1,11 @@
+{
+  "id": "resource-rules-test",
+  "name": "Resource rules: lab test (field edits over data rules)",
+  "version": "0.1.0",
+  "apiVersion": "0.1",
+  "gate": 0,
+  "entryAssembly": "ResourceRulesTest.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab servers only (1.0 lane v1-assets-skipped, part B): a code mod edits template fields that its own data pack's rules also change, and checks what the game serves and what a spawned creature reads. One lab per run, chosen by the lab's name (rr-lab<N>). Logs 'PASS lab<N>: ...' / 'FAIL lab<N>: ...' and 'resource-rules-test done: <n> PASS, <m> FAIL'."
+}

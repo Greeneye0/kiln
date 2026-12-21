@@ -1,0 +1,11 @@
+{
+  "id": "resource-rules-gate",
+  "name": "Resource rules: lab 11's mod built for the Gate",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "gate": 1,
+  "entryAssembly": "ResourceRulesGate.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab servers only, beside resource-rules-test (lab 11): a mod built for the Gate, whose Content writes wait and land in one registry turn per step. It hands its mod context to resource-rules-test, which makes the writes as this mod between its own field edits."
+}
