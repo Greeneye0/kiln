@@ -5019,10 +5019,14 @@ struct Gate::Impl {
             // compare-before-write: while the field still holds what Kiln left and the holds made it, the row is compared
             // beneath them (its after is the value beneath the holds, compose_cell), else with the field itself. What a hold
             // left when it ended while its key was away (released) is the field's own value, compared with the field. So is
-            // a row a save of 33.23 or older journaled at the held value (restored, before and after both that value): it
-            // unwinds as it did there
+            // a row a save of 33.23 or older journaled at the held value (restored, before and after both that value) while
+            // it is the field's newest write: it unwinds as it did there. A newer write (of the save or this session) lies
+            // beneath the holds over it, and its value there must stay: the row is compared beneath them as any other
             const bool live = alive(b, c.gkey) == 1 && bread(b, c.gkey, &cur) == KILN_OK;
-            const bool held_shape = r.restored && same(r.before, r.after) && same(cur, r.after);
+            const bool held_shape = r.restored && same(r.before, r.after) && same(cur, r.after) &&
+                                    std::none_of(c.rows.begin(), c.rows.end(), [&](const OwnerRow& o) {
+                                        return &o != &r && o.kind == KILN_GATE_ONCE && newer_row(o, r);
+                                    });
             const bool under = live && !r.released && !held_shape && cfg.holds && c.has_left && c.has_unheld && c.held_made &&
                                same(cur, c.left);
             if (!live) {
@@ -5197,15 +5201,19 @@ struct Gate::Impl {
                 if (!o.id) { row.orphan = true; row.deadline = kInfTurn; ++W.orphans; ++W.waiting; }
                 return false;
             }
-            OwnerRow& row = row_of_locked(W, c, o, KILN_GATE_ONCE);
-            if (c.rows.size() == had && !row.released) {
+            const auto own = std::find_if(c.rows.begin(), c.rows.end(), [&](const OwnerRow& x) {
+                return x.mod == r.mod && x.kind == KILN_GATE_ONCE;
+            });
+            if (own != c.rows.end() && !own->released) {
                 // the mod wrote the field in this session before its saved record reached the cell (its key came back late):
-                // the row stays this session's (its value, removal and step: what the field holds, what the next save keeps).
-                // Its revert target is the value before the saved write when this session's first write went over that
-                // write's value; else something else changed the field in between and the saved write is not beneath it
-                if (same(row.before, r.last)) row.before = r.base, c.base = r.base;
+                // the row stays this session's (its value, removal, step and place among this session's writes, untouched by
+                // row_of_locked: what the field holds, what the next save keeps, the order rows due together unwind in). Its
+                // revert target is the value before the saved write when this session's first write went over that write's
+                // value; else something else changed the field in between and the saved write is not beneath it
+                if (same(own->before, r.last)) own->before = r.base, c.base = r.base;
                 return false;
             }
+            OwnerRow& row = row_of_locked(W, c, o, KILN_GATE_ONCE);
             row.restored = c.rows.size() != had;
             row.flags = r.flags;
             row.before = r.base, row.after = r.last, row.step = r.since, row.removal = r.removal, row.writes = 1;
