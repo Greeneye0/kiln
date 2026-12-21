@@ -5928,7 +5928,8 @@
         "one": "{count} aviso fechado",
         "other": "{count} avisos fechados"
       },
-      "closeAllCount": "Fechar todos ({count})"
+      "closeAllCount": "Fechar todos ({count})",
+      "earlierButton": "{button}: {title}"
     }
   },
   "api": {

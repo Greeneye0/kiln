@@ -6180,7 +6180,8 @@
         "many": "Закрыто {count} уведомлений",
         "other": "Закрыто {count} уведомления"
       },
-      "closeAllCount": "Закрыть все ({count})"
+      "closeAllCount": "Закрыть все ({count})",
+      "earlierButton": "{button}: {title}"
     }
   },
   "api": {

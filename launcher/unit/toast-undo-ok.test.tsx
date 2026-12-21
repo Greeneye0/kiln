@@ -8,8 +8,9 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
-import { setLanguage } from "../src/i18n";
-import { ToastCard, toast, toastButtons, undoAction, useToasts, type ToastItem } from "../src/ui/Toast";
+import { registerLocale, setLanguage } from "../src/i18n";
+import fr from "../src/i18n/fr.json" with { type: "json" };
+import { ToastCard, earlierButtonName, titleText, toast, toastButtons, undoAction, useToasts, type ToastItem } from "../src/ui/Toast";
 
 const reset = () => useToasts.setState({ items: [], closedAll: null });
 beforeEach(() => { setLanguage("en"); reset(); });
@@ -125,6 +126,29 @@ test("the folded Earlier notices follow the same rule: OK first, Undo quiet; OK 
   toastButtons(first, close)[0].run();
   expect(ran).toEqual(["closed 0"]);
   expect(items()[0].folded?.map((f) => f.title)).toEqual(["Kept 1", "Kept 2"]);
+});
+
+test("(33.25) each folded notice's buttons name their notice for a screen reader; the visible labels stay OK and Undo", () => {
+  for (let i = 0; i < 10; i++)
+    toast.info(i === 1 ? <>Updated <b>Shaper</b>: 1.6.0 → 1.6.1</> : `Kept ${i}`, `detail ${i}`, { ms: 0, actions: [undoAction(() => {})] });
+  const fold = items()[0];
+  expect(fold.folded?.length).toBe(3);
+  const html = renderToStaticMarkup(<ToastCard item={fold} close={() => {}} />);
+  const named = [...html.matchAll(/<button[^>]*class="([^"]*)"[^>]*?(?:aria-label="([^"]*)")?[^>]*>([^<]*)<\/button>/g)]
+    .filter((m) => m[1].includes("k-btn")).map((m) => [m[3], m[2]]);
+  expect(named).toEqual([
+    ["OK", "OK: Kept 0"], ["Undo", "Undo: Kept 0"],
+    ["OK", "OK: Updated Shaper: 1.6.0 → 1.6.1"], ["Undo", "Undo: Updated Shaper: 1.6.0 → 1.6.1"],
+    ["OK", "OK: Kept 2"], ["Undo", "Undo: Kept 2"],
+  ]);
+  // in another language, through its own string
+  registerLocale("fr", fr);
+  setLanguage("fr");
+  const french = renderToStaticMarkup(<ToastCard item={fold} close={() => {}} />);
+  expect(french).toContain('aria-label="OK : Kept 0"');
+  // a title with no words: the label stays the name
+  expect(earlierButtonName("OK", <span />)).toBeUndefined();
+  expect(titleText(["a", 1, null, false, <i key="x">b</i>])).toBe("a1b");
 });
 
 test("OK does not make a notice last longer: 8 s with buttons, or the caller's ms", () => {

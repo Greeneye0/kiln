@@ -5809,7 +5809,8 @@
       "closedAll": {
         "other": "お知らせ {count} 件を閉じました"
       },
-      "closeAllCount": "すべて閉じる（{count}）"
+      "closeAllCount": "すべて閉じる（{count}）",
+      "earlierButton": "{button}：{title}"
     }
   },
   "api": {
