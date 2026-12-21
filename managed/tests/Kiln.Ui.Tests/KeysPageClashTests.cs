@@ -1439,7 +1439,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         Assert.True(a.X1 <= b.X0 || a.Y1 <= b.Y0, $"{a} and {b}");
     }
 
-    // kiln.ui draws an empty search field's hint whole, past the field's end ("Search by mod name" ran into the sort selector
+    // kiln.ui draws an empty search field's hint whole, past the field's end ("Search by mod name", as it was, ran into the sort selector
     // at the largest Kiln size): the page cuts it to the field (its magnifier and padding: 55 units of it)
     [Theory]
     [InlineData(1920, 1080, 1f)]
@@ -1455,7 +1455,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         var size = UiGameLook.Tokens.TypeOf(GameTextStyle.UiPlaceholder).Size;  // the fake's measure: 0.45 of the size a character
         if (size <= 0) size = 18;
         Assert.True(_searchHint!.Length * size * 0.45f <= room + 0.5f, $"\"{_searchHint}\" in {room} units");
-        if ("Search by mod name".Length * size * 0.45f <= room) Assert.Equal("Search by mod name", _searchHint);
+        if ("Search mods and labels".Length * size * 0.45f <= room) Assert.Equal("Search mods and labels", _searchHint);
         else Assert.EndsWith("…", _searchHint);
     }
 

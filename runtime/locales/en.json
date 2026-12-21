@@ -1135,7 +1135,7 @@
   },
   "keyspage": {
     "title": "Key bindings",
-    "search": "Search by mod name",
+    "search": "Search mods and labels",
     "no_match": "No mods match that search.",
     "only_conflicts": "Conflicts only",
     "only_changed": "Non-default only",
