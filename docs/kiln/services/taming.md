@@ -226,7 +226,7 @@ A tameable wild animal eats a bait of its favourite template. Each **petting whi
 steps the game makes it a farm animal (faction FarmAnimal, `IsTame`). Kiln hooks nothing in it and never erases a native
 offer.
 
-Since 0.2.0-dev.32.16, the native reader resolves `DynamicWildlife`, `Actor` and `InteractionOfferRuntime` field paths and sizes once through `kiln.types`, rather than compiling their offsets into the service. A missing wildlife field holds `taming.native` and its dependent observation; a missing actor or offer field holds only `taming.native_observe`. Kiln's own taming steps and the independent sigdb flow probe are unchanged. The feature's existing refusal is checked first, so its reason is not replaced by a layout error. `taming.native_bait` needs `taming.native`, so a layout error holds it too.
+Since 0.2.0-dev.32.16, the native reader resolves `DynamicWildlife`, `Actor` and `InteractionOfferRuntime` field paths and sizes once through `kiln.types`, rather than compiling their offsets into the service. A missing wildlife field holds `taming.native` and its dependent observation (but for the mark of a finished meal: below, **A finished bait**); a missing actor or offer field holds only `taming.native_observe`. Kiln's own taming steps and the independent sigdb flow probe are unchanged. The feature's existing refusal is checked first, so its reason is not replaced by a layout error. `taming.native_bait` needs `taming.native`, so a layout error holds it too.
 
 | Call or event | What it is |
 |---|---|
@@ -283,14 +283,15 @@ decides with these.
 animal ate the bait to the end (`Counted` false) or a step took it (`Counted` true: its progress rose as the bait went).
 The game marks both in the animal's `DynamicWildlife.hasFullyAtenFoodBait`: it sets the mark then and keeps it until the
 next meal starts, and a meal starts with it clear ([docs/re/taming.md](../../re/taming.md) 3 and 9.2). A bait that goes
-away mid-meal without a step (a player picks it up, a mod removes it) leaves the mark clear and gives no event, whether a
-player threw it or `PlaceBait` placed it. To see
-such a bait go, read the animal (`NativeTaming.Read`: its `Phase` leaves `EatingBait` and its `Bait` turns none, with no
-event) or the pickup itself (`ItemsReceivedEvent`, `Kind` World, with the bait as its `Source`). On a build where Kiln
-cannot read the mark (kiln.types has no unique field of that name), `taming.native` stays on and any bait gone mid-meal
-counts as eaten, as in 0.2.0-dev.33.22, and kiln.log says so once. A finished meal and a step leaving the mark set are
-lab-proven (trial 5); the clear mark after a bait taken away mid-meal is the static reading, not yet tested on a live
-server.
+away mid-meal without a step (a player picks it up, a mod removes it) leaves the mark clear and gives no event, whether
+a player threw it or `PlaceBait` placed it. To see such a bait go, read the animal (`NativeTaming.Read`: its `Phase`
+leaves `EatingBait` and its `Bait` turns none, with no event) or the pickup itself (`ItemsReceivedEvent`, `Kind` World,
+with the bait as its `Source`). Through a time nobody listens the watch keeps what it saw, and a meal the game finished
+then is posted at its first look after while the mark still says so; once the animal has begun another meal (it starts
+with the mark clear), that one is not posted. On a build where Kiln cannot read the mark (kiln.types has no unique field
+of that name), `taming.native` stays on and any bait gone mid-meal counts as eaten, as in 0.2.0-dev.33.22, and kiln.log
+says so once. A finished meal and a step leaving the mark set are lab-proven (trial 5); the clear mark after a bait
+taken away mid-meal is the static reading, not yet tested on a live server.
 
 **Which animal** (since 1.0). The game reuses an entity id once its entity is gone, and the watch keeps what it saw of an
 id from one look to the next (5 steps; it lists the wild animals again every 50) and through a time nobody listens. So it

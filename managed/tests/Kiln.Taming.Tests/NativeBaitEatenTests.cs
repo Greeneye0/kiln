@@ -15,7 +15,7 @@ public sealed class NativeBaitEatenTests : IDisposable
     private static readonly EntityId Dog = new(2042), Bot = new(16);
     private static readonly EntityId Thrown = new(9001), Next = new(9002);
     private static readonly PlayerRef BotRef = new(76561198000000016, Guid.Parse("00000000-0000-0000-0000-000000000016"), new EntityRef(Bot, 1));
-    private const byte Roaming = 6;
+    private const byte Roaming = 6, Alert = 4;
 
     private sealed class Backend : IKilnBackend
     {
@@ -141,6 +141,82 @@ public sealed class NativeBaitEatenTests : IDisposable
         Tick();
         Assert.Empty(_events);
         Assert.Empty(_hooked);
+    }
+
+    // A player walks up to a dog with one step, startles it (the world's LoseSomeProgress takes the step back) and picks its
+    // bait up, between two looks. Only a rising progress counts a bait without the game's mark, and the mark is clear: the
+    // startle is posted, no bait eaten.
+    [Fact]
+    public void A_startle_as_the_bait_is_picked_up_gives_no_BaitEaten()
+    {
+        _w.Set(Dog, Roaming, progress: 1);
+        Tick();
+        _events.Clear();
+        Eating(Thrown, progress: 1);
+        _w.Alive.Remove(Thrown);
+        _w.Set(Dog, Alert);
+        Tick();
+        var p = Assert.IsType<NativeTamingProgressEvent>(Assert.Single(_events));
+        Assert.Equal((1, 0, NativeTamingCause.Startle), (p.Before, p.After, p.Cause));
+        Assert.Empty(_hooked);
+    }
+
+    // The mark is read at the look that finds a meal's bait gone, once a meal: never while the animal eats or roams.
+    [Fact]
+    public void The_mark_is_read_once_a_meal_when_its_bait_went()
+    {
+        var reads = 0;
+        NativeTamingRuntime.MealLayout = () =>
+        {
+            reads++;
+            return new(0xb0, [NativeTamingTests.AteAt]);
+        };
+        Eating(Thrown);
+        for (var i = 0; i < 20; i++) Tick();
+        Assert.Equal(0, reads);
+        _w.Alive.Remove(Thrown);
+        _w.Set(Dog, Roaming, ate: true);
+        for (var i = 0; i < 20; i++) Tick();
+        Assert.Equal(1, reads);
+        Assert.Equal(Thrown, Assert.Single(Eaten).Bait);
+    }
+
+    // Through a time nobody listens the watch keeps what it saw, and its first look after posts what changed meanwhile. A meal
+    // the game finished then is posted late while its mark still says so; once the animal began another meal (a meal starts
+    // with the mark clear) it is not. Never twice, and never a meal whose bait went away.
+    [Fact]
+    public void A_meal_finished_while_nobody_listened_is_posted_late_while_the_mark_holds()
+    {
+        var listening = true;
+        NativeTamingRuntime.Listening = () => listening;
+        Eating(Thrown);
+        listening = false;
+        _w.Alive.Remove(Thrown);
+        _w.Set(Dog, Roaming, ate: true);
+        Tick();
+        Assert.Empty(_events);
+        listening = true;
+        Tick();
+        Tick();
+        Assert.Equal(Thrown, Assert.Single(Eaten).Bait);
+
+        Eating(Next);
+        listening = false;
+        _w.Alive.Remove(Next);
+        _w.Set(Dog, Roaming, ate: true);                                   // eaten to the end, nobody listening
+        Tick();
+        var third = new EntityId(9003);
+        _w.Alive.Add(third);
+        _w.Set(Dog, NativeTamingRuntime.StateEat, bait: third.Value);       // and the next meal began
+        Tick();
+        listening = true;
+        Tick();
+        Assert.Single(Eaten);
+        _w.Alive.Remove(third);
+        _w.Set(Dog, Roaming, ate: true);
+        Tick();
+        Assert.Equal(new[] { Thrown, third }, Eaten.Select(x => x.Bait).ToArray());
+        Assert.Equal(2, _hooked.Count);
     }
 
     // The step that tames the animal: its bait went with the step (the progress rose with it), so it is one counted event even
