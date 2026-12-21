@@ -671,7 +671,7 @@ public sealed class UiRichBlockTests : IDisposable
         try
         {
             ModAttribution.WithoutModFlow(() => Assert.Throws<KilnUnavailableException>(
-                () => BlockUi.Bindings.Publish("gold", new UiDataSnapshot.Scalar(new UiScalar.Int64(7)))));
+                () => { _ = BlockUi.Bindings.Publish("gold", new UiDataSnapshot.Scalar(new UiScalar.Int64(7))); }));
         }
         finally { ModContext.CurrentMod = outer; }
     }
