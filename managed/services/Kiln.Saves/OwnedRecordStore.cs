@@ -70,8 +70,17 @@ internal sealed class OwnedRecordStore(WorldStore world)
             InNamespace(data.Record.Definition, mod) ? data.Record : null;
     }
 
+    /// <summary>What Create answers when it creates nothing: a record with an empty id and revision 0, its receipt complete
+    /// with null.</summary>
+    internal static OwnedEntityChange NotCreated(CharacterKey owner, string definition, string displayName, uint payloadVersion,
+        string payloadJson, bool desiredPresence) =>
+        new(new OwnedEntityRecord(Guid.Empty, owner, definition, displayName, payloadVersion, payloadJson, desiredPresence, 0),
+            Task.FromResult<OwnedEntityReceipt?>(null));
+
+    // In Create, Update and Delete, retired is the calling instance when it is the retired one: after every check, its write
+    // gives way to a reload of the mod that already runs (WorldStore.RetiredMayWrite).
     internal OwnedEntityChange Create(CharacterKey owner, string mod, string definition, string displayName,
-        uint payloadVersion, string payloadJson, bool desiredPresence)
+        uint payloadVersion, string payloadJson, bool desiredPresence, ModContext? retired = null)
     {
         CheckWritable();
         CheckCharacter(owner);
@@ -79,6 +88,8 @@ internal sealed class OwnedRecordStore(WorldStore world)
             throw new ArgumentException("an owned entity definition is a Kiln ID in the calling mod's namespace", nameof(definition));
         var name = CheckName(displayName);
         CheckPayload(payloadVersion, payloadJson);
+        if (retired is not null && !WorldStore.RetiredMayWrite("OwnedEntityRecords.Create", retired))
+            return NotCreated(owner, definition, displayName, payloadVersion, payloadJson, desiredPresence);
         var bundle = world.GetBundleRaw(ServiceCharacters.Scope(Service, owner), ScopeOwner);
         Guid id;
         do { id = Guid.NewGuid(); } while (bundle.Keys.ContainsKey(id.ToString("N")));
@@ -90,12 +101,13 @@ internal sealed class OwnedRecordStore(WorldStore world)
     }
 
     internal OwnedEntityChange? Update(OwnedEntityRecord expected, string mod, string displayName, uint payloadVersion,
-        string payloadJson, bool desiredPresence)
+        string payloadJson, bool desiredPresence, ModContext? retired = null)
     {
         CheckWritable();
         if (Current(expected, mod) is not { } found || payloadVersion < found.Record.PayloadVersion) return null;
         var name = CheckName(displayName);
         CheckPayload(payloadVersion, payloadJson);
+        if (retired is not null && !WorldStore.RetiredMayWrite("OwnedEntityRecords.Update", retired)) return null;
         return Write(found.Bundle, found.Record with
         {
             DisplayName = name, PayloadVersion = payloadVersion, PayloadJson = payloadJson,
@@ -103,10 +115,11 @@ internal sealed class OwnedRecordStore(WorldStore world)
         }, deleted: false);
     }
 
-    internal OwnedEntityChange? Delete(OwnedEntityRecord expected, string mod)
+    internal OwnedEntityChange? Delete(OwnedEntityRecord expected, string mod, ModContext? retired = null)
     {
         CheckWritable();
         if (Current(expected, mod) is not { } found) return null;
+        if (retired is not null && !WorldStore.RetiredMayWrite("OwnedEntityRecords.Delete", retired)) return null;
         return Write(found.Bundle, found.Record with
         {
             PayloadJson = "null", DesiredPresence = false, Revision = found.Record.Revision + 1,

@@ -31,14 +31,19 @@ public static partial class OwnedEntityRecords
 {
     /// <summary>Registers a body's template and bounds for this mod load. A record can request this body while the
     /// character is online and the loaded definition supports its payload version. A late call (the calling mod has
-    /// unloaded: its thread, timer or await) registers nothing (since 1.0).</summary>
+    /// unloaded: its thread, timer or await) registers nothing (since 1.0). Code Kiln runs for the mod as it unloads gets
+    /// the checks (the tick thread, the definition, an ID already registered) and their throws, then registers nothing
+    /// (since 1.0).</summary>
     /// <seealso cref="Body"/>
     /// <seealso cref="Bodies"/>
     [ServerOnly, TickThreadOnly]
     public static void DefineBody(OwnedEntityBodyDefinition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
-        if (WorldStore.IsLate("OwnedEntityRecords.DefineBody", out var caller)) return;
+        // the retired instance's own call (Kiln running its code as it unloads) makes 0.2.0-dev.33.23's checks, each
+        // throwing as there, then registers nothing, logged once (R6, For R6 B19, C6, rule (b): 33.23 registered a body
+        // nothing removed)
+        if (!ModContext.TryCallerOrRetired("OwnedEntityRecords.DefineBody", out var caller)) return;
         OwnedEntityRuntime.Define(WorldStore.CallerMod("OwnedEntityRecords.DefineBody", caller), definition);
     }
 
@@ -95,8 +100,10 @@ public static partial class OwnedEntityRecords
     public static OwnedEntityRestoreResult Restore(OwnedEntityRecord expected, WorldPosition feet)
     {
         ArgumentNullException.ThrowIfNull(expected);
-        if (Access("OwnedEntityRecords.Restore") is not (var store, var mod) || store.Unmatched || store.Find(expected.Owner, expected.Id, mod) is not { } current ||
-            current.Session != expected.Session || current.Revision != expected.Revision || !current.DesiredPresence)
+        if (Access("OwnedEntityRecords.Restore") is not (var store, var mod, var retired) || store.Unmatched || store.Find(expected.Owner, expected.Id, mod) is not { } current ||
+            current.Session != expected.Session || current.Revision != expected.Revision || !current.DesiredPresence ||
+            // the retired instance spawns no body (nothing of its unload would remove it): the checks above, then nothing
+            retired is not null && ModContext.LateCall("OwnedEntityRecords.Restore", retired))
             return new(EntityRef.None, "OwnedRecordUnavailable");
         return OwnedEntityRuntime.Restore(current, feet);
     }

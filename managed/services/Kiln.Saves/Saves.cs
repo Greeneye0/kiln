@@ -323,7 +323,9 @@ public static class Saves
     /// <summary>Stages a restore of backup <paramref name="name"/> (its folder name or its given name, newest match)
     /// for the next server start: kiln.saves applies it before the game opens its save (the files it replaces are kept
     /// in <c>kiln/backups/_before-restore-&lt;stamp&gt;</c>). Stop the server afterwards (it saves on the way out: that
-    /// is fine, the restore replaces it). Returns the backup that will be restored.</summary>
+    /// is fine, the restore replaces it). Returns the backup that will be restored. A late call (code of a mod that already
+    /// unloaded: its thread, a timer or an await; or Kiln running a mod's code as it unloads) stages nothing: it gets the
+    /// same checks and the backup that would have been restored, and the staged restore stays as it was (since 1.0).</summary>
     [RequiresCapability("kiln.saves")]
     public static BackupInfo RestoreOnNextStart(string name) => SavesBackups.StageRestore(name);
 

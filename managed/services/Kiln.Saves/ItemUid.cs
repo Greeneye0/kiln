@@ -145,16 +145,30 @@ public static partial class InstanceData
     /// <exception cref="KilnUnavailableException"><c>saves.instance_data</c> is off, or a game client that runs no world of its
     /// own (item ids are the server's).</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <remarks>A late call (code of the mod after it unloaded: its own thread, a timer, an await) moves nothing and throws
+    /// nothing: <see cref="ItemUidClaimResult.Ok"/> false, the id stays parked. Code Kiln runs for the mod as it unloads gets
+    /// the throws above, then moves nothing the same way (since 1.0).</remarks>
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(InstanceStore.Capability)]
     public static ItemUidClaimResult ClaimUid(ParkedItemUid parked, ItemInstanceRef item)
     {
         ArgumentNullException.ThrowIfNull(parked);
+        // a late call (code of a mod that already unloaded: its thread, a timer, an await) moves nothing, before the tick
+        // check: Ok false, the id stays parked. The retired instance's own call (Kiln running its code as it unloads) makes
+        // 0.2.0-dev.33.23's checks (the tick, the capability, the record, the item), each throwing as there, then moves nothing, logged
+        // once (R6, rule (b); the id stays parked for a later claim: nothing of the player's is lost)
+        if (!ModContext.TryCallerOrRetired("InstanceData.ClaimUid", out var mod)) return LateClaim(parked, mod);
         var (store, h, r) = ResolveUid(parked, "InstanceData.ClaimUid");
-        var result = store.ClaimRecord(h, r, InstanceStore.UidOwner, item, null, CallerName);
+        if (mod is { Alive: false }) store.CheckClaim(h, r, InstanceStore.UidOwner, item, null);  // the item's checks (a none, stale or stamp-less item)
+        if (ModContext.LateCall("InstanceData.ClaimUid", mod)) return LateClaim(parked, mod);
+        var result = store.ClaimRecord(h, r, InstanceStore.UidOwner, item, null, CallerName(mod));
         return new ItemUidClaimResult(parked.Uid, result.Item, result.RecordId, result.Ok, result.Reason);
     }
+
+    private static ItemUidClaimResult LateClaim(ParkedItemUid parked, ModContext? gone) =>
+        new(parked.Uid, ItemInstanceRef.None, parked.RecordId, false,
+            $"{(gone is null ? "the mod" : $"mod '{gone.Info.Id}'")} has unloaded (a late call): nothing moved, the id stays parked");
 
     /// <summary>Drops a parked item id (<see cref="ParkedUids"/>) for good: it never goes on an item. Posts
     /// <see cref="ItemUidLostEvent"/> (<see cref="InstanceLossReason.Discarded"/>). Other mods' values in the same record stay
@@ -169,20 +183,28 @@ public static partial class InstanceData
     /// <exception cref="KilnUnavailableException"><c>saves.instance_data</c> is off, or a game client that runs no world of its
     /// own (item ids are the server's).</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <remarks>A late call (code of the mod after it unloaded: its own thread, a timer, an await) drops nothing and throws
+    /// nothing: false, the id stays parked. Code Kiln runs for the mod as it unloads gets the throws above, then drops nothing
+    /// the same way (since 1.0).</remarks>
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(InstanceStore.Capability)]
     public static bool DiscardUid(ParkedItemUid parked)
     {
         ArgumentNullException.ThrowIfNull(parked);
+        // a late call drops nothing, before the tick check: false. The retired instance's own call makes 33.23's checks,
+        // then drops nothing, logged once (R6, rule (b); the id stays parked)
+        if (!ModContext.TryCallerOrRetired("InstanceData.DiscardUid", out var mod)) return false;
         var store = UseUids("InstanceData.DiscardUid");
         if (parked.Record is null || parked.Entry is null)
             throw new ArgumentException("this item id is still being decided (its item was destroyed, or its player is leaving): it is no saved record yet", nameof(parked));
         if (!store.IsUidParked(parked.Entry, parked.Record, parked.Uid.Value)) return false;
-        return store.DiscardRecord(parked.Entry, parked.Record, InstanceStore.UidOwner, CallerName).Count > 0;
+        if (ModContext.LateCall("InstanceData.DiscardUid", mod)) return false;
+        return store.DiscardRecord(parked.Entry, parked.Record, InstanceStore.UidOwner, CallerName(mod)).Count > 0;
     }
 
-    private static string CallerName => ModContext.CurrentMod?.Info.Id ?? "a mod";
+    // who claimed or discarded, for the store's log line (the caller as TryCallerOrRetired read it)
+    private static string CallerName(ModContext? mod) => mod?.Info.Id ?? "a mod";
 
     private static (InstanceStore, HolderEntry, SavedRecord) ResolveUid(ParkedItemUid parked, string api)
     {

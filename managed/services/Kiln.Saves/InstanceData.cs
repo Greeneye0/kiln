@@ -197,7 +197,9 @@ public static partial class InstanceData
     /// server's values with it (<see cref="Synced{T}(EntityId, InstanceKey{T})"/>).</summary>
     /// <remarks>A late call of the mod's unloaded instance (a delegate of it that still runs on the tick after its unload;
     /// logged once) declares nothing: the key it gets is declared nowhere, and its uses are refused as an unloaded mod's key
-    /// are (since 1.0; before, the key was declared for the unloaded instance and kept for the process).</remarks>
+    /// are (since 1.0; before, the key was declared for the unloaded instance and kept for the process). It still gets the
+    /// throws above first, a name declared before with another type or other options included. A boot author's code after
+    /// its OnBoot returned declares nothing either (since 1.0).</remarks>
     /// <param name="name">Unique within the mod, at most 200 characters.</param>
     /// <param name="options">Where values are kept, which item types may carry them, and which players get them.</param>
     /// <exception cref="ArgumentException">An empty or too long name, an unknown <see cref="Kiln.Persist"/> or
@@ -222,8 +224,15 @@ public static partial class InstanceData
             throw new KilnUnavailableException(CarriedCapability, CarriedReason);
         // A late call of the mod's unloaded instance (a delegate of it run on the tick after its unload; logged once) declares
         // nothing: its key is declared nowhere, so its uses are refused as an unloaded mod's key, as they were before 1.0, when
-        // it was declared for that instance and kept, with T (the gone mod's type), for the process.
-        if (caller is { Alive: false } && ModContext.LateCall("InstanceData.Key", caller)) return InstanceStore.Undeclared<T>(caller, name, options);
+        // it was declared for that instance and kept, with T (the gone mod's type), for the process. It makes 33.23's checks
+        // first: a name its map still holds with another type or other options throws as there (R6, For R6 C5, rule (b)).
+        // A boot author's code after its OnBoot returned (alive, boot over) is late too: it declares nothing, so no key keeps
+        // its T, and so its load context, for the process (R6, the R3a review 2 note on InstanceData.cs:226).
+        if (caller is { Gone: true })
+        {
+            if (!caller.Alive) SavesRuntime.Store.Instances.CheckRedeclare<T>(caller, name, options);
+            if (ModContext.LateCall("InstanceData.Key", caller)) return InstanceStore.Undeclared<T>(caller, name, options);
+        }
         var mod = caller ?? throw new InvalidOperationException(
             "InstanceData.Key must be called from a mod's code (OnLoad, its handlers, or a static field of the mod's class read there)");
         var key = SavesRuntime.Store.Instances.Declare<T>(mod, name, options);

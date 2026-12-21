@@ -478,16 +478,29 @@ internal sealed partial class InstanceStore
         }
         if (map.TryGetValue(name, out var have))
         {
-            if (have.Type != typeof(T))
-                throw new ArgumentException($"instance key '{name}' of {mod.Info.Id} is already declared with type {have.Type.FullName}, not {typeof(T).FullName}", nameof(name));
-            if (!have.SameOptions(options.Persist, options.Items) || !have.SameSync(options.Sync, options.NearbyRadius))
-                throw new ArgumentException($"instance key '{name}' of {mod.Info.Id} is already declared with other options (Persist {have.Persist}" +
-                                            $"{(have.Items is null ? "" : $", {have.Items.Count} items")}, Sync {have.Sync})", nameof(name));
+            CheckSame<T>(mod, name, options, have);
             return (InstanceKey<T>)have.Key!;
         }
         var key = Undeclared<T>(mod, name, options);
         map[name] = key.Info;
         return key;
+    }
+
+    /// <summary><see cref="Declare{T}"/>'s checks of a name <paramref name="mod"/> declared before, without declaring: for the
+    /// retired instance's own <see cref="InstanceData.Key{T}"/>, which then declares nothing (R6, rule (b)). Nothing is
+    /// created or watched.</summary>
+    internal void CheckRedeclare<T>(ModContext mod, string name, InstanceKeyOptions options) where T : class, new()
+    {
+        if (_keys.TryGetValue(mod, out var map) && map.TryGetValue(name, out var have)) CheckSame<T>(mod, name, options, have);
+    }
+
+    private static void CheckSame<T>(ModContext mod, string name, InstanceKeyOptions options, InstanceKeyInfo have) where T : class, new()
+    {
+        if (have.Type != typeof(T))
+            throw new ArgumentException($"instance key '{name}' of {mod.Info.Id} is already declared with type {have.Type.FullName}, not {typeof(T).FullName}", nameof(name));
+        if (!have.SameOptions(options.Persist, options.Items) || !have.SameSync(options.Sync, options.NearbyRadius))
+            throw new ArgumentException($"instance key '{name}' of {mod.Info.Id} is already declared with other options (Persist {have.Persist}" +
+                                        $"{(have.Items is null ? "" : $", {have.Items.Count} items")}, Sync {have.Sync})", nameof(name));
     }
 
     /// <summary>A key of <paramref name="mod"/> that is declared nowhere (<see cref="IsDeclared"/> false): what a late
@@ -791,6 +804,24 @@ internal sealed partial class InstanceStore
         return null;
     }
 
+    /// <summary><see cref="ClaimRecord"/>'s throws, moving nothing: for the retired instance's own InstanceData.ClaimUid,
+    /// which then moves nothing (R6, rule (b)). A record made for the item by this check alone is let go.</summary>
+    internal void CheckClaim(HolderEntry h, SavedRecord r, string? mod, ItemInstanceRef item, InstanceKeyInfo? info)
+    {
+        var (live, existed) = ClaimTarget(h, r, mod, item, info);
+        if (existed is null && live.Values.IsEmpty) DropEmptied(live);
+    }
+
+    // the record still parked, and the item's live record (made when it had none): ClaimRecord's checks
+    private (LiveItem Live, LiveItem? Existed) ClaimTarget(HolderEntry h, SavedRecord r, string? mod, ItemInstanceRef item, InstanceKeyInfo? info)
+    {
+        if (!IsParked(h, r, mod)) throw new ArgumentException($"record {r.Id} is no longer parked", nameof(item));
+        var existed = item.IsNone ? null : LiveOf(item);
+        var live = Lookup(item, info, create: true)
+                   ?? throw new ArgumentException($"{item} is stale: the item is gone, or its id belongs to another item now", nameof(item));
+        return (live, existed);
+    }
+
     /// <summary>Whether the record still waits in its holder with values of <paramref name="mod"/> (null: any mod).</summary>
     internal bool IsParked(HolderEntry h, SavedRecord r, string? mod) =>
         _holders.Contains(h) && h.Records.Contains(r) && (mod is null ? !r.Values.IsEmpty : r.Values.ByMod.TryGetValue(mod, out var k) && k.Count > 0);
@@ -803,10 +834,7 @@ internal sealed partial class InstanceStore
     /// type <paramref name="info"/> does not allow.</exception>
     internal InstanceClaimResult ClaimRecord(HolderEntry h, SavedRecord r, string? mod, ItemInstanceRef item, InstanceKeyInfo? info, string by)
     {
-        if (!IsParked(h, r, mod)) throw new ArgumentException($"record {r.Id} is no longer parked", nameof(item));
-        var existed = item.IsNone ? null : LiveOf(item);
-        var live = Lookup(item, info, create: true)
-                   ?? throw new ArgumentException($"{item} is stale: the item is gone, or its id belongs to another item now", nameof(item));
+        var (live, existed) = ClaimTarget(h, r, mod, item, info);
         // Kiln's item id is not one of the parts: it goes along below when the item has none (InstanceStore.Uid.cs)
         var parts = r.Values.ByMod.Where(kv => kv.Value.Count > 0 && (mod is null || kv.Key == mod) && kv.Key != UidOwner).ToList();
         var taken = new List<string>();
