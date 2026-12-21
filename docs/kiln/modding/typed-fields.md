@@ -203,10 +203,24 @@ sword.Restore("maxStackSize");                      // the original comes back; 
 - Two mods can change **different fields** of one resource: the game gets both, and each mod takes out only its own.
 - Two mods that want **the same field**: the first keeps it. The second gets `OverrideStatus.Conflict`, nothing changes, and its log has
   a warning that names both mods. The indexer (`sword["x"] = 1`) throws `InvalidOperationException` with the same message.
-- A resource **a mod registered** (`Assets.Register`, `assets.json`) keeps the bytes that mod gives it: a field write answers
-  `OverrideStatus.Unavailable` and logs a warning with the mod, the resource and the field. The indexer logs it too and does not throw.
+- **Inside an `Overrides.Claim`'s apply or restore** (since 1.0), a write or a give-back (`Set`, `Restore`, `RestoreAll`,
+  `Overrides.RestoreAll`) is refused while kiln.content runs a data pack's section on another thread that waits for `Overrides`:
+  the two would wait for each other for ever. The write answers `OverrideStatus.Unavailable` (a give-back: false or 0), nothing
+  changes, and the log has one warning that names the mod, the resource, the field and why. The indexer throws
+  `InvalidOperationException` with that message, as for any refusal.
+- A resource **a mod registered** (`Assets.Register`, `assets.json`), yours or another mod's, is changed the same way, once it is
+  registered. When that mod is reloaded, or loaded again for the next world a client hosts, the changes go onto the bytes it
+  registers then. Other bytes it registers at any other time are hidden until every field claim on the resource is given back. When
+  the mod is unloaded, the resource is gone: a write answers `OverrideStatus.Unavailable` and logs a warning with the mod, the
+  resource and the field (the indexer logs it too and does not throw), and what was changed before holds again when the resource is
+  back.
 - `Overrides.Active` lists every claim in force. `sword.HeldBy("path")` says who has a field. `sword.Original("path")` reads what the
-  game had before any change.
+  game had before any change (what it serves, or served when the first change was made, data packs' rules included).
+- **Data rules on the same resource** (a data pack's change of it, a list a pack made longer): a field you set before the world
+  starts is the value that data rules work on; a field you set while the world runs replaces their result until that world ends.
+  Fields you don't set keep the rules' values, also when a rule is added, changed or removed while the world runs, and each rule
+  counts once in the next world. An element of a list a rule replaced can't be set: the write is refused and names the list
+  ([gamedata.md](../services/gamedata.md#field-edits-and-data-rules-on-one-resource)).
 - The game uses a changed resource when it next loads it. **Data the game copies once at its start is out of reach of a
   write in `OnLoad`:** the write changes what Kiln serves, and the game keeps the copy it made before any mod's `OnLoad` ran.
   Seen with `keen::BalancingTable` on 0.2.0-dev.27, on a test server: `experienceNeedPerLevel[0]` set to 1234 in `OnLoad` left
@@ -226,7 +240,9 @@ Overrides.Release("mymod:spawn-rate");     // or Overrides.RestoreAll(); the unl
 ```
 Use one name for one thing, the same in every mod that may want it. `restore` runs when you release the claim or your mod unloads.
 Apply and restore callbacks run as their owner and are serialized with claim changes. Keep them short; do not wait for
-another thread that is changing claims. A retired mod cannot acquire a new claim.
+another thread that is changing claims. A retired mod cannot acquire a new claim. A field you change or give back inside them
+(since 1.0) is refused with `Unavailable` (a give-back: false or 0), nothing changed and one warning logged, while kiln.content
+runs a data pack's section on another thread that waits for `Overrides`: the two would wait for each other for ever.
 
 **Threads.** A change belongs to the mod whose code makes it. A resource you get (`ReflectedResources.Get`, `All`,
 `FindByField`) remembers your mod, so you may write through it from any thread and the claim is still yours. On a thread where

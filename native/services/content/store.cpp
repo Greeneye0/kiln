@@ -36,6 +36,7 @@ std::atomic<uint64_t> g_balance_revision{0};
 // host10s (0.2.0-dev.32.17): +1 per batch that changed the bytes a slot holds (store_value_revision); read without the lock
 std::atomic<uint64_t> g_value_revision{0};
 std::atomic<uint64_t> g_failed_flush_revision{0};  // invalidates definition-field memoization after a write did not land
+std::atomic<StoreFlushFollower> g_follower{nullptr};  // resource_rules.cpp while an edited resource follows the rules (store_follow_flushes)
 std::atomic<uint64_t> g_fold_scope_seq{0};  // monotonic StoreFoldCacheScope id so cached folds never leak across scopes
 thread_local int t_fold_cache = 0;          // StoreFoldCacheScope nesting depth
 thread_local uint64_t t_fold_scope = 0;     // active StoreFoldCacheScope id on this thread (0: none)
@@ -940,6 +941,14 @@ void store_pristine(uintptr_t addr, size_t size, uint8_t* bytes) {
         if (it->first + it->second.n <= addr + size) std::memcpy(bytes + (it->first - addr), it->second.bytes, it->second.n);
 }
 
+void store_layered(uintptr_t addr, size_t size, const std::function<void(uintptr_t, uint8_t, const uint8_t*)>& fn) {
+    std::lock_guard lock(g_mu);
+    for (auto it = g_slots.lower_bound(addr); it != g_slots.end() && it->first < addr + size; ++it)
+        if (!it->second.layers.empty() && it->first + it->second.n <= addr + size) fn(it->first, it->second.n, it->second.current);
+}
+
+void store_follow_flushes(StoreFlushFollower follower) { g_follower.store(follower, std::memory_order_relaxed); }
+
 bool store_original(uintptr_t addr, uint8_t n, uint8_t* out) {
     std::lock_guard lock(g_mu);
     auto it = g_slots.find(addr);
@@ -1104,6 +1113,9 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
     const Registry& items = reg(KILN_CONTENT_ITEMS);
     const Field* max_stack = items.schema.find("maxStackSize");
     const Field* max_level = items.schema.find("itemLevelRange.maxLevel");
+    // resource_rules.cpp: the slots whose bytes changed, while an edited resource follows the rules (else no list is made)
+    const StoreFlushFollower follower = g_follower.load(std::memory_order_relaxed);
+    std::vector<uintptr_t> moved;
     for (auto& d : dirty) {
         Slot& s = d.it->second;
         uint8_t now[kSlotBytes] = {};
@@ -1115,6 +1127,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
             ok = rd(d.it->first, now, s.n);
         }
         if (unwritten && d.wrote && (!ok || std::memcmp(now, d.want, s.n) != 0)) unwritten->push_back(d.it->first);
+        if (follower && ok && std::memcmp(s.current, now, s.n) != 0) moved.push_back(d.it->first);
         if (ok) {
 #if KC_GAMEDATA
             if (s.kind == GD_KIND_BASE + KILN_GD_BALANCE && std::memcmp(s.current, now, s.n) != 0) {
@@ -1139,6 +1152,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
     }
     if (!dirty.empty()) ++g_gen;
     if (values_moved) g_value_revision.fetch_add(1, std::memory_order_acq_rel);  // once per batch, after every slot landed
+    if (!moved.empty()) follower(moved.data(), moved.size());  // edited copies of resources take the rules' new values
 #if KC_GAMEDATA
     // All leaves have landed before consumers re-read the pair. No-op, failed and unrelated writes never notify.
     if (balance_moved) g_balance_revision.fetch_add(1, std::memory_order_acq_rel);  // once per batch, every leaf landed

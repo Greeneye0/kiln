@@ -434,6 +434,14 @@ void store_originals(uintptr_t addr, size_t size, uint8_t* out);  // out holds a
 // The same without the store's lock (a leaf lock only, safe under another subsystem's lock): bytes holds a copy of
 // [addr, addr + size); every slot fully inside it gets its original bytes back (review4 NS1, the registry's lazy base).
 void store_pristine(uintptr_t addr, size_t size, uint8_t* bytes);
+// The slots in [addr, addr + size) that hold a layer, with the bytes memory holds there (Slot.current): what data rules made of a
+// resource's bytes in place (resource_rules.cpp composes an edited copy from them). Under the store's lock.
+void store_layered(uintptr_t addr, size_t size, const std::function<void(uintptr_t addr, uint8_t n, const uint8_t* current)>& fn);
+// resource_rules.cpp follows the store's batches while an edited resource composes the rules' values: the follower gets the address
+// of every slot whose bytes changed in a flush, under the store's lock, once the batch landed. nullptr (the default): a flush reads
+// one relaxed atomic for it and nothing more.
+using StoreFlushFollower = void (*)(const uintptr_t* moved, size_t count);
+void store_follow_flushes(StoreFlushFollower follower);
 bool store_has(uintptr_t addr);
 // Writes every dirty slot's effective bytes (newest layer, else the original). Returns slots written.
 size_t store_flush(std::string* error);

@@ -573,28 +573,219 @@ public partial class ReflectedResourceTests : KilnTest
     private static byte[] MadeItem(int stack = 10, string name = "Made") => FakeGame.Item(id: 4, stack: stack, weight: 1f, rarity: 0, flag: false,
         reference: Guid.Empty, name: name, tags: [(1, 2)], extraPower: null, partX: null);
 
-    // 33.21 answered Applied here (and the game lost the resource), so a mod that does it in OnLoad loaded: it still has to.
+    private static void Edit(bool indexer, string path, object value)
+    {
+        if (indexer) Res(Made)[path] = value;
+        else Assert.True(Res(Made).Set(path, value).Ok);
+    }
+
+    // With `stack` (and nothing else) changed, served in place of the registered bytes: one resource, the handle the game has.
+    private void IsEdited(int stack, int handle, int registered = 10, string name = "Made")
+    {
+        Assert.Equal((long)stack, Res(Made)["stack"]);
+        Assert.Equal(MadeItem(stack, name), _game.Served(Made));
+        Assert.Equal((long)registered, Res(Made).Original("stack"));
+        Assert.Equal(handle, _game.Handle(Made));
+        Assert.Single(ReflectedResources.All("Test::Item"), r => r.Guid == Made);
+    }
+
     [Theory]
-    [InlineData("maker")]
-    [InlineData("other")]
-    public void AFieldEditOfAResourceAModRegisteredNeverStopsTheMod(string editor)
+    [InlineData("maker", false)]
+    [InlineData("maker", true)]
+    [InlineData("other", false)]
+    [InlineData("other", true)]
+    public void AFieldOfAResourceAModRegisteredIsEditedInPlace(string editor, bool indexer)
     {
         var maker = NewMod("maker");
         var other = NewMod("other");
+        var mod = editor == "maker" ? maker : other;
+
+        Assert.Null(ReflectedResources.Get(Made, "Test::Item"));              // before it is registered there is nothing to edit
         _game.Register(1, Made, MadeItem());
-        As(editor == "maker" ? maker : other, () =>
+        var handle = _game.Handle(Made);
+        As(mod, () => Edit(indexer, "stack", 20));
+        IsEdited(20, handle);
+        As(mod, () => Edit(indexer, "stack", 21));                            // and again
+        IsEdited(21, handle);
+        Assert.Equal(editor, Res(Made).HeldBy("stack"));
+
+        maker.Retire();                                                       // the mod that made it unloads: nothing is left of it
+        _game.Revoke(1);
+        Assert.Null(_game.Served(Made));
+        Assert.Null(ReflectedResources.Get(Made, "Test::Item"));
+        maker = NewMod("maker");                                              // and is loaded again
+        _game.Register(2, Made, MadeItem());
+        handle = _game.Handle(Made);
+        Events.Post(new ModReloadedEvent("maker", "1.0.0", true, []));
+        if (editor == "maker")
         {
-            Res(Made)["stack"] = 20;                                          // the indexer does not throw
-            Assert.True(Backend.Logged($"Warn: overrides: stack of Test::Item {Made} was not changed for mod '{editor}'"));
-            var result = Res(Made).Set("stack", 21);                          // Set says what happened
-            Assert.Equal(OverrideStatus.Unavailable, result.Status);
-            Assert.Contains("registered", result.Message);
-        });
-        Assert.Equal(MadeItem(), _game.Served(Made));                         // the registered resource is as it was
-        Assert.Empty(Overrides.Active);
+            Assert.Equal(MadeItem(), _game.Served(Made));                     // its own edit went with it
+            As(maker, () => Edit(indexer, "stack", 22));
+        }
+        else
+        {
+            IsEdited(21, handle);                                             // the other mod's holds
+            As(other, () => Edit(indexer, "stack", 22));
+        }
+        IsEdited(22, handle);
         maker.Retire();
         other.Retire();
         Assert.Equal(MadeItem(), _game.Served(Made));
+        Assert.Equal(handle, _game.Handle(Made));
+        Assert.Empty(Overrides.Active);
+    }
+
+    [Fact]
+    public void TwoModsEditAResourceAThirdRegistered()
+    {
+        var a = NewMod("mod-a");
+        var b = NewMod("mod-b");
+        _game.Register(1, Made, MadeItem());
+        var handle = _game.Handle(Made);
+        As(a, () => Edit(false, "stack", 5));
+        As(b, () => Edit(false, "weight", 9));
+        As(b, () => Edit(false, "tags[0].weight", 11));
+        Assert.Equal((5L, 9.0, 11L), ((long)Res(Made)["stack"]!, (double)Res(Made)["weight"]!, (long)Res(Made)["tags[0].weight"]!));
+        As(b, () => Assert.Equal("mod-a", Res(Made).Set("stack", 6).HeldBy));  // a field two mods want: as for a game resource
+        As(b, () => Assert.Throws<InvalidOperationException>(() => Res(Made)["stack"] = 6));
+        Assert.Equal(2, _game.Overrides.Count);                               // what was registered, and one composed override
+
+        a.Retire();                                                           // the other's edits and the owner's bytes stay
+        Assert.Equal((10L, 9.0, 11L), ((long)Res(Made)["stack"]!, (double)Res(Made)["weight"]!, (long)Res(Made)["tags[0].weight"]!));
+        Assert.Equal(handle, _game.Handle(Made));
+        b.Retire();
+        Assert.Equal(MadeItem(), _game.Served(Made));
+    }
+
+    // The edits go onto the bytes the mod registers after its reload, found by their paths; one whose field is gone is given back.
+    [Fact]
+    public void EditsMoveToTheBytesAReloadedModRegisters()
+    {
+        var mod = NewMod("editor");
+        _game.Register(1, Made, MadeItem());
+        As(mod, () => Edit(false, "stack", 20));
+        As(mod, () => Edit(false, "tags[0].weight", 11));
+        _game.Revoke(1);
+        _game.Register(2, Made, MadeItem(12, "A longer name"));
+        Events.Post(new ModReloadedEvent("maker", "1.1.0", true, []));
+        var r = Res(Made);
+        Assert.Equal((20L, "A longer name", 11L, 12L), ((long)r["stack"]!, (string)r["name"]!, (long)r["tags[0].weight"]!, (long)r.Original("stack")!));
+
+        _game.Revoke(2);
+        _game.Register(3, Made, FakeGame.Item(id: 4, stack: 13, weight: 1f, rarity: 0, flag: false, reference: Guid.Empty, name: "", tags: [], extraPower: null, partX: null));
+        Events.Post(new ModReloadedEvent("maker", "1.2.0", true, []));
+        Assert.Equal((20L, 13L), ((long)Res(Made)["stack"]!, (long)Res(Made).Original("stack")!));
+        Assert.Equal(["stack = 20"], Overrides.Active.Select(i => i.Detail).ToArray());
+        Assert.True(Backend.Logged($"Warn: overrides: tags[0].weight of Test::Item {Made}"));
+        Assert.True(Backend.Logged("'editor'"));
+        mod.Retire();
+        Assert.Equal(13L, Res(Made)["stack"]);
+    }
+
+    // A client's server-side mods unload with the hosted world and load again with the next one: no reload, so no ModReloadedEvent.
+    [Fact]
+    public void EditsMoveToTheBytesAModRegistersForTheNextHostedWorld()
+    {
+        var mod = NewMod("editor");
+        _game.Register(1, Made, MadeItem());
+        As(mod, () => Edit(false, "stack", 20));
+        _game.Revoke(1);
+        _game.Register(2, Made, MadeItem(12, "Another world's"));
+        ServerStarts(ModSide.Client, ModSide.Server);
+        IsEdited(20, _game.Handle(Made), 12, "Another world's");
+        mod.Retire();
+        Assert.Equal(MadeItem(12, "Another world's"), _game.Served(Made));
+    }
+
+    // No mod was loaded again: the edits are not taken out and put back, which would move them above a later override.
+    [Theory]
+    [InlineData(ModSide.Server, ModSide.Server)]
+    [InlineData(ModSide.Client, ModSide.Both)]
+    public void AServerStartLeavesEditsAloneWhenNoModLoadedForIt(ModSide side, ModSide loaded)
+    {
+        _game.Register(1, Made, MadeItem());
+        As(NewMod("editor"), () => Edit(false, "stack", 20));
+        var (puts, removes) = (_game.Puts, _game.Removes);
+        ServerStarts(side, loaded);
+        Assert.Equal((puts, removes), (_game.Puts, _game.Removes));
+        IsEdited(20, _game.Handle(Made));
+    }
+
+    private static void ServerStarts(ModSide side, ModSide loaded)
+    {
+        var before = ModsBackend.Current;
+        ModsBackend.Current = new OneMod(side, new ModEntry("maker", "Maker", "1.0.0", "maker", loaded, ModState.Loaded, null, [], 0, null));
+        try { Events.Post(new ServerStartingEvent(1)); }
+        finally { ModsBackend.Current = before; }
+    }
+
+    private sealed class OneMod(ModSide side, ModEntry mod) : IModsBackend
+    {
+        public IReadOnlyList<ModEntry> All { get; } = [mod];
+        public ModSide Side => side;
+        public ModEntry? Get(string id) => All.FirstOrDefault(e => e.Id == id);
+        public ModStats Stats(string id) => default;
+        public bool Send(ModContext? sender, string targetId, string method, object? payload) => false;
+        public Task<ModOperationResult> Request(ModOperation op, string arg) => throw new NotSupportedException();
+        public void Request(ModOperation op, string arg, Action<ModOperationResult> done, ModContext? caller) => throw new NotSupportedException();
+    }
+
+    // 33.21 answered Applied here, so a mod that does it loaded: it still has to.
+    [Fact]
+    public void AnEditOfAResourceWhoseModIsGoneIsLoggedAndWaits()
+    {
+        var mod = NewMod("editor");
+        _game.Register(1, Made, MadeItem());
+        As(mod, () =>
+        {
+            var made = Res(Made);
+            made["stack"] = 20;
+            _game.Revoke(1);
+            made["stack"] = 21;                                               // the indexer does not throw
+            Assert.True(Backend.Logged($"Warn: overrides: stack of Test::Item {Made} was not changed for mod 'editor'"));
+            Assert.Equal(OverrideStatus.Unavailable, made.Set("stack", 22).Status);
+            Assert.False(made.Exists);
+        });
+        _game.Register(2, Made, MadeItem());                                  // made again: the edit that was applied holds
+        IsEdited(20, _game.Handle(Made));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnceTheGameHasTheResourceAnEditIsAnOverrideOfTheGames(bool indexer)
+    {
+        var mod = NewMod("maker");
+        _game.Resources[(Made, FakeGame.ItemHash, 0)] = MadeItem(1, "The game's");
+        _game.Register(1, Made, MadeItem());                                  // skipped: the game has it
+        As(mod, () => Edit(indexer, "stack", 20));
+        Assert.Equal(MadeItem(20, "The game's"), _game.Served(Made));
+        Assert.Equal(0, _game.Handle(Made));                                  // the game's own handle
+        mod.Retire();
+        Assert.Equal(MadeItem(1, "The game's"), _game.Served(Made));
+    }
+
+    // Edits of the game's own resources: the calls kiln.assets gets and the answers are those of 33.21.
+    [Fact]
+    public void AGameResourceIsEditedAsBefore()
+    {
+        var mod = NewMod("game-editor");
+        var before = _game.Served(Sword)!;
+        As(mod, () =>
+        {
+            Assert.True(Res(Sword).Set("stack", 5).Ok);
+            Res(Sword)["weight"] = 6;
+            Assert.Equal((2, 0), (_game.Puts, _game.Removes));
+            Events.Post(new ModReloadedEvent("someone", "1.0.0", true, []));   // a reload changes nothing of them
+            Assert.Equal((2, 0), (_game.Puts, _game.Removes));
+            Assert.True(Res(Sword).Restore("weight"));
+            Assert.Equal((3, 0), (_game.Puts, _game.Removes));
+            Assert.True(Res(Sword).Restore("stack"));
+            Assert.Equal((3, 1), (_game.Puts, _game.Removes));
+            Assert.Equal(before, _game.Served(Sword));
+            _game.IgnorePuts = true;                                          // not served: the indexer throws, as it did
+            Assert.Throws<InvalidOperationException>(() => Res(Sword)["stack"] = 5);
+        });
     }
 
     [Fact]
@@ -661,10 +852,12 @@ public partial class ReflectedResourceTests : KilnTest
         private readonly Dictionary<string, nint> _byName = new();
 
         public readonly Dictionary<(Guid, uint, uint), byte[]> Resources = new();
-        // What mods have put and the game takes, the way kiln.assets' store binds it (native/services/assets/tests/test_store.cpp
-        // own_puts runs the same cases on the store itself): a put that does not fit is skipped and never read.
-        public readonly List<(ulong Owner, (Guid, uint, uint) Key, byte[] Bytes, bool New)> Overrides = [];
+        // What mods have put, the way kiln.assets' store binds it (native/services/assets/tests/test_store.cpp own_puts and
+        // replaced_resources run the same cases on the store itself). Handle: the one the game has for what a mod made. 0: an
+        // override, of the game's resource or of what another mod made, under that one's handle and only while it is there.
+        public readonly List<(ulong Owner, (Guid, uint, uint) Key, byte[] Bytes, int Handle)> Overrides = [];
         private readonly HashSet<(Guid, uint, uint)> _everNew = [];
+        private int _handles;
         public bool IgnorePuts;
         public int Puts, Removes;
         public ulong Owner => 777;
@@ -806,7 +999,7 @@ public partial class ReflectedResourceTests : KilnTest
         private int Read(nint key, nint buffer, nuint capacity, nint outLength)
         {
             var k = KeyAt(key);
-            var bytes = Overrides.LastOrDefault(o => o.Key == k).Bytes ?? Resources.GetValueOrDefault(k);
+            var bytes = ServedAt(k).Bytes;
             if (bytes == null) return 2;
             Marshal.WriteIntPtr(outLength, bytes.Length);
             if (capacity < (nuint)bytes.Length) return 5;
@@ -816,7 +1009,7 @@ public partial class ReflectedResourceTests : KilnTest
 
         private int List(uint type, nint keys, nuint capacity, nint outCount)
         {
-            var list = Resources.Keys.Concat(Overrides.Where(o => o.New).Select(o => o.Key)).Where(k => k.Item2 == type).ToList();
+            var list = Resources.Keys.Concat(Overrides.Where(o => o.Handle != 0).Select(o => o.Key).Distinct()).Where(k => k.Item2 == type).ToList();
             Marshal.WriteIntPtr(outCount, list.Count);
             if (capacity < (nuint)list.Count) return 5;
             for (var i = 0; i < list.Count; i++)
@@ -842,16 +1035,30 @@ public partial class ReflectedResourceTests : KilnTest
         private void Place(ulong owner, (Guid, uint, uint) k, byte[] bytes, uint flags)
         {
             var at = Overrides.FindIndex(o => o.Owner == owner && o.Key == k);              // an owner's put replaces its earlier one
+            var mine = at >= 0 ? Overrides[at].Handle : 0;
             var game = Resources.ContainsKey(k);
-            var fits = game ? (flags & 1) == 0 || (at >= 0 && !Overrides[at].New) : (flags & 2) == 0 || (at >= 0 && Overrides[at].New);
-            if (!fits)
+            if (game ? (flags & 1) != 0 && (at < 0 || mine != 0) : (flags & 2) == 0)
             {
-                if (at >= 0) Overrides.RemoveAt(at);
-                return;
+                if (game)                                                                   // a new resource whose key the game has: skipped
+                {
+                    if (at >= 0) Overrides.RemoveAt(at);
+                    return;
+                }
+                mine = ++_handles;
+                _everNew.Add(k);
             }
-            if (!game) _everNew.Add(k);
-            if (at >= 0) Overrides[at] = (owner, k, bytes, !game);
-            else Overrides.Add((owner, k, bytes, !game));
+            if (game) mine = 0;
+            if (at >= 0) Overrides[at] = (owner, k, bytes, mine);
+            else Overrides.Add((owner, k, bytes, mine));
+        }
+
+        /// <summary>What the game gets for the key: an override above what it replaces, the last one put first; the handle of what a mod made.</summary>
+        public (byte[]? Bytes, int Handle) ServedAt((Guid, uint, uint) k)
+        {
+            var made = Overrides.LastOrDefault(o => o.Key == k && o.Handle != 0);
+            if (made.Bytes == null && !Resources.ContainsKey(k)) return (null, 0);
+            var over = Overrides.LastOrDefault(o => o.Key == k && o.Handle == 0);
+            return (over.Bytes ?? made.Bytes ?? Resources[k], made.Handle);
         }
 
         private int Remove(ulong owner, nint key)
@@ -870,8 +1077,8 @@ public partial class ReflectedResourceTests : KilnTest
         /// <summary>The core revokes the owner: everything it put goes.</summary>
         public void Revoke(ulong owner) => Overrides.RemoveAll(o => o.Owner == owner);
 
-        public byte[]? Served(Guid guid) =>
-            Overrides.LastOrDefault(o => o.Key == (guid, ItemHash, 0u)).Bytes ?? Resources.GetValueOrDefault((guid, ItemHash, 0u));
+        public byte[]? Served(Guid guid) => ServedAt((guid, ItemHash, 0)).Bytes;
+        public int Handle(Guid guid) => ServedAt((guid, ItemHash, 0)).Handle;
 
         public void Dispose()
         {

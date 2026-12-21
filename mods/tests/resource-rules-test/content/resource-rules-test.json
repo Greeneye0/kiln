@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "comment": "resource-rules-test: data rules that the mod's code edits of the same resources compose with (kiln.internal.resource_rules). Lab 2 rewrites the Vukah rule's x2 to x3 during play and puts the file back.",
+  "templates": {
+    "add": [
+      {
+        "guid": "4d2b7e10-93c5-4f1a-b6e8-2a7c5d9e1f03",
+        "name": "Kiln_RR_Clone_B",
+        "base": "Enemy_Vukah_Melee",
+        "fields": {
+          "Enemy01BehaviorState.aggroSetup.viewRange": 7,
+          "ScaleComponent.uniformScale": 1.4
+        }
+      }
+    ],
+    "Enemy_Vukah_Melee": {
+      "Enemy01BehaviorState.aggroSetup.viewRange": { "mul": 2 }
+    },
+    "Kiln_RR_Clone_B": {
+      "Enemy01BehaviorState.aggroSetup.viewRange": {"mul": 2}
+    },
+    "Explosion_Player_Spell_Fireball_1": {
+      "ImpactConfiguration.configValues.PushBackStrength": "Big"
+    }
+  },
+  "rrtest": {
+    "note": "a section of the mod's own (Content.RegisterSection): labs 9 and 12 do their work in it during a pack reload"
+  }
+}

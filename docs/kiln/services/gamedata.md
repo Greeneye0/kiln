@@ -188,6 +188,44 @@ copy). An entity with a private copy keeps reading its copy; kiln.creatures re-c
 `ContentReadyEvent` (and keeps its overrides on top), so global edits reach it after the next application. A variant
 that needs its own permanent numbers and its own name is a **clone**.
 
+### Field edits and data rules on one resource
+A mod can change a field of a resource in code (`ReflectedResource.Set`, `resource["field"] = value`, `Overrides`) while data
+rules change the same resource. The rules (a pack's change, a clone's own fields, a list a rule made longer) are written where
+the game was served the resource when the world's registries were listed. A field edit is served as a copy. Since 1.0,
+kiln.content keeps one record per edited resource (`kiln.internal.resource_rules`, [README](README.md#kiln-internal-tables))
+and composes, in this order:
+
+1. the resource's bytes without rules;
+2. the edits made before the world started;
+3. the rules' current values, a list a rule made longer included;
+4. the edits made while the world runs.
+
+A field you set before the world starts is the value that data rules work on; a field you set while the world runs replaces their
+result until that world ends.
+
+- A rule that is added, changed or removed while the world runs reaches the edited copy after the store's next batch. The copy
+  changes in place when its size and lists stay the same, else it is served anew (kiln.assets keeps the old bytes, so a reader
+  that holds them reads them whole; the game takes the new ones at its next lookup). A resource with no field edit costs nothing.
+- At the world's end the copy goes back to the bytes without rules with every edit in, and each edit counts as made before the
+  next world, so the next world applies each rule once (a second hosted world, a reload, no restart in between).
+- When the last edit is given back while the world runs and the rules lie on kiln.content's copy, the resource keeps the rules
+  until the world ends; then the override goes.
+- An edit of an element of a list that a rule replaced is refused, and the message names the list: the game reads the rule's list,
+  so the edit would change nothing. A rule that replaces the list after an edit made while the world runs was taken logs a
+  warning, once. An edit made before the world lies under the rule, which made its list over it: nothing is logged.
+- `Original(path)` and the "(was X)" of `Set`'s message are as before: what the resource served when the first edit was made,
+  the rules' values of that moment included (before the world starts, the value without them).
+- The Gate's asset `override` that names another asset copies what that asset serves at the write, as before: its data rules'
+  values (a clone's own fields, a pack's change) and its field edits are in the copy. Every list it refers to is brought into the
+  copy, so a list a rule made longer reads right there; one whose list can't be read is refused with the list's name
+  (`gate:refused:`).
+- Since 1.0 a field edit and its give-backs (`ReflectedResource.Set` and the indexer, `ReflectedResource.Restore`,
+  `ReflectedResource.RestoreAll`, and `Overrides.RestoreAll` for fields) take kiln.content's store lock, which a pack section's
+  handlers ([below](#pack-sections-of-other-services)) run under. A section's handler must not wait for a thread that is changing
+  fields (a lock that thread holds while it calls `Set`, say): the two would wait for each other for ever. A field change made
+  inside an `Overrides.Claim`'s apply or restore while a section on another thread waits for `Overrides` is refused instead
+  ([typed-fields](../modding/typed-fields.md)).
+
 ## Clones (`"add"`)
 Since 0.2.0-dev.32 every clone a mod makes (this section's `"add"` lists, `define()`, `Content.<Section>.Define`, Kiln.Blocks'
 statuses, perks, abilities and spells) is also an entry of the registry its base is an entry of (`creatures`, `impacts`, `buffs`,
@@ -546,7 +584,8 @@ Content.RegisterSection("creatures",
   (the content sync's layer on a client).
 - `revert(owner, source)`: a pack file is no longer applied at a re-application; `revert(owner, null)`: the owner went
   away (mod unload, `Content.Revert`); `revert("", null)`: the world resets.
-- Both run on the tick thread, inside kiln.content's application, in pack order. Sections that arrive before their
+- Both run on the tick thread, inside kiln.content's application (under its store lock: see
+  [field edits](#field-edits-and-data-rules-on-one-resource)), in pack order. Sections that arrive before their
   service registers are kept and applied at registration (managed services load after the world's packs); for
   known sections (`creatures` → Kiln.Creatures, `abilities` → Kiln.Abilities, `structures` → Kiln.Build since
   0.2.0-dev.32.16) Kiln.Content starts that service's

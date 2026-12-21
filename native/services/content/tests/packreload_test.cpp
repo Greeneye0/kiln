@@ -377,6 +377,13 @@ KilnResult clones_define(KilnOwner, uint32_t, const std::string&, bool, const st
 QuietPoint::QuietPoint(uintptr_t) : prev_(0) {}
 QuietPoint::~QuietPoint() {}
 }  // namespace gd
+// resource_rules.cpp (field edits composed with the data rules) has its own test, resource_rules_test.sh: here no resource is
+// edited, so content.cpp's world hooks into it do nothing and no table is published.
+namespace rr {
+const KilnResourceRulesApi* table() { return nullptr; }
+void world_begin() {}
+void world_end(bool) {}
+}  // namespace rr
 #endif
 bool nc_is_new(uint32_t, uint32_t) { return false; }
 void nc_drops_table(const Entry&) {}
