@@ -107,7 +107,8 @@ int main(int argc,char** argv) {
  KilnApi api{}; api.size=sizeof api; api.abi_version=KILN_ABI_VERSION; api.service=service; api.register_service=publish; api.feature=feature; api.log=log; api.side=side;
  api.on_world_thread=on_thread; api.subscribe_world=sub_world; api.subscribe_world_tick=sub_tick;
  KilnPluginInfo info{}; CHECK(kiln_plugin_main(&api,service_owner,&info)==KILN_OK); CHECK(pre==nullptr); info.on_ready(nullptr);
- CHECK(camera && camera->header.size==88 && camera->header.version==1);
+ CHECK(camera && camera->header.size==104 && camera->header.version==1);
+ CHECK(camera->lease_info && camera->leases_of);  // the lease read of 1.0, appended (version 1)
  CHECK(rows["camera.resource_profile"].state==KILN_CAP_UNAVAILABLE && rows["camera.resource_profile"].reason==KILN_CAP_REASON_RESERVED);
  uint64_t mask=0; CHECK(camera->capabilities(KILN_CAMERA_SERVER_MODE,0,&mask)==KILN_OK);
  if(!observer || old_world) { CHECK(mask==0); CHECK(submits==0); std::printf("camera service fail-closed: PASS (%d checks)\n",checks); return 0; }
@@ -157,7 +158,16 @@ int main(int argc,char** argv) {
  event(KILN_WORLD_STARTED,1); KilnHandle sub=0; CHECK(camera->subscribe(30,program_off ? changed_last : changed,nullptr,&sub)==KILN_OK);
  KilnCameraRequest q{}; q.size=sizeof q; q.endpoint=KILN_CAMERA_SERVER_MODE; q.player_entity=1; q.parts=KILN_CAMERA_MODE; q.input_policy=KILN_CAMERA_STOCK_MODE; q.duration_ms=120000; q.camera_id=34; q.transition_override=2;
  KilnCameraLease lease=0; CHECK(camera->apply(author,&q,&lease,done,nullptr)==KILN_OK); CHECK(lease && done_count==0);
+ // read back through the table: pending until the server state holds it, then active with the request as asked
+ KilnCameraLeaseInfo li{}; li.size=sizeof li;
+ CHECK(camera->lease_info(lease,&li,nullptr,0)==KILN_OK && li.state==KILN_CAMERA_LEASE_PENDING && li.owner==author && li.revision==0 && li.request.camera_id==34);
  tick(); tick(); CHECK(done_count==1 && changes==1);
+ CHECK(camera->lease_info(lease,&li,nullptr,0)==KILN_OK && li.state==KILN_CAMERA_LEASE_ACTIVE && li.revision==1 && li.endpoint==KILN_CAMERA_SERVER_MODE && li.player_entity==1);
+ CHECK(li.request.parts==KILN_CAMERA_MODE && li.request.duration_ms==120000 && li.request.transition_override==2 && li.request.key_count==0 && !li.request.keys);
+ KilnCameraLease ids[2]{}; uint32_t n=9;
+ CHECK(camera->leases_of(KILN_CAMERA_SERVER_MODE,1,ids,2,&n)==KILN_OK && n==1 && ids[0]==lease);
+ CHECK(camera->leases_of(KILN_CAMERA_SERVER_MODE,0,ids,2,&n)==KILN_ERR_INVALID_ARGUMENT);
+ li.size=sizeof li-1; CHECK(camera->lease_info(lease,&li,nullptr,0)==KILN_ERR_INVALID_ARGUMENT); li.size=sizeof li;
  for(int i=0;i<20;++i) { tick(); CHECK(ncc[0]==1 && ncc[1]==34 && ncc[2]==2); }
  CHECK(done_count==1 && changes==1); CHECK(submits==22);
  if(program_off) {
@@ -181,6 +191,8 @@ int main(int argc,char** argv) {
  server_thread=false; CHECK(camera->end(author,lease,nullptr,nullptr)==KILN_ERR_WRONG_THREAD); server_thread=true;
  ++incarnation; tick(); CHECK(cancels==1 && jobs.empty() && ncc[0]==0);
  event(KILN_WORLD_STOPPING,1); CHECK(changes==2);
+ CHECK(camera->lease_info(lease,&li,nullptr,0)==KILN_ERR_NOT_FOUND);  // its world stopped
+ CHECK(camera->leases_of(KILN_CAMERA_SERVER_MODE,1,ids,2,&n)==KILN_OK && n==0);
  CHECK(retiring); retiring(author,retiring_user);
  std::printf("camera service: PASS (%d checks, service-owned writes, connected-player incarnation, 20 held steps)\n",checks);
 }

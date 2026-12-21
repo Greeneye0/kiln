@@ -21,6 +21,14 @@ int main(void) {
     lens.lens_source = KILN_CAMERA_LENS_CONSTANT;
     lens.fov_y_degrees = 40;
     if (!done || !changed || lens.keys || lens.key_count || lens.parts != 16) return 1;
-    printf("camera abi: PASS (sizes, offsets, enum values, C callbacks, a lens-only request)\n");
+    /* since 1.0: the lease read appended at 88 and 96 (abi_asserts.h); its info carries the whole request at 56 */
+    {
+        KilnCameraLeaseInfo info = {0};
+        info.size = sizeof info;
+        info.request = lens;
+        if (sizeof info != 184 || offsetof(KilnCameraLeaseInfo, request) != 56 || info.request.fov_y_degrees != 40) return 1;
+        if (offsetof(KilnCameraApi, lease_info) != 88 || offsetof(KilnCameraApi, leases_of) != 96 || sizeof(KilnCameraApi) != 104) return 1;
+    }
+    printf("camera abi: PASS (sizes, offsets, enum values, C callbacks, a lens-only request, the 1.0 lease read)\n");
     return 0;
 }

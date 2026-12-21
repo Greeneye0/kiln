@@ -29,6 +29,7 @@
  * table is ever called from the render thread. Strings in a result or change are borrowed for the callback.
  *
  * No game pointer crosses this table. The table grows only at its end; check header.size before a later slot.
+ * Since 1.0 (no version bump, the table is 104 bytes): lease_info and leases_of read a live lease back.
  */
 #ifndef KILN_CAMERA_H
 #define KILN_CAMERA_H
@@ -198,6 +199,32 @@ typedef struct KilnCameraVisual {
     float fov_y_radians, aspect, near_plane, far_plane;
 } KilnCameraVisual;
 
+/* KilnCameraLeaseInfo.state (lease_info, since 1.0) */
+enum { KILN_CAMERA_LEASE_PENDING = 1, KILN_CAMERA_LEASE_ACTIVE = 2, KILN_CAMERA_LEASE_ENDING = 3 };
+/* KilnCameraLeaseInfo.flags (since 1.0) */
+enum { KILN_CAMERA_LEASE_UPDATE_PENDING = 1 };
+
+/* One live lease read back (lease_info, since 1.0). Values only: read again for a newer state.
+ * state PENDING: accepted, its apply not decided yet (`done` still waits); ACTIVE: applied, in force; ENDING: end() was
+ * called and the camera is being let go (a blend out). */
+typedef struct KilnCameraLeaseInfo {
+    uint32_t size;             /* set to sizeof(KilnCameraLeaseInfo) before the call; left as it is */
+    uint32_t state;            /* KILN_CAMERA_LEASE_* */
+    uint32_t endpoint;         /* KILN_CAMERA_SERVER_MODE, ... */
+    uint32_t player_entity;    /* LOCAL_VISUAL: the local player it was admitted for */
+    uint32_t local_generation; /* the epoch of the lease's world */
+    uint32_t flags;            /* KILN_CAMERA_LEASE_UPDATE_PENDING: an update of it waits; request and revision are the older ones */
+    KilnOwner owner;           /* who holds it (a mod's owner; the bridge's own for a server's visual shown on this client) */
+    KilnCameraLease lease;
+    uint64_t revision;         /* the revision in force; 0 while PENDING */
+    uint32_t elapsed_ms;       /* the lease's clock as this process saw it: from the commit of its first revision, or of its
+                                * last RESTART_TIMELINE update; 0 while PENDING */
+    uint32_t reserved;         /* 0 */
+    KilnCameraRequest request; /* the whole request in force, as the service keeps it (checked, quaternions normalized, what no
+                                * part reads zeroed); PENDING: the one asked. request.key_count is the full count; request.keys
+                                * points to the caller's `keys` when they were copied, else NULL. */
+} KilnCameraLeaseInfo;
+
 typedef void(KILN_CALL* KilnCameraDone)(const KilnCameraResult* result, void* user);
 typedef void(KILN_CALL* KilnCameraChanged)(const KilnCameraChange* change, void* user);
 
@@ -249,6 +276,21 @@ typedef struct KilnCameraApi {
     /* The client ended a remote lease by itself. Checked against the bridge, the lease and its revision. */
     KilnResult(KILN_CALL* transport_ended)(KilnOwner bridge_owner, KilnCameraLease lease, uint64_t revision,
                                            uint32_t end_reason, uint32_t reason_code, KilnStr reason);
+
+    /* ---- since 1.0 (appended; check header.size >= offsetof(KilnCameraApi, leases_of) + sizeof(void*)) ----
+     * The reads of apply, update and end: any owner's lease, any thread. Each takes the lease model's lock only and calls
+     * nothing (no backend, no callback). A lease whose owner is retiring is not live from the moment it retires, also
+     * before its world's next Pre ends it.
+     * lease_info: one live lease. Copies up to key_capacity path keys into `keys`. KILN_ERR_NOT_FOUND: no live lease (never
+     *   made, refused, ended, its world stopped, or its owner retiring). KILN_ERR_BUFFER_TOO_SMALL: the request has more keys
+     *   than key_capacity (out is filled, out->request.keys NULL). KILN_ERR_INVALID_ARGUMENT: out NULL, out->size too small,
+     *   or keys NULL with key_capacity > 0.
+     * leases_of: the live leases of one camera (endpoint and player; LOCAL_VISUAL ignores the player): the one in force
+     *   (ACTIVE or ENDING) first, then the one waiting to replace it (PENDING); at most 2 in this version. *out_count is the
+     *   full count; up to capacity are copied. KILN_ERR_INVALID_ARGUMENT: no such endpoint, player 0 for SERVER_MODE or
+     *   REMOTE_VISUAL, out_count NULL, or out NULL with capacity > 0. */
+    KilnResult(KILN_CALL* lease_info)(KilnCameraLease lease, KilnCameraLeaseInfo* out, KilnCameraKey* keys, uint32_t key_capacity);
+    KilnResult(KILN_CALL* leases_of)(uint32_t endpoint, KilnEntity player, KilnCameraLease* out, uint32_t capacity, uint32_t* out_count);
 } KilnCameraApi;
 
 #ifdef __cplusplus

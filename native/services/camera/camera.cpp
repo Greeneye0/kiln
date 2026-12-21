@@ -265,6 +265,13 @@ KilnResult KILN_CALL t_unbind_transport(KilnOwner owner) {
 KilnResult KILN_CALL t_transport_ended(KilnOwner owner, KilnCameraLease lease, uint64_t revision, uint32_t end_reason, uint32_t reason_code, KilnStr reason) {
     return g_remote.transport_ended(owner, lease, revision, end_reason, reason_code, reason);
 }
+// The reads of apply, update and end (since 1.0): the lease model's own state under its lock; nothing recorded with the Gate
+KilnResult KILN_CALL t_lease_info(KilnCameraLease lease, KilnCameraLeaseInfo* out, KilnCameraKey* keys, uint32_t key_capacity) {
+    return g_core.lease_info(lease, out, keys, key_capacity);
+}
+KilnResult KILN_CALL t_leases_of(uint32_t endpoint, KilnEntity player, KilnCameraLease* out, uint32_t capacity, uint32_t* out_count) {
+    return g_core.leases_of(endpoint, player, out, capacity, out_count);
+}
 
 const KilnCameraApi kTable = {{sizeof(KilnCameraApi), KILN_CAMERA_VERSION},
                               &t_capabilities,
@@ -276,7 +283,9 @@ const KilnCameraApi kTable = {{sizeof(KilnCameraApi), KILN_CAMERA_VERSION},
                               &t_get_visual,
                               &t_bind_transport,
                               &t_unbind_transport,
-                              &t_transport_ended};
+                              &t_transport_ended,
+                              &t_lease_info,
+                              &t_leases_of};
 
 // ---- what drives the model ---------------------------------------------------------------------------------------------
 

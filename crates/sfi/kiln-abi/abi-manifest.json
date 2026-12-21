@@ -1626,13 +1626,15 @@
             "end": 32,
             "get_visual": 56,
             "header": 0,
+            "lease_info": 88,
+            "leases_of": 96,
             "subscribe": 40,
             "transport_ended": 80,
             "unbind_transport": 72,
             "unsubscribe": 48,
             "update": 24
           },
-          "size": 88
+          "size": 104
         },
         "KilnCameraChange": {
           "align": 8,
@@ -1662,6 +1664,24 @@
             "reserved2": 52
           },
           "size": 56
+        },
+        "KilnCameraLeaseInfo": {
+          "align": 8,
+          "fields": {
+            "elapsed_ms": 48,
+            "endpoint": 8,
+            "flags": 20,
+            "lease": 32,
+            "local_generation": 16,
+            "owner": 24,
+            "player_entity": 12,
+            "request": 56,
+            "reserved": 52,
+            "revision": 40,
+            "size": 0,
+            "state": 4
+          },
+          "size": 184
         },
         "KilnCameraPose": {
           "align": 8,
@@ -1766,7 +1786,7 @@
           "size": 96
         }
       },
-      "sha256": "8ec5471f26d6702288f78d8b9543528df7e03e2653e874b42a2354e6d8a5cdb1"
+      "sha256": "580ee6dbd469eb23efa12027d138d84ea49ede34dbbc6040cb0bf1681f867470"
     },
     "native/core/abi/services/kiln_capacity.h": {
       "function_macros": [],
@@ -16799,7 +16819,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "954d7a09f379ee2b4b4fb5f33254378b1aa80bbd42ba22945cd851380b4b66cf",
+    "src/layout.rs": "3c83abebf57f9716c9caee4247414658d2f887ffebce15386583565d2e637ea6",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -16812,7 +16832,7 @@
     "src/services/kiln_body_physics.rs": "0db3c4b230d1cd75026036dd2a51c9c3d0d20ca135ac85344a28b455783863a9",
     "src/services/kiln_boot.rs": "0b39658851db27fcdc6b7b5345ebd269fedaed2e7f837df0dd00be2e17ef501d",
     "src/services/kiln_build.rs": "f1dd43d0d4f943d3dcf77a4338dde88a39facc06f8f992487cefa3d03f4ecc83",
-    "src/services/kiln_camera.rs": "3be3dd141c0dd694381522af4fa29b8b7c92b12782f200132f139afe646fe834",
+    "src/services/kiln_camera.rs": "aae9dafea1160de2f64548e45d7ed6247a6b653d2e62bc329d50a2c2bb5366d6",
     "src/services/kiln_capacity.rs": "1fce521cbd490bd4f58c65e527a9c668067d9f909420b7f3d8713b3216af92f5",
     "src/services/kiln_caps.rs": "287e690bf7fd1429189b2243533fed1a9db02a0be69c85da483d6ee6e4eed1df",
     "src/services/kiln_character_editor.rs": "ffb9eaa7888393d1b7c673a3fd6672be24f461efc9abda483a835df16af117cf",

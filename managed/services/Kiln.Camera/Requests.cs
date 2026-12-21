@@ -126,6 +126,48 @@ internal static class CameraRequests
         return new CameraBuilt(r, keys);
     }
 
+    /// <summary>The inverse of <see cref="Build"/>: a request as kiln.camera keeps it (lease_info, since 1.0) as the public
+    /// record. Whole milliseconds; a zero blend is null; a keyed lens stays on the keys (no <see cref="CameraOverride.Lens"/>);
+    /// an identity profile rotation is null (the record's own default). <paramref name="keys"/> are the path's keys.</summary>
+    public static CameraOverride ToOverride(in CameraNative.Request r, ReadOnlySpan<CameraNative.Key> keys)
+    {
+        var duration = TimeSpan.FromMilliseconds(r.DurationMs);
+        var policy = (CameraInputPolicy)r.InputPolicy;
+        if ((r.Parts & CameraNative.PartMode) != 0)
+            return new CameraOverride(Mode: new CameraModeRequest((CameraMode)r.CameraId, (CameraTransitionOverride)r.Transition), Duration: duration,
+                Priority: r.Priority, InputPolicy: policy);
+
+        var lens = (r.Parts & CameraNative.PartLens) != 0;
+        var keyedLens = lens && r.LensSource == CameraNative.LensKeys;
+        CameraPath? path = null;
+        if ((r.Parts & CameraNative.PartPath) != 0)
+        {
+            var list = new CameraKey[keys.Length];
+            for (var i = 0; i < keys.Length; i++)
+            {
+                var k = keys[i];
+                list[i] = new CameraKey(TimeSpan.FromMilliseconds(k.AtMs),
+                    new CameraPose(new WorldPosition(k.Pose.X, k.Pose.Y, k.Pose.Z), new Quaternion(k.Pose.Qx, k.Pose.Qy, k.Pose.Qz, k.Pose.Qw)),
+                    keyedLens ? k.FovDegrees : null);
+            }
+            path = new CameraPath(list);
+        }
+        CameraProfile? profile = null;
+        if ((r.Parts & CameraNative.PartProfile) != 0)
+        {
+            var p = r.Profile;
+            var q = new Quaternion(p.Qx, p.Qy, p.Qz, p.Qw);
+            profile = new CameraProfile(new EntityId(p.Follow), p.Distance, new Vector3(p.OffsetX, p.OffsetY, p.OffsetZ), p.OffsetWorldY,
+                (CameraRotationMode)p.RotationMode, q == Quaternion.Identity ? null : q, (CameraCollisionPolicy)p.Collision);
+        }
+        var shake = (r.Parts & CameraNative.PartShake) != 0
+            ? new CameraShake(r.Shake.Amplitude, r.Shake.Frequency, TimeSpan.FromMilliseconds(r.Shake.FalloffMs), r.Shake.Seed)
+            : null;
+        var blend = r.BlendInMs == 0 && r.BlendOutMs == 0 ? null : new CameraBlend(TimeSpan.FromMilliseconds(r.BlendInMs), TimeSpan.FromMilliseconds(r.BlendOutMs));
+        return new CameraOverride(Profile: profile, Path: path, Lens: lens && !keyedLens ? new CameraLens(r.FovDegrees) : null, Shake: shake,
+            Duration: duration, Priority: r.Priority, Blend: blend, InputPolicy: policy);
+    }
+
     // A time in whole milliseconds, 0 to uint.MaxValue.
     private static uint Millis(TimeSpan t, string what, string api)
     {

@@ -47,6 +47,11 @@ namespace Kiln.CameraTransport
         /// player; a lab test mod names one. Null: lab peers carry no player.</summary>
         internal static Func<NetPeer, uint>? LabPlayerOf { get; set; }
 
+        /// <summary>The native owners the bridge made on this side for remote (server) authors: a lease one of them holds
+        /// reads <see cref="Kiln.CameraLeaseInfo.FromServer"/>. Any thread. Owners are never reused, so it is never
+        /// cleared (not even by <see cref="Reset"/>); it holds at most a few owners per session.</summary>
+        internal static readonly System.Collections.Concurrent.ConcurrentDictionary<ulong, byte> RemoteOwners = new();
+
         /// <summary>Starts the bridge once (CameraStartup; tests pass fakes). Never throws. Whatever mod's code runs, the
         /// channel and the bridge are Kiln's.</summary>
         internal static void Start(ICameraNet? net = null, ICameraLocalNative? local = null, Func<ulong, int>? bind = null)

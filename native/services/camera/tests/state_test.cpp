@@ -63,6 +63,8 @@ void KILN_CALL on_changed(const KilnCameraChange* c, void* user) {
 
 struct TestEnv : Env {
     std::vector<std::string> lines;
+    uint64_t clock = 0;  // the lease clock of lease_info: the test moves it
+    uint64_t now_ns() override { return clock; }
     bool call_done(KilnCameraDone fn, const KilnCameraResult& r, void* user) override {
         if (g_fault_next) return g_fault_next = false, false;
         fn(&r, user);
@@ -1220,6 +1222,208 @@ void test_world_stop_is_terminal_and_epochs_are_separate() {
 
 }  // namespace
 
+// ---- the read (since 1.0): lease_info and leases_of ---------------------------------------------------------------------
+
+KilnCameraLeaseInfo read_back(Rig& rig, KilnCameraLease lease, KilnResult want = KILN_OK, KilnCameraKey* keys = nullptr, uint32_t capacity = 0) {
+    KilnCameraLeaseInfo i{};
+    i.size = sizeof i;
+    CHECK(rig.core.lease_info(lease, &i, keys, capacity) == want);
+    return i;
+}
+
+std::vector<KilnCameraLease> camera_leases(Rig& rig, uint32_t endpoint, uint32_t player) {
+    KilnCameraLease ids[4] = {};
+    uint32_t n = 99;
+    CHECK(rig.core.leases_of(endpoint, player, ids, 4, &n) == KILN_OK);
+    return std::vector<KilnCameraLease>(ids, ids + n);
+}
+
+using Ids = std::vector<KilnCameraLease>;
+constexpr uint64_t kMs = 1000000;
+
+void test_read_pending_active_update_end() {
+    Rig rig;
+    // pending: the request as asked, no revision, no clock yet
+    KilnCameraLease lease = 0;
+    CHECK(rig.apply(kOwnerA, mode_request(5, 3, KILN_CAMERA_TRANSITION_BLINK), &lease, kA) == KILN_OK && lease);
+    auto i = read_back(rig, lease);
+    CHECK(i.size == sizeof i && i.state == KILN_CAMERA_LEASE_PENDING && i.revision == 0 && i.elapsed_ms == 0 && i.flags == 0 && i.reserved == 0);
+    CHECK(i.owner == kOwnerA && i.lease == lease && i.endpoint == KILN_CAMERA_SERVER_MODE && i.player_entity == 5 && i.local_generation == 1);
+    CHECK(i.request.size == sizeof(KilnCameraRequest) && i.request.parts == KILN_CAMERA_MODE && i.request.priority == 3 && i.request.camera_id == 34);
+    CHECK(i.request.transition_override == KILN_CAMERA_TRANSITION_BLINK && i.request.duration_ms == 120000 && i.request.key_count == 0 && !i.request.keys);
+    CHECK(camera_leases(rig, KILN_CAMERA_SERVER_MODE, 5) == Ids{lease});
+    // applied: the request stays with the lease (it used to go with the op); the clock runs from the commit
+    rig.env.clock = 1000 * kMs;
+    CHECK(rig.core.committed(lease, 1, 100));
+    rig.env.clock += 2500 * kMs;
+    i = read_back(rig, lease);
+    CHECK(i.state == KILN_CAMERA_LEASE_ACTIVE && i.revision == 1 && i.elapsed_ms == 2500 && i.request.camera_id == 34 && i.request.priority == 3);
+    // an update in flight: UPDATE_PENDING, still the revision in force and its request
+    auto next = mode_request(5, 3, KILN_CAMERA_TRANSITION_NONE);
+    next.camera_id = 12;
+    next.duration_ms = 60000;
+    CHECK(rig.update(kOwnerA, lease, next, kA, KILN_CAMERA_PRESERVE_TIMELINE) == KILN_OK);
+    i = read_back(rig, lease);
+    CHECK(i.flags == KILN_CAMERA_LEASE_UPDATE_PENDING && i.revision == 1 && i.request.camera_id == 34 && i.request.duration_ms == 120000);
+    // committed: the new request whole; PRESERVE keeps the clock
+    rig.env.clock += 500 * kMs;
+    CHECK(rig.core.committed(lease, 2, 101));
+    i = read_back(rig, lease);
+    CHECK(i.flags == 0 && i.revision == 2 && i.request.camera_id == 12 && i.request.duration_ms == 60000 && i.request.transition_override == 0 && i.elapsed_ms == 3000);
+    // RESTART starts the clock again, at its commit (not at the call)
+    CHECK(rig.update(kOwnerA, lease, next, kA, KILN_CAMERA_RESTART_TIMELINE) == KILN_OK);
+    rig.env.clock += 700 * kMs;
+    CHECK(read_back(rig, lease).elapsed_ms == 3700);
+    CHECK(rig.core.committed(lease, 3, 102));
+    rig.env.clock += 40 * kMs;
+    i = read_back(rig, lease);
+    CHECK(i.revision == 3 && i.elapsed_ms == 40);
+    // a refused update leaves the request in force as it was
+    next.camera_id = 20;
+    CHECK(rig.update(kOwnerA, lease, next, kA) == KILN_OK);
+    CHECK(rig.core.rejected(lease, 4, KILN_CAMERA_REASON_BUSY, 0, nullptr));
+    i = read_back(rig, lease);
+    CHECK(i.flags == 0 && i.revision == 3 && i.request.camera_id == 12);
+    // End with a blend out: ENDING until released, then not live
+    rig.mode.release_now = false;
+    CHECK(rig.end(kOwnerA, lease, kA) == KILN_OK);
+    i = read_back(rig, lease);
+    CHECK(i.state == KILN_CAMERA_LEASE_ENDING && i.revision == 3 && i.request.camera_id == 12 && i.elapsed_ms == 40);
+    CHECK(camera_leases(rig, KILN_CAMERA_SERVER_MODE, 5) == Ids{lease});
+    CHECK(rig.core.released(lease, 103));
+    read_back(rig, lease, KILN_ERR_NOT_FOUND);
+    CHECK(camera_leases(rig, KILN_CAMERA_SERVER_MODE, 5).empty());
+    rig.core.pre(kServer);
+    std::printf("  read: pending, active, update in flight and committed (preserve, restart), refused update, ending, gone\n");
+}
+
+void test_read_keys_and_arguments() {
+    Rig rig;
+    KilnCameraKey keys[3] = {key(0, 1), key(500, 2), key(1000, 3)};
+    KilnCameraRequest path{};
+    path.size = sizeof path;
+    path.parts = KILN_CAMERA_PATH;
+    path.endpoint = KILN_CAMERA_LOCAL_VISUAL;
+    path.duration_ms = 2000;
+    path.key_count = 3;
+    path.keys = keys;
+    KilnCameraLease lease = 0;
+    CHECK(rig.apply(kOwnerB, path, &lease, kB) == KILN_OK && lease);
+    keys[1].pose.position[0] = 99;  // the caller's memory changes: the service kept its copy
+    KilnCameraKey out[3] = {};
+    auto i = read_back(rig, lease, KILN_OK, out, 3);
+    CHECK(i.request.key_count == 3 && i.request.keys == out && out[1].pose.position[0] == 2 && out[2].at_ms == 1000 && out[0].pose.rotation[3] == 1.0f);
+    CHECK(i.player_entity == 7 && i.request.player_entity == 7 && i.endpoint == KILN_CAMERA_LOCAL_VISUAL);  // the local player it was admitted for
+    // fewer places than keys: BUFFER_TOO_SMALL with everything else filled, keys NULL; and with no buffer at all
+    KilnCameraKey two[2] = {};
+    i = read_back(rig, lease, KILN_ERR_BUFFER_TOO_SMALL, two, 2);
+    CHECK(i.request.key_count == 3 && !i.request.keys && i.state == KILN_CAMERA_LEASE_PENDING && i.lease == lease && two[0].at_ms == 0 && two[1].at_ms == 0);
+    i = read_back(rig, lease, KILN_ERR_BUFFER_TOO_SMALL);
+    CHECK(i.request.key_count == 3 && i.request.parts == KILN_CAMERA_PATH);
+    // malformed reads
+    KilnCameraLeaseInfo bad{};
+    bad.size = sizeof bad - 1;
+    CHECK(rig.core.lease_info(lease, &bad, nullptr, 0) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(rig.core.lease_info(lease, nullptr, nullptr, 0) == KILN_ERR_INVALID_ARGUMENT);
+    bad.size = sizeof bad;
+    CHECK(rig.core.lease_info(lease, &bad, nullptr, 2) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(rig.core.lease_info(0, &bad, nullptr, 0) == KILN_ERR_NOT_FOUND);
+    CHECK(rig.core.lease_info(999999, &bad, nullptr, 0) == KILN_ERR_NOT_FOUND);
+    bad.size = sizeof bad + 64;  // a later, larger struct: the fields of this one are filled, its size left as the caller set it
+    CHECK(rig.core.lease_info(lease, &bad, out, 3) == KILN_OK && bad.size == sizeof bad + 64 && bad.lease == lease);
+    // leases_of: the local camera ignores the player; the others need one; no such endpoint; a count without a buffer
+    CHECK(camera_leases(rig, KILN_CAMERA_LOCAL_VISUAL, 0) == Ids{lease} && camera_leases(rig, KILN_CAMERA_LOCAL_VISUAL, 1234) == Ids{lease});
+    KilnCameraLease ids[1] = {};
+    uint32_t n = 0;
+    CHECK(rig.core.leases_of(KILN_CAMERA_SERVER_MODE, 0, ids, 1, &n) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(rig.core.leases_of(KILN_CAMERA_REMOTE_VISUAL, 0, ids, 1, &n) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(rig.core.leases_of(0, 1, ids, 1, &n) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(rig.core.leases_of(4, 1, ids, 1, &n) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(rig.core.leases_of(KILN_CAMERA_LOCAL_VISUAL, 0, ids, 1, nullptr) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(rig.core.leases_of(KILN_CAMERA_LOCAL_VISUAL, 0, nullptr, 1, &n) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(rig.core.leases_of(KILN_CAMERA_LOCAL_VISUAL, 0, nullptr, 0, &n) == KILN_OK && n == 1);
+    CHECK(rig.core.leases_of(KILN_CAMERA_SERVER_MODE, 5, ids, 1, &n) == KILN_OK && n == 0);
+    // applied: the copy in force keeps its keys
+    CHECK(rig.core.committed(lease, 1, 10));
+    i = read_back(rig, lease, KILN_OK, out, 3);
+    CHECK(i.state == KILN_CAMERA_LEASE_ACTIVE && i.request.keys == out && out[1].pose.position[0] == 2);
+    rig.core.pre(kClient);
+    std::printf("  read: path keys copied (or BUFFER_TOO_SMALL), sizes and arguments, the local camera ignores the player\n");
+}
+
+void test_read_supersede_and_what_is_never_live() {
+    Rig rig;
+    const KilnCameraLease low = rig.applied(kOwnerA, 5, 1, kA);
+    KilnCameraLease high = 0;
+    CHECK(rig.apply(kOwnerB, mode_request(5, 2), &high, kB) == KILN_OK);
+    // the one in force first, then the one waiting to replace it
+    CHECK(camera_leases(rig, KILN_CAMERA_SERVER_MODE, 5) == (Ids{low, high}));
+    CHECK(read_back(rig, low).state == KILN_CAMERA_LEASE_ACTIVE && read_back(rig, high).state == KILN_CAMERA_LEASE_PENDING);
+    KilnCameraLease one[1] = {};
+    uint32_t n = 0;
+    CHECK(rig.core.leases_of(KILN_CAMERA_SERVER_MODE, 5, one, 1, &n) == KILN_OK && n == 2 && one[0] == low);  // the full count, what fits copied
+    CHECK(rig.core.committed(high, 1, 200));
+    read_back(rig, low, KILN_ERR_NOT_FOUND);
+    CHECK(camera_leases(rig, KILN_CAMERA_SERVER_MODE, 5) == Ids{high} && read_back(rig, high).state == KILN_CAMERA_LEASE_ACTIVE);
+    // a request refused at once (a lower priority) has a lease id that is never live
+    KilnCameraLease refused = 0;
+    CHECK(rig.apply(kOwnerA, mode_request(5, 0), &refused, kA) == KILN_OK && refused);
+    read_back(rig, refused, KILN_ERR_NOT_FOUND);
+    // a staged apply the backend refuses
+    KilnCameraLease other = 0;
+    CHECK(rig.apply(kOwnerA, mode_request(6), &other, kA) == KILN_OK);
+    CHECK(read_back(rig, other).state == KILN_CAMERA_LEASE_PENDING);
+    CHECK(rig.core.rejected(other, 1, KILN_CAMERA_REASON_TARGET_UNAVAILABLE, 0, nullptr));
+    read_back(rig, other, KILN_ERR_NOT_FOUND);
+    // a staged lease its owner ends: gone at once
+    KilnCameraLease staged = 0;
+    CHECK(rig.apply(kOwnerA, mode_request(8), &staged, kA) == KILN_OK);
+    CHECK(rig.end(kOwnerA, staged, kA) == KILN_OK);
+    read_back(rig, staged, KILN_ERR_NOT_FOUND);
+    // a backend's own end
+    CHECK(rig.core.ended(high, 1, KILN_CAMERA_END_EXPIRED, 0, 300, nullptr));
+    read_back(rig, high, KILN_ERR_NOT_FOUND);
+    CHECK(camera_leases(rig, KILN_CAMERA_SERVER_MODE, 5).empty());
+    rig.core.pre(kServer);
+    std::printf("  read: holder then candidate, superseded, refused, rejected, cancelled before apply and expired are not live\n");
+}
+
+void test_read_hides_a_retiring_owner_at_once() {
+    Rig rig;
+    const KilnCameraLease mine = rig.applied(kOwnerA, 5, 0, kA);
+    KilnCameraLease waiting = 0;
+    CHECK(rig.apply(kOwnerA, lens_request(), &waiting, kA) == KILN_OK);
+    const KilnCameraLease theirs = rig.applied(kOwnerB, 6, 0, kB);
+    rig.core.owner_retiring(kOwnerA);
+    // before any Pre: the model still holds the owner's leases, the read does not
+    CHECK(rig.core.live_leases() == 3);
+    read_back(rig, mine, KILN_ERR_NOT_FOUND);
+    read_back(rig, waiting, KILN_ERR_NOT_FOUND);
+    CHECK(camera_leases(rig, KILN_CAMERA_SERVER_MODE, 5).empty() && camera_leases(rig, KILN_CAMERA_LOCAL_VISUAL, 0).empty());
+    CHECK(read_back(rig, theirs).state == KILN_CAMERA_LEASE_ACTIVE);
+    rig.core.pre(kServer);
+    rig.core.pre(kClient);
+    CHECK(rig.core.live_leases() == 1);
+    // a callback fault retires its owner the same way
+    KilnCameraLease next = 0;
+    CHECK(rig.apply(kOwnerB, mode_request(7), &next, kB) == KILN_OK);
+    CHECK(rig.core.committed(next, 1, 5));
+    g_fault_next = true;
+    rig.core.pre(kServer);  // B's done faults
+    read_back(rig, next, KILN_ERR_NOT_FOUND);
+    read_back(rig, theirs, KILN_ERR_NOT_FOUND);
+    // a world that stops: its leases go, the other world's stay
+    const KilnCameraLease mode = rig.applied(kOwnerWatch, 5, 0, kSub);
+    KilnCameraLease local = 0;
+    CHECK(rig.apply(kOwnerWatch, lens_request(), &local, kSub) == KILN_OK);
+    rig.core.world_stopping(kServer, 1);
+    read_back(rig, mode, KILN_ERR_NOT_FOUND);
+    CHECK(read_back(rig, local).state == KILN_CAMERA_LEASE_PENDING);
+    rig.core.world_stopping(kClient, 1);
+    read_back(rig, local, KILN_ERR_NOT_FOUND);
+    std::printf("  read: a retiring owner's leases are not live at once (before its Pre), a faulted one's neither, a stopped world's gone\n");
+}
+
 int main() {
     test_validation();
     test_immediate_returns();
@@ -1239,6 +1443,10 @@ int main() {
     test_callback_fault_retires_the_owner();
     test_unsubscribe();
     test_world_stop_is_terminal_and_epochs_are_separate();
+    test_read_pending_active_update_end();
+    test_read_keys_and_arguments();
+    test_read_supersede_and_what_is_never_live();
+    test_read_hides_a_retiring_owner_at_once();
     std::printf("camera state: PASS (%d checks)\n", g_checks);
     return 0;
 }

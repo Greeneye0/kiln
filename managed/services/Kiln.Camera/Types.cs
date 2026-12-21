@@ -391,3 +391,78 @@ public sealed record CameraPickRay(WorldPosition Origin, WorldPosition Direction
 /// <param name="ReasonCode">Why not, to decide by; <see cref="CameraReason.None"/> when <paramref name="Ok"/>.</param>
 /// <param name="Snapshot">The newest frame's camera; null when not <paramref name="Ok"/>.</param>
 public sealed record CameraVisualResult(bool Ok, string? Reason, CameraReason ReasonCode, CameraVisualSnapshot? Snapshot) : IKilnResult;
+
+/// <summary>Where a live camera lease stands (<see cref="CameraLeaseInfo.State"/>). Since 1.0.</summary>
+public enum CameraLeaseState
+{
+    /// <summary>Accepted and not decided yet: the task of <see cref="Camera.Set"/>, <see cref="Camera.SetMode"/> or
+    /// <see cref="Camera.SetLocal"/> still waits. Not on screen yet; a lease of another mod in force may still hold the
+    /// camera.</summary>
+    Pending = 1,
+    /// <summary>In force: applied and not ended.</summary>
+    Active = 2,
+    /// <summary><see cref="Camera.End"/> was called and the camera is being let go (a blend out). Its
+    /// <see cref="CameraChangeKind.Ended"/> comes when it has been.</summary>
+    Ending = 3,
+}
+
+/// <summary>One live camera lease as kiln.camera holds it now (<see cref="Camera.InfoOf"/>, <see cref="Camera.LeasesOf"/>,
+/// <see cref="Camera.CurrentOf"/>): its state, the request in force and whose it is. A snapshot of values: read again
+/// for a newer one. Any mod's lease reads the same; <see cref="Mine"/> and <see cref="Mod"/> tell them apart. Since 1.0.</summary>
+public sealed record CameraLeaseInfo
+{
+    /// <summary>The lease, as <see cref="CameraResult.Lease"/> gave it. Its <see cref="CameraLease.Endpoint"/> says the
+    /// kind: <see cref="CameraEndpoint.ServerMode"/> (<see cref="Camera.SetMode"/>, or <see cref="Camera.Set"/> with a
+    /// <see cref="CameraOverride.Mode"/>), <see cref="CameraEndpoint.Remote"/> (<see cref="Camera.Set"/> with visual parts),
+    /// <see cref="CameraEndpoint.Local"/> (<see cref="Camera.SetLocal"/>, or a server's visual request shown on this
+    /// client: <see cref="FromServer"/>).</summary>
+    public required CameraLease Lease { get; init; }
+
+    /// <summary>Pending, Active or Ending.</summary>
+    public CameraLeaseState State { get; init; }
+
+    /// <summary>The whole request in force (an <see cref="Camera.Update"/> replaces it whole); while
+    /// <see cref="CameraLeaseState.Pending"/>, the one asked. As kiln.camera keeps it: whole milliseconds, a zero
+    /// <see cref="CameraOverride.Duration"/> as 10 s, a zero blend as null, a path's keyed lens on its keys, rotations
+    /// normalized (an identity profile rotation as null). Compare <see cref="Revision"/>, not this record: a path's keys
+    /// are a new list on each read.</summary>
+    public required CameraOverride Request { get; init; }
+
+    /// <summary>The revision in force: 1 after the first apply, higher after each update (as
+    /// <see cref="CameraResult.Revision"/>); 0 while <see cref="CameraLeaseState.Pending"/>.</summary>
+    public ulong Revision { get; init; }
+
+    /// <summary>An <see cref="Camera.Update"/> of it waits for its answer; <see cref="Request"/> and
+    /// <see cref="Revision"/> are still the ones before it.</summary>
+    public bool UpdatePending { get; init; }
+
+    /// <summary>Time on the lease's clock as this process saw it, in whole milliseconds: from the step its first revision
+    /// took effect, or its last <see cref="CameraUpdateTiming.Restart"/> update; zero while Pending. What is left is about
+    /// <c>Request.Duration - Elapsed</c>. A joined client's own clock of a server's request can differ from the server's
+    /// by the round trip.</summary>
+    public TimeSpan Elapsed { get; init; }
+
+    /// <summary>The id of the loaded mod that holds it; null when none does (Kiln's own, a native plugin, or a server's
+    /// request shown on this client: <see cref="FromServer"/>).</summary>
+    public string? Mod { get; init; }
+
+    /// <summary>The mod whose code reads it holds it (the same native owner: on a hosting client a mod's client and server
+    /// instances are two owners). False outside mod code.</summary>
+    public bool Mine { get; init; }
+
+    /// <summary>A server's <see cref="Camera.Set"/> as this client shows it (a joined client, or a hosting client's own
+    /// player): a <see cref="CameraEndpoint.Local"/> lease. Which server mod sent it is not known here.</summary>
+    public bool FromServer { get; init; }
+
+    private readonly string _displayName = "Kiln";
+
+    /// <summary>Whose lease and what it does, for a player or an admin: "&lt;holder&gt;: &lt;parts&gt;". The holder is the
+    /// mod's name, "Server" when <see cref="FromServer"/>, else "Kiln"; the parts are "stock camera mode", "camera path",
+    /// "follow camera", "lens" and "shake", comma-separated ("Photo Mode: camera path, lens"). Never null or empty: an
+    /// empty value reads "Kiln".</summary>
+    public string DisplayName
+    {
+        get => _displayName;
+        init => _displayName = string.IsNullOrEmpty(value) ? "Kiln" : value;
+    }
+}

@@ -248,6 +248,66 @@ uint64_t Core::active_revision(KilnCameraLease lease) const {
     return it == leases_.end() ? 0 : it->second.revision;
 }
 
+// ---- the reads (since 1.0) ----------------------------------------------------------------------------------------------
+
+KilnResult Core::info_of(const Lease& lease, KilnCameraLeaseInfo* out, KilnCameraKey* keys, uint32_t key_capacity) const {
+    const auto s = slots_.find(slot_key(lease.endpoint, lease.player));
+    const Op* inflight = s != slots_.end() && s->second.inflight && s->second.inflight->lease == lease.id ? s->second.inflight.get() : nullptr;
+    const bool pending = lease.state == Lease::Staged;
+    // a staged lease's request is its Apply that waits; an applied one's is the revision in force
+    const Stored* req = pending ? (inflight && inflight->type == Op::Apply ? inflight->request.get() : nullptr) : lease.active.get();
+    if (!req) return KILN_ERR_NOT_FOUND;  // not reached: every staged lease has its Apply, every applied one its request
+    out->state = pending ? KILN_CAMERA_LEASE_PENDING : lease.state == Lease::Active ? KILN_CAMERA_LEASE_ACTIVE : KILN_CAMERA_LEASE_ENDING;
+    out->endpoint = lease.endpoint;
+    out->player_entity = lease.player;
+    out->local_generation = lease.epoch;
+    out->flags = !pending && inflight && inflight->type == Op::Update ? KILN_CAMERA_LEASE_UPDATE_PENDING : 0;
+    out->owner = lease.owner;
+    out->lease = lease.id;
+    out->revision = pending ? 0 : lease.revision;
+    uint64_t ms = 0;
+    if (!pending) {
+        const uint64_t now = env_->now_ns();
+        ms = now > lease.clock_ns ? (now - lease.clock_ns) / 1000000 : 0;
+    }
+    out->elapsed_ms = ms > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(ms);
+    out->reserved = 0;
+    out->request = req->req;
+    out->request.key_count = static_cast<uint32_t>(req->keys.size());
+    out->request.keys = nullptr;
+    if (req->keys.empty()) return KILN_OK;
+    if (req->keys.size() > key_capacity) return KILN_ERR_BUFFER_TOO_SMALL;
+    std::memcpy(keys, req->keys.data(), req->keys.size() * sizeof(KilnCameraKey));
+    out->request.keys = keys;
+    return KILN_OK;
+}
+
+KilnResult Core::lease_info(KilnCameraLease id, KilnCameraLeaseInfo* out, KilnCameraKey* keys, uint32_t key_capacity) const {
+    if (!out || out->size < sizeof(KilnCameraLeaseInfo) || (!keys && key_capacity)) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard<std::mutex> lock(m_);
+    const auto it = leases_.find(id);
+    // a retiring owner's lease is gone for the read at once, though its world's next Pre ends it
+    if (it == leases_.end() || dead(it->second.owner)) return KILN_ERR_NOT_FOUND;
+    return info_of(it->second, out, keys, key_capacity);
+}
+
+KilnResult Core::leases_of(uint32_t endpoint, KilnEntity player, KilnCameraLease* out, uint32_t capacity, uint32_t* out_count) const {
+    if (!out_count || (!out && capacity) || endpoint < KILN_CAMERA_SERVER_MODE || endpoint > KILN_CAMERA_REMOTE_VISUAL) return KILN_ERR_INVALID_ARGUMENT;
+    if (endpoint != KILN_CAMERA_LOCAL_VISUAL && player == 0) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard<std::mutex> lock(m_);
+    KilnCameraLease found[2] = {0, 0};
+    uint32_t n = 0;
+    const auto s = slots_.find(slot_key(endpoint, player));
+    if (s != slots_.end())
+        for (const KilnCameraLease id : {s->second.holder, s->second.candidate}) {  // the one in force first
+            const auto it = id ? leases_.find(id) : leases_.end();
+            if (it != leases_.end() && !dead(it->second.owner)) found[n++] = id;
+        }
+    *out_count = n;
+    for (uint32_t i = 0; i < n && i < capacity; ++i) out[i] = found[i];
+    return KILN_OK;
+}
+
 uint32_t Core::slots_of(uint32_t endpoint) const {
     uint32_t n = 0;
     for (const auto& [key, slot] : slots_)
@@ -714,6 +774,7 @@ KilnResult Core::update(KilnOwner owner, KilnCameraLease id, uint32_t timing, co
             op->user = user;
             op->lease = id;
             op->revision = revision;
+            op->timing = timing;
             op->request = std::move(stored);
             slot.inflight = std::move(op);
             ++pending_;
@@ -853,6 +914,10 @@ bool Core::committed(KilnCameraLease id, uint64_t revision, uint64_t frame) {
     lease.priority = op->request ? op->request->req.priority : lease.priority;
     queue_done(w, *op, true, KILN_CAMERA_REASON_NONE, 0, scope_of(lease.endpoint), lease.endpoint, lease.player, lease.epoch, revision, frame, nullptr);
     queue_event(lease, op->type == Op::Apply ? KILN_CAMERA_APPLIED : KILN_CAMERA_UPDATED, KILN_CAMERA_END_NONE, KILN_CAMERA_REASON_NONE, frame, nullptr);
+    // the request in force from now on, for lease_info (the Stored stays where it is: its keys pointer stays valid); the
+    // clock starts with the first revision and again with a RESTART update
+    if (op->type == Op::Apply || op->timing == KILN_CAMERA_RESTART_TIMELINE) lease.clock_ns = env_->now_ns();
+    if (op->request) lease.active = std::move(op->request);
     return true;
 }
 
