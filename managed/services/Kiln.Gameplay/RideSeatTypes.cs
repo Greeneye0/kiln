@@ -118,7 +118,8 @@ public enum RideReason
     /// <summary>The captured rider connection ended or changed.</summary>
     Disconnected,
 
-    /// <summary>The mod that owned the seat session unloaded.</summary>
+    /// <summary>The mod that owned the seat session unloaded. Also the refusal of a late call: code of a mod that already
+    /// unloaded (its own thread, a timer or an await) boards, reads and ends nothing.</summary>
     OwnerUnloaded,
 }
 

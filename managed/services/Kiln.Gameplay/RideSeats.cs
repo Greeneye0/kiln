@@ -28,10 +28,12 @@ public static class RideSeats
     internal const string PlayerCarryCapability = "attachments.player";
 
     /// <summary>Reserves the seat and starts boarding. Poll <see cref="Inspect"/> until the result is active or ended.
-    /// Use from an offer's callback with the player it identifies.</summary>
+    /// Use from an offer's callback with the player it identifies. A late call (code of a mod that already unloaded: its own
+    /// thread, a timer or an await that resumed after it) boards nothing and answers Refused with
+    /// <see cref="RideReason.OwnerUnloaded"/>.</summary>
     public static RideSnapshot Board(RideSeat seat, EntityId player)
     {
-        var owner = Caller();
+        if (LiveCaller("RideSeats.Board", out var gone) is not { } owner) return Late(gone, player);
         if (seat.Body.Id.Value is < 1024 or > 0x7fffffff || seat.Body.World == 0 || !player.IsPlayer ||
             !float.IsFinite(seat.BoardingRange) || seat.BoardingRange is <= 0 or > 32 || !ValidateOffset(seat.Offset))
             return new(default, player, owner.Info.Id, RideStatus.Refused, RideReason.InvalidSeat);
@@ -208,13 +210,18 @@ public static class RideSeats
     }
 
     /// <summary>Reads a seat session owned by the calling mod. Usable from the mod's <see cref="Mod.OnUnload"/>, after Kiln
-    /// ended the mod's rides when its unload began.</summary>
-    public static RideSnapshot Inspect(RideSessionId id) => Seats.Inspect(id, Caller(cleanup: true).Owner);
+    /// ended the mod's rides when its unload began. A late call (code of a mod that already unloaded: its own thread, a timer
+    /// or an await that resumed after it) reads nothing and answers Refused with <see cref="RideReason.OwnerUnloaded"/>.</summary>
+    public static RideSnapshot Inspect(RideSessionId id) =>
+        LiveCaller("RideSeats.Inspect", out var gone, cleanup: true) is { } owner ? Seats.Inspect(id, owner.Owner) : Late(gone, default);
 
     /// <summary>Requests a voluntary exit. Ground seats release the rider in place with fall protection for
     /// the drop (up to five seconds). No landing site is required. An attachment watch can veto the request.
-    /// From the mod's <see cref="Mod.OnUnload"/> this reports the forced exit Kiln began when the unload started.</summary>
-    public static RideSnapshot End(RideSessionId id) => Seats.End(id, Caller(cleanup: true).Owner);
+    /// From the mod's <see cref="Mod.OnUnload"/> this reports the forced exit Kiln began when the unload started. A late call
+    /// (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it) ends nothing (Kiln
+    /// ended the mod's rides when its unload began) and answers Refused with <see cref="RideReason.OwnerUnloaded"/>.</summary>
+    public static RideSnapshot End(RideSessionId id) =>
+        LiveCaller("RideSeats.End", out var gone, cleanup: true) is { } owner ? Seats.End(id, owner.Owner) : Late(gone, default);
 
     // The Blocks gait driver can follow the seat's own authority, without granting the lease to mod code.
     internal static (ControlLeaseId Lease, Func<bool> IsActive) GaitSource(RideSessionId id)
@@ -228,12 +235,27 @@ public static class RideSeats
 
     // Boarding needs a mod that is not unloading. Reading or ending a session is cleanup: an unloading mod may still do
     // it, since its unload already closed every ride it owned (EndOwner on UnloadStarting, before OnUnload).
-    private static ModContext Caller(bool cleanup = false)
+    // A late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it) is null,
+    // logged once, before the tick check, with the gone mod when its thread still names it.
+    private static ModContext? LiveCaller(string api, out ModContext? gone, bool cleanup = false)
     {
+        if (!ModContext.TryCaller(api, out var mod))
+        {
+            gone = mod;
+            return null;
+        }
+        gone = null;
         Services.RequireTickThread("RideSeats");
-        return ModContext.CurrentMod is { Alive: true, Owner: not 0 } owner && (cleanup || !owner.Unloading)
+        return mod is { Alive: true, Owner: not 0 } owner && (cleanup || !owner.Unloading)
             ? owner : throw new InvalidOperationException("Seat sessions require a live Kiln mod.");
     }
+
+    private static ModContext Caller(bool cleanup = false) =>
+        LiveCaller("RideSeats.GaitSource", out _, cleanup)
+        ?? throw new InvalidOperationException("Seat sessions require a live Kiln mod: the mod has unloaded (code of the mod that outlived it, a thread, a timer or an await).");
+
+    private static RideSnapshot Late(ModContext? gone, EntityId player) =>
+        new(default, player, gone?.Info.Id ?? "", RideStatus.Refused, RideReason.OwnerUnloaded);
 
     private static void Pump(in TickInfo tick)
     {

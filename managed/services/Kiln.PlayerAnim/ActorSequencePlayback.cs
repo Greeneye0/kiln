@@ -106,13 +106,15 @@ public static unsafe partial class ActorAnimations
 
     /// <summary>Requests this mod's declared animation on the actor. A higher priority interrupts a lower one;
     /// equal priorities keep the earliest live request. Native actions keep precedence.
-    /// <see cref="FindSequence"/> says whether the game serves the sequence before you ask.</summary>
+    /// <see cref="FindSequence"/> says whether the game serves the sequence before you ask. A late call (code of a mod that
+    /// already unloaded: its own thread, a timer or an await that resumed after it) plays nothing and is refused (the mod has
+    /// unloaded).</summary>
     [ServerOnly]
     [TickThreadOnly]
     public static AnimationRequest Play(EntityId actor, string sequence, int priority = 0)
     {
         ArgumentException.ThrowIfNullOrEmpty(sequence);
-        var owner = Caller();
+        if (LiveCaller("ActorAnimations.Play") is not { } owner) return new(null, LateReason);
         return Play(owner, actor, SequenceGuid(owner.Info.Id, sequence), priority, resume: false);
     }
 

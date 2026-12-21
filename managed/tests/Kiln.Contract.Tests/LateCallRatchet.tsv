@@ -166,7 +166,7 @@ Kiln.Gameplay/GrappleTargets.cs	2	4	1
 Kiln.Gameplay/HammerMaterials.cs	2	0	0
 Kiln.Gameplay/Offers.cs	4	0	1
 Kiln.Gameplay/Protection.cs	1	0	1
-Kiln.Gameplay/RideSeats.cs	2	1	0
+Kiln.Gameplay/RideSeats.cs	1	1	0
 Kiln.Hooks/GameFunctions.cs	0	6	1
 Kiln.Hooks/Hooks.cs	2	6	0
 Kiln.Hooks/LibraryGameAdapter.cs	4	4	2
@@ -226,7 +226,6 @@ Kiln.Network/SteamMessages.cs	1	0	1
 Kiln.Network/VoxelStoreGate.cs	1	0	0
 Kiln.Pets/Pets.cs	1	1	0
 Kiln.Pets/PetsRuntime.cs	2	1	1
-Kiln.PlayerAnim/ActorAnimations.cs	2	0	0
 Kiln.PlayerAnim/PlayerAnimStates.cs	1	2	0
 Kiln.Players/JumpSelection.cs	1	2	1
 Kiln.Players/PlayerActionHolds.cs	1	0	0
@@ -338,7 +337,6 @@ Kiln.Visuals/Looks/AppearanceRuntime.cs	1	1	0
 Kiln.Visuals/VisualsGlowRuntime.cs	1	3	0
 Kiln.Visuals/VisualsItemColors.cs	0	1	0
 Kiln.Visuals/VisualsRuntime.cs	4	4	1
-Kiln.World/Attachments.cs	1	0	1
 Kiln.World/ComponentChanges.cs	1	0	1
 Kiln.World/Teleport.cs	1	0	1
 Kiln.World/TransformScale.cs	2	0	0

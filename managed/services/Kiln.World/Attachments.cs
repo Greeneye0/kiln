@@ -97,7 +97,8 @@ public enum AttachmentReason
     /// <summary>A player endpoint's captured connection ended or changed.</summary>
     Disconnected = 7,
 
-    /// <summary>The relation's owning mod unloaded.</summary>
+    /// <summary>The relation's owning mod unloaded. Also the refusal of a late call: code of a mod that already unloaded (its
+    /// own thread, a timer or an await) attaches, updates and ends nothing.</summary>
     OwnerUnloaded = 8,
 
     /// <summary>The server world that owned the relation ended.</summary>
@@ -193,15 +194,20 @@ public sealed class AttachmentHandle
     /// <summary>The unique, process-local ID of this relation.</summary>
     public ulong Id { get; }
 
-    /// <summary>The latest verified state of this relation.</summary>
+    /// <summary>The latest verified state of this relation. Refused with <see cref="AttachmentReason.OwnerUnloaded"/> for a late
+    /// call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it).</summary>
     [TickThreadOnly]
     public AttachmentSnapshot Current => Attachments.HandleOperation(this, null, end: false);
 
-    /// <summary>Proposes a change to the local offset. Check Current or watch for confirmation.</summary>
+    /// <summary>Proposes a change to the local offset. Check Current or watch for confirmation. A late call (code of a mod that
+    /// already unloaded: its own thread, a timer or an await that resumed after it) changes nothing and is refused with
+    /// <see cref="AttachmentReason.OwnerUnloaded"/>.</summary>
     [TickThreadOnly]
     public AttachmentSnapshot Update(AttachmentOffset offset) => Attachments.HandleOperation(this, offset, end: false);
 
-    /// <summary>Requests a voluntary end. A watch can veto it. A player leaves in place without a ground check.</summary>
+    /// <summary>Requests a voluntary end. A watch can veto it. A player leaves in place without a ground check. A late call
+    /// (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it) ends nothing (Kiln
+    /// ended the mod's relations when it unloaded) and is refused with <see cref="AttachmentReason.OwnerUnloaded"/>.</summary>
     [TickThreadOnly]
     public AttachmentSnapshot End() => Attachments.HandleOperation(this, null, end: true);
 
@@ -216,12 +222,13 @@ public static unsafe class Attachments
     [AnyThread]
     public static bool RootAvailable => Capabilities.Is("attachments.root");
 
-    /// <summary>Captures this entity's world and generation. Returns null when the entity cannot be captured.</summary>
+    /// <summary>Captures this entity's world and generation. Returns null when the entity cannot be captured. A late call (code of a mod that already unloaded: its own thread, a timer or an await that
+    /// resumed after it) captures nothing and returns null.</summary>
     [ServerOnly]
     [TickThreadOnly]
     public static AttachmentEntity? Capture(EntityRef entity)
     {
-        var owner = Caller(nameof(Capture));
+        if (LiveCaller("Attachments.Capture", nameof(Capture)) is not { } owner) return null;
         var table = AttachmentNative.T;
         if (table == null || entity.IsNone || (entity.HasSerial && !entity.IsAlive)) return null;
         AttachmentNative.Key key = default;
@@ -229,12 +236,13 @@ public static unsafe class Attachments
     }
 
     /// <summary>Proposes a relation or replaces this mod's current relation for the child. Root requires explicit
-    /// acceptance of scale inheritance. A player child also requires Kiln's rider safety and recovery.</summary>
+    /// acceptance of scale inheritance. A player child also requires Kiln's rider safety and recovery. A late call (code of a mod that already unloaded: its own thread, a timer or an await that
+    /// resumed after it) attaches nothing and is refused with <see cref="AttachmentReason.OwnerUnloaded"/>.</summary>
     [ServerOnly]
     [TickThreadOnly]
     public static AttachmentStart Attach(AttachmentRelation relation)
     {
-        var owner = Caller(nameof(Attach));
+        if (LiveCaller("Attachments.Attach", nameof(Attach)) is not { } owner) return new(null, Refused(AttachmentReason.OwnerUnloaded));
         var table = AttachmentNative.T;
         if (table == null) return new(null, Refused(AttachmentReason.CapabilityLost));
 
@@ -246,13 +254,14 @@ public static unsafe class Attachments
     }
 
     /// <summary>Watches attachment changes until disposed or this mod unloads. Return false to veto BeforeEnd or
-    /// BeforeAttach. Later notices report completed changes and ignore the callback's return value.</summary>
+    /// BeforeAttach. Later notices report completed changes and ignore the callback's return value. A late call (code of a mod that already unloaded: its own thread, a timer or an await that
+    /// resumed after it) watches nothing and throws <see cref="InvalidOperationException"/> (the mod has unloaded).</summary>
     [ServerOnly]
     [TickThreadOnly]
     public static IDisposable Watch(Func<AttachmentNotice, bool> callback)
     {
         ArgumentNullException.ThrowIfNull(callback);
-        var owner = Caller(nameof(Watch));
+        var owner = LiveCaller("Attachments.Watch", nameof(Watch)) ?? throw Unloaded("Attachments.Watch");
         var table = AttachmentNative.T;
         if (table == null) throw new KilnUnavailableException(AttachmentNative.Service, "the native attachment service is absent");
         var token = Interlocked.Increment(ref _nextWatch);
@@ -261,12 +270,14 @@ public static unsafe class Attachments
             throw new KilnUnavailableException(AttachmentNative.Service, "the native attachment service refused the watch");
         var watch = new WatchBinding(owner, callback, token, handle);
         Watches[token] = watch;
+        if (!watch.Track()) throw Unloaded("Attachments.Watch");  // went gone after the late check: taken back at once
         return watch;
     }
 
     internal static AttachmentSnapshot HandleOperation(AttachmentHandle handle, AttachmentOffset? offset, bool end)
     {
-        var owner = Caller(nameof(AttachmentHandle));
+        var api = end ? "AttachmentHandle.End" : offset is null ? "AttachmentHandle.Current" : "AttachmentHandle.Update";
+        if (LiveCaller(api, nameof(AttachmentHandle)) is not { } owner) return Refused(AttachmentReason.OwnerUnloaded);
         if (owner.Owner != handle.Owner) return Refused(AttachmentReason.NotOwner);
         if (offset == null && !end) return ExactReceipt(handle);
         var table = AttachmentNative.T;
@@ -293,7 +304,7 @@ public static unsafe class Attachments
 
     internal static AttachmentSnapshot ForceEnd(AttachmentHandle handle)
     {
-        var owner = Caller(nameof(AttachmentHandle));
+        if (LiveCaller("AttachmentHandle.ForceEnd", nameof(AttachmentHandle)) is not { } owner) return Refused(AttachmentReason.OwnerUnloaded);
         if (owner.Owner != handle.Owner) return Refused(AttachmentReason.NotOwner);
         var table = Services.Get<AttachmentNative.ForceTable>(AttachmentNative.Service, 1);
         if (table == null || table->ForceEnd == null) return Refused(AttachmentReason.CapabilityLost);
@@ -312,12 +323,18 @@ public static unsafe class Attachments
 
     private static AttachmentSnapshot Refused(AttachmentReason reason) => new(0, AttachmentStatus.Refused, reason, default);
 
-    private static ModContext Caller(string operation)
+    // null: a late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it),
+    // logged once, before the tick check
+    private static ModContext? LiveCaller(string api, string operation)
     {
+        if (!ModContext.TryCaller(api, out var mod)) return null;
         Services.RequireTickThread(operation);
-        return ModContext.CurrentMod is { Alive: true, Owner: not 0 } owner ? owner :
+        return mod is { Alive: true, Owner: not 0 } owner ? owner :
             throw new InvalidOperationException($"{operation} requires a live Kiln mod context");
     }
+
+    private static InvalidOperationException Unloaded(string api) =>
+        new($"{api}: the mod has unloaded; it is called by code of the mod that outlived it (a thread, a timer or an await)");
 
     private static readonly ConcurrentDictionary<long, WatchBinding> Watches = new();
     private static long _nextWatch;
@@ -336,7 +353,14 @@ public static unsafe class Attachments
         internal WatchBinding(ModContext owner, Func<AttachmentNotice, bool> callback, long token, ulong handle)
         {
             (Owner, Callback, Token, Handle) = (owner, callback, token, handle);
-            Owner.Retiring += Remove;
+        }
+
+        // Ends with its mod's unload; false (removed at once) when the mod is already gone, whose Retiring never runs.
+        internal bool Track()
+        {
+            if (Owner.TryOnRetiring(Remove)) return true;
+            Remove();
+            return false;
         }
 
         internal ModContext Owner { get; }

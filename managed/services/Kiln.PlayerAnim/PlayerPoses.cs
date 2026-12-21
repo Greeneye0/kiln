@@ -34,7 +34,9 @@ public static unsafe partial class PlayerAnimStates
     }
 
     /// <summary>Requests a pose from this mod's live player graph. Higher priority wins, with the first request winning
-    /// ties. While still requested, the pose can resume when a native action ends. Release the returned lease on exit.</summary>
+    /// ties. While still requested, the pose can resume when a native action ends. Release the returned lease on exit. A late call (code of a mod that
+    /// already unloaded: its own thread, a timer or an await that resumed after it) requests nothing and is refused (the mod
+    /// has unloaded).</summary>
     [ServerOnly]
     [TickThreadOnly]
     public static AnimationRequest RequestPose(EntityId player, string name, int priority = 0) =>
@@ -46,7 +48,7 @@ public static unsafe partial class ActorAnimations
     internal static AnimationRequest RequestPose(EntityId player, string name, int priority)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
-        var owner = Caller();
+        if (LiveCaller("PlayerAnimStates.RequestPose") is not { } owner) return new(null, LateReason);
         if (!player.IsPlayer) return new(null, "a player pose needs a player");
         var state = PlayerAnimStates.Find(owner.Info.Id, name);
         if (state is null) return new(null, "the pose is absent from this boot generation");
