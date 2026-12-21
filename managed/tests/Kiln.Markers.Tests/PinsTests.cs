@@ -204,14 +204,17 @@ public sealed class PinsTests : MarkersFixture
         FakePins.Accept(FakePins.Queue.Single().Ticket, 0);
         Assert.Equal(("old", PinResultStatus.Accepted), ((await removed).Pin!.Name, (await removed).Status));
         Assert.Equal(7, FakePins.Calls.Count(c => c == "remove 77 0x100000001"));
-        // misuse: null arguments, an id of none, outside a mod, after its unload (thrown at the call, before any task)
+        // misuse: null arguments, an id of none, outside a mod (thrown at the call, before any task)
         Assert.Throws<ArgumentNullException>(Call(() => As(mod, () => Markers.Pins.CreateAsync(null!))));
         Assert.Throws<ArgumentNullException>(Call(() => As(mod, () => Markers.Pins.CreateAsync(Spec() with { Name = null! }))));
         Assert.Throws<ArgumentException>(Call(() => As(mod, () => Markers.Pins.RemoveAsync(default))));
         Assert.Throws<InvalidOperationException>(Call(() => As(null, () => Markers.Pins.CreateAsync(Spec()))));
+        // after its unload: a late call (Kiln 1.0; it threw "the mod is unloading" before) queues nothing and is Cancelled at once
         var gone = Mod("gone.mod", 78);
         gone.Retire();
-        Assert.Throws<InvalidOperationException>(Call(() => As(gone, () => Markers.Pins.RemoveAsync(new PinId(1)))));
+        var late = As(gone, () => Markers.Pins.RemoveAsync(new PinId(1)));
+        Assert.True(late.IsCompletedSuccessfully);
+        Assert.Equal(PinResultStatus.Cancelled, late.Result.Status);
         Assert.IsAssignableFrom<IKilnResult>(full);
     }
 
@@ -239,6 +242,27 @@ public sealed class PinsTests : MarkersFixture
         FakePins.Accept(FakePins.Queue.Single(q => q.Owner == 78).Ticket, 0x100000001);
         Assert.True((await theirs).Ok);
         Assert.Equal(0, PinRequests.WaitingCount);
+    }
+
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_queues_no_pin_request_not_even_as_Kiln()
+    {
+        // code of a mod that already unloaded (its thread, a timer, an await): nothing reaches kiln.pins, nothing waits, nothing
+        // is watched, and nothing throws (with the fix off: "the mod is unloading", or "from a mod's code" off a mod's thread)
+        var mod = Mod("late.pins", 77);
+        var answers = new List<PinResult>();
+        Kiln.TestKit.LateCalls.LateCall(mod, () =>
+        {
+            answers.Add(Markers.Pins.CreateAsync(Spec()).Result);
+            answers.Add(Markers.Pins.RemoveAsync(new PinId(0x100000001)).Result);
+        }, () => (PinRequests.WaitingCount, FakePins.Calls.Count(c => c.StartsWith("create ", StringComparison.Ordinal) || c.StartsWith("remove ", StringComparison.Ordinal))),
+            refused: static _ => false);
+        Assert.Equal(3 * 2, answers.Count);
+        Assert.All(answers, a =>
+        {
+            Assert.Equal(PinResultStatus.Cancelled, a.Status);
+            Assert.Contains("a late call", a.Reason);
+        });
     }
 
     [Fact]
