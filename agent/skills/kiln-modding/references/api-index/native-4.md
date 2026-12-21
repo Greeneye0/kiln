@@ -146,6 +146,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui.h `KilnUiApi.draw_scope_end` @1120 `0.2.45`
 - kiln_ui.h `KilnUiApi.is_window_hovered` @1128 `0.2.50` — Additive size-guarded tail (0.2.0-dev.32.28; check header.size >= offsetof(KilnUiApi, is_window_hovered) +...
 - kiln_ui.h `KilnUiApi.mod_keys_blocked` @1136 `0.2.57` — Any thread.
+- kiln_ui.h `KilnUiApi.table_sort_specs` `upcoming` — Additive size-guarded tail (check header.size >= offsetof(KilnUiApi, table_sort_specs) + sizeof(void*) and...
 ### KilnUiTickApi — 32 bytes
 - kiln_ui.h `KilnUiTickApi.subscribe` @8
 - kiln_ui.h `KilnUiTickApi.unsubscribe` @16

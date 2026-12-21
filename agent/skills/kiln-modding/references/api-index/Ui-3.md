@@ -1,8 +1,5 @@
 # Ui (Kiln.Ui): part 3 of 4
 
-## ToolInputEnd `0.2.44` — Why a tool input session ended (`ToolInputSession.Ended`).
-enum: None, Closed, GameMenu, Death, World, Unloaded
-
 ## ToolInputOptions `0.2.44` — What `ToolInput.Begin` holds back from the game and hands to the mod.
 - `Chords { get; init; } -> IReadOnlyCollection<KeyChord>` — Presses taken only with exactly these modifiers (Ctrl+Z, Shift+R); the same key with other modifiers goes on to the...
 - `DisplayName { get; init; } -> string?` — A name for kiln.log and the refusals of other sessions; null or empty: the mod's id.
@@ -455,6 +452,7 @@ enum: Stretch, Fixed
 - `SmallButton(string label) -> bool` — A small button (no frame padding, fits a line of text); true on the frame it is clicked.
 - `Space(float width, float height) -> void` — Empty space.
 - `Spacing() -> void` — A small vertical gap.
+- `TableSort() -> UiTableSort?` `upcoming` — A sortable table's current sort: the sorted column and its direction, and whether it is new this frame...
 - `Text(Color color, string text) -> void` — A line of text in `color`.
 - `Text(string text) -> void` — A line of text.
 - `TextDisabled(string text) -> void` — A line of text in the look's disabled (greyed) colour.
