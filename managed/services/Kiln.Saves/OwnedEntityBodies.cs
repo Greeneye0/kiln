@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
 namespace Kiln;
 
 /// <summary>Declares the world body of an owned definition and the upright bounds it occupies at yaw zero.</summary>
@@ -41,30 +44,51 @@ public static partial class OwnedEntityRecords
 
     /// <summary>The body <see cref="DefineBody"/> registered under <paramref name="id"/> in this mod load, as it was given; null
     /// when the calling mod defined none by that ID. The caller's own, as each mod sees records for its own definitions: another
-    /// mod's body reads null here. Null as well for a late call of a mod that has unloaded (its definitions went with it). Since
-    /// 1.0.</summary>
+    /// mod's body reads null here, and so does code outside a mod. Server tick thread, as DefineBody: elsewhere it throws
+    /// <see cref="InvalidOperationException"/>. A late call of a mod that has unloaded (its definitions went with it) reads null
+    /// on any thread and never throws. Since 1.0.</summary>
+    /// <exception cref="InvalidOperationException">Called off the tick thread (use <c>Scheduler.Post</c>).</exception>
     /// <seealso cref="DefineBody"/>
     [ServerOnly, TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: a late call from the mod's own thread
     public static OwnedEntityBodyDefinition? Body(string id)
     {
         ArgumentNullException.ThrowIfNull(id);
-        if (!ModContext.TryCaller("OwnedEntityRecords.Body", out var mod) || mod is null) return null;
-        Services.RequireTickThread("OwnedEntityRecords.Body");
-        return OwnedEntityRuntime.BodyOf(mod, id);
+        if (!BodyReader("OwnedEntityRecords.Body", Assembly.GetCallingAssembly(), out var mod)) return null;
+        return mod is null ? null : OwnedEntityRuntime.BodyOf(mod, id);
     }
 
     /// <summary>Every body <see cref="DefineBody"/> registered for the calling mod in this mod load, as given, by ID (ordinal).
-    /// The caller's own, as <see cref="Body"/>; empty for a late call of a mod that has unloaded. Since 1.0.</summary>
+    /// The caller's own, as <see cref="Body"/>; empty outside a mod. Server tick thread, as <see cref="Body"/>: elsewhere it
+    /// throws <see cref="InvalidOperationException"/>; a late call of a mod that has unloaded reads empty on any thread and never
+    /// throws. Since 1.0.</summary>
+    /// <exception cref="InvalidOperationException">Read off the tick thread (use <c>Scheduler.Post</c>).</exception>
     /// <seealso cref="DefineBody"/>
     [ServerOnly, TickThreadOnly]
     public static IReadOnlyList<OwnedEntityBodyDefinition> Bodies
     {
+        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: a late call from the mod's own thread
         get
         {
-            if (!ModContext.TryCaller("OwnedEntityRecords.Bodies", out var mod) || mod is null) return [];
-            Services.RequireTickThread("OwnedEntityRecords.Bodies");
-            return OwnedEntityRuntime.BodiesOf(mod);
+            if (!BodyReader("OwnedEntityRecords.Bodies", Assembly.GetCallingAssembly(), out var mod)) return [];
+            return mod is null ? [] : OwnedEntityRuntime.BodiesOf(mod);
         }
+    }
+
+    // The mod whose code reads its bodies. A late call answers false first, on any thread and without the tick check: from its
+    // tick frame or under its flow (TryCaller), or from its own thread with nothing flowed to it (the mod whose load context holds
+    // the calling code, as Markers.Get finds it). Then the tick-thread rule of DefineBody, which throws for a live caller off the
+    // tick. Null with true: no mod's code (Kiln's own), which reads nothing.
+    private static bool BodyReader(string api, Assembly calling, out ModContext? mod)
+    {
+        if (!ModContext.TryCaller(api, out mod)) return false;
+        if (mod is null)
+        {
+            mod = ModContext.OwnerOfAssembly(calling);
+            if (ModContext.LateCall(api, mod)) return false;
+        }
+        Services.RequireTickThread(api);
+        return true;
     }
 
     /// <summary>Restores the current record at the supplied feet position in the overworld, or returns its existing

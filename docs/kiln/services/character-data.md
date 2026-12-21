@@ -147,8 +147,8 @@ Register your mod's definition with `OwnedEntityRecords.DefineBody`. Supply the 
 payload version and the upright bounds it occupies at yaw zero, measured from the spawn position at its feet.
 The bounds must enclose the body. Since 1.0 `OwnedEntityRecords.Body(id)` reads a definition back as it was given, and
 `OwnedEntityRecords.Bodies` lists them by ID: the calling mod's own of this mod load, as each mod sees records for its own
-definitions (another mod's body reads null). Both are server tick reads; a late call of a mod that has unloaded reads null
-or an empty list, as its definitions went with it. Call `OwnedEntityRecords.Restore(record, feet)` from the server tick after the owner
+definitions (another mod's body reads null). Both are server tick reads, as `DefineBody` (elsewhere they throw); a late call of
+a mod that has unloaded reads null or an empty list on any thread without a throw, as its definitions went with it. Call `OwnedEntityRecords.Restore(record, feet)` from the server tick after the owner
 joins and the placement site is loaded. The current record must request presence and match the registered payload version.
 
 Kiln must be able to keep temporary bodies out of the game save. Dedicated server builds 27054986, 27235125 and

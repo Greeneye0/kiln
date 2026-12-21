@@ -432,12 +432,14 @@ public static unsafe class Sound
     /// <see cref="Restore"/> undid it, kiln.assets is off (Replace answered false), or a late call of a mod that has unloaded (its
     /// overrides were reverted with it). The caller's own, as Replace and Restore act on the calling mod's override: another
     /// mod's replacement of the same cue reads in that mod, and one that lies above this mod's is not seen here. A replacement made
-    /// another way (an <c>assets.json</c> override, or <see cref="Assets"/> directly) is not one of Replace's. Any thread.
-    /// Since 1.0.</summary>
+    /// another way (an <c>assets.json</c> override, or <see cref="Assets"/> directly) is not one of Replace's, nor is a removal
+    /// made that way. Any thread: the mod's tick, its own code on a thread of its own, or a task it started. Null outside mod
+    /// code. Since 1.0.</summary>
     /// <seealso cref="Replace"/>
     /// <seealso cref="Restore"/>
     [AnyThread]
-    public static SoundId? ReplacementOf(SoundId cue) => SoundReplacements.Of(cue);
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose code reads
+    public static SoundId? ReplacementOf(SoundId cue) => SoundReplacements.Of(cue, System.Reflection.Assembly.GetCallingAssembly());
 
     /// <summary>The asset registry reference of a <see cref="Replace"/> (kiln_assets.h ref_declare), or "" without a mod.</summary>
     internal static string ReplaceReference(SoundId cue, SoundId replacement, string? mod)

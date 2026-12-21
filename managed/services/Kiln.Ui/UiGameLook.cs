@@ -393,7 +393,9 @@ public sealed unsafe class UiTokenOverride
     // ---- reading this override back (since 1.0): what each Set put in it, not the tokens in effect (UiGameLook.Tokens) ----
 
     /// <summary>The colour <see cref="SetColor"/> gave <paramref name="token"/> in this override, the last one set. False when
-    /// this override sets none for it (the token keeps Kiln's design there), or for a token outside Kiln's list. Since 1.0.</summary>
+    /// this override sets none for it (the token keeps Kiln's design there), or for a token outside Kiln's list. It reads this
+    /// object only, as <see cref="SetColor"/> writes it: any thread, one at a time with the setters; a late call of a mod that has
+    /// unloaded reads it as well (nothing of Kiln's is asked or changed). Since 1.0.</summary>
     /// <seealso cref="SetColor"/>
     public bool TryGetColor(UiToken token, out Color color)
     {
@@ -409,7 +411,7 @@ public sealed unsafe class UiTokenOverride
 
     /// <summary>The type <see cref="SetType"/> gave <paramref name="style"/> in this override, the last one set. False when this
     /// override sets none for it, or for a style that is not one of Kiln's (<c>GameTextStyle.Ui*</c>, which SetType ignores).
-    /// Since 1.0.</summary>
+    /// Any thread, and a late call, as <see cref="TryGetColor"/>. Since 1.0.</summary>
     /// <seealso cref="SetType"/>
     public bool TryGetType(GameTextStyle style, out UiTypeToken type)
     {
@@ -426,7 +428,8 @@ public sealed unsafe class UiTokenOverride
     }
 
     /// <summary>The size <see cref="SetMetric"/> gave <paramref name="metric"/> in this override, in UI units, the last one set.
-    /// False when this override sets none for it, or for a metric outside Kiln's list. Since 1.0.</summary>
+    /// False when this override sets none for it, or for a metric outside Kiln's list. Any thread, and a late call, as
+    /// <see cref="TryGetColor"/>. Since 1.0.</summary>
     /// <seealso cref="SetMetric"/>
     public bool TryGetMetric(UiMetric metric, out float units)
     {
@@ -442,7 +445,7 @@ public sealed unsafe class UiTokenOverride
 
     /// <summary>The value <see cref="SetMotion"/> gave <paramref name="motion"/> in this override, the last one set (the player's
     /// reduced motion still wins when it is drawn). False when this override sets none for it, or for a motion outside Kiln's
-    /// list. Since 1.0.</summary>
+    /// list. Any thread, and a late call, as <see cref="TryGetColor"/>. Since 1.0.</summary>
     /// <seealso cref="SetMotion"/>
     public bool TryGetMotion(UiMotion motion, out float value)
     {

@@ -151,4 +151,58 @@ public sealed unsafe class SoundReplacementReadTests : FakeTableTest
         }).Result);
         Assert.NotNull(typeof(Sound).GetMethod(nameof(Sound.ReplacementOf))!.GetCustomAttributes(typeof(AnyThreadAttribute), false).SingleOrDefault());
     }
+
+    // [AnyThread]: the mod's own code on a thread of its own, with nothing flowed to it (no tick frame, no task of the mod's), reads
+    // its replacement. The calling code's load context names the mod (ModContext.OwnerOfAssembly), as for Markers.Get and
+    // Network.HandshakeProperty. The same code in no mod's load context reads null, and once the mod unloaded, its code still running
+    // on such a thread makes a late call and reads null.
+    [Fact]
+    public void A_mods_own_code_on_a_thread_of_its_own_reads_its_replacement()
+    {
+        Assert.True(Sound.Replace(Cue, Boom));
+        var other = HostAccess.CreateContext(new ModInfo("reader", "Reader", "1.0.0", "."), 78, ".");
+        HostAccess.Current = other;
+        Assert.True(Sound.Replace(OtherCue, Bang));
+        HostAccess.Current = Mod;
+        var alc = new System.Runtime.Loader.AssemblyLoadContext("sound-replacement-mod", isCollectible: true);
+        try
+        {
+            var code = alc.LoadFromAssemblyPath(typeof(SoundBareThreadReads).Assembly.Location);
+            ModContext.Remember(code, Mod);
+            var read = code.GetType(typeof(SoundBareThreadReads).FullName!)!.GetMethod(nameof(SoundBareThreadReads.Read))!;
+            Assert.Equal(Boom, (SoundId?)read.Invoke(null, [Cue]));         // its own, from its own thread
+            Assert.Null((SoundId?)read.Invoke(null, [OtherCue]));           // another mod's replacement is not its own
+            Assert.Null(SoundBareThreadReads.Read(Cue));                     // the same code in no mod's load context
+            Mod.Retire();                                                    // its thread outlives it: a late call
+            Assert.Null((SoundId?)read.Invoke(null, [Cue]));
+            HostAccess.Current = other;
+            Assert.Equal(Bang, Sound.ReplacementOf(OtherCue));               // the live mod still reads its own
+        }
+        finally
+        {
+            HostAccess.Current = Mod;
+            alc.Unload();
+        }
+        var method = typeof(Sound).GetMethod(nameof(Sound.ReplacementOf))!;
+        Assert.True(method.MethodImplementationFlags.HasFlag(System.Reflection.MethodImplAttributes.NoInlining));  // GetCallingAssembly
+    }
+}
+
+/// <summary>Sound.ReplacementOf on a thread of its own with nothing flowed to it.
+/// <see cref="SoundReplacementReadTests.A_mods_own_code_on_a_thread_of_its_own_reads_its_replacement"/> also loads this assembly
+/// again in a collectible load context that names a mod and calls it there: that copy's read is the mod's own code.</summary>
+public static class SoundBareThreadReads
+{
+    public static SoundId? Read(SoundId cue)
+    {
+        SoundId? seen = null;
+        Thread thread;
+        using (ExecutionContext.SuppressFlow())
+        {
+            thread = new Thread(() => seen = Sound.ReplacementOf(cue));
+            thread.Start();
+        }
+        thread.Join();
+        return seen;
+    }
 }
