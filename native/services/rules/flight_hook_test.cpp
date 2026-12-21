@@ -374,6 +374,224 @@ int main() {
         f::reset(); dyn[0x59] = flight_math::kFalling; c.rax = flight_math::kFalling;
     }
 
+    // The owner's report on 0.2.0-dev.33.23 (a hosting game): character flight, Creative on, the flight rule ended, Creative
+    // off, and the character still flew, where the camera pointed and with no up and down: the game's own BuildingFlying
+    // mover, in a state no hook of Kiln's ended any more. A hosting game runs the player twice, in its server world and in
+    // its prediction (one entity id, two locomotion records), and the game may set one copy's state from the other's.
+    namespace fm = flight_math;
+    alignas(16) uint8_t srv[128]{}, pred[128]{}, sparkrec[128]{};
+    // one locomotion step of a copy: the game's own decision (BuildingFlying stays, otherwise the airborne character
+    // falls), Kiln's hook, and the state the game then writes
+    auto step = [&](uint8_t* rec) {
+        frame[1] = rec; it[1] = rec;
+        c.rax = rec[0x59] == fm::kBuildingFlying ? fm::kBuildingFlying : fm::kFalling;
+        run_state(c);
+        rec[0x59] = static_cast<uint8_t>(c.rax);
+        return rec[0x59];
+    };
+    auto fresh = [&] {
+        f::reset();
+        std::memset(srv, 0, sizeof srv); std::memset(pred, 0, sizeof pred);
+        srv[0x59] = pred[0x59] = fm::kFalling;
+        sparkrec[0x59] = fm::kBuildingFlying;
+    };
+    // the building spark: another entity, no rules, BuildingFlying from its spawn
+    auto spark_flies = [&] { const uint32_t was = e; e = 5000; step(sparkrec); e = was; return sparkrec[0x59] == fm::kBuildingFlying; };
+    constexpr uint8_t kFly = fm::kBuildingFlying, kFall = fm::kFalling;
+    KilnRulesPlayer fly = kDefault, creative = kDefault, both = kDefault, fly_clip = kDefault, creative_clip = kDefault;
+    fly.flags = KILN_RULES_CHARACTER_FLIGHT | KILN_RULES_FLIGHT_POSE_LEVITATE;  // More Spells' Fly (his log: 0xc000800)
+    creative.flags = KILN_RULES_FLY_ANYWHERE | KILN_RULES_BUILD_OUTSIDE_BASES | KILN_RULES_IGNORE_NO_BUILD_ZONES |
+                     KILN_RULES_IGNORE_ENEMIES | KILN_RULES_IGNORE_SHROUD | KILN_RULES_SHROUD_FREEZE | KILN_RULES_GLIDE_UNLIMITED |
+                     KILN_RULES_GLIDE_BOOST | KILN_RULES_FREE_CRAFTING | KILN_RULES_KEEP_CONSUMABLES | KILN_RULES_GLIDE_STEER |
+                     KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL;  // Kiln's creative (his log: 0x2027df)
+    both.flags = fly.flags | creative.flags;
+    fly_clip.flags = fly.flags | KILN_RULES_NOCLIP;
+    creative_clip.flags = creative.flags | KILN_RULES_NOCLIP;
+    e = 3; actor[0] = false; input[1] = 0;
+    {
+        // his order; the prediction steps more often than the server world, so it sees the rule end first, and the game
+        // then sets its state from the server's copy, which has not stepped yet
+        fresh();
+        set_rule(3, &fly);
+        check(step(srv) == kFly && step(pred) == kFly, "his order: both copies of a hosting player take off");
+        set_rule(3, &both);
+        check(step(pred) == kFly && step(srv) == kFly, "his order: Creative on, both copies fly on");
+        set_rule(3, &creative);
+        check(step(pred) == kFall, "his order: the flight rule ends, the prediction falls");
+        pred[0x59] = kFly;
+        step(pred); step(srv); step(pred); step(srv);
+        check(srv[0x59] != kFly && pred[0x59] != kFly,
+              "his order: the flight rule ended, no copy flies, also one the game put back in the server copy's state");
+        set_rule(3, nullptr);
+        step(pred); step(srv);
+        check(srv[0x59] != kFly && pred[0x59] != kFly, "his order: Creative off, no copy flies");
+        check(spark_flies(), "his order: the building spark keeps its own flight throughout");
+    }
+    {
+        // the same with the server world stepping first: both copies end, and Kiln has no record left of either when the
+        // game puts one back (his log: no record move was followed after the flight began)
+        fresh();
+        set_rule(3, &fly); step(srv); step(pred);
+        set_rule(3, &both); step(srv); step(pred);
+        set_rule(3, &creative);
+        check(step(srv) == kFall && step(pred) == kFall, "server first: the flight rule ends, both copies fall");
+        pred[0x59] = kFly;
+        step(pred); step(srv);
+        check(pred[0x59] != kFly, "server first: a copy the game put back in the flying state ends again");
+        set_rule(3, nullptr);
+        pred[0x59] = kFly;
+        step(pred); step(srv);
+        check(pred[0x59] != kFly && srv[0x59] != kFly, "server first: Creative off, no copy flies, also one put back again");
+    }
+    {
+        // a copy Kiln has no record of: the game gave the prediction the server copy's flying state before the
+        // prediction's own step took off, and the two copies' records took turns in Kiln's table
+        fresh();
+        set_rule(3, &fly);
+        check(step(srv) == kFly, "a copy with no record: the server's copy takes off");
+        pred[0x59] = kFly;
+        step(pred); step(srv); step(pred); step(srv);
+        check(pred[0x59] == kFly && srv[0x59] == kFly, "a copy with no record: both copies fly as one flight");
+        set_rule(3, &creative);
+        step(pred); step(srv);
+        check(pred[0x59] == kFall && srv[0x59] == kFall, "a copy with no record: the flight rule ends, both copies fall");
+        set_rule(3, nullptr);
+        step(pred); step(srv);
+        check(pred[0x59] != kFly && srv[0x59] != kFly, "a copy with no record: Creative off, no copy flies");
+    }
+    {
+        // Creative first, then character flight, ending in either order
+        fresh();
+        set_rule(3, &creative);
+        check(step(srv) == kFall && step(pred) == kFall, "Creative first: FlyAnywhere does not fly the character (the game's fall)");
+        set_rule(3, &both);
+        check(step(srv) == kFly && step(pred) == kFly, "Creative first, then character flight: both copies take off");
+        set_rule(3, &fly);
+        check(step(pred) == kFly && step(srv) == kFly, "Creative ends first: the flight goes on");
+        set_rule(3, nullptr);
+        check(step(pred) == kFall && step(srv) == kFall, "then the flight rule ends: both copies fall");
+        fresh();
+        set_rule(3, &creative); step(srv); step(pred);
+        set_rule(3, &both); step(srv); step(pred);
+        set_rule(3, &creative);
+        check(step(srv) == kFall && step(pred) == kFall, "Creative first, the flight rule ends first: both copies fall");
+        set_rule(3, nullptr);
+        check(step(srv) == kFall && step(pred) == kFall, "then Creative ends: nothing flies");
+        check(spark_flies(), "Creative first: the building spark keeps its own flight throughout");
+    }
+    {
+        // NoClip overlapping character flight and Creative
+        fresh();
+        set_rule(3, &fly_clip);
+        check(step(srv) == kFly && step(pred) == kFly, "NoClip with character flight: both copies take off");
+        set_rule(3, &fly);
+        check(step(srv) == kFly && step(pred) == kFly, "NoClip ends first: character flight goes on");
+        set_rule(3, &creative_clip);
+        check(step(srv) == kFly && step(pred) == kFly, "the flight rule ends while NoClip comes back with Creative: NoClip flies on");
+        set_rule(3, &creative);
+        check(step(pred) == kFall, "NoClip ends under Creative: the prediction falls");
+        pred[0x59] = kFly;
+        step(pred); step(srv); step(pred); step(srv);
+        check(pred[0x59] != kFly && srv[0x59] != kFly, "NoClip ends under Creative: no copy flies, also one the game put back");
+        set_rule(3, nullptr);
+        step(pred); step(srv);
+        check(pred[0x59] != kFly && srv[0x59] != kFly, "NoClip, then Creative off: no copy flies");
+    }
+    {
+        // how long the end of Kiln's flight stays Kiln's (flight_math.h end_owed)
+        fresh();
+        set_rule(3, &fly); step(srv);
+        set_rule(3, nullptr);
+        check(step(srv) == kFall, "end window: Kiln's flight ends with its rule");
+        for (int i = 0; i < 10; ++i) f::refresh();
+        srv[0x59] = kFly;
+        check(step(srv) == kFall && f::g_taken_after.load() == 10 && f::g_taken_thread.load() == 1,
+              "end window: put back a few ticks later, it ends again (the log line's ticks after the end and thread)");
+        for (uint64_t i = 0; i < fm::kEndTicks; ++i) f::refresh();
+        srv[0x59] = kFly;
+        check(step(srv) == kFall && f::g_left_why.load() == 0, "end window: put back on the window's last tick, it ends again");
+        for (uint64_t i = 0; i <= fm::kEndTicks; ++i) f::refresh();
+        srv[0x59] = kFly;
+        check(step(srv) == kFly && !f::flown_recently(3, srv),
+              "end window: a flying state that turns up after the window is not Kiln's (left alone)");
+        check(f::g_left_why.load() == f::kLate && f::g_left_entity.load() == 3 && f::g_left_after.load() == fm::kEndTicks + 1,
+              "end window: the log hears of the first flight left alone after the window, and when it came");
+        step(srv);
+        check(f::g_left_why.load() == f::kLate && f::g_left_after.load() == fm::kEndTicks + 1,
+              "end window: and of no later one in that world");
+        // a flying state written back step after step (another party forcing it): ended a bounded number of times
+        fresh();
+        set_rule(3, &fly); step(srv);
+        set_rule(3, nullptr); step(srv);
+        uint32_t ended = 0;
+        for (uint32_t i = 0; i < fm::kEndTakes + 4; ++i) {
+            srv[0x59] = kFly;
+            if (step(srv) != kFly) ++ended;
+        }
+        check(ended == fm::kEndTakes, "end window: a flying state forced back every step is ended kEndTakes times, then left alone");
+        check(f::g_left_why.load() == f::kSpent && f::g_left_entity.load() == 3,
+              "end window: the log hears that the last record Kiln takes back was taken");
+        srv[0x59] = kFly;
+        check(step(srv) == kFly, "end window: and stays the other party's");
+        // Kiln's next take-off makes the end of that flight Kiln's again
+        srv[0x59] = kFall;
+        set_rule(3, &fly);
+        check(step(srv) == kFly, "end window: a new take-off");
+        set_rule(3, nullptr); step(srv);
+        srv[0x59] = kFly;
+        check(step(srv) == kFall, "end window: a new take-off's flight ends again when put back");
+        // another party's take-off through the game's decision right after Kiln's flight ended: not Kiln's at once
+        fresh();
+        set_rule(3, &fly); step(pred);
+        set_rule(3, nullptr);
+        check(step(pred) == kFall, "their take-off: Kiln's flight ended");
+        frame[1] = pred; it[1] = pred; c.rax = kFly;
+        run_state(c);
+        pred[0x59] = static_cast<uint8_t>(c.rax);
+        check(pred[0x59] == kFly, "their take-off: another party's decision to fly the character stands");
+        check(step(pred) == kFly && step(pred) == kFly && !f::flown_recently(3, pred),
+              "their take-off: its flight is left alone, not ended or adopted");
+        check(spark_flies(), "end window: the building spark keeps its own flight throughout");
+    }
+    {
+        // inside the window: the rule comes back (a second Fly), a teleport, a world that stops or starts
+        alignas(16) uint8_t moved[128]{};
+        fresh();
+        set_rule(3, &fly); step(srv); step(pred);
+        set_rule(3, nullptr); step(srv); step(pred);
+        set_rule(3, &fly);
+        pred[0x59] = kFly;
+        check(step(pred) == kFly && f::flown_recently(3, pred),
+              "in the window, the rule back: a copy put back in the flying state flies on as Kiln's flight");
+        set_rule(3, nullptr);
+        check(step(pred) == kFall && step(srv) == kFall, "in the window, the rule back: it ends with that rule");
+        std::memcpy(moved, pred, sizeof moved); moved[0x59] = kFly;
+        check(step(moved) == kFall, "in the window, a teleport: the copy put back at the record's new place ends too");
+        f::world(KILN_WORLD_STARTED, KILN_WORLD_SERVER, 1, true);
+        f::world(KILN_WORLD_STARTED, KILN_WORLD_PREDICTION, 1, true);
+        pred[0x59] = kFly;
+        check(step(pred) == kFall, "in the window, a host's worlds start (nothing forgotten): put back, it ends again");
+        f::world(KILN_WORLD_STOPPING, KILN_WORLD_SERVER, 1, true);
+        pred[0x59] = kFly;
+        check(step(pred) == kFly && !f::flown_recently(3, pred),
+              "in the window, the world stops: the next world's flying state is not Kiln's (its records die with the world)");
+        // the log: one line a tick for the first few records taken back of a world, then none
+        fresh();
+        set_rule(3, &fly); step(srv);
+        set_rule(3, nullptr); step(srv);
+        for (int i = 0; i < 20; ++i) {
+            srv[0x59] = kFly;
+            step(srv);
+            f::report_taken();
+        }
+        check(f::g_taken.load() == 20 && f::g_taken_told.load() == f::kMovesTold,
+              "the log: the records taken back get a line for the first few of a world only");
+        f::report_left(); f::report_left();
+        check(f::g_left_why.load() == 0 && !f::g_left_told.load(), "the log: no flight left alone, no line about one");
+    }
+    set_rule(3, nullptr);
+    f::reset(); frame[1] = dyn; it[1] = dyn; dyn[0x59] = fm::kFalling; c.rax = fm::kFalling;
+
     KilnApi api{}; api.size = sizeof api; api.service = &service; api.feature = &feature;
     KilnClientApi client{}; client.state = &client_state;
     f::g_api = &api; f::g_client = &client;
@@ -399,6 +617,8 @@ int main() {
     {
         // Creative Mode's flight beside Kiln's (since 0.2.0-dev.32.37 nothing stands aside for it as a whole): a player
         // whose Kiln rules no longer fly them lands from Kiln's flight, and a flight Kiln did not start is left alone
+        // (here Kiln never took the player off since the last reset, so no end of a flight is Kiln's to take back; the
+        // end window's cases are above)
         const uint32_t was = rule.flags;
         rule.flags = 0;
         set_rule(e, &rule);
@@ -410,6 +630,26 @@ int main() {
         check(c.rax == flight_math::kBuildingFlying, "a BuildingFlying Kiln did not start (Creative Mode's own flight) is left alone");
         rule.flags = was;
         set_rule(e, &rule);
+    }
+    {
+        // the owner's order on a joined client: one copy (the prediction) with the local player's rules
+        set_rule(3, nullptr); f::reset();
+        session = KILN_SESSION_REMOTE; local = 3; e = 3; f::refresh();
+        std::memset(pred, 0, sizeof pred); pred[0x59] = kFall;
+        store(g_local, &fly);
+        check(step(pred) == kFly, "joined client: the local player takes off");
+        store(g_local, &both);
+        check(step(pred) == kFly, "joined client: Creative on, it flies on");
+        store(g_local, &creative);
+        check(step(pred) == kFall, "joined client: the flight rule ends, it falls");
+        pred[0x59] = kFly;  // the server's copy, a step behind, puts the prediction back in the flying state
+        step(pred);
+        check(pred[0x59] != kFly, "joined client: put back in the flying state after the flight rule ended, it ends again");
+        store(g_local, nullptr);
+        pred[0x59] = kFly;
+        step(pred);
+        check(pred[0x59] != kFly, "joined client: Creative off, it does not fly, also put back once more");
+        store(g_local, nullptr); f::reset(); frame[1] = dyn; it[1] = dyn;
     }
     std::string off;
     feat_on = false;

@@ -184,6 +184,13 @@ int main() {
     check(all, "pinned rows: velocityDefault in all four, the bytes before them copied");
     check(!pin_rows(loco, -1, pinned) && !pin_rows(loco, kRowsMax + 1, pinned) && !pin_rows(nullptr, 4, pinned),
           "pinned rows: a rows offset outside the layout or no Locomotion pins nothing");
+
+    check(end_until(100) == 100 + kEndTicks, "end window: kEndTicks ticks from the end");
+    check(end_owed(kEndTakes, end_until(100), 100) && end_owed(1, end_until(100), 100 + kEndTicks),
+          "end window: owed from the end through its last tick, while takes are left");
+    check(!end_owed(kEndTakes, end_until(100), 101 + kEndTicks), "end window: not owed after it");
+    check(!end_owed(0, end_until(100), 100), "end window: not owed once its takes are spent (or another party took off)");
+    check(!end_owed(kEndTakes, 0, 0), "end window: not owed before any end");
     std::printf("flight math: %d failure(s)\n", failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }
