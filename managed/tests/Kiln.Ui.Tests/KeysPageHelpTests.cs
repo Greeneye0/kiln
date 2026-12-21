@@ -404,6 +404,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
     {
         var s = Str(id);
         lock (ButtonIds) ButtonIds.Add(s);
+        lock (ButtonPlaces) ButtonPlaces.Add((s, _cursorY, flags));
         if (_clickButtonId is not null && s.Contains(_clickButtonId, StringComparison.Ordinal))
         {
             _clickButtonId = null;
@@ -411,6 +412,11 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         }
         return 0;
     }
+
+    // Each button drawn: its id, the cursor's height it was drawn at (FakeUiTable.OnSetCursorPos, where a test sets it) and
+    // its flags (WidgetsNative.FCompact)
+    private static readonly List<(string Id, float Y, uint Flags)> ButtonPlaces = [];
+    private static float _cursorY;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint WidgetToggle(NativeStr id, NativeStr label, byte* v, uint flags, NativeStr error) => 0;
@@ -503,6 +509,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         _bodyH = Math.Max(40f * s, split.Book.Height - 221f * s);
         Texts.Clear();
         ButtonIds.Clear();
+        ButtonPlaces.Clear();
         SelectableIds.Clear();
         var ui = new UiDraw();
         ui.Frame.Width = (int)width;
@@ -827,6 +834,75 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         Assert.Contains(asked, id => id.EndsWith("##kiln.keys.resetgroup", StringComparison.Ordinal));
         Assert.True(b.KeyboardKey.IsNone);
         Assert.Equal("F11", c.KeyboardKey.ToString());
+    }
+
+    // The buttons change size between the two clicks: at 150 % UI scale on a 1080p screen Cancel and Unbind (while the page
+    // listens) are the full buttons and the four after Cancel (Reset to default, Unbind, the owner's Reset, Show raw ID) the
+    // compact ones, so Unbind comes up part of a step higher than Cancel stood (its top more than half a step from Cancel's)
+    // and still reaches into Cancel's place. The second click of a double-click on Cancel's upper edge landed on it and
+    // unbound the key (kiln#378 again). It is held, and a quick click on a button clear of Cancel's place is a press of its own.
+    [Fact]
+    public void The_second_click_of_a_double_click_is_held_also_when_the_buttons_change_size()
+    {
+        var b = Register("resize.r." + Guid.NewGuid().ToString("N"), "F9", "Open the map resized", "Resized");
+        var c = Register("resize.c." + Guid.NewGuid().ToString("N"), "F8", "Close the map resized", "Resized");
+        Assert.True(KeyBindings.Rebind(b.Id, "F10"));
+        Assert.True(KeyBindings.Rebind(c.Id, "F11"));  // the owner keeps a changed key: its Reset stays
+        var page = new PageKeys();
+        page.SearchForTests("Resized");
+        long now = 0;
+        page.ClockForTests = () => now;
+        var cell = "##kiln.keys." + b.Id + ".k";
+        static bool Compact((string Id, float Y, uint Flags) p) => (p.Flags & WidgetsNative.FCompact) != 0;
+        FakeUiTable.OnSetCursorPos = (_, y) => _cursorY = y;
+        try
+        {
+            var after = Draw(page, cell, scale: 1.5f, mouse: true).Buttons;
+            page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);
+            var scale = Draw(page, cell, scale: 1.5f, mouse: true).Scale;
+            var listening = ButtonPlaces.ToList();
+            Assert.Equal(2, listening.Count);
+            Assert.DoesNotContain(listening, Compact);  // the full buttons
+            var cancel = listening[0];
+            Assert.EndsWith("##kiln.keys.cancel", cancel.Id, StringComparison.Ordinal);
+
+            _clickButtonId = "kiln.keys.cancel";
+            Draw(page, cell, scale: 1.5f, mouse: true);
+            Assert.Null(_clickButtonId);
+            Assert.False(page.Capture.Armed);
+            Assert.Equal(after, Draw(page, cell, scale: 1.5f, mouse: true).Buttons);
+            var places = ButtonPlaces.ToList();
+            Assert.Equal(4, places.Count);
+            Assert.All(places, x => Assert.True(Compact(x)));  // the compact ones
+            var tokens = UiGameLook.Defaults();
+            var full = scale * tokens.Metrics[(int)UiMetric.ButtonHeight];
+            var compact = scale * UiKit.CompactButtonHeightUnits;
+            var compactStep = scale * (UiKit.CompactButtonHeightUnits + 10);
+            // the button the second click lands on: it reaches into Cancel's place, its top more than half a step from Cancel's
+            var under = Assert.Single(places, x => x.Y < cancel.Y + full && x.Y + compact > cancel.Y && MathF.Abs(x.Y - cancel.Y) >= compactStep / 2);
+            Assert.EndsWith("##kiln.keys.unbind", under.Id, StringComparison.Ordinal);
+            now += 100;
+            _clickButtonId = under.Id;  // the second click
+            Draw(page, cell, scale: 1.5f, mouse: true);
+            Assert.Null(_clickButtonId);  // it reached the button
+            Assert.Equal("F10", b.KeyboardKey.ToString());
+
+            // Reset to default, the top button, stands clear of Cancel's place: a quick click on it is a press of its own
+            var reset = places[0];
+            Assert.EndsWith("##kiln.keys.reset", reset.Id, StringComparison.Ordinal);
+            Assert.True(reset.Y + compact <= cancel.Y);
+            now += 50;
+            _clickButtonId = reset.Id;
+            Draw(page, cell, scale: 1.5f, mouse: true);
+            Assert.Null(_clickButtonId);
+            Assert.Equal("F9", b.KeyboardKey.ToString());
+            Assert.Equal("F11", c.KeyboardKey.ToString());
+        }
+        finally
+        {
+            FakeUiTable.OnSetCursorPos = null;
+            _cursorY = 0;
+        }
     }
 
     // Enter and a controller's A press only the button with the focus, and a button that comes up has none (Cancel and the
