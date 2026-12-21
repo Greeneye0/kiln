@@ -28,6 +28,7 @@ struct Catalog {
     std::map<std::string, Type> types;
     std::map<uint32_t, Type> scalars;  // the field types, by width
     std::map<std::string, std::string> bases;  // a struct's base class, by qualified name (KilnTypeInfo.inner)
+    std::vector<std::string> events;           // the game's list of event types, by qualified name (each one in `types`)
     Type& add_struct(const std::string& qname, uint32_t size, std::vector<std::pair<std::string, uint64_t>> fields,
                      std::vector<uint32_t> widths = {}) {
         Type& t = types[qname];
@@ -63,6 +64,10 @@ inline const KilnType* KILN_CALL type_by_name(KilnStr name) {
     auto it = current->types.find(std::string(name.ptr, name.len));
     return it == current->types.end() ? nullptr : reinterpret_cast<const KilnType*>(&it->second);
 }
+inline uint32_t KILN_CALL event_type_count() { return current ? static_cast<uint32_t>(current->events.size()) : 0; }
+inline const KilnType* KILN_CALL event_type_at(uint32_t i) {
+    return i < event_type_count() ? type_by_name(ks(current->events[i])) : nullptr;
+}
 inline KilnResult KILN_CALL type_info(const KilnType* h, KilnTypeInfo* out) {
     const Type* t = of(h);
     if (!out || out->size < sizeof(KilnTypeInfo)) return KILN_ERR_INVALID_ARGUMENT;
@@ -97,7 +102,7 @@ inline KilnResult KILN_CALL type_enum(const KilnType* h, uint32_t i, KilnStr* na
     return KILN_OK;
 }
 
-// A kiln.types table over `catalog` (the members kiln_game_enum.hpp calls).
+// A kiln.types table over `catalog` (the members kiln_game_enum.hpp calls, and the event list).
 inline KilnTypesApi api(Catalog* catalog) {
     current = catalog;
     KilnTypesApi a{};
@@ -106,6 +111,8 @@ inline KilnTypesApi api(Catalog* catalog) {
     a.type_info = &type_info;
     a.type_field = &type_field;
     a.type_enum = &type_enum;
+    a.event_type_count = &event_type_count;
+    a.event_type_at = &event_type_at;
     return a;
 }
 

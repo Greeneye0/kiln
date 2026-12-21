@@ -187,7 +187,7 @@ static void fill(const std::vector<Ev>& evs) {
 }
 static EmfWorld* server() { return reinterpret_cast<EmfWorld*>(worlds[0]); }
 static void relay_step() {  // the relay program runs in the step; the copies go out after it
-    auto& p = programs.at("emf_ev_HitEvent");
+    auto& p = programs.at("emf_ev");
     p.each(nullptr, iter, 0, p.user);
 }
 
@@ -231,6 +231,8 @@ static void setup(KilnApi& api, KilnWorldApi& world) {
     };
     g_api = &api;
     item_state_type(game_types);
+    game_types.add_struct("keen::ecs::HitEvent", 248, {});  // in the game's event list: the shared relay reads it
+    game_types.events = {"keen::ecs::HitEvent"};
     game_types_api = fake_game_types::api(&game_types);
     world.header.size = sizeof world;
     world.register_program = [](KilnOwner, const KilnProgramDesc* d, KilnHandle* h) -> KilnResult {
@@ -269,9 +271,9 @@ static int test_relay(EmfApi& t) {
     hits_on_ready(true);
     events_on_ready();
     hits_after_ready();
-    CHECK(programs.count("emf_ev_HitEvent") == 1);
-    CHECK(programs.at("emf_ev_HitEvent").flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY));
-    CHECK(programs.at("emf_ev_HitEvent").events_in.count == 1);
+    CHECK(programs.count("emf_ev") == 1);
+    CHECK(programs.at("emf_ev").flags == (KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY));
+    CHECK(programs.at("emf_ev").events_in.count == 1);
 
     // ---- one step, two HitEvents: a building hit (never passed, as EMF) and a melee hit on entity 7 ----
     Ev building;
@@ -373,7 +375,7 @@ static void test_no_mods(EmfApi& t) {
     hits_on_ready(false);
     events_on_ready();
     hits_after_ready();
-    CHECK(programs.count("emf_ev_HitEvent") == 0);  // nothing registered for a game without EMF mods
+    CHECK(programs.count("emf_ev") == 0);  // nothing registered for a game without EMF mods
     CHECK(!t.on_hit(&cb_a, nullptr) && unsupported_fns.count("on_hit") == 1);
 }
 
@@ -395,7 +397,7 @@ static void test_bad_layout(EmfApi& t) {
     hits_on_ready(true);
     events_on_ready();
     hits_after_ready();
-    CHECK(programs.count("emf_ev_HitEvent") == 0);
+    CHECK(programs.count("emf_ev") == 0);
     int told = 0;
     for (const auto& l : mod_lines[&mod_a]) told += l.find("no hits will arrive (the HitEvent layout differs") != std::string::npos;
     CHECK(told == 1);
@@ -594,7 +596,7 @@ int main(int argc, char** argv) {
         hits_on_ready(true);
         events_on_ready();
         hits_after_ready();
-        CHECK(programs.count("emf_ev_HitEvent") == 0 && !t.on_hit(&cb_a, nullptr));
+        CHECK(programs.count("emf_ev") == 0 && !t.on_hit(&cb_a, nullptr));
     }
     else {
         hit_flags_at = 152;  // the sigdb captures of this build agree with EMF's layout

@@ -2,8 +2,12 @@
 // gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // The EmfApi table, part 3: engine events (on_event, v4) and mod ECS programs (register_program / _def, v2-v16),
 // both through kiln.world's program registration.
-//  - on_event: one SYSTEM program per event type ("emf_ev_<Event>", events_in = [Event]) copies the type's queued
-//    events during the step; after the step (Post, tick thread) every registration gets each copy. The record stride
+//  - on_event: one SYSTEM program per world kind ("emf_ev", a second one "emf_ev_2" past 24 event types) reads every
+//    event type asked for and copies its queued events during the step; after the step (Post, tick thread) every
+//    registration gets each copy. One program and not one per type (kiln#364): kiln.world holds 64 programs for all of
+//    Kiln, and EMF's own mods took ten of them for their events. A name that is not in the game's
+//    own list of event types keeps a program of its own ("emf_ev_<Event>"): the world refuses a whole program over one
+//    unknown name, so a mod's wrong name costs nobody else their events (relay_plan). The record stride
 //    is the event type's reflected size (TypeByHash), checked against the mod's expected_size; the queue walk is the
 //    one kiln.combat uses (constants combat/evq.*; EMF docs/engine_parts/re_events.md).
 //  - programs: the mod's fn(program_context, user) runs inside kiln.world's SYSTEM program on a game worker thread;
@@ -12,17 +16,19 @@
 //    exposes tracked other-entity writes using the original program descriptor and its job tracker.
 // Everything is registered in on_ready, after every emf_mod_load, before the server world sets up its programs.
 //  - EMF_WORLD_CLIENT (since 0.2.0-dev.29, chapter 14): a game client's client world, through kiln.world's
-//    register_program_world: the programs and one relay per event type of that world ("emf_evc_<Event>"), registered
-//    into every client world (host or joined); a relay's copies go to the mods after the client world's step, on the
-//    main thread. Refused at the call, as before, where there is no client world (a dedicated server) or
+//    register_program_world: the programs and that world's relay ("emf_evc", an unknown name's "emf_evc_<Event>"),
+//    registered into every client world (host or joined); a relay's copies go to the mods after the client world's step,
+//    on the main thread. Refused at the call, as before, where there is no client world (a dedicated server) or
 //    world.programs.client is not available.
 #include <intrin.h>
 
 #include <map>
+#include <set>
 
 #include "emf_internal.h"
 #include "game_functions/gameplay.g.h"
 #include "services/kiln_caps.h"
+#include "services/kiln_types.h"
 
 namespace gf = kiln::gate::functions;
 
@@ -49,8 +55,7 @@ struct EventReg {
 };
 struct EventType {
     std::string name;
-    KilnHandle program = 0;
-    int32_t slot = -1;
+    int32_t slot = -1;       // its queue in its relay's iterator; -1 while no relay reads it
     uint32_t stride = 0;     // 0 until the first update read the reflected size
     bool broken = false;     // size unknown / out of bounds / queue walk faulted
     std::vector<std::unique_ptr<EventReg>> regs;
@@ -127,8 +132,9 @@ bool event_wanted(const EventType* t) {
     return false;
 }
 
-void KILN_CALL event_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void* user) {
-    auto* t = static_cast<EventType*>(user);
+// One event type's queue of this step, copied. What goes wrong with one type (its size, its queue) switches off that
+// type only: the others of the same relay go on.
+void copy_events(EventType* t, const uint64_t* iter) {
     if (t->broken || t->slot < 0 || !event_wanted(t)) return;
     if (!t->stride) {
         const uint32_t real = type_size(fnv1a("keen::ecs::" + t->name));
@@ -168,6 +174,66 @@ void KILN_CALL event_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void* use
         logf(KILN_LOG_ERROR, "event %s: reading its queue failed; delivery is switched off", t->name.c_str());
         t->broken = true;
     }
+}
+
+// A relay: one kiln.world program and the event types it reads (their EventType objects live as long as the plugin).
+constexpr size_t kRelayEvents = 24;  // the engine's limit of events in and out for one program (kiln.world checks it)
+struct Relay {
+    std::string name;
+    uint8_t kind = EMF_WORLD_SERVER;
+    KilnHandle program = 0;
+    std::vector<EventType*> types;
+};
+std::vector<std::unique_ptr<Relay>> g_relays;  // written once, in on_ready (g_ev_mutex)
+
+void KILN_CALL relay_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void* user) {
+    for (EventType* t : static_cast<const Relay*>(user)->types) copy_events(t, iter);
+}
+
+// The short names of the game's own event types (keen::ecs::<name>), without the two base types every world leaves out
+// of its event map. Empty without kiln.types.
+std::set<std::string, std::less<>> game_event_names() {
+    std::set<std::string, std::less<>> out;
+    const auto* T = g_api->service ? static_cast<const KilnTypesApi*>(g_api->service(kstr(KILN_TYPES_SERVICE), 1)) : nullptr;
+    if (!T || T->header.size < offsetof(KilnTypesApi, event_type_at) + sizeof(void*) || !T->event_type_count ||
+        !T->event_type_at || !T->type_info)
+        return out;
+    constexpr std::string_view kNs = "keen::ecs::";
+    for (uint32_t i = 0, n = T->event_type_count(); i < n; ++i) {
+        KilnTypeInfo info{};
+        info.size = sizeof info;
+        const KilnType* type = T->event_type_at(i);
+        if (!type || T->type_info(type, &info) != KILN_OK || !info.qualified_name.ptr) continue;
+        std::string_view q(info.qualified_name.ptr, info.qualified_name.len);
+        if (q.substr(0, kNs.size()) != kNs) continue;
+        q.remove_prefix(kNs.size());
+        if (q != "Event" && q != "GameEvent") out.emplace(q);
+    }
+    return out;
+}
+
+// Which programs read which types: the game's own event types together, 24 to a program, and every other name alone.
+std::vector<std::unique_ptr<Relay>> relay_plan(uint8_t kind, const std::set<std::string, std::less<>>& known) {
+    const std::string base = kind == EMF_WORLD_CLIENT ? "emf_evc" : "emf_ev";
+    std::vector<std::unique_ptr<Relay>> out;
+    auto add = [&](std::string name) {
+        out.push_back(std::make_unique<Relay>());
+        out.back()->name = std::move(name);
+        out.back()->kind = kind;
+        return out.back().get();
+    };
+    Relay* shared = nullptr;
+    size_t shared_relays = 0;
+    for (auto& [name, t] : events_of(kind)) {
+        if (!known.contains(name)) {
+            add(base + "_" + name)->types.push_back(t.get());
+            continue;
+        }
+        if (!shared || shared->types.size() == kRelayEvents)
+            shared = add(++shared_relays == 1 ? base : base + "_" + std::to_string(shared_relays));
+        shared->types.push_back(t.get());
+    }
+    return out;
 }
 
 bool api_on_event(uint8_t kind, const char* name, uint32_t expected_size, EmfWorldEventCallback cb, void* user) {
@@ -483,7 +549,7 @@ bool events_add_internal_gated(const char* name, uint32_t expected_size, EmfWorl
 bool events_relay_registered(const char* name) {
     std::lock_guard lock(g_ev_mutex);
     const auto it = g_events.find(name);
-    return it != g_events.end() && it->second->program && it->second->slot >= 0;
+    return it != g_events.end() && it->second->slot >= 0;
 }
 
 void events_on_ready() {
@@ -503,33 +569,39 @@ void events_on_ready() {
     Q.ok = Q.first >= 0 && Q.blocks >= 0 && Q.count >= 0 && Q.next >= 0 && Q.shift > 4 && Q.shift < 20;
     if (!S.world) return;
     std::lock_guard lock(g_ev_mutex);
-    for (const uint8_t kind : {uint8_t{EMF_WORLD_SERVER}, uint8_t{EMF_WORLD_CLIENT}})
-    for (auto& [name, t] : events_of(kind)) {
+    // the relays: a client-world one is registered into every client world and is never HOST_ONLY
+    const auto known = Q.ok ? game_event_names() : std::set<std::string, std::less<>>{};
+    for (const uint8_t kind : {uint8_t{EMF_WORLD_SERVER}, uint8_t{EMF_WORLD_CLIENT}}) {
         if (!Q.ok) {
-            for (auto& r : t->regs) unsupported(r->mod, "on_event", "the event queue layout is not resolved on this build");
+            for (auto& [name, t] : events_of(kind))
+                for (auto& r : t->regs) unsupported(r->mod, "on_event", "the event queue layout is not resolved on this build");
             continue;
         }
-        // one relay program per event type per world kind (the client world's: kiln.world registers it into every
-        // client world; a client program is never HOST_ONLY)
         const bool client = kind == EMF_WORLD_CLIENT;
-        const std::string pname = (client ? "emf_evc_" : "emf_ev_") + name;
-        const KilnStr ev[] = {kstr(t->name)};
-        KilnProgramDesc d{};
-        d.size = sizeof d;
-        d.flags = client ? KILN_PROGRAM_SYSTEM : KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY;
-        d.name = kstr(pname);
-        d.each = &event_each;
-        d.user = t.get();
-        d.events_in = KilnNames{ev, 1, 0};
-        const KilnResult rc = client ? S.world->register_program_world(g_owner, KILN_WORLD_CLIENT, &d, &t->program)
-                                     : S.world->register_program(g_owner, &d, &t->program);
-        if (rc != KILN_OK) {
-            for (auto& r : t->regs) refuse(r->mod, "on_event", ("kiln.world refused the program for " + name).c_str());
-            continue;
+        for (auto& relay : relay_plan(kind, known)) {
+            std::vector<KilnStr> in;
+            for (const EventType* t : relay->types) in.push_back(kstr(t->name));
+            KilnProgramDesc d{};
+            d.size = sizeof d;
+            d.flags = client ? KILN_PROGRAM_SYSTEM : KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY;
+            d.name = kstr(relay->name);
+            d.each = &relay_each;
+            d.user = relay.get();
+            d.events_in = KilnNames{in.data(), static_cast<uint32_t>(in.size()), 0};
+            const KilnResult rc = client ? S.world->register_program_world(g_owner, KILN_WORLD_CLIENT, &d, &relay->program)
+                                         : S.world->register_program(g_owner, &d, &relay->program);
+            if (rc != KILN_OK) {
+                for (const EventType* t : relay->types)
+                    for (auto& r : t->regs) refuse(r->mod, "on_event", ("kiln.world refused the program for " + t->name).c_str());
+                continue;
+            }
+            for (EventType* t : relay->types) {
+                t->slot = S.world->program_slot(relay->program, KILN_SLOT_EVENT_IN, kstr(t->name));
+                logf(KILN_LOG_INFO, "on_event %s: program %s registered%s (%zu registration(s), queue slot %d)", t->name.c_str(),
+                     relay->name.c_str(), client ? " for the client world" : "", t->regs.size(), t->slot);
+            }
+            g_relays.push_back(std::move(relay));
         }
-        t->slot = S.world->program_slot(t->program, KILN_SLOT_EVENT_IN, ev[0]);
-        logf(KILN_LOG_INFO, "on_event %s: program %s registered%s (%zu registration(s), queue slot %d)", name.c_str(), pname.c_str(),
-             client ? " for the client world" : "", t->regs.size(), t->slot);
     }
     std::lock_guard plock(g_prog_mutex);
     for (auto& p : g_progs) {
@@ -633,10 +705,10 @@ void events_shutdown() {
       } }
     { std::lock_guard lock(g_ev_mutex);
       for (const uint8_t kind : {uint8_t{EMF_WORLD_SERVER}, uint8_t{EMF_WORLD_CLIENT}})
-      for (auto& [name,event] : events_of(kind)) {
-          for (auto& registration : event->regs) registration->dead=true;
-          if (!remove(event->program, kind == EMF_WORLD_CLIENT)) drained=false;
-      } }
+          for (auto& [name,event] : events_of(kind))
+              for (auto& registration : event->regs) registration->dead=true;
+      for (auto& relay : g_relays)
+          if (!remove(relay->program, relay->kind == EMF_WORLD_CLIENT)) drained=false; }
     if (!drained) keep_adapter_mapped();
 }
 
