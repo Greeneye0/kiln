@@ -530,7 +530,7 @@ public sealed class RulesPolicy
 
     /// <summary>Allows requesting <see cref="PlayerRules.FreeCrafting"/>. Where this build has no recipe-payment hook it stays
     /// denied (<c>freeCraftingUnavailable</c>) either way. Default true.</summary>
-    [Comment("Allows requesting FreeCrafting; currently unavailable without an authoritative transaction hook.")]
+    [Comment("Allows requesting FreeCrafting: a player's crafts from their own inventory then take no materials, and the server does not check that they have them (the game's other crafting checks still decide). Stays off where this server's build has no recipe-payment hook (freeCraftingUnavailable).")]
     public bool AllowFreeCrafting { get; set; } = true;
 
     /// <summary>Allows requesting <see cref="PlayerRules.KeepConsumables"/>: arrows, ammunition, food and potions are not used up. Default true.</summary>
