@@ -1275,6 +1275,15 @@ internal sealed class PageKeys : IKilnPage
     private IReadOnlyList<KeysButton> InfoButtons(KeyAction? a, KeyAction? listening) =>
         KeysModel.InfoButtons(a, _column, listening, _confirmGroup is not null, a is not null && GroupOf(a.Id) is { CanReset: true }, _index);
 
+    // When a press here last answered (Environment.TickCount64): Cancel while the page listens, or Keep / Reset for the
+    // owner's question. Other buttons come up where the pressed one stood (Unbind where Cancel was, when the key has
+    // nothing to reset), and the second click of a double-click is not meant for them (kiln#378, Maskinen).
+    private const int DoubleClickMs = 500;  // Windows' own default
+    private long _answeredAt = long.MinValue / 2;
+
+    /// <summary>Tests: the last answer is long ago.</summary>
+    internal void ForgetAnswerForTests() => _answeredAt = long.MinValue / 2;
+
     private void DrawButtons(SystemDraw d, PageRect r, float x0, KeyAction? a, KeyAction? listening, IReadOnlyList<KeysButton> buttons,
         Foot foot)
     {
@@ -1308,6 +1317,9 @@ internal sealed class PageKeys : IKilnPage
             _onButtons |= ui.LastWidget.Focused;
             y += step;
             if (!pressed) continue;
+            var now = Environment.TickCount64;
+            if (now - _answeredAt < DoubleClickMs) continue;
+            if (b is KeysButton.Cancel or KeysButton.Keep or KeysButton.ResetGroup) _answeredAt = now;
             act();
             // a controller's press that takes its button away (Reset, Unbind, the owner's question answered) would leave the
             // focus on nothing: it goes back to the cell

@@ -702,6 +702,35 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         Assert.NotNull(other);
     }
 
+    // Unbind comes up where Cancel stood when the key has nothing to reset: the second click of a double-click on Cancel
+    // unbound the key (kiln#378, Maskinen, seen in the game)
+    [Fact]
+    public void The_second_click_of_a_double_click_on_Cancel_presses_nothing_that_came_up_under_it()
+    {
+        var b = Register("twice." + Guid.NewGuid().ToString("N"), "F9", "Open the map twice", "Twice");
+        var page = new PageKeys();
+        var cell = "##kiln.keys." + b.Id + ".k";
+        Draw(page, cell);
+        page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);
+        var listening = Draw(page, cell).Buttons;
+        Assert.Contains("kiln.keys.cancel", listening[0], StringComparison.Ordinal);
+        _clickButtonId = "kiln.keys.cancel";
+        Draw(page, cell, mouse: true);
+        Assert.Null(_clickButtonId);
+        Assert.False(page.Capture.Armed);
+        var after = Draw(page, cell, mouse: true).Buttons;
+        Assert.Equal(listening.Count, after.Count);  // the panel's buttons stand on its foot: the first is where Cancel was
+        Assert.Contains("kiln.keys.unbind", after[0], StringComparison.Ordinal);
+        _clickButtonId = "kiln.keys.unbind";  // the second click
+        Draw(page, cell, mouse: true);
+        Assert.Null(_clickButtonId);  // it reached the button
+        Assert.Equal("F9", b.KeyboardKey.ToString());
+        Thread.Sleep(550);  // a click of its own, later
+        _clickButtonId = "kiln.keys.unbind";
+        Draw(page, cell, mouse: true);
+        Assert.True(b.KeyboardKey.IsNone);
+    }
+
     [Fact]
     public void Clicking_an_action_inspects_its_conflicts_without_rebinding_and_keeps_selection()
     {
