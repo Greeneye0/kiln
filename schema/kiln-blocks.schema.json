@@ -4412,7 +4412,7 @@
     "uiBind": {
       "type": "string",
       "pattern": "^(game|config|state|mod|world|stats|row|node)\\.[A-Za-z0-9_.\\-/:]+$",
-      "description": "A value: state.<key> (the window's state), mod.<id> (the mod's own data), world.local.<name> / world.server.<name> (live game values), stats.<mod>/<id>, or game.<name> (fps, frameMs, state, inGame, screen, language, clock) or config.<path> of this mod's config (config.<config id>/<path> when two configs have the path)."
+      "description": "A value: state.<key> (the window's state), mod.<id> (the mod's own data), world.local.<name> / world.server.<name> (live game values), stats.<mod>/<id>, or game.<name> (fps, frameMs, state, inGame, screen, menuTab, language, clock) or config.<path> of this mod's config (config.<config id>/<path> when two configs have the path)."
     },
     "uiKeyContext": {
       "type": "object",
@@ -4424,7 +4424,7 @@
       "properties": {
         "of": {
           "$ref": "#/$defs/uiBind",
-          "description": "The value's name, any single value but a window's state, a row's or a node's: game.screen, game.state, game.inGame, config.<path>, mod.<id>, world.local.<name>."
+          "description": "The value's name, any single value but a window's state, a row's or a node's: game.screen, game.menuTab, game.state, game.inGame, config.<path>, mod.<id>, world.local.<name>."
         },
         "is": {
           "type": [
@@ -4432,7 +4432,7 @@
             "number",
             "string"
           ],
-          "description": "What it has to be: true or false, a number, or a text; one of its names for game.screen, game.state, game.language and an enum entry."
+          "description": "What it has to be: true or false, a number, or a text; one of its names for game.screen, game.menuTab, game.state, game.language and an enum entry."
         }
       },
       "additionalProperties": false

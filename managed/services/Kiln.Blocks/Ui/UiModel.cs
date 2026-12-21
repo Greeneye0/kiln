@@ -475,11 +475,12 @@ public sealed record KeyBindingBlock : IUiBlock
 /// (no world yet, nothing published) the key does not fire. Since 1.0.</summary>
 public sealed record UiKeyContext
 {
-    /// <summary>The value's name: any single value a condition may test outside a window (<c>game.screen</c>, <c>game.inGame</c>,
-    /// <c>config.&lt;path&gt;</c>, <c>mod.&lt;id&gt;</c>, <c>world.local.available</c>). Required.</summary>
+    /// <summary>The value's name: any single value a condition may test outside a window (<c>game.screen</c>, <c>game.menuTab</c>,
+    /// <c>game.inGame</c>, <c>config.&lt;path&gt;</c>, <c>mod.&lt;id&gt;</c>, <c>world.local.available</c>). Required.</summary>
     public required string Of { get; init; }
     /// <summary>What it has to be: a true/false, a number or a text, as the value takes (an option of <c>game.screen</c>, of
-    /// <c>game.state</c> or of an enum config entry by its name). Compared as a condition's <c>==</c> does. Required.</summary>
+    /// <c>game.menuTab</c>, of <c>game.state</c> or of an enum config entry by its name). Compared as a condition's <c>==</c> does.
+    /// Required.</summary>
     public required object Is { get; init; }
 }
 

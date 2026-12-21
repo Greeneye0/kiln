@@ -103,9 +103,9 @@ internal static class UiKeyContexts
     }
 
     // The key's thread: the window's for a key or the mouse, the one the game polls the controller from for a pad button
-    // (kiln_ui.h). Every game.* value may be read on any thread (kiln.ui's status and screen and kiln.client's state are copies,
-    // the clock is the computer's), and a config's entry is what a window's frame reads on the render thread. The other sources
-    // (mod.*, world.*, stats.*) change on a tick only, so the tick's look is enough.
+    // (kiln_ui.h). Every game.* value may be read on any thread (kiln.ui's status and screen, kiln.client's state and kiln.map's
+    // menu state are copies, the clock is the computer's), and a config's entry is what a window's frame reads on the render
+    // thread. The other sources (mod.*, world.*, stats.*) change on a tick only, so the tick's look is enough.
     private static void AtPress(Followed f)
     {
         if (!f.Plan.Of.Strict) Look(f);
