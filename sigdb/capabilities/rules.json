@@ -2355,19 +2355,19 @@
       "writes": [
         {
           "what": "one kiln.gameplay zone per active rule zone (ZoneOverlap.SmallestWins, allowed SteamIDs = the exempt players) denying Build/Break (no building), Terraform (no terraforming) and Loot/Transfer/Craft/Altar/Break (visitors only); the game-side refusal is kiln.gameplay's",
-          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:417"
+          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:414"
         },
         {
           "what": "PlayerRules.NoGlider for each player inside a no-glider zone who is not exempt (kiln.rules' glider gate)",
-          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:441"
+          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:438"
         },
         {
           "what": "a dead player's respawn teleport moved out of a no-respawn zone (TeleportEvent.Target), else Teleport.To after the respawn",
-          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:270"
+          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:267"
         },
         {
           "what": "the zones and last allowed respawn points kept in Kiln.Rules' world data (kiln.saves WorldData, key rule-zones)",
-          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:399"
+          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:396"
         }
       ],
       "api": [
@@ -2385,7 +2385,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Rules/RuleZoneCore.cs:164-187",
-        "managed/services/Kiln.Rules/RuleZoneRuntime.cs:112-116",
+        "managed/services/Kiln.Rules/RuleZoneRuntime.cs:109-113",
         "managed/services/Kiln.Rules/RuleZones.cs:233-243"
       ],
       "note": "The row rests on exactly these inputs; each rule's own rows (gameplay.build_hooks, gameplay.terraform_hooks, kiln.rules + rules.no_glider, kiln.combat + kiln.world, gameplay.intercept + gameplay.transfer + gameplay.altar_actions) are checked when a zone is set and in RuleZoneInfo.Enforced, not folded into this row (S5 scope). No game write of its own: the writes go through kiln.gameplay, kiln.rules, kiln.world and kiln.saves."
