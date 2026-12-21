@@ -3,6 +3,7 @@
 // FX pool that follows the FxController's rules (a start for an unknown GUID finishes the entry; an entry lives until its end
 // time, its handles are generation-checked) and two entities. It proves the queue, the guard's logic and the C# to C layouts;
 // nothing about the real game. Used by tests/ and by a lab with kiln/config/vfx.json {"sim": true}.
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -25,6 +26,11 @@ struct SimFx {
     bool has_end = false;
     uint32_t instance = 0;
     bool dead = false;
+    // the instance's 64-byte user parameter block (slot+0x74 in the game), and what a new instance starts from: the start block
+    // when the start passed one (FxParams.has), else the VFX's defaults (VfxCreateInstance's rule)
+    int res = -1;
+    uint32_t start[16] = {};
+    uint32_t block[16] = {};
 };
 
 class SimGame final : public Game {
@@ -83,12 +89,12 @@ public:
     uint32_t play_at(const Frame& f, const uint8_t guid[16], const WorldTransform& t, const FxParams& p, const FxTiming& d) override {
         last_start = p;
         last_start_transform = t;
-        return start(f, guid, d, true);
+        return start(f, guid, d, p, true);
     }
     uint32_t play_on(const Frame& f, const uint8_t guid[16], const FxAttach& a, const FxParams& p, const FxTiming& d) override {
         last_start = p;
         // the game starts an attached effect when the attachment resolves
-        return start(f, guid, d, a.entity != kSimEntityNoSlot);
+        return start(f, guid, d, p, a.entity != kSimEntityNoSlot);
     }
     void stop(const Frame& f, uint32_t fx, bool immediate) override {
         auto it = fx_.find(fx);
@@ -119,6 +125,8 @@ public:
         last_param_size = size;
         std::memcpy(last_param, data, size < sizeof last_param ? size : sizeof last_param);
         ++params_applied;
+        for (auto& kv : fx_)
+            if (kv.second.instance == instance && !kv.second.dead) set_parameter(kv.second, hash, type, data, size);
         KV_I("vfx: sim: parameter 0x%08x type 0x%08x on instance 0x%x, %zu B", hash, type, instance, size);
     }
     bool can_move() const override { return can_move_; }
@@ -175,7 +183,26 @@ public:
     // as the FxController re-creating an instance (culling, a retried start): every live FX gets a new one
     void renew_instances() {
         for (auto& kv : fx_)
-            if (kv.second.instance && !kv.second.dead) kv.second.instance = ++next_instance_;
+            if (kv.second.instance && !kv.second.dead) {
+                kv.second.instance = ++next_instance_;
+                std::memcpy(kv.second.block, kv.second.start, sizeof kv.second.block);  // from the entry's start block, not the old instance's
+            }
+    }
+    // as the FxController's retried start making an instance at last: every live FX without one gets its first, from its start block
+    void give_instances() {
+        for (auto& kv : fx_)
+            if (!kv.second.instance && !kv.second.dead) {
+                kv.second.instance = ++next_instance_;
+                std::memcpy(kv.second.block, kv.second.start, sizeof kv.second.block);
+            }
+    }
+    bool instance_block(uint32_t instance, uint32_t out[16]) const {
+        for (const auto& kv : fx_)
+            if (kv.second.instance == instance && !kv.second.dead) {
+                std::memcpy(out, kv.second.block, sizeof kv.second.block);
+                return true;
+            }
+        return false;
     }
 
 private:
@@ -222,11 +249,32 @@ private:
         std::memcpy(r + l.params + 4, &count, 4);
     }
 
-    uint32_t start(const Frame& f, const uint8_t guid[16], const FxTiming& d, bool resolved) {
+    // VfxSetParameter (docs/re/vfx.md 2.6): the last description of the name, then the type must match; a value equal
+    // to the block's changes nothing, any other is copied in as given (the caller's size), at the description's start.
+    void set_parameter(SimFx& fx, uint32_t hash, uint32_t type, const void* data, size_t size) {
+        if (fx.res < 0) return;
+        VfxParamLayout l;
+        read_params(res_[fx.res], ResLayout{}, &l);
+        const VfxParamSlot* last = nullptr;
+        for (uint32_t i = 0; i < l.count; ++i)
+            if (l.slots[i].hash == hash) last = &l.slots[i];
+        if (!last || last->type != type) return;
+        auto* b = reinterpret_cast<uint8_t*>(fx.block) + last->start;
+        if (size == last->count && std::memcmp(b, data, size) == 0) return;
+        std::memcpy(b, data, std::min(size, sizeof fx.block - last->start));
+    }
+
+    uint32_t start(const Frame& f, const uint8_t guid[16], const FxTiming& d, const FxParams& p, bool resolved) {
         const uint32_t h = (++generation_ << 24) | (next_slot_++ & 0xffffff);
         SimFx fx;
         fx.has_end = d.has != 0;
         fx.end = d.has ? f.now + d.ns : 0;
+        if (const int64_t slot = map_slot(map(nullptr), guid); slot >= 0 && values_[slot] < kSimKnown) {
+            fx.res = static_cast<int>(values_[slot]);
+            if (p.has) std::memcpy(fx.start, p.data, sizeof fx.start);
+            else std::memcpy(fx.start, res_[fx.res] + ResLayout{}.defaults, sizeof fx.start);
+            std::memcpy(fx.block, fx.start, sizeof fx.block);
+        }
         // the guard at FxStart: an unknown GUID is emptied, and the game's empty-GUID path finishes the entry
         if (map_find(map(nullptr), guid) != 1) {
             guard_refused(guid, "FxStart");
@@ -281,6 +329,8 @@ void sim_last_move(uint32_t* instance, WorldTransform* t) {
 WorldTransform sim_last_start_transform() { return sim()->last_start_transform; }
 void sim_set_can_move(bool on) { sim()->can_move_ = on; }
 void sim_renew_instances() { sim()->renew_instances(); }
+void sim_give_instances() { sim()->give_instances(); }
+bool sim_instance_block(uint32_t instance, uint32_t out[16]) { return sim()->instance_block(instance, out); }
 FxParams sim_last_start_params() { return sim()->last_start; }
 
 void sim_update() {
