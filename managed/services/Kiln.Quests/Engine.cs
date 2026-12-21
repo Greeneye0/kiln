@@ -169,7 +169,7 @@ public static partial class Quests
     public static QuestDefinition Define(QuestDefinition quest)
     {
         ArgumentNullException.ThrowIfNull(quest);
-        var mod = QuestsInternals.CurrentMod;
+        if (!QuestsInternals.TryCaller("Quests.Define", out var mod)) return quest;
         quest.ModId = mod?.Info.Id ?? quest.ModId;
         return Add(quest, mod, false);
     }
@@ -178,12 +178,13 @@ public static partial class Quests
     public static QuestNpcDefinition DefineNpc(QuestNpcDefinition npc)
     {
         ArgumentNullException.ThrowIfNull(npc);
-        var mod = QuestsInternals.CurrentMod;
+        if (!QuestsInternals.TryCaller("Quests.DefineNpc", out var mod)) return npc;
         npc.ModId = mod?.Info.Id ?? npc.ModId;
         CheckId(npc.Id, "npc");
         EnsureStarted();
-        lock (Gate) NpcRegistry[npc.FullId] = (npc, mod, false);
-        if (mod is not null) QuestsInternals.OnRetiring(mod, () => { lock (Gate) NpcRegistry.Remove(npc.FullId); });
+        if (!QuestsInternals.Register(mod, () => { lock (Gate) NpcRegistry[npc.FullId] = (npc, mod, false); },
+                () => { lock (Gate) NpcRegistry.Remove(npc.FullId); }))
+            return npc;
         NativeExport.Changed(npc.ModId);
         return npc;
     }
@@ -193,8 +194,8 @@ public static partial class Quests
         Validate(q);
         EnsureStarted();
         var entry = new Entry(q, owner, fromJson);
-        lock (Gate) Registry[q.FullId] = entry;
-        if (owner is not null) QuestsInternals.OnRetiring(owner, () => Remove(entry));
+        if (!QuestsInternals.Register(owner, () => { lock (Gate) Registry[q.FullId] = entry; }, () => Remove(entry))) return q;
+        if (owner is not null) CodeOwners.AddOrUpdate(q, owner);
         QuestObjectives.Rebuild();
         if (!fromJson) NativeExport.Changed(q.ModId);
         QuestsInternals.Info($"quest {q.FullId} defined ({q.Scope}, {q.Steps.Count} steps, journal {q.Journal}, owner {owner?.Info.Id ?? (fromJson ? q.ModId + " data" : "kiln")})");
@@ -309,9 +310,9 @@ public static partial class Quests
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(action);
-        var mod = QuestsInternals.CurrentMod;
-        lock (Gate) NamedActions[name] = (action, mod);
-        if (mod is not null) QuestsInternals.OnRetiring(mod, () => { lock (Gate) NamedActions.Remove(name); });
+        if (!QuestsInternals.TryCaller("Quests.RegisterAction", out var mod)) return;
+        QuestsInternals.Register(mod, () => { lock (Gate) NamedActions[name] = (action, mod); },
+            () => { lock (Gate) NamedActions.Remove(name); });
     }
 
     /// <summary>A code condition for JSON's <c>{"predicate": "name"}</c>.</summary>
@@ -319,9 +320,9 @@ public static partial class Quests
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(predicate);
-        var mod = QuestsInternals.CurrentMod;
-        lock (Gate) NamedPredicates[name] = predicate;
-        if (mod is not null) QuestsInternals.OnRetiring(mod, () => { lock (Gate) NamedPredicates.Remove(name); });
+        if (!QuestsInternals.TryCaller("Quests.RegisterPredicate", out var mod)) return;
+        QuestsInternals.Register(mod, () => { lock (Gate) NamedPredicates[name] = predicate; },
+            () => { lock (Gate) NamedPredicates.Remove(name); });
     }
 
     internal static (Func<QuestActionContext, Task> Run, ModContext? Owner)? NamedAction(string name)
@@ -333,8 +334,14 @@ public static partial class Quests
     internal static ModContext? OwnerOf(QuestDefinition? q)
     {
         if (q is null) return null;
+        // the mod instance that defined this very definition, also once it unloaded (a quest's actions that run on after its
+        // mod unloaded are its code, never Kiln's: QuestsInternals.CallAs runs none of them)
+        if (CodeOwners.TryGetValue(q, out var owner)) return owner;
         lock (Gate) return Registry.TryGetValue(q.FullId, out var e) ? e.Owner : null;
     }
+
+    // weak: a definition its mod's unload dropped takes its owner with it once nothing runs it any more
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<QuestDefinition, ModContext> CodeOwners = new();
 
     internal static Func<QuestContext, bool>? NamedPredicate(string name)
     {
@@ -955,10 +962,29 @@ public static partial class Quests
 /// the data owner of quest state, Kiln's log.</summary>
 internal static class QuestsInternals
 {
+    /// <summary>The raw field, for the NpcCopies tick-thread checks that compare it with their owner. A service member that
+    /// acts for its caller resolves it with <see cref="TryCaller"/>.</summary>
     public static ModContext? CurrentMod
     {
         get => ModContext.CurrentMod;
         set => ModContext.CurrentMod = value;
+    }
+
+    /// <summary>The calling mod (null: Kiln's own call), or false when the call is a late call of an unloaded mod: then it
+    /// logs once and the member does nothing (<see cref="ModContext.TryCaller"/>).</summary>
+    public static bool TryCaller(string api, out ModContext? mod) => ModContext.TryCaller(api, out mod);
+
+    /// <summary>Adds a registration of <paramref name="mod"/> that its unload removes with <paramref name="remove"/>, race-free
+    /// (<see cref="ModContext.TryRegister(Action, Action, Action)"/>): false, and nothing stays, when the mod is gone. A null
+    /// mod (Kiln's own) adds for good.</summary>
+    public static bool Register(ModContext? mod, Action add, Action remove)
+    {
+        if (mod is null)
+        {
+            add();
+            return true;
+        }
+        return mod.TryRegister(add, remove, remove);
     }
 
     public static void RunAs(ModContext? mod, Action action)
@@ -989,11 +1015,15 @@ internal static class QuestsInternals
         }
     }
 
-    public static void OnRetiring(ModContext mod, Action cleanup) => mod.Retiring += cleanup;
+    /// <summary>Runs <paramref name="cleanup"/> at the mod's unload: false (not subscribed) when the mod is already gone.</summary>
+    public static bool OnRetiring(ModContext mod, Action cleanup) => mod.TryOnRetiring(cleanup);
 
     /// <summary>Calls a mod's code as that mod: its log, and <c>await</c> in it comes back to the tick thread through its scheduler.</summary>
     public static Task CallAs(ModContext? mod, Func<Task> run)
     {
+        // a quest that runs on after its mod unloaded (or a late registration that left an action) runs none of its code
+        if (mod is not null && ModContext.LateCall("Quests.RegisterAction", mod))
+            return Task.FromException(new InvalidOperationException($"{mod.Info.Id} has unloaded."));
         using var admission = ModAttribution.Admit(mod);
         if (admission.Refused) return Task.FromException(new InvalidOperationException("Quest action owner is unavailable."));
         var outerMod = ModAttribution.Capture();

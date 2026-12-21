@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: MIT
+// Late calls into Kiln.Quests (Kiln 1.0, the late-call plan's R2 and R4): its caller helper (QuestsInternals.TryCaller and
+// Register, behind Quests.Define, DefineNpc, RegisterAction, RegisterPredicate and Dialogues.Define) and the dispatcher that
+// runs a mod's quest code (QuestsInternals.CallAs). A late call is code of a mod that already unloaded (its thread, a timer,
+// an await) that still calls Kiln: it defines nothing, keeps nothing of the mod and subscribes nothing on the retired mod.
+using Kiln.TestKit;
+using Xunit;
+
+namespace Kiln.Contract.Tests;
+
+public sealed class QuestsLateCallTests : ContractTest
+{
+    public QuestsLateCallTests() => ModAttribution.ForgetLogged();
+
+    private static ModContext NewMod(string id, ulong owner) =>
+        HostAccess.CreateContext(new ModInfo(id, id, "1.0.0", "/mods/" + id), owner, ".");
+
+    // the entries a registration left under the id, as the mod's ("mod:id") or as Kiln's own ("id")
+    private static int Kept<T>(Dictionary<string, T> registry, string id)
+    {
+        lock (Quests.Gate) return registry.Keys.Count(k => k == id || k.EndsWith(":" + id, StringComparison.Ordinal));
+    }
+
+    private static QuestDefinition Errand(string id) => new()
+    {
+        Id = id,
+        Scope = QuestScope.World,
+        Steps = { new QuestStep { Id = "only", Objectives = { new QuestObjective { Kind = QuestObjectiveKind.Custom } } } },
+    };
+
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_defines_no_quest_npc_or_dialogue()
+    {
+        var mod = NewMod("late-quests", 911);
+        var quest = Errand("late-errand");
+        var npc = new QuestNpcDefinition { Id = "late-hugo" };
+        var dialogue = new DialogueDefinition { Id = "late-talk", Nodes = { ["start"] = new DialogueNode { Text = "Hello" } } };
+        // each used to stay for good (the subscription that would remove it lands on the retired mod, or there is none for
+        // Kiln's own) and to replace the next load's definition of the same id
+        LateCalls.LateCall(mod, () => Quests.Define(quest), () => Kept(Quests.Registry, "late-errand"));
+        LateCalls.LateCall(mod, () => Quests.DefineNpc(npc), () => Kept(Quests.NpcRegistry, "late-hugo"));
+        LateCalls.LateCall(mod, () => Dialogues.Define(dialogue), () => Kept(Quests.DialogueRegistry, "late-talk"));
+        Assert.Equal(0, Kept(Quests.Registry, "late-errand") + Kept(Quests.NpcRegistry, "late-hugo") + Kept(Quests.DialogueRegistry, "late-talk"));
+    }
+
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_registers_no_quest_action_or_predicate()
+    {
+        var mod = NewMod("late-named", 912);
+        // by name and global: a late one used to replace the next load's, and the action ran as the dead mod
+        LateCalls.LateCall(mod, () => Quests.RegisterAction("late-named.reward", _ => Task.CompletedTask),
+            () => Quests.NamedAction("late-named.reward") is null ? 0 : 1);
+        LateCalls.LateCall(mod, () => Quests.RegisterPredicate("late-named.ready", _ => true),
+            () => Quests.NamedPredicate("late-named.ready") is null ? 0 : 1);
+        Assert.Null(Quests.NamedAction("late-named.reward"));
+        Assert.Null(Quests.NamedPredicate("late-named.ready"));
+    }
+
+    [Fact]
+    public void A_quest_action_of_an_unloaded_mod_runs_none_of_its_code_not_even_as_kiln()
+    {
+        var mod = NewMod("late-run", 913);
+        var quest = Errand("late-run-errand");
+        HostAccess.Current = mod;
+        Quests.Define(quest);
+        HostAccess.Current = null;
+        mod.Retire();   // its quest goes; a sequence of its actions already running goes on (an await in one of them)
+        var ran = 0;
+        // what QuestActions runs for the sequence's next Code action: the quest's owner, then the dispatcher
+        var run = QuestsInternals.CallAs(Quests.OwnerOf(quest), () => { ran++; return Task.CompletedTask; });
+        Assert.Equal(0, ran);
+        Assert.True(run.IsFaulted);   // the action fails as one whose mod is gone: its sequence notes it and goes on
+        Assert.Contains("late-run has unloaded", run.Exception!.InnerException!.Message);
+    }
+
+    [Fact]
+    public void A_quest_action_of_a_loaded_mod_still_runs_as_that_mod()
+    {
+        var mod = NewMod("live-run", 914);
+        var quest = Errand("live-run-errand");
+        HostAccess.Current = mod;
+        Quests.Define(quest);
+        HostAccess.Current = null;
+        ModContext? seen = null;
+        var run = QuestsInternals.CallAs(Quests.OwnerOf(quest), () => { seen = ModContext.CurrentMod; return Task.CompletedTask; });
+        Assert.True(run.IsCompletedSuccessfully);
+        Assert.Same(mod, seen);
+        mod.Retire();
+    }
+}

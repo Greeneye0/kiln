@@ -159,12 +159,16 @@ internal static class WithheldIds
         lock (Gate)
         {
             // a late call of a mod that already unloaded (an await resuming after its unload): its ids went with it, and
-            // a copy kept now would never be dropped. The mod stops being alive before Retire takes this lock.
-            if (mod is { Alive: false }) return;
+            // a copy kept now would never be dropped. The watch subscribes under this lock and refuses a gone mod, so a
+            // mod that unloads meanwhile has its Retire take the lock after the entry is in.
+            if (mod is { Gone: true }) return;
+            if (mod is not null && !Watched.Contains(mod))
+            {
+                if (!QuestsInternals.OnRetiring(mod, () => Retire(mod, owner))) return;
+                Watched.Add(mod);
+            }
             Sets[(owner, player)] = held;
-            if (mod is null || !Watched.Add(mod)) return;
         }
-        QuestsInternals.OnRetiring(mod, () => Retire(mod, owner));
     }
 
     // kiln.knowledge's experience_guard_get (since 1.0), or null on an older kiln.knowledge or without it.

@@ -64,13 +64,14 @@ public static class Dialogues
     public static DialogueDefinition Define(DialogueDefinition dialogue)
     {
         ArgumentNullException.ThrowIfNull(dialogue);
-        var mod = QuestsInternals.CurrentMod;
+        if (!QuestsInternals.TryCaller("Dialogues.Define", out var mod)) return dialogue;
         dialogue.ModId = mod?.Info.Id ?? dialogue.ModId;
         var problems = Check(dialogue);
         if (problems.Count > 0) throw new ArgumentException(string.Join("; ", problems));
         Quests.EnsureStarted();
-        lock (Quests.Gate) Quests.DialogueRegistry[dialogue.FullId] = (dialogue, mod, false);
-        if (mod is not null) QuestsInternals.OnRetiring(mod, () => { lock (Quests.Gate) Quests.DialogueRegistry.Remove(dialogue.FullId); });
+        if (!QuestsInternals.Register(mod, () => { lock (Quests.Gate) Quests.DialogueRegistry[dialogue.FullId] = (dialogue, mod, false); },
+                () => { lock (Quests.Gate) Quests.DialogueRegistry.Remove(dialogue.FullId); }))
+            return dialogue;
         NativeExport.Changed(dialogue.ModId);
         return dialogue;
     }

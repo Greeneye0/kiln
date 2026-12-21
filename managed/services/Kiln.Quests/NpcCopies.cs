@@ -47,7 +47,7 @@ public static partial class Quests
             }
             foreach (var npc in definitions) NpcRegistry[npc.FullId] = (npc, owner, false);
         }
-        QuestsInternals.OnRetiring(owner, () =>
+        void Forget()
         {
             lock (Gate)
                 foreach (var npc in definitions)
@@ -57,7 +57,13 @@ public static partial class Quests
                         Dialogues.Unbind(npc.FullId);
                     }
             // As for DefineNpc, retirement must not erase the mod's other next-start quest exports.
-        });
+        }
+        if (!QuestsInternals.OnRetiring(owner, Forget))
+        {
+            // it unloaded since the check above: nothing of it stays, and the group answers as it does after an unload
+            Forget();
+            return new NpcCopies(owner.Info.Id, id, template, definitions, world);
+        }
         NativeExport.Changed(owner.Info.Id);
         return new NpcCopies(owner.Info.Id, id, template, definitions, world);
     }
