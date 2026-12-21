@@ -83,6 +83,18 @@ public sealed class TamingFacadeTests : IDisposable
         Assert.Empty(Taming.Definitions);
     }
 
+    // The late answer keeps the result's contract: its reason's first word is the refusal (DefinitionGone, not Other).
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_is_refused_DefinitionGone()
+    {
+        var wolf = TamingFixture.Def(new WeakenStep(0.5)) with { Id = "tame-gone:wolf" };
+        var old = Mod("tame-gone");
+        TamingDefinitionResult? r = null;
+        Kiln.TestKit.LateCalls.LateCall(old, () => r = Taming.Define(wolf), () => Taming.Definitions.Count, Kiln.TestKit.LateCallShapes.OnTick);
+        Assert.NotNull(r);
+        Assert.Equal((false, TamingRefusal.DefinitionGone, (TamingDefinition?)null), (r.Ok, r.Refusal, r.Definition));
+    }
+
     [Fact]
     public void Without_Kiln_Taming_a_definition_names_kiln_taming()
     {

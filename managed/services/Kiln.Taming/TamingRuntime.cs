@@ -185,7 +185,7 @@ internal static class TamingRuntime
     internal static TamingDefinitionResult Define(TamingDefinition d, string mod, ModContext? ctx)
     {
         if (ctx is not null && ctx.Info.Id != mod) ctx = null;
-        if (ctx is not null && !Watch(ctx, mod)) return new TamingDefinitionResult(false, "the mod has unloaded", null);
+        if (ctx is not null && !Watch(ctx, mod)) return new TamingDefinitionResult(false, "DefinitionGone: the mod has unloaded", null);
         var r = Engine.Define(d, mod);
         if (ctx is null) return r;
         Contexts[TamingGateStore.ModOf(d.Id)] = ctx;
@@ -193,7 +193,7 @@ internal static class TamingRuntime
         if (ctx.Gone)
         {
             _engine?.RemoveMod(mod);
-            return new TamingDefinitionResult(false, "the mod has unloaded", null);
+            return new TamingDefinitionResult(false, "DefinitionGone: the mod has unloaded", null);
         }
         return r;
     }
