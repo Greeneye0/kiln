@@ -9,27 +9,33 @@ namespace Kiln.Api.Tests;
 
 public sealed class LateCallHelperTests : KilnTest
 {
-    // A value per mod id, as many services keep: the risky kind, since the same mod loaded again reads the same id.
-    private static readonly Dictionary<string, string> Values = new(StringComparer.Ordinal);
+    // A value per mod id, as many services keep: the risky kind, since the same mod loaded again reads the same id. The
+    // instance that set it is kept beside it, so the converted member's undo and cleanup take back only their own entry.
+    private static readonly Dictionary<string, (ModContext? Owner, string Value)> Values = new(StringComparer.Ordinal);
     private static readonly object Lock = new();
 
     private static string State()
     {
-        lock (Lock) return string.Join(";", Values.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + "=" + p.Value));
+        lock (Lock) return string.Join(";", Values.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + "=" + p.Value.Value));
     }
 
-    /// <summary>A member converted as R2-R4 convert one: TryCaller, then TryRegister with the per-mod cleanup.</summary>
+    /// <summary>A member converted as R2-R4 convert one: TryCaller, then TryRegister with the per-mod cleanup, whose undo and
+    /// cleanup compare the instance (the next load of the same id may hold the entry by then).</summary>
     private static void Converted(string value)
     {
         if (!ModContext.TryCaller("Test.Converted", out var mod)) return;
         var id = mod?.Info.Id ?? "kiln";
-        void Remove() { lock (Lock) Values.Remove(id); }
         if (mod is null)
         {
-            lock (Lock) Values[id] = value;
+            lock (Lock) Values[id] = (null, value);
             return;
         }
-        mod.TryRegister(() => { lock (Lock) Values[id] = value; }, Remove, Remove);
+        void Remove()
+        {
+            lock (Lock)
+                if (Values.TryGetValue(id, out var entry) && ReferenceEquals(entry.Owner, mod)) Values.Remove(id);
+        }
+        mod.TryRegister(() => { lock (Lock) Values[id] = (mod, value); }, Remove, Remove);
     }
 
     /// <summary>A member as most read their caller today: the raw field, null as Kiln's, the plain subscription.</summary>
@@ -37,7 +43,7 @@ public sealed class LateCallHelperTests : KilnTest
     {
         var mod = ModContext.CurrentMod;
         var id = mod?.Info.Id ?? "kiln";
-        lock (Lock) Values[id] = value;
+        lock (Lock) Values[id] = (mod, value);
         if (mod is not null) mod.Retiring += () => { lock (Lock) Values.Remove(id); };
     }
 
