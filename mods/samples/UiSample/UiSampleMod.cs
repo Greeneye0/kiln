@@ -6,7 +6,8 @@ namespace UiSample;
 /// <summary>
 /// Kiln.Ui in three parts:
 ///  - a HUD line (top right): overlay frames per second and the client state;
-///  - a window (F8, remappable in the Kiln menu's Keys tab) with a checkbox, a slider, a text field and a button;
+///  - a window (F8, remappable in the Kiln menu's Keys tab) with a checkbox, a slider, a text field, a button and,
+///    optionally, the game's own status icons, listed by the paths UiGameLook.ArtPaths discovers (experimental);
 ///  - a toast when the window's button is pressed.
 /// </summary>
 public sealed class UiSampleMod : Mod
@@ -16,6 +17,8 @@ public sealed class UiSampleMod : Mod
     private int _frames;
     private double _fps, _acc;
     private bool _showHud = true;
+    private bool _showIcons;
+    private IReadOnlyList<string> _iconPaths = [];
     private float _size = 1.0f;
     private string _name = "Kiln";
     private int _clicks;
@@ -40,7 +43,7 @@ public sealed class UiSampleMod : Mod
             }
         };
         _hud = Hud.Show("uisample.fps", () => _showHud ? $"overlay {_fps:F0} fps | {Describe()}" : "", HudAnchor.TopRight, Color.Orange);
-        _window = Ui.Window("UI sample", Draw, new UiWindowOptions { StartOpen = false, Width = 380, Height = 260, Position = (0.75f, 0.4f) });
+        _window = Ui.Window("UI sample", Draw, new UiWindowOptions { StartOpen = false, Width = 380, Height = 260, Position = (0.75f, 0.4f), AutoResize = true });
         KeyBindings.Register("uisample.window", "F8", () => _window.Toggle(), "Toggle the sample window");
         Log.Info("uisample: HUD line and window ready; F8 toggles the window, Insert opens the Kiln menu");
     }
@@ -73,6 +76,27 @@ public sealed class UiSampleMod : Mod
         ui.SameLine();
         if (ui.Button("Close")) _window!.Hide();
         ui.Progress(_size / 3f, $"{_size:F2}");
+        ui.Separator();
+        ui.Checkbox("List the game's status icons", ref _showIcons);
+        if (_showIcons)
+        {
+            // UiGameLook.ArtPaths (experimental) lists the UI-config texture fields this game build declares; ArtAt
+            // resolves each path. A hardcoded name turns into a Missing picture silently when a game update
+            // renames the field; this list is what the build the player runs actually has. It holds for the
+            // process, so it is asked once (again only while it is empty) rather than every frame.
+            if (_iconPaths.Count == 0) _iconPaths = UiGameLook.ArtPaths("icons.statusIcons.");
+            var paths = _iconPaths;
+            ui.TextDisabled(paths.Count == 0
+                ? "No UI config here (a dedicated server, or no keen::FbUiBundle in this build)."
+                : $"{paths.Count} icons.statusIcons.* paths this build declares:");
+            foreach (var path in paths)
+            {
+                if (UiGameLook.ArtAt(path) is { Image: { } icon }) ui.Image(icon, 16, 16);
+                else ui.Space(16, 16);  // still loading or missing: keep the row's place
+                ui.SameLine();
+                ui.Text(path);
+            }
+        }
     }
 
     public override void OnUnload() => Log.Info("uisample: unloaded");

@@ -162,8 +162,10 @@ load it instead of failing at the first call. Pages: `docs/kiln/modding/game-loo
   width and height are capped at the display since 0.2.37, so a 1560 x 860 page still fits at the largest Kiln size.
 - **The pieces.** Sizes are UI units (pixels at 1920 x 1080, times `ui.Scale`). `UiGameLook` gives the tokens (`UiToken`, `UiMetric`),
   the game's text styles (`GameTextStyle.UiScreenTitle` to `UiPlaceholder`, `ui.StyledText`), its art (`UiGameLook.ArtAt(path)`,
-  `ui.NineSlice`) and controller glyphs; `ui.TokenOverride` changes a token for one window. The widget set: `ui.ActionButton`, `Toggle`,
-  `CheckOption`, `ValueSlider`, `Dropdown`, `TextBox`, `SearchField`, `TabStrip`, `KeyHint`, `HintBar`, `ListRow` with `UiScrollList`,
+  `ui.NineSlice`) and controller glyphs; `UiGameLook.ArtPaths(prefix)` (since 0.2.0-dev.33.23) lists the art paths this
+  build declares, so a mod asks instead of hardcoding names; `ui.TokenOverride` changes a token for one window. The widget
+  set: `ui.ActionButton`, `Toggle`, `CheckOption`, `ValueSlider`, `Dropdown`, `TextBox`, `SearchField`, `TabStrip`, `KeyHint`,
+  `HintBar`, `ListRow` with `UiScrollList`,
   `Card`, `ItemSlotTile`, `ValueRow`, `StateBadge`, `InfoTip`, `InfoLine`, `Meter`, `SectionDivider`, `FocusRing`, `BeginGamePanel` /
   `EndGamePanel`, with `UiWidgetOptions` and `ui.LastWidget`. Check `UiWidgets.Available` (false on a dedicated server); keep a plain
   ImGui path for it.

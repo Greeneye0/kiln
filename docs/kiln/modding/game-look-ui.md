@@ -255,6 +255,37 @@ if (frame is null || !ui.NineSlice(frame, x0, y0, x1, y1, t[UiToken.Trim]))
     ui.DrawRect(UiLayer.Window, x0, y0, x1, y1, t[UiToken.Edge], 0, 2 * ui.Scale);  // the flat fallback: an outline
 ```
 
+### Discovering paths
+
+Since 0.2.0-dev.33.23 (mod API 0.2.71). `UiGameLook.ArtPaths(prefix)` lists the texture field paths this build's UI
+configuration declares, the dotted names `ArtAt` takes, so you do not hardcode them. It walks the game's own
+reflection, the same field tree `ArtAt` resolves against (`keen::FbUiBundle` and its nested structs, the fields of type
+`UiTexture` or `UiNineSliceTexture`), and answers them sorted. `prefix` keeps the paths that start with it (ordinal, on
+the whole dotted path; null or empty lists them all). It is a plain string prefix, not matched per path segment: a
+trailing dot (`"icons.statusIcons."`) scopes the list to that subtree. Every listed path is one `ArtAt` takes (letters,
+digits and `_` between the dots, at most 255 characters). A path says the field exists in this build; whether its
+picture can be read stays `ArtAt`'s answer (`Loading`, then `Ready` or `Missing`). The list is empty on a dedicated
+server, or where the game's reflection has no `keen::FbUiBundle`. The walk runs once per process and is kept, so you
+can ask once and keep the list.
+
+The paths are the game's own field names, so they follow a game update: ask at run time and a renamed field shows up
+as a changed list, not as a `Missing` picture behind a name your mod hardcoded. In the current game build the status
+icons are under `icons.statusIcons.` (`happy`, `sheltered`, `bed`, `food`, `foodAnimals`, `warmth`, `location`, and
+the game's own spellings `bedStandlone`, `shelteredStandlone`, `fullfilledNpcNeeds`), the taming ones under
+`icons.taming.` (`tamingIconEmpty`, `tamingIconPending`, `tamingIconFull`, `tamingAttention`, `tamingAlert`,
+`tamingAlertOutline`); the rest of `icons.` (`genericIcons.`, `baseInfo.`, ...) holds the game's other icon sets.
+
+```csharp
+var y = y0;
+foreach (var path in UiGameLook.ArtPaths("icons.statusIcons."))
+{
+    var art = UiGameLook.ArtAt(path);  // Loading on the first frames, then Ready or Missing
+    if (art is { State: UiArtState.Ready })
+        ui.NineSlice(art, x0, y, x0 + 32 * ui.Scale, y + 32 * ui.Scale);  // screen pixels; white masks read on the dark window
+    y += 36 * ui.Scale;  // each icon keeps its row while it loads
+}
+```
+
 ## Sounds
 
 `UiGameLook.PlaySound(UiSound.Confirm)` plays one of the game's own menu sounds (hover, focus, click, confirm, back,
