@@ -63,7 +63,9 @@ once, under `write`. `TryReadOther<T>` and `TryWriteOther<T>` use declared acces
 per program). Each name is looked up once per program and world, so calling them per entity costs no allocation or lock.
 The lists need no particular order (since 1.0): kiln.world lays a declaration out by the type order of the world that
 runs it, which is not name order in general (`DynamicAggro` is type #7 and `CurrentTransform` #129 on one game build),
-and a call whose world has stopped reads nothing (false, no events; the mod log says so once per program). A `"both"` declaration on a game client is one
+and a call whose world has stopped reads nothing (false, no events; the mod log says so once per program). That holds
+for the declarations a C# mod binds; a native plugin that binds one with `bind_program` gets name order, and a world
+whose type order differs refuses it, as before 1.0 ([world.md](../services/world.md#registering-a-program)). A `"both"` declaration on a game client is one
 program for two worlds and keeps name order: when kiln.log says a world refused it for its type order, declare it once
 with `"world": "server"` and once with `"client"`.
 Writes mark the game's replication/save tracker. `otherWrite` is passed to the engine's descriptor before it builds

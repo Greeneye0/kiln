@@ -225,8 +225,25 @@ int main() {
     // kiln.internal.owners: grants live with the owner and go when it is revoked
     {
         const KilnOwnersInternalApi* t = reg::owners_internal_table();
-        check(t && t->header.size == 32 && t->header.version == 2 && t->grant && t->grants && t->owner_id,
-              "kiln.internal.owners: the table is v2 (owner_id appended at 24) and complete");
+        check(t && t->header.size == 40 && t->header.version == 3 && t->grant && t->grants && t->owner_id && t->managed_host,
+              "kiln.internal.owners: the table is v3 (owner_id appended at 24, managed_host at 32) and complete");
+        {  // v3 managed_host: only owners the managed host made (kiln.world's test of a Kiln.Api binding), for good
+            const KilnOwner host_mod = reg::owner_create_managed_host("mod:aggro-order"), host_self = reg::owner_create_managed_host("host");
+            const KilnOwner plugin = reg::owner_create("plugin:aggro-native.dll"), named = reg::owner_create("mod:aggro-order");
+            const KilnOwner external = reg::owner_create_external("mod:aggro-order");
+            check(t->managed_host(host_mod) == 1 && t->managed_host(host_self) == 1,
+                  "managed_host: an owner Kiln.Host made (a managed mod's, its own) is 1");
+            check(t->managed_host(plugin) == 0 && t->managed_host(named) == 0 && t->managed_host(external) == 0,
+                  "managed_host: a plugin's owner is 0, also one whose id reads like a managed mod's");
+            check(t->managed_host(0) == 0 && t->managed_host(424245) == 0, "managed_host: the core (0) and an owner never made are 0");
+            reg::owner_revoke(host_mod);
+            reg::owner_revoke(plugin);
+            check(t->managed_host(host_mod) == 1 && !reg::owner_managed_host(host_mod) && t->managed_host(plugin) == 0,
+                  "managed_host: revoked, Kiln.Host's owner stays 1 (an id is never reused) and a plugin's stays 0");
+            reg::owner_revoke(host_self);
+            reg::owner_revoke(named);
+            reg::owner_revoke(external);
+        }
         {  // v2 owner_id: the core's id of a live owner (kiln.registry binds its callers with it)
             const KilnOwner m = reg::owner_create("mod:Fishing-Plus");
             char buf[64];

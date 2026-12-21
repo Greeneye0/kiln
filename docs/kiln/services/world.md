@@ -571,7 +571,7 @@ if (W->register_program(owner, &d, &g_prog) == KILN_OK)
   because you may already hold a slot number from `program_slot`. kiln.log names the group, each component with its
   engine index and the ones that move (`program X refused: ... other_write: Durability #5, Fuel #10, Health #40*,
   WeaponGemSlot #30*`); list names whose indices follow name order, split the program, or take the world's own order
-  (next point; a mod's `kiln.programs.json` declaration for one world takes it since 1.0). `program_info.iter_size` is the
+  (next point; a C# mod's `kiln.programs.json` declaration for one world takes it since 1.0). `program_info.iter_size` is the
   iterator size. kiln.world also compares the engine's group counts with
   its own on every update.
 - **Slots in the world's own order** (since 1.0): with `KILN_PROGRAM_WORLD_SLOTS` in `flags` the type order never refuses
@@ -582,15 +582,17 @@ if (W->register_program(owner, &d, &g_prog) == KILN_OK)
   that runs other people's mods), when they cannot follow the type order, or when a game update that reorders them must
   not stop you. Kiln's own tracked-write program and kiln-emf's programs use it, and since 1.0 so does every mod
   declaration in `kiln.programs.json` that runs in one world of the process (`"world"` `server`, `client` or
-  `prediction`, and `both` where only one of its worlds is reserved, as on a dedicated server): its binding
-  (`bind_program`, `bind_program_world`, managed `EcsPrograms`) gets the slots of the world that runs it when it asks in
-  the program's update. The managed context asks in the first call of each world (it keys them by the call's
-  `game_world_session`, read when the call starts) and reads nothing in a call that has no layout (the mod log says so
-  once per binding); mod code is unchanged, and a declaration whose names already follow the type order gets the same
-  slots as before. A binder that asks `program_slot` anywhere else while no world has laid the declaration out (a native
-  plugin that asks at bind, as before 1.0) gets the name-order slot, and the declaration keeps name order and the
-  raw-layout guard from then on, as before; kiln.log says so once, and a world that refuses it over the order says to
-  ask in the update. A `both` declaration reserved for both worlds (a game client, a mod for both sides) is one program
+  `prediction`, and `both` where only one of its worlds is reserved, as on a dedicated server) and that a C# mod binds
+  (managed `EcsPrograms`): its slots are those of the world that runs it. The managed context asks in the first call of
+  each world (it keys them by the call's `game_world_session`, read when the call starts) and reads nothing in a call
+  that has no layout (the mod log says so once per binding); mod code is unchanged, and a declaration whose names
+  already follow the type order gets the same slots as before. A native plugin that binds a declaration
+  (`bind_program`, `bind_program_world`) gets what it got before 1.0, whether it asks `program_slot` or not: the
+  name-order slots at any time and the raw-layout guard. A world whose type order differs refuses the declaration (a
+  server bind after such a world refused it gets `KILN_ERR_UNAVAILABLE`; a client world that runs when the bind comes
+  refuses it for that world), and the reason names `KILN_PROGRAM_WORLD_SLOTS`: a native program that should follow
+  each world's order registers itself with it. kiln.world tells the bindings apart by their owner: Kiln.Api binds with
+  the owner Kiln.Host made for the C# mod. A `both` declaration reserved for both worlds (a game client, a mod for both sides) is one program
   for two worlds with one layout: it keeps name order, and when a world refuses it for that, the reason says to declare
   it once with `"world": "server"` and once with `"client"`.
 
