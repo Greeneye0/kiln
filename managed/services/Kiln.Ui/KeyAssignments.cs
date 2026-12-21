@@ -31,8 +31,9 @@ public sealed class KeyContext
 {
     private string? _active;
 
-    /// <summary>The value Kiln sets <see cref="Active"/> from ("game.screen"), for the context of a data pack's key (its
-    /// <c>context</c>); null for one made in code. Since 1.0.</summary>
+    /// <summary>The value Kiln sets <see cref="Active"/> from: the name a data pack writes in its key's <c>context.of</c>
+    /// ("game.screen"), a config entry's in full ("config.&lt;config id&gt;/&lt;path&gt;"). Null for a context made in code.
+    /// Since 1.0.</summary>
     public string? Follows { get; internal init; }
 
     /// <summary>Which value can fire now, or null to activate none. Compared ordinally. Any thread. Kiln sets it for a context
