@@ -119,7 +119,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Taming/NativeTaming.cs:731-744",
-        "managed/services/Kiln.Taming/NativeTaming.cs:894-954",
+        "managed/services/Kiln.Taming/NativeTaming.cs:896-956",
         "managed/services/Kiln.Taming/TamingStartup.cs:57-76"
       ],
       "confidence": "checked",

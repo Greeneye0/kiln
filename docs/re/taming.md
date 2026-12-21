@@ -125,7 +125,8 @@ that lasts 3.75 s while the animal eats the right bait; a petting while it does 
 Nothing in the game's taming is hooked. Kiln (Kiln.Taming's `NativeTaming`) reads the Wildlife template's taming setup by
 its reflection paths (`Wildlife.enabledFeatures`, `Wildlife.tamingSetup.*`, `Wildlife.tamingPetInteractionSequence`,
 through kiln.creatures, once per template), the per-entity `DynamicWildlife` by its bytes (its size is checked against
-this build's reflection), and `IsTame`. It plays the animal's own pet sequence for a server-side step
+this build's reflection; `hasFullyAtenFoodBait` only when a meal's bait went, through a shape of its own, so a build
+without it keeps the rest: section 11), and `IsTame`. It plays the animal's own pet sequence for a server-side step
 (`Abilities.PlaySequence`, not aborting what runs), places the animal's favourite bait (section 11, held off), and
 leaves every native offer alone. Signatures: 19e's four programs
 resolve exactly once at the same RVAs on both current exes (`out/tame/re/sigcheck-{server,client}-taming.log`): nothing
@@ -605,9 +606,16 @@ wild dogs (`Animal_Wildlife_Dog_05_white_AG2`), each 2 m from its favourite bait
   writes (to revision 11), and after a restart of the same world (revision 13 loaded, a new process) none was there.
 - **A bait the player throws carries `DoNotSave` too** (the scans of `player`), so the game never saves a bait; a placed
   one is the same, whichever of Kiln's transient flag and the template's own component put it there.
-- **Kiln's watch reports a bait taken away mid-meal as eaten.** In `old` the lab mod destroyed a plain spawned bait 0.18 s
-  into the meal, and `NativeBaitEatenEvent` said `eaten (no step)` before the dog was removed. The watch checks only that
-  the bait entity is gone, so a pickup during a meal would read the same. This is the watch, for thrown baits as well.
+- **Kiln's watch reported a bait taken away mid-meal as eaten** (fixed since). In `old` the lab mod destroyed a plain
+  spawned bait 0.18 s into the meal, and `NativeBaitEatenEvent` said `eaten (no step)` before the dog was removed. The
+  watch checked only that the bait entity was gone, so a pickup during a meal read the same, for thrown baits as well.
+  It now also asks the game's own mark of a finished meal, `hasFullyAtenFoodBait` (sections 3 and 9.2), and says
+  nothing while it is clear, unless the progress rose as the bait went (the step took it). The scans show the mark set
+  after a whole meal (`player`: Roaming, `ate` true) and after a step (`placestep`: at update 15693 still state 15
+  with no bait, progress 1, `ate` true; at 15706 Roaming, `ate` still true). No scan saw a dog after a bait was taken
+  away mid-meal (`old` and `template` removed the dog right after), so that the mark stays clear then is section 3's
+  static reading, not yet tested on a live server. A build whose kiln.types cannot read the mark keeps
+  `taming.native`; there the watch counts any bait gone, as before, and kiln.log says so once.
 
 **Switched on (December 20).** `taming.native_bait` is on wherever a server world runs, a dedicated server or a world a
 game hosts, still experimental (KILNX002); the lab switch (`kiln/control/taming-bait.lab`) is gone. **Still open:** not

@@ -257,6 +257,12 @@ follows the game's count, so your taming can be the game's, Kiln's, or both.
 `NativeTaming.PetStep(creature, player)` makes the server's step that player's. What an owner means is still your mod's
 choice: these say who petted.
 
+**A bait eaten.** `NativeBaitEatenEvent` (your hook's `BaitEaten`) means the game finished the meal: the animal ate the
+bait to the end, or a step took it (`Counted`). A bait a player picks up, or a mod removes, in the middle of a meal gives
+none, so a reward or refund on it is paid only for a real meal. The pickup itself is an `ItemsReceivedEvent` with the
+bait as its `Source`. On a game build where Kiln cannot read the game's mark of a finished meal, any bait gone mid-meal
+still counts, as in 0.2.0-dev.33.22 (kiln.log says so). See [A finished bait](../services/taming.md).
+
 **One animal, not one id.** The game reuses an entity id once its entity is gone. Since 1.0 Kiln's watch checks each
 animal's entity serial, so an animal that takes a gone animal's id is a new animal to it: no step, bait or tame from the
 old one's state, and `TamedBy` and `LastStepBy` start empty. A `NativeTamedEvent` (and your hook's `Tamed`) means the

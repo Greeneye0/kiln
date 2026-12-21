@@ -155,18 +155,25 @@ public sealed class NativeTamingTests : IDisposable
             Alive.Add(e);
         }
 
-        public void Set(EntityId e, byte state, uint bait = 0, byte progress = 0)
+        // ate: the game's mark of a finished meal (hasFullyAtenFoodBait): set when it ate a bait to the end or a step took it,
+        // and kept until its next meal starts; clear while it eats and after a bait went away mid-meal
+        public void Set(EntityId e, byte state, uint bait = 0, byte progress = 0, bool ate = false)
         {
             var d = Parts[(e, "DynamicWildlife")];
             d[NativeTamingRuntime.State] = state;
             BinaryPrimitives.WriteUInt32LittleEndian(d.AsSpan(NativeTamingRuntime.Bait), bait);
             d[NativeTamingRuntime.Progress] = progress;
+            d[AteAt] = ate ? (byte)1 : (byte)0;
         }
     }
+
+    // DynamicWildlife.hasFullyAtenFoodBait on the server builds of sigdb (taming/DynamicWildlife.hasFullyAtenFoodBait)
+    internal const int AteAt = 0x8d;
 
     internal static void InstallLayouts()
     {
         NativeTamingRuntime.DynamicLayout = () => new(0xb0, [0, 0x88, 0x8e]);
+        NativeTamingRuntime.MealLayout = () => new(0xb0, [AteAt]);
         NativeTamingRuntime.ActorLayout = () => new(3832, [0x78, 0x80]);
         NativeTamingRuntime.OfferLayout = () => new(0x38, [0, 0x18]);
     }
@@ -263,9 +270,9 @@ public sealed class NativeTamingTests : IDisposable
         _w.Set(Dog, 15, bait: 9001);
         NativeTamingRuntime.Tick(10);
         Assert.Empty(_events);
-        // eaten to the end without a petting: the bait is gone, no step
+        // eaten to the end without a petting: the bait is gone, no step, and the game marked the meal done
         _w.Alive.Remove(new EntityId(9001));
-        _w.Set(Dog, 0);
+        _w.Set(Dog, 0, ate: true);
         NativeTamingRuntime.Tick(15);
         var wasted = Assert.IsType<NativeBaitEatenEvent>(Assert.Single(_events));
         Assert.Equal((Dog, new EntityId(9001), false), (wasted.Creature, wasted.Bait, wasted.Counted));
@@ -275,7 +282,7 @@ public sealed class NativeTamingTests : IDisposable
         _w.Set(Dog, 15, bait: 9002);
         NativeTamingRuntime.Tick(20);
         _w.Alive.Remove(new EntityId(9002));
-        _w.Set(Dog, 0, progress: 1);
+        _w.Set(Dog, 0, progress: 1, ate: true);
         NativeTamingRuntime.Tick(25);
         var p = _events.OfType<NativeTamingProgressEvent>().Single();
         Assert.Equal((0, 1, 2, NativeTamingCause.Step), (p.Before, p.After, p.Required, p.Cause));

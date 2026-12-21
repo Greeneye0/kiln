@@ -142,7 +142,9 @@ Kiln changes none of that.
 
 - `NativeTaming.Read(entity)` says where an animal is (`NativeTamingState`: `Phase`, `Progress`, `Required`, `Bait`,
   `BaitTemplate` (the favourite bait's template Guid), `EatDuration`); `NativeTamedEvent`, `NativeTamingProgressEvent`, `NativeBaitEatenEvent`
-  report it. Ask `NativeTaming.Available` (`taming.native`).
+  report it. Ask `NativeTaming.Available` (`taming.native`). `NativeBaitEatenEvent` (a hook's `BaitEaten`) comes only for a meal
+  the game finished (eaten to the end, or a step took it): a bait picked up or removed mid-meal gives none (the pickup is an
+  `ItemsReceivedEvent` with the bait as `Source`), except on a build where Kiln cannot read the game's mark (then as in 33.22).
 - A `NativeStep` in a definition follows the game's count, so a taming can be the game's, Kiln's, or both. The game keeps no owner,
   but Kiln names who made each step it watched (`taming.native_observe`, on where the sigdb feature `taming.native_flow`
   resolves): `NativeTamingProgressEvent.By`, `NativeTamedEvent.TamedBy` and `StepsBy`, `NativeTamingState.TamedBy` and
