@@ -584,7 +584,8 @@ if (W->register_program(owner, &d, &g_prog) == KILN_OK)
   ```
 
   An unknown name still refuses the whole program. When a world's order is not name order, kiln.log says it once per
-  program, with the game build (the start of the exe's SHA-256) and the types: `program X: on this game build
+  program (again only when a later world moves other types), with the game build (the start of the exe's SHA-256) and
+  the types: `program X: on this game build
   (0123456789ab) the server world orders types differently from their names, and its slots follow the world (...):
   events_in: DiedEvent #30*, HitEvent #10*`. The flag is kiln.world's own and never reaches the engine; it is for a
   program of one world, as every native registration is. An older kiln.world refuses it as an unsupported flag, so check

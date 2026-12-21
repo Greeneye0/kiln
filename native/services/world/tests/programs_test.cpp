@@ -262,6 +262,9 @@ int main() {
     check((program_capabilities()&KILN_WORLD_CAP_TRACKED_WRITES)!=0,"the capability word carries tracked writes");
     check((program_capabilities()&KILN_WORLD_CAP_NAMED_READ)!=0,"the capability word carries the named services");
     check((program_capabilities()&KILN_WORLD_CAP_WORLD_SLOTS)!=0,"the capability word carries KILN_PROGRAM_WORLD_SLOTS");
+    static_assert(KILN_PROGRAM_WORLD_SLOTS==0x10000u && KILN_WORLD_CAP_WORLD_SLOTS==(1u<<8),
+                  "frozen at 1.0, and the 33.x port carries the same values: never renumber them");
+    static_assert((KILN_PROGRAM_WORLD_SLOTS&0x5e1du)==0,"no bit the game's own program descriptors use (sigdb/programs: 0x5e1d)");
     static uintptr_t fake_world[4]{};
     static uintptr_t fake_registry[64]{};
     fake_world[0]=reinterpret_cast<uintptr_t>(fake_registry);
@@ -631,6 +634,12 @@ int main() {
               register_program(5,&unknown,&hu,false)==KILN_OK,"a program of each kind, for any owner");
         const KilnProgramDesc declared_events=desc("mod_declaration",in,3,0);
         check(reserve_program("some-mod","events",&declared_events)==KILN_OK,"and a mod's own declaration");
+        // without the flag, in an order the world shares (HitEvent #10, PickupEvent #20): as before 1.0, name-order slots
+        // before, in and after every world, and the engine's descriptor as it was
+        const KilnStr agree[]={kstr("HitEvent"),kstr("PickupEvent")};
+        const KilnProgramDesc same=desc("plain_same_order",agree,2,0);
+        KilnHandle hs=0;
+        check(register_program(5,&same,&hs,false)==KILN_OK,"a plain program whose names follow the world's order");
         auto slot=[&](KilnHandle h,const char* n) {return program_slot(h,KILN_SLOT_EVENT_IN,kstr(n));};
         check(slot(hp,"HitEvent")==2 && slot(ho,"HitEvent")==-1,"before a world: provisional slots by name, or none with the flag");
         check(g_programs[ho-1]->desc.flags==(KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY),"the engine's descriptor never holds Kiln's own bit");
@@ -642,6 +651,10 @@ int main() {
         check(last_error.find("program mod_declaration refused: the engine's type order differs from name order for these components (")!=std::string::npos,
               "a mod's declaration has no such flag: its refusal does not name one");
         check(st(ho)==KILN_PROGRAM_ACTIVE,"the flagged one is registered in the same world");
+        check(st(hs)==KILN_PROGRAM_ACTIVE && slot(hs,"HitEvent")==1 && slot(hs,"PickupEvent")==2 &&
+              g_programs[hs-1]->desc.flags==(KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY) &&
+              last_info.find("program plain_same_order: on this game build")==std::string::npos,
+              "without the flag: registered as before, its name-order slots, no line about moved types");
         check(slot(ho,"HitEvent")==1 && slot(ho,"PickupEvent")==2 && slot(ho,"DiedEvent")==3 && slot(ho,"OtherEvent")==-1,
               "program_slot answers in this world's type order; a name it did not declare is still -1");
         check(count(last_info,"0123456789ab")==1 && last_info.find("program ordered: ")!=std::string::npos &&
@@ -651,6 +664,8 @@ int main() {
               "an unknown name still refuses a flagged program, and it has no slots");
         stops(first);
         check(slot(ho,"HitEvent")==-1 && st(ho)==KILN_PROGRAM_PENDING,"the world stopped: no slots until the next one");
+        check(slot(hs,"HitEvent")==1 && slot(hs,"PickupEvent")==2 && slot(hp,"HitEvent")==2,
+              "without the flag a program keeps answering its name-order slots after the stop, as before 1.0");
         // the same order again: nothing new to say; then an order by name: other slots, nothing moved
         last_info.clear();
         const uintptr_t second=world(1);
