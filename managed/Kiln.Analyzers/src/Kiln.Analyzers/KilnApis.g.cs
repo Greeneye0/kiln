@@ -808,6 +808,7 @@ internal static partial class KilnApis
         "M:Kiln.Overrides.Claim(System.String,System.Action,System.Action)", // Overrides.Claim(string, Action, Action): via Overrides.Who(ModContext?, string)
         "M:Kiln.Overrides.Release(System.String)", // Overrides.Release(string): via Overrides.Who(ModContext?, string)
         "M:Kiln.Overrides.RestoreAll", // Overrides.RestoreAll(): via Overrides.Who(ModContext?, string)
+        "M:Kiln.OwnedEntityRecords.Body(System.String)", // OwnedEntityRecords.Body(string): Services.RequireTickThread
         "M:Kiln.OwnedEntityRecords.Create(Kiln.CharacterKey,System.String,System.String,System.UInt32,System.String,System.Boolean)", // OwnedEntityRecords.Create(CharacterKey, string, string, uint, string, bool): via OwnedEntityRecords.Access(string)
         "M:Kiln.OwnedEntityRecords.DefineBody(Kiln.OwnedEntityBodyDefinition)", // OwnedEntityRecords.DefineBody(OwnedEntityBodyDefinition): via WorldStore.CallerMod(string)
         "M:Kiln.OwnedEntityRecords.Delete(Kiln.OwnedEntityRecord)", // OwnedEntityRecords.Delete(OwnedEntityRecord): via OwnedEntityRecords.Access(string)
@@ -815,6 +816,7 @@ internal static partial class KilnApis
         "M:Kiln.OwnedEntityRecords.For(Kiln.CharacterKey)", // OwnedEntityRecords.For(CharacterKey): via OwnedEntityRecords.Access(string)
         "M:Kiln.OwnedEntityRecords.Restore(Kiln.OwnedEntityRecord,Kiln.WorldPosition)", // OwnedEntityRecords.Restore(OwnedEntityRecord, WorldPosition): via OwnedEntityRecords.Access(string)
         "M:Kiln.OwnedEntityRecords.Update(Kiln.OwnedEntityRecord,System.String,System.UInt32,System.String,System.Boolean)", // OwnedEntityRecords.Update(OwnedEntityRecord, string, uint, string, bool): via OwnedEntityRecords.Access(string)
+        "M:Kiln.OwnedEntityRecords.get_Bodies", // OwnedEntityRecords.Bodies.get: Services.RequireTickThread
         "M:Kiln.Pacing.CapTaskWorkers(Kiln.TaskWorkerCaps)", // Pacing.CapTaskWorkers(TaskWorkerCaps): Game.AssertTickThread
         "M:Kiln.Pacing.OnLoopWait(Kiln.LoopWaitHandler)", // Pacing.OnLoopWait(LoopWaitHandler): via Pacing.Add(PacingSites, Delegate)
         "M:Kiln.Pacing.OnServerWait(Kiln.ServerWaitHandler)", // Pacing.OnServerWait(ServerWaitHandler): via Pacing.Add(PacingSites, Delegate)
