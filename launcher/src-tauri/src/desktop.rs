@@ -1134,6 +1134,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)] // Unix paths and the Linux desktop (an AppImage, XDG folders): no such paths on Windows
     #[test]
     fn removal_preserves_resources_and_defaults_it_did_not_add() {
         let (root, p) = places("foreign-resources");
