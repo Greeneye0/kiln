@@ -65,8 +65,9 @@ public sealed class CreaturesLateCallTests
         next.Retire();
     }
 
-    // A late Content.Apply hands its pack's "creatures" section to Creatures.ApplyJson. Its late key matched no caller, so
-    // the variants went under the named owner "mod:<id>", which nothing removes; a late revert took that owner's layers.
+    // A late Creatures.ApplyJson (a late Content.Apply never gets here: Content refuses it before any section runs). Its late
+    // key matched no caller, so the variants went under the named owner "mod:<id>", which nothing removes; a late revert took
+    // that owner's layers. Each logs its own member once.
     [Fact]
     public void A_late_call_of_an_unloaded_mod_applies_and_reverts_no_creature_pack()
     {
@@ -88,5 +89,8 @@ public sealed class CreaturesLateCallTests
         kiln.Run(() => LateCalls.LateCall(old, () => removed = Creatures.RevertJson("mod:late-pack"), State, LateCallShapes.OnTick));
         Assert.Equal((0, (false, true)), (removed, State()));
         Assert.Equal(1, kiln.Run(() => Creatures.RevertJson("mod:late-pack")));
+        Assert.Single(kiln.FindLogs("late-pack: Creatures.ApplyJson was called"));
+        Assert.Single(kiln.FindLogs("late-pack: Creatures.RevertJson was called"));
+        Assert.Empty(kiln.FindLogs("late-pack: Content.Apply was called"));
     }
 }
