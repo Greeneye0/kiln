@@ -114,7 +114,7 @@ bool value_of(const ojson& j, Value& v) {
 // the members encode() writes itself; anything else in a record read is kept in Record::extra
 constexpr const char* kKnown[] = {"key",     "field", "name",    "owner",  "generation", "kind", "hold",  "lo",
                                   "hi",      "cadence", "removal", "base", "last",       "since", "game", "missed",
-                                  "parked"};
+                                  "parked",  "released"};
 bool known_member(const std::string& k) {
     for (const char* m : kKnown)
         if (k == m) return true;
@@ -241,6 +241,7 @@ void put_record(std::string& o, const Record& r) {
         o += ",\"parked\":";
         put_str(o, r.parked);
     }
+    if (r.released) o += ",\"released\":true";
     if (!r.extra.empty()) {
         const ojson x = ojson::parse(r.extra, nullptr, false);
         if (x.is_object())
@@ -306,6 +307,10 @@ bool record_of(const ojson& o, Record& r, std::string& why) {
     }
     if (!get_uint(o, "missed", r.missed)) return why = "bad missed", false;
     if (o.contains("parked") && o["parked"].is_string()) r.parked = o["parked"].get<std::string>();
+    if (o.contains("released")) {
+        if (!o["released"].is_boolean()) return why = "bad released", false;
+        r.released = o["released"].get<bool>();
+    }
     ojson extra = ojson::object();
     for (const auto& [k, v] : o.items())
         if (!known_member(k)) extra[k] = v;
@@ -519,7 +524,10 @@ void Engine::close() {
 // the core, or removed); true: it stays carried (parked).
 bool Engine::after_match(Pending& p) {
     std::string reason, who;
-    const OwnerState o = owner_state(p.rec.owner);
+    // what a hold left when it ended while its key was away (released) is that hold's removal waiting for the key, no longer
+    // the mod's: removed whatever the mod's state, never adopted
+    const OwnerState o = p.rec.released ? OwnerState::Absent : owner_state(p.rec.owner);
+    const std::string gone = p.rec.released ? "its hold ended while its key was away" : "its mod is not installed";
     if (o == OwnerState::Loaded) {
         if (core_.adopt(p.registry, p.rec, p.live, reason) == Applied::Adopted) {
             since_live_[since_key(p.registry, p.rec.field, live_text(p.live), p.rec.owner, p.rec.kind)] = p.rec.since;
@@ -549,13 +557,13 @@ bool Engine::after_match(Pending& p) {
         return true;
     }
     switch (core_.remove(p.registry, p.rec, p.live, who, reason)) {
-        case Applied::Reverted: row(p, "reverted", "its mod is not installed: the value before it came back"); return false;
-        case Applied::Kept: row(p, "kept", "its mod is not installed and asked to keep the value: plain game data now"); return false;
+        case Applied::Reverted: row(p, "reverted", gone + ": the value before it came back"); return false;
+        case Applied::Kept: row(p, "kept", gone + " and asked to keep the value: plain game data now"); return false;
         case Applied::Queued:
-            row(p, "queued", "its mod is not installed: reverted (if the field still holds its value) or kept at the next turn");
+            row(p, "queued", gone + ": reverted (if the field still holds its value) or kept at the next turn");
             return false;
         case Applied::Drifted:
-            row(p, "drifted", "its mod is not installed; the field no longer held its value" + (who.empty() ? std::string() : " (" + who + ")") +
+            row(p, "drifted", gone + "; the field no longer held its value" + (who.empty() ? std::string() : " (" + who + ")") +
                                   ": left as it is");
             return false;
         default:
@@ -732,6 +740,7 @@ std::vector<std::pair<std::string, std::string>> Engine::stage(uint32_t revision
             r.base = lr.base;
             r.last = lr.last;
             r.game = lr.game;
+            r.released = lr.released;
             const std::string lk = since_key(registry, r.field, live_text(lr.key), r.owner, r.kind);
             auto [it, fresh] = since_live_.try_emplace(lk, revision);
             r.since = it->second;

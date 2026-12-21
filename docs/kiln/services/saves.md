@@ -958,6 +958,8 @@ recipes, ...) are not saved; mods author them again at every start.
     "missed": 1, "parked": "unmatched" } ] }      // only on a record that was not applied at its last load
 ```
 
+  `"released": true` (only when true) marks a once record a hold left when it ended while its key was away
+  ([gate.md](gate.md), removal): at a load it is removed as in 4 below, whatever its mod's state, never adopted.
   Values keep their type: `50` is an integer, `50.0` a float, `true` a bool, `{"time": s}` a time, a list field's value
   a JSON array. Members a newer Kiln of format 1 wrote and this one does not know are written back unchanged; a bundle of
   a newer format (or one that does not read) is kept as it is and written back, and this build's records of that registry
@@ -986,10 +988,10 @@ recipes, ...) are not saved; mods author them again at every start.
      again about once a second; one not found within 10 minutes counts as a load without a match (found later, that is
      undone). It is kept in the saves meanwhile; **after 3 loads without a match it is dropped** (reported). A character
      not in game is not a miss: its records wait for its next join;
-  2. its mod is loaded: a hold is re-armed under the mod's owner, a once record is the field's journal again (a later
-     removal can still revert it). A value no game save holds (its binder keeps it: `KILN_GATE_F_RESTORE`, e.g. a
-     taming refund) is also written back. A list field's record carries the list before the mod's first op and after
-     its last;
+  2. its mod is loaded (not for a `released` record: that one goes as in 4): a hold is re-armed under the mod's owner, a
+     once record is the field's journal again (a later removal can still revert it). A value no game save holds (its
+     binder keeps it: `KILN_GATE_F_RESTORE`, e.g. a taming refund) is also written back. A list field's record carries
+     the list before the mod's first op and after its last;
   3. its mod is installed but did not load (failed, faulted, waiting, switched off by `mods.hosted`): **set aside for the
      session, never reverted** (owner answer Q2); re-armed if the mod loads later in the session; kept in the saves;
   4. its mod is not installed (or has a `.disabled` file): removed: revert (the value before the mod, compare-before-write

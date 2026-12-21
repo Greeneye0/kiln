@@ -984,6 +984,73 @@ int main() {
         }
     }
 
+    // ---- READ-NATIVE A2: a hold a hot reload did not take again ended while its character was away: the stop's final save
+    // marks what it left "released", and the next start, with the mod running, reverts it once the character joins instead
+    // of giving it to the mod ----
+    {
+        std::vector<std::pair<std::string, std::string>> final_save;
+        KilnGateOwnerInfo info{};
+        info.size = sizeof info;
+        {
+            World w;
+            w.g->set_mod_order(ks(R"([{"mod":"rel","gate":1,"state":"loaded"}])"));
+            const KilnOwner r1 = w.core.make("mod:rel");
+            KilnGateHold h = hd(w.cr.field(0), Creatures::key(3), KILN_GATE_MIN, vi(900));
+            KilnHandle hh = 0;
+            check(w.g->hold(r1, &h, &hh, nullptr) == KILN_OK, "released: rel raises character 3's health to 900");
+            w.turn();
+            {
+                std::lock_guard l(w.cr.mu);
+                w.cr.away.insert(3);  // the character leaves
+            }
+            w.g->mod_reload(ks("rel"), KILN_GATE_RELOAD_BEGIN);
+            w.core.revoke(r1);
+            w.turn();
+            const KilnOwner r2 = w.core.make("mod:rel");
+            w.g->owner_info(r2, &info);
+            w.g->mod_reload(ks("rel"), KILN_GATE_RELOAD_END);
+            for (int i = 0; i < 5; ++i) w.turn();  // the hold not taken again ends while the character is away
+            w.g->session_ending(KILN_WORLD_SERVER);
+            w.core.revoke(r2);
+            for (int i = 0; i < 5; ++i) w.turn();
+            gs::HostCore hc;
+            Keys keys;
+            gs::Engine e(hc, keys);
+            e.set_kiln("test");
+            final_save = e.stage(7100, 0);
+            bool marked = false;
+            for (const auto& [scope, text] : final_save)
+                for (const gs::Record& r : gs::decode(text).bundle.records)
+                    marked |= r.owner == "rel" && r.kind == gs::Kind::Once && r.key == "t:wolf@3" && r.released && r.last.i == 900;
+            check(marked, "released: the stop's final save has what the ended hold left, marked released");
+        }
+        {
+            World w;  // the restart: the mod runs, the character is not in game yet
+            w.g->set_mod_order(ks(R"([{"mod":"rel","gate":1,"state":"loaded"}])"));
+            w.g->owner_info(w.core.make("mod:rel"), &info);
+            {
+                std::lock_guard l(w.cr.mu);
+                w.cr.away.insert(3);
+                w.cr.ents[3].health = 900;  // the game saved the value the hold left
+            }
+            gs::HostCore hc;
+            Keys keys;
+            gs::Engine e(hc, keys);
+            e.load(final_save, 7100, 0);
+            for (int i = 0; i < 40; ++i) w.turn();
+            check(w.cr.get(3).health == 900 && e.carried() == 1, "released: after the restart it waits for the character, not adopted");
+            {
+                std::lock_guard l(w.cr.mu);
+                w.cr.away.erase(3);  // the character joins
+            }
+            e.pump(1000);
+            w.turn();
+            check(w.cr.get(3).health == 100 && e.carried() == 0 &&
+                      has(report(*w.g), R"("mod":"rel","ref":"creatureState[e:3.1].health","outcome":"reverted")"),
+                  "released: ... reverted when the character joins, though its mod runs (900 -> 100)");
+        }
+    }
+
     // ---- an uninstalled mod's record whose key names nothing at the load (a character not in game) waits for it ----
     {
         World w;

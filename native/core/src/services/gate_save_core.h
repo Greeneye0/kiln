@@ -137,6 +137,7 @@ private:
             lr.game.count = g.game_count;
             lr.game.step = g.game_step;
             lr.game.last = val(g.game_last);
+            lr.released = g.released;
             records_[g.registry].push_back(std::move(lr));
         });
     }
@@ -172,6 +173,7 @@ private:
         g.game_count = r.game.count;
         g.game_step = r.game.step;
         g.game_last = cv(r.game.last);
+        g.released = r.released;
         return true;
     }
 

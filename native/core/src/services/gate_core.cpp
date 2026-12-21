@@ -740,6 +740,10 @@ struct Gate::Impl {
         // INT3 (D11): its mod was removed while the key was away (a character not in game): orphaned with kInfTurn (one of
         // W.waiting), reverted when the key names its thing again (expire_orphans), dropped when it names nothing then
         bool away = false;
+        // what a hold left when it ended while its key was away (end_hold): it waits for the key only, never for its mod's
+        // live owner, and is reverted when the key is back, whether or not the mod has an instance by then (a restored row
+        // and a ONCE the mod wrote wait for the mod instead). Cleared when the mod's instance writes the row again
+        bool released = false;
         uint64_t deadline = 0;
         std::string source;
         // a list row (kRowList) of a field saved with the world: the list before the owner's first op and after its last
@@ -2858,6 +2862,7 @@ struct Gate::Impl {
                 // The write's values roll back, not a revoke/reload that happened while it was pending.
                 OwnerRow prior = *row.prior;
                 prior.owner = it->owner, prior.orphan = it->orphan, prior.away = it->away, prior.deadline = it->deadline;
+                prior.released = it->released;
                 *it = std::move(prior);
             } else {
                 if (it->orphan && W.orphans) --W.orphans;
@@ -3425,6 +3430,7 @@ struct Gate::Impl {
                 r.value = x.e->value, r.op = x.e->wop, r.step = W.step, r.wall_us = W.turn_wall;
                 r.removal = x.e->removal, r.source = x.e->source, r.owner = x.e->owner;
                 if (r.orphan) take_orphan(W, r.orphan, r.deadline);
+                r.released = false;  // the mod's value now, no longer what a released hold left
                 ++r.writes;
                 ring_push(c, W.step, KILN_GATE_ONCE, x.o().label, x.below, r.after, effect ? effect->revision : 0);
             }
@@ -3819,12 +3825,15 @@ struct Gate::Impl {
             else c.recompose = true;
         } else if (!live && removed && alive(b, c.gkey) == KILN_GATE_KEY_AWAY && c.has_left && c.has_unheld && c.held_made) {
             // INT3 (D11): the last hold of a field whose key is away made its value: what it left waits as a removed ONCE
-            // row (before: the value beneath it), reverted when the key is back (wait_away)
+            // row (before: the value beneath it), reverted when the key is back (wait_away). The hold ended, so the row
+            // is no longer the mod's: a new instance of it (a hot reload that did not take the hold again, or the mod
+            // loaded again) does not take it over (released, expire_orphans)
             {
                 std::lock_guard l(W.tmx);
                 OwnerRow row;
                 row.owner = owner, row.mod = mod, row.label = label, row.gen = gen, row.kind = KILN_GATE_ONCE;
                 row.before = c.unheld, row.after = c.left, row.step = W.step, row.wall_us = W.turn_wall, row.source = mod;
+                row.writes = 1, row.released = true;  // writes: a later write of the mod keeps `before` as its revert target
                 row.last_order = ++W.row_order;
                 c.rows.push_back(std::move(row));
                 W.journal_bytes += sizeof(OwnerRow) + mod.size() + label.size();
@@ -4827,8 +4836,9 @@ struct Gate::Impl {
             }
             for (size_t i = 0; i < c.rows.size(); ++i) {
                 OwnerRow& r = c.rows[i];
-                if (r.orphan) settle(r.mod, r.deadline, r.owner, r.orphan);
-                if (!r.orphan) r.away = false;  // the same mod came back first: its row is its own again
+                // what a hold left when it ended while its key was away waits for that key, never for its mod (released)
+                if (r.orphan && !r.released) settle(r.mod, r.deadline, r.owner, r.orphan);
+                if (!r.orphan) r.away = false, r.released = false;  // the same mod came back first: its row is its own again
                 if (r.orphan && r.away) {
                     // INT3 (D11): removed while its key was away: due when the key names its thing again (or nothing)
                     const Bind kb = bind_of(c.key.field);
@@ -4838,7 +4848,7 @@ struct Gate::Impl {
                     r.deadline = W.turn_no;
                 }
                 if (!r.orphan || r.deadline > W.turn_no) continue;
-                const KilnOwner n = live_of(r.mod);
+                const KilnOwner n = r.released ? 0 : live_of(r.mod);
                 if (n) {  // the same mod came back: ONCE rows are not reverted on a reload
                     r.owner = n;
                     r.orphan = false;
@@ -6647,6 +6657,7 @@ void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::func
                 r.lock_id = lock_id, r.mod = row.mod, r.label = row.label, r.generation = row.gen, r.hold = false;
                 r.flags = row.flags, r.removal = row.removal, r.base = row.before, r.last = row.after, r.since = row.step;
                 r.game_count = c.game_count, r.game_step = c.game_step, r.game_last = c.game_last;
+                r.released = row.released;
                 out.push_back(std::move(r));
             }
             // Format 1 preserves array order. Replay binder-owned values oldest first, leaving the top write last.

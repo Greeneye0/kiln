@@ -3540,6 +3540,131 @@ void test_int3_away_removal() {
     check(f.cr.get(5).health == 555 && !row("m", 5, "reverted"), "D11: the same mod back before its key: its value stays (its own again)");
 }
 
+// READ-NATIVE A2: a hold ends while its key is away (a character not in game): what it left waits for the key as a removed
+// ONCE row. The hold ended, so the row is no longer the mod's: a new instance of the mod (a hot reload that did not take the
+// hold again, two reloads in a row, the mod loaded again after its removal) never takes it over, and it is reverted when the
+// key is back. A row restored for its mod waits for the mod, not a key, and is the mod's again when it loads (as before)
+void test_released_away() {
+    KilnGateOwnerInfo info{};
+    info.size = sizeof info;
+    auto outcome = [](Fixture& f, const std::string& mod, uint64_t e, const std::string& what) {
+        return has(report(*f.g), R"("mod":")" + mod + R"(","ref":"creatureState[e:)" + std::to_string(e) + R"(.1].health","outcome":")" + what);
+    };
+    auto orphans = [](Fixture& f) { return f.g->stats(KILN_WORLD_SERVER).orphans; };
+    {
+        // a hot reload whose new instance does not take the hold again; the character is away at END and back later
+        Fixture f;
+        const KilnOwner a1 = f.core.make("mod:rel");
+        f.hold(a1, 0, 1, KILN_GATE_MIN, vi(900));
+        f.turn();
+        f.cr.away.insert(1);
+        f.g->mod_reload(ks("rel"), KILN_GATE_RELOAD_BEGIN);
+        f.core.revoke(a1);
+        f.turn();
+        const KilnOwner a2 = f.core.make("mod:rel");
+        f.g->owner_info(a2, &info);
+        f.g->mod_reload(ks("rel"), KILN_GATE_RELOAD_END);
+        for (int i = 0; i < 40; ++i) f.turn();
+        bool saved = false;
+        f.g->for_each_record(KILN_WORLD_SERVER, true, [&](const kiln::gate::Record& r) {
+            saved = saved || (r.mod == "rel" && !r.hold && r.released && r.key.a == 1);
+        });
+        check(f.cr.get(1).health == 900 && outcome(f, "rel", 1, "pending") && orphans(f) == 1,
+              "A2: a hold not taken again after a reload ends while its key is away: what it left waits for the key");
+        check(saved, "A2: ... saved meanwhile, marked released (a load removes it, never adopts it)");
+        f.cr.away.erase(1);
+        for (int i = 0; i < 40; ++i) f.turn();
+        check(f.cr.get(1).health == 100 && outcome(f, "rel", 1, "reverted") && orphans(f) == 0,
+              "A2: ... reverted when the key is back, though the mod's new instance is there (900 -> 100)");
+        f.core.revoke(a2);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.cr.get(1).health == 100, "A2: ... and the new instance's real removal finds nothing more of it");
+    }
+    {
+        // the mod removed while the key is away, then loaded again before the key is back
+        Fixture f;
+        const KilnOwner b1 = f.mod("rem");
+        f.hold(b1, 0, 2, KILN_GATE_MIN, vi(800));
+        f.turn();
+        f.cr.away.insert(2);
+        f.core.revoke(b1);
+        for (int i = 0; i < 4; ++i) f.turn();
+        const KilnOwner b2 = f.mod("rem");
+        f.put(b2, 1, 6, vf(2.5));  // its new instance calls the Gate (the Gate knows a live owner of "rem")
+        for (int i = 0; i < 40; ++i) f.turn();
+        check(f.cr.get(2).health == 800 && orphans(f) == 1, "A2: a mod loaded again while its ended hold's key is away: the value waits");
+        f.cr.away.erase(2);
+        for (int i = 0; i < 40; ++i) f.turn();
+        check(f.cr.get(2).health == 100 && outcome(f, "rem", 2, "reverted"), "A2: ... reverted when the key is back, never the new instance's (800 -> 100)");
+    }
+    // two reloads in a row: the second BEGIN in the first reload's grace turn (the hold ends after the second END), or once
+    // what the hold left already waits for its key
+    for (const bool waiting : {false, true}) {
+        const std::string how = waiting ? " (reloaded again while it waits for its key)" : " (reloaded again in the grace turn)";
+        Fixture f;
+        const KilnOwner q1 = f.core.make("mod:twice");
+        f.hold(q1, 0, 3, KILN_GATE_MIN, vi(700));
+        f.turn();
+        f.cr.away.insert(3);
+        f.g->mod_reload(ks("twice"), KILN_GATE_RELOAD_BEGIN);
+        f.core.revoke(q1);
+        f.turn();
+        const KilnOwner q2 = f.core.make("mod:twice");
+        f.g->owner_info(q2, &info);
+        f.g->mod_reload(ks("twice"), KILN_GATE_RELOAD_END);
+        for (int i = 0; i < (waiting ? 5 : 1); ++i) f.turn();
+        f.g->mod_reload(ks("twice"), KILN_GATE_RELOAD_BEGIN);
+        f.core.revoke(q2);
+        f.turn();
+        const KilnOwner q3 = f.core.make("mod:twice");
+        f.g->owner_info(q3, &info);
+        f.g->mod_reload(ks("twice"), KILN_GATE_RELOAD_END);
+        for (int i = 0; i < 40; ++i) f.turn();
+        check(f.cr.get(3).health == 700 && orphans(f) == 1, "A2, reloaded twice: the value waits for its key" + how);
+        f.cr.away.erase(3);
+        for (int i = 0; i < 40; ++i) f.turn();
+        check(f.cr.get(3).health == 100 && outcome(f, "twice", 3, "reverted") && orphans(f) == 0,
+              "A2, reloaded twice: ... reverted when the key is back, never the third instance's" + how);
+    }
+    {
+        // a row restored for a mod not loaded yet waits for that mod and is its own when it loads; another mod's ended hold,
+        // waiting for its key at the same time, is not taken over by that mod's new instance
+        Fixture f;
+        f.g->world_stopping(KILN_WORLD_SERVER);
+        f.g->world_started(KILN_WORLD_SERVER, 2);
+        for (uint64_t e = 1; e <= 8; ++e) f.cr.spawn(e);
+        kiln::gate::Record r;
+        r.world_kind = 0, r.field = f.cr.field(1), r.key = Creatures::key(4), r.registry = "creatureState", r.field_name = "stamina";
+        r.mod = "late", r.generation = 1, r.base = vf(50), r.last = vf(80);
+        {
+            std::lock_guard l(f.cr.mu);
+            f.cr.ents[4].stamina = 80;  // the save holds the mod's value
+        }
+        std::string why;
+        check(f.g->restore(r, &why) == KILN_OK, "A2: a row restored for a mod not loaded yet");
+        const KilnOwner o1 = f.mod("other");
+        f.hold(o1, 0, 5, KILN_GATE_MIN, vi(600));
+        f.turn();
+        f.cr.away.insert(5);
+        f.core.revoke(o1);
+        for (int i = 0; i < 40; ++i) f.turn();
+        check(f.cr.get(4).stamina == 80 && f.cr.get(5).health == 600 && orphans(f) == 2, "A2: ... it and another mod's ended hold both wait");
+        const KilnOwner late = f.mod("late");
+        f.g->owner_info(late, &info);
+        f.g->owner_info(f.mod("other"), &info);
+        for (int i = 0; i < 40; ++i) f.turn();
+        check(f.cr.get(4).stamina == 80 && orphans(f) == 1,
+              "A2: ... the mod loads: its restored row is its own (not reverted); the ended hold still waits for its key");
+        f.cr.away.erase(5);
+        for (int i = 0; i < 40; ++i) f.turn();
+        check(f.cr.get(5).health == 100 && outcome(f, "other", 5, "reverted") && orphans(f) == 0,
+              "A2: ... which is reverted when it is back (600 -> 100)");
+        f.core.revoke(late);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.cr.get(4).stamina == 50, "A2: ... and the restored row's mod's real removal reverts it (80 -> 50)");
+    }
+}
+
 // INT3 (core leftover b): a write its binder finishes later (PENDING), of which the game keeps another value (CLAMPED, its own
 // bounds): complete() puts the kept value into the cell, so a hold neither counts a game change nor sends its value again at
 // every check, and a ONCE's removal compares against the value the field holds (reverted, never drifted)
@@ -3707,6 +3832,7 @@ int main() {
     test_review_int3a_kept_pending_retry();
     test_int3_menu_actions();
     test_int3_away_removal();
+    test_released_away();
     test_int3_complete_kept();
     test_g5b_loaders();
     test_review_hold_value_beneath();

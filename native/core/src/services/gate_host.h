@@ -65,6 +65,9 @@ struct Record {
     KilnContentValue game_last{};
     // The original bundle row while its restoration or absent-owner removal is waiting for the turn.
     std::shared_ptr<const gate_save::Record> saved_input{};
+    // A ONCE row a hold left when it ended while its key was away: its removal waits for the key, not for its mod. A load
+    // removes it (reverts, compare-before-write) whatever the mod's state, never adopts it.
+    bool released = false;
 };
 // Every record of a world. saved_only: without SESSION rows and without fields saved per session.
 void for_each_record(uint32_t world_kind, bool saved_only, const std::function<void(const Record&)>& fn);

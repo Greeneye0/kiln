@@ -86,6 +86,8 @@ struct Record {
     std::string parked;         // why it was not applied (a reason token: "unmatched", "owner_failed", "retired_field", ...)
     std::string extra;          // members a newer Kiln of this format wrote that this one does not know (JSON object text,
                                 // written back unchanged)
+    bool released = false;      // "released": a once a hold left when it ended while its key was away: removed at a load
+                                // (once its key names its thing), never adopted by its mod
 };
 
 struct Bundle {
@@ -156,6 +158,7 @@ struct LiveRecord {     // one saveable record of the core
     Value base, last;
     GameChanges game;
     std::shared_ptr<const Record> saved_input{};  // an already serialized identity waiting for its turn
+    bool released = false;  // Record::released
 };
 
 enum class Applied {

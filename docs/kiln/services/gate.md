@@ -173,7 +173,10 @@ When an owner is revoked (mod unload, hot reload, failed start), its queued writ
   Gate (saved with the world, so a removal at the next load reverts it if the session ends first) and is reverted, with
   compare-before-write, when the key names its thing again (looked at every 32 turns), or `dropped` when it names nothing
   then. The last hold of such a field waits the same way, as the value beneath it (a hold that never changed the value is
-  `reverted` at once). `keep` needs no key: `kept` at once. The same mod back before the key: its value is its own again.
+  `reverted` at once), also a hold a hot reload's new instance did not take again. A hold that ended is no longer its mod's:
+  that value is reverted when the key is back even if the mod has an instance again, and a load after a restart removes it
+  whatever the mod's state (saved as `"released"`). `keep` needs no key: `kept` at once. The same mod back before the key:
+  a value it wrote (a ONCE, a list) is its own again.
 
 Every outcome is a row of the report's `removed[]`: `reverted`, `kept`, `drifted`, `parked`, `dropped` (the thing is gone),
 `restored` (a patch). A revert its binder answers `PENDING` (kiln.assets puts a loaded scalar back off the world thread, a list
