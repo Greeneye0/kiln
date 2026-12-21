@@ -58,6 +58,10 @@ public sealed class CraftingMenuAddition : IDisposable
     /// <summary>Its label, as given. Since 0.2.0-dev.33.23 (mod API 0.2.71).</summary>
     public UiText Label { get; internal init; } = new("");
 
+    /// <summary>Its name for players: <see cref="Label"/> in the game's language; never null or empty ("Mod tab" or "Mod
+    /// subcategory" when the label has no text). Since 0.2.0-dev.33.23 (mod API 0.2.71).</summary>
+    public string DisplayName => Label.ToString() is { Length: > 0 } text ? text : IsTab ? "Mod tab" : "Mod subcategory";
+
     /// <summary>The recipe ids it lists, as given (each once, in their first order). Since 0.2.0-dev.33.23 (mod API 0.2.71).</summary>
     public IReadOnlyList<uint> Recipes { get; internal init; } = [];
 

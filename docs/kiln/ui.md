@@ -527,8 +527,8 @@ var now = Ui.Crafting.Current;   // CraftingScreen?: AtStation, Workshop (keen::
   mod that added it, null for the game's, `IsGame`, `Subcategories`) and per list a `CraftingMenuSubcategory` (`Index`,
   `Id`, `Label` / `DisplayName`, `Mod`). Additions the menu cannot show are not in it. Empty before the game's UI has
   started, for a workshop the menu does not have, and where the menu extension is off. Any thread; never waits, never
-  throws. What you gave reads back from the `CraftingMenuAddition`: `Label`, `Recipes`, `InTab` (the tab of
-  `AddSubcategoryTo`), `Workshop`, `IsTab`.
+  throws. What you gave reads back from the `CraftingMenuAddition`: `Label` (and `DisplayName`, in the game's language),
+  `Recipes`, `InTab` (the tab of `AddSubcategoryTo`), `Workshop`, `IsTab`.
 - Limits: the game sizes its menu by the largest tab and subcategory counts in its data (15 tabs, 28 subcategories
   per tab on 26404966). An addition beyond them, a tab index that is not there, a subcategory or a disposed tab given to
   `AddSubcategoryTo` are refused: null, and one warning in kiln.log naming your mod and the tab. Nothing lands in another

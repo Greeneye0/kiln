@@ -187,7 +187,11 @@ public sealed unsafe class CraftingTabsTests : IDisposable
         Assert.Equal("Kern", core.Label.For("de-de"));
         Assert.Equal([1u, 2u, 3u], core.Recipes);
         Assert.Equal("Spells", tab!.Label.For("en-us"));
+        Assert.Equal("Spells", tab.DisplayName);  // no game here: the game's language reads as en-us
+        Assert.Equal("Core", core.DisplayName);
         Assert.Null(tab.InTab);
+        // never empty: a label with no text names the kind
+        Assert.Equal(("Mod tab", "Mod subcategory"), (new CraftingMenuAddition { IsTab = true }.DisplayName, new CraftingMenuAddition().DisplayName));
         Assert.Empty(_backend.Warnings);
     }
 

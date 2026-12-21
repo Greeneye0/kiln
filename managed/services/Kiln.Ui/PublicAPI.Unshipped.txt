@@ -47,6 +47,7 @@ static Kiln.GameInputAmmo.extension(Kiln.GameInput!).AmmoOf(Kiln.AmmoKinds kind)
 static Kiln.GameInputAmmo.get_Ammo() -> Kiln.PlayerAmmo!
 static Kiln.GameInputAmmo.get_Ammo(Kiln.GameInputPlayer! play) -> Kiln.PlayerAmmo!
 ~override Kiln.AmmoEntry.Equals(object obj) -> bool
+Kiln.CraftingMenuAddition.DisplayName.get -> string!
 Kiln.CraftingMenuAddition.InTab.get -> Kiln.CraftingMenuAddition?
 Kiln.CraftingMenuAddition.Label.get -> Kiln.UiText!
 Kiln.CraftingMenuAddition.Recipes.get -> System.Collections.Generic.IReadOnlyList<uint>!
