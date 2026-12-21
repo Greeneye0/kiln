@@ -36,6 +36,11 @@ constexpr int kMaxPrograms = 64;
 // Kept for Kiln's own services while mods' boot declarations reserve: the services that register later than the
 // declarations (in their on_ready, or at the first world: the tracked-write program) still find room.
 constexpr int kBuiltinHeadroom = 8;
+// Kiln's own programs that are made after the mods' (kiln#364): one slot each is kept until it is taken (or the server
+// world registered its programs without it, late_slots_kept), so a full table refuses the program that is one too
+// many, by its name, and never Kiln's. The write program is the only one: it is made
+// when the first server world is set up, after every service, declaration and loader (writes.cpp). A new late one: add it.
+constexpr std::string_view kLateBuiltins[] = {kWriteProgramName};
 constexpr uint32_t kMaxIterBytes = 4096;
 constexpr uint32_t kAllowedFlags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_INIT | KILN_PROGRAM_HOST_ONLY |
                                    KILN_PROGRAM_EXCLUSIVE | KILN_PROGRAM_CHUNKED | KILN_PROGRAM_PINNED |
@@ -464,6 +469,16 @@ bool valid_name(std::string_view n, bool allow_scope) {
     return allow_scope || n.find("::") == std::string_view::npos;
 }
 
+// The slots kept for Kiln's late programs that are not made yet, `name` itself not counted (g_mutex held). None once
+// the server world registered its programs: the write program is made just before that or never (no server program
+// is accepted after it), so a client-world program registered later may have the slot.
+size_t late_slots_kept(std::string_view name) {
+    if (g_registered_once.load()) return 0;
+    return static_cast<size_t>(std::count_if(std::begin(kLateBuiltins), std::end(kLateBuiltins), [&](std::string_view late) {
+        return late != name && std::none_of(g_programs.begin(), g_programs.end(), [&](const Program* p) { return p->name == late; });
+    }));
+}
+
 Program* by_handle(KilnHandle h) {
     std::lock_guard lock(g_mutex);
     if (h == 0 || h > g_programs.size()) return nullptr;
@@ -591,6 +606,7 @@ void register_into(uintptr_t world) {
             ledger += mod ? p->reserved_mod + " x" + std::to_string(n) : p->name;
         }
     }
+    // After g_registered_once: nothing is kept here any more, the write program is in the list or was not made
     KW_I("kiln.world program slots: %u of %d taken, %u by Kiln's services and loaders, %u by mods' declarations: %s",
          static_cast<unsigned>(g_programs.size()), kMaxPrograms, services, mods, ledger.c_str());
 }
@@ -1109,10 +1125,10 @@ KilnResult register_program_in(KilnOwner owner, const KilnProgramDesc* d, KilnHa
     e.interval = 1;  // 0 divides by zero in the stage scheduler
 
     std::lock_guard lock(g_mutex);
-    if (g_programs.size() >= kMaxPrograms) {
+    if (g_programs.size() + late_slots_kept(name) >= kMaxPrograms) {
         delete p;
-        KW_E("program '%s' refused: kiln.world holds %d programs at most (all of Kiln's services and mods together)", name.c_str(),
-             kMaxPrograms);
+        KW_E("program '%s' refused: kiln.world holds %d programs at most (all of Kiln's services and mods together)%s", name.c_str(),
+             kMaxPrograms, g_programs.size() < kMaxPrograms ? "; the last is kept for Kiln's own write program (World.Write)" : "");
         return KILN_ERR_UNAVAILABLE;
     }
     for (Program* q : g_programs)
@@ -1222,11 +1238,15 @@ uint32_t program_quota() { return kMaxPrograms; }
 
 // The slot ledger for kiln.world.budget (any thread): a slot is in active use while its program is registered or waits
 // for a world with a callback that can run (a declaration counts once a mod bound it); a refused, faulted or skipped
-// program, and a declaration no loaded mod bound, still holds its slot (the engine keeps every descriptor).
+// program, and a declaration no loaded mod bound, still holds its slot (the engine keeps every descriptor). A free slot
+// kept for Kiln's write program until it is made is not room for anyone else: `kept` (kiln.world.budget counts it as
+// reserved).
 ProgramLedger program_ledger() {
     std::lock_guard lock(g_mutex);
     ProgramLedger out;
     out.taken = static_cast<uint32_t>(g_programs.size());
+    const size_t quota = static_cast<size_t>(kMaxPrograms);
+    out.kept = static_cast<uint32_t>(std::min(late_slots_kept({}), quota - std::min(g_programs.size(), quota)));
     for (const Program* p : g_programs) {
         out.descs.push_back(reinterpret_cast<uintptr_t>(&p->desc));
         const int st = p->state.load();

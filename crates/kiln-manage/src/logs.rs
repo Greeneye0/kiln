@@ -437,6 +437,13 @@ pub struct BootState {
     /// Standalone EML loader paths kiln-eml reported as patching the game files in this boot (at most 4).
     #[serde(default)]
     pub eml_standalone_loaders: Vec<String>,
+    /// kiln.world's own words when its write program is not there: `World.Write` is off in this start.
+    #[serde(default)]
+    pub world_writes_off: Option<String>,
+    /// World programs refused because kiln.world's 64 slots were full, in log order (at most 64; a mod's declaration as
+    /// `<mod id>/<key>`).
+    #[serde(default)]
+    pub world_programs_refused: Vec<String>,
     /// `clr: .NET up` was logged in this boot.
     #[serde(default)]
     pub clr_started: bool,
@@ -480,6 +487,22 @@ pub fn boot_state(text: &str) -> BootState {
                 s.normal_exit = true;
             } else if let Some((_, who)) = m.split_once("it now leads into ") {
                 s.ui_patched_by.get_or_insert_with(|| who.split(':').next().unwrap_or(who).trim().to_string());
+            }
+        } else if p.source == "service:kiln-world.dll" {
+            let m = p.message.as_str();
+            if m.starts_with("tracked writes: ") && m.ends_with("World.Write is off") {
+                s.world_writes_off.get_or_insert_with(|| m.to_string());
+            } else if let Some((who, why)) = m
+                .strip_prefix("program ")
+                .or_else(|| m.strip_prefix("managed program "))
+                .and_then(|x| x.split_once(" refused: "))
+                && (why.starts_with("kiln.world holds ") || (why.starts_with("the last ") && why.contains(" program slots stay for Kiln")))
+                && s.world_programs_refused.len() < 64
+            {
+                let who = who.trim_matches('\'');
+                if !s.world_programs_refused.iter().any(|x| x == who) {
+                    s.world_programs_refused.push(who.to_string());
+                }
             }
         } else if p.source == "hostfxr" {
             if p.level == 'E' && s.clr_errors.len() < 10 {
@@ -1077,6 +1100,30 @@ mod tests {
              [I 07:16:00.050] [kiln] unload: done in 50 ms (0 faulted, 0 given up, 0 not called); the process exits\n"
         ));
         assert!(exited.ui_overlay_off && exited.normal_exit);
+    }
+
+    #[test]
+    fn full_world_program_slots_and_the_write_program() {
+        let head = "[I 07:15:29.249] [kiln] Kiln 0.2.0-dev starting (pid 328)\n";
+        let line = |m: &str| format!("[E 07:15:44.462] [service:kiln-world.dll] {m}\n");
+        let s = boot_state(&format!(
+            "{head}{}{}{}{}{}{}",
+            line("managed program my-mod/watch refused: the last 8 of kiln.world's 64 program slots stay for Kiln's own services"),
+            line("program 'raids' refused: kiln.world holds 64 programs at most (all of Kiln's services and mods together)"),
+            line("program 'raids' refused: kiln.world holds 64 programs at most (all of Kiln's services and mods together)"),
+            // refused for other reasons: not a full table
+            line("program 'odd' refused: the name is taken"),
+            line("program emf_ev_Nope refused: events_in: unknown event 'Nope'"),
+            line("tracked writes: program kiln_world_writes could not be made; World.Write is off"),
+        ));
+        assert_eq!(s.world_programs_refused, vec!["my-mod/watch", "raids"]);
+        assert_eq!(s.world_writes_off.as_deref(), Some("tracked writes: program kiln_world_writes could not be made; World.Write is off"));
+        // the start before is not this one's; another plugin's words are not kiln.world's
+        let s = boot_state(&format!(
+            "{head}{}{head}[E 07:15:44.462] [mod:x] program 'raids' refused: kiln.world holds 64 programs at most\n",
+            line("tracked writes: program kiln_world_writes could not be made; World.Write is off")
+        ));
+        assert!(s.world_writes_off.is_none() && s.world_programs_refused.is_empty());
     }
 
     #[test]

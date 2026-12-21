@@ -171,6 +171,7 @@ uint32_t programs_registered();
 uint32_t program_quota();  // kiln.world's own quota of programs (64 since 0.2.0-dev.29)
 struct ProgramLedger {
     uint32_t taken = 0, active = 0;  // slots held; of them, in active use
+    uint32_t kept = 0;               // free slots kept for Kiln's late programs not made yet (the write program, kiln#364)
     std::vector<uintptr_t> descs;    // the descriptors of Kiln's programs (sorted): its entries in a world's table
 };
 ProgramLedger program_ledger();
@@ -227,6 +228,7 @@ void writes_resolve();
 std::vector<std::string> writes_declare(const std::string& who, const std::vector<std::string>& names);  // refused names
 void writes_world_changing();               // a new server world, before g_world names it
 void writes_refuse_list(const std::string& mod, const std::string& why);  // boot: the mod's "writes" was not read
+inline constexpr const char* kWriteProgramName = "kiln_world_writes";  // programs.cpp keeps a slot for it
 void writes_before_world(uintptr_t world);  // server thread, before Kiln's programs register into a new server world
 void writes_after_world();                  // after they registered
 void writes_pre(const KilnTickInfo* tick);  // tick thread, Pre
