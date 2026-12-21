@@ -1768,6 +1768,13 @@ Left and right mouse buttons remain unavailable as bindings.
   existing inspector layout unchanged. Help wraps into the remaining space above device guidance, raw ID, conflicts and
   foot buttons, ellipsizes first when space is tight, omits itself when no room remains, and yields to keyboard and
   controller capture prompts.
+- **A double-click on the side panel** (0.2.0-dev.33.24, pull request 378): the Keys page's side panel buttons stand on its
+  foot, so a press that changes them can put another button where the pressed one stood (Unbind where Cancel stood when the
+  key has nothing to reset, Reset to default where Unbind stood, Unbind where Reset stood, Keep where the owner's Reset
+  stood). For half a second after a press on any of them but Show raw ID (real time, also at a low frame rate or while the
+  game is paused), a click on a button that reaches into the pressed one's place presses nothing, also when the buttons
+  change size between the clicks (the compact ones at a large UI scale). A quick click on another button is a press of its
+  own. Enter, a controller's A and the rows' cells are not held: Enter and A press the focused button; a new one has none.
 - Keys are written like `F8`, `Ctrl+K`, `Shift+Alt+F2`, `Insert`, `Numpad5`, `Backquote`, `None`.
 - **Every key has a name** (0.2.0-dev.28): what the Keys page shows and keybinds.json stores always reads back at the next
   start. Besides the names above: `PrintScreen`, `LeftWin`, `ContextMenu`, `LeftShift` … `RightAlt`, the media and browser

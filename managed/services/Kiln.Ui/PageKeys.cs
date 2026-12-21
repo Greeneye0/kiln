@@ -1299,9 +1299,14 @@ internal sealed class PageKeys : IKilnPage
     // Maskinen; Reset to default where Unbind was, Unbind where Reset was, Keep where the owner's Reset was), and the second
     // click of a double-click is not meant for them. Only the pointer is held: Enter and a controller's A press the button
     // with the focus, and a button that comes up has none (Cancel and the answers send it back to the cell, Unbind and Reset
-    // too on a controller; the owner's Reset gives it to Keep, the safe answer).
+    // too on a controller; the owner's Reset gives it to Keep, the safe answer). Only a click on a button that stands where
+    // the pressed one stood is held (_pressedTop to _pressedBottom, the height of its place: the buttons stand one under
+    // another): a quick click on another of the buttons is a press of its own. A button held is one that reaches into that
+    // place, not only one whose top is there: when the buttons change size (the full ones and the compact ones, FootOf) the
+    // button under the second click can stand part of a step higher or lower.
     private const int DoubleClickMs = 500;  // Windows' own default
     private long _pressedAt = long.MinValue / 2;
+    private float _pressedTop, _pressedBottom;
 
     /// <summary>Tests: the clock of the double-click guard (Environment.TickCount64 when null).</summary>
     internal Func<long>? ClockForTests;
@@ -1336,11 +1341,14 @@ internal sealed class PageKeys : IKilnPage
             var (fitted, width) = FitButton(d, label, room);
             var pressed = ui.ActionButton(fitted, kind, new UiWidgetOptions { DefaultFocus = focus, Compact = foot.Compact, Width = width });
             _onButtons |= ui.LastWidget.Focused;
+            var (top, bottom) = (y, y + step - foot.Gap);  // the button's own height: its step less the gap under it
             y += step;
             if (!pressed) continue;
             var now = ClockForTests?.Invoke() ?? Environment.TickCount64;
-            if (!d.Ctx.NavVisible && now - _pressedAt < DoubleClickMs) continue;  // the second click of a double-click
-            if (b is not KeysButton.Raw) _pressedAt = now;
+            // the second click of a double-click: this button came up where the pressed one stood (the pointer only, and only
+            // a button that reaches into that place: the second click lands there, and so on this button too)
+            if (!d.Ctx.NavVisible && now - _pressedAt < DoubleClickMs && top < _pressedBottom && bottom > _pressedTop) continue;
+            if (b is not KeysButton.Raw) (_pressedAt, _pressedTop, _pressedBottom) = (now, top, bottom);
             act();
             // a controller's press that takes its button away (Reset, Unbind, the owner's question answered) would leave the
             // focus on nothing: it goes back to the cell
