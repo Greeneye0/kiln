@@ -248,7 +248,7 @@ public:
         step_ = step;
         if (epoch > world_.load(std::memory_order_relaxed)) {  // a new server world's first Pre at the latest
             std::lock_guard l(mu_);
-            same_world(epoch);
+            (void)same_world(epoch);  // a newer world: always true; it starts the new world's rows
         }
         if (waiting_.load(std::memory_order_acquire) == 0 && taken_count_.load(std::memory_order_acquire) == 0) return;
         std::vector<std::pair<Wait, const char*>> drops;
@@ -450,7 +450,7 @@ private:
     // another thread that read the session before the newer one began) is a call of a world that ended: false, and the
     // caller neither changes nor reads the newer world's rows (a late write or publish would carry the ended world's list
     // or pets into it). Under mu_
-    bool same_world(uint64_t world) {
+    [[nodiscard]] bool same_world(uint64_t world) {
         const uint64_t was = world_.load(std::memory_order_relaxed);
         if (world < was) return !world;
         if (world == was) return true;
