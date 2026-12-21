@@ -8261,8 +8261,8 @@
     {
       "version": "0.2.0-dev.33.23",
       "status": "next",
-      "title": "Fixes as they are reviewed",
-      "summary": "The next minor patch: fixes from players' reports and small additions, shipped as each is reviewed.",
+      "title": "Placed things kept safe, revive and ammo lists",
+      "summary": "The last 0.2.0-dev.33 patch with new features: Kiln copies a world before a missing mod's placed things are lost, and mods can revive a downed friend, deal damage as a share of maximum health and read the arrow and spell list. Fixes from players' reports too.",
       "patch": true,
       "features": [
         {
@@ -8291,6 +8291,20 @@
           "text": "Mods can revive a downed player with part of their health, as when you hold Interact on them but without the wait, for example with a resurrection spell. It works for every player in the world, the host of a world you host too. Mods can also tell when a player goes down, is revived or gives up. Thanks to sailia for the idea, for More Spells.",
           "area": "api",
           "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Mods can read the arrow and spell list",
+          "text": "Mods can see every arrow, spell, bait or material the game lists for the item in hand, choose one by name, and stop a choice on the server. They can also read back the hotbar slot and the actions they hold.",
+          "area": "api",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Mods can read back what they set",
+          "text": "Whatever a mod can set, it can now read back by the same key and in the same terms: permission groups, buff durations, hints, compass marks, HUD lines, inventory marks, effect parameters and more.",
+          "area": "api",
+          "kind": "improved",
           "gamePending": true
         },
         {
@@ -8331,6 +8345,12 @@
         {
           "title": "The tools that cook a mod's sounds, animations and models read its files as the game does",
           "text": "Commas inside quotes, comments, a byte order mark and files saved in a Windows code page no longer garble or drop a mod's sounds, and recipes can be named by a path relative to the mod's folder.",
+          "area": "tools",
+          "kind": "fix"
+        },
+        {
+          "title": "A failed or cancelled cook keeps your changes",
+          "text": "If you save, add or delete one of your mod's files while the launcher is cooking it and the cook fails or is cancelled, your change now stays. Before, the launcher could put back the old files.",
           "area": "tools",
           "kind": "fix"
         },

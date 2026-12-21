@@ -149,7 +149,7 @@ extern "C" {
 #endif
 
 #define KILN_CLIENT_GAME_INPUT_SERVICE "kiln.client.game_input"
-#define KILN_CLIENT_GAME_INPUT_VERSION 3u
+#define KILN_CLIENT_GAME_INPUT_VERSION 4u
 
 /* A sample older than this (at last) is STALE: about 15 client steps at 60 Hz. */
 #define KILN_GAME_INPUT_FRESH_NS 250000000ull
@@ -244,6 +244,8 @@ enum {
     KILN_GAME_REFUSED_DOWN = 9,        /* PRESS or HOLD of an action this play holds down: RELEASE it first */
     KILN_GAME_REFUSED_NOT_DOWN = 10,   /* RELEASE of an action this play does not hold down */
     KILN_GAME_REFUSED_FAULT = 11,      /* the game's record could not be read or written */
+    /* 12 is reserved: managed GameInputRefusal.NotListed (Kiln.Ui's play.SelectAmmoItem(ItemId): the item is not in
+     * the list), decided before any step is queued. Native never answers it. */
 };
 
 /* KilnGameInputResult.flags (v3) */
@@ -365,6 +367,13 @@ typedef struct KilnClientGameInputApi {
      * is off. From inside done or a subscriber it queues for the next sample. */
     KilnResult(KILN_CALL* play_step)(KilnHandle play, const KilnGameInputStep* step, void* user,
                                      KilnGameInputResult* out_now);
+    /* v4 (since 0.2.0-dev.33.23; Kiln.Client GameInputPlayer.IsHeld): the actions the play `play` keeps down as of its
+     * last sample into *out_down (bit 1u << KILN_GAME_ACTION_*): a PRESS from its first down sample until its up sample, a
+     * HOLD from its first down sample until a RELEASE or whatever ends it (a closed gate, the end of the session, a
+     * skipped sample, unsubscribe). 0 for a step still waiting for its first sample; the keys' own actions and another
+     * play's are not in it. Any thread, also from inside done or a subscriber. *out_down is 0 on every error:
+     * INVALID_ARGUMENT: out_down NULL; NOT_FOUND: not a play (or ended); UNAVAILABLE: the row client.game_input is off. */
+    KilnResult(KILN_CALL* play_held)(KilnHandle play, uint32_t* out_down);
 } KilnClientGameInputApi;
 
 #ifdef __cplusplus
@@ -375,8 +384,9 @@ static_assert(sizeof(KilnGameInputSample) == 72, "KilnGameInputSample is 72 byte
 static_assert(offsetof(KilnGameInputSample, held_kind) == 32 && offsetof(KilnGameInputSample, digital) == 48 &&
                   offsetof(KilnGameInputSample, sequence) == 56 && offsetof(KilnGameInputSample, age_ns) == 64,
               "KilnGameInputSample layout");
-static_assert(sizeof(KilnClientGameInputApi) == 72, "KilnClientGameInputApi is 72 bytes");
-static_assert(offsetof(KilnClientGameInputApi, hold) == 40 && offsetof(KilnClientGameInputApi, play_step) == 64,
+static_assert(sizeof(KilnClientGameInputApi) == 80, "KilnClientGameInputApi is 80 bytes");
+static_assert(offsetof(KilnClientGameInputApi, hold) == 40 && offsetof(KilnClientGameInputApi, play_step) == 64 &&
+                  offsetof(KilnClientGameInputApi, play_held) == 72,
               "KilnClientGameInputApi layout");
 static_assert(sizeof(KilnGameInputHold) == 16, "KilnGameInputHold is 16 bytes");
 static_assert(sizeof(KilnGameInputStep) == 32, "KilnGameInputStep is 32 bytes");
@@ -387,8 +397,9 @@ _Static_assert(sizeof(KilnGameInputSample) == 72, "KilnGameInputSample is 72 byt
 _Static_assert(offsetof(KilnGameInputSample, held_kind) == 32 && offsetof(KilnGameInputSample, digital) == 48 &&
                    offsetof(KilnGameInputSample, sequence) == 56 && offsetof(KilnGameInputSample, age_ns) == 64,
                "KilnGameInputSample layout");
-_Static_assert(sizeof(KilnClientGameInputApi) == 72, "KilnClientGameInputApi is 72 bytes");
-_Static_assert(offsetof(KilnClientGameInputApi, hold) == 40 && offsetof(KilnClientGameInputApi, play_step) == 64,
+_Static_assert(sizeof(KilnClientGameInputApi) == 80, "KilnClientGameInputApi is 80 bytes");
+_Static_assert(offsetof(KilnClientGameInputApi, hold) == 40 && offsetof(KilnClientGameInputApi, play_step) == 64 &&
+                   offsetof(KilnClientGameInputApi, play_held) == 72,
                "KilnClientGameInputApi layout");
 _Static_assert(sizeof(KilnGameInputHold) == 16, "KilnGameInputHold is 16 bytes");
 _Static_assert(sizeof(KilnGameInputStep) == 32, "KilnGameInputStep is 32 bytes");

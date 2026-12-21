@@ -85,6 +85,18 @@ stock entry, a different tool, a different player or a different session is not 
 A snapshot is **not authority** for payment or editing: a native invocation rechecks its current policy and game
 supplies. An unavailable producer returns `false`; Kiln does not invent counts or return another player's cached view.
 
+## Hotbar slot (since 0.2.0-dev.33.23)
+
+`kiln.tools`' `hotbar_slot(out_slot)` (appended to `KilnToolsApi`: check `header.size >= 72` before it) is the local
+player's selected action bar slot, `keen::ecs::SlotSelection.actionbarSlotSelection.index` (0..15, the number a server
+reads as `HotbarIndex`). The held-item observer already copies that component for the item in hand at each client world
+Post; it keeps the index byte of the same copy beside the item, under the same rules: this owner, client session, world
+and local player, fresh within one client step. Any thread. `*out_slot` is `UINT32_MAX` on every error: `UNAVAILABLE`
+where the observer does not run (a server; a client build not qualified for `tools.presentation`, an unverified build or
+safe idle; a build without the slot's layout), `NOT_FOUND` without a fresh read (no local player yet, a new world, an
+index outside the bar). Kiln.Client reads it as `GameInput.HotbarSlot`
+([client game input](client-game-input.md)); `GameInputPlayer.SelectSlot` and `StepSlot` change it.
+
 ## Capability and qualification status
 
 | Capability | Meaning | Refusal |

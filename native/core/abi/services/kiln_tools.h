@@ -161,6 +161,14 @@ typedef struct KilnToolsApi {
     KilnResult(KILN_CALL* material_snapshot)(KilnEntity actor, uint32_t tool, KilnToolMaterialSnapshot* out);
     /* Any thread. Set out->size. Installed hooks do not imply an active session or available stock. */
     KilnResult(KILN_CALL* presentation_status)(KilnToolPresentationStatus* out);
+    /* Since 0.2.0-dev.33.23 (Kiln.Client GameInput.HotbarSlot); a table before it ends here: check header.size. Any
+     * thread. The local player's selected action bar slot, keen::ecs::SlotSelection.actionbarSlotSelection.index (0..15:
+     * slot index & 7 of bar index >> 3, the number a server reads as the player's hotbar index), as the held-item
+     * observer read it at the client world's last Post, fresh within one client step. *out_slot is UINT32_MAX on every
+     * error: INVALID_ARGUMENT: out_slot NULL; UNAVAILABLE: no observer (a server, a build without the slot's layout, a
+     * kiln-tools without its presentation); NOT_FOUND: no fresh read (no local player, a new world, an index outside
+     * the bar). */
+    KilnResult(KILN_CALL* hotbar_slot)(uint32_t* out_slot);
     /* Append new rows here. */
 } KilnToolsApi;
 #ifdef __cplusplus

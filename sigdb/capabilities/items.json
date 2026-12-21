@@ -3106,7 +3106,7 @@
         "Items.LocalExtraEquipment"
       ],
       "evidence": [
-        "managed/services/Kiln.Items/PlayerStorage.cs:472"
+        "managed/services/Kiln.Items/PlayerStorage.cs:491"
       ],
       "confidence": "guess",
       "note": "the client's view of extra storage pages (Kiln channel)"

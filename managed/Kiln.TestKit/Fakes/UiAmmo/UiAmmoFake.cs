@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// The fake kiln.ui.ammo (native/core/abi/services/kiln_ui_ammo.h, v1) under the real Ui.AmmoList of Kiln.Ui
-// (0.2.0-dev.30.6, GitHub issue 127). A test plays the game's side (KilnHarness.AmmoList: Hold a bow or a staff with
+// The fake kiln.ui.ammo (native/core/abi/services/kiln_ui_ammo.h, v2) under the real Ui.AmmoList of Kiln.Ui
+// (0.2.0-dev.30.6, GitHub issue 127) and its GameInput.Ammo read (v2's list, 0.2.0-dev.33.23). A test plays the game's side (KilnHarness.AmmoList: Hold a bow or a staff with
 // the game's own rows, change them, a new session, the client's item catalog per list) and the player's (Select, Pick).
 // At the start of each step (the next UI frame) Kiln.Ui's own code asks the providers when a list's context changed and
 // publishes its snapshot here; the native rules run: one owner per list, the context's serial and session, at most 64
@@ -8,7 +8,9 @@
 // game's rows with the snapshot as the HUD would; the selection stays on its item; a pick of a mod row the game does
 // not list with stock (a row it kept at count 0 is none) is queued for Ui.AmmoList.Picked (64 at most, the oldest
 // dropped). The game's hook, its drawing and the equip request are not modelled, nor a stack that leaves the backpack
-// before the game builds its rows again (GitHub issue 145: the game's rows here are the backpack).
+// before the game builds its rows again (GitHub issue 145: the game's rows here are the backpack). v2's list answers the
+// list of each kind as the HUD shows it (the game's rows, up to 128, or the composed ones), the selection on its item, the
+// list of the item in hand (the kind a test held last) and a revision that changes when any of that changes.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -31,12 +33,18 @@ internal sealed class UiAmmoFakeState
 
     public readonly object Lock = new();
     public readonly List Arrow = new(), Spell = new();
+    public readonly List[] Stocks;              // KUA_STOCK_*: Arrow and Spell, then the kinds only v2's list reads
+    public uint Active = UiAmmoNative.StockNone; // the list of the item in hand
+    public string? ListSeen;                    // what v2's list answered last, and its revision
+    public ulong ListRevision;
     public uint Session = 1;
     public uint Player;
     public ulong NextSerial = 1;
     public readonly Queue<(ulong Owner, UiAmmoNative.Pick Pick)> Picks = new();
     public int Publishes;
     public ulong Step;
+
+    public UiAmmoFakeState() => Stocks = [Arrow, Spell, new(), new(), new(), new(), new()];
 
     public List? Of(uint kind) => kind switch { UiAmmoNative.KindArrow => Arrow, UiAmmoNative.KindSpell => Spell, _ => null };
 }
@@ -56,18 +64,24 @@ internal sealed unsafe class UiAmmoFake : IKitFake
         if (_table == null)
         {
             var t = (UiAmmoNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(UiAmmoNative.Table));
-            t->Header = new ServiceHeader { Size = (uint)sizeof(UiAmmoNative.Table), Version = 1 };
+            t->Header = new ServiceHeader { Size = (uint)sizeof(UiAmmoNative.Table), Version = 2 };
             t->Publish = &Publish;
             t->GetContext = &GetContext;
             t->TakePicks = &TakePicks;
+            t->List = &List;
             _table = t;  // process lifetime
         }
         KitBackend.Instance.RegisterTable(Service, (nint)_table);
         FakeTables.Features([ListRow, PickRow]);
     }
 
-    // Kiln.Ui's lists are process-wide: a harness starts with none (a mod of an earlier harness has retired)
-    public void Start(KilnHarness harness) => UiAmmoListBridge.ResetForTests();
+    // Kiln.Ui's lists are process-wide: a harness starts with none (a mod of an earlier harness has retired), and
+    // GameInput.Ammo forgets the lists it read
+    public void Start(KilnHarness harness)
+    {
+        UiAmmoListBridge.ResetForTests();
+        GameInputAmmo.ResetForTests();
+    }
 
     // the next UI frame: Kiln.Ui builds the lists whose context changed and drains the picks
     public void BeforeStep(KilnHarness harness, ulong step)
@@ -77,7 +91,11 @@ internal sealed unsafe class UiAmmoFake : IKitFake
         UiAmmoListBridge.Tick();
     }
 
-    public void End(KilnHarness harness) => UiAmmoListBridge.ResetForTests();
+    public void End(KilnHarness harness)
+    {
+        UiAmmoListBridge.ResetForTests();
+        GameInputAmmo.ResetForTests();
+    }
 
     public void AddCoverage(List<CoverageRow> rows) =>
         rows.Add(new CoverageRow("The HUD's ammunition and spell lists", CoverageKind.RecordingFake, [Service, ListRow, PickRow],
@@ -87,8 +105,11 @@ internal sealed unsafe class UiAmmoFake : IKitFake
             "serial and session, 64 rows, no duplicate or item 0, the list's item catalog). Shown and ModeOf read the list as " +
             "the HUD would compose it; the selection stays on its item (Select, Selected); Pick of a mod row the game does not " +
             "list with stock (a row it kept at count 0 is none) raises Ui.AmmoList.Picked at the next step for the mod that " +
-            "provided it. Offline: the game's hook, its " +
-            "drawing and its equip request, and a stack that leaves the backpack before the game builds its rows again."));
+            "provided it. GameInput.Ammo and AmmoOf (v2's list, since 0.2.0-dev.33.23) read each kind's list as the HUD shows it " +
+            "(up to 128 game rows, or the composed rows), the selection, the item in hand (the kind a test held last: Hold also " +
+            "takes the AmmoKinds the HUD lists for other items, such as building materials and fishing bait) and the revision. " +
+            "Offline: the game's hook, its drawing and its equip request, a stack that leaves the backpack before the game " +
+            "builds its rows again, and play.SelectAmmo and SelectAmmoItem (no game input in the kit)."));
 
     internal static UiAmmoFakeState? State =>
         FakeTables.Active(Service) is { } h ? KitFakes.State<UiAmmoFakeState>(h) : null;
@@ -183,6 +204,77 @@ internal sealed unsafe class UiAmmoFake : IKitFake
             *written = n;
         }
         return FakeTables.Ok;
+    }
+
+    private static ulong _listRevisions;  // process-wide: a list GameInput.Ammo kept from an earlier harness never matches
+
+    // v2: the list of a kind as the HUD's first selector state holds it (what SelectAmmo(i) reads row i of)
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int List(uint stock, UiAmmoNative.List* o)
+    {
+        try
+        {
+            if (o == null || o->Size < UiAmmoNative.ListHeadSize || (stock >= UiAmmoNative.StockCount && stock != UiAmmoNative.StockActive))
+                return FakeTables.InvalidArgument;
+            var rows = o->Size >= (uint)sizeof(UiAmmoNative.List);
+            if (FakeTables.Off(ListRow) || State is not { } st) return FakeTables.Unavailable;
+            lock (st.Lock)
+            {
+                var seen = ListSeen(st);
+                if (seen != st.ListSeen)
+                {
+                    st.ListSeen = seen;
+                    st.ListRevision = Interlocked.Increment(ref _listRevisions);
+                }
+                var s = stock == UiAmmoNative.StockActive ? st.Active : stock;
+                var (listed, total, selected) = s < UiAmmoNative.StockCount ? Listed(st.Stocks[s]) : ([], 0, -1);
+                new Span<byte>(o, rows ? sizeof(UiAmmoNative.List) : UiAmmoNative.ListHeadSize).Clear();
+                o->Size = rows ? (uint)sizeof(UiAmmoNative.List) : UiAmmoNative.ListHeadSize;
+                o->Stock = s;
+                o->Active = st.Active;
+                o->Count = (uint)listed.Length;
+                o->Total = (uint)total;
+                o->Selected = selected < 0 ? 0 : (uint)selected;
+                o->Valid = selected < 0 ? 0u : 1u;
+                o->Session = st.Session;
+                o->Generation = 1;
+                o->LocalPlayer = st.Player;
+                o->HeldItem = st.Active < UiAmmoNative.StockCount ? st.Stocks[st.Active].Held : 0;
+                o->Revision = st.ListRevision;
+                o->Step = st.Step;
+                if (rows)
+                    for (var i = 0; i < listed.Length; i++) o->Rows[i] = new UiAmmoNative.ListRow { Item = listed[i].Item, Count = listed[i].Count };
+            }
+            return FakeTables.Ok;
+        }
+        catch
+        {
+            return FakeTables.Internal;
+        }
+    }
+
+    /// <summary>A kind's list as v2's list answers it: the game's rows as they are (128 at most; total counts all) or the
+    /// composed ones, and the place the selection rests on (its item, else the first row; -1: empty).</summary>
+    internal static ((uint Item, uint Count)[] Rows, int Total, int Selected) Listed(UiAmmoFakeState.List list)
+    {
+        (uint Item, uint Count)[] all = list.Owner == 0 || list.Mode == UiAmmoNative.ModeGame
+            ? list.Game
+            : Shown(list).Select(s => (s.Item, s.Count)).ToArray();
+        var rows = all.Take(UiAmmoNative.ListCapacity).ToArray();
+        var at = list.Selected is { } item ? Array.FindIndex(rows, r => r.Item == item) : -1;
+        return (rows, all.Length, at >= 0 ? at : rows.Length > 0 ? 0 : -1);
+    }
+
+    private static string ListSeen(UiAmmoFakeState st)
+    {
+        var b = new System.Text.StringBuilder().Append(st.Session).Append('/').Append(st.Player).Append('/').Append(st.Active);
+        foreach (var list in st.Stocks)
+        {
+            var (rows, total, selected) = Listed(list);
+            b.Append('|').Append(list.Held).Append(':').Append(total).Append(':').Append(selected);
+            foreach (var r in rows) b.Append(',').Append(r.Item).Append('x').Append(r.Count);
+        }
+        return b.ToString();
     }
 
     /// <summary>The list as the HUD shows it: the game's rows, then (Append) or instead (Replace) the snapshot's; 64 rows

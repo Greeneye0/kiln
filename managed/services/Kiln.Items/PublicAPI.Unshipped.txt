@@ -1,2 +1,18 @@
 #nullable enable
 Kiln.GearState.BuffDuration.get -> double?
+Kiln.AmmoKinds.BuildingMaterial = 16 -> Kiln.AmmoKinds
+Kiln.AmmoKinds.FishingBait = 4 -> Kiln.AmmoKinds
+Kiln.AmmoKinds.None = 0 -> Kiln.AmmoKinds
+Kiln.AmmoKinds.OvergrowthMaterial = 64 -> Kiln.AmmoKinds
+Kiln.AmmoKinds.RoofMaterial = 32 -> Kiln.AmmoKinds
+Kiln.AmmoKinds.TerrainMaterial = 8 -> Kiln.AmmoKinds
+Kiln.PlayerSelectingAmmoEvent
+Kiln.PlayerSelectingAmmoEvent.CanCancel.get -> bool
+Kiln.PlayerSelectingAmmoEvent.Carried.get -> int?
+Kiln.PlayerSelectingAmmoEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.PlayerSelectingAmmoEvent.Item.get -> Kiln.ItemId
+Kiln.PlayerSelectingAmmoEvent.ItemName.get -> string!
+Kiln.PlayerSelectingAmmoEvent.Kind.get -> Kiln.AmmoKinds
+Kiln.PlayerSelectingAmmoEvent.Player.get -> Kiln.EntityId
+Kiln.PlayerSelectingAmmoEvent.Previous.get -> Kiln.ItemId?
+override Kiln.PlayerSelectingAmmoEvent.ToString() -> string!

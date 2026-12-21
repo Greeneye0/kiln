@@ -74,6 +74,7 @@
 - `Step { get; init; } -> ulong` — The harness step at whose start the write ran: the step after the call.
 
 ## TestKit.HarnessAmmoList `0.2.15` — The fake kiln.ui.ammo of a harness (`KilnHarness.AmmoList`): Ui.AmmoList's own code runs on it.
+- `Hold(AmmoKinds kind, ItemId item, params AmmoListRow[] gameRows) -> void` `upcoming` — The player holds `item`, which takes the list of `kind`: the game builds it with `gameRows` in its order, and it is...
 - `Hold(AmmoListKind kind, ItemId weapon, params AmmoListRow[] gameRows) -> void` — The player holds `weapon` (a bow for `AmmoListKind.Arrow`, a staff for `AmmoListKind.Spell`): the game builds its...
 - `KnownItems(AmmoListKind kind, params ItemId[] items) -> void` — The client's items of this kind (the arrows, the spells): a snapshot naming any other item is refused, as the game...
 - `ModeOf(AmmoListKind kind) -> AmmoListMode?` — How the mods' rows go in (null: the game's list as it is).
@@ -82,11 +83,13 @@
 - `Player { get; set; } -> EntityId` — The local player the lists are built for (the context's `Player`).
 - `Provided(AmmoListKind kind) -> IReadOnlyList<AmmoListRow>` — The mods' rows Kiln.Ui published for the list (composed, in order); empty while the game's list shows as it is.
 - `Publishes { get; } -> int` — Snapshots published so far (a clear included).
+- `Select(AmmoKinds kind, ItemId item) -> void` `upcoming` — The player moves the selection of the list of `kind` onto the row of `item` (any kind `GameInput.Ammo` reads).
 - `Select(AmmoListKind kind, ItemId item) -> void` — The player moves the list's selection onto the row of `item`.
 - `Selected(AmmoListKind kind) -> ItemId?` — The item the selection rests on: it stays on its item when the rows change, and goes to the first row when its item...
 - `Session { get; } -> uint` — The client session the lists belong to (1 at the start).
 - `SetGameRows(AmmoListKind kind, params AmmoListRow[] gameRows) -> void` — The backpack changed: the game's own rows of the held weapon's list are now `gameRows`.
 - `Shown(AmmoListKind kind) -> IReadOnlyList<AmmoListRow>` — The list as the HUD shows it now: the game's rows, then (Append) or instead (Replace) the mods' rows.
+- `Unhold(AmmoKinds kind) -> void` `upcoming` — The item that takes the list of `kind` is put away: its list is empty and, if it was the list of the item in hand...
 - `Unhold(AmmoListKind kind) -> void` — The weapon is put away: the list is not built (no context; its snapshot stays until Kiln.Ui publishes another).
 
 ## TestKit.HarnessAssets `0.2.3` — The kit's kiln.assets of a harness (`KilnHarness.Assets`): Kiln.Assets' own code runs on it.

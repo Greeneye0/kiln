@@ -2,7 +2,7 @@
 // gate: binder localPlayer (the game client's world session, local player, input writer and game input kiln.client
 // reads and emits through the local player's own input path: the client-owned kind localPlayer,
 // schema/registry/localPlayer.json; DESIGN 8.1 G15)
-// kiln.client.game_input v3 (abi/services/kiln_client_game_input.h): the table, the live facts and the hooks. The rules
+// kiln.client.game_input v4 (abi/services/kiln_client_game_input.h): the table, the live facts and the hooks. The rules
 // are client_game_input.cpp's (host-tested); this file gives them the game:
 //  - the samples: kiln.client's observation of the local input writer (client_input.h; one link shared with building
 //    input, client/InputObserved), which hands each visit of the local player here (set_consumer);
@@ -529,6 +529,7 @@ KilnResult KILN_CALL c_play(KilnOwner owner, uint32_t flags, KilnGameInputDoneFn
 KilnResult KILN_CALL c_play_step(KilnHandle play, const KilnGameInputStep* step, void* user, KilnGameInputResult* out) {
     return gi::play_step(env(), play, step, user, out);
 }
+KilnResult KILN_CALL c_play_held(KilnHandle play, uint32_t* out_down) { return gi::play_held(env(), play, out_down); }
 
 const KilnClientGameInputApi kTable = {
     {sizeof(KilnClientGameInputApi), KILN_CLIENT_GAME_INPUT_VERSION},
@@ -540,6 +541,7 @@ const KilnClientGameInputApi kTable = {
     &c_subscribe2,
     &c_play,
     &c_play_step,
+    &c_play_held,
 };
 
 bool init() {

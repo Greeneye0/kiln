@@ -28,5 +28,16 @@ int main(){
     CHECK(read_held_item(s,1,216)==0);CHECK(read_held_item(s,1,SIZE_MAX)==0);
     s.selection[0xc0]=0;s.change=true;s.selections=0;CHECK(read_held_item(s,1,0xc0)==0); // Selection changes between component reads.
     s.change=false;s.missing=true;CHECK(read_held_item(s,1,0xc0)==0);CHECK(read_held_item(s,0,0xc0)==0);
+    // The selected bar slot: the index byte of the same SlotSelection read, 0..15, beside the item (an empty slot is still
+    // the selected one, and a running action's item does not hide it); 0xff when it was not read or is outside the bar.
+    s.missing=false;s.change=false;uint8_t slot=0xff;
+    s.selection[0xc0]=3;s.put(s.selection,0xb0,200);CHECK(read_held_item(s,1,0xc0,&slot)==200&&slot==3);
+    s.put(s.selection,0xb0,0);s.selection[0xc0]=9;s.put(s.selection,0xa4,0);slot=0xff;CHECK(read_held_item(s,1,0xc0,&slot)==0&&slot==9);
+    s.selection[0xc0]=15;s.put(s.selection,0xa4,42);slot=0xff;CHECK(read_held_item(s,1,0xc0,&slot)==400&&slot==15);
+    s.selection[0xc0]=16;slot=0;CHECK(read_held_item(s,1,0xc0,&slot)==0&&slot==0xff);
+    s.selection[0xc0]=2;slot=0;CHECK(read_held_item(s,1,216,&slot)==0&&slot==0xff);
+    s.missing=true;slot=0;CHECK(read_held_item(s,1,0xc0,&slot)==0&&slot==0xff);
+    s.missing=false;slot=0;CHECK(read_held_item(s,0,0xc0,&slot)==0&&slot==0xff);
+    s.selection[0xc0]=0;CHECK(read_held_item(s,1,0xc0,nullptr)==300); // no out: the item alone, as before
     std::cout<<"held state: "<<checks<<" checks passed\n";
 }

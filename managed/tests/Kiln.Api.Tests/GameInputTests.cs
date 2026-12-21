@@ -10,7 +10,8 @@
 // v3 (0.2.0-dev.33.18, kiln#351): GameAction.Special, the sample's gate, OnSample with GameInputOptions (subscribe2), and
 // GameInputPlayer: each step reaches play_step byte for byte, its answer completes its task (queued, refused at once, the
 // native errors), and Dispose, the mod's unload or the finalizer of a player dropped without Dispose ends the play and
-// answers what is still open; a v2 table has no plays.
+// answers what is still open; a v2 table has no plays. v4 (0.2.0-dev.33.23): play.IsHeld reads play_held (a v3 table still
+// plays, and reads false), and GameInput.HotbarSlot reads kiln.tools' hotbar_slot (null without it, past the bar or on error).
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -63,7 +64,7 @@ public sealed unsafe class GameInputTests : IDisposable
     public void The_binding_is_kiln_client_game_input_h_byte_for_byte()
     {
         Assert.Equal(72, sizeof(GameInputNative.Sample));
-        Assert.Equal(72, sizeof(GameInputNative.Table));
+        Assert.Equal(80, sizeof(GameInputNative.Table));
         Assert.Equal(16, sizeof(GameInputNative.HoldSpec));
         var s = default(GameInputNative.Sample);
         Assert.Equal(4, Offset(&s, &s.Player));
@@ -89,8 +90,15 @@ public sealed unsafe class GameInputTests : IDisposable
         Assert.Equal(GameInputNative.V1Size, Offset(&t, &t.Hold));
         Assert.Equal((48, 56, 64), (Offset(&t, &t.Subscribe2), Offset(&t, &t.Play), Offset(&t, &t.PlayStep)));
         Assert.Equal(GameInputNative.V2Size, Offset(&t, &t.Subscribe2));
+        Assert.Equal(72, Offset(&t, &t.PlayHeld));
+        Assert.Equal(GameInputNative.V3Size, Offset(&t, &t.PlayHeld));
         var h = default(GameInputNative.HoldSpec);
         Assert.Equal((4, 8, 12), (Offset(&h, &h.Flags), Offset(&h, &h.Release), Offset(&h, &h.Reserved)));
+        // kiln.tools (kiln_tools.h) up to hotbar_slot, the one member Kiln.Client reads
+        Assert.Equal(72, sizeof(ToolsHotbarNative.Table));
+        var k = default(ToolsHotbarNative.Table);
+        Assert.Equal((56, 64), (Offset(&k, &k.PresentationStatus), Offset(&k, &k.HotbarSlot)));
+        Assert.Equal(ToolsHotbarNative.HotbarSlotOffset, Offset(&k, &k.HotbarSlot));
         Assert.Equal(1u, GameInputNative.HoldActionbar);
         // KILN_GAME_ACTION_* and KILN_GAME_HELD_* (Kiln.ActionKind's numbers)
         Assert.Equal(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8 }, Enum.GetValues<GameAction>().Select(a => (int)a));
@@ -142,7 +150,7 @@ public sealed unsafe class GameInputTests : IDisposable
     {
         var input = typeof(GameInput);
         Assert.True(input.IsAbstract && input.IsSealed);  // static
-        Assert.Equal(new[] { "Available", "HeldItem", "IsHeld", "OnSample", "OnSampleWith", "Play", "Repeat", "WasPressed" },
+        Assert.Equal(new[] { "Available", "HeldItem", "HotbarSlot", "IsHeld", "OnSample", "OnSampleWith", "Play", "Repeat", "WasPressed" },
             input.GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly)
                 .Where(m => m is not System.Reflection.MethodInfo { IsSpecialName: true }).Select(m => m.Name).Order());
         var sample = typeof(GameInputSample);
@@ -157,6 +165,8 @@ public sealed unsafe class GameInputTests : IDisposable
         Assert.Null(sample.GetProperty("HeldItem")!.SetMethod);
         Assert.Equal(typeof(ItemId?), input.GetProperty("HeldItem")!.PropertyType);
         Assert.Null(input.GetProperty("HeldItem")!.SetMethod);
+        Assert.Equal(typeof(int?), input.GetProperty("HotbarSlot")!.PropertyType);  // since 0.2.0-dev.33.23
+        Assert.Null(input.GetProperty("HotbarSlot")!.SetMethod);
         var invoke = typeof(GameInputHandler).GetMethod("Invoke")!;
         Assert.True(invoke.GetParameters()[0].ParameterType.IsByRef);
         var repeat = input.GetMethod("Repeat")!;
@@ -489,9 +499,10 @@ public sealed unsafe class GameInputTests : IDisposable
         // KILN_GAME_INPUT_GATE_* and KILN_GAME_REFUSED_*
         Assert.Equal(new[] { "Open", "NotPlaying", "GameMenu", "KilnUi", "Unfocused", "Unknown" }, Enum.GetNames<GameInputGate>());
         Assert.Equal(new[] { 0, 1, 2, 3, 4, 5 }, Enum.GetValues<GameInputGate>().Select(g => (int)g));
+        // 0..11 are native's; 12 (NotListed) is Kiln.Ui's own answer, which native reserves and never gives
         Assert.Equal(new[] { "None", "Gate", "Skipped", "Changed", "NoPlayer", "WorldEnded", "Ended", "Unsupported", "Blocked",
-            "Down", "NotDown", "Fault" }, Enum.GetNames<GameInputRefusal>());
-        Assert.Equal(Enumerable.Range(0, 12), Enum.GetValues<GameInputRefusal>().Select(g => (int)g));
+            "Down", "NotDown", "Fault", "NotListed" }, Enum.GetNames<GameInputRefusal>());
+        Assert.Equal(Enumerable.Range(0, 13), Enum.GetValues<GameInputRefusal>().Select(g => (int)g));
     }
 
     [Fact]
@@ -500,12 +511,13 @@ public sealed unsafe class GameInputTests : IDisposable
         var player = typeof(GameInputPlayer);
         Assert.True(player.IsSealed && typeof(IDisposable).IsAssignableFrom(player));
         Assert.Empty(player.GetConstructors());
-        Assert.Equal(new[] { "Dispose", "Hold", "Hold", "Options", "Press", "Press", "Release", "SelectAmmo", "SelectSlot",
+        Assert.Equal(new[] { "Dispose", "Hold", "Hold", "IsHeld", "Options", "Press", "Press", "Release", "SelectAmmo", "SelectSlot",
             "StepAmmo", "StepSlot" },
             player.GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly)
                 .Where(m => m is not System.Reflection.MethodInfo { IsSpecialName: true }).Select(m => m.Name).Order());
         Assert.All(player.GetMethods().Where(m => m.Name is "Press" or "Hold" or "Release" or "SelectSlot" or "StepSlot" or "SelectAmmo" or "StepAmmo"),
             m => Assert.Equal(typeof(Task<GameInputResult>), m.ReturnType));
+        Assert.Equal(typeof(bool), player.GetMethod("IsHeld")!.ReturnType);  // since 0.2.0-dev.33.23
         var result = typeof(GameInputResult);
         Assert.True(result.IsSealed && typeof(IKilnResult).IsAssignableFrom(result));
         Assert.Empty(result.GetConstructors());
@@ -589,6 +601,67 @@ public sealed unsafe class GameInputTests : IDisposable
         Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.StepAmmo(0); });
         Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.StepAmmo(-129); });
         Assert.Equal(9, FakeGameInputTable.Steps.Count);
+    }
+
+    [Fact]
+    public void HotbarSlot_is_kiln_tools_hotbar_slot_and_null_where_it_has_none()
+    {
+        Assert.Null(GameInput.HotbarSlot);  // no kiln.tools (a Kiln without kiln-tools): null, never a throw
+        var t = FakeToolsTable.Create();
+        _backend.Tables[ToolsHotbarNative.Service] = t;
+        FakeToolsTable.Slot = 5;
+        Assert.Equal(5, GameInput.HotbarSlot);
+        FakeToolsTable.Slot = 15;  // the second bar's last slot
+        Assert.Equal(15, GameInput.HotbarSlot);
+        FakeToolsTable.Rc = 2;     // NOT_FOUND: no fresh read (no local player, a new world)
+        Assert.Null(GameInput.HotbarSlot);
+        FakeToolsTable.Rc = 3;     // UNAVAILABLE: no observer (a server, an unqualified client build)
+        Assert.Null(GameInput.HotbarSlot);
+        FakeToolsTable.Rc = 0;
+        FakeToolsTable.Slot = 16;  // never a number past the bar, whatever native says
+        Assert.Null(GameInput.HotbarSlot);
+        // a kiln.tools before 0.2.0-dev.33.23 ends before hotbar_slot: null, and nothing past its end is read
+        FakeToolsTable.Slot = 3;
+        ((ToolsHotbarNative.Table*)t)->Header.Size = ToolsHotbarNative.HotbarSlotOffset;
+        Assert.Null(GameInput.HotbarSlot);
+        ((ToolsHotbarNative.Table*)t)->Header.Size = (uint)sizeof(ToolsHotbarNative.Table);
+        Assert.Equal(3, GameInput.HotbarSlot);
+        Assert.Equal(6, FakeToolsTable.Calls);  // five reads above and this one: the short table's was never called
+    }
+
+    [Fact]
+    public void A_player_reads_back_the_actions_it_keeps_down()
+    {
+        var table = (GameInputNative.Table*)_backend.Tables[GameInputNative.Service];
+        using var player = GameInput.Play();
+        var other = GameInput.Play();
+        Assert.False(player.IsHeld(GameAction.Block));  // a new play keeps nothing down
+        FakeGameInputTable.Down[FakeGameInputTable.HandleOf(0)] = GameInputNative.Bit(GameAction.Block) | GameInputNative.Bit(GameAction.Jump);
+        FakeGameInputTable.Down[FakeGameInputTable.HandleOf(1)] = GameInputNative.Bit(GameAction.PrimaryAttack);
+        Assert.Equal((true, true, false), (player.IsHeld(GameAction.Block), player.IsHeld(GameAction.Jump),
+            player.IsHeld(GameAction.PrimaryAttack)));  // another player's hold is not this one's
+        Assert.True(other.IsHeld(GameAction.PrimaryAttack));
+        Assert.False(player.IsHeld((GameAction)9));  // not an action: false, never a throw
+        Assert.False(player.IsHeld((GameAction)(-1)));
+        // native errors read false: UNAVAILABLE (the row off), NOT_FOUND (the play ended: a revoked owner)
+        FakeGameInputTable.HeldRc = 3;
+        Assert.False(player.IsHeld(GameAction.Block));
+        FakeGameInputTable.HeldRc = 2;
+        Assert.False(player.IsHeld(GameAction.Block));
+        FakeGameInputTable.HeldRc = 0;
+        // a disposed player keeps nothing down
+        other.Dispose();
+        Assert.False(other.IsHeld(GameAction.PrimaryAttack));
+        // a v3 kiln-core (before 0.2.0-dev.33.23): its plays still step, IsHeld reads false (no play_held to ask)
+        table->Header.Size = GameInputNative.V3Size;
+        Assert.True(GameInputNative.HasPlay(table));
+        Assert.False(GameInputNative.HasPlayHeld(table));
+        Assert.False(player.IsHeld(GameAction.Block));
+        _ = player.Press(GameAction.Jump);
+        Assert.Single(FakeGameInputTable.Steps);
+        table->Header.Size = (uint)sizeof(GameInputNative.Table);
+        Assert.True(GameInputNative.HasPlayHeld(table));
+        Assert.True(player.IsHeld(GameAction.Block));
     }
 
     [Fact]
@@ -715,7 +788,7 @@ public sealed unsafe class GameInputTests : IDisposable
     }
 }
 
-/// <summary>A fake kiln.client.game_input v3 table (kiln_client_game_input.h). Subscriptions are kept so a test can call
+/// <summary>A fake kiln.client.game_input v4 table (kiln_client_game_input.h). Subscriptions are kept so a test can call
 /// them as the native dispatch does (on the test's thread, which stands for the game's main thread).</summary>
 internal static unsafe class FakeGameInputTable
 {
@@ -723,7 +796,8 @@ internal static unsafe class FakeGameInputTable
     public static uint Reason, LastSize, LastAction, LastInterval, LastFlags;
     public static GameInputNative.HoldSpec LastHold;
     public static ulong LastOwner;
-    public static int Rc, Subscribes, Repeats, Subscribes2, Plays, StepRc;
+    public static int Rc, Subscribes, Repeats, Subscribes2, Plays, StepRc, HeldRc;
+    public static readonly Dictionary<ulong, uint> Down = [];  // play_held's answer, by play
     public static GameInputNative.Result Now;          // play_step's out_now: Status 0 = QUEUED
     public static bool AnswerOnUnsubscribe = true;     // unsubscribe of a play answers its open steps ENDED (native does)
     public static readonly List<(ulong Play, GameInputNative.Step Step, nint User)> Steps = [];
@@ -741,7 +815,8 @@ internal static unsafe class FakeGameInputTable
         Reason = LastSize = LastAction = LastInterval = 0;
         LastHold = default;
         LastOwner = 0;
-        Rc = Subscribes = Repeats = Subscribes2 = Plays = StepRc = 0;
+        Rc = Subscribes = Repeats = Subscribes2 = Plays = StepRc = HeldRc = 0;
+        Down.Clear();
         LastFlags = 0;
         Now = default;
         AnswerOnUnsubscribe = true;
@@ -767,6 +842,7 @@ internal static unsafe class FakeGameInputTable
         t->Subscribe2 = &Subscribe2Fn;
         t->Play = &PlayFn;
         t->PlayStep = &PlayStepFn;
+        t->PlayHeld = &PlayHeldFn;
         return (nint)t;
     }
 
@@ -901,6 +977,47 @@ internal static unsafe class FakeGameInputTable
         }
         Steps.Add((play, *step, (nint)user));
         now->Status = 1;  // QUEUED
+        return 0;
+    }
+
+    // play_held (v4): what the play keeps down, 0 on every error, as native does
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PlayHeldFn(ulong play, uint* outDown)
+    {
+        if (outDown == null) return 1;
+        *outDown = 0;
+        if (HeldRc != 0) return HeldRc;
+        if (Unsubscribed.Contains(play) || !Subs.Exists(s => s.Handle == play)) return 2;
+        *outDown = Down.GetValueOrDefault(play);
+        return 0;
+    }
+}
+
+/// <summary>A fake kiln.tools (kiln_tools.h) with only hotbar_slot (since 0.2.0-dev.33.23): what Kiln.Client reads.</summary>
+internal static unsafe class FakeToolsTable
+{
+    public static uint Slot;
+    public static int Rc, Calls;
+
+    public static nint Create()
+    {
+        Slot = 0;
+        Rc = Calls = 0;
+        var t = (ToolsHotbarNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(ToolsHotbarNative.Table));
+        t->Header.Size = (uint)sizeof(ToolsHotbarNative.Table);
+        t->Header.Version = 1;
+        t->HotbarSlot = &HotbarSlotFn;
+        return (nint)t;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int HotbarSlotFn(uint* outSlot)
+    {
+        Calls++;
+        if (outSlot == null) return 1;
+        *outSlot = uint.MaxValue;
+        if (Rc != 0) return Rc;
+        *outSlot = Slot;
         return 0;
     }
 }

@@ -1,3 +1,6 @@
 #nullable enable
 Kiln.TestKit.HarnessCombat.Revive(Kiln.EntityId player, int health, Kiln.EntityId reviver = default(Kiln.EntityId)) -> void
 Kiln.TestKit.HarnessCombat.GiveUp(Kiln.EntityId player, int health, Kiln.WorldPosition to = default(Kiln.WorldPosition)) -> void
+Kiln.TestKit.HarnessAmmoList.Hold(Kiln.AmmoKinds kind, Kiln.ItemId item, params Kiln.AmmoListRow[]! gameRows) -> void
+Kiln.TestKit.HarnessAmmoList.Select(Kiln.AmmoKinds kind, Kiln.ItemId item) -> void
+Kiln.TestKit.HarnessAmmoList.Unhold(Kiln.AmmoKinds kind) -> void

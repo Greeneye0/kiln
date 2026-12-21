@@ -5,3 +5,45 @@ static Kiln.Ui.GameHints.Get(string! id) -> Kiln.GameHint?
 static Kiln.Ui.GameScreenRows.Get(string! id) -> Kiln.GameScreenRow?
 static Kiln.Ui.Inventory.MarkOf(Kiln.EntityId item) -> Kiln.SlotMark?
 static Kiln.Ui.Menus.KilnEntryVisible.get -> bool
+Kiln.AmmoEntry
+Kiln.AmmoEntry.AmmoEntry() -> void
+Kiln.AmmoEntry.AmmoEntry(int Index, Kiln.ItemId Item, int Count) -> void
+Kiln.AmmoEntry.Count.get -> int
+Kiln.AmmoEntry.Count.init -> void
+Kiln.AmmoEntry.Deconstruct(out int Index, out Kiln.ItemId Item, out int Count) -> void
+Kiln.AmmoEntry.DisplayName.get -> string!
+Kiln.AmmoEntry.Equals(Kiln.AmmoEntry other) -> bool
+Kiln.AmmoEntry.Index.get -> int
+Kiln.AmmoEntry.Index.init -> void
+Kiln.AmmoEntry.Item.get -> Kiln.ItemId
+Kiln.AmmoEntry.Item.init -> void
+Kiln.GameInputAmmo
+Kiln.GameInputAmmo.extension(Kiln.GameInput!)
+Kiln.GameInputAmmo.extension(Kiln.GameInputPlayer!)
+Kiln.GameInputAmmo.extension(Kiln.GameInputPlayer!).Ammo.get -> Kiln.PlayerAmmo!
+Kiln.GameInputAmmo.extension(Kiln.GameInputPlayer!).SelectAmmoItem(Kiln.ItemId item) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
+Kiln.PlayerAmmo
+Kiln.PlayerAmmo.Contains(Kiln.ItemId item) -> bool
+Kiln.PlayerAmmo.Count.get -> int
+Kiln.PlayerAmmo.GetEnumerator() -> System.Collections.Generic.IEnumerator<Kiln.AmmoEntry>!
+Kiln.PlayerAmmo.Held.get -> Kiln.ItemId
+Kiln.PlayerAmmo.IndexOf(Kiln.ItemId item) -> int
+Kiln.PlayerAmmo.Kind.get -> Kiln.AmmoKinds
+Kiln.PlayerAmmo.Known.get -> bool
+Kiln.PlayerAmmo.Revision.get -> ulong
+Kiln.PlayerAmmo.Selected.get -> Kiln.AmmoEntry?
+Kiln.PlayerAmmo.SelectedIndex.get -> int
+Kiln.PlayerAmmo.this[int index].get -> Kiln.AmmoEntry
+Kiln.PlayerAmmo.Truncated.get -> bool
+override Kiln.AmmoEntry.GetHashCode() -> int
+override Kiln.AmmoEntry.ToString() -> string!
+override Kiln.PlayerAmmo.ToString() -> string!
+static Kiln.AmmoEntry.operator !=(Kiln.AmmoEntry left, Kiln.AmmoEntry right) -> bool
+static Kiln.AmmoEntry.operator ==(Kiln.AmmoEntry left, Kiln.AmmoEntry right) -> bool
+static Kiln.GameInputAmmo.AmmoOf(Kiln.AmmoKinds kind) -> Kiln.PlayerAmmo!
+static Kiln.GameInputAmmo.SelectAmmoItem(this Kiln.GameInputPlayer! play, Kiln.ItemId item) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
+static Kiln.GameInputAmmo.extension(Kiln.GameInput!).Ammo.get -> Kiln.PlayerAmmo!
+static Kiln.GameInputAmmo.extension(Kiln.GameInput!).AmmoOf(Kiln.AmmoKinds kind) -> Kiln.PlayerAmmo!
+static Kiln.GameInputAmmo.get_Ammo() -> Kiln.PlayerAmmo!
+static Kiln.GameInputAmmo.get_Ammo(Kiln.GameInputPlayer! play) -> Kiln.PlayerAmmo!
+~override Kiln.AmmoEntry.Equals(object obj) -> bool

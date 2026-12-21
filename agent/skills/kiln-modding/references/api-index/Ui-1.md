@@ -1,5 +1,13 @@
 # Ui (Kiln.Ui): part 1 of 4
 
+## AmmoEntry `upcoming` — One row of a `PlayerAmmo` list: the item at a place and the count the game shows next to it.
+- `AmmoEntry()`
+- `AmmoEntry(int Index, ItemId Item, int Count)`
+- `Count { get; init; } -> int` — The count the game shows (its stock, a picture: not inventory authority).
+- `DisplayName { get; } -> string` — The item's name for players (`Items.DisplayName`'s chain; never null or empty).
+- `Index { get; init; } -> int` — Its place in the list: what `play.SelectAmmo(Index)` picks.
+- `Item { get; init; } -> ItemId` — The item (the arrow, the spell, the bait, the material).
+
 ## AmmoListContext `0.2.15` — What a list is built for now: handed to a provider of `AmmoList.Provide`, which is asked again whenever any of it changes (`AmmoListContext.Revision`).
 - `GameLists(ItemId item) -> bool` — Whether `item` is among `AmmoListContext.GameRows`, the game's rows as last built.
 - `GameRows { get; } -> IReadOnlyList<AmmoListRow>` — The game's own rows, in its order, with their counts, as the game last built them (up to 64; a picture, not proof...
@@ -290,6 +298,13 @@ enum: Vitals, Buffs, Hotbar, Compass, Shroud, Quests, Oxygen, Loot, Boss, Crossh
 - `GameHudResult(bool Ok, string Reason)`
 - `Ok { get; init; } -> bool` — The entry or mark is kept (it shows where its conditions hold).
 - `Reason { get; init; } -> string` — Why not, in plain words; empty when `Ok`.
+
+## GameInputAmmo `upcoming` — The ammunition list's reads and the pick by item: `GameInput.Ammo`, `GameInput.AmmoOf(kind)`, `play.Ammo` and `play.SelectAmmoItem(item)`.
+Extension members (C# 14): call them on the receiver (`GameInput.X`, `GameInputPlayer.X`), not on `GameInputAmmo`.
+- `GameInputPlayer.Ammo { get; } -> PlayerAmmo` — The list the game shows for the local player's item in hand, in its own order: entry `[i]` is what...
+- `GameInput.Ammo { get; } -> PlayerAmmo` — The list the game shows for the local player's item in hand, in its own order: entry `[i]` is what...
+- `GameInput.AmmoOf(AmmoKinds kind) -> PlayerAmmo` — One list by its kind, whatever is in hand (the arrows while the player holds a staff): as the game last built it.
+- `GameInputPlayer.SelectAmmoItem(ItemId item) -> Task<GameInputResult>` — Chooses `item` in the list the game shows for the item in hand: its place in `play.Ammo` now, as...
 
 ## GameLanguage — The game's text language (keen::LanguageId, from the game's reflection; docs/re/content.md 8.1).
 - `static Current { get; } -> string` — "de-de", "en-us", ...; "en-us" when unknown (dedicated server, the game's source strings, an older build).

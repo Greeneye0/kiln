@@ -27,7 +27,7 @@ inline bool copy_held_component(const KilnGateFunctionsApi* gf_api,KilnOwner own
 #endif
 }
 class HeldObserver final {
-    struct Sample {KilnOwner owner;uint32_t generation,session,actor,item;uint64_t step;};
+    struct Sample {KilnOwner owner;uint32_t generation,session,actor,item;uint64_t step;uint8_t slot;};  // slot 0xff: none
     std::atomic<KilnOwner> owner_{};
     std::atomic<std::shared_ptr<const Sample>> sample_;
     const KilnApi* api_{};const KilnClientApi* client_{};const KilnGateFunctionsApi* gf_api_{};
@@ -54,10 +54,11 @@ class HeldObserver final {
                 Source(const KilnGateFunctionsApi* g,KilnOwner o,uintptr_t value):gf_api(g),owner(o),world(value){}
                 bool snapshot(uint32_t entity,uint32_t hash,void* out,size_t size) override {return copy_held_component(gf_api,owner,world,entity,hash,out,size);}
             } source(gf_api_,owner,world);
-            const auto item=read_held_item(source,before.local_player,actionbar_offset_);
+            uint8_t slot=0xff;
+            const auto item=read_held_item(source,before.local_player,actionbar_offset_,&slot);
             KilnClientState after{};after.size=sizeof after;
             if(client_->state(&after)!=KILN_OK||!same(before,after)||client_->client_world()!=world||owner_.load(std::memory_order_acquire)!=owner){sample_.store({});return;}
-            sample_.store(std::make_shared<const Sample>(Sample{owner,after.generation,after.client_session,after.local_player,item,after.client_steps}),std::memory_order_release);
+            sample_.store(std::make_shared<const Sample>(Sample{owner,after.generation,after.client_session,after.local_player,item,after.client_steps,slot}),std::memory_order_release);
         } catch(...) {sample_.store({},std::memory_order_release);}
     }
 public:
@@ -81,14 +82,19 @@ public:
         if(api->subscribe_world(owner,&lifecycle,this,&world_)!=KILN_OK||client->subscribe_tick(owner,KILN_TICK_POST,&post,this,&tick_)!=KILN_OK){stop();return false;}
         return true;
     }
-    uint32_t current() const noexcept {
-        const auto owner=owner_.load(std::memory_order_acquire);if(!owner)return 0;
-        auto sample=sample_.load(std::memory_order_acquire);if(!sample||sample->owner!=owner)return 0;
+    // The last read while it is fresh (this owner, world and player, within one client step), else null. Any thread.
+    std::shared_ptr<const Sample> fresh() const noexcept {
+        const auto owner=owner_.load(std::memory_order_acquire);if(!owner)return {};
+        auto sample=sample_.load(std::memory_order_acquire);if(!sample||sample->owner!=owner)return {};
         KilnClientState state{};state.size=sizeof state;
         if(client_->state(&state)!=KILN_OK||!live(state)||state.generation!=sample->generation||state.client_session!=sample->session||state.local_player!=sample->actor||
-            state.client_steps<sample->step||state.client_steps-sample->step>1)return 0;
-        return sample->item;
+            state.client_steps<sample->step||state.client_steps-sample->step>1)return {};
+        return sample;
     }
+    uint32_t current() const noexcept {const auto sample=fresh();return sample?sample->item:0;}
+    // The selected bar slot (0..15) of a fresh read, else UINT32_MAX (kiln.tools' hotbar_slot). Any thread.
+    uint32_t slot() const noexcept {const auto sample=fresh();return sample&&sample->slot<16?sample->slot:UINT32_MAX;}
+    bool running() const noexcept {return owner_.load(std::memory_order_acquire)!=0;}
     void stop() {
         owner_.store(0,std::memory_order_release);sample_.store({},std::memory_order_release);
         if(tick_&&client_&&client_->unsubscribe)client_->unsubscribe(tick_);

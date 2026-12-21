@@ -3,7 +3,7 @@
 #![allow(non_camel_case_types, non_snake_case, non_upper_case_globals, unused_imports)]
 use crate::*;
 pub const KILN_UI_AMMO_SERVICE: &[u8] = b"kiln.ui.ammo\0";
-pub const KILN_UI_AMMO_VERSION: u32 = 1;
+pub const KILN_UI_AMMO_VERSION: u32 = 2;
 pub const KUA_KIND_ARROW: i32 = 1;
 pub const KUA_KIND_SPELL: i32 = 2;
 pub const KUA_MODE_APPEND: i32 = 1;
@@ -16,6 +16,15 @@ pub const KUA_REASON_NONE: i32 = 0;
 pub const KUA_REASON_NO_CONTEXT: i32 = 2;
 pub const KUA_REASON_NO_SESSION: i32 = 1;
 pub const KUA_REASON_STALE: i32 = 4;
+pub const KUA_STOCK_ARROW: i32 = 0;
+pub const KUA_STOCK_BAIT: i32 = 6;
+pub const KUA_STOCK_BLUEPRINT: i32 = 3;
+pub const KUA_STOCK_COUNT: i32 = 7;
+pub const KUA_STOCK_NONE: i32 = 7;
+pub const KUA_STOCK_OVERGROWTH: i32 = 5;
+pub const KUA_STOCK_ROOF: i32 = 4;
+pub const KUA_STOCK_SPELL: i32 = 1;
+pub const KUA_STOCK_TERRAIN: i32 = 2;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -68,9 +77,38 @@ pub struct KilnUiAmmoPick {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnUiAmmoListRow {
+    pub item: u32,
+    pub reserved: u32,
+    pub count: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnUiAmmoList {
+    pub size: u32,
+    pub stock: u32,
+    pub active: u32,
+    pub count: u32,
+    pub total: u32,
+    pub selected: u32,
+    pub valid: u32,
+    pub reserved: u32,
+    pub session: u32,
+    pub generation: u32,
+    pub local_player: u32,
+    pub held_item: u32,
+    pub revision: u64,
+    pub step: u64,
+    pub rows: [KilnUiAmmoListRow; 128],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnUiAmmoApi {
     pub header: KilnServiceHeader,
     pub publish: Option<unsafe extern "C" fn(KilnOwner, *const KilnUiAmmoPublish) -> KilnResult>,
     pub context: Option<unsafe extern "C" fn(KilnOwner, u32, *mut KilnUiAmmoContext) -> KilnResult>,
     pub take_picks: Option<unsafe extern "C" fn(KilnOwner, *mut KilnUiAmmoPick, u32, *mut u32) -> KilnResult>,
+    pub list: Option<unsafe extern "C" fn(u32, *mut KilnUiAmmoList) -> KilnResult>,
 }

@@ -60,25 +60,30 @@ int main() {
     state.size=sizeof state;state.side=KILN_SIDE_CLIENT;state.session=KILN_SESSION_HOST;state.generation=2;state.client_session=1;state.local_player=1;state.flags=KILN_CLIENT_LOCAL_PLAYER|KILN_CLIENT_LIFECYCLE;state.client_steps=10;
     uint32_t item=3205570361u;std::memcpy(selection.data()+0xb0,&item,4);
     component_fixture::available=false;
-    HeldObserver observer;CHECK(!observer.current());CHECK(!observer.start(&api,7)); // missing named SlotSelection field
+    HeldObserver observer;CHECK(!observer.current());CHECK(!observer.running()&&observer.slot()==UINT32_MAX);
+    CHECK(!observer.start(&api,7)); // missing named SlotSelection field
     component_fixture::available=true;
     component_fixture::missing_field="actionbarSlotSelection";CHECK(!observer.start(&api,7));component_fixture::missing_field.clear();
     component_fixture::selection_offset=216;CHECK(!observer.start(&api,7));component_fixture::selection_offset=192;
-    CHECK(observer.start(&api,7));CHECK(!observer.current());
-    post_callback(nullptr,post_user);CHECK(observer.current()==item&&reads==1);
-    selection.fill(0);CHECK(observer.current()==item); // Owned scalar survives mutation of source bytes.
-    ++state.client_steps;CHECK(observer.current()==item);++state.client_steps;CHECK(!observer.current());
-    std::memcpy(selection.data()+0xb0,&item,4);post_callback(nullptr,post_user);CHECK(observer.current()==item);
-    ++state.generation;CHECK(!observer.current());post_callback(nullptr,post_user);CHECK(observer.current()==item);
+    CHECK(observer.start(&api,7));CHECK(!observer.current());CHECK(observer.running()&&observer.slot()==UINT32_MAX);
+    selection[192]=5; // the selected bar slot (actionbarSlotSelection.index at the fixture's offset 192)
+    post_callback(nullptr,post_user);CHECK(observer.current()==item&&reads==1&&observer.slot()==5);
+    selection.fill(0);CHECK(observer.current()==item&&observer.slot()==5); // Owned scalars survive mutation of source bytes.
+    ++state.client_steps;CHECK(observer.current()==item&&observer.slot()==5);++state.client_steps;CHECK(!observer.current()&&observer.slot()==UINT32_MAX);
+    std::memcpy(selection.data()+0xb0,&item,4);post_callback(nullptr,post_user);CHECK(observer.current()==item&&observer.slot()==0);
+    selection[192]=16;post_callback(nullptr,post_user);CHECK(observer.current()==item&&observer.slot()==UINT32_MAX);selection[192]=0; // outside the bar
+    ++state.generation;CHECK(observer.slot()==UINT32_MAX);CHECK(!observer.current());post_callback(nullptr,post_user);CHECK(observer.current()==item);
     ++state.client_session;CHECK(!observer.current());post_callback(nullptr,post_user);CHECK(observer.current()==item);
     state.local_player=2;CHECK(!observer.current());state.local_player=1;
-    KilnWorldEvent event{};event.kind=KILN_WORLD_CLIENT;world_callback(&event,world_user);CHECK(!observer.current());
+    KilnWorldEvent event{};event.kind=KILN_WORLD_CLIENT;world_callback(&event,world_user);CHECK(!observer.current()&&observer.slot()==UINT32_MAX);
     post_callback(nullptr,post_user);CHECK(observer.current()==item);
     on_thread=false;post_callback(nullptr,post_user);CHECK(!observer.current());on_thread=true;
-    missing=true;post_callback(nullptr,post_user);CHECK(!observer.current());missing=false;
+    missing=true;post_callback(nullptr,post_user);CHECK(!observer.current()&&observer.slot()==UINT32_MAX);missing=false;
     change_session=true;post_callback(nullptr,post_user);CHECK(!observer.current());change_session=false;
     post_callback(nullptr,post_user);CHECK(observer.current()==item);
+    selection[192]=7;post_callback(nullptr,post_user);CHECK(observer.slot()==7);
     observer.stop();CHECK(!observer.current()&&client_unsubscribed==1&&world_unsubscribed==1);
+    CHECK(!observer.running()&&observer.slot()==UINT32_MAX);
     refuse_tick=true;CHECK(!observer.start(&api,8));CHECK(!observer.current()&&world_unsubscribed==2&&client_unsubscribed==1);
     state.side=KILN_SIDE_SERVER;CHECK(!observer.start(&api,9));
     std::cout<<"held observer: "<<checks<<" checks passed\n";
