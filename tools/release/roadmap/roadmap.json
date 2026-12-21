@@ -8518,6 +8518,54 @@
           "area": "compat",
           "kind": "fix",
           "gamePending": true
+        },
+        {
+          "title": "No game data reads after a world stops",
+          "text": "Kiln no longer reads the game's data after a world stops or while the game exits, so a harmless fault line no longer shows in kiln.log at shutdown.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "No hold-up at a max-health spell's first hit",
+          "text": "The first hit of a spell that deals a share of maximum health no longer holds up the server for several milliseconds, and later hits no longer allocate memory.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Creature commands stay in their world",
+          "text": "A creature or NPC command sent just before a world closed is no longer carried into the next world you host.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A new item's name is there at once",
+          "text": "Items.DisplayName, DisplayNameIn and DescriptionIn give a mod's new item its own name and description right after the mod registers it, before the world starts.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Spell signals name their caster",
+          "text": "ImpactSignalEvent's Impact.Root names the caster also for spells whose effect ends in the same step it signals, such as an area, a cone or a projectile's hit.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Rules.Policy reads rules.json from the start",
+          "text": "Rules.Policy reads the server's rules.json from the start, not only after a rule set, NoClip or Unlimited Flight had run.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Clearer docs for ControlTarget and SetBuffDuration",
+          "text": "CreatureCommands.ControlTarget's docs say the creature holds the target only while its current action runs, and Items.SetBuffDuration's say it works on gear and eternal spells, not food stacks.",
+          "area": "api",
+          "kind": "improved"
         }
       ]
     },
