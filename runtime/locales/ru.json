@@ -756,6 +756,7 @@
     "not_default": "Не по умолчанию",
     "confirm": "Подтвердить",
     "keep_key": "Отмена",
+    "cancel": "Отменить изменение",
     "shared_with": "Совпадает с {owner}: {action}",
     "owner_action": "{owner}: {action}",
     "action_context": "{action} ({context})",
