@@ -43,7 +43,7 @@ public sealed class VfxTestMod : Mod
         Commands.Register("vfxtest", OnCommand, usage: "status|relay|server|sim|1|2|3|3b|4|4b|5|5b|life <seconds> [name]|name <name>", description: "kiln.vfx test");
 
         var sizes = VfxTestSeams.NativeSizes;
-        Check(sizes == (128, 88, 64, 112), $"the managed mirror has the C header's sizes: {sizes}");
+        Check(sizes == (128, 160, 64, 112), $"the managed mirror has the C header's sizes: {sizes}");
         Check(VfxId.Named("vfx-test", "red_burst").Guid == new Guid("c25f750b-0ae0-5f57-be4d-720b1c93cf5c"),
             "VfxId.Named follows UUIDv5(<mod>:vfx:<name>) (the value from Python's uuid5)");
         Check(VfxId.None.IsNone && VfxId.Of(Unknown).Guid == Unknown && !VfxId.Of(Unknown).IsNone, "VfxId.None and VfxId.Of");

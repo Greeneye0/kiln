@@ -27,6 +27,21 @@ internal static class VfxSlots
         return map.Why[(byte)slot] is null;
     }
 
+    /// <summary>The Kiln slot whose game number is <paramref name="value"/> on this build (kiln.vfx's info answers the game's);
+    /// false when none resolves to it.</summary>
+    internal static bool TryKiln(uint value, out Slot slot)
+    {
+        var map = Current();
+        for (var id = 0; id <= byte.MaxValue; id++)
+            if (map.Why[id] is null && map.Values[id] == value)
+            {
+                slot = (Slot)id;
+                return true;
+            }
+        slot = default;
+        return false;
+    }
+
     private static Map Current()
     {
         var type = GameTypes.Find(Type);

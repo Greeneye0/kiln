@@ -552,8 +552,130 @@ static void test_param_reads(const uint8_t known[16], const uint8_t known2[16]) 
     ticks(1);
 }
 
+// set_param in a size other than the parameter's (since 1.0): the game's setter copies the size it is given, so it would write past the
+// parameter. Refused once the VFX's parameters are known; a value queued before the start is dropped there.
+static void test_param_sizes(const uint8_t known2[16]) {
+    const uint32_t kFloat = 0x90b5085du, kColor = 0x53039620u;
+    const uint32_t duration = fnv("duration"), lifetime = fnv("lifetime"), color = fnv("color"), radius = fnv("radius");
+    const float two[4] = {7.f, 8.f, 9.f, 10.f}, d3 = 3.f, life = 0.5f;
+    const uint8_t green[4] = {0x10, 0xc0, 0x10, 0xff};
+    uint32_t blk[16] = {}, game[16] = {};
+    float f = 0;
+
+    // playing, its parameters known: refused, nothing reaches the game, the block stays as it was
+    auto p = at(known2, -1);
+    const KilnVfx a = core_play(1, &p);
+    ticks(1);
+    check(core_state(a) == KILN_VFX_PLAYING && core_get_block(a, blk) == KILN_OK, "sizes: the effect plays and its parameters are known");
+    const uint64_t applied = sim_params_applied();
+    check(core_set_param(a, duration, kFloat, two, 8) == KILN_ERR_INVALID_ARGUMENT, "sizes: 8 bytes for a 4-byte float parameter: refused");
+    check(core_set_param(a, color, kColor, two, 16) == KILN_ERR_INVALID_ARGUMENT && core_set_param(a, color, kColor, green, 2) == KILN_ERR_INVALID_ARGUMENT,
+          "sizes: a colour of 16 or 2 bytes: refused");
+    ticks(1);
+    check(sim_params_applied() == applied, "sizes: nothing refused reached the game");
+    check(sim_instance_block(info(a).instance, game) && core_get_block(a, blk) == KILN_OK && same_block(blk, game) &&
+              core_get_param(a, duration, kFloat, &f, 4) == KILN_OK && f == 2.f,
+          "sizes: the instance's block and Kiln's copy are as they were (duration still its default 2)");
+    // the parameter's own size, or a name or type the VFX does not have (any size): as before
+    check(core_set_param(a, duration, kFloat, &d3, 4) == KILN_OK && core_set_param(a, radius, kFloat, two, 8) == KILN_OK &&
+              core_set_param(a, duration, kColor, two, 8) == KILN_OK,
+          "sizes: the parameter's own size, an unknown name or another type: taken as before (the game ignores the last two)");
+    ticks(1);
+    check(core_get_param(a, duration, kFloat, &f, 4) == KILN_OK && f == 3.f && sim_instance_block(info(a).instance, game) &&
+              core_get_block(a, blk) == KILN_OK && same_block(blk, game),
+          "sizes: the value of the parameter's size took effect, and the instance's block equals Kiln's copy");
+    core_stop(a, 1);
+
+    // pending (not started: its parameters are not known yet): taken, then dropped at the start, never sent to the game
+    auto q = at(known2, -1);
+    q.flags |= KILN_VFX_WAIT_GUID;
+    const KilnVfx h = core_play(1, &q);
+    check(core_set_param(h, duration, kFloat, two, 8) == KILN_OK, "sizes: pending, the parameters not known yet: an 8-byte float is taken");
+    check(core_set_param(h, lifetime, kFloat, &life, 4) == KILN_OK, "sizes: pending: and a value of the right size");
+    const uint64_t applied2 = sim_params_applied();
+    core_bind_guid(h, known2);
+    ticks(2);
+    check(core_state(h) == KILN_VFX_PLAYING && sim_params_applied() == applied2, "sizes: the queued 8-byte value is dropped at the start: the game never gets it");
+    check(core_get_param(h, duration, kFloat, &f, 4) == KILN_OK && f == 2.f && core_get_param(h, lifetime, kFloat, &f, 4) == KILN_OK && f == life,
+          "sizes: the effect starts with the default duration and the lifetime given");
+    check(sim_instance_block(info(h).instance, game) && core_get_block(h, blk) == KILN_OK && same_block(blk, game), "sizes: its instance's block equals Kiln's copy");
+    core_stop(h, 1);
+
+    // a build where the VFX's parameters can't be read: as before, any size goes to the game
+    sim_resource_table(1);
+    auto r = at(known2, -1);
+    const KilnVfx u = core_play(1, &r);
+    ticks(1);
+    const uint64_t applied3 = sim_params_applied();
+    check(core_state(u) == KILN_VFX_PLAYING && core_set_param(u, duration, kFloat, two, 8) == KILN_OK, "sizes: unreadable parameters: an 8-byte float is taken as before");
+    ticks(1);
+    check(sim_params_applied() == applied3 + 1, "sizes: unreadable parameters: it goes to the game as before");
+    sim_resource_table(kSimKnown);
+    core_stop(u, 1);
+    ticks(1);
+}
+
+// info()'s tail (since 1.0): the play's own values as given, a move's rotation over its own; a caller of the 88-byte struct gets 88 bytes.
+static void test_info_given(const uint8_t known[16]) {
+    auto p = at(known, -1);
+    p.rotation[1] = 2.f;  // not normalised
+    p.scale = 0.f;        // plays as 1
+    const KilnVfx a = core_play(1, &p);
+    KilnVfxInfo i = info(a);
+    check(i.size == sizeof(KilnVfxInfo) && i.play_flags == KILN_VFX_AT && i.rotation[0] == 0.f && i.rotation[1] == 2.f && i.rotation[2] == 0.f &&
+              i.rotation[3] == 0.f && i.scale == 0.f && i.slot == 0 && i.pad == 0,
+          "given: AT's rotation and scale read back as given, not normalised, scale 0 not made 1");
+    ticks(1);
+    const WorldTransform st = sim_last_start_transform();
+    check(core_state(a) == KILN_VFX_PLAYING && st.rot[1] == 1.f && st.scale[0] == 1.f, "given: the effect plays with them sanitised (rotation normalised, scale 1)");
+    const KilnVec3 to{1, 2, 3}, to2{4, 5, 6};
+    const float turn[4] = {0, 0, 3, 0};
+    check(core_move(a, &to, turn) == KILN_OK, "given: a move with a rotation");
+    i = info(a);
+    check(i.rotation[1] == 0.f && i.rotation[2] == 3.f && i.position.x == 1 && i.scale == 0.f, "given: the move's rotation as given replaces the play's");
+    check(core_move(a, &to2, nullptr) == KILN_OK && info(a).rotation[2] == 3.f && info(a).position.x == 4, "given: a move without a rotation keeps it");
+
+    // a caller built before 1.0 owns 88 bytes: nothing past them is written, and its size says 88
+    alignas(8) unsigned char buf[sizeof(KilnVfxInfo)];
+    std::memset(buf, 0xab, sizeof buf);
+    KilnVfxInfo* v1 = reinterpret_cast<KilnVfxInfo*>(buf);
+    v1->size = KILN_VFX_INFO_V1_SIZE;
+    const KilnResult rc = core_info(a, v1);
+    bool kept = true;
+    for (size_t k = KILN_VFX_INFO_V1_SIZE; k < sizeof buf; ++k) kept = kept && buf[k] == 0xab;
+    check(rc == KILN_OK && v1->size == KILN_VFX_INFO_V1_SIZE && v1->state == KILN_VFX_PLAYING && v1->position.x == 4 && kept,
+          "given: a caller of the 88-byte struct gets its 88 bytes and nothing past them");
+    v1->size = KILN_VFX_INFO_V1_SIZE - 8;
+    check(core_info(a, v1) == KILN_ERR_INVALID_ARGUMENT, "given: a size below the 88-byte struct: invalid");
+    core_stop(a, 1);
+
+    // ON: the slot and the offset as given
+    KilnVfxPlay on{};
+    on.size = sizeof on;
+    on.flags = KILN_VFX_ON;
+    std::memcpy(on.vfx, known, 16);
+    on.entity = kSimEntity;
+    on.slot = 8;
+    on.local_offset[0] = 0.5f;
+    on.local_offset[2] = -1.f;
+    on.world_offset[1] = 0.25f;
+    on.offset_rotation[3] = 2.f;  // not normalised
+    on.lifetime_ns = -1;
+    const KilnVfx b = core_play(1, &on);
+    i = info(b);
+    check(i.play_flags == KILN_VFX_ON && i.slot == 8 && i.local_offset[0] == 0.5f && i.local_offset[1] == 0.f && i.local_offset[2] == -1.f &&
+              i.world_offset[0] == 0.f && i.world_offset[1] == 0.25f && i.world_offset[2] == 0.f && i.offset_rotation[3] == 2.f &&
+              i.offset_rotation[0] == 0.f && i.rotation[3] == 0.f && i.scale == 0.f && i.entity == kSimEntity,
+          "given: ON's slot and offset read back as given; no rotation or scale given");
+    ticks(1);
+    check(core_state(b) == KILN_VFX_PLAYING && info(b).slot == 8 && info(b).offset_rotation[3] == 2.f, "given: and still once it plays");
+    core_stop(b, 1);
+    ticks(1);
+    check(core_state(b) == KILN_VFX_STOPPED && info(b).slot == 8 && info(b).local_offset[0] == 0.5f, "given: and after it ended, until the handle expires");
+}
+
 int main(int argc, char** argv) {
-    static_assert(sizeof(KilnVfxPlay) == 128 && sizeof(KilnVfxInfo) == 88 && sizeof(KilnVfxStatus) == 64);
+    static_assert(sizeof(KilnVfxPlay) == 128 && sizeof(KilnVfxInfo) == 160 && sizeof(KilnVfxStatus) == 64 && KILN_VFX_INFO_V1_SIZE == 88);
     test_map_rules();
     if (argc > 1) test_real_guids(argv[1]);
     if (argc > 2) test_real_resources(argv[2]);
@@ -1035,6 +1157,8 @@ int main(int argc, char** argv) {
 
     test_move(known);
     test_param_reads(known, known2);
+    test_param_sizes(known2);
+    test_info_given(known);
 
     std::printf("%d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

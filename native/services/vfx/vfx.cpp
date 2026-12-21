@@ -162,7 +162,13 @@ void KILN_CALL on_ready(void*) {
     }
 }
 
-static_assert(sizeof(KilnVfxPlay) == 128 && sizeof(KilnVfxInfo) == 88 && sizeof(KilnVfxStatus) == 64);
+static_assert(sizeof(KilnVfxPlay) == 128 && sizeof(KilnVfxInfo) == 160 && sizeof(KilnVfxStatus) == 64);
+// KilnVfxInfo is size-versioned: v1's 88 bytes, then the play's own values appended in 1.0.
+static_assert(offsetof(KilnVfxInfo, play_flags) == KILN_VFX_INFO_V1_SIZE && offsetof(KilnVfxInfo, rotation) == 96 &&
+                  offsetof(KilnVfxInfo, scale) == 112 && offsetof(KilnVfxInfo, local_offset) == 116 &&
+                  offsetof(KilnVfxInfo, world_offset) == 128 && offsetof(KilnVfxInfo, offset_rotation) == 140 &&
+                  offsetof(KilnVfxInfo, pad) == 156,
+              "KilnVfxInfo grows at its end only");
 // v1's 13 members (112 bytes), then the resource budget's three, appended in 0.2.0-dev.29: the table grows at its end only
 // and move, appended in 0.2.0-dev.32.12, and the parameter reads, appended in 1.0
 static_assert(offsetof(KilnVfxApi, bind_guid) == 104 && offsetof(KilnVfxApi, resource_budget) == 112 &&

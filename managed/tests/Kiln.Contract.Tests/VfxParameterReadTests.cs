@@ -57,6 +57,7 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
         Reads.Clear();
         _blockCalls = 0;
         Swap(typeof(VfxRelay), nameof(VfxRelay.NowOverride), 1000.0);
+        VfxRelay.ForgetRecords();  // since 1.0 a stopped effect's record stays (Vfx.Info reads it stopped): each test starts with none
         // no kiln.client: a dedicated server, unless a test serves kiln.vfx as a game client's
         var client = typeof(Client).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
         Swap(typeof(Client), "_table", Pointer.Box(null, client.FieldType));
@@ -411,7 +412,7 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
     }
 
     [Fact]
-    public void A_mod_that_unloads_on_a_dedicated_server_drops_its_records_and_its_late_calls_read_false()
+    public void A_mod_that_unloads_on_a_dedicated_server_ends_its_records_and_its_late_calls_read_false()
     {
         NoVfx();
         var other = HostAccess.CreateContext(new ModInfo("reader", "Reader", "1.0.0", "."), 78, ".");
@@ -421,14 +422,14 @@ public sealed unsafe class VfxParameterReadTests : FakeTableTest
         HostAccess.Current = other;
         var kept = Vfx.PlayAt(Fx, Here, parameters: p, lifetime: Vfx.UntilStopped);
         HostAccess.Current = Mod;
-        var before = VfxRelay.Recorded;
         Mod.Retire();  // a dedicated server: only the relay watched the mod
-        Assert.Equal(before - 2, VfxRelay.Recorded);  // its loop and its one-shot, at once
         Assert.False(Vfx.TryGet(loop, "Duration", out float _));  // its late calls: false, no throw
         Assert.Null(Vfx.ParametersOf(loop));
         HostAccess.Current = other;
-        Assert.False(Vfx.TryGet(loop, "Duration", out float _));  // gone for every reader
+        Assert.False(Vfx.TryGet(loop, "Duration", out float _));  // gone for every reader: its loop and its one-shot, at once
         Assert.False(Vfx.TryGet(shot, "Duration", out float _));
+        Assert.Equal(VfxState.Stopped, Vfx.State(loop));  // since 1.0 the record stays, ended (Vfx.Info), and lets go of the mod
+        Assert.Equal(VfxState.Stopped, Vfx.State(shot));
         Assert.True(Vfx.TryGet(kept, "Duration", out float d));  // another mod's stays
         Assert.Equal(2f, d);
         Vfx.Stop(kept);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Mirror of native/core/abi/services/kiln_vfx.h (kiln.vfx v1). Layouts are checked by size at run time; the members appended
 // in 0.2.0-dev.29 (the resource budget), 0.2.0-dev.32.12 (move) and 1.0 (get_param, get_block) each by the header's size before
-// they are called.
+// they are called. KilnVfxInfo's 1.0 tail is read only when info() answers the whole size.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -50,7 +50,18 @@ internal static unsafe partial class VfxNative
         public ulong QueuedMs, StartedMs, EndedMs;
         public Vec3 Position;
         public long LifetimeNs;
+        // since 1.0 (KILN_VFX_INFO_V1_SIZE is 88): the play's own values, written only when Size covers them
+        public uint PlayFlags, Slot;
+        public fixed float Rotation[4];
+        public float Scale;
+        public fixed float Local[3];
+        public fixed float World[3];
+        public fixed float OffsetRotation[4];
+        public uint Pad;
     }
+
+    /// <summary>KILN_VFX_INFO_V1_SIZE: the info struct before 1.0's tail; kiln.vfx answers any size from it up.</summary>
+    public const int InfoV1Size = 88;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Status
@@ -189,7 +200,7 @@ internal static unsafe partial class VfxNative
     static VfxNative()
     {
         // fail loudly in development when the mirror drifts from the C header
-        global::System.Diagnostics.Debug.Assert(sizeof(Play) == 128 && sizeof(Info) == 88 && sizeof(Status) == 64 && sizeof(Table) == 112 &&
+        global::System.Diagnostics.Debug.Assert(sizeof(Play) == 128 && sizeof(Info) == 160 && sizeof(Status) == 64 && sizeof(Table) == 112 &&
                                                 sizeof(BudgetTable) == 136 && sizeof(MoveTable) == 144 && sizeof(ReadTable) == 160);
     }
 
@@ -236,7 +247,7 @@ internal static unsafe partial class VfxNative
         for (var i = 0; i < 16; i++) dst[i] = b[i];
     }
 
-    /// <summary>Sizes this build was compiled with, for the test mod: must equal the C header's 128, 88, 64, 112.</summary>
+    /// <summary>Sizes this build was compiled with, for the test mod: must equal the C header's 128, 160, 64, 112.</summary>
     public static (int Play, int Info, int Status, int Table) Sizes => (sizeof(Play), sizeof(Info), sizeof(Status), sizeof(Table));
 }
 

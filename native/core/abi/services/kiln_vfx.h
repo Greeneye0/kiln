@@ -106,8 +106,10 @@ enum {
     KILN_VFX_INFO_UNMATCHED = 2u, /* VERIFY failed: played at `position` without attaching */
 };
 
+#define KILN_VFX_INFO_V1_SIZE 88u /* the struct before 1.0 (up to lifetime_ns): info() takes any size from this one up */
+
 typedef struct KilnVfxInfo {
-    uint32_t size;       /* set by the caller: sizeof(KilnVfxInfo) */
+    uint32_t size;       /* set by the caller: sizeof(KilnVfxInfo), or KILN_VFX_INFO_V1_SIZE. info() sets it to what it wrote */
     uint32_t state;      /* KILN_VFX_* */
     uint32_t reason;     /* KILN_VFX_END_* */
     uint32_t flags;      /* KILN_VFX_INFO_* */
@@ -118,6 +120,16 @@ typedef struct KilnVfxInfo {
     uint64_t queued_ms, started_ms, ended_ms; /* GetTickCount64 style */
     KilnVec3 position;
     int64_t lifetime_ns; /* what the play settled on: < 0 until stop; 0 before it started */
+    /* ---- since 1.0: the play's own values, as KilnVfxPlay gave them (move's rotation replaces rotation). Only for a caller
+       struct of sizeof(KilnVfxInfo); the effect plays with them sanitized (a rotation normalized, scale 0 as 1) ---- */
+    uint32_t play_flags;      /* 88  KilnVfxPlay.flags: KILN_VFX_AT, KILN_VFX_ON, ... */
+    uint32_t slot;            /* 92  ON: KilnVfxPlay.slot */
+    float rotation[4];        /* 96  AT: KilnVfxPlay.rotation, then the last move's rotation; all zero = none given */
+    float scale;              /* 112 AT: KilnVfxPlay.scale */
+    float local_offset[3];    /* 116 ON: KilnVfxPlay.local_offset */
+    float world_offset[3];    /* 128 ON: KilnVfxPlay.world_offset */
+    float offset_rotation[4]; /* 140 ON: KilnVfxPlay.offset_rotation; all zero = none given */
+    uint32_t pad;             /* 156 0. A later field goes at 160 */
 } KilnVfxInfo;
 
 /* KilnVfxStatus.flags */
@@ -154,9 +166,18 @@ typedef struct KilnVfxApi {
     KilnResult(KILN_CALL* stop)(KilnVfx vfx, int immediate);
     /* A named parameter of the effect: name_hash = FNV-1a of the name, type_id = keen::DsTypeId, at most 16 B. Set before the start
        (KILN_VFX_WAIT_GUID holds a play until bind_guid), a value the VFX describes goes into the block it starts with; anything else
-       is applied with the game's setter once the instance exists. A name or type the VFX does not have is ignored by the game. */
+       is applied with the game's setter once the instance exists. A name or type the VFX does not have is ignored by the game.
+       Since 1.0, once the VFX's parameters are known (the effect started and kiln.vfx read them on this build): a size other than
+       the parameter's of that name and type is refused with KILN_ERR_INVALID_ARGUMENT and never reaches the game, whose setter
+       copies the size it is given and would write past the parameter. A queued value of such a size is dropped at the start (a
+       warning in kiln.log). Before the start, or where the parameters are not readable, it is taken as before.
+       KILN_ERR_NOT_FOUND: no such handle. KILN_ERR_BUFFER_TOO_SMALL: 16 names already wait for the instance. KILN_OK for an
+       effect that has ended (nothing to set). */
     KilnResult(KILN_CALL* set_param)(KilnVfx vfx, uint32_t name_hash, uint32_t type_id, const void* data, size_t size);
     uint32_t(KILN_CALL* state)(KilnVfx vfx);
+    /* out->size set first. Writes sizeof(KilnVfxInfo) bytes when out->size is at least that, else KILN_VFX_INFO_V1_SIZE without
+       the play's values (1.0), and that size into out->size. KILN_ERR_INVALID_ARGUMENT: out NULL or out->size below
+       KILN_VFX_INFO_V1_SIZE. KILN_ERR_NOT_FOUND: no such handle (or it expired, 60 s after it ended). */
     KilnResult(KILN_CALL* info)(KilnVfx vfx, KilnVfxInfo* out);
     uint32_t(KILN_CALL* stop_owner)(KilnOwner owner, int immediate);
     /* 1 registered, 0 not, -1 the VFX system is not known or not ready yet */
@@ -233,8 +254,8 @@ typedef struct KilnVfxApi {
      * parameters or set_param gave it, else the VFX's default. kiln.vfx keeps its own copy of the 64-byte block each effect it played
      * plays with: the block it starts with (the play's values over the VFX's defaults), then each set_param value the VFX takes. Only
      * Kiln writes that block after the start (docs/re/vfx.md 2.6), and a new instance the game makes of the effect gets the later
-     * values again. A set_param whose size is not the parameter's is not in the copy (the game copies it in as given, over what
-     * follows). size is the parameter's size in the VFX (4 for a float, 12 for three). While the effect is pending (not started
+     * values again. A set_param whose size is not the parameter's is refused once the parameters are known, and dropped at the start
+     * before that, so it is never in the copy nor in the game. size is the parameter's size in the VFX (4 for a float, 12 for three). While the effect is pending (not started
      * yet): the last value set_param gave under that name, type and size, as its block is not known before the start.
      * KILN_OK: out holds size bytes. KILN_ERR_NOT_FOUND: no such handle, it has ended or a stop was asked for, the VFX has no
      * parameter of that name, type and size, nothing set under it yet while pending, or kiln.vfx could not read the VFX's

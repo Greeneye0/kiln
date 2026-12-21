@@ -184,3 +184,7 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
 - `Vfx.Set(handle, name, value)` and a play's parameters → `Vfx.TryGet(handle, name, out value)` (since 1.0; one overload per type), the value the
   effect has now, its VFX's default when nobody set it; `Vfx.ParametersOf(handle)` gives the whole block. On a server's handle it reads the last value
   the server sent. [kiln.vfx](../services/vfx.md#reading-a-parameter-back-since-10) says when each reads false.
+- `Vfx.PlayAt`'s rotation and scale, `Vfx.PlayOn`'s slot and offset and `Vfx.Move` → `Vfx.Info(handle)`'s `Rotation`, `Scale`,
+  `Slot`, `Offset` and `Position` (since 1.0), exactly as given. On a server's handle `Vfx.Info` and `Vfx.State` read what the
+  server sent and how it ended ([kiln.vfx](../services/vfx.md#reading-a-play-back-since-10)).
+- `Vfx.Preload(vfx)` → `Vfx.IsPreloaded(vfx)` (since 1.0; for every mod, as a preload holds the VFX for the session).

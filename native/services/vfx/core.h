@@ -109,7 +109,9 @@ bool put_start_param(const VfxParamLayout& l, uint32_t hash, uint32_t type, cons
 // name, type and size. The game's VfxSetParameter takes the last description of a name and then checks the type; the two agree
 // because no VFX names a parameter twice (the shipped catalog has none). The game does not check the size: it copies the caller's
 // bytes as given, so a value of another size than the parameter's (only the C ABI can send one; the managed setters send each
-// type's own size) is left out of Kiln's copy.
+// type's own size) would write past the parameter: since 1.0 core_set_param refuses it once the layout is known (mis_sized), and
+// start_params drops one queued before the start.
+bool mis_sized(const VfxParamLayout& l, uint32_t hash, uint32_t type, size_t size);  // the layout has that name and type, not that size
 bool put_param(const VfxParamLayout& l, uint32_t hash, uint32_t type, const void* data, size_t size, uint32_t block[16]);
 bool get_param(const VfxParamLayout& l, uint32_t hash, uint32_t type, void* out, size_t size, const uint32_t block[16]);
 // The larger of the kill time and duration + lifetime; 10 s if the resource says nothing; 1 to 60 s.

@@ -62,6 +62,7 @@ struct Entry {
     float orot[4] = {0, 0, 0, 1};
     float verify_radius = kDefaultVerifyRadius;
     int64_t lifetime_ns = 0;  // 0 until start() settles the one-shot's length
+    KilnVfxPlay given{};      // the play as the caller gave it, move's rotation over its own: info()'s tail (since 1.0)
     void* fxc = nullptr;
     uint32_t fx = 0;
     uint32_t instance = 0;
@@ -210,6 +211,12 @@ size_t start_params(Game& game, void* fxc, Entry& e, FxParams* block) {
         return 0;
     }
     std::memcpy(e.block, l.defaults, sizeof e.block);
+    // A value queued before the start in a size other than the parameter's (core_set_param refuses those once the layout is known)
+    // is dropped here: the game's setter would write it past the parameter.
+    const size_t queued = e.params.size();
+    std::erase_if(e.params, [&](const ParamOp& p) { return mis_sized(l, p.hash, p.type, p.size); });
+    if (e.params.size() != queued)
+        KV_W("vfx: %zu parameter value(s) of a size other than the VFX's parameter dropped at the start of handle %u", queued - e.params.size(), e.id);
     if (e.params.empty() || !l.count) return 0;
     std::memcpy(block->data, l.defaults, sizeof block->data);
     const size_t before = e.params.size();
@@ -498,6 +505,17 @@ const VfxParamSlot* slot_of(const VfxParamLayout& l, uint32_t hash, uint32_t typ
 }
 }  // namespace
 
+bool mis_sized(const VfxParamLayout& l, uint32_t hash, uint32_t type, size_t size) {
+    bool named = false;
+    for (uint32_t i = 0; i < l.count && i < std::size(l.slots); ++i) {
+        const VfxParamSlot& s = l.slots[i];
+        if (s.hash != hash || s.type != type) continue;
+        if (s.count == size) return false;
+        named = true;
+    }
+    return named;
+}
+
 bool put_param(const VfxParamLayout& l, uint32_t hash, uint32_t type, const void* data, size_t size, uint32_t block[16]) {
     const VfxParamSlot* s = slot_of(l, hash, type, size);
     if (!s) return false;
@@ -695,6 +713,8 @@ KilnVfx core_play(KilnOwner owner, const KilnVfxPlay* p) {
     Entry e;
     e.owner = owner;
     e.flags = p->flags;
+    e.given = *p;
+    e.given.size = sizeof(KilnVfxPlay);
     std::memcpy(e.guid, p->vfx, 16);
     e.position = p->position;
     std::memcpy(e.rotation, p->rotation, sizeof e.rotation);
@@ -757,6 +777,9 @@ KilnResult core_set_param(KilnVfx vfx, uint32_t hash, uint32_t type, const void*
     if (it == g_entries.end()) return KILN_ERR_NOT_FOUND;
     Entry& e = it->second;
     if (final_state(e.state)) return KILN_OK;
+    // The game's setter copies the size it is given into the parameter's place in the block: a size other than the parameter's would
+    // write past it (into the next parameter, or past the block, into the instance's dirty-list index). Refused once the layout is known.
+    if (e.block_known && mis_sized(e.layout, hash, type, size)) return KILN_ERR_INVALID_ARGUMENT;
     ParamOp op{};
     op.hash = hash;
     op.type = type;
@@ -827,6 +850,7 @@ KilnResult core_move(KilnVfx vfx, const KilnVec3* position, const float* rotatio
     e.position = *position;
     if (rotation) {
         std::memcpy(e.rotation, rotation, sizeof e.rotation);
+        std::memcpy(e.given.rotation, rotation, sizeof e.given.rotation);
         normalize(e.rotation);
     }
     if (e.state == KILN_VFX_PLAYING) {
@@ -846,15 +870,19 @@ uint32_t core_state(KilnVfx vfx) {
     return e.state;
 }
 
+// The record is size-versioned (kiln_vfx.h): the first KILN_VFX_INFO_V1_SIZE bytes for any caller of at least that size, the play's
+// own values (since 1.0) only for a caller of the whole struct. A caller built before 1.0 owns exactly 88 bytes, so nothing past them
+// is ever written for it.
 KilnResult core_info(KilnVfx vfx, KilnVfxInfo* out) {
-    if (!out || out->size < sizeof(KilnVfxInfo)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!out || out->size < KILN_VFX_INFO_V1_SIZE) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lk(g_mu);
     sweep(now_ms());
     auto it = g_entries.find(vfx);
     if (it == g_entries.end()) return KILN_ERR_NOT_FOUND;
     const Entry& e = it->second;
-    const uint32_t size = out->size;
-    std::memset(out, 0, sizeof *out);
+    const bool whole = out->size >= sizeof(KilnVfxInfo);
+    const uint32_t size = whole ? static_cast<uint32_t>(sizeof(KilnVfxInfo)) : KILN_VFX_INFO_V1_SIZE;
+    std::memset(out, 0, size);
     out->size = size;
     out->state = (!final_state(e.state) && e.stop_req) ? static_cast<uint32_t>(KILN_VFX_STOPPED) : e.state;
     out->reason = e.reason;
@@ -868,6 +896,16 @@ KilnResult core_info(KilnVfx vfx, KilnVfxInfo* out) {
     out->ended_ms = e.ended_ms;
     out->position = e.position;
     out->lifetime_ns = e.lifetime_ns;
+    if (whole) {
+        const KilnVfxPlay& g = e.given;
+        out->play_flags = g.flags;
+        out->slot = g.slot;
+        std::memcpy(out->rotation, g.rotation, sizeof out->rotation);
+        out->scale = g.scale;
+        std::memcpy(out->local_offset, g.local_offset, sizeof out->local_offset);
+        std::memcpy(out->world_offset, g.world_offset, sizeof out->world_offset);
+        std::memcpy(out->offset_rotation, g.offset_rotation, sizeof out->offset_rotation);
+    }
     return KILN_OK;
 }
 

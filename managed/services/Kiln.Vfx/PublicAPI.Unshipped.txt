@@ -1,6 +1,15 @@
 #nullable enable
+Kiln.VfxInfo.Offset.get -> Kiln.Offset?
+Kiln.VfxInfo.Offset.init -> void
+Kiln.VfxInfo.Rotation.get -> System.Numerics.Quaternion?
+Kiln.VfxInfo.Rotation.init -> void
+Kiln.VfxInfo.Scale.get -> float?
+Kiln.VfxInfo.Scale.init -> void
+Kiln.VfxInfo.Slot.get -> Kiln.Slot?
+Kiln.VfxInfo.Slot.init -> void
 static Kiln.ScreenEffects.ShownOf(Kiln.ScreenHandle h) -> float?
 static Kiln.ScreenEffects.StrengthOf(Kiln.ScreenHandle h) -> float?
+static Kiln.Vfx.IsPreloaded(Kiln.VfxId vfx) -> bool
 static Kiln.Vfx.ParametersOf(Kiln.VfxHandle h) -> uint[]?
 static Kiln.Vfx.TryGet(Kiln.VfxHandle h, string! parameter, out Kiln.Color value) -> bool
 static Kiln.Vfx.TryGet(Kiln.VfxHandle h, string! parameter, out System.Numerics.Quaternion value) -> bool
