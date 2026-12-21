@@ -683,10 +683,15 @@ public sealed class CapabilitiesTests : KilnTest
         Assert.Contains("core reports itself", Assert.Throws<ArgumentException>(() =>
             Capabilities.Report("kiln.items", CapabilityState.Pending, CapabilityReason.Session)).Message);
         Step();
-        Assert.Equal(2, _changes.Count);
-        Assert.Equal(CapabilityReason.Unknown, _changes[0].Previous.Reason);
-        Assert.Equal(CapabilityState.Available, _changes[1].Current.State);
+        // The row's own events, each by what it says. Without a table each report posts one event, for its own row, under
+        // the registry's lock; the bus is the process's, and once (hz1, 12-21) a third event came in here: another row,
+        // reported meanwhile by code that is not this test's. A second event of items.moves would still fail, by name.
+        Assert.Equal(["items.moves: Unavailable/Unknown -> Pending/Session (capabilities)", "items.moves: Pending/Session -> Available/None (capabilities)"],
+            _changes.Where(c => c.Name == "items.moves").Select(Shown));
     }
+
+    private static string Shown(CapabilityChangedEvent c) =>
+        $"{c.Name}: {c.Previous.State}/{c.Previous.Reason} -> {c.Current.State}/{c.Current.Reason} ({c.Current.Source})";
 
     [Fact]
     public void Without_a_table_a_name_with_no_row_asks_the_backend()
