@@ -15,6 +15,7 @@
 //    sub-sequence's events must stay sorted by time. After time changes, the events header points at a sorted copy
 //    (an internal layer), recomputed from the effective times whenever layers change.
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -73,10 +74,12 @@ struct AddedBlock {
 };
 std::mutex g_added_bytes_mu;
 std::map<uintptr_t, AddedBlock> g_added_bytes;
+std::atomic<bool> g_any_added_bytes{false};  // set with the first block: until then (an unmodded world) no read takes the lock
 void note_added_bytes(uintptr_t at, size_t n, uintptr_t header) {
     if (!at || !n) return;
     std::lock_guard l(g_added_bytes_mu);
     g_added_bytes[at] = AddedBlock{n, header};
+    g_any_added_bytes.store(true, std::memory_order_release);  // before the header that points at the block is written
 }
 
 // sub-sequences whose event times were changed: events header -> (entry id)
@@ -571,6 +574,7 @@ bool resolve_logic_type_id(const GRegistry& R, uint32_t section, const GEntry& e
 }  // namespace
 
 bool config_add_bytes(uintptr_t begin, size_t size, uintptr_t address, size_t count) {
+    if (!g_any_added_bytes.load(std::memory_order_acquire)) return false;  // no config add yet: refused as before, no lock
     std::lock_guard l(g_added_bytes_mu);
     auto it = g_added_bytes.upper_bound(address);
     if (it == g_added_bytes.begin()) return false;

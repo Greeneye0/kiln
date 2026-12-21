@@ -4,6 +4,8 @@
 #include "../gamedata_packs.cpp"
 #include "../registry/model_bytes.cpp"  // the registry views' reader (kiln.registry.view) over the same bytes
 #include <array>
+#include <chrono>
+#include <future>
 #include <stdexcept>
 
 namespace kc {
@@ -305,8 +307,42 @@ void pack_added_configs() {
     types.erase(11), types.erase(3);
     resource = 0, resource_size = 0;
 }
+// Before any config add (an unmodded world), a read that falls outside its resource is refused as before without taking the
+// blocks' lock: here a writer holds it, and the answer must not wait for it. Runs first, while no block is noted
+void no_blocks_no_lock() {
+    check(g_added_bytes.empty(), "no config add has run yet");
+    std::unique_lock held(g_added_bytes_mu);
+    auto asked = std::async(std::launch::async, [] { return config_add_bytes(0x10000, 0x100, 0x20000, 8); });
+    const bool waited = asked.wait_for(std::chrono::seconds(2)) != std::future_status::ready;
+    held.unlock();
+    check(!asked.get(), "with no block, nothing outside the resource is Kiln's");
+    check(!waited, "before any config add, a read outside the resource takes no lock (an unmodded world reads as before)");
+}
+// The real config_add_bytes at a block's edges (addresses only: it reads no memory). A range runs to a block's last byte and no
+// further, an adjacent block made for the same header does not extend it, and the header lies whole inside the span asked about
+void config_add_edges() {
+    const uintptr_t res = 0x10000, block = 0x20000;
+    note_added_bytes(block, 24, res + 0x40);       // two variants' array, for a configs header in a 0x100-byte resource
+    note_added_bytes(block + 24, 16, res + 0x40);  // the next block, adjacent, for the same header
+    note_added_bytes(block + 64, 16, res + 0xfc);  // a header whose 8 bytes run past that resource's end
+    check(config_add_bytes(res, 0x100, block, 24), "a whole block");
+    check(config_add_bytes(res, 0x100, block + 23, 1), "a block's last byte");
+    check(config_add_bytes(res, 0x100, block + 24, 16), "the adjacent block, whole");
+    check(!config_add_bytes(res, 0x100, block + 16, 16), "a range across two adjacent blocks is in no one block");
+    check(!config_add_bytes(res, 0x100, block, 25), "one byte past a block's end");
+    check(!config_add_bytes(res, 0x100, block - 1, 1), "a byte before the first block");
+    check(!config_add_bytes(res, 0x100, block + 40, 1), "a byte past the second of two adjacent blocks");
+    check(!config_add_bytes(res, 0x100, block + 64, 16), "a block whose header runs past the resource's end");
+    check(config_add_bytes(res, 0x104, block + 64, 16), "the same block where the resource holds that header whole");
+    check(!config_add_bytes(res + 0x41, 0x100, block, 24), "a resource that starts past the header");
+    check(!config_add_bytes(res, 0x40, block, 24), "a resource that ends where the header starts");
+    check(config_add_bytes(res + 0x40, 8, block, 24), "a span that is the header alone");
+}
 }
 int main() {
-    try { cases(); duplicate_configs(); pack_added_configs(); std::printf("gd-variant-slots-test: %d checks passed\n", checks); return 0; }
+    try {
+        no_blocks_no_lock();
+        config_add_edges();
+        cases(); duplicate_configs(); pack_added_configs(); std::printf("gd-variant-slots-test: %d checks passed\n", checks); return 0; }
     catch (const std::exception& e) { std::printf("gd-variant-slots-test: FAIL: %s\n", e.what()); return 1; }
 }
