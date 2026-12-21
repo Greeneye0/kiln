@@ -19,11 +19,13 @@ internal static partial class NpcCompiler
     private const string Decides = "ActiveNpcState.decisionSetup.", RoamWeight = Decides + "roamWeight", InspectWeight = Decides + "inspectWeight",
         SitWeight = Decides + "sitWeight", WanderRadius = "ActiveNpcState.roamingSetup.maxRadiusFromSpawn";
 
-    // kiln-game-value: the weights of all 58 villager templates of build 27410843 (idle 2, inspect 6, sit 3, roam 1): what "on" means.
+    // kiln-game-value: kept: the weights all 58 villager templates of build 27410843 have (idle 2, inspect 6, sit 3, roam 1;
+    // docs/re/villager-combat.md 1.7): what "on" means. On a build whose villagers have others, he still does it, as often as these say.
     private const string RoamsAsTheGames = "1", InspectsAsTheGames = "6";
 
     // Not 0: the game's Roam state, which every walk of his is in, a GoTo's too, ends at once with a range of 0. This one only ever takes him
     // to his home (after a talk the game walks him a little within his range).
+    // kiln-game-value: not a game value: Kiln's smallest range above the game's 0, a centimetre
     private const double WandersNowhere = 0.01;
 
     // The components only an enemy brain's body has.

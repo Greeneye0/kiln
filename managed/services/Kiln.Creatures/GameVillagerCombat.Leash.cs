@@ -47,6 +47,7 @@ internal sealed unsafe partial class GameVillagerCombat
 internal static unsafe class LeashMarks
 {
     private const string Service = "kiln.npcai";
+    // kiln-game-value: not a game value: Kiln's own C ABI relations (KILN_REL_GAME, KILN_REL_NEUTRAL, KILN_REL_OVER in kiln_npcai.h)
     private const uint Game = 0, Neutral = 3, Over = 0x100;
     internal const int Ok = 0, InvalidArgument = 1, NotFound = 2, Missing = -1;
 

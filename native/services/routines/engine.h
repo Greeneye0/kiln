@@ -200,6 +200,8 @@ struct Layout {
 // numbers count from 1, 0 is none), then the events. sigdb captures routines/ctx.commands only where ProcessCommands walks
 // its list by these numbers, and kiln.routines checks the event's size and npcId against the game's reflection.
 namespace commands {
+// kiln-game-value: sigdb @routines/CommandList (its fixed bytes are this walk: shl 0xb, +2, 0x48, 0x7f8, +0x14); kSize and kNpcId are
+// kiln.types keen::ecs::NpcCommandEvent.npcId too (routines.cpp checks both before routines.rest_worker turns on)
 constexpr uint32_t kBlock = 0x800, kHead = 8, kNext = 2, kSize = 72, kNpcId = 12;
 constexpr uint32_t kMost = 0xffffu * ((kBlock - kHead) / kSize);  // all a list can hold: its block numbers are 16 bits
 }

@@ -809,6 +809,15 @@ static void test_layout() {
     why.clear();
     CHECK(!build::layout_of(fake_types::types(), captures_of_supported_builds(), &L, &why) && why.find("ItemInfo") != std::string::npos);
     fake_types::g_types[4].fields[0].name = "itemId";
+    // a build whose item id is not the u32 Kiln reads: refused, the cursor's (ItemInstanceInfo) and the material's (ItemInfo)
+    fake_types::g_types[1].fields[1].type = "keen::uint64";
+    why.clear();
+    CHECK(!build::layout_of(fake_types::types(), captures_of_supported_builds(), &L, &why) && why.find("reflection") != std::string::npos);
+    fake_types::g_types[1].fields[1].type = "keen::ItemId";
+    fake_types::g_types[4].fields[0].type = "keen::uint64";
+    why.clear();
+    CHECK(!build::layout_of(fake_types::types(), captures_of_supported_builds(), &L, &why) && why.find("ItemInfo") != std::string::npos);
+    fake_types::g_types[4].fields[0].type = "keen::ItemId";
     // a build whose cursor transform has another shape: the position, rotation and compared bytes would be wrong, refused
     struct Moved {
         size_t field;
