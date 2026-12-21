@@ -123,7 +123,7 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
         Assert.Equal(40, (int)Marshal.OffsetOf<AudioNative.Vibration>(nameof(AudioNative.Vibration.DurationNs)));
         Assert.Equal(48, (int)Marshal.OffsetOf<AudioNative.Vibration>(nameof(AudioNative.Vibration.Position)));
         Assert.Equal(72, (int)Marshal.OffsetOf<AudioNative.Vibration>(nameof(AudioNative.Vibration.Name)));
-        Assert.Equal((int)AudioNative.VibrationSize, sizeof(AudioNative.Table));
+        Assert.Equal((int)AudioNative.VibrationSize, (int)Marshal.OffsetOf<AudioNative.Table>(nameof(AudioNative.Table.Volume)));  // the volume read is appended after (since 1.0)
         Assert.Equal((int)AudioNative.V1Size, (int)Marshal.OffsetOf<AudioNative.Table>(nameof(AudioNative.Table.SubscribeVibration)));
     }
 
