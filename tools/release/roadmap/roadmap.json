@@ -8480,7 +8480,7 @@
         },
         {
           "title": "A double-click on the Keys page changes a key once",
-          "text": "A double-click on Cancel, Unbind or Reset no longer changes the key a second time. Thanks to Maskinen (pull request 378) for finding it.",
+          "text": "A double-click on Cancel, Unbind or Reset no longer changes the key a second time, and a quick click on a different button still works. Thanks to Maskinen (pull request 378) for finding it.",
           "area": "core",
           "kind": "fix",
           "gamePending": true
