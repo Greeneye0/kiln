@@ -400,6 +400,21 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
     }
 
     [Fact]
+    public void A_late_Assign_of_an_unloaded_mod_answers_Revoked_also_once_its_plans_went_with_it()
+    {
+        // the unload resets the mod's blocks (ModBlocks.Reset -> RoutineRegistry.Forget), so the handle a late call holds
+        // is no longer defined: the call still answers Revoked, as routines.md says, and does not throw
+        _mod.Retire();
+        RoutineRegistry.Forget(ModId);
+        var claims = Claims.Count;
+        var assign = Routines.Assign(_villager, _day);
+        Assert.True(assign.IsCompletedSuccessfully);
+        Assert.Equal(new RoutineResult(false, "Revoked", 7, 0), assign.Result);
+        Assert.Equal(claims, Claims.Count);
+        Assert.DoesNotContain(Calls, c => c.Function == "assign");
+    }
+
+    [Fact]
     public void A_teardown_event_is_posted_with_Teardown_set_and_an_unreadable_event_is_logged_not_thrown()
     {
         _ = Routines.Remove(_villager);                                       // subscribes

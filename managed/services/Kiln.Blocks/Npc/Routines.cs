@@ -47,6 +47,8 @@ public static unsafe partial class Routines
         ArgumentNullException.ThrowIfNull(plan);
         var t = Table("Routines.Assign");
         var mod = Mod("Routines.Assign");
+        // a late call of a mod that already unloaded: Revoked, as Gate answers it, before the plan's checks (its plans went with it)
+        if (!mod.Alive) return Gone(npc.NpcId);
         if (!string.Equals(plan.Mod, mod.Info.Id, StringComparison.Ordinal))
             throw new ArgumentException($"the routine {plan} is a plan of mod {plan.Mod}: a mod assigns the plans it defined itself", nameof(plan));
         var def = RoutineRegistry.Find(plan)
@@ -182,11 +184,14 @@ public static unsafe partial class Routines
     // it reaches kiln.routines or the saved book.
     private static Task<RoutineResult>? Gate(RoutineNative.Table* t, ModContext mod, uint npcId)
     {
-        if (!mod.Alive) return System.Threading.Tasks.Task.FromResult(new RoutineResult(false, "Revoked", npcId, 0));
+        if (!mod.Alive) return Gone(npcId);
         if (RoutineSaves.Ensure() is { } wait) return System.Threading.Tasks.Task.FromResult(new RoutineResult(false, wait, npcId, 0));
         RoutineSaves.Claim(t, mod.Owner, mod.Info.Id);
         return null;
     }
+
+    // The answer to a call of a mod that already unloaded: Revoked at once, nothing changed.
+    private static Task<RoutineResult> Gone(uint npcId) => System.Threading.Tasks.Task.FromResult(new RoutineResult(false, "Revoked", npcId, 0));
 
     private static ModContext Mod(string api)
     {
