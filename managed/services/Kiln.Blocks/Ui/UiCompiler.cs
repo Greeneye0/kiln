@@ -962,6 +962,7 @@ internal static class UiCompile
             keyJson["additionalKeys"] = slots;
         }
         if (k.Help != null && !string.IsNullOrWhiteSpace(k.Help.For("en"))) keyJson["help"] = k.Help.For("en");
+        if (k.ContextLabel != null && !string.IsNullOrWhiteSpace(k.ContextLabel.For("en"))) keyJson["contextLabel"] = k.ContextLabel.For("en");
         low.Json["keyBinding"] = keyJson;
         low.AfterCommit(() => UiRuntime.Register(plan));
         return new BlockHandle<KeyBindingBlock>(mod, name, BlockIds.Derive(mod, "keybinding", k.Was ?? name), id, k);

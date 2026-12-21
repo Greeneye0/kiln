@@ -540,6 +540,7 @@ internal sealed class KilnUiBackend : IUiBackend
             ? KeyBindings.RegisterSlots(plan.Id, plan.Block.Key.Trim(), extra, onPress, description, category)
             : KeyBindings.Register(plan.Id, plan.Block.Key.Trim(), onPress, description, category);
         b.Help = plan.Block.Help;
+        b.ContextLabel = plan.Block.ContextLabel;
         b.OnGameScreens = plan.Block.OnGameScreens;
         b.WhileCapturing = plan.Block.WhileCapturing;
         return b;

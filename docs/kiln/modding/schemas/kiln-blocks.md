@@ -1113,6 +1113,7 @@ A key that runs an action. The player can rebind it in the Kiln menu's Keys tab;
 | `additionalKeys` | object |  | Other defaults by stable slot ID. Use the opposite primary or a named slot such as keyboard.num or controller.alt. |
 | `category` | string |  | The group in the Keys tab. Default: the mod's name. min length 1 |
 | `comment` | string |  |  |
+| `contextLabel` | [uiText](#uitext) |  | When the key works, in a few words ("While gliding", "World map"): the Keys page shows it beside the description and where another action shares the key, and its search finds it. Text for the player only: it changes nothing about when the key fires. Since 1.0. |
 | `description` | [uiText](#uitext) |  | What the Keys tab says. Default: the block's name. |
 | `does` | [uiAction](#uiaction) | yes |  |
 | `help` | [uiText](#uitext) |  | Optional help text shown in the Keys page's Binding Inspector while this binding is selected. |

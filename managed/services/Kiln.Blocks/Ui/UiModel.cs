@@ -443,6 +443,11 @@ public sealed record KeyBindingBlock : IUiBlock
     /// <summary>Optional help text shown in the Keys page's Binding Inspector while this binding is selected. Plain text or per-language (<see cref="UiText"/>).</summary>
     [JsonConverter(typeof(UiBlockTextConverter))]
     public UiText? Help { get; init; }
+    /// <summary>When the key works, in a few words ("While gliding", "World map"): the Keys page shows it beside the description and
+    /// where another action shares the key, and its search finds it. Text for the player only, it changes nothing about when the key
+    /// fires. Plain text or per-language (<see cref="UiText"/>). Read it back as <see cref="KeyBinding.ContextLabel"/>. Since 1.0.</summary>
+    [JsonConverter(typeof(UiBlockTextConverter))]
+    public UiText? ContextLabel { get; init; }
     /// <summary>The group in the Keys tab. Default: the mod's name.</summary>
     public string? Category { get; init; }
     /// <summary>What the key does. Required.</summary>
