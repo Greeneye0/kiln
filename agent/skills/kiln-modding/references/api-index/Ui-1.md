@@ -73,6 +73,7 @@ enum: None, Closed, GameMenu, Death, World, Unloaded, Fault
 - `TargetNormal { get; } -> Vector3?` — The target's surface normal (unit length) while one is set; null otherwise.
 
 ## CraftingMenuAddition — A tab or subcategory Kiln added to the game's crafting menu.
+- `DisplayName { get; } -> string` `upcoming` — Its name for players: `CraftingMenuAddition.Label` in the game's language; never null or empty ("Mod tab" or "Mod...
 - `Dispose() -> void` — Takes it out of the menu (the menu shows the change when it next rebuilds its lists: reopen it).
 - `InTab { get; } -> CraftingMenuAddition?` `upcoming` — The tab it was added to with `Crafting.AddSubcategoryTo` (it stays in that tab, and goes when the tab is disposed)...
 - `IsTab { get; } -> bool` — True for a tab, false for a subcategory.
