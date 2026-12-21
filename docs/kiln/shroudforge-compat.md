@@ -84,8 +84,9 @@ Kiln patch kept; runtime ABI 12 and the bootstrap exports unchanged; Kiln still 
 mods that need ShroudForge 1.8.5). 0.2.0-dev.33.18 pins `ba7f090a` (on `3e094b30`, KR-4HAR): a fault in one mod's
 own native code ends that call and turns off only that mod's native functions, a stopped update logs why, and the
 `shroudforge_kiln_update_step` export names the step for Kiln's failure line ("Mods loop" below). 0.2.0-dev.33.25 pins
-`95e5a973` (on `ba7f090a`, KR-2QZ6): the runtime's start never starts ShroudForge's Updater controller (`d2d07570`), so
-a standalone ShroudForge's Updater beside Kiln can no longer queue an update that puts its own loader back.
+`0bf45e82` (on `ba7f090a`, KR-2QZ6): the runtime's start never starts ShroudForge's Updater controller (`d2d07570`), so
+a standalone ShroudForge's Updater beside Kiln no longer queues, by itself, an update that puts its own loader back. The
+standalone Modloader window's Updates page (its own `shroudforge.exe`) still asks that Updater when the player clicks.
 
 ## 1. How ShroudForge loads (source facts)
 
