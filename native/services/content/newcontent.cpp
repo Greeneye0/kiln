@@ -7498,7 +7498,9 @@ size_t nc_pack_journal_copies() {
 
 // ---- an item's own icon ("icon": "<file>.png"), registered with kiln.assets under the item's GUID ----
 // kiln.assets reads a texture's layout from kiln.types, and this service is loaded before that one: on a client an icon
-// that comes with a definition before then (the null item's, a boot generation's) waits for on_ready (nc_ready).
+// that comes with a definition before then waits for on_ready (nc_ready). That is the null item's (kiln_plugin_main); a
+// boot generation's (kiln.boot's commit, in the .NET host's start) and a native boot pack's (kiln.quests, at the game's
+// resource start or in its own on_ready, after this one's) come later, with kiln.types up.
 bool g_icons_ready = false;           // store_mutex: nc_ready ran
 std::vector<DefPtr> g_icons_waiting;  // store_mutex
 
