@@ -5646,6 +5646,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerRecord, ns) == 128);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerRecord, key) == 193);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerRecord, text) == 258);
+    assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerRecord, pad) == 387);
     assert!(core::mem::size_of::<crate::services::kiln_markers::KilnMarkersApi>() == 184);
     assert!(core::mem::align_of::<crate::services::kiln_markers::KilnMarkersApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkersApi, header) == 0);

@@ -212,6 +212,7 @@ pub struct KilnMarkerRecord {
     pub ns: [core::ffi::c_char; 65],
     pub key: [core::ffi::c_char; 65],
     pub text: [core::ffi::c_char; 129],
+    pub pad: [u8; 5],
 }
 
 #[repr(C)]
