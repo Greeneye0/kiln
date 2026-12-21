@@ -609,10 +609,11 @@ internal static partial class KilnApis
         "M:Kiln.ImpactInstanceInfo.Release", // ImpactInstanceInfo.Release(): via Abilities.Impacts.Release(uint)
         "M:Kiln.ImpactTracker.Live", // ImpactTracker.Live(): via Abilities.Impacts.Live(Guid)
         "M:Kiln.InstanceData.All``1(Kiln.InstanceKey{``0})", // InstanceData.All<T>(InstanceKey<T>): via InstanceData.Use<T>(string, InstanceKey<T>)
+        "M:Kiln.InstanceData.CarriedStatus(Kiln.EntityId)", // InstanceData.CarriedStatus(EntityId): Services.RequireTickThread
         "M:Kiln.InstanceData.ClaimUid(Kiln.ParkedItemUid,Kiln.ItemInstanceRef)", // InstanceData.ClaimUid(ParkedItemUid, ItemInstanceRef): via InstanceData.ResolveUid(ParkedItemUid, string)
         "M:Kiln.InstanceData.Claim``1(Kiln.ParkedInstance{``0},Kiln.ItemInstanceRef)", // InstanceData.Claim<T>(ParkedInstance<T>, ItemInstanceRef): via InstanceData.Resolve<T>(ParkedInstance<T>, string)
         "M:Kiln.InstanceData.DiscardUid(Kiln.ParkedItemUid)", // InstanceData.DiscardUid(ParkedItemUid): via InstanceData.UseUids(string)
-        "M:Kiln.InstanceData.Discard``1(Kiln.ParkedInstance{``0})", // InstanceData.Discard<T>(ParkedInstance<T>): via InstanceData.Use(string, InstanceKeyInfo)
+        "M:Kiln.InstanceData.Discard``1(Kiln.ParkedInstance{``0})", // InstanceData.Discard<T>(ParkedInstance<T>): via InstanceData.Resolve<T>(ParkedInstance<T>, string)
         "M:Kiln.InstanceData.FindUid(Kiln.ItemUid)", // InstanceData.FindUid(ItemUid): via InstanceData.UseUids(string)
         "M:Kiln.InstanceData.Key``1(System.String,Kiln.InstanceKeyOptions)", // InstanceData.Key<T>(string, InstanceKeyOptions?): Services.RequireTickThread
         "M:Kiln.InstanceData.ParkedUids", // InstanceData.ParkedUids(): via InstanceData.UseUids(string)
@@ -728,7 +729,9 @@ internal static partial class KilnApis
         "M:Kiln.KnowledgeScope.Set(System.String,System.UInt32)", // KnowledgeScope.Set(string, uint): via Knowledge.KnowledgeId(string, string)
         "M:Kiln.KnowledgeScope.TryWithholdExperience(System.Collections.Generic.IReadOnlyCollection{System.UInt32})", // KnowledgeScope.TryWithholdExperience(IReadOnlyCollection<uint>): via KnowledgeScope.Withhold(IReadOnlyCollection<uint>, string)
         "M:Kiln.KnowledgeScope.WithholdExperience(System.Collections.Generic.IReadOnlyCollection{System.UInt32})", // KnowledgeScope.WithholdExperience(IReadOnlyCollection<uint>): via KnowledgeScope.Withhold(IReadOnlyCollection<uint>, string)
-        "M:Kiln.LabBots.Join(System.String,Kiln.LabBotGroup,System.Int32)", // LabBots.Join(string, LabBotGroup, int): Services.RequireTickThread
+        "M:Kiln.KnowledgeScope.get_WithheldExperience", // KnowledgeScope.WithheldExperience.get: Services.RequireTickThread
+        "M:Kiln.LabBots.Join(System.String,Kiln.LabBotGroup,System.Int32)", // LabBots.Join(string, LabBotGroup, int): via LabBots.JoinWith(string, uint, LabBotGroup, int, string)
+        "M:Kiln.LabBots.JoinKeepingSaves(System.String,System.Boolean,Kiln.LabBotGroup,System.Int32)", // LabBots.JoinKeepingSaves(string, bool, LabBotGroup, int): via LabBots.JoinWith(string, uint, LabBotGroup, int, string)
         "M:Kiln.LabBots.Leave(System.Int32,System.Boolean)", // LabBots.Leave(int, bool): Services.RequireTickThread
         "M:Kiln.LabBots.SetCamera(System.Int32,Kiln.WorldPosition,System.Numerics.Quaternion,System.Single)", // LabBots.SetCamera(int, WorldPosition, Quaternion, float): via LabBots.Input(int, ref LabBotNative.InputData, string)
         "M:Kiln.LabBots.SetDriveInput(System.Int32,System.Single,System.Single,System.Boolean,System.Boolean,System.Boolean,System.Boolean)", // LabBots.SetDriveInput(int, float, float, bool, bool, bool, bool): Services.RequireTickThread
@@ -772,6 +775,7 @@ internal static partial class KilnApis
         "M:Kiln.NetEntityHolds.Hold(Kiln.EntityId,System.Collections.Generic.IReadOnlyCollection{Kiln.EntityId})", // NetEntityHolds.Hold(EntityId, IReadOnlyCollection<EntityId>?): via NetHolds.Require(string)
         "M:Kiln.NetEntityHolds.IsHeld(Kiln.EntityId)", // NetEntityHolds.IsHeld(EntityId): via NetHolds.Require(string)
         "M:Kiln.NetEntityHolds.Release(Kiln.EntityId)", // NetEntityHolds.Release(EntityId): via NetHolds.Require(string)
+        "M:Kiln.NetEntityHolds.SeenBy(Kiln.EntityId)", // NetEntityHolds.SeenBy(EntityId): via NetHolds.Require(string)
         "M:Kiln.Network.Kick(Kiln.NetPeer,System.String)", // Network.Kick(NetPeer, string): Game.AssertTickThread
         "M:Kiln.Network.LabStandIn(Kiln.NetPeer,Kiln.EntityId)", // Network.LabStandIn(NetPeer, EntityId): Game.AssertTickThread
         "M:Kiln.NoClip.Of(Kiln.EntityId)", // NoClip.Of(EntityId): Game.AssertTickThread
@@ -781,6 +785,7 @@ internal static partial class KilnApis
         "M:Kiln.Notices.ShowAll(System.String,Kiln.ToastKind,System.Double,System.Boolean)", // Notices.ShowAll(string, ToastKind, double, bool): Services.RequireTickThread
         "M:Kiln.Notices.ShowAllAt(System.String,Kiln.NoticePlace,Kiln.ToastKind,System.Double,System.Boolean)", // Notices.ShowAllAt(string, NoticePlace, ToastKind, double, bool): Services.RequireTickThread
         "M:Kiln.Notices.ShowAt(Kiln.EntityId,System.String,Kiln.NoticePlace,Kiln.ToastKind,System.Double,System.Boolean)", // Notices.ShowAt(EntityId, string, NoticePlace, ToastKind, double, bool): Services.RequireTickThread
+        "M:Kiln.NpcControl.get_PoseState", // NpcControl.PoseState.get: Services.RequireTickThread
         "M:Kiln.NpcView.InPhase(System.String)", // NpcView.InPhase(string): via CreatureRef.Phase.get
         "M:Kiln.NpcView.get_Health", // NpcView.Health.get: via NpcView.Info.get
         "M:Kiln.NpcView.get_HealthFraction", // NpcView.HealthFraction.get: via NpcView.HealthMax.get
@@ -975,6 +980,7 @@ internal static partial class KilnApis
         "M:Kiln.Replication.Filter``1(Kiln.PeerSelector,Kiln.ComponentFilter{``0},Kiln.FilterOptions)", // Replication.Filter<TComponent>(PeerSelector, ComponentFilter<TComponent>, FilterOptions?): Services.RequireTickThread
         "M:Kiln.Replication.Inject(Kiln.NetPeer,Kiln.GameChannel,System.ReadOnlySpan{System.Byte})", // Replication.Inject(NetPeer, GameChannel, ReadOnlySpan<byte>): Services.RequireTickThread
         "M:Kiln.Replication.RemapItems(Kiln.PeerSelector)", // Replication.RemapItems(PeerSelector): Services.RequireTickThread
+        "M:Kiln.Replication.Remaps", // Replication.Remaps(): Services.RequireTickThread
         "M:Kiln.Replication.Stats", // Replication.Stats(): Services.RequireTickThread
         "M:Kiln.Replication.Touch(Kiln.EntityId)", // Replication.Touch(EntityId): Services.RequireTickThread
         "M:Kiln.Replication.Watch(Kiln.EntityId,Kiln.NetPeer)", // Replication.Watch(EntityId, NetPeer?): Services.RequireTickThread
@@ -987,9 +993,19 @@ internal static partial class KilnApis
         "M:Kiln.RideSeats.End(Kiln.RideSessionId)", // RideSeats.End(RideSessionId): via RideSeats.Caller(bool)
         "M:Kiln.RideSeats.Inspect(Kiln.RideSessionId)", // RideSeats.Inspect(RideSessionId): via RideSeats.Caller(bool)
         "M:Kiln.Routines.Assign(Kiln.Villager,Kiln.BlockHandle{Kiln.RoutineBlock})", // Routines.Assign(Villager, BlockHandle<RoutineBlock>): via Routines.Table(string)
+        "M:Kiln.Routines.ClearPlace(Kiln.Villager,System.String)", // Routines.ClearPlace(Villager, string): via Routines.Travel(string, string, uint)
+        "M:Kiln.Routines.DefineStation(System.String,Kiln.RoutineStation)", // Routines.DefineStation(string, RoutineStation): via Routines.Travel(string, string, uint)
         "M:Kiln.Routines.Inspect(Kiln.Villager)", // Routines.Inspect(Villager): via Routines.Table(string)
+        "M:Kiln.Routines.PlaceOf(Kiln.Villager,System.String)", // Routines.PlaceOf(Villager, string): via Routines.Reader(string)
+        "M:Kiln.Routines.Places(Kiln.Villager)", // Routines.Places(Villager): via Routines.Reader(string)
         "M:Kiln.Routines.Remove(Kiln.Villager)", // Routines.Remove(Villager): via Routines.Table(string)
+        "M:Kiln.Routines.RemoveStation(System.String)", // Routines.RemoveStation(string): via Routines.Travel(string, string, uint)
         "M:Kiln.Routines.Resume(Kiln.Villager)", // Routines.Resume(Villager): via Routines.Table(string)
+        "M:Kiln.Routines.SetPlace(Kiln.Villager,System.String,Kiln.EntityId)", // Routines.SetPlace(Villager, string, EntityId): via Routines.Travel(string, string, uint)
+        "M:Kiln.Routines.SetPlace(Kiln.Villager,System.String,Kiln.WorldPosition)", // Routines.SetPlace(Villager, string, WorldPosition): via Routines.Travel(string, string, uint)
+        "M:Kiln.Routines.SettleJob(Kiln.Villager,System.UInt64,Kiln.RoutineJobOutcome)", // Routines.SettleJob(Villager, ulong, RoutineJobOutcome): via Routines.Travel(string, string, uint)
+        "M:Kiln.Routines.Station(System.String)", // Routines.Station(string): via Routines.Reader(string)
+        "M:Kiln.Routines.get_Stations", // Routines.Stations.get: via Routines.Reader(string)
         "M:Kiln.RuleSet.Update(Kiln.PlayerRules)", // RuleSet.Update(PlayerRules): Game.AssertTickThread
         "M:Kiln.RuleZones.At(Kiln.WorldPosition)", // RuleZones.At(WorldPosition): via RuleZoneRuntime.Require(string)
         "M:Kiln.RuleZones.Get(System.String)", // RuleZones.Get(string): via RuleZoneRuntime.Require(string)
@@ -1083,6 +1099,8 @@ internal static partial class KilnApis
         "M:Kiln.Spire.get_Unlocked", // Spire.Unlocked.get: via ProgressFact.Holds(EntityId)
         "M:Kiln.StationMenuRegistration.Dispose", // StationMenuRegistration.Dispose(): via StationMenuRuntime.Dispose(StationMenuRegistration)
         "M:Kiln.StationMenus.Define(Kiln.BlockHandle{Kiln.StationBlock},Kiln.StationMenuDefinition)", // StationMenus.Define(BlockHandle<StationBlock>, StationMenuDefinition): via StationMenuRuntime.Define(BlockHandle<StationBlock>, StationMenuDefinition)
+        "M:Kiln.StationMenus.Find(System.String)", // StationMenus.Find(string): via StationMenuRuntime.Find(string)
+        "M:Kiln.StationMenus.Layers(Kiln.BlockHandle{Kiln.StationBlock})", // StationMenus.Layers(BlockHandle<StationBlock>): via StationMenuRuntime.Layers(BlockHandle<StationBlock>)
         "M:Kiln.Stations.All", // Stations.All(): via StationsCore.StationList(int, string)
         "M:Kiln.Stations.Category(System.UInt32)", // Stations.Category(uint): via StationsCore.CheckRead(string)
         "M:Kiln.Stations.Collect(Kiln.EntityId,Kiln.EntityId,System.Nullable{Kiln.ItemId},Kiln.CollectWhat)", // Stations.Collect(EntityId, EntityId, ItemId?, CollectWhat): via StationsCore.CheckRead(string)
