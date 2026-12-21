@@ -218,9 +218,8 @@ public static class NpcBlocksApi
     {
         /// <summary>A brain for blocks in data files to name: <c>"brain": "name"</c>. Call in <c>OnLoad</c>. Names are
         /// shared by every mod: the last registration of a name is the one kept. Read it back with
-        /// <see cref="FindBrain"/>.</summary>
+        /// <see cref="FindBrain"/>; <c>Blocks.Brains</c> lists them all.</summary>
         /// <seealso cref="FindBrain"/>
-        /// <seealso cref="Brains"/>
         public static void Brain(string name, Func<NpcBrain> make) => NpcRuntime.Named(NpcRuntime.Brains, name, make);
 
         /// <summary>A target picker for data files: <c>"pickTarget": "name"</c>. Read it back with
@@ -246,12 +245,11 @@ public static class NpcBlocksApi
         /// <summary>The brain <see cref="Brain"/> keeps for <paramref name="name"/>, as data files name it: whose it is
         /// (<see cref="NamedCodeInfo.Mod"/>, <see cref="NamedCodeInfo.Mine"/>), never the code. Null when no loaded mod or
         /// Kiln registered it (also once its mod unloaded: its names go with it), and for a late call (code of a mod that
-        /// already unloaded). A name registered in a mod's OnLoad reads back at once, from every mod. Any thread. Since
-        /// 1.0.</summary>
+        /// already unloaded). A name registered in a mod's OnLoad reads back at once, from every mod. Any thread.
+        /// <c>Blocks.Brains</c> lists them all. Since 1.0.</summary>
         /// <param name="name">The name as given to <see cref="Brain"/> (ordinal).</param>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
         /// <seealso cref="Brain"/>
-        /// <seealso cref="Brains"/>
         [AnyThread]
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
         public static NamedCodeInfo? FindBrain(string name) =>
@@ -268,12 +266,11 @@ public static class NpcBlocksApi
         }
 
         /// <summary>The target picker <see cref="Target"/> keeps for <paramref name="name"/>: whose it is, never the code.
-        /// Null when none is registered under it (also once its mod unloaded), and for a late call. Any thread. Since
-        /// 1.0.</summary>
+        /// Null when none is registered under it (also once its mod unloaded), and for a late call. Any thread.
+        /// <c>Blocks.Targets</c> lists them all. Since 1.0.</summary>
         /// <param name="name">The name as given to <see cref="Target"/> (ordinal).</param>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
         /// <seealso cref="Target"/>
-        /// <seealso cref="Targets"/>
         [AnyThread]
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
         public static NamedCodeInfo? FindTarget(string name) =>
@@ -291,11 +288,10 @@ public static class NpcBlocksApi
 
         /// <summary>The attack picker <see cref="AttackPicker"/> keeps for <paramref name="name"/>: whose it is, never the
         /// code. Null when none is registered under it (also once its mod unloaded), and for a late call. Any thread.
-        /// Since 1.0.</summary>
+        /// <c>Blocks.AttackPickers</c> lists them all. Since 1.0.</summary>
         /// <param name="name">The name as given to <see cref="AttackPicker"/> (ordinal).</param>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
         /// <seealso cref="AttackPicker"/>
-        /// <seealso cref="AttackPickers"/>
         [AnyThread]
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
         public static NamedCodeInfo? FindAttackPicker(string name) =>
