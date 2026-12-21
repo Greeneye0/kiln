@@ -1008,9 +1008,16 @@ internal static class UiCompile
         // an int entry's literal is any number a condition may compare it with; one with a fraction never is the value
         if (of.Type is UiValueType.Int64 or UiValueType.UInt64 && is_ is decimal m && m != decimal.Truncate(m)) throw Fail(ctx, "context.is", $"{of.Name} is a whole number: {text} has a fraction");
         var options = of.Source == UiSource.Game ? UiGameValues.Find(of.Name[5..])?.Options?.Invoke() : of.EntryType == "enum" && of.Options is { Count: > 0 } o ? o : null;
-        if (options != null && UiKeyContexts.Option(options, text) == null) throw Fail(ctx, "context.is", $"\"{text}\" is not one of {of.Name}'s values: {string.Join(", ", options)}");
+        if (options != null && UiKeyContexts.Option(options, text) == null)
+            throw Fail(ctx, "context.is", $"\"{text}\" is not one of {of.Name}'s values: {string.Join(", ", options)}" + NoValue(of, text));
         return new KeyContextPlan(of, UiKeyContexts.Canonical(of, is_, options)!, options);
     }
+
+    // "None" for game.menuTab: the value is not there without the menu, and a context can't wait for a value that isn't there
+    private static string NoValue(UiBinding of, string text) =>
+        of.Name == "game.menuTab" && text.Equals(nameof(MapMenuTab.None), StringComparison.OrdinalIgnoreCase)
+            ? " (without the menu game.menuTab has no value, so no key can wait for that; in play game.screen is InGame)"
+            : "";
 
     /// <summary>A default of a key that fires in play only (KeyBinding.OnGameScreens) while its context waits for one of the game's own
     /// screens: the key would do nothing, and nothing would say why.</summary>

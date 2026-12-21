@@ -167,6 +167,7 @@ public sealed class UiKeyContextTests : IDisposable
     [InlineData("game.screen", null, "context.is", "say what game.screen has to be")]
     [InlineData("game.menuTab", "Backpack", "context.is", "Map, Journal, Crafting, Inventory, Character, Skills, Social, Other")]
     [InlineData("game.menuTab", "None", "context.is", "is not one of game.menuTab's values")]
+    [InlineData("game.menuTab", "none", "context.is", "without the menu game.menuTab has no value, so no key can wait for that; in play game.screen is InGame")]
     [InlineData("game.scren", "Map", "context.of", "not a game value")]
     [InlineData("config.nope", "x", "context.of", "no config entry")]
     [InlineData("state.open", true, "context.of", "state")]
