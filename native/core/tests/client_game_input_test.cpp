@@ -1144,17 +1144,15 @@ void test_play_refusals() {
     check(queue(sub, ok) == KILN_ERR_NOT_FOUND, "step: a subscription is not a play");
     now.size = sizeof now;
     check(gi::play_step(server, play, &ok, nullptr, &now) == KILN_ERR_UNAVAILABLE, "step: a server has none");
-    // refused at once (no done for these)
+    // refused at once (no done for these): no live client world to play in
+    g_live = 0;
     check(queue(play, ok, 1, &now) == KILN_OK && now.status == KILN_GAME_RESULT_REFUSED &&
               now.reason == KILN_GAME_REFUSED_NO_PLAYER && now.gate == KILN_GAME_INPUT_GATE_OPEN,
-          "step: no sample of the session yet: NO_PLAYER at once", result_text(now));
+          "step: no live client session: NO_PLAYER at once", result_text(now));
+    g_live = 3;
     visit();
     check(queue(play, ok, 1, &now) == KILN_OK && now.status == KILN_GAME_RESULT_QUEUED, "step: queued",
           result_text(now));
-    g_live = 4;
-    check(queue(play, ok, 1, &now) == KILN_OK && now.reason == KILN_GAME_REFUSED_NO_PLAYER,
-          "step: the samples are another session's: NO_PLAYER");
-    g_live = 3;
     for (uint32_t i = 1; i < KILN_GAME_PLAY_MAX_STEPS; ++i) queue(play, step_of(KILN_GAME_STEP_PRESS, JU), 2);
     check(queue(play, ok, 3, &now) == KILN_ERR_BUFFER_TOO_SMALL, "step: KILN_GAME_PLAY_MAX_STEPS unfinished steps");
     check(g_done.results.empty(), "step: nothing decided yet");
@@ -1177,6 +1175,285 @@ void test_play_refusals() {
     check(queue(p2, select_of(1, false), 0, &now) == KILN_OK && now.reason == KILN_GAME_REFUSED_UNSUPPORTED,
           "select: without the action bar: UNSUPPORTED at once", result_text(now));
     check(gi::stats().refused == 3, "stats: refusals counted");
+    // the session ended, though the caller's facts still say it lives: nothing will play the step
+    gi::session_ended(3);
+    check(queue(p2, ok, 0, &now) == KILN_OK && now.reason == KILN_GAME_REFUSED_NO_PLAYER,
+          "step: the session has ended: NO_PLAYER at once", result_text(now));
+}
+
+// ---- a play's first steps, queued before the session's first sample (the hooks go in at the first play) ----
+void client_steps(int n) {
+    for (int i = 0; i < n; ++i) gi::client_step();
+}
+void visit_free() {  // a sample of the game's own with nothing held
+    g_game->set_digital(0);
+    visit();
+}
+std::string results_text() {
+    std::string s;
+    for (size_t i = 0; i < g_done.results.size(); ++i)
+        s += "[" + std::to_string(g_done.tags[i]) + ": " + result_text(g_done.results[i]) + "] ";
+    return s;
+}
+bool refused_with(size_t i, intptr_t tag, uint32_t reason) {
+    return i < g_done.results.size() && g_done.tags[i] == tag && g_done.results[i].status == KILN_GAME_RESULT_REFUSED &&
+           g_done.results[i].reason == reason;
+}
+bool accepted(size_t i, intptr_t tag) {
+    return i < g_done.results.size() && g_done.tags[i] == tag && g_done.results[i].status == KILN_GAME_RESULT_ACCEPTED;
+}
+
+void test_first_step_runs() {
+    bound_play();
+    g_done = Done{};
+    const KilnHandle play = new_play();
+    KilnGameInputResult now{};
+    check(queue(play, step_of(KILN_GAME_STEP_PRESS, JU), 1, &now) == KILN_OK && now.status == KILN_GAME_RESULT_QUEUED,
+          "first step: no sample of the session yet: queued", result_text(now));
+    client_steps(1);
+    check(g_done.results.empty(), "first step: undecided while it waits", results_text());
+    visit_free();
+    check(g_game->digital() == B(32) && g_done.results.empty(), "first step: runs at the session's first sample", results_text());
+    visit_free();
+    message_now();
+    check(g_done.results.size() == 1 && accepted(0, 1) && g_done.results[0].samples == 2, "first step: and is played", results_text());
+    // the next session: its first sample too, though the last one's player was sampled
+    gi::session_ended(3);
+    g_done = Done{};
+    g_live = 4;
+    gi::publish_gate(kOpen);  // that world's Pre
+    check(queue(play, step_of(KILN_GAME_STEP_PRESS, JU), 2, &now) == KILN_OK && now.status == KILN_GAME_RESULT_QUEUED,
+          "first step: the next session: queued", result_text(now));
+    g_game->set_digital(0);
+    visit(4);
+    check(g_game->digital() == B(32) && g_done.results.empty(), "first step: runs at that session's first sample", results_text());
+}
+
+void test_first_steps_keep_their_timing() {
+    // HOLD, and its RELEASE 500 ms later, both before the first sample (at 800 ms): the action is down for 500 ms
+    bound_play();
+    g_done = Done{};
+    const KilnHandle play = new_play();
+    queue(play, step_of(KILN_GAME_STEP_HOLD, P), 1);
+    advance_ms(500);
+    queue(play, step_of(KILN_GAME_STEP_RELEASE, P), 2);
+    advance_ms(100);
+    queue(play, step_of(KILN_GAME_STEP_PRESS, JU), 3);
+    advance_ms(200);
+    client_steps(5);
+    visit_free();
+    check(g_game->digital() == kPrimaryDown, "timing: the hold starts at the first sample");
+    queue(play, step_of(KILN_GAME_STEP_PRESS, SN), 4);  // queued last, on another action: it does not overtake them
+    advance_ms(499);
+    visit_free();
+    check((g_game->digital() & kPrimaryDown) == kPrimaryDown && !(g_game->digital() & (B(32) | B(55))),
+          "timing: still down 499 ms later, nothing after it has begun");
+    check(g_done.results.empty(), "timing: nothing decided", results_text());
+    advance_ms(1);
+    visit_free();
+    message_now();
+    check((g_game->digital() & B(0)) == 0 && accepted(0, 1) && accepted(1, 2) && g_done.results.size() == 2,
+          "timing: up 500 ms after it went down", results_text());
+    advance_ms(99);
+    visit_free();
+    check(g_game->digital() == 0, "timing: the press waits for its own 600 ms");
+    advance_ms(1);
+    visit_free();
+    check(g_game->digital() == (B(32) | B(55)), "timing: then it runs, and the step queued after it");
+    gi::unsubscribe(play);
+    // two plays are timed on their own: neither waits for the other's
+    bound_play();
+    g_done = Done{};
+    const KilnHandle a = new_play(), b = new_play();
+    queue(a, step_of(KILN_GAME_STEP_HOLD, JU), 1);
+    advance_ms(400);
+    queue(b, step_of(KILN_GAME_STEP_HOLD, SN), 2);
+    visit_free();
+    check(g_game->digital() == (B(32) | B(55)), "timing: another play's first step starts at the first sample too");
+}
+
+void test_first_steps_end() {
+    // the play ends while its steps wait
+    bound_play();
+    g_done = Done{};
+    KilnHandle play = new_play();
+    queue(play, step_of(KILN_GAME_STEP_HOLD, P), 1);
+    queue(play, step_of(KILN_GAME_STEP_RELEASE, P), 2);
+    gi::unsubscribe(play);
+    check(g_done.results.size() == 2 && refused_with(0, 1, KILN_GAME_REFUSED_ENDED) && refused_with(1, 2, KILN_GAME_REFUSED_ENDED),
+          "waiting: unsubscribe: ENDED, in order, before it returns", results_text());
+    visit_free();
+    check(g_game->digital() == 0, "waiting: and nothing is played");
+    // its owner is revoked: no calls
+    bound_play();
+    g_done = Done{};
+    queue(new_play(), step_of(KILN_GAME_STEP_HOLD, P), 3);
+    gi::owner_gone(kOwner);
+    visit_free();
+    advance_ms(5000);
+    client_steps(5);
+    check(g_done.results.empty() && g_game->digital() == 0, "waiting: a revoked owner: no call, nothing played", results_text());
+    // the client world ends
+    bound_play();
+    g_done = Done{};
+    queue(new_play(), step_of(KILN_GAME_STEP_HOLD, P), 4);
+    gi::session_ended(3);
+    check(g_done.results.size() == 1 && refused_with(0, 4, KILN_GAME_REFUSED_WORLD_ENDED), "waiting: the session ends: WORLD_ENDED",
+          results_text());
+    // the first sample comes with a gate closed: as any step at a closed gate
+    bound_play();
+    g_done = Done{};
+    play = new_play();
+    queue(play, step_of(KILN_GAME_STEP_HOLD, P), 5);
+    gi::GateFacts menu = kOpen;
+    menu.kiln_ui = true;
+    gi::publish_gate(menu);
+    visit_free();
+    check(g_done.results.size() == 1 && refused_with(0, 5, KILN_GAME_REFUSED_GATE) && g_game->digital() == 0,
+          "waiting: the first sample at a closed gate: GATE", results_text());
+    // the player changes while a later step waits for its time: NO_PLAYER, as any step of the player before
+    bound_play();
+    g_done = Done{};
+    play = new_play();
+    queue(play, step_of(KILN_GAME_STEP_HOLD, P), 6);
+    advance_ms(300);
+    queue(play, step_of(KILN_GAME_STEP_RELEASE, P), 7);
+    visit_free();
+    gi::observe({g_game->rec(), g_game->in(), g_game->w(), kPlayer + 1, 3, ++g_version}, kGame);
+    check(g_done.results.size() == 2 && refused_with(0, 6, KILN_GAME_REFUSED_NO_PLAYER) && refused_with(1, 7, KILN_GAME_REFUSED_NO_PLAYER),
+          "waiting: a new player after the first sample: NO_PLAYER", results_text());
+    // a gate closes while a later step waits for its time: GATE, as any step of this player
+    bound_play();
+    g_done = Done{};
+    play = new_play();
+    queue(play, step_of(KILN_GAME_STEP_HOLD, P), 8);
+    advance_ms(300);
+    queue(play, step_of(KILN_GAME_STEP_RELEASE, P), 9);
+    visit_free();
+    gi::publish_gate(menu);
+    visit_free();
+    check(g_done.results.size() == 2 && refused_with(0, 8, KILN_GAME_REFUSED_GATE) && refused_with(1, 9, KILN_GAME_REFUSED_GATE),
+          "waiting: a gate closes after the first sample: GATE", results_text());
+    // the samples are still another session's: the step waits for its own session's
+    bound_play();
+    g_done = Done{};
+    visit_free();
+    g_live = 4;
+    queue(new_play(), step_of(KILN_GAME_STEP_HOLD, JU), 10);
+    visit_free();
+    check(g_done.results.empty() && g_game->digital() == 0, "waiting: another session's sample does not play it", results_text());
+    g_game->set_digital(0);
+    visit(4);
+    check(g_done.results.empty() && g_game->digital() == B(32), "waiting: its own session's does", results_text());
+}
+
+void test_first_steps_wait_a_second() {
+    bound_play();
+    g_done = Done{};
+    const KilnHandle play = new_play();
+    KilnGameInputResult now{};
+    queue(play, step_of(KILN_GAME_STEP_HOLD, P), 1, &now);
+    client_steps(10);
+    advance_ms(400);
+    queue(play, step_of(KILN_GAME_STEP_RELEASE, P), 2);
+    advance_ms(599);
+    client_steps(10);
+    check(now.status == KILN_GAME_RESULT_QUEUED && g_done.results.empty(), "cap: 999 ms without a sample: still waiting", results_text());
+    advance_ms(1);
+    client_steps(1);
+    check(g_done.results.size() == 1 && refused_with(0, 1, KILN_GAME_REFUSED_NO_PLAYER) &&
+              g_done.results[0].gate == KILN_GAME_INPUT_GATE_OPEN && !g_done.results[0].samples,
+          "cap: a second without one: NO_PLAYER, through done", results_text());
+    advance_ms(400);
+    client_steps(1);
+    check(g_done.results.size() == 2 && refused_with(1, 2, KILN_GAME_REFUSED_NO_PLAYER), "cap: each step has its own second", results_text());
+    // a done that ends the play: the rest ENDED
+    bound_play();
+    g_done = Done{};
+    const KilnHandle p2 = new_play();
+    queue(p2, step_of(KILN_GAME_STEP_HOLD, P), 3);
+    queue(p2, step_of(KILN_GAME_STEP_RELEASE, P), 4);
+    g_done.unsubscribe = p2;
+    client_steps(10);
+    advance_ms(1000);
+    client_steps(1);
+    check(g_done.results.size() == 2 && refused_with(0, 3, KILN_GAME_REFUSED_NO_PLAYER) && refused_with(1, 4, KILN_GAME_REFUSED_ENDED) &&
+              gi::subscriptions_for_tests() == 0,
+          "cap: unsubscribe from inside done: the rest ENDED, the play gone", results_text());
+    // one long client step (a loading hitch) is no second without samples: the sample it brings plays the step
+    bound_play();
+    g_done = Done{};
+    queue(new_play(), step_of(KILN_GAME_STEP_HOLD, JU), 5);
+    advance_ms(5000);
+    client_steps(1);
+    check(g_done.results.empty(), "cap: a second in one long client step does not count", results_text());
+    visit_free();
+    check(g_game->digital() == B(32), "cap: and its sample plays the step");
+    advance_ms(5000);
+    client_steps(10);
+    check(g_done.results.empty(), "cap: a step that runs has none", results_text());
+}
+
+KilnHandle g_sample_play = 0;  // queue_at_sample's play: one PRESS of SNEAK (tag 20) at the next sample
+void KILN_CALL queue_at_sample(KilnGameInputSample*, void*) {
+    const KilnHandle h = g_sample_play;
+    g_sample_play = 0;
+    if (h) queue(h, step_of(KILN_GAME_STEP_PRESS, SN), 20);
+}
+
+void test_first_steps_reentry_and_limit() {
+    // the limit counts the steps that wait
+    bound_play();
+    g_done = Done{};
+    KilnHandle play = new_play();
+    KilnGameInputResult now{};
+    uint32_t queued = 0;
+    for (uint32_t i = 0; i < KILN_GAME_PLAY_MAX_STEPS; ++i)
+        if (queue(play, step_of(KILN_GAME_STEP_PRESS, JU), 1, &now) == KILN_OK && now.status == KILN_GAME_RESULT_QUEUED) ++queued;
+    const KilnResult full = queue(play, step_of(KILN_GAME_STEP_PRESS, JU), 2);
+    check(queued == KILN_GAME_PLAY_MAX_STEPS && full == KILN_ERR_BUFFER_TOO_SMALL,
+          "limit: KILN_GAME_PLAY_MAX_STEPS waiting steps fill the play", std::to_string(queued) + ", then " + std::to_string(full));
+    advance_ms(1000);
+    client_steps(3);
+    const KilnResult again = queue(play, step_of(KILN_GAME_STEP_PRESS, JU), 3, &now);
+    check(g_done.results.size() == KILN_GAME_PLAY_MAX_STEPS && again == KILN_OK && now.status == KILN_GAME_RESULT_QUEUED,
+          "limit: they end NO_PLAYER and make room", results_text());
+    gi::unsubscribe(play);
+    // a done queues a step while it waits: it waits too, with a second of its own, not ended in the same pass
+    bound_play();
+    g_done = Done{};
+    play = new_play();
+    g_done.play = play;
+    g_done.requeue.push_back(step_of(KILN_GAME_STEP_PRESS, JU));
+    queue(play, step_of(KILN_GAME_STEP_HOLD, P), 4);
+    advance_ms(1000);
+    client_steps(3);
+    const bool ended = g_done.results.size() == 1 && refused_with(0, 4, KILN_GAME_REFUSED_NO_PLAYER);
+    client_steps(3);
+    check(ended && g_done.results.size() == 1, "reentry: a step queued from done while steps wait waits too", results_text());
+    visit_free();
+    check(g_game->digital() == B(32), "reentry: and the first sample plays it");
+    gi::unsubscribe(play);
+    // a subscriber queues a step at the first sample: behind the waiting steps whose time has not come
+    bound_play();
+    g_done = Done{};
+    play = new_play();
+    queue(play, step_of(KILN_GAME_STEP_HOLD, P), 5);
+    advance_ms(300);
+    queue(play, step_of(KILN_GAME_STEP_RELEASE, P), 6);
+    KilnHandle sub = 0;
+    g_sample_play = play;
+    check(gi::subscribe(client(), kOwner, &queue_at_sample, nullptr, &sub) == KILN_OK, "reentry: a subscriber");
+    visit_free();
+    check(g_game->digital() == kPrimaryDown && !g_sample_play,
+          "reentry: a subscriber's step at the first sample does not overtake the waiting ones");
+    advance_ms(300);
+    visit_free();
+    message_now();
+    check((g_game->digital() & B(55)) && !(g_game->digital() & B(0)) && accepted(0, 5) && accepted(1, 6),
+          "reentry: it runs with the last of them", results_text());
+    gi::unsubscribe(sub);
+    gi::unsubscribe(play);
 }
 
 void test_play_press() {
@@ -1972,6 +2249,43 @@ void test_play_threads() {
           std::to_string(g_done.results.size()) + " of " + std::to_string(queued.load()));
 }
 
+void test_first_step_threads() {
+    // steps from another thread around each session's first sample (tsan): decided once, and the first sample's thread
+    // never takes a step queued beside it for another player's
+    bound_play();
+    g_done = Done{};
+    std::atomic<int> queued{0}, bad{0};
+    uint32_t session = 3;
+    for (int round = 0; round < 200; ++round, ++session) {
+        g_live = session;
+        gi::publish_gate(kOpen);
+        const KilnHandle h = new_play(0, kOther);
+        std::atomic<bool> started{false};
+        std::thread t([&] {
+            for (int j = 0; j < 8; ++j) {
+                if (j == 1) started = true;  // the others beside the first samples
+                KilnGameInputResult now{};
+                if (queue(h, step_of(KILN_GAME_STEP_PRESS, JU), 0, &now) != KILN_OK || now.status != KILN_GAME_RESULT_QUEUED) ++bad;
+                else ++queued;
+            }
+        });
+        while (!started) std::this_thread::yield();
+        for (int i = 0; i < 4; ++i) {
+            gi::client_step();
+            g_game->set_digital(0);
+            visit(session);
+        }
+        t.join();
+        gi::session_ended(session);
+        gi::unsubscribe(h);
+    }
+    int no_player = 0;
+    for (const auto& r : g_done.results) no_player += r.reason == KILN_GAME_REFUSED_NO_PLAYER;
+    check(!bad && static_cast<int>(g_done.results.size()) == queued.load(), "first step, threads: every step queued and decided once",
+          std::to_string(g_done.results.size()) + " of " + std::to_string(queued.load()) + ", refused at once " + std::to_string(bad.load()));
+    check(no_player == 0, "first step, threads: none NO_PLAYER", std::to_string(no_player));
+}
+
 // ---- SECONDARY_ATTACK's aim: the bit by device and item, and the player's toggle setting (docs/re/game-input.md "Aiming") ----
 constexpr uint32_t kToggles = 0x598, kMode = 0x5a1;  // client 26430625's toggleConfig and inputMode (as layout()'s others)
 constexpr uint64_t kArm = B(50), kBlock = B(30), kCancel = B(13);
@@ -2499,6 +2813,12 @@ int main() {
     test_play_results();
     test_play_reentry();
     test_play_threads();
+    test_first_step_runs();
+    test_first_steps_keep_their_timing();
+    test_first_steps_end();
+    test_first_steps_wait_a_second();
+    test_first_steps_reentry_and_limit();
+    test_first_step_threads();
     test_aim_bits();
     test_item_retry();
     test_item_facts();

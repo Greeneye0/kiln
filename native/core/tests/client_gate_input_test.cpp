@@ -450,10 +450,19 @@ void select_and_unsupported() {
     r = f.c.act(f.c.mod, R"({"step": "press", "action": "dodge", "directionX": 1, "directionY": 0})");
     check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:unavailable: input: not on this game build") && f.plays->open() == 0,
           "press: the stick off on this build: refused at once, unavailable (" + text(r) + ")");
-    g_live = 4;  // the samples are another session's than the live one: no player for it
+    g_live = 0;
     r = f.c.act(f.c.mod, R"({"step": "press", "action": "jump"})");
     check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "no local player in a live client world") && f.plays->open() == 0,
-          "press: no sample of the live session: refused at once (" + text(r) + ")");
+          "press: no live session: refused at once (" + text(r) + ")");
+    g_live = 4;  // the samples are another session's than the live one: no player for it, for a second
+    const uint64_t w = f.c.ask(f.c.mod, R"({"step": "press", "action": "jump"})");
+    for (int i = 0; i < 4; ++i) gi::client_step();
+    check(f.plays->open() == 1, "press: no sample of the live session yet: it waits");
+    g_now.fetch_add(1'000'000'000);
+    gi::client_step();
+    r = f.c.result(w);
+    check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "no local player in a live client world") && f.plays->open() == 0,
+          "press: and is refused when none comes for a second (" + text(r) + ")");
     g_live = 3;
 }
 
@@ -658,12 +667,14 @@ void session_ended() {
     r = f.c.act(f.c.mod, R"({"step": "release", "action": "block"})");
     check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "does not hold"), "session: a stale release finds no hold (" + text(r) + ")");
     g_live = 4;
-    r = f.c.act(f.c.mod, R"({"step": "press", "action": "jump"})");
-    check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "no local player in a live client world"),
-          "session: before a sample of the new session, refused at once (" + text(r) + ")");
+    const uint64_t first = f.c.ask(f.c.mod, R"({"step": "press", "action": "jump"})");
+    check(f.plays->open() == 1, "session: a request before the new session's first sample waits for it");
     g_session = 4;
     gi::publish_gate(kOpen);  // the service's next client world Pre
-    sample();
+    check(sample_digital() == kJump, "session: and runs at that sample");
+    f.settle();
+    r = f.c.result(first);
+    check(r.outcome == KILN_GATE_APPLIED, "session: applied (" + text(r) + ")");
     const uint64_t t = f.c.ask(f.c.mod, R"({"step": "press", "action": "jump"})");
     f.settle();
     r = f.c.result(t);
