@@ -193,14 +193,17 @@ public static unsafe partial class GameTree
     /// (<c>"gameTree": {"edits": [...]}</c>), or rely on the cache (in from the next start) or Kiln.Sdk's bake. A mod's later edit of
     /// the same node replaces its earlier one; a node the mod's own <c>skills/*.json</c> edits is refused here (a mod edits a node in
     /// one place, so a dedicated server builds the same tree). A Kiln client whose tree differs from its server's is refused at the
-    /// join with the reason. Returns kiln.skills' report per edit. Any thread.</summary>
+    /// join with the reason. Returns kiln.skills' report per edit. Any thread. A late call (code of a mod that already unloaded:
+    /// its own thread, a timer or an await that resumed after it) edits nothing: each edit's report is "error", the mod has
+    /// unloaded.</summary>
     [RequiresCapability("kiln.skills")]
     public static IReadOnlyList<GameNodeEditInfo> Edit(params GameNodeEdit[] edits)
     {
         ArgumentNullException.ThrowIfNull(edits);
         foreach (var e in edits)
             if (e is null || e.Node == 0) throw new ArgumentException("an edit names its game node (Node, the 0x id)", nameof(edits));
-        var mod = SkillsInternals.CurrentMod;
+        if (!SkillsInternals.TryCaller("GameTree.Edit", out var mod))
+            return [.. edits.Select(e => new GameNodeEditInfo(e.Node, mod?.Info.Id ?? "", "code", "error", Unloaded(mod), [], e.Hidden ?? false))];
         var doc = new JsonObject { ["edits"] = new JsonArray(edits.Select(e => (JsonNode)e.ToJson()).ToArray()) };
         if (mod is not null) doc["mod"] = mod.Info.Id;
         return EditJson(doc, mod);
@@ -260,7 +263,7 @@ public static unsafe partial class GameTree
             var text = new SkillsNative.NativeText { Ptr = p, Len = (nuint)bytes.Length };
             report = SkillsNative.Text((b, c, l) => t->Define(owner, text, (byte*)b, c, (nuint*)l), out _);
         }
-        if (mod is not null && Watched.Add(mod)) SkillsInternals.OnRetiring(mod, () => { Watched.Remove(mod); t->UndefineOwner(OwnerOf(mod)); });
+        if (mod is not null && Watched.Add(mod)) Undefine(mod, t);
         var list = new List<GameNodeEditInfo>();
         if (JsonNode.Parse(report) is JsonObject r && r["edits"] is JsonArray a)
             foreach (var e in a.OfType<JsonObject>())

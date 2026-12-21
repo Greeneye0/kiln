@@ -362,4 +362,34 @@ public sealed class SkillTreeCanvasTests : IDisposable
         Assert.Equal("#10203040", (string?)e.ToJson()["color"]);
         Assert.Null(new GameNodeEdit(0x5c030681) { Cost = 1 }.ToJson()["color"]);
     }
+
+    // 1.0: a late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it)
+    // highlights and glides nothing, neither as the gone mod nor as Kiln's own, and clears or reads none of Kiln's own
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_highlights_and_moves_nothing_and_answers_ModUnloaded()
+    {
+        ModContext.CurrentMod = null;
+        Assert.Equal(SkillTreeCanvasRefusal.None, SkillTreeCanvas.Highlight(0xa000).Refusal);  // Kiln's own
+        ModContext.CurrentMod = _mod;
+        var old = HostAccess.CreateContext(new ModInfo("late-finder", "Late", "1", Path.GetTempPath()), 4344, Path.GetTempPath());
+        var answers = new System.Collections.Concurrent.ConcurrentQueue<SkillTreeCanvasRefusal>();
+        var counts = new System.Collections.Concurrent.ConcurrentQueue<int>();
+        var state = () => (_glides.Count, SkillTreeCanvas.Current(Environment.TickCount64).Count);
+        Assert.Equal((0, 1), state());
+        foreach (var call in new Func<SkillTreeCanvasResult>[]
+                 {
+                     () => SkillTreeCanvas.Highlight(0xa002),
+                     () => SkillTreeCanvas.Highlight("Some node"),
+                     () => SkillTreeCanvas.CenterOn(0xa002),
+                     () => SkillTreeCanvas.CenterOn(new Vector2(1, 2)),
+                     () => SkillTreeCanvas.PanBy(new Vector2(10, 0)),
+                 })
+            Kiln.TestKit.LateCalls.LateCall(old, () => answers.Enqueue(call().Refusal), state);
+        Kiln.TestKit.LateCalls.LateCall(old, () => counts.Enqueue(SkillTreeCanvas.ClearHighlights()), state);
+        Kiln.TestKit.LateCalls.LateCall(old, () => counts.Enqueue(SkillTreeCanvas.Highlights.Count), state);
+        Assert.Equal(15, answers.Count);
+        Assert.All(answers, a => Assert.Equal(SkillTreeCanvasRefusal.ModUnloaded, a));
+        Assert.Equal([0, 0, 0, 0, 0, 0], counts);
+        Assert.Equal((0, 1), state());
+    }
 }

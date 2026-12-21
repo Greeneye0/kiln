@@ -45,7 +45,14 @@ internal static class SkillsInternals
         }
     }
 
-    public static void OnRetiring(ModContext mod, Action cleanup) => mod.Retiring += cleanup;
+    /// <summary><see cref="ModContext.TryCaller"/>: false (logged once, do nothing) for a late call, the call of a mod that
+    /// already unloaded (its own thread, a timer or an await that resumed after it); else true with the calling mod (null
+    /// for Kiln's own call).</summary>
+    public static bool TryCaller(string api, out ModContext? mod) => ModContext.TryCaller(api, out mod);
+
+    /// <summary>Subscribes <paramref name="cleanup"/> to run once when <paramref name="mod"/> retires; false (nothing
+    /// subscribed) when it is already gone.</summary>
+    public static bool TryOnRetiring(ModContext mod, Action cleanup) => mod.TryOnRetiring(cleanup);
 
     private static ModContext? _data;
 

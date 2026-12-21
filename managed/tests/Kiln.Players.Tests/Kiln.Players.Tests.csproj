@@ -26,4 +26,8 @@
     <ProjectReference Include="../../services/Kiln.Skills/Kiln.Skills.csproj" />
     <ProjectReference Include="../../services/Kiln.Quests/Kiln.Quests.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- the late-call tests of Kiln.Skills (Kiln.Api's internals for it) -->
+    <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
+  </ItemGroup>
 </Project>

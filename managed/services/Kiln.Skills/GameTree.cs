@@ -616,11 +616,15 @@ public static unsafe partial class GameTree
     }
 
     /// <summary>Defines (or redefines) nodes as the calling mod's. Returns kiln.skills' report per node (state
-    /// "defined" / "redefined" / "pending" / "error"). Any thread.</summary>
+    /// "defined" / "redefined" / "pending" / "error"). Any thread. A late call (code of a mod that already unloaded: its own
+    /// thread, a timer or an await that resumed after it) defines nothing: each node's report is "error", the mod has
+    /// unloaded.</summary>
     [RequiresCapability("kiln.skills")]
     public static IReadOnlyList<GameNodeInfo> Define(params GameNodeDefinition[] nodes)
     {
-        var mod = SkillsInternals.CurrentMod;
+        if (!SkillsInternals.TryCaller("GameTree.Define", out var mod))
+            return [.. (nodes ?? []).OfType<GameNodeDefinition>()
+                .Select(n => new GameNodeInfo(n.Guid, 0, n.Name ?? "", mod?.Info.Id ?? "", "code", "error", -1, -1, Unloaded(mod)))];
         var doc = new JsonObject { ["nodes"] = new JsonArray(nodes.Select(n => (JsonNode)n.ToJson()).ToArray()) };
         if (mod is not null) doc["mod"] = mod.Info.Id;
         return DefineJson(doc.ToJsonString(), mod);
@@ -629,9 +633,16 @@ public static unsafe partial class GameTree
     /// <summary>Defines nodes from JSON (one node object, an array, or {"nodes": [...]}), as in skills/*.json. Since
     /// 0.2.0-dev.33.4 the object may hold <c>"labels": [...]</c> too (kiln#283): the SKILLS page's labels, as in a file's
     /// <c>gameTree.labels</c>; they replace the calling mod's earlier code labels (<c>[]</c> takes them back) and are never
-    /// baked or cached. The returned list has the nodes only; kiln.log names a refused label.</summary>
+    /// baked or cached. The returned list has the nodes only; kiln.log names a refused label. A late call (code of a mod that
+    /// already unloaded: its own thread, a timer or an await that resumed after it) reads nothing, defines nothing and
+    /// returns an empty list.</summary>
     [RequiresCapability("kiln.skills")]
-    public static IReadOnlyList<GameNodeInfo> DefineJson(string json) => DefineJson(json, SkillsInternals.CurrentMod);
+    public static IReadOnlyList<GameNodeInfo> DefineJson(string json) =>
+        SkillsInternals.TryCaller("GameTree.DefineJson", out var mod) ? DefineJson(json, mod) : [];
+
+    // The error of a late call's report (GameTree.Define, Edit).
+    internal static string Unloaded(ModContext? gone) =>
+        gone is null ? "the mod has unloaded" : $"mod '{gone.Info.Id}' has unloaded";
 
     private static IReadOnlyList<GameNodeInfo> DefineJson(string json, ModContext? mod)
     {
@@ -655,7 +666,7 @@ public static unsafe partial class GameTree
             var text = new SkillsNative.NativeText { Ptr = p, Len = (nuint)bytes.Length };
             report = SkillsNative.Text((b, c, l) => t->Define(owner, text, (byte*)b, c, (nuint*)l), out rc);
         }
-        if (mod is not null && Watched.Add(mod)) SkillsInternals.OnRetiring(mod, () => { Watched.Remove(mod); t->UndefineOwner(OwnerOf(mod)); });
+        if (mod is not null && Watched.Add(mod)) Undefine(mod, t);
         var list = new List<GameNodeInfo>();
         if (JsonNode.Parse(report) is JsonObject r && r["nodes"] is JsonArray a)
             foreach (var n in a)
@@ -671,6 +682,18 @@ public static unsafe partial class GameTree
     }
 
     private static readonly HashSet<ModContext> Watched = new();
+
+    // Takes the mod's definitions and edits back when it unloads; at once when it went gone after its call's late check
+    // (a cleanup a gone mod's Retiring would store and never run).
+    private static void Undefine(ModContext mod, SkillsNative.Table* t)
+    {
+        void Cleanup()
+        {
+            Watched.Remove(mod);
+            t->UndefineOwner(OwnerOf(mod));
+        }
+        if (!SkillsInternals.TryOnRetiring(mod, Cleanup)) Cleanup();
+    }
 
     private static ulong OwnerOf(ModContext mod) => SkillsInternals.OwnerOf(mod);
 

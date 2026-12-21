@@ -589,4 +589,40 @@ public sealed unsafe class GameTreeEditTests
         Assert.Equal(99u, BitConverter.ToUInt32(leveled[1].Data, 12));
         Assert.Equal(3u, BitConverter.ToUInt32(Skills.GameNodeComponents(0xa598792e, 3, 7)[1].Data, 8));  // at most the node's last
     }
+
+    // 1.0: a late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it)
+    // defines and edits nothing, neither under the gone mod's owner nor as Kiln's own: each node's or edit's report says so
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_defines_and_edits_nothing()
+    {
+        WithFake(() =>
+        {
+            var old = HostAccess.CreateContext(new ModInfo("late-tree", "Late", "1", Path.GetTempPath()), 4345, Path.GetTempPath());
+            var answers = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            Func<int> sent = () => { lock (Sent) return Sent.Count; };
+            var node = new GameNodeDefinition { Guid = Guid.Parse("6f2a0d11-3c4b-4e5f-8a9b-0c1d2e3f4a5b"), Name = "late_node" };
+            Kiln.TestKit.LateCalls.LateCall(old, () =>
+            {
+                var r = GameTree.Define(node);
+                answers.Enqueue($"define {r.Count} {r[0].Name} {r[0].State} {r[0].Error}");
+            }, sent);
+            Kiln.TestKit.LateCalls.LateCall(old, () => answers.Enqueue($"json {GameTree.DefineJson("{\"nodes\":[]}").Count}"), sent);
+            Kiln.TestKit.LateCalls.LateCall(old, () =>
+            {
+                var e = GameTree.Edit(0x81d8b64f, n => n.Cost = 2);
+                answers.Enqueue($"edit {e.Node:x8} {e.State} {e.Error}");
+            }, sent);
+            Kiln.TestKit.LateCalls.LateCall(old, () =>
+            {
+                var h = GameTree.Hide(0x81d8b64f);
+                answers.Enqueue($"hide {h.Count} {h[0].State} {h[0].Hidden}");
+            }, sent);
+            Assert.Equal(12, answers.Count);
+            Assert.Equal(3, answers.Count(a => a.StartsWith("define 1 late_node error ", StringComparison.Ordinal) && a.EndsWith("has unloaded", StringComparison.Ordinal)));
+            Assert.Equal(3, answers.Count(a => a == "json 0"));
+            Assert.Equal(3, answers.Count(a => a.StartsWith("edit 81d8b64f error ", StringComparison.Ordinal) && a.EndsWith("has unloaded", StringComparison.Ordinal)));
+            Assert.Equal(3, answers.Count(a => a == "hide 1 error True"));
+            Assert.Equal(0, sent());
+        });
+    }
 }

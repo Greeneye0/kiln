@@ -78,7 +78,8 @@ public enum ClientSkillRefusal : uint
     /// <summary>No client world is live (the main menu, a loading screen).</summary>
     Stale = 2,
 
-    /// <summary>The calling mod is unloading.</summary>
+    /// <summary>The calling mod is unloading, or has unloaded: a late call (code of the mod that outlived it, from its own
+    /// thread, a timer or an await) asks the server nothing.</summary>
     ModUnloaded = 3,
 
     /// <summary>kiln.client.skill_input refused it for a reason Kiln.Skills does not check itself;
@@ -205,7 +206,8 @@ public static unsafe partial class ClientSkills
     /// <summary>Asks the server to unlock <paramref name="node"/> for the local player, exactly as the game's skill screen
     /// does: through the player's own input, checked by the server (points, links). Since 0.2.0-dev.32.9, mod API 0.2.37.</summary>
     /// <param name="node">The node's id (<see cref="ClientSkillNode.Id"/>); not 0.</param>
-    /// <returns>Queued, or refused with the reason. Follow <see cref="ClientSkillRequest.State"/> until it is final, then
+    /// <returns>Queued, or refused with the reason (<see cref="ClientSkillRefusal.ModUnloaded"/> for a late call, code of a
+    /// mod that already unloaded, from its own thread, a timer or an await: it asks nothing). Follow <see cref="ClientSkillRequest.State"/> until it is final, then
     /// read the tree. Joined requests are unavailable: they lack a proven per-action acknowledgement path.
     /// Hosted worlds support chaining with exact consumed-version confirmation.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="node"/> is 0.</exception>
@@ -218,7 +220,8 @@ public static unsafe partial class ClientSkills
     /// pays the node's Runes from the player's bag and the base's chests (and Kiln's respec sources), or refuses. Since
     /// 0.2.0-dev.32.9, mod API 0.2.37.</summary>
     /// <param name="node">The node's id; not 0.</param>
-    /// <returns>Queued, or refused with the reason.</returns>
+    /// <returns>Queued, or refused with the reason (<see cref="ClientSkillRefusal.ModUnloaded"/> for a late call, code of a
+    /// mod that already unloaded, from its own thread, a timer or an await: it asks nothing).</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="node"/> is 0.</exception>
     /// <exception cref="KilnUnavailableException"><see cref="RequestCapability"/> is off here.</exception>
     /// <exception cref="InvalidOperationException">Called outside mod code.</exception>
@@ -227,7 +230,8 @@ public static unsafe partial class ClientSkills
 
     /// <summary>Asks the server to reset the local player's whole tree, as the Flame Altar's reskill does: Runes for the
     /// points spent (free when the world's free-skills setting is on), or refused. Since 0.2.0-dev.32.9, mod API 0.2.37.</summary>
-    /// <returns>Queued, or refused with the reason.</returns>
+    /// <returns>Queued, or refused with the reason (<see cref="ClientSkillRefusal.ModUnloaded"/> for a late call, code of a
+    /// mod that already unloaded, from its own thread, a timer or an await: it asks nothing).</returns>
     /// <exception cref="KilnUnavailableException"><see cref="RequestCapability"/> is off here.</exception>
     /// <exception cref="InvalidOperationException">Called outside mod code.</exception>
     [AnyThread, ClientOnly, RequiresCapability(RequestCapability)]
@@ -237,10 +241,14 @@ public static unsafe partial class ClientSkills
     {
         if (action != ClientSkillAction.ResetAll && node == 0)
             throw new ArgumentOutOfRangeException(nameof(node), node, "a skill node id is never 0");
+        // A late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it) asks
+        // nothing of the server and answers ModUnloaded, before the capability checks, so it never throws from there.
+        if (!SkillsInternals.TryCaller(api, out var caller))
+            return Refused(ClientSkillRefusal.ModUnloaded, caller is null ? "the mod has unloaded" : $"mod '{caller.Info.Id}' has unloaded");
         var t = ClientSkillInputNative.T;
         if (t == null) throw ServiceCaps.Unavailable(RequestCapability, $"{api}: kiln.client.skill_input is not here (a Kiln before 0.2.0-dev.32.9, or a dedicated server)");
         if (!Capabilities.Is(RequestCapability)) throw ServiceCaps.Unavailable(RequestCapability, api);
-        var mod = SkillsInternals.CurrentMod
+        var mod = caller
             ?? throw new InvalidOperationException($"{api} must be called from mod code (OnLoad, a tick, a client tick, Client.Post work, an event handler or a Kiln task)");
         var owner = SkillsInternals.OwnerOf(mod);
         var q = new ClientSkillInputNative.Request { Size = (uint)sizeof(ClientSkillInputNative.Request), Op = (uint)action, Node = node };

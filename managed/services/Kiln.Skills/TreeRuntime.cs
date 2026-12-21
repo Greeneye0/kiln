@@ -102,12 +102,13 @@ public static partial class Skills
 
     /// <summary>Registers a tree as the calling mod's (it goes away when the mod unloads; players' states stay in
     /// that mod's player data). Call it on both sides (OnLoad of a side "both" mod): the server runs it, a client
-    /// draws it. Re-registering an id replaces the tree.</summary>
+    /// draws it. Re-registering an id replaces the tree. A late call (code of a mod that already unloaded: its own thread, a
+    /// timer or an await that resumed after it) registers nothing and returns <paramref name="tree"/>.</summary>
     public static TalentTree Register(TalentTree tree)
     {
         ArgumentNullException.ThrowIfNull(tree);
         Validate(tree);
-        var mod = SkillsInternals.CurrentMod;
+        if (!SkillsInternals.TryCaller("Skills.Register", out var mod)) return tree;
         tree.Directory ??= mod is null ? null : ModFiles.ContentDirectory(mod.Info.Directory);
         Entry e;
         lock (Gate)
@@ -117,16 +118,24 @@ public static partial class Skills
             Registry[tree.Id] = e;
         }
         Start();
-        if (mod is not null) SkillsInternals.OnRetiring(mod, () => Unregister(e, "its mod unloaded"));
+        // a mod that went gone after the late check above never runs its Retiring: take the tree back at once
+        if (mod is not null && !SkillsInternals.TryOnRetiring(mod, () => Unregister(e, "its mod unloaded")))
+        {
+            Unregister(e, "its mod unloaded");
+            return tree;
+        }
         TalentUi.Attach(e);
         SkillsInternals.Info($"tree {tree.Id} registered ({tree.Nodes.Count} nodes, points {tree.Points}, owner {mod?.Info.Id ?? "kiln"})");
         return tree;
     }
 
     /// <summary>Loads the "trees" of every skills/*.json in <paramref name="modDirectory"/> (default: the calling mod's
-    /// folder) and registers them as the calling mod's. Returns the trees; errors are logged.</summary>
+    /// folder) and registers them as the calling mod's. Returns the trees; errors are logged. A late call (code of a mod that
+    /// already unloaded: its own thread, a timer or an await that resumed after it) reads and registers nothing and returns
+    /// an empty list.</summary>
     public static IReadOnlyList<TalentTree> LoadTrees(string? modDirectory = null) =>
-        LoadTreesOf(modDirectory ?? SkillsInternals.CurrentMod?.Info.Directory ?? throw new ArgumentException("no mod directory"), false);
+        !SkillsInternals.TryCaller("Skills.LoadTrees", out var mod) ? []
+            : LoadTreesOf(modDirectory ?? mod?.Info.Directory ?? throw new ArgumentException("no mod directory"), false);
 
     /// <summary>Starts Kiln.Skills' channel, /talents and its tick (Kiln does this at its first service tick).</summary>
     public static void EnsureStarted() => Start();

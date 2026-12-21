@@ -222,4 +222,20 @@ public sealed unsafe class ClientSkillRequestTests : IDisposable
             typeof(ClientSkillRequest).GetProperties().Select(p => p.Name).Order());
         Assert.Equal("client.skill_input", ClientSkills.RequestCapability);
     }
+
+    // 1.0: a late call (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it) asks
+    // the server nothing, as the gone mod or as Kiln's own, and answers ModUnloaded without a throw
+    [Fact]
+    public void A_late_call_of_an_unloaded_mod_asks_nothing_and_answers_ModUnloaded()
+    {
+        var old = HostAccess.CreateContext(new ModInfo("late-loadout", "Late", "1", Path.GetTempPath()), 4343, Path.GetTempPath());
+        var answers = new System.Collections.Concurrent.ConcurrentQueue<(bool, ClientSkillRefusal)>();
+        var sent = () => (_owner, _sent.Op, _sent.Node);
+        Kiln.TestKit.LateCalls.LateCall(old, () => { var r = ClientSkills.Unlock(0xa002); answers.Enqueue((r.Ok, r.Refusal)); }, sent);
+        Kiln.TestKit.LateCalls.LateCall(old, () => { var r = ClientSkills.Unlearn(0xa002); answers.Enqueue((r.Ok, r.Refusal)); }, sent);
+        Kiln.TestKit.LateCalls.LateCall(old, () => { var r = ClientSkills.ResetAll(); answers.Enqueue((r.Ok, r.Refusal)); }, sent);
+        Assert.Equal(9, answers.Count);
+        Assert.All(answers, a => Assert.Equal((false, ClientSkillRefusal.ModUnloaded), a));
+        Assert.Equal(0ul, _owner);
+    }
 }

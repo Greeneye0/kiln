@@ -132,6 +132,10 @@ public enum SkillTreeCanvasRefusal
 
     /// <summary>An argument is not usable (no nodes, an empty name, a point that is not finite).</summary>
     InvalidArgument = 5,
+
+    /// <summary>The calling mod has unloaded: a late call (code of the mod that outlived it, from its own thread, a timer or
+    /// an await) highlights and moves nothing. Since 1.0.</summary>
+    ModUnloaded = 6,
 }
 
 /// <summary>What a <see cref="SkillTreeCanvas"/> call did. Since 0.2.0-dev.32.14.</summary>
@@ -619,9 +623,11 @@ public static unsafe class SkillTreeCanvas
 
     // ---- refusals ----
 
-    private static SkillTreeCanvasResult? Gate(out Snapshot s)
+    private static SkillTreeCanvasResult? Gate(string api, out Snapshot s)
     {
         s = null!;
+        if (!SkillsInternals.TryCaller(api, out var gone))
+            return SkillTreeCanvasResult.No(SkillTreeCanvasRefusal.ModUnloaded, gone is null ? "the mod has unloaded" : $"mod '{gone.Info.Id}' has unloaded");
         if (!OnClient) return SkillTreeCanvasResult.No(SkillTreeCanvasRefusal.NotOnClient, "a dedicated server has no skill-tree page");
         s = Read();
         if (!s.On)
@@ -670,25 +676,28 @@ public static unsafe class SkillTreeCanvas
     /// <param name="nodeId">The node's id (<see cref="SkillTreeCanvasNode.Id"/>).</param>
     /// <param name="style">Its look; null: <see cref="SkillTreeHighlightStyle.Default"/>.</param>
     /// <returns>Done with <see cref="SkillTreeCanvasResult.Highlight"/>, or why not: NotOpen, UnknownNode, Unavailable,
-    /// NotOnClient.</returns>
+    /// NotOnClient, ModUnloaded (a late call: code of a mod that already unloaded, from its own thread, a timer or an await,
+    /// highlights nothing).</returns>
     [AnyThread, ClientOnly]
     public static SkillTreeCanvasResult Highlight(uint nodeId, SkillTreeHighlightStyle? style = null) => Highlight([nodeId], style);
 
-    /// <summary>Highlights nodes of the open page for the calling mod, all in one highlight. Every id must be on the page.</summary>
+    /// <summary>Highlights nodes of the open page for the calling mod, all in one highlight. Every id must be on the page. A late call (code of a mod that already
+    /// unloaded: its own thread, a timer or an await that resumed after it) does nothing and answers ModUnloaded.</summary>
     [AnyThread, ClientOnly]
     public static SkillTreeCanvasResult Highlight(IEnumerable<uint> nodeIds, SkillTreeHighlightStyle? style = null)
     {
         ArgumentNullException.ThrowIfNull(nodeIds);
-        if (Gate(out var s) is { } no) return no;
+        if (Gate("SkillTreeCanvas.Highlight", out var s) is { } no) return no;
         return Resolve(s, nodeIds, out var ids) ?? Add(ids, style);
     }
 
     /// <summary>Highlights every node of the open page whose <see cref="SkillTreeCanvasNode.DisplayName"/> is
-    /// <paramref name="displayName"/> (case ignored; attribute nodes share a name, so it can be many), for the calling mod.</summary>
+    /// <paramref name="displayName"/> (case ignored; attribute nodes share a name, so it can be many), for the calling mod. A late call (code of a mod that already
+    /// unloaded: its own thread, a timer or an await that resumed after it) does nothing and answers ModUnloaded.</summary>
     [AnyThread, ClientOnly]
     public static SkillTreeCanvasResult Highlight(string displayName, SkillTreeHighlightStyle? style = null)
     {
-        if (Gate(out var s) is { } no) return no;
+        if (Gate("SkillTreeCanvas.Highlight", out var s) is { } no) return no;
         return ByName(s, displayName, out var ids) ?? Add(ids, style);
     }
 
@@ -700,11 +709,13 @@ public static unsafe class SkillTreeCanvas
         highlight.Remove();
     }
 
-    /// <summary>Removes every highlight of the calling mod; returns how many.</summary>
+    /// <summary>Removes every highlight of the calling mod; returns how many. A late call (code of a mod that already
+    /// unloaded: its own thread, a timer or an await that resumed after it) removes nothing and returns 0 (Kiln took the
+    /// mod's highlights away when it unloaded).</summary>
     [AnyThread]
     public static int ClearHighlights()
     {
-        var mod = SkillsInternals.CurrentMod;
+        if (!SkillsInternals.TryCaller("SkillTreeCanvas.ClearHighlights", out var mod)) return 0;
         lock (HLock)
         {
             var mine = Live.Where(h => h.Owner == mod).ToList();
@@ -714,13 +725,14 @@ public static unsafe class SkillTreeCanvas
         }
     }
 
-    /// <summary>The calling mod's active highlights.</summary>
+    /// <summary>The calling mod's active highlights. Empty for a late call (code of a mod that already unloaded: its own
+    /// thread, a timer or an await that resumed after it).</summary>
     [AnyThread]
     public static IReadOnlyList<SkillTreeHighlight> Highlights
     {
         get
         {
-            var mod = SkillsInternals.CurrentMod;
+            if (!SkillsInternals.TryCaller("SkillTreeCanvas.Highlights", out var mod)) return [];
             lock (HLock) return Live.Where(h => h.Owner == mod && h.IsActive).ToList();
         }
     }
@@ -731,8 +743,13 @@ public static unsafe class SkillTreeCanvas
         var h = new SkillTreeHighlight(ids, style ?? SkillTreeHighlightStyle.Default, mod, Session, Environment.TickCount64);
         lock (HLock)
         {
+            if (mod is not null && Watched.Add(mod) && !SkillsInternals.TryOnRetiring(mod, () => Retire(mod)))
+            {
+                // went gone after the call's late check: no highlight its unload would never take away
+                Watched.Remove(mod);
+                return SkillTreeCanvasResult.No(SkillTreeCanvasRefusal.ModUnloaded, $"mod '{mod.Info.Id}' has unloaded");
+            }
             Live.Add(h);
-            if (mod is not null && Watched.Add(mod)) SkillsInternals.OnRetiring(mod, () => Retire(mod));
         }
         EnsureDrawing();
         return SkillTreeCanvasResult.Done(h);
@@ -821,39 +838,43 @@ public static unsafe class SkillTreeCanvas
 
     /// <summary>Glides the open page's view to a node (the game's own glide, at the page's next draw).</summary>
     /// <returns>Done (the glide waits for the page's next draw), or why not: NotOpen, UnknownNode, Unavailable,
-    /// NotOnClient.</returns>
+    /// NotOnClient, ModUnloaded (a late call: code of a mod that already unloaded, from its own thread, a timer or an await,
+    /// moves nothing).</returns>
     [AnyThread, ClientOnly]
     public static SkillTreeCanvasResult CenterOn(uint nodeId)
     {
-        if (Gate(out var s) is { } no) return no;
+        if (Gate("SkillTreeCanvas.CenterOn", out var s) is { } no) return no;
         if (Resolve(s, [nodeId], out var ids) is { } bad) return bad;
         return GlideTo(SkillTreeCanvasMath.Middle(s.Nodes, ids));
     }
 
     /// <summary>Glides the open page's view to the node named <paramref name="displayName"/> (case ignored), or to the
-    /// middle of every node of that name.</summary>
+    /// middle of every node of that name. A late call (code of a mod that already
+    /// unloaded: its own thread, a timer or an await that resumed after it) does nothing and answers ModUnloaded.</summary>
     [AnyThread, ClientOnly]
     public static SkillTreeCanvasResult CenterOn(string displayName)
     {
-        if (Gate(out var s) is { } no) return no;
+        if (Gate("SkillTreeCanvas.CenterOn", out var s) is { } no) return no;
         return ByName(s, displayName, out var ids) ?? GlideTo(SkillTreeCanvasMath.Middle(s.Nodes, ids));
     }
 
     /// <summary>Glides the open page's view to a canvas point (canvas units, the space of
-    /// <see cref="SkillTreeCanvasNode.Position"/>).</summary>
+    /// <see cref="SkillTreeCanvasNode.Position"/>). A late call (code of a mod that already
+    /// unloaded: its own thread, a timer or an await that resumed after it) does nothing and answers ModUnloaded.</summary>
     [AnyThread, ClientOnly]
     public static SkillTreeCanvasResult CenterOn(Vector2 canvasPoint)
     {
-        if (Gate(out _) is { } no) return no;
+        if (Gate("SkillTreeCanvas.CenterOn", out _) is { } no) return no;
         return GlideTo(canvasPoint);
     }
 
     /// <summary>Moves the open page's view by client pixels (positive X shows more of the right, positive Y more of the
-    /// bottom), with the game's glide.</summary>
+    /// bottom), with the game's glide. A late call (code of a mod that already
+    /// unloaded: its own thread, a timer or an await that resumed after it) does nothing and answers ModUnloaded.</summary>
     [AnyThread, ClientOnly]
     public static SkillTreeCanvasResult PanBy(Vector2 pixels)
     {
-        if (Gate(out var s) is { } no) return no;
+        if (Gate("SkillTreeCanvas.PanBy", out var s) is { } no) return no;
         var f = FrameOf(s.State);
         var ppc = SkillTreeCanvasMath.PixelsPerCanvasUnit(f);
         if (!(ppc > 0))
@@ -869,7 +890,11 @@ public static unsafe class SkillTreeCanvas
         var owner = mod is null ? 0 : SkillsInternals.OwnerOf(mod);
         if (mod is not null)
             lock (HLock)
-                if (Watched.Add(mod)) SkillsInternals.OnRetiring(mod, () => Retire(mod));
+                if (Watched.Add(mod) && !SkillsInternals.TryOnRetiring(mod, () => Retire(mod)))
+                {
+                    Watched.Remove(mod);  // went gone after the call's late check
+                    return SkillTreeCanvasResult.No(SkillTreeCanvasRefusal.ModUnloaded, $"mod '{mod.Info.Id}' has unloaded");
+                }
         int rc;
         if (GlideOverride is { } g) rc = g(owner, p.X, p.Y);
         else

@@ -1,1 +1,2 @@
 #nullable enable
+Kiln.SkillTreeCanvasRefusal.ModUnloaded = 6 -> Kiln.SkillTreeCanvasRefusal
