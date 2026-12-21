@@ -493,7 +493,7 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "registry": "kiln:playerRules",
   "declaredBy": "kiln",
   "typeName": "KilnPlayerRules",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "stability": "experimental",
   "experimentalId": "KILNX031",
   "backend": "binder",
@@ -727,6 +727,35 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "doc": "x how fast the character falls outside a glide (1 = the game's; 0 = no falling; at most 10). Multiplied across rule sets. Since 0.2.0-dev.32.12.",
       "joinedClient": "now"
     },
+    "flightPose": {
+      "type": "enum",
+      "values": [
+        "superman",
+        "hover",
+        "none",
+        "levitate"
+      ],
+      "ops": "set",
+      "doc": "How the character looks in Kiln's flight (character flight or NoClip): superman (the default: the game's sky-dive body), hover (upright, treading the air), none (the game's own animation, for a mod that animates the flight) or levitate (upright and relaxed; where the server or the player's game cannot show it, superman). It grants no flight. The rule set set last that names one wins. Since 1.0.",
+      "joinedClient": "now"
+    },
+    "flightVerticalSpeed": {
+      "type": "float",
+      "min": 0,
+      "max": 1.7976931348623157e+308,
+      "ops": "number",
+      "doc": "How fast Kiln's flight (character flight or NoClip) goes up and down, in m/s (unset: 8; 0 = no vertical movement). A player whose game cannot read it flies at 8. It grants no flight. The rule set set last that names one wins. Since 1.0.",
+      "joinedClient": "now"
+    },
+    "flightVerticalSprintFactor": {
+      "type": "float",
+      "min": 0,
+      "max": 1.7976931348623157e+308,
+      "ops": "number",
+      "doc": "x flightVe)KILN"
+R"KILN(rticalSpeed while sprint is held (unset: 2.5; 1 = sprint changes nothing up or down). A player whose game cannot read it gets 2.5. The rule set set last that names one wins. Since 1.0.",
+      "joinedClient": "now"
+    },
     "digRadius": {
       "type": "float",
       "min": 0.25,
@@ -757,8 +786,7 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "max": 4,
       "ops": "number",
       "doc": "x the radius in which the player's tools add or remove decay (1 = the game's; 0.25..4). Multiplied across rule sets. Since 0.2.0-dev.32.16.",
-      "jo)KILN"
-R"KILN(inedClient": "serverOnly"
+      "joinedClient": "serverOnly"
     },
     "mineAnyMaterial": {
       "type": "bool",

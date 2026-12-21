@@ -437,6 +437,37 @@
      "readOnly": false,
      "type": "bool"
     },
+    "flightPose": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "enum",
+     "values": [
+      "superman",
+      "hover",
+      "none",
+      "levitate"
+     ]
+    },
+    "flightVerticalSpeed": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 1.7976931348623157e+308,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "flightVerticalSprintFactor": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 1.7976931348623157e+308,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
     "flyAnywhere": {
      "applies": "now",
      "joinedClient": "now",
@@ -654,7 +685,7 @@
      "type": "bool"
     }
    },
-   "version": "0.1.5"
+   "version": "0.1.6"
   },
   "kiln:rarityRolls": {
    "backend": "binder",
