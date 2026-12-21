@@ -376,6 +376,28 @@ public sealed class UiLateCallTests : IDisposable
         }
     }
 
+    // A context Kiln follows for data packs' keys (KeyContext.Follows, #382) is Kiln's and shared by every pack's keys on that
+    // value: a late write to its Active changes nothing and says so once. A live mod's write still holds until the value next
+    // changes (DECISIONS.md, "A data pack's key context"), Kiln's own code writes as before, and a mod's own context (Follows
+    // null) takes any write, as before 1.0.
+    [Fact]
+    public void A_late_write_to_a_context_Kiln_follows_changes_nothing()
+    {
+        var followed = new KeyContext { Follows = "game.screen", Refresh = static () => { } };
+        followed.Active = "InGame";  // Kiln's own code (no mod on the thread)
+        var late = Mod();
+        LateCalls.LateCall(late, () => followed.Active = "Map", () => followed.Active, refused: static _ => false);
+        Assert.True(Logged(late, "KeyContext.Active"));
+        Assert.Equal("InGame", followed.Active);
+        As(Mod(), () => followed.Active = "Map");  // a live mod's write holds
+        Assert.Equal("Map", followed.Active);
+        followed.SetFollowed("Inventory");  // UiKeyContexts' own write
+        Assert.Equal("Inventory", followed.Active);
+        var own = new KeyContext();
+        LateCalls.LateCall(Mod(), () => own.Active = "Map", () => 0, refused: static _ => false);
+        Assert.Equal("Map", own.Active);
+    }
+
     // keybinds.json holds the player's choices: a late call never writes it and never changes a binding.
     [Fact]
     public void A_late_key_binding_call_never_writes_keybinds_json_or_changes_a_binding()

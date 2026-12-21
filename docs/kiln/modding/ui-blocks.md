@@ -249,7 +249,8 @@ Blocks.Define("highlight", new KeyBindingBlock
 
 In C# the same is `Context = new UiKeyContext { Of = "game.screen", Is = "Map" }`. Kiln keeps one `KeyContext` per value and gives it to
 the bindings as [`SetContext`](../ui.md#key-bindings) does; its `Follows` is the value's name (`"game.screen"`, null for a context a mod made).
-A mod may set that context's `Active` itself: Kiln writes it again when the value next changes, not before.
+A mod may set that context's `Active` itself: Kiln writes it again when the value next changes, not before. A late write (your mod has
+unloaded: its own thread, a timer or an await) changes nothing, since every pack's keys on that value share the context.
 
 To read a key back as the pack wrote it, `Blocks.Find("pin", "<mod>")` gives a `BlockHandle<KeyBindingBlock>` whose `Block.Context` and
 `Block.Description` (every language it gives) are the block's own. The bound key is `KeyBindings.Find("<mod>:pin")`: its `Description` is

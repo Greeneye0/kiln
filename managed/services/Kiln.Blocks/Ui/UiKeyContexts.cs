@@ -88,7 +88,8 @@ internal static class UiKeyContexts
         {
             if (!All.TryGetValue(KeyOf(mod, plan.Of), out var f) || f.Keys == 0 || --f.Keys > 0) return;
             _live = [.. All.Values.Where(x => x.Keys > 0)];
-            f.Raw = f.Written = f.Context.Active = null;
+            f.Raw = f.Written = null;
+            f.Context.SetFollowed(null);
             demand = f.Demand;
             f.Demand = null;
         }
@@ -126,7 +127,8 @@ internal static class UiKeyContexts
             f.Raw = raw;
             var now = Canonical(plan.Of, raw, plan.Options);
             if (now == f.Written) return;
-            f.Written = f.Context.Active = now;
+            f.Written = now;
+            f.Context.SetFollowed(now);
         }
     }
 

@@ -37,12 +37,23 @@ public sealed class KeyContext
     public string? Follows { get; internal init; }
 
     /// <summary>Which value can fire now, or null to activate none. Compared ordinally. Any thread. Kiln sets it for a context
-    /// that <see cref="Follows"/> a value, each time that value changes; what a mod sets there holds until then.</summary>
+    /// that <see cref="Follows"/> a value, each time that value changes; what a mod sets there holds until then. Such a context
+    /// is Kiln's, shared by every data pack's keys on that value: a late call (your mod has unloaded: its own thread, a timer
+    /// or an await that resumes after the unload) does not change it (since 1.0).</summary>
     public string? Active
     {
         get => Volatile.Read(ref _active);
-        set => Volatile.Write(ref _active, value);
+        set
+        {
+            // a late write would steer every pack's keys on the value until it next changes, and nobody would take it back
+            if (Follows is not null && !ModContext.TryCaller("KeyContext.Active", out _)) return;
+            Volatile.Write(ref _active, value);
+        }
     }
+
+    /// <summary>Kiln's own write of <see cref="Active"/> for a context that <see cref="Follows"/> a value (UiKeyContexts):
+    /// no caller to check.</summary>
+    internal void SetFollowed(string? value) => Volatile.Write(ref _active, value);
 
     /// <summary>Sets <see cref="Active"/> from what this context follows, if that changed (any thread); null for one made in code.</summary>
     internal Action? Refresh { get; init; }
