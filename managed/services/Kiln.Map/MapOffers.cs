@@ -88,10 +88,12 @@ public static partial class MapActions
     /// while the player's game waits for one (<see cref="Run"/>'s 10 seconds), the submenu keeps the static entries; an
     /// offer whose submenu is then empty leaves the menu. Kiln does not limit the provider's time or entries. A provider
     /// that throws or returns null adds nothing (the throw goes to kiln.log). Removed when the returned handle is disposed or
-    /// the mod unloads.</summary>
+    /// the mod unloads. Read it back with <see cref="FindOfferProvider"/>.</summary>
     /// <exception cref="ArgumentException">A bad id, or the mod already has a provider for it.</exception>
     /// <exception cref="ArgumentNullException"><paramref name="children"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or the mod is unloading.</exception>
+    /// <seealso cref="FindOfferProvider"/>
+    /// <seealso cref="OfferProviders"/>
     [ServerOnly, AnyThread]
     public static IDisposable OfferProvider(string id, Func<MapActionRequest, IReadOnlyList<MapOffer>?> children)
     {

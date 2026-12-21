@@ -27,5 +27,7 @@
     <ProjectReference Include="../../services/Kiln.Permissions/Kiln.Permissions.csproj" />
     <ProjectReference Include="../../services/Kiln.Queries/Kiln.Queries.csproj" />
     <ProjectReference Include="../../services/Kiln.Build/Kiln.Build.csproj" />
+    <!-- the shared late-call check (Kiln 1.0): internal to Kiln.TestKit, so linked here -->
+    <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
   </ItemGroup>
 </Project>

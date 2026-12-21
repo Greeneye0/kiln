@@ -208,6 +208,24 @@ internal static class MapActionServer
         lock (Lock) return Actions.TryGetValue((mod, id), out var a) && a.Live ? a : null;
     }
 
+    // ---- the read-back of Add (MapActions.FindHandler, MapActions.Handlers; since 1.0): whose, never the handler ----
+
+    internal static NamedCodeInfo? InfoOf(string mod, string id, ModContext? reader)
+    {
+        lock (Lock) return Actions.TryGetValue((mod, id), out var a) ? Info(a, reader) : null;
+    }
+
+    internal static IReadOnlyList<NamedCodeInfo> Infos(ModContext? reader)
+    {
+        lock (Lock)
+            return Actions.Values.OrderBy(a => a.Mod, StringComparer.Ordinal).ThenBy(a => a.Id, StringComparer.Ordinal)
+                .Select(a => Info(a, reader)).OfType<NamedCodeInfo>().ToList();
+    }
+
+    // A disposed action, or one whose mod is gone (RemoveOwnedBy runs at its retirement), is no longer declared.
+    private static NamedCodeInfo? Info(Action_ a, ModContext? reader) =>
+        !a.Live || a.Owner is { Gone: true } ? null : NamedCodeInfo.Of(a.Id, a.Mod, a.Owner, reader);
+
     /// <summary>The server's one entry point: rate, the action, its permission, its handler. Tick thread. Every outcome is
     /// an answer; nothing throws.</summary>
     internal static async Task<MapActionResult> Serve(MapActionWire w, MapSender from, long nowMs)

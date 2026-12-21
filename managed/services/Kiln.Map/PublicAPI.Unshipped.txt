@@ -1,3 +1,7 @@
 #nullable enable
 static Kiln.Map.ZoomSteps.get -> System.Collections.Generic.IReadOnlyList<float>?
+static Kiln.MapActions.FindHandler(string! mod, string! id) -> Kiln.NamedCodeInfo?
+static Kiln.MapActions.FindOfferProvider(string! mod, string! id) -> Kiln.NamedCodeInfo?
+static Kiln.MapActions.Handlers.get -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
+static Kiln.MapActions.OfferProviders.get -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
 static Kiln.MapActions.Offers.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.MapOffer!>!

@@ -211,6 +211,12 @@ MapActions.Handle("remove-base", MapPermission.AnyOf(MapPermission.Admin, MapPer
   for an answer.
 - The marker, position and argument are what the client sent: check what matters on the server (the sample looks the
   base up again from the marker's id and only accepts its own markers).
+- **Reading them back** (API contract, section 5; since 1.0). `MapActions.FindHandler(mod, id)` says whether the mod
+  `mod` declares the action `id` now and whose it is, never the handler: a `NamedCodeInfo` (`Name`: the id, `Mod`, `Mine`
+  for the calling mod's, `DisplayName`). `MapActions.Handlers` lists every declared action, by mod and id. Any mod reads
+  every mod's: a mod that offers or runs another mod's action can check it is there. Null (and not listed) once the
+  handle is disposed or the mod unloaded, and for a late call. Server side, any thread; an action declared in `OnLoad`
+  reads back at once.
 
 ### Ground-selection contract
 
@@ -322,6 +328,8 @@ var who = MapActions.OfferProvider("give-altar", r => Online().Select(p => new M
   entries come after the offer's own `Children`. When no answer comes within a map action's wait (10 seconds), the
   player's game stops waiting and keeps the static entries; the server never cuts the provider short. An offer whose
   submenu is then empty leaves the menu. A provider that throws or returns null adds nothing (kiln.log says why).
+  `MapActions.FindOfferProvider(mod, id)` and `MapActions.OfferProviders` read them back (since 1.0) as
+  `FindHandler` and `Handlers` read actions: whose a provider is, never its code; gone once disposed or the mod unloaded.
 - **No Kiln caps.** Kiln does not limit how many offers, children or levels a mod has, how long their labels are, or how
   long its provider runs. An entry inside its own submenu is refused (`ArgumentException`), or left out with a line for a
   provider's entries: that menu has no end. The only limits are wire limits: an action id of 1 to 48 characters and an argument of at most 512 UTF-8 bytes (kiln:map v1's

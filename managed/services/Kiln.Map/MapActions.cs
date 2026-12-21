@@ -4,6 +4,8 @@
 // context, and gets ok, refused (with the reason) or failed back. Kiln carries it: Kiln.Network's channel kiln:map from a
 // joined client (the server sees the sender's identity from its connection, never from the message), or a direct call
 // on the hosting client's server world (the same process). No mod writes networking for it.
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Kiln;
@@ -235,9 +237,11 @@ public static partial class MapActions
     /// <summary>Declares the map action <paramref name="id"/> of the calling mod on the server: <paramref name="permission"/>
     /// is checked first, then <paramref name="handler"/> runs (tick thread). A handler that throws answers failed. Removed
     /// when the mod unloads or the returned handle is disposed. A dedicated server, or the hosting client's server
-    /// world.</summary>
+    /// world. Read it back with <see cref="FindHandler"/>.</summary>
     /// <exception cref="ArgumentException">A bad id, or the mod already declared it.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code.</exception>
+    /// <seealso cref="FindHandler"/>
+    /// <seealso cref="Handlers"/>
     [ServerOnly, AnyThread]
     public static IDisposable Handle(string id, MapPermission permission, Func<MapActionRequest, MapActionResult> handler)
     {
@@ -246,12 +250,78 @@ public static partial class MapActions
     }
 
     /// <summary>Like <see cref="Handle(string, MapPermission, Func{MapActionRequest, MapActionResult})"/> for a handler
-    /// that waits (a teleport): its task's result is the answer (the 10-second limit still applies on the client).</summary>
+    /// that waits (a teleport): its task's result is the answer (the 10-second limit still applies on the client). Read it
+    /// back with <see cref="FindHandler"/>.</summary>
+    /// <seealso cref="FindHandler"/>
     [ServerOnly, AnyThread]
     public static IDisposable Handle(string id, MapPermission permission, Func<MapActionRequest, Task<MapActionResult>> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
         return MapActionServer.Add(id, permission, handler);
+    }
+
+    /// <summary>The map action <paramref name="id"/> that the mod <paramref name="mod"/> declares on this server
+    /// (<see cref="Handle(string, MapPermission, Func{MapActionRequest, MapActionResult})"/>): whose it is
+    /// (<see cref="NamedCodeInfo.Name"/> is the id, <see cref="NamedCodeInfo.Mine"/> true for the calling mod's own), never
+    /// its permission or handler. Null when that mod does not declare it (never declared, its handle disposed, or the mod
+    /// unloaded: its actions go with it), and for a late call (code of a mod that already unloaded). Any thread. Since
+    /// 1.0.</summary>
+    /// <param name="mod">The declaring mod's id (each mod's ids are its own).</param>
+    /// <param name="id">The action's id.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="mod"/> or <paramref name="id"/> is null.</exception>
+    /// <seealso cref="Handle(string, MapPermission, Func{MapActionRequest, MapActionResult})"/>
+    /// <seealso cref="Handlers"/>
+    [ServerOnly, AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+    public static NamedCodeInfo? FindHandler(string mod, string id)
+    {
+        ArgumentNullException.ThrowIfNull(mod);
+        ArgumentNullException.ThrowIfNull(id);
+        return ModContext.TryReader("MapActions.FindHandler", Assembly.GetCallingAssembly(), out var reader)
+            ? MapActionServer.InfoOf(mod, id, reader)
+            : null;
+    }
+
+    /// <summary>Every map action declared on this server
+    /// (<see cref="Handle(string, MapPermission, Func{MapActionRequest, MapActionResult})"/>), by mod id, then id (ordinal):
+    /// every mod's, <see cref="NamedCodeInfo.Mine"/> marking the calling mod's. Empty for a late call. Any thread. Since
+    /// 1.0.</summary>
+    /// <seealso cref="FindHandler"/>
+    [ServerOnly, AnyThread]
+    public static IReadOnlyList<NamedCodeInfo> Handlers
+    {
+        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+        get => ModContext.TryReader("MapActions.Handlers", Assembly.GetCallingAssembly(), out var reader) ? MapActionServer.Infos(reader) : [];
+    }
+
+    /// <summary>The offer provider (<see cref="OfferProvider"/>) that the mod <paramref name="mod"/> holds for its offer
+    /// <paramref name="id"/>: whose it is, never the provider. Null when it holds none for that id (never added, its handle
+    /// disposed, or the mod unloaded), and for a late call. Any thread. Since 1.0.</summary>
+    /// <param name="mod">The mod's id.</param>
+    /// <param name="id">The offer's (the map action's) id.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="mod"/> or <paramref name="id"/> is null.</exception>
+    /// <seealso cref="OfferProvider"/>
+    /// <seealso cref="OfferProviders"/>
+    [ServerOnly, AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+    public static NamedCodeInfo? FindOfferProvider(string mod, string id)
+    {
+        ArgumentNullException.ThrowIfNull(mod);
+        ArgumentNullException.ThrowIfNull(id);
+        return ModContext.TryReader("MapActions.FindOfferProvider", Assembly.GetCallingAssembly(), out var reader)
+            ? MapOfferServer.ProviderInfo(mod, id, reader)
+            : null;
+    }
+
+    /// <summary>Every offer provider held on this server (<see cref="OfferProvider"/>), by mod id, then offer id (ordinal):
+    /// every mod's, <see cref="NamedCodeInfo.Mine"/> marking the calling mod's. Empty for a late call. Any thread. Since
+    /// 1.0.</summary>
+    /// <seealso cref="FindOfferProvider"/>
+    [ServerOnly, AnyThread]
+    public static IReadOnlyList<NamedCodeInfo> OfferProviders
+    {
+        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+        get => ModContext.TryReader("MapActions.OfferProviders", Assembly.GetCallingAssembly(), out var reader) ? MapOfferServer.ProviderInfos(reader) : [];
     }
 
     /// <summary>Runs the calling mod's map action <paramref name="id"/> on the server with <paramref name="click"/>'s

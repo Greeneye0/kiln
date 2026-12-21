@@ -447,6 +447,24 @@ internal static class MapOfferServer
         return mine;
     }
 
+    // ---- the read-back of AddProvider (MapActions.FindOfferProvider, MapActions.OfferProviders; since 1.0) ----
+
+    internal static NamedCodeInfo? ProviderInfo(string mod, string id, ModContext? reader)
+    {
+        lock (Lock) return Providers.TryGetValue((mod, id), out var p) ? Info(p, reader) : null;
+    }
+
+    internal static IReadOnlyList<NamedCodeInfo> ProviderInfos(ModContext? reader)
+    {
+        lock (Lock)
+            return Providers.Values.OrderBy(p => p.Mod, StringComparer.Ordinal).ThenBy(p => p.Id, StringComparer.Ordinal)
+                .Select(p => Info(p, reader)).OfType<NamedCodeInfo>().ToList();
+    }
+
+    // Whose, never the provider. A disposed one, or one whose mod is gone (its retirement removes it), is not reported.
+    private static NamedCodeInfo? Info(Provider_ p, ModContext? reader) =>
+        !p.Live || p.Owner is { Gone: true } ? null : NamedCodeInfo.Of(p.Id, p.Mod, p.Owner, reader);
+
     internal static IDisposable AddProvider(string id, Func<MapActionRequest, IReadOnlyList<MapOffer>?> fn)
     {
         var who = MapMenuModel.Caller("OfferProvider", "MapActions");
