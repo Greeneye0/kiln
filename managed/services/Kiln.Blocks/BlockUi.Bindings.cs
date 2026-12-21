@@ -49,10 +49,10 @@ public static partial class BlockUi
         public static Task<UiDataPublishResult> Publish(string id, UiDataSnapshot snapshot)
         {
             // a late call (code of the mod after it unloaded: its thread, a timer, an await) publishes nothing, before the
-            // overlay check
-            if (!TryMod("BlockUi.Bindings.Publish", out var mod, out var caller)) return Task.FromResult(new UiDataPublishResult(false, Unloaded(caller), 0));
+            // overlay check; a call from no mod's code still meets the overlay check first, as in 33.23
+            if (!ModContext.TryCaller("BlockUi.Bindings.Publish", out var caller)) return Task.FromResult(new UiDataPublishResult(false, Unloaded(caller), 0));
             if (!UiRuntime.Active) throw new KilnUnavailableException(Capability, "no overlay here: mods' data is shown only on a player's game");
-            return UiDataRegistry.Publish(mod, id, snapshot, caller);
+            return UiDataRegistry.Publish(ModId(caller), id, snapshot, caller);
         }
 
         /// <summary>The schema of this mod's data source <paramref name="id"/>, as <see cref="Define"/> took it; null when
@@ -98,9 +98,12 @@ public static partial class BlockUi
         {
             mod = "";
             if (!ModContext.TryCaller(api, out caller)) return false;
-            mod = caller?.Info.Id ?? throw new InvalidOperationException("BlockUi.Bindings is called from a mod's code: there is no mod here to own the data");
+            mod = ModId(caller);
             return true;
         }
+
+        private static string ModId(ModContext? caller) =>
+            caller?.Info.Id ?? throw new InvalidOperationException("BlockUi.Bindings is called from a mod's code: there is no mod here to own the data");
 
         private static string Unloaded(ModContext? gone) =>
             $"{UiStateReasons.Unloaded}: {(gone is null ? "the mod" : "mod " + gone.Info.Id)} unloaded";
