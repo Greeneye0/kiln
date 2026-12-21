@@ -335,7 +335,7 @@ bool store_put_eval(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, i
 // The same for a value computed from the value below alone (a configs list that one owner's config adds append to,
 // gamedata_packs.cpp): a put or a drop of another field of its entry does not evaluate it again (a put or a drop on its own slot
 // does), so a leaf value put on its entry moves no path (store_layout_pending, EMBER #3). Put inside StoreLeafPuts, it is a leaf
-// itself when the slot keeps the value it holds. Conflicts: a layer with only these above it is none (its configs are kept).
+// itself when the slot keeps the value it holds. Conflicts: gd_list_add_lost (a list is listed only where an add is set aside).
 bool store_put_eval_below(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_t field, int32_t sub, uintptr_t addr,
                           uint8_t n, LayerEval eval, const std::string& source);
 // A layer evaluated ahead (dev.32: a registry turn prepared off the world thread): as store_put_eval, with its evaluation shared
@@ -527,6 +527,12 @@ bool gd_item_config_slot(const Entry& e, const std::string& path, GdValueSlot* o
 // attr-gear R1: the store slot `sub`s kiln.gamedata gives a configs list header (its added configs) and a list of rows (tooltip rows)
 // it puts in place whole: the content sync sends an added config by its path and a list of rows whole, Conflicts names them.
 constexpr int32_t kGdSubAdd = 200, kGdSubUi = 202;
+// Conflicts on a configs list (kGdSubAdd; store_conflicts, under the store lock): true when a config the layer whose list is `mine`
+// adds over the list `below` (an element of `mine` that `below` lacks) is not one the game binds in the list `top` it reads: gone
+// from it, or another element with its config id after it (the game binds the last copy of an id). Every layer adds its configs
+// after the list below, so two owners' adds of different configs both reach the game and are no conflict. kiln.gamedata sets it
+// (gamedata_packs.cpp); unset (a build or test without it), every disagreeing layer of such a list is listed.
+inline bool (*gd_list_add_lost)(uintptr_t header, const uint8_t* below, const uint8_t* mine, const uint8_t* top) = nullptr;
 // An item's tooltip rows (uiValues, keen::ImpactUiValue): the list's 8-byte header (a self-relative offset, a count) and a row's
 // size and members (byte offsets in a row; is_signed -1: none), the slots' kind and id and the header's field (kiln.gamedata
 // names it for the content sync). Store lock held inside.

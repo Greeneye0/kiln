@@ -367,6 +367,16 @@ bool remove_config(KilnOwner owner, uintptr_t header, uint32_t id) {
     it->second.erase(a);
     return true;
 }
+// This owner's value of one field `at` of config `id` in the list at `header` came off: when the owner sets nothing else of the config,
+// its add of it comes off too, so the config does not stay in the list for an owner that sets none of it. true: the add came off.
+bool forget_field(KilnOwner owner, uintptr_t header, uint32_t id, uintptr_t at) {
+    const auto it = g_added.find({owner, header});
+    if (it == g_added.end()) return false;
+    const auto a = std::find_if(it->second.begin(), it->second.end(), [&](const Added& x) { return x.id == id; });
+    if (a == it->second.end()) return false;
+    std::erase(a->leaves, at);
+    return a->leaves.empty() && remove_config(owner, header, id);
+}
 // Every add of this owner to the list at `header` comes off, its values and its layer on the list ("match the server" too).
 bool drop_adds(KilnOwner owner, uintptr_t header) {
     bool any = false;
@@ -378,6 +388,49 @@ bool drop_adds(KilnOwner owner, uintptr_t header) {
     g_added_exact.erase({owner, header});
     return store_drop(owner, header) || any;
 }
+
+// Conflicts on a configs list (content.h gd_list_add_lost): the elements of the list `hb` (its 8-byte header, at `header`), each as
+// (its data, its config id; 0 where the reflection gives none). false: not readable.
+bool list_elements(uintptr_t header, const uint8_t* hb, std::vector<std::pair<uintptr_t, uint32_t>>* out) {
+    int32_t rel = 0;
+    uint32_t n = 0;
+    std::memcpy(&rel, hb, 4), std::memcpy(&n, hb + 4, 4);
+    if (!rel) n = 0;
+    if (n > 100000) return false;
+    const uintptr_t data = n ? header + static_cast<intptr_t>(rel) : 0;
+    for (uint32_t i = 0; i < n; ++i) {
+        uint32_t h = 0, size = 0;
+        uintptr_t d = 0;
+        if (!blob_variant(data + static_cast<uintptr_t>(i) * 12, &h, &d, &size)) return false;
+        const TType* vt = d ? type_hash(h) : nullptr;
+        vt = vt ? vt->resolved() : nullptr;
+        const TField* idf = vt ? vt->field("configId") : nullptr;
+        uint32_t id = 0;
+        if (!idf || !rdv(d + idf->offset, id)) id = 0;
+        out->emplace_back(d, id);
+    }
+    return true;
+}
+// A config the layer `mine` adds over `below` (an element `below` lacks) that the game does not bind in `top`: gone from it (a list put
+// back above, the content sync's "match the server"), or another element of its config id after it (the registry's copy of an item's
+// staminaCost: the game binds the last copy of an id). Two owners' adds of different configs both apply: none. Unreadable: listed.
+bool list_add_lost(uintptr_t header, const uint8_t* below, const uint8_t* mine, const uint8_t* top) {
+    std::vector<std::pair<uintptr_t, uint32_t>> b, m, t;
+    if (!list_elements(header, below, &b) || !list_elements(header, mine, &m) || !list_elements(header, top, &t)) return true;
+    std::unordered_set<uintptr_t> under, read;
+    for (const auto& x : b) under.insert(x.first);
+    std::unordered_map<uint32_t, uintptr_t> bound;  // config id -> the element the game binds for it (the last one)
+    for (const auto& [d, id] : t) {
+        read.insert(d);
+        if (id) bound[id] = d;
+    }
+    for (const auto& [d, id] : m) {
+        if (!d || under.count(d)) continue;  // the list below's own (the game's, another layer's add)
+        if (!read.count(d) || (id && bound[id] != d)) return true;
+    }
+    return false;
+}
+[[maybe_unused]] const bool g_list_conflicts_hooked = (gd_list_add_lost = &list_add_lost, true);
 
 bool add_config(KilnOwner owner, uint64_t seq, uint32_t section, const GEntry& e, const Resolved& r, const gjson& value,
                 const std::string& source, std::string* err) {
@@ -393,6 +446,8 @@ bool add_config(KilnOwner owner, uint64_t seq, uint32_t section, const GEntry& e
         return false;
     }
     const uintptr_t header = r.add_configs + af->offset;
+    // {"reset": true} (as parse_leaf reads it) on a config no owner added to this list: nothing comes off, and no element is made for it
+    if (value.is_object() && value.value("reset", false) == true && !g_shared.count({header, r.add_id})) return true;
     const SharedConfig* sc = shared_config(header, r.add_id, ex, vt, err);
     if (!sc) return false;
     // the field this entry sets, in the config (its value unless the path names another)
@@ -418,11 +473,16 @@ bool add_config(KilnOwner owner, uint64_t seq, uint32_t section, const GEntry& e
     if (!ppath.empty() && ppath.back() == '.') ppath.pop_back();
     const std::string hpath = ppath + (ppath.empty() ? "" : ".") + array;
     // {"reset": true} on a config the list does not hold yet (before a flush), as after a flush (apply_value): on the config, this owner's
-    // add of it comes off with its values, its other adds to the list stay; on a field of it, that value alone. Never added: nothing
+    // add of it comes off with its values, its other adds to the list stay; on a field of it, that value, and the add when the owner sets
+    // nothing else of the config. Never added: nothing
     if (reset) {
-        if (sub != "value") return store_drop(owner, at), true;
-        if (remove_config(owner, header, r.add_id)) return put_list(owner, seq, section, e, header, hpath, r.add_configs, array, source, err);
-        return true;
+        if (sub != "value") {
+            store_drop(owner, at);
+            if (!forget_field(owner, header, r.add_id, at)) return true;
+        } else if (!remove_config(owner, header, r.add_id)) {
+            return true;
+        }
+        return put_list(owner, seq, section, e, header, hpath, r.add_configs, array, source, err);
     }
     auto& mine = g_added[{owner, header}];
     auto a = std::find_if(mine.begin(), mine.end(), [&](const Added& x) { return x.id == r.add_id; });
@@ -819,7 +879,8 @@ uint32_t apply_value(KilnOwner owner, uint64_t seq, uint32_t section, const GEnt
             continue;
         }
         // a config packs or code added (another owner, or this one in an earlier document): a value of it adds it for this owner too,
-        // so it stays while any owner that sets it does; a reset of its value takes this owner's add off
+        // so it stays while any owner that sets it does; a reset of its value takes this owner's add off, as does a reset of another
+        // field of it when the owner sets nothing else of the config
         if (const auto sh = r.config ? g_shared_of.find(r.config) : g_shared_of.end(); sh != g_shared_of.end()) {
             const uintptr_t h = sh->second.first;
             const uint32_t id = sh->second.second;
@@ -831,7 +892,7 @@ uint32_t apply_value(KilnOwner owner, uint64_t seq, uint32_t section, const GEnt
                     if (x.id == id) a = &x;
             bool relist = false;
             if (reset) {
-                relist = whole && remove_config(owner, h, id);
+                relist = whole ? remove_config(owner, h, id) : forget_field(owner, h, id, at);
             } else if (!a) {
                 const auto el = g_shared.find({h, id});
                 if (el != g_shared.end()) {

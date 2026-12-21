@@ -1394,13 +1394,12 @@ static std::string layer_mod(const Layer& l) {
 // are one author's, the definition being the clone's starting value (a block writes none until a game VFX's name is known,
 // then a rule writes that VFX). Between other layers, a mod's own pack and code included, a disagreement is reported.
 namespace {
-// Every layer above layers[i], up to top, a config add's list (store_put_eval_below: the list below, then its own configs, one
-// element per config): what layers[i] gives is in the list the game reads. Not under a registry's list: the registry adds its own
-// copy of a config, and the game binds the last copy of an id, so a pack's add of the same config is set aside there (listed, as before).
-bool kept_by_adds(const Slot& s, size_t i, size_t top) {
-    for (size_t k = i + 1; k < top; ++k)
-        if (!excluded(s, s.layers[k]) && !s.layers[k].below_only) return false;
-    return true;
+// The value the layers under layers[i] give (fold's value before it): the bytes of the last layer under it that the fold reads (an
+// evaluated layer's hold its last result), else the original.
+const uint8_t* value_under(const Slot& s, size_t i) {
+    for (size_t k = i; k-- > 0;)
+        if (!excluded(s, s.layers[k])) return s.layers[k].bytes;
+    return s.original;
 }
 }  // namespace
 
@@ -1428,9 +1427,10 @@ std::vector<Conflict> store_conflicts() {
             if (is_standin_seq(l.seq)) continue;
             if (l.owner == win.owner || std::memcmp(l.bytes, win.bytes, s.n) == 0) continue;
             if ((!l.mod.empty() || !win.mod.empty()) && !win_mod.empty() && layer_mod(l) == win_mod) continue;
-            // a configs list with only other owners' config adds above it (each adds its configs after the list below,
-            // gamedata_packs.cpp): its configs are in the list the game reads, none set aside
-            if (s.sub == kGdSubAdd && kept_by_adds(s, i, top)) continue;
+            // a configs list (config adds: each layer adds its configs after the list below): listed only where a config this layer
+            // adds is not the one the game binds (another layer's copy of its id after it, a list put back above it), not where both apply
+            if (s.sub == kGdSubAdd && s.n == 8)
+                if (const auto lost = gd_list_add_lost; lost && !lost(addr, value_under(s, i), l.bytes, scratch)) continue;
             if (what.empty()) what = slot_what(s, &field, &f);
             out.push_back(Conflict{what, win.source, l.source, layer_value(s, f, win.bytes), layer_value(s, f, l.bytes)});
         }

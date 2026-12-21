@@ -107,9 +107,20 @@ which only sizes the search for candidates; see [creatures.md](creatures.md), "S
     variable type, given the new id). Its value type is that config's (`PushBackForce` enum names, numbers, template
     names, ...). Several mods (or code) adding configs to one list: every one's adds reach the game, after the game's own
     configs, in data-pack load order (code after the packs); a mod that unloads takes only its own adds off. The same config
-    added by two is one config with the later one's value (a conflict, as for any field); the list itself is no conflict. The
-    registry (an item's `staminaCost`) adds a copy of its own after them: the game reads the last copy of a config, so a mod's add
-    of the same config there is set aside, and that list is listed in Conflicts.
+    added by two is one config with the later one's value (a conflict, as for any field); the list itself is no conflict. A
+    value set on a config another owner added adds it for the setter too: the config stays while any owner that sets something
+    of it is loaded, and a reset of the last thing an owner sets of it takes that owner's add off. The registry (an item's
+    `staminaCost`) adds a copy of its own after them.
+    **Conflicts** (since 1.0) list a configs list only where an add has no effect there: the game reads the last copy of a
+    config, so a mod's add of a config the registry also adds (its own copy, after the mod's) is set aside, and a list put back
+    above the adds (the content sync's "match the server") sets every add under it aside. Adds of different configs, the
+    registry's among them, all reach the game and are no conflict (before 1.0 a mod's add under any registry add to the same
+    list was listed).
+    **Limit (1.0): content transactions.** A transaction's rollback ([content.md](content.md), "Content transactions") puts the
+    owner's list and its values back, but not Kiln's note of which configs that owner adds to the list. At the owner's next
+    add to the same list, a config it added inside the rolled-back transaction comes back (with the config's default value,
+    the one it was built from, unless another owner sets one), and a config it took off inside it goes again. Only Kiln.Blocks'
+    routed weapons use transactions today.
 - **Read-only**: identity fields (`guid`, `configId`, `configGuid`, `objectId`, `buffTypeId`, `resourceId`, `itemId`,
   `programId`); BlobStrings (names). References (`TemplateReference`, `ObjectReference<…>`) are writable when Kiln can
   check the target: a loaded resource of that type, by GUID or by name (`"SpawnTemplate": "Explosion_Player_Spell_IceBolt_1"`),

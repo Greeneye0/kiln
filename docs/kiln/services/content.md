@@ -620,7 +620,8 @@ back, every layer of the owner is taken off (as `revert_owner`, fail closed) and
 report is `{"outcome": "committed" | "restored" | "revoked" | "cancelled", "fields": n, "error"?}`; `cancelled`
 (`KILN_ERR_NOT_FOUND`) means the owner's layers were taken off while it was open (revert, the owner going, the world's
 reset), so nothing is put back. One open transaction per owner, at most 64 open, tick thread. Field rules only: a
-document's `add` lists, drop rules, options and other services' sections are not covered. Kiln.Blocks' routed weapons
+document's `add` lists, drop rules, options and other services' sections are not covered; for configs a document adds,
+the list and its values roll back but not which configs the owner adds ([gamedata.md](gamedata.md), "Adding a config"). Kiln.Blocks' routed weapons
 use it (item-blocks.md, "Follow-ups"); mods do not call it. Host test: `native/services/content/tests/txn_test.sh`.
 
 ## How it runs
