@@ -151,6 +151,7 @@ extern "C" {
                                                               for the entity's workshop; Kiln put the HUD back */
 #define KILN_UI_ENTITY_SCREEN_WHY_PROTECTED 19u           /* v4: Kiln's protection on the server refuses the player the
                                                               entity (a protected object or a zone denying Interact) */
+/* 64 is left free (Kiln.Ui's managed ModUnloaded, since 1.0); native reasons stay below it */
 
 /* KilnUiEntityScreenResult.flags (v4; OPENED only, 0 otherwise) */
 #define KILN_UI_ENTITY_SCREEN_F_CONFIRMED 0x1u /* the server checked the open and said yes */
