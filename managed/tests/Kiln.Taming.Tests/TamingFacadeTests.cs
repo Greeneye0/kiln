@@ -83,6 +83,34 @@ public sealed class TamingFacadeTests : IDisposable
         Assert.Empty(Taming.Definitions);
     }
 
+    // R6 (DECISIONS "Late calls R6", rule (b); For R6 C21): code Kiln runs for a mod as it unloads (the retired instance on
+    // the thread) gets Define's 0.2.0-dev.33.23 checks and their throws (an id outside the mod's prefix, a definition out of
+    // range), then defines nothing, logged once: DefinitionGone. 33.23 defined it for good.
+    [Fact]
+    public void The_retired_instances_Define_gets_33_23s_checks_and_then_defines_nothing()
+    {
+        var old = Mod("tame-retired");
+        var thrown = new List<string>();
+        var reasons = new List<TamingRefusal>();
+        void Try(TamingDefinition d)
+        {
+            try { reasons.Add(Taming.Define(d).Refusal); }
+            catch (ArgumentException e) { lock (thrown) thrown.Add(e.Message); }
+        }
+        var wolf = TamingFixture.Def(new WeakenStep(0.5)) with { Id = "tame-retired:wolf" };
+        Kiln.TestKit.LateCalls.LateCall(old, () =>
+        {
+            Try(wolf with { Id = "someone-else:wolf" });
+            Try(wolf with { RangeMeters = 20 });
+            Try(wolf);
+        }, () => Taming.Definitions.Count, Kiln.TestKit.LateCallShapes.OnTick);
+        Assert.Equal(2, thrown.Count);
+        Assert.Contains("start with \"tame-retired:\"", thrown[0]);
+        Assert.Contains("rangeMeters is 1 to 8", thrown[1]);
+        Assert.Equal([TamingRefusal.DefinitionGone], reasons);
+        Assert.Empty(Taming.Definitions);
+    }
+
     // The late answer keeps the result's contract: its reason's first word is the refusal (DefinitionGone, not Other).
     [Fact]
     public void A_late_call_of_an_unloaded_mod_is_refused_DefinitionGone()

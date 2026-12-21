@@ -720,6 +720,38 @@ public class WriterOrderTests : IDisposable
         Assert.Equal(1, Value(Store, 0));
     }
 
+    // R6 (the R3a review 2 note on Backups.cs:263; DECISIONS "Late calls R6", rule (b)): code of a mod that already unloaded
+    // (its own thread, a timer, an await) and code Kiln runs for it as it unloads (the retired instance on the thread) get
+    // RestoreOnNextStart's checks and their throws, as 0.2.0-dev.33.23 made them for each, then stage nothing, logged once:
+    // the answer is the backup that would have been restored, and the staged restore stays as it was. 33.23 staged it.
+    [Fact]
+    public void A_late_or_retired_instances_restore_request_gets_the_checks_and_stages_nothing()
+    {
+        using var native = new FakeSavesTable();
+        var (world, file) = BackupSetup();
+        FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
+        FiveBundles(17);
+        _h.Save(1);
+        SavesBackups.Create("good", 1, 1001, SaveReason.Backup);
+        var old = TestMods.Create("late-restorer");
+        var thrown = new List<string>();
+        var answers = new List<string>();
+        TestKit.LateCalls.LateCall(old, () =>
+        {
+            try { SavesBackups.StageRestore("missing"); }
+            catch (ArgumentException e) { lock (thrown) thrown.Add(e.Message); }
+            var b = SavesBackups.StageRestore("good");
+            lock (answers) answers.Add(b.Name);
+        }, () => SavesBackups.PendingRestore());
+        Assert.Equal(3, thrown.Count);  // every shape: 33.23 made these checks for each
+        Assert.All(thrown, m => Assert.StartsWith("no backup 'missing'", m));
+        Assert.Equal(["good", "good", "good"], answers);
+        Assert.Null(SavesBackups.PendingRestore());
+        Assert.Equal(1u, SavesBackups.StageRestore("good").Revision);  // Kiln's own call still stages it (Saves.RestoreOnNextStart is StageRestore)
+        Assert.NotNull(SavesBackups.PendingRestore());
+        Assert.True(SavesBackups.CancelRestore());
+    }
+
     [Theory]
     [InlineData("world name")]
     [InlineData("folder name")]

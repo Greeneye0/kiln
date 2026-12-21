@@ -283,10 +283,17 @@ public sealed unsafe class ControlledTargetTests
                 LateCalls.LateCall(mod, () => kept.Command.ControlTarget(target), () => Sent.Count, LateCallShapes.OnTick);
                 LateCalls.LateCall(mod, () => kept.Command.Attack(target), () => Sent.Count, LateCallShapes.OnTick);
             });
-            // its thread or timer: not from inside kiln.Run, whose tick thread a call that waits for it would wait on
-            const LateCallShapes offTick = LateCallShapes.DeadOnWorker | LateCallShapes.NullUnderFlow;
-            LateCalls.LateCall(mod, () => Creatures.Of(e).Command.ControlTarget(target), () => Sent.Count, offTick);
-            LateCalls.LateCall(mod, () => kept.Command.ControlTarget(target), () => Sent.Count, offTick);
+            // its thread or timer: not from inside kiln.Run, whose tick thread a call that waits for it would wait on. The retired
+            // instance on a worker (Kiln running its code as it unloads) gets 0.2.0-dev.33.23's tick refusal; a thread with no mod
+            // on it (its own thread, a timer, an await) gets nothing and no throw
+            const string refusal = "Creature command must be called on the tick thread (use Scheduler.Post)";
+            LateCalls.LateCall(mod, () => Creatures.Of(e).Command.ControlTarget(target), () => Sent.Count, LateCallShapes.DeadOnWorker,
+                refused: static x => x is InvalidOperationException { Message: refusal });
+            LateCalls.LateCall(mod, () => kept.Command.ControlTarget(target), () => Sent.Count, LateCallShapes.DeadOnWorker,
+                refused: static x => x is InvalidOperationException { Message: refusal });
+            Assert.Equal(refusal, Assert.Throws<InvalidOperationException>(() => RetiredInstance.OnWorker(mod, () => kept.Command.ControlTarget(target))).Message);
+            LateCalls.LateCall(mod, () => Creatures.Of(e).Command.ControlTarget(target), () => Sent.Count, LateCallShapes.NullUnderFlow, refused: static _ => false);
+            LateCalls.LateCall(mod, () => kept.Command.ControlTarget(target), () => Sent.Count, LateCallShapes.NullUnderFlow, refused: static _ => false);
             Assert.Empty(Sent);
             Assert.Null(kiln.Run(() => Creatures.Of(e).ControlledTarget));
         });

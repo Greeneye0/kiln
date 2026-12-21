@@ -150,9 +150,10 @@ internal static class MapActionServer
     /// <summary>The calling mod's id, or null for a late call that does nothing. Each shape (logged once a mod and member):
     /// <list type="bullet">
     /// <item>Kiln's own call outside a mod throws "must be called from a mod's code" (as before 1.0).</item>
-    /// <item>The retired instance (its thread, a timer, an await after its unload), and a thread with no mod on it under a
-    /// gone mod's flow, throw "has unloaded" before anything is declared or sent. Both threw before 1.0 ("is unloading",
-    /// "must be called from a mod's code").</item>
+    /// <item>The retired instance on the thread (Kiln running its code as it unloads, or a thread that carries it) throws
+    /// 0.2.0-dev.33.23's "the mod {id} is unloading" (R6, For R6 A11).</item>
+    /// <item>A thread with no mod on it under a gone mod's flow (its own thread, a timer, an await after its unload) throws
+    /// "has unloaded" before anything is declared or sent (it threw before 1.0 too, "must be called from a mod's code").</item>
     /// <item>A boot author's code after its OnBoot returned (still alive, its boot over) gets null: nothing is declared or
     /// sent and nothing throws. Before 1.0 it declared or sent as that mod; a new throw there could end the process from its
     /// own thread.</item>
@@ -163,8 +164,9 @@ internal static class MapActionServer
     private static (string Id, ModContext? Mod)? Caller(string api)
     {
         if (MapMenuModel.TestCaller is { } t) return (t.Id, null);
-        if (!ModContext.TryCaller($"MapActions.{api}", out var mod)) return mod is { Alive: true } ? null : throw Late(api);
+        if (!ModContext.TryCallerOrRetired($"MapActions.{api}", out var mod)) return mod is { Alive: true } ? null : throw Late(api);
         if (mod is null) throw new InvalidOperationException($"MapActions.{api} must be called from a mod's code");
+        if (!mod.Alive) throw new InvalidOperationException($"MapActions.{api}: the mod {mod.Info.Id} is unloading");
         return (mod.Info.Id, mod);
     }
 

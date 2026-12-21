@@ -36,6 +36,7 @@ Kiln.CarriedItemStatus.ParkedCount.get -> int
 Kiln.CarriedItemStatus.Pending.get -> bool
 Kiln.CarriedItemStatus.Reason.get -> string!
 Kiln.CarriedItemStatus.Revision.get -> ulong
+Kiln.PaidChangeRefusal.ModUnloaded = 4 -> Kiln.PaidChangeRefusal
 override Kiln.CarriedItemStatus.Equals(object? obj) -> bool
 override Kiln.CarriedItemStatus.GetHashCode() -> int
 override Kiln.CarriedItemStatus.ToString() -> string!

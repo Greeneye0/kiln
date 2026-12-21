@@ -392,11 +392,11 @@
       "writes": [
         {
           "what": "kiln.ui's crafting-menu extension point (tabs, subcategories): content.recipe_menu's hook",
-          "at": "native/core/abi/services/kiln_ui.h:1703"
+          "at": "native/core/abi/services/kiln_ui.h:1729"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui.h:1703"
+        "native/core/abi/services/kiln_ui.h:1729"
       ],
       "confidence": "guess",
       "note": "kiln.ui's crafting-menu extension point (tabs, subcategories): content.recipe_menu's hook"
@@ -417,8 +417,8 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:1025",
-        "native/services/ui/ui.cpp:1127-1129",
+        "native/services/ui/ui.cpp:1028",
+        "native/services/ui/ui.cpp:1130-1132",
         "native/services/ui/owner_retire.cpp:35-40",
         "native/services/ui/hud_panels.h:31-38",
         "native/core/src/api.cpp:440-443",
@@ -443,11 +443,11 @@
       "writes": [
         {
           "what": "Kiln's overlay and its game-UI integration (menu entries, screens, popups); highest class of the game UI it drives",
-          "at": "native/core/abi/services/kiln_ui.h:57"
+          "at": "native/core/abi/services/kiln_ui.h:58"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui.h:57"
+        "native/core/abi/services/kiln_ui.h:58"
       ],
       "confidence": "guess",
       "note": "Kiln's overlay and its game-UI integration (menu entries, screens, popups); highest class of the game UI it drives. Not split from its game-UI hooks (12-01): those are rows already (ui.main_menu, ui.screens, ui.popups, ui.menu_page, ui.crafting, ...; each checks its own feature in native/services/ui/game.cpp:589-617), but the overlay left over still steers the game's input from hooks sigdb does not name (the window procedure kept from the game while Kiln captures, the SetCursorPos/ClipCursor import slots, SendInput: native/services/ui/input.cpp:5-30) beside the Vulkan present hook, so an overlay row of its own would be class 3 with site hooks, which a port never proves, and the rows reading through it would stay off"
@@ -784,7 +784,7 @@
       },
       "evidence": [
         "native/core/abi/services/kiln_ui_hudpanels.h:51-65",
-        "native/services/ui/ui.cpp:1128-1130",
+        "native/services/ui/ui.cpp:1131-1133",
         "native/services/ui/hud_panels.h:62-69",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:176-188",
         "native/services/ui/game.cpp:958-964"
@@ -988,7 +988,7 @@
         ]
       },
       "evidence": [
-        "native/core/abi/services/kiln_ui.h:1656"
+        "native/core/abi/services/kiln_ui.h:1682"
       ],
       "confidence": "guess",
       "note": "kiln.ui's UI tick after the game's UI frame (a callback point, no game writes of its own)"

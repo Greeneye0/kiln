@@ -786,6 +786,11 @@ float[]? relief = MapTerrain.ReadHeights(new MapWorldBounds(4000, 2600, 5200, 38
   from the north-west) plus its offset: the launcher's recipe (`crates/kiln-manage/src/gameart/map.rs`). Lattice sample
   (column, row) is world (x, z) = (column, 10240 - row). `HeightAt` is bilinear between the four samples around the spot;
   a grid cell is the height at its centre.
+- **Against the ground you stand on.** Measured with `Queries.GroundBelow` at 1,050 points in 13 places: half within
+  0.55 m, 79 % within 1 m, 90 % within 2 m. **On flat ground the ground is a median 0.48 m above the map's height**, at
+  every place, so a pin that should sit on the ground can add half a metre; Kiln returns the map's own heights and does not
+  add it. Most of the points more than 2 m off were at cliff edges, where the two reads land on different sides of the
+  drop. For an exact height, measure it on the server with `Queries.GroundBelow`.
 - **Cost.** The first call looks the textures up among the game's UI textures and loads the coarse heights (about
   3 MB); each 1024 m tile is decoded when a read first needs it (1 MB) and the 32 used last are kept. Both take a moment:
   make the first calls from a task, not the game's frame. `ReadHeights` takes at most 4096 x 4096 cells
@@ -795,9 +800,11 @@ float[]? relief = MapTerrain.ReadHeights(new MapWorldBounds(4000, 2600, 5200, 38
   textures), while the game has not opened its data yet (asked again after 10 seconds), while another thread is loading
   it (the call does not wait), and when a game build's map data has another form; `UnavailableReason` says which.
 - **Proven.** Host tests (`managed/tests/Kiln.Map.Tests/MapTerrainTests.cs`): the lattice, the tiles' places, bilinear
-  reads, the grid, missing tiles, the tile cache and each refusal, over synthetic textures. **Not yet compared with the
-  ground in a running game**, and the texture lookup through kiln.assets has not run on a client yet. The launcher draws
-  its admin map's relief from the same textures with this recipe (`gameart/map.rs`); its teleport heights read the same
+  reads, the grid, missing tiles, the tile cache and each refusal, over synthetic textures. In the game (Maskinen's check,
+  0.2.0-dev.33.24, game build 1326332, kiln#330): a joined client gave the hosting client's values at all 1,053 points, and
+  a dedicated server null with its reason. The first `HeightAt` took 34-51 ms, the whole world as 512 x 512 heights
+  400-570 ms. Not checked: caves, buildings and terraformed ground, which these heights leave out. The launcher draws its
+  admin map's relief from the same textures with this recipe (`gameart/map.rs`); its teleport heights read the same
   data, sampled more coarsely (no half-node shift, the nearest fine sample).
 
 ## Not covered yet, later without an API break

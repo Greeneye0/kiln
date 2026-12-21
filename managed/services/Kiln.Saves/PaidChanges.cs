@@ -107,6 +107,10 @@ public enum PaidChangeRefusal
 
     /// <summary>The item is in no holder a save keeps (not a world holder, not a player's inventory with a character).</summary>
     NotKept = 3,
+
+    /// <summary>The calling mod has unloaded: code of the mod that outlived it (its own thread, a timer, an await), or code
+    /// Kiln runs for it as it unloads. Nothing was taken and nothing changed; the request id stays free. Since 1.0.</summary>
+    ModUnloaded = 4,
 }
 
 /// <summary>A paid change's outcome. Since 0.2.0-dev.32.35.</summary>
@@ -256,11 +260,22 @@ public static class PaidChanges
     /// <exception cref="KilnUnavailableException"><c>saves.instance_data</c> or the cost's capability is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, not from a mod's code, or a key's mod has
     /// unloaded.</exception>
+    /// <remarks>A late call (code of the mod after it unloaded: its own thread, a timer, an await) takes and changes
+    /// nothing: <see cref="PaidChangeState.Refused"/>, <see cref="PaidChangeRefusal.ModUnloaded"/>, before any check. Code
+    /// Kiln runs for the mod as it unloads gets the checks above and their throws, then the same refusal (since 1.0;
+    /// before, it took the cost and made the changes).</remarks>
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(InstanceStore.Capability)]
     public static Task<PaidChangeResult> Apply(ItemSelection cost, int amount, Guid requestId, ItemInstanceRef target, InstanceChanges changes, bool allowBreak = false)
     {
+        // a late call takes and changes nothing, before any check (and so before the tick check: no throw on its thread). The
+        // retired instance's own call (Kiln running its code as it unloads) makes 0.2.0-dev.33.23's checks below, each
+        // throwing as there, and then takes and changes nothing, logged once (R6, rule (b): 33.23 took the cost and applied
+        // the changes, and kept the retired instance watched; no player's data is lost by not starting a paid change)
+        if (!ModContext.TryCallerOrRetired("PaidChanges.Apply", out var caller))
+            return Task.FromResult(new PaidChangeResult(requestId, PaidChangeState.Refused, target, target.Item, caller?.Info.Id ?? "", [])
+                { Refusal = PaidChangeRefusal.ModUnloaded, Reason = $"{(caller is null ? "the mod" : $"mod '{caller.Info.Id}'")} has unloaded: nothing was taken or changed" });
         ArgumentNullException.ThrowIfNull(cost);
         ArgumentNullException.ThrowIfNull(changes);
         if (requestId == Guid.Empty) throw new ArgumentException("an empty request id: give each intended paid change its own", nameof(requestId));
@@ -269,7 +284,7 @@ public static class PaidChanges
         if (!target.Entity.HasSerial) throw new ArgumentException($"{target} carries no stamp: take item refs from kiln.items' reads and results", nameof(target));
         var store = InstanceData.Use("PaidChanges.Apply", changes.List[0].Info);
         foreach (var c in changes.List) InstanceData.Use("PaidChanges.Apply", c.Info);
-        var caller = ModContext.CurrentMod ?? throw new InvalidOperationException("PaidChanges.Apply must be called from a mod's code (its handlers, OnLoad or tasks)");
+        if (caller is null) throw new InvalidOperationException("PaidChanges.Apply must be called from a mod's code (its handlers, OnLoad or tasks)");
         foreach (var c in changes.List.Where(c => c.Info.Persist == Persist.Carried && c.Info.ModId != caller.Info.Id))
             throw new ArgumentException($"instance key {c.Info.ModId}:{c.Info.Name} is Persist.Carried and not {caller.Info.Id}'s own: a paid change " +
                                         "changes only the calling mod's own carried keys", nameof(changes));
@@ -304,6 +319,11 @@ public static class PaidChanges
             store.DropIfEmpty(live!);
             return Task.FromResult(Refuse(PaidChangeRefusal.NotKept, "the item is in no holder a save keeps (a world holder, or a player's inventory with a character)", live!.Fields.Item));
         }
+        if (ModContext.LateCall("PaidChanges.Apply", caller))  // the retired instance, after the checks
+        {
+            store.DropIfEmpty(live!);
+            return Task.FromResult(Refuse(PaidChangeRefusal.ModUnloaded, $"mod '{caller.Info.Id}' has unloaded: nothing was taken or changed", live!.Fields.Item));
+        }
         // the intent goes on the item's record before the cost is submitted: any save that has the cost has the intent
         var op = new Op
         {
@@ -312,7 +332,8 @@ public static class PaidChanges
         };
         InstanceStore.PutJson(live.Values, InstanceStore.PaidOwner, Key(requestId), Intent(op, cost, amount, allowBreak));
         Ops[requestId] = op;
-        if (Watched.Add(caller)) caller.Retiring += () => Retire(caller);
+        // a live caller here (the retired instance answered above); TryOnRetiring refuses a mod gone meanwhile
+        if (Watched.Add(caller) && !caller.TryOnRetiring(() => Retire(caller))) Watched.Remove(caller);
         Task<CostReceipt> paid;
         try
         {

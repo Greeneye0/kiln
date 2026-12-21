@@ -714,6 +714,36 @@ public sealed unsafe class PaidChangesTests : IDisposable
         Assert.False(back.IsCompleted);
     }
 
+    // R6 (DECISIONS "Late calls R6", rule (b)): code Kiln runs for a mod as it unloads (the retired instance on the thread)
+    // gets Apply's 0.2.0-dev.33.23 checks and their throws, then takes and changes nothing: Refused, ModUnloaded, logged once
+    // (33.23 took the cost and applied the changes, and watched the retired instance). Code of the gone mod with no mod on the
+    // thread (its own thread, a timer, an await) makes no check and gets the same refusal (before 1.0 it threw "must be called
+    // from a mod's code").
+    [Fact]
+    public void The_retired_instances_paid_change_gets_33_23s_checks_and_then_takes_and_changes_nothing()
+    {
+        var sword = World();
+        var old = TestMods.Create("late-payer");
+        var thrown = new List<string>();
+        var results = new List<PaidChangeResult>();
+        TestKit.LateCalls.LateCall(old, () =>
+        {
+            try { PaidChanges.Apply(Stack(Stock), 2, Guid.Empty, sword, Paid(7)); }
+            catch (ArgumentException e) { lock (thrown) thrown.Add(e.Message); }
+            var task = PaidChanges.Apply(Stack(Stock), 2, Guid.NewGuid(), sword, Paid(7));
+            // answered at once: a task still waiting for the game's cost fails here, and never hangs the run
+            lock (results) results.Add(task.IsCompleted ? task.Result : default!);
+        }, () => (_table.Submitted.Count, Store.Instances.LiveOf(sword) is null, _h.Count(sword)));
+        Assert.Equal(2, thrown.Count);  // the retired instance, on the tick and on a worker
+        Assert.All(thrown, m => Assert.Contains("an empty request id", m));
+        Assert.Equal(3, results.Count);
+        Assert.All(results, Assert.NotNull);
+        Assert.All(results, r => Assert.Equal((PaidChangeState.Refused, PaidChangeRefusal.ModUnloaded, false), (r.State, r.Refusal, r.Ok)));
+        Assert.All(results, r => Assert.Contains("has unloaded: nothing was taken or changed", r.Reason));
+        Assert.Empty(_table.Submitted);
+        Assert.Null(Store.Instances.LiveOf(sword));  // the record made for the checks alone is let go
+    }
+
     [Fact]
     public void An_item_no_save_keeps_is_refused_before_anything_is_paid()
     {

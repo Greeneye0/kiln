@@ -529,10 +529,14 @@ public static unsafe class ClientItems
     private static ClientMoveResult Submit(ClientTransfer transfer, string api)
     {
         var flag = FlagOf(transfer, api);
-        // a late call (code of the mod after it unloaded: its thread, a timer, an await) queues nothing, before the capability check
-        if (!ModContext.TryCaller(api, out var mod)) return Refused(ClientMoveRefusal.ModUnloaded, Late(mod));
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) queues nothing, before the capability
+        // check. The retired instance's own call (Kiln running its code as it unloads) makes 0.2.0-dev.33.23's checks (the
+        // capability, a mod) and then queues nothing, logged once: ModUnloaded, the answer 33.23 gave once its owner was
+        // revoked (R6, rule (b)). A live mod's own thread, timer or await is the mod's (its flow; R6, decision 3).
+        if (!ModContext.TryCallerOrRetired(api, null, out var mod)) return Refused(ClientMoveRefusal.ModUnloaded, Late(mod));
         var t = RequireMoves(api);
         RequireMod(mod, api);
+        if (ModContext.LateCall(api, mod)) return Refused(ClientMoveRefusal.ModUnloaded, Late(mod));
         var owner = mod.Owner;
         var custom = transfer.Amount == ClientTransferAmount.CustomAmount;
         var m = new ClientItemsNative.Move
@@ -582,10 +586,14 @@ public static unsafe class ClientItems
     {
         if (from.IsNone) throw new ArgumentException("ClientItems.Equip: no source slot", nameof(from));
         if (!Enum.IsDefined(slot)) throw new ArgumentException("ClientItems.Equip: not an equipment slot", nameof(slot));
-        // a late call (code of the mod after it unloaded: its thread, a timer, an await) queues nothing, before the capability check
-        if (!ModContext.TryCaller("ClientItems.Equip", out var mod)) return RefusedEquip(ClientMoveRefusal.ModUnloaded, Late(mod));
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) queues nothing, before the capability
+        // check. The retired instance's own call makes 0.2.0-dev.33.23's checks (the capability, a mod) and then queues
+        // nothing, logged once: ModUnloaded (R6, For R6 C25, rule (b); kiln.items.client's own refusals are not reproduced).
+        // A live mod's own thread, timer or await is the mod's (its flow; R6, decision 3).
+        if (!ModContext.TryCallerOrRetired("ClientItems.Equip", null, out var mod)) return RefusedEquip(ClientMoveRefusal.ModUnloaded, Late(mod));
         var t2 = RequireEquips("ClientItems.Equip");
         RequireMod(mod, "ClientItems.Equip");
+        if (ModContext.LateCall("ClientItems.Equip", mod)) return RefusedEquip(ClientMoveRefusal.ModUnloaded, Late(mod));
         var owner = mod.Owner;
         var eq = new ClientItemsNative.Equip
         {
@@ -611,7 +619,7 @@ public static unsafe class ClientItems
         };
     }
 
-    // The caller ModContext.TryCaller answered for a call that is not late: Kiln's own call (none) is refused.
+    // The caller ModContext.TryCallerOrRetired answered for a call that is not late: Kiln's own call (none) is refused.
     private static void RequireMod([System.Diagnostics.CodeAnalysis.NotNull] ModContext? mod, string api)
     {
         if (mod is null)

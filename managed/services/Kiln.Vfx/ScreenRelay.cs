@@ -148,8 +148,18 @@ internal static unsafe class ScreenRelay
     {
         // watched: its effects stop on the clients when it unloads. A late call of an unloaded mod relays nothing (no unload would stop
         // it on the clients any more, and Tokens would keep the gone mod): docs/kiln/services/README.md, "Late calls"
-        if (!ScreenEffects.TryCaller(to switch { ToPlayer => "ScreenEffects.PlayFor", ToNear => "ScreenEffects.PlayNear", _ => "ScreenEffects.Play" },
-                out var owner)) return ScreenHandle.None;
+        var api = to switch { ToPlayer => "ScreenEffects.PlayFor", ToNear => "ScreenEffects.PlayNear", _ => "ScreenEffects.Play" };
+        if (!ModContext.TryCallerOrRetired(api, out var caller)) return ScreenHandle.None;
+        if (caller is { Alive: false })
+        {
+            // the retired instance's own play (Kiln running its code as it unloads) keeps 0.2.0-dev.33.23's tick refusal of
+            // an open relay, then plays nothing, logged once (R6, For R6 B4, rule (b): 33.23 relayed an effect no unload stopped)
+            Start();
+            if (_channel is not null) Services.RequireTickThread("ScreenEffects (server relay)");
+            ModContext.LateCall(api, caller);
+            return ScreenHandle.None;
+        }
+        if (!ScreenEffects.TryCaller(api, out var owner)) return ScreenHandle.None;
         Start();
         var token = NextToken();
         var fields = Fields(ScreenNative.From(effect));

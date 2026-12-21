@@ -63,3 +63,27 @@ static Kiln.Ui.Tooltip.ProvidersOf(Kiln.ItemId item = default(Kiln.ItemId)) -> S
 static Kiln.UiTooltipProviderInfo.operator !=(Kiln.UiTooltipProviderInfo? left, Kiln.UiTooltipProviderInfo? right) -> bool
 static Kiln.UiTooltipProviderInfo.operator ==(Kiln.UiTooltipProviderInfo? left, Kiln.UiTooltipProviderInfo? right) -> bool
 Kiln.KeyContext.Follows.get -> string?
+Kiln.UiDraw.TableSort() -> Kiln.UiTableSort?
+Kiln.UiSortDirection
+Kiln.UiSortDirection.Ascending = 1 -> Kiln.UiSortDirection
+Kiln.UiSortDirection.Descending = 2 -> Kiln.UiSortDirection
+Kiln.UiTableColumn.Sortable.get -> bool
+Kiln.UiTableColumn.Sortable.init -> void
+Kiln.UiTableOptions.Sortable.get -> bool
+Kiln.UiTableOptions.Sortable.init -> void
+Kiln.UiTableSort
+Kiln.UiTableSort.Changed.get -> bool
+Kiln.UiTableSort.Changed.init -> void
+Kiln.UiTableSort.Column.get -> int
+Kiln.UiTableSort.Column.init -> void
+Kiln.UiTableSort.Deconstruct(out int Column, out Kiln.UiSortDirection Direction, out bool Changed) -> void
+Kiln.UiTableSort.Direction.get -> Kiln.UiSortDirection
+Kiln.UiTableSort.Direction.init -> void
+Kiln.UiTableSort.Equals(Kiln.UiTableSort other) -> bool
+Kiln.UiTableSort.UiTableSort() -> void
+Kiln.UiTableSort.UiTableSort(int Column, Kiln.UiSortDirection Direction, bool Changed) -> void
+override Kiln.UiTableSort.GetHashCode() -> int
+static Kiln.UiTableSort.operator !=(Kiln.UiTableSort left, Kiln.UiTableSort right) -> bool
+static Kiln.UiTableSort.operator ==(Kiln.UiTableSort left, Kiln.UiTableSort right) -> bool
+~override Kiln.UiTableSort.Equals(object obj) -> bool
+~override Kiln.UiTableSort.ToString() -> string

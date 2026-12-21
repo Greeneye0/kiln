@@ -211,4 +211,46 @@ public sealed unsafe class VfxScreenLateCallTests : FakeTableTest
         last.Retire();
         Assert.Equal(0, ScreenRelay.QueuedStops);
     }
+
+    // R6 (For R6 B2-B4, rule (b)): a server relay's play from the retired instance (Kiln running its code as it unloads)
+    // keeps 33.23's tick refusal with the relay open, and relays and records nothing; on the tick it relays nothing too, and
+    // a late shape (no mod on the thread under the gone mod's flow) answers nothing, with no throw
+    [Fact]
+    public void The_retired_instances_relayed_plays_get_33_23s_tick_refusal_and_relay_nothing()
+    {
+        DedicatedServer();
+        AudioNative.SetForTests(null);
+        Swap(typeof(AudioRelay), "_channel", AudioRelay.Register(new NetChannel(AudioRelay.ChannelName, AudioRelay.ChannelVersion, false, null, 65536)));
+        Swap(typeof(VfxRelay), "_channel", VfxRelay.Register(new NetChannel(VfxRelay.ChannelName, VfxRelay.ChannelVersion, false, null, 65536)));
+        Swap(typeof(ScreenRelay), "_channel", ScreenRelay.Register(new NetChannel(ScreenRelay.ChannelName, ScreenRelay.ChannelVersion, false, null, 65536)));
+        var sound = SoundId.Of("6b1f0c55-0a4e-4d38-9d55-2f7f1d0a0b09");
+        var fill = new ScreenEffect { Fill = "#000000", FadeOut = 1 };
+        var plays = new (string Name, Func<bool> IsNone)[]
+        {
+            ("sound", () => Sound.PlayAt(sound, Here).IsNone),
+            ("vfx", () => Vfx.PlayAt(Fx, Here, lifetime: Vfx.UntilStopped).IsNone),
+            ("screen", () => ScreenEffects.Play(fill).IsNone),
+        };
+        var answers = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        void PlayAll()
+        {
+            foreach (var (name, play) in plays)
+            {
+                try { answers.Enqueue($"{name} {(play() ? "none" : "played")}"); }
+                catch (InvalidOperationException e) when (e.Message.Contains("must be called on the tick thread", StringComparison.Ordinal))
+                {
+                    answers.Enqueue($"{name} tick");
+                }
+            }
+        }
+        var state = () => (AudioRelay.Sent, VfxRelay.Sent, ScreenRelay.Sent, Count(typeof(AudioRelay), "Tokens"),
+            Count(typeof(VfxRelay), "Tokens"), Count(typeof(VfxRelay), "Loops"), Count(typeof(ScreenRelay), "Tokens"));
+
+        LateCalls.LateCall(NewMod("retired-relay-tick"), PlayAll, state, LateCallShapes.OnTick);
+        Backend.TickThread = false;
+        try { LateCalls.LateCall(NewMod("retired-relay-off"), PlayAll, state, LateCallShapes.DeadOnWorker | LateCallShapes.NullUnderFlow); }
+        finally { Backend.TickThread = true; }
+
+        Assert.Equal(["sound none", "vfx none", "screen none", "sound tick", "vfx tick", "screen tick", "sound none", "vfx none", "screen none"], answers);
+    }
 }

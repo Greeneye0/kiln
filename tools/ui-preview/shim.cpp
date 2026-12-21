@@ -484,6 +484,7 @@ KilnUiApi make_table() {
     t.drag_source = &t_drag_source;
     t.drop_target = &t_drop_target;
     t.window_state = &t_window_state;  // window docking (issue 149)
+    t.table_sort_specs = &t_table_sort_specs;  // sortable table headers (kiln#392): without it a sortable table has none
     return t;
 }
 KilnUiApi g_table;

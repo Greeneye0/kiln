@@ -12,8 +12,22 @@ internal static class ModCalls
 
     /// <summary>The calling mod (null: Kiln's own call), unless the call is late (code of a mod that already unloaded):
     /// then false, logged once per mod and <paramref name="api"/>, and the member does nothing
-    /// (<see cref="ModContext.TryCaller"/>).</summary>
-    public static bool TryCaller(string api, out ModContext? caller) => ModContext.TryCaller(api, out caller);
+    /// (<see cref="ModContext.TryCaller(string, out ModContext?, LateCallKind)"/>). A LIVE mod's call with no mod on the
+    /// thread (its own thread, a timer, an await; off the tick thread) is that mod's: the mod of <paramref name="code"/>
+    /// when given (a handler it hands over), else its flow (1.0, the late-call plan's decision 3, R6), so what it adds goes
+    /// when it unloads; before, it was kept as Kiln's own and never removed. On the tick thread with no mod on it, only
+    /// <paramref name="code"/> names a mod (Kiln clears <c>CurrentMod</c> around its own commands and channels inside a
+    /// mod's entry). Any thread.</summary>
+    public static bool TryCaller(string api, out ModContext? caller, Delegate? code = null) =>
+        ModContext.TryCaller(api, null, out caller, code);
+
+    /// <summary><see cref="TryCaller"/> for a member that gives the retired instance's own call (Kiln running the mod's code
+    /// as it unloads, the instance on the thread) the checks it made in 0.2.0-dev.33.23 (DECISIONS "Late calls R6", rule (b)):
+    /// true with that instance, and the member makes its checks, then does nothing, logged once
+    /// (<c>ModContext.LateCall</c>). <paramref name="calling"/>: the member's calling code, which names a live mod off the
+    /// tick thread before its flow does.</summary>
+    public static bool TryCallerOrRetired(string api, out ModContext? caller, System.Reflection.Assembly? calling = null, Delegate? code = null) =>
+        ModContext.TryCallerOrRetired(api, calling, out caller, code);
 
     /// <summary>Registers a cleanup that runs for every mod that retires after <see cref="Watch"/>.</summary>
     public static void OnRetire(Action<ModContext> cleanup)

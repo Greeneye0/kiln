@@ -55,8 +55,9 @@ public static unsafe partial class CreatureControl
             !float.IsFinite(command.Look.X) || !float.IsFinite(command.Look.Y) || !Enum.IsDefined(command.Gait))
             throw new ArgumentException("ground direction must be finite and the gait must be defined", nameof(command));
         // a late call (code of the mod after it unloaded: its thread, a timer, an await) drives nothing, before the tick check
-        if (!ModContext.TryCaller("CreatureControl.DriveGround", out var mod)) return GroundDriveResult.NoAuthority;
+        if (!ModContext.TryCallerOrRetired("CreatureControl.DriveGround", out var mod)) return GroundDriveResult.NoAuthority;
         Services.RequireTickThread("CreatureControl.DriveGround");
+        if (ModContext.LateCall("CreatureControl.DriveGround", mod)) return GroundDriveResult.NoAuthority;  // the unloading instance's own call
 
         var table = CreatureControlNative.T;
         if (table == null || table->Header.Size < (uint)sizeof(CreatureControlNative.GroundTable))

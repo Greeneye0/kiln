@@ -186,6 +186,58 @@ public sealed class NamedCodeReadsTests : IDisposable
         finally { alc.Unload(); }
     }
 
+    // A live mod's SenseFilter from its own thread (no mod on it: a thread, a timer, an await) is the mod's, by its code's load
+    // context (1.0, decision 3; L9): filed under "kiln" before, it outlived the mod's unload. The retired instance's own call
+    // (Kiln running the mod's code as it unloads) makes 0.2.0-dev.33.23's argument checks and registers nothing; a boot
+    // author's after its OnBoot registers nothing (DECISIONS "Late calls R6", rule (b)).
+    [Fact]
+    public void A_live_mods_SenseFilter_from_its_own_thread_is_the_mods_and_a_gone_ones_registers_nothing()
+    {
+        var alc = new System.Runtime.Loader.AssemblyLoadContext("named-code-filter-mod", isCollectible: true);
+        try
+        {
+            var code = alc.LoadFromAssemblyPath(typeof(NamedCodeBareThreadReads).Assembly.Location);
+            ModContext.Remember(code, _ada);
+            code.GetType(typeof(NamedCodeBareThreadReads).FullName!)!.GetMethod(nameof(NamedCodeBareThreadReads.RegisterFilter))!
+                .Invoke(null, [P + "thread-filter"]);
+            var own = As(_ada, () => Blocks.FindSenseFilter(P + "thread-filter"))!;
+            Assert.Equal(("l9-ada:" + P + "thread-filter", "l9-ada", true), (own.Name, own.Mod, own.Mine));
+            Assert.False(AiRuntime.Filters.ContainsKey(P + "thread-filter"));                         // not Kiln's
+            _ada.Retire();
+            Assert.Null(As(_bo, () => Blocks.FindSenseFilter("l9-ada:" + P + "thread-filter")));   // its unload took it
+        }
+        finally { alc.Unload(); }
+
+        var gone = NewLoad("l9-gone", "Gone", 9704);
+        gone.Retire();
+        string Try(Action call)
+        {
+            try
+            {
+                As(gone, call);
+                return "done";
+            }
+            catch (Exception e) { return $"{e.GetType().Name}: {e.Message}"; }
+        }
+        Action[] calls =
+        [
+            () => Blocks.SenseFilter(P + "retired", (_, _) => true),
+            () => Blocks.SenseFilter(" ", (_, _) => true),
+            () => Blocks.SenseFilter(P + "retired", null!),
+        ];
+        Assert.Equal(
+        [
+            "done",
+            "ArgumentException: The value cannot be an empty string or composed entirely of whitespace. (Parameter 'name')",
+            "ArgumentNullException: Value cannot be null. (Parameter 'filter')",
+        ], calls.Select(Try));
+        var boot = NewLoad("l9-boot", "Boot", 9705);
+        boot.EndBoot();
+        As(boot, () => Blocks.SenseFilter(P + "boot", (_, _) => true));
+        Assert.DoesNotContain(AiRuntime.Filters.Keys, k => k.Contains(P + "retired", StringComparison.Ordinal) || k.Contains(P + "boot", StringComparison.Ordinal));
+        boot.Retire();
+    }
+
     [Fact]
     public void TheReadsAreAnyThreadAndNotInlined()
     {
@@ -219,6 +271,13 @@ public static class NamedCodeBareThreadReads
     public static NamedCodeInfo? Filter(string name) => OnBareThread(() => Blocks.FindSenseFilter(name));
 
     public static IReadOnlyList<NamedCodeInfo> AllBrains(string _) => OnBareThread(() => Blocks.Brains);
+
+    /// <summary>Registers a sense filter named <paramref name="name"/> from a thread of its own (no mod on it, nothing flowed).</summary>
+    public static object? RegisterFilter(string name) => OnBareThread<object?>(() =>
+    {
+        Blocks.SenseFilter(name, (_, _) => true);
+        return null;
+    });
 
     private static T OnBareThread<T>(Func<T> read)
     {

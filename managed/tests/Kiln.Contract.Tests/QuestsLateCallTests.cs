@@ -56,6 +56,77 @@ public sealed class QuestsLateCallTests : ContractTest
         Assert.Null(Quests.NamedPredicate("late-named.ready"));
     }
 
+    // R6 (DECISIONS "Late calls R6", rule (b); For R6 C18): the retired instance's own Dialogues.Define (Kiln running the mod's
+    // code as it unloads: the instance on the thread) checks the definition as 33.23 did and throws as there, then registers
+    // nothing, logged once. 33.23 registered it, and nothing removed it. Code of the gone mod with no mod on the thread (its
+    // own thread, a timer, an await) makes no check: it does nothing.
+    [Fact]
+    public void The_retired_instances_dialogue_gets_33_23s_check_and_then_registers_nothing()
+    {
+        var mod = NewMod("retired-talk", 937);
+        var broken = new DialogueDefinition { Id = "retired-broken", Nodes = { ["start"] = new DialogueNode { Text = "Hi", Goto = "nowhere" } } };
+        var thrown = new List<string>();
+        LateCalls.LateCall(mod, () =>
+        {
+            try { Dialogues.Define(broken); }
+            catch (ArgumentException e) { lock (thrown) thrown.Add(e.Message); }
+        }, () => Kept(Quests.DialogueRegistry, "retired-broken"), LateCallShapes.OnTick | LateCallShapes.DeadOnWorker);
+        Assert.Equal(2, thrown.Count);
+        Assert.All(thrown, m => Assert.Contains("goes to unknown node \"nowhere\"", m));
+        LateCalls.LateCall(mod, () => Dialogues.Define(broken), () => Kept(Quests.DialogueRegistry, "retired-broken"), LateCallShapes.NullUnderFlow);
+        var fine = new DialogueDefinition { Id = "retired-fine", Nodes = { ["start"] = new DialogueNode { Text = "Hi" } } };
+        LateCalls.LateCall(mod, () => Dialogues.Define(fine), () => Kept(Quests.DialogueRegistry, "retired-fine"));
+        lock (Backend.Lines)
+            Assert.Single(Backend.Lines, l => l.Contains("retired-talk: Dialogues.Define was called after the mod unloaded, so it did nothing", StringComparison.Ordinal));
+    }
+
+    // R6 (the late-call plan's decision 3): a LIVE mod's RegisterAction and RegisterPredicate from its own thread (no mod on the
+    // thread, off the tick) are the mod's, by the delegate it hands over or its flow: its unload removes them. Before, they
+    // were Kiln's own and stayed for good, running the gone mod's code.
+    [Fact]
+    public void A_live_mods_named_action_and_predicate_from_its_own_thread_are_its_own()
+    {
+        Backend.TickThread = false;
+        var mod = NewMod("thread-named", 938);
+        var flow = ModAttribution.Enter(mod);
+        try
+        {
+            var worker = new Thread(() =>
+            {
+                Quests.RegisterAction("thread-named.reward", _ => Task.CompletedTask);
+                Quests.RegisterPredicate("thread-named.ready", _ => true);
+            }) { IsBackground = true };
+            worker.Start();
+            Assert.True(worker.Join(TimeSpan.FromSeconds(30)));
+        }
+        finally { ModAttribution.Restore(flow); }
+        Assert.NotNull(Quests.NamedAction("thread-named.reward"));
+        Assert.NotNull(Quests.NamedPredicate("thread-named.ready"));
+        mod.Retire();
+        Assert.Null(Quests.NamedAction("thread-named.reward"));
+        Assert.Null(Quests.NamedPredicate("thread-named.ready"));
+    }
+
+    // R6: a named predicate of a mod that is gone but whose registrations stay (a boot author after its OnBoot) is not run: a
+    // condition naming it reads as one nothing registered, logged once, as a named action of a gone mod already was
+    // (CallAs). Before, its code ran.
+    [Fact]
+    public void A_gone_boot_authors_named_predicate_is_not_run()
+    {
+        var boot = NewMod("boot-pred", 939);
+        var ran = 0;
+        HostAccess.Current = boot;
+        try { Quests.RegisterPredicate("boot-pred.ready", _ => { ran++; return true; }); }
+        finally { HostAccess.Current = null; }
+        Assert.NotNull(Quests.NamedPredicate("boot-pred.ready"));
+        boot.EndBoot();
+        Assert.Null(Quests.NamedPredicate("boot-pred.ready"));
+        Assert.Null(Quests.NamedPredicate("boot-pred.ready"));
+        Assert.Equal(0, ran);
+        lock (Backend.Lines)
+            Assert.Single(Backend.Lines, l => l.Contains("boot-pred: its Quests.RegisterPredicate was skipped", StringComparison.Ordinal));
+    }
+
     // Not a late call as such, but a leak that blocks the unload (the R2 review's note F1): an encounter (the creatures a
     // step spawns) held its quest's definition, with the mod's code in it, until the step moved on, which a removed quest's
     // step never does. The mod's unload now ends its quests' encounters; another quest's stay.
@@ -287,6 +358,83 @@ public sealed class QuestsLateCallTests : ContractTest
         finally
         {
             QuestPlaces.SpawnForTests = null;
+            book.Quests.Remove(quest.FullId);
+            HostAccess.Current = null;
+        }
+    }
+
+    // R6 (the R3a review 4 note on Fill's catch): a spawn that fails after a hot reload took its step over counted the
+    // attempt on the gone encounter only, so the taker could retry once more than the spawn's Retries. 33.23 counted it on its
+    // one encounter; so does the taker now.
+    [Fact]
+    public void A_spawn_that_fails_after_a_hot_reload_counts_its_attempt_on_the_encounter_that_took_it_over()
+    {
+        var first = NewMod("reload-fails", 932);
+        var quest = Hunt("reload-fails-hunt");
+        DefineAs(first, quest);
+        var book = Quests.BookOf(QuestHolder.World);
+        var record = new QuestRecord { StepId = "only" };
+        book.Quests[quest.FullId] = record;
+        QuestPlaces.AddEncounterForTests(quest, quest.Steps[0], 0, QuestHolder.World, record, new EntityId(93201));  // owes 2, holds 1
+        var spawning = new TaskCompletionSource<EntityId>();
+        QuestPlaces.SpawnForTests = _ => spawning.Task;
+        try
+        {
+            var fill = QuestPlaces.FillForTests(quest, QuestHolder.World);
+            first.Retire();
+            var second = NewMod("reload-fails", 933);
+            var again = Hunt("reload-fails-hunt");
+            DefineAs(second, again);
+            QuestPlaces.SweepParked();                                       // taken over while it spawns
+            Assert.Equal(0, QuestPlaces.AttemptsOf(again, QuestHolder.World));
+            spawning.SetException(new InvalidOperationException("no room for it here"));
+            QuestTick.Drain();
+            Assert.True(fill.IsCompletedSuccessfully);
+            Assert.Equal(1, QuestPlaces.AttemptsOf(again, QuestHolder.World));
+            Assert.False(QuestPlaces.FillingFor(again, QuestHolder.World));
+            second.Retire();
+            QuestPlaces.SweepParked();
+        }
+        finally
+        {
+            QuestPlaces.SpawnForTests = null;
+            book.Quests.Remove(quest.FullId);
+            HostAccess.Current = null;
+        }
+    }
+
+    // R6 (the R3a review 3 note on Park's de-duplication): a step parked twice before the next quests tick (an unload, a load
+    // whose definition holds an encounter again, and another unload) dropped the first parked entry with its creatures still
+    // in the world, which nothing removed. The replaced entry's creatures are removed now; the newer entry keeps its own.
+    [Fact]
+    public void A_step_parked_twice_in_one_tick_removes_the_replaced_entrys_creatures()
+    {
+        var first = NewMod("park-twice", 934);
+        var quest = Hunt("park-twice-hunt");
+        DefineAs(first, quest);
+        var book = Quests.BookOf(QuestHolder.World);
+        var record = new QuestRecord { StepId = "only" };
+        book.Quests[quest.FullId] = record;
+        var old = new[] { new EntityId(93401), new EntityId(93402) };
+        QuestPlaces.AddEncounterForTests(quest, quest.Steps[0], 0, QuestHolder.World, record, old);
+        var removed = new List<EntityId>();
+        QuestPlaces.RemovedForTests = removed;
+        try
+        {
+            first.Retire();                                                  // parked, with its two creatures
+            var second = NewMod("park-twice", 935);
+            var again = Hunt("park-twice-hunt");
+            DefineAs(second, again);                                         // no quests tick in between
+            var fresh = new EntityId(93403);
+            QuestPlaces.AddEncounterForTests(again, again.Steps[0], 0, QuestHolder.World, record, fresh);
+            second.Retire();                                                 // parked again, the same quest, step and spawn
+            Assert.Equal(old, removed);
+            Assert.Equal([(QuestHolder.World.Key, "only", 0, 1)], QuestPlaces.ParkedOf(quest.FullId));
+            QuestPlaces.SweepParked();
+        }
+        finally
+        {
+            QuestPlaces.RemovedForTests = null;
             book.Quests.Remove(quest.FullId);
             HostAccess.Current = null;
         }

@@ -230,6 +230,12 @@ internal static class SavesBackups
 
     internal static BackupInfo StageRestore(string name)
     {
+        // a late call (code of a mod that already unloaded: its thread, a timer, an await; a boot author's after its OnBoot)
+        // stages nothing: after the checks below, each throwing as in 0.2.0-dev.33.23, it answers the backup that would have
+        // been restored and the staged restore stays as it was, logged once. So does the retired instance's own call (Kiln
+        // running its code as it unloads; R6, rule (b)). A live mod's call from its own thread, a timer or an await is its
+        // own ("by"; R6, decision 3). (R6, the R3a review 2 note on Backups.cs:263.)
+        var late = !ModContext.TryCallerOrRetired("Saves.RestoreOnNextStart", null, out var caller);
         if (!SavesRuntime.Ensure()) throw SavesCaps.Off(SavesCaps.Service, "kiln.saves is unavailable");
         if (SavesNative.ReadStatus() is { } st && (st.Features & SavesNative.ClientHosted) != 0)
             throw new NotSupportedException("restores are for dedicated servers: a game client's worlds live in its Steam " +
@@ -253,6 +259,7 @@ internal static class SavesBackups
         {
             throw new InvalidDataException($"Cannot restore backup '{name}': {e.Message}", e);
         }
+        if (late || ModContext.LateCall("Saves.RestoreOnNextStart", caller)) return b;  // the late shapes and the retired instance
         var req = new JsonObject
         {
             ["backup"] = Path.GetFileName(b.Directory),
@@ -260,7 +267,7 @@ internal static class SavesBackups
             ["worldId"] = b.WorldId,
             ["revision"] = b.Revision,
             ["staged"] = DateTimeOffset.UtcNow.ToString("O"),
-            ["by"] = ModContext.CurrentMod?.Info.Id,
+            ["by"] = caller?.Info.Id,
         };
         WorldStore.WriteAtomic(Path.Combine(Dir, "restore.json"), System.Text.Encoding.UTF8.GetBytes(req.ToJsonString()));
         SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: restore of {Path.GetFileName(b.Directory)} (revision {b.Revision}) staged for the next server start");

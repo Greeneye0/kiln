@@ -626,8 +626,13 @@ internal sealed unsafe partial class WorldStore
     /// <see cref="ModContext.TryCaller"/> logs it once per mod and member). The member then answers its "nothing" value
     /// (false, empty, a value that is not stored) before any other check: a late call never resolves to another mod or to
     /// Kiln, writes nothing and deletes nothing, since its mod id's data belongs to the next load of that mod. Else
-    /// <paramref name="caller"/> is the mod on the thread (null outside mod code), for <see cref="CallerMod"/>.</summary>
-    internal static bool IsLate(string api, out ModContext? caller) => !ModContext.TryCaller(api, out caller);
+    /// <paramref name="caller"/> is the mod on the thread (null outside mod code), for <see cref="CallerMod"/>.
+    /// The retired instance's own call is not late here (1.0, DECISIONS "Late calls R6: the retired instance's saved-data writes
+    /// act again"): Kiln running the mod's code as it unloads can still save a player's data, as in 33.23. Every data member then
+    /// goes on with 33.23's checks, and what it does is stored as JSON at once, with nothing of the mod's types kept
+    /// (<see cref="Put"/>, <see cref="GetValue{T}"/>). A member that does not act for that instance says so itself, after its
+    /// checks.</summary>
+    internal static bool IsLate(string api, out ModContext? caller) => !ModContext.TryCallerOrRetired(api, out caller);
 
     /// <summary>The calling mod <see cref="IsLate"/> read, on the tick thread: throws off it, and outside mod code.</summary>
     internal static ModContext CallerMod(string api, ModContext? caller)
@@ -653,6 +658,97 @@ internal sealed unsafe partial class WorldStore
         if (!Watch(mod)) return null;
         if (!_bundles.TryGetValue(scope, out var b)) _bundles[scope] = b = new Bundle(scope, mod.Info.Id);
         return b;
+    }
+
+    /// <summary>The bundle a data member of <paramref name="mod"/> works on. A live mod's: <see cref="GetBundle"/>. The retired
+    /// instance's own: nothing is watched or cached; a write makes the stored bundle, and a read or a remove of one that does
+    /// not exist gets an empty bundle that is not stored.</summary>
+    internal Bundle? DataBundle(string scope, ModContext mod, bool writes)
+    {
+        if (mod.Alive) return GetBundle(scope, mod);
+        EnsureOpen();
+        return writes ? GetBundleRaw(scope, mod.Info.Id) : FindBundle(scope) ?? new Bundle(scope, mod.Info.Id);
+    }
+
+    // ---- the retired instance's saved data (DECISIONS "Late calls R6: the retired instance's saved-data writes act again") ----
+
+    /// <summary>False, logged once, when a reload of the retired <paramref name="mod"/> already runs: what that instance saves
+    /// wins, so the old one's write does nothing.</summary>
+    internal static bool RetiredMayWrite(string api, ModContext mod) => !ModContext.Replaced(mod) || !ModContext.LateCall(api, mod);
+
+    /// <summary>Stores <paramref name="value"/> under a checked <paramref name="key"/>. A live mod's: the object itself, serialized
+    /// at every save. The retired instance's own: its JSON, at once, through options nothing keeps (its unload has frozen what it
+    /// stored before, and no later one will); a value that does not serialize leaves the stored one, logged, as the freeze at an
+    /// unload does.</summary>
+    internal void Put(SortedDictionary<string, Slot> keys, ModContext mod, string scope, string key, object value, Type type, string api)
+    {
+        if (mod.Alive)
+        {
+            keys[key] = new Slot { Value = value, Type = type };
+            return;
+        }
+        if (!RetiredMayWrite(api, mod)) return;
+        try
+        {
+            keys[key] = new Slot { Json = JsonSerializer.Serialize(value, type, Uncached()) };
+        }
+        catch (Exception e)
+        {
+            Report(mod, $"Kiln.Saves: {scope} key '{key}' could not be serialized ({e.Message}); its last saved form is kept");
+        }
+        finally
+        {
+            JsonCaches.Clear();  // the serializer's process-wide caches would keep the mod's types
+        }
+    }
+
+    /// <summary>Removes a checked <paramref name="key"/>; false when there was none, or for the retired instance's own call
+    /// while a reload of the mod runs.</summary>
+    internal bool Drop(SortedDictionary<string, Slot> keys, ModContext mod, string key, string api) =>
+        (mod.Alive || RetiredMayWrite(api, mod)) && keys.Remove(key);
+
+    /// <summary>The value under <paramref name="key"/>, made with <c>new T()</c> when there is none. A live mod's is the stored
+    /// live object; the retired instance gets a copy, and nothing is stored.</summary>
+    internal T GetValue<T>(SortedDictionary<string, Slot> keys, ModContext mod, string scope, string key) where T : class, new()
+    {
+        if (!keys.TryGetValue(key, out var s))
+        {
+            if (!mod.Alive) return new T();
+            keys[key] = s = new Slot();
+        }
+        return GetOrCreate<T>(s, mod, scope, key, create: true);
+    }
+
+    private static JsonSerializerOptions Uncached() => new() { IncludeFields = true, WriteIndented = false };
+
+    // The retired instance's read of a stored value: a copy, so changing it saves nothing (33.23 kept it live)
+    private T Detached<T>(Slot s, ModContext mod, string scope, string key, bool create) where T : class
+    {
+        try
+        {
+            var json = s.Json;
+            if (s.Value != null)
+                try
+                {
+                    json = JsonSerializer.Serialize(s.Value, s.Type ?? s.Value.GetType(), _json.GetValueOrDefault(mod.Info.Id));
+                }
+                catch (Exception e)
+                {
+                    Report(mod, $"Kiln.Saves: {scope} key '{key}' could not be serialized ({e.Message}); its last saved form is used");
+                }
+            var v = json == null ? null : JsonSerializer.Deserialize<T>(json, Uncached());
+            if (v != null) return v;
+            if (!create) throw new InvalidDataException($"{scope} key '{key}' is null");
+            return Activator.CreateInstance<T>();
+        }
+        catch (JsonException e)
+        {
+            throw new InvalidDataException($"{scope} key '{key}' does not read as {typeof(T).Name}: {e.Message} (the stored data is kept)", e);
+        }
+        finally
+        {
+            JsonCaches.Clear();
+        }
     }
 
     internal IEnumerable<Bundle> BundlesWithPrefix(string prefix) =>
@@ -685,9 +781,9 @@ internal sealed unsafe partial class WorldStore
     /// cached: its id's cache belongs to the next load, and options that saw its types would keep its assembly alive.</summary>
     internal JsonSerializerOptions JsonFor(ModContext mod)
     {
-        if (!Watch(mod)) return new JsonSerializerOptions { IncludeFields = true, WriteIndented = false };
+        if (!Watch(mod)) return Uncached();
         if (!_json.TryGetValue(mod.Info.Id, out var o))
-            _json[mod.Info.Id] = o = new JsonSerializerOptions { IncludeFields = true, WriteIndented = false };
+            _json[mod.Info.Id] = o = Uncached();
         return o;
     }
 
@@ -740,6 +836,7 @@ internal sealed unsafe partial class WorldStore
 
     internal T GetOrCreate<T>(Slot s, ModContext mod, string scope, string key, bool create) where T : class
     {
+        if (!mod.Alive) return Detached<T>(s, mod, scope, key, create);
         if (s.Value is T t) return t;
         var opts = JsonFor(mod);
         if (s.Value != null) Freeze(s, opts, mod, scope, key);

@@ -687,7 +687,8 @@ public sealed class ActionTests : MapTestBase
     // R3a: CallerId read the caller raw and checked only Alive. A boot author's code after its OnBoot returned (gone, still
     // "alive") declared an action that no unload removed and subscribed a cleanup that never runs; the retired instance on its
     // own thread was told "is unloading", and a gone mod's thread with no mod on it "must be called from a mod's code". Those two
-    // shapes still throw (they did before 1.0), now "has unloaded", before anything is declared or sent.
+    // shapes still throw (they did before 1.0), before anything is declared or sent: the retired instance on the thread "is
+    // unloading" as before (R6, For R6 A11), the thread with no mod on it "has unloaded".
     [Fact]
     public void ALateCallOfAnUnloadedModDeclaresAndSendsNothing()
     {
@@ -695,8 +696,24 @@ public sealed class ActionTests : MapTestBase
         static bool HasUnloaded(Exception e) => e is InvalidOperationException && e.Message.Contains("has unloaded", StringComparison.Ordinal);
         var mod = HostAccess.CreateContext(new ModInfo("latemap", "latemap", "1.0.0", "."), 0x3a9, ".");
         Kiln.TestKit.LateCalls.LateCall(mod, () => MapActions.Handle("late", MapPermission.AnyPlayer, _ => MapActionResult.Done()),
-            () => (MapActionServer.Find("latemap", "late") is null, T.Sent.Count), refused: HasUnloaded);
-        Kiln.TestKit.LateCalls.LateCall(mod, () => MapActions.Run("late", Click()), () => T.Sent.Count, refused: HasUnloaded);
+            () => (MapActionServer.Find("latemap", "late") is null, T.Sent.Count),
+            refused: e => HasUnloaded(e) || Kiln.TestKit.LateCalls.IsUnloadingRefusal(e));
+        Kiln.TestKit.LateCalls.LateCall(mod, () => MapActions.Run("late", Click()), () => T.Sent.Count,
+            refused: e => HasUnloaded(e) || Kiln.TestKit.LateCalls.IsUnloadingRefusal(e));
+        // the retired instance on the thread (Kiln running its code as it unloads): 0.2.0-dev.33.23's text
+        var sent = T.Sent.Count;
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = mod;
+        try
+        {
+            var declare = Assert.Throws<InvalidOperationException>(() => MapActions.Handle("late", MapPermission.AnyPlayer, _ => MapActionResult.Done()));
+            Assert.Equal("MapActions.Handle: the mod latemap is unloading", declare.Message);
+            var run = Assert.Throws<InvalidOperationException>(() => { _ = MapActions.Run("late", Click()); });
+            Assert.Equal("MapActions.Run: the mod latemap is unloading", run.Message);
+        }
+        finally { ModContext.CurrentMod = outer; }
+        Assert.Null(MapActionServer.Find("latemap", "late"));
+        Assert.Equal(sent, T.Sent.Count);
     }
 
     // R3a review: the lane made the late call of a boot author's code after its OnBoot returned (alive, its boot over: its own

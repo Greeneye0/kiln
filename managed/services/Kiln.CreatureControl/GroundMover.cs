@@ -56,8 +56,9 @@ public static unsafe partial class CreatureControl
             !double.IsFinite(position.Z) || !float.IsFinite(yawDegrees))
             throw new ArgumentException("the mover needs a template and a finite position and yaw");
         // a late call (code of the mod after it unloaded: its thread, a timer, an await) spawns nothing, before the tick check
-        if (!ModContext.TryCaller("CreatureControl.SpawnGroundMover", out var mod)) return new(null, LateReason);
+        if (!ModContext.TryCallerOrRetired("CreatureControl.SpawnGroundMover", out var mod)) return new(null, LateReason);
         Services.RequireTickThread("CreatureControl.SpawnGroundMover");
+        if (ModContext.LateCall("CreatureControl.SpawnGroundMover", mod)) return new(null, LateReason);  // the unloading instance's own call
 
         var table = MoverTable();
         if (table == null || table->SpawnMover == null || table->RetireMover == null ||
@@ -101,8 +102,9 @@ public static unsafe partial class CreatureControl
     internal static bool RetireGroundMover(ControlBodyKey body)
     {
         // a late call (code of the mod after it unloaded: its thread, a timer, an await) retires nothing, before the tick check
-        if (!ModContext.TryCaller("GroundMover.Retire", out var mod)) return false;
+        if (!ModContext.TryCallerOrRetired("GroundMover.Retire", out var mod)) return false;
         Services.RequireTickThread("GroundMover.Retire");
+        if (ModContext.LateCall("GroundMover.Retire", mod)) return false;  // the unloading instance's own call: its unload retires its movers
         var table = MoverTable();
         if (table == null || table->RetireMover == null) return false;
         var key = new CreatureControlNative.BodyKey

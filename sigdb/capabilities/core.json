@@ -2840,11 +2840,11 @@
         {
           "what": "PetStep: the animal's own pet sequence played (Abilities.PlaySequence), chosen by a read of its DynamicWildlife state and progress against the template's steps",
           "literals": [
-            "managed/services/Kiln.Taming/NativeTaming.cs:591 state 12 dead, 14 pursue, 15 eat (wildlife::State)",
-            "managed/services/Kiln.Taming/NativeTaming.cs:595 09ad9f39-f2b6-4051-8618-f444961bf6c1 (Enemy_Wildlife_Pet_Taming sequence)",
-            "managed/services/Kiln.Taming/NativeTaming.cs:593 2e70d813-b80a-41e5-a6a2-b3ba526ebe8e (Interaction_Pet_Wildlife_Taming)"
+            "managed/services/Kiln.Taming/NativeTaming.cs:600 state 12 dead, 14 pursue, 15 eat (wildlife::State)",
+            "managed/services/Kiln.Taming/NativeTaming.cs:604 09ad9f39-f2b6-4051-8618-f444961bf6c1 (Enemy_Wildlife_Pet_Taming sequence)",
+            "managed/services/Kiln.Taming/NativeTaming.cs:602 2e70d813-b80a-41e5-a6a2-b3ba526ebe8e (Interaction_Pet_Wildlife_Taming)"
           ],
-          "at": "managed/services/Kiln.Taming/NativeTaming.cs:344",
+          "at": "managed/services/Kiln.Taming/NativeTaming.cs:348",
           "layouts": [
             "keen::ecs::DynamicWildlife.state",
             "keen::ecs::DynamicWildlife.tamingProgress"
@@ -2852,7 +2852,7 @@
         },
         {
           "what": "a mod's NativeTaming.Hook asks to remove the tamed animal (Spawn.Destroy)",
-          "at": "managed/services/Kiln.Taming/NativeTaming.cs:874"
+          "at": "managed/services/Kiln.Taming/NativeTaming.cs:892"
         }
       ],
       "api": [
@@ -2862,10 +2862,10 @@
         "NativeTaming.Available"
       ],
       "evidence": [
-        "managed/services/Kiln.Taming/NativeTaming.cs:581-595",
-        "managed/services/Kiln.Taming/NativeTaming.cs:647-679",
-        "managed/services/Kiln.Taming/NativeTaming.cs:331-347",
-        "managed/services/Kiln.Taming/NativeTaming.cs:874",
+        "managed/services/Kiln.Taming/NativeTaming.cs:590-604",
+        "managed/services/Kiln.Taming/NativeTaming.cs:656-688",
+        "managed/services/Kiln.Taming/NativeTaming.cs:335-351",
+        "managed/services/Kiln.Taming/NativeTaming.cs:892",
         "managed/services/Kiln.Taming/TamingStartup.cs:47-76",
         "managed/services/Kiln.Creatures/ReflectedShape.cs:7-55"
       ],

@@ -193,6 +193,50 @@ public sealed class LateCallHelperTests : KilnTest
         Assert.False(As(old, () => ModContext.TryCaller("Test.Plain", out _)));
     }
 
+    // The retired instance's own call (Kiln running its code as it unloads) did nothing, but nothing of it outlived the mod:
+    // its line says so instead of asking the author to stop it in OnUnload. Its own thread keeps the old wording.
+    [Fact]
+    public void The_retired_instances_own_call_is_logged_as_Kiln_still_running_its_code()
+    {
+        var old = NewMod("unloading-lamp");
+        old.Retire();
+        As(old, () => Assert.True(ModContext.LateCall("Test.Own", old)));
+        Assert.True(Backend.Logged("unloading-lamp: Test.Own was called after the mod unloaded, so it did nothing. " +
+                                   "Kiln was still running the mod's code as it unloaded"));
+        var flow = ModAttribution.Enter(old);
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = null;
+        try { Assert.True(ModContext.LateCall("Test.Thread", null)); }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+            ModAttribution.Restore(flow);
+        }
+        Assert.True(Backend.Logged("unloading-lamp: Test.Thread was called after the mod unloaded, so it did nothing. Code of the mod outlived it"));
+    }
+
+    // A reload of a retired mod: the same id and side, running. What Kiln.Saves asks before a retired instance's late save.
+    [Fact]
+    public void Replaced_is_true_only_while_another_instance_of_the_same_mod_runs()
+    {
+        var old = NewMod("reloaded-lamp");
+        old.Retire();
+        Assert.False(ModContext.Replaced(old));
+        var other = NewMod("other-lamp");
+        ModContext.TrackLive(other);
+        var boot = NewMod("reloaded-lamp");
+        ModContext.TrackLive(boot);
+        boot.EndBoot();  // a boot author's context after its OnBoot runs nothing
+        Assert.False(ModContext.Replaced(old));
+        var next = NewMod("reloaded-lamp");
+        ModContext.TrackLive(next);
+        Assert.True(ModContext.Replaced(old));
+        Assert.False(ModContext.Replaced(next));  // itself does not count
+        next.Retire();
+        Assert.False(ModContext.Replaced(old));
+        other.Retire();
+    }
+
     // ---- a proof use on a real member ----
 
     [Fact]

@@ -295,7 +295,12 @@ public sealed class ReplicatedExtension<T> : ReplicatedExtension, IDisposable wh
         // thread (before 1.0 that extension was registered and On added the provider)
         if (MadeLate)
         {
-            _ = ModContext.TryCaller("ReplicatedExtension.On", out _);  // logs the late call once
+            if (ModContext.TryCallerOrRetired("ReplicatedExtension.On", out var caller))
+            {
+                // the unloading instance's own call keeps the capability refusal 33.23 gave it
+                if (caller is { Alive: false }) Sidecars.RequireProviders();
+                ModContext.LateCall("ReplicatedExtension.On", caller);  // logs the late call once
+            }
             return Replication.NoHandle;
         }
         ObjectDisposedException.ThrowIf(!IsRegistered, this);
@@ -305,8 +310,9 @@ public sealed class ReplicatedExtension<T> : ReplicatedExtension, IDisposable wh
 
     internal IDisposable AddProvider(uint componentHash, string componentName, ExtensionProvider<T> provider)
     {
-        // a late call (code of a mod that already unloaded) adds no provider, which nothing would take out again
-        if (!ModContext.TryCaller("ReplicatedExtension.On", out var caller)) return Replication.NoHandle;
+        // a late call (code of a mod that already unloaded) adds no provider, which nothing would take out again. With no mod on
+        // the thread, a live mod's provider is that mod's (its unload takes it out; 1.0, decision 3), not the extension's mod's.
+        if (!ModContext.TryCaller("ReplicatedExtension.On", null, out var caller, provider)) return Replication.NoHandle;
         var entry = new SidecarProvider(componentHash, componentName, Provide(provider, Size), caller ?? Owner);
         var registration = new ProviderRegistration(this, entry);
         // The calling mod's unload takes its provider out, also from another mod's extension (before 1.0 only the extension's
@@ -389,27 +395,32 @@ public sealed class ReplicatedExtension<T> : ReplicatedExtension, IDisposable wh
     /// <summary>Tests: how many Changed handlers it holds.</summary>
     internal int ChangedHandlers => _changed.Count;
 
+    // Each handler runs as the mod that added it (1.0, decision 3; before, every handler ran as the extension's mod): what it
+    // does, a handler it adds included, is that mod's and goes at its unload, never the extension's mod's. Kiln's own
+    // handler (added with no mod) runs as Kiln's. A handler whose mod is gone is skipped (its unload takes it out).
     internal override void RaiseChanged(EntityId entity, uint createTick, ReadOnlySpan<byte> value, NetPeer? peer)
     {
-        var handlers = _changed.Handlers;
-        if (handlers is null) return;
+        var entries = _changed.Entries;
+        if (entries.Length == 0) return;
         T? v = value.Length == Size ? MemoryMarshal.Read<T>(value) : null;
         var e = new ReplExtensionChanged<T>(entity, createTick, v, peer);
         var outer = ModAttribution.Capture();
         try
         {
-            foreach (var h in handlers.GetInvocationList())
+            foreach (var entry in entries)
             {
-                using var admission = ModAttribution.Admit(Owner);
-                if (admission.Refused) break;
-                outer.SwitchTo(Owner);
+                var mod = entry.Owner;
+                if (ModContext.Skips("ReplicatedExtension.Changed", mod)) continue;
+                using var admission = ModAttribution.Admit(mod);
+                if (admission.Refused) continue;
+                outer.SwitchTo(mod);
                 try
                 {
-                    ((Action<ReplExtensionChanged<T>>)h)(e);
+                    ((Action<ReplExtensionChanged<T>>)entry.Handler)(e);
                 }
                 catch (Exception ex)
                 {
-                    Sidecars.Report(Owner, $"a Changed handler of extension {this} threw", ex);
+                    Sidecars.Report(mod ?? Owner, $"a Changed handler of extension {this} threw", ex);
                 }
             }
         }

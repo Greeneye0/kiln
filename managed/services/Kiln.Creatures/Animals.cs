@@ -136,8 +136,11 @@ public static class Animals
             throw new ArgumentOutOfRangeException(nameof(stuckFor), after, "Animals.AutoRepair: at least 5 s (a healthy search takes about a second)");
         // a late call (code of the mod after it unloaded: its thread, a timer, an await) asks for nothing: a handle that does
         // nothing, before the capability and tick checks, so it never throws there
-        if (!ModContext.TryCaller("Animals.AutoRepair", out var mod)) return AnimalRuntime.NoRepair;
+        if (!ModContext.TryCallerOrRetired("Animals.AutoRepair", out var mod)) return AnimalRuntime.NoRepair;
         _ = AnimalCaps.UseWrite("Animals.AutoRepair");
+        // the retired instance's own call (Kiln running the mod's code as it unloads): 33.23's checks above (on a worker, the
+        // tick refusal), then nothing is asked (33.23 asked there)
+        if (ModContext.LateCall("Animals.AutoRepair", mod)) return AnimalRuntime.NoRepair;
         return AnimalRuntime.AddRepair(after, mod);
     }
 

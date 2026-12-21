@@ -131,12 +131,17 @@ public sealed unsafe class ContentLateCallTests : FakeTableTest
         var item = Guid.Parse("5c1a7e00-0000-4000-8000-00000000171e");
         var recipe = Guid.Parse("5c1a7e00-0000-4000-8000-00000000ec1e");
         var answers = new List<object>();
+        // the retired instance's shapes read the file as 0.2.0-dev.33.23 did (and apply nothing); a late call reads none
+        var file = Path.Combine(Path.GetTempPath(), $"kiln-late-{Guid.NewGuid():N}.json");
+        File.WriteAllText(file, "{\"items\":[]}");
         // each member answers through its own failure field, before anything reaches kiln.content or kiln.gamedata (with
         // the fix off a late call gets the mod's revoked owner and writes natively under it, or throws "from mod code")
+        try
+        {
         LateCalls.LateCall(mod, () =>
         {
             answers.Add(Content.Apply("{\"items\":[]}"));
-            answers.Add(Content.ApplyFile("late.json"));
+            answers.Add(Content.ApplyFile(file));
             answers.Add(NewContent.Register(new ItemDefinition { Guid = item, Name = "Late_Item", BaseOn = "0x1", VanillaLook = "0x2" }));
             answers.Add(NewContent.Register(new RecipeDefinition { Guid = recipe, Name = "Late_Recipe", Inputs = [], Outputs = [] }));
             answers.Add(NewContent.RegisterJson(ContentKind.Items, $"{{\"guid\":\"{item}\",\"name\":\"Late_Json\",\"base\":\"0x1\"}}"));
@@ -145,6 +150,8 @@ public sealed unsafe class ContentLateCallTests : FakeTableTest
             answers.Add(Content.Buffs.Define(new System.Text.Json.Nodes.JsonObject
                 { ["guid"] = CloneGuid.ToString(), ["name"] = "Late_Buff", ["base"] = "0x4" }, new DefinitionRegistrationOptions()));
         }, () => (_applies, _defines, _clones, _buffs, NewContent.VanillaLooks.ContainsKey(item)));
+        }
+        finally { File.Delete(file); }
         Assert.Equal(3 * 7, answers.Count);
         foreach (var a in answers)
             switch (a)
@@ -172,5 +179,93 @@ public sealed unsafe class ContentLateCallTests : FakeTableTest
                     Assert.Fail($"unexpected answer {a}");
                     break;
             }
+    }
+
+    // The retired instance's own call (Kiln running the mod's code as it unloads, the instance on the thread): 0.2.0-dev.33.23
+    // made these members' checks and then acted (the mod's owner is revoked after its Retiring handlers, so kiln.content and
+    // kiln.gamedata took the call); 1.0 makes the same checks, each throwing as there (off the tick, the tick refusal of the
+    // tick-only members; a file that is not there; a null or non-object definition), and then does nothing, logged once per
+    // member (DECISIONS "Late calls R6", rule (b)).
+    [Fact]
+    public void The_retired_instance_gets_33_23s_checks_and_throws_and_then_applies_registers_and_defines_nothing()
+    {
+        var mod = NewMod("retired-content", 904);
+        var item = Guid.Parse("5c1a7e00-0000-4000-8000-00000000271e");
+        var recipe = Guid.Parse("5c1a7e00-0000-4000-8000-00000000fc1e");
+        var file = Path.Combine(Path.GetTempPath(), $"kiln-retired-{Guid.NewGuid():N}.json");
+        var missing = file + ".missing";
+        File.WriteAllText(file, "{\"items\":[]}");
+        static string Show(object? a) => a switch
+        {
+            ContentReport r => $"report {r.Applied} {string.Join("|", r.Errors)}",
+            ContentDefinition d => $"{d.Kind} {d.Guid} {d.State}: {d.Problem}",
+            GameDataDefinition g => $"{g.Section} {g.Guid} {g.State}: {g.Error}",
+            DefinitionRegistrationResult b => $"buff {b.Ok} {b.Code} {b.State} {b.SlotsConsumed} {b.Definition}",
+            _ => $"{a}",
+        };
+        static string Answer(Func<object?> call)
+        {
+            try { return Show(call()); }
+            catch (Exception e) { return $"{e.GetType().Name}: {e.Message}"; }
+        }
+        List<string> Round() =>
+        [
+            Answer(() =>
+            {
+                Content.OnReady(_ => { });
+                return "ready";
+            }),
+            Answer(() => Content.Apply("{\"items\":[]}")),
+            Answer(() => Content.ApplyFile(file)),
+            Answer(() => Content.ApplyFile(missing)),
+            Answer(() => NewContent.Register(new ItemDefinition { Guid = item, Name = "Retired_Item", BaseOn = "0x1", VanillaLook = "0x2" })),
+            Answer(() => NewContent.Register((ItemDefinition)null!)),
+            Answer(() => NewContent.Register(new RecipeDefinition { Guid = recipe, Name = "Retired_Recipe", Inputs = [], Outputs = [] })),
+            Answer(() => NewContent.RegisterJson(ContentKind.Items, $"{{\"guid\":\"{item}\",\"name\":\"Retired_Json\",\"base\":\"0x1\"}}")),
+            Answer(() => NewContent.RegisterJson(ContentKind.Items, "[1]")),
+            Answer(() => Content.Templates.Define(new System.Text.Json.Nodes.JsonObject
+                { ["guid"] = CloneGuid.ToString(), ["name"] = "Retired_Clone", ["base"] = "0x3" })),
+            Answer(() => Content.Templates.Define((System.Text.Json.Nodes.JsonObject)null!)),
+            Answer(() => Content.Buffs.Define(new System.Text.Json.Nodes.JsonObject
+                { ["guid"] = CloneGuid.ToString(), ["name"] = "Retired_Buff", ["base"] = "0x4" }, new DefinitionRegistrationOptions())),
+        ];
+        (int, int, int, int, bool) State() => (_applies, _defines, _clones, _buffs, NewContent.VanillaLooks.ContainsKey(item));
+        var before = State();
+        mod.Retire();
+        var handlers = mod.RetiringHandlers;
+        HostAccess.Current = mod;
+        List<string> onTick, offTick;
+        try
+        {
+            onTick = Round();
+            Backend.TickThread = false;  // the instance on a worker
+            offTick = Round();
+        }
+        finally
+        {
+            Backend.TickThread = true;
+            HostAccess.Current = Mod;
+            File.Delete(file);
+        }
+        var report = $"report 0 {Content.LateApplyError}";
+        var notFound = $"FileNotFoundException: Could not find file '{missing}'.";
+        var registered = $"Items {item} error: {NewContent.LateProblem}";
+        var recipeRegistered = $"Recipes {recipe} error: {NewContent.LateProblem}";
+        var nullRef = "NullReferenceException: Object reference not set to an instance of an object.";
+        var notObject = "ArgumentException: a JSON object is expected";
+        var clone = $"Templates {CloneGuid} error: {GameDataRegistry.LateError}";
+        var nullDefinition = "ArgumentNullException: Value cannot be null. (Parameter 'definition')";
+        var buff = $"buff False OwnerInactive Refused 0 {CloneGuid}";
+        static string Tick(string api) => $"InvalidOperationException: {api} must be called on the tick thread (use Scheduler.Post)";
+        Assert.Equal(["ready", report, report, notFound, registered, nullRef, recipeRegistered, registered, notObject, clone, nullDefinition, buff], onTick);
+        Assert.Equal(
+        [
+            Tick("Content.OnReady"), Tick("Content.Apply"), Tick("Content.Apply"), notFound, registered, nullRef, recipeRegistered, registered, notObject,
+            Tick("GameDataRegistry.Define"), nullDefinition, Tick("GameDataRegistry.Define"),
+        ], offTick);
+        Assert.Equal(before, State());
+        Assert.Equal(handlers, mod.RetiringHandlers);
+        foreach (var api in new[] { "Content.OnReady", "Content.Apply", "NewContent.Register", "NewContent.RegisterJson", "GameDataRegistry.Define" })
+            Assert.Single(Backend.Lines, l => l.Contains($"retired-content: {api} was called after the mod unloaded, so it did nothing", StringComparison.Ordinal));
     }
 }

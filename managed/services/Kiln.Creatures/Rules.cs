@@ -766,8 +766,9 @@ public static unsafe class Arsenals
     public static ArsenalHandle Define(string name, ArsenalSpec spec)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
-        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Arsenals.Define"), "Arsenals.Define", out var owner))
-            return new ArsenalHandle(RuleIds.Derive(owner.Name, "arsenal", name), default, "") { Removed = true };  // a late call: nothing
+        // a late call: nothing (the retired instance's own call: Write's 33.23 checks first, its tick check included)
+        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Arsenals.Define", retiredChecks: true), "Arsenals.Define", out var owner, () => RequireDefinable(spec)))
+            return new ArsenalHandle(RuleIds.Derive(owner.Name, "arsenal", name), default, "") { Removed = true };
         return Write(RuleIds.Derive(owner.Name, "arsenal", name), spec, owner, owner.Name, "");
     }
 
@@ -792,7 +793,7 @@ public static unsafe class Arsenals
     [TickThreadOnly]
     public static ArsenalHandle Extend(Guid arsenal, ArsenalSpec spec)
     {
-        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Arsenals.Extend"), "Arsenals.Extend", out var owner))
+        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Arsenals.Extend", retiredChecks: true), "Arsenals.Extend", out var owner, () => RequireDefinable(spec)))
             return new ArsenalHandle(arsenal, default, "") { Removed = true };  // a late call of an unloaded mod: nothing
         return Write(arsenal, spec, owner, owner.Name, "");
     }
@@ -817,7 +818,9 @@ public static unsafe class Arsenals
     public static void Condition(string name, Func<NpcView, bool> check, double every = 1)
     {
         ArgumentNullException.ThrowIfNull(check);
-        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Arsenals.Condition"), "Arsenals.Condition", out var owner)) return;
+        // a late call: nothing (the retired instance's own call: 33.23's refusal of a name another mod holds first)
+        var key = Creatures.OwnerKey.Caller("Arsenals.Condition", retiredChecks: true);
+        if (!Creatures.TryOwner(key, "Arsenals.Condition", out var owner, () => RulePump.ConditionFree(name, key.Mod))) return;
         RulePump.BindCondition(name, check, every, owner.Mod);
     }
 
@@ -829,7 +832,8 @@ public static unsafe class Arsenals
     public static void Action(string name, Action<NpcView> run)
     {
         ArgumentNullException.ThrowIfNull(run);
-        if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Arsenals.Action"), "Arsenals.Action", out var owner)) return;
+        var key = Creatures.OwnerKey.Caller("Arsenals.Action", retiredChecks: true);
+        if (!Creatures.TryOwner(key, "Arsenals.Action", out var owner, () => RulePump.ActionFree(name, key.Mod))) return;
         RulePump.BindAction(name, run, owner.Mod);
     }
 
@@ -931,8 +935,8 @@ public static unsafe class Arsenals
     public static void JobHandler(uint id, nint function, nint user = 0)
     {
         // a late call (code of the mod after it unloaded: from a thread, a timer or an await) registers nothing, before the
-        // tick check, so it never throws there
-        if (!ModContext.TryCaller("Arsenals.JobHandler", out var caller)) return;
+        // tick check, so it never throws there. The retired instance's own call gets 33.23's tick check, then registers nothing.
+        if (!ModContext.TryCallerOrRetired("Arsenals.JobHandler", out var caller)) return;
         if (caller is null) throw new InvalidOperationException("Arsenals.JobHandler must be called from a mod (on the tick thread or in OnLoad)");
         var t = Creatures.Tick("Arsenals.JobHandler");
         if (!Creatures.TryOwner(Creatures.OwnerKey.Caller("Arsenals.JobHandler"), "Arsenals.JobHandler", out var o)) return;
@@ -1173,11 +1177,32 @@ public static unsafe class Arsenals
         };
     }
 
-    private static ArsenalHandle Write(Guid id, ArsenalSpec spec, Creatures.OwnerKey owner, string mod, string source)
+    // Write's checks before it acts: also the retired instance's own Define and Extend (which then write nothing).
+    private static CreaturesNative.Table* RequireWritable(ArsenalSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
         var t = Creatures.Tick("Arsenals");
         if (t->Header.Size < (uint)sizeof(CreaturesNative.Table)) throw CreaturesCaps.Older("Arsenals needs a newer kiln.creatures");
+        return t;
+    }
+
+    // The retired instance's own Define and Extend: Write's checks, then the refusal it meets while it builds the arsenal,
+    // before anything goes to kiln.creatures (a new attack with neither a Name nor an Id).
+    private static void RequireDefinable(ArsenalSpec spec)
+    {
+        RequireWritable(spec);
+        foreach (var a in spec.Attacks) RequireNamed(a);
+    }
+
+    private static void RequireNamed(ArsenalAttack a)
+    {
+        if (a.Modify is null && a.ModifyIndex is null && a.Id is null && a.Name is null)
+            throw new ArgumentException("a new attack needs a Name or an Id");
+    }
+
+    private static ArsenalHandle Write(Guid id, ArsenalSpec spec, Creatures.OwnerKey owner, string mod, string source)
+    {
+        var t = RequireWritable(spec);
         Writing?.Invoke(id, owner, source);
         // A new handle replaces what this owner wrote here before.
         foreach (var old in HandlesOf(id).Where(h => h.Owner.Native == owner.Native).ToList()) Remove(old);
@@ -1243,8 +1268,8 @@ public static unsafe class Arsenals
         else if (a.ModifyIndex is { } mi) j["index"] = mi;
         else
         {
-            var id = a.Id ?? (a.Name is null ? throw new ArgumentException("a new attack needs a Name or an Id") : RuleIds.Derive(mod, "attack", a.Name));
-            j["guid"] = id.ToString();
+            RequireNamed(a);
+            j["guid"] = (a.Id ?? RuleIds.Derive(mod, "attack", a.Name!)).ToString();
         }
         if (a.Sequence is { } s) j["sequence"] = s.ToString();
         if (a.Style != null) j["attackStyle"] = RuleJson.Value(a.Style);
@@ -1469,34 +1494,43 @@ internal static unsafe class RulePump
         return j;
     }
 
+    // BindCondition's refusal before it binds (also the retired instance's own Arsenals.Condition, which then binds nothing):
+    // another mod's code is bound to the name.
+    internal static void ConditionFree(string name, ModContext? mod)
+    {
+        if (SlotsByName.TryGetValue(name, out var s) && s.Fn != null && s.Mod != mod)
+            throw new InvalidOperationException($"condition '{name}' is already registered by {s.Mod?.Info.Id}");
+    }
+
     internal static void BindCondition(string name, Func<NpcView, bool> check, double every, ModContext? mod)
     {
+        ConditionFree(name, mod);
         if (!SlotsByName.TryGetValue(name, out var s))
         {
             s = NewSlot();
             s.Name = name;
             SlotsByName[name] = s;
         }
-        else if (s.Fn != null && s.Mod != mod)
-        {
-            throw new InvalidOperationException($"condition '{name}' is already registered by {s.Mod?.Info.Id}");
-        }
         s.Fn = check;
         s.Every = every;
         s.Mod = mod;
     }
 
+    // BindAction's refusal before it binds (also the retired instance's own Arsenals.Action, which then binds nothing).
+    internal static void ActionFree(string name, ModContext? mod)
+    {
+        if (ActionsByName.TryGetValue(name, out var e) && e.Fn != null && e.Mod != mod)
+            throw new InvalidOperationException($"action '{name}' is already registered by {e.Mod?.Info.Id}");
+    }
+
     internal static void BindAction(string name, Action<NpcView> run, ModContext? mod)
     {
+        ActionFree(name, mod);
         if (!ActionsByName.TryGetValue(name, out var e))
         {
             e = new ActionEntry { Id = _nextAction++, Name = name };
             ActionsByName[name] = e;
             ActionsById[e.Id] = e;
-        }
-        else if (e.Fn != null && e.Mod != mod)
-        {
-            throw new InvalidOperationException($"action '{name}' is already registered by {e.Mod?.Info.Id}");
         }
         e.Fn = run;
         e.Mod = mod;

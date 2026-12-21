@@ -1313,6 +1313,43 @@ internal static unsafe class UiNative
         return f(&p) == 0 && p.Available != 0 ? p : null;
     }
 
+    /// <summary>KilnUiTableSort (kiln_ui.h): a sortable table's current sort.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TableSortInfo
+    {
+        public uint Size, Column, Direction, Changed;
+    }
+
+    /// <summary>KILN_UI_SORT_ASCENDING / _DESCENDING (kiln_ui.h table_sort_specs).</summary>
+    public const uint SortAscending = 1, SortDescending = 2;
+
+    /// <summary>The tail after mod_keys_blocked: table_sort_specs at 1144 (the table is 1152 bytes). mod_keys_blocked is
+    /// Kiln.Ui's own (native mod shortcuts during chat, the Kiln menu and the wheel); it is pinned here so the offsets
+    /// cannot drift, and not called.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TableSort
+    {
+        public TableWindowHover Base;
+        public nint ModKeysBlocked;
+        public delegate* unmanaged[Cdecl]<TableSortInfo*, byte> SortSpecsFn;
+    }
+
+    /// <summary>kiln.ui's table_sort_specs slot, or null on a table without it (a kiln-ui.dll older than the sortable
+    /// tables' slot). Tests: <see cref="TableSortSpecsOverride"/>.</summary>
+    internal static delegate* unmanaged[Cdecl]<TableSortInfo*, byte> TableSortSpecsSlot
+    {
+        get
+        {
+            if (TableSortSpecsOverride != null) return TableSortSpecsOverride;
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TableSort)) return null;
+            return ((TableSort*)t)->SortSpecsFn;
+        }
+    }
+
+    /// <summary>Tests: a table_sort_specs slot in place of kiln.ui's.</summary>
+    internal static delegate* unmanaged[Cdecl]<TableSortInfo*, byte> TableSortSpecsOverride;
+
     /// <summary>KILN_UI_GLYPHS_* (kiln_ui.h look_info): the overlay's glyphs of a Chinese, Japanese, Korean or Cyrillic language.</summary>
     public const byte GlyphsLatin = 0, GlyphsLoading = 1, GlyphsReady = 2, GlyphsFailed = 3;
 
@@ -1528,6 +1565,7 @@ internal static unsafe class UiNative
         WindowStateOverride = null;
         ClaimBackOverride = null;
         WindowHoveredOverride = null;
+        TableSortSpecsOverride = null;
         UiNativeDrawScope.ResetForTests();
         ModIcons.ResetForTests();
 

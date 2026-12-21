@@ -21,6 +21,10 @@ namespace Kiln;
 /// <para>A late call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) reads,
 /// writes and deletes nothing and does not throw: each member says what it answers. The data under the mod's id belongs
 /// to its next load. Since 1.0.</para>
+/// <para>Code Kiln still runs for the mod while it unloads, after <c>OnUnload</c>, is not late here: it saves, removes and
+/// reads as before 1.0, with the same throws, so no player's data is lost. A value it saves is stored as JSON at once,
+/// what it reads is a copy (changing the copy saves nothing), and while a reload of the mod already runs, its saves and
+/// removes change nothing: the new instance's data wins. Since 1.0.</para>
 /// </remarks>
 public static class WorldData
 {
@@ -33,9 +37,7 @@ public static class WorldData
     public static T Get<T>(string key) where T : class, new()
     {
         if (Bundle("WorldData.Get") is not (var store, var mod, var b)) return new T();
-        WorldStore.CheckKey(key);
-        if (!b.Keys.TryGetValue(key, out var s)) b.Keys[key] = s = new WorldStore.Slot();
-        return store.GetOrCreate<T>(s, mod, b.Scope, key, create: true);
+        return store.GetValue<T>(b.Keys, mod, b.Scope, WorldStore.CheckKey(key));
     }
 
     /// <summary>Reads the object stored under <paramref name="key"/> without creating one.</summary>
@@ -61,15 +63,16 @@ public static class WorldData
     public static void Set<T>(string key, T value) where T : class
     {
         ArgumentNullException.ThrowIfNull(value);
-        if (Bundle("WorldData.Set") is not (_, _, var b)) return;
-        b.Keys[WorldStore.CheckKey(key)] = new WorldStore.Slot { Value = value, Type = typeof(T) };
+        if (Bundle("WorldData.Set", writes: true) is not (var store, var mod, var b)) return;
+        store.Put(b.Keys, mod, b.Scope, WorldStore.CheckKey(key), value, typeof(T), "WorldData.Set");
     }
 
     /// <summary>Removes a key (from the next save on). A late call (the calling mod has unloaded: its thread, timer or
     /// await) removes nothing and answers false (since 1.0).</summary>
     [RequiresCapability("kiln.saves")]
     [TickThreadOnly]
-    public static bool Remove(string key) => Bundle("WorldData.Remove") is (_, _, var b) && b.Keys.Remove(WorldStore.CheckKey(key));
+    public static bool Remove(string key) =>
+        Bundle("WorldData.Remove") is (var store, var mod, var b) && store.Drop(b.Keys, mod, WorldStore.CheckKey(key), "WorldData.Remove");
 
     /// <summary>Whether the calling mod has a value under <paramref name="key"/>. False for a late call (the calling mod has
     /// unloaded: its thread, timer or await; since 1.0).</summary>
@@ -91,13 +94,13 @@ public static class WorldData
     public static DataMatch Loaded => SavesRuntime.Ensure() ? SavesRuntime.Store.Match : DataMatch.None;
 
     /// <summary>The calling mod's world bundle; null for a late call (<see cref="WorldStore.IsLate"/>, checked first).</summary>
-    private static (WorldStore store, ModContext mod, WorldStore.Bundle b)? Bundle(string api)
+    private static (WorldStore store, ModContext mod, WorldStore.Bundle b)? Bundle(string api, bool writes = false)
     {
         if (WorldStore.IsLate(api, out var caller)) return null;
         if (!SavesRuntime.Ensure()) throw SavesCaps.Off(SavesCaps.Service, "kiln.saves is unavailable");
         var mod = WorldStore.CallerMod(api, caller);
         var store = SavesRuntime.Store;
-        return store.GetBundle("world/" + mod.Info.Id, mod) is { } b ? (store, mod, b) : null;
+        return store.DataBundle("world/" + mod.Info.Id, mod, writes) is { } b ? (store, mod, b) : null;
     }
 }
 
@@ -109,7 +112,8 @@ public static class WorldData
 /// <remarks>Tick thread, from mod code. The player does not need to be online. <see cref="EntityData"/> on a player
 /// entity uses this store (by the player's Steam id). A late call (the calling mod has unloaded: its thread, timer or an
 /// await that resumed after the unload) reads, writes and deletes nothing and does not throw: each member says what it
-/// answers. Since 1.0.</remarks>
+/// answers. Code Kiln still runs for the mod while it unloads saves, removes and reads, as with <see cref="WorldData"/>.
+/// Since 1.0.</remarks>
 public static class PlayerData
 {
     /// <summary>The object stored under <paramref name="key"/> for the player, created with <c>new T()</c> if there is none.</summary>
@@ -122,9 +126,7 @@ public static class PlayerData
     public static T Get<T>(ulong steamId, string key) where T : class, new()
     {
         if (Bundle(steamId, "PlayerData.Get") is not (var store, var mod, var b)) return new T();
-        WorldStore.CheckKey(key);
-        if (!b.Keys.TryGetValue(key, out var s)) b.Keys[key] = s = new WorldStore.Slot();
-        return store.GetOrCreate<T>(s, mod, b.Scope, key, create: true);
+        return store.GetValue<T>(b.Keys, mod, b.Scope, WorldStore.CheckKey(key));
     }
 
     /// <summary>Reads the object stored under <paramref name="key"/> for the player without creating one.</summary>
@@ -151,8 +153,8 @@ public static class PlayerData
     public static void Set<T>(ulong steamId, string key, T value) where T : class
     {
         ArgumentNullException.ThrowIfNull(value);
-        if (Bundle(steamId, "PlayerData.Set") is not (_, _, var b)) return;
-        b.Keys[WorldStore.CheckKey(key)] = new WorldStore.Slot { Value = value, Type = typeof(T) };
+        if (Bundle(steamId, "PlayerData.Set", writes: true) is not (var store, var mod, var b)) return;
+        store.Put(b.Keys, mod, b.Scope, WorldStore.CheckKey(key), value, typeof(T), "PlayerData.Set");
     }
 
     /// <summary>Removes the player's key (from the next save on).</summary>
@@ -161,7 +163,7 @@ public static class PlayerData
     [RequiresCapability("kiln.saves")]
     [TickThreadOnly]
     public static bool Remove(ulong steamId, string key) =>
-        Bundle(steamId, "PlayerData.Remove") is (_, _, var b) && b.Keys.Remove(WorldStore.CheckKey(key));
+        Bundle(steamId, "PlayerData.Remove") is (var store, var mod, var b) && store.Drop(b.Keys, mod, WorldStore.CheckKey(key), "PlayerData.Remove");
 
     /// <summary>Whether the player has a value under <paramref name="key"/>. False for a late call (the calling mod has
     /// unloaded: its thread, timer or await; since 1.0).</summary>
@@ -198,14 +200,14 @@ public static class PlayerData
 
     /// <summary>The calling mod's bundle for the player; null for a late call (<see cref="WorldStore.IsLate"/>, checked
     /// first).</summary>
-    internal static (WorldStore store, ModContext mod, WorldStore.Bundle b)? Bundle(ulong steamId, string api)
+    internal static (WorldStore store, ModContext mod, WorldStore.Bundle b)? Bundle(ulong steamId, string api, bool writes = false)
     {
         if (WorldStore.IsLate(api, out var caller)) return null;
         if (!SavesRuntime.Ensure()) throw SavesCaps.Off(SavesCaps.Service, "kiln.saves is unavailable");
         if (steamId == 0) throw new ArgumentException("a Steam id is required", nameof(steamId));
         var mod = WorldStore.CallerMod(api, caller);
         var store = SavesRuntime.Store;
-        return store.GetBundle($"player/{steamId}/{mod.Info.Id}", mod) is { } b ? (store, mod, b) : null;
+        return store.DataBundle($"player/{steamId}/{mod.Info.Id}", mod, writes) is { } b ? (store, mod, b) : null;
     }
 }
 
@@ -227,7 +229,9 @@ public static class PlayerData
 /// any other entity throws <see cref="KilnUnavailableException"/> naming <c>kiln.spawn</c> without it (a
 /// <see cref="NotSupportedException"/>, as before), which is why the members are not marked with it.</para>
 /// <para>A late call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) reads,
-/// writes and deletes nothing and does not throw: each member says what it answers. Since 1.0.</para>
+/// writes and deletes nothing and does not throw: each member says what it answers. Code Kiln still runs for the mod while
+/// it unloads saves, removes (<see cref="Remove"/>, not <see cref="Clear"/>) and reads, as with <see cref="WorldData"/>.
+/// Since 1.0.</para>
 /// </remarks>
 public static class EntityData
 {
@@ -247,9 +251,7 @@ public static class EntityData
     {
         if (entity.IsPlayer) return PlayerLate("EntityData.Get") ? new T() : PlayerData.Get<T>(SteamOfEntity(entity), key);
         if (Keys(entity, "EntityData.Get", create: true) is not (var store, var mod, var keys)) return new T();
-        WorldStore.CheckKey(key);
-        if (!keys!.TryGetValue(key, out var s)) keys[key] = s = new WorldStore.Slot();
-        return store.GetOrCreate<T>(s, mod, "entity/" + mod.Info.Id, key, create: true);
+        return store.GetValue<T>(keys!, mod, "entity/" + mod.Info.Id, WorldStore.CheckKey(key));
     }
 
     /// <summary>Reads the object the calling mod attached to the entity under <paramref name="key"/> without creating one.</summary>
@@ -281,8 +283,8 @@ public static class EntityData
             if (!PlayerLate("EntityData.Set")) PlayerData.Set(SteamOfEntity(entity), key, value);
             return;
         }
-        if (Keys(entity, "EntityData.Set", create: true) is not (_, _, var keys)) return;
-        keys![WorldStore.CheckKey(key)] = new WorldStore.Slot { Value = value, Type = typeof(T) };
+        if (Keys(entity, "EntityData.Set", create: true) is not (var store, var mod, var keys)) return;
+        store.Put(keys!, mod, "entity/" + mod.Info.Id, WorldStore.CheckKey(key), value, typeof(T), "EntityData.Set");
     }
 
     /// <summary>Removes the calling mod's key from the entity.</summary>
@@ -294,7 +296,8 @@ public static class EntityData
     public static bool Remove(EntityId entity, string key)
     {
         if (entity.IsPlayer) return !PlayerLate("EntityData.Remove") && PlayerData.Remove(SteamOfEntity(entity), key);
-        return Keys(entity, "EntityData.Remove", create: false) is (_, _, { } keys) && keys.Remove(WorldStore.CheckKey(key));
+        return Keys(entity, "EntityData.Remove", create: false) is (var store, var mod, { } keys) &&
+            store.Drop(keys, mod, WorldStore.CheckKey(key), "EntityData.Remove");
     }
 
     /// <summary>Whether the calling mod has a value attached to the entity under <paramref name="key"/>. False for a late
@@ -314,7 +317,10 @@ public static class EntityData
     [TickThreadOnly]
     public static bool Clear(EntityId entity)
     {
-        return Keys(entity, "EntityData.Clear", create: false) is (_, var mod, _) && SavesRuntime.Store.Entities.Find(entity)?.ByMod.Remove(mod.Info.Id) == true;
+        if (Keys(entity, "EntityData.Clear", create: false) is not (_, var mod, _)) return false;
+        // the retired instance gets the checks, then nothing: Clear is not among the saves that act again for it
+        if (ModContext.LateCall("EntityData.Clear", mod)) return false;
+        return SavesRuntime.Store.Entities.Find(entity)?.ByMod.Remove(mod.Info.Id) == true;
     }
 
     /// <summary>Whether the entity has a known, saved world template with a position for matching after a restart.
@@ -385,8 +391,11 @@ public static class EntityData
         var mod = WorldStore.CallerMod(api, caller);
         var store = SavesRuntime.Store;
         store.EnsureOpen();
-        if (!store.Watch(mod)) return null;  // its objects are frozen when it unloads; a gone mod keeps nothing
-        store.JsonFor(mod);
+        if (mod.Alive)
+        {
+            if (!store.Watch(mod)) return null;  // its objects are frozen when it unloads; a gone mod keeps nothing
+            store.JsonFor(mod);
+        }
         if (e.IsNone) return (store, mod, null);
         var rec = create ? store.Entities.Attach(e) : store.Entities.FindOrMatch(e);
         if (rec == null) return (store, mod, null);

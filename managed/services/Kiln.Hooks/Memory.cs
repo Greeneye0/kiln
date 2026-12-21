@@ -45,13 +45,18 @@ public static unsafe class Memory
     /// holds what it wrote (a value the game or another mod changed since stays). A mod built for the Gate: it lands at
     /// the Gate's next turn (at once on the world's thread) and is refused for memory that is not game data. Use
     /// <see cref="Patch"/> for code. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
-    /// writes nothing: nothing would put it back (since 1.0).</summary>
+    /// writes nothing: nothing would put it back (since 1.0). Code Kiln runs for the mod as it unloads gets the checks
+    /// above (no kiln.hooks on this build), then writes nothing either (since 1.0).</summary>
     public static void Write<T>(nuint address, T value) where T : unmanaged
     {
-        // a late call (code of the mod after it unloaded: its thread, a timer, an await) writes nothing
-        if (!ModContext.TryCaller("Memory.Write", out _)) return;
+        // a late call (code of the mod after it unloaded: its thread, a timer, an await) writes nothing. The retired instance's
+        // own call (Kiln running its code as it unloads) makes 0.2.0-dev.33.23's checks (a mod, the service) and then writes
+        // nothing, logged once (R6, For R6 C9, rule (b)): its write would outlive it; the native refusal of a revoked owner
+        // ("faulted") is not reproduced
+        if (!ModContext.TryCallerOrRetired("Memory.Write", out _)) return;
         var mod = HooksGate.RequireMod("Memory.Write");
         var t = HooksNative.Require("Memory.Write");
+        if (ModContext.LateCall("Memory.Write", mod)) return;  // the retired instance, after the checks
         var o = HooksNative.Owned;
         var rc = o != null ? o->WriteOwned(mod.Owner, address, &value, (nuint)sizeof(T)) : t->Write(address, &value, (nuint)sizeof(T));
         if (rc != HooksNative.Ok)

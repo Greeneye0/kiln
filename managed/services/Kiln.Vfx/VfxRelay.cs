@@ -226,6 +226,13 @@ internal static class VfxRelay
         var owner = VfxCore.Caller();  // watched: its loops stop and its records go when it unloads, also on a dedicated server
         // a late call of an unloaded mod plays nothing (VfxCore.Caller watches no gone mod): no unload would stop its loop on
         // the clients any more, and Loops would keep the gone mod for good (docs/kiln/services/README.md, "Late calls")
+        if (owner is { Alive: false })
+        {
+            // the retired instance's own play (Kiln running its code as it unloads) keeps 0.2.0-dev.33.23's tick refusal of
+            // an open relay first (R6, For R6 B3, rule (b))
+            Start();
+            if (_channel is not null) Services.RequireTickThread("Vfx (server relay)");
+        }
         if (ModContext.LateCall(PlayApi(kind), owner)) return VfxHandle.None;
         Start();
         var token = NextToken();
