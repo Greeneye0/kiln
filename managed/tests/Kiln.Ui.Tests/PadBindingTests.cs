@@ -277,6 +277,7 @@ public sealed unsafe class PadBindingTests : IDisposable
             Assert.Equal("Ctrl", binding.Key.ToString());
             Send(0x10, down: false);
             Assert.False(page.Capture.Armed);
+            page.Answer(true);
             Assert.Equal("Shift", binding.Key.ToString());
         }
         KeyBindings.Save();

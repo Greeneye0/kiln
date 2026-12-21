@@ -629,6 +629,8 @@ public sealed class EmfKeyRowsTests : IDisposable
             Assert.True(page.Capture.Armed);
             UiEngine.Key(Key(0x4B, 0x25));  // K
             Assert.False(page.Capture.Armed);
+            Assert.Empty(_sent.Lines);  // asked first
+            page.Answer(true);
         }
         finally { UiEngine.ResetCaptureForTests(); FakeUiTable.MenuOpen = false; }
         Assert.Equal(["kill_counter hotkey K"], _sent.Lines);
@@ -670,6 +672,7 @@ public sealed class EmfKeyRowsTests : IDisposable
         {
             page.StartCapture(action, KeyDevice.Keyboard);
             UiEngine.Key(Key('K', 0x25));
+            page.Answer(true);
         }
         finally { FakeUiTable.MenuOpen = false; }
         Assert.Equal(["ledger open K"], _sent.Lines);

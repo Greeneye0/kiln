@@ -90,7 +90,8 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         _themeTable->GetPadGlyph = &GetPadGlyph;
         FakeUiTable.Other[ThemeNative.Service] = (nint)_themeTable;
 
-        _widgetsTable = (WidgetsNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(WidgetsNative.Table));
+        _widgetsTable = (WidgetsNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(WidgetsNative.Table3));
+        ((WidgetsNative.Table3*)_widgetsTable)->ShowFocus = &ShowFocus;  // seen by a test that says the table is that large
         _widgetsTable->Header = new ServiceHeader { Size = (uint)sizeof(WidgetsNative.Table), Version = 1 };
         _widgetsTable->Place = &WidgetPlace;
         _widgetsTable->GetState = &GetWidgetState;
@@ -397,8 +398,13 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     {
         _lastButton = Str(id);
         if (_recording) Calls.Add("button " + _lastButton);
-        return 0;
+        if (_clickButton is null || !_lastButton.Contains(_clickButton, StringComparison.Ordinal)) return 0;
+        _clickButton = null;
+        return WidgetsNative.Clicked;
     }
+
+    // the side panel's button the player presses on the next frame (part of its id)
+    private static string? _clickButton;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint WidgetToggle(NativeStr id, NativeStr label, byte* v, uint flags, NativeStr error) => 0;
@@ -954,6 +960,324 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         }
     }
 
+    // ---- a captured key asks first (#335) ----
+
+    private const string ConfirmButton = "kiln.keys.confirm", KeepButton = "kiln.keys.keepkey";
+
+    private static bool PressKey(uint vk, KeyMods mods = KeyMods.None)
+    {
+        var down = new UiNative.Key { Size = 24, Vk = vk, Down = 1, Mods = (uint)mods, Captured = 1 };
+        var taken = UiEngine.Key(down);
+        UiEngine.Key(down with { Down = 0 });
+        return taken;
+    }
+
+    // one action on F9 and the page listening for its new keyboard key, with the menu open; the test's end puts all back
+    private void Asking(string mod, Action<PageKeys, KeyBinding> test, string key = "F9", KeyDevice device = KeyDevice.Keyboard)
+    {
+        var b = Register("ask." + Guid.NewGuid().ToString("N"), key, "Open the map", mod);
+        var page = new PageKeys();
+        FakeUiTable.MenuOpen = true;
+        _recording = true;
+        try
+        {
+            page.SearchForTests(mod);
+            page.StartCapture(page.Action(b.Id)!, device);
+            DrawPage(page, 0);
+            test(page, b);
+        }
+        finally
+        {
+            _recording = false;
+            _clickButton = null;
+            _focusSelectableId = null;
+            UiEngine.ResetCaptureForTests();
+            FakeUiTable.MenuOpen = false;
+        }
+    }
+
+    private static List<string> DrawnButtons(PageKeys page)
+    {
+        Calls.Clear();
+        DrawPage(page, 0);
+        return Calls.Where(c => c.StartsWith("button ", StringComparison.Ordinal)).Select(c => c[(c.LastIndexOf("##", StringComparison.Ordinal) + 2)..]).ToList();
+    }
+
+    [Fact]
+    public void A_captured_key_is_only_proposed_until_the_player_confirms_it() => Asking("Ask Demo", (page, b) =>
+    {
+        Assert.True(PressKey(0x4B));  // K
+        Assert.False(page.Capture.Armed);
+        Assert.Equal("F9", b.Key.ToString());
+        var texts = DrawPage(page, 0).Texts;
+        Assert.Contains(texts, t => t.Text == "Change F9 to K?");
+        Assert.Equal(2, texts.Count(t => t.Text == "Open the map"));  // its row, and the panel's heading
+        Assert.Contains(texts, t => t.Text.StartsWith("Ask Demo", StringComparison.Ordinal));
+        Assert.Equal([KeepButton, ConfirmButton], DrawnButtons(page));
+        UiEngine.ResetCaptureForTests();  // the moment the captured press itself is ignored for has passed
+        _clickButton = ConfirmButton;
+        DrawPage(page, 0);
+        Assert.Equal("K", b.Key.ToString());
+        Assert.DoesNotContain(ConfirmButton, DrawnButtons(page));
+    });
+
+    [Fact]
+    public void Cancel_and_Back_keep_the_key_there_was() => Asking("Ask Cancel", (page, b) =>
+    {
+        PressKey(0x4B);
+        DrawPage(page, 0);
+        UiEngine.ResetCaptureForTests();
+        _clickButton = KeepButton;
+        DrawPage(page, 0);
+        Assert.Equal("F9", b.Key.ToString());
+        Assert.DoesNotContain(KeepButton, DrawnButtons(page));
+
+        page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);
+        DrawPage(page, 0);
+        PressKey(0x4B);
+        DrawPage(page, 0);
+        var ctx = new ShellPageContext(new ShellNav());
+        Assert.True(page.Back(ctx));   // Escape or B: the question goes, the page stays
+        Assert.Equal("F9", b.Key.ToString());
+        Assert.DoesNotContain(KeepButton, DrawnButtons(page));
+        Assert.False(page.Back(ctx));
+    });
+
+    [Theory]
+    [InlineData(ConfirmButton)]
+    [InlineData(KeepButton)]
+    public void The_press_that_was_captured_never_answers_its_own_question(string button) => Asking("Ask Enter", (page, b) =>
+    {
+        Assert.True(PressKey(0x0D));  // Enter: ImGui gets that press too, and it lands on the button with the focus
+        _clickButton = button;
+        DrawPage(page, 0);
+        Assert.Equal("F9", b.Key.ToString());
+        Assert.Equal([KeepButton, ConfirmButton], DrawnButtons(page));  // still asked
+    });
+
+    [Fact]
+    public void The_question_takes_the_focus_once_on_the_answer_that_changes_nothing() => Asking("Ask Focus", (page, b) =>
+    {
+        PressKey(0x4B);
+        bool FocusOn(string what)
+        {
+            Calls.Clear();
+            DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: true, device: ShellDevice.Gamepad);
+            var i = Calls.FindIndex(c => c.Contains(what, StringComparison.Ordinal));
+            return i > 0 && Calls[i - 1] == "focus";
+        }
+        Assert.True(FocusOn(KeepButton));
+        Assert.False(FocusOn(KeepButton) || FocusOn(ConfirmButton));
+        Assert.False(page.RestoresCellForTests);
+        page.Answer(false);
+        Assert.True(page.RestoresCellForTests);
+    });
+
+    // ImGui gives Enter (and a controller's A) only to a focus it shows, and a focus taken after a click is not shown: the
+    // question came from a press, so its outline shows too, one frame after the focus was taken, once.
+    [Fact]
+    public void The_question_shows_its_focus_so_that_Enter_answers_it_after_a_click_too() => Asking("Ask Shown", (page, b) =>
+    {
+        _widgetsTable->Header.Size = (uint)sizeof(WidgetsNative.Table3);
+        int Shown()
+        {
+            Calls.Clear();
+            DrawPage(page, 0);
+            return Calls.Count(c => c == "show focus");
+        }
+        bool Taken() => Calls.FindIndex(c => c.Contains(KeepButton, StringComparison.Ordinal)) is > 0 and var i && Calls[i - 1] == "focus";
+        Assert.Equal(0, Shown());  // listening
+        PressKey(0x4B);
+        Assert.Equal(0, Shown());  // the focus is taken
+        Assert.True(Taken());
+        Assert.Equal(1, Shown());  // and shown
+        Assert.False(Taken());
+        Assert.Equal(0, Shown());  // a moved pointer may hide it again
+
+        void AskAgain()
+        {
+            page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);
+            DrawPage(page, 0);
+            PressKey(0x4C);
+        }
+        AskAgain();
+        DrawPage(page, 0);
+        page.Answer(false);        // answered before it was shown: nothing to show, nor to be left over for the next one
+        Assert.Equal(0, Shown());
+        AskAgain();
+        Assert.Equal(0, Shown());
+        Assert.Equal(1, Shown());
+    });
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void ShowFocus()
+    {
+        if (_recording) Calls.Add("show focus");
+    }
+
+    [Theory]
+    [InlineData(1f, 1f)]
+    [InlineData(1.5f, 1f)]
+    [InlineData(1.5f, 1.4f)]  // the largest Kiln size and text scale
+    public void The_question_stands_clear_under_its_actions_name_at_every_size(float scale, float text)
+    {
+        var b = Register("ask.size." + Guid.NewGuid().ToString("N"), "F9", "Open the storage terminal of the settlement", "Ask Size");
+        var page = new PageKeys();
+        FakeUiTable.MenuOpen = true;
+        try
+        {
+            page.SearchForTests("Ask Size");
+            page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);
+            DrawPageAt(page, 1920, 1080, scale, text, 0);
+            PressKey(0x4B);
+            var texts = DrawPageAt(page, 1920, 1080, scale, text, 0).Texts;
+            var name = texts.Where(t => t.Style == (uint)GameTextStyle.UiWindowTitle).ToArray();
+            Assert.Equal(2, name.Length);
+            var question = Assert.Single(texts, t => t.Text.StartsWith("Change F9", StringComparison.Ordinal));
+            Assert.True(name[1].Y + 43 * 1.2f * scale * text <= question.Y + 0.5f, $"the name ends at {name[1].Y + 43 * 1.2f * scale * text}, the question starts at {question.Y}");
+            Assert.True(texts.Single(t => t.Text == "BINDING INSPECTOR").Y < name[0].Y);
+        }
+        finally
+        {
+            UiEngine.ResetCaptureForTests();
+            FakeUiTable.MenuOpen = false;
+        }
+    }
+
+    [Fact]
+    public void The_same_key_again_asks_nothing() => Asking("Ask Same", (page, b) =>
+    {
+        PressKey(0x78);  // F9
+        Assert.DoesNotContain(ConfirmButton, DrawnButtons(page));
+        Assert.Equal("F9", b.Key.ToString());
+        Assert.False(page.Action(b.Id)!.Changed);
+    });
+
+    [Fact]
+    public void An_action_without_a_key_is_asked_in_other_words() => Asking("Ask Unbound", (page, b) =>
+    {
+        PressKey(0x20F);  // Y on a controller
+        var texts = DrawPage(page, 0).Texts;
+        Assert.Contains(texts, t => t.Text == "Bind it to Y? Nothing is bound there now.");
+        page.Answer(true);
+        Assert.Equal("Pad:Y", b.PadKey.ToString());
+        Assert.Equal("F9", b.KeyboardKey.ToString());
+    }, device: KeyDevice.Controller);
+
+    [Fact]
+    public void The_question_names_who_uses_the_new_key_already()
+    {
+        Register("ask.other." + Guid.NewGuid().ToString("N"), "K", "Hold a torch", "Torch Mod");
+        Asking("Ask Clash", (page, b) =>
+        {
+            Assert.DoesNotContain(DrawPage(page, 0).Texts, t => t.Text == "Hold a torch");
+            PressKey(0x4B);
+            var texts = DrawPage(page, 0).Texts;
+            Assert.Contains(texts, t => t.Text == "Hold a torch");
+            Assert.Contains(texts, t => t.Text == "Torch Mod");
+        });
+    }
+
+    [Fact]
+    public void A_question_nobody_can_see_or_answer_rightly_any_more_is_dropped() => Asking("Ask Drop", (page, b) =>
+    {
+        var other = Register("ask.drop." + Guid.NewGuid().ToString("N"), "F8", "Another one", "Ask Drop");
+        page.RefreshForTests();
+        void Ask()
+        {
+            page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);
+            DrawPage(page, 0);
+            PressKey(0x4B);
+            Assert.Contains(ConfirmButton, DrawnButtons(page));
+        }
+        void Gone()
+        {
+            Assert.DoesNotContain(ConfirmButton, DrawnButtons(page));
+            page.Answer(true);
+            Assert.NotEqual("K", b.Key.ToString());
+        }
+        Ask();
+        ((IKilnPage)page).Hidden();                                        // another section, or the menu closed
+        Gone();
+        Ask();
+        _focusSelectableId = "##kiln.keys." + other.Id + ".c";             // another action's cell
+        DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: true);
+        _focusSelectableId = null;
+        Gone();
+        Ask();
+        page.StartCapture(page.Action(other.Id)!, KeyDevice.Keyboard);     // ... or its capture
+        page.Answer(true);
+        Assert.Equal("F9", b.Key.ToString());
+        UiEngine.ResetCaptureForTests();
+        DrawPage(page, 0);
+        Ask();
+        Assert.True(KeyBindings.Rebind(b.Id, "F7"));                       // the key it asked about is another one now
+        Gone();
+        Ask();
+        b.Dispose();                                                       // its mod went
+        DrawPage(page, 0);
+        page.Answer(true);
+        Assert.Null(KeyBindings.Find(b.Id));
+    });
+
+    // One way each to lose sight of the question: whichever it is, its key is never taken afterwards.
+    [Theory]
+    [InlineData("another action")]
+    [InlineData("the other column")]
+    [InlineData("the action's second key")]
+    [InlineData("a search without its row")]
+    [InlineData("registered anew")]
+    public void A_question_is_dropped_by(string what)
+    {
+        var id = "ask.lost." + Guid.NewGuid().ToString("N");
+        KeyBinding Zoom() => KeyBindings.RegisterSlots(id, "F9", new Dictionary<string, string>
+        {
+            ["keyboard.num"] = "NumpadAdd", ["controller"] = "Pad:RS+Up",
+        }, null, "Zoom the map", "Ask Lost");
+        var b = Zoom();
+        var other = Register("ask.lost.other." + Guid.NewGuid().ToString("N"), "F8", "Another one", "Ask Lost");
+        var page = new PageKeys();
+        FakeUiTable.MenuOpen = true;
+        try
+        {
+            page.SearchForTests("Ask Lost");
+            page.StartCapture(page.Action(id)!, KeyDevice.Keyboard);
+            DrawPage(page, 0);
+            PressKey(0x4B);
+            DrawPage(page, 0);
+            Assert.NotNull(page.AskedForTests);
+            void Focus(string cell)
+            {
+                _focusSelectableId = "##kiln.keys." + cell;
+                DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: true);
+                _focusSelectableId = null;
+            }
+            switch (what)
+            {
+                case "another action": Focus(other.Id + ".k"); break;
+                case "the other column": Focus(id + ".c"); break;
+                case "the action's second key": Focus(id + ".k.1"); break;
+                case "a search without its row": page.SearchForTests("no such mod"); break;
+                default:  // the same id and key from another owner: not the binding that was asked about
+                    b.Dispose();
+                    b = Zoom();
+                    page.RefreshForTests();
+                    break;
+            }
+            DrawPage(page, 0);
+            Assert.Null(page.AskedForTests);
+            page.Answer(true);
+            Assert.Equal("F9", b.Key.ToString());
+        }
+        finally
+        {
+            b.Dispose();
+            _focusSelectableId = null;
+            UiEngine.ResetCaptureForTests();
+            FakeUiTable.MenuOpen = false;
+        }
+    }
+
     [Fact]
     public void The_filters_stand_beside_the_title_and_on_a_line_of_their_own_where_they_do_not_fit()
     {
@@ -1362,6 +1686,8 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         {
             page.StartCapture(page.Action(c.Id)!, KeyDevice.Keyboard);
             Assert.True(UiEngine.Key(new UiNative.Key { Size = 24, Vk = 0x75, Down = 1, Captured = 1 }));  // F6
+            Assert.False(page.AttentionDot);  // only asked about so far
+            page.Answer(true);
             Assert.True(page.AttentionDot);
         }
         finally

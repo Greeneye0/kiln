@@ -735,6 +735,8 @@
     "no_changed": "Alle Belegungen sind auf dem Standard.",
     "no_filtered": "Keine Belegung passt zu Suche und Filtern.",
     "not_default": "Nicht der Standard",
+    "confirm": "Bestätigen",
+    "keep_key": "Abbrechen",
     "shared_with": "Geteilt mit {owner}: {action}",
     "owner_action": "{owner}: {action}",
     "shared_more": {
@@ -748,7 +750,9 @@
       "emf_key": "Die Mod kann diese Taste nicht verwenden. Drücke eine andere."
     },
     "info": {
-      "emf_line": "{owner} · Standard: {default}. Eine Tastaturtaste, gespeichert in den Einstellungen der Mod."
+      "emf_line": "{owner} · Standard: {default}. Eine Tastaturtaste, gespeichert in den Einstellungen der Mod.",
+      "change": "Von {from} auf {to} ändern?",
+      "bind": "Auf {to} legen? Hier ist noch nichts belegt."
     }
   },
   "network": {

@@ -96,6 +96,11 @@ internal static unsafe class ShellScenes
         ["keys-changed"] = new(1920, 1080, r => PlatesSystemPages.KeysFiltered(r, true, false, true)),
         ["keys-changed-max"] = new(1920, 1080, r => PlatesSystemPages.KeysFiltered(r, true, false, true)) { UiScale = 1.5f, TextScale = 1.4f },
         ["keys-conflicts"] = new(1920, 1080, r => PlatesSystemPages.KeysFiltered(r, false, true, false)),
+        // a captured key is asked about: one another mod uses, a controller combination, and at the largest sizes
+        ["keys-asked"] = new(1920, 1080, r => PlatesSystemPages.KeysAsked(r, "J")),
+        ["keys-asked-pad"] = new(1920, 1080, r => PlatesSystemPages.KeysAsked(r, "Pad:LB+X")) { Input = "xbox" },
+        ["keys-asked-large"] = new(1920, 1080, r => PlatesSystemPages.KeysAsked(r, "J")) { UiScale = 1.5f },
+        ["keys-asked-max"] = new(1920, 1080, r => PlatesSystemPages.KeysAsked(r, "J")) { UiScale = 1.5f, TextScale = 1.4f },
         ["keys-filtered-empty"] = new(1920, 1080, r => PlatesSystemPages.KeysFiltered(r, false, true, true)),
         // the mod UI kit's sample (0.2.0-dev.32.9, docs/kiln/modding/ui-kit.md): a mod's own screen drawn only with public API
         // (UiKit and the widget set) to look like Kiln's pages; a search with no match (the empty state), a controller (the

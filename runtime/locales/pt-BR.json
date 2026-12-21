@@ -733,6 +733,8 @@
     "no_changed": "Todos os atalhos estão no padrão.",
     "no_filtered": "Nenhum atalho corresponde à busca e aos filtros.",
     "not_default": "Diferente do padrão",
+    "confirm": "Confirmar",
+    "keep_key": "Cancelar",
     "shared_with": "Compartilhado com {owner}: {action}",
     "owner_action": "{owner}: {action}",
     "shared_more": {
@@ -746,7 +748,9 @@
       "emf_key": "O mod não pode usar essa tecla. Aperte outra."
     },
     "info": {
-      "emf_line": "{owner} · Padrão: {default}. Uma tecla do teclado, guardada nas configurações do mod."
+      "emf_line": "{owner} · Padrão: {default}. Uma tecla do teclado, guardada nas configurações do mod.",
+      "change": "Trocar {from} por {to}?",
+      "bind": "Atribuir {to}? Nada está atribuído aqui agora."
     }
   },
   "network": {
