@@ -110,9 +110,9 @@ public static partial class Replication
     [RequiresCapability(ReplicationCaps.ItemRemap)]
     public static IDisposable RemapItems(PeerSelector peers)
     {
-        ArgumentNullException.ThrowIfNull(peers);
         if (!TryCaller("Replication.RemapItems", out var mod)) return ItemRemap.NotInForce(peers);
         Services.RequireTickThread("Replication.RemapItems");
+        ArgumentNullException.ThrowIfNull(peers);
         if ((ReplNetNative.Capabilities() & ReplNetNative.CapRemap) == 0)
             throw ReplicationCaps.Off(ReplicationCaps.ItemRemap, "kiln.repl.net has no item remap here");
         if (ModContext.LateCall("Replication.RemapItems", mod)) return ItemRemap.NotInForce(peers);  // the retired instance: 33.23's checks, then nothing
