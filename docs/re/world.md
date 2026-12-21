@@ -679,6 +679,42 @@ writing its `SlotAttachment`, and a server wrap of `equipment_visuals`). **[seen
   prediction storage at 72.6/s while hosting (tick-stats.jsonl, 13:40:30). A client program runs once per client
   step, as `slot_attachment` does. **[seen]**
 
+### A client program's `RenderTransform` write is not drawn (0.2.0-dev.33.22, client 27410447) [static] [seen]
+Kiln#370 (Maskinen): guided check `programs.client-visual` wrote a placed barrel's `RenderTransform` 1 m up and the barrel
+stayed where it stood. Why, from the client's program catalog (`sigdb/programs/client/189a2b13….json`) and the exe:
+- **What draws from `RenderTransform`.** `static_render_model` (flags 0x9, INIT: once per entity as it enters the query;
+  entities with none of `ClientToggleState`, `Hide`, `HighlightColor`, `ModelDynamic`, `Transparency`) and
+  `dynamic_render_model` (0x601) make the model at the entity's `RenderTransform` (docs/re/client-render.md). After that
+  one program moves a made model: `move_model` (0x601; read `ModelComponent`, `RenderTransform`, opt
+  `RenderTeleportCount`; sys_write `RenderScene`; **without `StaticTransform`**), through the render scene's
+  set-instance-transforms (character-editor-body.md 3.1). **[static]**
+- **What writes it every step.** `render_transform` (`CurrentTransform` to `RenderTransform`; without
+  `PlayerBuildingSpark`, `RenderTeleportCount`, `SlotAttachment`, `StaticTransform`), `render_transform_with_teleport`,
+  `render_transform_player_building_spark`, `lerp_render_transform`, `client_entity_attachment`, `slot_attachment`, and
+  the effect programs `dissolve`, `wiggle`, `energy_rotation`, `health_based_scale`, `upgrade_animation`. **[static]**
+- **The order.** The exe's `world/RegisterProgram` call sites in address order (tools/typegen/catalog.py's scan, not
+  sorted by name; 758 of the 817 sites are one run at 0x4b3c26..0x4b747c, the rest elsewhere), 0-based:
+  `render_transform_init` 550, `render_transform` 551, `render_transform_with_teleport` 554, `lerp_render_transform` 556,
+  `client_entity_attachment` 608, `slot_attachment` 609, `local_visual_equipment_hide` 626, `render_equipment_models_ag2`
+  627, `static_render_model` 632, `dynamic_render_model` 633, `move_model` 634. The 1-based numbers in
+  docs/re/player-state.md for 27234833 (627, 628, 633, 634) agree. Conflicting programs run in registration order and a
+  mod's client program registers after the game's (above), so in each step the game's writer runs, then `move_model`,
+  then the mod's write; the next step's writer replaces that write before `move_model` reads it. **[static]**
+- **So** a client program's `RenderTransform` write reaches no drawn model: on an entity with `StaticTransform` nothing
+  moves the model after it is made, and on any other the game's writer replaces the value first. A creature is no better
+  target than the barrel. **[static]** (not run on a moving entity)
+- **Seen.** Client 27410447, 0.2.0-dev.33.22, a hosted world, `Prop_Deco_Steppeprops_Barrel_01`: the fixture's writes
+  landed, 3 a run, each 1 m up from the one before, and the barrel was drawn where it stood. **[seen]** Three is what the
+  fixture writes when nothing resets the value between steps: it writes the value it read + 1 m while that is within 2 m
+  of the target, so +1, +2, +3, then stops. With `render_transform` on the barrel it would have written in every step. So
+  no game program rewrote that barrel's `RenderTransform`, which fits `StaticTransform` (or a draw `move_model` does not
+  reach). The template's components were not read. **[inf]**
+- **What a client program can move.** An input that a game program turns into `RenderTransform` before `move_model` in
+  the next step: `SlotAttachment` (`slot_attachment` 609, before `move_model` 634; "When it runs" above). Not run in a
+  game. `slot_attachment` also writes `SlotAttachment`, and what it writes there was not read. **[static]** **[open]**
+- A client-world wrap's stage runs in the game program's own slot: an After on `render_transform` writes before
+  `move_model` in the same step (kiln.visuals' drawn body size does this). **[static]**
+
 ### What a client program can reach on an entity it did not create
 - Replicated entities keep the **server's ids** in a client's world. ProcessClientMessage 0x9db7f0, create case: the
   header's `u32 entity` (`msg+8`) goes to `r14`, is looked up in the client storage's entity map (`storage+0x170` keys,
@@ -755,10 +791,13 @@ writing its `SlotAttachment`, and a server wrap of `equipment_visuals`). **[seen
   `Write<T>` still refuses a server-world write it cannot mark.
 
 ### Only a real client proves
-- That a mod's managed client program registers into a client world, runs, and its `SlotAttachment` write moves a
-  weapon on screen for its first time (guided checks `programs.client-visual`, `14-client-world-programs`).
-- That a client-world and a prediction wrap's stages run there (`06a-wraps.client`; prediction has no guided check yet)
-  and that a prediction `EquipmentAnimationSets` write is what the local player's animation uses.
+- That a mod's managed client program's `SlotAttachment` write moves a weapon on screen for its first time. Its
+  registering and running were seen (`14-client-world-programs`, client 27410447, 0.2.0-dev.33.22); no guided check
+  writes `SlotAttachment` yet: `programs.client-visual` writes a placed barrel's `RenderTransform`, which is not drawn
+  (section above).
+- That a prediction wrap's stages run there (no guided check yet; a client-world wrap's ran on client 27410447 with
+  0.2.0-dev.33.22, `06a-wraps.client`) and that a prediction `EquipmentAnimationSets` write is what the local player's
+  animation uses.
 - That the entity ids match on a joined client in practice (one log line: a character's id in the server's
   `players:` line and in a joined client's program), and what `attachedToEntityId` resolves to for dagger children.
 

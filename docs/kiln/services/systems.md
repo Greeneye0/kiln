@@ -9,7 +9,7 @@ world. Since 0.2.0-dev.29.
 |---|---|
 | `systems.wraps` | wraps work on this build; unavailable while native SET is loaded (reason `policy`) |
 | `systems.wraps.typed` | typed wraps (`Systems.Wrap<T>` with a view of Kiln.Game's `Ecs.Programs`); follows `systems.wraps` (each wrap checks its view's contract against the live descriptor) |
-| `systems.wraps.client` | wraps on the client world's programs (`WrapOptions.World = WorldKind.Client`), in a game client; `wrong-side` on a dedicated server. On since 0.2.0-dev.29 (held in dev.28); run in a real game on client 27410447 (Limits, below) |
+| `systems.wraps.client` | wraps on the client world's programs (`WrapOptions.World = WorldKind.Client`), in a game client; `wrong-side` on a dedicated server. On since 0.2.0-dev.29 (held in dev.28); run in a real game on client 27410447 with 0.2.0-dev.33.22, where `06a-wraps.client-exit` passed and `06a-wraps.client` and `-client-stop` failed on the first slice's budget only ([Limits](#limits)) |
 | `systems.wraps.prediction` | wraps on the programs the prediction storage runs (`WrapOptions.World = WorldKind.Prediction`, since 0.2.0-dev.29.18, mod API 0.2.10): on where `systems.wraps.client` is, off where it is off, with the same reason. Not yet run in a real game ([below](#the-prediction-storage-worldkindprediction-since-020-dev2918)) |
 | `systems.define` | `Systems.Define`: a program of the mod's own over a `[Query]` struct, reserved at boot (kiln.world's own programs, `world.programs`) |
 | `systems.threads` | the server world's players mask can be read (what puts program slices on the game's workers) |

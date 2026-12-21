@@ -223,7 +223,7 @@ Not verified (kiln-core's half; the managed half is in [ui.md](../ui.md#the-game
 The HUD parts resolve offline on all seven client builds, with the same constants (`ui/scope.outline` 0x20, `ui/node.pos`
 0x70, `ui/ctx.clip` 0x21d0, the transform stack at 0x21e0 / 0x4208 / 0x4210, `ui/dl.*` 0x3522c and 0x352d2). They were seen
 in a game on 27234833, and the hotbar on 27410447 (0.2.0-dev.33.22, a hosted local world, 2560x1440, edits through the debug
-bridge): moved, hidden and scaled 1.5 it shows so in play. With it moved or hidden, the Backpack's own hotbar stays where
+bridge): in play it is drawn moved, hidden and scaled by 1.5. With it moved or hidden, the Backpack's own hotbar stays where
 the game puts it, and so it does on a chest's screen with it moved, where a hover and a right click reach the slot that
 is drawn there. An empty edit set puts it back.
 
