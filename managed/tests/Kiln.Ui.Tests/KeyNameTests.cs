@@ -319,6 +319,7 @@ public sealed class KeyNameTests : IDisposable
         try
         {
             UiEngine.Key(Key(0xDF, 0x29));  // UK backquote key
+            UiEngine.AnswerInTab(change: true);
         }
         finally
         {

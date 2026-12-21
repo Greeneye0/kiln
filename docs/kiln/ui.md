@@ -1789,7 +1789,8 @@ Left and right mouse buttons remain unavailable as bindings.
   answers the question, also when it is Enter, Space or A and is held. The question goes, and the key stays, when the player
   selects another action or cell, leaves the page, filters the row away, or when the binding gets another key or is gone.
   The same key again asks nothing, and unbinding and the resets work as before. `KeyBindings.Rebind` and the other calls
-  from code never ask. Without `kiln.ui.widgets` the section's plain Keys tab still saves a pressed key at once.
+  from code never ask. The section's plain Keys tab (without `kiln.ui.widgets`) asks in the action's row, without the other
+  actions of the new key; there closing the menu or choosing another section drops the question.
 - **What the player can filter**: two check boxes at the top of the Keys page, "Conflicts only" (the actions that share a key
   with another one, on the keyboard, the mouse or a controller) and "Non-default only" (the actions with a key that is not its
   default: a cleared default and a filled empty slot count, the default key chosen by hand does not). They work together with

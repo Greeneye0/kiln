@@ -26,12 +26,21 @@ public sealed class KeyRemapTests : IDisposable
 
     public void Dispose()
     {
-        Remapping.SetValue(null, null);
-        UiEngine.EndMenuFrame();  // a test that drew the Keys tab leaves no frame open
+        UiEngine.ResetCaptureForTests();
         _binding.Dispose();
         Backend.Current = _previous;
         UiNative.ResetForTests();
         FakeUiTable.Free();
+    }
+
+    // The row as the tab draws it, with "button" clicked in it; what the row says
+    private string[] Row(string? button = null)
+    {
+        lock (FakeUiTable.Texts) FakeUiTable.Texts.Clear();
+        FakeUiTable.Click = button;
+        UiEngine.KeyLine(new UiDraw(), _binding.Id, "test", _binding.Keys, _binding.Default);
+        Assert.Null(FakeUiTable.Click);  // the button was there
+        lock (FakeUiTable.Texts) return [.. FakeUiTable.Texts];
     }
 
     private static bool Press(uint vk)
@@ -55,13 +64,111 @@ public sealed class KeyRemapTests : IDisposable
     }
 
     [Fact]
-    public void While_the_menu_shows_the_keys_tab_the_next_key_is_the_binding()
+    public void While_the_menu_shows_the_keys_tab_the_next_key_is_the_binding_once_the_player_confirms_it()
     {
         Remapping.SetValue(null, _binding.Id);
         FakeUiTable.MenuOpen = true;
         Assert.True(Press(0x4B));  // K
-        Assert.Equal("K", _binding.Key.ToString());
         Assert.Null(Remapping.GetValue(null));
+        Assert.Equal("F2", _binding.Key.ToString());  // it asks first, as the Keys page does
+        var row = Row();
+        Assert.Contains("Change F2 to K?", row);
+        Assert.DoesNotContain("Unbind", row);         // one question at a time
+        UiEngine.ForgetCaptureEndForTests();          // the moment the captured press itself counts for has passed
+        Row("Confirm");
+        Assert.Equal("K", _binding.Key.ToString());
+        row = Row();
+        Assert.DoesNotContain("Confirm", row);
+        Assert.Contains("Unbind", row);
+    }
+
+    [Fact]
+    public void Cancel_and_everything_but_Confirm_leaves_the_key_as_it_was()
+    {
+        FakeUiTable.MenuOpen = true;
+        void Ask(uint vk)
+        {
+            Remapping.SetValue(null, _binding.Id);
+            Assert.True(Press(vk));
+        }
+        void Gone(string how)
+        {
+            Assert.False(Row().Contains("Confirm"), how);
+            Assert.Equal("F2", _binding.Key.ToString());
+        }
+        Ask(0x4B);
+        Row("Cancel");
+        Gone("Cancel");
+        Ask(0x4B);
+        UiEngine.EndMenuFrame();  // another section, or the menu closed: a frame without the tab
+        Gone("a frame without the tab");
+        UiEngine.KeysTab(new UiDraw());
+        Ask(0x4B);
+        Thread.Sleep(300);        // Escape: the menu is closed, nothing is drawn
+        UiEngine.KeysTab(new UiDraw());
+        Gone("the menu closed and opened again");
+        Ask(0x71);                // F2, the key it has: nothing to ask
+        Gone("the same key again");
+        Ask(0x4B);
+        UiEngine.ForgetCaptureEndForTests();
+        Row("F2###key");          // the cell again: it listens again, and the old question is gone
+        Assert.Equal(_binding.Id, Remapping.GetValue(null));
+        Gone("the cell clicked again");
+    }
+
+    // The row without a question has Reset and Unbind in its last column: a double-click on an answer that stood there
+    // unbound the key it had just confirmed, and one on Cancel reset the old key (seen in the game)
+    [Fact]
+    public void The_answers_stand_under_the_question_where_a_second_click_presses_nothing()
+    {
+        FakeUiTable.MenuOpen = true;
+        Remapping.SetValue(null, _binding.Id);
+        Assert.True(Press(0x4B));
+        const string def = "F2";  // the default, in the third column
+        Assert.Equal(["Change F2 to K?", "Cancel", "Confirm", def], Row()[^4..]);
+        UiEngine.ForgetCaptureEndForTests();
+        Row("Confirm");
+        Assert.Equal([def, "Reset", "Unbind"], Row()[^3..]);
+    }
+
+    [Fact]
+    public void A_question_goes_when_its_binding_got_another_key_meanwhile()
+    {
+        FakeUiTable.MenuOpen = true;
+        Remapping.SetValue(null, _binding.Id);
+        Assert.True(Press(0x4B));
+        KeyBindings.Rebind(_binding.Id, "F7");  // from a mod's code, or an edit of keybinds.json
+        Assert.DoesNotContain("Confirm", Row());
+        Assert.Equal("F7", _binding.Key.ToString());
+        KeyBindings.Reset(_binding.Id);
+        Assert.DoesNotContain("Confirm", Row());
+    }
+
+    [Fact]
+    public void An_action_without_a_key_on_that_device_is_asked_to_be_bound()
+    {
+        FakeUiTable.MenuOpen = true;
+        KeyBindings.Rebind(_binding.Id, "None");
+        Remapping.SetValue(null, _binding.Id);
+        Assert.True(Press(0x4B));
+        Assert.Contains("Bind it to K? Nothing is bound there now.", Row());
+        UiEngine.ForgetCaptureEndForTests();
+        Row("Confirm");
+        Assert.Equal("K", _binding.Key.ToString());
+        KeyBindings.Reset(_binding.Id);
+    }
+
+    [Fact]
+    public void A_key_the_menu_cannot_have_is_refused_at_once_not_asked()
+    {
+        FakeUiTable.MenuOpen = true;
+        var before = KeyBindings.MenuKey;
+        Remapping.SetValue(null, KeyBindings.MenuId);
+        Press(KeyChord.Parse("WheelUp").VirtualKey);
+        lock (FakeUiTable.Texts) FakeUiTable.Texts.Clear();
+        UiEngine.KeyLine(new UiDraw(), KeyBindings.MenuId, "menu", KeyBindings.MenuKey, KeyBindings.MenuDefault);
+        lock (FakeUiTable.Texts) Assert.DoesNotContain("Confirm", FakeUiTable.Texts);
+        Assert.Equal(before, KeyBindings.MenuKey);
     }
 
     [Fact]
@@ -100,18 +207,18 @@ public sealed class KeyRemapTests : IDisposable
     /// keyboard navigation presses the focused button with the Enter or Space that ended the rebind, which must not arm it
     /// again (the next key would replace the binding).</summary>
     [Fact]
-    public void Enter_that_ends_a_rebind_does_not_arm_it_again()
+    public void Enter_that_ends_a_rebind_does_not_arm_it_again_nor_confirm_it()
     {
-        var ui = new UiDraw();
         FakeUiTable.MenuOpen = true;
         Remapping.SetValue(null, _binding.Id);
-        Assert.True(Press(0x0D));  // Enter: the new binding
-        Assert.Equal("Enter", _binding.Key.ToString());
-        FakeUiTable.Click = "Enter###key";  // the same frame's ImGui navigation presses the focused button with it
-        UiEngine.KeyLine(ui, _binding.Id, "test", _binding.Key, _binding.Default);
-        Assert.Null(FakeUiTable.Click);  // the button was pressed
-        Assert.Null(Remapping.GetValue(null));  // and the rebind does not wait again
+        Assert.True(Press(0x0D));  // Enter: the new key
+        Row("F2###key");           // the same frame's ImGui navigation presses the focused button with it
+        Assert.Null(Remapping.GetValue(null));  // the rebind does not wait again
+        Row("Confirm");            // nor is it an answer
+        Assert.Equal("F2", _binding.Key.ToString());
         Assert.False(Press(0x28));  // Down, to move on: not the binding
+        UiEngine.ForgetCaptureEndForTests();  // the moment that press counts for has passed
+        Row("Confirm");
         Assert.Equal("Enter", _binding.Key.ToString());
     }
 
