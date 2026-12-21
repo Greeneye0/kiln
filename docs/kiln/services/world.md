@@ -415,11 +415,11 @@ presentation; a program that must change what others see belongs in the server w
   server-world block) but because the other-entity path of a client job has not been read in a client run; the foreign
   views' `foreign_write` and `foreign_attr_changed` refuse from a client program too. A `TryWrite` raises `ClientComponentWrittenEvent` (Kiln.World; entity,
   component, the bytes before and after, `Writer` `"<modid>/program:<key>"`) while it has listeners. A write shows only
-  where a game program that runs after it reads it again. A `RenderTransform` write moves no model: the game places a
-  model at its `RenderTransform` when it makes it, and after that only `move_model` moves it, every step, but not on an
-  entity with `StaticTransform`. On the other entities the game's `render_transform` or `slot_attachment` computes
-  `RenderTransform` again each step before `move_model` reads it, and a mod's client program runs after all of them
-  (read from the client's program table; [docs/re/world.md](../../re/world.md#a-client-programs-rendertransform-write-is-not-drawn-020-dev3322-client-27410447-static-seen)).
+  where a game program that runs after it reads it again. So a `RenderTransform` write does not move a placed object or
+  a moving one: the game places a model at its `RenderTransform` when it makes it, and after that only `move_model` moves
+  it, every step, but not on an entity with `StaticTransform`. On the other entities the game's `render_transform` or
+  `slot_attachment` computes `RenderTransform` again each step before `move_model` reads it, and a mod's client program
+  runs after all of them (read from the client's program table; [docs/re/world.md](../../re/world.md#a-client-programs-rendertransform-write-is-not-drawn-020-dev3322-client-27410447-static-seen)).
   Seen on client 27410447 with 0.2.0-dev.33.22: a write to a placed barrel landed, 1 m up, and the barrel was still drawn
   where it stood (guided check `programs.client-visual`, failed). Write what the game turns into `RenderTransform` in its
   next step instead, such as `SlotAttachment` (below; not yet run in a game).
