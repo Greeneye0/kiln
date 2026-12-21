@@ -219,13 +219,16 @@ public sealed class UiScreen : IDisposable
 public static partial class Ui
 {
     /// <summary>A full screen drawn by <paramref name="draw"/> every frame while open (closed at first). Owned by the
-    /// calling mod (removed when it unloads).</summary>
+    /// calling mod (removed when it unloads). A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+    /// gets a screen that never opens and that Kiln does not keep (since 1.0).</summary>
     public static UiScreen Screen(UiText title, Action<UiDraw> draw, UiScreenOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(draw);
+        // a late call: a screen no list holds, disposed from the start (it never opens), not even as Kiln's own
+        if (!UiModCalls.TryCaller("Ui.Screen", out var owner)) return new UiScreen(title, draw, options ?? new UiScreenOptions(), null) { Disposed = true };
         UiEngine.EnsureStarted();
-        return UiEngine.AddScreen(new UiScreen(title, draw, options ?? new UiScreenOptions(), UiModCalls.Caller));
+        return UiEngine.AddScreen(new UiScreen(title, draw, options ?? new UiScreenOptions(), owner));
     }
 
     /// <summary>The screens open now, the top one last.</summary>

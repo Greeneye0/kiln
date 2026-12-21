@@ -158,12 +158,14 @@ public static unsafe partial class Ui
         /// <summary>A panel drawn next to every open crafting menu (or those <see cref="CraftingPanelOptions.When"/>
         /// picks), with the menu's <see cref="CraftingScreen"/>; at production stations' screens too with
         /// <see cref="CraftingPanelOptions.AtFactories"/>. Render thread, every frame while shown. Owned by the calling mod;
-        /// Dispose removes it.</summary>
+        /// Dispose removes it. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+        /// adds no panel: its handle disposes nothing (since 1.0).</summary>
         public static IDisposable AddPanel(UiText title, Action<UiDraw, CraftingScreen> draw, CraftingPanelOptions? options = null)
         {
             ArgumentNullException.ThrowIfNull(draw);
+            // a late call: no panel, neither Kiln's own nor one a gone mod's code would draw
+            if (!ModContext.TryCaller("Ui.Crafting.AddPanel", out var owner)) return UiModCalls.Nothing();
             UiEngine.EnsureStarted();
-            var owner = UiModCalls.Caller;
             UiModCalls.Watch(owner);
             var p = new Panel(title, draw, options ?? new CraftingPanelOptions(), owner);
             lock (Lock) _panels = [.. _panels, p];
@@ -184,7 +186,9 @@ public static unsafe partial class Ui
         /// unlocked for them). Its icon is the one of the game's tab <paramref name="iconFromTab"/> (-1, or an index past the
         /// game's tabs: the game's last). The game sizes its menu by the largest tab count in its data, so a workshop already at
         /// that count gets no new tab (null, and a warning in kiln.log naming your mod). Shown when the menu next rebuilds its
-        /// lists (open it again). Owned by the calling mod.</summary>
+        /// lists (open it again). Owned by the calling mod. A late call
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) adds nothing and returns null
+        /// (since 1.0), as do <see cref="AddSubcategory"/> and <see cref="AddSubcategoryTo"/>.</summary>
         /// <remarks>The tab's own list has no heading: the game heads it "Unassorted", as the first list of its own tabs. For a
         /// tab of headings, give it no recipes of its own and add each list with <see cref="AddSubcategoryTo"/>: a mod's tab
         /// with no recipes of its own and at least one subcategory shows only its subcategories (since 0.2.0-dev.33.23).
@@ -205,6 +209,7 @@ public static unsafe partial class Ui
         /// before, an index past the game's tabs (and -1 after a mod's tab) went into the game's last tab without a word. An index
         /// taken before the game's UI is up and missing when the menu rebuilds is said in kiln.log then, once, and the subcategory
         /// is not shown.</para>
+        /// <para>A late call (your mod has unloaded) adds nothing and returns null (since 1.0).</para>
         /// </remarks>
         public static CraftingMenuAddition? AddSubcategory(uint workshop, int tab, UiText label, IEnumerable<uint> recipes) =>
             Add(false, workshop, tab, label, recipes, null);
@@ -214,7 +219,8 @@ public static unsafe partial class Ui
         /// it are not also placed automatically. Disposing the tab takes it along. Null, with one warning in kiln.log naming your
         /// mod and the tab, when <paramref name="tab"/> is a subcategory or disposed, when the tab already has the most lists the
         /// game's menu holds, and on a Kiln whose crafting menu extension predates it. Shown when the menu next rebuilds its lists
-        /// (open it again). Owned by the calling mod. Since 0.2.0-dev.33.23 (mod API 0.2.71).</summary>
+        /// (open it again). Owned by the calling mod. A late call (your mod has unloaded) adds nothing and returns null
+        /// (since 1.0). Since 0.2.0-dev.33.23 (mod API 0.2.71).</summary>
         /// <param name="tab">What <see cref="AddTab"/> returned (yours or another mod's: when another mod's tab goes, your
         /// subcategory goes with it and kiln.log says so under your mod's name).</param>
         /// <param name="label">The heading.</param>
@@ -277,9 +283,11 @@ public static unsafe partial class Ui
         {
             ArgumentNullException.ThrowIfNull(label);
             ArgumentNullException.ThrowIfNull(recipes);
+            // a late call adds nothing, not even as Kiln's own (whose additions no unload takes back)
+            var api = tab ? "Ui.Crafting.AddTab" : into is not null ? "Ui.Crafting.AddSubcategoryTo" : "Ui.Crafting.AddSubcategory";
+            if (!ModContext.TryCaller(api, out var owner)) return null;
             var t = UiNative.Craft;
             if (t == null) return null;
-            var owner = UiModCalls.Caller;
             var ids = recipes.Distinct().ToArray();
             string What() => tab ? $"tab '{label}' for workshop 0x{workshop:x8}"
                 : into is not null ? $"subcategory '{label}' for tab '{into.Label}' of workshop 0x{workshop:x8}"

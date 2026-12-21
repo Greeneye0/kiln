@@ -37,7 +37,9 @@ public static partial class Ui
     /// <para>One question shows at a time; the others wait in order (at most 64 waiting, every mod together). A question
     /// waits while the game shows a confirmation of its own. It stays across a world change (the main menu draws it
     /// too): cancel it when it no longer applies. Canceling <paramref name="cancellationToken"/> takes the question off
-    /// the screen and cancels the task (<see cref="TaskCanceledException"/>); an answer that came first wins. Unloading
+    /// the screen and cancels the task (<see cref="TaskCanceledException"/>); an answer that came first wins. A late call
+    /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) asks nothing: its task is
+    /// canceled at once (since 1.0). Unloading
     /// the mod cancels its questions.</para>
     /// <para>Completion: the task completes on the game's main thread, never inside the game's drawing: in a world
     /// through <c>Client.Post</c> (before the client world's next step), in the main menu after the next UI frame. Its
@@ -187,7 +189,8 @@ internal static unsafe class UiConfirm
         CheckText(yes, nameof(yes), false);
         CheckText(no, nameof(no), false);
         if (ct.IsCancellationRequested) return Task.FromCanceled<bool>(ct);
-        var mod = UiModCalls.Caller;
+        // a late call asks nothing, not even as Kiln's own: its task is canceled, as the unload cancels the mod's questions
+        if (!UiModCalls.TryCaller("Ui.Confirm", out var mod)) return UiModCalls.Canceled<bool>();
         UiModCalls.RequireAlive(mod);
         var t = T;
         if (t == null) throw new KilnUnavailableException(Ui.ConfirmCapability, NoService);

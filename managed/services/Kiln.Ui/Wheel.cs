@@ -116,7 +116,7 @@ public sealed unsafe class UiWheel : IDisposable
         if (Check(entries, options) is { } bad) throw new ArgumentException(bad, nameof(entries));
         var t = UiNative.T2;
         if (t == null) return null;
-        var owner = UiModCalls.Caller;
+        if (!ModContext.TryCaller("Ui.OpenWheel", out var owner)) return null;  // a late call opens nothing, not even as Kiln's own
         UiModCalls.Watch(owner);
         var w = new UiWheel(entries.ToArray(), options?.Title, options?.HoldKey ?? 0, onResult, owner);
 
@@ -239,7 +239,8 @@ public sealed unsafe class UiWheel : IDisposable
 public static partial class Ui
 {
     /// <summary>Opens a radial wheel (<see cref="UiWheel"/>) with <paramref name="entries"/>; <paramref name="onResult"/> gets
-    /// the chosen index or -1 (render thread). Null when none can open (another wheel or the Kiln menu is open, no overlay).</summary>
+    /// the chosen index or -1 (render thread). Null when none can open (another wheel or the Kiln menu is open, no overlay), and
+    /// for a late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) (since 1.0).</summary>
     /// <example><code>
     /// var wheel = Ui.OpenWheel(["Wolf", "Bear (level 3)", "Fox"], pick => Log.Info($"picked {pick}"),
     ///     new UiWheelOptions { Title = "Pets", HoldKey = UiWheel.HoldShift });

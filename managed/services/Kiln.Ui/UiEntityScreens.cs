@@ -260,7 +260,8 @@ public static partial class Ui
     /// Flame Altar of this client's world (also for the altar's pages).</param>
     /// <param name="screen">The screen to open about it.</param>
     /// <param name="cancellationToken">Cancels the task and the request.</param>
-    /// <returns>What the game showed.</returns>
+    /// <returns>What the game showed. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+    /// asks nothing: its task is canceled at once, as the unload cancels the requests a mod left open (since 1.0).</returns>
     /// <exception cref="ArgumentException"><paramref name="target"/> is <see cref="EntityId.None"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="screen"/> is not an <see cref="EntityScreenKind"/>.</exception>
     /// <exception cref="KilnUnavailableException">Not available here (<see cref="EntityScreenUnavailableReason"/>: a
@@ -418,7 +419,8 @@ internal static unsafe class UiEntityScreens
     internal static Action<Action> PostToUi = static work => UiKeyDispatch.Post(work, release: true);
 
     internal static Task<EntityScreenOpenResult> Start(EntityId target, EntityScreenKind screen, CancellationToken ct) =>
-        Start(target, screen, ct, UiModCalls.Caller, 0);
+        // a late call asks nothing, not even as Kiln's own: its task is canceled, as the unload cancels the mod's requests
+        UiModCalls.TryCaller("Ui.OpenEntityScreen", out var mod) ? Start(target, screen, ct, mod, 0) : UiModCalls.Canceled<EntityScreenOpenResult>();
 
     /// <summary>A request; with <paramref name="nav"/> (a navigation session's native id, v3) the session's switch:
     /// kiln-core moves the session to the screen when it asks the game (nav_switch).</summary>

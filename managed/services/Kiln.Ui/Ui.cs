@@ -1135,13 +1135,21 @@ public static partial class Ui
     public static bool Available => UiNative.Available;
 
     /// <summary>Creates a window drawn by <paramref name="draw"/> every frame while open. Owned by the calling mod
-    /// (removed when it unloads).</summary>
+    /// (removed when it unloads). A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+    /// gets a window that is never drawn and that Kiln does not keep (since 1.0).</summary>
     public static UiWindow Window(string title, Action<UiDraw> draw, UiWindowOptions? options = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
         ArgumentNullException.ThrowIfNull(draw);
+        if (!UiModCalls.TryCaller("Ui.Window", out var owner))
+        {
+            // a late call: a window no list holds (so it is never drawn), not even as Kiln's own, and its id is free again
+            var none = new UiWindow(title, draw, options ?? new UiWindowOptions(), null);
+            none.ReleaseId();
+            return none;
+        }
         UiEngine.EnsureStarted();
-        return UiEngine.AddWindow(new UiWindow(title, draw, options ?? new UiWindowOptions(), UiModCalls.Caller));
+        return UiEngine.AddWindow(new UiWindow(title, draw, options ?? new UiWindowOptions(), owner));
     }
 
     /// <summary>Every overlay frame (render thread). While someone listens the overlay draws every frame.</summary>
@@ -1233,17 +1241,19 @@ public sealed class UiImage : IDisposable
 public static unsafe partial class Ui
 {
     /// <summary>A PNG (8-bit RGBA/RGB/grey, up to 4096x4096) as an image for Kiln windows; null when it is not a PNG or
-    /// there is no overlay.</summary>
+    /// there is no overlay, and for a late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+    /// (since 1.0).</summary>
     public static UiImage? LoadImage(byte[] png)
     {
         ArgumentNullException.ThrowIfNull(png);
         if (!UiNative.HasGameUi) return null;
+        if (!UiModCalls.TryCaller("Ui.LoadImage", out var owner)) return null;  // a late call loads nothing, not even as Kiln's own
         ulong h;
         fixed (byte* p = png) h = UiNative.T->ImageLoad(0, p, (nuint)png.Length);
         if (h == 0) return null;
         uint w = 0, hh = 0;
         UiNative.T->ImageSize(h, &w, &hh);
-        var img = new UiImage { Handle = h, Owner = UiModCalls.Caller, Width = (int)w, Height = (int)hh };
+        var img = new UiImage { Handle = h, Owner = owner, Width = (int)w, Height = (int)hh };
         UiEngine.TrackImage(img);
         return img;
     }
@@ -1251,7 +1261,8 @@ public static unsafe partial class Ui
     /// <summary>A PNG file (absolute, or relative to the calling mod's folder).</summary>
     public static UiImage? LoadImage(string path)
     {
-        var full = Path.IsPathRooted(path) ? path : Path.Combine(ModFiles.ContentDirectory(ModContext.CurrentMod?.Info.Directory ?? AppContext.BaseDirectory), path);
+        if (!UiModCalls.TryCaller("Ui.LoadImage", out var mod)) return null;  // a late call reads and loads nothing
+        var full = Path.IsPathRooted(path) ? path : Path.Combine(ModFiles.ContentDirectory(mod?.Info.Directory ?? AppContext.BaseDirectory), path);
         return File.Exists(full) ? LoadImage(File.ReadAllBytes(full)) : null;
     }
 

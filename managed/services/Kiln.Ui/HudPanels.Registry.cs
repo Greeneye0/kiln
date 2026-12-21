@@ -26,9 +26,9 @@ internal static partial class HudPanels
         }
     }
 
-    private static ModContext RequireOwner()
+    private static ModContext RequireOwner(ModContext? caller)
     {
-        if (UiModCalls.Caller is not { Alive: true, Unloading: false } owner)
+        if (caller is not { Alive: true, Unloading: false } owner)
             throw new InvalidOperationException("Register HUD panels and editors from live mod code.");
         UiModCalls.Watch(owner);
         return owner;
@@ -36,8 +36,9 @@ internal static partial class HudPanels
 
     internal static HudPanel Register(string id, HudPanelOptions options)
     {
-        if (!Available) return new(new("", id ?? ""), "", new() { Width = 1, Height = 1 });
-        var owner = RequireOwner();
+        // a late call registers nothing: the inert handle of an overlay that is not here, where it threw "from live mod code"
+        if (!ModContext.TryCaller("Hud.Panel", out var caller) || !Available) return new(new("", id ?? ""), "", new() { Width = 1, Height = 1 });
+        var owner = RequireOwner(caller);
         return Add(new(owner.Info.Id, id), owner.Info.Name, options, owner, 0);
     }
 
@@ -141,8 +142,9 @@ internal static partial class HudPanels
 
     internal static HudArrangement? Begin()
     {
-        if (!Available) return null;
-        var owner = RequireOwner();
+        // a late call begins nothing (null), where it threw "from live mod code"
+        if (!ModContext.TryCaller("Hud.BeginArrangement", out var caller) || !Available) return null;
+        var owner = RequireOwner(caller);
         HudArrangement lease;
         lock (Gate)
         {
@@ -182,8 +184,10 @@ internal static partial class HudPanels
     // a mod's lease lives while its mod does; Kiln's own has no mod to end it
     private static bool Live(HudArrangement lease) => lease.Owner is null || lease.Owner is { Alive: true, Unloading: false };
 
+    // a late call edits nothing with its mod's lease (it is not Live then) nor with another's
     private static bool CanEdit(HudArrangement lease) =>
-        lease == _editor && (lease.Owner is null || (lease.Owner == UiModCalls.Caller && Live(lease)));
+        lease == _editor && (lease.Owner is null ||
+                             (Live(lease) && ModContext.TryCaller("HudArrangement", out var caller) && ReferenceEquals(lease.Owner, caller)));
 
     private static HudPanelLayout? Override(HudPanel panel) =>
         Changes.TryGetValue(panel, out var value) ? value : panel.Saved;

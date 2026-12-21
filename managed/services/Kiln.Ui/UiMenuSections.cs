@@ -230,8 +230,9 @@ public static unsafe partial class Ui
     /// <see cref="UiMenuSection.Id"/>, or one more than the rail holds is refused: the handle says why
     /// (<see cref="UiMenuSectionHandle.RefusedReason"/>) and so does kiln.log. Owned by the calling mod (off the tick thread:
     /// the mod whose code the callbacks are): Dispose removes the section, and so does the mod unloading. Any thread. Shown in
-    /// the Kiln menu of kiln.ui with the redesign's layout (0.2.0-dev.32.2 and later); an older menu has no rail.
-    /// Experimental (KILNX033).
+    /// the Kiln menu of kiln.ui with the redesign's layout (0.2.0-dev.32.2 and later); an older menu has no rail. A late call
+    /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) is refused:
+    /// <see cref="UiMenuSectionHandle.RefusedReason"/> says the mod has unloaded (since 1.0). Experimental (KILNX033).
     /// </summary>
     /// <exception cref="ArgumentException"><paramref name="modId"/> or <see cref="UiMenuSection.Title"/> is blank, or
     /// <see cref="UiMenuSection.Draw"/> is null.</exception>
@@ -254,7 +255,11 @@ public static unsafe partial class Ui
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modId);
         ArgumentNullException.ThrowIfNull(section);
-        return MenuSections.Add(modId, section, UiModCalls.Caller ?? MenuSections.OwnerOf(section));
+        // a late call (the calling mod, or the mod whose code the callbacks are, has unloaded): refused, never Kiln's own
+        if (!UiModCalls.TryCaller("Ui.AddMenuSection", out var owner)) return new UiMenuSectionHandle(null, UiModCalls.Unloaded);
+        owner ??= MenuSections.OwnerOf(section);
+        if (UiModCalls.Late("Ui.AddMenuSection", owner)) return new UiMenuSectionHandle(null, UiModCalls.Unloaded);
+        return MenuSections.Add(modId, section, owner);
     }
 
     /// <summary>
@@ -457,9 +462,8 @@ internal static class MenuSections
         }
         if (owner is not null)
         {
-            owner.Retiring += retired;
-            if (!owner.Alive) retired!();  // its unload took the Retiring list between RequireAlive and the line above
-            if (entry!.Removed) owner.Retiring -= retired;  // gone meanwhile (Dispose, a Draw that threw): nothing left to do
+            if (!owner.TryOnRetiring(retired!)) retired!();  // its unload ran between RequireAlive and here
+            else if (entry!.Removed) owner.Retiring -= retired;  // gone meanwhile (Dispose, a Draw that threw): nothing left to do
         }
         return entry!.Handle;
     }

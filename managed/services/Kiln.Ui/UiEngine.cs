@@ -16,6 +16,36 @@ internal static class UiModCalls
     /// gets the existing "the mod is unloading".</summary>
     internal static bool Late(string api, ModContext? mod) => mod is not { Alive: false } && ModContext.LateCall(api, mod);
 
+    /// <summary>The reason a Kiln.Ui member gives a late call where its answer carries one (a refused result, an inert
+    /// handle's Detail).</summary>
+    internal const string Unloaded = "the mod has unloaded";
+
+    /// <summary>The handle a late call gets where the member returns one: disposing it does nothing.</summary>
+    internal static IDisposable Nothing() => new UiEngine.Handle(static () => { });
+
+    /// <summary>The task a late call gets where the member returns one: canceled, as the mod's unload cancels the requests
+    /// it left open.</summary>
+    internal static Task<T> Canceled<T>() => Task.FromCanceled<T>(new CancellationToken(canceled: true));
+
+    /// <summary>The calling mod of the Kiln.Ui member <paramref name="api"/> (null: Kiln's own call), or false for a late call:
+    /// code of a mod that unloaded with no mod on its thread (its own thread, a timer, or an await that resumes after the
+    /// unload), or of a boot author after its OnBoot. <see cref="ModContext.TryCaller"/> logs that once per mod and API; the
+    /// member then returns its "did nothing" value and throws nothing. A retired mod's own call (its instance on the thread)
+    /// passes, so a member's existing "the mod is unloading" throw (<see cref="RequireAlive"/>) stays as it was. A member
+    /// without that throw asks <see cref="ModContext.TryCaller"/> itself, which refuses every late shape. Any thread.</summary>
+    internal static bool TryCaller(string api, out ModContext? mod) => ModContext.TryCaller(api, out mod) || mod is { Alive: false };
+
+    /// <summary><see cref="TryCaller(string, out ModContext?)"/> for a member that, with no mod on the thread, takes the mod
+    /// whose code it was handed (<see cref="ModContext.OwnerOf"/> of <paramref name="code"/>: a handler, a provider). False
+    /// also when that mod is a boot author after its OnBoot (<see cref="Late"/>).</summary>
+    internal static bool TryCaller(string api, Delegate code, out ModContext? mod)
+    {
+        if (!TryCaller(api, out mod)) return false;
+        if (mod is not null) return true;
+        mod = ModContext.OwnerOf(code);
+        return !Late(api, mod);
+    }
+
     /// <summary>The native owner id of a mod (0 = Kiln's own).</summary>
     public static ulong OwnerId(ModContext? mod) => mod?.Owner ?? 0;
 
@@ -345,10 +375,9 @@ internal static unsafe partial class UiEngine
 
     public static HudLine AddHud(string id, HudAnchor anchor)
     {
-        var owner = UiModCalls.Caller;
         // a late call (code of a mod that unloaded): a line that is never listed, so it never shows (and never takes over
         // the line of that id the next load of the mod holds)
-        if (UiModCalls.Late("Hud.Show", owner)) return new HudLine(id, anchor, null) { Disposed = true };
+        if (!UiModCalls.TryCaller("Hud.Show", out var owner)) return new HudLine(id, anchor, null) { Disposed = true };
         HudLine line;
         lock (Lock)
         {
@@ -486,8 +515,7 @@ internal static unsafe partial class UiEngine
 
     public static IDisposable AddConfigPage(string modId, Action<UiDraw> draw)
     {
-        var owner = UiModCalls.Caller;
-        if (UiModCalls.Late("Ui.AddConfigPage", owner)) return new Handle(static () => { });  // a late call adds nothing
+        if (!UiModCalls.TryCaller("Ui.AddConfigPage", out var owner)) return UiModCalls.Nothing();  // a late call adds nothing
         UiModCalls.Watch(owner);
         Handle? h = null;
         h = new Handle(() =>
@@ -1777,8 +1805,7 @@ internal sealed class OwnedList<T>(string api) where T : Delegate
     public void Add(T? fn)
     {
         if (fn is null) return;
-        var owner = UiModCalls.Caller;
-        if (UiModCalls.Late(api, owner)) return;
+        if (!UiModCalls.TryCaller(api, out var owner)) return;
         UiModCalls.Watch(owner);
         lock (_lock)
         {

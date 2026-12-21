@@ -50,7 +50,8 @@ public sealed unsafe partial class UiDraw
     /// <see cref="DropTarget"/> of the same kind takes the payload when it is released there. Works after any widget, also
     /// one without an id (text, an image). Released over anything but a target of its kind, nothing is delivered; if the
     /// widget stops being drawn while the button is held, the drag goes on with the payload of the last frame it was drawn.
-    /// Since 0.2.0-dev.30.3 (mod API 0.2.13).
+    /// Since 0.2.0-dev.30.3 (mod API 0.2.13). A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+    /// carries nothing and answers false (since 1.0).
     /// </summary>
     /// <param name="kind">What the payload is (<c>"stack"</c>, <c>"chest-slot"</c>): your own name, matched exactly. Kinds are
     /// your mod's own: another mod's drop target of the same name never gets your payload, nor you theirs.</param>
@@ -70,8 +71,9 @@ public sealed unsafe partial class UiDraw
             throw new ArgumentException($"a drag payload holds at most {UiNative.DragPayloadMax} bytes of UTF-8", nameof(payload));
         var t = UiNative.Drag;
         if (t == null || t->DragSource == null) return false;
+        if (!ModContext.TryCaller("UiDraw.DragSource", out var mod)) return false;  // a late call: no drag, not even of Kiln's kinds
         var bytes = Utf8.Of(payload);
-        return t->DragSource(Utf8.Of(UiDragKinds.Of(UiModCalls.Caller, kind)), bytes.Ptr, bytes.Len, Utf8.Of(preview ?? "")) != 0;
+        return t->DragSource(Utf8.Of(UiDragKinds.Of(mod, kind)), bytes.Ptr, bytes.Len, Utf8.Of(preview ?? "")) != 0;
     }
 
     [ThreadStatic] private static byte[]? _dropBuf;
@@ -80,7 +82,8 @@ public sealed unsafe partial class UiDraw
     /// Makes the widget drawn last a drop target for payloads of <paramref name="kind"/> (Dear ImGui's drag and drop): the
     /// payload's text on the frame a <see cref="DragSource"/> of that kind (of your mod) is released over it, else null.
     /// Call it right after the widget, every frame. While such a payload hovers the widget, it is highlighted. Since
-    /// 0.2.0-dev.30.3 (mod API 0.2.13).
+    /// 0.2.0-dev.30.3 (mod API 0.2.13). A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+    /// takes nothing and answers null (since 1.0).
     /// </summary>
     /// <returns>The payload once, on the release; null on every other frame, and on a kiln.ui without drag and drop (an older Kiln).</returns>
     /// <exception cref="ArgumentException"><paramref name="kind"/> is null or empty.</exception>
@@ -93,10 +96,11 @@ public sealed unsafe partial class UiDraw
         ArgumentException.ThrowIfNullOrEmpty(kind);
         var t = UiNative.Drag;
         if (t == null || t->DropTarget == null) return null;
+        if (!ModContext.TryCaller("UiDraw.DropTarget", out var mod)) return null;  // a late call takes no payload, not even of Kiln's kinds
         _dropBuf ??= GC.AllocateArray<byte>(UiNative.DragPayloadMax, pinned: true);
         nuint len = 0;
         bool got;
-        fixed (byte* b = _dropBuf) got = t->DropTarget(Utf8.Of(UiDragKinds.Of(UiModCalls.Caller, kind)), b, (nuint)_dropBuf.Length, &len) != 0;
+        fixed (byte* b = _dropBuf) got = t->DropTarget(Utf8.Of(UiDragKinds.Of(mod, kind)), b, (nuint)_dropBuf.Length, &len) != 0;
         return got ? Encoding.UTF8.GetString(_dropBuf, 0, (int)Math.Min(len, (nuint)_dropBuf.Length)) : null;
     }
 }

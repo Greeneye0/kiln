@@ -77,7 +77,8 @@ public static unsafe partial class Ui
     /// The mod is listed in Settings even with no config. Several rows are drawn in the order they were added. Owned by the
     /// calling mod (off the tick thread: the mod whose code the callbacks are): Dispose removes the row, and so does the mod
     /// unloading. Any thread. A callback that throws is logged once to your mod's log and the row shows that something went
-    /// wrong. Experimental (KILNX033).
+    /// wrong. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) adds no
+    /// row: its handle disposes nothing (since 1.0). Experimental (KILNX033).
     /// </summary>
     /// <exception cref="ArgumentException"><paramref name="modId"/> is blank, or <see cref="UiSettingsActions.Buttons"/> is null
     /// or holds a null button.</exception>
@@ -95,7 +96,11 @@ public static unsafe partial class Ui
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modId);
         ArgumentNullException.ThrowIfNull(actions);
-        return SettingsActions.Add(modId, actions, UiModCalls.Caller ?? SettingsActions.OwnerOf(actions));
+        // a late call (the calling mod, or the mod whose code the callbacks are, has unloaded): no row, not even Kiln's own
+        if (!UiModCalls.TryCaller("Ui.AddSettingsActions", out var owner)) return UiModCalls.Nothing();
+        owner ??= SettingsActions.OwnerOf(actions);
+        if (UiModCalls.Late("Ui.AddSettingsActions", owner)) return UiModCalls.Nothing();
+        return SettingsActions.Add(modId, actions, owner);
     }
 }
 
@@ -151,8 +156,7 @@ internal static class SettingsActions
             {
                 lock (Lock) _rows = _rows.Where(r => !ReferenceEquals(r.Owner, owner)).ToArray();
             }
-            owner.Retiring += Retired;
-            if (!owner.Alive) Retired();  // its unload took the Retiring list between RequireAlive and the line above
+            if (!owner.TryOnRetiring(Retired)) Retired();  // its unload ran between RequireAlive and here
         }
         return h;
     }

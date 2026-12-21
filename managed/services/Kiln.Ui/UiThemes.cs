@@ -241,7 +241,10 @@ internal static unsafe partial class UiThemes
         if (spec.Rounding is { } r && !(r >= 0 && r <= 64)) throw new ArgumentException("Rounding is 0 to 64 pixels", nameof(spec));
         foreach (var (k, v) in spec.Vars)
             if (!float.IsFinite(v.X) || !float.IsFinite(v.Y)) throw new ArgumentException($"Vars[{k}] is not a number", nameof(spec));
-        var owner = UiModCalls.Caller;
+        // a late call: a theme Kiln does not keep, which draws nothing of its own and is never offered (it never takes the
+        // place of Kiln's own theme of that name)
+        if (!UiModCalls.TryCaller("Ui.Themes.Define", out var owner))
+            return new UiTheme(ModId(owner) + ":" + name, name, null) { DisplayName = spec.Name ?? name, Base = spec.Base };
         UiModCalls.Watch(owner);
         UiModCalls.RequireAlive(owner);
         var id = ModId(owner) + ":" + name;
@@ -314,7 +317,7 @@ internal static unsafe partial class UiThemes
         ArgumentNullException.ThrowIfNull(bytes);
         var t = UiNative.Looks;
         if (t == null || t->FontLoad == null || bytes.Length == 0) return null;
-        var owner = UiModCalls.Caller;
+        if (!ModContext.TryCaller("Ui.LoadFont", out var owner)) return null;  // a late call loads nothing, not even as Kiln's own
         UiModCalls.Watch(owner);
         ulong h;
         fixed (byte* p = bytes) h = t->FontLoad(UiModCalls.OwnerId(owner), p, (nuint)bytes.Length);
@@ -407,7 +410,8 @@ public static partial class Ui
         /// <param name="name">1 to 64 of <c>a-z 0-9 . _ -</c>; the theme's <see cref="UiTheme.Id"/> is <c>&lt;mod id&gt;:&lt;name&gt;</c>.</param>
         /// <param name="spec">What it looks like.</param>
         /// <returns>The theme, owned by the calling mod. On a dedicated server, or where the overlay does not draw, it draws
-        /// nothing of its own and is never offered.</returns>
+        /// nothing of its own and is never offered; the same for a late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+        /// whose theme Kiln does not keep (since 1.0).</returns>
         /// <exception cref="ArgumentException">A bad name, a base other than Game or Kiln, a value out of range.</exception>
         [AnyThread]
         public static UiTheme Define(string name, UiThemeSpec spec)
@@ -427,8 +431,9 @@ public static partial class Ui
 
     /// <summary>A TrueType or OpenType font (TTF or OTF) for your own windows (a theme's <see cref="UiThemeSpec.Font"/>, or
     /// <see cref="UiDraw.ModFont(UiFontFile)"/>). Null when it is no font, on a server or without drawing, or past Kiln's font
-    /// budget (8 mod fonts at once, 8 MiB each, 24 MiB together; kiln.log says why). It joins the overlay's font atlas at the
-    /// next frame. Since 0.2.0-dev.29.16.</summary>
+    /// budget (8 mod fonts at once, 8 MiB each, 24 MiB together; kiln.log says why), and for a late call
+    /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) (since 1.0). It joins the overlay's
+    /// font atlas at the next frame. Since 0.2.0-dev.29.16.</summary>
     [AnyThread]
     public static UiFontFile? LoadFont(byte[] ttf)
     {
@@ -442,7 +447,8 @@ public static partial class Ui
     public static UiFontFile? LoadFont(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var full = Path.IsPathRooted(path) ? path : Path.Combine(ModFiles.ContentDirectory(ModContext.CurrentMod?.Info.Directory ?? AppContext.BaseDirectory), path);
+        if (!ModContext.TryCaller("Ui.LoadFont", out var mod)) return null;  // a late call reads and loads nothing
+        var full = Path.IsPathRooted(path) ? path : Path.Combine(ModFiles.ContentDirectory(mod?.Info.Directory ?? AppContext.BaseDirectory), path);
         var info = new FileInfo(full);
         if (!info.Exists || info.Length > 8 << 20) return null;
         return LoadFont(File.ReadAllBytes(full));

@@ -8,7 +8,8 @@ public static partial class Hud
 
     /// <summary>Register a self-drawn HUD panel from live mod code. Any thread. Calling again with the same
     /// case-sensitive id in this load returns the first handle with its original options. An unavailable overlay
-    /// returns an inert handle. Disposal or unloading removes the registration and keeps the player's saved layout.</summary>
+    /// returns an inert handle, and so does a late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+    /// (since 1.0; it threw before). Disposal or unloading removes the registration and keeps the player's saved layout.</summary>
     /// <param name="id">A stable local id of up to 256 UTF-16 units, nonblank and without control characters.</param>
     /// <param name="options">The default layout and optional preview. Use the returned handle in
     /// <see cref="RenderFrameEvent"/> or <see cref="Ui.Frame"/> to draw the panel yourself.</param>
@@ -24,7 +25,8 @@ public static partial class Hud
 
     /// <summary>Start an exclusive layout preview as the calling mod. Returns null on an unavailable client or
     /// while another lease is active. Use your own screen for controls. Apply to save, or dispose on close to
-    /// discard changes. Unloading the editor also cancels.</summary>
+    /// discard changes. Unloading the editor also cancels. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) begins
+    /// nothing and returns null (since 1.0; it threw before).</summary>
     [AnyThread]
     public static HudArrangement? BeginArrangement() => HudPanels.Begin();
 }

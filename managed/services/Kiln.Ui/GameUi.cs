@@ -604,7 +604,7 @@ public sealed class MenuEntry : IDisposable
 
     /// <summary>The menu the entry is in.</summary>
     public MenuLocation Location { get; }
-    /// <summary>Where the entry sits: lower first (see <see cref="Ui.Menus.Add"/>).</summary>
+    /// <summary>Where the entry sits: lower first (see <see cref="Menus.Add"/>).</summary>
     public int Order { get; }
     internal ModContext? Owner { get; }
 
@@ -668,14 +668,17 @@ public static class Menus
     /// server, unsupported build). The game's menus do not scroll by themselves. By default (the player's Kiln setting
     /// <c>modEntries</c>: Auto, Few, Always, Never) the pause menu draws every entry where Kiln can make it scroll,
     /// and a menu that cannot scroll draws mods' entries only while it has at most 3 of them; an entry that is not
-    /// drawn is chosen from Kiln's Mods page ("Menu entries") instead, and <c>OnClick</c> runs the same way.</summary>
+    /// drawn is chosen from Kiln's Mods page ("Menu entries") instead, and <c>OnClick</c> runs the same way. A late call
+    /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) adds nothing and returns null
+    /// (since 1.0).</summary>
     public static MenuEntry? Add(MenuLocation where, UiText text, Action onClick, int order = 0)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(onClick);
+        if (!ModContext.TryCaller("Ui.Menus.Add", out var owner)) return null;  // a late call adds nothing, not even as Kiln's own
         UiEngine.EnsureStarted();
         if (!UiNative.HasGameUi) return null;
-        var e = new MenuEntry(where, text, onClick, order, UiModCalls.Caller);
+        var e = new MenuEntry(where, text, onClick, order, owner);
         ulong h = 0;
         var label = text.ToString();
         var rc = UiNative.T->MenuAdd(0, (uint)where, order, Utf8.Of(label), &OnEntry, null, &h);
@@ -701,13 +704,16 @@ public static class Menus
     /// is on and no mod hid it, so a mod setting this to <c>true</c> never shows an entry the player hid. The Kiln menu's key
     /// still opens the menu while the entry is hidden. Mods' own entries (<see cref="Add"/>) are not affected by either.
     /// <para>Reading it answers whether the entry shows now: false while any mod hides it or the player turned it off
-    /// (since 0.2.0-dev.33.23; it could only be set before).</para></remarks>
+    /// (since 0.2.0-dev.33.23; it could only be set before).</para>
+    /// <para>A late set (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) changes nothing
+    /// (since 1.0).</para></remarks>
     public static bool KilnEntryVisible
     {
         get => KilnEntryShown;
         set
         {
-            var mod = UiModCalls.Caller;
+            // a late set hides nothing and takes back no hide, not even Kiln's own (a hide with no mod's call)
+            if (!ModContext.TryCaller("Ui.Menus.KilnEntryVisible", out var mod)) return;
             SetModEntryHidden(mod, !value);
             if (!value) UiModCalls.Watch(mod);  // its unload takes its hide back (UiEngine.Retire -> RemoveOwnedBy)
         }
