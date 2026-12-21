@@ -193,13 +193,19 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   folder, inside a game or server folder or Kiln's state or settings folder, a link, a file, a network path, not
   writable, too small, a path the game reads longer than 259 characters (Windows), a link or special file inside the data
   folder, a target that already holds an entry of a name the move would make there.
-- **Lock files** at the top of a data folder are `quick.lock`, `library-usage.lock` and `data-folder.lock`, by their names; inside `nexus/`
-  every `*.lock`. Any other `*.lock` at the top is an entry the launcher does not know. (0.2.0-dev.32.8) The save
+- **Lock files** at the top of a data folder are `quick.lock`, `library-usage.lock` and `data-folder.lock`, by their names;
+  below the top, by folder and name (`data_folder::is_subdir_lock`): every `*.lock` in `nexus/` and `updates/`,
+  `crucible/instance.lock` (held by the launcher that takes kiln:// links, for its whole session), the cook tools' unpack
+  lock `cooktools/<copy id>.lock` and `state/render-startup.lock` (held by the Linux launcher for its whole session). Any
+  other `*.lock` is an entry or a file the launcher does not know. (0.2.0-dev.32.8) The save
   backups' lock folder `save-locks/` (`data_folder::SAVE_LOCKS`, `is_lock_folder`: `saves` takes
   `save-locks/<sha256 of the game's id>`, an empty file per game, for every backup, restore and deletion of a backup)
   is lock files too while it holds only empty regular files (anything else in it makes it an entry the launcher does not
-  know). Lock files are never copied; the old copy's removal removes them, `save-locks/` with its files, and a default
-  root keeping them is still empty (a move back there is not refused for them).
+  know). Lock files are never copied, and a move never reads them (0.2.0-dev.33.25, kiln#381: Windows refuses reading a
+  file another handle has locked, os error 33, and every move there failed on `crucible/instance.lock`); the new place's
+  launcher makes its own after the restart. The old copy's removal removes them by name (those in a folder the launcher
+  does not know, such as `crucible/`, stay with that folder), `save-locks/` with its files, and a default root keeping
+  them is still empty (a move back there is not refused for them).
 - **Lock** `data-folder.lock` in the data root (`data_folder::DataLock`): shared by every launcher process from dev.26 on
   for as long as it runs, by `kiln` for its whole command when the root exists, and by `kilnctl` for every command
   that uses the root (the library, profiles, client and bundle installs, `deploy --bundle`, `backup`, `report`; for
@@ -361,8 +367,8 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   "it differs from the file in the old folder (added, changed or replaced after the move stopped, or the old folder's
   file changed since)", "it is a link, which Kiln never follows or removes", "it is not a plain file or folder", "the
   move copied nothing by this name" (a top-level entry the journal does not list), "the old folder has no such folder,
-  so Kiln cannot tell that the move made it" (an empty folder), "the move never copies this file" (`nexus/*.lock`, the
-  hash cache). The launcher's own files at the target's top (lock files and `save-locks/`; at a default root the pointer,
+  so Kiln cannot tell that the move made it" (an empty folder), "the move never copies this file" (a lock file below the
+  top, `nexus/*.lock` or `crucible/instance.lock`, and the hash cache). The launcher's own files at the target's top (lock files and `save-locks/`; at a default root the pointer,
   the journal and the file record, and the entry holding Kiln's state) are not the copy's and stay without a word. Leftovers of the
   move's marker writes (`.kiln-data-move.json.tmp`, `.kiln-data-folder.json.tmp`) go only when their content shows they
   are this move's (the journal's id; a folder marker created at or after the move started); any other stays, named ("its
