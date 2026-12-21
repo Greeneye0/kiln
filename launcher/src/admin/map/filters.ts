@@ -1,37 +1,45 @@
 // Pure marker filter & count helpers for the admin map (MapView.tsx + engine.ts).
-// Kept free of Leaflet and DOM APIs so unit tests can exercise every filter and count edge case directly.
+// Kept free of Leaflet and DOM APIs so unit tests can exercise every filter, slider, and count edge case directly.
 import type { MarkerData, MarkerPoint } from "./engine";
 
-export const CHEST_LV_STEPS = [5, 10, 13, 15, 20, 27, 30, 35, 40, 45, 50] as const;
-export const CHEST_LV_MIN = CHEST_LV_STEPS[0];
-export const CHEST_LV_MAX = CHEST_LV_STEPS[CHEST_LV_STEPS.length - 1];
+export const CHEST_LV_MIN = 5;
+export const CHEST_LV_MAX = 50;
+export const CHEST_LV_STEP = 1;
 export const DEFAULT_CHEST_LV: readonly [number, number] = [CHEST_LV_MIN, CHEST_LV_MAX];
 
-/** Snaps any finite number to the nearest step in CHEST_LV_STEPS so `<select>` controls and filter predicates never diverge. */
-export function snapChestLvStep(value: number): number {
+/** Clamps and rounds any finite number to an integer chest level within `[5, 50]`. */
+export function clampChestLv(value: number): number {
   if (!Number.isFinite(value) || value <= CHEST_LV_MIN) return CHEST_LV_MIN;
   if (value >= CHEST_LV_MAX) return CHEST_LV_MAX;
-  let best: number = CHEST_LV_MIN;
-  let bestDist = Infinity;
-  for (const step of CHEST_LV_STEPS) {
-    const d = Math.abs(value - step);
-    if (d < bestDist) {
-      best = step;
-      bestDist = d;
-    }
-  }
-  return best;
+  return Math.round(value);
 }
 
-/** Validates and orders a stored or edited chest-level tuple to `[min, max]` steps within `[5, 50]`. */
+/** Maps a normalized horizontal slider position `ratio` in `[0, 1]` to an integer chest level in `[5, 50]`. */
+export function chestLvFromRatio(ratio: number): number {
+  if (!Number.isFinite(ratio) || ratio <= 0) return CHEST_LV_MIN;
+  if (ratio >= 1) return CHEST_LV_MAX;
+  return clampChestLv(CHEST_LV_MIN + ratio * (CHEST_LV_MAX - CHEST_LV_MIN));
+}
+
+/** Picks which slider thumb (`"min"` or `"max"`) a track press at `targetLv` should move. */
+export function pickChestLvThumb(cur: readonly [number, number], targetLv: number): "min" | "max" {
+  const [lo, hi] = normalizeChestLv(cur);
+  const v = clampChestLv(targetLv);
+  if (v < lo) return "min";
+  if (v > hi) return "max";
+  if (lo === hi) return lo >= CHEST_LV_MAX ? "min" : "max";
+  return v - lo <= hi - v ? "min" : "max";
+}
+
+/** Validates and orders a stored or edited chest-level tuple to integer `[min, max]` bounds within `[5, 50]`. */
 export function normalizeChestLv(raw: unknown): [number, number] {
   if (!Array.isArray(raw) || raw.length < 2) return [CHEST_LV_MIN, CHEST_LV_MAX];
   const [a, b] = raw;
   if (typeof a !== "number" || !Number.isFinite(a) || typeof b !== "number" || !Number.isFinite(b)) {
     return [CHEST_LV_MIN, CHEST_LV_MAX];
   }
-  const s0 = snapChestLvStep(a);
-  const s1 = snapChestLvStep(b);
+  const s0 = clampChestLv(a);
+  const s1 = clampChestLv(b);
   return s0 <= s1 ? [s0, s1] : [s1, s0];
 }
 
@@ -43,13 +51,13 @@ export function isChestLvNarrowed(chestLv: readonly [number, number]): boolean {
 
 export function setChestLvMin(cur: readonly [number, number], nextMin: number): [number, number] {
   const [, hi] = normalizeChestLv(cur);
-  const lo = snapChestLvStep(nextMin);
+  const lo = clampChestLv(nextMin);
   return [lo, Math.max(lo, hi)];
 }
 
 export function setChestLvMax(cur: readonly [number, number], nextMax: number): [number, number] {
   const [lo] = normalizeChestLv(cur);
-  const hi = snapChestLvStep(nextMax);
+  const hi = clampChestLv(nextMax);
   return [Math.min(lo, hi), hi];
 }
 

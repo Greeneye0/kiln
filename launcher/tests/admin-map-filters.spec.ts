@@ -1,8 +1,10 @@
-// End-to-end UX verification for the Admin Map's Chest level and Hide found filters:
-//   - default [5, 50] renders plain category counts, no inline Reset, and no on-map filter pill;
-//   - narrowing Chest level updates category badges (e.g. 3/5), the bottom markersOn summary and hidden-markers note,
-//     shows the inline Reset control on Markers, and shows the floating on-map filter pill across tabs, with the side
-//     panel closed, after page reload, and at phone width (390×844) without colliding with corner controls or routes;
+// End-to-end UX verification for the Admin Map's dual-thumb Chest level slider and Hide found filters:
+//   - default [5, 50] renders plain category counts, 5–50 slider readout, no inline Reset, and no on-map filter pill;
+//   - dragging or keyboard-adjusting the Chest level slider updates category badges (e.g. 3/5), the bottom markersOn
+//     summary and hidden-markers note, shows the inline Reset control on Markers, and shows the floating on-map filter
+//     pill across tabs, with the side panel closed, after page reload, and at phone width (390×844) without colliding
+//     with corner controls or routes;
+//   - overlapped single-level thumbs (e.g. 15–15) separate cleanly when dragged either left or right;
 //   - Hide found updates category and summary counts and shows a one-click Show pill on the map when hiding markers.
 import { expect, test, type Page } from "@playwright/test";
 import { kapServer } from "./fixtures/kapServer";
@@ -66,31 +68,60 @@ async function mountMap(page: Page, savedUi?: Record<string, unknown>) {
   await expect(page.locator(".ka-map.leaflet-container")).toBeVisible({ timeout: 30_000 });
 }
 
-test("chest level filter shows accurate counts, inline Reset, and an on-map Reset pill across tabs, collapsed sidebar, and reload", async ({ page }) => {
+function sliderX(box: { x: number; width: number }, lv: number): number {
+  return box.x + 8 + ((lv - 5) / 45) * (box.width - 16);
+}
+
+test("sliding the chest level range updates counts, inline Reset, keyboard bounds, and the on-map Reset pill across tabs and reload", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await mountMap(page);
 
   const goldCat = page.locator(".ka-map-cat", { hasText: "Gold Chests" });
   const shrineCat = page.locator(".ka-map-cat", { hasText: "Flame Shrines" });
   const lvGroup = page.getByRole("group", { name: "Chest level" });
-  const maxSelect = page.getByLabel("Maximum chest level");
+  const slider = lvGroup.locator(".ka-map-lv-slider");
+  const readout = lvGroup.locator("[data-chest-lv-readout]");
+  const minSlider = page.getByLabel("Minimum chest level");
+  const maxSlider = page.getByLabel("Maximum chest level");
   const pill = page.locator('[data-map-filter="chest-level"]');
 
-  // Unfiltered default [5, 50]: plain counts, no inline Reset, no map pill.
+  // Unfiltered default [5, 50]: plain counts, 5–50 readout, no inline Reset, no map pill.
+  await expect(readout).toHaveText("5–50");
   await expect(goldCat.locator("small")).toHaveText("5");
   await expect(shrineCat.locator("small")).toHaveText("2");
   await expect(lvGroup.getByRole("button", { name: "Reset" })).toHaveCount(0);
   await expect(pill).toHaveCount(0);
   await expect(page.locator(".ka-map-panel")).toContainText("7 of 7 markers on");
 
-  // Narrow upper bound to 15 (keeps lv 0, lv 3, lv 15; hides lv 27 and lv 45).
-  await maxSelect.selectOption("15");
+  // Slide the upper thumb smoothly from 50 down to 15 (keeps lv 0, lv 3, lv 15; hides lv 27 and lv 45).
+  const box = (await slider.boundingBox())!;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(sliderX(box, 50), y);
+  await page.mouse.down();
+  await page.mouse.move(sliderX(box, 30), y, { steps: 4 });
+  await page.mouse.move(sliderX(box, 15), y, { steps: 4 });
+  await page.mouse.up();
+
+  await expect(maxSlider).toHaveValue("15");
+  await expect(readout).toHaveText("5–15");
   await expect(goldCat.locator("small")).toHaveText("3/5");
   await expect(goldCat).toHaveAttribute("title", "Gold Chests (3 of 5 shown)");
   await expect(shrineCat.locator("small")).toHaveText("2");
   await expect(lvGroup.getByRole("button", { name: "Reset" })).toBeVisible();
   await expect(page.locator(".ka-map-panel")).toContainText("5 of 7 markers on");
   await expect(page.locator("[data-markers-hidden]")).toContainText("2 markers in enabled categories hidden by active filters.");
+
+  // Keyboard navigation adjusts Minimum chest level by integer steps and Home returns it to 5.
+  await minSlider.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(minSlider).toHaveValue("6");
+  await expect(readout).toHaveText("6–15");
+  // At 6–15, starter Springlands lv 3 chest is also hidden -> 2/5 shown.
+  await expect(goldCat.locator("small")).toHaveText("2/5");
+  await page.keyboard.press("Home");
+  await expect(minSlider).toHaveValue("5");
+  await expect(readout).toHaveText("5–15");
+  await expect(goldCat.locator("small")).toHaveText("3/5");
 
   // Floating on-map pill shows exact range + hidden count even on Live tab and when sidebar is closed.
   await expect(pill).toContainText("Chest level 5–15");
@@ -114,13 +145,15 @@ test("chest level filter shows accurate counts, inline Reset, and an on-map Rese
 
   await page.locator(".ka-map-sidetoggle").click();
   await page.getByRole("tab", { name: "Markers", exact: true }).click();
-  await expect(maxSelect).toHaveValue("50");
+  await expect(minSlider).toHaveValue("5");
+  await expect(maxSlider).toHaveValue("50");
+  await expect(readout).toHaveText("5–50");
   await expect(goldCat.locator("small")).toHaveText("5");
   await expect(page.locator(".ka-map-panel")).toContainText("7 of 7 markers on");
   await expect(page.locator("[data-markers-hidden]")).toHaveCount(0);
 });
 
-test("hideFound updates category and summary counts, shows an on-map Show pill, and fits phone width without colliding with controls", async ({ page }) => {
+test("overlapped single-level thumbs separate cleanly in either drag direction, and phone layout fits without collisions", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mountMap(page, {
     view: { x: 5120, z: 5120, zoom: 5 },
@@ -134,7 +167,12 @@ test("hideFound updates category and summary counts, shows an on-map Show pill, 
   });
 
   const goldCat = page.locator(".ka-map-cat", { hasText: "Gold Chests" });
+  const lvGroup = page.getByRole("group", { name: "Chest level" });
+  const slider = lvGroup.locator(".ka-map-lv-slider");
+  const readout = lvGroup.locator("[data-chest-lv-readout]");
+
   // idx 0 (lv 0) is hidden by hideFound; idx 1 (lv 3), idx 3 (lv 27), idx 4 (lv 45) are hidden by [15, 15]; only idx 2 (lv 15) stays.
+  await expect(readout).toHaveText("15");
   await expect(goldCat.locator("small")).toHaveText("1/5");
   await expect(page.locator(".ka-map-panel")).toContainText("3 of 7 markers on");
 
@@ -163,8 +201,17 @@ test("hideFound updates category and summary counts, shows an on-map Show pill, 
   expect(apart(filtersBox, routeBox)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
-  // Clicking Show on the hide-found pill unchecks Hide found and restores idx 0 (lv 0).
+  // Dragging left from overlapped [15, 15] separates the lower thumb to [5, 15] without moving upper thumb 15.
+  const sBox = (await slider.boundingBox())!;
+  const sy = sBox.y + sBox.height / 2;
+  await page.mouse.move(sliderX(sBox, 15), sy);
+  await page.mouse.down();
+  await page.mouse.move(sliderX(sBox, 5), sy, { steps: 4 });
+  await page.mouse.up();
+  await expect(readout).toHaveText("5–15");
+
+  // Clicking Show on the hide-found pill unchecks Hide found and restores idx 0 (lv 0) -> 3/5 shown.
   await foundPill.getByRole("button", { name: "Show" }).click();
   await expect(foundPill).toHaveCount(0);
-  await expect(goldCat.locator("small")).toHaveText("2/5");
+  await expect(goldCat.locator("small")).toHaveText("3/5");
 });

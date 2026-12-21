@@ -1,8 +1,9 @@
-// Unit tests for the admin map's marker filters and counts (src/admin/map/filters.ts):
-//   - chest-level bounds normalization, step snapping, narrowing detection, min/max coupling and Reset;
+// Unit tests for the admin map's marker filters, dual-thumb range slider helpers, and counts (src/admin/map/filters.ts):
+//   - chest-level bounds normalization, integer clamping across 5..50, track ratio mapping, thumb selection, min/max
+//     coupling, narrowing detection, and Reset;
 //   - level predicate edge cases: lv == 0 POIs and unleveled Veilwater chests, starter chests with 0 < lv < 5 at the
-//     default 5..50 and narrowed 5..15 vs 10..50, single-step 15..15, and the 449 Gold Chests support case (185/449
-//     shown, 264 hidden when upper bound is 15);
+//     default 5..50 and narrowed 5..15 vs 6..50, intermediate levels (7, 18, 48), single-level 15..15, and the 449 Gold
+//     Chests support case (185/449 shown, 264 hidden when upper bound is 15);
 //   - accurate per-category and summary counts under chestLv, hideFound, and overlapping found + level-filtered points;
 //   - English i18n keys for active filter pills, category counts, and hidden-marker notes.
 import { describe, expect, test } from "bun:test";
@@ -10,27 +11,30 @@ import type { MarkerData, MarkerPoint } from "../src/admin/map/engine";
 import {
   CHEST_LV_MAX,
   CHEST_LV_MIN,
-  CHEST_LV_STEPS,
+  CHEST_LV_STEP,
   DEFAULT_CHEST_LV,
+  chestLvFromRatio,
+  clampChestLv,
   countMarkers,
   isChestLvNarrowed,
   isLevelFilteredOut,
   isMarkerPointVisible,
   normalizeChestLv,
+  pickChestLvThumb,
   resetChestLv,
   setChestLvMax,
   setChestLvMin,
-  snapChestLvStep,
 } from "../src/admin/map/filters";
 import { t } from "../src/i18n";
 
 const pt = (cat: number, lv: number, name = `P${lv}`): MarkerPoint => [cat, 5000, 5000, 50, name, "", lv, ""];
 
-describe("chest level range normalization and controls", () => {
-  test("default [5, 50] is not narrowed and resetChestLv returns a fresh copy", () => {
+describe("chest level slider normalization and controls", () => {
+  test("default [5, 50] with integer step 1 is not narrowed and resetChestLv returns a fresh copy", () => {
     expect(DEFAULT_CHEST_LV).toEqual([5, 50]);
     expect(CHEST_LV_MIN).toBe(5);
     expect(CHEST_LV_MAX).toBe(50);
+    expect(CHEST_LV_STEP).toBe(1);
     expect(isChestLvNarrowed(DEFAULT_CHEST_LV)).toBe(false);
     expect(isChestLvNarrowed([5, 50])).toBe(false);
 
@@ -40,30 +44,54 @@ describe("chest level range normalization and controls", () => {
     expect(resetChestLv()).toEqual([5, 50]);
   });
 
-  test("narrowing either bound marks the filter active", () => {
+  test("narrowing either bound by even 1 level marks the filter active", () => {
+    expect(isChestLvNarrowed([5, 49])).toBe(true);
+    expect(isChestLvNarrowed([6, 50])).toBe(true);
     expect(isChestLvNarrowed([5, 15])).toBe(true);
-    expect(isChestLvNarrowed([10, 50])).toBe(true);
-    expect(isChestLvNarrowed([15, 30])).toBe(true);
+    expect(isChestLvNarrowed([18, 32])).toBe(true);
     expect(isChestLvNarrowed([20, 20])).toBe(true);
   });
 
-  test("malformed, missing, or reversed stored values normalize cleanly to ordered valid steps", () => {
+  test("malformed, missing, fractional, or reversed stored values normalize cleanly to ordered integers in 5..50", () => {
     for (const bad of [null, undefined, {}, "5-15", [], [15], ["5", "15"], [NaN, 15], [5, Infinity], [null, 20]]) {
       expect(normalizeChestLv(bad)).toEqual([5, 50]);
     }
-    // Reversed tuple orders itself; arbitrary numbers snap to CHEST_LV_STEPS so <select> always matches an option.
     expect(normalizeChestLv([35, 13])).toEqual([13, 35]);
     expect(normalizeChestLv([1, 100])).toEqual([5, 50]);
-    expect(normalizeChestLv([14, 28])).toEqual([13, 27]);
-    expect(normalizeChestLv([14.6, 28])).toEqual([15, 27]);
-    for (const s of CHEST_LV_STEPS) expect(snapChestLvStep(s)).toBe(s);
+    expect(normalizeChestLv([14, 28])).toEqual([14, 28]);
+    expect(normalizeChestLv([14.4, 27.6])).toEqual([14, 28]);
+    for (let lv = CHEST_LV_MIN; lv <= CHEST_LV_MAX; lv++) {
+      expect(clampChestLv(lv)).toBe(lv);
+    }
   });
 
-  test("changing min or max pushes the opposite bound when needed", () => {
+  test("slider track ratio mapping and nearer-thumb selection cover full travel and overlapped endpoints", () => {
+    expect(chestLvFromRatio(-0.2)).toBe(5);
+    expect(chestLvFromRatio(0)).toBe(5);
+    expect(chestLvFromRatio(10 / 45)).toBe(15);
+    expect(chestLvFromRatio(0.5)).toBe(28);
+    expect(chestLvFromRatio(1)).toBe(50);
+    expect(chestLvFromRatio(1.4)).toBe(50);
+    expect(chestLvFromRatio(NaN)).toBe(5);
+
+    expect(pickChestLvThumb([5, 50], 12)).toBe("min");
+    expect(pickChestLvThumb([5, 50], 40)).toBe("max");
+    expect(pickChestLvThumb([15, 35], 10)).toBe("min");
+    expect(pickChestLvThumb([15, 35], 42)).toBe("max");
+    expect(pickChestLvThumb([15, 35], 25)).toBe("min");
+    expect(pickChestLvThumb([15, 35], 26)).toBe("max");
+    expect(pickChestLvThumb([20, 20], 12)).toBe("min");
+    expect(pickChestLvThumb([20, 20], 28)).toBe("max");
+    expect(pickChestLvThumb([5, 5], 5)).toBe("max");
+    expect(pickChestLvThumb([50, 50], 50)).toBe("min");
+  });
+
+  test("changing min or max pushes the opposite bound when dragged past it", () => {
     expect(setChestLvMax([5, 50], 15)).toEqual([5, 15]);
     expect(setChestLvMin([5, 15], 27)).toEqual([27, 27]);
     expect(setChestLvMax([27, 45], 13)).toEqual([13, 13]);
     expect(setChestLvMin([13, 35], 10)).toEqual([10, 35]);
+    expect(setChestLvMin([5, 50], 18)).toEqual([18, 50]);
   });
 });
 
@@ -92,20 +120,20 @@ describe("level filtering predicate (isLevelFilteredOut)", () => {
   });
 
   test("raising lower bound above 5 hides chests below the chosen minimum (including lv 1 and lv 3)", () => {
-    expect(isLevelFilteredOut(0, [10, 50])).toBe(false);
-    for (const lv of [1, 3, 5, 7, 9]) {
-      expect(isLevelFilteredOut(lv, [10, 50])).toBe(true);
+    expect(isLevelFilteredOut(0, [6, 50])).toBe(false);
+    for (const lv of [1, 3, 5]) {
+      expect(isLevelFilteredOut(lv, [6, 50])).toBe(true);
     }
-    for (const lv of [10, 13, 15, 30, 48, 50]) {
-      expect(isLevelFilteredOut(lv, [10, 50])).toBe(false);
+    for (const lv of [6, 7, 10, 18, 30, 48, 50]) {
+      expect(isLevelFilteredOut(lv, [6, 50])).toBe(false);
     }
   });
 
-  test("single-level selection [15, 15] keeps only lv 15 (plus unleveled lv 0)", () => {
-    expect(isLevelFilteredOut(0, [15, 15])).toBe(false);
-    expect(isLevelFilteredOut(13, [15, 15])).toBe(true);
-    expect(isLevelFilteredOut(15, [15, 15])).toBe(false);
-    expect(isLevelFilteredOut(16, [15, 15])).toBe(true);
+  test("single-level selection [18, 18] keeps only lv 18 (plus unleveled lv 0)", () => {
+    expect(isLevelFilteredOut(0, [18, 18])).toBe(false);
+    expect(isLevelFilteredOut(16, [18, 18])).toBe(true);
+    expect(isLevelFilteredOut(18, [18, 18])).toBe(false);
+    expect(isLevelFilteredOut(20, [18, 18])).toBe(true);
   });
 });
 
@@ -170,19 +198,16 @@ describe("marker counts (countMarkers)", () => {
     const vis = { "chest-gold": true, "chest-silver": false, village: true };
 
     const c = countMarkers(D, vis, found, true, [5, 15]);
-    // Per-category counts reflect filters even on disabled categories (Silver Chests shows 1/2).
     expect(c.byCat[0]).toEqual({ shown: 1, total: 4, filtered: true });
     expect(c.byCat[1]).toEqual({ shown: 1, total: 2, filtered: true });
     expect(c.byCat[2]).toEqual({ shown: 1, total: 2, filtered: true });
 
-    // Enabled categories have 4 + 2 = 6 total points; idx 1 and idx 7 remain drawn (2 shown, 4 hidden total).
     expect(c.enabledTotal).toBe(6);
     expect(c.shown).toBe(2);
     expect(c.hiddenTotal).toBe(4);
-    expect(c.hiddenByLevel).toBe(2); // idx 2 and idx 3
-    expect(c.hiddenByFound).toBe(3); // idx 0, idx 2, idx 6
+    expect(c.hiddenByLevel).toBe(2);
+    expect(c.hiddenByFound).toBe(3);
 
-    // Point-level predicate agrees with countMarkers for every point.
     const drawn = D.points.filter((p, i) => vis[D.cats[p[0]]!.id as keyof typeof vis] && isMarkerPointVisible(p, i, foundSet, true, [5, 15]));
     expect(drawn.length).toBe(c.shown);
   });

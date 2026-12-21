@@ -11,7 +11,7 @@
 // the host has no map art and makes none itself, the art (relief, tiles, marker icons, markers) is its hosted copy at
 // the server's game build (AdminHost.mapArtRoot, 0.2.0-dev.33.18, ./artSource.ts); its own copy always wins.
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState, type ImgHTMLAttributes, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ImgHTMLAttributes, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { create } from "zustand";
 import { adminHost, callAdmin, useAdminCall, useAdminQuery, useAdminState, useHasOp, type AdminPlayer, type AdminPos } from "../../api/admin";
@@ -33,7 +33,7 @@ import { boxFromRadius, boxText, okSize, type BoxSize, type Plan } from "./zoneb
 import { altarGroups, altarShapes, altarsCount, altarsHidden, altarsNote, baseOverlay, type AltarGroup, type AltarShape, type AltarsResult, type MapBox } from "./altars";
 import { Height, KIND_COLOR, MapEngine, ZONE_COLOR, markerSetKey, posTxt, withLevel, type FindData, type Finder, type FinderKind, type Look, type MarkerData, type MenuTarget, type Route, type Spot } from "./engine";
 import { SIZE_SCALE, loadReadability, saveReadability, type MapFont, type MapReadability, type MapSize } from "./readability";
-import { CHEST_LV_STEPS, countMarkers, isChestLvNarrowed, normalizeChestLv, resetChestLv, setChestLvMax, setChestLvMin, type MarkerFilterCounts } from "./filters";
+import { CHEST_LV_MAX, CHEST_LV_MIN, CHEST_LV_STEP, chestLvFromRatio, countMarkers, isChestLvNarrowed, normalizeChestLv, pickChestLvThumb, resetChestLv, setChestLvMax, setChestLvMin, type MarkerFilterCounts } from "./filters";
 import { hostSpotEntries } from "./hostSpot";
 import { findMapArt, sameArt, setMapArtShown, type MapArtSource } from "./artSource";
 import { FindError, NEUTRAL_PIN, deadIcon, finderIconUrls, forgetDeadIcons, iconUrls, isRemoteUrl, liveIconUrls, rootOf, type FindProblem, type FindSource } from "./finder";
@@ -1011,6 +1011,180 @@ function ReadabilityControls({ value, onChange }: { value: MapReadability; onCha
   );
 }
 
+const CHEST_THUMB_R = 8;
+
+/** Dual-thumb sliding chest-level range filter (`5..50`, integer steps). Two real `<input type="range">` controls supply
+ *  keyboard navigation, screen-reader semantics, and focus rings; pointer events on the shared track slide either thumb
+ *  smoothly, jump the nearer thumb on track click, and separate overlapped `[v, v]` thumbs in either drag direction. */
+function ChestLevelSlider({
+  chestLv,
+  narrowed,
+  onChange,
+  onReset,
+}: {
+  chestLv: readonly [number, number];
+  narrowed: boolean;
+  onChange: (next: [number, number]) => void;
+  onReset: () => void;
+}) {
+  const t = useT();
+  const trackRef = useRef<HTMLDivElement>(null);
+  const minRef = useRef<HTMLInputElement>(null);
+  const maxRef = useRef<HTMLInputElement>(null);
+  const lvRef = useRef(chestLv);
+  lvRef.current = chestLv;
+  const dragRef = useRef<{
+    id: number;
+    which: "min" | "max" | "either";
+    startX: number;
+    offsetPx: number;
+  } | null>(null);
+  const [dragging, setDragging] = useState<"min" | "max" | null>(null);
+
+  const span = CHEST_LV_MAX - CHEST_LV_MIN;
+  const a = (chestLv[0] - CHEST_LV_MIN) / span;
+  const b = (chestLv[1] - CHEST_LV_MIN) / span;
+  const readout = chestLv[0] === chestLv[1] ? String(chestLv[0]) : `${chestLv[0]}–${chestLv[1]}`;
+  const minOnTop = chestLv[0] > CHEST_LV_MAX - 4;
+
+  const lvAt = (clientX: number, offsetPx: number) => {
+    const rect = trackRef.current?.getBoundingClientRect();
+    if (!rect) return CHEST_LV_MIN;
+    const usable = Math.max(1, rect.width - CHEST_THUMB_R * 2);
+    return chestLvFromRatio((clientX - offsetPx - rect.left - CHEST_THUMB_R) / usable);
+  };
+
+  const applyThumb = (which: "min" | "max", targetLv: number) => {
+    const cur = lvRef.current;
+    const next = which === "min" ? setChestLvMin(cur, targetLv) : setChestLvMax(cur, targetLv);
+    if (next[0] !== cur[0] || next[1] !== cur[1]) {
+      lvRef.current = next;
+      onChange(next);
+    }
+  };
+
+  const focusThumb = (which: "min" | "max") => {
+    (which === "min" ? minRef : maxRef).current?.focus({ preventScroll: true });
+  };
+
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const rect = trackRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const [lo, hi] = lvRef.current;
+    const usable = Math.max(1, rect.width - CHEST_THUMB_R * 2);
+    const minX = rect.left + CHEST_THUMB_R + ((lo - CHEST_LV_MIN) / span) * usable;
+    const maxX = rect.left + CHEST_THUMB_R + ((hi - CHEST_LV_MIN) / span) * usable;
+    const dMin = Math.abs(e.clientX - minX);
+    const dMax = Math.abs(e.clientX - maxX);
+
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+
+    if (lo === hi && dMin <= 12) {
+      dragRef.current = { id: e.pointerId, which: "either", startX: e.clientX, offsetPx: e.clientX - minX };
+      return;
+    }
+
+    if (dMin <= 12 || dMax <= 12) {
+      const which: "min" | "max" = dMin < dMax ? "min" : dMax < dMin ? "max" : pickChestLvThumb([lo, hi], lvAt(e.clientX, 0));
+      const offsetPx = e.clientX - (which === "min" ? minX : maxX);
+      dragRef.current = { id: e.pointerId, which, startX: e.clientX, offsetPx };
+      setDragging(which);
+      focusThumb(which);
+      return;
+    }
+
+    const targetLv = lvAt(e.clientX, 0);
+    const which = pickChestLvThumb([lo, hi], targetLv);
+    dragRef.current = { id: e.pointerId, which, startX: e.clientX, offsetPx: 0 };
+    setDragging(which);
+    focusThumb(which);
+    applyThumb(which, targetLv);
+  };
+
+  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.id !== e.pointerId) return;
+    if (drag.which === "either") {
+      if (Math.abs(e.clientX - drag.startX) < 2) return;
+      const [lo, hi] = lvRef.current;
+      const dir = e.clientX < drag.startX ? "min" : "max";
+      const which: "min" | "max" = dir === "min" && lo <= CHEST_LV_MIN ? "max" : dir === "max" && hi >= CHEST_LV_MAX ? "min" : dir;
+      drag.which = which;
+      setDragging(which);
+      focusThumb(which);
+    }
+    applyThumb(drag.which, lvAt(e.clientX, drag.offsetPx));
+  };
+
+  const endDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.id !== e.pointerId) return;
+    if (drag.which === "either") {
+      focusThumb(lvRef.current[0] >= CHEST_LV_MAX ? "min" : "max");
+    }
+    dragRef.current = null;
+    setDragging(null);
+  };
+
+  const minPos = `calc(${CHEST_THUMB_R}px + ${a} * (100% - ${CHEST_THUMB_R * 2}px))`;
+  const maxPos = `calc(${CHEST_THUMB_R}px + ${b} * (100% - ${CHEST_THUMB_R * 2}px))`;
+  const maxRight = `calc(${CHEST_THUMB_R}px + ${1 - b} * (100% - ${CHEST_THUMB_R * 2}px))`;
+
+  return (
+    <div className={"ka-map-lv" + (narrowed ? " active" : "")} role="group" aria-label={t("admin.map.chestLevel")}>
+      <div className="ka-map-lv-head">
+        <span>{t("admin.map.chestLevel")}</span>
+        <b className="ka-map-lv-val" data-chest-lv-readout="">{readout}</b>
+        {narrowed ? (
+          <Button size="s" variant="ghost" onClick={onReset} title={t("admin.map.resetChestLevelTip")}>
+            {t("common.reset")}
+          </Button>
+        ) : null}
+      </div>
+      <div
+        ref={trackRef}
+        className="ka-map-lv-slider"
+        data-drag={dragging ?? undefined}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onLostPointerCapture={endDrag}
+      >
+        <div className="ka-map-lv-rail" aria-hidden="true">
+          <div className="ka-map-lv-fill" style={{ left: minPos, right: maxRight }} />
+        </div>
+        <input
+          ref={minRef}
+          type="range"
+          className="ka-map-lv-input min"
+          aria-label={t("admin.map.chestLevelMin")}
+          min={CHEST_LV_MIN}
+          max={CHEST_LV_MAX}
+          step={CHEST_LV_STEP}
+          value={chestLv[0]}
+          onChange={(e) => onChange(setChestLvMin(lvRef.current, +e.target.value))}
+        />
+        <input
+          ref={maxRef}
+          type="range"
+          className="ka-map-lv-input max"
+          aria-label={t("admin.map.chestLevelMax")}
+          min={CHEST_LV_MIN}
+          max={CHEST_LV_MAX}
+          step={CHEST_LV_STEP}
+          value={chestLv[1]}
+          onChange={(e) => onChange(setChestLvMax(lvRef.current, +e.target.value))}
+        />
+        <i className={"ka-map-lv-thumb min" + (minOnTop ? " top" : "")} aria-hidden="true" style={{ left: minPos }} />
+        <i className="ka-map-lv-thumb max" aria-hidden="true" style={{ left: maxPos }} />
+      </div>
+    </div>
+  );
+}
+
 function LayersPanel({ D, ui, setUi, counts, chestLv, chestNarrowed, onResetChestLv, assets, artRoot, hosted, noArt, lang, onLang, readability, onReadability }: {
   D: MarkerData | null; ui: MapUi; setUi: (p: Partial<MapUi>) => void;
   counts: MarkerFilterCounts; chestLv: readonly [number, number]; chestNarrowed: boolean; onResetChestLv: () => void;
@@ -1034,13 +1208,7 @@ function LayersPanel({ D, ui, setUi, counts, chestLv, chestNarrowed, onResetChes
         <Button size="s" variant="secondary" onClick={() => setUi({ vis: Object.fromEntries(D.cats.map((c) => [c.id, false])) })}>{t("admin.map.hideAll")}</Button>
         <label><input type="checkbox" checked={ui.names} onChange={(e) => setUi({ names: e.target.checked })} /> {t("admin.map.placeNames")}</label>
         <label><input type="checkbox" checked={ui.hideFound} onChange={(e) => setUi({ hideFound: e.target.checked })} /> {t("admin.map.hideFound")}</label>
-        <div className={"ka-map-inline ka-map-lv" + (chestNarrowed ? " active" : "")} role="group" aria-label={t("admin.map.chestLevel")}>
-          <span>{t("admin.map.chestLevel")}</span>
-          <select aria-label={t("admin.map.chestLevelMin")} value={chestLv[0]} onChange={(e) => setUi({ chestLv: setChestLvMin(chestLv, +e.target.value) })}>{CHEST_LV_STEPS.map((v) => <option key={v} value={v}>{v}</option>)}</select>
-          <span>{t("admin.map.chestLevelTo")}</span>
-          <select aria-label={t("admin.map.chestLevelMax")} value={chestLv[1]} onChange={(e) => setUi({ chestLv: setChestLvMax(chestLv, +e.target.value) })}>{CHEST_LV_STEPS.map((v) => <option key={v} value={v}>{v}</option>)}</select>
-          {chestNarrowed ? <Button size="s" variant="ghost" onClick={onResetChestLv} title={t("admin.map.resetChestLevelTip")}>{t("common.reset")}</Button> : null}
-        </div>
+        <ChestLevelSlider chestLv={chestLv} narrowed={chestNarrowed} onChange={(next) => setUi({ chestLv: next })} onReset={onResetChestLv} />
       </div>
       {groups.map((g) => {
         const isOpen = ui.open[g.name] ?? true;
