@@ -482,8 +482,11 @@ int main() {
     {
         stop_world(0x10000);
         start_world(other, 0x11000);
-        std::atomic<bool> go{true};
+        std::atomic<bool> go{true}, ticking{false};
         std::thread destroyer([&] {
+            // the stops start once the tick thread is in its loop: they race it, and it has run (a loaded runner under TSan
+            // could otherwise run all 200 before its first call: calls == 0)
+            while (!ticking.load()) std::this_thread::yield();
             for (int i = 0; i < 200; ++i) {
                 KilnWorldEvent ev{sizeof(KilnWorldEvent), KILN_WORLD_STOPPING, KILN_WORLD_SERVER, g_session, 0x11000};
                 on_world(&ev, nullptr);
@@ -499,6 +502,7 @@ int main() {
             (void)ensure(kBuff);
             (void)refresh_programs();
             ++calls;
+            ticking.store(true);
         }
         destroyer.join();
         CHECK(calls > 0);
