@@ -71,7 +71,7 @@
 #include "shown_self.h"  // the game's shown-item swap: a copy of a building tool shows as itself (client hooks below)
 #include "text_names.h"  // text_language() / item_name(): the pool's languages and the item-name copy (since 0.2.0-dev.32.17)
 #include "refs.h"
-#include "resource_read.h"  // gd::note_moved_list: drop stacks and menu id lists moved into near memory
+#include "resource_read.h"  // gd::note_moved_list: drop stacks and the crafting menu's lists moved into near memory
 #include "services/kiln_assets.h"
 #include "services/kiln_caps.h"  // the row content.text
 #include "services/kiln_client_game_input.h"  // null-item: released attacks while the held item is one this game lacks
@@ -3589,7 +3589,9 @@ void menu_sync(const WorldState& ws) {
             const size_t n = m.orig.size() + add.size();
             auto* arr = static_cast<uint32_t*>(near_alloc(hdr, n * 4));
             if (!arr) continue;
-            gd::note_moved_list(reinterpret_cast<uintptr_t>(arr), n * 4, hdr);
+            // noted with the menu collection's header (in the UI configuration), not with hdr: a subcategory of a tab Kiln copied
+            // (kiln.craftmenu, a station's own menu) has its header in that copy, in near memory, and the collection leads to both
+            gd::note_moved_list(reinterpret_cast<uintptr_t>(arr), n * 4, cfg + N.menu_ws);
             std::memcpy(arr, m.orig.data(), m.orig.size() * 4);
             std::memcpy(arr + m.orig.size(), add.data(), add.size() * 4);
             const int64_t off = static_cast<int64_t>(reinterpret_cast<uintptr_t>(arr)) - static_cast<int64_t>(hdr);
@@ -3833,6 +3835,9 @@ void cm_build(uintptr_t cfg) {
             LOGW("kiln.craftmenu: no memory near the menu configuration");
             continue;
         }
+        // each copy below is noted with the collection's header (coll, in the UI configuration), which leads to it whether the tree
+        // header is the game's or in a station's own trees (own_build), so a view of the configuration reads the menu the game shows
+        gd::note_moved_list(reinterpret_cast<uintptr_t>(groups), size_t(ng) * gs, coll);
         const uintptr_t G = reinterpret_cast<uintptr_t>(groups);
         bool ok = true;
         for (uint32_t i = 0; i < ocount && ok; ++i) {
@@ -3850,6 +3855,7 @@ void cm_build(uintptr_t cfg) {
                 ok = false;
                 break;
             }
+            gd::note_moved_list(reinterpret_cast<uintptr_t>(sets), size_t(ns) * ss, coll);
             const uintptr_t S = reinterpret_cast<uintptr_t>(sets);
             for (uint32_t k = 0; k < os.count && ok; ++k) {
                 const uintptr_t s0 = os.data + k * uintptr_t(ss);
@@ -3868,6 +3874,7 @@ void cm_build(uintptr_t cfg) {
                     ok = false;
                     break;
                 }
+                gd::note_moved_list(reinterpret_cast<uintptr_t>(ids), std::max<size_t>(4, a->recipes.size() * 4), coll);
                 std::memcpy(ids, a->recipes.data(), a->recipes.size() * 4);
                 ok = cm_point(s + N.sub_recipes, S + k * uintptr_t(ss) + N.sub_recipes, reinterpret_cast<uintptr_t>(ids),
                               static_cast<uint32_t>(a->recipes.size()));
@@ -3891,6 +3898,8 @@ void cm_build(uintptr_t cfg) {
                 ok = false;
                 break;
             }
+            gd::note_moved_list(reinterpret_cast<uintptr_t>(set), ss, coll);
+            gd::note_moved_list(reinterpret_cast<uintptr_t>(ids), std::max<size_t>(4, a->recipes.size() * 4), coll);
             std::memset(set, 0, ss);  // one unnamed subcategory, like the first one of the game's tabs
             std::memcpy(ids, a->recipes.data(), a->recipes.size() * 4);
             const uintptr_t S = reinterpret_cast<uintptr_t>(set);
@@ -3941,7 +3950,13 @@ struct OwnIo final : ml::MenuIo {
     // sanitized build keeps this class's vtable even when own_build is dropped)
     size_t (*batch)(std::vector<Write>&, uintptr_t*) = nullptr;
     bool read(uintptr_t address, void* out, size_t n) override { return rd(address, out, n); }
-    void* alloc(uintptr_t anchor, size_t n) override { return near_alloc(anchor, n); }
+    // own_publish anchors every block at the collection (its workshops header, then its trees; in the UI configuration), and each
+    // block hangs off those two headers: noted with it, so a view of the configuration reads the stations' own menus as the game does
+    void* alloc(uintptr_t anchor, size_t n) override {
+        void* p = near_alloc(anchor, n);
+        gd::note_moved_list(reinterpret_cast<uintptr_t>(p), n, anchor);
+        return p;
+    }
     size_t write(std::vector<Write>& writes, uintptr_t* failed) override { return batch ? batch(writes, failed) : 0; }
     void guid(const std::string& key, uint8_t out[16]) override { cm_guid(key, out); }
     void texts(uint32_t tag, const ml::TextMap& texts) override { set_texts(tag, texts); }

@@ -34,7 +34,7 @@
 
 #include "kiln_manifest_json.hpp"
 #include "refs.h"
-#include "resource_read.h"  // gd::note_moved_list: an item's visual models list in near memory
+#include "resource_read.h"  // gd::note_moved_list: an item's visual models list in near memory (a clone's: no view reaches one yet)
 #include "services/kiln_assets.h"
 #include "services/kiln_profile.h"
 #include "services/kiln_spawn.h"

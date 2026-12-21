@@ -560,12 +560,14 @@ struct FakeIo final : kc::ml::MenuIo {
     bool transient = false;          // ... only the first time (a batch that did not land; single writes later do)
     long writes = 0;
     std::map<uint32_t, TextMap> texts_set;
+    std::set<uintptr_t> anchors;  // where each block was asked near: newcontent's OwnIo notes a block with it (a view's tie)
     bool read(uintptr_t a, void* o, size_t n) override {
         if (a < A(0) || a + n > A(sizeof g_arena)) return false;
         std::memcpy(o, reinterpret_cast<void*>(a), n);
         return true;
     }
-    void* alloc(uintptr_t, size_t n) override {
+    void* alloc(uintptr_t anchor, size_t n) override {
+        anchors.insert(anchor);
         if (allocs++ == fail_alloc) return nullptr;
         const uintptr_t p = (next + 15) & ~uintptr_t(15);
         if (p + n > A(sizeof g_arena)) return nullptr;
@@ -667,6 +669,9 @@ void tree_bytes() {
     const auto rec = parse(layout_json());
     const auto res = kc::ml::own_publish(kColl, {own(rec)}, geo(), io, st);
     check(res.ok && res.published && st.on && res.own == 1, "layout tree published");
+    // newcontent's OwnIo notes each block with its anchor, so a view of the UI configuration reads the tree: the anchor is the
+    // collection (in the configuration) for every block, the workshops, the trees and each tab, set and id list below them
+    check(io.anchors == std::set<uintptr_t>{kColl}, "every block a layout's tree takes is anchored at the collection");
     // the collection: the game's three workshops (rebased, same data) and the own one
     const auto ids = ids_at(kColl);
     check(ids.size() == 4 && ids[0] == kIds[0] && ids[1] == kIds[1] && ids[2] == kIds[2] && ids[3] == kWorkshop, "workshops: game's, then own");
@@ -835,6 +840,7 @@ void icons_and_caps() {
         for (int i = 0; i < 16; ++i) icon = icon && reinterpret_cast<uint8_t*>(G)[0x10 + i] == icon_byte(0, i);
         const auto [S, sn] = header_at(G + 0x30);
         check(icon && sn == 1 && ids_at(S + 0x20) == std::vector<uint32_t>{77} && reinterpret_cast<uint8_t*>(S)[0] == 0xC1, "placements: base tab 0, its set 1, [77]");
+        check(io.anchors == std::set<uintptr_t>{kColl}, "every block the placements' tree takes is anchored at the collection");
         check(drain() == "[]", "the same refusal is reported once");
     }
     // icon missing with a good tree before: the good tree stays

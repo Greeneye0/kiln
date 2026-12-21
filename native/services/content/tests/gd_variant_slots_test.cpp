@@ -355,7 +355,7 @@ void config_add_edges() {
 }
 // The memory of the moved-list cases: live from the start to the end of the run, so no block an earlier case noted (blocks are never
 // forgotten, as in the game) can lie where these cases' resources and blocks are
-std::vector<uint8_t> g_moves_arena(2048), g_lists_arena(1024);
+std::vector<uint8_t> g_moves_arena(2048), g_lists_arena(1024), g_nested_arena(1024);
 // A view of a resource (kiln.registry.view: model_bytes.cpp over the resource's span), as pack_added_configs reads one
 kc::rbytes::Node view_of(uintptr_t at, const std::string& type) {
     kc::rbytes::Node root;
@@ -545,13 +545,49 @@ void noted_lists_read() {
     types.erase(41);
     resource = 0, resource_size = 0;
 }
+// Kiln's copies that nest (the crafting menu: newcontent.cpp's cm_build and a station's own menus copy a workshop's tabs, and a tab's
+// subcategories and recipe ids into copies of their own): a list whose own header lies in another of Kiln's blocks is read by a view
+// of the resource when its block is noted with the header in the resource the chain starts from (there: the menu collection's), and
+// refused when it is noted with its own header alone, which lies outside the resource
+void nested_lists_read() {
+    setup();
+    TType u32 = {.name="keen::uint32", .size=4, .kind=K_U32};
+    TType ids = {.name="ids", .size=8, .kind=K_BLOBARRAY, .inner_rec=rec(u32)};
+    TType tab = {.name="keen::Tab", .size=16, .kind=K_STRUCT};
+    tab.fields = {{"id", rec(u32), 0}, {"ids", rec(ids), 8}};
+    TType tabs = {.name="tabs", .size=8, .kind=K_BLOBARRAY, .inner_rec=rec(tab)};
+    TType menu = {.name="keen::Menu", .hash=42, .size=16, .kind=K_STRUCT};
+    menu.fields = {{"tabs", rec(tabs), 0}};
+    types[42] = &menu;
+    // the resource: its tabs header (16 bytes); Kiln's copy of the tabs at +256 (two tabs), each tab's ids in a block of its own at
+    // +320 (7, 8) and +384 (9)
+    std::vector<uint8_t>& arena = g_nested_arena;
+    const uintptr_t base = reinterpret_cast<uintptr_t>(arena.data());
+    resource = base, resource_size = 16;
+    const auto point = [&](size_t header, size_t data, uint32_t n) { put<int32_t>(arena, header, static_cast<int32_t>(data - header)), put<uint32_t>(arena, header + 4, n); };
+    point(0, 256, 2);
+    put<uint32_t>(arena, 256, 1), point(256 + 8, 320, 2);
+    put<uint32_t>(arena, 272, 2), point(272 + 8, 384, 1);
+    put<uint32_t>(arena, 320, 7), put<uint32_t>(arena, 324, 8), put<uint32_t>(arena, 384, 9);
+    note_moved_list(base + 256, 32, base + 0);
+    note_moved_list(base + 320, 8, base + 0);        // with the header the chain starts from, in the resource
+    note_moved_list(base + 384, 4, base + 272 + 8);  // with its own header alone, in Kiln's copy of the tabs
+    nlohmann::json j;
+    std::string why;
+    const kc::rbytes::Node root = view_of(base, menu.name);
+    check(kc::rbytes::column(root, "tabs", "ids", &j, &why) && j == nlohmann::json::parse("[[7, 8], null]"),
+          ("a view reads a nested copy noted with the chain's start, and refuses one noted with its own header outside the resource: " +
+           j.dump() + " " + why).c_str());
+    types.erase(42);
+    resource = 0, resource_size = 0;
+}
 }
 int main() {
     try {
         no_blocks_no_lock();
         no_move_no_note();
         config_add_edges();
-        cases(); duplicate_configs(); pack_added_configs(); gamedata_moves_read(); noted_lists_read();
+        cases(); duplicate_configs(); pack_added_configs(); gamedata_moves_read(); noted_lists_read(); nested_lists_read();
         if (failed_reads) { std::printf("gd-variant-slots-test: FAIL: %d moved list(s) not read\n", failed_reads); return 1; }
         std::printf("gd-variant-slots-test: %d checks passed\n", checks); return 0; }
     catch (const std::exception& e) { std::printf("gd-variant-slots-test: FAIL: %s\n", e.what()); return 1; }

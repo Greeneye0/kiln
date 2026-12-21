@@ -47,5 +47,24 @@ inline bool covered(uintptr_t header, size_t element) {
     std::memcpy(&n, reinterpret_cast<const void*>(header + 4), 4);
     return rel && n && in_block(header, header + static_cast<intptr_t>(rel), static_cast<size_t>(n) * element);
 }
+// What a view of the resource [begin, begin + size) reads of the list the 8-byte header at `header` names (`element`-byte elements):
+// true when the list lies whole inside the resource, or inside one block noted for a header that lies whole inside the resource
+// (config_add_bytes' answer). A list in Kiln's nested copies (the crafting menu) has its own header in another copy, outside the
+// resource: it is read only when it is noted with a header of the resource its chain starts from.
+inline bool view_reads(uintptr_t begin, size_t size, uintptr_t header, size_t element) {
+    int32_t rel = 0;
+    uint32_t n = 0;
+    std::memcpy(&rel, reinterpret_cast<const void*>(header), 4);
+    std::memcpy(&n, reinterpret_cast<const void*>(header + 4), 4);
+    if (!rel || !n) return false;
+    const uintptr_t data = header + static_cast<intptr_t>(rel);
+    const size_t bytes = static_cast<size_t>(n) * element;
+    if (data >= begin && data - begin <= size && bytes <= size - (data - begin)) return true;
+    for (const Note& x : notes)
+        if (x.header >= begin && x.header - begin <= size && 8 <= size - (x.header - begin) && data >= x.at && data - x.at <= x.n &&
+            bytes <= x.n - (data - x.at))
+            return true;
+    return false;
+}
 
 }  // namespace moved_lists

@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include <cstdarg>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -57,6 +58,26 @@ struct Menu {
     uint32_t original[2] = {902, 901};
     uint32_t copy[64];
 } menu{};
+// The menu's configuration as a view reads it: the resource ends where the near memory the fake hands out (copy) starts
+constexpr size_t kMenuBytes = offsetof(Menu, copy);
+// A tab Kiln copied (kiln.craftmenu, a station's own menu): its subcategory in near memory outside the configuration, and the
+// near memory menu_sync's list for it takes
+decltype(Menu::set) kiln_set{};
+uint32_t kiln_copy[64];
+// kiln.craftmenu's tree (cm_build): a configuration whose collection lists one workshop of two tabs, one subcategory of one recipe
+// each, and the menu's limits after the collection's two headers. The near memory Kiln copies the tree into (cm_arena) lies outside it.
+struct CmConfig {
+    Array workshops, trees;  // the collection (menu_ws 0)
+    uint32_t max_groups = 8, max_sets = 8;
+    uint32_t workshop = 0xbddd74e6;
+    Array tree;  // the workshop's tabs
+    struct Tab { uint8_t fields[0x30]; Array sets; } tabs[2];
+    struct Set { uint8_t fields[0x20]; Array recipes; } sets[2];
+    uint32_t ids[2] = {701, 702};
+} cm{};
+static_assert(sizeof(CmConfig::Tab) == 0x38 && sizeof(CmConfig::Set) == 0x28, "the game's tab and subcategory strides");
+alignas(16) uint8_t cm_arena[4096];
+uint8_t* cm_next = nullptr;  // set: near_alloc hands out cm_arena
 size_t writes = 0;                 // header writes (write_batch)
 std::vector<uint32_t> own_listed;  // what the last own_publish was asked to list in stations' own menus
 
@@ -229,8 +250,15 @@ bool rd(uintptr_t p, void* out, size_t n) {
     return true;
 }
 void* near_alloc(uintptr_t anchor, size_t n) {
+    if (fake::cm_next) {
+        uint8_t* p = fake::cm_arena + ((fake::cm_next - fake::cm_arena + 15) & ~size_t(15));
+        if (n > sizeof fake::cm_arena - static_cast<size_t>(p - fake::cm_arena)) return nullptr;
+        fake::cm_next = p + n;
+        return p;
+    }
     if (anchor == reinterpret_cast<uintptr_t>(&fake::menu.set.entries))
         return n <= sizeof fake::menu.copy ? fake::menu.copy : nullptr;
+    if (anchor == reinterpret_cast<uintptr_t>(&fake::kiln_set.entries)) return n <= sizeof fake::kiln_copy ? fake::kiln_copy : nullptr;
     return std::calloc(1, n ? n : 1);
 }
 size_t write_batch(std::vector<Write>& writes, uintptr_t*) {
@@ -438,11 +466,13 @@ void menu_order() {
             if (own(i) && ws.listed.count(ids[i])) expected.push_back(ids[i]);
         return fake::own_listed == expected;
     };
+    const auto view_reads = [&](const void* header) {
+        return moved_lists::view_reads(cfg, fake::kMenuBytes, reinterpret_cast<uintptr_t>(header), 4);
+    };
     {
         const moved_lists::Recording moved;
         kc::menu_sync(ws);
-        check(moved_lists::covered(reinterpret_cast<uintptr_t>(&menu.set.entries), 4),
-              "the subcategory's new id list is noted for its header (a view of the menu's configuration reads it)");
+        check(view_reads(&menu.set.entries), "the subcategory's new id list is noted for the configuration (a view of it reads the list)");
     }
     check(vanilla(), "vanilla ids, then pack and code recipes in registration order (station fallbacks in their places), skipping unlisted "
                      "and Ui.Crafting recipes");
@@ -471,6 +501,83 @@ void menu_order() {
     kc::menu_sync(ws);
     check(kc::blob_at(reinterpret_cast<uintptr_t>(&menu.set.entries)).data == reinterpret_cast<uintptr_t>(menu.original),
           "removing all recipes restores the game's original list");
+    // A tab Kiln copied (kiln.craftmenu's subcategories, a station's own menu): the subcategory's header lies in that copy, in near
+    // memory outside the configuration. The id list menu_sync makes there is noted with the menu collection's header, through which a
+    // view of the configuration reaches it (noted with its own header, outside the configuration, a view refused it)
+    {
+        kc::cm_reset_placements();  // as cm_build leaves the placements before it points a tree at its copy
+        fake::kiln_set = menu.set;
+        fake::kiln_set.entries.point_to(menu.original, 2);
+        menu.tab.sets.point_to(&fake::kiln_set, 1);
+        ws.listed[ids[0]] = recipe_info;
+        {
+            const moved_lists::Recording moved;
+            kc::menu_sync(ws);
+            const auto in_copy = kc::blob_at(reinterpret_cast<uintptr_t>(&fake::kiln_set.entries));
+            check(in_copy.count == 3 && in_copy.data == reinterpret_cast<uintptr_t>(fake::kiln_copy), "a recipe placed in Kiln's copy of a tab");
+            check(view_reads(&fake::kiln_set.entries), "... its id list is noted for the configuration (a view of it reads the list)");
+        }
+        kc::cm_reset_placements();
+        menu.tab.sets.point_to(&menu.set, 1);
+        ws.listed.clear();
+    }
+}
+
+// kiln.craftmenu (cm_build): Kiln's copy of a workshop's tabs (a subcategory added to a tab of the game's, a tab of its own) and a
+// station's own menus (own_publish's blocks, through OwnIo) lie in near memory, nested: each list is noted with the menu collection's
+// header, inside the configuration, so a view of the configuration reads every list of the menu the game shows
+void craft_menu_tree() {
+    std::printf("== crafting menu tree (views)\n");
+    auto& cm = fake::cm;
+    cm.workshops.point_to(&cm.workshop, 1);
+    cm.trees.point_to(&cm.tree, 1);
+    cm.tree.point_to(cm.tabs, 2);
+    for (int i = 0; i < 2; ++i) cm.tabs[i].sets.point_to(&cm.sets[i], 1), cm.sets[i].recipes.point_to(&cm.ids[i], 1);
+    const uintptr_t cfg = reinterpret_cast<uintptr_t>(&cm);
+    const auto view_reads = [&](uintptr_t header, size_t element) { return moved_lists::view_reads(cfg, sizeof cm, header, element); };
+    struct Restore {
+        ~Restore() {
+            fake::cm_next = nullptr;
+            kc::g_cm_adds.clear(), kc::g_cm_trees.clear();
+            kc::g_cm_headers.clear(), kc::g_cm_groups.clear(), kc::g_cm_recipes.clear();
+        }
+    } restore;
+    fake::cm_next = fake::cm_arena;
+    kc::cm_layout();  // once per process: the reflection's layout, then this configuration's (the fakes have no reflection of it)
+    kc::CL.ok = true;
+    kc::CL.max_groups = offsetof(fake::CmConfig, max_groups), kc::CL.max_sets = offsetof(fake::CmConfig, max_sets);
+    kc::CL.g_label = 0, kc::CL.g_id = 0x10, kc::CL.s_label = 0, kc::CL.s_id = 0x10;
+    kc::CL.gsize = sizeof(fake::CmConfig::Tab), kc::CL.ssize = sizeof(fake::CmConfig::Set);
+    kc::CmAdd sub{};
+    sub.workshop = cm.workshop, sub.tab = false, sub.tab_index = 0, sub.recipes = {801, 802};
+    kc::CmAdd tab{};
+    tab.workshop = cm.workshop, tab.tab = true, tab.tab_index = -1, tab.recipes = {901};
+    kc::g_cm_adds = {sub, tab};
+    {
+        const moved_lists::Recording moved;
+        kc::cm_build(cfg);
+        const auto tabs = kc::blob_at(reinterpret_cast<uintptr_t>(&cm.tree));
+        check(tabs.count == 3 && tabs.data >= reinterpret_cast<uintptr_t>(fake::cm_arena), "the workshop's tree points at Kiln's copy of its tabs");
+        check(view_reads(reinterpret_cast<uintptr_t>(&cm.tree), 0x38), "a view of the configuration reads Kiln's copy of the tabs");
+        uint32_t lists = 0, read = 0;
+        for (uint32_t t = 0; t < tabs.count; ++t) {
+            const uintptr_t sets_header = tabs.data + t * 0x38ull + 0x30;
+            const auto sets = kc::blob_at(sets_header);
+            ++lists, read += view_reads(sets_header, 0x28);
+            for (uint32_t k = 0; k < sets.count; ++k) ++lists, read += view_reads(sets.data + k * 0x28ull + 0x20, 4);
+        }
+        // tab 0: the game's subcategory (its list the game's, in the configuration) and Kiln's; tab 1 the game's; tab 2 Kiln's own
+        check(lists == 7 && read == lists, "... and every tab's subcategories and every subcategory's recipes, in Kiln's copies or the game's (" +
+                                               std::to_string(read) + " of " + std::to_string(lists) + ")");
+    }
+    // a station's own menu (own_publish through OwnIo): every block is anchored at the collection and noted with it
+    {
+        const moved_lists::Recording moved;
+        kc::OwnIo io;
+        void* block = io.alloc(cfg, 24);
+        check(block && moved_lists::in_block(cfg, reinterpret_cast<uintptr_t>(block), 24),
+              "a block a station's own menu takes is noted with the collection it is anchored at");
+    }
 }
 
 void crafted() {
@@ -867,6 +974,7 @@ int main() {
     recipe_record_robust();
     item_record();
     menu_order();
+    craft_menu_tree();
     std::printf(failures ? "menugroup-test: %d FAILED\n" : "menugroup-test: all passed\n", failures);
     return failures ? 1 : 0;
 }

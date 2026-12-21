@@ -17,10 +17,12 @@ bool config_add_bytes(uintptr_t begin, size_t size, uintptr_t address, size_t co
 
 // A list Kiln moves out of a resource into its near memory (a header inside the resource re-pointed at a block near_alloc made:
 // the registry's item config add, a time edit's sorted events, a pack's or the registry's rows, link and id lists, recipe and drop
-// stacks, the barber's lists, an item's visual models): note the block [at, at + n) with that header, right after near_alloc
-// and before the header is written, so config_add_bytes counts it for the resource holding the header, and a view reads the
-// moved list as the game does. A block an element of a moved list points at is noted with the same header. gamedata_packs.cpp
-// installs the notes (the ones its config adds make); unset in a build without it (host tests): nothing is noted.
+// stacks, the barber's lists, an item's visual models, the crafting menu's lists): note the block [at, at + n) with that header,
+// right after near_alloc and before the header is written, so config_add_bytes counts it for the resource holding the header,
+// and a view reads the moved list as the game does. A block an element of a moved list points at is noted with the same header:
+// where Kiln's copies nest (the crafting menu's tabs, subcategories and recipe ids), a header inside the resource the chain
+// starts from (the menu collection's), as a block's own header may lie in another copy. gamedata_packs.cpp installs the notes
+// (the ones its config adds make); unset in a build without it (host tests): nothing is noted.
 inline void (*moved_list_note)(uintptr_t at, size_t n, uintptr_t header) = nullptr;
 inline void note_moved_list(uintptr_t at, size_t n, uintptr_t header) {
     if (const auto note = moved_list_note) note(at, n, header);
