@@ -1721,6 +1721,33 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         Assert.False(saved.ContainsKey(b.Id));
     });
 
+    // The guard holds only a click where the pressed button stood: a quick click on another of the panel's buttons (Unbind,
+    // then at once the owner's reset above where it stood) is a press of its own
+    [Fact]
+    public void A_quick_click_on_another_side_panel_button_is_a_press_of_its_own() => Asking("Ask Quick", (page, b) =>
+    {
+        const string unbind = "kiln.keys.unbind", reset = "kiln.keys.reset", owner = "kiln.keys.resetowner", raw = "kiln.keys.raw";
+        var other = Register("ask.q." + Guid.NewGuid().ToString("N"), "F8", "Open the log", "Ask Quick");
+        Assert.True(KeyBindings.Rebind(other.Id, "F11"));
+        page.RefreshForTests();
+        void Click(string id)
+        {
+            _clickButton = id;
+            DrawPage(page, 0);
+            Assert.Null(_clickButton);  // drawn and pressed
+        }
+        Click("kiln.keys.cancel");
+        page.ForgetPressForTests();
+        Assert.Equal([unbind, owner, raw], DrawnButtons(page));
+        Click(unbind);
+        Assert.Equal("None", b.Key.ToString());
+        Assert.Equal([reset, owner, raw], DrawnButtons(page));
+        Click(owner);                   // at once
+        Assert.Equal(["kiln.keys.keep", "kiln.keys.resetgroup"], DrawnButtons(page));
+        Assert.Equal("None", b.Key.ToString());
+        Assert.Equal("F11", other.Key.ToString());
+    });
+
     [Fact]
     public void The_filters_stand_beside_the_title_and_on_a_line_of_their_own_where_they_do_not_fit()
     {

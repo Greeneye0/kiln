@@ -1621,11 +1621,14 @@ internal sealed class PageKeys : IKilnPage
     /// meant for it. Measured on <see cref="Environment.TickCount64"/>: real time, the same at any frame rate and while the
     /// game is paused. Only the pointer is held: Enter and a controller's A press the button with the focus, and a button
     /// that comes up has none (an answer sends it back to the cell, as Reset and Unbind do on a controller; the owner's
-    /// reset gives it to Keep, the safe answer).</summary>
+    /// reset gives it to Keep, the safe answer). Only a click where the pressed button stood is held: a quick click on
+    /// another of the buttons is a press of its own.</summary>
     private const int DoubleClickMs = 500;
 
-    // When a press here last changed the panel's buttons (Environment.TickCount64; render thread only)
+    // When a press here last changed the panel's buttons (Environment.TickCount64), and the top of the place it stood in
+    // (render thread only)
     private long _pressedAt = long.MinValue / 2;
+    private float _pressedY;
 
     /// <summary>Tests: the last press on the side panel is long ago.</summary>
     internal void ForgetPressForTests() => _pressedAt = long.MinValue / 2;
@@ -1667,15 +1670,17 @@ internal sealed class PageKeys : IKilnPage
             toButtons = false;
             var pressed = ui.ActionButton(label, kind, new UiWidgetOptions { DefaultFocus = focus });
             _onButtons |= ui.LastWidget.Focused;
+            var at = y;
             y += step;
             if (!pressed) continue;
             // the press that was captured reaches ImGui too (Enter, Space, a controller's A): it never answers its own question
             if (b is KeysButton.KeepKey or KeysButton.ConfirmKey && UiEngine.CaptureJustEnded(BoxId)) continue;
-            // the second click of a double-click: another button came up where this one stood (DoubleClickMs; the pointer only)
+            // the second click of a double-click: another button came up where this one stood (DoubleClickMs; the pointer only,
+            // and only in that place: the buttons share their width, so the place is the height they stand at)
             var now = Environment.TickCount64;
-            if (!d.Ctx.NavVisible && now - _pressedAt < DoubleClickMs) continue;
+            if (!d.Ctx.NavVisible && now - _pressedAt < DoubleClickMs && MathF.Abs(at - _pressedY) < step / 2) continue;
             // every press but the raw ID's changes the buttons (an answer, Cancel rebind, Unbind, Reset, the owner's reset)
-            if (b is not KeysButton.Raw) _pressedAt = now;
+            if (b is not KeysButton.Raw) (_pressedAt, _pressedY) = (now, at);
             act();
             // a controller's press that takes its button away (Reset, Unbind, the owner's question answered) would leave the
             // focus on nothing: it goes back to the cell
