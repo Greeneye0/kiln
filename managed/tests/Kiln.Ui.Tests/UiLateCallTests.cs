@@ -442,4 +442,67 @@ public sealed class UiLateCallTests : IDisposable
             slotted.Dispose();
         }
     }
+
+    // The retired instance's own Register (Kiln running its code as it unloads) keeps its refusal from before 1.0 of an id
+    // another binding holds, another mod's or Kiln's own: "key binding <id> is already registered". Its own id (its binding
+    // went with its unload) and a new one get the disposed binding nothing lists, as every shape with no mod on its thread does.
+    [Fact]
+    public void A_retired_mods_own_register_of_a_taken_id_keeps_its_throw()
+    {
+        var other = As(Mod(), () => KeyBindings.Register("late.taken", "F6", null));
+        var kiln = KeyBindings.Register("late.kilns", "F7", null);  // Kiln's own: no mod on the thread
+        var mod = Mod();
+        As(mod, () => KeyBindings.Register("late.own", "F8", null));
+        try
+        {
+            string Now() => string.Join(" ", KeyBindings.All.Select(b => $"{b.Id}={b.Key}"));
+            foreach (var id in new[] { "late.taken", "late.kilns" })
+                UiLateExact.KeepsItsThrow(mod, () => KeyBindings.Register(id, "F9", null), Now, $"key binding {id} is already registered");
+            var got = new List<KeyBinding>();
+            foreach (var id in new[] { "late.own", "late.fresh" })
+                UiLateExact.ThrowsNothing(mod, () => { var b = KeyBindings.Register(id, "F9", null); lock (got) got.Add(b); }, Now);
+            Assert.Equal(6, got.Count);
+            Assert.All(got, b => Assert.True(Unlisted(b)));
+            Assert.Null(KeyBindings.Find("late.own"));
+        }
+        finally
+        {
+            other.Dispose();
+            kiln.Dispose();
+        }
+    }
+
+    // GameHints, GameCompass and GameScreenRows document an ArgumentNullException for a null id (and a null hint, mark or row).
+    // It comes first, for a late call in every shape too, as before 1.0: the late check never hides the caller's own bug.
+    [Fact]
+    public void A_late_call_with_a_null_argument_keeps_its_ArgumentNullException()
+    {
+        (string Name, Action Call)[] calls =
+        [
+            ("Ui.GameHints.Set (id)", () => Ui.GameHints.Set(null!, new GameHint("late"))),
+            ("Ui.GameHints.Set (hint)", () => Ui.GameHints.Set("late", null!)),
+            ("Ui.GameHints.Get", () => Ui.GameHints.Get(null!)),
+            ("Ui.GameHints.Remove", () => Ui.GameHints.Remove(null!)),
+            ("Ui.GameCompass.Set (id)", () => Ui.GameCompass.Set(null!, new GameCompassMark(new WorldPosition(0, 0, 0)))),
+            ("Ui.GameCompass.Set (mark)", () => Ui.GameCompass.Set("late", null!)),
+            ("Ui.GameCompass.Get", () => Ui.GameCompass.Get(null!)),
+            ("Ui.GameCompass.Remove", () => Ui.GameCompass.Remove(null!)),
+            ("Ui.GameScreenRows.Set (id)", () => Ui.GameScreenRows.Set(null!, new GameScreenRow(default, "late"))),
+            ("Ui.GameScreenRows.Set (row)", () => Ui.GameScreenRows.Set("late", null!)),
+            ("Ui.GameScreenRows.Get", () => Ui.GameScreenRows.Get(null!)),
+            ("Ui.GameScreenRows.Remove", () => Ui.GameScreenRows.Remove(null!)),
+        ];
+        var failures = new List<string>();
+        foreach (var (name, call) in calls)
+        {
+            var thrown = 0;
+            LateCalls.LateCall(Mod(), () =>
+            {
+                try { call(); }
+                catch (ArgumentNullException) { Interlocked.Increment(ref thrown); }
+            }, State, refused: static _ => false);
+            if (thrown != 3) failures.Add($"{name}: {thrown} of the 3 late shapes threw ArgumentNullException");
+        }
+        Assert.True(failures.Count == 0, string.Join("\n", failures));
+    }
 }

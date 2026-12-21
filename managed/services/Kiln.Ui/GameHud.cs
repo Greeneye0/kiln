@@ -301,8 +301,13 @@ public static partial class Ui
         /// <remarks>A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) keeps nothing and is
         /// refused with the reason "the mod has unloaded". Since 1.0.</remarks>
         [AnyThread]
-        public static GameHudResult Set(string id, GameHint hint) =>
-            UiModCalls.TryCaller("Ui.GameHints.Set", out var mod) ? GameHintsRuntime.Set(mod, id, hint) : GameHudResult.No(UiModCalls.Unloaded);
+        public static GameHudResult Set(string id, GameHint hint)
+        {
+            // the documented ArgumentNullException comes first, for a late call too (as before 1.0)
+            ArgumentNullException.ThrowIfNull(id);
+            ArgumentNullException.ThrowIfNull(hint);
+            return UiModCalls.TryCaller("Ui.GameHints.Set", out var mod) ? GameHintsRuntime.Set(mod, id, hint) : GameHudResult.No(UiModCalls.Unloaded);
+        }
 
         /// <summary>Your mod's entry <paramref name="id"/> as <see cref="Set"/> kept it, or null when there is none (never set,
         /// refused, removed, or your mod's entries were cleared). Another mod's entries are not seen. Any thread. Since
@@ -315,14 +320,22 @@ public static partial class Ui
         /// <remarks>A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) reads null. Since
         /// 1.0.</remarks>
         [AnyThread]
-        public static GameHint? Get(string id) => ModContext.TryCaller("Ui.GameHints.Get", out var mod) ? GameHintsRuntime.Get(mod, id) : null;
+        public static GameHint? Get(string id)
+        {
+            ArgumentNullException.ThrowIfNull(id);  // documented: first, for a late call too (as before 1.0)
+            return ModContext.TryCaller("Ui.GameHints.Get", out var mod) ? GameHintsRuntime.Get(mod, id) : null;
+        }
 
         /// <summary>Takes your mod's entry <paramref name="id"/> away; false when there was none. A late call
         /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) takes nothing away and answers false
         /// (since 1.0). Any thread.</summary>
         /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
         [AnyThread]
-        public static bool Remove(string id) => ModContext.TryCaller("Ui.GameHints.Remove", out var mod) && GameHintsRuntime.Remove(mod, id);
+        public static bool Remove(string id)
+        {
+            ArgumentNullException.ThrowIfNull(id);  // documented: first, for a late call too (as before 1.0)
+            return ModContext.TryCaller("Ui.GameHints.Remove", out var mod) && GameHintsRuntime.Remove(mod, id);
+        }
 
         /// <summary>Takes all of your mod's entries away (unloading the mod does too). A late call
         /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) takes nothing away (since 1.0). Any
@@ -366,8 +379,13 @@ public static partial class Ui
         /// <remarks>A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) keeps nothing and is
         /// refused with the reason "the mod has unloaded". Since 1.0.</remarks>
         [AnyThread]
-        public static GameHudResult Set(string id, GameCompassMark mark) =>
-            UiModCalls.TryCaller("Ui.GameCompass.Set", out var mod) ? GameCompassRuntime.Set(mod, id, mark) : GameHudResult.No(UiModCalls.Unloaded);
+        public static GameHudResult Set(string id, GameCompassMark mark)
+        {
+            // the documented ArgumentNullException comes first, for a late call too (as before 1.0)
+            ArgumentNullException.ThrowIfNull(id);
+            ArgumentNullException.ThrowIfNull(mark);
+            return UiModCalls.TryCaller("Ui.GameCompass.Set", out var mod) ? GameCompassRuntime.Set(mod, id, mark) : GameHudResult.No(UiModCalls.Unloaded);
+        }
 
         /// <summary>Your mod's mark <paramref name="id"/> as <see cref="Set"/> kept it, or null when there is none (never set,
         /// refused, removed, or your mod's marks were cleared). Another mod's marks are not seen. Any thread. Since
@@ -377,14 +395,22 @@ public static partial class Ui
         /// <remarks>A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) reads null. Since
         /// 1.0.</remarks>
         [AnyThread]
-        public static GameCompassMark? Get(string id) => ModContext.TryCaller("Ui.GameCompass.Get", out var mod) ? GameCompassRuntime.Get(mod, id) : null;
+        public static GameCompassMark? Get(string id)
+        {
+            ArgumentNullException.ThrowIfNull(id);  // documented: first, for a late call too (as before 1.0)
+            return ModContext.TryCaller("Ui.GameCompass.Get", out var mod) ? GameCompassRuntime.Get(mod, id) : null;
+        }
 
         /// <summary>Takes your mod's mark <paramref name="id"/> away; false when there was none. A late call
         /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) takes nothing away and answers false
         /// (since 1.0). Any thread.</summary>
         /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
         [AnyThread]
-        public static bool Remove(string id) => ModContext.TryCaller("Ui.GameCompass.Remove", out var mod) && GameCompassRuntime.Remove(mod, id);
+        public static bool Remove(string id)
+        {
+            ArgumentNullException.ThrowIfNull(id);  // documented: first, for a late call too (as before 1.0)
+            return ModContext.TryCaller("Ui.GameCompass.Remove", out var mod) && GameCompassRuntime.Remove(mod, id);
+        }
 
         /// <summary>Takes all of your mod's marks away (unloading the mod does too). A late call
         /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) takes nothing away (since 1.0). Any

@@ -618,10 +618,18 @@ public static partial class KeyBindings
         var api = clickModifier ? "KeyBindings.RegisterClickModifier" : window ? "KeyBindings.RegisterWindowKey"
             : additional is not null ? "KeyBindings.RegisterSlots" : "KeyBindings.Register";
         if (!ModContext.TryCaller(api, out var owner))
+        {
+            // the retired instance's own call (Kiln running its code as it unloads) keeps the refusal it had before 1.0 for an
+            // id another binding holds (its own went with its unload)
+            if (owner is { Alive: false })
+                lock (Lock)
+                    if (_all.Any(x => x.Id == id && !ReferenceEquals(x.Owner, owner)))
+                        throw new InvalidOperationException($"key binding {id} is already registered");
             return new KeyBinding(id, chord, onPress, description ?? id, category ?? owner?.Info.Name ?? "Kiln", null, defaults)
             {
                 ClickModifier = clickModifier, Consume = !clickModifier, WindowOnly = window, Disposed = true,
             };
+        }
         UiEngine.EnsureStarted();
         Load();
         UiModCalls.Watch(owner);
