@@ -313,7 +313,9 @@ int main() {
     check(accepted==63,"63 programs are accepted");
     // The last slot is the write program's until it is made (kiln#364): it comes after every mod and loader
     check(!take("quota_63") && programs_registered()==63,"a 64th that is not the write program is refused: the slot is kept");
+    check(program_ledger().taken==63 && program_ledger().kept==1,"the ledger tells the kept slot (kiln.world.budget: reserved)");
     check(take(kWriteProgramName) && accepted==64,"the write program gets the kept slot of a full table");
+    check(program_ledger().taken==64 && program_ledger().kept==0,"made, the write program holds its slot: nothing is kept");
     KilnProgramDesc over=sys("quota_64");
     KilnHandle oh=0;
     check(register_program(g_owner,&over,&oh,false)==KILN_ERR_UNAVAILABLE && oh==0,"the 65th is refused (KILN_ERR_UNAVAILABLE), no handle");
@@ -322,6 +324,25 @@ int main() {
     KilnProgramInfo info{};
     info.size=sizeof info;
     check(program_info(handles[63],&info)==KILN_OK && info.state==KILN_PROGRAM_PENDING,"the 64th is pending until a world registers it");
+
+    // Once the server world registered its programs nothing is kept: the write program was made just before or never will
+    // be (no server program is accepted after), and a client-world program registered later (any time) may have the 64th
+    for (Program* p : g_programs) delete p;
+    g_programs.clear();
+    std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+    for (int i=0;i<63;++i) { KilnProgramDesc d=sys("early_"+std::to_string(i)); KilnHandle h=0; register_program(g_owner,&d,&h,false); }
+    check(programs_registered()==63 && program_ledger().kept==1,"63 taken before the server world: the 64th is kept");
+    g_registered_once=true;
+    g_client_on=true;
+    KilnProgramDesc after=sys("client_after");
+    after.flags=KILN_PROGRAM_SYSTEM;
+    KilnHandle ah=0;
+    check(program_ledger().kept==0,"the server world registered without the write program: nothing is kept any more");
+    check(register_program_world(g_owner,KILN_WORLD_CLIENT,&after,&ah)==KILN_OK && ah==64 && programs_registered()==64,
+          "a client program registered after it has the 64th slot");
+    g_client_on=false;
+    g_side_programs=0;
+    g_registered_once=false;
 
     // Mods' boot declarations keep the last 8 slots for Kiln's own services, which may register after them
     for (Program* p : g_programs) delete p;

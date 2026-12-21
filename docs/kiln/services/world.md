@@ -240,7 +240,8 @@ Events.On<EntityScaleChangedEvent>(e => Log.Info(e.ToString()));
 `World.GetProgramBudget(kind = CapacityWorldKind.Server)` (since 0.2.0-dev.29; any thread; both sides) answers how much
 room is left for world programs, as a `ProgramBudgetResult`: `KilnSlots` (process-wide: Kiln's own 64 slots for its
 services, compat loaders and mods together; `KilnUsed` the programs that run or wait for a world, `Reserved` the slots of
-programs that cannot run: refused, faulted, a declaration no loaded mod bound; a slot is never freed in a process) and
+programs that cannot run: refused, faulted, a declaration no loaded mod bound (a slot is never freed in a process), and
+the free slot kept for Kiln's write program until it is made, which on a game client is until it hosts a world) and
 `EngineSlots` (the world's own table of 896: `GameUsed` the game's programs, `KilnUsed` those Kiln registered there,
 `Reserved` another loader's direct registrations), one revision for both; `PerFileMax` (32 declarations in a
 `kiln.programs.json`) and `AccessLimits` (8, 42, 64, 64, 9, 92, 24 and 4,096 iterator bytes) are always filled. It is
@@ -539,7 +540,8 @@ if (W->register_program(owner, &d, &g_prog) == KILN_OK)
   first and refuses the program before calling the game when the table is full, and checks that the count rose after
   the game's `RegisterProgram` returned (a descriptor the engine answers "true" for without registering it is refused).
   Mods' declarations (`kiln.programs.json`, at most 32 per file) leave the last 8 of the 64 to Kiln's services. One slot
-  is kept for `kiln_world_writes`, which is made last, when the first server world is set up. Later
+  is kept for `kiln_world_writes`, which is made last, when the first server world is set up; after that nothing is
+  kept, also when it was not made (a client-world program may then have the slot). Later
   calls return `KILN_ERR_UNAVAILABLE`.
 - **Names** are checked against the world's maps at that moment; one unknown component/event → the program is
   `KILN_PROGRAM_REFUSED` (logged: `program X refused: read: unknown component 'Y'`). A singleton that is not registered

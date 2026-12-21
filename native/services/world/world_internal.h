@@ -171,6 +171,7 @@ uint32_t programs_registered();
 uint32_t program_quota();  // kiln.world's own quota of programs (64 since 0.2.0-dev.29)
 struct ProgramLedger {
     uint32_t taken = 0, active = 0;  // slots held; of them, in active use
+    uint32_t kept = 0;               // free slots kept for Kiln's late programs not made yet (the write program, kiln#364)
     std::vector<uintptr_t> descs;    // the descriptors of Kiln's programs (sorted): its entries in a world's table
 };
 ProgramLedger program_ledger();
