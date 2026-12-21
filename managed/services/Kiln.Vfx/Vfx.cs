@@ -527,6 +527,7 @@ public static unsafe partial class Vfx
 
     /// <summary>Plays <paramref name="vfx"/> at <paramref name="at"/>. Server: relayed to Kiln clients within
     /// <paramref name="radius"/> metres (0 = 120, negative = every Kiln client).</summary>
+    /// <seealso cref="TryGet(VfxHandle,string,out float)"/>
     public static VfxHandle PlayAt(VfxId vfx, WorldPosition at, Quaternion? rotation = null, float scale = 1f, VfxParams? parameters = null,
         TimeSpan? lifetime = null, float radius = 0)
     {
@@ -542,6 +543,7 @@ public static unsafe partial class Vfx
     /// with it; without a <paramref name="lifetime"/> it runs until <see cref="Stop"/>. Client: a client-world entity (on a host the ids equal
     /// the server's). Server: relayed with the entity's id and position; a client attaches to its entity of that id when it stands within
     /// 10 m of the position, else plays at the position (ids aren't proven to match on a joined client).</summary>
+    /// <seealso cref="TryGet(VfxHandle,string,out float)"/>
     public static VfxHandle PlayOn(VfxId vfx, EntityId entity, Slot slot = Slot.Root, Offset offset = default, VfxParams? parameters = null,
         TimeSpan? lifetime = null, float radius = 0)
     {
@@ -559,6 +561,7 @@ public static unsafe partial class Vfx
 
     /// <summary>Server: plays <paramref name="vfx"/> at <paramref name="at"/> for one player (their Kiln client). Client: plays only when
     /// <paramref name="player"/> is the local player.</summary>
+    /// <seealso cref="TryGet(VfxHandle,string,out float)"/>
     public static VfxHandle PlayFor(EntityId player, VfxId vfx, WorldPosition at, VfxParams? parameters = null, TimeSpan? lifetime = null)
     {
         var ns = VfxCore.LifetimeNs(lifetime, loopByDefault: false);
@@ -584,6 +587,7 @@ public static unsafe partial class Vfx
     }
 
     /// <summary>Sets a named parameter of a running VFX. A name or type the VFX does not have is ignored.</summary>
+    /// <seealso cref="TryGet(VfxHandle,string,out float)"/>
     public static void Set(VfxHandle h, string parameter, float value) => VfxCore.Set(h, VfxParam.Of(parameter, value));
 
     /// <inheritdoc cref="Set(VfxHandle,string,float)"/>
@@ -594,6 +598,131 @@ public static unsafe partial class Vfx
 
     /// <inheritdoc cref="Set(VfxHandle,string,float)"/>
     public static void Set(VfxHandle h, string parameter, int value) => VfxCore.Set(h, VfxParam.Of(parameter, value));
+
+    // ---- reading a parameter back (since 1.0) ----
+
+    /// <summary>The value a parameter of a VFX has now, in the terms <see cref="Set(VfxHandle,string,float)"/> and a play's
+    /// <see cref="VfxParams"/> take: what the play's parameters or <see cref="Set(VfxHandle,string,float)"/> gave it, else the VFX's
+    /// default. <paramref name="parameter"/> is the name or its <c>"#1a2b3c4d"</c> hash, as for <see cref="VfxParams"/>. A
+    /// parameter given at the play in any of <see cref="VfxParams"/>' eight types reads back in the same type. Since 1.0.
+    /// <para><b>Client.</b> kiln.vfx keeps its own copy of the 64-byte block each effect it played plays with, and only Kiln
+    /// writes that block after the start, so the value is exact: the block the effect started with (the play's values over the
+    /// VFX's defaults), then each value set since that the VFX takes. A new instance the game makes of the effect (when it was
+    /// culled and comes back, or a start it retried) gets those values again. While the effect is pending
+    /// (<see cref="VfxState.Pending"/>, before the game's next update of its effects): the last value set under that name and
+    /// type; false for anything not set yet, as the VFX's defaults and the names it has are known only once it started.</para>
+    /// <para><b>Server</b> (a relayed handle, <see cref="VfxHandle.IsRemote"/>): the last value the server gave under that name, at
+    /// the play or with <see cref="Set(VfxHandle,string,float)"/>, while it can know the effect plays: until <see cref="Stop"/> or its
+    /// mod unloading for one that runs until stopped, for its lifetime when the play gave one, and for 60 s at most otherwise (the
+    /// server can't know the effect's own length; a one-shot of the game's runs 1 to 60 s). The server keeps at least the 1024
+    /// newest effects that run until stopped. It has no VFX: it does not know the defaults, and does not check the name against
+    /// the VFX.</para>
+    /// <para>False for a name or type the VFX does not have (where <see cref="Set(VfxHandle,string,float)"/> is ignored),
+    /// <see cref="VfxHandle.None"/>, an unknown or expired handle, an effect that has ended or been stopped (from the stop on, as
+    /// <see cref="State"/> reads it), where kiln.vfx is not here or older or cannot read the VFX's parameters on this game build,
+    /// and for a late call of a mod that has unloaded. Any thread; throws only for a null <paramref name="parameter"/>.</para></summary>
+    /// <seealso cref="Set(VfxHandle,string,float)"/>
+    /// <seealso cref="ParametersOf"/>
+    /// <seealso cref="VfxParams.TryGet(string, out float)"/>
+    [AnyThread]
+    public static bool TryGet(VfxHandle h, string parameter, out float value)
+    {
+        Span<byte> b = stackalloc byte[4];
+        var ok = VfxCore.TryRead(h, parameter, VfxLayouts.TypeFloat, b);
+        value = ok ? BitConverter.ToSingle(b) : 0;
+        return ok;
+    }
+
+    /// <inheritdoc cref="TryGet(VfxHandle,string,out float)"/>
+    [AnyThread]
+    public static bool TryGet(VfxHandle h, string parameter, out Vector3 value)
+    {
+        Span<byte> b = stackalloc byte[12];
+        var ok = VfxCore.TryRead(h, parameter, VfxLayouts.TypeFloat3, b);
+        value = ok ? new Vector3(BitConverter.ToSingle(b), BitConverter.ToSingle(b[4..]), BitConverter.ToSingle(b[8..])) : default;
+        return ok;
+    }
+
+    /// <inheritdoc cref="TryGet(VfxHandle,string,out float)"/>
+    [AnyThread]
+    public static bool TryGet(VfxHandle h, string parameter, out Color value)
+    {
+        Span<byte> b = stackalloc byte[4];
+        var ok = VfxCore.TryRead(h, parameter, VfxLayouts.TypeColor, b);
+        value = ok ? new Color(b[0], b[1], b[2], b[3]) : default;
+        return ok;
+    }
+
+    /// <summary>The whole-number value of a parameter now: the VFX's unsigned one (what <see cref="Set(VfxHandle,string,int)"/>
+    /// writes), else a signed one of that name. Otherwise as <see cref="TryGet(VfxHandle,string,out float)"/>. Since 1.0.</summary>
+    /// <seealso cref="Set(VfxHandle,string,int)"/>
+    [AnyThread]
+    public static bool TryGet(VfxHandle h, string parameter, out int value)
+    {
+        Span<byte> b = stackalloc byte[4];
+        var ok = VfxCore.TryRead(h, parameter, VfxLayouts.TypeUInt, b) || VfxCore.TryRead(h, parameter, VfxLayouts.TypeInt, b);
+        value = ok ? BitConverter.ToInt32(b) : 0;
+        return ok;
+    }
+
+    /// <inheritdoc cref="TryGet(VfxHandle,string,out float)"/>
+    [AnyThread]
+    public static bool TryGet(VfxHandle h, string parameter, out bool value)
+    {
+        Span<byte> b = stackalloc byte[4];
+        var ok = VfxCore.TryRead(h, parameter, VfxLayouts.TypeBool, b);
+        value = ok && BitConverter.ToInt32(b) != 0;
+        return ok;
+    }
+
+    /// <inheritdoc cref="TryGet(VfxHandle,string,out float)"/>
+    [AnyThread]
+    public static bool TryGet(VfxHandle h, string parameter, out Vector2 value)
+    {
+        Span<byte> b = stackalloc byte[8];
+        var ok = VfxCore.TryRead(h, parameter, VfxLayouts.TypeFloat2, b);
+        value = ok ? new Vector2(BitConverter.ToSingle(b), BitConverter.ToSingle(b[4..])) : default;
+        return ok;
+    }
+
+    /// <inheritdoc cref="TryGet(VfxHandle,string,out float)"/>
+    [AnyThread]
+    public static bool TryGet(VfxHandle h, string parameter, out Vector4 value)
+    {
+        Span<byte> b = stackalloc byte[16];
+        var ok = VfxCore.TryRead(h, parameter, VfxLayouts.TypeFloat4, b);
+        value = ok ? new Vector4(BitConverter.ToSingle(b), BitConverter.ToSingle(b[4..]), BitConverter.ToSingle(b[8..]), BitConverter.ToSingle(b[12..])) : default;
+        return ok;
+    }
+
+    /// <inheritdoc cref="TryGet(VfxHandle,string,out float)"/>
+    [AnyThread]
+    public static bool TryGet(VfxHandle h, string parameter, out Quaternion value)
+    {
+        Span<byte> b = stackalloc byte[16];
+        var ok = VfxCore.TryRead(h, parameter, VfxLayouts.TypeQuaternion, b);
+        value = ok ? new Quaternion(BitConverter.ToSingle(b), BitConverter.ToSingle(b[4..]), BitConverter.ToSingle(b[8..]), BitConverter.ToSingle(b[12..])) : default;
+        return ok;
+    }
+
+    /// <summary>The whole 16-word parameter block a VFX plays with now, as <see cref="VfxCarried.ParametersOf"/> gives an
+    /// entity's: the copy <see cref="TryGet(VfxHandle,string,out float)"/> reads. Find a parameter in it with
+    /// <see cref="Layout"/> (<see cref="VfxLayout.Find"/>, then <see cref="VfxParameterInfo.Offset"/>). Since 1.0.
+    /// <para>Null until the effect has started (<see cref="VfxState.Pending"/>), after it ended or was stopped, for
+    /// <see cref="VfxHandle.None"/>, an unknown or expired handle and a server's (relayed) handle (the server has no
+    /// instance), where kiln.vfx is not here or older or cannot read the VFX's parameters on this game build, and for a late
+    /// call of a mod that has unloaded. A new array each call. Client; any thread.</para></summary>
+    /// <seealso cref="TryGet(VfxHandle,string,out float)"/>
+    [AnyThread]
+    [ClientOnly]
+    public static uint[]? ParametersOf(VfxHandle h)
+    {
+        if (h.IsNone || h.IsRemote || !VfxCore.ReadsFor("Vfx.ParametersOf")) return null;
+        var get = VfxNative.GetBlockFn;
+        if (get == null) return null;
+        var words = new uint[VfxLayout.Words];
+        fixed (uint* w = words) return get(h.Value, w) == VfxNative.Ok ? words : null;
+    }
 
     /// <summary>True where <see cref="Move"/> can move effects: in a game client, when its kiln.vfx can (capability
     /// <c>vfx.move</c>, the game's own setter of a live effect's transform on this build); on the server side, while the
@@ -862,10 +991,15 @@ internal static unsafe class VfxCore
         return h;
     }
 
-    public static ulong Owner()
+    public static ulong Owner() => Caller()?.Owner ?? 0;
+
+    /// <summary>The calling mod (null outside one), watched so that its effects stop when it unloads: kiln.vfx's, and the ones
+    /// it relayed from server code (<see cref="VfxRelay.Retire"/>; the relay watches it here too since 1.0, as a dedicated
+    /// server never plays one itself).</summary>
+    public static ModContext? Caller()
     {
         var mod = ModContext.CurrentMod;
-        if (mod is null) return 0;
+        if (mod is null) return null;
         lock (Lock)
         {
             if (Watched.Add(mod))
@@ -881,7 +1015,7 @@ internal static unsafe class VfxCore
                     lock (Lock) Watched.Remove(mod);
                 };
         }
-        return mod.Owner;
+        return mod;
     }
 
     public static VfxHandle PlayLocal(Guid g, uint flags, WorldPosition at, Quaternion? rotation, float scale, EntityId entity, Slot slot, Offset offset,
@@ -960,6 +1094,24 @@ internal static unsafe class VfxCore
         var t = VfxNative.T;
         if (t == null) return;
         fixed (byte* d = param.Data) t->SetParam(h.Value, param.Hash, param.Type, d, (nuint)param.Data.Length);
+    }
+
+    /// <summary>A read of a live effect may go on for its caller: false (one log line per mod) for a late call of a mod that has
+    /// unloaded (since 1.0).</summary>
+    public static bool ReadsFor(string api) => ModContext.TryCaller(api, out _);
+
+    /// <summary><see cref="Vfx.TryGet(VfxHandle,string,out float)"/>: the bytes of a parameter of that type now, as many as
+    /// <paramref name="into"/> holds (the type's size): kiln.vfx's copy of a client effect's block, or the relay's last value
+    /// sent for a server handle (since 1.0).</summary>
+    public static bool TryRead(VfxHandle h, string parameter, uint type, Span<byte> into)
+    {
+        ArgumentNullException.ThrowIfNull(parameter);
+        if (h.IsNone || !ReadsFor("Vfx.TryGet")) return false;
+        var hash = VfxParam.Fnv1a(parameter);
+        if (h.IsRemote) return VfxRelay.TryRead(h.Value, hash, type, into);
+        var get = VfxNative.GetParamFn;
+        if (get == null) return false;
+        fixed (byte* p = into) return get(h.Value, hash, type, p, (nuint)into.Length) == VfxNative.Ok;
     }
 
     /// <summary>This game client's kiln.vfx can move effects: it has the member (0.2.0-dev.32.12) and says it can reach the

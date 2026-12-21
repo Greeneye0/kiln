@@ -181,3 +181,6 @@ and surface shaders for models (`docs/re/shaders.md` has the plan).
 What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
 
 - `VfxParams.Set(name, value)` → `VfxParams.TryGet(name, out value)` (new; one overload per type `Set` takes, the last value set under the name) and `VfxParams.Has(name)`.
+- `Vfx.Set(handle, name, value)` and a play's parameters → `Vfx.TryGet(handle, name, out value)` (since 1.0; one overload per type), the value the
+  effect has now, its VFX's default when nobody set it; `Vfx.ParametersOf(handle)` gives the whole block. On a server's handle it reads the last value
+  the server sent. [kiln.vfx](../services/vfx.md#reading-a-parameter-back-since-10) says when each reads false.

@@ -29,6 +29,9 @@ void sim_last_move(uint32_t* instance, WorldTransform* t);
 WorldTransform sim_last_start_transform();
 void sim_set_can_move(bool on);
 void sim_renew_instances();
+// The 64-byte parameter block of a live simulated instance, as the game keeps it at slot+0x74 (since 1.0): it starts as the start block
+// (or the VFX's defaults), VfxSetParameter writes it by the game's rule, and a new instance starts from the start block again.
+bool sim_instance_block(uint32_t instance, uint32_t out[16]);
 
 // The GUIDs the simulated game has registered, in the game's byte order: Guid 5f5f5f5f-0000-4000-8000-00000000000<n + 1>. The first
 // has a kill time of 10 s and no parameters, the second kill time 0, duration 2 and lifetime 1.5 (a 3.5 s one-shot) and a "color", magenta by default.
