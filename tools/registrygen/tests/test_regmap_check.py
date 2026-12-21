@@ -1468,6 +1468,7 @@ class ClientLooks(unittest.TestCase):
         # the names' own records of the repository's lock, in its format: a stable 1.x registry has no place in a new format-1 lock
         lock = json.loads((REPO / "schema" / "registry" / "ids.lock.json").read_text(encoding="utf-8"))
         lock["registries"] = {n: r for n, r in lock["registries"].items() if n in names}
+        lock.pop("declared", None)  # format 2 records them too; this root has no declared schema
         (root / "schema" / "registry" / "ids.lock.json").write_text(json.dumps(lock))
         registrygen.update_lock(root)
         return root
