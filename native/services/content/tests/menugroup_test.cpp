@@ -946,6 +946,7 @@ void craft_tabs() {
 
     // red before 33.23: tab 5 of a menu of two tabs went into its last tab (the clamp); now refused at the call, nothing added
     check(set(7, 5, "Nowhere", ids({90})) == KILN_ERR_NOT_FOUND && h == 0 && kc::g_cm_adds.empty(), "an index past the tabs: NOT_FOUND, nothing added");
+    check(set(7, -2, "Minus", ids({91})) == KILN_ERR_NOT_FOUND && h == 0 && kc::g_cm_adds.empty(), "-2: NOT_FOUND (only -1 means the last)");
     check(set(7, -1, "Old", ids({11})) == KILN_OK && h, "-1 with no Kiln tab: accepted");
     const KilnHandle old = h;
     check(tab(7, "Spells", none) == KILN_OK && h, "a tab with no recipes of its own");
@@ -956,9 +957,12 @@ void craft_tabs() {
     check(set(7, -1, "Last", ids({4})) == KILN_OK && h, "-1 after the tab");
     const KilnHandle last = h;
     check(set(7, 2, "ByIndex", ids({5})) == KILN_OK && h, "index 2: the Kiln tab, after the game's two");
+    const KilnHandle by_index = h;
     check(set_to(7, spells, "Fifth", ids({6})) == KILN_ERR_UNAVAILABLE && h == 0, "a fifth list in a tab of a menu that holds four: UNAVAILABLE");
     check(tab(8, "Extra", ids({9})) == KILN_OK && h, "a second Kiln tab, with recipes of its own");
     const KilnHandle extra = h;
+    check(set_to(8, extra, "ExtraOwn", ids({12})) == KILN_OK && h, "a heading in a tab with recipes of its own (the tab's mod)");
+    check(set_to(7, extra, "ExtraGuest", ids({13})) == KILN_OK && h, "a heading from another mod in that tab");
     check(tab(8, "Third", none) == KILN_ERR_UNAVAILABLE && h == 0, "a fifth tab in a menu that holds four: UNAVAILABLE");
     check(set_to(7, old, "NotATab", none) == KILN_ERR_NOT_FOUND && set_to(7, 999, "Gone", none) == KILN_ERR_NOT_FOUND,
           "set_add_to with a subcategory's handle or an unknown one: NOT_FOUND");
@@ -1011,11 +1015,16 @@ void craft_tabs() {
     check(sets_of(2).count == 4 && same_label(2, 0, core) && recipes_of(2, 0) == ids({1, 2}) && recipes_of(2, 1) == ids({3}) &&
               same_label(2, 2, last) && recipes_of(2, 2) == ids({4}) && recipes_of(2, 3) == ids({5}),
           "Spells: Core, Evocation, Last (-1 after it), ByIndex (index 2), each under its own label, no unnamed list");
-    check(sets_of(3).count == 1 && recipes_of(3, 0) == ids({9}) && label_of(3, 0) == std::array<uint8_t, 16>{}, "Extra: its own unnamed list");
-    check(kc::g_cm_recipes == std::set<uint32_t>{1, 2, 3, 4, 5, 9, 11} && !kc::g_cm_recipes.count(70),
+    check(sets_of(3).count == 3 && recipes_of(3, 0) == ids({9}) && label_of(3, 0) == std::array<uint8_t, 16>{} && recipes_of(3, 1) == ids({12}) &&
+              label_of(3, 1) != std::array<uint8_t, 16>{} && recipes_of(3, 2) == ids({13}),
+          "Extra: its own unnamed list first, then its headings in add order");
+    check(kc::g_cm_recipes == std::set<uint32_t>{1, 2, 3, 4, 5, 9, 11, 12, 13} && !kc::g_cm_recipes.count(70),
           "Kiln lists those recipes, and not the refused one's (no other tab took it)");
-    // a rebuild says nothing again
-    kc::cm_remove(extra);
+    // a rebuild says nothing again; removing a tab tells the owner of another mod's heading in it, once, and nobody else
+    check(kc::cm_remove(extra) == KILN_OK, "Extra removed");
+    check(said("[owner 7] kiln.craftmenu: subcategory 'ExtraGuest' of workshop 0xc86873f9 removed: it was in tab 'Extra'") == 1 &&
+              said("'ExtraOwn'") == 0,
+          "the other mod hears that its heading went with Extra; Extra's own mod does not");
     kc::cm_sync(static_cast<int32_t>(kAlch));
     check(said("'Late'") == 1, "the refusal is said once, not at every rebuild");
     check(kc::blob_at(reinterpret_cast<uintptr_t>(&c.tree[1])).count == 3, "Extra removed: three tabs");
@@ -1024,7 +1033,10 @@ void craft_tabs() {
     std::string j;
     size_t len = 0;
     check(kc::cm_tabs(kAlch, nullptr, 0, &len) == KILN_ERR_BUFFER_TOO_SMALL && len > 0, "tabs: the length needed");
-    j.resize(len + 1);
+    const size_t need = len;
+    j.resize(need);
+    check(kc::cm_tabs(kAlch, j.data(), j.size(), &len) == KILN_ERR_BUFFER_TOO_SMALL && len == need, "tabs: no room for the end: too small, same length");
+    j.resize(need + 1);
     check(kc::cm_tabs(kAlch, j.data(), j.size(), &len) == KILN_OK, "tabs: read");
     const kc::json t = kc::json::parse(j.c_str());
     const auto& tabs = t["tabs"];
@@ -1039,8 +1051,10 @@ void craft_tabs() {
     check(kc::cm_tabs(0x1234, j.data(), j.size(), &len) == KILN_ERR_NOT_FOUND, "tabs: a workshop the menu has not: NOT_FOUND");
 
     // removing a tab takes its headings (by handle and -1) along; an index stays an index
+    const size_t before_remove = fake::lines.size();
     check(kc::cm_remove(spells) == KILN_OK && kc::cm_remove(core) == KILN_ERR_NOT_FOUND && kc::cm_remove(last) == KILN_ERR_NOT_FOUND,
           "removing Spells removes Core and Last with it");
+    check(fake::lines.size() == before_remove, "its own mod's headings go without a word");
     check(set_to(7, spells, "After", none) == KILN_ERR_NOT_FOUND, "set_add_to a removed tab: NOT_FOUND");
     const size_t before_rebuild = fake::lines.size();
     kc::cm_sync(static_cast<int32_t>(kAlch));
@@ -1049,6 +1063,21 @@ void craft_tabs() {
         by_index_said |= fake::lines[i].find("[owner 7] kiln.craftmenu: subcategory 'ByIndex' for tab 2") != std::string::npos;
     check(kc::blob_at(reinterpret_cast<uintptr_t>(&c.tree[1])).count == 2 && by_index_said && sets_of(1).count == 2,
           "ByIndex's tab 2 is gone: refused and said, not put in the game's last tab");
+
+    // a new tab at index 2 takes ByIndex (an index into mods' tabs moves); a tab of headings whose last heading goes keeps one list
+    check(tab(7, "Bare", none) == KILN_OK && h, "a third Kiln tab, no recipes of its own");
+    const KilnHandle bare = h;
+    check(set_to(7, bare, "Only", ids({20})) == KILN_OK && h, "Bare: one heading");
+    const KilnHandle only = h;
+    kc::cm_sync(static_cast<int32_t>(kAlch));
+    check(kc::blob_at(reinterpret_cast<uintptr_t>(&c.tree[1])).count == 3 && sets_of(2).count == 2 && recipes_of(2, 0) == ids({5}) &&
+              same_label(2, 0, by_index) && same_label(2, 1, only),
+          "Bare is tab 2 now: ByIndex (index 2) lands in it, then Bare's heading; no unnamed list");
+    check(kc::cm_remove(only) == KILN_OK && kc::cm_remove(by_index) == KILN_OK, "Bare's headings removed");
+    kc::cm_sync(static_cast<int32_t>(kAlch));
+    check(sets_of(2).count == 1 && label_of(2, 0) == std::array<uint8_t, 16>{} && recipes_of(2, 0).empty(),
+          "Bare with no heading left: one unnamed list again, never a tab with no list");
+    check(kc::cm_remove(bare) == KILN_OK, "Bare removed");
 }
 
 }  // namespace

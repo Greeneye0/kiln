@@ -3781,13 +3781,18 @@ CmPlan cm_plan(uint32_t wid, uint32_t ocount, const std::vector<uint32_t>& osets
     return p;
 }
 
+// A warning in kiln.log under the name of the mod (owner) an addition is of; Kiln's own (and an unnamed plugin's) under Kiln's. Any thread.
+void cm_warn(KilnOwner owner, const std::string& why) {
+    const std::string text = "kiln.craftmenu: " + why;
+    if (owner && owner != g_owner && g_api && g_api->log) g_api->log(owner, KILN_LOG_WARN, KilnStr{text.data(), text.size()});
+    else LOGW("%s", text.c_str());
+}
+
 // What cm_build said in kiln.log: each refused addition once, under the name of the mod (owner) that added it. UI thread.
 std::set<KilnHandle> g_cm_said;
 void cm_refusal(const CmAdd* a, const std::string& why) {
     if (!g_cm_said.insert(a->handle).second) return;
-    const std::string text = "kiln.craftmenu: " + why;
-    if (a->owner && a->owner != g_owner && g_api && g_api->log) g_api->log(a->owner, KILN_LOG_WARN, KilnStr{text.data(), text.size()});
-    else LOGW("%s", text.c_str());
+    cm_warn(a->owner, why);
 }
 
 // A workshop's tabs in the game's data, before Kiln's: where its tree header is, its 8 original bytes, and per tab its lists. The tree
@@ -3814,14 +3819,21 @@ KilnResult cm_orig(uint32_t wid, uintptr_t cfg, CmOrig* o, uint32_t* max_groups 
         if (rdv(wss.data + i * 4ull, w) && w == wid) wi = i;
     }
     if (wi == UINT32_MAX) return KILN_ERR_NOT_FOUND;
-    o->tree = blob_at(coll + 8).data + wi * 8ull;
+    const BlobRef trs = blob_at(coll + 8);
+    if (wi >= trs.count) return KILN_ERR_UNAVAILABLE;
+    o->tree = trs.data + wi * 8ull;
+    // The header first, then what g_cm_trees knows: cm_build records the original there before it points the header at its copy, so
+    // a header read that already shows the copy is always followed by a lookup that finds the original (off the UI thread too).
+    uint64_t now = 0;
+    const bool read = rdv(o->tree, now);
     bool known = false;
     {
         std::lock_guard lock(g_cm_mu);
         // (a header of another trees array, which a station's own menus replaced (own_build): this one holds the game's tree, rebased)
         if (const auto it = g_cm_trees.find(wid); it != g_cm_trees.end() && it->second.first == o->tree) o->orig = it->second.second, known = true;
     }
-    if (!known && !rdv(o->tree, o->orig)) return KILN_ERR_UNAVAILABLE;
+    if (!known && !read) return KILN_ERR_UNAVAILABLE;
+    if (!known) o->orig = now;
     int32_t ooff = 0;
     std::memcpy(&ooff, &o->orig, 4);
     std::memcpy(&o->count, reinterpret_cast<const uint8_t*>(&o->orig) + 4, 4);
@@ -4209,6 +4221,7 @@ KilnResult cm_add(KilnOwner owner, bool tab, uint32_t workshop, int32_t index, K
     if (out) *out = 0;
     if (!N.menu) return KILN_ERR_UNAVAILABLE;
     if (count > 1024 || (count && !recipes)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!tab && !parent && index < -1) return KILN_ERR_NOT_FOUND;  // no tab -2: only -1 means the last (since 0.2.0-dev.33.23)
     CmAdd a;
     a.owner = owner;
     a.tab = tab;
@@ -4228,7 +4241,7 @@ KilnResult cm_add(KilnOwner owner, bool tab, uint32_t workshop, int32_t index, K
             a.workshop = workshop = it->workshop;
             a.tab_index = -1;
             key = "tabset:" + std::to_string(workshop) + ":" + std::to_string(it->tab_index) + ":" + it->label_json + ":" + a.label_json;
-        } else if (!tab && index < 0) {
+        } else if (!tab && index == -1) {
             // -1: the last tab at this call: the workshop's last Kiln tab when it has one (the subcategory follows that tab, and goes
             // with it), else the game's last tab. A tab added later never takes it.
             for (const CmAdd& t : g_cm_adds)
@@ -4287,10 +4300,21 @@ KilnResult KILN_CALL cm_set_add_to(KilnOwner owner, KilnHandle tab, KilnStr labe
 }
 KilnResult KILN_CALL cm_remove(KilnHandle h) {
     bool hit = false;
+    std::vector<std::pair<KilnOwner, std::string>> told;  // other owners' subcategories that went with the tab: each owner hears it
     {
         std::lock_guard lock(g_cm_mu);
+        const auto t = std::find_if(g_cm_adds.begin(), g_cm_adds.end(), [&](const CmAdd& a) { return h && a.handle == h && a.tab; });
+        if (t != g_cm_adds.end())
+            for (const CmAdd& a : g_cm_adds)
+                if (a.parent == h && a.owner != t->owner) {
+                    char b[512];
+                    std::snprintf(b, sizeof b,
+                                  "subcategory '%s' of workshop 0x%08x removed: it was in tab '%s', which another mod (or Kiln) removed",
+                                  cm_word(a.label_json).c_str(), a.workshop, cm_word(t->label_json).c_str());
+                    told.emplace_back(a.owner, b);
+                }
         const size_t n = g_cm_adds.size();
-        // a tab takes the subcategories added to it with set_add_to along
+        // a tab takes the subcategories in it (set_add_to, and -1 after it) along
         std::erase_if(g_cm_adds, [&](const CmAdd& a) { return a.handle == h || (h && a.parent == h); });
         hit = g_cm_adds.size() != n;
         const size_t m = g_cm_subs.size();
@@ -4298,6 +4322,7 @@ KilnResult KILN_CALL cm_remove(KilnHandle h) {
         if (g_cm_subs.size() != m) return KILN_OK;
     }
     if (!hit) return KILN_ERR_NOT_FOUND;
+    for (const auto& [owner, why] : told) cm_warn(owner, why);
     g_cm_version.fetch_add(1);
     return KILN_OK;
 }
