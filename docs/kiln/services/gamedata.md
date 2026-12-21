@@ -198,8 +198,10 @@ result until that world ends.
   warning, once. An edit made before the world lies under the rule, which made its list over it: nothing is logged.
 - `Original(path)` and the "(was X)" of `Set`'s message are as before: what the resource served when the first edit was made,
   the rules' values of that moment included (before the world starts, the value without them).
-- The Gate's asset `override` that names another asset copies that asset without its data rules, every list inside the copy; one
-  whose list can't be read is refused with the list's name.
+- The Gate's asset `override` that names another asset copies what that asset serves at the write, as before: its data rules'
+  values (a clone's own fields, a pack's change) and its field edits are in the copy. Every list it refers to is brought into the
+  copy, so a list a rule made longer reads right there; one whose list can't be read is refused with the list's name
+  (`gate:refused:`).
 
 ## Clones (`"add"`)
 Since 0.2.0-dev.32 every clone a mod makes (this section's `"add"` lists, `define()`, `Content.<Section>.Define`, Kiln.Blocks'
