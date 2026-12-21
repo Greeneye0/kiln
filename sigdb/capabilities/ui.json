@@ -417,11 +417,11 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:1024",
-        "native/services/ui/ui.cpp:1125-1127",
+        "native/services/ui/ui.cpp:1025",
+        "native/services/ui/ui.cpp:1127-1129",
         "native/services/ui/owner_retire.cpp:35-40",
         "native/services/ui/hud_panels.h:31-38",
-        "native/core/src/api.cpp:432-435",
+        "native/core/src/api.cpp:439-442",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:74-82"
       ],
       "confidence": "checked",
@@ -784,7 +784,7 @@
       },
       "evidence": [
         "native/core/abi/services/kiln_ui_hudpanels.h:51-65",
-        "native/services/ui/ui.cpp:1126-1128",
+        "native/services/ui/ui.cpp:1128-1130",
         "native/services/ui/hud_panels.h:62-69",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:176-188",
         "native/services/ui/game.cpp:958-964"
@@ -1133,7 +1133,7 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:252-256"
+        "native/services/ui/ui.cpp:253-257"
       ],
       "confidence": "guess",
       "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
@@ -1837,7 +1837,7 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:252-256"
+        "native/services/ui/ui.cpp:253-257"
       ],
       "confidence": "guess",
       "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
@@ -2567,7 +2567,7 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:252-256"
+        "native/services/ui/ui.cpp:253-257"
       ],
       "confidence": "guess",
       "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"

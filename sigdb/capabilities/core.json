@@ -442,10 +442,10 @@
         "native/core/src/services/caps.cpp:607-629",
         "native/core/src/services/client_game_input.cpp:333-348",
         "native/core/src/services/client_game_input.cpp:987",
-        "native/core/src/services/client_game_input.cpp:1333-1351",
-        "native/core/src/services/client_game_input.cpp:1410-1449",
-        "native/core/src/services/client_game_input_service.cpp:392-410",
-        "native/core/src/services/client_game_input_service.cpp:439-457"
+        "native/core/src/services/client_game_input.cpp:1560-1578",
+        "native/core/src/services/client_game_input.cpp:1637-1676",
+        "native/core/src/services/client_game_input_service.cpp:404-422",
+        "native/core/src/services/client_game_input_service.cpp:455-473"
       ],
       "confidence": "checked",
       "note": "the offset is captured twice by sigdb client.actionbar_input (the input sample's call of its client-only fill and the action-bar update's read) and checked against the build's reflection at the first use; a mismatch turns only this row off (client.game_input stays on)"
@@ -467,7 +467,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/client-actionbar.json:1",
-        "native/core/src/services/client_game_input_service.cpp:439-457",
+        "native/core/src/services/client_game_input_service.cpp:455-473",
         "tools/sigport/tests/test_client_actionbar_input.py:141"
       ],
       "confidence": "checked",
@@ -514,7 +514,7 @@
         {
           "symbol": "client/InputMessageCopy",
           "mode": "steer",
-          "at": "native/core/src/services/client_game_input_service.cpp:272"
+          "at": "native/core/src/services/client_game_input_service.cpp:284"
         }
       ],
       "writes": [
@@ -559,7 +559,7 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1116",
+          "at": "native/core/src/services/client_game_input.cpp:1320",
           "layouts": [
             "keen::ecs::ClientPlayerInput@size"
           ]
@@ -602,7 +602,7 @@
       ],
       "evidence": [
         "native/core/src/services/caps.cpp:574-598",
-        "native/core/src/services/client_game_input_service.cpp:378-392",
+        "native/core/src/services/client_game_input_service.cpp:390-404",
         "native/core/src/services/client_game_input.cpp:750-769",
         "native/core/src/services/client_game_input.cpp:849-868",
         "native/core/src/services/client_game_input.cpp:971-1012"
@@ -630,7 +630,7 @@
         {
           "symbol": "client/InputMessageCopy",
           "mode": "steer",
-          "at": "native/core/src/services/client_game_input_service.cpp:272"
+          "at": "native/core/src/services/client_game_input_service.cpp:284"
         },
         {
           "symbol": "client/InputObserved",
@@ -679,7 +679,7 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1116",
+          "at": "native/core/src/services/client_game_input.cpp:1320",
           "layouts": [
             "keen::ecs::ClientPlayerInput@size"
           ]
@@ -693,8 +693,8 @@
         "GameInput.Available"
       ],
       "evidence": [
-        "native/core/src/services/client_game_input_service.cpp:272",
-        "native/core/src/services/client_game_input_service.cpp:378-392",
+        "native/core/src/services/client_game_input_service.cpp:284",
+        "native/core/src/services/client_game_input_service.cpp:390-404",
         "native/core/src/services/client_game_input.cpp:750-769",
         "native/core/src/services/client_game_input.cpp:897-926",
         "native/core/src/services/client_game_input.cpp:1034",
@@ -732,7 +732,7 @@
         {
           "symbol": "client/InputMessageCopy",
           "mode": "steer",
-          "at": "native/core/src/services/client_game_input_service.cpp:272"
+          "at": "native/core/src/services/client_game_input_service.cpp:284"
         }
       ],
       "writes": [
@@ -762,10 +762,10 @@
       ],
       "evidence": [
         "native/core/src/services/caps.cpp:634-658",
-        "native/core/src/services/client_game_input.cpp:1451-1470",
-        "native/core/src/services/client_game_input.cpp:1122-1127",
-        "native/core/src/services/client_game_input_service.cpp:410-423",
-        "native/core/src/services/client_game_input_service.cpp:458-475"
+        "native/core/src/services/client_game_input.cpp:1678-1697",
+        "native/core/src/services/client_game_input.cpp:1326-1331",
+        "native/core/src/services/client_game_input_service.cpp:422-435",
+        "native/core/src/services/client_game_input_service.cpp:474-491"
       ],
       "confidence": "checked",
       "note": "the offset is captured from the input sample's two stores by sigdb client.movement_input and checked against the build's reflection (ClientPlayerInput.data + ClientPlayerInputData.movementStick, 8 bytes) at the first use; a mismatch or a build without the feature turns only this row off (a step with a direction is refused UNSUPPORTED; client.game_input stays on)"
@@ -788,7 +788,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/client-movement.json:1",
-        "native/core/src/services/client_game_input_service.cpp:458-475",
+        "native/core/src/services/client_game_input_service.cpp:474-491",
         "tools/sigport/tests/test_client_play_input.py:140"
       ],
       "confidence": "checked",
@@ -1652,7 +1652,7 @@
         {
           "symbol": "client/InputMessageCopy",
           "mode": "steer",
-          "at": "native/core/src/services/client_game_input_service.cpp:272"
+          "at": "native/core/src/services/client_game_input_service.cpp:284"
         }
       ],
       "writes": [
@@ -1672,7 +1672,7 @@
         "Kiln.GameInput"
       ],
       "evidence": [
-        "native/core/src/services/client_game_input_service.cpp:543-567"
+        "native/core/src/services/client_game_input_service.cpp:560-584"
       ],
       "confidence": "checked"
     },
@@ -1946,7 +1946,7 @@
         {
           "symbol": "client/InputMessageCopy",
           "mode": "steer",
-          "at": "native/core/src/services/client_game_input_service.cpp:272"
+          "at": "native/core/src/services/client_game_input_service.cpp:284"
         }
       ],
       "writes": [
@@ -1984,7 +1984,7 @@
         "native/core/src/services/client.cpp:450-457",
         "native/core/src/services/client.cpp:543-554",
         "native/core/src/services/client_aim.cpp:66-82",
-        "native/core/src/services/client_game_input_service.cpp:254-300",
+        "native/core/src/services/client_game_input_service.cpp:266-312",
         "native/core/src/api.cpp:314-317",
         "native/core/src/api.cpp:368-372"
       ],
@@ -2166,7 +2166,7 @@
       "evidence": [
         "native/core/src/tasks_host.h:37-61",
         "native/core/src/services/tasks.cpp:236-264",
-        "native/core/src/api.cpp:401"
+        "native/core/src/api.cpp:406"
       ],
       "confidence": "checked",
       "note": "the managed host's lease/hop table over the same pool (tick hops, menu frame); no game memory of its own"
@@ -2199,8 +2199,8 @@
       "evidence": [
         "native/core/src/tickstats_internal.h:18-24",
         "native/core/src/tickstats_internal.h:47",
-        "native/core/src/api.cpp:302-305",
-        "native/core/src/api.cpp:451",
+        "native/core/src/api.cpp:306-309",
+        "native/core/src/api.cpp:469",
         "native/core/src/tick.cpp:326-331"
       ],
       "confidence": "checked",
@@ -4629,7 +4629,7 @@
         "native/core/src/services/ui_values_bars.cpp:177-193",
         "native/core/src/services/ui_values_service.cpp:811-813",
         "native/core/src/services/ui_values_bars.cpp:177-193",
-        "native/core/src/services/ui_values.cpp:761-768"
+        "native/core/src/services/ui_values.cpp:838-845"
       ],
       "confidence": "checked"
     },
@@ -4824,7 +4824,7 @@
         "native/core/src/services/ui_values_bars.cpp:209-217",
         "native/core/src/services/ui_values_bars.cpp:170-173",
         "native/core/src/services/ui_values_bars.cpp:209-217",
-        "native/core/src/services/ui_values.cpp:761-768"
+        "native/core/src/services/ui_values.cpp:838-845"
       ],
       "confidence": "checked"
     },

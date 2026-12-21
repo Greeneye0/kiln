@@ -17,11 +17,11 @@
       "writes": [
         {
           "what": "see camera.local_*",
-          "at": "managed/services/Kiln.Camera/Camera.cs:96"
+          "at": "managed/services/Kiln.Camera/Camera.cs:98"
         }
       ],
       "evidence": [
-        "managed/services/Kiln.Camera/Camera.cs:96",
+        "managed/services/Kiln.Camera/Camera.cs:98",
         "managed/services/Kiln.Camera/CameraCapabilities.cs:15"
       ],
       "confidence": "guess",
@@ -300,11 +300,11 @@
           "layouts": [
             "keen::ecs::NetworkCameraControl@size"
           ],
-          "at": "managed/services/Kiln.Camera/Camera.cs:77"
+          "at": "managed/services/Kiln.Camera/Camera.cs:78"
         }
       ],
       "evidence": [
-        "managed/services/Kiln.Camera/Camera.cs:77",
+        "managed/services/Kiln.Camera/Camera.cs:78",
         "managed/services/Kiln.Camera/CameraCapabilities.cs:13"
       ],
       "confidence": "guess",

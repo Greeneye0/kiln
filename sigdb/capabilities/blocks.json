@@ -61,8 +61,8 @@
         "Affixes.StatOf"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:733-760",
-        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:282-320",
+        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:778-805",
+        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:283-321",
         "docs/kiln/services/caps.md:266"
       ],
       "confidence": "checked",
@@ -277,7 +277,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:21-49",
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:63-82",
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:71-90",
         "docs/kiln/services/caps.md:502"
       ],
       "confidence": "checked",
@@ -300,11 +300,11 @@
       "writes": [
         {
           "what": "custom roster NPC bodies published at boot (quests.npc_body)",
-          "at": "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:83-90"
+          "at": "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:92-99"
         }
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:83-90"
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:92-99"
       ],
       "confidence": "checked"
     },
@@ -365,7 +365,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:10-19",
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:63-82"
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:71-90"
       ],
       "confidence": "checked",
       "note": "managed only: the row follows kiln.gamedata's presence; every game write goes through kiln.gamedata's table (sequence clones, item data)."
@@ -434,7 +434,7 @@
         "GoToTask"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:118-141",
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:127-150",
         "native/services/routines/routines.cpp:836-839",
         "native/services/routines/routines.cpp:632-655",
         "native/services/routines/routines.cpp:658-695",
@@ -537,7 +537,7 @@
         "RoutineJob"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:118-141",
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:127-150",
         "native/services/routines/routines.cpp:836-839",
         "native/services/routines/routines.cpp:632-655",
         "native/services/routines/routines.cpp:658-695",
@@ -603,7 +603,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Saves/InstanceCapabilities.cs:1-60",
-        "managed/services/Kiln.Saves/InstanceStore.cs:271"
+        "managed/services/Kiln.Saves/InstanceStore.cs:272"
       ],
       "confidence": "checked",
       "note": "Kiln's per-item data in Kiln's saves; it reads the item source (items.instances, or kiln.spawn) to follow holders and writes nothing of the game. Kept in blocks.json (the skeleton's choice); producer is Kiln.Saves."

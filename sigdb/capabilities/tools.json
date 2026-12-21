@@ -675,7 +675,7 @@
           "kiln.stations"
         ],
         "literals": [
-          "native/services/tools/material_runtime.inl:140 SlotSelection component 0x34bc3e2f copied whole, 216 bytes (held_state.h:13). MainHand uses the action item at +0xb0 or the actionbar inventory at +0xa0 and its Inventory component 0xb19528a9 stack at 12 * (index & 7) (held_state.h:21-30)"
+          "native/services/tools/material_runtime.inl:147 SlotSelection component 0x34bc3e2f copied whole, 216 bytes (held_state.h:13). MainHand uses the action item at +0xb0 or the actionbar inventory at +0xa0 and its Inventory component 0xb19528a9 stack at 12 * (index & 7) (held_state.h:21-30)"
         ]
       },
       "api": [
@@ -684,13 +684,13 @@
       ],
       "evidence": [
         "native/services/tools/hooks/presentation.cpp:448",
-        "native/services/tools/hooks/presentation.cpp:597-603",
-        "native/services/tools/material_runtime.inl:71-147",
-        "native/services/tools/material_runtime.inl:178-213",
-        "native/services/tools/material_runtime.inl:226-255",
-        "native/services/tools/material_runtime.inl:257-293",
-        "native/services/tools/material_runtime.inl:295-332",
-        "native/services/tools/tools.cpp:245",
+        "native/services/tools/hooks/presentation.cpp:599-605",
+        "native/services/tools/material_runtime.inl:73-149",
+        "native/services/tools/material_runtime.inl:197-232",
+        "native/services/tools/material_runtime.inl:246-275",
+        "native/services/tools/material_runtime.inl:281-317",
+        "native/services/tools/material_runtime.inl:321-383",
+        "native/services/tools/tools.cpp:249",
         "managed/services/Kiln.Tools/ToolMaterials.cs:43"
       ],
       "confidence": "checked",

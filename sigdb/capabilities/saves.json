@@ -125,8 +125,8 @@
         "managed/services/Kiln.Saves/InstanceCapabilities.cs:107-125",
         "managed/services/Kiln.Saves/InstanceData.cs:127",
         "managed/services/Kiln.Saves/InstanceData.cs:141-149",
-        "managed/services/Kiln.Saves/CarriedStore.cs:228",
-        "managed/services/Kiln.Saves/CarriedSync.cs:229"
+        "managed/services/Kiln.Saves/CarriedStore.cs:309",
+        "managed/services/Kiln.Saves/CarriedSync.cs:232"
       ],
       "confidence": "checked",
       "note": "Persist.Carried (since 1.0.0): available with saves.instance_data when kiln.items' player-storage persistence is bound, stages at the captures-done point and has its carried pairs row (items.storage.carried); else unavailable with that input's reason. A mod made for a mod API before 1.0.0 cannot declare a Carried key whatever the row says. Snapshots are staged into Kiln's own generation (carried-items/<character>) and delivered on kiln:carried-items; it reads and writes nothing of the game itself."
@@ -179,7 +179,7 @@
       "writes": [
         {
           "what": "gives a joining player's saved storage pairs back into the game through kiln.items.storage's Restore (the native side writes the inventories)",
-          "at": "managed/services/Kiln.Saves/PlayerStorageNative.cs:377"
+          "at": "managed/services/Kiln.Saves/PlayerStorageNative.cs:379"
         }
       ],
       "api": [
@@ -188,7 +188,7 @@
       "evidence": [
         "managed/services/Kiln.Saves/PlayerStorageStore.cs:73-84",
         "managed/services/Kiln.Saves/PlayerStorageNative.cs:24-42",
-        "managed/services/Kiln.Saves/PlayerStorageNative.cs:377"
+        "managed/services/Kiln.Saves/PlayerStorageNative.cs:379"
       ],
       "confidence": "checked",
       "note": "Its own code has no layouts; the write's layouts are kiln.items.storage's (items.storage.persist)."
