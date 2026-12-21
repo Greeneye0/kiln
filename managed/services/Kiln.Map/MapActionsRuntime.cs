@@ -147,17 +147,23 @@ internal static class MapActionServer
     /// <summary>The margin <see cref="MapActionRequest.TimeLeft"/> keeps for the way here and back.</summary>
     internal const int DeadlineMarginMs = 1000;
 
-    /// <summary>The calling mod's id. Kiln's own call outside a mod throws "must be called from a mod's code"; a late call (code of
-    /// a mod that already unloaded: its thread, a timer, an await; logged once) throws "has unloaded" before anything is declared
-    /// or sent. Before 1.0 that was "is unloading" for the retired instance on its own thread only: a boot author's code after its
-    /// OnBoot declared an action no unload removed, and a gone mod's thread with no mod on it was told it was not mod code.</summary>
-    internal static string CallerId(string api) => Caller(api).Id;
+    /// <summary>The calling mod's id, or null for a late call that does nothing. Each shape (logged once a mod and member):
+    /// <list type="bullet">
+    /// <item>Kiln's own call outside a mod throws "must be called from a mod's code" (as before 1.0).</item>
+    /// <item>The retired instance (its thread, a timer, an await after its unload), and a thread with no mod on it under a
+    /// gone mod's flow, throw "has unloaded" before anything is declared or sent. Both threw before 1.0 ("is unloading",
+    /// "must be called from a mod's code").</item>
+    /// <item>A boot author's code after its OnBoot returned (still alive, its boot over) gets null: nothing is declared or
+    /// sent and nothing throws. Before 1.0 it declared or sent as that mod; a new throw there could end the process from its
+    /// own thread.</item>
+    /// </list></summary>
+    internal static string? CallerId(string api) => Caller(api)?.Id;
 
-    // The calling mod's id and context (null: the test seam's caller), as CallerId.
-    private static (string Id, ModContext? Mod) Caller(string api)
+    // The calling mod's id and context (null: the test seam's caller), as CallerId; null for the late call that does nothing.
+    private static (string Id, ModContext? Mod)? Caller(string api)
     {
         if (MapMenuModel.TestCaller is { } t) return (t.Id, null);
-        if (!ModContext.TryCaller($"MapActions.{api}", out var mod)) throw Late(api);
+        if (!ModContext.TryCaller($"MapActions.{api}", out var mod)) return mod is { Alive: true } ? null : throw Late(api);
         if (mod is null) throw new InvalidOperationException($"MapActions.{api} must be called from a mod's code");
         return (mod.Info.Id, mod);
     }
@@ -165,11 +171,24 @@ internal static class MapActionServer
     private static InvalidOperationException Late(string api) =>
         new($"MapActions.{api}: the calling mod has unloaded (a late call), so nothing was {(api == "Run" ? "sent" : "declared")}");
 
+    /// <summary>What <see cref="MapActions.Run"/> answers for a late call that does nothing (<see cref="CallerId"/> null):
+    /// failed, nothing sent.</summary>
+    internal const string LateRunReason = "the calling mod has unloaded (a late call), so nothing was sent";
+
+    // What Add returns for a late call that does nothing: nothing was declared, so disposing it does nothing.
+    private static readonly IDisposable NothingDeclared = new Nothing();
+
+    private sealed class Nothing : IDisposable
+    {
+        public void Dispose() { }
+    }
+
     internal static IDisposable Add(string id, MapPermission permission, Func<MapActionRequest, Task<MapActionResult>> handler)
     {
         MapActions.ValidateId(id, nameof(id));
         ArgumentNullException.ThrowIfNull(permission);
-        var (modId, owner) = Caller("Handle");
+        if (Caller("Handle") is not { } caller) return NothingDeclared;
+        var (modId, owner) = caller;
         var a = new Action_ { Mod = modId, Id = id, Permission = permission, Handler = handler, Owner = owner };
         lock (Lock)
         {
@@ -177,7 +196,13 @@ internal static class MapActionServer
             // watched before it is offered: TryOnRetiring refuses a mod that went since Caller (its cleanup would never run)
             if (owner is not null && !Watched.Contains(owner))
             {
-                if (!owner.TryOnRetiring(() => RemoveOwnedBy(owner))) throw Late("Handle");
+                // it went since Caller (it passed then): logged once, nothing is declared and nothing throws; before 1.0 this race
+                // declared an action no unload removed
+                if (!owner.TryOnRetiring(() => RemoveOwnedBy(owner)))
+                {
+                    ModContext.LateCall("MapActions.Handle", owner);
+                    return NothingDeclared;
+                }
                 Watched.Add(owner);
             }
             Actions[(modId, id)] = a;

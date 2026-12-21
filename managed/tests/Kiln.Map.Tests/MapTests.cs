@@ -686,28 +686,48 @@ public sealed class ActionTests : MapTestBase
 
     // R3a: CallerId read the caller raw and checked only Alive. A boot author's code after its OnBoot returned (gone, still
     // "alive") declared an action that no unload removed and subscribed a cleanup that never runs; the retired instance on its
-    // own thread was told "is unloading", and a gone mod's thread with no mod on it "must be called from a mod's code". Every
-    // late shape is now refused as "has unloaded" before anything is declared or sent (the throw both members document).
+    // own thread was told "is unloading", and a gone mod's thread with no mod on it "must be called from a mod's code". Those two
+    // shapes still throw (they did before 1.0), now "has unloaded", before anything is declared or sent.
     [Fact]
     public void ALateCallOfAnUnloadedModDeclaresAndSendsNothing()
     {
         MapMenuModel.TestCaller = null;
         static bool HasUnloaded(Exception e) => e is InvalidOperationException && e.Message.Contains("has unloaded", StringComparison.Ordinal);
-        var boot = HostAccess.CreateContext(new ModInfo("bootmap", "bootmap", "1.0.0", "."), 0x3a8, ".");
-        boot.EndBoot();
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = boot;
-        try
-        {
-            Assert.True(HasUnloaded(Assert.Throws<InvalidOperationException>(() => MapActions.Handle("late", MapPermission.AnyPlayer, _ => MapActionResult.Done()))));
-            Assert.Null(MapActionServer.Find("bootmap", "late"));
-            Assert.Equal(0, boot.RetiringHandlers);
-        }
-        finally { ModContext.CurrentMod = outer; }
         var mod = HostAccess.CreateContext(new ModInfo("latemap", "latemap", "1.0.0", "."), 0x3a9, ".");
         Kiln.TestKit.LateCalls.LateCall(mod, () => MapActions.Handle("late", MapPermission.AnyPlayer, _ => MapActionResult.Done()),
             () => (MapActionServer.Find("latemap", "late") is null, T.Sent.Count), refused: HasUnloaded);
         Kiln.TestKit.LateCalls.LateCall(mod, () => MapActions.Run("late", Click()), () => T.Sent.Count, refused: HasUnloaded);
+    }
+
+    // R3a review: the lane made the late call of a boot author's code after its OnBoot returned (alive, its boot over: its own
+    // thread, a timer, an await) throw "has unloaded". Before 1.0 it declared or sent as that mod, so that throw was new, and an
+    // unhandled throw on a mod's own thread can end the process. It now does nothing: no action, no unload hook, a handle whose
+    // Dispose does nothing, a completed failed answer, nothing sent.
+    [Fact]
+    public void ABootAuthorsLateCallDoesNothingAndDoesNotThrow()
+    {
+        MapMenuModel.TestCaller = null;
+        var boot = HostAccess.CreateContext(new ModInfo("bootmap", "bootmap", "1.0.0", "."), 0x3a8, ".");
+        boot.EndBoot();
+        var sent = T.Sent.Count;
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = boot;
+        try
+        {
+            var handle = MapActions.Handle("late", MapPermission.AnyPlayer, _ => MapActionResult.Done());
+            var waits = MapActions.Handle("waits", MapPermission.AnyPlayer, _ => Task.FromResult(MapActionResult.Done()));
+            Assert.Null(MapActionServer.Find("bootmap", "late"));
+            Assert.Null(MapActionServer.Find("bootmap", "waits"));
+            Assert.Equal(0, boot.RetiringHandlers);
+            handle.Dispose();
+            waits.Dispose();
+            var run = MapActions.Run("late", Click());
+            Assert.True(run.IsCompletedSuccessfully);
+            Assert.Equal(MapActionStatus.Failed, run.Result.Status);
+            Assert.Contains("has unloaded", run.Result.Reason!, StringComparison.Ordinal);
+            Assert.Equal(sent, T.Sent.Count);
+        }
+        finally { ModContext.CurrentMod = outer; }
     }
 
     [Fact]
