@@ -2372,10 +2372,11 @@ fn save_result(default: &Path, journal: &mut Journal, c: &Cleanup, state: &str) 
 /// Removes the old copy of a committed move, file by file, by the file record: an old file goes only when its sha256
 /// is the record's (for a rewritten file, the old one's) and the file in the new place has the record's sha256, or the
 /// one the move itself wrote there after the commit ([`Journal::rewritten_after`]); it is removed as the file that was
-/// proved (`remove_old_file`). Then the hash cache
-/// (`state/file-hashes.json`, by its exact name, not in a `state` the old root keeps for itself), the lock files
-/// (`quick.lock`, `data-folder.lock`, `nexus/*.lock`, the save backups' lock folder `save-locks/`), the old markers, the
-/// folders that are empty, and the old root itself when it is empty and is not the default root. Entries the launcher
+/// proved (`remove_old_file`). Then the hash cache (`state/file-hashes.json`, by its exact name, not in a `state` the
+/// old root keeps for itself), the lock files (`quick.lock`, `library-usage.lock`, `data-folder.lock`; in the
+/// launcher's own folders those of [`df::is_subdir_lock`], `nexus/*.lock` and the others, by name and never read; the
+/// save backups' lock folder `save-locks/`), the old markers, the folders that are empty, and the old root itself when
+/// it is empty and is not the default root. Entries the launcher
 /// does not know, and entries the target kept for itself ([`Journal::skipped`]), are never removed. A cancel (between two
 /// files) stops it; the next call goes on, and a call when nothing is left removes what a running move could not (its own
 /// lock files, the empty old root). Without proof (no committed move, the folder in use is not `to`, the marker's id or the record's differs, no
@@ -2464,10 +2465,10 @@ pub fn remove_old_copy(env: &DataEnv, progress: &mut dyn Progress) -> Result<Cle
         }
     }
     // what is left of the launcher's own entries: the hash cache (by its exact name, never in a `state` the old root
-    // keeps for itself), lock files (`quick.lock`, `data-folder.lock`, those of its folders: `nexus/*.lock`,
-    // `state/render-startup.lock`, ... by `df::is_subdir_lock`; removed by name, never read: this launcher may still hold
-    // them until its restart), the old markers, then empty folders. One that cannot be removed is kept, with the OS error
-    // (the next call tries again).
+    // keeps for itself), lock files (`quick.lock`, `library-usage.lock`, `data-folder.lock`, those of its folders:
+    // `nexus/*.lock`, `state/render-startup.lock`, ... by `df::is_subdir_lock`; removed by name, never read: this
+    // launcher may still hold them until its restart), the old markers, then empty folders. One that cannot be removed
+    // is kept, with the OS error (the next call tries again).
     let st = PathStyle::of(env);
     let is = |a: &str, b: &str| st.same_name(a, b);
     let file = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file());
@@ -2765,7 +2766,10 @@ pub mod partial_reason {
     pub const SPECIAL: &str = "it is not a plain file or folder";
     /// A top-level entry the journal does not list.
     pub const NOT_COPIED: &str = "the move copied nothing by this name";
-    /// A file the move never copies (a lock file: `nexus/*.lock`, `crucible/instance.lock`, ...; `state/file-hashes.json`).
+    /// A file the move never copies: the hash cache `state/file-hashes.json`, and a lock file below the top
+    /// (`nexus/*.lock`, `crucible/instance.lock`, ...: `data_folder::is_subdir_lock`) with bytes in it or in the old
+    /// folder's file at its path. An older move's copy (kiln#381) goes: one file with the old folder's (a hard link), or
+    /// empty as the old folder's is.
     pub const NEVER_COPIED: &str = "the move never copies this file";
     /// An empty folder the old folder does not have.
     pub const NO_SUCH_FOLDER: &str = "the old folder has no such folder, so Kiln cannot tell that the move made it";
@@ -3008,12 +3012,12 @@ impl Recovery<'_> {
     /// What would prove the file at `t` (decided without reading it): a plain file at the same path in the old folder
     /// (no link on the way) with the same size and sha256, the same file under two names (a hard link; one file reached
     /// twice stays), for `servers/<id>.json` what the move writes from the old folder's file; or the beginning of the
-    /// old folder's file (a file the interrupted copy cut off; never a server record, which is written whole).
+    /// old folder's file (a file the interrupted copy cut off; never a server record, which is written whole). A lock
+    /// file of [`df::is_subdir_lock`] that is not one file with the old folder's (an older move's copy, kiln#381): only
+    /// empty, as the old folder's file at its path is, by their sizes (the old one is never read). The hash cache never.
     fn plan(&self, names: &[String], t: &Path, tm: &std::fs::Metadata, src_dir: bool) -> ProofPlan {
         let stays = |why: &str| ProofPlan::Stays(why.into());
-        let never = df::is_subdir_lock(names, self.style)
-            || (names.len() == 2 && self.style.same_name(&names[0], df::HASH_CACHE[0]) && self.style.same_name(&names[1], df::HASH_CACHE[1]));
-        if never {
+        if names.len() == 2 && self.style.same_name(&names[0], df::HASH_CACHE[0]) && self.style.same_name(&names[1], df::HASH_CACHE[1]) {
             return stays(partial_reason::NEVER_COPIED);
         }
         if !src_dir {
@@ -3031,6 +3035,14 @@ impl Recovery<'_> {
             Identity::OneFile => return stays(guard_reason::ONE_FILE),
             Identity::Unknown => return stays(guard_reason::UNKNOWN),
             Identity::Different => {}
+        }
+        // a lock file a running launcher holds (`df::is_subdir_lock`) is never copied, but a move before
+        // 0.2.0-dev.33.25 copied some of them (kiln#381). The launcher's lock files are empty: one that is empty here and
+        // in the old folder is that copy, proved by the two sizes and by reading this one. The old folder's is never
+        // read (Windows refuses reading a file another handle has locked, os error 33, and the running launcher holds
+        // it). One with bytes is no lock file of the launcher's: it stays.
+        if df::is_subdir_lock(names, self.style) {
+            return if tm.len() == 0 && sm.len() == 0 { ProofPlan::Expect(Expect::Bytes(Vec::new()), false) } else { stays(partial_reason::NEVER_COPIED) };
         }
         // servers/<id>.json: the move wrote it with backupDir rewritten from the old root to the new one
         let server_record = names.len() == 2 && names[0] == "servers" && names[1].ends_with(".json");

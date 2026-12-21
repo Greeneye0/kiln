@@ -351,7 +351,11 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   folder (still the folder in use, and complete) proves the move made. A plain file below one of the journal's entries
   goes when the old folder has a plain file at the same path with the same size and sha256, or when it is the same file
   (a hard link: two names of one file, not read), or, for `servers/<id>.json`, when it is byte for byte what the move
-  writes from the old folder's file (`backupDir` rewritten). One file cut off by the interrupted copy goes too: a file
+  writes from the old folder's file (`backupDir` rewritten). A lock file below the top (`data_folder::is_subdir_lock`:
+  `crucible/instance.lock` and the others; a move before 0.2.0-dev.33.25 copied some of them, kiln#381) goes when it
+  is the same file (a hard link), or when it is empty and the old folder's file at the same path is empty too: proved
+  by the two sizes and by reading the target's file, never the old folder's, which the running launcher holds locked.
+  One file cut off by the interrupted copy goes too: a file
   shorter than the old folder's file at the same path whose every byte equals the old file's at that offset (an empty
   one too), never `servers/<id>.json` (written whole), at most one per move: it is remembered in the journal's result
   before it goes, so a cancelled and resumed recovery, or one after a crash, gets no second one, and a second such file
@@ -367,8 +371,8 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   "it differs from the file in the old folder (added, changed or replaced after the move stopped, or the old folder's
   file changed since)", "it is a link, which Kiln never follows or removes", "it is not a plain file or folder", "the
   move copied nothing by this name" (a top-level entry the journal does not list), "the old folder has no such folder,
-  so Kiln cannot tell that the move made it" (an empty folder), "the move never copies this file" (a lock file below the
-  top, `nexus/*.lock` or `crucible/instance.lock`, and the hash cache). The launcher's own files at the target's top (lock files and `save-locks/`; at a default root the pointer,
+  so Kiln cannot tell that the move made it" (an empty folder), "the move never copies this file" (the hash cache, and a
+  lock file below the top with bytes in it or in the old folder's file). The launcher's own files at the target's top (lock files and `save-locks/`; at a default root the pointer,
   the journal and the file record, and the entry holding Kiln's state) are not the copy's and stay without a word. Leftovers of the
   move's marker writes (`.kiln-data-move.json.tmp`, `.kiln-data-folder.json.tmp`) go only when their content shows they
   are this move's (the journal's id; a folder marker created at or after the move started); any other stays, named ("its

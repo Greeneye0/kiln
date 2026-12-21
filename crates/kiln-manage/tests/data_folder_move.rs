@@ -1462,26 +1462,63 @@ fn the_locks_a_running_launcher_holds_never_move() {
 }
 
 /// kiln#381: a move that stopped after its copy while the launcher holds its locks: the partial copy holds none of them,
-/// and its removal never reads the held ones. A lock file found in a partial copy (one an earlier launcher's move
-/// copied) is not the copy's to prove: it stays, named, and once it is gone the rest goes.
+/// and its removal never reads the held ones. A partial copy an older launcher's move left (before 0.2.0-dev.33.25 it
+/// copied `crucible/instance.lock`, the cook tools' locks and the renderer's, by copy or by hard link) holds them as
+/// the old folder does: an empty copy of an empty file goes, proved by the sizes with the old folder's never read
+/// (Windows: os error 33), a hard link by its identity. A lock file with bytes, or one the old folder does not have, is
+/// not the launcher's: it stays, named, and once it is gone the rest goes.
 #[test]
 #[cfg(feature = "http")]
 fn a_partial_copy_never_holds_or_reads_the_launchers_locks() {
     let fx = Fixture::build("held-locks-partial");
+    let root = fx.dirs.root.clone();
     let _held = hold_launcher_locks(&fx.dirs);
+    // an older build's cook tools lock (each build has its own copy id): free
+    put(&root, "cooktools/00000000deadbeef.lock", b"");
     let to = fx.base.join("moved");
     let e = mv(&fx, &to, &linking(), &inject(Inject::StopAfter(Step::Copy))).unwrap_err();
     assert!(matches!(dfm::pending(&fx.env).unwrap(), Pending::Uncommitted { .. }), "the copy ran to its end: {e:?}");
-    for l in HELD_LOCKS {
+    for l in HELD_LOCKS.iter().chain(&["cooktools/00000000deadbeef.lock"]) {
         assert!(!to.join(l).exists(), "{l} is not copied");
     }
     assert!(to.join("crucible").is_dir(), "the folder the lock is in is copied");
-    put(&to, "crucible/instance.lock", b"");
+
+    // what an older launcher's move left there. Linux: the held kiln:// links lock itself by hard link (that move read
+    // it first, which Linux allows) and the renderer's by copy. Windows never copied a held lock (os error 33): the
+    // kiln:// links lock by copy, from a start that had not taken it. Both: a free lock by hard link. (Windows:
+    // `state\` in the default root never moves.)
+    if cfg!(unix) {
+        std::fs::hard_link(root.join("crucible/instance.lock"), to.join("crucible/instance.lock")).unwrap();
+        put(&to, "state/render-startup.lock", b"");
+    } else {
+        put(&to, "crucible/instance.lock", b"");
+    }
+    std::fs::hard_link(root.join("cooktools/00000000deadbeef.lock"), to.join("cooktools/00000000deadbeef.lock")).unwrap();
+    // not the launcher's: bytes in it, or no such lock file in the old folder
+    put(&to, "nexus/instance.lock", b"not a lock file of the launcher's");
+    put(&to, "cooktools/0123456789abcdef.lock", b"");
     let c = dfm::remove_partial_copy(&fx.env).unwrap();
     assert!(!c.done, "{c:?}");
-    let kept: Vec<(PathBuf, &str)> = c.kept.iter().map(|k| (k.path.clone(), k.reason.as_str())).collect();
-    assert_eq!(kept, [(to.join("crucible/instance.lock"), dfm::partial_reason::NEVER_COPIED)], "{c:?}");
-    std::fs::remove_file(to.join("crucible/instance.lock")).unwrap();
+    let kept: BTreeSet<(PathBuf, &str)> = c.kept.iter().map(|k| (k.path.clone(), k.reason.as_str())).collect();
+    assert_eq!(
+        kept,
+        BTreeSet::from([
+            (to.join("nexus/instance.lock"), dfm::partial_reason::NEVER_COPIED),
+            (to.join("cooktools/0123456789abcdef.lock"), dfm::partial_reason::NO_SUCH_FILE),
+        ]),
+        "{c:?}"
+    );
+    for l in ["crucible/instance.lock", "cooktools/00000000deadbeef.lock", "state/render-startup.lock"] {
+        assert!(!to.join(l).exists(), "{l}: the older move's copy goes");
+    }
+    // the old folder's files stay as they were, the held one still held
+    for l in HELD_LOCKS.iter().chain(&["cooktools/00000000deadbeef.lock"]) {
+        assert!(root.join(l).is_file(), "{l} stays in the old folder");
+    }
+    assert!(matches!(kiln_manage::crucible::links::find_instance(&fx.dirs).unwrap(), kiln_manage::crucible::links::Found::Running), "still held");
+
+    std::fs::remove_file(to.join("nexus/instance.lock")).unwrap();
+    std::fs::remove_file(to.join("cooktools/0123456789abcdef.lock")).unwrap();
     let c = dfm::remove_partial_copy(&fx.env).unwrap();
     assert!(c.done && c.kept.is_empty(), "{c:?}");
     assert!(!to.exists(), "the partial copy is gone");
