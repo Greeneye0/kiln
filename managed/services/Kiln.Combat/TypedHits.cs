@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Combat.Damage with a damage kind (since 0.2.0-dev.33.23; sailia's ask for More Spells): a typed hit. Combat.Damage without a kind is
+// Combat.DamageOfKind (since 0.2.0-dev.33.23; sailia's ask for More Spells): a typed hit. Combat.Damage, which has no kind, is
 // Kiln's own true damage (kiln.combat queues the hit itself: no resistances, no damage number of a kind). With a kind the hit is the
 // game's own: Kiln.Abilities runs Kiln's small Impact program (Kiln.Abilities TypedHits, programs/typed_hit.kimp) at the target, which
 // calls the game's applyDamage from the attacker with the amount in that kind's place of the hit's DamageSetup. So the game does the
@@ -12,7 +12,7 @@
 // (the target resisted all of it, god mode, it was gone) has no such event: Dropped after TypedHitSteps steps.
 namespace Kiln;
 
-/// <summary>A typed hit for Kiln.Abilities' program (Combat.Damage with a kind).</summary>
+/// <summary>A typed hit for Kiln.Abilities' program (Combat.DamageOfKind).</summary>
 internal readonly record struct TypedHitRequest(EntityId Target, EntityId Attacker, DamageType Type, int Amount, HitReaction Reaction, byte PushBack);
 
 public static unsafe partial class Combat
@@ -41,10 +41,11 @@ public static unsafe partial class Combat
     internal static Func<TypedHitRequest, (EntityId Impact, uint Program)>? TypedHitRunner;
 
     /// <summary>
-    /// Deals <paramref name="amount"/> damage of kind <paramref name="type"/> to <paramref name="target"/> as the game's own hit from
+    /// Deals <paramref name="amount"/> damage of kind <paramref name="kind"/> to <paramref name="target"/> as the game's own hit from
     /// <paramref name="attacker"/>: the target's resistances to that kind and its armour apply, players see the game's damage
-    /// number of that kind, and the game's hit events and kill credit follow as for any hit. <c>Combat.Damage(wolf, 20,
-    /// DamageType.Poison, player)</c>. Since 0.2.0-dev.33.23.
+    /// number of that kind, and the game's hit events and kill credit follow as for any hit. <c>Combat.DamageOfKind(wolf, 20,
+    /// DamageType.Poison, player)</c>. <see cref="Damage(EntityId, int, EntityId, DamageOptions)"/> is the hit without a kind (Kiln's own
+    /// true damage). Since 0.2.0-dev.33.23.
     /// </summary>
     /// <remarks>
     /// <para>The amount is the hit's number before the target's defences: the attacker's stats do not scale it, it cannot crit and
@@ -61,20 +62,20 @@ public static unsafe partial class Combat
     /// (the target resisted all of it, god mode, it died or left first) or the target has no health. Server, tick thread; needs
     /// Kiln.Abilities' programs (<c>abilities.programs</c>) besides kiln.combat.</para>
     /// </remarks>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="amount"/> is 0 or less, or <paramref name="type"/> is no kind.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="amount"/> is 0 or less, or <paramref name="kind"/> is no kind.</exception>
     /// <exception cref="ArgumentException"><paramref name="options"/> sets one that does not apply to a typed hit.</exception>
     /// <exception cref="InvalidOperationException">Off the tick thread, or the game's program registry is not loaded yet.</exception>
     /// <exception cref="KilnUnavailableException">kiln.combat, or Kiln.Abilities' programs, are not here.</exception>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.Service)]
-    public static Task<HitResult> Damage(EntityId target, int amount, DamageType type, EntityId attacker = default, DamageOptions? options = null)
+    public static Task<HitResult> DamageOfKind(EntityId target, int amount, DamageType kind, EntityId attacker = default, DamageOptions? options = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(amount);
-        if (!Enum.IsDefined(type)) throw new ArgumentOutOfRangeException(nameof(type), type, "not one of the game's damage kinds");
+        if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind), kind, "not one of the game's damage kinds");
         var o = options ?? DamageOptions.Default;
         if (TypedRefusal(o) is { } refused) throw new ArgumentException(refused, nameof(options));
-        CombatNative.Require("Combat.Damage");
-        Services.RequireTickThread("Combat.Damage");
+        CombatNative.Require("Combat.DamageOfKind");
+        Services.RequireTickThread("Combat.DamageOfKind");
         EnsureListener();
         if (!TryGetHealth(target, out var h))
             return Task.FromResult(new HitResult(HitState.Dropped, target, amount, -1, -1, false, 0));
@@ -99,7 +100,7 @@ public static unsafe partial class Combat
         HitWatch.Push();
         try
         {
-            (p.Impact, p.Program) = run(new TypedHitRequest(target, attacker, type, amount, o.Reaction, o.PushBack));
+            (p.Impact, p.Program) = run(new TypedHitRequest(target, attacker, kind, amount, o.Reaction, o.PushBack));
         }
         catch
         {

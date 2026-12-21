@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Lab only (not shipped): damage as a share of the target's maximum health in a status's onTick, its elite and boss caps,
-       and Combat.Damage with a damage kind (0.2.0-dev.33.23). PASS/FAIL lines in kiln.log; drive.py is the lab's bot. -->
+       and Combat.DamageOfKind (0.2.0-dev.33.23). PASS/FAIL lines in kiln.log; drive.py is the lab's bot. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>

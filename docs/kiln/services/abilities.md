@@ -509,7 +509,7 @@ handler for each hit dealt by whoever has the buff (a player, a creature, an NPC
 `Count` (1 for the first hit of this application) and `Last`. `HitDealtOptions`: `Hits` (the next N hits of each
 application; null every hit), `Attacks` (`AttackCategories` filter; none: any kind), `Consume` (the buff is taken off
 through the game's removeBuff with the last hit; the game's buffs have no stacks, so it goes whole).
-- What counts: a game hit (not `Combat.Damage`, with or without a damage kind, not a hit of the building blocks' triggered
+- What counts: a game hit (not `Combat.Damage` or `Combat.DamageOfKind`, not a hit of the building blocks' triggered
   effects, statuses or abilities, which carry `AttackCategories.Other`, so an effect or a handler's own damage never counts) that took health from another
   entity. A Kiln spell's or Kiln weapon's own delivery hits are not marked (since 0.2.0-dev.32.37) and count as the game's do.
   `CountKilnHits = true` counts Kiln's own hits too (then the handler's own damage is a hit dealt: bound it with `Hits` or

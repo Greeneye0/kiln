@@ -4,8 +4,8 @@
 // For an ordinary enemy (a Vukah), an elite and a boss, each:
 //  - how poison hurts it, measured: one tick each of two status blocks' fixed 20 and 60 poison (the block's own typed hit), so
 //    health lost = a x poison - b (a: its poison resistance, b: what it takes off any hit; both small enough not to kill);
-//  - Combat.Damage(target, 20 / 60, DamageType.Poison, bot), the typed C# hit: it loses what the block's 20 / 60 poison took
-//    (the same resistance); Combat.Damage(target, 60, DamageType.Fire, bot) and Combat.Damage(target, 60) (true damage) for
+//  - Combat.DamageOfKind(target, 20 / 60, DamageType.Poison, bot), the typed C# hit: it loses what the block's 20 / 60 poison took
+//    (the same resistance); Combat.DamageOfKind(target, 60, DamageType.Fire, bot) and Combat.Damage(target, 60) (true damage) for
 //    comparison; the game's Health_Max attribute next to its health's maximum;
 //  - a status whose onTick deals { poison: 6, maxHealthShare: { poison: 0.1 }, elite: { maxHealthCap: 20 },
 //    boss: { maxHealthCap: 15 } }: each tick loses a x (6 + 10% of its maximum health then, at most 20 on an elite and 15 on
@@ -274,9 +274,9 @@ public sealed class MaxHealthShareTestMod : Mod
     {
         Full(target);
         var since = Mark();
-        var r = await Combat.Damage(target, amount, type, bot);
+        var r = await Combat.DamageOfKind(target, amount, type, bot);
         await Steps(10);
-        Info($"{who}: Combat.Damage({amount}, {type}): {r}; events {Show(On(target, since))}");
+        Info($"{who}: Combat.DamageOfKind({amount}, {type}): {r}; events {Show(On(target, since))}");
         return r.Applied ? r.HealthBefore - r.HealthAfter : -1;
     }
 
@@ -297,7 +297,7 @@ public sealed class MaxHealthShareTestMod : Mod
         var tl = await Typed(bot, target, Low, DamageType.Poison, who);
         var th = await Typed(bot, target, High, DamageType.Poison, who);
         Check(Math.Abs(tl - low) <= 1 && Math.Abs(th - high) <= 1,
-            $"{who}: Combat.Damage(target, {Low} / {High}, DamageType.Poison, bot) took what the block's {Low} / {High} poison took ({tl} vs {low}, {th} vs {high}): the same resistance");
+            $"{who}: Combat.DamageOfKind(target, {Low} / {High}, DamageType.Poison, bot) took what the block's {Low} / {High} poison took ({tl} vs {low}, {th} vs {high}): the same resistance");
         var fire = await Typed(bot, target, High, DamageType.Fire, who);
         Full(target);
         var plain = await Combat.Damage(target, High, bot);

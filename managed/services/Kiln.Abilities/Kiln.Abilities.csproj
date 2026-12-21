@@ -58,7 +58,7 @@
     <EmbeddedResource Include="Gems/programs/*.bin" LogicalName="Kiln.Gems.%(Filename).bin" />
     <!-- Harvesting.Hit's program (since 0.2.0-dev.32.17), assembled from Harvest/programs/harvest_hit.kimp the same way -->
     <EmbeddedResource Include="Harvest/programs/*.bin" LogicalName="Kiln.Harvest.%(Filename).bin" />
-    <!-- Combat.Damage with a damage kind (since 0.2.0-dev.33.23), assembled from TypedHits/programs/typed_hit.kimp the same way -->
+    <!-- Combat.DamageOfKind (since 0.2.0-dev.33.23), assembled from TypedHits/programs/typed_hit.kimp the same way -->
     <EmbeddedResource Include="TypedHits/programs/*.bin" LogicalName="Kiln.TypedHits.%(Filename).bin" />
     <!-- Players.Revive's program (Revive/programs/revive_player.kimp, since 0.2.0-dev.33.23) -->
     <EmbeddedResource Include="Revive/programs/*.bin" LogicalName="Kiln.Revive.%(Filename).bin" />

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Combat.Damage with a damage kind (since 0.2.0-dev.33.23): Kiln.Combat asks, this runs the hit. Kiln's program
+// Combat.DamageOfKind (since 0.2.0-dev.33.23): Kiln.Combat asks, this runs the hit. Kiln's program
 // TypedHits/programs/typed_hit.kimp is put into the world's ImpactRegistry (as Harvest's) and run with Abilities.RunProgram at the
 // target, Root = the attacker, its DamageSetup the amount in the kind's place: the game's applyDamage does the rest (resistances,
 // armour, the damage number of the kind). Kiln.Combat TypedHits.cs completes the call's task from the hit's damaged event.
@@ -56,15 +56,15 @@ internal static class TypedHits
     /// <exception cref="InvalidOperationException">No position for the target, the registry is still loading, or the program was refused.</exception>
     internal static (EntityId Impact, uint Program) Run(TypedHitRequest r)
     {
-        if (World.Position(r.Target) is not { } at) throw new InvalidOperationException($"Combat.Damage: {r.Target} has no position");
-        if (EnsureProgram() is { } why) throw new InvalidOperationException($"Combat.Damage with a kind: {why}");
+        if (World.Position(r.Target) is not { } at) throw new InvalidOperationException($"Combat.DamageOfKind: {r.Target} has no position");
+        if (EnsureProgram() is { } why) throw new InvalidOperationException($"Combat.DamageOfKind: {why}");
         var task = Abilities.RunProgram(Program, at, new ImpactOptions
         {
             Root = r.Attacker,  // None: no attacker (no hierarchy, no faction); what getRoot answers then is the game's
             Configs = Configs(r),
             Tag = "typed hit",
         });
-        if (task.IsFaulted) throw new InvalidOperationException($"Combat.Damage with a kind: the hit was not sent: {task.Exception?.GetBaseException().Message}");
+        if (task.IsFaulted) throw new InvalidOperationException($"Combat.DamageOfKind: the hit was not sent: {task.Exception?.GetBaseException().Message}");
         return (task.Result, Abilities.Programs.IdOf(Program));
     }
 
@@ -93,7 +93,7 @@ internal static class TypedHits
             {
                 Abilities.Programs.RegisterCore(Blob, out var waiting);
                 return waiting;
-            }, "Combat.Damage");
+            }, "Combat.DamageOfKind");
         }
         catch (ArgumentException e)
         {

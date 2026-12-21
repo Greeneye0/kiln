@@ -94,18 +94,18 @@ Health? h = Combat.GetHealth(entity);            // Current, Max, Dead, HasActor
 int now = Combat.SetHealth(entity, 50);          // clamped 0..max, silent; 0 kills next step (no killer)
 int added = Combat.Heal(entity, 25);             // silent, up to max; fires EntityHealEvent first
 HitResult r = await Combat.Damage(target, 30, attacker, new DamageOptions { Reaction = HitReaction.Medium });
-HitResult p = await Combat.Damage(target, 20, DamageType.Poison, attacker);  // the game's own poison hit (since 0.2.0-dev.33.23)
+HitResult p = await Combat.DamageOfKind(target, 20, DamageType.Poison, attacker);  // the game's own poison hit (since 0.2.0-dev.33.23)
 HitResult k = await Combat.Kill(target, attacker);   // a killing blow of exactly its health; credit to attacker
 Combat.SetInvulnerable(player);                  // god mode (per mod; ends when the mod unloads)
 Combat.SetInvulnerable(player, false);
 ```
 
-- `Damage`/`Kill` return `Task<HitResult>` (`State` Applied/Dropped, `HealthBefore`, `HealthAfter`, `KillingBlow`,
+- `Damage`/`DamageOfKind`/`Kill` return `Task<HitResult>` (`State` Applied/Dropped, `HealthBefore`, `HealthAfter`, `KillingBlow`,
   `Steps`). The hit applies in the engine's next hit conclusion (the same step when called in Pre); the task completes
   in the next Pre. Damage is "true damage" (armour and resistances are applied by the engine before hits are queued,
   so they do not apply to Kiln hits). `DamageOptions`: `Reaction`, `PushBack`, `Aggro`, `ForceInterrupt`, `Silent`
   (no HitEvent: no reaction, number or credit for this hit), `NoCredit`, `Source`, `AsGameHit` (see below).
-- **A hit of a damage kind** (since 0.2.0-dev.33.23): `Combat.Damage(target, amount, DamageType.Poison, attacker)` is
+- **A hit of a damage kind** (since 0.2.0-dev.33.23): `Combat.DamageOfKind(target, amount, DamageType.Poison, attacker)` is
   the game's own hit of that kind, not Kiln's true damage. Kiln.Abilities runs Kiln's small Impact program
   (`TypedHits/programs/typed_hit.kimp`) at the target, which calls the game's `applyDamage` from the attacker with the
   amount in the kind's place of the hit's `DamageSetup`. So the target's resistance to the kind
@@ -123,7 +123,7 @@ Combat.SetInvulnerable(player, false);
   the amount asked for). It completes `Dropped` when no health changed within 90 steps (the target resisted all of it,
   god mode, it died or left first) or the target has no health. It needs Kiln.Abilities' programs too
   (`KilnUnavailableException` without them). While the game's program registry is still loading, it throws
-  `InvalidOperationException`. The call without a kind is unchanged. Reading it back: the task's `HitResult` has the health
+  `InvalidOperationException`. `Combat.Damage`, without a kind, is unchanged. Reading it back: the task's `HitResult` has the health
   change, and the `EntityDamagedEvent` of the hit has what each kind took after the target's defences
   (`e.DamageByType[DamageType.Poison]`; `e.ProgramId` is Kiln's typed-hit program).
 - **Kill credit.** The game gives a death's XP to the target's `ExperienceSource.lastHitPlayerId`: the last player whose

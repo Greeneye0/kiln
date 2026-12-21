@@ -1,5 +1,5 @@
 .kimp 1
-; Kiln's typed hit (Combat.Damage(target, amount, DamageType, attacker), since 0.2.0-dev.33.23): one hit of one damage kind on one
+; Kiln's typed hit (Combat.DamageOfKind(target, amount, DamageType, attacker), since 0.2.0-dev.33.23): one hit of one damage kind on one
 ; target, dealt with the game's own applyDamage, so the target's resistances to the kind and its armour apply and players see the
 ; game's damage number of the kind. Kiln.Abilities' TypedHits runs it once per call with Abilities.RunProgram at the target,
 ; Root = the attacker, configs { "Target::value" = the target, "Hit::damageSetup" = the amount in its kind's place,

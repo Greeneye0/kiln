@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Kiln's typed hit program (managed/services/Kiln.Abilities/TypedHits/programs, Combat.Damage with a damage kind, since
+"""Kiln's typed hit program (managed/services/Kiln.Abilities/TypedHits/programs, Combat.DamageOfKind, since
 0.2.0-dev.33.23): the .kimp assembles to the committed .bin that Kiln.Abilities embeds, passes the linter kiln.abilities'
 verifier follows, has the GUID and the variables TypedHits sets through RunProgram's configs (a 4-byte target, a 52-byte
 damage setup with nothing in it until the call puts the amount in its kind's place, the hit reaction and the push-back),

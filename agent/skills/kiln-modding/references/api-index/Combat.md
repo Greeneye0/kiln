@@ -112,8 +112,8 @@ enum: None, Melee, Ranged, Magic, Tool, Other, Area, SkillShot
 ## Combat — Health, damage, healing, kills and god mode on the server world, through the engine's own paths: health writes go through the attribute system (the game copies Health...
 - `static AddHealingReceived(EntityId entity, double share) -> IDisposable` `0.2.56` — Changes the healing `entity` receives by `share`: 0.25 is a quarter more, -0.5 half, -1 none.
 - `static Available { get; } -> bool` — True when health access works on this build and a server world runs.
-- `static Damage(EntityId target, int amount, DamageType type, EntityId attacker = default(EntityId), DamageOptions? options = null) -> Task<HitResult>` `upcoming` — Deals `amount` damage of kind `type` to `target` as the game's own hit from `attacker`: the target's resistances to...
 - `static Damage(EntityId target, int amount, EntityId attacker = default(EntityId), DamageOptions? options = null) -> Task<HitResult>` — Deals `amount` damage to `target` as an engine hit from `attacker` (kill credit and XP go to the attacker when it is...
+- `static DamageOfKind(EntityId target, int amount, DamageType kind, EntityId attacker = default(EntityId), DamageOptions? options = null) -> Task<HitResult>` `upcoming` — Deals `amount` damage of kind `kind` to `target` as the game's own hit from `attacker`: the target's resistances to...
 - `static GetHealth(EntityId entity) -> Health?` — The entity's health, or null when it has none (props without Health, unknown ids).
 - `static GetMaxHealth(EntityId entity) -> MaxHealthResult` `0.2.39` — The entity's maximum health with Kiln's raise of it (`MaxHealthResult.Natural`, `MaxHealthResult.Bonus`, the targets).
 - `static Heal(EntityId entity, int amount) -> int` — Heals up to max, silently (no HitEvent).
@@ -173,7 +173,7 @@ enum: Game, Kiln, Other
 - `Holding { get; init; } -> bool` — Hits are being held for the listener right now (see `EntityHurtEvent`).
 - `Interest { get; init; } -> uint` — The mask of event kinds the listener asked for.
 - `Invulnerable { get; init; } -> uint` — How many entities are in god mode now.
-- `KilnHits { get; init; } -> ulong` — Hits from `Combat.Damage` and `Combat.Kill` that were applied (a hit with a damage kind is a game hit, not counted...
+- `KilnHits { get; init; } -> ulong` — Hits from `Combat.Damage` and `Combat.Kill` that were applied (a hit of `Combat.DamageOfKind` is a game hit, not...
 - `KnockbacksModified { get; init; } -> ulong` — Push-back and hit-reaction events that a handler changed or canceled.
 - `KnockbacksSeen { get; init; } -> ulong` — Push-back and hit-reaction events kiln.combat saw (see `EntityKnockbackEvent`).
 - `RegenCanceled { get; init; } -> ulong` — Natural regeneration events that handlers canceled.
@@ -262,7 +262,7 @@ Extension members (C# 14): call them on the receiver (`CostResource.X`), not on 
 ## DamageCalculationHandler `0.2.37` — A handler of `Combat.OnDamageCalculated`: reads the parts of one hit and may change its `DamageCalculation.Amount` and `DamageCalculation.Crit`.
 - `Invoke(ref DamageCalculation hit) -> void`
 
-## DamageOptions — Options for `Combat.Damage`; a hit with a damage kind takes only `DamageOptions.Reaction` and `DamageOptions.PushBack`.
+## DamageOptions — Options for `Combat.Damage`; a hit with a damage kind (`Combat.DamageOfKind`) takes only `DamageOptions.Reaction` and `DamageOptions.PushBack`.
 - `Aggro { get; init; } -> float` — Threat for enemy AI (the game's own hits use about 1).
 - `AsGameHit { get; init; } -> bool` — Treat the hit like one the engine produced: no synchronous `EntityHurtEvent`; it is held and reported in the next...
 - `static readonly Default -> DamageOptions` — Options with every setting at its default.
@@ -436,7 +436,7 @@ enum: None, Blocked, Parried, BlockBroken, Crit, Visceral, Backstab, Weakspot, S
 ## HitReaction — The engine's hit reaction (impact::HitReactionType): how hard the target staggers.
 enum: None, VeryLight, Light, Medium, Heavy, Boss, LongStun, TrapStun, ThrowIntoAir
 
-## HitResult — Outcome of one `Combat.Damage` (with or without a damage kind) or `Combat.Kill` hit.
+## HitResult — Outcome of one `Combat.Damage`, `Combat.DamageOfKind` or `Combat.Kill` hit.
 - `HitResult(HitState State, EntityId Target, int Amount, int HealthBefore, int HealthAfter, bool KillingBlow, int Steps)`
 - `Amount { get; init; } -> int` — The damage the hit asked for, after any `EntityHurtEvent` handler changed it.
 - `Applied { get; } -> bool` — True when the engine applied the hit to the target (`HitState.Applied`).
@@ -449,7 +449,7 @@ enum: None, VeryLight, Light, Medium, Heavy, Boss, LongStun, TrapStun, ThrowInto
 - `Steps { get; init; } -> int` — How many sim steps passed from the request until the hit reached its state.
 - `Target { get; init; } -> EntityId` — The entity the hit was aimed at.
 
-## HitState — Where a hit made by `Combat.Damage` (with or without a damage kind) or `Combat.Kill` stands.
+## HitState — Where a hit made by `Combat.Damage`, `Combat.DamageOfKind` or `Combat.Kill` stands.
 enum: Pending, Applied, Dropped
 
 ## MaxHealthRefusal `0.2.39` — Why `Combat.RaiseMaxHealth`, `Combat.ReleaseMaxHealth` or `Combat.GetMaxHealth` did nothing.

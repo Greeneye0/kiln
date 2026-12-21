@@ -160,7 +160,7 @@ Damage = Damage.Poison(6) with { Flat = true, MaxHealthShare = new DamageShares 
   ([impact.md](impact.md)), right before the hit's `applyDamage`. Where Kiln's synchronous natives are off on a game build
   (`abilities.natives.sync` unavailable), the effect compiles without its share and the hit deals its fixed numbers only;
   kiln.log says so once.
-- From C#, the same typed hit for one number is `Combat.Damage(target, amount, DamageType.Poison, attacker)`
+- From C#, the same typed hit for one number is `Combat.DamageOfKind(target, amount, DamageType.Poison, attacker)`
   ([combat.md](../services/combat.md)).
 - Reading it back: `d.MaxHealthShareFor(target)` (server, tick thread) is what the share of `DamageBlock d` adds to the next
   hit on that target, per kind (a `DamageBlock` with only the kinds set), before the caster's bonuses and the target's

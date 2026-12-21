@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Combat.Damage with a damage kind (0.2.0-dev.33.23, sailia's ask for More Spells): the game's own hit through Kiln.Abilities' typed hit
+// Combat.DamageOfKind (0.2.0-dev.33.23, sailia's ask for More Spells): the game's own hit through Kiln.Abilities' typed hit
 // program, not kiln.combat's true damage. What the call asks the program for, how its task follows the hit's damaged event, the options
 // it refuses, and the program's damage setup. The game's answers (resistances, the typed number) are the lab's
 // (mods/tests/maxhealth-share-test).
@@ -138,7 +138,7 @@ public sealed unsafe class CombatTypedHitTests : FakeTableTest
     [Fact]
     public void A_typed_hit_asks_Kilns_program_for_the_kind_and_not_kiln_combats_true_damage()
     {
-        _ = Combat.Damage(new EntityId(Wolf), 20, DamageType.Poison, new EntityId(Player),
+        _ = Combat.DamageOfKind(new EntityId(Wolf), 20, DamageType.Poison, new EntityId(Player),
             new DamageOptions { Reaction = HitReaction.Light, PushBack = 2 });
         var r = Assert.Single(Asked);
         Assert.Equal(new TypedHitRequest(new EntityId(Wolf), new EntityId(Player), DamageType.Poison, 20, HitReaction.Light, 2), r);
@@ -152,7 +152,7 @@ public sealed unsafe class CombatTypedHitTests : FakeTableTest
     [Fact]
     public void Its_task_completes_with_the_hits_damaged_event()
     {
-        var task = Combat.Damage(new EntityId(Wolf), 20, DamageType.Poison, new EntityId(Player));
+        var task = Combat.DamageOfKind(new EntityId(Wolf), 20, DamageType.Poison, new EntityId(Player));
         // kiln.combat was told at once to report damaged events (the hold filter's push), and the listener keeps asking
         Assert.NotEqual(0u, _pushedInterest & DamagedBit);
         Assert.NotEqual(0u, Batch() & DamagedBit);
@@ -180,8 +180,8 @@ public sealed unsafe class CombatTypedHitTests : FakeTableTest
             n++;
             return (new EntityId(Impact + n * 10), ProgramId);
         }));
-        var first = Combat.Damage(new EntityId(Wolf), 20, DamageType.Poison, new EntityId(Player));
-        var second = Combat.Damage(new EntityId(Wolf), 60, DamageType.Poison, new EntityId(Player));
+        var first = Combat.DamageOfKind(new EntityId(Wolf), 20, DamageType.Poison, new EntityId(Player));
+        var second = Combat.DamageOfKind(new EntityId(Wolf), 60, DamageType.Poison, new EntityId(Player));
         // the game concluded the second hit first
         Batch(Damaged(Wolf, Impact + 20, 400, 340, program: ProgramId), Damaged(Wolf, Impact + 10, 340, 320, program: ProgramId));
         var a = Done(first);
@@ -189,7 +189,7 @@ public sealed unsafe class CombatTypedHitTests : FakeTableTest
         Assert.Equal((20, 340, 320), (a.Amount, a.HealthBefore, a.HealthAfter));
         Assert.Equal((60, 400, 340), (b.Amount, b.HealthBefore, b.HealthAfter));
         // an event that names only the program (no source) still answers the one left waiting
-        var third = Combat.Damage(new EntityId(Wolf), 5, DamageType.Fire, new EntityId(Player));
+        var third = Combat.DamageOfKind(new EntityId(Wolf), 5, DamageType.Fire, new EntityId(Player));
         Batch(Damaged(Wolf, Player, 320, 316, program: ProgramId));
         Assert.Equal((320, 316), (Done(third).HealthBefore, Done(third).HealthAfter));
     }
@@ -197,7 +197,7 @@ public sealed unsafe class CombatTypedHitTests : FakeTableTest
     [Fact]
     public void The_program_id_answers_too_and_a_kill_is_a_killing_blow()
     {
-        var task = Combat.Damage(new EntityId(Wolf), 500, DamageType.Fire, new EntityId(Player));
+        var task = Combat.DamageOfKind(new EntityId(Wolf), 500, DamageType.Fire, new EntityId(Player));
         Batch(Damaged(Wolf, Player, 300, 0, program: ProgramId));
         var r = Done(task);
         Assert.True(r.Applied);
@@ -207,7 +207,7 @@ public sealed unsafe class CombatTypedHitTests : FakeTableTest
     [Fact]
     public void A_hit_that_changed_no_health_is_dropped_after_its_wait()
     {
-        var task = Combat.Damage(new EntityId(Wolf), 5, DamageType.Ice, new EntityId(Player));
+        var task = Combat.DamageOfKind(new EntityId(Wolf), 5, DamageType.Ice, new EntityId(Player));
         for (var i = 0; i < Combat.TypedHitSteps - 1; i++) Batch();
         Assert.False(task.IsCompleted);
         Batch();
@@ -220,7 +220,7 @@ public sealed unsafe class CombatTypedHitTests : FakeTableTest
     [Fact]
     public void A_target_without_health_is_dropped_and_nothing_runs()
     {
-        var r = Done(Combat.Damage(new EntityId(Other), 5, DamageType.Poison, new EntityId(Player)));
+        var r = Done(Combat.DamageOfKind(new EntityId(Other), 5, DamageType.Poison, new EntityId(Player)));
         Assert.Equal(HitState.Dropped, r.State);
         Assert.Empty(Asked);
     }
@@ -229,14 +229,14 @@ public sealed unsafe class CombatTypedHitTests : FakeTableTest
     public void Wrong_arguments_and_options_are_refused_before_anything_runs()
     {
         var wolf = new EntityId(Wolf);
-        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = Combat.Damage(wolf, 0, DamageType.Poison); });
-        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = Combat.Damage(wolf, -3, DamageType.Poison); });
-        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = Combat.Damage(wolf, 5, (DamageType)13); });
-        var e = Assert.Throws<ArgumentException>(() => { _ = Combat.Damage(wolf, 5, DamageType.Poison, options: new DamageOptions { Silent = true, Source = new EntityId(Impact) }); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = Combat.DamageOfKind(wolf, 0, DamageType.Poison); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = Combat.DamageOfKind(wolf, -3, DamageType.Poison); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = Combat.DamageOfKind(wolf, 5, (DamageType)13); });
+        var e = Assert.Throws<ArgumentException>(() => { _ = Combat.DamageOfKind(wolf, 5, DamageType.Poison, options: new DamageOptions { Silent = true, Source = new EntityId(Impact) }); });
         Assert.Contains("Silent, Source", e.Message);
-        Assert.Throws<ArgumentException>(() => { _ = Combat.Damage(wolf, 5, DamageType.Poison, options: new DamageOptions { NoCredit = true }); });
-        Assert.Throws<ArgumentException>(() => { _ = Combat.Damage(wolf, 5, DamageType.Poison, options: new DamageOptions { ForceInterrupt = true }); });
-        Assert.Throws<ArgumentException>(() => { _ = Combat.Damage(wolf, 5, DamageType.Poison, options: new DamageOptions { Aggro = 2 }); });
+        Assert.Throws<ArgumentException>(() => { _ = Combat.DamageOfKind(wolf, 5, DamageType.Poison, options: new DamageOptions { NoCredit = true }); });
+        Assert.Throws<ArgumentException>(() => { _ = Combat.DamageOfKind(wolf, 5, DamageType.Poison, options: new DamageOptions { ForceInterrupt = true }); });
+        Assert.Throws<ArgumentException>(() => { _ = Combat.DamageOfKind(wolf, 5, DamageType.Poison, options: new DamageOptions { Aggro = 2 }); });
         Assert.Null(Combat.TypedRefusal(new DamageOptions { Reaction = HitReaction.Heavy, PushBack = 3, AsGameHit = true }));
         Assert.Empty(Asked);
     }
@@ -246,10 +246,10 @@ public sealed unsafe class CombatTypedHitTests : FakeTableTest
     {
         Swap(typeof(Combat), nameof(Combat.TypedHitRunner), (Func<TypedHitRequest, (EntityId, uint)>)(_ =>
             throw new InvalidOperationException("the game's ImpactRegistry is not loaded yet")));
-        Assert.Throws<InvalidOperationException>(() => { _ = Combat.Damage(new EntityId(Wolf), 5, DamageType.Poison); });
+        Assert.Throws<InvalidOperationException>(() => { _ = Combat.DamageOfKind(new EntityId(Wolf), 5, DamageType.Poison); });
         Assert.Equal(0u, Batch() & DamagedBit);
         Swap(typeof(Combat), nameof(Combat.TypedHitRunner), null);
-        Assert.Throws<KilnUnavailableException>(() => { _ = Combat.Damage(new EntityId(Wolf), 5, DamageType.Poison); });
+        Assert.Throws<KilnUnavailableException>(() => { _ = Combat.DamageOfKind(new EntityId(Wolf), 5, DamageType.Poison); });
     }
 
     [Fact]

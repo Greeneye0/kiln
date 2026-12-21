@@ -308,6 +308,6 @@ internal static class AbilitiesStartup
         AimCache.Start();          // 0.2.0-dev.32.37 (More Spells K3): the native kiln.AimPoint, and its aim cache once asked
         AimBodies.Install();       // aim-entities: the aim stops at creatures, sized from their templates
         VillagerAttackChoicePlays.Install();  // 0.2.0-dev.33.3 (ask S2): a villager's chosen sequence or ability starts here
-        TypedHits.Install();       // 0.2.0-dev.33.23: Combat.Damage with a damage kind runs Kiln's typed hit program
+        TypedHits.Install();       // 0.2.0-dev.33.23: Combat.DamageOfKind runs Kiln's typed hit program
     }
 }

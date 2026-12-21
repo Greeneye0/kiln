@@ -22,7 +22,7 @@ public readonly record struct Health(int Current, int Max, bool Dead, bool HasAc
     public override string ToString() => $"{Current}/{Max}{(Dead ? " dead" : "")}{(Invulnerable ? " god" : "")}";
 }
 
-/// <summary>Options for <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/>; a hit with a damage kind takes only
+/// <summary>Options for <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/>; a hit with a damage kind (<see cref="Combat.DamageOfKind"/>) takes only
 /// <see cref="Reaction"/> and <see cref="PushBack"/>.</summary>
 public sealed record DamageOptions
 {
@@ -50,7 +50,7 @@ public sealed record DamageOptions
     public bool AsGameHit { get; init; }
 }
 
-/// <summary>Where a hit made by <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> (with or without a damage kind) or
+/// <summary>Where a hit made by <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/>, <see cref="Combat.DamageOfKind"/> or
 /// <see cref="Combat.Kill"/> stands.</summary>
 public enum HitState
 {
@@ -62,7 +62,7 @@ public enum HitState
     Dropped = 3,
 }
 
-/// <summary>Outcome of one <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> (with or without a damage kind) or
+/// <summary>Outcome of one <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/>, <see cref="Combat.DamageOfKind"/> or
 /// <see cref="Combat.Kill"/> hit. A hit the game did not apply (<see cref="HitState.Dropped"/>) is the game's refusal:
 /// <see cref="Ok"/> false with <see cref="Reason"/>.</summary>
 /// <param name="State">Whether the hit is still waiting, was applied or was dropped.</param>
@@ -106,7 +106,7 @@ public sealed record HitResult(HitState State, EntityId Target, int Amount, int 
 /// <param name="HitsCanceled">Held hits that handlers canceled.</param>
 /// <param name="HitsModified">Held hits whose amount a handler changed.</param>
 /// <param name="KilnHits">Hits from <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> and <see cref="Combat.Kill"/> that
-/// were applied (a hit with a damage kind is a game hit, not counted here).</param>
+/// were applied (a hit of <see cref="Combat.DamageOfKind"/> is a game hit, not counted here).</param>
 /// <param name="GodBlocked">Hits dropped because the target was invulnerable.</param>
 /// <param name="GodRestored">Other health losses that god mode took back.</param>
 /// <param name="DeathsSeen">Deaths that kiln.combat reported.</param>
@@ -532,7 +532,7 @@ public static unsafe partial class Combat
         uint m = 0;
         if (Events.HasSubscribers<EntityHurtEvent>()) m |= CombatNative.Mask(CombatNative.Hurt);
         if (Events.HasSubscribers<EntityHealEvent>()) m |= CombatNative.Mask(CombatNative.Heal);
-        // (a typed hit waits for its damaged event: Combat.Damage with a kind, TypedHits.cs)
+        // (a typed hit waits for its damaged event: Combat.DamageOfKind, TypedHits.cs)
         if (Events.HasSubscribers<EntityDamagedEvent>() || Volatile.Read(ref _gemDamagedInterest) || Volatile.Read(ref _typedCount) > 0)
             m |= CombatNative.Mask(CombatNative.Damaged);
         var backUp = WatchesDowned();  // tells a revive, a heal and a give-up apart: deaths, backs and revives

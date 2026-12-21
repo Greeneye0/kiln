@@ -240,7 +240,7 @@ public abstract class PendingHitEvent : CancelableEvent, IEntityEvent
 /// Game hits: while anything subscribes, Kiln holds every entity hit for one sim step (about 41 ms on a dedicated
 /// server) so the handlers run on the tick thread before it applies; with no subscriber hits are untouched.
 /// <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> hits fire this synchronously inside the call (a hit with a damage kind,
-/// <see cref="Combat.Damage(EntityId, int, DamageType, EntityId, DamageOptions)"/>, is a game hit, held like the others). Hits that bypass the hit pipeline are not
+/// <see cref="Combat.DamageOfKind(EntityId, int, DamageType, EntityId, DamageOptions)"/>, is a game hit, held like the others). Hits that bypass the hit pipeline are not
 /// seen: fall damage has its own <see cref="EntityFallEvent"/>; drowning and other direct losses only
 /// <see cref="EntityDeathEvent"/> / <see cref="Combat.SetInvulnerable"/>.
 /// Damage is "true damage" here: armour and resistances were already applied by the engine.

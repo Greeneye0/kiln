@@ -1,7 +1,7 @@
 #nullable enable
 static Kiln.ActionSpeed.GetCategoryDefault(Kiln.WeaponCategory category) -> double
 static Kiln.ActionSpeed.GetDefault(Kiln.ActionKind kind) -> double
-static Kiln.Combat.Damage(Kiln.EntityId target, int amount, Kiln.DamageType type, Kiln.EntityId attacker = default(Kiln.EntityId), Kiln.DamageOptions? options = null) -> System.Threading.Tasks.Task<Kiln.HitResult!>!
+static Kiln.Combat.DamageOfKind(Kiln.EntityId target, int amount, Kiln.DamageType kind, Kiln.EntityId attacker = default(Kiln.EntityId), Kiln.DamageOptions? options = null) -> System.Threading.Tasks.Task<Kiln.HitResult!>!
 const Kiln.PlayerGaveUpEvent.WindowSteps = 12 -> int
 Kiln.CombatStatus.Revives.get -> bool
 Kiln.CombatStatus.Revives.init -> void
