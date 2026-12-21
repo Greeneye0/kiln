@@ -553,7 +553,7 @@ public sealed class ModContext
                     {
                         Backend.Current.Log(0, LogLevel.Warn,
                             $"{Info.Id}: a cleanup at its unload threw {e.GetType().Name}: {e.Message} " +
-                            $"({cleanup.Method.DeclaringType?.FullName}.{cleanup.Method.Name}); the other cleanups ran");
+                            $"({cleanup.Method.DeclaringType?.FullName}.{cleanup.Method.Name}); the other cleanups still run");
                     }
                     catch
                     {

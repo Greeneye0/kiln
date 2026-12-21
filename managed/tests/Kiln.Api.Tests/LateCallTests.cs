@@ -5,6 +5,7 @@
 // once-per-(mod, API) log line, TryOnRetiring and TryRegister (race-free against Retire on another thread), Retire running
 // the cleanups subscribed while its cleanups run, and WithoutModFlow for Kiln's own long-lived workers.
 using System.Collections.Concurrent;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Xunit;
 
@@ -223,6 +224,52 @@ public sealed class LateCallTests : IDisposable
         return (new WeakReference(mod), worker, go);
     }
 
+    // The race MarkGone covers: another thread makes the mod's first token (a first dispatch to it off the tick), the token
+    // reads the mod as live, and before the table holds it the mod goes on this thread. The seam stops that thread in the
+    // window, so the interleaving is forced, not hoped for. A lookup in MarkGone would find nothing there and the worker
+    // would add its live token: its flow would read live once the context is collected.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_token_made_while_the_mod_goes_is_marked_gone_whichever_thread_adds_it(bool bootEnds)
+    {
+        var mod = NewMod(bootEnds ? "token-race-boot" : "token-race");
+        using var made = new ManualResetEventSlim();
+        using var go = new ManualResetEventSlim();
+        ModAttribution.FlowToken? stale = null, got = null;
+        var worker = new Thread(() => got = ModAttribution.TokenOf(mod)) { IsBackground = true };
+        ModAttribution.TokenMadeForTests = token =>
+        {
+            if (!ReferenceEquals(Thread.CurrentThread, worker)) return;  // this thread's own token (MarkGone's) passes
+            stale = token;
+            made.Set();
+            go.Wait(TimeSpan.FromSeconds(30));  // bounded: a table that made tokens under its lock fails below, not hangs
+        };
+        try
+        {
+            worker.Start();
+            Assert.True(made.Wait(TimeSpan.FromSeconds(30)));  // the worker's token read the flags; the table holds none yet
+            if (bootEnds) mod.EndBoot();
+            else mod.Retire();
+            go.Set();
+            Assert.True(worker.Join(TimeSpan.FromSeconds(30)));
+        }
+        finally
+        {
+            ModAttribution.TokenMadeForTests = null;
+            go.Set();
+        }
+        Assert.NotNull(stale);
+        Assert.False(Flag(stale, "_gone"));  // the interleaving happened: the worker's token was made while the mod was live
+        Assert.NotSame(stale, got);  // the table kept the token MarkGone made and marked, and handed it to the worker
+        Assert.Same(ModAttribution.TokenOf(mod), got);
+        Assert.True(Flag(got!, "_gone"));  // what the flow answers from once the context is collected
+        Assert.Equal(bootEnds, Flag(got!, "_bootEnded"));
+    }
+
+    private static bool Flag(ModAttribution.FlowToken token, string field) =>
+        (bool)typeof(ModAttribution.FlowToken).GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(token)!;
+
     // ---- the log line ----
 
     [Fact]
@@ -313,7 +360,7 @@ public sealed class LateCallTests : IDisposable
         Assert.Equal(0UL, line.Owner);
         Assert.Equal(LogLevel.Warn, line.Level);
         Assert.StartsWith("faulty-cleanup: a cleanup at its unload threw InvalidOperationException: the table is gone (", line.Text);
-        Assert.EndsWith("); the other cleanups ran", line.Text);
+        Assert.EndsWith("); the other cleanups still run", line.Text);
     }
 
     [Fact]

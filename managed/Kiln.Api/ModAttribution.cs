@@ -104,7 +104,18 @@ internal static class ModAttribution
     }
 
     /// <summary>The cached weak flow token for <paramref name="mod"/> (callers on hot paths like DeliverTick may cache it).</summary>
-    internal static FlowToken TokenOf(ModContext mod) => Tokens.GetValue(mod, static m => new FlowToken(m));
+    internal static FlowToken TokenOf(ModContext mod) => Tokens.GetValue(mod, static m => Made(new FlowToken(m)));
+
+    /// <summary>Tests only (null otherwise): runs on the thread that made a mod's token, after the token read the mod's flags
+    /// and before the table holds it, the window <see cref="MarkGone(ModContext)"/> must cover. Runs once per mod, never on a
+    /// lookup.</summary>
+    internal static Action<FlowToken>? TokenMadeForTests;
+
+    private static FlowToken Made(FlowToken token)
+    {
+        TokenMadeForTests?.Invoke(token);
+        return token;
+    }
 
     /// <summary>Makes <paramref name="mod"/> the mod this logical thread descends from (null: none: Kiln's own code), for work it
     /// starts (<c>Task.Run</c>, threads, timers, await continuations). Returns what was there; pass it to <see cref="Restore"/>
