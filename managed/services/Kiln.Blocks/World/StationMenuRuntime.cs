@@ -207,10 +207,11 @@ internal static class StationMenuRuntime
 
     internal static MenuDefinitionResult Define(BlockHandle<StationBlock> station, StationMenuDefinition definition)
     {
+        if (!ModContext.TryCaller("StationMenus.Define", out var caller)) return LateDefine;  // on any thread, before anything is checked or stored
         ArgumentNullException.ThrowIfNull(station);
         ArgumentNullException.ThrowIfNull(definition);
         Services.RequireTickThread("StationMenus.Define");
-        var caller = ModContext.CurrentMod ?? throw new InvalidOperationException("StationMenus.Define must be called from a mod's code (OnLoad or its handlers)");
+        if (caller is null) throw new InvalidOperationException("StationMenus.Define must be called from a mod's code (OnLoad or its handlers)");
         if (station is not StationHandle { MenuStation: { } info })
             throw new ArgumentException($"{station}: this handle does not say where the station's workshop is: use the handle Blocks.Define or Blocks.Find gave", nameof(station));
         if (!info.Own)
@@ -219,7 +220,7 @@ internal static class StationMenuRuntime
         try { menu = StationMenuCompiler.Check(caller.Info.Id, definition.Key, info.Mod, definition.Tabs, "definition."); }
         catch (StationMenuCompiler.MenuError e) { throw new ArgumentException($"{e.Field}: {e.Message}", nameof(definition)); }
         StationMenuStore.RequireStore();
-        var owner = BlocksBridge.CallerOwner();
+        if (!BlocksBridge.TryCallerOwner("StationMenus.Define", out var owner)) return LateDefine;  // it went meanwhile
         Start();
         Hook();
         Cleanup();
@@ -245,6 +246,13 @@ internal static class StationMenuRuntime
         Watch(caller, owner);
         return new MenuDefinitionResult { Ok = true, Registration = registration, Generation = r.Generation };
     }
+
+    // A late Define's answer (code of a mod that already unloaded): nothing stored, hooked or watched, not even as Kiln.
+    private static MenuDefinitionResult LateDefine => new()
+    {
+        Ok = false, Reason = $"{StationMenuStore.Refused}: the calling mod has unloaded (a late call), so nothing was defined",
+        Generation = StationMenuStore.Generation,
+    };
 
     // ---- StationMenus.Find and Layers ----------------------------------------------------------------------------------
 

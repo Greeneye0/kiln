@@ -176,13 +176,21 @@ public static unsafe partial class Content
     // ------------------------------------------------------------------------------------------- data packs ----
 
     /// <summary>Applies a data-pack document (the <c>content/*.json</c> format) as the calling mod's layers.</summary>
+    /// <remarks>A late call (code of a mod that already unloaded: its thread, a timer, an await that resumed after the
+    /// unload; logged once) applies nothing, not even as Kiln: the report has one <see cref="ContentReport.Errors"/> line,
+    /// <see cref="LateApplyError"/>, and nothing else.</remarks>
     [TickThreadOnly]
     [RequiresCapability("kiln.content")]
     public static ContentReport Apply(string json, string? source = null)
     {
-        var owner = Owner("Content.Apply", out var mod);
+        if (!TryOwner("Content.Apply", out var owner, out var mod)) return LateReport;  // before any native write
         return ApplyAs(owner, json, source ?? $"mod {mod.Info.Id}");
     }
+
+    /// <summary>The one error of a late <see cref="Apply"/> or <see cref="ApplyFile"/>.</summary>
+    internal const string LateApplyError = "the calling mod has unloaded (a late call): nothing was applied";
+
+    private static ContentReport LateReport => new(0, [LateApplyError], [], []);
 
     /// <summary>Applies a data-pack document as a given owner's layers (Kiln.Blocks: a data-only mod's blocks).</summary>
     internal static ContentReport ApplyAs(ulong owner, string json, string src) => ApplyAs(owner, json, src, notify: true);
@@ -220,11 +228,13 @@ public static unsafe partial class Content
     }
 
     /// <summary>Applies a JSON file (relative paths: from the calling mod's folder).</summary>
+    /// <remarks>A late call (code of a mod that already unloaded) reads no file and applies nothing: as <see cref="Apply"/>.</remarks>
     [TickThreadOnly]
     [RequiresCapability("kiln.content")]
     public static ContentReport ApplyFile(string path)
     {
-        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException("Content.ApplyFile must be called from mod code");
+        if (!ModContext.TryCaller("Content.ApplyFile", out var caller)) return LateReport;
+        var mod = caller ?? throw new InvalidOperationException("Content.ApplyFile must be called from mod code");
         var full = Path.IsPathRooted(path) ? path : Path.Combine(ModFiles.ContentDirectory(mod.Info.Directory), path);
         return Apply(File.ReadAllText(full), $"mod {mod.Info.Id}: {Path.GetFileName(full)}");
     }
@@ -328,7 +338,8 @@ public static unsafe partial class Content
 
     /// <summary>The calling mod's owner (changes are attributed to it and reverted when it unloads). A late call (code of a
     /// mod that already unloaded) gets its revoked owner, untracked: kiln.content takes a revoked owner's layers off at its
-    /// next probe; members that can answer "nothing" ask <see cref="TryOwner"/> instead and change nothing at all. Kiln's
+    /// next probe; members that can answer "nothing" ask <see cref="TryOwner(string, out ulong)"/> instead and change
+    /// nothing at all (every public member of this assembly does; Blocks.Define's ledger is the one caller left). Kiln's
     /// own call outside a mod throws, as before.</summary>
     internal static ulong Owner(string api) => Owner(api, out _);
 
@@ -343,11 +354,19 @@ public static unsafe partial class Content
     /// <summary>The calling mod's owner, tracked, for a member that changes content: false for a late call (code of a mod
     /// that already unloaded; logged once per mod and <paramref name="api"/>), and the member does nothing. Kiln's own call
     /// outside a mod throws, as before.</summary>
-    internal static bool TryOwner(string api, out ulong owner)
+    internal static bool TryOwner(string api, out ulong owner) => TryOwner(api, out owner, out _);
+
+    /// <inheritdoc cref="TryOwner(string, out ulong)"/>
+    /// <param name="api">The member, for the log line.</param>
+    /// <param name="owner">The owner; 0 when false.</param>
+    /// <param name="mod">The calling mod when true.</param>
+    /// <param name="outside">The message of the throw for Kiln's own call outside a mod.</param>
+    internal static bool TryOwner(string api, out ulong owner, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ModContext? mod,
+        string outside = "content changes must be made from mod code")
     {
         owner = 0;
-        if (!ModContext.TryCaller(api, out var caller)) return false;
-        var mod = caller ?? throw new InvalidOperationException("content changes must be made from mod code");
+        if (!ModContext.TryCaller(api, out mod)) return false;
+        if (mod is null) throw new InvalidOperationException(outside);
         if (!Track(mod))
         {
             ModContext.LateCall(api, mod);  // it went meanwhile

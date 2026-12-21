@@ -462,6 +462,25 @@ public sealed class StationMenuTests : IDisposable
     }
 
     [Fact]
+    public void A_late_Define_of_an_unloaded_mod_stores_nothing_not_even_as_Kiln()
+    {
+        // code of a mod that already unloaded (its thread, a timer, an await): with the fix off it got the mod's revoked owner and
+        // stored a layer under it (or threw "from a mod's code"); now nothing is checked, stored, hooked or watched
+        var forge = Station(Ledger("late-menu"), "forge", new StationBlock { Name = "Forge", Kind = StationKind.Forge, Processing = new ProcessingBlock() });
+        var mod = Context("late-menu", 7);
+        var answers = new List<MenuDefinitionResult>();
+        Kiln.TestKit.LateCalls.LateCall(mod, () => answers.Add(StationMenus.Define(forge, new StationMenuDefinition { Key = "m", Tabs = [Tab("b", Set("s"))] })),
+            () => (_store.Layers.Count, StationMenuStore.Generation));
+        Assert.Equal(3, answers.Count);
+        Assert.All(answers, a =>
+        {
+            Assert.False(a.Ok);
+            Assert.StartsWith("Refused: ", a.Reason);
+            Assert.Null(a.Registration);
+        });
+    }
+
+    [Fact]
     public void An_icon_is_the_nth_tab_of_the_menu_it_is_like_minus_one_the_first()
     {
         string Icon(int n)

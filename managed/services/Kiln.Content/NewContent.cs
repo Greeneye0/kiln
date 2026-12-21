@@ -352,9 +352,13 @@ public static unsafe class NewContent
     }
 
     /// <summary>Registers a new item as the calling mod's (see <see cref="ItemDefinition"/>).</summary>
+    /// <remarks>A late call (code of a mod that already unloaded: its thread, a timer, an await that resumed after the
+    /// unload; logged once) registers nothing, not even as Kiln: the definition's <see cref="ContentDefinition.State"/> is
+    /// <c>error</c> and its <see cref="ContentDefinition.Problem"/> says why.</remarks>
     /// <exception cref="ArgumentException">The definition is invalid (the message says why).</exception>
     [RequiresCapability("content.new")]
-    public static ContentDefinition Register(ItemDefinition def) => Register(def, Content.Owner("NewContent.Register"));
+    public static ContentDefinition Register(ItemDefinition def) =>
+        Content.TryOwner("NewContent.Register", out var owner) ? Register(def, owner) : NotRegistered(ContentKind.Items, def?.Guid, def?.Name);
 
     /// <summary>Registers a new item as a given owner (Kiln.Blocks: a data-only mod's blocks).</summary>
     internal static ContentDefinition Register(ItemDefinition def, ulong owner)
@@ -442,8 +446,10 @@ public static unsafe class NewContent
     }
 
     /// <summary>Registers a new recipe as the calling mod's (see <see cref="RecipeDefinition"/>).</summary>
+    /// <remarks>A late call (code of a mod that already unloaded) registers nothing: as <see cref="Register(ItemDefinition)"/>.</remarks>
     [RequiresCapability("content.new")]
-    public static ContentDefinition Register(RecipeDefinition def) => Register(def, Content.Owner("NewContent.Register"));
+    public static ContentDefinition Register(RecipeDefinition def) =>
+        Content.TryOwner("NewContent.Register", out var owner) ? Register(def, owner) : NotRegistered(ContentKind.Recipes, def?.Guid, def?.Name);
 
     /// <summary>Registers a new recipe as a given owner (Kiln.Blocks: a data-only mod's blocks).</summary>
     internal static ContentDefinition Register(RecipeDefinition def, ulong owner) => Define(ContentKind.Recipes, ToJson(def), owner);
@@ -479,9 +485,30 @@ public static unsafe class NewContent
     }
 
     /// <summary>Registers a definition given in the data-pack form (one entry of an <c>"add"</c> list).</summary>
+    /// <remarks>A late call (code of a mod that already unloaded) registers nothing: as <see cref="Register(ItemDefinition)"/>
+    /// (the answer names the GUID and the name when the JSON has them).</remarks>
     [RequiresCapability("content.new")]
-    public static ContentDefinition RegisterJson(ContentKind kind, string json) =>
-        Define(kind, JsonNode.Parse(json) as JsonObject ?? throw new ArgumentException("a JSON object is expected"));
+    public static ContentDefinition RegisterJson(ContentKind kind, string json)
+    {
+        if (!Content.TryOwner("NewContent.RegisterJson", out var owner)) return NotRegistered(kind, json);
+        return Define(kind, JsonNode.Parse(json) as JsonObject ?? throw new ArgumentException("a JSON object is expected"), owner);
+    }
+
+    /// <summary>The <see cref="ContentDefinition.Problem"/> of a late register.</summary>
+    internal const string LateProblem = "the calling mod has unloaded (a late call): nothing was registered";
+
+    // A late register's answer: nothing registered, not even as Kiln, and nothing of the definition kept.
+    private static ContentDefinition NotRegistered(ContentKind kind, Guid? guid, string? name) =>
+        new(kind, guid ?? Guid.Empty, IdOf(guid ?? Guid.Empty), name ?? "", "error", [], null, LateProblem);
+
+    private static ContentDefinition NotRegistered(ContentKind kind, string? json)
+    {
+        static string? Text(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        JsonObject? j = null;
+        try { j = json is null ? null : JsonNode.Parse(json) as JsonObject; }
+        catch (JsonException) { }
+        return NotRegistered(kind, Guid.TryParse(Text(j?["guid"]), out var g) ? g : null, Text(j?["name"]));
+    }
 
     /// <summary>Every definition (of every mod and data pack) with its state.</summary>
     [RequiresCapability("content.new")]
@@ -559,8 +586,6 @@ public static unsafe class NewContent
         if (t->Header.Version < 3 || t->Define == null) throw ContentCaps.Off(ContentCaps.New, $"{api}: kiln.content has no new-content support (v{t->Header.Version})");
         return t;
     }
-
-    private static ContentDefinition Define(ContentKind kind, JsonObject j) => Define(kind, j, Content.Owner("NewContent.RegisterJson"));
 
     /// <summary>Defines as a Kiln owner (content sync, missing-content placeholders): any thread.</summary>
     internal static ContentDefinition Define(ContentKind kind, JsonObject j, ulong owner)

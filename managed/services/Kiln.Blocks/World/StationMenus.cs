@@ -117,6 +117,9 @@ public static class StationMenus
     /// <param name="station">A station of any loaded mod, as <see cref="Blocks.Define{T}"/> or <see cref="Blocks.Find"/> gave it.</param>
     /// <param name="definition">The layout.</param>
     /// <returns>Ok, or why not (<see cref="MenuDefinitionResult.Reason"/>): nothing changed then.</returns>
+    /// <remarks>A late call (code of a mod that already unloaded: its thread, a timer, an await that resumed after the unload;
+    /// logged once) defines nothing, not even as Kiln, and checks nothing: not Ok, <see cref="MenuDefinitionResult.Reason"/>
+    /// <c>Refused</c>.</remarks>
     /// <exception cref="ArgumentException">A bad key, count, heading or icon; a recipe it lists binds to none, to two, to one of another
     /// workshop, or is listed twice; a station without a workshop of its own.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>

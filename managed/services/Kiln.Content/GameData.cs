@@ -559,11 +559,26 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
     /// process); the fields are a layer of Kiln's "gamedata definitions" owner, so the calling mod's own changes and
     /// packs sit on top. Defining the same GUID again updates its fields and texts. Tick thread.
     /// </summary>
+    /// <remarks>A late call (code of a mod that already unloaded: its thread, a timer, an await that resumed after the
+    /// unload; logged once) defines nothing, not even as Kiln: the answer's <see cref="GameDataDefinition.State"/> is
+    /// <c>error</c> and its <see cref="GameDataDefinition.Error"/> says why.</remarks>
     /// <exception cref="ArgumentException">The definition is refused (the message says why).</exception>
     /// <exception cref="NotSupportedException">Clones of this section are not available on this build.</exception>
     [TickThreadOnly]
     [RequiresCapability("gamedata.template_clones")]
-    public GameDataDefinition Define(JsonObject definition) => Define(definition, Content.Owner("GameDataRegistry.Define"));
+    public GameDataDefinition Define(JsonObject definition) =>
+        Content.TryOwner("GameDataRegistry.Define", out var owner) ? Define(definition, owner) : NotDefined(definition);
+
+    /// <summary>The <see cref="GameDataDefinition.Error"/> of a late define.</summary>
+    internal const string LateError = "the calling mod has unloaded (a late call): nothing was defined";
+
+    // A late define's answer: nothing defined, not even as Kiln.
+    private GameDataDefinition NotDefined(JsonObject? definition)
+    {
+        static string? Text(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        return new GameDataDefinition(Section, Guid.TryParse(Text(definition?["guid"]), out var g) ? g : Guid.Empty, 0,
+            Text(definition?["name"]) ?? "", Text(definition?["base"]) ?? "", "error", "", null, false, LateError, [], "{}");
+    }
 
     /// <summary>Defines a clone as a given owner (Kiln.Blocks: a data-only mod's blocks).</summary>
     internal GameDataDefinition Define(JsonObject definition, ulong owner)
@@ -633,6 +648,9 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
     /// A change is posted afterwards as <see cref="DefinitionRegistrationChangedEvent"/> (and
     /// <see cref="CapacityChangedEvent"/> when the budget changed), at the next step. Tick thread.
     /// </summary>
+    /// <remarks>A late call (code of a mod that already unloaded: its thread, a timer, an await that resumed after the
+    /// unload; logged once) defines nothing, not even as Kiln: <see cref="DefinitionRefusalCode.OwnerInactive"/>,
+    /// <see cref="DefinitionRegistrationState.Refused"/>, no room taken.</remarks>
     /// <exception cref="ArgumentException">Another registry than <see cref="Content.Buffs"/>, or a malformed definition
     /// (the message says why); nothing was changed.</exception>
     /// <exception cref="ArgumentNullException"><paramref name="clone"/> or <paramref name="options"/> is null.</exception>
@@ -658,10 +676,12 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
         RequireBuffs(nameof(Define));
         ArgumentNullException.ThrowIfNull(definition);
         var timing = DefinitionRegistration.Timing(options, nameof(options));
+        if (!ModContext.TryCaller("GameDataRegistry.Define", out _)) return LateRefusal(definition);  // before any native call, on any thread
         Services.RequireTickThread("GameDataRegistry.Define");
         var t = GameDataNative.Buffs(Content.GD);
         if (t == null) throw ContentCaps.Off(ContentCaps.BuffRegistration, "this kiln.gamedata has no result-bearing buff definitions (update Kiln)");
-        var owner = Content.Owner("GameDataRegistry.Define", out var mod, "buff clones must be defined from mod code");
+        if (!Content.TryOwner("GameDataRegistry.Define", out var owner, out var mod, "buff clones must be defined from mod code"))
+            return LateRefusal(definition);  // it went meanwhile
         using var j = new ContentNative.Utf8(definition.ToJsonString());
         var reply = KilnDefinitionReply.New();
         var buf = stackalloc byte[GameDataNative.AnswerReport + 1];
@@ -705,6 +725,12 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
         if (rc != ContentNative.Ok) throw new InvalidOperationException($"GameDataRegistry.GetRegistration: {ContentNative.Message(rc)}");
         return DefinitionRegistration.ToResult(reply, report);
     }
+
+    // A late buff define's answer: refused as its owner is not active; no receipt, no room, nothing stored.
+    private static DefinitionRegistrationResult LateRefusal(JsonObject definition) =>
+        new(false, LateError, DefinitionRefusalCode.OwnerInactive, Guid.Empty,
+            definition["guid"] is JsonValue v && v.TryGetValue<string>(out var s) && Guid.TryParse(s, out var g) ? g : Guid.Empty,
+            DefinitionRegistrationKind.Buff, DefinitionRegistrationState.Refused, 0, 0, []);
 
     private void RequireBuffs(string member)
     {
