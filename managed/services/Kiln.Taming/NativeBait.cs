@@ -17,6 +17,35 @@ internal static class NativeBaitRuntime
     internal static Func<object?> Owner = () => ModContext.CurrentMod;
     internal static Func<ulong> Epoch = () => (ulong)Lifecycle.ServerSession;
     internal static Action<object?, string> Say = SayDefault;
+    internal static Func<ServerPhase> Phase = () => Lifecycle.Phase;
+
+    /// <summary>What a placement needs besides a server world, so taming.native_bait follows them (TamingCaps): the game's
+    /// taming, the entity identity that tells this bait from a reused id (GameNativeTamingWorld.Identity), the wildlife
+    /// scan of a removal (Adopted), and Kiln's spawn and destroy. A build without one has the row off with its reason.</summary>
+    internal static readonly string[] Needs =
+        [NativeTaming.Capability, "world.entity_incarnation", WorldConcurrent.Capability, "world.find", "spawn.create", "spawn.destroy"];
+
+    /// <summary>True on the thread the server world steps on while that world is here: a dedicated server's tick, or a world
+    /// this game hosts (its own thread drives the mods while it runs, and its stop event runs there with the world intact).
+    /// <paramref name="running"/>: Running only (a new placement); else Stopping too (a cleanup at the stop). A game client
+    /// also runs Kiln's tick from its main menu (the UI thread) and from a joined game's client world (the main thread):
+    /// kiln.spawn and kiln.world answer WRONG_THREAD there, and an entity id names nothing of a hosted world that closed.</summary>
+    internal static bool ServerWorld(bool running) =>
+        Phase() is var phase && (phase == ServerPhase.Running || !running && phase == ServerPhase.Stopping) &&
+        Backend.Current.OnServerWorldThread;
+
+    /// <summary>PlaceBait's switch (NativeTamingRuntime.BaitOn): the row is on, and a server world runs on this thread now
+    /// (the row follows the session every 25 steps; this answers at once).</summary>
+    internal static bool On()
+    {
+        TamingCaps.Rows.Ensure();
+        return Capabilities.Is(NativeTaming.BaitCapability) && ServerWorld(running: true);
+    }
+
+    /// <summary>The exception of a PlaceBait the switch refuses: the row's own reason, or, where the row still says available,
+    /// that no server world runs on this thread.</summary>
+    internal static KilnUnavailableException Refusal() => ServiceCaps.Unavailable(NativeTaming.BaitCapability,
+        Capabilities.Is(NativeTaming.BaitCapability) ? "NativeTaming.PlaceBait: " + NativeTaming.NoServerWorld : "NativeTaming.PlaceBait");
 
     private sealed class Placement
     {
@@ -147,6 +176,8 @@ internal static class NativeBaitRuntime
     }
 
     private static bool SameWorld(Placement p) => p.Epoch == Epoch() && p.Binding == Capabilities.CurrentBinding.Epoch;
+    // The placement's world, on its own thread: only there are its entities read or removed.
+    private static bool Here(Placement p) => SameWorld(p) && ServerWorld(running: false);
     private static bool Ours(Placement p)
     {
         if (World.Identity(p.Bait.Id) != p.Body || (p.Bait.HasSerial && !World.BaitAlive(p.Bait))) return false;
@@ -158,8 +189,9 @@ internal static class NativeBaitRuntime
     {
         if (p.Done.Task.IsCompleted) { Cleanup(p); return; }
         if (!SameWorld(p)) { Cancel(p, "WorldEnded", "the world changed"); return; }
+        if (!ServerWorld(running: false)) { Cancel(p, "WorldEnded", "no server world runs on this thread (a hosted world closed)"); return; }
         if (!Active(p.Owner)) { Cancel(p, "Unloaded", "the placing mod unloaded"); return; }
-        if (!NativeTamingRuntime.Available() || !NativeTamingRuntime.BaitProven(p.Owner) ||
+        if (!NativeTamingRuntime.Available() || !NativeTamingRuntime.BaitOn() ||
             NativeTamingRuntime.DynamicLayout().Why is not null || !World.BaitReady(p.Favourite, out _))
         {
             Cancel(p, "Unavailable", "placement support ended");
@@ -242,12 +274,14 @@ internal static class NativeBaitRuntime
         }
         try
         {
-            if (SameWorld(p) && Ours(p) && !Adopted(p.Bait.Id))
+            // Off the world's own thread, or once it ended, nothing is touched: a hosted world that closed took its transient
+            // bait with it, and its ids name nothing in the menu or a joined game.
+            if (Here(p) && Ours(p) && !Adopted(p.Bait.Id))
             {
                 // Even a failed serial capture can be cleaned up with the exact native generation.
                 if (p.Bait.HasSerial) World.DestroyBait(p.Bait);
                 else World.Destroy(p.Bait.Id);
-                if (SameWorld(p) && Ours(p)) throw new InvalidOperationException("the bait is still present");
+                if (Here(p) && Ours(p)) throw new InvalidOperationException("the bait is still present");
             }
             lock (Gate) Pending.Remove(p);
         }
@@ -287,35 +321,6 @@ internal static class NativeBaitRuntime
         Owner = () => ModContext.CurrentMod;
         Epoch = () => (ulong)Lifecycle.ServerSession;
         Say = SayDefault;
-        NativeBaitLab.Reset();
-    }
-}
-
-/// <summary>Only the dedicated lab driver can initiate proof while the production policy row stays unavailable.</summary>
-internal static class NativeBaitLab
-{
-    internal const string FileName = "taming-bait.lab";
-    private static bool OnLab() => Lifecycle.IsServerRunning && !Game.IsHost && Capabilities.Is("labbot.join") &&
-        Capabilities.Get(NativeTaming.BaitCapability) is { State: CapabilityState.Unavailable, Reason: CapabilityReason.Policy };
-    private static bool FilePresent() => File.Exists(Path.Combine(KilnPaths.Control, FileName));
-    internal static Func<bool> LabServer = OnLab;
-    internal static Func<bool> SwitchFile = FilePresent;
-    private static int _said;
-
-    internal static bool Enabled(object? owner)
-    {
-        if (owner is not ModContext { Alive: true, Unloading: false, Owner: not 0,
-            Info: { Id: "taming-flow-test", Side: ModSide.Server } } || !LabServer() || !SwitchFile()) return false;
-        if (Interlocked.Exchange(ref _said, 1) == 0)
-            Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Taming: NativeTaming.PlaceBait runs on this lab server only (labbot.join and " +
-                $"kiln/control/{FileName}), {NativeTaming.BaitCapability} stays off (policy)");
-        return true;
-    }
-
-    internal static void Reset()
-    {
-        LabServer = OnLab;
-        SwitchFile = FilePresent;
-        _said = 0;
+        Phase = () => Lifecycle.Phase;
     }
 }

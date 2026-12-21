@@ -21,8 +21,10 @@ public sealed class NativeBaitTests : IDisposable
         public bool HasFeature(string name) => false;
         public nint Service(string name, uint minVersion) => 0;
         public void Log(ulong owner, LogLevel level, string text) { }
+        public bool OnServerWorldThread { get; set; } = true;
     }
 
+    private readonly Backend _backend = new();
     private readonly NativeTamingTests.FakeWorld _w = new();
     private readonly IKilnBackend _was = Kiln.Backend.Current;
     private readonly List<string> _said = new();
@@ -32,12 +34,13 @@ public sealed class NativeBaitTests : IDisposable
 
     public NativeBaitTests()
     {
-        Kiln.Backend.Current = new Backend();
+        Kiln.Backend.Current = _backend;
         NativeTamingRuntime.Reset();
         NativeTamingTests.InstallLayouts();
         NativeTamingRuntime.World = _w;
         NativeTamingRuntime.Available = () => true;
-        NativeTamingRuntime.BaitProven = _ => true;
+        NativeTamingRuntime.BaitOn = () => true;          // the row and the server world (NativeBaitSwitchOnTests)
+        NativeBaitRuntime.Phase = () => ServerPhase.Running;
         NativeTamingRuntime.Sink = _ => { };
         NativeTamingRuntime.Listening = () => false;   // the bait watch runs whether anyone listens to the events or not
         NativeBaitRuntime.Owner = () => _caller;
@@ -303,27 +306,27 @@ public sealed class NativeBaitTests : IDisposable
         Assert.Equal(0, NativeBaitRuntime.Count);
     }
 
+    // A placement is made only in a running server world on its own thread; its cleanup may still touch the world at the
+    // stop event (Stopping, on that thread), never after it (Idle, a new Booting) and never from another thread.
     [Fact]
-    public void The_lab_switch_needs_both_a_lab_server_and_its_file()
+    public void Only_the_server_world_s_own_thread_touches_a_bait_and_only_while_that_world_is_here()
     {
-        NativeTamingRuntime.Reset();
-        var mod = new ModContext(new ModInfo("taming-flow-test", "lab", "1", "."), null!, ".") { Owner = 123 };
-        var lab = false;
-        var file = false;
-        NativeBaitLab.LabServer = () => lab;
-        NativeBaitLab.SwitchFile = () => file;
-        Assert.False(NativeTamingRuntime.BaitProven(mod));
-        file = true;
-        Assert.False(NativeTamingRuntime.BaitProven(mod));             // the file alone never turns it on
-        lab = true;
-        file = false;
-        Assert.False(NativeTamingRuntime.BaitProven(mod));             // a lab server alone neither
-        file = true;
-        Assert.True(NativeTamingRuntime.BaitProven(mod));
-        Assert.False(NativeTamingRuntime.BaitProven(null));
-        Assert.False(NativeTamingRuntime.BaitProven(new ModContext(mod.Info with { Id = "other" }, null!, ".") { Owner = 123 }));
-        mod.BeginUnload();
-        Assert.False(NativeTamingRuntime.BaitProven(mod));
+        var phase = ServerPhase.Running;
+        NativeBaitRuntime.Phase = () => phase;
+        Assert.True(NativeBaitRuntime.ServerWorld(running: true));
+        _backend.OnServerWorldThread = false;                       // a host's UI or main thread
+        Assert.False(NativeBaitRuntime.ServerWorld(running: true));
+        Assert.False(NativeBaitRuntime.ServerWorld(running: false));
+        _backend.OnServerWorldThread = true;
+        phase = ServerPhase.Stopping;                               // the stop event, on the world's own thread
+        Assert.False(NativeBaitRuntime.ServerWorld(running: true));
+        Assert.True(NativeBaitRuntime.ServerWorld(running: false));
+        foreach (var p in new[] { ServerPhase.Booting, ServerPhase.Starting, ServerPhase.Idle })
+        {
+            phase = p;
+            Assert.False(NativeBaitRuntime.ServerWorld(running: true));
+            Assert.False(NativeBaitRuntime.ServerWorld(running: false));
+        }
     }
 
     [Theory]

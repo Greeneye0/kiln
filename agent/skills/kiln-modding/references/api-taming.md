@@ -150,10 +150,11 @@ Kiln changes none of that.
 - `NativeTaming.PetStep(creature, player)` makes one step of the game's taming for a player in game (lab-proven on the
   server; a player who is not there is `OwnerOffline`); `PetStep(creature)` with nobody named stays experimental (KILNX002).
   `NativeTaming.Hook(creature, new NativeTamingHook { Progress, BaitEaten, Tamed })` hooks the game's taming of your
-  creatures; `Tamed` answers `NativeTamedOutcome.Keep` (the farm animal stays) or `Remove` (you made your own result). `NativeTaming.PlaceBait` is
-  refused (`taming.native_bait` off by policy on every build; a server lab has shown a dog eat one and a player pick one up,
-  but it is not switched on): today the player places the game's own bait item. Once on, it answers the bait only when
-  the animal chose it (else none) and takes no item.
+  creatures; `Tamed` answers `NativeTamedOutcome.Keep` (the farm animal stays) or `Remove` (you made your own result). `NativeTaming.PlaceBait(creature, at, distance)`
+  (experimental, KILNX002) places the animal's favourite bait and answers it only when the animal chose it (else none). It
+  takes no item. On wherever a server world runs (`taming.native_bait`: a dedicated server or a hosted world); it throws in
+  the main menu and in a joined game. Lab-proven with a dog on a dedicated server; hosted worlds, other animals, several
+  players and many baits are not tried live yet.
 - The registry can edit it: `creatures.tamingSteps` (and `Tameable`, `FavoriteBait` read only) per creature
   ([api-registry.md](api-registry.md)).
 

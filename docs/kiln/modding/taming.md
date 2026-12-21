@@ -239,14 +239,15 @@ tame, and `NativeTaming.PetStep(creature, player)` lets a server mod make a step
 it: lab-proven; a player who is not in game is refused, `OwnerOffline`). `PetStep(creature)`, with nobody named, is
 still experimental (KILNX002) until a real client shows the pet animation; opt in with `NoWarn` KILNX002.
 
-`NativeTaming.PlaceBait` remains experimental (KILNX002) and throws while `taming.native_bait` is off, as it is on every
-build so far. A server lab has shown it working with a dog on build 27410843, including a player's pickup; it is not
-switched on yet.
-A player can still throw the normal bait item. The placement under test uses the animal's current favourite and
-sensor range (8.5 m for the dog). An explicit position takes precedence over distance. Otherwise Kiln finds ground
-ahead. Your mod decides cost. Kiln takes no inventory and any player can pick up the bait. Only the animal choosing
-that exact bait returns its id. The task can return none if a player picks it up first.
-See [native taming](../services/taming.md) for the observation window and proof requirements.
+`NativeTaming.PlaceBait` puts the animal's favourite bait in front of it or where you say. You get the bait's id only if
+this animal chooses it. The task can return none, for example if a player picks the bait up first. Your mod decides the
+cost: Kiln takes no item, and any player can pick the bait up. It uses the animal's current favourite and sensor range
+(8.5 m for the dog); an explicit position takes precedence over distance, otherwise Kiln finds ground ahead. It runs
+wherever a server world runs (`taming.native_bait`: a dedicated server, or a world a player hosts) and throws in the
+main menu or a joined game. It is experimental (KILNX002, opt in with `NoWarn`): a server lab has shown it with a dog on
+build 27410843, including a petting step and a player's pickup; hosted worlds, other animals, several players and many
+baits are not tried live yet. A player can still throw the normal bait item.
+See [native taming](../services/taming.md) for the observation window.
 
 A `NativeStep` in a definition
 follows the game's count, so your taming can be the game's, Kiln's, or both.

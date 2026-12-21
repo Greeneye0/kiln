@@ -2836,7 +2836,7 @@
         "managed/services/Kiln.Creatures/ReflectedShape.cs:7-55"
       ],
       "confidence": "checked",
-      "note": "a read that steers: DynamicWildlife size and named state/bait/progress offsets come from kiln.types, cached once; only taming.native and its dependent observation are held if that layout is unavailable. The state numbers and sequence GUIDs remain as listed. The unused ate offset was deleted. PlaceBait remains held by taming.native_bait (policy)."
+      "note": "a read that steers: DynamicWildlife size and named state/bait/progress offsets come from kiln.types, cached once; only taming.native and its dependent observation are held if that layout is unavailable. The state numbers and sequence GUIDs remain as listed. The unused ate offset was deleted. PlaceBait also needs taming.native_bait, on while a server world runs."
     },
     "taming.native_flow": {
       "kind": "sigdb-feature",

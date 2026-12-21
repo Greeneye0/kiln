@@ -609,9 +609,9 @@ wild dogs (`Animal_Wildlife_Dog_05_white_AG2`), each 2 m from its favourite bait
   into the meal, and `NativeBaitEatenEvent` said `eaten (no step)` before the dog was removed. The watch checks only that
   the bait entity is gone, so a pickup during a meal would read the same. This is the watch, for thrown baits as well.
 
-**Still open.** Production remains unavailable by policy with KILNX002. Only the dedicated lab driver with `labbot.join`
-and `kiln/control/taming-bait.lab` exercises the implementation. Not tried: a hosted world (the game in the client exe,
-27410447), animals other than this dog, animals the world spawned itself, spots to the side or with something in between,
+**Switched on (December 20).** `taming.native_bait` is on wherever a server world runs, a dedicated server or a world a
+game hosts, still experimental (KILNX002); the lab switch (`kiln/control/taming-bait.lab`) is gone. **Still open:** not
+tried live are a hosted world (the game in the client exe, 27410447), animals other than this dog, animals the world spawned itself, spots to the side or with something in between,
 two players, many baits at once, and a real client (what it draws, its own pickup key).
 
 For persistence, witness a live untracked bait across two successful world writes. Keep the world id, revision,

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Lab probe of the dev.32 TAME review, with a LABBOT bot player as the tamer (one whole lab session): tamings defined in
        OnLoad (no world yet) and as blocks (blocks/tamings.json), Kiln's steps end to end with the pet summoned after the
-       tame, an escrow refund given back once only, a full roster refused before the last cost, PlaceBait refused. -->
+       tame, an escrow refund given back once only, a full roster refused before the last cost, PlaceBait on in a server world. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>

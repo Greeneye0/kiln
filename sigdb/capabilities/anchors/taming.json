@@ -13,10 +13,10 @@
     "managed/services/Kiln.Taming/Taming.cs:71-73": "/// <summary>The capability of Kiln.",
     "managed/services/Kiln.Taming/TamingStartup.cs:37": "if (d.Pet is not null",
     "managed/services/Kiln.Taming/TamingStartup.cs:40-42": "private static void Report",
-    "managed/services/Kiln.Taming/TamingStartup.cs:48": "ServiceCaps.Report(NativeTaming.BaitCapability",
     "managed/services/Kiln.Taming/TamingStartup.cs:52-54": "if (server && net) ServiceCaps",
     "managed/services/Kiln.Taming/TamingStartup.cs:55-56": "if (net) ServiceCaps",
     "managed/services/Kiln.Taming/TamingStartup.cs:57-76": "// who made a step: the",
-    "managed/services/Kiln.Taming/TamingStartup.cs:69-72": "ServiceCaps.Report(AnimalProduce"
+    "managed/services/Kiln.Taming/TamingStartup.cs:69-72": "ServiceCaps.Report(AnimalProduce",
+    "managed/services/Kiln.Taming/TamingStartup.cs:85-86": "ServiceCaps.Session(NativeTaming.BaitCapability"
   }
 }

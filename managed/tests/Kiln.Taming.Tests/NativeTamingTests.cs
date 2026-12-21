@@ -302,9 +302,9 @@ public sealed class NativeTamingTests : IDisposable
 
     // ---- review of dev.32 TAME ----------------------------------------------------------------------------------------
 
-    // Until a server lab proves the animal response (docs/re/taming.md 6 and 11), production must refuse before spawning.
+    // No server world runs in this test: a placement refuses before it spawns anything (docs/re/taming.md 11).
     [Fact]
-    public void An_unproven_bait_placement_refuses_loudly_and_spawns_nothing()
+    public void Without_a_server_world_a_bait_placement_refuses_loudly_and_spawns_nothing()
     {
         var e = Assert.Throws<KilnUnavailableException>(() => { _ = NativeTaming.PlaceBait(Dog); });
         Assert.Equal("taming.native_bait", e.Capability);

@@ -231,8 +231,8 @@ public static class NativeTaming
     /// is off on a game build whose taming layouts Kiln does not know, and when <c>Kiln.Creatures</c> is unavailable.</summary>
     public const string Capability = "taming.native";
 
-    /// <summary>The capability of <see cref="PlaceBait"/>: a bait Kiln places that the game senses. Off on every build so far
-    /// (policy: shown in a server lab on build 27410843, not switched on).</summary>
+    /// <summary>The capability of <see cref="PlaceBait"/>: a bait Kiln places that the game senses. On while a server world
+    /// runs here (a dedicated server, or a world this game hosts) and native taming works; waiting in the main menu or a joined game.</summary>
     public const string BaitCapability = "taming.native_bait";
 
     /// <summary>The capability of who made a step (<see cref="NativeTamingProgressEvent.By"/>,
@@ -240,8 +240,8 @@ public static class NativeTaming
     /// (sigdb feature <c>taming.native_flow</c>; lab-proven with a bot player on this build, docs/re/taming.md 9).</summary>
     public const string ObserveCapability = "taming.native_observe";
 
-    internal const string BaitUnproven = "not switched on yet: a server lab (build 27410843, dedicated) has shown a wild dog choose, pursue and eat "
-        + "a bait Kiln placed and a player pick one up; hosted worlds and other animals are not shown yet (docs/re/taming.md 6 and 11)";
+    internal const string NoServerWorld = "no server world runs here: a bait is placed in a server world (a dedicated server, "
+        + "or a world this game hosts), never from a joined game or the main menu";
 
     /// <summary>True when the game's taming can be read and driven here (the capability <see cref="Capability"/> is on). Any thread.</summary>
     public static bool Available => NativeTamingRuntime.Available() && NativeTamingRuntime.DynamicLayout().Why is null;
@@ -275,14 +275,14 @@ public static class NativeTaming
     /// <exception cref="ArgumentOutOfRangeException">A coordinate or the distance in use is invalid.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>taming.native</c> is off.</exception>
-    /// <exception cref="KilnUnavailableException">The capability <c>taming.native_bait</c> is off: on every build so far (see
-    /// remarks).</exception>
-    /// <remarks>Experimental (KILNX002), and refused while <c>taming.native_bait</c> is off. The game's bait sensor
-    /// takes the nearest entity of the animal's favourite bait template that is within its sensor range, in its view beyond
-    /// a short distance and in its line of sight, while it is not eating or after another bait (docs/re/taming.md 11); a
-    /// bait the game's item use throws and one Kiln spawns are the same template there. Kiln uses the requested spot or finds ground ahead and
-    /// counts it only when the game names it, never by itself. A server lab on build 27410843 has shown that with a wild dog,
-    /// and a player's pickup of such a bait; the row is still off (policy) on every build, so this throws, spawning nothing.</remarks>
+    /// <exception cref="KilnUnavailableException">The capability <c>taming.native_bait</c> is off or waiting: no server world
+    /// runs here (a joined game, the main menu), or what a placement needs is off on this build.</exception>
+    /// <remarks>Experimental (KILNX002): no real game client has shown it yet. The game's bait sensor takes the nearest entity
+    /// of the animal's favourite bait template in its sensor range, in view beyond a short distance and in line of sight, while
+    /// it is not eating or after another bait (docs/re/taming.md 11); a thrown bait and one Kiln spawns are the same template
+    /// there. Kiln counts it only when the game names it. On wherever a server world runs: a dedicated server, or a world this
+    /// game hosts. Shown in a server lab (dedicated, build 27410843, a wild dog, a bot player): chosen, eaten, a petting step,
+    /// a pickup, none left after a restart. Not tried live yet: hosted worlds, other animals, several players, many baits.</remarks>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
     [TickThreadOnly]
     [RequiresCapability("taming.native")]
@@ -292,8 +292,8 @@ public static class NativeTaming
         Services.RequireTickThread("NativeTaming.PlaceBait");
         NativeTamingRuntime.Require("NativeTaming.PlaceBait");
         var owner = NativeBaitRuntime.Owner();
-        if (!NativeTamingRuntime.BaitProven(owner))
-            throw new KilnUnavailableException(NativeTaming.BaitCapability, "NativeTaming.PlaceBait: " + NativeTaming.BaitUnproven);
+        if (!NativeTamingRuntime.BaitOn())
+            throw NativeBaitRuntime.Refusal();
         if (NativeTamingRuntime.Read(creature, placement: true) is not { Tameable: true, BaitTemplate: var bait } state || bait == Guid.Empty)
             throw new ArgumentException($"{creature} is no tameable wild animal with a bait", nameof(creature));
         if (state.Phase is NativeTamingPhase.Tamed or NativeTamingPhase.Dead)
@@ -564,8 +564,8 @@ internal static class NativeTamingRuntime
 
     internal static INativeTamingWorld World = new GameNativeTamingWorld();
     internal static Func<bool> Available = () => Capabilities.Is(NativeTaming.Capability);
-    // Production stays unavailable until the separate server proof and approval.
-    internal static Func<object?, bool> BaitProven = NativeBaitLab.Enabled;
+    // PlaceBait's switch: taming.native_bait, and a server world on this thread now (NativeBaitRuntime.On)
+    internal static Func<bool> BaitOn = NativeBaitRuntime.On;
     internal static Action<KilnEvent> Sink = ev => Events.Post(ev);
 
     internal static void Require(string api)
@@ -795,7 +795,7 @@ internal static class NativeTamingRuntime
         ActorLayout = ActorShape.Get;
         OfferLayout = OfferShape.Get;
         Available = () => Capabilities.Is(NativeTaming.Capability);
-        BaitProven = NativeBaitLab.Enabled;
+        BaitOn = NativeBaitRuntime.On;
         Observing = () => Capabilities.Is(NativeTaming.ObserveCapability);
         Sink = ev => Events.Post(ev);
         Log = m => Backend.Current.Log(0, LogLevel.Warn, m);

@@ -4,7 +4,8 @@
 // "taming-review done: N PASS, M FAIL" in kiln.log:
 //   1. a taming defined in OnLoad, before any world (Taming.Define needs only kiln.taming);
 //   2. the tamings of blocks/tamings.json (TamingBlock) are defined, their feed item resolved to the game's item;
-//   3. NativeTaming.PlaceBait refuses (taming.native_bait off) and spawns nothing;
+//   3. NativeTaming.PlaceBait is on in this server world (taming.native_bait available): a placement passes its switch to
+//      its own argument check (a distance below 0 is refused), so nothing is placed;
 //   4. Kiln's steps end to end on a wolf (the block's taming): a weaken, a feed of 2 from the selected slot, the tame bound
 //      to a pet record, the wild body removed, and the pet SUMMONED (a live body near the bot: the pets summon fix);
 //   5. an escrow attempt fed once and canceled gives its meat back once; ItemCosts.Refund of the same paid receipt under a
@@ -110,13 +111,14 @@ public sealed class TamingReviewTestMod : Mod
                 $"the TamingBlock of blocks/tamings.json is defined with the game's item: {(blockWolf is null ? "none" : $"{blockWolf.Id} pet {blockWolf.Pet}, steps {string.Join(", ", blockWolf.Steps)}")}");
             Check(Taming.Definition("taming-review-test:block-escrow") is { Refund: TamingRefundPolicy.Escrow }, "the escrow TamingBlock is defined");
 
-            // 3: PlaceBait refused, nothing spawned
+            // 3: PlaceBait on in this server world: past its switch to its own argument check, nothing placed
             var dog = await Make("Animal_Wildlife_Dog_05_white_AG2", bot.Position!.Value with { Z = bot.Position.Value.Z - 6 });
             var bait = "not thrown";
-            try { bait = (await NativeTaming.PlaceBait(dog)).ToString(); }
-            catch (KilnUnavailableException e) { bait = $"KilnUnavailableException {e.Capability}"; }
-            Check(bait == $"KilnUnavailableException {NativeTaming.BaitCapability}" && Capabilities.Get(NativeTaming.BaitCapability).State != CapabilityState.Available,
-                $"NativeTaming.PlaceBait refuses loudly: {bait}; row {Capabilities.Get(NativeTaming.BaitCapability).State} {Capabilities.Get(NativeTaming.BaitCapability).ReasonText}");
+            try { bait = (await NativeTaming.PlaceBait(dog, null, -1)).ToString(); }
+            catch (ArgumentException e) { bait = $"ArgumentException {e.ParamName}"; }
+            catch (KilnUnavailableException e) { bait = $"KilnUnavailableException {e.Capability}: {e.Message}"; }
+            Check(bait == "ArgumentException distance" && Capabilities.Get(NativeTaming.BaitCapability).State == CapabilityState.Available,
+                $"NativeTaming.PlaceBait is on here and checks its arguments (a distance of -1): {bait}; row {Capabilities.Get(NativeTaming.BaitCapability).State} {Capabilities.Get(NativeTaming.BaitCapability).ReasonText}");
 
             // 4: Kiln's steps end to end, the pet summoned
             var give = await Items.Give(bot.Entity, meat, 6);

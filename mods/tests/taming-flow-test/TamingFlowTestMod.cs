@@ -29,8 +29,8 @@
 //   tf place ID X Z YAW      teleports the dog onto the ground at (X, Z) facing YAW (Kiln.World's Teleport): a roaming
 //                            dog put back within reach of the next bait, as the first one is spawned (lab positioning only)
 // Added by v1-bait (NativeTaming.PlaceBait's lab proof; docs/re/taming.md 11; out/v1-bait/scripts/bait_lab.py):
-//   tf placebait ID [D]      NativeTaming.PlaceBait(ID, null, D = 2.5): the API under test (lab switch: a lab server with
-//                            kiln/control/taming-bait.lab); read the task with baitresult or proof
+//   tf placebait ID [D]      NativeTaming.PlaceBait(ID, null, D = 2.5): the API under test (on in a server world,
+//                            taming.native_bait); read the task with baitresult or proof
 //   tf placebaitat ID X Y Z  NativeTaming.PlaceBait(ID, the spot): kept exactly as given
 //   tf baitresult            the last placebait's task: running, bait N, none, or what it threw
 //   tf oldbait ID [D]        the old dev.32 path (docs/re/taming.md 6), the comparison: Spawn.Entity of its favourite
