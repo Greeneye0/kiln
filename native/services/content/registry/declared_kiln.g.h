@@ -497,11 +497,11 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "stability": "experimental",
   "experimentalId": "KILNX031",
   "backend": "binder",
-  "doc": "Named rule sets for players (the presets /creative and Rules.Preset apply): Kiln's own (kiln:creative), those mods define (<mod>:<preset>) and the server's files (server:<name>). A data pack or code edits a preset's rules; a rule a preset does not set has no value. The server's limits (rules.json) still bound what a preset grants.",
+  "doc": "Named rule sets for players (the presets /creative and Rules.Preset apply): the server's files (server:<name>), those mods define (<mod>:<preset>) and Kiln's built-in ones. Kiln writes its Creative preset as rules/creative.json at start, so on a server it is server:creative, and a data pack edits it there (kiln:creative names no preset). A data pack or code edits a preset's rules; a rule a preset does not set has no value. The server's limits (rules.json) still bound what a preset grants.",
   "ids": {
     "game": "(none)",
     "mod": "<mod>:<preset>",
-    "rule": "kiln:<name> for Kiln's own presets, <mod>:<name> for a mod's, server:<name> for a file in the server's rules folder."
+    "rule": "server:creative for Kiln's Creative preset (Kiln writes its file at start), kiln:<name> for a built-in preset with no file, <mod>:<name> for a mod's, server:<name> for a file in the server's rules folder."
   },
   "entry": {
     "add": false,
@@ -751,14 +751,14 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "doc": "x the radius in which the player's tools add or remove overgrowth (1 = the game's; 0.25..4). Multiplied across rule sets. Since 0.2.0-dev.32.16.",
       "joinedClient": "serverOnly"
     },
-    "decayRadius": {
+    "decayRadius":)KILN"
+R"KILN( {
       "type": "float",
       "min": 0.25,
       "max": 4,
       "ops": "number",
       "doc": "x the radius in which the player's tools add or remove decay (1 = the game's; 0.25..4). Multiplied across rule sets. Since 0.2.0-dev.32.16.",
-      "jo)KILN"
-R"KILN(inedClient": "serverOnly"
+      "joinedClient": "serverOnly"
     },
     "mineAnyMaterial": {
       "type": "bool",
