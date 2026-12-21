@@ -244,7 +244,7 @@ enum: None, Closed, NotShown, WorldChanged, ByMod, Unavailable, Failed
 - `Target { get; init; } -> EntityId` — The entity it was about.
 
 ## EntityScreenRefusal `0.2.35` — Why the game did not show the screen (`EntityScreenOpenResult.Refusal`).
-enum: None, NotInWorld, WorldChanged, HudHidden, NoUpdate, TargetGone, NoWorkshop, Replaced, NotSeen, Busy, NoInventory `0.2.36`, NotInStationBase `0.2.36`, NotAnAltar `0.2.36`, NoPermission `0.2.36`, Locked `0.2.36`, NotOffered `0.2.36`, ServerMissing `0.2.36`, NotConfirmed `0.2.36`, NoCraftingMenu `0.2.39`, Protected `0.2.45`
+enum: None, NotInWorld, WorldChanged, HudHidden, NoUpdate, TargetGone, NoWorkshop, Replaced, NotSeen, Busy, NoInventory `0.2.36`, NotInStationBase `0.2.36`, NotAnAltar `0.2.36`, NoPermission `0.2.36`, Locked `0.2.36`, NotOffered `0.2.36`, ServerMissing `0.2.36`, NotConfirmed `0.2.36`, NoCraftingMenu `0.2.39`, Protected `0.2.45`, ModUnloaded `upcoming`
 
 ## EntityScreenSession `0.2.44` — A mod's navigation session over an NPC's or a station's crafting screen (`Ui.OpenEntityScreenSession`): the mod's `EntityScreenSession.Entries` in the screen's top...
 - `DisplayName { get; } -> string` — The session in words, for a log; never null.
@@ -436,7 +436,7 @@ enum: None, Preload, PreGame, Load, LoreIntro, LoreOutro, Credits, Play
 - `static Panel(string id, HudPanelOptions options) -> HudPanel` `0.2.57` — Register a self-drawn HUD panel from live mod code.
 - `static Panels { get; } -> IReadOnlyList<HudPanelSnapshot>` `0.2.57` — Detached snapshots of registered panels and measured shared HUD-line boxes, including hidden ones.
 - `static Remove(HudLine line) -> void` — Removes `line` from the screen.
-- `static Remove(string id) -> void` — Removes the line with `id`, if there is one.
+- `static Remove(string id) -> void` — Removes the line with `id`, if there is one and it is your mod's (shown by your mod's `Hud.Show`).
 - `static Show(string id, Func<string> text, HudAnchor anchor = HudAnchor.TopLeft, Color? color = null) -> HudLine` — A line whose text is computed every frame (render thread).
 - `static Show(string id, string text = "", HudAnchor anchor = HudAnchor.TopLeft, Color? color = null) -> HudLine` — Shows (or returns the existing) line `id` at `anchor`.
 - `static Toast(string text, ToastKind kind = ToastKind.Info, double seconds = 4) -> void` — A message in the corner of the screen for `seconds` (any thread).

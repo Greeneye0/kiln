@@ -317,7 +317,7 @@ enum: Integer, Percent
 - `Visible { get; init; } -> bool` — Its centre is inside the page's view.
 
 ## SkillTreeCanvasRefusal `0.2.42` — Why a `SkillTreeCanvas` call did nothing.
-enum: None, Unavailable, NotOpen, UnknownNode, NotOnClient, InvalidArgument
+enum: None, Unavailable, NotOpen, UnknownNode, NotOnClient, InvalidArgument, ModUnloaded `upcoming`
 
 ## SkillTreeCanvasResult `0.2.42` — What a `SkillTreeCanvas` call did.
 - `SkillTreeCanvasResult(SkillTreeCanvasRefusal Refusal, string? Reason, SkillTreeHighlight? Highlight = null)`

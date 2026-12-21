@@ -533,7 +533,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creature_control.h `KilnCreatureControlApi.land_flight` @144 `0.2.58` — Fly down to a caller-selected supported surface within 3 m horizontally and 32 m below.
 
 ## services/kiln_creatures.h — service `kiln.creatures`
-### KilnCreaturesApi — 440 bytes
+### KilnCreaturesApi — 456 bytes
 - kiln_creatures.h `KilnCreaturesApi.status` @8 — any thread
 - kiln_creatures.h `KilnCreaturesApi.template_count` @16 — catalog (thread-safe) ----
 - kiln_creatures.h `KilnCreaturesApi.template_at` @24 — sorted by name
@@ -588,3 +588,5 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creatures.h `KilnCreaturesApi.villager_return_to_post` @416 `0.2.58` — Tick thread (since 0.2.0-dev.33).
 - kiln_creatures.h `KilnCreaturesApi.target_forget` @424 `0.2.60` — Tick thread (since 0.2.0-dev.33.2; CreatureRef.ForgetTarget, VillagerCombat.ClearTarget).
 - kiln_creatures.h `KilnCreaturesApi.control_target` @432 `upcoming` — Tick thread (since 1.0; CreatureRef.ControlledTarget): the target 'entity' holds through...
+- kiln_creatures.h `KilnCreaturesApi.rules_job_handler_get` @440 `upcoming` — What rules_job_handler holds, by the same id.
+- kiln_creatures.h `KilnCreaturesApi.rules_job_handlers` @448 `upcoming`

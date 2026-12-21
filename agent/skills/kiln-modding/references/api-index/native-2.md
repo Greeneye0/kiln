@@ -441,7 +441,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_loot.h `KilnLootApi.status` @24 `0.2.35`
 
 ## services/kiln_map.h — service `kiln.map`
-### KilnMapApi — 216 bytes
+### KilnMapApi — 224 bytes
 - kiln_map.h `KilnMapApi.view` @8 `0.2.33` — The view of the last completed UI frame (out->size set first).
 - kiln_map.h `KilnMapApi.state` @16 `0.2.39` — v2 (0.2.0-dev.32.11): check header.size >= offsetof(KilnMapApi, request) + sizeof(void*) ---- The screen...
 - kiln_map.h `KilnMapApi.request` @24 `0.2.39` — Asks for 'req' (above).
@@ -468,6 +468,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_map.h `KilnMapApi.pan_limit` @192 `0.2.61` — A pan limit owned by 'owner': from the next frame of the world map on, the map keeps what it shows inside...
 - kiln_map.h `KilnMapApi.pan_limit_remove` @200 `0.2.61` — Ends a limit: the map moves freely again from the next frame unless other limits remain.
 - kiln_map.h `KilnMapApi.pan_info` @208 `0.2.61` — The limits in force.
+- kiln_map.h `KilnMapApi.pan_limit_info` @216 `upcoming` — One pan limit as kiln.map holds it now: its owner, bounds and flags.
 
 ## services/kiln_map_actions.h — service `kiln.map.actions`
 ### KilnMapActionsApi — 40 bytes

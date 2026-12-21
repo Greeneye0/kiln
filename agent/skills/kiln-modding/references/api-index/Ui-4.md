@@ -320,6 +320,16 @@ enum: Text, TextMuted, WindowBackground, PanelBackground, FrameBackground, Borde
 ## UiTooltipProvider `0.2.3` — A tooltip-lines provider.
 - `Invoke(in UiValueContext context, in UiItemView item) -> UiTooltipDecision`
 
+## UiTooltipProviderInfo `upcoming` — One provider of `Tooltip` as Kiln.Ui holds it now (`Tooltip.Providers`, `Tooltip.ProvidersOf`): lines or a stat factor, for which item and where, and whose it is...
+- `DisplayName { get; init; } -> string` — Whose and what it adds, for a player or an admin: "\<holder>: \<what>", the holder being the mod's name (its id when...
+- `Handle { get; init; } -> ulong` — The registration's native handle, as `UiValueRegistration.Handle`: a mod tells its own registrations apart by it.
+- `Instance { get; init; } -> bool` — Added with AddInstanceLines or AddInstanceValues: told the exact item's server entity.
+- `Item { get; init; } -> ItemId` — The item it was registered for; `ItemId` 0 for every item.
+- `Mine { get; init; } -> bool` — The mod whose code reads added it (the same mod load).
+- `Mod { get; init; } -> string?` — The id of the loaded mod that added it; null for Kiln's own.
+- `Place { get; init; } -> TooltipPlace` — Where its lines go, as added; `TooltipPlace.End` for a stat factor.
+- `Values { get; init; } -> bool` — A factor for the detail's power and armour numbers (`Tooltip.AddValues`, `Tooltip.AddInstanceValues`); false: lines...
+
 ## UiTooltipScale `0.2.12` — A tooltip-values provider's answer: Ok with a factor the detail's stat numbers are multiplied by (finite, 0 to 1000; providers multiply in order), or not Ok (the...
 - `UiTooltipScale(bool Ok, string? Reason, float Factor)`
 - `static By(float factor) -> UiTooltipScale` — Multiply the numbers by `factor`.
@@ -507,7 +517,7 @@ enum: None, NoScrollbar, NoScrollWithMouse, NoBackground, AlwaysVerticalScrollba
 - `SlotIndex { get; init; } -> byte` — The slot's index on its page.
 - `ViewFlags { get; init; } -> uint` — The game's flags of the item view the slot was drawn from.
 
-## VisibleSlotsResult `0.2.3` — A slots read: Ok false with a reason when there is no frame yet, the frame is older than 1000 ms, or it had more than 4096 slot draws (no partial list).
+## VisibleSlotsResult `0.2.3` — A slots read: Ok false with a reason when there is no frame yet, the frame is older than 1000 ms, or it had more than 4096 slot draws (no partial list); for a late...
 - `VisibleSlotsResult(bool Ok, string? Reason, VisibleSlotsSnapshot? Snapshot)`
 - `Ok { get; init; } -> bool` — True when a frame was read.
 - `Reason { get; init; } -> string?` — Why not; null when `VisibleSlotsResult.Ok`.

@@ -1,8 +1,5 @@
 # Quests (Kiln.Quests): part 3 of 3
 
-## QuestFailedEvent — A quest is about to fail.
-- `Reason { get; } -> string` — Why it fails (may be empty).
-
 ## QuestHolder — Who owns a quest's state: a character on this world (the game's own key: account + CharacterId), or the world.
 - `QuestHolder()`
 - `QuestHolder(string Key, ulong Account, EntityId Entity)`
@@ -145,6 +142,7 @@ enum: Kill, Collect, Deliver, Reach, Talk, Craft, Build, Knowledge, Custom
 
 ## Quests — Kiln quests: chains defined by mods (quests/*.json or `Quests.Define`), run by the server for players, parties and the world.
 - `static Abandon(string quest, QuestHolder holder) -> QuestResult` — A player gives up a quest: back to available (when it may be retried), else failed.
+- `static Actions { get; } -> IReadOnlyList<NamedCodeInfo>` `upcoming` — Every code action registered now (`Quests.RegisterAction`), by name (ordinal): every mod's and Kiln's...
 - `static Advance(string quest, QuestHolder holder, string? step = null, bool force = false) -> Task<QuestResult>` — Finishes a holder's current step: objectives that are still open are refused unless they are talk or custom (a...
 - `static Available { get; } -> bool` — Always true: the quest engine is part of Kiln.Quests (see `Quests.Status` for what it holds).
 - `static BindNpc(string fullNpcId, EntityId entity) -> void` — Says that this entity is that NPC (it wins over the search by template).
@@ -160,17 +158,20 @@ enum: Kill, Collect, Deliver, Reach, Talk, Craft, Build, Knowledge, Custom
 - `static Evaluate(QuestCondition condition, QuestContext context) -> bool` — Evaluates a condition the way the engine does.
 - `static Fail(string quest, QuestHolder holder, string reason = "") -> QuestResult` — Fails an active quest for a holder.
 - `static Find(string id, string? modId = null) -> QuestDefinition?` — A quest by full id, or by its own id when only one mod has it.
+- `static FindAction(string name) -> NamedCodeInfo?` `upcoming` — The code action `Quests.RegisterAction` registered under `name`, as JSON's `{"call": name}` names it: whose it is...
+- `static FindPredicate(string name) -> NamedCodeInfo?` `upcoming` — The code condition `Quests.RegisterPredicate` registered under `name`, as JSON's `{"predicate": name}` names it...
 - `static LineResolver { get; set; } -> Func<string, string, uint?>?` — Maps a talk objective's `line` to a line id when the knowledge names do not know it (modId, text)...
 - `static NpcDefinitions { get; } -> IReadOnlyList<QuestNpcDefinition>` — Every NPC defined now.
 - `static Of(EntityId player) -> QuestLog` — A player's quests, vanilla and Kiln (tick thread).
 - `static Of(Player player) -> QuestLog` — A player's quests, vanilla and Kiln, as `Quests.Of` (tick thread).
 - `static PlaceOf(string quest, string step) -> WorldPosition?` — The place a step found: on the ground, outside every base.
+- `static Predicates { get; } -> IReadOnlyList<NamedCodeInfo>` `upcoming` — Every code condition registered now (`Quests.RegisterPredicate`), by name (ordinal): every mod's and Kiln's...
 - `static Progress(string quest, QuestHolder holder) -> QuestProgress?` — A holder's standing in a quest (null when never started).
 - `static ProgressOf(EntityId player) -> IReadOnlyList<QuestProgress>` — Every quest a player in game has a record of (`Quests.ProgressOf`).
 - `static ProgressOf(QuestHolder holder) -> IReadOnlyList<QuestProgress>` — Every quest a holder has a record of, world quests included.
 - `static RecentActions { get; } -> IReadOnlyList<string>` — The last action outcomes: rewards paid, items taken, what failed and why (newest last).
-- `static RegisterAction(string name, Func<QuestActionContext, Task> action) -> void` — A code action for JSON's `{"call": "name"}`.
-- `static RegisterPredicate(string name, Func<QuestContext, bool> predicate) -> void` — A code condition for JSON's `{"predicate": "name"}`.
+- `static RegisterAction(string name, Func<QuestActionContext, Task> action) -> void` — A code action for JSON's `{"call": "name"}`, as the calling mod's.
+- `static RegisterPredicate(string name, Func<QuestContext, bool> predicate) -> void` — A code condition for JSON's `{"predicate": "name"}`, as the calling mod's.
 - `static Reload() -> int` — Reads quests/*.json of every loaded mod again and keeps what code defined.
 - `static Reset(string quest, QuestHolder holder) -> QuestResult` — Forgets a holder's record of a quest (as if never started).
 - `static SetStep(string quest, QuestHolder holder, string step) -> QuestResult` — Puts a holder at a step: active there with the step's counters at 0 (an admin's tool: no rewards, no hooks of...
