@@ -32,7 +32,7 @@ public sealed record UiTableColumn(string Name, float Width = 0, UiColumnSizing 
 {
     /// <summary>False: the player cannot sort by this column (an actions column, say) — its header carries no sort arrow and
     /// clicking it does nothing. True (the default): the column sorts when its table is sortable
-    /// (<see cref="UiTableOptions.Sortable"/>).</summary>
+    /// (<see cref="UiTableOptions.Sortable"/>). Since 1.0.</summary>
     public bool Sortable { get; init; } = true;
 }
 
@@ -51,11 +51,11 @@ public sealed record UiTableOptions
     /// a table whose header is not left has Kiln's own plain-cell row, which carries no sort. The table has a sort from its first
     /// frame (its first column whose <see cref="UiTableColumn.Sortable"/> is not false, ascending) until the player clicks a
     /// header. A kiln.ui without the sort slot answers no sort at all: such a table is drawn without sort headers, and
-    /// <see cref="UiDraw.TableSort"/> answers null (read it back that way).</summary>
+    /// <see cref="UiDraw.TableSort"/> answers null (read it back that way). Since 1.0.</summary>
     public bool Sortable { get; init; }
 }
 
-/// <summary>Which way a sortable table's column sorts (<see cref="UiDraw.TableSort"/>).</summary>
+/// <summary>Which way a sortable table's column sorts (<see cref="UiDraw.TableSort"/>). Since 1.0.</summary>
 public enum UiSortDirection
 {
     /// <summary>0 to 9, A to Z.</summary>
@@ -64,7 +64,7 @@ public enum UiSortDirection
     Descending = 2,
 }
 
-/// <summary>A sortable table's current sort (<see cref="UiDraw.TableSort"/>).</summary>
+/// <summary>A sortable table's current sort (<see cref="UiDraw.TableSort"/>). Since 1.0.</summary>
 /// <param name="Column">The sorted column's index, in the <see cref="UiTableColumn"/> order the table was begun with.</param>
 /// <param name="Direction">Which way the column sorts.</param>
 /// <param name="Changed">True on every read in the frame the table first answers a new sort — the player clicked a header, or
@@ -156,7 +156,7 @@ public sealed unsafe partial class UiDraw
     /// a sort from its first frame: its first column whose <see cref="UiTableColumn.Sortable"/> is not false, ascending, until the
     /// player clicks a header. Null: outside a table or a frame callback, a table that is not sortable or whose every column has
     /// <see cref="UiTableColumn.Sortable"/> false, or a kiln.ui without the slot (an older kiln-ui.dll: a table asked to sort is
-    /// then drawn without sort headers at all).</summary>
+    /// then drawn without sort headers at all). Since 1.0.</summary>
     public UiTableSort? TableSort()
     {
         var f = UiNative.TableSortSpecsSlot;
