@@ -181,6 +181,30 @@
 #define KL_S_RESERVED      28
 #define KL_STATE_SIZE      32
 
+// ---- kiln_decal: a root entry with no child. One ground decal in the game's decal list (since 1.0). --------------------
+#define KD_VERSION          0   // u32 KILN_VFX_ABI
+#define KD_FLAGS            4   // u32 0
+#define KD_MATERIAL         8   // patch point (VfxDecalPatchPoint, 4 bytes): u32 decal material index. 0 = not loaded, draws nothing
+#define KD_LIFETIME        12   // f32 seconds, the fade out included. 0 = until the instance stops
+#define KD_FADE_IN         16   // f32 seconds
+#define KD_FADE_OUT        20   // f32 seconds, at the end of the lifetime or after the instance stops
+#define KD_HALF            24   // f32[3] metres: half the width (the image's right), half the length (its top), and the reach above and below
+#define KD_COLOR           36   // f32[4] linear RGB tint, then alpha 0..1
+#define KD_NORMAL_FADE     52   // f32 ForwardDecalData.normalFade: how steep a surface may be before the decal is gone
+#define KD_OFFSET          56   // f32[3] metres, in the instance's space
+#define KD_YAW_MIN         68   // f32 radians about the surface normal
+#define KD_YAW_MAX         72   // f32
+#define KD_SEED            76   // u32 a hash of the block and the decal's index: with the place, it picks the yaw
+#define KD_BLOCK_SIZE      80
+
+// State of a kiln_decal entry (stateSizeInBytes = KD_STATE_SIZE).
+#define KD_S_AGE           20   // f32
+#define KD_S_STOP_AGE      24   // f32 age when the instance stopped, or a negative value
+#define KD_S_YAW           28   // f32 radians, picked on the first tick
+#define KD_STATE_SIZE      32
+
+#define KD_RECORD_STRIDE  112   // keen::ForwardDecalData (binding 35, docs/re/vfx.md 3.3)
+
 // ---- Per-play parameters (VfxCombinedEffectParameters.user, 64 bytes). Every Kiln VFX describes the same ones, so a play, a template,
 // a sequence or a buff can set them by name (Vfx.Set, VfxParams, VfxRef.Parameters). They multiply what the block says. ---------------
 #define KX_BASE            64   // offset of the user block in VfxCombinedEffectParameters (layout 0x12e19673)

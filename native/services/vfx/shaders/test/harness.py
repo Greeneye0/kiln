@@ -20,6 +20,8 @@ TRANSPARENT = {1: (1, 1), 2: (1, 2), 3: (1, 3)}
 SORT = (1, 4)
 LIGHTS = (1, 9)
 LIGHT_SORT = (1, 10)
+DECALS = (1, 35)        # ForwardDecalData, stride 112
+DECAL_SORT = (1, 36)    # {u32 key, u32 index}
 EMITTERS = (1, 13)
 MESHES = (1, 17)
 CHUNKS = (1, 39)
@@ -31,6 +33,7 @@ COUNTERS = (0, 2)
 # VfxUpdateBuffer
 KU = dict(time_step=0x004, split=0x008, emitter_count=0x220, cap=0x224, cap_unlit=0x228, cap_lit=0x22c, cap_shaded=0x230,
           count=0x234, count_unlit=0x238, count_lit=0x23c, count_shaded=0x240, light_cap=0x25c, light_count=0x260,
+          decal_cap=0x264, decal_count=0x268,
           exposure_correction=0x288, camera_position=0x294, camera_world=0x2a4, camera_orientation=0x2d0, frustum=0x2e0)
 
 # TransparentInstanceData
@@ -66,7 +69,7 @@ class World:
     """One instance of one VFX, on its own buffers."""
 
     def __init__(self, entries, seed=1, cap=256, light_cap=64, split=False, dt=1 / 60, position=(10.0, 20.0, 30.0),
-                 prepare=None, meshes=None, resource=None, n_instances=1):
+                 prepare=None, meshes=None, resource=None, n_instances=1, decal_cap=64):
         self.entries = entries
         self.rand = random.Random(seed)
         self.parity = 0
@@ -185,10 +188,15 @@ class World:
         # one list and counter per kind
         self.buf[COUNTERS].data.extend(b"\0" * 64)
         base = counter + 64
-        self.draw_counters = dict(count=base, count_unlit=base + 4, count_lit=base + 8, count_shaded=base + 12, light=base + 16)
+        self.draw_counters = dict(count=base, count_unlit=base + 4, count_lit=base + 8, count_shaded=base + 12, light=base + 16,
+                                  decal=base + 20)
         for k in ("count", "count_unlit", "count_lit", "count_shaded"):
             up.put_u32(KU[k], self.draw_counters[k])
         up.put_u32(KU["light_count"], self.draw_counters["light"])
+        up.put_u32(KU["decal_count"], self.draw_counters["decal"])
+        up.put_u32(KU["decal_cap"], decal_cap)
+        self.buf[DECALS] = Buffer("decals", 112 * max(decal_cap, 1))
+        self.buf[DECAL_SORT] = Buffer("decalSort", 8 * max(decal_cap, 1))
         for k in ("cap", "cap_unlit", "cap_lit", "cap_shaded"):
             up.put_u32(KU[k], cap)
         up.put_u32(KU["light_cap"], light_cap)
@@ -452,4 +460,23 @@ def light_block(lifetime=0.0, fade_in=0.0, fade_out=0.0, radius=6.0, brightness=
     struct.pack_into("<3f", b, P["KL_COLOR"], *color)
     struct.pack_into("<f", b, P["KL_FLICKER"], flicker)
     struct.pack_into("<3f", b, P["KL_OFFSET"], *offset)
+    return bytes(b)
+
+
+def decal_block(material=7, lifetime=0.0, fade_in=0.0, fade_out=0.0, half=(0.5, 0.5, 0.25), color=(1.0, 1.0, 1.0, 1.0),
+                normal_fade=0.8, offset=(0.0, 0.0, 0.0), yaw=(0.0, 0.0), seed=0x1234):
+    """The KD_* block cook/build.cpp writes. material: the word the game patches (a material index; 0 = not loaded)."""
+    b = bytearray(P["KD_BLOCK_SIZE"])
+    struct.pack_into("<I", b, P["KD_VERSION"], P["KILN_VFX_ABI"])
+    struct.pack_into("<I", b, P["KD_MATERIAL"], material)
+    struct.pack_into("<f", b, P["KD_LIFETIME"], lifetime)
+    struct.pack_into("<f", b, P["KD_FADE_IN"], fade_in)
+    struct.pack_into("<f", b, P["KD_FADE_OUT"], fade_out)
+    struct.pack_into("<3f", b, P["KD_HALF"], *half)
+    struct.pack_into("<4f", b, P["KD_COLOR"], *color)
+    struct.pack_into("<f", b, P["KD_NORMAL_FADE"], normal_fade)
+    struct.pack_into("<3f", b, P["KD_OFFSET"], *offset)
+    struct.pack_into("<f", b, P["KD_YAW_MIN"], yaw[0])
+    struct.pack_into("<f", b, P["KD_YAW_MAX"], yaw[1])
+    struct.pack_into("<I", b, P["KD_SEED"], seed)
     return bytes(b)
