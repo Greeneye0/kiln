@@ -273,6 +273,22 @@ public sealed unsafe class PadBindingTests : IDisposable
         find.ContextLabel = "World map";
         global.ContextLabel = null;
         Assert.Equal(plain, PressAndClashes());
+
+        // a controller press too: a pad binding with a label fires once a press, as without one, and is kept the same way
+        var stick = 0;
+        using var pad = Register("ctx.pad", "Pad:LS", () => stick++);
+        int Press()
+        {
+            Assert.True(Send(LS));
+            Assert.False(Send(LS, down: false));
+            return stick;
+        }
+        string[] SharesWith() => [.. KeysModel.SharedWith(page.Action(pad.Id)!, KeysModel.Clashes(page.ShownForTests)).Select(a => a.Id)];
+        var shares = SharesWith();
+        Assert.Equal(1, Press());
+        pad.ContextLabel = UiText.Of(("en", "While gliding"), ("de", "Beim Gleiten"));
+        Assert.Equal(2, Press());
+        Assert.Equal(shares, SharesWith());
     }
 
     [Fact]

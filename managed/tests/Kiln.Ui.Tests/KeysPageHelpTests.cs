@@ -1491,4 +1491,82 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         Assert.DoesNotContain("World map", json);
         Assert.DoesNotContain("label", json, StringComparison.OrdinalIgnoreCase);
     }
+
+    // The row's tip by the keyboard's or a controller's focus (no pointer): at 100 % the description is cut beside a whole
+    // label; at 150 % and at 150 % with 140 % text the label would keep only a few letters, so it leaves the row (the row is
+    // drawn as without one) and never shows as a stub. Both show whole in the tip, and only while the row has the focus.
+    [Theory]
+    [InlineData(1f, 1f, "Copy the exact world coordinates under the mouse cursor to the clipboard as text", "World map", false)]
+    [InlineData(1.5f, 1f, "Loop or corkscrew in the open air", "While gliding over the open sea", true)]
+    [InlineData(1.5f, 1.4f, "Loop or corkscrew in the open air", "While gliding over the open sea", true)]
+    public void A_focused_row_cut_short_shows_its_description_and_context_label_whole_in_its_tip(float scale, float textScale,
+        string name, string context, bool labelLeaves)
+    {
+        var b = Register("ctx.tip." + Guid.NewGuid().ToString("N"), "F8", name, "Air Time");
+        var page = new PageKeys();
+        page.SearchForTests("Air Time");
+        var plain = Draw(page, scale: scale, textScale: textScale, mouse: true).Book;
+        b.ContextLabel = context;
+        var unfocused = Draw(page, scale: scale, textScale: textScale, mouse: true).Book;
+        if (labelLeaves) Assert.Equal(plain, unfocused);
+        else Assert.Contains(unfocused, t => IsLabel(t, context));
+        Assert.DoesNotContain(unfocused, t => t.ColorToken == UiToken.Muted && t.Text.EndsWith('…') && t.Text.Length <= 6);
+        Assert.DoesNotContain(unfocused, t => t.Text == name + " (" + context + ")");  // no tip without the focus
+
+        var (book, info, _, _, _) = Draw(page, "##kiln.keys." + b.Id + ".k", scale: scale, textScale: textScale);
+        Assert.Contains(book.Concat(info), t => t.Text == name + " (" + context + ")");
+    }
+
+    // A mod sets the label on its own thread while the page draws: within each frame the "Shared with" line of the action it
+    // shares its key with, the inspector's conflict line, its own row and the search all use one read of it
+    // (PageKeys.Refresh), never one text here and another there.
+    [Fact]
+    public void A_context_label_set_on_another_thread_is_one_text_in_the_shared_line_the_inspector_the_row_and_the_search()
+    {
+        var (loop, copy) = SharedMiddleMouse(Guid.NewGuid().ToString("N"));
+        UiText gliding = "While gliding", map = "World map";
+        string[] both = ["While gliding", "World map"];
+        copy.ContextLabel = map;
+        var page = new PageKeys();
+        var cell = "##kiln.keys." + loop.Id + ".k";
+        const string Shared = "Shared with The Worst Map Mod: Copy coordinates at cursor";
+        var stop = 0;
+        var writer = new Thread(() =>
+        {
+            for (var flip = false; Volatile.Read(ref stop) == 0; flip = !flip) copy.ContextLabel = flip ? gliding : map;
+        });
+        var seen = new HashSet<string>();
+        writer.Start();
+        try
+        {
+            for (var frame = 0; frame < 3000 && (frame < 200 || seen.Count < 2); frame++)
+            {
+                if (frame % 2 == 1)
+                {
+                    // the term is in one of the two labels only: the other mod's row is there with that label, or not at all
+                    page.SearchForTests("gliding");
+                    var shown = Draw(page, mouse: true).Book;
+                    var labels = shown.Where(t => t.ColorToken == UiToken.Muted && both.Contains(t.Text)).Select(t => t.Text);
+                    if (shown.Any(t => t.Text == "Copy coordinates at cursor")) Assert.Equal(["While gliding"], labels);
+                    else Assert.Empty(labels);
+                    continue;
+                }
+                page.SearchForTests("Air Time");
+                var (book, info, _, _, _) = Draw(page, cell);
+                // the row's line, and when the row cut it, the focused row's tip with it whole: one label in both
+                var lines = book.Where(t => t.Text.StartsWith(Shared, StringComparison.Ordinal)).Select(t => t.Text).ToArray();
+                var whole = Assert.Single(lines.Where(t => !t.EndsWith('…')).Distinct());
+                var label = both.Single(l => whole == Shared + " (" + l + ")");
+                Assert.All(lines.Where(t => t.EndsWith('…')), t => Assert.StartsWith(t[..^1].TrimEnd(), whole, StringComparison.Ordinal));
+                seen.Add(label);
+                Assert.Equal([label], info.Where(t => both.Contains(t.Text)).Select(t => t.Text));
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref stop, 1);
+            writer.Join();
+        }
+        Assert.Equal(2, seen.Count);  // the writer's sets did reach the page between frames
+    }
 }

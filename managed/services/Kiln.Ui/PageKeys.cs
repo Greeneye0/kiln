@@ -84,6 +84,7 @@ internal sealed class PageKeys : IKilnPage
     private long _builtStamp;
     private string _builtLanguage = "";
     private (long Token, UiText? Help, UiText? Label)[] _builtBindings = [];
+    private (long Token, UiText? Help, UiText? Label)[] _reading = [];  // this frame's one read of each binding (Refresh)
     // what each row draws every frame, made when the bindings change (no string building per frame): its controls' ids and
     // focus keys, its key's face in words, the actions it shares its key with
     private Dictionary<string, RowText> _text = new(StringComparer.Ordinal);
@@ -204,11 +205,17 @@ internal sealed class PageKeys : IKilnPage
         var language = GameLanguage.Current;
         var stamp = 17L;
         var sameBindings = all.Count == _builtBindings.Length && string.Equals(_builtLanguage, language, StringComparison.Ordinal);
+        // a mod may set Help and ContextLabel from any thread: each is read once here, and the check, the stamp and the rows
+        // made below all use that one read (never a second one that a set in between would make differ); the array is kept for
+        // the next frame and becomes _builtBindings only when the rows are made again
+        if (_reading.Length != all.Count) _reading = new (long Token, UiText? Help, UiText? Label)[all.Count];
+        var read = _reading;
         for (var i = 0; i < all.Count; i++)
         {
             var b = all[i];
             var h = b.Help;
             var label = b.ContextLabel;
+            read[i] = (b.Token, h, label);
             if (sameBindings && (_builtBindings[i].Token != b.Token || !ReferenceEquals(_builtBindings[i].Help, h) || !ReferenceEquals(_builtBindings[i].Label, label)))
                 sameBindings = false;
             stamp = stamp * 31 + b.Token.GetHashCode();
@@ -236,17 +243,11 @@ internal sealed class PageKeys : IKilnPage
         _builtCount = all.Count + emf.Count;
         _builtStamp = stamp;
         _builtLanguage = language;
-        var builtBindings = new (long Token, UiText? Help, UiText? Label)[all.Count];
         var texts = new (string? Help, string? Label)[all.Count];
         for (var i = 0; i < all.Count; i++)
-        {
-            var b = all[i];
-            var h = b.Help;
-            var label = b.ContextLabel;
-            builtBindings[i] = (b.Token, h, label);
-            texts[i] = (KeysModel.HelpOf(h, language), KeysModel.LabelOf(label, language));
-        }
-        _builtBindings = builtBindings;
+            texts[i] = (KeysModel.HelpOf(read[i].Help, language), KeysModel.LabelOf(read[i].Label, language));
+        _builtBindings = read;
+        _reading = [];
         _groups = KeysModel.Build(all, texts, menuKey, KilnText.T("keyspage.kiln"), KilnText.T("keyspage.menu"), emf);
         if (_confirmGroup is not null && (!_groups.Any(g => g.Name == _confirmGroup && g.CanReset) || GroupOf(_selected)?.Name != _confirmGroup))
             _confirmGroup = null;
@@ -273,12 +274,16 @@ internal sealed class PageKeys : IKilnPage
     }
 
     // Under a filter a change can take the selected action's row from the list (its last conflict is gone, its keys are the
-    // defaults again). A keyboard's or a controller's focus was on that row or on its side panel's buttons, and would be on
-    // nothing: it goes to the next row that is left, or to the filter when none is. The mouse needs no focus: only the wish to
-    // give it back to the row's cell ends (it would take the focus when the row shows again).
+    // defaults again), and under a search too (its mod changed or cleared the context label the term found, kiln#332). A
+    // keyboard's or a controller's focus was on that row or on its side panel's buttons, and would be on nothing: it goes to
+    // the next row that is left, or to the filter when none is (the first one when only the search is on: never into the
+    // search box, whose text field would take the keyboard). The mouse needs no focus: only the wish to give it back to the
+    // row's cell ends (it would take the focus when the row shows again). A term the player types changes the list in the
+    // same frame as its sorted copy (Search), so this never follows the player's own typing.
     private void FollowFilter(ShellPageContext ctx)
     {
-        if (ReferenceEquals(_sortedFrom, _shown) || !(_conflictsOnly || _changedOnly) || Capture.Armed) return;
+        if (ReferenceEquals(_sortedFrom, _shown) || !(_conflictsOnly || _changedOnly || !string.IsNullOrWhiteSpace(_search)) ||
+            Capture.Armed) return;
         if (_selected is not { } id || Shows(_shown, id) || !Shows(_sorted, id)) return;
         var wanted = _onCell || _onButtons || _pendingFocus is not null || _restoreCell;
         _pendingFocus = null;
@@ -801,6 +806,7 @@ internal sealed class PageKeys : IKilnPage
         var changedTop = at.Stacked ? top + d.U(FilterH + FilterLineGap) : top;
         var left = b.X + d.U(SearchX);
         // "###": the id is the box's alone, whichever words it shows (long, short, cut, another language), so the focus stays
+        var noneOn = !_conflictsOnly && !_changedOnly;
         var flipped = Filter("###kiln.keys.conflicts", conflicts, ConflictsFocus, ref _conflictsOnly, at.Conflicts, at.ConflictsWidth, top);
         flipped |= Filter("###kiln.keys.changed", changed, ChangedFocus, ref _changedOnly, at.Changed, at.ChangedWidth, changedTop);
         _toFilter = false;
@@ -814,7 +820,8 @@ internal sealed class PageKeys : IKilnPage
 
         bool Filter(string id, string label, string focus, ref bool on, float x, float width, float y)
         {
-            if (d.Ctx.WantsFocus(focus) || (_toFilter && on))
+            // the row that had the focus left the list (FollowFilter): the box that is on takes it, the first one when none is
+            if (d.Ctx.WantsFocus(focus) || (_toFilter && (on || (noneOn && focus == ConflictsFocus))))
             {
                 d.Ui.FocusKeyboardHere();
                 _toFilter = false;
@@ -843,7 +850,8 @@ internal sealed class PageKeys : IKilnPage
         d.Ui.DrawRect(UiLayer.Window, x, y, x + w, y + w, d.C(UiToken.CaptionGold), w / 2);
     }
 
-    // The search over the list: the mods whose name has the term (any case) stay, each with its bindings; empty shows every one.
+    // The search over the list: the mods whose name has the term (any case) stay, each with its bindings, and of the other mods
+    // the bindings whose context label has it (KeysModel.Filter, kiln#332); empty shows every one.
     // Esc in the box clears a term and then leaves the box (kiln.ui's search field), and while it has the keyboard the shell's
     // keys wait (Draw): what is typed is text, never a binding's key (UiEngine.Key lets no press through to bindings or a
     // capture while a text field has the keyboard), and a capture that was listening ends instead of taking the first letter.
