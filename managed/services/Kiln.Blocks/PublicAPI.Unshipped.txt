@@ -175,3 +175,4 @@ Kiln.StationMenuLayer.Mod.get -> string!
 Kiln.StationMenuLayer.Station.get -> Kiln.BlockHandle<Kiln.StationBlock!>!
 static Kiln.StationMenus.Find(string! key) -> Kiln.StationMenuLayer?
 static Kiln.StationMenus.Layers(Kiln.BlockHandle<Kiln.StationBlock!>! station) -> System.Collections.Generic.IReadOnlyList<Kiln.StationMenuLayer!>!
+Kiln.NpcControl.PoseState.get -> Kiln.AnimState?

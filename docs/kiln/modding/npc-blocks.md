@@ -261,6 +261,13 @@ is off for that creature, and with it the game's perception: `NpcControl` sees f
 rule; `Target`, the nearest). `MoveTo`, `Stop`, `Face`, `Attack(name)`, `Pose(state)`, `Effect(...)`; `Creature` for its values. `Tick` runs on the tick
 thread every step. You lose what the game's combat states did; a creature still takes hits and plays its sequences.
 
+**Read it back** (API contract, section 5; since 1.0). `npc.PoseState` is the state the game holds in the creature's
+animation state input now (what `Pose` writes), read from the world at each call, on the tick thread: the state this
+brain last posed when the input holds its id, else the engine's state of that id (`AnimState.Walk`, ...), else the
+game's state by its id (`"0x9a3f00c1"`). `npc.Pose(npc.PoseState)` writes the same id back. It needs no control of the
+body, so it answers even after a `Pose` that did nothing (the brain no longer drives him) and shows what another writer
+put there. Null when the input can't be read: the creature is gone, or this build's field is not known.
+
 `MoveTo` is not pathfinding: each step it turns the creature toward the point and walks straight at it, into a wall if
 one is in the way. For a route around terrain and buildings, ask the game's path search with `Queries.FindPath`
 ([queries.md](../services/queries.md#paths)) and give the brain its copied points one after another, each with

@@ -19,6 +19,9 @@ Page `docs/kiln/services/queries.md`; wiki [world edits](https://frostdev.io/kil
 - `await Queries.FindPath(request)` (the game's own path search, at most 200 m), `CanReach`. The answer comes some steps
   later. Nothing moves: a brain walks the points with `MoveTo`, which alone walks straight.
 - A creature brain can see through voxels only: `Perception = new NpcPerceptionPolicy { Occlusion = NpcOcclusionMode.Voxels }`.
+- 1.0+: `npc.PoseState` reads back what `npc.Pose(state)` holds: the game's state input now (tick thread, one world read,
+  no control of the body needed), as the state this brain last posed, else the engine's (`AnimState.Walk`), else
+  `"0x<id>"`; `Pose(npc.PoseState)` writes the same id back. Null when unreadable. Docs: `npc-blocks.md` "Read it back".
 
 ## Terrain overlays (Kiln.Terrain, dev.28+)
 `await Terrain.Apply(patch)` puts a bounded patch of ground (an ore vein, a mound, a tunnel) into the world once, as

@@ -112,7 +112,48 @@ public sealed class NpcControl
     }
 
     /// <summary>Holds a state of its animation while no sequence plays (the state input when nothing else sets one): <see cref="AnimState.Idle"/> to let go.</summary>
-    public void Pose(AnimState state) { if (CanAct) NpcInput.Pose(Entity, state.Hash(Block.Mod)); }
+    /// <seealso cref="PoseState"/>
+    public void Pose(AnimState state)
+    {
+        if (!CanAct) return;
+        var id = state.Hash(Block.Mod);
+        if (NpcInput.Pose(Entity, id)) _posed = (state, id);
+    }
+
+    // The last state Pose wrote and its id, kept only when the write happened: PoseState names that id by it.
+    private (AnimState State, uint Id)? _posed;
+
+    /// <summary>
+    /// The state the game holds in this creature's animation state input now (<c>ActorInput.defaultAnimationStateId</c>,
+    /// what <see cref="Pose"/> writes), read from the world at each call: the state this control last posed when the input
+    /// holds its id; else the engine's state of that id (<see cref="AnimState.Idle"/>, <see cref="AnimState.Walk"/>, ...);
+    /// else the game's state by its id (<c>"0x9a3f00c1"</c>, any other id, 0 included). Null when the input can't be read:
+    /// the creature is gone or has no input, this build's field is not known, or kiln.world is missing. Since 1.0.
+    /// </summary>
+    /// <remarks>
+    /// <para>A read needs no control of the body, unlike <see cref="Pose"/>: it answers whenever the input can be read, so
+    /// it shows what the game holds even after a Pose that did nothing (the brain no longer drives the body, its lease does
+    /// not drive it now, or the write did not land), and what another writer (the game, another mod) put there.</para>
+    /// <para><c>Pose(npc.PoseState)</c> writes the same id back, for each of the three kinds. A state of this mod's
+    /// animation reads by its name only while it is the last one this control posed; otherwise by its id.</para>
+    /// <para>One world read per call; nothing is kept but the last state Pose wrote.</para>
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    [TickThreadOnly]
+    public AnimState? PoseState
+    {
+        get
+        {
+            Services.RequireTickThread("NpcControl.PoseState");
+            return NpcInput.ReadPose(Entity) is { } id ? StateOf(id) : null;
+        }
+    }
+
+    // An id of the state input in AnimState terms whose Hash gives the id back: the posed state, the engine's, the game's.
+    private AnimState StateOf(uint id) =>
+        _posed is { } p && p.Id == id ? p.State
+        : AnimState.Engine.FirstOrDefault(e => e.Hash == id).Name is { } engine ? new AnimState(engine)
+        : new AnimState($"0x{id:x8}");
 
     /// <summary>Runs an effect block on what it is after (or on <paramref name="on"/>), with this creature as the one who did it. The effect must be one
     /// the creature's rules or this mod's blocks name, so that its program exists: <see cref="Blocks.Find"/>.</summary>
@@ -486,10 +527,21 @@ internal static class NpcInput
         if (_speed >= 0) World.TryWrite(e, "ActorInput", _speed, (byte)speed);
     }
 
-    public static void Pose(EntityId e, uint state)
+    /// <summary>Writes the state input; true when the store happened (NpcControl.Pose keeps the state then).</summary>
+    public static bool Pose(EntityId e, uint state)
     {
-        if (!Authorized(e)) return;
-        if (Resolve() && _state >= 0) World.TryWrite(e, "ActorInput", _state, state);
+        if (!Authorized(e)) return false;
+        return Resolve() && _state >= 0 && World.TryWrite(e, "ActorInput", _state, state);
+    }
+
+    /// <summary>The state input the entity holds now (NpcControl.PoseState), read whoever drives it: no lease is asked.
+    /// Null when it can't be read: no kiln.world, this build's field not known, no such entity or input.</summary>
+    public static uint? ReadPose(EntityId e)
+    {
+        if (!World.Available || !Resolve() || _state < 0) return null;
+        if (_state == 0) return World.TryRead<uint>(e, "ActorInput", out var held) ? held : null;  // the field is first on today's build
+        var bytes = World.ReadBytes(e, "ActorInput");
+        return bytes != null && bytes.Length >= _state + sizeof(uint) ? BitConverter.ToUInt32(bytes, _state) : null;
     }
 }
 
