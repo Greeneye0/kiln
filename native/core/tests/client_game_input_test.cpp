@@ -1394,6 +1394,68 @@ void test_first_steps_wait_a_second() {
     check(g_done.results.empty(), "cap: a step that runs has none", results_text());
 }
 
+KilnHandle g_sample_play = 0;  // queue_at_sample's play: one PRESS of SNEAK (tag 20) at the next sample
+void KILN_CALL queue_at_sample(KilnGameInputSample*, void*) {
+    const KilnHandle h = g_sample_play;
+    g_sample_play = 0;
+    if (h) queue(h, step_of(KILN_GAME_STEP_PRESS, SN), 20);
+}
+
+void test_first_steps_reentry_and_limit() {
+    // the limit counts the steps that wait
+    bound_play();
+    g_done = Done{};
+    KilnHandle play = new_play();
+    KilnGameInputResult now{};
+    uint32_t queued = 0;
+    for (uint32_t i = 0; i < KILN_GAME_PLAY_MAX_STEPS; ++i)
+        if (queue(play, step_of(KILN_GAME_STEP_PRESS, JU), 1, &now) == KILN_OK && now.status == KILN_GAME_RESULT_QUEUED) ++queued;
+    const KilnResult full = queue(play, step_of(KILN_GAME_STEP_PRESS, JU), 2);
+    check(queued == KILN_GAME_PLAY_MAX_STEPS && full == KILN_ERR_BUFFER_TOO_SMALL,
+          "limit: KILN_GAME_PLAY_MAX_STEPS waiting steps fill the play", std::to_string(queued) + ", then " + std::to_string(full));
+    advance_ms(1000);
+    client_steps(3);
+    const KilnResult again = queue(play, step_of(KILN_GAME_STEP_PRESS, JU), 3, &now);
+    check(g_done.results.size() == KILN_GAME_PLAY_MAX_STEPS && again == KILN_OK && now.status == KILN_GAME_RESULT_QUEUED,
+          "limit: they end NO_PLAYER and make room", results_text());
+    gi::unsubscribe(play);
+    // a done queues a step while it waits: it waits too, with a second of its own, not ended in the same pass
+    bound_play();
+    g_done = Done{};
+    play = new_play();
+    g_done.play = play;
+    g_done.requeue.push_back(step_of(KILN_GAME_STEP_PRESS, JU));
+    queue(play, step_of(KILN_GAME_STEP_HOLD, P), 4);
+    advance_ms(1000);
+    client_steps(3);
+    const bool ended = g_done.results.size() == 1 && refused_with(0, 4, KILN_GAME_REFUSED_NO_PLAYER);
+    client_steps(3);
+    check(ended && g_done.results.size() == 1, "reentry: a step queued from done while steps wait waits too", results_text());
+    visit_free();
+    check(g_game->digital() == B(32), "reentry: and the first sample plays it");
+    gi::unsubscribe(play);
+    // a subscriber queues a step at the first sample: behind the waiting steps whose time has not come
+    bound_play();
+    g_done = Done{};
+    play = new_play();
+    queue(play, step_of(KILN_GAME_STEP_HOLD, P), 5);
+    advance_ms(300);
+    queue(play, step_of(KILN_GAME_STEP_RELEASE, P), 6);
+    KilnHandle sub = 0;
+    g_sample_play = play;
+    check(gi::subscribe(client(), kOwner, &queue_at_sample, nullptr, &sub) == KILN_OK, "reentry: a subscriber");
+    visit_free();
+    check(g_game->digital() == kPrimaryDown && !g_sample_play,
+          "reentry: a subscriber's step at the first sample does not overtake the waiting ones");
+    advance_ms(300);
+    visit_free();
+    message_now();
+    check((g_game->digital() & B(55)) && !(g_game->digital() & B(0)) && accepted(0, 5) && accepted(1, 6),
+          "reentry: it runs with the last of them", results_text());
+    gi::unsubscribe(sub);
+    gi::unsubscribe(play);
+}
+
 void test_play_press() {
     bound_play();
     g_done = Done{};
@@ -2755,6 +2817,7 @@ int main() {
     test_first_steps_keep_their_timing();
     test_first_steps_end();
     test_first_steps_wait_a_second();
+    test_first_steps_reentry_and_limit();
     test_first_step_threads();
     test_aim_bits();
     test_item_retry();
