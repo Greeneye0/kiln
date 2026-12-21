@@ -392,11 +392,11 @@
       "writes": [
         {
           "what": "kiln.ui's crafting-menu extension point (tabs, subcategories): content.recipe_menu's hook",
-          "at": "native/core/abi/services/kiln_ui.h:1687"
+          "at": "native/core/abi/services/kiln_ui.h:1703"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui.h:1687"
+        "native/core/abi/services/kiln_ui.h:1703"
       ],
       "confidence": "guess",
       "note": "kiln.ui's crafting-menu extension point (tabs, subcategories): content.recipe_menu's hook"
