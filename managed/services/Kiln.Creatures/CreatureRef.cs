@@ -776,7 +776,13 @@ public readonly unsafe struct CreatureCommands
     [RequiresCapability("kiln.creatures")]
     public void Heal(float seconds = 3) => Send(CreaturesNative.CmdHeal, EntityId.None, seconds);
 
-    /// <summary>A player-controlled combat target (RegisterControlledCombatTargetEvent, as companions get).</summary>
+    /// <summary>Makes this creature the controller of <paramref name="target"/> (the game's RegisterControlledCombatTargetEvent, kept in
+    /// the creature's ControlCombatTarget) while the action it runs now continues: when its action changes the game lets go within a
+    /// step (an idle creature: when it starts one). Meanwhile a target with enemy AI is held in
+    /// <see cref="EnemyState.ControlledByAttack"/>. <see cref="EntityId.None"/> lets go at once. No effect on a creature without the
+    /// component (animals, villagers, a few enemy templates). The game itself sends it only from a player's attack, the player holding
+    /// an enemy while that attack runs: it is no companion order. To make a creature fight <paramref name="target"/>, use
+    /// <see cref="Attack"/> or <see cref="CreatureRef.PreferTarget"/>.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.creatures")]
     public void ControlTarget(EntityId target) => Send(CreaturesNative.CmdControl, target);

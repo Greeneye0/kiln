@@ -260,7 +260,7 @@ commands too).
 | `Stay()` | StopGuarding + Kiln's order ends + `Home` = where it stands | |
 | `MoveTo(pos)` | `Home` = pos (roaming/return-home walk it there; the enemy AI has no path command). It is not pathfinding: the game's own AI decides how it gets there, or whether. For a route, `Queries.FindPath` ([queries.md](queries.md#paths)) | home moved |
 | `Heal(seconds)` | `RestoreEnemyHealthEvent` → `enemy01_pre_update` | a hurt, ready creature's health did not change in 6 s; use `Combat.Heal` |
-| `ControlTarget(target)` | `RegisterControlledCombatTargetEvent` → `control_combat_target` | not observed |
+| `ControlTarget(target)` | `RegisterControlledCombatTargetEvent` → `control_combat_target`: the creature becomes the controller of `target` (its `ControlCombatTarget`), kept only while the action it runs now continues (an idle creature: until it starts one); meanwhile a target with enemy AI is in `ControlledByAttack` (14). `None` lets go; no effect on a creature without the component. The game sends it only from a player's attack: it is no companion order (to make a creature fight X, `Attack` or `PreferTarget`) | not observed in a lab; read from the game's code (13 builds) |
 
 Villager commands (`NpcCommandEvent {Reset, GoToPosition}` → `npc_active_behavior`) take an `NpcId`, not an entity id:
 `Villagers` (`GoTo`, `Teleport`, `Stay`, `Follow`, `State`, `VillagerStateEvent`), table function `npc_command`. See [npcs.md](npcs.md).

@@ -247,7 +247,7 @@ enum: Unknown, Invalid, Init, Start, Idle, Roam, Sitting, Sleep, Wakeup, Eating,
 
 ## CreatureCommands — Commands for one creature, sent as the game's own events in the next sim step.
 - `Attack(EntityId target, float threat = 1000) -> void` — "Attack that": adds threat on the target (AddThreatTargetEvent; the threat system picks it).
-- `ControlTarget(EntityId target) -> void` — A player-controlled combat target (RegisterControlledCombatTargetEvent, as companions get).
+- `ControlTarget(EntityId target) -> void` — Makes this creature the controller of `target` (the game's RegisterControlledCombatTargetEvent, kept in the...
 - `Guard(EntityId target) -> void` — Guard (follow and protect) an entity, a player for companions: the game's StartGuardingEvent (its Guard state walks...
 - `Guard(EntityId target, GuardOptions options) -> void` — Guard with explicit options (`GuardOptions.EventOnly` = only the game's event).
 - `Heal(float seconds = 3) -> void` — Restore health over `seconds` (RestoreEnemyHealthEvent).
