@@ -11,7 +11,7 @@
   "ids": {
     "game": "(none)",
     "mod": "<mod>:<preset>",
-    "rule": "kiln:<name> for Kiln's own presets, <mod>:<name> for a mod's, server:<name> for a file in the server's rules folder."
+    "rule": "kiln:<name> for Kiln's own presets, <mod>:<name> for a mod's, server:<name> for a file in the server's rules folder (on a server Kiln writes its Creative preset there when it starts, so it is server:creative)."
   },
   "entry": {
     "add": false,

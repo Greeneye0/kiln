@@ -501,7 +501,7 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "ids": {
     "game": "(none)",
     "mod": "<mod>:<preset>",
-    "rule": "kiln:<name> for Kiln's own presets, <mod>:<name> for a mod's, server:<name> for a file in the server's rules folder."
+    "rule": "kiln:<name> for Kiln's own presets, <mod>:<name> for a mod's, server:<name> for a file in the server's rules folder (on a server Kiln writes its Creative preset there when it starts, so it is server:creative)."
   },
   "entry": {
     "add": false,
@@ -741,8 +741,8 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
         "buildingArea"
       ],
       "ops": "set",
-      "doc": "The character itself flies: off (the game's own movement), unlimited (anywhere) or buildingArea (only inside a base's building zone; leaving it in the air ends the flight). Off on every server until its rules.json sets allowCharacterFlight; denied where this server's build has no flight hooks (characterFlightUnavailable); held back for a player whose game cannot fly it. An explicit off from an)KILN"
-R"KILN(y rule set wins, then the widest mode. Since 1.0.",
+      "doc": "The character itself flies: off (the game's own movement), unlimited (anywhere) or buildingArea (only inside a base's building zone; leaving it in the air ends the flight). Off on every server until its rules.json sets allowCharacterFlight; denied where this server's build has no flight hooks (characte)KILN"
+R"KILN(rFlightUnavailable); held back for a player whose game cannot fly it. An explicit off from any rule set wins, then the widest mode. Since 1.0.",
       "joinedClient": "now"
     },
     "characterFlightTakeoff": {
