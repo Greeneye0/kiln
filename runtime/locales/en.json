@@ -1158,6 +1158,7 @@
     },
     "shared_with": "Shared with {owner}: {action}",
     "owner_action": "{owner}: {action}",
+    "action_context": "{action} ({context})",
     "shared_more": {
       "one": "Shared with {owner}: {action} (+{count} more)",
       "other": "Shared with {owner}: {action} (+{count} more)"

@@ -2,7 +2,8 @@
 // Optional shortcut help in the Keys page's Binding Inspector (kiln#297): KeyBinding.Help (UiText?, any thread),
 // direct and window registrations, live updates and clearing while the page is open, game-language fallback,
 // layout preservation when absent/empty/whitespace, capture precedence, clashes, raw ID, large UI scale wrapping/ellipsizing/omission,
-// and disposal followed by ID reuse without retaining disposed bindings or confusing owners.
+// and disposal followed by ID reuse without retaining disposed bindings or confusing owners. And KeyBinding.ContextLabel
+// (kiln#332): when a shortcut works, beside its description, in the inspector, at a shared key and in the search.
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -1279,5 +1280,293 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         Assert.Contains(alpha.Id, json);
         Assert.DoesNotContain("Alpha explanation", json);
         Assert.DoesNotContain("\"help\"", json);
+    }
+
+    // ---- KeyBinding.ContextLabel (kiln#332): when a shortcut works, beside its description ----
+
+    private static bool IsLabel(DrawnText t, string label) => t.Text == label && t.ColorToken == UiToken.Muted;
+
+    private (KeyBinding Loop, KeyBinding Copy) SharedMiddleMouse(string x)
+    {
+        var loop = Register("ctx.loop." + x, "MouseMiddle", "Loop or corkscrew", "Air Time");
+        var copy = Register("ctx.copy." + x, "MouseMiddle", "Copy coordinates at cursor", "The Worst Map Mod");
+        return (loop, copy);
+    }
+
+    [Fact]
+    public void A_context_label_reads_back_and_is_null_by_default()
+    {
+        var b = Register("ctx.get." + Guid.NewGuid().ToString("N"), "F8", "Loop or corkscrew", "Air Time");
+        Assert.Null(b.ContextLabel);
+        var label = UiText.Of(("en", "While gliding"), ("de", "Beim Gleiten"));
+        b.ContextLabel = label;
+        Assert.Same(label, b.ContextLabel);
+        b.ContextLabel = "World map";
+        Assert.Equal("World map", b.ContextLabel!.For("fr-fr"));
+        b.ContextLabel = null;
+        Assert.Null(b.ContextLabel);
+        Assert.NotNull(typeof(KeyBinding).GetProperty(nameof(KeyBinding.ContextLabel))!.GetCustomAttribute<AnyThreadAttribute>());
+    }
+
+    [Fact]
+    public void The_row_shows_the_context_label_after_the_description_and_the_inspector_shows_it_too()
+    {
+        var b = Register("ctx.row." + Guid.NewGuid().ToString("N"), "F8", "Loop or corkscrew", "Air Time");
+        b.ContextLabel = "While gliding";
+        var page = new PageKeys();
+        page.SearchForTests("Air Time");
+        var (book, info, _, _, _) = Draw(page, "##kiln.keys." + b.Id + ".k");
+        var name = Assert.Single(book, t => t.Text == "Loop or corkscrew");
+        var label = Assert.Single(book, t => IsLabel(t, "While gliding"));
+        Assert.True(label.X > name.X + name.Text.Length * 23 * 0.45f, "the label starts after the description's end");
+        Assert.InRange(label.Y - name.Y, 0, 23 * 1.2f);
+        Assert.Contains(info, t => t.Text == "Loop or corkscrew" && t.Style == (uint)GameTextStyle.UiWindowTitle);
+        Assert.Contains(info, t => t.Text == "While gliding");
+    }
+
+    [Fact]
+    public void A_context_label_changed_while_the_page_is_open_shows_in_the_next_frame_from_any_thread_and_in_the_games_language()
+    {
+        var b = Register("ctx.live." + Guid.NewGuid().ToString("N"), "F8", "Loop or corkscrew", "Air Time");
+        var page = new PageKeys();
+        page.SearchForTests("Air Time");
+        var cell = "##kiln.keys." + b.Id + ".k";
+        Assert.DoesNotContain(Draw(page, cell).Book, t => IsLabel(t, "While gliding"));
+
+        b.ContextLabel = "While gliding";
+        Assert.Contains(Draw(page, cell).Book, t => IsLabel(t, "While gliding"));
+
+        var worker = new Thread(() => b.ContextLabel = UiText.Of(("en", "In the air"), ("de", "In der Luft")));
+        worker.Start();
+        worker.Join();
+        var book = Draw(page, cell).Book;
+        Assert.Contains(book, t => IsLabel(t, "In the air"));
+        Assert.DoesNotContain(book, t => IsLabel(t, "While gliding"));
+
+        SetScreenLanguage(3); // de-de
+        Assert.Contains(Draw(page, cell).Book, t => IsLabel(t, "In der Luft"));
+        SetScreenLanguage(5); // fr-fr -> "en" fallback
+        Assert.Contains(Draw(page, cell).Book, t => IsLabel(t, "In the air"));
+    }
+
+    [Fact]
+    public void Without_a_context_label_or_with_a_blank_one_the_page_is_drawn_as_before()
+    {
+        var x = Guid.NewGuid().ToString("N");
+        var (loop, copy) = SharedMiddleMouse(x);
+        var page = new PageKeys();
+        var cell = "##kiln.keys." + loop.Id + ".k";
+        var (bookNone, infoNone, buttonsNone, _, _) = Draw(page, cell);
+        foreach (var blank in new UiText?[] { "", "  \t\n ", null })
+        {
+            loop.ContextLabel = copy.ContextLabel = blank;
+            var (book, info, buttons, _, _) = Draw(page, cell);
+            Assert.Equal(bookNone, book);
+            Assert.Equal(infoNone, info);
+            Assert.Equal(buttonsNone, buttons);
+        }
+    }
+
+    [Fact]
+    public void In_a_narrow_row_the_description_is_cut_and_the_context_label_stays_whole()
+    {
+        var name = "Copy the exact world coordinates under the mouse cursor to the clipboard as text";
+        var b = Register("ctx.narrow." + Guid.NewGuid().ToString("N"), "F8", name, "The Worst Map Mod");
+        b.ContextLabel = "World map";
+        var page = new PageKeys();
+        page.SearchForTests("Worst Map");
+        var (book, _, _, _, scale) = Draw(page, mouse: true);
+        Assert.Contains(book, t => IsLabel(t, "World map"));
+        var shown = Assert.Single(book, t => t.Style == (uint)GameTextStyle.UiBody && t.Text.StartsWith("Copy the exact", StringComparison.Ordinal));
+        Assert.NotEqual(name, shown.Text);
+        Assert.EndsWith("…", shown.Text);
+        var label = Assert.Single(book, t => IsLabel(t, "World map"));
+        var key = book.Where(t => t.Text == "F8").Min(t => t.X);
+        Assert.True(label.X + "World map".Length * 17 * 0.45f * scale < key, "the label ends before the key's cell");
+    }
+
+    [Fact]
+    public void A_context_label_as_long_as_the_row_leaves_the_description_room()
+    {
+        var b = Register("ctx.long." + Guid.NewGuid().ToString("N"), "F8", "Loop or corkscrew", "Air Time");
+        b.ContextLabel = "Only while gliding " + string.Join(" ", Enumerable.Repeat("over the open sea", 12));
+        var page = new PageKeys();
+        page.SearchForTests("Air Time");
+        var (book, _, _, _, _) = Draw(page, mouse: true);
+        Assert.Contains(book, t => t.Text == "Loop or corkscrew");
+        var label = Assert.Single(book, t => t.ColorToken == UiToken.Muted && t.Text.StartsWith("Only while", StringComparison.Ordinal));
+        Assert.EndsWith("…", label.Text);
+        Assert.True(label.X + label.Text.Length * 17 * 0.45f < book.Where(t => t.Text == "F8").Min(t => t.X));
+    }
+
+    [Fact]
+    public void In_a_row_too_narrow_for_a_readable_label_the_description_keeps_its_room_and_the_focus_shows_both()
+    {
+        // Kiln's size at 150 %: the row's name column is so narrow that both would be cut to a few letters
+        var b = Register("ctx.large." + Guid.NewGuid().ToString("N"), "F8", "Loop or corkscrew in the open air", "Air Time");
+        var page = new PageKeys();
+        page.SearchForTests("Air Time");
+        var plain = Draw(page, scale: 1.5f, mouse: true).Book;
+        b.ContextLabel = "While gliding over the open sea";
+        Assert.Equal(plain, Draw(page, scale: 1.5f, mouse: true).Book);
+
+        var (book, info, _, _, _) = Draw(page, "##kiln.keys." + b.Id + ".k", scale: 1.5f);
+        Assert.Contains(book.Concat(info), t => t.Text == "Loop or corkscrew in the open air (While gliding over the open sea)");
+    }
+
+    [Fact]
+    public void A_row_cut_short_shows_its_description_and_context_label_whole_on_hover()
+    {
+        var drag = (UiNative.TableDrag*)NativeMemory.AllocZeroed((nuint)sizeof(UiNative.TableDrag));
+        try
+        {
+            var name = "Copy the exact world coordinates under the mouse cursor to the clipboard as text";
+            var b = Register("ctx.hover." + Guid.NewGuid().ToString("N"), "F8", name, "The Worst Map Mod");
+            b.ContextLabel = "World map";
+            var page = new PageKeys();
+            page.SearchForTests("Worst Map");
+            var row = Assert.Single(Draw(page, mouse: true).Book, t => IsLabel(t, "World map"));
+            drag->PointerFn = &FakePointer;
+            UiNative.DragOverride = drag;
+            _pointer = new UiNative.Pointer { Flags = UiNative.PointerValid, X = row.X + 2, Y = row.Y + 2 };
+            var (book, info, _, _, _) = Draw(page, mouse: true);
+            Assert.Contains(book.Concat(info), t => t.Text == name + " (World map)");
+        }
+        finally
+        {
+            UiNative.DragOverride = null;
+            NativeMemory.Free(drag);
+            _pointer = default;
+        }
+    }
+
+    [Fact]
+    public void A_shared_key_names_the_other_actions_context_in_the_row_and_in_the_inspector()
+    {
+        var (loop, copy) = SharedMiddleMouse(Guid.NewGuid().ToString("N"));
+        loop.ContextLabel = "While gliding";
+        copy.ContextLabel = "World map";
+        var page = new PageKeys();
+        page.SearchForTests("Air Time");
+        var (book, info, _, _, _) = Draw(page, "##kiln.keys." + loop.Id + ".k");
+        Assert.Contains(book, t => t.Text == "Shared with The Worst Map Mod: Copy coordinates at cursor (World map)");
+        var action = Assert.Single(info, t => t.Text == "Copy coordinates at cursor");
+        var label = Assert.Single(info, t => IsLabel(t, "World map"));
+        Assert.True(label.X > action.X, "beside the action");
+        Assert.InRange(label.Y - action.Y, 0, 22 * 1.2f);
+    }
+
+    [Fact]
+    public void The_search_finds_a_context_label_and_leaves_only_its_rows()
+    {
+        var x = Guid.NewGuid().ToString("N");
+        var (loop, copy) = SharedMiddleMouse(x);
+        var boost = Register("ctx.boost." + x, "F9", "Boost", "Air Time");
+        loop.ContextLabel = "While gliding";
+        copy.ContextLabel = "World map";
+        var page = new PageKeys();
+
+        page.SearchForTests(" while GLIDING ");
+        var group = Assert.Single(page.ShownForTests);
+        Assert.Equal("Air Time", group.Name);
+        Assert.Equal([loop.Id], group.Actions.Select(a => a.Id));
+
+        // the mod's own name leaves all its actions, as before
+        page.SearchForTests("air time");
+        Assert.Equal([loop.Id, boost.Id], Assert.Single(page.ShownForTests).Actions.Select(a => a.Id));
+
+        // an action's description is still not searched
+        page.SearchForTests("corkscrew");
+        Assert.Empty(page.ShownForTests);
+    }
+
+    [Fact]
+    public void A_context_label_is_not_stored_in_keybinds_json()
+    {
+        var b = Register("ctx.json." + Guid.NewGuid().ToString("N"), "F7", "Copy coordinates at cursor", "The Worst Map Mod");
+        b.ContextLabel = "World map";
+        Assert.True(KeyBindings.Rebind(b.Id, "F9"));
+        var json = File.ReadAllText(KeyBindings.FilePath!);
+        Assert.Contains(b.Id, json);
+        Assert.DoesNotContain("World map", json);
+        Assert.DoesNotContain("label", json, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // The row's tip by the keyboard's or a controller's focus (no pointer): at 100 % the description is cut beside a whole
+    // label; at 150 % and at 150 % with 140 % text the label would keep only a few letters, so it leaves the row (the row is
+    // drawn as without one) and never shows as a stub. Both show whole in the tip, and only while the row has the focus.
+    [Theory]
+    [InlineData(1f, 1f, "Copy the exact world coordinates under the mouse cursor to the clipboard as text", "World map", false)]
+    [InlineData(1.5f, 1f, "Loop or corkscrew in the open air", "While gliding over the open sea", true)]
+    [InlineData(1.5f, 1.4f, "Loop or corkscrew in the open air", "While gliding over the open sea", true)]
+    public void A_focused_row_cut_short_shows_its_description_and_context_label_whole_in_its_tip(float scale, float textScale,
+        string name, string context, bool labelLeaves)
+    {
+        var b = Register("ctx.tip." + Guid.NewGuid().ToString("N"), "F8", name, "Air Time");
+        var page = new PageKeys();
+        page.SearchForTests("Air Time");
+        var plain = Draw(page, scale: scale, textScale: textScale, mouse: true).Book;
+        b.ContextLabel = context;
+        var unfocused = Draw(page, scale: scale, textScale: textScale, mouse: true).Book;
+        if (labelLeaves) Assert.Equal(plain, unfocused);
+        else Assert.Contains(unfocused, t => IsLabel(t, context));
+        Assert.DoesNotContain(unfocused, t => t.ColorToken == UiToken.Muted && t.Text.EndsWith('…') && t.Text.Length <= 6);
+        Assert.DoesNotContain(unfocused, t => t.Text == name + " (" + context + ")");  // no tip without the focus
+
+        var (book, info, _, _, _) = Draw(page, "##kiln.keys." + b.Id + ".k", scale: scale, textScale: textScale);
+        Assert.Contains(book.Concat(info), t => t.Text == name + " (" + context + ")");
+    }
+
+    // A mod sets the label on its own thread while the page draws: within each frame the "Shared with" line of the action it
+    // shares its key with, the inspector's conflict line, its own row and the search all use one read of it
+    // (PageKeys.Refresh), never one text here and another there.
+    [Fact]
+    public void A_context_label_set_on_another_thread_is_one_text_in_the_shared_line_the_inspector_the_row_and_the_search()
+    {
+        var (loop, copy) = SharedMiddleMouse(Guid.NewGuid().ToString("N"));
+        UiText gliding = "While gliding", map = "World map";
+        string[] both = ["While gliding", "World map"];
+        copy.ContextLabel = map;
+        var page = new PageKeys();
+        var cell = "##kiln.keys." + loop.Id + ".k";
+        const string Shared = "Shared with The Worst Map Mod: Copy coordinates at cursor";
+        var stop = 0;
+        var writer = new Thread(() =>
+        {
+            for (var flip = false; Volatile.Read(ref stop) == 0; flip = !flip) copy.ContextLabel = flip ? gliding : map;
+        });
+        var seen = new HashSet<string>();
+        writer.Start();
+        try
+        {
+            for (var frame = 0; frame < 3000 && (frame < 200 || seen.Count < 2); frame++)
+            {
+                if (frame % 2 == 1)
+                {
+                    // the term is in one of the two labels only: the other mod's row is there with that label, or not at all
+                    page.SearchForTests("gliding");
+                    var shown = Draw(page, mouse: true).Book;
+                    var labels = shown.Where(t => t.ColorToken == UiToken.Muted && both.Contains(t.Text)).Select(t => t.Text);
+                    if (shown.Any(t => t.Text == "Copy coordinates at cursor")) Assert.Equal(["While gliding"], labels);
+                    else Assert.Empty(labels);
+                    continue;
+                }
+                page.SearchForTests("Air Time");
+                var (book, info, _, _, _) = Draw(page, cell);
+                // the row's line, and when the row cut it, the focused row's tip with it whole: one label in both
+                var lines = book.Where(t => t.Text.StartsWith(Shared, StringComparison.Ordinal)).Select(t => t.Text).ToArray();
+                var whole = Assert.Single(lines.Where(t => !t.EndsWith('…')).Distinct());
+                var label = both.Single(l => whole == Shared + " (" + l + ")");
+                Assert.All(lines.Where(t => t.EndsWith('…')), t => Assert.StartsWith(t[..^1].TrimEnd(), whole, StringComparison.Ordinal));
+                seen.Add(label);
+                Assert.Equal([label], info.Where(t => both.Contains(t.Text)).Select(t => t.Text));
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref stop, 1);
+            writer.Join();
+        }
+        Assert.Equal(2, seen.Count);  // the writer's sets did reach the page between frames
     }
 }

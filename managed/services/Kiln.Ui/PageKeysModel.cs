@@ -46,6 +46,10 @@ internal sealed record KeyAction(string Id, string Name, string Group, KeyChord 
     /// <summary>Optional help text for the inspector, resolved in the game's current text language; null when absent or blank.</summary>
     public string? Help { get; init; }
 
+    /// <summary>When the action works, in the game's current text language (<see cref="KeyBinding.ContextLabel"/>); null when
+    /// absent or blank. For the eyes only.</summary>
+    public string? ContextLabel { get; init; }
+
     /// <summary>The id of the mod that registered the action (an EMF row's mod id), null for Kiln's own actions and plain test
     /// rows: the Keys page's sort orders a group by its first owner's mod (<see cref="PageKeys.SortGroups"/>).</summary>
     internal string? OwnerId { get; init; }
@@ -111,6 +115,10 @@ internal static partial class KeysModel
         return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
     }
 
+    /// <summary>Resolves a binding's context label as <see cref="HelpOf"/> does its help, on one line.</summary>
+    internal static string? LabelOf(UiText? label, string? language = null) =>
+        HelpOf(label, language) is { } text ? string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) : null;
+
     /// <summary>The page's groups: Kiln's first with the menu's key on top, then the other owners by name; each owner's actions
     /// in the order they were registered.</summary>
     public static IReadOnlyList<KeyGroup> Build(IEnumerable<KeyBinding> bindings, KeyChord menuKey, string kiln, string menuName,
@@ -118,16 +126,17 @@ internal static partial class KeysModel
     {
         var all = bindings.ToArray();
         var lang = language ?? GameLanguage.Current;
-        var helps = new string?[all.Length];
-        for (var i = 0; i < all.Length; i++) helps[i] = HelpOf(all[i].Help, lang);
-        return Build(all, helps, menuKey, kiln, menuName, emf);
+        var texts = new (string? Help, string? Label)[all.Length];
+        for (var i = 0; i < all.Length; i++) texts[i] = (HelpOf(all[i].Help, lang), LabelOf(all[i].ContextLabel, lang));
+        return Build(all, texts, menuKey, kiln, menuName, emf);
     }
 
-    /// <summary>The page's groups from bindings paired with their already-resolved help texts (one snapshot per binding).</summary>
-    internal static IReadOnlyList<KeyGroup> Build(IReadOnlyList<KeyBinding> bindings, IReadOnlyList<string?> helps, KeyChord menuKey,
+    /// <summary>The page's groups from bindings paired with their already-resolved help texts and context labels (one snapshot
+    /// per binding).</summary>
+    internal static IReadOnlyList<KeyGroup> Build(IReadOnlyList<KeyBinding> bindings, IReadOnlyList<(string? Help, string? Label)> texts, KeyChord menuKey,
         string kiln, string menuName, IEnumerable<EmfKeyRow>? emf = null) =>
         BuildCore(bindings.Select((b, i) => (b.Id, b.Description, b.Category, b.Keys, b.Default, b.Enabled,
-            b.WindowOnly ? b.Owner?.Info.Id ?? "kiln" : null, helps[i], b.Token, b.Scope, b.ClickModifier, b.AnyModifiers, b.Owner?.Info.Id)), menuKey, kiln, menuName, emf);
+            b.WindowOnly ? b.Owner?.Info.Id ?? "kiln" : null, texts[i], b.Token, b.Scope, b.ClickModifier, b.AnyModifiers, b.Owner?.Info.Id)), menuKey, kiln, menuName, emf);
 
     /// <summary>Build the same groups from plain rows for the tests: each row's one key on its device (the other column
     /// Unbound).</summary>
@@ -138,11 +147,11 @@ internal static partial class KeysModel
     /// <summary>Build the groups from plain rows with both columns' keys.</summary>
     public static IReadOnlyList<KeyGroup> Build(IEnumerable<(string Id, string Description, string Category, KeySlots Keys, KeyChord Default, bool Enabled)> rows,
         KeyChord menuKey, string kiln, string menuName, IEnumerable<EmfKeyRow>? emf = null) =>
-        BuildCore(rows.Select(r => (r.Id, r.Description, r.Category, r.Keys, r.Default, r.Enabled, (string?)null, (string?)null, 0L, (KeyScope?)null, false, false, (string?)null)),
+        BuildCore(rows.Select(r => (r.Id, r.Description, r.Category, r.Keys, r.Default, r.Enabled, (string?)null, ((string?)null, (string?)null), 0L, (KeyScope?)null, false, false, (string?)null)),
             menuKey, kiln, menuName, emf);
 
     private static IReadOnlyList<KeyGroup> BuildCore(
-        IEnumerable<(string Id, string Description, string Category, KeySlots Keys, KeyChord Default, bool Enabled, string? Window, string? Help, long Token, KeyScope? Scope, bool ClickModifier, bool AnyModifiers, string? OwnerId)> rows,
+        IEnumerable<(string Id, string Description, string Category, KeySlots Keys, KeyChord Default, bool Enabled, string? Window, (string? Help, string? Label) Texts, long Token, KeyScope? Scope, bool ClickModifier, bool AnyModifiers, string? OwnerId)> rows,
         KeyChord menuKey, string kiln, string menuName, IEnumerable<EmfKeyRow>? emf = null)
     {
         var groups = new List<(string Name, List<KeyAction> Actions)>();
@@ -161,7 +170,8 @@ internal static partial class KeysModel
             {
                 Pad = r.Keys.Pad,
                 OneKey = KeyBindings.OneKey(r.Id),
-                Help = r.Help,
+                Help = r.Texts.Help,
+                ContextLabel = r.Texts.Label,
                 BindingToken = r.Token,
                 OwnerId = r.OwnerId,
                 Scope = r.Scope,
@@ -193,13 +203,21 @@ internal static partial class KeysModel
     }
 
     /// <summary>The groups whose owner's name (the mod's name, or Kiln) contains <paramref name="term"/>, any case, each with all its
-    /// actions and in the page's order; every group, the same list, for an empty or blank term. The match is on what the
-    /// player sees over each group, not on its actions' names or ids.</summary>
+    /// actions and in the page's order, and of the other groups the actions whose context label contains it
+    /// (<see cref="KeyAction.ContextLabel"/>); every group, the same list, for an empty or blank term. The match is not on the
+    /// actions' names or ids.</summary>
     public static IReadOnlyList<KeyGroup> Filter(IReadOnlyList<KeyGroup> groups, string? term)
     {
         var t = term?.Trim();
         if (string.IsNullOrEmpty(t)) return groups;
-        return groups.Where(g => g.Name.Contains(t, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var found = new List<KeyGroup>();
+        foreach (var g in groups)
+        {
+            if (g.Name.Contains(t, StringComparison.OrdinalIgnoreCase)) found.Add(g);
+            else if (g.Actions.Where(a => a.ContextLabel?.Contains(t, StringComparison.OrdinalIgnoreCase) == true).ToArray() is { Length: > 0 } rows)
+                found.Add(new KeyGroup(g.Name, rows));
+        }
+        return found;
     }
 
     /// <summary>The groups the search leaves (<see cref="Filter(IReadOnlyList{KeyGroup}, string)"/>), each with the rows the
@@ -389,9 +407,14 @@ internal static partial class KeysModel
         if (shared.Count == 0) return "";
         var first = shared[0];
         return shared.Count == 1
-            ? KilnText.T("keyspage.shared_with", ("owner", first.Group), ("action", first.Name))
-            : KilnText.Plural("keyspage.shared_more", shared.Count - 1, ("owner", first.Group), ("action", first.Name));
+            ? KilnText.T("keyspage.shared_with", ("owner", first.Group), ("action", Named(first)))
+            : KilnText.Plural("keyspage.shared_more", shared.Count - 1, ("owner", first.Group), ("action", Named(first)));
     }
+
+    /// <summary>An action's name with when it works after it ("Copy coordinates (World map)"), where both are one text; the name
+    /// alone without a context label.</summary>
+    public static string Named(KeyAction a) =>
+        a.ContextLabel is { } context ? KilnText.T("keyspage.action_context", ("action", a.Name), ("context", context)) : a.Name;
 
     /// <summary>The controller button a pad chord shows as a glyph ("Pad:Y" -> Y), or null for a chord drawn as words (a
     /// combination, a stick, the d-pad).</summary>
