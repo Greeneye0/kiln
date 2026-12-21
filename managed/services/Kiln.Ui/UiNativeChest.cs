@@ -18,8 +18,9 @@ public static partial class Ui
         /// repurposed. The callback runs on the game's UI thread after the chest builder, with that chest's entity.
         /// A client request is never authority: the server must validate access and distance before acting. Not shown on
         /// commerce/factory screens or while the chest identity is unknown. Dispose/unload removes it; five consecutive
-        /// callback faults also remove it. Visual placement and controller navigation remain unverified in-game.
-        /// Since 0.2.17.</summary>
+        /// callback faults also remove it. Visual placement and controller navigation remain unverified in-game. A late call
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) adds no button: its handle disposes
+        /// nothing (since 1.0). Since 0.2.17.</summary>
         [ClientOnly, AnyThread, RequiresCapability(ChestButtonCapability)]
         public static IDisposable AddChestButton(string caption, Action<InventoryScreen> handler) => UiNativeChest.Subscribe(caption, handler);
     }
@@ -55,10 +56,11 @@ internal static unsafe class UiNativeChest
         ArgumentNullException.ThrowIfNull(caption); ArgumentNullException.ThrowIfNull(handler);
         if (string.IsNullOrWhiteSpace(caption) || caption.Contains('\0') || Encoding.UTF8.GetByteCount(caption) > 128)
             throw new ArgumentException("caption must contain 1..128 UTF-8 bytes without NUL", nameof(caption));
+        // a late call: no button, not even as Kiln's own (its handle disposes nothing)
+        if (!UiModCalls.TryCaller("Ui.Inventory.AddChestButton", handler, out var mod)) return UiModCalls.Nothing();
         UiValueBridge.RequireCapability(Ui.Inventory.ChestButtonCapability);
         var t = T;
         if (t == null) throw new KilnUnavailableException(Ui.Inventory.ChestButtonCapability, "kiln.ui.chest is not available");
-        var mod = UiModCalls.Caller ?? ModContext.OwnerOf(handler);
         UiModCalls.RequireAlive(mod);
         var id = Interlocked.Increment(ref _next);
         var button = new Button(handler, mod);
@@ -73,7 +75,7 @@ internal static unsafe class UiNativeChest
         }
         button.Handle = r.Handle;
         var handle = new Registration(id, mod, button); button.Registration = handle;
-        if (mod is not null) { mod.Retiring += handle.Dispose; if (!mod.Alive) handle.Dispose(); }
+        if (mod is not null && !mod.TryOnRetiring(handle.Dispose)) handle.Dispose();  // it unloaded meanwhile
         if (!Buttons.ContainsKey(id)) handle.Dispose();
         return handle;
     }

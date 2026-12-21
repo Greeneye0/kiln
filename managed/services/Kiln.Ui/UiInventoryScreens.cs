@@ -165,10 +165,9 @@ internal static unsafe class UiInventoryScreens
         if (UiInventoryNative.T2 == null)
             throw new KilnUnavailableException(Ui.Inventory.PanelCapability, "kiln.ui.inventory v2 is not there (an older kiln-core)");
         UiEngine.EnsureStarted();
-        var owner = UiModCalls.Caller;
-        UiModCalls.RequireAlive(owner);
         // a late call (code of an unloaded mod, or no mod under its flow): no panel, not even as Kiln's own
-        if (ModContext.LateCall("Ui.Inventory.AddPanel", owner)) return new UiEngine.Handle(static () => { });
+        if (!UiModCalls.TryCaller("Ui.Inventory.AddPanel", out var owner)) return UiModCalls.Nothing();
+        UiModCalls.RequireAlive(owner);
         UiModCalls.Watch(owner);
         var p = new Panel(title, draw, options, owner);
         void Add()

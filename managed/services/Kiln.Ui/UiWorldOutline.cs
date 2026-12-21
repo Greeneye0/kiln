@@ -426,16 +426,15 @@ internal static unsafe class WorldOutlines
             throw new KilnUnavailableException(Ui.World.OutlineCapability, RenderNative.Available
                 ? "kiln.render has no outlines (v1: an older kiln-core)"
                 : Capabilities.Why(RenderNative.Service));
-        var mod = UiModCalls.Caller;
-        UiModCalls.RequireAlive(mod);
         // a late call (code of an unloaded mod, or no mod under its flow): no outline, not even as Kiln's own. The handle
         // it gets has ended as the outlines of an unloading mod end.
-        if (ModContext.LateCall("Ui.World.Outline", mod))
+        if (!UiModCalls.TryCaller("Ui.World.Outline", out var mod))
         {
             var none = new WorldOutline(0, entity, options, mod);
             none.End(OutlineReason.ModUnloaded);
             return none;
         }
+        UiModCalls.RequireAlive(mod);
         RenderNative.Outline o = new()
         {
             Size = (uint)sizeof(RenderNative.Outline), Rgba = options.Color.Rgba, Priority = options.Priority,

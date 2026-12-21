@@ -170,7 +170,8 @@ public readonly record struct UiValueContext(UiValueKind Kind, ulong Session, ul
 public delegate UiProviderDecision UiBarProvider(in UiValueContext context, in UiItemView item, UiBarValue accumulated);
 
 /// <summary>A registration of <see cref="Ui.Values"/>. Ok false with a <see cref="Reason"/> when it was refused (the mod
-/// holds 128 registrations). Dispose removes it; so does the mod's unload.</summary>
+/// holds 128 registrations; a late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload),
+/// since 1.0). Dispose removes it; so does the mod's unload.</summary>
 public sealed class UiValueRegistration : IDisposable, IKilnResult
 {
     internal UiValueRegistration(bool ok, string? reason, ulong handle, Action<UiValueRegistration>? remove)
@@ -336,11 +337,19 @@ internal static unsafe class UiValueBridge
     internal static UiValueRegistration Register(UiValueKind kind, ItemId item, UiBarProvider provider, bool instance = false)
     {
         ArgumentNullException.ThrowIfNull(provider);
+        // a late call: a refused registration, never one filed as Kiln's own
+        var api = kind switch
+        {
+            UiValueKind.Detail => instance ? "Ui.Values.InstanceItemBar" : "Ui.Values.ItemBar",
+            UiValueKind.Slot => "Ui.Values.SlotBar",
+            UiValueKind.Held => "Ui.Values.HeldBar",
+            _ => "Ui.Values.Hud",
+        };
+        if (!UiModCalls.TryCaller(api, provider, out var mod)) return new UiValueRegistration(false, UiModCalls.Unloaded, 0, null);
         var row = RowOf(kind);
         RequireCapability(row);
         var t = UiValuesNative.T;
         if (t == null) throw new KilnUnavailableException(row, Capabilities.Why(UiValuesNative.Service));
-        var mod = UiModCalls.Caller ?? ModContext.OwnerOf(provider);
         UiModCalls.RequireAlive(mod);
         var reg = new Reg
         {
@@ -410,9 +419,9 @@ internal static unsafe class UiValueBridge
     private static void Watch(ModContext? mod)
     {
         if (mod is null) return;
-        lock (Watched)
-            if (Watched.Add(mod)) mod.Retiring += () => Retire(mod);
-        if (!mod.Alive) Retire(mod);  // its retirement may have run before the handler was attached
+        bool gone;
+        lock (Watched) gone = Watched.Add(mod) && !mod.TryOnRetiring(() => Retire(mod));
+        if (gone || !mod.Alive) Retire(mod);  // its retirement may have run before the handler was attached
     }
 
     private static void Retire(ModContext mod)

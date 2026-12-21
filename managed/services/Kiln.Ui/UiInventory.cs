@@ -151,13 +151,16 @@ public static partial class Ui
         /// <summary>Calls <paramref name="handler"/> (on the client's main thread, after the next UI frame) for each click
         /// matching <paramref name="options"/> on a slot of a screen with a pointer: the backpack and inventory menu, a
         /// chest, a crafting station or factory, an NPC's crafting. Never in the play view (the hotbar there attacks).
-        /// Dispose to stop. Throws KilnUnavailableException when the row is off.</summary>
+        /// Dispose to stop. Throws KilnUnavailableException when the row is off. A late call
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) adds no handler: its handle disposes
+        /// nothing (since 1.0).</summary>
         [ClientOnly, AnyThread, RequiresCapability(ClickCapability)]
         public static IDisposable OnClick(SlotClickOptions options, Action<SlotClick> handler) =>
             UiInventoryBridge.Subscribe(options, handler);
 
         /// <summary>The slot under the cursor in the game's latest UI frame (null: none, or not known). The mouse's only: a
-        /// controller's selection is <see cref="Selected"/>.</summary>
+        /// controller's selection is <see cref="Selected"/>. Null for a late read
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) (since 1.0).</summary>
         [ClientOnly, AnyThread]
         public static VisibleSlot? Hovered => UiInventoryBridge.Hovered();
 
@@ -300,14 +303,15 @@ internal static unsafe class UiInventoryBridge
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(handler);
-        if (options.Pad is { } pad) return SubscribePad(pad, options.Take, handler);
+        // a late call: no handler, not even as Kiln's own (its handle disposes nothing)
+        if (!UiModCalls.TryCaller("Ui.Inventory.OnClick", handler, out var mod)) return UiModCalls.Nothing();
+        if (options.Pad is { } pad) return SubscribePad(pad, options.Take, handler, mod);
         if (options.Button is not (SlotButton.Left or SlotButton.Right)) throw new ArgumentException("Button must be Left or Right");
         if ((options.Modifiers & ~(SlotModifiers.Ctrl | SlotModifiers.Shift | SlotModifiers.Alt)) != 0)
             throw new ArgumentException("Modifiers: Ctrl, Shift and Alt only");
         UiValueBridge.RequireCapability(Ui.Inventory.ClickCapability);
         var t = UiInventoryNative.T;
         if (t == null) throw new KilnUnavailableException(Ui.Inventory.ClickCapability, Capabilities.Why(UiInventoryNative.Service));
-        var mod = UiModCalls.Caller ?? ModContext.OwnerOf(handler);
         UiModCalls.RequireAlive(mod);
         var id = Interlocked.Increment(ref _next);
         var sub = new Sub { Handler = handler, Mod = mod };
@@ -392,11 +396,12 @@ internal static unsafe class UiInventoryBridge
     // ---- hovered ----
     internal static VisibleSlot? Hovered()
     {
+        if (!ModContext.TryCaller("Ui.Inventory.Hovered", out var mod)) return null;  // a late read reads nothing, not as Kiln's own
         var t = UiInventoryNative.T;
         if (t == null) return null;
         UiInventoryNative.Hit h = default;
         h.Size = (uint)sizeof(UiInventoryNative.Hit);
-        return t->SlotAt(UiValueBridge.OwnerOf(UiModCalls.Caller), -1, -1, 0, 0, &h) == UiValuesNative.Ok && h.Ok != 0
+        return t->SlotAt(UiValueBridge.OwnerOf(mod), -1, -1, 0, 0, &h) == UiValuesNative.Ok && h.Ok != 0
             ? ToVisible(h.Slot)
             : null;
     }
@@ -412,14 +417,13 @@ internal static unsafe class UiInventoryBridge
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<long, PadSub> PadSubs = new();
 
-    private static IDisposable SubscribePad(KeyChord pad, bool take, Action<SlotClick> handler)
+    private static IDisposable SubscribePad(KeyChord pad, bool take, Action<SlotClick> handler, ModContext? mod)
     {
         if (!pad.IsPad) throw new ArgumentException($"Pad must be a controller button or combination (Pad:LS, Pad:LB+A), not {pad}");
         UiValueBridge.RequireCapability(Ui.Inventory.ClickCapability);
         UiValueBridge.RequireCapability(Ui.Values.SlotsCapability);
         if (UiValuesNative.T == null) throw new KilnUnavailableException(Ui.Values.SlotsCapability, Capabilities.Why(UiValuesNative.Service));
         UiEngine.EnsureStarted();  // Kiln.Ui's key subscription brings the pad's presses
-        var mod = UiModCalls.Caller ?? ModContext.OwnerOf(handler);
         UiModCalls.RequireAlive(mod);
         var id = Interlocked.Increment(ref _next);
         PadSubs[id] = new PadSub { Chord = pad, Take = take, Handler = handler, Mod = mod };
@@ -507,10 +511,9 @@ internal static unsafe class UiInventoryBridge
         if (item.Value == 0) throw new ArgumentException("an item entity is needed (not 0)", nameof(item));
         if (!float.IsFinite(mark.Thickness) || mark.Thickness < 0) throw new ArgumentException("Thickness must be finite and >= 0");
         RequireMarks();
-        var mod = UiModCalls.Caller;
-        UiModCalls.RequireAlive(mod);
         // a late call (code of an unloaded mod, or no mod under its flow) marks nothing, not even as Kiln's own
-        if (ModContext.LateCall("Ui.Inventory.Mark", mod)) return;
+        if (!UiModCalls.TryCaller("Ui.Inventory.Mark", out var mod)) return;
+        UiModCalls.RequireAlive(mod);
         var key = (mod, item.Value);
         if (!Hold(mod, () => Marks[key] = mark, () => Marks.TryRemove(key, out _))) return;
         EnsureDrawing();
@@ -551,10 +554,10 @@ internal static unsafe class UiInventoryBridge
     {
         ArgumentNullException.ThrowIfNull(rule);
         RequireMarks();
-        var mod = UiModCalls.Caller;
-        UiModCalls.RequireAlive(mod);  // as the rule list refuses it: now before anything is watched
         // a late call: no rule, not even as Kiln's own (its handle disposes nothing)
-        if (ModContext.LateCall("Ui.Inventory.MarkWhen", mod) || !Watch(mod)) return new RuleHandle(rule);
+        if (!UiModCalls.TryCaller("Ui.Inventory.MarkWhen", out var mod)) return new RuleHandle(rule);
+        UiModCalls.RequireAlive(mod);  // as the rule list refuses it: now before anything is watched
+        if (!Watch(mod)) return new RuleHandle(rule);
         Rules.Add(rule);  // its owner is checked again under the list's lock, which the unload's removal takes too
         EnsureDrawing();
         return new RuleHandle(rule);

@@ -234,6 +234,8 @@ internal static unsafe class UiTooltipNative
     {
         ArgumentNullException.ThrowIfNull(provider);
         if (place is not (TooltipPlace.End or TooltipPlace.AfterStats)) throw new ArgumentOutOfRangeException(nameof(place));
+        // a late call: a refused registration, never one filed as Kiln's own
+        if (!UiModCalls.TryCaller("Ui.Tooltip.AddLines", provider, out var mod)) return new UiValueRegistration(false, UiModCalls.Unloaded, 0, null);
         var row = Ui.Values.TooltipCapability;
         UiValueBridge.RequireCapability(row);
         var t = UiValuesNative.TooltipT;
@@ -256,12 +258,13 @@ internal static unsafe class UiTooltipNative
             reg.NativeLines = provider;
             reg.Place = place;
             reg.Instance = instance;
-        }, provider);
+        }, mod);
     }
 
     internal static UiValueRegistration RegisterValues(ItemId item, UiTooltipValuesProvider provider, bool instance = false)
     {
         ArgumentNullException.ThrowIfNull(provider);
+        if (!UiModCalls.TryCaller("Ui.Tooltip.AddValues", provider, out var mod)) return new UiValueRegistration(false, UiModCalls.Unloaded, 0, null);  // a late call
         var row = Ui.Tooltip.ValuesCapability;
         UiValueBridge.RequireCapability(row);
         var t = UiValuesNative.TooltipT;
@@ -274,7 +277,7 @@ internal static unsafe class UiTooltipNative
         {
             reg.Values = provider;
             reg.Instance = instance;
-        }, provider);
+        }, mod);
     }
 
     /// <summary>The row of the game's perk rows that read a copy's perks (Kiln-internal: no public capability constant).</summary>
@@ -286,6 +289,7 @@ internal static unsafe class UiTooltipNative
     internal static UiValueRegistration RegisterPerks(UiTooltipPerksProvider provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
+        if (!UiModCalls.TryCaller("Ui.Tooltip.Perks", provider, out var mod)) return new UiValueRegistration(false, UiModCalls.Unloaded, 0, null);  // a late call
         var row = PerksCapability;
         UiValueBridge.RequireCapability(row);
         var t = UiValuesNative.PerksT;
@@ -295,7 +299,7 @@ internal static unsafe class UiTooltipNative
         {
             reg.Perks = provider;
             reg.Instance = true;
-        }, provider);
+        }, mod);
     }
 
     /// <summary>Inside a lines provider of the item detail occurrence on this thread: the slots whose rows the game read from
@@ -312,6 +316,7 @@ internal static unsafe class UiTooltipNative
     internal static UiValueRegistration RegisterStats(UiTooltipStatsProvider provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
+        if (!UiModCalls.TryCaller("Ui.Tooltip.Stats", provider, out var mod)) return new UiValueRegistration(false, UiModCalls.Unloaded, 0, null);  // a late call
         const string row = "ui.tooltip.stats";
         UiValueBridge.RequireCapability(row);
         var t = UiValuesNative.StatsT;
@@ -321,7 +326,7 @@ internal static unsafe class UiTooltipNative
         {
             reg.Stats = provider;
             reg.Instance = true;
-        }, provider);
+        }, mod);
     }
 
     internal static bool StatShown(uint label, int value)
@@ -366,9 +371,9 @@ internal static unsafe class UiTooltipNative
 
     private delegate int Native(UiValueBridge.Reg reg, UiValuesNative.Registration* r);
 
-    private static UiValueRegistration Register(string row, ItemId item, Native call, Action<UiValueBridge.Reg> fill, Delegate provider)
+    // mod: the caller (UiModCalls.TryCaller with the provider), resolved before the capability checks
+    private static UiValueRegistration Register(string row, ItemId item, Native call, Action<UiValueBridge.Reg> fill, ModContext? mod)
     {
-        var mod = UiModCalls.Caller ?? ModContext.OwnerOf(provider);
         UiModCalls.RequireAlive(mod);
         var reg = new UiValueBridge.Reg
         {
@@ -406,11 +411,7 @@ internal static unsafe class UiTooltipNative
         });
         UiValueEvents.ProviderChanged(reg, UiValueProviderChange.Added);
         UiGateRemoval.EnsureBound();  // localUi.provider: Kiln.Ui's disposer, bound once per process
-        if (mod is not null)
-        {
-            mod.Retiring += () => reg.Public.Dispose();
-            if (!mod.Alive) reg.Public.Dispose();
-        }
+        if (mod is not null && !mod.TryOnRetiring(() => reg.Public.Dispose())) reg.Public.Dispose();  // it unloaded meanwhile
         return reg.Public;
     }
 

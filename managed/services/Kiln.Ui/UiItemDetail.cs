@@ -27,7 +27,9 @@ public sealed record UiItemDetailSnapshot(ItemId Item, EntityId Entity, int Leve
     ulong Session, ulong Frame, ulong CaptureMs, IReadOnlyList<UiItemDetailLine> Lines);
 
 /// <summary>Ok when a game panel was captured. Otherwise Snapshot is null and Reason explains the miss.
-/// No panel or computed fallback is supplied; a mod can show a name/id and this reason. Since 0.2.0-dev.30.5.</summary>
+/// No panel or computed fallback is supplied; a mod can show a name/id and this reason. A late call
+/// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) reads nothing and is not Ok (since 1.0).
+/// Since 0.2.0-dev.30.5.</summary>
 /// <param name="Ok">True when a panel was captured.</param>
 /// <param name="Reason">Why not; null when <see cref="Ok"/>.</param>
 /// <param name="Snapshot">The captured panel; null when not <see cref="Ok"/>.</param>
@@ -99,6 +101,8 @@ internal static unsafe class UiItemDetailBridge
     internal static UiItemDetailResult Read(EntityId entity, ItemId item, int? level, ItemRarity? rarity)
     {
         Validate(entity, item, level, rarity);
+        // a late call reads nothing, not as Kiln's own
+        if (!ModContext.TryCaller("Ui.Values.ItemDetail", out var caller)) return new(false, UiModCalls.Unloaded, null);
         UiValueBridge.RequireCapability(Ui.Values.ItemDetailCapability);
         var t = UiItemDetailNative.T;
         if (t == null) throw new KilnUnavailableException(Ui.Values.ItemDetailCapability, "kiln.ui.item_detail is not available");
@@ -109,7 +113,7 @@ internal static unsafe class UiItemDetailBridge
         try
         {
             int rc;
-            fixed (UiItemDetailNative.Line* p = buffer) rc = t->Copy(UiValueBridge.OwnerOf(UiModCalls.Caller), &q, &s, p, 64);
+            fixed (UiItemDetailNative.Line* p = buffer) rc = t->Copy(UiValueBridge.OwnerOf(caller), &q, &s, p, 64);
             if (rc == UiValuesNative.Unavailable) throw new KilnUnavailableException(Ui.Values.ItemDetailCapability, "capture hooks unavailable");
             if (rc == UiValuesNative.Revoked) throw new InvalidOperationException("the mod is unloading");
             if (rc != 0) throw new InvalidOperationException($"kiln.ui.item_detail: copy failed ({rc})");

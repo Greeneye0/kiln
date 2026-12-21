@@ -42,7 +42,9 @@ public static partial class Ui
         public const string GemForgeCandidatesCapability = "ui.gemforge.inspect";
 
         /// <summary>Copies the latest completed GEMS grid snapshot. It observes the local player's inventories,
-        /// not nearby chests. A missing capability throws KilnUnavailableException.</summary>
+        /// not nearby chests. A missing capability throws KilnUnavailableException. A late call
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) reads nothing and is not Ok
+        /// (since 1.0).</summary>
         [ClientOnly, AnyThread, RequiresCapability(GemForgeCandidatesCapability)]
         public static GemForgeCandidatesResult GemForgeCandidates() => UiGemForgeBridge.Read();
 
@@ -71,8 +73,10 @@ internal static unsafe class UiGemForgeBridge
     }
     internal static GemForgeCandidatesResult Read()
     {
+        // a late call reads nothing, not as Kiln's own
+        if (!ModContext.TryCaller("Ui.Values.GemForgeCandidates", out var caller)) return No(UiModCalls.Unloaded);
         var t = Table();
-        var owner = UiValueBridge.OwnerOf(UiModCalls.Caller);
+        var owner = UiValueBridge.OwnerOf(caller);
         ulong session = 0, frame = 0;
         uint capacity = 64;
         for (int attempt = 0; attempt < 4; ++attempt)
@@ -136,8 +140,10 @@ internal static unsafe class UiGemForgeBridge
     internal static UiValueRegistration Subscribe(Action<GemForgeCandidatesResult> onFrame)
     {
         ArgumentNullException.ThrowIfNull(onFrame);
+        // a late call: a refused registration, never one filed as Kiln's own
+        if (!UiModCalls.TryCaller("Ui.Values.SubscribeGemForgeCandidates", onFrame, out var mod))
+            return new(false, UiModCalls.Unloaded, 0, null);
         var t = Table();
-        var mod = UiModCalls.Caller ?? ModContext.OwnerOf(onFrame);
         UiModCalls.RequireAlive(mod);
         var id = Interlocked.Increment(ref _next);
         Subs[id] = (onFrame, mod);
@@ -155,7 +161,7 @@ internal static unsafe class UiGemForgeBridge
             var current = UiValuesNative.T;
             if (current != null) current->Unsubscribe(handle);
         });
-        if (mod is not null) { mod.Retiring += result.Dispose; if (!mod.Alive) result.Dispose(); }
+        if (mod is not null && !mod.TryOnRetiring(result.Dispose)) result.Dispose();  // it unloaded meanwhile
         return result;
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

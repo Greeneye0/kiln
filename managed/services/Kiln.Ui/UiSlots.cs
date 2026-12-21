@@ -85,7 +85,8 @@ public sealed record VisibleSlotsSnapshot(ulong Session, ulong Frame, ulong Capt
     UiRect ViewportPixels, float PixelsPerUnit, uint TransformFlags, IReadOnlyList<VisibleSlot> Slots);
 
 /// <summary>A slots read: Ok false with a reason when there is no frame yet, the frame is older than 1000 ms, or it had more
-/// than 4096 slot draws (no partial list).</summary>
+/// than 4096 slot draws (no partial list); for a late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
+/// too, which reads nothing (since 1.0).</summary>
 /// <param name="Ok">True when a frame was read.</param>
 /// <param name="Reason">Why not; null when <see cref="Ok"/>.</param>
 /// <param name="Snapshot">The frame's slots; null when not <see cref="Ok"/>.</param>
@@ -121,10 +122,12 @@ internal static unsafe class UiSlotsBridge
 
     internal static VisibleSlotsResult Read()
     {
+        // a late call reads nothing, not as Kiln's own
+        if (!ModContext.TryCaller("Ui.Values.Slots", out var caller)) return new VisibleSlotsResult(false, UiModCalls.Unloaded, null);
         UiValueBridge.RequireCapability(Ui.Values.SlotsCapability);
         var t = UiValuesNative.T;
         if (t == null) throw new KilnUnavailableException(Ui.Values.SlotsCapability, Capabilities.Why(UiValuesNative.Service));
-        var owner = UiValueBridge.OwnerOf(UiModCalls.Caller);
+        var owner = UiValueBridge.OwnerOf(caller);
         UiValuesNative.SlotsFrame f = default;
         ulong session = 0, frame = 0;
         var capacity = 64u;
@@ -199,10 +202,12 @@ internal static unsafe class UiSlotsBridge
     internal static UiValueRegistration Subscribe(Action<VisibleSlotsResult> onFrame)
     {
         ArgumentNullException.ThrowIfNull(onFrame);
+        // a late call: a refused registration, never one filed as Kiln's own
+        if (!UiModCalls.TryCaller("Ui.Values.SubscribeSlots", onFrame, out var mod))
+            return new UiValueRegistration(false, UiModCalls.Unloaded, 0, null);
         UiValueBridge.RequireCapability(Ui.Values.SlotsCapability);
         var t = UiValuesNative.T;
         if (t == null) throw new KilnUnavailableException(Ui.Values.SlotsCapability, Capabilities.Why(UiValuesNative.Service));
-        var mod = UiModCalls.Caller ?? ModContext.OwnerOf(onFrame);
         UiModCalls.RequireAlive(mod);
         var id = Interlocked.Increment(ref _next);
         Subs[id] = (onFrame, mod);
@@ -225,11 +230,7 @@ internal static unsafe class UiSlotsBridge
             UiValuesNative.Revoked => throw new InvalidOperationException("the mod is unloading"),
             _ => throw new ArgumentException($"kiln.ui.values refused subscribe_slots ({rc})"),
         };
-        if (result.Ok && mod is not null)
-        {
-            mod.Retiring += result.Dispose;
-            if (!mod.Alive) result.Dispose();  // retirement may have happened before the handler was attached
-        }
+        if (result.Ok && mod is not null && !mod.TryOnRetiring(result.Dispose)) result.Dispose();  // it unloaded meanwhile
         return result;
     }
 

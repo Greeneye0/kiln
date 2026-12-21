@@ -18,17 +18,19 @@ internal static unsafe class GemForgeSockets
     /// <summary>Sets the calling mod's category mask (bit = 1 &lt;&lt; ItemCategory) for the forge's lists; the lists use
     /// the OR over every mod's mask, Weapons always included. 0 removes the mod's mask; unloading the mod does too. Only
     /// gear that has a socket shows up, and only from the backpack and action bars. Never throws: (false, reason) on a
-    /// server, an older Kiln core, a bit outside 0..13, or when gems.sockets is off on this client.</summary>
+    /// server, an older Kiln core, a bit outside 0..13, when gems.sockets is off on this client, or for a late call
+    /// (the calling mod has unloaded, since 1.0).</summary>
     internal static (bool Ok, string? Reason) Widen(uint categoryMask)
     {
         if ((categoryMask & ~Allowed) != 0)
             return (false, $"category mask 0x{categoryMask:x} has bits outside the gear categories 0..13");
+        // a late call widens nothing, not as Kiln's own (a mask no unload would ever take back)
+        if (!UiModCalls.TryCaller("Gems.AllowSockets", out var mod)) return (false, UiModCalls.Unloaded);
         var t = UiValuesNative.SocketsT;
         if (t == null)
             return (false, UiValuesNative.T == null
                 ? "the Gem Forge lists are client only (kiln.ui.values is not here)"
                 : "this Kiln core's kiln.ui.values has no gemforge_sockets");
-        var mod = UiModCalls.Caller;
         if (mod is { Alive: false }) return (false, "the mod is unloading");
         var rc = t->GemForgeSockets(UiValueBridge.OwnerOf(mod), categoryMask);
         return rc switch

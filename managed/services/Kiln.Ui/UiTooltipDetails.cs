@@ -76,7 +76,9 @@ public static partial class Ui
 
         /// <summary>Opens the details window on the last inspected item's lines (a frozen snapshot, refreshed only by its
         /// Refresh button). Opening it again changes nothing. Not Ok when nothing was inspected in this session or the
-        /// screen is too small for it (160 pixels a side). Call it from a mod's own button or key; Kiln adds no hotkey.</summary>
+        /// screen is too small for it (160 pixels a side), and for a late call
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload), which opens nothing
+        /// (since 1.0). Call it from a mod's own button or key; Kiln adds no hotkey.</summary>
         [ClientOnly, AnyThread, RequiresCapability(TooltipCapability)]
         public static UiTooltipOpenResult OpenTooltipDetails() => UiTooltipBridge.Open();
 
@@ -171,11 +173,12 @@ internal static unsafe class UiTooltipBridge
     internal static UiValueRegistration Register(ItemId item, UiTooltipProvider provider, bool instance = false)
     {
         ArgumentNullException.ThrowIfNull(provider);
+        // a late call: a refused registration, never one filed as Kiln's own
+        if (!UiModCalls.TryCaller("Ui.Values.TooltipLines", provider, out var mod)) return new UiValueRegistration(false, UiModCalls.Unloaded, 0, null);
         var row = Ui.Values.TooltipCapability;
         UiValueBridge.RequireCapability(row);
         var t = UiValuesNative.T;
         if (t == null) throw new KilnUnavailableException(row, Capabilities.Why(UiValuesNative.Service));
-        var mod = UiModCalls.Caller ?? ModContext.OwnerOf(provider);
         UiModCalls.RequireAlive(mod);
         var reg = new UiValueBridge.Reg
         {
@@ -212,11 +215,7 @@ internal static unsafe class UiTooltipBridge
         });
         UiValueEvents.ProviderChanged(reg, UiValueProviderChange.Added);
         UiGateRemoval.EnsureBound();  // localUi.provider: Kiln.Ui's disposer, bound once per process
-        if (mod is not null)
-        {
-            mod.Retiring += () => reg.Public.Dispose();
-            if (!mod.Alive) reg.Public.Dispose();
-        }
+        if (mod is not null && !mod.TryOnRetiring(() => reg.Public.Dispose())) reg.Public.Dispose();  // it unloaded meanwhile
         EnsureMenuEntry();
         return reg.Public;
     }
@@ -253,6 +252,8 @@ internal static unsafe class UiTooltipBridge
 
     internal static UiTooltipOpenResult Open()
     {
+        // a late call opens nothing, not even as Kiln's own
+        if (!ModContext.TryCaller("Ui.Values.OpenTooltipDetails", out var caller)) return new UiTooltipOpenResult(false, UiModCalls.Unloaded, 0, 0);
         var row = Ui.Values.TooltipCapability;
         UiValueBridge.RequireCapability(row);
         var t = UiValuesNative.T;
@@ -266,7 +267,7 @@ internal static unsafe class UiTooltipBridge
         }
         UiValuesNative.TooltipOpen o = default;
         o.Size = (uint)sizeof(UiValuesNative.TooltipOpen);
-        var rc = t->OpenTooltipDetails(UiValueBridge.OwnerOf(UiModCalls.Caller), &o);
+        var rc = t->OpenTooltipDetails(UiValueBridge.OwnerOf(caller), &o);
         if (rc == UiValuesNative.Unavailable) throw new KilnUnavailableException(row, Capabilities.Why(row));
         if (rc != UiValuesNative.Ok) throw new InvalidOperationException($"kiln.ui.values: open_tooltip_details failed ({rc})");
         if (o.Ok == 0) return new UiTooltipOpenResult(false, "no tooltip", 0, 0);

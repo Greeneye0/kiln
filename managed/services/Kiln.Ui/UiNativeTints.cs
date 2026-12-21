@@ -16,7 +16,9 @@ public static partial class Ui
         /// game's UI thread; return null to leave the earlier colour. Includes empty slots and stacks without an entity:
         /// match InventoryPage/SlotIndex when needed. Rules run in registration order; later colours win. The game's
         /// colour strength, rarity art, icon, focus and input remain its own. Dispose or unload to remove the rule.
-        /// Five consecutive exceptions remove it. No gameplay writes or network authority. Since 0.2.17.</summary>
+        /// Five consecutive exceptions remove it. No gameplay writes or network authority. A late call
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) adds no rule: its handle disposes
+        /// nothing (since 1.0). Since 0.2.17.</summary>
         [ClientOnly, AnyThread, RequiresCapability(TintCapability)]
         public static IDisposable TintWhen(Func<UiItemView, Color?> rule, ItemId item = default) => UiNativeTints.Subscribe(rule, item);
     }
@@ -47,10 +49,11 @@ internal static unsafe class UiNativeTints
     internal static IDisposable Subscribe(Func<UiItemView, Color?> rule, ItemId item)
     {
         ArgumentNullException.ThrowIfNull(rule);
+        // a late call: no rule, not even as Kiln's own (its handle disposes nothing)
+        if (!UiModCalls.TryCaller("Ui.Inventory.TintWhen", rule, out var mod)) return UiModCalls.Nothing();
         UiValueBridge.RequireCapability(Ui.Inventory.TintCapability);
         var t = T;
         if (t == null) throw new KilnUnavailableException(Ui.Inventory.TintCapability, "kiln.ui.tints is not available");
-        var mod = UiModCalls.Caller ?? ModContext.OwnerOf(rule);
         UiModCalls.RequireAlive(mod);
         var id = Interlocked.Increment(ref _next);
         var entry = new Rule(rule, mod);
@@ -66,7 +69,7 @@ internal static unsafe class UiNativeTints
         entry.Handle = r.Handle;
         var handle = new Registration(id, mod, entry);
         entry.Registration = handle;
-        if (mod is not null) { mod.Retiring += handle.Dispose; if (!mod.Alive) handle.Dispose(); }
+        if (mod is not null && !mod.TryOnRetiring(handle.Dispose)) handle.Dispose();  // it unloaded meanwhile
         if (!Rules.ContainsKey(id)) handle.Dispose();
         return handle;
     }

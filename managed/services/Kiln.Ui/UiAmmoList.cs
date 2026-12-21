@@ -191,6 +191,8 @@ public static partial class Ui
         /// a row the game's own row of the same item hid while the backpack held the stack: list the item then too. A pick
         /// of a provided row that goes to the game is logged at debug level (<c>ui.ammo: a pick of ... went to the
         /// game</c>).</para>
+        /// <para>A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) provides
+        /// nothing: the provider it gets is not <see cref="AmmoListProvider.Active"/> (since 1.0).</para>
         /// </remarks>
         /// <exception cref="KilnUnavailableException">The row <c>ui.ammo.list</c> is off (an unmeasured game build, a
         /// server, an older kiln-tools).</exception>
@@ -207,7 +209,8 @@ public static partial class Ui
         /// <remarks>A selection wish, not proof of a click: the player's pick (mouse, keys, the controller's cycling) and
         /// the game's own automatic selection both raise it, e.g. when the weapon's current ammunition is not in a list a
         /// mod replaced and the game selects the first or the kept row. The server validates it (the player owns the item,
-        /// the weapon takes it) and ignores repeats.</remarks>
+        /// the weapon takes it) and ignores repeats. A late subscription
+        /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) subscribes nothing (since 1.0).</remarks>
         /// <exception cref="KilnUnavailableException">On subscribe, when the row <c>ui.ammo.pick</c> is off: Kiln cannot
         /// keep the game from acting on the pick on this build (<c>Capabilities.Why(Ui.AmmoList.PickCapability)</c>).</exception>
         [ClientOnly, RequiresCapability(PickCapability)]
@@ -438,10 +441,12 @@ internal static unsafe class UiAmmoListBridge
             throw new ArgumentException("kinds: Arrow, Spell or both", nameof(kinds));
         if (options.Mode is not (AmmoListMode.Append or AmmoListMode.Replace))
             throw new ArgumentException("Mode: Append or Replace", nameof(options));
+        // a late call provides nothing, not even as Kiln's own: a provider that is not Active (id 0 is never one), whose
+        // Dispose and Refresh find nothing
+        if (!UiModCalls.TryCaller("Ui.AmmoList.Provide", fn, out var mod)) return new AmmoListProvider(kinds, options.Mode, [0]);
         UiValueBridge.RequireCapability(Ui.AmmoList.ListCapability);
         if (UiAmmoNative.T == null)
             throw new KilnUnavailableException(Ui.AmmoList.ListCapability, "kiln.ui.ammo is not there (an older kiln-tools)");
-        var mod = UiModCalls.Caller ?? ModContext.OwnerOf(fn);
         UiModCalls.RequireAlive(mod);
         var made = new List<Provider>();
         foreach (var kind in (AmmoListKind[])[AmmoListKind.Arrow, AmmoListKind.Spell])
@@ -479,10 +484,10 @@ internal static unsafe class UiAmmoListBridge
     internal static void AddPicked(Action<AmmoListPick>? fn)
     {
         if (fn is null) return;
+        if (!UiModCalls.TryCaller("Ui.AmmoList.Picked", fn, out var mod)) return;  // a late subscription subscribes nothing
         UiValueBridge.RequireCapability(Ui.AmmoList.PickCapability);
         if (UiAmmoNative.T == null)
             throw new KilnUnavailableException(Ui.AmmoList.PickCapability, "kiln.ui.ammo is not there (an older kiln-tools)");
-        var mod = UiModCalls.Caller ?? ModContext.OwnerOf(fn);
         UiModCalls.RequireAlive(mod);
         lock (Lock)
         {
@@ -508,8 +513,7 @@ internal static unsafe class UiAmmoListBridge
         if (mod is null) return;
         lock (Watched)
             if (!Watched.Add(mod)) return;
-        mod.Retiring += () => Retire(mod);
-        if (!mod.Alive) Retire(mod);
+        if (!mod.TryOnRetiring(() => Retire(mod)) || !mod.Alive) Retire(mod);  // it unloaded meanwhile
     }
 
     internal static void Retire(ModContext mod)
