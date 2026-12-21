@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (the layer store's back-end for field edits of a resource: compare-before-write in place through write_batch after the store's flushes, or a new put through kiln.assets)
 // kiln.content: field edits of a resource composed with the data rules (kiln.internal.resource_rules, include/kiln_resource_rules.h).
 //
 // A data rule (a data file's change, a clone's own field, a list a rule made longer) is a layer in the store, written where the
