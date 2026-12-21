@@ -25,10 +25,14 @@ internal static class PlayerRulesRegistry
         "keepBuildsOutsideBases", "buildCost", "buildRefund", "keepConsumables", "digDamage", "invulnerable",
         "noFallDamage", "minHealth", "minStamina", "minMana", "freezeShroudTimer", "minShroudTime", "unlimitedGliding", "glideSink", "noClip",
         "noGlider", "fallSpeed",  // since 0.2.0-dev.32.12
+        PoseField, "flightVerticalSpeed", "flightVerticalSprintFactor",  // since 1.0 (schema 0.1.6)
         "digRadius", "rakeRadius", "overgrowthRadius", "decayRadius", "mineAnyMaterial",  // since 0.2.0-dev.32.16
         "playerCompassDistance", "playerNameplateDistance", "playerNearDistance",
     ];
     private const string AltarFlags = "activeAltarPlacement";
+    // The registry's enum names are lowerCamel (superman, hover, none, levitate); PlayerRules' JSON writes FlightPose's own
+    // names (Levitate).
+    private const string PoseField = "flightPose";
     private static readonly ActiveAltarPlacementRules[] PlacementFlags = Enum.GetValues<ActiveAltarPlacementRules>();
     private static readonly object Gate = new();
     private static string _given = "";
@@ -62,6 +66,14 @@ internal static class PlayerRulesRegistry
                 if (f == AltarFlags && now is JsonArray flags)
                     now = JsonValue.Create(flags.Count == 0 ? nameof(ActiveAltarPlacementRules.None)
                         : string.Join(", ", flags.Select(v => v?.ToString())));
+                // A pose name the rules do not know keeps the preset's, as every value the rules refuse.
+                if (f == PoseField)
+                {
+                    if (now is not JsonValue poseName || !poseName.TryGetValue(out string? text) || !text.All(char.IsAsciiLetter) ||
+                        !Enum.TryParse(text, true, out FlightPose pose) || !Enum.IsDefined(pose))
+                        continue;
+                    now = JsonValue.Create(pose.ToString());
+                }
                 if (JsonNode.DeepEquals(json[f], now)) continue;
                 json[f] = now.DeepClone();
                 changed = true;
@@ -96,6 +108,8 @@ internal static class PlayerRulesRegistry
                             flagNames.Add(JsonNamingPolicy.CamelCase.ConvertName(flag.ToString()));
                     e[f] = flagNames;
                 }
+                else if (f == PoseField && r.FlightPose is { } pose && Enum.IsDefined(pose))
+                    e[f] = JsonNamingPolicy.CamelCase.ConvertName(pose.ToString());
                 else e[f] = x.DeepClone();
             }
             var id = IdOf(n, sourceOf(n));

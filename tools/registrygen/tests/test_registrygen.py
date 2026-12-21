@@ -82,6 +82,29 @@ class SchemaChecks(unittest.TestCase):
             self.assertEqual(fields[name], lint[name])
             self.assertIn('"' + name + '"', native)
 
+    def test_flight_look_and_vertical_speeds_are_generated_preset_fields(self):
+        # kiln:playerRules 0.1.6 (since 1.0): PlayerRules.FlightPose, FlightVerticalSpeed and FlightVerticalSprintFactor
+        schemas = dg.load(REPO)
+        doc = next(d for _, _, d in schemas if d["registry"] == "kiln:playerRules")
+        fields = dg.leaf_rows(doc)
+        lint = json.loads(dg.render_lint(schemas))["registries"]["kiln:playerRules"]
+        native = dg.render_native(schemas)
+        self.assertEqual(lint["version"], doc["version"])
+        self.assertNotEqual(doc["version"], "0.1.5", "the added fields step the schema's version")
+        pose = fields["flightPose"]
+        self.assertEqual(pose["type"], "enum")
+        self.assertEqual(pose["values"], ["superman", "hover", "none", "levitate"])  # FlightPose's members, in order
+        self.assertEqual(pose["ops"], "set")
+        for name in ("flightVerticalSpeed", "flightVerticalSprintFactor"):
+            self.assertEqual(fields[name]["type"], "float")
+            self.assertEqual(fields[name]["min"], 0)
+            self.assertEqual(fields[name]["max"], sys.float_info.max)  # PlayerRules.Problems: 0 or more, no upper limit
+            self.assertEqual(fields[name]["ops"], "number")
+        for name in ("flightPose", "flightVerticalSpeed", "flightVerticalSprintFactor"):
+            self.assertEqual(fields[name]["joinedClient"], "now")  # the player's game flies them too
+            self.assertEqual(fields[name], lint["fields"][name])
+            self.assertIn('"' + name + '"', native)
+
     def errors_of(self, schema):
         t = Tree(schema)
         try:

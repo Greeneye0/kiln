@@ -126,6 +126,53 @@ public sealed class PlayerRulesRegistryTests : IDisposable
     }
 
     [Fact]
+    public void FlightPoseAndVerticalSpeedsRoundTripThroughThePresetRegistry()
+    {
+        File.WriteAllText(Path.Combine(_dir, "fliers.json"),
+            """{"characterFlight":"Unlimited","flightPose":"Levitate","flightVerticalSpeed":3,"flightVerticalSprintFactor":2}""");
+        _fake.EchoEntries = true;
+        var original = RulesApi.Preset("fliers")!;
+        // the preset's values, the pose by the registry's enum name
+        var entry = _fake.Entries["server:fliers"]!;
+        Assert.Equal("levitate", entry["flightPose"]!.GetValue<string>());
+        Assert.Equal(3, entry["flightVerticalSpeed"]!.GetValue<double>());
+        Assert.Equal(2, entry["flightVerticalSprintFactor"]!.GetValue<double>());
+        Assert.Null(entry["characterFlight"]);  // not a field of the registry (yet)
+        // a preset that names none of them gives none
+        Assert.True(RulesApi.Preset("creative") is not null);
+        var creative = _fake.Entries["kiln:creative"]!.AsObject();
+        Assert.False(creative.ContainsKey("flightPose") || creative.ContainsKey("flightVerticalSpeed") || creative.ContainsKey("flightVerticalSprintFactor"));
+
+        // a pack's edits come back as the rules' own values
+        entry["flightPose"] = "hover";
+        entry["flightVerticalSpeed"] = 5;
+        entry["flightVerticalSprintFactor"] = 1;
+        DeclaredWatchers.Dispatch("kiln:playerRules", ((DeclaredNative.IBackend)_fake).Resolved("kiln:playerRules").Text);
+        var resolved = RulesApi.Preset("fliers")!;
+        Assert.Equal(original with { FlightPose = FlightPose.Hover, FlightVerticalSpeed = 5, FlightVerticalSprintFactor = 1 }, resolved);
+        foreach (var pose in Enum.GetValues<FlightPose>())
+        {
+            entry["flightPose"] = JsonNamingPolicyName(pose);
+            DeclaredWatchers.Dispatch("kiln:playerRules", ((DeclaredNative.IBackend)_fake).Resolved("kiln:playerRules").Text);
+            Assert.Equal(pose, RulesApi.Preset("fliers")!.FlightPose);
+        }
+        // a name the rules do not know (or a number) keeps the preset's pose; the other edits still apply
+        foreach (var bad in new JsonNode[] { JsonValue.Create("sideways")!, JsonValue.Create("3")!, JsonValue.Create(1)! })
+        {
+            entry["flightPose"] = bad;
+            DeclaredWatchers.Dispatch("kiln:playerRules", ((DeclaredNative.IBackend)_fake).Resolved("kiln:playerRules").Text);
+            Assert.Equal(original with { FlightVerticalSpeed = 5, FlightVerticalSprintFactor = 1 }, RulesApi.Preset("fliers"));
+        }
+        // a speed the rules refuse keeps the whole preset (as every refused value)
+        entry["flightPose"] = "none";
+        entry["flightVerticalSpeed"] = -1;
+        DeclaredWatchers.Dispatch("kiln:playerRules", ((DeclaredNative.IBackend)_fake).Resolved("kiln:playerRules").Text);
+        Assert.Equal(original, RulesApi.Preset("fliers"));
+    }
+
+    private static string JsonNamingPolicyName(FlightPose pose) => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(pose.ToString());
+
+    [Fact]
     public void ResolvedToolSettingsReachEffectiveRulesWithinServerLimits()
     {
         File.WriteAllText(Path.Combine(_dir, "diggers.json"),

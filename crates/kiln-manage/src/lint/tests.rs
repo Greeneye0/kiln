@@ -503,6 +503,32 @@ fn registry_clients_knows_player_rules_tool_fields() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+// kiln:playerRules 0.1.6 (since 1.0): the flight's look and vertical speeds run in the player's game too (joinedClient now).
+#[test]
+fn registry_clients_knows_player_rules_flight_fields() {
+    use serde_json::json;
+    let root = std::env::temp_dir().join(format!("kiln-lint-player-flight-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    std::fs::write(root.join("kiln.mod.json"), r#"{"id":"pack","name":"P","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"mod","license":"MIT"}"#).unwrap();
+    let edit = |field: &str, op: serde_json::Value| json!({
+        "registry": "kiln:playerRules", "select": {"id": "server:fliers"}, "field": field, "op": op
+    });
+    let check = |edits: serde_json::Value, want: &str| {
+        let doc = json!({"format": 1, "registry": {"alter": edits}});
+        std::fs::write(root.join("content/a.json"), doc.to_string()).unwrap();
+        let r = lint_paths(std::slice::from_ref(&root), &LintOptions { no_catalog: true, ..Default::default() });
+        let advice: Vec<_> = r.diagnostics.iter().filter(|d| d.code == "KL213").collect();
+        assert_eq!(advice.len(), 1, "{doc}: {:?}", r.diagnostics);
+        assert!(advice[0].message.contains(&format!("\"clients\": \"{want}\"")), "{doc}: {advice:?}");
+    };
+    check(json!([edit("flightPose", json!("levitate"))]), "kiln");
+    check(json!([edit("flightVerticalSpeed", json!({"mul": 0.5}))]), "kiln");
+    check(json!([edit("flightVerticalSprintFactor", json!(1))]), "kiln");
+    check(json!([edit("digRadius", json!(2)), edit("flightVerticalSpeed", json!(3))]), "kiln");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// Every registry schema Kiln ships is in KL213's field table (a registry left out gives its packs no guidance at all).
 #[test]
 fn registry_clients_knows_every_shipped_registry() {

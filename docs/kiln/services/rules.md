@@ -1251,6 +1251,9 @@ largest finite speed. For example, More Spells' Fly (`CharacterFlight = Unlimite
 - **NoClip too**: NoClip is the same flight without collision (the same mover hook, the same jump, sneak and sprint), so
   the speeds apply to it as `FlightPose` does. They take effect only while there is a flight (`CharacterFlight` or
   `NoClip`); without one they change nothing, and they grant nothing in creative mode.
+- **Presets**: `flightVerticalSpeed` and `flightVerticalSprintFactor` are `kiln:playerRules` fields too (since 1.0),
+  numbers from 0 up, as `flightPose` is. A preset edit such as `{"flightVerticalSpeed": {"mul": 0.5}}` changes them for
+  every player the rule set applies to.
 - **Read back**: `Rules.Of(player).FlightVerticalSpeed` and `.FlightVerticalSprintFactor`, the speeds in effect: 8 and
   2.5 when no rule set names one, and also for a player whose game cannot read them (below). While such a player flies,
   `EffectiveRules.Denied` holds `flightVerticalSpeedUnavailable` (and `flightVerticalSprintFactorUnavailable` for the
@@ -1281,6 +1284,7 @@ and the game animates it with its own clips:
 | `Levitate` (since 0.2.0-dev.32.38) | upright with relaxed arms, using the airborne wand idle | holds the same upright pose without swimming |
 
 Set `FlightPose = FlightPose.Levitate` on the flying player's `PlayerRules` (JSON `"flightPose": "Levitate"`).
+A `kiln:playerRules` preset or data pack (since 1.0) writes the registry's lowerCamel names: `"flightPose": "levitate"`.
 Kiln plays the idle without equipping an item, aiming or casting. Looking up and down keeps the character's arms
 relaxed. A pose grants no flight and leaves Creative defaults alone. If the animation graph's equipment selector
 is missing, unknown or duplicated, that animation pass falls back to the `Superman` sky-dive. Real actions and

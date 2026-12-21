@@ -573,6 +573,19 @@ static void kiln_compiled_in() {
     CHECK(h.change(1, "tools", ir, &handle, &report) == KILN_OK && handle && json::parse(report)["accepted"] == 1, report.c_str());
     CHECK(h.read(2, "kiln:playerRules", "server:diggers", "digRadius", &out) == KILN_OK && out == "3.0", "refused 3 x 2 keeps the pack value");
     CHECK(h.read(2, "kiln:playerRules", "server:diggers", "decayRadius", &out) == KILN_OK && out == "3.0", "live decayRadius 1.5 x 2");
+
+    // since 1.0 (schema 0.1.6): the flight's look by the registry's enum names (PlayerRulesRegistry.Give writes FlightPose's
+    // lowerCamel name; a name matches in any case and is kept as declared), its vertical speeds 0 or more with no upper limit
+    // (PlayerRules.Problems)
+    CHECK(!h.provide("kiln:playerRules", "kiln", true, json{{"server:x", {{"flightPose", "sideways"}}}}, &why), "flightPose takes one of the registry's names");
+    CHECK(!h.provide("kiln:playerRules", "kiln", true, json{{"server:x", {{"flightVerticalSpeed", -1.0}}}}, &why), "flightVerticalSpeed below 0 is refused");
+    CHECK(!h.provide("kiln:playerRules", "kiln", true, json{{"server:x", {{"flightVerticalSprintFactor", "fast"}}}}, &why), "the sprint factor is a number");
+    auto fliers = presets;
+    fliers["server:fliers"] = {{"flightPose", "Levitate"}, {"flightVerticalSpeed", 3.0},
+                               {"flightVerticalSprintFactor", std::numeric_limits<double>::max()}};
+    CHECK(h.provide("kiln:playerRules", "kiln", true, fliers, &why), why.c_str());
+    CHECK(h.read(2, "kiln:playerRules", "server:fliers", "flightPose", &out) == KILN_OK && out == "\"levitate\"", ("flightPose by its declared name: " + out).c_str());
+    CHECK(h.read(2, "kiln:playerRules", "server:fliers", "flightVerticalSpeed", &out) == KILN_OK && out == "3.0", ("flightVerticalSpeed as given: " + out).c_str());
 }
 
 // kiln.registry.declared's C table over a Host: owners bound to mods, Kiln's own owners, callbacks, copies out.
