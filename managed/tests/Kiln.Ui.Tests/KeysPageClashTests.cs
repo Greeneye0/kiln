@@ -35,6 +35,10 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     private static readonly List<string> Calls = [];
     private static bool _recording;
     private static string? _focusButton, _lastButton;
+    // the side panel's buttons as drawn: the label, where the cursor put it (screen pixels), its width in UI units (0: its
+    // label's own) and whether it is the compact one
+    private static readonly List<(string Label, float X, float Y, float Width, bool Compact)> DrawnButtons = [];
+    private static (float X, float Y) _cursorAt;
     private static bool _lastSelectableFocused, _lastSelectableHovered;
     // the sort selector: a choice its next draw makes (then null), and its list open
     private static ModsSort? _chooseSort;
@@ -97,6 +101,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         _widgetsTable->GetInput = &GetWidgetInput;
         _widgetsTable->SetGlyphs = &SetGlyphs;
         _widgetsTable->Button = &WidgetButton;
+        FakeUiTable.OnSetCursorPos = (x, y) => _cursorAt = (_bodyX + x, _bodyY + y);  // BodyCursor's window, not scrolled
         _widgetsTable->Toggle = &WidgetToggle;
         _widgetsTable->Check = &WidgetCheck;
         _widgetsTable->Slider = &WidgetSlider;
@@ -395,6 +400,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     {
         _lastButton = Str(id);
         if (_recording) Calls.Add("button " + _lastButton);
+        DrawnButtons.Add((Str(label), _cursorAt.X, _cursorAt.Y, width, (flags & WidgetsNative.FCompact) != 0));
         return 0;
     }
 
@@ -507,6 +513,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         Rects.Clear();
         Texts.Clear();
         FocusRings.Clear();
+        DrawnButtons.Clear();
         var ui = new UiDraw();
         ui.Frame.Width = (int)width;
         ui.Frame.Height = (int)height;
@@ -757,6 +764,53 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         }
     }
 
+    // At a 150 % Kiln size and 140 % text, a changed row selected: the side panel's four buttons (Reset to default, Unbind
+    // keyboard, the owner's Reset, Show raw ID) ran over the heading and out of the panel (one point oh's #371 review,
+    // keys-changed-max.png). Each one now stays inside the panel's padding, under the heading's last line and over its foot.
+    [Theory]
+    [InlineData(1.0f, 1.0f)]
+    [InlineData(1.5f, 1.0f)]
+    [InlineData(1.5f, 1.4f)]
+    public void The_side_panels_buttons_stay_in_the_panel_under_its_heading(float scale, float textScale)
+    {
+        var b = Register("foot." + Guid.NewGuid().ToString("N"), "J", "Open workshop orders", "Busy Hands Workshop");
+        Assert.True(KeyBindings.Rebind(b.Id, "Ctrl+J"));
+        var page = new PageKeys();
+        try
+        {
+            page.SearchForTests("Busy Hands Workshop");
+            _focusSelectableId = "##kiln.keys." + b.Id + ".k";
+            DrawPageAt(page, 1920, 1080, scale, textScale, 0, navVisible: true);
+            var (_, texts) = DrawPageAt(page, 1920, 1080, scale, textScale, 0, navVisible: true);
+            var s = ShellLayout.Fit(1920, 1080, scale);
+            var info = SystemSplit.Of(ShellLayout.Compute(1920, 1080, scale, UiGameLook.Tokens).Content, s).Info;
+            float x0 = info.X + 35 * s, x1 = info.Right - 35 * s, foot = info.Bottom - UiKit.InspectorFoot * s;
+            var heading = texts.Where(t => t.Style == (uint)GameTextStyle.UiWindowTitle && t.X >= info.X).ToArray();
+            Assert.NotEmpty(heading);
+            var under = heading.Max(t => t.Y) + 43 * UiKit.LineEm * s;  // the heading's last line's bottom
+            Assert.Equal(4, DrawnButtons.Count);  // Reset to default, Unbind keyboard, Reset <owner>, Show raw ID
+            var top = float.MinValue;
+            foreach (var (label, x, y, width, compact) in DrawnButtons)
+            {
+                // kiln.ui.widgets' size: the width asked for, else the label's and 19 units each side (at least 170, 120
+                // compact); 49 units high, 40 compact (the fake measures 0.45 of the style's size a character)
+                var shown = label.Split("##")[0];
+                var size = UiGameLook.Tokens.TypeOf(GameTextStyle.UiButton).Size;
+                var w = width > 0 ? width * s : Math.Max((compact ? 120 : 170) * s, shown.Length * size * 0.45f * s + 38 * s);
+                var h = (compact ? 40 : 49) * s;
+                Assert.True(x >= x0 - 0.5f && x + w <= x1 + 0.5f, $"{label}: {x}..{x + w} outside {x0}..{x1}");
+                Assert.True(y >= under - 0.5f, $"{label} at {y} over the heading's bottom {under}");
+                Assert.True(y + h <= foot + 0.5f, $"{label}: bottom {y + h} under the foot {foot}");
+                Assert.True(y >= top - 0.5f, $"{label} at {y} over the button before it (its bottom {top})");
+                top = y + h;
+            }
+        }
+        finally
+        {
+            _focusSelectableId = null;
+        }
+    }
+
     [Fact]
     public void Without_a_controller_button_the_keyboard_cell_is_the_rows_last()
     {
@@ -805,6 +859,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         Rects.Clear();
         Texts.Clear();
         FocusRings.Clear();
+        DrawnButtons.Clear();
         var ui = new UiDraw();
         ui.Frame.Width = 1920;
         ui.Frame.Height = 1080;

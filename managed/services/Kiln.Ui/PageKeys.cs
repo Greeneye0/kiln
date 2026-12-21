@@ -1119,12 +1119,14 @@ internal sealed class PageKeys : IKilnPage
             heading = KilnText.T("keyspage.info.shared");
             text = KilnText.T("keyspage.info.shared_text");
         }
-        var y = d.InfoTop(r, "icons.genericIcons.edit", KilnText.T("keyspage.info.caption"), heading);
+        var caption = KilnText.T("keyspage.info.caption");
+        var buttons = InfoButtons(a, listening);
+        var foot = FootOf(d, r, caption, heading, buttons.Count);
+        var y = d.InfoTop(r, "icons.genericIcons.edit", caption, heading, foot.Motif);
         // what the inspector says stays over its foot's buttons (a large Kiln size or text scale, a long translation): each
         // paragraph takes the lines that fit above them (cut with "…") and the room the raw ID's line needs when it is asked
         // for, the clashes only the room left
-        var buttons = InfoButtons(a, listening);
-        var bottomRoom = d.FootBottom(r) - buttons.Count * d.U(49 + 15);
+        var bottomRoom = d.FootBottom(r) - buttons.Count * foot.Step;
         var rawId = _raw ? (listening ?? a)?.Id : null;
         var rawH = d.Measure("A", GameTextStyle.UiSecondary, 17).H;
         var reserve = rawId is null ? 0 : d.U(12 + SystemDraw.InfoSectionGap) + rawH;
@@ -1174,7 +1176,7 @@ internal sealed class PageKeys : IKilnPage
         // the clashes: of the action shown, or all of them (their caption only where a line of them fits under it)
         if (y + d.U(16 + 10 + 42) + d.Line(GameTextStyle.UiCaption, 16) > bottomRoom)
         {
-            DrawButtons(d, r, x0, a, listening, buttons);
+            DrawButtons(d, r, x0, a, listening, buttons, foot);
             return;
         }
         y = d.Divider(x0, x1, y, KilnText.T("keyspage.info.conflict"));
@@ -1193,7 +1195,36 @@ internal sealed class PageKeys : IKilnPage
             if (y + rowHeight > bottomRoom) break;
             y = ClashLine(d, x0, x1, y, x, k, rowHeight, stack);
         }
-        DrawButtons(d, r, x0, a, listening, buttons);
+        DrawButtons(d, r, x0, a, listening, buttons, foot);
+    }
+
+    // The side panel's foot: each button's step (its height and the gap under it), whether the buttons are the compact ones and
+    // whether the inspector keeps its motif over the heading.
+    private readonly record struct Foot(float Step, float Gap, bool Compact, bool Motif);
+
+    // At a large Kiln size and text scale four buttons (Reset to default, Unbind, the owner's Reset, Show raw ID) ran over
+    // the heading: the foot keeps the full buttons and the motif where they fit under the heading; else the motif (only a
+    // picture) is left out, and the buttons are the compact ones where the full ones still do not fit.
+    private static Foot FootOf(SystemDraw d, PageRect r, string caption, string heading, int count)
+    {
+        var full = new Foot(d.U(49 + 15), d.U(15), false, true);
+        bool Fits(Foot f) => count == 0 || d.InfoBodyTop(r, caption, heading, f.Motif) + count * f.Step - f.Gap <= d.FootBottom(r);
+        if (Fits(full)) return full;
+        var plain = full with { Motif = false };
+        return Fits(plain) ? plain : new Foot(d.U(CompactButton + 10), d.U(10), true, false);
+    }
+
+    private const float CompactButton = 40, ButtonPadX = 19;  // kiln.ui.widgets' compact button height, a label's room each side
+
+    // A button's label (its "##id" kept) cut with "…" to the panel's room, and its width in UI units: 0 (the label's own) when
+    // it fits, else the room.
+    private static (string Label, float Width) FitButton(SystemDraw d, string label, float room)
+    {
+        var at = label.IndexOf("##", StringComparison.Ordinal);
+        var (shown, id) = at < 0 ? (label, "") : (label[..at], label[at..]);
+        var text = room - d.U(2 * ButtonPadX);
+        if (d.Measure(shown, GameTextStyle.UiButton).W <= text) return (label, 0);
+        return (d.Fit(shown, GameTextStyle.UiButton, 0, text) + id, room / d.U(1));
     }
 
     // One action of a clash, with its key on the clashing column (key).
@@ -1244,10 +1275,12 @@ internal sealed class PageKeys : IKilnPage
     private IReadOnlyList<KeysButton> InfoButtons(KeyAction? a, KeyAction? listening) =>
         KeysModel.InfoButtons(a, _column, listening, _confirmGroup is not null, a is not null && GroupOf(a.Id) is { CanReset: true }, _index);
 
-    private void DrawButtons(SystemDraw d, PageRect r, float x0, KeyAction? a, KeyAction? listening, IReadOnlyList<KeysButton> buttons)
+    private void DrawButtons(SystemDraw d, PageRect r, float x0, KeyAction? a, KeyAction? listening, IReadOnlyList<KeysButton> buttons,
+        Foot foot)
     {
         var ui = d.Ui;
-        var step = d.U(49 + 15);
+        var step = foot.Step;
+        var room = r.Right - d.U(35) - x0;
         var focusKeep = false;
         if (listening is null && _confirmGroup is { } asked)
         {
@@ -1259,7 +1292,7 @@ internal sealed class PageKeys : IKilnPage
             focusKeep = _focusConfirm;
             _focusConfirm = false;
         }
-        var y = d.FootBottom(r) - buttons.Count * step + d.U(15);
+        var y = d.FootBottom(r) - buttons.Count * step + foot.Gap;
         var toButtons = _toButtons;
         _toButtons = false;
         foreach (var b in buttons)
@@ -1270,7 +1303,8 @@ internal sealed class PageKeys : IKilnPage
             // the next control: the safe answer, or the first button when a controller's Right came from a row
             if (focus || toButtons) ui.FocusKeyboardHere();
             toButtons = false;
-            var pressed = ui.ActionButton(label, kind, new UiWidgetOptions { DefaultFocus = focus });
+            var (fitted, width) = FitButton(d, label, room);
+            var pressed = ui.ActionButton(fitted, kind, new UiWidgetOptions { DefaultFocus = focus, Compact = foot.Compact, Width = width });
             _onButtons |= ui.LastWidget.Focused;
             y += step;
             if (!pressed) continue;
