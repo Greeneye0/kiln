@@ -66,6 +66,9 @@ public sealed class KilnFedRegistriesTests : IDisposable
     {
         DeclaredNative.TestBackend = _fake;
         ToolFamilyRegistry.ResetForTests();
+        // a mod's unload gives kiln:lootTables its base when its text changed since the last give, which LootTableRegistry keeps
+        // for the process: every test here starts as in a fresh process and leaves nothing for the next class (GivenSince)
+        LootTableRegistry.ResetForTests();
         ToolFamilyRuntime.TestDefine = (_, _) => (0, 1);
         ToolFamilyRuntime.TestRemove = (_, _) => { };
         ToolFamilyRuntime.TestCapability = name => new Capability(name, CapabilityState.Available, CapabilityReason.None, "", "test");
@@ -92,6 +95,7 @@ public sealed class KilnFedRegistriesTests : IDisposable
         PetsRuntime.ResetForTests();
         PetClearance.ResetForTests();
         _scope.Dispose();
+        LootTableRegistry.ResetForTests();
         OffTickPoller.InlineForTests = _inline;
         DeclaredNative.TestBackend = null;
         try { Directory.Delete(_dir, true); } catch (IOException) { }
@@ -566,6 +570,15 @@ public sealed class KilnFedRegistriesTests : IDisposable
         finally { PetCompiler.FindItem = find; }
     }
 
+    // The registries given since `before`, one name per Entries call, sorted; kiln:lootTables aside: a mod's unload resets its
+    // blocks, and that gives kiln:lootTables its base (ModBlocks.Reset -> LootTableRegistry.Forget; DeclaredBlockRegistriesTests'
+    // subject, not this file's)
+    private List<string> GivenSince(Dictionary<string, int> before) => _fake.CallsTo
+        .Where(c => c.Key != LootTableRegistry.Name)
+        .SelectMany(c => Enumerable.Repeat(c.Key, c.Value - before.GetValueOrDefault(c.Key)))
+        .Order(StringComparer.Ordinal)
+        .ToList();
+
     private static PetBlock CostBlock() => new()
     {
         Creature = "game:enemy_wildbeast_wolf",
@@ -607,14 +620,11 @@ public sealed class KilnFedRegistriesTests : IDisposable
             var next = new ModBlocks(id, 103);
             Compiler.Define(next, "fox", CostBlock());
             Publish(id, "axe", ledger: next);
-            // kiln:toolFamilies' snapshots only. The unload resets the mod's blocks, and that gives kiln:lootTables its first,
-            // empty, entries when nothing gave them before in this process (LootTableRegistry keeps what it last gave for the
-            // process: whether it gives now depends on the tests that ran before, as alone it always does)
-            var before = _fake.CallsTo.GetValueOrDefault(Families);
+            var before = new Dictionary<string, int>(_fake.CallsTo, StringComparer.Ordinal);
             caller.Retire();
-            Assert.Equal(before + 1, _fake.CallsTo.GetValueOrDefault(Families)); // one tool snapshot after both owners leave
+            Assert.Equal([Families], GivenSince(before)); // one tool snapshot after both owners leave, and no other registry's
             BlockJson.Unloaded(data);
-            Assert.Equal(before + 1, _fake.CallsTo.GetValueOrDefault(Families)); // a later pass cannot repeat the removal
+            Assert.Equal([Families], GivenSince(before)); // a later pass cannot repeat the removal
             Assert.Null(data.DataOwner);
             late(Assert.Fail);
             Assert.Null(Pets.Definition($"{id}:fawn"));
