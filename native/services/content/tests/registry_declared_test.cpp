@@ -577,15 +577,25 @@ static void kiln_compiled_in() {
     // since 1.0 (schema 0.1.6): the flight's look by the registry's enum names (PlayerRulesRegistry.Give writes FlightPose's
     // lowerCamel name; a name matches in any case and is kept as declared), its vertical speeds 0 or more with no upper limit
     // (PlayerRules.Problems)
-    CHECK(!h.provide("kiln:playerRules", "kiln", true, json{{"server:x", {{"flightPose", "sideways"}}}}, &why), "flightPose takes one of the registry's names");
-    CHECK(!h.provide("kiln:playerRules", "kiln", true, json{{"server:x", {{"flightVerticalSpeed", -1.0}}}}, &why), "flightVerticalSpeed below 0 is refused");
-    CHECK(!h.provide("kiln:playerRules", "kiln", true, json{{"server:x", {{"flightVerticalSprintFactor", "fast"}}}}, &why), "the sprint factor is a number");
+    // (each refusal names the field's own rule, so a schema without the field, which refuses it as unknown, fails here)
+    CHECK(!h.provide("kiln:playerRules", "kiln", true, json{{"server:x", {{"flightPose", "sideways"}}}}, &why) &&
+              why.find("flightPose") != std::string::npos && why.find("\"sideways\" is not one of superman, hover, none, levitate") != std::string::npos,
+          ("flightPose takes one of the registry's names: " + why).c_str());
+    CHECK(!h.provide("kiln:playerRules", "kiln", true, json{{"server:x", {{"flightVerticalSpeed", -1.0}}}}, &why) &&
+              why.find("flightVerticalSpeed") != std::string::npos && why.find("is outside") != std::string::npos,
+          ("flightVerticalSpeed below 0 is refused: " + why).c_str());
+    CHECK(!h.provide("kiln:playerRules", "kiln", true, json{{"server:x", {{"flightVerticalSprintFactor", "fast"}}}}, &why) &&
+              why.find("flightVerticalSprintFactor") != std::string::npos && why.find("a number is expected") != std::string::npos,
+          ("the sprint factor is a number: " + why).c_str());
     auto fliers = presets;
     fliers["server:fliers"] = {{"flightPose", "Levitate"}, {"flightVerticalSpeed", 3.0},
                                {"flightVerticalSprintFactor", std::numeric_limits<double>::max()}};
     CHECK(h.provide("kiln:playerRules", "kiln", true, fliers, &why), why.c_str());
     CHECK(h.read(2, "kiln:playerRules", "server:fliers", "flightPose", &out) == KILN_OK && out == "\"levitate\"", ("flightPose by its declared name: " + out).c_str());
     CHECK(h.read(2, "kiln:playerRules", "server:fliers", "flightVerticalSpeed", &out) == KILN_OK && out == "3.0", ("flightVerticalSpeed as given: " + out).c_str());
+    CHECK(h.read(2, "kiln:playerRules", "server:fliers", "flightVerticalSprintFactor", &out) == KILN_OK &&
+              json::parse(out).get<double>() == std::numeric_limits<double>::max(),
+          ("flightVerticalSprintFactor has no upper limit: " + out).c_str());
 }
 
 // kiln.registry.declared's C table over a Host: owners bound to mods, Kiln's own owners, callbacks, copies out.

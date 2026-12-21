@@ -91,7 +91,7 @@ and `select` take a declared registry's name too.
 | `kiln:rarityRolls` | the rarity roll blocks' rules (`<mod>:<rule>`): which creations roll and the five weights | `sources`, `weights.*` |
 | `kiln:lootTables` | the loot table blocks (`<mod>:<table>`): rolls, pick, each stack's counts, chance and weight | `rolls`, `pick`, `entries[i].*` |
 | `kiln:stationMenus` | mods' own workshops' crafting-menu layouts (`<mod>:<key>`): a recipe's tab and set, a tab's icon | `placement[i].tab/set`, `tabs[i].icon` |
-| `kiln:playerRules` | the named rule sets (`kiln:creative`, `server:<file>`, `<mod>:<preset>`) | every one-value rule |
+| `kiln:playerRules` | the named rule sets (`kiln:creative`, `server:<file>`, `<mod>:<preset>`) | the one-value rules except `characterFlight`, `characterFlightTakeoff` and `freeCrafting`; the struct rules (`glideBoost`, `glideSteer`, `water`) stay the preset's |
 | `kiln:modValues` | the mod values mods define (`<owner>:<id>`) | read-only: a definition is its mod's contract with saved values |
 | `kiln:gemSockets` | gem sockets on gear besides weapons (one entry, `kiln:sockets`): per kind (`rings`, `armour`, `shields`, `otherGear`) whether it may hold a gem and the chance a new item rolls an empty socket; the defaults allow nothing and roll nothing (since 0.2.0-dev.32, G11b) | `<kind>.allowed`, `<kind>.rollChance` |
 | `kiln:movementProfiles` | default scripted flight limits (`kiln:hover`, `kiln:momentum`) sampled once per new flight lease transition | `accelerationMultiplier`, plus `deceleration` and `turnRate` for momentum |

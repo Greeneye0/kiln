@@ -16,7 +16,8 @@ namespace Kiln;
 internal static class PlayerRulesRegistry
 {
     internal const string Name = "kiln:playerRules";
-    // the schema's fields: the rules that are one value (the struct rules stay the preset's)
+    // the schema's fields: the rules that are one value, except CharacterFlight, CharacterFlightTakeoff and FreeCrafting, which
+    // the schema does not have yet (the struct rules GlideBoost, GlideSteer and Water stay the preset's)
     internal static readonly string[] Fields =
     [
         "flyAnywhere", "flightCarriesBody", "buildOutsideBases", "ignoreNoBuildZones", "ignoreEnemiesNearby", "buildInShroud",
