@@ -55,26 +55,27 @@ public sealed class GemSocketsGateTests
     }
 
     // The retired instance's own call (Kiln running its code as it unloads) of a mod built for the Gate goes where it went
-    // before 1.0: the registry path, where a server's Registries answer a retired mod. Here (no kiln.items, no kiln.ui.values)
-    // that is the answer a live mod gets, not the late one, and it allows nothing. With no mod on its thread the same mod's
-    // call is late.
+    // before 1.0, not to the late answer: the server part to the registry path (where Registries answer a retired mod: their
+    // RegistryContextException before 1.0) or to kiln.items' WhyOff, the client part to the forge lists (which refuse it:
+    // "the mod is unloading"). Which of those this process has depends on the tests before it (the kit's kiln.items and
+    // kiln.ui.values stay cached), so the test checks what holds in each: it allows nothing, and neither side answers the
+    // late "the mod has unloaded". With no mod on its thread the same mod's call is late.
     [Fact]
     public void A_gate_mods_retired_instance_keeps_its_answer_from_before_1_0()
     {
-        var late = new GemSocketsSetup(GemSocketKinds.Rings, false, "the mod has unloaded", false, "the mod has unloaded");
-        GemSocketsSetup live;
-        var was = ModContext.CurrentMod;
-        ModContext.CurrentMod = Mod(1);
-        try { live = Gems.AllowSockets(GemSocketKinds.Rings, 0.5); }
-        finally { ModContext.CurrentMod = was; }
-        Assert.NotEqual(late, live);
         var mod = Mod(1);
         var answers = new List<GemSocketsSetup>();
         void Call() { var r = Gems.AllowSockets(GemSocketKinds.Rings, 0.5); lock (answers) answers.Add(r); }
-        LateCalls.LateCall(mod, Call, () => Gems.SocketKinds, LateCallShapes.OnTick | LateCallShapes.DeadOnWorker, refused: static _ => false);
-        Assert.Equal(new[] { live, live }, answers);
+        LateCalls.LateCall(mod, Call, () => Gems.SocketKinds, LateCallShapes.OnTick | LateCallShapes.DeadOnWorker,
+            refused: static e => e is RegistryContextException);
+        Assert.All(answers, r =>
+        {
+            Assert.Equal((GemSocketKinds.Rings, false, false), (r.Kinds, r.Server, r.ForgeLists));
+            Assert.NotEqual("the mod has unloaded", r.ServerReason);
+            Assert.NotEqual("the mod has unloaded", r.ForgeReason);
+        });
         answers.Clear();
         LateCalls.LateCall(mod, Call, () => Gems.SocketKinds, LateCallShapes.NullUnderFlow, refused: static _ => false);
-        Assert.Equal(late, Assert.Single(answers));
+        Assert.Equal(new GemSocketsSetup(GemSocketKinds.Rings, false, "the mod has unloaded", false, "the mod has unloaded"), Assert.Single(answers));
     }
 }
