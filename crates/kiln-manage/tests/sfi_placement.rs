@@ -911,10 +911,15 @@ fn legacy_run(tag: &str, kiln_json: Option<&str>, own_loader: bool, mode: PathMo
         &cfg,
         Some(&w.lib(&w.sf)),
     ) {
-        Ok(s) => out.push(format!(
-            "settings: {}",
-            stable_json(&serde_json::to_value(&s).unwrap(), &w.t.0)
-        )),
+        Ok(s) => {
+            // openFile came after the golden (381c4e6a7a, 11-28): the file the launcher opens, the same as "file"
+            // once it is there. No route's business, so out of the comparison.
+            let mut v = serde_json::to_value(&s).unwrap();
+            if let Some(m) = v.as_object_mut() {
+                m.remove("openFile");
+            }
+            out.push(format!("settings: {}", stable_json(&v, &w.t.0)))
+        }
         Err(e) => out.push(format!(
             "settings: error {:?} {}",
             e.code,
