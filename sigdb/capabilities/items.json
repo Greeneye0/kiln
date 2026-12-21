@@ -5496,7 +5496,7 @@
         "sigdb/symbols/client.d/client-item-equip.json:2",
         "native/services/items/client_items.cpp:374-499",
         "native/services/items/client_items_logic.h:142-155",
-        "managed/services/Kiln.Items/ClientItems.cs:581"
+        "managed/services/Kiln.Items/ClientItems.cs:585"
       ],
       "confidence": "checked",
       "note": "Static: sigdb resolves on client builds 26404966 (cmd 0x2f) and 27234833 (cmd 0x33), and ChangeEquipmentEvent size (24), type hash (0xEC1750C7), field offsets and EquipmentSlot names match sigdb/types reflection across all five client builds (26430625 through 27234833); checked against kiln.types at the first equip. Degrades independently of items.client_moves. Not run in a game client yet."
