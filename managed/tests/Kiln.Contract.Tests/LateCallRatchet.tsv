@@ -287,12 +287,10 @@ Kiln.Saves/InstanceCommand.cs	1	0	0
 Kiln.Saves/InstanceData.cs	3	0	0
 Kiln.Saves/InstanceSync.cs	1	0	0
 Kiln.Saves/ItemUid.cs	1	0	0
-Kiln.Saves/OwnedEntityRuntime.cs	0	0	1
 Kiln.Saves/PaidChanges.cs	2	0	1
 Kiln.Saves/PlayerStorageCommand.cs	1	0	0
 Kiln.Saves/PlayerStorageNative.cs	1	0	0
 Kiln.Saves/Runtime.cs	4	1	1
-Kiln.Saves/Store.cs	1	0	1
 Kiln.Settings/SettingsEvents.cs	1	0	0
 Kiln.Skills/Internals.cs	1	2	1
 Kiln.Spawn/Spawn.cs	2	0	0

@@ -621,10 +621,19 @@ internal sealed unsafe partial class WorldStore
 
     // ---- access (tick thread, mod code) ----
 
-    internal static ModContext CallerMod(string api)
+    /// <summary>The first check of a member that reads or writes the calling mod's saved data: true for a late call (the
+    /// calling mod has unloaded, or its OnBoot returned, and its thread, timer or an await that resumed after that calls;
+    /// <see cref="ModContext.TryCaller"/> logs it once per mod and member). The member then answers its "nothing" value
+    /// (false, empty, a value that is not stored) before any other check: a late call never resolves to another mod or to
+    /// Kiln, writes nothing and deletes nothing, since its mod id's data belongs to the next load of that mod. Else
+    /// <paramref name="caller"/> is the mod on the thread (null outside mod code), for <see cref="CallerMod"/>.</summary>
+    internal static bool IsLate(string api, out ModContext? caller) => !ModContext.TryCaller(api, out caller);
+
+    /// <summary>The calling mod <see cref="IsLate"/> read, on the tick thread: throws off it, and outside mod code.</summary>
+    internal static ModContext CallerMod(string api, ModContext? caller)
     {
         Services.RequireTickThread(api);
-        return ModContext.CurrentMod ?? throw new InvalidOperationException($"{api} must be called from a mod's code (its handlers, OnLoad or tasks)");
+        return caller ?? throw new InvalidOperationException($"{api} must be called from a mod's code (its handlers, OnLoad or tasks)");
     }
 
     internal static string CheckKey(string key)
@@ -636,10 +645,12 @@ internal sealed unsafe partial class WorldStore
 
     internal Bundle? FindBundle(string scope) => _bundles.GetValueOrDefault(scope);
 
-    internal Bundle GetBundle(string scope, ModContext mod)
+    /// <summary>The mod's bundle at <paramref name="scope"/>, made when there is none. Null when the mod is gone (it unloaded
+    /// while its call ran): nothing is made or watched, and the member answers its "nothing" value.</summary>
+    internal Bundle? GetBundle(string scope, ModContext mod)
     {
         EnsureOpen();
-        Watch(mod);
+        if (!Watch(mod)) return null;
         if (!_bundles.TryGetValue(scope, out var b)) _bundles[scope] = b = new Bundle(scope, mod.Info.Id);
         return b;
     }
@@ -670,18 +681,24 @@ internal sealed unsafe partial class WorldStore
         return s.Json;
     }
 
+    /// <summary>The mod's serializer options, cached under its id until it unloads. A gone mod gets new options that are not
+    /// cached: its id's cache belongs to the next load, and options that saw its types would keep its assembly alive.</summary>
     internal JsonSerializerOptions JsonFor(ModContext mod)
     {
-        Watch(mod);
+        if (!Watch(mod)) return new JsonSerializerOptions { IncludeFields = true, WriteIndented = false };
         if (!_json.TryGetValue(mod.Info.Id, out var o))
             _json[mod.Info.Id] = o = new JsonSerializerOptions { IncludeFields = true, WriteIndented = false };
         return o;
     }
 
-    internal void Watch(ModContext mod)
+    /// <summary>Freezes the mod's live objects when it unloads (<see cref="Retire"/>). False for a gone mod: its cleanup
+    /// has run (or never will), so nothing of it may be kept.</summary>
+    internal bool Watch(ModContext mod)
     {
-        if (!_watched.Add(mod)) return;
-        mod.Retiring += () => Retire(mod);
+        if (_watched.Contains(mod)) return true;
+        if (!mod.TryOnRetiring(() => Retire(mod))) return false;
+        _watched.Add(mod);
+        return true;
     }
 
     /// <summary>A mod unloads: its live objects are serialized and dropped (they belong to its load context), and its

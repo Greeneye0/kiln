@@ -32,13 +32,14 @@ internal static class OwnedEntityRuntime
         var entry = new Definition(definition, mod, scope, ++_nextDefinition);
         if (!Definitions.TryAdd(definition.Id, entry))
             throw new ArgumentException($"owned body '{definition.Id}' is already registered", nameof(definition));
-        mod.Retiring += () =>
+        void Forget()
         {
             if (Definitions.GetValueOrDefault(definition.Id) == entry)
                 Definitions.Remove(definition.Id);
             foreach (var key in Active.Where(kv => kv.Value.Definition == definition.Id).Select(kv => kv.Key).ToArray())
                 Claims.Reconcile(key);
-        };
+        }
+        if (!mod.TryOnRetiring(Forget)) Forget();  // gone meanwhile: the definition goes at once
     }
 
     // OwnedEntityRecords.Body and Bodies (since 1.0, tick thread): the calling mod's own definitions, as given.

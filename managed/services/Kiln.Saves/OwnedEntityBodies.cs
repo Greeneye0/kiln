@@ -27,15 +27,16 @@ public readonly record struct OwnedEntityRestoreResult(EntityRef Body, string? R
 public static partial class OwnedEntityRecords
 {
     /// <summary>Registers a body's template and bounds for this mod load. A record can request this body while the
-    /// character is online and the loaded definition supports its payload version.</summary>
+    /// character is online and the loaded definition supports its payload version. A late call (the calling mod has
+    /// unloaded: its thread, timer or await) registers nothing (since 1.0).</summary>
     /// <seealso cref="Body"/>
     /// <seealso cref="Bodies"/>
     [ServerOnly, TickThreadOnly]
     public static void DefineBody(OwnedEntityBodyDefinition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
-        var mod = WorldStore.CallerMod("OwnedEntityRecords.DefineBody");
-        OwnedEntityRuntime.Define(mod, definition);
+        if (WorldStore.IsLate("OwnedEntityRecords.DefineBody", out var caller)) return;
+        OwnedEntityRuntime.Define(WorldStore.CallerMod("OwnedEntityRecords.DefineBody", caller), definition);
     }
 
     /// <summary>The body <see cref="DefineBody"/> registered under <paramref name="id"/> in this mod load, as it was given; null
@@ -70,13 +71,13 @@ public static partial class OwnedEntityRecords
     /// qualified body. Call after the character joins. The requested site must pass full placement clearance, or
     /// registered-collider clearance on a build whose collider registration is unqualified: every voxel and origin check
     /// passed and no registered collider touches the body, but a shape the engine has not registered can be missed. Any
-    /// collider contact declines the site.</summary>
+    /// collider contact declines the site. A late call (the calling mod has unloaded: its thread, timer or await) restores
+    /// nothing and answers the reason <c>OwnedRecordUnavailable</c> (since 1.0).</summary>
     [ServerOnly, TickThreadOnly]
     public static OwnedEntityRestoreResult Restore(OwnedEntityRecord expected, WorldPosition feet)
     {
         ArgumentNullException.ThrowIfNull(expected);
-        var (store, mod) = Access("OwnedEntityRecords.Restore");
-        if (store.Unmatched || store.Find(expected.Owner, expected.Id, mod) is not { } current ||
+        if (Access("OwnedEntityRecords.Restore") is not (var store, var mod) || store.Unmatched || store.Find(expected.Owner, expected.Id, mod) is not { } current ||
             current.Session != expected.Session || current.Revision != expected.Revision || !current.DesiredPresence)
             return new(EntityRef.None, "OwnedRecordUnavailable");
         return OwnedEntityRuntime.Restore(current, feet);

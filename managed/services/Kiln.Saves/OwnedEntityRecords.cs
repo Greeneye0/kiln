@@ -48,65 +48,72 @@ public sealed record OwnedEntityReceipt(string WorldId, CharacterKey Owner, Guid
 public sealed record OwnedEntityChange(OwnedEntityRecord Record, Task<OwnedEntityReceipt?> Receipt);
 
 /// <summary>Character-owned entity records stored with this server world's saves. Each mod sees records for its own definitions.</summary>
-/// <remarks>Creating a record requests no gameplay write. Existing pets use their own IDs, storage and lifecycle.</remarks>
+/// <remarks>Creating a record requests no gameplay write. Existing pets use their own IDs, storage and lifecycle. A late
+/// call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) reads, writes and
+/// deletes nothing and does not throw: each member says what it answers. Since 1.0.</remarks>
 public static partial class OwnedEntityRecords
 {
-    /// <summary>Lists this mod's active records for the character. Unavailable definitions keep their records.</summary>
+    /// <summary>Lists this mod's active records for the character. Unavailable definitions keep their records. Empty for a
+    /// late call (the calling mod has unloaded: its thread, timer or await; since 1.0).</summary>
     [RequiresCapability("kiln.saves")]
     [ServerOnly, TickThreadOnly]
-    public static IReadOnlyList<OwnedEntityRecord> For(CharacterKey owner)
-    {
-        var (store, mod) = Access("OwnedEntityRecords.For");
-        return store.For(owner, mod);
-    }
+    public static IReadOnlyList<OwnedEntityRecord> For(CharacterKey owner) =>
+        Access("OwnedEntityRecords.For") is (var store, var mod) ? store.For(owner, mod) : [];
 
-    /// <summary>Finds one of this mod's active records for the character by its stable ID.</summary>
+    /// <summary>Finds one of this mod's active records for the character by its stable ID. Null for a late call
+    /// (the calling mod has unloaded: its thread, timer or await; since 1.0).</summary>
     [RequiresCapability("kiln.saves")]
     [ServerOnly, TickThreadOnly]
-    public static OwnedEntityRecord? Find(CharacterKey owner, Guid id)
-    {
-        var (store, mod) = Access("OwnedEntityRecords.Find");
-        return store.Find(owner, id, mod);
-    }
+    public static OwnedEntityRecord? Find(CharacterKey owner, Guid id) =>
+        Access("OwnedEntityRecords.Find") is (var store, var mod) ? store.Find(owner, id, mod) : null;
 
     /// <summary>Creates an independent record for a definition in the calling mod's namespace.</summary>
     /// <remarks>The name must contain 1–128 characters after trimming. Payloads are limited to 8 KiB of UTF-8 JSON,
-    /// 16 nested levels and a positive payload version. Each object must have unique property names.</remarks>
+    /// 16 nested levels and a positive payload version. Each object must have unique property names.
+    /// <para>A late call (the calling mod has unloaded: its thread, timer or await) creates and saves nothing: the change's
+    /// record has an empty <see cref="OwnedEntityRecord.Id"/> and revision 0 (a stored record starts at 1), and its receipt
+    /// is already complete with null. Since 1.0.</para></remarks>
     [RequiresCapability("kiln.saves")]
     [ServerOnly, TickThreadOnly]
     public static OwnedEntityChange Create(CharacterKey owner, string definition, string displayName,
         uint payloadVersion, string payloadJson, bool desiredPresence)
     {
-        var (store, mod) = Access("OwnedEntityRecords.Create");
+        if (Access("OwnedEntityRecords.Create") is not (var store, var mod))
+            return new OwnedEntityChange(new OwnedEntityRecord(Guid.Empty, owner, definition, displayName, payloadVersion, payloadJson,
+                desiredPresence, 0), Task.FromResult<OwnedEntityReceipt?>(null));
         return store.Create(owner, mod, definition, displayName, payloadVersion, payloadJson, desiredPresence);
     }
 
     /// <summary>Updates the record if the supplied snapshot is current in this world session and the payload version
-    /// stays the same or increases. Returns null if the record, revision, session or payload version is ineligible.</summary>
+    /// stays the same or increases. Returns null if the record, revision, session or payload version is ineligible, and for
+    /// a late call (the calling mod has unloaded: its thread, timer or await; since 1.0), which changes nothing.</summary>
     [RequiresCapability("kiln.saves")]
     [ServerOnly, TickThreadOnly]
     public static OwnedEntityChange? Update(OwnedEntityRecord expected, string displayName, uint payloadVersion,
         string payloadJson, bool desiredPresence)
     {
         ArgumentNullException.ThrowIfNull(expected);
-        var (store, mod) = Access("OwnedEntityRecords.Update");
+        if (Access("OwnedEntityRecords.Update") is not (var store, var mod)) return null;
         return store.Update(expected, mod, displayName, payloadVersion, payloadJson, desiredPresence);
     }
 
     /// <summary>Deletes the current revision in this world session. Returns null for a stale or inaccessible record.
-    /// The receipt confirms the saved tombstone, which prevents reuse of this ID.</summary>
+    /// The receipt confirms the saved tombstone, which prevents reuse of this ID. Null for a late call
+    /// (the calling mod has unloaded: its thread, timer or await; since 1.0), which deletes nothing.</summary>
     [RequiresCapability("kiln.saves")]
     [ServerOnly, TickThreadOnly]
     public static OwnedEntityChange? Delete(OwnedEntityRecord expected)
     {
         ArgumentNullException.ThrowIfNull(expected);
-        var (store, mod) = Access("OwnedEntityRecords.Delete");
-        return store.Delete(expected, mod);
+        return Access("OwnedEntityRecords.Delete") is (var store, var mod) ? store.Delete(expected, mod) : null;
     }
 
-    private static (OwnedRecordStore Store, string Mod) Access(string api)
+    /// <summary>The record store and the calling mod's id; null for a late call (<see cref="WorldStore.IsLate"/>, checked
+    /// first).</summary>
+    private static (OwnedRecordStore Store, string Mod)? Access(string api)
     {
-        var mod = WorldStore.CallerMod(api);
+        if (WorldStore.IsLate(api, out var caller)) return null;
+        var mod = WorldStore.CallerMod(api, caller);
         if (!SavesRuntime.Ensure() || SavesNative.ReadStatus() is not { State: 2 or 3 } status ||
             (status.Features & (SavesNative.CanLoad | SavesNative.CanWrite)) != (SavesNative.CanLoad | SavesNative.CanWrite))
             throw SavesCaps.Off(SavesCaps.Service, "owned entity records require a server world with observed loads and writes");

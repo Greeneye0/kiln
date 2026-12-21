@@ -22,5 +22,7 @@
     <!-- Kiln's task pool with no core (the test kit's lease table over real threads): Kiln.Saves' writer runs on it. -->
     <Compile Include="../../Kiln.TestKit/Shared/KitTaskPool.cs" Link="Shared/KitTaskPool.cs" />
     <Compile Include="../../Kiln.TestKit/Shared/ItemsStorageFake.cs" Link="Shared/ItemsStorageFake.cs" />
+    <!-- the late-call check of Kiln 1.0 (SavesLateCallTests) -->
+    <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
   </ItemGroup>
 </Project>
