@@ -1216,8 +1216,8 @@ flags, and the crouched and strafing rows of a player's body say "do not steer" 
 game's sneak mode a flight at speed ignored the sneak key and drifted on after letting go (0.2.0-dev.27, issue #25;
 docs/re/rules.md 8.1). The game's own rows are never written. All three run in the server world and in the player's prediction
 with the same rules and the same replicated input. The building spark (no rules) keeps its own state, and so does a
-flight Kiln did not start; a flight Kiln ended stays ended, also where the game puts the flying state back (see the
-ownership of a flight under NoClip below). Counters:
+flight Kiln did not start; a flight Kiln ended stays ended, also where a copy of the character is in the flying state
+again right after (see the ownership of a flight under NoClip below). Counters:
 `KilnRulesCreative.flight_takeoffs`, `flight_landings`, `flight_ends`.
 
 A lab (a spawned player character, its PlayerInput's held bits written by the test, `allowCharacterFlight`
@@ -1401,15 +1401,19 @@ knows its flights by the character and its locomotion record; when the game move
 taken away), a record of the same character in the flying state is the same flight, as long as Kiln has not seen
 that flight end (`flight.cpp`; `kiln.log` says so for the first few moves of a world: `character flight: entity N's
 locomotion record moved`). The
-end is Kiln's too (since 0.2.0-dev.33.23): a host runs the player twice, in its server world and in its prediction,
-and the game can set one copy's state from the other's, so right after Kiln ends or lands its flight of a character,
-a record of that character in the flying state that Kiln has no record of is still that flight, and ends or flies on
-by the character's rules. Before, such a copy was nobody's flight: the player flew on after every rule had ended,
-where the camera pointed and with no up and down (the game's own mover). This holds for 600 ticks after the end and
-for at most 64 records per take-off, and no longer once another party takes the character off (the state decision
-turning another state into the flying one): a flight another mod starts then is left alone (`flight_math.h`
-`end_owed`; `kiln.log`: `character flight: entity N is in the flying state at a locomotion record Kiln had no record
-of`). The
+end is Kiln's too (since 0.2.0-dev.33.23). A host runs the player twice, in its server world and in its prediction,
+and a copy of the character could be in the flying state again right after Kiln ended its flight, at a record Kiln
+had no record of: nobody's flight, so the player flew on after every rule had ended, where the camera pointed and
+with no up and down (the game's own mover). Now, for 600 ticks after Kiln ends or lands its flight of a character
+(the server's and the client's ticks together: a few seconds), a record of that character in the flying state that
+Kiln has no record of is still that flight, and ends or flies on by the character's rules, at most 64 times per
+take-off. A take-off another party decides (the state decision turning another state into the flying one) ends this
+at once, and its flight is left alone. The one trade-off: a mod that writes the flying state itself, not through the
+state decision, within those 600 ticks has its flight ended up to 64 times (about a second) before Kiln leaves it
+alone. A flight that starts later is never touched, and the building spark is another character (`flight_math.h`
+`end_owed`). `kiln.log` names the first few records taken back of a world, with the thread and the ticks since the
+end (`character flight: entity N is in the flying state at a locomotion record Kiln had no record of`), and once a
+world one that Kiln left alone because the 600 ticks or the 64 records were over. The
 feature `rules.noclip` is on only where the game's code is the code this was written for: the step's first test, the
 branch it takes with the switch off, and that branch's target byte for byte (unset the results, return).
 `KilnRulesApi.noclip(entity, &state)` gives what the hook did.
