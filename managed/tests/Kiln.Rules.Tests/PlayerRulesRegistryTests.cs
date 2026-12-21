@@ -137,7 +137,7 @@ public sealed class PlayerRulesRegistryTests : IDisposable
         Assert.Equal("levitate", entry["flightPose"]!.GetValue<string>());
         Assert.Equal(3, entry["flightVerticalSpeed"]!.GetValue<double>());
         Assert.Equal(2, entry["flightVerticalSprintFactor"]!.GetValue<double>());
-        Assert.Null(entry["characterFlight"]);  // not a field of the registry (yet)
+        Assert.Equal("unlimited", entry["characterFlight"]!.GetValue<string>());  // a field since 1.0 too (below)
         // a preset that names none of them gives none
         Assert.True(RulesApi.Preset("creative") is not null);
         var creative = _fake.Entries["kiln:creative"]!.AsObject();
@@ -171,6 +171,176 @@ public sealed class PlayerRulesRegistryTests : IDisposable
     }
 
     private static string JsonNamingPolicyName(FlightPose pose) => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(pose.ToString());
+
+    private void Push() => DeclaredWatchers.Dispatch("kiln:playerRules", ((DeclaredNative.IBackend)_fake).Resolved("kiln:playerRules").Text);
+
+    // since 1.0 (schema 0.1.6): characterFlight and characterFlightTakeoff by the registry's lowerCamel names (the C# enums'
+    // names), freeCrafting a switch; Registries.Declared reads back what the preset sets, and an edit comes back as the rules'
+    // own value through Rules.Preset
+    [Fact]
+    public void CharacterFlightTakeoffAndFreeCraftingRoundTripThroughThePresetRegistry()
+    {
+        File.WriteAllText(Path.Combine(_dir, "flight-modes.json"),
+            """{"characterFlight":"BuildingArea","characterFlightTakeoff":"Jump","freeCrafting":false,"buildCost":0.5}""");
+        _fake.EchoEntries = true;
+        var original = RulesApi.Preset("flight-modes")!;
+        var entry = _fake.Entries["server:flight-modes"]!;
+        Assert.Equal("buildingArea", entry["characterFlight"]!.GetValue<string>());
+        Assert.Equal("jump", entry["characterFlightTakeoff"]!.GetValue<string>());
+        Assert.False(entry["freeCrafting"]!.GetValue<bool>());
+        // the get: the registry's own read gives the preset's values by the same names
+        var declared = Registries.Declared("kiln:playerRules")!;
+        Assert.Equal("buildingArea", declared.Value("server:flight-modes", "characterFlight")!.GetValue<string>());
+        Assert.Equal("jump", declared.Value("server:flight-modes", "characterFlightTakeoff")!.GetValue<string>());
+        Assert.False(declared.Value("server:flight-modes", "freeCrafting")!.GetValue<bool>());
+        // Kiln's creative preset names none of them (/creative adds free crafting as an extra, not as the preset's)
+        Assert.True(RulesApi.Preset("creative") is not null);
+        var creative = _fake.Entries["kiln:creative"]!.AsObject();
+        Assert.False(creative.ContainsKey("characterFlight") || creative.ContainsKey("characterFlightTakeoff") || creative.ContainsKey("freeCrafting"));
+
+        // a pack's edits come back as the rules' own values
+        entry["characterFlight"] = "unlimited";
+        entry["characterFlightTakeoff"] = "flightKey";
+        entry["freeCrafting"] = true;
+        Push();
+        Assert.Equal(original with { CharacterFlight = CharacterFlightMode.Unlimited, CharacterFlightTakeoff = CharacterFlightTakeoff.FlightKey, FreeCrafting = true },
+            RulesApi.Preset("flight-modes"));
+        // every value both ways: a preset's value gives its registry name, the name gives the value back
+        foreach (var mode in Enum.GetValues<CharacterFlightMode>())
+        {
+            entry["characterFlight"] = Camel(mode.ToString());
+            Push();
+            Assert.Equal(mode, RulesApi.Preset("flight-modes")!.CharacterFlight);
+        }
+        foreach (var takeoff in Enum.GetValues<CharacterFlightTakeoff>())
+        {
+            entry["characterFlightTakeoff"] = Camel(takeoff.ToString());
+            Push();
+            Assert.Equal(takeoff, RulesApi.Preset("flight-modes")!.CharacterFlightTakeoff);
+        }
+        Assert.Equal(new[] { "off", "unlimited", "buildingArea" }, Enum.GetValues<CharacterFlightMode>().Select(m => Camel(m.ToString())));
+        Assert.Equal(new[] { "jump", "flightKey" }, Enum.GetValues<CharacterFlightTakeoff>().Select(m => Camel(m.ToString())));
+        foreach (var (mode, takeoff) in new[] { (CharacterFlightMode.Off, CharacterFlightTakeoff.FlightKey), (CharacterFlightMode.Unlimited, CharacterFlightTakeoff.Jump) })
+        {
+            var name = $"flight-{mode}-{takeoff}".ToLowerInvariant();
+            File.WriteAllText(Path.Combine(_dir, name + ".json"), $$"""{"characterFlight":"{{mode}}","characterFlightTakeoff":"{{takeoff}}","freeCrafting":true}""");
+            Assert.Equal(mode, RulesApi.Preset(name)!.CharacterFlight);
+            var given = _fake.Entries["server:" + name]!;
+            Assert.Equal((Camel(mode.ToString()), Camel(takeoff.ToString()), true),
+                (given["characterFlight"]!.GetValue<string>(), given["characterFlightTakeoff"]!.GetValue<string>(), given["freeCrafting"]!.GetValue<bool>()));
+        }
+        entry = _fake.Entries["server:flight-modes"]!;
+
+        // a name in any case is the enum's (kiln.content keeps the declared name; the binder reads either)
+        entry["characterFlight"] = "BUILDINGAREA";
+        entry["characterFlightTakeoff"] = "FlightKey";
+        Push();
+        Assert.Equal((CharacterFlightMode.BuildingArea, CharacterFlightTakeoff.FlightKey),
+            (RulesApi.Preset("flight-modes")!.CharacterFlight, RulesApi.Preset("flight-modes")!.CharacterFlightTakeoff));
+        // a name the rules do not know (a number, a comma list) keeps the preset's value; the other edits still apply
+        entry["freeCrafting"] = true;
+        foreach (var bad in new JsonNode[] { JsonValue.Create("sideways")!, JsonValue.Create("1")!, JsonValue.Create(1)!, JsonValue.Create("unlimited, buildingArea")!, JsonValue.Create("")! })
+        {
+            entry["characterFlight"] = bad.DeepClone();
+            entry["characterFlightTakeoff"] = bad.DeepClone();
+            Push();
+            Assert.Equal(original with { FreeCrafting = true }, RulesApi.Preset("flight-modes"));
+        }
+        // a value the rules refuse elsewhere keeps the whole preset (as every refused value)
+        entry["characterFlight"] = "unlimited";
+        entry["buildCost"] = -1;
+        Push();
+        Assert.Equal(original, RulesApi.Preset("flight-modes"));
+    }
+
+    // A preset's value the enum does not define (a number in a server file: the JSON reader takes one) has no registry name: the
+    // entry leaves it out, the preset keeps it, and the other presets' list is not refused for it.
+    [Fact]
+    public void AnUndefinedFlightModeIsLeftOutOfThePresetsEntry()
+    {
+        File.WriteAllText(Path.Combine(_dir, "odd-flight.json"), """{"characterFlight":7,"characterFlightTakeoff":9,"freeCrafting":true}""");
+        _fake.EchoEntries = true;
+        var preset = RulesApi.Preset("odd-flight")!;
+        Assert.Equal((CharacterFlightMode)7, preset.CharacterFlight);
+        var entry = _fake.Entries["server:odd-flight"]!.AsObject();
+        Assert.False(entry.ContainsKey("characterFlight") || entry.ContainsKey("characterFlightTakeoff"));
+        Assert.True(entry["freeCrafting"]!.GetValue<bool>());
+        entry["freeCrafting"] = false;
+        Push();
+        Assert.Equal(preset with { FreeCrafting = false }, RulesApi.Preset("odd-flight"));
+    }
+
+    // An edit is the preset's value, so rules.json, the build's hooks and the player's game hold it exactly as they hold the
+    // same value set in a preset: the same EffectiveRules and the same Denied reasons.
+    [Fact]
+    public void FlightAndFreeCraftingEditsAreHeldAsThePresetsOwnValues()
+    {
+        File.WriteAllText(Path.Combine(_dir, "edited.json"), """{"characterFlight":"Off","freeCrafting":false}""");
+        _fake.EchoEntries = true;
+        Assert.NotNull(RulesApi.Preset("edited"));
+        var entry = _fake.Entries["server:edited"]!;
+        entry["characterFlight"] = "unlimited";
+        entry["characterFlightTakeoff"] = "flightKey";
+        entry["freeCrafting"] = true;
+        Push();
+        var edited = RulesApi.Preset("edited")!;
+        var preset = new PlayerRules { CharacterFlight = CharacterFlightMode.Unlimited, CharacterFlightTakeoff = CharacterFlightTakeoff.FlightKey, FreeCrafting = true };
+        Assert.Equal(preset, edited);
+
+        EffectiveRules Held(PlayerRules r, RulesLimits limits, uint hooks, bool keyReady) =>
+            RulesRuntime.WithFlightKey(RulesCrafting.Supported(RulesMath.Combine(new EntityId(5), [(null, r)], limits), hooks), default, keyReady);
+        void Same(RulesLimits limits, uint hooks, bool keyReady, CharacterFlightMode flight, CharacterFlightTakeoff takeoff, bool free, string[] denied)
+        {
+            var a = Held(edited, limits, hooks, keyReady);
+            var b = Held(preset, limits, hooks, keyReady);
+            Assert.True(a.SameAs(b) && a.Denied.SequenceEqual(b.Denied), $"{a} / {b}");
+            Assert.Equal((flight, takeoff, free), (a.CharacterFlight, a.CharacterFlightTakeoff, a.FreeCrafting));
+            Assert.Equal(denied, a.Denied);
+        }
+        const uint hooked = RulesNative.HookFlight | RulesNative.HookCraft;
+        // rules.json's defaults: no character flight (allowCharacterFlight false), free crafting allowed
+        Same(RulesLimits.Default, hooked, true, CharacterFlightMode.Off, CharacterFlightTakeoff.FlightKey, true, ["characterFlight"]);
+        // the server allows flight and denies free crafting
+        var limits = new RulesPolicy { AllowCharacterFlight = true, AllowFreeCrafting = false }.Limits;
+        Same(limits, hooked, true, CharacterFlightMode.Unlimited, CharacterFlightTakeoff.FlightKey, false, ["freeCrafting"]);
+        // a build without the hooks
+        limits = new RulesPolicy { AllowCharacterFlight = true }.Limits;
+        Same(limits, 0, true, CharacterFlightMode.Off, CharacterFlightTakeoff.FlightKey, false, ["freeCraftingUnavailable", "characterFlightUnavailable"]);
+        // a player whose game has no flight key takes off by jumping
+        Same(limits, hooked, false, CharacterFlightMode.Unlimited, CharacterFlightTakeoff.Jump, true, ["characterFlightTakeoffUnavailable"]);
+        // all granted: the player's game gets free crafting with its other rules (kiln:rules message 0): joinedClient now
+        var granted = Held(edited, limits, hooked, true);
+        Assert.Equal(CharacterFlightMode.Unlimited, granted.CharacterFlight);
+        Assert.Empty(granted.Denied);
+        var sent = RulesNet.PartOf(RulesNet.MessageOf(granted.Native));
+        Assert.NotEqual(0u, sent.Flags & RulesNative.FreeCrafting);
+        Assert.NotEqual(0u, sent.Flags & RulesNative.CharacterFlight);
+        Assert.NotEqual(0u, sent.Flags & RulesNative.FlightKey);
+    }
+
+    // A data pack that sets all six of 0.1.6's fields at once: each comes back as the preset's own value.
+    [Fact]
+    public void APackSettingEveryFieldOfSchema016ReachesThePreset()
+    {
+        File.WriteAllText(Path.Combine(_dir, "all-016.json"), """{"buildCost":1}""");
+        _fake.EchoEntries = true;
+        var original = RulesApi.Preset("all-016")!;
+        var entry = _fake.Entries["server:all-016"]!;
+        entry["flightPose"] = "levitate";
+        entry["flightVerticalSpeed"] = 4;
+        entry["flightVerticalSprintFactor"] = 1.5;
+        entry["characterFlight"] = "buildingArea";
+        entry["characterFlightTakeoff"] = "flightKey";
+        entry["freeCrafting"] = true;
+        Push();
+        Assert.Equal(original with
+        {
+            FlightPose = FlightPose.Levitate, FlightVerticalSpeed = 4, FlightVerticalSprintFactor = 1.5,
+            CharacterFlight = CharacterFlightMode.BuildingArea, CharacterFlightTakeoff = CharacterFlightTakeoff.FlightKey, FreeCrafting = true,
+        }, RulesApi.Preset("all-016"));
+    }
+
+    private static string Camel(string name) => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(name);
 
     [Fact]
     public void ResolvedToolSettingsReachEffectiveRulesWithinServerLimits()

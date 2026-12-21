@@ -598,6 +598,75 @@ static void kiln_compiled_in() {
           ("flightVerticalSprintFactor has no upper limit: " + out).c_str());
 }
 
+// since 1.0 (schema 0.1.6): characterFlight and characterFlightTakeoff by the registry's lowerCamel names (the C# enums',
+// CharacterFlightMode and CharacterFlightTakeoff), freeCrafting a switch. Each refusal names the field's own rule, so a schema
+// without the field (which refuses it as unknown) fails here. A data pack sets all six 0.1.6 fields of one preset at once.
+static void kiln_player_rules_016() {
+    Schema schema = generated_schema();
+    Host h;
+    for (const auto& [name, text] : kKilnDeclared) {
+        std::vector<std::string> errs;
+        h.declare_text(text, "kiln", std::string("kiln:schema/registry/kiln/") + name + ".json", 0, true, schema, &errs);
+    }
+    h.merge_into(&schema);
+    std::string why, out;
+    CHECK(!h.provide("kiln:playerRules", "kiln", true, json{{"server:x", {{"characterFlight", "sideways"}}}}, &why) &&
+              why.find("characterFlight: \"sideways\" is not one of off, unlimited, buildingArea") != std::string::npos,
+          ("characterFlight takes one of the registry's names: " + why).c_str());
+    CHECK(!h.provide("kiln:playerRules", "kiln", true, json{{"server:x", {{"characterFlight", 1}}}}, &why) &&
+              why.find("characterFlight: one of the names is expected") != std::string::npos,
+          ("characterFlight is a name, not a number: " + why).c_str());
+    CHECK(!h.provide("kiln:playerRules", "kiln", true, json{{"server:x", {{"characterFlightTakeoff", "hover"}}}}, &why) &&
+              why.find("characterFlightTakeoff: \"hover\" is not one of jump, flightKey") != std::string::npos,
+          ("characterFlightTakeoff takes one of the registry's names: " + why).c_str());
+    CHECK(!h.provide("kiln:playerRules", "kiln", true, json{{"server:x", {{"freeCrafting", 1}}}}, &why) &&
+              why.find("freeCrafting: true or false is expected") != std::string::npos,
+          ("freeCrafting is a switch: " + why).c_str());
+
+    // every name the binder writes (PlayerRulesRegistry.Give: the C# name in lowerCamel) is accepted and reads back as given
+    for (const char* mode : {"off", "unlimited", "buildingArea"})
+        for (const char* takeoff : {"jump", "flightKey"}) {
+            const json entries = {{"server:fliers", {{"characterFlight", mode}, {"characterFlightTakeoff", takeoff}, {"freeCrafting", false}}}};
+            CHECK(h.provide("kiln:playerRules", "kiln", true, entries, &why), why.c_str());
+            CHECK(h.read(0, "kiln:playerRules", "server:fliers", "characterFlight", &out) == KILN_OK && out == json(mode).dump(),
+                  ("characterFlight reads back: " + out).c_str());
+            CHECK(h.read(0, "kiln:playerRules", "server:fliers", "characterFlightTakeoff", &out) == KILN_OK && out == json(takeoff).dump(),
+                  ("characterFlightTakeoff reads back: " + out).c_str());
+            CHECK(h.read(0, "kiln:playerRules", "server:fliers", "freeCrafting", &out) == KILN_OK && out == "false",
+                  ("freeCrafting reads back: " + out).c_str());
+        }
+
+    // a pack that sets all six fields 0.1.6 adds, over a preset that names only some of them; a name in any case is kept as declared
+    BaseModel base;
+    h.base_into(&base);
+    ModInput m;
+    m.id = "flight-pack";
+    std::vector<Refusal> refused;
+    std::string err;
+    const auto section = json::parse(R"({"alter": [
+        {"registry": "kiln:playerRules", "select": {"id": "server:fliers"}, "field": "characterFlight", "op": "Unlimited"},
+        {"registry": "kiln:playerRules", "select": {"id": "server:fliers"}, "field": "characterFlightTakeoff", "op": {"set": "flightKey"}},
+        {"registry": "kiln:playerRules", "select": {"id": "server:fliers"}, "field": "freeCrafting", "op": true},
+        {"registry": "kiln:playerRules", "select": {"id": "server:fliers"}, "field": "flightPose", "op": "hover"},
+        {"registry": "kiln:playerRules", "select": {"id": "server:fliers"}, "field": "flightVerticalSpeed", "op": {"mul": 0.5}},
+        {"registry": "kiln:playerRules", "select": {"id": "server:fliers"}, "field": "flightVerticalSprintFactor", "op": 1}]})");
+    const bool parsed = lower_section(section, m.id, "1.0.0", "content/flight.json", schema, &m.batches, &refused, &err);
+    for (const Refusal& x : refused) std::printf("  refused: %s\n", x.reason.c_str());
+    CHECK(parsed && refused.empty(), ("a pack's edits of kiln:playerRules' 0.1.6 fields: " + err).c_str());
+    h.take(compose(schema, base, {}, {m}), {m});
+    const json fliers = {{"server:fliers", {{"characterFlight", "off"}, {"freeCrafting", false}, {"flightVerticalSpeed", 3.0}}}};
+    CHECK(h.provide("kiln:playerRules", "kiln", true, fliers, &why), why.c_str());
+    const std::pair<const char*, const char*> want[] = {
+        {"characterFlight", "\"unlimited\""}, {"characterFlightTakeoff", "\"flightKey\""}, {"freeCrafting", "true"},
+        {"flightPose", "\"hover\""}, {"flightVerticalSpeed", "1.5"}, {"flightVerticalSprintFactor", "1.0"}};
+    for (const auto& [field, value] : want)
+        CHECK(h.read(2, "kiln:playerRules", "server:fliers", field, &out) == KILN_OK && out == value,
+              (std::string("the pack's ") + field + ": " + out + " (want " + value + ")").c_str());
+    // the preset's own values stay below the pack's
+    CHECK(h.read(0, "kiln:playerRules", "server:fliers", "characterFlight", &out) == KILN_OK && out == "\"off\"",
+          ("the preset's characterFlight below the pack: " + out).c_str());
+}
+
 // kiln.registry.declared's C table over a Host: owners bound to mods, Kiln's own owners, callbacks, copies out.
 static std::string fake_mod(KilnOwner o, bool* revoked) {
     *revoked = o == 99;
@@ -1241,6 +1310,7 @@ int main(int argc, char** argv) {
     recompose_cost();
     kiln_schemas(argc > 1 ? argv[1] : nullptr);
     kiln_compiled_in();
+    kiln_player_rules_016();
     review_hostile_shapes();  // R1
     review_value_bound();  // R2
     review_revert_is_the_owners();  // R3

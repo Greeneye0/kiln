@@ -526,6 +526,13 @@ fn registry_clients_knows_player_rules_flight_fields() {
     check(json!([edit("flightVerticalSpeed", json!({"mul": 0.5}))]), "kiln");
     check(json!([edit("flightVerticalSprintFactor", json!(1))]), "kiln");
     check(json!([edit("digRadius", json!(2)), edit("flightVerticalSpeed", json!(3))]), "kiln");
+    // 0.1.6 too: the flight's mode and take-off, and free crafting (the player's game enables Craft from the rule it gets over
+    // kiln:rules), alone and next to a serverOnly field; kept consumables alone stay the server's
+    check(json!([edit("characterFlight", json!("unlimited"))]), "kiln");
+    check(json!([edit("characterFlightTakeoff", json!("flightKey"))]), "kiln");
+    check(json!([edit("freeCrafting", json!(true))]), "kiln");
+    check(json!([edit("keepConsumables", json!(true)), edit("freeCrafting", json!(false))]), "kiln");
+    check(json!([edit("keepConsumables", json!(true))]), "none");
     std::fs::remove_dir_all(root).unwrap();
 }
 

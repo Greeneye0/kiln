@@ -16,8 +16,8 @@ namespace Kiln;
 internal static class PlayerRulesRegistry
 {
     internal const string Name = "kiln:playerRules";
-    // the schema's fields: the rules that are one value, except CharacterFlight, CharacterFlightTakeoff and FreeCrafting, which
-    // the schema does not have yet (the struct rules GlideBoost, GlideSteer and Water stay the preset's)
+    // the schema's fields: the rules that are one value except SkillCost, which the schema does not have yet (the struct rules
+    // GlideBoost, GlideSteer and Water stay the preset's)
     internal static readonly string[] Fields =
     [
         "flyAnywhere", "flightCarriesBody", "buildOutsideBases", "ignoreNoBuildZones", "ignoreEnemiesNearby", "buildInShroud",
@@ -26,14 +26,33 @@ internal static class PlayerRulesRegistry
         "keepBuildsOutsideBases", "buildCost", "buildRefund", "keepConsumables", "digDamage", "invulnerable",
         "noFallDamage", "minHealth", "minStamina", "minMana", "freezeShroudTimer", "minShroudTime", "unlimitedGliding", "glideSink", "noClip",
         "noGlider", "fallSpeed",  // since 0.2.0-dev.32.12
-        PoseField, "flightVerticalSpeed", "flightVerticalSprintFactor",  // since 1.0 (schema 0.1.6)
+        "flightPose", "flightVerticalSpeed", "flightVerticalSprintFactor",  // since 1.0 (schema 0.1.6)
+        "characterFlight", "characterFlightTakeoff", "freeCrafting",  // since 1.0 (schema 0.1.6)
         "digRadius", "rakeRadius", "overgrowthRadius", "decayRadius", "mineAnyMaterial",  // since 0.2.0-dev.32.16
         "playerCompassDistance", "playerNameplateDistance", "playerNearDistance",
     ];
     private const string AltarFlags = "activeAltarPlacement";
-    // The registry's enum names are lowerCamel (superman, hover, none, levitate); PlayerRules' JSON writes FlightPose's own
-    // names (Levitate).
-    private const string PoseField = "flightPose";
+
+    // The enum fields. The registry's names are the C# enum's in lowerCamel (off, unlimited, buildingArea; jump, flightKey;
+    // superman, hover, none, levitate); PlayerRules' JSON writes the enum's own names (BuildingArea, FlightKey, Levitate).
+    private static readonly Dictionary<string, EnumNames> Enums = new()
+    {
+        ["characterFlight"] = EnumNames.Of<CharacterFlightMode>(),
+        ["characterFlightTakeoff"] = EnumNames.Of<CharacterFlightTakeoff>(),
+        ["flightPose"] = EnumNames.Of<FlightPose>(),
+    };
+
+    /// <summary>One enum's names both ways. <see cref="ToRegistry"/>: the registry's name for the enum's own name, null for a
+    /// value the enum does not define (a number). <see cref="ToOwn"/>: the enum's own name for a registry name, letters only (no
+    /// numbers, no comma lists) in any case, null for a name the enum does not define.</summary>
+    private sealed record EnumNames(Func<string, string?> ToRegistry, Func<string, string?> ToOwn)
+    {
+        public static EnumNames Of<T>() where T : struct, Enum => new(
+            own => own.All(char.IsAsciiLetter) && Enum.TryParse(own, false, out T v) && Enum.IsDefined(v)
+                ? JsonNamingPolicy.CamelCase.ConvertName(v.ToString()) : null,
+            name => name.All(char.IsAsciiLetter) && Enum.TryParse(name, true, out T v) && Enum.IsDefined(v) ? v.ToString() : null);
+    }
+
     private static readonly ActiveAltarPlacementRules[] PlacementFlags = Enum.GetValues<ActiveAltarPlacementRules>();
     private static readonly object Gate = new();
     private static string _given = "";
@@ -67,13 +86,11 @@ internal static class PlayerRulesRegistry
                 if (f == AltarFlags && now is JsonArray flags)
                     now = JsonValue.Create(flags.Count == 0 ? nameof(ActiveAltarPlacementRules.None)
                         : string.Join(", ", flags.Select(v => v?.ToString())));
-                // A pose name the rules do not know keeps the preset's, as every value the rules refuse.
-                if (f == PoseField)
+                // An enum name the rules do not know keeps the preset's value, as every value the rules refuse.
+                if (Enums.TryGetValue(f, out var map))
                 {
-                    if (now is not JsonValue poseName || !poseName.TryGetValue(out string? text) || !text.All(char.IsAsciiLetter) ||
-                        !Enum.TryParse(text, true, out FlightPose pose) || !Enum.IsDefined(pose))
-                        continue;
-                    now = JsonValue.Create(pose.ToString());
+                    if (now is not JsonValue given || !given.TryGetValue(out string? text) || map.ToOwn(text) is not { } own) continue;
+                    now = JsonValue.Create(own);
                 }
                 if (JsonNode.DeepEquals(json[f], now)) continue;
                 json[f] = now.DeepClone();
@@ -109,8 +126,12 @@ internal static class PlayerRulesRegistry
                             flagNames.Add(JsonNamingPolicy.CamelCase.ConvertName(flag.ToString()));
                     e[f] = flagNames;
                 }
-                else if (f == PoseField && r.FlightPose is { } pose && Enum.IsDefined(pose))
-                    e[f] = JsonNamingPolicy.CamelCase.ConvertName(pose.ToString());
+                else if (Enums.TryGetValue(f, out var map))
+                {
+                    // a value the enum does not define has no registry name: the entry leaves it out, and the preset keeps it
+                    if (x is JsonValue own && own.TryGetValue(out string? ownName) && map.ToRegistry(ownName) is { } registryName)
+                        e[f] = registryName;
+                }
                 else e[f] = x.DeepClone();
             }
             var id = IdOf(n, sourceOf(n));
