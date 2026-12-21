@@ -5,6 +5,7 @@
 use crate::state::{blocking, dirs};
 use kiln_manage::config::{self, ConfigDocument, ConfigFileInfo, ConfigTarget, NativeModSwitch, NativeUserState, SchemaSnapshot};
 use kiln_manage::mod_settings::SettingsRemoval;
+use kiln_manage::server::instance::{InstanceKind, ServerInstance, ServerRunner};
 use kiln_manage::{Error, ErrorCode};
 use std::path::PathBuf;
 
@@ -21,11 +22,17 @@ pub fn config_dir(target: &ConfigTarget) -> Result<PathBuf, Error> {
             Ok(d.profile(id).join("config"))
         }
         ConfigTarget::Game(id) => Ok(crate::state::game(id)?.path.join(kiln_manage::paths::game::CONFIG)),
-        ConfigTarget::Server(id) => {
-            let s = kiln_manage::server::instance::get(id)?;
-            let dir = s.dir.ok_or_else(|| Error::new(ErrorCode::Unsupported, "Remote servers edit configs through the admin pages."))?;
-            Ok(dir.join(kiln_manage::paths::game::CONFIG))
-        }
+        ConfigTarget::Server(id) => server_config_dir(&kiln_manage::server::instance::get(id)?),
+    }
+}
+
+/// A server's `kiln/config` on this PC. A server on another machine (over SSH, rented, behind a control port) has none
+/// here, also when its record names a folder (that folder is the other machine's): its configs are its admin pages'.
+fn server_config_dir(s: &ServerInstance) -> Result<PathBuf, Error> {
+    let elsewhere = s.kind == InstanceKind::Remote || matches!(s.runner, ServerRunner::Remote | ServerRunner::Rented | ServerRunner::Control);
+    match &s.dir {
+        Some(dir) if !elsewhere => Ok(dir.join(kiln_manage::paths::game::CONFIG)),
+        _ => Err(Error::new(ErrorCode::Unsupported, "Remote servers edit configs through the admin pages.")),
     }
 }
 
@@ -607,5 +614,24 @@ mod open_folder_tests {
             assert_eq!(e.code, ErrorCode::NotFound, "{id:?}: {e:?}");
         }
         let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    /// A server on another machine has no config folder here, also when its record names a folder (review of kiln#385):
+    /// "Open config folder" would open that path's nearest folder on this PC, and config_list would list an empty one.
+    /// Its Configs window says "Configs unavailable" instead, without the button.
+    #[test]
+    fn only_a_server_on_this_pc_has_a_config_folder() {
+        let srv = |kind, runner, dir: Option<&str>| ServerInstance { id: "s".into(), name: "S".into(), kind, dir: dir.map(PathBuf::from),
+            port: 15637, query_port: 15637, wine: None, policy: "any".into(), source: "launcher".into(), remote: None, runner,
+            prefix: None, backup_dir: None, kilnctl: None, stop_timeout_s: 90 };
+        for runner in [ServerRunner::Kilnctl, ServerRunner::Steam, ServerRunner::Windows] {
+            assert_eq!(server_config_dir(&srv(InstanceKind::Local, runner, Some("/srv/s"))).unwrap(), PathBuf::from("/srv/s").join("kiln/config"));
+        }
+        for (kind, runner, dir) in [(InstanceKind::Local, ServerRunner::Remote, Some("/srv/enshrouded/frostwood")),
+            (InstanceKind::Remote, ServerRunner::Kilnctl, Some("/srv/s")), (InstanceKind::Remote, ServerRunner::Rented, None),
+            (InstanceKind::Remote, ServerRunner::Control, None), (InstanceKind::Local, ServerRunner::Kilnctl, None)] {
+            let e = server_config_dir(&srv(kind, runner, dir)).unwrap_err();
+            assert_eq!(e.code, ErrorCode::Unsupported, "{kind:?} {runner:?} {dir:?}: {e:?}");
+        }
     }
 }
