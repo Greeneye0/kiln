@@ -760,7 +760,10 @@ public sealed record EffectiveRules
     public CharacterFlightTakeoff CharacterFlightTakeoff { get; init; }
 
     /// <summary>How the character looks while it flies (<see cref="PlayerRules.FlightPose"/>): the last rule set's choice,
-    /// else <see cref="Kiln.FlightPose.Superman"/>. It changes nothing while there is no flight. Since 0.2.0-dev.32.37.</summary>
+    /// else <see cref="Kiln.FlightPose.Superman"/>. The pose in effect: <see cref="Kiln.FlightPose.Superman"/> also where
+    /// <see cref="Kiln.FlightPose.Levitate"/> is chosen but this server or the player's game cannot show it (that player
+    /// flies as <see cref="Kiln.FlightPose.Superman"/> on both sides until their game confirms it). It changes nothing
+    /// while there is no flight. Since 0.2.0-dev.32.37.</summary>
     public FlightPose FlightPose { get; init; }
 
     /// <summary>How fast the character flies up and down in m/s (<see cref="PlayerRules.FlightVerticalSpeed"/>): the last

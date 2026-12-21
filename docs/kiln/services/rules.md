@@ -1289,6 +1289,8 @@ aiming keep their own animations.
 The server and the flier's game both need dev.32.38 or later with `rules.flight_levitate` and the flight and pose hooks.
 The client confirms support in the existing `kiln:rules` message 2. Until then, both worlds use `Superman` for that
 player. A dev.32.37 client never sends the pose bit, so it keeps the default look when a mod selects `Levitate`.
+`Rules.Of(player).FlightPose` reads the pose in effect: `Superman` for such a player until their game confirms it, and
+for every player on a server without the upright idle. `EffectiveRules.Denied` names nothing for this fallback.
 Older servers cannot read the new JSON name. Keep the older choices on those servers.
 
 For `Superman` and `Hover`, the game has no sideways flight clips. Kiln uses the sideways part of the character's
