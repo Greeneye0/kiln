@@ -10,7 +10,9 @@
 //    locaId, never by its place, and the content sync does not send it: the receiver's config brings it, to the row with that locaId.
 //  - Config adds: a config a Configurations array lacks is added by pointing the array's 8-byte header at a copy in
 //    Kiln's memory (each element's self-relative offset rebased) plus a new element built from an existing entry of
-//    that config id elsewhere in the game data. The header is the owner's layer; revert = the original 8 bytes.
+//    that config id elsewhere in the game data, one per (array, config id) whoever adds it; its value is a slot as any
+//    other. Each owner's layer on the header is evaluated: the list below with that owner's configs after it, so every
+//    owner's adds reach the game (packs in load order, then code); revert = the original 8 bytes.
 //  - Event order: the sequence walker (server 0x34620) stops at the first event at or after the window's end, so a
 //    sub-sequence's events must stay sorted by time. After time changes, the events header points at a sorted copy
 //    (an internal layer), recomputed from the effective times whenever layers change.
@@ -55,14 +57,34 @@ struct SlotInfo {
 };
 std::unordered_map<uintptr_t, SlotInfo> g_info;
 
-// config adds: (owner, header) -> the element data this owner added, in order
+// config adds: (owner, header) -> the configs this owner adds to that array, in order
 struct Added {
     uint32_t id;
     uintptr_t data;
     uint32_t hash, size;
+    std::vector<uintptr_t> leaves{};  // the config's slots this owner put (its value, a field of it)
 };
 std::map<std::pair<KilnOwner, uintptr_t>, std::vector<Added>> g_added;
 std::unordered_map<uintptr_t, uintptr_t> g_added_data;  // an added element's data -> its Configurations array header
+// The configs packs and code add: one element per (configs header, config id) in Kiln's near memory, made once per world and never
+// freed, whoever adds it, so the same config added by two owners is one config whose value is a slot as any other (two values: the
+// later owner's wins, a conflict). Each owner's layer on the header is evaluated (store_put_eval_below): the list below with this
+// owner's configs after it, one already there not added twice (the registry's rule for its adds, registry_live.cpp cfg_list_eval).
+// So every owner's adds reach the game, in the layers' order (packs in load order, then code), and an owner that goes takes its own
+// adds alone. Before, each owner's layer was the game's list with its own adds: the top one's alone reached the game.
+struct SharedConfig {
+    uintptr_t data;
+    uint32_t hash, size;
+};
+std::map<std::pair<uintptr_t, uint32_t>, SharedConfig> g_shared;            // (header, config id) -> the element
+std::unordered_map<uintptr_t, std::pair<uintptr_t, uint32_t>> g_shared_of;  // an element's data -> (header, config id)
+// An owner whose layer is the game's list with its own adds and nothing below ({"mul": 1} on an added config: the content sync's
+// "match the server"): a plain layer, as before.
+std::set<std::pair<KilnOwner, uintptr_t>> g_added_exact;
+// The lists made, by (header, the list below's 8 bytes, the configs put after it): the same layers make the same list again, at
+// every flush, without new memory (a copy is never freed: the game may still read it).
+std::map<std::vector<uintptr_t>, uintptr_t> g_list_copies;
+std::set<uintptr_t> g_list_failed;  // headers whose list a layer could not make: logged once
 // The blocks config adds made in Kiln's near memory (never freed), each with the configs header it was made for: each added
 // config and each array add_config writes (the game's elements, then the added ones). A config add points an entry's configs
 // out of its resource, so the bounded reads of a resource (gd_variant_slots, the registry views) read the blocks made for a
@@ -212,6 +234,146 @@ void pair_tooltip(KilnOwner owner, uint64_t seq, uint32_t section, const GEntry&
 }
 
 // ---- config adds ----
+// The header of the list `below` (8 bytes, the list at `header`) with each of `adds` the list lacks after it. The copy is Kiln's near
+// memory, made once per (header, below, adds put after it). false + why: the list stays as it is.
+bool list_with(uintptr_t header, const std::vector<SharedConfig>& adds, const uint8_t* below, uint8_t* out, std::string* why) {
+    std::memcpy(out, below, 8);
+    int32_t rel = 0;
+    uint32_t n = 0;
+    std::memcpy(&rel, below, 4), std::memcpy(&n, below + 4, 4);
+    if (!rel) n = 0;
+    if (n > 100000) return *why = "the configs are not readable", false;
+    const uintptr_t data = n ? header + static_cast<intptr_t>(rel) : 0;
+    std::vector<SharedConfig> els;
+    std::unordered_set<uintptr_t> have;
+    for (uint32_t i = 0; i < n; ++i) {
+        uint8_t b[12] = {};
+        if (!rd(data + static_cast<uintptr_t>(i) * 12, b, 12)) return *why = "the configs are not readable", false;
+        SharedConfig x{};
+        int32_t r = 0;
+        std::memcpy(&x.hash, b, 4), std::memcpy(&r, b + 4, 4), std::memcpy(&x.size, b + 8, 4);
+        x.data = x.hash ? data + static_cast<uintptr_t>(i) * 12 + 4 + static_cast<intptr_t>(r) : 0;
+        els.push_back(x), have.insert(x.data);
+    }
+    uint64_t below8 = 0;
+    std::memcpy(&below8, below, 8);
+    std::vector<uintptr_t> key{header, static_cast<uintptr_t>(below8)};
+    for (const SharedConfig& a : adds)
+        if (have.insert(a.data).second) els.push_back(a), key.push_back(a.data);
+    if (els.size() == n) return true;  // the list below holds them all already
+    uintptr_t arr = 0;
+    if (const auto it = g_list_copies.find(key); it != g_list_copies.end()) {
+        arr = it->second;
+    } else {
+        auto* p = static_cast<uint8_t*>(near_alloc(header, els.size() * 12));
+        if (!p) return *why = "no memory near the configs", false;
+        arr = reinterpret_cast<uintptr_t>(p);
+        for (size_t i = 0; i < els.size(); ++i) {
+            const uintptr_t el = arr + i * 12;
+            const int64_t r = els[i].data ? static_cast<int64_t>(els[i].data) - static_cast<int64_t>(el + 4) : 0;
+            if (r < INT32_MIN || r > INT32_MAX) return *why = "the configs are out of reach", false;
+            const int32_t r32 = static_cast<int32_t>(r);
+            std::memcpy(p + i * 12, &els[i].hash, 4), std::memcpy(p + i * 12 + 4, &r32, 4), std::memcpy(p + i * 12 + 8, &els[i].size, 4);
+        }
+        note_added_bytes(arr, els.size() * 12, header);
+        g_list_copies.emplace(std::move(key), arr);
+    }
+    const int64_t hrel = static_cast<int64_t>(arr) - static_cast<int64_t>(header);
+    if (hrel < INT32_MIN || hrel > INT32_MAX) return *why = "the configs are out of reach", false;
+    const int32_t h32 = static_cast<int32_t>(hrel);
+    const uint32_t total = static_cast<uint32_t>(els.size());
+    std::memcpy(out, &h32, 4), std::memcpy(out + 4, &total, 4);
+    return true;
+}
+
+// The element of config `id` for the list at `header`, made from the exemplar the first time (its loca tag cleared: no tooltip).
+const SharedConfig* shared_config(uintptr_t header, uint32_t id, const Exemplar& ex, const TType* vt, std::string* err) {
+    if (const auto it = g_shared.find({header, id}); it != g_shared.end()) return &it->second;
+    auto* p = static_cast<uint8_t*>(near_alloc(header, ex.size));
+    if (!p) return *err = "no memory near the configs", nullptr;
+    const uintptr_t data = reinterpret_cast<uintptr_t>(p);
+    note_added_bytes(data, ex.size, header);
+    std::memcpy(p, ex.bytes.data(), ex.size);
+    if (const TField* lt = vt->field("locaTag"); lt && lt->offset + 16 <= ex.size) std::memset(p + lt->offset, 0, 16);  // no tooltip
+    g_shared_of[data] = {header, id};
+    g_added_data[data] = header;
+    return &(g_shared[{header, id}] = SharedConfig{data, ex.hash, ex.size});
+}
+
+// The owner's layer on a configs list: its adds after the list below (evaluated), or after a "match the server" the game's list
+// with its adds (plain). No adds and no "match the server": its layer comes off.
+bool put_list(KilnOwner owner, uint64_t seq, uint32_t section, const GEntry& e, uintptr_t header, const std::string& hpath,
+              uintptr_t configs, const char* array, const std::string& source, std::string* err) {
+    const auto key = std::make_pair(owner, header);
+    const auto it = g_added.find(key);
+    const bool exact = g_added_exact.count(key) != 0;
+    std::vector<SharedConfig> adds;
+    if (it != g_added.end())
+        for (const Added& a : it->second) adds.push_back(SharedConfig{a.data, a.hash, a.size});
+    if (adds.empty() && !exact) {
+        if (it != g_added.end()) g_added.erase(it);
+        store_drop(owner, header);
+        return true;
+    }
+    // over the game's list first: an add that cannot be made is this entry's error now, not a layer that adds nothing
+    uint8_t ob[16], hb[16] = {};
+    original_bytes(header, 8, ob);
+    if (!list_with(header, adds, ob, hb, err)) return false;
+    Field hf;
+    hf.bytes = 8, hf.vt = KILN_CV_NONE, hf.type_name = "keen::impact::ConfigurationArray";
+    bool ok = false;
+    if (exact) {
+        ok = put(owner, seq, section, e, hpath, hf, header, hb, source, kSubAdd);
+    } else {
+        const std::string what = std::string(section_name(section)) + " " + e.name + "." + hpath;
+        LayerEval ev = [header, adds, what](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+            if (list_with(header, adds, below, out, why)) return true;
+            if (g_list_failed.insert(header).second) LOGW("gamedata: %s: configs added: %s (the list stays as below)", what.c_str(), why->c_str());
+            return false;
+        };
+        ok = store_put_eval_below(owner, seq, GD_KIND_BASE + section, e.id, path_index(hpath), kSubAdd, header, 8, std::move(ev), source);
+        if (ok) {
+            SlotInfo& si = g_info[header];
+            si.section = section, si.id = e.id, si.name = e.name, si.path = hpath, si.f = hf, si.sub = kSubAdd, si.follow = false;
+        }
+    }
+    if (!ok) return *err = "the configs are not readable", false;
+    SlotInfo& si = g_info[header];
+    if (configs) si.configs = configs;
+    if (array && *array) si.array = array;
+    store_set_gate(header);  // written after the values of its entry (its configs' values among them), as the registry's list
+    return true;
+}
+// The list's path and Configurations as the owner's first add named them (an add after that goes by an existing config's path).
+std::string list_path(uintptr_t header, uintptr_t* configs, const char** array) {
+    const auto inf = g_info.find(header);
+    if (inf == g_info.end()) return "";
+    *configs = inf->second.configs, *array = inf->second.array;
+    return inf->second.path;
+}
+
+// This owner's add of config `id` to the list at `header` comes off, with its values of the config; false: it had none.
+bool remove_config(KilnOwner owner, uintptr_t header, uint32_t id) {
+    const auto it = g_added.find({owner, header});
+    if (it == g_added.end()) return false;
+    auto a = std::find_if(it->second.begin(), it->second.end(), [&](const Added& x) { return x.id == id; });
+    if (a == it->second.end()) return false;
+    for (uintptr_t at : a->leaves) store_drop(owner, at);
+    it->second.erase(a);
+    return true;
+}
+// Every add of this owner to the list at `header` comes off, its values and its layer on the list ("match the server" too).
+bool drop_adds(KilnOwner owner, uintptr_t header) {
+    bool any = false;
+    if (const auto it = g_added.find({owner, header}); it != g_added.end()) {
+        for (const Added& a : it->second)
+            for (uintptr_t at : a.leaves) any = store_drop(owner, at) || any;
+        g_added.erase(it);
+    }
+    g_added_exact.erase({owner, header});
+    return store_drop(owner, header) || any;
+}
+
 bool add_config(KilnOwner owner, uint64_t seq, uint32_t section, const GEntry& e, const Resolved& r, const gjson& value,
                 const std::string& source, std::string* err) {
     Exemplar ex;
@@ -226,26 +388,13 @@ bool add_config(KilnOwner owner, uint64_t seq, uint32_t section, const GEntry& e
         return false;
     }
     const uintptr_t header = r.add_configs + af->offset;
-    auto& mine = g_added[{owner, header}];
-    uintptr_t data = 0;
-    for (const Added& a : mine)
-        if (a.id == r.add_id) data = a.data;
-    const bool fresh = data == 0;
-    if (fresh) {
-        data = reinterpret_cast<uintptr_t>(near_alloc(header, ex.size));
-        if (!data) {
-            *err = "no memory near the configs";
-            return false;
-        }
-        note_added_bytes(data, ex.size, header);
-        std::memcpy(reinterpret_cast<void*>(data), ex.bytes.data(), ex.size);
-        if (const TField* lt = vt->field("locaTag")) std::memset(reinterpret_cast<void*>(data + lt->offset), 0, 16);  // no tooltip
-    }
-    // the value inside the new element (Kiln's memory: written directly, it is this owner's element)
+    const SharedConfig* sc = shared_config(header, r.add_id, ex, vt, err);
+    if (!sc) return false;
+    // the field this entry sets, in the config (its value unless the path names another)
     std::vector<Resolved> rs;
     std::string rerr;
     const std::string sub = r.add_rest.empty() ? "value" : r.add_rest;
-    if (!resolve(Root::Plain, Node{vt, data}, sub, &rs, &rerr) || rs.size() != 1) {
+    if (!resolve(Root::Plain, Node{vt, sc->data}, sub, &rs, &rerr) || rs.size() != 1) {
         *err = "the config has no " + sub + " (" + rerr + ")";
         return false;
     }
@@ -254,78 +403,40 @@ bool add_config(KilnOwner owner, uint64_t seq, uint32_t section, const GEntry& e
         *err = sub + " is not a single value";
         return false;
     }
-    uint8_t b[16];
+    const uintptr_t at = rs[0].node.addr + f.offset;
+    uint8_t orig[16], b[16];
+    original_bytes(at, f.bytes, orig);  // the config's own value (the exemplar's): an op is computed on it, as on a game value
     bool reset = false;
-    if (!parse_leaf(f, value, reinterpret_cast<const uint8_t*>(rs[0].node.addr + f.offset), b, &reset, err)) return false;
+    if (!parse_leaf(f, value, orig, b, &reset, err)) return false;
     if (reset) {  // {"reset": true} on an added config: this owner's adds of that array come off
-        g_added.erase({owner, header});
-        store_drop(owner, header);
+        drop_adds(owner, header);
         return true;
     }
-    std::memcpy(reinterpret_cast<void*>(rs[0].node.addr + f.offset), b, f.bytes);
-    if (fresh) {
-        mine.push_back(Added{r.add_id, data, ex.hash, ex.size});
-        g_added_data[data] = header;
-    }
-    // the array: the game's original elements (rebased) + this owner's added ones
-    uint8_t ob[16];
-    original_bytes(header, 8, ob);
-    int32_t orel = 0;
-    uint32_t on = 0;
-    std::memcpy(&orel, ob, 4);
-    std::memcpy(&on, ob + 4, 4);
-    const uintptr_t odata = orel ? header + static_cast<intptr_t>(orel) : 0;
-    const uint32_t total = on + static_cast<uint32_t>(mine.size());
-    auto* arr = static_cast<uint8_t*>(near_alloc(header, total * 12));
-    if (!arr) {
-        *err = "no memory near the configs";
-        return false;
-    }
-    const uintptr_t abase = reinterpret_cast<uintptr_t>(arr);
-    note_added_bytes(abase, static_cast<size_t>(total) * 12, header);
-    auto write_el = [&](uint32_t i, uint32_t hash, uintptr_t d, uint32_t size) {
-        const uintptr_t el = abase + i * 12;
-        const int64_t rel = static_cast<int64_t>(d) - static_cast<int64_t>(el + 4);
-        const int32_t r32 = static_cast<int32_t>(rel);
-        std::memcpy(arr + i * 12, &hash, 4);
-        std::memcpy(arr + i * 12 + 4, &r32, 4);
-        std::memcpy(arr + i * 12 + 8, &size, 4);
-        return rel >= INT32_MIN && rel <= INT32_MAX;
-    };
-    for (uint32_t i = 0; i < on; ++i) {
-        uint32_t h = 0, sz = 0;
-        uintptr_t d = 0;
-        if (!blob_variant(odata + i * 12, &h, &d, &sz) || !write_el(i, h, d, sz)) {
-            *err = "the configs are out of reach";
-            return false;
-        }
-    }
-    for (size_t k = 0; k < mine.size(); ++k)
-        if (!write_el(on + static_cast<uint32_t>(k), mine[k].hash, mine[k].data, mine[k].size)) {
-            *err = "the configs are out of reach";
-            return false;
-        }
-    const int64_t hrel = static_cast<int64_t>(abase) - static_cast<int64_t>(header);
-    if (hrel < INT32_MIN || hrel > INT32_MAX) {
-        *err = "the configs are out of reach";
-        return false;
-    }
-    uint8_t hb[16] = {};
-    const int32_t h32 = static_cast<int32_t>(hrel);
-    std::memcpy(hb, &h32, 4);
-    std::memcpy(hb + 4, &total, 4);
-    Field hf;
-    hf.bytes = 8, hf.vt = KILN_CV_NONE, hf.type_name = "keen::impact::ConfigurationArray";
     const std::string prefix = r.path.substr(0, r.path.size() - (config_name(r.add_id).size() + (r.add_rest.empty() ? 0 : r.add_rest.size() + 1)));
     std::string ppath = prefix;
     if (!ppath.empty() && ppath.back() == '.') ppath.pop_back();
-    if (!put(owner, seq, section, e, ppath + (ppath.empty() ? "" : ".") + array, hf, header, hb, source, kSubAdd)) {
-        *err = "the configs are not readable";
+    const std::string hpath = ppath + (ppath.empty() ? "" : ".") + array;
+    auto& mine = g_added[{owner, header}];
+    auto a = std::find_if(mine.begin(), mine.end(), [&](const Added& x) { return x.id == r.add_id; });
+    const bool fresh = a == mine.end();
+    if (fresh) {
+        mine.push_back(Added{r.add_id, sc->data, sc->hash, sc->size});
+        a = mine.end() - 1;
+    }
+    if (!put(owner, seq, section, e, r.path, f, at, b, source)) {
+        if (fresh) mine.erase(a);
+        *err = "the config is not readable";
         return false;
     }
-    SlotInfo& si = g_info[header];
-    si.configs = r.add_configs;
-    si.array = array;
+    if (std::find(a->leaves.begin(), a->leaves.end(), at) == a->leaves.end()) a->leaves.push_back(at);
+    if (!put_list(owner, seq, section, e, header, hpath, r.add_configs, array, source, err)) {
+        if (fresh) {
+            remove_config(owner, header, r.add_id);
+            std::string ignored;
+            put_list(owner, seq, section, e, header, hpath, r.add_configs, array, source, &ignored);  // its layer as it was
+        }
+        return false;
+    }
     return true;
 }
 
@@ -586,7 +697,10 @@ bool config_add_bytes(uintptr_t begin, size_t size, uintptr_t address, size_t co
     return h >= begin && h - begin <= size && 8 <= size - (h - begin);
 }
 
-void forget_added(KilnOwner owner, uintptr_t header) { g_added.erase({owner, header}); }
+void forget_added(KilnOwner owner, uintptr_t header) {
+    g_added.erase({owner, header});
+    g_added_exact.erase({owner, header});
+}
 
 KilnOwner internal_owner() { return g_internal; }
 std::string slot_path(int32_t field) {
@@ -649,16 +763,19 @@ uint32_t apply_value(KilnOwner owner, uint64_t seq, uint32_t section, const GEnt
             continue;
         }
         // {"mul": 1} on a config that only exists because some owner added it (the content sync's "match the server"):
-        // this owner's layer puts the game's own list back
+        // this owner's layer puts the game's own list back, with the configs this owner adds itself (its own add of this one off)
         if (r.config && value.is_object() && value.contains("mul") && value["mul"] == 1 && !value.contains("add")) {
             if (auto ad = g_added_data.find(r.config); ad != g_added_data.end()) {
-                uint8_t ob[16];
-                original_bytes(ad->second, 8, ob);
-                Field hf;
-                hf.bytes = 8, hf.vt = KILN_CV_NONE, hf.type_name = "keen::impact::ConfigurationArray";
-                auto inf = g_info.find(ad->second);
-                const std::string ap = inf != g_info.end() ? inf->second.path : r.path;
-                if (put(owner, seq, section, e, ap, hf, ad->second, ob, source, kSubAdd)) ++n;
+                const uintptr_t h = ad->second;
+                uintptr_t configs = 0;
+                const char* array = "";
+                std::string ap = list_path(h, &configs, &array);
+                if (ap.empty()) ap = r.path;
+                if (const auto sh = g_shared_of.find(r.config); sh != g_shared_of.end()) remove_config(owner, h, sh->second.second);
+                g_added_exact.insert({owner, h});
+                std::string aerr;
+                if (put_list(owner, seq, section, e, h, ap, configs, array, source, &aerr)) ++n;
+                else errs->push_back(std::string(section_name(section)) + " " + e.name + "." + r.path + ": " + aerr);
                 continue;
             }
         }
@@ -690,6 +807,39 @@ uint32_t apply_value(KilnOwner owner, uint64_t seq, uint32_t section, const GEnt
         else if (!put(owner, seq, section, e, r.path, f, at, b, source)) {
             errs->push_back(std::string(section_name(section)) + " " + e.name + "." + r.path + ": not readable");
             continue;
+        }
+        // a config packs or code added (another owner, or this one in an earlier document): a value of it adds it for this owner too,
+        // so it stays while any owner that sets it does; a reset of its value takes this owner's add off
+        if (const auto sh = r.config ? g_shared_of.find(r.config) : g_shared_of.end(); sh != g_shared_of.end()) {
+            const uintptr_t h = sh->second.first;
+            const uint32_t id = sh->second.second;
+            const TField* own = r.config_type ? r.config_type->field("value") : nullptr;
+            const bool whole = own && r.config + own->offset == r.node.addr;  // the path names the config (its value)
+            Added* a = nullptr;
+            if (const auto it = g_added.find({owner, h}); it != g_added.end())
+                for (Added& x : it->second)
+                    if (x.id == id) a = &x;
+            bool relist = false;
+            if (reset) {
+                relist = whole && remove_config(owner, h, id);
+            } else if (!a) {
+                const auto el = g_shared.find({h, id});
+                if (el != g_shared.end()) {
+                    g_added[{owner, h}].push_back(Added{id, el->second.data, el->second.hash, el->second.size, {at}});
+                    relist = true;
+                }
+            } else if (std::find(a->leaves.begin(), a->leaves.end(), at) == a->leaves.end()) {
+                a->leaves.push_back(at);
+            }
+            if (relist) {
+                leaf.reset();  // the list moves: not a leaf value
+                uintptr_t configs = 0;
+                const char* array = "";
+                std::string ap = list_path(h, &configs, &array);
+                std::string lerr;
+                if (ap.empty() || !put_list(owner, seq, section, e, h, ap, configs, array, source, &lerr))
+                    errs->push_back(std::string(section_name(section)) + " " + e.name + "." + r.path + ": " + (lerr.empty() ? "the configs are not readable" : lerr));
+            }
         }
         pair_tooltip(owner, seq, section, e, r, f, b, reset, source);
         // a sequence reference next to its id (ItemSequence {sequenceId, sequence}): the id follows (FNV-1a of the GUID)
@@ -807,16 +957,17 @@ bool reset_path(KilnOwner owner, uint32_t section, const GEntry& e, const std::s
             });
         }
     }
-    // config adds below this path
-    for (auto it = g_added.begin(); it != g_added.end();) {
-        auto inf = g_info.find(it->first.second);
-        if (it->first.first == owner && inf != g_info.end() && inf->second.id == e.id && inf->second.section == section &&
-            inf->second.path.rfind(path.substr(0, path.find('.')), 0) == 0) {
-            any = store_drop(owner, it->first.second) || any;
-            it = g_added.erase(it);
-        } else {
-            ++it;
-        }
+    // config adds below this path (their values with them), and a "match the server" there
+    std::set<uintptr_t> lists;
+    for (const auto& [k, adds] : g_added)
+        if (k.first == owner) lists.insert(k.second);
+    for (const auto& k : g_added_exact)
+        if (k.first == owner) lists.insert(k.second);
+    for (uintptr_t h : lists) {
+        auto inf = g_info.find(h);
+        if (inf != g_info.end() && inf->second.id == e.id && inf->second.section == section &&
+            inf->second.path.rfind(path.substr(0, path.find('.')), 0) == 0)
+            any = drop_adds(owner, h) || any;
     }
     return any;
 }
@@ -965,6 +1116,7 @@ void gd_packs_begin() {
     // apply_all_packs drops every pack owner's layers: their config adds go with them
     for (auto it = g_added.begin(); it != g_added.end();)
         it = owner_label(it->first.first).rfind("pack ", 0) == 0 ? g_added.erase(it) : std::next(it);
+    std::erase_if(g_added_exact, [](const auto& k) { return owner_label(k.first).rfind("pack ", 0) == 0; });
     std::lock_guard lock(g_ext_mu);
     g_in_packs = true;
     g_ext_cur.clear();
@@ -1014,6 +1166,7 @@ uint32_t gd_pack_rollback(KilnOwner owner) {
             } else {
                 ++it;
             }
+        std::erase_if(g_added_exact, [&](const auto& k) { return k.first == owner; });
     }
     // other services' sections: what the owner's packs applied comes off (every source of the owner: the service takes
     // its whole part off), and this application forgets them; its packs that apply again in its place apply theirs again
@@ -1039,6 +1192,7 @@ uint32_t gd_pack_rollback(KilnOwner owner) {
 
 void gd_owner_gone(KilnOwner owner) {
     for (auto it = g_added.begin(); it != g_added.end();) it = it->first.first == owner ? g_added.erase(it) : std::next(it);
+    std::erase_if(g_added_exact, [&](const auto& k) { return k.first == owner; });
     const std::string ot = owner_text(owner);
     std::vector<const External*> xs;
     {
@@ -2120,6 +2274,11 @@ void ext_world_reset() {
 void changes_world_reset() {
     g_added.clear();
     g_added_data.clear();
+    g_shared.clear();
+    g_shared_of.clear();
+    g_added_exact.clear();
+    g_list_copies.clear();
+    g_list_failed.clear();
     g_ui_lists.clear();
     g_touched.clear();
     g_info.clear();

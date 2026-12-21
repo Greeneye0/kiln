@@ -105,7 +105,9 @@ which only sizes the search for candidates; see [creatures.md](creatures.md), "S
     its program uses its default Small) is added: the list is re-pointed at a longer copy with an element built from
     an existing config of that id elsewhere in the game data (for an id no game data sets: one of the same program
     variable type, given the new id). Its value type is that config's (`PushBackForce` enum names, numbers, template
-    names, ...).
+    names, ...). Several mods (or code) adding configs to one list: every one's adds reach the game, after the game's own
+    configs, in data-pack load order (code after the packs); a mod that unloads takes only its own adds off. The same config
+    added by two is one config with the later one's value (a conflict, as for any field); the list itself is no conflict.
 - **Read-only**: identity fields (`guid`, `configId`, `configGuid`, `objectId`, `buffTypeId`, `resourceId`, `itemId`,
   `programId`); BlobStrings (names). References (`TemplateReference`, `ObjectReference<…>`) are writable when Kiln can
   check the target: a loaded resource of that type, by GUID or by name (`"SpawnTemplate": "Explosion_Player_Spell_IceBolt_1"`),
