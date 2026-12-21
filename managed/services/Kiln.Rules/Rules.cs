@@ -528,7 +528,8 @@ public sealed class RulesPolicy
     [Comment("Falls may do no damage for a player (NoFallDamage).")]
     public bool AllowNoFallDamage { get; set; } = true;
 
-    /// <summary>Allows requesting <see cref="PlayerRules.FreeCrafting"/>. Currently unavailable without an authoritative transaction hook. Default true.</summary>
+    /// <summary>Allows requesting <see cref="PlayerRules.FreeCrafting"/>. Where this build has no recipe-payment hook it stays
+    /// denied (<c>freeCraftingUnavailable</c>) either way. Default true.</summary>
     [Comment("Allows requesting FreeCrafting; currently unavailable without an authoritative transaction hook.")]
     public bool AllowFreeCrafting { get; set; } = true;
 

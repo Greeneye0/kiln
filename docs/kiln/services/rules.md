@@ -539,7 +539,8 @@ hooks are installed (`FreeCrafting`, `KeptConsumables`, `MapReveal`, `CraftButto
 `ConsumablesKept`).
 
 `freeCrafting` is a `kiln:playerRules` field too (since 1.0): a preset edit or data pack sets it to `true` or `false` (an
-explicit `false` on `kiln:creative` keeps `/creative`'s request off). The same limits and hooks decide as for a preset
+explicit `false` on the Creative preset keeps `/creative`'s request off; its entry is `server:creative` once Kiln has
+written `rules/creative.json`, which it does when it starts, else `kiln:creative`). The same limits and hooks decide as for a preset
 that sets it (`allowFreeCrafting`; `freeCraftingUnavailable`). Its joined client is `now`: the server sends the rule to a
 Kiln player's game with the player's other rules (kiln:rules), and that game's crafting menus enable Craft without the
 materials (kiln.items' dry run asks `kiln_rules_free_crafting_preview`), while the craft itself is the server's.
