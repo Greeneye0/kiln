@@ -12,6 +12,10 @@ public sealed partial class ReplTestMod
 
     private static bool Same(ReadOnlyMemory<byte> a, byte[]? b) => b is not null && a.Span.SequenceEqual(b);
 
+    // this mod's owner at kiln.repl, read as Replication's own members read theirs (TryCaller, then OwnerOf)
+    private static ulong ReplOwner() =>
+        Replication.TryCaller("ReplTest", out var mod) ? Replication.OwnerOf(mod) : throw new InvalidOperationException("ReplTest has unloaded");
+
     // Every phase on the fakes it gets; returns the fakes the release phase frees.
     private async Task<IReadOnlyList<(int Machine, int Slot)>> Inspector(EntityId chest, EntityId can, IReadOnlyList<(int Machine, int Slot)> fakes,
         int max)
@@ -133,7 +137,7 @@ public sealed partial class ReplTestMod
         await Steps(20);
         var (fakesOn, on) = await FreshCreates(chest, can, 4);
         watch.Dispose();
-        Replication.StopStats(Replication.OwnerOfCaller());
+        Replication.StopStats(ReplOwner());
         await Steps(3);
         ReplicationLabInternals.HookCost(reset: true);
         var (fakes, off) = await FreshCreates(chest, can, 4);
@@ -217,7 +221,7 @@ public sealed partial class ReplTestMod
             $"{c.FrameIntervalP50Ns / 1e6:0.0} ms) and {ofSend * 100:0.0} % of the send step's p50 ({c.SendStepP50Ns / 1e3:0} us, mean " +
             $"{c.SendStepMeanNs / 1e3:0} us); allocations inside hook code {c.Allocations}; watch records {c.WatchRecords}, dropped {c.WatchDropped}, events {events}");
         // a 5 s capture of one fake for tools/replinspect (the lab script checks the file); measured after the window
-        var captured = ReplCommands.CaptureFor(Replication.OwnerOfCaller(), $"0x{FakeId(fakes[0].Machine):x}", 5);
+        var captured = ReplCommands.CaptureFor(ReplOwner(), $"0x{FakeId(fakes[0].Machine):x}", 5);
         Info($"capture: {captured}");
         var end = Environment.TickCount64 + 6_500;
         while (Environment.TickCount64 < end)

@@ -21,6 +21,11 @@ internal static partial class Ops
         }
     }
 
+    // Kiln.Admin's owner at kiln.repl, read as Replication's own members read theirs (TryCaller, then OwnerOf). A late call (the
+    // op's code running after Kiln.Admin unloaded) turns nothing on or off and answers an error.
+    private static ulong ReplOwner(string op) =>
+        Replication.TryCaller("Kiln.Admin " + op, out var mod) ? Replication.OwnerOf(mod) : throw new AdminError("Kiln.Admin has unloaded");
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool RegisterReplication(Bridge bridge)
     {
@@ -29,10 +34,10 @@ internal static partial class Ops
         {
             if (req["off"] is JsonValue ov && ov.TryGetValue<bool>(out var off) && off)
             {
-                Replication.StopStats(Replication.OwnerOfCaller());
+                Replication.StopStats(ReplOwner("repl_stats"));
                 return new JsonObject { ["on"] = false };
             }
-            var first = !Replication.StatsOn(Replication.OwnerOfCaller());
+            var first = !Replication.StatsOn(ReplOwner("repl_stats"));
             var rows = Replication.Stats();
             return new JsonObject
             {
@@ -101,7 +106,7 @@ internal static partial class Ops
             var seconds = req["seconds"] is JsonValue sv && sv.TryGetValue<int>(out var s) ? s : throw new AdminError("seconds required");
             try
             {
-                return new JsonObject { ["message"] = ReplCommands.CaptureFor(Replication.OwnerOfCaller(), text, seconds) };
+                return new JsonObject { ["message"] = ReplCommands.CaptureFor(ReplOwner("repl_capture"), text, seconds) };
             }
             catch (CommandException ex)
             {
