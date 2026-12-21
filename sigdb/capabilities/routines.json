@@ -417,7 +417,7 @@
             "keen::ecs::NpcInteractionState.IsPlayingSequence"
           ],
           "literals": [
-            "native/services/routines/engine.h:203 the event list's blocks are 0x800 bytes with an 8-byte head, the next number at +2, and NpcCommandEvent is 72 bytes with npcId at 12 (the shape's bytes are fixed in @routines/CommandList; the event's are checked against the game's reflection)",
+            "native/services/routines/engine.h:205 the event list's blocks are 0x800 bytes with an 8-byte head, the next number at +2, and NpcCommandEvent is 72 bytes with npcId at 12 (the shape's bytes are fixed in @routines/CommandList; the event's are checked against the game's reflection)",
             "native/services/routines/engine.h:56 keen::active_npc::State Idle (compiled in; only the count 18 is checked)"
           ],
           "at": "native/services/routines/hooks.cpp:296-310"

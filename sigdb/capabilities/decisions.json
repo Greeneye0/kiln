@@ -97,19 +97,19 @@
           "kiln.window_clock"
         ],
         "literals": [
-          "native/services/decisions/build_core.h:191-198 transform: s32.32 position at +0/+8/+0x10, rotation quaternion at +0x18 (the request's position and rotation)"
+          "native/services/decisions/build_core.h:196-203 transform: s32.32 position at +0/+8/+0x10, rotation quaternion at +0x18 (the request's position and rotation)"
         ]
       },
       "hooks": [
         {
           "symbol": "events/BuildBlockHead",
           "mode": "steer",
-          "at": "native/services/decisions/build_piece.cpp:252"
+          "at": "native/services/decisions/build_piece.cpp:253"
         },
         {
           "symbol": "events/BuildPropHead",
           "mode": "steer",
-          "at": "native/services/decisions/build_piece.cpp:258"
+          "at": "native/services/decisions/build_piece.cpp:259"
         }
       ],
       "writes": [
@@ -150,18 +150,18 @@
             "keen::WorldTransform.scale"
           ],
           "literals": [
-            "native/services/decisions/build_core.h:58-59 the cursor transform copied at the hold is the selector's 0x38 bytes; the hand-back compares its first 0x34 (position, orientation, scale: the rest is padding)"
+            "native/services/decisions/build_core.h:59-60 the cursor transform copied at the hold is the selector's 0x38 bytes; the hand-back compares its first 0x34 (position, orientation, scale: the rest is padding)"
           ],
-          "at": "native/services/decisions/build_core.h:443-445"
+          "at": "native/services/decisions/build_core.h:449-451"
         }
       ],
       "api": [
         "PiecePlacingEvent"
       ],
       "evidence": [
-        "native/services/decisions/build_piece.cpp:197-245",
-        "native/services/decisions/build_core.h:107-171",
-        "native/services/decisions/build_core.h:177-187",
+        "native/services/decisions/build_piece.cpp:198-246",
+        "native/services/decisions/build_core.h:109-173",
+        "native/services/decisions/build_core.h:182-192",
         "native/services/decisions/decisions.cpp:658",
         "sigdb/symbols/server.d/decisions-build.json:214",
         "tools/sigport/tests/test_decisions_build.py:116"
@@ -414,12 +414,12 @@
         {
           "symbol": "events/BuildBlockHead",
           "mode": "steer",
-          "at": "native/services/decisions/build_piece.cpp:252"
+          "at": "native/services/decisions/build_piece.cpp:253"
         },
         {
           "symbol": "events/BuildPropHead",
           "mode": "steer",
-          "at": "native/services/decisions/build_piece.cpp:258"
+          "at": "native/services/decisions/build_piece.cpp:259"
         }
       ],
       "writes": [
@@ -498,9 +498,9 @@
             "keen::WorldTransform.scale"
           ],
           "literals": [
-            "native/services/decisions/build_core.h:58-59 the cursor transform copied at the hold is the selector's 0x38 bytes; the hand-back compares its first 0x34 (position, orientation, scale: the rest is padding)"
+            "native/services/decisions/build_core.h:59-60 the cursor transform copied at the hold is the selector's 0x38 bytes; the hand-back compares its first 0x34 (position, orientation, scale: the rest is padding)"
           ],
-          "at": "native/services/decisions/build_core.h:443-445"
+          "at": "native/services/decisions/build_core.h:449-451"
         }
       ],
       "api": [
