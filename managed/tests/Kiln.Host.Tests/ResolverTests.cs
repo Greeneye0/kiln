@@ -117,7 +117,7 @@ public sealed class ResolverTests
             new ModCandidate { Directory = "/mods/broken", Error = "kiln.mod.json: id 'Bad' must match" }], env);
         Assert.Equal(["a", "devkiln"], Order(r));
         Assert.Contains("duplicate mod id 'a' (also in folder a)", r.Rejected.Single(x => x.Candidate.Directory == "/mods/copy").Reason);
-        Assert.Equal($"needs Kiln API {future}; this Kiln provides API {runtime}", Why(r, "api"));
+        Assert.Equal($"needs Kiln API {future}; this Kiln provides API {runtime}. Update Kiln", Why(r, "api"));
         Assert.Equal("needs feature missing.feature, unavailable on this game build", Why(r, "feat"));
         Assert.Equal("needs Kiln >=0.5; this is Kiln 0.1.0-dev", Why(r, "newkiln"));
         Assert.Equal("kiln.mod.json: id 'Bad' must match", Why(r, "broken"));
@@ -136,7 +136,7 @@ public sealed class ResolverTests
 
         var old = On("0.2.0", Next());
         Assert.Empty(old.Order);
-        Assert.Equal("needs Kiln API 0.3; this Kiln provides API 0.2.0", Why(old, "next"));
+        Assert.Equal("needs Kiln API 0.3; this Kiln provides API 0.2.0. Update Kiln", Why(old, "next"));
         Assert.Equal(ModState.Failed, old.Rejected.Single().State);
 
         var now = On("0.3.0", Next());

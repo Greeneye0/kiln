@@ -318,6 +318,24 @@ impl VersionRange {
         self.sets.iter().any(|set| set.iter().all(|c| c.test(v)))
     }
 
+    /// VersionRange.EndsBelow: every alternative has an upper bound (or a pin) that `v` is past.
+    pub fn ends_below(&self, v: &SemVersion) -> bool {
+        self.sets.iter().all(|set| set.iter().any(|c| match c.op {
+            Op::Lt | Op::Le => !c.test(v),
+            Op::Eq => v.compare(&c.version) == Ordering::Greater,
+            Op::Gt | Op::Ge => false,
+        }))
+    }
+
+    /// VersionRange.StartsAbove: every alternative has a lower bound (or a pin) that `v` has not reached.
+    pub fn starts_above(&self, v: &SemVersion) -> bool {
+        self.sets.iter().all(|set| set.iter().any(|c| match c.op {
+            Op::Gt | Op::Ge => !c.test(v),
+            Op::Eq => v.compare(&c.version) == Ordering::Less,
+            Op::Lt | Op::Le => false,
+        }))
+    }
+
     /// Only for the Kiln core dependency: a plain alternative also accepts a dev build as its release.
     /// An alternative mentioning a prerelease must match the actual version; generated -0 upper bounds do not count.
     pub fn satisfies_kiln(&self, v: &SemVersion) -> bool {
@@ -392,6 +410,24 @@ impl ApiRequirement {
     /// ApiRequirement.Admits: the range as written, or the 0.x floor carried to a stable 1.x API up to `last_zero`.
     pub fn admits(&self, runtime: &SemVersion, last_zero: Option<&SemVersion>) -> bool {
         self.range.satisfies(runtime) || self.floor.as_ref().is_some_and(|f| carries_zero_floor(f, runtime, last_zero))
+    }
+
+    /// ApiRequirement.Advice: what to do about a refusal, to put after "needs Kiln API X; this Kiln provides API Y";
+    /// empty when there is no one thing to say (a gap in the range, or a range past 0.x that this Kiln is past). The line
+    /// the mod's author is asked to write is offered only where it loads: not on Kiln 2.x, nor on a pre-release 1.x API.
+    pub fn advice(&self, runtime: &SemVersion, last_zero: Option<&SemVersion>) -> &'static str {
+        let (below, above) = (self.range.ends_below(runtime), self.range.starts_above(runtime));
+        if above && !below {
+            return ". Update Kiln";
+        }
+        let written = SemVersion::new(0, 2, 0); // "apiVersion": "0.2"
+        if below && !above && self.range.ends_below(&SemVersion::new(1, 0, 0))
+            && (VersionRange::at_least_same_major(&written).satisfies(runtime) || carries_zero_floor(&written, runtime, last_zero))
+        {
+            ". Look for a newer version of this mod; its author fixes this with \"apiVersion\": \"0.2\" in kiln.mod.json"
+        } else {
+            ""
+        }
     }
 
     /// [`ApiRequirement::admits`] with this build's cutoff ([`last_zero_api`]).

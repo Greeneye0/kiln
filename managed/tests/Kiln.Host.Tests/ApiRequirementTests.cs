@@ -72,21 +72,56 @@ public sealed class ApiRequirementTests
             Mod("core-any", z.ToString(), ""","dependencies":{"kiln":">=0.2"}"""));
         Assert.Equal(["built-early", "built-last", "core-any", "future-range"], r.Order.Select(c => c.Id));
         // a floor past the last 0.x API was never a compatible 0.x mod; explicit ranges and pins keep their meaning
-        Assert.Equal($"needs Kiln API {next}; this Kiln provides API 1.0.0", Why(r, "future-floor"));
-        Assert.Equal($"needs Kiln API ^{z}; this Kiln provides API 1.0.0", Why(r, "caret"));
-        Assert.Equal($"needs Kiln API ={z}; this Kiln provides API 1.0.0", Why(r, "pinned"));
-        Assert.Equal($"needs Kiln API >={z} <1; this Kiln provides API 1.0.0", Why(r, "before-one"));
+        Assert.Equal($"needs Kiln API {next}; this Kiln provides API 1.0.0{Newer}", Why(r, "future-floor"));
+        Assert.Equal($"needs Kiln API ^{z}; this Kiln provides API 1.0.0{Newer}", Why(r, "caret"));
+        Assert.Equal($"needs Kiln API ={z}; this Kiln provides API 1.0.0{Newer}", Why(r, "pinned"));
+        Assert.Equal($"needs Kiln API >={z} <1; this Kiln provides API 1.0.0{Newer}", Why(r, "before-one"));
         Assert.Equal("needs Kiln ^0.2; this is Kiln 1.0.0", Why(r, "core-old"));
 
         // the same mods on this build's own API: the same-major reading, as before
         var here = On(z, Mod("built-last", z.ToString()), Mod("future-floor", next.ToString()), Mod("caret", "^" + z));
         Assert.Equal(["built-last", "caret"], here.Order.Select(c => c.Id));
-        Assert.Equal($"needs Kiln API {next}; this Kiln provides API {z}", Why(here, "future-floor"));
+        Assert.Equal($"needs Kiln API {next}; this Kiln provides API {z}{Update}", Why(here, "future-floor"));
 
         // never on 2.x, and not on a 1.x pre-release
         Assert.Empty(On(SemVersion.Parse("2.0.0"), Mod("built-last", z.ToString())).Order);
         Assert.Empty(On(SemVersion.Parse("1.1.0-beta.1"), Mod("built-last", z.ToString())).Order);
         Assert.Single(On(SemVersion.Parse("1.4.2+ci.7"), Mod("built-last", z.ToString())).Order);
+    }
+
+    private const string Newer = ". Look for a newer version of this mod; its author fixes this with \"apiVersion\": \"0.2\" in kiln.mod.json";
+    private const string Update = ". Update Kiln";
+
+    private static void SaysWhatToDo(SemVersion runtime, params (string Api, string Advice)[] cases)
+    {
+        var r = On(runtime, [.. cases.Select((c, i) => Mod("m" + i, c.Api))]);
+        Assert.Equal(cases.Select(c => $"needs Kiln API {c.Api}; this Kiln provides API {runtime}{c.Advice}"),
+            cases.Select((_, i) => Why(r, "m" + i)));
+    }
+
+    [Fact]
+    public void A_refusal_on_a_simulated_api_1_x_host_says_what_to_do()
+    {
+        SaysWhatToDo(One,
+            // the range ends before this Kiln
+            ("^0.2", Newer), ("~0.2", Newer), (">=0.2 <1", Newer), ("=0.2.69", Newer), ("0.x", Newer), ("0.99", Newer),
+            // a later API than this Kiln has
+            ("^1.1", Update), (">=1.1", Update), ("2.0", Update),
+            // neither: a gap in the range, or a 1.x range this Kiln is past
+            ("~0.2 || ^2", ""));
+        SaysWhatToDo(SemVersion.Parse("1.2.0"), ("~1.0", ""), ("=1.1.0", ""), ("^0.2 || ~1.0", ""));
+        // "apiVersion": "0.2" would not load on these, so nobody is told to write it
+        SaysWhatToDo(SemVersion.Parse("1.1.0-beta.1"), ("0.2", ""), ("^0.2", ""));
+        SaysWhatToDo(SemVersion.Parse("2.0.0"), ("0.2", ""), ("^0.2", ""));
+    }
+
+    [Fact]
+    public void A_refusal_on_a_0_x_host_says_what_to_do()
+    {
+        SaysWhatToDo(SemVersion.Parse("0.2.72"),
+            ("~0.1", Newer), ("=0.2.69", Newer), (">=0.1 <0.2", Newer),
+            ("0.2.73", Update), (">=0.2.73", Update), ("^1.0", Update),
+            ("~0.1 || ^1", ""));
     }
 
     [Fact]
