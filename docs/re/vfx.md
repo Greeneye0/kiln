@@ -471,7 +471,7 @@ IsActive clears at the stop is **[hyp]**, as the upload was not traced.
 
 ### 3.6 Kiln's starter modules and their data
 `native/services/vfx/shaders`: `kiln_emitter`, `kiln_sprite`, `kiln_light`, ABI header `kiln_vfx.hlsl`, compiled with `glslc` to
-`build/*.spv` (9.6, 25.6, 12.6 KB; `Shader` capability only). **The parameter layout is `kiln_vfx_params.h`**, plain `#define`s for both HLSL
+`build/*.spv` (11.5, 25.6, 12.6 KB; `Shader` capability only). **The parameter layout is `kiln_vfx_params.h`**, plain `#define`s for both HLSL
 and C++.
 
 Every buffer is declared as raw words with explicit offsets, so struct packing can't differ between compilers. Conservative limits, because
