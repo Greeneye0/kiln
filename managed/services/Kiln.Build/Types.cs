@@ -212,8 +212,8 @@ public sealed class BuildOptions
     /// write of at most 4,194,304 cells, so a bigger pace runs several slices a tick. With
     /// <see cref="MillisecondsPerTick"/> as well, the job stops at whichever comes first. Below 1:
     /// <see cref="ArgumentOutOfRangeException"/>. Other calls ignore it. The tick-rate pause
-    /// (<see cref="BuildJobSettings.MinimumTicksPerSecond"/>) still applies. Undo and redo of the job's entry go at the
-    /// server's pace. Since 0.2.0-dev.32.18.</summary>
+    /// (<see cref="BuildJobSettings.MinimumTicksPerSecond"/>) still applies. Since 1.0 undo and redo of the job's entry go
+    /// at this pace too (before, at the server's). Since 0.2.0-dev.32.18.</summary>
     public int? CellsPerTick { get; init; }
 
     /// <summary>Jobs only (<see cref="Build.StartJob"/>, <see cref="Build.StartPatchJob"/>): this job's own time a tick, in milliseconds, kernel calls

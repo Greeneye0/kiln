@@ -10,9 +10,13 @@ Kiln.BuildHistoryOptions.BasePermission.init -> void
 Kiln.BuildHistoryOptions.BuildHistoryOptions() -> void
 Kiln.BuildHistoryOptions.CancellationToken.get -> System.Threading.CancellationToken
 Kiln.BuildHistoryOptions.CancellationToken.init -> void
+Kiln.BuildHistoryOptions.CellsPerTick.get -> int?
+Kiln.BuildHistoryOptions.CellsPerTick.init -> void
 Kiln.BuildHistoryOptions.<Clone>$() -> Kiln.BuildHistoryOptions!
 Kiln.BuildHistoryOptions.DisplayName.get -> string!
 Kiln.BuildHistoryOptions.Equals(Kiln.BuildHistoryOptions? other) -> bool
+Kiln.BuildHistoryOptions.MillisecondsPerTick.get -> double?
+Kiln.BuildHistoryOptions.MillisecondsPerTick.init -> void
 Kiln.BuildHistoryOptions.RespectZones.get -> bool
 Kiln.BuildHistoryOptions.RespectZones.init -> void
 Kiln.BuildReleaseResult

@@ -545,6 +545,13 @@ finishes in the call, as before; a larger one finishes over the next ticks, and 
 shared budget, and the tick-rate pause of jobs does not pause it. Water steps keep their own pace (128 water steps a
 tick), as before.
 
+**An undo goes at the pace its edit had (since 1.0; a change).** The entry of a job with its own pace (`CellsPerTick`,
+`MillisecondsPerTick`) keeps it, and its undo, the redo of that and so on go at it: a job that wrote a large box in
+seconds is undone in about as long, where it took the server's pace before. Every other entry goes at the server's pace,
+as before. An entry holds at most one job's pace (a job has its own transaction and takes no other), so a tick of an undo
+never does more than a tick of its edit's job could. `BuildHistoryOptions.CellsPerTick` and `MillisecondsPerTick`
+replace the pace for one call, with the meaning and the checks they have in `BuildOptions`.
+
 - **One at a time, in call order.** Undos and redos of every owner queue in call order and never interleave, so two
   reversals of overlapping entries go one after the other. The entry is chosen when the call's turn comes, not when it
   is made: two `Undo(owner)` calls in a row take that owner's two newest entries, the newest first. A queued call whose
@@ -751,8 +758,9 @@ finite time above 0; other values throw `ArgumentOutOfRangeException`. One slice
 slices, so a tick's last slice can go over it. To keep that overrun small, a time-paced job's slices are at most the
 server's `CellsPerTick` cells each (or one engine block, if that is more). That cap only sets how often the clock is checked: the job keeps taking slices
 until its time is used, so with no `CellsPerTick` time is the only bound on what it does in a tick. With both set, it
-stops at whichever comes first. The tick-rate pause (`MinimumTicksPerSecond`) still pauses own-paced jobs. Undo and
-redo of the job's entry go at the server's pace, in the one server-wide queue. Other calls ignore both options.
+stops at whichever comes first. The tick-rate pause (`MinimumTicksPerSecond`) still pauses own-paced jobs. Since 1.0
+undo and redo of the job's entry go at this pace too (before, at the server's), in the one server-wide queue. Other calls
+ignore both options.
 
 ```csharp
 // a big paste at 1 Mi cells or 3 ms a tick, whichever ends first, beside everyone else's jobs

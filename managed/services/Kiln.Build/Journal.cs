@@ -74,6 +74,9 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
     public string Label = "";
     public DateTimeOffset At = DateTimeOffset.UtcNow;
     public readonly List<(CellBox Box, Voxel[] Before, Voxel[] After)> Cells = new();
+    // Since 1.0: the own pace of the job that made it, which its undo and redo keep (null: the server's). A job owns its
+    // transaction and takes none, so an entry has at most one.
+    public EditPace? Pace;
     public readonly List<EntityId> Placed = new();
     public readonly Dictionary<EntityId, PlacedProp> PlacedState = new();
     public readonly List<PlacedProp> Removed = new();
@@ -348,7 +351,7 @@ internal static class Journal
     }
     private static JournalEntry Named(JournalEntry e, JournalEntry inverse)
     {
-        inverse.Id = e.Id; inverse.Label = e.Label; inverse.At = e.At;
+        inverse.Id = e.Id; inverse.Label = e.Label; inverse.At = e.At; inverse.Pace = e.Pace;
         return inverse;
     }
     public static void Clear() { Entries.Clear(); Redos.Clear(); Depths.Clear(); Revisions.Clear(); JournalStates.Clear(); }
@@ -792,6 +795,8 @@ public static partial class Build
     /// <summary>Reverts the newest entry of the calling mod, the supplied owner, or anyone ("*"). Loads tiles first.
     /// Since 0.2.0-dev.32.18 it goes at the job pace: at most <see cref="BuildJobSettings.CellsPerTick"/> cells a tick, in
     /// whole engine blocks, so a large entry finishes over several ticks (one that fits finishes in the call, as before).
+    /// Since 1.0 the entry of a job that had its own pace (<see cref="BuildOptions.CellsPerTick"/>,
+    /// <see cref="BuildOptions.MillisecondsPerTick"/>) keeps it, and <see cref="BuildHistoryOptions"/> can set one.
     /// Undos and redos queue in call order and never interleave: the entry is chosen when this one's turn comes, so two
     /// calls take the two newest entries. Cells changed between steps are kept, as cells changed since the edit are.
     /// Since 1.0 an undo or redo that stops partway (a timeout, its mod unloading) is finished by the next one of that
@@ -875,6 +880,7 @@ public static partial class Build
         if (!ModContext.TryCallerOrRetired("Build.CheckUndo", Assembly.GetCallingAssembly(), out var mod)) return late;
         Ensure("Build.CheckUndo");
         ArgumentNullException.ThrowIfNull(options);
+        EditPace.Check(options.CellsPerTick, options.MillisecondsPerTick, "");
         if (ModContext.LateCall("Build.CheckUndo", mod)) return late;  // the retired instance
         var redo = false;
         var e = Journal.Find(id);
@@ -888,8 +894,8 @@ public static partial class Build
     private static HistoryQueue _history = new();
     internal static HistoryQueue CurrentHistory => _history;
 
-    // Since 0.2.0-dev.32.18 undo and redo go at the job pace (BuildJobSettings.CellsPerTick a tick, whole engine blocks)
-    // and one at a time, in call order, across every owner. A reversal that has used its cells for this tick waits on
+    // Since 0.2.0-dev.32.18 undo and redo go at the job pace (BuildJobSettings.CellsPerTick a tick, whole engine blocks;
+    // since 1.0 the entry's own job pace, or the call's: EditPace) and one at a time, in call order, across every owner. A reversal that has used its cells for this tick waits on
     // Kiln's own job pump (HistoryWait), not a mod's scheduler, which drops queued continuations when its mod unloads.
     // Water steps keep their own pace (128 a tick) and their wait (Water.World.NextTick), as before.
     private static async Task<UndoResult?> ReverseEntry(Func<HashSet<long>?, JournalEntry?> select, bool redo, TimeSpan? timeout,
@@ -941,14 +947,19 @@ public static partial class Build
             var waitStart = DateTime.UtcNow;
             DateTime? tilesSince = null;
             var waterSteps = 0;
-            var left = _jobSettings.CellsPerTick;
+            // The call's own pace, else the one the entry's edit had (since 1.0); null: the server's job pace, as before.
+            var pace = gate?.Pace ?? e.Pace;
+            var left = pace?.PerTick ?? _jobSettings.CellsPerTick;
+            var started = pace?.Start() ?? 0;
             while (!reversal.Done)
             {
                 if (Ended(run, session))
                     throw new BuildException("history: the server world ended during reversal", BuildNative.Unavailable);
                 // (once history has recorded it everything is written: only the gives of a container's items are awaited)
                 if (gate?.Canceled == true && !reversal.Recorded) return reversal.Refused(HistoryRefusal.Canceled);
-                var count = reversal.Step(Math.Max(left, 0), left >= _jobSettings.CellsPerTick, gate);
+                var budget = Math.Max(left, 0);
+                // (the first slice of a tick may split a block the whole tick's cells cannot hold)
+                var count = reversal.Step(pace?.Slice(budget) ?? budget, left >= (pace?.PerTick ?? _jobSettings.CellsPerTick), gate);
                 if (reversal.Denied is { } denied) return reversal.Refused(denied);
                 if (count == 0 && !reversal.Done)
                 {
@@ -973,6 +984,7 @@ public static partial class Build
                             throw new BuildException("history: that water isn't loaded yet (timed out)", BuildNative.Unavailable);
                         await WaterTick(run);
                         if (run.Overtaken) return null;  // the run that got the turn went on with it
+                        started = pace?.Start() ?? 0;
                         continue;
                     }
                     // This tick's cells are used (or what is left holds no whole block): go on next tick.
@@ -984,17 +996,23 @@ public static partial class Build
                             throw new BuildException("history: a voxel tile unloaded during reversal", BuildNative.Unavailable);
                     }
                     await new HistoryWait(run);
-                    left = _jobSettings.CellsPerTick;
+                    left = pace?.PerTick ?? _jobSettings.CellsPerTick;
+                    started = pace?.Start() ?? 0;
                     continue;
                 }
                 waitStart = DateTime.UtcNow; tilesSince = null;
-                if (!reversal.StepWasWater) left -= count;
+                if (!reversal.StepWasWater)
+                {
+                    left -= count;
+                    if (pace?.TimeUp(started) == true) left = 0;  // checked between slices, as a job's
+                }
                 // Bound water reversal work too, including histories joined to ordinary voxel transactions.
                 else if (++waterSteps >= 128 && !reversal.Done)
                 {
                     waterSteps = 0;
                     await WaterTick(run);
                     if (run.Overtaken) return null;
+                    started = pace?.Start() ?? 0;
                 }
             }
             if (!reversal.Recorded) { Journal.Reversed(e, reversal.Inverse, redo, revision); reversal.Recorded = true; }

@@ -2,7 +2,7 @@
 // What one undo or redo may write (BuildHistoryOptions, Kiln 1.0): protection zones, player bases and its own
 // cancellation. All parts are asked before the first write and each again right before its own; Build.CheckUndo asks the
 // same questions through the same code, without a write. One gate per run or check, never kept with the entry:
-// BasePermission is the calling mod's code, and it is dropped when that mod unloads.
+// BasePermission is the calling mod's code, and it is dropped when that mod unloads. It carries the call's own pace too.
 namespace Kiln;
 
 internal readonly record struct HistoryRefusal(BuildRefusal Refusal, uint Zone, CellBox? At)
@@ -70,6 +70,10 @@ internal sealed class HistoryGate
 {
     private readonly EntityId _actor;
     private readonly bool _zones, _bases, _missing;
+    private readonly int? _cells;
+    private readonly double? _milliseconds;
+    // The call's own pace, which replaces the entry's; null: none set.
+    internal readonly EditPace? Pace;
     private Func<PlayerBase, bool>? _permission;  // null with _bases: its mod unloaded
     private CancellationToken _token;
     private bool _canceled;
@@ -86,9 +90,15 @@ internal sealed class HistoryGate
         _permission = options.BasePermission;
         _bases = _permission is not null;
         _token = options.CancellationToken;
+        _cells = options.CellsPerTick; _milliseconds = options.MillisecondsPerTick;
+        Pace = EditPace.Of(_cells, _milliseconds);
     }
 
-    internal void CheckArguments() => ArgumentNullException.ThrowIfNull(_missing ? null : this, "options");
+    internal void CheckArguments()
+    {
+        ArgumentNullException.ThrowIfNull(_missing ? null : this, "options");
+        EditPace.Check(_cells, _milliseconds, "");
+    }
 
     internal bool Canceled => _canceled || _token.IsCancellationRequested;
 

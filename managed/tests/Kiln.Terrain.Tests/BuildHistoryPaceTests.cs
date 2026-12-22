@@ -32,6 +32,111 @@ public sealed class BuildHistoryPaceTests
 
     private static int Count(KilnHarness kiln, CellBox box, Voxel v) => kiln.Run(() => Build.Read(box)).Count(x => x == v);
 
+    // Since 1.0 an undo or redo goes at the pace of the job that made its entry, or the call's own (BuildHistoryOptions).
+
+    // The cells written in the call and then in each tick until it is done.
+    private static List<long> Ticks(KilnHarness kiln, Func<Task<UndoResult?>> call)
+    {
+        var seen = FakeBuildTable.WriteBoxes.Length;
+        var ticks = new List<long>();
+        var task = kiln.Run<Task<UndoResult?>>(() => call());
+        void Note()
+        {
+            ticks.Add(FakeBuildTable.WriteBoxes.Skip(seen).Sum(b => b.Count));
+            seen = FakeBuildTable.WriteBoxes.Length;
+        }
+        Note();
+        while (!task.IsCompleted && ticks.Count < 200) { kiln.Step(); Note(); }
+        Assert.True(task.IsCompletedSuccessfully, task.Exception?.ToString());
+        Assert.True(task.Result!.Complete, task.Result.Reason);
+        return ticks;
+    }
+
+    // A paced job's edit of the box to material 3; the ticks it took.
+    private static int Job(KilnHarness kiln, BuildOptions options, CellBox? box = null)
+    {
+        var job = kiln.Run(() => Build.StartJob(box ?? Big, (_, _) => Voxel.Of(3), options));
+        var ticks = 0;
+        for (; !job.Completed.IsCompleted && ticks < 100; ticks++) kiln.Step();
+        Assert.True(job.Completed.Result.Succeeded, job.Completed.Result.Reason);
+        return ticks;
+    }
+
+    // A clock that moves one millisecond at every look, for jobs and history alike.
+    private sealed class StepClock : IDisposable
+    {
+        private readonly Func<long> _real = EditPace.Clock;
+        private long _now;
+        public StepClock() => EditPace.Clock = () => _now += System.Diagnostics.Stopwatch.Frequency / 1000;
+        public void Dispose() => EditPace.Clock = _real;
+    }
+
+    [Fact]
+    public void The_undo_and_redo_of_a_paced_jobs_entry_go_at_its_pace()
+    {
+        using var kiln = Start(cellsPerTick: 512);
+        Job(kiln, new BuildOptions { Actor = new EntityId(95011), CellsPerTick = 2048 });
+        Assert.Equal([2048L, 2048, 2048, 2048], Ticks(kiln, () => Build.Undo("player:95011")));
+        Assert.Equal([2048L, 2048, 2048, 2048], Ticks(kiln, () => Build.Redo("player:95011")));
+        Assert.Equal([2048L, 2048, 2048, 2048], Ticks(kiln, () => Build.Undo("player:95011")));
+        Reset(kiln);
+    }
+
+    [Fact]
+    public void The_undo_of_a_time_paced_jobs_entry_takes_about_the_ticks_the_edit_took()
+    {
+        using var kiln = Start(cellsPerTick: 512);  // (the most one slice of a time pace may be)
+        using var clock = new StepClock();
+        var edit = Job(kiln, new BuildOptions { Actor = new EntityId(95012), MillisecondsPerTick = 2.5 });  // 16 slices of 512, 3 a tick
+        var undo = Ticks(kiln, () => Build.Undo("player:95012"));
+        Assert.Equal(1536, undo.Max());
+        Assert.InRange(undo.Count, edit - 1, edit + 1);
+        Assert.Equal(8192, Count(kiln, Big, Voxel.Air));
+        Reset(kiln);
+    }
+
+    [Fact]
+    public void The_options_pace_replaces_the_entrys_for_one_call()
+    {
+        using var kiln = Start(cellsPerTick: 2048);
+        Fill(kiln, Big, 3, 95013);  // no pace of its own
+        Assert.Equal([1024L, 1024, 1024, 1024, 1024, 1024, 1024, 1024],
+            Ticks(kiln, () => Build.Undo("player:95013", null, new BuildHistoryOptions { CellsPerTick = 1024 })));
+        Assert.Equal([2048L, 2048, 2048, 2048], Ticks(kiln, () => Build.Redo("player:95013")));  // the server's again
+        kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings { CellsPerTick = 512, MinimumTicksPerSecond = 0 }));
+        using var clock = new StepClock();
+        // (beside Big, which the redo left filled)
+        Job(kiln, new BuildOptions { Actor = new EntityId(95014), CellsPerTick = 4096 }, Big with { X = Big.X + 32 });
+        // a time alone replaces the job's cell pace too: 2 slices of 512 before 1.5 ms have gone
+        var undo = Ticks(kiln, () => Build.Undo("player:95014", null, new BuildHistoryOptions { MillisecondsPerTick = 1.5 }));
+        Assert.Equal(1024, undo.Max());
+        Assert.Equal(8, undo.Count);
+        Reset(kiln);
+    }
+
+    [Fact]
+    public async Task A_bad_pace_faults_the_call_before_anything_is_written()
+    {
+        using var kiln = Start(cellsPerTick: 2048);
+        Fill(kiln, Big, 3, 95015);
+        var id = Build.History("player:95015")[0].Id;
+        FakeBuildTable.ResetCounts();
+        BuildHistoryOptions[] bad =
+            [new() { CellsPerTick = 0 }, new() { MillisecondsPerTick = 0 }, new() { MillisecondsPerTick = double.NaN }];
+        foreach (var options in bad)
+        {
+            // (stepped to its end first: a pace that were taken would leave a task only ticks complete)
+            var undo = kiln.Run(() => Build.Undo("player:95015", null, options));
+            for (var i = 0; i < 20 && !undo.IsCompleted; i++) kiln.Step();
+            Assert.True(undo.IsFaulted, "the pace was accepted");
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => undo);
+            Assert.ThrowsAny<ArgumentException>(() => kiln.Run(() => Build.CheckUndo(id, options)));
+        }
+        Assert.Equal(0, FakeBuildTable.Commits);
+        Assert.Single(Build.History("player:95015"));
+        Reset(kiln);
+    }
+
     [Fact]
     public void A_large_undo_goes_at_the_job_pace_over_several_ticks_in_whole_blocks()
     {

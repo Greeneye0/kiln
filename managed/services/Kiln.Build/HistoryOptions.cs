@@ -34,6 +34,17 @@ public sealed record BuildHistoryOptions
     /// back has written everything, and is not stopped.</summary>
     public CancellationToken CancellationToken { get; init; }
 
+    /// <summary>This call's own pace in cells a tick, with the meaning and the check of
+    /// <see cref="BuildOptions.CellsPerTick"/>. Null with <see cref="MillisecondsPerTick"/> null (the default): the pace the
+    /// entry's edit had (a job's own; else the server's <see cref="BuildJobSettings.CellsPerTick"/>). Either one set
+    /// replaces both for this call. Below 1 faults the call with <see cref="ArgumentOutOfRangeException"/>. Water keeps its
+    /// own 128 steps a tick.</summary>
+    public int? CellsPerTick { get; init; }
+
+    /// <summary>This call's own time a tick in milliseconds, checked between slices, with the meaning and the check of
+    /// <see cref="BuildOptions.MillisecondsPerTick"/>; see <see cref="CellsPerTick"/>. Must be finite and above 0.</summary>
+    public double? MillisecondsPerTick { get; init; }
+
     /// <summary>What the options ask for, never null or empty.</summary>
     public string DisplayName => "undo/redo"
         + (Actor.IsNone ? "" : $" for entity {Actor.Value}")

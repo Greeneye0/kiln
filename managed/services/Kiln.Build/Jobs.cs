@@ -11,7 +11,7 @@ public sealed record BuildJobSettings
 {
     /// <summary>Maximum cells processed (including rollback) each tick. Default 8192. Since 0.2.0-dev.32.18 each undo or
     /// redo also goes at most this many cells a tick (its own pace, beside the jobs' shared budget), in whole engine
-    /// blocks.</summary>
+    /// blocks; since 1.0 the undo and redo of a paced job's entry keep that job's pace instead.</summary>
     public int CellsPerTick { get; init; } = 8192;
     /// <summary>Pause writes/rollback when the observed tick rate is below this. Zero disables the pause. Default 15 Hz.</summary>
     public double MinimumTicksPerSecond { get; init; } = 15;
@@ -97,10 +97,9 @@ public sealed partial class BuildJob
     private string _reason = "";
     private DateTime? _loadingSince;
     private readonly string _notUndoable;
-    // The job's own pace (BuildOptions.CellsPerTick / MillisecondsPerTick, since 0.2.0-dev.32.18); both null: it shares
-    // the server's budget.
-    private readonly int? _cellsPerTick;
-    private readonly double? _millisecondsPerTick;
+    // The job's own pace (BuildOptions.CellsPerTick / MillisecondsPerTick, since 0.2.0-dev.32.18); null: it shares the
+    // server's budget.
+    private readonly EditPace? _pace;
     // Open holds (Hold, since 0.2.0-dev.32.18): the job finishes only when its cells are done and this is 0. Released
     // with Interlocked from any thread; read on the tick.
     private int _holds;
@@ -108,7 +107,8 @@ public sealed partial class BuildJob
     {
         _mod = ModContext.CurrentMod; _lifetime = lifetime;
         _box = box; _edit = edit; _transaction = new(options, lifetime, jobOwned: true);
-        _cellsPerTick = options.CellsPerTick; _millisecondsPerTick = options.MillisecondsPerTick;
+        // the undo and redo of the entry it leaves go at this pace too (since 1.0)
+        _transaction.Entry.Pace = _pace = EditPace.Of(options.CellsPerTick, options.MillisecondsPerTick);
         // Up front, from the box: a job records at most every cell of it. Over the owner's bound the entry survives only
         // while it is the owner's newest (neither bound evicts that), so say so now instead of refusing.
         var depth = Journal.Depth(_transaction.Owner);
@@ -187,24 +187,11 @@ public sealed partial class BuildJob
         return true;
     }
     // The job's own pace (since 0.2.0-dev.32.18): PumpJobs runs such a job beside the shared budget.
-    internal bool OwnPace => _cellsPerTick is not null || _millisecondsPerTick is not null;
+    internal bool OwnPace => _pace is not null;
     // An own-paced job's cells a tick: its CellsPerTick, or no cell bound when only its time paces it.
-    internal int OwnCellsPerTick => _cellsPerTick ?? int.MaxValue;
-    // One slice is one native write: kiln_build.h bounds a write to 4,194,304 cells (voxel.cpp box_ok, kMaxCells), a limit
-    // of the native call, not a pace. A job's bigger budget runs several slices.
-    private const int MaxSliceCells = 1 << 22;
-    // The next slice's budget out of what the visit has left. A time-paced job's slices are at most the server's
-    // CellsPerTick (or one whole engine block, when that is more, so no slice after the first has to split one), so the
-    // clock, checked between slices, is looked at often. It caps a slice, never the tick: more slices follow until the
-    // time (or the job's CellsPerTick) is used.
-    private int SliceBudget(int left)
-    {
-        var slice = Math.Min(left, MaxSliceCells);
-        if (_millisecondsPerTick is null) return slice;
-        long edge = Build.BlockEdge;
-        var block = (int)Math.Min(edge * edge * edge, MaxSliceCells);
-        return Math.Min(slice, Math.Max(Build.JobSettings.CellsPerTick, block));
-    }
+    internal int OwnCellsPerTick => _pace?.PerTick ?? int.MaxValue;
+    // The next slice's budget out of what the visit has left (EditPace.Slice); a job with the server's pace has no time.
+    private int SliceBudget(int left) => _pace?.Slice(left) ?? Math.Min(left, EditPace.MaxSliceCells);
     /// <summary>Requests compare-and-write rollback on subsequent ticks; idempotent. Tick thread.</summary>
     [TickThreadOnly]
     public void Cancel()
@@ -249,7 +236,7 @@ public sealed partial class BuildJob
             if (_cancel && _rollback is null) BeginRollback("canceled");
             if (paused) { _loadingSince = null; Set(BuildJobState.Paused, "server tick rate is below the configured minimum"); return 0; }
             var used = 0;
-            var started = _millisecondsPerTick is null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
+            var started = _pace?.Start() ?? 0;
             for (var first = true; used < budget && !Completed.IsCompleted && !_transaction.PendingWater; first = false)
             {
                 var rollingBack = _rollback is not null;
@@ -259,7 +246,7 @@ public sealed partial class BuildJob
                 // Stop at a wait, a water step or a change of phase (a rollback that began starts on the next visit).
                 if (count == 0 || rollingBack != (_rollback is not null) || rollingBack && _rollback!.StepWasWater) break;
                 // A time pace (since 0.2.0-dev.32.18): checked between slices, never inside one.
-                if (_millisecondsPerTick is double ms && System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds >= ms) break;
+                if (_pace?.TimeUp(started) == true) break;
             }
             return used;
         }
@@ -429,13 +416,9 @@ public static partial class Build
     }
     // A job's own pace (BuildOptions.CellsPerTick / MillisecondsPerTick, since 0.2.0-dev.32.18): any count from 1 and any
     // finite time above 0; no upper bound. Every call that starts a job checks it.
-    internal static void CheckJobPace(BuildOptions options)
-    {
-        if (options.CellsPerTick is < 1)
-            throw new ArgumentOutOfRangeException(nameof(options), options.CellsPerTick, "a job's CellsPerTick must be at least 1 (null shares the server's budget)");
-        if (options.MillisecondsPerTick is double ms && !(double.IsFinite(ms) && ms > 0))
-            throw new ArgumentOutOfRangeException(nameof(options), ms, "a job's MillisecondsPerTick must be finite and above 0 (null sets no time bound)");
-    }
+    internal static void CheckJobPace(BuildOptions options) =>
+        EditPace.Check(options.CellsPerTick, options.MillisecondsPerTick, "a job's ");
+
     // The pump of queued jobs and paced undo/redo (since 0.2.0-dev.32.18), added again in each service-tick generation.
     internal static void EnsurePump()
     {
