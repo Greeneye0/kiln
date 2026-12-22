@@ -37,6 +37,9 @@ internal interface IOverlayHost
     void Send(object peer, ushort messageId, byte[] body);
     void Broadcast(ushort messageId, byte[] body);
 
+    /// <summary>Runs work on another thread (a test: when it says).</summary>
+    void Background(Action work);
+
     void Log(LogLevel level, string message);
 }
 
@@ -142,6 +145,13 @@ internal sealed unsafe class LiveOverlayHost : IOverlayHost
         if (VisualsOverlayRuntime.Channel is not { } channel) return;
         foreach (var peer in ReadyPeers()) channel.SendRaw(peer, messageId, body);
     }
+
+    public void Background(Action work) => ThreadPool.UnsafeQueueUserWorkItem(static state =>
+    {
+        var (host, run) = ((LiveOverlayHost, Action))state!;
+        try { run(); }
+        catch (Exception e) { host.Log(LogLevel.Error, $"overlay image: {e}"); }  // never out of a pool thread
+    }, (this, work));
 
     public void Log(LogLevel level, string message) => Backend.Current.Log(0, level, "visuals: " + message);
 }

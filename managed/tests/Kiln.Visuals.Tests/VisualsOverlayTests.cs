@@ -58,6 +58,13 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
             return true;
         }
 
+        public List<Action>? Deferred { get; set; }  // work for another thread; null runs it at once
+        public void Background(Action work)
+        {
+            if (Deferred is null) work();
+            else Deferred.Add(work);
+        }
+
         public ulong CreateOwner() => _nextOwner++;
 
         public int ImageCreate(ulong owner, ReadOnlySpan<byte> png, out ulong image)
@@ -155,6 +162,13 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
     }
 
     private static void As(ModContext? mod) => ModContext.CurrentMod = mod;
+
+    // Two client ticks: an image the first one asks for is drawn by the second.
+    private static void Pump()
+    {
+        VisualsOverlayRuntime.ClientPump();
+        VisualsOverlayRuntime.ClientPump();
+    }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Set(EntityId entity, OverlayLayer layer) => Visuals.SetOverlay(entity, layer);
@@ -392,7 +406,7 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         VisualsOverlayRuntime.Reset(client);
         foreach (var (_, id, body) in sent)
             Assert.True(VisualsOverlayRuntime.OnWireMessage(false, id, body));
-        VisualsOverlayRuntime.ClientPump();
+        Pump();
         var layer = Assert.Single(client.Native[20]);
         Assert.Equal((5_000_000UL - 2000, 8000u, 0f, 1f), (layer.StartMs, layer.FadeMs, layer.From, layer.To));
         Assert.Equal(3, client.Native.Count);
@@ -567,7 +581,7 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         As(Mod("blood", 50));
         Set(Player, Blood with { Color = new Color(10, 20, 30), Growth = OverlayGrowth.Fade, Roughness = 0.25f });
         Set(new EntityId(30), Blood);
-        VisualsOverlayRuntime.ClientPump();
+        Pump();
         var layer = Assert.Single(_host.Native[20]);
         Assert.Equal((64u, VisualsOverlayNative.FlagFade, 0x0A141Eu, 0.25f), (layer.Size, layer.Flags, layer.Rgb, layer.Roughness));
         Assert.Equal(-1f, Assert.Single(_host.Native[30]).Roughness);
@@ -576,18 +590,62 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
 
         Visuals.ClearOverlay(Player, "blood");
         Visuals.ClearOverlay(new EntityId(30), "blood");
-        VisualsOverlayRuntime.ClientPump();
+        Pump();
         Assert.Empty(_host.Native);
         Assert.Single(_host.Images);  // kept a while: a layer set again doesn't decode it again
         _host.Now += 4 * 60_000;
-        VisualsOverlayRuntime.ClientPump();
+        Pump();
         Assert.Single(_host.Images);  // the next fight comes minutes later
         _host.Now += 60_000;
-        VisualsOverlayRuntime.ClientPump();
+        Pump();
         Assert.Empty(_host.Images);
         Set(Player, Blood);
-        VisualsOverlayRuntime.ClientPump();
+        Pump();
         Assert.Equal(2, _host.ImagesMade);
+    }
+
+    [Fact]
+    public void An_image_is_decoded_off_the_tick_and_what_is_drawn_stays_until_it_is_there()
+    {
+        _host.IsClient = true;
+        _host.IsHosting = true;
+        As(Mod("blood", 50));
+        Set(Player, new OverlayLayer { Key = "ash" });
+        Pump();
+        Assert.Single(_host.Native[20]);
+
+        _host.Deferred = [];
+        Set(Player, Blood);
+        Set(new EntityId(30), Blood);
+        Visuals.ClearOverlay(Player, "ash");
+        Pump();
+        Assert.Equal(0, _host.ImagesMade);
+        Assert.Single(_host.Deferred);  // read once for both
+        Assert.Equal(0UL, Assert.Single(_host.Native[20]).Image);  // the ash, not a clean character for a moment
+        _host.Deferred[0]();
+        Pump();
+        Assert.Equal(1, _host.ImagesMade);
+        Assert.Equal(_host.Images.Keys.Single(), Assert.Single(_host.Native[20]).Image);
+        Assert.Single(_host.Native[30]);
+
+        // two more worlds before the first one's image is there: only the last world's is kept
+        _host.Deferred.Clear();
+        _host.ClientWorldSession = 2;
+        Pump();
+        _host.ClientWorldSession = 3;
+        Pump();
+        Assert.Equal(2, _host.Deferred.Count);
+        foreach (var work in _host.Deferred.ToList()) work();
+        Pump();
+        Assert.Equal(_host.Images.Keys.Single(), Assert.Single(_host.Native[20]).Image);
+
+        // and none after a disconnect
+        _host.Deferred.Clear();
+        _host.ClientWorldSession = 4;
+        Pump();
+        VisualsOverlayRuntime.OnClientDisconnected();
+        Assert.Single(_host.Deferred)();
+        Assert.Empty(_host.Images);
     }
 
     [Fact]
@@ -603,15 +661,15 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         _host.NativeOn = true;
         Set(Player, Blood);
         _host.NativeOn = false;
-        VisualsOverlayRuntime.ClientPump();
+        Pump();
         Assert.Empty(_host.Native);
         _host.NativeOn = true;
-        VisualsOverlayRuntime.ClientPump();
+        Pump();
         Assert.Single(_host.Native);
 
         var cleared = _host.ClearOwnerCalls;
         _host.ClientWorldSession = 2;
-        VisualsOverlayRuntime.ClientPump();
+        Pump();
         Assert.Equal(cleared + 1, _host.ClearOwnerCalls);
         Assert.Single(_host.Native);
         Assert.Single(_host.Images);
@@ -636,7 +694,7 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         }
 
         var without = Joiner();
-        VisualsOverlayRuntime.ClientPump();
+        Pump();
         Assert.Equal(0UL, Assert.Single(without.Native[20]).Image);  // the plain layer only
         Assert.Contains("not installed", Assert.Single(without.Logs));
         Assert.Contains("install it", without.Logs[0]);
@@ -644,7 +702,7 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         var other = Mod("blood", 51, tail: 9);
         var differs = Joiner();
         differs.Installed["blood"] = (other.Files, other.Info);
-        VisualsOverlayRuntime.ClientPump();
+        Pump();
         Assert.Equal(2, differs.Native[20].Length);
         Assert.Contains("differs", Assert.Single(differs.Logs));
         Assert.Equal(Png(tail: 9), Assert.Single(differs.Images).Value);
@@ -652,8 +710,8 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         var empty = new ModContext(new ModInfo("blood", "blood", "1.0.0", Path.Combine(_root, "none")), new Logger(1), _root);
         var fileless = Joiner();
         fileless.Installed["blood"] = (empty.Files, empty.Info);
-        VisualsOverlayRuntime.ClientPump();
-        VisualsOverlayRuntime.ClientPump();
+        Pump();
+        Pump();
         Assert.Single(fileless.Native[20]);
         Assert.Contains("is not drawn", Assert.Single(fileless.Logs));
         empty.Retire();
@@ -675,7 +733,7 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         foreach (var (_, id, body) in sent) Assert.True(VisualsOverlayRuntime.OnWireMessage(false, id, body));
         for (var i = 0; i < 20; i++)
         {
-            VisualsOverlayRuntime.ClientPump();
+            Pump();
             client.Now += 1000;
         }
         return client;
@@ -699,7 +757,7 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
 
         // it is drawn as soon as it can be
         client.NativeOn = true;
-        VisualsOverlayRuntime.ClientPump();
+        Pump();
         Assert.Single(client.Native[30]);
         Assert.Empty(client.Native.Where(n => n.Key == 20));
 
@@ -708,7 +766,7 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         client.NativeOn = false;
         foreach (var (_, id, body) in _host.Sent.Where(m => m.Peer is not null)) VisualsOverlayRuntime.OnWireMessage(false, id, body);
         client.Logs.Clear();
-        for (var i = 0; i < 20; i++, client.Now += 1000) VisualsOverlayRuntime.ClientPump();
+        for (var i = 0; i < 20; i++, client.Now += 1000) Pump();
         Assert.Single(client.Logs);
     }
 
@@ -736,7 +794,7 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         client.Installed["blood"] = (new ModFiles("", "blood", _ => throw new NotSupportedException("no such stream")), new object());
         VisualsOverlayRuntime.Reset(client);
         foreach (var (_, id, body) in sent) Assert.True(VisualsOverlayRuntime.OnWireMessage(false, id, body));
-        VisualsOverlayRuntime.ClientPump();
+        Pump();
         Assert.Single(client.Native[30]);
         Assert.Contains("no such stream", Assert.Single(client.Logs));
 
@@ -747,7 +805,7 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         var layers = styles.Select(s => new OverlayWireLayer(s.Item1, 0f, 1f, 0, 0, false)).ToList();
         foreach (var body in VisualsOverlayWire.EncodeEntities([new(20, false, layers)], false, VisualsWire.MaxMessageBytes))
             Assert.True(VisualsOverlayRuntime.OnWireMessage(false, VisualsOverlayWire.MsgEntities, body));
-        VisualsOverlayRuntime.ClientPump();
+        Pump();
         Assert.InRange(client.Logs.Count, 2, 100);
     }
 
@@ -768,7 +826,7 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
 
         uint[] Drawn()
         {
-            VisualsOverlayRuntime.ClientPump();
+            Pump();
             return [.. _host.Native[10].Select(l => l.Rgb)];
         }
 

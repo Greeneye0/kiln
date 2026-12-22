@@ -2,7 +2,8 @@
 // Whole-character overlays (1.0): the server's layers, their fades and events, the client's synced copy and previews,
 // what is pushed to kiln.render, and kiln:visuals_overlay v1 replication. A layer belongs to the mod instance that set
 // it and goes when that instance unloads. Server changes happen on the tick thread; previews and reads on any thread.
-// Gate guards the state; PushGate (taken before Gate, never inside it) orders what reaches kiln.render.
+// Gate guards the state; PushGate (taken before Gate, never inside it) orders what reaches kiln.render. Images are read
+// and decoded on a pool thread, outside both.
 using System.Buffers.Binary;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -14,7 +15,7 @@ internal static class VisualsOverlayRuntime
 {
     private const int DespawnCheckIntervalSteps = 15;
     private const int MaxBadPacketLogs = 8;
-    // How long an image no layer uses is kept: decoding one costs a frame, and the next fight comes minutes later.
+    // How long an image no layer uses is kept: the next fight comes minutes later.
     private const long UnusedImageMs = 5 * 60_000;
     // How long overlays stay off before a joined player is told (the renderer may still be starting).
     private const long OffGraceMs = 5_000;
@@ -76,8 +77,20 @@ internal static class VisualsOverlayRuntime
         public long UnusedSince;
     }
 
+    // A mod's texture with the content the server's layer names.
+    private readonly record struct FileKey(string Mod, string Path, string Wanted);
+
     // A texture as this client found it: Sha "" when it could not be read.
-    private sealed record FileRead(object Token, string Wanted, string Sha);
+    private sealed record FileRead(object Token, string Sha);
+
+    // A texture on its way, and the entities to push again when it is there.
+    private sealed class Load(object token)
+    {
+        public readonly object Token = token;
+        public readonly HashSet<uint> Entities = [];
+    }
+
+    private enum Found { Missing, Loading, Ready }
 
     private readonly record struct ChangedHandler(Action<EntityId> Fn, ModContext? Mod);
 
@@ -109,7 +122,8 @@ internal static class VisualsOverlayRuntime
     private static readonly HashSet<uint> Dirty = [];
     private static readonly Dictionary<uint, string[]> Applied = [];
     private static readonly Dictionary<string, ImageUse> Images = new(StringComparer.Ordinal);
-    private static readonly Dictionary<(string Mod, string Path), FileRead> Files = [];
+    private static readonly Dictionary<FileKey, FileRead> Files = [];
+    private static readonly Dictionary<FileKey, Load> Loading = [];
     private static readonly HashSet<string> Logged = new(StringComparer.Ordinal);
     private static ulong _clientOwner;
     private static uint _nativeSession;
@@ -137,6 +151,7 @@ internal static class VisualsOverlayRuntime
             Applied.Clear();
             Images.Clear();
             Files.Clear();
+            Loading.Clear();
             Logged.Clear();
             Watched.Clear();
             _changed = [];
@@ -1045,16 +1060,24 @@ internal static class VisualsOverlayRuntime
     {
         var native = new List<VisualsOverlayNative.Layer>(layers.Count);
         var used = new List<string>();
+        var loading = false;
         foreach (var l in layers)
         {
             ulong image = 0;
             if (l.Style.HasTexture)
             {
-                if (!ResolveLocked(entity, l.Style, out var sha, out image)) continue;
+                var found = ResolveLocked(entity, l.Style, out var sha, out image);
+                loading |= found == Found.Loading;
+                if (found != Found.Ready) continue;
                 used.Add(sha);
                 Images[sha].Uses++;
             }
             native.Add(ToNative(in l, image));
+        }
+        if (loading)  // what is drawn now stays for the few frames until the image is there
+        {
+            ReleaseLocked(used);
+            return;
         }
         var rc = _host.Set(_clientOwner, entity, CollectionsMarshal.AsSpan(native));
         if (rc == VisualsNative.Ok)
@@ -1086,58 +1109,79 @@ internal static class VisualsOverlayRuntime
         FadeMs = l.DurationMs,
     };
 
-    // The image of a layer's texture, from this client's own copy of the mod.
-    private static bool ResolveLocked(uint entity, in OverlayStyle style, out string sha, out ulong image)
+    // The image of a layer's texture, from this client's own copy of the mod. Loading: the entity is pushed again later.
+    private static Found ResolveLocked(uint entity, in OverlayStyle style, out string sha, out ulong image)
     {
         sha = "";
         image = 0;
-        var (mod, path) = (style.Owner, style.Path);
-        if (!_host.TryModContent(mod, out var files, out var token) || files is null || token is null)
+        var key = new FileKey(style.Owner, style.Path, style.Sha256);
+        if (!_host.TryModContent(key.Mod, out var files, out var token) || files is null || token is null)
         {
-            LogOnce($"{mod} is not installed on this client, so its overlay \"{path}\" is not drawn: install it (Kiln does not send images)");
-            return false;
+            LogOnce($"{key.Mod} is not installed on this client, so its overlay \"{key.Path}\" is not drawn: install it (Kiln does not send images)");
+            return Found.Missing;
         }
-        var key = (mod, path);
-        if (Files.TryGetValue(key, out var read) && ReferenceEquals(read.Token, token) && read.Wanted == style.Sha256)
+        if (Files.TryGetValue(key, out var read) && ReferenceEquals(read.Token, token))
         {
-            if (read.Sha.Length == 0) return false;
+            if (read.Sha.Length == 0) return Found.Missing;
             sha = read.Sha;
             image = Images[sha].Handle;  // FreeUnusedLocked drops the reads with their image
-            return true;
+            return Found.Ready;
         }
-        byte[] bytes;
+        var known = Loading.GetValueOrDefault(key);
+        if (known is not null && ReferenceEquals(known.Token, token))
+        {
+            known.Entities.Add(entity);
+            return Found.Loading;
+        }
+        var load = new Load(token);
+        load.Entities.Add(entity);
+        if (known is not null) load.Entities.UnionWith(known.Entities);  // the mod was reloaded: from its new files
+        Loading[key] = load;
+        var (host, owner) = (_host, _clientOwner);
+        host.Background(() => ReadImage(host, owner, key, load, files));
+        return Found.Loading;
+    }
+
+    // On a pool thread: reading and decoding a large image takes longer than a frame.
+    private static void ReadImage(IOverlayHost host, ulong owner, FileKey key, Load load, ModFiles files)
+    {
+        var (sha, image, failed, off) = ("", 0ul, "", false);
         try
         {
-            bytes = files.ReadAllBytes(path);
+            var bytes = files.ReadAllBytes(key.Path);
+            sha = Convert.ToHexString(SHA256.HashData(bytes));
+            var rc = host.ImageCreate(owner, bytes, out image);
+            off = rc == VisualsNative.ErrUnavailable;
+            if (rc != VisualsNative.Ok) failed = $"kiln.render refused the image ({rc})";
         }
         catch (Exception e)  // whatever it is, the other layers are still drawn
         {
-            Files[key] = new FileRead(token, style.Sha256, "");
-            LogOnce($"{mod}: overlay \"{path}\" is not drawn: {e.Message}");
-            return false;
+            failed = e.Message;
         }
-        sha = Convert.ToHexString(SHA256.HashData(bytes));
-        if (sha != style.Sha256)
-            LogOnce($"{mod}: this client's \"{path}\" differs from the server's; this client's is drawn");
-        if (!Images.TryGetValue(sha, out var use))
+        lock (PushGate)
         {
-            var rc = _host.ImageCreate(_clientOwner, bytes, out var handle);
-            if (rc == VisualsNative.ErrUnavailable)  // off since the check above: again when kiln.render draws
+            // another world, another server or a reload of the mod came first
+            if (!Loading.TryGetValue(key, out var now) || !ReferenceEquals(now, load))
             {
-                lock (Gate) Dirty.Add(entity);
-                return false;
+                if (image != 0) _ = host.ImageDestroy(owner, image);
+                return;
             }
-            if (rc != VisualsNative.Ok)
+            Loading.Remove(key);
+            if (failed.Length == 0)
             {
-                if (rc == VisualsNative.ErrInvalidArgument) Files[key] = new FileRead(token, style.Sha256, "");
-                LogOnce($"{mod}: overlay \"{path}\" is not drawn: kiln.render refused the image ({rc})");
-                return false;
+                if (sha != key.Wanted)
+                    LogOnce($"{key.Mod}: this client's \"{key.Path}\" differs from the server's; this client's is drawn");
+                if (!Images.TryAdd(sha, new ImageUse { Handle = image, UnusedSince = host.Now }))
+                    _ = host.ImageDestroy(owner, image);  // another path with the same bytes was first
+                Files[key] = new FileRead(load.Token, sha);
             }
-            Images[sha] = use = new ImageUse { Handle = handle, UnusedSince = _host.Now };
+            else if (!off)  // off since the push began: tried again when kiln.render draws
+            {
+                Files[key] = new FileRead(load.Token, "");
+                LogOnce($"{key.Mod}: overlay \"{key.Path}\" is not drawn: {failed}");
+            }
+            lock (Gate) Dirty.UnionWith(load.Entities);
         }
-        Files[key] = new FileRead(token, style.Sha256, sha);
-        image = use.Handle;
-        return true;
     }
 
     private static void ReleaseLocked(IEnumerable<string> used)
@@ -1170,6 +1214,7 @@ internal static class VisualsOverlayRuntime
         Applied.Clear();
         Images.Clear();
         Files.Clear();
+        Loading.Clear();
     }
 
     private static void LogOnce(string message)
