@@ -60,6 +60,27 @@
       "confidence": "checked",
       "note": "Since 4c25571a (game update 27054986: AggroTarget 0x1b0 -> 0x1a8, DynamicAggro 0xb20 -> 0xaf0) the layout is read from kiln.types by name at kiln.world's on_ready; an unknown or broken layout refuses every operation from ready() with the reason (no more silent 'available while off'). The element types (AggroTarget, AggroTargetPathQuery, TargetInfo) are reached through the StaticArray fields, not by name. kiln.combat (shelter) and kiln.creatures (PreferTarget) write through it."
     },
+    "kiln.internal.world.airborne": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.world",
+      "class": 1,
+      "game": false,
+      "api": [
+        "KilnWorldAirborneInternalApi.set",
+        "KilnWorldAirborneInternalApi.riding"
+      ],
+      "evidence": [
+        "native/services/world/kiln_world_airborne_internal.h:1-11",
+        "native/services/world/rider_airborne.cpp:27-32",
+        "native/services/world/rider_airborne.cpp:42-46"
+      ],
+      "confidence": "checked",
+      "note": "Kiln's own notes, no game memory: kiln.creature_control says which creatures are in the air, and kiln.world answers the riding switches it read from kiln.json. The rider rescue reads the notes when a ride ends. Without the table creature_control.flight.ridden stays off and a ride that ends in the air is placed as on the ground."
+    },
     "kiln.world": {
       "kind": "service",
       "sides": [

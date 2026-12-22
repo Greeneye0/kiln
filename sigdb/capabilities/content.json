@@ -1414,6 +1414,43 @@
       ],
       "confidence": "checked"
     },
+    "gamedata.template_dynamic_spans": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 4,
+      "writes": [
+        {
+          "what": "points the one DynamicFlying entry of a cloned template that says startsOnGround at Kiln's own 32 bytes: the game's default with the state NotFlying",
+          "via": [
+            "gamedata/RegisterTemplateInfo"
+          ],
+          "constants": [
+            "gamedata/tmplinfo.dyn_spans",
+            "gamedata/tmplinfo.dyn_span_shift",
+            "world/registry.components"
+          ],
+          "layouts": [
+            "keen::ecs::DynamicFlying@size",
+            "keen::ecs::DynamicFlying.state"
+          ],
+          "at": "native/services/content/ground_start.h:350-354"
+        }
+      ],
+      "api": [
+        "GameDataClone.StartsOnGround"
+      ],
+      "evidence": [
+        "native/services/content/ground_start.cpp:39-43",
+        "native/services/content/ground_start.h:350-354",
+        "native/services/content/tests/ground_start_test.cpp:1"
+      ],
+      "confidence": "checked",
+      "note": "Only a clone whose definition says startsOnGround is touched, and only when its list holds exactly one entry of that type whose default has the state None. Otherwise nothing is written and kiln.log says once that creatures that can fly may start in the air."
+    },
     "gamedata.template_span_layout": {
       "kind": "sigdb-feature",
       "sides": [
