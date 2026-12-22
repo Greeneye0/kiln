@@ -11,13 +11,26 @@ namespace Kiln.PetsTests;
 internal sealed class FlatProbe : IPlacementProbe
 {
     public readonly Dictionary<EntityId, WorldPosition> At = [];
+    /// <summary>The entity queries asked: where and how wide.</summary>
+    public readonly List<(WorldPosition At, double Radius)> Asked = [];
+    /// <summary>The step's budgets: that many rays and entity queries are answered, then each is refused.</summary>
+    public int Rays = int.MaxValue, Queries = int.MaxValue;
+    /// <summary>The entity query after that many throws.</summary>
+    public int FailsAfter = int.MaxValue;
     public bool Ground => true;
     public bool Origins => true;
-    public double? Floor(WorldPosition from, double down) => 0;
-    public bool Clear(WorldPosition from, WorldPosition to) => true;
+    public double? Floor(WorldPosition from, double down) => Rays-- > 0 ? 0 : null;
+    public bool Clear(WorldPosition from, WorldPosition to) => Rays-- > 0;
 
-    public IReadOnlyList<EntityId>? Near(WorldPosition center, double radius, EntityId exclude) =>
-        At.Where(kv => kv.Key != exclude && kv.Value.DistanceTo(center) <= radius).Select(kv => kv.Key).ToList();
+    public IReadOnlyList<EntityId>? Near(WorldPosition center, double radius, EntityId exclude)
+    {
+        if (Asked.Count >= FailsAfter) throw new InvalidOperationException("kiln.queries failed");
+        Asked.Add((center, radius));
+        if (Asked.Count > Queries) return null;
+        return At.Where(kv => kv.Key != exclude && kv.Value.DistanceTo(center) <= radius).Select(kv => kv.Key).ToList();
+    }
+
+    public WorldPosition? Origin(EntityId entity) => At.TryGetValue(entity, out var p) ? p : null;
 }
 
 public sealed class PlacementTests : IDisposable
@@ -84,6 +97,38 @@ public sealed class PlacementTests : IDisposable
         var spot = new GamePetWorld().SafeGround(_at, 2, 4, _def, null, _owner);
         Assert.NotNull(spot);
         Assert.True(_probe.At[new EntityId(5000)].DistanceTo(spot.Value) > PetPlacement.FootRadius + PetPlacement.KeepAway);
+    }
+
+    // 1.75 m past the first spot (2 m in front): that spot is crowded, the next one (45 degrees) is empty
+    private void SomethingByTheFirstSpot() => _probe.At[new EntityId(5000)] = new WorldPosition(_at.X, 0, _at.Z + 3.75);
+
+    private WorldPosition? Body() => new GamePetWorld().SafeGround(_at, 2, 4, _def, null, _owner);
+
+    [Theory]
+    [InlineData("rays")]
+    [InlineData("queries")]
+    [InlineData("failed")]
+    public void A_crowded_spot_found_before_the_reads_stop_still_answers(string how)
+    {
+        SomethingByTheFirstSpot();
+        Assert.NotEqual(_at.X, Body()!.Value.X);   // with every read it goes on to the empty spot
+        _probe.Asked.Clear();
+        if (how == "rays") _probe.Rays = 6;        // the first spot's floor, 4 footprint points and column
+        if (how == "queries") _probe.Queries = 1;  // the mod's frame-read budget, strict: refused
+        if (how == "failed") _probe.FailsAfter = 1;
+        var spot = Body();
+        Assert.NotNull(spot);
+        Assert.Equal((_at.X, _at.Z + 2), (spot.Value.X, spot.Value.Z));
+    }
+
+    [Fact]
+    public void A_crowded_spot_takes_one_entity_query()
+    {
+        SomethingByTheFirstSpot();
+        Body();
+        Assert.Equal(2, _probe.Asked.Count);
+        Assert.All(_probe.Asked, q => Assert.Equal(PetPlacement.FootRadius + PetPlacement.KeepAway, q.Radius));
+        Assert.NotEqual(_probe.Asked[0].At, _probe.Asked[1].At);
     }
 
     [Fact]

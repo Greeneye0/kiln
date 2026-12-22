@@ -20,6 +20,8 @@ internal interface IPlacementProbe
     /// <summary>The entities whose origin is within <paramref name="radius"/> of <paramref name="center"/>, without
     /// <paramref name="exclude"/>; null when the query was refused (the spot then counts as taken).</summary>
     IReadOnlyList<EntityId>? Near(WorldPosition center, double radius, EntityId exclude);
+    /// <summary>The origin of an entity <see cref="Near"/> gave; null when it cannot be read.</summary>
+    WorldPosition? Origin(EntityId entity);
 }
 
 internal static class PetPlacement
@@ -47,6 +49,8 @@ internal static class PetPlacement
             var q = Queries.EntitiesInSphere(center, radius, exclude);
             return q.Ok ? q.Entities : null;
         }
+
+        public WorldPosition? Origin(EntityId entity) => World.TryGetPosition(entity, out var p) ? p : null;
     }
 
     /// <summary>The candidate spots in order (no world reads): radii from <paramref name="min"/> to <paramref name="max"/>
@@ -90,7 +94,8 @@ internal static class PetPlacement
 
     /// <summary>The first candidate that passes <see cref="Accept"/>, as its floor + 0.05 m; when each of them only has something
     /// too near, the first with nothing within the footprint + <see cref="KeepAwayCrowded"/>; null when none (or the ground cannot
-    /// be read here: kiln.queries' ground ray is off, or its budget for this step is used up). <paramref name="owner"/> and
+    /// be read here: kiln.queries' ground ray is off, or its budget for this step is used up). A refused read only leaves its
+    /// spot out, and a failed one ends the search: a crowded spot found before either still answers. <paramref name="owner"/> and
     /// <paramref name="pet"/> are never neighbours: the owner stands at the middle of every ring, and a pet caught up is
     /// itself near the spot it is put on (19d §4.3a: EntitiesInSphere excludes the owner and the current pet).</summary>
     internal static WorldPosition? Find(WorldPosition near, double min, double max, PetDefinition def, PetCreatureInfo? creature, EntityId owner = default, EntityId pet = default)
@@ -117,15 +122,19 @@ internal static class PetPlacement
                 var clear = probe.Clear(new WorldPosition(c.X, centre.Value + 0.1, c.Z), new WorldPosition(c.X, centre.Value + height, c.Z));
                 if (!Accept(new Samples(centre, foot, clear, 0))) continue;
                 var spot = new WorldPosition(c.X, centre.Value + 0.05, c.Z);
-                int Neighbours(double away) => !probe.Origins ? 0 :
-                    probe.Near(new WorldPosition(c.X, centre.Value, c.Z), FootRadius + away, owner) is { } near ? near.Count(e => !e.IsNone && e != owner && e != pet) : 1;
-                if (Accept(new Samples(centre, foot, clear, Neighbours(KeepAway)))) return spot;
-                if (crowded is null && Accept(new Samples(centre, foot, clear, Neighbours(KeepAwayCrowded)))) crowded = spot;
+                if (!probe.Origins) return spot;
+                // One query at the wide radius: each reads every entity of the world and counts them all against the asking
+                // mod's frame-read budget. Where the few it names stand then decides the narrow radius.
+                var at = new WorldPosition(c.X, centre.Value, c.Z);
+                if (probe.Near(at, FootRadius + KeepAway, owner) is not { } found) continue;  // refused: counts as taken
+                var others = found.Where(e => !e.IsNone && e != owner && e != pet).ToList();
+                if (others.Count == 0) return spot;
+                if (crowded is null && others.All(e => probe.Origin(e) is { } p && p.DistanceTo(at) > FootRadius + KeepAwayCrowded)) crowded = spot;
             }
         }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)
         {
-            return null;
+            // a spot found before this stands
         }
         return crowded;
     }
