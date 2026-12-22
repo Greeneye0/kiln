@@ -351,12 +351,14 @@ export function emfDepNote(p: EmfDepProblem): { note: ModNote; why: string } {
   const found = p.found ?? "";
   // what gets the player what is missing: EMF's own mods come with EMF's release zip
   const getIt = p.state === "missing" || p.state === "tooOld";
+  // a lua newer than EMF's release: only Kiln has it (kiln_manage::emf_deps KILN_LUA)
+  const kilnLua = p.dep === "lua" && !p.withEmf ? t("shell.mods.emfLuaKiln") : undefined;
   let text: string, why: string, hint: string | undefined;
   switch (p.state) {
-    case "missing": text = t("shell.mods.emfMissing", { dep }); why = t("shell.mods.emfWhyMissing", { dep }); hint = p.withEmf ? t("shell.mods.emfWithEmf") : undefined; break;
+    case "missing": text = t("shell.mods.emfMissing", { dep }); why = t("shell.mods.emfWhyMissing", { dep }); hint = p.withEmf ? t("shell.mods.emfWithEmf") : kilnLua; break;
     case "off": text = t("shell.mods.emfOff", { dep }); why = t("shell.mods.emfWhyOff", { dep }); hint = t("shell.mods.emfSwitchOn"); break;
     case "notLoading": text = t("shell.mods.emfNotLoading", { dep }); why = t("shell.mods.emfWhyNotLoading", { dep }); hint = t("shell.mods.emfNotLoadingTip"); break;
-    case "tooOld": text = t("shell.mods.emfTooOld", { dep, found }); why = t("shell.mods.emfWhyVersion", { dep, found }); hint = p.withEmf ? t("shell.mods.emfUpdateWithEmf") : undefined; break;
+    case "tooOld": text = t("shell.mods.emfTooOld", { dep, found }); why = t("shell.mods.emfWhyVersion", { dep, found }); hint = p.withEmf ? t("shell.mods.emfUpdateWithEmf") : kilnLua; break;
     default: text = t("shell.mods.emfTooNew", { dep, found }); why = t("shell.mods.emfWhyVersion", { dep, found }); hint = t("shell.mods.emfTooNewTip"); break;
   }
   // one of EMF's own mods: EMF's page, never a link a mod.json gives for it

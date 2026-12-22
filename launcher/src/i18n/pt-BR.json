@@ -5616,6 +5616,7 @@
       "emfTooNew": "Precisa de {dep}; você tem {found}, novo demais.",
       "emfWithEmf": "Ele vem no lançamento do EMF: adicione o zip do EMF com Adicionar mods.",
       "emfUpdateWithEmf": "Uma versão mais nova vem no lançamento do EMF: adicione o zip do EMF com Adicionar mods.",
+      "emfLuaKiln": "O Kiln já traz esta versão: atualize o Kiln e remova o mod lua do EMF, se você o adicionou.",
       "emfSwitchOn": "Ative-o nesta lista.",
       "emfNotLoadingTip": "A linha dele diz por quê.",
       "emfTooNewTip": "Procure uma atualização deste mod.",

@@ -258,6 +258,7 @@ constexpr size_t kMaxWheelTitleLen = 64;
 struct WheelRequest {
     std::string title;
     std::vector<std::string> items;
+    std::vector<int32_t> parents;  // empty: one ring; else per item its parent's index, -1 in the first ring (kiln#407)
     uint32_t hold_vk = 0;
     uint8_t world_kind = EMF_WORLD_SERVER;
     EmfWheelCallback cb = nullptr;
@@ -268,6 +269,11 @@ struct WheelRequest {
 bool valid_hold_key(uint32_t vk);
 // Copies a mod's EmfWheel as EMF does (every string owned). False and *why (EMF's words) when refused.
 bool copy_wheel_def(const EmfWheel* def, WheelRequest* out, std::string* why);
+// The same with sub-entries (the Lua host's private wheel table, lua_host/wheel_api.h): 1..kMaxWheelTreeItems entries,
+// parents[i] -1 or the index of an earlier entry, at most kMaxWheelRings rings. EMF itself has no such wheel.
+constexpr size_t kMaxWheelTreeItems = 256;
+constexpr int kMaxWheelRings = 3;
+bool copy_wheel_tree(const EmfWheel* def, const int32_t* parents, WheelRequest* out, std::string* why);
 
 // image_load: a portrait-cache key (1-64 of A-Z a-z 0-9 _ . -, no "..", no device names).
 bool portrait_key_ok(const std::string& key);

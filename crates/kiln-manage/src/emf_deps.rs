@@ -392,6 +392,14 @@ pub const EMF_RELEASE_MODS: [(&str, &str); 10] = [
     ("minimap", "Minimap"), ("necromancer", "Necromancer"),
 ];
 
+/// The first `lua` that only Kiln has (native/plugins/emf/lua/mod/mod.json): EMF's release ends at 1.43.
+const KILN_LUA: V3 = [1, 44, 0];
+
+/// Does `range` ask for a `lua` that EMF's release does not have? Then EMF's zip is no help: Kiln brings that host itself.
+fn needs_kiln_lua(id: &str, range: &str) -> bool {
+    id == "lua" && parse_range(range).is_some_and(|r| r.iter().all(|i| i.lo >= KILN_LUA))
+}
+
 /// EMF's own page, where its release zip is: the link Kiln's docs give for EMF (CREDITS.md, docs/kiln/universal-loader.md,
 /// the wiki's dinput8-chain page).
 pub const EMF_PAGE: &str = "https://github.com/matenm/emf-enshrouded";
@@ -427,7 +435,8 @@ pub struct EmfDepProblem {
     pub state: DepState,
     /// The version there (Off, NotLoading, TooOld, TooNew).
     pub found: Option<String>,
-    /// One of EMF's own mods, which come with EMF's release zip ([`EMF_RELEASE_MODS`]).
+    /// One of EMF's own mods, which come with EMF's release zip ([`EMF_RELEASE_MODS`]). False for a `lua` that only Kiln
+    /// has (1.44 or newer).
     pub with_emf: bool,
     /// Where to get it: the dependency entry's own link, else [`EMF_PAGE`] for one of EMF's mods.
     pub url: Option<String>,
@@ -465,12 +474,13 @@ pub fn check(mods: &[EmfMod], side: RunSide) -> Vec<EmfDepProblem> {
             for d in &list[i].deps {
                 let at = index(&d.id);
                 let release = EMF_RELEASE_MODS.iter().find(|(id, _)| *id == d.id);
+                let with_emf = release.is_some() && !needs_kiln_lua(&d.id, &d.range);
                 let mut p = EmfDepProblem {
                     id: list[i].entry.clone().unwrap_or_else(|| list[i].id.clone()), dep: d.id.clone(),
                     dep_name: at.map(|j| list[j].name.clone()).or_else(|| release.map(|(_, n)| n.to_string())),
                     range: d.range.clone(), state: DepState::Missing, found: at.map(|j| list[j].version.clone()),
                     // EMF's own mods come from EMF's page whatever link a mod.json gives for them
-                    with_emf: release.is_some(), url: if release.is_some() { Some(EMF_PAGE.to_string()) } else { d.url.clone() }, reason: String::new(),
+                    with_emf, url: if with_emf { Some(EMF_PAGE.to_string()) } else if release.is_some() { None } else { d.url.clone() }, reason: String::new(),
                 };
                 match at {
                     None if d.optional => continue,
