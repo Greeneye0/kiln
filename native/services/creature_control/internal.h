@@ -54,8 +54,7 @@ bool world_stopping(uint64_t epoch);
 bool flight_runtime_allowed();
 
 bool flight_register(const KilnWorldApi* world, bool landing_layout, bool profile_layout, bool entry_layout,
-                     bool run_layout,
-                     std::string* why);
+                     bool run_layout, bool attitude_layout, std::string* why);
 void flight_pre(uint64_t epoch, uint32_t broker_program_id, const KilnTickInfo* tick, uint64_t sim_ns);
 bool flight_owns_body(KilnEntity entity);
 // A take-off at a run waits for the engine to fly: the ground drive repeats its newest order until then.

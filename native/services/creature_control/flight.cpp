@@ -7,6 +7,7 @@
 
 #include "../world/kiln_world_airborne_internal.h"
 #include "../world/kiln_world_lifetime_internal.h"
+#include "flight_attitude.h"
 #include "flight_landing.h"
 #include "flight_momentum.h"
 #include "flight_profiles.h"
@@ -87,6 +88,8 @@ struct Flight {
     MomentumTuning momentum{};
     bool velocity_order = false;  // the newest order (command_step) is `order`, not a direction in `move`
     FlightVector order{};
+    bool tilted = false;  // `order` came with an attitude
+    float attitude[4]{};
     bool passive = false;   // a body a lease reads that flies without a take-off of Kiln's: watched, never written
     bool coasting = false;  // faster than the mode's limits on purpose: the mode brakes it, no jump down to them
     bool running = false;   // TakeOffStyle.Running: until the engine flies, the ground drive moves the body
@@ -1105,7 +1108,7 @@ KilnResult begin_flight(KilnOwner owner, const KilnFlightAuthority* a, const Req
 }  // namespace
 
 bool flight_register(const KilnWorldApi* w, bool landing_layout, bool profile_layout, bool entry_layout,
-                     bool run_layout, std::string* why) {
+                     bool run_layout, bool attitude_layout, std::string* why) {
     static_assert(sizeof(FlyingEvent) == 16 && offsetof(FlyingEvent, target) == 8); // kiln-game-value: kiln.types keen::ecs::StartFlyingEvent/StopFlyingEvent/EnterFlyingStateEvent size and targetId offset (types_guard.h rows checked before registration)
     if (registered) {
         *why = "flight already registered";
@@ -1252,6 +1255,7 @@ bool flight_register(const KilnWorldApi* w, bool landing_layout, bool profile_la
         *why = "flight lost a velocity store or the ActorInput write slot";
         return false;
     }
+    attitude_init(world, attitude_layout);
     // After both succeed the core retires them with the service owner. No DLL teardown callback.
     active_tap = active_sub.detach();
     neutral_tap = neutral_sub.detach();
@@ -1261,6 +1265,7 @@ bool flight_register(const KilnWorldApi* w, bool landing_layout, bool profile_la
 
 void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tick, uint64_t sim_ns) {
     if (!registered) return;
+    attitude_pre(next_epoch, tick, ledger);  // first: a body left tilted comes back whatever flight does below
     frame_ready.store(false, std::memory_order_release);
     watch_attachments();
     if (!kiln::gate::functions::world::currentEntityId::is_resolved() ||
@@ -1428,6 +1433,11 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
             // the air. It asks nothing of the ground below.
             const bool ordered = steer && (f.phase == FlightPhase::Airborne || touching_down) && f.velocity_order &&
                                  (taking_off || current_ground_command(f.command_step, step));
+            // Only in the air does a body get a new tilt, and none from the stop event of a landing on.
+            uint32_t incarnation = 0;
+            if (ordered && f.tilted && !stop && !f.landing.stop_sent && ledger &&
+                ledger->current(f.authority.body.entity, &incarnation) == KILN_OK && incarnation)
+                attitude_order(f.authority.body.entity, incarnation, f.attitude);
             // Without an order a landing at a run keeps the way over ground and sinks.
             const bool as_is = ordered || (steer && touching_down);
             f.reached_air |= steer;
@@ -1457,6 +1467,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
         }
         look_once();
     }
+    attitude_commit();
     note_in_air();
     frame_ready.store(!frames.empty(), std::memory_order_release);
 }
@@ -1622,9 +1633,16 @@ KilnResult flight_take_off(KilnOwner owner, const KilnFlightAuthority* a, const 
 }
 
 KilnResult flight_submit_velocity(KilnOwner owner, const KilnFlightVelocity* q, uint32_t* result) {
-    if (!q || !result || q->size < sizeof *q || q->flags || q->authority.body.reserved) return KILN_ERR_INVALID_ARGUMENT;
+    if (!q || !result || q->size < sizeof *q || (q->flags & ~1u) || q->authority.body.reserved) return KILN_ERR_INVALID_ARGUMENT;
     for (const float n : {q->velocity_x, q->velocity_y, q->velocity_z, q->look_x, q->look_y, q->look_z})
         if (!std::isfinite(n)) return KILN_ERR_INVALID_ARGUMENT;
+    float attitude[4]{};
+    const bool tilted = q->flags & 1u;
+    if (tilted) {
+        std::memcpy(attitude, q->attitude, sizeof attitude);
+        if (!unit_rotation(attitude)) return KILN_ERR_INVALID_ARGUMENT;
+        normalize_rotation(attitude);
+    }
     *result = KILN_FLIGHT_UNAVAILABLE;
     if (!available()) return KILN_OK;
     *result = KILN_FLIGHT_NO_AUTHORITY;
@@ -1647,6 +1665,8 @@ KilnResult flight_submit_velocity(KilnOwner owner, const KilnFlightVelocity* q, 
     f->order = {q->velocity_x, q->velocity_y, q->velocity_z};
     f->look = {q->look_x, q->look_y, q->look_z};
     f->velocity_order = true;
+    f->tilted = tilted;
+    std::memcpy(f->attitude, attitude, sizeof f->attitude);
     f->command_step = step;
     *result = KILN_FLIGHT_ACCEPTED;
     return KILN_OK;
@@ -1673,6 +1693,7 @@ KilnResult flight_read(KilnOwner owner, const KilnFlightAuthority* a, KilnFlight
     out->step = step;
     FlightVector actual{};
     if (velocity_of(entity, actual)) out->velocity[0] = actual.x, out->velocity[1] = actual.y, out->velocity[2] = actual.z;
+    attitude_read(entity, out->attitude);
     uint64_t flags = 0;
     const bool flying = actor_flags(entity, &flags) && (flags & kFlying);
     const auto could_take_off = [&] {
@@ -1920,6 +1941,7 @@ void flight_reset_for_test() {
         if (neutral_tap) api->unsubscribe(neutral_tap);
     }
     active_tap = neutral_tap = 0;
+    attitude_reset_for_test();
     if (program && world && world->unregister_program) world->unregister_program(program);
     stores_faulted.store(false, std::memory_order_release);
     {

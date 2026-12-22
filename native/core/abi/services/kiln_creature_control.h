@@ -271,11 +271,16 @@ typedef struct KilnFlightTakeOff {
 } KilnFlightTakeOff;
 
 typedef struct KilnFlightVelocity {
-    uint32_t size, flags; /* bit 0: attitude is set; KILN_ERR_INVALID_ARGUMENT until it is supported */
+    uint32_t size, flags; /* bit 0: attitude is set */
     KilnFlightAuthority authority;
     float velocity_x, velocity_y, velocity_z; /* m/s in the world, passed on as they are; finite */
     float look_x, look_y, look_z;             /* zero keeps the facing */
-    float attitude[4];                        /* x, y, z, w */
+    /* x, y, z, w: the body's whole rotation in the world (+Y up) for this step. Finite, with |length squared - 1| <=
+     * 0.002, else KILN_ERR_INVALID_ARGUMENT; Kiln normalises it. No limit of Kiln's on the angle. A body tilts only in
+     * the air, under this flight and before a landing's stop event. A step without an attitude takes nose and roll back
+     * out by at most 6 degrees per 1/60 s, facing kept, also once the lease or the mod is gone. Where Kiln can't tilt
+     * on a build, the velocity order counts without it: read_flight's attitude says what the body does. */
+    float attitude[4];
 } KilnFlightVelocity;
 
 typedef struct KilnFlightLanding {

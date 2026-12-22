@@ -97,6 +97,32 @@ constexpr uintptr_t kActiveTarget = 0x140010000ULL;
 constexpr uintptr_t kNeutralTarget = 0x140020000ULL;
 constexpr int64_t kStorageOffset = 0x120;
 
+// Rotations as CurrentTransform.orientation holds them (x, y, z, w), +Y up; a body looks along its local +Z.
+struct Quat {
+    float x = 0, y = 0, z = 0, w = 1;
+};
+Quat mul(const Quat& a, const Quat& b) {
+    return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+            a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};
+}
+Quat about(float x, float y, float z, double degrees) {
+    const double half = degrees * 3.14159265358979323846 / 360;
+    const float s = static_cast<float>(std::sin(half));
+    return {x * s, y * s, z * s, static_cast<float>(std::cos(half))};
+}
+// Heading about +Y, then the nose (positive: down), then the roll.
+Quat turned(double heading, double nose, double roll) {
+    return mul(mul(about(0, 1, 0, heading), about(1, 0, 0, nose)), about(0, 0, 1, roll));
+}
+double degrees_between(const Quat& a, const Quat& b) {
+    const Quat d = mul(Quat{-a.x, -a.y, -a.z, a.w}, b);  // atan2: an acos of the dot is blind near zero
+    return 360 / 3.14159265358979323846 * std::atan2(std::hypot(d.x, d.y, d.z), std::abs(d.w));
+}
+double heading_of(const Quat& q) {
+    const Quat f = mul(mul(q, Quat{0, 0, 1, 0}), Quat{-q.x, -q.y, -q.z, q.w});
+    return std::atan2(f.x, f.z) * 180 / 3.14159265358979323846;
+}
+
 struct FakeEntity {
     bool exists = true;
     bool has_flying = true;
@@ -138,6 +164,7 @@ struct FakeEntity {
     std::array<uint8_t, 16> collider_config_bytes{};
     std::array<uint8_t, 32> slope_bytes{};
     std::array<uint8_t, 64> transform_bytes{};
+    Quat orientation{};
 
     void sync_buffers() {
         actor_bytes.fill(0);
@@ -167,6 +194,7 @@ struct FakeEntity {
         std::memcpy(slope_bytes.data() + 4, &sliding_angle, sizeof sliding_angle);
 
         transform_bytes.fill(0);
+        std::memcpy(transform_bytes.data() + 24, &orientation, sizeof orientation);
         std::memcpy(transform_bytes.data() + g_layout.transform_scale, &scale, sizeof scale);
     }
 
@@ -591,6 +619,100 @@ struct Harness {
         return KILN_OK;
     }
 
+    // kiln.world's wraps: Kiln's stage after the engine's turning step, run by tick() the way the engine runs it
+    struct SliceId {
+        uint32_t id, pad[3];
+    };
+    struct Turning {
+        bool present = true;           // this world has the program
+        bool writes_transform = true;  // and it declares the write to CurrentTransform
+        uint32_t state = KILN_WRAP_ACTIVE;
+        KilnWrapStageFn fn = nullptr;
+        void* user = nullptr;
+        uint32_t wraps = 0, unwraps = 0, marks = 0;
+        std::function<void(FakeEntity&)> engine;  // what the engine's own step does to a rotation first
+        std::vector<SliceId> ids;
+        std::map<KilnEntity, std::array<uint8_t, 64>> slots;
+        std::vector<KilnEntity> marked;
+    } turning;
+
+    static int32_t KILN_CALL turning_find(uint32_t kind, KilnStr name) {
+        return kind == KILN_WORLD_SERVER && g_h->turning.present && is_str(name, "actor_rotation") ? 5 : -1;
+    }
+    static int32_t KILN_CALL turning_list(uint32_t kind, int32_t index, int32_t list, KilnStr* names, uint32_t capacity) {
+        CHECK(kind == KILN_WORLD_SERVER && index == 5);
+        if (list != KILN_GAME_LIST_WRITE) return 0;
+        static const KilnStr kNames[] = {{"Actor", 5}, {"CurrentTransform", 16}};
+        const int32_t n = g_h->turning.writes_transform ? 2 : 1;
+        for (int32_t i = 0; i < n && static_cast<uint32_t>(i) < capacity; ++i) names[i] = kNames[i];
+        return n;
+    }
+    static KilnResult KILN_CALL turning_wrap(KilnOwner owner, uint32_t kind, int32_t index, int32_t stage, int32_t,
+                                             KilnWrapStageFn fn, void* user, KilnHandle* out) {
+        CHECK(owner == g_owner && kind == KILN_WORLD_SERVER && index == 5 && stage == KILN_WRAP_AFTER && fn);
+        CHECK(!g_h->turning.fn);
+        g_h->turning.fn = fn;
+        g_h->turning.user = user;
+        *out = 700 + ++g_h->turning.wraps;
+        return KILN_OK;
+    }
+    static KilnResult KILN_CALL turning_unwrap(KilnHandle) {
+        g_h->turning.fn = nullptr;
+        ++g_h->turning.unwraps;
+        return KILN_OK;
+    }
+    static KilnResult KILN_CALL turning_info(KilnHandle, KilnGameWrapInfo* out) {
+        out->state = g_h->turning.state;
+        out->disabled = 0;
+        out->gone = 0;
+        out->detail[0] = 0;
+        return KILN_OK;
+    }
+    static KilnResult KILN_CALL turning_iterate(KilnGameSlice*, KilnSliceEntityFn each, void* user) {
+        for (uint32_t row = 0; row < g_h->turning.ids.size(); ++row) {
+            uint64_t iter[2]{g_h->turning.ids[row].id, 0};
+            if (each(iter, row, g_h->turning.ids[row].id, user)) break;
+        }
+        return KILN_OK;
+    }
+    static void* KILN_CALL turning_slot(KilnGameSlice*, const uint64_t* iter, int32_t list, int32_t i, uint32_t* size,
+                                        uint8_t* writable) {
+        CHECK(list == KILN_GAME_LIST_WRITE && i == 1);
+        if (size) *size = 64;
+        if (writable) *writable = 1;
+        return g_h->turning.slots.at(static_cast<KilnEntity>(iter[0])).data();
+    }
+    static KilnResult KILN_CALL turning_mark(KilnGameSlice*, const uint64_t* iter, int32_t list, int32_t i) {
+        CHECK(list == KILN_GAME_LIST_WRITE && i == 1);
+        g_h->turning.marked.push_back(static_cast<KilnEntity>(iter[0]));
+        ++g_h->turning.marks;
+        return KILN_OK;
+    }
+    // Only what was marked counts: an unmarked write wouldn't reach the clients.
+    void turn() {
+        auto& t = turning;
+        t.ids.clear(), t.slots.clear(), t.marked.clear();
+        for (auto& [id, ent] : entities) {
+            if (!ent.exists || !ent.has_transform) continue;
+            if (t.engine) t.engine(ent);
+            ent.sync_buffers();
+            t.slots[id] = ent.transform_bytes;
+            t.ids.push_back({id, {}});
+        }
+        if (!t.fn || t.ids.empty()) return;
+        KilnGameSlice slice{};
+        slice.size = sizeof slice;
+        slice.world_kind = KILN_WORLD_SERVER;
+        slice.count = static_cast<uint32_t>(t.ids.size());
+        slice.entity_ids = &t.ids[0].id;
+        slice.entity_stride = sizeof(SliceId);
+        slice.step = step;
+        slice.stage = KILN_WRAP_AFTER;
+        t.fn(&slice, t.user);
+        for (const KilnEntity id : t.marked)
+            std::memcpy(&entities.at(id).orientation, t.slots.at(id).data() + 24, sizeof(Quat));
+    }
+
     Harness() {
         g_h = this;
         g_world_stopping_flag = false;
@@ -625,6 +747,14 @@ struct Harness {
         world_api.program_info = &world_program_info;
         world_api.write_other = &world_write_other;
         world_api.program_emit = &world_program_emit;
+        world_api.game_program_find = &turning_find;
+        world_api.game_program_list = &turning_list;
+        world_api.game_program_wrap = &turning_wrap;
+        world_api.game_program_unwrap = &turning_unwrap;
+        world_api.game_wrap_info = &turning_info;
+        world_api.game_slice_iterate = &turning_iterate;
+        world_api.game_slice_slot = &turning_slot;
+        world_api.game_slice_mark = &turning_mark;
 
         queries_api.header = {sizeof queries_api, KILN_QUERIES_VERSION};
         queries_api.ray_voxels_by = &queries_ray_voxels_by;
@@ -667,9 +797,10 @@ struct Harness {
         g_h = nullptr;
     }
 
-    bool register_flight(bool landing_ok = true, bool profile_ok = true, bool entry_ok = true, bool run_ok = true) {
+    bool register_flight(bool landing_ok = true, bool profile_ok = true, bool entry_ok = true, bool run_ok = true,
+                         bool attitude_ok = true) {
         std::string why;
-        return flight_register(&world_api, landing_ok, profile_ok, entry_ok, run_ok, &why);
+        return flight_register(&world_api, landing_ok, profile_ok, entry_ok, run_ok, attitude_ok, &why);
     }
 
     FakeEntity& add_entity(KilnEntity e, uint32_t inc = 1) {
@@ -751,6 +882,7 @@ struct Harness {
                 uint64_t iter[2]{1, 0};
                 program_each(reinterpret_cast<KilnProgramCtx*>(0x1000), iter, 0, program_user);
             }
+            if (run_program) turn();
         }
     }
 
@@ -814,6 +946,22 @@ struct Harness {
         q.look_x = look.x, q.look_y = look.y, q.look_z = look.z;
         uint32_t res = 99;
         CHECK(flight_submit_velocity(owner, &q, &res) == KILN_OK);
+        return res;
+    }
+    // A velocity order that carries an attitude; the answer's KilnResult, and the flight result in *res.
+    KilnResult tilt_order(const KilnFlightAuthority& a, const Quat& q, uint32_t* res, FlightVector v = {5, 0, 0},
+                          uint32_t flags = 1) {
+        KilnFlightVelocity o{};
+        o.size = sizeof o;
+        o.flags = flags;
+        o.authority = a;
+        o.velocity_x = v.x, o.velocity_y = v.y, o.velocity_z = v.z;
+        o.attitude[0] = q.x, o.attitude[1] = q.y, o.attitude[2] = q.z, o.attitude[3] = q.w;
+        return flight_submit_velocity(kOwner, &o, res);
+    }
+    uint32_t tilt(const KilnFlightAuthority& a, const Quat& q, FlightVector v = {5, 0, 0}) {
+        uint32_t res = 99;
+        CHECK(tilt_order(a, q, &res, v) == KILN_OK);
         return res;
     }
     // check_landing (start false) or land; style < 0: no KilnFlightLanding (right below, settle).
@@ -1877,7 +2025,7 @@ void test_velocity_orders() {
         CHECK(flight_submit_velocity(kOwner, &q, &res) == KILN_ERR_INVALID_ARGUMENT);
         q.velocity_y = 0, q.look_x = INFINITY;
         CHECK(flight_submit_velocity(kOwner, &q, &res) == KILN_ERR_INVALID_ARGUMENT);
-        q.look_x = 0, q.flags = 1;  // attitude: not supported yet
+        q.look_x = 0, q.flags = 1;  // an attitude of zeros
         CHECK(flight_submit_velocity(kOwner, &q, &res) == KILN_ERR_INVALID_ARGUMENT);
         q.flags = 0, q.size = sizeof q - 4;
         CHECK(flight_submit_velocity(kOwner, &q, &res) == KILN_ERR_INVALID_ARGUMENT);
@@ -3019,6 +3167,338 @@ void ground_report(uint32_t reason, const std::string&) { g_last_ground_cap = re
 void jump_report(uint32_t reason, const std::string&) { g_last_jump_cap = reason; }
 }
 
+namespace {
+
+// The body's nose (positive: down) and roll as an outsider reads them from a rotation, in degrees.
+double nose_of(const Quat& q) {
+    const Quat f = mul(mul(q, Quat{0, 0, 1, 0}), Quat{-q.x, -q.y, -q.z, q.w});
+    return std::asin(std::clamp(-f.y, -1.f, 1.f)) * 180 / kPi;
+}
+double roll_of(const Quat& q) {
+    const Quat back{-q.x, -q.y, -q.z, q.w};
+    const Quat right = mul(mul(q, Quat{1, 0, 0, 0}), back), up = mul(mul(q, Quat{0, 1, 0, 0}), back);
+    return std::atan2(right.y, up.y) * 180 / kPi;
+}
+
+// A flying body at 30 m with a hover flight.
+struct Tilted {
+    Harness h;
+    FakeEntity* body = nullptr;
+    KilnFlightAuthority a{};
+    explicit Tilted(bool attitude_ok = true) {
+        CHECK(h.register_flight(true, true, true, true, attitude_ok));
+        body = &h.add_entity(3060);
+        body->position = {0, 30, 0};
+        a = flying(h, 3060, h.hover_profile());
+    }
+};
+
+void test_attitude_written_with_orders() {
+    Tilted t;
+    auto& h = t.h;
+    auto& body = *t.body;
+    auto& other = h.add_entity(3061);
+    other.orientation = turned(10, 0, 20);  // rolled by something that isn't Kiln
+    const Quat banked = turned(100, 30, 45);
+    CHECK(h.fly(t.a, {5, 0, 0}) == KILN_FLIGHT_ACCEPTED);
+    h.tick();
+    CHECK(h.turning.wraps == 0 && h.turning.marks == 0);  // nothing is wrapped until an attitude is ordered
+    CHECK(h.tilt(t.a, banked) == KILN_FLIGHT_ACCEPTED);
+    CHECK(degrees_between(body.orientation, Quat{}) < 0.01);  // the call itself writes nothing
+    h.tick();
+    CHECK(h.turning.wraps == 1 && degrees_between(body.orientation, banked) < 0.01);
+    CHECK(h.invoke_store(true, 3060).velocity.x == 5);
+    // The engine turns the body back every step; each step with an order writes it again, at once, at any size.
+    h.turning.engine = [&](FakeEntity& e) { if (&e == &body) e.orientation = turned(100, 0, 0); };
+    for (const Quat q : {banked, turned(-30, -80, 120), turned(170, 5, -60)}) {
+        const auto marks = h.turning.marks;
+        CHECK(h.tilt(t.a, q) == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        CHECK(h.turning.marks == marks + 1 && degrees_between(body.orientation, q) < 0.01);
+    }
+    h.turning.engine = nullptr;
+    // Only in the stage on actor_rotation: without it, nothing changes the body.
+    CHECK(h.tilt(t.a, banked) == KILN_FLIGHT_ACCEPTED);
+    const Quat before = body.orientation;
+    h.tick(1, 1, false);
+    CHECK(degrees_between(body.orientation, before) < 0.001);
+    CHECK(degrees_between(other.orientation, turned(10, 0, 20)) < 0.001);  // a body Kiln never tilted
+    CHECK(h.turning.wraps == 1);
+}
+
+void test_attitude_input() {
+    Tilted t;
+    auto& h = t.h;
+    const auto scaled = [](float length_squared) { return Quat{0, 0, 0, std::sqrt(length_squared)}; };
+    uint32_t res = 99;
+    for (const float fine : {1.0019f, 0.9981f})
+        CHECK(h.tilt_order(t.a, scaled(fine), &res) == KILN_OK && res == KILN_FLIGHT_ACCEPTED);
+    for (const float bad : {1.0021f, 0.9979f, 0.f, 2.f})
+        CHECK(h.tilt_order(t.a, scaled(bad), &res) == KILN_ERR_INVALID_ARGUMENT);
+    for (const Quat q : {Quat{NAN, 0, 0, 1}, Quat{0, INFINITY, 0, 1}, Quat{0, 0, 0, NAN}})
+        CHECK(h.tilt_order(t.a, q, &res) == KILN_ERR_INVALID_ARGUMENT);
+    // Without the flag the four numbers aren't read; no other flag exists.
+    CHECK(h.tilt_order(t.a, {NAN, 0, 0, 1}, &res, {5, 0, 0}, 0) == KILN_OK && res == KILN_FLIGHT_ACCEPTED);
+    for (const uint32_t flags : {2u, 3u})
+        CHECK(h.tilt_order(t.a, Quat{}, &res, {5, 0, 0}, flags) == KILN_ERR_INVALID_ARGUMENT);
+    // What is written has length 1.
+    const Quat banked = turned(0, 0, 45);
+    const float s = std::sqrt(1.0018f);
+    CHECK(h.tilt(t.a, {banked.x * s, banked.y * s, banked.z * s, banked.w * s}) == KILN_FLIGHT_ACCEPTED);
+    h.tick();
+    const Quat q = t.body->orientation;
+    CHECK(std::abs(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w - 1) < 1e-5f);
+    CHECK(degrees_between(q, banked) < 0.01);
+}
+
+void test_attitude_levelled() {
+    // Nose and roll go back by at most 6 degrees for each 1/60 s; the facing is the engine's.
+    struct Case {
+        double heading, nose, roll;
+        uint32_t clocks;
+        double per_step;
+        int steps;
+    };
+    for (const Case c : {Case{100, 30, 45, 1, 6, 8}, Case{-50, -80, -75, 1, 6, 14}, Case{20, 0, 180, 1, 6, 30},
+                         Case{100, 30, 45, 3, 18, 3}, Case{100, 80, -80, 60, 72, 2}}) {
+        Tilted t;
+        auto& h = t.h;
+        auto& body = *t.body;
+        CHECK(h.tilt(t.a, turned(c.heading, c.nose, c.roll)) == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        // The engine turns the body on by 2 degrees a step, and says nothing of the tilt.
+        double heading = c.heading;
+        h.turning.engine = [&](FakeEntity& e) { e.orientation = turned(heading += 2, 0, 0); };
+        double nose = std::abs(c.nose), roll = std::abs(c.roll);
+        int steps = 0;
+        while ((nose > 0.01 || roll > 0.01) && steps < 40) {
+            CHECK(h.fly(t.a, {5, 0, 0}) == KILN_FLIGHT_ACCEPTED);
+            h.tick(1, c.clocks);
+            ++steps;
+            const double n = std::abs(nose_of(body.orientation)), r = std::abs(roll_of(body.orientation));
+            CHECK(std::abs(nose - n - std::min(nose, c.per_step)) < 0.02);
+            CHECK(std::abs(roll - r - std::min(roll, c.per_step)) < 0.02);
+            CHECK(std::abs(std::remainder(heading_of(body.orientation) - heading, 360)) < 0.02);
+            nose = n, roll = r;
+        }
+        CHECK(steps == c.steps);
+        // Upright: forgotten. What tilts it now isn't Kiln's to undo.
+        h.turning.engine = [](FakeEntity& e) { e.orientation = turned(0, 10, 15); };
+        const auto marks = h.turning.marks;
+        h.tick(3);
+        CHECK(h.turning.marks == marks && degrees_between(body.orientation, turned(0, 10, 15)) < 0.001);
+    }
+    // With the nose straight down or up the facing is still known.
+    for (const double nose : {90.0, -90.0}) {
+        Tilted t;
+        CHECK(t.h.tilt(t.a, turned(40, nose, 0)) == KILN_FLIGHT_ACCEPTED);
+        t.h.tick();
+        t.h.tick(2);
+        CHECK(std::abs(std::abs(nose_of(t.body->orientation)) - 78) < 0.05);
+        CHECK(std::abs(heading_of(t.body->orientation) - 40) < 0.05);
+    }
+}
+
+// The roll left after each step goes down by 6 degrees, to upright, and then nothing is written.
+void check_rolls_back(Harness& h, const FakeEntity& body, double from) {
+    for (double left = from; left > 0.01;) {
+        left = std::max(0.0, left - 6);
+        h.tick();
+        CHECK(std::abs(std::abs(roll_of(body.orientation)) - left) < 0.02);
+    }
+    const auto marks = h.turning.marks;
+    h.tick(3);
+    CHECK(h.turning.marks == marks);
+}
+
+void test_attitude_levelled_after_the_end() {
+    const Quat banked = turned(90, 0, 30);
+    // The order ran out: it counts in the step it was given for.
+    {
+        Tilted t;
+        CHECK(t.h.tilt(t.a, banked) == KILN_FLIGHT_ACCEPTED);
+        t.h.tick();
+        check_rolls_back(t.h, *t.body, 30);
+    }
+    // The lease has ended.
+    {
+        Tilted t;
+        CHECK(t.h.tilt(t.a, banked) == KILN_FLIGHT_ACCEPTED);
+        t.h.tick();
+        CHECK(t.h.broker.release(kOwner, t.a.lease) == KILN_OK);
+        check_rolls_back(t.h, *t.body, 30);
+    }
+    // The mod is gone.
+    {
+        Tilted t;
+        CHECK(t.h.tilt(t.a, banked) == KILN_FLIGHT_ACCEPTED);
+        t.h.tick();
+        t.h.broker.owner_retiring(kOwner);
+        check_rolls_back(t.h, *t.body, 30);
+    }
+    // Flight itself is off (a velocity store lost): the body still comes back.
+    {
+        Tilted t;
+        CHECK(t.h.tilt(t.a, banked) == KILN_FLIGHT_ACCEPTED);
+        t.h.tick();
+        const auto& tap = t.h.taps[fly::tap_activeVelocityStore::kTapIndex];
+        CHECK(tap.disabled != nullptr);
+        if (tap.disabled) tap.disabled(501, tap.user);
+        check_rolls_back(t.h, *t.body, 30);
+    }
+}
+
+void test_attitude_from_the_stop_event() {
+    Harness h;
+    CHECK(h.register_flight());
+    h.tick();
+    auto& body = h.add_entity(3062);
+    body.position = {0, 2, 0};
+    body.velocity = {12, 0, 0};
+    body.collider_ground_distance = 2;
+    const auto a = h.authority_of(h.grant_lease(3062));
+    const auto profile = h.momentum_profile(20, 8, 20, 24, 2, 90);
+    KilnFlightState s{}; s.size = sizeof s;
+    CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK);
+    const Quat banked = turned(90, 0, 30);
+    const auto step = [&](double roll) {
+        CHECK(h.tilt(a, banked, {12, 0, 0}) == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        h.invoke_store(false, 3062);
+        h.invoke_store(true, 3062);
+        CHECK(std::abs(std::abs(roll_of(body.orientation)) - roll) < 0.02);
+    };
+    for (int i = 0; i < 2; ++i) h.tick(), h.invoke_store(false, 3062), h.invoke_store(true, 3062);
+    CHECK(h.land(a, KILN_LAND_RUNNING).refusal == KILN_LANDING_OK);
+    step(30);  // a landing at a run goes on under its orders, and they tilt
+    body.position = {0, 0.5f, 0};
+    body.collider_ground_distance = 0.5f;
+    step(30);
+    CHECK(h.stops() == 0);
+    body.collider_ground_distance = 0.02f;
+    body.action_active = true;  // the engine holds on to the flight for a while
+    step(24);
+    CHECK(h.stops() == 1);
+    step(18);
+    body.action_active = false;
+    body.actor_flags = kReadyBit | kGroundedBit;
+    h.tick();
+    CHECK(std::abs(std::abs(roll_of(body.orientation)) - 12) < 0.02);
+    check_rolls_back(h, body, 12);
+}
+
+void test_attitude_only_in_the_air() {
+    Harness h;
+    CHECK(h.register_flight());
+    auto& body = h.add_entity(3063);
+    body.actor_flags = kReadyBit | kGroundedBit;
+    body.position = {0, 0, 0};
+    const auto a = h.authority_of(h.grant_lease(3063));
+    const Quat banked = turned(0, 20, 30);
+    uint32_t res = 99;
+    CHECK(h.tilt_order(a, banked, &res) == KILN_OK && res == KILN_FLIGHT_NOT_STARTED);
+    const auto profile = h.hover_profile();
+    CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT, &profile).phase == KILN_FLIGHT_TAKING_OFF);
+    CHECK(h.tilt(a, banked) == KILN_FLIGHT_ACCEPTED);
+    h.tick();
+    body.action_active = true;
+    h.tick(30);
+    CHECK(h.turning.marks == 0 && degrees_between(body.orientation, Quat{}) < 0.001);
+    body.actor_flags = kReadyBit | kFlyingBit;
+    body.action_active = false;
+    body.position.y = 3;
+    h.tick();  // the order given on the way up counts in the first step in the air
+    CHECK(degrees_between(body.orientation, banked) < 0.01);
+}
+
+void test_attitude_note_ends() {
+    const Quat banked = turned(90, 0, 30);
+    // With its incarnation, and with the body.
+    for (const bool gone : {false, true}) {
+        Tilted t;
+        CHECK(t.h.tilt(t.a, banked) == KILN_FLIGHT_ACCEPTED);
+        t.h.tick();
+        if (gone) t.body->exists = false;
+        else t.body->incarnation = 2;
+        const auto marks = t.h.turning.marks;
+        t.h.tick(3);
+        t.body->exists = true;
+        t.body->incarnation = 1;
+        t.h.tick(3);
+        CHECK(t.h.turning.marks == marks && degrees_between(t.body->orientation, banked) < 0.01);
+    }
+    // With the world: nothing is written into the next one, and it is wrapped anew when it is asked for.
+    {
+        Tilted t;
+        auto& h = t.h;
+        CHECK(h.tilt(t.a, banked) == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        h.epoch = 2;
+        h.broker.set_world(2, "next");
+        const auto marks = h.turning.marks;
+        h.tick(3);
+        CHECK(h.turning.unwraps == 1 && h.turning.marks == marks);
+        t.body->steering = true;  // the new world's creature: the old one's lease restored nothing
+        const auto a = flying(h, 3060, h.hover_profile());
+        CHECK(h.tilt(a, banked) == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        CHECK(h.turning.wraps == 2 && h.turning.marks == marks + 1);
+    }
+}
+
+void test_attitude_off_alone() {
+    const Quat banked = turned(90, 0, 30);
+    const auto flies_level = [&](Tilted& t) {
+        auto& h = t.h;
+        CHECK(h.tilt(t.a, banked) == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        CHECK(h.invoke_store(true, 3060).velocity.x == 5);
+        CHECK(h.turning.wraps == 0 && h.turning.marks == 0 && degrees_between(t.body->orientation, Quat{}) < 0.001);
+    };
+    {
+        Tilted t;
+        t.h.turning.present = false;  // not there yet
+        flies_level(t);
+        t.h.turning.present = true;
+        CHECK(t.h.tilt(t.a, banked) == KILN_FLIGHT_ACCEPTED);
+        t.h.tick();
+        CHECK(degrees_between(t.body->orientation, banked) < 0.01);
+    }
+    {
+        Tilted t;
+        t.h.turning.writes_transform = false;
+        flies_level(t);
+        t.h.turning.writes_transform = true;
+        flies_level(t);  // decided for this world
+    }
+    {
+        Tilted t(false);  // the layout of CurrentTransform isn't the one Kiln knows
+        flies_level(t);
+        for (const float n : t.h.read(t.a).attitude) CHECK(n == 0);
+    }
+}
+
+void test_attitude_reading() {
+    Tilted t;
+    auto& h = t.h;
+    auto& body = *t.body;
+    body.orientation = turned(30, 10, -20);
+    const auto is = [](const KilnFlightReading& r, const Quat& q) {
+        return r.attitude[0] == q.x && r.attitude[1] == q.y && r.attitude[2] == q.z && r.attitude[3] == q.w;
+    };
+    CHECK(is(h.read(t.a), body.orientation));
+    CHECK(is(h.read(t.a, kOther), Quat{0, 0, 0, 0}));
+    body.has_transform = false;
+    CHECK(is(h.read(t.a), Quat{0, 0, 0, 0}));
+    // A lease without a flight reads it too.
+    auto& walker = h.add_entity(3064);
+    walker.actor_flags = kReadyBit | kGroundedBit;
+    walker.orientation = turned(-70, 0, 5);
+    CHECK(is(h.read(h.authority_of(h.grant_lease(3064))), walker.orientation));
+}
+
+}  // namespace
+
 int main() {
     test_registration_and_gamefunctions_current_entity_id();
     test_grounded_takeoff_collider_gate_and_retry();
@@ -3045,6 +3525,15 @@ int main() {
     test_landing_natural_ground();
     test_landing_on_natural_ground();
     test_running_on_slopes();
+    test_attitude_written_with_orders();
+    test_attitude_input();
+    test_attitude_levelled();
+    test_attitude_levelled_after_the_end();
+    test_attitude_from_the_stop_event();
+    test_attitude_only_in_the_air();
+    test_attitude_note_ends();
+    test_attitude_off_alone();
+    test_attitude_reading();
     test_ground_program_dependencies();
     test_ground_cleanup_and_resubmission();
     test_jump_capability_on_world_change();

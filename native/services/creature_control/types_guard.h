@@ -21,6 +21,7 @@ enum class GuardUse : uint8_t {
     FlightProfile = 6,  // defaults read only at the start of scripted control
     FlightEntry = 7,    // the engine's enter event: only the take-off at a run
     FlightRun = 8,      // the body's touchdown sequence: only the landing at a run
+    Attitude = 9,       // the body's rotation: only a flight's pitch and roll
     GroundJump = 3, // the native jump consumer; leaves direction and gait available
     Ground = 2,     // the ground program; leaves the broker available
     Footprint = 1,  // pets' placement footprint: reported, does not lower creature_control
@@ -80,6 +81,7 @@ inline constexpr GuardPath kGuardPaths[] = {
     {"keen::ecs::StopFlyingEvent", "", 16, 0, GuardUse::Landing},
     {"keen::ecs::StopFlyingEvent", "targetId", 8, 4, GuardUse::Landing},
     {"keen::ecs::CurrentTransform", "transform.scale", 40, 12, GuardUse::Landing},
+    {"keen::ecs::CurrentTransform", "transform.orientation", 24, 16, GuardUse::Attitude},
     {"keen::ecs::MovementColliderConfig", "maxStepHeightVoxels", 8, 4, GuardUse::Landing},
     {"keen::ecs::MovementColliderConfig", "maxStepHeightProps", 12, 4, GuardUse::Landing},
     {"keen::ecs::SlopeConfig", "slopeDefinition.slidingAngle", 4, 4, GuardUse::Landing},
@@ -101,7 +103,7 @@ struct Layout {
     uint32_t actor_play_state = 0x1b1, actor_state = 0xbf8;
     uint32_t bit_active = 0, bit_ready = 50, bit_dead = 7;
     uint32_t collider_enabled = 5, collider_ground_distance = 52, collider_result_set = 80;
-    uint32_t transform_scale = 40;
+    uint32_t transform_scale = 40, orientation = 24;
     uint32_t step_voxels = 8, step_props = 12, sliding_angle = 4;  // MovementColliderConfig, SlopeConfig
 };
 
@@ -110,6 +112,7 @@ struct GuardResult {
     bool flight_ok = false;
     std::string flight_why;
     bool landing_ok = false, flight_profile_ok = false, flight_entry_ok = false, flight_run_ok = false;
+    bool attitude_ok = false;
     bool jump_ok = false;
     std::string jump_why;
     bool ground_ok = false;     // every Ground path matched
