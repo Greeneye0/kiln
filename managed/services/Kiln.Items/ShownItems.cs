@@ -120,7 +120,7 @@ internal static class ShownItems
 
     /// <summary>The GUID of the item's ItemInfo resource: a game item's, or a kiln.content item's listed with the game's
     /// (GameNames); else, once the game's list is read, a kiln.content item defined after that read (a mod's clone of a
-    /// shape: kiln.content's own listing). Null: not known (yet). Never waits.</summary>
+    /// shape: from its definition). Null: not known (yet). Never waits.</summary>
     internal static Guid? ResourceGuid(uint id)
     {
         var item = new ItemId(id);

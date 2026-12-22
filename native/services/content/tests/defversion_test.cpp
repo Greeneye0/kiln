@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // kiln.content, host test: definition_version and item_definitions (since 1.0; kiln_content.h, definition_rows.h), what Kiln's item
-// names ask to know whether an id is a new item, whether their copy of its definition is old, and for the new one. Over the real newcontent.cpp (definitions, their
-// index, data packs' "add" lists, owners going away, the listing) and registry_entries.cpp (a registry add's define and forget),
-// with no world (nothing is synced), a fake kiln API and owner labels:
+// names ask to know whether an id is a new item, whether their copy of its definition is old, and for the new one. Over the real
+// newcontent.cpp (definitions, their index, data packs' "add" lists, owners going away, the listing) and registry_entries.cpp
+// (a registry add's define and forget), with no world (nothing is synced), a fake kiln API and owner labels:
 //  - the version for 0; NOT_FOUND for a game item, an unknown id, a recipe's id and the null item; a null pointer refused
 //  - a define() item, a registry add and a data pack's item answer with the version at once
 //  - the version moves on every change: added, redefined, set aside (undefine_owner, an owner gone, a pack that dropped it),

@@ -123,7 +123,7 @@ while a mod's inventory window shows the hammer as the hammer. The shown item's 
 itself (`InventorySlot.Item`). Icons: [ui.md](../ui.md).
 
 The flags come from the world's item registry on the host and from the item's own game data on a client that joined
-another's world (a kiln.content item's from kiln.content's listing of it), so every player sees the same answer.
+another's world (a kiln.content item's from its definition), so every player sees the same answer.
 
 ## Made from the debug name
 
