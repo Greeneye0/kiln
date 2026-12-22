@@ -188,7 +188,7 @@ public static unsafe class PlayerHostility
         if (!adds) return true;
         lock (Gate)
         {
-            if (Watched.Contains(mod)) return true;
+            if (Watched.Contains(mod)) return !mod.Gone;
             if (!mod.TryOnRetiring(() => Retire(mod))) return false;
             Watched.Add(mod);
             return true;
