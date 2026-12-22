@@ -40,7 +40,11 @@ LIBRARY = "libvfxgpu.dylib" if sys.platform == "darwin" else "libvfxgpu.so"   # 
 
 class Gpu:
     def __init__(self, name, validate=0):
-        lib = ctypes.CDLL(str(OUT / LIBRARY))
+        try:
+            lib = ctypes.CDLL(str(OUT / LIBRARY))
+        except OSError as e:
+            print(f"the GPU runner doesn't load: {e}\nBuild it with gpu/build.sh and the same KILN_OUT.", flush=True)
+            sys.exit(4)
         lib.vg_validation_report.argtypes = [ctypes.c_char_p, ctypes.c_int]
         lib.vg_tag.argtypes = [ctypes.c_char_p]
         lib.vg_image_bc7.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint64]
@@ -57,8 +61,12 @@ class Gpu:
             print("--validate needs VK_LAYER_KHRONOS_validation, which isn't installed (vulkan-validation-layers, or the Vulkan SDK). "
                   "Install it, or run without --validate.", flush=True)
             sys.exit(4)
+        if r == -9:   # VK_ERROR_INCOMPATIBLE_DRIVER: the loader found no driver at all
+            print("no Vulkan driver found. " + ("macOS needs MoltenVK: brew install molten-vk vulkan-loader, or the Vulkan SDK with VULKAN_SDK set."
+                                                if sys.platform == "darwin" else "Install your graphics card's Vulkan driver."), flush=True)
+            sys.exit(4)
         if r:
-            self.fatal(f"vg_init {r}")
+            self.fatal(f"vg_init {r}" + (f" (no Vulkan device has {name!r} in its name)" if r == -2 else ""))
         self.info = info.value.decode()
         print("device:", self.info, flush=True)
 

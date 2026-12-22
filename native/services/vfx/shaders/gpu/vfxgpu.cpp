@@ -111,12 +111,14 @@ int oneShot(void (*record)(VkCommandBuffer, void*), void* user, uint32_t timeout
     return 0;
 }
 
+#ifdef __APPLE__
 bool hasExtension(const std::vector<VkExtensionProperties>& all, const char* name)
 {
     for (auto& e : all)
         if (strcmp(e.extensionName, name) == 0) return true;
     return false;
 }
+#endif
 
 void imageBarrier(VkCommandBuffer c, const Image& im, VkImageLayout from, VkImageLayout to, VkAccessFlags sa, VkAccessFlags da,
                   VkPipelineStageFlags ss, VkPipelineStageFlags ds)
@@ -192,6 +194,7 @@ int vg_init(const char* name, int validate, char* info, int cap)
     ici.pApplicationInfo = &app;
     const char* layer = "VK_LAYER_KHRONOS_validation";
     std::vector<const char*> instExts;
+#ifdef __APPLE__
     uint32_t ien = 0;
     vkEnumerateInstanceExtensionProperties(nullptr, &ien, nullptr);
     std::vector<VkExtensionProperties> offered(ien);
@@ -200,7 +203,6 @@ int vg_init(const char* name, int validate, char* info, int cap)
         instExts.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
         ici.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
     }
-#ifdef __APPLE__
     // Fast math lets Metal drop NaN and infinity tests and reorder sums. The user's own setting still wins.
     setenv("MVK_CONFIG_FAST_MATH_ENABLED", "0", 0);
 #endif
@@ -267,14 +269,18 @@ int vg_init(const char* name, int validate, char* info, int cap)
         if ((qf[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && (qf[i].queueFlags & VK_QUEUE_COMPUTE_BIT)) { g_family = i; break; }
     if (g_family == UINT32_MAX) return -3;
 
+    std::vector<const char*> exts;
+#ifdef __APPLE__
     uint32_t den = 0;
     vkEnumerateDeviceExtensionProperties(g_phys, nullptr, &den, nullptr);
     std::vector<VkExtensionProperties> device(den);
     vkEnumerateDeviceExtensionProperties(g_phys, nullptr, &den, device.data());
-    bool robustness2 = hasExtension(device, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME);
-    std::vector<const char*> exts;
-    if (robustness2) exts.push_back(VK_EXT_ROBUSTNESS_2_EXTENSION_NAME);
+    const bool robustness2 = hasExtension(device, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME);
     if (hasExtension(device, "VK_KHR_portability_subset")) exts.push_back("VK_KHR_portability_subset");   // must be on if offered
+#else
+    const bool robustness2 = true;   // the game needs it: a device without it is refused below
+#endif
+    if (robustness2) exts.push_back(VK_EXT_ROBUSTNESS_2_EXTENSION_NAME);
 
     VkPhysicalDeviceRobustness2FeaturesEXT rb{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT};
     VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
@@ -894,6 +900,8 @@ int vg_cmd_render(int nColors, const int* colors, int depth, int pipeline, int l
     VkRect2D sc{{0, 0}, {w, h}};
     vkCmdSetViewport(g_cmd, 0, 1, &vp);
     vkCmdSetScissor(g_cmd, 0, 1, &sc);
+    const float noConstants[4] = {};   // a pipeline that blends with constants takes them from the command buffer
+    vkCmdSetBlendConstants(g_cmd, noConstants);
     vkCmdBindPipeline(g_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g_pipelines[pipeline]);
     bindSets(layout, VK_PIPELINE_BIND_POINT_GRAPHICS);
     vkCmdBindIndexBuffer(g_cmd, g_buffers[indexBuf].buf, 0, VK_INDEX_TYPE_UINT16);
@@ -960,6 +968,7 @@ void vg_cmd_pass_begin(int nColors, const int* colors, int depth, int keep, cons
 
 void vg_cmd_pass_end(void) { vkCmdEndRendering(g_cmd); }
 
+// Before each draw whose pipeline blends with constants: binding another pipeline may forget them.
 void vg_cmd_blend_constants(const float* rgba) { vkCmdSetBlendConstants(g_cmd, rgba); }
 
 void vg_cmd_draw(int pipeline, int layout, uint32_t vertices, uint32_t instances, uint32_t firstVertex, uint32_t firstInstance)

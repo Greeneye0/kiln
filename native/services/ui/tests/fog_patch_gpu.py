@@ -42,10 +42,10 @@ def main():
         print("SKIP fog_patch_gpu: no Vulkan device (vulkaninfo found none)")
         return 0
     validate = 1 if "VK_LAYER_KHRONOS_validation" in info else 0
-    # libvfxgpu.so (the headless runner of the VFX shader tests) into KILN_OUT, where gpu.py looks for it
+    # libvfxgpu (the headless runner of the VFX shader tests) into KILN_OUT, where gpu.py looks for it
     r = subprocess.run(["bash", str(T.ROOT / "native/services/vfx/shaders/gpu/build.sh")], capture_output=True, text=True)
     if r.returncode:
-        print("FAIL: libvfxgpu.so did not build:\n" + r.stdout + r.stderr)
+        print("FAIL: libvfxgpu did not build:\n" + r.stdout + r.stderr)
         return 1
     exe = T.build_cli(out)
     fixture = T.HERE / "fixtures" / "fog_min.spv"

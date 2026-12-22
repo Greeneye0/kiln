@@ -4,6 +4,8 @@
     native/services/vfx/shaders/gpu/build.sh
     python3 native/services/vfx/shaders/test/test_gpu.py --device NVIDIA --stage suite|stress|compile|render|cooked
 
+On a Mac: --device Apple. It needs MoltenVK and the Vulkan loader (gpu/build.sh says how), and glslc for the render stage.
+
 With the game installed (read only), layouts and the comparison shaders come from its files at run time, and its own modules
 run through the same checks. Without it, everything that only needs Kiln's modules still runs.
 
