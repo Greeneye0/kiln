@@ -57,6 +57,7 @@ enum {
 enum {
     KILN_ATTACH_EXIT_NORMAL = 0,    /* as end */
     KILN_ATTACH_EXIT_SAFE_FALL = 1, /* a rider lets go where they are and falls at the game's speed, no fall damage */
+                                    /* (off a creature in the air, one inside a wall or a deck is placed first) */
     KILN_ATTACH_EXIT_LET_GO = 2,    /* a rider lets go and Kiln does nothing more for them */
 };
 

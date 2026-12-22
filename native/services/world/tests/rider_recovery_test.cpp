@@ -915,7 +915,7 @@ static void flight_protection_cases() {
         service.detached(token, game);
         assert(game.falls == std::vector<bool>{true} && !game.looks);
     }
-    // SafeFall: as a normal end. LetGo: the hold goes with the detach, and nothing more is done.
+    // SafeFall: on the ground as a normal end. LetGo: the hold goes with the detach, and nothing more is done.
     {
         Recovery service;
         Game game;
@@ -923,6 +923,82 @@ static void flight_protection_cases() {
         assert(service.prepare_exit(safe, KILN_ATTACH_EXIT_SAFE_FALL, 100, game));
         service.detached(safe, game);
         assert(game.falls == std::vector<bool>{true} && service.outcome(safe) == Outcome::None && game.releases == 0);
+        service.tick(101, game);
+        assert(!game.looks && game.moves.empty());  // on the ground there is no look
+    }
+    // SafeFall in the air takes the forced end's look first: the game checks only the mount's collider against the
+    // world, so the rider can be inside a deck the body stopped under. A clear body box: the protected fall.
+    {
+        Recovery service;
+        Game game;
+        game.air = true;
+        const auto token = service.begin(rider, 1, game, flyer);
+        assert(service.prepare_exit(token, KILN_ATTACH_EXIT_SAFE_FALL, 100, game));
+        service.detached(token, game);
+        assert(game.falls.empty());  // held until the one look
+        service.tick(101, game);
+        assert(game.looks == 1 && game.falls == std::vector<bool>{true} && game.moves.empty() && game.last_left == flyer.parent);
+        game.here = true;
+        service.tick(102, game);
+        assert(game.looks == 1 && service.outcome(token) == Outcome::Standing && game.releases == 1);
+    }
+    // ...no answer: the same fall after five steps.
+    {
+        Recovery service;
+        Game game;
+        game.air = true;
+        game.look_answer = Body::Unknown;
+        const auto token = service.begin(rider, 1, game, flyer);
+        service.prepare_exit(token, KILN_ATTACH_EXIT_SAFE_FALL, 100, game);
+        service.detached(token, game);
+        for (uint32_t clock = 101; clock <= 104; ++clock) service.tick(clock, game);
+        assert(game.falls.empty() && game.looks == 4);
+        service.tick(105, game);
+        assert(game.looks == 5 && game.falls == std::vector<bool>{true} && game.moves.empty());
+    }
+    // ...something in the body box: they are placed, and the exit stays the player's own.
+    {
+        Recovery service;
+        Game game;
+        game.air = true;
+        game.look_answer = Body::Stuck;
+        const auto token = service.begin(rider, 1, game, flyer);
+        service.prepare_exit(token, KILN_ATTACH_EXIT_SAFE_FALL, 100, game);
+        service.detached(token, game);
+        service.tick(101, game);
+        assert(game.moves.size() == 1 && game.falls.empty());
+        game.landed = true;
+        service.tick(102, game);
+        assert(service.outcome(token) == Outcome::Standing && game.falls.empty() && game.releases == 1);
+    }
+    // ...with no spot, or with the providers gone, the last resort is the fall.
+    for (const bool lost : {false, true}) {
+        Recovery service;
+        Game game;
+        game.air = true;
+        game.look_answer = lost ? Body::Unknown : Body::Stuck;
+        game.nearby = game.escape = game.engine = Place::Refused;
+        const auto token = service.begin(rider, 1, game, flyer);
+        service.prepare_exit(token, KILN_ATTACH_EXIT_SAFE_FALL, 100, game);
+        service.detached(token, game);
+        service.tick(101, game);
+        if (lost) service.provider_lost(102, game);
+        assert(game.abandoned == 1 && game.falls == std::vector<bool>{true} && service.outcome(token) == Outcome::None);
+        const int looked = game.looks;
+        service.tick(103, game);
+        assert(game.looks == looked && game.moves.empty());
+    }
+    // LetGo never looks, in the air neither.
+    {
+        Recovery service;
+        Game game;
+        game.air = true;
+        game.look_answer = Body::Stuck;
+        const auto token = service.begin(rider, 1, game, flyer);
+        service.prepare_exit(token, KILN_ATTACH_EXIT_LET_GO, 100, game);
+        service.detached(token, game);
+        service.tick(101, game);
+        assert(!game.looks && game.moves.empty() && service.outcome(token) == Outcome::Released);
     }
     for (bool through_tick : {false, true}) {
         Recovery service;
