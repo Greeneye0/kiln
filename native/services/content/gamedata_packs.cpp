@@ -29,6 +29,7 @@
 #include <unordered_set>
 
 #include "gamedata.h"
+#include "refs.h"
 #include "registry_entries.h"
 #include "../players/progression_internal.h"
 #include "../items/items_internal.h"
@@ -1299,6 +1300,22 @@ void gd_pack_sections(KilnOwner owner, uint64_t seq_base, const gjson& doc, cons
                     }
                 }
                 ++matched;
+                // the content sync's perks, whole, as in kiln.content's items section (packs.cpp): the slots the server's state leaves out
+                // are the game's there. Its items section comes first and may name others of the five: those stay.
+                if (sec == KILN_GD_ITEMS && is_sync_seq(seq_base) && names_perk_slot(rule))
+                    for (int i = 0; i < 5; ++i) {
+                        const std::string slot = "perkReferences[" + std::to_string(i) + "]";
+                        std::vector<Resolved> rr;
+                        std::string rerr;
+                        Field lf;
+                        if (rule.contains(slot) || !resolve(R.root, root_of(sec, *e), slot, &rr, &rerr) || rr.size() != 1 || !rr[0].node.t ||
+                            !leaf_of(rr[0].node.t, &lf))
+                            continue;
+                        Slot held;
+                        const bool sent = store_slot_copy(rr[0].node.addr + lf.offset, &held) &&
+                                          std::any_of(held.layers.begin(), held.layers.end(), [&](const Layer& l) { return l.owner == owner && is_sync_seq(l.seq); });
+                        if (!sent) apply_value(owner, seq(), sec, *e, slot, gjson{{"mul", 1}}, src, &errs);
+                    }
                 // a list of rows before the rule's other values: a tooltip row that follows a config then goes to the list the entry keeps
                 for (int pass = 0; pass < 2; ++pass)
                 for (auto& [path, val] : rule.items()) {

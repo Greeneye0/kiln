@@ -30,7 +30,9 @@ namespace kc {
 KilnOwner g_owner = 0x6D;  // kiln.content's own owner: the kiln.gamedata table registers as it
 uint32_t active_kind() { return KILN_WORLD_SERVER; }
 std::string data_dir() { return "."; }
-std::string ref_text(const uint8_t*) { return {}; }
+std::string ref_text(const uint8_t g[16]) {  // game.cpp's
+    return std::all_of(g, g + 16, [](uint8_t b) { return b == 0; }) ? "none" : guid_text(g);
+}
 void boot_late_check() {}
 namespace gd {
 namespace {

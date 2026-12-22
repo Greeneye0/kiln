@@ -4760,12 +4760,14 @@ void live_row(registry::Result& r, const registry::FieldRef& ref, const LiveFiel
     for (; next != writers.end(); ++next) {
         if (!record(next->second)) continue;
         const ChainRow& sent = next->second.row;
-        if (!chain.empty() && !(chain.back().after == sent.after)) {
-            const std::string own = chain.back().mod.empty() ? chain.back().who : chain.back().mod;
+        // beneath: the last row of this game's own, not the sync's put-back of a slot only this game changed (a field in several slots)
+        const auto mine = std::find_if(chain.rbegin(), chain.rend(), [](const ChainRow& c) { return c.who.rfind(kSyncPutBack, 0) != 0; });
+        if (mine != chain.rend() && !(mine->after == sent.after)) {
+            const std::string own = mine->mod.empty() ? mine->who : mine->mod;
             registry::Line line;
             line.field = ref, line.winner = sent.who, line.loser = own, line.kind = registry::LineKind::Overridden;
             line.text = ref.text() + ": the server's value " + registry::report_value_text(sent.after) + " lies over " + own + "'s " +
-                        registry::report_value_text(chain.back().after) + " while this game is on that server";
+                        registry::report_value_text(mine->after) + " while this game is on that server";
             r.lines.push_back(std::move(line));
         }
         fo.winner = sent.who;

@@ -6,15 +6,15 @@
 // (packs.cpp apply_pack in the band sync_seq_base gives, the owner "server sync"). Real store, registry and Gate front end.
 //   - a relative edit, an absolute one that differs (another local config) and an equal one, of a game item and of the mod's own;
 //   - leaving, a reload of the mod while joined, a server value that changes while joined, another code write while joined;
-//   - a field the server did not send stays the client's own, matchServer's put-backs included (as before).
+//   - a field the server did not send stays the client's own, matchServer's put-backs included (as before);
+//   - an item's perks, one field in five slots of which the server sends those that differ from the game's: the server's list, whole.
 #define KILN_GATE_WRITES_NO_MAIN
 #include "gamedata_gate_writes_test.cpp"
 #include "../refs.h"
 
 namespace kc {
-bool is_kitbash_key(const Schema&, const std::string&) { return false; }  // no references and no recipes in these documents
-void kitbash(const Schema&, const std::string&, const nlohmann::ordered_json&, const ItemFind&, const std::vector<uintptr_t>&, KitbashOut*, uintptr_t) {}
 bool nc_is_new(uint32_t, uint32_t) { return false; }
+const KilnAssetsApi* assets_api() { return nullptr; }  // no resource of a mod's own here
 bool read_recipe_stacks(const Entry&, uint32_t, std::vector<KilnContentStack>*) { return false; }
 void nc_pack_add(KilnOwner, uint32_t, const std::string&, const std::string&, ApplyResult*) { throw std::runtime_error("unexpected definition"); }
 }  // namespace kc
@@ -34,7 +34,8 @@ void content_apply(KilnOwner owner, const std::string& mod, const std::string& t
     std::vector<std::string> kept;
     codefront::apply(owner, mod, codefront::ojson::parse(text), &rest, &edits, &kept);
     ApplyResult r;
-    check(apply_pack(owner, 0, rest.dump(), mod, &r) && r.errors.empty(), "the mod's document applies: " + (r.errors.empty() ? "" : r.errors[0]));
+    const bool ran = apply_pack(owner, 0, rest.dump(), mod, &r);
+    check(ran && r.errors.empty(), "the mod's document applies: " + (r.errors.empty() ? "" : r.errors[0]));
 }
 std::string serve(const std::string& mod_doc) {  // the server: its world, the mod's edits, the state it sends
     own_world(1);
@@ -52,7 +53,8 @@ void client(const std::string& mod_doc) {  // the client's world with its own mo
 void sync(const std::string& state, const std::string& source = "server sync") {  // ContentSync.Apply's native half
     ApplyResult r;
     static const bool before = std::getenv("KILN_SYNC_AS_CODE") != nullptr;  // the proof: the state as one more code layer, as up to 33.27
-    check(apply_pack(SYNC, before ? 0 : sync_seq_base(SYNC, source), state, source, &r) && r.errors.empty() && r.warnings.empty() && r.applied > 0,
+    const bool ran = apply_pack(SYNC, before ? 0 : sync_seq_base(SYNC, source), state, source, &r);  // before its message is put together
+    check(ran && r.errors.empty() && r.warnings.empty() && r.applied > 0,
           "the state applies: " + (!r.errors.empty() ? r.errors[0] : !r.warnings.empty() ? r.warnings[0] : std::to_string(r.applied) + " value(s)"));
 }
 void take_off() {  // ContentSync.Leave, and the first step of every Apply
@@ -169,6 +171,86 @@ void not_sent() {
     take_off();
     same("left: its own again", 3, at<uint32_t>(WOOD_AT + 4));
 }
+// items.perks through the registry (the mod of both sides, another local config), the item having perk_a of the game's own
+std::string perks_ir(const std::string& list, const std::string& mod) {
+    return R"({"ir":1,"mod":")" + mod + R"(","stage":"alter","edits":[{"registry":"items","select":"game:material_t1_wood_logs","field":"perks",)" + list + "}]}";
+}
+void perks_edit(const std::string& list, KilnOwner owner = 77, const std::string& mod = "change") {
+    uint64_t h = 0;
+    RegistryLiveReply reply;
+    check(registry_live_begin(owner, mod.c_str(), 4, &h) == KILN_OK && registry_live_submit(owner, h, perks_ir(list, mod), &reply, nullptr) == KILN_OK &&
+              registry_live_commit(owner, h, &reply) == KILN_OK && reply.outcome == RegistryLiveOutcome::Applied, "the perks edit lands: " + reply.reason);
+}
+void perks_world() {
+    own_world(1);
+    set_owner_label(SYNC, "server sync");
+    g_regs[KILN_CONTENT_ITEMS].schema.size = 0x100;  // an item's bytes, read for the references the game has loaded (refs.cpp pools)
+    std::memcpy(g_arena + SWORD_AT + 0x30, P2, 16), mem<uint32_t>(SWORD_AT + 0x80, 0x902);  // another item has perk_b: the game has it loaded
+}
+std::string perks_now() {  // the slots as the game reads them: a (perk_a), b (perk_b), - (none), ? (a reference and an id that disagree)
+    std::string s;
+    for (size_t i = 0; i < 5; ++i) {
+        const uint8_t* ref = g_arena + WOOD_AT + 0x30 + 16 * i;
+        const uint32_t id = at<uint32_t>(WOOD_AT + 0x80 + 4 * i);
+        const bool none = std::all_of(ref, ref + 16, [](uint8_t b) { return b == 0; });
+        s += none && id == 0 ? '-' : std::memcmp(ref, P1, 16) == 0 && id == 0x901 ? 'a' : std::memcmp(ref, P2, 16) == 0 && id == 0x902 ? 'b' : '?';
+    }
+    return s;
+}
+void same_perks(const std::string& what, const std::string& server, const std::string& now) {
+    ++checks;
+    if (server != now) ++g_wrong;
+    std::printf("  %-66s server %s, client %s%s\n", what.c_str(), server.c_str(), now.c_str(), server == now ? "" : "   <-- WRONG");
+}
+void perk_lists() {
+    const std::string just_b = R"("list":{"replace":["game:perk_b"]})", b_a = R"("list":{"replace":["game:perk_b","game:perk_a"]})",
+                      add_b = R"("list":{"append":["game:perk_b"]})", b_b_b = R"("list":{"replace":["game:perk_b","game:perk_b","game:perk_b"]})";
+    const std::tuple<const char*, std::string, std::string> cases[] = {
+        {"perks: one on the server, two on the client", just_b, b_a},
+        {"perks: one added on both sides", add_b, add_b},
+        {"perks: one added on the server, three others on the client", add_b, b_b_b},
+        {"perks: one on the server, none changed on the client", just_b, ""},
+    };
+    for (const auto& [name, there, here] : cases) {
+        perks_world();
+        perks_edit(there);
+        uint32_t n = 0;
+        const std::string state = export_changes_json(0, &n), server = perks_now();
+        perks_world();
+        if (!here.empty()) perks_edit(here);
+        const std::string before = perks_now();
+        sync(state);
+        same_perks(name, server, perks_now());
+        const std::string held = export_changes_json(0, &n);  // what the client's game holds, as a state: the server's
+        ++checks;
+        if (held != state) ++g_wrong, std::printf("  the client's state is not the server's   <-- WRONG\n    %s\n    %s\n", held.c_str(), state.c_str());
+        take_off();
+        same_perks("  left the server: own perks back", before, perks_now());
+    }
+    // a mod loaded while joined brings a longer list than the server's
+    perks_world();
+    perks_edit(just_b);
+    uint32_t n = 0;
+    const std::string state = export_changes_json(0, &n), server = perks_now();
+    perks_world();
+    sync(state);
+    perks_edit(b_a);
+    same_perks("perks: the client's mod is loaded while joined", server, perks_now());
+    // registry.json: the server's list lies over the list of the client's mod, never over matchServer's put-back of the slot only the
+    // client changed (a mod not built for the Gate, whose rows lie below the put-back)
+    g_registry_now_ms = [] { return g_now; };
+    perks_world();
+    perks_edit(b_a, 78, "older");
+    sync(R"({"items": {"Material_T1_Wood_Logs": {"perkReferences[1]": {"mul": 1}, "perkIds[1]": {"mul": 1}}}})", "server sync: put back");
+    sync(state);
+    same_perks("perks: with matchServer's put-back of the second slot", server, perks_now());
+    for (int tick = 0; tick < 4; ++tick) g_now += 20000, registry_live_publish();
+    std::string lines;
+    for (const registry::Line& l : g_last_report.lines)
+        if (l.field.field == "perks" && l.text.find("the server's value") != std::string::npos) lines += "[" + l.text + "]";
+    check(lines.find("lies over older's") != std::string::npos && lines.find("put back") == std::string::npos && lines.find("][") == std::string::npos,
+          "one line, the server's perks over the mod's: " + lines);
+}
 }  // namespace
 
 int main() {
@@ -179,7 +261,8 @@ int main() {
     kc::gd_boot();
     int failed = 0;
     for (auto& [name, fn] : std::initializer_list<std::pair<const char*, void (*)()>>{
-             {"the_four_cases", the_four_cases}, {"own_item_by_registry_id", own_item_by_registry_id}, {"while_joined", while_joined}, {"not_sent", not_sent}}) {
+             {"the_four_cases", the_four_cases}, {"own_item_by_registry_id", own_item_by_registry_id}, {"while_joined", while_joined}, {"not_sent", not_sent},
+             {"perk_lists", perk_lists}}) {
         const int before = g_wrong;
         std::printf("%s\n", name);
         try {
