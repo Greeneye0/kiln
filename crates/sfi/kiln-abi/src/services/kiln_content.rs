@@ -187,4 +187,6 @@ pub struct KilnContentApi {
     pub game_item_text: Option<unsafe extern "C" fn(u32, u32, KilnStr, *mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
     pub export_game_texts: Option<unsafe extern "C" fn(*mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
     pub replace_game_texts: Option<unsafe extern "C" fn(u32, KilnStr) -> KilnResult>,
+    pub definition_version: Option<unsafe extern "C" fn(u32, *mut u64) -> KilnResult>,
+    pub item_definitions: Option<unsafe extern "C" fn(u32, u64, *mut core::ffi::c_char, usize, *mut usize, *mut u64) -> KilnResult>,
 }
