@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_modding_animations_1
 {
-#line 356 "docs/kiln/modding/animations.md"
+#line 357 "docs/kiln/modding/animations.md"
 public sealed class Leaning : Mod
 {
     private sealed class Lean { public required AnimationLease Lease; public double Yaw; }
