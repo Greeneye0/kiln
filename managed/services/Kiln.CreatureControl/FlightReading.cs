@@ -182,7 +182,8 @@ public readonly record struct FlightReading
     public FlightPhase Phase { get; init; }
 
     /// <summary>Accepted while a flight of Kiln's can be steered; else why not: <see cref="FlightResult.NotStarted"/> where
-    /// there is none. Null: nothing read yet.</summary>
+    /// there is none, <see cref="FlightResult.NotReady"/> also while the lease still waits. Null only in an empty
+    /// value.</summary>
     public FlightResult? Result { get; init; }
 
     /// <summary>The server step of this reading, zero when nothing was read.</summary>
@@ -227,7 +228,7 @@ public readonly record struct FlightReading
     /// <summary>Whether it could land right below.</summary>
     public LandingCheck Landing { get; init; }
 
-    /// <summary>Accepted when it could take off from here now; else why not. Null: nothing read yet.</summary>
+    /// <summary>Accepted when it could take off from here now; else why not. Null only in an empty value.</summary>
     public FlightResult? TakeOff { get; init; }
 }
 

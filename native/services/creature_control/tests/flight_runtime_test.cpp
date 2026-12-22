@@ -2225,11 +2225,21 @@ void test_take_off_while_the_lease_waits() {
     KilnFlightState old{};
     old.size = sizeof old;
     CHECK(flight_start(kOwner, &a, &profile, &old) == KILN_OK && old.result == KILN_FLIGHT_NO_AUTHORITY);  // as in 33.x
+    CHECK(h.drive(a, {1, 0, 0}) == KILN_FLIGHT_NO_AUTHORITY && h.inspect(a).result == KILN_FLIGHT_NO_AUTHORITY);
+    // every call of 0.2.0-dev.33.28 says the same as the take-off: not ready, nothing read
+    CHECK(h.fly(a, {1, 0, 0}) == KILN_FLIGHT_NOT_READY);
+    const auto r = h.read(a);
+    CHECK(r.phase == KILN_FLIGHT_GROUNDED && r.result == KILN_FLIGHT_NOT_READY && r.take_off == KILN_FLIGHT_NOT_READY);
+    CHECK(r.step == 0 && r.height == -1 && r.landing.refusal == KILN_LANDING_PENDING && r.landing.step == 0);
+    CHECK(h.check(a).refusal == KILN_LANDING_PENDING && h.land(a).refusal == KILN_LANDING_PENDING);
+    CHECK(h.cancel(a).result == KILN_FLIGHT_NOT_READY && h.cancel(a).phase == KILN_FLIGHT_GROUNDED);
     // no wait that ends in a flight: a role that can't fly, another owner, another body
     CHECK(h.take_off(h.authority_of(state(stay.lease)), KILN_TAKE_OFF_LIFT, &profile).result == KILN_FLIGHT_NO_AUTHORITY);
     KilnFlightTakeOff t{};
     t.size = sizeof t, t.flags = KILN_TAKE_OFF_PROFILE, t.profile = profile;
     CHECK(flight_take_off(kOther, &a, &t, &old) == KILN_OK && old.result == KILN_FLIGHT_NO_AUTHORITY);
+    CHECK(h.fly(a, {1, 0, 0}, {1, 0, 0}, kOther) == KILN_FLIGHT_NO_AUTHORITY && h.read(a, kOther).result == KILN_FLIGHT_NO_AUTHORITY);
+    CHECK(h.landing_call(a, true, -1, nullptr, kOther).refusal == KILN_LANDING_NO_AUTHORITY);
     auto wrong = a;
     wrong.body.entity = 3041;
     CHECK(h.take_off(wrong, KILN_TAKE_OFF_LIFT, &profile).result == KILN_FLIGHT_NO_AUTHORITY);
@@ -2243,6 +2253,7 @@ void test_take_off_while_the_lease_waits() {
     CHECK(h.broker.release(kOwner, follow.lease) == KILN_OK);
     h.tick(10);
     CHECK(h.take_off(h.authority_of(s), KILN_TAKE_OFF_LIFT, &profile).result == KILN_FLIGHT_NO_AUTHORITY);
+    CHECK(h.read(h.authority_of(s)).result == KILN_FLIGHT_NO_AUTHORITY && h.cancel(h.authority_of(s)).result == KILN_FLIGHT_NO_AUTHORITY);
 }
 
 void test_falling_retake_and_modes() {

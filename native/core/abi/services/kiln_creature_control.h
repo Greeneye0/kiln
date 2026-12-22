@@ -406,12 +406,13 @@ typedef struct KilnCreatureControlApi {
     KilnResult(KILN_CALL* land_flight)(KilnOwner owner, const KilnFlightAuthority*, const KilnVec3* site, KilnFlightState*);
     /* Since 0.2.0-dev.33.28. Tick-thread only, like the flight operations above. */
     /* In every answer of the calls below, result (take_off, refusal) is set before anything else, to
-     * KILN_FLIGHT_NOT_READY (KILN_LANDING_PENDING), also when the call returns an error: 0 is ACCEPTED. */
+     * KILN_FLIGHT_NOT_READY (KILN_LANDING_PENDING), also when the call returns an error: 0 is ACCEPTED. All of them say the
+     * same for a lease of the owner's that is still Pending (nobody near the body, an action that runs), read_flight with
+     * step 0: ask again with its Active state. */
     /* start_flight with a style: a lift from a stand, or over into flight at a run or from a jump (KILN_TAKE_OFF_*). A
      * body the engine flies already is taken over at its speed. In the air it changes nothing, and another mode is
      * NOT_READY. While a landing runs it breaks it off, whatever mode it names, and the flight goes on in its own mode and
-     * limits: ACCEPTED. Once the engine has taken over the touchdown: NOT_READY, phase LANDING. A lease of the owner's
-     * that is still Pending (nobody near the body, an action that runs): NOT_READY too; ask again with its Active state. */
+     * limits: ACCEPTED. Once the engine has taken over the touchdown: NOT_READY, phase LANDING. */
     KilnResult(KILN_CALL* take_off)(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightTakeOff*, KilnFlightState*);
     /* One server step at a velocity. The last order of a step wins, whichever drive it came through. */
     KilnResult(KILN_CALL* drive_flight_velocity)(KilnOwner owner, const KilnFlightVelocity*, uint32_t* result);

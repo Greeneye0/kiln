@@ -174,7 +174,7 @@ internal sealed class RideSeatCoordinator
     internal LandingCheck Land(RideSessionId id, ulong owner, FlightLanding landing)
     {
         if (Riding(id, owner) is not { } entry) return NoLanding;
-        return entry.Status == RideStatus.Active ? entry.Binding.Land(landing) : new() { Refusal = LandingRefusal.NotFlying };
+        return entry.Status == RideStatus.Active ? entry.Binding.Land(landing) : default;  // boarding: Pending
     }
 
     internal FlightReading ReadFlight(RideSessionId id, ulong owner) =>

@@ -222,8 +222,11 @@ Since 0.2.0-dev.33.28 `TakeOff(authority, FlightTakeOff)` picks how to go up. `T
 `TakeOffStyle.Running` puts a body that is walking, running or in a jump straight into flight with the speed it has, with
 no engine clip and no waiting for an action; velocity orders count from that step on. If it doesn't get into the air within
 ten steps, it is `Grounded` again. `TakeOff(authority)` without options is a lift into hover flight with the creature's own
-limits. A second flight from the ground may use another mode. A lease of yours that is still Pending, because nobody is near
-the creature for example, answers `NotReady`: ask again with its Active snapshot. `StartFlight` says `NoAuthority` there.
+limits. A second flight from the ground may use another mode.
+
+**A lease of yours that is still Pending**, because nobody is near the creature for example, gets one answer from every
+flight call of 0.2.0-dev.33.28: `NotReady` (`Pending` from `CheckLanding` and `Land`), and from `ReadFlight` with `Step` 0. Ask again
+with its Active snapshot. `StartFlight`, `DriveFlight`, `InspectFlight` and `LandFlight` say `NoAuthority` there, as before.
 
 A grounded body can request native takeoff after its current action finishes. Kiln leaves root motion in charge
 and refuses steering until the engine reaches the airborne phase and writes through the checked neutral store.
@@ -269,9 +272,8 @@ part that is cut at the side of the world. The game deletes a creature that leav
 `ReadFlight(authority)` answers with everything about the flight and costs no query, because Kiln refreshes the readings
 itself: the phase, the measured and the commanded velocity, the height over the ground and what is below (`Unknown`,
 `Ground`, or `None` within 250 m), the mode and limits in force, whether it could land right below and why not, and
-whether it could take off here. `Result` and `TakeOff` are null until Kiln has read something. An empty or refused answer
-never says yes. A creature that flies again after its flight is over reads `Airborne` with `NotStarted`; the next `TakeOff`
-takes it over.
+whether it could take off here. An empty or refused answer never says yes. A creature that flies again after its flight is
+over reads `Airborne` with `NotStarted`; the next `TakeOff` takes it over.
 
 `Height` is measured to terrain and to what players have built. The game's own props aren't seen: over a wooden bridge of the
 game it is the height above the ground below the bridge.
@@ -364,7 +366,7 @@ steps later. For a flight started with `StartFlight` the first answer is always 
 
 | Refusal | Meaning |
 |---|---|
-| `Pending` | not looked yet |
+| `Pending` | not looked yet, or the lease still waits |
 | `NotFlying` | on the ground, taking off, falling or landing already |
 | `NoGround` | no ground within reach below |
 | `NotLoaded` | the place isn't loaded, or what stands there isn't known |

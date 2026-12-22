@@ -251,9 +251,10 @@ public static class RideSeats
     public static LandingCheck Land(RideSessionId ride, FlightLanding landing) => LandRide(ride, landing);
 
     /// <summary>Reads the flight of a ride: phase, velocity, height, whether it can land here or take off here. Also valid on
-    /// the ground. While the ride is still boarding nothing was read yet: <see cref="FlightReading.Result"/> is null. Where
-    /// players can't fly it is <see cref="FlightResult.Unavailable"/>, and
-    /// <c>Capabilities.Why("creature_control.flight.ridden")</c> says why. Since 0.2.0-dev.33.28.</summary>
+    /// the ground. While the ride is still boarding nothing was read yet: <see cref="FlightReading.Result"/> is
+    /// <see cref="FlightResult.NotReady"/>, as for a take-off then. Where players can't fly it is
+    /// <see cref="FlightResult.Unavailable"/>, and <c>Capabilities.Why("creature_control.flight.ridden")</c> says why. Since
+    /// 0.2.0-dev.33.28.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public static FlightReading ReadFlight(RideSessionId ride) => Seats.ReadFlight(ride, Caller(cleanup: true).Owner);
 
@@ -948,7 +949,7 @@ public static class RideSeats
         public FlightReading ReadFlight()
         {
             if (CurrentAuthority() is not { CanDrive: true } authority)
-                return Authority == RideAuthority.Waiting ? default : CreatureControl.NoAuthorityReading();  // boarding: nothing read yet
+                return Authority == RideAuthority.Waiting ? CreatureControl.WaitingReading() : CreatureControl.NoAuthorityReading();
             var reading = _api.ReadFlight(authority);
             if (Capabilities.Is(FlightRiddenCapability)) return reading;
             // No rider flies here. The service refuses a rider's lease then, but the ride is the mod's own: say why, not "not yours".
