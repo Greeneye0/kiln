@@ -50,6 +50,8 @@ bool vk_install() {
     ++g_vk_installs;
     return true;
 }
+uint64_t g_vk_presents = 0;
+uint64_t vk_presents() { return g_vk_presents; }
 }  // namespace kui
 
 namespace {
@@ -406,6 +408,7 @@ void case_watch_600_and_late_recovery() {
 }
 
 // ---- The character overlay in the same swap ----
+constexpr const char* kWantedFile = "character-overlays.wanted";  // in kiln/state
 using Words = std::vector<uint32_t>;
 
 // A shader both matchers take (it has the bindless table and the instance data), one per salt.
@@ -567,6 +570,36 @@ void case_overlay_old_glow_record() {
     mesh_glow_shader_start();
     overlay_shader_demand();
     EXPECT(handed(w) == w);
+    // a character drawn by this one and by others would carry the overlay on some parts only
+    EXPECT(overlay_why().find("refused the glow") != std::string::npos);
+    const auto other = overlay_shader(1);
+    EXPECT(handed(other) == glow_of(other));
+}
+
+// The same for a shader the glow patch leaves alone for good.
+void case_overlay_shader_left_alone() {
+    mesh_glow_shader_start();
+    overlay_shader_demand();
+    const auto a = overlay_shader();
+    EXPECT(handed(a) == linked_of(glow_of(a)) && overlay_why().empty());
+    const auto odd = build_gbuffer_spv(48, 52, 2);  // another layout of the instance data than the first shader's
+    EXPECT(handed(odd) == odd);
+    EXPECT(overlay_why().find("can't carry it") != std::string::npos);
+    const auto b = overlay_shader(1);
+    EXPECT(handed(b) == glow_of(b));
+    EXPECT(logged("character overlays are off") == 1);
+}
+
+void case_overlay_marker_not_writable() {
+    g_state = g_state / "no" / "such" / "folder";
+    mesh_glow_shader_start();
+    overlay_shader_demand();
+    const auto w = overlay_shader();
+    VkShaderModule m = VK_NULL_HANDLE;
+    EXPECT(create_module_via_hook(w, &m) == VK_SUCCESS);
+    std::vector<VkPipeline> pipes(1, VK_NULL_HANDLE);
+    EXPECT(create_pipe_via_hook({m}, pipes) == VK_SUCCESS && D.modules.back().code == w);
+    EXPECT(overlay_why().find("can't be written") != std::string::npos);
 }
 
 void case_overlay_switches() {
@@ -616,6 +649,48 @@ void case_overlay_asked_late() {
     EXPECT(handed(other) == glow_of(other));
     EXPECT(overlay_why() == "restart the game: no mod used overlays when it started");
     EXPECT(logged("restart the game") == 1);
+    EXPECT(fs::exists(g_state / kWantedFile));  // the restart has to help, whoever asked
+}
+
+// The start after that: the mod asks late again (its first call, from native code or through reflection), and by then
+// the shaders carry the overlay. Asked again, so the next start has it too.
+void case_overlay_remembered() {
+    std::ofstream(g_state / kWantedFile) << "1\n";
+    mesh_glow_shader_start();
+    EXPECT(!fs::exists(g_state / kWantedFile));  // one start, unless something asks again
+    const auto w = overlay_shader();
+    EXPECT(handed(w) == linked_of(glow_of(w)));
+    overlay_shader_demand();
+    EXPECT(overlay_why().empty() && logged("restart the game") == 0);
+    EXPECT(fs::exists(g_state / kWantedFile));
+}
+
+// A mod Kiln finds before the game starts needs no memory of it; nor does a switched-off overlay.
+void case_overlay_early_leaves_no_file() {
+    mesh_glow_shader_start();
+    overlay_shader_demand();
+    const auto w = overlay_shader();
+    EXPECT(handed(w) == linked_of(glow_of(w)) && !fs::exists(g_state / kWantedFile));
+}
+void case_overlay_switched_off_forgets() {
+    std::ofstream(g_state / kWantedFile) << "1\n";
+    setenv("KILN_OVERLAY_PATCH", "0", 1);
+    mesh_glow_shader_start();
+    const auto w = overlay_shader();
+    EXPECT(handed(w) == glow_of(w));
+    overlay_shader_demand();
+    EXPECT(overlay_why() == "disabled by KILN_OVERLAY_PATCH=0" && !fs::exists(g_state / kWantedFile));
+}
+
+// With the glow off nothing looks at the game's shaders, so a mod that asks while the game runs is late too.
+void case_overlay_late_with_the_glow_off() {
+    setenv("KILN_MESH_GLOW_PATCH", "0", 1);
+    mesh_glow_shader_start();
+    g_vk_presents = 500;
+    overlay_shader_demand();
+    EXPECT(!mesh_glow_swap_on() && g_vk_installs == 0);
+    EXPECT(overlay_why() == "restart the game: no mod used overlays when it started");
+    EXPECT(fs::exists(g_state / kWantedFile));
 }
 
 // With the glow switched off the hooks are not wanted until a mod uses overlays.
@@ -690,6 +765,12 @@ int main(int argc, char** argv) {
         {"overlay_refused_before", case_overlay_refused_before},
         {"overlay_crash_marker", case_overlay_crash_marker},
         {"overlay_old_glow_record", case_overlay_old_glow_record},
+        {"overlay_shader_left_alone", case_overlay_shader_left_alone},
+        {"overlay_marker_not_writable", case_overlay_marker_not_writable},
+        {"overlay_remembered", case_overlay_remembered},
+        {"overlay_early_leaves_no_file", case_overlay_early_leaves_no_file},
+        {"overlay_switched_off_forgets", case_overlay_switched_off_forgets},
+        {"overlay_late_with_the_glow_off", case_overlay_late_with_the_glow_off},
         {"overlay_switches", case_overlay_switches},
         {"overlay_asked_late", case_overlay_asked_late},
         {"overlay_with_the_glow_off", case_overlay_with_the_glow_off},

@@ -43,6 +43,7 @@ bool chat_kiln_json_option(const char* key, bool fallback) {
     return std::string(key) == "surfacePatch" && g_json_surface >= 0 ? g_json_surface == 1 : fallback;
 }
 bool vk_install() { return true; }  // the swap asks for it when overlays are wanted with the glow off
+uint64_t vk_presents() { return 0; }
 }  // namespace kui
 
 namespace {
