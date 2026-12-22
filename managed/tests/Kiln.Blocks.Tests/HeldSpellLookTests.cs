@@ -124,6 +124,26 @@ public sealed class HeldSpellLookTests : IDisposable
         Assert.Null(low.Json["chargeLook"]);
     }
 
+    // OnBoot's definitions are compiled before any loaded mod lists the mod: the boot request says what the mod was made for
+    [Theory]
+    [InlineData("1.0.0", "none")]
+    [InlineData("0.2.71", null)]
+    [InlineData(null, null)]
+    public void A_held_spell_staged_in_OnBoot_follows_the_API_the_boot_request_says(string? builtFor, string? buff)
+    {
+        var boot = new BootContext("boot-held", 1, BootRoles.DedicatedServer, new UnavailableGameData());
+        Assert.True(BootDefinitions.For(boot).Define("lance", BlockJson.Parse<SpellBlock>(Held())).Ok);
+        var request = new JsonObject
+        {
+            ["id"] = "boot-held", ["clients"] = "mod", ["dir"] = null, ["builtFor"] = builtFor,
+            ["staged"] = new JsonArray(boot.Staged.Select(s => (JsonNode)new JsonObject { ["kind"] = s.Kind, ["key"] = s.Key, ["json"] = s.Json }).ToArray()),
+        };
+        var answer = JsonNode.Parse(BootLowering.LowerOwner(request.ToJsonString()))!;
+        Assert.True((bool)answer["ok"]!, (string?)answer["reason"]);
+        var cast = answer["docs"]!["content"]!.AsArray().Single(d => (string?)d!["section"] == "sequences")!["definition"]!;
+        Assert.Equal(buff, (string?)cast["fields"]![CastBuff]);
+    }
+
     // ---- The charge-up --------------------------------------------------------------------------------------------
 
     private static JsonNode ChargeTemplate(Lowered low)
