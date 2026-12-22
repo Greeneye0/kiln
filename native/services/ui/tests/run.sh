@@ -148,6 +148,8 @@ bash "$here/fog_shader_test.sh"
 bash "$here/mesh_glow_test.sh"
 # whole-character overlay linker (overlay_patch.cpp): its refusal rules, broken input, spirv-val on the linked modules
 bash "$here/overlay_patch_test.sh"
+# the overlay's marking: the upload tap's bytes, the reference table, the layers' book, the instance tracker (overlay_core.h)
+bash "$here/overlay_core_test.sh"
 # the overlay's images, table pages and bindless slots over a fake game (overlay_store_core.cpp), with TSan
 bash "$here/overlay_store_test.sh"
 # the overlay's game sites on read-only client exes (skips what it has no exe for)

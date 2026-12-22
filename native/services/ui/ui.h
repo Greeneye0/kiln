@@ -606,6 +606,8 @@ bool mesh_glow_swap_on();                  // vk.cpp hands the game the swap's h
 void overlay_shader_demand();              // a mod uses overlays (any thread); counts before the first G-buffer shader
 bool overlay_shader_on(std::string* why);  // false: overlays are not drawn, and why
 bool overlay_shader_offsets(uint32_t* member3_off, uint32_t* member4_off);  // once a linked shader runs
+// Once any linked shader exists, drawing or not: every record the upload tap writes keeps its tint bytes honest.
+bool overlay_shader_linked(uint32_t* member3_off, uint32_t* member4_off);
 uint32_t mesh_glow_shaders_patched();
 bool mesh_glow_shader_offsets(uint32_t* member3_off, uint32_t* member4_off);
 bool mesh_glow_shader_watch_missed();

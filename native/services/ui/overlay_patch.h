@@ -25,6 +25,8 @@ constexpr uint32_t kLinkVersion = 1;
 
 // The reference's layout in the three tint words. Kiln's own, shared with the CPU side that writes it.
 // kiln-game-value: not a game value: Kiln's own bit layout shared by the upload tap and the linked fragment shader
+// where RenderInstanceData keeps its three tint words (the linker checks it against the shader)
+constexpr uint32_t kTintOffset = 96;
 constexpr uint32_t kRefShift = 24;                 // every part lives in bits 24..31 of one word
 constexpr uint32_t kRefSlotBits = 15;              // bindless slots 0..32767
 constexpr uint32_t kRefHasOverlay = 0x80000000u;   // word 1, bit 31

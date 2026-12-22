@@ -40,7 +40,7 @@ constexpr uint32_t kNone = UINT32_MAX;
 // RenderInstanceData's byte offsets, as mesh_glow_patch.h reads members 3 and 4.
 // kiln-game-value: kept: structural SPIR-V shape of keen::RenderInstanceData (highlight word at 40, flags word at 44,
 //   uint[3] albedoTintDefaultColors at 96, 128 bytes) in the model G-buffer shaders; any layout change is refused.
-constexpr uint32_t kOffMember3 = 40, kOffMember4 = 44, kOffTint = 96, kOffLast = 124, kTintWords = 3;
+constexpr uint32_t kOffMember3 = 40, kOffMember4 = 44, kOffTint = kTintOffset, kOffLast = 124, kTintWords = 3;
 // kiln-game-value: kept: the game's bindless table size; slots Kiln writes into an instance go up to it.
 constexpr uint32_t kMinBindless = 32768;
 

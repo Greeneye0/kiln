@@ -114,6 +114,7 @@ public:
     KilnResult image_create(KilnOwner owner, const void* png, size_t size, uint64_t* out);
     KilnResult image_destroy(KilnOwner owner, uint64_t image);  // layers that use it stop being drawn
     void owner_retired(KilnOwner owner);                        // its images
+    bool owns(KilnOwner owner, uint64_t image) const;           // a handle of this owner
 
     // Replaces a character's layers, bottom first. Empty: it gives its rows back.
     void set(uint64_t key, std::vector<Layer> layers);

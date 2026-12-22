@@ -294,6 +294,15 @@ bool overlay_shader_offsets(uint32_t* member3_off, uint32_t* member4_off) {
     return true;
 }
 
+bool overlay_shader_linked(uint32_t* member3_off, uint32_t* member4_off) {
+    const uint32_t o3 = g_m3_off.load(std::memory_order_acquire);
+    const uint32_t o4 = g_m4_off.load(std::memory_order_acquire);
+    if (o3 == UINT32_MAX || o4 == UINT32_MAX || !g_linked.load(std::memory_order_acquire)) return false;
+    if (member3_off) *member3_off = o3;
+    if (member4_off) *member4_off = o4;
+    return true;
+}
+
 bool mesh_glow_swap_on() { return g_on.load(std::memory_order_acquire); }
 
 bool mesh_glow_shader_on() { return g_glow.load(std::memory_order_acquire); }

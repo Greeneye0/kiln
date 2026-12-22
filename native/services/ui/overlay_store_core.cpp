@@ -207,6 +207,12 @@ KilnResult Core::image_destroy(KilnOwner owner, uint64_t image) {
     return KILN_OK;
 }
 
+bool Core::owns(KilnOwner owner, uint64_t image) const {
+    std::lock_guard lk(mu_);
+    const auto it = handles_.find(image);
+    return it != handles_.end() && it->second.owner == owner;
+}
+
 void Core::owner_retired(KilnOwner owner) {
     std::lock_guard lk(mu_);
     bool any = false;
