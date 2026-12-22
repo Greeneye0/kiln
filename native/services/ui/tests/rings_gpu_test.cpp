@@ -3,15 +3,18 @@
 // push constants and shaders (rings_gpu_test.sh cuts them out) draw over the depth of a made-up scene (a floor, a slope, a
 // wall, a box, the sky), encoded as the game's and at half the overlay's size, as with an upscaler. The scene is known, so
 // each pixel's distance to the ring's centre is too: the pixels on the line must be coloured, those off it not.
+// With "cost" as the second argument it then measures what one ring over the whole picture costs (RINGS_GPU: which chip).
 // Exit 0: passed; 1: failed; 77: no Vulkan device here.
 #include "../faces.h"
 
 #include <dlfcn.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -60,6 +63,7 @@ struct Gpu {  // the members of faces.cpp's Gpu that the cut-out code uses
     VkShaderModule vert = VK_NULL_HANDLE, frag = VK_NULL_HANDLE, frag_hdr = VK_NULL_HANDLE;
     VkShaderModule ring_vert = VK_NULL_HANDLE, ring_frag = VK_NULL_HANDLE, ring_frag_hdr = VK_NULL_HANDLE;
     uint32_t ring_fails = 0;
+    uint64_t ring_next = 0;
     std::vector<std::pair<std::pair<VkRenderPass, uint32_t>, VkPipeline>> pipes;
     std::vector<Retired> retired;
 };
@@ -124,7 +128,9 @@ struct Case {
     double origin[3];
     KilnRenderRing ring;
     uint32_t dw, dh;  // the depth's size
-    enum { Measured, Seen, Grass } kind = Measured;  // Seen, Grass: too rough to measure per pixel, only that something is drawn
+    // Seen, Grass: too rough to measure per pixel, only that something is drawn; Inside: no line in view, the fill
+    // everywhere; Nothing: no pixel
+    enum { Measured, Seen, Grass, Inside, Nothing } kind = Measured;
 };
 krender::Camera look(V3 eye, double yaw, double pitch) {  // degrees; pitch > 0 looks down
     const double y = yaw * M_PI / 360, p = pitch * M_PI / 360;
@@ -183,16 +189,18 @@ int main(int argc, char** argv) {
     std::vector<VkPhysicalDevice> phys(n);
     if (!n || vkEnumeratePhysicalDevices(inst, &n, phys.data()) != VK_SUCCESS) return std::puts("rings_gpu: no graphics chip here: skipped"), 77;
     VkPhysicalDeviceMemoryProperties mem{};
-    vkGetPhysicalDeviceMemoryProperties(phys[0], &mem);
+    const char* which = std::getenv("RINGS_GPU");
+    const VkPhysicalDevice chip = phys[std::min<size_t>(which ? std::strtoul(which, nullptr, 10) : 0, phys.size() - 1)];
+    vkGetPhysicalDeviceMemoryProperties(chip, &mem);
     VkPhysicalDeviceProperties props{};
-    vkGetPhysicalDeviceProperties(phys[0], &props);
-    vkGetPhysicalDeviceQueueFamilyProperties(phys[0], &n, nullptr);
+    vkGetPhysicalDeviceProperties(chip, &props);
+    vkGetPhysicalDeviceQueueFamilyProperties(chip, &n, nullptr);
     std::vector<VkQueueFamilyProperties> fams(n);
-    vkGetPhysicalDeviceQueueFamilyProperties(phys[0], &n, fams.data());
+    vkGetPhysicalDeviceQueueFamilyProperties(chip, &n, fams.data());
     uint32_t family = 0;
     while (family < n && !(fams[family].queueFlags & VK_QUEUE_GRAPHICS_BIT)) ++family;
     if (family == n) return std::puts("rings_gpu: no graphics queue: skipped"), 77;
-    std::printf("rings_gpu: on %s\n", props.deviceName);
+    std::printf("rings_gpu: on %s (%zu chips here)\n", props.deviceName, phys.size());
 
     Gpu g;
     const float prio = 1;
@@ -200,7 +208,7 @@ int main(int argc, char** argv) {
     qi.queueFamilyIndex = family, qi.queueCount = 1, qi.pQueuePriorities = &prio;
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     dci.queueCreateInfoCount = 1, dci.pQueueCreateInfos = &qi;
-    if (vkCreateDevice(phys[0], &dci, nullptr, &g.device) != VK_SUCCESS) return std::puts("rings_gpu: no device: skipped"), 77;
+    if (vkCreateDevice(chip, &dci, nullptr, &g.device) != VK_SUCCESS) return std::puts("rings_gpu: no device: skipped"), 77;
 #define L(n) g.fn.n = reinterpret_cast<PFN_##n>(vkGetDeviceProcAddr(g.device, #n));
     VK_FNS(L)
     auto& f = g.fn;
@@ -264,9 +272,9 @@ int main(int argc, char** argv) {
     VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     pli.setLayoutCount = 1, pli.pSetLayouts = &dsl, pli.pushConstantRangeCount = 1, pli.pPushConstantRanges = &pr;
     CHECK(f.vkCreatePipelineLayout(g.device, &pli, nullptr, &g.draw_pl) == VK_SUCCESS);
-    const VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 16};
+    const VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 32};
     VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    dpi.maxSets = 16, dpi.poolSizeCount = 1, dpi.pPoolSizes = &ps;
+    dpi.maxSets = 32, dpi.poolSizeCount = 1, dpi.pPoolSizes = &ps;
     VkDescriptorPool dpool = VK_NULL_HANDLE;
     CHECK(f.vkCreateDescriptorPool(g.device, &dpi, nullptr, &dpool) == VK_SUCCESS);
     VkImageView cview = VK_NULL_HANDLE;
@@ -301,6 +309,14 @@ int main(int argc, char** argv) {
         {"the overlay's own size", look({0, 3, 0}, 0, 20), {0, 0, 0}, ring(0, 0, 7, 2.5f, 1), W, H},
         {"in grass", look({0, 3, 0}, 0, 20), {0, 0, 0}, ring(0, 0, 7, 2.5f), W / 2, H / 2, Case::Grass},
         {"in grass, far", look({0, 6, -14}, 0, 12), {0, 0, 0}, ring(0, 0, 8, 4), W * 2 / 3, H * 2 / 3, Case::Grass},
+        {"beside the eye, half behind it", look({0, 3, 0}, 0, 45), {5, 0, -1}, ring(0, 0, 0, 4), W / 2, H / 2},
+        {"the eye at the centre", look({0, 3, 0}, 0, 20), {0, 3, 0}, ring(0, 0, 0, 7), W / 2, H / 2},
+        {"a ball around everything", look({0, 3, 0}, 0, 20), {0, 0, 0}, ring(0, 0, 0, 500, 3, 0.2f), W / 2, H / 2, Case::Inside},
+        {"the largest ball", look({0, 3, 0}, 0, 20), {0, 0, 0}, ring(0, 0, 0, 65536, 256, 1), W / 2, H / 2, Case::Inside},
+        {"the smallest ball", look({0, 3, 0}, 0, 20), {0, 3, 0}, ring(0, 0, 0, 1e-30f, 3, 1), W / 2, H / 2, Case::Nothing},
+        {"neither line nor fill", look({0, 3, 0}, 0, 20), {0, 0, 0}, ring(0, 0, 7, 2.5f, 0, 0), W / 2, H / 2, Case::Nothing},
+        {"a fill without a line", look({1, 4, 0}, 15, 20), {4, 0, 8}, ring(0, 0, 0, 3, 0, 0.5f), W / 2, H / 2, Case::Inside},
+        {"behind the eye", look({0, 3, 0}, 0, 0), {0, 0, -6}, ring(0, 0, 0, 3, 3, 1), W / 2, H / 2, Case::Nothing},
     };
     int at = 0;
     for (const Case& c : cases) {
@@ -423,8 +439,9 @@ int main(int argc, char** argv) {
             }
         std::printf("rings_gpu: %-30s line %5d px (%d missed), off it %d coloured, inside %6d px (%d wrong), sky %d\n", c.name, on, on_missed,
                     off_drawn, in, in_missed, sky_drawn);
-        CHECK(drawn > 200);
-        CHECK(sky_drawn <= 20);  // the sky's texels at the scene's outline
+        CHECK(c.kind == Case::Nothing ? drawn == 0 : drawn > 200);
+        if (c.kind == Case::Inside) CHECK(in > 20000 && in_missed == 0 && off_drawn == 0);
+        CHECK(sky_drawn <= (c.kind == Case::Inside ? int(W + H) : 20));  // the sky's pixels under a texel of the scene's outline
         if (c.kind == Case::Measured) {
             CHECK(on > 200);
             CHECK(on_missed * 100 <= on);  // at most 1 in 100
@@ -432,6 +449,106 @@ int main(int argc, char** argv) {
             CHECK(in_missed * 1000 <= in);
         }
         if (!pictures.empty()) write_ppm(pictures + "/ring" + std::to_string(at) + ".ppm", pic);
+    }
+    if (argc > 2 && !std::strcmp(argv[2], "cost") && !failures) {
+        // Rings and faces that each cover the whole picture, a few at a time: the best of some tries, less an empty pass.
+        // The camera stands on the floor inside every ball, so each ring looks at every pixel.
+        g_grass = false;
+        const krender::Camera cam = look({0, 3, 0}, 0, 20);
+        const uint32_t dw = W * 2 / 3, dh = H * 2 / 3;
+        auto* d = static_cast<float*>(depth_map);
+        for (uint32_t y = 0; y < dh; ++y)
+            for (uint32_t x = 0; x < dw; ++x) {
+                const double z = hit({0, 3, 0}, ray(cam, 2 * (x + 0.5) / dw - 1, 2 * (y + 0.5) / dh - 1));
+                d[y * dw + x] = z > 1e29 ? 0.0f : static_cast<float>((double{kNear} * kFar / z - kNear) / (kFar - kNear));
+            }
+        VkImageView dview = VK_NULL_HANDLE;
+        const VkImage depth = image(dw, dh, VK_FORMAT_R32_SFLOAT, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, &dview);
+        VkDescriptorSetAllocateInfo si{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        si.descriptorPool = dpool, si.descriptorSetCount = 1, si.pSetLayouts = &dsl;
+        VkDescriptorSet set = VK_NULL_HANDLE;
+        CHECK(f.vkAllocateDescriptorSets(g.device, &si, &set) == VK_SUCCESS);
+        const VkDescriptorImageInfo ii{VK_NULL_HANDLE, dview, VK_IMAGE_LAYOUT_GENERAL};
+        VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        w.dstSet = set, w.descriptorCount = 1, w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, w.pImageInfo = &ii;
+        f.vkUpdateDescriptorSets(g.device, 1, &w, 0, nullptr);
+        g.vert = make_module(&g, kui::faces::kFacesVertSpv, sizeof kui::faces::kFacesVertSpv);
+        g.frag = make_module(&g, kui::faces::kFacesFragSpv, sizeof kui::faces::kFacesFragSpv);
+        constexpr uint32_t kMany = 64;  // 4,096 bytes of records hold 102
+        const auto measure = [&](bool rings, uint32_t count, const KilnRenderFace& one) {
+            for (uint32_t i = 0; i < count; ++i) std::memcpy(static_cast<char*>(vertex_map) + i * sizeof one, &one, sizeof one);
+            kui::faces::Frame frame;
+            frame.extent = {W, H};
+            kfaces::Draw draw;
+            draw.opt.flags = rings ? KILN_RENDER_FACES_RINGS : 0;
+            draw.test = true;
+            Pick pick;
+            pick.ok = true, pick.near_plane = kNear, pick.far_plane = kFar, pick.w = static_cast<float>(dw), pick.h = static_cast<float>(dh);
+            const Push push = push_of(cam, frame, draw, pick);
+            const VkPipeline pipe = pipeline_locked(&g, pass, 1, 0, rings);
+            CHECK(pipe != VK_NULL_HANDLE);
+            double best = 1e30;
+            for (int go = 0; go < 24; ++go) {
+                f.vkResetCommandBuffer(cb, 0);
+                VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+                f.vkBeginCommandBuffer(cb, &bi);
+                VkImageMemoryBarrier ib{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+                ib.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, ib.newLayout = VK_IMAGE_LAYOUT_GENERAL, ib.image = depth;
+                ib.srcQueueFamilyIndex = ib.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, ib.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+                f.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &ib);
+                VkBufferImageCopy copy{};
+                copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, copy.imageExtent = {dw, dh, 1};
+                f.vkCmdCopyBufferToImage(cb, depth_up, depth, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+                ib.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, ib.dstAccessMask = VK_ACCESS_SHADER_READ_BIT, ib.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
+                f.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &ib);
+                const VkClearValue clear{};
+                VkRenderPassBeginInfo rb{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+                rb.renderPass = pass, rb.framebuffer = fb, rb.renderArea = {{0, 0}, {W, H}}, rb.clearValueCount = 1, rb.pClearValues = &clear;
+                f.vkCmdBeginRenderPass(cb, &rb, VK_SUBPASS_CONTENTS_INLINE);
+                const VkViewport vp{0, 0, float(W), float(H), 0, 1};
+                const VkRect2D sc{{0, 0}, {W, H}};
+                f.vkCmdSetViewport(cb, 0, 1, &vp);
+                f.vkCmdSetScissor(cb, 0, 1, &sc);
+                f.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+                f.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g.draw_pl, 0, 1, &set, 0, nullptr);
+                f.vkCmdPushConstants(cb, g.draw_pl, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof push, &push);
+                const VkDeviceSize zero = 0;
+                f.vkCmdBindVertexBuffers(cb, 0, 1, &vertex, &zero);
+                if (count) f.vkCmdDraw(cb, 6, count, 0, 0);
+                f.vkCmdEndRenderPass(cb);
+                f.vkEndCommandBuffer(cb);
+                VkSubmitInfo sub{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+                sub.commandBufferCount = 1, sub.pCommandBuffers = &cb;
+                const auto from = std::chrono::steady_clock::now();
+                CHECK(f.vkQueueSubmit(queue, 1, &sub, VK_NULL_HANDLE) == VK_SUCCESS && f.vkQueueWaitIdle(queue) == VK_SUCCESS);
+                best = std::min(best, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count());
+            }
+            return best;
+        };
+        const auto record = [](const KilnRenderRing& r) {
+            KilnRenderFace k;
+            std::memcpy(&k, &r, sizeof k);
+            return k;
+        };
+        KilnRenderFace wide{};  // a face over the whole picture, 5 m ahead
+        const V3 at = V3{0, 3, 0} + ray(cam, 0, 0) * 5, across = ray(cam, 1, 0) - ray(cam, -1, 0), up = ray(cam, 0, -1) - ray(cam, 0, 1);
+        const V3 low = at - across * 5 - up * 5;
+        const auto put = [](float (&o)[3], V3 v) { o[0] = float(v.x), o[1] = float(v.y), o[2] = float(v.z); };
+        put(wide.corner, low), put(wide.edge_u, across * 10), put(wide.edge_v, up * 10);
+        wide.rgba = 0xFFFFFF10u;
+        for (int warm = 0; warm < 3; ++warm) measure(false, kMany, wide);  // the chip's clock goes up first
+        const double none = measure(true, 0, wide), mpix = W * H / 1e6;
+        const struct { const char* name; bool rings; KilnRenderFace one; } kinds[] = {
+            {"face over the whole picture", false, wide},
+            {"ring of 50 m, line only", true, record(ring(0, 0, 5, 50))},
+            {"ring of 50 m, filled", true, record(ring(0, 0, 5, 50, 3, 0.1f))},
+            {"ring of 9 m, line in view", true, record(ring(0, 0, 0, 9))},
+        };
+        for (const auto& k : kinds) {
+            const double ms = (measure(k.rings, kMany, k.one) - none) / kMany;
+            std::printf("rings_gpu: cost: %-28s %.4f ms at %ux%u, %.4f ms per million pixels: 1,000 at 2560x1440 take %.0f ms\n", k.name, ms, W, H,
+                        ms / mpix, ms / mpix * 2.56 * 1.44 * 1000);
+        }
     }
     std::printf("rings_gpu: %d checks, %d failed\n", checks, failures);
     return failures != 0;

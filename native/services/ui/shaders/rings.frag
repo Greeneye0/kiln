@@ -25,6 +25,7 @@ layout(location = 0) out vec4 o;
 
 ivec2 size;
 float near_plane, far_plane;
+const float kMost = 25.0;  // texels' widths the distance to the centre may change by from one texel to the next
 
 // The raw depth of a texel; 0 (as the sky) outside the picture.
 float raw(ivec2 t) {
@@ -49,7 +50,7 @@ vec2 change(ivec2 t, ivec2 e, float d, float here, float unit) {
     float side = forward ? b - d : d - a;
     float there = forward ? away(vec2(t + e) + 0.5, b) - here : here - away(vec2(t - e) + 0.5, a);
     bool even = a > 0.0 && b > 0.0 && abs(a + b - 2.0 * d) <= 0.5 * max(abs(a - d), abs(b - d));
-    float most = (even ? 25.0 : 6.0) * unit;
+    float most = (even ? kMost : 6.0) * unit;
     return vec2(even ? side : 0.0, clamp(there, -most, most));
 }
 
@@ -60,16 +61,27 @@ void main() {
     vec2 u = gl_FragCoord.xy * p.scale;  // in texels of the depth
     ivec2 t = clamp(ivec2(floor(u)), ivec2(0), size - 1);
     float d = raw(t);
-    if (d <= 0.0) discard;  // the sky
+    if (!(d > 0.0)) discard;  // the sky
     float radius = v_shape.x, width = v_shape.y;
     vec3 at = place(vec2(t) + 0.5, d);
     float here = distance(at, v_center);
     float pixel = at.z * p.px;  // metres a pixel covers there, facing the eye
+    float reach = 0.5 * width + 1.0 + 1.5 / min(p.scale.x, p.scale.y);
+    // Most pixels of a big ball are nowhere near its line, however steep their surface is (`slope` below is at most this):
+    // they are done here, without a look at their neighbours.
+    if (abs(here - radius) > reach * 1.4143 * kMost * pixel) {
+        float all = here < radius ? v_color.a * v_shape.z : 0.0;
+        if (all <= 0.0) discard;
+        o = vec4(v_color.rgb, all);
+#ifdef KILN_HDR_OUTPUT
+        o.rgb = overlay_output(o.rgb, output_mode);
+#endif
+        return;
+    }
     vec2 dx = change(t, ivec2(1, 0), d, here, pixel / p.scale.x);
     vec2 dy = change(t, ivec2(0, 1), d, here, pixel / p.scale.y);
     // metres per pixel towards the line; where the surface only touches the ball it would go to 0 and the line spread
     float slope = max(length(vec2(dx.y, dy.y) * p.scale), 0.4 * pixel);
-    float reach = 0.5 * width + 1.0 + 1.5 / min(p.scale.x, p.scale.y);
     if (here > radius + reach * slope) discard;
     if (abs(here - radius) <= reach * slope) {
         // near the line: the depth between the texels (even on a flat surface), or along this texel's own surface at an edge
