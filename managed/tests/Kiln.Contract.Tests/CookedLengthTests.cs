@@ -27,6 +27,7 @@ public sealed unsafe class CookedLengthTests : ManagedReflectionTest
         t->Header = new ServiceHeader { Size = (uint)sizeof(AudioNative.Table), Version = 1 };
         t->GetInfo = &GetInfo;
         t->Stop = &Stop;
+        t->State = &State;
         AudioNative.SetForTests(t);
     }
 
@@ -93,6 +94,17 @@ public sealed unsafe class CookedLengthTests : ManagedReflectionTest
             Assert.Equal((SoundState.Stopped, SoundEndReason.Finished), Told(13));
             Assert.True(SpinWait.SpinUntil(() => { lock (Backend.Lines) return Backend.Lines.Count(l => l.Contains("never heard")) == 2; }, 5000),
                 string.Join("\n", Backend.Lines));
+
+            // Sound.State goes by the reason too: the sound's entity may have gone just before Kiln's stop.
+            void Over(uint h, SoundEndReason reason)
+            {
+                lock (Sounds)
+                    Sounds[h] = Sounds[h] with { State = (uint)SoundState.Stopped, Reason = (uint)reason };
+            }
+            Over(11, SoundEndReason.Stopped);
+            Assert.Equal(SoundState.Failed, Sound.State(new SoundHandle(11)));
+            Over(11, SoundEndReason.EntityGone);
+            Assert.Equal(SoundState.Stopped, Sound.State(new SoundHandle(11)));
         }
         finally
         {
@@ -223,6 +235,12 @@ public sealed unsafe class CookedLengthTests : ManagedReflectionTest
             *info = i;
             return AudioNative.Ok;
         }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint State(uint h)
+    {
+        lock (Sounds) return Sounds.TryGetValue(h, out var i) ? i.State : 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

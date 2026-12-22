@@ -80,6 +80,17 @@ public sealed class SpellBuilderTests
         Assert.All(speeds, v => Assert.Equal(speed, v, 6));
     }
 
+    // An arrow's zero is "none" too: the game then takes the bow's speed.
+    [Theory]
+    [InlineData("""{ "type": "zone", "at": "aim", "radius": 3, "seconds": 9, "effects": [ { "heal": 1 } ] }""", Compiler.PlacedLaunchSpeed)]
+    [InlineData("""{ "type": "projectile", "speed": 60, "onHit": [ { "damage": { "fire": 4 } } ] }""", 60)]
+    public void A_placed_arrow_does_not_fly_off_at_the_bows_speed(string delivery, double speed)
+    {
+        var (_, low, _) = Compiler.Lower(ItemCompileGoldenTests.NewMod(), "arrow", BlockJson.Parse<ItemBlock>($$"""{ "name": "A", "ammo": { "delivery": {{delivery}} } }"""));
+        var value = Items(low.Json).Select(i => i!["fields"]?["equipment.placedEntityLocalSpawnVelocity.z"]).Single(v => v != null);
+        Assert.Equal(speed, Convert.ToDouble(value!.ToString(), System.Globalization.CultureInfo.InvariantCulture), 6);
+    }
+
     [Fact]
     public void Game_delivery_needs_like_and_a_kiln_delivery_says_its_own_damage()
     {

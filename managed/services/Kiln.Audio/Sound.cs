@@ -379,7 +379,10 @@ public static unsafe class Sound
         var t = AudioNative.T;
         if (t == null || h.IsNone || h.IsRemote) return SoundState.None;
         var state = (SoundState)t->State(h.Value);
-        return state == SoundState.Stopped && Lengths.EndedUnheard(h) ? SoundState.Failed : state;
+        if (state != SoundState.Stopped || !Lengths.EndedUnheard(h)) return state;
+        // as Info tells it: the sound may have ended by itself (its entity gone) just before Kiln's stop
+        var i = new AudioNative.Info { Size = (uint)sizeof(AudioNative.Info) };
+        return t->GetInfo(h.Value, &i) == AudioNative.Ok ? Lengths.Told(h, state, (SoundEndReason)i.Reason).State : SoundState.Failed;
     }
 
     /// <summary>Details of a handle (client), null when unknown.</summary>

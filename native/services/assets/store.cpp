@@ -1585,6 +1585,11 @@ uint32_t store_sound_take(const uint8_t guid[16]) {
     if (!note->refusal.empty()) return KILN_ASSETS_SOUND_REFUSED;
     if (note->read.load(std::memory_order_acquire)) return KILN_ASSETS_SOUND_READ;
     if (disk::active().load() || !content_reads_visible()) return KILN_ASSETS_SOUND_UNKNOWN;
+    // A reload gave the sound other bytes after the game had read the earlier ones: it may still hold and play those, and
+    // then never asks for these.
+    for (const auto& [hash, other] : g_sound_notes)
+        if (other && std::memcmp(other->sound.g, guid, 16) == 0 && other->read.load(std::memory_order_acquire))
+            return KILN_ASSETS_SOUND_UNKNOWN;
     return KILN_ASSETS_SOUND_UNREAD;
 }
 
