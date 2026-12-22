@@ -978,6 +978,20 @@ class Decals(Base):
                          [("age", P["KD_S_AGE"]), ("stopAge", P["KD_S_STOP_AGE"]), ("yaw", P["KD_S_YAW"])])
         self.assertEqual(c.blocks()["x"]["decals"], 1)
 
+    def test_the_strict_check_knows_a_decals_place(self):
+        """The patch writes the decal's index: anywhere but in a decal block's slot it would overwrite something else."""
+        c = self.one(block={"particles": [{"burst": 1}]})
+        self.assertEqual(checks.check_vfx(self.vfx(c), strict=True), [])
+        v = self.vfx(c)
+        v["decals"][0]["patchPoint"]["resourceDataRange"]["start"] += 4   # still inside the block
+        self.assertEqual(len(checks.check_vfx(v, strict=True)), 1)
+        v = self.vfx(c)
+        v["decals"][0]["patchPoint"]["resourceDataRange"]["start"] = P["KD_MATERIAL"]   # the particles' own block
+        self.assertEqual(len(checks.check_vfx(v, strict=True)), 1)
+        v = self.vfx(c)
+        v["decals"][0]["decal"] = str(uuid.UUID(int=0))
+        self.assertEqual(len(checks.check_vfx(v, strict=True)), 1)
+
     def test_the_record_is_the_games_shape(self):
         c = self.one()
         guid = self.vfx(c)["decals"][0]["decal"]
