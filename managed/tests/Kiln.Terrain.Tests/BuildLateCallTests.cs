@@ -2,6 +2,7 @@
 // Late calls into Kiln.Build (Kiln 1.0): code of a mod that already unloaded must not edit the world, and it must not
 // revert or place again what the next load of the same mod id did.
 extern alias kbuild;
+using System.Runtime.CompilerServices;
 using Kiln;
 using Kiln.TestKit;
 using Xunit;
@@ -258,6 +259,50 @@ public sealed class BuildLateCallTests
             Assert.False(Build.ForgetStructure("late-structure:tower"));
         }, World, LateCallShapes.NullUnderFlow));
         Reset(kit);
+    }
+
+    // A reversal that stopped waits in history for the next run. Nothing of it keeps the mod that started it: neither its
+    // load context (the kit's unload checks that) nor its retired context.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_stopped_reversal_that_nobody_finishes_does_not_keep_its_mod(bool redo)
+    {
+        using var kit = Start();
+        var context = StopAndUnload(kit, redo);
+        AssertCollected(context);
+        Reset(kit);
+    }
+
+    internal static void AssertCollected(WeakReference context)
+    {
+        for (var i = 0; i < 20 && context.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        Assert.False(context.IsAlive, "history still holds the unloaded mod's context");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]  // the mod's handle and its task stay in this frame
+    private static WeakReference StopAndUnload(KilnHarness kit, bool redo)
+    {
+        var mod = kit.Load<LateBuildFixture>(new ModManifest(redo ? "late-stopped-redo" : "late-stopped-undo"));
+        kit.Step(2);
+        kit.As(mod, () => Build.Write(Big, Enumerable.Repeat(Voxel.Of(3), 8192).ToArray()));
+        if (redo)
+        {
+            var undone = kit.As(mod, () => Build.Undo());
+            kit.StepUntil(() => undone.IsCompleted, 20);
+        }
+        var stopped = kit.As(mod, () => redo ? Build.Redo(null, TimeSpan.Zero) : Build.Undo(null, TimeSpan.Zero));
+        FakeBuildTable.Loaded = false;
+        kit.StepUntil(() => stopped.IsCompleted, 20);
+        FakeBuildTable.Loaded = true;
+        Assert.IsType<BuildException>(stopped.Exception!.InnerException);
+        var context = new WeakReference(mod.Context);
+        kit.Unload(mod);
+        return context;
     }
 
     [Fact]

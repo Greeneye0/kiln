@@ -354,9 +354,10 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     internal bool WaitingForItems { get; private set; }
     /// <summary>How long a container put back may take to set up its inventory before its items are given up on.</summary>
     internal TimeSpan ItemsTimeout { get; set; } = TimeSpan.FromSeconds(20);
-    // Since 1.0, for the history (JournalEntry.Reversal): the run writing it, whether that run ended first, and whether
-    // history has recorded it.
-    internal HistoryRun? Run;
+    // Since 1.0, for the history (JournalEntry.Reversal): the turn that writes it (a number, not the run: a reversal that
+    // waits in history holds no run and, through it, no mod), whether that turn ended first, and whether history has
+    // recorded it.
+    internal int Turn;
     internal bool Stopped, Recorded;
     internal JournalEntry Entry => entry;
     internal bool IsRedo => redo;
@@ -753,7 +754,7 @@ public static partial class Build
             if (!(redo ? Journal.List(e.Owner, true) : Journal.List(e.Owner)).Any(x => x.Id == e.Id)) return null;
             // A run that stopped partway left its reversal with the entry: this one goes on with it (JournalEntry.Reversal).
             var reversal = run.Reversal = e.Reversal ??= new JournalReversal(e, redo);
-            reversal.Run = run; reversal.Stopped = false; reversal.ItemsTimeout = timeout ?? TimeSpan.FromSeconds(20);
+            run.Took = ++reversal.Turn; reversal.Stopped = false; reversal.ItemsTimeout = timeout ?? TimeSpan.FromSeconds(20);
             var waitStart = DateTime.UtcNow;
             DateTime? tilesSince = null;
             var waterSteps = 0;
@@ -785,7 +786,7 @@ public static partial class Build
                         if (DateTime.UtcNow - waitStart >= limit)
                             throw new BuildException("history: that water isn't loaded yet (timed out)", BuildNative.Unavailable);
                         await WaterTick(run);
-                        if (reversal.Run != run) return null;  // the run that got the turn went on with it
+                        if (run.Overtaken) return null;  // the run that got the turn went on with it
                         continue;
                     }
                     // This tick's cells are used (or what is left holds no whole block): go on next tick.
@@ -807,7 +808,7 @@ public static partial class Build
                 {
                     waterSteps = 0;
                     await WaterTick(run);
-                    if (reversal.Run != run) return null;
+                    if (run.Overtaken) return null;
                 }
             }
             if (!reversal.Recorded) { Journal.Reversed(e, reversal.Inverse, redo, revision); reversal.Recorded = true; }
@@ -825,7 +826,7 @@ public static partial class Build
         finally
         {
             if (lifetime is not null) lifetime.Retiring -= run.Retired;
-            if (run.Reversal is { } left && left.Run == run) Journal.Stopped(left);  // (nothing once recorded)
+            if (run.Reversal is { } left && !run.Overtaken) Journal.Stopped(left);  // (nothing once recorded)
             run.Queue.Release(run);
         }
     }
@@ -910,6 +911,9 @@ internal sealed class HistoryRun(HistoryQueue queue, ModContext? mod, bool clean
     internal bool ModWait;
     internal Action? Resume;  // parked while it waits for its turn
     internal JournalReversal? Reversal;  // what it writes; null until it starts
+    internal int Took;  // the turn of that reversal it took (JournalReversal.Turn)
+    // Another run has gone on with the reversal this one began.
+    internal bool Overtaken => Reversal is { } r && r.Turn != Took;
     // Since 1.0, at its mod's unload, when it has not started: a run the mod asked for answers null, one asked from its
     // OnUnload (its cleanup) still runs, on the entries there were then.
     internal bool Dropped;
@@ -924,7 +928,7 @@ internal sealed class HistoryRun(HistoryQueue queue, ModContext? mod, bool clean
         }
         // That mod's scheduler drops the water or items wait's continuation: give the turn to the next run.
         if (!ModWait) return;
-        if (Reversal?.Run == this) Journal.Stopped(Reversal);
+        if (Reversal is { } begun && !Overtaken) Journal.Stopped(begun);
         Queue.Release(this);
     }
 }

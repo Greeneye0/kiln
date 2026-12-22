@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // An undo or redo that stops partway (water that does not load, the mod unloading while it waits) keeps what it did with
 // the entry: the next one goes on from there and nothing is put back twice (Kiln 1.0).
+using System.Runtime.CompilerServices;
 using Kiln;
 using Kiln.TestKit;
 using Xunit;
@@ -74,6 +75,32 @@ public sealed partial class WaterTests
         Assert.True(redo!.Complete, redo.Reason);
         Assert.Null(kiln.Run(() => Build.Prop(back)));
         Assert.Equal(full, Wet(f));
+    }
+
+    [Fact]
+    public void A_mod_that_unloads_while_its_undo_waits_for_water_is_not_kept_by_history()
+    {
+        using var kiln = Start(out var f);
+        var context = UndoAndUnload(kiln, f);
+        f.SampleRefusal = null;
+        BuildLateCallTests.AssertCollected(context);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]  // the mod's handle and its tasks stay in this frame
+    private static WeakReference UndoAndUnload(KilnHarness kiln, Fake f)
+    {
+        var mod = kiln.Load<TerrainFixture>(new ModManifest("stopped-unload-collected"));
+        kiln.Step(2);
+        var fill = kiln.As(mod, () => Water.Fill(Box));
+        kiln.StepUntil(() => fill.IsCompleted, 20);
+        f.SampleRefusal = BottomStalls;
+        f.WaitTask = new TaskCompletionSource().Task;
+        var undo = kiln.As(mod, () => Build.Undo());
+        Assert.False(undo.IsCompleted);
+        f.WaitTask = null;  // the wait that never ends holds the run's continuation, and the run is the mod's
+        var context = new WeakReference(mod.Context);
+        kiln.Unload(mod);
+        return context;
     }
 
     [Fact]
