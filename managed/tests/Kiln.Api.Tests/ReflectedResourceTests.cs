@@ -5,6 +5,7 @@
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using Kiln;
+using Kiln.TestKit;
 using Xunit;
 
 namespace Kiln.Api.Tests;
@@ -429,6 +430,40 @@ public partial class ReflectedResourceTests : KilnTest
         Assert.Empty(Overrides.Active);
         Assert.Empty(_game.Overrides);
         Backend.TickThread = true;
+    }
+
+    // 1.0: code of a mod that unloaded writes through a handle it kept (its thread, a timer, an await). 33.23 threw "the mod is
+    // unloading" into that thread; a handle got where no mod runs wrote as Kiln's own on the tick, for good.
+    [Fact]
+    public void A_write_through_a_kept_handle_after_the_unload_changes_nothing_and_does_not_throw()
+    {
+        ModAttribution.ForgetLogged();
+        var mod = NewMod("kept");
+        var kept = As(mod, () => Res(Sword));
+        var orphan = Res(Shield);
+        var answers = new List<OverrideResult>();
+        foreach (var tick in new[] { true, false })
+        {
+            Backend.TickThread = tick;
+            LateCalls.LateCall(mod, () =>
+            {
+                lock (answers) answers.AddRange([kept.Set("stack", 5), orphan.Set("stack", 5)]);
+                kept["stack"] = 6;
+                orphan["stack"] = 6;
+                Assert.False(kept.Restore("stack"));
+                Assert.Equal(0, kept.RestoreAll() + orphan.RestoreAll());
+            }, () => (Overrides.Active.Count, _game.Overrides.Count), LateCallShapes.NullUnderFlow);
+            OnAnotherThread(() => Assert.Equal(OverrideStatus.Unavailable, kept.Set("stack", 5).Status));  // a thread that carries nothing
+        }
+        Backend.TickThread = true;
+        Assert.Equal(4, answers.Count);
+        Assert.All(answers, r => Assert.Equal(OverrideStatus.Unavailable, r.Status));
+        Assert.Single(Backend.Lines, l => l.Contains("kept: ReflectedResource.Set was called after the mod unloaded, so it did nothing"));
+        // the retired instance on the thread keeps 33.23's throw
+        LateCalls.LateCall(mod, () => kept.Set("stack", 5), () => Overrides.Active.Count,
+            LateCallShapes.OnTick | LateCallShapes.DeadOnWorker, LateCalls.IsUnloadingRefusal);
+        Assert.Empty(Overrides.Active);
+        Assert.Empty(_game.Overrides);
     }
 
     [Fact]

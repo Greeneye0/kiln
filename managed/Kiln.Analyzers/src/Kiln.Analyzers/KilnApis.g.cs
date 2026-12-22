@@ -809,9 +809,9 @@ internal static partial class KilnApis
         "M:Kiln.Offers.SpawnWithOffer(System.String,Kiln.WorldPosition,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions,Kiln.SpawnOptions)", // Offers.SpawnWithOffer(string, WorldPosition, string?, uint, Action<OfferAccepted>, OfferOptions?, SpawnOptions?): via Offers.SpawnWithOfferAs(ModContext?, string, WorldPosition, string?, uint, Action<OfferAccepted>, OfferOptions?, SpawnOptions?)
         "M:Kiln.Offers.Status(Kiln.EntityId)", // Offers.Status(EntityId): via Offers.StatusAs(ModContext?, EntityId)
         "M:Kiln.Offers.TryAdd(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},System.String@,Kiln.OfferOptions)", // Offers.TryAdd(EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?): via Offers.TryAddAs(ModContext?, EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?)
-        "M:Kiln.Overrides.Claim(System.String,System.Action,System.Action)", // Overrides.Claim(string, Action, Action): via Overrides.Who(ModContext?, string)
-        "M:Kiln.Overrides.Release(System.String)", // Overrides.Release(string): via Overrides.Who(ModContext?, string)
-        "M:Kiln.Overrides.RestoreAll", // Overrides.RestoreAll(): via Overrides.Who(ModContext?, string)
+        "M:Kiln.Overrides.Claim(System.String,System.Action,System.Action)", // Overrides.Claim(string, Action, Action): via Overrides.TryWho(string, Assembly?, ModContext?, Delegate?, out Overrides.Holder?)
+        "M:Kiln.Overrides.Release(System.String)", // Overrides.Release(string): via Overrides.TryWho(string, Assembly?, ModContext?, Delegate?, out Overrides.Holder?)
+        "M:Kiln.Overrides.RestoreAll", // Overrides.RestoreAll(): via Overrides.TryWho(string, Assembly?, ModContext?, Delegate?, out Overrides.Holder?)
         "M:Kiln.OwnedEntityRecords.Body(System.String)", // OwnedEntityRecords.Body(string): via OwnedEntityRecords.BodyReader(string, Assembly, out ModContext?)
         "M:Kiln.OwnedEntityRecords.Create(Kiln.CharacterKey,System.String,System.String,System.UInt32,System.String,System.Boolean)", // OwnedEntityRecords.Create(CharacterKey, string, string, uint, string, bool): via OwnedEntityRecords.Access(string)
         "M:Kiln.OwnedEntityRecords.DefineBody(Kiln.OwnedEntityBodyDefinition)", // OwnedEntityRecords.DefineBody(OwnedEntityBodyDefinition): via WorldStore.CallerMod(string, ModContext?)
@@ -976,10 +976,10 @@ internal static partial class KilnApis
         "M:Kiln.RecipeStack.ToString", // RecipeStack.ToString(): via ContentRegistry.Get(uint)
         "M:Kiln.Reflected.All(System.String)", // Reflected.All(string): Services.RequireTickThread
         "M:Kiln.Reflected.Component(Kiln.EntityId,System.String)", // Reflected.Component(EntityId, string): Services.RequireTickThread
-        "M:Kiln.ReflectedResource.Restore(System.String)", // ReflectedResource.Restore(string): via Overrides.RestoreField(ResourceId, GameType, string, ModContext?)
-        "M:Kiln.ReflectedResource.RestoreAll", // ReflectedResource.RestoreAll(): via Overrides.RestoreResource(ResourceId, ModContext?)
-        "M:Kiln.ReflectedResource.Set(System.String,System.Object)", // ReflectedResource.Set(string, object?): via Overrides.SetField(ResourceId, GameType, string, object?, ModContext?)
-        "M:Kiln.ReflectedResource.set_Item(System.String,System.Object)", // ReflectedResource.this[string].set: via ReflectedResource.Set(string, object?)
+        "M:Kiln.ReflectedResource.Restore(System.String)", // ReflectedResource.Restore(string): via Overrides.RestoreField(ResourceId, GameType, string, ModContext?, Assembly?)
+        "M:Kiln.ReflectedResource.RestoreAll", // ReflectedResource.RestoreAll(): via Overrides.RestoreResource(ResourceId, ModContext?, Assembly?)
+        "M:Kiln.ReflectedResource.Set(System.String,System.Object)", // ReflectedResource.Set(string, object?): via Overrides.SetField(ResourceId, GameType, string, object?, ModContext?, Assembly?)
+        "M:Kiln.ReflectedResource.set_Item(System.String,System.Object)", // ReflectedResource.this[string].set: via Overrides.SetField(ResourceId, GameType, string, object?, ModContext?, Assembly?)
         "M:Kiln.ReflectedValue.Describe(System.Int32)", // ReflectedValue.Describe(int): via ReflectedValue.Bytes.get
         "M:Kiln.ReflectedValue.get_Bytes", // ReflectedValue.Bytes.get: via ReflectedValue.Span()
         "M:Kiln.ReflectedValue.get_Item(System.String)", // ReflectedValue.this[string].get: via ReflectedValue.Span()

@@ -35,7 +35,10 @@ public sealed class MyMod : Mod
 - Dispatch works on a snapshot: posting inside a handler works (up to 32 levels, `MaxDepth`); a handler subscribed
   during dispatch sees the next post; a handler disposed during dispatch does not run any more.
 - Unload: every subscription of a mod ends when it unloads (also the bus's caches of the mod's own event types, so the
-  load context can be collected; verified by `ModLeakTests` and the lab's `gc` control command).
+  load context can be collected; verified by `ModLeakTests` and the lab's `gc` control command). Since 1.0 that holds for a
+  handler subscribed on the mod's own thread, from a timer or after an `await` too: before, it counted as Kiln's and stayed.
+  Code of a mod that has unloaded subscribes nothing: `Events.On` returns a subscription whose `Active` is false and
+  `Events.Register` an empty list, without an exception, and the log names the mod once.
 - Producing an event lazily: an event class's static constructor runs when the first handler subscribes to that class
   (`PlayerJoinedEvent` starts its pump that way). Build events only when `HasSubscribers<T>()`.
 - Per-handler timing: `EventSubscription.Stats` (calls, total/avg/max ms, faults).

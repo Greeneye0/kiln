@@ -248,7 +248,8 @@ runs a data pack's section on another thread that waits for `Overrides`: the two
 `FindByField`) remembers your mod, so you may write through it from any thread and the claim is still yours. On a thread where
 no mod's code runs (a `Task.Run` or a timer thread), `Overrides.Claim`, `Release` and `RestoreAll` throw
 `InvalidOperationException`, and so does a write through a resource that was also got there. Before dev.21 such a change
-counted as Kiln's own and was never given back.
+counted as Kiln's own and was never given back. Code of a mod that has unloaded changes nothing and gets no exception (since
+1.0): `Unavailable`, false or 0, and one line in the log.
 ```csharp
 var sword = ReflectedResources.Get(swordGuid, "keen::ItemInfo")!;   // in OnLoad: the handle is your mod's
 Task.Run(() => sword["maxStackSize"] = 5);                          // fine: still your claim

@@ -3,6 +3,8 @@
 // can undo with a delegate) is a claim. Claims are per mod, a thing two mods want gets a clear logged answer, and
 // every claim of a mod is given back when it unloads or asks. The model is ShroudForge's `runtime.overrides` (claims,
 // apply, restore all), written for Kiln's own services. Guide: docs/kiln/modding/typed-fields.md ("Any resource").
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 
 namespace Kiln;
@@ -16,7 +18,8 @@ public enum OverrideStatus
     Conflict,
     /// <summary>There is no such resource: nothing changed.</summary>
     NotFound,
-    /// <summary>The game side is not there (an unknown game build, a client without Kiln) or refused the change: nothing changed.</summary>
+    /// <summary>The game side is not there (an unknown game build, a client without Kiln) or refused the change, or the calling
+    /// mod has unloaded (since 1.0): nothing changed.</summary>
     Unavailable,
 }
 
@@ -54,6 +57,8 @@ public sealed record OverrideInfo(string Mod, string Target, string Detail);
 /// the calling thread. On a background thread no mod is running, so <see cref="Claim"/>, <see cref="Release"/> and
 /// <see cref="RestoreAll"/> throw <see cref="InvalidOperationException"/> there; a <see cref="ReflectedResource"/> your mod got
 /// in its own code keeps your mod and may be changed from any thread.
+/// Code of a mod that has unloaded (its thread, a timer, the rest of an await) changes and gives back nothing, without an
+/// exception (since 1.0): <see cref="OverrideStatus.Unavailable"/>, false or 0, and one log line says so.
 /// Apply and restore callbacks are serialized with claim changes; do not wait for another thread that is changing claims. A
 /// field change made inside them is refused (<see cref="OverrideStatus.Unavailable"/>) while kiln.content runs a data pack's
 /// section on another thread that waits for Overrides.
@@ -186,18 +191,39 @@ public static class Overrides
     }
 
     // Who a change belongs to: the mod running on this thread, else the mod that made the handle (a ReflectedResource keeps
-    // it), else Kiln itself, but only on the tick thread. A change from a background thread that no mod can be found for is
-    // refused: owned by "kiln" it would never be given back.
-    private static Holder Who(ModContext? captured = null, string what = "Overrides")
+    // it), else the mod whose code calls (Events.TryOwner), else Kiln itself, but the last two only on the tick thread: a change
+    // from a background thread through no handle of a mod's is refused, as before 1.0 (apply and restore are tick code). False:
+    // a late call (logged once; the member changes nothing). The retired instance on the thread passes, for RequireLive's throw;
+    // what it gives back is given back, as before 1.0 (its own claims, a moment before Kiln does it).
+    private static bool TryWho(string what, Assembly? calling, ModContext? captured, Delegate? code, [NotNullWhen(true)] out Holder? who)
     {
-        if ((ModContext.CurrentMod ?? captured) is { } mod) return new Holder(mod.Info.Id, mod);
-        if (!Backend.Current.IsTickThread)
-            throw new InvalidOperationException(
-                $"{what}: no mod is running on this thread (a background thread), so the change could not be given back when " +
-                "the mod unloads. Make the change from your mod's code on the tick thread (Scheduler.Post), or through a " +
-                "ReflectedResource your mod got on the tick thread.");
-        return new Holder("kiln", null);
+        who = null;
+        ModContext? mod;
+        if (ModContext.CurrentMod is null && captured is not null)
+        {
+            if (ModContext.LateCall(what, calling is null ? null : ModContext.OwnerOfAssembly(calling)) ||
+                ModContext.LateCall(what, captured)) return false;
+            mod = captured;
+        }
+        else
+        {
+            if (!Events.TryOwner(what, calling, code, out mod)) return false;
+            if (ModContext.CurrentMod is null)
+            {
+                // a check of its own: ApiScan reads this form, and with it the analyzer warns of these calls off the tick (KilnApis.g.cs)
+                if (!Backend.Current.IsTickThread)
+                    throw new InvalidOperationException(
+                        $"{what}: no mod is running on this thread (a background thread), so the change could not be given back when " +
+                        "the mod unloads. Make the change from your mod's code on the tick thread (Scheduler.Post), or through a " +
+                        "ReflectedResource your mod got on the tick thread.");
+            }
+        }
+        who = mod is null ? new Holder("kiln", null) : new Holder(mod.Info.Id, mod);
+        return true;
     }
+
+    // What a late change gets. LogOnly: the indexer does not throw for it.
+    private static OverrideResult Late(string what) => new(OverrideStatus.Unavailable, $"{what} was not changed: the calling mod has unloaded") { LogOnly = true };
 
     private static void Say(Holder who, LogLevel level, string text)
     {
@@ -205,22 +231,22 @@ public static class Overrides
         else Backend.Current.Log(0, level, text);
     }
 
-    // A mod's claims are given back when it unloads; hooked once, under Gate.
-    private static void Hook(Holder who)
+    // A mod's claims are given back when it unloads; hooked once, under Gate. False: it unloaded since the caller was read (a call
+    // off the tick), so nothing may be kept for it: a late call by now, logged.
+    private static bool Hook(string api, Holder who)
     {
-        if (who.Context is not { } mod || !Hooked.Add(mod)) return;
-        Action retire = () =>
+        if (who.Context is not { } mod || Hooked.Contains(mod)) return true;
+        if (!mod.TryOnRetiring(() =>
+            {
+                using (EnterGate()) Hooked.Remove(mod);
+                ReleaseHeldBy(who, unloading: true);
+            }))
         {
-            using (EnterGate()) Hooked.Remove(mod);
-            ReleaseHeldBy(who, unloading: true);
-        };
-        mod.Retiring += retire;
-        if (!mod.Alive)
-        {
-            mod.Retiring -= retire;
-            Hooked.Remove(mod);
-            throw new InvalidOperationException("the mod is unloading");
+            ModContext.LateCall(api, mod);
+            return false;
         }
+        Hooked.Add(mod);
+        return true;
     }
 
     // ---- claims of any kind ---------------------------------------------------------------------------------------
@@ -241,17 +267,19 @@ public static class Overrides
     /// <param name="target">What is claimed.</param>
     /// <param name="apply">Makes the change.</param>
     /// <param name="restore">Undoes it. Runs when <see cref="Release"/> or <see cref="RestoreAll"/> is called, or when the mod unloads (on the thread that unloads it).</param>
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that claims
     public static OverrideResult Claim(string target, Action apply, Action restore)
     {
         ArgumentException.ThrowIfNullOrEmpty(target);
         ArgumentNullException.ThrowIfNull(apply);
         ArgumentNullException.ThrowIfNull(restore);
-        var who = Who(what: "Overrides.Claim");
+        const string api = "Overrides.Claim";
+        if (!TryWho(api, ModContext.CurrentMod is null ? Assembly.GetCallingAssembly() : null, null, restore, out var who)) return Late($"'{target}'");
         var again = false;
         OverrideResult? refused = null;
         using (EnterGate())
         {
-            RequireLive(who);
+            if (!RequireLive(api, who)) return Late($"'{target}'");
             if (Generic.TryGetValue(target, out var held))
             {
                 if (held.Holder != who) refused = Conflict(who, held.Holder.Mod, $"'{target}'", "");
@@ -259,7 +287,7 @@ public static class Overrides
             }
             else
             {
-                Hook(who);
+                if (!Hook(api, who)) return Late($"'{target}'");
                 Generic[target] = new GenericClaim(who, target, restore, ++_seq);
             }
             if (refused != null)
@@ -283,10 +311,11 @@ public static class Overrides
     }
 
     /// <summary>Gives back this mod's claim on <paramref name="target"/> (runs its restore). False when this mod does not hold it.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that gives it back
     public static bool Release(string target)
     {
         ArgumentException.ThrowIfNullOrEmpty(target);
-        var who = Who(what: "Overrides.Release");
+        if (!TryWho("Overrides.Release", ModContext.CurrentMod is null ? Assembly.GetCallingAssembly() : null, null, null, out var who)) return false;
         GenericClaim? claim;
         using (EnterGate())
         {
@@ -300,7 +329,10 @@ public static class Overrides
     /// <summary>Gives back every claim this mod holds, newest first: resource fields get what the game had, and each
     /// <see cref="Claim"/>'s restore runs. Returns how many claims were given back. The unload does this by itself. Inside a
     /// <see cref="Claim"/>'s apply or restore the fields can stay, as <see cref="Claim"/> says (logged).</summary>
-    public static int RestoreAll() => ReleaseHeldBy(Who(what: "Overrides.RestoreAll"), unloading: false);
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that gives them back
+    public static int RestoreAll() =>
+        TryWho("Overrides.RestoreAll", ModContext.CurrentMod is null ? Assembly.GetCallingAssembly() : null, null, null, out var who)
+            ? ReleaseHeldBy(who, unloading: false) : 0;
 
     /// <summary>The id of the mod that holds <paramref name="target"/> (a <see cref="Claim"/> name), or null.</summary>
     public static string? HolderOf(string target)
@@ -368,9 +400,14 @@ public static class Overrides
         return count;
     }
 
-    private static void RequireLive(Holder who)
+    // The retired instance's own call throws, as before 1.0. False: the mod unloaded since the caller was read (a call off the
+    // tick through a handle): a late call by now, logged.
+    private static bool RequireLive(string api, Holder who)
     {
-        if (who.Context is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
+        if (who.Context is not { Alive: false } mod) return true;
+        if (ReferenceEquals(ModContext.CurrentMod, mod)) throw new InvalidOperationException("the mod is unloading");
+        ModContext.LateCall(api, mod);
+        return false;
     }
 
     // A restore belongs to its original owner, including during unload. It cannot create ownerless replacement claims.
@@ -446,11 +483,15 @@ public static class Overrides
             ? GameValueCodec.Format(GameValueCodec.Read(bytes, t.Kind, t.Size, t.EnumValues), t.Kind, t.EnumValues)
             : new Guid(bytes).ToString();
 
-    internal static OverrideResult SetField(ResourceId id, GameType type, string path, object? value, ModContext? captured = null)
+    private const string SetApi = "ReflectedResource.Set";
+
+    // calling: the assembly of the code that called the handle, where no mod runs on the thread (SetField, RestoreField,
+    // RestoreResource); null: not known.
+    internal static OverrideResult SetField(ResourceId id, GameType type, string path, object? value, ModContext? captured = null, Assembly? calling = null)
     {
         if (!ResourceStore.Available || SharedOwner == 0)
             return new(OverrideStatus.Unavailable, "kiln.assets is not running here: nothing was changed");
-        var who = Who(captured, "ReflectedResource.Set");
+        if (!TryWho(SetApi, calling, captured, null, out var who)) return Late($"{path} of {id.Describe(type)}");
         OverrideResult result;
         using (var locks = EnterFields())                              // kiln.content's store lock and Gate
             result = locks.Refused
@@ -463,8 +504,7 @@ public static class Overrides
 
     private static OverrideResult SetFieldLocked(Holder who, ResourceId id, GameType type, string path, object? value)
     {
-        RequireLive(who);
-        Hook(who);
+        if (!RequireLive(SetApi, who) || !Hook(SetApi, who)) return Late($"{path} of {id.Describe(type)}");
         var what = $"{path} of {id.Describe(type)}";
         Resources.TryGetValue(id, out var existing);
         byte[]? original;
@@ -628,9 +668,9 @@ public static class Overrides
         foreach (var (who, text) in gone) Say(who, LogLevel.Warn, "overrides: " + text);
     }
 
-    internal static bool RestoreField(ResourceId id, GameType type, string path, ModContext? captured = null)
+    internal static bool RestoreField(ResourceId id, GameType type, string path, ModContext? captured = null, Assembly? calling = null)
     {
-        var who = Who(captured, "ReflectedResource.Restore");
+        if (!TryWho("ReflectedResource.Restore", calling, captured, null, out var who)) return false;
         var removed = 0;
         using (var locks = EnterFields())                              // kiln.content's store lock and Gate
         {
@@ -651,9 +691,9 @@ public static class Overrides
         return true;
     }
 
-    internal static int RestoreResource(ResourceId id, ModContext? captured = null)
+    internal static int RestoreResource(ResourceId id, ModContext? captured = null, Assembly? calling = null)
     {
-        var who = Who(captured, "ReflectedResource.RestoreAll");
+        if (!TryWho("ReflectedResource.RestoreAll", calling, captured, null, out var who)) return 0;
         int removed;
         using (var locks = EnterFields())                              // kiln.content's store lock and Gate
         {
