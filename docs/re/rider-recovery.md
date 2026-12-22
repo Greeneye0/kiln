@@ -48,7 +48,9 @@ without fall damage. Ordinary damage still applies. The first of these ends prot
   is 2,560 m high and a player falls at 20 m/s at most, so the longest fall takes 128 seconds.
 
 The forced search and the hold have separate time limits. The hold's timer starts on release in place, or on the first
-voluntary request. Death, replacement, disconnect or world stop ends protection immediately.
+voluntary request. Death, replacement, disconnect or world stop ends protection immediately. A step in which the hold
+can't protect, because the roster or the fall record can't be read, doesn't end it: the next good step protects the fall
+again, and new rides wait until every rider is off.
 
 A forced exit while the creature is in the air is not placed: the rider falls at once, at any height, with the hold above.
 A protected fall is harmless, while a placement would hold them still and finds nothing on a steep slope. One look at the
