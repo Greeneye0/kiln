@@ -772,3 +772,35 @@ fn a_new_profile_with_the_same_id_has_nothing_to_go_back_to() {
     assert_eq!(profile::get(&w.dirs, &again.id).unwrap().mods.kiln[0].version, "1.0.0");
     assert_eq!(text(&w.dirs.profile(&again.id), "config/stacks.json").as_deref(), Some("the new one's"));
 }
+
+/// The mods are back, and only the list of updates cannot be written: that is no failed Undo, and the next start
+/// finishes it.
+#[test]
+fn an_undo_that_cannot_be_written_down_is_done_and_finished_later() {
+    use std::os::unix::fs::PermissionsExt;
+    let w = world("unwritten");
+    let id = rewritten(&w);
+    let folder = w.dirs.root.join("updates");
+    let mode = |m: u32| std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o555);
+    let undone = w.undo(id, &[]);
+    mode(0o755);
+    let undone = undone.unwrap();
+    assert!(undone.notes.iter().any(|n| n.contains("couldn't write it down")), "{:?}", undone.notes);
+    assert_eq!((w.version("stacks").as_str(), w.entry(id).undone), ("1.0.0", false));
+    old_settings(&w);
+    before::recover(&w.dirs, &not_running).unwrap();
+    assert!(w.entry(id).undone);
+    old_settings(&w);
+}
+
+#[test]
+fn a_damaged_note_of_an_undo_stops_nothing() {
+    let w = world("damaged");
+    let id = rewritten(&w);
+    put(&w.dirs.root, "updates/before/undo.json", b"{");
+    assert!(before::recover(&w.dirs, &not_running).unwrap().is_empty());
+    put(&w.dirs.root, "updates/before/undo.json", b"{");
+    w.undo(id, &[]).unwrap();
+    old_settings(&w);
+}

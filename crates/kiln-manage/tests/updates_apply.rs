@@ -713,6 +713,13 @@ fn a_pack_mod_is_left_to_its_pack_until_the_player_takes_it_over() {
     let plan = w.plan(&hub, &wanted);
     assert_eq!(plan.blocked[0].why, Why::Pinned, "{plan:?}");
     assert!(plan.blocked[0].message.contains("Cosy Pack"));
+    // nor does another mod's update change it, though the Library has the version that one needs
+    w.import(zip_of("lamp", "1.1.0"));
+    w.add(zip_of("tool", "1.0.0"));
+    w.release(&hub, Zip { deps: &[("lamp", ">=1.1.0")], ..zip_of("tool", "1.1.0") });
+    let (updated, failed) = told(&w.update(&hub, &w.plan(&hub, &w.wanted(&hub, &["tool"]))));
+    assert!(updated.is_empty() && failed[0].message.contains("Cosy Pack"), "{failed:?}");
+    assert_eq!(w.mods(), ["lamp 1.0.0", "tool 1.0.0"]);
 
     pack::set_managed(&w.dirs, &w.pid, ModKind::Kiln, "lamp", true).unwrap();
     assert_eq!(w.plan(&hub, &wanted).groups.len(), 1);
