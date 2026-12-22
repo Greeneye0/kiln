@@ -101,7 +101,11 @@ internal static unsafe class UiGemForgeBridge
                 return Result(&meta, rows, meta.Ok != 0 ? meta.Count : 0);
             }
             if (rc == UiValuesNative.Unavailable) throw new KilnUnavailableException(Row, Capabilities.Why(Row));
-            if (rc == UiValuesNative.Revoked) throw new InvalidOperationException("the mod is unloading");
+            if (rc == UiValuesNative.Revoked)
+            {
+                UiModCalls.Refuse(caller);
+                return No(UiModCalls.Unloaded);
+            }
             throw new InvalidOperationException($"kiln.ui.values: copy_gemforge_candidates failed ({rc})");
         }
         return No("the Gem Forge list changed faster than it could be copied");
@@ -151,7 +155,11 @@ internal static unsafe class UiGemForgeBridge
         var rc = t->SubscribeGemForge(UiValueBridge.OwnerOf(mod), &OnFrame, (void*)id, &reg);
         if (rc != UiValuesNative.Ok || reg.Ok == 0) Subs.TryRemove(id, out _);
         if (rc == UiValuesNative.Unavailable) throw new KilnUnavailableException(Row, Capabilities.Why(Row));
-        if (rc == UiValuesNative.Revoked) throw new InvalidOperationException("the mod is unloading");
+        if (rc == UiValuesNative.Revoked)
+        {
+            UiModCalls.Refuse(mod);
+            return new(false, UiModCalls.Unloaded, 0, null);
+        }
         if (rc != UiValuesNative.Ok) throw new ArgumentException($"kiln.ui.values refused subscribe_gemforge_candidates ({rc})");
         if (reg.Ok == 0) return new(false, UiValueBridge.ReasonText(reg.Reason), 0, null);
         var handle = reg.Handle;

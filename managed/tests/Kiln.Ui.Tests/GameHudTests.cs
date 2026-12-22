@@ -116,11 +116,13 @@ public sealed unsafe class GameHudLifetimeTests
         {
             tableField.SetValue(null, Pointer.Box(&table, typeof(GameHudNative.Table*)));
             Backend.Current = new RetiringBackend(mod);
+            ModContext.CurrentMod = mod;
             Assert.Throws<InvalidOperationException>(() => GameHintsRuntime.Set(mod, "late",
                 new GameHint("Late") { Key = new KeyChord('G', KeyMods.None) }));
         }
         finally
         {
+            ModContext.CurrentMod = null;
             GameHintsRuntime.RemoveOwnedBy(mod);
             mod.Retire();
             Backend.Current = previousBackend;

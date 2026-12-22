@@ -373,7 +373,8 @@ internal static unsafe class UiValueBridge
             case UiValuesNative.InvalidArgument:
                 throw new ArgumentException($"kiln.ui.values refused the arguments of a {kind} provider");
             case UiValuesNative.Revoked:
-                throw new InvalidOperationException("the mod is unloading");
+                UiModCalls.Refuse(mod);
+                return new UiValueRegistration(false, UiModCalls.Unloaded, 0, null);
             case UiValuesNative.Unavailable:
                 throw new KilnUnavailableException(row, Capabilities.Is(row)
                     ? "kiln.ui.values could not hook the game for it (see kiln.log)"

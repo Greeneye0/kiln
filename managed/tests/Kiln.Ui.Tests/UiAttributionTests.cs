@@ -304,6 +304,55 @@ public sealed class UiAttributionTests : IDisposable
             Assert.Contains(_backend.Logs, l => l.Contains($"{mod.Info.Id}: Hud.Show was called after the mod unloaded", StringComparison.Ordinal));
     }
 
+    // The handler Kiln.Ui added to Kiln's own tick under that name; null when it is not there.
+    private static TickHandler? TickOf(string name)
+    {
+        var entries = (Array)typeof(ServiceTick).GetField("_entries", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        return entries.Cast<object>().Where(e => (string)e.GetType().GetField("Name")!.GetValue(e)! == name)
+            .Select(e => (TickHandler)e.GetType().GetField("Handler")!.GetValue(e)!).SingleOrDefault();
+    }
+
+    private static void RunTick(string name)
+    {
+        var tick = HostAccess.Tick(1, 0, 2, 0, 40);
+        TickOf(name)!(in tick);
+    }
+
+    // The mod unloads while its own thread is inside a member (live at the member's check of the caller, gone at the next).
+    // 33.x filed the call as Kiln's and threw nothing; an exception nobody catches on such a thread ends the game. The call
+    // runs on and what it added goes again.
+    [Fact]
+    public void A_mod_that_unloads_during_its_own_threads_call_is_not_thrown_at_and_leaves_nothing()
+    {
+        var mod = Mod();
+        UiWindow? window = null;
+        OnItsOwnThread(mod, () => window = Ui.Window("r6 unload race", static _ => { }));
+        Assert.Same(mod, window!.Owner);
+        mod.Retire();
+        Assert.DoesNotContain(window, UiEngine.Windows);
+        var after = UiModCalls.RetireAgainAfter;
+        UiModCalls.RetireAgainAfter = TimeSpan.Zero;
+        try
+        {
+            var image = new UiImage { Handle = 1, Owner = mod };
+            OnItsOwnThread(mod, () =>  // the rest of the call, after the unload
+            {
+                UiEngine.AddWindow(window);
+                UiEngine.TrackImage(image);
+            });
+            Assert.Contains(window, UiEngine.Windows);
+            RunTick("kiln ui unload race");                         // on Kiln's own tick, so never while the game goes down
+            Assert.DoesNotContain(window, UiEngine.Windows);
+            Assert.Equal(0ul, image.Handle);
+            Assert.Null(TickOf("kiln ui unload race"));             // once
+            var outer = ModContext.CurrentMod;
+            ModContext.CurrentMod = mod;                            // the retired instance on the thread: as before
+            try { Assert.Throws<InvalidOperationException>(() => UiEngine.AddWindow(window)); }
+            finally { ModContext.CurrentMod = outer; }
+        }
+        finally { UiModCalls.RetireAgainAfter = after; }
+    }
+
     [Fact]
     public void Invoke_runs_no_code_of_a_boot_author_after_its_OnBoot()
     {

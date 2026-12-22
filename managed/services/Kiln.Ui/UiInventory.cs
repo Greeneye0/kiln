@@ -327,6 +327,7 @@ internal static unsafe class UiInventoryBridge
         if (rc != UiValuesNative.Ok || r.Ok == 0)
         {
             Subs.TryRemove(id, out _);
+            if (rc == UiValuesNative.Revoked && ModContext.FiledAsKilns(mod)) return UiModCalls.Nothing();
             throw rc switch
             {
                 UiValuesNative.Ok => new InvalidOperationException($"Ui.Inventory.OnClick refused: {UiValueBridge.ReasonText(r.Reason)}"),

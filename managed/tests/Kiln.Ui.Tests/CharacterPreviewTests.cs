@@ -234,8 +234,11 @@ public sealed unsafe class CharacterPreviewTests : IDisposable
             var p = new UiCharacterPreview(t, 17, 20, 30, mod);
             Parallel.Invoke(() =>
             {
+                var outer = ModContext.CurrentMod;
+                ModContext.CurrentMod = mod;
                 try { UiEngine.TrackPreview(p); }
                 catch (InvalidOperationException) { }
+                finally { ModContext.CurrentMod = outer; }
             }, mod.Retire);
             Assert.True(p.Disposed);
             Assert.Equal(UiCharacterPreviewState.Ended, p.State);

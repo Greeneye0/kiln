@@ -199,7 +199,8 @@ internal static unsafe class UiTooltipBridge
             case UiValuesNative.Unavailable:
                 throw new KilnUnavailableException(row, Capabilities.Is(row) ? "kiln.ui.values could not hook the item detail view (see kiln.log)" : Capabilities.Why(row));
             case UiValuesNative.Revoked:
-                throw new InvalidOperationException("the mod is unloading");
+                UiModCalls.Refuse(mod);
+                return new UiValueRegistration(false, UiModCalls.Unloaded, 0, null);
             default:
                 throw new ArgumentException($"kiln.ui.values refused tooltip_lines ({rc})");
         }

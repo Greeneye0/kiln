@@ -473,7 +473,8 @@ internal static unsafe class UiEntityNav
                 case UiEntityScreens.InvalidArgument:
                     throw new ArgumentException($"kiln.ui.entityscreens refused the session ({target}, {screen})");
                 case UiEntityScreens.Revoked:
-                    throw new InvalidOperationException("the mod is unloading");
+                    UiModCalls.Refuse(mod);
+                    return Task.FromResult(new EntityScreenSessionResult(null, UiEntityScreens.Unloaded(target, screen)));
                 default:
                     throw new InvalidOperationException($"Ui.OpenEntityScreenSession: kiln.ui.entityscreens refused the session ({rc})");
             }
