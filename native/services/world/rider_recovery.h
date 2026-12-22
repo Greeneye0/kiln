@@ -18,9 +18,11 @@ inline constexpr uint32_t DeadlineClocks = 300;
 // no spot in time) keeps the Falling hold for the drop: its fall record is reset, so the drop does no damage, and its
 // velocity is the game's (zeroed once, as it gets off). The hold ends when it verifies standing, or when the game
 // itself has had it on the ground, in water or holding on to something for GroundedClocks (no Kiln check of that
-// ground). LandingClocks is the longest hold, for a rider whose fall the game never reports over; it frees the slot.
+// ground). LandingClocks is the longest hold, for a rider whose fall the game never reports over; it frees the slot. No
+// real fall may outlast it: the game's top fall speed is 20 m/s and the world is 2560 m high, so a fall through all of it
+// takes 128 seconds, and the hold lasts 150.
 inline constexpr uint32_t GroundedClocks = 15;
-inline constexpr uint32_t LandingClocks = 3600;
+inline constexpr uint32_t LandingClocks = 150 * 60;
 // Forced off in the air, or SafeFall there: how many steps the one look at the rider's own body box may go without an
 // answer.
 inline constexpr uint32_t LookSteps = 5;

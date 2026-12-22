@@ -876,8 +876,9 @@ static void flight_protection_cases() {
         // Falling lasts past five seconds...
         service.tick(101 + 400, game);
         assert(service.outcome(token) == Outcome::None && game.releases == 0);
-        // ...and the slot is free after sixty.
-        static_assert(LandingClocks == 60 * 60);
+        // ...and as long as the longest fall there is: the whole height of the world (2560 m) at the game's top fall
+        // speed (20 m/s), with the first seconds of it slower.
+        static_assert(LandingClocks > (2560 / 20 + 2) * 60);
         service.tick(101 + LandingClocks - 1, game);
         assert(service.outcome(token) == Outcome::None);
         service.tick(101 + LandingClocks, game);
