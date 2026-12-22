@@ -37,7 +37,7 @@ public sealed class LootChestHistoryTests
 
     private static LootChestLock Pick(int amount = 1) => new() { Item = Lockpick, Amount = amount };
 
-    private BuildTransaction Tx(EntityId? who = null) => new(new BuildOptions { Actor = who ?? actor, Label = "shaper chest" });
+    private BuildTransaction Tx(EntityId? who = null) => new(new BuildOptions { Actor = who ?? actor, Label = "shaper chest" }, null);
 
     private LootChestResult Set(EntityId chest, LootChestPolicy policy, BuildOptions? o = null) =>
         LootChestHistory.Set(core, () => core, chest, policy, "m", o ?? Options);
