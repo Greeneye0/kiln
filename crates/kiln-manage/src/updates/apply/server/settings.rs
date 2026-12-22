@@ -1,18 +1,15 @@
 //! A mod's settings on a server, copied before its version changes: Kiln keeps the earlier version of a mod, never
-//! the settings it had. `<data>/updates/servers/<id>.settings/<entry>/before/` is that copy; going back copies the
-//! settings of that moment to `.../today/` first, so neither set is lost. Only files of `kiln/config` are read or
-//! written: a mod's own data, worlds and saves stay as they are.
+//! the settings it had. `<data>/updates/servers/<id>.settings/<entry>/before/` is that copy. Going back is an entry of
+//! its own, so the settings of that moment get a copy of their own first and neither set is lost. Only files of
+//! `kiln/config` are read or written: a mod's own data, worlds and saves stay as they are.
 
-use super::host::{files_in, inside};
+use super::host::{files_in, inside, refused, MAX_CONFIG};
 use super::{record, Host};
 use crate::paths::DataDirs;
 use crate::server::instance::ServerInstance;
 use crate::util::io_at;
-use crate::Result;
+use crate::{ErrorCode, Result};
 use std::path::PathBuf;
-
-/// A settings file is small; a larger one is left alone.
-const MAX_FILE: usize = 4 * 1024 * 1024;
 
 fn folder(dirs: &DataDirs, instance: &ServerInstance, entry: u64) -> Result<PathBuf> {
     Ok(record::path(dirs, instance, ".settings")?.join(entry.to_string()))
@@ -43,21 +40,27 @@ pub(super) fn owned(files: Vec<String>, mods: &[String], others: &[String]) -> V
     }).collect()
 }
 
-fn read(host: &dyn Host, mods: &[String], others: &[String]) -> Result<Vec<(String, Vec<u8>)>> {
-    let mut out = Vec::new();
-    for rel in owned(host.config_files()?, mods, others) {
-        let data = host.read_config(&rel)?;
-        if data.len() <= MAX_FILE {
-            out.push((rel, data));
-        }
-    }
-    Ok(out)
+/// Where the settings from before the update `entry` are.
+pub(super) fn kept_in(dirs: &DataDirs, instance: &ServerInstance, entry: u64) -> Result<PathBuf> {
+    Ok(folder(dirs, instance, entry)?.join("before"))
 }
 
-/// Copies the settings `mods` have now into the entry's `set` ("before" or "today").
-pub(super) fn keep(dirs: &DataDirs, host: &dyn Host, entry: u64, set: &str, mods: &[String], others: &[String]) -> Result<()> {
-    let to = folder(dirs, host.instance(), entry)?.join(set);
-    for (rel, data) in read(host, mods, others)? {
+/// A settings file as it is now; None: there is none.
+fn now(host: &dyn Host, rel: &str) -> Result<Option<Vec<u8>>> {
+    match host.read_config(rel) {
+        Ok(data) => Ok(Some(data)),
+        Err(e) if e.code == ErrorCode::NotFound => Ok(None),
+        Err(e) => Err(refused(e)),
+    }
+}
+
+/// Copies the settings `mods` have now for the entry, before anything changes.
+pub(super) fn keep(dirs: &DataDirs, host: &dyn Host, entry: u64, mods: &[String], others: &[String]) -> Result<()> {
+    let to = kept_in(dirs, host.instance(), entry)?;
+    std::fs::create_dir_all(&to).map_err(io_at(&to, "creating"))?;
+    for rel in owned(host.config_files().map_err(refused)?, mods, others) {
+        // (one that went away since the list was read is none any more)
+        let Some(data) = now(host, &rel)? else { continue };
         let file = inside(&to, &rel)?;
         if let Some(parent) = file.parent() {
             std::fs::create_dir_all(parent).map_err(io_at(parent, "creating"))?;
@@ -67,24 +70,47 @@ pub(super) fn keep(dirs: &DataDirs, host: &dyn Host, entry: u64, set: &str, mods
     Ok(())
 }
 
-/// Whether the copy made before the update says something else than the server's settings do now.
-pub(super) fn differs(dirs: &DataDirs, host: &dyn Host, entry: u64) -> Result<bool> {
-    let from = folder(dirs, host.instance(), entry)?.join("before");
-    for (rel, file) in files_in(&from)? {
-        let before = std::fs::read(&file).map_err(io_at(&file, "reading"))?;
-        if host.read_config(&rel).map_or(true, |now| now != before) {
-            return Ok(true);
+/// What has to be written, and what removed (None), for the settings from before the update `entry`. Nothing: they are
+/// what the server has now, or no copy was made.
+fn changes(dirs: &DataDirs, host: &dyn Host, entry: u64, mods: &[String], others: &[String]) -> Result<Vec<(String, Option<Vec<u8>>)>> {
+    let from = kept_in(dirs, host.instance(), entry)?;
+    if !from.is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    let before = files_in(&from)?;
+    for (rel, file) in &before {
+        let data = std::fs::read(file).map_err(io_at(file, "reading"))?;
+        // (one that has grown too large to copy is left alone)
+        if now(host, rel)?.is_none_or(|is| is != data && is.len() <= MAX_CONFIG) {
+            out.push((rel.clone(), Some(data)));
         }
     }
-    Ok(false)
+    // a file the new version made
+    out.extend(owned(host.config_files().map_err(refused)?, mods, others).into_iter()
+        .filter(|rel| !before.iter().any(|(old, _)| old.eq_ignore_ascii_case(rel))).map(|rel| (rel, None)));
+    Ok(out)
 }
 
-/// Writes the settings from before the update back.
-pub(super) fn put_back(dirs: &DataDirs, host: &dyn Host, entry: u64) -> Result<()> {
-    let from = folder(dirs, host.instance(), entry)?.join("before");
-    for (rel, file) in files_in(&from)? {
-        let data = std::fs::read(&file).map_err(io_at(&file, "reading"))?;
-        host.write_config(&rel, &data)?;
+/// Whether the settings from before the update are other ones than the server's now.
+pub(super) fn differs(dirs: &DataDirs, host: &dyn Host, entry: u64, mods: &[String], others: &[String]) -> Result<bool> {
+    Ok(!changes(dirs, host, entry, mods, others)?.is_empty())
+}
+
+/// Puts the settings from before the update back on a stopped server, all or none.
+pub(super) fn put_back(dirs: &DataDirs, host: &dyn Host, entry: u64, mods: &[String], others: &[String]) -> Result<()> {
+    let mut done: Vec<(String, Option<Vec<u8>>)> = Vec::new();
+    for (rel, data) in changes(dirs, host, entry, mods, others)? {
+        let written = now(host, &rel).and_then(|is| {
+            done.push((rel.clone(), is));
+            host.write_config(&rel, data.as_deref())
+        });
+        if let Err(e) = written {
+            for (rel, was) in &done {
+                let _ = host.write_config(rel, was.as_deref());
+            }
+            return Err(refused(e));
+        }
     }
     Ok(())
 }

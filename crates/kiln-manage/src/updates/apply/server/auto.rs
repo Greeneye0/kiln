@@ -2,7 +2,7 @@
 //! to Automatic, and only what every rule of [`crate::updates::auto`] allows. A mod its players need too is never one
 //! of them, and neither is one that would need a yes, a stop or a restart from Kiln.
 
-use super::record::{self, Entry};
+use super::record;
 use super::{fetch, installed, plan, put, trouble, Host};
 use crate::library::LibraryRef;
 use crate::manifest::ModKind;
@@ -26,7 +26,7 @@ pub fn waiting_automatic(dirs: &DataDirs, instance: &ServerInstance) -> Result<V
 }
 
 /// One pass over one server. It never complains: when something fails nothing is updated and a later pass tries again.
-/// What it put in is an [`Entry`] with `automatic` set, until the player has been told.
+/// What it put in is an [`super::Entry`] with `automatic` set, until the player has been told.
 pub fn auto(ctx: &Ctx, host: &dyn Host, statuses: &[ModUpdateStatus], pass: &Pass, progress: &mut dyn Progress) -> Report {
     let mut report = Report::default();
     if let Err(e) = one_pass(ctx, host, statuses, pass, progress, &mut report) {
@@ -238,9 +238,4 @@ fn one_pass(ctx: &Ctx, host: &dyn Host, statuses: &[ModUpdateStatus], pass: &Pas
         }
     }
     keep_waiting(dirs, instance, &report.waiting)
-}
-
-/// The updates that put themselves on the server and the player has not been told about, the newest first.
-pub fn untold(dirs: &DataDirs, instance: &ServerInstance) -> Result<Vec<Entry>> {
-    Ok(record::entries(dirs, instance)?.into_iter().filter(|e| e.automatic && !e.told).collect())
 }

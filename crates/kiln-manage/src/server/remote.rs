@@ -142,57 +142,130 @@ pub fn read_abs_file(remote: &RemoteSpec, path: &str) -> Result<Vec<u8>> {
     run_bytes(remote, &["cat", "--", path], Duration::from_secs(30))
 }
 
-/// The staged-update folder, the only place this module writes to on another computer.
+/// The staged-update folder: the only place this module writes to or empties on another computer.
 const INCOMING: &str = "kiln/staged/incoming";
 
-/// Writes one file under `kiln/staged/incoming` (`cat > file`, its folders made first).
-pub fn write_incoming(remote: &RemoteSpec, relative: &str, data: &[u8]) -> Result<()> {
-    let path = remote.path(&format!("{INCOMING}/{relative}"))?;
-    let folder = path.rsplit_once('/').map_or("/", |(folder, _)| folder);
-    write_with(remote, &format!("mkdir -p -- {} && cat > {}", sh_quote(folder), sh_quote(&path)), data)
+/// In front of every script here; `$1` is the server folder. `walk FOLDER [make]` leaves that folder of it in `at`, one
+/// name at a time, and stops at a link: nothing outside the server folder is read, written or removed through one. It
+/// fails when a folder is missing and is not to be made. A new folder goes to the owner of the one it is in (a server
+/// often runs as another user than the one who signs in); `kiln/staged` is not left behind when that can't be, since
+/// the server has to write there. (No single quote and no backslash: every shell passes the script on as it is. The
+/// first line is harmless to a Windows prompt, which would run that one alone.)
+const WALK: &str = r#"LC_ALL=C
+export LC_ALL
+umask 022
+stop() { echo "$1" >&2; exit 3; }
+own() {
+  want=$(stat -c %u:%g "$2" 2>/dev/null) || return 0
+  [ "$(stat -c %u:%g "$1")" = "$want" ] && return 0
+  chown "$want" "$1" 2>/dev/null && return 0
+  [ "$1" = ./kiln/staged ] && [ "$(stat -c %u "$1")" != "${want%%:*}" ] || return 0
+  rmdir "$1"
+  stop "$1: Permission denied (it would not belong to the user the server runs as)"
 }
-
-/// Removes what [`write_incoming`] put there.
-pub fn remove_incoming(remote: &RemoteSpec, name: &str) -> Result<()> {
-    if name.is_empty() || name.contains('/') || name == "." || name == ".." {
-        return Err(Error::invalid(format!("{name:?} is not one folder or file under {INCOMING}")));
-    }
-    let path = remote.path(&format!("{INCOMING}/{name}"))?;
-    run(remote, &["rm", "-rf", "--", &path]).map(|_| ())
+walk() {
+  at=.
+  rest=$1/
+  while [ -n "$rest" ]; do
+    up=$at
+    at=$at/${rest%%/*}
+    rest=${rest#*/}
+    if [ -L "$at" ]; then stop "$at is a link"; fi
+    if [ ! -e "$at" ]; then
+      [ "$2" = make ] || return 1
+      mkdir -p "$at" || exit 3
+      own "$at" "$up"
+    fi
+    if [ ! -d "$at" ]; then stop "$at is not a folder"; fi
+  done
 }
+cd -- "$1" || exit 3
+"#;
 
-/// The files below `relative` in the server folder, '/'-separated from it; none when there is no such folder.
-pub fn list_files(remote: &RemoteSpec, relative: &str) -> Result<Vec<String>> {
-    let path = remote.path(relative)?;
-    remote.validate()?;
-    let line = format!("cd -- {} 2>/dev/null || exit 0; find . -type f", sh_quote(&path));
-    let mut cmd = remote.ssh(&[]);
-    cmd.arg(line).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let out = finished(remote, cmd.spawn(), Duration::from_secs(60))?;
-    Ok(String::from_utf8_lossy(&out).lines().filter_map(|l| l.strip_prefix("./")).map(str::to_string).collect())
-}
+/// The file `$3` of `$2`, `$4` bytes long. A connection that ends early looks like the end of the file to `cat`, so the
+/// bytes are counted: half a file is removed, never left as the real one.
+const PUT: &str = r#"walk "$2" make
+to=$at/$3
+if [ -e "$to" ] || [ -L "$to" ]; then stop "$to is there already"; fi
+cat > "$to" || { rm -f "$to"; exit 3; }
+got=$(($(wc -c < "$to")))
+if [ "$got" != "$4" ]; then rm -f "$to"; stop "only $got of $4 bytes arrived"; fi
+"#;
 
-/// Writes `relative` in the server folder, which is one of its settings files.
-pub fn write_config(remote: &RemoteSpec, relative: &str, data: &[u8]) -> Result<()> {
-    let path = remote.path(&format!("kiln/config/{relative}"))?;
-    let folder = path.rsplit_once('/').map_or("/", |(folder, _)| folder);
-    let tmp = format!("{path}.kiln-tmp");
-    write_with(remote, &format!("mkdir -p -- {} && cat > {} && mv -- {} {}", sh_quote(folder), sh_quote(&tmp), sh_quote(&tmp), sh_quote(&path)), data)
-}
+const REMOVE: &str = r#"walk "$2" "" || exit 0
+rm -rf "$at/$3"
+"#;
 
-/// Runs `line` on the remote machine with `data` as its input.
-fn write_with(remote: &RemoteSpec, line: &str, data: &[u8]) -> Result<()> {
+/// The files of `$2` up to `$3` blocks of 512 bytes; a name with a line break in it is left out.
+const LIST: &str = r#"walk "$2" "" || exit 0
+cd "$at" || exit 3
+find . -type f -size "-$3" ! -path "*
+*"
+"#;
+
+const READ: &str = r#"walk "$2" "" || stop "$2: No such file"
+from=$at/$3
+if [ -L "$from" ]; then stop "$from is a link"; fi
+if [ ! -f "$from" ]; then stop "$from: No such file"; fi
+cat "$from"
+"#;
+
+/// Runs `body` after [`WALK`] in the server folder of the remote machine, with `args` as `$2` and on and `input` to read.
+fn script(remote: &RemoteSpec, body: &str, args: &[&str], input: Option<&[u8]>, timeout: Duration) -> Result<Vec<u8>> {
     use std::io::Write;
     remote.validate()?;
+    let line = ["sh", "-c", &format!("{WALK}{body}"), "kiln", &remote.dir].iter().chain(args).map(|a| sh_quote(a)).collect::<Vec<_>>().join(" ");
     let mut cmd = remote.ssh(&[]);
-    cmd.arg(line).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = cmd.spawn().map_err(|e| Error::new(ErrorCode::Network, format!("cannot run ssh: {e}")))?;
-    let input = child.stdin.take();
-    let data = data.to_vec();
+    cmd.arg(line).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let Some(input) = input else { return finished(remote, cmd.spawn(), timeout) };
+    let mut child = cmd.stdin(Stdio::piped()).spawn().map_err(|e| Error::new(ErrorCode::Network, format!("cannot run ssh: {e}")))?;
+    let stdin = child.stdin.take();
+    let data = input.to_vec();
     // (written beside the wait: a full pipe must not hold the deadline up)
-    let writer = std::thread::spawn(move || input.map_or(Ok(()), |mut s| s.write_all(&data)));
-    finished(remote, Ok(child), Duration::from_secs(600))?;
-    writer.join().unwrap_or(Ok(())).map_err(|e| Error::new(ErrorCode::Network, format!("ssh {}: {e}", remote.host)))
+    let writer = std::thread::spawn(move || stdin.map_or(Ok(()), |mut s| s.write_all(&data)));
+    let out = finished(remote, Ok(child), timeout)?;
+    writer.join().unwrap_or(Ok(())).map_err(|e| Error::new(ErrorCode::Network, format!("ssh {}: {e}", remote.host)))?;
+    Ok(out)
+}
+
+/// `<under>/<relative>` as its folder and its name. Only plain names: no `..`, nothing absolute, no backslash, no
+/// control character ([`crate::bundle::safe_rel_path`]).
+fn parts<'a>(under: &str, relative: &'a str) -> Result<(String, &'a str)> {
+    crate::bundle::safe_rel_path(relative).map_err(|_| Error::invalid(format!("{relative:?} is not a path inside {under}")))?;
+    Ok(match relative.rsplit_once('/') {
+        Some((folder, name)) => (format!("{under}/{folder}"), name),
+        None => (under.to_string(), relative),
+    })
+}
+
+/// Writes one new file under `kiln/staged/incoming`, its folders made first.
+pub fn write_incoming(remote: &RemoteSpec, relative: &str, data: &[u8]) -> Result<()> {
+    let (folder, name) = parts(INCOMING, relative)?;
+    script(remote, PUT, &[&folder, name, &data.len().to_string()], Some(data), Duration::from_secs(600)).map(|_| ())
+}
+
+/// Removes what [`write_incoming`] put there: one name directly in that folder.
+pub fn remove_incoming(remote: &RemoteSpec, name: &str) -> Result<()> {
+    let (folder, name) = parts(INCOMING, name)?;
+    if folder != INCOMING {
+        return Err(Error::invalid(format!("{name:?} is not one folder or file under {INCOMING}")));
+    }
+    script(remote, REMOVE, &[&folder, name], None, Duration::from_secs(60)).map(|_| ())
+}
+
+/// The files below `folder` in the server folder that are no larger than `max` bytes, '/'-separated from it. None when
+/// there is no such folder; names Windows could not have are left out.
+pub fn list_files(remote: &RemoteSpec, folder: &str, max: usize) -> Result<Vec<String>> {
+    let blocks = (max / 512 + 1).to_string();
+    let out = script(remote, LIST, &[crate::bundle::safe_rel_path(folder)?, &blocks], None, Duration::from_secs(60))?;
+    Ok(String::from_utf8_lossy(&out).lines().filter_map(|l| l.strip_prefix("./")).filter(|l| crate::bundle::safe_rel_path(l).is_ok())
+        .map(str::to_string).collect())
+}
+
+/// Reads the file `relative` of `folder` in the server folder, never through a link.
+pub fn read_in(remote: &RemoteSpec, folder: &str, relative: &str) -> Result<Vec<u8>> {
+    let (folder, name) = parts(crate::bundle::safe_rel_path(folder)?, relative)?;
+    script(remote, READ, &[&folder, name], None, Duration::from_secs(60))
 }
 
 #[cfg(test)]

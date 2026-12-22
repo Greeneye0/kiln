@@ -9,7 +9,12 @@
 //!
 //! Kiln never starts, stops or restarts a server for an update. Native and engine mods, and a mod that has to be
 //! switched on for another, wait until the server is stopped. Kiln.Admin and Kiln's own files are updated with Kiln,
-//! never here. A mod's settings are copied before its version changes; worlds and saves are never read or written.
+//! never here. A mod's settings are copied before its version changes, and put back only while the server is stopped;
+//! worlds and saves are never read or written.
+//!
+//! Nothing is said that the server did not say: a group is on its way only once Kiln.Admin has taken all of it (an
+//! answer that never came is asked for again, then taken back, else the entry says that only a part may be there), and
+//! a mod has loaded only when the server names it as loaded.
 //!
 //! A server stands in the plans as the profile [`profile_id`]: what [`super::Plan`] and [`super::Ready`] say of a
 //! profile they say of the server's mods, so one window and one set of words serve both.
@@ -22,8 +27,8 @@ mod put;
 mod record;
 mod settings;
 
-pub use auto::{auto, untold, waiting_automatic};
-pub use back::{check, go_back, preview, take_back, went_back_written, Preview, SettingsChoice};
+pub use auto::{auto, waiting_automatic};
+pub use back::{check, go_back, preview, take_back, went_back_written, Preview, SettingsBack, SettingsChoice};
 pub use host::{Admin, Host, Live};
 pub use put::{consent, fetch, put, record_written};
 pub use record::{entries, told, Entry, Moved, Problem, State};
@@ -76,6 +81,8 @@ pub mod trouble {
     pub const NEEDS_STOP: &str = "needsStop";
     /// Another update of it is going on.
     pub const BUSY: &str = "busy";
+    /// The connection broke off in the middle: a part of the change may wait on the server.
+    pub const PART: &str = "part";
 }
 
 pub(crate) fn fail(code: ErrorCode, kind: &str, message: impl Into<String>) -> Error {
@@ -175,6 +182,8 @@ pub fn plan(ctx: &Ctx, host: &dyn Host, wanted: &[Wanted], progress: &mut dyn Pr
     (plan.keeps_none, plan.server_bound, plan.running) = (false, false, None);
     for m in plan.groups.iter_mut().flat_map(|g| &mut g.mods) {
         m.data_too_big = false;
+        // (what is on the server may be another mod than the Library's of that name)
+        m.shared_with_server |= here.find(m.kind, &m.id).is_some_and(|now| now.players);
     }
     if how == Reach::Staged {
         for group in std::mem::take(&mut plan.groups) {

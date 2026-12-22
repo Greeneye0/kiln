@@ -48,6 +48,15 @@ pub struct Moved {
     /// The update switched it on, for a mod that needs it.
     #[serde(default)]
     pub switched_on: bool,
+    /// A way back switches it off again.
+    #[serde(default)]
+    pub switched_off: bool,
+    /// It is taken off the server; `from` and `to` are what it was.
+    #[serde(default)]
+    pub removed: bool,
+    /// When the server took it, by the server's own clock: its records are compared with this.
+    #[serde(default)]
+    pub since: Option<String>,
 }
 
 /// A mod that did not load after the start.
@@ -79,12 +88,34 @@ pub struct Entry {
     pub problems: Vec<Problem>,
     #[serde(default)]
     pub notes: Vec<String>,
+    /// After a start: the mods that are in place, but of which the server does not say that they loaded (one that is
+    /// switched off, one of another engine).
+    #[serde(default)]
+    pub quiet: Vec<String>,
     /// The player has read how it went.
     #[serde(default)]
     pub told: bool,
     /// This one is the way back from that one.
     #[serde(default)]
     pub back_of: Option<u64>,
+    /// While it waits: not all of it is on the server, or it isn't known. The connection broke off in the middle, or
+    /// somebody took a part of it back there.
+    #[serde(default)]
+    pub part: bool,
+    /// A way back that also put the settings from before back: the ones it replaced are this entry's own copy.
+    #[serde(default)]
+    pub settings_back: bool,
+}
+
+impl Entry {
+    pub(super) fn waiting(how: Reach, mods: Vec<Moved>) -> Entry {
+        Entry { id: 0, at: crate::util::now_rfc3339(), how, automatic: false, mods, backup: None, state: State::Waiting, problems: Vec::new(),
+            notes: Vec::new(), quiet: Vec::new(), told: false, back_of: None, part: false, settings_back: false }
+    }
+
+    pub(super) fn has(&self, kind: ModKind, id: &str) -> bool {
+        self.mods.iter().any(|m| m.kind == kind && m.id == id)
+    }
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -158,7 +189,21 @@ pub(super) fn hold(dirs: &DataDirs, instance: &ServerInstance) -> Result<LockedF
     }
 }
 
-/// Adds `entry` under a new number; the folder of settings copies of a dropped one goes with it.
+/// [`hold`], after a short wait for what is just ending: the page looks at a waiting update every minute, and a click
+/// at that moment must not fail over it.
+pub(super) fn hold_soon(dirs: &DataDirs, instance: &ServerInstance, progress: &dyn crate::task::Progress) -> Result<LockedFile> {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        match hold(dirs, instance) {
+            Err(e) if e.code == ErrorCode::Busy && std::time::Instant::now() < until && !progress.canceled() => {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            held => return held,
+        }
+    }
+}
+
+/// Adds `entry` under a new number; the settings copies of the ones it pushes out of the list go with them.
 pub(super) fn add(dirs: &DataDirs, instance: &ServerInstance, mut entry: Entry) -> Result<u64> {
     let (id, dropped) = change(dirs, instance, |file| {
         entry.id = file.entries.iter().map(|e| e.id).max().unwrap_or(0) + 1;
@@ -179,10 +224,18 @@ pub(super) fn add(dirs: &DataDirs, instance: &ServerInstance, mut entry: Entry) 
         file.entries.splice(..0, old);
         (id, dropped)
     })?;
-    for old in dropped {
+    // (and any copy left under the new number by a server that had this one's name before)
+    for old in dropped.into_iter().chain([id]) {
         super::settings::forget(dirs, instance, old);
     }
     Ok(id)
+}
+
+/// Drops the entries `which` picks, with their settings copies.
+pub(super) fn take_out(dirs: &DataDirs, instance: &ServerInstance, which: impl Fn(&Entry) -> bool) -> Result<()> {
+    let gone: Vec<u64> = change(dirs, instance, |f| f.entries.extract_if(.., |e| which(e)).map(|e| e.id).collect())?;
+    gone.into_iter().for_each(|id| super::settings::forget(dirs, instance, id));
+    Ok(())
 }
 
 /// The server's updates, the newest first.

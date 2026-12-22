@@ -3,7 +3,7 @@
 use super::{profile_id, Host};
 use crate::game::{GameInstall, GameKind, PathMode, Platform};
 use crate::library::LibraryRef;
-use crate::manifest::{ModKind, RunSide};
+use crate::manifest::{Clients, ModKind, RunSide, Side};
 use crate::paths::DataDirs;
 use crate::profile::{Profile, ProfileMod, ProfileMods};
 use crate::server::instance::ServerRunner;
@@ -25,6 +25,8 @@ pub(super) struct Installed {
     pub from: LibraryRef,
     /// Somebody put it there; the launcher did not.
     pub by_hand: bool,
+    /// Its own files there say that players need something for it too (never known for a server over SSH).
+    pub players: bool,
     /// What it does to characters when players join, from its files there (empty for a server over SSH).
     pub effects: crate::server::effects::ModEffects,
 }
@@ -41,6 +43,10 @@ pub(super) struct Here {
 impl Here {
     pub(super) fn find(&self, kind: ModKind, id: &str) -> Option<&Installed> {
         self.mods.iter().find(|m| m.kind == kind && m.id == id)
+    }
+
+    pub(super) fn ids(&self) -> Vec<String> {
+        self.mods.iter().map(|m| m.id.clone()).collect()
     }
 
     /// The server as the game the fit is judged against: the Kiln on it, never the launcher's own or a player's.
@@ -103,11 +109,12 @@ pub(super) fn read(dirs: &DataDirs, host: &dyn Host) -> Result<Here> {
                 continue;
             }
             let from = m.source.clone().unwrap_or_else(|| known(kind, &m.id, &version));
-            mods.push(Installed { kind, id: m.id, folder: m.folder, enabled: m.enabled, version, from, by_hand: m.source.is_none(), effects: m.effects });
+            let players = m.side != Some(Side::Client) && m.clients.is_some_and(|c| c != Clients::None);
+            mods.push(Installed { kind, id: m.id, folder: m.folder, enabled: m.enabled, version, from, by_hand: m.source.is_none(), players, effects: m.effects });
         }
     } else {
         // over SSH only Kiln.Admin knows: its staged-update units are the mods it can change
-        let list = host.admin()?.call("update_list", serde_json::json!({}))?;
+        let list = host.admin()?.call("update_list", serde_json::json!({})).map_err(super::host::refused)?;
         for u in list.get("units").and_then(Value::as_array).into_iter().flatten() {
             let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_string);
             let (Some(id), Some(folder), Some(version)) = (text(&u["id"]), text(&u["folder"]), text(&u["current"]["version"])) else { continue };
@@ -120,7 +127,7 @@ pub(super) fn read(dirs: &DataDirs, host: &dyn Host) -> Result<Here> {
             }
             let from = known(ModKind::Kiln, &id, &version);
             let enabled = u["enabled"] != Value::Bool(false);
-            mods.push(Installed { kind: ModKind::Kiln, id, folder, enabled, version, from, by_hand: false, effects: Default::default() });
+            mods.push(Installed { kind: ModKind::Kiln, id, folder, enabled, version, from, by_hand: false, players: false, effects: Default::default() });
         }
     }
     // one entry per mod: the copy that is on
@@ -156,9 +163,4 @@ pub(super) fn read(dirs: &DataDirs, host: &dyn Host) -> Result<Here> {
         companion_opt_outs: Vec::new(),
     };
     Ok(Here { profile, mods: kept, kilns })
-}
-
-/// `(id, version)` of the mods in a folder server's `kiln/mods` and the like, without the Library.
-pub(super) fn read_folder(host: &dyn Host) -> Result<Vec<(String, String)>> {
-    Ok(crate::server::control::mods(host.instance())?.into_iter().filter_map(|m| m.version.map(|v| (m.id, v))).collect())
 }

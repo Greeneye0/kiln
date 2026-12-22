@@ -12,7 +12,7 @@ use kiln_manage::paths::DataDirs;
 use kiln_manage::pe::build_test_dll;
 use kiln_manage::server::{add, control, instance::ServerInstance};
 use kiln_manage::task::NoProgress;
-use kiln_manage::updates::apply::server::{self, Admin, Host, Reach, SettingsChoice, State};
+use kiln_manage::updates::apply::server::{self, Admin, Host, Reach, SettingsBack, SettingsChoice, State};
 use kiln_manage::updates::apply::{Ctx, Outcome, Plan, Wanted, Why};
 use kiln_manage::updates::auto::{Pass, Rule};
 use kiln_manage::updates::choice::{self, Choice};
@@ -32,6 +32,8 @@ use std::sync::Mutex;
 /// Its answers carry the time, as GitHub's do.
 #[derive(Default)]
 struct Hub {
+    /// Its answers carry no time.
+    dateless: std::sync::atomic::AtomicBool,
     json: Mutex<HashMap<String, Value>>,
     files: Mutex<HashMap<String, Vec<u8>>>,
 }
@@ -50,10 +52,14 @@ fn dated(status: u16, body: Vec<u8>) -> Response {
 
 impl Transport for Hub {
     fn exchange(&self, req: WireRequest) -> Result<Response> {
-        Ok(match self.json.lock().unwrap().get(&req.url.wire()) {
+        let mut answer = match self.json.lock().unwrap().get(&req.url.wire()) {
             Some(v) => dated(200, serde_json::to_vec(v).unwrap()),
             None => dated(404, Vec::new()),
-        })
+        };
+        if self.dateless.load(std::sync::atomic::Ordering::Relaxed) {
+            answer.headers.retain(|(name, _)| name != "Date");
+        }
+        Ok(answer)
     }
 
     fn download(&self, req: WireRequest, sink: &mut dyn Write) -> Result<Response> {
@@ -167,19 +173,43 @@ struct Fake {
     refuse: RefCell<Option<(usize, &'static str)>>,
     /// The n-th `update_stage` never answers; with `true`, nothing does afterwards.
     cut: Cell<Option<(usize, bool)>>,
+    /// The one that never answers is staged all the same.
+    takes: Cell<bool>,
+    /// The op that never answers although it is carried out, once.
+    mute: RefCell<Option<&'static str>>,
+    /// How far its clock is ahead of this computer's, in seconds.
+    clock: Cell<i64>,
     /// Mods that fail to load at a start.
     fails: RefCell<HashSet<&'static str>>,
     stages: Cell<usize>,
     boots: Cell<usize>,
 }
 
+/// What the client says when the server hangs up in the middle of an op.
 fn lost() -> Error {
-    Error::new(ErrorCode::Network, "the connection dropped")
+    Error::new(ErrorCode::AdminUnavailable, "the KAP connection closed")
+}
+
+fn refusal(what: String) -> Error {
+    Error::new(ErrorCode::OpFailed, what)
 }
 
 impl Fake {
     fn at(&self, rel: &str) -> PathBuf {
         self.folder.join(rel)
+    }
+
+    fn now(&self) -> String {
+        kiln_manage::util::rfc3339(kiln_manage::util::now_unix() + self.clock.get())
+    }
+
+    /// One change of a unit waits at a time.
+    fn busy(&self, folder: &str) -> Result<()> {
+        let rollback = self.at(&format!("kiln/staged/rollback/mod.{folder}.json"));
+        if self.staged(folder).exists() || rollback.exists() {
+            return Err(refusal(format!("an update of mod folder {folder} is staged already; cancel it first (update_cancel)")));
+        }
+        Ok(())
     }
 
     fn staged(&self, folder: &str) -> PathBuf {
@@ -215,9 +245,9 @@ impl Fake {
             json!({
                 "unit": format!("mod.{folder}"), "kind": "mod", "folder": folder, "id": now.as_ref().map(|n| n.0.clone()),
                 "enabled": !at.join(".disabled").exists(), "current": now.as_ref().map(|n| json!({"version": n.1})),
-                "staged": staged.map(|s| json!({"version": s["version"], "from": s["from"], "removal": s["remove"] == true})),
+                "staged": staged.map(|s| json!({"version": s["version"], "from": s["from"], "removal": s["remove"] == true, "staged": s["staged"]})),
                 "previous": Self::manifest_at(&previous.join(&folder)).map(|p| json!({"version": p.1})),
-                "rollback": rollback.exists().then(|| json!({"by": "test"})), "probation": null,
+                "rollback": read_json(&rollback).map(|r| json!({"by": "test", "requested": r["requested"]})), "probation": null,
             })
         }).collect();
         let results: Vec<Value> = names(&self.at("kiln/staged/results")).iter()
@@ -229,12 +259,19 @@ impl Fake {
         let n = self.stages.get() + 1;
         self.stages.set(n);
         if let Some((at, what)) = *self.refuse.borrow() && at == n {
-            return Err(Error::new(ErrorCode::Refused, what));
+            return Err(refusal(what.into()));
         }
         if let Some((at, stays)) = self.cut.get() && at == n {
+            if self.takes.get() {
+                self.take(args)?;
+            }
             self.silent.set(stays);
             return Err(lost());
         }
+        self.take(args)
+    }
+
+    fn take(&self, args: &Value) -> Result<Value> {
         let source = self.at("kiln/staged/incoming").join(args["source"].as_str().unwrap());
         let folder = match args["folder"].as_str() {
             Some(f) => f.to_string(),
@@ -244,20 +281,21 @@ impl Fake {
             }
         };
         for f in args["files"].as_array().into_iter().flatten() {
-            let file = source.join(f["path"].as_str().unwrap());
+            // (a package's list names the file itself)
+            let file = if source.is_file() { source.with_file_name(f["path"].as_str().unwrap()) } else { source.join(f["path"].as_str().unwrap()) };
             assert_eq!(kiln_manage::hash::sha256_file(&file).unwrap().0, f["sha256"].as_str().unwrap(), "{file:?}");
         }
+        assert!(args["files"].as_array().is_some_and(|f| !f.is_empty()), "the server is told what has to arrive: {args}");
         let unit = self.staged(&folder);
-        if unit.exists() {
-            return Err(Error::new(ErrorCode::Refused, "an update of that unit is already waiting"));
-        }
+        self.busy(&folder)?;
         let (id, version) = Self::manifest_at(&source).expect("a manifest in the source");
         assert_eq!(id, args["id"].as_str().unwrap());
         let from = Self::manifest_at(&self.at("kiln/mods").join(&folder)).map(|m| m.1);
         let files = unit.join("files");
         copy_tree(&source, &if source.is_file() { files.join(&folder) } else { files });
-        put(&unit, "staged.json", &serde_json::to_vec(&json!({"format": 1, "kind": "mod", "folder": folder, "id": id, "version": version, "from": from})).unwrap());
-        Ok(json!({"unit": format!("mod.{folder}"), "staged": {"version": version}}))
+        put(&unit, "staged.json", &serde_json::to_vec(&json!({"format": 1, "kind": "mod", "folder": folder, "id": id, "version": version, "from": from,
+            "staged": self.now()})).unwrap());
+        Ok(json!({"unit": format!("mod.{folder}"), "staged": {"version": version, "staged": self.now()}}))
     }
 
     fn mods(&self) -> Value {
@@ -269,10 +307,10 @@ impl Fake {
         json!(rows)
     }
 
-    fn result(&self, unit: &str, op: &str) {
+    fn result(&self, folder: &str, op: &str, note: Option<String>) {
         let n = names(&self.at("kiln/staged/results")).len();
         put(&self.folder, &format!("kiln/staged/results/{n:03}.json"),
-            &serde_json::to_vec(&json!({"unit": unit, "op": op, "ok": true, "finished": kiln_manage::util::now_rfc3339()})).unwrap());
+            &serde_json::to_vec(&json!({"unit": format!("mod.{folder}"), "op": op, "ok": true, "finished": self.now(), "note": note})).unwrap());
     }
 
     /// A stop and a start: what waits is applied, then the mods load.
@@ -282,15 +320,31 @@ impl Fake {
         let discard = |p: &Path| {
             let _ = if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) };
         };
-        for name in names(&self.at("kiln/staged/rollback")) {
-            let folder = name.strip_prefix("mod.").unwrap().strip_suffix(".json").unwrap().to_string();
+        let back = |folder: &str| {
             let aside = self.at("kiln/staged/aside");
-            std::fs::rename(mods(&folder), &aside).unwrap();
-            std::fs::rename(previous(&folder), mods(&folder)).unwrap();
-            std::fs::rename(&aside, previous(&folder)).unwrap();
-            std::fs::remove_file(self.at("kiln/staged/rollback").join(&name)).unwrap();
-            self.result(&format!("mod.{folder}"), "rollback");
+            let was = mods(folder).exists();
+            if was {
+                std::fs::rename(mods(folder), &aside).unwrap();
+            }
+            std::fs::rename(previous(folder), mods(folder)).unwrap();
+            if was {
+                std::fs::rename(&aside, previous(folder)).unwrap();
+            }
+        };
+        let folders = |dir: &str| names(&self.at(dir)).into_iter()
+            .map(|n| n.strip_prefix("mod.").unwrap().strip_suffix(".json").unwrap().to_string()).collect::<Vec<String>>();
+        for folder in folders("kiln/staged/rollback") {
+            back(&folder);
+            std::fs::remove_file(self.at(&format!("kiln/staged/rollback/mod.{folder}.json"))).unwrap();
+            self.result(&folder, "rollback", None);
         }
+        // what failed to load right after its update goes back by itself, once
+        for folder in folders("kiln/staged/probation") {
+            back(&folder);
+            std::fs::remove_file(self.at(&format!("kiln/staged/probation/mod.{folder}.json"))).unwrap();
+            self.result(&folder, "auto-rollback", Some(format!("it failed to load right after its update: {folder} could not start")));
+        }
+        let mut updated = Vec::new();
         for folder in names(&self.at("kiln/staged/mods")) {
             let staged = read_json(&self.staged(&folder).join("staged.json")).unwrap();
             std::fs::create_dir_all(previous(&folder).parent().unwrap()).unwrap();
@@ -305,7 +359,8 @@ impl Fake {
                 std::fs::rename(from, mods(&folder)).unwrap();
             }
             std::fs::remove_dir_all(self.staged(&folder)).unwrap();
-            self.result(&format!("mod.{folder}"), "update");
+            self.result(&folder, "update", None);
+            updated.push(folder);
         }
         let n = self.boots.get() + 1;
         self.boots.set(n);
@@ -313,7 +368,11 @@ impl Fake {
         let states: Vec<Value> = names(&self.at("kiln/mods")).iter().filter_map(|folder| {
             let (id, version) = Self::manifest_at(&mods(folder))?;
             let failed = self.fails.borrow().contains(id.as_str());
-            Some(json!({"id": id, "version": version, "folder": folder, "state": if failed { "failed" } else { "loaded" },
+            if failed && updated.contains(folder) {
+                put(&self.folder, &format!("kiln/staged/probation/mod.{folder}.json"), b"{\"state\": \"failed\"}");
+            }
+            let off = mods(folder).join(".disabled").exists();
+            Some(json!({"id": id, "version": version, "folder": folder, "state": if off { "disabled" } else if failed { "failed" } else { "loaded" },
                 "reason": failed.then(|| format!("{id} could not start"))}))
         }).collect();
         put(&self.folder, "kiln/state/boot.json", &serde_json::to_vec(&json!({"format": 1, "kiln": "0.2.0-dev", "pid": 4000 + n, "started": now,
@@ -323,7 +382,8 @@ impl Fake {
     }
 }
 
-struct Answering<'a>(&'a Fake);
+/// One connection to its Kiln.Admin: once it broke it stays so.
+struct Answering<'a>(&'a Fake, Cell<bool>);
 
 impl Admin for Answering<'_> {
     fn has(&self, op: &str) -> bool {
@@ -336,9 +396,22 @@ impl Admin for Answering<'_> {
 
     fn call(&self, op: &str, args: Value) -> Result<Value> {
         let fake = self.0;
-        if fake.silent.get() {
+        if fake.silent.get() || self.1.get() {
             return Err(lost());
         }
+        let mute = fake.mute.borrow_mut().take_if(|m| *m == op).is_some();
+        let answer = self.answer(op, args);
+        if mute || answer.as_ref().is_err_and(|e| e.code == ErrorCode::AdminUnavailable) {
+            self.1.set(true);
+            return Err(lost());
+        }
+        answer
+    }
+}
+
+impl Answering<'_> {
+    fn answer(&self, op: &str, args: Value) -> Result<Value> {
+        let fake = self.0;
         let folder = || args["unit"].as_str().unwrap().strip_prefix("mod.").unwrap().to_string();
         match op {
             "update_list" => Ok(fake.list()),
@@ -348,19 +421,24 @@ impl Admin for Answering<'_> {
                 let folder = folder();
                 let rollback = fake.at(&format!("kiln/staged/rollback/mod.{folder}.json"));
                 if !fake.staged(&folder).exists() && !rollback.exists() {
-                    return Err(Error::new(ErrorCode::Refused, "nothing waits for that unit"));
+                    return Err(refusal(format!("nothing is staged or requested for mod.{folder}")));
                 }
                 let _ = std::fs::remove_dir_all(fake.staged(&folder));
                 let _ = std::fs::remove_file(rollback);
                 Ok(json!({}))
             }
             "update_rollback" => {
-                put(&fake.folder, &format!("kiln/staged/rollback/mod.{}.json", folder()), b"{}");
+                fake.busy(&folder())?;
+                assert!(fake.at("kiln/staged/previous/mods").join(folder()).join(folder()).exists(), "no earlier version is kept");
+                put(&fake.folder, &format!("kiln/staged/rollback/mod.{}.json", folder()), &serde_json::to_vec(&json!({"requested": fake.now()})).unwrap());
                 Ok(json!({}))
             }
             "update_remove" => {
                 let folder = args["folder"].as_str().unwrap();
-                put(&fake.staged(folder), "staged.json", br#"{"format":1,"kind":"mod","remove":true,"version":""}"#);
+                fake.busy(folder)?;
+                assert!(fake.at("kiln/mods").join(folder).exists(), "nothing to remove");
+                put(&fake.staged(folder), "staged.json", &serde_json::to_vec(&json!({"format": 1, "kind": "mod", "remove": true, "version": "",
+                    "staged": fake.now()})).unwrap());
                 Ok(json!({}))
             }
             other => panic!("an op the launcher should not ask for: {other}"),
@@ -379,7 +457,7 @@ impl Host for Fake {
         if self.silent.get() {
             return Err(lost().with_detail(json!({"server": "silent"})));
         }
-        Ok(Box::new(Answering(self)))
+        Ok(Box::new(Answering(self, Cell::new(false))))
     }
     fn send(&self, from: &Path, name: &str) -> Result<String> {
         copy_tree(from, &self.at("kiln/staged/incoming").join(name));
@@ -404,8 +482,12 @@ impl Host for Fake {
     fn read_config(&self, rel: &str) -> Result<Vec<u8>> {
         Ok(std::fs::read(self.at("kiln/config").join(rel))?)
     }
-    fn write_config(&self, rel: &str, data: &[u8]) -> Result<()> {
-        put(&self.at("kiln/config"), rel, data);
+    fn write_config(&self, rel: &str, data: Option<&[u8]>) -> Result<()> {
+        assert!(!self.running.get() && self.instance.dir.is_some(), "settings are never written under a running server");
+        match data {
+            Some(data) => put(&self.at("kiln/config"), rel, data),
+            None => std::fs::remove_file(self.at("kiln/config").join(rel)).unwrap(),
+        }
         Ok(())
     }
 }
@@ -465,6 +547,9 @@ fn world(tag: &str) -> World {
         old: Cell::new(false),
         refuse: RefCell::new(None),
         cut: Cell::new(None),
+        takes: Cell::new(false),
+        mute: RefCell::new(None),
+        clock: Cell::new(0),
         fails: RefCell::new(HashSet::new()),
         stages: Cell::new(0),
         boots: Cell::new(0),
@@ -560,8 +645,36 @@ impl World {
         v
     }
 
+    fn entries(&self) -> Vec<server::Entry> {
+        server::entries(&self.dirs, &self.server.instance).unwrap()
+    }
+
     fn entry(&self, id: u64) -> server::Entry {
-        server::entries(&self.dirs, &self.server.instance).unwrap().into_iter().find(|e| e.id == id).unwrap()
+        self.entries().into_iter().find(|e| e.id == id).unwrap()
+    }
+
+    fn back(&self, id: u64, settings: SettingsChoice) -> server::Entry {
+        server::go_back(&self.ctx(), &self.server, id, settings, &mut NoProgress).unwrap()
+    }
+
+    /// The copy of a settings file made for that update.
+    fn kept(&self, id: u64, file: &str) -> Option<String> {
+        std::fs::read_to_string(self.dirs.root.join(format!("updates/servers/t.settings/{id}/before/{file}"))).ok()
+    }
+
+    /// Everything on the server beside its records of starts.
+    fn snapshot(&self) -> Vec<(String, Vec<u8>)> {
+        fn walk(dir: &Path, root: &Path, out: &mut Vec<(String, Vec<u8>)>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                if e.path().is_dir() { walk(&e.path(), root, out) } else {
+                    out.push((e.path().strip_prefix(root).unwrap().display().to_string(), std::fs::read(e.path()).unwrap()));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.server.folder, &self.server.folder, &mut out);
+        out.sort();
+        out
     }
 
     fn check(&self) -> Vec<(u64, State)> {
@@ -684,7 +797,7 @@ fn a_refused_stage_leaves_nothing_of_the_group_behind() {
     assert_eq!(e.detail.as_ref().unwrap()["server"], "diskFull", "{e:?}");
     assert!(w.staged().is_empty());
     assert!(names(&w.server.at("kiln/staged/incoming")).is_empty());
-    assert!(server::entries(&w.dirs, &w.server.instance).unwrap().is_empty());
+    assert!(w.entries().is_empty());
     assert_eq!(w.versions(), ["lamp 1.0.0", "wick 1.0.0"]);
 }
 
@@ -698,18 +811,20 @@ fn a_connection_that_drops_in_the_middle_is_cleaned_up_or_said() {
     let e = w.failed(&["lamp", "wick"]);
     assert_eq!(e.detail.as_ref().unwrap()["server"], "silent", "{e:?}");
     assert!(w.staged().is_empty());
-    assert!(server::entries(&w.dirs, &w.server.instance).unwrap().is_empty());
+    assert!(w.entries().is_empty());
 
     // it drops and stays away: the first of the two is staged there, and the list keeps it
     w.server.stages.set(0);
     w.server.cut.set(Some((2, true)));
     let e = w.failed(&["lamp", "wick"]);
-    assert!(e.message.contains("part of this update may be waiting"), "{e:?}");
+    assert_eq!(e.detail.as_ref().unwrap()["server"], "part", "{e:?}");
     assert_eq!(w.staged(), ["wick"], "what is needed goes first");
-    let left = server::entries(&w.dirs, &w.server.instance).unwrap();
-    assert_eq!((left.len(), left[0].state, left[0].mods.len()), (1, State::Waiting, 2));
+    let left = w.entries();
+    assert_eq!((left.len(), left[0].state, left[0].mods.len(), left[0].part), (1, State::Waiting, 2, true));
 
     w.server.silent.set(false);
+    assert!(w.check().is_empty());
+    assert!(w.entry(left[0].id).part, "one of the two waits there");
     server::take_back(&w.ctx(), &w.server, left[0].id, &mut NoProgress).unwrap();
     assert!(w.staged().is_empty());
     assert_eq!(w.entry(left[0].id).state, State::TakenBack);
@@ -742,12 +857,20 @@ fn going_back_asks_about_settings_and_keeps_both_sets() {
         put(&w.server.folder, "kiln/config/lamp.json", b"new");
         assert!(server::preview(&w.ctx(), &w.server, id).unwrap().settings_differ);
 
-        server::go_back(&w.ctx(), &w.server, id, choice, &mut NoProgress).unwrap();
+        put(&w.server.folder, "kiln/config/lamp-colors.json", b"made by 1.1.0");
+
+        let back = w.back(id, choice);
         assert_eq!(w.versions(), ["lamp 1.0.0"]);
         assert_eq!(w.config("lamp.json").as_deref(), Some(after));
-        let kept = w.dirs.root.join(format!("updates/servers/t.settings/{id}"));
-        assert_eq!(std::fs::read(kept.join("before/lamp.json")).unwrap(), b"old");
-        assert_eq!(std::fs::read(kept.join("today/lamp.json")).unwrap(), b"new");
+        assert_eq!(w.config("lamp-colors.json").is_some(), choice == SettingsChoice::Keep);
+        assert_eq!((w.kept(id, "lamp.json").as_deref(), w.kept(id, "lamp-colors.json")), (Some("old"), None));
+        assert_eq!((w.kept(back.id, "lamp.json").as_deref(), w.kept(back.id, "lamp-colors.json").as_deref()), (Some("new"), Some("made by 1.1.0")));
+
+        // taken back before a start: the new version with the settings it had
+        server::take_back(&w.ctx(), &w.server, back.id, &mut NoProgress).unwrap();
+        assert_eq!(w.versions(), ["lamp 1.1.0"]);
+        assert_eq!((w.config("lamp.json").as_deref(), w.config("lamp-colors.json").as_deref()), (Some("new"), Some("made by 1.1.0")));
+        assert_eq!((w.entry(id).state, w.entry(back.id).state), (State::Done, State::TakenBack));
         assert_eq!(std::fs::read(w.server.at("savegame/3ad85aea")).unwrap(), b"world");
     }
 }
@@ -833,6 +956,319 @@ fn a_server_elsewhere_is_asked_through_kiln_admin() {
     assert_eq!(e.detail.as_ref().unwrap()["server"], "silent", "{e:?}");
 }
 
+/// The server is somebody else's computer: only Kiln.Admin answers for it.
+fn elsewhere(tag: &str) -> World {
+    let mut w = world(tag);
+    w.lamp();
+    w.server.instance = instance(&w.server.folder, true);
+    w.server.running.set(true);
+    w
+}
+
+// ------------------------------------------------------------------------------------------------ what is said is true
+
+#[test]
+fn an_answer_that_never_came_is_asked_for_again() {
+    let w = world("mute");
+    w.group();
+    w.server.running.set(true);
+    // both arrive, the second one's answer does not
+    w.server.takes.set(true);
+    w.server.cut.set(Some((2, false)));
+    let id = w.updated(&["lamp", "wick"]);
+    assert_eq!(w.staged(), ["lamp", "wick"]);
+    assert!(!w.entry(id).part);
+    // the same when it is taken back
+    *w.server.mute.borrow_mut() = Some("update_cancel");
+    server::take_back(&w.ctx(), &w.server, id, &mut NoProgress).unwrap();
+    assert!(w.staged().is_empty());
+
+    // it arrives and the server is gone: only a part is said to be there, until the server shows both
+    w.server.stages.set(0);
+    w.server.cut.set(Some((2, true)));
+    assert_eq!(w.failed(&["lamp", "wick"]).detail.unwrap()["server"], "part");
+    let id = w.entries()[0].id;
+    w.server.silent.set(false);
+    assert!(w.check().is_empty());
+    assert!(!w.entry(id).part, "both wait");
+    w.server.restart();
+    assert_eq!(w.check(), [(id, State::Done)]);
+}
+
+#[test]
+fn a_part_that_never_came_is_waited_for_before_it_is_given_up() {
+    let w = world("late");
+    w.lamp();
+    w.server.running.set(true);
+    w.server.cut.set(Some((1, true)));
+    assert_eq!(w.failed(&["lamp"]).detail.unwrap()["server"], "part");
+    w.server.silent.set(false);
+    assert!(w.check().is_empty(), "the server may still be copying it");
+    let id = w.entries()[0].id;
+    let list = w.dirs.root.join("updates/servers/t.json");
+    let mut v = read_json(&list).unwrap();
+    v["entries"][0]["at"] = kiln_manage::util::rfc3339(kiln_manage::util::now_unix() - 3600).into();
+    std::fs::write(&list, v.to_string()).unwrap();
+    assert_eq!(w.check(), [(id, State::TakenBack)]);
+}
+
+#[test]
+fn an_older_update_that_waits_gives_way_whole() {
+    let w = world("gives-way");
+    w.group();
+    w.server.running.set(true);
+    let first = w.updated(&["lamp", "wick"]);
+    w.release(server_mod("wick", "1.2.0"));
+    let second = w.updated(&["wick"]);
+    assert_eq!(w.staged(), ["wick"], "lamp 1.1.0 does not start without the wick it came with");
+    assert_eq!(w.entries().iter().map(|e| e.id).collect::<Vec<_>>(), [second]);
+    assert_ne!(first, second);
+
+    // somebody else's stays, and the server says so
+    std::fs::write(w.server.staged("wick").join("staged.json"), br#"{"version": "9.9.9"}"#).unwrap();
+    w.release(server_mod("wick", "1.3.0"));
+    let e = w.failed(&["wick"]);
+    assert_eq!(e.detail.as_ref().unwrap()["server"], "refused", "{e:?}");
+    assert!(e.detail.as_ref().unwrap()["said"].as_str().unwrap().contains("is staged already"), "{e:?}");
+    assert_eq!(read_json(&w.server.staged("wick").join("staged.json")).unwrap()["version"], "9.9.9");
+}
+
+#[test]
+fn what_somebody_else_did_on_the_server_is_not_called_a_failure() {
+    let w = world("somebody");
+    w.lamp();
+    w.server.running.set(true);
+    // canceled there
+    let id = w.updated(&["lamp"]);
+    std::fs::remove_dir_all(w.server.staged("lamp")).unwrap();
+    assert_eq!(w.check(), [(id, State::TakenBack)]);
+    // gone back there after the start with it
+    let id = w.updated(&["lamp"]);
+    w.server.restart();
+    put(&w.server.folder, "kiln/staged/rollback/mod.lamp.json", b"{}");
+    w.server.restart();
+    assert_eq!(w.check(), [(id, State::TakenBack)]);
+    assert!(w.entry(id).problems.is_empty());
+}
+
+#[test]
+fn a_mod_that_is_switched_off_is_not_said_to_have_loaded() {
+    let w = world("off");
+    w.lamp();
+    put(&w.server.folder, "kiln/mods/lamp/.disabled", b"");
+    let id = w.updated(&["lamp"]);
+    w.server.restart();
+    assert_eq!(w.check(), [(id, State::Done)]);
+    assert_eq!(w.entry(id).quiet, ["LAMP"]);
+}
+
+#[test]
+fn a_server_with_another_clock_is_read_by_its_own() {
+    for ahead in [-7200, 7200] {
+        let w = elsewhere(&format!("clock{ahead}"));
+        w.server.clock.set(ahead);
+        let id = w.updated(&["lamp"]);
+        assert!(w.entry(id).mods[0].since.is_some());
+        w.server.fails.borrow_mut().insert("lamp");
+        w.server.restart();
+        w.server.restart();
+        assert_eq!(w.check(), [(id, State::Half)], "clock {ahead}");
+        assert!(w.entry(id).problems[0].why.contains("right after its update"), "{:?}", w.entry(id));
+        assert_eq!(w.versions(), ["lamp 1.0.0"], "Kiln took it back itself");
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ going back
+
+#[test]
+fn settings_are_never_put_back_under_a_running_server() {
+    for remote in [false, true] {
+        let w = if remote { elsewhere("before-remote") } else { world("before-running") };
+        if !remote {
+            w.lamp();
+        }
+        w.server.running.set(true);
+        put(&w.server.folder, "kiln/config/lamp.json", b"old");
+        let id = w.updated(&["lamp"]);
+        w.server.restart();
+        w.check();
+        put(&w.server.folder, "kiln/config/lamp.json", b"new");
+        let p = server::preview(&w.ctx(), &w.server, id).unwrap();
+        assert!(p.settings_differ);
+        assert_eq!(p.settings_back, if remote { SettingsBack::ByHand } else { SettingsBack::Stop });
+        assert_eq!(std::fs::read(Path::new(&p.settings_kept).join("lamp.json")).unwrap(), b"old");
+
+        let (before, list) = (w.snapshot(), w.entries());
+        let e = server::go_back(&w.ctx(), &w.server, id, SettingsChoice::Before, &mut NoProgress).unwrap_err();
+        assert_eq!(e.detail.as_ref().unwrap()["server"], "needsStop", "{e:?}");
+        assert_eq!((w.snapshot(), w.entries()), (before, list), "nothing has changed");
+
+        // today's settings: at once, and both sets stay
+        let back = w.back(id, SettingsChoice::Keep);
+        assert_eq!((w.kept(id, "lamp.json").as_deref(), w.kept(back.id, "lamp.json").as_deref()), (Some("old"), Some("new")));
+        w.server.restart();
+        assert_eq!(w.check(), [(back.id, State::Done)]);
+        assert_eq!((w.versions(), w.config("lamp.json").as_deref()), (vec!["lamp 1.0.0".to_string()], Some("new")));
+    }
+}
+
+/// An update that brings a mod the server did not have: the way back takes it off, and can be taken back itself.
+#[test]
+fn a_mod_that_came_along_goes_and_comes_with_the_way_back() {
+    const NEW: &[(&str, &str)] = &[("wick", ">=1.0.0")];
+    for running in [true, false] {
+        let w = world(if running { "came-along" } else { "came-along-stopped" });
+        w.lamp();
+        w.release(Mod { deps: NEW, ..server_mod("lamp", "1.2.0") });
+        library::import(&w.dirs, &[w.file(server_mod("wick", "1.0.0"))], &mut NoProgress).unwrap();
+        w.server.running.set(running);
+        let id = w.updated(&["lamp"]);
+        w.server.restart();
+        assert_eq!(w.check(), [(id, State::Done)]);
+        let both = ["lamp 1.2.0", "wick 1.0.0"];
+        assert_eq!(w.versions(), both);
+
+        let back = w.back(id, SettingsChoice::Keep);
+        assert_eq!(back.mods.iter().filter(|m| m.removed).map(|m| m.id.as_str()).collect::<Vec<_>>(), ["wick"]);
+        assert_eq!(w.staged().is_empty(), !running);
+        server::take_back(&w.ctx(), &w.server, back.id, &mut NoProgress).unwrap();
+        assert!(w.staged().is_empty(), "the removal is taken back too");
+        assert_eq!((w.versions(), w.entry(id).state), (both.map(String::from).to_vec(), State::Done));
+
+        let back = w.back(id, SettingsChoice::Keep);
+        w.server.restart();
+        assert_eq!(w.check(), [(back.id, State::Done)]);
+        assert_eq!(w.versions(), ["lamp 1.0.0"]);
+        // and forward again from there
+        let forward = w.back(back.id, SettingsChoice::Keep);
+        w.server.restart();
+        assert_eq!(w.check(), [(forward.id, State::Done)]);
+        assert_eq!(w.versions(), both);
+    }
+}
+
+#[test]
+fn what_kiln_took_back_by_itself_is_only_written_down() {
+    let w = world("by-itself");
+    w.group();
+    w.server.running.set(true);
+    let id = w.updated(&["lamp", "wick"]);
+    w.server.fails.borrow_mut().insert("lamp");
+    w.server.restart();
+    assert_eq!(w.check(), [(id, State::Half)]);
+    w.server.fails.borrow_mut().clear();
+    w.server.restart();
+    assert_eq!(w.versions(), ["lamp 1.0.0", "wick 1.1.0"]);
+    // only the rest of the group has a way to go
+    let back = w.back(id, SettingsChoice::Keep);
+    assert_eq!(back.mods.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["wick"]);
+    server::take_back(&w.ctx(), &w.server, back.id, &mut NoProgress).unwrap();
+    assert_eq!(w.entry(id).state, State::Half);
+    w.back(id, SettingsChoice::Keep);
+    w.server.restart();
+    assert_eq!(w.versions(), ["lamp 1.0.0", "wick 1.0.0"]);
+
+    // all of it is back already
+    let w = world("by-itself-all");
+    w.lamp();
+    w.server.running.set(true);
+    let id = w.updated(&["lamp"]);
+    w.server.fails.borrow_mut().insert("lamp");
+    w.server.restart();
+    w.server.restart();
+    w.check();
+    let back = w.back(id, SettingsChoice::Keep);
+    assert_eq!((back.state, w.entry(id).state), (State::Done, State::WentBack));
+    assert!(w.staged().is_empty() && names(&w.server.at("kiln/staged/rollback")).is_empty());
+}
+
+#[test]
+fn a_way_back_that_loses_the_connection_is_all_or_said() {
+    let w = world("back-cut");
+    w.group();
+    w.server.running.set(true);
+    let id = w.updated(&["lamp", "wick"]);
+    w.server.restart();
+    w.check();
+    let waits = || names(&w.server.at("kiln/staged/rollback"));
+    // the server took it, only its answer is missing
+    *w.server.mute.borrow_mut() = Some("update_rollback");
+    let back = w.back(id, SettingsChoice::Keep);
+    assert_eq!((waits().len(), back.part), (2, false));
+    assert_eq!(w.entry(id).state, State::WentBack);
+    server::take_back(&w.ctx(), &w.server, back.id, &mut NoProgress).unwrap();
+    assert_eq!((waits().len(), w.entry(id).state), (0, State::Done));
+
+    // something else already waits for one of them: none goes
+    put(&w.server.folder, "kiln/staged/mods/wick/staged.json", br#"{"version": "9.9.9"}"#);
+    let e = server::go_back(&w.ctx(), &w.server, id, SettingsChoice::Keep, &mut NoProgress).unwrap_err();
+    assert_eq!(e.detail.as_ref().unwrap()["server"], "refused", "{e:?}");
+    assert!(waits().is_empty());
+    assert_eq!((w.entry(id).state, w.entries().iter().filter(|e| e.state == State::Waiting).count()), (State::Done, 0));
+}
+
+#[test]
+fn what_was_taken_back_is_not_called_started() {
+    let w = world("twice");
+    w.lamp();
+    w.server.running.set(true);
+    let id = w.updated(&["lamp"]);
+    // (somebody took it back on the server already: that is as good)
+    std::fs::remove_dir_all(w.server.staged("lamp")).unwrap();
+    server::take_back(&w.ctx(), &w.server, id, &mut NoProgress).unwrap();
+    let e = server::take_back(&w.ctx(), &w.server, id, &mut NoProgress).unwrap_err();
+    assert!(e.message.contains("taken back already"), "{e:?}");
+}
+
+#[test]
+fn a_stopped_server_gets_a_group_whole_or_not_at_all() {
+    const NEW: &[(&str, &str)] = &[("wick", ">=1.0.0")];
+    let w = world("whole");
+    w.seed(server_mod("wick", "1.0.0"));
+    w.lamp();
+    w.release(Mod { deps: NEW, ..server_mod("lamp", "1.2.0") });
+    // the mod it needs is off, and can't be switched on
+    put(&w.server.folder, "kiln/mods/wick/.disabled/keep", b"");
+    let before = w.versions();
+    w.failed(&["lamp"]);
+    assert_eq!(w.versions(), before);
+    assert!(w.entries().is_empty());
+}
+
+#[test]
+fn a_click_waits_for_a_look_that_is_just_going_on() {
+    let w = world("moment");
+    w.lamp();
+    std::fs::create_dir_all(w.dirs.root.join("updates/servers")).unwrap();
+    let held = std::fs::File::create(w.dirs.root.join("updates/servers/t.lock")).unwrap();
+    held.try_lock().unwrap();
+    let look = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        drop(held);
+    });
+    w.updated(&["lamp"]);
+    look.join().unwrap();
+}
+
+/// A server that has the name of one that is gone starts with an empty list and no settings of that one.
+#[test]
+fn a_new_server_of_the_same_name_gets_nothing_of_the_old_ones() {
+    let mut w = world("same-name");
+    w.lamp();
+    put(&w.server.folder, "kiln/config/lamp-old.json", b"old server");
+    let id = w.updated(&["lamp"]);
+    assert!(w.kept(id, "lamp-old.json").is_some());
+    let moved = w.root.0.join("server-2");
+    std::fs::rename(&w.server.folder, &moved).unwrap();
+    w.server.instance = instance(&moved, false);
+    w.server.folder = moved;
+    std::fs::remove_file(w.server.at("kiln/config/lamp-old.json")).unwrap();
+    assert!(w.entries().is_empty());
+    w.release(server_mod("lamp", "1.2.0"));
+    assert_eq!(w.updated(&["lamp"]), id);
+    assert!(w.kept(id, "lamp-old.json").is_none());
+}
+
 // ------------------------------------------------------------------------------------------------ automatic
 
 impl World {
@@ -865,10 +1301,10 @@ fn auto_stages_what_every_rule_allows_and_tells_once() {
     assert!(report.waiting.is_empty(), "{:?}", report.waiting);
     assert_eq!(report.updated.len(), 1);
     assert_eq!(w.staged(), ["lamp"]);
-    let news = server::untold(&w.dirs, &w.server.instance).unwrap();
-    assert_eq!((news.len(), news[0].automatic, news[0].id), (1, true, report.updated[0].history));
+    let news = w.entries();
+    assert_eq!((news.len(), news[0].automatic, news[0].told, news[0].id), (1, true, false, report.updated[0].history));
     server::told(&w.dirs, &w.server.instance, &[news[0].id]).unwrap();
-    assert!(server::untold(&w.dirs, &w.server.instance).unwrap().is_empty());
+    assert!(w.entry(news[0].id).told);
 }
 
 #[test]
@@ -974,4 +1410,106 @@ fn auto_waits_for_a_stop_when_the_servers_kiln_cannot_stage() {
     w.server.old.set(true);
     let report = w.automatic(&["lamp"]);
     assert_eq!(report.waiting[0].blocked, Some(Why::NeedsStop), "{report:?}");
+}
+
+type Spoil = fn(&mut World, &mut Vec<ModUpdateStatus>, &mut i64);
+
+/// Each rule stops a server's update too, alone. (The ones about downloads from elsewhere are the unit test's in
+/// `apply/server/auto.rs`; the two switches, the game and the busy launcher have tests of their own above.)
+const SPOILS: &[(&str, Rule, Spoil)] = &[
+    ("not-checked", Rule::NotChecked, |_, s, now| s[0].checked_at = Some(kiln_manage::util::rfc3339(*now - 25 * 3600))),
+    ("no-fit", Rule::NotCompatible, |w, _, _| {
+        // no `kiln-release.json`: nothing says which Kiln the version needs
+        for (url, v) in w.hub.json.lock().unwrap().iter_mut().filter(|(url, _)| url.contains("/releases")) {
+            let releases = if v.is_array() { v.as_array_mut().unwrap().iter_mut().collect() } else { vec![v] };
+            assert!(url.contains("lamp"));
+            for release in releases {
+                if let Some(assets) = release["assets"].as_array_mut() {
+                    assets.retain(|a| a["name"] != "kiln-release.json");
+                }
+            }
+        }
+    }),
+    ("author", Rule::OtherAuthor, |w, _, _| w.release(Mod { author: "Somebody", ..server_mod("lamp", "1.1.0") })),
+    ("brings", Rule::BringsAnother, |w, _, _| {
+        library::import(&w.dirs, &[w.file(server_mod("wick", "1.0.0"))], &mut NoProgress).unwrap();
+        w.release(Mod { deps: &[("wick", ">=1.0.0")], ..server_mod("lamp", "1.1.0") });
+    }),
+    ("players", Rule::SharedWithServer, |w, _, _| {
+        // the Library's copy is for the server alone, the server's own says that players need it
+        let at = w.server.at("kiln/mods/lamp/kiln.mod.json");
+        let mut v = read_json(&at).unwrap();
+        (v["side"], v["clients"]) = ("both".into(), "mod".into());
+        std::fs::write(at, v.to_string()).unwrap();
+    }),
+    ("today", Rule::TooNew, |w, _, now| w.published(json!(kiln_manage::util::rfc3339(*now - 3600)))),
+    ("tomorrow", Rule::FutureDate, |w, _, now| w.published(json!(kiln_manage::util::rfc3339(*now + 86400)))),
+    ("clock", Rule::WrongClock, |_, _, now| *now += 2 * 3600),
+    ("just-seen", Rule::JustSeen, |w, _, _| w.hub.dateless.store(true, std::sync::atomic::Ordering::Relaxed)),
+];
+
+impl World {
+    /// The date GitHub gives for every release.
+    fn published(&self, at: Value) {
+        for v in self.hub.json.lock().unwrap().values_mut() {
+            for release in if v.is_array() { v.as_array_mut().unwrap().iter_mut().collect() } else { vec![v] } {
+                if release.get("published_at").is_some() {
+                    release["published_at"] = at.clone();
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn each_rule_alone_keeps_a_server_as_it_is() {
+    for (tag, rule, spoil) in SPOILS {
+        let mut w = world(&format!("rule-{tag}"));
+        w.lamp();
+        w.switch_on();
+        choice::set_mod(&w.dirs, ModKind::Kiln, "lamp", Choice::Automatic).unwrap();
+        let (mut statuses, mut now) = (w.statuses(), kiln_manage::util::now_unix());
+        spoil(&mut w, &mut statuses, &mut now);
+        let before = w.versions();
+        let pass = Pass { profile: "@server.t", busy: &|| false, now };
+        let report = server::auto(&w.ctx(), &w.server, &statuses, &pass, &mut NoProgress);
+        assert!(report.updated.is_empty(), "{tag}: {report:?}");
+        assert_eq!(w.versions(), before, "{tag}");
+        assert!(report.waiting.iter().any(|x| x.id == "lamp" && x.rules.contains(rule)), "{tag}: {report:?}");
+    }
+}
+
+#[test]
+fn auto_asks_only_the_servers_own_switch() {
+    let w = world("auto-other-server");
+    w.lamp();
+    choice::set_server(&w.dirs, "another", true).unwrap();
+    assert!(w.automatic(&["lamp"]).updated.is_empty());
+    assert_eq!(w.versions(), ["lamp 1.0.0"]);
+}
+
+#[test]
+fn auto_never_writes_a_rented_server() {
+    let mut w = world("auto-rented");
+    w.lamp();
+    w.switch_on();
+    w.server.instance.runner = kiln_manage::server::instance::ServerRunner::Rented;
+    let before = w.snapshot();
+    assert!(w.automatic(&["lamp"]).updated.is_empty());
+    assert_eq!(w.snapshot(), before);
+}
+
+#[test]
+fn auto_waits_with_the_whole_group() {
+    let w = world("auto-group");
+    w.group();
+    w.switch_on();
+    // (the other one is the player's to ask about)
+    let report = w.automatic(&["lamp"]);
+    assert!(report.updated.is_empty(), "{report:?}");
+    assert_eq!(report.waiting.iter().map(|x| (x.id.as_str(), x.rules.as_slice(), x.with.as_deref())).collect::<Vec<_>>(),
+        [("lamp", &[Rule::GroupWaits][..], Some("WICK"))]);
+    assert_eq!(w.versions(), ["lamp 1.0.0", "wick 1.0.0"]);
+    choice::set_mod(&w.dirs, ModKind::Kiln, "wick", Choice::Automatic).unwrap();
+    assert_eq!(w.pass(&|| false).updated.len(), 1);
 }
