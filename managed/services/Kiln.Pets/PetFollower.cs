@@ -4,7 +4,8 @@
 // the body to the game's AI under the PetCombat lease with the target preferred. Every write is checked against the
 // broker's authority right before it (Pending, Preempted: nothing is written). A far or stuck pet is put next to its owner
 // on validated ground when its definition allows catch-up, else it stops; never while the owner is in the air. A search or a
-// request that failed waits before the next one. Never a fly, jump, swim or door segment.
+// request that failed waits before the next one. Never a fly, jump, swim or door segment. A route answers some steps after
+// it was asked for: it is entered where the body has got to meanwhile, not at its start.
 using System.Numerics;
 
 namespace Kiln;
@@ -56,6 +57,8 @@ internal sealed class PetFollower
     private object? _ticket;
     private PetRoute? _route;
     private int _wp;
+    private WorldPosition _askedFrom, _seenAt;   // where the body was at the request under way, and at the last step since
+    private double _walked;                      // the metres it went since that request
     private WorldPosition _routeTarget;
     private double _routeAt = double.NegativeInfinity;
     private double _progressAt;
@@ -71,6 +74,10 @@ internal sealed class PetFollower
     internal const double RetrySeconds = 1;
     /// <summary>The wait after a path request that was not taken (this step's budget, the service): no answer about the way.</summary>
     internal const double RequestRetrySeconds = 0.25;
+    /// <summary>How far from a piece of a route, sideways and in height, a body still stands on it; another floor is farther.</summary>
+    internal const double BesideRouteMeters = 1.5;
+    /// <summary>How much farther along a route than it walked since the request a body's place on it may be.</summary>
+    internal const double RouteSlackMeters = 1;
     private double _routeRetryAt = double.NegativeInfinity;
     private double _requestRetryAt = double.NegativeInfinity;
     private string? _routeRefusal;
@@ -253,13 +260,15 @@ internal sealed class PetFollower
     {
         if (_ticket is { } t)
         {
+            _walked += Flat(_seenAt, from);
+            _seenAt = from;
             if (m.PollPath(t) is not { } done) return;
             _ticket = null;
             _inFlight = Math.Max(0, _inFlight - 1);
             _route = done.Route is { Points.Count: > 0 } r ? r : null;
             Limited = _routeRefusal = done.Refusal;
             _routeRetryAt = _route is null ? now + RetrySeconds : double.NegativeInfinity;
-            _wp = 0;
+            _wp = _route is null ? 0 : Entry(_route.Points, _askedFrom, from, _walked);
             return;
         }
         var moved = owner.Position.DistanceTo(_routeTarget) > ReplanMeters;
@@ -281,8 +290,45 @@ internal sealed class PetFollower
         }
         _ticket = ticket;
         _inFlight++;
+        _askedFrom = _seenAt = from;
+        _walked = 0;
         _routeTarget = owner.Position;
         _routeAt = now;
+    }
+
+    /// <summary>The first point to walk to on the answer of a request made at <paramref name="asked"/>, for a body now at
+    /// <paramref name="at"/> that went <paramref name="walked"/> metres since. The body stands on the nearest piece (from one
+    /// point to the next, the first from <paramref name="asked"/>) that it is past the start of, is beside (sideways and in
+    /// height) and could have walked to: the point is that piece's end. On none: the first point. <c>points.Count</c>: it is
+    /// past the route's end, nothing of it is ahead.</summary>
+    internal static int Entry(IReadOnlyList<WorldPosition> points, WorldPosition asked, WorldPosition at, double walked)
+    {
+        var limit = walked + RouteSlackMeters;
+        var start = asked;
+        double along = 0, nearest = BesideRouteMeters;
+        var entry = 0;
+        var past = false;
+        for (var i = 0; i < points.Count && along <= limit; i++)
+        {
+            var end = points[i];
+            var length = Flat(start, end);
+            if (length >= 0.05)   // a point on the one before it is no piece
+            {
+                double dx = end.X - start.X, dz = end.Z - start.Z;
+                var t = ((at.X - start.X) * dx + (at.Z - start.Z) * dz) / (length * length);
+                var on = Math.Clamp(t, 0, 1);
+                var y = start.Y + (end.Y - start.Y) * on;
+                var off = Flat(at, new WorldPosition(start.X + dx * on, y, start.Z + dz * on));
+                // of two as near (where they join), the later
+                if (t > 0 && off <= nearest && Math.Abs(at.Y - y) <= BesideRouteMeters && along + length * on <= limit) (entry, nearest) = (i, off);
+                // past the end of the last piece, beside its line
+                past = t > 1 && along + length <= limit && Math.Abs((at.X - start.X) * dz - (at.Z - start.Z) * dx) / length <= BesideRouteMeters &&
+                    Math.Abs(at.Y - end.Y) <= BesideRouteMeters;
+                along += length;
+            }
+            start = end;
+        }
+        return past && along <= limit ? points.Count : entry;
     }
 
     private void Advance(PetBody body, WorldPosition at, double distance, PetDefinition def, IPetMover m, double now, PetOwner owner)
