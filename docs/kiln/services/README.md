@@ -389,7 +389,7 @@ nothing the next load of the same mod id would see. The helpers are internal to 
   redo, acts as in 33.23. Kiln.Saves' data writes do it through `Store` (stored as JSON at once, never as the mod's object,
   and nothing while a reload of the mod runs).
   A member that Kiln's services call as well, some from their cleanups with the leaving mod on the thread, asks
-  `ModContext.LateFromMod("Area.Member", Assembly.GetCallingAssembly())`: a service's call is never refused.
+  Kiln.Api's internal `LateFromMod("Area.Member", Assembly.GetCallingAssembly())`: a service's call is never refused.
 - **A handle's owner check.** A handle whose mod is named by its code, with no mod on the thread, was Kiln's own in 33.23.
   A later check that compares the thread's mod with the handle's must still pass there (`ToolWearRule.Dispose`).
 - **Inert handles never throw.** The handle a late call answers (an affix pool of nothing defined, a refused
