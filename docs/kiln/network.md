@@ -669,6 +669,20 @@ and the 10 s timeout, interest sets and the byte budget, the client's side) and 
 client's store, the table on the core's seams). Not shown in a real game yet.
 
 ## Limits
+- A handshake property (HELLO, WELCOME) is at most 128 bytes of name and 4096 bytes of value (UTF-8), 256 of them in all.
+  Every released Kiln refuses the whole frame for one over that, and the player then gets no Kiln at all. So a property
+  over a limit (a mod's `SetHandshakeProperty`, another service's) is not sent, and kiln.log names it and its size once;
+  mods' own go first past 256. A reader leaves an older peer's out (and says so once per connection) instead of refusing
+  the frame: what compares it takes that peer as not having sent it. Kiln's own lists stay inside: the player states'
+  names and the NPC bodies' lines 2048 bytes (whole entries), the building materials' ids and pools 4096.
+- A channel's name is at most 128 bytes and its version 64 (`Network.Channel` refuses longer ones); a mod's version is
+  cut to 64 bytes in the handshake; a warning or a refusal's reason to 2048, at most 256 lines.
+- A HELLO is one frame. Over it, the registry's field names are cut, then `kiln.language`, then the offer to compare boot
+  content without personal resource patches go, then the name lists (largest first). A WELCOME over it goes without name
+  lists and with fewer warnings; a REJECT with fewer details. None of that changes what is compared. A HELLO whose mods
+  and channels alone are over the frame cannot be sent.
+- A server that cannot read a player's HELLO says so once per connection (Kiln stays off for that player). That client
+  only sees no answer and takes the server for a vanilla one; a client that cannot read the server's WELCOME says that.
 - Game frames are zero-padded to 4 bytes; Kiln trims the padding in fragments and JSON messages.
 - Frames up to kiln.net's `max_frame` (8000 bytes, under the game's 8192 per message on channel 12). Bigger messages
   are split into FRAGMENT frames and reassembled.

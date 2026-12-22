@@ -155,6 +155,9 @@ public sealed class NetPeer
     internal string? HelloLanguage;  // client role: the game language the last HELLO named (PlayerLanguage, kiln.language)
     internal bool BootShared;          // server role: its boot content is compared without personal resource patches (BootGate, EMBER #11)
     internal bool OfferLeftOutLogged;  // client role: a HELLO went without that offer (the frame) and the log said so
+    internal bool BadHelloLogged;      // server role: its HELLO could not be read, and the log said so (once)
+    internal bool BadWelcomeLogged;    // client role: the server's WELCOME could not be read, and the log said so (once)
+    internal bool LeftOutLogged;       // the log named what was left out of its handshake (once)
     internal DateTime NextHelloAt, LastHelloAt;
     internal DateTime? InGameSince;
     internal DateTime? HeldSince;  // server role: its Gameplay Ready waits in the gate (docs/kiln/network.md)

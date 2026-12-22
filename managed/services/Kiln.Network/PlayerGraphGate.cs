@@ -19,6 +19,11 @@ internal static unsafe class PlayerGraphGate
     /// <summary>At most this many names go into the handshake; the count says how many there are.</summary>
     public const int MaxNames = 128;
 
+    /// <summary>The names' budget in UTF-8 bytes, as BootGate's: the decoder of a released Kiln drops the whole frame for a value over
+    /// 4096 bytes (War Horse's 145 states). Whole names go in; the count and the hash still cover every state, and a list shorter
+    /// than the count is read as incomplete (<see cref="Describe"/>).</summary>
+    public const int MaxValueBytes = 2048;
+
     [StructLayout(LayoutKind.Sequential)]
     private struct Str
     {
@@ -98,9 +103,23 @@ internal static unsafe class PlayerGraphGate
         return Describe(mine, Live(), theirs, client.GetValueOrDefault(KeyStates, ""), client.GetValueOrDefault(KeyCount, ""));
     }
 
-    /// <summary>"a/b,c/d", each name with '%' and ',' escaped, at most <see cref="MaxNames"/>.</summary>
-    internal static string Join(IEnumerable<string> names) =>
-        string.Join(',', names.Take(MaxNames).Select(n => n.Replace("%", "%25").Replace(",", "%2C")));
+    /// <summary>"a/b,c/d", each name with '%' and ',' escaped: the first names, at most <paramref name="maxNames"/>, that fit
+    /// <paramref name="maxBytes"/> (a name that alone is longer ends the list there).</summary>
+    internal static string Join(IEnumerable<string> names, int maxNames = MaxNames, int maxBytes = MaxValueBytes)
+    {
+        var list = new StringBuilder();
+        int bytes = 0, kept = 0;
+        foreach (var name in names.Take(maxNames))
+        {
+            var escaped = name.Replace("%", "%25").Replace(",", "%2C");
+            var add = Encoding.UTF8.GetByteCount(escaped) + (kept > 0 ? 1 : 0);
+            if (bytes + add > maxBytes) break;
+            if (kept++ > 0) list.Append(',');
+            list.Append(escaped);
+            bytes += add;
+        }
+        return list.ToString();
+    }
 
     internal static List<string> Split(string names) =>
         names.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(n => n.Replace("%2C", ",").Replace("%25", "%")).ToList();
@@ -133,8 +152,8 @@ internal static unsafe class PlayerGraphGate
 
         var notes = new List<string>();
         var lacking = server.Where(s => !clientSet.Contains(s)).ToList();
-        // The client's list may be cut at MaxNames: what it has beyond that can't be named, so "only you" is said only
-        // of a complete list.
+        // The client's list may be cut (MaxNames, MaxValueBytes) or not sent: what it has beyond that can't be named, so
+        // "only you" is said only of a complete list.
         var extra = clientTotal == client.Count ? client.Where(s => !serverSet.Contains(s)).ToList() : [];
         if (clientHash != GameHash && clientTotal > 0 && lacking.Count > 0 && client.Count == clientTotal)
             notes.Add("you don't have " + string.Join(", ", lacking.Take(6)) + (lacking.Count > 6 ? $" and {lacking.Count - 6} more" : ""));

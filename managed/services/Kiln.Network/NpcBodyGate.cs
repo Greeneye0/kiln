@@ -57,19 +57,7 @@ internal static class NpcBodyGate
 
     /// <summary>The first lines that fit <see cref="MaxValueBytes"/> (at most <see cref="MaxNames"/>), joined as PlayerGraphGate joins.
     /// A line that alone is longer than the budget ends the list there.</summary>
-    internal static string Within(IEnumerable<string> lines)
-    {
-        var kept = new List<string>();
-        var bytes = 0;
-        foreach (var line in lines.Take(MaxNames))
-        {
-            var add = Encoding.UTF8.GetByteCount(PlayerGraphGate.Join([line])) + (kept.Count > 0 ? 1 : 0);
-            if (bytes + add > MaxValueBytes) break;
-            kept.Add(line);
-            bytes += add;
-        }
-        return PlayerGraphGate.Join(kept);
-    }
+    internal static string Within(IEnumerable<string> lines) => PlayerGraphGate.Join(lines, MaxNames, MaxValueBytes);
 
     /// <summary>Null when a client with these handshake properties built the same bodies as this server and has none waiting for a
     /// restart; else what the player reads.</summary>
