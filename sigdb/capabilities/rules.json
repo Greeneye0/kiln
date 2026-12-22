@@ -124,11 +124,11 @@
         "KilnRulesApi.noclip_state"
       ],
       "evidence": [
-        "native/services/rules/rules.cpp:1830-1833",
-        "native/services/rules/rules.cpp:1874-2001",
-        "native/services/rules/rules.cpp:2146-2192",
-        "native/services/rules/rules.cpp:2212-2224",
-        "native/services/rules/rules.cpp:2236",
+        "native/services/rules/rules.cpp:1816-1819",
+        "native/services/rules/rules.cpp:1860-1987",
+        "native/services/rules/rules.cpp:2132-2178",
+        "native/services/rules/rules.cpp:2198-2210",
+        "native/services/rules/rules.cpp:2222",
         "native/services/rules/game_bits.h:37-76"
       ],
       "note": "Service row = highest class of its hooks (rules.noclip, rules.shroud, rules.glide, rules.flight, rules.costs, rules.dig, rules.cursor_reported are class 4). PlayerInputType Jump/Sprint/Sneak and the CursorFlag waiver bits come from kiln.types by name at on_ready (game_bits.h), not compiled in; without kiln.types they resolve to none and those paths stay inert. keen::actor::StateFlag numbers (Dead 7, HangGliding 37, InFog 13, flight.cpp's set) ARE compiled in."
@@ -219,20 +219,20 @@
           "kiln.rules"
         ],
         "literals": [
-          "native/services/rules/rules.cpp:1582 camera object +0x50 target, +0x68, +0x217c, pivot+0x18..0x74 (logged only)",
-          "native/services/rules/rules.cpp:1538 ClientCamera floats at +24 (logged only)"
+          "native/services/rules/rules.cpp:1568 camera object +0x50 target, +0x68, +0x217c, pivot+0x18..0x74 (logged only)",
+          "native/services/rules/rules.cpp:1524 ClientCamera floats at +24 (logged only)"
         ]
       },
       "hooks": [
         {
           "symbol": "rules/client.CameraInput",
           "mode": "observe",
-          "at": "native/services/rules/rules.cpp:1865"
+          "at": "native/services/rules/rules.cpp:1851"
         }
       ],
       "evidence": [
-        "native/services/rules/rules.cpp:1520-1602",
-        "native/services/rules/rules.cpp:1863-1868"
+        "native/services/rules/rules.cpp:1506-1588",
+        "native/services/rules/rules.cpp:1849-1854"
       ],
       "note": "Read only: logs a broken camera once per session; writes nothing. Its compiled offsets only feed a log line."
     },
@@ -299,14 +299,14 @@
         ],
         "literals": [
           "native/services/rules/rules.cpp:998 building program names player_building_blueprints/place_prop/undo/dismantle (matched in the program table)",
-          "native/services/rules/rules.cpp:1635 program table entry: name ptr +0x10, length +0x18, update fn +0x28"
+          "native/services/rules/rules.cpp:1621 program table entry: name ptr +0x10, length +0x18, update fn +0x28"
         ]
       },
       "hooks": [
         {
           "symbol": "rules/ApplyMaterials",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:1977"
+          "at": "native/services/rules/rules.cpp:1963"
         }
       ],
       "writes": [
@@ -322,10 +322,10 @@
             "world/programs.count"
           ],
           "literals": [
-            "native/services/rules/rules.cpp:1068 materials entry 0x18 bytes, item +0x10, count +0x14",
-            "native/services/rules/rules.cpp:1094 cost[0] mode 0 = server inventory transaction, transaction ptr at cost+8"
+            "native/services/rules/rules.cpp:1054 materials entry 0x18 bytes, item +0x10, count +0x14",
+            "native/services/rules/rules.cpp:1080 cost[0] mode 0 = server inventory transaction, transaction ptr at cost+8"
           ],
-          "at": "native/services/rules/rules.cpp:1142"
+          "at": "native/services/rules/rules.cpp:1128"
         }
       ],
       "api": [
@@ -333,10 +333,10 @@
         "PlayerRules.BuildRefund"
       ],
       "evidence": [
-        "native/services/rules/rules.cpp:1068-1104",
-        "native/services/rules/rules.cpp:1131-1143",
-        "native/services/rules/rules.cpp:1630-1645",
-        "native/services/rules/rules.cpp:1904-1908"
+        "native/services/rules/rules.cpp:1054-1090",
+        "native/services/rules/rules.cpp:1117-1129",
+        "native/services/rules/rules.cpp:1616-1631",
+        "native/services/rules/rules.cpp:1890-1894"
       ],
       "note": "Which caller is a building program is decided by unwinding the return address to a function start and comparing with the program table's update functions (read at fixed entry offsets)."
     },
@@ -524,7 +524,7 @@
       "evidence": [
         "native/services/rules/cursor.cpp:342-344",
         "native/services/rules/cursor.cpp:372-383",
-        "native/services/rules/rules.cpp:1900-1902"
+        "native/services/rules/rules.cpp:1886-1888"
       ],
       "note": "Also on the write path, captured inside sigdb patterns (not declared keys, so not listed in via): items/JobStorage, rules/CurrentEntityId."
     },
@@ -629,12 +629,12 @@
         {
           "symbol": "rules/TerrainDamage",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:1996"
+          "at": "native/services/rules/rules.cpp:1982"
         },
         {
           "symbol": "gameplay/TerraformImpact",
           "mode": "observe",
-          "at": "native/services/rules/rules.cpp:1998"
+          "at": "native/services/rules/rules.cpp:1984"
         }
       ],
       "writes": [
@@ -652,16 +652,16 @@
           "literals": [
             "native/services/rules/tool_tuning.h:281 damage result {u8 error; u32; float damage at +8}"
           ],
-          "at": "native/services/rules/rules.cpp:1391"
+          "at": "native/services/rules/rules.cpp:1377"
         }
       ],
       "api": [
         "PlayerRules.DigDamage"
       ],
       "evidence": [
-        "native/services/rules/rules.cpp:1286-1315",
-        "native/services/rules/rules.cpp:1357-1385",
-        "native/services/rules/rules.cpp:2125-2132"
+        "native/services/rules/rules.cpp:1272-1301",
+        "native/services/rules/rules.cpp:1343-1371",
+        "native/services/rules/rules.cpp:2111-2118"
       ],
       "note": "The TerraformImpact detour only records the player on a thread_local (observe); it is installed before kiln.gameplay's own steering hook on the same function."
     },
@@ -1092,7 +1092,7 @@
         {
           "symbol": "rules/FlyGate",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:1882"
+          "at": "native/services/rules/rules.cpp:1868"
         }
       ],
       "writes": [
@@ -1117,7 +1117,7 @@
       ],
       "evidence": [
         "native/services/rules/rules.cpp:562-574",
-        "native/services/rules/rules.cpp:1880-1882",
+        "native/services/rules/rules.cpp:1866-1868",
         "native/services/rules/rules.cpp:505"
       ],
       "note": "Also on the write path, captured inside sigdb patterns (not declared keys, so not listed in via): items/JobStorage, rules/ActorStateTest, rules/CurrentEntityId."
@@ -1149,17 +1149,17 @@
         {
           "symbol": "rules/GlideStep",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:2104"
+          "at": "native/services/rules/rules.cpp:2090"
         },
         {
           "symbol": "rules/GlideGravity",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:2103"
+          "at": "native/services/rules/rules.cpp:2089"
         },
         {
           "symbol": "rules/GlideStamina",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:2104"
+          "at": "native/services/rules/rules.cpp:2090"
         }
       ],
       "writes": [
@@ -1216,7 +1216,7 @@
         "native/services/rules/rules.cpp:679-696",
         "native/services/rules/rules.cpp:714-794",
         "native/services/rules/rules.cpp:834-879",
-        "native/services/rules/rules.cpp:2081-2114"
+        "native/services/rules/rules.cpp:2067-2100"
       ],
       "note": "Also on the write path, captured inside sigdb patterns (not declared keys, so not listed in via): rules/ActorStateTest, rules/CurrentEntityId, rules/QuatRotate, rules/StepDelta."
     },
@@ -1304,7 +1304,7 @@
         "PlayerRules.GlideBoost"
       ],
       "evidence": [
-        "native/services/rules/rules.cpp:2096-2102",
+        "native/services/rules/rules.cpp:2082-2088",
         "native/services/rules/rules.cpp:778-781"
       ],
       "note": "No hook of its own: an optional input of rules.glide's write (a read that steers the glider's velocity)."
@@ -1340,7 +1340,7 @@
         "PlayerRules.GlideBoost"
       ],
       "evidence": [
-        "native/services/rules/rules.cpp:1950-1954",
+        "native/services/rules/rules.cpp:1936-1940",
         "native/services/rules/rules.cpp:774-777"
       ],
       "note": "No hook of its own: an optional input of rules.glide's write. rules/input.attack_dir is declared by the feature but not read by this code. Also on the write path, captured inside sigdb patterns (not declared keys, so not listed in via): rules/QuatRotate."
@@ -1395,7 +1395,7 @@
         {
           "symbol": "rules/client.HealthbarRay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:1859"
+          "at": "native/services/rules/rules.cpp:1845"
         }
       ],
       "writes": [
@@ -1416,8 +1416,8 @@
       ],
       "evidence": [
         "native/services/rules/rules.cpp:336-348",
-        "native/services/rules/rules.cpp:1441-1482",
-        "native/services/rules/rules.cpp:1857-1862"
+        "native/services/rules/rules.cpp:1427-1468",
+        "native/services/rules/rules.cpp:1843-1848"
       ]
     },
     "rules.map_reveal": {
@@ -1492,7 +1492,7 @@
         {
           "symbol": "rules/TerrainDamage",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:1382"
+          "at": "native/services/rules/rules.cpp:1368"
         }
       ],
       "writes": [
@@ -1517,7 +1517,7 @@
         "Rules.MineAnyMaterialAvailable"
       ],
       "evidence": [
-        "native/services/rules/rules.cpp:1357-1385",
+        "native/services/rules/rules.cpp:1343-1371",
         "native/services/rules/tuning.cpp:267-274",
         "native/services/rules/tuning.cpp:347-355",
         "native/services/rules/tuning.cpp:398-411",
@@ -2006,7 +2006,7 @@
         {
           "symbol": "rules/ShroudDrain",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:1932"
+          "at": "native/services/rules/rules.cpp:1918"
         }
       ],
       "writes": [
@@ -2034,7 +2034,7 @@
       "evidence": [
         "native/services/rules/rules.cpp:914-953",
         "native/services/rules/rules.cpp:443-456",
-        "native/services/rules/rules.cpp:1929-1934"
+        "native/services/rules/rules.cpp:1915-1920"
       ],
       "note": "Also on the write path, captured inside sigdb patterns (not declared keys, so not listed in via): rules/CurrentEntityId, rules/StepDelta."
     },
@@ -2119,14 +2119,14 @@
           "kiln.flame"
         ],
         "literals": [
-          "native/services/rules/rules.cpp:1237 upgrade call check: E8 to InventoryPay then test eax,eax (85 C0)"
+          "native/services/rules/rules.cpp:1223 upgrade call check: E8 to InventoryPay then test eax,eax (85 C0)"
         ]
       },
       "hooks": [
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:2165"
+          "at": "native/services/rules/rules.cpp:2151"
         }
       ],
       "writes": [
@@ -2138,7 +2138,7 @@
           "constants": [
             "items/tx.operator"
           ],
-          "at": "native/services/rules/rules.cpp:1207"
+          "at": "native/services/rules/rules.cpp:1193"
         }
       ],
       "api": [
@@ -2146,9 +2146,9 @@
       ],
       "evidence": [
         "native/services/rules/rules.cpp:464-468",
-        "native/services/rules/rules.cpp:1147-1214",
-        "native/services/rules/rules.cpp:1228-1236",
-        "native/services/rules/rules.cpp:2043-2058"
+        "native/services/rules/rules.cpp:1133-1200",
+        "native/services/rules/rules.cpp:1214-1222",
+        "native/services/rules/rules.cpp:2029-2044"
       ],
       "note": "The same InventoryPay detour also serves free crafting (rules.craft, in items.json) and kiln.stations' craft sources. Also on the write path, captured inside sigdb patterns (not declared keys, so not listed in via): rules/InventoryPay."
     },
@@ -2311,7 +2311,7 @@
         {
           "symbol": "rules/ZoneFlag",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:1890"
+          "at": "native/services/rules/rules.cpp:1876"
         }
       ],
       "writes": [
@@ -2331,7 +2331,7 @@
       ],
       "evidence": [
         "native/services/rules/rules.cpp:611-623",
-        "native/services/rules/rules.cpp:1889-1890"
+        "native/services/rules/rules.cpp:1875-1876"
       ],
       "note": "Also on the write path, captured inside sigdb patterns (not declared keys, so not listed in via): items/JobStorage, rules/CurrentEntityId."
     },

@@ -92,7 +92,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:2229"
+          "at": "native/services/rules/rules.cpp:2215"
         },
         {
           "symbol": "stations/client.UiAvailableCount",
@@ -188,7 +188,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:2180"
+          "at": "native/services/rules/rules.cpp:2166"
         }
       ],
       "writes": [
@@ -548,7 +548,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:2229"
+          "at": "native/services/rules/rules.cpp:2215"
         },
         {
           "symbol": "ui/GemForgeAffordSlot",
@@ -656,7 +656,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:2180"
+          "at": "native/services/rules/rules.cpp:2166"
         }
       ],
       "writes": [
@@ -766,7 +766,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:2180"
+          "at": "native/services/rules/rules.cpp:2166"
         }
       ],
       "writes": [
@@ -814,7 +814,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:2180"
+          "at": "native/services/rules/rules.cpp:2166"
         }
       ],
       "writes": [
@@ -4236,7 +4236,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:2180"
+          "at": "native/services/rules/rules.cpp:2166"
         },
         {
           "symbol": "rules/RecipePayAlt",
@@ -4268,8 +4268,8 @@
         "sigdb/symbols/server.d/rules.json:548",
         "native/services/rules/creative.cpp:375-386",
         "native/services/rules/creative.cpp:225-250",
-        "native/services/rules/rules.cpp:1202-1203",
-        "native/services/rules/rules.cpp:2177-2183"
+        "native/services/rules/rules.cpp:1188-1189",
+        "native/services/rules/rules.cpp:2163-2169"
       ],
       "confidence": "checked",
       "note": "Producer kiln.rules (creative.cpp binds it); the InventoryPay hook it shares also carries kiln.items' crafting sources. api: free crafting through Kiln.Rules' player flags (member name not traced)."
@@ -4489,7 +4489,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:2180"
+          "at": "native/services/rules/rules.cpp:2166"
         }
       ],
       "writes": [
@@ -4533,7 +4533,7 @@
         "native/services/items/stations.cpp:7271-7299",
         "native/services/items/stations.cpp:1395-1489",
         "native/services/items/stations.cpp:7850-7853",
-        "native/services/rules/rules.cpp:1202-1211",
+        "native/services/rules/rules.cpp:1188-1197",
         "managed/services/Kiln.Blocks/World/Stations/StationsOutputs.cs:22"
       ],
       "confidence": "checked"
@@ -4574,7 +4574,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:2180"
+          "at": "native/services/rules/rules.cpp:2166"
         }
       ],
       "writes": [
@@ -4613,7 +4613,7 @@
         "native/services/items/stations.cpp:2014-2148",
         "native/services/items/stations.cpp:1949-2002",
         "native/services/rules/creative.cpp:255",
-        "native/services/rules/rules.cpp:1212-1214",
+        "native/services/rules/rules.cpp:1198-1200",
         "managed/services/Kiln.Blocks/World/Stations/StationsOutputs.cs:26"
       ],
       "confidence": "checked",

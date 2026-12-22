@@ -284,7 +284,7 @@
         "native/core/src/tick.cpp:801-818",
         "native/core/src/tick.cpp:1030-1045",
         "sigdb/symbols/server.json:38-47",
-        "native/services/saves/saves.cpp:1242",
+        "native/services/saves/saves.cpp:1248",
         "native/services/decisions/decisions.cpp:614"
       ],
       "confidence": "checked",
