@@ -1269,7 +1269,10 @@ public sealed record GameDataDefinition(GameDataSection Section, Guid Guid, uint
 /// </summary>
 internal static unsafe partial class GameDataMissing
 {
-    private const string Key = "missing-gamedata";
+    internal const string Key = "missing-gamedata";
+    /// <summary>Kiln.Saves' bundle of the record.</summary>
+    internal const string Scope = "world/" + Id;
+    private const string Id = "kiln.gamedata";
 
     public sealed class Record
     {
@@ -1358,6 +1361,7 @@ internal static unsafe partial class GameDataMissing
         _lastProbe = null;
         _registryCache = null;
         ResetPlacedForTests();
+        MissingStandIns.ResetForTests();
     }
 
     private static bool TryReadStatus(out ContentNative.Status status)
@@ -1459,7 +1463,7 @@ internal static unsafe partial class GameDataMissing
     {
         if (_ctx != null) return true;
         if (!Saves.Available) return false;
-        _ctx = HostAccess.CreateContext(new ModInfo("kiln.gamedata", "Kiln game data", "1", AppContext.BaseDirectory), 0, AppContext.BaseDirectory);
+        _ctx = HostAccess.CreateContext(new ModInfo(Id, "Kiln game data", "1", AppContext.BaseDirectory), 0, AppContext.BaseDirectory);
         try
         {
             _owner = Backend.Current.OwnerCreate("gamedata-missing");
@@ -1473,6 +1477,7 @@ internal static unsafe partial class GameDataMissing
         {
             Log(LogLevel.Warn, $"no owner for placeholders: {e.Message}");
         }
+        MissingStandIns.Listen();
         return true;
     }
 
@@ -1504,6 +1509,35 @@ internal static unsafe partial class GameDataMissing
         }
     }
 
+    /// <summary>The save the game is about to read (MissingStandIns): a placeholder for every recorded clone that nothing defines
+    /// and has none yet.</summary>
+    internal static void BeforeLoad(Record rec)
+    {
+        if (Content.GD == null || !Ensure() || !Content.TryGameDataDefinitions(out var defs)) return;
+        var have = new HashSet<Guid>(defs.Where(d => d.State != "orphaned").Select(d => d.Guid));
+        var todo = new List<(Guid Guid, SeenClone Seen)>();
+        foreach (var (g, seen) in rec.Clones)
+            if (Guid.TryParse(g, out var guid) && !have.Contains(guid)) todo.Add((guid, seen));
+        var before = _placed.Count;
+        PlaceAll(todo);
+        if (_placed.Count > before) Log(LogLevel.Warn, KeptText(_placed.GetRange(before, _placed.Count - before)));
+    }
+
+    // Why they stay, and what they cost (0.2.0-dev.33): an item, a character or the world may still name the id, and an offline
+    // player's character cannot be checked, so a placeholder is never dropped while the world has it. A perk placeholder takes
+    // no mod's room where the game's perk list grows (gamedata.perk_room; on a build where it cannot, it holds a slot of the
+    // game's own room); a buff placeholder holds a record of Kiln's buff room until its mod takes it back.
+    private static string KeptText(IReadOnlyList<string> placed)
+    {
+        var perks = placed.Count(p => p.StartsWith("perks ", StringComparison.Ordinal));
+        return $"{placed.Count} perk / buff clone(s) of mods that are not loaded are kept as placeholders " +
+               $"({perks} perk(s), {placed.Count - perks} buff(s)): items, characters and the world may still " +
+               "name them (a player who is offline carries theirs), so they stay and do nothing until their mod is back; " +
+               "perk placeholders take no room from mods where Kiln can grow the game's perk list (gamedata.perk_room), " +
+               "a buff placeholder keeps " +
+               $"its record of the buff room: {string.Join(", ", placed)}";
+    }
+
     /// <summary>World load: placeholders for recorded clones nobody defines, then the record is brought up to date.</summary>
     internal static void OnReady(bool reload)
     {
@@ -1530,29 +1564,20 @@ internal static unsafe partial class GameDataMissing
                 var byGuid = new Dictionary<Guid, GameDataDefinition>();
                 foreach (var d in defs) byGuid.TryAdd(d.Guid, d);
                 var todo = new List<(Guid Guid, SeenClone Seen)>();
+                var standing = 0;  // placeholders there already: a hosted world's, placed before its load
                 foreach (var (g, seen) in rec.Clones)
                 {
                     if (!Guid.TryParse(g, out var guid)) continue;
-                    if (byGuid.TryGetValue(guid, out var cur) && cur.State != "orphaned") continue;  // defined (or already a placeholder)
+                    if (byGuid.TryGetValue(guid, out var cur) && cur.State != "orphaned")  // defined (or already a placeholder)
+                    {
+                        if (cur.IsPlaceholder) standing++;
+                        continue;
+                    }
                     todo.Add((guid, seen));
                 }
                 PlaceAll(todo);
-                if (_placed.Count > 0)
-                {
-                    // Why they stay, and what they cost (0.2.0-dev.33): an item, a character or the world may still name the id, and
-                    // an offline player's character cannot be checked, so a placeholder is never dropped while the world has it.
-                    // A perk placeholder takes no mod's room where the game's perk list grows (gamedata.perk_room; on a build where
-                    // it cannot, it holds a slot of the game's own room); a buff placeholder holds a record of Kiln's buff room until
-                    // its mod takes it back.
-                    var perks = _placed.Count(p => p.StartsWith("perks ", StringComparison.Ordinal));
-                    Log(LogLevel.Warn, $"{_placed.Count} perk / buff clone(s) of mods that are not loaded are kept as placeholders " +
-                                       $"({perks} perk(s), {_placed.Count - perks} buff(s)): items, characters and the world may still " +
-                                       "name them (a player who is offline carries theirs), so they stay and do nothing until their mod is back; " +
-                                       "perk placeholders take no room from mods where Kiln can grow the game's perk list (gamedata.perk_room), " +
-                                       "a buff placeholder keeps " +
-                                       $"its record of the buff room: {string.Join(", ", _placed)}");
-                }
-                else if (rec.Clones.Count > 0)
+                if (_placed.Count > 0) Log(LogLevel.Warn, KeptText(_placed));
+                else if (rec.Clones.Count > 0 && standing == 0)
                     Log(LogLevel.Info, $"world {world}: {rec.Clones.Count} perk / buff clone(s) recorded, all defined");
                 if (Interlocked.Exchange(ref _dirty, 0) != 0) dirty = true;
                 probe = CaptureProbe();
@@ -1575,6 +1600,8 @@ internal static unsafe partial class GameDataMissing
     internal static void Tick(ulong step)
     {
         if (_handle == 0 && step % 25 == 5) Subscribe();
+        // before the game reads a save (a hosted world's too); never on a client that only joins, which needs no Kiln.Saves
+        if (step % 25 == 5 && HasServerWorld) MissingStandIns.Listen();
         try
         {
             PlacedTick(step);

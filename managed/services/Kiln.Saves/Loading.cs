@@ -30,6 +30,20 @@ internal static unsafe partial class SavesRuntime
 
     private static (ulong Seq, LoadingSave Save)? _loading;
 
+    private static void QueueLoading(in SavesNative.Event ev, string? world)
+    {
+        if (world == null) return;
+        _loading = (ev.Seq, new LoadingSave(world, ev.Revision, ev.WorldUnix));
+        HandleLoading();
+    }
+
+    /// <summary>The pump inside the game's load step: the events and the load's handlers only, none of the store's ticks.</summary>
+    private static void PumpLoading()
+    {
+        DrainEvents();
+        HandleLoading();
+    }
+
     /// <summary>A game client hosting its own world (or a lab's hosted close without the native status).</summary>
     private static bool Hosted => _labHosted || (SavesNative.ReadStatus() is { } s && (s.Features & SavesNative.ClientHosted) != 0);
 
@@ -59,5 +73,45 @@ internal static unsafe partial class SavesRuntime
         {
             SavesLoadingNative.Done(load.Seq);
         }
+    }
+}
+
+internal sealed partial class WorldStore
+{
+    /// <summary>Reads the bundles of <paramref name="scopes"/> that <paramref name="revision"/>'s own manifests hold (as a
+    /// load selects them, never an older revision), without touching any store: no open, no load, no lock, nothing written
+    /// or removed. A manifest is written whole and renamed into place and blobs are named by their hash, so a reader needs
+    /// no lock. The first manifest whose asked-for blobs are whole wins; null when there is none.</summary>
+    internal static Dictionary<string, JsonObject>? Peek(string root, string world, uint revision, uint unix, IReadOnlyCollection<string> scopes)
+    {
+        try
+        {
+            Io("list");
+            foreach (var (file, _) in Candidates(ListManifests(Path.Combine(root, "manifests")), revision, unix))
+            {
+                try
+                {
+                    Io("read");
+                    var manifest = ReadManifest(File.ReadAllBytes(file.Path), file, world);
+                    var found = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+                    foreach (var (scope, entry) in manifest["bundles"]!.AsObject())
+                    {
+                        if (!scopes.Contains(scope)) continue;
+                        Io("read");
+                        found[scope] = ReadBlob(scope, entry, File.ReadAllBytes(BlobPath(root, BlobHash(scope, entry))));
+                    }
+                    return found;
+                }
+                catch (Exception e) when (Unreadable(e))
+                {
+                    // Not whole: a staging of the same revision may be.
+                }
+            }
+        }
+        catch (Exception e) when (Unreadable(e))
+        {
+            // No folder yet, or not readable now: no stand-ins for this load.
+        }
+        return null;
     }
 }

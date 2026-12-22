@@ -262,7 +262,7 @@ internal static unsafe partial class SavesRuntime
             if (!Ensure()) return true;
             if (Store.LoadDeferred) return false;  // the world's folder could not be read yet
             var st = SavesNative.ReadStatus();
-            var hosted = Hosted;
+            var hosted = _labHosted || (st is { } h && (h.Features & SavesNative.ClientHosted) != 0);
             // a lab's hosted close without the native status (the offline tests) waits for its load as a hosted game does
             return !hosted || _loadedEventSeen || (_boundFromSave && Store.WorldId != null);
         }
@@ -408,7 +408,8 @@ internal static unsafe partial class SavesRuntime
     {
         try
         {
-            Pump();
+            if (kind == SavesNative.EvLoading) PumpLoading();
+            else Pump();
         }
         catch (Exception e)
         {
@@ -493,13 +494,7 @@ internal static unsafe partial class SavesRuntime
             return;
         switch (ev.Kind)
         {
-            case SavesNative.EvLoading:
-            {
-                if (id == null) break;
-                _loading = (ev.Seq, new LoadingSave(id, ev.Revision, ev.WorldUnix));
-                HandleLoading();
-                break;
-            }
+            case SavesNative.EvLoading: QueueLoading(ev, id); break;
             case SavesNative.EvSaving:
             {
                 _savingSeq = ev.Seq;
