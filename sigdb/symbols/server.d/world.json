@@ -430,6 +430,15 @@
           "offset": 20
         }
       ]
+    },
+    "world/RiderContactPush": {
+      "comment": "since 0.2.0: the program locomotion_falling_force_field after its lookup of one creature near a player who counts as falling: the creature is in rax, a null one is skipped. r15 is the program context (the player: world/CurrentEntityId), r13 the byte offset of this one in the found list, whose address is at [rbp + riderContact.found], 16 bytes a find with the entity id first. The tap at +16 is the instruction after the call. kiln.world answers null when the creature is the one the player sits on (docs/re/rider-mount-contact.md; server 0x1e0af0, client 0x4433f0 on 27410843 / 27410447)",
+      "find": [
+        {
+          "pattern": "48 8B 55 {world/riderContact.found:d8} 49 8B CF 42 8B 14 2A E8 ?? ?? ?? ?? 4C 8B F0 48 85 C0 0F 84 ?? ?? 00 00 48 8B 75 B0 49 8B CF E8 ?? ?? ?? ??",
+          "offset": 16
+        }
+      ]
     }
   },
   "constants": {
@@ -700,6 +709,16 @@
         "world/riderContact.hits",
         "queries/hit.entity",
         "queries/hit.stride"
+      ]
+    },
+    "world.rider_mount_push": {
+      "comment": "since 0.2.0: the game's push away from a player who counts as falling does not find the creature that player sits on. Read and one register written, only when somebody sits; nothing hooked until somebody does. Counts for itself.",
+      "symbols": [
+        "world/RiderContactPush",
+        "world/CurrentEntityId"
+      ],
+      "constants": [
+        "world/riderContact.found"
       ]
     }
   }
