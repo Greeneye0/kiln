@@ -253,7 +253,7 @@ public static unsafe partial class CreatureControl
     /// <c>DriveFlight</c> it came through. Since 1.0.</summary>
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
-    public static FlightResult DriveFlight(ControlLeaseSnapshot authority, FlightVelocity velocity) => FlightResult.Unavailable;
+    public static FlightResult DriveFlightVelocity(ControlLeaseSnapshot authority, FlightVelocity velocity) => FlightResult.Unavailable;
 
     /// <summary>Everything about the flight that can be read. Costs no query: Kiln refreshes the readings itself. Since
     /// 1.0.</summary>

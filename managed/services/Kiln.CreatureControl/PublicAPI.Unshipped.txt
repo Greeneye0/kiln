@@ -128,7 +128,7 @@ Kiln.FlightPhaseChangedEvent.Refusal.get -> Kiln.LandingRefusal
 Kiln.FlightPhaseChangedEvent.Step.get -> ulong
 override Kiln.FlightPhaseChangedEvent.ToString() -> string!
 static Kiln.CreatureControl.TakeOff(Kiln.ControlLeaseSnapshot! authority, Kiln.FlightTakeOff takeOff) -> Kiln.FlightState
-static Kiln.CreatureControl.DriveFlight(Kiln.ControlLeaseSnapshot! authority, Kiln.FlightVelocity velocity) -> Kiln.FlightResult
+static Kiln.CreatureControl.DriveFlightVelocity(Kiln.ControlLeaseSnapshot! authority, Kiln.FlightVelocity velocity) -> Kiln.FlightResult
 static Kiln.CreatureControl.ReadFlight(Kiln.ControlLeaseSnapshot! authority) -> Kiln.FlightReading
 static Kiln.CreatureControl.CheckLanding(Kiln.ControlLeaseSnapshot! authority) -> Kiln.LandingCheck
 static Kiln.CreatureControl.CheckLanding(Kiln.ControlLeaseSnapshot! authority, Kiln.FlightLanding landing) -> Kiln.LandingCheck

@@ -268,7 +268,7 @@ public static class RideSeats
     public static RideSnapshot SetDrive(RideSessionId ride, RideDrive drive) => UnavailableRide();
 
     /// <summary>Ends the ride in a chosen way, on the ground or in the air. Since 1.0.</summary>
-    public static RideSnapshot End(RideSessionId ride, RideExit how) => UnavailableRide();
+    public static RideSnapshot EndAs(RideSessionId ride, RideExit how) => UnavailableRide();
 
     private static FlightState UnavailableFlight() => new(FlightPhase.Grounded, FlightResult.Unavailable, 0, default, null);
 
