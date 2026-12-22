@@ -218,10 +218,21 @@ check("a character: left alone by default", shade(x, x_material), [0] * 6)
 check("a character, with Surfaces of characters", shade(record(y_block), y_material), WANT + [0, 0])
 surface()
 check("the ground, with Surfaces of characters", shade(record(y_block), y_material), [0] * 6)
+
+
+def slope_weight(tilt, max_slope=66):
+    """The game's smoothstep over the slope: nothing from MaxSlope on (normalFade is 0.1 above the value there), whole 0.2 of it before."""
+    gone = math.cos(math.radians(max_slope)) * 0.5 + 0.5
+    s = min(max((math.cos(math.radians(tilt)) * 0.5 + 0.5 - gone) / 0.2, 0.0), 1.0)
+    return s * s * (3 - 2 * s)
+
+
+surface(tilt=30)
+check("a 30 degree slope, under MaxSlope 66: whole", shade(x, x_material), WANT + [0, 0])
 surface(tilt=45)
-check("a 45 degree slope, under MaxSlope 66", shade(x, x_material), WANT + [0, 0])
-surface(tilt=80)
-check("an 80 degree slope, past it", shade(x, x_material), [0] * 6)
+check("a 45 degree slope: thinning out on the way to MaxSlope", shade(x, x_material), [w * slope_weight(45) for w in WANT] + [0, 0])
+surface(tilt=67)
+check("a 67 degree slope, just past MaxSlope 66", shade(x, x_material), [0] * 6)
 surface(depth=1.4)
 edge = 1 - 0.9 ** 8
 check("0.9 of the depth above the plane: faded by 1 - 0.9^8", shade(x, x_material), [w * edge for w in WANT] + [0, 0])
