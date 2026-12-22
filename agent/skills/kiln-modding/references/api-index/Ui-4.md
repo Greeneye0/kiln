@@ -424,7 +424,7 @@ enum: World, Capability, Registry
 - `static IsAnyOpen { get; } -> bool` — Some wheel (any mod's) is open now.
 - `IsOpen { get; } -> bool` — The wheel is still showing.
 - `static IsValidHoldKey(uint vk) -> bool` — A hold key is 0 or a keyboard key's generic virtual-key code (no mouse buttons, no VK_LSHIFT-style codes).
-- `Items { get; } -> IReadOnlyList<UiWheelEntry>` `upcoming` — The first ring's entries with their children, as they were when the wheel opened (since 1.0).
+- `Items { get; } -> IReadOnlyList<UiWheelEntry>` `upcoming` — The first ring's entries: the objects the wheel was opened with (since 1.0).
 - `const MaxEntries = 64 -> int` — The former entry-count limit, no longer enforced.
 - `const MaxRings = 3 -> int` `upcoming` — How many rings a wheel has at most: an entry, its children and their children (since 1.0).
 - `static PageCount(int entries) -> int` — How many pages `entries` entries make (8 per page).
@@ -435,15 +435,15 @@ enum: World, Capability, Registry
 
 ## UiWheelEntry `upcoming` — An entry of a `UiWheel` that can have entries of its own (since 1.0).
 - `Children { get; init; } -> IReadOnlyList<UiWheelEntry>` — The entries this one opens, in order; empty for an entry the player can pick.
-- `DisplayName { get; } -> string` — The label; never null.
+- `DisplayName { get; } -> string` — The label, or "Wheel entry" for an empty one; never null or empty.
 - `Label { get; init; } -> string` — What the wheel shows (cut at 256 bytes).
 
 ## UiWheelOptions — Options of a `UiWheel`.
 - `HoldKey { get; init; } -> uint` — 0, or a keyboard key's generic virtual-key code that the player holds while the wheel is open (`UiWheel.HoldShift`...
 - `Title { get; init; } -> string?` — Shown in the middle of the wheel (cut at 64 bytes); null = none.
 
-## UiWheelPick `upcoming` — How a `UiWheel` opened with `UiWheelEntry` entries ended (since 1.0).
-- `DisplayName { get; init; } -> string` — The labels along `UiWheelPick.Path` ("Pets / Wolf / Call"), or "Cancelled"; never null.
+## UiWheelPick `upcoming` — How a `UiWheel` ended (`UiWheel.Picked`, `Ui.OpenWheelTree`; since 1.0).
+- `DisplayName { get; init; } -> string` — The names along `UiWheelPick.Path` ("Pets / Wolf / Call"), or "Cancelled"; never null or empty.
 - `Entry { get; init; } -> UiWheelEntry?` — The entry the player chose (the object the wheel was opened with), or null when the wheel was cancelled or closed.
 - `IsCancelled { get; } -> bool` — The wheel was cancelled or closed: there is no `UiWheelPick.Entry`.
 - `static None { get; } -> UiWheelPick` — The cancelled result: no entry, an empty path.
