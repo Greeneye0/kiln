@@ -238,6 +238,49 @@ public sealed class NamedCodeReadsTests : IDisposable
         boot.Retire();
     }
 
+    // 0.2.0-dev.33 kept a filter registered with no mod on the thread under its plain name, so another mod's data file that
+    // gave the plain name had it. It is kept as the mod's own now, and the plain name still finds it (DECISIONS "Late calls
+    // R6: a call from a mod's own thread is the mod's now", B); the last registration of a plain name has it, as before.
+    [Fact]
+    public void ASenseFilterFromAModsOwnThreadIsStillFoundByItsPlainNameFromEveryModsData()
+    {
+        const string name = P + "plain";
+        var alc = new System.Runtime.Loader.AssemblyLoadContext("named-code-plain-mod", isCollectible: true);
+        try
+        {
+            var code = alc.LoadFromAssemblyPath(typeof(NamedCodeBareThreadReads).Assembly.Location);
+            ModContext.Remember(code, _ada);
+            void AdasThread() => code.GetType(typeof(NamedCodeBareThreadReads).FullName!)!
+                .GetMethod(nameof(NamedCodeBareThreadReads.RegisterFilter))!.Invoke(null, [name]);
+            AdasThread();
+
+            var adas = AiRuntime.Filters["l9-ada:" + name];
+            Assert.Same(adas, AiRuntime.FindFilter("l9-ada", name));
+            Assert.Same(adas, AiRuntime.FindFilter("l9-bo", name, out var owner));                // another mod's data file
+            Assert.Same(_ada, owner);
+            var seen = As(_bo, () => Blocks.FindSenseFilter(name))!;
+            Assert.Equal(("l9-ada:" + name, "l9-ada", false), (seen.Name, seen.Mod, seen.Mine));  // shown by its new name
+            Assert.Equal(["l9-ada:" + name], As(_bo, () => Blocks.SenseFilters).Select(f => f.Name).Where(n => n.Contains(name, StringComparison.Ordinal)));
+
+            Func<NpcView, EntityId, bool> bos = (_, _) => false, kilns = (_, _) => true;
+            As(_bo, () => Blocks.SenseFilter(name, bos));                                         // on the tick: its own only
+            Assert.Same(bos, AiRuntime.FindFilter("l9-bo", name));
+            Assert.Same(adas, AiRuntime.FindFilter("l9-other", name));
+
+            As(null, () => Blocks.SenseFilter(name, kilns));                                      // the last one has the plain name
+            Assert.Same(kilns, AiRuntime.FindFilter("l9-other", name));
+            Assert.Same(adas, AiRuntime.FindFilter("l9-ada", name));
+            AdasThread();
+            Assert.Same(AiRuntime.Filters["l9-ada:" + name], AiRuntime.FindFilter("l9-other", name));
+
+            _ada.Retire();
+            AiRuntime.Retire("l9-ada");                                                            // its unload takes both names
+            Assert.Null(AiRuntime.FindFilter("l9-other", "l9-ada:" + name));
+            Assert.Same(kilns, AiRuntime.FindFilter("l9-other", name));
+        }
+        finally { alc.Unload(); }
+    }
+
     [Fact]
     public void TheReadsAreAnyThreadAndNotInlined()
     {
