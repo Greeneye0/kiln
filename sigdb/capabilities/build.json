@@ -21,7 +21,7 @@
       "writes": [
         {
           "what": "simulated water through the internal Queries water writes; save regions through Build.Keep; sampled volume history through K2",
-          "at": "managed/services/Kiln.Build/WaterWorld.cs:94"
+          "at": "managed/services/Kiln.Build/WaterWorld.cs:88"
         }
       ],
       "api": [
@@ -35,7 +35,7 @@
       "evidence": [
         "managed/services/Kiln.Build/Water.cs:12-17",
         "managed/services/Kiln.Build/Water.cs:172-180",
-        "managed/services/Kiln.Build/WaterWorld.cs:91-109",
+        "managed/services/Kiln.Build/WaterWorld.cs:85-103",
         "managed/services/Kiln.Build/Journal.cs:434-500"
       ],
       "confidence": "checked",
@@ -83,7 +83,7 @@
       "writes": [
         {
           "what": "prepared whole commit blocks through kiln.build's write_blocks: per block the cells read, set (compare-and-write per cell), committed once with the same store commit build.write uses, and read back",
-          "at": "native/services/build/write_blocks.cpp:194"
+          "at": "native/services/build/write_blocks.cpp:204"
         }
       ],
       "api": [
@@ -365,7 +365,7 @@
           "literals": [
             "native/services/build/build.cpp:701 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:49 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
-            "native/services/build/internal.h:87 kBlock = 8 (commit granularity)"
+            "native/services/build/internal.h:88 kBlock = 8 (commit granularity)"
           ],
           "at": "native/services/build/block_ops.cpp:259"
         },
@@ -513,7 +513,7 @@
           "literals": [
             "native/services/build/build.cpp:701 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:49 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
-            "native/services/build/internal.h:87 kBlock = 8 (commit granularity)"
+            "native/services/build/internal.h:88 kBlock = 8 (commit granularity)"
           ],
           "at": "native/services/build/block_ops.cpp:259"
         },
@@ -1400,16 +1400,16 @@
           "literals": [
             "native/services/build/build.cpp:701 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:49 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
-            "native/services/build/internal.h:87 kBlock = 8 (commit granularity)"
+            "native/services/build/internal.h:88 kBlock = 8 (commit granularity)"
           ],
-          "at": "native/services/build/voxel.cpp:417"
+          "at": "native/services/build/voxel.cpp:426"
         }
       ],
       "evidence": [
         "native/services/build/build.cpp:706-715",
         "native/services/build/voxel.cpp:244-411",
-        "native/services/build/voxel.cpp:414-422",
-        "native/services/build/voxel.cpp:417-419"
+        "native/services/build/voxel.cpp:423-431",
+        "native/services/build/voxel.cpp:426-428"
       ],
       "confidence": "checked",
       "note": "store.layer and store.lock are resolved but not used by the write; build/StoreCommit is reached inside VoxelWrite, not called"
@@ -1441,12 +1441,12 @@
           "literals": [
             "native/services/build/policy.cpp:8 entry {i64 min[3], i64 max[3], BaseId, u32 entity, ...} min/max at +0/+0x18"
           ],
-          "at": "native/services/build/voxel.cpp:337"
+          "at": "native/services/build/voxel.cpp:346"
         }
       ],
       "evidence": [
         "native/services/build/build.cpp:720-723",
-        "native/services/build/policy.cpp:23-48"
+        "native/services/build/policy.cpp:25-50"
       ],
       "confidence": "checked",
       "note": "BuildZoneSystem singleton by name; build/BuildZoneAppend (declared) is not called"
@@ -1520,9 +1520,9 @@
           "literals": [
             "native/services/build/build.cpp:701 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:49 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
-            "native/services/build/internal.h:87 kBlock = 8 (commit granularity)"
+            "native/services/build/internal.h:88 kBlock = 8 (commit granularity)"
           ],
-          "at": "native/services/build/voxel.cpp:417"
+          "at": "native/services/build/voxel.cpp:426"
         },
         {
           "what": "places props: SpawnWrapper with the building helper's components (CurrentTransform, DisableRandomLootOnDestroy, UsedItem); removal through kiln.spawn",
@@ -1570,7 +1570,7 @@
       ],
       "evidence": [
         "native/services/build/build.cpp:615-644",
-        "native/services/build/build.cpp:763-784",
+        "native/services/build/build.cpp:766-787",
         "native/services/build/props.cpp:548-659",
         "native/core/abi/services/kiln_build.h:48"
       ],

@@ -37,7 +37,7 @@
     "managed/services/Kiln.Rules/RulesSkillCost.cs:99-115": "private static ModContext?",
     "managed/services/Kiln.Rules/RulesSkillCost.cs:113": "var rc = t->CostSet(",
     "native/core/abi/services/kiln_base_count.h:69-75": "typedef struct KilnBaseCountApi",
-    "native/services/gameplay/gameplay.cpp:587-590": "if (feat(\"gameplay.terraform",
+    "native/services/gameplay/gameplay.cpp:599-602": "if (feat(\"gameplay.terraform",
     "native/services/gameplay/hooks.cpp:343-398": "void read_terra_args",
     "native/services/gameplay/hooks.cpp:439": "out[0] = 0x18;",
     "native/services/gameplay/hooks.cpp:823": "hook_register(KILN_GAMEPLAY_HOOK_TERRAFORM",

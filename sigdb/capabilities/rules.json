@@ -44,7 +44,7 @@
         "Gameplay terraform events (Kiln.Gameplay)"
       ],
       "evidence": [
-        "native/services/gameplay/gameplay.cpp:587-590",
+        "native/services/gameplay/gameplay.cpp:599-602",
         "native/services/gameplay/hooks.cpp:343-398",
         "native/services/gameplay/hooks.cpp:823"
       ],
