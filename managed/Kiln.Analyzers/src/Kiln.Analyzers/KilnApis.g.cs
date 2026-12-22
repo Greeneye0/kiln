@@ -1424,6 +1424,7 @@ internal static partial class KilnApis
         "P:Kiln.Render.FaceDepthAvailable=ui.world_faces.depth", // Is("ui.world_faces.depth")
         "P:Kiln.Render.FacesAvailable=ui.world_faces", // Is("ui.world_faces")
         "P:Kiln.Render.GpuFramesAvailable=render.gpu_frames", // Is("render.gpu_frames")
+        "P:Kiln.Render.RingsAvailable=ui.world_faces,ui.world_faces.depth", // via Kiln.Render.FaceDepthAvailable; via Kiln.Render.FacesAvailable
         "P:Kiln.Render.SurfaceDepthAvailable=render.surface_depth", // Is("render.surface_depth")
         "P:Kiln.Render.SurfacesAvailable=render.surface_pass", // Is("render.surface_pass")
         "P:Kiln.Render.TexturesAvailable=ui.render_texture", // Is("ui.render_texture")
