@@ -24,7 +24,7 @@ Kiln.Abilities/Gems/GemPlaceholders.cs	1	0	0
 Kiln.Abilities/Gems/GemRegistry.cs	1	2	0
 Kiln.Abilities/Gems/GemSources.cs	6	0	1
 Kiln.Abilities/HitCauseTracker.cs	1	0	0
-Kiln.Abilities/ImpactInstances.cs	2	2	1
+Kiln.Abilities/ImpactInstances.cs	0	2	0
 Kiln.Abilities/ImpactNatives.cs	1	1	0
 Kiln.Abilities/Impacts.cs	1	0	0
 Kiln.Abilities/Natives.cs	3	1	0

@@ -5,6 +5,8 @@
 // game's own end path, a per-track clean-up rule owned by the mod); what to end and when is the mod's. Native side:
 // native/services/abilities/impact_watch.cpp (kiln_abilities.h impact_*). Docs: docs/kiln/services/abilities.md
 // "Impact instances".
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -540,16 +542,23 @@ public static unsafe partial class Abilities
         /// hierarchy and target while its entity lives) and finds those already live within the next Pre; it looks at
         /// them every 250 ms and posts <see cref="ImpactOrphanedEvent"/> (and <see cref="ImpactTracker.Orphaned"/>) the
         /// first time each is orphaned. With <see cref="ImpactTrackOptions.AutoRelease"/> Kiln also ends those whose
-        /// entity is gone itself, for this track. The tracker is the calling mod's and goes when it unloads.
+        /// entity is gone itself, for this track. The tracker is the calling mod's and goes when it unloads. Since 1.0, a
+        /// call from a mod that has unloaded tracks nothing and answers a tracker that is not
+        /// <see cref="ImpactTracker.Active"/>.
         /// </summary>
         /// <exception cref="InvalidOperationException">64 tracks are live already (every mod's).</exception>
         [ServerOnly, TickThreadOnly, RequiresCapability("impact.pool")]
-        public static ImpactTracker Track(Guid programOrTemplate, ImpactTrackOptions? options = null)
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static ImpactTracker Track(Guid programOrTemplate, ImpactTrackOptions? options = null) =>
+            TrackFor("Abilities.Impacts.Track", Assembly.GetCallingAssembly(), programOrTemplate, options);
+
+        private static ImpactTracker TrackFor(string api, Assembly calling, Guid programOrTemplate, ImpactTrackOptions? options)
         {
             if (programOrTemplate == Guid.Empty) throw new ArgumentException("an empty GUID", nameof(programOrTemplate));
             options ??= new ImpactTrackOptions();
             if (options.AutoReleaseAfter < TimeSpan.Zero || options.AutoReleaseAfter > TimeSpan.FromHours(24))
                 throw new ArgumentOutOfRangeException(nameof(options), "AutoReleaseAfter: 0 to 24 hours");
+            if (!ModContext.TryCallerOrRetired(api, calling, out var mod)) return new ImpactTracker(programOrTemplate, options, 0, null);
             Game.AssertTickThread();
             var t = Require(nameof(AbilitiesNative.TableV3.ImpactTrack), options.AutoRelease ? "impact.end" : "impact.pool");
             var raw = new AbilitiesNative.ImpactTrackRaw
@@ -559,7 +568,7 @@ public static unsafe partial class Abilities
                 Guid = programOrTemplate,
                 ReleaseAfterMs = (uint)options.AutoReleaseAfter.TotalMilliseconds,
             };
-            var mod = ModContext.CurrentMod;
+            if (ModContext.LateCall(api, mod)) return new ImpactTracker(programOrTemplate, options, 0, null);
             ulong handle = 0;
             var rc = t->ImpactTrack(mod?.Owner ?? Services.CallerOwner, &raw, &handle);
             if (rc == AbilitiesNative.BufferTooSmall) throw new InvalidOperationException("Abilities.Impacts.Track: 64 tracks are live already");
@@ -572,11 +581,13 @@ public static unsafe partial class Abilities
         /// <summary>Tracks a template by name (<see cref="Spawn.Lookup"/>).</summary>
         /// <exception cref="ArgumentException">No such template.</exception>
         [ServerOnly, TickThreadOnly, RequiresCapability("impact.pool")]
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public static ImpactTracker Track(string templateName, ImpactTrackOptions? options = null)
         {
+            var calling = Assembly.GetCallingAssembly();
             ArgumentException.ThrowIfNullOrEmpty(templateName);
             var info = Spawn.Lookup(templateName) ?? throw new ArgumentException($"unknown template '{templateName}'", nameof(templateName));
-            return Track(info.Id, options);
+            return TrackFor("Abilities.Impacts.Track", calling, info.Id, options);
         }
 
         /// <summary>A track whose clean-up ends its orphans whose impact entity is gone by itself, once they have been
@@ -584,23 +595,31 @@ public static unsafe partial class Abilities
         /// <c>Track(id, new() { AutoRelease = true, AutoReleaseAfter = after })</c>. The rule is the mod's: it goes when
         /// the tracker is disposed or the mod unloads.</summary>
         [ServerOnly, TickThreadOnly, RequiresCapability("impact.end")]
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public static ImpactTracker AutoRelease(Guid programOrTemplate, TimeSpan after = default) =>
-            Track(programOrTemplate, new ImpactTrackOptions { AutoRelease = true, AutoReleaseAfter = after });
+            TrackFor("Abilities.Impacts.AutoRelease", Assembly.GetCallingAssembly(), programOrTemplate,
+                new ImpactTrackOptions { AutoRelease = true, AutoReleaseAfter = after });
 
         /// <summary>Watches the pool's usage: <see cref="ImpactPoolPressureEvent"/> (and
         /// <see cref="ImpactPressureWatch.Crossed"/>) when it reaches <paramref name="percent"/> of the capacity, again
         /// after it fell below <paramref name="rearmBelow"/> (default: 5 points under the threshold, or half of a threshold
         /// of 5 % or less; 0: it fires once). Read every 12 steps (about 0.5 s on a dedicated server) while a watch exists.
-        /// The watch is the calling mod's.</summary>
+        /// The watch is the calling mod's. Since 1.0, a call from a mod that has unloaded watches nothing: the watch it
+        /// answers never fires.</summary>
         [ServerOnly, TickThreadOnly, RequiresCapability("impact.pool")]
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public static ImpactPressureWatch WatchPressure(double percent, double? rearmBelow = null)
         {
+            var calling = Assembly.GetCallingAssembly();
             if (!(percent > 0 && percent <= 100)) throw new ArgumentOutOfRangeException(nameof(percent), "above 0, at most 100");
             var below = rearmBelow ?? DefaultRearm(percent);
             if (!(below >= 0 && below <= percent)) throw new ArgumentOutOfRangeException(nameof(rearmBelow), "0 to the threshold");
+            const string api = "Abilities.Impacts.WatchPressure";
+            if (!ModContext.TryCallerOrRetired(api, calling, out var mod)) return new ImpactPressureWatch(percent, below, null);
             Game.AssertTickThread();
             Require(nameof(AbilitiesNative.TableV3.ImpactPool), "impact.pool");
-            var w = new ImpactPressureWatch(percent, below, ModContext.CurrentMod);
+            var w = new ImpactPressureWatch(percent, below, mod);
+            if (ModContext.LateCall(api, mod)) return w;
             ImpactTracking.Add(w);
             return w;
         }
@@ -647,6 +666,7 @@ internal static unsafe class ImpactTracking
     {
         if (_ticking) return;
         _ticking = true;
+        using var noModFlow = ModAttribution.WithoutModFlow();
         AbilitiesDispatch.Ensure();
         AbilitiesDispatch.Tick += OnTick;
     }
@@ -655,25 +675,29 @@ internal static unsafe class ImpactTracking
     {
         Ensure();
         Trackers.Add(t);
-        Retire(t.Mod);
+        if (!Retire(t.Mod)) Remove(t);  // it unloaded between the call's check and here
     }
 
     public static void Add(ImpactPressureWatch w)
     {
         Ensure();
-        Watches.Add(w);
-        Retire(w.Mod);
+        if (Retire(w.Mod)) Watches.Add(w);
     }
 
-    private static void Retire(ModContext? mod)
+    // False: the mod has unloaded, so nothing is to be kept for it.
+    private static bool Retire(ModContext? mod)
     {
-        if (mod is null || !Hooked.Add(mod)) return;
-        mod.Retiring += () =>
-        {
-            Hooked.Remove(mod);
-            foreach (var t in Trackers.Where(x => ReferenceEquals(x.Mod, mod)).ToList()) Remove(t);
-            foreach (var w in Watches.Where(x => ReferenceEquals(x.Mod, mod)).ToList()) Remove(w);
-        };
+        if (mod is null) return true;
+        if (Hooked.Contains(mod)) return !mod.Gone;
+        if (!mod.TryOnRetiring(() =>
+            {
+                Hooked.Remove(mod);
+                foreach (var t in Trackers.Where(x => ReferenceEquals(x.Mod, mod)).ToList()) Remove(t);
+                foreach (var w in Watches.Where(x => ReferenceEquals(x.Mod, mod)).ToList()) Remove(w);
+            }))
+            return false;
+        Hooked.Add(mod);
+        return true;
     }
 
     public static void Remove(ImpactTracker t)
