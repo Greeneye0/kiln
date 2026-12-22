@@ -81,8 +81,9 @@ internal sealed partial class JournalReversal
         internal readonly int Count = brief ? Math.Min(columns.Count, BriefColumns) : columns.Count;
         internal bool Looking = !brief;
         internal int Next, Pass = 1;
-        internal void Again() { Pass++; Moved = 0; Next = 0; Looking = !brief; }
+        internal void Again() { Pass++; Moved = 0; Changed = false; Next = 0; Looking = !brief; }
         internal long Moved;  // units this pass
+        internal bool Changed;  // a column was left for the next pass: it changed while a gate asked about it
         internal void Passed(string why) { if (!Why.Contains(why)) Why.Add(why); Next++; }
     }
 
@@ -298,9 +299,8 @@ internal sealed partial class JournalReversal
         var calls = gate?.Calls;
         if (gate?.RefusesNow(HistoryBox.Of(HistoryPart.Footprint(cells)), HistoryPart.Ground) is { } no)
         { Denied = no; return 0; }
-        // (a BasePermission that changed this very water: a later pass looks at the column again)
-        if (gate?.Calls != calls && !(Kiln.Water.World.Sample(c.Looked).Units is { } again && again.AsSpan().SequenceEqual(units)))
-        { s.Next++; return 1; }
+        // (a BasePermission that changed this very column, its water or its cells: a later pass looks at it again)
+        if (gate?.Calls != calls && !Same(c, units, s.Pour, surface, n)) { s.Changed = true; s.Next++; return 1; }
         if (Refusal(run.Rules, cells) is { Length: > 0 } refusal) { s.Passed(refusal); return 1; }
 
         Recording(run);  // room for the record before the write
@@ -371,6 +371,13 @@ internal sealed partial class JournalReversal
         while (y < voxels.Length && !Closed(voxels[y])) y++;
         return Math.Min(c.Target, (c.Run.Low + y) * (long)Water.UnitsPerCell);
     }
+    // Whether a column still holds the water it was looked at with and, to pour, is still open for `n` units on `surface`.
+    private static bool Same(SweptColumn c, ushort[] units, bool pour, long surface, int n)
+    {
+        if (Kiln.Water.World.Sample(c.Looked).Units is not { } now || !now.AsSpan().SequenceEqual(units)) return false;
+        var from = surface;
+        return !pour || OpenUpTo(c, ref from) >= surface + n && from == surface;
+    }
     private static bool Closed(Voxel v) => v.IsSolid || v.IsBuilding;
 
     // The end of looking (the columns go in order of their surfaces) or of a pass of writes.
@@ -384,7 +391,7 @@ internal sealed partial class JournalReversal
             s.Looking = false; s.Next = 0;
             return;
         }
-        if (s.Left.Units > 0 && s.Moved > 0 && s.Pass < SweepPasses) { s.Again(); return; }
+        if (s.Left.Units > 0 && (s.Moved > 0 || s.Changed) && s.Pass < SweepPasses) { s.Again(); return; }
         if (WaterShort(s.Left.Units, _waterRecorded))
             foreach (var why in s.Why) Incomplete(why);
         AddWaterRecord();  // (first: should it fail, this sweep is still the current one)

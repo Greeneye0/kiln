@@ -196,6 +196,58 @@ public sealed partial class WaterTests
         Assert.True(undo.WaterRestored > 0);
     }
 
+    // A base round all of the test's water, so that every write is asked about.
+    private static void BaseRound() => FakeBuildTable.WaterBases = [new(new(777), new(32, 52, 32), new(20, 20, 20), false)];
+
+    [Fact]
+    public async Task A_roof_a_permission_builds_while_it_is_asked_gets_no_water_on_it()
+    {
+        using var kiln = Start(out var f);
+        var row = Enumerable.Range(64, 5).Select(x => (X: x, Z: 64)).ToArray();
+        Full(f, row);
+        var box = new CellBox(64, Floor, 64, 5, 2, 1);
+        await Drain(kiln, f, 96321, box, row, 1);
+        BaseRound();
+        f.Solids = true;
+        var entry = Newest("player:96321");
+        var held = -1L;  // in and above the roof's cells
+        long High() => f.Wet.Where(w => w.Key.Y > Floor).Sum(w => (long)w.Value);
+        var options = new BuildHistoryOptions
+        {
+            BasePermission = _ =>
+            {
+                if (held >= 0 || !Walking(entry.Reversal)) return true;
+                held = High();
+                Build.Write(box with { Y = Floor + 1, SizeY = 1 }, Enumerable.Repeat(Voxel.Of(3), 5).ToArray(), new() { Journal = false });
+                return true;
+            },
+        };
+        var undo = (await kiln.Run(() => Build.UndoWith("player:96321", null, options)))!;
+        Assert.True(held >= 0, "the walk was never asked about");
+        Assert.Equal(held, High());
+        Assert.False(undo.Complete);
+    }
+
+    [Fact]
+    public async Task A_column_a_permission_changed_is_looked_at_again()
+    {
+        using var kiln = Start(out var f);
+        await kiln.Run(() => Water.Fill(Box, new() { Actor = new(96322) }));
+        f.Wet.Clear();  // it ran off, and some comes back at the end
+        BaseRound();
+        var entry = Newest("player:96322");
+        bool back = false, changed = false;
+        f.SampleRefusal = _ => { if (!back && Walking(entry.Reversal)) { back = true; f.Wet[Box.Min] = 200; } return null; };
+        var options = new BuildHistoryOptions
+        {
+            BasePermission = _ => { if (!changed && Walking(entry.Reversal)) { changed = true; f.Wet[Box.Min] = 150; } return true; },
+        };
+        var undo = (await kiln.Run(() => Build.UndoWith("player:96322", null, options)))!;
+        Assert.True(changed);
+        Assert.Equal(0, Total(f));
+        Assert.Equal(150 / 256.0, undo.WaterRestored);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
