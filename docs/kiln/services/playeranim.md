@@ -193,5 +193,5 @@ and has the highest priority. Releasing during the interruption prevents re-entr
 damage or boarding rules.
 
 Since 0.2.0-dev.33.27 the cancel key does not stop a pose. It shares the right mouse button with aiming, and it used to stop the
-pose without starting the aim. Only the mod ends a pose for good, by releasing its lease. A player who hangs on a wall can't let go
-with the cancel key while a pose plays, so release the pose when a player climbs.
+pose without starting the aim. A pose ends for good when the mod releases its lease, or when the player dies or leaves. A player who
+hangs on a wall can't let go with the cancel key while a pose plays, so release the pose when a player climbs.
