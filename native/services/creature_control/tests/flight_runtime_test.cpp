@@ -2251,6 +2251,7 @@ void test_falling_retake_and_modes() {
         auto& body = h.add_entity(3040);
         body.position = {0, 20, 0};
         const auto a = armed(h, 3040);
+        CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE);  // one call of 33.28: the new rules count
         body.actor_flags = kReadyBit;  // knocked out of the air
         h.tick();
         CHECK(h.read(a).phase == KILN_FLIGHT_FALLING && h.read(a).result == KILN_FLIGHT_NOT_READY);
@@ -4012,6 +4013,58 @@ void test_no_looks_for_an_older_flight() {
     CHECK(h.check(a).refusal == KILN_LANDING_OK && h.volume_calls == 1);
 }
 
+// A mod that knows only the calls of 33.27 sees what it saw there.
+void test_older_calls_keep_their_rules() {
+    // Out of the air the flight is over, also when the body flies again or stands.
+    for (const uint64_t later : {kFlyingBit, kGroundedBit}) {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(3320);
+        body.position = {0, 20, 0};
+        const auto a = armed(h, 3320);
+        body.actor_flags = kReadyBit;
+        h.tick();
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY && !flight_owns_body(3320));
+        body.actor_flags = kReadyBit | later;
+        h.tick(5);
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY && !flight_owns_body(3320));
+        CHECK(h.drive(a, {1, 0, 0}) != KILN_FLIGHT_ACCEPTED);
+    }
+    // The first step in the air stops the body; a take-off of 33.28 keeps the speed it has.
+    for (const bool older : {true, false}) {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(3321);
+        body.position = {0, 5, 0};
+        body.velocity = {5, 0, 0};
+        const auto a = h.authority_of(h.grant_lease(3321));
+        const auto profile = h.hover_profile();
+        KilnFlightState s{}; s.size = sizeof s;
+        if (older) CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
+        else CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT, &profile).result == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        CHECK(h.invoke_store(false, 3321, {4, 5, 6}).velocity.x == (older ? 0 : 5));
+    }
+    // A take-off that timed out on the ground is not tried again under the same lease.
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& stuck = h.add_entity(3322);
+        stuck.actor_flags = kReadyBit | kGroundedBit;
+        stuck.collider_enabled = false;
+        const auto a = h.authority_of(h.grant_lease(3322));
+        const auto profile = h.hover_profile();
+        KilnFlightState s{}; s.size = sizeof s;
+        CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
+        h.tick(55, 12);
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_TIMED_OUT);
+        stuck.collider_enabled = true;
+        CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK && s.phase == KILN_FLIGHT_TIMED_OUT);
+        h.tick(3);
+        CHECK(h.emitted.empty() && !flight_owns_body(3322));
+    }
+}
+
 // One long server step alone breaks no landing off: it looks again before it gives up.
 void test_landing_through_a_hiccup() {
     Harness h;
@@ -4238,6 +4291,7 @@ int main() {
     test_many_flyers_share_the_query();
     test_a_refused_owner_holds_nobody_up();
     test_no_looks_for_an_older_flight();
+    test_older_calls_keep_their_rules();
     test_landing_through_a_hiccup();
     test_running_goes_down_to_the_ground();
     test_running_looks_one_step_ahead();

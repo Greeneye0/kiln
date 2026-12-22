@@ -1063,7 +1063,7 @@ creator tabs, mod presets, body shape part 2) can still change what the look hol
   `GameDataClone.StartsOnGround`.
 
 They are `[Experimental("KILNX038")]` until mods have flown with them. The flight calls of earlier versions
-(`StartFlight`, `StartMomentumFlight`, `DriveFlight`, `LandFlight`, `RideSeats.RideFlight`) need no opt-in.
+(`StartFlight`, `StartMomentumFlight`, `DriveFlight`, `LandFlight`, `RideSeat.Flight`) need no opt-in.
 The JSON keys (`ai.flight`, `flightRoles.looks`, `startsOnGround`) are experimental too; they have no warning.
 
 **Since when.** 0.2.0-dev.33.28 (mod API 0.2.74).
