@@ -23,6 +23,7 @@ pub const KILN_SAVES_VERSION: u32 = 1;
 pub const KILN_SAVE_EVENT_FAILED: i32 = 3;
 pub const KILN_SAVE_EVENT_HAS_GUID: i32 = 2;
 pub const KILN_SAVE_EVENT_LOADED: i32 = 4;
+pub const KILN_SAVE_EVENT_LOADING: i32 = 6;
 pub const KILN_SAVE_EVENT_NEW_WORLD: i32 = 4;
 pub const KILN_SAVE_EVENT_SAVING: i32 = 1;
 pub const KILN_SAVE_EVENT_SNAPSHOT: i32 = 5;
