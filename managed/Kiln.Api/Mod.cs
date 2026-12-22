@@ -215,12 +215,13 @@ public sealed class ModContext
 
     /// <summary>A call of <paramref name="caller"/> comes after it was gone: the caller is <see cref="Gone"/>, or it is null (no
     /// mod's callback runs on this thread: a thread, a timer, a <c>Task.Run</c> or a continuation) and the logical thread
-    /// descends from a mod that is gone (<see cref="ModAttribution.FlowGone"/>). False for Kiln's own null caller (no flow, or
-    /// a live mod's flow), so nothing changes for live mods. Pure: it logs nothing (<see cref="LateCall"/>
-    /// does). Any thread.</summary>
+    /// descends from a mod that is gone, unless the code that calls is another mod's that still runs
+    /// (<see cref="ModAttribution.CallerGone"/>: a library's own thread, first started by the mod that is gone). False for Kiln's
+    /// own null caller (no flow, or a live mod's flow), so nothing changes for live mods. Pure: it logs nothing
+    /// (<see cref="LateCall"/> does). Any thread.</summary>
     /// <param name="caller">The calling mod as the service resolved it: <see cref="CurrentMod"/>, or
     /// <see cref="ModAttribution.Calling"/>'s answer for an any-thread API.</param>
-    internal static bool IsLateCall(ModContext? caller) => caller is null ? ModAttribution.FlowGone : caller.Gone;
+    internal static bool IsLateCall(ModContext? caller) => caller is null ? ModAttribution.CallerGone : caller.Gone;
 
     /// <summary>The one check a service makes before it acts for its caller: true when the call is late
     /// (<see cref="IsLateCall"/>), and then it logs once per mod instance and <paramref name="api"/> that the call did nothing,
@@ -308,8 +309,8 @@ public sealed class ModContext
     /// mod of the calling code (<see cref="ModAttribution.Calling"/>: its load context, the nearest mod frame above a
     /// framework frame, then the mod this logical thread descends from); else (no <paramref name="calling"/>: a member
     /// reached through a service's shared helper, several frames below the mod's call) the mod this logical thread descends
-    /// from (<see cref="ModAttribution.FlowedMod"/>: a thread, a timer, a <c>Task.Run</c> or an await the mod started in
-    /// a Kiln callback). On the tick thread, where Kiln sets <see cref="CurrentMod"/> around every entry into a mod, only the
+    /// from (<see cref="ModAttribution.FlowedCaller"/>: a thread, a timer, a <c>Task.Run</c> or an await the mod started in
+    /// a Kiln callback; a library's code on such a thread is the library's). On the tick thread, where Kiln sets <see cref="CurrentMod"/> around every entry into a mod, only the
     /// delegate's mod and the calling code's own load context count, never the flow: Kiln's own code there clears
     /// <see cref="CurrentMod"/> (not always the flow) around what it registers for itself inside a mod's entry (its own
     /// channels and handshake keys), and that must stay Kiln's. False for a late call from any of these
@@ -366,7 +367,7 @@ public sealed class ModContext
     {
         caller = (code is null ? null : OwnerOf(code)) ??
                  (Backend.Current.IsTickThread ? (calling is null ? null : OwnerOfAssembly(calling))
-                     : calling is null ? ModAttribution.FlowedMod : ModAttribution.Calling(api, calling));
+                     : calling is null ? ModAttribution.FlowedCaller : ModAttribution.Calling(api, calling));
         return !LateCall(api, caller, kind);
     }
 

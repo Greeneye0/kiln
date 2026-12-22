@@ -387,11 +387,29 @@ nothing the next load of the same mod id would see. The helpers are internal to 
   run from both places. Add none that 33.23 did not make. A refusal that only native code makes is not
   reproduced. The exception, said in the member's comment: saving a player's data, and cleanup that Kiln's revoke does not
   redo, acts as in 33.23. Kiln.Saves' data writes do it through `Store` (stored as JSON at once, never as the mod's object,
-  and nothing while a reload of the mod runs).
+  and nothing while a reload of the mod runs). Removing counts as saving: `EntityData.Clear`,
+  `CharacterData.Carried.Remove`, `RuleZones.Remove` and `AltarClasses.Remove` act too, so what a mod deletes in its
+  clean-up stays deleted.
   A member that Kiln's services call as well, some from their cleanups with the leaving mod on the thread, asks
   Kiln.Api's internal `LateFromMod("Area.Member", Assembly.GetCallingAssembly())`: a service's call is never refused.
 - **A handle's owner check.** A handle whose mod is named by its code, with no mod on the thread, was Kiln's own in 33.23.
   A later check that compares the thread's mod with the handle's must still pass there (`ToolWearRule.Dispose`).
+- **The newest load's data wins.** After a reload the old instance writes and deletes nothing in the data of its mod id. That
+  stays so when the newer load has unloaded in its turn, or failed to load. Ask `ModContext.Replaced(mod)` right before the
+  write, after 33.23's checks.
+- **Whose call it is, with no mod on the thread.** A mod's own thread, timer or `await` may call Kiln while the mod is
+  loaded, and what it adds is that mod's and goes when the mod unloads. Kiln takes the mod on the thread first, then the
+  calling code's, then the mod of the callback it was given, and last the mod that started the thread. A library that starts
+  its own thread the first time another mod uses it keeps its own name there: its calls stay the library's, also after the
+  other mod unloaded.
+- **What a Kiln service does for itself is Kiln's.** A service can start inside a mod's call, on that mod's thread, because
+  the mod was the first to use it. Its channel, window, event handlers and handshake keys are Kiln's own and stay when the
+  mod unloads (`ModAttribution.WithoutModFlow`, below).
+- **What 33.x saved as `kiln` still counts.** Before 1.0 a call from a mod's own thread was kept under `kiln`: a window's
+  place, a theme the player picked, a permission given for `kiln.command.<name>`. A member that looks up such a saved entry
+  asks for the mod's own one first and falls back to the old one (`ModContext.FiledAsKilns`), so the player loses nothing, and
+  the mod's own entry wins once there is one. Where the saved id is built from the owner and can't be looked up twice (a
+  quest, a quest NPC, a dialogue), the definition keeps its plain 33.x id.
 - **Inert handles never throw.** The handle a late call answers (an affix pool of nothing defined, a refused
   `RegistryChange`) answers its refused or empty value from every member, for every caller on every thread, and logs
   once (`ModContext.LateCall` with the gone mod it keeps weakly). A real handle whose mod really unloaded keeps its

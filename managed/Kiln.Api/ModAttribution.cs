@@ -46,6 +46,10 @@ internal static class ModAttribution
         /// <summary>The mod's id, for the late-call log line after its context was collected ("" for Kiln's tokens).</summary>
         internal string Id { get; } = mod?.Info.Id ?? "";
 
+        /// <summary>The mod shares code with others: it exports an assembly, or it uses a mod that may. Only then can another
+        /// mod's code run on a thread that carries this flow (<see cref="OtherCode"/>).</summary>
+        internal bool SharesCode { get; } = mod is not null && (mod.Info.Exports.Count > 0 || mod.Info.Dependencies.Count > 0);
+
         // Set when the mod retires or its OnBoot ends (MarkGone): the weak handle cannot answer once the context is collected,
         // and a worker the mod started can outlive that.
         private volatile bool _gone = mod is { Gone: true };
@@ -235,6 +239,33 @@ internal static class ModAttribution
     /// without a mod's flow (<see cref="WithoutModFlow{T}"/>), or once that mod is gone its own calls would read as late.</summary>
     internal static bool FlowGone => Flowed.Value is { } token && token.Gone;
 
+    /// <summary>A call with no mod on the thread comes from code that is gone: the flow is a gone mod's (<see cref="FlowGone"/>)
+    /// and the code that calls is not another, live mod's. A library that starts its thread or timer inside a call of a mod that uses
+    /// it (its first use) gives that thread the using mod's flow for good; that mod's unload must not silence the library. One
+    /// <see cref="AsyncLocal{T}"/> read while the flow's mod lives.</summary>
+    internal static bool CallerGone => FlowGone && OtherCode() is not { Gone: false };
+
+    /// <summary>The mod of a call that nothing but its thread names: the mod whose code runs, when that is another than the one
+    /// the logical thread descends from (a library's own thread that first started inside a call of a mod that uses it, or that
+    /// mod's handler on the library's thread), else <see cref="FlowedMod"/>. So what a library adds there stays when the mod that
+    /// happened to start it unloads. It may be gone, as <see cref="FlowedMod"/> may.</summary>
+    internal static ModContext? FlowedCaller => OtherCode() ?? FlowedMod;
+
+    // The nearest mod frame on the stack when it is another mod's than the flow's. Walks the stack only under the flow of a mod
+    // that shares code (FlowToken.SharesCode): no other flow can have foreign code on its thread.
+    private static ModContext? OtherCode()
+    {
+        if (Flowed.Value is not { SharesCode: true } token) return null;
+        StackFrame[] frames;
+        try { frames = new StackTrace(skipFrames: 1, fNeedFileInfo: false).GetFrames(); }
+        catch { return null; }
+        var limit = Math.Min(frames.Length, 256);
+        for (var i = 0; i < limit; i++)
+            if (frames[i].GetMethod()?.DeclaringType?.Assembly is { } assembly && ModContext.OwnerOfAssembly(assembly) is { } mod)
+                return ReferenceEquals(mod, token.Mod) ? null : mod;
+        return null;
+    }
+
     /// <summary>Marks the flow token of <paramref name="mod"/> gone (Retire and EndBoot call it, after the mod's flag flipped),
     /// so <see cref="FlowGone"/> stays true for its workers after its context is collected. It takes the token through
     /// <see cref="TokenOf"/>, not a lookup: a token another thread makes at this moment (a first dispatch to the mod off the
@@ -310,7 +341,7 @@ internal static class ModAttribution
             var kind = KindOf(caller);
             if (kind == AssemblyKind.Framework && NearestCallerAboveFramework() is { } above &&
                 ModContext.OwnerOfAssembly(above) is { } owner) return owner;
-            if (FlowedMod is { } flowed) return flowed;
+            if (FlowedCaller is { } flowed) return flowed;
             if (kind == AssemblyKind.Kiln) return null;  // Kiln's own call (rumble for a game event, say): nothing to attribute, no failure
         }
         // a gone mod's worker whose context was collected since: no "could not tell" line; the service's LateCall says it

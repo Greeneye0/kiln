@@ -6,6 +6,8 @@ namespace Kiln;
 internal static class UiModCalls
 {
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
+    // The watched mods that called from a thread of their own (no mod on it): it can still be inside a member when they unload.
+    private static readonly HashSet<ModContext> OwnThread = new(ReferenceEqualityComparer.Instance);
     private static readonly object Lock = new();
 
     /// <summary>A late call of <paramref name="api"/> (<see cref="ModContext.LateCall"/>, logged once) that
@@ -82,7 +84,8 @@ internal static class UiModCalls
     /// <summary>The refusal a retired mod's own call gets. A mod can also unload while its own thread is inside a member (no
     /// mod on the thread, still live when <see cref="TryCaller(string, out ModContext?)"/> asked): 33.x filed that call as
     /// Kiln's and threw nothing, and on such a thread an exception nobody catches ends the game. The member runs on, and what
-    /// it adds is taken away again right after.</summary>
+    /// it adds is taken away again after (<see cref="RetireAgain"/>; <see cref="Watch"/> sees to a mod that unloads later in
+    /// the member).</summary>
     internal static void RequireAlive(ModContext? mod)
     {
         if (mod is not { Alive: false }) return;
@@ -97,38 +100,54 @@ internal static class UiModCalls
         if (!ModContext.FiledAsKilns(mod)) throw new InvalidOperationException(why);
     }
 
-    /// <summary>How long after <see cref="RequireAlive"/> let a call run on what it added goes (tests set it).</summary>
+    /// <summary>How long after a mod's unload what its own thread's call still added goes the first time (tests set it).
+    /// </summary>
     internal static TimeSpan RetireAgainAfter = TimeSpan.FromSeconds(1);
 
-    // The mods whose call ran on, and when what it added goes. Under Lock.
-    private static readonly List<(ModContext Mod, long At)> Again = [];
+    /// <summary>How often: the wait doubles each time, so the last look comes about two minutes after the unload. The thread
+    /// can stand still in the middle of the member for any time.</summary>
+    internal const int RetireAgainTimes = 7;
+
+    // The gone mods whose own thread may still be inside a member: when what it added goes next, the wait after that and how
+    // many are left. Under Lock. Weak: what the call added holds the instance, so one that was collected left nothing, and
+    // this never keeps a gone mod's code loaded.
+    private static readonly List<(WeakReference<ModContext> Mod, long At, long Wait, int Left)> Again = [];
     private static IDisposable? _again;
 
     // On Kiln's own tick, not a timer's thread: that one could still run while the game and kiln.ui go down.
     private static void RetireAgain(ModContext mod)
     {
+        var wait = (long)RetireAgainAfter.TotalMilliseconds;
         lock (Lock)
         {
-            Again.Add((mod, Environment.TickCount64 + (long)RetireAgainAfter.TotalMilliseconds));
+            Again.RemoveAll(a => !a.Mod.TryGetTarget(out var m) || ReferenceEquals(m, mod));  // its waits start again
+            Again.Add((new WeakReference<ModContext>(mod), Environment.TickCount64 + wait, wait * 2, RetireAgainTimes - 1));
             _again ??= ServiceTick.Add("kiln ui unload race", static (in TickInfo _) => RetireDue());
         }
     }
 
     private static void RetireDue()
     {
-        ModContext[] due;
+        List<ModContext>? due = null;
         lock (Lock)
         {
             var now = Environment.TickCount64;
-            due = [.. Again.Where(a => now >= a.At).Select(static a => a.Mod).Distinct()];
-            if (due.Length == 0) return;
-            Again.RemoveAll(a => now >= a.At);
+            for (var i = Again.Count - 1; i >= 0; i--)
+            {
+                var a = Again[i];
+                if (now < a.At) continue;
+                var there = a.Mod.TryGetTarget(out var mod);
+                if (there) (due ??= []).Add(mod!);
+                if (there && a.Left > 0) Again[i] = (a.Mod, now + a.Wait, a.Wait * 2, a.Left - 1);
+                else Again.RemoveAt(i);
+            }
             if (Again.Count == 0)
             {
                 _again?.Dispose();
                 _again = null;
             }
         }
+        if (due is null) return;
         foreach (var mod in due)
         {
             try { UiEngine.Retire(mod); }
@@ -136,29 +155,55 @@ internal static class UiModCalls
         }
     }
 
+    /// <summary>Test hook: no gone mod waits for its later clean-ups any more.</summary>
+    internal static void ForgetRetiredForTests()
+    {
+        lock (Lock)
+        {
+            Again.Clear();
+            _again?.Dispose();
+            _again = null;
+        }
+    }
+
     /// <summary>Retires what <paramref name="mod"/> holds in Kiln.Ui when it unloads (<see cref="UiEngine.Retire"/>). A gone
     /// mod gets no subscription (<see cref="ModContext.TryOnRetiring"/>): one that retired is retired again at once, for
-    /// what its caller just added.</summary>
+    /// what its caller just added. Many members add only after this call: a mod that called from its own thread (it unloads on
+    /// the tick thread, at any point of the member) is retired again a while after its unload too
+    /// (<see cref="RetireAgain"/>).</summary>
     public static void Watch(ModContext? mod)
     {
         if (mod is null) return;
+        var ownThread = ModContext.FiledAsKilns(mod);
         lock (Lock)
         {
             if (!Watched.Contains(mod) && mod.TryOnRetiring(() =>
                 {
-                    lock (Lock) Watched.Remove(mod);
+                    bool again;
+                    lock (Lock)
+                    {
+                        Watched.Remove(mod);
+                        again = OwnThread.Remove(mod);
+                    }
                     UiEngine.Retire(mod);
+                    if (again) RetireAgain(mod);
                 }))
             {
                 Watched.Add(mod);
                 mod.UnloadStarting += () => UiEngine.HudUnloadStarting(mod);
             }
+            if (ownThread && Watched.Contains(mod)) OwnThread.Add(mod);
         }
         if (!mod.Alive)
         {
             // It retired before this call or while it ran: what the caller added is taken away again.
-            lock (Lock) Watched.Remove(mod);
+            lock (Lock)
+            {
+                Watched.Remove(mod);
+                OwnThread.Remove(mod);
+            }
             UiEngine.Retire(mod);
+            if (ownThread) RetireAgain(mod);
         }
     }
 

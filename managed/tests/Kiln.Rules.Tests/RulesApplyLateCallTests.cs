@@ -24,13 +24,13 @@ public sealed class RulesApplyLateCallTests
             : null;
     }
 
-    private static void Isolated(string scenario)
+    internal static void Isolated(string scenario, Type? scenarios = null)
     {
         var context = new StartupContext();
         try
         {
             context.LoadFromAssemblyPath(typeof(RulesApplyLateCallTests).Assembly.Location)
-                .GetType(typeof(RulesApplyLateCallScenario).FullName!)!
+                .GetType((scenarios ?? typeof(RulesApplyLateCallScenario)).FullName!)!
                 .GetMethod(scenario)!.Invoke(null, null);
         }
         catch (TargetInvocationException e) { Assert.Fail(e.InnerException!.ToString()); }
