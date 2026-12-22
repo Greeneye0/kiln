@@ -549,7 +549,7 @@ void storage_adoption() {
     g6(g.in->result.definitions.count({"storage", "living-larder:early.prop"}) != 0,
        "partial_base start still adopts front-end definitions at world_begin");
     std::string early;
-    g6(registry_live_entry_id("storage", "Not_Held_Yet", "0", &early) && early == "Not_Held_Yet",
+    g6(registry_live_entry_id("storage", "Not_Held_Yet", "0", &early) && early == "game:not_held_yet",
        "a base that waits: a code write of an entry it does not show yet goes by its name");
     g6(base_stock_container({"storage", "living-larder:early.prop", "craftingStock"}),
        "base_stock_container recognizes adopted storage entry's container trait");

@@ -8745,11 +8745,32 @@ bool registry_live_entry_id(const std::string& registry, const std::string& name
     const auto named = g.in->ids.find(prefix + game);
     if (named != g.in->ids.end() && lower(named->second) == guid) return *id = game, true;
     if (const auto it = g.kiln_by_guid.find(prefix + guid); it != g.kiln_by_guid.end()) return *id = it->second, true;
-    if (named != g.in->ids.end()) return *id = game, true;
+    // an entry a mod added through the registry, over a base prepared late: its ids hold the game's entries only (find_entry)
+    if (g.in->added_guid)
+        for (const registry::EntryRef& ref : g.in->result.added)
+            if (ref.registry == registry && !g.in->ids.count(prefix + ref.id) &&
+                lower(g.in->added_guid(registry == "loot" ? "items" : registry, ref.id)) == guid)
+                return *id = ref.id, true;
+    // review of own-item-edits: from here on the name alone; it may only name an entry the registry knows no GUID of, and never
+    // one it knows as another entry (a write refused is a code write, one on the wrong entry is a bug nobody sees)
+    uint8_t bytes[16] = {};
+    const bool has_guid = guid_parse(guid, bytes) && std::any_of(bytes, bytes + 16, [](uint8_t b) { return b != 0; });
+    if (named != g.in->ids.end()) {
+        if (!named->second.empty()) return false;
+        if (!has_guid) return *id = game, true;  // buffs, skills: their names hold their number
+    }
+    // loot: known by its item's number (two items of one name have two ids); kiln.content gives it its item's GUID
+    if (has_guid)
+        if (const auto it = g.kiln_of.find(num_key(registry, fnv1a(bytes, 16))); it != g.kiln_of.end())
+            if (const auto known = g.in->ids.find(prefix + it->second); known == g.in->ids.end() || known->second.empty()) return *id = it->second, true;
+    if (named != g.in->ids.end()) return false;
     // a base that still waits (a caller inside the store's lock could not prepare it, codefront::ready): its ids are not all
-    // there yet; by the name, which the turn that prepares it composes as before
-    if (g.in->prepare) return *id = name, true;
-    return false;
+    // there yet; by the name, which the turn that prepares it composes as before, where only one entry has it
+    if (!g.in->prepare) return false;
+    if (const uint32_t kind = kind_of(registry))
+        for (const Entry& e : reg(kind).entries)
+            if (e.name.size() == name.size() && lower(e.name) == lower(name) && lower(guid_text(e.guid)) != guid) return false;
+    return *id = name.find(':') == std::string::npos ? game : lower(name), true;
 }
 
 // gate-writes-loops: compose_changes composes the changes in turn order, each over the ones before it; a turn's candidate gets the

@@ -526,7 +526,9 @@ load order above every older mod, each relative op on the value beneath.
   mod); any other path stays a Content code write, named once in kiln.log. The write names the entry by its registry id, so an
   item the mod made itself (a block's `more-spells:blade-barrier`, a registry entry from each world's begin) takes it like a
   game item; an entry the registry holds none of (a definition whose base is no entry of that registry) stays a code write
-  too, named once in kiln.log. A run of `ContentEntry.Set` and
+  too, named once in kiln.log. So does a `Content.Apply` pattern that reaches only items mods made (`more-spells.*`; as a registry
+  edit it is `more-spells:*`), and a value of the document the registry refuses alone (another mod's exclusive edit). A run of
+  `ContentEntry.Set` and
   `GameDataEntry.Set` writes waits and lands in one registry turn (before: one turn per write, over every edit so far), before
   anything reads or writes Content, the registry or kiln.gamedata, and by the end of the step at the latest; a write the registry
   refuses then ends as a Content or GameDataEntry code write, as a refused write always did (the kiln.log line comes at that

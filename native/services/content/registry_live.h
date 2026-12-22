@@ -265,8 +265,9 @@ bool registry_live_field_alone(const std::string& registry, const std::string& f
 // The id the registry holds an entry under, for the old code APIs, which hold its game name and GUID (guid_text's form): a game
 // entry's is game:<name>, or the id made unique where two share a name; an entry a mod made is that mod's (a block's item is
 // more-spells:blade-barrier, never game:more-spells.blade-barrier). An entry the registry identifies by something else than its
-// GUID (loot, buffs, skills) goes by its name, as does one a base that still waits to be prepared does not show yet. false: the
-// registry holds no entry of it. Read only; any thread.
+// GUID goes by its number (loot: its item's) or its name (buffs, skills), as does one a base that still waits to be prepared does
+// not show yet. Never the id of another entry of that name: false then, as where the registry holds no entry of it. Read only; any
+// thread.
 bool registry_live_entry_id(const std::string& registry, const std::string& name, const std::string& guid, std::string* id);
 // gate-writes-loops: the owner's retained change (handle; 0: none yet) is the last one composed, in this world: a turn replacing it
 // (registry_live_replace) moves no other change's layer. false: one lies above it, or it is out (revoked, left out in this world).

@@ -15,7 +15,9 @@
 //   - a loop that reads as it goes (EntryAt, Get, GetJson, Set, then a read of another field of the entry) lands once;
 //   - own-item-edits: a mod's writes of the items it made (adopted by the real registry_entries_adopt, as a block's are) are
 //     registry edits under their Kiln ids, in one turn, without a warning (More Spells' 17 zones); one the registry holds no
-//     entry of stays the code band quietly; a document naming them (Content.Apply) applies.
+//     entry of stays the code band quietly; a document naming them (Content.Apply) applies;
+//   - its review: a write is on the item it names, whatever dots, case or shared names; a value a landed turn left out is the code
+//     band's, never nowhere.
 // KILN_GD_COST_N / KILN_GD_LOOP_N="300,1000,3000" (gate_writes_cost_test.sh, -O2): the numbers for the report, no checks.
 #define main registry_live_baseline_main
 #include "registry_live_test.cpp"
@@ -504,6 +506,134 @@ void gd_gate_writes_own_items() {
     g_stage_extra = {};
 }
 
+// Review of own-item-edits: which item a name reaches. Items of mods whose ids and names hold dots, one mod's id the beginning of
+// another's, another mod's item, a game item with dots, one that has a game item's name: each write is on the item it names, or
+// refused into the code band of that item; never on another one.
+struct MadeItem {
+    std::string name, mod, base;
+};
+void names_world(const std::vector<MadeItem>& made) {
+    codefront::forget(77), codefront::forget(78);
+    world();
+    g_files.clear();
+    g_generations = {{"change", 1}, {"other", 1}};
+    Registry& I = g_regs[KILN_CONTENT_ITEMS];
+    std::vector<FrontEndEntry> defs;
+    const uint8_t dotted[16] = {0xC0, 0xFF, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9};
+    for (size_t i = 0; i < made.size(); ++i) {
+        const uint8_t guid[16] = {0xC0, static_cast<uint8_t>(i), 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9};
+        add_entry(I, own_id(i), "", OWN_AT + 0x200 * i, guid);
+        I.entries.back().name = made[i].name;
+        mem<uint32_t>(OWN_AT + 0x200 * i, 10);
+        defs.push_back({false, KILN_CONTENT_ITEMS, guid_text(guid), made[i].name, made[i].base, made[i].mod, "NewContent.Register"});
+    }
+    add_entry(I, fnv1a(dotted, 16), "change.Dotted.Game_Item", OWN_AT + 0x200 * made.size(), dotted);  // the game's own, named so
+    mem<uint32_t>(OWN_AT + 0x200 * made.size(), 10);
+    const std::string game_guid = guid_text(dotted);
+    const uint32_t number = fnv1a(dotted, 16);
+    g_stage_extra = [defs, game_guid, number](RegistryLive& in) {
+        registry::BaseModel::Entry b;
+        b.id = "game:change.dotted.game_item";
+        b.fields["maxStack"] = registry::Value::integer(10);
+        in.base.registries["items"].push_back(b);
+        in.ids["items|" + b.id] = game_guid, in.nums["items|" + b.id] = number;
+        // two loot entries of items that share a name: known by their items' numbers, no GUID (model.cpp id_table)
+        in.ids["loot|game:twin"] = "", in.nums["loot|game:twin"] = 0x1001;
+        const uint8_t twin[16] = {0xD0, 1};
+        in.ids["loot|game:twin~d001"] = "", in.nums["loot|game:twin~d001"] = fnv1a(twin, 16);
+        in.adopt = [defs](RegistryLive* target) {
+            std::vector<std::string> notes;
+            return registry_entries_adopt(target, defs, &notes);
+        };
+    };
+    stage({});
+    registry_live_world_begin();
+    apply_registry_files({});
+    registry::stage::LiveTableEnv env;
+    env.bound_mod = &two_bound_mods;
+    env.generation = [] { return uint64_t(1); };
+    registry::stage::live_table(env);
+    kc::gd::g_applied.clear(), g_fell.clear(), g_log_lines.clear();
+    kc::gd_world_ready(A(0x1000), KILN_WORLD_SERVER);
+}
+void gd_gate_writes_names() {
+    const std::vector<MadeItem> made = {
+        {"change.a.b", "change", "Sword_T2"},           // change:a.b
+        {"change.a.c", "change.a", "Sword_T2"},         // change.a:c, a mod whose id holds a dot and begins with the first's
+        {"other.Blade-Barrier", "other", "Sword_T2"},   // another mod's, upper case
+        {"NoPrefix.Name", "change", "Sword_T2"},        // change:noprefix.name
+        {"sword_t2", "change", "Nothing_Of_The_Game"},  // no registry entry, and a game item's name
+    };
+    names_world(made);
+    const size_t game = made.size();
+    const auto set = [](KilnOwner owner, uint32_t id, int value) {
+        char rep[1024] = {};
+        size_t len = 0;
+        return g_gd->set_json(owner, KILN_GD_ITEMS, id, ks("maxStackSize"), ks(std::to_string(value)), rep, sizeof rep, &len) == KILN_OK && std::string(rep) == kOk;
+    };
+    const auto stack = [](size_t i) { return at<uint32_t>(OWN_AT + 0x200 * i); };
+    const uint32_t sword = at<uint32_t>(SWORD_AT), dotted = g_regs[KILN_CONTENT_ITEMS].entries.back().id;
+    std::map<size_t, std::string> ids;
+    for (size_t i = 0; i < 4; ++i) registry_live_entry_id("items", made[i].name, guid_text(g_regs[KILN_CONTENT_ITEMS].entries[3 + i].guid), &ids[i]);
+    check(ids[0] == "change:a.b" && ids[1] == "change.a:c" && ids[2] == "other:blade-barrier" && ids[3] == "change:noprefix.name",
+          "ids: " + ids[0] + ", " + ids[1] + ", " + ids[2] + ", " + ids[3]);
+    bool wrote = true;
+    for (size_t i = 0; i < made.size(); ++i) wrote = set(77, own_id(i), 20 + static_cast<int>(i)) && wrote;
+    wrote = set(77, dotted, 30) && wrote;
+    codefront::settle();
+    bool right = true;
+    for (size_t i = 0; i < made.size(); ++i) right = right && stack(i) == 20 + i;
+    check(wrote && right && stack(game) == 30, "each write is on the item it names, the game's dotted one too: " + std::to_string(stack(game)));
+    check(at<uint32_t>(SWORD_AT) == sword && kc::gd::g_applied == std::vector<std::string>{"sword_t2.maxStackSize"} && !logged("no entry"),
+          "an item the registry does not hold that has a game item's name: its own code write, the game's item untouched: " +
+              std::to_string(at<uint32_t>(SWORD_AT)) + ", " + std::to_string(kc::gd::g_applied.size()) + " in the code band");
+    // two mods, one item: the write made last lies on top, whoever owns the item
+    set(77, own_id(2), 41), set(78, own_id(2), 42);
+    codefront::settle();
+    check(stack(2) == 42, "two mods write one item: the later write wins: " + std::to_string(stack(2)));
+    // (a mod's writes are one change: its next write of anything lifts its earlier ones above the other mod's, a game item's as well)
+    const uint32_t wood = g_regs[KILN_CONTENT_ITEMS].entries[0].id;
+    set(77, wood, 61), set(78, wood, 62);
+    codefront::settle();
+    const uint32_t before = at<uint32_t>(WOOD_AT);
+    set(77, own_id(0), 43);
+    codefront::settle();
+    check(before == 62 && at<uint32_t>(WOOD_AT) == 61 && stack(2) == 41 && stack(0) == 43,
+          "own and game items keep one order: " + std::to_string(at<uint32_t>(WOOD_AT)) + ", " + std::to_string(stack(2)));
+    set(78, own_id(2), 50), set(77, own_id(2), 51), set(77, own_id(2), 52);
+    codefront::settle();
+    check(stack(2) == 52, "the other way round, and twice by one mod: " + std::to_string(stack(2)));
+    std::string id;
+    const uint8_t twin[16] = {0xD0, 1}, stranger[16] = {0xD0, 2};
+    check(registry_live_entry_id("loot", "Twin", guid_text(twin), &id) && id == "game:twin~d001", "loot of the second of two items of one name: its own entry: " + id);
+    check(!registry_live_entry_id("loot", "Twin", guid_text(stranger), &id), "loot the registry does not hold: never the entry of that name");
+    codefront::forget(77), codefront::forget(78);
+    g_generations.clear();
+    g_stage_extra = {};
+}
+
+// Review of own-item-edits: a value the registry refuses in a turn that lands is the code band's, never nowhere.
+void gd_gate_writes_left_out() {
+    names_world({{"change.zone-0", "change", "Sword_T2"}, {"change.zone-1", "change", "Sword_T2"}});
+    codefront::ojson rest;
+    size_t n = 0;
+    std::vector<std::string> kept;
+    codefront::apply(77, "change", codefront::ojson::parse(R"({"items": {"change.zone-0": {"@note": 1, "maxStackSize": 70}, "Nobody": {"@note": 2, "maxStackSize": 5}}})"),
+                     &rest, &n, &kept);
+    check(n == 1 && at<uint32_t>(OWN_AT) == 70 && rest.dump() == R"({"items":{"Nobody":{"@note":2,"maxStackSize":5}}})" && kept.size() == 1,
+          "Content.Apply: a value its landed turn left out goes back into the document: " + rest.dump());
+    std::string why;
+    check(!codefront::set(77, "change", "items", "Nobody", "maxStackSize", 5, &why) && why.find("no entry") != std::string::npos && at<uint32_t>(OWN_AT) == 70,
+          "a single write a landed turn left out is reported refused: " + why);
+    rest = {}, n = 0, kept.clear();
+    codefront::apply(77, "change", codefront::ojson::parse(R"({"items": {"change.zone-*": {"maxStackSize": 80}, "Material_*": {"maxStackSize": 90}}})"), &rest, &n, &kept);
+    check(n == 1 && rest.dump() == R"({"items":{"change.zone-*":{"maxStackSize":80}}})" && kept.size() == 1 && at<uint32_t>(STONE_AT) == 90,
+          "a pattern that reaches only items mods made stays the code band, one of game items is an edit: " + rest.dump());
+    codefront::forget(77);
+    g_generations.clear();
+    g_stage_extra = {};
+}
+
 // KILN_GD_COST_N="300,1000,3000" (gate_writes_cost_test.sh, -O2): n writes alone, the numbers; no checks.
 void gd_gate_writes_cost() {
     const char* list = std::getenv("KILN_GD_COST_N");
@@ -547,6 +677,8 @@ int main() {
         {"gd_gate_writes_refusal", gd_gate_writes_refusal},
         {"gd_gate_writes_read_loop", gd_gate_writes_read_loop},
         {"gd_gate_writes_own_items", gd_gate_writes_own_items},
+        {"gd_gate_writes_names", gd_gate_writes_names},
+        {"gd_gate_writes_left_out", gd_gate_writes_left_out},
         {"gd_gate_writes_cost", gd_gate_writes_cost},
     };
     int failed = 0;

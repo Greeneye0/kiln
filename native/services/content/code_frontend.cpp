@@ -4,6 +4,7 @@
 #include "code_frontend.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <map>
 #include <mutex>
@@ -118,6 +119,19 @@ Turn commit(KilnOwner owner, Owner& o, const std::map<Key, json>& edits, std::st
     return Turn::Landed;
 }
 
+// One edit of a turn (edits holds it under k), landed. A turn lands without what its composition refused (no entry, another mod's
+// exclusive edit): false + *why for k then, so the caller writes the code band (review of own-item-edits; before: reported landed,
+// applied nowhere).
+Turn commit_one(KilnOwner owner, Owner& o, const std::map<Key, json>& edits, const Key& k, std::string* why) {
+    std::map<Key, std::string> refused;
+    const Turn t = commit(owner, o, edits, why, &refused);
+    if (t != Turn::Landed) return t;
+    const auto it = refused.find(k);
+    if (it == refused.end()) return t;
+    o.edits.erase(k);
+    return *why = it->second, Turn::Refused;
+}
+
 // fix-gate-writes: the owner's deferred writes land in one turn with its earlier edits (the store's lock held). A write the registry
 // refuses ends in the code band (its fallback), as it did refused alone: one past the registry's edits-per-call cap (a new field past
 // it, in the order made: registry/ir.cpp refuse_over_cap), one the turn's rows name (the turn goes again without it), one a landed
@@ -184,7 +198,7 @@ void land(KilnOwner owner, Owner& o) {
             auto one = o.edits;
             one[k] = w.op;
             ++turns;
-            const Turn alone = commit(owner, o, one, &why);
+            const Turn alone = commit_one(owner, o, one, k, &why);
             if (alone != Turn::Landed) fall(w, why);
             closed = alone == Turn::Closed;
         }
@@ -245,6 +259,19 @@ bool entry_id(const std::string& registry, const std::string& entry, const uint8
     return false;
 }
 
+// A pattern without a namespace is one of game names to the registry (compose.cpp select): one that reaches only entries mods made
+// ("more-spells.*") selects nothing there, and says nothing. The store's lock held.
+bool only_made(const std::string& registry, const std::string& pattern, const Registry& r) {
+    bool any = false;
+    for (const Entry& e : r.entries) {
+        if (!registry::glob_ci(pattern, e.name)) continue;
+        std::string id;
+        if (entry_id(registry, e.name, e.guid, &id, nullptr) && id.rfind("game:", 0) == 0) return false;
+        any = true;
+    }
+    return any;
+}
+
 }  // namespace
 
 bool gate_owner(KilnOwner owner, std::string* mod) {
@@ -269,7 +296,7 @@ bool set(KilnOwner owner, const std::string& mod, const std::string& registry, c
     land(owner, o);  // fix-gate-writes: its deferred writes first, in the order made
     auto edits = o.edits;
     edits[{registry, id, field}] = kiln;
-    return commit(owner, o, edits, why) == Turn::Landed;
+    return commit_one(owner, o, edits, {registry, id, field}, why) == Turn::Landed;
 }
 
 bool defer(KilnOwner owner, const std::string& mod, const std::string& registry, const std::string& entry, const std::string& path,
@@ -372,7 +399,7 @@ bool set_field(KilnOwner owner, const std::string& mod, const std::string& regis
     land(owner, o);  // fix-gate-writes: its deferred writes first, in the order made
     auto edits = o.edits;
     edits[{registry, id, field}] = json::parse(value.dump());
-    return commit(owner, o, edits, why) == Turn::Landed;
+    return commit_one(owner, o, edits, {registry, id, field}, why) == Turn::Landed;
 }
 
 size_t reset_fields(KilnOwner owner, const std::string& registry, const std::string& entry, const std::vector<std::string>& fields,
@@ -396,6 +423,7 @@ void apply(KilnOwner owner, const std::string& mod, const ojson& doc, ojson* res
     *n = 0;
     if (!doc.is_object()) return;
     std::map<Key, json> add;
+    std::map<Key, std::array<std::string, 3>> from;  // where in the document an edit came from: (section, selector, path)
     for (const char* section : {"items", "recipes", "loot"}) {
         if (!doc.contains(section) || !doc[section].is_object()) continue;
         ojson left = ojson::object();
@@ -413,18 +441,22 @@ void apply(KilnOwner owner, const std::string& mod, const ojson& doc, ojson* res
             ojson stays = ojson::object();
             bool any = false;
             // own-item-edits: an entry kiln.content holds under this name is named by its registry id (a mod's own is not
-            // game:<name>: the registry would refuse the edit and the value, taken out of the document, would land nowhere)
-            std::string name, id = sel;
-            uint8_t guid[16] = {};
-            if (sel.find_first_of(":*?") == std::string::npos) {
+            // game:<name>: the registry would refuse the edit)
+            std::string id = lower(sel), no_entry;  // (ids are lower case: one key of an entry, however it is spelled)
+            bool resolved = sel.find(':') != std::string::npos;  // a Kiln id already
+            const auto resolve = [&] {
+                resolved = true;
+                if (!store_locked_here()) registry_live_ensure_base();  // the whole base's ids, before the lock (NS1)
                 const Look look;  // the lock below lands nothing: what waits lands before the edits, below
                 std::lock_guard lock(store_mutex());
                 const std::string s = section;
-                if (const Entry* e = reg(s == "items" ? KILN_CONTENT_ITEMS : s == "recipes" ? KILN_CONTENT_RECIPES : KILN_CONTENT_LOOT).lookup(sel))
-                    name = e->name, std::memcpy(guid, e->guid, 16);
-            }
-            std::string no_entry;
-            bool resolved = false;
+                const Registry& r = reg(s == "items" ? KILN_CONTENT_ITEMS : s == "recipes" ? KILN_CONTENT_RECIPES : KILN_CONTENT_LOOT);
+                if (sel.find_first_of("*?") != std::string::npos) {
+                    if (only_made(s, sel, r)) no_entry = "the pattern reaches only " + s + " mods made; a registry edit names them \"<mod>:<name>\"";
+                } else if (const Entry* e = r.lookup(sel)) {
+                    entry_id(s, e->name, e->guid, &id, &no_entry);
+                }
+            };
             for (const auto& [k, v] : body.items()) {
                 if (k.empty() || k[0] == '@') {
                     stays[k] = v;
@@ -433,13 +465,10 @@ void apply(KilnOwner owner, const std::string& mod, const ojson& doc, ojson* res
                 std::string field, why;
                 json kiln;
                 if (registry_live_content_field(section, k, json::parse(v.dump()), &field, &kiln, &why)) {
-                    if (!name.empty() && !resolved) {
-                        resolved = true;
-                        if (!store_locked_here()) registry_live_ensure_base();  // the whole base's ids, before the lock (NS1)
-                        entry_id(section, name, guid, &id, &no_entry);
-                    }
+                    if (!resolved) resolve();
                     if (no_entry.empty()) {
                         add[{section, id, field}] = kiln;
+                        from[{section, id, field}] = {section, sel, k};
                         continue;
                     }
                     why = no_entry;
@@ -464,13 +493,28 @@ void apply(KilnOwner owner, const std::string& mod, const ojson& doc, ojson* res
     auto edits = o.edits;
     for (const auto& [k, v] : add) edits[k] = v;
     std::string why;
-    if (commit(owner, o, edits, &why) != Turn::Landed) {
+    std::map<Key, std::string> refused;
+    if (commit(owner, o, edits, &why, &refused) != Turn::Landed) {
         // the registry refused the turn: the whole document stays the code band, as before the Gate, said
         if (kept) kept->push_back("its values could not be registry edits (" + why + "): the document applies as Content code");
         *rest = doc;
         return;
     }
     *n = add.size();
+    // review of own-item-edits: what the landed turn left out (no entry, another mod's exclusive edit) goes back into the document
+    // for the code band, as a deferred write does (land); before, it was taken out and applied nowhere, unsaid
+    for (const auto& [k, reason] : refused) {
+        const auto it = from.find(k);
+        if (it == from.end()) continue;  // an earlier edit of the owner's
+        const auto& [section, sel, path] = it->second;
+        o.edits.erase(k);
+        --*n;
+        const ojson& body = doc[section][sel];
+        ojson& back = (*rest)[section][sel];
+        for (const auto& [name, v] : body.items())
+            if (name == path || (!name.empty() && name[0] == '@')) back[name] = v;
+        if (kept) kept->push_back(section + " " + sel + "." + path + ": stays the code band (" + reason + ")");
+    }
 }
 
 void ready(KilnOwner owner) {
