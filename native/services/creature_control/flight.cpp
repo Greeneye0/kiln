@@ -46,6 +46,9 @@ constexpr double kCornerRayMargin = 0.07;
 // The volume query reads whole 0.5 m cells and can't prove a partly filled one, so the box starts on the next cell
 // boundary above the ground, as the rider rescue's does (world/rider_landing_checks.h, voxel_floor).
 constexpr double kVoxelCell = 0.5, kVoxelFloorGap = 0.001953125;
+// The game deletes a creature that leaves the world sideways. A flying body's middle stays this far inside; the game
+// moves a body by at most this much time in one step.
+constexpr double kEdgeMargin = 1, kEdgeStep = 0.05;
 constexpr uint32_t kStopSequence = 20;  // Flying.stopFlyingSequence, 16 bytes (types_guard.h)
 constexpr uint32_t kRidingSwitches = KILN_WORLD_RIDING_CARRY | KILN_WORLD_RIDING_FLIGHT;
 constexpr char kRiddenRow[] = "creature_control.flight.ridden";
@@ -644,6 +647,35 @@ void abandon_landing(Flight& f, uint32_t why) {
 
 bool near_landing(const Landing& landing, const KilnVec3& current, double radius = 0.2) {
     return std::hypot(landing.site.x - current.x, landing.site.z - current.z) <= radius;
+}
+
+// The lines a flying body doesn't cross: kEdgeMargin inside the sides of the playable area. Unknown: none.
+struct Edge {
+    bool known = false;
+    double min_x = 0, max_x = 0, min_z = 0, max_z = 0;
+};
+
+Edge world_edge() {
+    KilnQueryPlayableBounds box{};
+    box.size = sizeof box;
+    if (queries->header.size < offsetof(KilnQueriesApi, playable_bounds) + sizeof(queries->playable_bounds) ||
+        !queries->playable_bounds || queries->playable_bounds(&box) != KILN_OK || !box.ok) return {};
+    return {true, box.min.x + kEdgeMargin, box.max.x - kEdgeMargin, box.min.z + kEdgeMargin, box.max.z - kEdgeMargin};
+}
+
+// One axis of a velocity: towards a line no faster than reaches it in one step, and past it not at all.
+float short_of(float v, double at, double low, double high) {
+    if (v > 0) return std::min(v, static_cast<float>(std::max(0.0, high - at) / kEdgeStep));
+    if (v < 0) return std::max(v, -static_cast<float>(std::max(0.0, at - low) / kEdgeStep));
+    return v;
+}
+
+// Cuts only the speed towards a side of the world, so the body slides along it as along a wall.
+void hold_inside(const Edge& edge, KilnEntity entity, FlightVector& v) {
+    KilnVec3 p{};
+    if (!edge.known || !position_of(entity, p)) return;
+    v.x = short_of(v.x, p.x, edge.min_x, edge.max_x);
+    v.z = short_of(v.z, p.z, edge.min_z, edge.max_z);
 }
 
 struct LandingTick {
@@ -1338,6 +1370,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
         logf(KILN_LOG_INFO, "flight input program #%u follows creature control broker #%u", info.engine_id, broker_id);
     status(KILN_CAP_REASON_NONE, "");
     const float dt = static_cast<float>(std::min<uint32_t>(tick->clock_delta, 12)) / 60;
+    const Edge edge = world_edge();
     {
         std::lock_guard lock(flights_mu);  // the loop calls kiln.queries, kiln.world reads and the broker: none calls back here
         for (auto it = flights.begin(); it != flights.end();) {
@@ -1384,6 +1417,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
                 FlightVector keep{};
                 if (!f.velocity_order && !velocity_of(f.authority.body.entity, keep)) continue;
                 f.velocity = f.velocity_order ? f.order : keep;
+                hold_inside(edge, f.authority.body.entity, f.velocity);
                 Frame entry{f.owner, f.authority, {}, {}, f.velocity, !f.start_sent, false, true, true};
                 entry.enter = entry.quiet = true;
                 frames.push_back(entry);
@@ -1461,6 +1495,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
                     f.velocity = actual;  // until the mode takes over, the body keeps what it has: no step writes a stop
                 }
             }
+            hold_inside(edge, f.authority.body.entity, f.velocity);
             if (!steer || (f.clearance < 0 && !as_is)) move = {};
             frames.push_back(Frame{f.owner, f.authority, move, has_command || ordered ? f.look : FlightVector{}, f.velocity,
                 start, stop, steer, controlled || as_is, as_is});

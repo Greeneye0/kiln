@@ -263,6 +263,7 @@ struct Harness {
     uint32_t volume_calls = 0;
     std::function<bool(double x, double z, double* y)> floor_at;  // set: the terrain, instead of floor_y
     const char* ray_reason = nullptr;                             // set: rays answer not ok, for this reason
+    bool bounds_known = false;  // kiln.queries playable_bounds: x and z from 0 to 1000 when set
     bool water_wet = false, water_ok = true;
     KilnResult water_rc = KILN_OK;
     uint32_t water_calls = 0;
@@ -544,6 +545,13 @@ struct Harness {
         }
         return KILN_OK;
     }
+    static KilnResult KILN_CALL queries_playable_bounds(KilnQueryPlayableBounds* out) {
+        CHECK(out->size == sizeof *out);
+        out->ok = g_h->bounds_known;
+        out->min = {0, 0, 0};
+        out->max = {1000, 500, 1000};
+        return KILN_OK;
+    }
     static KilnResult KILN_CALL queries_water(KilnOwner, const KilnQueryWaterRequest* req, KilnQueryWaterResult* out) {
         CHECK(req->size == sizeof *req && !req->reserved && out->size >= sizeof *out);
         ++g_h->water_calls;
@@ -760,6 +768,7 @@ struct Harness {
         queries_api.ray_voxels_by = &queries_ray_voxels_by;
         queries_api.placement_volume_by = &queries_placement_volume_by;
         queries_api.water = &queries_water;
+        queries_api.playable_bounds = &queries_playable_bounds;
         attachments_api.header = {sizeof attachments_api, KILN_ATTACHMENTS_VERSION};
         attachments_api.watch = &attachments_watch;
         attachments_api.unwatch = &attachments_unwatch;
@@ -3499,6 +3508,113 @@ void test_attitude_reading() {
 
 }  // namespace
 
+namespace {
+
+// A creature that leaves the world sideways is deleted: a flying body stops 1 m before the side.
+void test_world_edge() {
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        h.bounds_known = true;  // 0 to 1000 on x and z
+        auto& body = h.add_entity(3070);
+        body.position = {500, 30, 500};
+        const auto a = flying(h, 3070, h.hover_profile());
+        const auto step = [&](const FlightVector& order) {
+            CHECK(h.fly(a, order) == KILN_FLIGHT_ACCEPTED);
+            h.tick(1, 3);  // 0.05 s, the longest the game moves a body in one step
+            return h.invoke_store(true, 3070).velocity;
+        };
+        step({});
+        for (const bool along_x : {true, false}) for (const float sign : {1.f, -1.f}) for (const double away : {30.0, 4.0, 1.0}) {
+            body.position = {500, 30, 500};
+            double& at = along_x ? body.position.x : body.position.z;
+            at = sign > 0 ? 1000 - away : away;
+            FlightVector order{7, 1, 7};
+            (along_x ? order.x : order.z) = 90 * sign;
+            for (int i = 0; i < 30; ++i) {
+                const auto v = step(order);
+                CHECK(v.y == 1 && (along_x ? v.z : v.x) == 7);  // only the speed towards the edge is cut
+                body.position.x += v.x * 0.05, body.position.z += v.z * 0.05;
+                CHECK(at >= 1 - 1e-4 && at <= 999 + 1e-4);
+            }
+            CHECK(std::abs(at - (sign > 0 ? 999 : 1)) < 1e-3);
+        }
+        // Past the line already: not pushed back, it only can't go farther out.
+        body.position = {999.5, 30, 500};
+        CHECK(step({90, 0, 0}).x == 0);
+        CHECK(step({-90, 0, 0}).x == -90);
+        const auto slide = step({0, 0, 20});
+        CHECK(slide.x == 0 && slide.z == 20);
+        CHECK(h.read(a).commanded[0] == 0);
+        // A box that isn't known holds nothing back; set again, it counts from the next step.
+        h.bounds_known = false;
+        CHECK(step({90, 0, 0}).x == 90);
+        h.bounds_known = true;
+        CHECK(step({90, 0, 0}).x == 0);
+    }
+    // The modes' own speed, too.
+    for (const bool momentum : {false, true}) {
+        Harness h;
+        CHECK(h.register_flight());
+        h.bounds_known = true;
+        auto& body = h.add_entity(3071);
+        body.position = {998.8, 30, 500};  // 0.2 m short of the line: less than the mode's own 6 m/s
+        const auto a = armed(h, 3071, momentum);
+        body.velocity = {20, 0, 0};
+        CHECK(h.drive(a, {1, 0, 0}) == KILN_FLIGHT_ACCEPTED);
+        h.tick(1, 3);
+        CHECK(std::abs(h.invoke_store(true, 3071).velocity.x - 4) < 0.01f);
+    }
+    // And the speed Kiln keeps for a landing at a run without an order.
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        h.tick();
+        h.bounds_known = true;
+        auto& body = h.add_entity(3072);
+        body.position = {998.75, 2, 500};
+        body.velocity = {12, 0, 0};
+        body.collider_ground_distance = 2;
+        const auto a = h.authority_of(h.grant_lease(3072));
+        const auto profile = h.momentum_profile(20, 8, 20, 24, 2, 90);
+        KilnFlightState s{}; s.size = sizeof s;
+        CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK);
+        for (int i = 0; i < 2; ++i) h.tick(), h.invoke_store(false, 3072), h.invoke_store(true, 3072);
+        CHECK(h.land(a, KILN_LAND_RUNNING).refusal == KILN_LANDING_OK);
+        h.tick();
+        const auto v = h.invoke_store(true, 3072).velocity;
+        CHECK(std::abs(v.x - 5) < 0.01f && v.y == -3);
+    }
+    // The take-off at a run is flight's from the step of entry; ground orders are not flight's at all.
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        h.bounds_known = true;
+        auto& body = h.add_entity(3073);
+        body.actor_flags = kReadyBit | kGroundedBit;
+        body.position = {998.8, 0, 500};
+        const auto lease = h.grant_lease(3073, KILN_CONTROL_ROLE_RIDDEN);
+        with_ground_program(h);
+        const auto a = h.authority_of(lease);
+        auto command = gallop(lease);
+        uint32_t result = KILN_GROUND_UNAVAILABLE;
+        h.tick();
+        CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
+        h.tick();
+        CHECK(body.read_input_world_move().x == 1);
+        body.velocity = {12, 0, 0};
+        const auto profile = h.hover_profile();
+        CHECK(h.take_off(a, KILN_TAKE_OFF_RUNNING, &profile).result == KILN_FLIGHT_ACCEPTED);
+        CHECK(h.fly(a, {12, 4, 0}) == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        body.actor_flags = kReadyBit | kFlyingBit;
+        const auto wrote = h.invoke_store(true, 3073, {0, 0, 0});
+        CHECK(std::abs(wrote.velocity.x - 4) < 0.01f && wrote.velocity.y == 4);
+    }
+}
+
+}  // namespace
+
 int main() {
     test_registration_and_gamefunctions_current_entity_id();
     test_grounded_takeoff_collider_gate_and_retry();
@@ -3534,6 +3650,7 @@ int main() {
     test_attitude_note_ends();
     test_attitude_off_alone();
     test_attitude_reading();
+    test_world_edge();
     test_ground_program_dependencies();
     test_ground_cleanup_and_resubmission();
     test_jump_capability_on_world_change();
