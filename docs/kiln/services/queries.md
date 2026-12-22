@@ -228,7 +228,7 @@ if (Queries.RayUsage() is { Refused: > 0 } u)
 ```
 
 It reads Kiln's own counts: it asks the game nothing, uses no ray, and needs no capability. On the tick thread of a
-server world; null before the world's first step, or with a `kiln.queries` older than 1.0. While the world runs its
+server world; null before the world's first step, and without `kiln.queries` or with one older than 1.0. While the world runs its
 first step, `Step` is 0 and nothing is counted yet. A step in which nobody asked gives its number and zeros. Only the
 last finished step is kept: to see more, read it each step.
 

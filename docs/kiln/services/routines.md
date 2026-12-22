@@ -127,6 +127,31 @@ walk, and a player's or a mod's GoTo, Reset, `HoldAt` or `Follow` still suspends
 | `Routines.SettleJob(Villager, invocation, RoutineJobOutcome)` | ends the job task at work under that invocation (from its `Working` task event): `Done` completes it, `Failed`, `NoIngredients`, `NoOutputSpace` refuse it with that reason. One result per job; false when he is not at work under it |
 | `Routines.DefineStation(name, RoutineStation)` / `RemoveStation(name)` | the calling mod's station for its `job` windows: spots, the stock and room each job reserves, and the job's effect |
 
+```csharp
+// once, in OnLoad: the miller works by day and walks to the market in the evening
+var day = Blocks.Define("millers-day", new RoutineBlock
+{
+    Windows =
+    [
+        new RoutineWindow(6 * 60, 18 * 60, new JobTask { Station = "mill", Radius = 2, Height = 1.5, Minutes = 30 }),
+        new RoutineWindow(18 * 60, 21 * 60, new GoToTask { Place = "market", Radius = 3, Height = 1.5 }),
+    ],
+});
+
+// in every world, on the tick thread
+if (!Capabilities.Is("routines.anchors") || !Capabilities.Is("routines.jobs")) return;
+Routines.SetPlace(miller, "market", market);
+Routines.DefineStation("mill", new RoutineStation
+{
+    Spots = [millstone],
+    Needs = [new RoutineStock(chest, grain, 5)],
+    Room = [new RoutineRoom(shelf, 1)],
+    Work = Grind,  // Task<RoutineJobOutcome> Grind(RoutineJob job): the one effect of a job, with job.Id as its request id
+});
+var result = await Routines.Assign(miller, day);
+if (!result.Ok) Log.Warn($"no routine for the miller: {result.Reason}");
+```
+
 **Arrival.** On the server tick, Kiln resolves one live villager for the roster id and checks the server session,
 entity generation, current schedule window, `CurrentTransform` and `TeleportCount`. A missing read suspends
 travel and preserves the last counter for the next readable step. The worker must be within `radius` horizontally
