@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
 namespace kcc {
 
@@ -15,7 +16,7 @@ struct FlightTuning {
     float horizontal_mps, climb_mps, acceleration_mps2, ceiling_metres;
 };
 
-enum class FlightPhase : uint32_t { Grounded, TakingOff, Airborne, Landing, TimedOut, LostAuthority };
+enum class FlightPhase : uint32_t { Grounded, TakingOff, Airborne, Landing, TimedOut, LostAuthority, Falling };
 
 inline bool recent_flight_store(uint64_t step, uint64_t observed) {
     return observed && observed < step && step - observed == 1;
@@ -43,14 +44,18 @@ inline bool flight_input(const FlightVector& v, FlightVector* out) {
     return true;
 }
 
+// Kiln has no limits of its own (since 1.0): any finite value above zero, and an infinite ceiling for none.
+inline bool positive(float n) { return std::isfinite(n) && n > 0; }
+
 inline bool valid_tuning(const FlightTuning& v) {
-    const auto within = [](float n, float lo, float hi) { return n >= lo && n <= hi; };
-    return within(v.horizontal_mps, 0.5f, 60) && within(v.climb_mps, 0.5f, 20) &&
-           within(v.acceleration_mps2, 0.5f, 60) && within(v.ceiling_metres, 2, 200);
+    return positive(v.horizontal_mps) && positive(v.climb_mps) && positive(v.acceleration_mps2) &&
+           (positive(v.ceiling_metres) || v.ceiling_metres == std::numeric_limits<float>::infinity());
 }
 
+// `coasting`: the body is faster than the mode's limits on purpose (a velocity order, a flyer taken over), so the mode
+// brakes it from the speed it has instead of cutting it down to them in one step.
 inline FlightVector hover_velocity(const FlightVector& velocity, const FlightVector& input, const FlightTuning& tuning,
-                                   float dt, float clearance, bool floor_known) {
+                                   float dt, float clearance, bool floor_known, bool coasting = false) {
     // An unreadable column cannot establish either the ceiling or clearance for descent.
     if (!floor_known || dt <= 0) return {};
     const FlightVector target{tuning.horizontal_mps * input.x, tuning.climb_mps * input.y, tuning.horizontal_mps * input.z};
@@ -58,13 +63,16 @@ inline FlightVector hover_velocity(const FlightVector& velocity, const FlightVec
     const float n = std::hypot(delta.x, delta.y, delta.z);
     const float factor = n > 0 ? std::min(1.0f, tuning.acceleration_mps2 * dt / n) : 0;
     FlightVector next{velocity.x + delta.x * factor, velocity.y + delta.y * factor, velocity.z + delta.z * factor};
+    const float limit = coasting ? std::max(tuning.horizontal_mps, std::hypot(velocity.x, velocity.z)) : tuning.horizontal_mps;
     const float cap = std::hypot(next.x, next.z);
-    if (cap > tuning.horizontal_mps) {
-        next.x *= tuning.horizontal_mps / cap;
-        next.z *= tuning.horizontal_mps / cap;
+    if (cap > limit) {
+        next.x *= limit / cap;
+        next.z *= limit / cap;
     }
     const float up = std::max(0.0f, (tuning.ceiling_metres - clearance) / dt);
-    next.y = std::clamp(next.y, -tuning.climb_mps, std::min(up, tuning.climb_mps));
+    const float rise = coasting ? std::max(tuning.climb_mps, velocity.y) : tuning.climb_mps;
+    const float sink = coasting ? std::max(tuning.climb_mps, -velocity.y) : tuning.climb_mps;
+    next.y = std::clamp(next.y, -sink, std::min(up, rise));
     return next;
 }
 

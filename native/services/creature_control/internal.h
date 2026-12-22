@@ -52,7 +52,6 @@ void jump_report(uint32_t reason, const std::string& why);
 void ground_report(uint32_t reason, const std::string& why);
 bool world_stopping(uint64_t epoch);
 bool flight_runtime_allowed();
-bool ridden_flight_allowed();
 
 bool flight_register(const KilnWorldApi* world, bool landing_layout, bool profile_layout, std::string* why);
 void flight_pre(uint64_t epoch, uint32_t broker_program_id, const KilnTickInfo* tick, uint64_t sim_ns);
@@ -71,6 +70,7 @@ KilnResult flight_cancel_landing(KilnOwner owner, const KilnFlightAuthority*, Ki
 void flight_profiles_report(uint32_t reason, const std::string& why);
 void landing_report(uint32_t reason, const std::string& why);
 void flight_report(uint32_t reason, const std::string& why);
+void ridden_report(uint32_t reason, const std::string& why);
 
 void program_publish(std::vector<Op>&& ops);  // replaces what the program has not run yet
 struct ProgramCounters {
