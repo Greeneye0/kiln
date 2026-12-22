@@ -172,11 +172,15 @@ class Nodes:
                          preventFromRest=False, speedController=speed or _SPEED)
 
     def blend(self, name, input_hash, items, loop=True, circular=True, smoothing=0.2, additive=None, speed=None, fixed=False):
-        """A 1D blend space. `items`: [(value, clip GUID, duration, has_sequences)], by rising value."""
-        its = [{"mode": "Regular", "parameterValue": float(v), "applySpeedMultiplier": True, "animationDuration": float(d),
-                "animation": g, "animationGenderAlternative": ZERO, "animationHash": {"value": fnv_guid(g)},
-                "animationGenderAlternativeHash": {"value": 0}, "hasSequences": bool(h), "inputId": {"value": 0}}
-               for v, g, d, h in items]
+        """A 1D blend space. `items`, by rising value: (value, clip GUID, duration, has_sequences), or (value, node id) for another node's pose."""
+        its = []
+        for it in items:
+            v, what = it[0], it[1]
+            clip = len(it) > 2
+            its.append({"mode": "Regular" if clip else "Advanced", "parameterValue": float(v), "applySpeedMultiplier": True,
+                        "animationDuration": float(it[2]) if clip else 0.0, "animation": what if clip else ZERO, "animationGenderAlternative": ZERO,
+                        "animationHash": {"value": fnv_guid(what) if clip else 0}, "animationGenderAlternativeHash": {"value": 0},
+                        "hasSequences": bool(it[3]) if clip else False, "inputId": {"value": 0 if clip else what}})
         ref = additive or ZERO
         return self._add("BlendSpace_1D", name, items=its, useParameterInputPin=False, parameterHash={"value": input_hash},
                          parameterPinInputHash={"value": 0}, loopMode="Auto", additiveType="Additive_LocalSpace" if additive else "None",

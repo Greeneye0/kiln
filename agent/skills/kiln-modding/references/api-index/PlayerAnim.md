@@ -3,10 +3,15 @@
 ## ActorAnimations `0.2.58` — Animation-only requests on the authoritative server world.
 - `static DefineSequence(BootContext boot, string name, Guid state, TimeSpan duration) -> bool` — Declares a one-shot animation of an actor during the mod's `Mod.OnBoot`.
 - `static FindSequence(string mod, string name) -> ActorSequenceInfo?` `upcoming` — Mod `mod`'s actor sequence `name` as `ActorAnimations.DefineSequence` declared it in this process, and whether the...
+- `static GraphInputId(string name) -> uint` `upcoming` — The id of a number in an animation graph, for `ActorAnimations.HoldGraphInput` and `ActorAnimations.GraphInputOf`...
+- `static GraphInputOf(EntityId actor, uint input) -> float?` `upcoming` — What the creature's graph was given as `input` in the last server step, whoever wrote it: the game or a mod's hold.
+- `static GraphStateOf(EntityId actor) -> uint?` `upcoming` — The id of the state the creature's graph was asked for in the last server step: the game's choice, or what a hold...
+- `static HoldGraphInput(EntityId actor, uint input, float value, int priority = 0) -> AnimationRequest` `upcoming` — Holds a number of a creature's animation graph from the next server step on, until it is released, the mod unloads...
 - `static OverrideLocomotion(EntityId actor, Guid? idle, Guid? moving, int priority = 0) -> AnimationRequest` — Supplies the actor's declared idle and moving states.
 - `static OverrideLocomotionStates(EntityId actor, uint? idle, uint? moving, int priority = 0) -> AnimationRequest` — Supplies idle and moving state IDs from a body's animation registry.
 - `static Play(EntityId actor, string sequence, int priority = 0) -> AnimationRequest` — Requests this mod's declared animation on the actor.
 - `static Release(AnimationLease lease) -> bool` — Releases an owned request.
+- `static SetGraphInput(AnimationLease lease, float value) -> bool` `upcoming` — A new value for a held number, from the next server step on.
 - `static SetLocomotion(AnimationLease lease, Guid? idle, Guid? moving) -> bool` — Updates an owned locomotion request in place.
 - `static SetLocomotionStates(AnimationLease lease, uint? idle, uint? moving) -> bool` — Updates an owned locomotion request using state IDs from a body's animation registry.
 
@@ -20,6 +25,7 @@
 - `State { get; init; } -> Guid` — The actor's animation state it plays, as declared.
 
 ## AnimationLease `0.2.58` — A world- and spawn-qualified request owned by the mod that made it.
+- `Reason { get; } -> string?` `upcoming` — Why the request isn't playing, in words, when Kiln knows more than `AnimationLease.Status` says; null while it plays...
 - `Status { get; } -> AnimationPlaybackStatus` — The status of this request.
 
 ## AnimationPlaybackStatus `0.2.58` — The life of an animation request.

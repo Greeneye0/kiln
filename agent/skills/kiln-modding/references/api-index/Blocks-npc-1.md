@@ -105,6 +105,8 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Circular { get; init; } -> bool?` — The input wraps around, as a direction does (-180 is 180).
 - `Clips { get; init; } -> IDictionary<string, string>` — Value of the input -> the glTF animation that plays there.
 - `Input { get; init; } -> string` — An input the engine fills (`moveDirection`, `hitDirection`, `lookYaw`, ...), or a name of your own a sequence sets.
+- `Nested { get; init; } -> IDictionary<string, BlendSpace>` `upcoming` — Value of the input -> the blend that plays there, mixed by an input of its own.
+- `Smoothing { get; init; } -> double?` `upcoming` — The engine's smoothing of the input, 0.2 without it; -1: none, for a number that already changes smoothly.
 
 ## Bodies — The game's bodies.
 - `static readonly Fisher -> BodyBlock` — The fisher trader.

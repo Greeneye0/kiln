@@ -911,7 +911,6 @@
           "fields": {
             "attach": 16,
             "end": 40,
-            "end_as": 72,
             "force_end": 64,
             "header": 0,
             "open": 8,
@@ -920,10 +919,10 @@
             "update": 24,
             "watch": 48
           },
-          "size": 80
+          "size": 72
         }
       },
-      "sha256": "6a6d5ae07efb9ba8712f59fc4a5367e0baf6d293112541faf42ada50951a8ae8"
+      "sha256": "26afa41af90e12706fe50b971c629844a7bfdf7181d41bda7a5dc88830e6fb64"
     },
     "native/core/abi/services/kiln_attributes.h": {
       "function_macros": [],
@@ -3543,29 +3542,23 @@
             "bind_body": 8,
             "body_retired": 64,
             "can_drive": 32,
-            "cancel_landing": 192,
-            "check_landing": 176,
             "drive_flight": 128,
-            "drive_flight_velocity": 160,
             "drive_ground": 96,
             "header": 0,
             "inspect_flight": 136,
-            "land": 184,
             "land_flight": 144,
             "next_request": 80,
             "notices": 48,
             "quarantine": 56,
             "query_control": 24,
-            "read_flight": 168,
             "release_body": 88,
             "release_control": 40,
             "retire_mover": 112,
             "root_policy": 72,
             "spawn_mover": 104,
-            "start_flight": 120,
-            "take_off": 152
+            "start_flight": 120
           },
-          "size": 200
+          "size": 152
         },
         "KilnFlightAuthority": {
           "align": 8,
@@ -3591,17 +3584,6 @@
           },
           "size": 72
         },
-        "KilnFlightLanding": {
-          "align": 8,
-          "fields": {
-            "flags": 8,
-            "reserved": 12,
-            "site": 16,
-            "size": 0,
-            "style": 4
-          },
-          "size": 40
-        },
         "KilnFlightProfile": {
           "align": 4,
           "fields": {
@@ -3615,29 +3597,6 @@
             "turn_degrees_per_second": 28
           },
           "size": 32
-        },
-        "KilnFlightReading": {
-          "align": 8,
-          "fields": {
-            "attitude": 160,
-            "command_step": 24,
-            "commanded": 44,
-            "flags": 68,
-            "ground": 60,
-            "height": 56,
-            "landing": 104,
-            "landing_broken": 152,
-            "mode": 64,
-            "phase": 4,
-            "profile": 72,
-            "reserved": 156,
-            "result": 8,
-            "size": 0,
-            "step": 16,
-            "take_off": 12,
-            "velocity": 32
-          },
-          "size": 176
         },
         "KilnFlightState": {
           "align": 8,
@@ -3653,33 +3612,6 @@
             "velocity_z": 32
           },
           "size": 40
-        },
-        "KilnFlightTakeOff": {
-          "align": 4,
-          "fields": {
-            "flags": 8,
-            "profile": 16,
-            "reserved": 12,
-            "size": 0,
-            "style": 4
-          },
-          "size": 48
-        },
-        "KilnFlightVelocity": {
-          "align": 8,
-          "fields": {
-            "attitude": 72,
-            "authority": 8,
-            "flags": 4,
-            "look_x": 60,
-            "look_y": 64,
-            "look_z": 68,
-            "size": 0,
-            "velocity_x": 48,
-            "velocity_y": 52,
-            "velocity_z": 56
-          },
-          "size": 88
         },
         "KilnGroundDriveCommand": {
           "align": 8,
@@ -3698,18 +3630,6 @@
           },
           "size": 72
         },
-        "KilnLandingCheck": {
-          "align": 8,
-          "fields": {
-            "flags": 8,
-            "refusal": 4,
-            "reserved": 12,
-            "site": 16,
-            "size": 0,
-            "step": 40
-          },
-          "size": 48
-        },
         "KilnMoverSpawnCommand": {
           "align": 8,
           "fields": {
@@ -3723,7 +3643,7 @@
           "size": 56
         }
       },
-      "sha256": "49f7da61fa135cdf312430316484c12ee840c84a67fee3a431ff4740df256d4d"
+      "sha256": "29333417b8f191e1b8677cd07bc38e2c5e4d7ffc85ee85f3ec672f34675d6c37"
     },
     "native/core/abi/services/kiln_creatures.h": {
       "function_macros": [
@@ -3902,6 +3822,13 @@
             "gate_below": 344,
             "gate_set": 336,
             "get": 64,
+            "graph_input_get": 488,
+            "graph_input_hold": 456,
+            "graph_input_hold_state": 480,
+            "graph_input_release": 472,
+            "graph_input_set": 464,
+            "graph_of": 504,
+            "graph_state_get": 496,
             "header": 0,
             "inspect": 48,
             "npc_command": 160,
@@ -3935,7 +3862,7 @@
             "villager_brains_status": 328,
             "villager_return_to_post": 416
           },
-          "size": 456
+          "size": 512
         },
         "KilnCreaturesStatus": {
           "align": 8,
@@ -4086,7 +4013,7 @@
           "size": 216
         }
       },
-      "sha256": "02ac6a5afed98b92a3b842012ee0d35fe80691442f68461ae4befc8495af5493"
+      "sha256": "99eac0f3a9c2143221f6aa9a4526ec9887d7932a403ffe9dc1f9b6cfde94dbdb"
     },
     "native/core/abi/services/kiln_decisions.h": {
       "function_macros": [],
@@ -17101,12 +17028,12 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "7dc0b3f4e24e5bb90e333050d87b394711b5a11f66284d7ae8aac69f1b497493",
+    "src/layout.rs": "08ea01d6e713792b193a792ec50eb4a2ee51e4c029ccf4e895b896edd499bd03",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
     "src/services/kiln_assets_vfx.rs": "90ed8ce5ad512bbf4f002db3277bc3b439d648ca437a58d4477eac4ce46c3b81",
-    "src/services/kiln_attachments.rs": "e783d3b406c389b17b572df45fa5b23d7d62f6819a1e450a87933a4bc1b06135",
+    "src/services/kiln_attachments.rs": "77f14a59c1d3e4c6df3c5ce3290a751220e96ad97b6238b3dbc394fc618e826f",
     "src/services/kiln_attributes.rs": "a38abfd19f3ac830b3114e5a32b0b3d9c48e67e154895cc1d6ed4499cbf0e3e6",
     "src/services/kiln_audio.rs": "4b55dac549580bbbbdc56062190ece8e05469ddf755ad5fc1da989b2139a975f",
     "src/services/kiln_base_count.rs": "c12fe9ed109a1ac4076d3a893e770d29411ea7fbbb27b1f894b4315014513042",
@@ -17135,8 +17062,8 @@
     "src/services/kiln_combat_shelter.rs": "dcff034c19d3adafcabcd8c60bc8054adaec731df566a0ae6aee1926577b964a",
     "src/services/kiln_component_changes.rs": "91d043f6b4257e141af61bc4659fcb8a5d3be65dbcdfac9d338dc9910f108288",
     "src/services/kiln_content.rs": "5714ffb3b8c31b10e2f90f1cdd57d4fc7cbf24366bab2ee14e59efa169fe9e64",
-    "src/services/kiln_creature_control.rs": "91ebea9113718870dc551865bd2d673d9f8d50747da7a99840b2ddfa2d74db4f",
-    "src/services/kiln_creatures.rs": "09c2c25ebfeea22f1f87b5a5c66f22edfd97f47e16999f3e3f53ff3aac161701",
+    "src/services/kiln_creature_control.rs": "1982418a4503d0af4be1c87c99f79a22283ac5187701842e8c106c807c2496cd",
+    "src/services/kiln_creatures.rs": "f74d0b0cd0d9f4ecfae7284eb7c1579acfcca677ad5abc4c2f2301f88e32150d",
     "src/services/kiln_decisions.rs": "f9d377e84fd02ce4eed6cb8e7c0120eeac441fc710a60c5fcff008998db8b6ab",
     "src/services/kiln_eml.rs": "f14dcf2521847e30d61ed8d7e8bce6dbcb4196b6155f09e89702df3c9c8e194b",
     "src/services/kiln_eml_archive.rs": "60b3c01d20c6bfd91ed2c85f9e0fd5fcadf2564fc1e91204f93fb8387ba2970e",

@@ -286,3 +286,7 @@ override Kiln.FlightBlock.GetHashCode() -> int
 override Kiln.FlightBlock.ToString() -> string!
 static Kiln.FlightBlock.operator !=(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
 static Kiln.FlightBlock.operator ==(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
+Kiln.BlendSpace.Nested.get -> System.Collections.Generic.IDictionary<string!, Kiln.BlendSpace!>!
+Kiln.BlendSpace.Nested.init -> void
+Kiln.BlendSpace.Smoothing.get -> double?
+Kiln.BlendSpace.Smoothing.init -> void
