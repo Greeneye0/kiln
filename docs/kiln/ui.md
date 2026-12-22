@@ -904,7 +904,9 @@ EntityId target = Ui.Screens.Current.Target;           // the same entity on any
 | `GameScreen.Target` | the entity a chest-style screen is about: a storage chest's (StorageChest, CommerceProductChest) or a production station's (FactoryCrafting) | `ui.screens` |
 
 **Which screens.** Backpack: the backpack screen, or the in-game menu while it draws the player's slots (not its crafting
-tab, map or journal). Chest: a storage chest (HUD StorageChest) and the commerce-product chest that uses the same screen.
+tab, map or journal). That includes the menu's Character tab when the menu was opened on another one: a left or right
+panel then stands beside the game's whole Character page (left of it, on a wide screen right of its stats box), so it does
+not cover the page's buttons and numbers, and under Kiln's extra-equipment panel where the strip holds only one. Chest: a storage chest (HUD StorageChest) and the commerce-product chest that uses the same screen.
 Not: stations and factories (use `Ui.Crafting.AddPanel` with `AtFactories`), loot chests, the play view, any other screen.
 
 **The chest's entity.** `InventoryScreen.Container` is the entity the game's chest screen reads the other inventory from

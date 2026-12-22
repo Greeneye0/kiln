@@ -246,7 +246,8 @@ internal static class EquipmentPanel
     // (570, 400, 570) centred on its canvas, the stats box running past the right one, so the right of the screen is taken.
     // Nothing left of the middle reaches further than the stat labels, 616 units out in English
     // (docs/re/game-ui.md "The Character page's layout"). The panel stands at the screen's left edge, in what is left.
-    private const float ClearOfLabels = 640;  // units left of the canvas middle the panel stays out of (labels, and 24 spare)
+    private const float PageLeft = 616, PageRight = 889;  // units from the canvas middle: the labels' and the stats box's outer edges
+    private const float ClearOfLabels = PageLeft + 24;    // units left of the middle the panel stays out of
     private const float ClearOfSlots = 567;   // the outer column of slot tiles (tools, rings: no labels beside them)
     private const float BelowLabels = 80;     // the labelled rows end above this far under the canvas middle
     private const float Narrowest = 200;      // a strip narrower than this (in units) is no place for the panel
@@ -259,10 +260,7 @@ internal static class EquipmentPanel
     /// <paramref name="game"/> (the window's shape at the game's default UI scale until the game's is read).</summary>
     internal static Box Place(float screenW, float screenH, float scale, UiScaleInfo game, int slots)
     {
-        var known = game.FromGame && game.CanvasWidth > 0 && game.CanvasHeight > 0;
-        var aspect = screenW / screenH / (16f / 9);
-        var canvasW = known ? game.CanvasWidth : 1920 * Math.Max(1, aspect);
-        var canvasH = known ? game.CanvasHeight : 1080 * Math.Max(1, 1 / aspect);
+        var (canvasW, canvasH) = Canvas(screenW, screenH, game);
         float ux = screenW / canvasW, uy = screenH / canvasH;  // overlay pixels per unit of the game's canvas
         var margin = 8 * ux;
         var wanted = 316 * scale;
@@ -276,16 +274,39 @@ internal static class EquipmentPanel
         return new(margin, screenH - margin - height, width, height);
     }
 
-    // Render thread: the panel's right edge in the overlay frame it was last drawn in.
-    private static ulong _drawnFrame;
-    private static float _drawnRight;
+    // The game's canvas in its units; the window's shape at the default UI scale until the game's is read.
+    private static (float W, float H) Canvas(float screenW, float screenH, UiScaleInfo game)
+    {
+        if (game.FromGame && game.CanvasWidth > 0 && game.CanvasHeight > 0) return (game.CanvasWidth, game.CanvasHeight);
+        var aspect = screenW / screenH / (16f / 9);
+        return (1920 * Math.Max(1, aspect), 1080 * Math.Max(1, 1 / aspect));
+    }
 
-    /// <summary>How far in from the left the panel reaches in overlay frame <paramref name="frame"/> (0: not drawn),
-    /// for the other panels beside the game's slots, which draw after it.</summary>
-    internal static float TakenLeft(ulong frame) => frame == _drawnFrame ? _drawnRight : 0;
+    /// <summary>The Character page's outer edges in overlay pixels, the stat labels' on the left and the stats box's on the
+    /// right, and the narrowest strip beside it that is a place for a panel.</summary>
+    internal static (float Left, float Right, float Narrowest) Page(float screenW, float screenH, UiScaleInfo game)
+    {
+        var ux = screenW / Canvas(screenW, screenH, game).W;
+        return (screenW / 2 - PageLeft * ux, screenW / 2 + PageRight * ux, Narrowest * ux);
+    }
+
+    /// <summary>Render thread: where the panel stands in this overlay frame (null: not drawn), for the panels beside the
+    /// game's slots, which draw after it.</summary>
+    internal static Box? Drawn { get; private set; }
+
+    /// <summary>Whether the game's menu shows its Character tab, extra slots or not. The menu and the screen are read apart
+    /// while the UI thread goes on, so a frame or two between them is the same menu. False without the tab reader.</summary>
+    internal static bool CharacterShown()
+    {
+        var menu = ReadMenu();
+        if (menu.Generation == 0 || menu.Frame == 0) return false;
+        var screen = CurrentScreen();
+        return SharedMenu(screen) && Math.Abs((long)(screen.Frame - menu.Frame)) <= 2;
+    }
 
     internal static void Draw(UiDraw ui)
     {
+        Drawn = null;
         if (Current is not { } visit) return;
         if (!(ui.Width >= 1 && ui.Height >= 1)) return;  // a minimised window: no place to work out, the visit goes on
         var check = CheckLive(visit, Available(ui), out var sheet);
@@ -302,7 +323,7 @@ internal static class EquipmentPanel
             var box = Place(ui.Width, ui.Height, ui.Scale, UiGameLook.Scale, sheet.Slots.Length);
             ui.NextWindowPos(box.X, box.Y, 1);
             ui.NextWindowSize(box.W, box.H, 1);
-            (_drawnFrame, _drawnRight) = (ui.FrameNumber, box.X + box.W);
+            Drawn = box;
             var flags = ImGuiFlags.NoResize | ImGuiFlags.NoMove | ImGuiFlags.NoCollapse;
             if (!focused) flags |= ImGuiFlags.NoFocusOnAppearing | ImGuiFlags.NoNav;
             if (focused && visit.FocusFrames == 2) ui.FocusNextWindow();

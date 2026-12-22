@@ -1817,5 +1817,8 @@ For where Kiln's equipment panel can stand (kiln#408). RVAs are 27410447's. Read
   the centred columns **[hyp: not seen at those shapes]**.
 - "Customize Appearance" (`0xdbcfb0`, "vanityInternalLayout") opens with "characterArea" and puts its grid after it;
   how far it reaches was not measured **[hyp]**.
+- The tabbed menu keeps the HUD screen it was opened with on every tab, so on Character `screen_view` still answers
+  "backpack" (HUD 4 or 9), its slots being the worn gear: right of them (+428) stands the info box. Kiln's side panels
+  therefore dock beside the page's outer edges (-616 and +889) on this tab **[hyp: from the code, not seen]**.
 - The canvas' UI-scale factor (system `+0xf48`): the only direct stores found write 1.0 (`0xa4b236`, `0xa5c8b0`); no
   setting that changes it was found. Kiln computes from the live canvas anyway.
