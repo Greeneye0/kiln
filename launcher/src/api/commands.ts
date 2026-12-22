@@ -3993,7 +3993,7 @@ export const COMMANDS = [
   "updates_crucible_install",
   "mod_updates_rows",
   "mod_updates_plan",
-  "mod_updates_update",
+  "mod_updates_update", "mod_updates_switch",
   "mod_updates_apply_queued",
   "mod_updates_cancel",
   "mod_updates_history",

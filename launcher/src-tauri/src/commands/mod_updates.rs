@@ -29,7 +29,8 @@ mod imp {
     use kiln_manage::net::{self, Transport};
     use kiln_manage::paths::DataDirs;
     use kiln_manage::profile::Profile;
-    use kiln_manage::task::NoProgress;
+    use kiln_manage::semver::{ApiRequirement, SemVersion};
+    use kiln_manage::task::{NoProgress, Progress};
     use kiln_manage::updates::apply::{self, Ctx, Outcome, Plan, Ready, Wanted};
     use kiln_manage::updates::choice::{self, Choice};
     use kiln_manage::updates::{auto, before, history, ModUpdateStatus};
@@ -64,6 +65,27 @@ mod imp {
         let version = crate::commands::crucible::launcher_version();
         let crucible = service.as_ref().map(|(endpoints, t)| Crucible::new(endpoints, t.as_ref() as &dyn Transport, &version));
         f(&Ctx { dirs, game: game.as_ref(), github: &github, nexus: catalog.as_deref(), crucible: crucible.as_ref(), running })
+    }
+
+    /// Where a Kiln that admits `api` can be had: "game" (this launcher brings it), "launcher" (a launcher update
+    /// brings it, `newer` being that update's mod API), or None: none is out.
+    fn kiln_from(api: &str, newer: Option<&str>) -> Option<&'static str> {
+        let need = ApiRequirement::try_parse(api).ok()?;
+        let admits = |v: &str| SemVersion::try_parse(v).is_some_and(|v| need.admits_here(&v));
+        if admits(kiln_manage::profile::KILN_API) {
+            return Some("game");
+        }
+        newer.is_some_and(admits).then_some("launcher")
+    }
+
+    /// `kiln` beside every entry of `list` that needs a newer mod API: where that Kiln can be had (null: nowhere yet).
+    fn say_kiln(list: &mut Value) {
+        let newer = crate::selfupdate::status().available.and_then(|a| a.api);
+        for item in list.as_array_mut().into_iter().flatten() {
+            let Some(api) = item.get("api").and_then(Value::as_str) else { continue };
+            let from = kiln_from(api, newer.as_deref());
+            item["kiln"] = from.map_or(Value::Null, Value::from);
+        }
     }
 
     /// The statuses of the last check, without a request to any source.
@@ -141,9 +163,11 @@ mod imp {
         let queued: Vec<Ready> = apply::queued(dirs).unwrap_or_default().into_iter().filter(|r| r.profile == p.id && r.created == p.created).collect();
         let news: Vec<history::Entry> = auto::untold(dirs).unwrap_or_default().into_iter().filter(|e| e.profile == p.id && e.created == p.created).collect();
         let loaded = choice::load(dirs);
+        let mut blocked = to_value(offers.blocked)?;
+        say_kiln(&mut blocked);
         Ok(serde_json::json!({
             "offered": offers.offered,
-            "blocked": offers.blocked,
+            "blocked": blocked,
             "packs": packs(dirs, &p),
             "goBack": go_back(&entries, &p),
             "queued": queued,
@@ -183,10 +207,34 @@ mod imp {
             let dirs = dirs()?;
             let statuses = statuses()?;
             with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| {
-                to_value(apply::plan(ctx, &profile, &wanted(ctx, statuses, mods.as_deref(), &confirmed), &mut NoProgress)?)
+                let mut plan = to_value(apply::plan(ctx, &profile, &wanted(ctx, statuses, mods.as_deref(), &confirmed), &mut NoProgress)?)?;
+                say_kiln(&mut plan["blocked"]);
+                Ok(plan)
             })
         })
         .await
+    }
+
+    /// The downloads of the plan's groups go in, except a group that would bring a mod the plan did not show (one the
+    /// new version needs, added or switched on): that one comes back in `asks`, and [`switch`] takes the answer.
+    fn run(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, progress: &mut dyn Progress) -> Result<(Vec<Outcome>, Vec<Ready>), Error> {
+        let fetched = apply::fetch(ctx, plan, groups, progress)?;
+        let (mut outcomes, mut asks) = (Vec::new(), Vec::new());
+        for ready in fetched.ready {
+            if brings_more(plan, &ready) {
+                asks.push(ready);
+                continue;
+            }
+            progress.stage("switch");
+            outcomes.push(apply::switch(ctx, &ready)?);
+        }
+        outcomes.extend(fetched.failed.into_iter().map(Outcome::Failed));
+        Ok((outcomes, asks))
+    }
+
+    fn brings_more(plan: &Plan, ready: &Ready) -> bool {
+        let shown = plan.groups.iter().find(|g| g.id == ready.group);
+        ready.mods.iter().any(|m| !shown.is_some_and(|g| g.mods.iter().any(|p| p.kind == m.kind && p.id == m.id)))
     }
 
     pub(super) async fn update(app: AppHandle, game_id: Option<String>, plan: Value, groups: Option<Vec<String>>) -> Result<TaskId, Error> {
@@ -200,11 +248,26 @@ mod imp {
         };
         Ok(spawn_task(&app, "mod_updates_update", title, move |p| {
             with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| {
-                let outcomes = apply::update(ctx, &plan, groups.as_deref(), p)?;
+                let (outcomes, asks) = run(ctx, &plan, groups.as_deref(), p)?;
                 log_outcomes(&outcomes);
-                to_value(outcomes)
+                let mut outcomes = to_value(outcomes)?;
+                say_kiln(&mut outcomes);
+                Ok(serde_json::json!({ "outcomes": outcomes, "asks": asks }))
             })
         }))
+    }
+
+    /// The player said yes to what a new version brings along (an entry of `asks`).
+    pub(super) async fn switch(game_id: Option<String>, ready: Value) -> Result<Value, Error> {
+        let ready: Ready = serde_json::from_value(ready).map_err(|e| Error::invalid(format!("That is not a waiting update: {e}")))?;
+        blocking(move || {
+            with_ctx(&dirs()?, game_id.as_deref(), &running_or_starting, |ctx| {
+                let outcomes = [apply::switch(ctx, &ready)?];
+                log_outcomes(&outcomes);
+                to_value(&outcomes[0])
+            })
+        })
+        .await
     }
 
     /// What waits for a closed game goes in, for every profile. No network.
@@ -346,6 +409,19 @@ mod imp {
         use kiln_manage::library::LibraryRef;
         use kiln_manage::profile::ProfileMod;
 
+        /// "Update Kiln" is offered only when a Kiln new enough can be had: from this launcher, or from a newer one.
+        #[test]
+        fn a_newer_kiln_is_offered_only_where_one_can_be_had() {
+            let bundled = SemVersion::try_parse(kiln_manage::profile::KILN_API).unwrap();
+            let next = format!("{}.{}.{}", bundled.major, bundled.minor, bundled.patch + 1);
+            let after = format!("{}.{}.{}", bundled.major, bundled.minor, bundled.patch + 2);
+            assert_eq!(kiln_from(kiln_manage::profile::KILN_API, None), Some("game"));
+            assert_eq!(kiln_from(&next, None), None);
+            assert_eq!(kiln_from(&next, Some(&next)), Some("launcher"));
+            assert_eq!(kiln_from(&after, Some(&next)), None);
+            assert_eq!(kiln_from("not a version", Some(&next)), None);
+        }
+
         /// "Go back to X" is offered for the version the profile has now, from the newest update that brought it; not
         /// after an Undo, not once the player picked another version, and not for a deleted profile of the same id.
         #[test]
@@ -391,6 +467,7 @@ mod imp {
     pub(super) async fn read_rows(_: Option<String>, _: String) -> Result<Value, Error> { no() }
     pub(super) async fn plan(_: Option<String>, _: String, _: Option<Vec<String>>, _: Vec<String>) -> Result<Value, Error> { no() }
     pub(super) async fn update(_: AppHandle, _: Option<String>, _: Value, _: Option<Vec<String>>) -> Result<TaskId, Error> { no() }
+    pub(super) async fn switch(_: Option<String>, _: Value) -> Result<Value, Error> { no() }
     pub(super) async fn apply_at_play(_: String) -> Result<Value, Error> { no() }
     pub(super) fn notes() -> Vec<String> { Vec::new() }
     pub(super) async fn cancel(_: String, _: String) -> Result<bool, Error> { no() }
@@ -422,10 +499,17 @@ pub async fn mod_updates_plan(game_id: Option<String>, profile: String, mods: Op
     imp::plan(game_id, profile, mods, confirmed).await
 }
 
-/// Update and Update all (a task; result `apply::Outcome[]`).
+/// Update and Update all (a task; result `{outcomes: apply::Outcome[], asks: apply::Ready[]}`: `asks` are downloaded and
+/// wait for an answer, as they would bring a mod the plan did not show).
 #[tauri::command]
 pub async fn mod_updates_update(app: AppHandle, game_id: Option<String>, plan: Value, groups: Option<Vec<String>>) -> Result<TaskId, Error> {
     imp::update(app, game_id, plan, groups).await
+}
+
+/// Yes to an entry of `asks` (`apply::Outcome`).
+#[tauri::command]
+pub async fn mod_updates_switch(game_id: Option<String>, ready: Value) -> Result<Value, Error> {
+    imp::switch(game_id, ready).await
 }
 
 /// Play's first step: what waited for the game goes in (`apply::Outcome[]`).

@@ -430,6 +430,7 @@ pub fn run() {
             commands::mod_updates::mod_updates_rows,
             commands::mod_updates::mod_updates_plan,
             commands::mod_updates::mod_updates_update,
+            commands::mod_updates::mod_updates_switch,
             commands::mod_updates::mod_updates_apply_queued,
             commands::mod_updates::mod_updates_cancel,
             commands::mod_updates::mod_updates_history,
