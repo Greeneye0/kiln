@@ -10837,12 +10837,12 @@
       "notChecked": "Impossibile controllare {name}. Controlla di nuovo.",
       "sourceMoved": "La fonte degli aggiornamenti di {name} si è spostata. Prima va confermata.",
       "notNewer": "{name} non ha una versione più recente.",
-      "noChecksum": "Kiln non può controllare il download di {name}. Prendilo dalla sua pagina.",
+      "noChecksum": "Kiln non può controllare il download di {name}. Scaricala dalla sua pagina.",
       "needsNewerKiln": "{name} {version} richiede un Kiln più recente.",
       "notPremium": "Nexus Mods richiede Premium per scaricare {name} da qui. Prendila dalla sua pagina.",
       "pinned": "{name} viene da un modpack e si aggiorna con lui.",
       "stays": "Hai scelto di restare su questa versione di {name}.",
-      "undone": "Sei tornato indietro da {name} {version}. È ancora nell’elenco delle versioni della mod.",
+      "undone": "Hai annullato l’aggiornamento {version} di {name}. La versione è ancora nell’elenco delle versioni della mod.",
       "unavailable": "{name} non si può aggiornare da qui."
     },
     "short": {
@@ -10853,7 +10853,7 @@
       "notPremium": "Nexus Mods richiede Premium per questo",
       "pinned": "La porta un modpack",
       "stays": "Hai scelto di restare su questa versione",
-      "undone": "Sei tornato indietro da questa versione",
+      "undone": "Hai annullato questo aggiornamento",
       "unavailable": "Non si può aggiornare da qui"
     },
     "ask": {
@@ -10974,7 +10974,7 @@
       "removed": "{name} è stata di nuovo rimossa",
       "canceled": "Annullato. Chiudendo il gioco non cambia nulla.",
       "notWaiting": "Non era più in attesa.",
-      "afterClose": "Aggiornato dopo la chiusura del gioco: {names}",
+      "afterClose": "Aggiornamento eseguito dopo la chiusura del gioco: {names}",
       "notApplied": "Aggiornamento non riuscito: {names}",
       "notAppliedAll": "Gli aggiornamenti in attesa non sono stati installati",
       "atStart": "Sul tuo ultimo aggiornamento",
@@ -11011,7 +11011,8 @@
       "sharedHint": "Lascialo disattivato, a meno che tu non sappia che il tuo server accetta un’altra versione.",
       "newer": "Un Kiln Launcher più recente ha salvato queste scelte, quindi gli aggiornamenti automatici sono disattivati.",
       "unreadable": "Kiln non riesce a leggere le scelte salvate, quindi gli aggiornamenti automatici sono disattivati. Cambiandone una vengono salvate di nuovo.",
-      "notSaved": "La scelta non è stata salvata"
+      "notSaved": "La scelta non è stata salvata",
+      "checkMore": "Spento: Kiln controlla quando premi Cerca aggiornamenti sopra le tue mod, e comunque una volta al giorno finché gli aggiornamenti automatici sono attivi. Il controllo legge soltanto le pagine che le tue mod indicano."
     },
     "server": {
       "live": "Pronto. Attivo al prossimo riavvio.",
@@ -11020,15 +11021,15 @@
       "takenBack": "Ritirato. Il server resta sulla versione che ha.",
       "backAtRestart": "Torna indietro al prossimo riavvio: {names}",
       "backStaged": "Il server resta acceso. Torna indietro al prossimo riavvio.",
-      "loaded": "Caricati all'ultimo avvio: {names}",
-      "quiet": "Ora sul server: {names}. Il server non dice se si è caricato.",
-      "half": "Si è caricata solo una parte dell'aggiornamento. Non caricati: {names}",
+      "loaded": "Caricate all'ultimo avvio: {names}",
+      "quiet": "Ora sul server: {names}. Il server non dice se il caricamento è riuscito.",
+      "half": "Si è caricata solo una parte dell'aggiornamento. Non caricate: {names}",
       "noneLoaded": "L'aggiornamento non si è caricato: {names}",
       "says": "Il server dice di {name}: {why}",
       "takeAll": "Ritira tutto l'aggiornamento",
       "planStaged": "Il server resta acceso. L'aggiornamento si attiva al prossimo riavvio.",
       "auto": "Aggiorna da sole le mod di questo server",
-      "autoHint": "Solo le mod impostate su Automatico, e mai una che serve anche ai giocatori. Kiln non riavvia mai il server per questo.",
+      "autoHint": "Solo le mod impostate su Automatici, e mai una che serve anche ai giocatori. Kiln non riavvia mai il server per questo.",
       "autoUpdated": {
         "one": "{server}: {count} mod si è aggiornata da sola.",
         "other": "{server}: {count} mod si sono aggiornate da sole."
@@ -11062,7 +11063,13 @@
         "part": "La connessione si è interrotta a metà. Forse sul server c'è solo una parte di questo aggiornamento. Quando risponde di nuovo, ritira l'aggiornamento, oppure riavvia il server e guarda cosa si carica.",
         "needsStop": "Questo può cambiare solo a server fermo. Fermalo, poi riprova.",
         "busy": "È in corso un altro aggiornamento di questo server. Riprova tra poco."
-      }
-    }
+      },
+      "unknown": {
+        "one": "Kiln non può sapere se {count} di queste mod va bene per questo server.",
+        "other": "Kiln non può sapere se {count} di queste mod vanno bene per questo server."
+      },
+      "unknownFit": "Kiln non può sapere se {name} {version} va bene per questo server."
+    },
+    "whereHint": "Kiln cerca lì le versioni più nuove e scarica da lì quando la mod viene aggiornata."
   }
 }

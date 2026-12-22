@@ -11328,17 +11328,17 @@
     }
   },
   "modInstall": {
-    "update": "Zaktualizuj do {version}",
+    "update": "Aktualizuj do {version}",
     "newUpload": "Pobierz nowy plik",
     "newUploadOf": "{version}, wgrana ponownie",
-    "updateButton": "Zaktualizuj",
+    "updateButton": "Aktualizuj",
     "updateCount": {
-      "one": "Zaktualizuj {count} mod",
-      "few": "Zaktualizuj {count} mody",
-      "many": "Zaktualizuj {count} modów",
-      "other": "Zaktualizuj {count} moda"
+      "one": "Aktualizuj {count} mod",
+      "few": "Aktualizuj {count} mody",
+      "many": "Aktualizuj {count} modów",
+      "other": "Aktualizuj {count} moda"
     },
-    "updateAll": "Zaktualizuj wszystko ({count})",
+    "updateAll": "Aktualizuj wszystko ({count})",
     "whatsNew": "Co nowego",
     "checking": "Sprawdzanie…",
     "updating": "Aktualizowanie…",
@@ -11346,8 +11346,8 @@
     "openPage": "Otwórz stronę",
     "checkAgain": "Sprawdź ponownie",
     "tryAgain": "Spróbuj ponownie",
-    "updateKiln": "Zaktualizuj Kiln",
-    "updateKilnThenMod": "Zaktualizuj Kiln, potem mod",
+    "updateKiln": "Aktualizuj Kiln",
+    "updateKilnThenMod": "Aktualizuj Kiln, potem mod",
     "noKilnYet": "Nie wyszedł jeszcze Kiln, na którym działa.",
     "updatesWith": "Aktualizuje się z {pack}",
     "manageMyself": "Zarządzaj samodzielnie",
@@ -11399,15 +11399,15 @@
       "canGoBack": "Jeśli nie zadziała, możesz wrócić do {from}."
     },
     "window": {
-      "title": "Zaktualizuj",
-      "titleOne": "Zaktualizuj {name}",
-      "titleAll": "Zaktualizuj wszystko",
+      "title": "Aktualizuj",
+      "titleOne": "Aktualizuj {name}",
+      "titleAll": "Aktualizuj wszystko",
       "titleResult": "Aktualizacje",
       "planning": "Sprawdzanie, co by się zmieniło…",
       "working": "Pobieranie i sprawdzanie…",
       "nothing": "Nie ma nic do zaktualizowania.",
       "notUpdating": "Bez aktualizacji",
-      "include": "Zaktualizuj {name}",
+      "include": "Aktualizuj {name}",
       "fits": "Pasuje do twojego Kiln",
       "size": "Do pobrania: {size}",
       "published": "Wydana: {date}",
@@ -11451,9 +11451,9 @@
         "many": "{count} bez aktualizacji",
         "other": "{count} bez aktualizacji"
       },
-      "addAndUpdate": "Dodaj i zaktualizuj",
+      "addAndUpdate": "Dodaj i aktualizuj",
       "notNow": "Nie teraz",
-      "updateAnyway": "Zaktualizuj mimo to"
+      "updateAnyway": "Aktualizuj mimo to"
     },
     "fail": {
       "network": "Pobieranie się urwało.",
@@ -11474,7 +11474,7 @@
       "serverElsewhere": "Serwer działa na innym komputerze.",
       "packBrings": "Ten mod pochodzi z modpacka.",
       "packCopy": "To kopia z paczki Crucible.",
-      "fromNexus": "Aktualizacje z Nexus Mods czekają, aż naciśniesz Zaktualizuj.",
+      "fromNexus": "Aktualizacje z Nexus Mods czekają, aż naciśniesz Aktualizuj.",
       "gameOpen": "Czeka na zamknięcie gry.",
       "busy": "Kiln jest zajęty czymś innym.",
       "notChecked": "Ostatnie sprawdzanie aktualizacji się nie zakończyło.",
@@ -11551,7 +11551,8 @@
       "sharedHint": "Zostaw wyłączone, chyba że wiesz, że twój serwer przyjmie inną wersję.",
       "newer": "Te wybory zapisał nowszy Kiln Launcher, więc automatyczne aktualizacje są wyłączone.",
       "unreadable": "Kiln nie może odczytać zapisanych wyborów, więc automatyczne aktualizacje są wyłączone. Zmiana któregoś zapisze je od nowa.",
-      "notSaved": "Wybór nie został zapisany"
+      "notSaved": "Wybór nie został zapisany",
+      "checkMore": "Wyłączone: Kiln sprawdza, gdy naciśniesz Sprawdź aktualizacje nad listą modów, a przy włączonych automatycznych aktualizacjach i tak raz dziennie. Sprawdzanie tylko czyta strony podane przez twoje mody."
     },
     "server": {
       "live": "Gotowe. Zacznie działać po następnym restarcie.",
@@ -11568,7 +11569,7 @@
       "takeAll": "Wycofaj całą aktualizację",
       "planStaged": "Serwer działa dalej. Aktualizacja zacznie działać po następnym restarcie.",
       "auto": "Aktualizuj mody tego serwera same",
-      "autoHint": "Tylko mody ustawione na Automatycznie i nigdy taki, którego potrzebują też gracze. Kiln nigdy nie restartuje po to serwera.",
+      "autoHint": "Tylko mody ustawione na Automatyczne i nigdy taki, którego potrzebują też gracze. Kiln nigdy nie restartuje po to serwera.",
       "autoUpdated": {
         "one": "{server}: {count} mod zaktualizował się sam.",
         "few": "{server}: {count} mody zaktualizowały się same.",
@@ -11606,7 +11607,15 @@
         "part": "Połączenie urwało się w trakcie. Możliwe, że na serwerze jest tylko część tej aktualizacji. Gdy serwer znów odpowie, wycofaj aktualizację albo zrestartuj serwer i sprawdź, co się wczyta.",
         "needsStop": "To można zmienić tylko przy zatrzymanym serwerze. Zatrzymaj go i spróbuj ponownie.",
         "busy": "Trwa inna aktualizacja tego serwera. Spróbuj za chwilę."
-      }
-    }
+      },
+      "unknown": {
+        "one": "Kiln nie potrafi stwierdzić, czy {count} z tych modów pasuje do tego serwera.",
+        "few": "Kiln nie potrafi stwierdzić, czy {count} z tych modów pasują do tego serwera.",
+        "many": "Kiln nie potrafi stwierdzić, czy {count} z tych modów pasuje do tego serwera.",
+        "other": "Kiln nie potrafi stwierdzić, czy {count} z tych modów pasuje do tego serwera."
+      },
+      "unknownFit": "Kiln nie potrafi stwierdzić, czy {name} {version} pasuje do tego serwera."
+    },
+    "whereHint": "Kiln szuka tam nowszych wersji i stamtąd je pobiera przy aktualizacji moda."
   }
 }

@@ -9824,12 +9824,12 @@
   "modInstall": {
     "update": "更新到 {version}",
     "newUpload": "获取重新上传的文件",
-    "newUploadOf": "{version}(重新上传)",
+    "newUploadOf": "{version}（重新上传）",
     "updateButton": "更新",
     "updateCount": {
       "other": "更新 {count} 个模组"
     },
-    "updateAll": "全部更新({count})",
+    "updateAll": "全部更新（{count}）",
     "whatsNew": "更新内容",
     "checking": "检查中…",
     "updating": "更新中…",
@@ -9838,7 +9838,7 @@
     "checkAgain": "重新检查",
     "tryAgain": "重试",
     "updateKiln": "更新 Kiln",
-    "updateKilnThenMod": "先更新 Kiln,再更新模组",
+    "updateKilnThenMod": "先更新 Kiln，再更新模组",
     "noKilnYet": "能运行它的 Kiln 尚未发布。",
     "updatesWith": "随 {pack} 一起更新",
     "manageMyself": "由我自己管理",
@@ -9856,7 +9856,7 @@
       "noChecksum": "Kiln 无法核对 {name} 的下载文件。请从它的页面获取。",
       "needsNewerKiln": "{name} {version} 需要更新版本的 Kiln。",
       "notPremium": "在这里下载 {name} 需要 Nexus Mods Premium。请从它的页面获取。",
-      "pinned": "{name} 来自整合包,会随整合包一起更新。",
+      "pinned": "{name} 来自整合包，会随整合包一起更新。",
       "stays": "你选择了让 {name} 停留在此版本。",
       "undone": "你已从 {name} {version} 回退。它仍在模组的版本列表中。",
       "unavailable": "无法在这里更新 {name}。"
@@ -9875,16 +9875,16 @@
     "ask": {
       "unknownFit": "Kiln 无法判断 {name} {version} 是否适合你的游戏。",
       "shared": "服务器和玩家需要使用相同版本的 {name}。",
-      "dataTooBig": "{name} 的数据超过 64 MB,Kiln 不会为它制作副本。你可以回退到旧版本,但无法找回旧数据。",
+      "dataTooBig": "{name} 的数据超过 64 MB，Kiln 不会为它制作副本。你可以回退到旧版本，但无法找回旧数据。",
       "together": "这些模组会一起更新。",
-      "running": "游戏正在运行。现在开始下载,关闭游戏后生效。",
+      "running": "游戏正在运行。现在开始下载，关闭游戏后生效。",
       "serverProfile": "此配置方案属于某个服务器。服务器可能需要你现在的版本。",
-      "keepsNone": "设置中不保留旧版本,因此无法回退。",
-      "brings": "{name} 还需要 {others}。一起添加吗?",
-      "authors": "{name} 现在标注了其他作者:{candidate}。你现有的副本来自 {installed}。",
+      "keepsNone": "设置中不保留旧版本，因此无法回退。",
+      "brings": "{name} 还需要 {others}。一起添加吗？",
+      "authors": "{name} 现在标注了其他作者：{candidate}。你现有的副本来自 {installed}。",
       "authorsUnknown": "Kiln 无法判断 {name} 的这个版本是谁制作的。",
       "notInstalled": "{name} 的这个版本来自你没有的 Crucible 整合包。",
-      "canGoBack": "如果用不了,可以回退到 {from}。"
+      "canGoBack": "如果用不了，可以回退到 {from}。"
     },
     "window": {
       "title": "更新",
@@ -9904,17 +9904,17 @@
       "unknown": {
         "other": "Kiln 无法判断其中 {count} 个模组是否适合你的游戏。"
       },
-      "unknownBack": "如果有模组用不了,可以回退到现在的版本。",
+      "unknownBack": "如果有模组用不了，可以回退到现在的版本。",
       "leaveOut": "不更新这些",
       "notes": "{version} 的更新内容",
       "background": "在后台继续",
       "canceling": "正在取消…",
-      "canceled": "已取消,没有任何更改。",
+      "canceled": "已取消，没有任何更改。",
       "notCheckedMany": {
         "other": "有 {count} 个模组无法检查。请重新检查。"
       },
       "pinnedMany": {
-        "other": "有 {count} 个模组来自整合包,会随整合包一起更新。"
+        "other": "有 {count} 个模组来自整合包，会随整合包一起更新。"
       }
     },
     "result": {
@@ -9930,8 +9930,8 @@
     },
     "fail": {
       "network": "下载中断了。",
-      "hashMismatch": "下载的文件与页面上列出的不一致,因此没有做任何更改。",
-      "refused": "Kiln 没有安装它,因此没有任何更改。",
+      "hashMismatch": "下载的文件与页面上列出的不一致，因此没有做任何更改。",
+      "refused": "Kiln 没有安装它，因此没有任何更改。",
       "needsKiln": "需要更新版本的 Kiln。",
       "unsupported": "Kiln 无法使用此文件。",
       "changed": "在此期间你的模组发生了变化。",
@@ -9939,10 +9939,10 @@
       "disk": "Kiln 无法写入文件。请确认磁盘未满。",
       "canceled": "你已取消。",
       "unknown": "没有生效。",
-      "stops": "{other} 会无法使用,因此没有做任何更改。"
+      "stops": "{other} 会无法使用，因此没有做任何更改。"
     },
     "wait": {
-      "prefix": "未自动更新:{why}",
+      "prefix": "未自动更新：{why}",
       "serverBound": "此配置方案属于某个服务器。",
       "serverElsewhere": "服务器运行在另一台电脑上。",
       "packBrings": "此模组由整合包带来。",
@@ -9958,13 +9958,13 @@
       "otherAuthor": "Kiln 无法判断是否出自同一批作者。",
       "bringsAnother": "还会改动另一个模组。",
       "sharedWithServer": "服务器和玩家需要相同版本。",
-      "dataTooBig": "它的数据太大,无法复制。",
+      "dataTooBig": "它的数据太大，无法复制。",
       "noWayBack": "设置中没有保留可回退的旧版本。",
       "noDate": "来源没有给出发布日期。",
       "futureDate": "发布日期在将来。",
       "wrongClock": "你电脑的时钟似乎不准。",
       "tooNew": "发布一天后会自动安装。",
-      "groupWaits": "它和 {other} 一起更新,而 {other} 正在等待。"
+      "groupWaits": "它和 {other} 一起更新，而 {other} 正在等待。"
     },
     "choice": {
       "label": "此模组的更新方式",
@@ -9984,7 +9984,7 @@
       "removed": "{name} 已再次移除",
       "canceled": "已取消。关闭游戏时不会有任何改动。",
       "notWaiting": "它已不在等待中。",
-      "afterClose": "关闭游戏后已更新:{names}",
+      "afterClose": "关闭游戏后已更新：{names}",
       "notApplied": "{names} 未能更新",
       "notAppliedAll": "等待中的更新没有生效",
       "atStart": "关于上次更新",
@@ -9999,13 +9999,13 @@
       "no": "此更新已无法撤销。",
       "backTo": "{name} 回退到 {version}。",
       "asBefore": "{name} 恢复到原来的状态。",
-      "settingsGone": "它的设置副本已被清理,因此设置保持现状。",
+      "settingsGone": "它的设置副本已被清理，因此设置保持现状。",
       "dataOf": "{name} 的数据",
       "keepData": "保留现在的数据",
       "oldData": "使用之前的数据",
       "alsoFor": "这也会改变 {profiles} 的数据。",
-      "noCopy": "没有之前数据的副本,因此保留现在的数据。",
-      "leaves": "这是更新时添加的,会再次移除：{names}"
+      "noCopy": "没有之前数据的副本，因此保留现在的数据。",
+      "leaves": "这是更新时添加的，会再次移除：{names}"
     },
     "history": {
       "open": "改动记录",
@@ -10016,23 +10016,24 @@
     },
     "settings": {
       "automatic": "自动更新模组",
-      "automaticHint": "Kiln 每天检查一次,并更新你在详情中设为“自动”的模组。新版本会先等待一天。",
+      "automaticHint": "Kiln 每天检查一次，并更新你在详情中设为“自动”的模组。新版本会先等待一天。",
       "shared": "也更新服务器和玩家必须版本一致的模组",
-      "sharedHint": "除非你确定服务器接受其他版本,否则请保持关闭。",
-      "newer": "这些选择由更新版本的 Kiln Launcher 保存,因此自动更新已关闭。",
-      "unreadable": "Kiln 无法读取已保存的选择,因此自动更新已关闭。修改任意一项会重新保存。",
-      "notSaved": "选择未保存"
+      "sharedHint": "除非你确定服务器接受其他版本，否则请保持关闭。",
+      "newer": "这些选择由更新版本的 Kiln Launcher 保存，因此自动更新已关闭。",
+      "unreadable": "Kiln 无法读取已保存的选择，因此自动更新已关闭。修改任意一项会重新保存。",
+      "notSaved": "选择未保存",
+      "checkMore": "关闭后，只在你点击模组列表上方的「检查更新」时检查；开启自动更新时仍会每天检查一次。检查只读取模组指定的页面。"
     },
     "server": {
       "live": "已就绪。下次重启后生效。",
       "partWaiting": "服务器上可能只有其中一部分。请撤回，或重启服务器看看加载了什么。",
       "takeBack": "撤回",
       "takenBack": "已撤回。服务器保持现在的版本。",
-      "backAtRestart": "下次重启时回退:{names}",
+      "backAtRestart": "下次重启时回退：{names}",
       "backStaged": "服务器会继续运行，下次重启时回退。",
-      "loaded": "上次启动时已加载:{names}",
+      "loaded": "上次启动时已加载：{names}",
       "quiet": "现在已在服务器上：{names}。服务器没有说明是否已加载。",
-      "half": "更新只加载了一部分。没有加载的:{names}",
+      "half": "更新只加载了一部分。没有加载的：{names}",
       "noneLoaded": "更新没有加载：{names}",
       "says": "服务器对 {name} 的说明：{why}",
       "takeAll": "撤回整个更新",
@@ -10040,7 +10041,7 @@
       "auto": "自动更新这个服务器的模组",
       "autoHint": "只更新设为“自动”的模组，玩家也需要的模组绝不自动更新。Kiln 从不为此重启服务器。",
       "autoUpdated": {
-        "other": "{server}:{count} 个模组已自动更新。"
+        "other": "{server}：{count} 个模组已自动更新。"
       },
       "autoUpdatedMany": {
         "other": "{count} 个服务器上的模组已自动更新。"
@@ -10054,7 +10055,7 @@
       "why": {
         "needsStop": "{name} 只能在服务器停止时更改。请先停止服务器，再更新。",
         "byHand": "{name} 是手动放到这个服务器上的。请在服务器的模组列表里更新，那里会先询问。",
-        "asksFirst": "{name} 会改变加入的玩家，所以从不自动更新。"
+        "asksFirst": "{name} 会在玩家加入时对他们做出改动，所以从不自动更新。"
       },
       "short": {
         "needsStop": "请先停止服务器",
@@ -10064,13 +10065,18 @@
       "trouble": {
         "silent": "服务器没有响应。请确认它在运行并且能连上，然后重试。",
         "tooOld": "这个服务器的 Kiln 太旧，无法在运行时更新。请停止服务器后再更新。",
-        "refused": "服务器没有接受:{message}",
+        "refused": "服务器没有接受：{message}",
         "diskFull": "服务器的磁盘满了。请腾出空间后重试。",
         "rights": "Kiln 无法写入服务器文件夹。请检查它归谁所有，然后重试。",
         "part": "连接中途断开。服务器上可能只有这次更新的一部分。等它再次响应后，请撤回更新，或重启服务器看看加载了什么。",
         "needsStop": "只能在服务器停止时更改。请停止服务器后重试。",
         "busy": "这个服务器正在进行另一次更新。请稍后重试。"
-      }
-    }
+      },
+      "unknown": {
+        "other": "Kiln 无法判断其中 {count} 个模组是否适合此服务器。"
+      },
+      "unknownFit": "Kiln 无法判断 {name} {version} 是否适合此服务器。"
+    },
+    "whereHint": "Kiln 在这里查找新版本，更新模组时也从这里下载。"
   }
 }

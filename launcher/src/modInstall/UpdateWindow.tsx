@@ -7,7 +7,7 @@ import { safeExternalUrl } from "../pages/mods/details";
 import { useT } from "../i18n";
 import { Badge, Button, Spinner, StepTrack, Toggle, errorText, fmtBytes, fmtDay, toast, useTasks } from "../ui";
 import * as api from "./api";
-import { keyOf, type Ask, type Blocked, type Failed, type Group, type Outcome, type Plan } from "./api";
+import { keyOf, serverOf, type Ask, type Blocked, type Failed, type Group, type Outcome, type Plan } from "./api";
 import { joinText, joinTitle } from "../pages/servers/serverModsModel";
 import { BlockedActions } from "./BlockedActions";
 import { Frame } from "./Frame";
@@ -43,6 +43,8 @@ function PlanView({ win, sourceMoved }: { win: UpdateWin; sourceMoved: SourceMov
   const qc = useQueryClient();
   const { at, mods } = win;
   const single = mods?.length === 1 ? mods[0] : null;
+  // (what an update has to fit is the server then, not the player's game)
+  const server = !!serverOf(at.profile);
   const [plan, setPlan] = useState<Plan | null>(win.plan ?? null);
   const [error, setError] = useState<string | null>(null);
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
@@ -114,7 +116,7 @@ function PlanView({ win, sourceMoved }: { win: UpdateWin; sourceMoved: SourceMov
             {plan.keepsNone && plan.groups.length > 0 && <p className="k-mi-note warn">{t("modInstall.ask.keepsNone")}</p>}
             {!mods && unknownMods > 1 && (
               <p className="k-mi-note warn" data-testid="update-unknown">
-                {t("modInstall.window.unknown", { count: unknownMods })}{plan.keepsNone ? "" : ` ${t("modInstall.window.unknownBack")}`}{" "}
+                {t(server ? "modInstall.server.unknown" : "modInstall.window.unknown", { count: unknownMods })}{plan.keepsNone ? "" : ` ${t("modInstall.window.unknownBack")}`}{" "}
                 <button type="button" className="k-link" disabled={unknown.every((g) => off.has(g.id))}
                   onClick={() => setOff((s) => new Set([...s, ...unknown.map((g) => g.id)]))}>{t("modInstall.window.leaveOut")}</button>
               </p>
@@ -123,7 +125,7 @@ function PlanView({ win, sourceMoved }: { win: UpdateWin; sourceMoved: SourceMov
             {plan.groups.length > 0 && (
               <ul className="k-mi-list">
                 {plan.groups.map((g) => (
-                  <PlanGroup key={g.id} group={g} choose={!single} keepsNone={plan.keepsNone} on={!off.has(g.id)}
+                  <PlanGroup key={g.id} group={g} choose={!single} server={server} keepsNone={plan.keepsNone} on={!off.has(g.id)}
                     onChange={(on) => setOff((s) => { const n = new Set(s); if (on) n.delete(g.id); else n.add(g.id); return n; })} />
                 ))}
               </ul>
@@ -191,7 +193,7 @@ function Notes({ notes, version, open }: { notes: string; version: string; open:
   return open ? <div className="k-mi-notes-in">{text}</div> : <details className="k-mi-notes-in"><summary className="k-link" data-deck-focus="">{title}</summary>{text}</details>;
 }
 
-function PlanGroup({ group, choose, keepsNone, on, onChange }: { group: Group; choose: boolean; keepsNone: boolean; on: boolean; onChange: (on: boolean) => void }) {
+function PlanGroup({ group, choose, server, keepsNone, on, onChange }: { group: Group; choose: boolean; server: boolean; keepsNone: boolean; on: boolean; onChange: (on: boolean) => void }) {
   const t = useT();
   const names = group.mods.map((m) => m.name).join(", ");
   return (
@@ -210,7 +212,7 @@ function PlanGroup({ group, choose, keepsNone, on, onChange }: { group: Group; c
                 m.published ? t("modInstall.window.published", { date: fmtDay(m.published) }) : "",
                 m.source.provider === "crucible" && m.source.packName ? t("modInstall.window.fromPack", { pack: m.source.packName }) : ""].filter(Boolean).join(" · ")}
             </p>
-            {planReasons(t, m).map((r) => <p key={r} className="k-mi-note warn">{r}</p>)}
+            {planReasons(t, m, server).map((r) => <p key={r} className="k-mi-note warn">{r}</p>)}
             {!choose && m.fit === "unknown" && !keepsNone && <p className="k-mi-note">{t("modInstall.ask.canGoBack", { from: m.from.version })}</p>}
             {m.notes && <Notes notes={m.notes} version={m.version} open={!choose} />}
             <PageLink url={m.pageUrl}>{t("modInstall.window.changes")}</PageLink>
@@ -232,6 +234,7 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
   const t = useT();
   const qc = useQueryClient();
   const { at, plan } = win;
+  const server = !!serverOf(at.profile);
   const [busy, setBusy] = useState<string | null>(null);
   const close = useRef<HTMLButtonElement>(null);
   /** What the player said yes to in this window, and what they were told about each mod before. */
@@ -263,8 +266,8 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
     if (yes) agreed.current.add(yes);
     if (!(await at.flush())) return;
     const fresh = await api.plan(at.gameId, at.profile, f.mods, [...agreed.current]);
-    for (const m of plan?.groups.flatMap((g) => g.mods) ?? []) for (const r of planReasons(t, m)) told.current.add(r);
-    if (fresh.groups.flatMap((g) => g.mods).some((m) => planReasons(t, m).some((r) => !told.current.has(r)))) {
+    for (const m of plan?.groups.flatMap((g) => g.mods) ?? []) for (const r of planReasons(t, m, server)) told.current.add(r);
+    if (fresh.groups.flatMap((g) => g.mods).some((m) => planReasons(t, m, server).some((r) => !told.current.has(r)))) {
       openWindow({ kind: "update", at, mods: f.mods, plan: fresh });
       return;
     }

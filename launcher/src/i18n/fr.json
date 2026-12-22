@@ -4522,11 +4522,37 @@
     },
     "typeToConfirm": "Taper le nom d'un mod pour le retirer",
     "typeToConfirmHint": "Désactivé : retirer un mod se fait en un clic sur « Retirer ». La désinstallation, les profils, les serveurs et les copies de secours demandent toujours confirmation.",
+    "sections": {
+      "general": {
+        "title": "Général"
+      },
+      "mods": {
+        "title": "Mods et profils",
+        "say": "{name} est chargé dans ce jeu. Vous trouverez aussi ici le comportement des nouveaux mods et la bibliothèque avec son dossier de données.",
+        "sayNone": "Aucun profil n'est chargé dans ce jeu : c'est son dossier qui décide quels mods s'exécutent."
+      },
+      "game": {
+        "title": "Jeu et Kiln"
+      },
+      "graphics": {
+        "title": "Graphismes"
+      },
+      "online": {
+        "title": "Mises à jour et en ligne"
+      },
+      "advanced": {
+        "title": "Avancé"
+      }
+    },
     "rows": {
       "backUpSaves": "Désactivé : Jouer ne fait aucune copie de vos sauvegardes.",
       "backUpSavesMore": "Kiln copie vos sauvegardes en jouant quand les mods ont changé, ou quand le jeu démarre sans ses mods. Désactivé, faites votre propre copie de secours. Les copies que vous faites dans la page Sauvegardes et leur restauration fonctionnent comme avant. Un monde enregistré sans ses mods peut perdre ce qu'ils ont ajouté.",
       "removeReplaced": "Après une mise à jour, retirer de la bibliothèque les versions inutilisées, sauf celles conservées pour revenir en arrière.",
       "removeReplacedMore": "Seulement si aucun profil n'utilise cette version et si elle n'est pas gardée pour revenir en arrière. Cette mise à jour retire aussi les anciennes copies qu'elle fait dépasser le nombre à garder. Désactivé : les anciennes versions restent jusqu'au nettoyage.",
+      "folderNotes": "Chaque remarque s'affiche une fois, quand elle est nouvelle.",
+      "dailyUpdates": "Lit les pages de vos mods. N'installe jamais rien.",
+      "typeToConfirm": "Désactivé : retirer un mod se fait en un clic.",
+      "keepVersions": "Par mod, pour « Revenir à » dans son menu. 0 n'en garde aucune.",
       "steamcmd": "Installe et met à jour tes serveurs dédiés.",
       "steamcmdMore": "Le programme, ou le dossier qui le contient : steamcmd.exe sous Windows, steamcmd.sh ou steamcmd sous Linux. Le launcher le vérifie à l'enregistrement et ne lance rien d'autre. Seul le launcher le règle : le panneau web d'un serveur l'affiche mais ne peut pas le changer. Vide : steamcmd du PATH.",
       "trayKeep": "Fermer la fenêtre cache Kiln dans la zone de notification. Quittez depuis son icône.",
@@ -4543,6 +4569,7 @@
     "groups": {
       "tray": "Zone de notification et notifications",
       "assistants": "Assistants IA",
+      "adding": "Ajouter et retirer des mods",
       "tabs": "Onglets"
     },
     "tray": {
@@ -9612,7 +9639,7 @@
     "readOnly": "Votre rôle peut les consulter mais pas les modifier."
   },
   "modInstall": {
-    "update": "Passer en {version}",
+    "update": "Mettre à jour vers {version}",
     "newUpload": "Prendre le nouveau fichier",
     "newUploadOf": "{version}, remise en ligne",
     "updateButton": "Mettre à jour",
@@ -9650,7 +9677,7 @@
       "notPremium": "Nexus Mods demande Premium pour télécharger {name} ici. Récupérez-le sur sa page.",
       "pinned": "{name} vient d'un modpack et se met à jour avec lui.",
       "stays": "Vous avez choisi de rester sur cette version de {name}.",
-      "undone": "Vous avez quitté {name} {version}. Cette version reste dans la liste des versions du mod.",
+      "undone": "Vous avez annulé la mise à jour {version} de {name}. Cette version reste dans la liste des versions du mod.",
       "unavailable": "{name} ne peut pas être mis à jour ici."
     },
     "short": {
@@ -9661,7 +9688,7 @@
       "notPremium": "Nexus Mods demande Premium pour cela",
       "pinned": "Apporté par un modpack",
       "stays": "Vous restez sur cette version",
-      "undone": "Vous avez quitté cette version",
+      "undone": "Vous avez annulé cette mise à jour",
       "unavailable": "Impossible à mettre à jour ici"
     },
     "ask": {
@@ -9819,7 +9846,8 @@
       "sharedHint": "Laissez désactivé, sauf si vous savez que votre serveur accepte une autre version.",
       "newer": "Un Kiln Launcher plus récent a enregistré ces choix : les mises à jour automatiques sont désactivées.",
       "unreadable": "Kiln ne peut pas lire les choix enregistrés : les mises à jour automatiques sont désactivées. En changer un les enregistre à nouveau.",
-      "notSaved": "Le choix n'a pas été enregistré"
+      "notSaved": "Le choix n'a pas été enregistré",
+      "checkMore": "Désactivé : Kiln cherche quand vous appuyez sur « Rechercher des mises à jour » au-dessus de vos mods, et quand même une fois par jour tant que les mises à jour automatiques sont activées. La recherche lit seulement les pages que vos mods indiquent."
     },
     "server": {
       "live": "Prêt. Actif au prochain redémarrage.",
@@ -9836,7 +9864,7 @@
       "takeAll": "Annuler toute la mise à jour",
       "planStaged": "Le serveur continue de tourner. La mise à jour s'active à son prochain redémarrage.",
       "auto": "Mettre à jour tout seuls les mods de ce serveur",
-      "autoHint": "Seulement les mods réglés sur Automatique, et jamais un mod dont les joueurs ont aussi besoin. Kiln ne redémarre jamais le serveur pour ça.",
+      "autoHint": "Seulement les mods réglés sur Automatiques, et jamais un mod dont les joueurs ont aussi besoin. Kiln ne redémarre jamais le serveur pour ça.",
       "autoUpdated": {
         "one": "{server} : {count} mod s'est mis à jour tout seul.",
         "other": "{server} : {count} mods se sont mis à jour tout seuls."
@@ -9870,7 +9898,13 @@
         "part": "La connexion s'est coupée en cours de route. Le serveur n'a peut-être qu'une partie de cette mise à jour. Quand il répondra de nouveau, annulez la mise à jour, ou redémarrez le serveur et voyez ce qui se charge.",
         "needsStop": "Cela ne peut changer que serveur arrêté. Arrêtez-le, puis réessayez.",
         "busy": "Une autre mise à jour de ce serveur est en cours. Réessayez dans un instant."
-      }
-    }
+      },
+      "unknown": {
+        "one": "Kiln ne peut pas savoir si {count} de ces mods convient à ce serveur.",
+        "other": "Kiln ne peut pas savoir si {count} de ces mods conviennent à ce serveur."
+      },
+      "unknownFit": "Kiln ne peut pas savoir si {name} {version} convient à ce serveur."
+    },
+    "whereHint": "Kiln y cherche les nouvelles versions, et télécharge de là quand le mod est mis à jour."
   }
 }

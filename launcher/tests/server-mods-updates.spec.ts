@@ -561,6 +561,17 @@ test("Update all on a server, with one mod switched off", async ({ page }) => {
   await expect(page.getByTestId("server-updates-count")).toHaveCount(0);
 });
 
+test("a server's window says whether a mod fits the server, not the player's game", async ({ page }) => {
+  await mods(page);
+  await setMod(page, "kiln/isle-guard", { fit: "unknown" });
+  await setMod(page, "kiln/ember-lamps", { fit: "unknown" });
+  await page.getByTestId("update-all").click();
+  const window = page.getByTestId("update-window");
+  await expect(page.getByTestId("update-unknown")).toContainText("Kiln can't tell whether 2 of these mods fit this server.");
+  await expect(window).toContainText("Kiln can't tell whether Isle Guard 1.1.0 fits this server.");
+  await expect(window).not.toContainText("your game");
+});
+
 test("a mod its players need too: the button says who has to update together, and the automatic run leaves it", async ({ page }) => {
   await page.addInitScript(() => {
     const w = window as unknown as Win;

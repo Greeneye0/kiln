@@ -4501,11 +4501,37 @@
     },
     "typeToConfirm": "Zum Entfernen den Namen einer Mod eintippen",
     "typeToConfirmHint": "Aus: Eine Mod zu entfernen ist ein Klick auf Entfernen. Deinstallieren, Profile, Server und Sicherungen fragen immer nach.",
+    "sections": {
+      "general": {
+        "title": "Allgemein"
+      },
+      "mods": {
+        "title": "Mods & Profile",
+        "say": "{name} ist in diesem Spiel geladen. Hier findest du auch, wie sich neue Mods verhalten, und die Bibliothek mit ihrem Datenordner.",
+        "sayNone": "In diesem Spiel ist kein Profil geladen: Sein Ordner bestimmt, welche Mods laufen."
+      },
+      "game": {
+        "title": "Spiel & Kiln"
+      },
+      "graphics": {
+        "title": "Grafik"
+      },
+      "online": {
+        "title": "Updates & Online"
+      },
+      "advanced": {
+        "title": "Erweitert"
+      }
+    },
     "rows": {
       "backUpSaves": "Aus: Spielen legt keine Kopie deiner Spielstände an.",
       "backUpSavesMore": "Kiln kopiert deine Spielstände beim Spielen, wenn sich die Mods geändert haben oder das Spiel ohne seine Mods startet. Ist das aus, leg selbst eine Sicherung an. Sicherungen, die du auf der Seite Spielstände machst, und das Wiederherstellen funktionieren wie bisher. Eine Welt, die ohne ihre Mods gespeichert wird, kann verlieren, was die Mods hinzugefügt haben.",
       "removeReplaced": "Nach Updates ungenutzte Versionen aus der Bibliothek entfernen. Versionen für die Rückkehr zu einem früheren Stand bleiben erhalten.",
       "removeReplacedMore": "Nur wenn kein Profil diese Version nutzt und sie nicht für Zurückrollen behalten wird. Dieses Update entfernt auch ältere Rückrollkopien, die es über die gewählte Anzahl hinaus verdrängt. Aus: Alte Versionen bleiben bis zum Aufräumen.",
+      "folderNotes": "Jeder Hinweis erscheint einmal, wenn er neu ist.",
+      "dailyUpdates": "Liest die Seiten deiner Mods. Installiert nie etwas.",
+      "typeToConfirm": "Aus: Eine Mod zu entfernen ist ein Klick.",
+      "keepVersions": "Pro Mod, für Zurückrollen in ihrem Menü. 0 behält keine.",
       "steamcmd": "Installiert und aktualisiert deine dedizierten Server.",
       "steamcmdMore": "Das Programm oder der Ordner, in dem es liegt: steamcmd.exe unter Windows, steamcmd.sh oder steamcmd unter Linux. Der Launcher prüft es beim Speichern und startet nichts anderes. Nur der Launcher legt es fest: das Webpanel eines Servers zeigt es an, kann es aber nicht ändern. Leer: steamcmd aus PATH.",
       "trayKeep": "Schließen versteckt Kiln in der Systemleiste. Beenden über das Symbol.",
@@ -4522,6 +4548,7 @@
     "groups": {
       "tray": "Systemleiste und Benachrichtigungen",
       "assistants": "KI-Assistenten",
+      "adding": "Mods hinzufügen und entfernen",
       "tabs": "Tabs"
     },
     "tray": {
@@ -9461,10 +9488,10 @@
     "whatsNew": "Was ist neu",
     "checking": "Wird geprüft…",
     "updating": "Wird aktualisiert…",
-    "waiting": "Wird eingebaut, sobald das Spiel zu ist.",
+    "waiting": "Wird installiert, sobald das Spiel zu ist.",
     "openPage": "Seite öffnen",
     "checkAgain": "Erneut prüfen",
-    "tryAgain": "Nochmal versuchen",
+    "tryAgain": "Erneut versuchen",
     "updateKiln": "Kiln updaten",
     "updateKilnThenMod": "Erst Kiln updaten, dann die Mod",
     "noKilnYet": "Es gibt noch kein Kiln, mit dem sie läuft.",
@@ -9477,7 +9504,7 @@
       "one": "{count} Mod wurde aktualisiert.",
       "other": "{count} Mods wurden aktualisiert."
     },
-    "failedTitle": "Das Update wurde nicht eingebaut",
+    "failedTitle": "Das Update wurde nicht installiert",
     "why": {
       "notChecked": "{name} konnte nicht geprüft werden. Prüfe erneut.",
       "sourceMoved": "Die Update-Quelle von {name} ist umgezogen. Sie muss erst bestätigt werden.",
@@ -9486,7 +9513,7 @@
       "needsNewerKiln": "{name} {version} braucht ein neueres Kiln.",
       "notPremium": "Zum Herunterladen von {name} verlangt Nexus Mods hier Premium. Hol die Datei von der Seite der Mod.",
       "pinned": "{name} kommt aus einem Modpack und wird mit ihm aktualisiert.",
-      "stays": "Du wolltest bei dieser Version von {name} bleiben.",
+      "stays": "Du bleibst bei dieser Version von {name}.",
       "undone": "Du bist von {name} {version} zurückgegangen. Die Version steht noch in der Versionsliste der Mod.",
       "unavailable": "{name} kann hier nicht aktualisiert werden."
     },
@@ -9506,7 +9533,7 @@
       "shared": "Server und Spieler brauchen dieselbe Version von {name}.",
       "dataTooBig": "{name} hat mehr als 64 MB Daten, deshalb macht Kiln keine Kopie davon. Du kannst zur alten Version zurück, aber nicht zu den alten Daten.",
       "together": "Diese werden zusammen aktualisiert.",
-      "running": "Das Spiel läuft. Der Download startet jetzt, und das Update wird eingebaut, wenn du das Spiel schließt.",
+      "running": "Das Spiel läuft. Der Download startet jetzt, und das Update wird installiert, wenn du das Spiel schließt.",
       "serverProfile": "Dieses Profil gehört zu einem Server. Der Server braucht vielleicht die Versionen, die du hast.",
       "keepsNone": "Laut Einstellungen wird keine frühere Version behalten, du kannst also nicht zurück.",
       "brings": "{name} braucht außerdem {others}. Auch hinzufügen?",
@@ -9565,14 +9592,14 @@
     "fail": {
       "network": "Der Download ist abgebrochen.",
       "hashMismatch": "Der Download ist nicht die Datei, die auf der Seite steht. Es wurde nichts geändert.",
-      "refused": "Kiln hat das Update nicht eingebaut. Es wurde nichts geändert.",
+      "refused": "Kiln hat das Update nicht installiert. Es wurde nichts geändert.",
       "needsKiln": "Braucht ein neueres Kiln.",
       "unsupported": "Kiln kann diese Datei nicht verwenden.",
       "changed": "Deine Mods haben sich inzwischen geändert.",
       "gone": "Das Profil oder die neue Version ist weg.",
       "disk": "Kiln konnte seine Dateien nicht schreiben. Prüfe, ob die Festplatte voll ist.",
       "canceled": "Du hast abgebrochen.",
-      "unknown": "Wurde nicht eingebaut.",
+      "unknown": "Wurde nicht installiert.",
       "stops": "{other} würde nicht mehr laufen. Es wurde nichts geändert."
     },
     "wait": {
@@ -9621,11 +9648,11 @@
       "notWaiting": "Es hat nicht mehr gewartet.",
       "afterClose": "Nach dem Schließen des Spiels aktualisiert: {names}",
       "notApplied": "{names} wurde nicht aktualisiert",
-      "notAppliedAll": "Die wartenden Updates wurden nicht eingebaut",
+      "notAppliedAll": "Die wartenden Updates wurden nicht installiert",
       "atStart": "Zu deinem letzten Update",
       "needsAnswer": "Ein Update braucht deine Antwort",
       "show": "Anzeigen",
-      "found": "In der Liste siehst du, was du updaten kannst. Noch wurde nichts heruntergeladen."
+      "found": "In der Liste siehst du, was du aktualisieren kannst. Noch wurde nichts heruntergeladen."
     },
     "undo": {
       "title": "Zurückgehen",
@@ -9633,14 +9660,14 @@
       "failed": "Zurückgehen nicht möglich",
       "no": "Dieses Update lässt sich nicht mehr rückgängig machen.",
       "backTo": "{name} geht zurück auf {version}.",
-      "asBefore": "{name} wird wie vorher.",
+      "asBefore": "{name} wird wieder wie vorher.",
       "settingsGone": "Die Kopie der Einstellungen wurde aufgeräumt, die Einstellungen bleiben also, wie sie sind.",
       "dataOf": "Daten von {name}",
       "keepData": "Heutige Daten behalten",
       "oldData": "Daten von vorher verwenden",
       "alsoFor": "Das ändert sie auch für {profiles}.",
       "noCopy": "Von den Daten von vorher gibt es keine Kopie, die heutigen bleiben also.",
-      "leaves": "Kommt wieder weg, weil das Update es mitgebracht hat: {names}"
+      "leaves": "Wieder entfernt, weil durch das Update dazugekommen: {names}"
     },
     "history": {
       "open": "Was sich geändert hat",
@@ -9656,7 +9683,8 @@
       "sharedHint": "Lass das aus, außer du weißt, dass dein Server eine andere Version annimmt.",
       "newer": "Ein neuerer Kiln Launcher hat diese Auswahl gespeichert, deshalb sind automatische Updates aus.",
       "unreadable": "Kiln kann die gespeicherte Auswahl nicht lesen, deshalb sind automatische Updates aus. Wenn du etwas änderst, wird sie neu gespeichert.",
-      "notSaved": "Die Auswahl wurde nicht gespeichert"
+      "notSaved": "Die Auswahl wurde nicht gespeichert",
+      "checkMore": "Aus: Kiln sucht, wenn du über deinen Mods auf Nach Updates suchen drückst, und trotzdem einmal am Tag, solange automatische Updates an sind. Die Suche liest nur die Seiten, die deine Mods nennen."
     },
     "server": {
       "live": "Bereit. Aktiv nach dem nächsten Neustart.",
@@ -9672,26 +9700,26 @@
       "says": "Der Server sagt zu {name}: {why}",
       "takeAll": "Das ganze Update zurücknehmen",
       "planStaged": "Der Server läuft weiter. Das Update wird beim nächsten Neustart aktiv.",
-      "auto": "Mods dieses Servers von selbst updaten",
+      "auto": "Mods dieses Servers von selbst aktualisieren",
       "autoHint": "Nur Mods, die auf Automatisch stehen, und nie eine, die auch die Spieler brauchen. Kiln startet den Server dafür nie neu.",
       "autoUpdated": {
-        "one": "{server}: {count} Mod hat sich selbst geupdatet.",
-        "other": "{server}: {count} Mods haben sich selbst geupdatet."
+        "one": "{server}: {count} Mod hat sich selbst aktualisiert.",
+        "other": "{server}: {count} Mods haben sich selbst aktualisiert."
       },
       "autoUpdatedMany": {
-        "one": "Auf {count} Server haben sich Mods selbst geupdatet.",
-        "other": "Auf {count} Servern haben sich Mods selbst geupdatet."
+        "one": "Auf {count} Server haben sich Mods selbst aktualisiert.",
+        "other": "Auf {count} Servern haben sich Mods selbst aktualisiert."
       },
-      "playersToo": "Spieler müssen mit updaten",
+      "playersToo": "Spieler müssen auch aktualisieren",
       "settingsAsk": "Die Einstellungen haben sich seit dem Update geändert. Welche soll der Server haben?",
       "settingsKeep": "Heutige Einstellungen behalten",
       "settingsBefore": "Einstellungen von vorher verwenden",
-      "settingsKept": "Den anderen Satz hebt Kiln auf. Welten und Spielstände bleiben unberührt.",
+      "settingsKept": "Die anderen Einstellungen hebt Kiln auf. Welten und Spielstände bleiben unberührt.",
       "settingsByHand": "Die Einstellungen haben sich seit dem Update geändert. Der Server behält die heutigen. Auf einen Server auf einem anderen Computer kann Kiln die von vorher nicht zurücklegen. Sie sind auf diesem PC, in diesem Ordner:",
       "why": {
-        "needsStop": "{name} lässt sich nur bei gestopptem Server ändern. Stoppe ihn und update dann.",
-        "byHand": "{name} wurde von Hand auf diesen Server gelegt. Update die Mod in der Modliste des Servers, die vorher fragt.",
-        "asksFirst": "{name} ändert beim Beitritt etwas für Spieler und updatet sich deshalb nie von selbst."
+        "needsStop": "{name} lässt sich nur bei gestopptem Server ändern. Stoppe ihn und aktualisiere dann.",
+        "byHand": "{name} wurde von Hand auf diesen Server gelegt. Aktualisiere die Mod in der Modliste des Servers, die vorher fragt.",
+        "asksFirst": "{name} ändert beim Beitritt etwas für Spieler und wird deshalb nie von selbst aktualisiert."
       },
       "short": {
         "needsStop": "Erst den Server stoppen",
@@ -9700,14 +9728,20 @@
       },
       "trouble": {
         "silent": "Der Server antwortet nicht. Prüfe, ob er läuft und erreichbar ist, und versuch es dann noch einmal.",
-        "tooOld": "Das Kiln dieses Servers ist zu alt, um im laufenden Betrieb zu updaten. Stoppe den Server und update dann.",
+        "tooOld": "Das Kiln dieses Servers ist zu alt, um im laufenden Betrieb zu aktualisieren. Stoppe den Server und aktualisiere dann.",
         "refused": "Der Server hat es nicht angenommen: {message}",
         "diskFull": "Die Festplatte des Servers ist voll. Schaffe Platz und versuch es noch einmal.",
         "rights": "Kiln darf den Serverordner nicht beschreiben. Prüfe, wem er gehört, und versuch es noch einmal.",
         "part": "Die Verbindung ist mittendrin abgebrochen. Vielleicht ist nur ein Teil dieses Updates auf dem Server. Sobald er wieder antwortet, nimm das Update zurück oder starte den Server neu und sieh nach, was lädt.",
         "needsStop": "Das geht nur bei gestopptem Server. Stoppe ihn und versuch es dann noch einmal.",
         "busy": "Gerade läuft ein anderes Update dieses Servers. Versuch es gleich noch einmal."
-      }
-    }
+      },
+      "unknown": {
+        "one": "Kiln kann bei {count} dieser Mods nicht sagen, ob sie zu diesem Server passt.",
+        "other": "Kiln kann bei {count} dieser Mods nicht sagen, ob sie zu diesem Server passen."
+      },
+      "unknownFit": "Kiln kann nicht sagen, ob {name} {version} zu diesem Server passt."
+    },
+    "whereHint": "Kiln sucht dort nach neueren Versionen und lädt von dort, wenn die Mod aktualisiert wird."
   }
 }

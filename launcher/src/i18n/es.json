@@ -4501,11 +4501,37 @@
     },
     "typeToConfirm": "Escribir el nombre de un mod para quitarlo",
     "typeToConfirmHint": "Desactivado: quitar un mod es un clic en Quitar. Desinstalar, perfiles, servidores y copias de seguridad siempre preguntan.",
+    "sections": {
+      "general": {
+        "title": "General"
+      },
+      "mods": {
+        "title": "Mods y perfiles",
+        "say": "{name} está cargado en este juego. Aquí también están el comportamiento de los mods nuevos y la biblioteca con su carpeta de datos.",
+        "sayNone": "No hay ningún perfil cargado en este juego: su carpeta decide qué mods se ejecutan."
+      },
+      "game": {
+        "title": "Juego y Kiln"
+      },
+      "graphics": {
+        "title": "Gráficos"
+      },
+      "online": {
+        "title": "Actualizaciones y en línea"
+      },
+      "advanced": {
+        "title": "Avanzado"
+      }
+    },
     "rows": {
       "backUpSaves": "Desactivado: Jugar no copia tus partidas.",
       "backUpSavesMore": "Kiln copia tus partidas al jugar cuando los mods cambiaron o cuando el juego arranca sin sus mods. Si lo desactivas, haz tu propia copia de seguridad. Las copias que haces en la página Partidas y su restauración funcionan como antes. Un mundo guardado sin sus mods puede perder lo que estos añadieron.",
       "removeReplaced": "Tras actualizar, quitar de la Biblioteca las versiones sin usar, salvo las guardadas para volver a una versión anterior.",
       "removeReplacedMore": "Solo si ningún perfil usa esa versión y no se conserva para volver atrás. Esta actualización también elimina las copias anteriores que deja fuera del número elegido. Desactivado: las versiones antiguas permanecen hasta Limpiar.",
+      "folderNotes": "Cada nota se muestra una vez, cuando es nueva.",
+      "dailyUpdates": "Lee las páginas de tus mods. Nunca instala nada.",
+      "typeToConfirm": "Desactivado: quitar un mod es un clic.",
+      "keepVersions": "Por mod, para Revertir en su menú. 0 no conserva ninguna.",
       "steamcmd": "Instala y actualiza tus servidores dedicados.",
       "steamcmdMore": "El programa o la carpeta donde está: steamcmd.exe en Windows, steamcmd.sh o steamcmd en Linux. El launcher lo comprueba al guardar y no ejecuta nada más. Solo el launcher lo configura: el panel web de un servidor lo muestra, pero no puede cambiarlo. Vacío: steamcmd del PATH.",
       "trayKeep": "Cerrar la ventana oculta Kiln en la bandeja. Sal desde su icono.",
@@ -4522,6 +4548,7 @@
     "groups": {
       "tray": "Bandeja y notificaciones",
       "assistants": "Asistentes de IA",
+      "adding": "Añadir y quitar mods",
       "tabs": "Pestañas"
     },
     "tray": {
@@ -9634,7 +9661,7 @@
       "no": "Esta actualización ya no se puede deshacer.",
       "backTo": "{name} vuelve a {version}.",
       "asBefore": "{name} vuelve a como estaba.",
-      "settingsGone": "La copia de su configuración se limpió, así que la configuración se queda como está.",
+      "settingsGone": "La copia de sus ajustes se limpió, así que los ajustes se quedan como están.",
       "dataOf": "Datos de {name}",
       "keepData": "Conservar los datos de hoy",
       "oldData": "Usar los datos de antes",
@@ -9656,7 +9683,8 @@
       "sharedHint": "Déjalo desactivado salvo que sepas que tu servidor acepta otra versión.",
       "newer": "Un Kiln Launcher más nuevo guardó estas opciones, así que las actualizaciones automáticas están desactivadas.",
       "unreadable": "Kiln no puede leer las opciones guardadas, así que las actualizaciones automáticas están desactivadas. Al cambiar una se guardan de nuevo.",
-      "notSaved": "La opción no se guardó"
+      "notSaved": "La opción no se guardó",
+      "checkMore": "Desactivado: Kiln comprueba cuando pulsas Buscar actualizaciones encima de tus mods, y aun así una vez al día mientras estén activadas las actualizaciones automáticas. La comprobación solo lee las páginas que indican tus mods."
     },
     "server": {
       "live": "Listo. Se activa en el próximo reinicio.",
@@ -9673,7 +9701,7 @@
       "takeAll": "Retirar toda la actualización",
       "planStaged": "El servidor sigue en marcha. La actualización se activa en su próximo reinicio.",
       "auto": "Actualizar solos los mods de este servidor",
-      "autoHint": "Solo los mods puestos en Automático, y nunca uno que también necesiten los jugadores. Kiln nunca reinicia el servidor para ello.",
+      "autoHint": "Solo los mods puestos en Automáticas, y nunca uno que también necesiten los jugadores. Kiln nunca reinicia el servidor para ello.",
       "autoUpdated": {
         "one": "{server}: {count} mod se actualizó solo.",
         "other": "{server}: {count} mods se actualizaron solos."
@@ -9707,7 +9735,13 @@
         "part": "La conexión se cortó a la mitad. Puede que solo una parte de esta actualización esté en el servidor. Cuando vuelva a responder, retira la actualización, o reinicia el servidor y mira qué se carga.",
         "needsStop": "Esto solo puede cambiar con el servidor parado. Páralo y vuelve a intentarlo.",
         "busy": "Hay otra actualización de este servidor en curso. Vuelve a intentarlo en un momento."
-      }
-    }
+      },
+      "unknown": {
+        "one": "Kiln no puede saber si {count} de estos mods sirve para este servidor.",
+        "other": "Kiln no puede saber si {count} de estos mods sirven para este servidor."
+      },
+      "unknownFit": "Kiln no puede saber si {name} {version} sirve para este servidor."
+    },
+    "whereHint": "Kiln busca ahí versiones más nuevas y descarga desde ahí cuando se actualiza el mod."
   }
 }

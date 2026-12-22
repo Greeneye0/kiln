@@ -11292,7 +11292,8 @@
       "sharedHint": "Leave this off unless you know your server accepts another version.",
       "newer": "A newer Kiln Launcher saved these choices, so automatic updates are off.",
       "unreadable": "Kiln can't read the saved choices, so automatic updates are off. Changing one saves them again.",
-      "notSaved": "The choice wasn't saved"
+      "notSaved": "The choice wasn't saved",
+      "checkMore": "Off: Kiln checks when you press Check for updates above your mods, and still once a day while automatic updates are on. A check only reads the pages your mods name."
     },
     "server": {
       "live": "Ready. Live at the next restart.",
@@ -11343,7 +11344,13 @@
         "part": "The connection broke off in the middle. Maybe only part of this update is on the server. When it answers again, take the update back, or restart the server and see what loads.",
         "needsStop": "This can only change while the server is stopped. Stop it, then try again.",
         "busy": "Another update of this server is going on. Try again in a moment."
-      }
-    }
+      },
+      "unknown": {
+        "one": "Kiln can't tell whether {count} of these mods fits this server.",
+        "other": "Kiln can't tell whether {count} of these mods fit this server."
+      },
+      "unknownFit": "Kiln can't tell whether {name} {version} fits this server."
+    },
+    "whereHint": "Kiln looks there for newer versions, and downloads from there when the mod is updated."
   }
 }

@@ -4501,11 +4501,37 @@
     },
     "typeToConfirm": "Digitar o nome de um mod para removê-lo",
     "typeToConfirmHint": "Desativado: remover um mod é um clique em Remover. Desinstalar, perfis, servidores e backups sempre perguntam.",
+    "sections": {
+      "general": {
+        "title": "Geral"
+      },
+      "mods": {
+        "title": "Mods e perfis",
+        "say": "{name} está carregado neste jogo. Aqui também ficam o comportamento dos mods novos e a biblioteca com a pasta de dados.",
+        "sayNone": "Nenhum perfil está carregado neste jogo: a pasta dele decide quais mods rodam."
+      },
+      "game": {
+        "title": "Jogo e Kiln"
+      },
+      "graphics": {
+        "title": "Gráficos"
+      },
+      "online": {
+        "title": "Atualizações e online"
+      },
+      "advanced": {
+        "title": "Avançado"
+      }
+    },
     "rows": {
       "backUpSaves": "Desativado: Jogar não copia seus saves.",
       "backUpSavesMore": "O Kiln copia seus saves ao Jogar quando os mods mudaram ou quando o jogo começa sem os mods dele. Com isso desativado, faça seu próprio backup. Os backups que você faz na página Saves e a restauração deles funcionam como antes. Um mundo salvo sem os mods pode perder o que eles adicionaram.",
       "removeReplaced": "Após a atualização, remover da Biblioteca as versões sem uso, exceto as mantidas para reverter a atualização.",
       "removeReplacedMore": "Somente se nenhum perfil usar essa versão e ela não estiver guardada para reverter. Esta atualização também remove cópias anteriores que ultrapassem o número escolhido. Desativado: versões antigas ficam até usar Limpar.",
+      "folderNotes": "Cada nota aparece uma vez, quando é nova.",
+      "dailyUpdates": "Lê as páginas dos seus mods. Nunca instala nada.",
+      "typeToConfirm": "Desativado: remover um mod é um clique.",
+      "keepVersions": "Por mod, para Voltar versão no menu dele. 0 não mantém nenhuma.",
       "steamcmd": "Instala e atualiza seus servidores dedicados.",
       "steamcmdMore": "O programa, ou a pasta onde ele está: steamcmd.exe no Windows, steamcmd.sh ou steamcmd no Linux. O launcher verifica ao salvar e não executa mais nada. Só o launcher define isso: o painel web de um servidor mostra, mas não pode mudar. Vazio: steamcmd do PATH.",
       "trayKeep": "Fechar a janela esconde o Kiln na bandeja. Saia pelo ícone.",
@@ -4522,6 +4548,7 @@
     "groups": {
       "tray": "Bandeja e notificações",
       "assistants": "Assistentes de IA",
+      "adding": "Adicionar e remover mods",
       "tabs": "Abas"
     },
     "tray": {
@@ -9484,7 +9511,7 @@
       "notNewer": "{name} não tem versão mais nova.",
       "noChecksum": "O Kiln não consegue verificar o download de {name}. Pegue o arquivo na página do mod.",
       "needsNewerKiln": "{name} {version} precisa de um Kiln mais novo.",
-      "notPremium": "O Nexus Mods exige Premium para baixar {name} por aqui. Pegue na página do mod.",
+      "notPremium": "O Nexus Mods exige Premium para baixar {name} por aqui. Pegue o arquivo na página do mod.",
       "pinned": "{name} vem de um modpack e atualiza junto com ele.",
       "stays": "Você escolheu ficar nesta versão de {name}.",
       "undone": "Você voltou de {name} {version}. Ela continua na lista de versões do mod.",
@@ -9656,7 +9683,8 @@
       "sharedHint": "Deixe desligado, a não ser que você saiba que o seu servidor aceita outra versão.",
       "newer": "Um Kiln Launcher mais novo salvou estas escolhas, então as atualizações automáticas estão desligadas.",
       "unreadable": "O Kiln não consegue ler as escolhas salvas, então as atualizações automáticas estão desligadas. Mudar uma salva tudo de novo.",
-      "notSaved": "A escolha não foi salva"
+      "notSaved": "A escolha não foi salva",
+      "checkMore": "Desativado: o Kiln verifica quando você aperta Procurar atualizações acima dos seus mods, e mesmo assim uma vez por dia enquanto as atualizações automáticas estiverem ligadas. A verificação só lê as páginas que seus mods indicam."
     },
     "server": {
       "live": "Pronto. Passa a valer na próxima reinicialização.",
@@ -9673,7 +9701,7 @@
       "takeAll": "Retirar a atualização inteira",
       "planStaged": "O servidor continua ligado. A atualização passa a valer na próxima reinicialização.",
       "auto": "Atualizar sozinhos os mods deste servidor",
-      "autoHint": "Só os mods definidos como Automático, e nunca um de que os jogadores também precisem. O Kiln nunca reinicia o servidor por isso.",
+      "autoHint": "Só os mods colocados em Automáticas, e nunca um de que os jogadores também precisem. O Kiln nunca reinicia o servidor por isso.",
       "autoUpdated": {
         "one": "{server}: {count} mod se atualizou sozinho.",
         "other": "{server}: {count} mods se atualizaram sozinhos."
@@ -9707,7 +9735,13 @@
         "part": "A conexão caiu no meio. Talvez só uma parte desta atualização esteja no servidor. Quando ele voltar a responder, retire a atualização, ou reinicie o servidor e veja o que carrega.",
         "needsStop": "Isto só pode mudar com o servidor parado. Pare-o e tente de novo.",
         "busy": "Há outra atualização deste servidor em andamento. Tente de novo daqui a pouco."
-      }
-    }
+      },
+      "unknown": {
+        "one": "O Kiln não sabe dizer se {count} destes mods serve para este servidor.",
+        "other": "O Kiln não sabe dizer se {count} destes mods servem para este servidor."
+      },
+      "unknownFit": "O Kiln não sabe dizer se {name} {version} serve para este servidor."
+    },
+    "whereHint": "O Kiln procura ali versões mais novas e baixa de lá quando o mod é atualizado."
   }
 }
