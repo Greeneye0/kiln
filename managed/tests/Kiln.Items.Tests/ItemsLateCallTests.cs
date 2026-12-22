@@ -656,6 +656,52 @@ public sealed unsafe class ItemsLateCallTests : IDisposable
         }
     }
 
+    // A live mod's rule set with no mod on the tick (the rest of an await) is the mod's since 1.0 and was Kiln's in 33.23. Its
+    // Dispose from the same place worked there, so it must here, also after the mod went. Whose rule it is still counts.
+    [Fact]
+    public void A_tool_wear_rule_set_with_no_mod_on_the_tick_is_taken_away_from_there()
+    {
+        var (before, available) = (Items.ToolWear.Table, Items.ToolWear.Available);
+        Items.ToolWear.Table = new Wear();
+        Items.ToolWear.Available = () => true;
+        var context = new System.Runtime.Loader.AssemblyLoadContext("await-wear", isCollectible: true);
+        try
+        {
+            var (mod, other) = (Mod("await-wear", 151), Mod("other-wear", 152));
+            var copy = context.LoadFromAssemblyPath(typeof(ModCode).Assembly.Location);
+            ModContext.Remember(copy, mod);
+            var set = copy.GetType(typeof(ModCode).FullName!)!.GetMethod(nameof(ModCode.Wear))!;
+            ToolWearRule Rule(uint item) => (ToolWearRule)set.Invoke(null, [item])!;
+            string Drop(ToolWearRule rule, ModContext? thread) => Under(null, thread, () => { rule.Dispose(); return $"gone {rule.Gone}"; });
+
+            var rule = Rule(0x10);
+            Assert.Same(mod, rule.Mod);
+            Assert.StartsWith("InvalidOperationException", Drop(rule, other));
+            Assert.Equal("gone True", Drop(rule, null));
+            Assert.Equal("gone True", Drop(Rule(0x11), mod));
+
+            // set from the mod's tick and then again from its await: 33.23 kept two rules, 1.0 has one
+            Under(mod, mod, () => $"{Items.SetToolWearPerDebit(new ItemId(0x12), 3).Ok}");
+            Assert.Equal("gone True", Drop(Rule(0x12), null));
+
+            // set from the mod's tick alone: 33.23 refused it elsewhere, and still
+            var own = (ToolWearRule?)null;
+            Under(mod, mod, () => { own = Items.SetToolWearPerDebit(new ItemId(0x13), 3).Rule; return ""; });
+            Assert.StartsWith("InvalidOperationException", Drop(own!, null));
+
+            var late = Rule(0x14);
+            mod.Retire();
+            Assert.True(late.Gone);
+            Assert.Equal("gone True", Drop(late, null));
+        }
+        finally
+        {
+            Items.ToolWear.Table = before;
+            Items.ToolWear.Available = available;
+            context.Unload();
+        }
+    }
+
     // ---- nothing keeps the old mod ----
 
     // Run as a gone mod's code, from a copy of this assembly in its load context (LateCalls.FromModCode).
@@ -670,6 +716,8 @@ public sealed unsafe class ItemsLateCallTests : IDisposable
             _ = Items.Take(new EntityId(11), new ItemId(0x1234));
             _ = Items.Transfers.Keep(SlotId.Of(new EntityId(17881), 1));
         }
+
+        public static ToolWearRule? Wear(uint item) => Items.SetToolWearPerDebit(new ItemId(item), 0).Rule;
     }
 
     [Fact]
@@ -681,8 +729,8 @@ public sealed unsafe class ItemsLateCallTests : IDisposable
         Complete();  // the dead instance's give, take and water write acted: kiln.items answers them
         Assert.True(LateCalls.Collected(left), "something keeps the gone mod or its load context");
         Assert.Equal(0, Count(typeof(Items), "InFlight"));
+        Assert.Equal(0, Count(typeof(Items.Fuel), "InFlight"));
         Assert.Equal(0, Count(typeof(Items.Fuel), "Watched"));
         Assert.Equal(0, Count(typeof(Items), "Watched"));
     }
 }
-        Assert.Equal(0, Count(typeof(Items.Fuel), "InFlight"));
