@@ -28,8 +28,9 @@ export function HistoryWindow({ win }: { win: Extract<Win, { kind: "history" }> 
     if (told || !q.data?.length) return;
     setTold(true);
     const server = api.serverOf(at.profile);
-    // (a server's half-loaded update stays above its list until it is answered there, with its offer to take it all back)
-    const ids = q.data.filter((e) => e.server?.state !== "half").map((e) => e.id);
+    // (a server's half-loaded update stays above its list until it is answered there, with its offer to take it all back;
+    // of one that waits for a restart there is nothing to tell yet)
+    const ids = q.data.filter((e) => e.server?.state !== "half" && e.server?.state !== "waiting").map((e) => e.id);
     void (server ? api.serverTold(server, ids) : api.told(ids)).then(() => qc.invalidateQueries({ queryKey: [ROWS_KEY] })).catch(() => {});
   }, [q.data, told, qc, at.profile]);
 
