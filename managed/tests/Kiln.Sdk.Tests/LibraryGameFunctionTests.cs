@@ -450,7 +450,7 @@ public sealed partial class LibraryGameFunctionTests : IDisposable
             var identity = RunChecker(checkerExe, "--identity", null);
             Assert.Equal(0, identity.Code);
             var idJson = JsonNode.Parse(identity.Output)!;
-            Assert.Equal("0.2.64", idJson["api"]!.GetValue<string>());
+            Assert.Equal(global::Kiln.Mods.RuntimeApiVersion, idJson["api"]!.GetValue<string>());
             Assert.Equal("csharp/1/1/0.2.63", idJson["bindingPin"]!.GetValue<string>());
 
             var req = JsonSerializer.Serialize(new
