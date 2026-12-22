@@ -4,6 +4,7 @@
 import type { AppInfo, DesktopInfo, ForceInfo, RenderInfo, SandboxInfo, SchemaSnapshot, SnapshotEntry, X11Info } from "../../api/commands";
 import { getPath } from "../../ui";
 import { t } from "../../i18n";
+import { settingsItems as autoUpdateItems } from "../../modInstall";
 import { graphicsLabels, isGraphicsPath, UPSCALER_PATHS } from "../../components/GraphicsSettings";
 import { isShroudForgePath } from "../../components/ShroudForgeSettings";
 import { choiceOf } from "../../components/upscalerStatus";
@@ -173,6 +174,7 @@ export function buildIndex(c: SettingsCtx): SearchItem[] {
   add("mods", "adding", "folderNotes", t("settings.launcher.folderNotes"), t("settings.rows.folderNotes"), textOr("settings.rows.folderNotesMore", "settings.launcher.folderNotesHint"));
   add("mods", "adding", "dailyUpdates", t("settings.launcher.dailyUpdates"), t("settings.rows.dailyUpdates"),
     t(c.nexus ? "settings.launcher.dailyUpdatesHint" : "settings.launcher.dailyUpdatesHintNoNexus"));
+  for (const i of autoUpdateItems(c.dist)) add("mods", "adding", i.id, i.label, i.hint, undefined, i.words);
   add("mods", "adding", "typeToConfirm", t("settings.typeToConfirm"), t("settings.rows.typeToConfirm"), t("settings.typeToConfirmHint"), ["remove", "confirm"]);
   add("mods", "library", "library", t("librarySettings.title"), t("librarySettings.sub"),
     join(t("librarySettings.hint"), t("librarySettings.cleanUp"), t("librarySettings.dataFolder"), t("librarySettings.keptVersions")), ["data folder", "disk", "storage"]);

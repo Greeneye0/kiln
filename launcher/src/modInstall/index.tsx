@@ -1,0 +1,28 @@
+// Installing mod updates: everything the rest of the launcher takes from here. A build without the self-update (Nexus
+// Mods) is built with ./off.tsx in this file's place (vite.config.ts) and without the `modInstall` words.
+import type { QueryClient } from "@tanstack/react-query";
+import type { GameId } from "../api/commands";
+import { t } from "../i18n";
+import type { Distribution } from "../api/commands";
+import { runAutomatic, applyWaitingBeforePlay } from "./flows";
+
+export { ModUpdateHost } from "./Host";
+export { ListStrip } from "./ListStrip";
+export { DetailsUpdate, RowUpdate, rowButton, rowSays } from "./RowUpdate";
+export { AutoUpdateRows, useAutomaticSettings } from "./Settings";
+export { useModInstall, type ModInstall, type RowMod } from "./useModInstall";
+
+/** Play's first step (shell/play.ts): what waited for the game goes in. */
+export const beforePlay = (gameId: GameId, qc?: QueryClient) => applyWaitingBeforePlay(gameId, qc);
+
+/** After the daily check (shell/modUpdates.tsx). */
+export const afterDailyCheck = (qc: QueryClient, gameId: GameId) => runAutomatic(qc, gameId);
+
+/** The settings page's search entries for the rows of [`AutoUpdateRows`]. */
+export function settingsItems(dist: Distribution | null): { id: string; label: string; hint: string; words: string[] }[] {
+  if (dist !== "direct") return [];
+  return [
+    { id: "autoUpdates", label: t("modInstall.settings.automatic"), hint: t("modInstall.settings.automaticHint"), words: ["update", "automatic"] },
+    { id: "autoShared", label: t("modInstall.settings.shared"), hint: t("modInstall.settings.sharedHint"), words: ["update", "server"] },
+  ];
+}

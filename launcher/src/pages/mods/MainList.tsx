@@ -41,6 +41,7 @@ import {
 import { SideChips, SIDE_WORD } from "../../components/SideChips";
 import { notifyAdd } from "../../shell/notices";
 import { useListProfile } from "../../shell/CrucibleUpdate";
+import { DetailsUpdate, ListStrip, RowUpdate, rowButton, rowSays, useModInstall } from "../../modInstall";
 import { availableUpdate, checkNow, noticeable, statusOf, UpdateBadge, UpdateSourceModal, useModUpdates } from "../../shell/modUpdates";
 import {
   effectiveRemoveRows, expandPairedRemovals, hasPairedRemoval, isUnusedVersionRemoval, leftBehindSettings,
@@ -268,6 +269,8 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const [busy, setBusy] = useState<string | null>(null);
   // update notices (shell/modUpdates.tsx): words and a link per mod, shared with the Catalog page
   const updates = useModUpdates();
+  // installing updates (../../modInstall): null in a build that installs none, and until the check has answered
+  const mi = useModInstall(game, mods);
   const [checking, setChecking] = useState(false);
   const [source, setSource] = useState<{ kind: ModKind; id: string; name: string } | null>(null);
   const [replaceConfirm, setReplaceConfirm] = useState<{ message: string; run: () => Promise<void> } | null>(null);
@@ -328,9 +331,10 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const sideCount = useMemo(() => sideCounts(named), [named]);
   // a row with an update offered for it (or for its paired settings companion): what "Updates · N" keeps
   const offered = useMemo(() => {
-    const has = (r: ModRow | null | undefined) => !!(r?.lib && availableUpdate(r.kind ? updatesMap.get(`${r.kind}:${r.id}`) : undefined, r.entry?.version));
+    const has = (r: ModRow | null | undefined) => !!(r?.lib && (mi && r.entry ? mi.offered(r)
+      : availableUpdate(r.kind ? updatesMap.get(`${r.kind}:${r.id}`) : undefined, r.entry?.version)));
     return (r: ModRow) => has(r) || has(r.pairedCompanion);
-  }, [updatesMap]);
+  }, [updatesMap, mi]);
   const updatesHere = useMemo(() => named.filter(offered).length, [named, offered]);
   const updatesAll = useMemo(() => visibleRows.filter(offered).length, [visibleRows, offered]);
   const updatesNow = many && updatesOnly;
@@ -763,6 +767,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       // an earlier version an update kept, with its settings (shell/rollback.ts)
       ...(r.kind && r.entry && pid ? rollbackTargets(r.lib, r.entry, pid).map((v) => ({ label: v.version === r.entry!.version ? t("mods.list.rollBackEarlier", { version: v.version }) : t("mods.list.rollBack", { version: v.version }), disabled: !!busy, title: busyHint,
         onSelect: () => void rollBack(qc, game.id, pid, r.kind!, r.id, labelOf(r), v, mods.edit.flush) })) : []),
+      ...(mi ? mi.menu(r) : []),
       ...details,
       ...folderItems(offerOf(r), inInspector && newLook),
       ...(r.kind && r.lib ? [{ label: t("mods.list.updates"), onSelect: () => setSource({ kind: r.kind!, id: r.id, name: labelOf(r) }) }] : []),
@@ -1060,7 +1065,8 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     const compIssue = comp ? companionIssueNote(r, comp) : null;
     const rowUpdate = r.lib ? updateOf(r.kind, r.id) : undefined;
     const compUpdate = comp?.lib ? updateOf(comp.kind, comp.id) : undefined;
-    const rowHasUpdate = !!(r.lib && noticeable(rowUpdate, r.entry?.version));
+    const install = mi && r.entry ? mi : null;
+    const rowHasUpdate = install ? rowSays(install, r) : !!(r.lib && noticeable(rowUpdate, r.entry?.version));
     const compUpdateNoticeable = !!(comp?.lib && noticeable(compUpdate, comp.entry?.version));
     const hasNoteLine = !!(r.duplicates || comp?.duplicates || r.found || r.note || r.age || restoreTarget || comp || rowHasUpdate || compUpdateNoticeable);
     const verTitle = comp?.version
@@ -1148,8 +1154,11 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                   {r.companionOptedOut ? t("companions.pairedBadgeOff") : t("companions.pairedBadge")}
                 </button>
               )}
-              {!newLook && r.lib && <UpdateBadge status={rowUpdate} installed={r.entry?.version} canUse />}
-              {comp && compUpdateNoticeable && <UpdateBadge status={compUpdate} installed={comp.entry?.version} canUse />}
+              {install ? <RowUpdate mi={install} mod={r} part={newLook ? "note" : undefined} />
+                : !newLook && r.lib && <UpdateBadge status={rowUpdate} installed={r.entry?.version} canUse />}
+              {/* a settings companion's update: in the row only while its mod has nothing of its own to say */}
+              {comp && (mi && comp.entry ? !rowSays(mi, r) && <RowUpdate mi={mi} mod={comp} />
+                : compUpdateNoticeable && <UpdateBadge status={compUpdate} installed={comp.entry?.version} canUse />)}
               {!newLook && r.found && <span className="k-mod-where">{t("mods.order.gameFolder")}</span>}
               {(r.duplicates || comp?.duplicates) && (
                 <button type="button" className="k-mod-companion-pill tone-warn" onClick={() => openDetails(r.key)}>
@@ -1206,10 +1215,12 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
             </span>
           )}
         </span>
-        {newLook && rowHasUpdate && (!detailMod || availableUpdate(rowUpdate, r.entry?.version)) && (
+        {newLook && (install ? rowButton(install, r) : rowHasUpdate && (!detailMod || availableUpdate(rowUpdate, r.entry?.version))) && (
           <span className="k-d6-row-upd">
             {detailMod ? (
               <span className="k-d6-upd-arrow" title={t("mods.list.updates")}><ArrowUp size={15} aria-hidden /></span>
+            ) : install ? (
+              <RowUpdate mi={install} mod={r} part="side" />
             ) : (
               <UpdateBadge status={rowUpdate} installed={r.entry?.version} canUse />
             )}
@@ -1402,6 +1413,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           {selNote && <span className="k-hint">{selNote}</span>}
         </div>
       )}
+      <ListStrip mi={mi} />
       {mods.error ? (
         <div className="k-mods-empty" role="alert">
           <p>{t("mods.list.notReadable")}</p>
@@ -1452,6 +1464,10 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                 menu: () => menu(detailMod, true),
               } : undefined}
               companion={detailCompanion(detailMod)}
+              modUpdate={mi && detailMod.entry ? {
+                panel: <DetailsUpdate mi={mi} mod={detailMod} />,
+                companion: detailMod.pairedCompanion && <DetailsUpdate mi={mi} mod={detailMod.pairedCompanion} />,
+              } : undefined}
               folders={offerOf(detailMod)}
               onClose={() => closeDetails(true)}
             />

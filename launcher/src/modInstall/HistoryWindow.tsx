@@ -1,0 +1,49 @@
+// "What changed": the profile's updates, newest first, each with its own Undo.
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useLibrary } from "../api/hooks";
+import { useT } from "../i18n";
+import { Button, Modal, Spinner, errorText, fmtTime } from "../ui";
+import * as api from "./api";
+import { closeWindow, goBack, ROWS_KEY, type Win } from "./flows";
+
+export function HistoryWindow({ win }: { win: Extract<Win, { kind: "history" }> }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const { at } = win;
+  const q = useQuery({ queryKey: ["mod_updates_history", at.profile], queryFn: () => api.history(at.profile) });
+  // a mod an update added has no name in the entry: the Library's
+  const library = useLibrary();
+  // the news line "3 mods were updated" is said once the player has looked
+  const [told, setTold] = useState(false);
+  useEffect(() => {
+    if (told || !q.data?.length) return;
+    setTold(true);
+    void api.told(q.data.map((e) => e.id)).then(() => qc.invalidateQueries({ queryKey: [ROWS_KEY] })).catch(() => {});
+  }, [q.data, told, qc]);
+
+  return (
+    <Modal open onClose={closeWindow} title={t("modInstall.history.title")} width={600} footer={<Button onClick={closeWindow}>{t("common.done")}</Button>}>
+      <div className="k-mi" data-testid="history-window">
+        {q.isPending && <p className="k-mi-wait"><Spinner /></p>}
+        {q.error && <p className="k-mi-bad" role="alert">{errorText(q.error)}</p>}
+        {q.data?.length === 0 && <p>{t("modInstall.history.empty")}</p>}
+        <ul className="k-mi-list">
+          {q.data?.map((e) => (
+            <li key={e.id} className="k-mi-item row" data-testid="history-entry">
+              <div>
+                {e.changes.map((c, i) => (
+                  <p key={`${c.kind}/${c.id}`}>{e.names[i] ?? c.id} <code className="k-mono">{c.from.version === c.to.version ? c.to.version : `${c.from.version} → ${c.to.version}`}</code></p>
+                ))}
+                {e.added.map((a) => <p key={`${a.kind}/${a.id}`}>{t("modInstall.history.added", { name: library.data?.find((l) => l.kind === a.kind && l.id === a.id)?.name ?? a.id })} <code className="k-mono">{a.version}</code></p>)}
+                <p className="k-hint">{fmtTime(e.at)}</p>
+              </div>
+              {e.undone ? <span className="k-muted">{t("modInstall.history.undone")}</span>
+                : <Button size="s" onClick={() => void goBack(qc, at, e.id).then(() => qc.invalidateQueries({ queryKey: ["mod_updates_history", at.profile] }))}>{t("common.undo")}</Button>}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Modal>
+  );
+}

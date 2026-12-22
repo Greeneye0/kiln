@@ -4047,6 +4047,8 @@ export interface KilnEvents {
   "kiln://nxm": { count: number };
   /** The result of a mod update check (updates_check; api/updates.ts). */
   "kiln://mod-updates": import("./updates").CheckReport;
+  /** What waited for a game and went in (or could not) after it closed (../modInstall). */
+  "kiln://mod-updates-applied": import("../modInstall/api").Outcome[];
   /** A profile was written again without profile_activate and its notices wait: take them with activation_notices. */
   "kiln://activation": { gameId: GameId };
   /** The Discord features (community_*): something the Community page shows changed (`changed`: a sign-in, a post's

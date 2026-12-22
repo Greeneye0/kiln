@@ -1,0 +1,56 @@
+/* Installing mod updates (./): the row and panel pieces and the windows, for both looks. */
+.k-mi-offer, .k-mi-note, .k-mi-pin { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.k-mod-note > .k-mi-offer, .k-mod-note > .k-mi-note { flex: none; max-width: 100%; }
+.k-mi-note > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.k-mi-note .k-link, .k-mi-offer .k-link { flex: none; }
+.k-mod-note > .k-mi-pin { flex: 0 1 auto; }
+.k-mi-pin { gap: 4px; color: var(--k-gold-400); white-space: nowrap; }
+.k-mi-pin svg { flex: none; }
+/* a row is one line high: its button is a small one */
+.k-mod-note .k-btn.k-mi-go, .k-mod-note .k-mi-offer > .k-btn { min-height: 24px; height: 24px; padding: 0 10px; font-size: 14px; }
+:root[data-look="new"] .k-d6-row-upd { gap: 8px; }
+:root[data-look="new"] .k-d6-row-upd .k-mi-offer > .k-btn {
+  min-height: 28px; height: 28px; padding: 0 12px; border-radius: 24px; font: 470 13px/1.1 var(--k-font-ui); letter-spacing: 0; white-space: nowrap;
+  color: #ffca78; background: rgba(252, 186, 58, 0.08); border: 1px solid rgba(255, 197, 86, 0.28);
+}
+:root[data-look="new"] .k-d6-row-upd .k-mi-offer > .k-btn:hover { background: rgba(252, 186, 58, 0.16); border-color: rgba(255, 202, 120, 0.55); color: #ffe08a; }
+:root[data-look="new"] .k-d6-row-upd .k-link { font-size: 13px; white-space: nowrap; }
+
+/* beside the open panel a row is narrow: it keeps the words, the panel has their link */
+.k-mods.has-detail .k-mod-note [data-testid="row-blocked"] .k-link { display: none; }
+
+.k-mi-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 12px; border-bottom: 1px solid var(--k-line); }
+.k-mi-news { color: var(--k-text-0); }
+
+.k-mi-details { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.k-mi-details > p, .k-mi-choice > p { margin: 0; }
+.k-mi-details .k-mi-note { display: flex; flex-wrap: wrap; white-space: normal; }
+.k-mi-details .k-mi-offer { flex-wrap: wrap; }
+.k-mi-choice { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; max-width: 100%; }
+
+.k-mi { display: flex; flex-direction: column; gap: 12px; }
+.k-mi > p, .k-mi section > p { margin: 0; }
+.k-mi-wait { display: flex; align-items: center; gap: 8px; }
+.k-mi-bad { color: var(--k-err); }
+.k-mi-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.k-mi-item { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--k-line); border-radius: var(--k-radius-m); }
+.k-mi-item p { margin: 0; }
+.k-mi-item.choose { flex-direction: row; align-items: flex-start; gap: 12px; }
+.k-mi-item.row { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
+.k-mi-item.off .k-mi-mods { opacity: .55; }
+.k-mi-mods { display: flex; flex-direction: column; gap: 10px; min-width: 0; flex: 1; }
+.k-mi-mod { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
+.k-mi-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.k-mi-line code { color: var(--k-text-2); }
+.k-mi-head { margin: 0; font-size: 16px; font-weight: 600; color: var(--k-text-0); }
+.k-mi-head.ok { color: var(--k-ok); }
+.k-mi-head.bad { color: var(--k-err); }
+.k-mi p.k-mi-note { display: block; }
+.k-mi-note.warn { color: var(--k-warn, var(--k-gold-400)); }
+.k-mi-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.k-mi section { display: flex; flex-direction: column; gap: 8px; }
+
+/* Undo's question about data: two large choices, not a text field */
+.k-mi-pick { display: flex; flex-direction: column; gap: 6px; }
+.k-mi-option { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; text-align: left; font: inherit; color: var(--k-text-1); background: transparent; border: 1px solid var(--k-line-strong); border-radius: var(--k-radius-s); cursor: pointer; }
+.k-mi-option.on { color: var(--k-text-0); border-color: var(--k-ember-400); box-shadow: inset 0 0 0 1px var(--k-ember-400); }

@@ -43,6 +43,9 @@ export interface UpdatesMockDeps {
 
 const SHA = "5e".repeat(32);
 
+/** The last check's answer, as the backend keeps it: what installing updates reads (../modInstall/mock.ts). */
+export const mockReport: { last: CheckReport | null } = { last: null };
+
 export function updatesMockHandlers(handlers: Record<string, Handler>, emit: Emit, deps?: UpdatesMockDeps): Record<string, Handler> {
   const calls: UpdatesRequest[] = [];
   const offers = new Map<string, MockCrucibleOffer>();
@@ -159,6 +162,7 @@ export function updatesMockHandlers(handlers: Record<string, Handler>, emit: Emi
       const online = !req.offline && !unreachable && (!req.providers || req.providers.includes("github"));
       const library = (handlers.library_list({}) as LibraryEntry[]);
       const report: CheckReport = { format: 1, checkedAt: iso(now), offline: !!req.offline, mods: library.map((e) => status(e, online, now)) };
+      mockReport.last = report;
       emit("kiln://mod-updates", JSON.parse(JSON.stringify(report)));
       return report;
     },
