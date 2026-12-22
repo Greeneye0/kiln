@@ -97,10 +97,18 @@ public sealed record OverlayLayer
 public sealed record OverlayState
 {
     /// <summary>The id of the mod that set it.</summary>
-    public string Owner { get; init; } = "";
+    public string Mod { get; init; } = "";
+
+    /// <summary>The mod whose code reads set it, on a joined client too: this is the layer <see cref="Visuals.OverlayOf"/>
+    /// answers for its key. False outside mod code.</summary>
+    public bool Mine { get; init; }
 
     /// <summary>The layer's <see cref="OverlayLayer.Key"/>.</summary>
     public string Key { get; init; } = "";
+
+    /// <summary>Whose and which, for a player or an admin: "&lt;mod's name&gt;: &lt;key&gt;" ("Blood and Mud: blood"), the
+    /// mod's id when this side does not know its name, "overlay" for a layer without a key. Never null or empty.</summary>
+    public string DisplayName => $"{NamedCodeInfo.HolderOf(Mod)}: {(string.IsNullOrEmpty(Key) ? "overlay" : Key)}";
 
     /// <summary>The layer as it was set. While it is being cleared: with <see cref="OverlayLayer.Strength"/> 0 and the
     /// clear's fade time.</summary>

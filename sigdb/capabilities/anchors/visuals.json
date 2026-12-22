@@ -24,7 +24,7 @@
     "managed/services/Kiln.Visuals/VisualsGlowWire.cs:1": "// SPDX-License-Identifier: MIT",
     "managed/services/Kiln.Visuals/VisualsNative.cs:11": "{\npublic const string Service = \"kiln.visuals\";",
     "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs:331": "internal static void Set(",
-    "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs:1095": "var rc = _host.Set(_clientOwner",
+    "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs:1099": "var rc = _host.Set(_clientOwner",
     "managed/services/Kiln.Visuals/VisualsOverlayWire.cs:1": "// SPDX-License-Identifier",
     "managed/services/Kiln.Visuals/VisualsRuntime.cs:388": "\nif (Network.Available)",
     "managed/services/Kiln.Visuals/VisualsRuntime.cs:1307": "_host.NativeSetBatch(syncOwner, CollectionsMarshal.AsSpan(entries), default",

@@ -294,7 +294,7 @@ internal static unsafe class CombatNative
         2 => "no such entity, or it has no such attribute",
         3 => "the attribute pair is unavailable or no server world is running",
         4 => "outside a safe server tick callback",
-        6 => "the calling owner was revoked",
+        6 => "the calling mod has unloaded",
         7 => "attribute access failed. A write may be indeterminate. Do not retry it automatically",
         _ => $"error {rc}",
     };

@@ -248,7 +248,7 @@ enum: End, AfterStats
 - `static InGame { get; } -> bool` — True while lines are drawn into the game's item detail view (false: they show in Kiln's "Item details" window only...
 - `const LinesCapability = "ui.tooltip.lines" -> string` — The row of drawing lines into the game's item detail view.
 - `static Providers { get; } -> IReadOnlyList<UiTooltipProviderInfo>` `upcoming` — Every provider `Tooltip` holds now, every mod's and Kiln's: the lines (`Tooltip.AddLines`...
-- `static ProvidersOf(ItemId item = default(ItemId)) -> IReadOnlyList<UiTooltipProviderInfo>` `upcoming` — The providers `Tooltip` holds now for `item` as they were added (`ItemId` 0: the every-item ones), lines and stat...
+- `static ProvidersOf(ItemId item) -> IReadOnlyList<UiTooltipProviderInfo>` `upcoming` — The providers `Tooltip` holds now for `item` as they were added (`ItemId` 0: the every-item ones), lines and stat...
 - `const ValuesCapability = "ui.tooltip.values" -> string` — The row of `Tooltip.AddValues`.
 
 ## Ui.Values `0.2.3` — Values in the game's own UI: replace what the game draws for an item's detail number and bar, a slot's bar, the held item's indicator and the local player's HUD pairs.
@@ -312,7 +312,7 @@ enum: End, AfterStats
 - `Dispose() -> void` — Ends the handle immediately; backend resources retire only when their last use completes.
 - `Frame { get; } -> ulong` — The last completed backend frame; 0 before a frame exists.
 - `Height { get; } -> int` — The latest requested height in pixels, 1..4096.
-- `Reason { get; } -> uint` — Native reason code (0 none, 1 no backend, 2 released, 3 binding changed, 4 owner revoked, 5 backend failed).
+- `Reason { get; } -> uint` — Native reason code (0 none, 1 no backend, 2 released, 3 binding changed, 4 the mod has unloaded, 5 backend failed).
 - `Resize(int width, int height) -> void` — Queues a size (each dimension 1..4096).
 - `Rotation { get; set; } -> float` `0.2.51` — The character's yaw rotation in radians (0 = default front-facing view).
 - `Session { get; } -> ulong` — The client session this preview was created in; never rebinds.

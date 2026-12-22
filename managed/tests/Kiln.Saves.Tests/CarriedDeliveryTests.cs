@@ -285,6 +285,8 @@ public sealed class CarriedDeliveryTests : IDisposable
         var ev = Assert.Single(imported);
         Assert.Equal(("Carried item data of Hero", DisplayNameSource.Game, 1ul), (ev.DisplayName, ev.DisplayNameSource, ev.Revision));
         Assert.Equal("sword-mod:travels", $"{Assert.Single(ev.Applied).Mod}:{ev.Applied[0].Key}");
+        var (itemName, itemSource) = ItemNames.Of(swordB.Item);  // the item as players see it, never its id
+        Assert.Equal(($"{NamedCodeInfo.HolderOf("sword-mod")}: travels on {itemName}", itemSource), (ev.Applied[0].DisplayName, ev.Applied[0].DisplayNameSource));
         var result = Assert.Single(linkB.Of<CarriedResult>());
         Assert.Equal((CarriedVerdict.Accept, 1ul), (result.Verdict, result.Revision));
         SetTravels(swordB, 9);
@@ -2838,7 +2840,7 @@ public sealed class CarriedDeliveryTests : IDisposable
         int observed = -1;
         using var earlier = Events.On<CarriedItemsImportingEvent>(e =>
         {
-            if (e.Values is IList<CarriedCandidate> { IsReadOnly: false } editable) editable.Clear();
+            if (e.Values is IList<CarriedItemValue> { IsReadOnly: false } editable) editable.Clear();
         }, EventPriority.Highest);
         using var check = Events.On<CarriedItemsImportingEvent>(e =>
         {
@@ -2865,10 +2867,10 @@ public sealed class CarriedDeliveryTests : IDisposable
     {
         FirstVisit();
         var b = Join(Enter(_rootB, "world-b", null));
-        IReadOnlyList<CarriedCandidate>? observed = null;
+        IReadOnlyList<CarriedItemValue>? observed = null;
         using var earlier = Events.On<CarriedItemsImportedEvent>(e =>
         {
-            if (e.Applied is IList<CarriedCandidate> { IsReadOnly: false } editable) editable.Clear();
+            if (e.Applied is IList<CarriedItemValue> { IsReadOnly: false } editable) editable.Clear();
         }, EventPriority.Highest);
         using var check = Events.On<CarriedItemsImportedEvent>(e => observed = e.Applied, EventPriority.Lowest);
         Step((b, new TestLink(b)));

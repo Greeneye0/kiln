@@ -1,2 +1,2 @@
 #nullable enable
-Kiln.GearValuesStatus.Revoked = 3 -> Kiln.GearValuesStatus
+Kiln.GearValuesStatus.ModUnloaded = 3 -> Kiln.GearValuesStatus

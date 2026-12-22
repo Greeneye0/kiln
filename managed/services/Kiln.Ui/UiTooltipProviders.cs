@@ -9,6 +9,19 @@ using System.Runtime.CompilerServices;
 
 namespace Kiln;
 
+/// <summary>What a provider of <see cref="Ui.Tooltip"/> gives (<see cref="UiTooltipProviderInfo.Kind"/>). Since 1.0.</summary>
+public enum UiTooltipProviderKind
+{
+    /// <summary>Lines of the detail view (<see cref="Ui.Tooltip.AddLines(ItemId, UiTooltipLinesProvider, TooltipPlace)"/>,
+    /// <see cref="Ui.Tooltip.AddInstanceLines(ItemId, UiTooltipLinesProvider, TooltipPlace)"/>).</summary>
+    Lines = 0,
+
+    /// <summary>A factor for the detail's power and armour numbers
+    /// (<see cref="Ui.Tooltip.AddValues(ItemId, UiTooltipValuesProvider)"/>,
+    /// <see cref="Ui.Tooltip.AddInstanceValues(ItemId, UiTooltipValuesProvider)"/>).</summary>
+    Values = 1,
+}
+
 /// <summary>One provider of <see cref="Ui.Tooltip"/> as Kiln.Ui holds it now (<see cref="Ui.Tooltip.Providers"/>,
 /// <see cref="Ui.Tooltip.ProvidersOf"/>): lines or a stat factor, for which item and where, and whose it is, never the
 /// provider. A snapshot: read again for a newer one. Since 1.0.</summary>
@@ -17,11 +30,8 @@ public sealed record UiTooltipProviderInfo
     /// <summary>The item it was registered for; <see cref="ItemId"/> 0 for every item.</summary>
     public ItemId Item { get; init; }
 
-    /// <summary>A factor for the detail's power and armour numbers (<see cref="Ui.Tooltip.AddValues(ItemId, UiTooltipValuesProvider)"/>,
-    /// <see cref="Ui.Tooltip.AddInstanceValues(ItemId, UiTooltipValuesProvider)"/>); false: lines
-    /// (<see cref="Ui.Tooltip.AddLines(ItemId, UiTooltipLinesProvider, TooltipPlace)"/>,
-    /// <see cref="Ui.Tooltip.AddInstanceLines(ItemId, UiTooltipLinesProvider, TooltipPlace)"/>).</summary>
-    public bool Values { get; init; }
+    /// <summary>What it gives: lines, or a factor for the detail's power and armour numbers.</summary>
+    public UiTooltipProviderKind Kind { get; init; }
 
     /// <summary>Added with AddInstanceLines or AddInstanceValues: told the exact item's server entity.</summary>
     public bool Instance { get; init; }
@@ -62,7 +72,7 @@ public sealed record UiTooltipProviderInfo
         return new UiTooltipProviderInfo
         {
             Item = reg.Item,
-            Values = values,
+            Kind = values ? UiTooltipProviderKind.Values : UiTooltipProviderKind.Lines,
             Instance = reg.Instance,
             Place = values ? TooltipPlace.End : reg.Place,
             Handle = handle,
@@ -103,7 +113,7 @@ public static partial class Ui
         /// <seealso cref="Providers"/>
         [ClientOnly, AnyThread]
         [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
-        public static IReadOnlyList<UiTooltipProviderInfo> ProvidersOf(ItemId item = default) =>
+        public static IReadOnlyList<UiTooltipProviderInfo> ProvidersOf(ItemId item) =>
             ModContext.TryReader("Ui.Tooltip.ProvidersOf", Assembly.GetCallingAssembly(), out var reader) ? UiTooltipReads.All(reader, item) : [];
     }
 }

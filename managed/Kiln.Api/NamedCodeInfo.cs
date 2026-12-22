@@ -3,7 +3,7 @@
 // picker, a rule condition or action, a sense filter, a map action or a map offer provider, a quest action or predicate
 // that a mod registered by name for data files, rules and other mods to name. "Is the name registered, and by whom": community libraries discover what
 // other mods registered. The record holds no code: another mod's code is never handed out, and a record that keeps no
-// delegate, context or assembly cannot keep an unloaded mod alive (as HandshakePropertyInfo, MarkerInfo, CameraLeaseInfo).
+// delegate, context or assembly cannot keep an unloaded mod alive (as MarkerInfo, CameraLeaseInfo).
 
 namespace Kiln;
 
@@ -55,10 +55,15 @@ public sealed record NamedCodeInfo
         Name = name,
         Mod = modId,
         Mine = reader is not null && (owner is not null ? ReferenceEquals(owner, reader) : modId == reader.Info.Id),
-        DisplayName = $"{(owner is not null ? Holder(owner) : modId is { Length: > 0 } ? Mods.Get(modId)?.Name is { Length: > 0 } n ? n : modId : "Kiln")}: {name}",
+        DisplayName = $"{(owner is not null ? Holder(owner) : HolderOf(modId))}: {name}",
     };
 
     /// <summary>A registration's holder for a display name: the mod's name, else its id; "Kiln" for none.</summary>
     internal static string Holder(ModContext? owner) =>
         owner?.Info is { } info ? info.Name is { Length: > 0 } name ? name : info.Id : "Kiln";
+
+    /// <summary>As <see cref="Holder"/>, for a record that keeps the mod's id only: the name of the mod Kiln knows by it,
+    /// else the id; "Kiln" for none.</summary>
+    internal static string HolderOf(string? modId) =>
+        modId is { Length: > 0 } ? Mods.Get(modId)?.Name is { Length: > 0 } name ? name : modId : "Kiln";
 }
