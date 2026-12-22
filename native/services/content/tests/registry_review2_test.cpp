@@ -443,14 +443,15 @@ int main() {
             edits += "]";
             mods.push_back(mod("r" + std::to_string(m), {batch(s, "r" + std::to_string(m), "alter", edits)}));
         }
-        double best = 1e9, unit = 1e9;
+        double best = 1e9, unit = 1e9, load = 1e9;
         size_t refused = 1;
         for (int run = 0; run < 5; ++run) {
-            unit = std::min(unit, yardstick_ms());
+            const double before = yardstick_ms();
             const double t0 = cpu_ms();
             const Result r = compose(s, b, old, mods);
-            best = std::min(best, ms_since(t0));
-            unit = std::min(unit, yardstick_ms());
+            const double ms = ms_since(t0), beside = (before + yardstick_ms()) / 2;
+            best = std::min(best, ms), unit = std::min(unit, beside);
+            load = std::min(load, ms / beside);  // against the yardsticks right before and after it: other work comes and goes
             refused = r.refused.size();
         }
         std::printf("registry-review2-test: 4,096 old changes + 50,000 registry edits composed in %.1f ms (CPU time, best of 5, this build's flags)\n", best);
@@ -464,13 +465,13 @@ int main() {
             compose(s, b, {}, {mod("a", {g})});
             glob_ms = std::min(glob_ms, ms_since(t1));
         }
-        std::printf("registry-review2-test: yardstick %.1f ms; the load takes %.2f of it, the globs %.3f\n", unit, best / unit, glob_ms / unit);
+        std::printf("registry-review2-test: yardstick %.1f ms; the load takes %.2f of it, the globs %.3f\n", unit, load, glob_ms / unit);
         std::printf("registry-review2-test: 1,000 globs matching nothing over 4,268 items in %.1f ms\n", glob_ms);
         CHECK(refused == 0, "the plan's load composes without refusals");
 #ifdef KILN_BUDGET
         // The yardstick takes about 10 ms where the load takes 85, so 10 of it are the plan's 100 ms and 2 are 20 ms. The load
         // takes 6 to 9 of it, also with every core busy, where it took 160 ms.
-        CHECK(best < 10 * unit, "the plan's load: under 100 ms at -O2 on an unloaded machine (P1-PLAN.md 5.3)");
+        CHECK(load < 10, "the plan's load: under 100 ms at -O2 on an unloaded machine (P1-PLAN.md 5.3)");
         CHECK(glob_ms < 2 * unit, "a glob with a literal prefix looks at the entries with that prefix only");
 #endif
     }
