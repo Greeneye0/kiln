@@ -157,3 +157,8 @@ pub(super) fn read(dirs: &DataDirs, host: &dyn Host) -> Result<Here> {
     };
     Ok(Here { profile, mods: kept, kilns })
 }
+
+/// `(id, version)` of the mods in a folder server's `kiln/mods` and the like, without the Library.
+pub(super) fn read_folder(host: &dyn Host) -> Result<Vec<(String, String)>> {
+    Ok(crate::server::control::mods(host.instance())?.into_iter().filter_map(|m| m.version.map(|v| (m.id, v))).collect())
+}

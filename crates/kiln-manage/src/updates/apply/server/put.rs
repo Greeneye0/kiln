@@ -130,15 +130,7 @@ fn moved(m: &ReadyMod, folder: String) -> Moved {
 /// The mods of the group that change characters when players join, by the new version's words or the old one's.
 pub(super) fn joins(dirs: &DataDirs, here: &Here, mods: &[ReadyMod]) -> Vec<Value> {
     mods.iter().filter_map(|m| {
-        let new = crate::library::record(dirs, &m.to).ok().and_then(|record| {
-            let dir = crate::library::path_of(dirs, &m.to).ok()?;
-            let at = match crate::mod_package::payload(&record) {
-                Some(file) => dir.join(file),
-                None => dir,
-            };
-            Some(effects::of(m.kind, &m.id, &at))
-        });
-        new.filter(|fx| fx.changes_characters.is_some())
+        Some(effects::of_entry(dirs, &m.to)).filter(|fx| fx.changes_characters.is_some())
             .or_else(|| here.find(m.kind, &m.id).map(|n| n.effects.clone()))
             .and_then(|fx| fx.ask_item(&m.id, &m.name))
     }).collect()
@@ -187,12 +179,19 @@ fn put_in(ctx: &Ctx, host: &dyn Host, ready: &Ready, automatic: bool, agreed: bo
         state: State::Waiting, problems: Vec::new(), notes: ready.notes.clone(), told: false, back_of: None })?;
     let ids: Vec<String> = ready.mods.iter().map(|m| m.id.clone()).collect();
     let others: Vec<String> = here.mods.iter().map(|m| m.id.clone()).collect();
+    // (part of a group staged on a server that stopped answering)
+    let mut left = false;
     let done = settings::keep(ctx.dirs, host, id, "before", &ids, &others).and_then(|()| match how {
-        Reach::Staged => stage(ctx, host, &here, &ready.mods, progress).map(|mods| (mods, None)),
+        Reach::Staged => stage(ctx, host, &here, &ready.mods, &mut left, progress).map(|mods| (mods, None)),
         _ => write(ctx, host, &here, &ready.mods, progress),
     });
     let (mods, backup) = match done {
         Ok(x) => x,
+        // the entry stays: it can be taken back once the server answers, and is looked at after the next start
+        Err(e) if left => {
+            return Err(fail(e.code, trouble::SILENT, "The connection broke off in the middle, and part of this update may be waiting on the \
+                server already. When the server answers again, take it back under this server's updates, or restart and look what loaded."));
+        }
         Err(e) => {
             record::change(ctx.dirs, instance, |f| f.entries.retain(|x| x.id != id))?;
             settings::forget(ctx.dirs, instance, id);
@@ -240,8 +239,9 @@ pub(super) fn by() -> String {
     format!("kiln-launcher {}", crate::VERSION)
 }
 
-/// Stages every mod of the group through Kiln.Admin. One that is refused takes the group's earlier ones back.
-pub(super) fn stage(ctx: &Ctx, host: &dyn Host, here: &Here, mods: &[ReadyMod], progress: &mut dyn Progress) -> Result<Vec<Moved>> {
+/// Stages every mod of the group through Kiln.Admin. One that is refused takes the group's earlier ones back. `left`
+/// is set when the server stopped answering and one could not be taken back.
+pub(super) fn stage(ctx: &Ctx, host: &dyn Host, here: &Here, mods: &[ReadyMod], left: &mut bool, progress: &mut dyn Progress) -> Result<Vec<Moved>> {
     let admin = host.admin()?;
     // our own update of the same mod that still waits gives way to this one
     let waiting = super::entries(ctx.dirs, host.instance())?;
@@ -263,15 +263,25 @@ pub(super) fn stage(ctx: &Ctx, host: &dyn Host, here: &Here, mods: &[ReadyMod], 
     let mut units: Vec<String> = Vec::new();
     let mut out = Vec::new();
     for m in ordered(ctx.dirs, mods) {
-        let one = canceled(progress).and_then(|()| stage_one(ctx, host, admin.as_ref(), here, scratch_dir.path(), &m));
+        let one = canceled(progress).and_then(|()| {
+            let unit = Unit::of(ctx, here, &m)?;
+            stage_one(host, admin.as_ref(), scratch_dir.path(), &m, &unit).inspect_err(|e| {
+                // (an answer that never came: it may be staged all the same)
+                if lost(e) {
+                    units.push(format!("mod.{}", unit.folder));
+                }
+            }).map(|()| unit)
+        });
         match one {
-            Ok((unit, folder)) => {
-                units.push(unit);
-                out.push(moved(&m, folder));
+            Ok(unit) => {
+                units.push(format!("mod.{}", unit.folder));
+                out.push(moved(&m, unit.folder));
             }
             Err(e) => {
                 for unit in units {
-                    let _ = admin.call("update_cancel", json!({ "unit": unit }));
+                    if admin.call("update_cancel", json!({ "unit": unit })).is_err_and(|c| lost(&c)) {
+                        *left = true;
+                    }
                 }
                 return Err(if e.code == ErrorCode::Canceled { e } else { refused(e) });
             }
@@ -280,29 +290,47 @@ pub(super) fn stage(ctx: &Ctx, host: &dyn Host, here: &Here, mods: &[ReadyMod], 
     Ok(out)
 }
 
-fn stage_one(ctx: &Ctx, host: &dyn Host, admin: &dyn Admin, here: &Here, scratch: &std::path::Path, m: &ReadyMod) -> Result<(String, String)> {
-    let record = crate::library::record(ctx.dirs, &m.to)?;
-    let package = crate::mod_package::payload(&record).map(str::to_string);
-    let local = scratch.join("kiln/mods").join(package.as_deref().unwrap_or(&m.id));
-    let nonce = crate::hash::hex(&crate::util::random_bytes::<6>()?);
-    let name = format!("update-{nonce}-{}", package.as_deref().unwrap_or(&m.id));
-    let mut args = json!({ "kind": "mod", "id": m.id, "label": "update", "by": by() });
-    if package.is_none() {
+/// The connection, not the server's answer, is what failed.
+fn lost(e: &Error) -> bool {
+    matches!(e.code, ErrorCode::Network | ErrorCode::Timeout)
+}
+
+/// What a mod is staged as.
+struct Unit {
+    /// Its name under `kiln/mods` afterwards: a folder, or a package file.
+    folder: String,
+    package: bool,
+}
+
+impl Unit {
+    fn of(ctx: &Ctx, here: &Here, m: &ReadyMod) -> Result<Unit> {
+        let record = crate::library::record(ctx.dirs, &m.to)?;
+        if let Some(file) = crate::mod_package::payload(&record) {
+            return Ok(Unit { folder: file.to_string(), package: true });
+        }
         // (its folder there, unless what is there now is a package)
         let folder = here.find(m.kind, &m.id).map(|n| n.folder.as_str()).filter(|f| !f.to_ascii_lowercase().ends_with(".kiln")).unwrap_or(&m.id);
-        args["folder"] = folder.into();
+        Ok(Unit { folder: folder.to_string(), package: false })
+    }
+}
+
+fn stage_one(host: &dyn Host, admin: &dyn Admin, scratch: &std::path::Path, m: &ReadyMod, unit: &Unit) -> Result<()> {
+    let local = scratch.join("kiln/mods").join(if unit.package { unit.folder.as_str() } else { m.id.as_str() });
+    let nonce = crate::hash::hex(&crate::util::random_bytes::<6>()?);
+    // (a package's source must be named `.kiln`)
+    let name = format!("update-{nonce}-{}", if unit.package { unit.folder.as_str() } else { m.id.as_str() });
+    let mut args = json!({ "kind": "mod", "id": m.id, "label": "update", "by": by() });
+    if !unit.package {
+        args["folder"] = unit.folder.as_str().into();
         let files = files_in(&local)?.into_iter()
             .map(|(path, file)| Ok(json!({ "path": path, "sha256": crate::hash::sha256_file(&file)?.0 })))
             .collect::<Result<Vec<Value>>>()?;
         args["files"] = files.into();
     }
-    args["source"] = host.send(&local, &name).map_err(refused)?.into();
+    args["source"] = host.send(&local, &name)?.into();
     let answer = admin.call("update_stage", args);
     host.unsend(&name);
-    let unit = answer?.get("unit").and_then(Value::as_str).map(str::to_string)
-        .ok_or_else(|| Error::new(ErrorCode::Schema, "The server answered without saying what it staged."))?;
-    let folder = unit.strip_prefix("mod.").unwrap_or(&unit).to_string();
-    Ok((unit, folder))
+    answer.map(|_| ())
 }
 
 /// The Mods page's own add on a stopped server, with what it replaces kept in the server's mod backups.

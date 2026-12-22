@@ -286,20 +286,28 @@ fn cancel(host: &dyn Host, entry: &Entry) -> Result<()> {
     if host.running() {
         let admin = host.admin()?;
         let list = admin.call("update_list", json!({})).map_err(super::host::refused)?;
+        let mut waits = Vec::new();
         for m in &entry.mods {
             let u = unit_of(&list, &m.folder);
-            let waits = !u["rollback"].is_null() || u["staged"]["removal"] == true || u["staged"]["version"] == m.to.version.as_str();
-            if !waits {
+            if !u["rollback"].is_null() || u["staged"]["removal"] == true || u["staged"]["version"] == m.to.version.as_str() {
+                waits.push(unit(&m.folder));
+            } else if u["current"]["version"] == m.to.version.as_str() {
                 return Err(has_started());
             }
         }
-        for m in &entry.mods {
-            admin.call("update_cancel", json!({ "unit": unit(&m.folder) })).map_err(super::host::refused)?;
+        if waits.is_empty() {
+            return Err(has_started());
+        }
+        for unit in waits {
+            admin.call("update_cancel", json!({ "unit": unit })).map_err(super::host::refused)?;
         }
         return Ok(());
     }
     let server = host.instance().local_dir()?;
-    if !entry.mods.iter().all(|m| waits_on_disk(server, &m.folder)) {
+    let here = installed::read_folder(host)?;
+    let started = entry.mods.iter().any(|m| !waits_on_disk(server, &m.folder)
+        && here.iter().any(|(id, version)| id == &m.id && version == &m.to.version));
+    if started || !entry.mods.iter().any(|m| waits_on_disk(server, &m.folder)) {
         return Err(has_started());
     }
     entry.mods.iter().try_for_each(|m| drop_staged(server, &m.folder))
@@ -454,7 +462,7 @@ fn stage_back(ctx: &Ctx, host: &dyn Host, entry: &Entry, progress: &mut dyn Prog
         }
         if !older.is_empty() {
             let here = installed::read(ctx.dirs, host)?;
-            put::stage(ctx, host, &here, &older, progress)?;
+            put::stage(ctx, host, &here, &older, &mut false, progress)?;
         }
         Ok(())
     })();
