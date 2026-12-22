@@ -72,6 +72,8 @@ for (const look of ["new", "classic"] as const) test(`Update is one click when n
   await win(page).getByRole("button", { name: "Done" }).click();
   await expect(win(page)).toHaveCount(0);
 
+  // an OK comes first, so the Undo is not taken for it
+  await expect(toast(page, "New Items is now 1.1.0").locator(".k-btn")).toHaveText(["OK", "Undo"]);
   await toast(page, "New Items is now 1.1.0").getByRole("button", { name: "Undo" }).click();
   await expect(toast(page, "New Items is back on 1.0.0")).toBeVisible();
   await expect.poll(() => versionOf(page, "new-items")).toBe("1.0.0");
@@ -632,7 +634,7 @@ for (const look of ["classic", "new"] as const) {
       const done = toasts(page).filter({ hasText: "New Items" });
       await expect(done).toBeVisible();
       await shot(page, name("05-updated"));
-      await done.locator(".k-toast-actions button").first().click();
+      await done.locator(".k-toast-undo").click();
       await expect(page.getByTestId("undo-window")).toBeVisible();
       await shot(page, name("06-undo"));
       await closeWindow(page);

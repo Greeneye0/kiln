@@ -6,7 +6,7 @@ import * as commands from "../api/commands";
 import type { GameId, KilnError, ProfileId, TaskId } from "../api/commands";
 import { qk } from "../api/hooks";
 import { t } from "../i18n";
-import { runTask, toast } from "../ui";
+import { runTask, toast, undoAction } from "../ui";
 import * as api from "./api";
 import { keyOf, type Outcome, type Plan, type Ready, type Switched, type UndoPreview, type UpdateResult } from "./api";
 
@@ -93,7 +93,7 @@ function sayUpdated(qc: QueryClient, at: Target, done: Switched[], keepsNone = f
   const last = done.filter((s) => s.history > 0);
   // one update can be taken back from here; several are listed in "What changed", each with its own Undo
   const actions = keepsNone || !last.length ? undefined
-    : last.length === 1 ? [{ label: t("common.undo"), onClick: () => void goBack(qc, at, last[0].history) }]
+    : last.length === 1 ? [undoAction(() => void goBack(qc, at, last[0].history))]
       : [{ label: t("modInstall.history.open"), onClick: () => openWindow({ kind: "history", at }) }];
   toast.ok(title, done.map(notesOf).filter(Boolean).join(" ") || undefined, { actions });
 }
