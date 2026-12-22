@@ -243,7 +243,9 @@ Since 0.2.0-dev.33.21, [player riding](services/ride-seats.md) is on by default.
 `"riding": {"playerCarry": false}` to `kiln/kiln.json` on the machine running the world and restart.
 A valid `playerCarry` in the `server` section (dedicated) or `client` section (hosted or solo) overrides
 the top-level value. Kiln logs a warning and ignores a value of the wrong type. With riding disabled,
-`attachments.player` reports `policy` on the server.
+`attachments.player` reports `policy` on the server. Since 0.2.0-dev.33.28 `"riding": {"playerFlight": false}` turns off only the
+[flying](services/ride-seats.md#flying-on-a-creature-since-020-dev3328), by the same rules; `creature_control.flight.ridden` then
+reports `policy`.
 
 `"ui": {"chatHistory": true}`: Up/Down history in the game's chat field ([chat-history.md](chat-history.md)); off by
 default, read by kiln.ui at start (top level only), shown in the launcher's Settings.

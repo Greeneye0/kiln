@@ -42,6 +42,47 @@ class FlightRoles(unittest.TestCase):
         with self.assertRaisesRegex(B.BlocksError, r"flightRoles\.touchdown.*required"):
             B.plan(self.root)
 
+    def test_looks_of_the_mod_need_only_grounded(self):
+        self.animation["flightRoles"] = {"grounded": "Idle", "looks": "mod"}
+        self.save()
+        for graph in B.plan(self.root)["graphs"]:
+            self.assertEqual(self.animation["flightRoles"], graph["flightRoles"])
+        self.animation["flightRoles"] = {"looks": "mod"}
+        self.save()
+        with self.assertRaisesRegex(B.BlocksError, r"flightRoles\.grounded.*required"):
+            B.plan(self.root)
+
+    def test_looks_of_the_game_still_need_every_role_and_other_choices_are_refused(self):
+        del self.animation["flightRoles"]["touchdown"]
+        self.animation["flightRoles"]["looks"] = "game"
+        self.save()
+        with self.assertRaisesRegex(B.BlocksError, r"flightRoles\.touchdown.*required"):
+            B.plan(self.root)
+        self.animation["flightRoles"]["looks"] = "both"
+        self.save()
+        with self.assertRaisesRegex(B.BlocksError, r"flightRoles\.looks.*game.*mod"):
+            B.plan(self.root)
+
+    def test_looks_of_the_mod_emit_sequences_only_for_the_roles_given(self):
+        states = {"Idle": {"engine": "Idle", "clip": "idle"}, "Lift": {"clip": "lift", "loop": False}}
+        roles = {"grounded": "Idle", "takeoff": "Lift", "looks": "mod"}
+        path = self._manual_recipe({"op": "graph", "name": "bird", "skeleton": "flier", "states": states, "flightRoles": roles})
+        run = recipe.Run(path, self._types_with_seq())
+        sequences = []
+        encode = run.encode
+
+        def capture(type_name, value):
+            if type_name == recipe.ACTOR_SEQUENCE:
+                sequences.append(value["subSequences"][0]["name"])
+                return json.dumps(value, sort_keys=True).encode()
+            return encode(type_name, value)
+
+        run.encode = capture
+        self.assertTrue(run.run(update_manifest=True)["ok"])
+        sidecar = json.loads((self.root / "assets/cooked/bird.graph.json").read_text())
+        self.assertEqual({"grounded", "takeoff"}, set(sidecar["flightRoles"]))
+        self.assertEqual(["bird.takeoff"], sequences)
+
     def test_flight_speed_must_be_positive_in_the_cooked_graph(self):
         for value in (0, 1e-46, 1e39, 10**350, True, "fast"):
             self.animation["idle"] = {"clip": "Idle", "speed": value}

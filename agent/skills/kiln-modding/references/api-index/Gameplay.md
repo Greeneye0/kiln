@@ -387,7 +387,7 @@ enum: None, Pending, Active, Removing
 - `Radius { get; init; } -> double` — The radius of a sphere or a cylinder, in metres (default 16).
 - `Shape { get; init; } -> ZoneShape` — The zone's shape (default `ZoneShape.Sphere`).
 
-## RideFlight `0.2.58` — Explicit flight configuration for a `RideSeat`.
+## RideFlight `0.2.58` — Explicit flight configuration for a `RideSeat`: the mode and limits of every take-off the seat makes by itself.
 - `RideFlight()`
 - `RideFlight(RideFlightMode Mode, FlightProfile? Profile = null, FlightMomentum? Momentum = null)`
 - `Deconstruct(out RideFlightMode Mode, out FlightProfile? Profile, out FlightMomentum? Momentum) -> void`

@@ -526,6 +526,21 @@ bool Broker::with_flight_authority(KilnOwner owner, KilnHandle handle, const Kil
     return true;
 }
 
+bool Broker::waiting_for_flight(KilnOwner owner, KilnHandle handle, const KilnControlBodyKey& key, bool allow_ridden) const {
+    KilnControlState s{};
+    s.size = sizeof s;
+    if (!handle || !owner || !key.world_epoch || key.reserved || key.world_epoch != epoch() || owner_gone(owner)) return false;
+    {
+        const PublishedLease& p = pub_[handle & (kLeaseSlots - 1)];
+        std::lock_guard lock(p.mu);
+        if (p.handle != handle || p.owner != owner) return false;
+    }
+    return query(handle, &s) == KILN_OK && s.lease == handle && s.lease_state == KILN_CONTROL_PENDING &&
+           (s.requested_role == KILN_CONTROL_ROLE_PET_FOLLOW ||
+            (allow_ridden && s.requested_role == KILN_CONTROL_ROLE_RIDDEN)) &&
+           s.body.world_epoch == key.world_epoch && s.body.body_generation == key.body_generation && s.body.entity == key.entity;
+}
+
 bool Broker::take_ground_written(uint32_t b) {
     auto& body = bodies_pub_[b];
     std::lock_guard lock(body.mu);

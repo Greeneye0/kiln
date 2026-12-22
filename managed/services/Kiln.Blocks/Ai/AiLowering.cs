@@ -63,6 +63,9 @@ internal static class AiLowering
         Range(a.Threat, 0, 100, "threat");
         Range(a.HelpRadius, 0, 200, "helpRadius");
         Range(a.SenseEvery, 0.05, 60, "senseEvery");
+        if (a.Flight?.Acceleration is { } acceleration && !(float.IsFinite((float)acceleration) && (float)acceleration > 0))
+            throw new BlockError(ctx.Block, P("flight.acceleration"),
+                $"{N(acceleration)} m/s² must be more than 0 and finite at game precision: with 0 the game's own flight could never change speed");
         if (a.Roam is { } r)
         {
             Range(r.Min, 0, 500, "roam.min");

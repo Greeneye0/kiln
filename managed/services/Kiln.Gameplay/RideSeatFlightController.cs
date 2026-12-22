@@ -17,9 +17,12 @@ internal interface IRideFlightApi
     FlightResult DriveFlight(ControlLeaseSnapshot authority, Vector3 move, Vector3 look);
     FlightState InspectFlight(ControlLeaseSnapshot authority);
     FlightState LandFlight(ControlLeaseSnapshot authority, WorldPosition site);
+
+    /// <summary>The newest reading of the lease's flight. The default reads nothing (step 0).</summary>
+    FlightReading ReadFlight(ControlLeaseSnapshot authority) => default;
 }
 
-internal sealed class LiveRideFlightApi(Func<Func<FlightState>, FlightState> asOwnerState,
+internal sealed class LiveRideFlightApi(ulong owner, Func<Func<FlightState>, FlightState> asOwnerState,
     Func<Func<FlightResult>, FlightResult> asOwnerResult) : IRideFlightApi
 {
     public bool LandingAvailable => Capabilities.Is("creature_control.flight.landing");
@@ -47,6 +50,9 @@ internal sealed class LiveRideFlightApi(Func<Func<FlightState>, FlightState> asO
 
     public FlightState LandFlight(ControlLeaseSnapshot authority, WorldPosition site) =>
         asOwnerState(() => CreatureControl.LandFlight(authority, site));
+
+    // every step of every ride: no closure, no garbage
+    public FlightReading ReadFlight(ControlLeaseSnapshot authority) => CreatureControl.FlightOf(owner, authority);
 }
 
 /// <summary>Maps fresh player move, camera look, and climb/descend controls onto world-space flight directions.</summary>
@@ -148,13 +154,15 @@ internal sealed class RideFlightSteering
         float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 }
 
-/// <summary>Connects a confirmed protected flying RideSeat to its exact winning Ridden flight lease transition.</summary>
+/// <summary>Connects a confirmed protected ride to its exact winning Ridden flight lease transition: a seat with
+/// <see cref="RideSeat.Flight"/> takes off by itself and keeps flying seats' rules, a ground seat follows a flight that
+/// someone else started (<see cref="Adopt"/>).</summary>
 internal sealed class RideSeatFlightController
 {
     internal const double UnreadySeconds = 2.0;
 
     private readonly EntityId _bodyId;
-    private readonly RideFlight _config;
+    private readonly RideFlight? _config;  // null: a ground seat
     private readonly IRideFlightApi _api;
     private readonly RideFlightSteering _steering = new();
     private ulong _transitionSequence;
@@ -162,7 +170,7 @@ internal sealed class RideSeatFlightController
     private bool _started;
     private bool _landed;
 
-    internal RideSeatFlightController(EntityId bodyId, RideFlight config, IRideFlightApi api, Vector2? initialHeading = null)
+    internal RideSeatFlightController(EntityId bodyId, RideFlight? config, IRideFlightApi api, Vector2? initialHeading = null)
     {
         _bodyId = bodyId;
         _config = config;
@@ -172,8 +180,24 @@ internal sealed class RideSeatFlightController
 
     internal bool Started => _started;
     internal bool Landed => _landed;
-    internal RideFlight Config => _config;
+    internal RideFlight? Config => _config;
     internal ulong TransitionSequence => _transitionSequence;
+
+    /// <summary>The flight phase of the last step.</summary>
+    internal FlightPhase Phase { get; private set; }
+
+    /// <summary>Which way the rider last looked in the air, for the ground steering after a landing.</summary>
+    internal Vector2? Heading => _steering.HasHeading ? _steering.Heading : null;
+
+    /// <summary>A ground seat's creature is off the ground: follow the flight someone started on the ride's lease.</summary>
+    internal void Adopt(ulong transitionSequence)
+    {
+        if (_started) return;
+        _started = true;
+        _transitionSequence = transitionSequence;
+        _unreadyTime = 0;
+        _landed = false;
+    }
 
     internal void SeedHeading(Vector2 heading)
     {
@@ -194,7 +218,8 @@ internal sealed class RideSeatFlightController
         return true;
     }
 
-    internal RideReason Drive(ControlLeaseSnapshot authority, PlayerInputSample sample, double seconds)
+    internal RideReason Drive(ControlLeaseSnapshot authority, PlayerInputSample sample, double seconds,
+        FlightReading reading = default, RideDrive drive = RideDrive.Seat)
     {
         if (!authority.CanDrive || authority.TransitionSequence == 0) return RideReason.AuthorityLost;
 
@@ -204,18 +229,32 @@ internal sealed class RideSeatFlightController
         if (authority.TransitionSequence != _transitionSequence)
             return RideReason.AuthorityLost;
 
+        // Knocked out of the air: the engine flies again by itself. inspect_flight says LostAuthority meanwhile.
+        if (reading.Step != 0 && reading.Phase == FlightPhase.Falling)
+        {
+            Phase = FlightPhase.Falling;
+            _unreadyTime = 0;
+            return RideReason.None;
+        }
+
         var state = _api.InspectFlight(authority);
-        var failure = InspectFailure(state, allowGrounded: _landed);
+        var failure = InspectFailure(state, came: Phase);
         if (failure != RideReason.None) return failure;
+        Phase = state.Phase;
+        // A ground seat has nothing to say on the ground: its ground steering does, from the next step on.
+        if (_config is null && OnGround(state)) return RideReason.None;
 
         if (state.Phase == FlightPhase.Grounded)
         {
             if (state.Result != FlightResult.Accepted) return RideReason.Unavailable;
+            _landed = true;
             _unreadyTime = 0;
-            return RideFlightSteering.WantsClimb(sample) ? RestartGrounded(authority) : RideReason.None;
+            return drive == RideDrive.Seat && RideFlightSteering.WantsClimb(sample) ? RestartGrounded(authority) : RideReason.None;
         }
 
-        if (state.Phase == FlightPhase.TakingOff)
+        _landed = false;
+        // Taking off and landing: the engine or Kiln's approach owns the body.
+        if (state.Phase is FlightPhase.TakingOff or FlightPhase.Landing)
         {
             _unreadyTime = 0;
             return RideReason.None;
@@ -226,6 +265,10 @@ internal sealed class RideSeatFlightController
 
         if (state.Result == FlightResult.NotReady)
             return AdvanceUnready(seconds);
+
+        // Only the mod steers: the seat hovers (a momentum flight coasts), and the mod's order after it wins.
+        if (drive == RideDrive.Mod)
+            return Driven(_api.DriveFlight(authority, Vector3.Zero, Vector3.Zero), seconds);
 
         var step = _steering.Step(sample);
         if (!step.HasCommand)
@@ -239,27 +282,20 @@ internal sealed class RideSeatFlightController
                 return RideReason.None;
             // Native fill() overwrites NotReady with latched LandingAborted until DriveFlight accepts a command.
             // Probe readiness with neutral zero input (identical to stale hover/momentum) so unready stores still time out.
-            var probe = _api.DriveFlight(authority, Vector3.Zero, Vector3.Zero);
-            if (probe == FlightResult.Accepted)
-            {
-                _unreadyTime = 0;
-                return RideReason.None;
-            }
-            return probe switch
-            {
-                FlightResult.NoAuthority => RideReason.AuthorityLost,
-                FlightResult.NotReady => AdvanceUnready(seconds),
-                _ => RideReason.Unavailable,
-            };
+            return Driven(_api.DriveFlight(authority, Vector3.Zero, Vector3.Zero), seconds);
         }
 
-        var drove = _api.DriveFlight(authority, step.Move, step.Look);
-        if (drove == FlightResult.Accepted)
+        return Driven(_api.DriveFlight(authority, step.Move, step.Look), seconds);
+    }
+
+    private RideReason Driven(FlightResult result, double seconds)
+    {
+        if (result == FlightResult.Accepted)
         {
             _unreadyTime = 0;
             return RideReason.None;
         }
-        return drove switch
+        return result switch
         {
             FlightResult.NoAuthority => RideReason.AuthorityLost,
             FlightResult.NotReady => AdvanceUnready(seconds),
@@ -267,7 +303,8 @@ internal sealed class RideSeatFlightController
         };
     }
 
-    internal VoluntaryLandingStart BeginVoluntaryLanding(ControlLeaseSnapshot? authority, out RideReason reason)
+    internal VoluntaryLandingStart BeginVoluntaryLanding(ControlLeaseSnapshot? authority, out RideReason reason,
+        FlightReading reading = default)
     {
         if (!_started)
         {
@@ -281,12 +318,25 @@ internal sealed class RideSeatFlightController
             return VoluntaryLandingStart.Fatal;
         }
 
+        // A knocked-down creature can't be told to land: the ride goes on.
+        if (reading.Step != 0 && reading.Phase == FlightPhase.Falling)
+        {
+            reason = RideReason.ProtectionUnavailable;
+            return VoluntaryLandingStart.Refused;
+        }
+
         var state = _api.InspectFlight(authority);
-        var failure = InspectFailure(state, allowGrounded: _landed);
+        var failure = InspectFailure(state, came: Phase);
         if (failure != RideReason.None)
         {
             reason = failure;
             return VoluntaryLandingStart.Fatal;
+        }
+
+        if (_config is null && OnGround(state))
+        {
+            reason = RideReason.None;
+            return VoluntaryLandingStart.ReadyToDetach;
         }
 
         if (state.Phase == FlightPhase.Grounded)
@@ -316,6 +366,14 @@ internal sealed class RideSeatFlightController
         if (!_api.LandingAvailable)
         {
             reason = RideReason.Unavailable;
+            return VoluntaryLandingStart.Refused;
+        }
+
+        // Kiln has looked at the ground below and it is no place to land: say so now. A landing would only hover over it until
+        // it gave up, with no word to the mod. Not looked yet (Pending): try.
+        if (reading.Step != 0 && reading.Phase == FlightPhase.Airborne && BadPlace(reading.Landing.Refusal))
+        {
+            reason = RideReason.ProtectionUnavailable;
             return VoluntaryLandingStart.Refused;
         }
 
@@ -374,7 +432,8 @@ internal sealed class RideSeatFlightController
         return VoluntaryLandingStart.Refused;
     }
 
-    internal VoluntaryLandingStep StepLanding(ControlLeaseSnapshot? authority, double seconds, out RideReason reason)
+    internal VoluntaryLandingStep StepLanding(ControlLeaseSnapshot? authority, double seconds, out RideReason reason,
+        FlightReading reading = default)
     {
         if (!_started)
         {
@@ -388,12 +447,27 @@ internal sealed class RideSeatFlightController
             return VoluntaryLandingStep.Fatal;
         }
 
+        if (reading.Step != 0 && reading.Phase == FlightPhase.Falling)
+        {
+            Phase = FlightPhase.Falling;
+            reason = RideReason.None;
+            return VoluntaryLandingStep.InProgress;
+        }
+
         var state = _api.InspectFlight(authority);
-        var failure = InspectFailure(state, allowGrounded: true);
+        var failure = InspectFailure(state, came: FlightPhase.Landing);
         if (failure != RideReason.None)
         {
             reason = failure;
             return VoluntaryLandingStep.Fatal;
+        }
+        Phase = state.Phase;
+
+        if (_config is null && OnGround(state))
+        {
+            _landed = true;
+            reason = RideReason.None;
+            return VoluntaryLandingStep.Landed;
         }
 
         if (state.Phase == FlightPhase.Grounded)
@@ -415,7 +489,8 @@ internal sealed class RideSeatFlightController
             return VoluntaryLandingStep.InProgress;
         }
 
-        if (state.Phase == FlightPhase.Airborne)
+        // Back in the air (broken off by itself), or a take-off broke it off.
+        if (state.Phase is FlightPhase.Airborne or FlightPhase.TakingOff)
         {
             _unreadyTime = 0;
             reason = RideReason.None;
@@ -428,7 +503,8 @@ internal sealed class RideSeatFlightController
 
     private RideReason Start(ControlLeaseSnapshot authority)
     {
-        var started = _api.StartFlight(authority, _config);
+        if (_config is not { } config) return RideReason.None;  // a ground seat starts nothing
+        var started = _api.StartFlight(authority, config);
         if (started.Result != FlightResult.Accepted)
             return started.Result == FlightResult.NoAuthority ? RideReason.AuthorityLost : RideReason.Unavailable;
         if (started.Phase == FlightPhase.LostAuthority) return RideReason.AuthorityLost;
@@ -439,13 +515,14 @@ internal sealed class RideSeatFlightController
         _landed = false;
         _transitionSequence = authority.TransitionSequence;
         _unreadyTime = 0;
+        Phase = started.Phase;
         return RideReason.None;
     }
 
     private RideReason RestartGrounded(ControlLeaseSnapshot authority)
     {
-        // Always reuse the locked boarding mode and profile; active rides never switch flight modes.
-        var restarted = _api.StartFlight(authority, _config);
+        // Always reuse the boarding mode and profile. Only a flying seat gets here.
+        var restarted = _api.StartFlight(authority, _config!.Value);
         if (restarted.Result == FlightResult.NoAuthority)
             return RideReason.AuthorityLost;
         if (restarted.Result is FlightResult.Unavailable or FlightResult.UnsupportedBody or FlightResult.NotStarted)
@@ -468,17 +545,28 @@ internal sealed class RideSeatFlightController
         return _unreadyTime > UnreadySeconds ? RideReason.TimedOut : RideReason.None;
     }
 
-    private static RideReason InspectFailure(FlightState state, bool allowGrounded)
+    // A refusal that is about the place, also one a later Kiln adds.
+    private static bool BadPlace(LandingRefusal refusal) => refusal is not (LandingRefusal.None or LandingRefusal.Pending or
+        LandingRefusal.NotFlying or LandingRefusal.Unavailable or LandingRefusal.NoAuthority);
+
+    private static bool OnGround(FlightState state) =>
+        state.Phase is FlightPhase.Grounded or FlightPhase.TimedOut || state.Result == FlightResult.NotStarted;
+
+    private RideReason InspectFailure(FlightState state, FlightPhase came)
     {
         if (state.Result == FlightResult.NoAuthority)
             return RideReason.AuthorityLost;
+        // A ground seat goes back to its ground steering: no ended or failed take-off and no touch-down ends it.
+        if (_config is null && OnGround(state))
+            return RideReason.None;
         if (state.Result is FlightResult.Unavailable or FlightResult.UnsupportedBody or FlightResult.NotStarted)
             return RideReason.Unavailable;
         if (state.Phase == FlightPhase.LostAuthority)
             return RideReason.AuthorityLost;
         if (state.Phase == FlightPhase.TimedOut)
             return RideReason.TimedOut;
-        if (state.Phase == FlightPhase.Grounded && !allowGrounded)
+        // A flying seat's creature touches down only by a landing (Kiln's or the mod's) or after a knock-down.
+        if (state.Phase == FlightPhase.Grounded && !(_landed || came is FlightPhase.Landing or FlightPhase.Falling))
             return RideReason.Unavailable;
         return RideReason.None;
     }

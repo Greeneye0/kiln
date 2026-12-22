@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <IsPackable>false</IsPackable><IsTestProject>true</IsTestProject><OutputType>Exe</OutputType>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks><NoWarn>$(NoWarn);CS1591</NoWarn>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks><NoWarn>$(NoWarn);CS1591;KILNX038</NoWarn>
     <!-- not Kiln.CreatureControl.Tests: a namespace Kiln.CreatureControl would hide the class Kiln.CreatureControl -->
     <RootNamespace>Kiln.CreatureControlTests</RootNamespace>
   </PropertyGroup>
@@ -11,5 +11,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
     <ProjectReference Include="../../services/Kiln.CreatureControl/Kiln.CreatureControl.csproj" />
     <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
+    <!-- the C header's layouts as abigen reads them; the Rust mirror is generated from the same table -->
+    <None Include="../../../crates/sfi/kiln-abi/abi-manifest.json" Link="abi-manifest.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

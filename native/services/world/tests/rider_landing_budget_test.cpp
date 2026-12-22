@@ -600,6 +600,10 @@ KilnResult core_entity_open(uint64_t world, KilnEntity entity, KilnObjectRef* ou
     return KILN_OK;
 }
 
+namespace airborne {
+bool in_air(KilnEntity, uint32_t) { return false; }  // no creature flies here
+}  // namespace airborne
+
 bool core_entity_live(const KilnObjectRef& ref) {
     return ref.entity == kRiderEntity && ref.generation == kRiderGen && ref.session == kWorldSession;
 }

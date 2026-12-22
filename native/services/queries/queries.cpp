@@ -496,7 +496,10 @@ KilnResult KILN_CALL t_placement_volume_by(KilnOwner owner, uint32_t realm, cons
     if (!exclusions_enrolled(excluded, count)) return KQ_REFUSE(out, kEntityLifetimeUnverified);
     const auto clock = now();
     if (!world_ready(clock)) return KQ_REFUSE(out, "WorldNotReady");
-    static Clock last{};
+    // One volume a step, with a slot of its own for Kiln's rider recovery (owner 0): a rescue never waits behind a
+    // flight's, a pet's or a mod's check, and none of them waits behind it.
+    static Clock taken[2]{};
+    Clock& last = taken[owner == 0];
     if (last.session == clock.session && last.step == clock.step) return KQ_REFUSE(out, "BudgetExceeded");
     if (!charge(owner, 1)) return KQ_REFUSE(out, "FrameBudget");
     last = clock;
