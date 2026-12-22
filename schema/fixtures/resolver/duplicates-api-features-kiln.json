@@ -89,7 +89,7 @@
         "id": "api",
         "dir": "/mods/api",
         "state": "failed",
-        "reason": "needs Kiln API 1.0; this Kiln provides API 0.2.0"
+        "reason": "needs Kiln API 1.0; this Kiln provides API 0.2.0. Update Kiln"
       },
       {
         "id": "broken",

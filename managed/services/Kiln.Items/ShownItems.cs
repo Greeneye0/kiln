@@ -64,7 +64,7 @@ internal static class ShownItems
     }
 
     /// <summary>The item shown for <paramref name="id"/> with <paramref name="flags"/>, a kiln.content item's root base asked
-    /// only when the table swaps it and the item is no game item (kiln.content's listing is read again on a miss, as
+    /// only when the table swaps it and the item is no game item (as
     /// ItemNames.Known does). Any thread; never waits.</summary>
     internal static uint AsShown(uint id, uint flags)
     {
@@ -120,7 +120,7 @@ internal static class ShownItems
 
     /// <summary>The GUID of the item's ItemInfo resource: a game item's, or a kiln.content item's listed with the game's
     /// (GameNames); else, once the game's list is read, a kiln.content item defined after that read (a mod's clone of a
-    /// shape: kiln.content's own listing). Null: not known (yet). Never waits.</summary>
+    /// shape: from its definition). Null: not known (yet). Never waits.</summary>
     internal static Guid? ResourceGuid(uint id)
     {
         var item = new ItemId(id);

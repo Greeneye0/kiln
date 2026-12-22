@@ -122,9 +122,11 @@ public static unsafe partial class Items
     /// </summary>
     /// <param name="item">The item's id.</param>
     /// <returns>The name, or null for an id Kiln knows no name of.</returns>
-    /// <remarks>Any thread, also a draw callback: it never waits for a read, but once for a mod's item asked right after it was
-    /// registered, which reads kiln.content's list of definitions on the asking thread so it answers at once (since
-    /// 0.2.0-dev.33.24). Keep the answer per frame, not per call site, if you draw many names. It names the item itself (a shape is "Single Terrain Block 0,5m"); for what a player sees in a
+    /// <remarks>Any thread, also a draw callback: it never waits for a read, a world being built or a data pack. A mod's item
+    /// answers by its own definition from the first ask on, however it was added, and by its new one at the next ask after a change
+    /// (since 1.0; in 0.2.0-dev.33.24 only after NewContent.Define). One whose definition gives no text has its base item's once a
+    /// world has built it.
+    /// Keep the answer per frame, not per call site, if you draw many names. It names the item itself (a shape is "Single Terrain Block 0,5m"); for what a player sees in a
     /// slot, where the game shows a building tool's shape or brush as the tool, use <see cref="InventorySlot.DisplayName"/>
     /// or <c>Items.DisplayName(Items.ShownAs(item))</c> (since 0.2.0-dev.32.1).</remarks>
     [AnyThread]

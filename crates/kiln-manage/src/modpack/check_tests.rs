@@ -962,8 +962,8 @@ fn a_pack_that_ships_kiln_admin_has_its_own_copy_checked() {
     assert!(found.iter().all(|(_, m)| !m.contains("already loaded")), "{found:?}");
     let api = crate::profile::KILN_API;
     assert_eq!(found, [
-        (Level::Error, format!("kilnwarden does not load on servers: dependency kiln-admin * did not load (failed: needs Kiln API 9.0; this Kiln provides API {api})")),
-        (Level::Warning, format!("kiln-admin does not load on servers: needs Kiln API 9.0; this Kiln provides API {api}")),
+        (Level::Error, format!("kilnwarden does not load on servers: dependency kiln-admin * did not load (failed: needs Kiln API 9.0; this Kiln provides API {api}. Update Kiln)")),
+        (Level::Warning, format!("kiln-admin does not load on servers: needs Kiln API 9.0; this Kiln provides API {api}. Update Kiln")),
     ]);
     assert!(!r.ok);
     let (_, found) = check_sides("own-admin-broken-client", &[(&warden, client_only()), (&broken, client_only())]);
@@ -1164,8 +1164,8 @@ fn a_broken_or_mismatched_kiln_admin_keeps_its_findings_and_is_warned_of_when_re
     let broken = kiln("kiln-admin", &[], json!({"side": "server", "clients": "none", "apiVersion": "9.0"}));
     let c = on_server("admin-broken-warn", &[&warden, &broken], None, |_| {});
     assert_eq!(c.resolve, [
-        (Level::Error, format!("kilnwarden does not load on servers: dependency kiln-admin * did not load (failed: needs Kiln API 9.0; this Kiln provides API {api})")),
-        (Level::Warning, format!("kiln-admin does not load on servers: needs Kiln API 9.0; this Kiln provides API {api}")),
+        (Level::Error, format!("kilnwarden does not load on servers: dependency kiln-admin * did not load (failed: needs Kiln API 9.0; this Kiln provides API {api}. Update Kiln)")),
+        (Level::Warning, format!("kiln-admin does not load on servers: needs Kiln API 9.0; this Kiln provides API {api}. Update Kiln")),
     ]);
     assert!(!c.report.ok);
     assert_eq!(c.warned, [admin_warning()]);

@@ -54,6 +54,7 @@
 #include "boot_text_undo.h"
 #include "code_frontend.h"  // gate-writes-loops: the menu hook's reads land no Gate write (codefront::Look)
 #include "content.h"
+#include "definition_rows.h"  // item_definition_version() / item_definitions(): what Kiln's item names ask, without store_mutex()
 #include "held_warning.h"  // a kitbash "perks" reference's warning held back while a mod's PerkBlock may still come
 #include "menulayout.h"  // kiln.stationmenus: station menu layouts and the own workshops' trees (own_build)
 #include "missing_input.h"  // the attack release while the held item is one this client lacks (plain logic)
@@ -1133,6 +1134,42 @@ bool initialize_registry(Def& d, uintptr_t address, const Schema& schema, std::s
 std::vector<DefPtr> g_defs;         // in definition order
 uint64_t g_export_changes = 0;     // store_mutex: real mutations remain visible even after an A -> B -> A change
 std::atomic<uint64_t> g_version{1};  // +1 per change of the definitions
+
+// What item_definition_version and item_definitions answer from (definition_rows.h). Changed where a definition is, in the same hold
+// of store_mutex(). The null item is not in it, as it is not in the listing.
+defrows::Rows g_rows;
+
+defrows::Guid row_guid(const uint8_t g[16]) {
+    defrows::Guid a;
+    std::memcpy(a.data(), g, 16);
+    return a;
+}
+
+// store_mutex held: `d` was added or changed. text: what row_text shows of it may have changed.
+void row_put(const Def& d, bool text) {
+    if (d.kind != KILN_CONTENT_ITEMS) return g_rows.other();
+    if (d.internal) return;
+    std::shared_ptr<const std::string> t;
+    if (text) {
+        // as in definitions() (nc_definitions_json), the parts an item's names and icon need
+        json def = json::object();
+        for (const char* k : {"displayName", "description", "texts", "registryId", "registryKind"})
+            if (const auto it = d.body.find(k); it != d.body.end()) def[k] = *it;
+        char idb[16];
+        std::snprintf(idb, sizeof idb, "0x%08x", d.id);
+        json e = {{"kind", "item"}, {"id", idb}, {"guid", d.guid_s}};
+        if (!d.icon_file.empty()) e["iconFile"] = d.icon_file;
+        e["definition"] = std::move(def);
+        std::string s = e.dump();
+        s.pop_back();
+        t = std::make_shared<const std::string>(std::move(s));
+    }
+    g_rows.put(&d, d.id, std::move(t), d.base, row_guid(d.base_guid), row_guid(d.icon_guid));
+}
+void row_gone(const Def& d) {
+    if (d.kind == KILN_CONTENT_ITEMS) g_rows.remove(&d, d.id);
+    else g_rows.other();
+}
 
 // The definitions by GUID, name and id (under store_mutex), so that a lookup costs the same however many there are: registering
 // thousands looks up each one's base and stacks. g_defs only grows, and a definition keeps its kind, GUID and place; a
@@ -2358,6 +2395,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
                 std::string why;
                 CloneRec c;
                 c.at = build_clone(d, base.info, ws, &c.retry, &c.shown_root, &why);
+                g_rows.built(&d, d.id, row_guid(d.base_guid), row_guid(d.icon_guid));
                 if (!c.at) {
                     fail_once(ws, kind, d, why);
                     continue;
@@ -2415,7 +2453,10 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
         }
         // Publish only after the registry accepts the clone (a collision must not affect the foreign item). The root belongs
         // to this clone, so republishing a saved clone after pack rollback restores its root as well as its ItemInfo.
-        g_shown_roots.set(d.id, shown_root);
+        if (g_shown_roots.root_of(d.id) != shown_root) {
+            g_shown_roots.set(d.id, shown_root);
+            g_rows.restamp(d.id);
+        }
         d.error.clear();
         build_names(ws);
         if (!d.internal) {  // the null item is in no name map and no item list (resolve_item, world_items)
@@ -3127,7 +3168,7 @@ void probe_owners(uint32_t kind) {
         for (const DefPtr& d : g_defs)
             if (!d->orphan && !d->pack && d->owner && g_api->post_world(d->owner, kind, &noop, nullptr) == KILN_ERR_REVOKED)
                 gone.push_back(d);
-        for (const DefPtr& d : gone) d->orphan = true;
+        for (const DefPtr& d : gone) d->orphan = true, row_put(*d, false);
         if (!gone.empty()) ++g_export_changes;
     }
     if (gone.empty()) return;
@@ -7586,6 +7627,7 @@ uint32_t nc_pack_rollback(KilnOwner owner) {
                 // again when they have it.
                 d->seen = false;
                 d->orphan = true;
+                row_put(*d, false);
                 LOGI("new content: %s %s (%s) comes off: the pack that added it threw while it applied",
                      d->kind == KILN_CONTENT_ITEMS ? "item" : "recipe", d->name.c_str(), d->guid_s.c_str());
                 continue;
@@ -7615,6 +7657,7 @@ uint32_t nc_pack_rollback(KilnOwner owner) {
             d->mod = it->mod;
             d->seen = it->seen;
             d->orphan = it->orphan;
+            row_put(*d, true);
             LOGI("new content: %s %s (%s) is back as it was before the pack that threw (%s)", d->kind == KILN_CONTENT_ITEMS ? "item" : "recipe",
                  d->name.c_str(), d->guid_s.c_str(), d->owner_label.c_str());
         }
@@ -7846,6 +7889,7 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
             const bool takeover = cur->placeholder && !d->placeholder;
             journal_change(cur, owner, pack, !same);  // a pack of a marked owner: as it was, for its rollback (a copy only for a new text)
             if (cur->owner != owner) ++g_export_changes;  // a hot reload can change managed mod eligibility
+            const bool relabeled = cur->owner_label != d->owner_label || cur->source != source;  // the listing shows both
             cur->owner = owner, cur->owner_label = d->owner_label, cur->source = source, cur->pack = pack;
             cur->seen = true;
             if (cur->orphan) {
@@ -7866,6 +7910,7 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
                 cur->info = 0;
                 changed = true;
             }
+            if (changed || relabeled) row_put(*cur, !same);
             out["state"] = takeover ? "restored" : same ? (adopt ? "adopted" : "unchanged") : "redefined";
             if (takeover)
                 LOGI("new content: %s %s is back (%s): it takes its id 0x%08x back from the placeholder", cur->name.c_str(),
@@ -7876,6 +7921,7 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
             g_defs.push_back(d);
             ++g_export_changes;
             g_index.add(d);
+            row_put(*d, true);
             journal_added(d, owner, pack);
             changed = true;
             out["state"] = d->placeholder ? "placeholder" : "defined";
@@ -7938,6 +7984,7 @@ void nc_packs_end() {
         for (const DefPtr& d : g_defs)
             if (d->pack && !d->seen && !d->orphan) {
                 d->orphan = true;
+                row_put(*d, false);
                 ++g_export_changes;
                 changed = true;
                 LOGI("new content: %s %s is no longer in any data pack; it stays registered until the server restarts%s",
@@ -8012,6 +8059,48 @@ uint64_t nc_export_fingerprint() {
 }
 
 uint64_t nc_export_changes() { std::lock_guard lock(store_mutex()); return g_export_changes; }
+
+// since 1.0: kiln.content's item_definition_version and item_definitions (kiln_content.h). Any thread; never take store_mutex().
+KilnResult KILN_CALL nc_item_definition_version_api(uint32_t item_id, uint64_t* out_version) {
+    if (!out_version) return KILN_ERR_INVALID_ARGUMENT;
+    return g_rows.version(item_id, out_version) ? KILN_OK : KILN_ERR_NOT_FOUND;
+}
+
+KilnResult KILN_CALL nc_item_definitions_api(uint32_t item_id, uint64_t since, char* buffer, size_t cap, size_t* out_len, uint64_t* out_version) {
+    if (out_len) *out_len = 0;
+    if (buffer && cap) *buffer = 0;
+    if (!out_version) return KILN_ERR_INVALID_ARGUMENT;
+    try {
+        std::vector<defrows::RowPtr> rows;
+        uint64_t now = 0;
+        if (!g_rows.changed(item_id, since, &rows, &now)) return KILN_ERR_NOT_FOUND;
+        std::string out = "[";
+        for (const defrows::RowPtr& r : rows) {
+            if (out.size() > 1) out += ',';
+            char b[64];
+            if (r->gone) {
+                std::snprintf(b, sizeof b, "{\"id\":\"0x%08x\",\"gone\":true", r->id);
+                out += b;
+            } else {
+                out += r->text ? *r->text : "{\"kind\":\"item\"";
+                if (r->base != defrows::Guid{})
+                    out += ",\"baseGuid\":\"" + guid_text(r->base.data()) + "\",\"iconGuid\":\"" + guid_text(r->icon.data()) + '"';
+                if (const uint32_t root = g_shown_roots.root_of(r->id)) {
+                    std::snprintf(b, sizeof b, ",\"rootBase\":\"0x%08x\"", root);
+                    out += b;
+                }
+            }
+            std::snprintf(b, sizeof b, ",\"version\":%llu}", static_cast<unsigned long long>(r->version));
+            out += b;
+        }
+        out += ']';
+        const KilnResult rc = textnames::copy_out(out, buffer, cap, out_len);
+        if (rc == KILN_OK) *out_version = now;  // not with a cut answer: a reader that kept it would never see the change
+        return rc;
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
 
 std::string nc_definitions_json() {
     PhaseTimer pt(PH_LISTING);
@@ -8185,6 +8274,7 @@ uint32_t nc_forget_unbound(KilnOwner owner) {
             for (const DefPtr& d : g_defs)
                 if (d->owner == owner) gone.push_back(d);
             for (const DefPtr& d : gone) {
+                row_gone(*d);
                 if (auto it = g_index.guid.find(DefIndex::key(d->kind, d->guid)); it != g_index.guid.end() && it->second == d) g_index.guid.erase(it);
                 if (d->kind == KILN_CONTENT_ITEMS)
                     if (auto it = g_index.guid_text.find(d->guid_s); it != g_index.guid_text.end() && it->second == d) g_index.guid_text.erase(it);
@@ -8337,7 +8427,7 @@ uint32_t nc_undefine_owner(KilnOwner owner) {
     {
         std::lock_guard lock(store_mutex());
         for (const DefPtr& d : g_defs)
-            if (d->owner == owner && !d->orphan) d->orphan = true, ++g_export_changes, ++n;
+            if (d->owner == owner && !d->orphan) d->orphan = true, row_put(*d, false), ++g_export_changes, ++n;
     }
     if (n) {
         g_version.fetch_add(1);
@@ -8391,6 +8481,7 @@ void define_null_item() {
     std::lock_guard lock(store_mutex());
     if (const DefPtr d = find_def(KILN_CONTENT_ITEMS, g); rc == KILN_OK && d && d->id == kNullItemId) {
         d->internal = true;
+        row_gone(*d);  // in no list, so no definition to item_definition_version either
         g_unknown_id = d->id;
     } else {
         LOGW("new content: the null item (Missing mod item) was refused (%d): %s", rc, rep.c_str());

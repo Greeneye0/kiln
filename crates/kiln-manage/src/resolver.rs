@@ -230,7 +230,7 @@ fn resolve_once(candidates: &[Candidate], env: &Environment, target: Option<&cra
             continue;
         }
         if !p.api.admits(&api, last_zero.as_ref()) {
-            let reason = format!("needs Kiln API {}; this Kiln provides API {api}", m.api_version);
+            let reason = format!("needs Kiln API {}; this Kiln provides API {api}{}", m.api_version, p.api.advice(&api, last_zero.as_ref()));
             reject(&mut out, &mut rejected, c, ModState::Failed, reason);
             continue;
         }

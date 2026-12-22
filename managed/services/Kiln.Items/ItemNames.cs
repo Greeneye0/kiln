@@ -34,7 +34,7 @@ internal static class ItemNames
             if (edited && GameItemTexts.Edited(id, false, language) is { } text) return (text, DisplayNameSource.Mod);
             if (GameItemTexts.Of(item) is { } tags) game = DisplayNames.GameText(tags.Name, language);
             catalog ??= ItemCatalog.ShippedName(id);
-            // a game item never asks kiln.content (its listing is read again on a miss); a new item is no game item
+            // a game item never asks kiln.content (asked for a new item's name only); a new item is no game item
             if (game is null && catalog is null && GameNames.ItemGuid(item) is null)
             {
                 mod = DefinedNames.Of(id, GameTextStore.Resolve(language));

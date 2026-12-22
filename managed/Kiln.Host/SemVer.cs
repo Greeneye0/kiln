@@ -193,6 +193,14 @@ internal sealed class VersionRange
 
     public bool Satisfies(SemVersion v) => _sets.Exists(set => set.TrueForAll(c => c.Test(v)));
 
+    /// <summary>Every alternative has an upper bound (or a pin) that <paramref name="v"/> is past.</summary>
+    public bool EndsBelow(SemVersion v) => _sets.TrueForAll(set => set.Exists(c =>
+        c.Op is Op.Lt or Op.Le ? !c.Test(v) : c.Op is Op.Eq && v > c.Version));
+
+    /// <summary>Every alternative has a lower bound (or a pin) that <paramref name="v"/> has not reached.</summary>
+    public bool StartsAbove(SemVersion v) => _sets.TrueForAll(set => set.Exists(c =>
+        c.Op is Op.Gt or Op.Ge ? !c.Test(v) : c.Op is Op.Eq && v < c.Version));
+
     /// <summary>Only for the Kiln core dependency: a plain alternative also accepts a dev build as its release.
     /// An alternative mentioning a pre-release must match the actual version; generated -0 upper bounds do not count.</summary>
     public bool SatisfiesKiln(SemVersion v)

@@ -147,6 +147,10 @@ internal static unsafe class ContentNative
         public delegate* unmanaged[Cdecl]<uint, uint, NativeStr, byte*, nuint, nuint*, int> GameItemText;
         public delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int> ExportGameTexts;
         public delegate* unmanaged[Cdecl]<uint, NativeStr, int> ReplaceGameTexts;
+
+        // ---- appended to v4 since 1.0 (check Header.Size, HasItemDefinitions): new items one by one (ItemDefinitions.cs) ----
+        public delegate* unmanaged[Cdecl]<uint, ulong*, int> ItemDefinitionVersion;
+        public delegate* unmanaged[Cdecl]<uint, ulong, byte*, nuint, nuint*, ulong*, int> ItemDefinitions;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -172,6 +176,12 @@ internal static unsafe class ContentNative
     internal static bool HasGameItemText(Table* t) => Has(t, 4) && t->Header.Size >= GameTextEnd && t->GameItemText != null;
     internal static bool HasGameExport(Table* t) => Has(t, 4) && t->Header.Size >= GameTextEnd + sizeof(nint) && t->ExportGameTexts != null;
     internal static bool HasGameImport(Table* t) => Has(t, 4) && t->Header.Size >= GameTextEnd + 2 * sizeof(nint) && t->ReplaceGameTexts != null;
+
+    private static readonly uint ItemDefinitionsEnd = (uint)Marshal.OffsetOf<Table>(nameof(Table.ItemDefinitions)) + (uint)sizeof(nint);
+    /// <summary>The table has the item_definition_version and item_definitions slots (appended to v4 in 1.0). Cheap enough for a draw
+    /// callback.</summary>
+    internal static bool HasItemDefinitions(Table* t) =>
+        t != null && t->Header.Size >= ItemDefinitionsEnd && t->ItemDefinitionVersion != null && t->ItemDefinitions != null;
 
     /// <summary>The table has the OwnText slot (appended to v4 in 0.2.0-dev.32.37).</summary>
     internal static bool HasOwnText(Table* t) =>

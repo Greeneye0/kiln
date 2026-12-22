@@ -39,6 +39,20 @@ internal static class ApiRequirement
     public static bool Admits(Manifest m, SemVersion runtime, SemVersion? lastZero) =>
         m.ApiRange.Satisfies(runtime) || (SemVersion.TryParse(m.ApiVersion, out var floor) && CarriesZeroFloor(floor, runtime, lastZero));
 
+    /// <summary>What to do about a refusal, to put after "needs Kiln API X; this Kiln provides API Y"; empty when there is
+    /// no one thing to say (a gap in the range, or a range past 0.x that this Kiln is past). The line the mod's author is
+    /// asked to write is offered only where it loads: not on Kiln 2.x, nor on a pre-release 1.x API.</summary>
+    public static string Advice(Manifest m, SemVersion runtime, SemVersion? lastZero)
+    {
+        bool below = m.ApiRange.EndsBelow(runtime), above = m.ApiRange.StartsAbove(runtime);
+        if (above && !below) return ". Update Kiln";
+        var written = new SemVersion(0, 2, 0);  // "apiVersion": "0.2"
+        return below && !above && m.ApiRange.EndsBelow(new SemVersion(1, 0, 0))
+            && (VersionRange.AtLeastSameMajor(written).Satisfies(runtime) || CarriesZeroFloor(written, runtime, lastZero))
+            ? ". Look for a newer version of this mod; its author fixes this with \"apiVersion\": \"0.2\" in kiln.mod.json"
+            : "";
+    }
+
     /// <summary>The 1.0 rule alone: a bare 0.x <paramref name="floor"/> at or below <paramref name="lastZero"/> on a stable
     /// 1.x <paramref name="runtime"/>.</summary>
     public static bool CarriesZeroFloor(SemVersion floor, SemVersion runtime, SemVersion? lastZero) =>

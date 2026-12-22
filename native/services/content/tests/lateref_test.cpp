@@ -19,6 +19,7 @@
 //  - the server world registers between the client registration's session snapshot and its claims: its claim stays
 //  - the worlds resolve a reference differently (a bare GUID only a client-world item uses): the server world's clone
 //    is only ever the server world's to write
+//  - what item_definition_version and item_definitions tell of a build: one change of the item, however many worlds have it
 //  - the null item ("Missing mod item", Kiln_Unknown_Item): it goes into the server world's registry and the client world's
 //    (a dedicated server only reserves its id), and into no name map, item list or selector: its name, GUID and 0x id resolve
 //    to nothing, and a definition whose base is it is refused
@@ -519,6 +520,34 @@ void case_hosted_distinct() {
     server_pre();
     check(resolved(sc), "server Pre wrote the server world's clone");
     check(fake::logged("resolved late") == 2, "each clone was written once (each counts its own problems)");
+}
+
+// What Kiln's item names ask (item_definitions): a world's build of an item is one change of it, however many worlds build it.
+void case_item_definitions() {
+    boot();
+    worlds(true, true);
+    const auto version = [] {
+        uint64_t v = 0;
+        return kc::nc_item_definition_version_api(item_id(), &v) == KILN_OK ? v : 0;
+    };
+    const auto row = [](uint64_t since) {
+        char b[4096];
+        uint64_t v = 0;
+        const KilnResult rc = kc::nc_item_definitions_api(item_id(), since, b, sizeof b, nullptr, &v);
+        const auto rows = rc == KILN_OK ? kc::json::parse(b, nullptr, false) : kc::json();
+        return rows.is_array() && rows.size() == 1 ? rows[0] : kc::json::object();
+    };
+    check(define(), "a mod defines a copy of the game item");
+    const uint64_t defined = version();
+    check(defined && row(0).contains("definition") && !row(0).contains("baseGuid") && !row(0).contains("rootBase"), "no world built it: its texts, no base");
+    kc::sync_world(KILN_WORLD_SERVER, fake::server_world);
+    const uint64_t built = version();
+    const auto r = row(defined);
+    check(built > defined && r.contains("baseGuid") && r.contains("iconGuid") && r.value("rootBase", "") == "0x0ba5e001",
+          "the server world built it: a new version, with its base, icon and root base");
+    kc::sync_world(KILN_WORLD_CLIENT, fake::client_world);
+    kc::sync_world(KILN_WORLD_SERVER, fake::server_world);
+    check(version() == built, "the client world has it too, and the server world syncs again: no new version");
 }
 
 // A join: no server world in this process.
@@ -1033,6 +1062,7 @@ int main() {
     const std::pair<const char*, void (*)()> cases[] = {
         {"hosted, one clone in both worlds", &case_hosted_shared},
         {"hosted, a clone per world", &case_hosted_distinct},
+        {"what item_definitions gives of a build", &case_item_definitions},
         {"join", &case_join},
         {"join, leave, host while the item registry loads", &case_join_then_host_loading},
         {"host, leave, join", &case_host_then_join},

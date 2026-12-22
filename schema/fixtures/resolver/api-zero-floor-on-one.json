@@ -209,37 +209,37 @@
         "id": "floor-past",
         "dir": "/mods/c-floor-past",
         "state": "failed",
-        "reason": "needs Kiln API 0.99; this Kiln provides API 1.0.0"
+        "reason": "needs Kiln API 0.99; this Kiln provides API 1.0.0. Look for a newer version of this mod; its author fixes this with \"apiVersion\": \"0.2\" in kiln.mod.json"
       },
       {
         "id": "caret",
         "dir": "/mods/d-caret",
         "state": "failed",
-        "reason": "needs Kiln API ^0.2; this Kiln provides API 1.0.0"
+        "reason": "needs Kiln API ^0.2; this Kiln provides API 1.0.0. Look for a newer version of this mod; its author fixes this with \"apiVersion\": \"0.2\" in kiln.mod.json"
       },
       {
         "id": "below-one",
         "dir": "/mods/e-below-one",
         "state": "failed",
-        "reason": "needs Kiln API >=0.2 <1; this Kiln provides API 1.0.0"
+        "reason": "needs Kiln API >=0.2 <1; this Kiln provides API 1.0.0. Look for a newer version of this mod; its author fixes this with \"apiVersion\": \"0.2\" in kiln.mod.json"
       },
       {
         "id": "wildcard",
         "dir": "/mods/f-wildcard",
         "state": "failed",
-        "reason": "needs Kiln API 0.x; this Kiln provides API 1.0.0"
+        "reason": "needs Kiln API 0.x; this Kiln provides API 1.0.0. Look for a newer version of this mod; its author fixes this with \"apiVersion\": \"0.2\" in kiln.mod.json"
       },
       {
         "id": "exact",
         "dir": "/mods/g-exact",
         "state": "failed",
-        "reason": "needs Kiln API =0.2.69; this Kiln provides API 1.0.0"
+        "reason": "needs Kiln API =0.2.69; this Kiln provides API 1.0.0. Look for a newer version of this mod; its author fixes this with \"apiVersion\": \"0.2\" in kiln.mod.json"
       },
       {
         "id": "two",
         "dir": "/mods/j-two",
         "state": "failed",
-        "reason": "needs Kiln API 2.0; this Kiln provides API 1.0.0"
+        "reason": "needs Kiln API 2.0; this Kiln provides API 1.0.0. Update Kiln"
       },
       {
         "id": "core-pinned",
@@ -257,7 +257,7 @@
         "id": "needs-caret",
         "dir": "/mods/n-needs-caret",
         "state": "failed",
-        "reason": "dependency caret * did not load (failed: needs Kiln API ^0.2; this Kiln provides API 1.0.0)"
+        "reason": "dependency caret * did not load (failed: needs Kiln API ^0.2; this Kiln provides API 1.0.0. Look for a newer version of this mod; its author fixes this with \"apiVersion\": \"0.2\" in kiln.mod.json)"
       },
       {
         "id": "unrelated-bad",

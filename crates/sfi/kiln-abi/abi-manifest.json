@@ -3349,6 +3349,8 @@
             "header": 0,
             "icon_alias": 240,
             "info": 232,
+            "item_definition_version": 344,
+            "item_definitions": 352,
             "item_name": 296,
             "label_owner": 176,
             "own_text": 304,
@@ -3375,7 +3377,7 @@
             "undefine_owner": 224,
             "unsubscribe_ready": 160
           },
-          "size": 344
+          "size": 360
         },
         "KilnContentEntry": {
           "align": 8,
@@ -3486,7 +3488,7 @@
           "size": 40
         }
       },
-      "sha256": "317f109640f932b810fea2fd13aa11d842ce34b5adb235355fdd0fb126ea60d5"
+      "sha256": "8530f6bb23e28c2a7d615f444006d74414fd2dec5461e0d8e71d9740c18535a3"
     },
     "native/core/abi/services/kiln_creature_control.h": {
       "function_macros": [],
@@ -16983,7 +16985,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "26845fd422e3a4e12003f09430db59cd9ed71000ef7d3734b5d0746544f44eff",
+    "src/layout.rs": "49b3cad52da8976764898df05fea99ea58ac73cc87fead6a2af3ef66ead983c5",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17016,7 +17018,7 @@
     "src/services/kiln_combat_resources.rs": "402bec1bd728fa83a461fdac371bf351d1f66b054624929afd4f46d4150da82a",
     "src/services/kiln_combat_shelter.rs": "dcff034c19d3adafcabcd8c60bc8054adaec731df566a0ae6aee1926577b964a",
     "src/services/kiln_component_changes.rs": "91d043f6b4257e141af61bc4659fcb8a5d3be65dbcdfac9d338dc9910f108288",
-    "src/services/kiln_content.rs": "3d22d58cb509a46d863070f8ab85165a8ef4867909bed91a688b0c323ce02d4d",
+    "src/services/kiln_content.rs": "5714ffb3b8c31b10e2f90f1cdd57d4fc7cbf24366bab2ee14e59efa169fe9e64",
     "src/services/kiln_creature_control.rs": "1982418a4503d0af4be1c87c99f79a22283ac5187701842e8c106c807c2496cd",
     "src/services/kiln_creatures.rs": "09c2c25ebfeea22f1f87b5a5c66f22edfd97f47e16999f3e3f53ff3aac161701",
     "src/services/kiln_decisions.rs": "f9d377e84fd02ce4eed6cb8e7c0120eeac441fc710a60c5fcff008998db8b6ab",
