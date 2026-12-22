@@ -275,6 +275,10 @@ internal static class Journal
         .Select(e => new JournalInfo(e.Id, e.Owner, e.Label, e.Kind, e.At, e.CellCount, e.Placed.Count, e.Removed.Count)).Reverse().ToList();
     public static JournalEntry? Last(string? owner, bool redo = false) => (redo ? Redos : Entries).LastOrDefault(e => owner is null || e.Owner == owner);
     public static JournalEntry? Find(long id) => Entries.FirstOrDefault(e => e.Id == id);
+    // For a run that still waited when its mod unloaded (HistoryRun.Only): among the entries there were then.
+    public static HashSet<long> Ids() => Entries.Concat(Redos).Select(e => e.Id).ToHashSet();
+    public static JournalEntry? LastOf(HashSet<long> ids, string? owner, bool redo) =>
+        (redo ? Redos : Entries).LastOrDefault(e => ids.Contains(e.Id) && (owner is null || e.Owner == owner));
     public static void Reversed(JournalEntry e, JournalEntry inverse, bool redo, long revision)
     {
         (redo ? Redos : Entries).Remove(e);
@@ -618,14 +622,14 @@ public static partial class Build
     {
         Ensure("Build.Undo"); // async as before 0.2.0-dev.32.16: a refusal faults the returned task
         var who = owner == "*" ? null : owner ?? Caller;
-        return await ReverseEntry(() => Journal.Last(who), false, timeout);
+        return await ReverseEntry(only => only is null ? Journal.Last(who) : Journal.LastOf(only, who, false), false, timeout);
     }
     /// <summary>Reverts a journal entry by id. Paced and queued like <see cref="Undo"/> (since 0.2.0-dev.32.18).</summary>
     [TickThreadOnly, RequiresCapability("kiln.build")]
     public static async Task<UndoResult?> UndoEntry(long id, TimeSpan? timeout = null)
     {
         Ensure("Build.Undo"); // async as before 0.2.0-dev.32.16: a refusal faults the returned task
-        return await ReverseEntry(() => Journal.Find(id), false, timeout);
+        return await ReverseEntry(_ => Journal.Find(id), false, timeout);
     }
     /// <summary>Reapplies only changes an undo actually restored, and only where those values/prop identities still match.
     /// A new edit by that owner clears redo. Since 0.2.0-dev.32.16. Paced and queued like <see cref="Undo"/> (since
@@ -635,7 +639,7 @@ public static partial class Build
     {
         Ensure("Build.Redo"); // async as before 0.2.0-dev.32.16: a refusal faults the returned task
         var who = owner == "*" ? null : owner ?? Caller;
-        return await ReverseEntry(() => Journal.Last(who, true), true, timeout);
+        return await ReverseEntry(only => only is null ? Journal.Last(who, true) : Journal.LastOf(only, who, true), true, timeout);
     }
 
     private static HistoryQueue _history = new();
@@ -645,7 +649,7 @@ public static partial class Build
     // and one at a time, in call order, across every owner. A reversal that has used its cells for this tick waits on
     // Kiln's own job pump (HistoryWait), not a mod's scheduler, which drops queued continuations when its mod unloads.
     // Water steps keep their own pace (128 a tick) and their wait (Water.World.NextTick), as before.
-    private static async Task<UndoResult?> ReverseEntry(Func<JournalEntry?> select, bool redo, TimeSpan? timeout)
+    private static async Task<UndoResult?> ReverseEntry(Func<HashSet<long>?, JournalEntry?> select, bool redo, TimeSpan? timeout)
     {
         EnsurePump();
         var session = Lifecycle.ServerSession;
@@ -658,7 +662,7 @@ public static partial class Build
             if (!run.Queue.TryEnter(run)) await new HistoryWait(run);
             // (the queue ends at a server stop; the session and phase are checked once there is something to reverse, as before)
             if (run.Queue.Ended) throw new BuildException("history: the server world ended before the reversal began", BuildNative.Unavailable);
-            var e = select();
+            var e = select(run.Only);
             if (e is null) return null;
             var revision = Journal.Revision(e.Owner);
             var limit = timeout ?? TimeSpan.FromSeconds(20);
@@ -826,9 +830,13 @@ internal sealed class HistoryRun(HistoryQueue queue, ModContext? mod)
     // It waits on that mod's scheduler (WaterTick) or in its context (ItemsTick), which drop the continuation when it unloads.
     internal bool ModWait;
     internal Action? Resume;  // parked while it waits for its turn
+    // Since 0.2.0-dev.33.27: the entries there were when its mod unloaded. A run that had not chosen its entry then takes
+    // one of these, never one the mod's next load made.
+    internal HashSet<long>? Only;
     internal void Retired()
     {
         Mod = null;
+        Only = Journal.Ids();
         // That mod's scheduler drops the water or items wait's continuation: give the turn to the next run.
         if (ModWait) Queue.Release(this);
     }
