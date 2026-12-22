@@ -1322,10 +1322,13 @@ static const KilnSavesApi* saves;
 KilnSavesStatus st = {sizeof st}; saves->status(&st);          /* any thread */
 saves->request(KILN_SAVE_REASON_REQUEST);                       /* any thread; at the next step */
 KilnSaveEvent ev; uint64_t seq = 0;
-while (saves->next_event(seq, &ev) == KILN_OK) { seq = ev.seq; /* SAVING / WRITTEN / FAILED / LOADED */ }
+while (saves->next_event(seq, &ev) == KILN_OK) { seq = ev.seq; /* SAVING / WRITTEN / FAILED / LOADED / LOADING */ }
 ```
 The core's `kiln.log` service (`services/kiln_log.h`, since 0.2.0-dev.29.3) tells a log subscriber, inside its callback,
 when the game logged the line being delivered; kiln.saves times the shutdown from it.
+
+`KILN_SAVE_EVENT_LOADING` (since 1.0) is queued from the game's load step once the save to be read is known, before the game
+makes its first placed thing: what must exist in the game for that save can still be added. `LOADED` follows when it is read.
 
 The pump (`set_pump`) is taken by Kiln.Saves; native plugins poll `next_event` (a ring of 256). So is `stage_progress`
 (appended in 0.2.0-dev.29.3, `KILN_SAVES_CAN_STAGE_BARRIER` in `status.features`): the pump reports each staging it hands

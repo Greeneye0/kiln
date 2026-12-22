@@ -8931,7 +8931,10 @@
         "placed": "Éléments à placer : {placed}.",
         "items": "Objets qui se trouvaient peut-être dans ses coffres : {items}.",
         "copied": "Kiln a copié le monde d'avant cela dans {folder}.",
-        "notCopied": "Kiln n'a pas pu copier le monde avant : {why}."
+        "notCopied": "Kiln n'a pas pu copier le monde avant : {why}.",
+        "keptTitle": "Un mod manque : ce qu'il a placé reste sous forme d'objets ordinaires",
+        "keptText": "Il manque à ce démarrage un mod dont des objets sont placés dans un monde. Rien n'est perdu : ils restent là comme des objets ordinaires du jeu, avec leur contenu, jusqu'au retour du mod. Entre-temps, les verrous et les règles propres au mod ne s'appliquent pas.",
+        "kept": "Conservés comme objets ordinaires : {kept}."
       },
       "voxel-store": {
         "title": "Le monde dépasse la mémoire de construction vanilla",
@@ -8978,7 +8981,8 @@
       "missing-content": {
         "copied": "Fermez le jeu ou arrêtez le serveur. Ne continuez pas à jouer dans ce monde avant cela : la copie ne contient rien de ce qui se passe ensuite.\nRéinstallez le mod manquant. S'il est installé mais a eu des erreurs, mettez-le à jour ou réparez-le.\nSur la page des sauvegardes (pour un serveur : sa page de copies de secours), restaurez la copie marquée « copie de sécurité du contenu de mods ». Elle ne remet que ce monde.\nRelancez avec Kiln.",
         "notCopied": "Copiez votre dossier de sauvegarde en lieu sûr avant de continuer à jouer : son dossier « backup » contient d'anciennes sauvegardes du jeu lui-même.\nRéinstallez le mod manquant. S'il est installé mais a eu des erreurs, mettez-le à jour ou réparez-le.\nSi les éléments ont disparu, remettez une sauvegarde d'avant, puis relancez avec Kiln.",
-        "unknown": "Copiez votre dossier de sauvegarde en lieu sûr avant de continuer à jouer : son dossier « backup » contient d'anciennes sauvegardes du jeu lui-même.\nRéinstallez le mod manquant. S'il est installé mais a eu des erreurs, mettez-le à jour ou réparez-le.\nSi les éléments ont disparu, remettez une sauvegarde d'avant, puis relancez avec Kiln."
+        "unknown": "Copiez votre dossier de sauvegarde en lieu sûr avant de continuer à jouer : son dossier « backup » contient d'anciennes sauvegardes du jeu lui-même.\nRéinstallez le mod manquant. S'il est installé mais a eu des erreurs, mettez-le à jour ou réparez-le.\nSi les éléments ont disparu, remettez une sauvegarde d'avant, puis relancez avec Kiln.",
+        "kept": "Réinstallez le mod manquant. S'il est installé mais a eu des erreurs, mettez-le à jour ou réparez-le.\nRelancez via Kiln."
       },
       "voxel-store": "Fermez les applications gourmandes en mémoire (navigateurs, autres jeux) avant de charger de grands mondes afin que Kiln dispose de suffisamment de RAM libre.\nSi vous avez défini un plafond manuel, ouvrez {config} et augmentez {setting} (ou définissez-le sur 0 pour utiliser automatiquement la RAM disponible).",
       "compat-layers": "Cliquez sur Réparer dans Paramètres de Windows, plus bas. Windows demande une fois l’accord d’un administrateur, et Annuler remet tout.\nOu faites-le vous-même ({programs}) : clic droit sur le programme, ouvrez Propriétés > Compatibilité, cliquez sur « Modifier les paramètres pour tous les utilisateurs », puis décochez « Exécuter ce programme en tant qu'administrateur » et tout mode de compatibilité."

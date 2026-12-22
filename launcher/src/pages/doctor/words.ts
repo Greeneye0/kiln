@@ -68,9 +68,14 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
     return { title, text: [text, worldsNote].filter(Boolean).join(" ") };
   }
   if (f.check === "missing-content") {
+    const kept = f.args.kept && hasKey(`${base}.kept`) ? t(`${base}.kept`, args) : "";
+    // nothing was lost: what a missing mod placed stands as plain things of the game
+    if (f.args.reason === "kept" && hasKey(`${base}.keptTitle`) && hasKey(`${base}.keptText`)) {
+      return { title: t(`${base}.keptTitle`, args), text: [t(`${base}.keptText`, args), kept].filter(Boolean).join(" ") };
+    }
     const parts = (["placed", "items"] as const).map((k) => f.args[k] && hasKey(`${base}.${k}`) ? t(`${base}.${k}`, args) : "");
     const copy = f.args.reason && hasKey(`${base}.${f.args.reason}`) ? t(`${base}.${f.args.reason}`, args) : "";
-    return { title, text: [text, ...parts, copy].filter(Boolean).join(" ") };
+    return { title, text: [text, ...parts, kept, copy].filter(Boolean).join(" ") };
   }
   if (f.check === "compat-layers") {
     const reason = f.args.reason;

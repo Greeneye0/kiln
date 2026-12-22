@@ -511,8 +511,25 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   ([client.md](../client.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323)). For a mod author: keep the GUID of a block
   from version to version. A changed GUID is a missing block to every world that has the old one.
   Each recorded template also notes what a stand-in for it would be made from: the game template its chain of bases starts
-  from (`Root`), its components (`Components`) and the slots of a new inventory of it (`Slots`). Kiln 0.2.0-dev.33.23 only
-  writes them down; a Kiln without them reads the record as before.
+  from (`Root`), its components (`Components`) and the slots of a new inventory of it (`Slots`). A Kiln without them reads the
+  record as before.
+- **Stand-ins for placed things** (since 1.0). kiln.saves raises `LOADING` from the game's load step, before the game makes
+  its first placed thing; Kiln.Content then reads the save's own records from its files (the world's store is not opened) and,
+  for every recorded template that nothing defines, defines a clone of `Root` under the recorded GUID and name with exactly
+  `Components` (`"placeholder": {"mod", "components"}`: kiln.gamedata adds and removes the difference) and `Slots` slots.
+  - **Families:** Container, Prop, Sign, Switch, Teleporter. Not Factory, Plant or Water, nothing with a component that goes
+    on by itself (`FactoryStation`, `Growth`, `Upgrade`, `Fuel`, `FuelSetup`, `LootRefill`, a spawner or a water dispenser
+    among them), no pets or villagers.
+  - **Room:** containers first; the last 64 places of the world's template table are left to mods that are loaded.
+  - **No stand-in** (and the copy and message of 0.2.0-dev.33.23) when the record does not say what it was built of, the game
+    has no such base or component, the game takes no definition, or the load step does not reach Kiln in time.
+  - A definition with state `error` counts as missing. A mod that defines the template while the game runs keeps the
+    stand-in until the next start (the define answers ok, state `placeholder`, with a warning).
+  - The stand-in's record stays in the save's record, so the next start makes it again. Clients get it through the content
+    sync like any definition.
+  - The record notes that a save held it as a stand-in (`StoodIn`). A load that finds only such things, and nothing lost,
+    asks for no new world copy: one made every start would in time prune a copy that holds a later loss. A copy that failed
+    is asked for again.
 - **Clients**: the content sync sends the definitions as the sections' `"add"` lists (texts included) and Kiln clients
   register them in their own world before the values; item references kiln.gamedata changed (perk slots) travel in
   an `"itemdata"` section (kiln.gamedata's item paths: the slot's id goes with it). A clone of this game's own mod is

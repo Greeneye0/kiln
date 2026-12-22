@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: MIT
+// The game is about to read a saved world: the native LOADING event, which kiln.saves raises from the game's load step
+// before the game makes its first placed thing. Kiln's services that must add something to the world for it (Kiln.Content's
+// stand-ins) hear it on the tick thread, inside the load step where that runs there, and read that save's records from its
+// files. The world's store is not opened, loaded or closed for it: a second open with another revision would detach every
+// record mods hold.
+using System.Text.Json.Nodes;
+
+namespace Kiln;
+
+/// <summary>A saved world the game is about to read, and what Kiln wrote with it.</summary>
+internal sealed class LoadingSave(string world, uint revision, uint unix)
+{
+    /// <summary>The world's id, as <see cref="WorldStore.WorldId"/> names it.</summary>
+    public string World => world;
+    public uint Revision => revision;
+
+    /// <summary>The bundles of <paramref name="scopes"/> from this save's own files (never an older save's), each with its
+    /// keys under "keys"; a scope it has no bundle for is left out. Null when there is nothing to read: no file of this save
+    /// yet, or one that is missing, cut short or unreadable.</summary>
+    public IReadOnlyDictionary<string, JsonObject>? Peek(params string[] scopes) =>
+        SavesNative.GetPath(SavesNative.PathData) is { } root ? WorldStore.Peek(Path.Combine(root, world), world, revision, unix, scopes) : null;
+}
+
+internal static unsafe partial class SavesRuntime
+{
+    /// <summary>Kiln's own services only, on the tick thread, with no mod context: the game is about to read this save's
+    /// placed things. A handler must be quick: the game's load step waits for it.</summary>
+    internal static event Action<LoadingSave>? Loading;
+
+    private static (ulong Seq, LoadingSave Save)? _loading;
+
+    private static void QueueLoading(in SavesNative.Event ev, string? world)
+    {
+        if (world == null) return;
+        _loading = (ev.Seq, new LoadingSave(world, ev.Revision, ev.WorldUnix));
+        HandleLoading();
+    }
+
+    /// <summary>The pump inside the game's load step: the events and the load's handlers only, none of the store's ticks.</summary>
+    private static void PumpLoading()
+    {
+        DrainEvents();
+        HandleLoading();
+    }
+
+    /// <summary>A game client hosting its own world (or a lab's hosted close without the native status).</summary>
+    private static bool Hosted => _labHosted || (SavesNative.ReadStatus() is { } s && (s.Features & SavesNative.ClientHosted) != 0);
+
+    private static void HandleLoading()
+    {
+        if (_loading is not { } load) return;
+        // A hosted game's previous world is still open: its last files are written by its close, so this save's records may
+        // not be whole on disk yet. The next pump tries again, while the load still waits.
+        if (Hosted && Store.WorldId != null) return;
+        _loading = null;
+        if (!SavesLoadingNative.Begin(load.Seq)) return;  // the game read on (kiln.saves said so): nothing may be added now
+        try
+        {
+            foreach (var handler in Loading?.GetInvocationList() ?? [])
+            {
+                try
+                {
+                    ((Action<LoadingSave>)handler)(load.Save);
+                }
+                catch (Exception e)
+                {
+                    Log(LogLevel.Error, $"Kiln.Saves: preparing world {load.Save.World} revision {load.Save.Revision} failed: {e}");
+                }
+            }
+        }
+        finally
+        {
+            SavesLoadingNative.Done(load.Seq);
+        }
+    }
+}
+
+internal sealed partial class WorldStore
+{
+    /// <summary>Reads the bundles of <paramref name="scopes"/> that <paramref name="revision"/>'s own manifests hold (as a
+    /// load selects them, never an older revision), without touching any store: no open, no load, no lock, nothing written
+    /// or removed. A manifest is written whole and renamed into place and blobs are named by their hash, so a reader needs
+    /// no lock. The first manifest whose asked-for blobs are whole wins; null when there is none.</summary>
+    internal static Dictionary<string, JsonObject>? Peek(string root, string world, uint revision, uint unix, IReadOnlyCollection<string> scopes)
+    {
+        try
+        {
+            Io("list");
+            foreach (var (file, _) in Candidates(ListManifests(Path.Combine(root, "manifests")), revision, unix))
+            {
+                try
+                {
+                    Io("read");
+                    var manifest = ReadManifest(File.ReadAllBytes(file.Path), file, world);
+                    var found = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+                    foreach (var (scope, entry) in manifest["bundles"]!.AsObject())
+                    {
+                        if (!scopes.Contains(scope)) continue;
+                        Io("read");
+                        found[scope] = ReadBlob(scope, entry, File.ReadAllBytes(BlobPath(root, BlobHash(scope, entry))));
+                    }
+                    return found;
+                }
+                catch (Exception e) when (Unreadable(e))
+                {
+                    // Not whole: a staging of the same revision may be.
+                }
+            }
+        }
+        catch (Exception e) when (Unreadable(e))
+        {
+            // No folder yet, or not readable now: no stand-ins for this load.
+        }
+        return null;
+    }
+}
