@@ -220,7 +220,9 @@ public sealed partial class BuildJob
     }
     // split: budget is the whole per-tick budget, so a block bigger than it may go in parts (CellSlabs). Since
     // 0.2.0-dev.32.18 a visit uses all of the budget it is given: more slices follow while it lasts, of whole blocks only
-    // (a leftover smaller than the next block waits for the next tick). Rollback water still goes one step a visit.
+    // (a leftover smaller than the next block waits for the next tick). Since 1.0 a rollback's water goes at the pace of an
+    // undo's (Build.TakeRollbackWater), where it took one step a visit: a job that had drained or filled a pool was minutes
+    // rolling back. Water takes no cells of the budget; like one cell, so that the visit counts, when it did nothing else.
     internal int Tick(int budget, bool paused, bool split)
     {
         if (Completed.IsCompleted) return 0;
@@ -238,19 +240,23 @@ public sealed partial class BuildJob
             if (_cancel && _rollback is null) BeginRollback("canceled");
             if (paused) { _loadingSince = null; Set(BuildJobState.Paused, "server tick rate is below the configured minimum"); return 0; }
             var used = 0;
+            var water = false;
             var started = _pace?.Start() ?? 0;
-            for (var first = true; used < budget && !Completed.IsCompleted && !_transaction.PendingWater; first = false)
+            while (used < budget && !Completed.IsCompleted && !_transaction.PendingWater)
             {
                 var rollingBack = _rollback is not null;
                 var slice = SliceBudget(budget - used);
-                var count = rollingBack ? RollbackSlice(slice, split && first) : WriteSlice(slice, split && first);
-                used += count;
-                // Stop at a wait, a water step or a change of phase (a rollback that began starts on the next visit).
-                if (count == 0 || rollingBack != (_rollback is not null) || rollingBack && _rollback!.StepWasWater) break;
+                var whole = split && used == 0;
+                var count = rollingBack ? RollbackSlice(slice, whole) : WriteSlice(slice, whole);
+                var wasWater = rollingBack && _rollback!.StepWasWater;
+                if (wasWater) water |= count > 0; else used += count;
+                // Stop at a wait or a change of phase (a rollback that began starts on the next visit).
+                if (count == 0 || rollingBack != (_rollback is not null)) break;
+                if (wasWater && !Build.TakeRollbackWater()) break;
                 // A time pace (since 0.2.0-dev.32.18): checked between slices, never inside one.
                 if (_pace?.TimeUp(started) == true) break;
             }
-            return used;
+            return used == 0 && water ? 1 : used;
         }
         catch (Exception e)
         {
@@ -445,9 +451,14 @@ public static partial class Build
     // The jobs' tick rate test, as of the last tick: the server is behind (since 1.0 a paced undo or redo asks it too).
     private static double _lastTickMs;
     private static bool TickSlow => _jobSettings.MinimumTicksPerSecond > 0 && _lastTickMs > 1000 / _jobSettings.MinimumTicksPerSecond;
+    // The water steps the rollbacks of a tick have left, all jobs together: as many as one undo takes (since 1.0). Every
+    // rollback gets one step a tick, also once they are used up.
+    private static int _rollbackWater;
+    internal static bool TakeRollbackWater() => --_rollbackWater > 0;
     private static void PumpJobs(in TickInfo tick)
     {
         _lastTickMs = tick.WallDeltaMs;
+        _rollbackWater = WaterStepsPerTick;
         // Undo/redo first: each paced reversal has its own CellsPerTick a tick, beside the jobs' shared budget.
         RunHistorySteps();
         var budget = _jobSettings.CellsPerTick;

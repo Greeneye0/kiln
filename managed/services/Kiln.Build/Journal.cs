@@ -958,9 +958,11 @@ public static partial class Build
     internal static HistoryQueue CurrentHistory => _history;
 
     // Since 0.2.0-dev.32.18 undo and redo go at the job pace (BuildJobSettings.CellsPerTick a tick, whole engine blocks;
-    // since 1.0 the entry's own job pace, or the call's: EditPace) and one at a time, in call order, across every owner. A reversal that has used its cells for this tick waits on
-    // Kiln's own job pump (HistoryWait), not a mod's scheduler, which drops queued continuations when its mod unloads.
-    // Water steps keep their own pace (128 a tick) and their wait (Water.World.NextTick), as before.
+    // since 1.0 the entry's own job pace, or the call's: EditPace) and one at a time, in call order, across every owner. A
+    // reversal that has used its cells for this tick waits on Kiln's own job pump (HistoryWait), not a mod's scheduler,
+    // which drops queued continuations when its mod unloads. Water steps keep their own pace (WaterStepsPerTick) and their
+    // wait (Water.World.NextTick), as before.
+    internal const int WaterStepsPerTick = 128;
     private static async Task<UndoResult?> ReverseEntry(Func<HashSet<long>?, JournalEntry?> select, bool redo, TimeSpan? timeout,
         ModContext? caller, HistoryGate? gate)
     {
@@ -1084,7 +1086,7 @@ public static partial class Build
                     if (slowed || pace?.TimeUp(started) == true) left = 0;  // (time: checked between slices, as a job's)
                 }
                 // Bound water reversal work too, including histories joined to ordinary voxel transactions.
-                else if (++waterSteps >= 128 && !reversal.Done)
+                else if (++waterSteps >= WaterStepsPerTick && !reversal.Done)
                 {
                     waterSteps = 0;
                     await WaterTick(run);
