@@ -70,4 +70,11 @@ inline bool contains(uintptr_t base, size_t size, uintptr_t address) {
     return address >= base && address - base < size;
 }
 
+// Under Wine (vk_resolvers.h): a resolver gave `resolved` for a name exported at `exported`. True when a detour on the
+// export misses the calls through it: another function, in winevulkan.dll itself. Another address in another module is a
+// tool that wraps the resolver (OptiScaler), not such a Wine.
+inline bool resolver_bypasses_export(uintptr_t exported, uintptr_t resolved, uintptr_t resolved_owner, uintptr_t winevulkan) {
+    return exported && resolved && resolved != exported && winevulkan && resolved_owner == winevulkan;
+}
+
 }  // namespace kui::vk_hooks

@@ -9,6 +9,10 @@
 //  - Wine/Proton: vulkan-1.dll's exports forward to winevulkan.dll, and winevulkan's vkGetDeviceProcAddr returns those
 //    same exported functions, so inline hooks on them (resolved through vulkan-1 with GetProcAddress) see every call
 //    the game makes, however it got its pointers.
+//  - CrossOver on Apple Silicon: GetProcAddress gives a small stub per export and winevulkan's resolvers the functions
+//    behind the stubs, so a hook on an export sees nothing of a game that resolves its pointers, as this one does. There
+//    Kiln hooks vkGetInstanceProcAddr / vkGetDeviceProcAddr too, as on Windows; the two addresses of vkCreateInstance
+//    tell such a Wine from the others (vk_resolvers.h).
 //  - Windows: the loader's exports are trampolines the game does not use for device calls; Kiln hooks
 //    vkGetInstanceProcAddr / vkGetDeviceProcAddr and hands out its own functions for the few it needs.
 // Drawing (only while something is to be drawn)
@@ -60,6 +64,7 @@
 #include "vk_external.h"
 #include "vk_hooks.h"
 #include "vk_present.h"
+#include "vk_resolvers.h"
 #include "vk_rtss_stubs.h"
 #include "vk_memory_budget.h"
 #include "vk_swap_resources.h"
@@ -1793,7 +1798,7 @@ VkResult VKAPI_CALL hk_present(VkQueue queue, const VkPresentInfoKHR* info) {
     return result;
 }
 
-// Windows (Khronos loader): hand out Kiln's functions for the names it needs.
+// Windows (Khronos loader) and CrossOver (file header): hand out Kiln's functions for the names it needs.
 #if defined(_WIN32) && (defined(__x86_64__) || defined(_M_X64))
 KUI_VK_RTSS_STUB(rtss_hk_gipa, PFN_vkVoidFunction, (VkInstance inst, const char* name), hk_gipa)
 KUI_VK_RTSS_STUB(rtss_hk_gdpa, PFN_vkVoidFunction, (VkDevice dev, const char* name), hk_gdpa)
@@ -2150,7 +2155,8 @@ bool enable_hook(const PreparedHook& p) {
     return true;
 }
 
-// The fog shader patch's two hooks on Wine, where Kiln hooks winevulkan's exports (on Windows they are two more names in swap_in).
+// The fog shader patch's two hooks on Wine, where Kiln hooks winevulkan's exports (behind the proc-address wrappers they are
+// two more names in swap_in).
 // Optional: nothing else of the overlay depends on them, and a failure here is only the patch not running. This is the whole
 // of what the patch needs installed, kept apart so that an installer which hooks only these two (with the overlay's drawing off)
 // can call it (kiln#203, DESIGN 8: not built, the owner chose overlay-only).
@@ -2200,19 +2206,28 @@ bool vk_install() {
     auto P = [&](const char* n) { return reinterpret_cast<void*>(GetProcAddress(vulkan.module, n)); };
     bool ok = true, attempted = false;
     std::vector<PreparedHook> prepared;
-    // Wine's proc-address exports are not detoured. Do not overwrite the Windows trampoline originals with their
-    // patched entry points on every LoadLibraryExW (that would immediately recurse).
-    if (wine) {
-        R.gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(P("vkGetInstanceProcAddr"));
-        R.gdpa = reinterpret_cast<PFN_vkGetDeviceProcAddr>(P("vkGetDeviceProcAddr"));
+    // Wine's proc-address exports are detoured only where they bypass the other exports (file header). Asked once, before
+    // the first hook: Wine does not change, and later the answer would be Kiln's own function.
+    static int bypass = -1;  // g_install_mu
+    if (wine && bypass < 0) {
+        const vk_hooks::HandedOut h = vk_hooks::look_up(vulkan.module, GetModuleHandleW(L"winevulkan.dll"));
+        bypass = h.bypass ? 1 : 0;
+        if (h.resolved != h.exported)
+            logf(KILN_LOG_INFO, "ui: this Wine exports vkCreateInstance at %p and its vkGetInstanceProcAddr gives %p: Kiln %s", h.exported,
+                 h.resolved, h.bypass ? "hooks vkGetInstanceProcAddr and vkGetDeviceProcAddr too" : "hooks the exports only");
     }
+    const bool resolvers = !wine || bypass == 1;
     // Each export decides independently: one fresh prologue must never retire/re-hook the other live exports.
     // Prepare every original before enabling ANY new hook: a concurrent Windows proc-address lookup or device
     // creation must not observe null/stale resolver/command originals halfway through an install.
-    if (!wine) {
+    if (resolvers) {
         ok &= hook(h_gdpa, P("vkGetDeviceProcAddr"), reinterpret_cast<void*>(KUI_VK_ENTRY(hk_gdpa)), R.gdpa, "vkGetDeviceProcAddr", attempted, prepared);
         ok &= hook(h_gipa, P("vkGetInstanceProcAddr"), reinterpret_cast<void*>(KUI_VK_ENTRY(hk_gipa)), R.gipa, "vkGetInstanceProcAddr", attempted, prepared);
     }
+    // Under Wine the exports themselves while no hook of Kiln's was made on them (never the patched entry points in place
+    // of a trampoline: that would immediately recurse). The overlay's own lookups need both.
+    if (wine && !h_gipa.hook) R.gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(P("vkGetInstanceProcAddr"));
+    if (wine && !h_gdpa.hook) R.gdpa = reinterpret_cast<PFN_vkGetDeviceProcAddr>(P("vkGetDeviceProcAddr"));
     const bool instance_ok = hook(h_create_instance, P("vkCreateInstance"), reinterpret_cast<void*>(KUI_VK_ENTRY(hk_create_instance)),
                                   R.create_instance, "vkCreateInstance", attempted, prepared, wine);
     if (wine) ok &= instance_ok;
@@ -2245,7 +2260,8 @@ bool vk_install() {
     if (attempted) {
         ++g_installs;
         logf(ok ? KILN_LOG_INFO : KILN_LOG_WARN, "ui: Vulkan hooks %s (%s path, vulkan-1 at %p, install #%d)", ok ? "installed" : "INCOMPLETE",
-             wine ? "Wine: winevulkan exports" : "Windows: proc-address wrappers", reinterpret_cast<void*>(vulkan.module), g_installs);
+             !wine ? "Windows: proc-address wrappers" : resolvers ? "Wine: winevulkan exports and proc-address wrappers"
+                                                                  : "Wine: winevulkan exports", reinterpret_cast<void*>(vulkan.module), g_installs);
     }
     return ok;
 }
