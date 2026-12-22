@@ -1,3 +1,4 @@
+import { betaBuild, betaBuildNote } from "./betaBuild";
 import { stopIds } from "./stoppedStart";
 import type { GreeneyeIssue, LibraryReport } from "../api/commands";
 // The one list of mods the main screen and the Deck's Mods screen show (docs/kiln/launcher/app.md, "Play"): every
@@ -66,6 +67,9 @@ export interface ModRow {
   /** (0.2.0-dev.32.17) Made before the current game update (mod_age): a warning only, never a block. It is the row's
    *  `note` when the row has nothing else to say; else the row shows it beside that note. */
   age?: ModNote | null;
+  /** The mod was built with a test build of a release this game does not run (shell/betaBuild.ts): said beside the row's
+   *  note, on or off, never a block. */
+  beta?: ModNote | null;
   /** Most recent matching boot, including one that has already exited. Never a current grant. */
   lastLibrary?: LibraryReport;
   /** Validated, exact-version link to the gameplay row. */
@@ -113,6 +117,8 @@ export interface ModInputs {
   emfState?: Json | null;
   /** mod_age of this game: the Library versions and game-folder mods made before its current update; null: not read. */
   age?: ModAgeView | null;
+  /** The Kiln runtime in this game (its receipt's version); absent: none, or not read yet. */
+  kiln?: string | null;
 }
 
 export function greeneyeText(issue: GreeneyeIssue) {
@@ -559,6 +565,9 @@ export function buildRows(x: ModInputs): ModRow[] {
       row.age = ageNote(age, x.age?.game ?? null);
       row.note ??= row.age;
     }
+    const built = kind === "kiln" ? (used?.manifest as { kilnBuild?: { version?: unknown } } | null | undefined)?.kilnBuild?.version : undefined;
+    const beta = typeof built === "string" && x.kiln ? betaBuild(built, x.kiln) : null;
+    if (beta) row.beta = betaBuildNote(beta);
     rows.push(row);
   };
 

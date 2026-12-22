@@ -1062,7 +1062,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     const compUpdate = comp?.lib ? updateOf(comp.kind, comp.id) : undefined;
     const rowHasUpdate = !!(r.lib && noticeable(rowUpdate, r.entry?.version));
     const compUpdateNoticeable = !!(comp?.lib && noticeable(compUpdate, comp.entry?.version));
-    const hasNoteLine = !!(r.duplicates || comp?.duplicates || r.found || r.note || r.age || restoreTarget || comp || rowHasUpdate || compUpdateNoticeable);
+    const hasNoteLine = !!(r.duplicates || comp?.duplicates || r.found || r.note || r.age || r.beta || restoreTarget || comp || rowHasUpdate || compUpdateNoticeable);
     const verTitle = comp?.version
       ? t("companions.pairedVersion", { version: r.version ?? "", companionVersion: comp.version })
       : (r.lib?.versions.length ?? 0) > 1
@@ -1158,6 +1158,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               )}
               {r.note && <span className={`k-tone-${r.note.tone}`} title={r.note.title}>{r.note.text}</span>}
               {r.age && r.age !== r.note && <span className={`k-tone-${r.age.tone}`} title={r.age.title}>{r.age.text}</span>}
+              {r.beta && <span className={`k-tone-${r.beta.tone}`} title={r.beta.title} data-testid="beta-built">{r.beta.text}</span>}
               {compIssue && <span className={`k-tone-${compIssue.tone}`} title={compIssue.title} data-testid="paired-companion-issue">{compIssue.text}</span>}
               {/* a launcher page (`to`: Runtime, whose header tab may be hidden), else the browser (`url`) */}
               {r.note?.link?.to ? <Link className="k-link" to={r.note.link.to} title={r.note.link.title}>{r.note.link.label}</Link> : r.note?.link && (
