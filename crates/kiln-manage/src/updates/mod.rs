@@ -20,8 +20,12 @@
 #[cfg(feature = "mod-updates")] // not in the Nexus Mods build (the launcher's `self-update`)
 pub mod apply;
 #[cfg(feature = "mod-updates")]
+pub mod auto;
+#[cfg(feature = "mod-updates")]
 pub mod before;
 pub mod cache;
+#[cfg(feature = "mod-updates")]
+pub mod choice;
 pub mod coordinator;
 pub mod github;
 pub mod github_select;
