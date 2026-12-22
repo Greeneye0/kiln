@@ -253,7 +253,8 @@ public static unsafe partial class CreatureControl
     /// <remarks>Without a <see cref="FlightTakeOff.Profile"/> it also needs <c>creature_control.flight.profiles</c>. In the air
     /// it changes nothing: mode and limits hold until the body is on the ground again, and another mode answers
     /// <see cref="FlightResult.NotReady"/>. During a landing a take-off breaks it off, whatever mode it names, and the flight
-    /// goes on in its own mode. A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
+    /// goes on in its own mode. A lease of yours that is still Pending, because nobody is near the creature for example, answers
+    /// <see cref="FlightResult.NotReady"/> too: ask again with its Active snapshot. A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
     /// <see cref="FlightResult.NoAuthority"/>.</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]

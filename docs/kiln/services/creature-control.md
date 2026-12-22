@@ -217,7 +217,8 @@ Since 1.0 `TakeOff(authority, FlightTakeOff)` picks how to go up. `TakeOffStyle.
 `TakeOffStyle.Running` puts a body that is walking, running or in a jump straight into flight with the speed it has, with
 no engine clip and no waiting for an action; velocity orders count from that step on. If it doesn't get into the air within
 ten steps, it is `Grounded` again. `TakeOff(authority)` without options is a lift into hover flight with the creature's own
-limits. A second flight from the ground may use another mode.
+limits. A second flight from the ground may use another mode. A lease of yours that is still Pending, because nobody is near
+the creature for example, answers `NotReady`: ask again with its Active snapshot. `StartFlight` says `NoAuthority` there.
 
 A grounded body can request native takeoff after its current action finishes. Kiln leaves root motion in charge
 and refuses steering until the engine reaches the airborne phase and writes through the checked neutral store.
