@@ -391,6 +391,29 @@ public sealed class BuildHistoryZoneTests
         Assert.Equal(8192, next.Result!.CellsRestored);
     }
 
+    [Theory]
+    [InlineData(1)]  // before anything is written
+    [InlineData(2)]  // right before the write
+    public void A_permission_that_ends_its_own_mod_ends_the_run(int at)
+    {
+        using var kiln = Start();
+        var actor = 95225u + (uint)at;
+        Fill(kiln, A, 2, As(actor));
+        var mod = kiln.Load<TerrainFixture>(new ModManifest("history-ends-itself"));
+        kiln.Step(2);
+        Base(778, new(32.5, 52.25, 32.25), 2);
+        var asked = 0;
+        var options = new BuildHistoryOptions { BasePermission = _ => { if (++asked == at) kiln.Unload(mod, checkCollected: false); return true; } };
+        var task = kiln.As(mod, () => Build.UndoWith($"player:{actor}", null, options));
+        kiln.Step(3);
+        Assert.Equal(at, asked);
+        Assert.Equal(2, Count(kiln, A, Voxel.Of(2)));  // nothing was written
+        Assert.Single(Build.History($"player:{actor}"));
+        Assert.True(task.IsCompletedSuccessfully, task.Exception?.ToString());
+        if (at == 1) Assert.Null(task.Result);
+        else Assert.Equal(BuildRefusal.Base, task.Result!.Refusal);
+    }
+
     [Fact]
     public async Task The_permission_is_dropped_when_its_mod_unloads_and_no_base_is_written_after()
     {

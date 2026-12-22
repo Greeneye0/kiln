@@ -1044,7 +1044,9 @@ public static partial class Build
             // A run that stopped partway left its reversal with the entry: this one goes on with it (JournalEntry.Reversal).
             // Every part is asked about before this run keeps or writes anything: a refusal leaves history as it was.
             var next = e.Reversal ?? new JournalReversal(e, redo);
-            if (gate?.Refuses(next) is { } refused) return next.Refused(refused);
+            var no = gate?.Refuses(next);
+            if (run.Dropped) return null;  // a BasePermission that ended its own mod: nothing has been written
+            if (no is { } refused) return next.Refused(refused);
             // Loading can yield, and a BasePermission is a mod's code: an edit/configuration may have evicted or
             // invalidated this record in the meantime.
             if (!Journal.Holds(e, redo)) return null;

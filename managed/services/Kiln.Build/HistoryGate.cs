@@ -203,7 +203,8 @@ internal sealed class HistoryGate
         if (Mod is null) return mayEdit(b);
         var previous = ModAttribution.Capture();
         previous.SwitchTo(Mod);
-        try { return mayEdit(b); }
+        // (a permission that ended its own mod: its answer no longer counts)
+        try { return mayEdit(b) && _permission is not null; }
         finally { previous.Restore(); }
     }
 }
