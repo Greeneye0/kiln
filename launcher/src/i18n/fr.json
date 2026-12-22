@@ -4544,6 +4544,35 @@
         "title": "Avancé"
       }
     },
+    "summary": {
+      "fireOn": "feu allumé",
+      "fireOff": "feu éteint",
+      "deck": {
+        "auto": "Mode Deck : auto",
+        "deck": "Mode Deck : toujours",
+        "desktop": "Mode Deck : désactivé"
+      },
+      "loaded": "{name} chargé",
+      "mods": {
+        "one": "{count} mod",
+        "other": "{count} mods"
+      },
+      "noProfile": "Aucun profil chargé",
+      "kiln": "Kiln {version}",
+      "noKiln": "Kiln non installé",
+      "noGame": "Aucun jeu trouvé",
+      "noClient": "Aucun client de jeu",
+      "upscaler": {
+        "game": "FSR 3 du jeu",
+        "amd": "AMD FSR",
+        "xess": "Intel XeSS"
+      },
+      "cap": "limite {fps} FPS",
+      "noCap": "sans limite d'images",
+      "nexusBuild": "Mises à jour sur Nexus Mods",
+      "nexusOut": "Nexus : non connecté",
+      "advanced": "Affichage, bac à sable, kiln.json"
+    },
     "rows": {
       "backUpSaves": "Désactivé : Jouer ne fait aucune copie de vos sauvegardes.",
       "backUpSavesMore": "Kiln copie vos sauvegardes en jouant quand les mods ont changé, ou quand le jeu démarre sans ses mods. Désactivé, faites votre propre copie de secours. Les copies que vous faites dans la page Sauvegardes et leur restauration fonctionnent comme avant. Un monde enregistré sans ses mods peut perdre ce qu'ils ont ajouté.",
@@ -4565,6 +4594,36 @@
       "mcpConnect": "Copie la configuration à coller. L'assistant lance Kiln Launcher avec --mcp, qui rejoint ce launcher ouvert.",
       "tabs": "Choisissez les pages qui ont un onglet. Une page masquée s'ouvre toujours depuis ses liens.",
       "tabsMore": "Profils, Catalogue, Runtime, Conflits et Communauté sont masqués au départ. L'onglet d'une page masquée s'affiche tant que cette page est ouverte, et celui de Communauté revient tant que l'assistance Kiln a une nouvelle réponse pour vous. Les mises à jour du launcher gardent les onglets choisis."
+    },
+    "more": "Plus",
+    "less": "Moins",
+    "version": "Lanceur {version}",
+    "nav": {
+      "label": "Sections des paramètres",
+      "groups": "Groupes de la section {section}",
+      "hits": {
+        "one": "{section} : {count} résultat",
+        "other": "{section} : {count} résultats"
+      }
+    },
+    "search": {
+      "label": "Rechercher",
+      "key": "Ctrl F",
+      "clear": "Effacer la recherche",
+      "title": "Recherche",
+      "found": {
+        "one": "{count} paramètre correspond à « {query} ».",
+        "other": "{count} paramètres correspondent à « {query} »."
+      },
+      "allIn": "Tout est dans {section}.",
+      "change": {
+        "one": "Modifiez-le ici, ou ouvrez-le à sa place.",
+        "other": "Modifiez-les ici, ou ouvrez-en un à sa place."
+      },
+      "none": "Rien ne correspond à « {query} ».",
+      "foot": "La recherche lit le nom de chaque paramètre, sa ligne d'aide et son texte « Plus », dans la langue du lanceur. Entrée ouvre le meilleur résultat ; Échap efface la recherche.",
+      "inMore": "Dans « Plus » :",
+      "openIn": "Ouvrir dans {section}"
     },
     "groups": {
       "tray": "Zone de notification et notifications",

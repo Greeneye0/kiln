@@ -4523,6 +4523,35 @@
         "title": "Erweitert"
       }
     },
+    "summary": {
+      "fireOn": "Feuer an",
+      "fireOff": "Feuer aus",
+      "deck": {
+        "auto": "Deck-Modus: Auto",
+        "deck": "Deck-Modus: immer",
+        "desktop": "Deck-Modus: aus"
+      },
+      "loaded": "{name} geladen",
+      "mods": {
+        "one": "{count} Mod",
+        "other": "{count} Mods"
+      },
+      "noProfile": "Kein Profil geladen",
+      "kiln": "Kiln {version}",
+      "noKiln": "Kiln nicht installiert",
+      "noGame": "Kein Spiel gefunden",
+      "noClient": "Kein Spiel-Client",
+      "upscaler": {
+        "game": "FSR 3 des Spiels",
+        "amd": "AMD FSR",
+        "xess": "Intel XeSS"
+      },
+      "cap": "Limit {fps} FPS",
+      "noCap": "ohne Bildratenlimit",
+      "nexusBuild": "Updates auf Nexus Mods",
+      "nexusOut": "Nexus: nicht angemeldet",
+      "advanced": "Darstellung, Sandbox, kiln.json"
+    },
     "rows": {
       "backUpSaves": "Aus: Spielen legt keine Kopie deiner Spielstände an.",
       "backUpSavesMore": "Kiln kopiert deine Spielstände beim Spielen, wenn sich die Mods geändert haben oder das Spiel ohne seine Mods startet. Ist das aus, leg selbst eine Sicherung an. Sicherungen, die du auf der Seite Spielstände machst, und das Wiederherstellen funktionieren wie bisher. Eine Welt, die ohne ihre Mods gespeichert wird, kann verlieren, was die Mods hinzugefügt haben.",
@@ -4544,6 +4573,36 @@
       "mcpConnect": "Kopiert die Einrichtung zum Einfügen. Der Assistent startet den Kiln Launcher mit --mcp, der diesen offenen Launcher erreicht.",
       "tabs": "Wähle, welche Seiten einen Tab haben. Eine ausgeblendete Seite lässt sich weiterhin über ihre Links öffnen.",
       "tabsMore": "Profile, Katalog, Runtime, Konflikte und Community sind anfangs ausgeblendet. Der Tab einer ausgeblendeten Seite erscheint, solange diese Seite offen ist, und der von Community kommt zurück, solange eine neue Antwort vom Kiln-Support da ist. Launcher-Updates behalten die gewählten Tabs."
+    },
+    "more": "Mehr",
+    "less": "Weniger",
+    "version": "Launcher {version}",
+    "nav": {
+      "label": "Bereiche der Einstellungen",
+      "groups": "Gruppen in {section}",
+      "hits": {
+        "one": "{section}: {count} Treffer",
+        "other": "{section}: {count} Treffer"
+      }
+    },
+    "search": {
+      "label": "Suchen",
+      "key": "Strg F",
+      "clear": "Suche leeren",
+      "title": "Suche",
+      "found": {
+        "one": "{count} Einstellung passt zu „{query}“.",
+        "other": "{count} Einstellungen passen zu „{query}“."
+      },
+      "allIn": "Alle unter {section}.",
+      "change": {
+        "one": "Ändere sie hier oder öffne sie an ihrem Platz.",
+        "other": "Ändere sie hier oder öffne eine an ihrem Platz."
+      },
+      "none": "Nichts passt zu „{query}“.",
+      "foot": "Die Suche liest den Namen jeder Einstellung, ihre Hilfezeile und den Text unter „Mehr“, in der Sprache des Launchers. Enter öffnet den besten Treffer; Esc leert die Suche.",
+      "inMore": "Unter „Mehr“:",
+      "openIn": "In {section} öffnen"
     },
     "groups": {
       "tray": "Systemleiste und Benachrichtigungen",

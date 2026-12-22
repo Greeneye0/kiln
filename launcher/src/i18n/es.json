@@ -4523,6 +4523,35 @@
         "title": "Avanzado"
       }
     },
+    "summary": {
+      "fireOn": "fuego encendido",
+      "fireOff": "fuego apagado",
+      "deck": {
+        "auto": "Modo Deck: auto",
+        "deck": "Modo Deck: siempre",
+        "desktop": "Modo Deck: desactivado"
+      },
+      "loaded": "{name} cargado",
+      "mods": {
+        "one": "{count} mod",
+        "other": "{count} mods"
+      },
+      "noProfile": "Ningún perfil cargado",
+      "kiln": "Kiln {version}",
+      "noKiln": "Kiln no instalado",
+      "noGame": "Juego no encontrado",
+      "noClient": "Sin cliente del juego",
+      "upscaler": {
+        "game": "FSR 3 del juego",
+        "amd": "AMD FSR",
+        "xess": "Intel XeSS"
+      },
+      "cap": "límite de {fps} FPS",
+      "noCap": "sin límite de FPS",
+      "nexusBuild": "Actualizaciones en Nexus Mods",
+      "nexusOut": "Nexus: sin sesión iniciada",
+      "advanced": "Renderizado, sandbox, kiln.json"
+    },
     "rows": {
       "backUpSaves": "Desactivado: Jugar no copia tus partidas.",
       "backUpSavesMore": "Kiln copia tus partidas al jugar cuando los mods cambiaron o cuando el juego arranca sin sus mods. Si lo desactivas, haz tu propia copia de seguridad. Las copias que haces en la página Partidas y su restauración funcionan como antes. Un mundo guardado sin sus mods puede perder lo que estos añadieron.",
@@ -4544,6 +4573,36 @@
       "mcpConnect": "Copia la configuración para pegarla. El asistente inicia Kiln Launcher con --mcp, que llega a este launcher abierto.",
       "tabs": "Elige qué páginas tienen pestaña. Una página oculta se sigue abriendo desde sus enlaces.",
       "tabsMore": "Perfiles, Catálogo, Runtime, Conflictos y Comunidad empiezan ocultas. La pestaña de una página oculta aparece mientras esa página está abierta, y la de Comunidad vuelve mientras el soporte de Kiln tenga una respuesta nueva para ti. Las actualizaciones del launcher mantienen las pestañas que elegiste."
+    },
+    "more": "Más",
+    "less": "Menos",
+    "version": "Launcher {version}",
+    "nav": {
+      "label": "Secciones de configuración",
+      "groups": "Grupos de {section}",
+      "hits": {
+        "one": "{section}: {count} resultado",
+        "other": "{section}: {count} resultados"
+      }
+    },
+    "search": {
+      "label": "Buscar",
+      "key": "Ctrl F",
+      "clear": "Borrar la búsqueda",
+      "title": "Búsqueda",
+      "found": {
+        "one": "{count} ajuste coincide con «{query}».",
+        "other": "{count} ajustes coinciden con «{query}»."
+      },
+      "allIn": "Todo en {section}.",
+      "change": {
+        "one": "Cámbialo aquí o ábrelo en su sitio.",
+        "other": "Cámbialos aquí o abre uno en su sitio."
+      },
+      "none": "Nada coincide con «{query}».",
+      "foot": "La búsqueda lee el nombre de cada ajuste, su línea de ayuda y su texto de «Más», en el idioma del launcher. Enter abre la mejor coincidencia; Esc borra la búsqueda.",
+      "inMore": "En «Más»:",
+      "openIn": "Abrir en {section}"
     },
     "groups": {
       "tray": "Bandeja y notificaciones",
