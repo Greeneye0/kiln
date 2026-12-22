@@ -214,7 +214,9 @@ public sealed class EntityWaitingScaleTests(ITestOutputHelper output)
                         Later(table);
                         Set(table, "PlayerNear", (Func<WorldPosition, bool>)(_ => false));
                         things.Remove(pick);
-                        placedSpots.Add(pick.X);
+                        // Nothing is built within 0.5 m of a thing of the world that still stands: the save does not say which
+                        // record was a world object's, so after a restart Kiln takes such a piece for it (positional identity).
+                        if (!things.Any(x => x.OfTheWorld && Math.Abs(x.X - pick.X) <= 0.5)) placedSpots.Add(pick.X);
                         history.Add($"break at {pick.X}");
                         break;
                     case 4 when placedSpots.Count > 0:  // and another is built on a spot where one was broken
