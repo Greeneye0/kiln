@@ -49,6 +49,21 @@ def puff(u, v, frame, bumps):
     return max(0.0, density) ** 1.2 * (1.0 - frame * 0.18)
 
 
+def splash(rng):
+    """A pool with a ragged edge and a few drops around it: (u, v) -> (r, g, b, a) on a -1 to 1 square."""
+    waves = [(k, rng.uniform(0.01, 0.05), rng.uniform(0, math.tau)) for k in (3, 5, 7, 11)]
+    drops = [(math.cos(a) * d, math.sin(a) * d, rng.uniform(0.03, 0.09)) for a, d in ((rng.uniform(0, math.tau), rng.uniform(0.7, 0.9)) for _ in range(9))]
+
+    def pixel(u, v):
+        angle = math.atan2(v, u)
+        edge = 0.6 + sum(size * math.sin(k * angle + phase) for k, size, phase in waves)
+        depth = max([(edge - math.hypot(u, v)) / 0.06] + [(r - math.hypot(u - x, v - y)) / 0.03 for x, y, r in drops])
+        shade = min(1.0, max(0.0, depth / 6))  # the middle of the pool is deeper and darker
+        return round(128 - 40 * shade), round(8 - 4 * shade), round(8 - 4 * shade), round(235 * max(0.0, min(1.0, depth)))
+
+    return pixel
+
+
 def main():
     def square(size, f):
         return lambda x, y: white(f((x + 0.5) / size * 2 - 1, (y + 0.5) / size * 2 - 1))
@@ -67,6 +82,9 @@ def main():
         return white(puff(u, v, frame, bumps))
 
     png(HERE / "vfx/puff_2x2.png", 64, 64, grid)
+
+    pool = splash(random.Random(11))
+    png(HERE / "vfx/pool.png", 128, 128, lambda x, y: pool((x + 0.5) / 64 - 1, (y + 0.5) / 64 - 1))
 
 
 if __name__ == "__main__":
