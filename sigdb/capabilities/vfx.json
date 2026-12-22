@@ -164,7 +164,7 @@
         "DecalSurfaces"
       ],
       "evidence": [
-        "native/services/vfx/cook/pack.cpp:509",
+        "native/services/vfx/cook/pack.cpp:514",
         "native/services/vfx/boot.cpp:886",
         "native/services/vfx/shaders/test/test_decal.py:1"
       ],

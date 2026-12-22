@@ -201,7 +201,8 @@ public static class ConfigSync
         foreach (var i in items)
         {
             var n = Locks.Size(i);
-            if (n + header > budget || System.Text.Encoding.UTF8.GetByteCount(i.Values) > 1 << 20 || i.Id.Length > 256 || i.ModId.Length > 256 ||
+            if (n + header > budget || System.Text.Encoding.UTF8.GetByteCount(i.Values) > 1 << 20 ||
+                System.Text.Encoding.UTF8.GetByteCount(i.Id) > 256 || System.Text.Encoding.UTF8.GetByteCount(i.ModId) > 256 ||
                 chars + i.Values.Length > MaxStateChars)
             {
                 skipped.Add(i.Id);
@@ -228,7 +229,7 @@ public static class ConfigSync
 
     internal sealed record Ack(uint StateId, int Applied, int Errors, string Detail)
     {
-        public void Encode(NetWriter w) => w.UInt32(StateId).VarUInt((ulong)Applied).VarUInt((ulong)Errors).String(Detail);
+        public void Encode(NetWriter w) => w.UInt32(StateId).VarUInt((ulong)Applied).VarUInt((ulong)Errors).String(Wire.Cut(Detail, 4096));
         public static Ack Decode(ref NetReader r) => new(r.UInt32(), (int)Math.Min(r.VarUInt(), int.MaxValue), (int)Math.Min(r.VarUInt(), int.MaxValue), r.String(4096));
     }
 

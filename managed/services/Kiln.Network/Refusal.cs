@@ -93,5 +93,5 @@ internal static partial class NetRefusal
         if (cur.Length > 0) yield return cur.ToString();
     }
 
-    private static string Clip(string s, int max) => s.Length <= max ? s : s[..max];
+    private static string Clip(string s, int max) => s.Length <= max ? s : s[..(char.IsHighSurrogate(s[max - 1]) ? max - 1 : max)];
 }

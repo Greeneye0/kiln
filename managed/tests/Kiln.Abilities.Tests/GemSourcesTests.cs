@@ -226,6 +226,18 @@ public sealed class GemSourcesTests : IDisposable
         GemForgeOutcome.Encode(new GemForgeOutcome(9, 2, "the payers cannot pay the forge's cost"), w);
         r = new NetReader(w.WrittenSpan);
         Assert.Equal(new GemForgeOutcome(9, 2, "the payers cannot pay the forge's cost"), GemForgeOutcome.Decode(ref r));
+        // a mod's own words of any length arrive, cut to what the player's game reads
+        var words = "refused: " + new string('é', 400);
+        w = new NetWriter();
+        GemForgeOutcome.Encode(new GemForgeOutcome(9, 2, words), w);
+        r = new NetReader(w.WrittenSpan);
+        Assert.EndsWith("é...", GemForgeOutcome.Decode(ref r).Message);
+        w = new NetWriter();
+        new CastReply("mod:spell", false, words, 1500).Encode(w);
+        r = new NetReader(w.WrittenSpan);
+        var reply = CastReply.Decode(ref r);
+        Assert.StartsWith("refused: éé", reply.Reason);
+        Assert.Equal(("mod:spell", 1500), (reply.Ability, reply.CooldownMs));
         // a hostile hello cannot ask for more than 8 materials
         w = new NetWriter();
         w.Bool(true).Byte(200);

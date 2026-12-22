@@ -396,12 +396,14 @@ KilnResult KILN_CALL t_set_json(KilnOwner owner, uint32_t section, uint32_t id, 
             // review-gamedata-gate-writes: the entry's name, not e: codefront::set lands the owner's waiting writes first (the lock
             // above no longer does), and e is found again after any landing, as below
             const std::string name = e->name;
+            uint8_t guid[16];
+            std::memcpy(guid, e->guid, 16);
             codefront::Spot spot;
             bool done = false;
             if (one_leaf(section, *e, p, v, &spot)) {
                 auto fallback = [owner, section, id, p, v, mod](const std::string& w) { gate_fallback(owner, section, id, p, v, mod, w); };
-                done = codefront::defer(owner, mod, gate_registry(section), name, p, v, spot, std::move(fallback), &why);
-            } else if (codefront::set(owner, mod, gate_registry(section), name, p, v, &why)) {
+                done = codefront::defer(owner, mod, gate_registry(section), name, p, v, spot, std::move(fallback), &why, guid);
+            } else if (codefront::set(owner, mod, gate_registry(section), name, p, v, &why, guid)) {
                 after_changes();
                 done = true;
             }
@@ -445,7 +447,7 @@ KilnResult KILN_CALL t_reset(KilnOwner owner, uint32_t section, uint32_t id, Kil
     if (!e) return KILN_ERR_NOT_FOUND;
     // the Gate: a mod built for it takes its registry edit of the path off too
     bool gate_had = false;
-    if (std::string mod; gate_registry(section) && codefront::gate_owner(owner, &mod)) gate_had = codefront::reset(owner, gate_registry(section), e->name, str(path));
+    if (std::string mod; gate_registry(section) && codefront::gate_owner(owner, &mod)) gate_had = codefront::reset(owner, gate_registry(section), e->name, str(path), e->guid);
     const bool had = reset_path(owner, section, *e, str(path)) || gate_had;
     after_changes();
     return had ? KILN_OK : KILN_ERR_NOT_FOUND;

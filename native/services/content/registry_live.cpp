@@ -4717,7 +4717,7 @@ void live_row(registry::Result& r, const registry::FieldRef& ref, const LiveFiel
             if (it->kind == registry::WriterKind::Registry) reg_mod = it->mod;
     }
     const ChainRow* code_top = nullptr;
-    for (; next != writers.end(); ++next) {
+    for (; next != writers.end() && !is_sync_seq(std::get<0>(next->first)); ++next) {
         if (record(next->second)) {
             fo.winner = next->second.row.who;
             chain.push_back(std::move(next->second.row));
@@ -4759,6 +4759,24 @@ void live_row(registry::Result& r, const registry::FieldRef& ref, const LiveFiel
                 if (code_top) code_top = nullptr;  // code no longer has the last word: no "code wins" line below
             }
         }
+    }
+    // A joined client: the value its server sent lies over every edit of this game's own mods (content.h kSyncSeq)
+    for (; next != writers.end(); ++next) {
+        if (!record(next->second)) continue;
+        const ChainRow& sent = next->second.row;
+        // beneath: the last row of this game's own, not the sync's put-back of a slot only this game changed (a field in several slots)
+        const auto mine = std::find_if(chain.rbegin(), chain.rend(), [](const ChainRow& c) { return c.who.rfind(kSyncPutBack, 0) != 0; });
+        if (mine != chain.rend() && !(mine->after == sent.after)) {
+            const std::string own = mine->mod.empty() ? mine->who : mine->mod;
+            registry::Line line;
+            line.field = ref, line.winner = sent.who, line.loser = own, line.kind = registry::LineKind::Overridden;
+            line.text = ref.text() + ": the server's value " + registry::report_value_text(sent.after) + " lies over " + own + "'s " +
+                        registry::report_value_text(mine->after) + " while this game is on that server";
+            r.lines.push_back(std::move(line));
+        }
+        fo.winner = sent.who;
+        chain.push_back(std::move(next->second.row));
+        code_top = nullptr;  // code_top points into chain, and code has no last word here
     }
     // registry-followups 3: a Content.* change made by code sits above registry edits and wins (D1; services/registry.md), and
     // kiln.content computes a data-pack op it was given (mul, add, raiseOnly, ...) on the game's original value, never on what
@@ -8669,7 +8687,9 @@ bool registry_one_to_one(const rmap::RegMap& rm, const registry::Schema& schema,
     const registry::RegistrySpec* rs = schema.registry(registry);
     if (reg == rm.registries.end() || !rs) return *why = "no registry " + registry + " on this game build", false;
     for (const auto& [fn, row] : reg->second.rows) {
-        if (row.paths.size() != 1 || fn.find("[]") != std::string::npos || row.backend == rmap::Backend::None) continue;
+        // a second name of another field's place (regmap sameAs: arrowSpeed for launch.speed) is never what a member path means:
+        // an edit naming arrowSpeed gives an item without one an Arrow Speed tooltip row
+        if (row.paths.size() != 1 || fn.find("[]") != std::string::npos || row.backend == rmap::Backend::None || !row.same_as.empty()) continue;
         std::string k;
         if (!registry::raw_key(row.paths[0], &k, &err) || k != key) continue;
         const registry::FieldSpec* f = rs->field(fn);
@@ -8697,15 +8717,19 @@ bool registry_one_to_one(const rmap::RegMap& rm, const registry::Schema& schema,
 // a formula's inputs (bind_formula: items.power and items.armor.* read itemLevelRange.minLevel and damageSetup.speedMod, the rows'
 // other paths) and the other bound of a level range (save_check reads levels.min with levels.max). A binding that fails over such
 // a read names its change's row, and a retained MANUAL change leaves whole (reject_unbound_changes): every entry of it changes.
-bool registry_live_field_alone(const std::string& registry, const std::string& field) {
+bool registry_live_field_alone(const std::string& registry, const std::string& field, bool* shows_row) {
+    if (shows_row) *shows_row = false;
     if (registry == "items" && (field == "levels.min" || field == "levels.max")) return false;  // save_check
     std::lock_guard lock(store_mutex());
     if (!g.in || !g.in->regmap) return false;
     static std::weak_ptr<const rmap::RegMap> known_for;  // a regmap's answers (store_mutex): a write asks once per field
-    static std::map<std::pair<std::string, std::string>, bool> known;
+    static std::map<std::pair<std::string, std::string>, std::pair<bool, bool>> known;  // (alone, shows a row)
     if (known_for.lock() != g.in->regmap) known.clear(), known_for = g.in->regmap;
-    const auto [it, fresh] = known.try_emplace({registry, field}, false);
-    if (!fresh) return it->second;
+    const auto [it, fresh] = known.try_emplace({registry, field}, false, false);
+    if (!fresh) {
+        if (shows_row) *shows_row = it->second.second;
+        return it->second.first;
+    }
     const auto reg = g.in->regmap->registries.find(registry);
     if (reg == g.in->regmap->registries.end()) return false;
     const auto row = reg->second.rows.find(field);
@@ -8714,10 +8738,57 @@ bool registry_live_field_alone(const std::string& registry, const std::string& f
     const auto within = [](const std::string& a, const std::string& b) {  // the same member, or one inside the other
         return a.size() >= b.size() && a.compare(0, b.size(), b) == 0 && (a.size() == b.size() || a[b.size()] == '.' || a[b.size()] == '[');
     };
-    for (const auto& [fn, r] : reg->second.rows)
+    // one value with the field (arrowSpeed with launch.speed): one place, one chain, no other binding
+    const auto one_value = [&](const std::string& fn, const rmap::Row& r) {
+        return fn == field || r.same_as == field || fn == row->second.same_as;
+    };
+    bool alone = true, tooltip = false;
+    for (const auto& [fn, r] : reg->second.rows) {
+        if (one_value(fn, r)) {
+            tooltip = tooltip || r.row_loca;
+            continue;
+        }
         for (const std::string& p : r.paths)
-            if (std::string k; fn != field && registry::raw_key(p, &k, &err) && (within(k, key) || within(key, k))) return false;
-    return it->second = true;
+            if (std::string k; registry::raw_key(p, &k, &err) && (within(k, key) || within(key, k))) alone = false;
+    }
+    it->second = {alone, tooltip};
+    if (shows_row) *shows_row = tooltip;
+    return alone;
+}
+
+bool registry_live_entry_id(const std::string& registry, const std::string& name, const std::string& guid, std::string* id) {
+    std::lock_guard lock(store_mutex());
+    if (!g.in) return false;
+    const std::string game = "game:" + lower(name), prefix = registry + "|";
+    const auto named = g.in->ids.find(prefix + game);
+    if (named != g.in->ids.end() && lower(named->second) == guid) return *id = game, true;
+    if (const auto it = g.kiln_by_guid.find(prefix + guid); it != g.kiln_by_guid.end()) return *id = it->second, true;
+    // an entry a mod added through the registry, over a base prepared late: its ids hold the game's entries only (find_entry)
+    if (g.in->added_guid)
+        for (const registry::EntryRef& ref : g.in->result.added)
+            if (ref.registry == registry && !g.in->ids.count(prefix + ref.id) &&
+                lower(g.in->added_guid(registry == "loot" ? "items" : registry, ref.id)) == guid)
+                return *id = ref.id, true;
+    // review of own-item-edits: from here on the name alone; it may only name an entry the registry knows no GUID of, and never
+    // one it knows as another entry (a write refused is a code write, one on the wrong entry is a bug nobody sees)
+    uint8_t bytes[16] = {};
+    const bool has_guid = guid_parse(guid, bytes) && std::any_of(bytes, bytes + 16, [](uint8_t b) { return b != 0; });
+    if (named != g.in->ids.end()) {
+        if (!named->second.empty()) return false;
+        if (!has_guid) return *id = game, true;  // buffs, skills: their names hold their number
+    }
+    // loot: known by its item's number (two items of one name have two ids); kiln.content gives it its item's GUID
+    if (has_guid)
+        if (const auto it = g.kiln_of.find(num_key(registry, fnv1a(bytes, 16))); it != g.kiln_of.end())
+            if (const auto known = g.in->ids.find(prefix + it->second); known == g.in->ids.end() || known->second.empty()) return *id = it->second, true;
+    if (named != g.in->ids.end()) return false;
+    // a base that still waits (a caller inside the store's lock could not prepare it, codefront::ready): its ids are not all
+    // there yet; by the name, which the turn that prepares it composes as before, where only one entry has it
+    if (!g.in->prepare) return false;
+    if (const uint32_t kind = kind_of(registry))
+        for (const Entry& e : reg(kind).entries)
+            if (e.name.size() == name.size() && lower(e.name) == lower(name) && lower(guid_text(e.guid)) != guid) return false;
+    return *id = name.find(':') == std::string::npos ? game : lower(name), true;
 }
 
 // gate-writes-loops: compose_changes composes the changes in turn order, each over the ones before it; a turn's candidate gets the

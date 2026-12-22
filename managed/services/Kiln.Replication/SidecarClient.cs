@@ -394,8 +394,10 @@ internal static unsafe class SidecarClient
         var version = Sidecars.Version;
         if (_announced < 0)
         {
-            _announced = version;  // the handshake carried this list
-            return;
+            var list = Sidecars.AdvertisedValue();
+            var whole = ExtensionAdvert.ForHandshake(list).Length == list.Length;
+            _announced = whole ? version : version - 1;  // the handshake carried this list, or as much of it as fits: then all of it goes now
+            if (whole) return;
         }
         if (version == _announced || Sidecars.Channel is not { } ch || Network.Server is not { } server || !server.HasChannel(SidecarWire.Channel)) return;
         var w = new NetWriter();
@@ -488,7 +490,7 @@ internal static partial class Sidecars
                     var r = new NetReader(body);
                     var value = r.String(64 * 1024);
                     ExtensionAdvert.Announce(context.Sender.Id, value);
-                    Log(LogLevel.Info, $"repl: peer 0x{context.Sender.Id:x} announced its extensions: {(value.Length == 0 ? "none" : value)}");
+                    Log(LogLevel.Info, $"repl: peer 0x{context.Sender.Id:x} announced its extensions: {(value.Length == 0 ? "none" : Wire.Loggable(value, 512))}");
                     break;
             }
         }

@@ -205,7 +205,7 @@ internal static partial class NetAdvertise
         }
     }
 
-    private static string Clip(string s, int max) => s.Length <= max ? s : s[..max];
+    private static string Clip(string s, int max) => s.Length <= max ? s : s[..(char.IsHighSurrogate(s[max - 1]) ? max - 1 : max)];
 
     public static void Reset() => _generatedId = null;
 

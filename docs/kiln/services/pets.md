@@ -103,7 +103,7 @@ for this pet; the down itself cannot be refused. `PetDownedEvent` comes only aft
     Task<PetResult> Grant(CharacterKey owner, string definition, PetRequest request); // a character, also offline
     Task<PetResult> Summon(PlayerRef owner, PetId pet, PetRequest request);    // pets.summon
     Task<PetResult> Dismiss(PlayerRef owner, PetId pet, PetRequest request);
-    Task<PetResult> Command(PlayerRef owner, PetId pet, PetOrder order, EntityRef target, PetRequest request); // pets.follow (+ pets.fight for Attack)
+    Task<PetResult> Command(PlayerRef owner, PetId pet, PetOrder order, EntityRef target, PetRequest request); // pets.follow (+ pets.fight for Attack); may wait for the body
     Task<PetResult> Revive(PlayerRef owner, PetId pet, PetRequest request, ItemSelection? selection = null);  // pets.downed
     Task<PetResult> CancelRevive(PlayerRef owner, PetId pet, Guid reviveRequest, PetRequest request);
     Task<PetResult> Release(PlayerRef owner, PetId pet, PetRequest request);   // pets.records
@@ -216,7 +216,7 @@ A body is spawned transient (never saved), on the players' side, at its level an
 both the broker (a **PetStay preparation lease**) and the native guard (a **Staging** row: invulnerable, harmless, never
 a semantic down). It is the pet's only once the broker's same-owner replacement to the final base role is Active
 (`PetFollow`, or `EngineGuard` for that movement mode) and its health is initialized (5 s, else `BodyNotReady` and the
-body goes). Orders move the base lease (Follow, Stay) or add a `PetCombat` lease above it. A rider's `Ridden` lease (a
+body goes; a summon with nobody near fails that way, and the pet is not downed for it). Orders move the base lease (Follow, Stay) or add a `PetCombat` lease above it. A rider's `Ridden` lease (a
 mount service, another owner) preempts the pet's leases without a loss; the broker resumes the base lease after the ride
 with a new transition sequence; an order during the ride commits with its lease waiting. A lease of the pet's that ends
 without its asking is lost control: the body is retired and the pet goes down (never left as a wild creature).
@@ -224,23 +224,50 @@ What a body's setup and orders change in kiln.creatures (its faction, level and 
 is the defining mod's change, as every creature change is a mod's: Kiln.Pets makes it as that mod, and a pet no loaded
 mod defines gets no body (`BodyRefused`).
 
+**An order may wait for the body** (since 0.2.0-dev.33.28; before, a Follow or Stay then cost the pet its body after 5 s). The game
+makes a body ready for gameplay only while a player is near it, and the broker grants an input lease on a ready body only.
+- **What waits:** an order that takes another lease while the body is not ready: Follow after Stay, Stay after Follow, an
+  Attack. It is accepted: `Pets.Command` answers Ok, `RequestedOrder` is the new order and `PetCommandChangedEvent` comes at
+  once. The lease the pet has goes on holding the body, Kiln looks once a second, and the newest order wins. A brain pet's
+  orders move no lease and never wait. An order that ends a fight ends it at once, wherever the pet is: the game's AI goes
+  off, and the base lease waits for somebody near the body.
+- **A far pet told to follow comes** as any far pet does (`AllowCatchUp`, `CatchUpDistance`): it is caught up to its owner,
+  its body gets ready there and the order is carried out. So does one whose fight ended far away. Without catch-up, or
+  without ground beside the owner, it waits where it is. One told to stay stays.
+- **What ends the wait:** the next order, somebody near the body, and everything that ends the body (dismiss, release, logout,
+  the mod's unload, the world's end, a death), all at once. A waiting attack ends on follow when its target is gone, and when
+  the target is protected by the time the pet could start. Nothing waits across a save: a summoned pet follows.
+- **What a mod sees:** `PetControlChangedEvent` with an Active lease of the order's role (`PetStay`, `PetFollow`, `EngineGuard`,
+  `PetCombat`) says that the order is carried out. While it waits, a base lease is at most reported Pending once, never
+  Failed. `Creatures.Of(pet.Body.Id).Inspect()?.Ready` says beforehand whether the body is ready.
+- Kiln logs a line when an order starts to wait, after 1, 2, 4, ... minutes of it, and when it is carried out.
+
 Retiring a body quarantines it first (every lease, a rider's too, loses authority at once, its root is denied), gives a
 rider two steps to get off, then destroys it; the broker retires its rows when it sees the body gone. Every try of a
 dismiss, release or logout retirement reads the wounds again: a down latched in between is a down.
 
 Following (QueryInput): walk-only routes from kiln.queries (Found, reaching the target, every point a walk; never code 0
 with no points, never partial), at most 4 requests in flight, a new route past 2 m of owner movement or each
-`RepathInterval` (JSON `repathSeconds`); input written only while the broker's `can_drive` says so. **Path clearance is measured, not guessed**
+`RepathInterval` (JSON `repathSeconds`). An answer comes some steps later: the pet goes on from the piece of the route it has
+got to meanwhile (no farther along than it walked, not on another floor), not back to the route's start. When it is on no
+piece of it, or past its end, it walks to that start or end only if that is nearer the owner; else it goes on along the route
+it has and asks again, the next time it stands and asks, and a third answer is taken as it is. Input is written only while the broker's `can_drive` says so. **Path clearance is measured, not guessed**
 (19d §4.3a, gate C6): the HorizontalSpace/VerticalSpace a route asks for come from an accepted profile per creature and
 scale, measured on the body it still has ([below](#measured-clearance-gate-c6)); without one the pet does not walk routes
 and only catches up (`ClearanceMappingUnverified`). Catch-up puts the body on validated ground next to the owner (ground under its centre and
 4 footprint points, a floor spread of at most 0.5 m, a clear column, no entity origin within 2.5 m but the owner's and
 the pet's own, or, where every spot has one, none within 1.25 m: a stone or a fallen branch is an entity too; the same check places a summoned body, an anchor and a revived body), and only with the broker's
 authority, then checks that it settled (within 1 m after 0.5 s); one that does not settle stops and waits 10 s before
-another checked try. Stay holds
+another checked try. A search that finds no ground, a refused teleport and a refused route wait 1 s before the next one
+(a route sooner when an owner on the ground walks on), a path request kiln.queries did not take waits 0.25 s, and a catch-up that settled starts the time without a route afresh. **No catch-up while the owner is in the
+air** (gliding, falling or flying, also on a ride seat whose body is; the rule guards and villager follows go by), in any
+movement mode: the pet waits on the ground (a brain's or the guard's walk goes on), the time without a route stands still,
+and the first step after the landing catches up a pet that is still too far. The state alone is not believed for ever: an
+owner who stays within 2 m for 3 s (creative flight standing still, a seat), or "falls" for 3 s without 2 m of height
+lost or gained (a body seated on something that drives), is caught up to where there is ground, once per place. Stay holds
 with zero input. EngineGuard sends the game's own guard event (Kiln.Creatures' keeper is not run beside it). Attack hands
 the body to the game's AI under PetCombat with the target preferred; a target that is gone or dead puts the pet back on
-follow.
+follow, as does one that is protected when the attack starts.
 
 **A creature block's own brain** (`PetMovementMode.Brain`, since PETS-2): a pet on a creature block whose behaviour names
 an `NpcBrain` keeps that brain. The definition is refused (`CreatureUnsupported`; a block's `movement.mode` error) for a
