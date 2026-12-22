@@ -1202,11 +1202,14 @@ internal static partial class KilnApis
         "M:Kiln.Visuals.ClearAll(Kiln.EntityId)", // Visuals.ClearAll(EntityId): via VisualsRuntime.ClearAll(EntityId)
         "M:Kiln.Visuals.ClearHeldGlow(Kiln.EntityId)", // Visuals.ClearHeldGlow(EntityId): via VisualsRuntime.ClearHeldGlow(EntityId)
         "M:Kiln.Visuals.ClearItemColors(Kiln.ItemInstanceRef)", // Visuals.ClearItemColors(ItemInstanceRef): via VisualsItemColors.Clear(ItemInstanceRef)
+        "M:Kiln.Visuals.ClearOverlay(Kiln.EntityId,System.String,System.Single)", // Visuals.ClearOverlay(EntityId, string, float): via VisualsOverlayRuntime.Clear(EntityId, string, float, Assembly)
+        "M:Kiln.Visuals.ClearOverlays(Kiln.EntityId,System.Single)", // Visuals.ClearOverlays(EntityId, float): via VisualsOverlayRuntime.ClearAll(EntityId, float, Assembly)
         "M:Kiln.Visuals.ItemColors(Kiln.ItemInstanceRef)", // Visuals.ItemColors(ItemInstanceRef): via VisualsItemColors.Get(ItemInstanceRef)
         "M:Kiln.Visuals.Set(Kiln.EntityId,Kiln.VisualOverride)", // Visuals.Set(EntityId, VisualOverride): via VisualsRuntime.Set(EntityId, VisualOverride)
         "M:Kiln.Visuals.Set(Kiln.EntityId,System.ReadOnlySpan{Kiln.VisualOverride})", // Visuals.Set(EntityId, ReadOnlySpan<VisualOverride>): via VisualsRuntime.SetBatch(EntityId, ReadOnlySpan<VisualOverride>)
         "M:Kiln.Visuals.SetHeldGlow(Kiln.EntityId,Kiln.WeaponGlow)", // Visuals.SetHeldGlow(EntityId, WeaponGlow): via VisualsRuntime.SetHeldGlow(EntityId, WeaponGlow)
         "M:Kiln.Visuals.SetItemColors(Kiln.ItemInstanceRef,Kiln.VisualColors)", // Visuals.SetItemColors(ItemInstanceRef, VisualColors): via VisualsItemColors.Set(ItemInstanceRef, VisualColors)
+        "M:Kiln.Visuals.SetOverlay(Kiln.EntityId,Kiln.OverlayLayer)", // Visuals.SetOverlay(EntityId, OverlayLayer): via VisualsOverlayRuntime.Set(EntityId, OverlayLayer, Assembly)
         "M:Kiln.Visuals.TryGetModelBounds(Kiln.GameModelRef,System.Numerics.Vector3@,System.Numerics.Vector3@)", // Visuals.TryGetModelBounds(GameModelRef, out Vector3, out Vector3): Services.RequireTickThread
         "M:Kiln.Voiceover.Narrate(Kiln.VoiceoverId,Kiln.UiText,System.UInt32,System.UInt32)", // Voiceover.Narrate(VoiceoverId, UiText?, uint, uint): via AudioRelay.Voice(byte, VoiceoverId, EntityId, WorldPosition?, EntityId, float)
         "M:Kiln.Voiceover.NarrateFor(Kiln.EntityId,Kiln.VoiceoverId)", // Voiceover.NarrateFor(EntityId, VoiceoverId): via Voiceover.Narrate(VoiceoverId, UiText?, uint, uint)
@@ -1476,6 +1479,7 @@ internal static partial class KilnApis
         "P:Kiln.Visuals.ColorsAvailable=visuals.colors", // [CapabilityGuard("visuals.colors")]
         "P:Kiln.Visuals.GliderAvailable=visuals.glider", // [CapabilityGuard("visuals.glider")]
         "P:Kiln.Visuals.HeldGlowAvailable=visuals.held_glow", // [CapabilityGuard("visuals.held_glow")]
+        "P:Kiln.Visuals.OverlayAvailable=visuals.overlay", // [CapabilityGuard("visuals.overlay")]
         "P:Kiln.Water.Available=build.read,build.water,kiln.build,kiln.queries,queries.water", // [CapabilityGuard("build.water")]; via Kiln.Water.RawAvailable; via Kiln.Build.Available; via Kiln.Queries.WaterAvailable
         "P:Kiln.Water.LakesAvailable=kiln.queries,queries.water_lakes", // [CapabilityGuard("queries.water_lakes")]; via Kiln.QueriesNative.LakesAvailable
         "P:Kiln.World.Available=kiln.world", // WorldNative.T != null: Services.Get("kiln.world")

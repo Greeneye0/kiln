@@ -38,8 +38,10 @@
 #include "scene_surface.h"
 #include "surface_shader.h"
 #include "mesh_glow.h"
+#include "overlay.h"
 #include "gpu_frames.h"
 #include "native_images.h"
+#include "overlay_store.h"
 #include "load_hook.h"
 #include "slider.h"
 #include "overlay_guard_runtime.h"
@@ -778,6 +780,15 @@ KilnResult KILN_CALL tt_unsubscribe(KilnHandle h) { return game_unsubscribe(h) ?
 bool KILN_CALL tt_in_menu() { return game_in_menu(); }
 const KilnUiTickApi kTickTable = {{sizeof(KilnUiTickApi), KILN_UI_TICK_VERSION}, &tt_subscribe, &tt_unsubscribe, &tt_in_menu};
 
+// kiln.internal.ui.overlay v1 (Kiln.Host's): an installed mod uses character overlays, so the game's G-buffer shaders
+// get them (mesh_glow_shader.cpp). It counts before the game's first G-buffer shader; later it takes a restart.
+struct OverlayDemandApi {
+    KilnServiceHeader header;
+    void(KILN_CALL* demand)(void);
+};
+void KILN_CALL overlay_demand() { overlay_shader_demand(); }
+const OverlayDemandApi kOverlayDemand = {{sizeof(OverlayDemandApi), 1}, &overlay_demand};
+
 // Kiln.Ui's managed table mirrors these (UiNative.Table2, WheelDef; managed/tests/Kiln.Ui.Tests/WheelTests.cs checks the same numbers)
 static_assert(offsetof(KilnUiApi, is_item_clicked) == offsetof(KilnUiApi, set_hover_capture) + 4 * sizeof(void*),
               "kiln.ui v2 slots follow add_swapchain_usage");
@@ -1008,7 +1019,7 @@ extern "C" KILN_EXPORT const char* KILN_CALL kiln_service_manifest(void) {
     return "{\"format\":1,\"sides\":[\"client\"],\"services\":[\"" KILN_UI_SERVICE "\",\"" KILN_UI_TICK_SERVICE "\",\""
         KILN_RENDER_SERVICE "\",\"" KILN_PREVIEW_SERVICE "\",\"" KILN_UI_BLOCKS_SERVICE "\",\"" KILN_UI_INPUT_SERVICE "\",\""
         KILN_UI_THEME_SERVICE "\",\"" KILN_UI_CHROME_SERVICE "\",\"" KILN_UI_WIDGETS_SERVICE "\",\"" KILN_NATIVE_IMAGE_SERVICE "\",\""
-        KILN_UI_HUDPANELS_SERVICE "\",\"kiln.internal.ui.hudpanels\"]}";
+        KILN_UI_HUDPANELS_SERVICE "\",\"kiln.internal.ui.hudpanels\",\"kiln.internal.ui.overlay\"]}";
 }
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -1062,16 +1073,19 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     kiln::gate::functions::bind_from(api);  // kiln.gate.functions v1 typed C++ bindings (game_functions/ui.g.h)
     // the game's own UI (screens, menu entries, crafting): independent of the overlay's Vulkan hooks
     const bool game = game_install();
+    overlay_store::ui_frame_linked(game);  // its binds run in that frame
     render_install();  // kiln.render's camera (screen drawing works without it)
     outline_init();    // kiln.render's outlines: what sigdb found; hooks only with the first request
     self_invisible_init();  // invisible players (0.2.0-dev.32.37): hide attached items on this client
     mglow::init();          // held-weapon mesh glow (0.2.0-dev.33.10, kiln#325): lazy hooks on first glow request
+    overlay::init();        // whole-character overlays: lazy hooks on the first layers
     info->on_ready = [](void*) {
         game_ready();
         surface_shader_ready();  // an overlay disabled at startup has no Vulkan present hook to report the switch
         preview_ready(g_api, g_owner);
         gpu_frames::ready(g_api, g_owner);  // after preview_ready: the frame clock reaches the device through its link
         native_images::ready(g_api, g_owner);  // after gpu_frames::ready: its clock, and the preview's frame link
+        overlay_store::ready(g_api, g_owner);  // the same two
         rtex::ready(g_api, g_owner);
         faces::ready(g_api, g_owner);
         scene::ready(g_api, g_owner);
@@ -1124,6 +1138,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     api->register_service(owner, KilnStr{KILN_UI_WIDGETS_SERVICE, sizeof(KILN_UI_WIDGETS_SERVICE) - 1}, widgets_table());
     // Kiln-owned native game images for kiln.map's layers (kiln#184; Kiln-internal, kiln_native_image.h, native_images.cpp)
     api->register_service(owner, KilnStr{KILN_NATIVE_IMAGE_SERVICE, sizeof(KILN_NATIVE_IMAGE_SERVICE) - 1}, native_images::table());
+    api->register_service(owner, KilnStr{"kiln.internal.ui.overlay", sizeof("kiln.internal.ui.overlay") - 1}, &kOverlayDemand);
     const auto result = api->register_service(owner, KilnStr{KILN_UI_SERVICE, sizeof(KILN_UI_SERVICE) - 1}, &kTable);
     // Only a matching kiln-ui can publish the private provider endpoint. Early panel calls stay unavailable
     // until the process-lifetime Kiln.Ui service has loaded the profile and attached its managed registry.

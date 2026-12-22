@@ -84,8 +84,8 @@ KilnRenderGpuFrames record() {
 void abi() {
     CHECK(KILN_RENDER_VERSION >= 8u);  // v9 (0.2.0-dev.32.28) adds an outline flag, no member
     CHECK(offsetof(KilnRenderApi, gpu_frames) == 304);
-    // 0.2.0-dev.33.3 appended scene surfaces (312..352); 0.2.0-dev.33.10 appended mesh glow (352..384)
-    CHECK(offsetof(KilnRenderApi, surface_create) == 312 && offsetof(KilnRenderApi, glow_set) == 352 && sizeof(KilnRenderApi) == 384);
+    // 0.2.0-dev.33.3 appended scene surfaces (312..352); 0.2.0-dev.33.10 mesh glow (352..384); 1.0 character overlays (384..)
+    CHECK(offsetof(KilnRenderApi, surface_create) == 312 && offsetof(KilnRenderApi, glow_set) == 352 && offsetof(KilnRenderApi, overlay_image_create) == 384);
     CHECK(sizeof(KilnRenderGpuFrames) == 168 && offsetof(KilnRenderGpuFrames, completed) == 24 &&
           offsetof(KilnRenderGpuFrames, frames_in_flight) == 32 && offsetof(KilnRenderGpuFrames, detail) == 40);
 }

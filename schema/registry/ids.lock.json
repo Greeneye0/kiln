@@ -8948,7 +8948,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.46",
+      "version": "0.1.47",
       "since": "0.1.0",
       "history": [
         {
@@ -9091,6 +9091,9 @@
         },
         {
           "version": "0.1.46"
+        },
+        {
+          "version": "0.1.47"
         }
       ],
       "fields": {
@@ -26560,6 +26563,28 @@
             "input:constOpaquePtr@r8"
           ],
           "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "render.allocateBindlessRange": {
+          "id": 656,
+          "since": "0.1.47",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/AllocateBindlessRange",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "device:opaquePtr@rcx",
+            "flag:u8@dl",
+            "count:u32@r8d"
+          ],
+          "returns": "u64",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []

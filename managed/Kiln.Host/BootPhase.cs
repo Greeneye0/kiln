@@ -685,6 +685,7 @@ internal sealed partial class ModManager
         var source = _packages.Sources.GetValueOrDefault(directory);
         var sourceDirectory = source?.Directory ?? directory;
         var alc = new ModLoadContext(manifest.Id, sourceDirectory, loaded: assembly => {
+            if (GameplayBuildDemand.UsesOverlays(assembly)) GameplayBuildDemand.DemandOverlays(_host);
             var demand=GameplayBuildDemand.GroupsFor(assembly) & ~gameplayRequested;
             if (demand!=0) {
                 gameplayRequested |= demand; GameplayBuildDemand.Request(_host, owner,demand);
