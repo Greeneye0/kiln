@@ -432,8 +432,9 @@ public sealed class ModContext
     }
 
     /// <summary>A later instance of <paramref name="mod"/> (the same id and side) runs, or ran since this one retired: a reload
-    /// of it. An older one that still runs (the mod's GameStart registry author) is none. What the retired instance still saves then gives way to what that one saves or saved (Kiln.Saves). A boot author's
-    /// context whose OnBoot returned runs nothing and does not count. Any thread.</summary>
+    /// of it. An older one that still runs (the mod's GameStart registry author) is none. What the retired instance still saves
+    /// then gives way to what that one saves or saved (Kiln.Saves). A boot author's context whose OnBoot returned runs nothing
+    /// and does not count. Any thread.</summary>
     internal static bool Replaced(ModContext mod)
     {
         lock (LiveGate)
