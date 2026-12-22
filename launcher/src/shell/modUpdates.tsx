@@ -15,6 +15,7 @@ import type { CheckReport, ModUpdateStatus, UpdatesRequest, UpdatesSpec } from "
 import { Badge, Banner, Button, Field, KeyValue, Modal, Select, Skeleton, TextInput, errorText, fmtAgo, toast, useTasks } from "../ui";
 import { t, useT } from "../i18n";
 import { openCrucibleUpdate } from "./CrucibleUpdate";
+import { afterDailyCheck, foundDetail, useAutomaticSettings } from "../modInstall";
 
 const inFlight = new Map<string, Promise<CheckReport>>();
 
@@ -82,14 +83,20 @@ export function uncheckedCount(r: CheckReport): number {
   return r.mods.filter((m) => m.state === "unknown" && (m.stale || m.reason !== "same_version_unbound")).length;
 }
 
-/** "Check for updates": asks the providers now and says what came back. */
-export async function checkNow(qc: QueryClient) {
+/** "Check for updates": asks the providers now and says what came back. `again`: "Check again" beside these mods
+ *  (`<kind>/<id>`): they are asked about although an answer, or a failure, is remembered, and the message is about them. */
+export async function checkNow(qc: QueryClient, again?: string[]) {
   try {
-    const r = await checkModUpdates(qc, {});
-    const n = r.mods.filter(up.hasUpdate).length;
-    const unknown = uncheckedCount(r);
-    if (n) toast.info(t("shell.modUpdates.found", { count: n }), t("shell.modUpdates.foundDetail"));
-    else toast.ok(t("shell.modUpdates.none"), unknown ? t("shell.modUpdates.unchecked", { count: unknown }) : undefined);
+    const all = await checkModUpdates(qc, again ? { refresh: true, mods: again } : {});
+    const r = again ? { ...all, mods: all.mods.filter((m) => again.includes(`${m.libraryRef.kind}/${m.libraryRef.id}`)) } : all;
+    // what this check learned: an update that is only remembered, as its source did not answer now, was not checked
+    const n = r.mods.filter((m) => up.hasUpdate(m) && !m.stale).length;
+    const unknown = uncheckedCount(r) + r.mods.filter((m) => up.hasUpdate(m) && m.stale).length;
+    const unchecked = t("shell.modUpdates.unchecked", { count: unknown });
+    if (n) toast.info(t("shell.modUpdates.found", { count: n }), foundDetail());
+    // nobody answered: "No updates found" would be a guess
+    else if (unknown && unknown === r.mods.filter((m) => m.source && m.state !== "disabled").length) toast.info(t("shell.modUpdates.checkFailed"), unchecked);
+    else toast.ok(t("shell.modUpdates.none"), unknown ? unchecked : undefined);
   } catch (e) { toast.error(e, t("shell.modUpdates.checkFailed")); }
 }
 
@@ -106,11 +113,13 @@ export const noticeable = (s: ModUpdateStatus | undefined, installed?: string): 
 export const availableUpdate = (s: ModUpdateStatus | undefined, installed?: string): s is ModUpdateStatus =>
   noticeable(s, installed) && up.hasUpdate(s);
 
-/** Count real offers once per library entry, including paired companions. */
-export function countAvailableUpdates(rows: readonly ModRow[], report?: CheckReport): number {
+/** Count real offers once per library entry, including paired companions. `offered`: a build that installs updates
+ *  says which of the profile's mods can take one now (not a pinned one, not one that stays with its modpack). */
+export function countAvailableUpdates(rows: readonly ModRow[], report?: CheckReport, offered?: (row: ModRow) => boolean): number {
   if (!report) return 0;
   const byKey = new Map(report.mods.map((s) => [`${s.libraryRef.kind}/${s.libraryRef.id}`, s]));
-  return rows.filter((r) => r.lib && availableUpdate(byKey.get(r.key), r.entry?.version)).length;
+  return rows.filter((r) => r.lib && (offered && r.entry ? offered(r)
+    : availableUpdate(byKey.get(r.key), r.entry?.version))).length;
 }
 
 /** Whether an update is still something for the row's copy. Only where the status counts in the Library's versions
@@ -318,7 +327,10 @@ export function ModUpdatesWatcher() {
   const settings = useSettings();
   const { game } = useGame();
   const running = useGameStatus(game?.id).data?.running === true;
-  const daily = settings.data?.modUpdatesDaily === true;
+  // updating mods by themselves (../modInstall) needs the daily check too
+  const automatic = useAutomaticSettings().data?.choices.automatic === true;
+  const daily = settings.data?.modUpdatesDaily === true || automatic;
+  const gameId = game?.id;
   useEffect(() => {
     let live = true;
     let off: (() => void) | undefined;
@@ -334,11 +346,11 @@ export function ModUpdatesWatcher() {
     const idle = () => !running && !Object.values(useTasks.getState().tasks).some((task) => task.state === "queued" || task.state === "running");
     const tick = () => {
       if (!idle()) { timer = setTimeout(tick, test ?? up.dailyDelay("busy", 0)); return; }
-      void checkModUpdates(qc, { automatic: true }).catch(() => {});
+      void checkModUpdates(qc, { automatic: true }).then(() => (automatic && gameId ? afterDailyCheck(qc, gameId) : undefined)).catch(() => {});
       timer = setTimeout(tick, up.dailyDelay("next", Math.random()));
     };
     timer = setTimeout(tick, test ?? up.dailyDelay("first", Math.random()));
     return () => clearTimeout(timer);
-  }, [daily, running, qc]);
+  }, [daily, automatic, gameId, running, qc]);
   return null;
 }

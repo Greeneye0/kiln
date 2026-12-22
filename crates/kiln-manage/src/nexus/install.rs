@@ -314,29 +314,40 @@ pub fn check_zip(_path: &Path, _manifest: &[ManifestEntry]) -> Result<CheckRepor
     Err(Error::new(ErrorCode::Unsupported, "kiln-manage was built without the zip feature"))
 }
 
-/// Downloads, checks and adds one file. `running`: None asks the system whether the game runs (tests pass it).
-pub fn install(catalog: &Catalog, dirs: &DataDirs, game: &GameInstall, req: &InstallRequest, running: Option<bool>, progress: &mut dyn Progress) -> Result<InstallReport> {
-        super::require_enabled()?;
+/// A Nexus Mods file that was downloaded and checked, and is not in the Library yet.
+pub(crate) struct Downloaded {
+    pub version: FileVersion,
+    /// The mod page's title.
+    pub name: String,
+    pub path: PathBuf,
+    pub check: CheckReport,
+}
+
+/// Downloads one file of a mod page into `dir` and checks it: the file belongs to the page, its files match Nexus's
+/// manifest, and it holds something Kiln can load.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fetch_checked(catalog: &Catalog, mod_id: &str, file_id: &str, key: Option<&str>, expires: Option<i64>, dir: &Path,
+                            progress: &mut dyn Progress) -> Result<Downloaded> {
+    super::require_enabled()?;
     let valid_id = |id: &str| !id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit()) && id.parse::<u64>().is_ok_and(|n| n > 0);
-    if !valid_id(&req.mod_id) || !valid_id(&req.file_id) {
+    if !valid_id(mod_id) || !valid_id(file_id) {
         return Err(Error::invalid("A Nexus Mods mod or file id is invalid."));
     }
-    catalog::refuse_kiln(req.mod_id.trim_start_matches('0'))?;
+    catalog::refuse_kiln(mod_id.trim_start_matches('0'))?;
     let client = catalog.client();
     progress.report(Some(0.02), "Asking Nexus Mods");
-    let version: FileVersion = client.file_version_by_gsid(GAME, &req.file_id)?;
-    let details = client.mod_details(GAME, &req.mod_id)?;
+    let version: FileVersion = client.file_version_by_gsid(GAME, file_id)?;
+    let details = client.mod_details(GAME, mod_id)?;
     // A file id is game-scoped, not mod-scoped. Bind it to the claimed page before allowing the download.
     if !client.mod_files(&details.id)?.iter().any(|f| f.id == version.file.id) {
         return Err(Error::new(ErrorCode::Refused, "That file does not belong to the requested Nexus Mods page."));
     }
     let name = details.name;
-    let links = client.download_links(GAME, &req.file_id, req.key.as_deref(), req.expires)?;
-    let dir = catalog.root().join("downloads").join(format!("{}-{}", req.mod_id, req.file_id));
+    let links = client.download_links(GAME, file_id, key, expires)?;
     let mut last_err = None;
     let mut got = None;
     for l in links.iter().take(3) {
-        match download(catalog, &l.url, &dir, &version.name, progress) {
+        match download(catalog, &l.url, dir, &version.name, progress) {
             Ok(x) => {
                 got = Some(x);
                 break;
@@ -360,6 +371,36 @@ pub fn install(catalog: &Catalog, dirs: &DataDirs, game: &GameInstall, req: &Ins
     if !loadable(&detected) && !detected.items.iter().any(loadable) {
         return Err(Error::new(ErrorCode::Unsupported, format!("{name}: {}. Kiln can't load it.", detected.reason)));
     }
+    Ok(Downloaded { version, name, path, check })
+}
+
+/// What Kiln remembers of a Nexus Mods install: the catalog's record, and the same facts as update-check receipts.
+pub(crate) fn record(catalog: &Catalog, dirs: &DataDirs, mod_id: &str, name: &str, version: &FileVersion,
+                     refs: Vec<crate::library::LibraryRef>, source: &str) -> Result<()> {
+    let record = InstallRecord {
+        mod_id: mod_id.to_string(),
+        name: name.to_string(),
+        file_id: version.file.id.clone(),
+        file_name: version.file.name.clone(),
+        version_id: version.id.clone(),
+        version_gsid: version.game_scoped_id.clone(),
+        version: version.version.clone(),
+        refs,
+        installed: crate::util::now_rfc3339(),
+        source: source.to_string(),
+    };
+    catalog.record_install(record.clone())?;
+    // Update checks: the same facts as a source receipt per library entry. The install stands without it (the
+    // next check makes the receipts from installs.json).
+    let _ = crate::updates::receipt::capture_nexus(dirs, &record);
+    Ok(())
+}
+
+/// Downloads, checks and adds one file. `running`: None asks the system whether the game runs (tests pass it).
+pub fn install(catalog: &Catalog, dirs: &DataDirs, game: &GameInstall, req: &InstallRequest, running: Option<bool>, progress: &mut dyn Progress) -> Result<InstallReport> {
+    let dir = catalog.root().join("downloads").join(format!("{}-{}", req.mod_id, req.file_id));
+    let Downloaded { version, name, path, check } =
+        fetch_checked(catalog, &req.mod_id, &req.file_id, req.key.as_deref(), req.expires, &dir, progress)?;
     progress.report(Some(0.88), "Adding to the profile");
     // Import and profile edits are a read/modify/write transaction; different Nexus installs must serialize it.
     let mutation = super::handler::lock_state(catalog.root(), "install.lock")?;
@@ -372,22 +413,7 @@ pub fn install(catalog: &Catalog, dirs: &DataDirs, game: &GameInstall, req: &Ins
     })?;
     let refs: Vec<_> = add.import.imported.iter().chain(add.import.existing.iter()).cloned().collect();
     if !refs.is_empty() {
-        let record = InstallRecord {
-            mod_id: req.mod_id.clone(),
-            name: name.clone(),
-            file_id: version.file.id.clone(),
-            file_name: version.file.name.clone(),
-            version_id: version.id.clone(),
-            version_gsid: version.game_scoped_id.clone(),
-            version: version.version.clone(),
-            refs,
-            installed: crate::util::now_rfc3339(),
-            source: req.source.clone(),
-        };
-        catalog.record_install(record.clone())?;
-        // Update checks: the same facts as a source receipt per library entry. The install stands without it (the
-        // next check makes the receipts from installs.json).
-        let _ = crate::updates::receipt::capture_nexus(dirs, &record);
+        record(catalog, dirs, &req.mod_id, &name, &version, refs, &req.source)?;
     }
     drop(mutation);
     progress.report(Some(0.95), "Looking up requirements");

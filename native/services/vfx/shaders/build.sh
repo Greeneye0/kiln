@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 names=("$@")
-[ ${#names[@]} -gt 0 ] || names=(kiln_emitter kiln_sprite kiln_light kiln_model kiln_sprite_hooked kiln_surface_linkable)
+[ ${#names[@]} -gt 0 ] || names=(kiln_emitter kiln_sprite kiln_light kiln_model kiln_decal kiln_sprite_hooked kiln_surface_linkable)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 # A module with link points for mods' hook modules (cook/spvlink.cpp). glslangValidator -Od keeps the link points apart (glslc's HLSL

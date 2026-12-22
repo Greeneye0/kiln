@@ -16,6 +16,7 @@ import { DataFolderGate } from "./shell/DataFolderGate";
 import { CrucibleUpdateHost } from "./shell/CrucibleUpdate";
 import { DatapackHost } from "./shell/DatapackHost";
 import { ModLinkHost } from "./shell/ModLinkHost";
+import { ModUpdateHost } from "./modInstall";
 import { Started } from "./shell/started";
 import { installCloseGuard } from "./shell/closeGuard";
 import { setLanguage, ensureLanguage } from "./i18n/index";
@@ -63,6 +64,7 @@ const router = createHashRouter([{
         <DatapackHost />
         <ModLinkHost />
         <CrucibleUpdateHost />
+        <ModUpdateHost />
       </UiModeGate></SnapshotGate>
     </DataFolderGate>
   ),

@@ -537,6 +537,8 @@ KilnResult look_info(KilnUiLookInfo* out);                                      
 KilnHandle font_load(KilnOwner owner, const void* data, size_t len);                   // any thread; 0 refused
 void font_free(KilnHandle font);                                                       // any thread
 KilnHandle image_load(KilnOwner owner, const void* png, size_t len);
+// A PNG's pixels without an image (RGBA8, rows tight), within image_load's limits. Any thread.
+bool image_decode_png(const void* png, size_t len, std::vector<uint8_t>* rgba, uint32_t* w, uint32_t* h);
 KilnHandle image_load_rgba(KilnOwner owner, const uint8_t* rgba, uint32_t w, uint32_t h);  // w*h*4 bytes, copied
 int32_t image_state(KilnHandle h);  // image_budget.h: unknown, waiting, ready, failed
 bool image_size(KilnHandle h, uint32_t* w, uint32_t* hgt);
@@ -599,6 +601,14 @@ bool fog_shader_on();     // the patch is on: vk.cpp hands the game its two hook
 // ---- mesh_glow_shader.cpp (kiln#325: held-weapon G-buffer shader patch; Vulkan hooks in mesh_glow_shader.h) ----
 void mesh_glow_shader_start();
 bool mesh_glow_shader_on();
+// The same swap with the character overlay linked into the shader (mesh_glow_shader.cpp; overlay_patch.h).
+bool mesh_glow_swap_on();                  // vk.cpp hands the game the swap's hooks: the glow, or overlays
+void overlay_shader_demand();              // a mod uses overlays (any thread); counts before the first G-buffer shader
+// false: overlays are not drawn, and why; `choice`: nothing is wrong (no mod, switched off, or a restart is needed)
+bool overlay_shader_on(std::string* why, bool* choice = nullptr);
+bool overlay_shader_offsets(uint32_t* member3_off, uint32_t* member4_off);  // once a linked shader runs
+// Once any linked shader exists, drawing or not: every record the upload tap writes keeps its tint bytes honest.
+bool overlay_shader_linked(uint32_t* member3_off, uint32_t* member4_off);
 uint32_t mesh_glow_shaders_patched();
 bool mesh_glow_shader_offsets(uint32_t* member3_off, uint32_t* member4_off);
 bool mesh_glow_shader_watch_missed();

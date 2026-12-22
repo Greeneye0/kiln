@@ -103,6 +103,8 @@ export interface UpdatesRequest {
   /** The providers asked; the others answer from what is remembered, with no request. Absent: all. The Catalog page
    *  asks Nexus Mods only, so opening it sends nothing to GitHub. */
   providers?: UpdateProviderName[];
+  /** `<kind>/<id>` of the mods asked about; the others answer from what is remembered. Absent: all. */
+  mods?: string[];
   source?: SourceChange;
 }
 

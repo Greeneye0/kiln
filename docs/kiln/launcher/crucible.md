@@ -143,6 +143,10 @@ updates, with the value it left), theirs = the new file, mine = the profile, its
 - **Mods**: the new version's set. Mods the player added are kept ("yours"), after the layer. The player's switch on a
   mod the installed version had is kept ("your switch"); a new optional mod takes the request's choice, else its
   default. Mods that leave the pack leave the profile and stay in the Library. The layer is replaced.
+- **A mod the player took over** ("Manage it myself", `instance.json` `managed`): the update leaves it as the profile
+  has it. A 33.x launcher does not know the list: its next pack update rewrites `instance.json` without it and puts the
+  pack's version back. The newer version stays in the Library and the mod's data is not touched; to have it again, pick
+  it with **Use <version>** and, back on a newer launcher, choose **Manage it myself** again.
 - **The player layer** stays and still loads last: a fresh Library entry whose manifest names the new mods to load
   after. `plan.local {id, files, fields, overlaps[]}`: each field the new pack layer sets too, `{key, section, target,
   field, pack, base?, mine, file, changed}` ("your change still wins"); `UpdateRequest.drop` lists keys to let go of

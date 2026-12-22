@@ -861,6 +861,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         uint gameplayRequested = 0;
         var alc = new ModLoadContext(manifest.Id, directory, dependencies.Count > 0 ? name => ResolveExport(dependencies, name) : null,
             loaded: assembly => {
+                if (GameplayBuildDemand.UsesOverlays(assembly)) GameplayBuildDemand.DemandOverlays(_host);
                 var demand=GameplayBuildDemand.GroupsFor(assembly) & ~gameplayRequested;
                 if (demand!=0) {
                     gameplayRequested |= demand; GameplayBuildDemand.Request(_host, owner,demand);

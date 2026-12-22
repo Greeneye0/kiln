@@ -22,6 +22,8 @@ uint64_t sim_params_applied();
 void sim_last_param(uint32_t* hash, uint32_t* type, float* first_float);
 uint64_t sim_preloads();
 FxParams sim_last_start_params();  // the parameter block of the last simulated start
+FxTiming sim_last_start_timing();  // and its timing (since 1.0)
+void sim_advance(int64_t ns);      // the simulated game's clock jumps that far ahead (since 1.0)
 // Vfx.Move in the simulated game (since 0.2.0-dev.32.12): its VfxSetTransform calls, the last one, the transform of the last start
 // at a position, whether it can move (on by default), and every live FX given a new instance (the FxController re-creating one).
 uint64_t sim_moves();
@@ -38,7 +40,8 @@ bool sim_instance_block(uint32_t instance, uint32_t out[16]);
 
 // The GUIDs the simulated game has registered, in the game's byte order: Guid 5f5f5f5f-0000-4000-8000-00000000000<n + 1>. The first
 // has a kill time of 10 s and no parameters, the second kill time 0, duration 2 and lifetime 1.5 (a 3.5 s one-shot) and a "color", magenta by default.
-constexpr int kSimKnown = 2;
+// The third (since 1.0) is as kiln-vfxcook builds one: Kiln's per-play parameters and nothing about how long it runs.
+constexpr int kSimKnown = 3;
 void sim_known_guid(int n, uint8_t out[16]);
 
 // Entities of the simulated world: this one always exists at (1, 2, 3); the next goes away 30 updates after it is first asked for.

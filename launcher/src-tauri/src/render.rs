@@ -2103,9 +2103,11 @@ pub(crate) fn restart(how: &Relaunch) -> std::io::Error {
 #[cfg(target_os = "linux")]
 pub(crate) fn restart_clean<R: tauri::Runtime>(app: &tauri::AppHandle<R>, target: &Path) -> std::io::Error {
     use std::os::unix::process::CommandExt;
+    use tauri::Manager;
     // Tauri 2.12.5's AppHandle::restart calls this before its direct process restart (tauri/src/app.rs).
     app.cleanup_before_exit();
-    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    // without the first start's link or file (commands::app::restart_env)
+    let args: Vec<OsString> = app.env().args_os.into_iter().skip(1).collect();
     // A normal restart is no crash, just as in restart(): clear the render-start breadcrumbs.
     before_restart(&Relaunch::default());
     log(&format!("restart: {} (the AppImage)", target.display()));

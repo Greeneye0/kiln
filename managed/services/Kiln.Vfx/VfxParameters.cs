@@ -20,7 +20,7 @@ public static unsafe partial class Vfx
     /// <summary>What <paramref name="vfx"/> takes: its parameters, their types and places, its defaults and a name for players. Any side,
     /// any thread (a game VFX named by a template or sequence resolves on the tick, as <see cref="VfxId.Guid"/> says). The game's VFX
     /// come from a catalog Kiln ships, read from the game's own VFX data (<see cref="GameLayoutsSource"/> says which game data); a mod's
-    /// VFX (<see cref="VfxId.Named(string, string)"/>, a <c>VfxBlock</c>) have Kiln's five. Null: a VFX with no parameters, or one Kiln
+    /// VFX (<see cref="VfxId.Named(string, string)"/>, a <c>VfxBlock</c>) have Kiln's six. Null: a VFX with no parameters, or one Kiln
     /// does not know; and every game VFX in a game whose data build the catalog is not for (a game update Kiln has not caught up with:
     /// <see cref="GameLayoutsSource"/> says so), since an old layout could write a number where a client reads a model.
     /// Since 0.2.0-dev.32.37.</summary>

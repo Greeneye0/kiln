@@ -126,8 +126,11 @@ void guard_refused(const uint8_t guid[16], const char* where);
 
 // The VFX builder (boot.cpp) plugs in here. `update` runs at the top of every FxController update. `refuses` says a registered VFX must not
 // play after all: its GUID then counts as unknown, in the queue and in the guard. `one_shot_ns` is how long a built one-shot runs, which the
-// builder knows exactly; 0 for anything else, which keeps one_shot_ns(VfxLengths)'s rule. Any of them may be null.
-void core_set_build_hooks(void (*update)(void*), bool (*refuses)(const uint8_t guid[16]), int64_t (*one_shot_ns)(const uint8_t guid[16]));
+// builder knows exactly; 0 for anything else, which keeps one_shot_ns(VfxLengths)'s rule. `has_decals` says a built VFX draws ground decals
+// (since 1.0): the game is given no end time for it, because past the cull distance it destroys an instance that has one and only parks one
+// that has none, so the queue ends the effect itself. Any of them may be null.
+void core_set_build_hooks(void (*update)(void*), bool (*refuses)(const uint8_t guid[16]), int64_t (*one_shot_ns)(const uint8_t guid[16]),
+                          bool (*has_decals)(const uint8_t guid[16]) = nullptr);
 bool core_build_refuses(const uint8_t guid[16]);
 
 // ---- what the resource budget reads of the VFX system (package 17a S2; ledger.h, docs/re/vfx.md 4.3) ----

@@ -12,7 +12,7 @@ void cs_main(uint3 id : SV_DispatchThreadID)
 
     bool  first = p.tick == 0;
     float dt    = kUpdateF(KU_TIME_STEP);
-    float age   = first ? 0.0f : kStateF(p.state + KL_S_AGE);
+    float age   = first ? kPlayAge(p.instance) : kStateF(p.state + KL_S_AGE);
     float stopAge = first ? -1.0f : kStateF(p.state + KL_S_STOP_AGE);
     age += dt;
 

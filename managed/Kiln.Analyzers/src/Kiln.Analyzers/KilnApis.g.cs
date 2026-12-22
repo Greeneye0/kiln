@@ -1189,6 +1189,7 @@ internal static partial class KilnApis
         "M:Kiln.Vfx.Set(Kiln.VfxHandle,System.String,System.Numerics.Vector3)", // Vfx.Set(VfxHandle, string, Vector3): via VfxCore.Set(VfxHandle, VfxParam)
         "M:Kiln.Vfx.Set(Kiln.VfxHandle,System.String,System.Single)", // Vfx.Set(VfxHandle, string, float): via VfxCore.Set(VfxHandle, VfxParam)
         "M:Kiln.Vfx.Stop(Kiln.VfxHandle,System.Boolean)", // Vfx.Stop(VfxHandle, bool): via VfxRelay.Stop(VfxHandle, bool)
+        "M:Kiln.VfxTestSeams.LoopbackPlay(System.Guid,Kiln.WorldPosition,System.Single,Kiln.EntityId,Kiln.Slot,Kiln.Offset,System.Int64,Kiln.VfxParams)", // VfxTestSeams.LoopbackPlay(Guid, WorldPosition, float, EntityId, Slot, Offset, long, VfxParams?): via VfxRelay.Loopback(Guid, WorldPosition, float, EntityId, Slot, Offset, long, VfxParams?)
         "M:Kiln.VfxTestSeams.LoopbackStop(Kiln.VfxHandle)", // VfxTestSeams.LoopbackStop(VfxHandle): via VfxRelay.LoopbackStop(VfxHandle)
         "M:Kiln.Villager.HoldAt(Kiln.WorldPosition,System.TimeSpan)", // Villager.HoldAt(WorldPosition, TimeSpan): via VillagerHolds.Start(Villager, WorldPosition, TimeSpan, bool)
         "M:Kiln.Villager.HoldAtWith(Kiln.WorldPosition,System.TimeSpan,Kiln.VillagerHoldOptions)", // Villager.HoldAtWith(WorldPosition, TimeSpan, VillagerHoldOptions): via VillagerHolds.Start(Villager, WorldPosition, TimeSpan, bool)
@@ -1202,11 +1203,14 @@ internal static partial class KilnApis
         "M:Kiln.Visuals.ClearAll(Kiln.EntityId)", // Visuals.ClearAll(EntityId): via VisualsRuntime.ClearAll(EntityId)
         "M:Kiln.Visuals.ClearHeldGlow(Kiln.EntityId)", // Visuals.ClearHeldGlow(EntityId): via VisualsRuntime.ClearHeldGlow(EntityId)
         "M:Kiln.Visuals.ClearItemColors(Kiln.ItemInstanceRef)", // Visuals.ClearItemColors(ItemInstanceRef): via VisualsItemColors.Clear(ItemInstanceRef)
+        "M:Kiln.Visuals.ClearOverlay(Kiln.EntityId,System.String,System.Single)", // Visuals.ClearOverlay(EntityId, string, float): via VisualsOverlayRuntime.Clear(EntityId, string, float, Assembly)
+        "M:Kiln.Visuals.ClearOverlays(Kiln.EntityId,System.Single)", // Visuals.ClearOverlays(EntityId, float): via VisualsOverlayRuntime.ClearAll(EntityId, float, Assembly)
         "M:Kiln.Visuals.ItemColors(Kiln.ItemInstanceRef)", // Visuals.ItemColors(ItemInstanceRef): via VisualsItemColors.Get(ItemInstanceRef)
         "M:Kiln.Visuals.Set(Kiln.EntityId,Kiln.VisualOverride)", // Visuals.Set(EntityId, VisualOverride): via VisualsRuntime.Set(EntityId, VisualOverride)
         "M:Kiln.Visuals.Set(Kiln.EntityId,System.ReadOnlySpan{Kiln.VisualOverride})", // Visuals.Set(EntityId, ReadOnlySpan<VisualOverride>): via VisualsRuntime.SetBatch(EntityId, ReadOnlySpan<VisualOverride>)
         "M:Kiln.Visuals.SetHeldGlow(Kiln.EntityId,Kiln.WeaponGlow)", // Visuals.SetHeldGlow(EntityId, WeaponGlow): via VisualsRuntime.SetHeldGlow(EntityId, WeaponGlow)
         "M:Kiln.Visuals.SetItemColors(Kiln.ItemInstanceRef,Kiln.VisualColors)", // Visuals.SetItemColors(ItemInstanceRef, VisualColors): via VisualsItemColors.Set(ItemInstanceRef, VisualColors)
+        "M:Kiln.Visuals.SetOverlay(Kiln.EntityId,Kiln.OverlayLayer)", // Visuals.SetOverlay(EntityId, OverlayLayer): via VisualsOverlayRuntime.Set(EntityId, OverlayLayer, Assembly)
         "M:Kiln.Visuals.TryGetModelBounds(Kiln.GameModelRef,System.Numerics.Vector3@,System.Numerics.Vector3@)", // Visuals.TryGetModelBounds(GameModelRef, out Vector3, out Vector3): Services.RequireTickThread
         "M:Kiln.Voiceover.Narrate(Kiln.VoiceoverId,Kiln.UiText,System.UInt32,System.UInt32)", // Voiceover.Narrate(VoiceoverId, UiText?, uint, uint): via AudioRelay.Voice(byte, VoiceoverId, EntityId, WorldPosition?, EntityId, float)
         "M:Kiln.Voiceover.NarrateFor(Kiln.EntityId,Kiln.VoiceoverId)", // Voiceover.NarrateFor(EntityId, VoiceoverId): via Voiceover.Narrate(VoiceoverId, UiText?, uint, uint)
@@ -1476,6 +1480,7 @@ internal static partial class KilnApis
         "P:Kiln.Visuals.ColorsAvailable=visuals.colors", // [CapabilityGuard("visuals.colors")]
         "P:Kiln.Visuals.GliderAvailable=visuals.glider", // [CapabilityGuard("visuals.glider")]
         "P:Kiln.Visuals.HeldGlowAvailable=visuals.held_glow", // [CapabilityGuard("visuals.held_glow")]
+        "P:Kiln.Visuals.OverlayAvailable=visuals.overlay", // [CapabilityGuard("visuals.overlay")]
         "P:Kiln.Water.Available=build.read,build.water,kiln.build,kiln.queries,queries.water", // [CapabilityGuard("build.water")]; via Kiln.Water.RawAvailable; via Kiln.Build.Available; via Kiln.Queries.WaterAvailable
         "P:Kiln.Water.LakesAvailable=kiln.queries,queries.water_lakes", // [CapabilityGuard("queries.water_lakes")]; via Kiln.QueriesNative.LakesAvailable
         "P:Kiln.World.Available=kiln.world", // WorldNative.T != null: Services.Get("kiln.world")

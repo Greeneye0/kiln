@@ -697,6 +697,72 @@ void parse_light(P& p, const ojson& v, const std::string& path, LightDef* d) {
     if ((it = find(v, "offset")) != v.end()) p.vec3(*it, at("offset"), -kHuge, kHuge, d->offset);
 }
 
+// DecalSurfaces by name: one name or a list of them.
+void parse_surfaces(P& p, const ojson& v, const std::string& path, uint32_t* out) {
+    static const std::pair<const char*, uint32_t> kNames[] = {
+        {"terrain", 1}, {"buildings", 2}, {"roofs", 4}, {"props", 8}, {"characters", kDecalSurfaceCharacters},
+        {"buildingDecorations", 32}, {"scatterDecorations", 64}, {"all", kDecalSurfacesAll}};
+    const ojson list = v.is_string() ? ojson::array({v}) : v;
+    std::string known;
+    for (const auto& n : kNames) known += (known.empty() ? "" : ", ") + std::string(n.first);
+    if (!list.is_array() || list.empty()) {
+        p.err(path, "expected a list of surfaces (" + known + "), got " + v.dump());
+        return;
+    }
+    uint32_t mask = 0;
+    for (size_t i = 0; i < list.size(); ++i) {
+        uint32_t bits = 0;
+        for (const auto& n : kNames)
+            if (list[i].is_string() && list[i] == n.first) bits = n.second;
+        if (!bits) p.err(path, list[i].dump() + " is no surface; there are " + known);
+        mask |= bits;
+    }
+    *out = mask;
+}
+
+void parse_decal(P& p, const ojson& v, const std::string& path, DecalDef* d) {
+    if (!v.is_object()) {
+        p.err(path, "expected an object, got " + v.dump());
+        return;
+    }
+    p.unknown(v, path, {"texture", "normal", "color", "alpha", "size", "length", "depth", "lifetime", "fadeIn", "fadeOut", "rotation", "offset",
+                        "roughness", "metallic", "maxSlope", "surfaces", "comment"});
+    auto at = [&](const char* k) { return path + "." + k; };
+    // A decal's image is colour and its normal map is data, whatever "linear" says: it is a particle texture's word.
+    auto image = [&](const char* k, std::string* file) {
+        const auto f = find(v, k);
+        bool linear = false;
+        if (f == v.end() || !parse_texture(p, *f, at(k), file, &linear)) return;
+        if (!safe_relative_path(*file) || file->find('\0') != std::string::npos) p.err(at(k), "must be relative, inside the mod's folder");
+    };
+    image("texture", &d->texture);
+    if (find(v, "texture") == v.end()) p.err(at("texture"), "a decal needs an image: a PNG with alpha in your mod");
+    image("normal", &d->normal);
+    auto it = find(v, "color");
+    if (it != v.end()) p.colour(*it, at("color"), d->color);
+    auto metres = [&](const char* k, float* out) {
+        const auto f = find(v, k);
+        if (f != v.end() && p.number(*f, at(k), 0.f, kHuge, out) && *out <= 0) p.err(at(k), "must be above 0");
+    };
+    auto number = [&](const char* k, float lo, float hi, float* out) {
+        const auto f = find(v, k);
+        if (f != v.end()) p.number(*f, at(k), lo, hi, out);
+    };
+    metres("size", &d->size);
+    metres("length", &d->length);
+    metres("depth", &d->depth);
+    number("alpha", 0.f, 1.f, &d->alpha);
+    number("lifetime", 0.f, 86400.f, &d->lifetime);
+    number("fadeIn", 0.f, 86400.f, &d->fade_in);
+    number("fadeOut", 0.f, 86400.f, &d->fade_out);
+    number("roughness", 0.f, 1.f, &d->roughness);
+    number("metallic", 0.f, 1.f, &d->metallic);
+    number("maxSlope", 5.f, 180.f, &d->max_slope);
+    if ((it = find(v, "rotation")) != v.end()) p.range(*it, at("rotation"), -kHuge, kHuge, &d->rotation);
+    if ((it = find(v, "offset")) != v.end()) p.vec3(*it, at("offset"), -kHuge, kHuge, d->offset);
+    if ((it = find(v, "surfaces")) != v.end()) parse_surfaces(p, *it, at("surfaces"), &d->surfaces);
+}
+
 void kind_defaults(MaterialDef* d) {
     if (d->kind == "metal") {
         d->metallic = 1;
@@ -941,7 +1007,7 @@ bool parse_block(const ojson& value, const std::string& name, const std::string&
         d->errors.push_back(where + ": expected an object, got " + value.dump());
         return false;
     }
-    p.unknown(value, "", {"particles", "light", "sound", "cullDistance", "was", "gameSpriteModule", "comment"});
+    p.unknown(value, "", {"particles", "light", "decals", "sound", "cullDistance", "was", "gameSpriteModule", "comment"});
     VfxDef def;
     def.name = name;
     def.id_name = name;
@@ -962,6 +1028,14 @@ bool parse_block(const ojson& value, const std::string& name, const std::string&
     if ((it = value.find("light")) != value.end() && !it->is_null()) {
         def.light.emplace();
         parse_light(p, *it, "light", &*def.light);
+    }
+    if ((it = value.find("decals")) != value.end() && !it->is_null()) {
+        if (!it->is_array()) {
+            p.err("decals", "expected a list, got " + it->dump());
+        } else {
+            def.decals.resize(it->size());
+            for (size_t i = 0; i < it->size(); ++i) parse_decal(p, (*it)[i], "decals[" + std::to_string(i) + "]", &def.decals[i]);
+        }
     }
     if ((it = value.find("sound")) != value.end() && !it->is_null()) {
         if (it->is_string() && !it->get<std::string>().empty()) {
@@ -991,10 +1065,11 @@ bool parse_block(const ojson& value, const std::string& name, const std::string&
         for (size_t i = 0; i < def.particles.size(); ++i)
             if (def.particles[i].is_model())
                 p.err("particles[" + std::to_string(i) + "].model", "gameSpriteModule draws quads with a game sprite module: a model particle can't use it");
-    if (def.particles.empty() && !def.light) p.err("particles", "nothing to draw: give it particles or a light");
-    const size_t entries = def.particles.size() * 2 + (def.light ? 1 : 0);
+    if (def.particles.empty() && !def.light && def.decals.empty()) p.err("particles", "nothing to draw: give it particles, a light or decals");
+    const size_t entries = def.particles.size() * 2 + (def.light ? 1 : 0) + def.decals.size();
     if (entries > kMaxEntries)
-        p.err("particles", "too many: " + std::to_string(entries) + " particle entries (two for each block, one for a light), at most " + std::to_string(kMaxEntries));
+        p.err("particles", "too many: " + std::to_string(entries) + " particle entries (two for each block, one for a light, one for a decal), at most " +
+                               std::to_string(kMaxEntries));
     if (!p.ok()) return false;
     *out = std::move(def);
     return true;

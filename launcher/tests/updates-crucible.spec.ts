@@ -7,8 +7,10 @@
 // the notice that opened it; its "Use <version>" acts on the mods list as it is then, or is not there.
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+// the Nexus Mods build (`dist=nexus`) shows this notice and dialog from the list; the direct build installs through its
+// own window there (updates-install.spec.ts), and keeps this dialog for the server pages
 async function desktop(page: Page, query = "") {
-  await page.goto(`/${query}#/`);
+  await page.goto(`/?dist=nexus${query ? `&${query.replace(/^\?/, "")}` : ""}#/`);
   await page.locator(".k-splash").waitFor({ state: "detached" });
 }
 const mock = (page: Page, fn: string, ...args: unknown[]) =>

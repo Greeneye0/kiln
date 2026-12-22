@@ -470,16 +470,18 @@ internal static class VfxData
 }
 
 /// <summary>
-/// The per-play parameters every Kiln VfxBlock has (KX_* in native/services/vfx/shaders/kiln_vfx_params.h), all factors on what the block says:
+/// The per-play parameters every Kiln VfxBlock has (KX_* in native/services/vfx/shaders/kiln_vfx_params.h). Five are factors on what the block says:
 /// <c>color</c> (a tint, <c>"#rrggbb"</c> or <c>"#rrggbbaa"</c>; alpha multiplies alpha), <c>size</c>, <c>speed</c>, <c>brightness</c> (particles and light), <c>count</c> (burst and rate), each 0 to 16.
+/// <c>age</c> (since 1.0; seconds, 0 by default) starts the effect that far into its life: given at the start, not changed afterwards.
 /// The 64-byte block is the same on every client, so a server lays it out for a sequence or a buff with no VFX of its own.
 /// </summary>
 public static class VfxParameterBlock
 {
     /// <summary>The names, in the block's order.</summary>
-    public static readonly IReadOnlyList<string> Names = ["color", "size", "speed", "brightness", "count"];
+    public static readonly IReadOnlyList<string> Names = ["color", "size", "speed", "brightness", "count", "age"];
     private const uint Magic = 0x4e4c494b;   // KX_MAGIC_VALUE, "KILN"
-    private const float MaxFactor = 16;
+    private const float MaxFactor = 16, MaxAge = 1_000_000;  // KX_MAX_FACTOR, KX_MAX_AGE: what the modules hold a value to
+    private const int Age = 5;
 
     /// <summary>The defaults: white, all factors 1, and the word that says the block is Kiln's.</summary>
     public static uint[] Defaults()
@@ -503,6 +505,12 @@ public static class VfxParameterBlock
             {
                 if (value.Value is not string s || ColourWord(s) is not { } c) throw error(name, "takes a colour: \"#rrggbb\" or \"#rrggbbaa\"");
                 w[0] = c;
+            }
+            else if (index == Age)
+            {
+                if (value.Value is not float a || !float.IsFinite(a) || a < 0 || a > MaxAge)
+                    throw error(name, FormattableString.Invariant($"takes a number of seconds from 0 to {MaxAge:0}: how far into its life the effect starts"));
+                w[index] = BitConverter.SingleToUInt32Bits(a);
             }
             else
             {
@@ -552,6 +560,12 @@ internal static class VfxTiming
         {
             if (light.Lifetime is > 0) stop = Math.Max(stop, light.Lifetime.Value);
             else if (particles.Count == 0) loops = true;
+        }
+        // cook/build.cpp: a decal without a lifetime lasts as long as its effect, so with nothing else that ends it the effect runs until stopped
+        foreach (var decal in block.Decals ?? [])
+        {
+            if (decal.Lifetime is > 0) stop = Math.Max(stop, decal.Lifetime.Value);
+            else if (particles.Count == 0 && block.Light?.Lifetime is not > 0) loops = true;
         }
         return (stop, loops);
     }

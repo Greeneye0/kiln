@@ -211,3 +211,56 @@ static Kiln.UiKeyContext.operator !=(Kiln.UiKeyContext? left, Kiln.UiKeyContext?
 static Kiln.UiKeyContext.operator ==(Kiln.UiKeyContext? left, Kiln.UiKeyContext? right) -> bool
 Kiln.ChannelBlock.ShroudFatigue.get -> bool?
 Kiln.ChannelBlock.ShroudFatigue.init -> void
+Kiln.DecalBlock
+Kiln.DecalBlock.<Clone>$() -> Kiln.DecalBlock!
+Kiln.DecalBlock.DecalBlock() -> void
+Kiln.DecalBlock.Comment.init -> void
+Kiln.DecalBlock.Equals(Kiln.DecalBlock? other) -> bool
+Kiln.DecalBlock.Alpha.get -> float?
+Kiln.DecalBlock.Alpha.init -> void
+Kiln.DecalBlock.Color.get -> string?
+Kiln.DecalBlock.Color.init -> void
+Kiln.DecalBlock.Depth.get -> float?
+Kiln.DecalBlock.Depth.init -> void
+Kiln.DecalBlock.FadeIn.get -> float?
+Kiln.DecalBlock.FadeIn.init -> void
+Kiln.DecalBlock.FadeOut.get -> float?
+Kiln.DecalBlock.FadeOut.init -> void
+Kiln.DecalBlock.Length.get -> float?
+Kiln.DecalBlock.Length.init -> void
+Kiln.DecalBlock.Lifetime.get -> float?
+Kiln.DecalBlock.Lifetime.init -> void
+Kiln.DecalBlock.MaxSlope.get -> float?
+Kiln.DecalBlock.MaxSlope.init -> void
+Kiln.DecalBlock.Metallic.get -> float?
+Kiln.DecalBlock.Metallic.init -> void
+Kiln.DecalBlock.Normal.get -> Kiln.VfxTexture?
+Kiln.DecalBlock.Normal.init -> void
+Kiln.DecalBlock.Offset.get -> System.Numerics.Vector3?
+Kiln.DecalBlock.Offset.init -> void
+Kiln.DecalBlock.Rotation.get -> Kiln.VfxRange?
+Kiln.DecalBlock.Rotation.init -> void
+Kiln.DecalBlock.Roughness.get -> float?
+Kiln.DecalBlock.Roughness.init -> void
+Kiln.DecalBlock.Size.get -> float?
+Kiln.DecalBlock.Size.init -> void
+Kiln.DecalBlock.Surfaces.get -> Kiln.DecalSurfaces?
+Kiln.DecalBlock.Surfaces.init -> void
+Kiln.DecalBlock.Texture.get -> Kiln.VfxTexture?
+Kiln.DecalBlock.Texture.init -> void
+Kiln.DecalSurfaces
+Kiln.DecalSurfaces.Terrain = 1 -> Kiln.DecalSurfaces
+Kiln.DecalSurfaces.Buildings = 2 -> Kiln.DecalSurfaces
+Kiln.DecalSurfaces.Roofs = 4 -> Kiln.DecalSurfaces
+Kiln.DecalSurfaces.Props = 8 -> Kiln.DecalSurfaces
+Kiln.DecalSurfaces.Characters = 16 -> Kiln.DecalSurfaces
+Kiln.DecalSurfaces.BuildingDecorations = 32 -> Kiln.DecalSurfaces
+Kiln.DecalSurfaces.ScatterDecorations = 64 -> Kiln.DecalSurfaces
+Kiln.DecalSurfaces.All = Kiln.DecalSurfaces.Terrain | Kiln.DecalSurfaces.Buildings | Kiln.DecalSurfaces.Roofs | Kiln.DecalSurfaces.Props | Kiln.DecalSurfaces.Characters | Kiln.DecalSurfaces.BuildingDecorations | Kiln.DecalSurfaces.ScatterDecorations -> Kiln.DecalSurfaces
+Kiln.VfxBlock.Decals.get -> System.Collections.Generic.IReadOnlyList<Kiln.DecalBlock!>?
+Kiln.VfxBlock.Decals.init -> void
+override Kiln.DecalBlock.Equals(object? obj) -> bool
+override Kiln.DecalBlock.GetHashCode() -> int
+override Kiln.DecalBlock.ToString() -> string!
+static Kiln.DecalBlock.operator !=(Kiln.DecalBlock? left, Kiln.DecalBlock? right) -> bool
+static Kiln.DecalBlock.operator ==(Kiln.DecalBlock? left, Kiln.DecalBlock? right) -> bool
