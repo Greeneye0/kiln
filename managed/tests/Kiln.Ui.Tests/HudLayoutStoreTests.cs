@@ -296,7 +296,7 @@ public sealed class HudLayoutStoreTests : IDisposable
         // The worker is a timer on a pool thread, which a loaded machine can give more than 5 s late. It saves, or says that
         // the replace was refused (Windows holds a new file now and then) and leaves the edit for the next flush.
         Assert.True(SpinWait.SpinUntil(() => File.Exists(FilePath) || Refused(), TimeSpan.FromSeconds(60)), "the worker saved nothing");
-        HudLayouts.Flush();  // as at unload: waits for the worker's save to end, and saves what was refused
+        if (Refused()) HudLayouts.Flush();  // as at unload; not after a save, which must hold the edit by itself (Restart waits for its end)
         Restart();
         Assert.Equal(Layout, HudLayouts.Read(key));
         Assert.Single(Directory.GetFiles(_root));
