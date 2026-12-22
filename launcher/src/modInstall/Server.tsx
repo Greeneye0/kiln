@@ -137,7 +137,7 @@ export function ServerRowUpdate({ mi, mod, players, disabled, fallback }: {
   const pending = mi.data.server?.pending.find((e) => e.mods.some((m) => keyOf(m) === key));
   if (pending) {
     return (
-      <span className="k-mi-note" data-testid="row-pending" onClick={(e) => e.stopPropagation()}>
+      <span className="k-mi-note k-mi-server-row" data-testid="row-pending" onClick={(e) => e.stopPropagation()}>
         <span>{t("modInstall.server.live")}</span>
         <button type="button" className="k-link" onClick={() => void takeBack(qc, mi.at, pending.id)}>{t("modInstall.server.takeBack")}</button>
       </span>

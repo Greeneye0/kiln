@@ -425,6 +425,7 @@ test("a rented server's Mods card shows the same marks, and Update plans the cha
 });
 
 // ---- a build that installs mod updates
+const LOOK_DIR = process.env.SHOTS_DIR || join(import.meta.dirname, "..", "..", ".out", "launcher", "server-updates-shots");
 test.use({ actionTimeout: 8000 });
 
 interface InstallMock {
@@ -675,6 +676,8 @@ test("a rented server: Update downloads, the server's own page plans the write, 
   const guard = page.locator("li[data-folder=isle-guard]");
   await expect(guard.getByTestId("row-update")).toHaveText("Update 1.1.0", { timeout: 8000 });
   await expect(page.getByTestId("server-auto")).toHaveCount(0);
+  mkdirSync(LOOK_DIR, { recursive: true });
+  await page.screenshot({ path: join(LOOK_DIR, "dusk-en-09-rented.png"), fullPage: true });
   await guard.getByTestId("row-update").click();
   await expect(page.getByTestId("rented-plan")).toContainText("isle-guard");
   await page.getByTestId("rented-write").click();
@@ -684,8 +687,6 @@ test("a rented server: Update downloads, the server's own page plans the write, 
 });
 
 // ---- pictures
-
-const LOOK_DIR = process.env.SHOTS_DIR || join(import.meta.dirname, "..", "..", ".out", "launcher", "server-updates-shots");
 
 /** The language, as Settings sets it (tests/updates-install.spec.ts). */
 async function language(page: Page, tag: string) {
