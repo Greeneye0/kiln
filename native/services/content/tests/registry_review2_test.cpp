@@ -3,9 +3,9 @@
 // removes a game entry and completes in any order with bounded cause chains; per-field ops and fixed-length lists; a cap on
 // every list; raw paths against Kiln fields (normalised cover keys, elements of a covered list, old writes on a covered
 // member); stage callbacks read the previous stage's resolved view; registry.json refusals name registry, entry and field,
-// writers per row are capped; the plan's load composes clearly under 100 ms at -O2 on the PC (KILN_BUDGET builds assert it).
+// writers per row are capped; the plan's load composes clearly under 100 ms at -O2 on an unloaded machine (KILN_BUDGET builds assert it).
 // No check reads the wall clock: a busy or slower machine failed two of them with nothing wrong. Times are this thread's CPU time,
-// and a budget in milliseconds is one of the PC it was set on: it is held against a fixed piece of work timed here, beside it.
+// and a budget in milliseconds is one of an unloaded machine: it is held against a fixed piece of work timed here, beside it.
 #include <algorithm>
 #include <cstdio>
 #include <ctime>
@@ -175,14 +175,23 @@ static double cpu_ms() {
     return static_cast<double>(t.tv_sec) * 1e3 + static_cast<double>(t.tv_nsec) / 1e6;
 }
 static double ms_since(double t0) { return cpu_ms() - t0; }
-// The yardstick of the budgets: what compose mostly does (an ordered map keyed by entry ids, strings copied and compared).
+// The yardstick of the budgets: what compose does with the plan's load in small (50,000 edits copied, then grouped by entry and field),
+// so a slower or shared processor slows both alike.
 static double yardstick_ms() {
+    struct E {
+        std::string mod, registry, id, field;
+        Value v;
+    };
     const double t0 = cpu_ms();
-    std::map<std::string, std::string> m;
-    for (int i = 0; i < 40000; ++i) m["game:material_t1_something_" + std::to_string(100000 + i * 7919 % 40000)] += std::to_string(i);
+    std::vector<E> edits;
+    for (int i = 0; i < 50000; ++i)
+        edits.push_back({"mod" + std::to_string(i % 25), "items", "game:material_t1_something_" + std::to_string(100000 + i % 4000), "maxStack", Value::integer(i)});
+    std::map<std::string, std::map<std::string, std::vector<E>>> by;
+    for (const E& e : edits) by[e.id][e.field].push_back(e);
     size_t n = 0;
-    for (int i = 0; i < 40000; ++i) n += m.find("game:material_t1_something_" + std::to_string(100000 + i))->second.size();
-    if (n < 40000) std::printf("yardstick: %zu\n", n);
+    for (const auto& [id, fields] : by)
+        for (const auto& [field, writers] : fields) n += writers.size();
+    if (n != edits.size()) std::printf("yardstick: %zu\n", n);
     return ms_since(t0);
 }
 
@@ -441,6 +450,7 @@ int main() {
             const double t0 = cpu_ms();
             const Result r = compose(s, b, old, mods);
             best = std::min(best, ms_since(t0));
+            unit = std::min(unit, yardstick_ms());
             refused = r.refused.size();
         }
         std::printf("registry-review2-test: 4,096 old changes + 50,000 registry edits composed in %.1f ms (CPU time, best of 5, this build's flags)\n", best);
@@ -458,10 +468,10 @@ int main() {
         std::printf("registry-review2-test: 1,000 globs matching nothing over 4,268 items in %.1f ms\n", glob_ms);
         CHECK(refused == 0, "the plan's load composes without refusals");
 #ifdef KILN_BUDGET
-        // The yardstick takes 7.2 ms on the PC these budgets are of, so 14 of it are the plan's 100 ms and 2.8 are 20 ms. The load
-        // takes about 10 (72 ms there); 10 to 11.5 on a runner with every core busy, where it took 161 ms.
-        CHECK(best < 14 * unit, "the plan's load: under 100 ms at -O2 on the PC (P1-PLAN.md 5.3)");
-        CHECK(glob_ms < 2.8 * unit, "a glob with a literal prefix looks at the entries with that prefix only");
+        // The yardstick takes about 10 ms where the load takes 85, so 10 of it are the plan's 100 ms and 2 are 20 ms. The load
+        // takes 6 to 9 of it, also with every core busy, where it took 160 ms.
+        CHECK(best < 10 * unit, "the plan's load: under 100 ms at -O2 on an unloaded machine (P1-PLAN.md 5.3)");
+        CHECK(glob_ms < 2 * unit, "a glob with a literal prefix looks at the entries with that prefix only");
 #endif
     }
 
