@@ -96,7 +96,9 @@ public sealed partial class UiKit
         {
             // a frame the kit's rails were not asked in before (a page left and back): a button found down is not known to
             // have been pressed here
-            _railWasDown = frame == 0 || frame == _railFrame + 1 ? _railDown : down;
+            var follows = frame == 0 || frame == _railFrame + 1;
+            _railWasDown = follows ? _railDown : down;
+            if (!follows) _railDrag = null;  // nor is the thumb held then still held now
             (_railDown, _railFrame) = (down, frame);
         }
         if (!_railDown) _railDrag = null;
