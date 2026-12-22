@@ -1,9 +1,10 @@
 //! Tauri commands: installing mod updates (kiln_manage::updates::{apply, before, choice, auto, history}; contracts.md
-//! section 9, catalog.md "Updating mods"). Direct builds only: a build without the self-update (Nexus Mods) has none of
-//! the installing compiled in and answers `unsupported`.
+//! section 9, catalog.md "Updating mods"). Direct builds only: a build without the self-update (Nexus Mods) has neither
+//! this module nor its commands (lib.rs, `generate_handler!`).
 //!
 //! The launcher's part of the engine's contract:
-//! - at its start [`startup`] finishes or takes back what a crash left;
+//! - at its start [`startup`] finishes or takes back what a crash left, then what waited for a game goes in: the game
+//!   may have closed while no launcher ran;
 //! - first thing at Play (before the cook) the window asks `mod_updates_apply_queued`, and a game that closes
 //!   runs [`after_close`]: what waited for it goes in, with no network;
 //! - a game that runs *or is being started* counts as running for everything else, so nothing is written under a start;
@@ -17,7 +18,6 @@ use tauri::AppHandle;
 /// The task of the pass that updates by itself: Play cancels it, and it never counts as "Kiln is busy".
 pub(crate) const AUTO_TASK: &str = "mod_updates_auto";
 
-#[cfg(feature = "self-update")]
 mod imp {
     use super::*;
     use crate::commands::app::{launcher_log, spawn_task, to_value};
@@ -38,11 +38,20 @@ mod imp {
     use std::sync::Mutex;
     use tauri::Emitter;
 
-    /// What waited for a game and went in (or could not) after it closed: the window says it.
-    pub(super) const APPLIED_EVENT: &str = "kiln://mod-updates-applied";
+    /// There is something in [`news`] for the window: it asks for it (`mod_updates_news`).
+    const NEWS_EVENT: &str = "kiln://mod-updates-news";
 
-    /// Sentences from the launcher's start that the window has not shown yet.
-    static NOTES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    /// What nobody pressed a button for and the player has not been told yet. The window asks when it opens and at every
+    /// event, so nothing is lost while it loads.
+    #[derive(Debug, Default, Serialize)]
+    pub(super) struct News {
+        /// Sentences from the launcher's start.
+        notes: Vec<String>,
+        /// What waited for a game and went in, or could not, after it closed.
+        applied: Vec<Outcome>,
+    }
+
+    static NEWS: Mutex<News> = Mutex::new(News { notes: Vec::new(), applied: Vec::new() });
 
     /// The game runs, or this launcher is starting it: its mods are read before its process can be seen.
     fn running_or_starting(g: &GameInstall) -> kiln_manage::Result<bool> {
@@ -122,19 +131,18 @@ mod imp {
         kind: ModKind,
         id: String,
         history: u64,
-        /// The version "Go back to" returns to.
+        /// The version "Go back to" returns to, and its hash: the menu's own "Roll back" to the same one is left out.
         version: String,
+        hash: String,
     }
 
     /// The mods of the profile a modpack brings, taken over or not.
     fn packs(dirs: &DataDirs, profile: &Profile) -> Vec<Pack> {
-        let Ok(Some(instance)) = pack::instance(dirs, &profile.id) else { return Vec::new() };
+        let Ok(pins) = pack::Pins::of(dirs, &profile.id) else { return Vec::new() };
         ModKind::ALL.into_iter().flat_map(|kind| profile.mods.list(kind).iter().map(move |m| (kind, m.id.clone()))).filter_map(|(kind, id)| {
-            if instance.managed.contains(&choice::key(kind, &id)) {
-                return Some(Pack { kind, id, pack: instance.name.clone(), managed: true });
-            }
-            let pack = pack::pinned_by(dirs, &profile.id, kind, &id).ok().flatten()?;
-            Some(Pack { kind, id, pack, managed: false })
+            let managed = pins.taken_over(kind, &id).is_some();
+            let pack = pins.taken_over(kind, &id).or_else(|| pins.by(kind, &id))?.to_string();
+            Some(Pack { kind, id, pack, managed })
         }).collect()
     }
 
@@ -146,7 +154,7 @@ mod imp {
             for c in e.changes.iter().filter(|c| c.from != c.to) {
                 let has = profile.mods.list(c.kind).iter().any(|m| m.id == c.id && m.version == c.to.version && m.hash == c.to.hash);
                 if has && !out.iter().any(|g| g.kind == c.kind && g.id == c.id) {
-                    out.push(GoBack { kind: c.kind, id: c.id.clone(), history: e.id, version: c.from.version.clone() });
+                    out.push(GoBack { kind: c.kind, id: c.id.clone(), history: e.id, version: c.from.version.clone(), hash: c.from.hash.clone() });
                 }
             }
         }
@@ -215,26 +223,35 @@ mod imp {
         .await
     }
 
-    /// The downloads of the plan's groups go in, except a group that would bring a mod the plan did not show (one the
-    /// new version needs, added or switched on): that one comes back in `asks`, and [`switch`] takes the answer.
-    fn run(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, progress: &mut dyn Progress) -> Result<(Vec<Outcome>, Vec<Ready>), Error> {
+    /// A downloaded group that waits for a yes: it would change a mod the player did not agree to.
+    #[derive(Debug, Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Ask {
+        #[serde(flatten)]
+        ready: Ready,
+        /// `<kind>/<id>` of those mods: added, switched on, or updated along although the player left them out.
+        brings: Vec<String>,
+    }
+
+    /// The downloads of the plan's groups go in, except a group that would change a mod beside the ones the player saw
+    /// and chose: that one comes back in `asks`, and [`switch`] takes the answer.
+    fn run(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, progress: &mut dyn Progress) -> Result<(Vec<Outcome>, Vec<Ask>), Error> {
         let fetched = apply::fetch(ctx, plan, groups, progress)?;
-        let (mut outcomes, mut asks) = (Vec::new(), Vec::new());
+        let (mut agreed, mut asks) = (Vec::new(), Vec::new());
         for ready in fetched.ready {
-            if brings_more(plan, &ready) {
-                asks.push(ready);
-                continue;
-            }
-            progress.stage("switch");
-            outcomes.push(apply::switch(ctx, &ready)?);
+            let brings = brought(plan, groups, &ready);
+            if brings.is_empty() { agreed.push(ready) } else { asks.push(Ask { ready, brings }) }
         }
+        let mut outcomes = apply::switch_each(ctx, &agreed, progress);
         outcomes.extend(fetched.failed.into_iter().map(Outcome::Failed));
         Ok((outcomes, asks))
     }
 
-    fn brings_more(plan: &Plan, ready: &Ready) -> bool {
-        let shown = plan.groups.iter().find(|g| g.id == ready.group);
-        ready.mods.iter().any(|m| !shown.is_some_and(|g| g.mods.iter().any(|p| p.kind == m.kind && p.id == m.id)))
+    /// The mods of `ready` that no chosen group of the plan shows. (Groups that turn out to need each other are one after
+    /// the download: each of them was shown.)
+    fn brought(plan: &Plan, groups: Option<&[String]>, ready: &Ready) -> Vec<String> {
+        let chosen: Vec<_> = plan.groups.iter().filter(|g| groups.is_none_or(|ids| ids.contains(&g.id))).flat_map(|g| &g.mods).collect();
+        ready.mods.iter().filter(|m| !chosen.iter().any(|p| p.kind == m.kind && p.id == m.id)).map(|m| choice::key(m.kind, &m.id)).collect()
     }
 
     pub(super) async fn update(app: AppHandle, game_id: Option<String>, plan: Value, groups: Option<Vec<String>>) -> Result<TaskId, Error> {
@@ -291,16 +308,19 @@ mod imp {
         std::thread::spawn(move || {
             let _writing = crate::state::writing();
             match dirs().and_then(|d| apply_queued(&d, None, &running_or_starting)) {
-                Ok(outcomes) if outcomes.iter().any(|o| !matches!(o, Outcome::Waiting(_))) => {
-                    let _ = app.emit(APPLIED_EVENT, &outcomes);
+                Ok(outcomes) => {
+                    let ended: Vec<Outcome> = outcomes.into_iter().filter(|o| !matches!(o, Outcome::Waiting(_))).collect();
+                    if !ended.is_empty() {
+                        NEWS.lock().unwrap_or_else(|e| e.into_inner()).applied.extend(ended);
+                        let _ = app.emit(NEWS_EVENT, ());
+                    }
                 }
-                Ok(_) => {}
                 Err(e) => launcher_log("updates", &format!("what waited for the game did not go in: {}", e.message)),
             }
         });
     }
 
-    pub(crate) fn startup(dirs: &DataDirs) {
+    pub(crate) fn startup(app: AppHandle, dirs: &DataDirs) {
         let mut notes = Vec::new();
         let switched = with_ctx(dirs, None, &running_or_starting, apply::recover);
         for part in [switched, before::recover(dirs, &running_or_starting)] {
@@ -312,11 +332,15 @@ mod imp {
         for line in &notes {
             launcher_log("updates", line);
         }
-        NOTES.lock().unwrap_or_else(|e| e.into_inner()).extend(notes);
+        NEWS.lock().unwrap_or_else(|e| e.into_inner()).notes.extend(notes);
+        // the game may have closed while no launcher ran
+        if apply::queued(dirs).is_ok_and(|q| !q.is_empty()) {
+            after_close(app);
+        }
     }
 
-    pub(super) fn notes() -> Vec<String> {
-        std::mem::take(&mut NOTES.lock().unwrap_or_else(|e| e.into_inner()))
+    pub(super) fn news() -> News {
+        std::mem::take(&mut NEWS.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     pub(super) async fn cancel(profile: String, group: String) -> Result<bool, Error> {
@@ -422,6 +446,29 @@ mod imp {
             assert_eq!(kiln_from("not a version", Some(&next)), None);
         }
 
+        /// Only a mod the player did not see or left out is asked about. Groups of the plan that turn out to need each
+        /// other are one after the download, and each of them was agreed to.
+        #[test]
+        fn a_question_is_about_what_the_player_did_not_choose() {
+            let of = |id: &str| LibraryRef { kind: ModKind::Kiln, id: id.into(), version: "1.1.0".into(), hash: String::new() };
+            let planned = |id: &str| apply::PlanMod {
+                kind: ModKind::Kiln, id: id.into(), name: id.into(), from: of(id), version: "1.2.0".into(), source: apply::Source::Library { hash: String::new() },
+                fit: kiln_manage::updates::status::Compatibility::Compatible, side: None, shared_with_server: false, published: None, notes: None, size: None,
+                data_too_big: false, confirmed: false, page_url: None,
+            };
+            let plan = Plan {
+                profile: "main".into(), blocked: Vec::new(), running: None, server_bound: false, keeps_none: false, download_bytes: 0,
+                groups: ["tool", "lib"].map(|id| apply::Group { id: format!("kiln/{id}"), mods: vec![planned(id)] }).into(),
+            };
+            let ready = |ids: &[&str]| Ready { profile: "main".into(), created: String::new(), group: "kiln/tool".into(), notes: Vec::new(),
+                mods: ids.iter().map(|id| apply::ReadyMod { kind: ModKind::Kiln, id: id.to_string(), name: id.to_string(), from: None, to: of(id), switch_on: false }).collect() };
+            let none: [String; 0] = [];
+            assert_eq!(brought(&plan, None, &ready(&["tool", "lib"])), none);
+            assert_eq!(brought(&plan, None, &ready(&["tool", "lib", "extra"])), ["kiln/extra"]);
+            // Update all with "lib" switched off
+            assert_eq!(brought(&plan, Some(&["kiln/tool".to_string()]), &ready(&["tool", "lib"])), ["kiln/lib"]);
+        }
+
         /// "Go back to X" is offered for the version the profile has now, from the newest update that brought it; not
         /// after an Undo, not once the player picked another version, and not for a deleted profile of the same id.
         #[test]
@@ -442,6 +489,7 @@ mod imp {
                 entry(2, "1.1.0", "1.2.0", "now", false), entry(1, "1.0.0", "1.1.0", "now", false)];
             let back = |p: &Profile| go_back(&entries, p).iter().map(|g| (g.history, g.version.clone())).collect::<Vec<_>>();
             assert_eq!(back(&p), [(2, "1.1.0".to_string())]);
+            assert_eq!(go_back(&entries, &p)[0].hash, "kdh1:1.1.0");
             p.mods.kiln[0] = ProfileMod { id: "lamp".into(), version: "1.1.0".into(), hash: "kdh1:1.1.0".into(), enabled: true };
             assert_eq!(back(&p), [(1, "1.0.0".to_string())]);
             p.mods.kiln[0] = ProfileMod { id: "lamp".into(), version: "0.9.0".into(), hash: "kdh1:0.9.0".into(), enabled: true };
@@ -451,35 +499,7 @@ mod imp {
     }
 }
 
-#[cfg(feature = "self-update")]
 pub(crate) use imp::{after_close, startup};
-
-#[cfg(not(feature = "self-update"))]
-mod imp {
-    use super::*;
-    use kiln_manage::manifest::ModKind;
-    use kiln_manage::ErrorCode;
-
-    fn no<T>() -> Result<T, Error> {
-        Err(Error::new(ErrorCode::Unsupported, "This build of Kiln doesn't install mod updates."))
-    }
-
-    pub(super) async fn read_rows(_: Option<String>, _: String) -> Result<Value, Error> { no() }
-    pub(super) async fn plan(_: Option<String>, _: String, _: Option<Vec<String>>, _: Vec<String>) -> Result<Value, Error> { no() }
-    pub(super) async fn update(_: AppHandle, _: Option<String>, _: Value, _: Option<Vec<String>>) -> Result<TaskId, Error> { no() }
-    pub(super) async fn switch(_: Option<String>, _: Value) -> Result<Value, Error> { no() }
-    pub(super) async fn apply_at_play(_: String) -> Result<Value, Error> { no() }
-    pub(super) fn notes() -> Vec<String> { Vec::new() }
-    pub(super) async fn cancel(_: String, _: String) -> Result<bool, Error> { no() }
-    pub(super) async fn history_of(_: String) -> Result<Value, Error> { no() }
-    pub(super) async fn undo_preview(_: u64) -> Result<Value, Error> { no() }
-    pub(super) async fn undo(_: Option<String>, _: u64, _: Vec<String>) -> Result<Value, Error> { no() }
-    pub(super) async fn settings() -> Result<Value, Error> { no() }
-    pub(super) async fn set(_: Value) -> Result<Value, Error> { no() }
-    pub(super) async fn told(_: Vec<u64>) -> Result<(), Error> { no() }
-    pub(super) async fn manage(_: String, _: ModKind, _: String, _: bool) -> Result<(), Error> { no() }
-    pub(super) async fn automatic(_: AppHandle, _: Option<String>, _: String) -> Result<TaskId, Error> { no() }
-}
 
 /// Play does not wait for the pass that updates by itself.
 pub(crate) fn stop_automatic() {
@@ -499,8 +519,8 @@ pub async fn mod_updates_plan(game_id: Option<String>, profile: String, mods: Op
     imp::plan(game_id, profile, mods, confirmed).await
 }
 
-/// Update and Update all (a task; result `{outcomes: apply::Outcome[], asks: apply::Ready[]}`: `asks` are downloaded and
-/// wait for an answer, as they would bring a mod the plan did not show).
+/// Update and Update all (a task; result `{outcomes: apply::Outcome[], asks: (apply::Ready & {brings})[]}`: `asks` are
+/// downloaded and wait for an answer, as they would change a mod the player did not choose, `brings`).
 #[tauri::command]
 pub async fn mod_updates_update(app: AppHandle, game_id: Option<String>, plan: Value, groups: Option<Vec<String>>) -> Result<TaskId, Error> {
     imp::update(app, game_id, plan, groups).await
@@ -571,8 +591,9 @@ pub async fn mod_updates_auto(app: AppHandle, game_id: Option<String>, profile: 
     imp::automatic(app, game_id, profile).await
 }
 
-/// Sentences the launcher's start has for the player (each once).
+/// What happened without a click and was not told yet: `{notes: string[], applied: apply::Outcome[]}`, each once. Asked
+/// when the window opens and at every `kiln://mod-updates-news`.
 #[tauri::command]
-pub async fn mod_updates_notes() -> Result<Vec<String>, Error> {
-    Ok(imp::notes())
+pub async fn mod_updates_news() -> Result<Value, Error> {
+    crate::commands::app::to_value(imp::news())
 }

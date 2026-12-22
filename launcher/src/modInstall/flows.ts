@@ -3,23 +3,30 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
 import * as commands from "../api/commands";
-import type { GameId, KilnError, ProfileId } from "../api/commands";
+import type { GameId, KilnError, ProfileId, TaskId } from "../api/commands";
 import { qk } from "../api/hooks";
 import { t } from "../i18n";
 import { runTask, toast } from "../ui";
 import * as api from "./api";
 import { keyOf, type Outcome, type Plan, type Ready, type Switched, type UndoPreview, type UpdateResult } from "./api";
 
-/** The profile on screen. `flush` saves what the list still holds back, before anything reads the profile. */
+/** The profile on screen. `flush` saves what the list still holds back, before anything reads the profile (false: that
+ *  failed, and was said). */
 export interface Target { gameId: GameId; profile: ProfileId; flush: () => Promise<boolean> }
+
+/** How updates ended. `blocked`: mods whose second try found that they cannot be updated now. */
+export type Ended = UpdateResult & { blocked?: api.Blocked[] };
 
 export type Win =
   /** `mods` null: Update all. `plan` or `result` given: the window starts there. */
-  | { kind: "update"; at: Target; mods: string[] | null; plan?: Plan; result?: UpdateResult }
+  | { kind: "update"; at: Target; mods: string[] | null; plan?: Plan; result?: Ended }
   /** A mod that needs a newer Kiln. */
   | { kind: "kiln"; at: Target; blocked: api.Blocked }
   | { kind: "undo"; at: Target; history: number; preview: UndoPreview }
   | { kind: "history"; at: Target };
+
+/** An Update all that is going on: its window shows it, and may be closed meanwhile. */
+export interface Work { at: Target; plan: Plan; task: TaskId | null; canceling: boolean }
 
 interface Store {
   win: Win | null;
@@ -27,15 +34,25 @@ interface Store {
   seq: number;
   /** `<profile>/<kind>/<id>`: what its row is doing. */
   busy: Record<string, "checking" | "updating">;
+  work: Work | null;
   show: (win: Win | null) => void;
+  /** Changes the result in the open window `seq`. False: that window is closed. */
+  patch: (seq: number, change: (was: Ended) => Ended) => boolean;
   mark: (profile: ProfileId, keys: string[], state: "checking" | "updating" | null) => void;
 }
 
-export const useModInstallStore = create<Store>((set) => ({
+export const useModInstallStore = create<Store>((set, get) => ({
   win: null,
   seq: 0,
   busy: {},
+  work: null,
   show: (win) => set((s) => ({ win, seq: s.seq + 1 })),
+  patch: (seq, change) => {
+    const { win, seq: now } = get();
+    if (now !== seq || win?.kind !== "update" || !win.result) return false;
+    set({ win: { ...win, result: change(win.result) } });
+    return true;
+  },
   mark: (profile, keys, state) => set((s) => {
     const busy = { ...s.busy };
     for (const k of keys) if (state) busy[`${profile}/${k}`] = state; else delete busy[`${profile}/${k}`];
@@ -56,11 +73,12 @@ export function refresh(qc: QueryClient, profile?: ProfileId) {
   return Promise.all(keys.map((queryKey) => qc.invalidateQueries({ queryKey })));
 }
 
-/** Something only the player can decide: another mod changes too, Kiln can't tell whether it fits, a server and its
- *  players need the same version, the profile belongs to a server, or the mod's data is too big to copy. */
+/** Something the player has to know or decide first: another mod changes too, Kiln can't tell whether it fits, a server
+ *  and its players need the same version, the profile belongs to a server, the mod's data is too big to copy, or there
+ *  will be no way back. */
 export function needsAnswer(plan: Plan, key: string): boolean {
   const group = plan.groups.find((g) => g.mods.some((m) => keyOf(m) === key));
-  return !group || plan.groups.length > 1 || group.mods.length > 1 || plan.serverBound
+  return !group || plan.groups.length > 1 || group.mods.length > 1 || plan.serverBound || plan.keepsNone
     || group.mods.some((m) => m.fit !== "compatible" || m.sharedWithServer || m.dataTooBig);
 }
 
@@ -87,29 +105,45 @@ function sayWaiting(qc: QueryClient, waiting: Ready[]) {
       { actions: [{ label: t("common.cancel"), onClick: () => void cancelWaiting(qc, r.profile, r.group) }] });
 }
 
-/** Says how an update ended: messages when everything went in or waits, else the window with what did not. */
+/** How many mods did not go in. */
+export const notUpdated = (outcomes: Outcome[]) => outcomes.reduce((n, o) => n + (o.state === "failed" ? o.names.length : 0), 0);
+
+/** Says how an update ended: messages when everything went in or waits, else the window with what did not. It never
+ *  takes the place of a window the player has open: a message leads to it then. */
 export function sayResult(qc: QueryClient, at: Target, result: UpdateResult, keepsNone: boolean, plan?: Plan) {
   if (result.asks.length || result.outcomes.some((o) => o.state === "failed")) {
-    openWindow({ kind: "update", at, mods: null, plan, result });
+    const show = () => openWindow({ kind: "update", at, mods: null, plan, result });
+    if (!document.querySelector('[role="dialog"][aria-modal="true"]')) { show(); return; }
+    const failed = notUpdated(result.outcomes);
+    toast.info(failed ? t("modInstall.result.failed", { count: failed }) : t("modInstall.toast.needsAnswer"), undefined,
+      { ms: 0, actions: [{ label: t("modInstall.toast.show"), onClick: show }] });
     return;
   }
   sayUpdated(qc, at, result.outcomes.filter((o): o is Extract<Outcome, { state: "updated" }> => o.state === "updated"), keepsNone);
   sayWaiting(qc, result.outcomes.filter((o): o is Extract<Outcome, { state: "waiting" }> => o.state === "waiting"));
 }
 
-/** Downloads and switches the plan's groups. Null: it was canceled or could not start (said). */
-export async function runPlan(qc: QueryClient, at: Target, plan: Plan, groups: string[] | null): Promise<UpdateResult | null> {
+/** Downloads and switches the plan's groups. "failed": it could not start or broke off as a whole (said). `started`: its
+ *  task, which can be canceled. */
+export async function runPlan(qc: QueryClient, at: Target, plan: Plan, groups: string[] | null, started?: (task: TaskId) => void)
+  : Promise<UpdateResult | "canceled" | "failed"> {
   const keys = plan.groups.filter((g) => !groups || groups.includes(g.id)).flatMap((g) => g.mods.map(keyOf));
   store().mark(at.profile, keys, "updating");
   try {
-    return await runTask<UpdateResult>(() => api.update(at.gameId, plan, groups), { failed: t("modInstall.failedTitle") });
-  } catch {
-    return null;
+    return await runTask<UpdateResult>(async () => {
+      const task = await api.update(at.gameId, plan, groups);
+      started?.(task);
+      return task;
+    }, { failed: t("modInstall.failedTitle") });
+  } catch (e) {
+    return (e as KilnError | undefined)?.code === "canceled" ? "canceled" : "failed";
   } finally {
     await refresh(qc, at.profile).catch(() => {});
     store().mark(at.profile, keys, null);
   }
 }
+
+const sayCanceled = () => toast.info(t("modInstall.window.canceled"));
 
 /** The Update button of one mod. */
 export async function updateOne(qc: QueryClient, at: Target, key: string) {
@@ -129,8 +163,42 @@ export async function updateOne(qc: QueryClient, at: Target, key: string) {
     openWindow({ kind: "update", at, mods: [key], plan });
     return;
   }
-  const result = await runPlan(qc, at, plan, null);
-  if (result) sayResult(qc, at, result, plan.keepsNone, plan);
+  await updateNow(qc, at, plan, null);
+}
+
+/** One mod's update, answered: its row says what happens, and a message how it ended. */
+export async function updateNow(qc: QueryClient, at: Target, plan: Plan, groups: string[] | null) {
+  const result = await runPlan(qc, at, plan, groups);
+  if (result === "canceled") sayCanceled();
+  else if (result !== "failed") sayResult(qc, at, result, plan.keepsNone, plan);
+}
+
+/** Update all: its window shows the work until it is closed, and how it ended; a closed one is told in messages. */
+export async function updateMany(qc: QueryClient, at: Target, plan: Plan, groups: string[]) {
+  if (store().work) return;
+  useModInstallStore.setState({ work: { at, plan, task: null, canceling: false } });
+  const result = await runPlan(qc, at, plan, groups, (task) => {
+    const { work } = store();
+    useModInstallStore.setState({ work: work && { ...work, task } });
+    // (canceled before the task had a name)
+    if (work?.canceling) void commands.taskCancel(task).catch(() => {});
+  });
+  useModInstallStore.setState({ work: null });
+  const { win } = store();
+  const open = win?.kind === "update" && !win.mods && !win.result && win.at.profile === at.profile;
+  if (result === "canceled") sayCanceled();
+  else if (result !== "failed") {
+    if (open) openWindow({ kind: "update", at, mods: null, plan, result });
+    else sayResult(qc, at, result, plan.keepsNone, plan);
+  }
+}
+
+/** Cancel while Update all works: what did not go in yet stays as it is. */
+export function cancelWork() {
+  const { work } = store();
+  if (!work || work.canceling) return;
+  useModInstallStore.setState({ work: { ...work, canceling: true } });
+  if (work.task) void commands.taskCancel(work.task).catch((e) => toast.error(e));
 }
 
 export async function cancelWaiting(qc: QueryClient, profile: ProfileId, group: string) {
@@ -143,20 +211,22 @@ export async function cancelWaiting(qc: QueryClient, profile: ProfileId, group: 
   await refresh(qc, profile).catch(() => {});
 }
 
-/** Undo: at once when nothing needs an answer, else the window asks about the mods' data. */
-export async function goBack(qc: QueryClient, at: Target, history: number) {
+/** Undo: at once when nothing needs an answer, else the window asks about the mods' data. `list`: asked for from one
+ *  mod, so the window also says which others go back with it. -> true when it went back at once. */
+export async function goBack(qc: QueryClient, at: Target, history: number, list = false): Promise<boolean> {
   try {
-    if (!(await at.flush())) return;
+    if (!(await at.flush())) return false;
     const preview = await api.undoPreview(history);
-    if (!preview.possible || preview.mods.some((m) => m.data === "changed" || m.data === "noCopy")) {
+    const others = list && preview.mods.length + preview.leaves.length > 1;
+    if (!preview.possible || others || preview.mods.some((m) => m.data === "changed" || m.data === "noCopy")) {
       openWindow({ kind: "undo", at, history, preview });
-      return;
+      return false;
     }
   } catch (e) {
     toast.error(e, t("modInstall.undo.failed"));
-    return;
+    return false;
   }
-  await undoNow(qc, at, history, []);
+  return undoNow(qc, at, history, []);
 }
 
 /** -> true when it went back (an error is said). */
@@ -167,7 +237,7 @@ export async function undoNow(qc: QueryClient, at: Target, history: number, data
     const title = !one ? t("modInstall.toast.wentBackMany") : one.version ? t("modInstall.toast.wentBack", { name: one.name, version: one.version })
       : t("modInstall.toast.removed", { name: one.name });
     toast.ok(title, [...done.notes, ...done.notActivated].join(" ") || undefined);
-    await refresh(qc, at.profile);
+    await refresh(qc, at.profile).catch(() => {});
     return true;
   } catch (e) {
     toast.error(e, t("modInstall.undo.failed"));
@@ -195,14 +265,22 @@ export async function setChoice(qc: QueryClient, change: api.Change) {
   await refresh(qc).catch(() => {});
 }
 
-/** What waited for the game went in (or could not): after it closed, or at Play. */
+/** What waited for the game went in (or could not): after it closed, at the launcher's start, or at Play. */
 export function sayApplied(qc: QueryClient, outcomes: Outcome[]) {
   for (const o of outcomes) {
-    if (o.state === "updated")
+    // (`history` 0: the profile had it already, so it was told before)
+    if (o.state === "updated" && o.history > 0)
       toast.ok(t("modInstall.toast.afterClose", { names: o.mods.map((m) => `${m.name} ${m.to.version}`).join(", ") }), notesOf(o) || undefined);
     else if (o.state === "failed") toast.error({ ...o.error } satisfies KilnError, t("modInstall.toast.notApplied", { names: o.names.join(", ") }));
   }
   if (outcomes.some((o) => o.state !== "waiting")) void refresh(qc);
+}
+
+/** What happened without a click: said when the launcher opens and whenever there is something new. */
+export async function sayNews(qc: QueryClient) {
+  const news = await api.news();
+  for (const line of news.notes) toast.info(t("modInstall.toast.atStart"), line, { ms: 0 });
+  sayApplied(qc, news.applied);
 }
 
 /** Play's first step: what waited goes in before the game reads its mods. Never stops the start. */
@@ -211,8 +289,7 @@ export async function applyWaitingBeforePlay(gameId: GameId, qc?: QueryClient): 
     const outcomes = await api.applyQueued(gameId);
     if (qc) sayApplied(qc, outcomes);
   } catch (e) {
-    // "unsupported": this build installs no updates (the Nexus Mods build)
-    if ((e as KilnError).code !== "unsupported") toast.error(e, t("modInstall.toast.notAppliedAll"));
+    toast.error(e, t("modInstall.toast.notAppliedAll"));
   }
 }
 
@@ -223,5 +300,6 @@ export async function runAutomatic(qc: QueryClient, gameId: GameId) {
     if (!profile) return;
     const report = await runTask<api.AutoReport>(() => api.automatic(gameId, profile), { quiet: true });
     if (report.updated.length) await refresh(qc, profile);
+    else await qc.invalidateQueries({ queryKey: [ROWS_KEY] }); // why each one waits
   } catch { /* canceled by Play, or said by the list: the rows show what waits and why */ }
 }

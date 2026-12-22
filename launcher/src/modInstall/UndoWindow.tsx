@@ -18,7 +18,10 @@ export function UndoWindow({ win }: { win: Extract<Win, { kind: "undo" }> }) {
   if (!preview.possible) {
     return (
       <Modal open onClose={closeWindow} title={t("modInstall.undo.title")} footer={<Button onClick={closeWindow}>{t("common.close")}</Button>}>
-        <p data-testid="undo-window">{preview.whyNot ?? t("modInstall.undo.no")}</p>
+        <div className="k-mi" data-testid="undo-window">
+          <p>{t("modInstall.undo.no")}</p>
+          {preview.whyNot && <p className="k-hint">{preview.whyNot}</p>}
+        </div>
       </Modal>
     );
   }
@@ -66,6 +69,7 @@ export function UndoWindow({ win }: { win: Extract<Win, { kind: "undo" }> }) {
             </li>
           ))}
         </ul>
+        {preview.leaves.length > 0 && <p className="k-mi-note">{t("modInstall.undo.leaves", { names: list.format(preview.leaves) })}</p>}
       </div>
     </Modal>
   );

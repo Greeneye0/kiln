@@ -433,6 +433,7 @@ pub(crate) async fn start_game(
         // here now): held until this start's own steps are done
         let _claim = claim(&id, now_ms())?;
         // the pass that updates mods by itself never holds up Play
+        #[cfg(feature = "self-update")]
         crate::commands::mod_updates::stop_automatic();
         // the start's own steps: the profile is checked now, Steam is asked when the opener runs
         track(&id, |t| t.begin("profile", now_ms()));

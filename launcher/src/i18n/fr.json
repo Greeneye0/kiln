@@ -9612,7 +9612,7 @@
     "whatsNew": "Nouveautés",
     "checking": "Vérification…",
     "updating": "Mise à jour…",
-    "waiting": "Prêt. La mise à jour s'installe quand vous fermez le jeu.",
+    "waiting": "Prêt. S'installe quand vous fermez le jeu.",
     "openPage": "Ouvrir la page",
     "checkAgain": "Vérifier à nouveau",
     "tryAgain": "Réessayer",
@@ -9633,23 +9633,23 @@
       "notChecked": "Impossible de vérifier {name}. Vérifiez à nouveau.",
       "sourceMoved": "{name} indique désormais une autre source de mise à jour. Confirmez-la dans le menu du mod, puis vérifiez à nouveau.",
       "notNewer": "{name} n'a pas de version plus récente.",
-      "noChecksum": "Le téléchargement de {name} n'a pas de somme de contrôle. Récupérez-le sur sa page.",
+      "noChecksum": "Kiln ne peut pas vérifier le téléchargement de {name}. Récupérez-le sur sa page.",
       "needsNewerKiln": "{name} {version} demande un Kiln plus récent.",
       "notPremium": "Nexus Mods demande Premium pour télécharger {name} ici. Récupérez-le sur sa page.",
       "pinned": "{name} vient d'un modpack et se met à jour avec lui.",
       "stays": "Vous avez choisi de rester sur cette version de {name}.",
-      "undone": "Vous êtes revenu en arrière depuis {name} {version}. Elle reste dans la liste des versions du mod.",
+      "undone": "Vous avez quitté {name} {version}. Cette version reste dans la liste des versions du mod.",
       "unavailable": "{name} ne peut pas être mis à jour ici."
     },
     "short": {
       "notChecked": "Vérification impossible",
       "notNewer": "Pas de version plus récente",
-      "noChecksum": "Téléchargement sans somme de contrôle",
+      "noChecksum": "Kiln ne peut pas vérifier son téléchargement",
       "needsNewerKiln": "Demande un Kiln plus récent",
       "notPremium": "Nexus Mods demande Premium pour cela",
       "pinned": "Apporté par un modpack",
       "stays": "Vous restez sur cette version",
-      "undone": "Vous êtes revenu depuis cette version",
+      "undone": "Vous avez quitté cette version",
       "unavailable": "Impossible à mettre à jour ici"
     },
     "ask": {
@@ -9663,7 +9663,8 @@
       "brings": "{name} a aussi besoin de {others}. L'ajouter également ?",
       "authors": "{name} indique désormais d'autres auteurs : {candidate}. Votre copie est de {installed}.",
       "authorsUnknown": "Kiln ne peut pas savoir qui a fait cette version de {name}.",
-      "notInstalled": "Cette version de {name} vient d'un pack Crucible que vous n'avez pas."
+      "notInstalled": "Cette version de {name} vient d'un pack Crucible que vous n'avez pas.",
+      "canGoBack": "Si ça ne marche pas, vous pourrez revenir à {from}."
     },
     "window": {
       "title": "Mettre à jour",
@@ -9679,7 +9680,25 @@
       "size": "{size} à télécharger",
       "published": "Sortie : {date}",
       "fromPack": "Du pack Crucible {pack}",
-      "changes": "Lire les changements"
+      "changes": "Lire les changements",
+      "unknown": {
+        "one": "Kiln ne peut pas savoir si {count} de ces mods convient à votre jeu.",
+        "other": "Kiln ne peut pas savoir si {count} de ces mods conviennent à votre jeu."
+      },
+      "unknownBack": "Si l'un d'eux ne marche pas, vous pourrez revenir à votre version actuelle.",
+      "leaveOut": "Les laisser de côté",
+      "notes": "Nouveautés de {version}",
+      "background": "Continuer en arrière-plan",
+      "canceling": "Annulation…",
+      "canceled": "Annulé. Rien n'a été modifié.",
+      "notCheckedMany": {
+        "one": "Impossible de vérifier {count} mod. Vérifiez à nouveau.",
+        "other": "Impossible de vérifier {count} mods. Vérifiez à nouveau."
+      },
+      "pinnedMany": {
+        "one": "{count} mod vient d'un modpack et se met à jour avec lui.",
+        "other": "{count} mods viennent d'un modpack et se mettent à jour avec lui."
+      }
     },
     "result": {
       "done": {
@@ -9696,15 +9715,16 @@
     },
     "fail": {
       "network": "Le téléchargement s'est interrompu.",
-      "hashMismatch": "Le fichier n'est pas celui qu'annonce la publication : rien n'a changé.",
-      "refused": "Un autre mod ne fonctionnerait plus : rien n'a changé.",
+      "hashMismatch": "Le fichier téléchargé n'est pas celui que sa page annonce, donc rien n'a changé.",
+      "refused": "Kiln ne l'a pas installé, donc rien n'a changé.",
       "needsKiln": "Il demande un Kiln plus récent.",
       "unsupported": "Kiln ne peut pas utiliser ce fichier.",
       "changed": "Vos mods ont changé entre-temps.",
-      "gone": "Le profil ou l'ancienne version a disparu.",
+      "gone": "Le profil ou la nouvelle version n'existe plus.",
       "disk": "Kiln n'a pas pu écrire ses fichiers. Vérifiez que le disque n'est pas plein.",
       "canceled": "Vous avez annulé.",
-      "unknown": "Il n'a pas été installé."
+      "unknown": "Il n'a pas été installé.",
+      "stops": "{other} ne marcherait plus, donc rien n'a changé."
     },
     "wait": {
       "prefix": "Pas mis à jour tout seul : {why}",
@@ -9753,7 +9773,9 @@
       "afterClose": "Mis à jour après la fermeture du jeu : {names}",
       "notApplied": "{names} n'a pas été mis à jour",
       "notAppliedAll": "Les mises à jour en attente n'ont pas été installées",
-      "atStart": "À propos de votre dernière mise à jour"
+      "atStart": "À propos de votre dernière mise à jour",
+      "needsAnswer": "Une mise à jour attend votre réponse",
+      "show": "Afficher"
     },
     "undo": {
       "title": "Revenir en arrière",
@@ -9767,7 +9789,8 @@
       "keepData": "Garder les données d'aujourd'hui",
       "oldData": "Utiliser les données d'avant",
       "alsoFor": "Cela les change aussi pour {profiles}.",
-      "noCopy": "Il n'y a pas de copie de ses données d'avant : celles d'aujourd'hui restent."
+      "noCopy": "Il n'y a pas de copie de ses données d'avant : celles d'aujourd'hui restent.",
+      "leaves": "Retiré à nouveau, car la mise à jour l'avait ajouté : {names}"
     },
     "history": {
       "open": "Ce qui a changé",
@@ -9778,7 +9801,7 @@
     },
     "settings": {
       "automatic": "Mettre les mods à jour tout seuls",
-      "automaticHint": "Seulement les mods réglés sur Automatiques. Kiln cherche une fois par jour.",
+      "automaticHint": "Kiln vérifie une fois par jour et met à jour les mods que vous réglez sur Automatiques dans leurs détails. Une nouvelle version attend d'abord un jour.",
       "shared": "Aussi les mods dont le serveur et ses joueurs ont besoin dans la même version",
       "sharedHint": "Laissez désactivé, sauf si vous savez que votre serveur accepte une autre version.",
       "newer": "Un Kiln Launcher plus récent a enregistré ces choix : les mises à jour automatiques sont désactivées.",

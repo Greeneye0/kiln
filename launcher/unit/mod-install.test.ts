@@ -6,24 +6,25 @@ import { t } from "../src/i18n";
 import en from "../src/i18n/en.json";
 import type { Blocked, Failed, Plan, PlanMod, Rule, Why } from "../src/modInstall/api";
 import { needsAnswer } from "../src/modInstall/flows";
-import { blockedSentence, failedSentence, shortWhy, waitingSentence } from "../src/modInstall/words";
+import { blockedSentence, failedSentence, plainNotes, questionAbout, shortWhy, waitingSentence } from "../src/modInstall/words";
 
 const mod = (id: string, over: Partial<PlanMod> = {}): PlanMod => ({
   kind: "kiln", id, name: id, from: { kind: "kiln", id, version: "1.0.0", hash: "h" }, version: "1.1.0", source: { provider: "github" },
-  fit: "compatible", side: "client", sharedWithServer: false, published: null, size: 1, dataTooBig: false, confirmed: false, pageUrl: null, ...over,
+  fit: "compatible", side: "client", sharedWithServer: false, published: null, size: 1, dataTooBig: false, confirmed: false, pageUrl: null, notes: null, ...over,
 } as PlanMod);
 const plan = (groups: PlanMod[][], over: Partial<Plan> = {}): Plan =>
   ({ profile: "p", groups: groups.map((mods) => ({ id: `kiln/${mods[0].id}`, mods })), blocked: [], running: null, serverBound: false, keepsNone: false, downloadBytes: 1, ...over });
 
 describe("Update is one click unless something needs an answer", () => {
-  test("one mod that fits goes by itself, also while the game runs or with no way back (both are said after)", () => {
+  test("one mod that fits goes by itself, also while the game runs (that is said after)", () => {
     expect(needsAnswer(plan([[mod("a")]]), "kiln/a")).toBe(false);
-    expect(needsAnswer(plan([[mod("a")]], { running: "enshrouded", keepsNone: true }), "kiln/a")).toBe(false);
+    expect(needsAnswer(plan([[mod("a")]], { running: "enshrouded" }), "kiln/a")).toBe(false);
   });
   test("each reason of the design opens the window", () => {
     for (const over of [{ fit: "unknown" }, { sharedWithServer: true }, { dataTooBig: true }] as Partial<PlanMod>[])
       expect(needsAnswer(plan([[mod("a", over)]]), "kiln/a"), JSON.stringify(over)).toBe(true);
     expect(needsAnswer(plan([[mod("a")]], { serverBound: true }), "kiln/a")).toBe(true);
+    expect(needsAnswer(plan([[mod("a")]], { keepsNone: true }), "kiln/a")).toBe(true);
     expect(needsAnswer(plan([[mod("a"), mod("b")]]), "kiln/a")).toBe(true);
     expect(needsAnswer(plan([[mod("a")], [mod("b")]]), "kiln/a")).toBe(true);
     // nothing to update for the mod: the window says why
@@ -59,7 +60,7 @@ describe("every reason is a sentence of the launcher's own", () => {
     expect(waitingSentence(t, { ...waiting, rules: [], blocked: "no-checksum" })).toBe(en.modInstall.short.noChecksum);
   });
   const failed = (code: string, over: Partial<Failed> = {}, detail?: unknown): Failed =>
-    ({ group: "kiln/a", names: ["New Items"], error: { code, message: "engine words", detail }, api: null, ...over }) as Failed;
+    ({ group: "kiln/a", names: ["New Items"], mods: ["kiln/a"], error: { code, message: "engine words", detail }, api: null, ...over }) as Failed;
   test("why a mod did not go in: no codes, the engine's words only where ours cannot name the thing", () => {
     for (const code of ["network", "hash_mismatch", "refused", "unsupported", "conflict", "not_found", "permission", "io", "canceled", "internal"]) {
       const s = failedSentence(t, failed(code));
@@ -75,5 +76,31 @@ describe("every reason is a sentence of the launcher's own", () => {
     expect(s.text).toContain("mallory, x");
     expect(s.text).toContain("ember");
     for (const reason of ["unknown", "not-installed"]) said(failedSentence(t, failed("conflict", {}, { reason })).text);
+  });
+  test("a yes is asked for the mod the question names, not for its whole group", () => {
+    const group = { group: "kiln/a", mods: ["kiln/a", "kiln/b"], names: ["A", "B"] };
+    const asks = failed("conflict", group, { reason: "authors", mod: "kiln/b", name: "B", installed: ["ember"], candidate: ["mallory"] });
+    expect(questionAbout(asks)).toBe("kiln/b");
+    expect(failedSentence(t, asks).text).toStartWith("B now names other authors");
+    expect(questionAbout(failed("conflict", group, { reason: "unknown" }))).toBe("kiln/a");
+  });
+  test("a refused update names the mod it would stop, or says only what is known", () => {
+    expect(failedSentence(t, failed("refused", {}, { stops: "Loot Tables" }))).toEqual({ text: "Loot Tables would stop working, so nothing changed.", detail: null });
+    expect(failedSentence(t, failed("refused"))).toEqual({ text: en.modInstall.fail.refused, detail: "engine words" });
+  });
+});
+
+describe("an author's notes are plain text", () => {
+  test("the marks go, the words stay, and nothing becomes markup", () => {
+    expect(plainNotes("## Fixed\n\n- **Chests** open, see [the page](https://example.org/a)\n* two\n\n\n\n![shot](https://example.org/b.png) <b>x</b> <!-- hidden -->"))
+      .toBe("Fixed\n\n\u2022 Chests open, see the page\n\u2022 two\n\nshot <b>x</b>");
+    expect(plainNotes("2 * 3 * 4, snake_case_name, a - b")).toBe("2 * 3 * 4, snake_case_name, a - b");
+  });
+  test("text made to be slow is not", () => {
+    for (const s of ["[".repeat(20_000), "<!--".repeat(5_000), "**".repeat(10_000), "[a](".repeat(5_000), " ".repeat(20_000), "\n".repeat(20_000)]) {
+      const at = performance.now();
+      plainNotes(s);
+      expect(performance.now() - at, s.slice(0, 8)).toBeLessThan(400);
+    }
   });
 });

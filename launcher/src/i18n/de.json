@@ -9449,7 +9449,7 @@
     "whatsNew": "Was ist neu",
     "checking": "Wird geprüft…",
     "updating": "Wird aktualisiert…",
-    "waiting": "Bereit. Das Update wird eingebaut, wenn du das Spiel schließt.",
+    "waiting": "Wird eingebaut, sobald das Spiel zu ist.",
     "openPage": "Seite öffnen",
     "checkAgain": "Erneut prüfen",
     "tryAgain": "Nochmal versuchen",
@@ -9470,7 +9470,7 @@
       "notChecked": "{name} konnte nicht geprüft werden. Prüfe erneut.",
       "sourceMoved": "{name} nennt jetzt eine andere Update-Quelle. Bestätige sie im Menü der Mod und prüfe dann erneut.",
       "notNewer": "Von {name} gibt es keine neuere Version.",
-      "noChecksum": "Der Download von {name} hat keine Prüfsumme. Hol ihn dir von der Seite der Mod.",
+      "noChecksum": "Kiln kann den Download von {name} nicht prüfen. Hol ihn von der Seite der Mod.",
       "needsNewerKiln": "{name} {version} braucht ein neueres Kiln.",
       "notPremium": "Zum Herunterladen von {name} verlangt Nexus Mods hier Premium. Hol die Datei von der Seite der Mod.",
       "pinned": "{name} kommt aus einem Modpack und wird mit ihm aktualisiert.",
@@ -9481,7 +9481,7 @@
     "short": {
       "notChecked": "Konnte nicht prüfen",
       "notNewer": "Keine neuere Version",
-      "noChecksum": "Der Download hat keine Prüfsumme",
+      "noChecksum": "Kiln kann den Download nicht prüfen",
       "needsNewerKiln": "Braucht ein neueres Kiln",
       "notPremium": "Nexus Mods verlangt dafür Premium",
       "pinned": "Kommt aus einem Modpack",
@@ -9500,7 +9500,8 @@
       "brings": "{name} braucht außerdem {others}. Auch hinzufügen?",
       "authors": "{name} nennt jetzt andere Autoren: {candidate}. Deine Kopie ist von {installed}.",
       "authorsUnknown": "Kiln kann nicht sagen, wer diese Version von {name} gemacht hat.",
-      "notInstalled": "Diese Version von {name} kommt aus einem Crucible-Pack, das du nicht hast."
+      "notInstalled": "Diese Version von {name} kommt aus einem Crucible-Pack, das du nicht hast.",
+      "canGoBack": "Wenn sie nicht läuft, kannst du auf {from} zurück."
     },
     "window": {
       "title": "Updaten",
@@ -9516,7 +9517,25 @@
       "size": "{size} Download",
       "published": "Erschienen: {date}",
       "fromPack": "Aus dem Crucible-Pack {pack}",
-      "changes": "Änderungen lesen"
+      "changes": "Änderungen lesen",
+      "unknown": {
+        "one": "Kiln kann bei {count} dieser Mods nicht sagen, ob sie zu deinem Spiel passt.",
+        "other": "Kiln kann bei {count} dieser Mods nicht sagen, ob sie zu deinem Spiel passen."
+      },
+      "unknownBack": "Wenn eine nicht läuft, kannst du auf deine jetzige Version zurück.",
+      "leaveOut": "Diese auslassen",
+      "notes": "Neu in {version}",
+      "background": "Im Hintergrund weitermachen",
+      "canceling": "Wird abgebrochen…",
+      "canceled": "Abgebrochen. Es wurde nichts geändert.",
+      "notCheckedMany": {
+        "one": "{count} Mod konnte nicht geprüft werden. Prüfe sie erneut.",
+        "other": "{count} Mods konnten nicht geprüft werden. Prüfe sie erneut."
+      },
+      "pinnedMany": {
+        "one": "{count} Mod kommt aus einem Modpack und wird mit ihm aktualisiert.",
+        "other": "{count} Mods kommen aus einem Modpack und werden mit ihm aktualisiert."
+      }
     },
     "result": {
       "done": {
@@ -9533,15 +9552,16 @@
     },
     "fail": {
       "network": "Der Download ist abgebrochen.",
-      "hashMismatch": "Die Datei ist nicht die, die das Release angibt. Nichts wurde geändert.",
-      "refused": "Eine andere Mod würde dann nicht mehr laufen. Nichts wurde geändert.",
+      "hashMismatch": "Der Download ist nicht die Datei, die auf der Seite steht. Es wurde nichts geändert.",
+      "refused": "Kiln hat das Update nicht eingebaut. Es wurde nichts geändert.",
       "needsKiln": "Braucht ein neueres Kiln.",
       "unsupported": "Kiln kann diese Datei nicht verwenden.",
       "changed": "Deine Mods haben sich inzwischen geändert.",
-      "gone": "Das Profil oder die alte Version ist nicht mehr da.",
+      "gone": "Das Profil oder die neue Version ist weg.",
       "disk": "Kiln konnte seine Dateien nicht schreiben. Prüfe, ob die Festplatte voll ist.",
       "canceled": "Du hast abgebrochen.",
-      "unknown": "Wurde nicht eingebaut."
+      "unknown": "Wurde nicht eingebaut.",
+      "stops": "{other} würde nicht mehr laufen. Es wurde nichts geändert."
     },
     "wait": {
       "prefix": "Nicht von selbst aktualisiert: {why}",
@@ -9590,7 +9610,9 @@
       "afterClose": "Nach dem Schließen des Spiels aktualisiert: {names}",
       "notApplied": "{names} wurde nicht aktualisiert",
       "notAppliedAll": "Die wartenden Updates wurden nicht eingebaut",
-      "atStart": "Zu deinem letzten Update"
+      "atStart": "Zu deinem letzten Update",
+      "needsAnswer": "Ein Update braucht deine Antwort",
+      "show": "Anzeigen"
     },
     "undo": {
       "title": "Zurückgehen",
@@ -9604,7 +9626,8 @@
       "keepData": "Heutige Daten behalten",
       "oldData": "Daten von vorher verwenden",
       "alsoFor": "Das ändert sie auch für {profiles}.",
-      "noCopy": "Von den Daten von vorher gibt es keine Kopie, die heutigen bleiben also."
+      "noCopy": "Von den Daten von vorher gibt es keine Kopie, die heutigen bleiben also.",
+      "leaves": "Kommt wieder weg, weil das Update es mitgebracht hat: {names}"
     },
     "history": {
       "open": "Was sich geändert hat",
@@ -9615,7 +9638,7 @@
     },
     "settings": {
       "automatic": "Mods von selbst aktualisieren",
-      "automaticHint": "Nur Mods, die du auf Automatisch stellst. Kiln sucht einmal am Tag.",
+      "automaticHint": "Kiln prüft einmal am Tag und aktualisiert die Mods, die du in ihren Details auf Automatisch stellst. Eine neue Version wartet erst einen Tag.",
       "shared": "Auch Mods, die ein Server und seine Spieler in derselben Version brauchen",
       "sharedHint": "Lass das aus, außer du weißt, dass dein Server eine andere Version annimmt.",
       "newer": "Ein neuerer Kiln Launcher hat diese Auswahl gespeichert, deshalb sind automatische Updates aus.",

@@ -9841,7 +9841,7 @@
       "notChecked": "无法检查 {name}。请重新检查。",
       "sourceMoved": "{name} 现在指向了另一个更新来源。请在模组菜单中确认,然后重新检查。",
       "notNewer": "{name} 没有更新的版本。",
-      "noChecksum": "{name} 的下载没有校验和,请从它的页面获取。",
+      "noChecksum": "Kiln 无法核对 {name} 的下载文件。请从它的页面获取。",
       "needsNewerKiln": "{name} {version} 需要更新版本的 Kiln。",
       "notPremium": "在这里下载 {name} 需要 Nexus Mods Premium。请从它的页面获取。",
       "pinned": "{name} 来自整合包,会随整合包一起更新。",
@@ -9852,7 +9852,7 @@
     "short": {
       "notChecked": "无法检查",
       "notNewer": "没有新版本",
-      "noChecksum": "下载没有校验和",
+      "noChecksum": "Kiln 无法核对它的下载文件",
       "needsNewerKiln": "需要更新版本的 Kiln",
       "notPremium": "需要 Nexus Mods Premium",
       "pinned": "来自整合包",
@@ -9871,7 +9871,8 @@
       "brings": "{name} 还需要 {others}。一起添加吗?",
       "authors": "{name} 现在标注了其他作者:{candidate}。你现有的副本来自 {installed}。",
       "authorsUnknown": "Kiln 无法判断 {name} 的这个版本是谁制作的。",
-      "notInstalled": "{name} 的这个版本来自你没有的 Crucible 整合包。"
+      "notInstalled": "{name} 的这个版本来自你没有的 Crucible 整合包。",
+      "canGoBack": "如果用不了,可以回退到 {from}。"
     },
     "window": {
       "title": "更新",
@@ -9887,7 +9888,22 @@
       "size": "需下载 {size}",
       "published": "发布于 {date}",
       "fromPack": "来自 Crucible 整合包 {pack}",
-      "changes": "查看更新说明"
+      "changes": "查看更新说明",
+      "unknown": {
+        "other": "Kiln 无法判断其中 {count} 个模组是否适合你的游戏。"
+      },
+      "unknownBack": "如果有模组用不了,可以回退到现在的版本。",
+      "leaveOut": "不更新这些",
+      "notes": "{version} 的更新内容",
+      "background": "在后台继续",
+      "canceling": "正在取消…",
+      "canceled": "已取消,没有任何更改。",
+      "notCheckedMany": {
+        "other": "有 {count} 个模组无法检查。请重新检查。"
+      },
+      "pinnedMany": {
+        "other": "有 {count} 个模组来自整合包,会随整合包一起更新。"
+      }
     },
     "result": {
       "done": {
@@ -9902,15 +9918,16 @@
     },
     "fail": {
       "network": "下载中断了。",
-      "hashMismatch": "文件与发布页所列不符,因此没有做任何改动。",
-      "refused": "会导致另一个模组无法运行,因此没有做任何改动。",
+      "hashMismatch": "下载的文件与页面上列出的不一致,因此没有做任何更改。",
+      "refused": "Kiln 没有安装它,因此没有任何更改。",
       "needsKiln": "需要更新版本的 Kiln。",
       "unsupported": "Kiln 无法使用此文件。",
       "changed": "在此期间你的模组发生了变化。",
-      "gone": "配置方案或旧版本已不存在。",
+      "gone": "配置或新版本已经不在了。",
       "disk": "Kiln 无法写入文件。请确认磁盘未满。",
       "canceled": "你已取消。",
-      "unknown": "没有生效。"
+      "unknown": "没有生效。",
+      "stops": "{other} 会无法使用,因此没有做任何更改。"
     },
     "wait": {
       "prefix": "未自动更新:{why}",
@@ -9958,7 +9975,9 @@
       "afterClose": "关闭游戏后已更新:{names}",
       "notApplied": "{names} 未能更新",
       "notAppliedAll": "等待中的更新没有生效",
-      "atStart": "关于上次更新"
+      "atStart": "关于上次更新",
+      "needsAnswer": "有更新需要你确认",
+      "show": "查看"
     },
     "undo": {
       "title": "回退",
@@ -9972,7 +9991,8 @@
       "keepData": "保留现在的数据",
       "oldData": "使用之前的数据",
       "alsoFor": "这也会改变 {profiles} 的数据。",
-      "noCopy": "没有之前数据的副本,因此保留现在的数据。"
+      "noCopy": "没有之前数据的副本,因此保留现在的数据。",
+      "leaves": "这是更新时添加的,会再次移除：{names}"
     },
     "history": {
       "open": "改动记录",
@@ -9983,7 +10003,7 @@
     },
     "settings": {
       "automatic": "自动更新模组",
-      "automaticHint": "仅限设为“自动”的模组。Kiln 每天检查一次。",
+      "automaticHint": "Kiln 每天检查一次,并更新你在详情中设为“自动”的模组。新版本会先等待一天。",
       "shared": "也更新服务器和玩家必须版本一致的模组",
       "sharedHint": "除非你确定服务器接受其他版本,否则请保持关闭。",
       "newer": "这些选择由更新版本的 Kiln Launcher 保存,因此自动更新已关闭。",

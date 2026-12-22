@@ -41,7 +41,7 @@ import {
 import { SideChips, SIDE_WORD } from "../../components/SideChips";
 import { notifyAdd } from "../../shell/notices";
 import { useListProfile } from "../../shell/CrucibleUpdate";
-import { DetailsUpdate, historyItems, RowUpdate, rowButton, rowSays, UpdateAll, UpdateNews, useModInstall } from "../../modInstall";
+import { BackAfterFailure, DetailsUpdate, historyItems, RowUpdate, rowButton, rowSays, UpdateAll, UpdateNews, useModInstall } from "../../modInstall";
 import { availableUpdate, checkNow, noticeable, statusOf, UpdateBadge, UpdateSourceModal, useModUpdates } from "../../shell/modUpdates";
 import {
   effectiveRemoveRows, expandPairedRemovals, hasPairedRemoval, isUnusedVersionRemoval, leftBehindSettings,
@@ -317,9 +317,10 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const rowsByKey = useMemo(() => new Map(mods.rows.map((x) => [x.key, x])), [mods.rows]);
   const updatesMap = useMemo(() => {
     const m = new Map<string, ReturnType<typeof statusOf>>();
-    for (const s of updates.data?.mods ?? []) m.set(`${s.libraryRef.kind}:${s.libraryRef.id}`, s);
+    // (until the profile is there no row knows which version it has, and every mod looks like one of the Library alone)
+    if (!mods.loading) for (const s of updates.data?.mods ?? []) m.set(`${s.libraryRef.kind}:${s.libraryRef.id}`, s);
     return m;
-  }, [updates.data]);
+  }, [updates.data, mods.loading]);
   const updateOf = (k: ModKind | null | undefined, id: string) => (k ? updatesMap.get(`${k}:${id}`) : undefined);
   const kinds = useMemo(() => kindsOf(visibleRows), [visibleRows]);
   const many = newLook || !!text || visibleRows.length > FILTER_FROM;
@@ -764,8 +765,9 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       ...(r.kind === "kiln" && r.on && cookable.has(r.id) ? [{ label: t("mods.list.cookAgain"), disabled: running, title: runningHint,
         onSelect: () => void cookAgain(game.id, r.id, labelOf(r)).then(() => qc.invalidateQueries({ queryKey: ["cook_plan"] })) }] : []),
       ...otherVersions(r.lib, cur).map((v) => ({ label: t("mods.list.useVersion", { version: v.version }), disabled: !loaded, title: !loaded ? t("mods.list.loadProfileFirst") : undefined, onSelect: () => mods.setVersion(r, v.version, v.hash) })),
-      // an earlier version an update kept, with its settings (shell/rollback.ts)
-      ...(r.kind && r.entry && pid ? rollbackTargets(r.lib, r.entry, pid).map((v) => ({ label: v.version === r.entry!.version ? t("mods.list.rollBackEarlier", { version: v.version }) : t("mods.list.rollBack", { version: v.version }), disabled: !!busy, title: busyHint,
+      // an earlier version an update kept, with its settings (shell/rollback.ts); the one the update list goes back to
+      // is that list's own entry
+      ...(r.kind && r.entry && pid ? rollbackTargets(r.lib, r.entry, pid).filter((v) => { const back = mi?.back(r); return !back || back.version !== v.version || back.hash !== v.hash; }).map((v) => ({ label: v.version === r.entry!.version ? t("mods.list.rollBackEarlier", { version: v.version }) : t("mods.list.rollBack", { version: v.version }), disabled: !!busy, title: busyHint,
         onSelect: () => void rollBack(qc, game.id, pid, r.kind!, r.id, labelOf(r), v, mods.edit.flush) })) : []),
       ...(mi ? mi.menu(r) : []),
       ...details,
@@ -1167,6 +1169,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                 </button>
               )}
               {r.note && <span className={`k-tone-${r.note.tone}`} title={r.note.title}>{r.note.text}</span>}
+              <BackAfterFailure mi={mi} mod={r} />
               {r.age && r.age !== r.note && <span className={`k-tone-${r.age.tone}`} title={r.age.title}>{r.age.text}</span>}
               {compIssue && <span className={`k-tone-${compIssue.tone}`} title={compIssue.title} data-testid="paired-companion-issue">{compIssue.text}</span>}
               {/* a launcher page (`to`: Runtime, whose header tab may be hidden), else the browser (`url`) */}

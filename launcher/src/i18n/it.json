@@ -10825,7 +10825,7 @@
       "notChecked": "Impossibile controllare {name}. Controlla di nuovo.",
       "sourceMoved": "{name} ora indica un altro posto da cui aggiornarsi. Confermalo nel menu della mod, poi controlla di nuovo.",
       "notNewer": "{name} non ha una versione più recente.",
-      "noChecksum": "Il download di {name} non ha un codice di controllo. Prendilo dalla sua pagina.",
+      "noChecksum": "Kiln non può controllare il download di {name}. Prendilo dalla sua pagina.",
       "needsNewerKiln": "{name} {version} richiede un Kiln più recente.",
       "notPremium": "Nexus Mods richiede Premium per scaricare {name} da qui. Prendila dalla sua pagina.",
       "pinned": "{name} viene da un modpack e si aggiorna con lui.",
@@ -10836,7 +10836,7 @@
     "short": {
       "notChecked": "Controllo non riuscito",
       "notNewer": "Nessuna versione più recente",
-      "noChecksum": "Il download non ha un codice di controllo",
+      "noChecksum": "Kiln non può controllare il download",
       "needsNewerKiln": "Richiede un Kiln più recente",
       "notPremium": "Nexus Mods richiede Premium per questo",
       "pinned": "La porta un modpack",
@@ -10855,7 +10855,8 @@
       "brings": "{name} ha bisogno anche di {others}. Aggiungerla?",
       "authors": "{name} ora indica altri autori: {candidate}. La tua copia è di {installed}.",
       "authorsUnknown": "Kiln non può sapere chi ha fatto questa versione di {name}.",
-      "notInstalled": "Questa versione di {name} viene da un pack di Crucible che non hai."
+      "notInstalled": "Questa versione di {name} viene da un pack di Crucible che non hai.",
+      "canGoBack": "Se non funziona, puoi tornare a {from}."
     },
     "window": {
       "title": "Aggiorna",
@@ -10871,7 +10872,25 @@
       "size": "{size} da scaricare",
       "published": "Uscita: {date}",
       "fromPack": "Dal pack di Crucible {pack}",
-      "changes": "Leggi cosa è cambiato"
+      "changes": "Leggi cosa è cambiato",
+      "unknown": {
+        "one": "Kiln non può sapere se {count} di queste mod va bene per il tuo gioco.",
+        "other": "Kiln non può sapere se {count} di queste mod vanno bene per il tuo gioco."
+      },
+      "unknownBack": "Se una non funziona, puoi tornare alla versione che hai ora.",
+      "leaveOut": "Lasciale fuori",
+      "notes": "Novità di {version}",
+      "background": "Continua in background",
+      "canceling": "Annullamento…",
+      "canceled": "Annullato. Non è cambiato nulla.",
+      "notCheckedMany": {
+        "one": "Impossibile controllare {count} mod. Controlla di nuovo.",
+        "other": "Impossibile controllare {count} mod. Controlla di nuovo."
+      },
+      "pinnedMany": {
+        "one": "{count} mod viene da un modpack e si aggiorna con esso.",
+        "other": "{count} mod vengono da un modpack e si aggiornano con esso."
+      }
     },
     "result": {
       "done": {
@@ -10888,15 +10907,16 @@
     },
     "fail": {
       "network": "Il download si è interrotto.",
-      "hashMismatch": "Il file non è quello indicato dalla pubblicazione, quindi non è cambiato nulla.",
-      "refused": "Un’altra mod smetterebbe di funzionare, quindi non è cambiato nulla.",
+      "hashMismatch": "Il download non è il file indicato dalla sua pagina, quindi non è cambiato nulla.",
+      "refused": "Kiln non l’ha installata, quindi non è cambiato nulla.",
       "needsKiln": "Richiede un Kiln più recente.",
       "unsupported": "Kiln non può usare questo file.",
       "changed": "Le tue mod sono cambiate nel frattempo.",
-      "gone": "Il profilo o la vecchia versione non c’è più.",
+      "gone": "Il profilo o la nuova versione non esiste più.",
       "disk": "Kiln non è riuscito a scrivere i suoi file. Controlla che il disco non sia pieno.",
       "canceled": "Hai annullato.",
-      "unknown": "Non è stata installata."
+      "unknown": "Non è stata installata.",
+      "stops": "{other} smetterebbe di funzionare, quindi non è cambiato nulla."
     },
     "wait": {
       "prefix": "Non aggiornata da sola: {why}",
@@ -10943,9 +10963,11 @@
       "canceled": "Annullato. Chiudendo il gioco non cambia nulla.",
       "notWaiting": "Non era più in attesa.",
       "afterClose": "Aggiornato dopo la chiusura del gioco: {names}",
-      "notApplied": "{names} non è stato aggiornato",
+      "notApplied": "Aggiornamento non riuscito: {names}",
       "notAppliedAll": "Gli aggiornamenti in attesa non sono stati installati",
-      "atStart": "Sul tuo ultimo aggiornamento"
+      "atStart": "Sul tuo ultimo aggiornamento",
+      "needsAnswer": "Un aggiornamento aspetta la tua risposta",
+      "show": "Mostra"
     },
     "undo": {
       "title": "Torna indietro",
@@ -10959,7 +10981,8 @@
       "keepData": "Tieni i dati di oggi",
       "oldData": "Usa i dati di prima",
       "alsoFor": "Questo li cambia anche per {profiles}.",
-      "noCopy": "Non c’è una copia dei dati di prima, quindi restano quelli di oggi."
+      "noCopy": "Non c’è una copia dei dati di prima, quindi restano quelli di oggi.",
+      "leaves": "Tolta di nuovo, perché l’aveva aggiunta l’aggiornamento: {names}"
     },
     "history": {
       "open": "Cosa è cambiato",
@@ -10970,7 +10993,7 @@
     },
     "settings": {
       "automatic": "Aggiorna le mod da sole",
-      "automaticHint": "Solo le mod che imposti su Automatici. Kiln controlla una volta al giorno.",
+      "automaticHint": "Kiln controlla una volta al giorno e aggiorna le mod che imposti su Automatici nei loro dettagli. Una nuova versione aspetta prima un giorno.",
       "shared": "Anche le mod che il server e i suoi giocatori devono avere nella stessa versione",
       "sharedHint": "Lascialo disattivato, a meno che tu non sappia che il tuo server accetta un’altra versione.",
       "newer": "Un Kiln Launcher più recente ha salvato queste scelte, quindi gli aggiornamenti automatici sono disattivati.",

@@ -16,6 +16,11 @@ export function HistoryWindow({ win }: { win: Extract<Win, { kind: "history" }> 
   const library = useLibrary();
   // the news line "3 mods were updated" is said once the player has looked
   const [told, setTold] = useState(false);
+  const [busy, setBusy] = useState<number | null>(null);
+  const undo = (id: number) => {
+    setBusy(id);
+    void goBack(qc, at, id).finally(() => setBusy(null));
+  };
   useEffect(() => {
     if (told || !q.data?.length) return;
     setTold(true);
@@ -39,7 +44,7 @@ export function HistoryWindow({ win }: { win: Extract<Win, { kind: "history" }> 
                 <p className="k-hint">{fmtTime(e.at)}</p>
               </div>
               {e.undone ? <span className="k-muted">{t("modInstall.history.undone")}</span>
-                : <Button size="s" onClick={() => void goBack(qc, at, e.id).then(() => qc.invalidateQueries({ queryKey: ["mod_updates_history", at.profile] }))}>{t("common.undo")}</Button>}
+                : <Button size="s" loading={busy === e.id} disabled={busy !== null} aria-label={`${t("common.undo")}: ${e.names.join(", ")}`} onClick={() => undo(e.id)}>{t("common.undo")}</Button>}
             </li>
           ))}
         </ul>

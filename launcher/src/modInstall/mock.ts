@@ -3,11 +3,11 @@
 // the version into the mock Library and the profile, so the list, the history and Undo behave like the app's.
 // A test sets a case before the page loads: `window.__kilnInstallSeed = { mods: { "kiln/x": {...} }, ... }`, or later
 // through `__kilnInstallMock`: `.set(key, patch)`, `.running(on)` (off: what waited goes in, as after a game closes),
-// `.calls()` (every command so far), `.note(sentence)`.
+// `.calls()` (every command so far), `.note(sentence)`, `.slow(ms)` (how long each step of an update takes).
 import type { KilnError, LibraryEntry, LibraryRef, ModKind, Profile } from "../api/commands";
 import { mockReport } from "../api/mockUpdates";
 import { compareVersions } from "../api/updates";
-import type { Blocked, Change, Choices, DataState, Fit, HistoryEntry, Outcome, Plan, PlanMod, Ready, ReadyMod, Rows, Rule, Why } from "./api";
+import type { Ask, Blocked, Change, Choices, DataState, Fit, HistoryEntry, Outcome, Plan, PlanMod, Ready, ReadyMod, Rows, Rule, Why } from "./api";
 
 type Handler = (args: Record<string, unknown>) => unknown;
 type Emit = (name: string, payload: unknown) => void;
@@ -26,7 +26,8 @@ export interface InstallMockMod {
   together?: string[];
   /** Ids the new version brings that the plan does not show. */
   brings?: string[];
-  /** The download fails with this (`failTimes` times; every time without it). */
+  /** The download fails with this (`failTimes` times; every time without it). A question (`detail.reason`) fails until
+   *  this very mod has a yes. */
   fail?: KilnError;
   failTimes?: number;
   data?: DataState;
@@ -36,6 +37,8 @@ export interface InstallMockMod {
   /** Why an automatic update waits. */
   waits?: Rule[];
   pageUrl?: string | null;
+  /** What its author wrote about the new version. */
+  notes?: string;
 }
 
 export interface InstallMockSeed {
@@ -46,6 +49,8 @@ export interface InstallMockSeed {
   serverBound?: boolean;
   keepsNone?: boolean;
   notes?: string[];
+  /** What waited and went in while no window was open yet. */
+  applied?: Outcome[];
 }
 
 export interface InstallMockDeps {
@@ -63,6 +68,8 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
   let queued: Ready[] = [];
   let running = !!seed.running;
   let notes = [...(seed.notes ?? [])];
+  let applied: Outcome[] = [...(seed.applied ?? [])];
+  let stepMs = 120;
   const calls: { command: string; args: unknown }[] = [];
   const reject = (code: KilnError["code"], message: string): never => { throw { code, message } satisfies KilnError; };
 
@@ -111,7 +118,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
       if (over?.pack) out.packs.push({ kind: m.kind, id: m.id, pack: over.pack, managed: !!over.managed });
       const back = [...entries].reverse().find((e) => !e.undone && e.profile === profile && e.changes.some((c) => `${c.kind}/${c.id}` === m.key && c.to.version === m.version));
       const change = back?.changes.find((c) => `${c.kind}/${c.id}` === m.key);
-      if (back && change) out.goBack.push({ kind: m.kind, id: m.id, history: back.id, version: change.from.version });
+      if (back && change) out.goBack.push({ kind: m.kind, id: m.id, history: back.id, version: change.from.version, hash: change.from.hash });
       if (choices.mods[m.key] === "automatic" && over?.waits && isOffer(v))
         out.waiting.push({ profile, kind: m.kind, id: m.id, name: nameOf(m.kind, m.id), version: v.version, rules: over.waits, blocked: null, with: null });
     }
@@ -142,7 +149,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
         out.downloadBytes += size;
         return [{ kind: x.kind, id: x.id, name: nameOf(x.kind, x.id), from: { kind: x.kind, id: x.id, version: x.version, hash: x.hash }, version: to.version,
           source: { provider: "github" }, fit: over.fit ?? "compatible", side: "both", sharedWithServer: !!over.sharedWithServer,
-          published: "2026-12-18T14:00:00Z", size, dataTooBig: !!over.dataTooBig, confirmed: confirmed.includes(x.key), pageUrl: to.pageUrl }];
+          published: "2026-12-18T14:00:00Z", size, dataTooBig: !!over.dataTooBig, confirmed: confirmed.includes(x.key), pageUrl: to.pageUrl, notes: over.notes ?? null }];
       });
       out.groups.push({ id: m.key, mods: planned });
     }
@@ -173,12 +180,19 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
 
   const update = (p: Plan, groups: string[] | null) => {
     const outcomes: Outcome[] = [];
-    const asks: Ready[] = [];
+    const asks: Ask[] = [];
     for (const g of p.groups.filter((x) => !groups || groups.includes(x.id))) {
-      const bad = g.mods.map((m) => mods.get(`${m.kind}/${m.id}`)).find((o) => o?.fail && o.failTimes !== 0);
-      if (bad) {
+      const fails = (m: PlanMod) => {
+        const o = mods.get(`${m.kind}/${m.id}`);
+        return !!o?.fail && o.failTimes !== 0 && !((o.fail.detail as { reason?: string } | undefined)?.reason && m.confirmed);
+      };
+      const asked = g.mods.find(fails);
+      const bad = asked && mods.get(`${asked.kind}/${asked.id}`);
+      if (asked && bad) {
         if (bad.failTimes !== undefined) bad.failTimes -= 1;
-        outcomes.push({ state: "failed", group: g.id, names: g.mods.map((m) => m.name), error: bad.fail!, api: null });
+        const detail = bad.fail!.detail as { reason?: string } | undefined;
+        const error = detail?.reason ? { ...bad.fail!, detail: { ...detail, mod: `${asked.kind}/${asked.id}`, name: asked.name } } : bad.fail!;
+        outcomes.push({ state: "failed", group: g.id, names: g.mods.map((m) => m.name), mods: g.mods.map((m) => `${m.kind}/${m.id}`), error, api: null });
         continue;
       }
       const ready: Ready = { profile: p.profile, created: profileOf(p.profile).created, group: g.id, notes: [],
@@ -186,7 +200,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
       const brings = g.mods.flatMap((m) => mods.get(`${m.kind}/${m.id}`)?.brings ?? []);
       for (const id of brings)
         ready.mods.push({ kind: "kiln", id, name: nameOf("kiln", id), from: null, to: { kind: "kiln", id, version: "1.0.0", hash: `mock:${id}` }, switchOn: false });
-      if (brings.length) asks.push(ready);
+      if (brings.length) asks.push({ ...ready, brings: brings.map((id) => `kiln/${id}`) });
       else if (running) { queued.push(ready); outcomes.push({ state: "waiting", ...clone(ready) }); }
       else outcomes.push(put(ready));
     }
@@ -198,7 +212,8 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
     if (on || !queued.length) return;
     const waiting = queued;
     queued = [];
-    emit("kiln://mod-updates-applied", waiting.map((r) => put(r)));
+    applied.push(...waiting.map((r) => put(r)));
+    emit("kiln://mod-updates-news", null);
   };
 
   if (typeof window !== "undefined") {
@@ -206,6 +221,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
       set: (key: string, patch: InstallMockMod) => mods.set(key, { ...mods.get(key), ...patch }),
       running: setRunning,
       note: (s: string) => notes.push(s),
+      slow: (ms: number) => { stepMs = ms; },
       calls: () => clone(calls),
     };
   }
@@ -215,7 +231,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
     mod_updates_plan: (a) => plan(a.profile as string, (a.mods as string[] | null) ?? null, (a.confirmed as string[]) ?? []),
     mod_updates_update: (a) => {
       const p = a.plan as Plan;
-      return deps.startTask("mod_updates_update", "Updating mods", ["Downloading", "Checking the download", "Switching"], () => update(p, (a.groups as string[] | null) ?? null), 120);
+      return deps.startTask("mod_updates_update", "Updating mods", ["Downloading", "Checking the download", "Switching"], () => update(p, (a.groups as string[] | null) ?? null), stepMs);
     },
     mod_updates_switch: (a) => {
       const ready = a.ready as Ready;
@@ -232,6 +248,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
     mod_updates_undo_preview: (a) => {
       const e = entries.find((x) => x.id === a.history) ?? reject("not_found", "This update is not in the list any more.");
       return { possible: !e.undone, whyNot: e.undone ? "This update was already undone." : null,
+        leaves: e.added.map((r) => nameOf(r.kind, r.id)),
         mods: e.changes.map((c) => {
           const over = mods.get(`${c.kind}/${c.id}`) ?? {};
           return { kind: c.kind, id: c.id, name: nameOf(c.kind, c.id), from: c.from.version, to: c.to.version, settings: true, data: over.data ?? "none", dataAlso: over.dataAlso ?? [] };
@@ -277,7 +294,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
         }
       return { updated, waiting: rows(profile).waiting };
     }, 120),
-    mod_updates_notes: () => { const n = notes; notes = []; return n; },
+    mod_updates_news: () => { const news = { notes, applied }; notes = []; applied = []; return news; },
   };
   return Object.fromEntries(Object.entries(answers).map(([command, f]) => [command, (args: Record<string, unknown>) => {
     calls.push({ command, args: clone(args) });

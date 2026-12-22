@@ -203,6 +203,19 @@ test("a check that failed or is old says Couldn't check, offers no Update and ne
   await updatesMock(page, "offline", false);
   await row(page, "New Items").getByRole("button", { name: "Check again" }).click();
   await expect(updateButton(page, "New Items")).toHaveText("Update 1.1.0");
+  // it asks whatever is remembered (a failed check waits before the next one), and about this mod alone
+  expect((await updatesMock(page, "calls") as unknown[]).at(-1)).toEqual({ refresh: true, mods: ["kiln/new-items"] });
+  await expect(night).toContainText("Couldn't check");
+});
+
+test("a download that isn't the file its page lists changes nothing, can be tried again, and links the page", async ({ page }) => {
+  await open(page, { seed: { mods: { "kiln/weather-plus": { offer: "1.5.0", fail: { code: "hash_mismatch", message: "x" }, failTimes: 1 } } } });
+  await updateButton(page, "Weather Plus").click({ timeout: 10_000 });
+  const failed = win(page).getByTestId("result-failed");
+  await expect(failed).toContainText("The download isn't the file its page lists, so nothing changed.");
+  await expect(failed.getByRole("button", { name: "Open page" })).toBeVisible();
+  await failed.getByRole("button", { name: "Try again" }).click();
+  await expect(win(page).getByTestId("result-updated")).toContainText("Weather Plus 1.5.0");
 });
 
 test("Undo asks about data that changed, and names the other profiles that share it", async ({ page }) => {
@@ -297,6 +310,210 @@ test("a version that needs a newer Kiln leads to the Kiln update first", async (
   await w.getByRole("button", { name: "Update Kiln" }).click();
   await expect(page).toHaveURL(/#\/settings#updates/);
   expect(await calls(page, "mod_updates_update")).toEqual([]);
+});
+
+test("Update all can be canceled while it works; Escape only puts its window away", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("update-all").click({ timeout: 10_000 });
+  await install(page, "slow", 1500);
+  await page.getByTestId("update-go").click();
+  const cancel = page.getByTestId("update-cancel");
+  await expect(cancel).toBeVisible();
+  // the mods say so too, and their buttons stay where they are
+  await expect(updateButton(page, "New Items")).toHaveAttribute("aria-busy", "true");
+  await page.keyboard.press("Escape");
+  await expect(win(page)).toHaveCount(0);
+  await expect(updateButton(page, "New Items")).toHaveAttribute("aria-busy", "true");
+  // Update all shows the work that goes on, not a second plan
+  await page.getByTestId("update-all").click();
+  await expect(cancel).toBeVisible();
+  await cancel.click();
+  await expect(toast(page, "Canceled. Nothing was changed.")).toBeVisible();
+  await expect(win(page).getByTestId("update-group")).toHaveCount(2);
+  expect(await versionOf(page, "new-items")).toBe("1.0.0");
+  expect(await versionOf(page, "weather-plus")).toBe("1.4.2");
+  expect(await calls(page, "mod_updates_update")).toHaveLength(1);
+});
+
+test("put away while it works, Update all still says how it ended, and two quick clicks start one update", async ({ page }) => {
+  await open(page);
+  await expect(updateButton(page, "New Items")).toBeVisible({ timeout: 10_000 });
+  await updateButton(page, "New Items").evaluate((b: HTMLButtonElement) => { b.click(); b.click(); });
+  await expect(toast(page, "New Items is now 1.1.0")).toBeVisible();
+  expect(await calls(page, "mod_updates_plan")).toHaveLength(1);
+  expect(await calls(page, "mod_updates_update")).toHaveLength(1);
+
+  await install(page, "set", "kiln/weather-plus", { fail: { code: "network", message: "connection reset" }, failTimes: 1 });
+  await page.getByTestId("update-all").click();
+  await install(page, "slow", 500);
+  await page.getByTestId("update-go").evaluate((b: HTMLButtonElement) => { b.click(); b.click(); });
+  await win(page).getByRole("button", { name: "Keep going in the background" }).click();
+  await expect(win(page)).toHaveCount(0);
+  await expect(page.getByTestId("result-failed")).toContainText("Weather Plus");
+  expect(await calls(page, "mod_updates_update")).toHaveLength(2);
+});
+
+test("how an update ended never takes the place of a window the player has open", async ({ page }) => {
+  await open(page, { seed: { mods: { "kiln/weather-plus": { offer: "1.5.0", fail: { code: "network", message: "connection reset" } } } } });
+  await expect(updateButton(page, "Weather Plus")).toBeVisible({ timeout: 10_000 });
+  await install(page, "slow", 700);
+  await updateButton(page, "Weather Plus").click();
+  await row(page, "New Items").getByTestId("row-whatsnew").click();
+  await expect(win(page)).toContainText("Update New Items");
+  const said = toast(page, "1 not updated");
+  await expect(said).toBeVisible();
+  await expect(win(page)).toContainText("Update New Items");
+  await win(page).getByRole("button", { name: "Cancel" }).click();
+  await said.getByRole("button", { name: "Show" }).click();
+  await expect(page.getByTestId("result-failed")).toContainText("Weather Plus");
+});
+
+test("a yes is for the mod that was asked about, not for the others that update with it", async ({ page }) => {
+  const asks = (candidate: string) => ({ fail: { code: "conflict", message: "other authors", detail: { reason: "authors", installed: ["ember"], candidate: [candidate] } } });
+  await open(page, { seed: { mods: {
+    "kiln/new-items": { together: ["kiln/weather-plus"], ...asks("mallory") }, "kiln/weather-plus": { offer: "1.5.0", together: ["kiln/new-items"], ...asks("trudy") } } } });
+  await updateButton(page, "New Items").click({ timeout: 10_000 });
+  await expect(win(page)).toContainText("These update together.");
+  await page.getByTestId("update-go").click();
+  const failed = page.getByTestId("result-failed");
+  await expect(failed).toContainText("New Items now names other authors: mallory. The copy you have is by ember.");
+  await failed.getByRole("button", { name: "Update anyway" }).click();
+  await expect(failed).toContainText("Weather Plus now names other authors: trudy.");
+  expect((await calls(page, "mod_updates_plan")).at(-1)!.args.confirmed).toEqual(["kiln/new-items"]);
+  expect(await versionOf(page, "new-items")).toBe("1.0.0");
+  await failed.getByRole("button", { name: "Update anyway" }).click();
+  await expect(page.getByTestId("result-updated")).toContainText("2 mods updated");
+  expect((await calls(page, "mod_updates_plan")).at(-1)!.args.confirmed).toEqual(["kiln/new-items", "kiln/weather-plus"]);
+});
+
+test("Update all says how many mods Kiln can't judge, leaves them out in one click, and says there is a way back", async ({ page }) => {
+  await open(page, { seed: { mods: { "kiln/new-items": { fit: "unknown" }, "kiln/weather-plus": { offer: "1.5.0", fit: "unknown" }, "native/hud-tweaks": { offer: "0.5.0" } } } });
+  await page.getByTestId("update-all").click({ timeout: 10_000 });
+  const note = page.getByTestId("update-unknown");
+  await expect(note).toContainText("Kiln can't tell whether 2 of these mods fit your game. If one doesn't work, you can go back to the version you have now.");
+  await expect(page.getByTestId("update-go")).toHaveText("Update 3 mods");
+  await note.getByRole("button", { name: "Leave them out" }).click();
+  await expect(page.getByTestId("update-go")).toHaveText("Update 1 mod");
+  await win(page).getByRole("button", { name: "Cancel" }).click();
+  // one mod: the same, with the version it would go back to
+  await updateButton(page, "New Items").click();
+  await expect(win(page)).toContainText("If it doesn't work, you can go back to 1.0.0.");
+});
+
+test("no way back is said before the update, not after it", async ({ page }) => {
+  await open(page, { seed: { keepsNone: true } });
+  await updateButton(page, "New Items").click({ timeout: 10_000 });
+  await expect(win(page)).toContainText("Settings keeps no earlier version, so you can't go back.");
+  expect(await calls(page, "mod_updates_update")).toEqual([]);
+});
+
+test("an author's change notes are text: no markup, no link, any length and direction stays in its box", async ({ page }) => {
+  const rtl = "\u202Eevil\u2066 \u05E9\u05DC\u05D5\u05DD";
+  const notes = `## Fixed\n\n- **Chests** open again, see [the page](https://example.org/x)\n<img src=x onerror="window.__pwned=1"><script>window.__pwned=1</script>\n${rtl}\n${"W".repeat(5000)}\n${"line\n".repeat(3000)}`;
+  await page.setViewportSize({ width: 1024, height: 640 });
+  await open(page, { seed: { mods: { "kiln/new-items": { notes } } } });
+  await row(page, "New Items").getByTestId("row-whatsnew").click({ timeout: 10_000 });
+  const box = page.getByTestId("update-notes");
+  await expect(box).toContainText("Fixed");
+  await expect(box).toContainText("\u2022 Chests open again, see the page");
+  await expect(box).toContainText("<img src=x onerror=");
+  await expect(box.locator("*")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __pwned?: number }).__pwned)).toBeUndefined();
+  const size = await box.evaluate((el) => ({ wide: el.scrollWidth - el.clientWidth, high: el.clientHeight, page: document.documentElement.scrollWidth - innerWidth }));
+  expect(size.wide).toBeLessThanOrEqual(0);
+  expect(size.high).toBeLessThanOrEqual(200);
+  expect(size.page).toBeLessThanOrEqual(0);
+  await expect(page.getByTestId("update-go")).toBeInViewport();
+});
+
+test("the keyboard keeps its place: on the button while it works, then at the mod, and back there after a window", async ({ page }) => {
+  await open(page);
+  await expect(updateButton(page, "New Items")).toBeVisible({ timeout: 10_000 });
+  await install(page, "slow", 400);
+  await updateButton(page, "New Items").focus();
+  await page.keyboard.press("Enter");
+  await expect(updateButton(page, "New Items")).toHaveAttribute("aria-busy", "true");
+  await expect(updateButton(page, "New Items")).toBeFocused();
+  await expect(toast(page, "New Items is now 1.1.0")).toBeVisible();
+  await expect(row(page, "New Items").getByRole("button", { name: "New Items", exact: true })).toBeFocused();
+
+  // a window whose button is gone when it closes
+  await install(page, "set", "kiln/weather-plus", { fit: "unknown" });
+  await row(page, "Weather Plus").getByTestId("row-update").focus();
+  await page.keyboard.press("Enter");
+  await page.getByTestId("update-go").focus();
+  await page.keyboard.press("Enter");
+  await expect(toast(page, "Weather Plus is now 1.5.0")).toBeVisible();
+  await expect(win(page)).toHaveCount(0);
+  await expect(row(page, "Weather Plus").getByRole("button", { name: "Weather Plus", exact: true })).toBeFocused();
+
+  // Escape in a window: back on the button that opened it
+  await page.locator(".k-hero, .k-d6-load").locator("button.k-mods-more").focus();
+  await openWhatChanged(page);
+  await expect(page.getByTestId("history-window")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(win(page)).toHaveCount(0);
+  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("BUTTON");
+});
+
+test("a waiting update that went in while no window was open is told when the launcher opens", async ({ page }) => {
+  const mod = { kind: "kiln", id: "new-items", name: "New Items", from: { kind: "kiln", id: "new-items", version: "1.0.0", hash: "a" }, to: { kind: "kiln", id: "new-items", version: "1.1.0", hash: "b" }, switchOn: false };
+  await open(page, { seed: { notes: ["Kiln finished the update of Lanterns."], applied: [
+    { state: "updated", profile: "ember-run", group: "kiln/new-items", mods: [mod], notes: [], notActivated: [], history: 7 },
+    { state: "failed", group: "kiln/night-sky", names: ["Night Sky"], mods: ["kiln/night-sky"], error: { code: "io", message: "disk full" }, api: null }] } });
+  await expect(toast(page, "Updated after you closed the game: New Items 1.1.0")).toBeVisible({ timeout: 10_000 });
+  await expect(toast(page, "Kiln finished the update of Lanterns.")).toBeVisible();
+  await expect(toast(page, "Night Sky did not update")).toBeVisible();
+});
+
+test("no notice of the old kind flashes before the Update buttons", async ({ page }) => {
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    (window as unknown as { __seen: string[] }).__seen = seen;
+    new MutationObserver(() => {
+      // (a mod that is only in the Library keeps the notice)
+      for (const el of document.querySelectorAll('li:has(button[data-mod-key="kiln/new-items"]) .k-mod-update')) seen.push(el.outerHTML.slice(0, 200));
+    }).observe(document, { childList: true, subtree: true });
+    (window as unknown as { __kilnMockPlans: unknown }).__kilnMockPlans = { mod_updates_rows: [{ delay: 700 }], app_info: [{ delay: 300 }] };
+  });
+  await open(page);
+  await expect(updateButton(page, "New Items")).toBeVisible({ timeout: 10_000 });
+  expect(await page.evaluate(() => (window as unknown as { __seen: string[] }).__seen)).toEqual([]);
+});
+
+test("a mod that failed at the last start after its update has the way back in its row, and says who else goes back", async ({ page }) => {
+  await page.addInitScript(() => { (window as unknown as { __kilnMockPlans: unknown }).__kilnMockPlans = {}; });
+  await open(page, { seed: { mods: { "kiln/new-items": { together: ["kiln/weather-plus"] }, "kiln/weather-plus": { offer: "1.5.0", together: ["kiln/new-items"] } } } });
+  await updateButton(page, "New Items").click({ timeout: 10_000 });
+  await page.getByTestId("update-go").click();
+  await expect(toast(page, "2 mods updated")).toBeVisible();
+  const back = row(page, "New Items").getByTestId("row-goback");
+  await expect(back).toHaveCount(0);
+  // the game was started since, and says so in its state files
+  await page.evaluate(async () => {
+    const api = (await import("/src/api/commands.ts")) as unknown as { launchState: (g: string) => Promise<Record<string, unknown>>; gameList: () => Promise<{ id: string }[]> };
+    const state = await api.launchState((await api.gameList())[0].id);
+    const boot = state.boot as { pid: number; written: string };
+    const mods = { format: 1, pid: boot.pid, written: boot.written, generation: 1, mods: [{ id: "new-items", version: "1.1.0", state: "failed", reason: "OnLoad failed" }] };
+    const plans = (window as unknown as { __kilnMockPlans: Record<string, unknown[]> }).__kilnMockPlans;
+    plans.launch_state = Array.from({ length: 50 }, () => ({ result: { ...state, mods } }));
+    (window as unknown as { __kilnMock: { emit: (n: string, v: unknown) => void } }).__kilnMock.emit("kiln://game", { gameId: (await api.gameList())[0].id, kind: "status" });
+  });
+  await expect(back).toHaveText("Go back to 1.0.0");
+  await back.click();
+  const undo = page.getByTestId("undo-window");
+  await expect(undo).toContainText("New Items goes back to 1.0.0.");
+  await expect(undo).toContainText("Weather Plus goes back to 1.4.2.");
+  await page.getByTestId("undo-go").click();
+  await expect.poll(() => versionOf(page, "new-items")).toBe("1.0.0");
+});
+
+test("Automatic says at once when a mod never installs itself", async ({ page }) => {
+  await open(page, { seed: { mods: { "kiln/new-items": { pack: "Frost Pack" } } } });
+  await expect(row(page, "New Items").getByTestId("row-blocked")).toBeVisible({ timeout: 10_000 });
+  await openDetails(page, "New Items");
+  await details(page).getByRole("radio", { name: "Automatic" }).click();
+  await expect(page.getByTestId("details-waits")).toHaveText("Not updated by itself: A modpack brings this mod.");
 });
 
 test("the Nexus Mods build installs nothing: the notice and its link only", async ({ page }) => {

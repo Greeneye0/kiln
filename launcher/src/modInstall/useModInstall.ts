@@ -9,11 +9,11 @@ import { useModUpdates } from "../shell/modUpdates";
 import type { useMods } from "../shell/useMods";
 import type { MenuItem } from "../ui";
 import * as api from "./api";
-import { keyOf, type Blocked, type ChoiceName, type Offer, type Ready, type Rows, type Waiting } from "./api";
+import { keyOf, type Blocked, type ChoiceName, type Offer, type Ready, type Rows, type Rule, type Waiting } from "./api";
 import { goBack, manage, openWindow, ROWS_KEY, useModInstallStore, type Target } from "./flows";
 
 /** The mod of a row, as the list names it. */
-export interface RowMod { kind: ModKind | null; id: string; entry: { version: string } | null }
+export interface RowMod { kind: ModKind | null; id: string; entry: { version: string; hash: string } | null; failedLast?: boolean }
 
 /** What one mod shows where its Update button goes. */
 export type RowState =
@@ -29,11 +29,15 @@ export interface ModInstall {
   state: (mod: RowMod) => RowState;
   /** The mod has a newer version it can take (also while it is being updated). */
   offered: (mod: RowMod) => boolean;
+  /** How many mods of the profile have one. */
+  count: number;
   /** The choice for this mod; a mod the player never chose for is on "Ask me". */
   choice: (mod: RowMod) => ChoiceName;
   pack: (mod: RowMod) => Rows["packs"][number] | undefined;
   back: (mod: RowMod) => Rows["goBack"][number] | undefined;
   waiting: (mod: RowMod) => Waiting | undefined;
+  /** Why no version of this mod ever installs itself, whatever the player chooses (null: some may). */
+  neverAutomatic: (mod: RowMod) => Rule | null;
   /** The mod has a place to update from. */
   hasSource: (mod: RowMod) => boolean;
   sourceMoved: (mod: RowMod) => boolean;
@@ -42,25 +46,34 @@ export interface ModInstall {
 
 const rowKey = (m: RowMod) => (m.kind ? keyOf({ kind: m.kind, id: m.id }) : "");
 
+/** Before the first answer: nothing to say about any mod, so no row shows something that changes a moment later. */
+const NOTHING: Rows = { offered: [], blocked: [], packs: [], goBack: [], queued: [], waiting: [], choices: { automatic: false, sharedToo: false, servers: [], mods: {} },
+  trouble: null, updates: 0, news: [] };
+
+/** Null: this build installs no updates, no check has answered, or Kiln could not work it out (the notices of the check
+ *  stand in for it). */
 export function useModInstall(game: GameInstall, mods: ReturnType<typeof useMods>): ModInstall | null {
   const t = useT();
   const qc = useQueryClient();
-  const direct = useDistribution() === "direct";
+  const dist = useDistribution();
   const updates = useModUpdates();
   const profile = mods.profile ? mods.profileId : null;
   const flush = mods.edit.flush;
   const versions = useMemo(() => mods.rows.map((r) => (r.entry ? `${r.key}@${r.entry.version}/${r.entry.hash}` : "")).join(" "), [mods.rows]);
-  const on = direct && !!profile && !!updates.data;
+  // (which build this is comes a moment after the start: until then no mod says anything)
+  const on = dist !== "nexus" && !!profile && !!updates.data;
   const q = useQuery({
     // when the report last arrived, not its `checkedAt`: that has whole seconds, and two checks can share one
     queryKey: [ROWS_KEY, game.id, profile, updates.dataUpdatedAt, versions],
     queryFn: () => api.rows(game.id, profile!),
-    enabled: on,
+    enabled: on && dist === "direct",
     placeholderData: (previous, query) => (query?.queryKey[2] === profile ? previous : undefined),
+    // a check's answer is good for a day: a launcher left open must notice when that is over
+    refetchInterval: 60 * 60_000,
     retry: false,
   });
   const busy = useModInstallStore((s) => s.busy);
-  const data = q.data;
+  const data = q.data ?? (q.isPending ? NOTHING : undefined);
   const report = updates.data;
 
   return useMemo(() => {
@@ -68,6 +81,11 @@ export function useModInstall(game: GameInstall, mods: ReturnType<typeof useMods
     const at: Target = { gameId: game.id, profile, flush };
     const by = <T extends { kind: string; id: string }>(list: readonly T[]) => new Map(list.map((x) => [keyOf(x), x]));
     const offers = by(data.offered);
+    /** The offer for what the row has now: an answer from before an update is about the version before it. */
+    const offerOf = (m: RowMod) => {
+      const offer = offers.get(rowKey(m));
+      return offer && offer.from.version === m.entry?.version && offer.from.hash === m.entry.hash ? offer : undefined;
+    };
     const blocked = by(data.blocked);
     const packs = by(data.packs);
     const backs = by(data.goBack);
@@ -80,7 +98,7 @@ export function useModInstall(game: GameInstall, mods: ReturnType<typeof useMods
       if (doing) return { is: "busy", what: doing };
       const ready = queued.get(key);
       if (ready) return { is: "queued", ready };
-      const offer = offers.get(key);
+      const offer = offerOf(m);
       if (offer) return { is: "offer", offer };
       const no = blocked.get(key);
       return no ? { is: "blocked", blocked: no } : null;
@@ -94,8 +112,8 @@ export function useModInstall(game: GameInstall, mods: ReturnType<typeof useMods
       const items: MenuItem[] = [];
       const back = backs.get(key);
       const pack = packs.get(key);
-      if (offers.has(key)) items.push({ label: t("modInstall.whatsNew"), onSelect: () => openWindow({ kind: "update", at, mods: [key] }) });
-      if (back) items.push({ label: t("modInstall.goBack", { version: back.version }), onSelect: () => void goBack(qc, at, back.history) });
+      if (offerOf(m)) items.push({ label: t("modInstall.whatsNew"), onSelect: () => openWindow({ kind: "update", at, mods: [key] }) });
+      if (back) items.push({ label: t("modInstall.goBack", { version: back.version }), onSelect: () => void goBack(qc, at, back.history, true) });
       if (pack) {
         items.push(pack.managed
           ? { label: t("modInstall.letPack", { pack: pack.pack }), onSelect: () => void manage(qc, profile, { kind: m.kind!, id: m.id }, false) }
@@ -103,12 +121,18 @@ export function useModInstall(game: GameInstall, mods: ReturnType<typeof useMods
       }
       return items;
     };
+    const neverAutomatic = (m: RowMod): Rule | null => {
+      const pack = packs.get(rowKey(m));
+      const from = statuses.get(rowKey(m))?.source?.provider;
+      return pack && !pack.managed ? "pack-brings" : from === "crucible" ? "pack-copy" : from === "nexus" ? "from-nexus" : null;
+    };
     return {
-      at, data, state, choice, hasSource, sourceMoved, menu,
-      offered: (m) => offers.has(rowKey(m)),
+      at, data, state, choice, hasSource, sourceMoved, menu, neverAutomatic,
+      offered: (m) => !!offerOf(m),
+      count: mods.rows.filter((r) => offerOf(r)).length,
       pack: (m) => packs.get(rowKey(m)),
       back: (m) => backs.get(rowKey(m)),
       waiting: (m) => waits.get(rowKey(m)),
     };
-  }, [on, profile, data, report, busy, game.id, flush, qc, t]);
+  }, [on, profile, data, report, busy, mods.rows, game.id, flush, qc, t]);
 }

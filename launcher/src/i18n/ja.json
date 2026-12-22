@@ -9231,7 +9231,7 @@
     "whatsNew": "変更内容",
     "checking": "確認中…",
     "updating": "更新中…",
-    "waiting": "準備できました。ゲームを終了すると反映されます。",
+    "waiting": "ゲーム終了後に更新されます。",
     "openPage": "ページを開く",
     "checkAgain": "もう一度確認",
     "tryAgain": "もう一度試す",
@@ -9251,7 +9251,7 @@
       "notChecked": "{name} を確認できませんでした。もう一度確認してください。",
       "sourceMoved": "{name} の更新元が変わりました。モッドのメニューで確認してから、もう一度確認してください。",
       "notNewer": "{name} に新しいバージョンはありません。",
-      "noChecksum": "{name} のダウンロードにはチェックサムがありません。モッドのページから入手してください。",
+      "noChecksum": "Kiln は {name} のダウンロードを確認できません。モッドのページから入手してください。",
       "needsNewerKiln": "{name} {version} には新しい Kiln が必要です。",
       "notPremium": "ここで {name} をダウンロードするには Nexus Mods の Premium が必要です。モッドのページから入手してください。",
       "pinned": "{name} は Modpack に含まれていて、Modpack と一緒に更新されます。",
@@ -9262,7 +9262,7 @@
     "short": {
       "notChecked": "確認できませんでした",
       "notNewer": "新しいバージョンなし",
-      "noChecksum": "チェックサムがありません",
+      "noChecksum": "ダウンロードを確認できません",
       "needsNewerKiln": "新しい Kiln が必要",
       "notPremium": "Nexus Mods の Premium が必要",
       "pinned": "Modpack に含まれています",
@@ -9281,7 +9281,8 @@
       "brings": "{name} には {others} も必要です。追加しますか?",
       "authors": "{name} の作者表記が変わりました: {candidate}。お手元のものは {installed} 作です。",
       "authorsUnknown": "{name} のこのバージョンを誰が作ったのか、Kiln には分かりません。",
-      "notInstalled": "{name} のこのバージョンは、お持ちでない Crucible パックのものです。"
+      "notInstalled": "{name} のこのバージョンは、お持ちでない Crucible パックのものです。",
+      "canGoBack": "うまく動かないときは {from} に戻せます。"
     },
     "window": {
       "title": "更新",
@@ -9297,7 +9298,22 @@
       "size": "ダウンロード {size}",
       "published": "公開: {date}",
       "fromPack": "Crucible パック {pack} から",
-      "changes": "変更内容を読む"
+      "changes": "変更内容を読む",
+      "unknown": {
+        "other": "このうち {count} 個のモッドがお使いのゲームに合うかどうか、Kiln には分かりません。"
+      },
+      "unknownBack": "うまく動かないときは、今のバージョンに戻せます。",
+      "leaveOut": "これらを外す",
+      "notes": "{version} の変更点",
+      "background": "バックグラウンドで続ける",
+      "canceling": "キャンセルしています…",
+      "canceled": "キャンセルしました。何も変更していません。",
+      "notCheckedMany": {
+        "other": "{count} 個のモッドを確認できませんでした。もう一度確認してください。"
+      },
+      "pinnedMany": {
+        "other": "{count} 個のモッドは Modpack に含まれていて、一緒に更新されます。"
+      }
     },
     "result": {
       "done": {
@@ -9312,15 +9328,16 @@
     },
     "fail": {
       "network": "ダウンロードが途切れました。",
-      "hashMismatch": "ファイルがリリースの記載と一致しないため、何も変更していません。",
-      "refused": "別のモッドが動かなくなるため、何も変更していません。",
+      "hashMismatch": "ダウンロードしたファイルがページの記載と一致しないため、何も変更していません。",
+      "refused": "Kiln はインストールしませんでした。何も変更していません。",
       "needsKiln": "新しい Kiln が必要です。",
       "unsupported": "Kiln はこのファイルを使えません。",
       "changed": "その間にモッドの構成が変わりました。",
-      "gone": "プロファイルか以前のバージョンがなくなっています。",
+      "gone": "プロファイルか新しいバージョンがなくなっています。",
       "disk": "Kiln がファイルを書き込めませんでした。ディスクの空きを確認してください。",
       "canceled": "キャンセルしました。",
-      "unknown": "反映されませんでした。"
+      "unknown": "反映されませんでした。",
+      "stops": "{other} が動かなくなるため、何も変更していません。"
     },
     "wait": {
       "prefix": "自動更新していません: {why}",
@@ -9368,7 +9385,9 @@
       "afterClose": "ゲーム終了後に更新しました: {names}",
       "notApplied": "{names} は更新されませんでした",
       "notAppliedAll": "待機中の更新は反映されませんでした",
-      "atStart": "前回の更新について"
+      "atStart": "前回の更新について",
+      "needsAnswer": "更新について確認が必要です",
+      "show": "表示"
     },
     "undo": {
       "title": "元に戻す",
@@ -9382,7 +9401,8 @@
       "keepData": "今のデータを残す",
       "oldData": "以前のデータを使う",
       "alsoFor": "{profiles} のデータも変わります。",
-      "noCopy": "以前のデータのコピーがないため、今のデータが残ります。"
+      "noCopy": "以前のデータのコピーがないため、今のデータが残ります。",
+      "leaves": "更新で追加されたため、取り除きます: {names}"
     },
     "history": {
       "open": "変更の履歴",
@@ -9393,7 +9413,7 @@
     },
     "settings": {
       "automatic": "モッドを自動で更新する",
-      "automaticHint": "「自動」にしたモッドだけです。Kiln は 1 日 1 回確認します。",
+      "automaticHint": "Kiln は 1 日 1 回確認し、詳細で「自動」にしたモッドを更新します。新しいバージョンは 1 日待ってから入ります。",
       "shared": "サーバーとプレイヤーで同じバージョンが必要なモッドも更新する",
       "sharedHint": "サーバーが別のバージョンを受け付けると分かっている場合以外は、オフのままにしてください。",
       "newer": "新しい Kiln Launcher がこの設定を保存したため、自動更新はオフです。",

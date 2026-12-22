@@ -11,7 +11,7 @@ import type { ModInstall } from "./useModInstall";
  *  room it is an icon and the number. */
 export function UpdateAll({ mi, in: place }: { mi: ModInstall | null; in: "header" | "sides" | "bar" }) {
   const t = useT();
-  const count = mi?.data.offered.length ?? 0;
+  const count = mi?.count ?? 0;
   if (!mi || !count) return null;
   const words = t("modInstall.updateAll", { count });
   const button = (

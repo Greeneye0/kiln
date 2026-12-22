@@ -11106,7 +11106,7 @@
       "notChecked": "Couldn't check {name}. Check again.",
       "sourceMoved": "{name} now names another place to update from. Confirm it in the mod's menu, then check again.",
       "notNewer": "{name} has no newer version.",
-      "noChecksum": "The download for {name} has no checksum, so get it from its page.",
+      "noChecksum": "Kiln has no way to check the download of {name}. Get it from its page.",
       "needsNewerKiln": "{name} {version} needs a newer Kiln.",
       "notPremium": "Nexus Mods needs Premium to download {name} here. Get it from its page.",
       "pinned": "{name} comes from a modpack and updates with it.",
@@ -11117,7 +11117,7 @@
     "short": {
       "notChecked": "Couldn't check",
       "notNewer": "No newer version",
-      "noChecksum": "Its download has no checksum",
+      "noChecksum": "Kiln can't check its download",
       "needsNewerKiln": "Needs a newer Kiln",
       "notPremium": "Nexus Mods needs Premium for this",
       "pinned": "A modpack brings it",
@@ -11136,7 +11136,8 @@
       "brings": "{name} also needs {others}. Add it too?",
       "authors": "{name} now names other authors: {candidate}. The copy you have is by {installed}.",
       "authorsUnknown": "Kiln can't tell who made this version of {name}.",
-      "notInstalled": "This version of {name} comes from a Crucible pack you don't have."
+      "notInstalled": "This version of {name} comes from a Crucible pack you don't have.",
+      "canGoBack": "If it doesn't work, you can go back to {from}."
     },
     "window": {
       "title": "Update",
@@ -11152,7 +11153,25 @@
       "size": "{size} to download",
       "published": "Out since {date}",
       "fromPack": "From the Crucible pack {pack}",
-      "changes": "Read what changed"
+      "changes": "Read what changed",
+      "unknown": {
+        "one": "Kiln can't tell whether {count} of these mods fits your game.",
+        "other": "Kiln can't tell whether {count} of these mods fit your game."
+      },
+      "unknownBack": "If one doesn't work, you can go back to the version you have now.",
+      "leaveOut": "Leave them out",
+      "notes": "What's new in {version}",
+      "background": "Keep going in the background",
+      "canceling": "Canceling…",
+      "canceled": "Canceled. Nothing was changed.",
+      "notCheckedMany": {
+        "one": "Couldn't check {count} mod. Check again.",
+        "other": "Couldn't check {count} mods. Check again."
+      },
+      "pinnedMany": {
+        "one": "{count} mod comes from a modpack and updates with it.",
+        "other": "{count} mods come from a modpack and update with it."
+      }
     },
     "result": {
       "done": {
@@ -11169,15 +11188,16 @@
     },
     "fail": {
       "network": "The download broke off.",
-      "hashMismatch": "The file isn't the one its release lists, so nothing changed.",
-      "refused": "It would stop another mod from working, so nothing changed.",
+      "hashMismatch": "The download isn't the file its page lists, so nothing changed.",
+      "refused": "Kiln didn't install it, so nothing changed.",
       "needsKiln": "It needs a newer Kiln.",
       "unsupported": "Kiln can't use this file.",
       "changed": "Your mods changed in the meantime.",
-      "gone": "The profile or the old version is gone.",
+      "gone": "The profile or the new version is gone.",
       "disk": "Kiln couldn't write its files. Check that the disk isn't full.",
       "canceled": "You canceled it.",
-      "unknown": "It didn't go in."
+      "unknown": "It didn't go in.",
+      "stops": "{other} would stop working, so nothing changed."
     },
     "wait": {
       "prefix": "Not updated by itself: {why}",
@@ -11226,7 +11246,9 @@
       "afterClose": "Updated after you closed the game: {names}",
       "notApplied": "{names} did not update",
       "notAppliedAll": "The waiting updates didn't go in",
-      "atStart": "About your last update"
+      "atStart": "About your last update",
+      "needsAnswer": "An update needs your answer",
+      "show": "Show"
     },
     "undo": {
       "title": "Go back",
@@ -11240,7 +11262,8 @@
       "keepData": "Keep today's data",
       "oldData": "Use the data from before",
       "alsoFor": "This also changes it for {profiles}.",
-      "noCopy": "There is no copy of its data from before, so today's data stays."
+      "noCopy": "There is no copy of its data from before, so today's data stays.",
+      "leaves": "Removed again, because the update added it: {names}"
     },
     "history": {
       "open": "What changed",
@@ -11251,7 +11274,7 @@
     },
     "settings": {
       "automatic": "Update mods by themselves",
-      "automaticHint": "Only mods you set to Automatic. Kiln checks once a day.",
+      "automaticHint": "Kiln checks once a day and updates the mods you set to Automatic in their details. A new version waits a day first.",
       "shared": "Also mods that a server and its players need in the same version",
       "sharedHint": "Leave this off unless you know your server accepts another version.",
       "newer": "A newer Kiln Launcher saved these choices, so automatic updates are off.",

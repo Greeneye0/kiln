@@ -250,16 +250,22 @@ notice and its link, as above, and its front end is built without this part's sc
 
 - **Update** on a mod's row updates it with one click. A window opens first only when there is something to answer:
   Kiln cannot tell whether the version fits, servers and players need the same version, the profile belongs to a
-  server, mods have to change together, or a mod's data is too big to copy. A mod the download turns out to need is
-  asked about before anything changes. **What's new** opens the same window at any time.
-- **Update all** lists what would change, with a switch per mod, then one button. The result names what went in and
-  what did not, with **Try again** where trying again can help.
-- A check that failed or is old says **Couldn't check**, with **Check again**, and offers no Update.
+  server, mods have to change together, a mod's data is too big to copy, or there will be no way back because Settings
+  keeps no earlier version. A mod the download turns out to need is asked about before anything changes. **What's new**
+  opens the same window at any time, with what the author wrote about the version, as plain text.
+- **Update all** lists what would change, with a switch per mod, then one button. It says how many of the mods Kiln
+  cannot judge, and **Leave them out** switches those off. While it works, **Cancel** stops what is not in yet, and
+  **Keep going in the background** closes only the window. The result names what went in and what did not, with **Try
+  again** where trying again can help. Each mod stands for itself: one that fails, or a cancel, takes nothing back that
+  went in. A question about who made a mod is answered for that mod alone.
+- A check that failed or is old says **Couldn't check**, and offers no Update. **Check again** asks that mod's source at
+  once and leaves the other mods' sources alone (**Check for updates** waits a while after a failure).
 - While the game runs, the update is downloaded and waits: "Ready. It goes in when you close the game.", with
-  **Cancel**. Play is never held up.
+  **Cancel**. Play is never held up. When the launcher is closed before the game, the update goes in at its next start.
 - **Undo** is in the message after an update, in the mod's menu and details (**Go back to 1.0.0**) and in **What
   changed**. When the mod's data changed since, Kiln asks whether to keep today's data or use the data from before,
-  and names the other profiles that share it.
+  and names the other profiles that share it. A mod that failed at the last start with the version an update brought has
+  **Go back to 1.0.0** in its row.
 - Per mod: **Automatic**, **Ask me** (the default) or **Stay on** this version. Settings > Mods & profiles > **Update
   mods by themselves** is off by default; with it on, a second switch covers the mods a server and its players need in
   the same version.

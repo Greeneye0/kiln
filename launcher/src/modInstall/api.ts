@@ -4,7 +4,7 @@
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { isTauri, loadMock, toKilnError, type GameId, type KilnError, type LibraryRef, type ModKind, type ProfileId, type TaskId } from "../api/commands";
 
-export const APPLIED_EVENT = "kiln://mod-updates-applied";
+export const NEWS_EVENT = "kiln://mod-updates-news";
 
 export type Why = "not-checked" | "not-newer" | "no-checksum" | "needs-newer-kiln" | "not-premium" | "pinned" | "stays" | "undone" | "unavailable";
 export type Fit = "compatible" | "incompatible" | "unknown";
@@ -21,6 +21,8 @@ export interface PlanMod {
   source: { provider: "github" | "nexus" | "crucible" | "library"; packName?: string };
   fit: Fit; side: "server" | "client" | "both" | null; sharedWithServer: boolean; published: string | null; size: number | null;
   dataTooBig: boolean; confirmed: boolean; pageUrl: string | null;
+  /** What its author wrote about this version: plain text, at most 20,000 characters. */
+  notes: string | null;
 }
 export interface Group { id: string; mods: PlanMod[] }
 export interface Plan {
@@ -28,14 +30,18 @@ export interface Plan {
 }
 export interface ReadyMod { kind: ModKind; id: string; name: string; from: LibraryRef | null; to: LibraryRef; switchOn: boolean }
 export interface Ready { profile: ProfileId; created: string; group: string; mods: ReadyMod[]; notes: string[] }
-export interface Failed { group: string; names: string[]; error: KilnError; api: string | null; kiln?: "game" | "launcher" | null }
+/** `mods`: the keys of its mods. A question (`conflict`) is about the one mod `error.detail.mod`. */
+export interface Failed { group: string; names: string[]; mods: string[]; error: KilnError; api: string | null; kiln?: "game" | "launcher" | null }
 export interface Switched { profile: ProfileId; group: string; mods: ReadyMod[]; notes: string[]; notActivated: string[]; history: number }
 export type Outcome =
   | ({ state: "updated" } & Switched)
   | ({ state: "waiting" } & Ready)
   | ({ state: "failed" } & Failed);
-/** `asks`: downloaded, and waiting for a yes, as they bring a mod the plan did not show. */
-export interface UpdateResult { outcomes: Outcome[]; asks: Ready[] }
+/** Downloaded, and waiting for a yes: it would change `brings`, mods (keys) the player did not choose. */
+export type Ask = Ready & { brings: string[] };
+export interface UpdateResult { outcomes: Outcome[]; asks: Ask[] }
+/** What happened without a click and was not told yet; each once. */
+export interface News { notes: string[]; applied: Outcome[] }
 
 export interface HistoryEntry {
   id: number; at: string; profile: ProfileId; names: string[];
@@ -48,7 +54,8 @@ export interface PreviewMod {
   /** The other profiles that share this mod's data. */
   dataAlso: string[];
 }
-export interface UndoPreview { possible: boolean; whyNot: string | null; mods: PreviewMod[] }
+/** `leaves`: the names of mods the update had added, which go again. */
+export interface UndoPreview { possible: boolean; whyNot: string | null; mods: PreviewMod[]; leaves: string[] }
 export interface Undone {
   profile: ProfileId; history: number; mods: { kind: ModKind; id: string; name: string; version: string | null }[];
   notes: string[]; notActivated: string[];
@@ -68,7 +75,7 @@ export interface Rows {
   offered: Offer[];
   blocked: Blocked[];
   packs: { kind: ModKind; id: string; pack: string; managed: boolean }[];
-  goBack: { kind: ModKind; id: string; history: number; version: string }[];
+  goBack: { kind: ModKind; id: string; history: number; version: string; hash: string }[];
   queued: Ready[];
   waiting: Waiting[];
   choices: Choices;
@@ -108,4 +115,4 @@ export const set = (change: Change) => call<Choices>("mod_updates_set", { change
 export const told = (ids: number[]) => call<void>("mod_updates_told", { ids });
 export const manage = (profile: ProfileId, kind: ModKind, id: string, on: boolean) => call<void>("mod_updates_manage", { profile, kind, id, on });
 export const automatic = (gameId: GameId, profile: ProfileId) => call<TaskId>("mod_updates_auto", { gameId, profile });
-export const notes = () => call<string[]>("mod_updates_notes");
+export const news = () => call<News>("mod_updates_news");

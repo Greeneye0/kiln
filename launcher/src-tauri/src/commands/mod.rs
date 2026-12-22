@@ -37,6 +37,7 @@ pub mod cook;
 pub mod data_folder;
 pub mod updates;
 /// Installing mod updates (direct builds only).
+#[cfg(feature = "self-update")] // the Nexus Mods build installs no mod updates
 pub mod mod_updates;
 pub mod vendor;
 pub mod community;
@@ -364,7 +365,7 @@ pub const NAMES: &[&str] = &[
     "mod_updates_told",
     "mod_updates_manage",
     "mod_updates_auto",
-    "mod_updates_notes",
+    "mod_updates_news",
     "app_desktop_set",
     "app_locales",
     "app_sandbox_set",
@@ -515,7 +516,7 @@ mod tests {
     fn handler_list_matches_names() {
         let lib = include_str!("../lib.rs");
         let start = lib.find("generate_handler![").expect("generate_handler! in lib.rs");
-        let block = &lib[start..start + lib[start..].find(']').unwrap()];
+        let block = &lib[start..start + lib[start..].find("])").unwrap()];
         let registered: Vec<&str> = block.split("commands::").skip(1).filter_map(|s| s.split("::").nth(1))
             .map(|s| s.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap()).collect();
         assert_eq!(registered, super::NAMES);

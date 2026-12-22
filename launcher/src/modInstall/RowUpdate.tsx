@@ -1,6 +1,7 @@
 // A mod's update, in its row (both looks) and in the details panel.
 import { useQueryClient } from "@tanstack/react-query";
 import { Pin } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
 import * as commands from "../api/commands";
 import { useT } from "../i18n";
 import { safeExternalUrl } from "../pages/mods/details";
@@ -21,6 +22,29 @@ const open = (url: string) => {
 const updateLabel = (t: ReturnType<typeof useT>, offer: Offer) =>
   offer.version === offer.from.version ? t("modInstall.newUpload") : t("modInstall.update", { version: offer.version });
 
+/** The Update button. It stays the same button while it works, so the keyboard and the row keep their place; when it goes
+ *  (the mod is updated), the keyboard goes on at the mod's name, or at the panel's Close. */
+function GoButton({ busy, label, onClick }: { busy: boolean; label: string; onClick: () => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const button = ref.current;
+    return () => {
+      if (!button || document.activeElement !== button) return;
+      const key = button.closest("li")?.querySelector<HTMLElement>("button[data-mod-key]")?.dataset.modKey;
+      const next = key ? `button[data-mod-key="${CSS.escape(key)}"]` : '[data-testid="mod-details-close"]';
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) document.querySelector<HTMLElement>(next)?.focus({ preventScroll: true });
+      });
+    };
+  }, []);
+  return (
+    <Button ref={ref} size="s" className="k-mi-go" data-testid="row-update" aria-disabled={busy || undefined} aria-busy={busy || undefined}
+      onClick={() => { if (!busy) onClick(); }}>
+      {busy && <Spinner size={13} />}{label}
+    </Button>
+  );
+}
+
 /** Where a mod's Update button goes: the button, or why there is none. `detail`: the panel, with room for a sentence. */
 function UpdateLine({ mi, mod, detail }: { mi: ModInstall; mod: RowMod; detail?: boolean }) {
   const t = useT();
@@ -29,23 +53,21 @@ function UpdateLine({ mi, mod, detail }: { mi: ModInstall; mod: RowMod; detail?:
   if (!state) return null;
   const key = mod.kind ? keyOf({ kind: mod.kind, id: mod.id }) : "";
 
-  if (state.is === "busy") {
-    return <span className="k-mi-note" role="status"><Spinner size={13} /> {state.what === "checking" ? t("modInstall.checking") : t("modInstall.updating")}</span>;
-  }
   if (state.is === "queued") {
     return (
       <span className="k-mi-note" data-testid="row-waiting">
-        <span>{t("modInstall.waiting")}</span>
+        <span title={detail ? undefined : t("modInstall.waiting")}>{t("modInstall.waiting")}</span>
         <button type="button" className="k-link" onClick={() => void cancelWaiting(qc, mi.at.profile, state.ready.group)}>{t("common.cancel")}</button>
       </span>
     );
   }
-  if (state.is === "offer") {
-    const { offer } = state;
+  if (state.is === "offer" || state.is === "busy") {
+    const busy = state.is === "busy";
     return (
       <span className="k-mi-offer">
-        <Button size="s" className="k-mi-go" data-testid="row-update" onClick={() => void updateOne(qc, mi.at, key)}>{updateLabel(t, offer)}</Button>
-        <button type="button" className="k-link" data-testid="row-whatsnew" onClick={() => openWindow({ kind: "update", at: mi.at, mods: [key] })}>{t("modInstall.whatsNew")}</button>
+        <GoButton busy={busy} onClick={() => void updateOne(qc, mi.at, key)}
+          label={state.is === "offer" ? updateLabel(t, state.offer) : state.what === "checking" ? t("modInstall.checking") : t("modInstall.updating")} />
+        <button type="button" className="k-link" data-testid="row-whatsnew" disabled={busy} onClick={() => openWindow({ kind: "update", at: mi.at, mods: [key] })}>{t("modInstall.whatsNew")}</button>
       </span>
     );
   }
@@ -58,7 +80,7 @@ function UpdateLine({ mi, mod, detail }: { mi: ModInstall; mod: RowMod; detail?:
       return (
         <span className="k-mi-note" data-testid="row-blocked" title={title}>
           <span>{words}</span>
-          <button type="button" className="k-link" onClick={() => void checkNow(qc)}>{t("modInstall.checkAgain")}</button>
+          <button type="button" className="k-link" onClick={() => void checkNow(qc, [key])}>{t("modInstall.checkAgain")}</button>
         </span>
       );
     case "needs-newer-kiln":
@@ -94,7 +116,7 @@ function StaysPin({ mi, mod }: { mi: ModInstall; mod: RowMod }) {
 }
 
 /** A mod's buttons stand apart from its words: the new look's rows have a column of their own for them. */
-const isButton = (s: ReturnType<ModInstall["state"]>) => s?.is === "offer" || (s?.is === "blocked" && s.blocked.why === "needs-newer-kiln");
+const isButton = (s: ReturnType<ModInstall["state"]>) => s?.is === "offer" || s?.is === "busy" || (s?.is === "blocked" && s.blocked.why === "needs-newer-kiln");
 
 /** A row's part: nothing when the mod has nothing to say. `note`: the pin and the words; `side`: the buttons; neither:
  *  both (the classic look's one line). */
@@ -114,6 +136,19 @@ export function rowSays(mi: ModInstall, mod: RowMod): boolean {
   return !!s && !(s.is === "blocked" && ["not-newer", "stays", "undone"].includes(s.blocked.why));
 }
 
+/** Beside "Failed at the last start": the way back to the version before this one, when an update brought it. */
+export function BackAfterFailure({ mi, mod }: { mi: ModInstall | null; mod: RowMod }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const back = mod.failedLast ? mi?.back(mod) : undefined;
+  if (!mi || !back) return null;
+  return (
+    <button type="button" className="k-link" data-testid="row-goback" onClick={() => void goBack(qc, mi.at, back.history, true)}>
+      {t("modInstall.goBack", { version: back.version })}
+    </button>
+  );
+}
+
 /** The details panel's part: the same, then the three choices, what an automatic update waits for, the modpack and Undo. */
 export function DetailsUpdate({ mi, mod }: { mi: ModInstall; mod: RowMod }) {
   const t = useT();
@@ -127,7 +162,9 @@ export function DetailsUpdate({ mi, mod }: { mi: ModInstall; mod: RowMod }) {
   const source = mi.hasSource(mod);
   const says = rowSays(mi, mod);
   if (!source && !pack && !back && !says) return null;
-  const why = choice === "automatic" && waits && mi.data.choices.automatic ? waitingSentence(t, waits) : "";
+  // a mod no version of which ever installs itself says so as soon as Automatic is chosen, not after the first miss
+  const never = mi.neverAutomatic(mod);
+  const why = choice !== "automatic" ? "" : never ? waitingSentence(t, { rules: [never] }) : waits && mi.data.choices.automatic ? waitingSentence(t, waits) : "";
   return (
     <section className="k-mi-details" data-testid="details-update">
       {says && <div className="k-mi-details-line"><UpdateLine mi={mi} mod={mod} detail /></div>}
@@ -142,7 +179,7 @@ export function DetailsUpdate({ mi, mod }: { mi: ModInstall; mod: RowMod }) {
               { id: "stay", label: t("modInstall.choice.stay", { version: mod.entry.version }) },
             ]}
             onChange={(c) => void setChoice(qc, { what: "mod", kind, id: mod.id, choice: c })} />
-          {choice === "automatic" && !mi.data.choices.automatic && (
+          {choice === "automatic" && !never && !mi.data.choices.automatic && (
             <p className="k-mi-note">
               <span>{t("modInstall.choice.mainOff")}</span>
               <button type="button" className="k-link" onClick={() => void setChoice(qc, { what: "automatic", on: true })}>{t("modInstall.choice.turnOn")}</button>
@@ -163,7 +200,7 @@ export function DetailsUpdate({ mi, mod }: { mi: ModInstall; mod: RowMod }) {
       )}
       {back && (
         <p className="k-mi-note">
-          <button type="button" className="k-link" data-testid="details-goback" onClick={() => void goBack(qc, mi.at, back.history)}>{t("modInstall.goBack", { version: back.version })}</button>
+          <button type="button" className="k-link" data-testid="details-goback" onClick={() => void goBack(qc, mi.at, back.history, true)}>{t("modInstall.goBack", { version: back.version })}</button>
         </p>
       )}
     </section>
