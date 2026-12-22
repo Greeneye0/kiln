@@ -933,10 +933,11 @@ void field_error_room(const w::Item& it, const w::Env& e, bool placed) {
     win->DC.CursorMaxPos.y = std::max(win->DC.CursorMaxPos.y, win->DC.CursorPos.y);
 }
 
-// An empty field's hint, cut off at x1: one longer than its box ran over what stands beside the field.
+// An empty field's hint, cut off at x1: one longer than its box ran over what stands beside the field. The cut starts a little
+// before x0, as an italic letter may lean out to the left of where it begins.
 void field_hint(ImDrawList* d, const w::Env& e, KilnStr hint, float x0, float x1, float y0, float y1, float alpha) {
     if (!hint.len) return;
-    d->PushClipRect(ImVec2(x0, y0), ImVec2(std::max(x0, x1), y1), true);
+    d->PushClipRect(ImVec2(x0 - 3 * e.s, y0), ImVec2(std::max(x0, x1), y1), true);
     w::text(d, e, KILN_TEXT_STYLE_UI_PLACEHOLDER, x0, (y0 + y1) * 0.5f, hint.ptr, hint.len, w::color(e, KILN_UI_TOKEN_PLACEHOLDER), alpha,
             KILN_RENDER_TEXT_CENTER_Y);
     d->PopClipRect();

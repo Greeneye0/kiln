@@ -259,6 +259,30 @@ void widgets_check(Req&& req) {
     req(other_x == cursor_x, "place(): another window's widget is not moved by it");
     req(later_x == later_cursor, "place(): the next frame's widget is not moved by it");
 
+    // an empty field's hint: one longer than the box is cut off inside it (0.2.0-dev.33.27: it ran over what stood beside the field)
+    auto drawn_right = [&](bool search, KilnStr hint) {  // the right edge of all the field draws, after the clip
+        float right = 0;
+        char buf[8] = "";
+        frame([&] {
+            check_window("hint.cut", 0, 0, 800, 200);
+            ImDrawList* d = ImGui::GetWindowDrawList();
+            const int from = d->IdxBuffer.Size;
+            w->place(100, 60, 260, 104);
+            if (search) w->search(ks("##cut_q"), buf, sizeof buf, hint, KILN_UI_W_NO_FIND_KEYS, KilnStr{});
+            else w->text_field(ks("##cut_f"), KilnStr{}, buf, sizeof buf, hint, 0, KilnStr{});
+            for (const ImDrawCmd& c : d->CmdBuffer)
+                for (unsigned i = std::max<unsigned>(c.IdxOffset, from); i < c.IdxOffset + c.ElemCount; ++i)
+                    right = std::max(right, std::min(d->VtxBuffer[c.VtxOffset + d->IdxBuffer[i]].pos.x, c.ClipRect.z));
+            ImGui::End();
+        });
+        return right;
+    };
+    for (bool search : {false, true}) {
+        const float bare = drawn_right(search, KilnStr{}), full = drawn_right(search, ks("A hint far longer than the box it stands in, by a good deal"));
+        std::snprintf(what, sizeof what, "%s: a long hint ends inside the box (%.1f, without a hint %.1f)", search ? "search" : "text_field", full, bare);
+        req(bare > 259 && full <= bare, what);
+    }
+
     // panels: a mod that threw between panel_begin and panel_end (Kiln ends its window: ImGui::End on the panel's child) leaves
     // nothing behind; a stray panel_end ends neither another window's child nor a window
     io.ConfigErrorRecoveryEnableAssert = io.ConfigErrorRecoveryEnableTooltip = false;  // the game's build: no asserts
