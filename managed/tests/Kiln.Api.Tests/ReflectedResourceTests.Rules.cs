@@ -410,7 +410,7 @@ public partial class ReflectedResourceTests
         public override string ToString()
         {
             entered.Set();
-            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("test did not release HangValue");
+            if (!release.Wait(Held)) throw new TimeoutException("test did not release HangValue");
             return text;
         }
     }
@@ -420,7 +420,7 @@ public partial class ReflectedResourceTests
         public string ToString(string? format, IFormatProvider? formatProvider)
         {
             entered.Set();
-            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("test did not release HangFormattable");
+            if (!release.Wait(Held)) throw new TimeoutException("test did not release HangFormattable");
             return text;
         }
 
@@ -467,7 +467,7 @@ public partial class ReflectedResourceTests
                 setter.Start();
                 try
                 {
-                    Assert.True(entered.Wait(TimeSpan.FromSeconds(5)), $"Set({field}) did not call value formatting");
+                    Assert.True(entered.Wait(Through), $"Set({field}) did not call value formatting");
                     // Another thread must get through both kiln.content's store lock and Overrides.Gate within 1 s.
                     OverrideResult? otherResult = null;
                     var otherDone = Task.Run(() =>
@@ -476,7 +476,7 @@ public partial class ReflectedResourceTests
                         _ = Overrides.HolderOf("any");
                         otherResult = shield.Set("stack", setVal);
                     });
-                    Assert.True(otherDone.Wait(TimeSpan.FromSeconds(1)),
+                    Assert.True(otherDone.Wait(Through),
                         $"Set({field}) held kiln.content's store lock or Overrides.Gate across value formatting");
                     Assert.False(rules.StoreWaitTimedOut, $"Set({field}) held kiln.content's store lock across value formatting");
                     Assert.True(otherResult!.Ok, otherResult.Message);
@@ -484,7 +484,7 @@ public partial class ReflectedResourceTests
                 finally
                 {
                     release.Set();
-                    Assert.True(setter.Join(TimeSpan.FromSeconds(5)));
+                    Assert.True(setter.Join(Through));
                 }
                 var argEx = Assert.IsType<ArgumentException>(caught);
                 Assert.Equal(expectedMessage, argEx.Message);
@@ -521,6 +521,59 @@ public partial class ReflectedResourceTests
         finally { mod.Retire(); }
     }
 
+    // What the reads see is published with every change. That must cost by what the change touched, not by everything that is
+    // claimed: a mod sets its thousands of fields one by one while the game loads. Measured in bytes allocated, which a slow
+    // machine doesn't change.
+    [Fact]
+    public void A_change_costs_by_what_it_touches_not_by_all_claims()
+    {
+        var mod = NewMod("many");
+        try
+        {
+            var sword = As(mod, () => Res(Sword));
+            long Cost() => Enumerable.Range(0, 5).Min(_ => As(mod, () =>
+            {
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                var set = sword.Set("stack", 5);
+                var claim = Overrides.Claim("many:probe", () => { }, () => { });
+                var released = Overrides.Release("many:probe");
+                var cost = GC.GetAllocatedBytesForCurrentThread() - before;
+                Assert.True(set.Ok && claim.Ok && released);
+                return cost;
+            }));
+            Cost();
+            var few = Cost();
+
+            const int resources = 2000;
+            string[] fields = ["stack", "weight", "rarity", "flag", "reference"];
+            object[] values = [3, 7f, 2, false, Shield];
+            var ids = Enumerable.Range(0, resources).Select(_ => Guid.NewGuid()).ToList();
+            foreach (var id in ids)
+                _game.Resources[KeyOf(id)] = FakeGame.Item(id: 1, stack: 1, weight: 2.5f, rarity: 3, flag: true, reference: Target, name: "Many",
+                    tags: [], extraPower: null, partX: null);
+            As(mod, () =>
+            {
+                foreach (var id in ids)
+                {
+                    var r = Res(id);
+                    for (var i = 0; i < fields.Length; i++) Assert.True(r.Set(fields[i], values[i]).Ok);
+                }
+            });
+
+            Assert.Equal(resources * fields.Length + 1, Overrides.Active.Count);
+            Assert.Equal("many", Res(ids[^1]).HeldBy("weight"));
+            Assert.Equal(2.5, Res(ids[0]).Original("weight"));
+            var many = Cost();
+            Assert.True(many < few + 64 * 1024, $"a change allocates {few} bytes with one field claimed and {many} with {resources * fields.Length}");
+        }
+        finally { mod.Retire(); }
+        Assert.Empty(Overrides.Active);
+    }
+
+    // The limits of the tests that hold a handler on another thread: it stays held for Held at most (a failed test never hangs
+    // the run), and what must not wait for it has Through. On a slow machine that comes late; held up, it never comes.
+    private static readonly TimeSpan Held = TimeSpan.FromSeconds(60), Through = TimeSpan.FromSeconds(30);
+
     [Fact]
     public void Pure_reads_do_not_block_on_Overrides_Gate_during_a_Claim_apply_or_restore()
     {
@@ -541,17 +594,17 @@ public partial class ReflectedResourceTests
                 () =>
                 {
                     inApply.Set();
-                    if (!releaseApply.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("test did not release apply");
+                    if (!releaseApply.Wait(Held)) throw new TimeoutException("test did not release apply");
                 },
                 () =>
                 {
                     inRestore.Set();
-                    if (!releaseRestore.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("test did not release restore");
+                    if (!releaseRestore.Wait(Held)) throw new TimeoutException("test did not release restore");
                 })));
             claimer.Start();
             try
             {
-                Assert.True(inApply.Wait(TimeSpan.FromSeconds(5)), "Claim did not enter apply");
+                Assert.True(inApply.Wait(Through), "Claim did not enter apply");
                 string? holder = null, fieldHolder = null;
                 IReadOnlyList<OverrideInfo>? active = null;
                 object? original = null;
@@ -565,7 +618,7 @@ public partial class ReflectedResourceTests
                         original = Res(Sword).Original("stack");
                     }
                 });
-                Assert.True(readDone.Wait(TimeSpan.FromSeconds(1)),
+                Assert.True(readDone.Wait(Through),
                     "Pure Overrides reads blocked on Overrides.Gate while Claim.apply was running");
                 Assert.False(rules.StoreWaitTimedOut);
                 Assert.Equal("claim-a", holder);
@@ -577,7 +630,7 @@ public partial class ReflectedResourceTests
             finally
             {
                 releaseApply.Set();
-                Assert.True(claimer.Join(TimeSpan.FromSeconds(5)));
+                Assert.True(claimer.Join(Through));
             }
             Assert.True(claimResult!.Ok, claimResult.Message);
 
@@ -586,7 +639,7 @@ public partial class ReflectedResourceTests
             releaser.Start();
             try
             {
-                Assert.True(inRestore.Wait(TimeSpan.FromSeconds(5)), "Release did not enter restore");
+                Assert.True(inRestore.Wait(Through), "Release did not enter restore");
                 string? holder = "stale", fieldHolder = null;
                 IReadOnlyList<OverrideInfo>? active = null;
                 object? original = null;
@@ -597,7 +650,7 @@ public partial class ReflectedResourceTests
                     fieldHolder = Res(Sword).HeldBy("stack");
                     original = Res(Sword).Original("stack");
                 });
-                Assert.True(readDone.Wait(TimeSpan.FromSeconds(1)),
+                Assert.True(readDone.Wait(Through),
                     "Pure Overrides reads blocked on Overrides.Gate while Claim.restore was running");
                 Assert.Null(holder);
                 Assert.Equal("claim-a", fieldHolder);
@@ -608,7 +661,7 @@ public partial class ReflectedResourceTests
             finally
             {
                 releaseRestore.Set();
-                Assert.True(releaser.Join(TimeSpan.FromSeconds(5)));
+                Assert.True(releaser.Join(Through));
             }
             Assert.True(released);
         }
