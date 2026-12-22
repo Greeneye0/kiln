@@ -395,7 +395,7 @@ public sealed unsafe class ItemsLateCallTests : IDisposable
         Task<FuelResult>? all = null;
         Under(mod, mod, () => { all = Items.Fuel.FillAll(Player, [Sword, new ItemId(0x5678)]); return ""; });
         mod.Retire();
-        Assert.Equal(Nothing, Under(mod, null, () => Answer(Items.Fuel.FillFor(mod, Player, new ItemId(0x5678), false))));
+        Assert.Equal(Nothing, Under(mod, null, () => Answer(Items.Fuel.FillFor(mod, Player, new ItemId(0x5678), false, first: false))));
         lock (Calls) Assert.Single(Calls, c => c.StartsWith("fuel ", StringComparison.Ordinal));
         Assert.False(all!.IsCompletedSuccessfully);
     }
