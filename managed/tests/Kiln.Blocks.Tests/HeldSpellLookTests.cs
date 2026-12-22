@@ -197,6 +197,23 @@ public sealed class HeldSpellLookTests : IDisposable
         Assert.Equal("cast.vfx.parameters", e.Field);
     }
 
+    // Since 0.2.0-dev.33.27 a placed delivery has a launch speed that is not zero, so that the game does not take the staff's. A held beam follows the
+    // staff itself and keeps its zero, whatever a held cast can say since 1.0; the same words on a cast that is not held change nothing for its zone.
+    [Theory]
+    [InlineData("{}", "")]
+    [InlineData("""{ "shroudFatigue": true }""", "")]
+    [InlineData("{}", """ "vfx": "game:VFX_Ability_Casting_Water", """)]
+    public void A_held_beam_keeps_its_zero_launch_speed_with_a_look_and_fatigue_of_its_own(string channel, string cast)
+    {
+        const string launch = "equipment.placedEntityLocalSpawnVelocity.z";
+        var held = Assert.Single(Lower(Mod(), Held(channel, cast)).Json["items"]!.AsArray())!["fields"]!;
+        Assert.Equal(0, Convert.ToDouble(held[launch]!.ToString(), System.Globalization.CultureInfo.InvariantCulture));
+
+        var zone = Lower(Mod(), $$"""{ "name": "Mist", "cast": { {{cast}} "manaCost": 5 }, "delivery": { "type": "zone", "at": "aim", "radius": 3, "seconds": 9, "effects": [ { "heal": 1 } ] } }""");
+        var placed = Assert.Single(zone.Json["items"]!.AsArray())!["fields"]!;
+        Assert.Equal(Compiler.PlacedLaunchSpeed, Convert.ToDouble(placed[launch]!.ToString(), System.Globalization.CultureInfo.InvariantCulture), 6);
+    }
+
     [Fact]
     public void Without_a_cast_vfx_the_hand_is_the_games_own_and_a_spell_reads_back_what_it_said()
     {
