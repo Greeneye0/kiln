@@ -89,6 +89,21 @@ fn a_dependency_out_of_range_says_too_old_or_too_new() {
 }
 
 #[test]
+fn a_lua_only_kiln_has_is_not_looked_for_in_emfs_release() {
+    let wheel = |range: &str| emf(Some("wheel"), "wheel", "1.0.0", true, vec![dep("lua", range, false)]);
+    let own = || emf(Some("lua"), "lua", "1.43.0", true, vec![]);
+    let old = check(&[wheel(">=1.44"), own()], RunSide::Client);
+    assert_eq!((old[0].state, old[0].with_emf, old[0].url.as_deref()), (DepState::TooOld, false, None));
+    assert_eq!(old[0].reason, "needs lua >=1.44 (1.44.0 or newer), found 1.43.0: too old (update lua)");
+    let missing = check(&[wheel("^1.44.0")], RunSide::Client);
+    assert_eq!((missing[0].state, missing[0].with_emf), (DepState::Missing, false));
+    // 1.43 or older: EMF's release has it
+    assert!(check(&[wheel(">=1.43")], RunSide::Client)[0].with_emf);
+    assert!(check(&[wheel(">=1.40 || >=1.44")], RunSide::Client)[0].with_emf);
+    assert_eq!(check(&[wheel(">=1.44"), emf(None, "lua", "1.44.0", true, vec![])], RunSide::Client), vec![]);
+}
+
+#[test]
 fn a_switched_off_dependency_is_off() {
     let out = check(&[mage_skills(), emf(Some("lua"), "lua", "1.39.0", false, vec![])], RunSide::Client);
     assert_eq!(out[0].state, DepState::Off);
