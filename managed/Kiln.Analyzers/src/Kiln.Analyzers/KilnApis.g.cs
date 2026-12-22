@@ -77,10 +77,14 @@ internal static partial class KilnApis
         "M:Kiln.ActionSpeed.SetCategoryDefault(Kiln.WeaponCategory,System.Double)", // ActionSpeed.SetCategoryDefault(WeaponCategory, double): via ActionSpeedState.WriteClass(string, WeaponCategory, EntityId?, double?, Assembly?)
         "M:Kiln.ActionSpeed.SetDefault(Kiln.ActionKind,System.Double)", // ActionSpeed.SetDefault(ActionKind, double): via ActionSpeedState.Write(string, ActionKind, EntityId?, double?, Assembly?)
         "M:Kiln.ActionSpeed.SetItem(Kiln.ItemId,System.Double)", // ActionSpeed.SetItem(ItemId, double): via ActionSpeedState.WriteItem(string, ItemId, double?, Assembly?)
+        "M:Kiln.ActorAnimations.GraphInputOf(Kiln.EntityId,System.UInt32)", // ActorAnimations.GraphInputOf(EntityId, uint): Game.AssertTickThread
+        "M:Kiln.ActorAnimations.GraphStateOf(Kiln.EntityId)", // ActorAnimations.GraphStateOf(EntityId): Game.AssertTickThread
+        "M:Kiln.ActorAnimations.HoldGraphInput(Kiln.EntityId,System.UInt32,System.Single,System.Int32)", // ActorAnimations.HoldGraphInput(EntityId, uint, float, int): via ActorAnimations.LiveCaller(string)
         "M:Kiln.ActorAnimations.OverrideLocomotion(Kiln.EntityId,System.Nullable{System.Guid},System.Nullable{System.Guid},System.Int32)", // ActorAnimations.OverrideLocomotion(EntityId, Guid?, Guid?, int): via ActorAnimations.OverrideLocomotionCore(EntityId, LocomotionStates, int, Func<bool>?)
         "M:Kiln.ActorAnimations.OverrideLocomotionStates(Kiln.EntityId,System.Nullable{System.UInt32},System.Nullable{System.UInt32},System.Int32)", // ActorAnimations.OverrideLocomotionStates(EntityId, uint?, uint?, int): via ActorAnimations.OverrideLocomotionCore(EntityId, LocomotionStates, int, Func<bool>?)
         "M:Kiln.ActorAnimations.Play(Kiln.EntityId,System.String,System.Int32)", // ActorAnimations.Play(EntityId, string, int): via ActorAnimations.LiveCaller(string)
         "M:Kiln.ActorAnimations.Release(Kiln.AnimationLease)", // ActorAnimations.Release(AnimationLease): Game.AssertTickThread
+        "M:Kiln.ActorAnimations.SetGraphInput(Kiln.AnimationLease,System.Single)", // ActorAnimations.SetGraphInput(AnimationLease, float): via ActorAnimations.LiveCaller(string)
         "M:Kiln.ActorAnimations.SetLocomotion(Kiln.AnimationLease,System.Nullable{System.Guid},System.Nullable{System.Guid})", // ActorAnimations.SetLocomotion(AnimationLease, Guid?, Guid?): via ActorAnimations.SetLocomotionCore(AnimationLease, LocomotionStates)
         "M:Kiln.ActorAnimations.SetLocomotionStates(Kiln.AnimationLease,System.Nullable{System.UInt32},System.Nullable{System.UInt32})", // ActorAnimations.SetLocomotionStates(AnimationLease, uint?, uint?): via ActorAnimations.SetLocomotionCore(AnimationLease, LocomotionStates)
         "M:Kiln.AffixPoolHandle.Roll(Kiln.ItemInstanceRef,System.Random,System.Boolean)", // AffixPoolHandle.Roll(ItemInstanceRef, Random?, bool): via Affixes.Roll(ItemInstanceRef, AffixPoolHandle, Random?, bool)

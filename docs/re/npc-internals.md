@@ -257,6 +257,17 @@ So **a custom graph must define at least Idle, plus Walk and Run if it moves and
 
 Inputs are capped per entity: `AnimationGraphInputs` holds **16 float, 8 uint, 17 bool, 2 int, 4 id** (`[animation] No space for animation graph float input` otherwise) **[refl]**. Sequences can set floats and bools by GUID (`SetAnimationFloatInputEvent`, `SetAnimationBoolInputEvent` **[refl]**; setters by GUID `0x74fd40`, `0x74fc90`), so a mod's own inputs need no code: invent a GUID, put FNV(GUID) in the graph's list, set it from a sequence **[rt server]**. Three limits, all seen on the lab **[rt server]**: `SetAnimationFloatInputEvent` is handled in `actor_locomotion` (setter `0x7719d0`), so the body needs Locomotion; the request lives for the event's `duration` (0 sets nothing that lasts), with at most 4 requests at a time (`animationFloatInputRequests[4]`); and a standing Vukah already fills **12 of the 16** float slots by itself (`28bb2ff6 e9046158 31e304e7 3c857884 e8aad2a8 8a0ff150 198e319e 85218118 251ea4f4 399d81a5 a6a829b0 ac322f74`), which leaves **4 for a mod's own**. The game's data never uses this event.
 
+**Who fills the float places, and when [dis] (server 27235125 and 27410843, client 27234833 and 27410447: the same order).** Programs whose access conflicts run in the order the game registers them (docs/re/world.md). `server_clear_animation_graph_inputs` (31st) keeps the last step's inputs beside and zeroes the places. The setter (server 27410843: `0x756880`) then appends to the first empty place without looking for the id, and answers "no space" when none is left; the readers take the first match and stop at the first empty place, so an absent number reads 0. Behind `locomotion_animation` (353rd) four more programs write `ServerAnimationGraphInput` before `server_to_network_animation_graph_input` (358th) copies it:
+
+| Program | Runs for | Appends |
+|---|---|---|
+| `ranged_weapon_animation` | weapons drawn in a hand (`RangedWeaponRender`) | no number, the state |
+| `toggle_animation` | doors, chests (`ToggleAnimation`) | no number, the state |
+| `player_daytime_animation_input_2` | **players** (`PlayerState`) | **one**, the time of day (GUID at `0xbf5db0`) |
+| `server_fishing_rod_animation` | fishing rods (`FishingRodRender`) | up to four |
+
+Only a player has both `Locomotion` and a later writer. Kiln's held numbers are written right behind `locomotion_animation` (`native/services/creatures/anim_state.cpp`), so on a creature the game's numbers are all in already, and on a player Kiln leaves the last place free.
+
 **How it runs, server and client [refl] [rt]:**
 ```
 server: sequences, AI, locomotion_animation -> ServerAnimationGraphInput

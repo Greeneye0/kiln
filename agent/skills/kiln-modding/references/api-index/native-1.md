@@ -592,3 +592,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creatures.h `KilnCreaturesApi.control_target` @432 `upcoming` — Tick thread (since 1.0; CreatureRef.ControlledTarget): the target 'entity' holds through...
 - kiln_creatures.h `KilnCreaturesApi.rules_job_handler_get` @440 `upcoming` — What rules_job_handler holds, by the same id.
 - kiln_creatures.h `KilnCreaturesApi.rules_job_handlers` @448 `upcoming`
+- kiln_creatures.h `KilnCreaturesApi.graph_input_hold` `upcoming` — A creature's animation graph reads float inputs by id (FNV-1a-32 of the input's GUID bytes): the game's...
+- kiln_creatures.h `KilnCreaturesApi.graph_input_set` `upcoming`
+- kiln_creatures.h `KilnCreaturesApi.graph_input_release` `upcoming`
+- kiln_creatures.h `KilnCreaturesApi.graph_input_hold_state` `upcoming`
+- kiln_creatures.h `KilnCreaturesApi.graph_input_get` `upcoming`
+- kiln_creatures.h `KilnCreaturesApi.graph_state_get` `upcoming`
+- kiln_creatures.h `KilnCreaturesApi.graph_of` `upcoming`

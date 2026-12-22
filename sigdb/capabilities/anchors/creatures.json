@@ -3,6 +3,7 @@
   "area": "creatures",
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/creatures.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
+    "docs/re/npc-internals.md:227-262": "### 2.5 The engine's",
     "managed/services/Kiln.Creatures/VillagerCombat.cs:154-169": "/// var r = VillagerCombat",
     "managed/services/Kiln.Creatures/VillagerCombat.cs:163": "internal const string",
     "managed/services/Kiln.Creatures/VillagerFights.cs:859-881": "private void MaybeReturnToPost",
@@ -21,6 +22,10 @@
     "native/core/abi/services/kiln_creatures.h:27": "#define KILN_CREATURES_SERVICE",
     "native/services/creatures/ai.cpp:133-143": {"text": "bool ai_hooks_on() {", "offset": 2},
     "native/services/creatures/ai.cpp:140": "gf::creatures::handleCondition::tap_entry::observe",
+    "native/services/creatures/anim_state.cpp:306-336": "bool write_numbers(const",
+    "native/services/creatures/anim_state.cpp:339-382": "uint32_t KILN_CALL each",
+    "native/services/creatures/anim_state.cpp:438-463": "void ask_for_stage()",
+    "native/services/creatures/anim_state.cpp:501-522": "void settle_row() {",
     "native/services/creatures/arsenal.cpp:983-992": "void arsenal_init() {",
     "native/services/creatures/creatures.cpp:77-137": {"text": "void resolve() {", "offset": 1},
     "native/services/creatures/creatures.cpp:84-96": "if (feat(\"creatures.slots",
