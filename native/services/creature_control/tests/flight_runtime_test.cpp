@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Host runtime tests for native/services/creature_control/flight.cpp linked against the real broker
 // (registry.cpp, lease.cpp, quarantine.cpp, mover.cpp) and kiln::gate::functions::world::currentEntityId.
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <bit>
@@ -9,6 +10,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <string>
 #include <string_view>
@@ -23,6 +25,7 @@
 #include "game_functions/creatureFlight.g.h"
 #include "game_functions/world.g.h"
 #include "internal.h"
+#include "services/kiln_attachments.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_gate_functions.h"
 #include "services/kiln_queries.h"
@@ -121,6 +124,7 @@ struct FakeEntity {
     float run_speed = 9.0f;
     uint64_t actor_flags = kReadyBit | kFlyingBit;
     bool action_active = false;
+    bool touchdown_sequence = false;  // Flying.stopFlyingSequence is set
 
     std::vector<uint8_t> steering_bytes;
     std::array<uint8_t, 456> input_bytes{};
@@ -139,6 +143,7 @@ struct FakeEntity {
 
         flying_bytes.fill(0);
         std::memcpy(flying_bytes.data(), &max_acceleration, sizeof max_acceleration);
+        if (touchdown_sequence) flying_bytes[20] = 1;
 
         movement_bytes.fill(0);
         constexpr uint32_t kRunOffset = 8 + 4 * sizeof(float);
@@ -216,6 +221,38 @@ struct Harness {
     uint32_t volume_written = 3;
     KilnEntity last_volume_excluded = 0;
     KilnVec3 last_volume_half_extents{};
+    std::vector<KilnEntity> last_volume_exclusions;
+    const char* volume_reason = nullptr;  // set: the answer isn't ok, for this reason
+    uint32_t volume_calls = 0;
+    std::function<bool(double x, double z, double* y)> floor_at;  // set: the terrain, instead of floor_y
+    const char* ray_reason = nullptr;                             // set: rays answer not ok, for this reason
+    bool water_wet = false, water_ok = true;
+    KilnResult water_rc = KILN_OK;
+    uint32_t water_calls = 0;
+    // kiln.attachments: the flight controller's watch
+    KilnAttachmentsApi attachments_api{};
+    KilnAttachmentWatchFn watch_fn = nullptr;
+    void* watch_user = nullptr;
+    static KilnResult KILN_CALL attachments_watch(KilnOwner, KilnAttachmentWatchFn fn, void* user, KilnHandle* out) {
+        g_h->watch_fn = fn;
+        g_h->watch_user = user;
+        *out = 900;
+        return KILN_OK;
+    }
+    static KilnResult KILN_CALL attachments_unwatch(KilnOwner, KilnHandle) {
+        g_h->watch_fn = nullptr;
+        return KILN_OK;
+    }
+    void relation(uint32_t phase, KilnHandle handle, KilnEntity parent, KilnEntity child) {
+        CHECK(watch_fn != nullptr);
+        if (!watch_fn) return;
+        KilnAttachmentState st{};
+        st.size = sizeof st;
+        st.handle = handle;
+        st.relation.parent.entity = parent;
+        st.relation.child.entity = child;
+        watch_fn(phase, &st, watch_user);
+    }
 
     // Profiles state
     std::string profiles_json =
@@ -300,6 +337,7 @@ struct Harness {
 
     static const void* KILN_CALL api_service(KilnStr name, uint32_t) {
         if (is_str(name, KILN_QUERIES_SERVICE)) return &g_h->queries_api;
+        if (is_str(name, KILN_ATTACHMENTS_SERVICE)) return &g_h->attachments_api;
         if (is_str(name, KILN_REGISTRY_DECLARED_SERVICE)) return &g_h->profiles_api;
         if (is_str(name, KILN_CAPS_SERVICE)) return &g_h->caps_api;
         if (is_str(name, KILN_GATE_FUNCTIONS_SERVICE)) return &g_h->gf_api;
@@ -431,8 +469,14 @@ struct Harness {
     static KilnResult KILN_CALL queries_ray_voxels_by(KilnOwner, const KilnQueryRayRequest* req, KilnQueryRayResult* out) {
         out->ok = 1;
         out->hit = 0;
+        if (g_h->ray_reason) {
+            out->ok = 0;
+            out->reason = {g_h->ray_reason, std::strlen(g_h->ray_reason)};
+            return KILN_OK;
+        }
         if (!g_h->voxel_hit) return KILN_OK;
-        const double y = g_h->force_floor_override ? g_h->column_floor_y : g_h->floor_y;
+        double y = g_h->force_floor_override ? g_h->column_floor_y : g_h->floor_y;
+        if (g_h->floor_at && !g_h->floor_at(req->from.x, req->from.z, &y)) return KILN_OK;
         if (y <= req->from.y && y >= req->to.y) {
             out->hit = 1;
             out->position = {req->from.x, y, req->from.z};
@@ -444,9 +488,20 @@ struct Harness {
                                                             uint32_t, KilnQueryEntityResult* out) {
         g_h->last_volume_excluded = excluded && excluded_count ? excluded[0] : 0;
         g_h->last_volume_half_extents = req->half_extents;
-        out->ok = 1;
+        g_h->last_volume_exclusions.assign(excluded, excluded + excluded_count);
+        ++g_h->volume_calls;
+        out->ok = g_h->volume_reason ? 0 : 1;
         out->total = g_h->volume_clear ? 0u : 1u;
         out->written = g_h->volume_written;
+        if (g_h->volume_reason) out->reason = {g_h->volume_reason, std::strlen(g_h->volume_reason)};
+        return KILN_OK;
+    }
+    static KilnResult KILN_CALL queries_water(KilnOwner, const KilnQueryWaterRequest* req, KilnQueryWaterResult* out) {
+        CHECK(req->size == sizeof *req && !req->reserved && out->size >= sizeof *out);
+        ++g_h->water_calls;
+        if (g_h->water_rc != KILN_OK) return g_h->water_rc;
+        out->ok = g_h->water_ok;
+        out->wet = g_h->water_ok && g_h->water_wet;
         return KILN_OK;
     }
 
@@ -554,6 +609,10 @@ struct Harness {
         queries_api.header = {sizeof queries_api, KILN_QUERIES_VERSION};
         queries_api.ray_voxels_by = &queries_ray_voxels_by;
         queries_api.placement_volume_by = &queries_placement_volume_by;
+        queries_api.water = &queries_water;
+        attachments_api.header = {sizeof attachments_api, KILN_ATTACHMENTS_VERSION};
+        attachments_api.watch = &attachments_watch;
+        attachments_api.unwatch = &attachments_unwatch;
 
         profiles_api.header = {sizeof profiles_api, KILN_REGISTRY_DECLARED_VERSION};
         profiles_api.resolved_json = &profiles_resolved_json;
@@ -588,9 +647,9 @@ struct Harness {
         g_h = nullptr;
     }
 
-    bool register_flight(bool landing_ok = true, bool profile_ok = true, bool entry_ok = true) {
+    bool register_flight(bool landing_ok = true, bool profile_ok = true, bool entry_ok = true, bool run_ok = true) {
         std::string why;
-        return flight_register(&world_api, landing_ok, profile_ok, entry_ok, &why);
+        return flight_register(&world_api, landing_ok, profile_ok, entry_ok, run_ok, &why);
     }
 
     FakeEntity& add_entity(KilnEntity e, uint32_t inc = 1) {
@@ -736,6 +795,34 @@ struct Harness {
         uint32_t res = 99;
         CHECK(flight_submit_velocity(owner, &q, &res) == KILN_OK);
         return res;
+    }
+    // check_landing (start false) or land; style < 0: no KilnFlightLanding (right below, settle).
+    KilnLandingCheck landing_call(const KilnFlightAuthority& a, bool start, int style, const KilnVec3* site, KilnOwner owner = kOwner) {
+        KilnFlightLanding l{};
+        l.size = sizeof l;
+        l.style = style < 0 ? 0 : static_cast<uint32_t>(style);
+        if (site) l.flags = 1, l.site = *site;
+        KilnLandingCheck c{};
+        c.size = sizeof c;
+        CHECK((start ? flight_land_checked : flight_check_landing)(owner, &a, style < 0 && !site ? nullptr : &l, &c) == KILN_OK);
+        return c;
+    }
+    KilnLandingCheck check(const KilnFlightAuthority& a, int style = -1, const KilnVec3* site = nullptr) {
+        return landing_call(a, false, style, site);
+    }
+    KilnLandingCheck land(const KilnFlightAuthority& a, int style = -1, const KilnVec3* site = nullptr) {
+        return landing_call(a, true, style, site);
+    }
+    KilnFlightState cancel(const KilnFlightAuthority& a) {
+        KilnFlightState s{};
+        s.size = sizeof s;
+        CHECK(flight_cancel_landing(kOwner, &a, &s) == KILN_OK);
+        return s;
+    }
+    size_t stops() const {
+        size_t n = 0;
+        for (const auto& e : emitted) n += e.name == "StopFlyingEvent";
+        return n;
     }
     KilnFlightReading read(const KilnFlightAuthority& a, KilnOwner owner = kOwner) {
         KilnFlightReading r{};
@@ -2288,6 +2375,367 @@ void test_ground_program_dependencies() {
     h.program_state_val = KILN_PROGRAM_ACTIVE;
     CHECK(program_state(&id) == KILN_PROGRAM_ACTIVE && id == h.program_engine_id);
 }
+// The landing answer: prepared by the server, one body per step, and only OK is a yes.
+void test_landing_checks() {
+    Harness h;
+    CHECK(h.register_flight());
+    h.tick();
+    auto& body = h.add_entity(3100);
+    body.position = {0, 5, 0};
+    body.velocity = {};
+    const auto a = h.authority_of(h.grant_lease(3100));
+    const auto profile = h.hover_profile();
+    KilnFlightState s{}; s.size = sizeof s;
+    CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
+    // Nothing has been looked at yet.
+    auto c = h.check(a);
+    CHECK(c.refusal == KILN_LANDING_PENDING && c.step == 0 && c.flags == 0);
+    h.tick();
+    c = h.check(a);
+    CHECK(c.refusal == KILN_LANDING_OK && c.step == h.step && c.flags == KILN_LANDING_CHECK_SITE);
+    CHECK(c.site.x == 0 && c.site.y == 0 && c.site.z == 0);
+    CHECK(h.read(a).landing.refusal == KILN_LANDING_OK && h.water_calls > 0);
+
+    // Each body at most every sixth step; then the next look sees the change. Every refusal by its own reason.
+    const auto looked = [&](int steps = 6) {
+        h.tick(steps);
+        return h.check(a).refusal;
+    };
+    const uint32_t calls = h.volume_calls;
+    h.tick(5);
+    CHECK(h.volume_calls == calls);
+    h.tick();
+    CHECK(h.volume_calls == calls + 1);
+    h.volume_clear = false;
+    CHECK(looked() == KILN_LANDING_BLOCKED);
+    h.volume_clear = true;
+    h.volume_reason = "ColliderRegistrationUnverified";
+    h.volume_written = 1;  // residency and voxels proven, the game's registration isn't
+    CHECK(looked() == KILN_LANDING_OK);
+    h.volume_written = 2;
+    CHECK(looked() == KILN_LANDING_NOT_LOADED);
+    h.volume_written = 1;
+    h.volume_reason = "ColliderResidencyUnverified";
+    CHECK(looked() == KILN_LANDING_NOT_LOADED);
+    h.volume_reason = "VoxelVolumeNotLoaded";
+    CHECK(looked() == KILN_LANDING_NOT_LOADED);
+    // A busy query leaves the last answer in place.
+    h.volume_reason = "BudgetExceeded";
+    CHECK(looked() == KILN_LANDING_NOT_LOADED);
+    h.volume_reason = nullptr;
+    h.volume_written = 3;
+    CHECK(looked() == KILN_LANDING_OK);
+
+    // Water at the place; a host that can't read water is said so, only with OK.
+    h.water_wet = true;
+    CHECK(looked() == KILN_LANDING_WATER);
+    h.water_wet = false;
+    h.water_rc = KILN_ERR_UNAVAILABLE;
+    CHECK(looked() == KILN_LANDING_OK);
+    CHECK(h.check(a).flags == (KILN_LANDING_CHECK_SITE | KILN_LANDING_CHECK_WATER_NOT_CHECKED));
+    h.volume_clear = false;
+    CHECK(looked() == KILN_LANDING_BLOCKED && h.check(a).flags == KILN_LANDING_CHECK_SITE);
+    h.volume_clear = true;
+    h.water_rc = KILN_OK;
+    CHECK(looked() == KILN_LANDING_OK && h.check(a).flags == KILN_LANDING_CHECK_SITE);
+
+    // The four corners and the middle.
+    h.floor_at = [](double x, double z, double* y) { return *y = 0, !(x > 0.3 && z > 0.3); };
+    CHECK(looked() == KILN_LANDING_UNEVEN);
+    h.floor_at = [](double x, double, double* y) { return *y = x < -0.3 ? 0.05 : 0, true; };
+    CHECK(looked() == KILN_LANDING_UNEVEN);
+    h.floor_at = [](double x, double, double* y) { return *y = x < -0.3 ? -0.4 : 0, true; };
+    CHECK(looked() == KILN_LANDING_OK);
+    h.floor_at = nullptr;
+    h.ray_reason = "NotLoaded";
+    CHECK(looked() == KILN_LANDING_NOT_LOADED);
+    h.ray_reason = nullptr;
+    CHECK(looked() == KILN_LANDING_OK);
+    body.position = {0, 40, 0};
+    CHECK(looked(1) == KILN_LANDING_NO_GROUND);
+    h.voxel_hit = false;
+    body.position = {0, 5, 0};
+    CHECK(looked(6) == KILN_LANDING_NO_GROUND);
+    h.voxel_hit = true;
+    h.tick(6);
+
+    // A chosen place: looked at once asked, within 3 m to the side and 32 m down.
+    const KilnVec3 site{1.5, 0, 0};
+    c = h.check(a, KILN_LAND_SETTLE, &site);
+    CHECK(c.refusal == KILN_LANDING_PENDING && c.step == 0);
+    h.tick(6);
+    c = h.check(a, KILN_LAND_SETTLE, &site);
+    CHECK(c.refusal == KILN_LANDING_OK && c.site.x == 1.5 && c.site.y == 0);
+    for (const KilnVec3 far : {KilnVec3{4, 0, 0}, KilnVec3{0, 6, 0}, KilnVec3{0, -28, 0}})
+        CHECK(h.check(a, KILN_LAND_SETTLE, &far).refusal == KILN_LANDING_TOO_FAR);
+    // Right below is still answered beside it.
+    CHECK(h.check(a).refusal == KILN_LANDING_OK && h.check(a).site.x == 0);
+    // An answer is at most half a second old.
+    h.volume_reason = "BudgetExceeded";
+    h.tick(31);
+    CHECK(h.check(a).refusal == KILN_LANDING_PENDING);
+    h.volume_reason = nullptr;
+
+    // Not flying, not yours, not there: never a yes. Nor on an error return.
+    CHECK(h.landing_call(a, false, -1, nullptr, kOther).refusal == KILN_LANDING_NO_AUTHORITY);
+    KilnLandingCheck bad{};
+    bad.size = sizeof bad;
+    bad.refusal = KILN_LANDING_OK;
+    KilnFlightLanding l{};
+    l.size = sizeof l;
+    l.style = 9;
+    CHECK(flight_check_landing(kOwner, &a, &l, &bad) == KILN_ERR_INVALID_ARGUMENT && bad.refusal != KILN_LANDING_OK);
+    bad.refusal = KILN_LANDING_OK;
+    CHECK(flight_land_checked(kOwner, nullptr, nullptr, &bad) == KILN_ERR_INVALID_ARGUMENT && bad.refusal != KILN_LANDING_OK);
+
+    auto& walker = h.add_entity(3101);
+    walker.actor_flags = kReadyBit | kGroundedBit;
+    walker.position = {20, 0, 0};
+    const auto w = h.authority_of(h.grant_lease(3101));
+    CHECK(h.check(w).refusal == KILN_LANDING_NOT_FLYING && h.land(w).refusal == KILN_LANDING_NOT_FLYING);
+
+    // A flyer without a take-off of Kiln's is looked at once someone asks.
+    auto& wild = h.add_entity(3102);
+    wild.position = {40, 2, 0};
+    const auto v = h.authority_of(h.grant_lease(3102));
+    CHECK(h.check(v).refusal == KILN_LANDING_PENDING);
+    h.tick(2);
+    CHECK(h.check(v).refusal == KILN_LANDING_OK);
+}
+
+// The flyer, its rider and everything else on it don't stand in its own way; a stranger does.
+void test_landing_exclusions() {
+    Harness h;
+    CHECK(h.register_flight());
+    h.tick();
+    CHECK(h.watch_fn != nullptr);
+    h.add_entity(3110).position = {0, 5, 0};
+    for (const KilnEntity e : {3111u, 3112u, 3113u}) h.add_entity(e);
+    h.relation(KILN_ATTACH_ATTACHED, 1, 3110, 3111);  // the rider
+    h.relation(KILN_ATTACH_ATTACHED, 2, 3111, 3112);  // something the rider carries
+    h.relation(KILN_ATTACH_ATTACHED, 3, 3113, 3110);  // the flyer hangs on another: that one stays in the way
+    flying(h, 3110, h.hover_profile());
+    h.tick(1);
+    std::vector<KilnEntity> ex = h.last_volume_exclusions;
+    std::sort(ex.begin(), ex.end());
+    CHECK((ex == std::vector<KilnEntity>{3110, 3111, 3112}));
+    h.relation(KILN_ATTACH_FINAL_END, 1, 3110, 3111);
+    h.tick(6);
+    CHECK((h.last_volume_exclusions == std::vector<KilnEntity>{3110}));
+}
+
+// One look per server step, the body closest to the ground first, each at most every sixth step.
+void test_look_schedule() {
+    Harness h;
+    CHECK(h.register_flight());
+    h.tick();
+    const KilnEntity bodies[] = {3120, 3121, 3122};
+    const float heights[] = {20, 5, 60};
+    std::vector<KilnFlightAuthority> leases;
+    const auto profile = h.hover_profile();
+    for (int i = 0; i < 3; ++i) {
+        h.add_entity(bodies[i]).position = {i * 10.0, heights[i], 0};
+        leases.push_back(h.authority_of(h.grant_lease(bodies[i])));
+    }
+    for (const auto& a : leases) {
+        KilnFlightState s{}; s.size = sizeof s;
+        CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK);
+    }
+    std::vector<KilnEntity> order;
+    for (int i = 0; i < 12; ++i) {
+        const uint32_t before = h.volume_calls;
+        h.tick();
+        CHECK(h.volume_calls <= before + 1);
+        if (h.volume_calls != before) order.push_back(h.last_volume_excluded);
+    }
+    CHECK((order == std::vector<KilnEntity>{3121, 3120, 3121, 3120}));  // above 35 m: no look
+    CHECK(h.check(leases[2]).refusal == KILN_LANDING_NO_GROUND);
+}
+
+// land starts from a fresh yes; cancel_landing and a broken-off landing fly on.
+void test_checked_landing() {
+    Harness h;
+    CHECK(h.register_flight());
+    h.tick();
+    auto& body = h.add_entity(3130);
+    body.position = {0, 2, 0};
+    body.velocity = {};
+    body.collider_ground_distance = 3;
+    const auto a = h.authority_of(h.grant_lease(3130));
+    const auto profile = h.hover_profile();
+    KilnFlightState s{}; s.size = sizeof s;
+    CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK);
+    CHECK(h.land(a).refusal == KILN_LANDING_PENDING);
+    const auto hover = [&](int n) {
+        for (int i = 0; i < n; ++i) {
+            h.tick();
+            h.invoke_store(false, 3130);
+            h.invoke_store(true, 3130);
+        }
+    };
+    hover(3);
+    CHECK(h.land(a).refusal == KILN_LANDING_OK);
+    CHECK(h.inspect(a).phase == KILN_FLIGHT_LANDING);
+    CHECK(h.check(a).refusal == KILN_LANDING_NOT_FLYING && h.land(a).refusal == KILN_LANDING_NOT_FLYING);
+    // The volume answer holds for six steps of the approach.
+    const uint32_t calls = h.volume_calls;
+    hover(12);
+    CHECK(h.volume_calls >= calls + 1 && h.volume_calls <= calls + 3);
+    CHECK(h.stops() == 0 || h.stops() == 1);
+    // Cancel: flies on, nothing was broken by itself.
+    body.position = {0, 2, 0};
+    CHECK(h.cancel(a).phase == KILN_FLIGHT_AIRBORNE);
+    CHECK(h.read(a).landing_broken == KILN_LANDING_PENDING && h.read(a).result == KILN_FLIGHT_ACCEPTED);
+
+    // Broken off by itself: the reading says why until the next landing.
+    hover(8);
+    CHECK(h.land(a).refusal == KILN_LANDING_OK);
+    h.volume_clear = false;
+    for (int i = 0; i < 14; ++i) {
+        h.tick(1, 10);
+        h.invoke_store(true, 3130);
+    }
+    auto r = h.read(a);
+    CHECK(r.phase == KILN_FLIGHT_AIRBORNE && r.result == KILN_FLIGHT_LANDING_ABORTED && r.landing_broken == KILN_LANDING_BLOCKED);
+    CHECK(h.cancel(a).phase == KILN_FLIGHT_AIRBORNE && h.read(a).landing_broken == KILN_LANDING_PENDING);
+    h.volume_clear = true;
+    hover(8);
+    CHECK(h.land(a).refusal == KILN_LANDING_OK && h.read(a).landing_broken == KILN_LANDING_PENDING);
+    CHECK(h.cancel(a).phase == KILN_FLIGHT_AIRBORNE);
+
+    // Stop event sent: the engine has the touchdown, cancel does nothing.
+    body.position = {0, 0.2f, 0};
+    body.collider_ground_distance = 0;
+    hover(8);
+    const size_t before = h.stops();
+    CHECK(h.land(a).refusal == KILN_LANDING_OK);
+    hover(3);
+    CHECK(h.stops() == before + 1);
+    CHECK(h.cancel(a).phase == KILN_FLIGHT_LANDING);
+}
+
+// A landing at a run touches first and stops then; the mod's orders count until the flying flag is gone.
+void test_running_landing() {
+    Harness h;
+    CHECK(h.register_flight());
+    h.tick();
+    auto& body = h.add_entity(3140);
+    body.position = {0, 2, 0};
+    body.velocity = {12, 0, 0};
+    body.collider_ground_distance = 2;
+    const auto a = h.authority_of(h.grant_lease(3140));
+    const auto profile = h.momentum_profile(20, 8, 20, 24, 2, 90);
+    KilnFlightState s{}; s.size = sizeof s;
+    CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK);
+    const auto step = [&] {
+        h.tick();
+        h.invoke_store(false, 3140);
+        return h.invoke_store(true, 3140).velocity;
+    };
+    step();
+    step();
+    CHECK(h.land(a, KILN_LAND_RUNNING).refusal == KILN_LANDING_OK);
+    // Without an order: the speed over ground stays, 3 m/s down.
+    auto v = step();
+    CHECK(v.x == 12 && v.y == -3 && v.z == 0);
+    CHECK(h.read(a).phase == KILN_FLIGHT_LANDING && flight_owns_body(3140));
+    CHECK(h.fly(a, {10, -2, 0}) == KILN_FLIGHT_ACCEPTED);
+    v = step();
+    CHECK(v.x == 10 && v.y == -2);
+    CHECK(h.drive(a, {1, 0, 0}) == KILN_FLIGHT_NOT_READY);
+    body.position = {0, 0.5f, 0};
+    body.collider_ground_distance = 0.5f;
+    step();
+    CHECK(h.stops() == 0);
+    body.collider_ground_distance = 0.02f;
+    step();
+    CHECK(h.stops() == 1);
+    // Still flagged flying (an action may hold the engine): the order counts, the stop isn't sent twice.
+    body.action_active = true;
+    CHECK(h.fly(a, {11, 0, 0}) == KILN_FLIGHT_ACCEPTED);
+    v = step();
+    CHECK(v.x == 11 && h.stops() == 1 && h.read(a).phase == KILN_FLIGHT_LANDING);
+    body.action_active = false;
+    body.actor_flags = kReadyBit | kGroundedBit;
+    h.tick();
+    CHECK(h.read(a).phase == KILN_FLIGHT_GROUNDED && !flight_owns_body(3140));
+    CHECK(h.invoke_store(true, 3140).velocity.x == 99);
+
+    // Skimming within 0.3 m without contact for 10 steps: stopped there, never higher.
+    auto& skim = h.add_entity(3141);
+    skim.position = {0, 0.4f, 0};
+    skim.velocity = {12, 0, 0};
+    skim.collider_ground_distance = 0.31f;
+    const auto b = flying(h, 3141, profile);
+    CHECK(h.land(b, KILN_LAND_RUNNING).refusal == KILN_LANDING_OK);
+    const size_t before = h.stops();
+    h.tick(15);
+    CHECK(h.stops() == before);
+    skim.collider_ground_distance = 0.3f;
+    h.tick(9);
+    CHECK(h.stops() == before);
+    h.tick();
+    CHECK(h.stops() == before + 1);
+    // The ground gone after the stop: it falls on, still landing, until it touches.
+    skim.actor_flags = kReadyBit;
+    h.tick();
+    CHECK(h.read(b).phase == KILN_FLIGHT_LANDING);
+    skim.actor_flags = kReadyBit | kGroundedBit;
+    h.tick();
+    CHECK(h.read(b).phase == KILN_FLIGHT_GROUNDED);
+
+    // Over an edge into water nothing is ever touched: after 10 s that is a fall, not a landing.
+    auto& edge = h.add_entity(3144);
+    edge.position = {0, 0.4f, 0};
+    edge.collider_ground_distance = 0;
+    const auto e = flying(h, 3144, profile);
+    CHECK(h.land(e, KILN_LAND_RUNNING).refusal == KILN_LANDING_OK);
+    h.tick();
+    edge.actor_flags = kReadyBit;
+    h.tick(59, 10);
+    CHECK(h.read(e).phase == KILN_FLIGHT_LANDING);
+    h.tick(3, 10);
+    CHECK(h.read(e).phase == KILN_FLIGHT_FALLING && !flight_owns_body(3144));
+
+    // No contact for 5 s: it flies on, and says so.
+    auto& high = h.add_entity(3142);
+    high.position = {0, 2, 0};
+    high.velocity = {12, 0, 0};
+    high.collider_ground_distance = 2;
+    const auto c = flying(h, 3142, profile);
+    CHECK(h.land(c, KILN_LAND_RUNNING).refusal == KILN_LANDING_OK);
+    h.tick(29, 10);
+    CHECK(h.read(c).phase == KILN_FLIGHT_LANDING);
+    h.tick(2, 10);
+    auto r = h.read(c);
+    CHECK(r.phase == KILN_FLIGHT_AIRBORNE && r.result == KILN_FLIGHT_LANDING_ABORTED && r.landing_broken == KILN_LANDING_NO_GROUND);
+
+    // Water ahead of the way, close to it: broken off at once. Cancel flies on without a reason.
+    CHECK(h.land(c, KILN_LAND_RUNNING).refusal == KILN_LANDING_OK);
+    CHECK(h.cancel(c).phase == KILN_FLIGHT_AIRBORNE && h.read(c).landing_broken == KILN_LANDING_PENDING);
+    CHECK(h.land(c, KILN_LAND_RUNNING).refusal == KILN_LANDING_OK);
+    h.water_wet = true;
+    h.tick();
+    r = h.read(c);
+    CHECK(r.phase == KILN_FLIGHT_AIRBORNE && r.landing_broken == KILN_LANDING_WATER);
+    CHECK(h.land(c, KILN_LAND_RUNNING).refusal == KILN_LANDING_WATER);
+    h.water_wet = false;
+
+    // A body with a touchdown sequence stands still while it plays: no landing at a run for it.
+    auto& slow = h.add_entity(3143);
+    slow.position = {0, 2, 0};
+    slow.touchdown_sequence = true;
+    const auto d = flying(h, 3143, profile);
+    CHECK(h.check(d, KILN_LAND_RUNNING).refusal == KILN_LANDING_UNAVAILABLE);
+    CHECK(h.land(d, KILN_LAND_RUNNING).refusal == KILN_LANDING_UNAVAILABLE);
+    CHECK(h.read(d).phase == KILN_FLIGHT_AIRBORNE);
+    for (int i = 0; i < 3; ++i) {
+        h.tick();
+        h.invoke_store(false, 3143);
+        h.invoke_store(true, 3143);
+    }
+    CHECK(h.land(d, KILN_LAND_SETTLE).refusal == KILN_LANDING_OK);
+}
 }  // namespace
 
 namespace kcc {
@@ -2313,6 +2761,11 @@ int main() {
     test_in_air_notes();
     test_running_take_off();
     test_running_needs_its_event();
+    test_landing_checks();
+    test_landing_exclusions();
+    test_look_schedule();
+    test_checked_landing();
+    test_running_landing();
     test_ground_program_dependencies();
     test_ground_cleanup_and_resubmission();
     test_jump_capability_on_world_change();
