@@ -152,12 +152,14 @@ public sealed class NetPeer
     internal uint NextSeq;
     internal int HelloAttempts;
     internal volatile string HelloChannels = "";  // client role: the channels (name, version) the last HELLO named
+    internal uint HelloNonce;          // client role: the last HELLO built, which the server's WELCOME names
     internal string? HelloLanguage;  // client role: the game language the last HELLO named (PlayerLanguage, kiln.language)
     internal bool BootShared;          // server role: its boot content is compared without personal resource patches (BootGate, EMBER #11)
     internal bool OfferLeftOutLogged;  // client role: a HELLO went without that offer (the frame) and the log said so
     internal bool BadHelloLogged;      // server role: its HELLO could not be read, and the log said so (once)
     internal bool BadWelcomeLogged;    // client role: the server's WELCOME could not be read, and the log said so (once)
     internal bool LeftOutLogged;       // the log named what was left out of its handshake (once)
+    internal readonly HandshakeParts Parts = new();  // handshakes that do not fit a frame, offered and pulled
     internal bool TooBigLogged;        // this side's HELLO or WELCOME to it was over the frame, and the log said so (once)
     internal DateTime NextHelloAt, LastHelloAt;
     internal DateTime? InGameSince;

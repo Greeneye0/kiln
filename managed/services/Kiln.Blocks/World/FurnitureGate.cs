@@ -32,7 +32,10 @@ internal static class FurnitureGate
     internal static void Start()
     {
         if (Interlocked.Exchange(ref _started, 1) != 0) return;
-        NetHandshakeChecks.Register(new NetHandshakeChecks.Check("door animation", () => Properties(FurnitureMotion.Doors()), client => Difference(FurnitureMotion.Doors(), client)));
+        NetHandshakeChecks.Register(new NetHandshakeChecks.Check("door animation", () => Properties(FurnitureMotion.Doors()), client => Difference(FurnitureMotion.Doors(), client))
+        {
+            Forms = forms => Add(forms, FurnitureMotion.Doors()),
+        });
         ContentSync.OnServerState(() => PutBack(FurnitureMotion.Doors(), NetEngine.ServerLink?.Properties));
     }
 
@@ -52,19 +55,25 @@ internal static class FurnitureGate
         return theirs.Complete ? Theirs.None : Theirs.Untold;
     }
 
-    /// <summary>What goes in HELLO and WELCOME.</summary>
+    /// <summary>What goes in a HELLO or WELCOME of one frame.</summary>
     internal static IReadOnlyDictionary<string, string> Properties(IReadOnlyList<FurnitureMotion> doors)
     {
+        var forms = new HandshakeForms();
+        Add(forms, doors);
+        return forms.Framed;
+    }
+
+    /// <summary><see cref="Properties"/> in both forms: the whole one names every door.</summary>
+    internal static void Add(HandshakeForms forms, IReadOnlyList<FurnitureMotion> doors)
+    {
         var lines = Lines(doors);
-        var d = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (lines.Count == 0) return d;
-        d[KeyHash] = NpcBodyGate.Hash(lines);
-        d[KeyCount] = lines.Count.ToString(CultureInfo.InvariantCulture);
+        if (lines.Count == 0) return;
+        forms[KeyHash] = NpcBodyGate.Hash(lines);
+        forms[KeyCount] = lines.Count.ToString(CultureInfo.InvariantCulture);
         var list = NpcBodyGate.Within(lines, MaxListBytes);
         if (PlayerGraphGate.Split(list).Count < lines.Count)
             list = NpcBodyGate.Within([.. doors.Where(m => m.Working).Select(m => m.Mod).Distinct().Order(StringComparer.Ordinal).Select(mod => $"{mod}:{All}:{AllOf(mod, doors)}"), .. lines], MaxListBytes);
-        d[KeyList] = list;
-        return d;
+        forms.Set(KeyList, PlayerGraphGate.Join(lines, int.MaxValue, int.MaxValue), list);
     }
 
     /// <summary>The other side's doors, from its handshake properties. No property (an older Kiln, no such door): none.</summary>

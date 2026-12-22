@@ -4,7 +4,7 @@
 // (in a hosted world both run in one process, on their own threads). The registry (channels, properties) takes Lock.
 namespace Kiln;
 
-internal static class NetEngine
+internal static partial class NetEngine
 {
     internal static readonly object Lock = new();
 
@@ -305,25 +305,45 @@ internal static class NetEngine
         lock (Lock) return Properties.TryGetValue(key, out var p) && p.Owner is not null && !ModAttribution.IsKilnService(p.Provider);
     }
 
+    /// <summary>The handshake properties of one frame.</summary>
     private static Dictionary<string, string> PropertyValues(bool hello = false)
+    {
+        var forms = PropertyForms(hello);
+        HandshakeNotes.Run(forms.Notes);
+        return forms.Framed;
+    }
+
+    /// <summary>The handshake properties in both forms, each provider asked once. What the framed form leaves out is said only if it
+    /// goes (<see cref="HandshakeForms.Notes"/>).</summary>
+    private static HandshakeForms PropertyForms(bool hello = false)
     {
         KeyValuePair<string, (Func<string> Provider, ModContext? Owner)>[] list;
         lock (Lock) list = Properties.ToArray();
-        var d = new Dictionary<string, string>(StringComparer.Ordinal);
+        var forms = new HandshakeForms();
         foreach (var (k, (f, _)) in list)
         {
-            try { d[k] = f() ?? ""; }
+            try { forms[k] = f() ?? ""; }
             catch (Exception e) { Log(LogLevel.Warn, $"handshake property {k} threw: {e.Message}"); }
         }
-        foreach (var (k, v) in WorldTablesGate.Properties()) d[k] = v;
-        foreach (var (k, v) in PlayerGraphGate.Properties()) d[k] = v;
-        foreach (var (k, v) in VillagerGraphGate.Properties()) d[k] = v;
-        foreach (var (k, v) in NpcBodyGate.Properties()) d[k] = v;
-        foreach (var (k, v) in NetHandshakeChecks.Properties()) d[k] = v;  // other services' (kiln#236: the skill tree's layout)
-        foreach (var (k, v) in BootGate.Properties(hello)) d[k] = v;  // nothing without a boot generation
-        if (hello && PlayerLanguage.Client() is { } language) d[PlayerLanguage.Key] = language;  // Players.LanguageOf on the server (0.2.0-dev.33.23)
-        if (hello) NetLibrarySession.Reserved?.DeclareClient(d);
-        return HandshakeFit.Sendable(d);  // no value the other side's reader refuses: it would lose the whole handshake
+        HandshakeNotes.Hold(forms.Notes, () =>
+        {
+            WorldTablesGate.Add(forms);
+            PlayerGraphGate.Add(forms);
+            foreach (var (k, v) in VillagerGraphGate.Properties()) forms[k] = v;
+            NpcBodyGate.Add(forms);
+            NetHandshakeChecks.Add(forms);  // other services' (kiln#236: the skill tree's layout)
+            BootGate.Add(forms, hello);  // nothing without a boot generation
+            if (hello && PlayerLanguage.Client() is { } language) forms[PlayerLanguage.Key] = language;  // Players.LanguageOf on the server (0.2.0-dev.33.23)
+            if (hello && NetLibrarySession.Reserved is { } libraries)
+            {
+                libraries.DeclareClient(forms.Framed);
+                if (forms.Framed.TryGetValue(LibraryProtocol.Property, out var declared)) forms.Whole[LibraryProtocol.Property] = declared;
+                else forms.Whole.Remove(LibraryProtocol.Property);
+            }
+            // no value in the framed form that a reader of one frame refuses: it would lose the whole handshake
+            return HandshakeFit.Sendable(forms.Framed);
+        });
+        return forms;
     }
 
     private static List<Wire.ChannelEntry> ChannelTable() =>
@@ -374,8 +394,8 @@ internal static class NetEngine
         // server at once (RemapClientChannels); the HELLO goes first, so the server knows it before any message on it.
         if (_link is { State: NetPeerState.Ready } link)
         {
+            SendHello(link, update: true);  // first: a HELLO in parts holds the new channel back until the server has it
             var added = RemapClientChannels(link);
-            SendHello(link, update: true);
             NetChannelReady.Later(link, added);  // at the next client tick: the opener adds its Ready handler first
         }
     }
@@ -385,18 +405,14 @@ internal static class NetEngine
     private static void BroadcastChannelTable()
     {
         lock (Lock) _tableDirty = false;
-        var table = ChannelTable();
+        var (table, frame) = TableFrame();
         foreach (var p in ServerPeers())
         {
+            // while a WELCOME or a table is on its way in parts, the newer table follows it
+            if (p.Parts.TableOpen) p.Parts.TableQueued = true;
             if (p.State != NetPeerState.Ready) continue;
-            var added = RemapServerChannels(p);
-            var w = Wire.Begin(Wire.Type.Channels, 256);
-            Wire.WriteChannels(w, table);
-            if (w.Length > MaxFrameBytes)
-                HandshakeFit.Warn("channel table", $"the table of this server's {table.Count} channels is {w.Length} bytes, over the transport's {MaxFrameBytes}-byte frame, " +
-                    "and cannot be sent: players in the game do not learn of a channel opened now");
-            SendFrame(p.Id, w.WrittenSpan, p);
-            NetChannelReady.Later(p, added);  // at the next server tick (this may run inside Network.Channel)
+            if (!p.Parts.TableOpen) SendTable(p, table, frame);
+            NetChannelReady.Later(p, RemapServerChannels(p));  // at the next server tick (this may run inside Network.Channel)
         }
     }
 
@@ -610,7 +626,8 @@ internal static class NetEngine
 
     private static void ServerFrame(NetPeer p, Wire.Type type, ReadOnlySpan<byte> frame)
     {
-        if (type != Wire.Type.Hello && !TakeTokens(p, frame.Length))
+        // A HELLO is free; so is the part this server asked for. Every other frame takes a token, an offer and a Pull too.
+        if (type != Wire.Type.Hello && !(type == Wire.Type.Part && AskedPart(p, frame)) && !TakeTokens(p, frame.Length))
         {
             CountDrop(p, "rate limit");
             return;
@@ -619,6 +636,20 @@ internal static class NetEngine
         {
             case Wire.Type.Hello:
                 HandleHello(p, frame);
+                break;
+            case Wire.Type.Offer:
+            case Wire.Type.Pull:
+            case Wire.Type.Part:
+                try
+                {
+                    if (type == Wire.Type.Offer) ServerOffer(p, frame);
+                    else if (type == Wire.Type.Pull) ServerPull(p, frame);
+                    else ServerPart(p, frame);
+                }
+                catch (NetFormatException e)
+                {
+                    CountDrop(p, "bad handshake frame: " + e.Message);
+                }
                 break;
             case Wire.Type.Data:
             case Wire.Type.Fragment:
@@ -636,18 +667,41 @@ internal static class NetEngine
         }
     }
 
+    private static bool AskedPart(NetPeer p, ReadOnlySpan<byte> frame)
+    {
+        try { return p.Parts.Asked(HandshakeParts.DecodePart(frame, out _)); }
+        catch (NetFormatException) { return false; }
+    }
+
     private static IReadOnlyList<Wire.ModEntry> RequiredServerMods() =>
         LocalMods(client: false).Where(m => !_config.OptionalMods.Contains(m.Id, StringComparer.Ordinal)).ToList();
 
-    private static void HandleHello(NetPeer p, ReadOnlySpan<byte> frame)
+    /// <summary><paramref name="whole"/>: the HELLO came in parts.</summary>
+    private static void HandleHello(NetPeer p, ReadOnlySpan<byte> frame, bool whole = false)
     {
         if (p.State is NetPeerState.Rejected or NetPeerState.Closed || p.KickAt != null) return;
+        var parts = p.Parts;
+        if (!whole)
+        {
+            // the shortened form of the whole it offered: the whole decides
+            if (parts.IgnorePlainHello)
+            {
+                parts.IgnorePlainHello = false;
+                return;
+            }
+            parts.In = null;  // a newer HELLO, whole in its frame, supersedes one on its way
+            if (p.State == NetPeerState.Connecting && parts.Out.TryGetValue(Wire.Type.Welcome, out var waiting))
+            {
+                if (!waiting.Pulled) SendOffer(p, waiting);  // a retry while its WELCOME is on its way: it was decided
+                return;
+            }
+        }
         var libraries = NetLibrarySession.Reserved;
         Wire.Hello hello;
         try
         {
-            if (libraries is null) hello = Wire.DecodeHello(frame);
-            else if (!libraries.Announced(p, frame, out hello)) return;
+            if (libraries is null) hello = Wire.DecodeHello(frame, whole: whole);
+            else if (!libraries.Announced(p, frame, out hello, whole)) return;
             if (hello.Channels.DistinctBy(c => c.Name, StringComparer.Ordinal).Count() != hello.Channels.Count)
                 throw new NetFormatException("the same channel twice");
         }
@@ -662,6 +716,7 @@ internal static class NetEngine
         p.Mods = hello.Mods.Select(m => new NetRemoteMod(m.Id, m.Version, m.Side)).ToList();
         p.Properties = hello.Properties;
         p.Declared = hello.Channels.ToDictionary(c => c.Name, c => c.Version, StringComparer.Ordinal);
+        if (hello.Properties.ContainsKey(HandshakeParts.Mark)) parts.TheyTake = true;
         if (p.State == NetPeerState.Ready)
         {
             // a client re-announcing its channels (a client mod (un)loaded). A mandatory protocol is checked before this
@@ -676,14 +731,15 @@ internal static class NetEngine
                 NetAdmission.RefusePeer(p, dropped, "kiln.network");
                 return;
             }
-            SendWelcome(p, hello.Nonce, p.Warnings);
+            // the routes to what it has are set at once; to what only a WELCOME in parts tells it, when it has that
+            SendWelcome(p, hello.Nonce, p.Warnings, delivered: () => Reach(p));
             Reannounced(p);
             return;
         }
         if (p.State == NetPeerState.Rejected) return;
         if (Decide(p, hello, allowShared: true) is not { } join) return;
-        SendWelcome(p, hello.Nonce, join.Warnings, join.Properties, join.ServerMods);
-        Complete(p, join);
+        // a WELCOME in parts lets the client in once it has all of it
+        if (SendWelcome(p, hello.Nonce, join.Warnings, join.Properties, join.ServerMods, () => Complete(p, join))) Complete(p, join);
     }
 
     /// <summary>The second half of a Ready client's new hello: the routes to it, then what hangs on them.</summary>
@@ -696,7 +752,7 @@ internal static class NetEngine
     }
 
     /// <summary>What <see cref="Complete"/> needs of a hello that <see cref="Decide"/> let pass.</summary>
-    private sealed record JoinDecision(uint Nonce, string KilnVersion, int ModCount, List<string> Warnings, Dictionary<string, string>? Properties,
+    private sealed record JoinDecision(uint Nonce, string KilnVersion, int ModCount, List<string> Warnings, HandshakeForms? Properties,
         IReadOnlyList<Wire.ModEntry> ServerMods, string BootNote);
 
     /// <summary>The join's decision on one whole hello: what differs, the handlers, warn or refuse. A refusal goes out here and
@@ -736,7 +792,11 @@ internal static class NetEngine
         var registryDifference = BootGate.RegistryDifference(hello.Properties, serverWireMods, hello.Mods, out var registryNote);
         // Effect replay (ReplayGate): a package one side replays from its recorded effect and the other does not is named for the
         // player; a registry boot values difference it explains names it too (never a refusal of its own)
-        var replayLines = ReplayGate.Differences(ReplayGate.Own(), hello.Properties.GetValueOrDefault(ReplayGate.Key), ReplaySyncOn);
+        // A peer that takes parts is told of every package, any other of the few a one-frame WELCOME holds.
+        var takesParts = p.Parts.TheyTake == true;
+        string? ownReplay = null;
+        HandshakeNotes.Hold([], () => ReplayGate.Own(out ownReplay));  // every package is compared: nothing to say about a cut
+        var replayLines = ReplayGate.Differences(ownReplay, hello.Properties.GetValueOrDefault(ReplayGate.Key), ReplaySyncOn, all: takesParts);
         if (registryDifference is not null && replayLines.Count > 0) registryDifference += " " + replayLines[0];
         if (registryDifference is not null) missing.Add(registryDifference);
         var bootNotes = BootGate.LeftOut(serverBoot, clientBoot);
@@ -767,15 +827,18 @@ internal static class NetEngine
             }
             return lines;
         }
-        Dictionary<string, string>? welcomeProperties = null;
+        HandshakeForms? welcomeProperties = null;
         if (boot.Shared)
         {
-            welcomeProperties = PropertyValues();
+            welcomeProperties = PropertyForms();
             welcomeProperties[BootGate.SharedKey] = BootGate.Selected;
-            // as SendWelcome sends it: what goes for the frame only words things, and this comparison decides a join
-            var confirmation = HandshakeFit.Fit(new Wire.Welcome(Wire.Protocol, Game.KilnVersion, hello.Nonce, _config.ModSync.ToString().ToLowerInvariant(),
-                (uint)_config.MaxMessageBytes, serverWireMods, ChannelTable(), WelcomeWarnings(), welcomeProperties), MaxFrameBytes);
-            if (welcomeProperties.Count > Wire.MaxProperties || Wire.EncodeWelcome(confirmation).Length > MaxFrameBytes)
+            // as SendWelcome sends it in one frame: what goes for the frame only words things, and this comparison decides a join.
+            // A peer that takes parts gets the confirmation whole, whatever its size.
+            var confirmation = takesParts ? null : HandshakeNotes.Hold([], () => HandshakeFit.Fit(new Wire.Welcome(Wire.Protocol, Game.KilnVersion,
+                hello.Nonce, _config.ModSync.ToString().ToLowerInvariant(), (uint)_config.MaxMessageBytes, serverWireMods, ChannelTable(),
+                WelcomeWarnings(), welcomeProperties.Framed), MaxFrameBytes));
+            if (confirmation is not null &&
+                (welcomeProperties.Framed.Count > Wire.MaxProperties || Wire.EncodeWelcome(confirmation).Length > MaxFrameBytes))
             {
                 LogPeer(LogLevel.Warn, $"{p.Name}: boot content: the welcome cannot confirm the comparison without personal resource patches within its " +
                                    $"{MaxFrameBytes}-byte frame or {Wire.MaxProperties}-property limit: kiln.boot is compared, personal resource patches counted");
@@ -999,15 +1062,19 @@ internal static class NetEngine
             return (rest.Count > 0 ? RefusalReason(rest, boot) + ". " : "") + registry;
         }
         if (items.Count == 0) return DefaultRefusalReason;
-        if (!items.Any(boot.ContainsKey)) return MissingModsPrefix + string.Join(", ", items.Take(8));
+        if (!items.Any(boot.ContainsKey)) return MissingModsPrefix + Listed(items);
         var lacking = items.Where(d => !boot.ContainsKey(d)).ToList();
         var differ = items.Where(boot.ContainsKey).Select(d => boot[d]).ToList();
         var parts = new List<string>();
         if (differ.Where(b => !b.Personal).Select(b => b.Name).ToList() is { Count: > 0 } settings) parts.Add(BootGate.Reason(settings));
         if (differ.Where(b => b.Personal).Select(b => b.Name).ToList() is { Count: > 0 } personal) parts.Add(BootGate.PersonalReason(personal));
         var text = string.Join(" ", parts);
-        return lacking.Count > 0 ? MissingModsPrefix + string.Join(", ", lacking.Take(8)) + ". " + text : text;
+        return lacking.Count > 0 ? MissingModsPrefix + Listed(lacking) + ". " + text : text;
     }
+
+    // The first eight, and how many more there are (the REJECT's details name them).
+    private static string Listed(List<string> items) =>
+        string.Join(", ", items.Take(8)) + (items.Count > 8 ? $" and {items.Count - 8} more" : "");
 
     /// <summary>A loaded mod's name for a player from the current handshake snapshot (its id when it has none).</summary>
     private static string ModName(string id, IReadOnlyList<ModEntry> serverMods) =>
@@ -1020,9 +1087,12 @@ internal static class NetEngine
         var before = p.Channels;
         var routes = new Dictionary<string, ushort>(StringComparer.Ordinal);
         var hostsOwnGame = IsHostsOwnGame(p);
+        // While a table is on its way to another player in parts, only what that player has already: nothing is sent on a channel
+        // before the table that names it.
+        var known = !hostsOwnGame && p.Parts.TableOpen ? p.Parts.Delivered : null;
         var added = new List<NetChannel>();
         foreach (var ch in AllChannels())
-            if (hostsOwnGame || (p.Declared.TryGetValue(ch.Name, out var v) && v == ch.Version))
+            if ((hostsOwnGame || (p.Declared.TryGetValue(ch.Name, out var v) && v == ch.Version)) && known?.Contains((ch.Name, ch.ServerId)) != false)
             {
                 routes[ch.Name] = ch.ServerId;
                 // another id is another channel under the same name (closed and opened again since the last table): its own Ready
@@ -1055,28 +1125,74 @@ internal static class NetEngine
     /// <summary>Server role: <paramref name="p"/> is the game of the player hosting this world (its machine slot 0, this process).</summary>
     internal static bool IsHostsOwnGame(NetPeer p) => !p.IsLab && !p.IsServer && (p.Id & 0x7F) == 0 && HostingHere;
 
-    private static void SendWelcome(NetPeer p, uint nonce, IReadOnlyList<string> warnings, Dictionary<string, string>? properties = null,
-        IReadOnlyList<Wire.ModEntry>? serverMods = null)
+    /// <summary>The answer to <paramref name="p"/>'s HELLO. True when it went in one frame (or could go no way at all); false when it was
+    /// offered in parts, and <paramref name="delivered"/> runs once the client has all of it.</summary>
+    private static bool SendWelcome(NetPeer p, uint nonce, IReadOnlyList<string> warnings, HandshakeForms? properties = null,
+        IReadOnlyList<Wire.ModEntry>? serverMods = null, Action? delivered = null)
     {
-        properties ??= PropertyValues();
-        if (p.BootShared) properties[BootGate.SharedKey] = BootGate.Selected;  // its HELLO's offer was compared (EMBER #11)
-        var w = HandshakeFit.Fit(new Wire.Welcome(Wire.Protocol, Game.KilnVersion, nonce, _config.ModSync.ToString().ToLowerInvariant(),
-            (uint)_config.MaxMessageBytes, serverMods ?? LocalMods(client: false), ChannelTable(), warnings, properties), MaxFrameBytes);
-        var plain = Wire.EncodeWelcome(w);
-        var frame = plain;
-        if (_config.Advertise && Advertise(w.Properties, plain.Length, "welcome") is { } props)
+        var notes = new List<Action>();
+        var parts = p.Parts;
+        var (frame, whole, table) = HandshakeNotes.Hold(notes, () => WelcomeFrames(p, nonce, warnings, properties ?? PropertyForms(), serverMods));
+        var differs = frame.Length > MaxFrameBytes || !frame.AsSpan().SequenceEqual(whole);
+        parts.Out.Remove(Wire.Type.Channels);  // this WELCOME carries the table as it is now
+        parts.TableQueued = false;
+        if (parts.TheyTake == true && differs && whole.Length <= HandshakeParts.MaxWhole)
         {
-            var withProps = Wire.EncodeWelcome(w with { Properties = props });
-            if (withProps.Length <= MaxFrameBytes) frame = withProps;
-            else Log(LogLevel.Warn, $"welcome with server properties is {withProps.Length} bytes: sent without them");
+            var o = Offer(p, Wire.Type.Welcome, whole);
+            o.Table = table;
+            o.Done = delivered;
+            HoldForParts(p);
+            return false;
         }
+        HandshakeNotes.Run(notes);
+        if (parts.TheyTake == true && differs)
+            HandshakeFit.Warn("welcome over the limit", $"handshake: this server's WELCOME is {whole.Length} bytes, over the {HandshakeParts.MaxWhole}-byte limit " +
+                "of one in parts: it goes shortened to one frame");
         if (frame.Length > MaxFrameBytes && !p.TooBigLogged)
         {
             p.TooBigLogged = true;
             LogPeer(LogLevel.Warn, $"{p.Name} (0x{p.Id:x}): this server's answer to the Kiln handshake is {frame.Length} bytes, over the transport's {MaxFrameBytes}-byte frame, " +
-                $"and cannot be sent ({w.Mods.Count} mods and {w.Channels.Count} channels are too many for it): Kiln and its mods stay off for this player");
+                $"and cannot be sent ({(serverMods ?? LocalMods(client: false)).Count} mods and {table.Count} channels are too many for it): Kiln and its mods stay off for this player");
         }
+        parts.Out.Remove(Wire.Type.Welcome);
         SendFrame(p.Id, frame, p);
+        parts.Delivered = table;
+        return true;
+    }
+
+    /// <summary>One WELCOME in both forms: fitted to one frame, and whole (the same bytes when nothing had to be cut, or when the
+    /// peer takes no parts).</summary>
+    private static (byte[] Frame, byte[] Whole, HashSet<(string Name, ushort Id)> Table) WelcomeFrames(NetPeer p, uint nonce,
+        IReadOnlyList<string> warnings, HandshakeForms properties, IReadOnlyList<Wire.ModEntry>? serverMods)
+    {
+        foreach (var say in properties.Notes) HandshakeNotes.Say(say);
+        if (p.BootShared) properties[BootGate.SharedKey] = BootGate.Selected;  // its HELLO's offer was compared (EMBER #11)
+        var channels = ChannelTable();
+        var welcome = new Wire.Welcome(Wire.Protocol, Game.KilnVersion, nonce, _config.ModSync.ToString().ToLowerInvariant(),
+            (uint)_config.MaxMessageBytes, serverMods ?? LocalMods(client: false), channels, warnings, properties.Framed);
+        var fitted = HandshakeFit.Fit(welcome, MaxFrameBytes);
+        var frame = Wire.EncodeWelcome(fitted);
+        if (_config.Advertise && Advertise(fitted.Properties, frame.Length, "welcome") is { } props)
+        {
+            var withProps = Wire.EncodeWelcome(fitted with { Properties = props });
+            if (withProps.Length <= MaxFrameBytes) (frame, fitted) = (withProps, fitted with { Properties = props });
+            else
+            {
+                var bytes = withProps.Length;
+                HandshakeNotes.Say(() => Log(LogLevel.Warn, $"welcome with server properties is {bytes} bytes: sent without them"));
+            }
+        }
+        // the mark, where it fits: without it the frame differs from the whole, which carries it
+        if (fitted.Properties.Count < Wire.MaxProperties)
+        {
+            var marked = Wire.EncodeWelcome(fitted with { Properties = WithMark(fitted.Properties) });
+            if (marked.Length <= MaxFrameBytes) frame = marked;
+        }
+        var table = channels.Select(c => (c.Name, c.Id)).ToHashSet();
+        if (p.Parts.TheyTake != true) return (frame, frame, table);
+        IReadOnlyDictionary<string, string> all = properties.Whole;
+        if (_config.Advertise && Advertise(all, 0, "welcome", whole: true) is { } advertised) all = advertised;
+        return (frame, Wire.EncodeWelcome(welcome with { Warnings = HandshakeFit.Lines(warnings), Properties = WithMark(all) }), table);
     }
 
     private static int MaxFrameBytes => (int)Math.Max(NetNative.MaxFrame, 1200);
@@ -1094,16 +1210,19 @@ internal static class NetEngine
     }
 
     /// <summary><paramref name="existing"/> (mods' handshake properties) merged with the kiln.* server properties,
-    /// sized so the frame (now <paramref name="frameBytes"/> bytes) stays within 7 KB.</summary>
-    private static Dictionary<string, string>? Advertise(IReadOnlyDictionary<string, string> existing, int frameBytes, string what)
+    /// sized so the frame (now <paramref name="frameBytes"/> bytes) stays within 7 KB. <paramref name="whole"/>: for a WELCOME in
+    /// parts, every required mod and every property.</summary>
+    private static Dictionary<string, string>? Advertise(IReadOnlyDictionary<string, string> existing, int frameBytes, string what, bool whole = false)
     {
         try
         {
-            var kiln = NetAdvertise.Properties(_config, frameBytes, out var truncated);
+            var kiln = NetAdvertise.Properties(_config, whole ? NetAdvertise.FrameBudget - HandshakeParts.MaxWhole : frameBytes, out var truncated);
             var merged = new Dictionary<string, string>(existing, StringComparer.Ordinal);
             foreach (var (k, v) in kiln) merged[k] = v;
+            if (whole) return merged;
             HandshakeFit.Sendable(merged);
-            if (truncated) Log(LogLevel.Info, $"{what}: required mods truncated to fit the frame ({kiln.GetValueOrDefault(NetAdvertise.KeyMore)} left out)");
+            if (truncated)
+                HandshakeNotes.Say(() => Log(LogLevel.Info, $"{what}: required mods truncated to fit the frame ({kiln.GetValueOrDefault(NetAdvertise.KeyMore)} left out)"));
             return new Dictionary<string, string>(HandshakeFit.WithinCount(merged), StringComparer.Ordinal);
         }
         catch (Exception e)
@@ -1172,6 +1291,7 @@ internal static class NetEngine
         NetChannelReady.RaisePending(server: true);
         if (KicksPending) RunDueKicks(DateTime.UtcNow);
         VoxelStoreGate.ServerTick();
+        ServerPartsTick();  // before admission: a handshake's deadline ends this side's hold before the hold's own
         if (NetAdmission.StepNeeded) AdmissionStep();  // every step while a requirement can hold a peer
         PlayerHoldProjection.PumpServer();
         if (AfterServerDispatch is { } after)
@@ -1194,7 +1314,7 @@ internal static class NetEngine
         {
             RefreshInfo(p);
             PlayerGate.Check(p);  // the ban list and PlayerLoginEvent, once the connection names its player
-            if (!TestFreezeVanillaDecisions && p.Kick is null &&
+            if (!TestFreezeVanillaDecisions && p.Kick is null && !HandshakeArriving(p) &&
                 VanillaGate.TimeIsUp(p.State, p.IsLab, p.HeldSince, p.InGameSince, now, _config) && !NetAdmission.IsLocalMachine(p))
             {
                 var held = p.HeldSince != null;
@@ -1352,8 +1472,9 @@ internal static class NetEngine
     {
         if (_link is not { } link) return;
         NetChannelReady.RaisePending(server: false);
+        if (link.Parts.Open) ClientPartsTick(link);
         var now = DateTime.UtcNow;
-        if (link.State == NetPeerState.Connecting && now >= link.NextHelloAt)
+        if (link.State == NetPeerState.Connecting && now >= link.NextHelloAt && !ClientWaits(link))
         {
             if (link.HelloAttempts < 3)
             {
@@ -1364,15 +1485,13 @@ internal static class NetEngine
             }
             else if ((now - link.LastHelloAt).TotalSeconds >= 4)
             {
-                link.State = NetPeerState.Vanilla;
-                Log(LogLevel.Info, link.BadWelcomeLogged
+                if (link.Parts.HeldNotes is { } notes) HandshakeNotes.Run(notes);  // no server took the whole
+                link.Parts.Drop();
+                DeclareVanilla(link, link.BadWelcomeLogged
                     ? "the server has Kiln, but its handshake could not be read (the warning above): Kiln and its mods stay off here"
                     : link.TooBigLogged
                         ? "this game's Kiln handshake could not be sent (the warning above): Kiln and its mods stay off here"
                         : "the server did not answer the Kiln handshake: no Kiln there (vanilla server)");
-                _serverAdvert = NetAdvertise.Parse(new Dictionary<string, string>(), null);
-                LastServer.Record("vanilla", null, _serverAdvert, null);
-                ServerVanillaHandlers.Raise(h => h(link), "Network.ServerVanilla");
             }
         }
         ExpirePartial(link, now);
@@ -1384,29 +1503,89 @@ internal static class NetEngine
         }
     }
 
+    private static void DeclareVanilla(NetPeer link, string line)
+    {
+        link.State = NetPeerState.Vanilla;
+        Log(LogLevel.Info, line);
+        _serverAdvert = NetAdvertise.Parse(new Dictionary<string, string>(), null);
+        LastServer.Record("vanilla", null, _serverAdvert, null);
+        ServerVanillaHandlers.Raise(h => h(link), "Network.ServerVanilla");
+    }
+
+    /// <summary>This game's HELLO: in one frame when nothing has to be cut from it, else offered whole in parts. At the join the
+    /// server's Kiln is not known, so the shortened frame goes beside the offer: a 33.x server reads it and ignores the offer.</summary>
     private static void SendHello(NetPeer link, bool update)
     {
+        var parts = link.Parts;
+        // a join's retry: the same offer and the same shortened form again
+        if (!update && parts.Out.TryGetValue(Wire.Type.Hello, out var waiting) && !waiting.Pulled)
+        {
+            waiting.OfferedAt = PartsNow;
+            SendOffer(link, waiting);
+            if (waiting.Short is { } shortened) SendFrame(NetNative.PeerServer, shortened, link);
+            Log(LogLevel.Info, $"handshake: hello #{link.HelloAttempts + 1} to the server again (in parts)");
+            return;
+        }
         var open = Announced();
         var chans = open.Select(c => new Wire.ChannelEntry(0, c.Name, c.Version, c.Required)).ToList();
         link.HelloChannels = ChannelsKey(open);
-        var properties = PropertyValues(hello: true);
-        link.HelloLanguage = properties.GetValueOrDefault(PlayerLanguage.Key);
-        var hello = new Wire.Hello(Wire.Protocol, Game.KilnVersion, (uint)Environment.TickCount, LocalMods(client: true), chans, properties);
-        var frame = HelloFrame(hello, MaxFrameBytes, out var offerLeftOut);
+        var max = MaxFrameBytes;
+        var properties = PropertyForms(hello: true);
+        link.HelloLanguage = properties.Framed.GetValueOrDefault(PlayerLanguage.Key);
+        link.HelloNonce = (uint)Environment.TickCount;
+        var hello = new Wire.Hello(Wire.Protocol, Game.KilnVersion, link.HelloNonce, LocalMods(client: true), chans, properties.Framed);
+        var notes = new List<Action>(properties.Notes);
+        var offerLeftOut = false;
+        var frame = HandshakeNotes.Hold(notes, () =>
+        {
+            var fit = HelloFrame(hello, max, out offerLeftOut, out var fitted);
+            if (fitted.Properties.Count >= Wire.MaxProperties) return fit;
+            var marked = Wire.EncodeHello(fitted with { Properties = WithMark(fitted.Properties) });
+            return marked.Length <= max ? marked : fit;  // the mark goes where it fits
+        });
+        var whole = parts.TheyTake == false ? frame : Wire.EncodeHello(hello with { Properties = WithMark(properties.Whole) });
+        var differs = parts.TheyTake != false && (frame.Length > max || !frame.AsSpan().SequenceEqual(whole));
+        if (frame.Length > max)
+            notes.Add(() =>
+            {
+                if (link.TooBigLogged) return;
+                link.TooBigLogged = true;
+                Log(LogLevel.Warn, $"this game's Kiln handshake is {frame.Length} bytes, over the transport's {max}-byte frame, and cannot be sent: {hello.Mods.Count} mods and {chans.Count} " +
+                    "channels are too many for it. " + (update ? "The server keeps what this game announced before" : "Kiln and its mods stay off on this server; fewer mods bring them back"));
+            });
+        if (offerLeftOut)
+            notes.Add(() =>
+            {
+                if (link.OfferLeftOutLogged) return;
+                link.OfferLeftOutLogged = true;
+                Log(LogLevel.Warn, $"boot content: the hello exceeds its {max}-byte frame or {Wire.MaxProperties}-property limit with the offer to compare boot content without personal " +
+                                   "resource patches: that offer is not sent, so the server compares boot content with personal resource patches counted");
+            });
+        var channels = chans.Select(c => c.Name + "\0" + c.Version).ToHashSet(StringComparer.Ordinal);
+        var attempt = $"handshake: hello #{link.HelloAttempts + 1} to the server ({hello.Mods.Count} mod(s), {chans.Count} channel(s))";
+        if (differs && whole.Length <= HandshakeParts.MaxWhole)
+        {
+            // New channels wait to be mapped until the server has this HELLO (a hosted world's server is this process, and knows them).
+            parts.HeldBack = link.State == NetPeerState.Ready && !HostingHere
+                ? open.Where(c => !parts.Acked.Contains(c.Name + "\0" + c.Version)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal)
+                : null;
+            parts.HeldNotes = notes;  // said only if the server turns out to get the shortened form alone
+            var o = Offer(link, Wire.Type.Hello, whole, link.State == NetPeerState.Connecting && frame.Length <= max ? frame : null);
+            o.Channels = channels;
+            if (o.Short is not null) SendFrame(NetNative.PeerServer, frame, link);
+            if (!update) Log(LogLevel.Info, $"{attempt}, in parts: {whole.Length} bytes");
+            return;
+        }
+        parts.Out.Remove(Wire.Type.Hello);
+        parts.HeldNotes = null;
+        HandshakeNotes.Run(notes);
+        if (differs)
+            HandshakeFit.Warn("hello over the limit", $"handshake: this game's HELLO is {whole.Length} bytes, over the {HandshakeParts.MaxWhole}-byte limit of one in parts: " +
+                "it goes shortened to one frame");
         var rc = SendFrame(NetNative.PeerServer, frame, link);
-        if (!update) Log(LogLevel.Info, $"handshake: hello #{link.HelloAttempts + 1} to the server ({hello.Mods.Count} mod(s), {chans.Count} channel(s)), rc {rc}");
-        if (frame.Length > MaxFrameBytes && !link.TooBigLogged)
-        {
-            link.TooBigLogged = true;
-            Log(LogLevel.Warn, $"this game's Kiln handshake is {frame.Length} bytes, over the transport's {MaxFrameBytes}-byte frame, and cannot be sent: {hello.Mods.Count} mods and {chans.Count} " +
-                "channels are too many for it. " + (update ? "The server keeps what this game announced before" : "Kiln and its mods stay off on this server; fewer mods bring them back"));
-        }
-        if (offerLeftOut && !link.OfferLeftOutLogged)
-        {
-            link.OfferLeftOutLogged = true;
-            Log(LogLevel.Warn, $"boot content: the hello exceeds its {MaxFrameBytes}-byte frame or {Wire.MaxProperties}-property limit with the offer to compare boot content without personal " +
-                               "resource patches: that offer is not sent, so the server compares boot content with personal resource patches counted");
-        }
+        if (!update) Log(LogLevel.Info, $"{attempt}, rc {rc}");
+        parts.Acked = channels;
+        ReleaseHeldBack(link);
     }
 
     /// <summary>The channels a HELLO names, as one comparable string (name and version, in the registry's order).</summary>
@@ -1424,14 +1603,17 @@ internal static class NetEngine
     /// those, and whole or not at all: a HELLO that exceeds its byte or property-count limit with it goes without both keys
     /// (<paramref name="offerLeftOut"/>), and the server compares kiln.boot. Then mods' own properties past the count limit, and last the list
     /// of doors (<see cref="HandshakeFit.DoorList"/>), which can decide a join too. What is left (hashes, mods, channels) is never cut: a HELLO still over the frame cannot be sent, and SendHello says so.</summary>
-    internal static byte[] HelloFrame(Wire.Hello hello, int max, out bool offerLeftOut)
+    internal static byte[] HelloFrame(Wire.Hello hello, int max, out bool offerLeftOut) => HelloFrame(hello, max, out offerLeftOut, out _);
+
+    // fitted: the hello the frame encodes
+    private static byte[] HelloFrame(Wire.Hello hello, int max, out bool offerLeftOut, out Wire.Hello fitted)
     {
         offerLeftOut = false;
-        var frame = FitRegistryFields(hello, max, out var propertyCount);
+        var frame = FitRegistryFields(hello, max, out var propertyCount, out fitted);
         while (frame.Length > max && HandshakeFit.WithoutNameList(hello.Properties) is { } shorter)
         {
             hello = hello with { Properties = shorter };
-            frame = FitRegistryFields(hello, max, out propertyCount);
+            frame = FitRegistryFields(hello, max, out propertyCount, out fitted);
         }
         if (frame.Length <= max && propertyCount <= Wire.MaxProperties) return frame;
         if (hello.Properties.ContainsKey(PlayerLanguage.Key))
@@ -1439,7 +1621,7 @@ internal static class NetEngine
             var lean = new Dictionary<string, string>(hello.Properties, StringComparer.Ordinal);
             lean.Remove(PlayerLanguage.Key);
             hello = hello with { Properties = lean };
-            frame = FitRegistryFields(hello, max, out propertyCount);
+            frame = FitRegistryFields(hello, max, out propertyCount, out fitted);
             if (frame.Length <= max && propertyCount <= Wire.MaxProperties) return frame;
         }
         if (hello.Properties.ContainsKey(BootGate.PersonalKey) || hello.Properties.ContainsKey(BootGate.SharedKey))
@@ -1449,23 +1631,24 @@ internal static class NetEngine
             props.Remove(BootGate.SharedKey);
             offerLeftOut = true;
             hello = hello with { Properties = props };
-            frame = FitRegistryFields(hello, max, out propertyCount);
+            frame = FitRegistryFields(hello, max, out propertyCount, out fitted);
         }
         if (propertyCount > Wire.MaxProperties)
         {
             hello = hello with { Properties = HandshakeFit.WithinCount(hello.Properties) };
-            frame = FitRegistryFields(hello, max, out _);
+            frame = FitRegistryFields(hello, max, out _, out fitted);
         }
         return frame.Length > max && HandshakeFit.WithoutDoorList(hello.Properties) is { } without
-            ? FitRegistryFields(hello with { Properties = without }, max, out _) : frame;
+            ? FitRegistryFields(hello with { Properties = without }, max, out _, out fitted) : frame;
     }
 
     /// <inheritdoc cref="HelloFrame(Wire.Hello, int, out bool)"/>
     internal static byte[] HelloFrame(Wire.Hello hello, int max) => HelloFrame(hello, max, out _);
 
-    private static byte[] FitRegistryFields(Wire.Hello hello, int max, out int propertyCount)
+    private static byte[] FitRegistryFields(Wire.Hello hello, int max, out int propertyCount, out Wire.Hello fitted)
     {
         propertyCount = hello.Properties.Count;
+        fitted = hello;
         var frame = Wire.EncodeHello(hello);
         if (frame.Length <= max || !hello.Properties.TryGetValue(BootGate.RegistryFieldsKey, out var fields)) return frame;
         var props = new Dictionary<string, string>(hello.Properties, StringComparer.Ordinal);
@@ -1474,28 +1657,50 @@ internal static class NetEngine
         // the property's key, two length prefixes and a property count that may take one more byte
         var room = max - without.Length - BootGate.RegistryFieldsKey.Length - 2 - 3 - 1;
         var result = without;
+        fitted = hello with { Properties = new Dictionary<string, string>(props, StringComparer.Ordinal) };
         if (BootGate.CutRegistryFields(fields, room) is { } cut)
         {
             props[BootGate.RegistryFieldsKey] = cut;
-            var fitted = Wire.EncodeHello(hello with { Properties = props });
-            if (fitted.Length <= max) result = fitted;
+            var shorter = Wire.EncodeHello(hello with { Properties = props });
+            if (shorter.Length <= max) (result, fitted) = (shorter, hello with { Properties = props });
         }
         if (result == without) propertyCount--;
-        if (Interlocked.Exchange(ref _helloCutLogged, 1) == 0)
-            Log(LogLevel.Info, $"handshake: the hello would be {frame.Length} bytes, over the {max}-byte frame: the registry part's field names " +
-                (result == without ? "are left out" : "are cut to fit") + " (a values difference is still refused or warned; it may name fewer fields)");
+        var none = result == without;
+        HandshakeNotes.Say(() =>
+        {
+            if (Interlocked.Exchange(ref _helloCutLogged, 1) == 0)
+                Log(LogLevel.Info, $"handshake: the hello would be {frame.Length} bytes, over the {max}-byte frame: the registry part's field names " +
+                    (none ? "are left out" : "are cut to fit") + " (a values difference is still refused or warned; it may name fewer fields)");
+        });
         return result;
     }
 
-    private static void ClientFrame(Wire.Type type, ReadOnlySpan<byte> frame)
+    /// <summary><paramref name="whole"/>: the frame came in parts.</summary>
+    private static void ClientFrame(Wire.Type type, ReadOnlySpan<byte> frame, bool whole = false)
     {
         if (_link is not { } link) return;
+        var parts = link.Parts;
         switch (type)
         {
+            case Wire.Type.Offer:
+            case Wire.Type.Pull:
+            case Wire.Type.Part:
+                try
+                {
+                    if (type == Wire.Type.Offer) ClientOffer(link, frame);
+                    else if (type == Wire.Type.Pull) ClientPull(link, frame);
+                    else ClientPart(link, frame);
+                }
+                catch (NetFormatException e)
+                {
+                    Log(LogLevel.Warn, $"bad handshake frame: {e.Message}");
+                }
+                break;
             case Wire.Type.Welcome:
             {
+                if (!whole) parts.In = null;  // a WELCOME in one frame is newer than whatever is on its way
                 Wire.Welcome w;
-                try { w = Wire.DecodeWelcome(frame); }
+                try { w = Wire.DecodeWelcome(frame, whole); }
                 catch (Exception e)
                 {
                     // said once per connection: the three HELLOs get the same answer
@@ -1521,13 +1726,29 @@ internal static class NetEngine
                     }
                     else if (replayError is not null) Log(LogLevel.Warn, "effect replay sync: " + replayError);
                 }
+                if (w.Properties.ContainsKey(HandshakeParts.Mark))
+                {
+                    parts.TheyTake = true;
+                    if (parts.Out.TryGetValue(Wire.Type.Hello, out var unpulled)) unpulled.Short = null;  // offered again without one
+                }
+                else
+                {
+                    // a 33.x server: it read the shortened HELLO, and takes nothing in parts
+                    parts.TheyTake = false;
+                    if (parts.HeldNotes is { } notes) HandshakeNotes.Run(notes);
+                    parts.Drop();
+                    parts.HeldBack = null;
+                    parts.Acked = link.HelloChannels.Split('\n').ToHashSet(StringComparer.Ordinal);
+                }
+                if (!parts.Open) parts.Deadline = null;
                 _serverTable = w.Channels.ToList();
-                var added = RemapClientChannels(link);
                 link.State = NetPeerState.Ready;
                 // A channel opened while connecting, after the last HELLO went out, was announced by nothing: the server would drop
                 // its messages although this side's table (and Ready) says it reaches the server. The update goes before any
                 // handler can send on it. From here on, a channel opened anywhere sends its own update (OnChannelsChanged).
-                if (first && link.HelloChannels != ChannelsKey(Announced())) SendHello(link, update: true);
+                // So does one that only a retry of the HELLO named, when the WELCOME in parts answers the HELLO before it.
+                if (first && (link.HelloChannels != ChannelsKey(Announced()) || whole && w.Nonce != link.HelloNonce)) SendHello(link, update: true);
+                var added = RemapClientChannels(link);
                 _serverAdvert = NetAdvertise.Parse(w.Properties, w.KilnVersion);
                 if (first)
                 {
@@ -1546,8 +1767,9 @@ internal static class NetEngine
                 List<NetChannel> added;
                 try
                 {
+                    if (!whole && parts.In is { What: Wire.Type.Channels }) parts.In = null;  // this table is newer
                     var r = new NetReader(frame[Wire.HeaderSize..]);
-                    _serverTable = Wire.ReadChannels(ref r);
+                    _serverTable = Wire.ReadChannels(ref r, whole: whole);
                     added = RemapClientChannels(link);
                 }
                 catch (Exception e)
@@ -1564,6 +1786,8 @@ internal static class NetEngine
                 try { j = Wire.DecodeReject(frame); }
                 catch (Exception) { j = new Wire.Reject(DefaultRefusalReason, []); }
                 link.State = NetPeerState.Rejected;
+                parts.Drop();
+                parts.HeldBack = null;
                 NetLibrarySession.Reserved?.CloseClient();
                 link.Properties = j.Properties;
                 _serverAdvert = NetAdvertise.Parse(j.Properties, null);
@@ -1613,8 +1837,9 @@ internal static class NetEngine
             }
             else
             {
+                var held = link.Parts.HeldBack;  // opened since the last HELLO the server has: it does not know them yet
                 foreach (var e in _serverTable)
-                    if (ByName(e.Name) is { } ch && ch.Version == e.Version) Include(ch, e.Id);
+                    if (ByName(e.Name) is { } ch && ch.Version == e.Version && held?.Contains(ch.Name) != true) Include(ch, e.Id);
             }
             link.ChannelNames = names;
             link.Channels = routes;

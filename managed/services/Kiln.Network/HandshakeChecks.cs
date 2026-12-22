@@ -11,7 +11,12 @@ internal static class NetHandshakeChecks
     /// handshake runs on). <paramref name="Difference"/>: on the server, null when a client with these handshake properties
     /// matches, else what the player reads.</summary>
     internal sealed record Check(string Name, Func<IReadOnlyDictionary<string, string>> Properties,
-        Func<IReadOnlyDictionary<string, string>, string?> Difference);
+        Func<IReadOnlyDictionary<string, string>, string?> Difference)
+    {
+        /// <summary>For a check that cuts a value to fit one frame: adds its properties in both forms, and
+        /// <see cref="Properties"/> is then not asked. Without it the same values go in both.</summary>
+        public Action<HandshakeForms>? Forms { get; init; }
+    }
 
     private static readonly object Lock = new();
     private static readonly List<Check> Checks = new();
@@ -30,21 +35,29 @@ internal static class NetHandshakeChecks
     }
 
     /// <summary>Every check's properties for HELLO / WELCOME. A check that throws adds none (logged).</summary>
-    internal static IEnumerable<KeyValuePair<string, string>> Properties()
+    internal static void Add(HandshakeForms forms)
     {
-        var all = new List<KeyValuePair<string, string>>();
         foreach (var c in Snapshot())
         {
             try
             {
-                all.AddRange(c.Properties());
+                if (c.Forms is { } both) both(forms);
+                else
+                    foreach (var (key, value) in c.Properties().ToArray()) forms[key] = value;
             }
             catch (Exception e)
             {
                 NetEngine.Log(LogLevel.Warn, $"handshake check {c.Name}: its properties threw: {e.Message}");
             }
         }
-        return all;
+    }
+
+    /// <summary>Every check's properties as one frame carries them.</summary>
+    internal static Dictionary<string, string> Properties()
+    {
+        var forms = new HandshakeForms();
+        Add(forms);
+        return forms.Framed;
     }
 
     /// <summary>The checks a client with these handshake properties does not pass: (name, what the player reads). A check that
