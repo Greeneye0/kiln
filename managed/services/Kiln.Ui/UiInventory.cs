@@ -555,7 +555,7 @@ internal static unsafe class UiInventoryBridge
         ArgumentNullException.ThrowIfNull(rule);
         RequireMarks();
         // a late call: no rule, not even as Kiln's own (its handle disposes nothing)
-        if (!UiModCalls.TryCaller("Ui.Inventory.MarkWhen", out var mod)) return new RuleHandle(rule);
+        if (!UiModCalls.TryCaller("Ui.Inventory.MarkWhen", rule, out var mod)) return new RuleHandle(rule);
         UiModCalls.RequireAlive(mod);  // as the rule list refuses it: now before anything is watched
         if (!Watch(mod)) return new RuleHandle(rule);
         Rules.Add(rule);  // its owner is checked again under the list's lock, which the unload's removal takes too

@@ -226,7 +226,7 @@ public static partial class Ui
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(draw);
         // a late call: a screen no list holds, disposed from the start (it never opens), not even as Kiln's own
-        if (!UiModCalls.TryCaller("Ui.Screen", out var owner)) return new UiScreen(title, draw, options ?? new UiScreenOptions(), null) { Disposed = true };
+        if (!UiModCalls.TryCaller("Ui.Screen", draw, out var owner)) return new UiScreen(title, draw, options ?? new UiScreenOptions(), null) { Disposed = true };
         UiEngine.EnsureStarted();
         return UiEngine.AddScreen(new UiScreen(title, draw, options ?? new UiScreenOptions(), owner));
     }

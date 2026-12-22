@@ -518,7 +518,7 @@ internal static unsafe partial class UiEngine
 
     public static IDisposable AddConfigPage(string modId, Action<UiDraw> draw)
     {
-        if (!UiModCalls.TryCaller("Ui.AddConfigPage", out var owner)) return UiModCalls.Nothing();  // a late call adds nothing
+        if (!UiModCalls.TryCaller("Ui.AddConfigPage", draw, out var owner)) return UiModCalls.Nothing();  // a late call adds nothing
         UiModCalls.Watch(owner);
         Handle? h = null;
         h = new Handle(() =>
@@ -1808,7 +1808,7 @@ internal sealed class OwnedList<T>(string api) where T : Delegate
     public void Add(T? fn)
     {
         if (fn is null) return;
-        if (!UiModCalls.TryCaller(api, out var owner)) return;
+        if (!UiModCalls.TryCaller(api, fn, out var owner)) return;
         UiModCalls.Watch(owner);
         lock (_lock)
         {

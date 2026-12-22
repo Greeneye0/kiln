@@ -1153,7 +1153,7 @@ public static partial class Ui
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
         ArgumentNullException.ThrowIfNull(draw);
-        if (!UiModCalls.TryCaller("Ui.Window", out var owner))
+        if (!UiModCalls.TryCaller("Ui.Window", draw, out var owner))
         {
             // a late call: a window no list holds (so it is never drawn), not even as Kiln's own, and its id is free again
             var none = new UiWindow(title, draw, options ?? new UiWindowOptions(), null);

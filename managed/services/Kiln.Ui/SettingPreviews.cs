@@ -710,6 +710,7 @@ internal sealed class SettingPreviewCache
     private static UiImage? DecodeImage(byte[] png)
     {
         if (!UiNative.HasGameUi) return null;
+        using var noModFlow = ModAttribution.WithoutModFlow();
         var saved = ModContext.CurrentMod;
         ModContext.CurrentMod = null;  // Kiln's cache owns explicit lifetime via Free()
         UiImage? img;

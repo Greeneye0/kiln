@@ -314,6 +314,7 @@ public static class ModIcons
                         Textures[old]?.Free();
                         Textures.Remove(old);
                     }
+                using var noModFlow = ModAttribution.WithoutModFlow();
                 var saved = ModContext.CurrentMod;
                 ModContext.CurrentMod = null;  // Kiln's own picture: no mod's unload frees it
                 try { t = Ui.LoadImage(icon.PngArray); }

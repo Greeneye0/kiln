@@ -162,13 +162,22 @@ internal static class NetEngine
         return new NetChannel(name, version, required, null, limit) { Closed = true };
     }
 
-    public static NetChannel Open(string name, string version, bool required, int maxMessageBytes)
+    /// <param name="name">The channel's name.</param>
+    /// <param name="version">Its version.</param>
+    /// <param name="required">A client lacking it counts as lacking the mod.</param>
+    /// <param name="maxMessageBytes">The most bytes of one message (0: the config's).</param>
+    /// <param name="calling">The code that opens it: a Kiln service's own channel is Kiln's whatever mod's thread the service
+    /// starts on (<see cref="ModContext.IsKilnsOwn"/>). It names no mod: a channel opened off the tick is the mod's whose
+    /// thread it is, as on the tick, also when a library's code opens it.</param>
+    public static NetChannel Open(string name, string version, bool required, int maxMessageBytes, System.Reflection.Assembly? calling = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(version);
         if (name.Length > 128 || version.Length > 64) throw new ArgumentException("channel name or version too long");
         // A late call (code of a mod that already unloaded): see LateChannel
-        if (!NetModCalls.TryCaller("Network.Channel", out var owner)) return LateChannel(owner, name, version, required, maxMessageBytes);
+        ModContext? owner = null;
+        if (!ModContext.IsKilnsOwn(calling) && !NetModCalls.TryCaller("Network.Channel", out owner))
+            return LateChannel(owner, name, version, required, maxMessageBytes);
         OpenRaceForTests?.Invoke(owner);
         EnsureStarted();
         // it went gone since (logged once): as a late call

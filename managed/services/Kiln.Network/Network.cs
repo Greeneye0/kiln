@@ -498,9 +498,12 @@ public static class Network
     /// mod in the mod sync check. A late call (code of a mod that already unloaded, from its own thread, a timer or an await
     /// that resumes after the unload) opens nothing: it gets a channel that is closed already (sends answer false, nothing
     /// registered on it is kept), as the mod's own channels were closed at its unload. Since 1.0 (before, with no mod on the
-    /// thread, it opened the channel as Kiln's own, which nothing closed).</summary>
+    /// thread, it opened the channel as Kiln's own, which nothing closed). A channel a mod opens from its own thread, a timer or
+    /// after an await is that mod's since 1.0; another mod that opens the same name and version that way, or Kiln, still gets the
+    /// same channel, and it closes when the last of them unloads.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // the calling assembly tells Kiln's own services
     public static NetChannel Channel(string name, string version = "1", bool required = true, int maxMessageBytes = 0) =>
-        NetEngine.Open(name, version, required, maxMessageBytes);
+        NetEngine.Open(name, version, required, maxMessageBytes, System.Reflection.Assembly.GetCallingAssembly());
 
     /// <summary>Server side: connected clients (Kiln or vanilla), a snapshot.</summary>
     [ServerOnly]
