@@ -300,8 +300,8 @@ starts. An active flight keeps its profile. A caller's explicit limits take prec
 Use `StartMomentumFlight(authority, profile, momentum)` to supply limits directly for a new momentum transition. Both controllers use
 the same movement command and speed ceilings. Momentum starts from the body's measured velocity, accelerates
 toward the requested speed, and limits horizontal turning in degrees per second. Releasing the input coasts at the
-specified deceleration in m/s². An active transition retains its chosen controller until the broker yields a new
-transition. Starting the other mode during this transition returns `NotReady`. A controlled landing uses its own
+specified deceleration in m/s². A creature in the air keeps its controller: starting the other mode then returns
+`NotReady`, while a start from the ground may name it (since 1.0). A controlled landing uses its own
 slower approach in either flight mode.
 
 ### Controlled landing
