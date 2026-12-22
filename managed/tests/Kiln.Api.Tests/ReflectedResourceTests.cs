@@ -466,6 +466,55 @@ public partial class ReflectedResourceTests : KilnTest
         Assert.Empty(_game.Overrides);
     }
 
+    // A handle one mod kept and gave to another. With no mod on the thread a write through it is the handle's mod's, as before 1.0,
+    // also on the other mod's own thread; a mod on the thread writes as itself. What is left of a mod that unloaded changes and
+    // gives back nothing through a live mod's handle, and a gone mod's handle changes nothing on a live mod's own thread.
+    [Fact]
+    public void A_handle_given_to_another_mod_writes_for_the_mod_on_the_thread_and_else_for_its_own()
+    {
+        var giver = NewMod("giver");
+        var taker = NewMod("taker");
+        var live = NewMod("livetaker");
+        var (sword, shield) = As(giver, () => (Res(Sword), Res(Shield)));
+        void OnThreadOf(ModContext mod, Action body)
+        {
+            var flow = ModAttribution.Enter(mod);
+            Backend.TickThread = false;
+            try { OnAnotherThread(body); }
+            finally
+            {
+                Backend.TickThread = true;
+                ModAttribution.Restore(flow);
+            }
+        }
+        OnThreadOf(taker, () => Assert.True(sword.Set("stack", 5).Ok));
+        As(taker, () => Assert.True(shield.Set("stack", 6).Ok));
+        Assert.Equal(("giver", "taker"), (sword.HeldBy("stack"), shield.HeldBy("stack")));
+        taker.Retire();
+        Assert.Equal(("giver", null), (sword.HeldBy("stack"), shield.HeldBy("stack")));
+        OnThreadOf(taker, () =>
+        {
+            Assert.Equal(OverrideStatus.Unavailable, shield.Set("stack", 7).Status);
+            shield["stack"] = 7;
+            Assert.False(sword.Restore("stack"));
+            Assert.Equal(0, sword.RestoreAll());
+        });
+        Assert.Equal(("giver", null), (sword.HeldBy("stack"), shield.HeldBy("stack")));
+        giver.Retire();
+        Assert.Empty(Overrides.Active);
+        OnThreadOf(live, () =>
+        {
+            Assert.Equal(OverrideStatus.Unavailable, sword.Set("stack", 8).Status);
+            sword["stack"] = 8;
+        });
+        Assert.Empty(Overrides.Active);
+        As(live, () => Assert.True(sword.Set("stack", 8).Ok));  // the mod on the thread, as in 33.23
+        Assert.Equal("livetaker", sword.HeldBy("stack"));
+        live.Retire();
+        Assert.Empty(Overrides.Active);
+        Assert.Empty(_game.Overrides);
+    }
+
     [Fact]
     public void A_listing_enumerated_on_a_background_thread_still_belongs_to_the_mod_that_asked_for_it()
     {

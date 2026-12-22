@@ -424,6 +424,108 @@ public sealed class EventsLateCallTests : KilnTest
         }
     }
 
+    // ---- shapes that try to break the owner order ----
+
+    /// <summary>A handler the runtime or an expression compiler made: no mod's assembly holds it.</summary>
+    private static Action<PingEvent> Compiled(List<string> ran)
+    {
+        var e = System.Linq.Expressions.Expression.Parameter(typeof(PingEvent));
+        return System.Linq.Expressions.Expression.Lambda<Action<PingEvent>>(System.Linq.Expressions.Expression.Call(
+            System.Linq.Expressions.Expression.Constant(ran), typeof(List<string>).GetMethod("Add")!, System.Linq.Expressions.Expression.Constant("ran")), e).Compile();
+    }
+
+    [Fact]
+    public void A_handler_no_assembly_holds_is_the_mods_whose_thread_subscribes_it()
+    {
+        var mod = NewMod("compiles");
+        var ran = new List<string>();
+        Backend.TickThread = false;
+        EventSubscription? compiled = null, reflected = null;
+        UnderFlowOf(mod, () =>
+        {
+            compiled = Events.On(Compiled(ran));
+            // On itself called by reflection: the runtime's assembly calls it
+            reflected = (EventSubscription)typeof(Events).GetMethods().Single(m => m.Name == "On" && m.GetParameters().Length == 3 && m.GetParameters()[1].ParameterType == typeof(EventPriority))
+                .MakeGenericMethod(typeof(PingEvent)).Invoke(null, [Compiled(ran), EventPriority.Normal, false])!;
+        });
+        Assert.Equal(("compiles", "compiles"), (compiled!.Owner, reflected!.Owner));
+        Backend.TickThread = true;
+        Events.Post(new PingEvent());
+        Assert.Equal(["ran", "ran"], ran);
+        mod.Retire();
+        Assert.False(compiled.Active || reflected.Active);
+        Backend.TickThread = false;
+        // and what is left of it afterwards subscribes nothing
+        UnderFlowOf(mod, () => Assert.False(Events.On(Compiled(ran)).Active));
+        Assert.Equal("", Listed());
+    }
+
+    [Fact]
+    public void One_delegate_subscribed_by_two_mods_is_two_subscriptions_that_go_one_by_one()
+    {
+        var a = NewMod("sharea");
+        var b = NewMod("shareb");
+        var ran = new List<string?>();
+        Action<PingEvent> shared = _ => ran.Add(HostAccess.Current?.Info.Id);
+        Backend.TickThread = false;
+        EventSubscription? first = null, second = null;
+        UnderFlowOf(a, () => first = Events.On(shared));
+        UnderFlowOf(b, () => second = Events.On(shared));
+        Backend.TickThread = true;
+        Events.Post(new PingEvent());
+        Assert.Equal(["sharea", "shareb"], ran);
+        first!.Dispose();
+        first.Dispose();
+        Assert.True(second!.Active);
+        Assert.Equal("shareb:PingEvent", Listed());
+        a.Retire();
+        Assert.True(second.Active);
+        b.Retire();
+        Assert.Equal("", Listed());
+    }
+
+    [Fact]
+    public void A_handler_that_ends_itself_and_a_mod_that_goes_inside_its_own_handler_leave_nothing()
+    {
+        var mod = NewMod("oncea");
+        var ran = 0;
+        Backend.TickThread = false;
+        EventSubscription? once = null;
+        UnderFlowOf(mod, () => once = Events.On<PingEvent>(_ => { ran++; once!.Dispose(); }));
+        Backend.TickThread = true;
+        Events.Post(new PingEvent());
+        Events.Post(new PingEvent());
+        Assert.Equal((1, ""), (ran, Listed()));
+        // the unload begins inside the mod's own handler: what it subscribes then is refused as in 33.23, and nothing stays
+        var thrown = "";
+        Backend.TickThread = false;
+        UnderFlowOf(mod, () => Events.On<PingEvent>(_ =>
+        {
+            mod.Retire();
+            try { Events.On<PingEvent>(_ => ran++); }
+            catch (InvalidOperationException e) { thrown = e.Message; }
+        }));
+        Backend.TickThread = true;
+        Events.Post(new PingEvent());
+        Assert.Equal(("the mod is unloading", 1, ""), (thrown, ran, Listed()));
+    }
+
+    [Fact]
+    public void The_next_load_subscribes_as_itself_while_the_last_ones_thread_still_runs()
+    {
+        var old = NewMod("reloads");
+        var next = NewMod("reloads");
+        old.Retire();
+        Backend.TickThread = false;
+        UnderFlowOf(old, () => Assert.False(Events.On<PingEvent>(_ => { }).Active));
+        EventSubscription? made = null;
+        UnderFlowOf(next, () => made = Events.On<PingEvent>(_ => { }));
+        Assert.Same(next, made!.Mod);
+        UnderFlowOf(old, () => Assert.False(Events.On<PingEvent>(_ => { }).Active));
+        Assert.True(made.Active);
+        Assert.Equal("reloads:PingEvent", Listed());
+    }
+
     // ---- Kiln's own ----
 
     // Kiln.Players' reply pump: started by the first call that needs it, its handler captures the object it made.
