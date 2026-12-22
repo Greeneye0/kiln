@@ -5,10 +5,11 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import * as commands from "../api/commands";
 import { safeExternalUrl } from "../pages/mods/details";
 import { useT } from "../i18n";
-import { Badge, Button, Modal, Spinner, StepTrack, Toggle, errorText, fmtBytes, fmtDay, toast, useTasks } from "../ui";
+import { Badge, Button, Spinner, StepTrack, Toggle, errorText, fmtBytes, fmtDay, toast, useTasks } from "../ui";
 import * as api from "./api";
 import { keyOf, type Ask, type Blocked, type Failed, type Group, type Outcome, type Plan } from "./api";
 import { BlockedActions } from "./BlockedActions";
+import { Frame } from "./Frame";
 import { cancelWaiting, cancelWork, closeWindow, goBack, notUpdated, openWindow, refresh, runPlan, sayResult, updateMany, updateNow, useModInstallStore,
   type Ended, type Win, type Work } from "./flows";
 import { blockedSentence, failedSentence, isQuestion, planReasons, plainNotes, questionAbout } from "./words";
@@ -87,7 +88,7 @@ function PlanView({ win, sourceMoved }: { win: UpdateWin; sourceMoved: SourceMov
   const footer = (
     <>
       <Button variant="ghost" onClick={closeWindow}>{plan && plan.groups.length ? t("common.cancel") : t("common.close")}</Button>
-      {error && <Button onClick={() => void load()}>{t("modInstall.tryAgain")}</Button>}
+      {error && <Button data-deck-autofocus="" onClick={() => void load()}>{t("modInstall.tryAgain")}</Button>}
       {plan && plan.groups.length > 0 && (
         <Button variant="primary" data-testid="update-go" disabled={!count} onClick={update}>
           {single ? t("modInstall.updateButton") : t("modInstall.updateCount", { count })}
@@ -97,7 +98,7 @@ function PlanView({ win, sourceMoved }: { win: UpdateWin; sourceMoved: SourceMov
   );
 
   return (
-    <Modal open onClose={closeWindow} title={title} width={600} footer={footer}>
+    <Frame onClose={closeWindow} title={title} width={600} footer={footer} backLabel={plan?.groups.length ? t("common.cancel") : undefined}>
       <div className="k-mi" data-testid="update-window">
         {error && <p className="k-mi-bad" role="alert">{error}</p>}
         {!plan && !error && <p className="k-mi-wait" role="status"><Spinner /> {t("modInstall.window.planning")}</p>}
@@ -140,7 +141,7 @@ function PlanView({ win, sourceMoved }: { win: UpdateWin; sourceMoved: SourceMov
           </>
         )}
       </div>
-    </Modal>
+    </Frame>
   );
 }
 
@@ -163,7 +164,7 @@ function WorkView({ work }: { work: Work }) {
   const task = useTasks((s) => (work.task ? s.tasks[work.task] : undefined));
   const percent = task?.progress === null || task?.progress === undefined ? undefined : Math.round(task.progress * 100);
   return (
-    <Modal open onClose={closeWindow} title={t("modInstall.window.titleAll")} width={600} footer={
+    <Frame onClose={closeWindow} title={t("modInstall.window.titleAll")} width={600} footer={
       <>
         <Button variant="ghost" onClick={closeWindow}>{t("modInstall.window.background")}</Button>
         <Button data-testid="update-cancel" aria-disabled={work.canceling || undefined} onClick={cancelWork}>{t("common.cancel")}</Button>
@@ -173,7 +174,7 @@ function WorkView({ work }: { work: Work }) {
         <p className="k-mi-wait" role="status"><Spinner /> {t(work.canceling ? "modInstall.window.canceling" : "modInstall.window.working")}</p>
         <StepTrack step={Math.min(2, Math.floor((task?.progress ?? 0) * 3))} label={t("modInstall.window.working")} indeterminate percent={percent} />
       </div>
-    </Modal>
+    </Frame>
   );
 }
 
@@ -182,7 +183,7 @@ function Notes({ notes, version, open }: { notes: string; version: string; open:
   const t = useT();
   const title = t("modInstall.window.notes", { version });
   const text = <div className="k-mi-notes" dir="auto" tabIndex={0} role="region" aria-label={title} data-testid="update-notes">{plainNotes(notes)}</div>;
-  return open ? <div className="k-mi-notes-in">{text}</div> : <details className="k-mi-notes-in"><summary className="k-link">{title}</summary>{text}</details>;
+  return open ? <div className="k-mi-notes-in">{text}</div> : <details className="k-mi-notes-in"><summary className="k-link" data-deck-focus="">{title}</summary>{text}</details>;
 }
 
 function PlanGroup({ group, choose, keepsNone, on, onChange }: { group: Group; choose: boolean; keepsNone: boolean; on: boolean; onChange: (on: boolean) => void }) {
@@ -292,7 +293,7 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
   const waits = (what: string) => busy !== null && busy !== what;
 
   return (
-    <Modal open onClose={closeWindow} title={t("modInstall.window.titleResult")} width={600}
+    <Frame onClose={closeWindow} title={t("modInstall.window.titleResult")} width={600}
       footer={<Button ref={close} variant="primary" onClick={closeWindow}>{t("common.done")}</Button>}>
       <div className="k-mi" data-testid="update-result">
         {done > 0 && (
@@ -331,7 +332,7 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
           <section key={r.group} className="k-mi-item" data-testid="result-ask">
             <p>{t("modInstall.ask.brings", nameOfMods(r))}</p>
             <div className="k-mi-actions">
-              <Button size="s" variant="secondary" loading={busy === r.group} disabled={waits(r.group)} onClick={() => answer(r, true)}>{t("modInstall.result.addAndUpdate")}</Button>
+              <Button size="s" variant="secondary" data-deck-autofocus="" loading={busy === r.group} disabled={waits(r.group)} onClick={() => answer(r, true)}>{t("modInstall.result.addAndUpdate")}</Button>
               <Button size="s" variant="ghost" disabled={busy !== null} onClick={() => answer(r, false)}>{t("modInstall.result.notNow")}</Button>
             </div>
           </section>
@@ -350,8 +351,8 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
                     <p>{said.text}</p>
                     {said.detail && <p className="k-hint">{said.detail}</p>}
                     <div className="k-mi-actions">
-                      {retry && <Button size="s" loading={busy === f.group} disabled={waits(f.group)} onClick={() => void again(f, null)}>{t("modInstall.tryAgain")}</Button>}
-                      {asks && <Button size="s" loading={busy === f.group} disabled={waits(f.group)} onClick={() => void again(f, questionAbout(f))}>{t("modInstall.result.updateAnyway")}</Button>}
+                      {retry && <Button size="s" data-deck-autofocus="" loading={busy === f.group} disabled={waits(f.group)} onClick={() => void again(f, null)}>{t("modInstall.tryAgain")}</Button>}
+                      {asks && <Button size="s" data-deck-autofocus="" loading={busy === f.group} disabled={waits(f.group)} onClick={() => void again(f, questionAbout(f))}>{t("modInstall.result.updateAnyway")}</Button>}
                       {f.api && f.kiln && (
                         <BlockedActions at={at} blocked={{ kind: "kiln", id: f.group, name: f.names.join(", "), version: null, why: "needs-newer-kiln", message: "", api: f.api, pageUrl: null, kiln: f.kiln }} />
                       )}
@@ -373,6 +374,6 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
         )}
         {!done && !waiting.length && !failed.length && !result.asks.length && !result.blocked?.length && <p>{t("modInstall.window.nothing")}</p>}
       </div>
-    </Modal>
+    </Frame>
   );
 }

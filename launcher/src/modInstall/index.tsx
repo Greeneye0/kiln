@@ -6,6 +6,7 @@ import { t } from "../i18n";
 import type { Distribution } from "../api/commands";
 import { runAutomatic, applyWaitingBeforePlay } from "./flows";
 
+export { DeckAutoUpdateRows, deckHasPage, DeckModUpdate, deckPageActions, deckRowBadge, deckRowWords, DeckUpdateButtons, DeckUpdateList } from "./DeckUpdates";
 export { ModUpdateHost } from "./Host";
 export { historyItems, UpdateAll, UpdateNews } from "./ListStrip";
 export { BackAfterFailure, DetailsUpdate, RowUpdate, rowButton, rowSays } from "./RowUpdate";

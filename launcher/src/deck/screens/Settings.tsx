@@ -36,6 +36,7 @@ import { folderNotesCount } from "../../shell/notices";
 import { languageName, languages, t, useT } from "../../i18n";
 import { applyLanguage } from "../../i18n/LanguageSync";
 import { DeckCommunityRow } from "../../community/parts";
+import { DeckAutoUpdateRows } from "../../modInstall";
 import { hearthMotionOf, setHearthMotion, useNewLook } from "../../shell/newLook";
 import { LookPicker } from "../../components/LookPicker";
 
@@ -261,6 +262,7 @@ export default function Settings() {
 
             <h2 className="deck-sec-head">{t("newLook.deck.sectionMods")}</h2>
             {profileRow}
+            <DeckAutoUpdateRows />
             {nexusRow}
             {notesSwitchRow}
             {notesRow}
@@ -292,6 +294,7 @@ export default function Settings() {
             {testBuildsRow}
             {nexusRow}
             {profileRow}
+            <DeckAutoUpdateRows />
             {notesSwitchRow}
             <DeckCommunityRow />
             {notesRow}

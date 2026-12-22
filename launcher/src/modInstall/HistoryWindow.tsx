@@ -3,9 +3,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useLibrary } from "../api/hooks";
 import { useT } from "../i18n";
-import { Button, Modal, Spinner, errorText, fmtTime } from "../ui";
+import { Button, Spinner, errorText, fmtTime } from "../ui";
 import * as api from "./api";
 import { closeWindow, goBack, ROWS_KEY, type Win } from "./flows";
+import { Frame } from "./Frame";
 
 export function HistoryWindow({ win }: { win: Extract<Win, { kind: "history" }> }) {
   const t = useT();
@@ -28,7 +29,7 @@ export function HistoryWindow({ win }: { win: Extract<Win, { kind: "history" }> 
   }, [q.data, told, qc]);
 
   return (
-    <Modal open onClose={closeWindow} title={t("modInstall.history.title")} width={600} footer={<Button onClick={closeWindow}>{t("common.done")}</Button>}>
+    <Frame onClose={closeWindow} title={t("modInstall.history.title")} width={600} footer={<Button onClick={closeWindow}>{t("common.done")}</Button>}>
       <div className="k-mi" data-testid="history-window">
         {q.isPending && <p className="k-mi-wait"><Spinner /></p>}
         {q.error && <p className="k-mi-bad" role="alert">{errorText(q.error)}</p>}
@@ -49,6 +50,6 @@ export function HistoryWindow({ win }: { win: Extract<Win, { kind: "history" }> 
           ))}
         </ul>
       </div>
-    </Modal>
+    </Frame>
   );
 }

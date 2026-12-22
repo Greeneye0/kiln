@@ -113,7 +113,11 @@ export const notUpdated = (outcomes: Outcome[]) => outcomes.reduce((n, o) => n +
 export function sayResult(qc: QueryClient, at: Target, result: UpdateResult, keepsNone: boolean, plan?: Plan) {
   if (result.asks.length || result.outcomes.some((o) => o.state === "failed")) {
     const show = () => openWindow({ kind: "update", at, mods: null, plan, result });
-    if (!document.querySelector('[role="dialog"][aria-modal="true"]')) { show(); return; }
+    // (the Deck's page of one of these mods is a dialog too: how its update ended opens over it)
+    const mods = [...result.outcomes.flatMap((o) => (o.state === "failed" ? o.mods : o.mods.map(keyOf))), ...result.asks.flatMap((a) => a.mods.map(keyOf))];
+    const inAWindow = [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')]
+      .some((d) => !mods.includes(d.querySelector<HTMLElement>("[data-mi-page]")?.dataset.miPage ?? ""));
+    if (!inAWindow) { show(); return; }
     const failed = notUpdated(result.outcomes);
     toast.info(failed ? t("modInstall.result.failed", { count: failed }) : t("modInstall.toast.needsAnswer"), undefined,
       { ms: 0, actions: [{ label: t("modInstall.toast.show"), onClick: show }] });

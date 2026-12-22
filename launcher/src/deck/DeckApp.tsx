@@ -17,6 +17,7 @@ import { ElapsedClock, PlayControlProvider, clock, usePlayControl, usePlayContro
 import { useFireEnabled, useNewLook } from "../shell/newLook";
 import { flatDrawing } from "../shell/Stage";
 import { useGameActive } from "../shell/gameActive";
+import { ModUpdatesWatcher } from "../shell/modUpdates";
 import { startWords } from "../shell/startProgress";
 import { cancelForgeEggs, deckPadPress, quenchMasterwork, useForgeEggs } from "../shell/forgeEggs";
 import { QuitDialog } from "./dialogs";
@@ -413,6 +414,8 @@ export default function DeckApp() {
       <HintBar press={press} newLook={newLook} />
       {menu && <MenuDialog onClose={() => setMenu(false)} />}
       <div className="deck-overlays" />
+      {/* the daily check of mod updates and what installs by itself after it, as in the desktop shell */}
+      <ModUpdatesWatcher />
       <CommunityDeckHost />
       <DeckNxm />
       <DeckCrucibleHost />

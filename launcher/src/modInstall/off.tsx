@@ -4,6 +4,14 @@ import { t } from "../i18n";
 import type * as On from "./index";
 
 export const ModUpdateHost: typeof On.ModUpdateHost = () => null;
+export const DeckAutoUpdateRows: typeof On.DeckAutoUpdateRows = () => null;
+export const DeckModUpdate: typeof On.DeckModUpdate = () => null;
+export const DeckUpdateButtons: typeof On.DeckUpdateButtons = () => null;
+export const DeckUpdateList: typeof On.DeckUpdateList = () => <></>;
+export const deckPageActions: typeof On.deckPageActions = () => [];
+export const deckHasPage: typeof On.deckHasPage = () => false;
+export const deckRowWords: typeof On.deckRowWords = () => [];
+export const deckRowBadge: typeof On.deckRowBadge = () => null;
 export const UpdateAll: typeof On.UpdateAll = () => null;
 export const UpdateNews: typeof On.UpdateNews = () => null;
 export const historyItems: typeof On.historyItems = () => [];

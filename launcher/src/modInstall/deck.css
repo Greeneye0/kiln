@@ -1,0 +1,43 @@
+/* Mod updates on the Deck (./Frame.tsx, ./DeckUpdates.tsx). The desktop's pieces at the Deck's size: rem, big
+   targets, and two classes above the looks' own button rules so both looks get them. */
+.deck .deck-dialog.k-mi-deck .deck-dialog-body { font-size: 1.25rem; }
+.deck .deck-dialog.k-mi-deck .k-mi { gap: 1rem; }
+.deck .deck-dialog.k-mi-deck .k-mi section, .deck .deck-dialog.k-mi-deck .k-mi-list { gap: .75rem; }
+.deck .deck-dialog.k-mi-deck .k-mi > *, .deck .deck-dialog.k-mi-deck .k-mi-list > * { flex-shrink: 0; }
+.deck .deck-dialog.k-mi-deck .k-mi-item { padding: .875rem 1rem; border-radius: .75rem; gap: .5rem; }
+.deck .deck-dialog.k-mi-deck .k-mi-item.choose { gap: 1.25rem; }
+.deck .deck-dialog.k-mi-deck .k-mi-mods { gap: .875rem; }
+.deck .deck-dialog.k-mi-deck .k-mi-mod { gap: .375rem; }
+.deck .deck-dialog.k-mi-deck .k-mi-head { font-size: 1.375rem; }
+.deck .deck-dialog.k-mi-deck .k-hint { font-size: 1.125rem; }
+.deck .deck-dialog.k-mi-deck code { font-size: 1.125rem; }
+.deck .deck-dialog.k-mi-deck .k-badge { font-size: 1rem; }
+.deck .deck-dialog.k-mi-deck .k-btn, .deck .deck-dialog .k-mi-page .k-btn { min-height: 3.75rem; padding: .25rem 1.75rem; border-radius: .75rem; font-size: 1.375rem; white-space: normal; scroll-margin: 1rem; }
+.deck .deck-dialog.k-mi-deck .k-link { font-size: 1.25rem; min-height: 2.75rem; padding: 0 .5rem; border-radius: .375rem; scroll-margin: 1rem; }
+.deck .deck-dialog.k-mi-deck .deck-dialog-buttons { flex-wrap: wrap; }
+.deck .deck-dialog.k-mi-deck .k-mi-actions { gap: .75rem; }
+/* long texts are one scroll, the window's: the right stick moves it */
+.deck .deck-dialog.k-mi-deck .k-mi-notes { max-height: none; overflow: visible; font-size: 1.125rem; scroll-margin: 1rem; }
+.deck .deck-dialog.k-mi-deck .k-mi-names { max-height: none; overflow: visible; }
+/* a mod's switch: large, and the whole of it takes the focus */
+.deck .deck-dialog.k-mi-deck .k-toggle { flex: none; }
+.deck .deck-dialog.k-mi-deck .k-toggle input { inset: 0; width: 100%; height: 100%; margin: 0; }
+.deck .deck-dialog.k-mi-deck .k-toggle-track { width: 3.75rem; height: 2rem; }
+.deck .deck-dialog.k-mi-deck .k-toggle-track::after { top: .25rem; left: .25rem; width: 1.5rem; height: 1.5rem; }
+.deck .deck-dialog.k-mi-deck .k-toggle input:checked + .k-toggle-track::after { transform: translateX(1.75rem); }
+.deck .deck-dialog.k-mi-deck .k-toggle input:focus + .k-toggle-track { outline: .1875rem solid var(--k-gold-400); outline-offset: .1875rem; }
+.deck .deck-dialog.k-mi-deck .k-mi-option { min-height: 3.75rem; justify-content: center; padding: .75rem 1rem; border-radius: .75rem; font-size: 1.25rem; scroll-margin: 1rem; }
+
+/* a mod's page */
+.deck .k-mi-page { display: flex; flex-direction: column; align-items: stretch; gap: .75rem; flex-shrink: 0; }
+.deck .k-mi-page > .k-mi-update { align-self: flex-start; }
+.deck .k-mi-page .k-mi-update[aria-disabled="true"] { opacity: .7; }
+.deck .k-mi-page .deck-sec-head { margin: 0; }
+.deck .k-mi-page-line { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.deck .k-mi-page-line .k-mi-actions { margin: 0; }
+.deck .k-mi-page-choices { display: flex; flex-wrap: wrap; gap: .75rem; }
+
+/* the Mods screen and the list */
+.deck .k-mi-buttons { align-items: center; }
+.deck .k-mi-badge { display: inline-flex; align-items: center; padding: .25rem .6875rem; border-radius: 999px; font-size: .9375rem; font-weight: 500; white-space: nowrap; color: #ffca78; background: rgba(252, 186, 58, .08); border: 1px solid rgba(255, 197, 86, .3); }
+.deck .k-mi-wrap { white-space: normal; }
