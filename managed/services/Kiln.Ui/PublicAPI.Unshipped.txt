@@ -1,5 +1,1 @@
 #nullable enable
-Kiln.UiWindowOptions.Movable.get -> bool
-Kiln.UiWindowOptions.Movable.init -> void
-Kiln.UiWindowOptions.Resizable.get -> bool
-Kiln.UiWindowOptions.Resizable.init -> void
