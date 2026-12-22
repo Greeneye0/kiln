@@ -238,6 +238,14 @@ public static unsafe partial class CreatureControl
 
     // ---- players' flight (1.0) ----
 
+    /// <summary>Takes off into hover flight with the creature's own limits, or breaks off a landing and flies on: an empty
+    /// <see cref="FlightTakeOff"/>. Since 1.0.</summary>
+    /// <remarks>A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
+    /// <see cref="FlightResult.NoAuthority"/>.</remarks>
+    [TickThreadOnly]
+    [RequiresCapability(Caps.FlightProfiles)]
+    public static FlightState TakeOff(ControlLeaseSnapshot authority) => TakeOff(authority, default);
+
     /// <summary>Takes off in a chosen way. The body is on the ground, or in a jump with <see cref="TakeOffStyle.Running"/>.
     /// Since 1.0.</summary>
     /// <remarks>A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
@@ -331,7 +339,15 @@ public static unsafe partial class CreatureControl
     public static LandingCheck CheckLanding(ControlLeaseSnapshot authority, FlightLanding landing) =>
         Landing("CreatureControl.CheckLanding", authority, landing, start: false);
 
-    /// <summary>Starts a landing and says why not when it can't. Since 1.0.</summary>
+    /// <summary>Starts a landing on the ground right below and says why not when it can't: an empty
+    /// <see cref="FlightLanding"/>. Since 1.0.</summary>
+    /// <remarks><see cref="LandingCheck.Ok"/> means the landing has begun. A late call (code of the mod after it unloaded:
+    /// from a thread, a timer or an await) asks nothing and answers <see cref="LandingRefusal.NoAuthority"/>.</remarks>
+    [TickThreadOnly]
+    [RequiresCapability(Caps.Landing)]
+    public static LandingCheck Land(ControlLeaseSnapshot authority) => Land(authority, default);
+
+    /// <summary>Starts a landing at the given place, in the given way, and says why not when it can't. Since 1.0.</summary>
     /// <remarks><see cref="LandingCheck.Ok"/> means the landing has begun. A late call (code of the mod after it unloaded:
     /// from a thread, a timer or an await) asks nothing and answers <see cref="LandingRefusal.NoAuthority"/>.</remarks>
     [TickThreadOnly]

@@ -242,11 +242,12 @@ public sealed unsafe class PlayerFlightTests
             Assert.Equal(FlightResult.Unavailable, reading.TakeOff);
             Assert.Equal(LandingRefusal.Unavailable, reading.Landing.Refusal);
             Assert.False(reading.Landing.WaterChecked);
-            Assert.Equal(default, reading.Attitude);
+            Assert.Null(reading.Attitude);
+            Assert.Equal(FlightResult.Unavailable, CreatureControl.TakeOff(Authority).Result);
             foreach (var check in new[]
             {
                 CreatureControl.CheckLanding(Authority), CreatureControl.CheckLanding(Authority, default(FlightLanding)),
-                CreatureControl.Land(Authority, default),
+                CreatureControl.Land(Authority), CreatureControl.Land(Authority, default),
             })
             {
                 Assert.Equal(LandingRefusal.Unavailable, check.Refusal);
@@ -308,6 +309,10 @@ public sealed unsafe class PlayerFlightTests
             Assert.Equal(0u, _stub.LastTakeOff.Profile.Mode);
             Assert.Equal(Authority.Body.Entity.Value, _stub.LastAuthority.Body.Entity);
             Assert.Equal(Authority.Lease.Value, _stub.LastAuthority.Lease);
+
+            var empty = _stub.LastTakeOff;
+            Assert.Equal(FlightResult.Accepted, CreatureControl.TakeOff(Authority).Result);  // the short form is the empty one
+            Assert.Equal((2, empty), (_stub.TakeOffCalls, _stub.LastTakeOff));
 
             _ = CreatureControl.TakeOff(Authority, new FlightTakeOff { Mode = FlightMode.Momentum, Style = TakeOffStyle.Running });
             Assert.Equal(1u, _stub.LastTakeOff.Style);
@@ -509,6 +514,9 @@ public sealed unsafe class PlayerFlightTests
             Assert.Equal(site.Z, _stub.LastLanding.Site.Z);
             Assert.Equal(1, _stub.LandCalls);
 
+            Assert.Equal(LandingRefusal.Uneven, CreatureControl.Land(Authority).Refusal);  // the short form: settle right below
+            Assert.Equal((2, 0u, 0u), (_stub.LandCalls, _stub.LastLanding.Style, _stub.LastLanding.Flags));
+
             _stub.NextState = State(FlightPhase.Airborne, FlightResult.Accepted);
             Assert.Equal(FlightPhase.Airborne, CreatureControl.CancelLanding(Authority).Phase);
             Assert.Equal(1, _stub.CancelCalls);
@@ -571,11 +579,13 @@ public sealed unsafe class PlayerFlightTests
     {
         kiln.Run(() =>
         {
+            Assert.Throws<ArgumentNullException>(() => CreatureControl.TakeOff(null!));
             Assert.Throws<ArgumentNullException>(() => CreatureControl.TakeOff(null!, default));
             Assert.Throws<ArgumentNullException>(() => CreatureControl.DriveFlightVelocity(null!, default(FlightVelocity)));
             Assert.Throws<ArgumentNullException>(() => CreatureControl.ReadFlight(null!));
             Assert.Throws<ArgumentNullException>(() => CreatureControl.CheckLanding(null!));
             Assert.Throws<ArgumentNullException>(() => CreatureControl.CheckLanding(null!, default(FlightLanding)));
+            Assert.Throws<ArgumentNullException>(() => CreatureControl.Land(null!));
             Assert.Throws<ArgumentNullException>(() => CreatureControl.Land(null!, default));
             Assert.Throws<ArgumentNullException>(() => CreatureControl.CancelLanding(null!));
 
@@ -605,11 +615,13 @@ public sealed unsafe class PlayerFlightTests
         {
             try
             {
+                Assert.Throws<InvalidOperationException>(() => CreatureControl.TakeOff(Authority));
                 Assert.Throws<InvalidOperationException>(() => CreatureControl.TakeOff(Authority, default));
                 Assert.Throws<InvalidOperationException>(() => CreatureControl.DriveFlightVelocity(Authority, default(FlightVelocity)));
                 Assert.Throws<InvalidOperationException>(() => CreatureControl.ReadFlight(Authority));
                 Assert.Throws<InvalidOperationException>(() => CreatureControl.CheckLanding(Authority));
                 Assert.Throws<InvalidOperationException>(() => CreatureControl.CheckLanding(Authority, default(FlightLanding)));
+                Assert.Throws<InvalidOperationException>(() => CreatureControl.Land(Authority));
                 Assert.Throws<InvalidOperationException>(() => CreatureControl.Land(Authority, default));
                 Assert.Throws<InvalidOperationException>(() => CreatureControl.CancelLanding(Authority));
             }
@@ -623,7 +635,8 @@ public sealed unsafe class PlayerFlightTests
 
     private static readonly (string Name, Func<string> Call)[] Members =
     [
-        ("take off", () => $"{CreatureControl.TakeOff(Authority, default).Result}"),
+        ("take off", () => $"{CreatureControl.TakeOff(Authority).Result}"),
+        ("take off so", () => $"{CreatureControl.TakeOff(Authority, default).Result}"),
         ("drive", () => $"{CreatureControl.DriveFlightVelocity(Authority, new FlightVelocity(Vector3.UnitX, Vector3.UnitX))}"),
         ("read", () =>
         {
@@ -632,7 +645,8 @@ public sealed unsafe class PlayerFlightTests
         }),
         ("check", () => Text(CreatureControl.CheckLanding(Authority))),
         ("check at", () => Text(CreatureControl.CheckLanding(Authority, default(FlightLanding)))),
-        ("land", () => Text(CreatureControl.Land(Authority, default))),
+        ("land", () => Text(CreatureControl.Land(Authority))),
+        ("land at", () => Text(CreatureControl.Land(Authority, default))),
         ("cancel", () => $"{CreatureControl.CancelLanding(Authority).Result}"),
     ];
 
@@ -640,8 +654,8 @@ public sealed unsafe class PlayerFlightTests
 
     private static readonly string[] Refused =
     [
-        "NoAuthority", "NoAuthority", "LostAuthority NoAuthority NoAuthority NoAuthority False True", "NoAuthority False False",
-        "NoAuthority False False", "NoAuthority False False", "NoAuthority",
+        "NoAuthority", "NoAuthority", "NoAuthority", "LostAuthority NoAuthority NoAuthority NoAuthority False True",
+        "NoAuthority False False", "NoAuthority False False", "NoAuthority False False", "NoAuthority False False", "NoAuthority",
     ];
 
     [Fact]
