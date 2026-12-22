@@ -317,9 +317,8 @@ Kiln.Visuals/Looks/AppearanceRuntime.cs	1	1	0
 Kiln.Visuals/VisualsGlowRuntime.cs	1	3	0
 Kiln.Visuals/VisualsItemColors.cs	0	1	0
 Kiln.Visuals/VisualsRuntime.cs	4	4	1
-Kiln.World/ComponentChanges.cs	1	0	1
-Kiln.World/Teleport.cs	1	0	1
+Kiln.World/Teleport.cs	1	0	0
 Kiln.World/TransformScale.cs	2	0	0
 Kiln.World/WorldConcurrent.cs	1	0	0
 Kiln.World/WorldConcurrentWrites.cs	1	0	1
-Kiln.World/WorldWrites.cs	2	2	1
+Kiln.World/WorldWrites.cs	2	2	0

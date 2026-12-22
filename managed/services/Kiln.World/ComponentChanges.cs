@@ -7,6 +7,7 @@
 // its one consumer: once a step, in Pre, it reads the frozen batch of change records and posts the events, and it
 // follows the watches' states. Nothing here is called from native code: there is no callback, no GCHandle, nothing a
 // game thread could run into. While no watch exists, nothing runs at all.
+using System.Reflection;
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
@@ -340,15 +341,25 @@ public static unsafe class ComponentChanges
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(Capability)]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // the caller of a mod's await is the calling assembly's (1.0)
     public static ComponentWatchResult Watch(ComponentWatchRequest request)
     {
+        const string api = "ComponentChanges.Watch";
+        if (!ModContext.TryCallerOrRetired(api, Assembly.GetCallingAssembly(), out var mod)) return Unloaded(request, mod);
         ArgumentNullException.ThrowIfNull(request);
         var roots = Validate(request);
         Services.RequireTickThread("ComponentChanges.Watch");
         var t = Use();
-        var mod = ModContext.CurrentMod;
         var owner = mod?.Owner is { } o && o != 0 ? o : _owner;
         if (owner == 0) throw ServiceCaps.Unavailable(Capability, "no owner could be made for the watch");
+        if (ModContext.LateCall(api, mod)) return Unloaded(request, mod);
+        if (mod is not null)
+            lock (Mods)
+                if (!Mods.Contains(mod))
+                {
+                    if (!mod.TryOnRetiring(() => Release(mod))) return Unloaded(request, mod);
+                    Mods.Add(mod);
+                }
         var rq = new ComponentChangesNative.WatchRequest
         {
             Size = (uint)sizeof(ComponentChangesNative.WatchRequest),
@@ -371,11 +382,16 @@ public static unsafe class ComponentChanges
         watch.Update(st.Status, null, st.LastCompleteStep, (int)st.Pairs);
         Registry[watch.Id] = watch;
         Interlocked.Increment(ref _watchCount);
-        if (mod is not null)
-            lock (Mods)
-                if (Mods.Add(mod)) mod.Retiring += () => Release(mod);
         StartPump();
         return new ComponentWatchResult(true, null, watch, (int)st.Pairs);
+    }
+
+    // 1.0: a late call makes nothing. The watch handed back has already ended, so code that uses it finds it stopped.
+    private static ComponentWatchResult Unloaded(ComponentWatchRequest request, ModContext? mod)
+    {
+        var watch = new ComponentWatch(0, 0, mod, request, 0);
+        watch.Update((uint)ComponentWatchState.Disposed, "the calling mod has unloaded", 0, 0);
+        return new ComponentWatchResult(false, watch.Reason, watch, 0);
     }
 
     /// <summary>Resumes a suspended watch from scratch: its roots must still be the same lives, and it must fit the

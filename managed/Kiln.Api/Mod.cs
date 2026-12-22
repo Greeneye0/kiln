@@ -238,6 +238,25 @@ public sealed class ModContext
         return true;
     }
 
+    /// <summary>Whether a call made now, with no caller resolved yet, is late (<see cref="IsLateCall"/> of
+    /// <see cref="CurrentMod"/>). Pure and cheap: what a member asks before it looks at its calling assembly, so that a live
+    /// mod's write on every tick pays no stack walk. Any thread.</summary>
+    internal static bool LateNow => IsLateCall(CurrentMod);
+
+    /// <summary><see cref="LateCall"/> for a member that Kiln's services call as well, some from their cleanups with the
+    /// leaving mod on the thread (an invisible player shown again), so only a mod's code is refused
+    /// (<paramref name="calling"/> is the member's calling assembly). Null: not late, or a service's own call: go on. True:
+    /// late with no mod on the thread: return nothing at once. False: the retired instance's own call: make every check
+    /// 33.23 made, then return nothing. Logged once. Any thread.</summary>
+    /// <param name="api">The member as the log says it.</param>
+    /// <param name="calling">The member's calling assembly.</param>
+    internal static bool? LateFromMod(string api, System.Reflection.Assembly calling)
+    {
+        if (ModAttribution.IsKilnService(calling)) return null;
+        if (!TryCallerOrRetired(api, out var caller)) return true;
+        return LateCall(api, caller) ? false : null;
+    }
+
     /// <summary>A dispatcher's check before it runs code a mod left with Kiln (a handler, a callback, a rule, a stored
     /// delegate): true when <paramref name="owner"/> is <see cref="Gone"/>, and then it logs once per mod instance and
     /// <paramref name="api"/> that Kiln skipped it (<see cref="LateCallKind.Skipped"/>: the mod made no call). Never true for a

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -100,32 +101,47 @@ public static unsafe class Teleport
 
     /// <summary>Teleports <paramref name="entity"/> to <paramref name="target"/> (metres).</summary>
     [TickThreadOnly]
-    public static Task<TeleportResult> To(EntityId entity, WorldPosition target, TeleportOptions? options = null) =>
-        Start(entity, target, EntityId.None, options ?? TeleportOptions.Default);
+    [MethodImpl(MethodImplOptions.NoInlining)]  // 1.0 reads the calling assembly of a late call
+    public static Task<TeleportResult> To(EntityId entity, WorldPosition target, TeleportOptions? options = null)
+    {
+        var late = ModContext.LateNow ? ModContext.LateFromMod("Teleport.To", Assembly.GetCallingAssembly()) : null;
+        if (late == true) return Unloaded(entity, target);
+        return Start(entity, target, EntityId.None, options ?? TeleportOptions.Default, late is not null);
+    }
 
     /// <summary>Teleports <paramref name="entity"/> onto a landing pad of a spawn point (an entity with
     /// PlayerSpawnPoint: flame altar, spire), as when respawning there.</summary>
     [TickThreadOnly]
-    public static Task<TeleportResult> ToSpawnPoint(EntityId entity, EntityId spawnPoint, TeleportOptions? options = null) =>
-        Start(entity, default, spawnPoint, options ?? TeleportOptions.Default);
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static Task<TeleportResult> ToSpawnPoint(EntityId entity, EntityId spawnPoint, TeleportOptions? options = null)
+    {
+        var late = ModContext.LateNow ? ModContext.LateFromMod("Teleport.ToSpawnPoint", Assembly.GetCallingAssembly()) : null;
+        if (late == true) return Unloaded(entity, default);
+        return Start(entity, default, spawnPoint, options ?? TeleportOptions.Default, late is not null);
+    }
 
     /// <summary>Teleports <paramref name="entity"/> next to <paramref name="target"/> (e.g. a player to another player):
     /// <paramref name="offset"/> metres beside it along +X, with the ground search on unless options say otherwise.</summary>
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static Task<TeleportResult> ToEntity(EntityId entity, EntityId target, double offset = 1.5,
         TeleportOptions? options = null)
     {
+        var late = ModContext.LateNow ? ModContext.LateFromMod("Teleport.ToEntity", Assembly.GetCallingAssembly()) : null;
+        if (late == true) return Unloaded(entity, default);
         Services.RequireTickThread("Teleport.ToEntity");
         if (!World.TryGetPosition(target, out var p))
             return Task.FromResult(Fail(entity, default, $"target entity {target} has no position"));
-        return Start(entity, p with { X = p.X + offset }, EntityId.None, options ?? new TeleportOptions { FindGround = true });
+        return Start(entity, p with { X = p.X + offset }, EntityId.None, options ?? new TeleportOptions { FindGround = true }, late is not null);
     }
 
-    private static Task<TeleportResult> Start(EntityId entity, WorldPosition target, EntityId spawnPoint, TeleportOptions o)
+    // retired: the retired instance's own call, which makes every check and then moves nobody
+    private static Task<TeleportResult> Start(EntityId entity, WorldPosition target, EntityId spawnPoint, TeleportOptions o, bool retired)
     {
         var t = WorldNative.Require("Teleport");
         Services.RequireTickThread("Teleport");
         if (entity.IsNone) return Task.FromResult(Fail(entity, target, "no entity"));
+        if (retired) return Unloaded(entity, target);
         var mod = ModContext.CurrentMod;
         var cookie = Interlocked.Increment(ref _nextCookie);
         var pending = new Pending
@@ -149,12 +165,9 @@ public static unsafe class Teleport
             PendingById[cookie] = pending;  // before the call: the callback never runs synchronously, but be safe
             if (mod is not null)
             {
-                if (!ByMod.TryGetValue(mod, out var set))
-                {
-                    ByMod[mod] = set = new HashSet<long>();
-                    mod.Retiring += () => Retire(mod);
-                }
-                set.Add(cookie);
+                // a gone mod is on the thread only for a Kiln service's teleport in its cleanup: that one is not tracked
+                if (!ByMod.TryGetValue(mod, out var set) && mod.TryOnRetiring(() => Retire(mod))) ByMod[mod] = set = new HashSet<long>();
+                set?.Add(cookie);
             }
         }
         ulong id = 0;
@@ -167,6 +180,9 @@ public static unsafe class Teleport
         pending.NativeId = id;
         return pending.Source.Task;
     }
+
+    private static Task<TeleportResult> Unloaded(EntityId e, WorldPosition target) =>
+        Task.FromResult(Fail(e, target, "the calling mod has unloaded"));
 
     private static TeleportResult Fail(EntityId e, WorldPosition target, string reason) =>
         new(TeleportStatus.Failed, e, default, target, 0, TeleportFlags.None, 0, reason);
