@@ -740,8 +740,7 @@ internal static partial class Compiler
         if (channel.ShroudFatigue is { } said) return said;
         var blocks = ctx.Mod;
         // OnBoot's definitions lower before any loaded mod lists the mod (BootLowering): the boot request says it
-        var made = blocks.BootBuiltFor ?? (ModContext.CurrentMod is { } current && current.Info.Id == blocks.Id ? current
-            : Mods.Get(blocks.Id)?.Info is { } info ? ModContext.FindLive(info) : null)?.BuiltForApi;
+        var made = blocks.BootBuiltFor ?? NpcCompiler.ContextOf(blocks.Id)?.BuiltForApi;
         if (made is { } v && v >= OwnShroudFatigueSince) return false;
         var text = $"block {ctx.Block}: cast.channel.shroudFatigue: the mod is made for mod API {(made is null ? "(not known)" : made.ToString())}, before 1.0, so holding this cast brings Shroud Fatigue as the game's Shroud Beam does, as before 1.0. " +
                    $"cast.channel.shroudFatigue false leaves it off, and so does a build for mod API {OwnShroudFatigueSince}";
