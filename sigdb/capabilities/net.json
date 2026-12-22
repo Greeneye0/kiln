@@ -1036,7 +1036,7 @@
             "net/SendLoginResult",
             "net/SessionKickMachine"
           ],
-          "at": "managed/services/Kiln.Network/Engine.cs:985"
+          "at": "managed/services/Kiln.Network/Engine.cs:1043"
         }
       ],
       "api": [
@@ -1046,9 +1046,9 @@
       ],
       "evidence": [
         "managed/services/Kiln.Network/PlayerGate.cs:22-71",
-        "managed/services/Kiln.Network/Network.cs:553",
+        "managed/services/Kiln.Network/Network.cs:561",
         "managed/services/Kiln.Players/PlayerAdmin.cs:259",
-        "managed/services/Kiln.Network/Engine.cs:985"
+        "managed/services/Kiln.Network/Engine.cs:1043"
       ],
       "confidence": "checked"
     }

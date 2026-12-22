@@ -412,23 +412,24 @@ impl Engine {
 
 // ---- markers ----
 
-/// Positions of `needles` in `hay`, case ignored (ASCII). One pass: needles are grouped by their first byte.
+/// Which of `needles` are in `hay_lower` (both already lower case: ASCII case is ignored). One pass. A needle is at
+/// least two bytes long (every marker is; a shorter one is never found), so a table of the needles' first two bytes
+/// passes over almost every position of a big DLL.
 fn find_any(hay_lower: &[u8], needles: &[Vec<u8>]) -> Vec<bool> {
     let mut found = vec![false; needles.len()];
-    let mut by_first: [Vec<usize>; 256] = std::array::from_fn(|_| Vec::new());
-    for (i, n) in needles.iter().enumerate() {
-        if let Some(&f) = n.first() {
-            by_first[f as usize].push(i);
-        }
+    let pair = |a: u8, b: u8| usize::from(a) << 8 | usize::from(b);
+    let mut starts = vec![false; 1 << 16];
+    let mut left = 0;
+    for n in needles.iter().filter(|n| n.len() >= 2) {
+        starts[pair(n[0], n[1])] = true;
+        left += 1;
     }
-    let mut left = needles.iter().filter(|n| !n.is_empty()).count();
-    for at in 0..hay_lower.len() {
-        let candidates = &by_first[hay_lower[at] as usize];
-        if candidates.is_empty() {
+    for (at, two) in hay_lower.windows(2).enumerate() {
+        if !starts[pair(two[0], two[1])] {
             continue;
         }
-        for &i in candidates {
-            if !found[i] && hay_lower[at..].starts_with(&needles[i]) {
+        for (i, n) in needles.iter().enumerate() {
+            if !found[i] && n.len() >= 2 && hay_lower[at..].starts_with(n) {
                 found[i] = true;
                 left -= 1;
             }
@@ -447,7 +448,7 @@ fn utf16(s: &str) -> Vec<u8> {
 /// The engine whose markers a DLL has (its export names, or a text inside it), in [`ENGINES`] order, with the marker
 /// that matched. Kiln's own markers are `pe`'s business and are not looked at here.
 pub fn classify_markers(bytes: &[u8], exports: &[String]) -> Option<(Engine, String)> {
-    let lower: Vec<u8> = bytes.iter().map(|b| b.to_ascii_lowercase()).collect();
+    let lower = bytes.to_ascii_lowercase();
     let mut needles: Vec<Vec<u8>> = Vec::new();
     let mut owners: Vec<(usize, String)> = Vec::new();
     for (row, e) in ENGINES.iter().enumerate() {
@@ -544,37 +545,50 @@ pub struct EmbervaleToolkit {
     pub sign: Option<String>,
 }
 
-/// The Embervale Toolkit installed in a game folder. Certain: a DLL under a proxy name whose own texts say it. Else
-/// probable: an unknown `winmm.dll` or `powrprof.dll` together with `embervale_mods` or a `*.disabled-by-embervale`
-/// file. The folder or a renamed file alone (left behind by an uninstall) is nothing.
+/// The Embervale Toolkit installed in a game folder. Certain: its `winmm.dll` or `powrprof.dll` ([`EMBERVALE_NAMES`])
+/// says it by its own texts. Else probable: one of them is a DLL Kiln does not know, together with `embervale_mods` or a
+/// `*.disabled-by-embervale` file. The folder or a renamed file alone (left behind by an uninstall) is nothing.
 pub fn embervale_toolkit_in(game_dir: &Path) -> Option<EmbervaleToolkit> {
-    let slots = scan_proxies(game_dir);
-    if let Some(s) = slots.iter().find(|s| s.class.kind == ProxyKind::EmbervaleToolkit) {
-        return Some(EmbervaleToolkit { file: s.name.clone(), sign: None });
-    }
-    let unknown: Vec<&str> = EMBERVALE_NAMES
-        .iter()
-        .flat_map(|n| slots.iter().filter(move |s| s.name.eq_ignore_ascii_case(n)))
-        // a Wine builtin copied there is Wine's, not a mod's
-        .filter(|s| s.class.kind == ProxyKind::Unknown && s.class.detail.as_deref() != Some("Wine builtin DLL"))
-        .map(|s| s.name.as_str())
-        .collect();
-    if unknown.is_empty() {
-        return None;
-    }
-    let mut folder = None;
-    let mut renamed = Vec::new();
+    let class = |path: &Path| Ok::<_, std::convert::Infallible>(crate::pe::classify_proxy(path).ok());
+    embervale_toolkit_by(game_dir, class).unwrap_or_else(|never| match never {})
+}
+
+/// [`embervale_toolkit_in`] with the caller's way to tell what a DLL is (Kiln Doctor's check before Play reads within
+/// its time). An error from `class` with no certain answer is the whole answer's error: nothing can be said then.
+pub(crate) fn embervale_toolkit_by<E>(
+    game_dir: &Path,
+    mut class: impl FnMut(&Path) -> std::result::Result<Option<crate::pe::ProxyClass>, E>,
+) -> std::result::Result<Option<EmbervaleToolkit>, E> {
+    let (mut dlls, mut folder, mut renamed) = (Vec::new(), None, Vec::new());
     for e in std::fs::read_dir(game_dir).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         if name.eq_ignore_ascii_case(EMBERVALE_MODS_DIR) && e.path().is_dir() {
             folder = Some(name);
         } else if name.to_ascii_lowercase().contains(EMBERVALE_DISABLED) {
             renamed.push(name);
+        } else if let Some(at) = EMBERVALE_NAMES.iter().position(|n| n.eq_ignore_ascii_case(&name))
+            && e.file_type().is_ok_and(|t| t.is_file())
+        {
+            dlls.push((at, name));
         }
     }
+    dlls.sort();
     renamed.sort();
-    let sign = folder.or_else(|| renamed.into_iter().next())?;
-    Some(EmbervaleToolkit { file: unknown.join(" / "), sign: Some(sign) })
+    let (mut unknown, mut failed) = (Vec::new(), None);
+    for (_, name) in dlls {
+        match class(&game_dir.join(&name)) {
+            Ok(Some(c)) if c.kind == ProxyKind::EmbervaleToolkit => return Ok(Some(EmbervaleToolkit { file: name, sign: None })),
+            // a Wine builtin copied there is Wine's, not a mod's
+            Ok(Some(c)) if c.kind == ProxyKind::Unknown && c.detail.as_deref() != Some("Wine builtin DLL") => unknown.push(name),
+            Ok(_) => {}
+            Err(e) => failed = Some(e),
+        }
+    }
+    if let Some(e) = failed {
+        return Err(e);
+    }
+    let sign = folder.or_else(|| renamed.into_iter().next()).filter(|_| !unknown.is_empty());
+    Ok(sign.map(|sign| EmbervaleToolkit { file: unknown.join(" / "), sign: Some(sign) }))
 }
 
 // ---- what a player reads ----
@@ -805,7 +819,7 @@ const EMF_OWN_FILES: [(&str, &str); 4] = [("emf_core_start", "its core"), ("emf_
 /// a chained one (`shroudlink-dinput8.dll`).
 pub fn is_shroudlink_addon(file: &str, bytes: &[u8], exports: &[String]) -> bool {
     let has = |e: &str| exports.iter().any(|x| x == e);
-    let lower: Vec<u8> = bytes.iter().map(|b| b.to_ascii_lowercase()).collect();
+    let lower = bytes.to_ascii_lowercase();
     let names = |t: &str| find_any(&lower, &[t.as_bytes().to_vec(), utf16(t)]).iter().any(|f| *f);
     file.to_ascii_lowercase().ends_with("dinput8.dll") && has("DirectInput8Create") && !has("CrashHandlerFactory")
         && names("shroudlink") && !names("steam_api64_o.dll")
@@ -1381,6 +1395,41 @@ mod tests {
 
     fn kind_of(exports: &[&str], text: &[u8]) -> ProxyKind {
         crate::pe::classify_bytes(&build_test_dll(exports, text)).kind
+    }
+
+    /// The marker search gives what looking for each needle on its own gives: at the start, at the end, overlapping,
+    /// sharing their first bytes, only partly there.
+    #[test]
+    fn the_marker_search_finds_what_a_search_for_each_finds() {
+        let needles: Vec<Vec<u8>> = ["eml_log_file_path", "eml-r.json", "eml_r.dll", "flame.json", "flamestartruntime", "ab", "ba", "absent-marker"]
+            .iter().map(|n| n.as_bytes().to_vec()).chain([utf16("greeneye")]).collect();
+        let naive = |hay: &[u8]| needles.iter().map(|n| hay.windows(n.len()).any(|w| w == n)).collect::<Vec<_>>();
+        let mut hays: Vec<Vec<u8>> = vec![Vec::new(), b"a".to_vec(), b"ab".to_vec(), b"aba".to_vec(), b"eml_log_file_pat".to_vec()];
+        for n in &needles {
+            hays.push([b"..".as_slice(), n].concat());
+            hays.push([n.as_slice(), b".."].concat());
+            hays.push(n[..n.len() - 1].to_vec());
+        }
+        hays.push(needles.concat());
+        let mut x = 0x2545_f491_4f6c_dd1du64;
+        for _ in 0..200 {
+            let mut hay = Vec::new();
+            while hay.len() < 300 {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                let n = &needles[(x % needles.len() as u64) as usize];
+                // a whole needle, or its start only
+                hay.extend_from_slice(&n[..n.len().min(1 + (x >> 8) as usize % (2 * n.len()))]);
+            }
+            hays.push(hay);
+        }
+        for hay in hays {
+            assert_eq!(find_any(&hay, &needles), naive(&hay), "{:?}", String::from_utf8_lossy(&hay));
+        }
+        assert_eq!(crate::pe::contains(b"abcabc", b"cab"), Some(2));
+        assert_eq!(crate::pe::contains(b"abc", b""), None);
+        assert_eq!(crate::pe::contains(b"ab", b"abc"), None);
     }
 
     #[test]

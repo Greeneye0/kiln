@@ -17,5 +17,6 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-missing-field-init
     "$here/gamedata_gate_writes_test.cpp" "$here/gamedata_api_host.cpp" "$here/../refl.cpp" "$here/../gear.cpp" "$here/../registry/ir.cpp" \
     "$here/../registry/compose.cpp" "$here/../registry/saves.cpp" "$here/../registry/formulas.cpp" "$here/../registry/regmap.cpp" \
     "$here/../registry/report.cpp" "$here/../registry/live_table.cpp" "$here/../code_frontend.cpp" \
+    "$here/../registry_entries.cpp" "$here/../registry/entry_compat.cpp" \
     -Wl,--gc-sections -o "$out/gamedata-gate-writes-test"
 ASAN_OPTIONS=detect_leaks=0 "$out/gamedata-gate-writes-test"

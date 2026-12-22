@@ -149,6 +149,8 @@ fn changed_game_data_names_it_as_the_likely_writer_only_while_no_other_is_known(
     let f = fx.finding(MIXED_ID).unwrap();
     assert_eq!(f.args["toolkitWriter"], "also");
     assert!(f.text.contains("change these files too") && !f.text.contains("likely cause"), "{}", f.text);
+    let quick = quick::check(&fx.input(), std::time::Duration::from_secs(5));
+    assert_eq!(quick.findings.iter().find(|f| f.id == MIXED_ID).unwrap().args["toolkitWriter"], "also");
     // EML alone
     std::fs::remove_file(fx.game.join("winmm.dll")).unwrap();
     let f = fx.finding(MIXED_ID).unwrap();
@@ -172,6 +174,35 @@ fn changed_game_data_says_probably_when_only_the_folder_tells() {
     let f = fx.finding(MIXED_ID).unwrap();
     assert_eq!((f.args["toolkit"].as_str(), f.args["toolkitSign"].as_str()), ("probably", "embervale_mods"));
     assert!(f.text.contains("is probably in the game folder"), "{}", f.text);
+}
+
+#[test]
+fn before_play_it_says_nothing_of_the_toolkit_once_the_time_is_up() {
+    use std::time::{Duration, Instant};
+    let fx = changed("embervale-data-late");
+    let plain = fx.finding(MIXED_ID).expect("not Steam's");
+    fx.write("winmm.dll", &toolkit_dll());
+    // EML's loader, large enough to be read in several pieces
+    let eml = build_test_dll(&[], &[b"EML_LOG_FILE_PATH".as_slice(), &vec![0; 3 << 20]].concat());
+    fx.write("dbghelp.dll", &eml);
+    let noted = |deadline| {
+        let mut f = plain.clone();
+        toolkit::note_game_data(&fx.game, false, &mut f, Some(deadline));
+        f
+    };
+    // no time at all: not even whether it is there
+    let f = noted(Instant::now());
+    assert_eq!((&f.text, &f.args), (&plain.text, &plain.args));
+    // the toolkit is found, the time runs out while EML's loader is read: nothing is said, not "the likely cause"
+    loader_read::SLOW_DISK.set(Duration::from_millis(1500));
+    let f = noted(Instant::now() + Duration::from_secs(1));
+    loader_read::SLOW_DISK.set(Duration::ZERO);
+    assert_eq!((&f.text, &f.args), (&plain.text, &plain.args));
+    // with time enough it says what the page says
+    let ample = || Instant::now() + Duration::from_secs(60);
+    assert_eq!(noted(ample()).args["toolkitWriter"], "also");
+    std::fs::remove_file(fx.game.join("dbghelp.dll")).unwrap();
+    assert_eq!(noted(ample()).args["toolkitWriter"], "likely");
 }
 
 #[test]

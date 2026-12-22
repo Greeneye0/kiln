@@ -342,6 +342,17 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
         return list;
     }
 
+    [Fact]
+    public void An_answer_with_a_long_reason_still_reads()
+    {
+        var w = new NetWriter();
+        new ContentSync.AckMsg(7, 3, 0, 0, 1, 0, new string('é', 5000)).Encode(w);
+        var r = new NetReader(w.WrittenSpan);
+        var back = ContentSync.AckMsg.Decode(ref r);  // threw: the server never heard the answer
+        Assert.Equal((7u, (byte)3), (back.StateId, back.Result));
+        Assert.EndsWith("é...", back.Detail);
+    }
+
     private List<JsonNode> SentDocuments() => SentDocumentBytes().Select(b => JsonNode.Parse(b)!).ToList();
 
     private List<byte[]> SentDocumentBytes()

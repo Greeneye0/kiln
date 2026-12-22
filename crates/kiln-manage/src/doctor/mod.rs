@@ -36,6 +36,7 @@ pub mod admin;
 pub mod compat;
 pub mod depot;
 mod libraries;
+pub(crate) mod loader_read;
 pub mod missing_content;
 pub mod quick;
 pub mod server;
@@ -561,21 +562,35 @@ fn file_facts(game: &Path, name: &str, hash: bool) -> Result<Option<(u64, Option
 }
 
 fn check_game_data(input: &ScanInput<'_>, log_boot: Option<&crate::logs::BootState>) -> std::result::Result<(Option<DoctorFinding>, bool), String> {
-    game_data(input, true, log_boot)
+    game_data(input, true, log_boot, None)
 }
 
+/// A step of the check before Play that its time cut short ([`quick::Quick::skipped`]).
+const OUT_OF_TIME: &str = "not checked (out of time)";
+
 /// [`check_game_data`]. Before Play only the stale-header case needs a digest. Never hash resources there.
+/// Err([`OUT_OF_TIME`]) when `deadline` passed before it was clear who wrote the files.
 /// Returns `(finding, live_verified)` so a post-verify stale-backup warning can still let a waiting
 /// `steam-verify` history record flip to `Done`.
-fn game_data(input: &ScanInput<'_>, hash: bool, log_boot: Option<&crate::logs::BootState>) -> std::result::Result<(Option<DoctorFinding>, bool), String> {
-    let (mut finding, live_ok) = compare_game_data(input, hash, log_boot)?;
+fn game_data(
+    input: &ScanInput<'_>,
+    hash: bool,
+    log_boot: Option<&crate::logs::BootState>,
+    deadline: Option<std::time::Instant>,
+) -> std::result::Result<(Option<DoctorFinding>, bool), String> {
+    let (mut finding, live_ok) = compare_game_data(input, hash, log_boot, deadline)?;
     if let Some(f) = &mut finding {
-        toolkit::note_game_data(&input.install.path, hash, f);
+        toolkit::note_game_data(&input.install.path, hash, f, deadline);
     }
     Ok((finding, live_ok))
 }
 
-fn compare_game_data(input: &ScanInput<'_>, hash: bool, log_boot: Option<&crate::logs::BootState>) -> std::result::Result<(Option<DoctorFinding>, bool), String> {
+fn compare_game_data(
+    input: &ScanInput<'_>,
+    hash: bool,
+    log_boot: Option<&crate::logs::BootState>,
+    deadline: Option<std::time::Instant>,
+) -> std::result::Result<(Option<DoctorFinding>, bool), String> {
     let install = input.install;
     if install.kind != GameKind::Client {
         return Ok((None, false));
@@ -668,7 +683,8 @@ fn compare_game_data(input: &ScanInput<'_>, hash: bool, log_boot: Option<&crate:
     let live_header_matches = header == wanted.0;
     let live_resources_matches = resources == wanted.1;
     if let (Some((header_size, _)), Some(_)) = (header, resources)
-        && let Some(writer) = mixed::standalone_eml_writer(game, log_boot)
+        // which loader wrote the files decides what helps: without the time to look, no finding rather than the wrong steps
+        && let Some(writer) = mixed::standalone_eml_writer(game, log_boot, deadline).map_err(|_| OUT_OF_TIME.to_string())?
     {
         let backup_header_stale = match backup {
             Some(_) if backup != wanted.0 => true,
@@ -804,6 +820,39 @@ fn data_loader_beside(game: &Path) -> bool {
     crate::own_loaders::find(game, None).iter()
         .any(|l| matches!(l.engine, Engine::ShroudForge | Engine::Eml) && matches!(l.via, Via::Proxy | Via::Chain | Via::EmfChain))
         || crate::engines::scan_proxies(game).iter().any(|s| s.class.kind == crate::pe::ProxyKind::EmlR)
+}
+
+/// [`data_loader_beside`] within the time of the check before Play: the same files, each read as that check reads a
+/// loader ([`loader_read`]). None: the time ran out before the answer was known. A file that cannot be read may be one.
+fn data_loader_beside_by(game: &Path, deadline: std::time::Instant) -> Option<bool> {
+    use crate::pe::ProxyKind;
+    let late = || std::time::Instant::now() >= deadline;
+    if late() {
+        return None;
+    }
+    let mut files: Vec<(PathBuf, bool)> = std::fs::read_dir(game)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()) && crate::engines::is_proxy_name(&e.file_name().to_string_lossy()))
+        .map(|e| (e.path(), true))
+        .collect();
+    files.extend(crate::own_loaders::chain_hosts(game).into_iter().map(|p| (p, false)));
+    for (path, proxy) in files {
+        if late() {
+            return None;
+        }
+        match loader_read::loader_class(&path, Some(deadline)) {
+            // EML-R counts next to the game only, as above
+            Ok(Some(c)) if matches!(c.kind, ProxyKind::Eml | ProxyKind::ShroudForge) || (proxy && c.kind == ProxyKind::EmlR) => {
+                return Some(true);
+            }
+            Ok(_) => {}
+            Err(loader_read::Unread::OutOfTime) => return None,
+            Err(_) => return Some(true),
+        }
+    }
+    Some(false)
 }
 
 /// The data files differ from Steam's again after Steam's check was asked for: something rewrites them at every start
@@ -2288,8 +2337,7 @@ fn find_identified_ual_candidates(game: &Path) -> Vec<String> {
     let mut found = Vec::new();
     for rel in candidates {
         let Ok(Some(path)) = game_file(game, &rel) else { continue };
-        let Ok(Some(bytes)) = read_bounded(&path, 8 << 20) else { continue };
-        let class = crate::pe::inspect_bytes(&bytes);
+        let Ok(Some(class)) = loader_read::loader_class(&path, None) else { continue };
         if class.kind == crate::pe::ProxyKind::UltimateAsiLoader {
             let shown = path.strip_prefix(game)
                 .ok()

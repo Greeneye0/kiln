@@ -255,7 +255,7 @@ internal readonly record struct GemForgeOfferPayer(byte Group, bool PlayerFirst,
 internal sealed record GemForgeOutcome(ulong Token, int Status, string Message)
 {
     public const ushort Id = 3;
-    public static void Encode(GemForgeOutcome m, NetWriter w) => w.UInt64(m.Token).Int32(m.Status).String(m.Message);
+    public static void Encode(GemForgeOutcome m, NetWriter w) => w.UInt64(m.Token).Int32(m.Status).String(WireText.Cut(m.Message, 256));
     public static GemForgeOutcome Decode(ref NetReader r) => new(r.UInt64(), r.Int32(), r.String(256));
 }
 

@@ -5,6 +5,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace Kiln;
 
@@ -142,6 +143,15 @@ internal static class ExtensionAdvert
 
     /// <summary>The value of the property for these extensions (empty: none).</summary>
     internal static string Join(IEnumerable<ReplicatedExtension> extensions) => string.Join(";", extensions.Select(e => e.Advertised));
+
+    /// <summary>The whole entries of <paramref name="value"/> that fit a handshake property; one over its limit would not be sent at all.
+    /// The client sends the rest as an ANNOUNCE once it is in (<see cref="SidecarClient"/>).</summary>
+    internal static string ForHandshake(string value)
+    {
+        if (Encoding.UTF8.GetByteCount(value) <= Wire.MaxPropertyValueBytes) return value;
+        var fits = Wire.Cut(value, Wire.MaxPropertyValueBytes, "");
+        return value[fits.Length] == ';' ? fits : fits[..Math.Max(0, fits.LastIndexOf(';'))];
+    }
 
     private static readonly Dictionary<uint, IReadOnlyDictionary<string, AdvertisedExtension>> Announced = new();
 

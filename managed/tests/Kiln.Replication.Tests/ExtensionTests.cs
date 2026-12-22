@@ -194,6 +194,22 @@ public sealed class ExtensionTests
         Assert.Contains(ExtensionAdvert.Format("test:adv", 2, 8, LayoutHash.Of<Water>().Hash), value.Split(';'));
     }
 
+    [Fact]
+    public void A_long_list_goes_into_the_handshake_as_whole_entries()
+    {
+        var entries = Enumerable.Range(0, 200).Select(i => ExtensionAdvert.Format($"some-mod-{i:D3}:value", 1, 8, (uint)i)).ToList();
+        var all = string.Join(';', entries);
+        var sent = ExtensionAdvert.ForHandshake(all);
+        Assert.InRange(sent.Length, 4000, 4096);  // over 4,096 bytes the property is not sent, and no extension's values travel
+        var kept = sent.Split(';');
+        Assert.Equal(entries.Take(kept.Length), kept);
+        Assert.Equal(kept.Length, ExtensionAdvert.Parse(sent).Count);
+        Assert.Equal(entries[0], ExtensionAdvert.ForHandshake(entries[0]));
+        // an entry that ends right at the limit stays
+        var exact = new string('a', 4096 - 13) + "@1:2:00000003";
+        Assert.Equal(exact, ExtensionAdvert.ForHandshake(exact + ";b@1:2:00000003"));
+    }
+
     // ---- the wire (kiln:repl v1) ----
 
     private static byte[] Bytes(Action<NetWriter> write)

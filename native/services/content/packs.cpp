@@ -602,6 +602,13 @@ void apply_parsed_pack(KilnOwner owner, uint64_t seq_base, const json& doc, cons
                 expanded = std::move(x.fields);
                 fields = &expanded;
             }
+            // An item's perks are one field in five slots, and a server's state names only the slots that differ from the game's. The
+            // ones it leaves out are the game's there: they are here too, under the ones it names (applied next), so the client has
+            // the server's list and never a mix of it with a longer one of its own mods.
+            if (kind == KILN_CONTENT_ITEMS && is_sync_seq(seq_base) && names_perk_slot(*fields)) {
+                std::vector<std::string> named_below;  // a slot that takes no value: its own line, when the state names it
+                apply_kitbash(owner, take_seq(seq_base), *e, "perks", json{{"mul", 1}}, true, src, &named_below);
+            }
             for (auto& [path, val] : fields->items()) {
                 if (path.empty() || path[0] == '@') continue;
                 std::string err;

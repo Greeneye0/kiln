@@ -83,7 +83,7 @@ test("starts without mods still check the game's data and ignore mod-only proble
 
 test("late or wrong-game evidence and synchronous failures never stop Play", async () => {
   const q = quick([finding("x")]);
-  for (const check of [async () => ({ ...q, timedOut: true }), async () => ({ ...q, gameId: "b" }), () => { throw Error("offline"); }]) {
+  for (const check of [async () => ({ ...q, gameId: "b" }), () => { throw Error("offline"); }]) {
     const b = io(check);
     let asked = 0;
     await launchWithPreflight("a", PROFILE, noSfi, { ...b.io, doctorQuick: check }, noBuild, async () => { asked++; return false; });
@@ -93,6 +93,18 @@ test("late or wrong-game evidence and synchronous failures never stop Play", asy
   const b = io(async () => q);
   await launchWithPreflight("a", PROFILE, noSfi, b.io, noBuild, () => { throw Error("lost host"); });
   expect(b.calls).toEqual(["quick a", "play a profile"]);
+});
+
+test("a check that ran out of time shows what it found, and forgets no answer", async () => {
+  const mem = memory();
+  rememberPlayAnyway("a", [printed("chain-missing", fp("b"))], mem.store);
+  const b = io(async () => ({ ...quick([printed("outside-loader-eml", fp("a"))]), timedOut: true, skipped: ["loaders: winmm.dll: out of time"] }));
+  b.io.played = mem.store;
+  const shown: string[] = [];
+  await launchWithPreflight("a", PROFILE, noSfi, b.io, noBuild, async (q) => { shown.push(...q.findings.map((f) => f.id)); return true; });
+  expect(shown).toEqual(["outside-loader-eml"]);
+  expect(b.calls).toEqual(["quick a", "play a profile"]);
+  expect(loadPlayedAnyway(mem.store)).toEqual([["a", [fp("b")]]]);
 });
 
 test("losing the last host releases a pending Doctor hint", async () => {
