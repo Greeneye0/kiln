@@ -674,6 +674,12 @@ internal static unsafe class Lengths
         }
     }
 
+    private static int Longest(int durationMs, double stretch) => (int)Math.Min(1e9, Math.Ceiling(durationMs * stretch));
+
+    /// <summary>The longest a cooked take of <paramref name="cue"/> can run (its pitch may stretch it), in milliseconds. Not under
+    /// a lock: kiln.assets takes one of its own.</summary>
+    public static int LongestMs(Guid cue, int durationMs) => Longest(durationMs, Stretch(cue));
+
     /// <summary>The margin past the cooked length: a streamed take may start a little after its instance (its first read).</summary>
     public static int MarginMs(int durationMs) => Math.Max(500, durationMs / 4);
 
@@ -725,7 +731,7 @@ internal static unsafe class Lengths
             if (!x.Line.Languages.TryGetValue(CookIndex.Slots[languageSlot], out var l) || l is null) return default;
             (length, cue) = (l.DurationMs, l.Cue);
         }
-        return ((int)Math.Min(1e9, Math.Ceiling(length * x.Stretch.GetValueOrDefault(cue, 1))), cue);
+        return (Longest(length, x.Stretch.GetValueOrDefault(cue, 1)), cue);
     }
 
     private static void Sweep()
