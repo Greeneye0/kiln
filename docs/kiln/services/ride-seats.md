@@ -98,7 +98,7 @@ using System.Numerics;
 private void TakeOffAtARun(RideSessionId ride, Vector3 way)
 {
     var snapshot = RideSeats.Inspect(ride);
-    if (snapshot.Status != RideStatus.Active || !Capabilities.Is("creature_control")) return;
+    if (snapshot.Status != RideStatus.Active || !Capabilities.Is("kiln.creature_control")) return;
     if (!Capabilities.Is("creature_control.flight") || !Capabilities.Is("creature_control.flight.ridden")) return;
     if (CreatureControl.Inspect(snapshot.Lease) is not { CanDrive: true } lease) return;
     if (RideSeats.ReadFlight(ride).TakeOff != FlightResult.Accepted) return;
@@ -111,7 +111,7 @@ private void LandOrOfferToLetGo(RideSessionId ride, EntityId rider)
 {
     if (!Capabilities.Is("creature_control.flight.landing")) return;
     var check = RideSeats.Land(ride);
-    if (!check.Ok) _ = Chat.Tell(rider, $"Can't land here: {check.Reason}. Sneak and jump to let go.");
+    if (!check.Ok && Capabilities.Is("kiln.chat")) _ = Chat.Tell(rider, $"Can't land here: {check.Reason}. Sneak and jump to let go.");
 }
 
 private void LetGo(RideSessionId ride) => _ = RideSeats.EndAs(ride, RideExit.SafeFall);
