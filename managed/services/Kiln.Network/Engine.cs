@@ -143,6 +143,7 @@ internal static class NetEngine
             ModContext.CurrentMod = null;  // Kiln's own handler, not a mod's
             try
             {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
                 Kiln.Client.Tick += ClientTick;
             }
             finally
