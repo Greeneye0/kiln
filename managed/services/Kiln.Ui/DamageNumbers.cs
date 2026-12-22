@@ -905,7 +905,7 @@ internal static unsafe class DamageNumbersRuntime
             throw new KilnUnavailableException(Ui.DamageNumbers.Capability,
                 detail.Length > 0 ? detail : Capabilities.Why(Ui.DamageNumbers.Capability));
         }
-        if (rc == DamageNumbersNative.Revoked) throw new InvalidOperationException("mod is unloading");
+        if (rc == DamageNumbersNative.Revoked) { UiModCalls.Refuse(mod, "mod is unloading"); return; }
         throw new InvalidOperationException($"Ui.DamageNumbers.Hidden refused ({rc})");
     }
 
@@ -934,7 +934,7 @@ internal static unsafe class DamageNumbersRuntime
             throw new KilnUnavailableException(Ui.DamageNumbers.Capability,
                 detail.Length > 0 ? detail : Capabilities.Why(Ui.DamageNumbers.Capability));
         }
-        if (rc == DamageNumbersNative.Revoked) throw new InvalidOperationException("mod is unloading");
+        if (rc == DamageNumbersNative.Revoked) { UiModCalls.Refuse(mod, "mod is unloading"); return; }
         throw new InvalidOperationException($"Ui.DamageNumbers.LabelsHidden refused ({rc})");
     }
 
@@ -962,7 +962,7 @@ internal static unsafe class DamageNumbersRuntime
                 throw new KilnUnavailableException(Ui.DamageNumbers.Capability,
                     detail.Length > 0 ? detail : Capabilities.Why(Ui.DamageNumbers.Capability));
             }
-            if (rc == DamageNumbersNative.Revoked) throw new InvalidOperationException("mod is unloading");
+            if (rc == DamageNumbersNative.Revoked) { UiModCalls.Refuse(mod, "mod is unloading"); return UiModCalls.Nothing(); }
             throw new InvalidOperationException($"Ui.DamageNumbers.Subscribe refused ({rc})");
         }
 

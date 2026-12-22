@@ -237,7 +237,11 @@ public static unsafe partial class Ui
             var rc = subject is { } entity
                 ? ((PreviewNative.EntityTable*)table)->CreateEntity(id, entity.Value, (uint)width, (uint)height, &handle)
                 : table->Create(id, (uint)width, (uint)height, &handle);
-            if (rc == 6) throw new InvalidOperationException("the mod is unloading");
+            if (rc == 6)
+            {
+                UiModCalls.Refuse(owner);
+                return UiCharacterPreview.OfUnloadedMod(width, height, subject);
+            }
             if (rc != 0 || handle == 0)
             {
                 handle = 0;

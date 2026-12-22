@@ -79,9 +79,61 @@ internal static class UiModCalls
     /// <summary>The native owner id of a mod (0 = Kiln's own).</summary>
     public static ulong OwnerId(ModContext? mod) => mod?.Owner ?? 0;
 
+    /// <summary>The refusal a retired mod's own call gets. A mod can also unload while its own thread is inside a member (no
+    /// mod on the thread, still live when <see cref="TryCaller(string, out ModContext?)"/> asked): 33.x filed that call as
+    /// Kiln's and threw nothing, and on such a thread an exception nobody catches ends the game. The member runs on, and what
+    /// it adds is taken away again right after.</summary>
     internal static void RequireAlive(ModContext? mod)
     {
-        if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
+        if (mod is not { Alive: false }) return;
+        Refuse(mod);
+        RetireAgain(mod);
+    }
+
+    /// <summary>Throws the refusal of an unloaded mod's call (<paramref name="why"/>), or returns for one from the mod's own
+    /// thread (<see cref="RequireAlive"/>): the member then gives the answer a late call gets.</summary>
+    internal static void Refuse(ModContext? mod, string why = "the mod is unloading")
+    {
+        if (!ModContext.FiledAsKilns(mod)) throw new InvalidOperationException(why);
+    }
+
+    /// <summary>How long after <see cref="RequireAlive"/> let a call run on what it added goes (tests set it).</summary>
+    internal static TimeSpan RetireAgainAfter = TimeSpan.FromSeconds(1);
+
+    // The mods whose call ran on, and when what it added goes. Under Lock.
+    private static readonly List<(ModContext Mod, long At)> Again = [];
+    private static IDisposable? _again;
+
+    // On Kiln's own tick, not a timer's thread: that one could still run while the game and kiln.ui go down.
+    private static void RetireAgain(ModContext mod)
+    {
+        lock (Lock)
+        {
+            Again.Add((mod, Environment.TickCount64 + (long)RetireAgainAfter.TotalMilliseconds));
+            _again ??= ServiceTick.Add("kiln ui unload race", static (in TickInfo _) => RetireDue());
+        }
+    }
+
+    private static void RetireDue()
+    {
+        ModContext[] due;
+        lock (Lock)
+        {
+            var now = Environment.TickCount64;
+            due = [.. Again.Where(a => now >= a.At).Select(static a => a.Mod).Distinct()];
+            if (due.Length == 0) return;
+            Again.RemoveAll(a => now >= a.At);
+            if (Again.Count == 0)
+            {
+                _again?.Dispose();
+                _again = null;
+            }
+        }
+        foreach (var mod in due)
+        {
+            try { UiEngine.Retire(mod); }
+            catch (Exception e) { UiEngine.Log(LogLevel.Warn, $"{mod.Info.Id}: clearing up after its unload: {e.Message}"); }
+        }
     }
 
     /// <summary>Retires what <paramref name="mod"/> holds in Kiln.Ui when it unloads (<see cref="UiEngine.Retire"/>). A gone
@@ -706,8 +758,11 @@ internal static unsafe partial class UiEngine
         }
     }
 
-    private static bool Fault(object key, ModContext? owner, string what)
+    // True: the caller stops calling it. A callback of a gone mod (a boot author's after its OnBoot, whose registrations stay)
+    // did not throw: UiModCalls.Invoke skipped it and logged that, and it will never run again.
+    internal static bool Fault(object key, ModContext? owner, string what)
     {
+        if (owner is { Gone: true }) return true;
         lock (Lock)
         {
             Faults.TryGetValue(key, out var n);

@@ -304,6 +304,69 @@ public sealed class UiAttributionTests : IDisposable
             Assert.Contains(_backend.Logs, l => l.Contains($"{mod.Info.Id}: Hud.Show was called after the mod unloaded", StringComparison.Ordinal));
     }
 
+    // The handler Kiln.Ui added to Kiln's own tick under that name; null when it is not there.
+    private static TickHandler? TickOf(string name)
+    {
+        var entries = (Array)typeof(ServiceTick).GetField("_entries", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        return entries.Cast<object>().Where(e => (string)e.GetType().GetField("Name")!.GetValue(e)! == name)
+            .Select(e => (TickHandler)e.GetType().GetField("Handler")!.GetValue(e)!).SingleOrDefault();
+    }
+
+    private static void RunTick(string name)
+    {
+        var tick = HostAccess.Tick(1, 0, 2, 0, 40);
+        TickOf(name)!(in tick);
+    }
+
+    // What an earlier test's gone mod left waits a second for Kiln's tick; until then the handler stays.
+    private static void LetTheUnloadRaceEnd()
+    {
+        for (var end = Environment.TickCount64 + 10_000; TickOf("kiln ui unload race") is not null; Thread.Sleep(20))
+        {
+            Assert.True(Environment.TickCount64 < end, "Kiln's tick keeps the unload race's handler");
+            RunTick("kiln ui unload race");
+        }
+    }
+
+    // The mod unloads while its own thread is inside a member (live at the member's check of the caller, gone at the next).
+    // 33.x filed the call as Kiln's and threw nothing; an exception nobody catches on such a thread ends the game. The call
+    // runs on and what it added goes again.
+    [Fact]
+    public void A_mod_that_unloads_during_its_own_threads_call_is_not_thrown_at_and_leaves_nothing()
+    {
+        var earlier = Mod();
+        earlier.Retire();
+        UiModCalls.RequireAlive(earlier);  // no mod on the thread: its clean-up waits the usual second
+        Assert.NotNull(TickOf("kiln ui unload race"));
+        LetTheUnloadRaceEnd();
+        var mod = Mod();
+        UiWindow? window = null;
+        OnItsOwnThread(mod, () => window = Ui.Window("r6 unload race", static _ => { }));
+        Assert.Same(mod, window!.Owner);
+        mod.Retire();
+        Assert.DoesNotContain(window, UiEngine.Windows);
+        var after = UiModCalls.RetireAgainAfter;
+        UiModCalls.RetireAgainAfter = TimeSpan.Zero;
+        try
+        {
+            OnItsOwnThread(mod, () => UiEngine.AddWindow(window));  // the rest of the call, after the unload
+            Assert.Contains(window, UiEngine.Windows);
+            RunTick("kiln ui unload race");                         // on Kiln's own tick, so never while the game goes down
+            Assert.DoesNotContain(window, UiEngine.Windows);
+            Assert.Null(TickOf("kiln ui unload race"));             // once
+            var image = new UiImage { Handle = 1, Owner = mod };    // the same for an image its thread was still loading
+            OnItsOwnThread(mod, () => UiEngine.TrackImage(image));
+            Assert.Equal(1ul, image.Handle);
+            RunTick("kiln ui unload race");
+            Assert.Equal(0ul, image.Handle);
+            var outer = ModContext.CurrentMod;
+            ModContext.CurrentMod = mod;                            // the retired instance on the thread: as before
+            try { Assert.Throws<InvalidOperationException>(() => UiEngine.AddWindow(window)); }
+            finally { ModContext.CurrentMod = outer; }
+        }
+        finally { UiModCalls.RetireAgainAfter = after; }
+    }
+
     [Fact]
     public void Invoke_runs_no_code_of_a_boot_author_after_its_OnBoot()
     {
@@ -321,4 +384,26 @@ public sealed class UiAttributionTests : IDisposable
         Assert.True(UiModCalls.Invoke<int>(null, _ => ran++, 0, "r6 test callback"));  // and Kiln's own
         Assert.Equal(3, ran);
     }
+
+    // The frame's fault count is for callbacks that throw: a gone mod's was skipped, so it is let go of without the
+    // "threw 5 times" that would send its author looking for an exception.
+    [Fact]
+    public void A_skipped_callback_of_a_gone_mod_is_dropped_and_not_called_a_throw()
+    {
+        var boot = Mod();
+        object key = new(), other = new();
+        boot.EndBoot();
+        Assert.True(UiEngine.Fault(key, boot, "a frame handler"));
+        lock (_backend.Logs) Assert.DoesNotContain(_backend.Logs, l => l.Contains("threw 5 times", StringComparison.Ordinal));
+        var live = Mod();
+        Assert.Equal([false, false, false, false, true], Enumerable.Range(0, 5).Select(_ => UiEngine.Fault(other, live, "a frame handler")));
+        lock (_backend.Logs) Assert.Contains(_backend.Logs, l => l.Contains($"a frame handler ({live.Info.Id}) threw 5 times", StringComparison.Ordinal));
+    }
+}
+
+/// <summary>A library mod's callbacks: in the copy of this assembly loaded for a mod, their methods are that mod's code.</summary>
+public static class UiLibraryCallbacks
+{
+    public static Action<UiDraw, UiMenuPageContext> Draw() => static (_, _) => { };
+    public static Action Click() => static () => { };
 }

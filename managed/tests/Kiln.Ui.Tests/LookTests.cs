@@ -346,6 +346,81 @@ public unsafe class LookTests : IDisposable
         theme.Dispose();
     }
 
+    /// <summary>(1.0) A theme a live mod defines from its own thread was "kiln:&lt;name&gt;" on 33.x and is "&lt;mod&gt;:&lt;name&gt;" now:
+    /// a player who picked it there still has it, Kiln's Look list shows it as picked (not as missing), and kiln.json is not
+    /// rewritten. A theme of Kiln's own with that id wins.</summary>
+    [Fact]
+    public void A_theme_picked_on_33x_under_kiln_is_still_the_one_a_mod_defines_from_its_own_thread()
+    {
+        Install(full: true);
+        var backend = (Kiln.FakeUi.FakeUiTable.Backend)Backend.Current;
+        backend.TickThreadId = Environment.CurrentManagedThreadId;
+        var path = Path.Combine(_dir, "kiln.json");
+        File.WriteAllText(path, "{\"ui\": {\"look\": \"theme\", \"theme\": \"kiln:night\"}}");
+        PlayerLook.PathOverride = path;
+        PlayerLook.Start();
+        Assert.Equal((uint)UiLook.Game, _lastLook.Kind);  // not defined yet
+        var mod = HostAccess.CreateContext(new ModInfo("nightmod", "Night", "1.0.0", _dir), 0x7e01, _dir);
+        var other = HostAccess.CreateContext(new ModInfo("othermod", "Other", "1.0.0", _dir), 0x7e02, _dir);
+        try
+        {
+            var onTick = As(other, () => UiThemes.Define("night", new UiThemeSpec { OfferToPlayer = true }));
+            Assert.Equal((uint)UiLook.Game, _lastLook.Kind);  // "othermod:night" on 33.x too: never the player's pick
+            var night = OnItsOwnThread(mod, () => UiThemes.Define("night", new UiThemeSpec { Name = "Night", OfferToPlayer = true }));
+            Assert.Equal("nightmod:night", night.Id);
+            Assert.Equal((uint)UiLook.Theme, _lastLook.Kind);
+            Assert.Equal(night.Handle, _lastLook.Theme);
+            Assert.Equal("nightmod:night", PlayerLook.Current.ToPublic().ThemeId);  // what the mod compares its theme's Id with
+            var (labels, ids) = LookPage.Choices(PlayerLook.Current, UiThemes.Offered());
+            Assert.Equal(["game", "translucent", "kiln", "theme:nightmod:night", "theme:othermod:night"], ids);
+            Assert.Equal(5, labels.Length);
+            Assert.Equal("theme:nightmod:night", LookPage.IdOf(PlayerLook.Current));
+            Assert.Contains("kiln:night", File.ReadAllText(path), StringComparison.Ordinal);
+            // Kiln's own theme of that id wins, and gives it back when it goes
+            var kilns = UiThemes.Define("night", new UiThemeSpec { OfferToPlayer = true });
+            Assert.Equal(kilns.Handle, _lastLook.Theme);
+            kilns.Dispose();
+            Assert.Equal(night.Handle, _lastLook.Theme);
+            mod.Retire();
+            Assert.Equal((uint)UiLook.Game, _lastLook.Kind);
+            Assert.Equal("theme:kiln:night", LookPage.IdOf(PlayerLook.Current));
+            onTick.Dispose();
+        }
+        finally
+        {
+            mod.Retire();
+            other.Retire();
+        }
+    }
+
+    private static T As<T>(ModContext mod, Func<T> call)
+    {
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = mod;
+        try { return call(); }
+        finally { ModContext.CurrentMod = outer; }
+    }
+
+    private static T OnItsOwnThread<T>(ModContext mod, Func<T> call)
+    {
+        T? result = default;
+        Exception? error = null;
+        var flow = ModAttribution.Enter(mod);
+        try
+        {
+            var worker = new Thread(() =>
+            {
+                try { result = call(); }
+                catch (Exception e) { error = e; }
+            }) { IsBackground = true };
+            worker.Start();
+            Assert.True(worker.Join(TimeSpan.FromSeconds(30)));
+        }
+        finally { ModAttribution.Restore(flow); }
+        if (error is not null) throw new Xunit.Sdk.XunitException("the worker threw: " + error);
+        return result!;
+    }
+
     private static UiFontFile? LoadFontFile(string path) =>
         (UiFontFile?)typeof(UiTheme).Assembly.GetType("Kiln.Ui")!.GetMethod("LoadFont", [typeof(string)])!.Invoke(null, [path]);
 
