@@ -201,8 +201,13 @@ public sealed unsafe class ContentLateCallTests : FakeTableTest
         finally { HostAccess.Current = Mod; }
         // code of a mod that is gone still gets no exception, whatever the JSON
         ContentDefinition? late = null;
-        LateCalls.LateCall(NewMod("late-json", 906), () => late = NewContent.RegisterJson(ContentKind.Items, "["), () => _defines, LateCallShapes.NullUnderFlow);
-        Assert.Equal(NewContent.LateProblem, late!.Problem);
+        var gone = NewMod("late-json", 906);
+        foreach (var json in new[] { "[", "[1]", "{\"guid\":1,\"name\":{}}", "{\"guid\":\"a\",\"guid\":\"b\"}", "{\"name\":\"\\ud800\"}", null })
+        {
+            late = null;
+            LateCalls.LateCall(gone, () => late = NewContent.RegisterJson(ContentKind.Items, json!), () => _defines, LateCallShapes.NullUnderFlow);
+            Assert.Equal(NewContent.LateProblem, late!.Problem);
+        }
     }
 
     // The retired instance's own call (Kiln running the mod's code as it unloads, the instance on the thread): 0.2.0-dev.33.23
