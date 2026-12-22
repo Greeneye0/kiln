@@ -95,9 +95,10 @@ internal static class PetPlacement
     /// <summary>The first candidate that passes <see cref="Accept"/>, as its floor + 0.05 m; when each of them only has something
     /// too near, the one with the most room, more than the footprint + <see cref="KeepAwayCrowded"/> (the rays see voxels only:
     /// room is all that keeps a body out of a wide prop); null when none (or the ground cannot be read here: kiln.queries' ground
-    /// ray is off, or its budget for this step is used up). A refused read only leaves its spot out, and a failed one ends the search: a crowded spot found before either still answers. <paramref name="owner"/> and
-    /// <paramref name="pet"/> are never neighbours: the owner stands at the middle of every ring, and a pet caught up is
-    /// itself near the spot it is put on (19d §4.3a: EntitiesInSphere excludes the owner and the current pet).</summary>
+    /// ray is off, or its budget for this step is used up). A refused read only leaves its spot out, and a failed one ends the
+    /// search: a crowded spot found before either still answers. <paramref name="owner"/> and <paramref name="pet"/> are never
+    /// neighbours: the owner stands at the middle of every ring, and a pet caught up is itself near the spot it is put on
+    /// (19d §4.3a: EntitiesInSphere excludes the owner and the current pet).</summary>
     internal static WorldPosition? Find(WorldPosition near, double min, double max, PetDefinition def, PetCreatureInfo? creature, EntityId owner = default, EntityId pet = default)
     {
         if (!double.IsFinite(near.X) || !double.IsFinite(near.Y) || !double.IsFinite(near.Z)) return null;
