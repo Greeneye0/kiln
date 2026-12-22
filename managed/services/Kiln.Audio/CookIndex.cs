@@ -60,6 +60,8 @@ internal sealed class CookIndex
     public readonly Dictionary<string, CueInfo> Cues = new(StringComparer.Ordinal);
     public readonly Dictionary<string, VoiceoverInfo> Voiceovers = new(StringComparer.Ordinal);
     public readonly Dictionary<string, Guid> Sounds = new(StringComparer.Ordinal);
+    /// <summary>The sounds each cue may play ("takes"), by cue GUID.</summary>
+    public readonly Dictionary<Guid, Guid[]> CueTakes = new();
     public bool FromFile;
     public string? Error;
     public DateTime Stamp;
@@ -70,6 +72,7 @@ internal sealed class CookIndex
     private static readonly ConcurrentDictionary<string, CookIndex> ByDir = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<Guid, CueInfo> CueByGuid = new();
     private static readonly ConcurrentDictionary<Guid, VoiceoverInfo> VoByGuid = new();
+    private static readonly ConcurrentDictionary<Guid, Guid[]> TakesByCue = new();
 
     private static readonly JsonDocumentOptions Options = new()
     {
@@ -104,12 +107,14 @@ internal sealed class CookIndex
         ByDir[dir] = idx;
         foreach (var c in idx.Cues.Values) CueByGuid[c.Id.Cue] = c;
         foreach (var v in idx.Voiceovers.Values) VoByGuid[v.Id.Value] = v;
+        foreach (var (cue, takes) in idx.CueTakes) TakesByCue[cue] = takes;
         if (idx.Error is not null) AudioLog.Warn($"{modId}: {idx.Error}");
         return idx;
     }
 
     public static CueInfo? Cue(Guid g) => CueByGuid.TryGetValue(g, out var c) ? c : null;
     public static VoiceoverInfo? Voiceover(Guid g) => VoByGuid.TryGetValue(g, out var v) ? v : null;
+    public static Guid[] Takes(Guid cue) => TakesByCue.TryGetValue(cue, out var t) ? t : [];
 
     // Whether a mod's load has cooked audio (audio.json or cook.json), asked of the disk once per load of the mod
     // (ModFolders.LoadNumber): Sound.Describe and Voiceover.Describe scan at every call for a GUID no mod cooked (every
@@ -210,7 +215,14 @@ internal sealed class CookIndex
                         idx.Sounds[s.Name] = sgv;
             if (root.TryGetProperty("cues", out var cues) && cues.ValueKind == JsonValueKind.Object)
                 foreach (var c in cues.EnumerateObject())
-                    if (ReadCue(modId, c.Name, c.Value) is { } ci) idx.Cues[c.Name] = ci;
+                    if (ReadCue(modId, c.Name, c.Value) is { } ci)
+                    {
+                        idx.Cues[c.Name] = ci;
+                        if (c.Value.TryGetProperty("takes", out var tk) && tk.ValueKind == JsonValueKind.Array)
+                            idx.CueTakes[ci.Id.Cue] = tk.EnumerateArray()
+                                .Select(x => x.ValueKind == JsonValueKind.String && Guid.TryParse(x.GetString(), out var sound) ? sound : default)
+                                .ToArray();
+                    }
             if (root.TryGetProperty("voiceovers", out var vos) && vos.ValueKind == JsonValueKind.Object)
                 foreach (var v in vos.EnumerateObject())
                     if (ReadVo(modId, v.Name, v.Value) is { } vi) idx.Voiceovers[v.Name] = vi;

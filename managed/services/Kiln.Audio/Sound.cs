@@ -94,7 +94,7 @@ public enum SoundState
     Playing = 2,
     /// <summary>Ended, stopped or silent (see <see cref="SoundInfo.Reason"/>).</summary>
     Stopped = 3,
-    /// <summary>Never started (see <see cref="SoundInfo.Reason"/>).</summary>
+    /// <summary>Never started, or never heard (see <see cref="SoundInfo.Reason"/>).</summary>
     Failed = 4,
 }
 
@@ -109,7 +109,8 @@ public enum SoundEndReason
     Stopped = 2,
     /// <summary>A sound that follows an entity ended because the entity disappeared (or the client world ended).</summary>
     EntityGone = 3,
-    /// <summary>Failed: the game refused to start the sound (unknown cue, no data, voice limit, bad scene).</summary>
+    /// <summary>Failed: the game refused to start the sound (unknown cue, no data, voice limit, bad scene); or a mod's
+    /// one-shot was ended at its cooked length and the game had never read its sound, so it was not heard.</summary>
     StartFailed = 4,
     /// <summary>Failed: the game's sound system was never captured, so nothing can play.</summary>
     NoSoundSystem = 5,
@@ -312,7 +313,8 @@ public static unsafe class Sound
     {
         var t = AudioNative.T;
         if (t == null || h.IsNone || h.IsRemote) return SoundState.None;
-        return (SoundState)t->State(h.Value);
+        var state = (SoundState)t->State(h.Value);
+        return state == SoundState.Stopped && Lengths.EndedUnheard(h) ? SoundState.Failed : state;
     }
 
     /// <summary>Details of a handle (client), null when unknown.</summary>
@@ -328,9 +330,8 @@ public static unsafe class Sound
             SoundSceneNames.Warn(why);
             return null;
         }
-        var reason = (SoundEndReason)i.Reason;
-        if ((SoundState)i.State == SoundState.Stopped && reason == SoundEndReason.Stopped && Lengths.EndedByLength(h)) reason = SoundEndReason.Finished;
-        return new SoundInfo(h, (SoundState)i.State, reason, scene, i.Instance,
+        var (state, reason) = Lengths.Told(h, (SoundState)i.State, (SoundEndReason)i.Reason);
+        return new SoundInfo(h, state, reason, scene, i.Instance,
             (int)i.Thread, new EntityId(i.Entity), (i.Flags & 1) != 0, (i.Flags & 2) != 0,
             i.LanguageSlot < 5 ? CookIndex.Slots[i.LanguageSlot] : null,
             i.StartedMs != 0 ? TimeSpan.FromMilliseconds(i.StartedMs - i.QueuedMs) : null,
@@ -519,7 +520,7 @@ internal static unsafe class AudioCore
         };
         AudioNative.WriteGuid(cue.Cue, p.Cue);
         var h = new SoundHandle(t->Play(Owner(), &p));
-        if (!h.IsNone && CookIndex.Cue(cue.Cue) is { Loop: false, DurationMs: > 0 } c) Lengths.Track(h, c.DurationMs, null);
+        if (!h.IsNone && CookIndex.Cue(cue.Cue) is { Loop: false, DurationMs: > 0 } c) Lengths.Track(h, c.DurationMs, null, cue.Cue);
         return h;
     }
 
@@ -542,14 +543,17 @@ internal static unsafe class AudioCore
 /// sound, voice-over line or narration still playing past its length plus a margin is stopped (a 30 ms fade: the audio is over),
 /// which frees the instance and lets the lore queue move on, and it reads Stopped/Finished. Looping cues and the game's own
 /// cues (no cooked length) keep the instance rule.
+/// A take the game never read (kiln.assets, streamed takes only) was never heard: such a sound is stopped the same way, and
+/// reads Failed/StartFailed with a warning.
 /// </summary>
 internal static unsafe class Lengths
 {
-    private sealed record Tracked(SoundHandle Handle, int DurationMs, VoiceoverInfo? Line);
+    private sealed record Tracked(SoundHandle Handle, int DurationMs, VoiceoverInfo? Line, Guid Cue);
 
     private static readonly object Lock = new();
     private static readonly Dictionary<uint, Tracked> Live = new();
     private static readonly Dictionary<uint, long> Ended = new();  // handle -> when it was ended at its length
+    private static readonly Dictionary<uint, long> Unheard = new();  // the same, its takes never read
     private static Timer? _timer;
     private static int _logged;
 
@@ -557,12 +561,12 @@ internal static unsafe class Lengths
     public static int MarginMs(int durationMs) => Math.Max(500, durationMs / 4);
 
     /// <summary>Watches a handle: a sound with its cooked length, or a voice-over line / narration (length per voice language).</summary>
-    public static void Track(SoundHandle h, int durationMs, VoiceoverInfo? line)
+    public static void Track(SoundHandle h, int durationMs, VoiceoverInfo? line, Guid cue = default)
     {
         if (h.IsNone || h.IsRemote || (durationMs <= 0 && line is null)) return;
         lock (Lock)
         {
-            Live[h.Value] = new Tracked(h, durationMs, line);
+            Live[h.Value] = new Tracked(h, durationMs, line, cue);
             _timer ??= new Timer(_ => Sweep(), null, 100, 100);
         }
     }
@@ -572,11 +576,31 @@ internal static unsafe class Lengths
         lock (Lock) return Ended.ContainsKey(h.Value);
     }
 
-    private static int LengthOf(Tracked x, uint languageSlot)
+    public static bool EndedUnheard(SoundHandle h)
     {
-        if (x.Line is null) return x.DurationMs;
-        if (languageSlot >= CookIndex.Slots.Length) return 0;
-        return x.Line.Languages.TryGetValue(CookIndex.Slots[languageSlot], out var l) && l is not null ? l.DurationMs : 0;
+        lock (Lock) return Unheard.ContainsKey(h.Value);
+    }
+
+    /// <summary>A handle's state and reason as Kiln tells them: its own stop at the cooked length reads Finished.</summary>
+    public static (SoundState State, SoundEndReason Reason) Told(SoundHandle h, SoundState state, SoundEndReason reason)
+    {
+        lock (Lock)
+        {
+            if (state == SoundState.Stopped && reason == SoundEndReason.Stopped)
+            {
+                if (Ended.ContainsKey(h.Value)) reason = SoundEndReason.Finished;
+                else if (Unheard.ContainsKey(h.Value)) (state, reason) = (SoundState.Failed, SoundEndReason.StartFailed);
+            }
+        }
+        return (state, reason);
+    }
+
+    /// <summary>The cooked length and cue of what the handle plays (a line: in the voice language it plays in).</summary>
+    private static (int Length, Guid Cue) TakeOf(Tracked x, uint languageSlot)
+    {
+        if (x.Line is null) return (x.DurationMs, x.Cue);
+        if (languageSlot >= CookIndex.Slots.Length) return default;
+        return x.Line.Languages.TryGetValue(CookIndex.Slots[languageSlot], out var l) && l is not null ? (l.DurationMs, l.Cue) : default;
     }
 
     private static void Sweep()
@@ -584,13 +608,12 @@ internal static unsafe class Lengths
         var t = AudioNative.T;
         if (t == null) return;
         var now = Environment.TickCount64;
-        List<(Tracked X, int Length)> due = new();
-        List<(uint Id, Tracked X, int Length)> reading = new();  // started narrations
-        void End(uint id, Tracked x, int length)
+        List<(Tracked X, int Length, Guid Cue)> due = new();
+        List<(uint Id, Tracked X, int Length, Guid Cue)> reading = new();  // started narrations
+        void End(uint id, Tracked x, int length, Guid cue)
         {
             Live.Remove(id);
-            Ended[id] = now;
-            due.Add((x, length));
+            due.Add((x, length, cue));
         }
         lock (Lock)
         {
@@ -603,33 +626,39 @@ internal static unsafe class Lengths
                     continue;
                 }
                 if ((SoundState)i.State != SoundState.Playing || i.StartedMs == 0) continue;
-                var length = LengthOf(x, i.LanguageSlot);
+                var (length, cue) = TakeOf(x, i.LanguageSlot);
                 if (length <= 0)
                 {
                     if (x.Line is not null && i.LanguageSlot < CookIndex.Slots.Length) Live.Remove(id);  // no length for this voice language
                     continue;
                 }
-                if (i.Kind == AudioNative.KindNarration) reading.Add((id, x, length));
-                if (now - (long)i.StartedMs >= length + MarginMs(length)) End(id, x, length);
+                if (i.Kind == AudioNative.KindNarration) reading.Add((id, x, length, cue));
+                if (now - (long)i.StartedMs >= length + MarginMs(length)) End(id, x, length, cue);
             }
             // The game's lore queue keeps one entry per line: read once, it is over for every handle that joined it. One that
             // joined late would hold the queue for its own length.
             foreach (var over in reading.Where(r => !Live.ContainsKey(r.Id)).ToArray())
-                foreach (var (id, x, length) in reading)
-                    if (x.Line?.Id == over.X.Line?.Id && Live.ContainsKey(id)) End(id, x, length);
-            foreach (var k in Ended.Where(kv => now - kv.Value > 120_000).Select(kv => kv.Key).ToList()) Ended.Remove(k);
+                foreach (var (id, x, length, cue) in reading)
+                    if (x.Line?.Id == over.X.Line?.Id && Live.ContainsKey(id)) End(id, x, length, cue);
+            foreach (var map in new[] { Ended, Unheard })
+                foreach (var k in map.Where(kv => now - kv.Value > 120_000).Select(kv => kv.Key).ToList()) map.Remove(k);
             if (Live.Count == 0)
             {
                 _timer?.Dispose();
                 _timer = null;
             }
         }
-        foreach (var (x, length) in due)
+        foreach (var (x, length, cue) in due)
         {
+            // asked outside Lock: kiln.assets takes a lock of its own
+            var unheard = AudioNative.NeverRead(CookIndex.Takes(cue));
+            lock (Lock) (unheard ? Unheard : Ended)[x.Handle.Value] = now;  // before the Stop: a read right after it says why
             t->Stop(x.Handle.Value, 30_000_000);
-            var text = $"{x.Handle} still playing {MarginMs(length)} ms past its cooked length ({length} ms): ended (the game kept the take's instance)";
-            if (Interlocked.Increment(ref _logged) <= 20) AudioLog.Info(text);
-            else AudioLog.Debug(text);
+            var text = $"{x.Handle} still playing {MarginMs(length)} ms past its cooked length ({length} ms): ended";
+            text += unheard ? ", never heard (the game never read its sound)" : " (the game did not end it)";
+            if (Interlocked.Increment(ref _logged) > 20) AudioLog.Debug(text);
+            else if (unheard) AudioLog.Warn(text);
+            else AudioLog.Info(text);
         }
     }
 }

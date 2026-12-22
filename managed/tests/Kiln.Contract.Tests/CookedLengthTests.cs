@@ -29,6 +29,82 @@ public sealed unsafe class CookedLengthTests : FakeTableTest
         AudioNative.SetForTests(t);
     }
 
+    // KilnAssetsInternalApi (native/services/assets/kiln_assets_internal.h) and its KILN_ASSETS_SOUND_*
+    [StructLayout(LayoutKind.Sequential)]
+    private struct AssetsInternal
+    {
+        public ServiceHeader Header;
+        public nint RegistryGeneration, CarryNow, CarryScalars;
+        public delegate* unmanaged[Cdecl]<byte*, uint> SoundTake;
+    }
+
+    private const uint Unknown = 0, Unread = 1, Read = 2, Refused = 3;
+    private static readonly Dictionary<Guid, uint> Takes = [];
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint SoundTake(byte* guid)
+    {
+        lock (Sounds) return Takes.GetValueOrDefault(new Guid(new ReadOnlySpan<byte>(guid, 16)), Unknown);
+    }
+
+    /// <summary>A take the game never read was never heard: a one-shot ended at its length must not read Finished then. One
+    /// take read, or one kiln.assets knows nothing of (a game sound), keeps it Finished.</summary>
+    [Fact]
+    public void A_one_shot_whose_takes_were_never_read_did_not_finish()
+    {
+        Guid unread = Guid.NewGuid(), refused = Guid.NewGuid(), read = Guid.NewGuid(), game = Guid.NewGuid();
+        Guid never = Guid.NewGuid(), some = Guid.NewGuid(), vanilla = Guid.NewGuid(), line = Guid.NewGuid();
+        var dir = Directory.CreateTempSubdirectory("kiln-takes-").FullName;
+        Directory.CreateDirectory(Path.Combine(dir, "assets", "cooked"));
+        File.WriteAllText(Path.Combine(dir, "assets", "cooked", "audio.json"), $$"""
+            {"format": 1, "cues": {
+               "never": {"guid": "{{never}}", "takes": ["{{unread}}", "{{refused}}"]},
+               "some": {"guid": "{{some}}", "takes": ["{{unread}}", "{{read}}"]},
+               "vanilla": {"guid": "{{vanilla}}", "takes": ["{{game}}"]} },
+             "voiceovers": {"page": {"guid": "{{line}}", "languages": {"en": {"cue": "{{never}}", "durationMs": 1000} } } } }
+            """);
+        try
+        {
+            CookIndex.For("takes", dir);
+            lock (Sounds)
+            {
+                Takes.Clear();
+                (Takes[unread], Takes[refused], Takes[read]) = (Unread, Refused, Read);
+            }
+            var assets = Alloc<AssetsInternal>();
+            assets->Header = new ServiceHeader { Size = (uint)sizeof(AssetsInternal), Version = 1 };
+            assets->SoundTake = &SoundTake;
+            Backend.Tables["kiln.internal.assets"] = (nint)assets;
+
+            foreach (var (h, cue) in new[] { (11u, never), (12u, some), (13u, vanilla) })
+            {
+                lock (Sounds) Sounds[h] = Playing(Dialogue, 10_000);
+                Lengths.Track(new SoundHandle(h), 1_000, null, cue);
+            }
+            lock (Sounds) Sounds[14] = Playing(Dialogue, 10_000);
+            Lengths.Track(new SoundHandle(14), 0, CookIndex.Voiceover(line)!);
+            Assert.True(SpinWait.SpinUntil(() => { lock (Sounds) return Stopped.Count == 4; }, 5000));
+
+            static (SoundState, SoundEndReason) Told(uint h) => Lengths.Told(new SoundHandle(h), SoundState.Stopped, SoundEndReason.Stopped);
+            Assert.Equal((SoundState.Failed, SoundEndReason.StartFailed), Told(11));
+            Assert.Equal((SoundState.Failed, SoundEndReason.StartFailed), Told(14));  // the line's en take
+            Assert.Equal((SoundState.Stopped, SoundEndReason.Finished), Told(12));
+            Assert.Equal((SoundState.Stopped, SoundEndReason.Finished), Told(13));
+            Assert.True(SpinWait.SpinUntil(() => { lock (Backend.Lines) return Backend.Lines.Count(l => l.Contains("never heard")) == 2; }, 5000),
+                string.Join("\n", Backend.Lines));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    private static AudioNative.Info Playing(uint kind, long startedAgoMs) => new()
+    {
+        Size = (uint)sizeof(AudioNative.Info), State = (uint)SoundState.Playing, Kind = kind, QueuedMs = 1,
+        StartedMs = (ulong)(Environment.TickCount64 - startedAgoMs),
+    };
+
     public override void Dispose()
     {
         // the watcher lets go of a handle the service no longer knows; only then may the table go
