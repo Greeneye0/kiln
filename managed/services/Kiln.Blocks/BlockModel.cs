@@ -889,12 +889,18 @@ public enum CastAim
     Ground = 1,
 }
 
-/// <summary>A held cast (<see cref="CastBlock.Channel"/>): the game's own channel, as its Shroud Beam's. Since 0.2.0-dev.32.37.</summary>
+/// <summary>A held cast (<see cref="CastBlock.Channel"/>): the game's own channel, as its Shroud Beam's. Since 0.2.0-dev.32.37.
+/// What shows on the caster while the cast charges is the Shroud Beam's own effect; the cast's <see cref="CastBlock.Vfx"/> replaces it (since 1.0.0).</summary>
 public sealed record ChannelBlock
 {
     /// <summary>Mana each second the cast is held, 0 or more. The game's channel pays twice a second, half each time (an odd number's larger half first;
     /// the tooltip's Mana Cost is that half, as on the game's own channel spells), and the cast stops when the player can't pay.</summary>
     public int ManaPerSecond { get; init; }
+    /// <summary>Whether holding the cast brings Shroud Fatigue (the game takes Time in the Shroud from the caster). True: as the game's Shroud Beam, which
+    /// puts it on with its cast, with its item and with the item's Time in the Shroud number. False: none of the three; a
+    /// <see cref="SpellBlock.Bonus"/> of the spell's own on <see cref="EquipBonus.ShroudTime"/> still applies. Null: false in a mod made for mod API
+    /// 1.0.0 or later, true in one made for 0.x, which so casts as it did before (kiln.log says it once). Since 1.0.0.</summary>
+    public bool? ShroudFatigue { get; init; }
 }
 
 /// <summary>A cast animation with its timing. Premade instances; <c>CastAnimation.Lob with { Animation = …, HitAt = 1.2 }</c> plays another state or moves the release
