@@ -264,3 +264,7 @@ override Kiln.DecalBlock.GetHashCode() -> int
 override Kiln.DecalBlock.ToString() -> string!
 static Kiln.DecalBlock.operator !=(Kiln.DecalBlock? left, Kiln.DecalBlock? right) -> bool
 static Kiln.DecalBlock.operator ==(Kiln.DecalBlock? left, Kiln.DecalBlock? right) -> bool
+Kiln.BlendSpace.Nested.get -> System.Collections.Generic.IDictionary<string!, Kiln.BlendSpace!>!
+Kiln.BlendSpace.Nested.init -> void
+Kiln.BlendSpace.Smoothing.get -> double?
+Kiln.BlendSpace.Smoothing.init -> void
