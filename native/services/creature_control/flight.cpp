@@ -38,6 +38,13 @@ constexpr float kLookBelow = 35;
 constexpr float kRunSink = 3, kRunCheckHeight = 3, kRunContact = 0.02f, kRunSkim = 0.3f;
 constexpr uint32_t kRunSkimSteps = 10;
 constexpr uint64_t kRunPatience = 5 * kSecond;
+// The ground a creature can stand on: no steeper than this, nor than its slidingAngle less the margin.
+constexpr double kSteepest = 45, kSlideMargin = 5;
+constexpr double kCornerReach = 1.41;  // a corner may differ from the middle by this times the half width: 45 degrees
+constexpr double kCornerRayMargin = 0.07;
+// The volume query reads whole 0.5 m cells and can't prove a partly filled one, so the box starts on the next cell
+// boundary above the ground, as the rider rescue's does (world/rider_landing_checks.h, voxel_floor).
+constexpr double kVoxelCell = 0.5, kVoxelFloorGap = 0.001953125;
 constexpr uint32_t kStopSequence = 20;  // Flying.stopFlyingSequence, 16 bytes (types_guard.h)
 constexpr uint32_t kRidingSwitches = KILN_WORLD_RIDING_CARRY | KILN_WORLD_RIDING_FLIGHT;
 constexpr char kRiddenRow[] = "creature_control.flight.ridden";
@@ -53,6 +60,7 @@ struct Landing {
     uint32_t why = KILN_LANDING_PENDING;   // the last reason the way down wasn't safe
     uint32_t skim = 0;                     // steps just above the ground without contact
     uint64_t clear_step = 0;               // the step the body's box over the site was last found free, 0: not
+    float fall = 0;                        // at a run without an order: how fast the ground ahead falls away, m/s
 };
 
 // One look at a place: the ground and water, then the body's box over it.
@@ -132,7 +140,7 @@ KilnHandle active_tap = 0, neutral_tap = 0;
 std::atomic<bool> stores_faulted{false};
 bool registered = false, landing_available = false, profiles_available = false, entry_available = false;
 uint32_t movement_hash = 0;
-uint32_t collider_config_hash = 0, collider_hash = 0, transform_hash = 0;
+uint32_t collider_config_hash = 0, collider_hash = 0, transform_hash = 0, slope_hash = 0;
 uint32_t reported = KILN_CAP_REASON_SESSION;
 uint64_t epoch = 0, step = 0, now_ns = 0;
 // kiln.world: which creatures are in the air (so a rider thrown off there falls protected) and the riding switches
@@ -197,9 +205,9 @@ bool collider_distance(KilnEntity entity, float* out) {
     return std::isfinite(*out);
 }
 
-bool collider_ready(KilnEntity entity, bool contact = false) {
+bool collider_ready(KilnEntity entity) {
     float distance = 0;
-    return collider_distance(entity, &distance) && (!contact || std::abs(distance) <= 0.1f);
+    return collider_distance(entity, &distance);
 }
 
 // The state flags alone, whether or not the body is ready or alive.
@@ -296,17 +304,35 @@ void look_down(Flight& f) {
 }
 
 struct LandingEnvelope {
-    float radius, height, release;
+    float radius, height, release;  // radius: half the collider's width
+    float step_voxels, step_props;  // what the body walks up by itself
+    double slope;                   // the tangent of the steepest ground it can stand on
 };
+
+// SlopeConfig is the entity's own; without one, or without an angle in it, the steepest is the game's 45 degrees.
+double steepest_ground(KilnEntity entity) {
+    double degrees = kSteepest;
+    uint32_t n = 0;
+    const auto* slopes =
+        slope_hash ? static_cast<const uint8_t*>(world->component(entity, slope_hash, &n)) : nullptr;
+    if (slopes && n >= g_layout.sliding_angle + sizeof(float)) {
+        float sliding = 0;
+        std::memcpy(&sliding, slopes + g_layout.sliding_angle, sizeof sliding);
+        if (std::isfinite(sliding) && sliding >= 0) degrees = std::clamp(sliding - kSlideMargin, 0.0, kSteepest);
+    }
+    return std::tan(degrees * 3.14159265358979323846 / 180);
+}
 
 bool landing_envelope(KilnEntity entity, LandingEnvelope* envelope) {
     if (!collider_config_hash || !collider_hash || !transform_hash) return false;
     uint32_t n = 0;
     const auto* config = static_cast<const uint8_t*>(world->template_component(entity, collider_config_hash, &n));
-    if (!config || n < 8) return false;
-    float width = 0, height = 0;
+    if (!config || n < std::max(g_layout.step_voxels, g_layout.step_props) + sizeof(float)) return false;
+    float width = 0, height = 0, step_voxels = 0, step_props = 0;
     std::memcpy(&width, config, sizeof width);
     std::memcpy(&height, config + 4, sizeof height);
+    std::memcpy(&step_voxels, config + g_layout.step_voxels, sizeof step_voxels);
+    std::memcpy(&step_props, config + g_layout.step_props, sizeof step_props);
     const auto* collider = static_cast<const uint8_t*>(world->component(entity, collider_hash, &n));
     if (!collider || n <= g_layout.collider_enabled || !collider[g_layout.collider_enabled]) return false;
     const auto* transform = static_cast<const uint8_t*>(world->component(entity, transform_hash, &n));
@@ -316,10 +342,13 @@ bool landing_envelope(KilnEntity entity, LandingEnvelope* envelope) {
     if (!std::isfinite(width) || !std::isfinite(height) || !std::isfinite(scale.x) ||
         !std::isfinite(scale.y) || !std::isfinite(scale.z) || !(scale.x > 0 && scale.y > 0 && scale.z > 0))
         return false;
-    const float radius = width * std::max(scale.x, scale.z);
+    // `width` is the whole width: the game halves it, and so does the rider rescue.
+    const float radius = 0.5f * width * std::max(scale.x, scale.z);
     height *= scale.y;
-    if (!(radius >= 0.05f && radius <= 8 && height >= 0.05f && height <= 14)) return false;
-    *envelope = {radius, height, std::clamp(height * 0.35f, 0.35f, 1.0f)};
+    if (!(radius >= 0.025f && radius <= 8 && height >= 0.05f && height <= 14 && step_voxels >= 0 && step_voxels <= 8 &&
+          step_props >= 0 && step_props <= 8))
+        return false;
+    *envelope = {radius, height, std::clamp(height * 0.35f, 0.35f, 1.0f), step_voxels, step_props, steepest_ground(entity)};
     return true;
 }
 
@@ -332,33 +361,45 @@ uint32_t query_refusal(const KilnStr& reason) {
     return KILN_LANDING_NOT_LOADED;
 }
 
-// The surface under `from`, at most `down` metres below it.
-uint32_t surface_below(KilnOwner owner, const KilnVec3& from, double down, KilnVec3* surface) {
-    KilnQueryRayRequest request{sizeof request, 0, {from.x, from.y + kAboveFloor, from.z}, {from.x, from.y - down, from.z}};
+// The first surface on the way down from `top` to `bottom` in the column of `at`.
+uint32_t ray_down(KilnOwner owner, const KilnVec3& at, double top, double bottom, KilnVec3* surface) {
+    KilnQueryRayRequest request{sizeof request, 0, {at.x, top, at.z}, {at.x, bottom, at.z}};
     KilnQueryRayResult answer{};
     answer.size = sizeof answer;
     if (queries->ray_voxels_by(owner, &request, &answer) != KILN_OK) return KILN_LANDING_PENDING;
     if (!answer.ok) return query_refusal(answer.reason);
     if (!answer.hit) return KILN_LANDING_NO_GROUND;
     if (!std::isfinite(answer.position.y)) return KILN_LANDING_NOT_LOADED;
-    *surface = {from.x, answer.position.y, from.z};
+    *surface = {at.x, answer.position.y, at.z};
     return KILN_LANDING_OK;
 }
 
-// The four corners carry the body as the middle does: none without support within half a metre, none higher.
-uint32_t corners(KilnOwner owner, const KilnVec3& middle, double r) {
-    const KilnVec3 samples[] = {
-        {middle.x - r, middle.y, middle.z - r}, {middle.x + r, middle.y, middle.z - r},
-        {middle.x - r, middle.y, middle.z + r}, {middle.x + r, middle.y, middle.z + r},
-    };
-    for (const auto& at : samples) {
+// The surface under `from`, at most `down` metres below it.
+uint32_t surface_below(KilnOwner owner, const KilnVec3& from, double down, KilnVec3* surface) {
+    return ray_down(owner, from, from.y + kAboveFloor, from.y - down, surface);
+}
+
+// Can the creature stand on `s`? Each corner within what it climbs anyway, and the ground between them walkable. *top:
+// the highest ground under the footprint and half a metre round it, which the box over the site leaves out.
+uint32_t check_stand(KilnOwner owner, const KilnVec3& s, const LandingEnvelope& shape, double* top) {
+    const double r = shape.radius;
+    const double reach = std::max<double>(shape.step_voxels, kCornerReach * r);
+    double h[4];
+    for (int i = 0; i < 4; ++i) {
+        const KilnVec3 at{s.x + (i & 1 ? r : -r), s.y, s.z + (i & 2 ? r : -r)};
         KilnVec3 found{};
-        const uint32_t answer = surface_below(owner, at, kSupportDepth, &found);
-        if (answer == KILN_LANDING_NO_GROUND ||
-            (answer == KILN_LANDING_OK && (found.y > at.y + 0.02 || found.y < at.y - kSupportDepth)))
-            return KILN_LANDING_UNEVEN;
+        const uint32_t answer =
+            ray_down(owner, at, s.y + reach + kCornerRayMargin, s.y - reach - kCornerRayMargin, &found);
+        if (answer == KILN_LANDING_NO_GROUND) return KILN_LANDING_UNEVEN;
         if (answer != KILN_LANDING_OK) return answer;
+        if (std::abs(found.y - s.y) > reach + 1e-3) return KILN_LANDING_UNEVEN;
+        h[i] = found.y;
     }
+    // The rise from side to side is the flatter of the two edges: one block under one corner is no slope.
+    const auto flatter = [](double a, double b) { return (a > 0) != (b > 0) ? 0.0 : std::abs(a) < std::abs(b) ? a : b; };
+    const double x = flatter(h[1] - h[0], h[3] - h[2]) / (2 * r), z = flatter(h[2] - h[0], h[3] - h[1]) / (2 * r);
+    if (std::hypot(x, z) > shape.slope + 1e-3) return KILN_LANDING_UNEVEN;
+    *top = std::max({h[0], h[1], h[2], h[3], s.y + (std::abs(x) + std::abs(z)) * (r + kVoxelCell)});
     return KILN_LANDING_OK;
 }
 
@@ -378,8 +419,8 @@ uint32_t water_at(KilnOwner owner, const KilnVec3& surface, bool* unchecked) {
     return answer.wet ? KILN_LANDING_WATER : KILN_LANDING_OK;
 }
 
-// A place to touch down on: the middle, water, the corners. `from` is on the surface or above it.
-uint32_t check_place(KilnOwner owner, const KilnVec3& from, double down, double radius, Look* look) {
+// What every touchdown needs: ground, and no water on it. `from` is on the surface or above it.
+uint32_t check_ground(KilnOwner owner, const KilnVec3& from, double down, Look* look) {
     look->at = from;
     KilnVec3 surface{};
     uint32_t answer = surface_below(owner, from, down, &surface);
@@ -388,8 +429,20 @@ uint32_t check_place(KilnOwner owner, const KilnVec3& from, double down, double 
     look->surface = surface;
     look->has_surface = true;
     if (surface.y > from.y + 0.02) return KILN_LANDING_UNEVEN;
-    answer = water_at(owner, surface, &look->water_unchecked);
-    return answer == KILN_LANDING_OK ? corners(owner, surface, radius) : answer;
+    return water_at(owner, surface, &look->water_unchecked);
+}
+
+// The ground one step ahead of a run: uphill it is above the feet, so the ray starts higher.
+uint32_t check_ahead(KilnOwner owner, const KilnVec3& p, const FlightVector& v, float dt, double down, Look* look) {
+    const double lift = 1 + 2 * std::hypot(v.x, v.z) * dt;
+    const KilnVec3 from{p.x + v.x * dt, p.y + lift, p.z + v.z * dt};
+    look->at = from;
+    KilnVec3 surface{};
+    const uint32_t answer = surface_below(owner, from, lift + down, &surface);
+    if (answer != KILN_LANDING_OK) return answer;
+    look->surface = surface;
+    look->has_surface = true;
+    return water_at(owner, surface, &look->water_unchecked);
 }
 
 bool KILN_CALL attachment_seen(uint32_t phase, const KilnAttachmentState* state, void*) {
@@ -420,10 +473,13 @@ uint32_t own_bodies(KilnEntity body, KilnEntity (&out)[9]) {
     return n;
 }
 
-// The body's box over the surface is free of voxels and of known shapes.
-uint32_t check_volume(KilnOwner owner, KilnEntity body, const KilnVec3& s, const LandingEnvelope& shape) {
-    const double bottom = s.y + kAboveFloor;
-    const double top = s.y + shape.height + shape.release;
+// The body's box over the surface is free of voxels and of known shapes. It starts above the ground up to `ground_top`
+// and above what the body steps over.
+uint32_t check_volume(KilnOwner owner, KilnEntity body, const KilnVec3& s, const LandingEnvelope& shape,
+                      double ground_top) {
+    const double bottom =
+        std::ceil(std::max(ground_top, s.y + shape.step_props) / kVoxelCell) * kVoxelCell + kVoxelFloorGap;
+    const double top = std::max(s.y + shape.height + shape.release, bottom + kVoxelCell);
     KilnQueryEntityRequest volume{};
     volume.size = sizeof volume;
     volume.shape = KILN_QUERY_SHAPE_BOX;
@@ -440,28 +496,43 @@ uint32_t check_volume(KilnOwner owner, KilnEntity body, const KilnVec3& s, const
     // rider recovery takes it the same way (world/rider_landing.cpp). Residency and the voxels are proven here.
     const std::string_view reason(answer.reason.ptr ? answer.reason.ptr : "", answer.reason.len);
     if ((answer.written & 1u) && reason == "ColliderRegistrationUnverified") return KILN_LANDING_OK;
-    return query_refusal(answer.reason);
+    // A partly filled cell was read: something is there.
+    return reason == "VoxelVolumeUncertain" ? uint32_t{KILN_LANDING_BLOCKED} : query_refusal(answer.reason);
 }
 
-// Check the destination during approach, and the actual footprint at release and touchdown. Root motion can move the
-// body off the chosen centre. A free box holds for six steps of the approach (the query answers one call a step);
-// anything else is asked again, and `fresh` asks anew.
-uint32_t landing_supported(Flight& f, const LandingEnvelope& shape, const KilnVec3& current, bool fresh) {
+// What only a landing that stands still asks: can the creature stand there, and is the space for it free.
+uint32_t check_space(KilnOwner owner, KilnEntity body, const KilnVec3& s, const LandingEnvelope& shape) {
+    double top = 0;
+    const uint32_t answer = check_stand(owner, s, shape, &top);
+    return answer == KILN_LANDING_OK ? check_volume(owner, body, s, shape, top) : answer;
+}
+
+// Check the destination during approach. Root motion can move the body off the chosen centre: within 0.3 m the body's
+// own column is the site, and its height follows the ground there. A free box holds for six steps of the approach (the
+// query answers one call a step); anything else is asked again.
+uint32_t landing_supported(Flight& f, const LandingEnvelope& shape, const KilnVec3& current) {
     if (!landing_ready) return KILN_LANDING_UNAVAILABLE;
     auto& land = f.landing;
     KilnVec3 s = land.site;
-    if (std::hypot(s.x - current.x, s.z - current.z) <= 0.3) {
+    const bool over = std::hypot(s.x - current.x, s.z - current.z) <= 0.3;
+    const double reach = over ? std::max<double>(shape.step_voxels, kCornerReach * shape.radius) : 0;
+    if (over) {
         s.x = current.x;
         s.z = current.z;
     }
     KilnVec3 middle{};
-    uint32_t answer = surface_below(f.owner, s, kSupportDepth, &middle);
-    if (answer == KILN_LANDING_NO_GROUND ||
-        (answer == KILN_LANDING_OK && (middle.y > s.y + 0.02 || middle.y < s.y - kSupportDepth))) return KILN_LANDING_UNEVEN;
-    if (answer == KILN_LANDING_OK) answer = corners(f.owner, s, shape.radius);
+    uint32_t answer = ray_down(f.owner, s, s.y + std::max(reach, kAboveFloor), s.y - std::max(reach, kSupportDepth), &middle);
+    if (answer == KILN_LANDING_NO_GROUND) return KILN_LANDING_UNEVEN;
     if (answer != KILN_LANDING_OK) return answer;
-    if (!fresh && land.clear_step && step - land.clear_step < kLookEvery) return KILN_LANDING_OK;
-    answer = check_volume(f.owner, f.authority.body.entity, s, shape);
+    if (over)
+        s.y = land.site.y = middle.y;
+    else if (middle.y > s.y + 0.02 || middle.y < s.y - kSupportDepth)
+        return KILN_LANDING_UNEVEN;
+    double top = 0;
+    answer = check_stand(f.owner, s, shape, &top);
+    if (answer != KILN_LANDING_OK) return answer;
+    if (land.clear_step && step - land.clear_step < kLookEvery) return KILN_LANDING_OK;
+    answer = check_volume(f.owner, f.authority.body.entity, s, shape, top);
     if (answer != KILN_LANDING_PENDING) land.clear_step = answer == KILN_LANDING_OK ? step : 0;
     return answer;
 }
@@ -479,11 +550,11 @@ void look(Flight& f, bool site) {
         now.at = site ? f.chosen_at : p;
         now.ground = KILN_LANDING_UNAVAILABLE;
     } else {
-        now.ground = check_place(f.owner, site ? f.chosen_at : p, site ? kSupportDepth : kReachDown + 0.5, shape.radius, &now);
+        now.ground = check_ground(f.owner, site ? f.chosen_at : p, site ? kSupportDepth : kReachDown + 0.5, &now);
     }
     if (now.ground == KILN_LANDING_PENDING) return;
     if (now.ground == KILN_LANDING_OK) {
-        now.volume = check_volume(f.owner, entity, now.surface, shape);
+        now.volume = check_space(f.owner, entity, now.surface, shape);
         if (now.volume == KILN_LANDING_PENDING) return;
     }
     now.step = step;
@@ -578,7 +649,8 @@ struct LandingTick {
 };
 
 // A landing at a run: the body keeps its way and goes over into a run when its feet reach the ground. No approach and no
-// box check, since it already flies through the space it lands in; the ground is looked at one step ahead.
+// box check, since it already flies through the space it lands in, and no rule on the ground's shape: the engine moves it
+// with collision and decides what happens on contact. One step ahead only water and missing ground break it off.
 LandingTick update_running(Flight& f, uint64_t sim_ns, bool flying, bool grounded, bool action, float dt,
                            const FlightVector& actual) {
     auto& land = f.landing;
@@ -605,17 +677,26 @@ LandingTick update_running(Flight& f, uint64_t sim_ns, bool flying, bool grounde
         return {};
     }
     if (land.stop_sent) return {};
-    LandingEnvelope shape{};
     KilnVec3 p{};
-    if (f.ground == KILN_FLIGHT_GROUND_FOUND && f.height <= kRunCheckHeight && landing_envelope(entity, &shape) &&
-        position_of(entity, p)) {
-        Look ahead{};
-        const uint32_t answer = check_place(f.owner, {p.x + actual.x * dt, p.y, p.z + actual.z * dt},
-                                            kRunCheckHeight + kSupportDepth, shape.radius, &ahead);
-        if (answer == KILN_LANDING_WATER || answer == KILN_LANDING_UNEVEN || answer == KILN_LANDING_NO_GROUND) {
-            abandon_landing(f, answer);
-            f.phase = FlightPhase::Airborne;
-            return {};
+    land.fall = 0;
+    if (f.ground == KILN_FLIGHT_GROUND_FOUND && position_of(entity, p)) {
+        if (f.height <= kRunCheckHeight) {
+            Look ahead{};
+            const uint32_t answer = check_ahead(f.owner, p, actual, dt, kRunCheckHeight + kSupportDepth, &ahead);
+            if (answer == KILN_LANDING_WATER || answer == KILN_LANDING_NO_GROUND) {
+                abandon_landing(f, answer);
+                f.phase = FlightPhase::Airborne;
+                return {};
+            }
+        }
+        // Without an order it sinks towards the ground ahead: downhill the fall of the ground over a metre is added,
+        // or it would never touch.
+        const double speed = std::hypot(actual.x, actual.z), under = p.y - f.height;
+        if (!f.velocity_order && speed > 0.5) {
+            const KilnVec3 metre{p.x + actual.x / speed, p.y, p.z + actual.z / speed};
+            KilnVec3 ground{};
+            if (ray_down(f.owner, metre, p.y + 1, under - 2, &ground) == KILN_LANDING_OK && ground.y < under)
+                land.fall = static_cast<float>(speed * (under - ground.y));
         }
     }
     float distance = 0;
@@ -634,10 +715,8 @@ LandingTick update_landing(Flight& f, uint64_t sim_ns, bool flying, bool grounde
                            position_of(f.authority.body.entity, p);
     f.phase = FlightPhase::Landing;
     if (land.stop_sent) {
-        if (!flying && grounded && !action && has_shape && near_landing(land, p, 0.3) &&
-            collider_ready(f.authority.body.entity, true) && std::hypot(actual.x, actual.y, actual.z) <= 0.35f &&
-            p.y >= land.site.y - 0.5 && p.y <= land.site.y + shape.release + 0.25 &&
-            landing_supported(f, shape, p, true) == KILN_LANDING_OK) {
+        // Once the engine stands the landing is done, wherever root motion or a slope left the body.
+        if (!flying && grounded && !action) {
             land.active = false;
             land.stop_sent = false;
             land.stop_sent_ns = 0;
@@ -664,7 +743,7 @@ LandingTick update_landing(Flight& f, uint64_t sim_ns, bool flying, bool grounde
         return {};
     }
     if (action) return {};
-    const uint32_t answer = has_shape ? landing_supported(f, shape, p, false) : uint32_t{KILN_LANDING_UNAVAILABLE};
+    const uint32_t answer = has_shape ? landing_supported(f, shape, p) : uint32_t{KILN_LANDING_UNAVAILABLE};
     if (answer != KILN_LANDING_OK) {
         if (answer != KILN_LANDING_PENDING) land.why = answer;
         return {};
@@ -679,7 +758,12 @@ LandingTick update_landing(Flight& f, uint64_t sim_ns, bool flying, bool grounde
     land.last_safe = sim_ns;
     const auto approach = land_approach(static_cast<float>(land.site.x - p.x), height,
                                        static_cast<float>(land.site.z - p.z), actual, shape.release, f.tuning.climb_mps);
-    return {approach.move, approach.stop && f.clearance >= 0 && f.clearance <= shape.release};
+    bool stop = approach.stop && f.clearance >= 0 && f.clearance <= shape.release;
+    // Contact is a touchdown too: a slow body resting on something low over the site never gets nearer the earth.
+    float distance = 0;
+    stop |= near_landing(land, p, 0.3) && collider_distance(f.authority.body.entity, &distance) &&
+            distance <= kRunContact && std::hypot(actual.x, actual.y, actual.z) <= 0.35f;
+    return {approach.move, stop};
 }
 
 struct RegisterWrite {
@@ -1033,6 +1117,7 @@ bool flight_register(const KilnWorldApi* w, bool landing_layout, bool profile_la
     collider_config_hash = 0;
     collider_hash = 0;
     transform_hash = 0;
+    slope_hash = 0;
     world = w;
     constexpr uint32_t required = KILN_WORLD_CAP_WRITE_OTHER | KILN_WORLD_CAP_MULTI_EVENTS;
     if (!g_api || !g_api->service || !g_api->world || !g_api->feature || !g_api->constant ||
@@ -1110,6 +1195,7 @@ bool flight_register(const KilnWorldApi* w, bool landing_layout, bool profile_la
     const bool placement_qualified = g_api->feature(str("qualified/queries.collider_volume")) &&
         g_api->feature(str("qualified/queries.collider_residency"));
     collider_config_hash = world->component_hash(str("MovementColliderConfig"));
+    slope_hash = world->component_hash(str("SlopeConfig"));
     transform_hash = world->component_hash(str("CurrentTransform"));
     landing_available = placement_qualified && landing_layout && collider_hash && collider_config_hash && transform_hash &&
         queries->header.size >= offsetof(KilnQueriesApi, placement_volume_by) + sizeof(queries->placement_volume_by) &&
@@ -1347,7 +1433,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
             f.reached_air |= steer;
             f.velocity = {};
             if (as_is) {
-                f.velocity = ordered ? f.order : FlightVector{actual.x, -kRunSink, actual.z};
+                f.velocity = ordered ? f.order : FlightVector{actual.x, -(kRunSink + f.landing.fall), actual.z};
                 f.coasting = true;
                 const double length = std::hypot(static_cast<double>(f.velocity.x), f.velocity.y, f.velocity.z);
                 if (length > 0)
@@ -1742,7 +1828,7 @@ KilnResult landing_call(KilnOwner owner, const KilnFlightAuthority* a, const Kil
         out->refusal = KILN_LANDING_UNAVAILABLE;
         if (!landing_envelope(entity, &shape) || !position_of(entity, p) || !velocity_of(entity, actual)) return KILN_OK;
         Look ahead{};
-        ahead.ground = check_place(owner, {p.x + actual.x / 60, p.y, p.z + actual.z / 60}, kReachDown + 0.5, shape.radius, &ahead);
+        ahead.ground = check_ahead(owner, p, actual, 1.0f / 60, kReachDown + 0.5, &ahead);
         ahead.step = step;
         write_look(ahead, style, out);
         if (out->refusal != KILN_LANDING_OK) return KILN_OK;
@@ -1859,7 +1945,7 @@ void flight_reset_for_test() {
     program = 0;
     input_slot = -1;
     input_hash = actor_hash = velocity_hash = flying_hash = dynamic_hash = 0;
-    movement_hash = collider_config_hash = collider_hash = transform_hash = 0;
+    movement_hash = collider_config_hash = collider_hash = transform_hash = slope_hash = 0;
     input_layout = {};
     registered = false;
     landing_available = false;

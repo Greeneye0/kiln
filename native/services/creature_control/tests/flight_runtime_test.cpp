@@ -117,6 +117,8 @@ struct FakeEntity {
     FlightVector scale{1, 1, 1};
     float collider_width = 0.6f;
     float collider_height = 1.8f;
+    float step_voxels = 0.6f, step_props = 0.35f;  // MovementColliderConfig.maxStepHeight*
+    float sliding_angle = -1;                      // SlopeConfig.slidingAngle, degrees; below 0: no SlopeConfig
     bool collider_enabled = true;
     bool collider_result_set = true;
     float collider_ground_distance = 0.05f;
@@ -134,6 +136,7 @@ struct FakeEntity {
     std::array<uint8_t, 80> movement_bytes{};
     std::array<uint8_t, 96> collider_bytes{};
     std::array<uint8_t, 16> collider_config_bytes{};
+    std::array<uint8_t, 32> slope_bytes{};
     std::array<uint8_t, 64> transform_bytes{};
 
     void sync_buffers() {
@@ -157,6 +160,11 @@ struct FakeEntity {
         collider_config_bytes.fill(0);
         std::memcpy(collider_config_bytes.data(), &collider_width, sizeof collider_width);
         std::memcpy(collider_config_bytes.data() + 4, &collider_height, sizeof collider_height);
+        std::memcpy(collider_config_bytes.data() + 8, &step_voxels, sizeof step_voxels);
+        std::memcpy(collider_config_bytes.data() + 12, &step_props, sizeof step_props);
+
+        slope_bytes.fill(0);
+        std::memcpy(slope_bytes.data() + 4, &sliding_angle, sizeof sliding_angle);
 
         transform_bytes.fill(0);
         std::memcpy(transform_bytes.data() + g_layout.transform_scale, &scale, sizeof scale);
@@ -220,7 +228,8 @@ struct Harness {
     bool volume_clear = true;
     uint32_t volume_written = 3;
     KilnEntity last_volume_excluded = 0;
-    KilnVec3 last_volume_half_extents{};
+    KilnVec3 last_volume_half_extents{}, last_volume_center{};
+    double cell_surface = -1e9;  // the voxel surface: a box that reaches into its 0.5 m cell isn't certain
     std::vector<KilnEntity> last_volume_exclusions;
     const char* volume_reason = nullptr;  // set: the answer isn't ok, for this reason
     uint32_t volume_calls = 0;
@@ -377,6 +386,7 @@ struct Harness {
         if (is_str(name, "MovementCollider")) return 7;
         if (is_str(name, "CurrentTransform")) return 8;
         if (is_str(name, "ActorInput")) return 9;
+        if (is_str(name, "SlopeConfig")) return 10;
         return 0;
     }
     static const void* KILN_CALL world_component(KilnEntity e, uint32_t h, uint32_t* size) {
@@ -396,6 +406,8 @@ struct Harness {
             case 7: return ent.has_collider ? ret(ent.collider_bytes.data(), static_cast<uint32_t>(ent.collider_bytes.size())) : nullptr;
             case 8: return ent.has_transform ? ret(ent.transform_bytes.data(), static_cast<uint32_t>(ent.transform_bytes.size())) : nullptr;
             case 9: return ent.input_size ? ret(ent.input_bytes.data(), ent.input_size) : nullptr;
+            case 10:
+                return ent.sliding_angle >= 0 ? ret(ent.slope_bytes.data(), static_cast<uint32_t>(ent.slope_bytes.size())) : nullptr;
             default: return nullptr;
         }
     }
@@ -488,12 +500,20 @@ struct Harness {
                                                             uint32_t, KilnQueryEntityResult* out) {
         g_h->last_volume_excluded = excluded && excluded_count ? excluded[0] : 0;
         g_h->last_volume_half_extents = req->half_extents;
+        g_h->last_volume_center = req->center;
         g_h->last_volume_exclusions.assign(excluded, excluded + excluded_count);
         ++g_h->volume_calls;
         out->ok = g_h->volume_reason ? 0 : 1;
         out->total = g_h->volume_clear ? 0u : 1u;
         out->written = g_h->volume_written;
         if (g_h->volume_reason) out->reason = {g_h->volume_reason, std::strlen(g_h->volume_reason)};
+        if (req->center.y - req->half_extents.y < std::ceil(g_h->cell_surface / 0.5) * 0.5) {
+            out->ok = 0;
+            out->total = 0;
+            out->written = 0;
+            static constexpr char kUncertain[] = "VoxelVolumeUncertain";
+            out->reason = {kUncertain, sizeof kUncertain - 1};
+        }
         return KILN_OK;
     }
     static KilnResult KILN_CALL queries_water(KilnOwner, const KilnQueryWaterRequest* req, KilnQueryWaterResult* out) {
@@ -1185,7 +1205,7 @@ void test_controlled_landing_and_post_landing_handoff() {
     Harness h;
     CHECK(h.register_flight());
 
-    // Paperwing-like scaled body (width=0.8, height=1.6, scale=(0.55, 1.75, 0.55) -> radius=0.44, height=2.8, release=0.98)
+    // Paperwing-like scaled body (width=0.8, height=1.6, scale=(0.55, 1.75, 0.55) -> half width 0.22, height=2.8, release=0.98)
     auto& pw = h.add_entity(2030, 1);
     pw.position = {10.0, 6.0, 20.0};
     pw.collider_width = 0.8f;
@@ -1210,10 +1230,10 @@ void test_controlled_landing_and_post_landing_handoff() {
     CHECK(flight_land(kOwner, &auth, &site, &st) == KILN_OK && st.result == KILN_FLIGHT_ACCEPTED &&
           st.phase == KILN_FLIGHT_LANDING);
 
-    // Tick 1: verifies placement volume excludes entity 2030 and uses scaled radius 0.44 m!
+    // Tick 1: verifies placement volume excludes entity 2030 and uses the scaled half width, 0.22 m!
     h.tick(1);
     CHECK(h.last_volume_excluded == 2030);
-    CHECK(std::abs(h.last_volume_half_extents.x - 0.44) < 0.01);
+    CHECK(std::abs(h.last_volume_half_extents.x - 0.22) < 0.01);
     CHECK(h.emitted.empty());
     h.invoke_store(true, 2030);
 
@@ -1657,13 +1677,13 @@ void test_landing_requires_current_evidence() {
             case 4: h.volume_clear = false; break;
         }
         h.tick();
-        CHECK(h.inspect(a).phase == KILN_FLIGHT_LANDING && flight_owns_body(2054));
-        body.action_active = false;
-        body.collider_result_set = true;
-        body.collider_ground_distance = 0;
-        body.velocity = {};
-        h.volume_clear = true;
-        h.tick();
+        // Once the engine stands the landing is done: only a running action holds it. No second check of the place,
+        // the contact, the speed or the box.
+        if (loss == 0) {
+            CHECK(h.inspect(a).phase == KILN_FLIGHT_LANDING && flight_owns_body(2054));
+            body.action_active = false;
+            h.tick();
+        }
         CHECK(h.inspect(a).phase == KILN_FLIGHT_GROUNDED && !flight_owns_body(2054));
     }
     {
@@ -2440,11 +2460,11 @@ void test_landing_checks() {
     CHECK(looked() == KILN_LANDING_OK && h.check(a).flags == KILN_LANDING_CHECK_SITE);
 
     // The four corners and the middle.
-    h.floor_at = [](double x, double z, double* y) { return *y = 0, !(x > 0.3 && z > 0.3); };
+    h.floor_at = [](double x, double z, double* y) { return *y = 0, !(x > 0.1 && z > 0.1); };
     CHECK(looked() == KILN_LANDING_UNEVEN);
-    h.floor_at = [](double x, double, double* y) { return *y = x < -0.3 ? 0.05 : 0, true; };
+    h.floor_at = [](double x, double, double* y) { return *y = x < -0.1 ? 1.0 : 0, true; };
     CHECK(looked() == KILN_LANDING_UNEVEN);
-    h.floor_at = [](double x, double, double* y) { return *y = x < -0.3 ? -0.4 : 0, true; };
+    h.floor_at = [](double x, double, double* y) { return *y = x < -0.1 ? -0.2 : 0, true; };
     CHECK(looked() == KILN_LANDING_OK);
     h.floor_at = nullptr;
     h.ray_reason = "NotLoaded";
@@ -2550,6 +2570,262 @@ void test_look_schedule() {
     }
     CHECK((order == std::vector<KilnEntity>{3121, 3120, 3121, 3120}));  // above 35 m: no look
     CHECK(h.check(leases[2]).refusal == KILN_LANDING_NO_GROUND);
+}
+
+constexpr double kPi = 3.14159265358979323846;
+
+// A plane through the origin that falls by `degrees` towards `eighth` (eighths of a turn from +x).
+void plane(Harness& h, double degrees, int eighth) {
+    const double slope = std::tan(degrees * kPi / 180), x = std::cos(eighth * kPi / 4), z = std::sin(eighth * kPi / 4);
+    h.floor_at = [=](double px, double pz, double* y) { return *y = -slope * (px * x + pz * z), true; };
+}
+
+// Settle lands wherever the creature can stand: hills, stairs, roofs and single blocks, not only level ground.
+void test_landing_natural_ground() {
+    Harness h;
+    CHECK(h.register_flight());
+    h.tick();
+    auto& body = h.add_entity(3200);
+    body.position = {0, 5, 0};
+    body.velocity = {};
+    body.collider_width = 1.0f;  // half width 0.5: what it climbs is max(0.6, 1.41 * 0.5) = 0.705
+    const auto a = flying(h, 3200, h.hover_profile());
+    const auto looked = [&](int style = -1) {
+        h.tick(6);
+        return h.check(a, style).refusal;
+    };
+    const auto lower = [&] { return h.last_volume_center.y - h.last_volume_half_extents.y; };
+    const auto upper = [&] { return h.last_volume_center.y + h.last_volume_half_extents.y; };
+
+    // Level ground: the box starts on the first 0.5 m cell boundary above what the body steps over.
+    CHECK(looked() == KILN_LANDING_OK);
+    CHECK(std::abs(h.last_volume_half_extents.x - 0.5) < 1e-4 && std::abs(h.last_volume_half_extents.z - 0.5) < 1e-4);
+    CHECK(std::abs(lower() - (0.5 + 1.0 / 512)) < 1e-6 && std::abs(upper() - (1.8 + 0.63)) < 1e-4);
+
+    // Hills up to 45 degrees, whichever way they fall; the hill itself is not in the box.
+    for (const double degrees : {5.0, 15.0, 30.0, 44.0}) {
+        for (int eighth = 0; eighth < 8; ++eighth) {
+            plane(h, degrees, eighth);
+            CHECK(looked() == KILN_LANDING_OK);
+            const double slope = std::tan(degrees * kPi / 180);
+            const double rise = slope * (std::abs(std::cos(eighth * kPi / 4)) + std::abs(std::sin(eighth * kPi / 4)));
+            CHECK(lower() >= rise * 1.0 - 1e-6 && upper() >= lower() + 0.5 - 1e-6);
+        }
+    }
+    plane(h, 50, 0);
+    CHECK(looked() == KILN_LANDING_UNEVEN);
+    plane(h, 50, 3);
+    CHECK(looked() == KILN_LANDING_UNEVEN);
+    // A creature that slides earlier lands on less: slidingAngle - 5.
+    body.sliding_angle = 40;
+    plane(h, 34, 0);
+    CHECK(looked() == KILN_LANDING_OK);
+    plane(h, 37, 0);
+    CHECK(looked() == KILN_LANDING_UNEVEN);
+    plane(h, 37, 1);
+    CHECK(looked() == KILN_LANDING_UNEVEN);
+    body.sliding_angle = 80;  // the flyers': still no steeper than 45
+    plane(h, 50, 0);
+    CHECK(looked() == KILN_LANDING_UNEVEN);
+    body.sliding_angle = -1;
+    plane(h, 44, 0);
+    CHECK(looked() == KILN_LANDING_OK);
+
+    // Half the width to each side, not the width: what is 0.7 m from the middle doesn't count.
+    const auto beyond = [&](double edge, double height) {
+        h.floor_at = [=](double x, double, double* y) { return *y = x > edge ? height : 0, true; };
+        return looked();
+    };
+    CHECK(beyond(0.7, -5) == KILN_LANDING_OK && beyond(0.45, -5) == KILN_LANDING_UNEVEN);
+    CHECK(beyond(0.7, 3) == KILN_LANDING_OK && beyond(0.45, 3) == KILN_LANDING_UNEVEN);
+
+    // One block or hole under one corner is no slope; higher than the creature climbs is uneven.
+    const auto corner = [&](double height) {
+        h.floor_at = [=](double x, double z, double* y) { return *y = x > 0.3 && z > 0.3 ? height : 0, true; };
+        return looked();
+    };
+    CHECK(corner(0.6) == KILN_LANDING_OK && corner(-0.6) == KILN_LANDING_OK);
+    CHECK(lower() >= 0.5);
+    CHECK(corner(0.8) == KILN_LANDING_UNEVEN && corner(-0.8) == KILN_LANDING_UNEVEN);
+    body.step_voxels = 0.85f;
+    CHECK(corner(0.8) == KILN_LANDING_OK && corner(-0.8) == KILN_LANDING_OK);
+    body.step_voxels = 0.6f;
+    h.floor_at = [](double x, double, double* y) { return *y = std::floor(x / 0.5) * 0.5, true; };  // stairs
+    CHECK(looked() == KILN_LANDING_OK);
+    h.floor_at = [](double x, double z, double* y) { return *y = 0, !(x > 0.3 && z > 0.3); };  // the edge of a roof
+    CHECK(looked() == KILN_LANDING_UNEVEN);
+    h.floor_at = nullptr;
+
+    // Anything in the space above blocks, a partly filled cell too: it was read.
+    h.volume_clear = false;
+    CHECK(looked() == KILN_LANDING_BLOCKED);
+    h.volume_clear = true;
+    h.volume_reason = "VoxelVolumeUncertain";
+    h.volume_written = 0;
+    CHECK(looked() == KILN_LANDING_BLOCKED);
+    h.volume_reason = nullptr;
+    h.volume_written = 3;
+    // Props the body steps over aren't asked about, and a low body still gets half a metre of box.
+    body.step_props = 1.2f;
+    CHECK(looked() == KILN_LANDING_OK && lower() >= 1.2);
+    body.step_props = 0.35f;
+    body.collider_height = 0.3f;
+    CHECK(looked() == KILN_LANDING_OK && std::abs(upper() - lower() - 0.5) < 1e-6);
+    body.collider_height = 1.8f;
+
+    // A run lands on everything that is ground.
+    plane(h, 60, 0);
+    CHECK(looked(KILN_LAND_RUNNING) == KILN_LANDING_OK && h.check(a).refusal == KILN_LANDING_UNEVEN);
+    h.floor_at = nullptr;
+}
+
+// The same through `land`, down to standing.
+void test_landing_on_natural_ground() {
+    Harness h;
+    CHECK(h.register_flight());
+    h.tick();
+    auto& body = h.add_entity(3210);
+    body.position = {0, 12, 0};
+    body.velocity = {};
+    body.collider_width = 1.0f;
+    body.collider_height = 1.0f;  // release 0.35 m
+    body.collider_ground_distance = 3;
+    h.floor_y = h.cell_surface = 10.3;  // the surface lies inside a cell
+    const auto a = flying(h, 3210, h.hover_profile());
+    const auto hover = [&](int n, uint32_t clock = 1) {
+        for (int i = 0; i < n; ++i) {
+            h.tick(1, clock);
+            h.invoke_store(false, 3210);
+            h.invoke_store(true, 3210);
+        }
+    };
+    hover(8);
+    CHECK(h.check(a).refusal == KILN_LANDING_OK);
+    CHECK(h.land(a).refusal == KILN_LANDING_OK);
+    body.position = {0, 10.4f, 0};
+    body.collider_ground_distance = 0.1f;
+    hover(2);
+    CHECK(h.stops() == 1);
+    body.actor_flags = kReadyBit | kGroundedBit;
+    h.tick();
+    CHECK(h.inspect(a).phase == KILN_FLIGHT_GROUNDED);
+
+    // 0.25 m beside the site on a slope of 30 degrees: the site's height follows the ground.
+    h.cell_surface = -1e9;
+    h.floor_y = 0;
+    plane(h, 30, 0);
+    const auto take_off = [&](float y) {
+        body.actor_flags = kReadyBit | kFlyingBit;
+        body.position = {0, y, 0};
+        body.collider_ground_distance = 3;
+        KilnFlightState s{}; s.size = sizeof s;
+        const auto profile = h.hover_profile();
+        CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
+        hover(8);
+    };
+    take_off(2);
+    CHECK(h.land(a).refusal == KILN_LANDING_OK);
+    body.position = {-0.25f, 1, 0};  // the ground here is 0.144 above the site's
+    hover(20, 10);
+    CHECK(h.inspect(a).phase == KILN_FLIGHT_LANDING && h.inspect(a).result == KILN_FLIGHT_ACCEPTED && h.stops() == 1);
+    body.position = {-0.1f, 0.3f, 0};
+    body.collider_ground_distance = 0.24f;
+    hover(2);
+    CHECK(h.stops() == 2);
+    // Standing is landed, wherever it came to rest: no second check of place or speed.
+    body.actor_flags = kReadyBit | kGroundedBit;
+    body.position = {0.5f, -0.29f, 0};
+    body.velocity = {0.5f, 0, 0};
+    h.floor_at = nullptr;
+    h.volume_clear = false;
+    h.tick();
+    CHECK(h.inspect(a).phase == KILN_FLIGHT_GROUNDED && h.inspect(a).result == KILN_FLIGHT_ACCEPTED);
+    h.volume_clear = true;
+    body.velocity = {};
+
+    // Contact with something above the earth (a low rock) is a touchdown.
+    take_off(2);
+    CHECK(h.land(a).refusal == KILN_LANDING_OK);
+    body.position = {0, 0.5f, 0};
+    body.collider_ground_distance = 0.03f;
+    hover(3);
+    CHECK(h.stops() == 2);
+    body.collider_ground_distance = 0.02f;
+    body.velocity = {0, -1, 0};  // still coming down
+    hover(3);
+    CHECK(h.stops() == 2);
+    body.velocity = {};
+    hover(2);
+    CHECK(h.stops() == 3);
+}
+
+// A landing at a run over slopes: only water and missing ground break it off.
+void test_running_on_slopes() {
+    Harness h;
+    CHECK(h.register_flight());
+    h.tick();
+    auto& body = h.add_entity(3220);
+    body.position = {0, 2, 0};
+    body.velocity = {12, 0, 0};
+    body.collider_ground_distance = 2;
+    const auto a = flying(h, 3220, h.momentum_profile(20, 8, 20, 24, 2, 90));
+    const auto step = [&] {
+        h.tick();
+        h.invoke_store(false, 3220);
+        return h.invoke_store(true, 3220).velocity;
+    };
+    step();
+    step();
+
+    // Down a slope of 30 degrees the ground falls away under it: that fall is added to the 3 m/s, or it never touches.
+    plane(h, 30, 0);
+    CHECK(h.land(a, KILN_LAND_RUNNING).refusal == KILN_LANDING_OK);
+    step();
+    auto v = step();
+    const double fall = 12 * std::tan(30 * kPi / 180);
+    CHECK(v.x == 12 && v.z == 0 && std::abs(v.y + 3 + fall) < 0.05);
+    // Over ground too steep to stand on it goes on: the engine decides what happens on contact.
+    plane(h, 60, 0);
+    step();
+    CHECK(h.read(a).phase == KILN_FLIGHT_LANDING);
+    // Uphill the ground ahead is above the feet. It stops on contact.
+    plane(h, 60, 4);
+    body.position = {0, 0.2f, 0};
+    body.collider_ground_distance = 0.2f;
+    v = step();
+    CHECK(h.read(a).phase == KILN_FLIGHT_LANDING && v.y == -3);
+    body.collider_ground_distance = 0.01f;
+    step();
+    CHECK(h.stops() == 1);
+    CHECK(h.cancel(a).phase == KILN_FLIGHT_LANDING);
+    body.actor_flags = kReadyBit | kGroundedBit;
+    h.tick();
+    CHECK(h.read(a).phase == KILN_FLIGHT_GROUNDED);
+
+    // Water and no ground one step ahead do break it off.
+    h.floor_at = nullptr;
+    body.actor_flags = kReadyBit | kFlyingBit;
+    body.position = {0, 2, 0};
+    body.collider_ground_distance = 2;
+    KilnFlightState s{}; s.size = sizeof s;
+    const auto profile = h.momentum_profile(20, 8, 20, 24, 2, 90);
+    CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
+    step();
+    step();
+    for (const bool water : {true, false}) {
+        CHECK(h.land(a, KILN_LAND_RUNNING).refusal == KILN_LANDING_OK);
+        step();
+        CHECK(h.read(a).phase == KILN_FLIGHT_LANDING);
+        if (water)
+            h.water_wet = true;
+        else
+            h.floor_at = [](double x, double, double* y) { return *y = 0, x < 0.1; };
+        step();
+        const auto r = h.read(a);
+        CHECK(r.phase == KILN_FLIGHT_AIRBORNE &&
+              r.landing_broken == (water ? uint32_t{KILN_LANDING_WATER} : uint32_t{KILN_LANDING_NO_GROUND}));
+        h.water_wet = false;
+    }
 }
 
 // land starts from a fresh yes; cancel_landing and a broken-off landing fly on.
@@ -2766,6 +3042,9 @@ int main() {
     test_look_schedule();
     test_checked_landing();
     test_running_landing();
+    test_landing_natural_ground();
+    test_landing_on_natural_ground();
+    test_running_on_slopes();
     test_ground_program_dependencies();
     test_ground_cleanup_and_resubmission();
     test_jump_capability_on_world_change();

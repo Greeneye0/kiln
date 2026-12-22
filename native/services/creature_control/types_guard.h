@@ -80,6 +80,9 @@ inline constexpr GuardPath kGuardPaths[] = {
     {"keen::ecs::StopFlyingEvent", "", 16, 0, GuardUse::Landing},
     {"keen::ecs::StopFlyingEvent", "targetId", 8, 4, GuardUse::Landing},
     {"keen::ecs::CurrentTransform", "transform.scale", 40, 12, GuardUse::Landing},
+    {"keen::ecs::MovementColliderConfig", "maxStepHeightVoxels", 8, 4, GuardUse::Landing},
+    {"keen::ecs::MovementColliderConfig", "maxStepHeightProps", 12, 4, GuardUse::Landing},
+    {"keen::ecs::SlopeConfig", "slopeDefinition.slidingAngle", 4, 4, GuardUse::Landing},
     {"keen::ecs::MovementCollider", "isEnabled", 5, 1, GuardUse::Flight},
     {"keen::ecs::MovementCollider", "results.m_isSet", 80, 1, GuardUse::Flight},
     {"keen::ecs::MovementCollider", "results.m_value.groundDistance", 52, 4, GuardUse::Flight},
@@ -99,6 +102,7 @@ struct Layout {
     uint32_t bit_active = 0, bit_ready = 50, bit_dead = 7;
     uint32_t collider_enabled = 5, collider_ground_distance = 52, collider_result_set = 80;
     uint32_t transform_scale = 40;
+    uint32_t step_voxels = 8, step_props = 12, sliding_angle = 4;  // MovementColliderConfig, SlopeConfig
 };
 
 struct GuardResult {
