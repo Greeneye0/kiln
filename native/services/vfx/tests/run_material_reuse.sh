@@ -8,7 +8,8 @@ cook=$here/../cook
 : "${KILN_OUT:=$here/../../../build}"
 out=$KILN_OUT/vfx-material-reuse
 mkdir -p "$out"
-src=("$cook"/{contenthash,ids,budget,starter,shader,spvlink,define,build,texture,material,pack,fingerprint,carry}.cpp "$here/../../../third_party/bc7enc/bc7enc.cpp" "$here/../../../third_party/bc7enc/rgbcx.cpp")
+# every file of cook/, as cook/sources.cmake builds it: a named list went stale when bindings.cpp arrived
+src=("$cook"/*.cpp "$here/../../../third_party/bc7enc/bc7enc.cpp" "$here/../../../third_party/bc7enc/rgbcx.cpp")
 "${CXX:-g++}" -std=c++26 -O2 -ffp-contract=off -fno-fast-math -w -pthread -I"$cook" -I"$here/../../../third_party" \
   "$here/test_material_reuse.cpp" "${src[@]}" -o "$out/test_material_reuse"
 "$out/test_material_reuse" "$@"

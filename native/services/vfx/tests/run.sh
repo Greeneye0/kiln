@@ -25,3 +25,6 @@ bash "$here/run_boot_build.sh"
 bash "$here/run_observer.sh"
 bash "$here/run_pending.sh"
 bash "$here/run_asset_admission.sh"
+# the cook's material records and carry-over index (the whole cook, built with the optimiser)
+bash "$here/run_material_reuse.sh"
+bash "$here/run_carry.sh"
