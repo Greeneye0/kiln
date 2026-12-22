@@ -156,7 +156,7 @@ void arm_collision(KilnOwner owner, Missing missing) {
         g_before.reset();
         g_after.reset();
         constexpr const char* rows[]{kIds, kSweep};
-        missing(rows, "a flying mount still collides with its rider: the movement step cannot be hooked on this game build");
+        missing({rows, 2}, "a flying mount still collides with its rider: the movement step cannot be hooked on this game build");
         return;
     }
     g_second = SecondTap::modify(owner, &second_entity);
