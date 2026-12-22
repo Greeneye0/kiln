@@ -25,8 +25,10 @@ public sealed class UiBlockTests : IDisposable
         public object? Get(string path) => Values.TryGetValue(path, out var v) ? v : throw new KeyNotFoundException(path);
         public bool IsFromServer(string path) => FromServer.Contains(path);
 
+        public Action<string, object?>? OnTrySet { get; set; }
         public bool TrySet(string path, object? value, out string error)
         {
+            OnTrySet?.Invoke(path, value);
             Sets.Add((path, value));
             if (path == "refuses") { error = "refused: not today"; return false; }
             Values[path] = value;
@@ -44,7 +46,7 @@ public sealed class UiBlockTests : IDisposable
         public WindowRuntime Window => window;
         public bool IsOpen { get; private set; }
         public bool Disposed { get; private set; }
-        public void Open() => IsOpen = true;
+        public void Open() { owner.OnSurfaceOpen?.Invoke(window); IsOpen = true; }
         public void Close() => IsOpen = false;
         public void Dispose() { Disposed = true; owner.Surfaces.Remove(this); }
     }
@@ -87,6 +89,8 @@ public sealed class UiBlockTests : IDisposable
         public List<string> Casts { get; } = new();
         public List<string> Commands { get; } = new();
         public (bool Ok, string Message) CommandResult { get; set; } = (true, "done");
+        public Func<string, (bool Ok, string Message)>? OnRunCommand { get; set; }
+        public Action<WindowRuntime>? OnSurfaceOpen { get; set; }
         public bool FailSurfaces { get; set; }
         public bool RealSurfaces { get; set; }
 
@@ -126,7 +130,7 @@ public sealed class UiBlockTests : IDisposable
         public (bool Ok, string Message) RunCommand(string line)
         {
             Commands.Add(line);
-            return CommandResult;
+            return OnRunCommand is { } fn ? fn(line) : CommandResult;
         }
     }
 
@@ -139,8 +143,14 @@ public sealed class UiBlockTests : IDisposable
         public Dictionary<string, double> Slides { get; } = new();
         public Dictionary<string, int> Picks { get; } = new();
         private readonly Stack<string> _ids = new();
+        /// <summary>Runs in the middle of the frame, where a text is drawn.</summary>
+        public Action<string>? OnText { get; init; }
 
-        public void Text(string text, Color? color, bool wrap) => Calls.Add($"text:{text}{(color is { } c ? $"@{c.R:x2}{c.G:x2}{c.B:x2}" : "")}{(wrap ? "~" : "")}");
+        public void Text(string text, Color? color, bool wrap)
+        {
+            Calls.Add($"text:{text}{(color is { } c ? $"@{c.R:x2}{c.G:x2}{c.B:x2}" : "")}{(wrap ? "~" : "")}");
+            OnText?.Invoke(text);
+        }
         public void Disabled(string text) => Calls.Add($"disabled:{text}");
         public bool Button(string label) { Calls.Add($"button:{label}"); return Clicks.Remove(label); }
 
@@ -1680,5 +1690,323 @@ public sealed class UiBlockTests : IDisposable
         Assert.Equal(["windows", "hudLines", "keyBindings"], sections);
         Assert.All(new[] { typeof(WindowBlock), typeof(HudLineBlock), typeof(KeyBindingBlock) },
             t => Assert.Equal(ClientsLevel.Mod, ((BlockClientsAttribute)Attribute.GetCustomAttribute(t, typeof(BlockClientsAttribute))!).Level));
+    }
+
+    // ---- lock isolation (UiLifetime._gate) ---------------------------------------------------------------------------------
+
+    // The limits of the tests that hold a handler on another thread: it stays held for Held at most (a failed test never hangs
+    // the run), and what must not wait for it has Through. On a slow machine that comes late; held up, it never comes.
+    private static readonly TimeSpan Held = TimeSpan.FromSeconds(60), Through = TimeSpan.FromSeconds(30);
+
+    private WindowRuntime Stateful()
+    {
+        Define("stateful", new WindowBlock
+        {
+            Title = "Stateful",
+            State = new Dictionary<string, UiStateDefinition> { ["flag"] = new UiBoolState(false) },
+            Rows = [Text("{state.flag}")],
+        });
+        return Open("stateful");
+    }
+
+    [Fact]
+    public void What_was_clicked_runs_when_a_later_row_throws()
+    {
+        Define("settings", Window(Button("Run", new UiAction { Command = "do it" }), Text("broken")));
+        var window = Open();
+        var frame = new FakeCanvas { OnText = _ => throw new InvalidOperationException("no such text") };
+        frame.Clicks.Add("Run");
+        Assert.Throws<InvalidOperationException>(() => window.Draw(frame));
+        window.Draw(new FakeCanvas());  // the click is not run again by the next frame
+        UiRuntime.Pump();
+        Assert.Equal(["do it"], _game.Commands);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_state_does_not_change_in_the_middle_of_a_frame(bool newWorld)
+    {
+        var window = Stateful();
+        _ = window.State.Enqueue(UiWindowState.WriteKind.Value, "flag", new UiStateValue.Bool(true), null, null, UiStateChangeCause.Api);
+        var before = window.State.Snapshot.Version;
+        Exception? error = null;
+        var tick = new Thread(() =>
+        {
+            try
+            {
+                if (newWorld) window.ResetState();
+                else window.CommitState();
+            }
+            catch (Exception ex) { error = ex; }
+        });
+        UiStateVersion? during = null;
+        window.Draw(new FakeCanvas
+        {
+            OnText = _ =>
+            {
+                tick.Start();
+                tick.Join(100);  // it waits for the frame; without that it is through long before
+                during = window.State.Snapshot.Version;
+            },
+        });
+        Assert.True(tick.Join(Through));
+        Assert.Null(error);
+        Assert.Equal(before, during);
+        Assert.NotEqual(before, window.State.Snapshot.Version);
+    }
+
+    [Fact]
+    public void A_toggle_clicked_while_a_write_is_committed_is_not_lost()
+    {
+        // what a click does runs outside the window's gate, so a commit can come between what the toggle reads
+        var window = Stateful();
+        var previousPost = UiRuntime.PostEvent;
+        UiRuntime.PostEvent = static _ => { };
+        var stop = false;
+        Exception? error = null;
+        var tick = new Thread(() =>
+        {
+            try { while (!Volatile.Read(ref stop)) window.CommitState(); }
+            catch (Exception ex) { error = ex; }
+        });
+        tick.Start();
+        try
+        {
+            for (var i = 0; i < 20_001; i++) UiActions.Run(new StateTogglePlan("flag"), Mod, "test", null, window.State);
+        }
+        finally
+        {
+            Volatile.Write(ref stop, true);
+            var ended = tick.Join(Through);
+            UiRuntime.PostEvent = previousPost;
+            Assert.True(ended);
+        }
+        Assert.Null(error);
+        window.CommitState();
+        Assert.Equal(new UiStateValue.Bool(true), window.State.Snapshot.Values["flag"]);
+        Assert.Equal(20_001ul, window.State.Snapshot.Version.Revision);
+    }
+
+    [Fact]
+    public void A_blocking_command_in_Drain_does_not_hold_UiLifetime_gate()
+    {
+        Define("settings", Window(Button("Run", new UiAction { Command = "slow-cmd" })));
+        var window = Open();
+        var frame = new FakeCanvas();
+        frame.Clicks.Add("Run");
+        window.Draw(frame);
+
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        _game.OnRunCommand = _ =>
+        {
+            entered.Set();
+            if (!release.Wait(Held)) throw new TimeoutException("test did not release RunCommand");
+            return (true, "ok");
+        };
+        Exception? pumpError = null;
+        var pump = new Thread(() =>
+        {
+            try { UiRuntime.Pump(); }
+            catch (Exception ex) { pumpError = ex; }
+        });
+        pump.Start();
+        try
+        {
+            Assert.True(entered.Wait(Through), "Pump did not enter RunCommand");
+            var otherDone = Task.Run(() =>
+            {
+                window.Draw(new FakeCanvas());
+                window.Close();
+                window.Open();
+                window.Dispose();
+            });
+            Assert.True(otherDone.Wait(Through),
+                "UiActions.Drain held UiLifetime._gate across Backend.RunCommand");
+        }
+        finally
+        {
+            release.Set();
+            Assert.True(pump.Join(Through));
+            _game.OnRunCommand = null;
+        }
+        Assert.Null(pumpError);
+    }
+
+    [Fact]
+    public void A_blocking_config_edit_in_Flush_does_not_hold_UiLifetime_gate()
+    {
+        Define("settings", Window(new ToggleRow { Label = "Show", Bind = "config.clock.show" }));
+        var window = Open();
+        var frame = new FakeCanvas();
+        frame.Flips.Add("Show");
+        window.Draw(frame);
+
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        _clock.OnTrySet = (_, _) =>
+        {
+            entered.Set();
+            if (!release.Wait(Held)) throw new TimeoutException("test did not release TrySet");
+        };
+        Exception? pumpError = null;
+        var pump = new Thread(() =>
+        {
+            try { UiRuntime.Pump(); }
+            catch (Exception ex) { pumpError = ex; }
+        });
+        pump.Start();
+        try
+        {
+            Assert.True(entered.Wait(Through), "Pump did not enter TrySet");
+            var otherDone = Task.Run(() =>
+            {
+                window.Draw(new FakeCanvas());
+                window.Dispose();
+            });
+            Assert.True(otherDone.Wait(Through),
+                "UiEdits.Flush held UiLifetime._gate across config TrySet");
+        }
+        finally
+        {
+            release.Set();
+            Assert.True(pump.Join(Through));
+            _clock.OnTrySet = null;
+        }
+        Assert.Null(pumpError);
+    }
+
+    [Fact]
+    public void Cross_window_button_and_key_actions_do_not_nest_UiLifetime_gates()
+    {
+        var mod = Define("b", Window(Text("target")));
+        Define("a", Window(Button("OpenB", new UiAction { OpenWindow = "b" })), mod);
+        var windowA = Open("a");
+        var windowB = UiRuntime.FindWindow(Mod, "b")!;
+
+        using (var entered = new ManualResetEventSlim())
+        using (var release = new ManualResetEventSlim())
+        {
+            _game.OnSurfaceOpen = w =>
+            {
+                if (!ReferenceEquals(w, windowB)) return;
+                entered.Set();
+                if (!release.Wait(Held)) throw new TimeoutException("test did not release Open(b)");
+            };
+            Exception? drawError = null;
+            var drawer = new Thread(() =>
+            {
+                try
+                {
+                    var f = new FakeCanvas();
+                    f.Clicks.Add("OpenB");
+                    windowA.Draw(f);
+                }
+                catch (Exception ex) { drawError = ex; }
+            });
+            drawer.Start();
+            try
+            {
+                Assert.True(entered.Wait(Through), "Draw(a) did not open window b");
+                var otherDone = Task.Run(() =>
+                {
+                    windowA.Draw(new FakeCanvas());
+                    windowA.Close();
+                });
+                Assert.True(otherDone.Wait(Through),
+                    "WindowRuntime.Draw held window A's UiLifetime._gate while opening window B");
+            }
+            finally
+            {
+                release.Set();
+                Assert.True(drawer.Join(Through));
+                _game.OnSurfaceOpen = null;
+            }
+            Assert.Null(drawError);
+        }
+
+        // A key binding in another mod opening window B must not hold its key lifetime's gate across windowB.Open().
+        UiRuntime.Register(new KeyPlan("ui-caller", "open-b", "ui-caller:open-b", new KeyBindingBlock
+        {
+            Key = "F8", Does = new UiAction { OpenWindow = Mod + ":b" },
+        }, KeyChord.Parse("F8"), new WindowActionPlan(Mod, "b", true)));
+        var press = _game.Keys.Single(k => k.Plan.Mod == "ui-caller").Press;
+
+        using (var entered = new ManualResetEventSlim())
+        using (var release = new ManualResetEventSlim())
+        {
+            _game.OnSurfaceOpen = w =>
+            {
+                if (!ReferenceEquals(w, windowB)) return;
+                entered.Set();
+                if (!release.Wait(Held)) throw new TimeoutException("test did not release key Open(b)");
+            };
+            Exception? keyError = null;
+            var presser = new Thread(() =>
+            {
+                try { press(); }
+                catch (Exception ex) { keyError = ex; }
+            });
+            presser.Start();
+            try
+            {
+                Assert.True(entered.Wait(Through), "Key press did not open window b");
+                var otherDone = Task.Run(() => UiRuntime.Forget("ui-caller"));
+                Assert.True(otherDone.Wait(Through),
+                    "UiActions.Run held the key's UiLifetime._gate while opening window B");
+            }
+            finally
+            {
+                release.Set();
+                Assert.True(presser.Join(Through));
+                _game.OnSurfaceOpen = null;
+            }
+            Assert.Null(keyError);
+        }
+    }
+
+    [Fact]
+    public void A_blocking_state_event_in_Pump_does_not_hold_UiLifetime_gate()
+    {
+        var window = Stateful();
+        _ = window.State.Enqueue(UiWindowState.WriteKind.Value, "flag", new UiStateValue.Bool(true), null, null, UiStateChangeCause.Api);
+
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var previousPost = UiRuntime.PostEvent;
+        UiRuntime.PostEvent = e =>
+        {
+            if (e is UiWindowStateChangedEvent)
+            {
+                entered.Set();
+                if (!release.Wait(Held)) throw new TimeoutException("test did not release PostEvent");
+            }
+        };
+        Exception? pumpError = null;
+        var pump = new Thread(() =>
+        {
+            try { UiRuntime.Pump(); }
+            catch (Exception ex) { pumpError = ex; }
+        });
+        pump.Start();
+        try
+        {
+            Assert.True(entered.Wait(Through), "Pump did not post UiWindowStateChangedEvent");
+            var otherDone = Task.Run(() =>
+            {
+                window.Draw(new FakeCanvas());
+                window.Dispose();
+            });
+            Assert.True(otherDone.Wait(Through),
+                "UiRuntime.Pump held UiLifetime._gate across PostEvent");
+        }
+        finally
+        {
+            release.Set();
+            Assert.True(pump.Join(Through));
+            UiRuntime.PostEvent = previousPost;
+        }
+        Assert.Null(pumpError);
     }
 }

@@ -4,9 +4,13 @@
 // wheel, wheel_close (also against an ending frame), the overlay turning off, a callback that opens another wheel, that windows below get no pointer, and that drawing makes
 // geometry without tripping ImGui's asserts.
 #include <cassert>
+#include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <future>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "../wheel.cpp"
@@ -392,6 +396,123 @@ int main() {
     CHECK(kui::wheel_close(h) == KILN_OK);
     kui::finish(taken, 1);  // the frame's pick arrives after the close
     CHECK(g_results.empty() && !kui::wheel_active());
+
+    // ---- per-wheel close isolation: a blocked wheel callback does not block closing another wheel or an unrelated handle ----
+    // The callback stays held for kHeld at most (a failed check never hangs the run); what must get past it has kThrough:
+    // on a slow machine that comes late, held up it never comes.
+    {
+        static constexpr std::chrono::seconds kHeld{60}, kThrough{30};
+        struct BlockCtx {
+            std::mutex mu;
+            std::condition_variable cv;
+            bool entered = false;
+            bool release = false;
+            std::atomic<bool> finished{false};
+            int choice = -99;
+        };
+        auto blocking_cb = [](int32_t choice, void* user) {
+            auto* ctx = static_cast<BlockCtx*>(user);
+            ctx->choice = choice;
+            std::unique_lock<std::mutex> lk(ctx->mu);
+            ctx->entered = true;
+            ctx->cv.notify_all();
+            ctx->cv.wait_for(lk, kHeld, [&] { return ctx->release; });
+            ctx->finished.store(true, std::memory_order_release);
+        };
+        // Case 1: wheel 1's callback blocks; wheel 2 opens and closes without waiting on wheel 1.
+        {
+            BlockCtx ctx;
+            KilnHandle h1 = 0, h2 = 0;
+            CHECK(kui::wheel_open(7, &d, blocking_cb, &ctx, &h1) == KILN_OK);
+            std::shared_ptr<kui::Wheel> w1;
+            {
+                std::lock_guard<std::mutex> lk(kui::g_mu);
+                w1 = kui::g_wheel;
+            }
+            std::thread render([&] { kui::finish(w1, 1); });
+            {
+                std::unique_lock<std::mutex> lk(ctx.mu);
+                CHECK(ctx.cv.wait_for(lk, kThrough, [&] { return ctx.entered; }));
+            }
+            CHECK(kui::wheel_open(8, &d, on_result, nullptr, &h2) == KILN_OK);
+            std::promise<KilnResult> close_p;
+            auto close_f = close_p.get_future();
+            std::thread closer([&] { close_p.set_value(kui::wheel_close(h2)); });
+            const bool fast = close_f.wait_for(kThrough) == std::future_status::ready;
+            CHECK(fast);
+            {
+                std::lock_guard<std::mutex> lk(ctx.mu);
+                ctx.release = true;
+                ctx.cv.notify_all();
+            }
+            render.join();
+            closer.join();
+            if (fast) CHECK(close_f.get() == KILN_OK);
+            CHECK(!kui::wheel_active() && ctx.choice == 1);
+        }
+        // Case 2: wheel 1's callback blocks; closing an unrelated / already-retired handle does not wait on wheel 1.
+        {
+            BlockCtx ctx;
+            KilnHandle h1 = 0, h2 = 0;
+            CHECK(kui::wheel_open(7, &d, blocking_cb, &ctx, &h1) == KILN_OK);
+            std::shared_ptr<kui::Wheel> w1;
+            {
+                std::lock_guard<std::mutex> lk(kui::g_mu);
+                w1 = kui::g_wheel;
+            }
+            std::thread render([&] { kui::finish(w1, 2); });
+            {
+                std::unique_lock<std::mutex> lk(ctx.mu);
+                CHECK(ctx.cv.wait_for(lk, kThrough, [&] { return ctx.entered; }));
+            }
+            CHECK(kui::wheel_open(9, &d, on_result, nullptr, &h2) == KILN_OK);
+            kui::wheel_owner_retired(9);  // clears g_wheel without calling h2's callback
+            std::promise<KilnResult> close_p;
+            auto close_f = close_p.get_future();
+            std::thread closer([&] { close_p.set_value(kui::wheel_close(h2)); });
+            const bool fast = close_f.wait_for(kThrough) == std::future_status::ready;
+            CHECK(fast);
+            {
+                std::lock_guard<std::mutex> lk(ctx.mu);
+                ctx.release = true;
+                ctx.cv.notify_all();
+            }
+            render.join();
+            closer.join();
+            if (fast) CHECK(close_f.get() == KILN_ERR_NOT_FOUND);
+        }
+        // Case 3: closing wheel 1's OWN handle still waits for wheel 1's running callback to return.
+        {
+            BlockCtx ctx;
+            KilnHandle h1 = 0;
+            CHECK(kui::wheel_open(7, &d, blocking_cb, &ctx, &h1) == KILN_OK);
+            std::shared_ptr<kui::Wheel> w1;
+            {
+                std::lock_guard<std::mutex> lk(kui::g_mu);
+                w1 = kui::g_wheel;
+            }
+            std::thread render([&] { kui::finish(w1, 0); });
+            {
+                std::unique_lock<std::mutex> lk(ctx.mu);
+                CHECK(ctx.cv.wait_for(lk, kThrough, [&] { return ctx.entered; }));
+            }
+            std::promise<KilnResult> close_p;
+            auto close_f = close_p.get_future();
+            std::thread closer([&] { close_p.set_value(kui::wheel_close(h1)); });
+            CHECK(close_f.wait_for(std::chrono::milliseconds(50)) == std::future_status::timeout);
+            CHECK(!ctx.finished.load(std::memory_order_acquire));
+            {
+                std::lock_guard<std::mutex> lk(ctx.mu);
+                ctx.release = true;
+                ctx.cv.notify_all();
+            }
+            CHECK(close_f.wait_for(kThrough) == std::future_status::ready);
+            CHECK(ctx.finished.load(std::memory_order_acquire));
+            render.join();
+            closer.join();
+            CHECK(close_f.get() == KILN_ERR_NOT_FOUND);
+        }
+    }
 
     // ---- the overlay turned off with a wheel open: cancelled once, the input released ----
     CHECK(kui::wheel_open(7, &d, on_result, nullptr, &h) == KILN_OK && kui::capturing());

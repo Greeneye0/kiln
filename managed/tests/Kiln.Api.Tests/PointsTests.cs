@@ -328,4 +328,184 @@ public sealed class PointsTests : KilnTest
         Assert.Equal([other], r.AllLinks);
         Assert.Empty(p.Links);
     }
+
+    // The limits of the tests that hold a handler on another thread: it stays held for Held at most (a failed test never hangs
+    // the run), and what must not wait for it has Through. On a slow machine that comes late; held up, it never comes.
+    private static readonly TimeSpan Held = TimeSpan.FromSeconds(60), Through = TimeSpan.FromSeconds(30);
+
+    private sealed class HangOrderList(ManualResetEventSlim entered, ManualResetEventSlim release) : IReadOnlyList<string>
+    {
+        public int Count => 1;
+        public string this[int index] => "other";
+        public IEnumerator<string> GetEnumerator()
+        {
+            entered.Set();
+            if (!release.Wait(Held)) throw new TimeoutException("test did not release HangOrderList");
+            yield return "other";
+        }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Fact]
+    public void ABlockingPointOrderListDoesNotHoldPointsLocks()
+    {
+        // Shared Points.Observe: must not hold Points.Watched or PointRegistry._lock while copying order.Before/After.
+        var modA = NewMod("hang-pts-a");
+        var modB = NewMod("other-pts-b");
+        try
+        {
+            using var entered = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            Exception? bgError = null;
+            var bg = new Thread(() =>
+            {
+                try
+                {
+                    As(modA, () => Points.Observe<int, int>($"{modB.Info.Id}:pt", (_, _) => { },
+                        new PointOrder { Before = new HangOrderList(entered, release) }));
+                }
+                catch (Exception e) { bgError = e; }
+            });
+            bg.Start();
+            try
+            {
+                Assert.True(entered.Wait(Through));
+                var otherDone = Task.Run(() =>
+                {
+                    As(modB, () => Points.Define<int, int>("pt", PointMode.Observe));
+                    modB.Retire();
+                });
+                Assert.True(otherDone.Wait(Through), "Points.Observe held Points locks across IReadOnlyList enumeration");
+            }
+            finally
+            {
+                release.Set();
+                Assert.True(bg.Join(Through));
+            }
+            Assert.Null(bgError);
+        }
+        finally
+        {
+            modA.Retire();
+            modB.Retire();
+        }
+
+        // Private PointRegistry.Extend: must not hold _lock while copying order.After.
+        {
+            var r = new PointRegistry();
+            using var entered = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            Exception? bgError = null;
+            var bg = new Thread(() =>
+            {
+                try
+                {
+                    r.Extend<int, int>("a", "o:p", (_, v) => Set(v), new PointOrder { After = new HangOrderList(entered, release) });
+                }
+                catch (Exception e) { bgError = e; }
+            });
+            bg.Start();
+            try
+            {
+                Assert.True(entered.Wait(Through));
+                var otherDone = Task.Run(() => r.Define<int, int>("o", "p", PointMode.Override));
+                Assert.True(otherDone.Wait(Through), "PointRegistry.Extend held _lock across IReadOnlyList enumeration");
+            }
+            finally
+            {
+                release.Set();
+                Assert.True(bg.Join(Through));
+            }
+            Assert.Null(bgError);
+        }
+    }
+
+    [Fact]
+    public void ABlockingPointRegistryLogDoesNotHoldPointsLocks()
+    {
+        // Private PointRegistry: cycle notice must run outside _lock.
+        {
+            var r = new PointRegistry();
+            var p = r.Define<int, int>("o", "p", PointMode.Override);
+            r.Extend<int, int>("a", p.Name, (_, v) => Set(v + 1), new PointOrder { Before = ["b"] });
+            using var entered = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            var notes = new List<string>();
+            r.Log = line =>
+            {
+                notes.Add(line);
+                entered.Set();
+                if (!release.Wait(Held)) throw new TimeoutException("test did not release PointRegistry.Log");
+            };
+            var bg = new Thread(() => r.Extend<int, int>("b", p.Name, (_, v) => Set(v + 2), new PointOrder { Before = ["a"] }));
+            bg.Start();
+            try
+            {
+                Assert.True(entered.Wait(Through));
+                var otherDone = Task.Run(() =>
+                {
+                    r.Define<int, int>("other", "p", PointMode.Override);
+                    r.RemoveOwner("other");
+                });
+                Assert.True(otherDone.Wait(Through), "PointRegistry held _lock across Log callback");
+            }
+            finally
+            {
+                release.Set();
+                Assert.True(bg.Join(Through));
+            }
+            Assert.Contains(notes, n => n.Contains("before/after"));
+        }
+
+        // Shared Points.Shared: cycle notice must run outside BOTH Points.Watched and PointRegistry._lock.
+        var previousLog = Points.Shared.Log;
+        var modO = NewMod("shared-log-o");
+        var modA = NewMod("shared-log-a");
+        var modB = NewMod("shared-log-b");
+        var modC = NewMod("shared-log-c");
+        try
+        {
+            var p = As(modO, () => Points.Define<int, int>("cycle", PointMode.Override));
+            As(modA, () => Points.Extend<int, int>(p.Name, (_, v) => Set(v + 1), new PointOrder { Before = [modB.Info.Id] }));
+            using var entered = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            var notes = new List<string>();
+            Points.Shared.Log = line =>
+            {
+                lock (notes) notes.Add(line);
+                if (line.Contains("before/after"))
+                {
+                    entered.Set();
+                    if (!release.Wait(Held)) throw new TimeoutException("test did not release Points.Shared.Log");
+                }
+            };
+            var bg = new Thread(() => As(modB, () => Points.Extend<int, int>(p.Name, (_, v) => Set(v + 2), new PointOrder { Before = [modA.Info.Id] })));
+            bg.Start();
+            try
+            {
+                Assert.True(entered.Wait(Through));
+                var otherDone = Task.Run(() =>
+                {
+                    As(modC, () => Points.Define<int, int>("other", PointMode.Observe));
+                    modC.Retire();
+                });
+                Assert.True(otherDone.Wait(Through), "Points.Extend held Watched or _lock across Points.Shared.Log");
+            }
+            finally
+            {
+                Points.Shared.Log = previousLog;
+                release.Set();
+                Assert.True(bg.Join(Through));
+            }
+            Assert.Contains(notes, n => n.Contains("before/after"));
+        }
+        finally
+        {
+            Points.Shared.Log = previousLog;
+            modC.Retire();
+            modB.Retire();
+            modA.Retire();
+            modO.Retire();
+        }
+    }
 }
