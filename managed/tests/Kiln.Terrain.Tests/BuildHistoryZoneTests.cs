@@ -106,7 +106,7 @@ public sealed class BuildHistoryZoneTests
         zones.Add(7, new(x0 + .1, y + .1, z + .1), new(x1 - .1, y + .4, z + .4));
         FakeBuildTable.ResetCounts();
 
-        var undo = await kiln.Run(() => Build.Undo($"player:{actor}", null, Zoned(actor)));
+        var undo = await kiln.Run(() => Build.UndoWith($"player:{actor}", null, Zoned(actor)));
 
         Assert.NotNull(undo);
         Assert.Equal((BuildRefusal.Zone, 7u), (undo!.Refusal, undo.Zone));
@@ -119,7 +119,7 @@ public sealed class BuildHistoryZoneTests
         AssertUntouched(kiln, actor, placed);
 
         zones.Clear();
-        var again = await kiln.Run(() => Build.Undo($"player:{actor}", null, Zoned(actor)));
+        var again = await kiln.Run(() => Build.UndoWith($"player:{actor}", null, Zoned(actor)));
         Assert.True(again!.Complete, again.Reason);
         Assert.Equal(BuildRefusal.None, again.Refusal);
         Assert.Null(again.RefusedAt);
@@ -133,7 +133,13 @@ public sealed class BuildHistoryZoneTests
         using var zones = new TestZones { Always = 9 };
         const string owner = "player:95204";
         Fill(kiln, A, 2, As(95204));
-        // each of these compiles as it did and means the same
+        // the released methods keep one overload each (the new forms have names of their own), so their method groups
+        // and each of these calls compile as they did and mean the same
+        var undoGroup = Build.Undo;
+        var redoGroup = Build.Redo;
+        var entryGroup = Build.UndoEntry;
+        var releaseGroup = Build.Release;
+        Assert.All(new Delegate[] { undoGroup, redoGroup, entryGroup, releaseGroup }, Assert.NotNull);
         var a = await kiln.Run(() => Build.Undo(owner, null));
         var b = await kiln.Run(() => Build.Redo(owner));
         var entry = Assert.Single(Build.History(owner));
@@ -145,8 +151,8 @@ public sealed class BuildHistoryZoneTests
         var g = await kiln.Run(() => Build.Redo(null));
         Assert.All(new[] { a, b, c, d, e, f, g }, r => Assert.True(r!.Complete, r.Reason));
         Assert.All(new[] { a, b, c, d, e, f, g }, r => Assert.Equal(2, r!.CellsRestored));
-        var h = await kiln.Run(() => Build.Redo(owner, null, new BuildHistoryOptions { Actor = new(95204) }));
-        var i = await kiln.Run(() => Build.Undo(owner, null, new BuildHistoryOptions()));
+        var h = await kiln.Run(() => Build.RedoWith(owner, null, new BuildHistoryOptions { Actor = new(95204) }));
+        var i = await kiln.Run(() => Build.UndoWith(owner, null, new BuildHistoryOptions()));
         Assert.True(h!.Complete && i!.Complete);
         Assert.Empty(zones.Asked);
     }
@@ -155,9 +161,9 @@ public sealed class BuildHistoryZoneTests
     public async Task Null_options_are_refused()
     {
         using var kiln = Start();
-        await Assert.ThrowsAsync<ArgumentNullException>(() => kiln.Run(() => Build.Undo("player:95205", null, null!)));
-        await Assert.ThrowsAsync<ArgumentNullException>(() => kiln.Run(() => Build.Redo("player:95205", null, null!)));
-        await Assert.ThrowsAsync<ArgumentNullException>(() => kiln.Run(() => Build.UndoEntry(1, null, null!)));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => kiln.Run(() => Build.UndoWith("player:95205", null, null!)));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => kiln.Run(() => Build.RedoWith("player:95205", null, null!)));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => kiln.Run(() => Build.UndoEntryWith(1, null, null!)));
         Assert.Throws<ArgumentNullException>(() => kiln.Run(() => Build.CheckUndo(1, null!)));
     }
 
@@ -168,7 +174,7 @@ public sealed class BuildHistoryZoneTests
         using var zones = new TestZones();
         const string owner = "player:95206";
         Fill(kiln, Big, 3, As(95206));
-        var task = kiln.Run(() => Build.Undo(owner, null, Zoned(95206)));
+        var task = kiln.Run(() => Build.UndoWith(owner, null, Zoned(95206)));
         Assert.False(task.IsCompleted);
         zones.Add(5, new(0, 0, 0), new(100, 100, 100));
         kiln.StepUntil(() => task.IsCompleted, 10);
@@ -182,7 +188,7 @@ public sealed class BuildHistoryZoneTests
         Assert.Empty(Build.RedoHistory(owner));
 
         zones.Clear();
-        var task2 = kiln.Run(() => Build.Undo(owner, null, Zoned(95206)));
+        var task2 = kiln.Run(() => Build.UndoWith(owner, null, Zoned(95206)));
         kiln.StepUntil(() => task2.IsCompleted, 10);
         var finished = (await task2)!;
         Assert.True(finished.Complete, finished.Reason);
@@ -202,13 +208,13 @@ public sealed class BuildHistoryZoneTests
         Fill(kiln, A, 2, As(95207));
         using (new TestZones { Always = uint.MaxValue })
         {
-            var undo = (await kiln.Run(() => Build.Undo(owner, null, Zoned(95207))))!;
+            var undo = (await kiln.Run(() => Build.UndoWith(owner, null, Zoned(95207))))!;
             Assert.Equal((BuildRefusal.Zone, uint.MaxValue), (undo.Refusal, undo.Zone));
             Assert.Contains("could not be checked", undo.Reason);
         }
         // no hook and no zone check on this server: kiln.gameplay cannot answer
         FakeZoneBox.Remove();
-        var none = (await kiln.Run(() => Build.Undo(owner, null, Zoned(95207))))!;
+        var none = (await kiln.Run(() => Build.UndoWith(owner, null, Zoned(95207))))!;
         Assert.Equal((BuildRefusal.Zone, uint.MaxValue), (none.Refusal, none.Zone));
         Assert.Equal(2, Count(kiln, A, Voxel.Of(2)));
         Assert.Single(Build.History(owner));
@@ -221,7 +227,7 @@ public sealed class BuildHistoryZoneTests
         using var zones = new TestZones();
         Entry(kiln, 95208);
         Assert.Empty(zones.Asked);
-        var undo = (await kiln.Run(() => Build.Undo("player:95208", null, Zoned(95208))))!;
+        var undo = (await kiln.Run(() => Build.UndoWith("player:95208", null, Zoned(95208))))!;
         Assert.True(undo.Complete, undo.Reason);
         Assert.All(zones.Asked, q => Assert.Equal(new EntityId(95208), q.Actor));
         void Asked(GameplayActions actions, double x0, double y0, double z0, double x1, double y1, double z1) =>
@@ -250,7 +256,7 @@ public sealed class BuildHistoryZoneTests
         zones.Add(4, new(32.6, 52.1, 32.1), new(32.9, 52.4, 32.4));  // cell 65, a gap between the first two parts
         var check = kiln.Run(() => Build.CheckUndo(Build.History(owner)[0].Id, Zoned(95209)));
         Assert.True(check.Ok, check.Reason);
-        var undo = kiln.Run(() => Build.Undo(owner, null, Zoned(95209)));
+        var undo = kiln.Run(() => Build.UndoWith(owner, null, Zoned(95209)));
         kiln.StepUntil(() => undo.IsCompleted, 10);
         Assert.True((await undo)!.Complete, undo.Result!.Reason);
     }
@@ -281,7 +287,7 @@ public sealed class BuildHistoryZoneTests
         // the undo itself asks each slice again right before writing it
         zones.Asked.Clear();
         clock.Restart();
-        var undo = kiln.Run(() => Build.Undo(owner, null, Zoned(95210)));
+        var undo = kiln.Run(() => Build.UndoWith(owner, null, Zoned(95210)));
         kiln.StepUntil(() => undo.IsCompleted, 20);
         clock.Stop();
         Assert.True(undo.Result!.Complete, undo.Result.Reason);
@@ -325,7 +331,7 @@ public sealed class BuildHistoryZoneTests
         var asked = new List<uint>();
         var options = new BuildHistoryOptions { BasePermission = b => { asked.Add(b.Altar.Value); return false; } };
         FakeBuildTable.ResetCounts();
-        var undo = (await kiln.Run(() => Build.Undo(owner, null, options)))!;
+        var undo = (await kiln.Run(() => Build.UndoWith(owner, null, options)))!;
         Assert.Equal((BuildRefusal.Base, 700u), (undo.Refusal, undo.Zone));
         Assert.Equal(B, undo.RefusedAt);
         Assert.Contains("altar 700", undo.Reason);
@@ -333,7 +339,7 @@ public sealed class BuildHistoryZoneTests
         Assert.Equal(0, FakeBuildTable.Commits);
         AssertUntouched(kiln, 95211, placed);
 
-        var allowed = (await kiln.Run(() => Build.Undo(owner, null, options with { BasePermission = _ => true })))!;
+        var allowed = (await kiln.Run(() => Build.UndoWith(owner, null, options with { BasePermission = _ => true })))!;
         Assert.True(allowed.Complete, allowed.Reason);
     }
 
@@ -344,7 +350,7 @@ public sealed class BuildHistoryZoneTests
         const string owner = "player:95212";
         Fill(kiln, A, 2, As(95212));
         Base(702, new(32.5, 52.25, 32.25), 2);
-        var undo = (await kiln.Run(() => Build.Undo(owner, null, new BuildHistoryOptions { RespectZones = false })))!;
+        var undo = (await kiln.Run(() => Build.UndoWith(owner, null, new BuildHistoryOptions { RespectZones = false })))!;
         Assert.True(undo.Complete, undo.Reason);
     }
 
@@ -355,7 +361,7 @@ public sealed class BuildHistoryZoneTests
         const string owner = "player:95213";
         Fill(kiln, Big, 3, As(95213));
         var options = new BuildHistoryOptions { BasePermission = _ => false };
-        var task = kiln.Run(() => Build.Undo(owner, null, options));
+        var task = kiln.Run(() => Build.UndoWith(owner, null, options));
         Base(703, new(36, 56, 40), 20);
         kiln.StepUntil(() => task.IsCompleted, 10);
         var stopped = (await task)!;
@@ -373,13 +379,13 @@ public sealed class BuildHistoryZoneTests
         var fail = false;
         var options = new BuildHistoryOptions { BasePermission = _ => fail ? throw new InvalidOperationException("mine") : true };
         Base(704, new(36, 56, 40), 20);
-        var task = kiln.Run(() => Build.Undo(owner, null, options));
+        var task = kiln.Run(() => Build.UndoWith(owner, null, options));
         fail = true;
         kiln.StepUntil(() => task.IsCompleted, 10);
         Assert.Equal("mine", (await Assert.ThrowsAsync<InvalidOperationException>(() => task)).Message);
         Assert.Equal(6144, Count(kiln, Big, Voxel.Of(3)));
         fail = false;
-        var next = kiln.Run(() => Build.Undo(owner, null, options));
+        var next = kiln.Run(() => Build.UndoWith(owner, null, options));
         kiln.StepUntil(() => next.IsCompleted, 10);
         Assert.True((await next)!.Complete, next.Result!.Reason);
         Assert.Equal(8192, next.Result!.CellsRestored);
@@ -396,7 +402,7 @@ public sealed class BuildHistoryZoneTests
         var asked = 0;
         // the box's last slices lie in the base; its first one does not
         Base(705, new(36, 56, 47), 2);
-        var task = kiln.As(mod, () => Build.Undo(owner, null, new BuildHistoryOptions { BasePermission = _ => { asked++; return true; } }));
+        var task = kiln.As(mod, () => Build.UndoWith(owner, null, new BuildHistoryOptions { BasePermission = _ => { asked++; return true; } }));
         var before = asked;
         kiln.Unload(mod, checkCollected: false);
         kiln.Step(10);  // (the mod's own task never completes: its scheduler is gone)
@@ -467,7 +473,7 @@ public sealed class BuildHistoryZoneTests
         Fill(kiln, Big, 3, As(95217));
         using var cancel = new CancellationTokenSource();
         var first = kiln.Run(() => Build.Undo("player:95217"));
-        var queued = kiln.Run(() => Build.Redo(owner, null, new BuildHistoryOptions { CancellationToken = cancel.Token }));
+        var queued = kiln.Run(() => Build.RedoWith(owner, null, new BuildHistoryOptions { CancellationToken = cancel.Token }));
         cancel.Cancel();
         kiln.StepUntil(() => first.IsCompleted && queued.IsCompleted, 20);
         Assert.True((await first)!.Complete);
@@ -476,7 +482,7 @@ public sealed class BuildHistoryZoneTests
         Assert.Equal(8192, Count(kiln, Big, Voxel.Air));
         Assert.Single(Build.RedoHistory(owner));
 
-        var already = (await kiln.Run(() => Build.Redo(owner, null, new BuildHistoryOptions { CancellationToken = cancel.Token })))!;
+        var already = (await kiln.Run(() => Build.RedoWith(owner, null, new BuildHistoryOptions { CancellationToken = cancel.Token })))!;
         Assert.Equal((BuildRefusal.Canceled, 0L), (already.Refusal, already.CellsRestored));
         Assert.Equal(8192, Count(kiln, Big, Voxel.Air));
     }
@@ -488,7 +494,7 @@ public sealed class BuildHistoryZoneTests
         const string owner = "player:95218";
         Fill(kiln, Big, 3, As(95218));
         using var cancel = new CancellationTokenSource();
-        var task = kiln.Run(() => Build.Undo(owner, null, new BuildHistoryOptions { CancellationToken = cancel.Token }));
+        var task = kiln.Run(() => Build.UndoWith(owner, null, new BuildHistoryOptions { CancellationToken = cancel.Token }));
         kiln.Step();
         cancel.Cancel();
         kiln.StepUntil(() => task.IsCompleted, 10);
@@ -619,7 +625,7 @@ public sealed class BuildHistoryZoneTests
         zones.Add(6, new(32.1, 52.1, 32.1), new(32.4, 52.4, 32.4), GameplayActions.Terraform);
         var options = new BuildOptions { Actor = new(95223), Flags = BuildFlags.RespectZones };
 
-        var refused = kiln.Run(() => Build.Release(A, options));
+        var refused = kiln.Run(() => Build.ReleaseWith(A, options));
         Assert.Equal((false, BuildRefusal.Zone, 6u, 0L), (refused.Ok, refused.Refusal, refused.Zone, refused.Chunks));
         Assert.Contains("zone 6", refused.Reason);
         Assert.False(string.IsNullOrEmpty(refused.DisplayName));
@@ -627,13 +633,13 @@ public sealed class BuildHistoryZoneTests
         Assert.Equal(GameplayActions.Terraform, Assert.Single(zones.Asked).Actions);
 
         zones.Clear();
-        var released = kiln.Run(() => Build.Release(A, options));
+        var released = kiln.Run(() => Build.ReleaseWith(A, options));
         Assert.Equal((true, 3L), (released.Ok, released.Chunks));
         Assert.Null(released.Reason);
 
         zones.Add(6, new(32.1, 52.1, 32.1), new(32.4, 52.4, 32.4));
         zones.Asked.Clear();
-        Assert.Equal(3, kiln.Run(() => Build.Release(A, new BuildOptions())).Chunks);  // no flag, no question
+        Assert.Equal(3, kiln.Run(() => Build.ReleaseWith(A, new BuildOptions())).Chunks);  // no flag, no question
         Assert.Equal(3, kiln.Run(() => Build.Release(A)));
         Assert.Empty(zones.Asked);
     }

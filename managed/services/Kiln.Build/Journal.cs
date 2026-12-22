@@ -878,17 +878,17 @@ public static partial class Build
     /// later, the entry keeps what is left and the next undo of it goes on. Since 1.0.</summary>
     /// <remarks>Late calls as <see cref="Undo(string?, TimeSpan?)"/>.</remarks>
     [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
-    public static Task<UndoResult?> Undo(string? owner, TimeSpan? timeout, BuildHistoryOptions options) =>
+    public static Task<UndoResult?> UndoWith(string? owner, TimeSpan? timeout, BuildHistoryOptions options) =>
         UndoFor(Assembly.GetCallingAssembly(), owner, timeout, new HistoryGate(options));
     /// <summary><see cref="UndoEntry(long, TimeSpan?)"/> as <paramref name="options"/> say; see
-    /// <see cref="Undo(string?, TimeSpan?, BuildHistoryOptions)"/>. Since 1.0.</summary>
+    /// <see cref="UndoWith(string?, TimeSpan?, BuildHistoryOptions)"/>. Since 1.0.</summary>
     [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
-    public static Task<UndoResult?> UndoEntry(long id, TimeSpan? timeout, BuildHistoryOptions options) =>
+    public static Task<UndoResult?> UndoEntryWith(long id, TimeSpan? timeout, BuildHistoryOptions options) =>
         UndoEntryFor(Assembly.GetCallingAssembly(), id, timeout, new HistoryGate(options));
     /// <summary><see cref="Redo(string?, TimeSpan?)"/> as <paramref name="options"/> say; see
-    /// <see cref="Undo(string?, TimeSpan?, BuildHistoryOptions)"/>. Since 1.0.</summary>
+    /// <see cref="UndoWith(string?, TimeSpan?, BuildHistoryOptions)"/>. Since 1.0.</summary>
     [TickThreadOnly, RequiresCapability("build.transactions"), MethodImpl(MethodImplOptions.NoInlining)]
-    public static Task<UndoResult?> Redo(string? owner, TimeSpan? timeout, BuildHistoryOptions options) =>
+    public static Task<UndoResult?> RedoWith(string? owner, TimeSpan? timeout, BuildHistoryOptions options) =>
         RedoFor(Assembly.GetCallingAssembly(), owner, timeout, new HistoryGate(options));
 
     /// <summary>Whether the undo of the entry <paramref name="id"/> (or its redo, when it is on the redo list) would be
@@ -910,7 +910,7 @@ public static partial class Build
         var e = Journal.Find(id);
         if (e is null) redo = (e = Journal.FindRedo(id)) is not null;
         if (e is null) return new(id, false, false, BuildRefusal.None, 0, null);
-        var gate = new HistoryGate(options) { Mod = ModContext.CurrentMod ?? mod };
+        var gate = new HistoryGate(options) { Mod = mod };
         var no = gate.Canceled ? HistoryRefusal.Canceled : gate.Refuses(e.Reversal ?? new JournalReversal(e, redo));
         return new(id, true, redo, no?.Refusal ?? BuildRefusal.None, no?.Zone ?? 0, no?.At) { Label = e.Label };
     }

@@ -76,12 +76,12 @@ override Kiln.UndoCheckResult.ToString() -> string!
 static Kiln.Build.CheckUndo(long id, Kiln.BuildHistoryOptions! options) -> Kiln.UndoCheckResult!
 static Kiln.BuildHistoryOptions.operator !=(Kiln.BuildHistoryOptions? left, Kiln.BuildHistoryOptions? right) -> bool
 static Kiln.BuildHistoryOptions.operator ==(Kiln.BuildHistoryOptions? left, Kiln.BuildHistoryOptions? right) -> bool
-static Kiln.Build.Redo(string? owner, System.TimeSpan? timeout, Kiln.BuildHistoryOptions! options) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!
-static Kiln.Build.Release(Kiln.CellBox box, Kiln.BuildOptions! options) -> Kiln.BuildReleaseResult!
+static Kiln.Build.RedoWith(string? owner, System.TimeSpan? timeout, Kiln.BuildHistoryOptions! options) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!
+static Kiln.Build.ReleaseWith(Kiln.CellBox box, Kiln.BuildOptions! options) -> Kiln.BuildReleaseResult!
 static Kiln.BuildReleaseResult.operator !=(Kiln.BuildReleaseResult? left, Kiln.BuildReleaseResult? right) -> bool
 static Kiln.BuildReleaseResult.operator ==(Kiln.BuildReleaseResult? left, Kiln.BuildReleaseResult? right) -> bool
-static Kiln.Build.UndoEntry(long id, System.TimeSpan? timeout, Kiln.BuildHistoryOptions! options) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!
-static Kiln.Build.Undo(string? owner, System.TimeSpan? timeout, Kiln.BuildHistoryOptions! options) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!
+static Kiln.Build.UndoEntryWith(long id, System.TimeSpan? timeout, Kiln.BuildHistoryOptions! options) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!
+static Kiln.Build.UndoWith(string? owner, System.TimeSpan? timeout, Kiln.BuildHistoryOptions! options) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!
 static Kiln.UndoCheckResult.operator !=(Kiln.UndoCheckResult? left, Kiln.UndoCheckResult? right) -> bool
 static Kiln.UndoCheckResult.operator ==(Kiln.UndoCheckResult? left, Kiln.UndoCheckResult? right) -> bool
 Kiln.BuildEditEvent.ReversedId.get -> long

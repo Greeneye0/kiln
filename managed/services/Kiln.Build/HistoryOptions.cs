@@ -3,9 +3,9 @@
 // The questions themselves are HistoryGate.cs.
 namespace Kiln;
 
-/// <summary>How one undo or redo goes: <see cref="Build.Undo(string?, TimeSpan?, BuildHistoryOptions)"/>,
-/// <see cref="Build.Redo(string?, TimeSpan?, BuildHistoryOptions)"/>,
-/// <see cref="Build.UndoEntry(long, TimeSpan?, BuildHistoryOptions)"/> and <see cref="Build.CheckUndo"/>. With nothing set it
+/// <summary>How one undo or redo goes: <see cref="Build.UndoWith(string?, TimeSpan?, BuildHistoryOptions)"/>,
+/// <see cref="Build.RedoWith(string?, TimeSpan?, BuildHistoryOptions)"/>,
+/// <see cref="Build.UndoEntryWith(long, TimeSpan?, BuildHistoryOptions)"/> and <see cref="Build.CheckUndo"/>. With nothing set it
 /// behaves as the calls without options: it asks no zone and no base. Since 1.0.</summary>
 public sealed record BuildHistoryOptions
 {
@@ -75,7 +75,7 @@ public sealed record UndoCheckResult(long Id, bool Found, bool Redo, BuildRefusa
     public string DisplayName => string.IsNullOrEmpty(Label) ? $"history entry {Id}" : Label;
 }
 
-/// <summary>What <see cref="Build.Release(CellBox, BuildOptions)"/> did. Since 1.0.</summary>
+/// <summary>What <see cref="Build.ReleaseWith(CellBox, BuildOptions)"/> did. Since 1.0.</summary>
 /// <param name="Box">The cells that were asked for.</param>
 /// <param name="Chunks">The 16 m chunks released.</param>
 /// <param name="Refusal">Why nothing was released; <see cref="BuildRefusal.None"/> when it was not refused.</param>

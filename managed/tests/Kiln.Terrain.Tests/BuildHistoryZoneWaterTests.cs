@@ -30,7 +30,7 @@ public sealed partial class WaterTests
         FakeBuildTable.ResetCounts();
         var options = new BuildHistoryOptions { Actor = new(95250), RespectZones = true };
 
-        var undo = (await kiln.Run(() => Build.Undo(owner, null, options)))!;
+        var undo = (await kiln.Run(() => Build.UndoWith(owner, null, options)))!;
 
         Assert.Equal((BuildRefusal.Zone, 11u), (undo.Refusal, undo.Zone));
         Assert.Equal(new CellBox(Box.X - 1, Box.Y, Box.Z - 1, 3, Box.SizeY, 3), undo.RefusedAt);
@@ -43,7 +43,7 @@ public sealed partial class WaterTests
         Assert.Empty(Build.RedoHistory(owner));
 
         zones.Clear();
-        var again = (await kiln.Run(() => Build.Undo(owner, null, options)))!;
+        var again = (await kiln.Run(() => Build.UndoWith(owner, null, options)))!;
         Assert.True(again.Complete, again.Reason);
         Assert.Equal(0, Wet(f));
         Assert.Contains(zones.Asked, q => q.Actions == (GameplayActions.Build | GameplayActions.Terraform)
@@ -60,12 +60,12 @@ public sealed partial class WaterTests
         var full = Wet(f);
         f.WaterWriting = () => { zones.Add(12, new(0, 0, 0), new(100, 100, 100)); f.WaterWriting = null; };
         var options = new BuildHistoryOptions { Actor = new(95251), RespectZones = true };
-        var stopped = (await kiln.Run(() => Build.Undo(owner, null, options)))!;
+        var stopped = (await kiln.Run(() => Build.UndoWith(owner, null, options)))!;
         Assert.Equal((BuildRefusal.Zone, 12u), (stopped.Refusal, stopped.Zone));
         Assert.True(Wet(f) > 0 && Wet(f) < full);
         Assert.Single(Build.History(owner));
         zones.Clear();
-        var next = (await kiln.Run(() => Build.Undo(owner, null, options)))!;
+        var next = (await kiln.Run(() => Build.UndoWith(owner, null, options)))!;
         Assert.True(next.Complete, next.Reason);
         Assert.Equal(0, Wet(f));
         var redo = (await kiln.Run(() => Build.Redo(owner)))!;

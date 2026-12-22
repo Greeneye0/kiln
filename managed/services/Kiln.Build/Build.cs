@@ -920,14 +920,14 @@ public static partial class Build
     /// <remarks>A late call (the calling mod has unloaded) releases nothing and answers
     /// <see cref="BuildRefusal.Canceled"/>.</remarks>
     [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
-    public static BuildReleaseResult Release(CellBox box, BuildOptions options)
+    public static BuildReleaseResult ReleaseWith(CellBox box, BuildOptions options)
     {
         var late = new BuildReleaseResult(box, 0, BuildRefusal.Canceled, 0) { Why = "the calling mod has unloaded" };
-        if (!ModContext.TryCallerOrRetired("Build.Release", Assembly.GetCallingAssembly(), out var mod)) return late;
-        Ensure("Build.Release");
+        if (!ModContext.TryCallerOrRetired("Build.ReleaseWith", Assembly.GetCallingAssembly(), out var mod)) return late;
+        Ensure("Build.ReleaseWith");
         CheckBox(box);
         ArgumentNullException.ThrowIfNull(options);
-        if (ModContext.LateCall("Build.Release", mod)) return late;  // the retired instance
+        if (ModContext.LateCall("Build.ReleaseWith", mod)) return late;  // the retired instance
         if ((options.Flags & BuildFlags.RespectZones) != 0
             && ZoneRefusing(options.Actor, CornerOf(box.Min), CornerOf(box.End), GameplayActions.Terraform) is var zone and not 0)
             return new(box, 0, BuildRefusal.Zone, zone);

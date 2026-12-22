@@ -101,14 +101,14 @@ public sealed class BuildHistoryPaceTests
         using var kiln = Start(cellsPerTick: 2048);
         Fill(kiln, Big, 3, 95013);  // no pace of its own
         Assert.Equal([1024L, 1024, 1024, 1024, 1024, 1024, 1024, 1024],
-            Ticks(kiln, () => Build.Undo("player:95013", null, new BuildHistoryOptions { CellsPerTick = 1024 })));
+            Ticks(kiln, () => Build.UndoWith("player:95013", null, new BuildHistoryOptions { CellsPerTick = 1024 })));
         Assert.Equal([2048L, 2048, 2048, 2048], Ticks(kiln, () => Build.Redo("player:95013")));  // the server's again
         kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings { CellsPerTick = 512, MinimumTicksPerSecond = 0 }));
         using var clock = new StepClock();
         // (beside Big, which the redo left filled)
         Job(kiln, new BuildOptions { Actor = new EntityId(95014), CellsPerTick = 4096 }, Big with { X = Big.X + 32 });
         // a time alone replaces the job's cell pace too: 2 slices of 512 before 1.5 ms have gone
-        var undo = Ticks(kiln, () => Build.Undo("player:95014", null, new BuildHistoryOptions { MillisecondsPerTick = 1.5 }));
+        var undo = Ticks(kiln, () => Build.UndoWith("player:95014", null, new BuildHistoryOptions { MillisecondsPerTick = 1.5 }));
         Assert.Equal(1024, undo.Max());
         Assert.Equal(8, undo.Count);
         Reset(kiln);
@@ -126,7 +126,7 @@ public sealed class BuildHistoryPaceTests
         foreach (var options in bad)
         {
             // (stepped to its end first: a pace that were taken would leave a task only ticks complete)
-            var undo = kiln.Run(() => Build.Undo("player:95015", null, options));
+            var undo = kiln.Run(() => Build.UndoWith("player:95015", null, options));
             for (var i = 0; i < 20 && !undo.IsCompleted; i++) kiln.Step();
             Assert.True(undo.IsFaulted, "the pace was accepted");
             await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => undo);

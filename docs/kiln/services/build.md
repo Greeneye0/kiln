@@ -30,7 +30,7 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   When the game saves the world, Kiln adds boxes to the list of regions that save writes, for the kept chunks the
   bases do not save whole already, so Kiln's edits are saved like a base. Inside a Kiln region the players' own
   digging is kept too. `Build.Release(box)` forgets regions (the terrain there reverts at the next restart).
-  `Build.Release(box, options)` (since 1.0) can ask protected zones first: with `RespectZones`, a zone that denies
+  `Build.ReleaseWith(box, options)` (since 1.0) can ask protected zones first: with `RespectZones`, a zone that denies
   `Actor` terraforming anywhere in the box (or zones that cannot be checked) refuses the whole release, and the
   `BuildReleaseResult` says which (`Refusal`, `Zone`, `Reason`; `Chunks` released otherwise).
   **Kiln leaves out boxes beyond the world's limits.** The save rounds each box's 0.05 m inset to exact chunk faces in
@@ -113,7 +113,7 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
 - **What `RespectZones` checks.** A voxel or prop edit, `write_blocks`, water and `PlanSite`/`ApplySite` are refused
   when some part of what they edit lies inside a zone that denies the actor, whatever the sizes. Since 1.0 also
   `RemoveProp`/`TryRemoveProp` (they ignored the flag before; a removal asks whether the actor may break there, as a
-  player's own dismantling does), `Release(box, options)`, and undo and redo with `BuildHistoryOptions`
+  player's own dismantling does), `ReleaseWith(box, options)`, and undo and redo with `BuildHistoryOptions`
   ([below](#asking-zones-and-bases-before-an-undo-since-10)). Touching a face, edge
   or corner is not inside: the box asked about is 1 cm smaller on every face (the zone is never shrunk). A voxel edit's
   box is the one round the cells it changes (bases still take the whole box; a shape's margin of untouched cells doesn't
@@ -403,10 +403,10 @@ PlaceOnceResult once = await Build.PlaceOnce("my-outpost", s, new WorldPosition(
 | `Bases` | `PlayerBase` (altar, build-zone centre and half size). Requires a local server world (dedicated server or hosted world); throws `InvalidOperationException` on a joined client or in the main menu (check `Game.IsHost` or `Mods.Side == ModSide.Server` first) |
 | `BaseLimits` | `BaseLimits`: the Flame Altar count and build-zone sizes, the game's own and this start's, and the base rules in them (since 0.2.0-dev.31, [below](#base-rules-and-base-limits-since-020-dev31)) |
 | `MaterialOf(itemId)`, `TemplateOf(itemId)` | the voxel material a block item places; the template a prop item places |
-| `Keep(box)`, `Release(box)`, `Release(box, options)` | Kiln's save regions; the options form (since 1.0) can ask protected zones first |
+| `Keep(box)`, `Release(box)`, `ReleaseWith(box, options)` | Kiln's save regions; the options form (since 1.0) can ask protected zones first |
 | `KeptChunks()` | since 0.2.0-dev.33.2: a read-only snapshot of the 16 m chunks Kiln keeps in its save regions (`KeptChunk`: `X`, `Y`, `Z`, `Bounds`, `SavedByBase`), tick thread ([below](#the-kept-chunks-since-020-dev332)) |
 | `PlanSite(schematic, target, options)`, `ApplySite(plan)` | [Selective clearance, bounded supports and one reversible placement](#plan-a-schematic-site) |
-| `History(owner)`, `JournalOwner(options)`, `await Undo(owner)`, `await UndoEntry(id)`, `CheckUndo(id, options)` | the session journal; undo and redo take `BuildHistoryOptions` since 1.0 ([below](#asking-zones-and-bases-before-an-undo-since-10)) |
+| `History(owner)`, `JournalOwner(options)`, `await Undo(owner)`, `await UndoEntry(id)`, `CheckUndo(id, options)` | the session journal; since 1.0 `UndoWith`, `UndoEntryWith` and `RedoWith` take `BuildHistoryOptions` ([below](#asking-zones-and-bases-before-an-undo-since-10)) |
 | `await PlaceOnce(key, schematic, at, options)`, `PlaceOnce(key, Func<Task<bool>>)`, `WasPlaced`, `PlacedOnce`, `ForgetPlaced` | per mod, per world |
 | `StructuresAvailable`, `Structures`, `await PlaceStructure(id, options)`, `await RaiseStructureEvent(name, options)`, `ForgetStructure(id)` | data-pack structures (since 0.2.0-dev.32.16, [below](#structures-in-data-packs-since-020-dev3216)) |
 
@@ -577,9 +577,10 @@ replace the pace for one call, with the meaning and the checks they have in `Bui
   every queued or unfinished one ("the server world ended"), so none runs in a later session.
 
 #### Asking zones and bases before an undo (since 1.0)
-`Undo`, `UndoEntry` and `Redo` write wherever their entry did, inside bases and protected zones too. Pass a
-`BuildHistoryOptions` to have them ask first, for example `Undo(owner, timeout, new BuildHistoryOptions { Actor = player,
-RespectZones = true })`. The calls without options are as they were.
+`Undo`, `UndoEntry` and `Redo` write wherever their entry did, inside bases and protected zones too. `UndoWith`,
+`UndoEntryWith` and `RedoWith` take a `BuildHistoryOptions` to have them ask first, for example `UndoWith(owner, timeout,
+new BuildHistoryOptions { Actor = player, RespectZones = true })`. `Undo`, `UndoEntry` and `Redo` are as they were (the
+new forms have names of their own, so `var undo = Build.Undo;` still compiles).
 
 - `RespectZones` asks for `Actor` what the forward edit would: building and terraforming where cells or water are
   written, building where a removed prop is put back, and breaking where a placed prop is taken away. Boxes are 1 cm
