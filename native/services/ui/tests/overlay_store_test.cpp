@@ -52,10 +52,12 @@ struct Fake final : Engine {
     uint64_t serial = 0;
     uint32_t range_base = 26632, ranges = 0, binds = 0, allocations = 0, releases = 0;  // allocations: asked for
     bool full = false, no_room = false, no_image = false, fault_bind = false;
+    uint32_t room = ~0u, used = 0;  // colour images one frame's upload heap holds
     int logs = 0;
 
     void frame(uint64_t lag = 1) {  // the render thread's clock moves on
         std::lock_guard lk(mu);
+        used = 0;
         ++next;
         if (next - 1 > completed + lag) completed = next - 1 - lag;
     }
@@ -102,7 +104,7 @@ struct Fake final : Engine {
         CHECK(!i.shown);                     // never written while a slot shows it
         CHECK(completed >= i.unbound_at);    // or while a frame that could still read it is in flight
         i.copied_at = next;
-        if (no_room) return out->data = nullptr, Call::ok;
+        if (no_room || (i.format == kFormatSrgb && used++ >= room)) return out->data = nullptr, Call::ok;
         out->data = i.memory.data();
         out->bytes = i.memory.size();
         out->pitch = i.pitch;
@@ -446,6 +448,20 @@ void uploads_that_keep_failing() {
     CHECK(layers.size() == 1 && r.game.at(uint32_t(layers[0][0])).w == 8);
 }
 
+// More images at once than one frame's upload heap holds: they arrive over the next frames, without that wait.
+void more_images_than_a_frame_holds() {
+    Rig r;
+    r.game.room = 2;
+    std::vector<Layer> layers;
+    for (uint8_t k = 1; k <= 12; ++k) layers.push_back(layer(r.image(1, png(4, 4, k))));
+    r.core.set(1, layers);
+    r.step(40);
+    uint32_t slot = 0, row = 0;
+    CHECK(r.core.ref(1, &slot, &row));
+    CHECK(r.walk(slot, row).size() == 12);
+    CHECK(r.game.logs == 0);
+}
+
 // The renderer can't be read (the graphics device is being made again or goes away): nothing is bound through the
 // pointers of the last frame.
 void no_renderer_no_binds() {
@@ -593,6 +609,7 @@ int main() {
     sharing_and_release();
     full_table_and_heap();
     uploads_that_keep_failing();
+    more_images_than_a_frame_holds();
     no_renderer_no_binds();
     rows_reused_late();
     renderer_change_and_fault();

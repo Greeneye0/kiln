@@ -537,6 +537,7 @@ void Core::pump(const Frame& f) {
     }
     if (too_large)
         say(KILN_LOG_WARN, &too_large_said_, "ui: an overlay image is too large for the game's upload heap; drawn smaller");
+    bool copied = false, no_room = false;
     for (TextureJob& j : textures) {
         const auto it = textures_.find(j.id);
         if (it == textures_.end() || it->second.st != St::queued) {  // gone while it was uploading
@@ -550,17 +551,20 @@ void Core::pump(const Frame& f) {
             t.ref = j.ref;
             t.st = St::uploaded;
             t.uploaded_at = next;
-            copies_failed_ = 0;
+            copied = true;
         } else {
             // no image, or no room in the upload heap (the game queued the copy anyway): a new image next time
             if (j.allocated) {
                 releases_.push_back({j.ref, f.owner, next + kUiLead});
-                ++copies_failed_;
+                no_room = true;
             }
             t.mips = std::move(j.mips);
         }
     }
-    if (copies_failed_ >= kCopyTries) {  // a heap that stays full: no new image every frame
+    // By frame, not by image: many at once may need several frames, and that is no heap that stays full.
+    if (copied)
+        copies_failed_ = 0;
+    else if (no_room && ++copies_failed_ >= kCopyTries) {  // no new image every frame
         copies_failed_ = 0;
         no_image_until_ = next + kRetryFrames;
         say(KILN_LOG_WARN, &no_copy_said_, "ui: the game's upload heap has no room for an overlay image; trying again later");

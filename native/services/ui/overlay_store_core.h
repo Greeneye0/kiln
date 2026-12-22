@@ -47,7 +47,7 @@ constexpr uint64_t kUiLead = 1;         // a UI frame may be built a frame ahead
 constexpr uint64_t kRowMargin = 3;      // frames before a freed row is written for another character
 constexpr uint64_t kFadeStepMs = 33;    // a fading page is written at most this often
 constexpr uint64_t kRetryFrames = 600;  // after the game had no bindless range or no image
-constexpr uint32_t kCopyTries = 8;      // uploads in a row that found no room, before they wait as long
+constexpr uint32_t kCopyTries = 8;      // frames in a row in which no image found room, before they wait as long
 
 struct Layer {
     uint64_t image = 0;  // image_create's handle; 0: plain colour
@@ -215,7 +215,7 @@ private:
     uint32_t slots_ = 0;
     uint64_t full_until_ = 0, no_image_until_ = 0;
     bool full_ = false, full_said_ = false, no_image_said_ = false, too_large_said_ = false, no_copy_said_ = false;
-    uint32_t copies_failed_ = 0;  // image uploads in a row that found no room
+    uint32_t copies_failed_ = 0;  // frames in a row in which no image found room
 
     Frame frame_{};
 
