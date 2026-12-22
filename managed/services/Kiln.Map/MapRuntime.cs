@@ -129,14 +129,20 @@ internal static class MapRuntime
     internal readonly struct KilnScope : IDisposable
     {
         private readonly ModContext? _previous;
+        private readonly ModAttribution.NoModFlowScope _noModFlow;  // nor the flow of that mod's thread
 
         public KilnScope(ModContext? previous)
         {
             _previous = previous;
             ModContext.CurrentMod = null;
+            _noModFlow = ModAttribution.WithoutModFlow();
         }
 
-        public void Dispose() => ModContext.CurrentMod = _previous;
+        public void Dispose()
+        {
+            _noModFlow.Dispose();
+            ModContext.CurrentMod = _previous;
+        }
     }
 
     /// <summary>On a game client, the first time a mod uses the map (a Clicked handler, a menu registration, a view read):
