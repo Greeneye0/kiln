@@ -86,7 +86,8 @@ ModStates load_bytes(std::string_view bytes, const std::string& mod, const std::
 // before it (playergraph.ClipFacts' assets.json).
 std::string strip_line_comments(std::string_view text);
 
-// kiln.mod.json as the cooks read it (kfc/modjson.py: // and /* */ comments and trailing commas outside quotes removed, then JSON):
+// kiln.mod.json's bytes as the cooks read them (kfc/modjson.py: UTF-8 with or without a byte order mark, bad bytes as U+FFFD,
+// // and /* */ comments and trailing commas outside quotes removed, then JSON):
 // its "id", "side" and "clients" (nullopt when absent or not a string). Throws DefinitionError("<where>: <why>").
 struct ManifestFields {
     std::optional<std::string> id, side, clients;

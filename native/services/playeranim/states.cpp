@@ -686,8 +686,7 @@ std::string to_text(const std::vector<uint32_t>& cps, size_t lo, size_t hi) {
 
 }  // namespace
 
-namespace {
-std::vector<uint32_t> strip_comments_cp(std::string_view text) {
+std::string strip_line_comments(std::string_view text) {
     // re.sub(r"^\s*//.*$", "", text, flags=re.M): a line whose first non-space characters are // goes, with the
     // white space before it (which may span lines)
     const std::vector<uint32_t> in = code_points(text);
@@ -706,12 +705,6 @@ std::vector<uint32_t> strip_comments_cp(std::string_view text) {
         }
         a.push_back(in[i++]);
     }
-    return a;
-}
-}  // namespace
-
-std::string strip_line_comments(std::string_view text) {
-    const std::vector<uint32_t> a = strip_comments_cp(text);
     return to_text(a, 0, a.size());
 }
 
@@ -757,7 +750,9 @@ std::string plain_json(std::string_view text) {
 }  // namespace
 
 ManifestFields read_manifest_text(std::string_view text, const std::string& where) {
-    const Json doc = parse_json(plain_json(text), where, false, "");
+    // modjson.loads' decode("utf-8-sig", "replace"): one byte order mark goes, a sequence cut short is one U+FFFD
+    if (text.substr(0, 3) == "\xEF\xBB\xBF") text.remove_prefix(3);
+    const Json doc = parse_json(plain_json(utf8_replace(reinterpret_cast<const uint8_t*>(text.data()), text.size())), where, false, "");
     if (doc.t != Json::Obj) throw DefinitionError(where + ": not an object");
     ManifestFields out;
     auto str = [&](const char* k) -> std::optional<std::string> {

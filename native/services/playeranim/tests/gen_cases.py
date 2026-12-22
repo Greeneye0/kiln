@@ -483,20 +483,37 @@ def definitions(out):
     for i, raw in enumerate([b'{"format": 1, "states": {}}\xff', b'{"format": 1, "states": {"\xc3": 1}}', b'{"format": 1, "states": {}}\xe2\x82',
                              b'\xed\xa0\x80', b'\xf0\x90\x28', b'\xf0\x9f\x98', b'\xe0\x80\x80', b'\xc0\xaf', b'\xf4\x90\x80\x80', b'\xc3\x28', b'ok\xe2\x28\xa1']):
         p(f"bytes {i}", raw=raw)
-    for i, text in enumerate(['{\n  // my mod\n  "id": "cinder", "side": "both", "clients": "mod",\n}\n', '{"id": "m", "side": "both", "clients": "mod"}',
-                              '  // a\n\n  // b\n{"id": "m",\n "x": [1, 2 ,\n ], "side": NaN}', '{"id": ""}', '{"side": "both"}', '[1]',
-                              '{"id": "m", "id": "n", "clients": 5}', '{"id": "m" "x"}', '{"id": "a,]"}', '{"id": "m"} // trailing', '\u3000// wide\n{"id": "w"}',
-                              '{"id": "m", "s": "x\n  // not a comment"}',
-                              '{"id": "m", /* a, } */ "side": "both" /* b */, // c\r\n "clients": "mod" , /* d */ }', '{"id": "m//n", "side": "/* both */", "clients": "x, }"}',
-                              '{"id": "a\\\\", "side": "\\",}", "clients": "mod",}', '{"id": "m"} /* no end', '{"id": "m",,}', '{"id": "m']):
-        f = out.dir / f"manifest-{i}" / "kiln.mod.json"
-        f.parent.mkdir(exist_ok=True)
-        f.write_text(text, encoding="utf-8")
-        case = {"text": text}
+    manifests = ['{\n  // my mod\n  "id": "cinder", "side": "both", "clients": "mod",\n}\n', '{"id": "m", "side": "both", "clients": "mod"}',
+                 '  // a\n\n  // b\n{"id": "m",\n "x": [1, 2 ,\n ], "side": NaN}', '{"id": ""}', '{"side": "both"}', '[1]',
+                 '{"id": "m", "id": "n", "clients": 5}', '{"id": "m" "x"}', '{"id": "a,]"}', '{"id": "m"} // trailing', '\u3000// wide\n{"id": "w"}',
+                 '{"id": "m", "s": "x\n  // not a comment"}',
+                 '{"id": "m", /* a, } */ "side": "both" /* b */, // c\r\n "clients": "mod" , /* d */ }', '{"id": "m//n", "side": "/* both */", "clients": "x, }"}',
+                 '{"id": "a\\\\", "side": "\\",}", "clients": "mod",}', '{"id": "m"} /* no end', '{"id": "m",,}', '{"id": "m',
+                 '{"id": "m\\', '{"id": "m"} /*/', '{"id": "m"} /', '{"id": "m", // a\r}', '{"id": "m",\u3000\x1c}', '{"id": "\U0001f600", /* \U0001f600 */ "x": 1 2}',
+                 b'\xef\xbb\xbf{"id": "m",}', b'\xef\xbb\xbf\xef\xbb\xbf{"id": "m"}', b'{"id": "a\xe2\x82b\xffc\xed\xa0\x80", /* \xf0\x9f */ "side": "\xc0\xaf",}']
+    # and at random (a fixed seed): the pieces such a file is made of, some of them out of place
+    rng = random.Random(3327)
+    gaps = ["", "", "", " ", "\n", "\r", "\t", "// c, }\n", "// \"\r", "/* , } */", "/**/", "/* \" */", "/* // */"]
+    words = ['"m"', '"both"', '"\\",}"', '"//"', '"/* x"', '"a\\\\"', '"\U0001f600, ]"', "1", "null", "[1,]", "[]", '{"id": 2,}', '[",]", ]']
+    junk = [",", "/", "*", "/*", "*/", "//", '"', "\\", "}", "]", ",\u3000}", ",\x85]", "\xa0", "\U0001f600", b"\xff", b"\xe2\x82", b"\xef\xbb\xbf"]
+    utf8 = lambda x: x if isinstance(x, bytes) else x.encode("utf-8")
+    for _ in range(3000):
+        parts = ["{"]
+        for key in rng.sample(['"id"', '"side"', '"clients"', '"x"'], rng.randrange(1, 5)):
+            parts += [key, ":", '"m"' if key == '"id"' and rng.random() < 0.7 else rng.choice(words), ","]
+        if rng.random() < 0.5:
+            parts.pop()
+        parts.append("}")
+        parts = [x for part in parts for x in (rng.choice(gaps), part)] + [rng.choice(gaps)]
+        for _ in range(rng.choice([0, 0, 0, 1, 2])):
+            parts.insert(rng.randrange(len(parts) + 1), rng.choice(junk))
+        manifests.append(b"".join(map(utf8, parts)))
+    for raw in map(utf8, manifests):
+        case = {"bytes": raw.hex()}
         try:
             try:
-                man = J.read(f)
-            except (OSError, ValueError) as e:
+                man = J.loads(raw)
+            except ValueError as e:
                 raise PS.DefinitionError(f"kiln.mod.json: {e}") from e
             mod = man.get("id")
             if not isinstance(mod, str) or not mod:
