@@ -353,8 +353,10 @@ typedef struct KilnMarkersApi {
      * delivered before the stop returns, on the stopping thread: do not call game code then. No callback runs under a
      * lock of the service. A callback that faults is unsubscribed. Catalog changes: once when it becomes ready; not
      * replayed for a later subscriber (read catalog_count first).
-     * unsubscribe: the callback must return; from outside the callback unsubscribe and release_owner wait for a running
-     *   one (from inside it returns at once); do not call them while holding a lock the callback takes.
+     * A callback must return: while one hangs, the other world's changes wait too (a stopping world waits 2 s) and
+     * arrive later, in order, at a step of their world or of the next one (since 1.0; before, its thread waited).
+     * unsubscribe, release_owner: from outside the callback they wait for a running one (from inside they return at
+     *   once), so do not call them while you hold a lock the callback takes.
      * subscribe answers KILN_ERR_REVOKED (since 0.2.0-dev.32.24, bugs-1206) once the core revoked `owner`. */
     KilnResult(KILN_CALL* subscribe)(KilnOwner owner, KilnMarkerChangedFn changed, KilnMarkerVisibilityFn visibility,
                                      KilnMarkerCatalogFn catalog, void* user, KilnHandle* out);

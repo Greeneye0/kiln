@@ -245,9 +245,9 @@ typedef struct KilnAudioApi {
      *   listens). fn and out both NULL: only asks (KILN_OK: available; nothing is subscribed or hooked).
      *   INVALID_ARGUMENT: one of fn and out NULL. UNAVAILABLE: this build's vibration site was not found (feature
      *   audio.vibration off). KILN_ERR_REVOKED: the owner retired (its subscriptions end with it).
-     * unsubscribe_vibration: ends one (KILN_OK: a call in flight has ended). The callback must return;
-     *   unsubscribe_vibration waits for it; do not call it while holding a lock the callback takes. NOT_FOUND: not a
-     *   live subscription.
+     * unsubscribe_vibration: ends one (KILN_OK: a call in flight has ended). So the callback must return: this waits for
+     *   it, except inside a vibration callback, where it returns at once. Do not call it while you hold a lock the
+     *   callback takes. NOT_FOUND: not a live subscription.
      * Any thread. */
     KilnResult(KILN_CALL* subscribe_vibration)(KilnOwner owner, KilnAudioVibrationFn fn, void* user, KilnHandle* out);
     KilnResult(KILN_CALL* unsubscribe_vibration)(KilnHandle subscription);

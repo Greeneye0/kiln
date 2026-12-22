@@ -462,8 +462,8 @@ typedef struct KilnCombatApi {
      * once at the first handling part of a propagation chain. Registration order; later handlers see previous changes.
      * Owner 0 or null callback/output is INVALID_ARGUMENT; missing qualified seam is UNAVAILABLE (combat.before_hit).
      * Unsubscribe/release_owner stop admission and wait for in-flight callbacks before returning; only own handles.
-     * The callback must return; hit_unsubscribe and release_owner wait for it; do not call them while holding a lock
-     * the callback takes.
+     * So the callback must return, and neither may be called while you hold a lock the callback takes. Inside a
+     * callback both answer KILN_ERR_WRONG_THREAD and change nothing.
      * A callback fault rolls back that callback's changes and disables only that subscription. No listener-count cap.
      * Existing native protections (retired roots, pets, shelter, villagers, god mode) run on the final changes and
      * take priority: they may still drop/clamp a modified hit. Environment damage is not part of this entity-hit seam. */
@@ -471,8 +471,7 @@ typedef struct KilnCombatApi {
     KilnResult(KILN_CALL* hit_unsubscribe)(KilnOwner owner, KilnHandle subscription);
     /* Environment observations: multicast, owner-scoped and independent of set_listener and hit_subscribe.
      * Subscribe/remove: any thread outside worker callbacks; status: any thread. Removal/release_owner drains admitted
-     * callbacks. The callback must return; environment_unsubscribe and release_owner wait for it; do not call them
-     * while holding a lock the callback takes.
+     * callbacks: the same rules as hit_unsubscribe's above.
      * Callback: environment program's worker, AFTER its health change; observe only, never call tick-only APIs.
      * A callback fault disables only that subscription. No subscription-count cap. Subscriptions may be made before
      * worlds; wraps arm when the four named server programs are known. status returns currently active kind bits

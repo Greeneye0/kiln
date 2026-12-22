@@ -140,8 +140,8 @@ typedef struct KilnPinsApi {
      * that sample's RESET and ADDED records. RESET marks registry replacement/loss before events for a new registry.
      * Observation is sampled per tick, not lossless; CHANGED is reserved and not emitted in this build. */
     KilnResult(KILN_CALL* subscribe)(KilnOwner owner, KilnPinEventFn fn, void* user, KilnHandle* out);
-    /* The callback must return; unsubscribe waits for a callback running elsewhere (inside its own callback, removes
-     * it without waiting on itself); do not call it while holding a lock the callback takes. */
+    /* Waits for a callback running elsewhere, so the callback must return; inside its own callback it removes it
+     * without waiting on itself. Do not call it while you hold a lock the callback takes. */
     KilnResult(KILN_CALL* unsubscribe)(KilnHandle handle);
     /* Both queue calls copy their inputs and return immediately. At most 1024 operations may wait in the queue;
      * a full queue returns BUFFER_TOO_SMALL with ticket zero and no callback (retry after a later Pre).
