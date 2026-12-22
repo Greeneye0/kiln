@@ -427,6 +427,45 @@ void full_table_and_heap() {
     CHECK(r.core.ref(4, &slot, &row) && !r.walk(slot, row).empty());
 }
 
+// An upload that never works must not make and drop an image every frame for the rest of the session.
+void uploads_that_keep_failing() {
+    Rig r;
+    uint32_t slot = 0, row = 0;
+    r.core.set(1, {layer(r.image(1, png(4, 4, 1)))});
+    CHECK(r.settle(1, &slot, &row));
+    r.game.no_room = true;
+    r.core.set(1, {layer(r.image(1, png(8, 8, 2)))});
+    const uint32_t asked = r.game.allocations;
+    r.step(int(kRetryFrames));
+    CHECK(r.game.allocations - asked <= 16);
+    CHECK(r.game.logs == 1);
+    r.game.no_room = false;
+    r.step(int(kRetryFrames) + 8);
+    CHECK(r.core.ref(1, &slot, &row));
+    const auto layers = r.walk(slot, row);
+    CHECK(layers.size() == 1 && r.game.at(uint32_t(layers[0][0])).w == 8);
+}
+
+// The renderer can't be read (the graphics device is being made again or goes away): nothing is bound through the
+// pointers of the last frame.
+void no_renderer_no_binds() {
+    Rig r;
+    uint32_t slot = 0, row = 0;
+    r.core.set(1, {layer(r.image(1, png(4, 4, 1)))});
+    CHECK(r.settle(1, &slot, &row));
+    r.core.set(1, {layer(r.image(1, png(8, 8, 2)))});
+    r.core.pump({r.owner, kDevice, 0, r.now});  // copies queued, to be bound soon
+    r.game.frame();
+    r.game.frame();
+    const uint32_t binds = r.game.binds;
+    r.core.pump({0, 0, 0, r.now});
+    r.core.ui_frame();
+    CHECK(r.game.binds == binds);
+    r.step(12);  // it is back: the change arrives
+    const auto layers = r.walk(slot, row);
+    CHECK(layers.size() == 1 && r.game.at(uint32_t(layers[0][0])).w == 8);
+}
+
 void rows_reused_late() {
     Rig r;
     uint32_t slot = 0, row = 0;
@@ -553,6 +592,8 @@ int main() {
     many_layers_and_owners();
     sharing_and_release();
     full_table_and_heap();
+    uploads_that_keep_failing();
+    no_renderer_no_binds();
     rows_reused_late();
     renderer_change_and_fault();
     random_run();

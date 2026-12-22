@@ -378,7 +378,12 @@ void Core::forget_renderer_locked() {
 }
 
 void Core::pump(const Frame& f) {
-    if (!busy() || !f.owner) return;
+    if (!busy()) return;
+    if (!f.owner) {  // no renderer now: ui_frame must not bind through the last one's device
+        std::lock_guard lk(mu_);
+        frame_.device = 0;
+        return;
+    }
     struct TextureJob {
         uint64_t id = 0;
         Mips mips;
@@ -545,11 +550,20 @@ void Core::pump(const Frame& f) {
             t.ref = j.ref;
             t.st = St::uploaded;
             t.uploaded_at = next;
+            copies_failed_ = 0;
         } else {
             // no image, or no room in the upload heap (the game queued the copy anyway): a new image next time
-            if (j.allocated) releases_.push_back({j.ref, f.owner, next + kUiLead});
+            if (j.allocated) {
+                releases_.push_back({j.ref, f.owner, next + kUiLead});
+                ++copies_failed_;
+            }
             t.mips = std::move(j.mips);
         }
+    }
+    if (copies_failed_ >= kCopyTries) {  // a heap that stays full: no new image every frame
+        copies_failed_ = 0;
+        no_image_until_ = next + kRetryFrames;
+        say(KILN_LOG_WARN, &no_copy_said_, "ui: the game's upload heap has no room for an overlay image; trying again later");
     }
     for (TableJob& j : tables) {
         Page& p = pages_[j.page];
