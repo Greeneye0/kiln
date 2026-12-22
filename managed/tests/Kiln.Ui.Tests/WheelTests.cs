@@ -411,6 +411,32 @@ public sealed class WheelTests : IDisposable
     }
 
     [Fact]
+    public unsafe void TheSlotIsReadOnlyFromATableThatHasIt()
+    {
+        FakeKilnUi.TreeSlot(false);
+        var table = (UiNative.TableWheelTree*)NativeMemory.AllocZeroed((nuint)sizeof(UiNative.TableWheelTree));
+        var was = FakeKilnUi.Table;
+        try
+        {
+            table->WheelOpenTree = (delegate* unmanaged[Cdecl]<ulong, UiNative.WheelTreeDef*, delegate* unmanaged[Cdecl]<int, void*, void>, void*, ulong*, int>)0x1234;
+            FakeKilnUi.Table = (UiNative.Table2*)table;
+            FakeKilnUi.Table->Base.Header.Version = 7;
+            foreach (var (size, there) in new[] { (1144u, false), (1152u, false), (1159u, false), (1160u, true), (1168u, true) })
+            {
+                FakeKilnUi.Table->Base.Header.Size = size;  // 1152: a kiln.ui that ends with table_sort_specs
+                UiNative.ResetForTests();
+                Assert.Equal(there, UiNative.WheelOpenTreeSlot != null);
+            }
+        }
+        finally
+        {
+            FakeKilnUi.Table = was;
+            UiNative.ResetForTests();
+            NativeMemory.Free(table);
+        }
+    }
+
+    [Fact]
     public void ARefusedTreeLeavesNoWheelBehind()
     {
         FakeKilnUi.OpenResult = 1;
