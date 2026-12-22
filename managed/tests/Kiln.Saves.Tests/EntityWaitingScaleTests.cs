@@ -38,14 +38,23 @@ public sealed class EntityWaitingScaleTests(ITestOutputHelper output)
             "\"keys\":{\"owner\":\"76561198000000001\"}}")) + "]}")!.AsObject();
 
     [Theory]
-    [InlineData(0, 40)]
-    [InlineData(100, 40)]
-    [InlineData(5000, 40)]
-    [InlineData(5000, 1)]
-    public void LookingForWaitingRecordsCostsAFewWorldSearchesASecond(int records, int templates)
+    [InlineData(0, 40, 0)]
+    [InlineData(100, 40, 0)]
+    [InlineData(5000, 40, 0)]
+    [InlineData(5000, 1, 0)]
+    [InlineData(100, 40, 1000)]
+    [InlineData(5000, 40, 1000)]
+    [InlineData(5000, 1, 1000)]
+    public void LookingForWaitingRecordsCostsAFewWorldSearchesASecond(int records, int templates, int loaded)
     {
         var all = Templates(templates);
         TestWorld.World[1] = new SpawnLink.Ent(new EntityId(1), null, null, default, 0);  // a world with nothing of theirs
+        // entities of the same kinds that are loaded, far from every waiting record
+        for (var i = 0; i < loaded; i++)
+        {
+            var id = (uint)(10 + i);
+            TestWorld.World[id] = new SpawnLink.Ent(new EntityId(id), all[i % all.Length], null, new WorldPosition(-100_000 - i * 3, 100, 2000), 0);
+        }
         var t = new EntityTable();
         t.Absorb("a-mod", Saved(all, records));
         t.StartMatching();
@@ -67,7 +76,7 @@ public sealed class EntityWaitingScaleTests(ITestOutputHelper output)
             most = Math.Max(most, TestWorld.FindCalls);
             searches += TestWorld.FindCalls;
         }
-        output.WriteLine($"cost records={records} templates={templates}: in the window {passSearches} world searches and {passMs:F2} ms a pass " +
+        output.WriteLine($"cost records={records} templates={templates} loaded={loaded}: in the window {passSearches} world searches and {passMs:F2} ms a pass " +
                          $"(every 5 s); after it {searches / 60.0:F1} searches (most {most}) and {clock.Elapsed.TotalMilliseconds / 60:F3} ms a second");
         Assert.True(most <= 4, $"{most} world searches in one second");
         Assert.Equal(records, t.UnresolvedCount);
