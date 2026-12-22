@@ -21,9 +21,11 @@ python3 -I "$here/abi_headers/eml_archive_identity.py"
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=thread \
     "${inc[@]}" "$here/eml_archive_error_test.cpp" -o "$out/error-tsan-probe"
 TSAN_OPTIONS=halt_on_error=1:exitcode=66 "$out/error-tsan-probe"
+# --target is clang's: these steps use clang whatever CC (the runners give gcc) builds the host probes
+wincc=${KILN_CLANG:-clang}
 for lang in c c++; do
     standard=c11; [[ $lang == c++ ]] && standard=c++20
-    printf '#include "services/kiln_eml_archive.h"\n' | "$cc" --target=x86_64-pc-windows-msvc \
+    printf '#include "services/kiln_eml_archive.h"\n' | "$wincc" --target=x86_64-pc-windows-msvc \
         -x "$lang" -std="$standard" -ffreestanding -Wall -Wextra -Werror "${inc[@]}" -fsyntax-only -
 done
 printf 'eml archive: C11/C++20 host probes and 2 Windows x64 compile-only layout checks passed\n'
