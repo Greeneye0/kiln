@@ -24,6 +24,12 @@ kilnctl update <instance>                    # steamcmd; on a new unverified bui
 kilnctl update <instance> --dry-run [--new-exe NEW.exe] [--old OLD.exe]   # rehearsal: no stop/steamcmd, no record
 ```
 
+With every new client also add its sounds to the list the sound cook knows them by, and commit the file. A game sound that a later
+update removes is then left out of a mod's cue, and no longer fails its cook (skipping this once is safe):
+```sh
+python3 tools/soundcook/soundcook.py --game <client folder> game-sounds      # -> tools/soundcook/types/game-sounds.bin
+```
+
 ## Output of a port
 `<out>/` holds:
 | File | What |
