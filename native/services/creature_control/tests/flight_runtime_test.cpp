@@ -1018,6 +1018,14 @@ struct Harness {
         CHECK(flight_read(owner, &a, &r) == KILN_OK);
         return r;
     }
+    // As Kiln's own followers read it: the phase event any mod may listen to, the gaits.
+    KilnFlightReading look(const KilnFlightAuthority& a) {
+        KilnFlightReading r{};
+        r.size = sizeof r;
+        r.flags = KILN_FLIGHT_READING_LOOK_ONLY;
+        CHECK(flight_read(kOwner, &a, &r) == KILN_OK && r.flags != KILN_FLIGHT_READING_LOOK_ONLY);
+        return r;
+    }
     // Without a profile: the body's and the declared defaults of `mode`.
     KilnFlightState take_off(const KilnFlightAuthority& a, uint32_t style, const KilnFlightProfile* p = nullptr,
                              uint32_t mode = KILN_FLIGHT_HOVER) {
@@ -4184,8 +4192,15 @@ void test_no_looks_for_an_older_flight() {
     CHECK(h.check(a).refusal == KILN_LANDING_OK && h.volume_calls == 1);
 }
 
-// A mod that knows only the calls of 33.27 sees what it saw there.
-void test_older_calls_keep_their_rules() {
+// A mod that knows only the calls of 33.27 sees what it saw there, also while Kiln follows its flight in every step for
+// another mod's phase event or for the gaits.
+void test_older_calls_keep_their_rules(bool followed) {
+    const auto follow = [followed](Harness& h, const KilnFlightAuthority& a, int steps = 1) {
+        for (int i = 0; i < steps; ++i) {
+            h.tick();
+            if (followed) h.look(a);
+        }
+    };
     // Out of the air the flight is over, also when the body flies again or stands.
     for (const uint64_t later : {kFlyingBit, kGroundedBit}) {
         Harness h;
@@ -4193,11 +4208,13 @@ void test_older_calls_keep_their_rules() {
         auto& body = h.add_entity(3320);
         body.position = {0, 20, 0};
         const auto a = armed(h, 3320);
+        follow(h, a);
+        if (followed) CHECK(h.look(a).phase == KILN_FLIGHT_AIRBORNE);
         body.actor_flags = kReadyBit;
-        h.tick();
+        follow(h, a);
         CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY && !flight_owns_body(3320));
         body.actor_flags = kReadyBit | later;
-        h.tick(5);
+        follow(h, a, 5);
         CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY && !flight_owns_body(3320));
         CHECK(h.drive(a, {1, 0, 0}) != KILN_FLIGHT_ACCEPTED);
     }
@@ -4213,7 +4230,8 @@ void test_older_calls_keep_their_rules() {
         KilnFlightState s{}; s.size = sizeof s;
         if (older) CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
         else CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT, &profile).result == KILN_FLIGHT_ACCEPTED);
-        h.tick();
+        if (followed) h.look(a);
+        follow(h, a);
         CHECK(h.invoke_store(false, 3321, {4, 5, 6}).velocity.x == (older ? 0 : 5));
     }
     // A take-off that timed out on the ground is not tried again under the same lease.
@@ -4227,12 +4245,41 @@ void test_older_calls_keep_their_rules() {
         const auto profile = h.hover_profile();
         KilnFlightState s{}; s.size = sizeof s;
         CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
+        follow(h, a);
         h.tick(55, 12);
         CHECK(h.inspect(a).phase == KILN_FLIGHT_TIMED_OUT);
+        if (followed) h.look(a);
         stuck.collider_enabled = true;
         CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK && s.phase == KILN_FLIGHT_TIMED_OUT);
         h.tick(3);
         CHECK(h.emitted.empty() && !flight_owns_body(3322));
+    }
+    // No landing answer is prepared for it: every mod shares the one volume query of a step.
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(3323);
+        body.position = {0, 5, 0};
+        const auto a = armed(h, 3323);
+        for (int i = 0; i < 20; ++i) steered(h, 3323), follow(h, a, followed);
+        CHECK(h.volume_calls == 0 && h.water_calls == 0);
+        h.read(a);  // the mod's own reading asks for one
+        steered(h, 3323, 8);
+        CHECK(h.volume_calls != 0 && h.look(a).landing.refusal == KILN_LANDING_OK);
+    }
+    // Nor is a body the engine flies watched, or noted as in the air, because of a look.
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& stock = h.add_entity(3324);
+        stock.position = {0, 20, 0};
+        const auto a = h.authority_of(h.grant_lease(3324));
+        follow(h, a, 5);
+        if (followed) CHECK(h.look(a).phase == KILN_FLIGHT_AIRBORNE && h.look(a).result == KILN_FLIGHT_NOT_STARTED);
+        CHECK(h.air.empty());
+        h.read(a);
+        h.tick();
+        CHECK(h.air.size() == 1 && h.look(a).height > 0);
     }
 }
 
@@ -4465,7 +4512,8 @@ int main() {
     test_many_flyers_share_the_query();
     test_a_refused_owner_holds_nobody_up();
     test_no_looks_for_an_older_flight();
-    test_older_calls_keep_their_rules();
+    test_older_calls_keep_their_rules(false);
+    test_older_calls_keep_their_rules(true);
     test_landing_through_a_hiccup();
     test_running_goes_down_to_the_ground();
     test_running_looks_one_step_ahead();

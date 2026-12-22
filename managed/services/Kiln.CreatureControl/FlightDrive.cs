@@ -307,13 +307,14 @@ public static unsafe partial class CreatureControl
 
     // The same reading for Kiln's own code that follows a flight in every step (the ride seats, the gait driver): under the
     // lease's own owner, without garbage, and never a throw. Default (step 0) where nothing can be read: a ride on the ground
-    // needs no flight service. Tick thread.
-    internal static FlightReading FlightOf(ulong owner, ControlLeaseSnapshot authority)
+    // needs no flight service. lookOnly: the mod may know only the older calls, so its flight keeps their rules. Tick thread.
+    internal static FlightReading FlightOf(ulong owner, ControlLeaseSnapshot authority, bool lookOnly = false)
     {
         var table = PlayerFlight(Entry.ReadFlight);
         if (table == null || table->ReadFlight == null || owner == 0) return UnavailableReading();
         var key = FlightKey(authority);
         var reply = EmptyReading();
+        if (lookOnly) reply.Flags = CreatureControlNative.ReadingLookOnly;
         return table->ReadFlight(owner, &key, &reply) == CreatureControlNative.Ok ? ConvertReading(in reply) : default;
     }
 
@@ -394,10 +395,10 @@ public static unsafe partial class CreatureControl
     // ---- the phase event ----
 
     // Each service tick (tick thread, no lock held: the event runs mod code): the flight of a lease this face acquired, for
-    // FlightPhaseChangedEvent. There is no native event. Nothing is read while nobody listens: reading a body the engine
-    // flies makes the service look at the ground below it. The first reading is only where the watching starts: a creature
-    // that was in the air already did not just take off. A lease that stops being Active while its body flew has lost
-    // authority over the flight.
+    // FlightPhaseChangedEvent. There is no native event. Nothing is read while nobody listens, and it only looks: the
+    // listener is any mod, the flight another's. The first reading is only where the watching starts: a creature that was in
+    // the air already did not just take off. A lease that stops being Active while its body flew has lost authority over the
+    // flight.
     private static void WatchFlight(Lease lease, ControlLeaseSnapshot now, ulong step)
     {
         if (!lease.Mine || lease.Owner == 0) return;
@@ -414,6 +415,7 @@ public static unsafe partial class CreatureControl
         {
             var key = FlightKey(now);
             var reply = EmptyReading();
+            reply.Flags = CreatureControlNative.ReadingLookOnly;
             if (table->ReadFlight(lease.Owner, &key, &reply) != CreatureControlNative.Ok || reply.Step == 0) return;
             phase = (FlightPhase)reply.Phase;
             step = reply.Step;

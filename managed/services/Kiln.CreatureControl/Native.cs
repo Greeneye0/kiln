@@ -187,6 +187,7 @@ internal static unsafe class CreatureControlNative
 
     // KILN_FLIGHT_READING_* flags: a velocity order is in force; mode and profile are set
     public const uint ReadingVelocityDriven = 1, ReadingHasProfile = 2;
+    public const uint ReadingLookOnly = 1u << 31;  // on the way in: the flight keeps the rules it has
     public const uint VelocityHasAttitude = 1;  // FlightVelocityCommand.Flags
 
     [StructLayout(LayoutKind.Sequential)]

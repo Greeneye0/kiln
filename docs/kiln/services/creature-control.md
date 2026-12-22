@@ -309,6 +309,13 @@ broken off. It is watch-only. `Falling` is a new phase: the creature is off the 
 the air, or a touchdown over an edge) and ends up `Grounded` or `Airborne`. Only `ReadFlight`, rides and the event report
 it; `InspectFlight` keeps saying `LostAuthority` there.
 
+**A flight that uses only the older calls keeps their rules** (`StartFlight`, `StartMomentumFlight`, `DriveFlight`,
+`InspectFlight`, `LandFlight`), whatever other mods on the server do. Knocked out of the air it is over: `LostAuthority`, also in
+the event, until there is a new lease. A take-off that timed out isn't tried again under the same lease, and a body that
+flew already is stopped in its first step under Kiln. The first `TakeOff`, `DriveFlightVelocity`, `ReadFlight`,
+`CheckLanding` or `Land` of your mod on a flight moves that flight to the newer rules on this page. Listening to the event
+does not. A flight on a ride always has the newer ones.
+
 ### Movement profiles
 
 `StartFlight(authority)` selects `kiln:hover` and `StartMomentumFlight(authority)` selects `kiln:momentum` in the

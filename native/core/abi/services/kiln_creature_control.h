@@ -269,6 +269,9 @@ enum { KILN_FLIGHT_GROUND_UNKNOWN = 0, KILN_FLIGHT_GROUND_FOUND = 1, KILN_FLIGHT
 enum {
     KILN_FLIGHT_READING_VELOCITY_ORDER = 1u << 0, /* the last order was a velocity */
     KILN_FLIGHT_READING_PROFILE = 1u << 1,        /* mode and profile are set: a flight is in force */
+    /* On the way in, and then the only bit set: a look from outside, for code that follows other mods' flights. The flight
+     * keeps the rules it has, no landing answer is prepared for it, and a body the engine flies isn't watched. */
+    KILN_FLIGHT_READING_LOOK_ONLY = 1u << 31,
 };
 
 typedef struct KilnFlightTakeOff {
@@ -418,7 +421,8 @@ typedef struct KilnCreatureControlApi {
     KilnResult(KILN_CALL* drive_flight_velocity)(KilnOwner owner, const KilnFlightVelocity*, uint32_t* result);
     /* The newest reading of the flight, prepared by the server each step: costs no query. A body the engine flies without
      * a flight of Kiln's, or after one that is over, is AIRBORNE with result NOT_STARTED. The landing answer is kept ready
-     * from the first of these calls or take_off on; for a flight of start_flight it is PENDING at first. */
+     * from the first of these calls or take_off on; for a flight of start_flight it is PENDING at first. Set flags to 0,
+     * or to KILN_FLIGHT_READING_LOOK_ONLY. */
     KilnResult(KILN_CALL* read_flight)(KilnOwner owner, const KilnFlightAuthority*, KilnFlightReading*);
     /* Whether a landing would be accepted now: right below (landing NULL), or as the landing says. */
     KilnResult(KILN_CALL* check_landing)(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightLanding*, KilnLandingCheck*);

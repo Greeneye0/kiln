@@ -1844,6 +1844,8 @@ KilnResult flight_submit_velocity(KilnOwner owner, const KilnFlightVelocity* q, 
 KilnResult flight_read(KilnOwner owner, const KilnFlightAuthority* a, KilnFlightReading* out) {
     no_answer(out);
     if (!out || out->size < sizeof *out || !a || a->body.reserved) return KILN_ERR_INVALID_ARGUMENT;
+    // Kiln's own followers (the phase event, the gaits) read flights of mods that never made a call of 33.28.
+    const bool look_only = out->flags == static_cast<uint32_t>(KILN_FLIGHT_READING_LOOK_ONLY);
     *out = KilnFlightReading{};
     out->size = sizeof *out;
     out->phase = KILN_FLIGHT_LOST_AUTHORITY;
@@ -1882,7 +1884,7 @@ KilnResult flight_read(KilnOwner owner, const KilnFlightAuthority* a, KilnFlight
     };
     std::lock_guard lock(flights_mu);
     Flight* f = flight_of(owner, *a);
-    if (f) f->newer = f->answers = true;
+    if (f && !look_only) f->newer = f->answers = true;
     if (!f || (flying && over(*f))) {
         // No flight of Kiln's, or one that is over: what the engine says. A body it flies is watched from here on, for its
         // height, its landing answer and kiln.world.
@@ -1890,7 +1892,7 @@ KilnResult flight_read(KilnOwner owner, const KilnFlightAuthority* a, KilnFlight
         out->result = KILN_FLIGHT_NOT_STARTED;
         out->take_off = could_take_off();
         if (landing_ready) out->landing = KilnLandingCheck{sizeof out->landing, KILN_LANDING_NOT_FLYING, 0, 0, {}, step};
-        const Flight* watch = flight_or_watch(owner, *a, flying);
+        const Flight* watch = look_only ? f : flight_or_watch(owner, *a, flying);
         if (!flying || !watch) return KILN_OK;
         if (landing_ready) landing_answer(*watch, true, KILN_LAND_SETTLE, nullptr, &out->landing);
         out->ground = watch->ground;

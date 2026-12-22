@@ -42,7 +42,7 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
         public bool ReadFails;              // read_flight answers an error
         public LandingRefusal Below = LandingRefusal.None;  // what the reading says about the ground below
         public bool TouchingDown;           // the engine owns the touchdown: a landing can't be broken off any more
-        public int Starts, Drives, VelocityDrives, GroundDrives, TakeOffs, OldLands, Lands, Cancels, Reads;
+        public int Starts, Drives, VelocityDrives, GroundDrives, TakeOffs, OldLands, Lands, Cancels, Reads, Looks;
         public Vector3 Move, Velocity;
         public CreatureControlNative.GroundCommand Ground;
         public CreatureControlNative.FlightTakeOffCommand TakeOff;
@@ -431,6 +431,7 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
     private static int ReadFlight(ulong owner, CreatureControlNative.FlightAuthority* a, CreatureControlNative.FlightReadingReply* reply)
     {
         S.Reads++;
+        if (reply->Flags == CreatureControlNative.ReadingLookOnly) S.Looks++;
         if (S.ReadFails) return 5;
         if (S.Refusal != 0)
         {
@@ -1352,6 +1353,7 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
         Tick();
         Assert.NotEqual(air, gaits.Reason);
         Assert.NotNull(gaits.MeasuredSpeed);
+        Assert.Equal(2, S.Looks);  // the driver only looks: it also runs on leases of mods that know the older flight only
 
         Assert.Equal(FlightResult.Accepted, RideSeats.TakeOff(id).Result);
         foreach (var phase in new[] { FlightPhase.TakingOff, FlightPhase.Airborne, FlightPhase.Landing, FlightPhase.Falling })

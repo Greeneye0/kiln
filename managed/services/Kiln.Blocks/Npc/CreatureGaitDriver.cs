@@ -63,7 +63,7 @@ public sealed class CreatureGaitDriver
             Invalidate("Ground control ended.");
             return;
         }
-        if (CreatureControl.InFlight(CreatureControl.FlightOf(_owner.Owner, control)))
+        if (CreatureControl.InFlight(CreatureControl.FlightOf(_owner.Owner, control, lookOnly: true)))
         {
             Invalidate("The creature is in the air.");
             return;
