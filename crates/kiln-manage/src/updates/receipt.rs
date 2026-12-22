@@ -370,6 +370,27 @@ pub fn capture_archive(dirs: &DataDirs, refs: &[LibraryRef], sha256: &str) -> Re
     })
 }
 
+/// A GitHub update: the release and the file these entries came out of.
+#[cfg(feature = "mod-updates")]
+pub(crate) fn capture_github(dirs: &DataDirs, refs: &[LibraryRef], repository: &str, release_id: &str, tag: &str, asset_id: &str,
+                             sha256: &str) -> Result<()> {
+    update(dirs, |f| {
+        for r in refs {
+            let x = f.receipt_mut(r);
+            *x = SourceReceipt {
+                provider: ReceiptProvider::Github,
+                destination: repository.to_ascii_lowercase(),
+                release_id: Some(release_id.to_string()),
+                tag: Some(tag.to_string()),
+                asset_id: Some(asset_id.to_string()),
+                artifact_sha256: Some(sha256.to_string()),
+                ..SourceReceipt::local(r)
+            };
+        }
+        (true, ())
+    })
+}
+
 /// Nexus Mods install: the record the catalog just wrote, as receipts.
 pub fn capture_nexus(dirs: &DataDirs, rec: &crate::nexus::catalog::InstallRecord) -> Result<()> {
     update(dirs, |f| (f.bind_nexus(rec), ()))

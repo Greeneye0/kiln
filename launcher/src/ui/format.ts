@@ -25,6 +25,12 @@ export function fmtAgo(at: string | number | null | undefined, now = Date.now())
   return new Date(ms).toLocaleDateString(formatLocale());
 }
 
+/** The day alone: "Dec 18, 2026". */
+export function fmtDay(at: string | number): string {
+  const d = new Date(typeof at === "number" ? at : Date.parse(at));
+  return Number.isNaN(d.getTime()) ? String(at) : d.toLocaleDateString(formatLocale(), { dateStyle: "medium" });
+}
+
 export function fmtTime(at: string | number | null | undefined): string {
   if (at === null || at === undefined || at === "") return "-";
   const d = new Date(typeof at === "number" ? at : Date.parse(at));

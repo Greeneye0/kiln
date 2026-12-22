@@ -149,7 +149,7 @@ pub(crate) fn authored_manifest(folder: &std::path::Path, file: &str, max_bytes:
     Some((bytes, root))
 }
 
-fn authored(kind: ModKind, folder: &std::path::Path) -> Option<UpdatesSpec> {
+pub(crate) fn authored(kind: ModKind, folder: &std::path::Path) -> Option<UpdatesSpec> {
     let file = match kind {
         ModKind::Kiln => crate::manifest::KILN_MANIFEST,
         ModKind::Native => crate::manifest::NATIVE_MANIFEST,

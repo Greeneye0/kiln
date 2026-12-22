@@ -34,5 +34,5 @@ export { SortableList } from "./SortableList";
 export { Menu, useRowContextMenu } from "./Menu";
 export type { MenuItem } from "./Menu";
 export { PathText } from "./PathText";
-export { fmtBytes, fmtAgo, fmtTime, shortHash, errorText, installNote, splitPath } from "./format";
+export { fmtBytes, fmtAgo, fmtTime, fmtDay, shortHash, errorText, installNote, splitPath } from "./format";
 export { KILN_EASE, animateIn, animateSwitch, glimmerProps, motionOff, prefersReducedMotion, sparkGlimmer, stopMotion, useRevealGroup } from "./motion";

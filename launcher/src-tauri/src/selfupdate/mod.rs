@@ -95,6 +95,9 @@ pub struct Available {
     pub page: String,
     /// The Kiln runtime the new launcher brings.
     pub runtime: Option<String>,
+    /// The mod API version of that release, when its manifest says it: "Update Kiln, then the mod".
+    #[serde(default)]
+    pub api: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -721,6 +724,7 @@ pub async fn check<R: Runtime>(app: &AppHandle<R>, manual: bool) -> UpdateStatus
                     source: source.clone(),
                     page: k.page.unwrap_or_else(|| feed::DOWNLOAD_PAGE.into()),
                     runtime: k.runtime,
+                    api: k.api,
                 });
                 log(&format!("{how} ({}): {} offers {}{}", channel.as_str(), source, u.version, if skipped { " (skipped)" } else { "" }));
             }

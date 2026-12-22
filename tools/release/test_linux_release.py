@@ -169,6 +169,40 @@ class LinuxReleaseTests(unittest.TestCase):
         problems = self.updater_check(b"\x7fELF" + release.BUILD_MARKERS["direct"], absent=False)
         self.assertTrue(any("lacks the GitHub beta update feed" in p for p in problems), problems)
 
+    def test_updater_scan_knows_the_installing_of_mod_updates(self):
+        marker = b"\x7fELF" + bytes(60) + release.BUILD_MARKERS["nexus"]
+        what, text = release.MOD_UPDATES
+        self.assertTrue(any(what in p for p in self.updater_check(marker + text)))
+        self.assertTrue(any(f"lacks {what}" in p for p in self.updater_check(b"\x7fELF" + release.BUILD_MARKERS["direct"], absent=False)))
+        engine = "".join(p.read_text(encoding="utf-8") for p in (HERE.parent.parent / "crates/kiln-manage/src/updates/before").glob("*.rs"))
+        self.assertIn(text.decode(), engine)
+
+    def test_the_front_end_check_finds_the_words_of_installing_mod_updates(self):
+        en = self.dir / "en.json"
+        words = [f"This sentence number {i} is long enough." for i in range(12)]
+        en.write_text(json.dumps({"other": {"a": "This sentence is said elsewhere too."},
+                                  "modInstall": {"short": "Undo", "quoted": "Kiln can't tell whether it fits.",
+                                                 "elsewhere": "This sentence is said elsewhere too.", "n": {i: w for i, w in enumerate(words)}}}))
+        # not the short words, not one with quotes (a build escapes them), not one another part of the launcher says
+        self.assertEqual(release.mod_update_sentences(str(en)), sorted(words))
+        dist = self.dir / "dist" / "assets"
+        dist.mkdir(parents=True)
+
+        def run(how):
+            return subprocess.run([sys.executable, "-I", str(HERE / "lib/release.py"), "frontend", str(dist.parent),
+                                   how, "--words", str(en)], capture_output=True, text=True)
+
+        (dist / "index.js").write_text("const words = JSON.parse('{}')")
+        self.assertEqual(run("--absent").returncode, 0)
+        self.assertNotEqual(run("--present").returncode, 0)
+        (dist / "index.js").write_text(json.dumps(words[:1]))
+        self.assertNotEqual(run("--absent").returncode, 0)
+        self.assertNotEqual(run("--present").returncode, 0)
+        (dist / "index.js").write_text(json.dumps(words))
+        self.assertEqual(run("--present").returncode, 0)
+        (dist / "index.js").unlink()
+        self.assertNotEqual(run("--absent").returncode, 0, "no pages at all is not a clean build")
+
     def test_nexus_upload_gate_rejects_a_direct_build_even_in_nexus_folder(self):
         spec = importlib.util.spec_from_file_location("nexus_gate", HERE / "nexus.py")
         nexus = importlib.util.module_from_spec(spec)
