@@ -118,7 +118,7 @@ std::atomic<uint64_t> g_updates{0};
 std::atomic<bool> g_system_said{false};
 std::atomic<void (*)(void*)> g_build_update{nullptr};
 std::atomic<bool (*)(const uint8_t*)> g_build_refuses{nullptr};
-std::atomic<int64_t (*)(const uint8_t*)> g_build_one_shot{nullptr};
+std::atomic<int64_t (*)(const uint8_t*, float)> g_build_one_shot{nullptr};
 std::atomic<bool (*)(const uint8_t*)> g_build_has_decals{nullptr};
 std::atomic<uint64_t> g_refused{0};
 
@@ -201,12 +201,13 @@ double dist(const KilnVec3& a, const KilnVec3& b) {
     return std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 
-FxTiming timing_of(Game& game, void* fxc, Entry& e) {
+// `speed`: the play's speed at the start (kiln_speed). A later Vfx.Set does not move the end.
+FxTiming timing_of(Game& game, void* fxc, Entry& e, float speed) {
     FxTiming d{};
     if (e.lifetime_ns < 0) return d;  // until stop
     if (e.lifetime_ns == 0) {
         const auto built = g_build_one_shot.load(std::memory_order_acquire);
-        e.lifetime_ns = built ? built(e.guid) : 0;
+        e.lifetime_ns = built ? built(e.guid, speed) : 0;
         if (e.lifetime_ns <= 0) {
             VfxLengths v;
             e.lifetime_ns = game.vfx_lengths(fxc, e.guid, &v) ? one_shot_ns(v) : kOneShotFallbackNs;
@@ -267,7 +268,7 @@ uint32_t fnv1a(const char* s) {
     return h;
 }
 
-const uint32_t kAgeHash = fnv1a("age");
+const uint32_t kAgeHash = fnv1a("age"), kSpeedHash = fnv1a("speed");
 
 // The name, type and size of Kiln's `age`, on a VFX that has it: an `age` of a game VFX is its own, and none of this.
 bool is_age(const Entry& e, uint32_t hash, uint32_t type, size_t size) {
@@ -282,6 +283,14 @@ bool kiln_age(const Entry& e, float* start) {
         return false;
     *start = std::isfinite(a) && a > 0.f ? std::min(a, static_cast<float>(KX_MAX_AGE)) : 0.f;
     return true;
+}
+
+// The speed the effect starts with when the block is Kiln's, read as the modules read it (kPlayFactor, shaders/kiln_vfx.hlsl); else 1.
+float kiln_speed(const Entry& e) {
+    float s = 1.f;
+    if (!e.block_known || e.layout.defaults[KX_MAGIC / 4] != KX_MAGIC_VALUE || !get_param(e.layout, kSpeedHash, kFloatType, &s, sizeof s, e.block))
+        return 1.f;
+    return std::isfinite(s) ? std::clamp(s, 0.f, static_cast<float>(KX_MAX_FACTOR)) : 1.f;
 }
 
 // The age a playing effect has at game time `now`.
@@ -344,7 +353,7 @@ void start(Game& game, const Frame& f, Entry& e) {
     const size_t at_start = start_params(game, f.fxc, e, &params);
     e.has_age = kiln_age(e, &e.start_age);
     const bool own_length = e.lifetime_ns == 0;  // the VFX says how long, not the caller
-    FxTiming timing = timing_of(game, f.fxc, e);
+    FxTiming timing = timing_of(game, f.fxc, e, kiln_speed(e));
     const auto has_decals = g_build_has_decals.load(std::memory_order_acquire);
     e.decal = has_decals && has_decals(e.guid);
     if (e.decal && timing.has) {
@@ -653,7 +662,7 @@ double fixed_to_m(int64_t v) { return static_cast<double>(v) / 4294967296.0; }
 
 void core_set_game(Game* game) { g_game.store(game, std::memory_order_release); }
 
-void core_set_build_hooks(void (*update)(void*), bool (*refuses)(const uint8_t guid[16]), int64_t (*one_shot)(const uint8_t guid[16]),
+void core_set_build_hooks(void (*update)(void*), bool (*refuses)(const uint8_t guid[16]), int64_t (*one_shot)(const uint8_t guid[16], float speed),
                           bool (*has_decals)(const uint8_t guid[16])) {
     g_build_has_decals.store(has_decals, std::memory_order_release);
     g_build_update.store(update, std::memory_order_release);

@@ -459,6 +459,77 @@ class PlayParameters(unittest.TestCase):
         w = self.one(count=0.0)
         self.assertEqual(len(w.draws()), 0)
 
+    # ---- how "count" and maxCount go together ----
+    def births(self, ticks, burst, max_count, life, count, duration=0.001, loop=False, rate=0.0, plays=1):
+        """How many particles each play gets in each tick. Every play has its own buffers, as in the game (docs/re/vfx.md §3.5)."""
+        worlds = []
+        for i in range(plays):
+            w = World(pair(emitter_block(duration=duration, burst=burst, loop=loop, rate=rate), sprite_block(life=(life, life)), max_count), seed=i + 1)
+            w.set_play(count=count)
+            worlds.append(w)
+        out = [[] for _ in worlds]
+        for _ in range(ticks):
+            for w, seen in zip(worlds, out):
+                w.tick()
+                w.check()
+                seen.append(self.born(w))
+        return out
+
+    @staticmethod
+    def born(w):
+        """Particles with one tick behind them: those of the tick that has just run."""
+        child, state = w.chunks[1], w.buf[STATE]
+        ids = [state.u32(w.old_list(child) + 4 * i) for i in range(w.counter(w.active_counter(child)))]
+        return sum(1 for i in ids if state.u32(child.states + P["KS_STATE_SIZE"] * i + 16) == 1)
+
+    def test_one_particle_stays_one_until_count_is_zero(self):
+        for count, want in ((1.0, 1), (0.5, 1), (0.49, 1), (0.001, 1), (0.0, 0), (1.4, 1), (1.6, 2)):
+            self.assertEqual(sum(self.births(2, 1, 8, 5.0, count)[0]), want, f"count {count}")
+        self.assertEqual(sum(self.births(2, 24, 64, 5.0, 0.01)[0]), 1, "a larger burst keeps one, too")
+        self.assertEqual(sum(self.births(2, 0, 8, 5.0, 4.0)[0]), 0, "no burst in the block, none at any count")
+
+    def test_a_small_loop_keeps_its_beat_at_a_small_count(self):
+        plain, small = (self.births(20, 1, 4, 0.05, count, duration=0.1, loop=True)[0] for count in (1.0, 0.3))
+        self.assertEqual(sum(plain), 4)
+        self.assertEqual(small, plain)
+
+    def test_what_has_no_room_is_no_second_wave(self):
+        # 30 of 60 have room. Before, the other 30 came when the first ones died.
+        seen = self.births(15, 30, 30, 0.1, 2.0)[0]
+        self.assertEqual((seen[0], sum(seen)), (30, 30))
+        seen = self.births(15, 20, 30, 0.1, 4.0)[0]
+        self.assertEqual((seen[0], sum(seen)), (30, 30), "as many as there is room for")
+
+    def test_a_burst_with_room_is_whole_over_several_ticks(self):
+        # 64 per tick is the emitter's pace, not a lack of room.
+        self.assertEqual(self.births(12, 100, 200, 0.1, 2.0)[0], [64, 64, 64, 8] + [0] * 8)
+
+    def test_a_blocks_own_burst_waits_as_before(self):
+        # maxCount below the block's burst: the block's own mistake, and its look at count 1 is not the emitter's to change.
+        self.assertEqual(sum(self.births(15, 30, 20, 0.1, 1.0)[0]), 30)
+
+    def test_a_loop_never_owes_more_than_the_blocks_burst(self):
+        # Two of its waves live at once and maxCount is made for that: at count 2 there is room for one double wave only.
+        block = dict(burst=5, life=0.15, duration=0.1, loop=True)
+        beats = lambda count, most: [(t, n) for t, n in enumerate(self.births(60, count=count, max_count=most, **block)[0]) if n]
+        plain = beats(1.0, 10)
+        self.assertEqual((len(plain), {n for _, n in plain}), (11, {5}))
+        double = beats(2.0, 10)
+        self.assertEqual(double[0], (0, 10))
+        self.assertEqual(double[4:], plain[4:], "once the double wave is gone: the block's beat, with nothing in between")
+        # With room for twice the need the count is what it says, wave for wave.
+        self.assertEqual(beats(2.0, 21), [(t, 10) for t, _ in plain])
+
+    def test_plays_of_one_effect_do_not_take_each_others_room(self):
+        for seen in self.births(12, 30, 40, 0.1, 2.0, plays=3):
+            self.assertEqual((seen[0], sum(seen)), (40, 40))
+
+    def test_a_rate_keeps_going_beside_a_full_burst(self):
+        seen = self.births(30, 10, 12, 0.2, 4.0, duration=1.0, rate=15.0)[0]
+        self.assertEqual(seen[0], 12)
+        self.assertEqual(sum(seen[1:11]), 0, "nothing comes while it is full")
+        self.assertGreater(sum(seen[11:]), 5, "the rate fills up what dies")
+
     def test_speed(self):
         w = self.one(speed=3.0)
         for _ in range(29):

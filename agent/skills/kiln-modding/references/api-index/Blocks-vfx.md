@@ -180,6 +180,7 @@ enum: Camera, Velocity
 - `Spread { get; init; } -> Shape?` — Direction at spawn, around the effect's up.
 - `Stretch { get; init; } -> float?` — With `ParticleAlign.Velocity`: extra length in metres per metre per second of speed, 0 to 100.
 - `Texture { get; init; } -> VfxTexture?` — A PNG in your mod's folder, power of two on both sides, 4 to 2048.
+- `Time { get; init; } -> ParticleTime?` `upcoming` — What the emitter's clock follows.
 
 ## ParticleMesh — What a particle is drawn as.
 enum: Quad, QuadXz
@@ -198,6 +199,9 @@ enum: Quad, QuadXz
 - `Constants { get; init; } -> IReadOnlyList<float>?` — Up to 8 finite numbers the hooks read as `c.user0` and `c.user1`.
 - `File { get; init; } -> string` — The hook module in the mod's folder, built with `kiln-vfxcook shader build` (`"shaders/build/swirl.spv"`).
 - `static implicit operator ParticleShader(string file) -> ParticleShader` — A hook module by its file.
+
+## ParticleTime `upcoming` — What the clock of a particle's emitter follows (`ParticleBlock.Time`).
+enum: Real, Speed
 
 ## Sampler — How a particle's texture repeats beyond its edges.
 enum: Wrap, Mirror, Clamp, ClampToZero

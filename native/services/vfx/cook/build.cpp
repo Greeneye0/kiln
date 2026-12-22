@@ -92,7 +92,7 @@ void put_u(Bytes& d, size_t at, uint32_t v) { std::memcpy(&d[at], &v, 4); }
 Bytes emitter_block(const ParticleDef& p) {
     Bytes d(KE_BLOCK_SIZE, 0);
     put_u(d, KE_VERSION, KILN_VFX_ABI);
-    put_u(d, KE_FLAGS, p.loop ? KE_FLAG_LOOP : 0u);
+    put_u(d, KE_FLAGS, (p.loop ? KE_FLAG_LOOP : 0u) | (p.speed_time ? KE_FLAG_SPEED_TIME : 0u));
     put_f(d, KE_DURATION, p.duration);
     put_f(d, KE_DELAY, p.delay);
     put_f(d, KE_RATE, p.rate);
@@ -261,6 +261,12 @@ bool soft_glow_default(const ParticleDef& p) {
     return p.texture.empty() && p.material.empty() && p.mesh == "quad" && p.shader.empty() && p.flip_columns == 0;
 }
 
+float PlayLength::at(float speed) const {
+    if (emission <= 0 && after <= 0) return fixed;
+    const float s = std::isfinite(speed) ? std::clamp(speed, 1.0f / static_cast<float>(KX_MAX_FACTOR), static_cast<float>(KX_MAX_FACTOR)) : 1.0f;
+    return std::max(fixed, emission / s + after);
+}
+
 bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Guid(const ParticleDef&)>& mesh_of,
                const std::function<Guid(const ParticleDef&)>& tex_of, BuiltVfx* out, std::string* why, const ModuleSet* modules,
                const std::vector<Guid>& decal_guids) {
@@ -381,7 +387,8 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
         }
 
     W w(kVfxSize);
-    float longest_life = 0, stop_after = 0;
+    float longest_life = 0;
+    PlayLength length;
     bool loops = false;
     for (const ParticleDef& p : def.particles) {
         longest_life = std::max(longest_life, p.life.max);
@@ -389,19 +396,24 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
             loops = true;
         } else {
             const float spawning = std::ceil(static_cast<float>(p.burst) * KX_MAX_FACTOR / KILN_VFX_MAX_SPAWNS_PER_TICK) / 60.0f;
-            stop_after = std::max(stop_after, p.delay + p.duration + spawning + p.life.max);
+            if (p.speed_time) {
+                length.emission = std::max(length.emission, p.delay + p.duration);
+                length.after = std::max(length.after, spawning + p.life.max);
+            } else {
+                length.fixed = std::max(length.fixed, p.delay + p.duration + spawning + p.life.max);
+            }
         }
     }
     float fade_out = 0;
     if (def.light) {
         fade_out = def.light->fade_out;
-        if (def.light->lifetime > 0) stop_after = std::max(stop_after, def.light->lifetime);
+        if (def.light->lifetime > 0) length.fixed = std::max(length.fixed, def.light->lifetime);
         else if (def.particles.empty()) loops = true;
     }
     // A decal without a lifetime lasts as long as its effect: with nothing else that ends it, the effect runs until it is stopped.
     for (const DecalDef& d : def.decals) {
         fade_out = std::max(fade_out, d.fade_out);
-        if (d.lifetime > 0) stop_after = std::max(stop_after, d.lifetime);
+        if (d.lifetime > 0) length.fixed = std::max(length.fixed, d.lifetime);
         else if (def.particles.empty() && !(def.light && def.light->lifetime > 0)) loops = true;
     }
     const uint32_t kill = std::max(kDefaultKillTime, static_cast<uint32_t>(std::ceil(longest_life + fade_out)));
@@ -523,7 +535,8 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
     out->emitters = emitters;
     out->kill_time = kill;
     out->loops = loops;
-    out->stop_after = loops ? -1.0f : stop_after;
+    out->stop_after = loops ? -1.0f : length.at(1.0f);
+    out->length = length;
     uint32_t total = 0;
     for (const Entry& e : entries) total += e.max_count;
     out->max_count_total = total;
