@@ -34,6 +34,25 @@ bool kSpawn(KilnParticle p, uint childStateSize, inout uint rng)
     return true;
 }
 
+// What one burst asks for: the block's burst times the play's "count" (KX_COUNT, at most KX_MAX_FACTOR times).
+// - One particle stays one at a small count. It is gone at 0 only.
+// - What a count above 1 adds comes only as far as maxCount has room now. If it waited for room, it would play later as a second wave.
+//   The block's own burst waits as it always did, so nothing changes for a count of 1 or less.
+uint kBurst(KilnParticle p, float count, uint waiting)
+{
+    uint block = kParamU(p.params + KE_BURST);
+    if (block == 0u || count <= 0.0f)
+        return 0u;
+    uint burst = max((uint)min((float)block * count + 0.5f, 1048576.0f), 1u);
+    if (burst <= block || p.emitterIndex >= kUpdateU(KU_EMITTER_STATE_COUNT))
+        return burst;
+    uint emitter = p.emitterIndex * KM_STRIDE;
+    // Signed: the game's own roots count one down on emitter 0 when they end (docs/re/vfx.md §3.5), so it can be below 0.
+    int alive = max((int)kCounter(g_emitterStates.Load(emitter + KM_PARTICLE_COUNTER)), 0);
+    int room = (int)g_emitterStates.Load(emitter + KM_MAX_PARTICLES) - alive - (int)waiting;
+    return min(burst, max(block, (uint)max(room, 0)));
+}
+
 [numthreads(32, 1, 1)]
 void cs_main(uint3 id : SV_DispatchThreadID)
 {
@@ -44,16 +63,14 @@ void cs_main(uint3 id : SV_DispatchThreadID)
     uint  flags    = kParamU(p.params + KE_FLAGS);
     float duration = kParamF(p.params + KE_DURATION);
     float delay    = kParamF(p.params + KE_DELAY);
-    // The per-play "count" scales burst and rate (KX_COUNT, at most KX_MAX_FACTOR times).
     float count    = kPlay(p.instance).count;
     float rate     = kParamF(p.params + KE_RATE) * count;
-    uint  burst    = (uint)min((float)kParamU(p.params + KE_BURST) * count + 0.5f, 1048576.0f);
     uint  childSize = min(kParamU(p.params + KE_CHILD_STATE) & ~3u, (uint)KILN_VFX_MAX_CHILD_STATE);
 
     bool  first   = p.tick == 0;
     float age     = first ? 0.0f : kStateF(p.state + KE_S_AGE);
     float accum   = first ? 0.0f : kStateF(p.state + KE_S_ACCUM);
-    uint  pending = first ? burst : kStateU(p.state + KE_S_PENDING);
+    uint  pending = first ? kBurst(p, count, 0u) : kStateU(p.state + KE_S_PENDING);
     float dt      = kUpdateF(KU_TIME_STEP);
 
     bool active = (kInstU(p.instance, KI_FLAGS) & KI_FLAG_ACTIVE) != 0;
@@ -66,7 +83,7 @@ void cs_main(uint3 id : SV_DispatchThreadID)
             bool emitting = duration <= 0.0f || running < duration;
             if (!emitting && loops) {
                 age -= duration;
-                pending = min(pending + burst, (uint)KILN_VFX_MAX_ACCUM);
+                pending = min(pending + kBurst(p, count, pending), (uint)KILN_VFX_MAX_ACCUM);
                 emitting = true;
             }
             if (emitting)
