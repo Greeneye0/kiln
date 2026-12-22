@@ -11031,7 +11031,7 @@
           "size": 128
         }
       },
-      "sha256": "366165603cbca9ca77d57e3a1fbb67d2851eb1feaef33e25f21df1e3b8f8bd6a"
+      "sha256": "7c9d1a34d2d2892f75fec6b9b1e3d93689207685f4e2d9405b44a6b690690ed2"
     },
     "native/core/abi/services/kiln_screen.h": {
       "function_macros": [],
@@ -17006,7 +17006,7 @@
     "src/services/kiln_repl.rs": "8c2db82ccb6fe51694e7afc836137c9505b03378d7dc3952a24356b1952b3974",
     "src/services/kiln_routines.rs": "1a6cd3fab63e7f15348ae075d476765909e53d99206de06bc4f597241cc7ae2d",
     "src/services/kiln_rules.rs": "72712b4ff29f01a11eec7b49dda93bbfa4787c2e769b067d5d91876828b59a19",
-    "src/services/kiln_saves.rs": "5fd5115e53d4752eb34066f5ffde817ecaa7d3d252643a8baa0c1b8e7ecbfdbd",
+    "src/services/kiln_saves.rs": "2c0c1cc27b8cce1280c41b30913a9450605decbcfe5d02e7e14a2ade07d08f03",
     "src/services/kiln_screen.rs": "f6290027fb9a59cd16b219685ba2496110c2a5e6f65e1d7257e64144cd54e69b",
     "src/services/kiln_settings.rs": "c2b371407f1abf45cdc8e813343cd7d11b6933efbd63b83409e0ddefc4b87626",
     "src/services/kiln_skills_canvas.rs": "5de306161d84fb25ab302f3d20f7b6a2e929690b5f4186a6eec5ce52ffa9f9e8",

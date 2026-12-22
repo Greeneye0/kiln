@@ -10210,7 +10210,10 @@
         "placed": "Cose piazzabili: {placed}.",
         "items": "Oggetti che potevano essere nei suoi forzieri: {items}.",
         "copied": "Kiln ha copiato il mondo com'era prima in {folder}.",
-        "notCopied": "Kiln non è riuscito a copiare prima il mondo: {why}."
+        "notCopied": "Kiln non è riuscito a copiare prima il mondo: {why}.",
+        "keptTitle": "Manca una mod: ciò che ha piazzato resta come oggetti normali",
+        "keptText": "A questo avvio manca una mod le cui cose sono piazzate in un mondo. Non si perde nulla: restano lì come oggetti normali del gioco, con il loro contenuto, finché la mod non torna. Nel frattempo i blocchi e le regole propri della mod non valgono.",
+        "kept": "Conservati come oggetti normali: {kept}."
       },
       "voxel-store": {
         "title": "Il mondo supera la memoria di costruzione vanilla",
@@ -10257,7 +10260,8 @@
       "missing-content": {
         "copied": "Chiudi il gioco o ferma il server. Non continuare prima a giocare in questo mondo: la copia non contiene nulla di ciò che succede dopo.\nInstalla di nuovo la mod mancante. Se è installata ma ha avuto errori, aggiornala o riparala.\nNella pagina dei salvataggi (per un server: nella sua pagina Backup) ripristina la copia indicata come \"copia di sicurezza per i contenuti delle mod\". Rimette solo questo mondo.\nAvvia di nuovo con Kiln.",
         "notCopied": "Copia la cartella dei salvataggi in un posto sicuro prima di continuare a giocare: la sua cartella \"backup\" contiene salvataggi precedenti del gioco stesso.\nInstalla di nuovo la mod mancante. Se è installata ma ha avuto errori, aggiornala o riparala.\nSe le cose non ci sono più, rimetti un salvataggio precedente, poi avvia di nuovo con Kiln.",
-        "unknown": "Copia la cartella dei salvataggi in un posto sicuro prima di continuare a giocare: la sua cartella \"backup\" contiene salvataggi precedenti del gioco stesso.\nInstalla di nuovo la mod mancante. Se è installata ma ha avuto errori, aggiornala o riparala.\nSe le cose non ci sono più, rimetti un salvataggio precedente, poi avvia di nuovo con Kiln."
+        "unknown": "Copia la cartella dei salvataggi in un posto sicuro prima di continuare a giocare: la sua cartella \"backup\" contiene salvataggi precedenti del gioco stesso.\nInstalla di nuovo la mod mancante. Se è installata ma ha avuto errori, aggiornala o riparala.\nSe le cose non ci sono più, rimetti un salvataggio precedente, poi avvia di nuovo con Kiln.",
+        "kept": "Reinstalla la mod mancante. Se è installata ma ha avuto errori, aggiornala o riparala.\nAvvia di nuovo tramite Kiln."
       },
       "voxel-store": "Chiudi le app che usano molta memoria (come browser o altri giochi) prima di caricare mondi grandi così Kiln ha abbastanza RAM libera.\nSe hai impostato un limite manuale, apri {config} e aumenta {setting} (oppure impostalo su 0 per usare automaticamente la RAM disponibile).",
       "compat-layers": "Fai clic su Ripara in Impostazioni di Windows, più in basso. Windows chiede una volta il sì di un amministratore, e Annulla ripristina tutto.\nOppure cambialo a mano ({programs}): fai clic destro sul programma, apri Proprietà > Compatibilità, fai clic su «Cambia impostazioni per tutti gli utenti» e deseleziona «Esegui questo programma come amministratore» e qualsiasi modalità di compatibilità."

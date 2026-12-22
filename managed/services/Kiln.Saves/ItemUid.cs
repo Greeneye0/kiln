@@ -426,7 +426,7 @@ public sealed class ParkedItemUid
     /// <summary>Why it is not on an item, in words.</summary>
     public string Reason { get; }
 
-    /// <summary>Sessions in which its holder or its item was not found.</summary>
+    /// <summary>Sessions that left it waiting: its holder or its item was not found, or the holder's items could not be read.</summary>
     public int SessionsMissed { get; }
 
     /// <summary>The saved record's id (what <c>/instances</c> lists and <c>/instances claim</c> takes).</summary>

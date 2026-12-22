@@ -10501,7 +10501,10 @@
         "placed": "Placeable things: {placed}.",
         "items": "Items that may have been in its chests: {items}.",
         "copied": "Kiln copied the world from before that to {folder}.",
-        "notCopied": "Kiln could not copy the world first: {why}."
+        "notCopied": "Kiln could not copy the world first: {why}.",
+        "keptTitle": "A mod is missing: what it placed stands as plain things",
+        "keptText": "This start does not have a mod whose things are placed in a world. Nothing of them is lost: they stand there as plain ones of the game, with what is in them, until the mod is back. The mod's own locks and rules do not hold meanwhile.",
+        "kept": "Kept as plain ones: {kept}."
       },
       "voxel-store": {
         "title": "World exceeds vanilla building memory",
@@ -10548,7 +10551,8 @@
       "missing-content": {
         "copied": "Close the game, or stop the server. Don't play on in this world first: the copy has nothing of what happens after it was made.\nInstall the missing mod again. If it is installed but had errors, update or repair it.\nOn the Saves page (for a server: its Backups page), restore the copy marked \"safety copy for mod content\". It puts back this world only.\nStart through Kiln again.",
         "notCopied": "Copy your save folder to a safe place before you play on: its \"backup\" folder has the game's own older saves.\nInstall the missing mod again. If it is installed but had errors, update or repair it.\nIf the things are gone, put back a save from before that, then start through Kiln again.",
-        "unknown": "Copy your save folder to a safe place before you play on: its \"backup\" folder has the game's own older saves.\nInstall the missing mod again. If it is installed but had errors, update or repair it.\nIf the things are gone, put back a save from before that, then start through Kiln again."
+        "unknown": "Copy your save folder to a safe place before you play on: its \"backup\" folder has the game's own older saves.\nInstall the missing mod again. If it is installed but had errors, update or repair it.\nIf the things are gone, put back a save from before that, then start through Kiln again.",
+        "kept": "Install the missing mod again. If it is installed but had errors, update or repair it.\nStart through Kiln again."
       },
       "voxel-store": "Close memory-heavy apps (such as browsers or other games) before loading large worlds so Kiln has enough free RAM.\nIf you set a manual cap, open {config} and raise {setting} (or set it to 0 to use available system RAM automatically).",
       "compat-layers": "Click Fix under Windows settings below. Windows asks for an administrator's yes once, and Undo puts it back.\nOr change it by hand ({programs}): right-click the program, open Properties > Compatibility, click \"Change settings for all users\", and untick \"Run this program as an administrator\" and any compatibility mode."
