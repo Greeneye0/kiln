@@ -260,6 +260,126 @@ TEST_CASE("lua bindings: a wheel's choice reaches the script as 1..n, a cancel a
     CHECK(logged("choice nil"));
 }
 
+TEST_CASE("lua 1.44: a wheel's callback also gets the path; entries with sub-entries open through the core's wheel with rings") {
+    Rig r(L"wheel2");
+    WheelRings rings;
+    add_script(r.dir, "wh",
+               "local function done(w, c, p) emf.log('choice ' .. tostring(c) .. ' [' .. (p and table.concat(p, ',') or 'nil') .. ']') end\n"
+               "emf.command('flat', '', function() emf.wheel('Pick', {'first', 'second'}, 'G', done) end)\n"
+               "emf.command('tree', '', function()\n"
+               "  emf.wheel('Pick', {'Tame', {label = 'Pets', 'Wolf', {label = 'Fox', 'Call', 'Dismiss'}}, {label = 'Alone'}}, '', done)\n"
+               "end)\n"
+               "emf.command('deep', '', function()\n"
+               "  local ok, why = pcall(emf.wheel, 'Pick', {{label = 'a', {label = 'b', {label = 'c', 'd'}}}}, '', done)\n"
+               "  emf.log('deep ' .. tostring(ok) .. ' ' .. tostring(why))\n"
+               "end)\n");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    r.run_command("wh.flat");
+    REQUIRE(r.fake.wheels.size() == 1);
+    CHECK(r.fake.wheels[0].parents.empty());  // EmfApi::wheel_open, as before
+    r.fake.wheels[0].cb(kClient, 1, r.fake.wheels[0].user);
+    CHECK(logged("choice 2 [2]"));
+    r.run_command("wh.tree");
+    REQUIRE(r.fake.wheels.size() == 2);
+    CHECK(r.fake.wheels[1].items == std::vector<std::string>{"Tame", "Pets", "Wolf", "Fox", "Call", "Dismiss", "Alone"});
+    CHECK(r.fake.wheels[1].parents == std::vector<int32_t>{-1, -1, 1, 1, 3, 3, -1});
+    r.fake.wheels[1].cb(kClient, 5, r.fake.wheels[1].user);  // Pets / Fox / Dismiss
+    CHECK(logged("choice 2 [2,2,2]"));  // the place in the first ring, then the whole path
+    r.run_command("wh.tree");
+    r.fake.wheels[2].cb(kClient, -1, r.fake.wheels[2].user);
+    CHECK(logged("choice nil [nil]"));
+    r.run_command("wh.deep");
+    CHECK(logged("deep false"));
+    CHECK(logged("\"c\" has sub-entries in ring 4: here a wheel has at most 3"));
+    CHECK(r.fake.wheels.size() == 3);
+}
+
+TEST_CASE("lua 1.44: on a core without rings emf.wheel_rings() is 1 and sub-entries are an error a pcall can catch") {
+    Rig r(L"wheel3");
+    add_script(r.dir, "wh",
+               "emf.command('tree', '', function()\n"
+               "  local ok, why = pcall(emf.wheel, 'Pick', {{label = 'Pets', 'Wolf'}}, '', function() end)\n"
+               "  emf.log('tree ' .. tostring(ok) .. ' ' .. tostring(why) .. ' rings ' .. emf.wheel_rings())\n"
+               "end)\n");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    r.run_command("wh.tree");
+    CHECK(logged("tree false"));
+    CHECK(logged("need Kiln 1.0"));
+    CHECK(logged("rings 1"));
+    CHECK(r.fake.wheels.empty());
+}
+
+TEST_CASE("lua 1.44: a wheel of today keeps its answers: a list too long is refused with false, an object with __tostring is a label") {
+    Rig r(L"wheel4");
+    WheelRings rings;
+    add_script(r.dir, "wh",
+               "local function many(n) local t = {} for i = 1, n do t[i] = 'e' .. i end return t end\n"
+               "local function open(n, e) emf.log(n .. ' ' .. tostring(select(2, pcall(emf.wheel, 'Pick', e, '', function(...) emf.log('args ' .. select('#', ...)) end)))) end\n"
+               "emf.command('open', '', function()\n"
+               "  open('n64', many(64)) open('n65', many(65)) open('n257', many(257)) open('n1000', many(1000))\n"
+               "  local pet = setmetatable({name = 'Wolf'}, {__tostring = function(t) return 'pet ' .. t.name end})\n"
+               "  open('object', {pet, 7, true, 'plain'})\n"
+               "end)\n");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    r.run_command("wh.open");
+    CHECK(logged("n64 true"));
+    CHECK(logged("n65 false"));
+    CHECK(logged("n257 false"));
+    CHECK(logged("n1000 false"));
+    CHECK(logged("object true"));
+    REQUIRE(r.fake.wheels.size() == 2);
+    CHECK(r.fake.wheels[1].items == std::vector<std::string>{"pet Wolf", "7", "true", "plain"});
+    CHECK(r.fake.wheels[1].parents.empty());
+    r.fake.wheels[1].cb(kClient, 0, r.fake.wheels[1].user);
+    CHECK(logged("args 3"));
+    r.fake.wheels[0].cb(kClient, -1, r.fake.wheels[0].user);
+}
+
+TEST_CASE("lua 1.44: what is wrong with nested entries is a plain Lua error that names the entry; the script goes on") {
+    Rig r(L"wheel5");
+    WheelRings rings;
+    add_script(r.dir, "wh",
+               "local function open(n, e)\n"
+               "  local ok, why = pcall(emf.wheel, 'Pick', e, '', function() end)\n"
+               "  emf.log(n .. ' ' .. tostring(ok) .. ' ' .. tostring(why))\n"
+               "end\n"
+               "local function many(n) local t = {label = 'Many'} for i = 1, n do t[i] = 'e' .. i end return t end\n"
+               "emf.command('open', '', function()\n"
+               "  open('nolabel', {'a', {label = 'Pets', 'Wolf', {'Fox', 'Bear'}}})\n"
+               "  open('hole', {{label = 'Pets', 'Wolf', nil, 'Bear'}})\n"
+               "  local own = {label = 'Own'} own[1] = own\n"
+               "  open('own', {own})\n"
+               "  open('throws', {setmetatable({}, {__index = function(_, k) error('no ' .. k) end})})\n"
+               "  open('lenthrows', {setmetatable({label = 'L'}, {__len = function() error('no length') end})})\n"
+               "  open('number', {{label = 5, 1, 2.5}})\n"
+               "  open('n256', {many(255)}) open('n257', {many(256)})\n"
+               "end)\n");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    r.run_command("wh.open");
+    CHECK(logged("nolabel false"));
+    CHECK(logged("entry 2.2 is a table without a label"));
+    CHECK(logged("hole false"));
+    CHECK(logged("entry 1.2 is nil"));
+    CHECK(logged("own false"));
+    CHECK(logged("\"Own\" has sub-entries in ring 4"));
+    CHECK(logged("throws false"));
+    CHECK(logged("no label"));
+    CHECK(logged("lenthrows false"));
+    CHECK(logged("no length"));
+    CHECK(logged("number true"));
+    CHECK(logged("n256 true"));
+    CHECK(logged("n257 false"));
+    CHECK(logged("more than 256 entries"));
+    REQUIRE(r.fake.wheels.size() == 2);
+    CHECK(r.fake.wheels[0].items == std::vector<std::string>{"5", "1", "2.5"});
+    CHECK(host.status("wh") == "running");
+    for (const auto& w : r.fake.wheels) w.cb(kClient, -1, w.user);
+}
+
 TEST_CASE("lua bindings: an on_event or emits added after the game started is reported, and the rest of the mod runs") {
     Rig r(L"lateevent");
     add_script(r.dir, "late", "error('typo when the game started')\n");

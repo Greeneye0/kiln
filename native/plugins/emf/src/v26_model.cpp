@@ -277,13 +277,14 @@ bool valid_hold_key(uint32_t vk) {
     return vk <= 0xFF && !(vk >= 0x01 && vk <= 0x06) && !(vk >= 0xA0 && vk <= 0xA5);
 }
 
-bool copy_wheel_def(const EmfWheel* def, WheelRequest* out, std::string* why) {
+namespace {
+bool copy_wheel(const EmfWheel* def, size_t max_items, WheelRequest* out, std::string* why) {
     const auto refuse = [why](const std::string& reason) {
         if (why) *why = reason;
         return false;
     };
     if (!def || def->size < kWheelV10Size) return refuse("no wheel definition, or its size field is too small");
-    if (def->count < 1 || def->count > kMaxWheelItems) return refuse("a wheel has 1 to 64 entries");
+    if (def->count < 1 || def->count > max_items) return refuse("a wheel has 1 to " + std::to_string(max_items) + " entries");
     if (!def->items) return refuse("items is NULL");
     if (!valid_hold_key(def->hold_key))
         return refuse("hold_key must be 0 or a keyboard key's generic virtual-key code (VK_SHIFT, not VK_LSHIFT; no mouse buttons)");
@@ -305,6 +306,30 @@ bool copy_wheel_def(const EmfWheel* def, WheelRequest* out, std::string* why) {
     r.world_kind = def->world_kind;
     r.cb = def->cb;
     r.user = def->user;
+    *out = std::move(r);
+    return true;
+}
+}  // namespace
+
+bool copy_wheel_def(const EmfWheel* def, WheelRequest* out, std::string* why) { return copy_wheel(def, kMaxWheelItems, out, why); }
+
+bool copy_wheel_tree(const EmfWheel* def, const int32_t* parents, WheelRequest* out, std::string* why) {
+    WheelRequest r;
+    if (!copy_wheel(def, kMaxWheelTreeItems, &r, why)) return false;
+    const auto refuse = [why](const std::string& reason) {
+        if (why) *why = reason;
+        return false;
+    };
+    if (!parents) return refuse("parents is NULL");
+    std::vector<int> ring(r.items.size(), 1);
+    for (size_t i = 0; i < r.items.size(); ++i) {
+        const int32_t p = parents[i];
+        if (p < -1 || p >= static_cast<int32_t>(i))
+            return refuse("entry " + std::to_string(i) + ": its parent must be -1 or an earlier entry");
+        if (p >= 0 && (ring[i] = ring[static_cast<size_t>(p)] + 1) > kMaxWheelRings)
+            return refuse("entry " + std::to_string(i) + " (\"" + r.items[i] + "\") would be in a fourth ring: a wheel has at most 3");
+    }
+    r.parents.assign(parents, parents + r.items.size());
     *out = std::move(r);
     return true;
 }

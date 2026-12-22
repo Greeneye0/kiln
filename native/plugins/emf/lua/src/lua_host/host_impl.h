@@ -155,8 +155,10 @@ struct WheelSection {
     std::string script;  // the mod's id
     uint64_t load = 0;   // the mod's load that published it (an older load's section is never shown or called)
     std::string title;
-    std::vector<std::string> labels;
+    std::vector<std::string> labels;  // every entry, parents before their children
     int pick = LUA_NOREF;
+    std::vector<int32_t> parents;  // lua 1.44: per label its parent's index, -1 at the first level (empty: all -1)
+    std::vector<int> pos;          // per label its 1-based place among its siblings
 };
 
 // The user pointer of a script's map action in the core: one per "<id>:<name>", kept until the host goes (the core may
