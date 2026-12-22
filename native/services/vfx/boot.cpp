@@ -63,6 +63,7 @@ struct Built {
     std::string name;         // <mod>:<block>, for messages
     uint64_t served = 0;      // a VFX: a hash of the VfxResource bytes kiln.assets serves
     uint32_t served_size = 0;
+    bool decals = false;      // it draws ground decals
 };
 std::map<kvb::Guid, Built> g_built;
 std::set<kvb::Guid> g_foreign;  // Kiln VFX whose GUID the game's table resolves to other data: refused like unknown ones
@@ -104,6 +105,7 @@ std::set<kvb::Guid> g_game_materials;  // original KFC keys only: resource_put a
 std::map<std::pair<std::string, std::string>, kvb::MaterialRecord> g_material_records;
 kvb::GameCounts g_game;
 std::string g_skip_surfaces;  // why transparent materials are off this process (the boot's surface layouts), or empty; under g_mu after boot
+std::string g_skip_decals;    // the same for ground decals (the config, the decal layouts, the decal list's bindings)
 // Transparent surfaces the boot build served: (mod, block) -> {definition, tag, its linked hook}. A record's tag is what kiln.ui's surface pass
 // tells them apart by, so a definition from code reports the served one; a new one takes a tag after them (pending: served from the next
 // start). The hook is the one in this start's surface module (kiln.internal.vfx.surface): a definition from code whose hook is another
@@ -117,6 +119,7 @@ struct SurfaceServed {
 std::map<std::pair<std::string, std::string>, SurfaceServed> g_surface_tags;
 uint32_t g_next_surface_tag = 1;
 std::atomic<bool> g_off{false};           // the late check failed
+std::atomic<bool> g_decals_off{false};    // the late check found the decal list's bindings changed: effects with decals are refused
 std::atomic<bool> g_late_done{true};      // nothing to check until something was built
 // Kiln's particle modules for this game's binding layout (cook/bindings.json): chosen in on_ready from the running build, used by every
 // build of this process (boot and definitions from code), and what the late check compares the game's own list with. Under g_mu.
@@ -472,6 +475,7 @@ std::vector<std::string> mod_folders() {
 }
 
 // "shaders": false turns every mod's own particle module off (Kiln's sprite draws those particles); "skipShaderMods" lists mods to do that for.
+// "decals": false turns ground decals off: no RenderDecal and no decal texture is served, and the rest of each effect plays.
 void shader_switches(kvb::CookOptions* opt) {
     const std::string dir = api_path(KILN_PATH_CONFIG);
     if (dir.empty()) return;
@@ -479,6 +483,8 @@ void shader_switches(kvb::CookOptions* opt) {
     if (j.is_discarded() || !j.is_object()) return;
     const auto on = j.find("shaders");
     if (on != j.end() && on->is_boolean() && !on->get<bool>()) opt->skip_shaders = true;
+    const auto decals = j.find("decals");
+    if (decals != j.end() && decals->is_boolean() && !decals->get<bool>()) opt->skip_decals = "kiln/config/vfx.json \"decals\": false";
     const auto list = j.find("skipShaderMods");
     if (list != j.end() && list->is_array())
         for (const ojson& v : *list)
@@ -508,6 +514,7 @@ kvb::ImageView own_image() {
 std::string check_layouts() { return kvb::compare_layouts(kvb::read_layouts(own_image())); }
 std::string check_material_layouts() { return kvb::compare_layouts(kvb::read_layouts(own_image(), kvb::material_layouts())); }
 std::string check_surface_layouts() { return kvb::compare_layouts(kvb::read_layouts(own_image(), kvb::surface_layouts())); }
+std::string check_decal_layouts() { return kvb::compare_layouts(kvb::read_layouts(own_image(), kvb::decal_layouts())); }
 
 bool game_has_blob(const kvb::ContentHash& hash) { return kvb::kfc_has_content(to_utf8(to_path(api_path(KILN_PATH_GAME)) / L"enshrouded.kfc"), hash); }
 
@@ -1114,6 +1121,13 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
             std::lock_guard lk(g_mu);
             g_skip_surfaces = opt.skip_surfaces;
         }
+        // Ground decals have their own gate too.
+        if (const std::string decal_diff = check_decal_layouts(); !decal_diff.empty()) {
+            KV_E("vfx: this game build changed what Kiln's ground decals are written for: they are off until Kiln is updated; the rest of each effect "
+                 "still plays. %s",
+                 decal_diff.c_str());
+            opt.skip_decals = "this game build changed what they are written for: " + decal_diff;
+        }
         shader_switches(&opt);
         const kvb::ModuleSet modules = modules_for_this_build(api);
         {
@@ -1121,6 +1135,11 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
             g_modules = modules;
         }
         opt.modules = &modules;
+        if (opt.skip_decals.empty()) opt.skip_decals = modules.decals_off;
+        {
+            std::lock_guard lk(g_mu);
+            g_skip_decals = opt.skip_decals;
+        }
         // model particles (api-appearance D): the models an earlier session learned (model_particle.cpp)
         kvx::mp::load(api, self);
         if (api->side() == KILN_SIDE_CLIENT) opt.model_of = &kvx::mp::model_of;  // a dedicated server draws no model: no lookup, no warning
@@ -1258,8 +1277,10 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         }
         {
             std::lock_guard lk(g_mu);
-            for (const kvb::BuiltBlock& b : r.blocks)
+            for (const kvb::BuiltBlock& b : r.blocks) {
                 g_built[b.guid] = Built{b.definition, b.loops ? 0 : static_cast<int64_t>(static_cast<double>(b.stop_after) * 1e9), b.mod + ":" + b.name};
+                g_built[b.guid].decals = b.decals != 0;
+            }
             for (const kvb::BuiltMaterialBlock& m : r.materials) {
                 // Replacements share the game material's GUID across mods: they are known by mod and GUID.
                 if (m.replaces) g_reskin_defs[{m.mod, m.guid}] = m.definition;
@@ -1287,6 +1308,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         if (!r.blocks.empty()) g_own_checks.store(600);
         set_status(fingerprint, fingerprint_detail, &r);
         const kvb::Capacity& cap = r.capacity;
+        if (r.used_decals) KV_I("vfx: built %u ground decal(s): decal materials %u+%u of %u", r.used_decals, g_game.decals, r.used_decals, cap.decals);
         if (!r.materials.empty()) {
             const auto replacing = static_cast<unsigned>(std::count_if(r.materials.begin(), r.materials.end(), [](const kvb::BuiltMaterialBlock& m) { return m.replaces; }));
             KV_I("vfx: built %u Kiln material(s): Pbr %u+%u of %u, Grid %u (shared pool of %u), streamed textures %u+%u of %u",
@@ -1529,6 +1551,17 @@ void build_on_update(void* fxc) {
         const kvb::BindingCheck c = kvb::check_bindings(kvb::binding_layouts(), built_for, static_cast<const uint8_t*>(p), n);
         if (c.ok) {
             KV_I("vfx: the particle bindings match: layout %08x, %u bindings", c.hash, c.count);
+            if (!c.decals_ok) {
+                // the decal module was built for slots the game no longer has there: it must not run
+                {
+                    std::lock_guard lk(g_mu);
+                    g_skip_decals = "this game build changed the decal list's bindings: " + c.decals_why;
+                }
+                g_decals_off.store(true);
+                KV_E("vfx: this game build changed the decal list's bindings (%s): effects with ground decals don't play until Kiln is updated; "
+                     "other effects are not affected",
+                     c.decals_why.c_str());
+            }
             return;
         }
         g_off.store(true);
@@ -1541,12 +1574,15 @@ void build_on_update(void* fxc) {
 }
 
 bool build_refuses(const uint8_t guid[16]) {
-    if (!g_off.load(std::memory_order_acquire) && !g_any_foreign.load(std::memory_order_acquire)) return false;
+    if (!g_off.load(std::memory_order_acquire) && !g_any_foreign.load(std::memory_order_acquire) && !g_decals_off.load(std::memory_order_acquire))
+        return false;
     kvb::Guid g;
     std::memcpy(g.b, guid, 16);
     std::lock_guard lk(g_mu);
     if (g_foreign.count(g)) return true;
-    return g_off.load(std::memory_order_acquire) && g_built.count(g) != 0;
+    const auto it = g_built.find(g);
+    if (it == g_built.end()) return false;
+    return g_off.load(std::memory_order_acquire) || (g_decals_off.load(std::memory_order_acquire) && it->second.decals);
 }
 
 int64_t build_one_shot_ns(const uint8_t guid[16]) {
@@ -1579,6 +1615,7 @@ kvb::CookResult cook_code(kvb::ModInput m, bool lookup) {
     {
         std::lock_guard lk(g_mu);
         opt.skip_surfaces = g_skip_surfaces;  // what the boot's fingerprint turned off stays off for a definition from code
+        opt.skip_decals = g_skip_decals;
         opt.first_surface_tag = g_next_surface_tag;
     }
     opt.known_surface_tag = [](const std::string& mod, const std::string& name, uint64_t definition) -> uint32_t {

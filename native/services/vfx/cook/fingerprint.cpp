@@ -128,6 +128,30 @@ const std::vector<LayoutExpect>& surface_layouts() {
     return k;
 }
 
+const std::vector<LayoutExpect>& decal_layouts() {
+    // The same on the client builds 26430625 .. 27410447 (docs/re/vfx.md 3.3).
+    static const std::vector<LayoutExpect> k = [] {
+        const std::vector<std::pair<const char*, uint32_t>> list = {
+            {"keen::RenderDecal", 0x3da209d5u},                        // the resource kiln-vfx cooks
+            {"keen::RenderDataBlock", 0xd77ef542u},                    // what it is
+            {"keen::RenderDataBlockPatchPoint", 0x18b8654eu},
+            {"keen::RenderDataBlockPatchPointType", 0x3b6a24a4u},      // Texture 0, TextureFeedback 1
+            {"keen::RenderDataBlockTextureParameter", 0xb595cd1bu},
+            {"keen::RenderDataBlockTextureFeedback", 0x57012310u},
+            {"keen::RenderStreamedTexture", 0x37063ad9u},
+            {"keen::TextureStreamingCategory", 0xeee64ad7u},           // Decal 5
+            {"keen::DecalMaterialData", 0xfd52f8efu},                  // its data block, and its typeSignatureHash
+            {"keen::ForwardDecalData", 0xc7d2b3fdu},                   // the record kiln_decal appends to the decal list
+            {"keen::DecalLayer", 0xc3fcc1d1u},                         // the surface bits
+            {"keen::VfxDecalPatchPoint", 0x520fce8du},                 // how a VFX names its RenderDecal
+        };
+        std::vector<LayoutExpect> v;
+        for (const auto& [name, layout] : list) v.push_back({name, fnv1a(name), layout});
+        return v;
+    }();
+    return k;
+}
+
 Guid vfx_gpc_guid() {
     // vfx/vfx.gpc: ad606c3f-f737-51b2-9617-e0c5aba82b11, in the game's byte order
     return Guid{{0x3f, 0x6c, 0x60, 0xad, 0x37, 0xf7, 0xb2, 0x51, 0x96, 0x17, 0xe0, 0xc5, 0xab, 0xa8, 0x2b, 0x11}};
@@ -292,6 +316,7 @@ GameCounts game_counts_from(const std::map<uint32_t, KfcBundle>& bundles) {
     take(kTypeVfx, &c.vfx);
     take(kTypeMesh, &c.meshes);
     take(fnv1a("keen::VfxCurveResource"), &c.curves);
+    take(kTypeDecal, &c.decals);
     uint32_t materials = 0;
     take(kTypeMaterial, &materials);
     if (materials > kOtherEffectMaterials) c.materials = materials - kOtherEffectMaterials;
