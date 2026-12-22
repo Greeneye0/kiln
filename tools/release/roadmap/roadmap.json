@@ -8645,6 +8645,13 @@
           "kind": "fix"
         },
         {
+          "title": "Windows a player can't move or resize",
+          "text": "A mod can now stop players from moving or resizing its window with UiWindowOptions.Movable and Resizable. The mod's own MoveTo and Resize still work, and the place and size the player left are kept in case the mod unlocks the window.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
           "title": "Impact.Root names the caster for area, cone and projectile hits",
           "text": "Damage, buff and spawn events now name the caster in Impact.Root also for spells whose effect ends in the same step, such as an area, a cone or a projectile's hit, and Abilities.CauseOf names that caster for a burn or poison such a spell applied.",
           "area": "api",
