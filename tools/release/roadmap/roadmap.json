@@ -8771,8 +8771,7 @@
           "title": "Modded spells: recall works, clouds stay put",
           "text": "A spell that acts when its effect runs out now does so: More Spells' Word of Recall did not take you home, for example. The look and sound of a spell that stays in one spot, such as Cloudkill's cloud, no longer fly away.",
           "area": "api",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Many mod maps at once",
