@@ -22,11 +22,13 @@
 namespace kcc {
 namespace {
 
-constexpr KilnStr kInput{"ActorInput", 10}, kStart{"StartFlyingEvent", 16}, kStop{"StopFlyingEvent", 15};
+constexpr KilnStr kInput{"ActorInput", 10}, kStart{"StartFlyingEvent", 16}, kStop{"StopFlyingEvent", 15},
+    kEnter{"EnterFlyingStateEvent", 21};
 constexpr uint64_t kFlying = uint64_t{1} << 39, kGrounded = 1;
 constexpr uint64_t kTakeoffRetryNs = kSecond / 4;
 constexpr double kGroundRayNear = 40, kGroundRayFar = 250;  // the long ray only every sixth step
 constexpr uint64_t kGroundRayFarEvery = 6;
+constexpr uint32_t kEntrySteps = 10;  // a take-off at a run gives up when the engine hasn't flown after these
 constexpr uint32_t kRidingSwitches = KILN_WORLD_RIDING_CARRY | KILN_WORLD_RIDING_FLIGHT;
 constexpr char kRiddenRow[] = "creature_control.flight.ridden";
 constexpr char kRiddenAvailable[] = R"(players can fly on creatures; off with "riding": {"playerFlight": false})";
@@ -57,6 +59,8 @@ struct Flight {
     FlightVector order{};
     bool passive = false;   // a body a lease reads that flies without a take-off of Kiln's: watched, never written
     bool coasting = false;  // faster than the mode's limits on purpose: the mode brakes it, no jump down to them
+    bool running = false;   // TakeOffStyle.Running: until the engine flies, the ground drive moves the body
+    uint32_t entry_steps = 0;
     uint32_t ground = KILN_FLIGHT_GROUND_UNKNOWN;
     float height = -1;
     uint64_t far_step = 0;  // the step of the last long ray that found the answer in `ground`, 0: none
@@ -68,6 +72,8 @@ struct Frame {
     FlightVector move, look, velocity;
     bool start, stop, flying, allow_active_store;
     bool ordered = false;  // the velocity is the caller's own order
+    bool enter = false;    // the start event is the engine's EnterFlyingStateEvent: no sequence, no waiting
+    bool quiet = false;    // no ActorInput: the ground drive writes it until the engine flies
     bool input_written = false, start_enqueued = false;
     mutable bool stop_enqueued = false;
     mutable uint32_t stores_observed = 0;
@@ -94,7 +100,7 @@ using ActiveTap = flying::tap_activeVelocityStore;
 using NeutralTap = flying::tap_neutralVelocityStore;
 KilnHandle active_tap = 0, neutral_tap = 0;
 std::atomic<bool> stores_faulted{false};
-bool registered = false, landing_available = false, profiles_available = false;
+bool registered = false, landing_available = false, profiles_available = false, entry_available = false;
 uint32_t movement_hash = 0;
 uint32_t collider_config_hash = 0, collider_hash = 0, transform_hash = 0;
 uint32_t reported = KILN_CAP_REASON_SESSION;
@@ -474,7 +480,8 @@ bool enqueue_flight_event(void* raw) {
     const auto& f = write.frame;
     if (!available() || world_stopping(f.authority.body.world_epoch)) return false;
     const FlyingEvent event{0, f.authority.body.entity, 0};
-    return world->program_emit(write.context, f.start ? kStart : kStop, &event, sizeof event) == KILN_OK;
+    const KilnStr name = !f.start ? kStop : f.enter ? kEnter : kStart;
+    return world->program_emit(write.context, name, &event, sizeof event) == KILN_OK;
 }
 
 void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
@@ -483,13 +490,16 @@ void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
     for (auto& f : frames) {
         if (!allowed(f.owner, f.authority)) continue;
         const KilnEntity entity = f.authority.body.entity;
-        uint32_t size = 0;
-        auto* input = static_cast<uint8_t*>(world->write_other(ctx, iter[input_slot], entity, &size));
-        InputWrite write{input, size, f};
-        const bool moving = f.move.x != 0 || f.move.y != 0 || f.move.z != 0;
-        if (!g_broker->with_flight_authority(f.owner, f.authority.lease, f.authority.body, f.authority.transition_sequence,
-                                             allow_ridden, &apply_input, &write, moving)) continue;
-        f.input_written = true;
+        if (!f.quiet) {
+            uint32_t size = 0;
+            auto* input = static_cast<uint8_t*>(world->write_other(ctx, iter[input_slot], entity, &size));
+            InputWrite write{input, size, f};
+            const bool moving = f.move.x != 0 || f.move.y != 0 || f.move.z != 0;
+            if (!g_broker->with_flight_authority(f.owner, f.authority.lease, f.authority.body,
+                                                 f.authority.transition_sequence, allow_ridden, &apply_input, &write,
+                                                 moving)) continue;
+            f.input_written = true;
+        }
         if (!f.start && !f.stop) continue;
         // program_emit copies the event for a later engine program while the broker holds current authority.
         EventWrite event{ctx, f};
@@ -667,11 +677,12 @@ KilnResult begin_flight(KilnOwner owner, const KilnFlightAuthority* a, const Req
     bool action = false;
     out->result = body_answer(a->body.entity, &config, &flags, &action);
     if (out->result != KILN_FLIGHT_ACCEPTED) return KILN_OK;
-    if (q.style == KILN_TAKE_OFF_RUNNING && !(flags & kFlying)) {
+    const bool running = q.style == KILN_TAKE_OFF_RUNNING && !(flags & kFlying);
+    if (running && !entry_available) {
         out->result = KILN_FLIGHT_UNAVAILABLE;
         return KILN_OK;
     }
-    if (!(flags & (kFlying | kGrounded))) {
+    if (!running && !(flags & (kFlying | kGrounded))) {
         out->result = KILN_FLIGHT_NOT_READY;
         return KILN_OK;
     }
@@ -689,6 +700,8 @@ KilnResult begin_flight(KilnOwner owner, const KilnFlightAuthority* a, const Req
     Flight f{owner, *a, tuning, now_ns};
     f.mode = q.mode;
     f.momentum = momentum;
+    f.running = running;
+    f.coasting = running;  // the speed of the run is kept, the mode takes over from it
     if ((flags & kFlying) && !action) {
         f.reached_air = true;
         f.phase = FlightPhase::Airborne;
@@ -705,8 +718,9 @@ KilnResult begin_flight(KilnOwner owner, const KilnFlightAuthority* a, const Req
 
 }  // namespace
 
-bool flight_register(const KilnWorldApi* w, bool landing_layout, bool profile_layout, std::string* why) {
-    static_assert(sizeof(FlyingEvent) == 16 && offsetof(FlyingEvent, target) == 8); // kiln-game-value: kiln.types keen::ecs::StartFlyingEvent/StopFlyingEvent size and targetId offset (types_guard.h rows checked before registration)
+bool flight_register(const KilnWorldApi* w, bool landing_layout, bool profile_layout, bool entry_layout,
+                     std::string* why) {
+    static_assert(sizeof(FlyingEvent) == 16 && offsetof(FlyingEvent, target) == 8); // kiln-game-value: kiln.types keen::ecs::StartFlyingEvent/StopFlyingEvent/EnterFlyingStateEvent size and targetId offset (types_guard.h rows checked before registration)
     if (registered) {
         *why = "flight already registered";
         return false;
@@ -813,8 +827,12 @@ bool flight_register(const KilnWorldApi* w, bool landing_layout, bool profile_la
     d.name = str("kiln_flight_drive");
     d.each = &each;
     d.other_write = KilnNames{&kInput, 1, 0};
-    const KilnStr events[] = {kStart, kStop};
-    d.events_out = KilnNames{events, landing_available ? 2u : 1u, 0};
+    KilnStr events[3] = {kStart};
+    uint32_t event_count = 1;
+    if (landing_available) events[event_count++] = kStop;
+    entry_available = entry_layout;
+    if (entry_available) events[event_count++] = kEnter;
+    d.events_out = KilnNames{events, event_count, 0};
     auto active_sub = ActiveTap::modify<&active_velocity_store>(g_owner, 0, 0, "creature-flight/active", &store_disabled);
     if (!active_sub) {
         *why = "flight could not subscribe to the active velocity store";
@@ -826,7 +844,15 @@ bool flight_register(const KilnWorldApi* w, bool landing_layout, bool profile_la
         return false;
     }
     // Keep both subscriptions scoped until the ordered input program is usable.
-    if (world->register_program(g_owner, &d, &program) != KILN_OK || !program) {
+    bool taken = world->register_program(g_owner, &d, &program) == KILN_OK && program;
+    if (!taken && entry_available) {
+        // A world that won't send the enter event loses the take-off at a run alone.
+        entry_available = false;
+        --d.events_out.count;
+        program = 0;
+        taken = world->register_program(g_owner, &d, &program) == KILN_OK && program;
+    }
+    if (!taken) {
         *why = "the world refused the flight input program";
         return false;
     }
@@ -952,6 +978,21 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
                     continue;
                 }
             }
+            if (f.running && !f.reached_air && !flying) {
+                // The engine flies and runs a velocity store in the step that reads the event, so the order (or the
+                // speed the body has) stands in the frame before. The ground drive moves the body until then.
+                if (f.start_sent && ++f.entry_steps >= kEntrySteps) {
+                    f.phase = FlightPhase::Grounded;
+                    continue;
+                }
+                FlightVector keep{};
+                if (!f.velocity_order && !velocity_of(f.authority.body.entity, keep)) continue;
+                f.velocity = f.velocity_order ? f.order : keep;
+                Frame entry{f.owner, f.authority, {}, {}, f.velocity, !f.start_sent, false, true, true};
+                entry.enter = entry.quiet = true;
+                frames.push_back(entry);
+                continue;
+            }
             const bool taking_off = !f.reached_air;
             const bool controlled = flying && f.stores.ready(step);
             const bool has_command = controlled && !f.velocity_order && current_ground_command(f.command_step, step);
@@ -974,7 +1015,9 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
                 const auto update = update_landing(f, sim_ns, flying, grounded, action, actual);
                 if (controlled) { move = update.move; stop = update.stop; }
             } else {
-                f.phase = flight_phase(flying, grounded, action, taking_off, static_cast<float>(sim_ns - f.start_ns) / kSecond);
+                // A take-off at a run waits for no action: flying is flying.
+                f.phase = flight_phase(flying, grounded, action && !f.running, taking_off,
+                                       static_cast<float>(sim_ns - f.start_ns) / kSecond);
                 if (has_command) move = f.move;
             }
             if (f.phase == FlightPhase::TimedOut || f.phase == FlightPhase::LostAuthority || f.phase == FlightPhase::Grounded ||
@@ -1240,7 +1283,9 @@ KilnResult flight_read(KilnOwner owner, const KilnFlightAuthority* a, KilnFlight
         bool action = false;
         const uint32_t answer = body_answer(entity, &config, &state, &action);
         if (answer != KILN_FLIGHT_ACCEPTED) return answer;
-        return static_cast<uint32_t>(state & (kFlying | kGrounded) ? KILN_FLIGHT_ACCEPTED : KILN_FLIGHT_NOT_READY);
+        // In a jump only a take-off at a run can start.
+        return static_cast<uint32_t>((state & (kFlying | kGrounded)) || entry_available ? KILN_FLIGHT_ACCEPTED
+                                                                                        : KILN_FLIGHT_NOT_READY);
     };
     std::lock_guard lock(flights_mu);
     const Flight* f = flight_of(owner, *a);
@@ -1343,9 +1388,26 @@ bool flight_owns_body(KilnEntity entity) {
     {
         std::lock_guard lock(flights_mu);
         const auto it = flights.find(entity);
-        if (it == flights.end() || it->second.passive || it->second.phase == FlightPhase::Grounded ||
+        if (it == flights.end() || it->second.passive || (it->second.running && !it->second.reached_air) ||
+            it->second.phase == FlightPhase::Grounded ||
             it->second.phase == FlightPhase::TimedOut || it->second.phase == FlightPhase::LostAuthority ||
             it->second.phase == FlightPhase::Falling) return false;
+        owner = it->second.owner;
+        authority = it->second.authority;
+    }
+    return allowed(owner, authority);
+}
+
+// Any thread, as flight_owns_body.
+bool flight_entering(KilnEntity entity) {
+    if (!available()) return false;
+    KilnOwner owner = 0;
+    KilnFlightAuthority authority{};
+    {
+        std::lock_guard lock(flights_mu);
+        const auto it = flights.find(entity);
+        if (it == flights.end() || !it->second.running || it->second.reached_air ||
+            it->second.phase != FlightPhase::TakingOff) return false;
         owner = it->second.owner;
         authority = it->second.authority;
     }
@@ -1387,6 +1449,7 @@ void flight_reset_for_test() {
     registered = false;
     landing_available = false;
     profiles_available = false;
+    entry_available = false;
     reported = KILN_CAP_REASON_SESSION;
     epoch = 0;
     step = 0;

@@ -19,6 +19,7 @@ enum class GuardUse : uint8_t {
     Flight = 4,     // guarded flight body and take-off event
     Landing = 5,    // loaded landing envelope and native stop event
     FlightProfile = 6,  // defaults read only at the start of scripted control
+    FlightEntry = 7,    // the engine's enter event: only the take-off at a run
     GroundJump = 3, // the native jump consumer; leaves direction and gait available
     Ground = 2,     // the ground program; leaves the broker available
     Footprint = 1,  // pets' placement footprint: reported, does not lower creature_control
@@ -72,6 +73,8 @@ inline constexpr GuardPath kGuardPaths[] = {
     {"keen::ecs::StartFlyingEvent", "", 16, 0, GuardUse::Flight},
     {"keen::ecs::StartFlyingEvent", "targetId", 8, 4, GuardUse::Flight},
     {"keen::actor::StateFlag", "::Grounded", 0, 0, GuardUse::Flight},
+    {"keen::ecs::EnterFlyingStateEvent", "", 16, 0, GuardUse::FlightEntry},
+    {"keen::ecs::EnterFlyingStateEvent", "targetId", 8, 4, GuardUse::FlightEntry},
     {"keen::ecs::StopFlyingEvent", "", 16, 0, GuardUse::Landing},
     {"keen::ecs::StopFlyingEvent", "targetId", 8, 4, GuardUse::Landing},
     {"keen::ecs::CurrentTransform", "transform.scale", 40, 12, GuardUse::Landing},
@@ -100,7 +103,7 @@ struct GuardResult {
     bool broker_ok = false;     // every Broker path matched
     bool flight_ok = false;
     std::string flight_why;
-    bool landing_ok = false, flight_profile_ok = false;
+    bool landing_ok = false, flight_profile_ok = false, flight_entry_ok = false;
     bool jump_ok = false;
     std::string jump_why;
     bool ground_ok = false;     // every Ground path matched

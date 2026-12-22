@@ -196,6 +196,8 @@ struct Harness {
     uint32_t program_state_val = KILN_PROGRAM_ACTIVE;
     uint32_t program_engine_id = 20;
     KilnProgramEachFn program_each = nullptr;
+    KilnProgramEachFn ground_each = nullptr;  // the ground drive program, when a test registers it beside flight's
+    void* ground_user = nullptr;
     void* program_user = nullptr;
     uint32_t events_out_count = 0;
     std::vector<EmittedEvent> emitted;
@@ -384,6 +386,12 @@ struct Harness {
         return KILN_OK;
     }
     static KilnResult KILN_CALL world_register_program(KilnOwner, const KilnProgramDesc* d, KilnHandle* out) {
+        if (is_str(d->name, "kiln_ground_drive")) {
+            g_h->ground_each = d->each;
+            g_h->ground_user = d->user;
+            *out = 102;
+            return KILN_OK;
+        }
         g_h->program_each = d->each;
         g_h->program_user = d->user;
         g_h->events_out_count = d->events_out.count;
@@ -392,6 +400,10 @@ struct Harness {
     }
     static int32_t KILN_CALL world_program_slot(KilnHandle, int32_t, KilnStr) { return g_h->fail_slot ? -1 : 0; }
     static KilnResult KILN_CALL unregister_program(KilnHandle program) {
+        if (program == 102) {
+            g_h->ground_each = nullptr;
+            return KILN_OK;
+        }
         CHECK(program == 101);
         g_h->program_each = nullptr;
         return KILN_OK;
@@ -576,9 +588,9 @@ struct Harness {
         g_h = nullptr;
     }
 
-    bool register_flight(bool landing_ok = true, bool profile_ok = true) {
+    bool register_flight(bool landing_ok = true, bool profile_ok = true, bool entry_ok = true) {
         std::string why;
-        return flight_register(&world_api, landing_ok, profile_ok, &why);
+        return flight_register(&world_api, landing_ok, profile_ok, entry_ok, &why);
     }
 
     FakeEntity& add_entity(KilnEntity e, uint32_t inc = 1) {
@@ -650,7 +662,12 @@ struct Harness {
             info.step = step;
             info.clock_delta = clock_delta;
             refresh_gates();
+            if (ground_each) ground_program_update(epoch, broker_program_id, step);
             flight_pre(epoch, broker_program_id, &info, sim_ns);
+            if (run_program && ground_each) {
+                uint64_t iter[4]{0, 0, 0, 0};
+                ground_each(reinterpret_cast<KilnProgramCtx*>(0x1000), iter, 0, ground_user);
+            }
             if (run_program && program_each) {
                 uint64_t iter[2]{1, 0};
                 program_each(reinterpret_cast<KilnProgramCtx*>(0x1000), iter, 0, program_user);
@@ -794,7 +811,7 @@ void test_registration_and_gamefunctions_current_entity_id() {
         h.tick();
         CHECK(g_last_flight_cap == KILN_CAP_REASON_NONE);
         CHECK(g_last_landing_cap == KILN_CAP_REASON_POLICY);
-        CHECK(h.events_out_count == 1);
+        CHECK(h.events_out_count == 2);
     }
     {
         Harness h;
@@ -833,7 +850,7 @@ void test_registration_and_gamefunctions_current_entity_id() {
         CHECK(h.register_flight());
         CHECK(g_last_profiles_cap == KILN_CAP_REASON_SESSION);
         CHECK(g_last_landing_cap == KILN_CAP_REASON_SESSION);
-        CHECK(h.events_out_count == 2);
+        CHECK(h.events_out_count == 3);
 
         h.add_entity(2000, 1);
         const auto lease = h.grant_lease(2000);
@@ -2021,6 +2038,116 @@ void test_in_air_notes() {
     CHECK(h.air.size() == 2 && h.air[1].in_air == 0);
 }
 
+// The ground drive beside flight's program, on the same fake world.
+void with_ground_program(Harness& h) {
+    auto& world = h.world_api;
+    world.component_hash = [](KilnStr name) -> uint32_t { return Harness::is_str(name, "ActorInput") ? 9 : 1; };
+    world.read_other = [](KilnProgramCtx*, uint64_t, KilnEntity e, uint32_t* size) -> const void* {
+        return Harness::world_component(e, 1, size);
+    };
+    std::string why;
+    CHECK(ground_program_register(&world, &why));
+}
+
+KilnGroundDriveCommand gallop(const KilnControlState& lease) {
+    KilnGroundDriveCommand q{};
+    q.size = sizeof q;
+    q.body = lease.body;
+    q.lease = lease.lease;
+    q.transition_sequence = lease.transition_sequence;
+    q.move_x = 1;
+    q.gait = KILN_GROUND_SPRINT;
+    return q;
+}
+
+void forget_input(FakeEntity& body) { body.input_bytes.fill(0); }
+
+void test_running_take_off() {
+    for (const bool ordered : {true, false}) for (const bool momentum : {false, true}) {
+        Harness h;
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(3060);
+        body.actor_flags = kReadyBit | kGroundedBit;
+        body.position = {0, 0, 0};
+        const auto lease = h.grant_lease(3060, KILN_CONTROL_ROLE_RIDDEN);
+        with_ground_program(h);
+        const auto a = h.authority_of(lease);
+        auto command = gallop(lease);
+        uint32_t result = KILN_GROUND_UNAVAILABLE;
+        h.tick();
+        CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
+        h.tick();
+        CHECK(body.read_input_world_move().x == 1);
+        body.velocity = {12, 0, 0};
+        body.action_active = true;  // neither an action nor the ground is waited for
+        body.actor_flags = kReadyBit;  // in the middle of a jump
+        CHECK(h.read(a).take_off == KILN_FLIGHT_ACCEPTED);
+        body.actor_flags = kReadyBit | kGroundedBit;
+        h.emitted.clear();
+        const auto profile = momentum ? h.momentum_profile() : h.hover_profile();
+        const auto taken = h.take_off(a, KILN_TAKE_OFF_RUNNING, &profile);
+        CHECK(taken.result == KILN_FLIGHT_ACCEPTED && taken.phase == KILN_FLIGHT_TAKING_OFF);
+        if (ordered) CHECK(h.fly(a, {12, 4, 0}) == KILN_FLIGHT_ACCEPTED);
+        CHECK(!flight_owns_body(3060));
+        forget_input(body);
+        h.tick();
+        CHECK(h.emitted.size() == 1 && h.emitted[0].name == "EnterFlyingStateEvent" && h.emitted[0].target == 3060);
+        CHECK(body.read_input_world_move().x == 1);  // the newest ground order again: somebody drives in every step
+        // The engine reads the event: it flies and runs a velocity store in the same step, either of the two.
+        body.actor_flags = kReadyBit | kFlyingBit;
+        for (const bool active : {true, false}) {
+            const auto wrote = h.invoke_store(active, 3060, {0, 0, 0});
+            CHECK(wrote.velocity.x == 12 && wrote.velocity.y == (ordered ? 4 : 0));
+        }
+        body.velocity = {12, static_cast<float>(ordered ? 4 : 0), 0};
+        body.position.y = 0.3;
+        h.tick();
+        CHECK(flight_owns_body(3060) && h.read(a).phase == KILN_FLIGHT_AIRBORNE);
+        CHECK(h.emitted.size() == 1);
+        const auto first = h.invoke_store(false, 3060).velocity;
+        CHECK(first.x > 11.5f);  // no step at zero and no jump down to the mode's 6 m/s
+    }
+    // The engine never flies: after ten steps the body is back on the ground, and the ground drive is the caller's.
+    Harness h;
+    CHECK(h.register_flight());
+    auto& body = h.add_entity(3061);
+    body.actor_flags = kReadyBit | kGroundedBit;
+    body.position = {0, 0, 0};
+    const auto lease = h.grant_lease(3061, KILN_CONTROL_ROLE_RIDDEN);
+    with_ground_program(h);
+    const auto a = h.authority_of(lease);
+    auto command = gallop(lease);
+    uint32_t result = KILN_GROUND_UNAVAILABLE;
+    h.tick();
+    CHECK(ground_submit(kOwner, &command, &result) == KILN_OK);
+    h.tick();
+    const auto profile = h.hover_profile();
+    CHECK(h.take_off(a, KILN_TAKE_OFF_RUNNING, &profile).result == KILN_FLIGHT_ACCEPTED);
+    for (int i = 0; i < 9; ++i) {
+        forget_input(body);
+        h.tick();
+        CHECK(body.read_input_world_move().x == 1 && h.read(a).phase == KILN_FLIGHT_TAKING_OFF);
+    }
+    h.tick(3);
+    CHECK(h.read(a).phase == KILN_FLIGHT_GROUNDED && !flight_owns_body(3061));
+    CHECK(body.read_input_world_move().x == 0);  // the held order ended with the attempt
+    CHECK(h.emitted.size() == 1);
+    CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
+}
+
+void test_running_needs_its_event() {
+    Harness h;
+    CHECK(h.register_flight(true, true, false));
+    auto& body = h.add_entity(3062);
+    body.actor_flags = kReadyBit | kGroundedBit;
+    body.position = {0, 0, 0};
+    const auto a = h.authority_of(h.grant_lease(3062));
+    const auto profile = h.hover_profile();
+    h.tick();
+    CHECK(h.take_off(a, KILN_TAKE_OFF_RUNNING, &profile).result == KILN_FLIGHT_UNAVAILABLE);
+    CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT, &profile).result == KILN_FLIGHT_ACCEPTED);
+}
+
 void test_ground_cleanup_and_resubmission() {
     Harness h;
     auto& body = h.add_entity(2060);
@@ -2184,6 +2311,8 @@ int main() {
     test_take_off_entry();
     test_falling_retake_and_modes();
     test_in_air_notes();
+    test_running_take_off();
+    test_running_needs_its_event();
     test_ground_program_dependencies();
     test_ground_cleanup_and_resubmission();
     test_jump_capability_on_world_change();
