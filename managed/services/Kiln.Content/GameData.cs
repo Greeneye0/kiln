@@ -437,7 +437,13 @@ public static unsafe partial class Content
             Sections[name] = new PackSection(apply, revert, mod);
         }
         using var n = new ContentNative.Utf8(name);
-        var rc = t->RegisterSection(0, n.Str, &OnSectionApply, &OnSectionRevert, null);
+        var rc = t->RegisterSection(0, n.Str, &OnSectionApply, &OnSectionRevert, null);  // may run the handler: not under the lock
+        if (mod is { Gone: true })
+        {
+            // another thread unloaded the mod between the two: its cleanup found nothing of this in kiln.content yet
+            lock (SectionMods)
+                if (!Sections.ContainsKey(name)) t->UnregisterSection(n.Str);
+        }
         if (rc != ContentNative.Ok) throw Failure($"Content.RegisterSection({name})", rc);
     }
 
