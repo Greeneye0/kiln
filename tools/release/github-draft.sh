@@ -16,8 +16,8 @@
 # Never nexus/: the Nexus Mods build of the launcher (no self-update) goes only to Nexus Mods (nexus.py). GitHub gets
 # the direct build, which updates itself.
 # A test build (release.sh --beta N; its manifest's version is X.Y.Z-dev.N+beta.B): the draft is the pre-release
-# v<version>-beta.<n>, titled as a test build, without the SDK (nupkgs, kiln, the vsix: a test build's SDK carries the
-# release's version and must never reach a NuGet cache) and without the samples.
+# v<version>-beta.<n>, titled as a test build, without the SDK (nupkgs, kiln, the vsix) and without the samples. A test
+# build's SDK goes to frostdev.io only, under its own download folder (publish.sh --sdk-site), never to GitHub.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo_dir=$(cd "$here/../.." && pwd)

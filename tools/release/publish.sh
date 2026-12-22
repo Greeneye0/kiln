@@ -21,7 +21,12 @@
 # --dry-run: checks the folder and prints every remote command instead of running it (no ssh, rsync, gh or curl).
 # A test build (release.sh --beta N): only the beta channel moves: downloads/<version>-beta.<n>/, updates/beta/ on
 #   frostdev.io, the draft v<version>-beta.<n> published as a pre-release (never "latest"), the updates-beta pointer
-#   (created when missing). Never the dev or stable manifests, updates-dev, Nexus Mods (--nexus is refused) or sdk/.
+#   (created when missing). Never the dev or stable manifests, updates-dev or Nexus Mods (--nexus is refused). sdk/
+#   stays out without --sdk-site. With it (a test build of a release, X.Y.Z), the whole sdk/ goes up under
+#   downloads/<version>-beta.<n>/ only, after lib/beta_sdk.py: every package is <version>-beta.<n>, no packed file
+#   holds a word of the private list (KILN_PRIVATE_WORDS, outside the repository; missing: refused), and the server
+#   holds no other SDK under this number (a rerun of the same files goes on; a fix is beta <n+1>). /kiln/api/, the
+#   hosted MCP server's data, the roadmap and the site stay as they are (releasing.md, "A test build's SDK").
 # 1. Checks the folder: built from a commit (README.txt says so; a test build of the working tree is refused before
 #    anything else), SHA256SUMS, the updater signatures against the launcher's built-in key in tauri.conf.json.
 #    The draft must hold both files of the runtime the launchers download (runtime/kiln-runtime-*.tar.zst and .zip), whole.
@@ -80,9 +85,11 @@ r() { if ((dry)); then printf 'would run:'; printf ' %q' "$@"; echo; else "$@"; 
 # what stays out of downloads/<version>/: sums_skip (a grep -E alternative of SHA256SUMS paths) and rsync_skip
 publish_filter() {
   sums_skip='nexus|updates' rsync_skip=(--exclude updates/ --exclude /nexus/ --exclude /SHA256SUMS)
-  if [[ $channel == beta ]]; then
+  if [[ $channel == beta ]] && ((beta_sdk)); then
+    echo "a test build: sdk/ goes up under downloads/$name/ only; /kiln/api/, the MCP data and the roadmap stay"
+  elif [[ $channel == beta ]]; then
     sums_skip+='|sdk' rsync_skip+=(--exclude /sdk/)
-    echo "a test build: sdk/ stays out (its packages carry the release's version)"
+    echo "a test build: sdk/ stays out; --sdk-site publishes it under downloads/$name/sdk/"
   elif ((sdk_site)); then
     echo "sdk/feed/ and sdk/api/ go up too (--sdk-site): the NuGet feed and the API reference become public"
   else
@@ -146,6 +153,28 @@ else
     fi
   done
 fi
+
+# a test build's SDK (--sdk-site): checked here, before anything is uploaded (lib/beta_sdk.py)
+beta_sdk=0
+if [[ $channel == beta ]] && ((sdk_site)); then
+  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "a test build of $version packs its SDK with the release's own version: it never goes up (leave out --sdk-site)" >&2; exit 2; }
+  [[ -d $dir/sdk ]] || { echo "no sdk/ in $dir: leave out --sdk-site" >&2; exit 2; }
+  python3 -I "$here/lib/beta_sdk.py" versions "$dir" --name "$name" || { rc=$?; echo "nothing was uploaded (--sdk-site)" >&2; exit "$rc"; }
+  python3 -I "$here/lib/beta_sdk.py" words "$dir" --repo "$repo_dir" || { rc=$?; echo "nothing was uploaded (--sdk-site)" >&2; exit "$rc"; }
+  beta_sdk=1
+fi
+# one number is never two SDKs: what the server holds under downloads/<name>/sdk/ must be this folder's (a run that
+# stopped goes on), else nothing is uploaded. The listing ends END-OF-LIST: a cut connection is not an empty folder
+beta_sdk_once() {
+  local d=$remote/downloads/$name/sdk listing rc=0
+  if ((dry)); then echo "would check: $host:$d/ is not there, or holds these files only"; return 0; fi
+  listing=$(mktemp)
+  ssh "$host" "$(printf 'd=%q; if [ -e "$d" ] || [ -L "$d" ]; then cd "$d" && find -L . -type f -exec sha256sum {} + || exit 1; fi; echo END-OF-LIST' "$d")" >"$listing" ||
+    { rm -f "$listing"; echo "cannot read $host:$d/, so nobody knows what is under $name: nothing was uploaded" >&2; exit 1; }
+  python3 -I "$here/lib/beta_sdk.py" same "$dir/sdk" --listing "$listing" --name "$name" || rc=$?
+  rm -f "$listing"
+  ((rc == 0)) || { echo "nothing was uploaded" >&2; exit "$rc"; }
+}
 
 # the channels this folder moves: a test build only beta; a release its own, dev for a stable one (unless
 # --no-dev-channel), and beta unless --no-beta-channel or the beta channel names a newer test build already
@@ -379,10 +408,11 @@ runtime_served() { # address tries
 
 echo "== frostdev.io ($host:$remote)"
 if ask "Upload $name to $host:$remote/downloads/$name?"; then
+  if ((beta_sdk)); then beta_sdk_once; fi
   r ssh "$host" mkdir -p "$remote/downloads"
   # The download folder excludes Nexus builds and update manifests (published separately), and without --sdk-site the
   # NuGet feed and the API reference (publish_filter: the same paths out of the rsync and out of the SHA256SUMS); a
-  # test build's sdk/ never goes up (its packages carry the release's version)
+  # test build's whole sdk/ stays out without it
   publish_filter
   grep -Ev "^[0-9a-f]+  ($sums_skip)/" "$dir/SHA256SUMS" >"$sums"
   r rsync -a --chmod=D755,F644 "${rsync_skip[@]}" "$dir/" "$host:$remote/downloads/$name/"
