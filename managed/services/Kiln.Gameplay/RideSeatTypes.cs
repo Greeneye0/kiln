@@ -76,7 +76,7 @@ public readonly record struct RideSeat(
     /// <summary>The seat frame, defaulting to the body root. Any admitted rider (a player, since 0.2.0-dev.33.21) can board a root or an animated point seat; a point also needs live attachment slots.</summary>
     public AttachmentTarget Target { get; init; } = AttachmentTarget.Root;
 
-    /// <summary>Optional flight controller selection, defaulting to null for an ordinary ground seat. Chosen once at boarding with no live mode switch. Flying seats carry Kiln's lab bots only until ridden flight is verified with real characters: a player is refused with <see cref="RideReason.ProtectionUnavailable"/>. Flight also needs native flight qualification.</summary>
+    /// <summary>Optional flight controller selection, defaulting to null for an ordinary ground seat. Chosen once at boarding with no live mode switch. Since 1.0 a player can board a flying seat where <c>creature_control.flight.ridden</c> is available; elsewhere boarding is refused with <see cref="RideReason.ProtectionUnavailable"/>. Flight also needs native flight qualification. A ground seat (null) can take off later with <see cref="RideSeats.TakeOff(RideSessionId)"/>.</summary>
     public RideFlight? Flight { get; init; }
 
     /// <summary>Who steers from the first step on. <see cref="RideSeats.SetDrive"/> changes it. Since 1.0.</summary>
@@ -148,7 +148,8 @@ public enum RideReason
 
     /// <summary>The seat could not obtain the required rider protection and recovery, or no rider can be admitted now:
     /// <c>Capabilities.Why("attachments.player")</c> says why (player carry off in the server's kiln.json, protection
-    /// missing, a held fault). Also a player on a flying seat (lab bots only for now).</summary>
+    /// missing, a held fault). Also a flying seat where players cannot fly: <c>Capabilities.Why("creature_control.flight.ridden")</c>
+    /// says why.</summary>
     ProtectionUnavailable,
 
     /// <summary>The attachment operation was refused or the relation stopped being active.</summary>

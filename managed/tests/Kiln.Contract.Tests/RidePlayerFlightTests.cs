@@ -1,0 +1,1105 @@
+// SPDX-License-Identifier: MIT
+// Players fly on a creature (1.0): the public RideSeats calls end to end on fake native tables. One ride keeps one session,
+// lease and attachment from the ground through the air and back.
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Kiln.Contract.Tests;
+using Kiln.TestKit;
+using Xunit;
+
+namespace Kiln.ContractTests;
+
+public sealed unsafe class RidePlayerFlightTests : FakeTableTest
+{
+    private const uint Body = 4096, Rider = 1;
+    private static readonly AttachmentOffset Saddle = new(new Vector3(0, 2, 0), Quaternion.Identity);
+    private static readonly AttachmentOffset Front = new(new Vector3(0, 2.5f, 1), Quaternion.Identity);
+    private static readonly AttachmentOffset Back = new(new Vector3(0, 2, -1), Quaternion.Identity);
+
+    private readonly IEntitySerialSource? _entities = IdentitySources.Entities;
+    private readonly CreatureControlNative.TableOverride _control = CreatureControlNative.SwapTableForTest(null);
+    private readonly List<RideSessionId> _boarded = [];
+
+    // ---- the fake world ----
+
+    private sealed class Sim
+    {
+        public int Acquires, Releases, Attaches, Ends, ForceEnds, Updates;
+        public readonly List<uint> EndAs = [];
+        public ulong Lease = 100;
+        public bool Released, LeaseLost;
+
+        public bool Flight;                 // a flight record exists on the lease
+        public FlightPhase Phase;
+        public ulong Step = 10;
+        public float Clearance = 5;
+        public uint InspectResult;          // FlightResult of inspect_flight with a flight
+        public int Starts, Drives, VelocityDrives, GroundDrives, TakeOffs, OldLands, Lands, Cancels, Reads;
+        public Vector3 Move, Velocity;
+        public CreatureControlNative.GroundCommand Ground;
+        public CreatureControlNative.FlightTakeOffCommand TakeOff;
+        public uint TakeOffAnswer;          // FlightResult
+        public uint LandAnswer = (uint)LandingRefusal.None;
+        public string LastOrder = "";
+
+        public AttachmentNative.Request Request;
+        public AttachmentStatus Attachment = AttachmentStatus.Pending;
+        public AttachmentReason Loss;
+        public AttachmentOffset Offset;
+        public AttachmentOffset? Pending;
+        public AttachmentReason UpdateRefusal;
+        public bool Veto;
+
+        public bool Jump, Forward = true;
+        public ulong Sample;
+    }
+
+    private static Sim S = new();
+
+    private sealed class Serials : IEntitySerialSource
+    {
+        public bool TryGetSerial(EntityId entity, out ulong serial)
+        {
+            serial = entity.Value;
+            return entity.Value != 0;
+        }
+    }
+
+    private static PlayerStates.Native.InputSessionData Session => new()
+    {
+        WorldSession = 99, JoinedStep = 10, Entity = Rider, Connection = 64, Peer = 0,
+    };
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint InputFields() => (uint)(PlayerInputFields.Move | PlayerInputFields.Look | PlayerInputFields.Jump |
+                                                 PlayerInputFields.Sneak | PlayerInputFields.Sprint);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int InputSession(uint entity, PlayerStates.Native.InputSessionData* session)
+    {
+        if (entity != Rider) return PlayerStates.Native.NotFound;
+        *session = Session;
+        return PlayerStates.Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ReadInput(PlayerStates.Native.InputSessionData* session, PlayerStates.Native.InputSampleData* sample)
+    {
+        sample->Status = (uint)PlayerInputStatus.Fresh;
+        sample->Fields = (uint)(PlayerInputFields.Move | PlayerInputFields.Look | PlayerInputFields.Jump |
+                                PlayerInputFields.Sneak | PlayerInputFields.Sprint);
+        sample->SampleStep = ++S.Sample;
+        sample->MoveY = S.Forward ? 1 : 0;
+        sample->LookZ = 1;
+        var held = PlayerInputButtons.Sprint | (S.Jump ? PlayerInputButtons.Jump : 0);
+        sample->Held = (uint)held;
+        sample->Pressed = 0;
+        return PlayerStates.Native.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Scan(uint* entities, uint count, uint tier, PlayerStates.Native.Snapshot* snapshots) => PlayerStates.Native.NotFound;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PlayersTable
+    {
+        public ServiceHeader Header;
+        public nint Status, List;
+        public delegate* unmanaged[Cdecl]<uint, Players.NativePlayer*, int> Get;
+        public nint FindName, FindSteamId, Position, Events, LastSeq, Subscribe, Unsubscribe, RawSlot, ReplayLog, ProbePosition;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PlayerGet(uint entity, Players.NativePlayer* player)
+    {
+        if (entity != Rider) return 2;  // NotFound
+        *player = new Players.NativePlayer
+        {
+            Size = (uint)sizeof(Players.NativePlayer), Entity = Rider, Slot = Rider - 1, State = 2, Flags = 0x10,
+            Handle = 64, JoinedStep = 10,
+        };
+        return 0;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ClientStateData
+    {
+        public uint Size, Side, Session, Generation, LocalPlayer, Flags, ClientSession, ServerSession;
+        public ulong ClientSteps, ServerSteps;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ClientTable
+    {
+        public ServiceHeader Header;
+        public delegate* unmanaged[Cdecl]<ClientStateData*, int> State;
+        public nint SubscribeTick, Unsubscribe, Post, OnClientThread, ClientWorld;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ClientStateFn(ClientStateData* state)
+    {
+        state->Side = 1;
+        state->Session = 2;  // hosting: the local player is eligible
+        state->LocalPlayer = Rider;
+        state->Flags = 1;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int HoldStatus(uint entity, ulong stamp, PlayerActions actions, PlayerActionHoldsNative.NativeStatus* status)
+    {
+        status->Available = actions;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int HoldAcquire(ulong owner, uint entity, ulong stamp, PlayerActions actions, ulong* handle)
+    {
+        *handle = 9;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int HoldRelease(ulong owner, ulong handle) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int HoldInstalled(ulong owner, ulong handle, uint* installed)
+    {
+        *installed = 1;
+        return 0;
+    }
+
+    // ---- kiln.attachments (the 80-byte table with end_as) ----
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct AttachmentTable
+    {
+        public AttachmentNative.ForceTable Force;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, uint, AttachmentNative.State*, int> EndAs;
+    }
+
+    private static void Fill(AttachmentNative.State* state, AttachmentStatus status, AttachmentReason reason)
+    {
+        state->Status = (uint)status;
+        state->Reason = (uint)reason;
+        state->Handle = 500;
+        state->Owner = 77;
+        state->Request = S.Request;
+        state->Request.Offset = S.Offset;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Open(ulong owner, uint entity, AttachmentNative.Key* key)
+    {
+        var stamp = entity <= 1023 ? RideSeats.ExpectedPlayerStamp(new PlayerInputSession(Session)) : 0UL;
+        *key = new AttachmentNative.Key { Entity = entity, Generation = 7, World = 99, PlayerSession = stamp };
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Attach(ulong owner, AttachmentNative.Request* request, AttachmentNative.State* state)
+    {
+        S.Attaches++;
+        S.Request = *request;
+        S.Offset = request->Offset;
+        Fill(state, AttachmentStatus.Pending, AttachmentReason.None);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Query(ulong owner, ulong handle, AttachmentNative.State* state)
+    {
+        Fill(state, S.Attachment, S.Loss);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Update(ulong owner, ulong handle, AttachmentOffset* offset, AttachmentNative.State* state)
+    {
+        S.Updates++;
+        if (S.Pending is not null) Fill(state, AttachmentStatus.Refused, AttachmentReason.Busy);
+        else if (S.UpdateRefusal != 0) Fill(state, AttachmentStatus.Refused, S.UpdateRefusal);
+        else
+        {
+            S.Pending = *offset;
+            Fill(state, AttachmentStatus.Pending, AttachmentReason.None);
+        }
+        return 0;
+    }
+
+    private static void Exit(AttachmentNative.State* state)
+    {
+        if (S.Pending is not null) Fill(state, AttachmentStatus.Refused, AttachmentReason.Busy);
+        else if (S.Veto) Fill(state, AttachmentStatus.Refused, AttachmentReason.Vetoed);
+        else
+        {
+            S.Attachment = AttachmentStatus.Ended;
+            S.Loss = AttachmentReason.Voluntary;
+            Fill(state, AttachmentStatus.Ended, AttachmentReason.Voluntary);
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int End(ulong owner, ulong handle, AttachmentNative.State* state)
+    {
+        S.Ends++;
+        Exit(state);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ForceEnd(ulong owner, ulong handle, AttachmentNative.State* state)
+    {
+        S.ForceEnds++;
+        S.Pending = null;
+        S.Attachment = AttachmentStatus.Ended;
+        S.Loss = AttachmentReason.Forced;
+        Fill(state, AttachmentStatus.Ended, AttachmentReason.Forced);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int EndAs(ulong owner, ulong handle, uint exit, AttachmentNative.State* state)
+    {
+        S.EndAs.Add(exit);
+        Exit(state);
+        return 0;
+    }
+
+    // ---- kiln.creature_control (the 200-byte table) ----
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int BindBody(ulong owner, uint entity, uint kind, uint retire, CreatureControlNative.BodyKey* key)
+    {
+        *key = new CreatureControlNative.BodyKey { WorldEpoch = 99, BodyGeneration = 7, Entity = entity };
+        return 0;
+    }
+
+    private static void Lease(CreatureControlNative.State* state, ulong lease)
+    {
+        var active = !S.Released && !S.LeaseLost;
+        *state = new CreatureControlNative.State
+        {
+            Size = (uint)sizeof(CreatureControlNative.State),
+            LeaseState = (uint)(active ? ControlLeaseState.Active : ControlLeaseState.Released),
+            RequestedRole = (uint)ControlRole.Ridden,
+            EffectiveRole = (uint)ControlRole.Ridden,
+            Body = new CreatureControlNative.BodyKey { WorldEpoch = 99, BodyGeneration = 7, Entity = Body },
+            Lease = lease,
+            WinningLease = active ? lease : 0,
+            RequestId = 1,
+            TransitionSequence = 5,
+        };
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Acquire(ulong owner, CreatureControlNative.Request* request, CreatureControlNative.State* state)
+    {
+        S.Acquires++;
+        S.Released = false;
+        Lease(state, ++S.Lease);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int QueryLease(ulong owner, ulong lease, CreatureControlNative.State* state)
+    {
+        Lease(state, lease);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int CanDrive(ulong owner, ulong lease, CreatureControlNative.BodyKey body, ulong transition, uint* drive)
+    {
+        *drive = S.Released || S.LeaseLost ? 0u : 1u;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Release(ulong owner, ulong lease)
+    {
+        S.Releases++;
+        S.Released = true;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int NextRequest(ulong owner, ulong* id)
+    {
+        *id = 1;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ReleaseBody(ulong owner, CreatureControlNative.BodyKey body) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int DriveGround(ulong owner, CreatureControlNative.GroundCommand* command, uint* result)
+    {
+        S.GroundDrives++;
+        S.Ground = *command;
+        S.LastOrder = "ground";
+        *result = (uint)GroundDriveResult.Queued;
+        return 0;
+    }
+
+    private static void State(CreatureControlNative.FlightState* state, FlightPhase phase, uint result) =>
+        *state = new CreatureControlNative.FlightState
+        {
+            Size = (uint)sizeof(CreatureControlNative.FlightState), Phase = (uint)phase, Result = result, Clearance = S.Clearance,
+        };
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Start(ulong owner, CreatureControlNative.FlightAuthority* a, CreatureControlNative.FlightProfile* p,
+        CreatureControlNative.FlightState* state)
+    {
+        S.Starts++;
+        S.Flight = true;
+        S.Phase = FlightPhase.TakingOff;
+        State(state, S.Phase, (uint)FlightResult.Accepted);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Drive(ulong owner, CreatureControlNative.FlightCommand* command, uint* result)
+    {
+        S.Drives++;
+        S.Move = command->Move;
+        S.LastOrder = "direction";
+        *result = (uint)(S.Phase == FlightPhase.Airborne ? FlightResult.Accepted : FlightResult.NotReady);
+        return 0;
+    }
+
+    // inspect_flight as the native service answers: no record says LostAuthority with NotStarted; Falling says LostAuthority.
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Inspect(ulong owner, CreatureControlNative.FlightAuthority* a, CreatureControlNative.FlightState* state)
+    {
+        if (!S.Flight) State(state, FlightPhase.LostAuthority, (uint)FlightResult.NotStarted);
+        else if (S.Phase == FlightPhase.Falling) State(state, FlightPhase.LostAuthority, (uint)FlightResult.Accepted);
+        else State(state, S.Phase, S.InspectResult);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int LandFlight(ulong owner, CreatureControlNative.FlightAuthority* a, CreatureControlNative.FlightSite* site,
+        CreatureControlNative.FlightState* state)
+    {
+        S.OldLands++;
+        S.Phase = FlightPhase.Landing;
+        State(state, S.Phase, (uint)FlightResult.Accepted);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int TakeOff(ulong owner, CreatureControlNative.FlightAuthority* a, CreatureControlNative.FlightTakeOffCommand* command,
+        CreatureControlNative.FlightState* state)
+    {
+        S.TakeOffs++;
+        S.TakeOff = *command;
+        if (S.TakeOffAnswer == 0)
+        {
+            S.Flight = true;
+            if (S.Phase != FlightPhase.Airborne) S.Phase = FlightPhase.TakingOff;
+        }
+        State(state, S.Flight ? S.Phase : FlightPhase.Grounded, S.TakeOffAnswer);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int DriveVelocity(ulong owner, CreatureControlNative.FlightVelocityCommand* command, uint* result)
+    {
+        S.VelocityDrives++;
+        S.Velocity = command->Velocity;
+        S.LastOrder = "velocity";
+        *result = (uint)FlightResult.Accepted;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ReadFlight(ulong owner, CreatureControlNative.FlightAuthority* a, CreatureControlNative.FlightReadingReply* reply)
+    {
+        S.Reads++;
+        *reply = new CreatureControlNative.FlightReadingReply
+        {
+            Size = (uint)sizeof(CreatureControlNative.FlightReadingReply),
+            Phase = (uint)(S.Flight ? S.Phase : FlightPhase.Grounded),
+            Result = (uint)FlightResult.Accepted,
+            TakeOff = (uint)FlightResult.Accepted,
+            Step = ++S.Step,
+            Height = S.Clearance,
+            Ground = (uint)FlightGround.Ground,
+            Landing = new() { Refusal = (uint)LandingRefusal.None, Step = S.Step },
+        };
+        return 0;
+    }
+
+    private static void Landing(CreatureControlNative.LandingCheckReply* reply, uint refusal) =>
+        *reply = new CreatureControlNative.LandingCheckReply
+        {
+            Size = (uint)sizeof(CreatureControlNative.LandingCheckReply), Refusal = refusal, Step = S.Step,
+        };
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int CheckLanding(ulong owner, CreatureControlNative.FlightAuthority* a, CreatureControlNative.FlightLandingCommand* command,
+        CreatureControlNative.LandingCheckReply* reply)
+    {
+        Landing(reply, S.LandAnswer);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Land(ulong owner, CreatureControlNative.FlightAuthority* a, CreatureControlNative.FlightLandingCommand* command,
+        CreatureControlNative.LandingCheckReply* reply)
+    {
+        S.Lands++;
+        if (S.LandAnswer == (uint)LandingRefusal.None) S.Phase = FlightPhase.Landing;
+        Landing(reply, S.LandAnswer);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int CancelLanding(ulong owner, CreatureControlNative.FlightAuthority* a, CreatureControlNative.FlightState* state)
+    {
+        S.Cancels++;
+        if (S.Phase == FlightPhase.Landing) S.Phase = FlightPhase.Airborne;
+        State(state, S.Phase, (uint)FlightResult.Accepted);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Position(uint entity, WorldNative.Vec3* position)
+    {
+        *position = new WorldNative.Vec3 { X = 2, Y = 40, Z = 0 };   // the rider stands beside the body
+        return WorldNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Transform(uint entity, WorldNative.Transform* transform)
+    {
+        *transform = default;
+        transform->Position = new WorldNative.Vec3 { X = 2, Y = 40, Z = 0 };
+        transform->Rotation[3] = 1f;
+        transform->Scale[0] = transform->Scale[1] = transform->Scale[2] = 1f;
+        return WorldNative.Ok;
+    }
+
+    private CreatureControlNative.PlayerFlightTable* _cc;
+    private AttachmentTable* _attachments;
+
+    public RidePlayerFlightTests()
+    {
+        S = new Sim();
+        IdentitySources.Entities = new Serials();
+
+        var states = Alloc<PlayerStates.Native.Table>();
+        states->Header = new ServiceHeader { Size = (uint)sizeof(PlayerStates.Native.Table), Version = 1 };
+        states->Scan = &Scan;
+        states->InputFields = &InputFields;
+        states->InputSession = &InputSession;
+        states->ReadInput = &ReadInput;
+        Swap(typeof(PlayerStates), "_looked", false);
+        Serve("kiln.playerstate", states, typeof(PlayerStates), "_table");
+
+        var players = Alloc<PlayersTable>();
+        players->Header = new ServiceHeader { Size = (uint)sizeof(PlayersTable), Version = 1 };
+        players->Get = &PlayerGet;
+        var playersField = typeof(Players).GetField("_table", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        Swap(typeof(Players), "_table", System.Reflection.Pointer.Box(null, playersField.FieldType));
+        Swap(typeof(Players), "_looked", false);
+        Backend.Tables["kiln.players"] = (nint)players;
+
+        var client = Alloc<ClientTable>();
+        client->Header = new ServiceHeader { Size = (uint)sizeof(ClientTable), Version = 1 };
+        client->State = &ClientStateFn;
+        var clientField = typeof(Client).GetField("_table", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        Swap(typeof(Client), "_table", System.Reflection.Pointer.Box(null, clientField.FieldType));
+        Backend.Tables["kiln.client"] = (nint)client;
+
+        var holds = Alloc<PlayerActionHoldsNative.InstalledTable>();
+        holds->Base.Header = new ServiceHeader { Size = (uint)sizeof(PlayerActionHoldsNative.InstalledTable), Version = 1 };
+        holds->Base.Status = &HoldStatus;
+        holds->Base.Acquire = &HoldAcquire;
+        holds->Base.Release = &HoldRelease;
+        holds->IsInstalled = &HoldInstalled;
+        Backend.Tables[PlayerActionHoldsNative.Service] = (nint)holds;
+
+        _attachments = Alloc<AttachmentTable>();
+        _attachments->Force.Prefix.Header = new ServiceHeader { Size = (uint)sizeof(AttachmentTable), Version = 1 };
+        _attachments->Force.Prefix.Open = &Open;
+        _attachments->Force.Prefix.Attach = &Attach;
+        _attachments->Force.Prefix.Update = &Update;
+        _attachments->Force.Prefix.Query = &Query;
+        _attachments->Force.Prefix.End = &End;
+        _attachments->Force.ForceEnd = &ForceEnd;
+        _attachments->EndAs = &EndAs;
+        Backend.Tables["kiln.attachments"] = (nint)_attachments;
+
+        _cc = Alloc<CreatureControlNative.PlayerFlightTable>();
+        ref var ground = ref _cc->Landing.Flight.Mover.Ground;
+        ground.Base.Header = new ServiceHeader { Size = (uint)sizeof(CreatureControlNative.PlayerFlightTable), Version = 1 };
+        ground.Base.BindBody = &BindBody;
+        ground.Base.AcquireControl = &Acquire;
+        ground.Base.QueryControl = &QueryLease;
+        ground.Base.CanDrive = &CanDrive;
+        ground.Base.ReleaseControl = &Release;
+        ground.Base.NextRequest = &NextRequest;
+        ground.Base.ReleaseBody = &ReleaseBody;
+        ground.DriveGround = &DriveGround;
+        _cc->Landing.Flight.Start = &Start;
+        _cc->Landing.Flight.Drive = &Drive;
+        _cc->Landing.Flight.Inspect = &Inspect;
+        _cc->Landing.Land = &LandFlight;
+        _cc->TakeOff = &TakeOff;
+        _cc->DriveVelocity = &DriveVelocity;
+        _cc->ReadFlight = &ReadFlight;
+        _cc->CheckLanding = &CheckLanding;
+        _cc->Land = &Land;
+        _cc->CancelLanding = &CancelLanding;
+        CreatureControlNative.SwapTableForTest((CreatureControlNative.Table*)_cc);
+
+        var world = Alloc<WorldNative.Table>();
+        world->Header = new ServiceHeader { Size = (uint)sizeof(WorldNative.Table), Version = WorldNative.Version };
+        world->GetPosition = &Position;
+        world->GetTransform = &Transform;
+        Swap(typeof(WorldNative), "_looked", false);
+        Serve(WorldNative.Name, world, typeof(WorldNative), "_table");
+
+        foreach (var row in new[]
+                 {
+                     RideSeats.PlayerCarryCapability, RideSeats.FlightRiddenCapability, RideSeats.LandingCapability,
+                     "attachments.root", "creature_control", "creature_control.ground", "creature_control.flight",
+                     "creature_control.flight.profiles",
+                 })
+            Backend.Features.Add(row);
+    }
+
+    public override void Dispose()
+    {
+        S.Pending = null;
+        S.Veto = false;
+        HostAccess.Current = Mod;
+        foreach (var id in _boarded) RideSeats.EndAs(id, RideExit.LetGo);
+        Step(3);
+        Mod.Retire();
+        CreatureControlNative.SwapTableForTest(_control.Table, _control.Overridden);
+        IdentitySources.Entities = _entities;
+        base.Dispose();
+    }
+
+    private static RideSeat Seat(RideDrive drive = RideDrive.Seat) =>
+        new(new AttachmentEntity(new AttachmentNative.Key { Entity = Body, Generation = 7, World = 99 }), Saddle, 10f, true)
+        {
+            Drive = drive,
+        };
+
+    /// <summary>Boards and confirms the attachment: an active ride.</summary>
+    private RideSessionId Ride(RideSeat? seat = null)
+    {
+        var boarding = RideSeats.Board(seat ?? Seat(), new EntityId(Rider));
+        Assert.Equal((RideStatus.Boarding, RideReason.None), (boarding.Status, boarding.Reason));
+        _boarded.Add(boarding.Id);
+        Step();
+        S.Attachment = AttachmentStatus.Active;
+        Step();
+        Assert.Equal(RideStatus.Active, RideSeats.Inspect(boarding.Id).Status);
+        return boarding.Id;
+    }
+
+    private static void Confirm()
+    {
+        if (S.Pending is { } moved) S.Offset = moved;
+        S.Pending = null;
+    }
+
+    private static RideSnapshot Now(RideSessionId id) => RideSeats.Inspect(id);
+
+    private void Fly(RideSessionId id)
+    {
+        Assert.Equal(FlightResult.Accepted, RideSeats.TakeOff(id).Result);
+        S.Phase = FlightPhase.Airborne;
+        Step();
+        Assert.Equal(FlightPhase.Airborne, Now(id).FlightPhase);
+    }
+
+    // ---- one ride, ground to air to ground ----
+
+    [Fact]
+    public void AGroundSeatTakesOffFliesLandsAndGallopsAsOneRide()
+    {
+        var id = Ride();
+        var lease = Now(id).Lease;
+        Assert.NotEqual(default, lease);
+        Assert.Equal(FlightPhase.Grounded, Now(id).FlightPhase);
+        Assert.Equal((uint)GroundGait.Sprint, S.Ground.Gait);
+
+        var state = RideSeats.TakeOff(id, new FlightTakeOff { Style = TakeOffStyle.Running, Mode = FlightMode.Momentum });
+        Assert.Equal(FlightResult.Accepted, state.Result);
+        Assert.Equal((1u, 1u), (S.TakeOff.Style, S.TakeOff.Profile.Mode));
+        var ground = S.GroundDrives;
+        Step();  // taking off: the seat sends nothing
+        Assert.Equal((RideStatus.Active, FlightPhase.TakingOff), (Now(id).Status, Now(id).FlightPhase));
+        Assert.Equal((ground, 0, 0), (S.GroundDrives, S.Drives, S.Starts));
+
+        S.Phase = FlightPhase.Airborne;
+        Step(2);
+        Assert.Equal(2, S.Drives);
+        Assert.Equal(ground, S.GroundDrives);
+        Assert.True(S.Move.Z > 0.9f, $"the seat flies forward: {S.Move}");
+
+        var landing = RideSeats.Land(id);
+        Assert.True(landing.Ok);
+        var drives = S.Drives;
+        Step(2);  // landing: nothing sent
+        Assert.Equal((RideStatus.Active, FlightPhase.Landing, RideReason.None), (Now(id).Status, Now(id).FlightPhase, Now(id).Reason));
+        Assert.Equal((drives, ground), (S.Drives, S.GroundDrives));
+
+        S.Phase = FlightPhase.Grounded;
+        S.Jump = true;  // a press held through the landing does not jump
+        Step();
+        Assert.Equal((RideStatus.Active, FlightPhase.Grounded), (Now(id).Status, Now(id).FlightPhase));
+        Assert.Equal((ground + 1, (uint)GroundGait.Sprint, 0u), (S.GroundDrives, S.Ground.Gait, S.Ground.Jump));
+        Assert.Equal((lease, id), (Now(id).Lease, Now(id).Id));
+        Assert.Equal((1, 1, 0, 0), (S.Acquires, S.Attaches, S.Releases, S.Ends));
+        Assert.Equal(0, S.Starts);
+    }
+
+    [Fact]
+    public void AFlightStartedThroughCreatureControlIsFollowedToo()
+    {
+        var id = Ride();
+        var authority = CreatureControl.Inspect(Now(id).Lease)!;
+        Assert.Equal(FlightResult.Accepted, CreatureControl.StartFlight(authority, new FlightProfile(6, 4, 20, 24)).Result);
+        S.Phase = FlightPhase.Airborne;
+        var ground = S.GroundDrives;
+        Step();
+        Assert.Equal((RideStatus.Active, FlightPhase.Airborne), (Now(id).Status, Now(id).FlightPhase));
+        Assert.Equal((ground, 1), (S.GroundDrives, S.Drives));
+    }
+
+    [Fact]
+    public void ATakeOffThatDoesNotHappenAndAnUnexpectedTouchDownLeaveTheRideOnTheGround()
+    {
+        var id = Ride();
+        S.TakeOffAnswer = (uint)FlightResult.NotReady;
+        Assert.Equal(FlightResult.NotReady, RideSeats.TakeOff(id).Result);
+        S.TakeOffAnswer = 0;
+        Assert.Equal(FlightResult.Accepted, RideSeats.TakeOff(id).Result);
+        S.Phase = FlightPhase.TimedOut;
+        S.InspectResult = (uint)FlightResult.Unavailable;
+        var ground = S.GroundDrives;
+        Step();
+        Assert.Equal((RideStatus.Active, ground + 1), (Now(id).Status, S.GroundDrives));
+
+        S.InspectResult = 0;
+        Fly(id);
+        S.Phase = FlightPhase.Grounded;
+        ground = S.GroundDrives;
+        Step();
+        Assert.Equal((RideStatus.Active, ground + 1, 0), (Now(id).Status, S.GroundDrives, S.Starts));
+    }
+
+    [Fact]
+    public void AHeldJumpOnTheGroundDoesNotTakeAGroundSeatOff()
+    {
+        var id = Ride();
+        Fly(id);
+        S.Phase = FlightPhase.Grounded;
+        S.Jump = true;
+        Step(3);
+        Assert.Equal((0, 1, FlightPhase.Grounded), (S.Starts, S.TakeOffs, Now(id).FlightPhase));
+    }
+
+    // ---- who steers ----
+
+    [Fact]
+    public void TheModsOrderAfterTheSeatsWinsAndModDriveSubmitsNeutral()
+    {
+        var id = Ride();
+        Fly(id);
+        var authority = CreatureControl.Inspect(Now(id).Lease)!;
+        Step();  // the seat, then the mod in the same step
+        Assert.Equal(FlightResult.Accepted, CreatureControl.DriveFlightVelocity(authority, new FlightVelocity(new Vector3(0, 0, 30), default)));
+        Assert.Equal(("velocity", 30f), (S.LastOrder, S.Velocity.Z));
+
+        var snapshot = RideSeats.SetDrive(id, RideDrive.Mod);
+        Assert.Equal((RideStatus.Active, RideDrive.Mod), (snapshot.Status, snapshot.Drive));
+        Step();
+        Assert.Equal(Vector3.Zero, S.Move);
+
+        S.Phase = FlightPhase.Grounded;
+        Step();
+        Assert.Equal((0f, 0f, 0u), (S.Ground.MoveX, S.Ground.MoveZ, S.Ground.Jump));
+        Assert.Equal((uint)GroundGait.Walk, S.Ground.Gait);
+
+        Assert.Equal(RideDrive.Seat, RideSeats.SetDrive(id, RideDrive.Seat).Drive);
+        Step();
+        Assert.Equal((uint)GroundGait.Sprint, S.Ground.Gait);
+        Assert.Throws<ArgumentOutOfRangeException>(() => RideSeats.SetDrive(id, (RideDrive)7));
+    }
+
+    [Fact]
+    public void ASeatCanStartWithModDriveAndAnUnknownDriveIsNoSeat()
+    {
+        var id = Ride(Seat(RideDrive.Mod));
+        Assert.Equal((RideDrive.Mod, 0f, 0f), (Now(id).Drive, S.Ground.MoveX, S.Ground.MoveZ));
+        Assert.True(S.GroundDrives > 0);
+        Assert.Equal(RideReason.InvalidSeat, RideSeats.Board(Seat((RideDrive)7), new EntityId(Rider)).Reason);
+    }
+
+    // ---- moving the rider ----
+
+    [Fact]
+    public void TheNewestMoveWinsAndThereOnlyWhenConfirmed()
+    {
+        var id = Ride();
+        Assert.Equal((Saddle, (AttachmentOffset?)null), (Now(id).Offset, Now(id).MovingTo));
+        Assert.Equal(new RideMove(RideMoveStatus.There, RideReason.None, Saddle), RideSeats.Move(id, Saddle));
+        Assert.Equal(0, S.Updates);
+
+        Assert.Equal(new RideMove(RideMoveStatus.Moving, RideReason.None, Saddle), RideSeats.Move(id, Front));
+        Assert.Equal(new RideMove(RideMoveStatus.Moving, RideReason.None, Saddle), RideSeats.Move(id, Back));
+        Step(2);
+        Assert.Equal((1, Front), (S.Updates, S.Pending));
+        Assert.Equal((Saddle, (AttachmentOffset?)Back), (Now(id).Offset, Now(id).MovingTo));
+
+        Confirm();
+        Step();
+        Assert.Equal((2, Back), (S.Updates, S.Pending));
+        Assert.Equal((Front, (AttachmentOffset?)Back), (Now(id).Offset, Now(id).MovingTo));
+        Assert.Equal(RideMoveStatus.Moving, RideSeats.Move(id, Back).Status);
+
+        Confirm();
+        Step();
+        Assert.Equal((Back, (AttachmentOffset?)null), (Now(id).Offset, Now(id).MovingTo));
+        Assert.Equal(RideMoveStatus.There, RideSeats.Move(id, Back).Status);
+        Assert.Equal(2, S.Updates);
+    }
+
+    [Fact]
+    public void AMoveThatFailsLeavesTheRiderWhereTheyAre()
+    {
+        var id = Ride();
+        S.UpdateRefusal = AttachmentReason.Vetoed;
+        Assert.Equal(new RideMove(RideMoveStatus.Refused, RideReason.AttachmentRefused, Saddle), RideSeats.Move(id, Front));
+        Assert.Null(Now(id).MovingTo);
+
+        S.UpdateRefusal = 0;
+        Assert.Equal(RideMoveStatus.Moving, RideSeats.Move(id, Front).Status);
+        S.Pending = null;  // the engine gives the change up
+        Step(40);
+        Assert.Equal((RideStatus.Active, Saddle, (AttachmentOffset?)null), (Now(id).Status, Now(id).Offset, Now(id).MovingTo));
+
+        var crooked = new AttachmentOffset(new Vector3(float.NaN, 0, 0), Quaternion.Identity);
+        Assert.Equal(new RideMove(RideMoveStatus.Refused, RideReason.InvalidSeat, Saddle), RideSeats.Move(id, crooked));
+    }
+
+    [Fact]
+    public void AMoveWhileBoardingIsSentOnceTheRideIsActive()
+    {
+        var boarding = RideSeats.Board(Seat(), new EntityId(Rider));
+        _boarded.Add(boarding.Id);
+        Assert.Equal(RideMoveStatus.Moving, RideSeats.Move(boarding.Id, Front).Status);
+        Step();
+        Assert.Equal(0, S.Updates);
+        S.Attachment = AttachmentStatus.Active;
+        Step(2);
+        Assert.Equal((1, Front), (S.Updates, S.Pending));
+        Confirm();
+        Step();
+        Assert.Equal(Front, Now(boarding.Id).Offset);
+    }
+
+    // ---- ends ----
+
+    [Theory]
+    [InlineData(RideExit.Normal)]
+    [InlineData(RideExit.SafeFall)]
+    [InlineData(RideExit.LetGo)]
+    public void EndDuringAMoveFollowsByItself(RideExit how)
+    {
+        var id = Ride();
+        Assert.Equal(RideMoveStatus.Moving, RideSeats.Move(id, Front).Status);
+        var waiting = RideSeats.EndAs(id, how);
+        Assert.Equal((RideStatus.Active, RideReason.Voluntary), (waiting.Status, waiting.Reason));
+        Assert.Equal(new RideMove(RideMoveStatus.Refused, RideReason.Voluntary, Saddle), RideSeats.Move(id, Back));
+        Step(3);
+        Assert.Equal((0, 0), (S.Ends, S.EndAs.Count));
+        Confirm();
+        Step();
+        var ended = Now(id);
+        Assert.Equal((RideStatus.Ended, RideReason.Voluntary), (ended.Status, ended.Reason));
+        Assert.Equal((default(ControlLeaseId), (AttachmentOffset?)null), (ended.Lease, ended.MovingTo));
+        if (how == RideExit.Normal) Assert.Equal((1, 0), (S.Ends, S.EndAs.Count));
+        else Assert.Equal([how == RideExit.SafeFall ? 1u : 2u], S.EndAs);
+    }
+
+    [Theory]
+    [InlineData(RideExit.SafeFall, 1u, false)]
+    [InlineData(RideExit.LetGo, 2u, false)]
+    [InlineData(RideExit.SafeFall, 1u, true)]
+    [InlineData(RideExit.LetGo, 2u, true)]
+    public void LettingGoEndsAtOnceOnTheGroundAndInTheAir(RideExit how, uint exit, bool inTheAir)
+    {
+        var id = Ride();
+        if (inTheAir) Fly(id);
+        var ended = RideSeats.EndAs(id, how);
+        Assert.Equal((RideStatus.Ended, RideReason.Voluntary), (ended.Status, ended.Reason));
+        Assert.Equal([exit], S.EndAs);
+        Assert.Equal((0, 0, 0, 1), (S.Ends, S.OldLands, S.ForceEnds, S.Releases));
+    }
+
+    [Fact]
+    public void ANormalEndOnTheGroundGetsOffInPlace()
+    {
+        var id = Ride();
+        var ended = RideSeats.EndAs(id, RideExit.Normal);
+        Assert.Equal((RideStatus.Ended, RideReason.Voluntary, 1, 0), (ended.Status, ended.Reason, S.Ends, S.EndAs.Count));
+        Assert.Throws<ArgumentOutOfRangeException>(() => RideSeats.EndAs(id, (RideExit)3));
+    }
+
+    [Fact]
+    public void AVetoedExitKeepsTheRideAndATableWithoutTheExitRefusesIt()
+    {
+        var id = Ride();
+        S.Veto = true;
+        var vetoed = RideSeats.EndAs(id, RideExit.SafeFall);
+        Assert.Equal((RideStatus.Active, RideReason.AttachmentRefused), (vetoed.Status, vetoed.Reason));
+
+        S.Veto = false;
+        _attachments->Force.Prefix.Header.Size = (uint)sizeof(AttachmentNative.ForceTable);
+        var refused = RideSeats.EndAs(id, RideExit.LetGo);
+        Assert.Equal((RideStatus.Active, RideReason.Unavailable), (refused.Status, refused.Reason));
+        Assert.Equal((0, 0, 0), (S.Ends, S.ForceEnds, S.Releases));
+        Step();
+        Assert.Equal(RideStatus.Active, Now(id).Status);
+        _attachments->Force.Prefix.Header.Size = (uint)sizeof(AttachmentTable);
+    }
+
+    [Fact]
+    public void EndInTheAirLandsFirstAndWithoutAPlaceTheRideGoesOnWithTheReason()
+    {
+        var id = Ride();
+        Fly(id);
+        S.Clearance = -1;  // no ground known below
+        var stays = RideSeats.End(id);
+        Assert.Equal((RideStatus.Active, RideReason.ProtectionUnavailable), (stays.Status, stays.Reason));
+        Step(2);
+        Assert.Equal((RideStatus.Active, 0, 0), (Now(id).Status, S.OldLands, S.Ends));
+
+        S.Clearance = 5;
+        var landing = RideSeats.End(id);
+        Assert.Equal((RideStatus.Active, RideReason.Voluntary, 1), (landing.Status, landing.Reason, S.OldLands));
+        Step(2);
+        Assert.Equal(RideStatus.Active, Now(id).Status);
+        S.Phase = FlightPhase.Grounded;
+        Step();
+        Assert.Equal((RideStatus.Ended, RideReason.Voluntary, 1), (Now(id).Status, Now(id).Reason, S.Ends));
+    }
+
+    [Fact]
+    public void TakeOffBreaksOffALandingAlsoTheOneOfAnEnd()
+    {
+        var id = Ride();
+        Fly(id);
+        Assert.Equal(RideReason.Voluntary, RideSeats.End(id).Reason);
+        var flying = RideSeats.TakeOff(id);
+        Assert.Equal((FlightResult.Accepted, FlightPhase.Airborne), (flying.Result, flying.Phase));
+        Assert.Equal((1, 1), (S.Cancels, S.TakeOffs));
+        Assert.Equal((RideStatus.Active, RideReason.None), (Now(id).Status, Now(id).Reason));
+        Step(2);
+        S.Phase = FlightPhase.Grounded;
+        Step();
+        Assert.Equal((RideStatus.Active, 0), (Now(id).Status, S.Ends));
+    }
+
+    [Fact]
+    public void ABrokenOffLandingAndAKnockDownKeepTheRide()
+    {
+        var id = Ride();
+        Fly(id);
+        Assert.True(RideSeats.Land(id, new FlightLanding { Style = LandingStyle.Running }).Ok);
+        Step();
+        S.Phase = FlightPhase.Airborne;  // broken off by itself
+        var drives = S.Drives;
+        Step();
+        Assert.Equal((RideStatus.Active, drives + 1), (Now(id).Status, S.Drives));
+
+        S.Phase = FlightPhase.Falling;
+        var ground = S.GroundDrives;
+        Step(3);
+        Assert.Equal((RideStatus.Active, FlightPhase.Falling), (Now(id).Status, Now(id).FlightPhase));
+        Assert.Equal((drives + 1, ground), (S.Drives, S.GroundDrives));
+        var stays = RideSeats.End(id);
+        Assert.Equal((RideStatus.Active, RideReason.ProtectionUnavailable), (stays.Status, stays.Reason));
+        S.Phase = FlightPhase.Grounded;
+        Step();
+        Assert.Equal((RideStatus.Active, ground + 1), (Now(id).Status, S.GroundDrives));
+    }
+
+    [Theory]
+    [InlineData(AttachmentReason.ParentDied, RideReason.Stale)]
+    [InlineData(AttachmentReason.ChildDied, RideReason.Stale)]
+    [InlineData(AttachmentReason.Disconnected, RideReason.Disconnected)]
+    public void WhatEndsARideOnTheGroundEndsItInTheAir(AttachmentReason loss, RideReason reason)
+    {
+        var id = Ride();
+        Fly(id);
+        S.Attachment = AttachmentStatus.Ended;
+        S.Loss = loss;
+        Step();
+        Assert.Equal((RideStatus.Ended, reason), (Now(id).Status, Now(id).Reason));
+        Assert.Equal((0, 1), (S.OldLands, S.Releases));
+    }
+
+    [Fact]
+    public void ALostLeaseOrLostFlightEndsTheRideInTheAir()
+    {
+        var id = Ride();
+        Fly(id);
+        S.LeaseLost = true;
+        Step(3);
+        Assert.Equal((RideStatus.Ended, RideReason.AuthorityLost), (Now(id).Status, Now(id).Reason));
+
+        S.LeaseLost = false;
+        S.Attachment = AttachmentStatus.Pending;
+        S.Flight = false;
+        S.Phase = FlightPhase.Grounded;
+        var next = Ride();
+        Fly(next);
+        S.InspectResult = (uint)FlightResult.Unavailable;
+        Step(3);
+        Assert.Equal((RideStatus.Ended, RideReason.Unavailable), (Now(next).Status, Now(next).Reason));
+    }
+
+    // ---- a flying seat ----
+
+    [Fact]
+    public void APlayerBoardsAFlyingSeatAndTheModsLandingWorksOnIt()
+    {
+        var id = Ride(Seat() with { Flight = new RideFlight(RideFlightMode.Hover, new FlightProfile(6, 4, 20, 24)) });
+        Assert.Equal(1, S.Starts);
+        S.Phase = FlightPhase.Airborne;
+        Step();
+        Assert.Equal((RideStatus.Active, FlightPhase.Airborne), (Now(id).Status, Now(id).FlightPhase));
+
+        Assert.True(RideSeats.Land(id).Ok);
+        Step(2);
+        Assert.Equal((RideStatus.Active, FlightPhase.Landing), (Now(id).Status, Now(id).FlightPhase));
+        S.Phase = FlightPhase.Grounded;
+        var ground = S.GroundDrives;
+        Step(2);
+        Assert.Equal((RideStatus.Active, ground), (Now(id).Status, S.GroundDrives));
+        S.Jump = true;  // a held Jump takes a flying seat off again
+        Step();
+        Assert.Equal((RideStatus.Active, 2), (Now(id).Status, S.Starts));
+    }
+
+    // ---- readings, rows, strangers and late calls ----
+
+    [Fact]
+    public void TheRideReadsItsFlightAndTakesOffFromTheGround()
+    {
+        var id = Ride();
+        var reading = RideSeats.ReadFlight(id);
+        Assert.Equal((FlightPhase.Grounded, (FlightResult?)FlightResult.Accepted, (FlightResult?)FlightResult.Accepted),
+            (reading.Phase, reading.Result, reading.TakeOff));
+    }
+
+    [Fact]
+    public void WithoutItsRowNothingFliesOrLands()
+    {
+        var id = Ride();
+        Backend.Features.Remove(RideSeats.FlightRiddenCapability);
+        Assert.Equal(FlightResult.Unavailable, RideSeats.TakeOff(id).Result);
+        Assert.Equal((FlightResult?)FlightResult.Unavailable, RideSeats.ReadFlight(id).TakeOff);
+        Backend.Features.Remove(RideSeats.LandingCapability);
+        Assert.Equal(LandingRefusal.Unavailable, RideSeats.Land(id).Refusal);
+        Assert.Equal((0, 0), (S.TakeOffs, S.Lands));
+
+        var flying = Seat() with { Flight = new RideFlight(RideFlightMode.Hover, new FlightProfile(6, 4, 20, 24)) };
+        Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.Board(flying, new EntityId(Rider)).Reason);
+        Assert.Equal(1, S.Attaches);
+    }
+
+    [Fact]
+    public void ATableWithoutTheFlightEntriesSaysUnavailable()
+    {
+        var id = Ride();
+        var reads = S.Reads;
+        _cc->Landing.Flight.Mover.Ground.Base.Header.Size = (uint)sizeof(CreatureControlNative.LandingTable);
+        Assert.Equal(FlightResult.Unavailable, RideSeats.TakeOff(id).Result);
+        Assert.Equal(LandingRefusal.Unavailable, RideSeats.Land(id).Refusal);
+        var reading = RideSeats.ReadFlight(id);
+        Assert.Equal((LandingRefusal.Unavailable, (FlightResult?)FlightResult.Unavailable), (reading.Landing.Refusal, reading.TakeOff));
+        var ground = S.GroundDrives;
+        Step(2);
+        Assert.Equal((RideStatus.Active, ground + 2, reads), (Now(id).Status, S.GroundDrives, S.Reads));
+    }
+
+    private static string Nos(RideSessionId id) => string.Join("; ",
+        Say(RideSeats.TakeOff(id)), Say(RideSeats.TakeOff(id, default)), Say(RideSeats.Land(id)), Say(RideSeats.Land(id, default)),
+        Say(RideSeats.ReadFlight(id)), Say(RideSeats.Move(id, Front)), Say(RideSeats.SetDrive(id, RideDrive.Mod)),
+        Say(RideSeats.EndAs(id, RideExit.SafeFall)));
+
+    private static string Say(FlightState s) => $"{s.Phase} {s.Result}";
+    private static string Say(LandingCheck c) => $"{c.Refusal} {c.Ok}";
+    private static string Say(FlightReading r) => $"{r.Phase} {r.Result} {r.TakeOff} {r.Landing.Refusal}";
+    private static string Say(RideMove m) => $"{m.Status} {m.Reason}";
+    private static string Say(RideSnapshot s) => $"{s.Status} {s.Reason}";
+
+    private static string Native() =>
+        $"{S.TakeOffs} {S.Lands} {S.Cancels} {S.Reads} {S.Updates} {S.EndAs.Count} {S.Ends} {S.Releases} {S.ForceEnds}";
+
+    private const string Stranger =
+        "LostAuthority NoAuthority; LostAuthority NoAuthority; NoAuthority False; NoAuthority False; " +
+        "LostAuthority NoAuthority NoAuthority NoAuthority; Refused Stale; Refused Stale; Refused Stale";
+
+    [Fact]
+    public void AnotherModsRideAndAnUnknownOneAnswerNoAndChangeNothing()
+    {
+        var id = Ride();
+        var before = Native();
+        Assert.Equal(Stranger, Nos(id with { Sequence = id.Sequence + 1 }));
+        HostAccess.Current = HostAccess.CreateContext(new ModInfo("other", "Other", "1.0.0", "."), 78, ".");
+        Assert.Equal(Stranger, Nos(id));
+        Assert.Equal(before, Native());
+        HostAccess.Current = Mod;
+        Assert.Equal((RideStatus.Active, RideDrive.Seat), (Now(id).Status, Now(id).Drive));
+    }
+
+    [Fact]
+    public void ALateCallOfEachNewMemberDoesNothingAndAnswersNo()
+    {
+        var id = Ride();
+        var old = HostAccess.CreateContext(new ModInfo("late", "Late", "1.0.0", "."), 79, ".");
+        var answers = new List<string>();
+        LateCalls.LateCall(old, () => answers.Add(Nos(id)), Native, LateCallShapes.NullUnderFlow);
+        Assert.Equal(
+            "LostAuthority NoAuthority; LostAuthority NoAuthority; NoAuthority False; NoAuthority False; " +
+            "LostAuthority NoAuthority NoAuthority NoAuthority; Refused OwnerUnloaded; Refused OwnerUnloaded; Refused OwnerUnloaded",
+            Assert.Single(answers));
+
+        // The unloading instance's own call keeps the refusal every ride call has always had.
+        foreach (var call in new Action[]
+                 {
+                     () => RideSeats.TakeOff(id), () => RideSeats.TakeOff(id, default), () => RideSeats.Land(id),
+                     () => RideSeats.Land(id, default), () => RideSeats.ReadFlight(id), () => RideSeats.Move(id, Front),
+                     () => RideSeats.SetDrive(id, RideDrive.Mod), () => RideSeats.EndAs(id, RideExit.LetGo),
+                 })
+            LateCalls.LateCall(old, call, Native, LateCallShapes.OnTick,
+                e => e is InvalidOperationException && e.Message == "Seat sessions require a live Kiln mod.");
+    }
+
+    [Fact]
+    public void AnEmptyAnswerNeverSaysYes()
+    {
+        Assert.False(default(LandingCheck).Ok);
+        Assert.False(default(LandingCheck).WaterChecked);
+        Assert.Equal(RideMoveStatus.Refused, default(RideMove).Status);
+        Assert.Null(default(FlightReading).Result);
+        Assert.Null(default(FlightReading).TakeOff);
+        Assert.Equal(LandingRefusal.Pending, default(FlightReading).Landing.Refusal);
+    }
+}
