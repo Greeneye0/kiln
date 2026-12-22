@@ -131,12 +131,13 @@ abilities-probe: after Projectile_Player_Staff_Fireball_1: ... 0x1d4402efx123 0x
 **What an empty SpawnEntityEvent spawns [dis]** (server svn 1287369; `actor_spawn_entity` `0x454f0` → the command builder `0x3f6a0`, the event's
 `templateReference` is `+0x80`; the trigger context's `usedItem`/`usedAmmunition` ItemInstanceInfo are `+0x30`/`+0x44`, itemId at `+8` of each):
 1. Item of `usedItem.itemId` found: if the event's template is empty, the template is that item's `+0x3c0` = `equipment.placedEntity` (`+0x104 + 0x2bc`). Unless
-   `ignoreSpawnVelocity` (event `+0x12f`), the velocity is its `+0x430` = `equipment.placedEntityLocalSpawnVelocity`.
+   `ignoreSpawnVelocity` (event `+0x12f`), the velocity is its `+0x430` (`+0x434` on 27410843) = `equipment.placedEntityLocalSpawnVelocity`.
 2. Item of `usedAmmunition.itemId` found: the same, and it wins: with the event's template empty, the template is the **ammunition's** `placedEntity`. Its velocity replaces the
    weapon's only when it is not zero. With `ignoreSpawnVelocity`, the velocity is the event's own `spawnVelocity` (`+0x130`).
 
 A spell item whose velocity is zero is therefore launched at the staff's 20 m/s. Kiln's placed spells (zones) had a zero up to 33.26: their entity flew off along the
-aim, measured in a lab on 12-22 (`Velocity` [0, -0.7, 19.99] on five zones). Kiln now writes 0.001.
+aim, measured in a lab on 12-22 (`Velocity` [0, -0.7, 19.99] on five zones). Kiln now writes 0.001. The ground ring
+the client shows while aiming does not read this speed (client 27410447: `0x224970` is the only reader, called by actor_spawn_entity alone; read, not run).
 
 So a staff cast fires the spell item's `placedEntity` at the spell item's local velocity: `Ammo_T1_Spell_Fire_Ball_lvl10` {0, 0, 30}, Fire Bolt 42. **A spell's speed is on the item, not on its
 projectile template.**

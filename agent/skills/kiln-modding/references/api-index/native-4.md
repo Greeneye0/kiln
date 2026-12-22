@@ -7,7 +7,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui.h `KilnUiApi.status` @8
 - kiln_ui.h `KilnUiApi.subscribe_frame` @16
 - kiln_ui.h `KilnUiApi.subscribe_key` @24
-- kiln_ui.h `KilnUiApi.unsubscribe` @32
+- kiln_ui.h `KilnUiApi.unsubscribe` @32 — Ends a subscription of this table or of kiln.ui.input.
 - kiln_ui.h `KilnUiApi.set_demand` @40 — Things to draw (HUD lines, windows, toasts).
 - kiln_ui.h `KilnUiApi.set_capture` @48 — Interactive Kiln windows open: > 0 = Kiln takes mouse and keyboard (as when the Kiln menu is open).
 - kiln_ui.h `KilnUiApi.set_menu` @56 — The Kiln menu: -1 toggle, 0 close, 1 open.
