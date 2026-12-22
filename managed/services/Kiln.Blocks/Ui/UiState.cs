@@ -64,12 +64,16 @@ internal sealed class UiWindowState
     /// <summary>The committed values with what is queued and not committed yet over them (what a refresh shows).</summary>
     public IReadOnlyDictionary<string, UiStateValue> View()
     {
-        var s = _snapshot.Values;
-        if (_pending.IsEmpty) return s;
-        var b = ImmutableDictionary.CreateBuilder<string, UiStateValue>(StringComparer.Ordinal);
-        b.AddRange(s);
-        foreach (var (k, v) in _pending) b[k] = v;
-        return b.ToImmutable();
+        // both under the gate: a commit between the two reads would show neither the write nor its result (a toggle's second click)
+        lock (_gate)
+        {
+            var s = _snapshot.Values;
+            if (_pending.IsEmpty) return s;
+            var b = ImmutableDictionary.CreateBuilder<string, UiStateValue>(StringComparer.Ordinal);
+            b.AddRange(s);
+            foreach (var (k, v) in _pending) b[k] = v;
+            return b.ToImmutable();
+        }
     }
 
     /// <summary>A control's state with a queued change over it.</summary>
@@ -138,35 +142,37 @@ internal sealed class UiWindowState
         return done?.Task ?? Task.FromResult(new UiStateResult(true, null, null));
     }
 
-    /// <summary>Commits the queued writes in order. Pump (the service tick); the events go to the client's main thread.</summary>
-    public void Commit()
+    /// <summary>Whether a write waits for Pump.</summary>
+    public bool HasWrites => !_queue.IsEmpty;
+
+    /// <summary>Commits the oldest queued write; false when none waits. Pump (the service tick, WindowRuntime.CommitState).</summary>
+    /// <param name="events">What the caller posts (to the client's main thread) before it commits the next one; null: nothing changed.</param>
+    public bool CommitNext(out List<KilnEvent>? events)
     {
-        while (_queue.TryDequeue(out var w))
+        events = null;
+        if (!_queue.TryDequeue(out var w)) return false;
+        UiStateResult result;
+        lock (_gate)
         {
-            UiStateResult result;
-            List<KilnEvent>? events = null;
-            lock (_gate)
+            result = Apply(w, ref events);
+            // the optimistic view keeps a newer queued write for the same key
+            if (!_queue.Any(q => q.Kind == w.Kind && q.Key == w.Key))
             {
-                result = Apply(w, ref events);
-                // the optimistic view keeps a newer queued write for the same key
-                if (!_queue.Any(q => q.Kind == w.Kind && q.Key == w.Key))
-                {
-                    if (w.Kind == WriteKind.Value) _pending.TryRemove(w.Key, out _);
-                    else _pendingControls.TryRemove(w.Key, out _);
-                }
+                if (w.Kind == WriteKind.Value) _pending.TryRemove(w.Key, out _);
+                else _pendingControls.TryRemove(w.Key, out _);
             }
-            w.Done?.TrySetResult(result);
-            if (!result.Ok && w.Done == null && w.Cause is UiStateChangeCause.Widget or UiStateChangeCause.Action && result.Reason?.StartsWith(UiStateReasons.Budget, StringComparison.Ordinal) == true && _refusedLogged.Add(w.Key))
-                BlocksBridge.Log(LogLevel.Warn, $"blocks: {Mod}: ui: window {Window}: a widget's write was refused: {result.Reason} (declare a larger entry)");
-            if (events != null) foreach (var e in events) UiRuntime.PostEvent(e);
         }
+        w.Done?.TrySetResult(result);
+        if (!result.Ok && w.Done == null && w.Cause is UiStateChangeCause.Widget or UiStateChangeCause.Action && result.Reason?.StartsWith(UiStateReasons.Budget, StringComparison.Ordinal) == true && _refusedLogged.Add(w.Key))
+            BlocksBridge.Log(LogLevel.Warn, $"blocks: {Mod}: ui: window {Window}: a widget's write was refused: {result.Reason} (declare a larger entry)");
+        return true;
     }
 
     private UiStateResult Apply(Write w, ref List<KilnEvent>? events)
     {
         var cur = _snapshot;
         if (_gone) return new UiStateResult(false, $"{UiStateReasons.Unloaded}: the window is gone", null);
-        if (w.Session != cur.Version.Session) return new UiStateResult(false, $"{UiStateReasons.StaleSession}: the world changed and the state was reset", cur);
+        if (w.Session != cur.Version.Session) return Stale(cur);
         if (w.Expected is { } ex && ex != cur.Version)
             return new UiStateResult(false, $"{UiStateReasons.StaleVersion}: expected {ex.Session}/{ex.Revision}, it is {cur.Version.Session}/{cur.Version.Revision}", cur);
         if (w.Check?.Invoke(cur) is { } refusal) return new UiStateResult(false, refusal, cur);
@@ -195,21 +201,25 @@ internal sealed class UiWindowState
         return new UiStateResult(true, null, next);
     }
 
-    /// <summary>A new world: the initial values under a new session token. Queued writes of the old session are refused.</summary>
-    public void Reset()
+    private static UiStateResult Stale(UiStateSnapshot now) => new(false, $"{UiStateReasons.StaleSession}: the world changed and the state was reset", now);
+
+    /// <summary>A new world: the initial values under a new session token. Queued writes of the old session are refused. The
+    /// caller posts the event (WindowRuntime.ResetState); null: the window is gone.</summary>
+    public UiWindowStateResetEvent? Reset()
     {
-        UiStateSnapshot old, now;
         lock (_gate)
         {
-            if (_gone) return;
-            old = _snapshot;
-            now = Initial(NewSession());
+            if (_gone) return null;
+            var old = _snapshot;
+            var now = Initial(NewSession());
             _snapshot = now;
             _pending.Clear();
             _pendingControls.Clear();
+            // everything queued is the old session's (Enqueue takes this gate); a write from here on belongs to the new one and
+            // is committed after the event
+            while (_queue.TryDequeue(out var w)) w.Done?.TrySetResult(Stale(now));
+            return new UiWindowStateResetEvent(Window, old.Version, now.Version);
         }
-        Commit();  // the old session's writes answer StaleSession
-        UiRuntime.PostEvent(new UiWindowStateResetEvent(Window, old.Version, now.Version));
     }
 
     /// <summary>The window is gone (its mod unloaded or it was defined again): queued writes answer Unloaded.</summary>

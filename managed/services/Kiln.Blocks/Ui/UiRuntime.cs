@@ -390,12 +390,11 @@ internal static class UiRuntime
         else if (session != _session)
         {
             _session = session;
-            foreach (var w in windows)
-                if (w.IsAlive) w.State.Reset();
+            foreach (var w in windows) w.ResetState();
         }
         foreach (var w in windows)
         {
-            if (w.IsAlive) w.State.Commit();
+            w.CommitState();
             w.WhenAlive(w.UpdateDemand);
         }
         var huds = _huds;

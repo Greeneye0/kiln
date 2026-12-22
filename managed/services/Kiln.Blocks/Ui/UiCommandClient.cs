@@ -310,7 +310,6 @@ internal sealed class UiCommandClient
                 if (ToastOf(r, line) is { } toast) UiRuntime.Backend.Toast(toast.Text, toast.Kind);
             }
             if (lifetime is null || lifetime.IsAlive()) Show();  // an unloaded window drops its toast, not the server's transaction
-            else Show();
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
