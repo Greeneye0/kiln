@@ -207,8 +207,17 @@ reward kiln.knowledge's experience guard kept back, the same fields, nothing pai
 
 ## How it works
 - **Reads** go through the game's own code: the attribute lookup (`AttrFind`) on the player's Level / Experience,
-  `SkillPointsTotal` and `SkillPointsSpent` over masks rebuilt from `UnlockedSkillNodes` with the game's rebuild, the
-  knowledge blocks the game's sum reads.
+  `SkillPointsTotal` and `SkillPointsSpent`, the knowledge blocks the game's sum reads. `SkillPointsSpent` runs on the
+  player's own `PlayerSkillsUi`, as in the game's own calls, so another mod's hook on it can tell whose points it counts.
+  Only while that component is behind the unlock list (their `changeCount` differ) or the game has not set the tree up yet
+  does Kiln rebuild the masks on a copy of its own.
+- **The sums are asked only after a change** (0.2.0-dev.33.28). Every sample (8 steps) and every `Progression.Get` compares
+  what the answers depend on: the unlock list and its masks, the tree's nodes (a price another mod wrote in place too), the
+  shadow nodes and cost records, the level, the points per level, the player's knowledge and the skill-point rewards. Equal:
+  the last answer stands and no sum runs. Level and experience are read every time. A mod that adds points only in
+  a hook on these sums changes nothing Kiln can compare, so each player is asked again at least every 320 steps (about 5 s),
+  players in turn: such points, and their `PlayerSkillsChangedEvent`, can come up to that much later. A request's result is always
+  asked. When a world ends, kiln.log says how often the players were sampled and how often the game was asked.
 - **Changes** are queued and applied by Kiln's program `kiln_players_progression` (kiln.world; writes Experience,
   Level, UnlockedSkillNodes; with PlayerState; host only) for that player, after MarkWritten, so they replicate
   (`NetworkPlayerAttributes`, `NetworkLevel`) and go into the character like the game's own writes:
@@ -224,8 +233,8 @@ reward kiln.knowledge's experience guard kept back, the same fields, nothing pai
 
 ## Shadow nodes (kiln.skills)
 Nodes past the game's caps live in kiln.skills' table, not in `UnlockedSkillNodes`. The service looks kiln.skills up at first use, and
-every read and change goes through it: `SkillPointsSpent`, `SkillPoints` and `UnlockedNodes` count them (the sums run on scratch
-masks, under `shadow_scope`, so the shadow hooks know whose they are), Unlock and Lock act on the table through the game's NodeSet, a
+every read and change goes through it: `SkillPointsSpent`, `SkillPoints` and `UnlockedNodes` count them (the sums run
+under `shadow_scope`, so the shadow hooks know whose they are on a scratch copy too), Unlock and Lock act on the table through the game's NodeSet, a
 lock is refused while another shadow node hangs on it, Respec clears the table. Without kiln.skills or its shadow hooks nothing changes.
 
 **On a real client in tests: no `/level`, `/xp` or `/skillpoints`.** Real Steam achievements fire, even on LOCAL copies.

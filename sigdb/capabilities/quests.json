@@ -957,7 +957,7 @@
         "native/services/quests/knowledge.cpp:1004-1093",
         "native/services/quests/knowledge.cpp:2824-2847",
         "native/services/quests/knowledge.cpp:2910-2914",
-        "native/services/players/progression.cpp:1347-1376"
+        "native/services/players/progression.cpp:1507-1536"
       ],
       "confidence": "checked",
       "note": "off (symbol-missing) without quests.quest_rewards, faulted when its hooks failed or a reward list did not read; while off, experience_guard refuses quest entry ids (and every id before the journal is read)"
