@@ -108,8 +108,8 @@ Kiln.Chat/CommandIndexNetwork.cs	1	0	0
 Kiln.Chat/Commands.cs	1	0	0
 Kiln.Chat/ModCalls.cs	0	2	0
 Kiln.Client/BuildingInput.cs	1	0	0
-Kiln.Client/Client.cs	2	3	1
-Kiln.Client/GameInput.cs	1	5	2
+Kiln.Client/Client.cs	1	3	0
+Kiln.Client/GameInput.cs	1	5	0
 Kiln.Combat/ActionSpeedRelay.cs	1	0	0
 Kiln.Combat/ActionSpeedState.cs	5	2	1
 Kiln.Combat/Combat.cs	3	0	1

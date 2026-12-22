@@ -377,11 +377,7 @@ public static unsafe class GameInput
         player.Core.Native = native;
         lock (Gate)
         {
-            if (!Watched.Contains(mod))
-            {
-                Watched.Add(mod);
-                mod.Retiring += () => Forget(mod);
-            }
+            if (!Watched.Contains(mod) && mod.TryOnRetiring(() => Forget(mod))) Watched.Add(mod);
             Players.Add(player.Core);
         }
         if (!mod.Alive) player.Dispose();  // retired meanwhile: its Retiring may have run before this was in the list
@@ -493,11 +489,7 @@ public static unsafe class GameInput
             {
                 lock (Gate)
                 {
-                    if (!Watched.Contains(Mod))
-                    {
-                        Watched.Add(Mod);
-                        Mod.Retiring += () => Forget(Mod);
-                    }
+                    if (!Watched.Contains(Mod) && Mod.TryOnRetiring(() => Forget(Mod))) Watched.Add(Mod);
                     LiveSet.Add(this);
                 }
                 if (!Mod.Alive) Dispose();  // retired meanwhile: its Retiring may have run before this was in the list

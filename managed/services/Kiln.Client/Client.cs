@@ -74,6 +74,20 @@ public static unsafe partial class Client
     private static Table* _table;
     private static Table* T => _table != null ? _table : (_table = Services.Get<Table>("kiln.client", 1));
 
+    // One Post's work. A mod's unload drops it in place: the queue may never be read (a server, the menu). Work goes first,
+    // and the reader takes Mod first, so work it still sees is never taken for Kiln's own.
+    private sealed class Posted(Action work, ModContext? mod)
+    {
+        public Action? Work = work;
+        public ModContext? Mod = mod;
+
+        public void Drop()
+        {
+            Volatile.Write(ref Work, null);
+            Volatile.Write(ref Mod, null);
+        }
+    }
+
     private sealed class Handler(TickHandler fn, ModContext? mod)
     {
         public readonly TickHandler Fn = fn;
@@ -84,7 +98,7 @@ public static unsafe partial class Client
     private static readonly object Lock = new();
     private static Handler[] _handlers = [];
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
-    private static readonly ConcurrentQueue<(Action Work, ModContext? Mod)> Queue = new();
+    private static readonly ConcurrentQueue<Posted> Queue = new();
     private static int _subscribed;  // 0 no, 1 yes, -1 unavailable
     private static readonly SynchronizationContext Sync = new ClientSynchronizationContext();
 
@@ -159,12 +173,17 @@ public static unsafe partial class Client
         add
         {
             if (value is null) return;
-            var mod = ModContext.CurrentMod;
+            // a late add subscribes nothing; with no mod on the thread the handler is the mod's whose code it is
+            if (!ModContext.TryCallerOrRetired("Client.Tick", null, out var mod, value)) return;
             if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
             lock (Lock)
             {
+                if (mod != null && !Watch(mod))
+                {
+                    ModContext.LateCall("Client.Tick", mod);
+                    return;
+                }
                 _handlers = [.. _handlers, new Handler(value, mod)];
-                if (mod != null && Watched.Add(mod)) mod.Retiring += () => Forget(mod);
             }
             EnsureSubscribed();
         }
@@ -180,7 +199,8 @@ public static unsafe partial class Client
     }
 
     /// <summary>Runs <paramref name="work"/> on the game's main thread before the client world's next step. Thread-safe.
-    /// Work of a mod that unloads first is dropped; on a server (or in the menu, until a world runs) it waits.</summary>
+    /// Work of a mod that unloads first is dropped, and a mod that already unloaded posts nothing (since 1.0); on a server
+    /// (or in the menu, until a world runs) it waits.</summary>
     [AnyThread]
     public static void Post(Action work)
     {
@@ -191,7 +211,23 @@ public static unsafe partial class Client
     // A background thread has no CurrentMod: the mod comes from the delegate it handed over.
     private static void Enqueue(Action work, Delegate code)
     {
-        Queue.Enqueue((work, ModContext.CurrentMod ?? ModContext.OwnerOf(code)));
+        var mod = ModContext.CurrentMod ?? ModContext.OwnerOf(code);
+        var item = new Posted(work, mod);
+        if (mod is null) Queue.Enqueue(item);
+        else
+        {
+            lock (Lock)
+            {
+                // Code of a mod that already unloaded queues nothing: it would only be skipped, and where no client world
+                // steps (a server, the menu) the queue is never read, so it would keep the mod.
+                if (!Watch(mod))
+                {
+                    ModContext.LateCall("Client.Post", mod);
+                    return;
+                }
+                Queue.Enqueue(item);
+            }
+        }
         EnsureSubscribed();
     }
 
@@ -223,11 +259,25 @@ public static unsafe partial class Client
         }
     }
 
+    // Under Lock. Subscribes the mod's cleanup once; false for a mod that is gone: nothing here holds it.
+    private static bool Watch(ModContext mod)
+    {
+        if (!Watched.Contains(mod))
+        {
+            if (!mod.TryOnRetiring(() => Forget(mod))) return false;
+            Watched.Add(mod);
+        }
+        return !mod.Gone;
+    }
+
     private static void Forget(ModContext mod)
     {
         lock (Lock)
         {
             _handlers = Array.FindAll(_handlers, h => !ReferenceEquals(h.Mod, mod));
+            // its posted work too: the queue may never be read (a server, the menu)
+            foreach (var item in Queue)
+                if (ReferenceEquals(item.Mod, mod)) item.Drop();
             Watched.Remove(mod);
         }
     }
@@ -252,17 +302,19 @@ public static unsafe partial class Client
         {
             for (var n = Queue.Count; n > 0 && Queue.TryDequeue(out var item); n--)  // work queued now waits a step
             {
-                if (item.Mod is { Alive: false }) continue;
-                using var admission = ModAttribution.Admit(item.Mod);
+                var mod = Volatile.Read(ref item.Mod);
+                var run = Volatile.Read(ref item.Work);
+                if (run is null || mod is { Alive: false }) continue;
+                using var admission = ModAttribution.Admit(mod);
                 if (admission.Refused) continue;
-                outer.SwitchTo(item.Mod, Sync);
+                outer.SwitchTo(mod, Sync);
                 try
                 {
-                    item.Work();
+                    run();
                 }
                 catch (Exception e)
                 {
-                    Report(item.Mod, "Client.Post work threw", e);
+                    Report(mod, "Client.Post work threw", e);
                 }
             }
             var handlers = Volatile.Read(ref _handlers);
