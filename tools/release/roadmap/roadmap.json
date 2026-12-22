@@ -8746,6 +8746,21 @@
           "kind": "improved"
         }
       ]
+    },
+    {
+      "version": "0.2.0-dev.33.27",
+      "status": "planned",
+      "title": "Fixes as they are reviewed",
+      "summary": "A fix patch: fixes from players' reports, shipped as each is reviewed. New features go to 1.0.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Fixes from players' reports",
+          "text": "Bugs players report are fixed and shipped as soon as each fix is reviewed.",
+          "area": "core",
+          "kind": "fix"
+        }
+      ]
     }
   ],
   "later": [
