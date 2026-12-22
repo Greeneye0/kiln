@@ -1152,7 +1152,13 @@ KilnResult begin_flight(KilnOwner owner, const KilnFlightAuthority* a, const Req
     if (!available() || (q.defaults && !profiles_available))
         return KILN_OK;
     out->result = KILN_FLIGHT_NO_AUTHORITY;
-    if (!allowed(owner, *a)) return KILN_OK;
+    if (!allowed(owner, *a)) {
+        // A lease that still waits for its body is no refusal: ask again once it is Active. start_flight says it as in 33.x.
+        if (q.take_off && a->body.world_epoch == epoch && !world_stopping(epoch) &&
+            g_broker->waiting_for_flight(owner, a->lease, a->body, player_flight_allowed()))
+            out->result = KILN_FLIGHT_NOT_READY;
+        return KILN_OK;
+    }
     {
         std::lock_guard lock(flights_mu);
         if (Flight* f = flight_of(owner, *a)) {

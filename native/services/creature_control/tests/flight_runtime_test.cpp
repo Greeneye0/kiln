@@ -2190,6 +2190,60 @@ void test_take_off_entry() {
     CHECK(r.mode == KILN_FLIGHT_MOMENTUM && r.profile.deceleration_mps2 == 2 && r.profile.turn_degrees_per_second == 90);
 }
 
+// A pet far from everybody: its base lease waits for the body, and so does a take-off.
+void test_take_off_while_the_lease_waits() {
+    Harness h;
+    CHECK(h.register_flight());
+    const auto profile = h.hover_profile(6, 4, 20, 24);
+    const auto pending = [&](KilnEntity entity, uint32_t role) {
+        auto& body = h.add_entity(entity);
+        body.actor_flags = kGroundedBit;  // asleep: not ready for gameplay
+        body.position = {0, 0, 0};
+        KilnControlRequest q{};
+        q.size = sizeof q, q.role = role, q.flags = kWaitForReady;
+        KilnControlState s{};
+        s.size = sizeof s;
+        CHECK(h.broker.bind(kOwner, entity, KILN_CONTROL_BASELINE_ENEMY, 1, &q.body) == KILN_OK);
+        CHECK(h.broker.next_request(kOwner, &q.request_id) == KILN_OK);
+        CHECK(h.broker.acquire(kOwner, &q, &s) == KILN_OK && s.lease);
+        return s;
+    };
+    const auto state = [&](KilnHandle lease) {
+        KilnControlState s{};
+        s.size = sizeof s;
+        CHECK(h.broker.query(lease, &s) == KILN_OK);
+        return s;
+    };
+    const auto follow = pending(3040, KILN_CONTROL_ROLE_PET_FOLLOW), stay = pending(3041, KILN_CONTROL_ROLE_PET_STAY);
+    h.tick(60 * 20);  // far longer than the 5 s a body has otherwise
+    auto s = state(follow.lease);
+    CHECK(s.lease_state == KILN_CONTROL_PENDING);
+    auto a = h.authority_of(s);
+    CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT, &profile).result == KILN_FLIGHT_NOT_READY);
+    CHECK(h.take_off(a, KILN_TAKE_OFF_RUNNING, &profile).result == KILN_FLIGHT_NOT_READY);
+    KilnFlightState old{};
+    old.size = sizeof old;
+    CHECK(flight_start(kOwner, &a, &profile, &old) == KILN_OK && old.result == KILN_FLIGHT_NO_AUTHORITY);  // as in 33.x
+    // no wait that ends in a flight: a role that can't fly, another owner, another body
+    CHECK(h.take_off(h.authority_of(state(stay.lease)), KILN_TAKE_OFF_LIFT, &profile).result == KILN_FLIGHT_NO_AUTHORITY);
+    KilnFlightTakeOff t{};
+    t.size = sizeof t, t.flags = KILN_TAKE_OFF_PROFILE, t.profile = profile;
+    CHECK(flight_take_off(kOther, &a, &t, &old) == KILN_OK && old.result == KILN_FLIGHT_NO_AUTHORITY);
+    auto wrong = a;
+    wrong.body.entity = 3041;
+    CHECK(h.take_off(wrong, KILN_TAKE_OFF_LIFT, &profile).result == KILN_FLIGHT_NO_AUTHORITY);
+    // somebody comes: the same lease is granted, and takes off
+    h.entities.at(3040).actor_flags = kReadyBit | kGroundedBit;
+    h.tick(5);
+    s = state(follow.lease);
+    CHECK(s.lease_state == KILN_CONTROL_ACTIVE);
+    CHECK(h.take_off(h.authority_of(s), KILN_TAKE_OFF_LIFT, &profile).result == KILN_FLIGHT_ACCEPTED);
+    // ended: a plain no
+    CHECK(h.broker.release(kOwner, follow.lease) == KILN_OK);
+    h.tick(10);
+    CHECK(h.take_off(h.authority_of(s), KILN_TAKE_OFF_LIFT, &profile).result == KILN_FLIGHT_NO_AUTHORITY);
+}
+
 void test_falling_retake_and_modes() {
     {
         Harness h;
@@ -4151,6 +4205,7 @@ int main() {
     test_velocity_orders();
     test_readings();
     test_take_off_entry();
+    test_take_off_while_the_lease_waits();
     test_falling_retake_and_modes();
     test_in_air_notes();
     test_running_take_off();

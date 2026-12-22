@@ -410,7 +410,8 @@ typedef struct KilnCreatureControlApi {
     /* start_flight with a style: a lift from a stand, or over into flight at a run or from a jump (KILN_TAKE_OFF_*). A
      * body the engine flies already is taken over at its speed. In the air it changes nothing, and another mode is
      * NOT_READY. While a landing runs it breaks it off, whatever mode it names, and the flight goes on in its own mode and
-     * limits: ACCEPTED. Once the engine has taken over the touchdown: NOT_READY, phase LANDING. */
+     * limits: ACCEPTED. Once the engine has taken over the touchdown: NOT_READY, phase LANDING. A lease of the owner's
+     * that is still Pending (nobody near the body, an action that runs): NOT_READY too; ask again with its Active state. */
     KilnResult(KILN_CALL* take_off)(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightTakeOff*, KilnFlightState*);
     /* One server step at a velocity. The last order of a step wins, whichever drive it came through. */
     KilnResult(KILN_CALL* drive_flight_velocity)(KilnOwner owner, const KilnFlightVelocity*, uint32_t* result);
