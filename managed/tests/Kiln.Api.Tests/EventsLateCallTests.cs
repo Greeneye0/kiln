@@ -105,7 +105,11 @@ public sealed class EventsLateCallTests : KilnTest
 {
     private readonly List<AssemblyLoadContext> _loads = [];
 
-    public EventsLateCallTests() => ModAttribution.ForgetLogged();
+    public EventsLateCallTests()
+    {
+        ModAttribution.ForgetLogged();
+        Events.Reset();  // the first test of the process starts Kiln.Chat (KilnTest resets its console), which subscribes
+    }
 
     public override void Dispose()
     {
