@@ -430,4 +430,62 @@ public sealed class BuildHistoryPaceTests
         Assert.Equal(8192, Count(kiln, Big, Voxel.Air));
         Reset(kiln);
     }
+
+    // A job pauses while the tick rate is below BuildJobSettings.MinimumTicksPerSecond; a reversal does not, so since 1.0
+    // one with a pace of its own slows to the server's pace, one slice a tick. The harness ticks at 24.5 Hz: a minimum of
+    // 30 a second makes it a slow server, 0 none.
+    private static void Minimum(KilnHarness kiln, int cellsPerTick, double ticksPerSecond)
+    {
+        kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings { CellsPerTick = cellsPerTick, MinimumTicksPerSecond = ticksPerSecond }));
+        kiln.Step();
+    }
+
+    // The cells written since the last look.
+    private static Func<long> Written()
+    {
+        var seen = FakeBuildTable.WriteBoxes.Length;
+        return () =>
+        {
+            var n = FakeBuildTable.WriteBoxes.Skip(seen).Sum(b => b.Count);
+            seen = FakeBuildTable.WriteBoxes.Length;
+            return n;
+        };
+    }
+
+    [Fact]
+    public void An_own_paced_undo_goes_at_the_servers_pace_while_the_tick_rate_is_low()
+    {
+        using var kiln = Start(cellsPerTick: 512);
+        var box = Big with { SizeZ = 64 };  // 16384 cells
+        Job(kiln, new BuildOptions { Actor = new EntityId(95016), CellsPerTick = 4096 }, box);
+        var written = Written();
+        var undo = kiln.Run(() => Build.Undo("player:95016"));
+        Assert.Equal(4096, written());
+        Minimum(kiln, 512, 30);
+        Assert.Equal(512, written());
+        kiln.Step();
+        Assert.Equal(512, written());
+        Minimum(kiln, 512, 0);
+        Assert.Equal(4096, written());
+        kiln.StepUntil(() => undo.IsCompleted, 20);
+        Assert.True(undo.Result!.Complete, undo.Result.Reason);
+        Reset(kiln);
+    }
+
+    [Fact]
+    public void On_a_slow_server_a_time_paced_or_call_paced_reversal_does_a_slice_a_tick_and_a_server_paced_one_is_as_before()
+    {
+        using var clock = new StepClock();
+        using var kiln = Start(cellsPerTick: 1024);
+        Job(kiln, new BuildOptions { Actor = new EntityId(95017), MillisecondsPerTick = 600_000 });
+        var other = Big.Offset(new CellPos(0, 0, 64));
+        Fill(kiln, other, 3, 95018);  // an edit at the server's pace
+        Minimum(kiln, 1024, 30);
+
+        Assert.Equal(Enumerable.Repeat(1024L, 8), Ticks(kiln, () => Build.Undo("player:95017")));
+        Assert.Equal(Enumerable.Repeat(1024L, 8), Ticks(kiln, () => Build.Undo("player:95018")));  // as before 1.0
+        Assert.Equal(Enumerable.Repeat(1024L, 8), Ticks(kiln, () => Build.RedoWith("player:95018", null,
+            new BuildHistoryOptions { CellsPerTick = 4096 })));
+        Reset(kiln);
+    }
 }

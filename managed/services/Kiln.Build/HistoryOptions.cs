@@ -38,7 +38,8 @@ public sealed record BuildHistoryOptions
     /// <see cref="BuildOptions.CellsPerTick"/>. Null with <see cref="MillisecondsPerTick"/> null (the default): the pace the
     /// entry's edit had (a job's own; else the server's <see cref="BuildJobSettings.CellsPerTick"/>). Either one set
     /// replaces both for this call. Below 1 faults the call with <see cref="ArgumentOutOfRangeException"/>. Water keeps its
-    /// own 128 steps a tick.</summary>
+    /// own 128 steps a tick. While the server's tick rate is below <see cref="BuildJobSettings.MinimumTicksPerSecond"/>, a
+    /// reversal with a pace of its own does one slice a tick of at most <see cref="BuildJobSettings.CellsPerTick"/>.</summary>
     public int? CellsPerTick { get; init; }
 
     /// <summary>This call's own time a tick in milliseconds, checked between slices, with the meaning and the check of

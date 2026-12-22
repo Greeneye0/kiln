@@ -13,7 +13,9 @@ public sealed record BuildJobSettings
     /// redo also goes at most this many cells a tick (its own pace, beside the jobs' shared budget), in whole engine
     /// blocks; since 1.0 the undo and redo of a paced job's entry keep that job's pace instead.</summary>
     public int CellsPerTick { get; init; } = 8192;
-    /// <summary>Pause writes/rollback when the observed tick rate is below this. Zero disables the pause. Default 15 Hz.</summary>
+    /// <summary>Pause writes/rollback when the observed tick rate is below this. Zero disables the pause. Default 15 Hz.
+    /// Undo and redo never pause; since 1.0 one with a pace of its own does at most one slice of
+    /// <see cref="CellsPerTick"/> cells a tick while the rate is below this.</summary>
     public double MinimumTicksPerSecond { get; init; } = 15;
     /// <summary>Server-wide bound on recorded history cells across every owner (undo and redo), on top of each owner's
     /// <see cref="BuildHistoryDepth"/>. Over it, the globally oldest entries are evicted, never an owner's newest.
@@ -423,7 +425,7 @@ public static partial class Build
     internal static void EnsurePump()
     {
         if (_jobGeneration == ServiceTick.Generation) return;
-        _jobTick?.Dispose(); _jobStop?.Dispose(); Jobs.Clear(); _jobCursor = 0;
+        _jobTick?.Dispose(); _jobStop?.Dispose(); Jobs.Clear(); _jobCursor = 0; _lastTickMs = 0;
         _history = new();
         _jobGeneration = ServiceTick.Generation;
         _jobTick = ServiceTick.Add("kiln.build jobs", PumpJobs);
@@ -440,12 +442,16 @@ public static partial class Build
         foreach (var job in pending) job.EndSession();
         EndHistory();
     }
+    // The jobs' tick rate test, as of the last tick: the server is behind (since 1.0 a paced undo or redo asks it too).
+    private static double _lastTickMs;
+    private static bool TickSlow => _jobSettings.MinimumTicksPerSecond > 0 && _lastTickMs > 1000 / _jobSettings.MinimumTicksPerSecond;
     private static void PumpJobs(in TickInfo tick)
     {
+        _lastTickMs = tick.WallDeltaMs;
         // Undo/redo first: each paced reversal has its own CellsPerTick a tick, beside the jobs' shared budget.
         RunHistorySteps();
         var budget = _jobSettings.CellsPerTick;
-        var paused = _jobSettings.MinimumTicksPerSecond > 0 && tick.WallDeltaMs > 1000 / _jobSettings.MinimumTicksPerSecond;
+        var paused = TickSlow;
         PumpOwnPaced(paused);
         var visits = Jobs.Count;
         BuildJob? starved = null;

@@ -1021,8 +1021,13 @@ public static partial class Build
                 // (once history has recorded it everything is written: only the gives of a container's items are awaited)
                 if (gate?.Canceled == true && !reversal.Recorded) return reversal.Refused(HistoryRefusal.Canceled);
                 var budget = Math.Max(left, 0);
+                // Jobs pause while the server is behind (TickSlow). A reversal goes on, so that it never hangs, but one with
+                // a pace of its own goes no faster than the server's then, one slice a tick (since 1.0).
+                var slowed = pace is not null && TickSlow;
+                var slice = pace?.Slice(budget) ?? budget;
+                if (slowed) slice = Math.Min(slice, _jobSettings.CellsPerTick);
                 // (the first slice of a tick may split a block the whole tick's cells cannot hold)
-                var count = reversal.Step(pace?.Slice(budget) ?? budget, left >= (pace?.PerTick ?? _jobSettings.CellsPerTick), gate);
+                var count = reversal.Step(slice, left >= (pace?.PerTick ?? _jobSettings.CellsPerTick), gate);
                 if (reversal.Denied is { } denied) return reversal.Refused(denied);
                 if (count == 0 && !reversal.Done)
                 {
@@ -1076,7 +1081,7 @@ public static partial class Build
                 if (!reversal.StepWasWater)
                 {
                     left -= count;
-                    if (pace?.TimeUp(started) == true) left = 0;  // checked between slices, as a job's
+                    if (slowed || pace?.TimeUp(started) == true) left = 0;  // (time: checked between slices, as a job's)
                 }
                 // Bound water reversal work too, including histories joined to ordinary voxel transactions.
                 else if (++waterSteps >= 128 && !reversal.Done)

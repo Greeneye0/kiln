@@ -786,8 +786,10 @@ slices, so a tick's last slice can go over it. To keep that overrun small, a tim
 server's `CellsPerTick` cells each (or one engine block, if that is more). That cap only sets how often the clock is checked: the job keeps taking slices
 until its time is used, so with no `CellsPerTick` time is the only bound on what it does in a tick. With both set, it
 stops at whichever comes first. The tick-rate pause (`MinimumTicksPerSecond`) still pauses own-paced jobs. Since 1.0
-undo and redo of the job's entry go at this pace too (before, at the server's), in the one server-wide queue. Other calls
-ignore both options.
+undo and redo of the job's entry go at this pace too (before, at the server's), in the one server-wide queue. They never
+pause; while the tick rate is below that minimum, a reversal with a pace of its own (the entry's or the call's) does one
+slice a tick of at most the server's `CellsPerTick`, and has its own pace again once the rate is back. Other calls ignore
+both options.
 
 ```csharp
 // a big paste at 1 Mi cells or 3 ms a tick, whichever ends first, beside everyone else's jobs
