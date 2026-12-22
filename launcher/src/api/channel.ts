@@ -6,9 +6,8 @@
 import { formatLocale, t } from "../i18n";
 import type { UpdateChannel } from "./commands";
 
-/** Is there a stable release (an `X.Y.Z` without `-dev.N`)? Flip with the first one, never in a test build: then "stable"
- *  is the Release and the dev line becomes "Dev builds". The backend reads this line when it is built
- *  (src-tauri/build.rs): the same launcher moves a stored "dev" to "stable" once (src-tauri/src/channel_move.rs). */
+/** Is there a stable release (an `X.Y.Z` without `-dev.N`)? Flip with the first one: then "stable" is the Release and
+ *  the dev line becomes "Dev builds". */
 export const STABLE_RELEASED = false;
 
 /** The channel's name in the UI. */
@@ -25,7 +24,9 @@ export function channelWord(ch: UpdateChannel): string {
   return ch === "beta" ? t("api.channel.word.beta") : ch === "stable" ? (STABLE_RELEASED ? t("api.channel.word.release") : t("api.channel.word.stable")) : STABLE_RELEASED ? t("api.channel.word.dev") : t("api.channel.word.release");
 }
 
-/** The release line a tester goes back to: the stable channel once there is a stable release, else dev. */
+/** The release line a tester goes back to: the stable channel once there is a stable release, else dev.
+ *  The backend reads STABLE_RELEASED's line when it is built (src-tauri/build.rs), so flipping it also makes that
+ *  launcher move a stored "dev" to "stable", once (src-tauri/src/channel_move.rs). Never flip it in a test build. */
 export const RELEASE_CHANNEL: UpdateChannel = STABLE_RELEASED ? "stable" : "dev";
 
 /** The choices of Settings > Updates > Channel, the release line first. `current`: the channel in use (a "stable" chosen
