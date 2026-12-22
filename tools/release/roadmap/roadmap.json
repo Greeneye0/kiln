@@ -8786,8 +8786,7 @@
           "title": "Pets walk beside you again",
           "text": "On the current game version, pets stayed put until you were far away and then jumped to you. They walk again, and the next game update won't stop them. A pet also finds a place on open ground with stones and branches lying around.",
           "area": "api",
-          "kind": "fix",
-          "gamePending": true
+          "kind": "fix"
         },
         {
           "title": "Loose skills no longer cost the whole tree",
