@@ -5,9 +5,11 @@
     python3 native/services/vfx/shaders/test/test_decal.py --device NVIDIA -v     (needs shaders/gpu/build.sh)
 
 The record is the game's keen::ForwardDecalData (112 B) on list 35 with {key, index} on list 36, as the game's decal modules write it.
+With KILN_GAME set (a client folder, read only), the game's own VfxDecalsInstanceWriteback and ClusterCullingCullDecals run over the records, on the CPU.
 What this can't show: whether the game draws the record (the real DeferredLighting test and a client do).
 """
 import math
+import os
 import struct
 import sys
 import unittest
@@ -24,8 +26,8 @@ if "--device" in sys.argv:
     DEVICE = sys.argv[at + 1]
     del sys.argv[at:at + 2]
 
-from harness import DECALS, DECAL_SORT, P, Entry, World, decal_block  # noqa: E402
-from spvsim import Sim  # noqa: E402
+from harness import COUNTERS, DECALS, DECAL_SORT, P, Entry, World, decal_block  # noqa: E402
+from spvsim import Buffer, Sim  # noqa: E402
 from kfc.spirv import Module  # noqa: E402
 from kfc.vfx import check_module  # noqa: E402
 
@@ -284,6 +286,100 @@ class Order(unittest.TestCase):
         w.tick()
         keys = sorted(sort_entry(w, i)[0] for i in range(2))
         self.assertEqual(keys[1] - keys[0], 1 << 7)
+
+
+def have_game():
+    return bool(os.environ.get("KILN_GAME")) and (Path(os.environ["KILN_GAME"]) / "enshrouded.kfc").exists()
+
+
+@unittest.skipUnless(not DEVICE and have_game(), "needs the game's files (KILN_GAME); runs on the CPU")
+class TheGamesShaders(unittest.TestCase):
+    """What the game does with a record between Kiln's module and its lighting: it sorts by key (ascending, done here in Python), copies the records
+    in that order, and marks for each view cluster which of them can touch it."""
+
+    CELLS = 8                # each way across the screen, one slice in depth
+    SPAN, HEIGHT = 8.0, 10.0  # the camera sees 16 m by 16 m, straight down from 10 m
+
+    @classmethod
+    def setUpClass(cls):
+        import gpu
+        gpc = gpu.GpcLayouts()
+
+        def shader(resource, name):
+            pipeline = next(p for p in gpc.gpc[resource]["computePipelines"] if p["name"] == name)
+            return Sim(gpc.module(resource, pipeline["computeShader"]))
+
+        cls.writeback = shader("vfx/vfx.gpc", "VfxDecalsInstanceWriteback")
+        cls.cull = shader("renderer/cluster_culling/cluster_culling.gpc", "ClusterCullingCullDecals")
+
+    def setUp(self):
+        # the older decal is the second instance, so its place in the list is not the order it was written in
+        self.places = {"newer": (3.0, 0.0, 3.0), "older": (-5.0, 0.0, -5.0)}
+        blocks = [decal_block(half=(1.0, 0.5, 1.0), offset=self.places[k]) for k in ("newer", "older")]
+        w = self.w = World([entry(b) for b in blocks], n_instances=2, position=(0.0, 0.0, 0.0))
+        w.set_instance(position=(0.0, 0.0, 0.0), flags=1, slot=1)
+        w.assign_instance(1, 1)
+        w.set_play(age=0.0, slot=0)
+        w.set_play(age=5.0, slot=1)
+        w.tick()
+        w.check()
+        self.assertEqual(count(w), 2)
+
+    def written_back(self):
+        """The list the game's shaders read, as its writeback leaves it."""
+        w = self.w
+        order = Buffer("sorted", len(w.buf[DECAL_SORT].data))
+        for i, (key, index) in enumerate(sorted(sort_entry(w, i) for i in range(2))):
+            order.put_u32(8 * i, key)
+            order.put_u32(8 * i + 4, index)
+        data = Buffer("shaderData", 4)
+        data.put_u32(0, w.draw_counters["decal"])
+        out = Buffer("sortedDecals", len(w.buf[DECALS].data))
+        for thread in range(64):
+            self.writeback.run({(0, 0): data, (0, 1): order, (0, 2): w.buf[DECALS], (0, 3): out, (0, 4): w.buf[COUNTERS]}, Buffer("pc", 4), thread)
+        return out
+
+    def test_writeback_copies_whole_records_oldest_first(self):
+        out = self.written_back()
+        written = {self.w.buf[DECALS].data[112 * i:112 * i + 112].hex() for i in range(2)}
+        copied = [out.data[112 * i:112 * i + 112].hex() for i in range(2)]
+        self.assertEqual(set(copied), written, "the same two records, whole")
+        xs = [out.f32(112 * i + 0x30) for i in range(2)]
+        self.assertEqual(xs, [self.places["older"][0], self.places["newer"][0]], "the later in the list paints over the earlier")
+        self.assertEqual(bytes(out.data[224:]), bytes(len(out.data) - 224))
+
+    def test_cluster_culling_marks_the_cells_each_decal_reaches(self):
+        n, s, total = self.CELLS, self.SPAN, self.CELLS ** 2
+        u = Buffer("shaderData", 208)
+        # inverse projection rows (reversed depth 1..0 to 0..20 m ahead), then world to view: x right, z up the screen, down is ahead
+        for i, v in enumerate((s, 0, 0, 0, 0, s, 0, 0, 0, 0, -20, 20, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, self.HEIGHT)):
+            u.put_f32(4 * i, v)
+        for off, v in ((112, n), (116, n), (120, 1), (124, total), (156, self.w.draw_counters["decal"]), (172, 1024), (192, 128)):
+            u.put_u32(off, v)
+        for off, v in ((128, 1.0), (132, 1.0), (136, 1.0), (144, 1.0), (148, 1.0)):
+            u.put_f32(off, v)
+        cells, bits = Buffer("cellData", 4 * total), Buffer("decalBits", 128 * total)
+        records = self.written_back()
+        for cell in range(total):
+            self.cull.run({(0, 0): self.w.buf[COUNTERS], (0, 1): cells, (0, 2): bits, (0, 3): records, (0, 4): u}, Buffer("pc", 4), cell)
+
+        radius = math.sqrt(1.0 + 0.25 + 1.0)
+        size = 2 * s / n
+
+        def reaches(place, x, y):
+            return all(lo - radius <= p <= lo + size + radius for p, lo in ((place[0], -s + x * size), (place[2], -s + y * size)))
+
+        seen = set()
+        for x in range(n):
+            for y in range(n):
+                cell = y + x * n
+                want = [i for i, k in enumerate(("older", "newer")) if reaches(self.places[k], x, y)]
+                seen.update(want)
+                with self.subTest(x=x, y=y):
+                    self.assertEqual(bits.u32(128 * cell), sum(1 << i for i in want))
+                    low, high = (min(want), max(want)) if want else (0xffff, 0)
+                    self.assertEqual(cells.u32(4 * cell), high << 16 | low)
+        self.assertEqual(seen, {0, 1})
 
 
 class NoAppend(unittest.TestCase):
