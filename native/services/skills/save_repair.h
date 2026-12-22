@@ -242,6 +242,21 @@ inline Plan rescue_plan(const Graph& g, Plan listed, const uint32_t* ids, const 
     return listed;
 }
 
+// kiln#395: how often the check is asked again for one list. Two rounds are the most rescue_plan needs. Another mod that puts a node
+// back before every check would keep a player's join waiting for ever, which is worse than the reset: past the limit the "no" stands.
+class RescueRounds {
+  public:
+    static constexpr int kMax = 4;
+    static constexpr uint64_t kWindowMs = 10'000;  // rounds come one per step; the list's place in memory is another player's later
+    bool next(uintptr_t list, uint64_t now_ms) {
+        std::erase_if(rounds_, [&](const auto& e) { return now_ms - e.second.first >= kWindowMs; });
+        return ++rounds_.try_emplace(list, now_ms, 0).first->second.second <= kMax;
+    }
+
+  private:
+    std::unordered_map<uintptr_t, std::pair<uint64_t, int>> rounds_;  // list -> when its first round was, how many
+};
+
 // True when the character's native list currently has at least one unreached node that could be kept if carried shadow data
 // unlocked one or more shadow nodes of this tree (so the login guard should wait briefly for gameShadow before repairing).
 // kiln#395: on what the list says alone. A node that may hang on an unseen one is worth the wait: without the shadow node that

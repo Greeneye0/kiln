@@ -1178,6 +1178,14 @@ bool rescue_list(uint8_t* iter) {
     if (!shadow::repair_plan_for(u, ids, levels, 256, &listed, false)) listed = repair::plan(*graph, ids, levels, 256, false);
     const repair::Plan plan = repair::rescue_plan(*graph, std::move(listed), ids, levels, 256);
     if (plan.strip.empty()) return false;
+    {
+        static repair::RescueRounds rounds;
+        std::lock_guard lock(g_strip_mu);
+        if (!rounds.next(reinterpret_cast<uintptr_t>(u), GetTickCount64())) {
+            SW("unlinked node(s) taken out of a joining character's tree come back before every check (another mod?): the check's answer stands");
+            return false;
+        }
+    }
     if (const int r = apply_plan(iter, u, plan, ids, levels); r < 0) {
         SW("the login guard could not take the unlinked node(s) out of a character's tree (%d): the check's answer stands", r);
         return false;

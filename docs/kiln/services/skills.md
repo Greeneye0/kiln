@@ -641,7 +641,7 @@ test `tests/test_cost_ledger.cpp`). Kiln.Rules drives them; mods use `PlayerRule
   (or, if that is nothing, what the game's walk without shadow and unseen nodes does; "the list alone" can't see a node past 255
   that only the other mod knows, so a branch such a node does hold goes too), answers the game's own "not ready yet",
   and the game asks the check again next step. Each round takes out at least one node, so it ends; if neither finds one, the
-  "no" stands. Only this cause: not an unknown id, a level or points. Nothing changes when another loader has patched the
+  "no" stands. It also stands after 4 rounds, for a mod that puts the nodes back before every check. Only this cause: not an unknown id, a level or points. Nothing changes when another loader has patched the
   reset call. Recorded as the repair is, and kiln.log says "the game's join check says N learned node(s) of a joining
   character are not linked to a root, so they are taken out and the check is asked again".
 - On a vanilla server the game's own reset happens. Shadow nodes never reach the character file, so that only

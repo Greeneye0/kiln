@@ -1289,6 +1289,13 @@ int main() {
         check(!j5.passed && j5.rescues == 0 && calls == 1 && sorted(j5.left) == sorted(good),
               "a list with nothing unlinked and a \"no\": nothing is written");
 
+        // another mod that puts the taken nodes back before every check: the join must not wait for ever
+        repair::RescueRounds rounds;
+        int rescued = 0;
+        while (rescued < 100 && rounds.next(0x1000, 5'000 + static_cast<uint64_t>(rescued) * 50)) ++rescued;
+        check(rescued == repair::RescueRounds::kMax, "nodes that come back before every check: the \"no\" stands after " + std::to_string(rescued) + " rounds");
+        check(rounds.next(0x2000, 5'300) && rounds.next(0x1000, 15'000), "another list, and the same place for a later player, have rounds of their own");
+
         // a tree of 256 nodes or fewer (no FAR, no bridge) that passes: nothing changes
         std::vector<RepairNode> small_nodes(nodes.begin(), nodes.begin() + 49);  // the root and the 48
         for (RepairNode& n : small_nodes) std::erase(n.links, kFar);
