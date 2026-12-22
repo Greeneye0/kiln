@@ -518,8 +518,8 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   for every recorded template that nothing defines, defines a clone of `Root` under the recorded GUID and name with exactly
   `Components` (`"placeholder": {"mod", "components"}`: kiln.gamedata adds and removes the difference) and `Slots` slots.
   - **Families:** Container, Prop, Sign, Switch, Teleporter. Not Factory, Plant or Water, nothing with a component that goes
-    on by itself (`FactoryStation`, `Growth`, `Upgrade`, `Fuel`, `FuelSetup`, `LootRefill`, a spawner or a water dispenser
-    among them), no pets or villagers.
+    on by itself (`FactoryStation`, `Growth`, `Upgrade`, `Fuel`, `FuelSetup`, `InteractionLootRefill`, a spawner, a trap or a
+    water dispenser among them), no pets or villagers.
   - **Room:** containers first; the last 64 places of the world's template table are left to mods that are loaded.
   - **No stand-in** (and the copy and message of 0.2.0-dev.33.23) when the record does not say what it was built of, the game
     has no such base or component, the game takes no definition, or the load step does not reach Kiln in time.

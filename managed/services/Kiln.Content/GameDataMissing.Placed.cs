@@ -354,12 +354,16 @@ internal static unsafe partial class GameDataMissing
     // inputs when a cycle starts, a plant grows into the next template, a water source writes into the world: none of those gets one.
     private static readonly string[] StandInFamilies = ["Container", "Prop", "Sign", "Switch", "Teleporter"];
 
-    // Components that do something by themselves, whatever the family: a stand-in would run them with the base's values.
-    private static readonly string[] RunsByItself =
+    // Components that do something by themselves, whatever the family: a stand-in would run them with the base's values (a spawner
+    // makes the base's creatures, a trap hurts, what turns into something else or goes away does so).
+    internal static readonly string[] RunsByItself =
     [
-        "FactoryStation", "Growth", "Upgrade", "Fuel", "FuelSetup", "FuelRefillSetup", "LootRefill", "InteractionLootRefill",
-        "TransformToLoot", "WaterDispenser", "WaterDrain", "BasicSpawnerComponent", "TriggerSpawner", "TriggerBoxMultiSpawner",
-        "RandomSpawnerSetting", "WhiteboxRandomSpawner",
+        "FactoryStation", "Growth", "Upgrade", "Fuel", "FuelSetup", "InteractionLootRefill", "TransformToLoot",
+        "WaterDispenser", "WaterDrain", "WaterEffector",
+        "BasicSpawnerComponent", "TriggerSpawner", "TriggerBoxMultiSpawner", "WhiteboxRandomSpawner", "RayCastSpawner",
+        "RandomSpawner", "RandomSpawnerCommands", "RandomSpawnerSettings", "RandomLootEntitySpawner",
+        "SimpleTrapActor", "LogicLauncher", "UnitTransformer", "WildlifeTransformer",
+        "ConditionalDespawn", "DespawnAfterSequence", "DestroyOnState",
     ];
 
     private static bool HasInventory(List<string> components) =>

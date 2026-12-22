@@ -935,7 +935,9 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     [InlineData("Plant", "Growth", "goes on by itself")]
     [InlineData("Water", "Crafting", "goes on by itself")]
     [InlineData("Prop", "FuelSetup", "goes on by itself")]
-    [InlineData("Container", "LootRefill", "goes on by itself")]
+    [InlineData("Container", "InteractionLootRefill", "goes on by itself")]
+    [InlineData("Prop", "RandomSpawner", "goes on by itself")]
+    [InlineData("Prop", "SimpleTrapActor", "goes on by itself")]
     [InlineData("Npc", "Actor", "a pet or a villager")]
     [InlineData("Container", "Comfort", "does not say what it was built of")]  // a chest without an inventory in the record
     public void What_a_stand_in_cannot_hold_still_gets_none_and_the_log_says_why(string family, string component, string why)
@@ -945,6 +947,24 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.Empty(TemplateStandIns());
         Assert.Contains(AllLines(), l => l.Contains("get no stand-in", StringComparison.Ordinal) && l.Contains(why, StringComparison.Ordinal));
         Assert.Equal(["chestmod:chestmod.big_chest.prop"], Missing(OneCopy()));
+    }
+
+    /// <summary>A name no build has would let the thing it stands for through without a word.</summary>
+    [Fact]
+    public void Every_component_that_gets_no_stand_in_is_one_of_the_games() => CheckRunsByItself();
+
+    // the repository from this source file: the build output may be outside it
+    private static void CheckRunsByItself([CallerFilePath] string here = "")
+    {
+        var root = Path.GetDirectoryName(here);
+        while (root is not null && !Directory.Exists(Path.Combine(root, "sigdb", "types", "server"))) root = Path.GetDirectoryName(root);
+        Assert.NotNull(root);
+        var known = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in Directory.GetFiles(Path.Combine(root!, "sigdb", "types", "server"), "*.json"))
+            foreach (var c in JsonNode.Parse(File.ReadAllText(file))!["components"]?.AsArray() ?? [])
+                known.Add(((string)c!)[(((string)c!).LastIndexOf(':') + 1)..]);
+        Assert.NotEmpty(known);
+        Assert.Equal([], GameDataMissing.RunsByItself.Where(n => !known.Contains(n)));
     }
 
     // ---- what a stand-in will need: written down ----
