@@ -131,7 +131,7 @@ Vfx.PlayAt(pool, feet);   // on the server it reaches every Kiln client near it
 | `rotation` | degrees about the surface's normal, a number or `[min, max]`; one angle per play, the same for every player | 0 |
 | `offset` | `[x, y, z]` in the effect's space | 0 |
 | `roughness`, `metallic` | how it takes light; blood is about 0.2 | 0.7, 0 |
-| `maxSlope` | degrees, 5 to 180: how steep a surface may be before it is left bare; 180 paints every side | 66 |
+| `maxSlope` | degrees, 5 to 180: the slope from which a surface is left bare. The decal thins out before it (at 66 it is whole up to about 36). 180 paints every side | 66 |
 | `surfaces` | `terrain`, `buildings`, `roofs`, `props`, `characters`, `buildingDecorations`, `scatterDecorations`, `all` | all but `characters` |
 
 - **Which way it lies.** The image lies flat, its top along the effect's forward (+z) and its right along +x, not mirrored. Turn the effect (`Vfx.PlayAt` takes a rotation) to put it on a wall.
