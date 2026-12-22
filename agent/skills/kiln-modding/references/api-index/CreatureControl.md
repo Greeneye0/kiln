@@ -140,7 +140,7 @@ enum: Grounded, TakingOff, Airborne, Landing, TimedOut, LostAuthority, Falling `
 - `static operator ==(FlightReading left, FlightReading right) -> bool`
 - `Phase { get; init; } -> FlightPhase` — Ground, take-off, air, landing or falling.
 - `Profile { get; init; } -> FlightProfile?` — The limits in force for hover and momentum.
-- `Result { get; init; } -> FlightResult?` — Accepted while a flight of Kiln's can be steered; else why not: `FlightResult.NotStarted` where there is none.
+- `Result { get; init; } -> FlightResult?` — Accepted while a flight of Kiln's can be steered; else why not: `FlightResult.NotStarted` where there is none...
 - `Step { get; init; } -> ulong` — The server step of this reading, zero when nothing was read.
 - `TakeOff { get; init; } -> FlightResult?` — Accepted when it could take off from here now; else why not.
 - `Velocity { get; init; } -> Vector3` — The velocity the creature really has, in m/s in the world.
