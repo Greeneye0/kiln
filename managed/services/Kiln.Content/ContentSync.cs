@@ -133,7 +133,7 @@ public static unsafe class ContentSync
     internal sealed record AckMsg(uint StateId, byte Result, uint Applied, uint Reset, uint Errors, uint Millis, string Detail)
     {
         public void Encode(NetWriter w) =>
-            w.UInt32(StateId).Byte(Result).VarUInt(Applied).VarUInt(Reset).VarUInt(Errors).VarUInt(Millis).String(Detail);
+            w.UInt32(StateId).Byte(Result).VarUInt(Applied).VarUInt(Reset).VarUInt(Errors).VarUInt(Millis).String(Wire.Cut(Detail, 4096));  // the reader's limit
 
         public static AckMsg Decode(ref NetReader r) =>
             new(r.UInt32(), r.Byte(), (uint)r.VarUInt(), (uint)r.VarUInt(), (uint)r.VarUInt(), (uint)r.VarUInt(), r.String(4096));

@@ -83,7 +83,7 @@ public sealed class ApiShapeTests
     [Fact]
     public void Every_reason_word_Kiln_Pets_writes_is_a_refusal_member()
     {
-        var notResults = new HashSet<string> { "NoRoute", "Stuck", "CatchUpRefused", "CatchUpUnsettled" };
+        var notResults = new HashSet<string> { "NoRoute", "Stuck", "CatchUpRefused", "CatchUpUnsettled", "OwnerInAir" };
         var words = SourceWords("Kiln.Pets").Where(w => !notResults.Contains(w)).ToHashSet();
         Assert.Contains("Capacity", words);
         Assert.Empty(words.Where(w => !Enum.TryParse<PetRefusal>(w, out _)).Order());

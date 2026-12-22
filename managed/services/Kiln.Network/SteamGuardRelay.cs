@@ -61,7 +61,7 @@ public static class SteamGuardRelay
 
     internal sealed record LatchRequest(ulong Corr, string Reason) : INetMessage<LatchRequest>
     {
-        public void Encode(NetWriter w) => w.UInt64(Corr).String(Reason);
+        public void Encode(NetWriter w) => w.UInt64(Corr).String(Wire.Cut(Reason, 256));  // the reader's limit
         public static LatchRequest Decode(ref NetReader r) => new(r.UInt64(), r.String(256));
     }
 

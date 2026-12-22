@@ -230,14 +230,23 @@ dismiss, release or logout retirement reads the wounds again: a down latched in 
 
 Following (QueryInput): walk-only routes from kiln.queries (Found, reaching the target, every point a walk; never code 0
 with no points, never partial), at most 4 requests in flight, a new route past 2 m of owner movement or each
-`RepathInterval` (JSON `repathSeconds`); input written only while the broker's `can_drive` says so. **Path clearance is measured, not guessed**
+`RepathInterval` (JSON `repathSeconds`). An answer comes some steps later: the pet goes on from the piece of the route it has
+got to meanwhile (no farther along than it walked, not on another floor), not back to the route's start. When it is on no
+piece of it, or past its end, it walks to that start or end only if that is nearer the owner; else it goes on along the route
+it has and asks again, the next time it stands and asks, and a third answer is taken as it is. Input is written only while the broker's `can_drive` says so. **Path clearance is measured, not guessed**
 (19d §4.3a, gate C6): the HorizontalSpace/VerticalSpace a route asks for come from an accepted profile per creature and
 scale, measured on the body it still has ([below](#measured-clearance-gate-c6)); without one the pet does not walk routes
 and only catches up (`ClearanceMappingUnverified`). Catch-up puts the body on validated ground next to the owner (ground under its centre and
 4 footprint points, a floor spread of at most 0.5 m, a clear column, no entity origin within 2.5 m but the owner's and
 the pet's own, or, where every spot has one, none within 1.25 m: a stone or a fallen branch is an entity too; the same check places a summoned body, an anchor and a revived body), and only with the broker's
 authority, then checks that it settled (within 1 m after 0.5 s); one that does not settle stops and waits 10 s before
-another checked try. Stay holds
+another checked try. A search that finds no ground, a refused teleport and a refused route wait 1 s before the next one
+(a route sooner when an owner on the ground walks on), a path request kiln.queries did not take waits 0.25 s, and a catch-up that settled starts the time without a route afresh. **No catch-up while the owner is in the
+air** (gliding, falling or flying, also on a ride seat whose body is; the rule guards and villager follows go by), in any
+movement mode: the pet waits on the ground (a brain's or the guard's walk goes on), the time without a route stands still,
+and the first step after the landing catches up a pet that is still too far. The state alone is not believed for ever: an
+owner who stays within 2 m for 3 s (creative flight standing still, a seat), or "falls" for 3 s without 2 m of height
+lost or gained (a body seated on something that drives), is caught up to where there is ground, once per place. Stay holds
 with zero input. EngineGuard sends the game's own guard event (Kiln.Creatures' keeper is not run beside it). Attack hands
 the body to the game's AI under PetCombat with the target preferred; a target that is gone or dead puts the pet back on
 follow.

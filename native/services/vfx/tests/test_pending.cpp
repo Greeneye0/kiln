@@ -10,6 +10,7 @@
 #include <unistd.h>
 namespace fs=std::filesystem;
 #ifdef PENDING_BASELINE
+constexpr size_t kFiles=473;
 struct Budget { size_t files=0, entries=0; uint64_t bytes=0, byte_limit=473ull*65536; };
 struct Input { std::vector<std::pair<std::string,std::string>> documents; };
 std::string to_utf8(const fs::path& p){return p.string();}
@@ -21,6 +22,8 @@ std::string read_text(const fs::path& p){std::ifstream f(p);return {std::istream
 #include "../pending_cleanup.h"
 #endif
 using Budget=kvx_pending::Budget;
+constexpr size_t kFiles=kvx_pending::kFiles;
+static_assert(kFiles>=437+693,"every VFX and material client 27410447 has room for can be stored");
 #endif
 static unsigned checks=0,failures=0;
 static void check(bool ok,const char* why){++checks;if(!ok){++failures;std::printf("FAIL %s\n",why);}}
@@ -40,9 +43,9 @@ static auto load(const fs::path& root,const fs::path& folder,Budget& b,std::vect
 int main(int argc,char** argv){
     fs::path base=argv[1];fs::remove_all(base);fs::create_directories(base);
     std::vector<std::string> logs;
-    for(int i=0;i<474;++i)put(base/"count"/(std::to_string(i)+".json"));
+    for(size_t i=0;i<=kFiles;++i)put(base/"count"/(std::to_string(i)+".json"));
     Budget count;auto files=load(base,base/"count",count,logs);
-    check(files.size()==473&&!logs.empty(),"the 474th file is named and left unread");
+    check(files.size()==kFiles&&!logs.empty(),"the first file over the limit is named and left unread");
     put(base/"large"/"too-large.json",65537);logs.clear();Budget large;
     check(load(base,base/"large",large,logs).empty()&&logs.size()==1&&logs[0].find("too-large.json")!=std::string::npos,"oversized file is named once, not read");
     put(base/"secret.json",20);fs::create_directories(base/"links");fs::create_symlink(base/"secret.json",base/"links"/"linked.json");
@@ -51,13 +54,14 @@ int main(int argc,char** argv){
     check(load(base,base/"linked-folder",folder,logs).empty()&&!logs.empty(),"linked mod directory is refused");
     put(base/"total"/"a.json",4);put(base/"total"/"b.json",4);logs.clear();Budget total;total.byte_limit=5;
     check(load(base,base/"total",total,logs).size()==1&&logs.size()==1,"aggregate bytes are bounded before reading");
-    for(int i=0;i<237;++i){put(base/"one"/(std::to_string(i)+".json"));put(base/"two"/(std::to_string(i)+".json"));}
+    const size_t half=kFiles/2+1;
+    for(size_t i=0;i<half;++i){put(base/"one"/(std::to_string(i)+".json"));put(base/"two"/(std::to_string(i)+".json"));}
     Budget shared;logs.clear();auto one=load(base,base/"one",shared,logs);auto two=load(base,base/"two",shared,logs);
-    check(one.size()+two.size()==473,"the file quota is shared across mods in one replay pass");
+    check(one.size()==half&&one.size()+two.size()==kFiles,"the file quota is shared across mods in one replay pass");
 #ifndef PENDING_BASELINE
     Budget skipped; skipped.skipped.push_back("one"); logs.clear();
     auto ignored=load(base,base/"one",skipped,logs); auto active=load(base,base/"two",skipped,logs);
-    check(ignored.empty()&&active.size()==237&&skipped.files==237,"policy-skipped mods do not consume the replay allowance of active mods");
+    check(ignored.empty()&&active.size()==half&&skipped.files==half,"policy-skipped mods do not consume the replay allowance of active mods");
 #endif
 #ifndef PENDING_BASELINE
     auto discard = [&](const fs::path& p,std::string_view bytes) {

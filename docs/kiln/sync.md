@@ -428,7 +428,7 @@ another machine or over the internet.
   player states into the same player animation graph ([services/playeranim.md](services/playeranim.md)), and the join
   compares the two (`kiln.playeranim` in HELLO and WELCOME: 16 hex digits, zeros for the game's own graph or a side
   without the service; `PlayerAnimStates.GraphHash`). A client whose graph differs from the server's is refused with
-  the difference in words (how many mod states each side has, and which), under `modSync: warn` too: it would play
+  the difference in words (how many mod states each side has, and which, as far as the names fit 2048 bytes), under `modSync: warn` too: it would play
   other states than the server evaluates, and the server's poses decide hits. `modSync: off` lets it in and logs one
   warning. Code: `managed/services/Kiln.Network/PlayerGraphGate.cs`. Works on a test server with a fake client; not
   run with a real client.

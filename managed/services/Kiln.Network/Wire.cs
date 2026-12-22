@@ -238,6 +238,16 @@ public ref struct NetReader
         return Encoding.UTF8.GetString(Take((int)n));
     }
 
+    /// <summary>A string's UTF-8 bytes as they lie in the message, not decoded and not copied: its caller decides by their count
+    /// whether it is read, cut or passed over.</summary>
+    /// <exception cref="NetFormatException">The message is truncated.</exception>
+    internal ReadOnlySpan<byte> StringBytes()
+    {
+        var n = VarUInt();
+        if (n > (ulong)Remaining) throw new NetFormatException($"truncated message (need {n} bytes at {_pos}, have {Remaining})");
+        return Take((int)n);
+    }
+
     /// <summary>Reads a length-prefixed byte array, as written by <see cref="NetWriter.Bytes"/>.</summary>
     /// <param name="maxBytes">The longest array to accept, in bytes (default 16 MiB).</param>
     /// <returns>A new array with a copy of the bytes.</returns>
@@ -276,6 +286,56 @@ internal static class Wire
     public const ushort Protocol = 1;
     public const int HeaderSize = 4;
     public const int MaxProperties = 256;
+    // What a HELLO, WELCOME or REJECT reader accepts, in UTF-8 bytes. These are the limits of every released Kiln: a sender stays
+    // inside them (HandshakeFit, WireField, NetChannel.LocalOnly), since an older reader refuses the whole frame for one value over
+    // them. This reader leaves such a value out or cuts it, without decoding or copying the rest of it.
+    public const int MaxPropertyKeyBytes = 128, MaxPropertyValueBytes = 4096;
+    public const int MaxChannelNameBytes = 128, MaxChannelVersionBytes = 64, MaxModFieldBytes = 64;
+    /// <summary>A warning, a refusal's reason or one of its details, and how many lines of either.</summary>
+    public const int MaxTextBytes = 2048, MaxTextLines = 256;
+
+    /// <summary><paramref name="text"/> within <paramref name="maxBytes"/> UTF-8 bytes, cut at a character's end and then
+    /// ending in <paramref name="mark"/>.</summary>
+    public static string Cut(string text, int maxBytes, string mark = "...")
+    {
+        if (Encoding.UTF8.GetByteCount(text) <= maxBytes) return text;
+        var room = maxBytes - Encoding.UTF8.GetByteCount(mark);
+        var end = 0;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (rune.Utf8SequenceLength > room) break;
+            room -= rune.Utf8SequenceLength;
+            end += rune.Utf16SequenceLength;
+        }
+        return text[..end] + mark;
+    }
+
+    /// <summary>The same for a string as it was received: only the bytes that stay are decoded.</summary>
+    private static string Cut(ReadOnlySpan<byte> utf8, int maxBytes, string mark = "...")
+    {
+        if (utf8.Length <= maxBytes) return Encoding.UTF8.GetString(utf8);
+        var end = maxBytes - Encoding.UTF8.GetByteCount(mark);
+        while (end > 0 && (utf8[end] & 0xC0) == 0x80) end--;  // not inside a character
+        return Encoding.UTF8.GetString(utf8[..end]) + mark;
+    }
+
+    /// <summary>A mod's id or version as the handshake names it. Both sides compare these, so both cut alike, and a cut one ends in a
+    /// digest of the whole: two versions that only differ past the cut stay two versions.</summary>
+    public static string WireField(string text) =>
+        Encoding.UTF8.GetByteCount(text) <= MaxModFieldBytes ? text : WireField(Encoding.UTF8.GetBytes(text));
+
+    private static string WireField(ReadOnlySpan<byte> utf8) => utf8.Length <= MaxModFieldBytes
+        ? Encoding.UTF8.GetString(utf8)
+        : Cut(utf8, MaxModFieldBytes, "~" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(utf8).AsSpan(0, 4)));
+
+    /// <summary>A peer's own text for a log line: one line, no control characters, at most <paramref name="maxBytes"/> bytes.</summary>
+    public static string Loggable(string text, int maxBytes = 128)
+    {
+        text = Cut(text, maxBytes);
+        return text.Any(Unprintable) ? string.Concat(text.Select(c => Unprintable(c) ? '?' : c)) : text;
+        // line and paragraph separators, and the marks that turn a line's reading direction around
+        static bool Unprintable(char c) => char.IsControl(c) || c is '\u2028' or '\u2029' or (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069');
+    }
 
     public enum Type : byte
     {
@@ -311,12 +371,21 @@ internal static class Wire
 
     public sealed record ChannelEntry(ushort Id, string Name, string Version, bool Required);
 
+    /// <summary>A property a decoder left out because its key or value is over the reader's limit, and its size in bytes.</summary>
+    public readonly record struct LeftOutProperty(string Key, int Bytes);
+
     public sealed record Hello(ushort Protocol, string KilnVersion, uint Nonce, IReadOnlyList<ModEntry> Mods,
-        IReadOnlyList<ChannelEntry> Channels, IReadOnlyDictionary<string, string> Properties);
+        IReadOnlyList<ChannelEntry> Channels, IReadOnlyDictionary<string, string> Properties)
+    {
+        public IReadOnlyList<LeftOutProperty> LeftOut { get; init; } = [];
+    }
 
     public sealed record Welcome(ushort Protocol, string KilnVersion, uint Nonce, string Policy, uint MaxMessage,
         IReadOnlyList<ModEntry> Mods, IReadOnlyList<ChannelEntry> Channels, IReadOnlyList<string> Warnings,
-        IReadOnlyDictionary<string, string> Properties);
+        IReadOnlyDictionary<string, string> Properties)
+    {
+        public IReadOnlyList<LeftOutProperty> LeftOut { get; init; } = [];
+    }
 
     /// <summary>REJECT. <see cref="Properties"/> trail the details (added in Kiln 0.2: server id/name, modpack,
     /// required mods); decoders before 0.2 stop after the details and never see them.</summary>
@@ -333,15 +402,16 @@ internal static class Wire
         foreach (var m in mods) w.String(m.Id).String(m.Version).Byte((byte)m.Side);
     }
 
-    private static List<ModEntry> ReadMods(ref NetReader r)
+    private static List<ModEntry> ReadMods(ref NetReader r, bool strict = false)
     {
         var n = (int)Math.Min(r.VarUInt(), MaxListItems + 1UL);
         if (n > MaxListItems) throw new NetFormatException("too many mods");
         var list = new List<ModEntry>(n);
         for (var i = 0; i < n; i++)
         {
-            var id = r.String(64);
-            var ver = r.String(64);
+            // an older Kiln sends a long version whole: cut as this side cuts its own (strict: refused)
+            var id = strict ? r.String(MaxModFieldBytes) : WireField(r.StringBytes());
+            var ver = strict ? r.String(MaxModFieldBytes) : WireField(r.StringBytes());
             var side = r.Byte();
             list.Add(new ModEntry(id, ver, side <= 2 ? (ModSide)side : ModSide.Server));
         }
@@ -354,12 +424,23 @@ internal static class Wire
         foreach (var c in chans) w.UInt16(c.Id).String(c.Name).String(c.Version).Bool(c.Required);
     }
 
-    public static List<ChannelEntry> ReadChannels(ref NetReader r)
+    /// <summary>A channel table. A channel whose name or version is over the limit (only an older Kiln can have opened one) is
+    /// left out: cut, it would be another channel's name (strict: refused).</summary>
+    public static List<ChannelEntry> ReadChannels(ref NetReader r, bool strict = false)
     {
         var n = (int)Math.Min(r.VarUInt(), MaxListItems + 1UL);
         if (n > MaxListItems) throw new NetFormatException("too many channels");
         var list = new List<ChannelEntry>(n);
-        for (var i = 0; i < n; i++) list.Add(new ChannelEntry(r.UInt16(), r.String(128), r.String(64), r.Bool()));
+        for (var i = 0; i < n; i++)
+        {
+            var id = r.UInt16();
+            var name = r.StringBytes();
+            var version = r.StringBytes();
+            var required = r.Bool();
+            if (name.Length <= MaxChannelNameBytes && version.Length <= MaxChannelVersionBytes)
+                list.Add(new ChannelEntry(id, Encoding.UTF8.GetString(name), Encoding.UTF8.GetString(version), required));
+            else if (strict) throw new NetFormatException("channel name or version over its limit");
+        }
         return list;
     }
 
@@ -369,16 +450,28 @@ internal static class Wire
         foreach (var (k, v) in p) w.String(k).String(v);
     }
 
-    private static Dictionary<string, string> ReadProps(ref NetReader r, bool strict = false)
+    // A key or value over its limit leaves that one property out (its length still has to lie within the frame), so the peer
+    // reads as one that never sent it: every check's decision stays its hash's. strict refuses the frame instead.
+    private static Dictionary<string, string> ReadProps(ref NetReader r, out List<LeftOutProperty> leftOut, bool strict = false)
     {
         var n = (int)Math.Min(r.VarUInt(), (ulong)MaxProperties + 1);
         if (n > MaxProperties) throw new NetFormatException("too many properties");
         var d = new Dictionary<string, string>(n, StringComparer.Ordinal);
+        leftOut = [];
         for (var i = 0; i < n; i++)
         {
-            var key = r.String(128);
+            var keyBytes = r.StringBytes();
+            var value = r.StringBytes();
+            var over = keyBytes.Length > MaxPropertyKeyBytes ? keyBytes.Length : value.Length > MaxPropertyValueBytes ? value.Length : 0;
+            if (strict && over > 0) throw new NetFormatException($"handshake property of {over} bytes over its limit");
+            var key = Cut(keyBytes, MaxPropertyKeyBytes);
             if (strict && d.ContainsKey(key)) throw new NetFormatException("duplicate handshake property");
-            d[key] = r.String(4096);
+            if (over == 0) d[key] = Encoding.UTF8.GetString(value);
+            else
+            {
+                if (keyBytes.Length <= MaxPropertyKeyBytes) d.Remove(key);  // of a key sent twice the last one counts
+                leftOut.Add(new LeftOutProperty(key, over));
+            }
         }
         return d;
     }
@@ -399,13 +492,14 @@ internal static class Wire
         var proto = r.UInt16();
         var ver = r.String(64);
         var nonce = r.UInt32();
-        var mods = ReadMods(ref r);
-        var chans = ReadChannels(ref r);
-        var props = r.End ? new Dictionary<string, string>() : ReadProps(ref r, strict);
+        var mods = ReadMods(ref r, strict);
+        var chans = ReadChannels(ref r, strict);
+        List<LeftOutProperty> leftOut = [];
+        var props = r.End ? new Dictionary<string, string>() : ReadProps(ref r, out leftOut, strict);
         if (strict && (chans.DistinctBy(c => c.Name, StringComparer.Ordinal).Count() != chans.Count ||
             r.Remaining > 3 || r.Rest().IndexOfAnyExcept((byte)0) >= 0))
             throw new NetFormatException("ambiguous channel table or trailing handshake data");
-        return new Hello(proto, ver, nonce, mods, chans, props);
+        return new Hello(proto, ver, nonce, mods, chans, props) { LeftOut = leftOut };
     }
 
     public static byte[] EncodeWelcome(Welcome h)
@@ -430,11 +524,23 @@ internal static class Wire
         var max = r.UInt32();
         var mods = ReadMods(ref r);
         var chans = ReadChannels(ref r);
-        var nw = (int)Math.Min(r.VarUInt(), 257UL);
-        var warns = new List<string>();
-        for (var i = 0; i < nw && i < 256; i++) warns.Add(r.String(2048));
-        var props = r.End ? new Dictionary<string, string>() : ReadProps(ref r);
-        return new Welcome(proto, ver, nonce, policy, max, mods, chans, warns, props);
+        var warns = ReadLines(ref r);
+        List<LeftOutProperty> leftOut = [];
+        var props = r.End ? new Dictionary<string, string>() : ReadProps(ref r, out leftOut);
+        return new Welcome(proto, ver, nonce, policy, max, mods, chans, warns, props) { LeftOut = leftOut };
+    }
+
+    // Warnings or refusal details: every one is read (the properties follow them), the first MaxTextLines are kept.
+    private static List<string> ReadLines(ref NetReader r)
+    {
+        var n = r.VarUInt();
+        var list = new List<string>();
+        for (ulong i = 0; i < n; i++)
+        {
+            var line = r.StringBytes();  // throws past the frame's end, whatever n says
+            if (list.Count < MaxTextLines) list.Add(Cut(line, MaxTextBytes));
+        }
+        return list;
     }
 
     public static byte[] EncodeReject(Reject j)
@@ -449,15 +555,13 @@ internal static class Wire
     public static Reject DecodeReject(ReadOnlySpan<byte> frame)
     {
         var r = new NetReader(frame[HeaderSize..]);
-        var reason = r.String(2048);
-        var n = (int)Math.Min(r.VarUInt(), 257UL);
-        var list = new List<string>();
-        for (var i = 0; i < n && i < 256; i++) list.Add(r.String(2048));
+        var reason = Cut(r.StringBytes(), MaxTextBytes);
+        var list = ReadLines(ref r);
         Dictionary<string, string> props;
         try
         {
             // absent (an old server) or zero padding (the game transport pads frames to 4 bytes): no properties
-            props = r.End ? new Dictionary<string, string>() : ReadProps(ref r);
+            props = r.End ? new Dictionary<string, string>() : ReadProps(ref r, out _);
         }
         catch (NetFormatException)
         {

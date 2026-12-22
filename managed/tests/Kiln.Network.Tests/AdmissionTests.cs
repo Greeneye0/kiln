@@ -51,9 +51,14 @@ public sealed class AdmissionTests : IDisposable
             return NetNative.Ok;
         }
         public uint MaxFrameBytes = 1200;
+        public readonly ConcurrentDictionary<uint, string> Names = new();
         public NetNative.Status Status() => new() { Roles = NetNative.RoleServer, MaxFrame = MaxFrameBytes };
-        public NetNative.PeerInfo? Info(uint peer) => new NetNative.PeerInfo
-            { Peer = peer, Flags = Flags.GetValueOrDefault(peer), Entity = Entities.GetValueOrDefault(peer) };
+        public unsafe NetNative.PeerInfo? Info(uint peer)
+        {
+            var i = new NetNative.PeerInfo { Peer = peer, Flags = Flags.GetValueOrDefault(peer), Entity = Entities.GetValueOrDefault(peer) };
+            System.Text.Encoding.UTF8.GetBytes(Names.GetValueOrDefault(peer, ""), new Span<byte>(i.Name, 63));
+            return i;
+        }
         public int Kick(uint peer, uint reason) => NetNative.Ok;
     }
 

@@ -847,6 +847,26 @@ __attribute__((visibility("default"))) void kiln_preview_mouse(float x, float y,
     io.AddMousePosEvent(x, y);
     io.AddMouseButtonEvent(0, left != 0);
 }
+// The region that scrolls whose name holds `name`, as Dear ImGui has it after a frame: out[0..3] its rectangle, [4] its scroll,
+// [5] the scroll's end, [6..7] the top and bottom of the item with the navigation focus when that is in the region (else 0). 0:
+// not drawn in the last frame.
+__attribute__((visibility("default"))) int kiln_preview_region(const char* name, float* out) {
+    const ImGuiContext& g = *GImGui;
+    for (const ImGuiWindow* w : g.Windows) {
+        if (!w->WasActive && !w->Active) continue;
+        if (!std::strstr(w->Name, name)) continue;
+        const bool nav = g.NavWindow == w && g.NavIdIsAlive;
+        const ImRect& r = w->NavRectRel[ImGuiNavLayer_Main];
+        const float at = w->DC.CursorStartPos.y;  // NavRectRel is from there, the scroll left out
+        const float v[8] = {w->Pos.x, w->Pos.y, w->Pos.x + w->Size.x, w->Pos.y + w->Size.y, w->Scroll.y, w->ScrollMax.y,
+                            nav ? at + r.Min.y : 0, nav ? at + r.Max.y : 0};
+        std::memcpy(out, v, sizeof v);
+        return 1;
+    }
+    return 0;
+}
+// The wheel under the pointer, in notches (up positive).
+__attribute__((visibility("default"))) void kiln_preview_wheel(float notches) { ImGui::GetIO().AddMouseWheelEvent(0, notches); }
 
 // Runs one overlay frame (the frame callbacks, as ui.cpp's build_frame does) and rasterises it into the pixel buffer.
 __attribute__((visibility("default"))) const uint8_t* kiln_preview_frame(int menu_open) {
