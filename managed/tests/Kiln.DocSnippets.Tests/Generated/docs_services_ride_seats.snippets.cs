@@ -7,7 +7,7 @@ namespace DocSnippets.docs_services_ride_seats_1
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 96 "docs/kiln/services/ride-seats.md"
+#line 117 "docs/kiln/services/ride-seats.md"
 
 
 private void TakeOffAtARun(RideSessionId ride, Vector3 way)
