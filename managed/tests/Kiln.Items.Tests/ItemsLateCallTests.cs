@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // 1.0 late calls of Kiln.Items' server members: code of a mod that already unloaded (its own thread, a timer or an await that resumed after it) refills, writes water, gives, takes,
 // scales gear, keeps stacks and sets tool wear: nothing happens, nothing is kept for the gone mod and nothing throws. The
-// retired instance's own call makes 0.2.0-dev.33.23's checks and throws, then does nothing. Its gives, takes and saved gear
-// values act, as in 33.23: a player's items are not lost. Kiln's own call with no mod on the thread stays Kiln's, also under a
+// retired instance's own call makes 0.2.0-dev.33.23's checks and throws, then does nothing. Its gives, takes, water writes and
+// saved gear values act, as in 33.23: a player's items are not lost. Kiln's own call with no mod on the thread stays Kiln's, also under a
 // gone mod's flow. Over a made-up kiln.items table that records what reaches it.
 using System.Collections;
 using System.Reflection;
@@ -52,8 +52,9 @@ public sealed unsafe class ItemsLateCallTests : IDisposable
         lock (Calls) Calls.Add(what);
     }
 
-    // The gives and takes kiln.items has accepted and not yet answered.
+    // The gives, takes and water writes kiln.items has accepted and not yet answered.
     private static readonly List<(nint Done, nint User)> Waiting = [];
+    private static readonly List<(nint Done, nint User)> WaitingWater = [];
 
     private static void Accept(delegate* unmanaged[Cdecl]<ItemsNative.Result*, void*, void> cb, void* user)
     {
@@ -62,11 +63,18 @@ public sealed unsafe class ItemsLateCallTests : IDisposable
 
     private static void Complete()
     {
-        (nint Done, nint User)[] all;
+        (nint Done, nint User)[] all, water;
         lock (Calls)
         {
             all = [.. Waiting];
+            water = [.. WaitingWater];
             Waiting.Clear();
+            WaitingWater.Clear();
+        }
+        foreach (var (done, user) in water)
+        {
+            var result = new ItemsNative.FuelResult { Status = (int)ItemsStatus.Done };
+            ((delegate* unmanaged[Cdecl]<ItemsNative.FuelResult*, void*, void>)done)(&result, (void*)user);
         }
         foreach (var (done, user) in all)
         {
@@ -100,6 +108,7 @@ public sealed unsafe class ItemsLateCallTests : IDisposable
     private static int Fuel(ulong owner, ItemsNative.FuelRequest* r, delegate* unmanaged[Cdecl]<ItemsNative.FuelResult*, void*, void> cb, void* user, ulong* ticket)
     {
         Call($"fuel {owner} {r->Flags:x}");
+        lock (Calls) WaitingWater.Add(((nint)cb, (nint)user));
         *ticket = ++_nextHandle;
         return ItemsNative.Ok;
     }
@@ -206,6 +215,7 @@ public sealed unsafe class ItemsLateCallTests : IDisposable
         {
             Calls.Clear();
             Waiting.Clear();
+            WaitingWater.Clear();
         }
     }
 
@@ -338,17 +348,56 @@ public sealed unsafe class ItemsLateCallTests : IDisposable
         Assert.Equal("", State().Split('|')[0].Trim());
     }
 
+    private static (string Name, Func<Task<FuelResult>> Call)[] WaterWrites() =>
+    [
+        ("set", () => Items.Fuel.Set(Can, 10)), ("add", () => Items.Fuel.Add(Can, 10)), ("fill", () => Items.Fuel.Fill(Can)),
+        ("fillall", () => Items.Fuel.FillAll(Player)), ("setall", () => Items.Fuel.SetAll(Player, 10)),
+        ("filleach", () => Items.Fuel.FillAll(Player, [Sword])),
+    ];
+
     [Fact]
     public void A_late_water_write_reaches_nothing_and_answers_unavailable()
     {
         ulong owner = 90;
-        foreach (var (name, call) in new (string, Func<Task<FuelResult>>)[]
-                 {
-                     ("set", () => Items.Fuel.Set(Can, 10)), ("add", () => Items.Fuel.Add(Can, 10)), ("fill", () => Items.Fuel.Fill(Can)),
-                     ("fillall", () => Items.Fuel.FillAll(Player)), ("setall", () => Items.Fuel.SetAll(Player, 10)),
-                     ("filleach", () => Items.Fuel.FillAll(Player, [Sword])),
-                 })
-            Late(Mod("late-water-" + name, ++owner), () => Answer(call()), Nothing, Nothing);
+        foreach (var (name, call) in WaterWrites())
+            LateOnly(Mod("late-water-" + name, ++owner), () => Answer(call()), Nothing);
+    }
+
+    [Fact]
+    public void The_retired_water_write_keeps_its_argument_checks()
+    {
+        var mod = Mod("retired-water", 98);
+        mod.Retire();
+        Assert.Equal("Invalid", Under(mod, mod, () => Answer(Items.Fuel.Fill(EntityId.None))));
+        Assert.Equal("", State().Split('|')[0].Trim());
+    }
+
+    // The water a mod puts back as it unloads reaches kiln.items, as in 33.23 and as its gives do: Kiln's revoke does not
+    // redo it. Nothing here keeps the unloaded mod for it.
+    [Fact]
+    public void The_retired_instances_water_writes_act_as_before()
+    {
+        var mod = Mod("retired-water-acts", 99);
+        mod.Retire();
+        foreach (var (name, call) in WaterWrites())
+            Assert.Equal((name, "pending"), (name, Under(mod, mod, () => Answer(call()))));
+        lock (Calls) Assert.Equal(6, Calls.Count(c => c.StartsWith("fuel 99 ", StringComparison.Ordinal)));
+        Assert.Equal(0, Count(typeof(Items.Fuel), "Watched"));
+        Complete();
+        Assert.Equal(0, Count(typeof(Items.Fuel), "InFlight"));
+    }
+
+    // One FillAll over several items asks once per item. A mod that unloads between two of them fills no more.
+    [Fact]
+    public void A_fill_of_several_items_stops_at_the_unload()
+    {
+        var mod = Mod("half-filled", 100);
+        Task<FuelResult>? all = null;
+        Under(mod, mod, () => { all = Items.Fuel.FillAll(Player, [Sword, new ItemId(0x5678)]); return ""; });
+        mod.Retire();
+        Assert.Equal(Nothing, Under(mod, null, () => Answer(Items.Fuel.FillFor(mod, Player, new ItemId(0x5678), false))));
+        lock (Calls) Assert.Single(Calls, c => c.StartsWith("fuel ", StringComparison.Ordinal));
+        Assert.False(all!.IsCompletedSuccessfully);
     }
 
     [Fact]
@@ -629,10 +678,11 @@ public sealed unsafe class ItemsLateCallTests : IDisposable
         ulong owner = 160;
         var left = LateCalls.FromModCode(() => Mod("late-collected", ++owner), typeof(ModCode), nameof(ModCode.Use),
             LateCallShapes.OnTick | LateCallShapes.NullUnderFlow);
-        Complete();  // the dead instance's give and take acted: kiln.items answers them
+        Complete();  // the dead instance's give, take and water write acted: kiln.items answers them
         Assert.True(LateCalls.Collected(left), "something keeps the gone mod or its load context");
         Assert.Equal(0, Count(typeof(Items), "InFlight"));
         Assert.Equal(0, Count(typeof(Items.Fuel), "Watched"));
         Assert.Equal(0, Count(typeof(Items), "Watched"));
     }
 }
+        Assert.Equal(0, Count(typeof(Items.Fuel), "InFlight"));

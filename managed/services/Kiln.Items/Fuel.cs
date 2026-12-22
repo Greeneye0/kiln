@@ -119,7 +119,7 @@ public static unsafe partial class Items
                 ? FuelSequence.FillEach(mod, holder, items.Distinct().ToList(), dryRun)
                 : LateResult(holder, ItemId.None);
 
-        // FillAll's request for one item, for a caller already named (a mod that unloads between two is refused then)
+        // FillAll's request for one item, for a caller already named (a mod that unloads between two fills no more)
         internal static Task<FuelResult> FillFor(ModContext? mod, EntityId holder, ItemId item, bool dryRun) =>
             Submit(mod, "Items.Fuel.FillAll", holder, ItemsNative.FuelFill | ItemsNative.FuelInventories, 0, item, dryRun);
 
@@ -233,6 +233,9 @@ public static unsafe partial class Items
         private static Task<FuelResult> LateResult(EntityId entity, ItemId item) =>
             Task.FromResult(FuelResult.Fail(ItemsStatus.Unavailable, entity, item, Items.Unloaded));
 
+        // `mod`: who the task is for. The public members refuse a late call before this. The retired instance's own write acts,
+        // as in 0.2.0-dev.33.23 and as its gives do (1.0 late calls): Kiln's revoke does not redo the water a mod puts back as
+        // it unloads. A mod that unloaded between two requests of one FillAll is not on the thread any more, and is refused.
         private static Task<FuelResult> Submit(ModContext? mod, string api, EntityId entity, uint flags, int units, ItemId item, bool dryRun,
             int limit = 0)
         {
@@ -244,7 +247,7 @@ public static unsafe partial class Items
                 Size = (uint)sizeof(ItemsNative.FuelRequest), Entity = entity.Value, Item = item.Value, Units = units,
                 Flags = flags | (dryRun ? ItemsNative.FuelDryRun : 0), Limit = limit,
             };
-            if (mod is not null && ModContext.LateCall(api, mod)) return LateResult(entity, item);
+            if (mod is not null && !ReferenceEquals(ModContext.CurrentMod, mod) && ModContext.LateCall(api, mod)) return LateResult(entity, item);
             var tcs = new TaskCompletionSource<FuelResult>(TaskCreationOptions.RunContinuationsAsynchronously);
             long key;
             lock (Gate)
