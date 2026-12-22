@@ -2,6 +2,7 @@
 // gate: binder frame (server-world attachment component writes via the world program and command buffer)
 #include <algorithm>
 #include <mutex>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -13,6 +14,8 @@
 #include "game_functions/world.g.h"
 #include "attachment_rider.h"
 #include "lifetime_ledger.h"
+#include "rider_mount_contact.h"
+#include "rider_pairs.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_types.h"
 #include "world_internal.h"
@@ -48,6 +51,11 @@ uint32_t root_hash = 0, actor_hash = 0, transform_hash = 0, player_hash = 0, slo
 uint32_t actor_size = 0, actor_state = 0;
 uint32_t graph_slots_hash = 0, graph_slots_size = 0, graph_initialized = 0, moving_platform_hash = 0;
 uint64_t dead_bit = 0;
+int64_t rider_hits = -1, hit_entity = -1, hit_stride = -1;  // the movement sweep's hit list (rider_mount_contact.h)
+int64_t push_found = -1;                                    // the push rule's list of finds (the same header)
+// For the low seats (rider_pairs.h): where a body's upward scale lies in CurrentTransform, and in the
+// MovementColliderConfig of its movement step the two numbers that make the height of its collision shape.
+int64_t body_scale_at = -1, shape_height = -1, shape_step = -1;
 KilnHandle program = 0;
 int32_t root_slot = -1, point_slot = -1;
 uint64_t checked_world = 0;
@@ -140,6 +148,14 @@ public:
         } __except (1) {
             return false;
         }
+    }
+
+    bool body_scale(Key key, float* scale) override {
+        uint32_t size = 0;
+        if (body_scale_at < 0 || key.world != world()) return false;
+        const auto* transform = static_cast<const uint8_t*>(component(key.entity, transform_hash, &size));
+        return transform && static_cast<uint64_t>(body_scale_at) + sizeof *scale <= size &&
+               seh_copy(scale, transform + body_scale_at, sizeof *scale);
     }
 
     Body inspect(Key key) override {
@@ -358,6 +374,15 @@ void report(std::string_view row, uint32_t state, uint32_t reason, std::string_v
     if (caps) caps->report(g_owner, ks(row), state, reason, ks(explanation));
 }
 
+// A place of rider_mount_contact.h that stays unhooked. Its rows say whether the signatures were found: a row that says
+// so and doesn't hold all the same is lowered.
+void contact_missing(std::span<const char* const> rows, const char* text) {
+    KW_W("%s", text);
+    for (const char* row : rows)
+        if (g_api->feature(ks(row)))
+            report(row, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "its place in the game could not be hooked");
+}
+
 bool has_program_access(int32_t index, int32_t list, std::string_view component) {
     std::array<KilnStr, 16> names{};
     const int32_t count = game_program_list(kServer, index, list, names.data(), static_cast<uint32_t>(names.size()));
@@ -449,13 +474,22 @@ void KILN_CALL pre(const KilnTickInfo*, void*) {
     }
     visual_ready = visual_layout_ready && point_contract_present && cap_ready("attachments.slot") &&
         cap_ready("attachments.visuals");
-    if (lifecycle.idle()) return;
+    if (lifecycle.idle()) {
+        pairs::publish({});
+        return;
+    }
     std::vector<Result> results;
     {
         std::lock_guard lock(work_mutex);
         results.swap(completed_work);
     }
     auto work = lifecycle.advance(results);
+    // Who sits on whom in the step about to run: read by the jobs of the movement step (rider_mount_contact.cpp).
+    pairs::publish(lifecycle.seated());
+    if (pairs::any())
+        mount_contact::arm(g_owner, {&g_world, L.world_storage, L.storage_kind, L.actor_state, rider_hits,
+                                     hit_entity, hit_stride, push_found, shape_height, shape_step},
+                           &contact_missing);
     std::lock_guard lock(work_mutex);
     pending_work = std::move(work);
 }
@@ -474,6 +508,7 @@ void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
     visual_ready = false;
     visuals.world_stopping();
     lifecycle.world_stopping();
+    pairs::publish({});
     if (!refresh_lifetime()) return;
     report("attachments.visuals", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server world");
     report("attachments.root", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server world");
@@ -535,6 +570,20 @@ bool actor_layout(const KilnTypesApi& types) {
         }
     }
     return false;
+}
+
+// Without it no seat counts as low: on the ground the mount then collides with its riders as in 33.x.
+void shape_layout(const KilnTypesApi& types) {
+    constexpr std::string_view config = "keen::ecs::MovementColliderConfig";
+    uint32_t height = 0, step = 0, transform = 0, scale = 0;
+    if (find_field(types, config, "height", sizeof(float), &height) &&
+        find_field(types, config, "maxStepHeightVoxels", sizeof(float), &step) &&
+        find_field(types, "keen::ecs::CurrentTransform", "transform", 56, &transform) &&
+        find_field(types, "keen::WorldTransform", "scale", 3 * sizeof(float), &scale)) {
+        shape_height = height;
+        shape_step = step;
+        body_scale_at = int64_t{transform} + scale + sizeof(float);  // the scale's y
+    }
 }
 
 bool root_layout(const KilnTypesApi& types) {
@@ -663,8 +712,12 @@ KilnResult KILN_CALL force_end(KilnOwner owner, KilnHandle handle, State* out) {
     return KILN_OK;
 }
 
-// Not built yet: nothing is ended.
-KilnResult KILN_CALL end_as(KilnOwner, KilnHandle, uint32_t, State*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL end_as(KilnOwner owner, KilnHandle handle, uint32_t exit, State* out) {
+    if (!tick()) return KILN_ERR_WRONG_THREAD;
+    if (!out || out->size < sizeof(*out) || exit > KILN_ATTACH_EXIT_LET_GO) return KILN_ERR_INVALID_ARGUMENT;
+    *out = lifecycle.end_as(owner, handle, exit);
+    return KILN_OK;
+}
 
 KilnResult KILN_CALL observe_point(KilnEntity child, KilnAttachmentPointObservation* out) {
     if (!tick()) return KILN_ERR_WRONG_THREAD;
@@ -744,6 +797,14 @@ void attachments_ready() {
         return;
     }
     lifetime_qualified = true;
+    const auto constant = [](std::string_view name) {
+        int64_t value = -1;
+        return g_api->constant(ks(name), &value) == KILN_OK ? value : int64_t{-1};
+    };
+    rider_hits = constant("world/riderContact.hits");
+    hit_entity = constant("queries/hit.entity");
+    hit_stride = constant("queries/hit.stride");
+    push_found = constant("world/riderContact.found");
     const auto* types = table<KilnTypesApi>(KILN_TYPES_SERVICE, KILN_TYPES_VERSION);
     if (!owners || !types || !F.programs || !F.queue || !F.write_other || !ecs_prod_available() || !root_layout(*types) ||
         !g_api->feature(ks("world.lifecycle")) || !g_api->feature(ks("tick.wait_jobs"))) {
@@ -761,6 +822,7 @@ void attachments_ready() {
     server_slot_hash = component_hash(kServerSlot);
     graph_slots_hash = component_hash(kGraphSlots);
     moving_platform_hash = component_hash(kMovingPlatform);
+    shape_layout(*types);
 
     const bool can_point = point_layout(*types);
     static const std::array write_names{ks(kRoot), ks(kServerSlot)};

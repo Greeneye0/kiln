@@ -7,7 +7,7 @@
 #include "rider_recovery.h"
 
 inline constexpr char kRiderRecoveryDestinationsService[] = "kiln.internal.rider_recovery.destinations";
-inline constexpr uint32_t kRiderRecoveryDestinationsVersion = 2u;
+inline constexpr uint32_t kRiderRecoveryDestinationsVersion = 3u;
 
 struct RiderRecoveryDestinationsApi {
     KilnServiceHeader header;
@@ -19,7 +19,7 @@ struct RiderRecoveryDestinationsApi {
     kw::recover::Live(KILN_CALL* live)(const KilnAttachmentKey* rider);
     // Cheap current readiness of the services a recovery needs. Repeated every Pre while mounted.
     bool(KILN_CALL* qualified)(const KilnAttachmentKey* rider);
-    // Legacy v2 nearby probe retained for layout compatibility. Dismounts never call it.
+    // Nearby probe retained for layout compatibility. Dismounts never call it.
     bool(KILN_CALL* can_place)(const KilnAttachmentKey* rider, kw::recover::Destination route, uint32_t clock);
     // One bounded step of the route's candidate search. Accepted means exactly one guarded displacement was
     // submitted; its final revalidation runs in the Pre of the step that consumes it. Refused leaves the rider
@@ -32,11 +32,18 @@ struct RiderRecoveryDestinationsApi {
     // The last accepted move ended without verified standing (refused, displaced, overlapping or never grounded).
     // False while it is still pending. True once per failure.
     bool(KILN_CALL* placement_refused)(const KilnAttachmentKey* rider);
-    // Native verified standing where the rider is now, without a move. Used after placement is exhausted.
-    bool(KILN_CALL* standing_here)(const KilnAttachmentKey* rider);
+    // Native verified standing where the rider is now, without a move. `left` is the creature it got off (none for a
+    // drill): that body (that generation only) never counts against the rider. Ground contact on a creature in the air
+    // is no ground, whoever's it is; left_in_air says so for `left` once that body is gone.
+    bool(KILN_CALL* standing_here)(const KilnAttachmentKey* rider, const KilnAttachmentKey* left, bool left_in_air);
     // The core finished this rider's recovery; drop any per-rider state.
     void(KILN_CALL* forget)(const KilnAttachmentKey* rider);
-    // The game has the rider on the ground now (its own Grounded flag, no Kiln check of that ground). A released
-    // rider's drop is over once this holds for a moment. Appended to v2 (the table size tells).
-    bool(KILN_CALL* on_ground)(const KilnAttachmentKey* rider);
+    // The game has the rider on the ground, in water or holding on to something now (its own state flags, no Kiln check
+    // of that ground; `left` as in standing_here). A released rider's drop is over once this holds for a moment.
+    bool(KILN_CALL* on_ground)(const KilnAttachmentKey* rider, const KilnAttachmentKey* left, bool left_in_air);
+    // One look at the rider's own body box, without the rider, `left` and the `count` other riders who left it too: is
+    // something inside it? Unknown while the answer isn't in, Busy when the step's one query was not to be had (ask
+    // again in the next step after either).
+    kw::recover::Body(KILN_CALL* look)(const KilnAttachmentKey* rider, const KilnAttachmentKey* left,
+                                       const KilnAttachmentKey* others, uint32_t count);
 };

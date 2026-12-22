@@ -10,6 +10,7 @@
 
 #include "attachment_safety.h"
 #include "attachment_lab_rider.h"
+#include "rider_pairs.h"
 
 namespace kw::attachments {
 
@@ -87,6 +88,8 @@ struct Game {
     virtual uint64_t world() = 0;
     virtual bool available() = 0;
     virtual bool point_ready(Key, uint32_t) { return false; }
+    // The body's own scale, upwards: a root seat on it inherits it. False when it cannot be read.
+    virtual bool body_scale(Key, float*) { return false; }
     virtual bool rider_ready(Key, AdmittedRider&, bool worker = false) = 0;
     virtual bool owner_alive(KilnOwner owner) = 0;
     virtual Body inspect(Key key) = 0;
@@ -121,6 +124,8 @@ public:
     State update(KilnOwner owner, KilnHandle handle, const Offset& offset);
     State query(KilnOwner owner, KilnHandle handle);
     State end(KilnOwner owner, KilnHandle handle);
+    // end, with the exit a mod chose (KILN_ATTACH_EXIT_*): watches can veto it as they veto end.
+    State end_as(KilnOwner owner, KilnHandle handle, uint32_t exit);
     State force_end(KilnOwner owner, KilnHandle handle);
     bool observed_point(KilnEntity child, KilnAttachmentPointObservation& out);
 
@@ -130,6 +135,8 @@ public:
     void world_stopping();
     bool can_execute(const Work& work);
     bool idle() const { return rows_.empty(); }
+    // The players whose seat was in the engine when advance() last looked: who sits on whom in this step.
+    const std::vector<kw::pairs::Pair>& seated() const { return seated_; }
 
 private:
     struct Link {
@@ -157,6 +164,7 @@ private:
 
     uint32_t validate(const Request& request, const Row* old, bool* player, AdmittedRider& rider, bool worker = false);
     uint32_t check_parent(const Request& request);
+    float seat_height(const Request& seat);
     bool notify(uint32_t phase, const State& state);
     void retire(Row& row, uint32_t reason);
     void terminal(Link& link, uint32_t reason, std::vector<State>& events);
@@ -170,6 +178,7 @@ private:
     std::mutex graph_mutex_;
     Game& game_;
     std::map<KilnEntity, Row> rows_;
+    std::vector<kw::pairs::Pair> seated_;
     std::map<KilnHandle, State> terminal_;
     std::deque<KilnHandle> terminal_order_;
     std::map<KilnHandle, Watch> watches_;

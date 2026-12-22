@@ -19,6 +19,10 @@ struct KilnRiderFallApi {
     // Worker-side check for the exact generation's fall record captured by the most recent Pre.
     bool(KILN_CALL* suppress)(KilnEntity entity, uintptr_t world, const float* record, uint64_t step);
     bool(KILN_CALL* armed)();
+    // Tick thread. Falling: the fall record is still reset in every step, but the velocity is the game's. It is zeroed
+    // once, when the mode is set (the rider gets off). Back to carried (false): the velocity is zeroed in every step.
+    // False for a handle that holds nothing.
+    bool(KILN_CALL* set_falling)(KilnHandle protection, bool falling);
 };
 
 struct KilnRiderFallCombatApi {
