@@ -316,6 +316,21 @@ public sealed class WheelTests : IDisposable
     }
 
     [Fact]
+    public void DisplayNamesAreNeverEmpty()
+    {
+        Assert.Equal("Wolf", new UiWheelEntry { Label = "Wolf" }.DisplayName);
+        Assert.Equal("Wheel entry", new UiWheelEntry { Label = "" }.DisplayName);
+        Assert.Equal("Wheel entry", new UiWheelEntry { Label = null! }.DisplayName);
+        Assert.Equal("Cancelled", new UiWheelPick().DisplayName);
+        Assert.Equal("Cancelled", new UiWheelPick { DisplayName = null! }.DisplayName);
+        Assert.Equal("Wolf", new UiWheelPick { Entry = new() { Label = "Wolf" } }.DisplayName);  // one a mod makes itself
+        UiWheelPick? got = null;
+        OpenWheel(new UiWheelEntry[] { new() { Label = "Pets", Children = [new() { Label = "" }] } }, pick => got = pick);
+        Native(1);
+        Assert.Equal("Pets / Wheel entry", got!.DisplayName);
+    }
+
+    [Fact]
     public void AModThatUnloadsWithATreeOpenCompletesPickedWithoutTheCallback()
     {
         var mod = NewMod();

@@ -31,13 +31,15 @@ public sealed record UiWheelEntry
     /// <see cref="UiWheel.MaxRings"/> rings: an entry, its children and their children.</summary>
     public IReadOnlyList<UiWheelEntry> Children { get; init; } = [];
 
-    /// <summary>The label; never null.</summary>
-    public string DisplayName => Label ?? "";
+    /// <summary>The label, or "Wheel entry" for an empty one; never null or empty.</summary>
+    public string DisplayName => string.IsNullOrEmpty(Label) ? "Wheel entry" : Label;
 }
 
 /// <summary>How a <see cref="UiWheel"/> opened with <see cref="UiWheelEntry"/> entries ended (since 1.0).</summary>
 public sealed record UiWheelPick
 {
+    private readonly string? _displayName;
+
     /// <summary>The cancelled result: no entry, an empty path.</summary>
     public static UiWheelPick None { get; } = new();
 
@@ -52,8 +54,12 @@ public sealed record UiWheelPick
     /// <summary>The wheel was cancelled or closed: there is no <see cref="Entry"/>.</summary>
     public bool IsCancelled => Entry is null;
 
-    /// <summary>The labels along <see cref="Path"/> ("Pets / Wolf / Call"), or "Cancelled"; never null.</summary>
-    public string DisplayName { get; init; } = "Cancelled";
+    /// <summary>The names along <see cref="Path"/> ("Pets / Wolf / Call"), or "Cancelled"; never null or empty.</summary>
+    public string DisplayName
+    {
+        get => string.IsNullOrEmpty(_displayName) ? Entry?.DisplayName ?? "Cancelled" : _displayName;
+        init => _displayName = value;
+    }
 }
 
 /// <summary>
@@ -319,7 +325,7 @@ public sealed unsafe class UiWheel : IDisposable
         return w;
     }
 
-    /// <summary>The pick of entry <paramref name="index"/> of <see cref="_nodes"/>: the entry, its path and the labels
+    /// <summary>The pick of entry <paramref name="index"/> of <see cref="_nodes"/>: the entry, its path and the names
     /// along it. <see cref="UiWheelPick.None"/> for an index that is not an entry, or one that has children (kiln.ui
     /// never answers with one).</summary>
     private UiWheelPick PickOf(int index)
@@ -330,7 +336,7 @@ public sealed unsafe class UiWheel : IDisposable
         for (var i = index; i >= 0; i = _nodes[i].Parent)
         {
             path.Add(_nodes[i].Index);
-            names.Add(_nodes[i].Label);
+            names.Add(_nodes[i].Entry.DisplayName);
         }
         path.Reverse();
         names.Reverse();
