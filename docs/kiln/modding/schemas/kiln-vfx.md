@@ -49,7 +49,7 @@ One flat image on what lies under the effect. Its top is along the effect's forw
 | `metallic` | number |  | Default 0. min 0 max 1 |
 | `normal` | [png](#png) or object |  | A normal map in your mod: red points right, green to the image's top. Default flat. |
 | `offset` | [vec3](#vec3) |  | Metres, in the effect's space. |
-| `rotation` | [value](#value) |  | Degrees about the surface's normal: a number, or [min, max] picked for each play, the same for every player. |
+| `rotation` | [value](#value) |  | Degrees about the surface's normal: a number, or [min, max] picked from the place the decal starts at. Every player sees the same angle for a PlayAt; a PlayOn decal can differ between players. |
 | `roughness` | number |  | Default 0.7; blood is about 0.2. min 0 max 1 |
 | `size` | number |  | Metres across. Default 1. |
 | `surfaces` | `"terrain"` \| `"buildings"` \| `"roofs"` \| `"props"` \| `"characters"` \| `"buildingDecorations"` \| `"scatterDecorations"` \| `"all"` or array of `"terrain"` \| `"buildings"` \| `"roofs"` \| `"props"` \| `"characters"` \| `"buildingDecorations"` \| `"scatterDecorations"` \| `"all"` |  | What it may paint. Default everything but characters. |
