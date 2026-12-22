@@ -128,7 +128,7 @@ an in-progress Hold action. A disabled focused control returns focus to the curr
 
 ### Mod updates
 The desktop looks' windows, flows and words (`launcher/src/modInstall/`), driven with the controller; nothing needs a touch or a keyboard.
-- **A mod's page**: A Update when there is one, Y What's new, the choices Automatic, Ask me and Stay on a version as large buttons, and Go back to the earlier version. A waiting, failed or blocked update stands where Update goes, with its own buttons (Cancel, Try again, Open page).
+- **A mod's page**: A Update when there is one, Y What's new, the choices Automatic, Ask me and Stay on a version as large buttons, and Go back to the earlier version. A waiting, failed or blocked update stands where Update goes, with its own buttons (Cancel, Try again, Open page). When a mod's update source has moved, the page names the new place with "Use the new source"; the focus does not start on it.
 - **The updates list** (from Home's health tile): X Update all, where every mod has a switch that A flips; X in that window updates the ones left on.
 - **What changed**: the last updates, each with Undo.
 - **Settings**: the two automatic switches, off until turned on. The daily check runs on the Deck too.

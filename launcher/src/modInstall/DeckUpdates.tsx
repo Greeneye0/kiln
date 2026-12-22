@@ -5,6 +5,8 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { DeckButton, Dialog, Row, Word } from "../deck/ui";
 import type { DeckAction } from "../deck/layers";
 import { useT, type TFunction } from "../i18n";
+import { checkModUpdates, statusOf, useModUpdates } from "../shell/modUpdates";
+import { toast } from "../ui";
 import { keyOf } from "./api";
 import { BlockedActions } from "./BlockedActions";
 import { cancelWaiting, manage, openWindow, goBack, setChoice, updateOne } from "./flows";
@@ -60,6 +62,8 @@ export function DeckModUpdate({ mi, mod }: { mi: ModInstall | null; mod: RowMod 
   const box = useRef<HTMLElement>(null);
   const last = useRef<HTMLElement | null>(null);
   const choice = mi?.choice(mod) ?? "ask";
+  const report = useModUpdates();
+  const accepting = useRef(false);
   // a button that goes with what it was for hands the focus on: Update and Cancel stand in one place and hand it to each
   // other, as do "Manage it myself" and the way back to the pack; any other hands it to the chosen one of the choices,
   // where A changes nothing
@@ -87,6 +91,15 @@ export function DeckModUpdate({ mi, mod }: { mi: ModInstall | null; mod: RowMod 
   const never = mi.neverAutomatic(mod);
   const why = choice !== "automatic" ? "" : never ? waitingSentence(t, { rules: [never] }) : waits && mi.data.choices.automatic ? waitingSentence(t, waits) : "";
   const blocked = state?.is === "blocked" && !QUIET.includes(state.blocked.why) && !(state.blocked.why === "pinned" && pack) ? state.blocked : null;
+  // the update source moved: the desktop asks about it in the mod's menu, which the Deck does not have
+  const moved = blocked?.why === "not-checked" && mi.sourceMoved(mod) ? statusOf(report.data, kind, mod.id)?.source : undefined;
+  const accept = () => {
+    if (accepting.current) return;
+    accepting.current = true;
+    void checkModUpdates(qc, { source: { action: "confirm", kind, id: mod.id } })
+      .then(() => toast.ok(t("shell.modUpdates.sourceAccepted")), (e) => toast.error(e))
+      .finally(() => { accepting.current = false; });
+  };
   const choices = [
     { id: "automatic", label: t("modInstall.choice.automatic") },
     { id: "ask", label: t("modInstall.choice.ask") },
@@ -110,10 +123,19 @@ export function DeckModUpdate({ mi, mod }: { mi: ModInstall | null; mod: RowMod 
       )}
       {blocked && (
         <div className="k-mi-page-line" data-testid="deck-blocked">
-          <p className="deck-note">{blockedSentence(t, blocked, mi.sourceMoved(mod))}</p>
-          {blocked.why === "needs-newer-kiln" && !blocked.kiln && <p className="deck-note">{t("modInstall.noKilnYet")}</p>}
-          {blocked.why === "unavailable" && blocked.message && <p className="deck-note">{blocked.message}</p>}
-          <BlockedActions at={mi.at} blocked={blocked} first />
+          {moved ? (
+            <>
+              <p className="deck-note">{t("shell.modUpdates.sourceChangedBody", { destination: moved.destination })}</p>
+              <DeckButton id="mi-new-source" onClick={accept}>{t("shell.modUpdates.useNewSource")}</DeckButton>
+            </>
+          ) : (
+            <>
+              <p className="deck-note">{blockedSentence(t, blocked, mi.sourceMoved(mod))}</p>
+              {blocked.why === "needs-newer-kiln" && !blocked.kiln && <p className="deck-note">{t("modInstall.noKilnYet")}</p>}
+              {blocked.why === "unavailable" && blocked.message && <p className="deck-note">{blocked.message}</p>}
+              <BlockedActions at={mi.at} blocked={blocked} first />
+            </>
+          )}
         </div>
       )}
       {why && <p className="deck-note" data-testid="deck-waits">{t("modInstall.wait.prefix", { why })}</p>}
@@ -122,7 +144,7 @@ export function DeckModUpdate({ mi, mod }: { mi: ModInstall | null; mod: RowMod 
           <h3 className="deck-sec-head">{t("modInstall.choice.label")}</h3>
           <div className="k-mi-page-choices" role="group" aria-label={t("modInstall.choice.label")}>
             {choices.map((c) => (
-              <DeckButton key={c.id} id={`mi-choice-${c.id}`} pressed={choice === c.id}
+              <DeckButton key={c.id} id={`mi-choice-${c.id}`} pressed={choice === c.id} autoFocus={!!moved && choice === c.id}
                 onClick={() => { if (choice !== c.id) void setChoice(qc, { what: "mod", kind, id: mod.id, choice: c.id }); }}>{c.label}</DeckButton>
             ))}
           </div>

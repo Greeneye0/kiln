@@ -535,6 +535,38 @@ test("a mod without an update says why, and its one button has the focus", async
   }
 });
 
+/** The mock's check answers this about a mod from now on. */
+const answers = (page: Page, mod: string, patch: Record<string, unknown>) =>
+  page.evaluate(([m, p]) => (window as unknown as { __kilnUpdatesMock: { set: (id: string, patch: unknown) => void } }).__kilnUpdatesMock.set(m, p), [mod, patch] as const);
+/** The check found another place to update from. */
+async function sourceMoved(page: Page, mod: string) {
+  await answers(page, mod, { state: "unknown", reason: "source_conflict", candidateVersion: null });
+  await page.evaluate(async () => {
+    const api = (await import("/src/api/updates.ts")) as unknown as { updatesCheck: (r: unknown) => Promise<unknown> };
+    await api.updatesCheck({ offline: true });
+  });
+}
+
+test("a mod whose update source moved: its page names the new place, and the controller says yes to it", async ({ page }) => {
+  await open(page, { clean: true, weather: false });
+  await sourceMoved(page, "new-items");
+  await tab(page, "mods");
+  await openMod(page, "new-items");
+  const blocked = modPage(page).getByTestId("deck-blocked");
+  await expect(blocked).toContainText("example-org/new-items");
+  // a yes to a new source is not under the thumb when the page opens
+  await expect(onPage(page, "mi-choice-ask")).toBeFocused();
+  await answers(page, "new-items", {}); // what the check says once the yes is in
+  await seek(page, id("mi-new-source"));
+  await pad(page, "a");
+  await expect(toast(page, "The new source is accepted")).toBeVisible();
+  await expect(onPage(page, "mi-update")).toHaveText("Update 1.1.0");
+  await expect(blocked).toHaveCount(0);
+  await expect(onPage(page, "mi-choice-ask")).toBeFocused();
+  const asked = await page.evaluate(() => (window as unknown as { __kilnUpdatesMock: { calls: () => unknown[] } }).__kilnUpdatesMock.calls());
+  expect(asked).toContainEqual({ source: { action: "confirm", kind: "kiln", id: "new-items" } });
+});
+
 test("nothing to update: no badge, no button, and Home's count leads to Mods", async ({ page }) => {
   await open(page, { clean: true, weather: false, mods: { "kiln/new-items": { why: "not-newer" }, "kiln/big-stacks": { offer: "9.0.0", why: "needs-newer-kiln" } } });
   await tab(page, "mods");
@@ -766,6 +798,11 @@ for (const [width, height] of [[1280, 800], [1920, 1080]] as const) for (const t
     await pad(page, "a");
     await expect(page.locator(id("set-auto-shared"))).toBeVisible();
     await shot("settings");
+
+    await sourceMoved(page, "new-items");
+    await tab(page, "mods");
+    await openMod(page, "new-items");
+    await shot("page-new-source");
   });
 }
 
