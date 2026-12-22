@@ -176,6 +176,41 @@ pub fn plan(ctx: &Ctx, profile: &str, wanted: &[Wanted], progress: &mut dyn Prog
     planning::plan(ctx, profile, wanted, progress)
 }
 
+// ------------------------------------------------------------------------------------------------ offers
+
+/// A mod whose row may offer an update: every check of [`plan`] that needs no network passed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Offer {
+    pub kind: ModKind,
+    pub id: String,
+    pub name: String,
+    /// What the profile has now.
+    pub from: LibraryRef,
+    /// The new version as its source names it.
+    pub version: String,
+    pub page_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Offers {
+    pub offered: Vec<Offer>,
+    pub blocked: Vec<Blocked>,
+}
+
+/// What the rows of `profile` can say about updates, from a check's statuses alone: no source is asked, so the list can
+/// be read as often as it is drawn. [`plan`] asks each source and may still block a mod that is offered here.
+pub fn offers(ctx: &Ctx, profile: &str, statuses: &[ModUpdateStatus]) -> Result<Offers> {
+    planning::offers(ctx, profile, statuses)
+}
+
+/// The statuses of `keys` (`<kind>/<id>`) and of the mods that depend on one of them or are needed by one: what a
+/// [`plan`] for those mods takes, so it asks no other source.
+pub fn together(ctx: &Ctx, statuses: &[ModUpdateStatus], keys: &[String]) -> Vec<ModUpdateStatus> {
+    planning::together(ctx, statuses, keys)
+}
+
 // ------------------------------------------------------------------------------------------------ fetch
 
 /// A mod of a group that is in the Library and waits for the switch.

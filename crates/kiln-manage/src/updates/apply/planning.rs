@@ -2,11 +2,12 @@
 //! the mods that need each other put together. Nothing is written.
 
 use super::env::{self, newer, version_of, Runtime};
-use super::{Blocked, Ctx, Group, Plan, PlanMod, Source, Wanted, Why};
+use super::{Blocked, Ctx, Group, Offer, Offers, Plan, PlanMod, Source, Wanted, Why};
 use crate::library::LibraryRef;
 use crate::manifest::{ModKind, Side, UpdatesSpec};
 use crate::net::{Client, Request};
-use crate::profile::Profile;
+use crate::nexus::catalog::Catalog;
+use crate::profile::{Profile, ProfileMod};
 use crate::task::Progress;
 use crate::updates::choice::{self, Choice, Choices};
 use crate::updates::github_select::{self, Declared, Release};
@@ -42,17 +43,23 @@ fn same_version(a: &str, b: &str) -> bool {
     }
 }
 
+impl Read {
+    fn new(ctx: &Ctx) -> Result<Read> {
+        Ok(Read {
+            history: history::list(ctx.dirs)?,
+            receipts: receipt::load(ctx.dirs)?,
+            choices: choice::load(ctx.dirs).choices,
+            cache: cache::load(ctx.dirs),
+            now: crate::util::now_unix(),
+            premium: None,
+        })
+    }
+}
+
 pub(super) fn plan(ctx: &Ctx, profile: &str, wanted: &[Wanted], progress: &mut dyn Progress) -> Result<Plan> {
     let profile = crate::profile::get(ctx.dirs, profile)?;
     let games = env::games(ctx, &profile.id)?;
-    let mut read = Read {
-        history: history::list(ctx.dirs)?,
-        receipts: receipt::load(ctx.dirs)?,
-        choices: choice::load(ctx.dirs).choices,
-        cache: cache::load(ctx.dirs),
-        now: crate::util::now_unix(),
-        premium: None,
-    };
+    let mut read = Read::new(ctx)?;
     let mut found: Vec<(PlanMod, Vec<String>)> = Vec::new();
     let mut blocked: Vec<Blocked> = Vec::new();
     for (i, w) in wanted.iter().enumerate() {
@@ -123,21 +130,32 @@ struct FromSource {
     declared: Option<Declared>,
 }
 
-fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &ModUpdateStatus)
-       -> Result<std::result::Result<(PlanMod, Vec<String>), Blocked>> {
-    let r = &s.library_ref;
-    let name = &s.name;
-    let blocked = |why: Why, message: String, api: Option<String>| Blocked {
-        kind: r.kind,
-        id: r.id.clone(),
-        name: name.clone(),
+/// What is known about a new version without asking its source.
+struct Known {
+    version: String,
+    /// The Library already has it (another profile was updated).
+    in_library: bool,
+    have: ProfileMod,
+}
+
+fn blocked(s: &ModUpdateStatus, why: Why, message: String, api: Option<String>) -> Blocked {
+    Blocked {
+        kind: s.library_ref.kind,
+        id: s.library_ref.id.clone(),
+        name: s.name.clone(),
         version: s.candidate_version.clone(),
         why,
         message,
         api,
         page_url: s.page_url.clone(),
-    };
-    let no = |why: Why, message: String| Ok(Err(blocked(why, message, None)));
+    }
+}
+
+/// The checks that need no network: the profile, the check's answer, what the player chose, and a pack.
+fn known(ctx: &Ctx, profile: &Profile, read: &Read, s: &ModUpdateStatus) -> std::result::Result<Known, Blocked> {
+    let r = &s.library_ref;
+    let name = &s.name;
+    let no = |why: Why, message: String| Err(blocked(s, why, message, None));
     let again = format!("Couldn't check {name}. Check for updates again.");
 
     let Some(have) = profile.mods.list(r.kind).iter().find(|m| m.id == r.id) else {
@@ -180,7 +198,43 @@ fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &Mod
         }
         Err(e) => return no(Why::Unavailable, format!("Kiln can't read this profile's modpack, so {name} stays: {}", e.message)),
     }
-    let Some(source) = &s.source else { return no(Why::Unavailable, format!("{name} has no place to update from.")) };
+    if s.source.is_none() {
+        return no(Why::Unavailable, format!("{name} has no place to update from."));
+    }
+    Ok(Known { version, in_library, have: have.clone() })
+}
+
+/// Whether the new version loads in the profile's games, by what it declares. Err: it does not.
+fn verdict(ctx: &Ctx, games: &[Runtime], s: &ModUpdateStatus, version: &str, declared: Option<&Declared>)
+           -> std::result::Result<(Compatibility, Option<Side>), Blocked> {
+    let r = &s.library_ref;
+    let name = &s.name;
+    let side = env::manifest(ctx.dirs, r).map(|m| m.side);
+    let judge = |installed_side: Option<Side>| env::fit(games, |_, api| match declared {
+        Some(d) => github_select::compatibility_for_kind(Some(d), api, installed_side, r.kind),
+        None => Compatibility::Unknown,
+    });
+    let fit = judge(side);
+    if fit == Compatibility::Incompatible {
+        if judge(None) == Compatibility::Incompatible {
+            let api = declared.map(|d| d.api_version.clone());
+            let needs = api.as_deref().map(|a| format!(" (mod API {a})")).unwrap_or_default();
+            return Err(blocked(s, Why::NeedsNewerKiln, format!("{name} {version} needs a newer Kiln{needs}. Update Kiln first."), api));
+        }
+        return Err(blocked(s, Why::Unavailable, format!("{name} {version} no longer loads where the one you have does."), None));
+    }
+    Ok((fit, side))
+}
+
+fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &ModUpdateStatus)
+       -> Result<std::result::Result<(PlanMod, Vec<String>), Blocked>> {
+    let r = &s.library_ref;
+    let name = &s.name;
+    let Known { version, in_library, have } = match known(ctx, profile, read, s) {
+        Ok(k) => k,
+        Err(b) => return Ok(Err(b)),
+    };
+    let Some(source) = &s.source else { return Ok(Err(blocked(s, Why::Unavailable, format!("{name} has no place to update from."), None))) };
     let got = match source.provider {
         _ if in_library => from_library(ctx, r),
         Provider::Github => from_github(ctx, read, s, &version),
@@ -189,23 +243,12 @@ fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &Mod
     };
     let got = match got {
         Ok(x) => x,
-        Err(e) => return no(e.why, e.message),
+        Err(e) => return Ok(Err(blocked(s, e.why, e.message, None))),
     };
-
-    let side = env::manifest(ctx.dirs, r).map(|m| m.side);
-    let judge = |installed_side: Option<Side>| env::fit(games, |_, api| match &got.declared {
-        Some(d) => github_select::compatibility_for_kind(Some(d), api, installed_side, r.kind),
-        None => Compatibility::Unknown,
-    });
-    let fit = judge(side);
-    if fit == Compatibility::Incompatible {
-        if judge(None) == Compatibility::Incompatible {
-            let api = got.declared.as_ref().map(|d| d.api_version.clone());
-            let needs = api.as_deref().map(|a| format!(" (mod API {a})")).unwrap_or_default();
-            return Ok(Err(blocked(Why::NeedsNewerKiln, format!("{name} {version} needs a newer Kiln{needs}. Update Kiln first."), api)));
-        }
-        return no(Why::Unavailable, format!("{name} {version} no longer loads where the one you have does."));
-    }
+    let (fit, side) = match verdict(ctx, games, s, &version, got.declared.as_ref()) {
+        Ok(x) => x,
+        Err(b) => return Ok(Err(b)),
+    };
     Ok(Ok((
         PlanMod {
             kind: r.kind,
@@ -225,6 +268,79 @@ fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &Mod
         },
         env::needs(ctx.dirs, r).into_iter().map(|(id, _)| id).collect(),
     )))
+}
+
+/// Whether a check's answer is worth a word in the mod's row. A mod with no source, one no check has asked about yet
+/// and a fresh "same version, other bytes unknown" say nothing.
+fn speaks(s: &ModUpdateStatus) -> bool {
+    s.source.is_some()
+        && !matches!(s.state, UpdateState::Unsupported | UpdateState::Disabled)
+        && !(s.state == UpdateState::Unknown && s.reason == Some(UnknownReason::NotChecked) && s.checked_at.is_none())
+        && !(s.state == UpdateState::Unknown && s.reason == Some(UnknownReason::SameVersionUnbound) && !s.stale)
+}
+
+pub(super) fn offers(ctx: &Ctx, profile: &str, statuses: &[ModUpdateStatus]) -> Result<Offers> {
+    let profile = crate::profile::get(ctx.dirs, profile)?;
+    let games = env::games(ctx, &profile.id)?;
+    let read = Read::new(ctx)?;
+    let mut out = Offers::default();
+    for s in statuses {
+        let r = &s.library_ref;
+        if !speaks(s) || !profile.mods.list(r.kind).iter().any(|m| m.id == r.id) {
+            continue;
+        }
+        let checked = known(ctx, &profile, &read, s).and_then(|k| {
+            let declared = match s.source.as_ref().map(|x| x.provider) {
+                _ if k.in_library => from_library(ctx, r).map(|x| x.declared),
+                Some(Provider::Github) => github_local(&read, s, &k.version).and_then(|x| match x.identity_sha256 {
+                    Some(_) => Ok(x.declared),
+                    None => Err(no_checksum(&s.name, &k.version)),
+                }),
+                Some(Provider::Nexus) => nexus_local(ctx, &s.name).map(|_| None),
+                _ => from_crucible(ctx, s).map(|_| None),
+            };
+            let declared = declared.map_err(|e| blocked(s, e.why, e.message, None))?;
+            verdict(ctx, &games, s, &k.version, declared.as_ref())?;
+            Ok(k)
+        });
+        match checked {
+            Ok(k) => out.offered.push(Offer {
+                kind: r.kind,
+                id: r.id.clone(),
+                name: s.name.clone(),
+                from: LibraryRef { kind: r.kind, id: k.have.id, version: k.have.version, hash: k.have.hash },
+                version: k.version,
+                page_url: s.page_url.clone(),
+            }),
+            Err(b) => out.blocked.push(b),
+        }
+    }
+    Ok(out)
+}
+
+/// `keys` (`<kind>/<id>`) and the mods of `statuses` that depend on one of them or are needed by one, so a plan for one
+/// mod takes what belongs with it and asks no other source.
+pub(super) fn together(ctx: &Ctx, statuses: &[ModUpdateStatus], keys: &[String]) -> Vec<ModUpdateStatus> {
+    let key = |kind: ModKind, id: &str| format!("{}/{id}", kind.as_str());
+    let needs: Vec<(String, Vec<String>)> = statuses.iter().map(|s| {
+        let r = &s.library_ref;
+        (key(r.kind, &r.id), env::needs(ctx.dirs, r).into_iter().map(|(id, _)| key(r.kind, &id)).collect())
+    }).collect();
+    let mut taken: std::collections::BTreeSet<String> = keys.iter().cloned().collect();
+    loop {
+        let before = taken.len();
+        for (own, of) in &needs {
+            if taken.contains(own) {
+                taken.extend(of.iter().cloned());
+            } else if of.iter().any(|k| taken.contains(k)) {
+                taken.insert(own.clone());
+            }
+        }
+        if taken.len() == before {
+            break;
+        }
+    }
+    statuses.iter().zip(&needs).filter(|(_, (own, _))| taken.contains(own)).map(|(s, _)| s.clone()).collect()
 }
 
 /// The player went back from this version in this profile. The same file counts under any spelling of its version.
@@ -281,14 +397,33 @@ fn out_since(release: &serde_json::Value, asset_id: &str) -> Option<String> {
     Some(date(&release["published_at"])?.max(date(&file["updated_at"])?).1)
 }
 
-fn from_github(ctx: &Ctx, read: &Read, s: &ModUpdateStatus, version: &str) -> std::result::Result<FromSource, Refusal> {
-    let changed = || refusal(Why::Unavailable, "The release changed since the check. Check for updates again.");
-    let source = s.source.as_ref().ok_or_else(changed)?;
+/// What the check remembered of a release, without asking GitHub about it.
+struct LocalRelease<'a> {
+    repository: String,
+    release_id: &'a str,
+    tag: &'a str,
+    asset_id: &'a str,
+    asset_name: &'a str,
+    identity_sha256: Option<&'a str>,
+    /// What the release's kiln-release.json declared.
+    declared: Option<Declared>,
+}
+
+fn no_checksum(name: &str, version: &str) -> Refusal {
+    refusal(Why::NoChecksum, format!("{name} {version} comes without a checksum, so Kiln won't install it. Get it on its page."))
+}
+
+fn changed_release() -> Refusal {
+    refusal(Why::Unavailable, "The release changed since the check. Check for updates again.")
+}
+
+fn github_local<'a>(read: &Read, s: &'a ModUpdateStatus, version: &str) -> std::result::Result<LocalRelease<'a>, Refusal> {
+    let source = s.source.as_ref().ok_or_else(changed_release)?;
     let repository = match &source.spec {
         Some(UpdatesSpec::Github { repository, .. }) => repository.clone(),
         _ => source.destination.clone(),
     };
-    let identity = s.candidate_identity.as_ref().ok_or_else(changed)?;
+    let identity = s.candidate_identity.as_ref().ok_or_else(changed_release)?;
     let (Some(release_id), Some(tag), Some(asset_id), Some(asset_name)) =
         (&identity.release_id, &identity.tag, &identity.asset_id, &identity.asset_name)
     else {
@@ -297,60 +432,72 @@ fn from_github(ctx: &Ctx, read: &Read, s: &ModUpdateStatus, version: &str) -> st
     if !crate::publish::config::is_repository(&repository) || !release_id.bytes().all(|b| b.is_ascii_digit())
         || !crate::release_binding::is_asset_name(asset_name)
     {
-        return Err(changed());
+        return Err(changed_release());
     }
-    let (release, answer) = release(ctx, &repository, release_id)?;
-    let asset = release.assets.iter().find(|a| &a.id == asset_id && &a.name == asset_name).ok_or_else(changed)?;
-    if release.draft || &release.tag != tag {
-        return Err(changed());
-    }
-    let sha256 = match (&identity.artifact_sha256, &asset.sha256) {
-        (Some(a), Some(b)) if !a.eq_ignore_ascii_case(b) => return Err(changed()),
-        (Some(a), _) => a.to_ascii_lowercase(),
-        (None, Some(b)) => b.clone(),
-        (None, None) => {
-            return Err(refusal(Why::NoChecksum, format!("{} {version} comes without a checksum, so Kiln won't install it. Get it on its page.", s.name)));
-        }
-    };
-    if !crate::release_binding::is_sha256_hex(&sha256) {
-        return Err(changed());
-    }
-    // what the release's kiln-release.json declared, as the check remembered it
     let declared = read.cache.entries.values()
         .filter(|e| e.destination == repository.to_ascii_lowercase() && e.mod_id == s.library_ref.id)
         .find_map(|e| match &e.selection.as_ref()?.outcome {
             github_select::Outcome::Candidate(c) if &c.release_id == release_id => c.declared.clone(),
             _ => None,
         });
+    Ok(LocalRelease { repository, release_id, tag, asset_id, asset_name, identity_sha256: identity.artifact_sha256.as_deref(), declared })
+}
+
+fn from_github(ctx: &Ctx, read: &Read, s: &ModUpdateStatus, version: &str) -> std::result::Result<FromSource, Refusal> {
+    let changed = changed_release;
+    let LocalRelease { repository, release_id, tag, asset_id, asset_name, identity_sha256, declared } = github_local(read, s, version)?;
+    let (release, answer) = release(ctx, &repository, release_id)?;
+    let asset = release.assets.iter().find(|a| a.id == asset_id && a.name == asset_name).ok_or_else(changed)?;
+    if release.draft || release.tag != tag {
+        return Err(changed());
+    }
+    let sha256 = match (identity_sha256, &asset.sha256) {
+        (Some(a), Some(b)) if !a.eq_ignore_ascii_case(b) => return Err(changed()),
+        (Some(a), _) => a.to_ascii_lowercase(),
+        (None, Some(b)) => b.clone(),
+        (None, None) => return Err(no_checksum(&s.name, version)),
+    };
+    if !crate::release_binding::is_sha256_hex(&sha256) {
+        return Err(changed());
+    }
     Ok(FromSource {
         size: Some(asset.size),
         published: out_since(&answer, asset_id),
         declared,
         source: Source::Github {
             repository,
-            release_id: release_id.clone(),
-            tag: tag.clone(),
-            asset_id: asset_id.clone(),
-            asset: asset_name.clone(),
+            release_id: release_id.to_string(),
+            tag: tag.to_string(),
+            asset_id: asset_id.to_string(),
+            asset: asset_name.to_string(),
             size: asset.size,
             sha256,
         },
     })
 }
 
-fn from_nexus(ctx: &Ctx, read: &mut Read, s: &ModUpdateStatus) -> std::result::Result<FromSource, Refusal> {
-    let name = &s.name;
+fn premium_only(name: &str) -> Refusal {
+    refusal(Why::NotPremium, format!("Nexus Mods lets only Premium members download from Kiln. Get {name} on its page."))
+}
+
+/// The catalog a Nexus Mods download goes through: the build has it and somebody is signed in.
+fn nexus_local<'a>(ctx: &Ctx<'a>, name: &str) -> std::result::Result<&'a Catalog, Refusal> {
     let Some(catalog) = ctx.nexus.filter(|_| crate::nexus::enabled()) else {
         return Err(refusal(Why::Unavailable, format!("This build of Kiln doesn't download from Nexus Mods. Get {name} on its page.")));
     };
-    let premium_only = || refusal(Why::NotPremium, format!("Nexus Mods lets only Premium members download from Kiln. Get {name} on its page."));
     if !catalog.client().has_credentials() {
-        return Err(premium_only());
+        return Err(premium_only(name));
     }
+    Ok(catalog)
+}
+
+fn from_nexus(ctx: &Ctx, read: &mut Read, s: &ModUpdateStatus) -> std::result::Result<FromSource, Refusal> {
+    let name = &s.name;
+    let catalog = nexus_local(ctx, name)?;
     let premium = read.premium.get_or_insert_with(|| catalog.client().validate().map(|a| a.premium).map_err(|e| e.message));
     match premium {
         Ok(true) => {}
-        Ok(false) => return Err(premium_only()),
+        Ok(false) => return Err(premium_only(name)),
         Err(e) => return Err(refusal(Why::NotChecked, format!("Couldn't reach Nexus Mods: {e}"))),
     }
     let changed = || refusal(Why::NotChecked, format!("Couldn't check {name}. Check for updates again."));

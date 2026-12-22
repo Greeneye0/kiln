@@ -17,7 +17,7 @@ use kiln_manage::updates::choice::{self, Choice};
 use kiln_manage::updates::coordinator::{self, CheckOptions};
 use kiln_manage::updates::github::{self, GithubProvider};
 use kiln_manage::updates::history;
-use kiln_manage::updates::status::{CandidateIdentity, Compatibility, ModUpdateStatus, Provider, SourceInfo, SourceOrigin, UpdateState};
+use kiln_manage::updates::status::{CandidateIdentity, Compatibility, ModUpdateStatus, Provider, SourceInfo, SourceOrigin, UnknownReason, UpdateState};
 use kiln_manage::{fetch, modpack::pack, profile, ErrorCode};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -1148,4 +1148,68 @@ fn a_pass_never_touches_what_the_player_queued() {
     assert_eq!(report.waiting.len(), 1, "{report:?}");
     assert_eq!(apply::queued(&w.dirs).unwrap(), queued);
     assert_eq!(w.mods(), ["lamp 1.0.0"]);
+}
+
+/// A row's answer comes from the check alone: the hub refuses every request while it is offline.
+#[test]
+fn offers_say_what_each_row_may_do_without_asking_a_source() {
+    let w = world("offers");
+    let hub = Hub::default();
+    w.add(zip_of("lamp", "1.0.0"));
+    w.add(zip_of("lib", "1.0.0"));
+    w.add(Zip { deps: &[("lib", ">=1.0.0")], ..zip_of("tool", "1.0.0") });
+    w.add(zip_of("bare", "1.0.0"));
+    w.release(&hub, zip_of("lamp", "1.1.0"));
+    w.release(&hub, zip_of("lib", "1.1.0"));
+    // the very bytes that are installed: nothing newer
+    w.release(&hub, Zip { deps: &[("lib", ">=1.0.0")], ..zip_of("tool", "1.0.0") });
+    let bare = w.zip(zip_of("bare", "1.1.0"));
+    hub.publish("bare", "1.1.0", &bare, false);
+    let statuses = w.check(&hub);
+    *hub.offline.lock().unwrap() = true;
+
+    let row = |statuses: &[ModUpdateStatus]| {
+        let out = apply::offers(&ctx(&w, &hub, &CLOSED), &w.pid, statuses).unwrap();
+        let mut offered: Vec<String> = out.offered.iter().map(|o| format!("{} {} -> {}", o.id, o.from.version, o.version)).collect();
+        let mut blocked: Vec<(String, Why)> = out.blocked.iter().map(|b| (b.id.clone(), b.why)).collect();
+        offered.sort();
+        blocked.sort_by(|a, b| a.0.cmp(&b.0));
+        (offered, blocked)
+    };
+    let (offered, blocked) = row(&statuses);
+    assert_eq!(offered, ["lamp 1.0.0 -> 1.1.0", "lib 1.0.0 -> 1.1.0"]);
+    assert_eq!(blocked, [("bare".to_string(), Why::NoChecksum), ("tool".to_string(), Why::NotNewer)]);
+
+    choice::set_mod(&w.dirs, ModKind::Kiln, "lamp", Choice::Stay).unwrap();
+    assert!(row(&statuses).1.contains(&("lamp".to_string(), Why::Stays)));
+    // no source, or never asked: the row says nothing
+    let mut quiet = statuses.clone();
+    for s in &mut quiet {
+        if s.library_ref.id == "lib" {
+            s.source = None;
+        } else {
+            s.state = UpdateState::Unknown;
+            s.reason = Some(UnknownReason::NotChecked);
+            s.checked_at = None;
+        }
+    }
+    assert_eq!(row(&quiet), (Vec::new(), Vec::new()));
+    // an answer that is over a day old offers nothing
+    let mut old = statuses;
+    old.iter_mut().for_each(|s| s.stale = true);
+    let (offered, blocked) = row(&old);
+    // (a check never leaves a `current` answer stale, so "tool" stays as it was)
+    assert!(offered.is_empty() && blocked.iter().all(|(id, why)| *why == if id == "tool" { Why::NotNewer } else { Why::NotChecked }), "{blocked:?}");
+
+    // a plan for one mod takes the mods that belong with it, and no other
+    let all = old;
+    let ids = |keys: &[&str]| {
+        let keys: Vec<String> = keys.iter().map(|k| k.to_string()).collect();
+        let mut ids: Vec<String> = apply::together(&ctx(&w, &hub, &CLOSED), &all, &keys).into_iter().map(|s| s.library_ref.id).collect();
+        ids.sort();
+        ids
+    };
+    assert_eq!(ids(&["kiln/lib"]), ["lib", "tool"]);
+    assert_eq!(ids(&["kiln/tool"]), ["lib", "tool"]);
+    assert_eq!(ids(&["kiln/lamp"]), ["lamp"]);
 }
