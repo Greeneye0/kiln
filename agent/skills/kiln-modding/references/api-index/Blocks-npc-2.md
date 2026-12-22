@@ -1,5 +1,17 @@
 # Blocks (Kiln.Blocks): npc, part 2 of 2
 
+## NpcBodyBuildResult `0.2.17` — An NPC body's build status.
+- `NpcBodyBuildResult(bool Ok, string? Reason, NpcBodyBuildState State, string ModId, string BlockKey, Guid Template, Guid Model, Guid Graph, ulong Generation)`
+- `BlockKey { get; init; } -> string` — The NPC block's key, `mod:block`.
+- `Generation { get; init; } -> ulong` — The boot build's generation for the body; 0 when none.
+- `Graph { get; init; } -> Guid` — The animation graph the build used; empty when it has none.
+- `Model { get; init; } -> Guid` — The model the build used; empty when it has none.
+- `ModId { get; init; } -> string` — The id of the mod that defines the NPC block.
+- `Ok { get; init; } -> bool` — True only when `State` is `NpcBodyBuildState.Ready`.
+- `Reason { get; init; } -> string?` — Why the body is not ready (the boot build's refusal, `NoDefinition`, or a restart it waits for); null when Ok.
+- `State { get; init; } -> NpcBodyBuildState` — Where the body stands: ready, failed, waiting for a restart, or removed.
+- `Template { get; init; } -> Guid` — The clone the build used; empty when it has none.
+
 ## NpcBodyBuildState `0.2.17` — Where an NPC block's body of its own stands (`NpcBodies.Status`).
 enum: PendingRestart, Ready, Failed, RemovalPendingRestart, Removed
 
