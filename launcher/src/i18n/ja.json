@@ -5639,7 +5639,7 @@
       "sourceChanged": "更新元が変わりました",
       "sourceAccepted": "新しい更新元を承認しました",
       "useNewSource": "新しい更新元を使う",
-      "sourceChangedBody": "このバージョンは {destination} を指定しています。Kiln があなたの承認後にのみそこで確認します。モッドのコピーが他人のリリースを指していることもあるためです。",
+      "sourceChangedBody": "このバージョンは {destination} を指定しています。承認するまで Kiln はそこを確認しません。モッドのコピーが他人のリリースを指していることもあるためです。",
       "changeWhere": "このモッドの確認先を変更しますか？",
       "keepOld": "以前の更新元のまま",
       "changeIt": "変更",

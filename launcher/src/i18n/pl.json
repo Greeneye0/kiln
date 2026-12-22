@@ -11377,7 +11377,7 @@
     "short": {
       "notChecked": "Nie udało się sprawdzić",
       "notNewer": "Brak nowszej wersji",
-      "noChecksum": "Kiln nie może sprawdzić pobranego pliku",
+      "noChecksum": "Nie da się sprawdzić pliku",
       "needsNewerKiln": "Wymaga nowszego Kiln",
       "notPremium": "Nexus Mods wymaga do tego Premium",
       "pinned": "Pochodzi z modpacka",

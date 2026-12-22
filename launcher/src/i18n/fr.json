@@ -9743,7 +9743,7 @@
     "short": {
       "notChecked": "Vérification impossible",
       "notNewer": "Pas de version plus récente",
-      "noChecksum": "Kiln ne peut pas vérifier son téléchargement",
+      "noChecksum": "Téléchargement invérifiable",
       "needsNewerKiln": "Demande un Kiln plus récent",
       "notPremium": "Nexus Mods demande Premium pour cela",
       "pinned": "Apporté par un modpack",

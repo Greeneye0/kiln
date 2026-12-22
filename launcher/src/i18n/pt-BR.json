@@ -9580,7 +9580,7 @@
     "short": {
       "notChecked": "Não foi possível verificar",
       "notNewer": "Sem versão mais nova",
-      "noChecksum": "O Kiln não consegue verificar o download",
+      "noChecksum": "Não dá para verificar o download",
       "needsNewerKiln": "Precisa de um Kiln mais novo",
       "notPremium": "O Nexus Mods exige Premium para isto",
       "pinned": "Vem de um modpack",
