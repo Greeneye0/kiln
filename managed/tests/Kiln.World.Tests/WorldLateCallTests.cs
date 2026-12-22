@@ -31,8 +31,11 @@ internal static class LateWorldCalls
 }
 
 [Collection("kiln.world backend")]
-public sealed unsafe class WorldLateCallTests
+public sealed unsafe class WorldLateCallTests : IDisposable
 {
+    // The kit's type table turns rows on that stay on in this process: the next class starts from none again.
+    public void Dispose() { WorldNative.Reset(); WorldWrites.Reset(); WorldCapabilities.Reset(); Capabilities.Reset(); }
+
     // OnTick and the mod's own thread: these members are tick-only, so the dead instance on a worker gets 33.23's tick throw.
     private const LateCallShapes Shapes = LateCallShapes.OnTick | LateCallShapes.NullUnderFlow;
     private const string Gone = "the calling mod has unloaded";
@@ -113,12 +116,36 @@ public sealed unsafe class WorldLateCallTests
         Assert.Equal(0, kiln.ComponentChanges.Watches);
 
         var answers = new List<ComponentWatchResult>();
-        kiln.Run(() => LateCalls.LateCall(mod, () => answers.Add(ComponentChanges.Watch(request)),
-            () => kiln.ComponentChanges.Watches, Shapes));
+        void Late(LateCallShapes shape) => kiln.Run(() => LateCalls.LateCall(mod,
+            () => answers.Add(ComponentChanges.Watch(request)), () => kiln.ComponentChanges.Watches, shape));
+        // the retired instance's call first: only its own path can have logged the line by now
+        Late(LateCallShapes.OnTick);
+        Assert.True(kiln.HasLog("ComponentChanges.Watch was called after the mod unloaded"), kiln.DumpLogs());
+        Late(LateCallShapes.NullUnderFlow);
 
         Assert.Equal(2, answers.Count);
         Assert.All(answers, a => Assert.Equal((false, Gone, ComponentWatchState.Disposed), (a.Ok, a.Reason, a.Watch!.State)));
         answers[0].Watch!.Dispose();  // nothing to stop: no throw
+    }
+
+    // Kiln's services write from their own ticks and cleanups, which can run under a gone mod's flow: never refused.
+    [Fact]
+    public void A_services_own_write_under_a_gone_mods_flow_goes_through()
+    {
+        using var kiln = new KilnHarness();
+        var handle = kiln.Load<LateWorldFixture>(new ModManifest("late-service"));
+        kiln.Step(2);
+        var mod = handle.Context;
+        kiln.Unload(handle, checkCollected: false);
+        var station = kiln.Entities.Create();
+        kiln.Entities.SetBytes(station, "FactoryStation", new byte[104]);
+
+        Assert.True(kiln.Run(() =>
+        {
+            var flow = ModAttribution.Enter(mod);
+            try { return Stations.Start(station, 7); }  // two raw stores of Kiln.Blocks
+            finally { ModAttribution.Restore(flow); }
+        }));
     }
 
     // ---- teleport and keep-area: fake tables, the harness has neither ----
