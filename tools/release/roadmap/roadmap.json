@@ -1,6 +1,61 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.26",
+      "date": "2026-12-22",
+      "title": "Mod data on world objects stays, protected zones to the edge",
+      "summary": "A bug-fix patch: what mods keep on chests, doors and other things in the world stays when you walk away, a new character's mod storage opens in its first session, protected zones are checked exactly, and your own comments in config files stay. New features go to 1.0.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Mod data on world objects stays",
+          "text": "What mods keep on chests, doors, creatures and other things in the world now stays when the area unloads or the thing isn't found for a while, and comes back with it. Before, it was lost.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A new character's mod storage opens in its first session",
+          "text": "Mods that keep items in player storage no longer show it as not ready for a brand-new character's whole first session. It is ready at the first world save. Thanks to HadToRegister for the report.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Protected zones are checked exactly",
+          "text": "Mod tools that respect protected zones (blueprints, terrain, water) now work right up to a zone's edge and across plots you are allowed in, and no longer pass over a small zone inside a large edit.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Very large skill trees",
+          "text": "When another mod makes the game's skill tree bigger than 256 skills, Kiln no longer treats skills that hang on the extra ones as cut off. Before, that could take skills away at login. Thanks to cykel-far for the report (issue 395).",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Names of skills that mods rename or add",
+          "text": "A skill that a mod renames or adds now shows its name to mods that list the skill tree, instead of a code.",
+          "area": "api",
+          "kind": "fix"
+        },
+        {
+          "title": "Your comments in config files stay",
+          "text": "Comments you add to rules.json, permissions.json and mods' config files now stay when Kiln rewrites the file.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "See and clear waiting mod data",
+          "text": "Admins can list the mod data that waits for something in the world with /instances entities, and delete it with /instances discard.",
+          "area": "servers",
+          "kind": "improved"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.25",
       "date": "2026-12-21",
       "title": "Identical items keep their data, launcher and Kiln Doctor fixes",
@@ -8693,63 +8748,8 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33.26",
-      "status": "next",
-      "title": "Mod data on world objects stays, protected zones to the edge",
-      "summary": "A bug-fix patch: what mods keep on chests, doors and other things in the world stays when you walk away, a new character's mod storage opens in its first session, protected zones are checked exactly, and your own comments in config files stay. New features go to 1.0.",
-      "patch": true,
-      "features": [
-        {
-          "title": "Mod data on world objects stays",
-          "text": "What mods keep on chests, doors, creatures and other things in the world now stays when the area unloads or the thing isn't found for a while, and comes back with it. Before, it was lost.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "A new character's mod storage opens in its first session",
-          "text": "Mods that keep items in player storage no longer show it as not ready for a brand-new character's whole first session. It is ready at the first world save. Thanks to HadToRegister for the report.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Protected zones are checked exactly",
-          "text": "Mod tools that respect protected zones (blueprints, terrain, water) now work right up to a zone's edge and across plots you are allowed in, and no longer pass over a small zone inside a large edit.",
-          "area": "servers",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Very large skill trees",
-          "text": "When another mod makes the game's skill tree bigger than 256 skills, Kiln no longer treats skills that hang on the extra ones as cut off. Before, that could take skills away at login. Thanks to cykel-far for the report (issue 395).",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Names of skills that mods rename or add",
-          "text": "A skill that a mod renames or adds now shows its name to mods that list the skill tree, instead of a code.",
-          "area": "api",
-          "kind": "fix"
-        },
-        {
-          "title": "Your comments in config files stay",
-          "text": "Comments you add to rules.json, permissions.json and mods' config files now stay when Kiln rewrites the file.",
-          "area": "servers",
-          "kind": "fix"
-        },
-        {
-          "title": "See and clear waiting mod data",
-          "text": "Admins can list the mod data that waits for something in the world with /instances entities, and delete it with /instances discard.",
-          "area": "servers",
-          "kind": "improved"
-        }
-      ]
-    },
-    {
       "version": "0.2.0-dev.33.27",
-      "status": "planned",
+      "status": "next",
       "title": "Fixes as they are reviewed",
       "summary": "A fix patch: fixes from players' reports, shipped as each is reviewed. New features go to 1.0.",
       "patch": true,
