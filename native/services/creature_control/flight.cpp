@@ -1892,7 +1892,7 @@ KilnResult flight_read(KilnOwner owner, const KilnFlightAuthority* a, KilnFlight
         out->result = KILN_FLIGHT_NOT_STARTED;
         out->take_off = could_take_off();
         if (landing_ready) out->landing = KilnLandingCheck{sizeof out->landing, KILN_LANDING_NOT_FLYING, 0, 0, {}, step};
-        const Flight* watch = look_only ? f : flight_or_watch(owner, *a, flying);
+        const Flight* watch = flight_or_watch(owner, *a, flying && !look_only);  // a look starts none
         if (!flying || !watch) return KILN_OK;
         if (landing_ready) landing_answer(*watch, true, KILN_LAND_SETTLE, nullptr, &out->landing);
         out->ground = watch->ground;
