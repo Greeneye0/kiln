@@ -639,7 +639,7 @@ internal static class NetEngine
     private static IReadOnlyList<Wire.ModEntry> RequiredServerMods() =>
         LocalMods(client: false).Where(m => !_config.OptionalMods.Contains(m.Id, StringComparer.Ordinal)).ToList();
 
-    private static void HandleHello(NetPeer p, ReadOnlySpan<byte> frame, bool allowShared = true)
+    private static void HandleHello(NetPeer p, ReadOnlySpan<byte> frame)
     {
         if (p.State is NetPeerState.Rejected or NetPeerState.Closed || p.KickAt != null) return;
         var libraries = NetLibrarySession.Reserved;
@@ -676,15 +676,33 @@ internal static class NetEngine
                 NetAdmission.RefusePeer(p, dropped, "kiln.network");
                 return;
             }
-            var reannounced = RemapServerChannels(p);
             SendWelcome(p, hello.Nonce, p.Warnings);
-            libraries?.Begin(p);
-            if (p.State != NetPeerState.Ready) return;
-            NetChannelReady.Raise(p, reannounced);
+            Reannounced(p);
             return;
         }
         if (p.State == NetPeerState.Rejected) return;
+        if (Decide(p, hello, allowShared: true) is not { } join) return;
+        SendWelcome(p, hello.Nonce, join.Warnings, join.Properties, join.ServerMods);
+        Complete(p, join);
+    }
 
+    /// <summary>The second half of a Ready client's new hello: the routes to it, then what hangs on them.</summary>
+    private static void Reannounced(NetPeer p)
+    {
+        var reannounced = RemapServerChannels(p);
+        NetLibrarySession.Reserved?.Begin(p);
+        if (p.State != NetPeerState.Ready) return;
+        NetChannelReady.Raise(p, reannounced);
+    }
+
+    /// <summary>What <see cref="Complete"/> needs of a hello that <see cref="Decide"/> let pass.</summary>
+    private sealed record JoinDecision(uint Nonce, string KilnVersion, int ModCount, List<string> Warnings, Dictionary<string, string>? Properties,
+        IReadOnlyList<Wire.ModEntry> ServerMods, string BootNote);
+
+    /// <summary>The join's decision on one whole hello: what differs, the handlers, warn or refuse. A refusal goes out here and
+    /// gives null; a hello that passes gives what its WELCOME and <see cref="Complete"/> need. Nothing here lets the client in.</summary>
+    private static JoinDecision? Decide(NetPeer p, Wire.Hello hello, bool allowShared)
+    {
         var serverModEntries = LoadedServerModEntries();
         var serverWireMods = serverModEntries.Select(WireMod).ToList();
         var requiredServerMods = serverWireMods.Where(m => !_config.OptionalMods.Contains(m.Id, StringComparer.Ordinal)).ToList();
@@ -762,8 +780,7 @@ internal static class NetEngine
                 LogPeer(LogLevel.Warn, $"{p.Name}: boot content: the welcome cannot confirm the comparison without personal resource patches within its " +
                                    $"{MaxFrameBytes}-byte frame or {Wire.MaxProperties}-property limit: kiln.boot is compared, personal resource patches counted");
                 // No admission handler or decision has run. Re-evaluate once with the legacy comparison, never a partial confirmation.
-                HandleHello(p, frame, allowShared: false);
-                return;
+                return Decide(p, hello, allowShared: false);
             }
         }
 
@@ -897,20 +914,26 @@ internal static class NetEngine
             }
             SendFrame(p.Id, EncodeRejectAdvertised(new Wire.Reject(reason, refusedFor)), p);
             LogPeer(LogLevel.Warn, $"refusing {p.Name} (Kiln {hello.KilnVersion}): {(refusedFor.Count > 0 ? string.Join("; ", refusedFor) : reason)}{bootNote}");
-            return;
+            return null;
         }
+        return new JoinDecision(hello.Nonce, hello.KilnVersion, hello.Mods.Count, warnings, welcomeProperties, serverWireMods, bootNote);
+    }
+
+    /// <summary>The join itself, once the client has been sent its WELCOME: Ready, routes, the join's deciders, the events.</summary>
+    private static void Complete(NetPeer p, JoinDecision join)
+    {
+        var warnings = join.Warnings;
         p.State = NetPeerState.Ready;
         var reach = RemapServerChannels(p);
-        SendWelcome(p, hello.Nonce, warnings, welcomeProperties, serverWireMods);
-        if (libraries is not null && NetAdmission.IsLocalMachine(p)) libraries.Begin(p);
+        if (NetAdmission.IsLocalMachine(p)) NetLibrarySession.Reserved?.Begin(p);
         NetAdmission.Joined(p);  // OnJoin deciders, before it is let in (under "hold all")
         if (p.State != NetPeerState.Ready) return;
         // A hosted world's own client (machine slot 0) shares this process's templates and gets no content state.
         var localMachine = !p.IsLab && (p.Id & 0x7F) == 0;
         if (!localMachine && VanillaGate.AwaitsDefinitions(NetNative.ReadGate().KilnTemplates, p.HasChannel(ContentChannel))) p.DefinitionsSince = DateTime.UtcNow;
         else Clear(p);
-        LogPeer(LogLevel.Info, $"{p.Name} (0x{p.Id:x}) joined with Kiln {hello.KilnVersion}: {hello.Mods.Count} mod(s), " +
-                           $"{p.Channels.Count} shared channel(s){(warnings.Count > 0 ? $", {warnings.Count} warning(s): " + string.Join("; ", warnings.Take(4)) : "")}{bootNote}");
+        LogPeer(LogLevel.Info, $"{p.Name} (0x{p.Id:x}) joined with Kiln {join.KilnVersion}: {join.ModCount} mod(s), " +
+                           $"{p.Channels.Count} shared channel(s){(warnings.Count > 0 ? $", {warnings.Count} warning(s): " + string.Join("; ", warnings.Take(4)) : "")}{join.BootNote}");
         if (Events.HasSubscribers<NetPeerReadyEvent>()) Events.Post(new NetPeerReadyEvent(p));
         NetChannelReady.Raise(p, reach);
     }
