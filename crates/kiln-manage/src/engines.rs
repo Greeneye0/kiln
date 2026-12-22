@@ -208,6 +208,16 @@ pub fn is_optiscaler_name(file_name: &str) -> bool {
     OPTISCALER_NAMES.contains(&low.as_str()) || (low.starts_with("optiscaler") && (low.ends_with(".dll") || low.ends_with(".asi")))
 }
 
+/// The names the Embervale Toolkit installs its DLL under: `winmm.dll`, or `powrprof.dll` when another mod owns
+/// `winmm.dll` (the toolkit's own texts, 3.8.3).
+pub const EMBERVALE_NAMES: [&str; 2] = ["winmm.dll", "powrprof.dll"];
+
+/// The folder beside the game the toolkit's Multi-DLL Loader loads other DLLs from.
+pub const EMBERVALE_MODS_DIR: &str = "embervale_mods";
+
+/// The ending the toolkit gives another loader's DLL that it turns off (`dbghelp.dll.disabled-by-embervale`).
+pub const EMBERVALE_DISABLED: &str = ".disabled-by-embervale";
+
 /// True for one of [`PROXY_NAMES`] (case ignored).
 pub fn is_proxy_name(file_name: &str) -> bool {
     PROXY_NAMES.iter().any(|n| n.eq_ignore_ascii_case(file_name))
@@ -248,6 +258,9 @@ pub enum Engine {
     #[serde(rename = "optiscaler")]
     OptiScaler,
     NativeFolders,
+    /// The Embervale Toolkit by grannymaster (enshrouded.gamevault.in/mod, closed source; before that "Enshrouded
+    /// Building Companion"): a Windows panel, a DLL in the game and a server mod.
+    EmbervaleToolkit,
 }
 
 /// What Kiln knows about one engine.
@@ -338,7 +351,22 @@ pub const ENGINES: &[EngineInfo] = &[
     EngineInfo { engine: Engine::NativeFolders, word: "native-folders", name: "CharosDX's DLL mod loader",
         proxies: &["dinput8.dll"], exports: &[], texts: &["native-loader.log"],
         what: "a DLL mod loader (Sparkworks Enhanced, Cross-Base Storage, Craft From Stations)" },
+    // ASSUMPTION: these marks were read from the texts of the toolkit's program (3.8.3), not from the DLL it installs,
+    // which lies packed inside the program and was never seen. That the DLL holds one of them is a guess. If it does not,
+    // it stays an unknown DLL ([`embervale_toolkit_in`] may then call it probably the toolkit's).
+    // The marks are the names only the toolkit's own parts need: its pipe (`\\.\pipe\EnshroudedBuildingCompanion`), its
+    // shared memory (`Local\EmbervaleToolkitInGame...`) and its data folder (`...\EmbervaleToolkit\...`). Not "embervale"
+    // (Greeneye's Embervale mods, the game's place name), nor "EmbervaleToolkit" or "Embervale Toolkit" alone (another mod
+    // may look for EmbervaleToolkit.exe or name the product in a message).
+    // Last, so that no loader loses its name to it; [`classify_markers`] puts it before the three its program names.
+    EngineInfo { engine: Engine::EmbervaleToolkit, word: "embervale-toolkit", name: "Embervale Toolkit",
+        proxies: &EMBERVALE_NAMES, exports: &[],
+        texts: &["enshroudedbuildingcompanion", "embervaletoolkitingame", "\\embervaletoolkit\\"],
+        what: "a building and creative mod with its own DLL loader" },
 ];
+
+/// The engines whose texts the Embervale Toolkit's program holds too (it looks for these loaders), so its DLL may.
+const NAMED_BY_EMBERVALE: [Engine; 3] = [Engine::Emf, Engine::Shroudlink, Engine::ChainLoader];
 
 const KILN_INFO: EngineInfo = EngineInfo { engine: Engine::Kiln, word: "kiln", name: "Kiln", proxies: &["dinput8.dll"],
     exports: &["KilnProxyInfo"], texts: &[], what: "this mod loader" };
@@ -378,6 +406,7 @@ impl Engine {
             Engine::ChainLoader => ProxyKind::ChainLoader,
             Engine::OptiScaler => ProxyKind::OptiScaler,
             Engine::NativeFolders => ProxyKind::NativeFolders,
+            Engine::EmbervaleToolkit => ProxyKind::EmbervaleToolkit,
         }
     }
 
@@ -437,15 +466,25 @@ pub fn classify_markers(bytes: &[u8], exports: &[String]) -> Option<(Engine, Str
         }
     }
     let found = find_any(&lower, &needles);
-    for (row, e) in ENGINES.iter().enumerate() {
+    // (engine, its marker, whether that is an export)
+    let mut hits = ENGINES.iter().enumerate().filter_map(|(row, e)| {
         if let Some(x) = e.exports.iter().find(|x| exports.iter().any(|have| have == *x)) {
-            return Some((e.engine, format!("export {x}")));
+            return Some((e.engine, format!("export {x}"), true));
         }
-        if let Some(i) = owners.iter().enumerate().position(|(i, (r, _))| *r == row && found[i]) {
-            return Some((e.engine, owners[i].1.clone()));
+        let i = owners.iter().enumerate().position(|(i, (r, _))| *r == row && found[i])?;
+        Some((e.engine, owners[i].1.clone(), false))
+    }).collect::<Vec<_>>();
+    // The Embervale Toolkit is it only when nothing else is, but for a text its own program holds too. It installs no
+    // dinput8.dll: a DLL with that export that names the toolkit is another mod.
+    if let Some(at) = hits.iter().position(|(e, ..)| *e == Engine::EmbervaleToolkit) {
+        let (engine, marker, _) = hits.remove(at);
+        if hits.iter().all(|(e, _, export)| !export && NAMED_BY_EMBERVALE.contains(e))
+            && !exports.iter().any(|x| x == crate::pe::DINPUT8_EXPORT)
+        {
+            return Some((engine, marker));
         }
     }
-    None
+    hits.into_iter().next().map(|(engine, marker, _)| (engine, marker))
 }
 
 /// One DLL under a proxy name next to the game.
@@ -512,6 +551,61 @@ pub fn optiscalers_in(game_dir: &Path) -> Vec<String> {
     optiscaler_candidates(game_dir).into_iter().filter(|n| is_optiscaler_file(game_dir, n)).collect()
 }
 
+/// The Embervale Toolkit in a game folder ([`embervale_toolkit_in`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmbervaleToolkit {
+    /// The DLL as it is named on disk (`winmm.dll / powrprof.dll` when neither of two unknown ones can be picked).
+    pub file: String,
+    /// None: the DLL's own texts say it is the toolkit. Some: a DLL Kiln does not know, next to this of the toolkit's
+    /// (its mods folder, or a file it renamed): probably the toolkit's.
+    pub sign: Option<String>,
+}
+
+/// The Embervale Toolkit installed in a game folder. Certain: its `winmm.dll` or `powrprof.dll` ([`EMBERVALE_NAMES`])
+/// says it by its own texts. Else probable: one of them is a DLL Kiln does not know, together with `embervale_mods` or a
+/// `*.disabled-by-embervale` file. The folder or a renamed file alone (left behind by an uninstall) is nothing.
+pub fn embervale_toolkit_in(game_dir: &Path) -> Option<EmbervaleToolkit> {
+    let (mut dlls, mut folder) = (Vec::new(), None);
+    for e in std::fs::read_dir(game_dir).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.eq_ignore_ascii_case(EMBERVALE_MODS_DIR) && e.path().is_dir() {
+            folder = Some(name);
+        } else if let Some(at) = EMBERVALE_NAMES.iter().position(|n| n.eq_ignore_ascii_case(&name))
+            && e.file_type().is_ok_and(|t| t.is_file())
+        {
+            dlls.push((at, name));
+        }
+    }
+    dlls.sort();
+    let mut unknown = Vec::new();
+    for (_, name) in dlls {
+        let Ok(c) = crate::pe::classify_proxy(&game_dir.join(&name)) else { continue };
+        // a copy of Wine's or Windows' own DLL is no mod's
+        let system = matches!(c.detail.as_deref(), Some("Wine builtin DLL" | crate::pe::WINDOWS_DETAIL));
+        match c.kind {
+            ProxyKind::EmbervaleToolkit => return Some(EmbervaleToolkit { file: name, sign: None }),
+            ProxyKind::Unknown if !system => unknown.push(name),
+            _ => {}
+        }
+    }
+    if unknown.is_empty() {
+        return None;
+    }
+    let sign = folder.or_else(|| embervale_renamed(game_dir).into_iter().next())?;
+    Some(EmbervaleToolkit { file: unknown.join(" / "), sign: Some(sign) })
+}
+
+/// The files directly in the game folder the toolkit turned off by renaming ([`EMBERVALE_DISABLED`]), sorted.
+pub fn embervale_renamed(game_dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(game_dir).into_iter().flatten().flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.to_ascii_lowercase().contains(EMBERVALE_DISABLED))
+        .collect();
+    names.sort();
+    names
+}
+
 // ---- what a player reads ----
 
 /// "<what it is>: <why it cannot load yet>" for an engine's mod (no final period: the launcher adds one).
@@ -568,7 +662,8 @@ pub fn loader_is_note(engine: Engine) -> bool {
 /// A tool that runs on its own next to Kiln (not a loader of mods): a package built around it is left out whole,
 /// with one reason, instead of importing its helper DLLs one by one.
 pub fn is_standalone_tool(engine: Engine) -> bool {
-    matches!(engine, Engine::Aldrich | Engine::LiveMap | Engine::SharedXp | Engine::ReShade | Engine::OptiScaler)
+    matches!(engine, Engine::Aldrich | Engine::LiveMap | Engine::SharedXp | Engine::ReShade | Engine::OptiScaler
+        | Engine::EmbervaleToolkit)
 }
 
 /// Why a loader or tool DLL is not imported as a mod: one short sentence, with what to do when the player has to
@@ -603,6 +698,7 @@ pub fn loader_reason(engine: Engine, file: &str) -> String {
         Engine::UltimateAsiLoader => format!("{file} is Ultimate ASI Loader: add it to the Library and Kiln puts it next to the game as {} \
             (never as dinput8.dll, that is Kiln's)", crate::game_files::UAL_FILE),
         Engine::Aldrich => format!("{file} is {n}, which runs on its own from the Enshrouded folder: Kiln doesn't manage it, copy its files there yourself"),
+        Engine::EmbervaleToolkit => format!("{file} is the {n}'s DLL: Kiln doesn't manage it, install it with the toolkit's own program"),
         _ => format!("{file} is {n}, {}: Kiln doesn't manage it, copy it into the Enshrouded folder yourself", info(engine).what),
     }
 }
@@ -751,7 +847,7 @@ pub const SHROUDLINK_CORE: &str = "shroudlink_core.dll";
 /// kiln-shroudlink steps aside by (native/plugins/shroudlink/upstream/server/src/kiln.rs `is_core_image`): that file
 /// name, or the core's export pair `CrashHandlerFactory` + `DirectInput8Create`, together with the core's own texts.
 pub fn shroudlink_core_at(path: &Path) -> bool {
-    let Ok(bytes) = std::fs::read(path) else { return false };
+    let Some(bytes) = dll_bytes(path) else { return false };
     let Ok(pe) = crate::pe::parse(&bytes) else { return false };
     let has = |e: &str| pe.exports.iter().any(|x| x == e);
     let named = path.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(SHROUDLINK_CORE));
@@ -759,9 +855,17 @@ pub fn shroudlink_core_at(path: &Path) -> bool {
         && [b"shroudlink server ".as_slice(), b"chestsort_server_".as_slice()].iter().all(|s| crate::pe::contains(&bytes, s).is_some())
 }
 
+/// The DLL at `path`, None when it cannot be read; in Kiln Doctor's check before Play within the check's time.
+fn dll_bytes(path: &Path) -> Option<Vec<u8>> {
+    match crate::doctor::loader_read::limited_bytes(path) {
+        None => std::fs::read(path).ok(),
+        Some(bytes) => bytes.ok().flatten(),
+    }
+}
+
 /// [`is_shroudlink_addon`] for a file on disk (false when it cannot be read).
 pub fn shroudlink_addon_at(path: &Path) -> bool {
-    let Ok(bytes) = std::fs::read(path) else { return false };
+    let Some(bytes) = dll_bytes(path) else { return false };
     let Ok(pe) = crate::pe::parse(&bytes) else { return false };
     let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     is_shroudlink_addon(&file, &bytes, &pe.exports)
@@ -826,8 +930,11 @@ pub fn detect_dll(path: &Path, bytes: &[u8], exports: &[String]) -> Option<Detec
     if engine == Engine::Eml && let Some(what) = &class.modified {
         return Some(detected(DetectKind::Unknown, Some(engine), path, modified_eml_reason(&file, what)));
     }
-    // a plain DLL that merely mentions "dinput8-chain.ini" or "reshade" keeps Kiln's own rules unless it is one by name
-    if matches!(engine, Engine::ChainLoader | Engine::ReShade | Engine::Aldrich | Engine::NativeFolders) && !is_proxy_name(&file) {
+    // a plain DLL that merely mentions "dinput8-chain.ini", "reshade" or the Embervale Toolkit's names keeps Kiln's own
+    // rules unless it is one by name
+    if matches!(engine, Engine::ChainLoader | Engine::ReShade | Engine::Aldrich | Engine::NativeFolders | Engine::EmbervaleToolkit)
+        && !is_proxy_name(&file)
+    {
         return None;
     }
     // OptiScaler: under one of its own names, or as it ships (OptiScaler.dll, renamed by its installer); a DLL that only
@@ -885,7 +992,7 @@ pub fn engine_kind(engine: Engine) -> DetectKind {
         Engine::Dllmod => DetectKind::Dllmod,
         Engine::UltimateAsiLoader => DetectKind::Asi,
         Engine::ReShade => DetectKind::Reshade,
-        Engine::OptiScaler | Engine::EmlR => DetectKind::Proxy,
+        Engine::OptiScaler | Engine::EmlR | Engine::EmbervaleToolkit => DetectKind::Proxy,
         Engine::ModLoaderProxy | Engine::Aldrich | Engine::LiveMap | Engine::SharedXp | Engine::ChainLoader
             | Engine::NativeFolders => DetectKind::Proxy,
     }

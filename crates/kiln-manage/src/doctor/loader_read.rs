@@ -4,6 +4,9 @@
 //! - a file the launcher already classified, or one read here before, is not read again while it is unchanged;
 //! - it is read in pieces, so a slow disk runs out of the check's time between two pieces, not after the whole file;
 //! - a file over [`MAX_LOADER_DLL`] is not read, and the caller is told so.
+//!
+//! The check before Play also asks questions the rest of Kiln answers (who owns the data files, which route
+//! ShroudForge's mods take), and those answers read every loader DLL. [`within`] holds these reads to the check's time too.
 
 use crate::filecache::Memo;
 use crate::pe::ProxyClass;
@@ -37,7 +40,7 @@ pub(crate) enum Unread {
 
 impl Unread {
     /// For the log and [`super::quick::Quick::skipped`] (English).
-    pub(super) fn why(self) -> String {
+    pub(crate) fn why(self) -> String {
         match self {
             Unread::OutOfTime => "out of time".into(),
             Unread::Link => "a link or special file".into(),
@@ -58,6 +61,58 @@ thread_local! {
 
 /// The classes of the files read here, while they are unchanged.
 static READ_CLASSES: LazyLock<Memo<ProxyClass>> = LazyLock::new(|| Memo::new(64));
+
+/// What [`within`] holds this thread's reads to, and what was not read for it.
+#[derive(Clone, Copy)]
+struct Limit {
+    deadline: Instant,
+    missed: Option<Unread>,
+}
+
+thread_local! {
+    static LIMIT: std::cell::Cell<Option<Limit>> = const { std::cell::Cell::new(None) };
+}
+
+/// Runs `f` with this thread's reads of whole files held to `deadline`: what a DLL is ([`crate::pe::classify_proxy`],
+/// so [`crate::own_loaders::find`], [`crate::engines::scan_proxies`] and [`crate::sfi_routing::route_of`] too), the
+/// shroudlink look of `engines`, and the data files' digests. Also returns why a file was not read, if one was not (out
+/// of time before any other reason): `f`'s answer then lacks that file, and the caller must not state what depends on it.
+/// Without a deadline `f` just runs.
+pub(super) fn within<T>(deadline: Option<Instant>, f: impl FnOnce() -> T) -> (T, Option<Unread>) {
+    /// Puts the limit from before back, also when `f` panics (the check before Play goes on after that).
+    struct Restore(Option<Limit>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LIMIT.set(self.0);
+        }
+    }
+    let Some(deadline) = deadline else { return (f(), None) };
+    let _restore = Restore(LIMIT.replace(Some(Limit { deadline, missed: None })));
+    let value = f();
+    (value, LIMIT.get().and_then(|l| l.missed))
+}
+
+/// `read` with the deadline of [`within`], noting a file it did not read; None outside of it.
+fn limited<T>(read: impl FnOnce(Option<Instant>) -> Result<T, Unread>) -> Option<Result<T, Unread>> {
+    let limit = LIMIT.get()?;
+    let result = read(Some(limit.deadline));
+    if let Err(why) = result
+        && limit.missed != Some(Unread::OutOfTime)
+    {
+        LIMIT.set(Some(Limit { missed: Some(why), ..limit }));
+    }
+    Some(result)
+}
+
+/// [`loader_class`] inside [`within`]; None outside of it.
+pub(crate) fn limited_class(path: &Path) -> Option<Result<Option<ProxyClass>, Unread>> {
+    limited(|deadline| loader_class(path, deadline))
+}
+
+/// The whole file at `path` inside [`within`] (None when there is no such file); None outside of it.
+pub(crate) fn limited_bytes(path: &Path) -> Option<Result<Option<Vec<u8>>, Unread>> {
+    limited(|deadline| dll_bytes(path, deadline))
+}
 
 /// The class of the DLL at `path`; None when there is no such file. Past `deadline` nothing (more) is read.
 pub(super) fn loader_class(path: &Path, deadline: Option<Instant>) -> Result<Option<ProxyClass>, Unread> {

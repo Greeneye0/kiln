@@ -82,8 +82,8 @@ Creative Mode's loader has no public source. Its facts come from the static note
 |---|---|
 | `dinput8.dll` | **Kiln**, EMF, ShroudForge, Flame (Creative client), shroudlink addon, ModLoader Proxy, XHL-Core, stand-alone mods, EML (fallback) |
 | `dbghelp.dll` | EML, ShroudForge, OptiScaler |
-| `winmm.dll` | ShroudForge (helper), Shroudtopia, Shroudweave, Shroudscaler (by its Nexus summary it loads Shroudtopia and OptiScaler together), OptiScaler |
-| `powrprof.dll` | SET, Enshwick, Ember, Shared XP, Creative (server) |
+| `winmm.dll` | ShroudForge (helper), Shroudtopia, Shroudweave, Shroudscaler (by its Nexus summary it loads Shroudtopia and OptiScaler together), OptiScaler, Embervale Toolkit |
+| `powrprof.dll` | SET, Enshwick, Ember, Shared XP, Creative (server), Embervale Toolkit (when `winmm.dll` is taken; [engines.md](engines.md#the-embervale-toolkit)) |
 | `dbgcore.dll` / `umpdc.dll` / `cfgmgr32.dll` | Greeneye Loader |
 | `iphlpapi.dll` | Live Map (and Ember as an option) |
 | `steam_api64.dll` | shroudlink server (replaces Steam's own DLL: a Steam file check or game update puts the original back) |
