@@ -22,6 +22,7 @@ struct WheelTreeApi {
     // false (logged) as wheel_open is, and for a bad parent or a fourth ring.
     bool (*open)(const EmfWheel* wheel, const int32_t* parents);
 };
+// kiln-game-value: not a game value: the private kiln.emf.wheel v1 table shared by kiln-emf and lua.dll.
 static_assert(sizeof(WheelTreeApi) == 24);
 constexpr uint32_t kWheelTreeMaxItems = 256;
 
