@@ -233,6 +233,64 @@ static void test_budget() {
     CHECK(b.admit(2, 17) == Admit::Ok && b.admit(2, 17) == Admit::Ok && b.admit(2, 17) == Admit::BudgetExceeded);
 }
 
+// What each owner got from a step's bucket (ray_usage): rays, refusals and time per owner, kept when the bucket moves on.
+static void test_budget_usage() {
+    Budget b;
+    b.set_limits({3, 500});
+    CHECK(b.usage(1, 11).step == 0);  // no world
+    b.world_started(1, 10);
+    CHECK(b.usage(1, 11).step == 0);  // the world's first step has no finished step of its own
+    // step 11: owner 7 casts two (100 and 50 ns), Kiln's own (owner 0) one, then 7 is refused twice and 9 once
+    CHECK(b.admit(1, 11, 7) == Admit::Ok);
+    b.charge(100);
+    CHECK(b.admit(1, 11, 0) == Admit::Ok);
+    b.charge(30);
+    CHECK(b.admit(1, 11, 7) == Admit::Ok);
+    b.charge(50);
+    CHECK(b.admit(1, 11, 7) == Admit::BudgetExceeded);
+    b.refuse(11, 7);
+    CHECK(b.check(1, 11) == Admit::BudgetExceeded);  // ray_voxels_by asks check first; the refusal is noted the same way
+    b.refuse(11, 7);
+    b.refuse(11, 9);
+    CHECK(b.usage(1, 11).step == 0);  // still the world's first step: nothing finished yet
+
+    // step 12, before its first ray: step 11 is finished and read from the open bucket
+    Usage u = b.usage(1, 12);
+    CHECK(u.step == 11 && u.rays == 3 && u.refused == 3 && u.ns == 180);
+    CHECK(u.owners.size() == 3);
+    CHECK(u.owners[0].owner == 7 && u.owners[0].rays == 2 && u.owners[0].refused == 2 && u.owners[0].ns == 150);
+    CHECK(u.owners[1].owner == 0 && u.owners[1].rays == 1 && u.owners[1].refused == 0 && u.owners[1].ns == 30);
+    CHECK(u.owners[2].owner == 9 && u.owners[2].rays == 0 && u.owners[2].refused == 1 && u.owners[2].ns == 0);
+
+    // a ray in step 12 opens its bucket: step 11 is still the answer, kept from the bucket before
+    CHECK(b.admit(1, 12, 9) == Admit::Ok);
+    b.charge(5);
+    u = b.usage(1, 12);
+    CHECK(u.step == 11 && u.rays == 3 && u.owners.size() == 3 && u.owners[2].refused == 1);
+    // step 13: step 12 is finished (only owner 9's ray)
+    u = b.usage(1, 13);
+    CHECK(u.step == 12 && u.rays == 1 && u.refused == 0 && u.ns == 5 && u.owners.size() == 1 && u.owners[0].owner == 9);
+    // a step no ray asked in has its number and nothing else, once later steps pass it
+    u = b.usage(1, 14);
+    CHECK(u.step == 13 && u.rays == 0 && u.owners.empty());
+    CHECK(b.admit(1, 15, 7) == Admit::Ok);
+    u = b.usage(1, 16);
+    CHECK(u.step == 15 && u.owners.size() == 1 && u.owners[0].owner == 7 && u.owners[0].rays == 1);
+    // the time of a call is charged to the owner of that call only
+    CHECK(b.admit(1, 16, 9) == Admit::Ok);
+    b.charge(70);
+    CHECK(b.admit(1, 16, 7) == Admit::Ok);
+    b.charge(20);
+    u = b.usage(1, 17);
+    CHECK(u.ns == 90 && u.owners[0].owner == 9 && u.owners[0].ns == 70 && u.owners[1].owner == 7 && u.owners[1].ns == 20);
+    // the world goes: nothing to read; the next world starts with nothing of the old one
+    b.world_stopping();
+    CHECK(b.usage(1, 17).step == 0);
+    b.world_started(2, 20);
+    CHECK(b.usage(2, 22).step == 21 && b.usage(2, 22).owners.empty() && b.usage(2, 22).rays == 0);
+    CHECK(b.usage(1, 22).step == 0);  // the old session's number
+}
+
 static void test_config() {
     std::string w;
     Limits l = parse_limits(R"({"format":1,"maxRaysPerStep":128,"maxRayMicrosecondsPerStep":2000})", &w);
@@ -743,6 +801,60 @@ static void test_ray_charge() {
     CHECK(t_ray_voxels_by(0, &r, &out) == KILN_OK && !out.ok && gate_charges == 2);  // owner 0: never charged (as before)
 }
 
+// ray_usage through the table: what each owner got from the last finished step's bucket (owner 0: ray_voxels, Kiln's own)
+static void test_ray_usage() {
+    service_start(kRayMinLengthBits);
+    fake_gate.header.size = sizeof fake_gate;
+    const auto charge_before = fake_gate.frame_charge;  // the later tests' counting one comes back at the end
+    fake_gate.frame_charge = [](KilnOwner, uint32_t, uint32_t) -> KilnResult { return KILN_OK; };
+    KilnQueryRayUsage u{};
+    u.size = sizeof u;
+    KilnQueryRayUse uses[4]{};
+    auto reason = [&] { return std::string(u.reason.ptr, u.reason.len); };
+    CHECK(kTable.header.size >= offsetof(KilnQueriesApi, ray_usage) + sizeof(kTable.ray_usage));
+    CHECK(kTable.ray_usage(&u, uses, 4) == KILN_OK && !u.ok && reason() == "WorldNotReady");  // before the first Pre
+    ++service_step;
+    CHECK(kTable.ray_usage(&u, uses, 4) == KILN_OK && u.ok && u.step == 0 && u.owners == 0 && u.written == 0);  // none finished
+    KilnQueryRayRequest r{sizeof r, 0, {1, 10, 1}, {2, 10, 1}};
+    KilnQueryRayResult out{};
+    out.size = sizeof out;
+    const uint32_t max = g_budget.limits().max_rays;
+    CHECK(t_ray_voxels_by(7, &r, &out) == KILN_OK && out.ok);
+    CHECK(t_ray_voxels(&r, &out) == KILN_OK && out.ok);  // owner 0
+    CHECK(t_ray_voxels_by(7, &r, &out) == KILN_OK && out.ok);
+    while (g_budget.calls() < max) CHECK(t_ray_voxels_by(9, &r, &out) == KILN_OK && out.ok);
+    CHECK(t_ray_voxels_by(7, &r, &out) == KILN_OK && !out.ok && std::string(out.reason.ptr, out.reason.len) == "BudgetExceeded");  // (check)
+    CHECK(t_ray_voxels(&r, &out) == KILN_OK && !out.ok && std::string(out.reason.ptr, out.reason.len) == "BudgetExceeded");  // (admit)
+    CHECK(t_ray_voxels_by(5, &r, &out) == KILN_OK && !out.ok);  // an owner refused only
+    const uint64_t asked = service_step;
+    ++service_step;
+    CHECK(kTable.ray_usage(&u, uses, 4) == KILN_OK && u.ok && reason().empty() && u.step == asked);
+    CHECK(u.rays == max && u.refused == 3 && u.owners == 4 && u.written == 4);
+    CHECK(u.max_rays == max && u.max_microseconds == g_budget.limits().max_microseconds && u.nanoseconds > 0);
+    CHECK(uses[0].owner == 7 && uses[0].rays == 2 && uses[0].refused == 1 && uses[0].nanoseconds > 0);
+    CHECK(uses[1].owner == 0 && uses[1].rays == 1 && uses[1].refused == 1);
+    CHECK(uses[2].owner == 9 && uses[2].rays == max - 3 && uses[2].refused == 0);
+    CHECK(uses[3].owner == 5 && uses[3].rays == 0 && uses[3].refused == 1 && uses[3].nanoseconds == 0);
+    CHECK(uses[0].nanoseconds + uses[1].nanoseconds + uses[2].nanoseconds == u.nanoseconds);
+    // fewer places than owners: the first ones, and the count; capacity 0 asks the count only
+    KilnQueryRayUse one[1]{};
+    CHECK(kTable.ray_usage(&u, one, 1) == KILN_OK && u.ok && u.owners == 4 && u.written == 1 && one[0].owner == 7);
+    CHECK(kTable.ray_usage(&u, nullptr, 0) == KILN_OK && u.ok && u.owners == 4 && u.written == 0);
+    // a later step with no ray: its number and nothing else
+    ++service_step;
+    CHECK(kTable.ray_usage(&u, uses, 4) == KILN_OK && u.ok && u.step == asked + 1 && u.rays == 0 && u.owners == 0);
+    // the arguments and the thread
+    CHECK(kTable.ray_usage(nullptr, uses, 4) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(kTable.ray_usage(&u, nullptr, 2) == KILN_ERR_INVALID_ARGUMENT);
+    KilnQueryRayUsage small{};
+    small.size = 8;
+    CHECK(kTable.ray_usage(&small, uses, 4) == KILN_ERR_INVALID_ARGUMENT);
+    service_tick = false;
+    CHECK(kTable.ray_usage(&u, uses, 4) == KILN_ERR_WRONG_THREAD && !u.ok);
+    service_tick = true;
+    fake_gate.frame_charge = charge_before;
+}
+
 static void test_entity_dependencies() {
     service_start(kRayMinLengthBits);
     ++service_step;
@@ -1190,9 +1302,12 @@ static void test_path_params() {
     r.horizontal_space = 0.75;  // rounded up to whole half metres
     CHECK(path_params(r, &p) && p.fallback && p.hspace == 2);
     CHECK(sizeof(KilnQueryPathRequest) == 80 && sizeof(KilnQueryPathAdmission) == 40 && sizeof(KilnQueryPathUpdate) == 88 && sizeof(KilnQueryPathPoint) == 32 &&
-          sizeof(KilnQueriesApi) == 216 && offsetof(KilnQueriesApi, placement_origins_by) == 176 && offsetof(KilnQueriesApi, placement_volume_by) == 184 &&
-          offsetof(KilnQueriesApi, coverage) == 192 && offsetof(KilnQueriesApi, water_lakes) == 200 && offsetof(KilnQueriesApi, water_lake_set) == 208);
-    CHECK(kTable.coverage == &t_coverage && kTable.water_lakes == &kq::t_water_lakes && kTable.water_lake_set == &kq::t_water_lake_set);
+          sizeof(KilnQueriesApi) == 224 && offsetof(KilnQueriesApi, placement_origins_by) == 176 && offsetof(KilnQueriesApi, placement_volume_by) == 184 &&
+          offsetof(KilnQueriesApi, coverage) == 192 && offsetof(KilnQueriesApi, water_lakes) == 200 && offsetof(KilnQueriesApi, water_lake_set) == 208 &&
+          offsetof(KilnQueriesApi, ray_usage) == 216);
+    CHECK(kTable.coverage == &t_coverage && kTable.water_lakes == &kq::t_water_lakes && kTable.water_lake_set == &kq::t_water_lake_set &&
+          kTable.ray_usage == &t_ray_usage && kTable.header.size == sizeof(KilnQueriesApi));
+    CHECK(sizeof(KilnQueryRayUse) == 24 && sizeof(KilnQueryRayUsage) == 64);
     CHECK(sizeof(KilnQueryWaterLake) == 88 && sizeof(KilnQueryWaterLakesResult) == 40 &&
           sizeof(KilnQueryWaterLakeSetRequest) == 24 && sizeof(KilnQueryWaterLakeSetResult) == 120);
     // appended in 0.2.47: extended paths followed by directional doors
@@ -2258,11 +2373,13 @@ int main() {
     test_ray_numbers();
     test_ray_mapping();
     test_budget();
+    test_budget_usage();
     test_config();
     test_entities();
     test_service();
     test_in_program();
     test_ray_charge();
+    test_ray_usage();
     test_entity_dependencies();
     test_placement_origins();
     test_placement_origin_batch();

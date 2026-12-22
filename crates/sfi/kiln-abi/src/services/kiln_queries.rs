@@ -381,6 +381,31 @@ pub struct KilnQueryWaterLakeSetResult {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnQueryRayUse {
+    pub owner: KilnOwner,
+    pub rays: u32,
+    pub refused: u32,
+    pub nanoseconds: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnQueryRayUsage {
+    pub size: u32,
+    pub ok: u32,
+    pub reason: KilnStr,
+    pub step: u64,
+    pub rays: u32,
+    pub refused: u32,
+    pub nanoseconds: u64,
+    pub max_rays: u32,
+    pub max_microseconds: u32,
+    pub owners: u32,
+    pub written: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnQueriesApi {
     pub header: KilnServiceHeader,
     pub ray_voxels: Option<unsafe extern "C" fn(*const KilnQueryRayRequest, *mut KilnQueryRayResult) -> KilnResult>,
@@ -409,4 +434,5 @@ pub struct KilnQueriesApi {
     pub coverage: Option<unsafe extern "C" fn(u32, *const KilnVec3, *const KilnVec3, *mut KilnQueryCoverage) -> KilnResult>,
     pub water_lakes: Option<unsafe extern "C" fn(KilnOwner, *mut KilnQueryWaterLake, u32, *mut KilnQueryWaterLakesResult) -> KilnResult>,
     pub water_lake_set: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryWaterLakeSetRequest, *mut KilnQueryWaterLakeSetResult) -> KilnResult>,
+    pub ray_usage: Option<unsafe extern "C" fn(*mut KilnQueryRayUsage, *mut KilnQueryRayUse, u32) -> KilnResult>,
 }

@@ -207,9 +207,24 @@ public sealed class ModContext
     private static readonly object LiveGate = new();
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModInfo, WeakReference<ModContext>> LiveByInfo = new();
 
+    // A native owner's mod id, kept after the mod unloads: an owner number is never given twice, and a reading of an earlier
+    // step (Queries.RayUsage) names the mod that used it. One short string a loaded instance.
+    private static readonly Dictionary<ulong, string> IdByOwner = new();
+
     internal static void TrackLive(ModContext mod)
     {
-        lock (LiveGate) LiveByInfo.AddOrUpdate(mod.Info, new WeakReference<ModContext>(mod));
+        lock (LiveGate)
+        {
+            LiveByInfo.AddOrUpdate(mod.Info, new WeakReference<ModContext>(mod));
+            if (mod.Owner != 0) IdByOwner[mod.Owner] = mod.Info.Id;
+        }
+    }
+
+    /// <summary>The id of the mod a native owner was made for, also once it unloaded; null for 0 and for an owner that was no
+    /// mod's (Kiln's own owners).</summary>
+    internal static string? IdOfOwner(ulong owner)
+    {
+        lock (LiveGate) return IdByOwner.TryGetValue(owner, out var id) ? id : null;
     }
 
     internal static ModContext? FindLive(ModInfo info)

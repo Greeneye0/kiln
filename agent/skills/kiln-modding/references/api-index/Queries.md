@@ -168,6 +168,7 @@ enum: Voxels, Doors
 - `const MaxWaterPoints = 1024 -> int` `0.2.42` — The former water grid point limit, no longer enforced.
 - `const MaxWaterRise = 16 -> double` `0.2.42` — The former water rise limit, no longer enforced.
 - `static RaycastVoxels(WorldPosition from, WorldPosition to, byte realm = 0) -> VoxelRayResult` — The first voxel surface on the segment from `from` to `to`.
+- `static RayUsage() -> RayBudgetUsage?` `upcoming` — What the shared ray budget (64 rays and 500 microseconds of ray time a server step by default, for every mod and...
 - `static RequestPath(QueryPathRequest request) -> QueryPathTicket` — Asks for a walking route.
 - `static RevalidateBodyPlacement(BodyPlacementCandidate candidate, BodyPlacementRequest request) -> BodyPlacementResult` `0.2.58` — Repeats the checks with the supplied current request.
 - `static VoxelLineOfSight(EntityId from, EntityId to, VoxelSightOptions? options = null) -> VoxelSightResult` — Whether voxels stand between two entities: a voxel ray from one's position to the other's, each with its offset...
@@ -235,6 +236,22 @@ enum: Pending, Found, Partial, NoPath, NoStartNode, NoTargetNode, IterationLimit
 - `Reachable { get; init; } -> bool` — True when a walking route arrives at the target.
 - `Reason { get; init; } -> string?` — Why nothing is known; null when `QueryReachabilityResult.Ok`.
 - `Status { get; init; } -> QueryPathStatus` — How the search that answered ended.
+
+## RayBudgetUsage `upcoming` — What the shared ray budget gave in one finished server step (`Queries.RayUsage`).
+- `MaxRays { get; } -> int` — The rays a step may use: `maxRaysPerStep`.
+- `MaxTime { get; } -> TimeSpan` — The ray time a step may use: `maxRayMicrosecondsPerStep`.
+- `Rays { get; } -> int` — Rays the budget gave in it, of `RayBudgetUsage.MaxRays`.
+- `Refused { get; } -> int` — Rays it refused with `BudgetExceeded`.
+- `Step { get; } -> ulong` — The server step read: the one before the step that runs now.
+- `Time { get; } -> TimeSpan` — The game's ray time in it, of `RayBudgetUsage.MaxTime`.
+- `Users { get; } -> IReadOnlyList<RayBudgetUser>` — Who asked in the step, given or refused, in the order each first asked.
+
+## RayBudgetUser `upcoming` — One user of the shared ray budget in a step (`Queries.RayUsage`).
+- `Name { get; } -> string` — Who: the mod's id, also of a mod unloaded since; `kiln` for Kiln's own rays (its native users, and its services when...
+- `Owner { get; } -> ulong` — The native owner the rays were asked for (0: Kiln's own).
+- `Rays { get; } -> int` — Rays the budget gave it: the game was asked.
+- `Refused { get; } -> int` — Rays refused with `BudgetExceeded`.
+- `Time { get; } -> TimeSpan` — The game's ray time of its rays, as the budget counts it.
 
 ## VoxelRayHit `0.2.3` — Where a voxel ray met the first voxel surface: terrain or building voxels, nothing else.
 - `VoxelRayHit(WorldPosition Position, double Distance, uint Material, ushort Voxel)`
