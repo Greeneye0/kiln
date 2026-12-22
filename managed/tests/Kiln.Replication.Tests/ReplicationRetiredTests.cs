@@ -104,6 +104,12 @@ public sealed class ReplicationRetiredTests : IDisposable
             Replication.RemapItems(Peers.All).Dispose();
             return "remap";
         }));
+        // no peers: 33.23 looked at them after the tick check, so off the tick the tick refusal is the answer
+        Assert.Equal(["ArgumentNullException: Value cannot be null. (Parameter 'peers')", Tick("Replication.RemapItems"), "remap"], Shapes(kiln, dead, () =>
+        {
+            Replication.RemapItems(null!).Dispose();
+            return "remap";
+        }));
         Assert.NotEmpty(kiln.FindLogs("Replication.Stats was called after the mod unloaded, so it did nothing"));
     }
 
@@ -186,6 +192,7 @@ public sealed class ReplicationRetiredTests : IDisposable
             return answer!;
         }
         Assert.Equal(Tick("Replication.Stats"), OffTick(live, () => $"stats {Replication.Stats().Count}"));
+        Assert.Equal(Tick("Replication.RemapItems"), OffTick(live, () => $"remap {Replication.RemapItems(null!)}"));
         Assert.Equal(Tick("Replication.Filter"), OffTick(live, () => Handle(Replication.Filter<FakeFuel>(Peers.All, (ref FakeFuel _, in FilterContext _) => { }))));
 
         var boot = HostAccess.CreateContext(new ModInfo("repl-boot", "repl-boot", "1.0.0", Path.GetTempPath()), 7390, Path.GetTempPath());
