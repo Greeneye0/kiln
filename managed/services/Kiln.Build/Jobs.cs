@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
 namespace Kiln;
 
 /// <summary>One server-wide job budget, shared by every mod and job. Since 0.2.0-dev.32.18 a job given its own pace
@@ -76,7 +79,12 @@ public sealed partial class BuildJob
     private readonly CellBox _box;
     private Func<CellPos, Voxel, Voxel>? _edit;
     private readonly BuildTransaction _transaction;
-    private readonly ModContext? _mod;
+    private readonly ModContext? _mod;  // the mod the job's kernel runs as
+    // The mod whose unload cancels it: _mod, and the calling mod of an await that had no mod on its thread.
+    private readonly ModContext? _lifetime;
+    // What a late call gets (Kiln 1.0, services/README.md "Late calls"): completed, canceled, and no member of it throws.
+    private readonly bool _inert;
+    private const string Unloaded = "the calling mod has unloaded";
     private readonly TaskCompletionSource<BuildJobResult> _completed = new();
     private JournalReversal? _rollback;
     private CellSlabs? _slabs;
@@ -92,9 +100,10 @@ public sealed partial class BuildJob
     // Open holds (Hold, since 0.2.0-dev.32.18): the job finishes only when its cells are done and this is 0. Released
     // with Interlocked from any thread; read on the tick.
     private int _holds;
-    internal BuildJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, BuildOptions options)
+    internal BuildJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, BuildOptions options, ModContext? lifetime)
     {
-        _box = box; _edit = edit; _transaction = new(options, jobOwned: true); _mod = ModContext.CurrentMod;
+        _mod = ModContext.CurrentMod; _lifetime = lifetime;
+        _box = box; _edit = edit; _transaction = new(options, lifetime, jobOwned: true);
         _cellsPerTick = options.CellsPerTick; _millisecondsPerTick = options.MillisecondsPerTick;
         // Up front, from the box: a job records at most every cell of it. Over the owner's bound the entry survives only
         // while it is the owner's newest (neither bound evicts that), so say so now instead of refusing.
@@ -103,7 +112,14 @@ public sealed partial class BuildJob
             : box.Count > depth.Cells ? $"the job can record {box.Count} cells, above {_transaction.Owner}'s history limit of {depth.Cells} cells; it stays undoable only while it is that owner's newest edit"
             : "";
         Set(BuildJobState.Waiting, "waiting for a server tick");
-        if (_mod is not null) _mod.Retiring += Cancel;
+        _lifetime?.TryOnRetiring(Cancel);
+    }
+    private BuildJob(CellBox box, BuildOptions? options, BuildPatchSet? set)
+    {
+        _box = box; _patches = set; _inert = true; _cancel = true; _notUndoable = "";
+        _transaction = BuildTransaction.Inert(options, jobOwned: true);
+        Set(BuildJobState.Completed, Unloaded);
+        _completed.SetResult(new(false, true, true, 0, Unloaded));
     }
     /// <summary>Latest immutable progress snapshot. Tick thread.</summary>
     public BuildJobProgress Progress { get; private set; }
@@ -127,24 +143,28 @@ public sealed partial class BuildJob
     /// holding mod unloading, when another mod took the hold (that releases the hold); or the server stopping (that ends
     /// every job unfinished, see <see cref="Completed"/>'s Reason). Tick thread. Since 0.2.0-dev.32.18.</summary>
     /// <returns>The hold; dispose it when your last call has joined.</returns>
+    /// <remarks>A late call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) gets a
+    /// hold that holds nothing, as every call does on the job a late <see cref="Build.StartJob"/> returned. Since 1.0.</remarks>
     /// <exception cref="InvalidOperationException">The job has completed, or its cancel or rollback has begun (no more
     /// calls can join it).</exception>
-    [TickThreadOnly]
+    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining)]
     public IDisposable Hold()
     {
+        if (_inert || !ModContext.TryCallerOrRetired("BuildJob.Hold", Assembly.GetCallingAssembly(), out var holder))
+            return new JobHold(this, null, released: true);
         Services.RequireTickThread("BuildJob.Hold");
         if (Completed.IsCompleted) throw new InvalidOperationException("the build job has completed; a hold cannot reopen its edit");
         if (_cancel || _rollbackRequested) throw new InvalidOperationException("the build job is canceling or rolling back; no more edits can join it");
-        var holder = ModContext.CurrentMod;
+        if (ModContext.LateCall("BuildJob.Hold", holder)) return new JobHold(this, null, released: true);  // the retired instance
         Interlocked.Increment(ref _holds);
-        var hold = new JobHold(this, holder is null || ReferenceEquals(holder, _mod) ? null : holder);
-        // The job's own mod unloading cancels the job (Retiring += Cancel); another mod's unload releases its holds.
-        if (hold.Holder is not null) hold.Holder.Retiring += hold.Dispose;
+        var hold = new JobHold(this, holder is null || ReferenceEquals(holder, _lifetime) ? null : holder);
+        // The job's own mod unloading cancels the job (Cancel); another mod's unload releases its holds.
+        if (hold.Holder is not null && !hold.Holder.TryOnRetiring(hold.Dispose)) hold.Dispose();
         return hold;
     }
-    private sealed class JobHold(BuildJob job, ModContext? holder) : IDisposable
+    private sealed class JobHold(BuildJob job, ModContext? holder, bool released = false) : IDisposable
     {
-        private int _released;
+        private int _released = released ? 1 : 0;
         public ModContext? Holder { get; } = holder;
         public void Dispose()
         {
@@ -185,6 +205,7 @@ public sealed partial class BuildJob
     [TickThreadOnly]
     public void Cancel()
     {
+        if (_inert) return;
         Services.RequireTickThread("BuildJob.Cancel");
         if (!Completed.IsCompleted) { _cancel = true; _transaction.Seal(); }
     }
@@ -193,7 +214,7 @@ public sealed partial class BuildJob
     internal void EndSession()
     {
         if (Completed.IsCompleted) return;
-        if (_mod is not null) _mod.Retiring -= Cancel;
+        if (_lifetime is not null) _lifetime.Retiring -= Cancel;
         var complete = !_transaction.Entry.HasContent && !_transaction.PendingWater;
         _transaction.Seal();
         _transaction.FinishJob(false);
@@ -328,7 +349,7 @@ public sealed partial class BuildJob
         // Every way a job's writes end well comes here (since 0.2.0-dev.32.18): holds keep a finished edit open, and the
         // next visit asks again. A rollback's end (success false) never waits for them.
         if (success && HeldOpen()) return;
-        if (_mod is not null) _mod.Retiring -= Cancel;
+        if (_lifetime is not null) _lifetime.Retiring -= Cancel;
         // An incomplete rollback keeps a recoverable history record, rather than losing the part that may remain.
         var id = _transaction.FinishJob(success || !rollbackComplete);
         if (!rollbackComplete) _reason += "; rollback left later changes or could not restore every write";
@@ -373,9 +394,13 @@ public static partial class Build
     /// depend on it. Since 0.2.0-dev.32.18 a job can have its own pace (<see cref="BuildOptions.CellsPerTick"/>,
     /// <see cref="BuildOptions.MillisecondsPerTick"/>) instead of sharing the server's, and <see cref="BuildJob.Hold"/>
     /// keeps its edit open for the caller's later calls.</summary>
-    [TickThreadOnly, RequiresCapability("build.jobs")]
+    /// <remarks>A late call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) starts
+    /// nothing: the returned job is already completed and canceled, and calls edit for no cell. Since 1.0.</remarks>
+    [TickThreadOnly, RequiresCapability("build.jobs"), MethodImpl(MethodImplOptions.NoInlining)]
     public static BuildJob StartJob(CellBox box, Func<CellPos, Voxel, Voxel> edit, BuildOptions? options = null)
     {
+        if (!ModContext.TryCallerOrRetired("Build.StartJob", Assembly.GetCallingAssembly(), out var mod, edit))
+            return new BuildJob(box, options, null);
         Ensure("Build.StartJob");
         if (Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle)
             throw new InvalidOperationException("cannot start a build job while the server is stopping or no server world runs");
@@ -390,8 +415,9 @@ public static partial class Build
             throw new ArgumentException("jobs require their own journal, loaded writes, a nonnegative timeout (or Timeout.InfiniteTimeSpan) " +
                                         "and no dry run", nameof(options));
         CheckJobPace(o);
+        if (ModContext.LateCall("Build.StartJob", mod)) return new BuildJob(box, o, null);  // the retired instance
         EnsurePump();
-        var job = new BuildJob(box, edit, o);
+        var job = new BuildJob(box, edit, o, mod);
         Jobs.Add(job);
         return job;
     }
