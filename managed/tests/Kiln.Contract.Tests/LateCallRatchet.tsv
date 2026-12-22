@@ -33,7 +33,7 @@ Kiln.Abilities/Spells/SpellEvents.cs	1	7	1
 Kiln.Abilities/Summons.cs	3	0	0
 Kiln.Abilities/ZoneLine.cs	1	0	0
 Kiln.Audio/AudioRelay.cs	1	0	0
-Kiln.Audio/GamepadVibration.cs	2	2	1
+Kiln.Audio/GamepadVibration.cs	1	2	0
 Kiln.Audio/Sound.cs	3	0	0
 Kiln.Audio/Voiceover.cs	1	0	0
 Kiln.Blocks/Abilities/SummonLoot.cs	1	0	0

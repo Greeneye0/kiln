@@ -164,6 +164,29 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
     }
 
     [Fact]
+    public void A_late_subscription_adds_no_handler_and_a_live_mods_own_thread_is_that_mods()
+    {
+        // Kiln 1.0's late calls: a gone mod's thread, timer or await subscribes nothing, where its handler was kept as Kiln's
+        var gone = HostAccess.CreateContext(new ModInfo("late.rumble", "late.rumble", "1.0.0", "."), 63, ".");
+        TestKit.LateCalls.LateCall(gone, () => Audio.OnGamepadVibration(_ => { }).Dispose(), () => (GamepadVibrations.Count, Got().Length));
+        TestKit.LateCalls.LateCall(gone, () => Audio.OnGamepadVibration(_ => { }), () => (GamepadVibrations.Count, Got().Length));
+
+        var live = HostAccess.CreateContext(new ModInfo("live.rumble", "live.rumble", "1.0.0", "."), 64, ".");
+        HostAccess.Current = null;
+        var backend = (OfflineBackend)Kiln.Backend.Current;
+        backend.TickThread = false;  // the mod's own thread is not the tick thread
+        var flow = ModAttribution.Enter(live);
+        var thread = new Thread(() => Audio.OnGamepadVibration(_ => { }));
+        thread.Start();
+        ModAttribution.Restore(flow);
+        thread.Join();
+        backend.TickThread = true;
+        Assert.Equal(1, GamepadVibrations.Count);
+        live.Retire();
+        Assert.Equal(0, GamepadVibrations.Count);  // its unload takes it out
+    }
+
+    [Fact]
     public void A_handler_runs_as_its_mod_logs_its_first_throw_and_ends_with_the_mod()
     {
         var other = HostAccess.CreateContext(new ModInfo("thumper", "Thumper", "1.0.0", "."), 62, ".");
