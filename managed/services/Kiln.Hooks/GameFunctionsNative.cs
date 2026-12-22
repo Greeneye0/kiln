@@ -363,7 +363,7 @@ internal static unsafe class GameFunctionsNative
         Unavailable => "unavailable",
         WrongThread => "wrong thread",
         BufferTooSmall => "buffer too small",
-        Revoked => "owner revoked",
+        Revoked => "the mod has unloaded",
         Internal => "internal error",
         HooksNative.SigMismatch => "the function's code does not fit its signature descriptor",
         HooksNative.SigUnknown => "the function's code could not be followed far enough to verify its signature",
