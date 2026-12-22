@@ -6,6 +6,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 
 namespace Kiln;
 
@@ -485,6 +486,42 @@ public static class Overrides
 
     private const string SetApi = "ReflectedResource.Set";
 
+    // A caller-supplied value that is not one of the types ResourceLayout.Encode accepts: formatted once before any lock,
+    // so mod ToString/IFormattable code never runs under kiln.content's store lock or Overrides.Gate, while preserving
+    // the exact refusal text (and never letting a custom ToString value pass as a string/number/GUID).
+    private sealed class RefusedValue
+    {
+        private readonly string? _text;
+        private readonly ExceptionDispatchInfo? _error;
+
+        public RefusedValue(string text) => _text = text;
+        public RefusedValue(Exception error) => _error = ExceptionDispatchInfo.Capture(error);
+
+        public override string ToString()
+        {
+            _error?.Throw();
+            return _text ?? "";
+        }
+    }
+
+    private static object? SnapshotValue(object? value)
+    {
+        switch (value)
+        {
+            case null:
+            case bool:
+            case sbyte or byte or short or ushort or int or uint or long or ulong:
+            case float or double or decimal or char:
+            case string or Guid or Enum:
+                return value;
+            case byte[] raw:
+                return raw.Length == 16 ? (byte[])raw.Clone() : raw;
+            default:
+                try { return new RefusedValue($"{value}"); }
+                catch (Exception e) { return new RefusedValue(e); }
+        }
+    }
+
     // calling: the assembly of the code that called the handle, where no mod runs on the thread (SetField, RestoreField,
     // RestoreResource); null: not known.
     internal static OverrideResult SetField(ResourceId id, GameType type, string path, object? value, ModContext? captured = null, Assembly? calling = null)
@@ -492,6 +529,7 @@ public static class Overrides
         if (!ResourceStore.Available || SharedOwner == 0)
             return new(OverrideStatus.Unavailable, "kiln.assets is not running here: nothing was changed");
         if (!TryWho(SetApi, calling, captured, null, out var who)) return Late($"{path} of {id.Describe(type)}");
+        value = SnapshotValue(value);
         OverrideResult result;
         using (var locks = EnterFields())                              // kiln.content's store lock and Gate
             result = locks.Refused
@@ -672,6 +710,7 @@ public static class Overrides
     {
         if (!TryWho("ReflectedResource.Restore", calling, captured, null, out var who)) return false;
         var removed = 0;
+        string? warn = null;
         using (var locks = EnterFields())                              // kiln.content's store lock and Gate
         {
             if (!Resources.TryGetValue(id, out var st)) return false;
@@ -679,14 +718,20 @@ public static class Overrides
             if (locks.Refused)
             {
                 if (st.Claims.Any(c => c.Holder == who && Overlaps(c, spot.Offset, spot.Type.Size)))
-                    Say(who, LogLevel.Warn, "overrides: " + NotGivenBack($"{path} of {id.Describe(type)}"));
-                return false;
+                    warn = "overrides: " + NotGivenBack($"{path} of {id.Describe(type)}");
             }
-            removed = st.Claims.RemoveAll(c => c.Holder == who && Overlaps(c, spot.Offset, spot.Type.Size));
-            if (removed == 0) return false;
-            if (Recompose(id, st) is { } problem && problem != NotServed) Say(who, LogLevel.Warn, $"overrides: {path} of {id.Describe(type)}: {problem}");
-            if (st.Claims.Count == 0) Resources.Remove(id);
+            else
+            {
+                removed = st.Claims.RemoveAll(c => c.Holder == who && Overlaps(c, spot.Offset, spot.Type.Size));
+                if (removed != 0)
+                {
+                    if (Recompose(id, st) is { } problem && problem != NotServed) warn = $"overrides: {path} of {id.Describe(type)}: {problem}";
+                    if (st.Claims.Count == 0) Resources.Remove(id);
+                }
+            }
         }
+        if (warn != null) Say(who, LogLevel.Warn, warn);
+        if (removed == 0) return false;
         Say(who, LogLevel.Debug, $"overrides: {who.Mod} gave back {path} of {id.Describe(type)}");
         return true;
     }
@@ -694,20 +739,26 @@ public static class Overrides
     internal static int RestoreResource(ResourceId id, ModContext? captured = null, Assembly? calling = null)
     {
         if (!TryWho("ReflectedResource.RestoreAll", calling, captured, null, out var who)) return 0;
-        int removed;
+        var removed = 0;
+        string? warn = null;
         using (var locks = EnterFields())                              // kiln.content's store lock and Gate
         {
             if (locks.Refused)
             {
-                if (FieldsLeft((r, _, c) => r == id && c.Holder == who) is { Length: > 0 } left) Say(who, LogLevel.Warn, "overrides: " + NotGivenBack(left));
-                return 0;
+                if (FieldsLeft((r, _, c) => r == id && c.Holder == who) is { Length: > 0 } left) warn = "overrides: " + NotGivenBack(left);
             }
-            if (!Resources.TryGetValue(id, out var st)) return 0;
-            removed = st.Claims.RemoveAll(c => c.Holder == who);
-            if (removed == 0) return 0;
-            if (Recompose(id, st) is { } problem && problem != NotServed) Say(who, LogLevel.Warn, $"overrides: {id.Describe(st.Type)}: {problem}");
-            if (st.Claims.Count == 0) Resources.Remove(id);
+            else if (Resources.TryGetValue(id, out var st))
+            {
+                removed = st.Claims.RemoveAll(c => c.Holder == who);
+                if (removed != 0)
+                {
+                    if (Recompose(id, st) is { } problem && problem != NotServed) warn = $"overrides: {id.Describe(st.Type)}: {problem}";
+                    if (st.Claims.Count == 0) Resources.Remove(id);
+                }
+            }
         }
+        if (warn != null) Say(who, LogLevel.Warn, warn);
+        if (removed == 0) return 0;
         Say(who, LogLevel.Debug, $"overrides: {who.Mod} gave back {removed} field(s) of {id.Describe(null)}");
         return removed;
     }

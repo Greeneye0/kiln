@@ -405,6 +405,122 @@ public partial class ReflectedResourceTests
         maker.Retire();
     }
 
+    private sealed class HangValue(ManualResetEventSlim entered, ManualResetEventSlim release, string text)
+    {
+        public override string ToString()
+        {
+            entered.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("test did not release HangValue");
+            return text;
+        }
+    }
+
+    private sealed class HangFormattable(ManualResetEventSlim entered, ManualResetEventSlim release, string text) : IFormattable
+    {
+        public string ToString(string? format, IFormatProvider? formatProvider)
+        {
+            entered.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("test did not release HangFormattable");
+            return text;
+        }
+
+        public override string ToString() => ToString(null, null);
+    }
+
+    private sealed class CustomTextValue(string text)
+    {
+        public override string ToString() => text;
+    }
+
+    private sealed class ThrowingToStringValue
+    {
+        public override string ToString() => throw new InvalidOperationException("boom from ToString");
+    }
+
+    [Fact]
+    public void A_blocking_value_ToString_in_Set_does_not_hold_the_store_lock_or_Overrides_Gate()
+    {
+        using var rules = new FakeRules(_game, Backend) { StoreWait = TimeSpan.FromMilliseconds(500) };
+        var modA = NewMod("hang-a");
+        var modB = NewMod("other-b");
+        try
+        {
+            var sword = As(modA, () => Res(Sword));
+            var shield = As(modB, () => Res(Shield));
+
+            foreach (var (field, makeValue, expectedMessage, setVal) in new (string, Func<ManualResetEventSlim, ManualResetEventSlim, object>, string, int)[]
+            {
+                ("stack", (e, r) => new HangValue(e, r, "42"), "stack takes a whole number, not 42", 9),
+                ("weight", (e, r) => new HangFormattable(e, r, "bad-float"), "weight takes a number, not bad-float", 10),
+                ("reference", (e, r) => new HangValue(e, r, "not-a-guid"), "reference takes a GUID (or its text), not not-a-guid", 11),
+            })
+            {
+                using var entered = new ManualResetEventSlim();
+                using var release = new ManualResetEventSlim();
+                Exception? caught = null;
+                var val = makeValue(entered, release);
+                var setter = new Thread(() =>
+                {
+                    try { sword.Set(field, val); }
+                    catch (Exception ex) { caught = ex; }
+                });
+                setter.Start();
+                try
+                {
+                    Assert.True(entered.Wait(TimeSpan.FromSeconds(5)), $"Set({field}) did not call value formatting");
+                    // Another thread must get through both kiln.content's store lock and Overrides.Gate within 1 s.
+                    OverrideResult? otherResult = null;
+                    var otherDone = Task.Run(() =>
+                    {
+                        rules.ContentWrite();
+                        _ = Overrides.HolderOf("any");
+                        otherResult = shield.Set("stack", setVal);
+                    });
+                    Assert.True(otherDone.Wait(TimeSpan.FromSeconds(1)),
+                        $"Set({field}) held kiln.content's store lock or Overrides.Gate across value formatting");
+                    Assert.False(rules.StoreWaitTimedOut, $"Set({field}) held kiln.content's store lock across value formatting");
+                    Assert.True(otherResult!.Ok, otherResult.Message);
+                }
+                finally
+                {
+                    release.Set();
+                    Assert.True(setter.Join(TimeSpan.FromSeconds(5)));
+                }
+                var argEx = Assert.IsType<ArgumentException>(caught);
+                Assert.Equal(expectedMessage, argEx.Message);
+            }
+        }
+        finally
+        {
+            modA.Retire();
+            modB.Retire();
+        }
+    }
+
+    [Fact]
+    public void A_custom_value_refusal_preserves_exact_messages_and_exceptions()
+    {
+        using var rules = new FakeRules(_game, Backend);
+        var mod = NewMod("custom-val");
+        try
+        {
+            var sword = As(mod, () => Res(Sword));
+            Assert.Equal("stack takes a whole number, not 42",
+                Assert.Throws<ArgumentException>(() => sword.Set("stack", new CustomTextValue("42"))).Message);
+            Assert.Equal("rarity takes a whole number or a name, not Rare",
+                Assert.Throws<ArgumentException>(() => sword.Set("rarity", new CustomTextValue("Rare"))).Message);
+            Assert.Equal($"reference takes a GUID (or its text), not {Target}",
+                Assert.Throws<ArgumentException>(() => sword.Set("reference", new CustomTextValue(Target.ToString()))).Message);
+            Assert.Equal("flag is a bool: true, false, 0 or 1",
+                Assert.Throws<ArgumentException>(() => sword.Set("flag", new ThrowingToStringValue())).Message);
+            Assert.Equal("boom from ToString",
+                Assert.Throws<InvalidOperationException>(() => sword.Set("stack", new ThrowingToStringValue())).Message);
+            var ok = sword.Set("reference", Target.ToByteArray());
+            Assert.True(ok.Ok, ok.Message);
+        }
+        finally { mod.Retire(); }
+    }
+
     private sealed partial class FakeGame
     {
         /// <summary>An override of another owner (a data rule's bytes, say), as kiln.assets serves it.</summary>
