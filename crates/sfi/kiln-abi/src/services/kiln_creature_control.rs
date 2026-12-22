@@ -278,6 +278,7 @@ pub struct KilnFlightReading {
     pub landing: KilnLandingCheck,
     pub landing_broken: u32,
     pub reserved: u32,
+    pub attitude: [f32; 4],
 }
 
 #[repr(C)]
