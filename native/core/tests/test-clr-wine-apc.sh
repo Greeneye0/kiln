@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# core/src/clr_apc.h under plain Wine, no game and no window: a loop on one thread must not stop a collection, and with it
-# every managed thread. Three loops with the guard must keep running; then one without it, only reported: it freezes in
-# every Wine seen up to 11.23 (a Wine where it does not needs no guard). Needs wine, dotnet and the xwin SDK (clang-cl).
+# core/src/clr_apc.h under plain Wine, no game and no window. With the guard: three loops on one thread must not stop a
+# collection, and with it every managed thread; then loops whose results are checked run through many collections, since
+# the registers of a stopped thread must come back whole. Last, one loop without the guard, only reported: it freezes in
+# every Wine 11 seen up to 11.23 (where it does not, the guard is not needed). Fails when Wine, .NET or the build is missing.
 #   KILN_OUT=<build dir> [KILN_TEST_WINE=<wine binary>] native/core/tests/test-clr-wine-apc.sh
+# By hand, also with KILN_TEST_NO_APC_GUARD=1 (no guard) or KILN_TEST_KEEP_AVX512=1 (the guard without its AVX-512 part):
+#   ... test-clr-wine-apc.sh <loop>,<context>...              cases of clr_wine_apc/Program.cs
+#   ... test-clr-wine-apc.sh gc|hooks|stress|load <seconds>   one long run of clr_wine_apc/Stress.cs
+# Needs wine, dotnet and the xwin SDK (clang-cl).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 export KILN_OUT=${KILN_OUT:-$here/../../build}
@@ -21,9 +26,12 @@ trap '"$(dirname "$(command -v "$wine")")/wineserver" -k 2>/dev/null || true' EX
 # mscoree is off only here (no Mono offer): .NET's own files need it to load
 [[ -f $WINEPREFIX/system.reg ]] || WINEDLLOVERRIDES="mscoree=;mshtml=" "$wine" wineboot -i >/dev/null 2>&1
 export WINEDLLOVERRIDES="winedbg.exe=d"
+host() { timeout -k 10 "$1" "$wine" "$run/app/clr-wine-apc-host.exe" "${@:2}"; }
+if (($#)); then host 600 "$@"; exit; fi
 rc=0
-timeout -k 10 120 "$wine" "$run/app/clr-wine-apc-host.exe" empty,mod calls,mod calls,default sleep,mod || rc=$?
+host 300 empty,mod calls,mod calls,default sleep,mod || rc=$?
+host 100 gc 10 || rc=$?
 echo "without the guard (reported only):"
-KILN_TEST_NO_APC_GUARD=1 timeout -k 10 60 "$wine" "$run/app/clr-wine-apc-host.exe" calls,mod || true
-((rc == 0)) && echo "PASS: no loop stopped a collection" || echo "FAIL: rc $rc"
+KILN_TEST_NO_APC_GUARD=1 host 100 calls,mod || true
+((rc == 0)) && echo "PASS: no loop stopped a collection, and none lost a register" || echo "FAIL: rc $rc"
 exit "$rc"

@@ -139,8 +139,12 @@ static bool load_host() {
     {
         WineApcGuard guard;  // the first delegate loads and starts coreclr.dll
         get_delegate(ctx, kHdtLoadAssembly, reinterpret_cast<void**>(&load));
-        if (guard.applied()) KLOG_I("clr: Wine: garbage collections stop threads with SuspendThread, so a mod's long loop cannot stop the game");
-        else if (guard.wine()) KLOG_W("clr: Wine: coreclr.dll was not reached; a mod's long loop without system calls can stop the game during a garbage collection");
+        if (guard.wine() && !guard.uses_suspend())
+            KLOG_W("clr: Wine: .NET did not start the way Kiln prepares it (it was in the process before, or it is another build); a mod's long loop without system calls can stop the game at a garbage collection");
+        else if (guard.wine() && !can_interrupt())
+            KLOG_W("clr: Wine: this Wine is too old to interrupt a computing thread for .NET; a mod's long loop without system calls stops the game at the next garbage collection (GE-Proton 11 can)");
+        else if (guard.wine())
+            KLOG_I("clr: Wine: garbage collections stop threads with SuspendThread, so a mod's long loop does not stop the game; .NET runs without AVX-512, which Wine does not save for a stopped thread");
     }
     get_delegate(ctx, kHdtGetFunctionPointer, reinterpret_cast<void**>(&get_fn));
     get_delegate(ctx, kHdtLoadAssemblyAndGetFunctionPointer, reinterpret_cast<void**>(&load_isolated));
