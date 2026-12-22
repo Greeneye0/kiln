@@ -1113,7 +1113,7 @@ int write_repair(uint8_t* iter, uint8_t* u, const int* strip, int ns, const int*
 // made to pass the game's own join check (save_repair.h) instead of the game resetting the whole tree. Only what the check would
 // reject changes: a level above its node's maxLevel is cut to it, an unlocked node no root reaches any more is taken out. Points are
 // derived, never stored, so theirs are free again. Recorded like the strip (GameNodesRefundedEvent: a cut level is its node with
-// the levels taken back).
+// the levels taken back). kiln#395: a node that may hang on a game node past position 255 stays (save_repair.h, plan_combined).
 void repair_list(uint8_t* iter, const repair::Graph& graph) {
     uint32_t ids[256];
     uint8_t levels[256];
@@ -1121,6 +1121,15 @@ void repair_list(uint8_t* iter, const repair::Graph& graph) {
     if (!read_list(iter, ids, levels, &u)) return;
     repair::Plan plan;
     if (!shadow::repair_plan_for(u, ids, levels, 256, &plan)) plan = repair::plan(graph, ids, levels, 256);
+    static std::atomic<bool> said{false};
+    if (graph.unseen && !said.load(std::memory_order_relaxed)) {
+        repair::Plan listed;  // what would go if only the list counted
+        if (!shadow::repair_plan_for(u, ids, levels, 256, &listed, false)) listed = repair::plan(graph, ids, levels, 256, false);
+        if (listed.strip.size() > plan.strip.size() && !said.exchange(true))
+            SI("a joining character has %zu learned node(s) that no known path links to a root, but game nodes past position 255 may: which "
+               "of those are learned only the mod that added them knows, so Kiln leaves them to the join check (said once)",
+               listed.strip.size() - plan.strip.size());
+    }
     if (plan.empty()) return;
     int strip[256], lslots[256];
     uint8_t lbytes[256];

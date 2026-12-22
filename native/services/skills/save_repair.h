@@ -14,6 +14,11 @@
 //    reached. A root's own bit is not set by seeding it.
 // The repair keeps everything those rules accept and changes only what they would reject: a level above the node's maxLevel is
 // cut to it, and an unlocked node the walk does not reach is taken out (its points come back: points are derived, never stored).
+//
+// kiln#395: a game tree another mod made bigger than 256 nodes. The game has 256 mask bits, one per tree position, so only that mod
+// knows whether a character has learned a game node past position 255 ("unseen" here). Kiln never calls a tree disconnected, and
+// never takes a node out, for state it can't see: an unseen node counts as learned wherever a "no" would follow from it, and as
+// not learned wherever a "yes" would. A tree of 256 nodes or fewer has no unseen node, and nothing here differs for it.
 #pragma once
 #include <algorithm>
 #include <cstdint>
@@ -27,11 +32,17 @@
 
 namespace kiln::skills::repair {
 
+// kiln-game-value: kept: PlayerSkillsUi's mask bits, one per tree index (SkillUiRebuild; docs/re/abilities.md)
+inline constexpr uint32_t kMaskBits = 256;
+
 struct Graph {
     std::vector<RepairNode> nodes;
     std::unordered_map<uint32_t, size_t> at;  // id -> nodes index
     std::vector<uint32_t> roots;              // type Root, in tree order (the game's root list)
+    bool unseen = false;                      // kiln#395: a node that isn't a root sits past the mask bits
 };
+
+inline bool is_unseen(const RepairNode& n) { return n.index >= kMaskBits && n.type != kRoot; }
 
 inline Graph make_graph(std::vector<RepairNode> nodes) {
     Graph g;
@@ -39,6 +50,7 @@ inline Graph make_graph(std::vector<RepairNode> nodes) {
     for (size_t i = 0; i < g.nodes.size(); ++i) {
         g.at.emplace(g.nodes[i].id, i);
         if (g.nodes[i].type == kRoot) g.roots.push_back(g.nodes[i].id);
+        g.unseen |= is_unseen(g.nodes[i]);
     }
     return g;
 }
@@ -175,9 +187,12 @@ struct Plan {
 
 // kiln#323: login repair over the combined native + shadow graph. When bridges_enabled is false (or sg is null, or
 // shadow_unlocked answers false for every shadow node), this reduces exactly to the game's native-only walk.
+// kiln#395: the list holds ids, so an unseen node in it is known to be learned; one that isn't may still be (the other mod's own
+// store). unseen_learned true: it counts as learned, so only what is cut off either way is taken out. False: only what the list
+// says counts (could_shadow_bridge_any, and the login guard's log line about what it left).
 template <class IsShadowUnlocked>
 inline Plan plan_combined(const Graph& g, const ShadowGraph* sg, bool bridges_enabled, IsShadowUnlocked&& shadow_unlocked,
-                          const uint32_t* ids, const uint8_t* level_bytes, int slots) {
+                          const uint32_t* ids, const uint8_t* level_bytes, int slots, bool unseen_learned = true) {
     Plan p;
     std::unordered_map<uint32_t, int> slot_of;  // first slot of an id
     std::vector<uint8_t> lv(level_bytes, level_bytes + slots);
@@ -198,8 +213,9 @@ inline Plan plan_combined(const Graph& g, const ShadowGraph* sg, bool bridges_en
         const RepairNode& n = g.nodes[g.at.at(id)];
         return n.max_level == 0 || lv[s->second] >= 0x20;
     };
+    auto walkable = [&](uint32_t id) { return unlocked(id) || (unseen_learned && is_unseen(g.nodes[g.at.at(id)])); };
     std::unordered_set<uint32_t> reached_native, reached_shadow;
-    walk_combined(g, sg, bridges_enabled, unlocked, shadow_unlocked, reached_native, reached_shadow);
+    walk_combined(g, sg, bridges_enabled, walkable, shadow_unlocked, reached_native, reached_shadow);
     for (auto& [id, slot] : slot_of)
         if (unlocked(id) && !reached_native.count(id)) p.strip.push_back(slot);
     std::sort(p.strip.begin(), p.strip.end());
@@ -210,25 +226,29 @@ inline Plan plan_combined(const Graph& g, const ShadowGraph* sg, bool bridges_en
 
 // ids / level bytes: the list's `slots` entries (id 0 = a free slot). Ids the graph does not know are left alone (the login
 // guard's strip takes out unknown ids before this; a shadow node's id is moved into the shadow table).
-inline Plan plan(const Graph& g, const uint32_t* ids, const uint8_t* level_bytes, int slots) {
-    return plan_combined(g, nullptr, false, [](uint32_t) { return false; }, ids, level_bytes, slots);
+inline Plan plan(const Graph& g, const uint32_t* ids, const uint8_t* level_bytes, int slots, bool unseen_learned = true) {
+    return plan_combined(g, nullptr, false, [](uint32_t) { return false; }, ids, level_bytes, slots, unseen_learned);
 }
 
 // True when the character's native list currently has at least one unreached node that could be kept if carried shadow data
 // unlocked one or more shadow nodes of this tree (so the login guard should wait briefly for gameShadow before repairing).
+// kiln#395: on what the list says alone. A node that may hang on an unseen one is worth the wait: without the shadow node that
+// holds it, the join check itself could say "not connected".
 template <class IsShadowUnlocked>
 inline bool could_shadow_bridge_any(const Graph& g, const ShadowGraph* sg, bool bridges_enabled, IsShadowUnlocked&& cur_shadow,
                                     const uint32_t* ids, const uint8_t* level_bytes, int slots) {
     if (!bridges_enabled || !sg || sg->native_to_shadow.empty()) return false;
-    const Plan cur = plan_combined(g, sg, true, cur_shadow, ids, level_bytes, slots);
+    const Plan cur = plan_combined(g, sg, true, cur_shadow, ids, level_bytes, slots, false);
     if (cur.strip.empty()) return false;
-    const Plan best = plan_combined(g, sg, true, [](uint32_t) { return true; }, ids, level_bytes, slots);
+    const Plan best = plan_combined(g, sg, true, [](uint32_t) { return true; }, ids, level_bytes, slots, false);
     return best.strip.size() < cur.strip.size();
 }
 
 // Combined connectivity check matching the game's TreeConnected(ui, tree) on PlayerSkillsUi masks[4] plus the shadow table.
 // check_shadow_nodes: true during unlearn (no shadow node may be left stranded either), false inside LoginCheck (an orphaned
 // shadow entry in carried data must never make the game wipe the character's valid native tree).
+// kiln#395: false only for what is cut off whatever the unseen nodes are (they count as learned, and none of them is asked for).
+// On a tree with unseen nodes "true" is therefore not the whole answer: unseen_verdict below.
 template <class IsShadowUnlocked>
 inline bool masks_connected(const Graph& g, const ShadowGraph* sg, bool bridges_enabled, const uint64_t ui_masks[4],
                             IsShadowUnlocked&& shadow_unlocked, bool check_shadow_nodes) {
@@ -236,14 +256,14 @@ inline bool masks_connected(const Graph& g, const ShadowGraph* sg, bool bridges_
         auto it = g.at.find(id);
         if (it == g.at.end()) return false;
         const uint32_t idx = g.nodes[it->second].index;
-        return idx < 256 && ((ui_masks[idx >> 6] >> (idx & 63)) & 1ull) != 0;
+        return idx >= kMaskBits || ((ui_masks[idx >> 6] >> (idx & 63)) & 1ull) != 0;
     };
     std::unordered_set<uint32_t> reached_native, reached_shadow;
     walk_combined(g, sg, bridges_enabled, native_unlocked, shadow_unlocked, reached_native, reached_shadow);
     uint64_t reached_masks[4] = {};
     for (uint32_t id : reached_native) {
         const uint32_t idx = g.nodes[g.at.at(id)].index;
-        if (idx < 256) reached_masks[idx >> 6] |= (uint64_t{1} << (idx & 63));
+        if (idx < kMaskBits) reached_masks[idx >> 6] |= (uint64_t{1} << (idx & 63));
     }
     if (std::memcmp(reached_masks, ui_masks, sizeof reached_masks) != 0) return false;
     if (check_shadow_nodes && sg) {
@@ -254,7 +274,82 @@ inline bool masks_connected(const Graph& g, const ShadowGraph* sg, bool bridges_
     return true;
 }
 
+// kiln#395: what Kiln makes of the connectivity answer of the game (or of the mod that made its tree bigger than 256 nodes) on a
+// tree with unseen nodes. That answer knows them, but no shadow node; Kiln knows the shadow nodes, but not them.
+enum class Unseen : uint8_t {
+    kKeep,    // the answer stands
+    kYes,     // a "no" that a learned shadow bridge explains: connected
+    kNo,      // a "yes" of an unlearn that leaves a learned shadow node cut off, whatever the unseen nodes are: not connected
+    kUnsure,  // a "no" of an unlearn that a bridge may explain, but the unlearned node may have held an unseen one: it stands
+};
+
+// `answer`: what the game's check said about `ui_masks`. `join`: the join check, where a "no" resets the whole tree (a "yes" there
+// takes nothing from anyone; shadow nodes are not asked for). Else an unlearn, where a "no" only refuses it: `unlearned` is the node
+// it took a level of (0: not known).
+template <class IsShadowUnlocked>
+inline Unseen unseen_verdict(const Graph& g, const ShadowGraph& sg, const uint64_t ui_masks[4], IsShadowUnlocked&& shadow_unlocked,
+                             bool answer, bool join, uint32_t unlearned) {
+    if (answer && join) return Unseen::kKeep;
+    auto node = [&](uint32_t id) -> const RepairNode* {
+        auto it = g.at.find(id);
+        return it == g.at.end() ? nullptr : &g.nodes[it->second];
+    };
+    const RepairNode* taken = unlearned ? node(unlearned) : nullptr;
+    // learned for sure, and maybe learned: every unseen node but one whose only level was just unlearned
+    auto sure = [&](uint32_t id) {
+        const RepairNode* n = node(id);
+        return n && n->index < kMaskBits && ((ui_masks[n->index >> 6] >> (n->index & 63)) & 1ull) != 0;
+    };
+    auto maybe = [&](uint32_t id) {
+        const RepairNode* n = node(id);
+        return sure(id) || (n && is_unseen(*n) && !(n == taken && n->max_level == 0));
+    };
+    std::unordered_set<uint32_t> may_native, may_shadow;
+    walk_combined(g, &sg, true, maybe, shadow_unlocked, may_native, may_shadow);
+    if (!join)
+        for (const auto& [sid, _] : sg.nodes)
+            if (shadow_unlocked(sid) && !may_shadow.count(sid)) return Unseen::kNo;
+    if (answer) return Unseen::kKeep;
+    for (const RepairNode& n : g.nodes)
+        if (sure(n.id) && !may_native.count(n.id)) return Unseen::kKeep;  // cut off either way
+
+    // does a learned bridge reach a game node the game's own walk does not?
+    std::unordered_set<uint32_t> sure_native, sure_shadow, alone_may, alone_sure, no_shadow;
+    walk_combined(g, &sg, true, sure, shadow_unlocked, sure_native, sure_shadow);
+    walk_combined(g, nullptr, false, maybe, shadow_unlocked, alone_may, no_shadow);
+    walk_combined(g, nullptr, false, sure, shadow_unlocked, alone_sure, no_shadow);
+    if (may_native.size() == alone_may.size() && sure_native.size() == alone_sure.size()) return Unseen::kKeep;
+    if (join) return Unseen::kYes;
+
+    // An unlearn cuts something off only next to the node it took: every neighbour that is or may be learned has to hang on what is
+    // learned for sure.
+    if (sure(unlearned)) return Unseen::kYes;  // it still has a level
+    auto held = [&](uint32_t id) {  // a game node next to it
+        const RepairNode* n = node(id);
+        if (!n || n->type == kRoot || !maybe(id) || sure_native.count(id)) return true;
+        if (!is_unseen(*n)) return false;
+        for (uint32_t nb : n->links)
+            if (const RepairNode* o = node(nb); o && (o->type == kRoot || sure_native.count(nb))) return true;
+        auto it = sg.native_to_shadow.find(id);
+        return it != sg.native_to_shadow.end() &&
+               std::any_of(it->second.begin(), it->second.end(), [&](uint32_t sid) { return sure_shadow.count(sid) != 0; });
+    };
+    auto shadow_held = [&](uint32_t sid) { return !shadow_unlocked(sid) || sure_shadow.count(sid) != 0; };
+    if (taken) {
+        auto it = sg.native_to_shadow.find(unlearned);
+        const bool ok = std::all_of(taken->links.begin(), taken->links.end(), held) &&
+                        (it == sg.native_to_shadow.end() || std::all_of(it->second.begin(), it->second.end(), shadow_held));
+        return ok ? Unseen::kYes : Unseen::kUnsure;
+    }
+    auto it = sg.nodes.find(unlearned);
+    if (it == sg.nodes.end()) return Unseen::kUnsure;
+    const bool ok = std::all_of(it->second.native_adj.begin(), it->second.native_adj.end(), held) &&
+                    std::all_of(it->second.shadow_adj.begin(), it->second.shadow_adj.end(), shadow_held);
+    return ok ? Unseen::kYes : Unseen::kUnsure;
+}
+
 // Combined connectivity check against an UnlockedSkillNodes slot list (used inside NodeSet when unlearning a shadow node).
+// kiln#395: as masks_connected, false only for what is cut off whatever the unseen nodes outside the list are.
 template <class IsShadowUnlocked>
 inline bool list_connected(const Graph& g, const ShadowGraph* sg, bool bridges_enabled, const uint32_t* ids,
                            const uint8_t* level_bytes, int slots, IsShadowUnlocked&& shadow_unlocked, bool check_shadow_nodes) {
@@ -270,8 +365,9 @@ inline bool list_connected(const Graph& g, const ShadowGraph* sg, bool bridges_e
         const RepairNode& n = g.nodes[g.at.at(id)];
         return n.max_level == 0 || level_bytes[s->second] >= 0x20;
     };
+    auto walkable = [&](uint32_t id) { return native_unlocked(id) || is_unseen(g.nodes[g.at.at(id)]); };
     std::unordered_set<uint32_t> reached_native, reached_shadow;
-    walk_combined(g, sg, bridges_enabled, native_unlocked, shadow_unlocked, reached_native, reached_shadow);
+    walk_combined(g, sg, bridges_enabled, walkable, shadow_unlocked, reached_native, reached_shadow);
     for (const auto& [id, slot] : slot_of) {
         if (native_unlocked(id) && !reached_native.count(id)) return false;
     }
