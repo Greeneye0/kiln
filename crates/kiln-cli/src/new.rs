@@ -261,7 +261,7 @@ fn package_in(dir: &Path, id: &str) -> Option<(PathBuf, String)> {
     }
     let lower = id.to_lowercase();
     let v = tools::sdk_version();
-    let base = v.split(['-', '+']).next().unwrap_or(v).to_lowercase();
+    let own = v.to_lowercase();
     for root in [dir.join("flatcontainer"), dir.to_path_buf()] {
         let pkg = root.join(&lower);
         let file = |ver: &str| pkg.join(ver).join(format!("{lower}.{ver}.nupkg"));
@@ -276,7 +276,7 @@ fn package_in(dir: &Path, id: &str) -> Option<(PathBuf, String)> {
             .flatten()
             .filter_map(|e| {
                 let ver = e.file_name().to_string_lossy().into_owned();
-                let ok = ver == base || ver.starts_with(&format!("{base}-")) || ver.starts_with(&format!("{base}+"));
+                let ok = tools::stands_in(&ver, &own);
                 let f = file(&ver);
                 (ok && f.is_file()).then(|| (f.metadata().and_then(|m| m.modified()).ok(), f, ver))
             })
