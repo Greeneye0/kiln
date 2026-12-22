@@ -485,6 +485,57 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
         return WorldNative.Ok;
     }
 
+    // kiln.spawn's table as far as the gait driver reads it: the body's template and place.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SpawnEntries
+    {
+        public ServiceHeader Header;
+        public nint Spawn, SpawnItem, Destroy;
+        public delegate* unmanaged[Cdecl]<uint, SpawnSnapshot*, int> EntityInfo;
+        public nint Find, TemplateFind;
+        public delegate* unmanaged[Cdecl]<void*, void*, int> TemplateGet;
+        public nint TemplateCount, TemplateAt, TrackedCount, TrackedAt, Cleanup, Refresh, WorldKey, WorldState, Capabilities;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SpawnSnapshot
+    {
+        public uint Size, HasTemplate;
+        public fixed byte Template[16];
+        public double X, Y, Z;
+        public fixed float Rotation[4];
+        public float Yaw;
+        public uint Tracked;
+        public ulong Serial;
+        public long SpawnTime;
+        public uint HasSpawnTime, Parent;
+    }
+
+    private static readonly Guid Template = new("5d9e2f4a-7b1c-4f0e-9a63-2c8b1d4e6f70");
+
+    private sealed class Restore(Action undo) : IDisposable
+    {
+        public void Dispose() => undo();
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int EntityInfo(uint entity, SpawnSnapshot* info)
+    {
+        info->HasTemplate = 1;
+        Template.TryWriteBytes(new Span<byte>(info->Template, 16));
+        (info->X, info->Y, info->Z) = (2, 40, 0);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int NoTemplate(void* id, void* info) => 2;  // NotFound
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint ComponentHash(NativeStr name) => 1;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void* NoComponent(uint entity, uint hash, uint* size) => null;
+
     private CreatureControlNative.PlayerFlightTable* _cc;
     private AttachmentTable* _attachments;
 
@@ -563,6 +614,8 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
         world->Header = new ServiceHeader { Size = (uint)sizeof(WorldNative.Table), Version = WorldNative.Version };
         world->GetPosition = &Position;
         world->GetTransform = &Transform;
+        world->ComponentHash = &ComponentHash;
+        world->Component = &NoComponent;
         Swap(typeof(WorldNative), "_looked", false);
         Serve(WorldNative.Name, world, typeof(WorldNative), "_table");
 
@@ -586,6 +639,24 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
         CreatureControlNative.SwapTableForTest(_control.Table, _control.Overridden);
         IdentitySources.Entities = _entities;
         base.Dispose();
+    }
+
+    // Starting gaits needs the server tick of a world: the ride's (the fake attachments capture world 99).
+    private sealed class GaitPool() : KitTaskPool(0, () => true, "gait-test-", notifyEnded: false)
+    {
+        public override ulong ServerSession => 99;
+    }
+
+    private void ServeSpawn()
+    {
+        var spawn = Alloc<SpawnEntries>();
+        spawn->Header = new ServiceHeader { Size = (uint)sizeof(SpawnEntries), Version = 1 };
+        spawn->EntityInfo = &EntityInfo;
+        spawn->TemplateGet = &NoTemplate;
+        // As Serve, with the wrapper's own (private) pointer type for the cached field.
+        var cached = typeof(Spawn).GetField("_table", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        Swap(typeof(Spawn), "_table", System.Reflection.Pointer.Box(null, cached.FieldType));
+        Backend.Tables["kiln.spawn"] = (nint)spawn;
     }
 
     private static RideSeat Seat(RideDrive drive = RideDrive.Seat) =>
@@ -1021,6 +1092,48 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
         var flying = Seat() with { Flight = new RideFlight(RideFlightMode.Hover, new FlightProfile(6, 4, 20, 24)) };
         Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.Board(flying, new EntityId(Rider)).Reason);
         Assert.Equal(1, S.Attaches);
+    }
+
+    [Fact]
+    public void TheGaitDriverOfARideWaitsInTheAirAndGoesOnAfterTheLanding()
+    {
+        ServeSpawn();
+        var id = Ride();
+        var previous = TaskBackend.Current;
+        using var pool = new GaitPool();
+        using var restore = new Restore(() => TaskBackend.Install(previous));
+        TaskBackend.Install(pool);
+        var source = RideSeats.GaitSource(id);
+        var gaits = CreatureGaitDriver.Start(new GaitProfile(1, [(2u, 0.5, 0.3)]), Template, source.Lease, 0, source.IsActive);
+        const string air = "The creature is in the air.";
+        ulong step = 500;
+        void Tick()
+        {
+            Step();
+            HostAccess.Current = Mod;
+            var tick = HostAccess.Tick(++step, (uint)step * 2, 2, 0, 40.8);
+            Mod.Tick.RaisePre(in tick);
+        }
+
+        Tick();
+        Tick();
+        Assert.NotEqual(air, gaits.Reason);
+        Assert.NotNull(gaits.MeasuredSpeed);
+
+        Assert.Equal(FlightResult.Accepted, RideSeats.TakeOff(id).Result);
+        foreach (var phase in new[] { FlightPhase.TakingOff, FlightPhase.Airborne, FlightPhase.Landing, FlightPhase.Falling })
+        {
+            S.Phase = phase;
+            Tick();
+            Assert.Equal((air, (double?)null), (gaits.Reason, gaits.MeasuredSpeed));
+        }
+
+        (S.Flight, S.Phase) = (false, FlightPhase.Grounded);
+        Tick();
+        Tick();
+        Assert.NotEqual(air, gaits.Reason);
+        Assert.NotNull(gaits.MeasuredSpeed);
+        gaits.Stop();
     }
 
     [Fact]
