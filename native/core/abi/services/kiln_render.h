@@ -842,7 +842,7 @@ typedef struct KilnRenderApi {
      * overlay_status: counts and why overlays are off.
      * The overlay block goes into the game's shaders only when a mod uses overlays. Kiln sees that at start for a managed
      * mod. A native mod's first overlay_image_create or overlay_set says it: made while the mod loads, it counts for this
-     * start; made later, overlays stay off and overlay_status asks for a restart. */
+     * start; made later, overlays stay off, overlay_status asks for a restart, and Kiln remembers it for that restart. */
     KilnResult(KILN_CALL* overlay_image_create)(KilnOwner owner, const void* png, size_t size, uint64_t* out);
     KilnResult(KILN_CALL* overlay_image_destroy)(KilnOwner owner, uint64_t image);
     KilnResult(KILN_CALL* overlay_set)(KilnOwner owner, KilnEntity entity, const KilnRenderOverlayLayer* layers, uint32_t count);

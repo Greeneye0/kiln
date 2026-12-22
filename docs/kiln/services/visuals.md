@@ -382,7 +382,7 @@ Use `Visuals.SetHeldGlow` and `Visuals.ClearHeldGlow` with `WeaponGlow` (`Visual
 | Five entries at the end of `kiln.render`'s table (`overlay_image_create`, `overlay_image_destroy`, `overlay_set`, `overlay_clear_owner`, `overlay_status`) | `native/services/ui/overlay.{h,cpp}`: finds each character's model instances and marks them |
 | Images, table pages, bindless slots | `native/services/ui/overlay_store*.{h,cpp}` |
 | The shader block | `native/services/ui/shaders/model_overlay.frag`, linked into the game's four model G-buffer fragment shaders by `overlay_patch.{h,cpp}`, in the held-weapon glow's shader swap (`mesh_glow_shader.cpp`) |
-| Demand | Kiln.Host tells kiln.ui that an installed mod names `OverlayLayer` (private service `kiln.internal.ui.overlay`); a native mod's first overlay call counts the same way if it comes early enough |
+| Demand | Kiln.Host tells kiln.ui that an installed mod names `OverlayLayer` (private service `kiln.internal.ui.overlay`); a native mod's first overlay call counts the same way if it comes early enough. A later one leaves `kiln/state/character-overlays.wanted`, which counts at the next start; a joined client does the same when its server shows overlays it can't draw |
 
 - **One swap for glow and overlay.** Without a mod that uses overlays, the module handed to the driver and what the patch records on disk are the glow's alone, byte for byte. With one, a shader the overlay linker refuses gets the glow alone; a driver that refuses the combined pipeline gets the game's module, and the next start links the glow alone.
 - **Instances.** An instance names its row in unused top bytes of `albedoTintDefaultColors`, behind the glow's otherwise-zero bits; a fade rewrites the row's table image, not the instances.
