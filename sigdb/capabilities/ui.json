@@ -417,8 +417,8 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:1028",
-        "native/services/ui/ui.cpp:1130-1132",
+        "native/services/ui/ui.cpp:1039",
+        "native/services/ui/ui.cpp:1145-1147",
         "native/services/ui/owner_retire.cpp:35-40",
         "native/services/ui/hud_panels.h:31-38",
         "native/core/src/api.cpp:440-443",
@@ -426,6 +426,27 @@
       ],
       "confidence": "checked",
       "note": "The managed host attaches Kiln.Ui's panel registry once. The client panel bridge requires owner retirement notifications and the provider checks the core owner table. Attachment copies only Kiln callbacks."
+    },
+    "kiln.internal.ui.overlay": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "evidence": [
+        "native/services/ui/ui.cpp:783-790",
+        "native/services/ui/ui.cpp:1141",
+        "managed/Kiln.Host/GameplayBuildDemand.cs:49-55"
+      ],
+      "confidence": "checked",
+      "note": "Kiln.Host tells kiln.ui before the game's entry point that an installed mod uses character overlays, so the overlay is linked into the model G-buffer shaders. It only sets a flag."
     },
     "kiln.ui": {
       "kind": "service",
@@ -784,10 +805,10 @@
       },
       "evidence": [
         "native/core/abi/services/kiln_ui_hudpanels.h:51-65",
-        "native/services/ui/ui.cpp:1131-1133",
+        "native/services/ui/ui.cpp:1146-1148",
         "native/services/ui/hud_panels.h:62-69",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:176-188",
-        "native/services/ui/game.cpp:958-964"
+        "native/services/ui/game.cpp:960-966"
       ],
       "confidence": "checked",
       "note": "Native mods register their own panels and read Kiln's current frame geometry and visibility. Play-only visibility can use the cached screen snapshot when ui.screens is available. The panel service installs no game hooks and draws nothing."
@@ -1079,14 +1100,14 @@
         {
           "symbol": "render/client.CameraWritten",
           "mode": "observe",
-          "at": "native/services/ui/render.cpp:424"
+          "at": "native/services/ui/render.cpp:428"
         }
       ],
       "api": [
         "Render.WorldToScreen"
       ],
       "evidence": [
-        "native/services/ui/render.cpp:411-426"
+        "native/services/ui/render.cpp:415-430"
       ],
       "confidence": "checked",
       "note": "the game's camera read at render/client.CameraWritten for world-space drawing; the log line says read only"
@@ -1113,7 +1134,7 @@
       "evidence": [
         "native/services/ui/gpu_frames_core.h:122-156",
         "native/services/ui/gpu_frames.cpp:159-176",
-        "native/services/ui/character_preview.cpp:1307-1309",
+        "native/services/ui/character_preview.cpp:1308-1310",
         "managed/services/Kiln.Ui/UiCapabilities.cs:116-136"
       ],
       "confidence": "checked",
@@ -1133,7 +1154,7 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:253-257"
+        "native/services/ui/ui.cpp:255-259"
       ],
       "confidence": "guess",
       "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
@@ -1456,11 +1477,11 @@
       "writes": [
         {
           "what": "see ui.character_preview_backend",
-          "at": "native/services/ui/character_preview.cpp:1030"
+          "at": "native/services/ui/character_preview.cpp:1031"
         }
       ],
       "evidence": [
-        "native/services/ui/character_preview.cpp:1030",
+        "native/services/ui/character_preview.cpp:1031",
         "managed/services/Kiln.Ui/UiCharacterPreview.cs:191"
       ],
       "confidence": "guess",
@@ -1477,22 +1498,22 @@
         {
           "symbol": "preview/RecordHook",
           "mode": "steer",
-          "at": "native/services/ui/character_preview.cpp:1550"
+          "at": "native/services/ui/character_preview.cpp:1553"
         },
         {
           "symbol": "preview/TeardownHook",
           "mode": "steer",
-          "at": "native/services/ui/character_preview.cpp:1544"
+          "at": "native/services/ui/character_preview.cpp:1547"
         },
         {
           "symbol": "preview/UiSlotHook",
           "mode": "observe",
-          "at": "native/services/ui/character_preview.cpp:1560"
+          "at": "native/services/ui/character_preview.cpp:1563"
         },
         {
           "symbol": "preview/RendererInit",
           "mode": "steer",
-          "at": "native/services/ui/character_preview.cpp:1565"
+          "at": "native/services/ui/character_preview.cpp:1568"
         }
       ],
       "writes": [
@@ -1501,7 +1522,7 @@
           "via": [
             "preview/RendererInit"
           ],
-          "at": "native/services/ui/character_preview.cpp:1354-1388"
+          "at": "native/services/ui/character_preview.cpp:1357-1391"
         },
         {
           "what": "a preview scene created, updated and rendered into Kiln's image through the game's preview functions",
@@ -1512,13 +1533,13 @@
             "preview/ImageAllocate",
             "preview/Destroy"
           ],
-          "at": "native/services/ui/character_preview.cpp:1405-1435"
+          "at": "native/services/ui/character_preview.cpp:1408-1438"
         }
       ],
       "evidence": [
-        "native/services/ui/character_preview.cpp:222-224",
-        "native/services/ui/character_preview.cpp:1405-1435",
-        "native/services/ui/character_preview.cpp:1543-1562"
+        "native/services/ui/character_preview.cpp:223-225",
+        "native/services/ui/character_preview.cpp:1408-1438",
+        "native/services/ui/character_preview.cpp:1546-1565"
       ],
       "confidence": "guess",
       "note": "a local-character preview rendered with the game's preview factory; its record and teardown hooks steer the frame"
@@ -1534,7 +1555,7 @@
         {
           "symbol": "ui/CraftingMenu",
           "mode": "steer",
-          "at": "native/services/ui/game.cpp:886"
+          "at": "native/services/ui/game.cpp:888"
         }
       ],
       "writes": [
@@ -1543,12 +1564,12 @@
           "via": [
             "ui/CraftingMenu"
           ],
-          "at": "native/services/ui/game.cpp:886"
+          "at": "native/services/ui/game.cpp:888"
         }
       ],
       "evidence": [
-        "native/services/ui/game.cpp:848",
-        "native/services/ui/game.cpp:886"
+        "native/services/ui/game.cpp:850",
+        "native/services/ui/game.cpp:888"
       ],
       "confidence": "guess",
       "note": "the crafting menu hooked (Kiln's crafting extensions); the handler was not read"
@@ -1837,7 +1858,7 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:253-257"
+        "native/services/ui/ui.cpp:255-259"
       ],
       "confidence": "guess",
       "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
@@ -2105,7 +2126,7 @@
         "Ui.Language"
       ],
       "evidence": [
-        "native/services/ui/game.cpp:789"
+        "native/services/ui/game.cpp:790"
       ],
       "confidence": "checked",
       "note": "the UI's current language read from the loca pool"
@@ -2121,7 +2142,7 @@
         {
           "symbol": "ui/MainMenuEntry",
           "mode": "steer",
-          "at": "native/services/ui/game.cpp:834"
+          "at": "native/services/ui/game.cpp:836"
         }
       ],
       "writes": [
@@ -2132,15 +2153,15 @@
             "ui/MainMenuSettingsA",
             "ui/MainMenuSettingsB"
           ],
-          "at": "native/services/ui/game.cpp:834"
+          "at": "native/services/ui/game.cpp:836"
         }
       ],
       "api": [
         "PageTools"
       ],
       "evidence": [
-        "native/services/ui/game.cpp:790-791",
-        "native/services/ui/game.cpp:834"
+        "native/services/ui/game.cpp:791-792",
+        "native/services/ui/game.cpp:836"
       ],
       "confidence": "guess",
       "note": "Kiln's entry inserted into the game's main menu (the hook on MainMenuEntry steers the menu build)"
@@ -2267,8 +2288,8 @@
       ],
       "evidence": [
         "native/services/ui/native_images.cpp:354-366",
-        "native/services/ui/character_preview.cpp:1313-1321",
-        "native/services/ui/game.cpp:815"
+        "native/services/ui/character_preview.cpp:1314-1322",
+        "native/services/ui/game.cpp:816"
       ],
       "confidence": "guess",
       "note": "kiln.ui.native_image v1 (kiln#184, Kiln-internal): keyed RGBA8 tiles kiln.map's layers supply, uploaded into the game's own GPU images at a pace the game's upload heap takes, handed out as the game's UI image ids, recycled only once the GPU frame clock is past their last use; a fault in a game call turns it off for the session and kiln-ui lowers this row. Not run in a game yet (the lab check and bisdat's roads test cover it)"
@@ -2279,7 +2300,7 @@
         "client"
       ],
       "producer": "core",
-      "class": 3,
+      "class": 4,
       "inputs": {
         "capabilities": [
           "kiln.render",
@@ -2287,7 +2308,13 @@
           "render.gpu_frames"
         ]
       },
-      "hooks": [],
+      "hooks": [
+        {
+          "symbol": "outline/InstanceUpload",
+          "mode": "steer",
+          "at": "native/services/ui/mesh_glow.cpp:591"
+        }
+      ],
       "writes": [
         {
           "what": "Kiln's own game images for character overlays (a mod's picture with its mips, and the table images the linked G-buffer shader reads): made, filled through the game's upload and given back once the GPU frame clock says no frame reads them (on the render thread, from the character preview's RecordHook link)",
@@ -2304,12 +2331,23 @@
             "render/AllocateBindlessRange",
             "ui/BindImage"
           ],
-          "at": "native/services/ui/overlay_store.cpp:132-149"
+          "at": "native/services/ui/overlay_store.cpp:132-151"
+        },
+        {
+          "what": "the unused top bytes of RenderInstanceData.albedoTintDefaultColors[0..2] (the table's bindless slot and the character's row) in the transient stack copy, right before UploadInstance, in the tap the held-weapon glow uses; instances whose reference changes are marked with outline/MarkDirty(flag 2); CPU RenderInstance is not written",
+          "via": [
+            "outline/InstanceUpload",
+            "outline/MarkDirty"
+          ],
+          "literals": [
+            "native/services/ui/overlay_patch.h:29 albedoTintDefaultColors at +96 of the 128-byte RenderInstanceData; the overlay is linked only into a shader whose instance struct has this layout (overlay_patch.cpp)"
+          ],
+          "at": "native/services/ui/mesh_glow.cpp:163"
         }
       ],
       "api": [],
       "evidence": [
-        "native/services/ui/overlay_store.cpp:263-290",
+        "native/services/ui/overlay_store.cpp:263-287",
         "native/services/ui/character_preview.cpp:1315-1334",
         "native/services/ui/game.cpp:817"
       ],
@@ -2610,7 +2648,7 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:253-257"
+        "native/services/ui/ui.cpp:255-259"
       ],
       "confidence": "guess",
       "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
@@ -2636,7 +2674,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Ui/UiCapabilities.cs:255",
-        "native/services/ui/render.cpp:366"
+        "native/services/ui/render.cpp:367"
       ],
       "confidence": "checked",
       "note": "images over four-cornered areas in Kiln's overlay (kiln.render v6 image_quad), WorldDraw.Image's planes in the world; the camera is render.camera's row"
@@ -2754,7 +2792,7 @@
         {
           "symbol": "outline/InstanceUpload",
           "mode": "steer",
-          "at": "native/services/ui/mesh_glow.cpp:429"
+          "at": "native/services/ui/mesh_glow.cpp:591"
         }
       ],
       "writes": [
@@ -2768,7 +2806,7 @@
           "constants": [
             "outline/scene.renderer"
           ],
-          "at": "native/services/ui/mesh_glow.cpp:157"
+          "at": "native/services/ui/mesh_glow.cpp:163"
         }
       ],
       "api": [
@@ -2779,8 +2817,8 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/outline.json:118",
-        "native/services/ui/mesh_glow.cpp:157",
-        "native/services/ui/mesh_glow.cpp:429",
+        "native/services/ui/mesh_glow.cpp:163",
+        "native/services/ui/mesh_glow.cpp:591",
         "native/services/ui/mesh_glow_shader.cpp:1",
         "docs/re/client-render.md:427"
       ],
@@ -3487,17 +3525,17 @@
         {
           "symbol": "visuals/ResolveEquipmentVisuals",
           "mode": "observe",
-          "at": "native/services/ui/character_preview.cpp:521"
+          "at": "native/services/ui/character_preview.cpp:522"
         },
         {
           "symbol": "world/EntityRetire",
           "mode": "observe",
-          "at": "native/services/ui/character_preview.cpp:514"
+          "at": "native/services/ui/character_preview.cpp:515"
         },
         {
           "symbol": "world/EntityMapEmplace",
           "mode": "observe",
-          "at": "native/services/ui/character_preview.cpp:516"
+          "at": "native/services/ui/character_preview.cpp:517"
         }
       ],
       "writes": [
@@ -3506,15 +3544,15 @@
           "via": [
             "preview/AppearancePrefix"
           ],
-          "at": "native/services/ui/character_preview.cpp:426"
+          "at": "native/services/ui/character_preview.cpp:427"
         }
       ],
       "evidence": [
-        "native/services/ui/character_preview.cpp:444",
-        "native/services/ui/character_preview.cpp:426",
-        "native/services/ui/character_preview.cpp:521",
-        "native/services/ui/character_preview.cpp:341",
-        "native/services/ui/character_preview.cpp:310"
+        "native/services/ui/character_preview.cpp:445",
+        "native/services/ui/character_preview.cpp:427",
+        "native/services/ui/character_preview.cpp:522",
+        "native/services/ui/character_preview.cpp:342",
+        "native/services/ui/character_preview.cpp:311"
       ],
       "confidence": "checked",
       "note": "Only render_equipment_models_ag2 supplies the resolved equipment span. Client storage retirement or map insertion ends old bindings independently of the server ledger. The recording stage verifies visible models against the preview skeleton."
@@ -3537,12 +3575,12 @@
       "writes": [
         {
           "what": "An equipped character rendered into a Kiln preview target",
-          "at": "native/services/ui/character_preview.cpp:1027"
+          "at": "native/services/ui/character_preview.cpp:1028"
         }
       ],
       "evidence": [
-        "native/services/ui/character_preview.cpp:1027",
-        "native/services/ui/character_preview.cpp:1604",
+        "native/services/ui/character_preview.cpp:1028",
+        "native/services/ui/character_preview.cpp:1607",
         "managed/services/Kiln.Ui/UiCharacterPreview.cs:203",
         "managed/services/Kiln.Ui/UiCapabilities.cs:235"
       ],
