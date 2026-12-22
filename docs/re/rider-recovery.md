@@ -55,7 +55,10 @@ again, and new rides wait until every rider is off.
 A forced exit while the creature is in the air is not placed: the rider falls at once, at any height, with the hold above.
 A protected fall is harmless, while a placement would hold them still and finds nothing on a steep slope. One look at the
 rider's body box comes first, and only a rider with something inside it (a wall, a treetop) is placed. The rider, the
-creature just left and its other riders don't count as something inside. Without an answer within 5 steps the rider falls.
+creature just left and its other riders don't count as something inside. A rider who is inside something below the feet of
+that creature, because it was upside down just above the ground, is searched a place from the creature's feet: its collider
+kept those free, while a search from the rider's own feet would start in the ground. Without an answer within 5 steps the
+rider falls.
 A step in which no query was free doesn't count towards those 5, for up to 15 more steps. A forced exit on the ground is
 placed as described above, with the falling hold as its last resort.
 

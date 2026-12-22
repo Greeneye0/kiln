@@ -33,6 +33,8 @@ constexpr uint32_t kPadSlots = 4 * 1024 * 1024;
 // find() refuses unless its output could hold every live entity (the world map's count), not only the matches: a
 // world holds about 13k entities (dedicated lab, 27054986), so the buffer is sized well above that.
 constexpr uint32_t kPadMax = 128 * 1024;
+// How far a rider hangs under the creature they got off, at most: past it, the creature is somewhere else by now.
+constexpr double kHangs = 10.0;
 // Settled standing tolerances around a target, metres. A body raised further was pushed out of something.
 constexpr double kHorizontal = 0.2, kBelow = 0.25, kLift = 0.15;
 // The stock resolver reports ground slightly above the feet while it is resolving a penetration.
@@ -353,7 +355,8 @@ Verdict full_check(const Frame& frame, Candidate& c, uint64_t step, bool final_c
     if (!body_for(c.rider, &width, &height) || position(c.rider.entity, &at) != KILN_OK)
         return *why = "BodyUnavailable", Verdict::Unresolved;
     if (dead(c.rider.entity)) return *why = "Dead", Verdict::Unresolved;
-    if (!route_matches(frame, c, at)) return *why = "RouteChanged", Verdict::Blocked;
+    const KilnVec3 start = c.has_start ? c.start : at;
+    if (!route_matches(frame, c, start)) return *why = "RouteChanged", Verdict::Blocked;
     const auto feet = position_of(c.feet);
     RiderLandingProofRequest body{}, self{};
     if (!envelope(feet, width, height, &body) || !envelope(at, width, height, &self))
@@ -383,7 +386,7 @@ Verdict full_check(const Frame& frame, Candidate& c, uint64_t step, bool final_c
         if (final_check || c.route == recover::Destination::Nearby) return *why = "NoSupport", Verdict::Blocked;
     }
     // A stock pad is a local exit too. Recheck the path even when its offset is still current.
-    if (const auto v = los_clear(frame, realm, at, feet, why); v != Verdict::Clear) return v;
+    if (const auto v = los_clear(frame, realm, start, feet, why); v != Verdict::Clear) return v;
     if (const auto v = origins(frame, reach, why); v != Verdict::Clear) return v;
     RiderLandingProofRequest volume_box{};
     if (!(supported ? voxel_box(body, surface, &volume_box) : prop_floor_box(body, &volume_box)))
@@ -596,7 +599,7 @@ KilnResult move(const Candidate& c, uint64_t protection, KilnTeleportFn callback
     uint32_t realm = 0;
     if (!frame.ready() || !fall || !fall->valid || !fall->valid(protection) || !frame.realm->resolve(&c.rider, &realm) ||
         realm != c.realm || realm != 0 || !frame.stock->ready() || !rider_position(c.rider, &at) ||
-        !route_matches(frame, c, at)) return KILN_ERR_UNAVAILABLE;
+        !route_matches(frame, c, c.has_start ? c.start : at)) return KILN_ERR_UNAVAILABLE;
     flight.candidate = c;
     flight.refusal = "";
     flight.abandoned = false;
@@ -670,6 +673,16 @@ recover::Body clear_body(const KilnAttachmentKey& rider, const Left& left, const
                           excluded.data(), count);
     if (contact) return recover::Body::Stuck;
     return v == Verdict::Clear ? recover::Body::Clear : v == Verdict::Pending ? recover::Body::Busy : recover::Body::Unknown;
+}
+
+bool free_start(const KilnAttachmentKey& rider, const Left& left, KilnVec3* start) {
+    KilnVec3 at{}, feet{};
+    if (!still_there(left.creature) || !rider_position(rider, &at) || position(left.creature.entity, &feet) != KILN_OK)
+        return false;
+    const double dx = feet.x - at.x, dy = feet.y - at.y, dz = feet.z - at.z;
+    if (!(dy > 0) || !(dx * dx + dy * dy + dz * dz <= kHangs * kHangs)) return false;
+    *start = feet;
+    return true;
 }
 
 Verdict verify(const KilnAttachmentKey& rider, const Candidate* at, const char** why, Probe* probe, const Left& left) {

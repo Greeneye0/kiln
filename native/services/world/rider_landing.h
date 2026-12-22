@@ -21,6 +21,8 @@ struct Candidate {
     recover::Destination route = recover::Destination::Nearby;
     bool voxel_support = false;  // support under the centre and corners came from voxel rays
     bool prop_support = false;   // provisional slab contact for an Escape or engine destination
+    bool has_start = false;      // Nearby, Escape: the way there starts at `start` (free_start), not at the rider's feet
+    KilnVec3 start{};
 };
 
 // Seam events for the lab drill only (never set on a player's server).
@@ -77,6 +79,11 @@ struct Left {
     KilnAttachmentKey creature{};
     bool in_air = false;
 };
+
+// Where a rider who is inside something is searched from instead of from their own feet: the feet of the creature they got
+// off, while those are the higher ones. A rider who hung under it (a body that is upside down) can be in the ground, where
+// every ray starts inside it; the creature's collider kept its own feet out.
+bool free_start(const KilnAttachmentKey& rider, const Left& left, KilnVec3* start);
 
 // Native verification of the body where it stands: the stock movement resolver's own results (ground contact,
 // walkable ground, no spheroid or emergency-ground collision, no penetration below the surface), Grounded and
