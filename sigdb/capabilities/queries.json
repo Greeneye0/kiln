@@ -45,7 +45,7 @@
         "KilnQueriesApi"
       ],
       "evidence": [
-        "native/services/queries/queries.cpp:704-730",
+        "native/services/queries/queries.cpp:707-733",
         "native/services/queries/path.cpp:137-157"
       ],
       "confidence": "checked",
@@ -209,7 +209,7 @@
       "evidence": [
         "managed/services/Kiln.Queries/QueriesCapabilities.cs:57",
         "native/services/queries/queries.cpp:332-356",
-        "native/services/queries/queries.cpp:682-685"
+        "native/services/queries/queries.cpp:685-688"
       ],
       "confidence": "checked",
       "note": "kiln.world find(CurrentTransform) and position() per entity; read only. kiln.queries also honors a capability hold on this row."
@@ -717,7 +717,7 @@
         "sigdb/symbols/server.d/placement-colliders.json:82-96",
         "native/services/queries/placement_colliders.cpp:35-55",
         "native/services/queries/placement_colliders.cpp:78-97",
-        "native/services/queries/queries.cpp:542-550"
+        "native/services/queries/queries.cpp:545-553"
       ],
       "confidence": "checked",
       "note": "The hosted or dedicated server world reads overlaps into a bounded caller-owned buffer. A hit can block placement. An empty result needs separate evidence of residency and shape registration before the query can establish clearance."
@@ -757,8 +757,8 @@
         "native/services/queries/residency.cpp:57-95",
         "native/services/queries/residency.cpp:135-153",
         "native/services/queries/residency.cpp:214-229",
-        "native/services/queries/queries.cpp:542-550",
-        "native/services/queries/queries.cpp:571"
+        "native/services/queries/queries.cpp:545-553",
+        "native/services/queries/queries.cpp:574"
       ],
       "confidence": "checked",
       "note": "In a hosted or dedicated server world both sides of the overlap call need the same world and step, loaded scene tiles and available terrain resources. A busy lock leaves residency unverified."
@@ -785,7 +785,7 @@
         "native/services/queries/queries.cpp:395-412",
         "native/services/queries/queries.cpp:430",
         "native/services/queries/queries.cpp:514",
-        "native/services/queries/queries.cpp:638-651",
+        "native/services/queries/queries.cpp:641-654",
         "managed/services/Kiln.Queries/BodyPlacement.cs:166"
       ],
       "confidence": "checked",

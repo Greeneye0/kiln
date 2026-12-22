@@ -53,7 +53,11 @@ pub const KILN_CREATURE_CONTROL_SERVICE: &[u8] = b"kiln.creature_control\0";
 pub const KILN_CREATURE_CONTROL_VERSION: u32 = 1;
 pub const KILN_FLIGHT_ACCEPTED: i32 = 0;
 pub const KILN_FLIGHT_AIRBORNE: i32 = 2;
+pub const KILN_FLIGHT_FALLING: i32 = 6;
 pub const KILN_FLIGHT_GROUNDED: i32 = 0;
+pub const KILN_FLIGHT_GROUND_FOUND: i32 = 1;
+pub const KILN_FLIGHT_GROUND_NONE: i32 = 2;
+pub const KILN_FLIGHT_GROUND_UNKNOWN: i32 = 0;
 pub const KILN_FLIGHT_HOVER: i32 = 0;
 pub const KILN_FLIGHT_LANDING: i32 = 3;
 pub const KILN_FLIGHT_LANDING_ABORTED: i32 = 6;
@@ -63,6 +67,8 @@ pub const KILN_FLIGHT_MOMENTUM_DEFAULTS: i32 = 2;
 pub const KILN_FLIGHT_NOT_READY: i32 = 4;
 pub const KILN_FLIGHT_NOT_STARTED: i32 = 5;
 pub const KILN_FLIGHT_NO_AUTHORITY: i32 = 2;
+pub const KILN_FLIGHT_READING_PROFILE: i32 = 2;
+pub const KILN_FLIGHT_READING_VELOCITY_ORDER: i32 = 1;
 pub const KILN_FLIGHT_TAKING_OFF: i32 = 1;
 pub const KILN_FLIGHT_TIMED_OUT: i32 = 4;
 pub const KILN_FLIGHT_UNAVAILABLE: i32 = 1;
@@ -75,6 +81,23 @@ pub const KILN_GROUND_SPRINT: i32 = 2;
 pub const KILN_GROUND_UNAVAILABLE: i32 = 1;
 pub const KILN_GROUND_UNSUPPORTED_BODY: i32 = 3;
 pub const KILN_GROUND_WALK: i32 = 0;
+pub const KILN_LANDING_BLOCKED: i32 = 7;
+pub const KILN_LANDING_CHECK_SITE: i32 = 1;
+pub const KILN_LANDING_CHECK_WATER_NOT_CHECKED: i32 = 2;
+pub const KILN_LANDING_NOT_FLYING: i32 = 2;
+pub const KILN_LANDING_NOT_LOADED: i32 = 4;
+pub const KILN_LANDING_NO_AUTHORITY: i32 = 10;
+pub const KILN_LANDING_NO_GROUND: i32 = 3;
+pub const KILN_LANDING_OK: i32 = 1;
+pub const KILN_LANDING_PENDING: i32 = 0;
+pub const KILN_LANDING_TOO_FAR: i32 = 5;
+pub const KILN_LANDING_UNAVAILABLE: i32 = 9;
+pub const KILN_LANDING_UNEVEN: i32 = 6;
+pub const KILN_LANDING_WATER: i32 = 8;
+pub const KILN_LAND_RUNNING: i32 = 1;
+pub const KILN_LAND_SETTLE: i32 = 0;
+pub const KILN_TAKE_OFF_LIFT: i32 = 0;
+pub const KILN_TAKE_OFF_RUNNING: i32 = 1;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -192,6 +215,74 @@ pub struct KilnFlightState {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnFlightTakeOff {
+    pub size: u32,
+    pub style: u32,
+    pub flags: u32,
+    pub reserved: u32,
+    pub profile: KilnFlightProfile,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnFlightVelocity {
+    pub size: u32,
+    pub flags: u32,
+    pub authority: KilnFlightAuthority,
+    pub velocity_x: f32,
+    pub velocity_y: f32,
+    pub velocity_z: f32,
+    pub look_x: f32,
+    pub look_y: f32,
+    pub look_z: f32,
+    pub attitude: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnFlightLanding {
+    pub size: u32,
+    pub style: u32,
+    pub flags: u32,
+    pub reserved: u32,
+    pub site: KilnVec3,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnLandingCheck {
+    pub size: u32,
+    pub refusal: u32,
+    pub flags: u32,
+    pub reserved: u32,
+    pub site: KilnVec3,
+    pub step: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnFlightReading {
+    pub size: u32,
+    pub phase: u32,
+    pub result: u32,
+    pub take_off: u32,
+    pub step: u64,
+    pub command_step: u64,
+    pub velocity: [f32; 3],
+    pub commanded: [f32; 3],
+    pub height: f32,
+    pub ground: u32,
+    pub mode: u32,
+    pub flags: u32,
+    pub profile: KilnFlightProfile,
+    pub landing: KilnLandingCheck,
+    pub landing_broken: u32,
+    pub reserved: u32,
+    pub attitude: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnCreatureControlApi {
     pub header: KilnServiceHeader,
     pub bind_body: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32, u32, *mut KilnControlBodyKey) -> KilnResult>,
@@ -212,4 +303,10 @@ pub struct KilnCreatureControlApi {
     pub drive_flight: Option<unsafe extern "C" fn(KilnOwner, *const KilnFlightCommand, *mut u32) -> KilnResult>,
     pub inspect_flight: Option<unsafe extern "C" fn(KilnOwner, *const KilnFlightAuthority, *mut KilnFlightState) -> KilnResult>,
     pub land_flight: Option<unsafe extern "C" fn(KilnOwner, *const KilnFlightAuthority, *const KilnVec3, *mut KilnFlightState) -> KilnResult>,
+    pub take_off: Option<unsafe extern "C" fn(KilnOwner, *const KilnFlightAuthority, *const KilnFlightTakeOff, *mut KilnFlightState) -> KilnResult>,
+    pub drive_flight_velocity: Option<unsafe extern "C" fn(KilnOwner, *const KilnFlightVelocity, *mut u32) -> KilnResult>,
+    pub read_flight: Option<unsafe extern "C" fn(KilnOwner, *const KilnFlightAuthority, *mut KilnFlightReading) -> KilnResult>,
+    pub check_landing: Option<unsafe extern "C" fn(KilnOwner, *const KilnFlightAuthority, *const KilnFlightLanding, *mut KilnLandingCheck) -> KilnResult>,
+    pub land: Option<unsafe extern "C" fn(KilnOwner, *const KilnFlightAuthority, *const KilnFlightLanding, *mut KilnLandingCheck) -> KilnResult>,
+    pub cancel_landing: Option<unsafe extern "C" fn(KilnOwner, *const KilnFlightAuthority, *mut KilnFlightState) -> KilnResult>,
 }

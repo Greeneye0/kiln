@@ -163,7 +163,9 @@ VoxelPlacementAnswer check_placement_voxels(const KilnApi* api, const KilnBuildA
 
                 bool uncertain = false;
                 for (uint32_t i = 0; i < count; ++i) {
-                    if (raw[i] == KILN_VOXEL_AIR) continue;
+                    // Fill 0 is air whatever its material: the game paints the air next to a surface with that
+                    // surface's material (docs/re/build.md).
+                    if (raw[i] == KILN_VOXEL_AIR || !KILN_VOXEL_FILL(raw[i])) continue;
                     if (raw[i] != unread_voxel && KILN_VOXEL_MATERIAL(raw[i]) && KILN_VOXEL_FILL(raw[i]) == 255)
                         return {Status::Blocked, "VoxelVolumeOccupied", seen};
                     uncertain = true;

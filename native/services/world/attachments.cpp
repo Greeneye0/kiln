@@ -663,6 +663,9 @@ KilnResult KILN_CALL force_end(KilnOwner owner, KilnHandle handle, State* out) {
     return KILN_OK;
 }
 
+// Not built yet: nothing is ended.
+KilnResult KILN_CALL end_as(KilnOwner, KilnHandle, uint32_t, State*) { return KILN_ERR_UNAVAILABLE; }
+
 KilnResult KILN_CALL observe_point(KilnEntity child, KilnAttachmentPointObservation* out) {
     if (!tick()) return KILN_ERR_WRONG_THREAD;
     if (!child || !out || out->size < sizeof(*out)) return KILN_ERR_INVALID_ARGUMENT;
@@ -716,6 +719,7 @@ bool visual_layout(const KilnTypesApi& types) {
 
 const KilnAttachmentsApi api = {
     {sizeof(KilnAttachmentsApi), KILN_ATTACHMENTS_VERSION}, &open, &attach, &update, &query, &end, &watch, &unwatch, &force_end,
+    &end_as,
 };
 const KilnAttachmentPointsApi point_api = {
     {sizeof(KilnAttachmentPointsApi), KILN_ATTACHMENT_POINTS_VERSION}, &observe_point,

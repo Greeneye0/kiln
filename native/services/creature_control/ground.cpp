@@ -92,6 +92,13 @@ void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
         has_work.store(false, std::memory_order_release);
     }
     std::erase_if(next, [](const auto& item) { return !current_ground_command(item.second.submitted, current_step); });
+    // A take-off at a run: until the engine flies, the newest order goes on, so no step is without a driver.
+    for (const auto& [entity, prev] : applied) {
+        if (next.contains(entity) || !flight_entering(entity)) continue;
+        auto held = prev;
+        held.jump = false;
+        next.emplace(entity, held);
+    }
     settle_ground_feeds(next, applied, [&](const GroundFeed& f) { return drive(ctx, iter, f); }, same_transition);
     applied.swap(next);
     if (!applied.empty()) has_work.store(true, std::memory_order_release);

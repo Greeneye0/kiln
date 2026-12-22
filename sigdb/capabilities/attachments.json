@@ -72,7 +72,7 @@
         "docs/re/mounts.md:12-45",
         "native/services/world/attachments.cpp:381-387",
         "native/services/world/attachments.cpp:597-603",
-        "native/services/world/attachments.cpp:736-741"
+        "native/services/world/attachments.cpp:740-745"
       ],
       "confidence": "checked",
       "note": "The engine program must expose server root transform read and write access. Mortal player admission has a separate native safety prerequisite (attachments.player). dev.33: both attachment rows stay unavailable unless kiln.world's entity lifetime ledger covers the server world (world.entity_incarnation), and a capture refuses an entity without an incarnation."
@@ -154,7 +154,7 @@
         "native/services/world/tests/rider_recovery_test.cpp:529-641"
       ],
       "confidence": "checked",
-      "note": "Session row: pending until a server world decides it, and again when it stops or while the stock teleport guard installs. Available when a new mortal rider can be admitted now: a rider source is open (player carry, on by default since 0.2.0-dev.33.21; or a marked lab's kiln.labbot bots), fall protection and the recovery provider are present, the guard is installed and no recovery fault is held. A player is admitted only as the exact in-game record of its slot (connection, machine and join), never while a live lab bot holds the slot. kiln.json \"riding\": {\"playerCarry\": false} turns player carry off on that server (policy). Ridden flight stays lab-only."
+      "note": "Session row: pending until a server world decides it, and again when it stops or while the stock teleport guard installs. Available when a new mortal rider can be admitted now: a rider source is open (player carry, on by default since 0.2.0-dev.33.21; or a marked lab's kiln.labbot bots), fall protection and the recovery provider are present, the guard is installed and no recovery fault is held. A player is admitted only as the exact in-game record of its slot (connection, machine and join), never while a live lab bot holds the slot. kiln.json \"riding\": {\"playerCarry\": false} turns player carry off on that server (policy). Flying on a creature has a row of its own, creature_control.flight.ridden."
     },
     "kiln.attachment_points": {
       "kind": "service",
@@ -171,7 +171,7 @@
       },
       "api": [],
       "evidence": [
-        "native/core/abi/services/kiln_attachments.h:126-130"
+        "native/core/abi/services/kiln_attachments.h:133-137"
       ],
       "confidence": "checked",
       "note": "Read-only native observation table for the optional Kiln point transport."
@@ -230,7 +230,7 @@
       ],
       "evidence": [
         "native/services/world/attachments.cpp:226-254",
-        "native/services/world/attachments.cpp:701-714",
+        "native/services/world/attachments.cpp:704-717",
         "managed/services/Kiln.Blocks/Bodies/CreatureVisuals.cs:43-96"
       ],
       "confidence": "checked",
