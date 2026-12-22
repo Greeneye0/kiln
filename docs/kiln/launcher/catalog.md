@@ -284,17 +284,27 @@ against the Kiln on that server. Kiln never starts, stops or restarts a server f
 - **A stopped server**: written into its folder at once, with the Mods page's backup of what it replaced.
 - **A rented server**: downloaded here, then written through its page's own plan and backup.
 - A server reached only through Kilnwarden is changed on its own page, as before.
-- **After a start** the page says what loaded. When only part of a group did (a mod and what it needs), it names the
-  rest and takes the whole update back in one press. A rented server has no such check.
+- **When the connection breaks** in the middle, what already arrived is taken back. If the server does not answer any
+  more, the update stays in the list as one that is maybe only partly there, to be taken back once it answers.
+- **After a start** the page says what loaded, as the server itself reports it; a mod it reports nothing about (one that
+  is switched off, or another engine's) is said to be there, not to have loaded. When only part of a group loaded (a mod
+  and what it needs), it names the rest, with the server's own words (in English), and takes the whole update back in
+  one press. A rented server has no such check.
 - **Going back**: a running server goes back at its next restart. Kiln keeps the earlier version of a mod, never its
   settings, so the update copies the mod's `kiln/config` files first. When they differ by then, going back asks which
-  set the server should have; the other set is kept. Worlds and saves are never touched. A rented server goes back
-  through its backup, settings as they are.
+  set the server should have; the other set is kept. The settings from before are only put into a **stopped** server's
+  folder on this PC: a running mod may write its own at any moment. On a running server that answer says to stop it
+  first, and today's settings work at once. On a server on another computer Kiln never changes settings; it says where
+  the ones from before are on this PC. Worlds and saves are never touched. A rented server goes back through its backup,
+  settings as they are.
+- A mod that an update brought along goes again on the way back, and a newer update of a mod replaces one that still
+  waits for the restart, with everything that came with it.
 - A mod that was put on the server by hand keeps the list's own update, which asks first. A mod its players need too
   says so: "Players update too".
 - **Automatic** works for servers on this PC only, with each server's own switch (off at first). It takes mods set to
   Automatic that pass every rule of the automatic pass, never one that players need too, one that changes characters
-  when players join, or one that would need a stop; and never while another change to that server goes on.
+  when players join, or one that would need a stop; and never while another change to that server goes on. One message
+  says what went in, however many servers there are.
 - A server that does not answer, is too old, refuses, has no room or may not write its folder gets one sentence with
   what to do.
 
