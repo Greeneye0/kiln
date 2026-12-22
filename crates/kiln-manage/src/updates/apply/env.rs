@@ -48,7 +48,7 @@ pub(super) fn running(ctx: &Ctx, profile: &str) -> Result<Option<GameInstall>> {
 
 /// The receipt's runtime, believed only while the core in the game is the one the receipt lists, with the mod API its
 /// bundle declares.
-fn installed_kiln(dirs: &DataDirs, game: &GameInstall) -> Option<(String, String)> {
+pub(super) fn installed_kiln(dirs: &DataDirs, game: &GameInstall) -> Option<(String, String)> {
     let receipt = crate::install::read_receipt(&game.path).ok()??;
     let core = "kiln/kiln-core.dll";
     let listed = receipt.files.iter().find(|f| f.path == core)?;

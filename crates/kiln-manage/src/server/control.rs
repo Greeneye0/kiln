@@ -217,6 +217,21 @@ pub(super) fn package_owner<'a>(copies: &'a EngineCopies, path: &Path) -> Option
     (c.library.kind == ModKind::Kiln && package_file(path) && crate::hash::sha256_file(path).is_ok_and(|(h, _)| h == c.payload)).then_some(&c.library)
 }
 
+/// Records the package of `library` among the server's mods as the launcher's copy: a staged update put it there.
+/// Nothing is recorded when the file there is not that package.
+pub(crate) fn record_package(dirs: &DataDirs, server: &Path, library: &LibraryRef) -> Result<()> {
+    let rec = crate::library::record(dirs, library)?;
+    let Some(name) = crate::mod_package::payload(&rec) else { return Ok(()) };
+    let (target, _) = package_target(server, name)?;
+    let payload = crate::hash::sha256_file(&crate::library::path_of(dirs, library)?.join(name))?.0;
+    if !target.is_file() || crate::hash::sha256_file(&target)?.0 != payload {
+        return Ok(());
+    }
+    let mut copies = engine_copies(server)?;
+    copies.insert(target, EngineCopy { library: library.clone(), payload, files: None });
+    save_engine_copies(server, &copies)
+}
+
 pub(super) fn read_marker(dir: &Path) -> Option<SourceMarker> {
     crate::util::read_json(&dir.join(MARKER)).ok().flatten()
 }
