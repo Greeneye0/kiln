@@ -29,7 +29,7 @@ void check(bool ok, const char* text) {
     std::printf("%s %s\n", ok ? "PASS" : "FAIL", text);
     ok ? ++passed : ++failed;
 }
-constexpr bi::Layout kLayout{760, 936, 500, 160, 0, 1, 2, 3, 4, 5, 7, 40, 872};
+constexpr bi::Layout kLayout{760, 936, 500, 160, 0, 1, 2, 3, 4, 5, 7, 40, 872, 0x8501};
 constexpr KilnOwner kOwner = 5;
 constexpr KilnEntity kPlayer = 77;
 constexpr uint32_t kSession = 3;
