@@ -910,8 +910,8 @@ node (the other mod's limit is not Kiln's to fill).
 - **Not covered:** what the other mod's own check answers, and whether it runs at all, is that mod's code. A character
   that keeps nodes only a removed Kiln mod's shadow node held can still fail that check.
 - A tree of 256 nodes or fewer has none of this: the same checks, the same answers as before.
-- **Open:** a player saw some nodes past the first 256 lose their picture on this page while a Kiln skills mod was
-  installed. Kiln's copy does not explain it and the cause is not known. kiln.log notes it once when Kiln serves such a tree.
+- kiln.log notes it once when Kiln serves such a tree. A passive node shown as a plain ring is normal: the game has no
+  picture for passive nodes.
 
 ### The purchase burst on the node bought: `skills.purchase_burst` (since 0.2.0-dev.33.17)
 KR-G3ZC, found by Goose (author of Flameborn Skills). When a node is bought, the SKILLS page flashes a short highlight

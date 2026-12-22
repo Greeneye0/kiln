@@ -843,14 +843,11 @@ void rebuild_locked(const char* why) {
        b.free_native_slots(), b.free_levels, b.bytes.size(),
        g_served ? " (served as the game's resource)" : " (the game's own)");
     // kiln#395: a tree another mod made bigger than the game's 256 nodes. Kiln's copy keeps the game's nodes byte for byte
-    // (tests/tree_edit_test.cpp), but a player has seen ones past 256 lose their picture on the SKILLS page in this setup and
-    // the cause is not known. Most see nothing wrong: a note, not a warning, and once, not again for every world that changes Kiln's nodes
+    // (tests/tree_edit_test.cpp). A note for reading logs, not a warning, and once, not again for every world that changes Kiln's nodes
     static uint32_t noted = 0;
     if (g_served && g_api->side() == KILN_SIDE_CLIENT && b.vanilla_nodes > repair::kMaskBits && noted != b.vanilla_nodes) {
         noted = b.vanilla_nodes;
-        SI("another mod made the game's skill tree bigger (%u nodes); Kiln keeps all of them and adds its mods' nodes. If a node on the "
-           "SKILLS page has no picture, please send us this kiln.log and a screenshot (kiln#395); otherwise there is nothing to do",
-           b.vanilla_nodes);
+        SI("another mod made the game's skill tree bigger (%u nodes); Kiln keeps all of them and adds its mods' nodes", b.vanilla_nodes);
     }
     if (g_served) canvas::warn_if_overfull(b.nodes, roots);
     g_last = std::move(b);
