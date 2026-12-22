@@ -3723,7 +3723,7 @@
           "size": 56
         }
       },
-      "sha256": "49f7da61fa135cdf312430316484c12ee840c84a67fee3a431ff4740df256d4d"
+      "sha256": "e0c66760c86bef8fa75247e91705feb3fad1f2e58d78cda640ffa8ff25a06aec"
     },
     "native/core/abi/services/kiln_creatures.h": {
       "function_macros": [
