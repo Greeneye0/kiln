@@ -312,7 +312,8 @@ public static unsafe partial class CreatureControl
 
     /// <summary>Everything about the flight that can be read. Costs no query: Kiln refreshes the readings itself. Since
     /// 1.0.</summary>
-    /// <remarks>Before anything was read, <see cref="FlightReading.Result"/> and <see cref="FlightReading.TakeOff"/> are null.
+    /// <remarks>A lease of yours that is still Pending reads nothing yet: <see cref="FlightReading.Step"/> is zero, and
+    /// <see cref="FlightReading.Result"/> and <see cref="FlightReading.TakeOff"/> are <see cref="FlightResult.NotReady"/>.
     /// A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
     /// <see cref="FlightResult.NoAuthority"/>.</remarks>
     [TickThreadOnly]
@@ -597,9 +598,9 @@ public static unsafe partial class CreatureControl
         };
     }
 
-    // A reading that read nothing (step 0) says neither yes nor "not ready": only a refusal it was given stays.
+    // A reading that read nothing (step 0) never says yes. NotReady there: the lease still waits.
     private static FlightResult? Answer(FlightResult native, bool read) =>
-        read || native is not (FlightResult.Accepted or FlightResult.NotReady) ? native : null;
+        read || native != FlightResult.Accepted ? native : null;
 
     private static LandingCheck UnavailableLanding() => new() { Refusal = LandingRefusal.Unavailable };
 
@@ -612,6 +613,9 @@ public static unsafe partial class CreatureControl
         TakeOff = FlightResult.Unavailable,
         Landing = UnavailableLanding(),
     };
+
+    // the lease still waits (a ride that is boarding): as the service says it for a Pending lease
+    internal static FlightReading WaitingReading() => new() { Result = FlightResult.NotReady, TakeOff = FlightResult.NotReady };
 
     // no such lease, not the caller's, or a late call (code of a mod that already unloaded)
     internal static FlightReading NoAuthorityReading() => new()

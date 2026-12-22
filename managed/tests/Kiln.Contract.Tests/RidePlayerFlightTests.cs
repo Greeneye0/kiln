@@ -1294,9 +1294,11 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
         var boarding = RideSeats.Board(Seat(), new EntityId(Rider));
         _boarded.Add(boarding.Id);
         S.LeaseWaits = true;
-        var early = RideSeats.ReadFlight(boarding.Id);  // the lease isn't the ride's yet: nothing was read
-        Assert.Equal(((FlightResult?)null, (FlightResult?)null, LandingRefusal.Pending, 0ul),
-            (early.Result, early.TakeOff, early.Landing.Refusal, early.Step));
+        var early = RideSeats.ReadFlight(boarding.Id);  // the lease isn't the ride's yet: every call says the same
+        Assert.Equal((FlightPhase.Grounded, (FlightResult?)FlightResult.NotReady, (FlightResult?)FlightResult.NotReady, LandingRefusal.Pending, 0ul),
+            (early.Phase, early.Result, early.TakeOff, early.Landing.Refusal, early.Step));
+        Assert.Equal((FlightResult.NotReady, LandingRefusal.Pending),
+            (RideSeats.TakeOff(boarding.Id).Result, RideSeats.Land(boarding.Id).Refusal));
 
         S.LeaseWaits = false;
         Step();

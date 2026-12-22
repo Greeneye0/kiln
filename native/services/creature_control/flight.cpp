@@ -220,6 +220,13 @@ bool allowed(KilnOwner owner, const KilnFlightAuthority& a) {
            g_broker->with_flight_authority(owner, a.lease, a.body, a.transition_sequence, player_flight_allowed(), nullptr, nullptr);
 }
 
+// The calls of 1.0, about a lease that isn't allowed: one that still waits for its body is no refusal, ask again once it is
+// Active. The calls of 33.x say NO_AUTHORITY there.
+bool waits(KilnOwner owner, const KilnFlightAuthority& a) {
+    return a.body.world_epoch == epoch && !world_stopping(epoch) &&
+           g_broker->waiting_for_flight(owner, a.lease, a.body, player_flight_allowed());
+}
+
 // The collider's last ground distance, when it has one.
 bool collider_distance(KilnEntity entity, float* out) {
     if (!collider_hash) return false;
@@ -1153,10 +1160,7 @@ KilnResult begin_flight(KilnOwner owner, const KilnFlightAuthority* a, const Req
         return KILN_OK;
     out->result = KILN_FLIGHT_NO_AUTHORITY;
     if (!allowed(owner, *a)) {
-        // A lease that still waits for its body is no refusal: ask again once it is Active. start_flight says it as in 33.x.
-        if (q.take_off && a->body.world_epoch == epoch && !world_stopping(epoch) &&
-            g_broker->waiting_for_flight(owner, a->lease, a->body, player_flight_allowed()))
-            out->result = KILN_FLIGHT_NOT_READY;
+        if (q.take_off && waits(owner, *a)) out->result = KILN_FLIGHT_NOT_READY;
         return KILN_OK;
     }
     {
@@ -1801,8 +1805,10 @@ KilnResult flight_submit_velocity(KilnOwner owner, const KilnFlightVelocity* q, 
     }
     *result = KILN_FLIGHT_UNAVAILABLE;
     if (!available()) return KILN_OK;
-    *result = KILN_FLIGHT_NO_AUTHORITY;
-    if (!allowed(owner, q->authority)) return KILN_OK;
+    if (!allowed(owner, q->authority)) {
+        *result = waits(owner, q->authority) ? KILN_FLIGHT_NOT_READY : KILN_FLIGHT_NO_AUTHORITY;
+        return KILN_OK;
+    }
     *result = KILN_FLIGHT_NOT_STARTED;
     std::lock_guard lock(flights_mu);
     Flight* f = flight_of(owner, q->authority);
@@ -1843,7 +1849,14 @@ KilnResult flight_read(KilnOwner owner, const KilnFlightAuthority* a, KilnFlight
     if (!available()) return KILN_OK;
     out->result = out->take_off = KILN_FLIGHT_NO_AUTHORITY;
     out->landing.refusal = KILN_LANDING_NO_AUTHORITY;
-    if (!allowed(owner, *a)) return KILN_OK;
+    if (!allowed(owner, *a)) {
+        if (waits(owner, *a)) {
+            out->phase = KILN_FLIGHT_GROUNDED;  // as the take-off says it
+            out->result = out->take_off = KILN_FLIGHT_NOT_READY;
+            out->landing.refusal = landing_ready ? KILN_LANDING_PENDING : KILN_LANDING_UNAVAILABLE;
+        }
+        return KILN_OK;
+    }
     out->landing.refusal = KILN_LANDING_UNAVAILABLE;
 
     const KilnEntity entity = a->body.entity;
@@ -1946,8 +1959,10 @@ KilnResult landing_call(KilnOwner owner, const KilnFlightAuthority* a, const Kil
         return KILN_ERR_INVALID_ARGUMENT;
     unavailable(out);
     if (!available() || !landing_ready) return KILN_OK;
-    out->refusal = KILN_LANDING_NO_AUTHORITY;
-    if (!allowed(owner, *a)) return KILN_OK;
+    if (!allowed(owner, *a)) {
+        out->refusal = waits(owner, *a) ? KILN_LANDING_PENDING : KILN_LANDING_NO_AUTHORITY;
+        return KILN_OK;
+    }
     const uint32_t style = l ? l->style : uint32_t{KILN_LAND_SETTLE};
     const KilnVec3* site = l && (l->flags & KILN_LAND_AT_SITE) ? &l->site : nullptr;
     const KilnEntity entity = a->body.entity;
@@ -2041,7 +2056,11 @@ KilnResult flight_cancel_landing(KilnOwner owner, const KilnFlightAuthority* a, 
     no_answer(out);
     if (!a || !out || out->size < sizeof *out || a->body.reserved) return KILN_ERR_INVALID_ARGUMENT;
     const auto rc = flight_inspect(owner, a, out);
-    if (rc != KILN_OK || out->result == KILN_FLIGHT_NO_AUTHORITY || out->result == KILN_FLIGHT_UNAVAILABLE) return rc;
+    if (rc != KILN_OK || out->result == KILN_FLIGHT_UNAVAILABLE) return rc;
+    if (out->result == KILN_FLIGHT_NO_AUTHORITY) {
+        if (waits(owner, *a)) out->phase = KILN_FLIGHT_GROUNDED, out->result = KILN_FLIGHT_NOT_READY;
+        return KILN_OK;
+    }
     std::lock_guard lock(flights_mu);
     Flight* f = flight_of(owner, *a);
     if (!f) return KILN_OK;

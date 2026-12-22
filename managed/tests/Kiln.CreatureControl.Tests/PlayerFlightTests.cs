@@ -536,14 +536,14 @@ public sealed unsafe class PlayerFlightTests
     });
 
     [Theory]
-    [InlineData(FlightResult.Accepted)]  // ACCEPTED is 0: a zeroed reply says it
-    [InlineData(FlightResult.NotReady)]  // what the caller and the broker write before anything was read
-    public void Nothing_read_is_null_never_accepted(FlightResult native) => OnStub(kiln =>
+    [InlineData(FlightResult.Accepted, null)]  // ACCEPTED is 0: a zeroed reply says it
+    [InlineData(FlightResult.NotReady, FlightResult.NotReady)]  // the lease still waits
+    public void Nothing_read_is_never_accepted(FlightResult native, FlightResult? said) => OnStub(kiln =>
     {
         _stub.NextReading = Tilted(new() { Step = 0, Result = (uint)native, TakeOff = (uint)native }, Quaternion.Identity);
         var read = kiln.Run(() => CreatureControl.ReadFlight(Authority));
-        Assert.Null(read.Result);
-        Assert.Null(read.TakeOff);
+        Assert.Equal(said, read.Result);
+        Assert.Equal(said, read.TakeOff);
         Assert.False(read.Landing.Ok);
         Assert.Null(read.Attitude);
     });
