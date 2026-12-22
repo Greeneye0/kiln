@@ -933,6 +933,15 @@ void field_error_room(const w::Item& it, const w::Env& e, bool placed) {
     win->DC.CursorMaxPos.y = std::max(win->DC.CursorMaxPos.y, win->DC.CursorPos.y);
 }
 
+// An empty field's hint, cut off at x1: one longer than its box ran over what stands beside the field.
+void field_hint(ImDrawList* d, const w::Env& e, KilnStr hint, float x0, float x1, float y0, float y1, float alpha) {
+    if (!hint.len) return;
+    d->PushClipRect(ImVec2(x0, y0), ImVec2(std::max(x0, x1), y1), true);
+    w::text(d, e, KILN_TEXT_STYLE_UI_PLACEHOLDER, x0, (y0 + y1) * 0.5f, hint.ptr, hint.len, w::color(e, KILN_UI_TOKEN_PLACEHOLDER), alpha,
+            KILN_RENDER_TEXT_CENTER_Y);
+    d->PopClipRect();
+}
+
 uint32_t KILN_CALL t_text_field(KilnStr id, KilnStr label, char* buf, size_t cap, KilnStr placeholder, uint32_t flags, KilnStr error) {
     if (!ready() || !buf || !cap) return 0;
     buf[cap - 1] = '\0';
@@ -956,9 +965,7 @@ uint32_t KILN_CALL t_text_field(KilnStr id, KilnStr label, char* buf, size_t cap
         const float cx = it.x0 + geo::kFieldPadX * s + tw + 2 * s;
         w::rect(d, cx, (it.y0 + it.y1) * 0.5f - th * 0.45f, cx + s, (it.y0 + it.y1) * 0.5f + th * 0.45f, w::color(e, KILN_UI_TOKEN_GOLD), it.alpha);
     }
-    if (!buf[0] && placeholder.len)
-        w::text(d, e, KILN_TEXT_STYLE_UI_PLACEHOLDER, it.x0 + geo::kFieldPadX * s, (it.y0 + it.y1) * 0.5f, placeholder.ptr, placeholder.len,
-                w::color(e, KILN_UI_TOKEN_PLACEHOLDER), it.alpha, KILN_RENDER_TEXT_CENTER_Y);
+    if (!buf[0]) field_hint(d, e, placeholder, it.x0 + geo::kFieldPadX * s, it.x1 - geo::kFieldPadX * s, it.y0, it.y1, it.alpha);
     if (r.submitted) w::sound(it, KILN_UI_SOUND_CONFIRM);
     field_error_room(it, e, placed);
     w::end(it, e);
@@ -1027,9 +1034,7 @@ uint32_t KILN_CALL t_search(KilnStr id, char* buf, size_t cap, KilnStr placehold
     const FieldRun r = run_field(e, lab.c_str(), input_id, buf, cap, ImRect(ImVec2(tx0, it.y0), ImVec2(tx1, it.y1)), frame, 3 * s, flags,
                                  ImGuiInputTextFlags_EscapeClearsAll, placed, find);
     settle(it, e, r);
-    if (!buf[0] && placeholder.len)
-        w::text(d, e, KILN_TEXT_STYLE_UI_PLACEHOLDER, tx0 + 3 * s, (it.y0 + it.y1) * 0.5f, placeholder.ptr, placeholder.len,
-                w::color(e, KILN_UI_TOKEN_PLACEHOLDER), it.alpha, KILN_RENDER_TEXT_CENTER_Y);
+    if (!buf[0]) field_hint(d, e, placeholder, tx0 + 3 * s, tx1, it.y0, it.y1, it.alpha);
     if (cleared) it.result |= KILN_UI_W_CHANGED;
     if (r.cancelled && buf[0]) it.result &= ~static_cast<uint32_t>(KILN_UI_W_CANCELLED);  // that Esc cleared a term
     if (r.submitted) w::sound(it, KILN_UI_SOUND_CONFIRM);
