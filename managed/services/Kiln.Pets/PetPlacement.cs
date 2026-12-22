@@ -74,6 +74,9 @@ internal static class PetPlacement
     }
 
     internal const double FootRadius = 0.5, DefaultHeight = 2, MaxFloorSpread = 0.5, KeepAway = 2;
+    /// <summary>How close something may lie when every spot has something within <see cref="KeepAway"/>. Origins say nothing of
+    /// size or kind: one loose stone and two fallen branches took all 24 spots of an open meadow, and no pet came.</summary>
+    internal const double KeepAwayCrowded = 0.75;
 
     /// <summary>A spot's samples: the floor under its centre and under 4 footprint points, whether the column above the floor
     /// is clear up to the body's height, and the origins of entities nearby (other than the owner and the pet itself).</summary>
@@ -85,7 +88,8 @@ internal static class PetPlacement
         s.Centre is { } c && s.Foot.All(f => f is not null) && s.Foot.Select(f => Math.Abs(f!.Value - c)).DefaultIfEmpty(0).Max() <= MaxFloorSpread &&
         s.Clear && s.Neighbours == 0;
 
-    /// <summary>The first candidate that passes <see cref="Accept"/>, as its floor + 0.05 m; null when none (or the ground cannot
+    /// <summary>The first candidate that passes <see cref="Accept"/>, as its floor + 0.05 m; when each of them only has something
+    /// too near, the first with nothing within the footprint + <see cref="KeepAwayCrowded"/>; null when none (or the ground cannot
     /// be read here: kiln.queries' ground ray is off, or its budget for this step is used up). <paramref name="owner"/> and
     /// <paramref name="pet"/> are never neighbours: the owner stands at the middle of every ring, and a pet caught up is
     /// itself near the spot it is put on (19d §4.3a: EntitiesInSphere excludes the owner and the current pet).</summary>
@@ -96,6 +100,7 @@ internal static class PetPlacement
         if (!probe.Ground) return null;
         var search = def.Movement.GroundSearchMeters;
         var height = DefaultHeight * def.Level.Scale;
+        WorldPosition? crowded = null;
         try
         {
             foreach (var c in Candidates(near, min, max))
@@ -110,19 +115,18 @@ internal static class PetPlacement
                     foot.Add(Floor(new WorldPosition(c.X + FootRadius * Math.Sin(a), centre.Value, c.Z + FootRadius * Math.Cos(a))));
                 }
                 var clear = probe.Clear(new WorldPosition(c.X, centre.Value + 0.1, c.Z), new WorldPosition(c.X, centre.Value + height, c.Z));
-                var neighbours = 0;
-                if (probe.Origins)
-                {
-                    var q = probe.Near(new WorldPosition(c.X, centre.Value, c.Z), FootRadius + KeepAway, owner);
-                    neighbours = q is null ? 1 : q.Count(e => !e.IsNone && e != owner && e != pet);
-                }
-                if (Accept(new Samples(centre, foot, clear, neighbours))) return new WorldPosition(c.X, centre.Value + 0.05, c.Z);
+                if (!Accept(new Samples(centre, foot, clear, 0))) continue;
+                var spot = new WorldPosition(c.X, centre.Value + 0.05, c.Z);
+                int Neighbours(double away) => !probe.Origins ? 0 :
+                    probe.Near(new WorldPosition(c.X, centre.Value, c.Z), FootRadius + away, owner) is { } near ? near.Count(e => !e.IsNone && e != owner && e != pet) : 1;
+                if (Accept(new Samples(centre, foot, clear, Neighbours(KeepAway)))) return spot;
+                if (crowded is null && Accept(new Samples(centre, foot, clear, Neighbours(KeepAwayCrowded)))) crowded = spot;
             }
         }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)
         {
             return null;
         }
-        return null;
+        return crowded;
     }
 }

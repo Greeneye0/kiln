@@ -232,7 +232,7 @@ with no points, never partial), at most 4 requests in flight, a new route past 2
 scale and game build ([below](#measured-clearance-gate-c6)); without one the pet does not walk routes and only catches up
 (`ClearanceMappingUnverified`). Catch-up puts the body on validated ground next to the owner (ground under its centre and
 4 footprint points, a floor spread of at most 0.5 m, a clear column, no entity origin within 2.5 m but the owner's and
-the pet's own; the same check places a summoned body, an anchor and a revived body), and only with the broker's
+the pet's own, or, where every spot has one, none within 1.25 m: a stone or a fallen branch is an entity too; the same check places a summoned body, an anchor and a revived body), and only with the broker's
 authority, then checks that it settled (within 1 m after 0.5 s); one that does not settle stops and waits 10 s before
 another checked try. Stay holds
 with zero input. EngineGuard sends the game's own guard event (Kiln.Creatures' keeper is not run beside it). Attack hands

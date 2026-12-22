@@ -56,8 +56,34 @@ public sealed class PlacementTests : IDisposable
     public void Another_entity_there_still_takes_the_spot()
     {
         var world = new GamePetWorld();
-        _probe.At[new EntityId(5000)] = _at;   // another player, a chest, a creature at the owner's feet
-        Assert.Null(world.SafeGround(_at, 0, 3, _def, null, _owner));
+        var other = new EntityId(5000);
+        _probe.At[other] = _at;   // another player, a chest, a creature at the owner's feet
+        Assert.Null(world.SafeGround(_at, 0, 1, _def, null, _owner));
+        // with more room it goes past it, never on it
+        var spot = world.SafeGround(_at, 0, 3, _def, null, _owner);
+        Assert.NotNull(spot);
+        Assert.True(spot.Value.DistanceTo(_at) > PetPlacement.FootRadius + PetPlacement.KeepAwayCrowded);
+    }
+
+    // War Horse's lab 4, dev.33.25: a stone and some branches in a meadow, and every summon was NoSafeGround.
+    [Fact]
+    public void Loose_things_all_around_dont_keep_a_pet_away()
+    {
+        var n = 5000u;
+        for (var x = -4.5; x <= 4.5; x += 3)
+            for (var z = -4.5; z <= 4.5; z += 3) _probe.At[new EntityId(n++)] = new WorldPosition(_at.X + x, 0, _at.Z + z);
+        var spot = new GamePetWorld().SafeGround(_at, 2, 4, _def, null, _owner);
+        Assert.NotNull(spot);
+        Assert.All(_probe.At.Where(kv => kv.Key != _owner), kv => Assert.True(kv.Value.DistanceTo(spot.Value) > PetPlacement.FootRadius + PetPlacement.KeepAwayCrowded));
+    }
+
+    [Fact]
+    public void An_empty_spot_is_taken_before_a_crowded_one()
+    {
+        _probe.At[new EntityId(5000)] = new WorldPosition(_at.X, 0, _at.Z + 4);   // near the front spots only
+        var spot = new GamePetWorld().SafeGround(_at, 2, 4, _def, null, _owner);
+        Assert.NotNull(spot);
+        Assert.True(_probe.At[new EntityId(5000)].DistanceTo(spot.Value) > PetPlacement.FootRadius + PetPlacement.KeepAway);
     }
 
     [Fact]
