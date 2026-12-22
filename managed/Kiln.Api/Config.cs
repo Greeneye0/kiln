@@ -530,10 +530,12 @@ public abstract class ConfigFile
                 old["schemaHash"]?.GetValue<string>() == hash)
                 return false;
         }
-        catch (Exception e) when (e is IOException or JsonException or InvalidOperationException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException or JsonException or InvalidOperationException or UnauthorizedAccessException
+                                      or ArgumentException or FormatException)
         {
             // unreadable: write it again
         }
+        _earlierLines ??= EarlierLines();  // the record of what the file may still say goes now
         snap["written"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
         snap["schemaHash"] = hash;
         try
@@ -791,7 +793,7 @@ public abstract class ConfigFile
             _lastText = text;
             if (write)
             {
-                var canonical = Generate(text);
+                var canonical = Compose(text);
                 if (canonical != text) Write(canonical);
                 else WriteWorldRecord();
             }
@@ -836,72 +838,99 @@ public abstract class ConfigFile
                 missing++;
     }
 
-    // The file's text from the running schema and values. `source`: the text it replaces (null: none), whose comments of an
-    // admin's stay where they stand (ConfigComments.cs).
-    private string Generate(string? source)
+    // Kiln's own text of the file, from the running schema and values.
+    private string Generate()
     {
-        var comments = source is null ? null : ConfigCommentFile.Parse(source);
-        var kiln = new ConfigKilnLines(AddEarlierLines);
-        ConfigSchema.AddLines(kiln, _nodes);
-        var (before, gap, after) = kiln.SplitHeader(comments?.Head ?? []);
         var sb = new StringBuilder();
-        ConfigComment.Write(sb, "", before);
-        if (gap) sb.Append('\n');
         sb.Append(PerWorld
             ? $"// {Id}: config of mod \"{ModId}\" for the world {WorldId}, written by Kiln from the mod's schema. Every world has its own.\n"
             : $"// {Id}: {Kind.ToString().ToLowerInvariant()} config of mod \"{ModId}\", written by Kiln from the mod's schema.\n");
-        sb.Append("// ").Append(ConfigKilnLines.Edit1).Append('\n');
-        sb.Append("// ").Append(ConfigKilnLines.Edit2).Append('\n');
-        ConfigComment.Write(sb, "", after);
-        sb.Append('{');
-        ConfigComment.Trail(sb, comments?.Root.Open);
-        sb.Append('\n');
-        ConfigSchema.WriteSection(sb, _nodes, ValueObject, 1, (node, _) => _file.GetValueOrDefault(node.Path), _unknown, "",
-            comments?.Root, kiln);
-        sb.Append('}');
-        ConfigComment.Trail(sb, comments?.Close);
-        sb.Append('\n');
-        ConfigComment.Write(sb, "", comments?.Foot ?? []);
+        sb.Append("// Edit and save while the server runs: Kiln reloads it. Entries marked \"Requires a restart\" apply after the\n");
+        sb.Append("// mod reloads. Values outside a range are clamped; keys the mod does not know are kept.\n");
+        sb.Append("{\n");
+        ConfigSchema.WriteSection(sb, _nodes, ValueObject, 1, (node, _) => _file.GetValueOrDefault(node.Path), _unknown, "");
+        sb.Append("}\n");
         return sb.ToString();
     }
 
-    // What an earlier schema wrote above this file's keys (a mod's update rewords them), from the schema snapshot of the
-    // start before; a world's file has no snapshot for the launcher, so Kiln keeps one of its own beside it.
-    private string RecordPath => PerWorld ? System.IO.Path.ChangeExtension(SnapshotPath, ".written.json") : SnapshotPath;
-
-    private void AddEarlierLines(ConfigKilnLines kiln)
+    // The file's text: Kiln's own, with an admin's comments of `source`, the text it replaces (null: none), where they stand
+    // there (ConfigComments.cs). When they cannot be kept safely, Kiln's own.
+    private string Compose(string? source)
     {
+        var plain = Generate();
+        if (source is null || source == _bareText) return _bareText = plain;  // nothing of an admin's to keep
+        var text = ConfigComments.Keep(plain, source, () => _earlierLines ??= EarlierLines(), out var problem);
+        _bareText = text == plain ? plain : null;
+        if (problem is not null && !_commentsLost)
+        {
+            _commentsLost = true;
+            Log(LogLevel.Warn, $"config {Id}: comments added to {FilePath} could not be kept ({problem}); the file is written without them, its values are not affected");
+        }
+        return text;
+    }
+
+    private string? _bareText;  // the text made last, when it holds Kiln's comments only: a Set of a file without an admin's costs no more
+    private bool _commentsLost;  // logged once
+    private List<(string, string[])>? _earlierLines;
+
+    // What an earlier schema wrote above this file's keys (a mod's update rewords them), from the record of the start before.
+    // The launcher's snapshot of a global config is that record; a world's file
+    // has none, so Kiln keeps one beside it. No name in a world's folder may start with a dot: the launcher refuses a save
+    // transfer that holds one (normalize_transfer_path, crates/kiln-manage/src/saves/transfer.rs).
+    private string RecordPath => PerWorld
+        ? System.IO.Path.Combine(System.IO.Path.GetDirectoryName(FilePath)!, "schema", Id + ".json")
+        : SnapshotPath;
+
+    private List<(string, string[])> EarlierLines()
+    {
+        var lines = ConfigSchema.EarlierLines(_nodes).ToList();
         try
         {
             if (File.Exists(RecordPath) && JsonNode.Parse(File.ReadAllText(RecordPath)) is JsonObject record)
-                ConfigSchema.AddSnapshotLines(kiln, record);
+                lines.AddRange(ConfigSchema.SnapshotLines(record));
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException
-                                      or ArgumentException or FormatException or NullReferenceException)
+        catch (Exception e) when (e is not OutOfMemoryException)
         {
             // unreadable: an earlier comment stays in the file as an admin's would
         }
+        return lines;
     }
+
+    private bool _recorded;  // the open world's record is written, or was right
 
     private void WriteWorldRecord()
     {
-        if (PerWorld && FilePath.Length > 0) WriteSnapshot(RecordPath);
+        if (!PerWorld || FilePath.Length == 0 || _recorded) return;
+        _recorded = true;
+        try
+        {
+            WriteSnapshot(RecordPath);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Log(LogLevel.Warn, $"config {Id}: cannot write {RecordPath}: {e.Message}");
+        }
     }
 
-    // The text a write replaces: the file as it is (an admin may have written since the last read), else the last good one.
+    // The text a write replaces: the file as it is (an admin may have saved since the last read), else the last good one.
     private string? CurrentText()
     {
         try
         {
-            if (File.Exists(FilePath))
+            string text;
+            if (Seen is { } seen && seen.Stamp == ReadStamp()) text = seen.Text;
+            else
             {
-                var text = File.ReadAllText(FilePath);
-                using var doc = JsonDocument.Parse(text, ConfigSchema.ReadOptions);
-                if (doc.RootElement.ValueKind == JsonValueKind.Object) return text;
+                // Don't hold up a concurrent save or replacement on Windows.
+                using var stream = File.Open(FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(stream);
+                text = reader.ReadToEnd();
             }
+            if (text == _lastText || ConfigComments.Readable(text)) return text;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception e) when (e is not OutOfMemoryException)
         {
+            // gone, held by an editor or half saved
         }
         return _lastText;
     }
@@ -929,7 +958,7 @@ public abstract class ConfigFile
         var start = Quiet ? 0L : (clock is null ? Stopwatch.GetTimestamp() : clock());
         try
         {
-            text ??= Generate(CurrentText());
+            text ??= Compose(CurrentText());
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(FilePath)!);
             File.WriteAllText(tmp, text, new UTF8Encoding(false));
             File.Move(tmp, FilePath, overwrite: true);
@@ -1045,6 +1074,8 @@ public abstract class ConfigFile
         if (leaving) ResetToDefaults();
         FilePath = worldDirectory is null ? "" : System.IO.Path.Combine(worldDirectory, "config", Id + ".json");
         _lastText = null;
+        _earlierLines = null;
+        _recorded = false;
         Seen = null;
         ClearReadError();
         LastWriteError = null;  // the other world's file

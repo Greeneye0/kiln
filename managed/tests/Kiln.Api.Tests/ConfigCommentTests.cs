@@ -160,6 +160,8 @@ public sealed class ConfigCommentTests : KilnTest
         Assert.Contains("  // broke the spawn\n  /* and */\n  \"banned\": [\"other\"],\n", text, StringComparison.Ordinal);
         cfg.Reload();
         Assert.Equal(text, File.ReadAllText(file));
+        for (var i = 0; i < 20; i++) cfg.Set("banned", new[] { "n" + i });  // a mod that changes the list often
+        Assert.Equal(Replace(text, "[\"other\"]", "[\"n19\"]"), File.ReadAllText(file));
     }
 
     [Fact]
@@ -266,6 +268,69 @@ public sealed class ConfigCommentTests : KilnTest
         var now = File.ReadAllText(file);
         Assert.Contains("// this world only\n  \"maxHomes\": 3", now, StringComparison.Ordinal);
         Assert.DoesNotContain("How many homes a player may set.", now);
+        // the launcher refuses a save transfer with a name that starts with a dot (transfer.rs, normalize_transfer_path)
+        var names = Directory.EnumerateFileSystemEntries(world, "*", SearchOption.AllDirectories).Select(Path.GetFileName).ToList();
+        Assert.Contains("schema", names);
+        Assert.DoesNotContain(names, n => n!.StartsWith('.'));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("{ \"schemaHash\": 1, \"schemaHash\": 2, \"entries\": [] }")]
+    [InlineData("{ \"entries\": [ { \"type\": \"no such type\" } ], \"sections\": 5 }")]
+    [InlineData("[1]")]
+    public void A_broken_record_of_the_last_start_stops_no_config(string record)
+    {
+        var world = Path.Combine(Root, "data", "worlds", "bbbb");
+        foreach (var file in new[] { Path.Combine(Root, "config", ".schema", "rec.json"), Path.Combine(world, "config", "schema", "rec-world.json") })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, record);
+        }
+        Touch(FileOf("rec"), "{ \"maxHomes\": 7 // ours\n}");
+        Touch(Path.Combine(world, "config", "rec-world.json"), "{ \"maxHomes\": 8 // ours\n}");
+        WorldConfigs.Announce(world);
+        var mod = NewMod("rec");
+        var (global, perWorld) = As(mod, () => (Config.Register<CommentV1>(), Config.RegisterWorld<CommentV1>()));
+        Assert.Equal((7, 8), (global.Value.MaxHomes, perWorld.Value.MaxHomes));
+        Assert.Contains("\"maxHomes\": 7, // ours\n", File.ReadAllText(global.FilePath), StringComparison.Ordinal);
+        Assert.Contains("\"maxHomes\": 8, // ours\n", File.ReadAllText(perWorld.FilePath), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_set_over_a_broken_edit_keeps_the_comments_of_the_last_good_text()
+    {
+        var cfg = Register("broken");
+        var file = FileOf("broken");
+        var text = Before(File.ReadAllText(file), "  \"maxHomes\"", "  // ours\n");
+        Touch(file, text);
+        cfg.Reload();
+        File.WriteAllText(file, text[..(text.Length / 2)]);  // an editor halfway through its save
+        cfg.Set("maxHomes", 7);
+        Assert.Equal(Replace(text, "\"maxHomes\": 3", "\"maxHomes\": 7"), File.ReadAllText(file));
+    }
+
+    public sealed class BrokenComment
+    {
+        [Comment("A lone line end\rbreaks the file's JSON, as it always has.")]
+        public int A { get; set; } = 1;
+    }
+
+    [Fact]
+    public void Where_the_comments_cannot_be_kept_the_file_is_written_without_them_and_the_log_says_so_once()
+    {
+        Touch(FileOf("net"), "{ \"a\": 5 // ours\n}");
+        var cfg = As(NewMod("net"), () => Config.Register<BrokenComment>());
+        Assert.Equal(5, cfg.Value.A);
+        var text = File.ReadAllText(FileOf("net"));
+        Assert.EndsWith("breaks the file's JSON, as it always has.\n  // Default: 1\n  \"a\": 5\n}\n", text, StringComparison.Ordinal);
+        Touch(FileOf("net"), "{ \"a\": 6 // ours\n}");
+        cfg.Reload();
+        cfg.Set("a", 7);
+        Assert.Equal(7, cfg.Value.A);
+        Assert.Null(cfg.LastWriteError);
+        Assert.Equal(Replace(text, "\"a\": 5", "\"a\": 7"), File.ReadAllText(FileOf("net")));
+        Assert.Equal(1, Backend.Lines.Count(l => l.Contains("could not be kept")));
     }
 
     private static int Count(string text, string part) => text.Split(part).Length - 1;
