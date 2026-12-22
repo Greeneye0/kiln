@@ -41,7 +41,8 @@ public class NoClipTests
         Assert.Equal(RulesNative.NoClip | RulesNative.CharacterFlight,
             Combine(both, new PlayerRules { NoClip = true, CharacterFlight = CharacterFlightMode.Unlimited }).Native.Flags);
         // the flight limit does not gate it, and it does not open flight
-        var clipOnly = Combine(Allowed, new PlayerRules { NoClip = true, CharacterFlight = CharacterFlightMode.Unlimited });
+        var clipOnly = Combine(Allowed with { AllowCharacterFlight = false },
+            new PlayerRules { NoClip = true, CharacterFlight = CharacterFlightMode.Unlimited });
         Assert.True(clipOnly.NoClip);
         Assert.Equal(CharacterFlightMode.Off, clipOnly.CharacterFlight);
         Assert.Null(PlayerRules.Creative.NoClip);

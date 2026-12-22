@@ -32,6 +32,17 @@ internal sealed class EarlierCommentAttribute(string text) : Attribute
     public string Text { get; } = text;
 }
 
+/// <summary>The default this entry of one of Kiln's own configs had in an earlier release, and what
+/// <see cref="CommentAttribute"/> said above it then. A file in which the entry still stands exactly as that release wrote it
+/// (that comment and that value, nothing of an admin's) gets today's default, once: from then on today's comment stands there,
+/// so the same value set by hand stays. For an entry without a <see cref="RangeAttribute"/> or options that changed since.</summary>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field, AllowMultiple = true)]
+internal sealed class EarlierDefaultAttribute(object value, string comment) : Attribute
+{
+    public object Value { get; } = value;
+    public string Comment { get; } = comment;
+}
+
 /// <summary>Allowed range of a number (config entry, command argument). Config values outside are clamped with a
 /// warning; command arguments outside are refused. For <see cref="TimeSpan"/> the bounds are seconds. A side marked
 /// soft (<see cref="SoftMin"/>, <see cref="SoftMax"/>) only ends the config slider: values past it are allowed.</summary>

@@ -13,10 +13,14 @@ public class CreativeFlightTests
         RulesMath.Combine(P, sets.Select(r => ((RuleSet?)null, r)).ToList(), limits);
 
     [Fact]
-    public void FlightIsOffUntilTheServerAllowsIt()
+    public void TheServerAllowsFlightByDefaultAndCanForbidIt()
     {
         var asked = new PlayerRules { CharacterFlight = CharacterFlightMode.Unlimited };
-        var held = Combine(RulesLimits.Default, asked);
+        // allowed is not on: nobody flies until a rule set asks for it, and Creative mode's preset does not
+        Assert.True(RulesLimits.Default.AllowCharacterFlight);
+        Assert.Equal(CharacterFlightMode.Off, Combine(RulesLimits.Default, PlayerRules.Creative).CharacterFlight);
+        Assert.Equal(CharacterFlightMode.Unlimited, Combine(RulesLimits.Default, asked).CharacterFlight);
+        var held = Combine(RulesLimits.Default with { AllowCharacterFlight = false }, asked);
         Assert.Equal(CharacterFlightMode.Off, held.CharacterFlight);
         Assert.Contains("characterFlight", held.Denied);
         Assert.Equal(0u, held.Native.Flags & (RulesNative.CharacterFlight | RulesNative.FlightBaseOnly));

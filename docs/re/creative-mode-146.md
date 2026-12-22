@@ -131,7 +131,7 @@ Size: S (hours), M (a day), L (several days). Risk: what breaks on a game update
 | Picker filter "without equipment" | missing | **done** | S | low |
 | Journey picker mode (only discovered items, level cap) | missing | **done**: "Only what I have found" (server item-knowledge reads); level capped at the character's level (part 3, server side) | M | knowledge and level reads need a joined player (not lab-testable) |
 | Catalogue hiding debug/unused items | missing | **done** (Kiln's own name rules: 33 of 4,213 left out on svn 1287369) | S | heuristic |
-| Character flight (the character flies) | partial (the game's fly mode anywhere, body carried) | **built, off by default** (part 4): `CharacterFlight` Off / Unlimited / BuildingArea, BuildingFlying state, gravity, vertical input; `rules.json` `allowCharacterFlight` | L | server-side lab-verified; prediction, animation and camera need the manual test |
+| Character flight (the character flies) | partial (the game's fly mode anywhere, body carried) | **built, allowed by default since 0.2.0-dev.33.27** (part 4): `CharacterFlight` Off / Unlimited / BuildingArea, BuildingFlying state, gravity, vertical input; `rules.json` `allowCharacterFlight` | L | server-side lab-verified; prediction, animation and camera need the manual test |
 | Flight only in building areas | has (the game's own fly mode is base-only) | has | - | - |
 | No fall damage | has in `/creative` (its invulnerability cancels falls) | **done**: a standalone `NoFallDamage` rule for other presets | S | server only (Kiln.Combat fall event) |
 | No building costs + missing-materials preview | has (`BuildCost` 0 lifts both) | has | - | - |
@@ -419,7 +419,7 @@ backpack, limited to initialized unlocked Generic slots, and rejects other items
 - a drop onto the game's own inventory screen (L, client RE): the HUD's inventory screen drop handler and its drag
   state (Part 3 section 7, option a), then the same slot give.
 
-### 5. Character flight (built behind `rules.json` `allowCharacterFlight`, off by default)
+### 5. Character flight (built behind `rules.json` `allowCharacterFlight`, true by default since 0.2.0-dev.33.27)
 Answers to Part 3's open questions **[dis]**:
 - **Gravity.** `gravity_apply_velocity_actor` ignores the locomotion state. Kiln zeroes the strength at `rules/FlightGravity`
   (`0xa0f1f` `[0x2a364f]`, right after the StepDelta call; the glider's site `0xa0f13` covers 7 bytes before the call,

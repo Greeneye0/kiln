@@ -35,6 +35,8 @@ internal sealed class ConfigNode
     public string? Comment { get; init; }
     /// <summary>What [Comment] said in earlier Kiln versions ([EarlierComment]).</summary>
     public string[] Earlier { get; init; } = [];
+    /// <summary>Its default in earlier Kiln versions, with [Comment] as it was then ([EarlierDefault]).</summary>
+    public (object? Value, string Comment)[] EarlierDefaults { get; init; } = [];
     public double? Min { get; init; }
     public double? Max { get; init; }
     /// <summary>The slider step of [Range(min, max, step)], only when it suits the entry (<see cref="ConfigSchema.SliderStep"/>).</summary>
@@ -179,7 +181,8 @@ internal static class ConfigSchema
             var value = new ConfigNode
             {
                 Key = key, Path = path, ClrType = memberType, Kind = kind, ElementKind = elementKind, ElementType = elementType,
-                Comment = comment, Earlier = earlier, Min = min, Max = max, Options = options, Synced = isSynced, Personal = isPersonal,
+                Comment = comment, Earlier = earlier,
+                EarlierDefaults = [.. m.GetCustomAttributes<EarlierDefaultAttribute>().Select(a => ((object?)a.Value, a.Comment))], Min = min, Max = max, Options = options, Synced = isSynced, Personal = isPersonal,
                 OptionColors = colors, OptionItems = items,
 #pragma warning disable KILNX033
                 Preview = preview, OptionPreviews = optionPreviews,
@@ -890,10 +893,11 @@ internal static class ConfigSchema
     private static string Short(string s) => s.Length > 40 ? s[..40] + "..." : s;
 
     /// <summary>The comment lines written above an entry. <paramref name="defaultText"/>: its default as written, when the
-    /// node holds no typed one (<see cref="SnapshotLines"/>).</summary>
-    public static IEnumerable<string> CommentLines(ConfigNode node, string? defaultText = null)
+    /// node holds no typed one (<see cref="SnapshotLines"/>) or an earlier one is asked for; <paramref name="comment"/>: the
+    /// text in place of the node's.</summary>
+    public static IEnumerable<string> CommentLines(ConfigNode node, string? defaultText = null, string? comment = null)
     {
-        if (node.Comment is { Length: > 0 } c)
+        if ((comment ?? node.Comment) is { Length: > 0 } c)
             foreach (var line in TextLines(c))
                 yield return line;
         if (node.IsSection)
@@ -920,9 +924,15 @@ internal static class ConfigSchema
 
     private static IEnumerable<string> TextLines(string comment) => comment.Replace("\r\n", "\n").Split('\n').Select(l => l.TrimEnd());
 
-    /// <summary>What earlier releases wrote above the entries of Kiln's own configs (<see cref="EarlierCommentAttribute"/>).</summary>
+    /// <summary>What earlier releases wrote above the entries of Kiln's own configs (<see cref="EarlierCommentAttribute"/>,
+    /// <see cref="EarlierDefaultAttribute"/>).</summary>
     public static IEnumerable<(string Path, string[] Block)> EarlierLines(IEnumerable<ConfigNode> nodes) =>
-        nodes.SelectMany(n => n.Earlier.Select(text => (n.Path, TextLines(text).ToArray())).Concat(EarlierLines(n.Children)));
+        nodes.SelectMany(n => n.Earlier.Select(text => (n.Path, TextLines(text).ToArray()))
+            .Concat(n.EarlierDefaults.Select(e => (n.Path, EarlierBlock(n, e)))).Concat(EarlierLines(n.Children)));
+
+    /// <summary>All of what the release with the default <paramref name="earlier"/> wrote above the entry.</summary>
+    public static string[] EarlierBlock(ConfigNode node, (object? Value, string Comment) earlier) =>
+        [.. CommentLines(node, Format(node, earlier.Value), earlier.Comment)];
 
     /// <summary>What Kiln wrote above the entries and sections of an earlier schema (<see cref="ConfigFile.SchemaSnapshot"/>).</summary>
     public static IEnumerable<(string Path, string[] Block)> SnapshotLines(JsonNode snapshot)

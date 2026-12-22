@@ -8815,6 +8815,12 @@
           "gamePending": true
         },
         {
+          "title": "Creative flight without a config change",
+          "text": "Characters may fly in Creative mode once an admin turns it on for them. Before, a line in the server's rules.json had to be changed first, in single player too.",
+          "area": "api",
+          "kind": "improved"
+        },
+        {
           "title": "One launcher at a time",
           "text": "Starting the launcher while it already runs now shows the running one. Before, a second full window could open.",
           "area": "launcher",
