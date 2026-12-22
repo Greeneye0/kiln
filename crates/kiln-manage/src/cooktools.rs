@@ -435,6 +435,7 @@ mod tests {
             assert!(names.contains(&script), "{script} is carried");
         }
         assert!(names.contains(&"tools/kfc/kfc/archive.py"));
+        assert!(names.contains(&"tools/soundcook/types/game-sounds.bin"), "without it a game sound an update took away fails a cook");
         assert!(names.iter().all(|n| n.starts_with("tools/")));
         for n in &names {
             assert!(!n.contains("/tests/") && !n.contains("/lab/") && !n.contains("/native/") && !n.contains("/."), "{n} must not be carried");
