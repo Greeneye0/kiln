@@ -72,7 +72,7 @@ public sealed class RayUsageTests
     public void An_owner_that_is_no_mod_shows_its_number()
     {
         Assert.Equal("Kiln", RayBudgetUser.DisplayNameOf(0));
-        Assert.Equal("987654321", RayBudgetUser.DisplayNameOf(987654321));
+        Assert.Equal("Owner 987654321", RayBudgetUser.DisplayNameOf(987654321));
     }
 
     [Fact]

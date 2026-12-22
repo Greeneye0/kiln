@@ -56,10 +56,10 @@ public sealed class RayBudgetUser
     }
 
     internal static string DisplayNameOf(ulong owner) =>
-        owner == 0 ? "Kiln" : ModContext.ModOfOwner(owner)?.Name ?? owner.ToString(CultureInfo.InvariantCulture);
+        owner == 0 ? "Kiln" : ModContext.ModOfOwner(owner)?.Name ?? string.Create(CultureInfo.InvariantCulture, $"Owner {owner}");
 
     /// <summary>Who, never null: the mod's name (also of a mod unloaded since), <c>Kiln</c> for Kiln's own rays (its native
-    /// users, and its services when no mod asked), or a number for any other owner.</summary>
+    /// users, and its services when no mod asked), or <c>Owner</c> and its number for any other owner, such as a native plugin.</summary>
     public string DisplayName { get; }
     /// <summary>The mod's id (<c>kiln.mod.json</c>'s <c>id</c>); null for Kiln's own rays and any other owner.</summary>
     public string? ModId { get; }
