@@ -29,13 +29,22 @@ namespace DocSnippets.docs_modding_community_libraries_4
 #line 432 "docs/kiln/modding/community-libraries.md"
 private LibraryBinding<(string effect, float x, float y, float z, uint tint, float size, float speed), bool> _play;
 
-public override void OnLoad() => _play = Context.Libraries.Bind(Sparks.Api.Play);
+private readonly Queue<WorldPosition> _bursts = new();
 
-// on the server's tick
-private void Burst(WorldPosition at)
+public override void OnLoad()
 {
-    var reply = _play.TryCall(Context.Libraries.World, ("burst", (float)at.X, (float)at.Y, (float)at.Z, 0x40A0FF, 2f, 0.5f));
-    if (!reply.Succeeded) Log.Warn($"{reply.Reason} {reply.Remedy}");
+    _play = Context.Libraries.Bind(Sparks.Api.Play);
+    Context.Tick.Pre += OnTick;
+    Commands.Register("burst", ctx => { if (World.Position(ctx.Source.Player) is { } at) _bursts.Enqueue(at); });
+}
+
+private void OnTick(in TickInfo tick)
+{
+    while (_bursts.TryDequeue(out var at))
+    {
+        var reply = _play.TryCall(Context.Libraries.World, ("burst", (float)at.X, (float)at.Y, (float)at.Z, 0x40A0FF, 2f, 0.5f));
+        if (!reply.Succeeded) Log.Warn($"{reply.Reason} {reply.Remedy}");
+    }
 }
 #line default
     }

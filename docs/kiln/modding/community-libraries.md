@@ -431,20 +431,31 @@ binds the key. It needs no DLL of the library.
 ```csharp
 private LibraryBinding<(string effect, float x, float y, float z, uint tint, float size, float speed), bool> _play;
 
-public override void OnLoad() => _play = Context.Libraries.Bind(Sparks.Api.Play);
+private readonly Queue<WorldPosition> _bursts = new();
 
-// on the server's tick
-private void Burst(WorldPosition at)
+public override void OnLoad()
 {
-    var reply = _play.TryCall(Context.Libraries.World, ("burst", (float)at.X, (float)at.Y, (float)at.Z, 0x40A0FF, 2f, 0.5f));
-    if (!reply.Succeeded) Log.Warn($"{reply.Reason} {reply.Remedy}");
+    _play = Context.Libraries.Bind(Sparks.Api.Play);
+    Context.Tick.Pre += OnTick;
+    Commands.Register("burst", ctx => { if (World.Position(ctx.Source.Player) is { } at) _bursts.Enqueue(at); });
+}
+
+private void OnTick(in TickInfo tick)
+{
+    while (_bursts.TryDequeue(out var at))
+    {
+        var reply = _play.TryCall(Context.Libraries.World, ("burst", (float)at.X, (float)at.Y, (float)at.Z, 0x40A0FF, 2f, 0.5f));
+        if (!reply.Succeeded) Log.Warn($"{reply.Reason} {reply.Remedy}");
+    }
 }
 ```
 
+* **Call from your mod's own tick** (`Context.Tick`). A call straight from a chat command, a key press or a game event is
+  refused with `UnauthorizedOrigin`. Remember what to play and play it in the next tick, as above.
 * **A record has at most seven fields.** To pass more, use one text field such as `"tint=#40a0ff size=2 count=3"` and read it
   in the provider.
-* **One member runs on one side.** For effects that a client starts for its own player, add a second member with the role
-  `client` and the thread `clientTick`.
+* **One member runs on one side.** For effects that a joined client starts for its own player, add a second member with the
+  role `client` and the thread `clientTick`.
 * **The effects belong to the library,** not to the mod that asked. An effect that runs until it is stopped ends when the
   library unloads or reloads, and it goes on when only the mod that asked unloads. `Context.Libraries.Caller` names that mod
   inside the handler: keep the name and stop the effect once `Mods.IsLoaded` says the mod is gone. To let the mod stop it
