@@ -47,6 +47,16 @@ public sealed unsafe class GameInputTests : IDisposable
         Backend.Current = _previous;
     }
 
+    // The binding looks the table up once per backend, and a thread an earlier test left may have done so for this test's: a
+    // backend that never had the table.
+    private void NoTable()
+    {
+        var without = new BuildingInputTests.FakeBackend();
+        without.Tables["kiln.client"] = _backend.Tables["kiln.client"];
+        without.Features.Add(GameInput.Capability);
+        Backend.Current = without;
+    }
+
     private static int Offset<T>(T* start, void* field) where T : unmanaged => (int)((byte*)field - (byte*)start);
 
     [Fact]
@@ -208,7 +218,7 @@ public sealed unsafe class GameInputTests : IDisposable
     [Fact]
     public void No_table_refuses_and_reads_are_false()
     {
-        _backend.Tables.Remove(GameInputNative.Service);  // before any call: the binding looks the table up once per backend
+        NoTable();
         Assert.False(GameInput.Available);
         var e = Assert.Throws<InvalidOperationException>(() => GameInput.Repeat(GameAction.Block, TimeSpan.FromSeconds(1)));
         Assert.Contains("kiln.client.game_input is not here", e.Message);
@@ -281,7 +291,7 @@ public sealed unsafe class GameInputTests : IDisposable
     [Fact]
     public void No_table_reads_no_HeldItem()
     {
-        _backend.Tables.Remove(GameInputNative.Service);  // before any call, as in No_table_refuses_and_reads_are_false
+        NoTable();
         FakeGameInputTable.Last = new GameInputNative.Sample { Size = 72, HeldItem = 100, Sequence = 9, ClientSession = 3 };
         Assert.Null(GameInput.HeldItem);
     }
