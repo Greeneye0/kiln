@@ -636,6 +636,12 @@ recover against the server's own items without marking the personal ledger.
   with a retry reason. `All` also waits for affected values, and live sync skips them until the decision.
   A player inventory needs a stable character key. On other holders and after the visit decision, a Carried value
   works as a World value does and stays on this world's save too.
+- **A brand-new character** (never saved) has no join apply, so nothing records its join until the first world save
+  that captures it. With no copy from the player, its visit sends nothing at first and takes part from that save on:
+  that save already makes its snapshot, with the values set earlier in the session on items it picked up (a visit still
+  being decided then: the next save). Until then `CarriedStatus` says `CanTravel` false, with that reason. kiln.items
+  records such a join only for a login it watched from its start and whose join apply never ran; any other login without
+  a join record sends nothing for the whole visit, with the same reason.
 - **Scope per value.** Each value keeps its scope with it: a record's `"carried"` list names the keys whose value is
   Carried; a record without one (every record written before) is World. The scope follows the value through saves,
   parking, claims, Build's journal and a mod's unload. A key declared again with the other kind (World against Carried)

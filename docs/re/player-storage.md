@@ -191,6 +191,10 @@ JoinApply: **characters/Read never runs for it**. Both branches then release the
 `0xe24570`, its only call of characters/Capture). So the first native view of a new character is the first world save's
 Capture, and kiln.items joins its storage there (`join_unsaved`).
 
+With carried pairs on, that join also publishes the character's carried JOIN map, complete and without pairs (it
+brought no items), and the joining Capture goes on as a capture of its own, flagged unrestored (storage stages nothing
+from it), so that its CAPTURE map names what the character picked up before this first save.
+
 A missing Read alone does not prove a new character: JoinApply may have failed, Kiln may have missed the hook, or it may
 have started after the login. kiln.items joins from a capture only when it watched the login from its start (the player
 record's handle first seen while `JOINING`; every login has its own) and JoinApply never ran for that handle. Any other

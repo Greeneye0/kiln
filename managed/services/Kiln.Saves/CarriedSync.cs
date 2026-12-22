@@ -203,6 +203,10 @@ internal static class CarriedSync
         public string? Blocked;
 
         public bool Decided, Older, TimedOut, Participates;
+
+        /// <summary>Decided while kiln.items had read no join of the character, and with no copy from the player: a brand-new
+        /// character's join comes only with its first world save (<see cref="LateJoin"/>).</summary>
+        public bool AwaitsJoin;
         public CarriedVerdict Verdict = CarriedVerdict.Missing;
         public string Reason = "";
 
@@ -408,6 +412,7 @@ internal static class CarriedSync
         if (!Current(v)) return;
         if (v.Decided)
         {
+            LateJoin(v);
             Retry(v);
             return;
         }
@@ -461,6 +466,25 @@ internal static class CarriedSync
         if (v.Window.Poll(_steps * TicksPerStep, vanilla: false))
             Decide(v, CarriedVerdict.Missing, $"no answer from the player's Kiln within {OfferSteps} seconds: nothing is taken, nothing is sent this visit",
                 participates: false, timedOut: true);
+    }
+
+    /// <summary>kiln.items joins a certain new character from its first world save, with an empty and complete carried join:
+    /// it brought nothing, so a visit that brought no copy takes part from then on. Looked up at each visit step and at a
+    /// capture's staging (that save captures the character too). A login kiln.items cannot tell is new never gets such a join.</summary>
+    private static void LateJoin(Visit v)
+    {
+        if (!v.AwaitsJoin || SavesRuntime.Store.Storage.Native?.CarriedJoin(v.Entity, out _) is not { Complete: true, Pairs.Count: 0 } join ||
+            join.Character != v.Key.Id || join.Account != v.Key.Account) return;
+        v.AwaitsJoin = false;
+        v.Join = join;
+        v.JoinWhy = "";
+        v.Participates = true;
+        v.Verdict = CarriedVerdict.Missing;
+        v.Reason = "a new character, joined at its first world save: it brought no carried values";
+        SavesRuntime.Log(LogLevel.Info, $"carried: {v}: {v.Reason}");
+        if (!v.Local && v.Connected && v.Link is { } link)
+            link.Send(new CarriedResult(v.Key.Id, v.Token, v.Verdict, CarriedResult.WireReason(v.Reason, Limit(v)),
+                SavesRuntime.Store.Carried.RecordOf(v.Key).Ledger.LastRevision));
     }
 
     private static void LocalOffer(Visit v)
@@ -525,7 +549,13 @@ internal static class CarriedSync
         {
             if (v.Join is null)
             {
-                Decide(v, CarriedVerdict.Refused, $"the join has no complete carried pairs ({v.JoinWhy})", participates: false);
+                // no join read at all (a saved character has one from its login): it may be a new character's, still to come
+                var awaits = SavesRuntime.Store.Storage.Native?.CharacterOf(v.Entity) is null;
+                if (awaits)
+                    Decide(v, CarriedVerdict.Missing, "no join of the character was read here yet: a brand-new character gets one with its first " +
+                                                      "world save, and its carried values travel from then on", participates: false);
+                else Decide(v, CarriedVerdict.Refused, $"the join has no complete carried pairs ({v.JoinWhy})", participates: false);
+                v.AwaitsJoin = awaits;
                 return;
             }
             Decide(v, CarriedVerdict.Missing, "the player has no carried values yet", participates: true);
@@ -735,6 +765,7 @@ internal static class CarriedSync
     private static void Decide(Visit v, CarriedVerdict verdict, string reason, bool participates, bool timedOut = false, ulong? revision = null)
     {
         v.Decided = true;
+        v.AwaitsJoin = false;  // also when the late join itself failed: said once, not at every step
         if (v.LocalRead is { } pending) pending.Canceled = true;
         v.LocalRead = null;
         v.Offer = null;
@@ -984,9 +1015,11 @@ internal static class CarriedSync
     {
         foreach (var v in Visits.Values.Concat(Leaving))
             if (v.Key == character && v.Decided && v.Epoch == SavesRuntime.Store.Session &&
-                SavesRuntime.Store.Carried.HasRoomForCharacter(character, v.MaxCharacters) &&
-                CanFinishSave(v) && (map is null || (map.Player == v.Entity.Value && map.JoinId == v.Join?.JoinId)))
-                return v;
+                SavesRuntime.Store.Carried.HasRoomForCharacter(character, v.MaxCharacters) && CanFinishSave(v))
+            {
+                LateJoin(v);
+                if (map is null || (map.Player == v.Entity.Value && map.JoinId == v.Join?.JoinId)) return v;
+            }
         return null;
     }
 
