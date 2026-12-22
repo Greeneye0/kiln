@@ -17,9 +17,16 @@ internal sealed class LoadingSave(string world, uint revision, uint unix)
 
     /// <summary>The bundles of <paramref name="scopes"/> from this save's own files (never an older save's), each with its
     /// keys under "keys"; a scope it has no bundle for is left out. Null when there is nothing to read: no file of this save
-    /// yet, or one that is missing, cut short or unreadable.</summary>
-    public IReadOnlyDictionary<string, JsonObject>? Peek(params string[] scopes) =>
-        SavesNative.GetPath(SavesNative.PathData) is { } root ? WorldStore.Peek(Path.Combine(root, world), world, revision, unix, scopes) : null;
+    /// yet, or one that is missing, cut short or unreadable (kiln.log says so then).</summary>
+    public IReadOnlyDictionary<string, JsonObject>? Peek(params string[] scopes)
+    {
+        if (SavesNative.GetPath(SavesNative.PathData) is not { } root) return null;
+        var found = WorldStore.Peek(Path.Combine(root, world), world, revision, unix, scopes, out var problem);
+        if (problem != null)
+            SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: Kiln's records of world {world} revision {revision} cannot be read before the game " +
+                                            $"loads it ({problem}): nothing is prepared for things of mods that are missing");
+        return found;
+    }
 }
 
 internal static unsafe partial class SavesRuntime
@@ -81,9 +88,26 @@ internal sealed partial class WorldStore
     /// <summary>Reads the bundles of <paramref name="scopes"/> that <paramref name="revision"/>'s own manifests hold (as a
     /// load selects them, never an older revision), without touching any store: no open, no load, no lock, nothing written
     /// or removed. A manifest is written whole and renamed into place and blobs are named by their hash, so a reader needs
-    /// no lock. The first manifest whose asked-for blobs are whole wins; null when there is none.</summary>
-    internal static Dictionary<string, JsonObject>? Peek(string root, string world, uint revision, uint unix, IReadOnlyCollection<string> scopes)
+    /// no lock. The first manifest whose asked-for blobs are whole wins; null when there is none: <paramref name="problem"/>
+    /// says why when the save has one. Files another program holds are tried again for a moment (the game's load waits).</summary>
+    internal static Dictionary<string, JsonObject>? Peek(string root, string world, uint revision, uint unix, IReadOnlyCollection<string> scopes, out string? problem)
     {
+        for (var tries = 1; ; tries++)
+        {
+            if (PeekOnce(root, world, revision, unix, scopes, out var failed) is { } found)
+            {
+                problem = null;
+                return found;
+            }
+            problem = failed?.Message;
+            if (tries == 4 || failed is not (IOException or UnauthorizedAccessException) || failed is FileNotFoundException or DirectoryNotFoundException) return null;
+            Thread.Sleep(100);
+        }
+    }
+
+    private static Dictionary<string, JsonObject>? PeekOnce(string root, string world, uint revision, uint unix, IReadOnlyCollection<string> scopes, out Exception? failed)
+    {
+        failed = null;
         try
         {
             Io("list");
@@ -104,13 +128,17 @@ internal sealed partial class WorldStore
                 }
                 catch (Exception e) when (Unreadable(e))
                 {
-                    // Not whole: a staging of the same revision may be.
+                    failed = e;  // a staging of the same revision may be whole
                 }
             }
         }
+        catch (DirectoryNotFoundException)
+        {
+            // no folder yet: nothing was ever written for this world
+        }
         catch (Exception e) when (Unreadable(e))
         {
-            // No folder yet, or not readable now: no stand-ins for this load.
+            failed = e;
         }
         return null;
     }

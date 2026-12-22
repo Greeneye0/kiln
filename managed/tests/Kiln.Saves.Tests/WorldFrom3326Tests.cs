@@ -72,6 +72,22 @@ public sealed class WorldFrom3326Tests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("paused-unchanged")]
+    [InlineData("stepping-ring-away")]
+    public void ItIsReadBeforeTheLoadAndNothingOfItChanges(string world)
+    {
+        var revision = Unpack(world);
+        Dictionary<string, string> Files() => Directory.GetFiles(_h.Root, "*", SearchOption.AllDirectories)
+            .ToDictionary(f => f, f => $"{File.GetLastWriteTimeUtc(f).Ticks} {Convert.ToHexString(File.ReadAllBytes(f))}");
+        var before = Files();
+        var found = WorldStore.Peek(_h.Root, WorldId, revision, 1000 + revision, ["entity/sword-mod", "world/kiln.gamedata"], out var why);
+        Assert.Null(why);
+        Assert.Equal(["entity/sword-mod"], found!.Keys);  // what this save has of what was asked
+        Assert.Contains("wolf", found["entity/sword-mod"].ToJsonString(), StringComparison.Ordinal);
+        Assert.Equal(before, Files());
+    }
+
     private uint Unpack(string world)
     {
         var worlds = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "worlds-33.26.json")))!;

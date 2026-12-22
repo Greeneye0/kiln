@@ -129,6 +129,38 @@ public sealed unsafe class LoadingEventTests : IDisposable
     }
 
     [Fact]
+    public void AFileThatIsHeldForAMomentIsReadAgain()
+    {
+        var world = Guid.NewGuid();
+        Write(world, 7, "seven");
+        var held = 2;
+        WorldStore.IoHook = op => { if (op == "read" && held-- > 0) throw new IOException("The process cannot access the file"); };
+        Loading(world, 7);
+        Assert.Equal("seven", Assert.Single(_heard).Read);
+    }
+
+    [Fact]
+    public void ARecordThatCannotBeReadIsSaidAndHoldsTheLoadForAShortTimeOnly()
+    {
+        var world = Guid.NewGuid();
+        Write(world, 7, "seven");
+        WorldStore.IoHook = op => { if (op == "read") throw new IOException("The process cannot access the file"); };
+        var root = Path.Combine(_data, world.ToString());
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Null(WorldStore.Peek(root, world.ToString(), 7, 900, [Scope], out var why));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(1.5), $"{clock.Elapsed}");
+        Assert.Contains("cannot access", why, StringComparison.Ordinal);
+
+        // nothing written for this save is no failure, and is not tried again
+        WorldStore.IoHook = _io.Add;
+        Assert.Null(WorldStore.Peek(root, world.ToString(), 8, 900, [Scope], out why));
+        Assert.Null(why);
+        Assert.Equal(["list"], _io);
+        Assert.Null(WorldStore.Peek(Path.Combine(_data, "none"), world.ToString(), 8, 900, [Scope], out why));
+        Assert.Null(why);
+    }
+
+    [Fact]
     public void AHostedGameWaitsForThePreviousWorldToClose()
     {
         var first = Guid.NewGuid();
