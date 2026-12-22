@@ -265,7 +265,9 @@ public static class NativeTaming
     /// <paramref name="at"/>, or <paramref name="distance"/> metres in front of it. No item is taken: the cost of a bait is
     /// the mod's (<see cref="ItemCosts"/>). The bait is transient. Any player may pick it up.</summary>
     /// <param name="creature">The animal whose favourite bait is placed.</param>
-    /// <param name="at">An exact position within the animal's sensor range. When omitted, Kiln finds the ground ahead.</param>
+    /// <param name="at">An exact position within the animal's sensor range. When omitted, Kiln finds the ground ahead: where
+    /// the ray finds no voxel data there yet (<c>NotLoaded</c>, or the step's ray budget is spent), it is cast again once a
+    /// step for up to a second, from where the animal is then, before the task answers none (since 1.0).</param>
     /// <param name="distance">Metres ahead, finite and nonnegative. Ignored when a position is supplied.</param>
     /// <returns>The placed entity once the live animal selects it. Selection does not guarantee pursuit or eating.
     /// Returns none if placement fails, the bait goes away, or the animal does not choose it within the observation
