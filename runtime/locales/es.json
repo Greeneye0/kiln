@@ -727,8 +727,17 @@
     }
   },
   "keyspage": {
+    "title": "Asignación de teclas",
     "search": "Buscar mods y etiquetas",
     "no_match": "Ningún mod coincide con la búsqueda.",
+    "caption": "Asignaciones de acciones",
+    "kiln": "Kiln",
+    "menu": "Abrir el menú de Kiln",
+    "col": {
+      "action": "Acción",
+      "keyboard": "Teclado",
+      "controller": "Mando"
+    },
     "only_conflicts": "Solo conflictos",
     "only_changed": "Solo modificadas",
     "only_conflicts_short": "Conflictos",
@@ -741,6 +750,38 @@
     "confirm": "Confirmar",
     "keep_key": "Cancelar",
     "cancel": "Cancelar el cambio",
+    "unbind": "Desasignar la acción",
+    "unbind_keyboard": "Desasignar la tecla del teclado",
+    "unbind_controller": "Desasignar el botón del mando",
+    "reset": "Restablecer el predeterminado",
+    "reset_owner": "Restablecer las teclas de {owner}",
+    "reset_group_ask": "¿Devolver todas las teclas de {owner} a su valor predeterminado?",
+    "keep": "Conservar las teclas",
+    "reset_group": "Restablecer las teclas",
+    "show_raw": "# Mostrar el ID interno",
+    "hide_raw": "Ocultar el ID interno",
+    "toast": {
+      "bound": "{action}: {key}",
+      "reset": "{owner}: teclas restablecidas"
+    },
+    "pad": {
+      "up": "Cruceta arriba",
+      "down": "Cruceta abajo",
+      "left": "Cruceta izquierda",
+      "right": "Cruceta derecha",
+      "ls": "Pulsar stick izquierdo",
+      "rs": "Pulsar stick derecho",
+      "start": "Menú",
+      "back": "Vista"
+    },
+    "add_key": "Añadir una segunda tecla",
+    "add_key_short": "Añadir tecla",
+    "add_button": "Añadir un segundo botón",
+    "add_button_short": "Añadir botón",
+    "remove_key": "Quitar esta tecla",
+    "remove_key_short": "Quitar tecla",
+    "remove_button": "Quitar este botón",
+    "remove_button_short": "Quitar botón",
     "shared_with": "Compartida con {owner}: {action}",
     "owner_action": "{owner}: {action}",
     "action_context": "{action} ({context})",
@@ -748,17 +789,46 @@
       "one": "Compartida con {owner}: {action} (+{count} más)",
       "other": "Compartida con {owner}: {action} (+{count} más)"
     },
+    "unbound": "Sin asignar",
+    "listening": "Esperando…",
+    "pause_menu": "Menú de pausa",
     "keyboard_only": "Solo teclado",
+    "foot": {
+      "idle": "Selecciona una asignación para cambiarla."
+    },
+    "hint": {
+      "cancel": "Cancelar",
+      "rebind": "Reasignar"
+    },
     "refused": {
+      "modifier": "Suelta todas las teclas y luego pulsa solo Ctrl, Mayús o Alt.",
+      "want_keyboard": "Eso fue un botón del mando: esta columna acepta una tecla del teclado o un botón del ratón.",
+      "want_pad": "Eso fue una tecla: esta columna acepta un botón del mando.",
+      "chat_log_mouse": "Eso fue el ratón: el registro del chat se abre con una tecla del teclado (o con un botón del mando en la columna Mando).",
+      "same_key": "Esa tecla ya activa esta acción. Pulsa otra.",
+      "same_button": "Ese botón ya activa esta acción. Pulsa otro.",
       "emf_input": "Eso fue un botón del ratón o del mando: esta tecla es una sola tecla del teclado.",
       "emf_chord": "La tecla de un mod es una sola tecla: sin Ctrl, Mayús ni Alt.",
       "emf_key": "El mod no puede usar esa tecla. Pulsa otra."
     },
     "info": {
+      "caption": "Detalles de la asignación",
+      "rebind": "Reasignar la acción",
+      "press_key": "Pulsa una tecla del teclado para asignarla a «{action}».",
+      "press_modifier": "Pulsa y suelta Ctrl, Mayús o Alt para «{action}». El clic izquierdo no cambia.",
+      "press_pad": "Pulsa un botón del mando para asignarlo a «{action}».",
+      "one_key": "El registro del chat se abre con una sola tecla: la nueva sustituye a {key}.",
+      "pad_combo": "En un mando, mantén {held} y luego pulsa {button}.",
+      "line": "{owner} · Predeterminado: {default}",
+      "menu_line": "{owner} · Predeterminado: {default}. Con un mando, el menú de Kiln se abre desde el menú de pausa.",
       "emf_line": "{owner} · Predeterminada: {default}. Una tecla del teclado, guardada en los ajustes del mod.",
+      "shared": "Asignaciones compartidas",
+      "shared_text": "Las acciones que comparten una tecla se activan juntas. Elige una para cambiarla.",
+      "conflict": "Conflicto",
       "change": "¿Cambiar {from} por {to}?",
       "bind": "¿Asignar {to}? Aquí no hay nada asignado ahora."
-    }
+    },
+    "no_clash": "Sin conflictos"
   },
   "network": {
     "on": "La red de Kiln está activa: los mods pueden comunicarse entre este juego y un servidor de Kiln.",

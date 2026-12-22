@@ -118,7 +118,9 @@ public static unsafe class Rules
     public static IDisposable DefinePreset(string name, PlayerRules rules) =>
         ModContext.TryCaller("Rules.DefinePreset", out var mod) ? RulesPresets.Define(name, rules, mod) : RulesPresets.NothingDefined;
 
-    /// <summary>The server's limits on everyone's rules (<c>&lt;configDir&gt;/rules.json</c>; edits apply within a second).</summary>
+    /// <summary>The server's limits on everyone's rules (<c>&lt;configDir&gt;/rules.json</c>; edits apply within a second), from the first
+    /// read, before any rule set (since 0.2.0-dev.33.24; before, the defaults until a rule set, NoClip or Unlimited Flight ran). Any
+    /// thread: on the tick thread the first read registers the file; elsewhere, until then, it is read as it is now.</summary>
     public static RulesPolicy Policy => RulesRuntime.Policy;
 
     /// <summary>Treats a player character that is not a joined player (a <c>1_Player</c> a lab test spawned) as a player:
@@ -519,6 +521,7 @@ public sealed class RulesPolicy
     /// boost and a Creative player's boost strength may multiply it (up to the creative preset's
     /// <c>glideBoost.maxStrength</c>); any other value also holds the final speed and climb, strength included (since
     /// 0.2.0-dev.32.17).</summary>
+    [EarlierComment("The fastest a boosted glider may go, m/s.")]
     [Comment("The fastest a boosted glider may go, m/s. At the default 60, a Creative player's boost strength may still multiply it (cap that with glideBoost.maxStrength in rules/creative.json); any other value holds every glider to it, strength included."), Range(0, 120)]
     public double MaxGlideSpeed { get; set; } = RulesLimits.DefaultMaxGlideSpeed;
 
@@ -534,8 +537,13 @@ public sealed class RulesPolicy
     [Comment("Falls may do no damage for a player (NoFallDamage).")]
     public bool AllowNoFallDamage { get; set; } = true;
 
-    /// <summary>Allows requesting <see cref="PlayerRules.FreeCrafting"/>. Where this build has no recipe-payment hook it stays
-    /// denied (<c>freeCraftingUnavailable</c>) either way. Default true.</summary>
+    /// <summary>Allows requesting <see cref="PlayerRules.FreeCrafting"/>: a craft from a crafting menu (the inventory, a crafting
+    /// station, an NPC crafter) takes no materials. The server pays it inside the game's own transaction and does not check that the
+    /// player has them; a recipe's water and a production station's cycle still cost. The Craft buttons light up without the
+    /// materials only in a game with Kiln. Where this build has no recipe-payment hook it stays denied
+    /// (<c>freeCraftingUnavailable</c>) either way (<see cref="Rules.Status"/>). Default true.</summary>
+    [EarlierComment("Allows requesting FreeCrafting; currently unavailable without an authoritative transaction hook.")]
+    [EarlierComment("Allows requesting FreeCrafting: a craft from a crafting menu (inventory, crafting station, NPC crafter) takes no materials, paid on the server. A recipe's water and a production station's cycle (smelter, loom, ...) still cost. Craft lights up without the materials only in a game with Kiln.")]
     [Comment("Allows requesting FreeCrafting: a player's crafts from their own inventory then take no materials, and the server does not check that they have them (the game's other crafting checks still decide). Stays off where this server's build has no recipe-payment hook (freeCraftingUnavailable).")]
     public bool AllowFreeCrafting { get; set; } = true;
 

@@ -47,6 +47,25 @@ bool stage_point = false, post_point = false;
 uint32_t reason = KILN_CAP_REASON_SYMBOL_MISSING;
 std::string detail = "player storage is starting";
 uint64_t step = 0, restore_count = 0, capture_count = 0;
+// What Kiln saw of each slot's connections, by the player record's handle (slot | generation << 6: every login has its
+// own, also across the worlds of one process). 0: none.
+struct Connections {
+    uint32_t login = 0;   // the login watched from its start (watch_logins)
+    uint32_t applied = 0; // the one characters/JoinApply ran for, whatever came of it: its character has a save
+    uint32_t entry = 0;   // the one the slot's model entry was joined for
+    uint32_t refused = 0; // an unsaved character whose world save could not be read (join_unsaved)
+};
+constexpr uint32_t kAnyConnection = UINT32_MAX; // Connections::applied: the record's handle could not be read
+std::array<Connections, 16> connections{};
+std::atomic<bool> join_hook_lost{false}; // kiln.gate.functions dropped the JoinApply hook after a fault
+// The "why is this storage not ready" line (report_not_ready), per slot and connection.
+struct Waiting {
+    uint32_t connection = 0, lines = 0;
+    uint64_t in_game = 0, held = 0; // ms the player has been in game, and the cause has been the same
+    uint64_t cause = 0, said = 0;
+};
+std::array<Waiting, 16> waiting{};
+uint64_t last_not_ready_check = 0;
 thread_local int read_slot = -1;
 // Carried pairs (carried_map.h): the scopes the converters are observed in. Server thread only, set and cleared by the
 // Capture and JoinApply hooks around the game's own conversions; a pointer here never outlives the hook pair.
@@ -342,15 +361,24 @@ bool field(const char* type, const char* name, uint32_t* out, uint32_t wanted) {
     }
     return false;
 }
-bool identity(uint32_t slot, uint64_t* account, std::array<uint8_t, 16>* id) {
+const uint8_t* player_record(uint32_t slot) {
     if (!players_api || slot >= 16)
-        return false;
+        return nullptr;
     KilnPlayersStatus st{};
     st.size = sizeof st;
     if (players_api->status(&st) != KILN_OK || !st.records || !st.server_players)
-        return false;
-    auto p = reinterpret_cast<const uint8_t*>(st.server_players) + slot * player_stride;
-    return load(p, account_offset, account) && storage_copy(id->data(), p + id_offset, 16);
+        return nullptr;
+    return reinterpret_cast<const uint8_t*>(st.server_players) + slot * player_stride;
+}
+// The record's handle (+0), 0 when it cannot be read.
+uint32_t connection(uint32_t slot) {
+    uint32_t handle = 0;
+    auto p = player_record(slot);
+    return p && load(p, 0, &handle) ? handle : 0;
+}
+bool identity(uint32_t slot, uint64_t* account, std::array<uint8_t, 16>* id) {
+    auto p = player_record(slot);
+    return p && load(p, account_offset, account) && storage_copy(id->data(), p + id_offset, 16);
 }
 Player* player_entity(uint32_t entity) {
     for (auto& [s, p] : model.players)
@@ -634,6 +662,66 @@ void carried_capture(const CarriedScope& scope, const void* character, const Pla
     stored.stamps = scope.stamps;
     carried_maps.put_capture(p.witness.capture_seq, model.active_tag(), std::move(stored));
 }
+// A character that has never been saved is not read when it joins: its client uploads only the creator's choices and the
+// server spawns it without characters/JoinApply, so there is no characters/Read (docs/re/player-storage.md). True only
+// when that is certain: Kiln watched this login from its start and JoinApply never ran for it. Any other character
+// without a join (a failed read, a login Kiln did not see) is not known to be new, and its stored copy stays as it is.
+bool unsaved(uint32_t slot, uint32_t handle) {
+    const auto& c = connections[slot];
+    return handle && c.login == handle && c.applied != handle && c.applied != kAnyConnection && !join_hook_lost;
+}
+void watch_logins() {
+    KilnPlayer player{};
+    for (uint32_t slot = 0; slot < 16; ++slot) {
+        player.size = sizeof player;
+        if (players_api->get(slot + 1, &player) != KILN_OK || player.state != KILN_PLAYER_JOINING || !player.handle ||
+            connections[slot].login == player.handle)
+            continue;
+        connections[slot].login = player.handle;
+        if (connections[slot].applied == kAnyConnection)
+            connections[slot].applied = 0; // it stood for the slot's previous connection
+    }
+}
+// The slot's entry belongs to a player who is gone: no new occupant may use its holders or be paired with it,
+// and the carried pairs of its join are nobody's now.
+void drop_entry(uint32_t slot, Player& p) {
+    for (const auto& [k, h] : p.holders)
+        garbage.push_back(h);
+    p.holders.clear();
+    carried_maps.forget_join(slot);
+    if (!(p.witness.flags & KIS_WITNESS_LEFT))
+        model.leave(slot);
+}
+// The first world save captures an unsaved character: join it from that capture, under its player record's identity.
+// Only while it is in game. True when this capture joined it; it stages nothing, the stored copy is restored first.
+// Under storage_mu, in the world save: for every other player this is two compares.
+bool join_unsaved(uint32_t slot, const void* character) {
+    auto& c = connections[slot];
+    if (!unsaved(slot, c.login) || c.entry == c.login || connection(slot) != c.login)
+        return false;
+    KilnPlayer player{};
+    player.size = sizeof player;
+    if (players_api->get(slot + 1, &player) != KILN_OK || player.handle != c.login || player.state != KILN_PLAYER_IN_GAME)
+        return false;
+    uint64_t w = 0, account = 0;
+    uint32_t witness_flags = 0;
+    std::array<uint8_t, 16> id{};
+    if (!character_witness(character, &w, main_baseline, &witness_flags) || !identity(slot, &account, &id) ||
+        id == std::array<uint8_t, 16>{}) {
+        c.refused = c.login;
+        return false; // the next world save tries again
+    }
+    if (auto old = model.players.find(slot); old != model.players.end())
+        drop_entry(slot, old->second);
+    model.join(slot, account, id, w, step, witness_flags);
+    model.applied(slot, slot + 1);
+    c.entry = c.login;
+    items_log(KILN_LOG_INFO,
+              "player-storage: slot %u: a new character (the game had no save of it to read at the join); its storage "
+              "joins from this world save",
+              slot);
+    return true;
+}
 void on_capture_after(gf::characters::capture::AfterEvent& ev) {
     CarriedScope scope = std::move(capture_scope); // the scope ends here, whatever the result: Kiln's own freeze below
     capture_scope = {};                            // converts too, and must never count as the game's
@@ -647,7 +735,9 @@ void on_capture_after(gf::characters::capture::AfterEvent& ev) {
     std::lock_guard lock(storage_mu);
     if (!enabled)
         return;
-    uint32_t slot = entity.id - 1;
+    const uint32_t slot = entity.id - 1;
+    if (join_unsaved(slot, ev.character))
+        return;
     auto p = model.players.find(slot);
     if (p == model.players.end() || (p->second.witness.flags & KIS_WITNESS_LEFT))
         return; // left (or never read by this Kiln): no new pair for this slot
@@ -675,7 +765,9 @@ void after_read(int slot, const void* character) {
     std::array<uint8_t, 16> id{};
     const bool parsed = character_witness(character, &w, main_baseline, &witness_flags);
     const bool known = parsed && identity(static_cast<uint32_t>(slot), &account, &id);
+    const uint32_t handle = connection(static_cast<uint32_t>(slot));
     std::lock_guard lock(storage_mu);
+    connections[static_cast<uint32_t>(slot)].entry = handle;
     auto old = model.players.find(static_cast<uint32_t>(slot));
     if (old != model.players.end()) {
         for (const auto& [k, h] : old->second.holders)
@@ -731,6 +823,11 @@ void on_join_apply_before(gf::characters::joinApply::BeforeEvent& ev) {
             join_scope.active = true;
             join_scope.slot = ev.slot;
         }
+    }
+    if (ev.slot < 16) {
+        std::lock_guard lock(storage_mu);
+        const uint32_t handle = connection(ev.slot);
+        connections[ev.slot].applied = handle ? handle : kAnyConnection;
     }
 }
 void on_join_apply_after(gf::characters::joinApply::AfterEvent& ev) {
@@ -990,6 +1087,135 @@ KilnResult public_state(KilnOwner owner, uint32_t handle, uint32_t entity, KilnS
     if (out->parked && h == p->holders.end())
         out->status = KIS_STATE_PARKED;
     return KILN_OK;
+}
+bool holder_retry_pending(uint32_t slot, const std::string& key) {
+    for (const auto& [at, retry] : holder_retries)
+        if (at.first == slot && at.second == key)
+            return true;
+    return false;
+}
+// Post builds no holder for a new key once the character's stored and built keys reach KIS_MAX_STORAGES.
+bool storages_full(const Player& p, const std::string& key) {
+    size_t keys = 0;
+    for (const auto& [k, h] : p.holders)
+        keys += k.rfind("~return/", 0) != 0;
+    for (size_t i = 0; i < p.entries.size(); ++i) {
+        const char* k = p.entries[i].row.key;
+        if (key == k)
+            return false;
+        bool counted = std::any_of(p.holders.begin(), p.holders.end(), [&](const auto& h) { return h.first == k; });
+        for (size_t j = 0; j < i && !counted; ++j)
+            counted = !std::strcmp(p.entries[j].row.key, k);
+        keys += !counted;
+    }
+    return keys >= KIS_MAX_STORAGES;
+}
+constexpr char kFirstSave[] = "a new character has no save yet, and its storage starts with the first world save after it "
+                              "joined; none has captured it so far";
+// What holds a registered storage back for the player in `slot`, in the words of report_not_ready's line; nullptr
+// when its holder is built. Reads only, allocates nothing.
+const char* not_ready(uint32_t slot, uint32_t handle, const std::string& key) {
+    if (!enabled)
+        return "player storage is off";
+    auto found = model.players.find(slot);
+    if (found == model.players.end() || (found->second.witness.flags & KIS_WITNESS_LEFT)) {
+        const auto& c = connections[slot];
+        if (unsaved(slot, handle) && c.entry != handle)
+            return c.refused == handle ? "a world save captured this new character, but Kiln could not read the captured "
+                                         "inventory or the player record's character id"
+                                       : kFirstSave;
+        if (join_hook_lost)
+            return "Kiln's hook on the game's join was switched off after a fault (an error line above names it); restart "
+                   "the game or server";
+        if (c.applied == handle || c.applied == kAnyConnection || c.entry == handle)
+            return "the character read at the join is not tied to this player: the read failed, the player record had no "
+                   "account or character id, or Kiln dropped it as left";
+        return "Kiln did not see this player log in, so it cannot tell a new character from a saved one; the stored copy "
+               "stays as it is until they join again";
+    }
+    const Player& p = found->second;
+    if (p.holders.count(key))
+        return nullptr;
+    if (!p.applied)
+        return "the game has not finished applying the character it read at the join";
+    if (!p.restored)
+        return model.bound() ? "kiln.saves has not handed over this character's stored copy (a Kiln.Saves line says why "
+                               "when it waits or fails)"
+                             : "kiln.saves has not attached to player storage, so nothing restores the stored copy";
+    if (p.locked)
+        return "this character's storage is read-only, its stored copy was written by a newer Kiln";
+    uint8_t setup[84]{};
+    if (!component_copy(api->server_world(), kHashInventorySetup, p.witness.player, setup, sizeof setup) || !setup[83])
+        return "the player's inventory is not set up yet (InventorySetup is missing or not initialized)";
+    for (auto wrap_handle : {death_before_wrap, death_after_wrap}) {
+        KilnGameWrapInfo wrap{};
+        wrap.size = sizeof wrap;
+        if (!wrap_handle || !world_api || world_api->game_wrap_info(wrap_handle, &wrap) != KILN_OK ||
+            wrap.state != KILN_WRAP_ACTIVE)
+            return "the game program player_items_loot is not wrapped yet, so no storage is built";
+    }
+    if (!structural_access.storage)
+        return "the item program that gives the build its entity storage has not run";
+    if (holder_retry_pending(slot, key))
+        return "its holder could not be created yet, one retry is pending";
+    return storages_full(p, key) ? "this character already keeps the most storages Kiln allows, counting those of absent "
+                                   "mods (/playerstorage list)"
+                                 : "its holder is not built yet";
+}
+constexpr uint64_t kNotReadyAfterMs = 30'000;
+constexpr uint64_t kFirstSaveAfterMs = 120'000; // the game saves about every 30 s: up to then a new character just waits
+constexpr uint64_t kNotReadyHeldMs = 10'000;    // a step on the way to ready (restore, build) is over well before
+constexpr uint64_t kNotReadyGapMs = 5'000;      // a longer gap between two checks (a hitch, a sleeping PC) is no waiting
+constexpr uint32_t kNotReadyLines = 6;          // per connection: a cause that comes and goes cannot fill the log
+// A registered storage that is not ready once its player has been in game 30 s gets one kiln.log line naming the
+// slot, the keys and why; another only when that changes. Under storage_mu, about once a second; it allocates only
+// to write the line.
+void report_not_ready(uint64_t now) {
+    const uint64_t passed = last_not_ready_check && now > last_not_ready_check
+                                ? std::min(now - last_not_ready_check, kNotReadyGapMs) : 0;
+    last_not_ready_check = now;
+    if (!players_api || model.registrations.empty())
+        return;
+    KilnPlayer player{};
+    for (uint32_t slot = 0; slot < 16; ++slot) {
+        player.size = sizeof player;
+        if (players_api->get(slot + 1, &player) != KILN_OK || player.state != KILN_PLAYER_IN_GAME)
+            continue;
+        auto& w = waiting[slot];
+        if (w.connection != player.handle) {
+            w = {};
+            w.connection = player.handle;
+        } else
+            w.in_game += passed;
+        uint64_t cause = 0;
+        bool first_save = false;
+        for (const auto& [key, r] : model.registrations)
+            if (const char* why = not_ready(slot, player.handle, key)) {
+                cause = (cause ^ std::hash<std::string>{}(key) ^ reinterpret_cast<uintptr_t>(why)) * 1099511628211ull;
+                first_save = why == kFirstSave;
+            }
+        w.held = cause == w.cause ? w.held + passed : 0;
+        w.cause = cause;
+        if (!cause || cause == w.said || w.held < kNotReadyHeldMs || w.lines >= kNotReadyLines ||
+            w.in_game < (first_save ? kFirstSaveAfterMs : kNotReadyAfterMs))
+            continue;
+        w.said = cause;
+        ++w.lines;
+        std::string text;
+        const char* group = nullptr; // keys held back by one cause are listed together
+        for (const auto& [key, r] : model.registrations)
+            if (const char* why = not_ready(slot, player.handle, key)) {
+                if (group)
+                    text += group == why ? std::string(", ") : std::string(": ") + group + "; ";
+                text += key;
+                group = why;
+            }
+        text += std::string(": ") + group;
+        if (!enabled)
+            text += " (" + detail + ")";
+        items_log(KILN_LOG_WARN, "player-storage: slot %u is in game and its storage is not ready: %s", slot,
+                  text.c_str());
+    }
 }
 KilnResult KILN_CALL register_storage(KilnOwner owner, const KilnStorageDef* d, uint32_t* out) {
     if (!d)
@@ -2185,7 +2411,9 @@ void storage_init() {
                                  : gf::Subscription{};
         auto s_join_after = s_read.ok() ? gf::characters::joinApply::after(items_owner(), &on_join_apply_after, 0, 0, "characters/JoinApply-after")
                                         : gf::Subscription{};
-        auto s_join_before = s_join_after.ok() ? gf::characters::joinApply::before(items_owner(), &on_join_apply_before, 0, 0, "characters/JoinApply-before")
+        // A fault in either JoinApply handler drops both: from then on a join without JoinApply proves nothing.
+        auto s_join_before = s_join_after.ok() ? gf::characters::joinApply::before(items_owner(), &on_join_apply_before, 0, 0, "characters/JoinApply-before",
+                                                                                 [](KilnHandle) noexcept { join_hook_lost = true; })
                                                : gf::Subscription{};
         ok = s_join_before.ok();
         if (ok) {
@@ -2322,18 +2550,21 @@ void storage_ready() {
     if (stage_point)
         report("items.storage.persist", KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "captures-done stage");
 }
-void storage_pre(uint64_t current) {
-    capture_diagnostics();
-    deliver_returns();
-    std::lock_guard lock(storage_mu);
-    step = current;
-    if (!enabled || !players_api)
-        return;
-    if (!baseline_authored && current % 50 == 1)
-        resolve_main_baseline();
-    install_death_wrap();
+namespace {
+// The players of this step: new logins, and the entries of players who left. Under storage_mu.
+void follow_players() {
+    watch_logins();
     for (auto& [slot, p] : model.players) {
-        if (!p.applied || (p.witness.flags & KIS_WITNESS_LEFT))
+        if (p.witness.flags & KIS_WITNESS_LEFT)
+            continue;
+        // Another connection has the slot (and the entity id) before the last one was seen to leave. The game cleared the
+        // record in between, so no save captures the last character any more.
+        const uint32_t now = connections[slot].entry ? connection(slot) : 0;
+        if (now && now != connections[slot].entry) {
+            drop_entry(slot, p);
+            continue;
+        }
+        if (!p.applied)
             continue;
         KilnPlayer player{};
         player.size = sizeof player;
@@ -2350,13 +2581,26 @@ void storage_pre(uint64_t current) {
                 uint8_t setup[84]{};
                 if (component_copy(api->server_world(), kHashInventorySetup, p.witness.player, setup, sizeof setup))
                     continue;
-                for (const auto& [k, h] : p.holders)
-                    garbage.push_back(h);
-                model.leave(slot);
+                drop_entry(slot, p);
             }
         } else
             p.leaving = false;
     }
+}
+} // namespace
+void storage_pre(uint64_t current) {
+    capture_diagnostics();
+    deliver_returns();
+    std::lock_guard lock(storage_mu);
+    step = current;
+    if (enabled && players_api) {
+        if (!baseline_authored && current % 50 == 1)
+            resolve_main_baseline();
+        install_death_wrap();
+        follow_players();
+    }
+    if (current % 50 == 0)
+        report_not_ready(GetTickCount64());
 }
 bool storage_work() {
     std::lock_guard lock(storage_mu);
@@ -2461,6 +2705,9 @@ void storage_reset() {
     model.reset_session();
     carried_maps.clear();
     holder_retries.clear();
+    connections = {};
+    waiting = {};
+    last_not_ready_check = 0;
     structural_access = {};
     refs.clear();
     parks.clear();

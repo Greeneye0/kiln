@@ -473,6 +473,15 @@ fn report(w: &World) -> kiln_manage::report::Report {
 
 const STARTUP_FINDINGS: [&str; 2] = ["sf-startup-failed", "sf-startup-skipped"];
 
+/// The events of `wire` without the support report's listing of ShroudForge's folder `sf` (0.2.0-dev.33.15, KR-GDZD:
+/// report::shroudforge_folder lists its top level, names, sizes and times and never a file's contents, whoever runs
+/// ShroudForge): the folder itself opened, read and closed (IN_OPEN, IN_ACCESS, IN_CLOSE_NOWRITE, each with IN_ISDIR).
+/// What is left is a read of ShroudForge's state: a file in it opened or read, a folder below it entered.
+fn beyond_the_listing(wire: &mut Tripwire, sf: &std::path::Path) -> Vec<String> {
+    let listing = [0x4000_0020u32, 0x4000_0001, 0x4000_0010].map(|mask| format!("{}/ {mask:#x}", sf.display()));
+    wire.events().into_iter().filter(|e| !listing.contains(e)).collect()
+}
+
 #[test]
 fn in_kiln_mode_the_engine_rows_and_the_support_report_never_read_shroudforges_state() {
     let w = world("rows", true);
@@ -503,7 +512,7 @@ fn in_kiln_mode_the_engine_rows_and_the_support_report_never_read_shroudforges_s
     );
     let r = report(&w);
     assert_eq!(
-        wire.events(),
+        beyond_the_listing(&mut wire, &w.file("shroudforge")),
         Vec::<String>::new(),
         "the support report read ShroudForge's folder"
     );

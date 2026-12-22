@@ -38,7 +38,10 @@ public sealed partial class KilnHarness
 /// <see cref="PlayerPlaces(UiWindow, float, float, float, float)"/> that changes the size is a resize. The kit's clock moves
 /// 16 ms a frame (a docked window waits for its target at most 250 ms: 16 frames).</para>
 /// <para><b>Not modelled.</b> kiln.ui itself (no window is drawn, Ui.Available is false), ImGui's own saved places
-/// (imgui.ini), size constraints a native plugin sets, the title bar, scrolling and the frame's timing.</para>
+/// (imgui.ini), size constraints a native plugin sets, the title bar, scrolling and the frame's timing. The kit does not
+/// stop the player at a <see cref="UiWindowOptions.Movable"/> or <see cref="UiWindowOptions.Resizable"/> lock:
+/// <see cref="PlayerDrags"/> and <see cref="PlayerPlaces(UiWindow, float, float, float, float)"/> move a locked window too
+/// (what Kiln remembers follows the lock, as in the game).</para>
 /// </remarks>
 public sealed class HarnessUiPlacement
 {
@@ -112,7 +115,7 @@ public sealed class HarnessUiPlacement
         if (window.Placer.WaitForViewport(vp, o)) return null;
         var plan = window.Placer.PlanWindow(vp, o);
         var content = (ContentSize.Width * vp.SafeScale, ContentSize.Height * vp.SafeScale);
-        Draw(w, window.Placer, vp, plan, content, autoFit: o.AutoResize);
+        Draw(w, window.Placer, vp, plan, content, autoFit: o.AutoResize, movable: o.Movable, resizable: o.Resizable);
         return window.Placer.Placement;
     }
 
@@ -174,7 +177,8 @@ public sealed class HarnessUiPlacement
                 var plan = dock.Place(window, window.Placer.PlanWindow(vp, window.Options, w.Drag != null || w.Player != null));
                 var content = (ContentSize.Width * vp.SafeScale, ContentSize.Height * vp.SafeScale);
                 var start = w.Drag is { } d ? DragStart(w, d, content) : ((float, float)?)null;
-                var rect = Draw(w, window.Placer, vp, plan, content, window.Options.AutoResize, start, dock.KeepsPosition(window));
+                var o = window.Options;
+                var rect = Draw(w, window.Placer, vp, plan, content, o.AutoResize, start, dock.KeepsPosition(window), o.Movable, o.Resizable);
                 dock.Drawn(window, rect.X, rect.Y, rect.W, rect.H);
                 if (window.Placer.Placement is { } p) drawn[window] = p;
             }
@@ -241,7 +245,7 @@ public sealed class HarnessUiPlacement
     // ImGui's Begin with the SetNextWindowSize / SetNextWindowPos Kiln asked for (over where a drag put it in NewFrame), then
     // the player's resize
     private (float X, float Y, float W, float H) Draw(Window w, UiPlacer placer, UiViewport vp, UiPlan plan, (float W, float H) fallback,
-        bool autoFit, (float X, float Y)? start = null, bool keepPosition = false)
+        bool autoFit, (float X, float Y)? start = null, bool keepPosition = false, bool movable = true, bool resizable = true)
     {
         var appearing = !w.Shown || w.Opens != placer.Opens;  // closed and opened again since its last frame
         w.Opens = placer.Opens;
@@ -263,7 +267,7 @@ public sealed class HarnessUiPlacement
         w.Player = null;
         w.Rect = rect;
         w.Ever = w.Shown = true;
-        placer.Drawn(vp, rect.X, rect.Y, rect.W, rect.H, visible: true, keepPosition);
+        placer.Drawn(vp, rect.X, rect.Y, rect.W, rect.H, visible: true, keepPosition, movable: movable, resizable: resizable);
         UiPlacements.Flush();
         return rect;
     }

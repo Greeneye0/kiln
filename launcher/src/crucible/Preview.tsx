@@ -21,7 +21,7 @@ import { qk, useGame, useGameStatus, useProfiles } from "../api/hooks";
 import { KIND_NAME } from "../api/kinds";
 import { compareVersions } from "../api/updates";
 import { t, useT } from "../i18n";
-import { Banner, Button, Modal, Skeleton, TextInput, Toggle, fmtBytes, runTask, toast, useTasks } from "../ui";
+import { Banner, Button, Modal, Skeleton, TextInput, Toggle, fmtBytes, runTask, toast, undoAction, useTasks } from "../ui";
 import { checksLine, coverFor, uniqueName } from "./code";
 import { missingCount, missingLine, repairLabel } from "./repair";
 export { missingCount, missingLine, repairLabel } from "./repair";
@@ -206,7 +206,7 @@ export function useInstallPack() {
       } catch (e) { toast.error(e, t("crucible.install.undoFailed")); }
     };
     if (!play) toast.ok(t("crucible.install.done", { name: profile.name }), t("crucible.install.doneOnly"), { ms: 12_000 });
-    else toast.ok(t("crucible.install.done", { name: profile.name }), t("crucible.install.doneDetail"), deck ? {} : { actions: [{ label: t("common.undo"), onClick: () => void undo() }], ms: 12_000 });
+    else toast.ok(t("crucible.install.done", { name: profile.name }), t("crucible.install.doneDetail"), deck ? {} : { actions: [undoAction(() => void undo())], ms: 12_000 });
     return { profile, previous, undo };
   };
 }

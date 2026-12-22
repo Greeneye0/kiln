@@ -265,6 +265,9 @@ int main() {
     static_assert(KILN_PROGRAM_WORLD_SLOTS==0x10000u && KILN_WORLD_CAP_WORLD_SLOTS==(1u<<8),
                   "frozen at 1.0, and the 33.x port carries the same values: never renumber them");
     static_assert((KILN_PROGRAM_WORLD_SLOTS&0x5e1du)==0,"no bit the game's own program descriptors use (sigdb/programs: 0x5e1d)");
+    static_assert((KILN_WORLD_CAP_WORLD_SLOTS&(KILN_WORLD_CAP_WRITE_OTHER|KILN_WORLD_CAP_MULTI_EVENTS|
+                    KILN_WORLD_CAP_BIND_PROGRAM|KILN_WORLD_CAP_TRACKED_WRITES|KILN_WORLD_CAP_ECS_READ|KILN_WORLD_CAP_ECS_WRITE|
+                    KILN_WORLD_CAP_NAMED_READ|KILN_WORLD_CAP_NAMED_WRITE))==0,"no other capability's bit");
     static uintptr_t fake_world[4]{};
     static uintptr_t fake_registry[64]{};
     fake_world[0]=reinterpret_cast<uintptr_t>(fake_registry);
@@ -821,6 +824,70 @@ int main() {
         g_programs.clear();
         std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
         known_components.clear();engine_on=false;F.singletons=F.events=false;g_world=0;api.build_info=nullptr;
+    }
+    // kiln#376 (Maskinen's order_probe_server on 33.23): an EMF mod's program that reads DynamicAggro and CurrentTransform,
+    // registered as kiln-emf registers it (SYSTEM|HOST_ONLY, plus KILN_PROGRAM_WORLD_SLOTS where kiln.world
+    // reports its capability: api_events.cpp, world_slots_flag). The game sorts a component's Dynamic... half under the
+    // component's own name (DynamicAggro #7, CurrentTransform #129), so in name order the world refused the program at its
+    // start and it never ran; laid out by the world's own order it runs.
+    {
+        static std::vector<uint8_t> table;
+        static uintptr_t registry[64]{};
+        const uintptr_t reg=reinterpret_cast<uintptr_t>(registry);
+        L.programs_count=0;L.programs_table=0x40;L.programs_stride=0x30;L.programs_max=896;L.entry_id=8;
+        L.world_storage=0x10;L.reg_components=8;L.reg_templates=16;L.reg_singletons=24;L.reg_events=32;
+        engine_on=true;engine_skip.clear();
+        table.assign(0x40+896*0x30,0);
+        std::memcpy(table.data()+0x10,&reg,8);
+        const uintptr_t world=reinterpret_cast<uintptr_t>(table.data());
+        for (Program* p : g_programs) delete p;
+        g_programs.clear();
+        std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+        g_registered_once=false;
+        auto t=[](const char* n) {return fnv1a(n,fnv1a("keen::ecs::"));};
+        known_components={{t("CurrentTransform"),129},{t("Durability"),159},{t("DynamicAggro"),7},{t("Health"),239}};
+        const KilnStr other[]={kstr("CurrentTransform"),kstr("Durability"),kstr("DynamicAggro"),kstr("Health")};
+        const uint32_t emf_bit=(program_capabilities()&KILN_WORLD_CAP_WORLD_SLOTS)!=0
+            ? uint32_t{KILN_PROGRAM_WORLD_SLOTS} : 0u;
+        KilnProgramDesc d{};
+        d.size=sizeof d;d.flags=KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY|emf_bit;d.name=kstr("order_probe_server");
+        d.each=[](KilnProgramCtx*,uint64_t*,KilnEntity,void*) {};
+        d.other_read=KilnNames{other,4,0};
+        KilnHandle h=0;
+        check(register_program(5,&d,&h,false)==KILN_OK,"kiln#376: the probe's program is accepted at the call, as on 33.23");
+        auto slot=[&](const char* n) {return program_slot(h,KILN_SLOT_OTHER_READ,kstr(n));};
+        check(slot("DynamicAggro")==-1 && slot("CurrentTransform")==-1,
+              "kiln#376: no slots before a world (kiln-emf asks for them at each program_read_other)");
+        last_error.clear();last_info.clear();
+        register_into(world);
+        KilnWorldProgramInfo info{};
+        info.size=sizeof info;
+        program_info(h,&info);
+        if (info.state!=KILN_PROGRAM_ACTIVE) std::fprintf(stderr,"kiln#376 probe: state %d, kiln.log:\n%s",info.state,last_error.c_str());
+        check(info.state==KILN_PROGRAM_ACTIVE && last_error.empty(),
+              "kiln#376: DynamicAggro with CurrentTransform, as kiln-emf registers it, runs in a world of the game's type order");
+        const int32_t aggro=slot("DynamicAggro");
+        check(aggro>0 && slot("CurrentTransform")==aggro+1 && slot("Durability")==aggro+2 && slot("Health")==aggro+3,
+              "kiln#376: its slots follow the world (DynamicAggro #7, CurrentTransform #129, Durability #159, Health #239)");
+        auto times=[](const std::string& text,const char* needle) {
+            int n=0;
+            for (size_t at=text.find(needle);at!=std::string::npos;at=text.find(needle,at+1)) ++n;
+            return n;
+        };
+        check(times(last_info,"program order_probe_server: on this game build (unknown) the server world orders types "
+                              "differently from their names")==1 &&
+              last_info.find("other_read: CurrentTransform #129*, Durability #159*, DynamicAggro #7*, Health #239")!=std::string::npos,
+              "kiln#376: kiln.log names the types that moved, once");
+        check(g_programs[h-1]->desc.flags==(KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY),"kiln#376: the engine never sees Kiln's own bit");
+        g_world=world;
+        KilnWorldEvent stop{};
+        stop.size=sizeof stop;stop.event=KILN_WORLD_STOPPING;stop.kind=KILN_WORLD_SERVER;stop.world=world;
+        programs_world_event(&stop);
+        check(slot("DynamicAggro")==-1 && slot("CurrentTransform")==-1,"kiln#376: no slots once the world stopped, until the next");
+        for (Program* p : g_programs) delete p;
+        g_programs.clear();
+        std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+        known_components.clear();engine_on=false;
     }
     // review-gem-slot-replace: the production declarations and kiln.world's real register/validate path over a
     // fake world/program dump, with and without WeaponGemSlot. Only the optional variant may be refused.

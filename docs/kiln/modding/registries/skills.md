@@ -12,7 +12,7 @@ Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) 
 
 - Game entries: `game:skill_<node id>`. Mod entries: `<mod id>:<name>`. All ids are lower case. The mod ids `game` and `kiln` are reserved: no mod's entries use them.
 - A node has no debug name: it is game:skill_<its 32-bit node id as 8 hex digits> (game:skill_4475e8dd), the name Kiln's skills data-pack section and catalogs already give it. A node a mod adds is <mod id>:<name>, its 32-bit node id FNV-1a of its GUID.
-- Names: `DisplayName` (never empty; [display names](../display-names.md)) is the game's text of the node's name, else one made from its id (game:skill_4475e8dd is "Skill 4475e8dd"); a node a mod adds has a name made from its id.
+- Names: `DisplayName` (never empty; [display names](../display-names.md)) is the game's text of the node's name, else the text a mod gave it (a node a mod adds, or one a GameTree.Edit renamed), else one made from its id (game:skill_4475e8dd is "Skill 4475e8dd").
 
 ## Fields
 

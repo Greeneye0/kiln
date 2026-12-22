@@ -315,7 +315,8 @@ pub fn forget_files(id: &str) -> Result<()> {
     // a change that runs holds the server's lock (crate::rented::mirror::Layout::lock): its journal must stay
     if let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).open(d.join(".lock")) {
         match f.try_lock() {
-            Ok(()) => drop(f),
+            // unlocked, not only closed (crate::util::LockedFile): a program another thread starts meanwhile keeps a copy
+            Ok(()) => drop(crate::util::LockedFile(f)),
             Err(std::fs::TryLockError::WouldBlock) => return Err(Error::new(ErrorCode::Busy, "A change to this server is running: remove it when it is done.")),
             Err(std::fs::TryLockError::Error(e)) => return Err(crate::util::io_at(&d, "locking")(e)),
         }

@@ -27,7 +27,7 @@
     "native/core/abi/services/kiln_body_physics.h:59": "* All or nothing. KILN_ERR_INVALID_ARGUMENT",
     "native/core/abi/services/kiln_model_ref.h:127": "typedef struct KilnModelRefApi",
     "native/core/abi/services/kiln_visuals.h:40": "#define KILN_VISUALS_SERVICE",
-    "native/core/src/api.cpp:448-458": "constexpr std::string_view kBodyPhysicsService",
+    "native/core/src/api.cpp:449-459": "constexpr std::string_view kBodyPhysicsService",
     "native/services/visuals/attachment_visibility.h:97": "if (snapshot() == rows",
     "native/services/visuals/body_attach.cpp:143": "void KILN_CALL scan_update",
     "native/services/visuals/body_attach.cpp:212": "g_link = slot_attach",

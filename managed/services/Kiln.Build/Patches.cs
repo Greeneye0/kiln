@@ -406,7 +406,7 @@ public sealed class BuildPatchProgress
     /// null.</summary>
     public string Reason => Refusal switch
     {
-        BuildRefusal.Zone when _zone == uint.MaxValue => "a protection zone denied the edit or zone checks are unavailable",
+        BuildRefusal.Zone when _zone == uint.MaxValue => "the protection zones there could not be checked",
         BuildRefusal.Zone => $"a protection zone denies the edit (zone {_zone})",
         BuildRefusal.Base when _zone == 0 => "the player-base mapping is unavailable or unreadable",
         BuildRefusal.Base => $"a block touches a player base (altar {_zone})",

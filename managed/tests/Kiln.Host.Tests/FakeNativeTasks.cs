@@ -587,10 +587,15 @@ internal sealed unsafe class FakeNativeTasks : IDisposable
 
     // ---- kiln.tasks (the members the host uses on a lease's handle) ----
 
+    /// <summary>Test seam: runs as kiln.tasks cancel starts, outside the lock, with the lease. It must not throw (an
+    /// exception here ends the process).</summary>
+    public Action<ulong>? BeforeCancel;
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int TCancel(ulong owner, ulong task, uint* state)
     {
         var f = s_current!;
+        f.BeforeCancel?.Invoke(task);
         lock (f._lock)
         {
             var l = f.Find(task);

@@ -18,7 +18,7 @@ import { Name, entryLabel, itemLabel, useGameNames } from "../pick/names";
 import type { ContentEntry, ContentField, ContentKind, ContentStatus, ContentValue, PackReport, RecipeStack } from "../types";
 import {
   Badge, Banner, Button, Card, EmptyState, KeyValue, NameId, Page, PageHeader, Stat, Stats, Table, Tabs, TextInput, Toggle,
-  cx, toast, toastError, toastOk,
+  cx, toast, toastError, toastOk, undoAction,
 } from "../ui";
 
 const kinds = (): { id: ContentKind; label: string }[] => [{ id: "items", label: tr("admin.content.kindItems") }, { id: "recipes", label: tr("admin.content.kindRecipes") }, { id: "loot", label: tr("admin.content.kindLoot") }, { id: "drops", label: tr("admin.content.kindDrops") }];
@@ -150,7 +150,7 @@ function EntryView({ kind, name }: { kind: ContentKind; name: string }) {
     return set.mutateAsync({ kind, entry: x.name, field: f.path, value }).then((r) => {
       patchField(f.path, r);
       setErrors(({ [f.path]: _d, ...rest }) => rest);
-      toast.ok(`${shown.name}: ${f.path} = ${r.value}`, t("admin.content.untilReload"), { actions: before.changed || canReset ? [{ label: t("common.undo"), onClick: () => back(f, before) }] : [] });
+      toast.ok(`${shown.name}: ${f.path} = ${r.value}`, t("admin.content.untilReload"), { actions: before.changed || canReset ? [undoAction(() => back(f, before))] : [] });
       if (inRows(f.path)) void q.refetch();
     }, (e: Error) => { setErrors((o) => ({ ...o, [f.path]: e.message })); });
   };

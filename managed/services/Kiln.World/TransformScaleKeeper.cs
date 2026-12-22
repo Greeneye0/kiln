@@ -5,7 +5,8 @@
 // entity attachments under the scope "kiln:world" (template + position at the save, as a mod's EntityData), and sets it
 // again through the same tracked write only after a unique positional match and a live SpawnTime check.
 // Loaded entities have no SpawnTime: equal absent values require a fresh positional uniqueness check. Ambiguity
-// waits for an explicit mod write or normal expiry; destroyed/replaced entities lose the record. Timing and visibility to a joined
+// waits for an explicit mod write; destroyed/replaced entities lose the record, and one whose world object left with its
+// area keeps it waiting (Kiln.Saves, Entities.cs). Timing and visibility to a joined
 // player have not been verified. The value is set again in the context of the mod that set it,
 // and only while that mod is loaded and lists CurrentTransform under "writes": removing the mod prevents replay on
 // the next load, but does not restore a scale already written in this session (the record stays for reinstall).
@@ -20,8 +21,8 @@ namespace Kiln;
 
 /// <summary>Keeps scales beside the save. Automatic replay requires one candidate in the saved radius and an unchanged
 /// optional SpawnTime since attachment (including absent == absent). Loaded entities have none: use checks positional
-/// uniqueness again, which is positional identity, not proof. Ambiguity stays waiting until explicit SetTransformScale
-/// or normal missed-session expiry; destroyed/replaced records are dropped. Other scopes keep their default policy.</summary>
+/// uniqueness again, which is positional identity, not proof. Ambiguity stays waiting until explicit SetTransformScale;
+/// destroyed/replaced records are dropped. Other scopes keep their default policy.</summary>
 internal static class TransformScaleKeeper
 {
     internal const string Scope = "kiln:world";
@@ -48,7 +49,7 @@ internal static class TransformScaleKeeper
     // undo/redo restores only these, since 0.2.0-dev.32.17
     private static readonly HashSet<uint> SetHere = new();
     private static bool _registered, _ticking, _recording;
-    private static int _notTheEntity;  // waiting scales dropped because their id named another entity (tests, diagnostics)
+    private static int _notTheEntity;  // waiting scales taken off the queue because their id named another entity (tests, diagnostics)
 
     internal static string Json(Saved s) => JsonSerializer.Serialize(s);
 
@@ -183,7 +184,7 @@ internal static class TransformScaleKeeper
                 return; // retained and reported below; an explicit mod write can resolve it
             ToApply.Remove(id);
             _notTheEntity++;
-            Backend.Current.Log(0, LogLevel.Info, $"kiln.world: the transform scale {w.Saved.Scale} kept for entity {entity} is dropped: " +
+            Backend.Current.Log(0, LogLevel.Info, $"kiln.world: the transform scale {w.Saved.Scale} kept for entity {entity} is not set on it: " +
                                                   "the entity is no longer the one it was kept for");
             return;
         }

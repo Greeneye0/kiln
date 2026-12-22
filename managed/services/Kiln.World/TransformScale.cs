@@ -66,7 +66,7 @@ public sealed record EntityScaleResult(EntityId Entity, Scale3? Before, Scale3 R
     /// the save (kiln.saves' entity attachments) and sets it again, in the
     /// setting mod's name, after a unique positional match and equal optional SpawnTime values (loaded entities have none).
     /// When both are absent, use rechecks positional uniqueness; this is positional identity, not proof. Ambiguity stays
-    /// waiting until explicit reapplication or ordinary missed-session expiry; use World.GetWaitingTransformScales to
+    /// waiting until explicit reapplication; use World.GetWaitingTransformScales to
     /// inspect it and SetTransformScale to explicitly choose the entity. True: kept (or the game's own scale, which the game brings
     /// back itself); false: this session only (an entity the save does not keep, such as most enemies, or kiln.saves is
     /// off); null when nothing was set (<see cref="Ok"/> false). Matching uses template and position, not a durable
@@ -112,7 +112,7 @@ public sealed class EntityScaleChangedEvent : KilnEvent, IEntityEvent
 
 /// <summary>A kept transform scale currently waiting for positional identity. Loaded entities have no SpawnTime;
 /// unique template/position matching is a heuristic, not proof of an incarnation. Ambiguity remains waiting until
-/// explicit reapplication or the normal three missed-session expiry.</summary>
+/// explicit reapplication.</summary>
 /// <param name="Mod">The mod that last set the scale.</param>
 /// <param name="Template">The recorded entity template, if known.</param>
 /// <param name="Position">The recorded place used for matching.</param>
@@ -125,7 +125,7 @@ public static unsafe partial class World
     /// <summary>Kept scales waiting for the calling mod (all mods in service context), on the tick thread. Use the
     /// template and position to find the intended entity and SetTransformScale to explicitly choose it. Equal absent
     /// SpawnTime values permit replay only with a current unique positional match; this is positional identity, not
-    /// proof. Ambiguity remains waiting until explicit reapplication or normal missed-session expiry.</summary>
+    /// proof. Ambiguity remains waiting until explicit reapplication.</summary>
     [TickThreadOnly]
     public static IReadOnlyList<WaitingTransformScale> GetWaitingTransformScales()
     {

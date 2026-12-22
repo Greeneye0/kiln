@@ -226,6 +226,14 @@ struct GivenBack {  // an unlearn's discount, kept for the game's undo (it sets 
     uint16_t discount = 0;
 };
 thread_local GivenBack t_given_back;
+// kiln#395: the node this thread's last NodeSet unlearned, for the connectivity check that follows it in the game's unlearn (and in
+// kiln.progression's): on a tree with unseen nodes that check has to know what was taken (save_repair.h unseen_verdict).
+struct Unlearned {
+    uint64_t key = 0;
+    uint32_t node = 0;
+};
+thread_local Unlearned t_unlearned;
+std::atomic<bool> g_unsure_logged{false};  // one line per tree
 // A note above is made by one hook for a later hook on the same thread. While the hooks are disarmed the hook that would
 // take or drop it never runs, so a note older than the last disarm is stale: the first hook of a thread after a disarm
 // drops it (a disarm means no shadow node and no cost record was left, so nothing it noted still holds).
@@ -238,6 +246,7 @@ void drop_stale_notes() {
     t_pending.on = false;
     t_given_back.on = false;
     t_kiln_unlock.on = false;
+    t_unlearned = {};
 }
 
 uint64_t key_of(uint32_t world, KilnEntity e) { return (static_cast<uint64_t>(world) << 32) | e; }
@@ -597,33 +606,64 @@ void on_reach_after(gf::skills::reachable::AfterEvent& ev) {
 // Inside LoginCheck (t_native_only == true), only checks that every unlocked native node is reached (allowing paths
 // through rooted unlocked shadow bridges) so an orphaned shadow entry in carried data can never wipe a valid native tree.
 // Outside LoginCheck (unlearn), checks both native and shadow nodes so unlearning a bridge or anchor cannot strand either.
-void on_tree_connected_before(gf::skills::treeConnected::BeforeEvent& ev) {
-    drop_stale_notes();
-    if (!g_any.load(std::memory_order_relaxed) || !g_bridges_on.load(std::memory_order_acquire)) return;
-    const uint64_t key = owner_of(ev.ui);
-    if (!key) return;  // scratch copy with no player (e.g. GameTree.Simulate): native-only check
-    const NodesSnap* ns = g_nodes.get();
-    const repair::Graph* ng = g_native_graph.get();
-    const LevelsSnap* ls = g_levels.get();
-    if (!ns || !ng || ng->nodes.empty()) return;
-    const Levels* found = nullptr;
-    if (ls) {
-        auto lit = ls->m.find(key);
-        if (lit != ls->m.end() && !lit->second.empty()) found = &lit->second;
+// What both hooks need; false: Kiln has nothing to add to the game's own check.
+struct ConnView {
+    uint64_t key = 0;
+    const NodesSnap* ns = nullptr;
+    const repair::Graph* ng = nullptr;
+    const Levels* lv = nullptr;
+    uint64_t masks[4] = {};
+    bool unlocked(uint32_t sid) const {
+        auto j = lv->find(sid);
+        return j != lv->end() && j->second > 0;
+    }
+};
+bool conn_view(const void* ui, ConnView* v) {
+    if (!g_any.load(std::memory_order_relaxed) || !g_bridges_on.load(std::memory_order_acquire)) return false;
+    v->key = owner_of(ui);
+    if (!v->key) return false;  // scratch copy with no player (e.g. GameTree.Simulate): native-only check
+    v->ns = g_nodes.get();
+    v->ng = g_native_graph.get();
+    if (!v->ns || !v->ng || v->ng->nodes.empty()) return false;
+    static const Levels kNoLevels;
+    v->lv = &kNoLevels;
+    if (const LevelsSnap* ls = g_levels.get()) {
+        auto lit = ls->m.find(v->key);
+        if (lit != ls->m.end()) v->lv = &lit->second;
     }
     // no shadow nodes unlocked: the native-only check is exact, unless a mod's root (always learned) bridges to a game node (kiln#355)
-    if (!found && !ns->sg.root_bridges) return;
-    uint64_t ui_masks[4] = {};
-    if (!read_masks(ev.ui, ui_masks)) return;
-    static const Levels kNoLevels;
-    const Levels& lv = found ? *found : kNoLevels;
-    auto shadow_unlocked = [&](uint32_t sid) {
-        auto j = lv.find(sid);
-        return j != lv.end() && j->second > 0;
-    };
-    const bool ok = repair::masks_connected(*ng, &ns->sg, true, ui_masks, shadow_unlocked,
-                                            /*check_shadow_nodes=*/!t_native_only);
-    ev.cancel(ok);
+    if (v->lv->empty() && !v->ns->sg.root_bridges) return false;
+    return read_masks(ui, v->masks);
+}
+
+void on_tree_connected_before(gf::skills::treeConnected::BeforeEvent& ev) {
+    drop_stale_notes();
+    ConnView v;
+    if (!conn_view(ev.ui, &v)) return;
+    if (v.ng->unseen) return;  // kiln#395: the check itself answers first (on_tree_connected_after)
+    ev.cancel(repair::masks_connected(*v.ng, &v.ns->sg, true, v.masks, [&](uint32_t sid) { return v.unlocked(sid); },
+                                      /*check_shadow_nodes=*/!t_native_only));
+}
+
+// kiln#395: a game tree another mod made bigger than 256 nodes. Which nodes past position 255 a character has learned only that mod
+// knows, so its check (or the game's) runs, and Kiln changes the answer only for what its own shadow nodes explain.
+void on_tree_connected_after(gf::skills::treeConnected::AfterEvent& ev) {
+    drop_stale_notes();
+    const Unlearned un = std::exchange(t_unlearned, Unlearned{});
+    if (ev.cancelled() || ev.unwinding()) return;
+    ConnView v;
+    if (!conn_view(ev.ui, &v) || !v.ng->unseen) return;
+    switch (repair::unseen_verdict(*v.ng, v.ns->sg, v.masks, [&](uint32_t sid) { return v.unlocked(sid); }, ev.result(),
+                                   /*join=*/t_native_only, un.key == v.key ? un.node : 0)) {
+        case repair::Unseen::kKeep: break;
+        case repair::Unseen::kYes: ev.set_result(true); break;
+        case repair::Unseen::kNo: ev.set_result(false); break;
+        case repair::Unseen::kUnsure:
+            if (!g_unsure_logged.exchange(true, std::memory_order_relaxed))
+                logf(KILN_LOG_INFO, "skills: unlearning node 0x%08x was refused: a game node past position 255 may hang on it, and which "
+                     "of those a character has learned only the mod that added them knows (said once)", un.node);
+            break;
+    }
 }
 
 struct NodeSetFrame {
@@ -659,6 +699,7 @@ void on_set_before(gf::skills::nodeSet::BeforeEvent& ev) {
     t_pending.on = false;
     t_given_back.on = false;
     t_kiln_unlock.on = false;
+    t_unlearned = {};
     // Attribution belongs to this invocation, like the consumed note: a downstream hook may re-enter a scoped query
     // before the game's setter returns. Its scope changes must not lose this unlock's already-checked discount.
     f.key = owner_of(ev.unlocked);
@@ -730,6 +771,7 @@ void on_set_after(gf::skills::nodeSet::AfterEvent& ev) {
     if (top.node_id != ev.nodeId || top.unlocked != ev.unlocked || top.unlock != ev.unlock || top.tree != ev.tree) return;
     NodeSetFrame f = top;
     --t_node_set.depth;
+    if (!ev.unlock && ev.result() && (!ev.cancelled() || f.shadow_handled)) t_unlearned = {f.key, ev.nodeId};
     if ((ev.cancelled() && !f.shadow_handled) || !ev.result() || !g_cost_any.load(std::memory_order_relaxed)) return;
     const uint64_t key = f.key;
     if (f.scoped) {
@@ -997,6 +1039,7 @@ struct ShadowSubs {
     gf::Subscription spent_after;
     gf::Subscription reset_after;
     gf::Subscription reset_before;
+    gf::Subscription conn_after;  // only on a tree with unseen nodes (kiln#395)
     gf::Subscription conn_before;
     gf::Subscription ui_after;
 };
@@ -1035,6 +1078,7 @@ void disarm_shadow_subs_locked(ShadowSubs& s) {
     s.ui_after.reset();
     g_bridges_on.store(false, std::memory_order_release);
     s.conn_before.reset();
+    s.conn_after.reset();
     s.reset_before.reset();
     s.reset_after.reset();
     s.spent_after.reset();
@@ -1145,6 +1189,21 @@ void sync_shadow_hooks_locked() {
         g_bridges_on.store(false, std::memory_order_release);
         if (s.conn_before) s.conn_before.reset();
     }
+    // kiln#395: on a tree with unseen nodes Kiln adds to the check's own answer instead of giving one. Without this half the
+    // bridges are one-way there, as without the hook.
+    const repair::Graph* ng = g_native_graph.get();
+    const bool want_after = s.conn_before && ng && ng->unseen;
+    if (want_after && !s.conn_after) {
+        s.conn_after = gf::skills::treeConnected::after(g_owner, &on_tree_connected_after, 0, 0,
+                                                        "skills/TreeConnected", &on_conn_disabled);
+        if (!s.conn_after.ok()) {
+            g_bridges_on.store(false, std::memory_order_release);
+            s.conn_before.reset();
+            logf(KILN_LOG_WARN, "skills: the TreeConnected hook did not install; shadow-to-native bridges are one-way (native -> shadow only)");
+        }
+    } else if (!want_after && s.conn_after) {
+        s.conn_after.reset();
+    }
 }
 
 void sync_shadow_hooks() {
@@ -1253,6 +1312,7 @@ void set_tree(const std::vector<ShadowNode>& nodes, const std::vector<RepairNode
         was_server = g_shadow_active.server();
         was_client = g_shadow_active.client();
         if (!has_shadow) g_any.store(false, std::memory_order_release);
+        g_unsure_logged.store(false, std::memory_order_relaxed);
         g_native_graph.publish(std::move(ng));
         g_nodes.publish(std::move(ns));
         if (has_shadow) g_any.store(true, std::memory_order_release);
@@ -1286,7 +1346,7 @@ KilnResult t_bridge_state(int32_t set_remote, int32_t* out_active) {
 }
 
 namespace {
-bool repair_plan_for_key(uint64_t key, const uint32_t* ids, const uint8_t* levels, int slots, repair::Plan* out) {
+bool repair_plan_for_key(uint64_t key, const uint32_t* ids, const uint8_t* levels, int slots, repair::Plan* out, bool unseen_learned = true) {
     if (!out) return false;
     const repair::Graph* ng = g_native_graph.get();
     if (!ng || ng->nodes.empty()) return false;
@@ -1303,13 +1363,13 @@ bool repair_plan_for_key(uint64_t key, const uint32_t* ids, const uint8_t* level
         auto it = lv->find(sid);
         return it != lv->end() && it->second > 0;
     };
-    *out = repair::plan_combined(*ng, ns ? &ns->sg : nullptr, bridges, shadow_unlocked, ids, levels, slots);
+    *out = repair::plan_combined(*ng, ns ? &ns->sg : nullptr, bridges, shadow_unlocked, ids, levels, slots, unseen_learned);
     return true;
 }
 }  // namespace
 
-bool repair_plan_for(const void* unlocked, const uint32_t* ids, const uint8_t* levels, int slots, repair::Plan* out) {
-    return repair_plan_for_key(unlocked ? owner_of(unlocked) : 0, ids, levels, slots, out);
+bool repair_plan_for(const void* unlocked, const uint32_t* ids, const uint8_t* levels, int slots, repair::Plan* out, bool unseen_learned) {
+    return repair_plan_for_key(unlocked ? owner_of(unlocked) : 0, ids, levels, slots, out, unseen_learned);
 }
 
 bool repair_plan_for_entity(uint32_t world, KilnEntity e, const uint32_t* ids, const uint8_t* levels, int slots, repair::Plan* out) {

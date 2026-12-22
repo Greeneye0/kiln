@@ -42,6 +42,7 @@ if not valid_oauth:
 marker = "KILN-LAUNCHER-DISTRIBUTION:" + sys.argv[2] + ":self-update=" + ("1" if sys.argv[2] == "direct" else "0")
 sys.exit(0 if r["ok"] is True and all(c["ok"] is True for c in r["checks"])
     and sys.argv[2] in ("direct", "nexus") and r.get("distribution") == sys.argv[2] and r.get("buildMarker") == marker
+    and r.get("runtimeMarker") == "KILN-LAUNCHER-RUNTIME:" + ("fetch" if sys.argv[2] == "direct" else "carried")
     and r.get("releaseBuild") is True and valid_oauth else 1)' "$1" "$2"
 }
 
@@ -93,21 +94,33 @@ check_nsis() { # [setup prefix-name distribution]: default the direct build in $
 }
 
 # The Nexus Mods build has none of the self-update: no update feed, no updater key, no updater plugin in its AppImage
-# (unpacked), its deb, the exe inside its setup and the exe the setup installed under Wine; no .sig in nexus/. The
-# direct build has all of it (the same scan, the other way round).
+# (unpacked), its deb, the exe inside its setup and the exe the setup installed under Wine; no .sig in nexus/. It
+# carries this release's runtime and nothing that downloads one. The direct build has all of it (the same scan, the
+# other way round): it holds this release's runtime pin and no runtime.
 check_nexus_updater() {
   local files=("$out/nexus/linux/$A" "$out/nexus/linux/$D") installed
   [[ -n $nexus_setup ]] && files+=("$out/nexus/windows/$S")
   installed=$(find "$ck/wine-pfx-nexus/drive_c" -iname kiln-launcher.exe -path '*Kiln*' 2>/dev/null | head -1)
   [[ -n $installed ]] && files+=("$installed")
   [[ -z $nexus_setup || -n $installed ]] || { echo "no installed Nexus kiln-launcher.exe (the Wine install check failed)"; return 1; }
-  python3 "$lib/release.py" updater --absent --pubkey "$ck/embedded.pub" --no-sig "$out/nexus" --tmp "$ck" "${files[@]}"
+  python3 "$lib/release.py" updater --absent --pubkey "$ck/embedded.pub" --runtime "$out/runtime/kiln-runtime-$version.zip" \
+    --no-sig "$out/nexus" --tmp "$ck" "${files[@]}"
 }
 
 check_direct_updater() {
   local files=("$out/linux/$A" "$out/linux/$D")
   [[ -n $setup ]] && files+=("$out/windows/$S")
-  python3 "$lib/release.py" updater --present --pubkey "$ck/embedded.pub" --tmp "$ck" "${files[@]}"
+  [[ -n $rpm ]] && files+=("$out/linux/$R")
+  python3 "$lib/release.py" updater --present --pubkey "$ck/embedded.pub" --runtime-pin "$runtime_pin" --tmp "$ck" "${files[@]}"
+}
+
+# What the direct launchers download (kiln_manage::runtime_pack): the pin baked into them names this folder's zip and
+# .tar.zst and where they are published, and the .tar.zst gives the zip back byte for byte. Checked by the tool that
+# made it and, knowing nothing of it, by lib/runtimepack.py.
+check_runtime_pack() {
+  local f=$out/runtime/kiln-runtime-$version
+  "$linux_bin/runtime-pack" check --pin "$runtime_pin" --zip "$f.zip" --pack "$f.tar.zst" || return
+  python3 -I "$lib/runtimepack.py" check --pin "$runtime_pin" --zip "$f.zip" --pack "$f.tar.zst" --release "$name" --version "$version"
 }
 
 check_wine_cli() {
@@ -373,12 +386,13 @@ run_checks() {
   check "deb control and files (dpkg-deb -I/-c equivalent)" python3 "$lib/release.py" deb "$out/linux/$D" --version "$version" --need usr/bin/kiln-launcher
   if ((${nexus_build:-1})); then
     check "Nexus deb control and files" python3 "$lib/release.py" deb "$out/nexus/linux/$D" --version "$version" --need usr/bin/kiln-launcher
-    check "the Nexus builds hold none of the self-update (update feeds, updater key, updater plugin; no .sig): AppImage, deb, setup, installed exe" \
+    check "the Nexus builds carry the runtime and hold none of the self-update or the runtime's download (update feeds, updater key, updater plugin; no .sig; no pin): AppImage, deb, setup, installed exe" \
       check_nexus_updater
   else
     check "a test build has no Nexus Mods build and no dev or stable manifest" check_beta_folder
   fi
-  check "the direct builds still hold their self-update (feeds, updater key, plugin)" check_direct_updater
+  check "the direct builds hold their self-update (feeds, updater key, plugin) and this release's runtime pin, and no runtime" check_direct_updater
+  check "the runtime's download (.tar.zst) is the pinned one and gives the runtime zip back, byte for byte" check_runtime_pack
   [[ -n $rpm ]] && check "rpm contains usr/bin/kiln-launcher" check_rpm
   check "kilnctl bundle verify on the runtime zip" "$out/runtime/kilnctl" bundle verify "$out/runtime/kiln-runtime-$version.zip"
   check "the runtime manifest lists every plugin DLL (native/plugins/*, kiln-eml, ShroudForge runtime, Enshwick loader), default on both sides" \

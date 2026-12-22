@@ -44,7 +44,8 @@ def launcher_fixture(dist, size):
     data = io.BytesIO()
     with zipfile.ZipFile(data, "w") as z:
         z.writestr("usr/bin/kiln-launcher", b"\x7fELF" + bytes(60) +
-                   f"KILN-LAUNCHER-DISTRIBUTION:{dist}:self-update={int(dist == 'direct')}".encode() + os.urandom(size))
+                   f"KILN-LAUNCHER-DISTRIBUTION:{dist}:self-update={int(dist == 'direct')}".encode() + b"\0" +
+                   b"KILN-LAUNCHER-RUNTIME:" + (b"fetch" if dist == "direct" else b"carried") + b"\0" + os.urandom(size))
     return data.getvalue()
 
 

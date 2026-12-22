@@ -247,6 +247,10 @@ test.describe("Deck mode", () => {
     const added = page.locator('[data-deck-dialog="catalog-added"]');
     await expect(added).toContainText("Added Lantern Glow");
     await expect(added.locator('[data-deck-id="added-undo"]')).toBeVisible();
+    // (33.25, HTR) Undo is never alone: a primary OK comes first and has focus, Get <requirement> next, Undo last
+    const ids = await added.locator(".deck-btn").evaluateAll((els) => els.map((e) => `${(e as HTMLElement).dataset.deckId ?? ""}${e.classList.contains("primary") ? ":primary" : ""}`));
+    expect(ids).toEqual(["added-ok:primary", "added-get-320", "added-undo"]);
+    await expect.poll(() => focused(page)).toBe("added-ok");
     await shot(page, "deck-added");
     await added.locator('[data-deck-id="added-get-320"]').focus();
     await pad(page, "a");

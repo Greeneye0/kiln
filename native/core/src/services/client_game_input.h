@@ -15,7 +15,8 @@
 //
 // Threads. observe() and message() run on the game's main thread (the client frame) and session_ended() there too; they
 // allocate nothing and wait for no mod thread longer than a bounded spin (a dispatch that cannot get the list skips its
-// subscribers for that sample: stats().skipped). publish_gate() comes from the client world's Pre (the main thread).
+// subscribers for that sample: stats().skipped). publish_gate() and client_step() come from the client world's Pre (the
+// main thread).
 // last, subscribe, repeat, hold, subscribe2, play, play_step, unsubscribe and owner_gone: any thread. A play's done
 // callbacks run under the list's lock (so unsubscribe returns only after its last one), with the list marked as this
 // thread's (a play_step or unsubscribe from inside one only touches the list, as from inside a subscriber).
@@ -142,6 +143,9 @@ struct GateFacts {
 };
 uint32_t gate_reason(const GateFacts& f);  // KILN_GAME_INPUT_GATE_*
 void publish_gate(const GateFacts& f);     // the gate the next samples use
+// At each client world Pre, on the main thread, whether or not the game's writer samples a player: a play's step that
+// waited a second for the session's first sample ends REFUSED NO_PLAYER, through its done.
+void client_step();
 uint32_t gate();                           // the gate now
 
 // keen::ecs::NetworkRangedWeapon of the local player, the fields Kiln reads.

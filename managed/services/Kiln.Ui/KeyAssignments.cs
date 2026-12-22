@@ -80,8 +80,8 @@ internal sealed record KeyScope(KeyContext Context, string Value)
 public sealed partial class KeyBinding
 {
     /// <summary>Read-only snapshot in column order, primary first in each column. Read again after edits. Since 1.0 every
-    /// action except a click modifier also has Kiln's "keyboard.extra" and "controller.extra" slots (a window key only
-    /// "keyboard.extra") for a second key the player sets on the Keys page or with <see cref="KeyBindings.RebindSlot"/>; one
+    /// action except a click modifier and the chat log's key also has Kiln's "keyboard.extra" and "controller.extra" slots
+    /// (a window key only "keyboard.extra") for a second key the player sets on the Keys page or with <see cref="KeyBindings.RebindSlot"/>; one
     /// is listed only while it holds a key, after all the action's own slots ("keyboard.extra" first), so no index of the
     /// action's own slots ever moves and <c>[^1]</c> is a second key once the player sets one. An action that declares one of
     /// these IDs keeps it as its own slot, in its place.</summary>
@@ -291,7 +291,8 @@ public static partial class KeyBindings
         var keys = Effective(b.Defaults, choices, b.ClickModifier, b.WindowOnly);
         if (b.WindowOnly && (!WindowKeySupports(keys.Keyboard) ||
             (KeyChord.TryParse(choices.GetValueOrDefault(Controller), out var old) && old.IsPad)))
-            return Effective(b.Defaults, []);
+            // the first key is one a window key cannot take: its default, and the second key stays the player's
+            return Effective(b.Defaults, new(choices.Where(c => c.Key == KeyboardSecond), StringComparer.Ordinal), window: true);
         if (OneKey(b.Id) && !keys.Keyboard.IsNone && !keys.Pad.IsNone)
             return Effective(b.Defaults, new() { [Keyboard] = keys.Keyboard.ToString(), [Controller] = "None" });
         return keys;

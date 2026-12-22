@@ -124,6 +124,26 @@ public partial class ReflectedResourceTests
         Assert.Empty(Overrides.Active);
     }
 
+    // A mod registers its resource again with a list that can't be copied: the edits stay on the bytes from before, and the log names the list.
+    [Fact]
+    public void A_reload_keeps_the_edits_on_the_earlier_bytes_when_a_list_cannot_be_copied()
+    {
+        var mod = NewMod("editor");
+        _game.Register(1, Made, MadeItem());
+        As(mod, () => Edit(false, "stack", 20));
+        _game.Revoke(1);
+        var again = MadeItem(12, "Again");
+        BinaryPrimitives.WriteInt32LittleEndian(again.AsSpan(40), 1 << 20);
+        _game.Register(2, Made, again);
+
+        Events.Post(new ModReloadedEvent("maker", "1.1.0", true, []));
+
+        Assert.Equal((20L, "Made"), ((long)Res(Made)["stack"]!, (string)Res(Made)["name"]!));
+        Assert.True(Backend.Logged($"Warn: overrides: Test::Item {Made}: the changes stay on the bytes from before: the list 'tags'"));
+        mod.Retire();
+        Assert.Equal(again, _game.Served(Made));
+    }
+
     [Fact]
     public void An_edit_of_a_resource_that_holds_its_lists_copies_nothing_else()
     {

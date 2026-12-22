@@ -159,7 +159,7 @@ const MAX_SKIPPED: usize = 20;
 /// Seconds a pass of Kiln's last start may end before boot.json's `started`: ShroudForge's own loader holds the game's
 /// entry point for its pass (about 16 s in report 327) and Kiln boots at that entry point, so its pass can end just
 /// before Kiln's start. A record older than this is an earlier start's.
-const BOOT_SLACK: u64 = 120;
+pub(crate) const BOOT_SLACK: u64 = 120;
 /// Builds of Kiln's ShroudForge fork that Kiln shipped before the fork closed its reader before publishing (the pins
 /// before `03b4950`, Kiln 0.2.0-dev.18 and dev.19): they have the fault of upstream's builds before 1.8.0.
 const FORK_BEFORE_FIX: [&str; 2] = ["kiln.e4c6535", "kiln.3586804"];
@@ -544,6 +544,26 @@ pub fn failure(game_dir: &Path, wine: bool) -> Option<SfStartupFailure> {
         version: ran.version, build: ran.build, mods, cure, skipped: skipped_mods(&assets), retry_error: raw_retry_error.as_deref().map(one_line),
         recovery_error: raw_recovery_error.as_deref().map(one_line),
         kept_game_files: assets.get("recovery").and_then(|v| v.as_str()) == Some("kept"), raw_error, raw_retry_error, raw_recovery_error })
+}
+
+/// When ShroudForge's last startup pass ended (`completedAt`, unix seconds), when Kiln's adapter hosted it in Kiln's last
+/// start ([`ran`]; not ShroudForge's own loader): a pass that `applied` wrote its mods into the game's data files, one that
+/// `failed` put the data back. None: no such record, a pass still `preparing` or cut off, one Kiln did not host, or a
+/// `completedAt` more than [`BOOT_SLACK`] in the future, which cannot place the pass (as [`applied`] refuses it: else
+/// every later write would look like the pass's). Kiln Doctor reads it to tell Kiln's own writes from another loader's
+/// (KR-2QZ6). Reads only.
+pub(crate) fn hosted_pass_end(game_dir: &Path) -> Option<u64> {
+    let assets = record(game_dir)?;
+    let status = assets.get("status")?.as_str()?;
+    if !matches!(status, "applied" | "failed") {
+        return None;
+    }
+    let completed = assets.get("completedAt")?.as_u64()?;
+    if completed > crate::util::now_unix().max(0).unsigned_abs().saturating_add(BOOT_SLACK) {
+        return None;
+    }
+    let ran = ran(game_dir, Some(completed), status == "applied")?;
+    (!ran.own_loader).then_some(completed)
 }
 
 /// The mod ShroudForge's last startup pass in this game folder ran without, after the pass failed in it, or None: no such

@@ -66,7 +66,7 @@ public sealed class Bank : Mod
 | `WorldData.Get<T>(key)` / `TryGet` / `Set` / `Remove` / `Contains` / `Keys` / `Loaded` | per world, per calling mod. `Get` creates `new T()`. JSON via System.Text.Json (public properties and fields) |
 | `PlayerData.Get<T>(steamId, key)` / `TryGet` / `Set` / `Remove` / `Contains` / `Keys(steamId)` / `Players` | per world, per Steam id, per mod; the player need not be online. All characters of the account share it: for character progress use `CharacterData` |
 | `CharacterData.Get<T>(key or entity, k)`, `CharacterData.Carried.*` | per character, per mod: this world's record of the character, and what goes with it to other worlds. [character-data.md](character-data.md) |
-| `EntityData.Get<T>(entity, key)` / `TryGet` / `Set` / `Remove` / `Has` / `Clear` / `IsPersistent` / `Entities` / `Waiting` / `Matched` / `Available` | lives as long as the entity (destroyed: dropped within 1 s); known, saved world templates with a position get it back after a restart. Inventory item entities are session-only here (`IsPersistent` is false for them): for data on one item use `InstanceData`. Player entities map to `PlayerData` (Steam id). `Waiting`: the calling mod's saved attachments not matched to a loaded entity yet (before 0.2.0-dev.29.15 it counted every mod's); `Matched` (0.2.0-dev.29.15): the calling mod's saved attachments matched since the world's data loaded. `Waiting` 0 after the world has loaded: every saved setting is back |
+| `EntityData.Get<T>(entity, key)` / `TryGet` / `Set` / `Remove` / `Has` / `Clear` / `IsPersistent` / `Entities` / `Waiting` / `Matched` / `Available` | lives as long as the entity (destroyed: dropped within 1 s); known, saved world templates with a position get it back after a restart. Inventory item entities are session-only here (`IsPersistent` is false for them): for data on one item use `InstanceData`. Player entities map to `PlayerData` (Steam id). `Waiting`: the calling mod's saved attachments not matched to a loaded entity yet (before 0.2.0-dev.29.15 it counted every mod's); `Matched` (0.2.0-dev.29.15): the calling mod's saved attachments matched since the world's data loaded. `Waiting` 0 after the world has loaded: every saved setting is back. A record can wait for a long time (a world object loads only while a player is near) |
 | `InstanceData.Key<T>(name, options)` → `InstanceKey<T>` | declares a key of the calling mod, once (a static field of the mod's class, or `OnLoad`); the same name again returns the same key, another type or other options throw `ArgumentException`. `InstanceKeyOptions { Persist = World / Carried / Session, Items, Sync = None / Holder / Nearby, NearbyRadius }` (`Sync` since dev.27: [which players get the value on their game](#on-players-games-dev27)). Declaring needs no capability, and since dev.27 works on a game client too. [Instance data](#instance-data-values-that-stay-with-one-item) |
 | `item.Get(key)` / `TryGet(key, out v)` / `Has(key)` / `Set(key, v)` / `Remove(key)` on an `ItemInstanceRef` | the value on that one item; `Get` gives a live object (create with `new T()`), saved with the world. `[ServerOnly]`, `[TickThreadOnly]` |
 | `InstanceData.All(key)` / `Parked(key)` | every item of this session with the key, with its value; the saved records that are not on an item now (`Waiting` or `SetAside`, with the reason and `RecordId`; the values are copies) |
@@ -189,14 +189,50 @@ data (objects are serialized when the mod unloads and read into the new instance
   Player join/save inventories are not read while no instance key is declared and no holder has saved records; a key
   first declared mid-visit cannot rely on inventory states from before it was declared.
 - Entities: attachments are stored with the entity's template and position at the save and given back to the loaded
-  entity of that template there (props within 0.5 m; creatures and NPCs within 16 m, nearest unclaimed), retried for
-  10 minutes after a load (entities stream in), kept for 3 sessions if never matched. This needs a known, saved
-  template with `CurrentTransform`. DoNotSave templates (most enemies, loot pickups), inventory item entities,
-  and unknown templates: session only. An inventory item's default position is not a persistent identity;
+  entity of that template there (props within 0.5 m; creatures and NPCs within 16 m, nearest unclaimed). This needs a
+  known, saved template with `CurrentTransform`. DoNotSave templates (most enemies, loot pickups), inventory item
+  entities, and unknown templates: session only. An inventory item's default position is not a persistent identity;
   old item attachments are never matched to a different sword after a restart.
+- **An attachment without its entity waits** (since 0.2.0-dev.33.26; before, it was dropped after 3 sessions). The
+  sessions it was not found in are counted; a session that had its entity, also after the first 10 minutes, sets the
+  count back to 0. Kiln looks for it all session: every 5 s for the first 10 minutes after a load, after that for a
+  few templates in turn (256 records a second on average), and at once when a mod reads or writes the entity. It goes only
+  when its entity is destroyed (or replaced, below), when an admin discards it (`/instances discard`), or over the cap.
+- **Area unload** (since 0.2.0-dev.33.26; before, the data went with the entity). An object of the world's own data (a
+  world chest, a door, a world prop) leaves the game once its area unloads: its 256 m cell, when every corner is over
+  258 m from every player. Its attachments go back to waiting and return with it, in the same session or a later one. In
+  the same session Kiln knows the object by its id, so look-alikes beside it, a creature that wandered and an object a mod
+  moved all get their own data back.
+- **A world object that was destroyed** looks the same to Kiln at first. Its attachments go at once when Kiln destroys it
+  (`Spawn.Destroy`, `CleanupTracked`), else when a player has kept its area loaded for two minutes and it is still
+  missing. The two minutes are for an unload that had already begun when the player came back: the game finishes it, then
+  loads the area again. Until then, and for as long as nobody is there, they wait and nothing else gets them. What counts
+  is where the game streams the world for a player, which in the building fly mode is the spark, not the body.
+  The game fills an area again that had nobody in it for 30 minutes: an object that comes back then has its data if Kiln had
+  not found it missing before, else it starts without.
+  What was placed, built or spawned in play does not leave with its area, so when it goes it was destroyed and its
+  attachments are dropped.
+- **Cap:** 10,000 waiting records per mod, a guard against endless growth. Over it the ones that waited longest go,
+  with one warning in kiln.log per mod and world. An entity that is in the game never counts.
+- **Admin:** `/instances entities [mod] [page]` lists the waiting records (mod, entity, place, keys, and since when it was
+  not found, 20 to a page), `/instances discard <record>` deletes one (every mod's values on it) and
+  `/instances discard entities <mod>` all of one mod, also those of objects whose area is only not loaded now. Permission
+  and rules as for item records. Nothing is asked before a discard, and it cannot be undone except by going back to an
+  earlier save.
+- **What position cannot tell:** when an object was destroyed while Kiln was not running, another of the same template put
+  on its spot (within 0.5 m) takes the data. So a mod that spawns its own prop at every start has its data back, also
+  after one or two sessions without it. From the third missed session on a record never goes to an entity spawned or
+  placed since: only to a world object, a creature loaded with the save, or a prop loaded at exactly its place. When one is
+  made exactly there, the record goes, for the next start could not tell the two apart. After a restart Kiln no longer
+  knows that a waiting record came from a world object.
+- **Going back to an earlier Kiln:** the file format is the same. An earlier Kiln drops a record that is not found in the
+  first 10 minutes of a session when that makes three missed sessions, counting the ones already in the file; it drops a
+  world object's data when its area unloads; it gives a waiting record to an entity spawned on its place whatever it has
+  missed; and of two records of one mod on one spot it keeps one, the one in use.
 - Kiln's own services keep values on saved entities the same way, under a scope of their own that no mod id can take
   (`kiln:<service>`, bundle `entity/kiln:<service>`): Kiln.World's transform scales (`entity/kiln:world`,
-  [world.md](world.md#transform-scale)). A mod's `EntityData` never sees them.
+  [world.md](world.md#transform-scale)). A mod's `EntityData` never sees them. Their stricter matching is unchanged: with
+  two look-alikes in reach they wait until the service or an admin decides.
 
 ## Instance data: values that stay with one item
 
@@ -359,15 +395,18 @@ a rejoin only if the player's link tree comes back the same; that is not proven 
     "crowded": true,          // another entity of its template stood within the radius at the save (omitted: false)
     "aside": "<reason>",      // the holder itself was not certain: its records of then are set aside (each by its "state")
     "last": 3011,             // a player: the newest witness taken while in game
-    "joins": 1,               // a player: joins counted (a join's witness id is 2147483648 + this count)
-    "witness": { "3011": { "settled": true,   // read at the snapshot staging or a shutdown save (see below)
+    "joins": 1,               // a player: joins counted (a join's witness id is 2147483648 + this count; when look-alikes
+                              // sat in two of the character's links, in the loader's link order, it also carries
+                              // 1073741824 + (16383 - count mod 16384) x 65536, which an earlier Kiln counting on cannot forge)
+    "witness": { "3011": { "settled": true,   // nothing ran between this read and the game's (see rule 1 below)
                            "items": [ [flat slot, item, count, level, dur, durMax, fuel, fuelMax, dye, perksAvail, perksUnlocked, gem, gemLevel], ... ] } },
     "records": [ {
       "id": "<16 hex>",       // joins the parts of one item in several mods' bundles
       "slot": 3, "rec": [item, count, level, dur, durMax, fuel, fuelMax, dye, perksAvail, perksUnlocked, gem, gemLevel],
       "seen": 3011,           // the save whose fresh read placed it (the key of its witness)
       "state": "live",        // live (on its item at the save), waiting, aside
-      "why": "<reason>", "missed": 0, "since": 3011, "gone": true,
+      "why": "<reason>", "since": 3011, "gone": true,
+      "missed": 0,            // sessions it waited; above 0, a character's record has waited through a visit (see "Players")
       "alt": [ [2147483649, 10], [3010, 11] ],   // a player's: its slot at the other states the client may come back as (-1 not there, -3 not known, -2 the same from a Kiln before 0.2.0-dev.32.18; a state with no witness: its list was not read)
       "keys": { "<key>": <the value as JSON> },
       "carried": [ "<key>", ... ] } ] } ] }   // since 1.0.0: the keys whose value is Persist.Carried (omitted: all World)
@@ -399,7 +438,9 @@ one that read neither sets it aside (one saved so by a Kiln before 0.2.0-dev.32.
      witnesses, so only rule 2 can attach. See "Players" below: every known state the character may come back as is compared;
    - *at the save:* that witness is **settled**: read at the snapshot staging, where no simulation step comes before the
      game's snapshot, or at a shutdown save. The first staging of a save is one step early, and a swap in that step is
-     saved by the game but not by Kiln;
+     saved by the game but not by Kiln. One such read of a player's inventory becomes settled later: the game's own
+     autosave or leave save reads it between two steps, and the shutdown save comes before the next step. Nothing ran in
+     between, so that read is what the file holds. A save a mod asks for is read before its step runs and never counts;
    - *between the load and the match:* the holder's items are as the loader made them in this session. Entity ids come
      from one counter that only grows, and the loader makes a holder's items in one go, so the ids must ascend in
      flat-slot order (no two items changed places), form one run right after the holder's own id (nothing made later or
@@ -411,9 +452,15 @@ one that read neither sets it aside (one saved so by a Kiln before 0.2.0-dev.32.
      player the run has no anchor; a guided check logs the ids). Where the check fails, rule 1 does not apply.
      A player is checked link by link: the character loader makes the worn gear before the backpack (seen on a real
      client's join in dev.26), so the ids ascend within each link, the links' runs do not overlap, and together they
-     form one run. A look-alike that sits in two links (a sword worn and its twin in the backpack) turns rule 1 off for
-     its own records, since a swap between two one-item links leaves no trace in the ids; if look-alikes in two links of
-     one zone differ in durability or fuel, for the whole join (a swap could make the inventory look like another saved
+     form one run. Those checks alone would miss whole links that trade places, such as two links with one item each.
+     The loader's order of the links shows that too: the worn links (0 and 1), then the backpack, then the links from 6
+     up. Every join seen in player and lab logs has this order. It is not reverse engineered, and links 2 to 5 have not
+     been seen with items. Where the ids of all the character's items rise in this order, no two of them traded places,
+     and look-alikes in two links keep rule 1 like any others.
+
+     Where the ids do not follow it (or an item sits in links 2 to 5), and for look-alikes of which one is in Kiln player
+     storage, a look-alike that sits in two links turns rule 1 off for its own records; if look-alikes in two links of one
+     zone differ in durability or fuel, for the whole join (a swap could make the inventory look like another saved
      state). The character's links are one zone; Kiln player storage is another, since every storage id is above every
      character id, and with the storage holders known each holder's links are one, their ids lying between that holder
      and the next. So two lamps with different fuel, one in the backpack and one in player storage, keep rule 1 for the
@@ -422,7 +469,7 @@ one that read neither sets it aside (one saved so by a Kiln before 0.2.0-dev.32.
      another arrangement of the durability and fuel they have now (a swap could then make the inventory look like that
      state): a lit torch in a worn link and a spare in the backpack keep rule 1 for the rest too, unless a save had the
      spare worn and the lit one in the backpack. After a selective character reset the backpack and the links are also
-     compared on their own.
+     compared on their own. The log line of such a join names the look-alikes, their slots and which of these it was.
 
    Then a record goes to the item in its own slot if item id and stable fingerprint agree, twins included. Otherwise it
    waits.
@@ -464,12 +511,15 @@ A record read at an older save but carried into a newer generation unread (its h
 that generation: it is matched by rules 2 to 4, or by its own witness.
 
 **A build without snapshot staging** (`Saves.SnapshotStagingAvailable` false; kiln.log says so once at start): no
-witness is settled except a shutdown save's, so identical items (twins) cannot be told apart after a restart there. They
-are set aside; an item without a look-alike still finds its record.
+witness is settled except a shutdown save's, and a player's inventory that the game's own save read with no step before
+the shutdown save. So identical items (twins) in the world cannot be told apart after a restart there. They are set aside;
+an item without a look-alike still finds its record.
 
 **What nobody can detect:** two items with equal fingerprints swapped while no Kiln was watching, with nothing else in
 the holder changed; and an item removed while no Kiln was watching with a look-alike put in its place. Both look exactly
-like nothing happened.
+like nothing happened. There is one more, in the second between a character's load and the match: items moved to empty
+slots without passing one another keep their ids in order. If the inventory then looks like another saved state, that
+state's slots are used.
 
 **Two identical items trade their data when they were swapped where Kiln did not see.** Two items with equal item id, level, perks, gem and dye, and the same durability and fuel, whose slots were swapped in another world, or anywhere Kiln did not see (a world file or a character file edited offline), come back by slot on the newest exact load, and the two items trade their data. Nothing reports it: no event, no log line, no `Parked` entry. It is the one case nobody can detect, because the holder looks exactly as it was saved.
 
@@ -513,6 +563,13 @@ states it equals must agree on the item's slot (then it attaches there, also fro
 it waits). States that disagree, which happens when look-alikes were moved within those two minutes, set the record
 aside.
 
+**A record that waited through a visit** no longer trusts its slot when there is a look-alike. A character can come back
+changed, for example from another world, so its records wait. While they wait nobody follows their items, and two
+identical ones may trade places. A later inventory that looks like the old one then proves nothing. So such a record comes
+back only if its item is the one item of its kind, no other record wants it, and no saved state shows a look-alike. A
+visit in which Kiln could not read the inventory counts the same. Otherwise the record keeps waiting, or is set aside by
+rule 3, for a mod's `Claim` or `/instances claim`.
+
 **A save that could not read a player's inventory** is still a state the client may come back as, one whose list Kiln
 does not know. Where that save read the item in the inventory (the item reads worked, the inventory's list did not), the
 record keeps the item's slot in it with no witness: that file holds the item, so if the character came back with it the
@@ -547,11 +604,13 @@ mod or an admin can still `Claim` or `Discard` what stays aside.
 
 When the inventory is as the loader made it and the loaded generation is the newest, the look-alike doubt looks only at
 the states the client's file can be (those equal to the inventory now, and states read too early to settle); a
-look-alike that left the inventory before the leave no longer sets the record aside. A leave from the menu is read once,
-one step before the game writes the file, so two identical items still in the inventory at such a leave are set aside,
-never swapped (a dedicated server's shutdown save is read last and is not affected; a single-player world's comes after
-the player entity went, so two identical items at its quit are set aside too, while an item without a look-alike comes
-back).
+look-alike that left the inventory before the leave no longer sets the record aside.
+
+**Identical items at a leave.** Where the snapshot staging reads the inventory again, that read is settled and identical
+items come back by their slots. Where only the leave save reads it, it depends on the shutdown save. A world hosted
+offline and quit from its pause menu does not step any more: its shutdown save follows with no step in between, so the
+leave save's read is settled too. If a step ran in between, or no shutdown save came (a crash, a dropped connection), the
+identical items are set aside, never swapped. A dedicated server's shutdown save is read last and is not affected.
 What this rests on: the client's file is one of the newest 5 states (a connection dead for longer is timed out by the
 server), and the client's file changes only when the server sends the character back, which it does at its world saves.
 - **A mod that is not loaded:** its records are kept as JSON, unread, matched and moved with their item like any other,
@@ -782,8 +841,9 @@ with kiln.items' carried pairs from the test kit's fake.
   that state: its last form that fit is saved, logged once per item and key, shown by `/instances`.
 - A holder or an item never found: its records are kept, their missed sessions counted (`/instances` shows them), and
   never dropped for that (since 0.2.0-dev.33.16; before, after 3 sessions, `Unmatched`). `/instances discard <record>` or
-  `InstanceData.Discard` drops one. A session without kiln.items' item instances does not count, nor does a session in
-  which holder search could not answer; its records ride into the next generation unchanged.
+  `InstanceData.Discard` drops one. A session without kiln.items' item instances does not count for a holder in the world,
+  nor does a session in which holder search could not answer; its records ride into the next generation unchanged. For a
+  character that was saved in such a session it does count (see "A record that waited through a visit").
 
 ### On players' games (dev.27)
 A value stays on the server unless its key says who may see it. Then Kiln sends it to those players' games, where the

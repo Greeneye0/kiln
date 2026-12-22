@@ -83,6 +83,13 @@ no longer pass the filter or lack a definition wait parked. Invalid records go t
 `Quarantined` count records that remain preserved outside the live holder. `PlayerStorageSource` distinguishes a new
 empty storage, the server copy, and the carried client copy.
 
+A character that has never been saved (just made in the creator) becomes `Ready` at the first world save after it
+joins, usually within half a minute; until then it is `Waiting`. Treat `Waiting` as "try again shortly", not as an
+empty storage. When a registered storage is still not ready 30 seconds after its player is in game (two minutes for a
+new character that no world save has captured yet), `kiln.log` gets one `player-storage: slot N is in game and its
+storage is not ready` line naming the keys and the cause, and another only when a different cause has held for ten
+seconds.
+
 `Items.PlayerStorages.Of(player)` returns each ordinary storage key once, sorted by full key: registrations in any
 state and preserved keys from absent mods. `PlayerStorageInfo` includes whether it is registered, its registered slot
 count (0 if unregistered), its holder when ready, and its status. Unknown players return an empty list. Internal

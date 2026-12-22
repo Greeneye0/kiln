@@ -10,7 +10,7 @@
 // sounds to their entity's CurrentTransform, applies stop/position requests, steps volume fades, and forgets finished
 // handles after 60 s. Handles are Kiln ids; the game's instance ids behind them are generation-checked by the game.
 //
-// Volume fades are Kiln's (since 1.0): the game's SoundSetVolume takes a fade but never reads it on any
+// Volume fades are Kiln's (since 0.2.0-dev.33.24): the game's SoundSetVolume takes a fade but never reads it on any
 // client build with a sigdb record (it stores the volume and tail-calls SetVoiceVolume, which ignores the fade;
 // docs/re/audio.md, "SoundSetVolume's fade"), so set_volume's fade and play's fade_in_ns were instant. Each drain now
 // hands the game the fade's value for the time (linear from where the volume stood to the target, a steady clock, so the

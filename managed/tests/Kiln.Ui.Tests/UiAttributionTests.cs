@@ -318,12 +318,27 @@ public sealed class UiAttributionTests : IDisposable
         TickOf(name)!(in tick);
     }
 
+    // What an earlier test's gone mod left waits a second for Kiln's tick; until then the handler stays.
+    private static void LetTheUnloadRaceEnd()
+    {
+        for (var end = Environment.TickCount64 + 10_000; TickOf("kiln ui unload race") is not null; Thread.Sleep(20))
+        {
+            Assert.True(Environment.TickCount64 < end, "Kiln's tick keeps the unload race's handler");
+            RunTick("kiln ui unload race");
+        }
+    }
+
     // The mod unloads while its own thread is inside a member (live at the member's check of the caller, gone at the next).
     // 33.x filed the call as Kiln's and threw nothing; an exception nobody catches on such a thread ends the game. The call
     // runs on and what it added goes again.
     [Fact]
     public void A_mod_that_unloads_during_its_own_threads_call_is_not_thrown_at_and_leaves_nothing()
     {
+        var earlier = Mod();
+        earlier.Retire();
+        UiModCalls.RequireAlive(earlier);  // no mod on the thread: its clean-up waits the usual second
+        Assert.NotNull(TickOf("kiln ui unload race"));
+        LetTheUnloadRaceEnd();
         var mod = Mod();
         UiWindow? window = null;
         OnItsOwnThread(mod, () => window = Ui.Window("r6 unload race", static _ => { }));

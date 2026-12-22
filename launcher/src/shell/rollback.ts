@@ -6,7 +6,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import * as api from "../api/commands";
 import type { GameId, LibraryEntry, LibraryVersion, ModKind, RollbackReport } from "../api/commands";
 import { qk } from "../api/hooks";
-import { toast } from "../ui";
+import { toast, undoAction } from "../ui";
 import { t } from "../i18n";
 
 /** The kept versions a mod can roll back to in the profile `profileId`: the ones that profile's change kept (another
@@ -62,7 +62,7 @@ export async function rollBack(qc: QueryClient, gameId: GameId, profileId: strin
     if (!(await flush())) return false;
     const r = await api.libraryRollback(gameId, profileId, kind, id, { version: to.version, hash: to.hash });
     await refresh(qc, profileId);
-    toast.ok(t("shell.rollback.backOn", { name: r.name, version: r.to.version }), rollbackLine(r), { actions: [{ label: t("common.undo"), onClick: () => void undo(qc, r) }] });
+    toast.ok(t("shell.rollback.backOn", { name: r.name, version: r.to.version }), rollbackLine(r), { actions: [undoAction(() => void undo(qc, r))] });
     return true;
   } catch (e) {
     toast.error(e, t("shell.rollback.failed", { name }));

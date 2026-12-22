@@ -51,8 +51,12 @@ register if they move). Struct: `native/services/world/world_internal.h` (`Engin
   `KILN_PROGRAM_SKIPPED`.
 - Slot order = bit order of the access bitsets = the u16 values from those maps. kiln.world lays slots out by name
   (`"keen::ecs::"+name`, byte order) at `register_program`, recomputes them from the real type indices at world
-  registration, and refuses the program if they differ. A program with `KILN_PROGRAM_WORLD_SLOTS` takes the world's
-  order instead (docs/kiln/services/world.md, "Slots in the world's own order").
+  registration, and refuses the program if they differ. They do differ for some groups: the game sorts a component's
+  `Dynamic...` half under the component's own name (`DynamicAggro` #7, `CurrentTransform` #129; kiln#376). A program
+  with `KILN_PROGRAM_WORLD_SLOTS` takes each world's own order instead (docs/kiln/services/world.md, "Slots in the
+  world's own order"): it is laid out at each world's registration and `program_slot` answers -1 outside a world. The
+  tracked writer and, since 0.2.0-dev.33.24, kiln-emf's relays and EMF mods' programs use it (33.x through a
+  Kiln-internal bit of the same value).
 
 ### The update and its iterator
 - Corrected 2026-11 (dev.28 RE, server 26430253 `f0d824be…`, client 26430625 `5d9ef2f1…`): `0x64ab18` is the

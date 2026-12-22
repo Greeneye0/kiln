@@ -122,4 +122,48 @@ public sealed unsafe class KeysPageComboTests : IDisposable
         Assert.True(c.Released(PageKeys.PadHeld(), out var chord));
         Assert.Equal("Pad:RT+RB", chord.ToString());
     }
+
+    // A second key (Kiln 1.0): a key or button the action already has on this device is refused while the capture listens,
+    // on each way a press binds: at once, a shoulder button let go alone, and the page's look at one let go unseen.
+    [Fact]
+    public void A_key_the_action_already_has_is_refused_and_the_capture_keeps_listening()
+    {
+        var c = new KeyCapture();
+        c.Arm("x", KeyDevice.Keyboard, others: [KeyChord.Parse("F9")]);
+        Assert.Equal(CaptureStep.Refused, c.Take(0x78, 0, KeyMods.None, out _));  // F9
+        Assert.Equal("keyspage.refused.same_key", c.Refusal);
+        Assert.True(c.Armed);
+        Assert.Equal(CaptureStep.Bind, c.Take(0x75, 0, KeyMods.None, out var chord));  // F6
+        Assert.Equal("F6", chord.ToString());
+
+        // a combination's last button; the held LT let go after the refusal binds nothing on its own
+        c.Arm("x", KeyDevice.Controller, others: [KeyChord.Parse("Pad:LT+A"), KeyChord.Parse("Pad:LB")]);
+        Assert.Equal(CaptureStep.Wait, c.Take(PadKeys.LT, 0, KeyMods.None, out _, controller: 0));
+        Assert.Equal(CaptureStep.Refused, c.Take(PadKeys.A, 0, KeyMods.PadLT, out _, controller: 0));
+        Assert.Equal("keyspage.refused.same_button", c.Refusal);
+        Assert.Equal(CaptureStep.Pass, c.Take(PadKeys.LT, 0, KeyMods.None, out _, down: false, controller: 0));
+        Assert.True(c.Armed);
+
+        // a shoulder button let go alone
+        Assert.Equal(CaptureStep.Wait, c.Take(PadKeys.LB, 0, KeyMods.None, out _, controller: 0));
+        Assert.Equal(CaptureStep.Refused, c.Take(PadKeys.LB, 0, KeyMods.None, out _, down: false, controller: 0));
+        Assert.True(c.Armed);
+    }
+
+    [Fact]
+    public void A_shoulder_button_let_go_unseen_that_the_action_already_has_is_refused()
+    {
+        var now = 1000L;
+        var c = new KeyCapture { Clock = () => now };
+        c.Arm("x", KeyDevice.Controller, others: [KeyChord.Parse("Pad:LB")]);
+        Assert.Equal(CaptureStep.Wait, c.Take(PadKeys.LB, 0, KeyMods.None, out _));
+        now += KeyCapture.UnseenReleaseMs;
+        Assert.False(c.Released(PadButtons.None, out _));
+        Assert.Equal("keyspage.refused.same_button", c.Refusal);
+        Assert.True(c.Armed);
+        Assert.Equal(CaptureStep.Wait, c.Take(PadKeys.RB, 0, KeyMods.None, out _));
+        now += KeyCapture.UnseenReleaseMs;
+        Assert.True(c.Released(PadButtons.None, out var chord));
+        Assert.Equal("Pad:RB", chord.ToString());
+    }
 }

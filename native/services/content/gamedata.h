@@ -257,7 +257,12 @@ inline const TType* component_type(const std::string& brief, std::string* why) {
 }
 
 // ============================================================================================= resources ========
-bool res_ready();
+bool res_ready();  // the resources can be read now: bound (a world was ready), no world stopped since, no process exit
+// The lifecycle of the resource reads (gamedata_res.cpp): gd_world_reset closes them, gd_world_ready opens them again,
+// kiln.content's exit step (on_unload) closes them for good. Closed, res_list / res_data / res_exists find nothing.
+void res_world_stopped();
+void res_world_begins();
+void res_exit_begins();
 const char* res_via();
 uintptr_t res_data(const uint8_t guid[16], uint32_t type, uint64_t* size = nullptr);
 bool res_list(uint32_t type, std::vector<std::array<uint8_t, 16>>* guids);
@@ -301,7 +306,7 @@ struct GRegistry {
     std::unordered_map<std::string, uint32_t> by_name, by_lower;
     void clear();
     void add(GEntry e);
-    void rename(uint32_t id, const std::string& name);  // the index follows; a name another entry has stays that entry's (as in add)
+    void rename(uint32_t id, const std::string& name);  // the index follows; a name another entry has stays that entry's (as in add), and one it gives up goes to the next entry that has it
     const GEntry* get(uint32_t id) const;
     const GEntry* lookup(const std::string& key) const;          // name, ci name, 0x id, GUID ("guid#k" for subs)
     std::vector<const GEntry*> select(const std::string& sel) const;  // + globs; a GUID selects every sub of it

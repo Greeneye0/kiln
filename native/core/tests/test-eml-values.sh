@@ -21,14 +21,16 @@ python3 -I "$here/abi_headers/eml_archive_identity.py"
 # Windows x64 layouts, both include orders: values alone pulls the canonical archive header,
 # and archive-first proves the values header redeclares nothing. The probe's offset, size
 # and enum asserts also compile for the Windows x64 target (layout part only, no C library).
+# --target is clang's: these steps use clang whatever CC (the runners give gcc) builds the host probes
+wincc=${KILN_CLANG:-clang}
 for lang in c c++; do
     standard=c11; [[ $lang == c++ ]] && standard=c++20
-    "$cc" --target=x86_64-pc-windows-msvc -x "$lang" -std="$standard" -ffreestanding -Wall -Wextra -Werror \
+    "$wincc" --target=x86_64-pc-windows-msvc -x "$lang" -std="$standard" -ffreestanding -Wall -Wextra -Werror \
         -DPROBE_LAYOUT_ONLY "${inc[@]}" -fsyntax-only "$here/abi_headers/eml_values.c"
-    printf '#include "services/kiln_eml_values.h"\n' | "$cc" --target=x86_64-pc-windows-msvc \
+    printf '#include "services/kiln_eml_values.h"\n' | "$wincc" --target=x86_64-pc-windows-msvc \
         -x "$lang" -std="$standard" -ffreestanding -Wall -Wextra -Werror "${inc[@]}" -fsyntax-only -
     printf '#include "services/kiln_eml_archive.h"\n#include "services/kiln_eml_values.h"\n' | \
-        "$cc" --target=x86_64-pc-windows-msvc -x "$lang" -std="$standard" -ffreestanding \
+        "$wincc" --target=x86_64-pc-windows-msvc -x "$lang" -std="$standard" -ffreestanding \
         -Wall -Wextra -Werror "${inc[@]}" -fsyntax-only -
 done
 printf 'eml values: C11/C++20 host probes, ASan/UBSan probe and 6 Windows x64 compile-only layout checks passed\n'

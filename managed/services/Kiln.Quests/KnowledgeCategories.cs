@@ -288,8 +288,9 @@ internal static class KnowledgeCategoryIndex
             _entries = null;
         }
         _report = r;
-        _done.TrySetResult(r);
-        ReportRow();
+        // the row first: whoever awaited the read finds it, and this thread's row never lands on a later one
+        try { ReportRow(); }
+        finally { _done.TrySetResult(r); }
     }
 
     private static void Run()

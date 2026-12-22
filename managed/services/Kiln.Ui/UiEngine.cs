@@ -1074,8 +1074,9 @@ internal static unsafe partial class UiEngine
             return;
         }
         // the options (on first use, FirstUseEver; a remembering window's whenever it appears, and once more after "Clear UI
-        // placement"), a remembered placement when it appears, MoveTo / Resize once (UiPlacement.cs), then its dock: placed
-        // beside the window it docks to, or its group kept inside the viewport (UiDock.cs)
+        // placement"), a remembered placement when it appears, MoveTo / Resize once (UiPlacement.cs; what the player can't
+        // change comes from the mod whenever it appears), then its dock: placed beside the window it docks to, or its group
+        // kept inside the viewport (UiDock.cs)
         // NewFrame has already applied the player's drag. A pending correction must yield to it or a held grip.
         var playerPlacing = w.Placer.ClampReady && UiDocking.Live(w) is { Moving: true } or { Resizing: true };
         var plan = w.Placer.PlanWindow(vp, o, playerPlacing);
@@ -1086,6 +1087,9 @@ internal static unsafe partial class UiEngine
         uint flags = 0;
         if (o.AutoResize) flags |= ImGuiFlags.AlwaysAutoResize;
         if (!o.TitleBar) flags |= ImGuiFlags.NoTitleBar;
+        // these stop the player only: Kiln's own placing (MoveTo, Resize, docking) is not held by them
+        if (!o.Movable) flags |= ImGuiFlags.NoMove;
+        if (!o.Resizable) flags |= ImGuiFlags.NoResize;
         if (!o.Interactive && !ui.Capturing) flags |= ImGuiFlags.NoInputs;  // no mouse, no keyboard or pad focus
         var open = true;
         bool shown;
@@ -1098,7 +1102,7 @@ internal static unsafe partial class UiEngine
         }
         else shown = ui.BeginWindow(titles.Key, ref open, flags);
         var (rx, ry, rw, rh) = ui.WindowRect;
-        w.Placer.Drawn(vp, rx, ry, rw, rh, shown, dock?.KeepsPosition(w) ?? false, o.AutoResize);
+        w.Placer.Drawn(vp, rx, ry, rw, rh, shown, dock?.KeepsPosition(w) ?? false, o.AutoResize, o.Movable, o.Resizable);
         dock?.Drawn(w, rx, ry, rw, rh);
         if (shown)
         {

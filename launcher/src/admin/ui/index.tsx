@@ -31,7 +31,7 @@ export { Field, TextInput, TextArea, Select, NumberInput, Slider, Toggle, WellIn
 export type { FieldProps, ToggleProps, SliderProps, SelectProps, NumberInputProps, WellInputProps } from "../../ui/Form";
 export { Modal, ConfirmDanger, ArchText, typeToConfirm, setTypeToConfirm } from "../../ui/Modal";
 export type { ModalProps, ConfirmDangerProps } from "../../ui/Modal";
-export { toast, Toaster, useToasts, openLines } from "../../ui/Toast";
+export { toast, Toaster, useToasts, openLines, undoAction } from "../../ui/Toast";
 export type { ToastAction, ToastOptions } from "../../ui/Toast";
 export { LogView, classifyLine } from "../../ui/LogView";
 export type { LogViewProps, LogLevel } from "../../ui/LogView";

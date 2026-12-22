@@ -439,6 +439,8 @@ void fill_call(KilnNativeCall& c, const Slot& s, NativeResult* out, ArgSlice* ar
     c.out_value = 0;
 }
 
+uint32_t event_root(NativeCtx* ctx, uint32_t self);  // the ECS bridge (below)
+
 // A wrapped vanilla native: the global wrap dispatcher (native_wrap) and the attachments (native_attach) share one call
 // record; the game's native runs once, when nothing answered. A call that matches no attachment's filter enters no
 // managed code (the filters are compared here).
@@ -494,6 +496,10 @@ void dispatch_wrapped(Slot& s, NativeResult* out, ArgSlice* args, NativeCtx* ctx
         ev.program_id = ctx->program_id;
         ev.site = ctx->site;
         ev.self = self_of(ctx->impact_id);
+        // 33.25: the root now, while the entity is there, as a signal's (0: the next Pre reads it, as before). A one-shot
+        // program (an area's explosion dealing damage) has no ImpactHierarchy left by the next Pre: ImpactDamageEvent's
+        // Impact.Root was None. Only here, where a listener wants the event.
+        ev.root = event_root(ctx, ev.self);
         ev.result = out->value;
         ev.error = out->error;
         capture_args(ev, args, ctx);
@@ -576,6 +582,7 @@ void dispatch_signal(NativeResult* out, ArgSlice* args, NativeCtx* ctx) {
         ev.program_id = ctx->program_id;
         ev.site = ctx->site;
         ev.self = self_of(ctx->impact_id);
+        ev.root = event_root(ctx, ev.self);  // 33.24: now, while the entity is there (0: the next Pre reads it, as before)
         ev.native_hash = fnv1a("kiln.Signal");
         uint32_t a0 = 0, a1 = 0;
         if (args->count >= 1) read_bytes(args->data, &a0, 4);
@@ -1313,6 +1320,26 @@ KilnResult KILN_CALL t_native_ecs_write(KilnNativeCall* call, KilnStr component,
     }
     if (after && !read_bytes(p, after, size)) return ecs_access_result(KILN_ERR_INTERNAL);
     return KILN_OK;
+}
+
+// 33.24: a signal's root (ImpactRef.Root), read at the signal (kiln.Signal's ECALL) through the bridge, as NativeContext.Root
+// reads it. A program that ends its entity in the step it signals (around, cone, an item's use or a cast's template, a target
+// Kiln names, a point, a projectile at its hit) has no ImpactHierarchy left at the next Pre, which read the root before: the
+// signal's ImpactRef.Root was None. 33.25: an observed native's too (dispatch_wrapped: ImpactDamageEvent, ImpactBuffEvent,
+// ImpactSpawnEvent), after the game's native ran, in the same ECALL. 0 when the bridge is off in this world (impact_simulation
+// not serial here), the call is not the thunk's frame, or the entity has no ImpactHierarchy: the next Pre reads it then, as
+// before.
+uint32_t event_root(NativeCtx* ctx, uint32_t self) {
+    if (!ctx || !self) return 0;
+    KilnNativeCall call{};
+    call.size = sizeof call;
+    call.engine[2] = ctx;
+    static constexpr char kName[] = "ImpactHierarchy";
+    uint8_t h[8]{};  // keen::ecs::ImpactHierarchy: +4 its root (root_of reads the same field)
+    if (t_native_ecs_read(&call, KilnStr{kName, sizeof kName - 1}, self, h, sizeof h) != KILN_OK) return 0;
+    uint32_t root = 0;
+    std::memcpy(&root, h + 4, 4);
+    return root;
 }
 
 // ---- the watchdog (review P1) ----
@@ -2322,8 +2349,10 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
         std::lock_guard lock(g_mu);
         g_tracked.clear();
     }
+    // a root its event already has (read at the call: dispatch_signal, dispatch_wrapped's observe) stays: its entity may be
+    // gone by now
     for (auto& ev : g_batch)
-        if (ev.self && ev.kind != KILN_ABILITY_EV_IMPACT_ENDED) ev.root = root_of(world, ev.self);
+        if (ev.self && !ev.root && ev.kind != KILN_ABILITY_EV_IMPACT_ENDED) ev.root = root_of(world, ev.self);
 
     if (g_listener) {
         bool ok = true;

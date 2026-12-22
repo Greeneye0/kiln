@@ -142,7 +142,8 @@ Root: `$KILN_DATA_DIR`, else the folder the pointer `data-folder.json` in the de
 | `installs/<installId>.json` | the launcher's record of a game install: the `GameInstall` + a copy of its receipt; (dev.29.17) `start` (`StartSettings {mode?: 'steam'\|'direct', runner?, prefix?}`: how the player wants it started, left out while every choice is Kiln's default; kept whoever writes the record again; [custom-game-folders.md](custom-game-folders.md)) |
 | `installs/<installId>.notices-seen.json` | (dev.26) which activation notices the player has closed in the launcher for that game: `{format: 1, seen: [sha256 hex of each sentence]}`, oldest first, at most 512 (`kiln_manage::notices`, `notices_shown`; written through a temp file of its own random name) |
 | `installs/<installId>.notices-seen.lock` | (dev.27) an empty file two launchers lock while one of them reads, changes and writes the memory above, so neither drops what the other remembered (`kiln_manage::notices::mark_seen`). Never read; safe to delete while no launcher runs |
-| `runtime/kiln-runtime-<version>.zip` | runtime bundles (import, rollback) |
+| `runtime/kiln-runtime-<version>.zip` | runtime bundles (import, download, rollback) |
+| `runtime/fetched.json`, `runtime/.download/`, `runtime/replaced/` | a direct launcher's runtime downloads: which bundles Kiln downloaded itself (the only ones it ever removes by itself), the unfinished download and its locks, and files a download took the place of that were not Kiln's own ([bundle.md](bundle.md#the-runtime-a-direct-launcher-downloads)). The player can remove old ones, also in `replaced/` (`runtime_remove_old`) |
 | `schema-cache/<modid>/<version>+<hash8>/<file>.json` | config schema snapshots cached per mod version |
 | `backups/` | `saves/<gameId>/` (save backups without a profile), `install/<installId>/` (mirror of install backups), `profiles/` (deleted profiles), `mod-settings/<kind>-<id>-<ts>/` (a removed mod's settings, "Remove its settings too": the files as they were laid out under `games/<installId>/` and `profiles/<pid>/config/`, and `removed.json` = `{format, kind, id, removed, items: [{from, backup, entry?}]}`; `entry` `mods.<key>` for a shared file's entry, `settings` (0.2.0-dev.32.11) for the `settings` of an `extended.mod.json` in Kiln's switched-off ShroudForge or EML copy, which went back to the ones Kiln placed) and `mod-settings/config-<pid>-<ts>/` (0.2.0-dev.31.30, the Configs window's Clear: the same layout under `profiles/<pid>/config/`, `kind` `config`, `id` the profile, and `mods`: the ids the files belonged to) |
 | `logs/launcher.log` | the launcher's own log |
@@ -182,8 +183,8 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   them). A folder with `.kiln-data-move.json` (`{format, id}`) is a move in progress: never an ordinary "use this one"
   or move target; only Choose folder after a broken pointer can recover a matching committed move, as above.
 - **Picked folder** (`data_folder::target_rule`): missing or empty (nothing, or only the pointer, the journal and file
-  record, `quick.lock`, `library-usage.lock`, `data-folder.lock`, the save backups' lock folder `save-locks/`, and in the default root the
-  entry holding Kiln's state or settings folder):
+  record, the lock files at the top (`quick.lock`, `data-folder.lock` and the others below), the save backups' lock
+  folder `save-locks/`, and in the default root the entry holding Kiln's state or settings folder):
   it becomes the data folder; a Kiln data folder: used as it is (no merge); anything else, and a volume root or mount
   point, gets the subfolder `Kiln` (Windows) or `kiln`, which must itself be missing, empty or a Kiln data folder. The
   default root never gets the subfolder: with anything else in it (also launcher entries only, such as `settings.json`
@@ -193,13 +194,32 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   folder, inside a game or server folder or Kiln's state or settings folder, a link, a file, a network path, not
   writable, too small, a path the game reads longer than 259 characters (Windows), a link or special file inside the data
   folder, a target that already holds an entry of a name the move would make there.
-- **Lock files** at the top of a data folder are `quick.lock`, `library-usage.lock` and `data-folder.lock`, by their names; inside `nexus/`
-  every `*.lock`. Any other `*.lock` at the top is an entry the launcher does not know. (0.2.0-dev.32.8) The save
+- **Lock files** at the top of a data folder are, by their names (`data_folder::TOP_LOCKS`), `quick.lock`,
+  `library-usage.lock`, `data-folder.lock`, `.studio-settings.lock` (the modpack studio's settings) and the web panel's
+  `web-panel-origins.json.lock` and `web-panel-settings.json.lock`. Below the top (0.2.0-dev.33.25,
+  `data_folder::is_subdir_lock`) they are the empty `*.lock` files directly in one of the launcher's lock folders
+  (`data_folder::LOCK_FOLDERS`): `nexus/` (`instance.lock`, held by the launcher that takes nxm:// links for its whole
+  session, and the catalog's state locks), `crucible/` (`instance.lock`, held by the launcher that takes kiln:// links
+  for its whole session), `cooktools/` (the cook tools' unpack, `<copy id>.lock`), `updates/` (`.lock`), `state/`
+  (`render-startup.lock`, held by the Linux launcher for its whole session; `start-times.lock`), `installs/`
+  (`<installId>.notices-seen.lock`), `library/` (`kiln-kept.lock`) and `doctor/servers/` (`<server id>.lock`, while the
+  Doctor repairs that server). Every lock file the launcher makes is empty. Any other `*.lock` is an entry or a file the
+  launcher does not know: one with bytes in it, one a level deeper (`nexus/downloads/`, a mod's in
+  `library/<kind>/<id>/`), and one in any other folder (a mod's in `profiles/<id>/data/` or `config/`). (0.2.0-dev.32.8) The save
   backups' lock folder `save-locks/` (`data_folder::SAVE_LOCKS`, `is_lock_folder`: `saves` takes
   `save-locks/<sha256 of the game's id>`, an empty file per game, for every backup, restore and deletion of a backup)
   is lock files too while it holds only empty regular files (anything else in it makes it an entry the launcher does not
-  know). Lock files are never copied; the old copy's removal removes them, `save-locks/` with its files, and a default
-  root keeping them is still empty (a move back there is not refused for them).
+  know). Lock files are never copied, and a move never reads them (0.2.0-dev.33.25, kiln#381: Windows refuses reading a
+  file another handle has locked, os error 33, and every move there failed on `crucible/instance.lock`); the new place's
+  launcher makes its own after the restart. Those held for a moment are held by a task (a move is refused while one
+  runs) or by a call a move waits for or refuses (`.studio-settings.lock`, the web panel's); they are left out all the
+  same. The old copy's removal removes them by name and size, never read, `save-locks/` with its files, and a default
+  root keeping the ones at the top is still empty (a move back there is not refused for them).
+- **What the launcher knows** at the top of a data folder is `data_folder::KNOWN_ENTRIES`: every entry the launcher and
+  the `kiln` CLI make there. A move takes these along and removes the old copy. Anything else is copied and also stays
+  in the old place. Since 1.0 the list also has `community*.json`, `crucible/`, `doctor/`, `publish/`, `studio/`,
+  `cooktools/`, `snapshots/`, `mod-file-inbox/`, `mod-links.json`, the web panel's two files and `cache/`, which a move
+  before left behind as well.
 - **Lock** `data-folder.lock` in the data root (`data_folder::DataLock`): shared by every launcher process from dev.26 on
   for as long as it runs, by `kiln` for its whole command when the root exists, and by `kilnctl` for every command
   that uses the root (the library, profiles, client and bundle installs, `deploy --bundle`, `backup`, `report`; for
@@ -345,7 +365,12 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   folder (still the folder in use, and complete) proves the move made. A plain file below one of the journal's entries
   goes when the old folder has a plain file at the same path with the same size and sha256, or when it is the same file
   (a hard link: two names of one file, not read), or, for `servers/<id>.json`, when it is byte for byte what the move
-  writes from the old folder's file (`backupDir` rewritten). One file cut off by the interrupted copy goes too: a file
+  writes from the old folder's file (`backupDir` rewritten). Where the old folder has a lock file below the top
+  (`data_folder::is_subdir_lock`: `crucible/instance.lock` and the others, told by name and size; a move before
+  0.2.0-dev.33.25 copied them, kiln#381), the target's file goes when it is the same file (a hard link), or when it is
+  empty too: proved by the old file's size and by reading the target's file, never the old folder's, which the running
+  launcher may hold locked.
+  One file cut off by the interrupted copy goes too: a file
   shorter than the old folder's file at the same path whose every byte equals the old file's at that offset (an empty
   one too), never `servers/<id>.json` (written whole), at most one per move: it is remembered in the journal's result
   before it goes, so a cancelled and resumed recovery, or one after a crash, gets no second one, and a second such file
@@ -361,8 +386,8 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   "it differs from the file in the old folder (added, changed or replaced after the move stopped, or the old folder's
   file changed since)", "it is a link, which Kiln never follows or removes", "it is not a plain file or folder", "the
   move copied nothing by this name" (a top-level entry the journal does not list), "the old folder has no such folder,
-  so Kiln cannot tell that the move made it" (an empty folder), "the move never copies this file" (`nexus/*.lock`, the
-  hash cache). The launcher's own files at the target's top (lock files and `save-locks/`; at a default root the pointer,
+  so Kiln cannot tell that the move made it" (an empty folder), "the move never copies this file" (the hash cache, and a
+  file with bytes in it where the old folder has a lock file below the top). The launcher's own files at the target's top (lock files and `save-locks/`; at a default root the pointer,
   the journal and the file record, and the entry holding Kiln's state) are not the copy's and stay without a word. Leftovers of the
   move's marker writes (`.kiln-data-move.json.tmp`, `.kiln-data-folder.json.tmp`) go only when their content shows they
   are this move's (the journal's id; a folder marker created at or after the move started); any other stays, named ("its
@@ -1497,10 +1522,12 @@ Shared types (TypeScript names, defined in `commands.ts`; Rust in kiln-manage un
 | game | `game_status` | gameId | `GameStatus` (+ `started`: RFC 3339 start of the running game's process, null when stopped; + `otherFolderProfile {id, root?}` when another data folder's profile is active in the game, `activeProfile` null then: `profile::game_profile_owner`; (dev.29.17) + `start`: `'steam'\|'direct'` for a client; + `build: BuildCheck {sha256, short, known, from: 'game'\|'bundle'}`: the exe's sha256 against the game's `kiln/sigdb/builds/<side>/` records (`verified: true` counts), else the `builds` index of the runtime Play would install, left out when neither is there; (0.2.0-dev.32.15) + `from: 'pack'` when the game's Kiln has no verified record of the exe and an installed build pack stands in for it (`known`: the pack's record is verified), and `pack?: PackNote {used?, created?, verified, removed: {id, reason}[], checked?}`: the pack the core would use (`buildpacks::standing_in`) and the packs Kiln withdrew that the last sync removed, with the index's reason (`kiln/packs/.sync.json`), left out when the game folder has no `kiln/packs` (docs/kiln/build-packs.md); (0.2.0-dev.32.7) + `steamBuild?: string`: the app manifest's `buildid` read on each status (`game::steam_build_now`: the install's library, else the library the folder sits in), left out when no manifest names the folder (the install's `buildId` is the one recorded when it was added; `game_list` writes the record again when they differ, `game::refresh_build`); `launchOptions` null for a direct start; (dev.29.18) + `graphicsTools?: GraphicsToolNote[] {engine: 'optiscaler', file, text, kilnOverlay, frameGen}` for a client: OptiScaler in the game folder (`game::graphics_tools`, `engines::optiscaler_in`), the file, the Play page's note on Kiln's overlay and whether Kiln's overlay draws next to it (`OverlayMenu=false` and no frame generation in OptiScaler.ini); (0.2.0-dev.33.4) `frameGen`: its frame generation is set in OptiScaler.ini, where "Draw Kiln's overlay anyway" cannot draw either; left out when there is none; (dev.29.18) + `graphicsStepAside?: GraphicsStepAside[] {kind, file, frameCap}` for a client: the tools next to which Kiln's graphics tools (kiln.json `graphics`) step aside (`game::graphics_step_aside`), in this order: `optiscaler` (`engines::optiscaler_in`), `streamline` (`sl.interposer.dll` in the game folder or `Streamline/`), `vkfg` (`EnshroudedVKFG.ini`), `dlsstweaks` (`dlsstweaks.ini`), `nvngx` (`nvngx.dll` or `_nvngx.dll`, not the game's `nvngx_dlss.dll`); names in any case, `file` relative to the game folder with forward slashes; `frameCap` true (the first three): the frame cap steps aside too, false: only the DLSS settings; (dev.29.18) + kind `upscaler`: another tool's upscaler DLL next to the game (`game::UPSCALER_FILES`, the list of kiln.ui's `graphics_aside.h`, the first found; (0.2.0-dev.33.1) not the game's own copies, `game::KNOWN_UPSCALER_FILES` by size and SHA-256, and not an unknown `libxess.dll` alone: docs/kiln/graphics.md "Stepping aside"), and `upscaler: boolean`: Kiln's upscaler behind the game's FSR 3 steps aside too (the first three and `upscaler`); left out when there is none; (dev.29.18) + `graphicsState?: GraphicsNow {current, state: GraphicsState}` for a client: `<game>/kiln/state/graphics.json` (`game::graphics_now`, `state::read_graphics`; a file of another format or not JSON counts as none), `current` true while this install's game runs and wrote it after it started (on Windows also its pid), left out when there is none) |
 | game | `game_start_get` | gameId | (dev.29.17) `StartSetup {mode, settings: StartSettings, custom, windows, steamFound, runners: RunnerInfo[], runner, defaultRunner, problem?, ownPrefix, command: DirectCommand \| null}` (`steamFound`: a Steam install was found; without one "Through Steam" is not offered for a direct start; `runners` in the order automatic takes them; `RunnerInfo {kind: 'umu'\|'proton'\|'wine', path, label, source: 'steam'\|'compat'\|'system'\|'custom', proton?}` (`proton`: umu's `PROTONPATH`), `DirectCommand {program, args, cwd, env, envRemove, runner, prefix}`: what a direct start runs now) |
 | game | `game_start_set` | gameId, settings: StartSettings | (dev.29.17) `GameInstall` as it starts now (refused while the game runs, for a server, and for a runner or prefix on Windows; a relative path is refused) |
-| runtime | `runtime_list` | - | `RuntimeBundle[]` |
-| runtime | `runtime_import` | path: string | `RuntimeBundle` |
+| runtime | `runtime_list` | - | `RuntimeBundle[]`. In a direct build the launcher's own runtime is in it from the start, with `pending: {state: 'missing' \| 'different', size, arrived, zipName, zipSize, zipUrl}` until it is downloaded (`different`: a file has its name but not its bytes; `size`/`arrived`: the download's bytes and how many of them are there already; `zip*`: the file for a PC without internet) |
+| runtime | `runtime_import` | path: string | `RuntimeBundle`. A direct build refuses a zip that says it is the launcher's own runtime but has other bytes (`hash_mismatch`) |
+| runtime | `runtime_old` | - | `OldRuntime[]`, newest first: every Kiln runtime that is a plain file directly in `<data>/runtime/` or `<data>/runtime/replaced/` (never through a link), as `{file, stamp, version, created, size, setAside, ticked, kept}`. `file`: the path below `runtime/`; `stamp`: which file it was; `setAside`: it is in `replaced/`; `ticked`: it can go and its version is none of the two newest for a side; `kept`: null when the player can remove it, else `{why: 'launcher'}` (the launcher's own), `{why: 'installing'}`, `{why: 'used', by: {name, path}[]}` or `{why: 'unknown', by}` (what these games and servers have cannot be read, and it could be this one) (`kiln_manage::runtime_cleanup`; every build) |
+| runtime | `runtime_remove_old` | files: `{file, stamp}[]` from `runtime_old` | `{removed: {file, version, size}[], stayed[], freed}`. Looks at everything again before each file and goes on after one that stays: `{file, stayed: 'gone' \| 'changed'}`, `{file, stayed: 'kept', kept}` or `{file, stayed: 'failed', message}` (another program holds it). `freed`: the bytes of `removed`. Strikes what is gone out of `runtime/fetched.json`. An install that starts meanwhile waits for it |
 | runtime | `runtime_status` | gameId | `InstallState` (0.2.0-dev.32.37: `coreVersion?`, kiln/kiln-core.dll's own version for the load chain; bundle.md "The core's version") |
-| runtime | `runtime_install` | gameId, version: string, options: InstallOptions (0.2.0-dev.32.37: `add?: string[]`, parts added to the automatic choice; Play sends `ResolvePreview.runtimeParts`) | `TaskId` -> `InstallReceipt` + `changedBackedUp: string[]` (Kiln files changed by hand that the install replaced, kept in the backup) + `backup: string \| null` (`<data>/backups/install/<installId>/install-<ts>`) + `restoredShroudforge: string[]` (legacy helpers recovered) + `warnings: string[]` (player replacements kept, with recovery paths) |
+| runtime | `runtime_install` | gameId, version: string, options: InstallOptions (0.2.0-dev.32.37: `add?: string[]`, parts added to the automatic choice; Play sends `ResolvePreview.runtimeParts`) | `TaskId` -> `InstallReceipt` + `changedBackedUp: string[]` (Kiln files changed by hand that the install replaced, kept in the backup) + `backup: string \| null` (`<data>/backups/install/<installId>/install-<ts>`) + `restoredShroudforge: string[]` (legacy helpers recovered) + `warnings: string[]` (player replacements kept, with recovery paths). A `version` that is still `pending` is downloaded and checked first (stage `runtime_download`, which Cancel stops; then `runtime_install`), and a game started meanwhile refuses the install (`game_running`) with the download kept; the same for `runtime_rollback`, `server_deploy` and `rented_kiln_plan` |
 | runtime | `runtime_uninstall` | gameId | `TaskId` -> `UninstallReport {removed, restored, adopted, kept, placements: PlacementCleanup, warnings}`; changed player replacements remain, original backup paths are in warnings |
 | runtime | `runtime_rollback` | gameId, version: string | `TaskId` -> `InstallReceipt` + `changedBackedUp`, `backup`, `restoredShroudforge`, `warnings` (as `runtime_install`) |
 | runtime | `runtime_classify` | path: string | `ProxyClass` |
@@ -2051,11 +2078,11 @@ is one sentence for the user; `detail` is anything that helps (paths, OS error t
 | `permission` | the OS refused access. (dev.29.18) An install, update, Repair or rollback that Windows refused a DLL or exe of (access denied, os error 5; a sharing violation, os error 32, and Windows Security's virus errors 225 and 226 come as `io`) has `detail.blocked: {path, osError}` (game-relative path): an antivirus or another program may be blocking it (`blocked`) |
 | `unsupported` | not possible here (platform, setup, untranslatable path) |
 | `network` | download / TCP / SSH failure |
-| `hash_mismatch` | a sha256 or kdh1 did not match |
+| `hash_mismatch` | a sha256 or kdh1 did not match. The errors about a runtime file (this code, `network`, `refused`, `io`, `permission`, `not_found`) have `detail.runtimeFile: {why, …}`, which the window says in the player's language ([bundle.md](bundle.md#the-runtime-a-direct-launcher-downloads)) |
 | `consent_required` | remote code without the user's yes |
 | `refused` | refused on purpose (ShroudForge proxy, http URL, a symlink in a mod folder) |
 | `timeout` | waited too long |
-| `canceled` | the user canceled the task |
+| `canceled` | the user canceled the task, and nothing of it is left. An install that could not put everything back has another code and `detail.halfInstalled: true`; a canceled install over a game an earlier one left half installed stays `canceled` and has `detail.halfInstalled: true` too (undone, the game is as that one left it; `InstallState.halfInstalled`, bundle.md "Installing" step 8) |
 | `busy` | too many tasks/requests in flight |
 | `auth_failed` | KAP/1 handshake refused |
 | `admin_unavailable` | no admin transport reaches the server |

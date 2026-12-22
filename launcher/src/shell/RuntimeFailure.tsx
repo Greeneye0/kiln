@@ -13,7 +13,7 @@ import { rich, t as tr, useT } from "../i18n";
 import { Button, toast } from "../ui";
 import { GREENEYE_PART } from "./parts";
 import { installWithout } from "./runtimeChange";
-import { ANTIVIRUS_DOCS, blockedFile, gamePath, withoutPart } from "./runtimeFiles";
+import { ANTIVIRUS_DOCS, blockedFile, gamePath, halfInstalled, withoutPart } from "./runtimeFiles";
 
 /** `children`: what the banner says after the error (which Kiln the game keeps). `game` and `version` (the Kiln the
  *  change installed): the "Install without …" offer, when the error has one. */
@@ -25,17 +25,19 @@ export function RuntimeFailure({ error, platform, fallback, children, game, vers
   const b = blockedFile(error);
   const part = withoutPart(error);
   const offer = part && <WithoutPart part={part} game={game} version={version ?? null} lead />;
+  const half = halfInstalled(error) && <div data-testid="runtime-half">{t("shell.runtimeHalf")}</div>;
   if (!b || !error) {
-    return <>{offer}<span style={{ overflowWrap: "anywhere" }}>{error?.message ?? fallback}</span>{" "}{children}</>;
+    return <>{half}{offer}<span style={{ overflowWrap: "anywhere" }}>{error?.message ?? fallback}</span>{" "}{half ? null : children}</>;
   }
   return (
     <>
+      {half}
       {offer}
       <div data-testid="runtime-blocked">
         {rich("shell.runtimeBlocked.file", { file: <span className="k-mono">{gamePath(b.path, platform)}</span> })} {t("shell.runtimeBlocked.why")}
       </div>
       <div>
-        {t("shell.runtimeBlocked.fix")} {children}{" "}
+        {t("shell.runtimeBlocked.fix")} {half ? null : children}{" "}
         <button type="button" className="k-link" data-menu-link={ANTIVIRUS_DOCS} onClick={() => void api.appOpenUrl(ANTIVIRUS_DOCS).catch((e) => toast.error(e))}>{t("runtime.antivirusHelp")}</button>
       </div>
       <div className="k-hint" data-testid="runtime-blocked-raw" style={{ overflowWrap: "anywhere" }}>{t("shell.runtimeBlocked.raw", { error: error.message })}</div>
@@ -81,5 +83,6 @@ export function WithoutPart({ part, game, version, lead, missing }: { part: stri
 /** The same in one plain line (a toast's title, the Deck's Kiln screen); null for any other error. */
 export function blockedLine(error: KilnError | null | undefined, platform: Platform | undefined): string | null {
   const b = blockedFile(error);
-  return b ? `${tr("shell.runtimeBlocked.file", { file: gamePath(b.path, platform) })} ${tr("shell.runtimeBlocked.why")}` : null;
+  const line = b && `${tr("shell.runtimeBlocked.file", { file: gamePath(b.path, platform) })} ${tr("shell.runtimeBlocked.why")}`;
+  return [halfInstalled(error) && tr("shell.runtimeHalf"), line].filter(Boolean).join(" ") || null;
 }

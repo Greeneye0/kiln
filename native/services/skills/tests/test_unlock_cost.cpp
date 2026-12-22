@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <set>
 #include <thread>
 #include <vector>
 
@@ -1647,6 +1648,245 @@ void kiln355_a_mod_root_is_never_taken_and_starts_its_section() {
     set_tree({}, {});
     CHECK(init(&api, 1));
 }
+
+// ---- kiln#395: a game tree another mod made bigger than 256 nodes ----
+// The game keeps a learned node as one of 256 mask bits by tree position. What the other mod does with its nodes past
+// position 255 is its own: here it keeps them in a store of its own (`theirs`), its replaced functions know them, and Kiln can't
+// see them (nor are they in UnlockedSkillNodes, unless a test puts them there).
+namespace overflow_fixture {
+constexpr uint32_t kBase = 310;
+constexpr uint32_t id_at(uint32_t i) { return 0x30000u + i; }
+constexpr uint32_t kRootNode = id_at(0), kNear = id_at(1), kFar = id_at(300), kHeld = id_at(5);  // root - near - FAR - held
+constexpr uint32_t kFarLeaf = id_at(301);                                                      // near - FAR LEAF
+constexpr uint32_t kGate = id_at(6), kBridged = id_at(7);                                      // root - gate - bridged
+constexpr uint32_t kLeaf = id_at(8);                                                           // root - leaf
+constexpr uint32_t kFarEnd = id_at(302), kFarTail = id_at(303);                                // gate - FAR END - FAR TAIL
+constexpr uint32_t kStart = 0x40001u, kArm = 0x40002u, kHang = 0x40003u, kFarArm = 0x40004u;   // Kiln's shadow nodes
+
+std::set<uint32_t> theirs;       // the other mod's own store
+bool far_in_list = false;     // it also uses the game's list
+int asked = 0;                // how often its connectivity check ran
+
+std::vector<RepairNode> native_nodes(uint32_t count = kBase) {
+    std::vector<RepairNode> v;
+    for (uint32_t i = 0; i < count; ++i) v.push_back(RepairNode{id_at(i), static_cast<uint8_t>(i ? kPassive : kRoot), 0, i, {}});
+    auto link = [&](uint32_t a, uint32_t b) {
+        if (a - id_at(0) >= count || b - id_at(0) >= count) return;
+        v[a - id_at(0)].links.push_back(b), v[b - id_at(0)].links.push_back(a);
+    };
+    link(kRootNode, kNear), link(kNear, kFar), link(kFar, kHeld), link(kNear, kFarLeaf), link(kRootNode, kGate);
+    link(kGate, kBridged), link(kRootNode, kLeaf), link(kGate, kFarEnd), link(kFarEnd, kFarTail);
+    return v;
+}
+// start (on the root) - arm - bridged and held (game nodes); near (or FAR) - hang; start - far arm - FAR TAIL
+std::vector<ShadowNode> shadow_nodes(bool on_far = false) {
+    ShadowNode s{}, a{}, h{}, f{};
+    s.id = kStart, s.cost = 1, s.index = kBase, s.from = {{kRootNode, true}}, s.to = {kArm, kFarArm};
+    a.id = kArm, a.cost = 1, a.index = kBase + 1, a.from = {{kStart, false}}, a.to = {kBridged, kHeld};
+    h.id = kHang, h.cost = 1, h.index = kBase + 2, h.from = {{on_far ? kFar : kNear, false}};
+    f.id = kFarArm, f.cost = 1, f.index = kBase + 3, f.from = {{kStart, false}}, f.to = {kFarTail};
+    return {s, a, h, f};
+}
+
+int at(uint32_t id) { return id > kRootNode && id < id_at(kBase) ? static_cast<int>(id - kRootNode) : -1; }
+bool is(uint32_t id, const uint8_t* masks, void*) {
+    const int i = at(id);
+    return i >= 256 ? theirs.count(id) > 0 : i >= 0 && ((masks[i / 8] >> (i % 8)) & 1) != 0;
+}
+bool set(uint32_t id, uint8_t* list, bool unlock, void*) {
+    const int i = at(id);
+    if (i < 0) return false;
+    if (i >= 256) {
+        if (unlock ? !theirs.insert(id).second : !theirs.erase(id)) return false;
+        if (!far_in_list) return true;
+    }
+    int slot = -1, free = -1;
+    for (int s = 0; s < 256; ++s) {
+        uint32_t v = 0;
+        std::memcpy(&v, list + 4 + s * 4, 4);
+        if (v == id) slot = s;
+        if (!v && free < 0) free = s;
+    }
+    if (unlock ? slot >= 0 || free < 0 : slot < 0) return false;
+    const int s = unlock ? free : slot;
+    const uint32_t v = unlock ? id : 0;
+    std::memcpy(list + 4 + s * 4, &v, 4);
+    list[0x804 + s] = unlock ? 0x20 : 0;
+    return true;
+}
+// the other mod's connectivity check: game links only, and it knows its own nodes
+bool connected(const uint8_t* masks, void*) {
+    ++asked;
+    const auto g = repair::make_graph(native_nodes());
+    std::unordered_set<uint32_t> rn, rs;
+    auto learned = [&](uint32_t id) { return is(id, masks, nullptr); };
+    repair::walk_combined(g, nullptr, false, learned, [](uint32_t) { return false; }, rn, rs);
+    for (uint32_t i = 1; i < kBase; ++i)
+        if (learned(id_at(i)) && !rn.count(id_at(i))) return false;
+    return true;
+}
+bool node_info(uint32_t id, void*, NativeNode* out) {
+    if (at(id) < 0) return false;
+    *out = NativeNode{1, 0, 0};
+    return true;
+}
+
+struct Scope {
+    Scope() {
+        theirs.clear(), far_in_list = false, asked = 0;
+        is_override = &is, set_override = &set, connected_override = &connected, native_node_override = &node_info;
+        use_side(KILN_SIDE_SERVER);
+        CHECK(init(&api, 1));
+        set_tree(shadow_nodes(), native_nodes());
+        CHECK(bridges_enabled());
+        CHECK(t_set(KILN_WORLD_SERVER, kPlayer, nullptr, 0) == KILN_OK);
+    }
+    ~Scope() {
+        t_set(KILN_WORLD_SERVER, kPlayer, nullptr, 0);
+        set_tree({}, {});
+        is_override = nullptr, set_override = nullptr, connected_override = nullptr, native_node_override = nullptr;
+    }
+};
+
+struct Who {
+    alignas(8) uint8_t list[0x904] = {};
+    alignas(8) uint8_t ui[136] = {};
+    uint32_t ids[256] = {};
+    uint8_t lv[256] = {};
+    Who() {
+        std::lock_guard lock(g_mu);
+        g_server_addrs = {{reinterpret_cast<uintptr_t>(ui), key_of(KILN_WORLD_SERVER, kPlayer)},
+                          {reinterpret_cast<uintptr_t>(list), key_of(KILN_WORLD_SERVER, kPlayer)}};
+        publish_owners_locked();
+        std::lock_guard wait(g_wait_mu);
+        g_recorded = {key_of(KILN_WORLD_SERVER, kPlayer)};
+        g_shadow_waiting.clear();
+    }
+    bool learn(uint32_t id) { return hk_set(id, list, true, TREE) && (rebuild(), true); }
+    bool forget(uint32_t id) { return hk_set(id, list, false, TREE) && (rebuild(), true); }
+    void rebuild() {
+        std::memset(ui, 0, sizeof ui);
+        std::memcpy(ids, list + 4, sizeof ids);
+        std::memcpy(lv, list + 0x804, sizeof lv);
+        for (uint32_t id : ids)
+            if (const int i = at(id); i > 0 && i < 256) ui[i / 8] |= static_cast<uint8_t>(1u << (i % 8));
+    }
+    // the game's single unlearn (S 0xbbab0): NodeSet, the rebuild, the connectivity check, undone on a no
+    bool unlearn(uint32_t id) {
+        if (!forget(id)) return false;
+        if (hk_connected(ui, TREE)) return true;
+        learn(id);
+        return false;
+    }
+    bool join_check() {
+        native_costs_only(true);
+        const bool ok = hk_connected(ui, TREE);
+        native_costs_only(false);
+        return ok;
+    }
+    std::vector<uint32_t> repaired() {
+        repair::Plan p, q;
+        CHECK(repair_plan_for(list, ids, lv, 256, &p) && repair_plan_for_entity(KILN_WORLD_SERVER, kPlayer, ids, lv, 256, &q));
+        CHECK(p.strip == q.strip);  // the join's repair and disconnected_native (the refund after an over-budget reset)
+        std::vector<uint32_t> out;
+        for (int s : p.strip) out.push_back(ids[s]);
+        std::sort(out.begin(), out.end());
+        return out;
+    }
+};
+}  // namespace overflow_fixture
+
+// The report's setup: a learned node below position 256 whose only path runs through a learned node past 255, and one Kiln node.
+// The join is the guard's repair of the list, then the check: a "no" of the check there resets the character's whole tree.
+void kiln395_an_unseen_node_never_disconnects_a_tree() {
+    using namespace overflow_fixture;
+    for (const bool listed : {false, true}) {  // the other mod keeps its learned nodes in its own store only, or in the game's list too
+        Scope scope;
+        far_in_list = listed;
+        Who p;
+        CHECK(p.learn(kNear) && p.learn(kFar) && p.learn(kHeld) && p.learn(kStart) && p.learn(kLeaf));
+        CHECK(connected(p.ui, TREE));  // the mod that owns the tree says it is whole
+        CHECK(p.repaired().empty());   // the join takes nothing out (own store only: it took `held`)
+        CHECK(p.join_check());         // and the check passes (it said no: the whole tree reset)
+        CHECK(p.unlearn(kLeaf));       // every unlearn was refused
+        int32_t linked = -1;
+        CHECK(t_linked(KILN_WORLD_SERVER, kPlayer, p.ui, TREE, 0, &linked) == KILN_OK && linked == 1);
+        CHECK(t_linked(KILN_WORLD_SERVER, kPlayer, p.ui, TREE, kStart, &linked) == KILN_OK && linked == 1);
+        CHECK(p.forget(kStart));       // list_connected: nothing hangs on the Kiln node
+    }
+}
+
+// The game's "no" becomes a "yes" only through a learned Kiln bridge, and only where nothing past 255 may be cut off.
+void kiln395_a_known_bridge_still_holds_and_the_other_answers_stand() {
+    using namespace overflow_fixture;
+    Scope scope;
+    std::vector<std::string> logs;
+    g_capture_logs = &logs;
+    {
+        // `held` hangs in the air and no learned Kiln node is linked with it: the other mod's no stands. The repair before the
+        // check leaves it (it may hang on FAR), and the join still waits for carried Kiln nodes that could hold it.
+        Who p;
+        CHECK(p.learn(kNear) && p.learn(kHeld));
+        CHECK(!p.join_check());
+        CHECK(p.learn(kStart));
+        asked = 0;
+        CHECK(!p.join_check() && asked == 1);
+        CHECK(p.repaired().empty());
+        CHECK(t_set(KILN_WORLD_SERVER, kPlayer, nullptr, 0) == KILN_OK);
+        CHECK(shadow_login_waits(p.list, p.ids, p.lv, 256));
+        // they arrive: start - arm holds it
+        CHECK(p.learn(kStart) && p.learn(kArm));
+        CHECK(!shadow_login_waits(p.list, p.ids, p.lv, 256));
+        CHECK(p.join_check() && p.repaired().empty());
+    }
+    {
+        // a bridged game node (its own neighbour `gate` is not learned): the join and an unrelated unlearn still pass
+        CHECK(t_set(KILN_WORLD_SERVER, kPlayer, nullptr, 0) == KILN_OK);
+        theirs.clear();
+        Who p;
+        CHECK(p.learn(kStart) && p.learn(kArm) && p.learn(kBridged) && p.learn(kLeaf) && p.learn(kNear) && p.learn(kFarLeaf));
+        CHECK(!connected(p.ui, TREE));
+        CHECK(p.join_check());
+        CHECK(p.unlearn(kLeaf));
+        CHECK(!p.unlearn(kStart) && !p.unlearn(kArm));  // the bridge itself holds a node
+        // unlearning `near` would cut FAR LEAF off, which Kiln can't see: the game's no stands, said once
+        logs.clear();
+        CHECK(!p.unlearn(kNear) && !p.unlearn(kNear));
+        CHECK(theirs.count(kFarLeaf) == 1 && is(kNear, p.ui, TREE));
+        CHECK(logs.size() == 1 && logs[0].find("past position 255") != std::string::npos);
+    }
+    {
+        // a learned Kiln node on a game node: that game node can't be unlearned, wherever it sits, and others can
+        for (const bool on_far : {false, true}) {
+            set_tree(shadow_nodes(on_far), native_nodes());
+            CHECK(t_set(KILN_WORLD_SERVER, kPlayer, nullptr, 0) == KILN_OK);
+            theirs.clear();
+            Who p;
+            CHECK(p.learn(kNear) && (!on_far || p.learn(kFar)) && p.learn(kLeaf) && p.learn(kHang));
+            CHECK(connected(p.ui, TREE) && p.join_check());
+            CHECK(!p.unlearn(on_far ? kFar : kNear));
+            CHECK(p.unlearn(kLeaf));
+            CHECK(p.forget(kHang) && (!on_far || p.unlearn(kFar)) && p.unlearn(kNear));
+        }
+        set_tree(shadow_nodes(), native_nodes());
+    }
+    for (const bool listed : {false, true}) {
+        // a node past 255 learned from the Kiln side: the join and an unrelated unlearn pass, the bridge can't be unlearned
+        CHECK(t_set(KILN_WORLD_SERVER, kPlayer, nullptr, 0) == KILN_OK);
+        theirs.clear(), far_in_list = listed;
+        Who p;
+        CHECK(p.learn(kStart) && p.learn(kFarArm) && p.learn(kFarTail) && p.learn(kLeaf));
+        CHECK(!connected(p.ui, TREE));
+        CHECK(p.join_check() && p.repaired().empty());
+        CHECK(p.unlearn(kLeaf));
+        CHECK(!p.unlearn(kFarArm));
+        CHECK(!p.unlearn(kStart));
+        // the Kiln nodes are gone (a mod removed): only a node the list itself shows cut off is taken out
+        CHECK(t_set(KILN_WORLD_SERVER, kPlayer, nullptr, 0) == KILN_OK);
+        CHECK(p.repaired() == (listed ? std::vector<uint32_t>{kFarTail} : std::vector<uint32_t>{}));
+    }
+    g_capture_logs = nullptr;
+}
 }  // namespace
 }  // namespace kiln::skills::shadow
 
@@ -1676,6 +1916,8 @@ int main() {
     kiln323_login_check_native_only_and_wait();
     kiln323_fallback_when_tree_connected_unavailable();
     kiln355_a_mod_root_is_never_taken_and_starts_its_section();
+    kiln395_an_unseen_node_never_disconnects_a_tree();
+    kiln395_a_known_bridge_still_holds_and_the_other_answers_stand();
     std::printf("test_unlock_cost: %d PASS, %d FAIL\n", pass, fail);
     return fail ? 1 : 0;
 }

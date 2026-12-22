@@ -84,7 +84,7 @@ enum {
 /* resource_put() flags */
 enum {
     KILN_ASSET_PUT_NEW = 1,      /* the key must not exist in the game (a new resource) */
-    KILN_ASSET_PUT_OVERRIDE = 2, /* the key must exist in the game, or be this owner's own new resource (replace its bytes) */
+    KILN_ASSET_PUT_OVERRIDE = 2, /* the key must exist in the game, or be a new resource a mod made (this owner's or another's) */
     KILN_ASSET_PUT_PIN = 4,      /* pin the key for this process (below); combines with either of the above */
     KILN_ASSET_PUT_GAME_LAYOUT = 8, /* an override that keeps the game's layout (below): it follows the game's copy */
     /* neither: either */
@@ -297,12 +297,13 @@ typedef struct KilnAssetsApi {
     int32_t(KILN_CALL* icon_state)(const uint8_t guid[16]);
 
     /* ---- part 2: resources ----
-     * resource_put: serve `data` (copied) for `key`: a new resource, or the replacement of a game resource (flags).
+     * resource_put: serve `data` (copied) for `key`: a new resource, or the replacement of one the game has or another
+     *   owner made (flags). The replacement keeps the handle, and one of another owner's is served while that one is there.
      *   The bytes are the resource exactly as the game keeps it (its reflected struct with its BlobArray/BlobString
      *   data behind it; self-relative offsets inside the copy). New resources of a type are added to the game's
      *   list of that type. KILN_ERR_UNAVAILABLE: resources are off on this build, or the key is pinned or is the
      *   reserved player graph (KILN_ASSET_PUT_PIN above). KILN_OK says the put was taken, not that the game gets it: a
-     *   put whose flags do not fit the game (a new resource whose key it has, an override of a key it lacks) is skipped,
+     *   put whose flags do not fit the game (a new resource whose key it has, an override of a key nobody has) is skipped,
      *   with a kiln.log line and "skipped" in the asset registry's entry.
      * resource_remove: takes this owner's resource / override off. KILN_ERR_UNAVAILABLE: the key is pinned (nothing
      *   is taken off, from any owner).

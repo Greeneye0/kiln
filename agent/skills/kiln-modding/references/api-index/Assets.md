@@ -19,7 +19,7 @@
 - `static ListResources(uint type) -> AssetKey[]` — Every key of a type (the game's plus new ones).
 - `static LoadManifest(string modDirectory) -> string` — Register every entry of a mod folder's assets/assets.json under this mod.
 - `static OpenBlobCatalog(BlobCatalogMode mode = BlobCatalogMode.RequireComplete) -> BlobCatalogOpenResult` `0.2.3` — A snapshot of every content blob the game serves: the game's own content index and every live registration...
-- `static Override(AssetKey key, byte[] bytes) -> void` — Override a game resource's bytes for the session.
+- `static Override(AssetKey key, byte[] bytes) -> void` — Override a resource's bytes for the session: the game's own, or one a mod registered.
 - `static OverrideBlob(ContentHash hash, byte[] bytes) -> void` — Serve 'bytes' instead of the game's blob 'hash' (bytes.Length must equal hash.Size).
 - `static OverrideTexture(AssetKey key, byte[] png) -> void` — Override a texture resource's pixels with a PNG, encoded to the texture's own format.
 - `static OverrideWaterTexture(WaterTextureSlot slot, byte[] png) -> void` `0.2.63` — Replace one shared water texture with a PNG for all water on this client.

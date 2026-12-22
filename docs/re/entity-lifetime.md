@@ -98,3 +98,43 @@ them in kiln.tasks `AFTER_STEP` bodies, as the API documents.
   the argument that no such insertion exists on this build.
 - The hooks use the storage kind to ignore client and prediction records. Consumers look up incarnations
   only in the server world's storage (`storage_of(server world)`).
+
+## Area unload
+
+Static reading (2026-12-21), dedicated server Steam build 27410843 (SHA-256 `8fbc801bcbe6645c…`) and client 27410447.
+Addresses are RVAs. This section is about which entities leave the game because nobody is near them; Kiln.Saves uses it to
+keep their data (`managed/services/Kiln.Saves/Entities.cs`, `Gone`).
+
+- `DestroyEntity` (server 0x642570, client 0x9a9770) takes a mode. Mode 2 is the unload. Two places pass it: the scene
+  cell unload loop (server 0x6cc3e2 in 0x6cc2a0, called by the cell loader 0x6cba40; client 0xa32bc2 in 0xa32a80, loader
+  0xa32220), and the processor of the server's messages that a joined game runs (server image 0x67ba42, client 0x9e2be2).
+  Every other caller passes 0 or 1.
+- The loader builds the id of each entity it creates from a scene cell as
+  `(((cell | 0xfffff800) << 2 | generation) << 18) | index`, so bit 31 is set. Entities created in play (placed, built,
+  spawned) take the storage's counter. `DestroyEntity` itself tells the two apart by that bit: on server storage, with any
+  mode but 2, it takes cell (`id >> 20 & 0x7ff`) and index (`id & 0x3ffff`) out of an id with bit 31 set and marks that
+  placement as destroyed (bitmap at cell +0x38), so the loader leaves it out next time.
+- `index` is the placement's index in the cell's static data (20 bytes each; server loader 0x6cc630), the same at every
+  load. `generation` is the low two bits of the cell's byte +2, which goes up at **every** load of an unloaded cell (server
+  0x5fd9d9), and also when an unload that was interrupted ends (0x6cc432). So an object comes back under another id, and
+  `id & ~0xc0000` names the object for as long as the server runs.
+- The loader runs on server storage only (byte +8 is 0), dedicated and hosted alike.
+- The distances are from a cell's corners, x and z only. A cell loads when one is within 242 m of a streaming point and
+  unloads when all four are over 258 m from every one (the squares are at server 0x131f278 and 0x131f27c, client 0x1dc0694
+  and 0x1dc0698). Streaming points are up to 16 players and the hot points ([world.md](world.md), "Keeping a far area").
+  With none of them every cell unloads.
+- A player's point (server 0x662f30) is the entity's `PlayerFocus` when it has one, else its `CurrentTransform`, alive or
+  dead. In the building fly mode the focus goes with the spark and the body stays behind ([rules.md](rules.md)), so the
+  area round the body can unload.
+- Loads and unloads share 128 placements a server step, for all cells together. An unload that has begun runs to its end
+  also when a player is back, and the cell loads again after it. So an object can leave with a player standing beside it.
+- A cell that has been unloaded for 1,800 s is put back as its data has it (0x68dd20): its destroyed placements load again.
+
+What Kiln.Saves makes of it (`Entities.cs`, `CheckAway`; `LoadedAreas.cs`): an object that left is looked for under its four
+ids. It counts as destroyed when a player has kept the cells around its place within 242 m of a corner for 120 samples, one
+a second, without a break and without the object. 120 of them are at least 3,000 server steps, or 384,000 placements.
+
+Not verified: whether a player's base keeps the world objects inside it loaded (both the loader and the unload skip
+placements under a second and third bitmap of the cell, +0x70 and +0x58, which looks like it); no hosted-world run; no run
+watched one particular object unload and return. An object a mod moved out of its cell before anything was attached to it is
+looked for round the place it was moved to.

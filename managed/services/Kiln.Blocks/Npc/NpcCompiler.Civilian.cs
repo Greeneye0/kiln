@@ -88,7 +88,7 @@ internal static partial class NpcCompiler
         };
     }
 
-    private static ModContext? ContextOf(string id) => ModContext.CurrentMod is { } current && current.Info.Id == id
+    internal static ModContext? ContextOf(string id) => ModContext.CurrentMod is { } current && current.Info.Id == id
         ? current : Mods.Get(id)?.Info is { } info ? ModContext.FindLive(info) : null;
 
     private static BlockError NoSight(BlockContext ctx) => new(ctx.Block, "ai.sight",

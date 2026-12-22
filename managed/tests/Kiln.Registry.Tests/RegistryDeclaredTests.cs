@@ -13,7 +13,9 @@ using DataRegistry = Kiln.Registry.Registries;
 using Xunit;
 namespace Kiln.RegistryTests;
 
-[Collection("declared registries")]
+// One collection with RegistryContextTests: both put their own backend in the process-wide Backend.Current for a test.
+// Run beside each other, one found the other's there (the 33.25 full check: a set off the tick thread did not throw)
+[Collection("registry views")]
 public sealed class RegistryDeclaredTests : IDisposable
 {
     private const string List = """

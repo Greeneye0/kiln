@@ -91,3 +91,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections
     -I"$here/stubs" -I"$here/../../../core/abi" "$here/control_target_test.cpp" \
     -o "$KILN_OUT/creatures-tests/control-target-test"
 "$KILN_OUT/creatures-tests/control-target-test"
+# The commands' queues across server worlds (since 0.2.0-dev.33.24): a command queued as a world stops is not sent in the next.
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -fsanitize=address,undefined -fno-sanitize-recover=all -include cstdarg \
+    -I"$here/stubs" -I"$here/../../../core/abi" "$here/program_queue_test.cpp" "$here/../layers.cpp" \
+    -o "$KILN_OUT/creatures-tests/program-queue-test"
+"$KILN_OUT/creatures-tests/program-queue-test"

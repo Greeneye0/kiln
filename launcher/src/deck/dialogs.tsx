@@ -9,6 +9,7 @@ import { toast, runTask, notifyPlacementCleanup } from "../ui";
 import { totalCount } from "../api/kinds";
 import { useKilnInstall } from "../shell/firstRun";
 import { installBundle } from "../shell/runtimeChange";
+import { DownloadSize } from "../shell/runtimeDownload";
 import { notifyActivation } from "../shell/notices";
 import { focusEl, focusFirst } from "./focus";
 import { useLayer } from "./layers";
@@ -86,7 +87,7 @@ export function InstallDialog({ game, onClose, update }: { game: GameInstall; on
         <DeckButton onClick={onClose}>{t("common.cancel")}</DeckButton>
         <DeckButton primary disabled={!target || !status.data || running || k.installing || !!status.data?.steamUpdating} onClick={() => void go()}>{update ? t("common.update") : t("common.install")}</DeckButton>
       </>}>
-      {target ? <span className="deck-mono">{kilnLabel(target.version)}</span> : !k.loading && <span>{t("deck.dialogs.noRuntime")}</span>}
+      {target ? <><span className="deck-mono">{kilnLabel(target.version)}</span><DownloadSize bundle={target} className="deck-note" /></> : !k.loading && <span>{t("deck.dialogs.noRuntime")}</span>}
       {running && <p className="deck-note">{t("deck.shared.closeGameFirstDot")}</p>}
     </Dialog>
   );

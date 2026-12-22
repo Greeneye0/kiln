@@ -294,6 +294,7 @@ public sealed record BuildResult(long CellsChanged, int BlocksWritten, bool Veri
     public string? Reason => Refusal switch
     {
         BuildRefusal.None or BuildRefusal.DryRun => null,
+        BuildRefusal.Zone when Zone == uint.MaxValue => "the protection zones there could not be checked",
         BuildRefusal.Zone => $"a protection zone denies the edit (zone {Zone})",
         BuildRefusal.Base => $"the box touches a player base (altar {Zone})",
         BuildRefusal.NotLoaded => "the voxel tiles did not stream in in time",

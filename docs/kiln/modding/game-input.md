@@ -125,7 +125,8 @@ public sealed class Combo : Mod
 ```
 
 Read back what you played (since 0.2.0-dev.33.23): `p.IsHeld(action)` is this player's own steps only, from the first
-sample of a step to its up sample; `GameInput.IsHeld(action)` is the game's sample of every key and player together.
+sample of a step to its up sample. `GameInput.IsHeld(action)` is the game's own sample of the keys, taken before any
+play's input is written, so a play's holds are never in it: `p.IsHeld(action) || GameInput.IsHeld(action)` covers both.
 `GameInput.HotbarSlot` is the game's own selection, the number a server reads as `HotbarIndex`: what `SelectSlot`,
 `StepSlot`, the slot keys and the wheel change. Both are cheap, any thread, and never throw.
 
@@ -238,10 +239,13 @@ Events.On<PlayerSelectingAmmoEvent>(e =>
 ### Good to know about plays
 
 - **Results.** `result.Ok`, or `result.Refusal` and `result.Reason`: a closed gate (a menu, Kiln's UI), `NoPlayer` (no
-  world yet), `Unsupported` (this game build lacks it: the special's names, the stick, the hotbar's or the spell's input), `Blocked`
-  (another mod's tool mode keeps that input), `Down` (a second hold of the same action: release it first), `NotListed`
+  world yet, or no player in it for about 1 s), `Unsupported` (this game build lacks it: the special's names, the stick, the hotbar's
+  or the spell's input), `Blocked` (another mod's tool mode keeps that input), `Down` (a second hold of the same action: release it first), `NotListed`
   (`SelectAmmoItem(item)` of an item the list does not have), and more
   ([the list](../services/client-game-input.md#plays-since-020-dev3318)).
+- **The first steps wait for the game.** Kiln starts reading the game's input at your first play, so steps you queue
+  before its first input wait for it (since 0.2.0-dev.33.24; usually one frame) and keep their order and the
+  time between them.
 - **Nothing gets stuck.** Opening a menu, leaving the world, disposing the player or unloading your mod lets go of
   everything it holds at once; so does dropping the player without disposing it, once .NET collects it. Keep it in a
   field for as long as you use it.

@@ -133,8 +133,13 @@ class EffectiveVersion(unittest.TestCase):
         got = by_script(REPO)
         if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-([0-9A-Za-z-]+\.)*[0-9]+|[0-9]+\.[0-9]+\.[0-9]+", version):
             self.assertEqual(got, version)
-        else:
+        elif "-" in current.group(1):
             self.assertEqual(got, current.group(1) + ".local", "a local build is the current release, local")
+        else:
+            # the current release is a stable one: a local build is on the way to a later patch, never below that release
+            core = lambda v: tuple(int(x) for x in v.split("-")[0].split("."))
+            self.assertRegex(got, r"^[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]*[A-Za-z][0-9A-Za-z-]*$")
+            self.assertGreater(core(got), core(current.group(1)), "a local build sorts above the stable release it follows")
         if HAS_CMAKE:
             self.assertEqual(by_cmake(REPO), got)
         if HAS_DOTNET:
