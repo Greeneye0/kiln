@@ -514,7 +514,7 @@ pub struct KilnUiWheel {
 pub struct KilnUiWheelItem {
     pub label: KilnStr,
     pub parent: i32,
-    pub reserved: u32,
+    pub flags: u32,
 }
 
 #[repr(C)]
@@ -525,7 +525,9 @@ pub struct KilnUiWheelTree {
     pub title: KilnStr,
     pub items: *const KilnUiWheelItem,
     pub count: u32,
+    pub item_size: u32,
     pub hold_key: u32,
+    pub reserved: u32,
 }
 
 #[repr(C)]
