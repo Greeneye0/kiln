@@ -954,7 +954,6 @@ public static unsafe class Arsenals
     /// <param name="id">The handler id (0 is none: null).</param>
     /// <seealso cref="JobHandler"/>
     /// <seealso cref="JobHandlers"/>
-    [RequiresCapability("kiln.creatures")]
     [AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
     public static JobHandlerInfo? FindJobHandler(uint id) =>
@@ -967,7 +966,6 @@ public static unsafe class Arsenals
     /// Empty with no kiln.creatures or one older than 1.0, and for a late call, without a throw. Any thread. Since
     /// 1.0.</summary>
     /// <seealso cref="FindJobHandler"/>
-    [RequiresCapability("kiln.creatures")]
     [AnyThread]
     public static IReadOnlyList<JobHandlerInfo> JobHandlers
     {

@@ -1,22 +1,20 @@
 #nullable enable
 Kiln.GoToTask
-Kiln.GoToTask.Anchor.get -> string!
-Kiln.GoToTask.Anchor.init -> void
-Kiln.GoToTask.Deconstruct(out string! Anchor, out double Radius, out double Height) -> void
 Kiln.GoToTask.DisplayName.get -> string!
 Kiln.GoToTask.Equals(Kiln.GoToTask? other) -> bool
-Kiln.GoToTask.GoToTask(string! Anchor, double Radius, double Height) -> void
+Kiln.GoToTask.GoToTask() -> void
 Kiln.GoToTask.Height.get -> double
 Kiln.GoToTask.Height.init -> void
+Kiln.GoToTask.Place.get -> string!
+Kiln.GoToTask.Place.init -> void
 Kiln.GoToTask.Radius.get -> double
 Kiln.GoToTask.Radius.init -> void
 Kiln.JobTask
-Kiln.JobTask.Deconstruct(out string! Station, out double Radius, out double Height, out int Minutes) -> void
 Kiln.JobTask.DisplayName.get -> string!
 Kiln.JobTask.Equals(Kiln.JobTask? other) -> bool
 Kiln.JobTask.Height.get -> double
 Kiln.JobTask.Height.init -> void
-Kiln.JobTask.JobTask(string! Station, double Radius, double Height, int Minutes) -> void
+Kiln.JobTask.JobTask() -> void
 Kiln.JobTask.Minutes.get -> int
 Kiln.JobTask.Minutes.init -> void
 Kiln.JobTask.Radius.get -> double
@@ -32,7 +30,6 @@ Kiln.MaterialBlock.ShaderConstants.init -> void
 Kiln.MaterialKind.Transparent = 7 -> Kiln.MaterialKind
 Kiln.RoutineJob
 Kiln.RoutineJob.<Clone>$() -> Kiln.RoutineJob!
-Kiln.RoutineJob.Deconstruct(out System.Guid Id, out uint NpcId, out string! Station, out int Spot, out ulong Invocation, out bool Replay) -> void
 Kiln.RoutineJob.DisplayName.get -> string!
 Kiln.RoutineJob.Equals(Kiln.RoutineJob? other) -> bool
 Kiln.RoutineJob.Id.get -> System.Guid
@@ -48,7 +45,7 @@ Kiln.RoutineJobOutcome.NoIngredients = 2 -> Kiln.RoutineJobOutcome
 Kiln.RoutineJobOutcome.NoOutputSpace = 3 -> Kiln.RoutineJobOutcome
 Kiln.RoutineJob.Replay.get -> bool
 Kiln.RoutineJob.Replay.init -> void
-Kiln.RoutineJob.RoutineJob(System.Guid Id, uint NpcId, string! Station, int Spot, ulong Invocation, bool Replay) -> void
+Kiln.RoutineJob.RoutineJob() -> void
 Kiln.RoutineJob.Spot.get -> int
 Kiln.RoutineJob.Spot.init -> void
 Kiln.RoutineJob.Station.get -> string!
@@ -149,32 +146,30 @@ static Kiln.RoutineStock.operator !=(Kiln.RoutineStock left, Kiln.RoutineStock r
 static Kiln.RoutineStock.operator ==(Kiln.RoutineStock left, Kiln.RoutineStock right) -> bool
 Kiln.AnimatedModel.DisplayName.get -> string!
 Kiln.RoutinePlace
+Kiln.RoutinePlace.<Clone>$() -> Kiln.RoutinePlace!
 Kiln.RoutinePlace.At.get -> Kiln.WorldPosition?
 Kiln.RoutinePlace.At.init -> void
-Kiln.RoutinePlace.Deconstruct(out Kiln.WorldPosition? At, out Kiln.EntityId Target) -> void
 Kiln.RoutinePlace.DisplayName.get -> string!
-Kiln.RoutinePlace.Equals(Kiln.RoutinePlace other) -> bool
+Kiln.RoutinePlace.Equals(Kiln.RoutinePlace? other) -> bool
 Kiln.RoutinePlace.RoutinePlace() -> void
-Kiln.RoutinePlace.RoutinePlace(Kiln.WorldPosition? At, Kiln.EntityId Target) -> void
 Kiln.RoutinePlace.Target.get -> Kiln.EntityId
 Kiln.RoutinePlace.Target.init -> void
-~override Kiln.RoutinePlace.Equals(object obj) -> bool
+override Kiln.RoutinePlace.Equals(object? obj) -> bool
 override Kiln.RoutinePlace.GetHashCode() -> int
-~override Kiln.RoutinePlace.ToString() -> string
-static Kiln.RoutinePlace.operator !=(Kiln.RoutinePlace left, Kiln.RoutinePlace right) -> bool
-static Kiln.RoutinePlace.operator ==(Kiln.RoutinePlace left, Kiln.RoutinePlace right) -> bool
+override Kiln.RoutinePlace.ToString() -> string!
+static Kiln.RoutinePlace.operator !=(Kiln.RoutinePlace? left, Kiln.RoutinePlace? right) -> bool
+static Kiln.RoutinePlace.operator ==(Kiln.RoutinePlace? left, Kiln.RoutinePlace? right) -> bool
 static Kiln.Routines.PlaceOf(Kiln.Villager! npc, string! name) -> Kiln.RoutinePlace?
-static Kiln.Routines.Places(Kiln.Villager! npc) -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.RoutinePlace>!
+static Kiln.Routines.Places(Kiln.Villager! npc) -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.RoutinePlace!>!
 static Kiln.Routines.Station(string! name) -> Kiln.RoutineStation?
 static Kiln.Routines.Stations.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.RoutineStation!>!
 Kiln.UiDataPublication
 Kiln.UiDataPublication.<Clone>$() -> Kiln.UiDataPublication!
-Kiln.UiDataPublication.Deconstruct(out Kiln.UiDataSnapshot! Snapshot, out ulong Version) -> void
 Kiln.UiDataPublication.DisplayName.get -> string!
 Kiln.UiDataPublication.Equals(Kiln.UiDataPublication? other) -> bool
 Kiln.UiDataPublication.Snapshot.get -> Kiln.UiDataSnapshot!
 Kiln.UiDataPublication.Snapshot.init -> void
-Kiln.UiDataPublication.UiDataPublication(Kiln.UiDataSnapshot! Snapshot, ulong Version) -> void
+Kiln.UiDataPublication.UiDataPublication() -> void
 Kiln.UiDataPublication.Version.get -> ulong
 Kiln.UiDataPublication.Version.init -> void
 override Kiln.UiDataPublication.Equals(object? obj) -> bool

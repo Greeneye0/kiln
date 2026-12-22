@@ -31,7 +31,7 @@ public sealed record VfxBlock : IBlock
     /// <summary>A point light for the life of the effect.</summary>
     public LightBlock? Light { get; init; }
     /// <summary>Flat images on the ground, or on whatever lies under them: a blood pool, a scorch mark, a ring. Every player with Kiln near the effect sees them, and so does a player who comes later
-    /// while they last. Capability <c>vfx.decals</c>.</summary>
+    /// while they last. Capability <c>vfx.decals</c>. Since 1.0.</summary>
     public IReadOnlyList<DecalBlock>? Decals { get; init; }
     /// <summary>A sound's name. Not played yet: counted in the budget.</summary>
     public string? Sound { get; init; }
@@ -215,7 +215,7 @@ public sealed record LightBlock
 
 /// <summary>One flat image laid on what is under the effect: the ground, a floor, a wall. The image's top is along the effect's forward (+z) and its right along +x, not mirrored; turn the effect to put it
 /// on a wall. <see cref="Vfx"/> plays it as any other part of the effect: <c>color</c>, <c>size</c> and <c>brightness</c> apply to it. Where many lie on one spot the newest is on top. The game
-/// draws 1,024 decals at once, its own included.</summary>
+/// draws 1,024 decals at once, its own included. Since 1.0.</summary>
 public sealed record DecalBlock
 {
     /// <summary>The image: a PNG with alpha in your mod's folder, power of two on both sides, 4 to 4096. Needed. Blocks that differ only in <see cref="Color"/> share it.</summary>
@@ -257,7 +257,7 @@ public sealed record DecalBlock
     public JsonElement Comment { init { } }
 }
 
-/// <summary>What a decal may paint, by the game's own kinds of surface. In a data file: a name or a list of names, <c>["terrain", "buildings"]</c>.</summary>
+/// <summary>What a decal may paint, by the game's own kinds of surface. In a data file: a name or a list of names, <c>["terrain", "buildings"]</c>. Since 1.0.</summary>
 [Flags]
 [JsonConverter(typeof(DecalSurfacesConverter))]
 public enum DecalSurfaces

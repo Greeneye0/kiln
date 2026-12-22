@@ -156,6 +156,10 @@
       "2": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },
       "3": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" }
     } },
+    "docs/kiln/services/routines.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method", "stubs": ["Villager villager"], "nowarn": ["KILN121: the page's Capabilities table says when Assign is off"] },
+      "2": { "wrap": "method", "stubs": ["Villager miller", "WorldPosition market", "WorldPosition millstone", "EntityId chest", "EntityId shelf", "ItemId grain", "Task<RoutineJobOutcome> Grind(RoutineJob job) => Task.FromResult(RoutineJobOutcome.Done)"] }
+    } },
     "docs/kiln/services/queries.md": { "cover": "listed", "fences": {
       "3": { "wrap": "method" }
     } },

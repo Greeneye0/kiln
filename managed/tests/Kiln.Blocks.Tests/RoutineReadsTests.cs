@@ -140,25 +140,25 @@ public sealed unsafe class RoutineReadsTests : IDisposable
 
         Routines.SetPlace(Ada, "market", Market);
         Routines.SetPlace(Ada, "escort", Player);
-        Assert.Equal(new RoutinePlace(Market, EntityId.None), Routines.PlaceOf(Ada, "market"));
-        Assert.Equal(new RoutinePlace(null, Player), Routines.PlaceOf(Ada, "escort"));
-        Assert.Equal("Point (10.0, 2.0, 5.0)", Routines.PlaceOf(Ada, "market")!.Value.DisplayName);
-        Assert.Equal("Follows entity 42", Routines.PlaceOf(Ada, "escort")!.Value.DisplayName);
+        Assert.Equal(new RoutinePlace { At = Market }, Routines.PlaceOf(Ada, "market"));
+        Assert.Equal(new RoutinePlace { Target = Player }, Routines.PlaceOf(Ada, "escort"));
+        Assert.Equal("Point (10.0, 2.0, 5.0)", Routines.PlaceOf(Ada, "market")!.DisplayName);
+        Assert.Equal("Follows entity 42", Routines.PlaceOf(Ada, "escort")!.DisplayName);
 
         // the entity as SetPlace took it, also when Kiln could not capture it (kiln.routines has the place as TargetGone)
         RoutineTravelDriver.Capture = (_, _) => null;
         Routines.SetPlace(Ada, "hunt", Wolf);
-        Assert.Equal(new RoutinePlace(null, Wolf), Routines.PlaceOf(Ada, "hunt"));
+        Assert.Equal(new RoutinePlace { Target = Wolf }, Routines.PlaceOf(Ada, "hunt"));
 
         var all = Routines.Places(Ada);
         Assert.Equal(["escort", "hunt", "market"], all.Keys.Order(StringComparer.Ordinal));
-        Assert.Equal(new RoutinePlace(Market, EntityId.None), all["market"]);
+        Assert.Equal(new RoutinePlace { At = Market }, all["market"]);
 
         // set again: the last one; a point after a follow, a follow after a point
         Routines.SetPlace(Ada, "escort", Well);
         Routines.SetPlace(Ada, "market", Player);
-        Assert.Equal(new RoutinePlace(Well, EntityId.None), Routines.PlaceOf(Ada, "escort"));
-        Assert.Equal(new RoutinePlace(null, Player), Routines.PlaceOf(Ada, "market"));
+        Assert.Equal(new RoutinePlace { At = Well }, Routines.PlaceOf(Ada, "escort"));
+        Assert.Equal(new RoutinePlace { Target = Player }, Routines.PlaceOf(Ada, "market"));
 
         Routines.ClearPlace(Ada, "market");
         Routines.ClearPlace(Ada, "hunt");
@@ -169,7 +169,9 @@ public sealed unsafe class RoutineReadsTests : IDisposable
         // by villager and by name: nothing else answers
         Assert.Empty(Routines.Places(Bram));
         Assert.Null(Routines.PlaceOf(Ada, "Escort"));
-        Assert.Null(Routines.PlaceOf(Ada, null!));
+        Assert.Throws<ArgumentNullException>(() => Routines.PlaceOf(Ada, null!));
+        Assert.Throws<ArgumentNullException>(() => Routines.PlaceOf(null!, "market"));
+        Assert.Throws<ArgumentNullException>(() => Routines.Places(null!));
         Assert.True(SetPlaces.Count >= 6);  // the dos reached the table (the reads add nothing to it)
         var sent = SetPlaces.Count;
         _ = Routines.Places(Ada);
@@ -189,10 +191,10 @@ public sealed unsafe class RoutineReadsTests : IDisposable
         Assert.Empty(Routines.Stations);
         Routines.SetPlace(Ada, "home", Well);
         Routines.DefineStation("mill", new RoutineStation { Spots = [Well, Market], Work = Done });
-        Assert.Equal(new RoutinePlace(Well, EntityId.None), Routines.PlaceOf(Ada, "home"));
+        Assert.Equal(new RoutinePlace { At = Well }, Routines.PlaceOf(Ada, "home"));
         Assert.Equal(2, Routines.Station("mill")!.Spots.Count);
         HostAccess.Current = _mod;
-        Assert.Equal(new RoutinePlace(Market, EntityId.None), Routines.PlaceOf(Ada, "home"));
+        Assert.Equal(new RoutinePlace { At = Market }, Routines.PlaceOf(Ada, "home"));
         Assert.Equal([Market], Routines.Station("mill")!.Spots);
     }
 
@@ -236,7 +238,8 @@ public sealed unsafe class RoutineReadsTests : IDisposable
         Assert.Null(Routines.Station("mill"));
         Assert.Equal(["oven"], Routines.Stations.Keys);
         Assert.Null(Routines.Station("Oven"));
-        Assert.Null(Routines.Station(null!));
+        Assert.Throws<ArgumentNullException>(() => Routines.Station(null!));
+        Assert.Throws<ArgumentNullException>(() => Routines.RemoveStation(null!));
     }
 
     // ---- lifetime, threads, mods ----------------------------------------------------------------------------------------
@@ -261,7 +264,7 @@ public sealed unsafe class RoutineReadsTests : IDisposable
         Assert.Null(Routines.PlaceOf(Ada, "market"));
         Assert.Null(Routines.Station("mill"));
         Routines.SetPlace(Ada, "market", Well);
-        Assert.Equal(new RoutinePlace(Well, EntityId.None), Routines.PlaceOf(Ada, "market"));
+        Assert.Equal(new RoutinePlace { At = Well }, Routines.PlaceOf(Ada, "market"));
 
         // the mod unloads: its places and stations go with it
         Routines.DefineStation("mill", new RoutineStation { Spots = [Market], Work = Done });
@@ -301,7 +304,7 @@ public sealed unsafe class RoutineReadsTests : IDisposable
         // the next load holds what it set, and nothing of the late calls
         HostAccess.Current = next;
         Assert.Equal(["home"], Routines.Places(Ada).Keys);
-        Assert.Equal(new RoutinePlace(Well, EntityId.None), Routines.PlaceOf(Ada, "home"));
+        Assert.Equal(new RoutinePlace { At = Well }, Routines.PlaceOf(Ada, "home"));
         Assert.Equal(["mill"], Routines.Stations.Keys);
     }
 

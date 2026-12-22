@@ -233,7 +233,9 @@ in 0.2.0-dev.33.17; check `header.size` first). Experimental (`KILNX002`, [analy
 it matches every client build's code. In the game (Maskinen's check, 0.2.0-dev.33.24, game build 1326332, kiln#329) all
 10,910 knowledge ids matched the server in Shared and Personal watches when hosting, and so did every id the server's data
 has when joined to a dedicated server. New grants arrived about 250 ms later. 12 ids are only in the client's data, not in
-the dedicated server's: they read `Unmet`. Not checked: a page collected by playing.
+the dedicated server's: they read `Unmet`. Lore collected in ordinary play shows up live: a player joined to a dedicated
+server saw a watch go from 167 to 169 of 474 requirements while playing (sdfox945's check, 0.2.0-dev.33.26, client build
+27410447, kiln#329).
 
 ### Which NPC runs which workshop
 Already readable (confirmed for the GreeneyeDS ports in 0.2.0-dev.32.12; nothing new was needed). `KnowledgeNpc.Workshop` is

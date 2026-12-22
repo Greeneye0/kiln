@@ -261,6 +261,7 @@ internal static class StationMenuRuntime
     /// <summary>The calling mod's layer of <paramref name="key"/> (StationMenus.Find); null when it has none.</summary>
     internal static StationMenuLayer? Find(string key)
     {
+        ArgumentNullException.ThrowIfNull(key);
         Services.RequireTickThread("StationMenus.Find");
         var caller = ModContext.CurrentMod ?? throw new InvalidOperationException("StationMenus.Find must be called from a mod's code");
         if (!StationMenuCompiler.ValidKey(key)) return null;

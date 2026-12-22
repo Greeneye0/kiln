@@ -72,7 +72,7 @@ internal static partial class UiDataRegistry
             UiTreeValue tree => new UiDataSnapshot.Tree([.. tree.Nodes.Select(n => new UiTreeDataNode(n.Key, n.Parent, n.Label, Unbox(schema.Fields ?? [], n.Values)))]),
             var value => new UiDataSnapshot.Scalar(Unbox(value, schema.ScalarType ?? UiScalarType.String)),
         };
-        return new UiDataPublication(snapshot, version);
+        return new UiDataPublication { Snapshot = snapshot, Version = version };
     }
 
     // a row's or node's field values as Publish took them: the schema's fields only (a row's built-in "key" is its Key)

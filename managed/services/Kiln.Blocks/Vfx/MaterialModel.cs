@@ -76,7 +76,7 @@ public sealed record MaterialBlock : IBlock
     /// <summary>For <see cref="MaterialKind.Transparent"/>, and required there: its compiled surface hook, a <c>.spv</c> in your mod's folder by a relative path.
     /// Any other kind draws with the game's own shaders, so naming one there is an error: a material must not silently draw without the shader it asks for.</summary>
     public string? Shader { get; init; }
-    /// <summary>For <see cref="MaterialKind.Transparent"/>: up to 16 finite numbers its <see cref="Shader"/> reads, in order. Null: none.</summary>
+    /// <summary>For <see cref="MaterialKind.Transparent"/>: up to 16 finite numbers its <see cref="Shader"/> reads, in order. Null: none. Since 1.0.</summary>
     public IReadOnlyList<float>? ShaderConstants { get; init; }
     /// <summary>The name this block had before a rename. Ids come from the oldest name.</summary>
     public string? Was { get; init; }
@@ -110,7 +110,7 @@ public enum MaterialKind
     Dithered,
     /// <summary>See-through, drawn by the mod's own <see cref="MaterialBlock.Shader"/> in the game's transparent pass: unlit, on rigid (unskinned) models only.
     /// It takes <see cref="MaterialBlock.Tint"/>, <see cref="MaterialBlock.Shader"/> and <see cref="MaterialBlock.ShaderConstants"/>; every other field is an error.
-    /// Until the game's pass can run the shader (capability <c>vfx.surface_transparent</c>), it draws a faint grid in its tint instead (docs/kiln/modding/materials.md).</summary>
+    /// Until the game's pass can run the shader (capability <c>vfx.surface_transparent</c>), it draws a faint grid in its tint instead (docs/kiln/modding/materials.md). Since 1.0.</summary>
     Transparent,
 }
 

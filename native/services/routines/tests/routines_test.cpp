@@ -72,7 +72,7 @@ std::string replaced(std::string s, const std::string& what, const std::string& 
 std::string task_json(const Window& w) {
     if (w.task == Kind::GoTo)
         return "{\"kind\":\"goTo\",\"radiusMm\":" + std::to_string(w.radius_mm) + ",\"heightMm\":" + std::to_string(w.height_mm) +
-               ",\"anchor\":\"" + w.place + "\"}";
+               ",\"place\":\"" + w.place + "\"}";
     if (w.task == Kind::Job)
         return "{\"station\":\"" + w.place + "\",\"kind\":\"job\",\"radiusMm\":" + std::to_string(w.radius_mm) + ",\"heightMm\":" +
                std::to_string(w.height_mm) + ",\"workMinutes\":" + std::to_string(w.work_minutes) + "}";
@@ -94,9 +94,9 @@ std::string wire(const std::string& key, Kind fallback, std::vector<Window> wind
 
 Window all_day(Kind k) { return Window{0, 0, true, 0, k}; }
 // since 1.0: a goTo or job window (all day unless a start and end are given)
-Window go_to(const char* anchor, int32_t radius_mm = 3000, int32_t height_mm = 1500, int32_t start = 0, int32_t end = 0) {
+Window go_to(const char* place, int32_t radius_mm = 3000, int32_t height_mm = 1500, int32_t start = 0, int32_t end = 0) {
     Window w{start, end, start == end, 0, Kind::GoTo};
-    w.place = anchor;
+    w.place = place;
     w.radius_mm = radius_mm;
     w.height_mm = height_mm;
     return w;
@@ -180,7 +180,7 @@ void test_plan_refusals() {
     refused(replaced(g, "\"format\":1,", ""), "all needed");
     refused(replaced(g, "{\"kind\":\"inspect\"}", "{\"kind\":\"inspect\",\"duration\":5}"), "nothing else");
     refused(replaced(g, "{\"kind\":\"inspect\"}", "{\"duration\":5}"), "not part of a task");
-    refused(replaced(g, "{\"kind\":\"inspect\"}", "{\"kind\":\"goTo\"}"), "a goTo takes kind, anchor, radiusMm and heightMm");
+    refused(replaced(g, "{\"kind\":\"inspect\"}", "{\"kind\":\"goTo\"}"), "a goTo takes kind, place, radiusMm and heightMm");
     refused(replaced(g, "{\"kind\":\"inspect\"}", "{\"kind\":\"job\"}"), "a job takes kind, station, radiusMm, heightMm and workMinutes");
     refused(replaced(g, "{\"kind\":\"inspect\"}", "{\"kind\":\"patrol\"}"), "not a task of this version");
     refused(replaced(g, "\"priority\":0,", ""), "all needed");
@@ -226,7 +226,7 @@ void test_plan_refusals() {
 // Since 1.0 (routines.anchors, routines.jobs): a goTo window names a place by its local name, with the arrival's
 // horizontal radius and height tolerance in whole millimetres; a job window names its station and its work minutes.
 const char kTravelCanonical[] =
-    R"({"fallback":{"kind":"idle"},"format":1,"planVersion":1,"windows":[{"allDay":false,"endMinute":720,"priority":0,"startMinute":360,"task":{"anchor":"market","heightMm":1500,"kind":"goTo","radiusMm":3000}},{"allDay":false,"endMinute":1080,"priority":0,"startMinute":720,"task":{"heightMm":1000,"kind":"job","radiusMm":2000,"station":"mill","workMinutes":90}}]})";
+    R"({"fallback":{"kind":"idle"},"format":1,"planVersion":1,"windows":[{"allDay":false,"endMinute":720,"priority":0,"startMinute":360,"task":{"heightMm":1500,"kind":"goTo","place":"market","radiusMm":3000}},{"allDay":false,"endMinute":1080,"priority":0,"startMinute":720,"task":{"heightMm":1000,"kind":"job","radiusMm":2000,"station":"mill","workMinutes":90}}]})";
 
 std::string travel_wire(const std::string& go_task, const std::string& job_task, const std::string& hash) {
     return R"({"format":1,"key":"m:travel","planVersion":1,"contentHash":")" + hash +
@@ -236,7 +236,7 @@ std::string travel_wire(const std::string& go_task, const std::string& job_task,
 
 void test_plan_travel() {
     const std::string hash = sha256_hex(kTravelCanonical);
-    const std::string go = R"({"kind":"goTo","anchor":"market","radiusMm":3000,"heightMm":1500})";
+    const std::string go = R"({"kind":"goTo","place":"market","radiusMm":3000,"heightMm":1500})";
     const std::string job = R"({"workMinutes":90,"station":"mill","kind":"job","heightMm":1000,"radiusMm":2000})";
     Plan p;
     std::string problem;
@@ -255,10 +255,10 @@ void test_plan_travel() {
     refused(travel_wire(replaced(go, "\"market\"", "\"square\""), job, hash), "contentHash");
     refused(travel_wire(go, replaced(job, "90", "91"), hash), "contentHash");
     // every member once, each of its own kind's, in range; a local name
-    refused(travel_wire(replaced(go, ",\"heightMm\":1500", ""), job, hash), "a goTo takes kind, anchor, radiusMm and heightMm");
-    refused(travel_wire(replaced(go, "\"anchor\"", "\"station\""), job, hash), "a goTo takes kind, anchor, radiusMm and heightMm");
+    refused(travel_wire(replaced(go, ",\"heightMm\":1500", ""), job, hash), "a goTo takes kind, place, radiusMm and heightMm");
+    refused(travel_wire(replaced(go, "\"place\"", "\"station\""), job, hash), "a goTo takes kind, place, radiusMm and heightMm");
     refused(travel_wire(go, replaced(job, "\"workMinutes\":90,", ""), hash), "a job takes kind, station, radiusMm, heightMm and workMinutes");
-    refused(travel_wire(go, replaced(job, "\"station\"", "\"anchor\""), hash), "a job takes kind, station");
+    refused(travel_wire(go, replaced(job, "\"station\"", "\"place\""), hash), "a job takes kind, station");
     refused(travel_wire(replaced(go, "\"radiusMm\":3000", "\"radiusMm\":3000,\"radiusMm\":3000"), job, hash), "twice");
     refused(travel_wire(replaced(go, "\"radiusMm\":3000", "\"radiusMm\":0"), job, hash), "radiusMm");
     refused(travel_wire(replaced(go, "\"heightMm\":1500", "\"heightMm\":-5"), job, hash), "heightMm");
@@ -271,7 +271,7 @@ void test_plan_travel() {
     refused(travel_wire(replaced(go, "\"market\"", "3"), job, hash), "string");
     refused(travel_wire(replaced(go, "\"kind\":\"goTo\",", "\"kind\":\"goTo\",\"speed\":2,"), job, hash), "not part of a task");
     // never the fallback (a fallback has nowhere to go)
-    refused(R"({"format":1,"key":"m:p","planVersion":1,"contentHash":"00","windows":[],"fallback":{"kind":"goTo","anchor":"a","radiusMm":1,"heightMm":1}})",
+    refused(R"({"format":1,"key":"m:p","planVersion":1,"contentHash":"00","windows":[],"fallback":{"kind":"goTo","place":"a","radiusMm":1,"heightMm":1}})",
             "vanilla, idle or roam");
     // round trip through the test's own writer (members in another order) and the extremes of the ranges
     CHECK(parse_plan(wire("m:p", Kind::Idle, {go_to("a.b-c_d", 1, 2147483647), job_at("x", 0, 2147483647, 1), job_at("y", 2147483647)}), p, problem));
