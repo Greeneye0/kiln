@@ -15,6 +15,11 @@ internal static unsafe class WorldTablesGate
     public const string KeyPools = "kiln.worldtables.pools";
     /// <summary>A side with no live material, or with no service at all (an older Kiln).</summary>
     public const string EmptyHash = "0000000000000000";
+    /// <summary>The budget of each of the two lists in UTF-8 bytes: what every released Kiln's decoder accepts, so a list that joined
+    /// before goes whole. A longer one (about a hundred materials) made it drop the whole frame; now whole entries go in and the
+    /// list ends in the part "+" (<see cref="CutPart"/>), which an older Kiln skips. The hash still covers everything.</summary>
+    public const int MaxValueBytes = Wire.MaxPropertyValueBytes;
+    internal const string CutPart = "+";
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Str
@@ -75,10 +80,28 @@ internal static unsafe class WorldTablesGate
     {
         var d = new Dictionary<string, string>(StringComparer.Ordinal) { [KeyHash] = OwnHash() };
         var live = Live();
-        if (live.Count > 0) d[KeyIds] = string.Join(',', live.Select(m => $"{m.Id}={m.Guid}"));
+        if (live.Count > 0) d[KeyIds] = Bounded(live.Select(m => $"{m.Id}={m.Guid}"));
         // Empty is a current peer with no pools. Absent is an older peer that cannot describe them.
-        d[KeyPools] = string.Join(',', Pools().OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key}={p.Value}"));
+        d[KeyPools] = Bounded(Pools().OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key}={p.Value}"));
         return d;
+    }
+
+    /// <summary>The entries joined by commas, within <see cref="MaxValueBytes"/>.</summary>
+    internal static string Bounded(IEnumerable<string> entries)
+    {
+        var all = entries.ToList();
+        var whole = string.Join(',', all);
+        if (Encoding.UTF8.GetByteCount(whole) <= MaxValueBytes) return whole;
+        var room = MaxValueBytes - CutPart.Length;
+        var kept = new StringBuilder();
+        foreach (var entry in all)
+        {
+            var add = Encoding.UTF8.GetByteCount(entry) + 1;  // and the comma after it
+            if (add > room) break;
+            kept.Append(entry).Append(',');
+            room -= add;
+        }
+        return kept.Append(CutPart).ToString();
     }
 
     /// <summary>This side's custom pools: "mod:key" to a digest of what a player's menu gets from it (its GUID, roof, members in
@@ -134,13 +157,16 @@ internal static unsafe class WorldTablesGate
         return h.ToString("x16");
     }
 
-    /// <summary>Null when a client with these handshake properties has this server's ids; else what a player reads.</summary>
-    public static string? Difference(IReadOnlyDictionary<string, string> client)
+    /// <summary>Null when a client with these handshake properties has this server's ids; else what a player reads.
+    /// <paramref name="leftOut"/>: what the decoder left out of them (an older Kiln's list over its limit).</summary>
+    public static string? Difference(IReadOnlyDictionary<string, string> client, IReadOnlyList<Wire.LeftOutProperty>? leftOut = null)
     {
         var mine = OwnHash();
         var theirs = client.GetValueOrDefault(KeyHash, EmptyHash);
         if (mine == theirs) return null;
-        return Describe(Live(), client.GetValueOrDefault(KeyIds, ""), Pools(), client.GetValueOrDefault(KeyPools));
+        // no list: no materials (a hash over crafting props or pools alone comes without one), unless the decoder left it out
+        var ids = client.GetValueOrDefault(KeyIds) ?? (leftOut?.Any(x => x.Key == KeyIds) == true ? null : "");
+        return Describe(Live(), ids, Pools(), client.GetValueOrDefault(KeyPools));
     }
 
     /// <summary>The difference in words: which materials, by name where this side knows it. Plain text, no game state: the handshake tests read it.</summary>
@@ -148,12 +174,15 @@ internal static unsafe class WorldTablesGate
 
     /// <summary>The same, and the custom pools by name when the client sent its pools (a peer older than dev.29 sends none: then
     /// the pools say nothing of their own and the text is as before). <paramref name="clientPools"/>: "mod:key=digest,...", "" for a
-    /// client with no pool.</summary>
-    internal static string Describe(IReadOnlyList<(int Id, string Guid, string Label)> server, string clientIds,
+    /// client with no pool. A list the client cut (<see cref="CutPart"/>) or could not send (<paramref name="clientIds"/> null) never
+    /// makes a material or pool "missing".</summary>
+    internal static string Describe(IReadOnlyList<(int Id, string Guid, string Label)> server, string? clientIds,
         IReadOnlyDictionary<string, string>? serverPools, string? clientPools)
     {
         var theirs = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var part in clientIds.Split(',', StringSplitOptions.RemoveEmptyEntries))
+        var parts = (clientIds ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
+        var cut = clientIds is null || parts.Contains(CutPart);
+        foreach (var part in parts)
         {
             var eq = part.IndexOf('=');
             if (eq > 0 && int.TryParse(part[..eq], out var id)) theirs[part[(eq + 1)..]] = id;
@@ -161,7 +190,10 @@ internal static unsafe class WorldTablesGate
         var notes = new List<string>();
         foreach (var m in server)
         {
-            if (!theirs.TryGetValue(m.Guid, out var id)) notes.Add($"you don't have {m.Label}");
+            if (!theirs.TryGetValue(m.Guid, out var id))
+            {
+                if (!cut) notes.Add($"you don't have {m.Label}");
+            }
             else if (id != m.Id) notes.Add($"{m.Label} is id {m.Id} here and {id} on your game");
             theirs.Remove(m.Guid);
         }
@@ -169,13 +201,17 @@ internal static unsafe class WorldTablesGate
         if (serverPools != null && clientPools != null)
         {
             var yours = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var part in clientPools.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            var sent = clientPools.Split(',', StringSplitOptions.RemoveEmptyEntries);
+            var poolsCut = sent.Contains(CutPart);
+            foreach (var part in sent)
                 if (part.LastIndexOf('=') is var eq and > 0) yours[part[..eq]] = part[(eq + 1)..];
             string ModOf(string name) => name.Contains(':') ? name[..name.IndexOf(':')] : name;
             foreach (var (name, digest) in serverPools.OrderBy(p => p.Key, StringComparer.Ordinal))
             {
                 if (!yours.TryGetValue(name, out var other))
-                    notes.Add($"you don't have the material pool {name} (mod {ModOf(name)} is missing, another version, or your Kiln refused the pool: your kiln.log says why)");
+                {
+                    if (!poolsCut) notes.Add($"you don't have the material pool {name} (mod {ModOf(name)} is missing, another version, or your Kiln refused the pool: your kiln.log says why)");
+                }
                 else if (other != digest)
                     notes.Add($"the material pool {name} differs between this server and your game (another version of mod {ModOf(name)}, or a game material one side lacks)");
                 yours.Remove(name);
@@ -183,7 +219,8 @@ internal static unsafe class WorldTablesGate
             foreach (var name in yours.Keys.Order(StringComparer.Ordinal))
                 notes.Add($"your game has the material pool {name}, and this server doesn't (another version of mod {ModOf(name)}, or a pool your game kept from an earlier version)");
         }
-        var what = notes.Count == 0 ? "the lists differ" : string.Join("; ", notes.Take(6)) + (notes.Count > 6 ? $"; and {notes.Count - 6} more" : "");
+        var unnamed = cut ? "the lists differ (too long to name each material in the handshake)" : "the lists differ";
+        var what = notes.Count == 0 ? unnamed : string.Join("; ", notes.Take(6)) + (notes.Count > 6 ? $"; and {notes.Count - 6} more" : "");
         return $"This server's building and terrain materials don't match your game's: {what}. Join with the same mods, and restart if you just changed them.";
     }
 }

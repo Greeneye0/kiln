@@ -169,7 +169,8 @@ fallback for them, and a mod enabled again finds its walls.
 ## Client and server agree
 Cells replicate as raw bytes with no table, so a client with other ids shows the wrong walls. `table_hash()` is 16 hex digits over the live materials' ids and
 GUIDs (`0000000000000000` with none, and from a Kiln without this service). HELLO and WELCOME carry `kiln.worldtables` (the hash) and `kiln.worldtables.ids`
-(`213=<guid>,...`). When they differ, the server refuses the client with a REJECT naming what differs, whatever `modSync` says except `off`:
+(`213=<guid>,...`, at most 4096 bytes: a longer list, about a hundred
+materials, carries whole entries and ends in `+`, and then nothing is called missing only for not being listed). When they differ, the server refuses the client with a REJECT naming what differs, whatever `modSync` says except `off`:
 `This server's building and terrain materials don't match your game's: brick-a (mod wt-mat-a) is id 214 here and 213 on your game. Join with the same mods, and restart
 if you just changed them.` Kept materials aren't in the hash: they come after every live id, past what any client's render tables hold.
 

@@ -17,6 +17,8 @@ internal sealed class FakeWorld : IPetWorld
     public string? OrderRefusal { get; set; }
     public readonly List<(uint Body, PetOrder Order)> Orders = [];
     public string? CreateRefusal { get; set; }
+    /// <summary>The entity of a new body (FarOrderTests: one of the kit's, so the broker's fake can lease it).</summary>
+    public Func<WorldPosition, uint>? NewEntity;
     public readonly Dictionary<CharacterKey, PetOwner> Online = [];
     public readonly Dictionary<uint, FakeBody> Bodies = [];
     public readonly List<string> Log = [];
@@ -102,7 +104,7 @@ internal sealed class FakeWorld : IPetWorld
         At("create");
         reason = CreateRefusal;
         if (reason is not null) return null;
-        var b = new FakeBody { Entity = _next++, Position = request.Position, ReadyIn = ReadySteps, Request = request };
+        var b = new FakeBody { Entity = NewEntity?.Invoke(request.Position) ?? _next++, Position = request.Position, ReadyIn = ReadySteps, Request = request };
         b.Health = Math.Clamp(PetRecord.HealthOf(request.HealthFraction, b.Max), 1, b.Max);
         Bodies[b.Entity] = b;
         Made.Add(b);

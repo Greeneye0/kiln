@@ -18,6 +18,7 @@ internal sealed class GamePetMover : IPetMover
     private static ModContext? Definer(PetBody b) => b.Tag is GamePetWorld.IHasControl h ? PetsRuntime.DefiningMod(h.Definition) : null;
 
     public bool CanDrive(PetBody body) => Control(body)?.CanDrive ?? false;
+    public bool CanPut(PetBody body) => Control(body)?.CanPut ?? false;
     public bool Fighting(PetBody body) => Control(body)?.Fighting ?? false;
 
     public WorldPosition? Position(PetBody body) => World.TryGetPosition(body.Entity.Id, out var p) ? p : null;

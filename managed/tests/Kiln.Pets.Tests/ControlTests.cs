@@ -84,6 +84,28 @@ public sealed class ControlTests
     }
 
     [Fact]
+    public void An_order_that_is_refused_leaves_the_fight_as_it_was()
+    {
+        var (kiln, body) = Start();
+        using var harness = kiln;
+        var c = Prepared(kiln, body);
+        Assert.True(kiln.Run(() => c.SetOrder(PetOrder.Attack, ControlRole.PetFollow, out _)));
+        kiln.Step(6);
+        Assert.True(kiln.Run(() => c.Fighting));
+        kiln.Capabilities.Override("creature_control", false);
+        string? why = null;
+        Assert.False(kiln.Run(() => c.SetOrder(PetOrder.Stay, ControlRole.PetFollow, out why)));
+        Assert.StartsWith("ControlRefused", why);
+        kiln.Step(4);
+        Assert.True(kiln.Run(() => c.Fighting));
+        kiln.Capabilities.Override("creature_control", true);
+        Assert.True(kiln.Run(() => c.SetOrder(PetOrder.Stay, ControlRole.PetFollow, out _)));
+        kiln.Step(8);
+        Assert.False(kiln.Run(() => c.Fighting));
+        Assert.Equal((ControlRole.PetStay, true), (c.BaseRole, kiln.Run(() => c.CanDrive)));
+    }
+
+    [Fact]
     public void Stay_replaces_follow_atomically_and_attack_adds_combat_above_it()
     {
         var (kiln, body) = Start();

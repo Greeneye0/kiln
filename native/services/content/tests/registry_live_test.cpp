@@ -101,6 +101,7 @@ const Entry* Registry::get(uint32_t id) const {
 const Entry* Registry::lookup(const std::string& key) const {
     for (const Entry& e : entries)
         if (lower(guid_text(e.guid)) == lower(key) || e.name == key) return &e;
+    if (key.size() > 2 && key[0] == '0' && key[1] == 'x') return get(static_cast<uint32_t>(std::strtoul(key.c_str(), nullptr, 16)));  // the content sync's keys
     return nullptr;
 }
 std::string lower(std::string s) {

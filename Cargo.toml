@@ -32,3 +32,6 @@ opt-level = 3
 # takes several times that in debug builds and their tests
 [profile.dev.package.sha1]
 opt-level = 3
+# Kiln Doctor searches loader DLLs of 20 MB for their markers
+[profile.dev.package.memchr]
+opt-level = 3
