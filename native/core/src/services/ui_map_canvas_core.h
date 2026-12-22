@@ -134,10 +134,16 @@ inline int round_strips(double half_axis, double k) {
     const int n = static_cast<int>(std::ceil(half_axis * (1.0 - k) / static_cast<double>(KILN_MAP_CANVAS_ROUND_EDGE)));
     return n < 1 ? 1 : n > kRoundStrips ? kRoundStrips : n;
 }
-inline int round_pieces(const float clip[4], float out[][4]) {
+// How many pieces round_pieces writes.
+inline int round_count(const float clip[4]) {
     for (int i = 0; i < 4; ++i)
         if (!std::isfinite(clip[i])) return 0;
     if (!(clip[2] > 0) || !(clip[3] > 0)) return 0;
+    const double k = 1.0 / std::sqrt(2.0);
+    return 1 + 2 * round_strips(0.5 * clip[3], k) + 2 * round_strips(0.5 * clip[2], k);
+}
+inline int round_pieces(const float clip[4], float out[][4]) {
+    if (!round_count(clip)) return 0;
     const double a = 0.5 * clip[2], b = 0.5 * clip[3];
     const double cx = clip[0] + a, cy = clip[1] + b;
     const double k = 1.0 / std::sqrt(2.0);
@@ -177,21 +183,26 @@ inline int round_pieces(const float clip[4], float out[][4]) {
 // A map draw adds up to kRectsPerDraw: Kiln's clip and the four MapCanvasDraw clips its own parts to.
 constexpr uint64_t kRectsPerDraw = 5;
 // kiln-game-value: not a game value: what Kiln leaves of the list for the game. The game's own UI so far, an open menu
-// included, is counted as it is, so this is only for what the frame draws after the canvases (a full list draws it
-// uncut): an eighth of the list, more than the whole play HUD took before them in the first measurement (under 90).
+// included, is counted as it is; after the canvases the UI frame only draws its transition / respawn screen, the QR code
+// popup and the error message. Each reaches at most 106 ClipPush calls when every call site of it runs once (static
+// reading, clients 27234833 and 27410447), and a full list would draw them uncut.
 constexpr uint64_t kGameReserve = 128;
 // kiln-game-value: not a game value: how many UI frames the game's recent use of the list counts against the canvases
 constexpr uint32_t kUseHeld = 300;
 
 // The game's own use of the list before the canvases, as its recent peak: a canvas at the edge of the room does not come
-// and go with a HUD line that does. A rise counts at once, a fall after kUseHeld frames below the peak; another world or
-// HUD screen starts again.
+// and go with a HUD line that does. A rise counts at once. After kUseHeld frames below the peak it falls to the highest
+// use of those frames, not to the last one's, which may be a dip; another world or HUD screen starts again.
 struct HeldUse {
-    uint64_t session = 0, peak = 0;
+    uint64_t session = 0, peak = 0, since = 0;  // since: the highest use since the peak
     uint32_t screen = 0, below = 0;
     uint64_t take(uint64_t used, uint64_t in_session, uint32_t on_screen) {
-        if (in_session != session || on_screen != screen || used >= peak || ++below >= kUseHeld)
-            session = in_session, screen = on_screen, peak = used, below = 0;
+        if (in_session != session || on_screen != screen || used >= peak) {
+            session = in_session, screen = on_screen, peak = used, since = 0, below = 0;
+        } else {
+            since = std::max(since, used);
+            if (++below >= kUseHeld) peak = since, since = 0, below = 0;
+        }
         return peak;
     }
 };

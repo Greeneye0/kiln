@@ -112,21 +112,30 @@ the limit below in part). Client ticks stayed at 60 a second.
 
 The game keeps every clip rectangle of a UI frame in one list: `ClipPush` adds one, `ClipPop` leaves it there, and the
 next frame starts empty. The renderer reserves 1,024 and does not let the list grow (read in clients 27234833 and
-27410447; `map_canvas_pan_sigdb_test.py` checks it). A push past that draws uncut. One map draw adds up to five, Kiln's
-clip and four the game's map draw clips its own parts to: a rectangle canvas takes 5, a round one up to 125.
+27410447; `map_canvas_pan_sigdb_test.py` checks it). The game has no answer to a full list: what it draws next gets the
+frame's first rectangle instead of its own, so a list or a text can run over its edge. One map draw adds up to five,
+Kiln's clip and four the game's map draw clips its own parts to: a rectangle canvas takes 5, a round one up to 125.
 
 - **Whole or not at all.** Before the first canvas of a frame is drawn, Kiln counts what the game's own UI has in the
-  list (an open menu included) and keeps another **128** free for what the game draws after the canvases, such as a
-  tooltip or a dialog. 128 is an eighth of the list, more than the whole play HUD took before the canvases in Maskinen's
-  run (under 90, worked out from their counts). A canvas is drawn only when all its pieces fit in the rest.
+  list and keeps another **128** free for what the game draws after the canvases. A canvas is drawn only when all its
+  pieces fit in the rest.
+- **Why 128.** The HUD, the inventory, chests, the map, the skill tree, the chat and the confirm dialogs, every scrolled
+  list among them, draw before the canvases, so they are counted as they are. After them the game's UI frame has three
+  screens left: the transition and respawn screen, the QR code popup and the error message. With each of their `ClipPush`
+  call sites run once they add at most 102, 106 and 37. This follows the direct calls in both clients and was never
+  measured in a game; a row of key hints or buttons runs some sites more than once, and many sites exclude each other. Not
+  counted: a mod that calls the game's UI functions itself after the canvases.
 - **Who gets the room.** Every mod's first canvas is asked before any mod's second, then every second, and so on; within
   a round, the canvas made first goes first. So a mod with many canvases does not push out another mod's only one. A
   canvas that does not fit is passed over, and a smaller one after it may still fit. Those drawn are drawn in the order
   they were made, as before. The EMF mods' canvases all belong to kiln-emf's one owner, so together they take one mod's
-  turns: kiln.map cannot tell them apart.
+  turns: kiln.map cannot tell them apart. An EMF mod's second canvas can go before another EMF mod's first, if that one
+  was made later. This matters only once the room is used up: an EMF canvas is a rectangle for this list (5), and EMF
+  allows 32 at most (160).
 - **Stable.** The same canvases and the same use of the list give the same answer every frame. When the game's own use
-  rises, it counts at once; when it falls, only after 300 frames below the peak, so a canvas at the edge does not come
-  and go with a HUD line. Another HUD screen or world starts again; a canvas made or destroyed counts in the next frame.
+  rises, it counts at once; when it falls, only after 300 frames below the peak, and then to the highest use of those
+  frames, so a canvas at the edge does not come and go with a HUD line. Another HUD screen or world starts again; a canvas
+  made, resized or destroyed counts in the next frame.
 - **What a mod sees.** A canvas left out draws nothing: `WAITING`, `why` = `KILN_MAP_CANVAS_WHY_MAP_NOT_READY` (the ABI
   has no value of its own for it yet), and `reason` says the frame's draw limit is reached. kiln.log says it once.
 

@@ -326,6 +326,7 @@ bool fake_call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
 }
 
 bool live_world = true;
+size_t end_world_after = 0;  // the world ends once this many map draws are done (0: it stays)
 void install() {
     env().map_readable_span = [](uintptr_t start, size_t bytes) {
         const auto rows = reinterpret_cast<uintptr_t>(g_mc.lod.rows);
@@ -335,7 +336,7 @@ void install() {
     };
     env().map_world = [](uint64_t* session, bool* live) {
         *session = fake::client.session;
-        *live = live_world && *session != 0;
+        *live = live_world && *session != 0 && !(end_world_after && drawn.size() >= end_world_after);
         return fake::have_client;
     };
     env().call_map_canvas = [](uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) { return fake_call(fn, a, b, c); };
@@ -391,6 +392,7 @@ void measured() {
 
 void reset() {
     live_world = submit_terrain = true;
+    end_world_after = 0;
     lay::reset();  // the control's and the layers' measured clients, map_reset_for_tests
     measured();
     ctl::unqualified.clear();
@@ -759,6 +761,13 @@ void round_canvas() {
     CHECK(mapcanvas::round_pieces(huge, p) == mapcanvas::kRoundPieces, "any size: at most 25 pieces");
     const float none[4] = {0, 0, 0, 10}, bad[4] = {0, 0, NAN, 10};
     CHECK(!mapcanvas::round_pieces(none, p) && !mapcanvas::round_pieces(bad, p), "no pieces for a clip without area");
+    bool counted = !mapcanvas::round_count(none) && !mapcanvas::round_count(bad);
+    for (float w = 1; w < 400; w += 7)
+        for (float h = 1; h < 400; h += 13) {
+            const float r[4] = {3, 5, w, h};
+            counted = counted && mapcanvas::round_count(r) == mapcanvas::round_pieces(r, p);
+        }
+    CHECK(counted, "round_count is what round_pieces writes, at every size");
     // neighbouring strips share their edge exactly (no seam between two scissors)
     n = mapcanvas::round_pieces(square, p);
     CHECK(p[1][1] + p[1][3] == p[0][1] && p[3][1] + p[3][3] == p[1][1] && p[2][1] == p[0][1] + p[0][3] &&
@@ -1841,6 +1850,16 @@ void draw_limit() {
         t.next(64);
         CHECK(t.pieces() == "25 25 25 25 25 25 0", "after %u quiet frames it is back (%s)", kHeldFrames,
               t.pieces().c_str());
+        // one high frame ages out to what the HUD really used since, not to the dip the last frame happens to be
+        Limit d;
+        for (int i = 0; i < 7; ++i) d.add(9, true);
+        d.next(400);
+        CHECK(d.pieces() == "25 25 25 0 0 0 0", "one high frame: three (%s)", d.pieces().c_str());
+        for (uint32_t i = 1; i <= kHeldFrames; ++i) d.next(i % 2 ? 200 : 64);  // the last one is a dip
+        bool steady = d.pieces() == "25 25 25 25 25 0 0";
+        for (uint32_t i = 1; i <= 2 * kHeldFrames; ++i)
+            d.next(i % 2 ? 200 : 64), steady = steady && d.pieces() == "25 25 25 25 25 0 0";
+        CHECK(steady, "then five in every frame, no blink at the dips (%s)", d.pieces().c_str());
         // another HUD screen is another use of the list: nothing is held over from a menu that closed
         Limit u;
         for (int i = 0; i < 7; ++i) u.add(9, true, KILN_MAP_CANVAS_ALL_SCREENS);
@@ -1851,6 +1870,46 @@ void draw_limit() {
         g_hud = ctl::kInGame;
         u.next(64);
         CHECK(u.pieces() == "25 25 25 25 25 25 0", "closed: six again at once (%s)", u.pieces().c_str());
+    }
+    {   // a usual HUD: three round maps of three mods draw as before, also beside a menu's 500 rectangles
+        Limit t;
+        for (KilnOwner owner : {9, 10, 11}) t.add(owner, true, KILN_MAP_CANVAS_ALL_SCREENS);
+        t.next(64);
+        const auto plain = pushes;
+        CHECK(t.pieces() == "25 25 25" && plain.size() == 75 && Limit::said() == 0, "three maps whole: %s",
+              t.pieces().c_str());
+        g_hud = ctl::kMenu;
+        t.next(kListRects - kForGame - 3 * kRoundCost);
+        CHECK(t.pieces() == "25 25 25" && pushes == plain, "the same pieces in the same order beside a full menu: %s",
+              t.pieces().c_str());
+        g_hud = ctl::kInGame;
+    }
+    {   // a canvas that is resized: it takes the room of its size now, in place of its old one, and keeps its turn
+        Limit t;
+        for (KilnOwner owner : {9, 10}) t.add(owner, true);
+        t.room(kRoundCost + 25);
+        CHECK(t.pieces() == "25 0", "the first fits: %s", t.pieces().c_str());
+        auto small = desc("Canvas", {0, 0, 100, 100}, 20, 20, 20, 20, KILN_MAP_CANVAS_ROUND);  // 5 pieces, 25 rectangles
+        CHECK(map_table()->canvas_update(t.h[1], &small) == KILN_OK, "the second gets smaller");
+        t.room(kRoundCost + 25);
+        CHECK(t.pieces() == "25 5" && t.shown(1), "it fits beside the first at once, and its reason is gone: %s",
+              t.pieces().c_str());
+        auto big = desc("Canvas", {0, 0, 100, 100}, 20, 20, 280, 280, KILN_MAP_CANVAS_ROUND);
+        CHECK(map_table()->canvas_update(t.h[1], &big) == KILN_OK, "and bigger again");
+        bool same = true;
+        for (int i = 0; i < 20; ++i) t.room(kRoundCost + 25), same = same && t.pieces() == "25 0" && t.limited(1);
+        CHECK(same, "the first keeps its place every frame: %s", t.pieces().c_str());
+    }
+    {   // the world ends between two canvases: that is the reason of the ones after it, not the limit
+        Limit t;
+        for (int i = 0; i < 7; ++i) t.add(9, true);
+        end_world_after = 25;
+        t.next(64);
+        end_world_after = 0;
+        const KilnMapCanvasInfo c = info(t.h[6]);
+        CHECK(drawn.size() == 25 && c.why == KILN_MAP_CANVAS_WHY_NO_FRAME && !std::strstr(c.reason, "draw limit") &&
+                  c.reason[0],
+              "%zu draws, then: %u \"%s\"", drawn.size(), c.why, c.reason);
     }
     {   // a later pass that records no draws keeps the frame's answer, also when nothing fitted
         Limit t;

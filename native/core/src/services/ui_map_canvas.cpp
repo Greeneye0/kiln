@@ -178,7 +178,7 @@ bool canvas_call(uintptr_t fn, uintptr_t a, uintptr_t b = 0, uintptr_t c = 0) {
 
 // The reason of a canvas the frame's draw limit leaves out (why: MAP_NOT_READY, until the ABI has its own value).
 constexpr const char* kLimitText =
-    "this frame's draw limit is reached: the canvas does not fit whole, so none of it is drawn (fewer or smaller round ones)";
+    "the frame's draw limit is reached: the canvas does not fit whole beside the game's UI and the other canvases";
 static_assert(std::char_traits<char>::length(kLimitText) < KILN_MAP_REASON);
 
 // What this UI frame shows, read once at the mid for every canvas.
@@ -629,41 +629,44 @@ CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, const cha
 
 // The rectangles all of a canvas's map draws may add.
 uint64_t canvas_cost(const CanvasDraw& d) {
-    float pieces[mapcanvas::kRoundPieces][4];
-    const int n = d.flags & KILN_MAP_CANVAS_ROUND ? mapcanvas::round_pieces(d.clip, pieces) : 1;
+    const int n = d.flags & KILN_MAP_CANVAS_ROUND ? mapcanvas::round_count(d.clip) : 1;
     return static_cast<uint64_t>(n) * mapcanvas::kRectsPerDraw;
 }
 
 // The frame's draw limit: of the canvases ready to draw, pick those that fit whole beside the game's own UI. A pass
-// that records no draws, or a list Kiln cannot read, picks nothing out: canvas_draw_one answers for those. Returns how
-// many it left out.
-size_t limit_canvases(std::vector<CanvasDraw>& items, const CanvasFrame& f) {
+// that records no draws, or a list Kiln cannot read, picks nothing out: canvas_draw_one answers for those.
+void limit_canvases(std::vector<CanvasDraw>& items, const CanvasFrame& f) {
+    uint64_t asked = 0;
+    for (const CanvasDraw& d : items)
+        if (d.ready) asked += canvas_cost(d);
+    uintptr_t global = 0, ctx = 0, list = 0;
+    GameSlice rects;
+    if (!asked || !game_read(g_cs.ui_global, &global) || !global || !game_read(global + g_cs.owner_ctx, &ctx) ||
+        !canvas_draw_pass(ctx, &list) || !rect_list(list, &rects))
+        return;
+    const uint64_t used = g_use.take(rects.count, f.session, f.hud);
+    const uint64_t taken = used + mapcanvas::kGameReserve;
+    const uint64_t room = rects.capacity > taken ? rects.capacity - taken : 0;
+    if (asked <= room) return;  // the usual few maps: nothing to share out
     std::vector<mapcanvas::Claim> claims;
     std::vector<CanvasDraw*> asking;
     for (CanvasDraw& d : items)
         if (d.ready) claims.push_back({d.owner, canvas_cost(d)}), asking.push_back(&d);
-    uintptr_t global = 0, ctx = 0, list = 0;
-    GameSlice rects;
-    if (claims.empty() || !game_read(g_cs.ui_global, &global) || !global ||
-        !game_read(global + g_cs.owner_ctx, &ctx) || !canvas_draw_pass(ctx, &list) || !rect_list(list, &rects))
-        return 0;
-    const uint64_t used = g_use.take(rects.count, f.session, f.hud);
-    const uint64_t taken = used + mapcanvas::kGameReserve;
-    mapcanvas::share_room(claims, rects.capacity > taken ? rects.capacity - taken : 0);
+    mapcanvas::share_room(claims, room);
     size_t out = 0;
     for (size_t i = 0; i < claims.size(); ++i) {
         asking[i]->limit = !claims[i].fits;
         out += !claims[i].fits;
     }
-    if (out && !g_limit_logged.exchange(true))
+    if (!g_limit_logged.exchange(true))
         logf(KILN_LOG_WARN,
              "kiln.map: the frame's draw limit is reached: %zu of %zu map canvases are not drawn (the game holds %llu "
-             "clip rectangles a frame and its own UI had %llu; a rectangle canvas takes %llu, a round one up to %llu). "
-             "Said once",
+             "clip rectangles a frame, its own UI had %llu and Kiln leaves it %llu more; a rectangle canvas takes %llu, "
+             "a round one up to %llu). Said once",
              out, claims.size(), static_cast<unsigned long long>(rects.capacity),
-             static_cast<unsigned long long>(used), static_cast<unsigned long long>(mapcanvas::kRectsPerDraw),
+             static_cast<unsigned long long>(used), static_cast<unsigned long long>(mapcanvas::kGameReserve),
+             static_cast<unsigned long long>(mapcanvas::kRectsPerDraw),
              static_cast<unsigned long long>(mapcanvas::kRectsPerDraw * mapcanvas::kRoundPieces));
-    return out;
 }
 
 void on_canvas_close_impl() {
@@ -700,11 +703,13 @@ void on_canvas_close_impl() {
             d.why = KILN_MAP_CANVAS_WHY_MAP_NOT_READY;
         else d.ready = true;
     }
-    bool left_out = limit_canvases(items, f) > 0;
+    limit_canvases(items, f);
+    bool left_out = false;
     for (CanvasDraw& d : items) {
         if (!d.ready) continue;
-        if (canvas_session() != f.session) d.why = KILN_MAP_CANVAS_WHY_NO_FRAME;
-        else if (fault) d.state = KILN_MAP_CANVAS_OFF, d.why = KILN_MAP_CANVAS_WHY_FAULTED;
+        // a world that ended or a fault is the reason then, not the limit
+        if (canvas_session() != f.session) d.limit = false, d.why = KILN_MAP_CANVAS_WHY_NO_FRAME;
+        else if (fault) d.limit = false, d.state = KILN_MAP_CANVAS_OFF, d.why = KILN_MAP_CANVAS_WHY_FAULTED;
         else if (d.limit) d.why = KILN_MAP_CANVAS_WHY_MAP_NOT_READY;
         else {
             const CanvasDrew r = canvas_draw_one(d, f, &fault, &d.limit);
@@ -712,8 +717,8 @@ void on_canvas_close_impl() {
             else if (r == CanvasDrew::not_ready) d.why = KILN_MAP_CANVAS_WHY_MAP_NOT_READY;
             else if (r == CanvasDrew::not_draw_pass) d.why = KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS;
             else d.state = KILN_MAP_CANVAS_OFF, d.why = KILN_MAP_CANVAS_WHY_FAULTED;
-            left_out = left_out || d.limit;  // cut part way
         }
+        left_out = left_out || d.limit;  // picked out, or cut part way
     }
     {
         std::lock_guard lk(canvas_mu());
