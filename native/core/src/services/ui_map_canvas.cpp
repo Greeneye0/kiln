@@ -13,7 +13,8 @@
 // A round canvas (KILN_MAP_CANVAS_ROUND, 0.2.0-dev.33.17, kiln#329) repeats ClipPush / MapCanvasDraw / ClipPop once per
 // piece of its ellipse's stepped outline (mapcanvas::round_pieces), each piece checked as the rectangle is.
 // The frame's draw limit (0.2.0-dev.33.27): before the first canvas is drawn, the ones that fit whole into what is left
-// of the frame's scissor rectangles are picked (mapcanvas::share_room); the others draw nothing and say so.
+// of the frame's scissor rectangles are picked (mapcanvas::share_room); the others draw nothing and answer
+// KILN_MAP_CANVAS_WHY_DRAW_LIMIT.
 // Each call is the game's own code under a structured-exception guard; a fault turns canvases off until the game
 // restarts (the clip is still popped and the scope closed when the fault came later). Before drawing Kiln checks the
 // map materials, the window stack UiScopeOpen increments and the active window (map-canvas.json). kiln.map's own
@@ -120,7 +121,6 @@ struct MapCanvas {
     float clip[4] = {};
     // the last UI frame of the play HUD
     uint32_t state = KILN_MAP_CANVAS_WAITING, why = KILN_MAP_CANVAS_WHY_NO_FRAME;
-    bool limit = false;  // left out by the frame's draw limit (why stays MAP_NOT_READY, the reason says it)
     uint64_t frame = 0, session = 0, draws = 0;
     KilnMapWorldBounds visible{};
     float upm = 0, world_w = 0, world_d = 0, canvas_w = 0, canvas_h = 0;
@@ -150,6 +150,11 @@ MapCanvas* find_canvas_locked(KilnHandle handle) {
     return at != list.end() && at->handle == handle ? &*at : nullptr;
 }
 
+// The longest of the reasons below: KilnMapCanvasInfo.reason must hold it whole.
+constexpr const char* kLimitText =
+    "the frame's draw limit is reached: the canvas does not fit whole beside the game's UI and the other canvases";
+static_assert(std::char_traits<char>::length(kLimitText) < KILN_MAP_REASON);
+
 const char* canvas_why_text(uint32_t why) {
     switch (why) {
         case KILN_MAP_CANVAS_WHY_NONE: return "";
@@ -162,6 +167,7 @@ const char* canvas_why_text(uint32_t why) {
         case KILN_MAP_CANVAS_WHY_FAULTED: return "a game call faulted while drawing a canvas: canvases are off until the game restarts";
         case KILN_MAP_CANVAS_WHY_OFF_SCREEN: return "the rectangle is outside the game's UI canvas";
         case KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS: return "the last UI pass recorded no draws";
+        case KILN_MAP_CANVAS_WHY_DRAW_LIMIT: return kLimitText;
         default: return "";
     }
 }
@@ -175,11 +181,6 @@ void canvas_set_off(const std::string& why) {
 bool canvas_call(uintptr_t fn, uintptr_t a, uintptr_t b = 0, uintptr_t c = 0) {
     return env().call_map_canvas && env().call_map_canvas(fn, a, b, c);
 }
-
-// The reason of a canvas the frame's draw limit leaves out (why: MAP_NOT_READY, until the ABI has its own value).
-constexpr const char* kLimitText =
-    "the frame's draw limit is reached: the canvas does not fit whole beside the game's UI and the other canvases";
-static_assert(std::char_traits<char>::length(kLimitText) < KILN_MAP_REASON);
 
 // What this UI frame shows, read once at the mid for every canvas.
 struct CanvasFrame {
@@ -284,8 +285,7 @@ struct CanvasDraw {
     float clip[4] = {};
     // the result
     uint32_t state = KILN_MAP_CANVAS_WAITING, why = KILN_MAP_CANVAS_WHY_NONE;
-    bool ready = false;  // nothing but the frame's draw limit is between it and a draw
-    bool limit = false;  // ... and that left it out
+    bool ready = false;  // nothing but the frame's draw limit is between it and a draw (why DRAW_LIMIT: that is)
     mapcanvas::Projection p{};
 };
 
@@ -655,8 +655,7 @@ void limit_canvases(std::vector<CanvasDraw>& items, const CanvasFrame& f) {
     mapcanvas::share_room(claims, room);
     size_t out = 0;
     for (size_t i = 0; i < claims.size(); ++i) {
-        asking[i]->limit = !claims[i].fits;
-        out += !claims[i].fits;
+        if (!claims[i].fits) asking[i]->why = KILN_MAP_CANVAS_WHY_DRAW_LIMIT, ++out;
     }
     if (!g_limit_logged.exchange(true))
         logf(KILN_LOG_WARN,
@@ -708,17 +707,18 @@ void on_canvas_close_impl() {
     for (CanvasDraw& d : items) {
         if (!d.ready) continue;
         // a world that ended or a fault is the reason then, not the limit
-        if (canvas_session() != f.session) d.limit = false, d.why = KILN_MAP_CANVAS_WHY_NO_FRAME;
-        else if (fault) d.limit = false, d.state = KILN_MAP_CANVAS_OFF, d.why = KILN_MAP_CANVAS_WHY_FAULTED;
-        else if (d.limit) d.why = KILN_MAP_CANVAS_WHY_MAP_NOT_READY;
-        else {
-            const CanvasDrew r = canvas_draw_one(d, f, &fault, &d.limit);
+        if (canvas_session() != f.session) d.why = KILN_MAP_CANVAS_WHY_NO_FRAME;
+        else if (fault) d.state = KILN_MAP_CANVAS_OFF, d.why = KILN_MAP_CANVAS_WHY_FAULTED;
+        else if (d.why != KILN_MAP_CANVAS_WHY_DRAW_LIMIT) {
+            bool cut = false;  // the list ran out part way through it: the draw limit as well
+            const CanvasDrew r = canvas_draw_one(d, f, &fault, &cut);
             if (r == CanvasDrew::drawn) d.state = KILN_MAP_CANVAS_DRAWN, d.why = KILN_MAP_CANVAS_WHY_NONE, any = true;
-            else if (r == CanvasDrew::not_ready) d.why = KILN_MAP_CANVAS_WHY_MAP_NOT_READY;
+            else if (r == CanvasDrew::not_ready)
+                d.why = cut ? KILN_MAP_CANVAS_WHY_DRAW_LIMIT : KILN_MAP_CANVAS_WHY_MAP_NOT_READY;
             else if (r == CanvasDrew::not_draw_pass) d.why = KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS;
             else d.state = KILN_MAP_CANVAS_OFF, d.why = KILN_MAP_CANVAS_WHY_FAULTED;
         }
-        left_out = left_out || d.limit;  // picked out, or cut part way
+        left_out = left_out || d.why == KILN_MAP_CANVAS_WHY_DRAW_LIMIT;
     }
     {
         std::lock_guard lk(canvas_mu());
@@ -740,9 +740,10 @@ void on_canvas_close_impl() {
                     s.drawn_session = f.session;
                     continue;
                 }
-                if (t_hud_limited && c.limit) continue;  // the draw pass's answer stands
+                // the draw pass's answer stands
+                if (t_hud_limited && c.why == KILN_MAP_CANVAS_WHY_DRAW_LIMIT) continue;
             }
-            c.state = d.state, c.why = d.why, c.limit = d.limit;
+            c.state = d.state, c.why = d.why;
             if (d.state == KILN_MAP_CANVAS_DRAWN) {
                 s.drawn_session = f.session;
                 c.canvas_w = f.canvas_w, c.canvas_h = f.canvas_h;
@@ -811,7 +812,6 @@ void map_canvas_frame_end(bool aborted) {
     for (MapCanvas& c : s.list) {
         c.state = KILN_MAP_CANVAS_WAITING;
         c.why = KILN_MAP_CANVAS_WHY_SCREEN;
-        c.limit = false;
     }
 }
 
@@ -1020,7 +1020,7 @@ KilnResult KILN_CALL map_canvas_info(KilnHandle canvas, KilnMapCanvasInfo* out) 
                     reason = canvas_why_text(r.why);
                 } else {
                     r.state = c->state, r.why = c->why;
-                    reason = c->limit ? kLimitText : canvas_why_text(c->why);
+                    reason = canvas_why_text(c->why);
                 }
             }
         }
