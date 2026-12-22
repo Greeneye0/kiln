@@ -249,13 +249,50 @@ public sealed class NetChannel : IDisposable
     /// <summary>Largest message on this channel (bytes, after encoding); never above the server's limit.</summary>
     public int MaxMessageBytes { get; }
 
-    internal ModContext? Owner { get; }
+    /// <summary>The mod it closes with (null: Kiln's). Set again only when a shared channel changes hands (<see cref="NetEngine.Open"/>).</summary>
+    internal ModContext? Owner { get; set; }
+    /// <summary>A live mod opened it with no mod on the thread (its own thread, a timer, the rest of an await), which 33.x filed as
+    /// Kiln's: every such call of its name and version shares it, and so does Kiln's own.</summary>
+    internal bool FiledAsKilns { get; init; }
+    /// <summary>The other mods that share it (<see cref="FiledAsKilns"/>, or Kiln's own), in the order they asked: when the
+    /// owner unloads it is the next one's, not closed. Under <see cref="NetEngine.Lock"/>.</summary>
+    internal readonly List<ModContext> Sharers = [];
     internal ushort ServerId;  // id the server assigned (server role)
     internal bool Closed;
     internal readonly Dictionary<ushort, MessageType> ById = new();
     internal readonly Dictionary<Type, MessageType> ByType = new();
     internal NetRawHandler? Raw;
+    internal ModContext? RawOwner;
     private ushort _nextMessage;
+
+    /// <summary>Whose code <paramref name="handler"/> is, to run it as and to drop it with: the channel's owner; on one that mods
+    /// share, the mod whose code it (or the message type) is.</summary>
+    private ModContext? HandlerOwner(Delegate? handler, Type? message) =>
+        (Shared
+            ? (handler is null ? null : ModContext.OwnerOf(handler)) ?? (message is null ? null : ModContext.OwnerOfAssembly(message.Assembly))
+            : null) ?? Owner;
+
+    // More than one mod may hold it, so one mod's unload does not close it.
+    private bool Shared => Owner is null || FiledAsKilns;
+
+    // A mod that unloaded registers on a shared channel, which its unload did not close: nothing is kept (it would run the
+    // mod's code, and nothing would take it out again).
+    private bool Late(string api, ModContext? owner) => Shared && !Closed && owner is not null && ModContext.LateCall(api, owner);
+
+    /// <summary>A mod that shares the channel unloaded, the channel stays: its message types and its raw handler go. Under
+    /// <see cref="NetEngine.Lock"/>.</summary>
+    internal void Forget(ModContext mod)
+    {
+        Sharers.Remove(mod);
+        foreach (var mt in ById.Values.Where(m => ReferenceEquals(m.Owner, mod)).ToArray())
+        {
+            ById.Remove(mt.Id);
+            ByType.Remove(mt.Type);
+        }
+        if (!ReferenceEquals(RawOwner, mod)) return;
+        Raw = null;
+        RawOwner = null;
+    }
 
     internal sealed class MessageType
     {
@@ -265,6 +302,8 @@ public sealed class NetChannel : IDisposable
         public required Func<ReadOnlyMemory<byte>, object> Decode;
         public required Action<object, NetContext>? Handler;
         public required NetDirection Direction;
+        /// <summary>The mod the handler runs as; its unload takes the message type out of a shared channel.</summary>
+        public required ModContext? Owner;
     }
 
     /// <summary>Traffic counters for this channel, summed over all peers. <c>MessagesIn</c> and <c>BytesIn</c> count messages
@@ -280,6 +319,8 @@ public sealed class NetChannel : IDisposable
         ArgumentNullException.ThrowIfNull(decode);
         lock (NetEngine.Lock)
         {
+            var owner = HandlerOwner(handler, typeof(T));
+            if (Late("NetChannel.Register", owner)) return this;
             if (ById.ContainsKey(id)) throw new ArgumentException($"channel {Name}: message id {id} is taken");
             if (ByType.ContainsKey(typeof(T))) throw new ArgumentException($"channel {Name}: {typeof(T).Name} is registered");
             var mt = new MessageType
@@ -294,6 +335,7 @@ public sealed class NetChannel : IDisposable
                 },
                 Handler = handler is null ? null : (o, c) => handler((T)o, c),
                 Direction = direction,
+                Owner = owner,
             };
             ById[id] = mt;
             ByType[typeof(T)] = mt;
@@ -381,7 +423,13 @@ public sealed class NetChannel : IDisposable
     /// <summary>Receives every message of this channel whose id has no registered type (raw bytes).</summary>
     public NetChannel OnRaw(NetRawHandler handler)
     {
-        Raw = handler;
+        lock (NetEngine.Lock)
+        {
+            var owner = HandlerOwner(handler, null);
+            if (Late("NetChannel.OnRaw", owner)) return this;
+            Raw = handler;
+            RawOwner = owner;
+        }
         return this;
     }
 
