@@ -1367,7 +1367,7 @@
         "sigdb/symbols/server.d/build.json:433-530",
         "native/services/build/fog_jobs.h:120-146",
         "native/services/build/fog_jobs.cpp:148-199",
-        "docs/re/build.md:1040-1104"
+        "docs/re/build.md:1055-1119"
       ],
       "confidence": "checked",
       "note": "Default on (kiln/config/build.json fogJobOverflow: true): nothing changes while the queue never fills. Off with one warning when the feature, a constant or a hook is missing; off for the session when the game's push does not take a job back into a free slot."
@@ -1680,11 +1680,11 @@
         "native/services/build/props.cpp:999",
         "native/services/build/props.cpp:775",
         "native/services/build/props.cpp:805",
-        "native/services/build/props.cpp:1050",
-        "native/services/build/props.cpp:1153",
-        "native/services/build/props.cpp:1279",
-        "native/services/build/prop_bounds_core.h:65",
-        "native/services/build/prop_bounds_core.h:156"
+        "native/services/build/props.cpp:1060",
+        "native/services/build/props.cpp:1172",
+        "native/services/build/props.cpp:1298",
+        "native/services/build/prop_bounds_core.h:66",
+        "native/services/build/prop_bounds_core.h:159"
       ],
       "confidence": "checked",
       "note": "A hosted server step transforms the eight corners of every loaded part's model box by its CurrentTransform. Hide affects visibility only. When the incarnation ledger is available, the reader checks each measured part for replacement. A dedicated server lacks RenderModel resources and reports unknown."
@@ -1711,10 +1711,10 @@
       ],
       "evidence": [
         "native/services/build/props.cpp:861",
-        "native/services/build/props.cpp:1187",
-        "native/services/build/props.cpp:1106",
-        "native/services/build/props.cpp:1256",
-        "native/services/build/prop_bounds_core.h:211"
+        "native/services/build/props.cpp:1206",
+        "native/services/build/props.cpp:1125",
+        "native/services/build/props.cpp:1275",
+        "native/services/build/prop_bounds_core.h:216"
       ],
       "confidence": "checked",
       "note": "Compares the model bounds of loaded top-level props, including origins outside the query. Known hits remain in entity order. Complete requires an intact scan, known extents and resident query cells in one running session. It cannot establish collision clearance."
@@ -1745,13 +1745,13 @@
       ],
       "evidence": [
         "native/services/build/props.cpp:790",
-        "native/services/build/props.cpp:1028",
-        "native/services/build/props.cpp:1050",
-        "native/services/build/props.cpp:1153",
-        "native/services/build/props.cpp:1296",
-        "native/services/build/prop_colliders.h:35",
-        "native/services/build/prop_colliders.h:102",
-        "native/services/build/prop_colliders.h:204"
+        "native/services/build/props.cpp:1030",
+        "native/services/build/props.cpp:1060",
+        "native/services/build/props.cpp:1172",
+        "native/services/build/props.cpp:1315",
+        "native/services/build/prop_colliders.h:47",
+        "native/services/build/prop_colliders.h:120",
+        "native/services/build/prop_colliders.h:237"
       ],
       "confidence": "checked",
       "note": "Reads authored collision shapes from each loaded part's template by GUID and transforms them by its current world pose, including on a dedicated server. An unsupported shape, missing pose or replaced part leaves the box unknown. No claim about live physics registration."
@@ -1777,10 +1777,10 @@
         "KilnBuildApi.props_overlapping"
       ],
       "evidence": [
-        "native/services/build/props.cpp:1202",
-        "native/services/build/props.cpp:1254",
-        "native/services/build/props.cpp:1264",
-        "native/services/build/props.cpp:1302"
+        "native/services/build/props.cpp:1221",
+        "native/services/build/props.cpp:1273",
+        "native/services/build/props.cpp:1283",
+        "native/services/build/props.cpp:1321"
       ],
       "confidence": "checked",
       "note": "Compares the authored collider bounds of loaded top-level props, including origins outside the query. Known hits remain in entity order. A complete result requires known extents, an intact scan and resident query cells in one running session."

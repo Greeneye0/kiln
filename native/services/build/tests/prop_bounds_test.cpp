@@ -234,6 +234,11 @@ static void test_decide() {
     CHECK(!decide(miss, q0, q1).match_model && !decide(miss, q0, q1).undecided);
     CHECK(!decide(none, q0, q1).match_model && !decide(none, q0, q1).undecided);
     CHECK(decide(unknown, q0, q1).undecided && !decide(unknown, q0, q1).match_model);
+    // A bounded unknown is undecided only where its box meets the query, and never a match.
+    Extent far_bound{false, true, {{20, 20, 20}, {21, 21, 21}}, 4, true};
+    Extent touching{false, true, {{10, 5, 5}, {21, 6, 6}}, 4, true};
+    CHECK(!decide(far_bound, q0, q1).match_model && !decide(far_bound, q0, q1).undecided);
+    CHECK(decide(touching, q0, q1).undecided && !decide(touching, q0, q1).match_model);
 }
 
 static void test_quarter_turn_contact() {

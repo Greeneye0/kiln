@@ -838,7 +838,8 @@ client 27410447. All pairs below are server / client RVAs.
 - Across all 1,724 unique `ItemInfo.equipment.placedEntity` templates on Hotfix 9 (`27410843` / `27410447`), 170 are
   living/non-prop (excluded by `TemplateFamily` / ECS components), 1,475 decode with shapes, 9 lack
   `ColliderResourceComponent`, 64 have an empty shape list, 4 are multi-mode (`modes=11`) skeleton companions, and 2
-  (`Shelf_Secret_01`, `Shelf_Secret_02`) attach a dynamic collider to bone slot `Chest` and stay unknown (fail closed).
+  (`Shelf_Secret_01`, `Shelf_Secret_02`) attach a dynamic collider to bone slot `Chest`; their extent stays unknown
+  and is bounded (below).
   Zero single-mode Root templates have `enabled=false`, `colliderModeSetup.defaultMode=false`, or an unsupported shape
   subtype across all 12,454 templates on either build.
 
@@ -846,12 +847,26 @@ client 27410447. All pairs below are server / client RVAs.
 collider with a copy of the template's whole resource (kiln.assets `resource_data`, only where it is the address
 kiln.gamedata reads) and uses it only while the resource still holds those bytes. A collider's values and list
 headers lie inside the resource, so an edit, its revert, a clone's fields and a new world's data all change them;
-`find` still runs first, which lands a Gate write waiting for the entry. An unknown answer is not kept. All 12,454
+`find` still runs first, which lands a Gate write waiting for the entry. A bounded answer (below) is kept like a known
+one; a fully unknown one is not. All 12,454
 server `TemplateResource`s total 44.5 MB (median 1.3 KB, largest 49 KB). On Kiln 33.26 a real server took 202 to
 268 ms for one collider query with no match over 16,679 to 23,443 objects. On the host, with stub services, 24,000
 props over 1,500 real collider components went from 74 ms a call to 12 ms once kept (66 ms for the first call). The
 stubs leave out the game's own entity reads and gamedata's reflected walk; no in-game time was measured after the
 change.
+
+**Bounded colliders (33.27).** Of the 12,454 server templates on Hotfix 9, 1,477 are living, projectile or bait and
+10,977 can be props: 8,189 of those decode to one Root entry, 2,774 have no collider component, and 14 have shapes
+that all decode but cannot be placed. Three are the `Shelf_Secret_01/02/03` bookshelf doors (one box on slot `Chest`,
+at most 1.04 m from it). The other eleven have 11 modes: ten characters and one trap (at most 2.60 m). Their client
+models stay close to the model origin: the furthest bounding-box corner is 3.38 m for the shelves (`Shelf_Secret_03`;
+box -1.01 to 1.01 m wide, 0 to 3.20 m high), and no more than 4 m over the ten templates with a `ModelResource`, even
+with their `globalScale` (up to 1.3). kiln.build
+takes a slot to be at most 10 m from its part's origin at scale 1, adds the furthest point of any shape of any mode from
+its slot, and uses the cube of that radius (times the largest scale axis) around the part. A collider query leaves the
+prop undecided only when the box around that cube and the prop's other parts meets the query. The animated slot
+positions were not read; 10 m is a margin over the model sizes. A mod that gives such a template a far larger model,
+with the slot more than 10 m from the origin, would be missed outside that radius; longer shape offsets are counted.
 
 The query encloses the authored shapes at the current part transforms. It includes trigger shapes. A static
 collider can retain its initial pose after a transform edit or scale restoration as described above. Neither the

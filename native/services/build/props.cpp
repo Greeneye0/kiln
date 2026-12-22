@@ -1024,9 +1024,12 @@ uint32_t core_reason(uint32_t r) {
     return r ? r : uint32_t{KILN_BUILD_GEO_REASON_NOT_READY};
 }
 
-// The template read is shared within a scan. Each part contributes its own world transform.
+// The template read is shared within a scan. Each part contributes its own world transform. Answers why the part is not
+// known (0: it is). A part whose collider is bounded adds the cube it can reach and sets `held`: it is unknown, but
+// nothing of it is outside `into`.
 uint32_t add_colliders(Scan& scan, const KilnGamedataApi* gd, KilnEntity e, const Row& row,
-                       const RootPose* root, kpb::Extent* into) {
+                       const RootPose* root, kpb::Extent* into, bool* held) {
+    *held = false;
     if (row.link) return 0;
     if (!row.snap.has_template) return KILN_BUILD_GEO_REASON_COLLIDER;
     std::array<uint8_t, 16> key{};
@@ -1034,10 +1037,17 @@ uint32_t add_colliders(Scan& scan, const KilnGamedataApi* gd, KilnEntity e, cons
     auto [it, added] = scan.colliders.try_emplace(key);
     if (added) it->second = g_colliders.read(gd, scan.assets, key.data());
     const auto& c = it->second;
-    if (!c.known) return KILN_BUILD_GEO_REASON_COLLIDER;
-    if (c.shapes.empty()) return 0;
+    if (!c.known && !c.bounded) return KILN_BUILD_GEO_REASON_COLLIDER;
+    if (c.known && c.shapes.empty()) return 0;
     kpb::Pose pose{};
     if (!part_pose(e, root, &pose)) return KILN_BUILD_GEO_REASON_UNPLACED;
+    if (c.bounded) {
+        kpb::Box b{};
+        if (!kpb::reach_box(c.reach, pose, &b)) return KILN_BUILD_GEO_REASON_BAD_POSE;
+        kpb::unite(&into->box, &into->any, b);
+        *held = true;
+        return KILN_BUILD_GEO_REASON_COLLIDER;
+    }
     for (const auto& s : c.shapes) {
         kpb::Box b{};
         if (!kpb::shape_box(s, pose, &b)) return KILN_BUILD_GEO_REASON_BAD_POSE;
@@ -1054,11 +1064,20 @@ kpb::Extent measure_into(Scan& scan, const KilnModelRefApi* mr, const KilnGameda
     kpb::Extent extent{};
     kpb::Visibility visible{};
     if (gd) {
+        bool bounded = true;
         for (KilnEntity e : ids) {
-            extent.reason = add_colliders(scan, gd, e, scan.rows.at(e), e == root ? &pose : nullptr, &extent);
-            if (extent.reason) break;
+            bool held = false;
+            const uint32_t why = add_colliders(scan, gd, e, scan.rows.at(e), e == root ? &pose : nullptr, &extent, &held);
+            if (!why) continue;
+            if (!extent.reason) extent.reason = why;
+            // A part with no bound makes the prop unknown everywhere. Otherwise the parts after this one still count.
+            if (!held) {
+                bounded = false;
+                break;
+            }
         }
         extent.known = !extent.reason;
+        extent.bounded = !extent.known && bounded;
     } else {
         std::vector<kpb::Part> parts;
         parts.reserve(ids.size());

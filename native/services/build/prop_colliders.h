@@ -25,13 +25,25 @@ struct Shape {
     float offset[3]{}, rotation[4]{}, half[3]{}, radius = 0, length = 0;
 };
 
+// known: `shapes` is the body, at the part's origin. bounded: every shape reads, but the template hangs them on another
+// slot or has several modes, so only how far they can be from the part is known. Neither: nothing is known.
 struct Collider {
     bool known = false;
     std::vector<Shape> shapes;
+    bool bounded = false;
+    double reach = 0;  // bounded: the furthest point of any shape, of any mode, from its slot; metres at scale 1
 };
+
+// The furthest point of a shape from the origin its offset is from, however the two are turned.
+inline double shape_reach(const Shape& s) {
+    const double at = std::hypot(double{s.offset[0]}, double{s.offset[1]}, double{s.offset[2]});
+    if (s.kind == Shape::BoxShape) return at + std::hypot(double{s.half[0]}, double{s.half[1]}, double{s.half[2]});
+    return at + std::fabs(double{s.length}) + s.radius;
+}
 
 // Gamedata decodes blob variants by their reflected names and includes the
 // inherited offset and orientation. Reject the whole template on a bad part.
+// Only a lone Root mode can be placed. Any other body that reads is bounded.
 inline Collider decode_collider(std::string_view text) {
     using Json = nlohmann::json;
     auto num = [](const Json& a, float* p) {
@@ -50,34 +62,40 @@ inline Collider decode_collider(std::string_view text) {
         const auto root = Json::parse(text, nullptr, false);
         if (root.is_discarded() || root.at("type") != "keen::ecs::ColliderResourceComponent") return {};
         const auto& modes = root.at("value").at("colliders");
-        if (!modes.is_array() || modes.size() != 1 || modes[0].at("attachmentSlot") != "Root") return {};
-        const auto& shapes = modes[0].at("dataArray");
-        if (!shapes.is_array()) return {};
-        Collider result{true, {}};
-        for (const auto& data : shapes) {
-            Shape s{};
-            const auto& rot = data.at("orientation");
-            if (data.at("enabled") != true || !xyz(data.at("offset"), s.offset) || !xyz(rot, s.rotation) ||
-                !num(rot.at("w"), &s.rotation[3])) return {};
-            const Rotation orientation(s.rotation);
-            if (!std::isfinite(orientation.norm2) || orientation.norm2 <= 1e-12) return {};
-            const auto& shape = data.at("shape");
-            const auto& kind = data.at("$type");
-            if (kind == "BoxColliderData") {
-                s.kind = Shape::BoxShape;
-                if (!xyz(shape.at("halfSize"), s.half)) return {};
-            } else {
-                if (kind == "SphereColliderData") s.kind = Shape::Sphere;
-                else if (kind == "CapsuleColliderData") s.kind = Shape::Capsule;
-                else if (kind == "CylinderColliderData") s.kind = Shape::Cylinder;
-                else return {};
-                // Gamedata flattens a one-member scalar struct (sphere radius).
-                const auto& radius = s.kind == Shape::Sphere && shape.is_number() ? shape : shape.at("radius");
-                if (!num(radius, &s.radius) || s.radius < 0) return {};
-                if (s.kind != Shape::Sphere)
-                    if (!num(shape.at("length"), &s.length)) return {};
+        if (!modes.is_array() || modes.empty()) return {};
+        const bool placeable = modes.size() == 1 && modes[0].at("attachmentSlot") == "Root";
+        Collider result{};
+        result.known = placeable;
+        result.bounded = !placeable;
+        for (const auto& mode : modes) {
+            const auto& shapes = mode.at("dataArray");
+            if (!shapes.is_array()) return {};
+            for (const auto& data : shapes) {
+                Shape s{};
+                const auto& rot = data.at("orientation");
+                if (data.at("enabled") != true || !xyz(data.at("offset"), s.offset) || !xyz(rot, s.rotation) ||
+                    !num(rot.at("w"), &s.rotation[3])) return {};
+                const Rotation orientation(s.rotation);
+                if (!std::isfinite(orientation.norm2) || orientation.norm2 <= 1e-12) return {};
+                const auto& shape = data.at("shape");
+                const auto& kind = data.at("$type");
+                if (kind == "BoxColliderData") {
+                    s.kind = Shape::BoxShape;
+                    if (!xyz(shape.at("halfSize"), s.half)) return {};
+                } else {
+                    if (kind == "SphereColliderData") s.kind = Shape::Sphere;
+                    else if (kind == "CapsuleColliderData") s.kind = Shape::Capsule;
+                    else if (kind == "CylinderColliderData") s.kind = Shape::Cylinder;
+                    else return {};
+                    // Gamedata flattens a one-member scalar struct (sphere radius).
+                    const auto& radius = s.kind == Shape::Sphere && shape.is_number() ? shape : shape.at("radius");
+                    if (!num(radius, &s.radius) || s.radius < 0) return {};
+                    if (s.kind != Shape::Sphere)
+                        if (!num(shape.at("length"), &s.length)) return {};
+                }
+                if (placeable) result.shapes.push_back(s);
+                else result.reach = std::max(result.reach, shape_reach(s));
             }
-            result.shapes.push_back(s);
         }
         return result;
     } catch (const Json::exception&) {
@@ -123,7 +141,7 @@ inline Collider read_collider(const KilnGamedataApi* gd, uint32_t id) {
 // event, and another loader may write game memory itself), so an entry is used only while the template's resource still
 // holds the bytes it was read from, at the address kiln.gamedata reads it at. A collider's values and list headers all
 // lie inside that resource, so a data edit, its revert, a waiting Gate write, a clone's fields or a new world's other
-// data changes those bytes. An unknown answer is never kept. Tick thread only.
+// data changes those bytes. A bounded answer is kept like a known one; a fully unknown one never is. Tick thread only.
 class KeptColliders {
 public:
     using Copy = bool (*)(void* dst, const void* src, size_t n);  // a guarded read of game memory
@@ -149,7 +167,7 @@ public:
         // Copied before the read, compared after it: an entry never pairs an answer with other bytes.
         auto bytes = resource(assets, guid, entry.address);
         Collider c = read_collider(gd, entry.id);
-        if (c.known && !bytes.empty() && holds(entry.address, bytes))
+        if ((c.known || c.bounded) && !bytes.empty() && holds(entry.address, bytes))
             entries_.emplace(key, Entry{entry.address, std::move(bytes), c});
         return c;
     }
@@ -197,6 +215,21 @@ private:
     std::map<std::array<uint8_t, 16>, Entry> entries_;
     std::vector<uint8_t> now_;
 };
+
+// Where a slot can be from the origin of its part, in metres at scale 1. A margin, far past the models that carry such
+// colliders (docs/re/build.md, "Prop collider boxes").
+// kiln-game-value: not a game value: Kiln's own margin over the models measured on Hotfix 9
+inline constexpr double kSlotReach = 10.0;
+
+// The cube around a part that holds a bounded collider, wherever on the body its slot is and however it is turned. The
+// widest scale axis counts: a slot sits in the model's frame, where each axis may be scaled.
+inline bool reach_box(double reach, const Pose& pose, Box* out) {
+    if (!valid_pose(pose)) return false;
+    const double r = (kSlotReach + reach) * std::max({std::fabs(double{pose.scale[0]}), std::fabs(double{pose.scale[1]}),
+                                                      std::fabs(double{pose.scale[2]})});
+    for (int a = 0; a < 3; ++a) out->min[a] = pose.pos[a] - r, out->max[a] = pose.pos[a] + r;
+    return finite3(out->min) && finite3(out->max);
+}
 
 // Box and sphere centres are offsets from the part origin. The axial
 // shapes run from the offset along their rotated local +Y by a signed length.

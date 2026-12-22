@@ -95,7 +95,9 @@ public sealed record PropGeometry(PlacedProp Prop, WorldAabb? Model, bool? HasVi
 /// <param name="Matches">Every prop known to match, ascending entity id. Known matches are listed even when the answer is
 /// incomplete.</param>
 /// <param name="Complete">True when every loaded candidate was decided and the query cells were resident. An unloaded
-/// prop outside those cells might still reach the box. This does not establish placement clearance.</param>
+/// prop outside those cells might still reach the box. This does not establish placement clearance. A collider query can
+/// decide some props whose extent is unknown: a prop whose shapes can be read but not placed (they hang on a slot other
+/// than the root, or the template has several modes) is no match when it cannot reach the box.</param>
 /// <param name="Reason">Why the answer is incomplete, as players read it; empty when <paramref name="Complete"/>.</param>
 public sealed record PropOverlap(IReadOnlyList<PropGeometry> Matches, bool Complete, string Reason)
 {
@@ -181,7 +183,9 @@ public static partial class Build
     /// <paramref name="min"/> and <paramref name="max"/> (corners in any order), read on the server world's step (a host's
     /// too). Every loaded prop is compared by its extent, never by its origin: a large prop whose origin is outside the box
     /// still matches. Known matches are listed even when another prop's extent is unknown; <see cref="PropOverlap.Complete"/>
-    /// says whether the list is all of them. Since 0.2.0-dev.33.3.</summary>
+    /// says whether the list is all of them. A collider query rules out by distance a prop whose shapes can be read but not
+    /// placed, such as a secret bookshelf door; it stays undecided near the box and is never a match. Since
+    /// 0.2.0-dev.33.3.</summary>
     /// <remarks>Scans the loaded entities even for a small box. More than 1,024 matches require a second scan.
     /// Use <see cref="PropExtent.Collider"/> for authored shapes, including on dedicated servers. Each match
     /// carries just the requested extent. A matching box cannot establish a physics contact or placement clearance.</remarks>

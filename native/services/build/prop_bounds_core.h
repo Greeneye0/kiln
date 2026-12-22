@@ -7,7 +7,8 @@
 // position + R(q) * (scale ∘ p): nonuniform scale in the model's frame, then the rotation, then the translation. All
 // eight corners are moved and enclosed, so a rotated box gives its true enclosing world box, never a moved local one.
 // Unknown is never empty: a part whose model or placement is not
-// known makes the whole prop's model extent unknown (null), and an overlap query that met it is incomplete.
+// known makes the whole prop's model extent unknown (null), and an overlap query that met it is incomplete. The one
+// exception is a bounded extent (Extent::bounded, collider queries only): unknown, but it cannot reach outside its box.
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -133,9 +134,11 @@ inline constexpr uint32_t kReasonBadBox = 0x101;    // a part's box or pose did 
 
 struct Extent {
     bool known = false;  // the union below is the complete extent of every part (or the prop is known to have none)
-    bool any = false;    // known and at least one part has a box
+    bool any = false;    // at least one box is in the union
     Box box{};
     uint32_t reason = 0;  // !known: why
+    // !known, but nothing of the prop is outside `box`: it holds the known parts and all that each other part can reach.
+    bool bounded = false;
 };
 
 struct Visibility {
@@ -208,8 +211,11 @@ struct Decision {
     bool undecided = false;
 };
 
+// An unknown prop is undecided wherever it is, unless it is bounded and wholly outside the query: then it is decided, no
+// match. It is never a match on the strength of its known parts.
 inline Decision decide(const Extent& model, const double qmin[3], const double qmax[3]) {
-    return {model.known && model.any && overlaps(model.box, qmin, qmax), !model.known};
+    if (model.known) return {model.any && overlaps(model.box, qmin, qmax), false};
+    return {false, !model.bounded || overlaps(model.box, qmin, qmax)};
 }
 
 // Distinct props by (entity, incarnation): an entity id the engine reused for a new incarnation is a different prop;
