@@ -176,7 +176,7 @@ typedef struct KilnCreatureControlTarget {
     uint32_t size;     /* set to sizeof(KilnCreatureControlTarget) before calling */
     KilnEntity target; /* the held target, 0 = none */
     uint32_t flags;    /* KILN_CREATURE_CT_* */
-    uint32_t reserved;
+    uint32_t reserved; /* 0 */
 } KilnCreatureControlTarget;
 
 /* Villager commands (npc_command): the game's NpcCommandEvent, read by npc_active_behavior; it addresses an NPC by NpcId

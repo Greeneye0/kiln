@@ -118,7 +118,7 @@ public static unsafe partial class Queries
     /// <summary>What the shared ray budget (64 rays and 500 microseconds of ray time a server step by default, for every mod and Kiln
     /// itself) gave in the last finished step: the totals, the limits, and each user's rays, refusals and time. Kiln's own
     /// counts: it asks the game nothing, uses no ray, and needs no voxel ray. Since 1.0.</summary>
-    /// <returns>The reading; null when no server world runs on this thread yet, or the kiln.queries in use is older than
+    /// <returns>The reading; null when no server world runs on this thread yet, or kiln.queries is not loaded or older than
     /// 1.0.</returns>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [ServerOnly, TickThreadOnly]
