@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 // kiln.content's new items as a game client's UI needs them (0.2.0-dev.29.15): their name in a language (Kiln.Items'
-// Items.DisplayName finds NameOf by reflection) and the UI texture the game draws for them (Kiln.Ui's item icons). Read from
+// Items.DisplayName finds NameOf by reflection) and the UI texture the game draws for them (Kiln.Ui's item icons).
+// Since 1.0 each item is asked of kiln.content by itself (ItemDefinitions): right at the first ask and after every change, on any
+// thread, never waiting and never reading the other items. The listing below then only serves the live item references (ItemRefOf,
+// in the background), and everything with an older kiln.content, as in 33.24: read from
 // kiln.content's listing of definitions (definitions(): "displayName", the definition's "texts", "iconGuid", "baseGuid"),
-// in the background: an answer never waits for the listing, which takes kiln.content's store lock. One exception: an ask for a
-// definition whose listing is older than kiln.content's definitions (definition_version, since 1.0) reads the listing once on the
-// asking thread, so an item answers by its definition at once however it was added (NewContent.Define, a registry add, a data
-// pack, content sync), and by its new one after a redefinition or a withdrawal. An ask for any other id (a game item, an unknown
-// id) never reads there. With an older kiln.content, only an item NewContent.Define registered (Defined) does, as in 33.24.
+// in the background: an answer never waits for the listing, which takes kiln.content's store lock. One exception (33.24): a miss
+// for an item registered since the listing was read (NewContent.Define -> Defined) reads the listing once on the asking thread, so
+// the item's name and description answer from its definition at once (Items.DisplayNameIn / DescriptionIn were null until a later
+// background read, which looked like "until the world runs"). A miss for any other id never reads there.
 using System.Text.Json;
 
 namespace Kiln;
@@ -43,72 +45,16 @@ internal static class ContentNames
     private static int _unchanged;    // reads in a row that found the same listing (or none)
     private static long _defines;        // items registered through NewContent.Define since the start (Defined)
     private static long _listedDefines;  // _defines when the read of the published listing began: older reads never replace it
-    // kiln.content's definition version when the read of the published listing began (0: none, or an older kiln.content): older
-    // reads never replace it, and a definition's ask reads again when the version has moved past it
-    private static ulong _listedVersion;
-    // Only for an older kiln.content, without definition_version (33.24's rule): the items NewContent.Define registered since the
-    // published listing's read began (id -> its registration's _defines). A miss for one of them reads on the asking thread.
+    // the items registered since the published listing's read began (id -> its registration's _defines): only a miss for one of them
+    // reads on the asking thread; a miss for any other id (a game item, an unknown id) keeps to the background reads, never waits
     private static readonly Dictionary<uint, long> Fresh = new();
 
-    /// <summary>NewContent.Define registered the item <paramref name="id"/>: with an older kiln.content, the next miss for it reads the
-    /// listing on the asking thread (once), whatever <see cref="Stale"/> says, so the item answers from its definition at once.
-    /// (definition_version says the same of every definition.)</summary>
+    /// <summary>NewContent.Define registered the item <paramref name="id"/>: the next miss for it reads the listing on the asking thread
+    /// (once), whatever <see cref="Stale"/> says, so the item answers from its definition at once.</summary>
     internal static void Defined(uint id)
     {
+        if (ItemDefinitions.On) return;  // kiln.content tells of every definition itself
         lock (Gate) Fresh[id] = ++_defines;
-    }
-
-    // kiln.content's definition_version (since 1.0) for an item id (0: every definition); null with an older kiln.content
-    // (header.size smaller) or none. Never under Gate: it is a native call.
-    private static unsafe (int Rc, ulong Version)? DefinitionVersion(uint id)
-    {
-        var t = Content.T;
-        if (!ContentNative.HasDefinitionVersion(t)) return null;
-        ulong version = 0;
-        var rc = t->DefinitionVersion(id, &version);
-        return (rc, version);
-    }
-
-    // Whether this ask for an item id reads the listing on the asking thread: it is a definition and the published listing is older
-    // than the definitions, or the listing still has it and it is none now (taken out). Never for a game item or an unknown id.
-    private static bool Outdated(uint id)
-    {
-        if (DefinitionVersion(id) is not { } now)
-            lock (Gate) return Fresh.ContainsKey(id) && !_defs.ContainsKey(id);  // an older kiln.content: as in 33.24
-        if (now.Rc == ContentNative.Ok)
-            lock (Gate) return now.Version > _listedVersion;
-        lock (Gate)
-            if (!_defs.ContainsKey(id)) return false;
-        return DefinitionsChanged();
-    }
-
-    // Whether the definitions changed since the published listing's read began (false with an older kiln.content).
-    private static bool DefinitionsChanged()
-    {
-        if (DefinitionVersion(0) is not { Rc: ContentNative.Ok } all) return false;
-        lock (Gate) return all.Version > _listedVersion;
-    }
-
-    // Reads the listing on this thread. A background read under way may have begun before the change: this one publishes over it,
-    // never the other way round.
-    private static void ReadHere()
-    {
-        bool running;
-        lock (Gate)
-        {
-            running = _reading != null;
-            if (!running) _reading = Task.CompletedTask;  // Find/FindNow meanwhile see a read under way
-        }
-        try
-        {
-            ReadListing(clearReading: !running);
-        }
-        finally
-        {
-            if (!running)
-                lock (Gate)
-                    if (ReferenceEquals(_reading, Task.CompletedTask)) _reading = null;
-        }
     }
 
     /// <summary>How long a miss waits before the listing is read again: 2 s after a read that found something new, then
@@ -123,17 +69,36 @@ internal static class ContentNames
     internal static Func<long> Clock = () => Environment.TickCount64;
 
     /// <summary>The definition of a new item with this id, or null (none, or the listing is being read: asked again, it
-    /// answers). A definition whose listing is old is read now (<see cref="Outdated"/>); any other miss reads the listing again in
-    /// the background, at most every <see cref="Stale"/>.</summary>
+    /// answers). A miss reads the listing again in the background, at most every <see cref="Stale"/>. Since 1.0
+    /// <see cref="ItemDefinitions"/> answers, with no listing at all.</summary>
     public static Def? Find(uint id, bool refresh = false)
     {
-        if (Outdated(id)) ReadHere();
+        if (ItemDefinitions.On) return ItemDefinitions.Find(id);
+        bool running;
         lock (Gate)
         {
             _defs.TryGetValue(id, out var d);
-            if (d is null || refresh) RefreshIfDue(Stale);
-            return d;
+            if (d is not null || !Fresh.ContainsKey(id))
+            {
+                if (d is null || refresh) RefreshIfDue(Stale);
+                return d;
+            }
+            // a miss for an item registered since the listing was read: read now, on this thread (a background read under way may
+            // have begun before the registration; this one publishes over it, never the other way round)
+            running = _reading != null;
+            if (!running) _reading = Task.CompletedTask;
         }
+        try
+        {
+            ReadListing(clearReading: !running);
+        }
+        finally
+        {
+            if (!running)
+                lock (Gate)
+                    if (ReferenceEquals(_reading, Task.CompletedTask)) _reading = null;
+        }
+        lock (Gate) return _defs.GetValueOrDefault(id);
     }
 
     // Gate held. One background read supplies names, icons and live item references.
@@ -157,7 +122,7 @@ internal static class ContentNames
     /// <see cref="Stale"/>) and looks again.</summary>
     public static Def? FindNow(uint id)
     {
-        if (Outdated(id)) ReadHere();
+        if (ItemDefinitions.On) return ItemDefinitions.Find(id);
         Task running;
         // one look under the lock: a read that ended between a miss and a second look would leave no read to wait for
         // and a fresh read time, and the item that read found would be answered as missing
@@ -166,7 +131,7 @@ internal static class ContentNames
             if (_defs.TryGetValue(id, out var d)) return d;
             if (_reading == null)
             {
-                if (_readAt != 0 && Clock() - _readAt < Stale) return null;
+                if (_readAt != 0 && Clock() - _readAt < Stale && !Fresh.ContainsKey(id)) return null;
                 _reading = Task.Run(Read);
             }
             running = _reading;
@@ -182,8 +147,6 @@ internal static class ContentNames
     // runs beside it and keeps its mark
     private static void ReadListing(bool clearReading)
     {
-        // both taken before the listing is read, so a definition made during the read is read again
-        var version = DefinitionVersion(0) is { Rc: ContentNative.Ok } all ? all.Version : 0;
         long from;
         lock (Gate) from = _defines;
         Dictionary<uint, Def>? next = null;
@@ -199,14 +162,13 @@ internal static class ContentNames
         }
         lock (Gate)
         {
-            // a read that began before a later read's registration or change never replaces that read's listing
-            if (from >= _listedDefines && version >= _listedVersion)
+            // a read that began before a later read's registration never replaces that read's listing
+            if (from >= _listedDefines)
             {
                 if (next != null) _defs = next;
                 _unchanged = json != null && json != _lastListing ? 0 : _unchanged + 1;
                 _lastListing = next == null ? null : json;
-                _listedDefines = from;  // also when it failed: the misses go back to the background reads and their backoff,
-                _listedVersion = version;  // and a version is read once
+                _listedDefines = from;  // also when it failed: the misses go back to the background reads and their backoff
                 if (Fresh.Count > 0)
                     foreach (var (id, at) in Fresh.ToArray())
                         if (at <= from) Fresh.Remove(id);  // in this listing (registered before its read began)
@@ -230,11 +192,11 @@ internal static class ContentNames
             _unchanged = 0;
             _defines = 0;
             _listedDefines = 0;
-            _listedVersion = 0;
             Fresh.Clear();
             ListingOverride = null;
             Clock = () => Environment.TickCount64;
         }
+        ItemDefinitions.ResetForTests();
     }
 
     /// <summary>The items of a definitions() listing.</summary>
@@ -247,24 +209,8 @@ internal static class ContentNames
         var adopted = new List<(uint Id, string Name, bool Registered)>();
         foreach (var e in doc.RootElement.EnumerateArray())
         {
-            if (Str(e, "kind") != "item" || !Guid.TryParse(Str(e, "guid"), out var guid)) continue;
-            var id = NewContent.IdOf(guid);
-            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var descriptions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            string? display = Str(e, "displayName"), registryId = null;
-            if (e.TryGetProperty("definition", out var body) && body.ValueKind == JsonValueKind.Object)
-            {
-                display ??= Str(body, "displayName");
-                if (Str(body, "registryKind") is "items" or null) registryId = Str(body, "registryId");
-                if (Str(body, "description") is { } all) descriptions["*"] = all;
-                if (body.TryGetProperty("texts", out var texts) && texts.ValueKind == JsonValueKind.Object)
-                    foreach (var t in texts.EnumerateObject())
-                    {
-                        if (t.Value.ValueKind != JsonValueKind.Object) continue;
-                        if (Str(t.Value, "name") is { Length: > 0 } n) names[t.Name.Trim()] = n;
-                        if (Str(t.Value, "description") is { } d) descriptions[t.Name.Trim()] = d;
-                    }
-            }
+            if (ParseItem(e) is not { } item) continue;
+            var (id, registryId) = (item.Id, item.RegistryId);
             string? itemRef = null;
             var state = Str(e, "state");
             if ((state is "registered" or "pending" or "error") && !(e.TryGetProperty("placeholder", out var ph) && ph.ValueKind == JsonValueKind.True)
@@ -278,8 +224,7 @@ internal static class ContentNames
                 else if (Str(e, "owner") != "server sync" && ItemRegistryNames.ModRef(mod, name) is { } legacy)
                     adopted.Add((id, legacy, state == "registered"));
             }
-            map[id] = new Def(id, guid, Ref(Str(e, "iconGuid")), Ref(Str(e, "baseGuid")), display is { Length: > 0 } ? display : null, names,
-                Str(e, "iconFile") is { Length: > 0 }) { Descriptions = descriptions, RootBase = Hex(Str(e, "rootBase")), RegistryId = registryId, ItemRef = itemRef };
+            map[id] = item with { ItemRef = itemRef };
         }
         // registry_entries_adopt reserves every explicit id first, then nc_front_end_entries walks the same store order.
         // Reserve names even before an item registers in a world. Only registered items supply cost references.
@@ -292,12 +237,37 @@ internal static class ContentNames
         return map;
     }
 
+    /// <summary>One item as definitions() and item_definitions() give it, without its live reference; null for anything
+    /// else.</summary>
+    internal static Def? ParseItem(JsonElement e)
+    {
+        if (Str(e, "kind") != "item" || !Guid.TryParse(Str(e, "guid"), out var guid)) return null;
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var descriptions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        string? display = Str(e, "displayName"), registryId = null;
+        if (e.TryGetProperty("definition", out var body) && body.ValueKind == JsonValueKind.Object)
+        {
+            display ??= Str(body, "displayName");
+            if (Str(body, "registryKind") is "items" or null) registryId = Str(body, "registryId");
+            if (Str(body, "description") is { } all) descriptions["*"] = all;
+            if (body.TryGetProperty("texts", out var texts) && texts.ValueKind == JsonValueKind.Object)
+                foreach (var t in texts.EnumerateObject())
+                {
+                    if (t.Value.ValueKind != JsonValueKind.Object) continue;
+                    if (Str(t.Value, "name") is { Length: > 0 } n) names[t.Name.Trim()] = n;
+                    if (Str(t.Value, "description") is { } d) descriptions[t.Name.Trim()] = d;
+                }
+        }
+        return new Def(NewContent.IdOf(guid), guid, Ref(Str(e, "iconGuid")), Ref(Str(e, "baseGuid")), display is { Length: > 0 } ? display : null, names,
+            Str(e, "iconFile") is { Length: > 0 }) { Descriptions = descriptions, RootBase = Hex(Str(e, "rootBase")), RegistryId = registryId };
+    }
+
     private static string? Str(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
     private static Guid? Ref(string? text) => Guid.TryParse(text, out var g) && g != Guid.Empty ? g : null;
 
-    private static uint? Hex(string? text) =>
+    internal static uint? Hex(string? text) =>
         text is { Length: > 2 } && text.StartsWith("0x", StringComparison.OrdinalIgnoreCase) &&
         uint.TryParse(text.AsSpan(2), System.Globalization.NumberStyles.HexNumber, null, out var v) && v != 0 ? v : null;
 
@@ -352,25 +322,28 @@ internal static class ContentNames
 
     /// <summary>Kiln.Items' items registry names ask this (by reflection, since 0.2.0-dev.32.37) for the item a registry add made
     /// under a mod's Kiln id (<c>"my-mod:frost_lance"</c>): its item id, or null (none, or another thread is reading the listing).
-    /// A miss reads the listing again on this thread, at once when the definitions changed since it was read (since 1.0), else at
-    /// most every <see cref="Stale"/> (one native copy of the definitions, no waiting on another thread): the registry's DisplayName
-    /// of an item added a moment ago is its own at the first ask, not a name made from its id that Kiln.Api would keep for ten
-    /// seconds (lane G review, lab run6).</summary>
+    /// A miss reads the listing again on this thread, at most every <see cref="Stale"/> (one native copy of the definitions, no
+    /// waiting on another thread): the registry's DisplayName of an item added a moment ago is its own at the first ask, not a
+    /// name made from its id that Kiln.Api would keep for ten seconds (lane G review, lab run6). Since 1.0
+    /// <see cref="ItemDefinitions"/> answers: a miss copies what changed since the last one, never the listing.</summary>
     internal static uint? ItemOfRegistryId(string kilnId)
     {
-        uint? hit;
-        lock (Gate) hit = RegistryItem(kilnId);
-        if (hit is { } id)
+        if (ItemDefinitions.On) return ItemDefinitions.ItemOf(kilnId);
+        lock (Gate)
         {
-            if (!Outdated(id)) return id;  // else it was redefined or taken out since the listing was read
+            if (RegistryItem(kilnId) is { } hit) return hit;
+            if (_reading != null || (_readAt != 0 && Clock() - _readAt < Stale)) return null;
+            _reading = Task.CompletedTask;  // this thread reads (Read clears it); Find/FindNow meanwhile see a read under way
         }
-        else
+        try
         {
-            var changed = DefinitionsChanged();  // only a name here: any change may have added it
+            Read();
+        }
+        finally
+        {
             lock (Gate)
-                if (!changed && (_reading != null || (_readAt != 0 && Clock() - _readAt < Stale))) return RegistryItem(kilnId);
+                if (ReferenceEquals(_reading, Task.CompletedTask)) _reading = null;
         }
-        ReadHere();
         lock (Gate) return RegistryItem(kilnId);
     }
 
@@ -396,7 +369,8 @@ internal static class ContentNames
         {
             var baseId = NewContent.IdOf(b);
             Def? next;
-            lock (Gate) _defs.TryGetValue(baseId, out next);  // no read for a game item's id: it is the root
+            if (ItemDefinitions.On) next = ItemDefinitions.Find(baseId);
+            else lock (Gate) _defs.TryGetValue(baseId, out next);  // no read for a game item's id: it is the root
             if (next is null) return baseId;
             if (next.RootBase is { } r) return r;
             if (next.BaseGuid is not { } nb) return null;

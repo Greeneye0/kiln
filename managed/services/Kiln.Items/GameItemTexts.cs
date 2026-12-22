@@ -159,10 +159,10 @@ public static unsafe partial class Items
     /// itself; the tooltip of a building tool's slot, which holds the shape or brush last picked with it, describes the tool:
     /// <c>Items.DescriptionIn(Items.ShownAs(item), language)</c> (since 0.2.0-dev.32.1).
     /// </summary>
-    /// <remarks>Any thread, also a draw callback: it never waits for a read, but once for a mod's item asked right after it was
-    /// added or changed, which reads kiln.content's list of definitions on the asking thread so it answers at once (since
-    /// 0.2.0-dev.33.24 after NewContent.Define; since 1.0 also after a registry add, a data pack, a redefinition or a withdrawal).
-    /// </remarks>
+    /// <remarks>Any thread, also a draw callback: it never waits for a read, a world being built or a data pack. A mod's item
+    /// answers by its own definition from the first ask on, however it was added, and by its new one at the next ask after a change
+    /// (since 1.0; in 0.2.0-dev.33.24 only after NewContent.Define). One whose definition gives no text has its base item's once a
+    /// world has built it.</remarks>
     [AnyThread]
     public static string? DescriptionIn(ItemId item, string? language) => DescriptionCore(item, language, true);
 
@@ -194,10 +194,10 @@ public static unsafe partial class Items
     /// <see cref="DisplayName(ItemId)"/> does; what a slot shows is <c>Items.DisplayNameIn(Items.ShownAs(item), language)</c>
     /// (since 0.2.0-dev.32.1: a building tool's slot holds the shape or brush last picked with it and shows the tool).
     /// </summary>
-    /// <remarks>Any thread, also a draw callback: it never waits for a read, but once for a mod's item asked right after it was
-    /// added or changed, which reads kiln.content's list of definitions on the asking thread so it answers at once (since
-    /// 0.2.0-dev.33.24 after NewContent.Define; since 1.0 also after a registry add, a data pack, a redefinition or a withdrawal).
-    /// </remarks>
+    /// <remarks>Any thread, also a draw callback: it never waits for a read, a world being built or a data pack. A mod's item
+    /// answers by its own definition from the first ask on, however it was added, and by its new one at the next ask after a change
+    /// (since 1.0; in 0.2.0-dev.33.24 only after NewContent.Define). One whose definition gives no text has its base item's once a
+    /// world has built it.</remarks>
     [AnyThread]
     public static string? DisplayNameIn(ItemId item, string? language)
     {

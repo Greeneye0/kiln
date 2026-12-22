@@ -64,7 +64,7 @@ internal static class ShownItems
     }
 
     /// <summary>The item shown for <paramref name="id"/> with <paramref name="flags"/>, a kiln.content item's root base asked
-    /// only when the table swaps it and the item is no game item (kiln.content's listing is read again on a miss, as
+    /// only when the table swaps it and the item is no game item (as
     /// ItemNames.Known does). Any thread; never waits.</summary>
     internal static uint AsShown(uint id, uint flags)
     {
