@@ -8,7 +8,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${KILN_OUT:-$here/../../../build}/sf-tests
 mkdir -p "$out"
-cxx=${CXX:-$(command -v clang++ || command -v g++)}
+# clang, not the runners' CXX=g++: g++ makes an error of a date buffer that only an absurd year would overflow
+cxx=${KILN_CLANGXX:-clang++}
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   -I"$here/../src" -I"$here/../../../third_party" -o "$out/sf_startup_pass_test" "$here/startup_pass_test.cpp"
 "$out/sf_startup_pass_test"

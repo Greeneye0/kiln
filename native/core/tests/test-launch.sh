@@ -31,7 +31,8 @@ boot_src=${KILN_BOOT_SRC:-$src/boot.cpp}
 api_src=${KILN_API_SRC:-$src/api.cpp}
 launch_boot_src=${KILN_LAUNCH_BOOT_SRC:-$src/launch_boot.cpp}
 repeat=${KILN_TEST_REPEAT:-1}
-cxx=${CXX:-clang++}
+# clang, not the runners' CXX=g++: g++ makes an error of an enum and an integer in one "? :"
+cxx=${KILN_CLANGXX:-clang++}
 common=(-std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -I"$src" -I"$here/../abi" -I"$here/../../third_party")
 
 python3 -I - "$boot_src" "$out" <<'PY'
