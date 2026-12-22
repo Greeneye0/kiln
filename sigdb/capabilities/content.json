@@ -1194,7 +1194,7 @@
         "GameDataRegistry.GetBudget"
       ],
       "evidence": [
-        "native/services/content/gamedata_api.cpp:590-595"
+        "native/services/content/gamedata_api.cpp:592-597"
       ],
       "confidence": "checked",
       "note": "reported available with the table; answers how many buff clones fit (a read)"
@@ -1253,7 +1253,7 @@
         "GameDataRegistry.GetRegistration"
       ],
       "evidence": [
-        "native/services/content/gamedata_api.cpp:590-595",
+        "native/services/content/gamedata_api.cpp:592-597",
         "native/services/content/gamedata_clones.cpp:2107-2115",
         "native/services/content/gamedata_clones.cpp:2107-2115"
       ],
@@ -1584,7 +1584,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_gamedata.h:50",
-        "native/services/content/gamedata_api.cpp:582"
+        "native/services/content/gamedata_api.cpp:584"
       ],
       "confidence": "checked"
     },
