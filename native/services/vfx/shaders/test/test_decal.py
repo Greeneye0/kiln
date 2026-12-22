@@ -310,9 +310,22 @@ class NoAppend(unittest.TestCase):
     def test_invisible_or_degenerate(self):
         nan, inf = float("nan"), float("inf")
         for b in (decal_block(color=(1, 1, 1, 0.0)), decal_block(half=(0.0, 1.0, 1.0)), decal_block(half=(1.0, 1.0, 1e-7)),
-                  decal_block(half=(nan, 1.0, 1.0)), decal_block(color=(nan, 1, 1, 1)), decal_block(offset=(inf, 0.0, 0.0)),
-                  decal_block(half=(1e30, 1e30, 1e30))):
-            self.nothing(b)
+                  decal_block(half=(nan, 1.0, 1.0)), decal_block(half=(inf, 1.0, 1.0)), decal_block(color=(nan, 1, 1, 1)),
+                  decal_block(offset=(inf, 0.0, 0.0)), decal_block(offset=(1e30, 0.0, 0.0))):
+            with self.subTest(block=b.hex()[24:]):
+                self.nothing(b)
+
+    def test_a_huge_size_is_clamped_to_the_world(self):
+        w = world(decal_block(half=(1e30, 1e30, 1e30)))
+        w.tick()
+        self.assertEqual(count(w), 1)
+        self.assertAlmostEqual(record(w)["sphere"][3], 16000.0 * math.sqrt(3.0), delta=1.0)
+
+    def test_black_is_a_colour(self):
+        w = world(decal_block(color=(0.0, 0.0, 0.0, 0.5)))
+        w.tick()
+        self.assertEqual(count(w), 1)
+        self.assertEqual(record(w)["color"], (0.0, 0.0, 0.0, 0.5))
 
     def test_hidden_draws_nothing_but_ages(self):
         w = world(decal_block(lifetime=0.05))

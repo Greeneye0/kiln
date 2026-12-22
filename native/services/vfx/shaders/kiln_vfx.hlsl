@@ -23,6 +23,8 @@
 [[vk::binding(10, 1)]] RWByteAddressBuffer g_pointLightSortData;               // {f32 distance, u32 index}
 [[vk::binding(13, 1)]] RWByteAddressBuffer g_emitterStates;                    // VfxEmitterState, stride 32
 [[vk::binding(17, 1)]] ByteAddressBuffer   g_vfxMeshes;                        // VfxMeshLayout, stride 32
+[[vk::binding(35, 1)]] RWByteAddressBuffer g_decalList;                        // ForwardDecalData, stride 112 (kiln_decal)
+[[vk::binding(36, 1)]] RWByteAddressBuffer g_decalSortData;                    // {u32 key, u32 index}; a higher key paints on top
 [[vk::binding(39, 1)]] ByteAddressBuffer   g_chunkUpdate;                      // VfxChunkUpdateBuffer, stride 68
 [[vk::binding(40, 1)]] ByteAddressBuffer   g_instanceParameters;               // VfxCombinedEffectParameters, stride 128
 [[vk::binding(41, 1)]] ByteAddressBuffer   g_resourceDataBuffer;
@@ -47,6 +49,8 @@ struct KilnPush { uint data; uint breadcrumbMarkerOffset; };
 #define KU_TRANSPARENT_SHADED_COUNT 0x240
 #define KU_POINT_LIGHT_CAP        0x25c
 #define KU_POINT_LIGHT_COUNT      0x260
+#define KU_DECAL_CAP              0x264
+#define KU_DECAL_COUNT            0x268
 #define KU_EXPOSURE_CORRECTION    0x288
 #define KU_CAMERA_POSITION        0x294
 #define KU_CAMERA_WORLD_POSITION  0x2a4
