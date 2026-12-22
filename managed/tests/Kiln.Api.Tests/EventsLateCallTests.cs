@@ -412,6 +412,23 @@ public sealed class EventsLateCallTests : KilnTest
         Assert.False(Backend.Logged("after the mod unloaded"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void What_a_service_subscribes_when_it_starts_inside_a_mods_call_is_Kilns_for_good(bool gone)
+    {
+        var mod = NewMod("caller");
+        if (gone) mod.Retire();  // the dead instance still on the thread
+        As(mod, StartAService);
+        var sub = Assert.Single(Events.Subscriptions, s => s.Type == typeof(ServerStoppingEvent));
+        Assert.Equal(("kiln", true), (sub.Owner, sub.Active));
+        mod.Retire();
+        Assert.True(sub.Active);
+        var ran = sub.Stats.Calls;
+        Events.Post(new ServerStoppingEvent(1, "test"));
+        Assert.Equal(ran + 1, sub.Stats.Calls);  // for everyone else, after the unload
+    }
+
     [Fact]
     public void Kilns_first_place_stays_Kilns_on_what_is_left_of_an_unloaded_mod()
     {

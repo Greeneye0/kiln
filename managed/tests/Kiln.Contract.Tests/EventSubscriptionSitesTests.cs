@@ -9,6 +9,9 @@
 //   itself calls OnBeforeMods (internal: never a mod's, and never a late call);
 // - listed below by name, with who answers for the owner: a handler passed on from a variable, one that holds a delegate, and
 //   Events.Register, whose object is a mod's.
+// With a mod on the thread the subscription is that mod's (one service does that on purpose), so a start inside a mod's call
+// must take the mod off first. The second test reads that from the source: the method clears it before it subscribes, or the
+// class is listed with why no mod can be there.
 // The sites it found, with their calling and handler assemblies: EventSubscriptionSites.tsv beside the test (and its output).
 using System.Reflection;
 using System.Reflection.Emit;
@@ -32,6 +35,56 @@ public sealed class EventSubscriptionSitesTests(ITestOutputHelper output)
         ["Kiln.Ui EmfCanvases RenderFrameEvent"] = "its own Draw, through the seam its tests replace",
         ["Kiln.Abilities LiveGemBackend ImpactSignalEvent"] = "the registry's own signal handler, through its backend seam",
         ["Kiln.Terrain BuildTerrainBackend WorldSavedEvent"] = "Kiln.Terrain's own follow-up to the next save",
+    };
+
+    private const string Tick = "only Kiln's service tick gets there, which runs with no mod (ServiceTick.Run)",
+        Start = "a start class's: Kiln's first service tick runs it, or the host before the mods load, with no mod";
+
+    /// <summary>Classes that subscribe in a method that does not take the mod off the thread itself, by "assembly class", with why
+    /// none is there. A row may outlive its site: a start block that begins to clear the mod needs no change here.</summary>
+    private static readonly Dictionary<string, string> NoModThere = new(StringComparer.Ordinal)
+    {
+        ["Kiln.Abilities GemCraftingGate"] = Tick,
+        ["Kiln.Abilities LiveGemBackend"] = "GemRegistry's start clears it",
+        ["Kiln.Audio AudioRelay"] = "Start clears it",
+        ["Kiln.Blocks AbilityRuntime"] = Tick,
+        ["Kiln.Blocks BlockRuntime"] = Tick,
+        ["Kiln.Blocks BlocksStartup"] = Tick,
+        ["Kiln.Blocks ConfigTooltip"] = "GearKeep's start clears it",
+        ["Kiln.Blocks ContainerRuntime"] = Tick,
+        ["Kiln.Blocks EffectActions"] = Tick,
+        ["Kiln.Blocks InteractRuntime"] = Tick,
+        ["Kiln.Blocks LootRuntime"] = Tick,
+        ["Kiln.Blocks PlayerTriggers"] = Tick,
+        ["Kiln.Blocks ScreenBlocks"] = Tick,
+        ["Kiln.Blocks StationGuard"] = Tick + ", or the pump of the players' held actions, which that tick runs",
+        ["Kiln.Blocks StationsCore"] = Tick,
+        ["Kiln.Blocks StatusControls"] = Tick,
+        ["Kiln.Chat NativeCommands"] = Start,
+        ["Kiln.Combat ActionSpeedState"] = "NOT YET: the first mod that sets an action speed owns it, as in 33.23; its start block clears the mod with the late calls of Kiln.Combat",
+        ["Kiln.Combat Combat"] = "the native event batch, which runs with no mod",
+        ["Kiln.Content Content"] = Tick,
+        ["Kiln.Creatures HealthFloors"] = "Set clears it",
+        ["Kiln.Gameplay GrappleNet"] = Start,
+        ["Kiln.Gameplay MissingItemsGate"] = Tick,
+        ["Kiln.Host LibraryRuntime"] = "the mod's own object, with the mod on the thread",
+        ["Kiln.Host ModManager"] = "the mod's own object, with the mod on the thread",
+        ["Kiln.Items AmmoSelectGuard"] = Tick + ", or the pump of the players' held actions, which that tick runs",
+        ["Kiln.Map MapOfferRuntime"] = "MapRuntime.EnsureStarted clears it",
+        ["Kiln.Map NativeMapActionsRuntime"] = "MapRuntime.EnsureStarted clears it",
+        ["Kiln.ModValues ModValuesStream"] = "the service's start clears it",
+        ["Kiln.Pets PetsStartup"] = Start,
+        ["Kiln.Players PlayerGearVisibilityRuntime"] = Start,
+        ["Kiln.Quests NativeQuests"] = "the engine's start clears it (Start), or Kiln's service tick, which runs with no mod (PlaceNpc)",
+        ["Kiln.Quests QuestCharacters"] = "the engine's start clears it",
+        ["Kiln.Quests WorldProgressPump"] = Tick,
+        ["Kiln.Rules RulesRuntime"] = "Start clears it (AsKiln)",
+        ["Kiln.Rules RulesSkillCost"] = Start,
+        ["Kiln.Rules RuleZoneRuntime"] = "Subscribe clears it (Neutral)",
+        ["Kiln.Saves ServerCharacters"] = Start,
+        ["Kiln.Terrain BuildTerrainBackend"] = "the mod's on purpose: a follow-up to the next save that holds the mod's plans and goes with it",
+        ["Kiln.Vfx VfxRelay"] = "Start clears it",
+        ["Kiln.Visuals VisualsRuntime"] = "EnsureStarted clears it",
     };
 
     internal sealed record Site(string Caller, string Class, string Event, string? Handler, string HandlerText, string? Problem)
@@ -140,38 +193,81 @@ public sealed class EventSubscriptionSitesTests(ITestOutputHelper output)
 
     private static string Managed([CallerFilePath] string self = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(self)!, "..", ".."));
 
-    // The sites the source has, per project (Kiln.TestKit is a harness: it runs with the tests and is no service).
-    private static SortedDictionary<string, int> InSource()
+    /// <summary>A place in the source, and whether the method around it takes the mod off the thread first.</summary>
+    private sealed record Place(string Project, string Class, string Where, bool Clears);
+
+    // The sites the source has (Kiln.TestKit is a harness: it runs with the tests and is no service).
+    private static List<Place> InSource()
     {
         var managed = Managed();
-        var found = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        var found = new List<Place>();
         foreach (var project in Directory.GetDirectories(Path.Combine(managed, "services")).Concat(Directory.GetDirectories(managed, "Kiln.*")))
         {
             var name = Path.GetFileName(project);
             if (name is "Kiln.TestKit" or "Kiln.Analyzers") continue;
-            var count = 0;
             foreach (var file in Directory.EnumerateFiles(project, "*.cs", SearchOption.AllDirectories))
             {
-                if (Path.GetRelativePath(project, file).Replace('\\', '/').Split('/')[..^1].Any(p => p is "obj" or "bin" or "tests")) continue;
+                var relative = Path.GetRelativePath(project, file).Replace('\\', '/');
+                if (relative.Split('/')[..^1].Any(p => p is "obj" or "bin" or "tests")) continue;
                 var text = File.ReadAllText(file);
                 if (!text.Contains("Events.", StringComparison.Ordinal)) continue;
-                count += CSharpSyntaxTree.ParseText(text, new CSharpParseOptions(LanguageVersion.Preview)).GetRoot().DescendantNodes()
-                    .OfType<InvocationExpressionSyntax>()
-                    .Count(i => i.Expression is MemberAccessExpressionSyntax { Name.Identifier.Text: "On" or "OnBeforeMods" or "Register" } m &&
-                                m.Expression is IdentifierNameSyntax { Identifier.Text: "Events" } or MemberAccessExpressionSyntax { Name.Identifier.Text: "Events" });
+                found.AddRange(InSource(text).Select(s => new Place(name, s.Class, $"{relative}:{s.Line}", s.Clears)));
             }
-            if (count > 0) found[name] = count;
         }
         return found;
     }
+
+    private static IEnumerable<(string Class, int Line, bool Clears)> InSource(string text) =>
+        CSharpSyntaxTree.ParseText(text, new CSharpParseOptions(LanguageVersion.Preview)).GetRoot().DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
+            .Where(i => i.Expression is MemberAccessExpressionSyntax { Name.Identifier.Text: "On" or "OnBeforeMods" or "Register" } m &&
+                        m.Expression is IdentifierNameSyntax { Identifier.Text: "Events" } or MemberAccessExpressionSyntax { Name.Identifier.Text: "Events" })
+            .Select(i => (i.Ancestors().OfType<BaseTypeDeclarationSyntax>().Last().Identifier.Text,
+                i.GetLocation().GetLineSpan().StartLinePosition.Line + 1, Clears(i)));
+
+    // Whether no mod is on the thread at a site, by its own method: the site is in a lambda handed to a helper that runs it as
+    // Kiln, or the last thing before it that changed the thread's mod took it off (WithoutModFlow does not: it is the flow only).
+    private static bool Clears(InvocationExpressionSyntax site)
+    {
+        if (site.Ancestors().OfType<InvocationExpressionSyntax>().Any(AsKiln)) return true;
+        if (site.Ancestors().FirstOrDefault(a => a is BaseMethodDeclarationSyntax or AccessorDeclarationSyntax) is not { } method) return false;
+        var cleared = false;
+        foreach (var node in method.DescendantNodes().Where(n => n.SpanStart < site.SpanStart).OrderBy(n => n.SpanStart))
+            if (node is AssignmentExpressionSyntax set && NameOf(set.Left) == "CurrentMod") cleared = IsNull(set.Right);
+            else if (node is InvocationExpressionSyntax call)
+                cleared = NameOf(call.Expression) switch
+                {
+                    "SwitchTo" => IsNull(call.ArgumentList.Arguments[0].Expression),
+                    "AsKiln" when call.ArgumentList.Arguments.Count == 0 => true,  // a scope
+                    "Restore" => false,
+                    _ => cleared,
+                };
+        return cleared;
+    }
+
+    private static bool AsKiln(InvocationExpressionSyntax helper) => NameOf(helper.Expression) switch
+    {
+        "RunAs" or "As" => helper.ArgumentList.Arguments is [var mod, ..] && IsNull(mod.Expression),
+        "Neutral" or "AsKiln" => true,
+        _ => false,
+    };
+
+    private static bool IsNull(ExpressionSyntax value) => value.IsKind(SyntaxKind.NullLiteralExpression);
+
+    private static string NameOf(ExpressionSyntax e) => e switch
+    {
+        MemberAccessExpressionSyntax m => m.Name.Identifier.Text,
+        SimpleNameSyntax n => n.Identifier.Text,
+        _ => "",
+    };
 
     // ---- the tests ----
 
     [Fact]
     public void Every_subscription_Kiln_makes_is_its_own_or_is_listed_with_its_owner()
     {
-        var source = InSource();
-        Assert.True(source.Values.Sum() > 150, $"only {source.Values.Sum()} sites in the source: the scan reads the wrong folder");
+        var source = InSource().CountBy(p => p.Project).OrderBy(p => p.Key, StringComparer.Ordinal).ToList();
+        Assert.True(source.Sum(p => p.Value) > 150, $"only {source.Sum(p => p.Value)} sites in the source: the scan reads the wrong folder");
         var sites = new List<Site>();
         var counted = new List<string>();
         foreach (var (name, expected) in source)
@@ -200,6 +296,38 @@ public sealed class EventSubscriptionSitesTests(ITestOutputHelper output)
             string.Join("\n", open.Where(s => !Listed.ContainsKey(s.Key)).Select(s => $"{s.Key}: {s.Problem}")));
         var stale = Listed.Keys.Except(open.Select(s => s.Key)).ToList();
         Assert.True(stale.Count == 0, "rows of Listed that name no site any more: " + string.Join(", ", stale));
+    }
+
+    [Fact]
+    public void No_mod_is_on_the_thread_where_a_service_subscribes()
+    {
+        var places = InSource();
+        var left = places.Where(p => !p.Clears).ToList();
+        output.WriteLine($"{places.Count} places: {places.Count - left.Count} take the mod off themselves, {left.Count} are listed by class:");
+        foreach (var group in left.GroupBy(p => $"{p.Project} {p.Class}").OrderBy(g => g.Key, StringComparer.Ordinal))
+            output.WriteLine($"{group.Key}\t{NoModThere.GetValueOrDefault(group.Key, "?")}\t{string.Join(", ", group.Select(p => p.Where))}");
+        var open = left.Where(p => !NoModThere.ContainsKey($"{p.Project} {p.Class}")).ToList();
+        Assert.True(open.Count == 0,
+            "a service that starts inside a mod's call subscribes as that mod, and its unload takes the handler away from everyone: set " +
+            "ModContext.CurrentMod to null around the start, or say in NoModThere why no mod is there:\n" +
+            string.Join("\n", open.Select(p => $"{p.Project} {p.Class}: {p.Where}")));
+    }
+
+    [Theory]
+    [InlineData("ModContext.CurrentMod = null; Events.On<E>(H);", true)]
+    [InlineData("var was = ModAttribution.Capture(); was.SwitchTo(null); try { Events.On<E>(H); } finally { was.Restore(); }", true)]
+    [InlineData("RunAs(null, () => { Events.On<E>(H); });", true)]
+    [InlineData("using var kiln = AsKiln(); Events.OnBeforeMods<E>(H);", true)]
+    [InlineData("Events.On<E>(H);", false)]
+    [InlineData("Events.On<E>(H); ModContext.CurrentMod = null;", false)]
+    [InlineData("ModContext.CurrentMod = null; Work(); ModContext.CurrentMod = was; Events.On<E>(H);", false)]
+    [InlineData("was.SwitchTo(mod); Events.On<E>(H);", false)]
+    [InlineData("RunAs(mod, () => Events.On<E>(H));", false)]
+    [InlineData("using var noModFlow = ModAttribution.WithoutModFlow(); Events.On<E>(H);", false)]
+    public void The_source_says_whether_the_mod_is_off_the_thread(string body, bool clears)
+    {
+        var (name, _, found) = Assert.Single(InSource("class Outer { class Inner { void Start() { " + body + " } } }"));
+        Assert.Equal(("Outer", clears), (name, found));
     }
 
     // The reader itself, on the shapes it must tell apart (this assembly is no service, so its rows say so first).
