@@ -1,8 +1,5 @@
 # Ui (Kiln.Ui): part 3 of 4
 
-## ToolInputEnd `0.2.44` — Why a tool input session ended (`ToolInputSession.Ended`).
-enum: None, Closed, GameMenu, Death, World, Unloaded
-
 ## ToolInputOptions `0.2.44` — What `ToolInput.Begin` holds back from the game and hands to the mod.
 - `Chords { get; init; } -> IReadOnlyCollection<KeyChord>` — Presses taken only with exactly these modifiers (Ctrl+Z, Shift+R); the same key with other modifiers goes on to the...
 - `DisplayName { get; init; } -> string?` — A name for kiln.log and the refusals of other sessions; null or empty: the mod's id.
