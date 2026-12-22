@@ -21,6 +21,7 @@ internal sealed class FakeMover : IPetMover
     public Func<WorldPosition, WorldPosition, PetRoute?> Router = (a, b) => new PetRoute([new WorldPosition((a.X + b.X) / 2, a.Y, (a.Z + b.Z) / 2), b]);
     public bool Ground = true, TargetAlive = true, TeleportMoves = true, InAir, Takes = true;
     public OwnerAir Air = OwnerAir.Flies;   // what InAir reads as
+    public double? GroundY;   // null: at the height asked for
     public int Searches;
     public int Pending;   // steps a path request stays pending
 
@@ -62,7 +63,7 @@ internal sealed class FakeMover : IPetMover
     public WorldPosition? SafeGround(WorldPosition near, double min, double max, PetDefinition def, EntityId owner, EntityId pet)
     {
         Searches++;
-        return Ground ? new WorldPosition(near.X + 2, near.Y, near.Z) : null;
+        return Ground ? new WorldPosition(near.X + 2, GroundY ?? near.Y, near.Z) : null;
     }
 
     public OwnerAir AirOf(EntityId owner) => InAir ? Air : OwnerAir.No;
@@ -332,6 +333,7 @@ public sealed class FollowTests : IDisposable
     {
         _m.InAir = true;
         _m.Router = (_, _) => null;
+        _m.GroundY = 0;
         _owner = _owner with { Position = new WorldPosition(20, 4, 0) };
         Step(60 * 9);
         Assert.Single(_m.Teleports);
