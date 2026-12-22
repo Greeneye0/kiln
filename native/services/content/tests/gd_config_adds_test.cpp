@@ -550,6 +550,37 @@ void registry_copy_of_a_config() {
     check(list_conflicts() == 0, "the registry's layer off: no conflict on the list");
 }
 
+// sync-over-edits: matchServer's put-back is the content sync's code layer, what the server sent its layer in the sync band above every
+// other. One list may hold both: the server's adds go after what the client has there, its value of a config wins over the client's
+// own, and each comes off with the sync's owner.
+void match_the_server_under_what_it_sent() {
+    const KilnOwner Z = 49, M = 50;
+    set_owner_label(Z, "server sync"), set_owner_label(M, "registry");
+    auto put_values = [&](KilnOwner o, uint64_t base, std::vector<std::pair<std::string, gjson>> values) {
+        std::lock_guard lock(store_mutex());
+        for (const auto& [at, v] : values) {
+            std::vector<std::string> errs;
+            const uint64_t seq = base ? base + (++g_n) : next_code_seq();
+            check(apply_value(o, seq, KILN_GD_SEQUENCES, ge, at, v, "sync", &errs) == 1 && errs.empty(), "applies " + at + (errs.empty() ? "" : ": " + errs[0]));
+        }
+        std::string err;
+        store_flush(&err);
+    };
+    check(sync_seq_base(Z, "server sync") == kSyncSeq && sync_seq_base(Z, kSyncPutBack) == 0 && sync_seq_base(M, "server sync") == 0,
+          "the sync's owner alone, and not its put-backs, has the sync band");
+    apply_packs({with(A, {{path(STAMINA), 11}}), with(B, {{path(SPECIAL), 7}})});
+    put_values(M, stack_seq(1), {{path(FOURTH), 3}, {path(MANA), 200}});  // a registry edit of the client's own, in the stack band
+    put_values(Z, sync_seq_base(Z, kSyncPutBack), {{path(STAMINA), {{"mul", 1}}}});
+    expect({{MANA, 200}, {FOURTH, 3}}, "put back: the packs' adds hidden, the registry's stays (it lies above, as before)");
+    put_values(Z, sync_seq_base(Z, "server sync"), {{path(THIRD), 5}, {path(MANA), 150}});
+    expect({{MANA, 150}, {FOURTH, 3}, {THIRD, 5}}, "the server's add after the client's, its value over the client's");
+    put_values(M, stack_seq(1), {{path(MANA), 400}});
+    expect({{MANA, 150}, {FOURTH, 3}, {THIRD, 5}}, "the client's mod writes again: the server's value stays");
+    drop_owner(Z);
+    expect({{MANA, 400}, {STAMINA, 11}, {SPECIAL, 7}, {FOURTH, 3}}, "left: the client's own again");
+    drop_owner(M);
+}
+
 // R1. {"reset": true} on a config this owner added, before a flush (one Content.Apply: the config is not in memory yet): its add
 // alone comes off, as after a flush; a reset of a config it never added takes none of its adds.
 void reset_before_a_flush() {
@@ -609,7 +640,8 @@ int main() {
     int failed = 0;
     for (const auto& [name, run] : std::vector<std::pair<const char*, void (*)()>>{
              {"two and three mods", two_and_three_mods}, {"unloading", unloading}, {"reloads", reloads}, {"same config twice", same_config_twice},
-             {"match the server", match_the_server}, {"code reset", code_reset},
+             {"match the server", match_the_server},
+             {"match the server under what it sent", match_the_server_under_what_it_sent}, {"code reset", code_reset},
              {"values of added configs are leaves", values_of_added_configs_are_leaves}, {"registry copy of a config", registry_copy_of_a_config},
              {"reset before a flush", reset_before_a_flush}, {"transaction rollback", transaction_rollback}}) {
         try {
