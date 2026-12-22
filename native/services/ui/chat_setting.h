@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// kiln.ui: the player's chat switches in kiln.json (chat_input_probe.cpp reads them once at start; host test
-// tests/overlay_mode_test.cpp). No windows.h.
+// kiln.ui: the player's chat switches in kiln.json (chat_input_probe.cpp reads them once at start, but for a LiveSetting;
+// host test tests/overlay_mode_test.cpp). No windows.h.
 //
 //   "ui": { "chatHistory": true }      Up/Down history in the game's chat field (off by default)
 //   "ui": { "chatCompletion": false }  Tab completion of Kiln commands (on by default since 0.2.0-dev.29.22)
@@ -12,6 +12,12 @@
 //
 // KILN_CHAT_HISTORY / KILN_CHAT_COMPLETION, where they are set, win (chat_input_probe_install).
 #pragma once
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <mutex>
+#include <string>
 #include <string_view>
 
 #include "nlohmann/json.hpp"
@@ -52,5 +58,58 @@ inline long long chat_setting_number(std::string_view kiln_json, const char* key
         return fallback;
     }
 }
+
+// A switch of kiln.json's "ui" section that works without a restart and may be asked for every frame, on any thread. The
+// file's time and size are looked at once in kCheckMs, and the file is read again only when they changed. chat_setting's
+// rules: `fallback` for a file, section or key that is missing, not readable or not a boolean.
+class LiveSetting {
+public:
+    static constexpr uint64_t kCheckMs = 500;
+    LiveSetting(const char* key, bool fallback) : key_(key), fallback_(fallback), value_(fallback) {}
+
+    // `file()` -> kiln.json's path; called only when the file is looked at.
+    template <typename File>
+    bool get(uint64_t now_ms, File&& file) {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (looked_ && now_ms - at_ms_ < kCheckMs) return value_;
+        looked_ = true;
+        at_ms_ = now_ms;
+        try {
+            const std::filesystem::path path = file();
+            std::error_code no_time, no_size;
+            // before the text is read: a change while it is being read is seen the next time
+            const auto time = std::filesystem::last_write_time(path, no_time);
+            const auto size = std::filesystem::file_size(path, no_size);
+            const bool there = !no_time && !no_size;
+            if (there && known_ && time == time_ && size == size_) return value_;
+            known_ = false;  // until the text was read: a file that could not be opened is tried again
+            value_ = fallback_;
+            if (!there) return value_;
+            std::ifstream in(path, std::ios::binary);
+            if (!in) return value_;
+            const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            ++reads_;
+            value_ = chat_setting(text, key_, fallback_);
+            time_ = time;
+            size_ = size;
+            known_ = !in.bad();
+        } catch (...) {
+            known_ = false;
+            value_ = fallback_;
+        }
+        return value_;
+    }
+    uint32_t reads() const { return reads_; }  // tests: how often the text was read
+
+private:
+    std::mutex mu_;
+    const char* key_;
+    bool fallback_, value_;
+    bool looked_ = false, known_ = false;
+    uint64_t at_ms_ = 0;
+    std::filesystem::file_time_type time_{};
+    std::uintmax_t size_ = 0;
+    uint32_t reads_ = 0;
+};
 
 }  // namespace kui

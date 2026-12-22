@@ -228,6 +228,8 @@ KilnResult chat_search_io(KilnUiChatSearch* io); // internal Ctrl+R search snaps
 int chat_env_switch(const char* name);            // an environment switch: 1 or 0, else -1 (chat_input_probe.cpp)
 bool chat_kiln_json_option(const char* key, bool fallback);  // kiln.json "ui": {key: bool}, read now (chat_setting.h)
 long long chat_kiln_json_number(const char* key, long long fallback);  // kiln.json "ui": {key: integer}, read now
+class LiveSetting;  // chat_setting.h: a switch that may be asked for every frame
+bool chat_kiln_json_live(LiveSetting& setting);  // its value, read again when kiln.json changed; any thread
 // The chat field with typing focus after this UI frame (1 HUD, 2 Social) and its rectangle in overlay pixels; false: none.
 // Game's UI thread, after chat_input_frame_end (chat_click.cpp).
 bool chat_field_focus(uint32_t* field, float px[4]);

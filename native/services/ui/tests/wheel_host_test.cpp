@@ -32,7 +32,7 @@ KilnHandle next_handle() { if (fail_open_allocation) throw std::bad_alloc{}; sta
 bool input_attached() { return g_attached; }
 bool input_key_held(uint32_t vk) { return vk < 256 && g_held[vk]; }
 static bool g_rings = true;  // kiln.json "ui": {"wheelRings": ...}
-bool chat_kiln_json_option(const char* key, bool fallback) { return std::strcmp(key, "wheelRings") == 0 ? g_rings : fallback; }
+bool chat_kiln_json_live(LiveSetting&) { return g_rings; }
 void key_name(uint32_t vk, char* out, size_t cap) { std::snprintf(out, cap, "Key%u", vk); }
 void vk_status(KilnUiStatus* out) {
     out->width = 1920;
@@ -662,6 +662,140 @@ int main() {
             click();
             CHECK(g_results == std::vector<int>{w[1]} && !kui::wheel_active());
             frame();
+        }
+        const auto labels_of = [](size_t i) {
+            const kui::Wheel& w = *kui::g_wheel;
+            return kwheel::with_group(w.groups[i].nearest, w.items[i]) + " | " + kwheel::with_group(w.groups[i].all, w.items[i]);
+        };
+        g_results.clear();
+        CHECK(kui::wheel_open_tree(7, &t, on_result, nullptr, &h) == KILN_OK);
+        CHECK(labels_of(0) == "Wolf (level 3): Call | Pets: Wolf (level 3): Call" && labels_of(2) == "Pets: Bear | Pets: Bear" &&
+              labels_of(5) == "Orders | Orders");
+        // the switch goes back on: this wheel stays as it is, the next one has its rings
+        kui::g_rings = true;
+        at(60, rf);
+        frame();
+        CHECK(kui::g_wheel->rings == 1);
+        click();
+        CHECK(g_results == std::vector<int>{8} && !kui::wheel_active());
+        frame();
+        CHECK(kui::wheel_open_tree(7, &t, on_result, nullptr, &h) == KILN_OK && kui::g_wheel->rings == 3 && kui::g_wheel->groups.empty());
+        // and off while rings are open: they stay
+        kui::g_rings = false;
+        at(0, r0);
+        frame();
+        at(0, r1);
+        frame();
+        click();
+        g_results.erase(g_results.begin());
+        CHECK(g_results == std::vector<int>{4} && !kui::wheel_active());
+        frame();
+        // cancel: Esc and a right click end the one ring at once (no ring to step back to)
+        for (const bool esc : {true, false}) {
+            g_results.clear();
+            CHECK(kui::wheel_open_tree(7, &t, on_result, nullptr, &h) == KILN_OK);
+            at(0, rf);
+            frame();
+            if (esc) CHECK(kui::wheel_on_key(key(VK_ESCAPE, true)));
+            else io.AddMouseButtonEvent(1, true);
+            frame();
+            io.AddMouseButtonEvent(1, false);
+            CHECK(g_results == std::vector<int>{-1} && !kui::wheel_active());
+            frame();
+        }
+        // the hold key: let go over a slice picks it; a tap leaves the wheel open for a click
+        t.hold_key = 'Q';
+        for (const bool tap : {false, true}) {
+            g_results.clear();
+            kui::g_held['Q'] = true;
+            CHECK(kui::wheel_open_tree(7, &t, on_result, nullptr, &h) == KILN_OK);
+            if (tap) at(0, 0);
+            else at(240, rf);
+            frame();
+            kui::g_now += tap ? 50 : 2000;
+            kui::g_held['Q'] = false;
+            kui::wheel_on_key(key('Q', false));
+            frame();
+            if (tap) {
+                CHECK(g_results.empty() && kui::wheel_active());
+                at(240, rf);
+                frame();
+                click();
+            }
+            CHECK(g_results == std::vector<int>{6} && !kui::wheel_active());
+            frame();
+        }
+        t.hold_key = 0;
+        // 300 entries in 3 groups (more than Lua's 256 and a flat wheel of 64), two of them with the same text, one group
+        // whose entries have no text: every page picks the caller's index
+        {
+            std::vector<std::string> text;
+            for (int i = 0; i < 303; ++i) text.push_back(i == 0 ? "Pets" : i == 1 ? "Mounts" : i == 2 ? "Blank" : i % 3 == 2 ? "" : "Wolf");
+            std::vector<KilnUiWheelItem> many;
+            for (int i = 0; i < 303; ++i) many.push_back({S(text[static_cast<size_t>(i)].c_str()), i < 3 ? -1 : i % 3, 0});
+            KilnUiWheelTree mt = t;
+            mt.items = many.data();
+            mt.count = 303;
+            for (const int shown : {0, 7, 8, 64, 100, 199, 200, 257, 299}) {  // by group: 100 each, in the caller's order
+                g_results.clear();
+                CHECK(kui::wheel_open_tree(7, &mt, on_result, nullptr, &h) == KILN_OK);
+                CHECK(kui::g_wheel->items.size() == 300);
+                CHECK(labels_of(0) == "Pets: Wolf | Pets: Wolf" && labels_of(100) == "Mounts: Wolf | Mounts: Wolf" && labels_of(200) == "Blank | Blank");
+                at(0, 0);
+                frame();
+                for (int p = 0; p < shown / 8; ++p) {
+                    io.AddMouseWheelEvent(0, -1);
+                    frame();
+                }
+                frame();
+                const int on_page = shown / 8 == 299 / 8 ? 300 % 8 : 8;
+                at(360.0f / static_cast<float>(on_page) * static_cast<float>(shown % 8), rf);
+                frame();
+                click();
+                CHECK(g_results == std::vector<int>{3 + shown % 100 * 3 + shown / 100} && !kui::wheel_active());
+                frame();
+            }
+        }
+        // kiln-emf's group wheel (emf.wheel_group with two sections): the sections' titles, their entries, a group in one
+        {
+            const KilnUiWheelItem group[] = {{S("Pets"), -1, 0}, {S("Tools"), -1, 0}, {S("Wolf (out)"), 0, 0}, {S("Dismiss"), 2, 0},
+                                             {S("Attack"), 2, 0}, {S("Bear"), 0, 0}, {S("Axe"), 1, 0}};
+            KilnUiWheelTree gt = t;
+            gt.items = group;
+            gt.count = 7;
+            const char* const slices[] = {"Wolf (out): Dismiss | Pets: Wolf (out): Dismiss", "Wolf (out): Attack | Pets: Wolf (out): Attack",
+                                          "Pets: Bear | Pets: Bear", "Tools: Axe | Tools: Axe"};
+            const int picks[] = {3, 4, 5, 6};
+            for (int i = 0; i < 4; ++i) {
+                g_results.clear();
+                CHECK(kui::wheel_open_tree(7, &gt, on_result, nullptr, &h) == KILN_OK && labels_of(static_cast<size_t>(i)) == slices[i]);
+                at(90.0f * static_cast<float>(i), rf);
+                frame();
+                click();
+                CHECK(g_results == std::vector<int>{picks[i]});
+                frame();
+            }
+        }
+        // the longest labels, Latin and not, on a Steam Deck: the path under the wheel stays on the screen
+        for (const char* letter : {"W", "\xE9\xAD\x94"}) {
+            std::string longest;
+            while (longest.size() + std::strlen(letter) <= 250) longest += letter;
+            KilnUiWheelItem deep[3];
+            for (int i = 0; i < 3; ++i) deep[i] = {KilnStr{longest.data(), longest.size()}, i - 1, 0};
+            KilnUiWheelTree dt = t;
+            dt.items = deep;
+            dt.count = 3;
+            g_results.clear();
+            CHECK(kui::wheel_open_tree(7, &dt, on_result, nullptr, &h) == KILN_OK);
+            io.DisplaySize = ImVec2(1280, 800);
+            io.AddMousePosEvent(640, 400 - (one.r[0] + one.r[1]) / 2 * 800 / H);
+            kui::g_now += 16;
+            ImGui::NewFrame();
+            kui::wheel_frame(1280, 800, 1.0f);
+            ImGui::Render();
+            CHECK(outside(1280, 800) <= 1.5f);
+            io.DisplaySize = ImVec2(W, H);
+            CHECK(kui::wheel_active() && kui::wheel_close(h) == KILN_OK);
         }
         g_results.clear();
         kui::g_rings = true;

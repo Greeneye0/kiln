@@ -1700,10 +1700,12 @@ typedef struct KilnUiApi {
                                            KilnHandle* out);
     /* Additive size-guarded tail (since 1.0; check header.size >= offsetof(KilnUiApi, wheel_rings_shown) + sizeof(void*)
      * and the pointer). Any thread. True while a wheel with sub-entries shows them as outer rings: the player's switch,
-     * kiln.json "ui": {"wheelRings": true} (the default; the launcher's Settings), read at each call. False: the player
-     * switched them off, and wheel_open_tree shows the same entries to pick as one ring, each entry without sub-entries
-     * with the labels of the entries it is under before its own ("Beasts: Wolf: Dismiss"), 8 per page; fn's choice is
-     * the same index into `items`. A mod needs this only to choose its own labels or to build a shorter wheel. */
+     * kiln.json "ui": {"wheelRings": true} (the default; the launcher's Settings), which works
+     * without a restart. Cheap enough for every frame: the file is looked at at most twice a second and read only when it
+     * changed. False: the player switched them off, and wheel_open_tree shows the same entries to pick as one ring, 8 per
+     * page, each entry without sub-entries after the label of the entry it is under ("Wolf: Dismiss"); the text under the
+     * wheel has all of them ("Beasts: Wolf: Dismiss"). fn's choice is the same index into `items`. A wheel that is open
+     * stays as it is. A mod needs this only to choose its own labels or to build a shorter wheel. */
     bool(KILN_CALL* wheel_rings_shown)(void);
 } KilnUiApi;
 

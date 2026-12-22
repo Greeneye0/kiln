@@ -300,7 +300,7 @@ inline Tree flat_tree(int count) {
 
 // The entries without sub-entries in the order the rings show them: each first-ring entry, followed by what is under
 // it. What a wheel with sub-entries shows as one ring where the player switched the outer rings off (kiln.json
-// "ui": {"wheelRings": false}); `flat_label` is the text of each.
+// "ui": {"wheelRings": false}); `flat_group` is what stands before the text of each.
 inline std::vector<int32_t> leaves_in_order(const Tree& t) {
     std::vector<int32_t> out;
     std::vector<int32_t> stack(t.roots.rbegin(), t.roots.rend());
@@ -314,16 +314,37 @@ inline std::vector<int32_t> leaves_in_order(const Tree& t) {
     return out;
 }
 
-// `entry`'s label after the labels of the entries it is under: "Beasts: Wolf: Dismiss". An entry above it that has no
-// text adds nothing.
-inline std::string flat_label(const Tree& t, const std::vector<std::string>& labels, int entry) {
-    std::string out;
-    for (int n = entry; n >= 0 && n < t.count(); n = t.parent[static_cast<size_t>(n)]) {
+// "Wolf (out)" and "Dismiss" -> "Wolf (out): Dismiss"; a side without text adds nothing.
+inline std::string with_group(std::string_view group, std::string_view name) {
+    std::string out(group);
+    if (!group.empty() && !name.empty()) out += ": ";
+    return out += name;
+}
+
+// The labels of the entries `entry` is under: the nearest one, for its slice ("Wolf"), and all of them, for the text
+// under the wheel ("Beasts: Wolf"). An entry above it that has no text adds nothing.
+struct FlatGroup {
+    std::string nearest, all;
+};
+inline FlatGroup flat_group(const Tree& t, const std::vector<std::string>& labels, int entry) {
+    FlatGroup out;
+    for (int n = t.parent[static_cast<size_t>(entry)]; n >= 0; n = t.parent[static_cast<size_t>(n)]) {
         const std::string& l = labels[static_cast<size_t>(n)];
-        if (n == entry) out = l;
-        else if (!l.empty()) out = l + ": " + out;
+        if (out.nearest.empty()) out.nearest = l;
+        out.all = with_group(l, out.all);
     }
     return out;
+}
+
+// with_group in at most `max_px`: the group is shortened first and then left out, so that the entry's own name (what
+// tells one group's slices apart) stays readable.
+template <typename Measure>
+std::string fit_with_group(std::string_view group, std::string_view name, float max_px, Measure measure) {
+    const std::string whole = with_group(group, name);
+    if (measure(whole) <= max_px) return whole;
+    if (group.empty() || name.empty()) return ellipsize(whole, max_px, measure);
+    const std::string g = ellipsize(group, max_px - measure(": " + std::string(name)), measure);
+    return g.empty() || g == "..." ? ellipsize(name, max_px, measure) : with_group(g, name);
 }
 
 // The radii of `rings` rings (1..kMaxRings): r[0] is the centre hole's, r[k + 1] the outer edge of ring k.

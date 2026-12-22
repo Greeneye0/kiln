@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 
+#include "chat_setting.h"
 #include "imgui.h"
 #include "ui.h"
 #include "wheel_math.h"
@@ -37,7 +38,9 @@ struct Wheel {
     KilnOwner owner = 0;
     std::string title;
     std::vector<std::string> items;      // by entry (wheel_open_tree: the index into its array)
-    std::vector<int32_t> entry_of;       // outer rings switched off: the caller's entry of each entry shown; else empty
+    // Outer rings switched off (wheel_open_tree), by entry shown; else empty: the caller's entry, and the labels above it
+    std::vector<int32_t> entry_of;
+    std::vector<kwheel::FlatGroup> groups;
     uint32_t hold_key = 0;
     KilnUiWheelFn fn = nullptr;
     void* user = nullptr;
@@ -159,7 +162,10 @@ void draw_wheel(Wheel& w, float width, float height, float dpi, int highlight) {
             auto fit = [&](std::string_view t, float px) {
                 return kwheel::ellipsize(t, max_w, [&](std::string_view v) { return measure(v.data(), v.data() + v.size(), px); });
             };
-            const std::string n1 = fit(name, size), n2 = details.empty() ? std::string() : fit(details, small);
+            const std::string n1 = w.groups.empty() ? fit(name, size)
+                : kwheel::fit_with_group(w.groups[static_cast<size_t>(node)].nearest, name, max_w,
+                                         [&](std::string_view v) { return measure(v.data(), v.data() + v.size(), size); });
+            const std::string n2 = details.empty() ? std::string() : fit(details, small);
             const float h = size + (n2.empty() ? 0.0f : small + 2.0f * dpi);
             float y = c.y + oy - h * 0.5f;
             const bool hot = node == highlight;
@@ -197,13 +203,15 @@ void draw_wheel(Wheel& w, float width, float height, float dpi, int highlight) {
     }
     float by = c.y + rs.r[open_rings] + 12.0f * dpi;
     std::string full_name(name), full_details(details);
+    if (highlight >= 0 && !w.groups.empty()) full_name = kwheel::with_group(w.groups[static_cast<size_t>(highlight)].all, name);
     std::vector<std::string> hints{hint};
-    if (rs.count > 1) {
-        // Three rings on a low screen leave little under them: the text is kept on the screen, moved up when it has to be,
-        // then on a dark plate over the ring. (A wheel without sub-entries has its text where it always was.)
+    if (rs.count > 1 || !w.groups.empty()) {
+        // Three rings on a low screen leave little under them, and three labels in a row are long: the text is kept on the
+        // screen, moved up when it has to be, then on a dark plate over the ring. (A wheel without sub-entries has its
+        // text where it always was.)
         const float room = width - 24.0f * dpi;
         auto wide = [&](float px) { return [px](std::string_view v) { return measure(v.data(), v.data() + v.size(), px); }; };
-        full_name = kwheel::ellipsize(name, room, wide(size));
+        full_name = kwheel::ellipsize(full_name, room, wide(size));
         full_details = kwheel::ellipsize(details, room, wide(small));
         hints = kwheel::sentence_lines(hint, room, wide(small));
         // room for a name and its details always, so that the text does not jump as the pointer moves
@@ -428,10 +436,14 @@ KilnResult wheel_open_tree(KilnOwner owner, const KilnUiWheelTree* def, KilnUiWh
             return KILN_ERR_INVALID_ARGUMENT;
         }
         if (tree.rings > 1 && !wheel_rings_shown()) {
-            // the player's switch: the same entries to pick, as one ring ("Beasts: Wolf: Dismiss")
+            // the player's switch: the same entries to pick, as one ring (a slice reads "Wolf: Dismiss", the text under
+            // the wheel "Beasts: Wolf: Dismiss")
             w->entry_of = kwheel::leaves_in_order(tree);
             std::vector<std::string> flat;
-            for (const int32_t e : w->entry_of) flat.push_back(kwheel::flat_label(tree, w->items, e));
+            for (const int32_t leaf : w->entry_of) {
+                w->groups.push_back(kwheel::flat_group(tree, w->items, leaf));
+                flat.push_back(w->items[static_cast<size_t>(leaf)]);
+            }
             w->items = std::move(flat);
             tree = kwheel::flat_tree(static_cast<int>(w->entry_of.size()));
         }
@@ -441,9 +453,12 @@ KilnResult wheel_open_tree(KilnOwner owner, const KilnUiWheelTree* def, KilnUiWh
     return open_wheel(w, std::move(tree), owner, def->hold_key, fn, user, out);
 }
 
-// kiln.json "ui": {"wheelRings": false}, read each time (a wheel opens when a player asks for one): the launcher's
-// switch works without a restart.
-bool wheel_rings_shown() { return chat_kiln_json_option("wheelRings", true); }
+// kiln.json "ui": {"wheelRings": false}: the launcher's switch works without a restart, within half a second. A mod may
+// ask every frame, so the file is read again only when it changed (chat_setting.h LiveSetting).
+bool wheel_rings_shown() {
+    static LiveSetting setting("wheelRings", true);
+    return chat_kiln_json_live(setting);
+}
 
 void wheel_owner_retired(KilnOwner owner) {
     // not waited for (an owner-retiring observer never waits): finish() finds the wheel gone and calls nothing

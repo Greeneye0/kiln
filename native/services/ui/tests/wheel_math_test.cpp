@@ -321,11 +321,24 @@ static void test_tree_build() {
     CHECK(t.has_kids(0) && t.has_kids(3) && !t.has_kids(4) && !t.has_kids(-1) && !t.has_kids(99));
     CHECK(t.level[0] == 0 && t.level[3] == 1 && t.level[7] == 2);
     // shown as one ring (the player's switch off): the entries without sub-entries in the rings' order, each with the
-    // labels above it
+    // nearest label above it (its slice) and all of them (the text under the wheel)
     CHECK(leaves_in_order(t) == (std::vector<int32_t>{7, 8, 4, 5, 6, 2}));
     const std::vector<std::string> labels = {"Pets", "", "Orders", "Wolf", "Bear", "Fox", "Axe", "Call", "Dismiss"};
-    CHECK(flat_label(t, labels, 7) == "Pets: Wolf: Call" && flat_label(t, labels, 4) == "Pets: Bear");
-    CHECK(flat_label(t, labels, 6) == "Axe" && flat_label(t, labels, 2) == "Orders");  // an empty label above adds nothing
+    CHECK(flat_group(t, labels, 7).nearest == "Wolf" && flat_group(t, labels, 7).all == "Pets: Wolf");
+    CHECK(flat_group(t, labels, 4).nearest == "Pets" && flat_group(t, labels, 4).all == "Pets");
+    CHECK(flat_group(t, labels, 6).all.empty() && flat_group(t, labels, 2).nearest.empty());  // an empty label above, none above
+    const std::vector<std::string> unnamed = {"Pets", "", "Orders", "", "Bear", "Fox", "Axe", "Call", ""};
+    CHECK(flat_group(t, unnamed, 7).nearest == "Pets" && flat_group(t, unnamed, 7).all == "Pets");  // the nearest with a text
+    CHECK(with_group("Wolf (out)", "Dismiss") == "Wolf (out): Dismiss" && with_group("", "Axe") == "Axe");
+    CHECK(with_group("Pets", "") == "Pets" && with_group("", "").empty());
+    // in a slice the group gives way first, then goes; the entry's own name is cut last (one pixel a byte here)
+    auto px = [](std::string_view v) { return static_cast<float>(v.size()); };
+    CHECK(fit_with_group("Wolf", "Dismiss", 13, px) == "Wolf: Dismiss" && fit_with_group("", "Dismiss", 7, px) == "Dismiss");
+    CHECK(fit_with_group("Beasts of the forest", "Dismiss", 18, px) == "Beasts...: Dismiss");
+    CHECK(fit_with_group("Beasts of the forest", "Dismiss", 12, px) == "Dismiss");
+    CHECK(fit_with_group("Beasts of the forest", "Dismiss", 6, px) == "Dis...");
+    CHECK(fit_with_group("Beasts of the forest", "", 9, px) == "Beasts..." && fit_with_group("Pets", "Dismiss", 0, px).empty());
+    CHECK(fit_with_group("\xE9\xAD\x94\xE6\xB3\x95\xE4\xBD\xBF", "\xE7\x8B\xBC", 12, px) == "\xE9\xAD\x94...: \xE7\x8B\xBC");  // whole characters
     CHECK(leaves_in_order(flat_tree(3)) == (std::vector<int32_t>{0, 1, 2}) && leaves_in_order(Tree{}).empty());
     int bad = -1;
     const int32_t self[] = {-1, 1};  // an entry that is its own parent
