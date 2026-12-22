@@ -623,13 +623,16 @@ def cmd_scan(a):
 
 # what the self-update leaves in a launcher binary (launcher/src-tauri/src/selfupdate/feed.rs, tauri.conf.json): the
 # update feeds (frostdev.io, GitHub's stable, dev and beta channels), the updater's public key (in the embedded config),
-# and the updater plugin's crate (its source paths in panic messages). The Nexus Mods build has none of them.
+# the updater plugin's crate (its source paths in panic messages) and the installing of mod updates. The Nexus Mods build
+# has none of them.
 UPDATE_FEEDS = [
     ("the frostdev.io update feed", b"frostdev.io/kiln/updates"),
     ("the GitHub stable update feed", b"/releases/latest/download/latest.json"),
     ("the GitHub dev update feed", b"/releases/download/updates-dev"),
     ("the GitHub beta update feed", b"/releases/download/updates-beta"),
 ]
+# Installing mod updates comes with the self-update (kiln-manage's feature mod-updates); this is one of its sentences.
+MOD_UPDATES = ("installing mod updates (kiln_manage::updates)", b"has its own settings again.")
 UPDATER_PLUGIN = ("the updater plugin (tauri-plugin-updater)", b"tauri-plugin-updater")
 LAUNCHER_BINARIES = ("kiln-launcher", "kiln-launcher.exe")
 BUILD_MARKERS = {
@@ -655,7 +658,7 @@ def updater_needles(pubkey_file=None, *, pubkey=None):
     pub = pubkey if pubkey is not None else open(pubkey_file, "rb").read().strip()
     if not pub:
         raise ValueError("empty updater public key")
-    needles = [(w, n, False) for w, n in UPDATE_FEEDS]
+    needles = [(w, n, False) for w, n in (*UPDATE_FEEDS, MOD_UPDATES)]
     needles.append(("the updater public key (tauri.conf.json)", pub, False))
     try:  # the key itself: the second line of the base64-decoded minisign public key file
         key_line = base64.b64decode(pub).splitlines()[1].strip()

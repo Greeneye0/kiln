@@ -169,6 +169,14 @@ class LinuxReleaseTests(unittest.TestCase):
         problems = self.updater_check(b"\x7fELF" + release.BUILD_MARKERS["direct"], absent=False)
         self.assertTrue(any("lacks the GitHub beta update feed" in p for p in problems), problems)
 
+    def test_updater_scan_knows_the_installing_of_mod_updates(self):
+        marker = b"\x7fELF" + bytes(60) + release.BUILD_MARKERS["nexus"]
+        what, text = release.MOD_UPDATES
+        self.assertTrue(any(what in p for p in self.updater_check(marker + text)))
+        self.assertTrue(any(f"lacks {what}" in p for p in self.updater_check(b"\x7fELF" + release.BUILD_MARKERS["direct"], absent=False)))
+        engine = "".join(p.read_text(encoding="utf-8") for p in (HERE.parent.parent / "crates/kiln-manage/src/updates/before").glob("*.rs"))
+        self.assertIn(text.decode(), engine)
+
     def test_nexus_upload_gate_rejects_a_direct_build_even_in_nexus_folder(self):
         spec = importlib.util.spec_from_file_location("nexus_gate", HERE / "nexus.py")
         nexus = importlib.util.module_from_spec(spec)
