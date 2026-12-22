@@ -253,6 +253,11 @@ last values given by `Set`, the `age` it has, and what is left of its `lifetime`
 next one. Not sent later: a `PlayFor` (that one player's), and an effect that was stopped or whose mod unloaded. The server takes the length from the
 block, and counts 10 s for a looping block played without a `lifetime`.
 
+A `PlayOn` of such an effect is drawn only while its entity is in that player's game. The server can't know when a player's game loads or drops an
+entity, so it sends the effect again one second after the first time and then about every 5 s, within the same limit of 32 a look. A client that plays
+it on the entity already keeps it as it is; one whose effect had to start at a position, or ended with the entity, puts it on the entity. The server
+forgets an effect whose entity has been gone for 60 s.
+
 ## The guard
 `VfxResolve` aborts the process on a GUID the VFX system didn't register. Kiln checks three times:
 

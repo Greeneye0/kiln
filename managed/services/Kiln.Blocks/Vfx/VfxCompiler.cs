@@ -32,7 +32,7 @@ internal static partial class Compiler
         CheckVfx(ctx, v);
         var mod = ctx.Mod.Id;
         var guid = BlockIds.Derive(mod, "vfx", v.Was ?? name);
-        VfxLayouts.NoteKiln(guid, mod, name);   // Vfx.Layout answers Kiln's five for it (WithVfxParameters, VfxCarried)
+        VfxLayouts.NoteKiln(guid, mod, name);   // Vfx.Layout answers Kiln's six for it (WithVfxParameters, VfxCarried)
         var definition = VfxDefinition(v);
         var (seconds, loops) = VfxTiming.Of(v);
         // the relay sends a running effect with decals to players who come later (VfxRelay.Resend)

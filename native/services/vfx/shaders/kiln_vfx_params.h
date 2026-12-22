@@ -203,7 +203,7 @@
 #define KD_S_YAW           28   // f32 radians, picked on the first tick
 #define KD_STATE_SIZE      32
 
-#define KD_RECORD_STRIDE  112   // keen::ForwardDecalData (binding 35, docs/re/vfx.md 3.3)
+#define KD_RECORD_STRIDE  112   // keen::ForwardDecalData (binding 35, docs/re/vfx.md 3.9)
 
 // ---- Per-play parameters (VfxCombinedEffectParameters.user, 64 bytes). Every Kiln VFX describes the same ones, so a play, a template,
 // a sequence or a buff can set them by name (Vfx.Set, VfxParams, VfxRef.Parameters). They multiply what the block says. ---------------

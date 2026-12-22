@@ -159,7 +159,7 @@ public sealed record VfxRef
     /// 0.2.0-dev.32.37.</summary>
     public bool Loop { get; init; }
     /// <summary>Named parameters. A game VFX's are its own, as <see cref="Vfx.Layout"/> lists them (<c>["radius"] = 3f</c>, <c>["light_color"] = "#ff0000"</c>, <c>["#1a2b3c4d"]</c> for
-    /// one whose name is not known): a name or type it does not have is an error that lists what it takes. A Kiln VFX (a <c>VfxBlock</c>) takes five play settings: <c>color</c>,
+    /// one whose name is not known): a name or type it does not have is an error that lists what it takes. A Kiln VFX (a <c>VfxBlock</c>) takes six play settings: <c>color</c>,
     /// <c>size</c>, <c>speed</c>, <c>brightness</c>, <c>count</c>, <c>age</c> (<see cref="VfxParameterBlock.Names"/>). Since 0.2.0-dev.32.37 every place takes them: a cast, a status, an
     /// effect, an area, a delivery (zone, beam, cone...), a projectile and a prop, written into the game's own data (the sequence, the buff, the template), so joiners see them
     /// too. Since 0.2.0-dev.32.38 a looping custom status VFX gets them on its attachment from the viewer's installed mod.

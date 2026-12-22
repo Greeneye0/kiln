@@ -129,7 +129,7 @@ const std::vector<LayoutExpect>& surface_layouts() {
 }
 
 const std::vector<LayoutExpect>& decal_layouts() {
-    // The same on the client builds 26430625 .. 27410447 (docs/re/vfx.md 3.3).
+    // The same on the client builds 26430625 .. 27410447 (docs/re/vfx.md 3.9).
     static const std::vector<LayoutExpect> k = [] {
         const std::vector<std::pair<const char*, uint32_t>> list = {
             {"keen::RenderDecal", 0x3da209d5u},                        // the resource kiln-vfx cooks

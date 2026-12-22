@@ -289,7 +289,7 @@
         "lifetime": { "type": "number", "minimum": 0, "maximum": 86400, "description": "Seconds, fadeOut included. 0, the default: as long as the effect." },
         "fadeIn": { "type": "number", "minimum": 0, "maximum": 86400, "description": "Seconds. Default 0." },
         "fadeOut": { "type": "number", "minimum": 0, "maximum": 86400, "description": "Seconds, at the end of the lifetime or after the effect stops. Default 0." },
-        "rotation": { "$ref": "#/$defs/value", "description": "Degrees about the surface's normal: a number, or [min, max] picked for each play, the same for every player." },
+        "rotation": { "$ref": "#/$defs/value", "description": "Degrees about the surface's normal: a number, or [min, max] picked from the place the decal starts at. Every player sees the same angle for a PlayAt; a PlayOn decal can differ between players." },
         "offset": { "$ref": "#/$defs/vec3", "description": "Metres, in the effect's space." },
         "roughness": { "type": "number", "minimum": 0, "maximum": 1, "description": "Default 0.7; blood is about 0.2." },
         "metallic": { "type": "number", "minimum": 0, "maximum": 1, "description": "Default 0." },
