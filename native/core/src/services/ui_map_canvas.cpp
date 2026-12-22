@@ -172,6 +172,12 @@ const char* canvas_why_text(uint32_t why) {
     }
 }
 
+// Why a canvas is off, as the number beside the text `off`: every canvas says FAULTED once one's fault turned them all off,
+// also one that did not draw in that frame.
+uint32_t canvas_off_why(const std::string& off) {
+    return off == canvas_why_text(KILN_MAP_CANVAS_WHY_FAULTED) ? KILN_MAP_CANVAS_WHY_FAULTED : KILN_MAP_CANVAS_WHY_UNAVAILABLE;
+}
+
 void canvas_set_off(const std::string& why) {
     std::lock_guard lk(canvas_mu());
     canvases().why = why;
@@ -559,7 +565,15 @@ CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, const cha
     CanvasClip stack{ctx, list};
     CanvasBindings bindings{ctx, list};
     if (drawing) out = CanvasDrew::not_ready;
-    if (drawing && canvas_window(ctx) && env().read(saved, rect_at, sizeof saved) && stack.ready()) {
+    // The canvas was picked to fit whole. A full list now means a map draw took more than measured: the draw limit too.
+    const auto full = [&] {
+        GameSlice rects;
+        return rect_list(list, &rects) && rects.capacity - rects.count < CanvasClip::kRectAppends;
+    };
+    const bool readable = drawing && canvas_window(ctx) && env().read(saved, rect_at, sizeof saved);
+    const bool ready = readable && stack.ready();
+    if (readable && !ready) *cut = full();
+    if (ready) {
         out = CanvasDrew::faulted;
         bool submitted = false;
         alignas(16) uint8_t view[kCanvasView] = {};
@@ -579,11 +593,9 @@ CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, const cha
             *fault = "writing the canvas node's rectangle failed";
         } else {
             for (int piece = 0; piece < count && !*fault; ++piece) {
-                // the first piece's stacks were checked above; each later one again (the scissor rectangles grow).
-                // The canvas was picked to fit whole: stopping here means a map draw took more than measured.
+                // the first piece's stacks were checked above; each later one again (the scissor rectangles grow)
                 if (piece && !stack.ready()) {
-                    GameSlice rects;
-                    *cut = rect_list(list, &rects) && rects.capacity - rects.count < CanvasClip::kRectAppends;
+                    *cut = full();
                     submitted = false;
                     break;
                 }
@@ -710,7 +722,7 @@ void on_canvas_close_impl() {
         if (canvas_session() != f.session) d.why = KILN_MAP_CANVAS_WHY_NO_FRAME;
         else if (fault) d.state = KILN_MAP_CANVAS_OFF, d.why = KILN_MAP_CANVAS_WHY_FAULTED;
         else if (d.why != KILN_MAP_CANVAS_WHY_DRAW_LIMIT) {
-            bool cut = false;  // the list ran out part way through it: the draw limit as well
+            bool cut = false;  // the list ran out before or part way through it: the draw limit as well
             const CanvasDrew r = canvas_draw_one(d, f, &fault, &cut);
             if (r == CanvasDrew::drawn) d.state = KILN_MAP_CANVAS_DRAWN, d.why = KILN_MAP_CANVAS_WHY_NONE, any = true;
             else if (r == CanvasDrew::not_ready)
@@ -994,7 +1006,7 @@ KilnResult KILN_CALL map_canvas_info(KilnHandle canvas, KilnMapCanvasInfo* out) 
                 r.draws = s.draws;
                 r.state = is_off ? KILN_MAP_CANVAS_OFF : live && live == s.drawn_session ? KILN_MAP_CANVAS_DRAWN
                                                                                           : KILN_MAP_CANVAS_WAITING;
-                r.why = is_off ? KILN_MAP_CANVAS_WHY_UNAVAILABLE : KILN_MAP_CANVAS_WHY_NONE;
+                r.why = is_off ? canvas_off_why(off) : uint32_t{KILN_MAP_CANVAS_WHY_NONE};
                 std::snprintf(r.display_name, sizeof r.display_name, "%s", "Map canvases");
                 reason = is_off ? off : (!g_canvas_hooked.load() ? canvas_why_text(KILN_MAP_CANVAS_WHY_NO_FRAME) : "");
             } else {
@@ -1009,7 +1021,7 @@ KilnResult KILN_CALL map_canvas_info(KilnHandle canvas, KilnMapCanvasInfo* out) 
                 std::snprintf(r.display_name, sizeof r.display_name, "%s", c->name.c_str());
                 if (is_off) {
                     r.state = KILN_MAP_CANVAS_OFF;
-                    r.why = c->why == KILN_MAP_CANVAS_WHY_FAULTED ? c->why : uint32_t{KILN_MAP_CANVAS_WHY_UNAVAILABLE};
+                    r.why = canvas_off_why(off);
                     reason = off;
                 } else if (!live || (c->state == KILN_MAP_CANVAS_DRAWN && live != c->session)) {
                     r.state = KILN_MAP_CANVAS_WAITING;

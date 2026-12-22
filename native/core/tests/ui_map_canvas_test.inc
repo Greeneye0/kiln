@@ -972,6 +972,12 @@ void faults_and_owners() {
                   std::find(lay::offs.begin(), lay::offs.end(), "map.canvas") != lay::offs.end() &&
                   info(0).state == KILN_MAP_CANVAS_OFF,
               "the canvas is OFF (FAULTED), the row reported off, the service OFF");
+        // since 1.0 the number and the words agree on every canvas: one that never got its turn, and the service
+        const KilnMapCanvasInfo other = info(h2), service = info(0);
+        CHECK(other.state == KILN_MAP_CANVAS_OFF && other.why == KILN_MAP_CANVAS_WHY_FAULTED &&
+                  service.why == KILN_MAP_CANVAS_WHY_FAULTED && std::strstr(other.reason, "faulted") &&
+                  !std::strcmp(other.reason, i.reason) && !std::strcmp(service.reason, i.reason),
+              "the others say the same: %u \"%s\", service %u", other.why, other.reason, service.why);
         calls.clear();
         frame(g);
         KilnHandle h3 = 0;
@@ -2001,6 +2007,16 @@ void draw_limit() {
         CHECK(drawn.size() == 23 && t.limited(0) && info(t.h[0]).draws == 0 && g_ui.fatal.empty() && g_ui.depth() == 1 &&
                   g_ui.list[11] == 1,
               "stopped where the list ran out, and said (%zu pieces) %s", drawn.size(), g_ui.fatal.c_str());
+    }
+    {   // ... and the one after it, which finds the list full before its first piece, is not "map not ready" either
+        Limit t;
+        t.add(9, true);
+        t.add(9, false);
+        g_ui.parts = 10;
+        t.room(kRoundCost + kRectCost + 6);  // with the game's share: 24 pieces of 11 to the last rectangle
+        CHECK(t.limited(0) && t.limited(1) && t.pieces().ends_with(" 0") && g_ui.fatal.empty() && g_ui.depth() == 1 &&
+                  g_ui.list[11] == 1,
+              "the next canvas: %s, why %u", t.pieces().c_str(), info(t.h[1]).why);
     }
     reset();
 }
