@@ -100,13 +100,18 @@ internal sealed partial class JournalReversal
     private Dictionary<(int X, int Z), List<WaterPatch>>? _written;  // the inverse's patches by column, once the walk writes
     private (List<SweptColumn> Pour, List<SweptColumn> Draw)? _plan;
 
-    // What each patch's credits asked for, before any was used: water into its cells, out of them, or both.
+    // What each patch's credits asked for, before any was used: water into its cells, out of them, or both. One without any
+    // left was used up by a job's rollback that stopped; what the edit did there says it, so that the columns whose own
+    // water is back are still there for what is left of the others'.
     [Flags] private enum Moves : byte { None, Adds = 1, Removes = 2 }
     private readonly Moves[] _moves = Array.ConvertAll(entry.Water.ToArray(), static p =>
     {
         var moves = Moves.None;
-        foreach (var credit in p.Credits) moves |= credit < 0 ? Moves.Adds : credit > 0 ? Moves.Removes : Moves.None;
+        foreach (var credit in p.Credits) moves |= Of(credit);
+        for (var i = 0; moves == Moves.None && i < p.Credits.Length; i++) moves = Of(p.After[i] - p.Before[i]);
         return moves;
+
+        static Moves Of(int change) => change < 0 ? Moves.Adds : change > 0 ? Moves.Removes : Moves.None;
     });
 
     // The columns of both directions, from the patches as they were recorded. Worked out once, when something is left to

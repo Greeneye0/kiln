@@ -284,8 +284,8 @@ public sealed partial class WaterTests
                 for (n = 0; !second.Done; n++) { Assert.True(n < 5000, "it never ended"); Step(second, n); }
                 Check(second, from);
                 if (stop == 0) steps = n + 1;
-                Assert.InRange(Total(f), 0, 5 * 512);
-                if (fill) Assert.Equal(0, Total(f));
+                // all of it, but for the level's own whole units (1 %, as for a complete result)
+                Assert.True(Math.Abs(Total(f) - (fill ? 0 : 5 * 512)) <= 25, $"stopped after {stop} steps: {Total(f)} units in the end");
             });
 
             void Step(JournalReversal r, int n)
