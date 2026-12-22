@@ -79,8 +79,8 @@ public sealed class EntityWaitingScaleTests(ITestOutputHelper output)
             searches += TestWorld.FindCalls;
         }
         output.WriteLine($"cost records={records} templates={templates} loaded={loaded}: in the window {passSearches} world searches and {passMs:F2} ms a pass " +
-                         $"(every 5 s); after it {searches / 60.0:F1} searches (most {most}) and {clock.Elapsed.TotalMilliseconds / 60:F3} ms a second");
-        Assert.True(most <= 4, $"{most} world searches in one second");
+                         $"(every 5 s); after it {searches / 60.0:F1} searches (most {most}) and {clock.Elapsed.TotalMilliseconds / 60:F3} ms a turn");
+        Assert.True(most <= 4, $"{most} world searches in one turn");
         Assert.Equal(records, t.UnresolvedCount);
     }
 
@@ -100,15 +100,57 @@ public sealed class EntityWaitingScaleTests(ITestOutputHelper output)
         Assert.Equal(10_000, t.UnresolvedCount);
     }
 
+    [Fact]
+    public void AfterABigTemplateTheNextTurnWaits()
+    {
+        var t = new EntityTable();
+        t.Absorb("a-mod", Saved(Templates(1), 1000));
+        Set(t, "_matchUntil", DateTime.UtcNow.AddSeconds(-1));
+        var before = DateTime.UtcNow;
+        Later(t);
+        Assert.True((DateTime)typeof(EntityTable).GetField("_nextTurn", Fields)!.GetValue(t)! >= before.AddSeconds(3));  // 256 a second
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(100)]
+    [InlineData(5000)]
+    public void LookingForObjectsWhoseAreaUnloadedTakesNoWorldSearch(int records)
+    {
+        var chest = Templates(1)[0];
+        var t = new EntityTable();
+        for (var i = 0; i < records; i++)
+        {
+            var e = new EntityId(World | (uint)i);
+            TestWorld.World[e.Value] = new SpawnLink.Ent(e, chest, null, new WorldPosition(1000 + i * 3, 100, 2000), 0);
+            t.Attach(e).ByMod["a-mod"] = new() { ["cfg"] = new WorldStore.Slot { Json = "1" } };
+        }
+        TestWorld.World.Clear();
+        var players = Enumerable.Range(0, 16).Select(i => new LoadedAreas.Viewer(i, new WorldPosition(-9000 - i * 700, 0, 0))).ToArray();
+        t.Viewers = () => players;
+        Later(t);
+        Assert.Equal((0, records), (t.LiveCount, t.UnresolvedCount));
+        Later(t);
+        TestWorld.FindCalls = 0;
+        var bytes = GC.GetAllocatedBytesForCurrentThread();
+        var clock = Stopwatch.StartNew();
+        for (var second = 0; second < 60; second++) Later(t);
+        output.WriteLine($"cost away={records} players=16: {clock.Elapsed.TotalMilliseconds / 60:F3} ms and " +
+                         $"{(GC.GetAllocatedBytesForCurrentThread() - bytes) / 60} bytes a second");
+        Assert.Equal(0, TestWorld.FindCalls);
+        Assert.Equal(records, t.UnresolvedCount);
+    }
+
     // ---- random sessions ----
 
     /// <summary>One thing that stands in the world, with the tag a mod wrote on it (null: none).</summary>
     private sealed class Thing
     {
-        public required bool OfTheWorld;
+        public required uint Placement;  // of a thing of the world: its cell and its index in it; 0: placed in play
         public required double X;
-        public required int Cell;  // world things load and unload a cell at a time
-        public uint Id;            // 0: not loaded
+        public bool OfTheWorld => Placement != 0;
+        public uint Cell => (Placement >> 20) & 0x7ff;  // world things load and unload a cell at a time
+        public uint Id;                  // 0: not loaded
         public string? Tag;
     }
 
@@ -120,25 +162,30 @@ public sealed class EntityWaitingScaleTests(ITestOutputHelper output)
 
     private static void Run(int seed)
     {
+        const int cells = 4;
         var random = new Random(seed);
         var chest = Templates(1)[0];
         var things = new List<Thing>();
-        for (var i = 0; i < 8; i++)
+        for (var i = 0u; i < 8; i++)
         {
-            // pairs 0.3 m apart, the two of a pair in one cell
-            things.Add(new Thing { OfTheWorld = true, X = i * 10, Cell = i % 4 });
-            if (i % 2 == 0) things.Add(new Thing { OfTheWorld = true, X = i * 10 + 0.3, Cell = i % 4 });
+            // a cell every 2,048 m; pairs 0.3 m apart, the two of a pair in one cell
+            var (cell, x) = (i % cells, i % cells * 2048 + 100 + i * 5.0);
+            things.Add(new Thing { Placement = World | cell << 20 | (2 * i), X = x });
+            if (i % 2 == 0) things.Add(new Thing { Placement = World | cell << 20 | (2 * i + 1), X = x + 0.3 });
         }
         var placedSpots = new List<double>();
-        for (var i = 0; i < 5; i++) things.Add(new Thing { OfTheWorld = false, X = 500 + i * 10, Cell = -1 });
-        uint counter = 1000, generation = 0, tags = 0;
-        var table = new EntityTable();
-        Set(table, "PlayerNear", (Func<WorldPosition, bool>)(_ => false));
+        for (var i = 0; i < 5; i++) things.Add(new Thing { Placement = 0, X = 20_000 + i * 10 });
+        var loads = new uint[cells];
+        uint counter = 1000, tags = 0;
+        var present = new List<LoadedAreas.Viewer>();
+        var table = Table();
         var history = new List<string>();
+
+        EntityTable Table() => new() { MissingTurns = 3, Viewers = () => present };
 
         void Load(Thing thing, bool built = false)
         {
-            thing.Id = thing.OfTheWorld ? World | (generation << 18) | (uint)(100 + things.IndexOf(thing)) : ++counter;
+            thing.Id = thing.OfTheWorld ? thing.Placement | (loads[thing.Cell] & 3) << 18 : ++counter;
             var e = new EntityId(thing.Id);
             TestWorld.World[thing.Id] = new SpawnLink.Ent(e, chest, null, new WorldPosition(thing.X, 0, 0), 0, built ? 5_000 + thing.Id : null);
         }
@@ -149,16 +196,31 @@ public sealed class EntityWaitingScaleTests(ITestOutputHelper output)
             thing.Id = 0;
         }
 
+        void LoadCell(uint cell)
+        {
+            loads[cell]++;
+            foreach (var thing in things.Where(x => x.OfTheWorld && x.Cell == cell && x.Id == 0)) Load(thing);
+        }
+
+        void UnloadCell(uint cell)
+        {
+            foreach (var thing in things.Where(x => x.OfTheWorld && x.Cell == cell && x.Id != 0)) Unload(thing);
+        }
+
+        void Stand(double x)
+        {
+            present.Clear();
+            present.Add(new LoadedAreas.Viewer(0, new WorldPosition(x, 0, 0)));
+        }
+
         // what a failure prints: the end of the history, what stands where, and what the table holds
         string Dump()
         {
-            string Of(EntityTable.Rec r) =>
-                $"{r.X}: tag {r.ByMod.GetValueOrDefault("a-mod")?["cfg"].Json ?? "none"}, missed {r.Missed}" +
-                (typeof(EntityTable.Rec).GetField("WorldObject", Fields)?.GetValue(r) is true ? ", of the world" : "");
-            var waiting = (List<EntityTable.Rec>)typeof(EntityTable).GetField("_unresolved", Fields)!.GetValue(table)!;
+            string Of(EntityTable.Rec r) => $"{r.X}: tag {r.ByMod.GetValueOrDefault("a-mod")?["cfg"].Json ?? "none"}, missed {r.Missed}" +
+                                            (EntityTable.LeftThisSession(r) ? $", away {r.Placement:x8}" : "");
             return "history (last 30):\n" + string.Join("\n", history.TakeLast(30)) +
                    "\nloaded:\n" + string.Join("\n", things.Where(x => x.Id != 0).Select(x => $"{x.X} id {x.Id:x8} tag {x.Tag ?? "none"}")) +
-                   "\nlive:\n" + string.Join("\n", table.LiveRecs.Select(Of)) + "\nwaiting:\n" + string.Join("\n", waiting.Select(Of));
+                   "\nlive:\n" + string.Join("\n", table.LiveRecs.Select(Of)) + "\nwaiting:\n" + string.Join("\n", table.Waiting.Select(Of));
         }
 
         void Check()
@@ -176,10 +238,10 @@ public sealed class EntityWaitingScaleTests(ITestOutputHelper output)
             history.Add($"session {session}");
             var saved = table.Stage(Json).ToList();  // the game saves with the world still standing
             TestWorld.World.Clear();
+            present.Clear();
             counter = 1000;
             foreach (var thing in things) thing.Id = 0;
-            var next = new EntityTable();
-            Set(next, "PlayerNear", (Func<WorldPosition, bool>)(_ => false));
+            var next = Table();
             foreach (var (mod, data) in saved) next.Absorb(mod, JsonNode.Parse(data)!.AsObject());
             table = next;
             foreach (var thing in things.Where(x => !x.OfTheWorld)) Load(thing);  // placed things load with the world
@@ -189,19 +251,18 @@ public sealed class EntityWaitingScaleTests(ITestOutputHelper output)
             for (var step = 0; step < 40; step++)
             {
                 var pick = things[random.Next(things.Count)];
-                switch (random.Next(8))
+                var cell = (uint)random.Next(cells);
+                switch (random.Next(10))
                 {
                     case 0:  // a player comes: a cell's things load
-                        var cell = random.Next(4);
-                        generation++;
-                        foreach (var thing in things.Where(x => x.Cell == cell && x.Id == 0)) Load(thing);
+                        LoadCell(cell);
                         history.Add($"load cell {cell}");
                         Later(table);  // the turn that follows: a mod only writes on what Kiln had a second to match
                         break;
                     case 1:  // everybody leaves it
-                        var left = random.Next(4);
-                        foreach (var thing in things.Where(x => x.Cell == left && x.Id != 0)) Unload(thing);
-                        history.Add($"unload cell {left}");
+                        present.Clear();
+                        UnloadCell(cell);
+                        history.Add($"unload cell {cell}");
                         Later(table);
                         break;
                     case 2 when pick.Id != 0:  // a mod writes on it
@@ -209,12 +270,16 @@ public sealed class EntityWaitingScaleTests(ITestOutputHelper output)
                         table.Attach(new EntityId(pick.Id)).ByMod["a-mod"] = new() { ["cfg"] = new WorldStore.Slot { Json = pick.Tag } };
                         history.Add($"write {pick.Tag} at {pick.X}");
                         break;
-                    case 3 when pick.Id != 0:  // a player breaks it, standing beside it
-                        TestWorld.World.Remove(pick.Id);
-                        Set(table, "PlayerNear", (Func<WorldPosition, bool>)(p => Math.Abs(p.X - pick.X) < 75));
+                    case 3 when pick.Id != 0:  // a player breaks it, and stays there for a while
                         Later(table);
-                        Set(table, "PlayerNear", (Func<WorldPosition, bool>)(_ => false));
+                        TestWorld.World.Remove(pick.Id);
                         things.Remove(pick);
+                        Stand(pick.X);
+                        // where a player is, the area is loaded (a piece built in play may stand in one that was not)
+                        if (pick.X < cells * 2048 && things.Any(x => x.OfTheWorld && x.Cell == (uint)(pick.X / 2048) && x.Id == 0))
+                            LoadCell((uint)(pick.X / 2048));
+                        for (var i = 0; i < 6; i++) Later(table);
+                        present.Clear();
                         // Nothing is built within 0.5 m of a thing of the world that still stands: the save does not say which
                         // record was a world object's, so after a restart Kiln takes such a piece for it (positional identity).
                         if (!things.Any(x => x.OfTheWorld && Math.Abs(x.X - pick.X) <= 0.5)) placedSpots.Add(pick.X);
@@ -223,7 +288,7 @@ public sealed class EntityWaitingScaleTests(ITestOutputHelper output)
                     case 4 when placedSpots.Count > 0:  // and another is built on a spot where one was broken
                         var spot = placedSpots[^1];
                         placedSpots.RemoveAt(placedSpots.Count - 1);
-                        var made = new Thing { OfTheWorld = false, X = spot, Cell = -1 };
+                        var made = new Thing { Placement = 0, X = spot };
                         things.Add(made);
                         Load(made, built: true);
                         history.Add($"build at {spot}");
@@ -234,6 +299,20 @@ public sealed class EntityWaitingScaleTests(ITestOutputHelper output)
                         history.Add("ten minutes pass");
                         Later(table);
                         break;
+                    case 6:  // an unload that had begun ends with a player already there; the cell is back a second later
+                        Stand(cell * 2048 + 100);
+                        Later(table);
+                        UnloadCell(cell);
+                        if (random.Next(2) == 0) Later(table);  // else within the second: no check saw it gone
+                        LoadCell(cell);
+                        history.Add($"reload cell {cell}");
+                        if (random.Next(2) == 0) Later(table);
+                        present.Clear();
+                        break;
+                    case 7:
+                        table.Stage(Json).ToList();
+                        history.Add("autosave");
+                        break;
                     default:
                         Later(table);
                         break;
@@ -243,8 +322,7 @@ public sealed class EntityWaitingScaleTests(ITestOutputHelper output)
         }
 
         // everything loaded at once: every tag is where it was written
-        generation++;
-        foreach (var thing in things.Where(x => x.Id == 0)) Load(thing);
+        for (var cell = 0u; cell < cells; cell++) LoadCell(cell);
         Set(table, "_matchUntil", DateTime.UtcNow.AddMinutes(10));
         Later(table);
         Check();

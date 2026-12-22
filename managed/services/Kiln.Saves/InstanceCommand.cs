@@ -17,18 +17,19 @@ internal static class InstanceCommand
     internal const string UsageText = "[player|entity] | claim <record> <player|holder entity> <flat slot> | discard <record> | " +
                                       "entities [mod] [page] | discard entities <mod>";
 
-    private const int EntityPage = 20;
-
     /// <summary>What every "no parked record" error adds: what a record id looks like and where to find one.</summary>
     internal const string RecordIdHint = "record ids are 16 hex characters; /instances lists them";
+
+    private const int EntityPage = 20;
+    private const string NoUndo = "This cannot be undone, except by going back to an earlier save.";
     private static bool _registered, _gaveUp, _tickAdded, _warned;
     private static IDisposable? _tick;
     private static PropertyInfo? _args;
     private static MethodInfo? _reply;
     private static Type? _commandException;
 
-    /// <summary>The first key was declared, or entity data is in use: register now if Kiln.Chat is loaded, else again at the first service tick (it is
-    /// auto-started there).</summary>
+    /// <summary>The first key was declared, or entity data is in use: register now if Kiln.Chat is loaded, else again at the
+    /// first service tick (it is auto-started there).</summary>
     internal static void Ensure()
     {
         if (_registered || _gaveUp) return;
@@ -158,7 +159,7 @@ internal static class InstanceCommand
         else lines = SavesRuntime.Store.Instances.Listing(entity: entity);
         foreach (var line in lines) _reply!.Invoke(context, [line]);
         if (args.Count == 0 && SavesRuntime.Ensure() && SavesRuntime.Store.Entities.UnresolvedCount is > 0 and var waiting)
-            _reply!.Invoke(context, [$"entity data: {waiting} waiting for their entity (/{Name} entities)"]);
+            _reply!.Invoke(context, [$"entity data: {Records(waiting)} waiting for {(waiting == 1 ? "its" : "their")} entity (/{Name} entities)"]);
         if (args.Count == 0 && InstanceSyncRuntime.Started) _reply!.Invoke(context, [InstanceSyncRuntime.Describe()]);  // what goes to players' games
     }
 
@@ -233,17 +234,29 @@ internal static class InstanceCommand
         if (rows.Count == 0) return [only is null ? "no entity data is waiting" : $"no entity data of '{only}' is waiting"];
         var pages = (rows.Count + EntityPage - 1) / EntityPage;
         page = Math.Clamp(page, 1, pages);
-        var lines = new List<string> { $"entity data: {rows.Count} waiting for their entity (page {page} of {pages})" };
+        var lines = new List<string>
+        {
+            $"entity data: {Records(rows.Count)} waiting for {(rows.Count == 1 ? "its" : "their")} entity (page {page} of {pages}). " +
+            "Kept until the entity is in the game again; objects of the world are there only while a player is near.",
+        };
         string? mod = null;
         foreach (var (m, r, keys) in rows.Skip((page - 1) * EntityPage).Take(EntityPage))
         {
             if (mod != m) lines.Add((mod = m) + ":");
-            lines.Add($"  waiting   record {EntityTable.RecordId(r)} {r.Name ?? r.Template?.ToString() ?? "?"} at {r.Where}" +
-                      $"{(r.WaitingReason is not null ? $": {r.WaitingReason}" : "")}" +
-                      $"{(r.Missed > 0 ? $"; missed {r.Missed} session(s)" : "")} [{string.Join(", ", keys)}]");
+            lines.Add($"  record {EntityTable.RecordId(r)} {r.Name ?? r.Template?.ToString() ?? "?"} at {r.Where} [{string.Join(", ", keys)}]: {State(r)}");
         }
+        if (page < pages) lines.Add($"next page: /{Name} entities {(only is null ? "" : only + " ")}{page + 1}");
+        lines.Add($"to delete: /{Name} discard <record>, or /{Name} discard entities <mod> for everything of that mod that waits. {NoUndo}");
         return lines;
     }
+
+    private static string Records(int n) => n == 1 ? "1 record" : $"{n} records";
+
+    private static string State(EntityTable.Rec r) =>
+        r.WaitingReason ??
+        (EntityTable.LeftThisSession(r) ? "was in the game since the last start and left, normally with its area"
+            : r.Missed > 0 ? $"not found in the last {(r.Missed == 1 ? "session" : $"{r.Missed} sessions")}"
+            : "not found yet since the last start");
 
     /// <summary>/instances discard e-&lt;record&gt; and /instances discard entities &lt;mod&gt;.</summary>
     private static IReadOnlyList<string> DiscardEntity(IReadOnlyList<string> args)
@@ -252,13 +265,14 @@ internal static class InstanceCommand
         if (args[1] == "entities")
         {
             if (args.Count < 3) throw Usage($"usage: /{Name} discard entities <mod>");
-            var n = table.DiscardWaitingOf(args[2]);
+            var (n, left) = table.DiscardWaitingOf(args[2]);
             if (n == 0) throw Usage($"no entity data of '{args[2]}' is waiting");
-            return [$"{n} waiting entity record(s) of {args[2]} discarded"];
+            return [$"deleted {Records(n)} of {args[2]} that waited for an entity" +
+                    $"{(left > 0 ? $" ({left} of them of objects that were in the game since the last start)" : "")}. {NoUndo}"];
         }
         var gone = table.DiscardWaiting(args[1]);
         if (gone.Count == 0) throw Usage($"no waiting entity record '{args[1]}': /{Name} entities lists them");
-        return [$"record {args[1]} discarded: {string.Join("; ", gone.Select(g => $"{g.Mod} [{string.Join(", ", g.Keys)}]"))}"];
+        return [$"deleted record {args[1]}: {string.Join("; ", gone.Select(g => $"{g.Mod} [{string.Join(", ", g.Keys)}]"))}. {NoUndo}"];
     }
 
     /// <summary>Tests: forget the registration state (the test registers against a fresh Commands table).</summary>

@@ -186,7 +186,8 @@ public static class PlayerData
 
 /// <summary>
 /// Data the calling mod attaches to an entity (Forge's capabilities / data attachments). It lives as long as the entity:
-/// destroyed entities lose it (checked every second), and entities the game saves get it back after a restart.
+/// destroyed entities lose it (checked every second), entities the game saves get it back after a restart, and an object of
+/// the world itself gets it back when its area loads again.
 /// </summary>
 /// <remarks>
 /// <para>How it survives a restart: the game renumbers entities on load and keeps no id of its own, so Kiln stores each

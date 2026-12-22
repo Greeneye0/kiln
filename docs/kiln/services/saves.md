@@ -196,26 +196,39 @@ data (objects are serialized when the mod unloads and read into the new instance
 - **An attachment without its entity waits** (since 0.2.0-dev.33.26; before, it was dropped after 3 sessions). The
   sessions it was not found in are counted; a session that had its entity, also after the first 10 minutes, sets the
   count back to 0. Kiln looks for it all session: every 5 s for the first 10 minutes after a load, after that for a
-  few templates each second in turn, and at once when a mod reads or writes the entity. It goes only when its entity is
-  destroyed, when an admin discards it (`/instances discard`), or over the cap.
+  few templates in turn (256 records a second on average), and at once when a mod reads or writes the entity. It goes only
+  when its entity is destroyed (or replaced, below), when an admin discards it (`/instances discard`), or over the cap.
 - **Area unload** (since 0.2.0-dev.33.26; before, the data went with the entity). An object of the world's own data (a
   world chest, a door, a world prop) leaves the game once its area unloads: its 256 m cell, when every corner is over
-  258 m from every player. Its attachments go back to waiting and return with it, in the same session or a later one.
-  Kiln drops them when it destroys the object itself (`Spawn.Destroy`, `CleanupTracked`) or finds it gone with a player
-  within 75 m, where its area cannot have unloaded; with no player that near it cannot tell, and they wait.
+  258 m from every player. Its attachments go back to waiting and return with it, in the same session or a later one. In
+  the same session Kiln knows the object by its id, so look-alikes beside it, a creature that wandered and an object a mod
+  moved all get their own data back.
+- **A world object that was destroyed** looks the same to Kiln at first. Its attachments go at once when Kiln destroys it
+  (`Spawn.Destroy`, `CleanupTracked`), else when a player has kept its area loaded for two minutes and it is still
+  missing. The two minutes are for an unload that had already begun when the player came back: the game finishes it, then
+  loads the area again. Until then, and for as long as nobody is there, they wait and nothing else gets them. What counts
+  is where the game streams the world for a player, which in the building fly mode is the spark, not the body.
+  The game fills an area again that had nobody in it for 30 minutes: an object that comes back then has its data if Kiln had
+  not found it missing before, else it starts without.
   What was placed, built or spawned in play does not leave with its area, so when it goes it was destroyed and its
   attachments are dropped.
 - **Cap:** 10,000 waiting records per mod, a guard against endless growth. Over it the ones that waited longest go,
   with one warning in kiln.log per mod and world. An entity that is in the game never counts.
-- **Admin:** `/instances entities [mod] [page]` lists the waiting records (mod, entity, place, keys, missed sessions,
-  20 to a page), `/instances discard <record>` drops one (every mod's values on it) and
-  `/instances discard entities <mod>` all of one mod. Permission and rules as for item records; nothing is asked before
-  a discard.
-- **What position cannot tell:** an object destroyed while Kiln was not running, with another of the same template put
-  exactly on its spot, takes the data. A record that has missed a session is never given to a placed or spawned entity
-  that has a spawn time. After a restart Kiln no longer knows that a waiting record came from a world object.
-- **Going back to an earlier Kiln:** the file format is the same. An earlier Kiln drops a record after its third missed
-  session, counting the ones already in the file.
+- **Admin:** `/instances entities [mod] [page]` lists the waiting records (mod, entity, place, keys, and since when it was
+  not found, 20 to a page), `/instances discard <record>` deletes one (every mod's values on it) and
+  `/instances discard entities <mod>` all of one mod, also those of objects whose area is only not loaded now. Permission
+  and rules as for item records. Nothing is asked before a discard, and it cannot be undone except by going back to an
+  earlier save.
+- **What position cannot tell:** when an object was destroyed while Kiln was not running, another of the same template put
+  on its spot (within 0.5 m) takes the data. So a mod that spawns its own prop at every start has its data back, also
+  after one or two sessions without it. From the third missed session on a record never goes to an entity spawned or
+  placed since: only to a world object, a creature loaded with the save, or a prop loaded at exactly its place. When one is
+  made exactly there, the record goes, for the next start could not tell the two apart. After a restart Kiln no longer
+  knows that a waiting record came from a world object.
+- **Going back to an earlier Kiln:** the file format is the same. An earlier Kiln drops a record that is not found in the
+  first 10 minutes of a session when that makes three missed sessions, counting the ones already in the file; it drops a
+  world object's data when its area unloads; it gives a waiting record to an entity spawned on its place whatever it has
+  missed; and of two records of one mod on one spot it keeps one, the one in use.
 - Kiln's own services keep values on saved entities the same way, under a scope of their own that no mod id can take
   (`kiln:<service>`, bundle `entity/kiln:<service>`): Kiln.World's transform scales (`entity/kiln:world`,
   [world.md](world.md#transform-scale)). A mod's `EntityData` never sees them. Their stricter matching is unchanged: with

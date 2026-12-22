@@ -150,22 +150,77 @@ public sealed class EntityWaitingTests
         Assert.Equal(0, Missed(t.Stage(Json).ToList()));
     }
 
-    [Fact]
-    public void AnEntityMadeThisSessionNeverTakesARecordThatHasWaitedASession()
+    // A mod that spawns its own prop at every start has its data back after a start or two without the mod (as before
+    // 0.2.0-dev.33.26). The save cannot say more than how many sessions a record has missed.
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(1, true)]   // the second session without it, past its ten minutes
+    [InlineData(2, false)]  // the third, before they are over
+    public void AnEntityMadeThisSessionTakesARecordThatMissedOneOrTwo(int missed, bool pastTheWindow)
     {
         var doc = Saved((Chest, 10));
-        doc["entities"]![0]!["missed"] = 1;
+        doc["entities"]![0]!["missed"] = missed;
         var t = Load("a-mod", doc);
-        var built = Place(5001, Chest, 10, generation: 700);  // spawned in this session: it has a SpawnTime
-        t.Tick();
+        if (pastTheWindow) EndWindow(t);
+        var spawned = Place(5001, Chest, 10, generation: 700);
+        Later(t);
+        Assert.Equal("1", t.FindOrMatch(spawned)!.ByMod["a-mod"]["cfg"].Json);
+        Assert.Equal(0, Missed(t.Stage(Json).ToList()));
+    }
+
+    private static EntityTable WithMissed(int missed, bool pastTheWindow = false)
+    {
+        var doc = Saved((Chest, 10));
+        doc["entities"]![0]!["missed"] = missed;
+        var t = Load("a-mod", doc);
+        if (pastTheWindow) EndWindow(t);
+        return t;
+    }
+
+    [Theory]
+    [InlineData(3, false)]
+    [InlineData(2, true)]  // the third session's ten minutes are over: 33.25 dropped it here
+    [InlineData(40, false)]
+    public void AnEntityMadeThisSessionNeverTakesARecordThatMissedThree(int missed, bool pastTheWindow)
+    {
+        var t = WithMissed(missed, pastTheWindow);
+        var built = Place(5001, Chest, 10.2, generation: 700);  // beside the spot; it has a SpawnTime
+        Later(t);
         Assert.Null(t.FindOrMatch(built));
         Assert.Empty(t.Attach(built).ByMod);
         Assert.Equal(1, t.UnresolvedCount);
 
-        TestWorld.World.Remove(built.Value);
-        var loaded = Place(6001, Chest, 10);  // loaded from the save: none
+        // nor after a restart, when it is loaded like the old one would be
+        var saved = t.Stage(Json).ToList();
+        TestWorld.World.Clear();
+        t = Load(saved);
+        var loaded = Place(31, Chest, 10.2);
         Later(t);
-        Assert.Equal("1", t.FindOrMatch(loaded)!.ByMod["a-mod"]["cfg"].Json);
+        Assert.Null(t.FindOrMatch(loaded));
+        var old = Place(32, Chest, 10);  // the one it is of comes back exactly where it stood
+        Later(t);
+        Assert.Equal("1", t.FindOrMatch(old)!.ByMod["a-mod"]["cfg"].Json);
+    }
+
+    [Fact]
+    public void ARecordThatMissedThreeGoesWhenAnotherIsMadeExactlyOnItsPlace()
+    {
+        var t = WithMissed(3);
+        var built = Place(5001, Chest, 10, generation: 700);
+        Assert.Null(t.FindOrMatch(built));
+        Later(t);
+        Assert.Equal((0, 0), (t.LiveCount, t.UnresolvedCount));  // kept, the next start would give it to the new one
+        Assert.Empty(t.Stage(Json));
+    }
+
+    [Fact]
+    public void AWorldObjectTakesItsRecordHoweverManySessionsNobodyWasThere()
+    {
+        var t = WithMissed(40);
+        var chest = Place(0x8000_0000 | 7, Chest, 10.2, generation: 700);  // 0.2 m off: a mod had moved it a little
+        Later(t);
+        Assert.Equal("1", t.FindOrMatch(chest)!.ByMod["a-mod"]["cfg"].Json);
     }
 
     [Fact]
@@ -193,13 +248,59 @@ public sealed class EntityWaitingTests
             Assert.Equal([10, 30, 50, 500], saved["greedy-mod"]);  // the two that had waited the longest went
             var line = Assert.Single(tap.With("greedy-mod"));
             Assert.Equal(LogLevel.Warn, line.Level);
-            Assert.Contains("2 ", line.Text);
+            Assert.Contains("dropped 2 ", line.Text);
             Assert.Empty(tap.With("modest-mod"));
+
+            // over it again: the longest-waiting goes, no second warning. An object that only left with its area goes last.
+            var world = Place(0x8000_0000 | 7, Chest, 700);
+            t.Attach(world).ByMod["greedy-mod"] = new() { ["cfg"] = new WorldStore.Slot { Json = "2" } };
+            TestWorld.World.Remove(world.Value);
+            Later(t);
+            t.Stage(Json).ToList();
+            Assert.Equal(3, t.UnresolvedFor("greedy-mod"));
+            Assert.Contains(t.Waiting, r => r.X == 700);
+            Assert.Single(tap.With("greedy-mod"), l => l.Level == LogLevel.Warn);
         }
         finally
         {
             Backend.Current = backend;
         }
+    }
+
+    [Fact]
+    public void TheSavedFormIsTheOneEarlierKilnsRead()
+    {
+        // 0.2.0-dev.33.25 and before read these fields; "missed" is left out at 0
+        var world = Place(0x8000_0000 | 7, Chest, 10);
+        var t = Load("a-mod", Saved((Kiln, 90)));
+        t.Attach(world).ByMod["a-mod"] = new() { ["cfg"] = new WorldStore.Slot { Json = "7" } };
+        TestWorld.World.Remove(world.Value);
+        EndWindow(t);
+        Assert.Equal(
+            $"{{\"format\":1,\"scope\":\"entity/a-mod\",\"entities\":[" +
+            $"{{\"template\":\"{Chest}\",\"name\":\"PropChest\",\"pos\":[10,0,0],\"yaw\":0,\"keys\":{{\"cfg\":7}}}}," +
+            $"{{\"template\":\"{Kiln}\",\"pos\":[90,0,0],\"yaw\":0,\"missed\":1,\"keys\":{{\"cfg\":1}}}}]}}",
+            System.Text.Encoding.UTF8.GetString(Assert.Single(t.Stage(Json)).data));
+    }
+
+    [Fact]
+    public void OfTwoRecordsOnOneSpotTheOneInUseIsWrittenLast()
+    {
+        // an earlier Kiln reads both into one record and keeps the values it reads last
+        var doc = Saved((Chest, 10));
+        doc["entities"]![0]!["missed"] = 6;
+        var t = Load("a-mod", doc);
+        var built = Place(5001, Chest, 10, generation: 700);  // written at once, before Kiln looked at its place
+        t.Attach(built).ByMod["a-mod"] = new() { ["cfg"] = new WorldStore.Slot { Json = "2" } };
+        var saved = t.Stage(Json).ToList();
+        Assert.Equal([1, 2], JsonNode.Parse(Assert.Single(saved).data)!["entities"]!.AsArray().Select(e => e!["keys"]!["cfg"]!.GetValue<int>()));
+
+        TestWorld.World.Clear();
+        t = Load(saved);
+        Place(6001, Chest, 10);
+        t.Tick();
+        Assert.Equal("2", t.FindOrMatch(new EntityId(6001))!.ByMod["a-mod"]["cfg"].Json);  // this one keeps both apart
+        Assert.Equal(1, t.UnresolvedCount);
     }
 
     private sealed class Tap : IKilnBackend
