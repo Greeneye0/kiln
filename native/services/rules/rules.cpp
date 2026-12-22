@@ -1018,20 +1018,6 @@ std::atomic<bool> g_build_fns_ready{false};
 constexpr const char* kBuildPrograms[4] = {"player_building_blueprints", "player_building_place_prop",
                                            "player_building_undo", "player_building_dismantle"};
 
-// The function a return address belongs to: its runtime-function entry, following chained unwind info to the primary
-// (MSVC splits large functions into chunks).
-uintptr_t function_of(uintptr_t ret) {
-    DWORD64 base = 0;
-    auto* rf = RtlLookupFunctionEntry(ret, &base, nullptr);
-    for (int i = 0; rf && i < 8; ++i) {
-        const auto* ui = reinterpret_cast<const uint8_t*>(base + rf->UnwindData);
-        if (!((ui[0] >> 3) & UNW_FLAG_CHAININFO)) return base + rf->BeginAddress;
-        const uint8_t codes = ui[2];
-        rf = reinterpret_cast<PRUNTIME_FUNCTION>(const_cast<uint8_t*>(ui) + 4 + ((codes + 1) & ~1) * 2);
-    }
-    return 0;
-}
-
 // Return address -> is it one of the building programs (cached: a handful of call sites).
 std::mutex g_site_mu;
 std::unordered_map<uintptr_t, bool> g_sites;
@@ -1042,7 +1028,7 @@ bool from_building(uintptr_t ret) {
         std::lock_guard lock(g_site_mu);
         if (auto it = g_sites.find(ret); it != g_sites.end()) return it->second;
     }
-    const uintptr_t f = function_of(ret);
+    const uintptr_t f = kiln::function_start(ret);
     bool hit = false;
     for (auto& b : g_build_fns) hit = hit || (f && f == b.load(std::memory_order_relaxed));
     std::lock_guard lock(g_site_mu);

@@ -3,12 +3,16 @@
 // (lifetime.cpp): ABA reuse of a numeric id, the invalidation epoch, late enrollment, records the ledger did not mint
 // for, the table's growth and deletion under colliding ids, more storages than it tracks, the end of the serials, and
 // readers racing writers (ThreadSanitizer: no torn answer, never another id's incarnation, never a serial reused).
+// And the retirements it hands on (lifetime_retired.h): which were destroys and which area unloads, what is copied,
+// overruns, a reader of another instance, and writers racing a reader.
 #include "lifetime_ledger.h"
+#include "lifetime_retired.h"
 
 #include <atomic>
 #include <cstdio>
 #include <latch>
 #include <map>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -257,6 +261,154 @@ void race() {
     check(enrolled.load() > 0, "race: readers saw incarnations (" + std::to_string(enrolled.load()) + ")");
 }
 
+using kw::lifetime::Cause;
+using kw::lifetime::DestroyFrame;
+using kw::lifetime::DestroyFrames;
+using kw::lifetime::Retirement;
+using kw::lifetime::RetiredCursor;
+using kw::lifetime::RetiredRing;
+
+constexpr uint32_t kChest = kw::lifetime::kWorldObjectBit | 0x00123405u;
+
+// Which retirements are a destroy, which an unload, and which nobody can tell.
+void causes() {
+    const DestroyFrame gameplay{kStorage, kChest, 0, false}, step{kStorage, kChest, 1, true},
+        sweep{kStorage, kChest, 1, false}, unload{kStorage, kChest, 2, false};
+    check(kw::lifetime::classify(2, &unload) == Cause::Unloaded, "DestroyEntity mode 2: unloaded");
+    check(kw::lifetime::classify(2, nullptr) == Cause::Unloaded, "reason 2 alone: unloaded (waiting loses nothing)");
+    check(kw::lifetime::classify(0, &gameplay) == Cause::Destroyed, "DestroyEntity mode 0: destroyed");
+    check(kw::lifetime::classify(1, &step) == Cause::Destroyed, "mode 1 from the per-frame step: destroyed");
+    check(kw::lifetime::classify(1, &sweep) == Cause::Unknown, "mode 1 from a sweep of the world: unknown");
+    check(kw::lifetime::classify(1, nullptr) == Cause::Unknown, "teardown and applier (no DestroyEntity): unknown");
+    check(kw::lifetime::classify(0, nullptr) == Cause::Unknown, "reason 0 without DestroyEntity: unknown");
+    check(kw::lifetime::classify(4, nullptr) == Cause::Unknown, "the deserializer's 4: unknown");
+    check(kw::lifetime::classify(4, &gameplay) == Cause::Unknown && kw::lifetime::classify(1, &gameplay) == Cause::Unknown &&
+              kw::lifetime::classify(0, &step) == Cause::Unknown,
+          "a reason that is not the call's mode is not that call's: unknown");
+}
+
+// DestroyEntity's calls on a thread: the retirement belongs to the innermost, and only when it is that entity's.
+void destroy_frames() {
+    DestroyFrames f;
+    check(!f.retiring(kStorage, kChest), "no call: none");
+    f.enter({kStorage, kChest, 0, false});
+    check(f.retiring(kStorage, kChest) && !f.retiring(kStorage, kChest + 1) && !f.retiring(kOther, kChest),
+          "the call's own storage and entity only");
+    f.enter({kStorage, kChest + 1, 1, true});  // a child destroyed inside the parent's call
+    check(f.retiring(kStorage, kChest + 1) && f.retiring(kStorage, kChest + 1)->from_sim_step && !f.retiring(kStorage, kChest),
+          "nested: the innermost call");
+    f.leave();
+    check(f.retiring(kStorage, kChest), "back in the outer call");
+    f.leave();
+    f.leave();  // an unpaired leave does nothing
+    check(!f.retiring(kStorage, kChest), "left");
+    for (uint32_t i = 0; i < DestroyFrames::kDepth + 2; ++i) f.enter({kStorage, kChest + i, 0, false});
+    check(!f.retiring(kStorage, kChest + DestroyFrames::kDepth + 1), "too deep to remember: not placed");
+    f.leave();
+    f.leave();
+    check(f.retiring(kStorage, kChest + DestroyFrames::kDepth - 1), "the remembered calls are still right");
+}
+
+struct Read {
+    std::vector<Retirement> got;
+    uint32_t missed = 0;
+};
+Read read(const RetiredRing& ring, RetiredCursor& c, uint32_t cap = 2 * RetiredRing::kCapacity) {
+    Read r;
+    r.got.resize(cap);
+    uint32_t count = 0;
+    ring.read(c, r.got.data(), cap, &count, &r.missed);
+    r.got.resize(count);
+    return r;
+}
+
+void retired() {
+    auto ring = std::make_unique<RetiredRing>();
+    ring->start(7);
+    RetiredCursor c, other;
+    check(read(*ring, c).got.empty() && c.instance == 7, "nothing retired: nothing to read");
+    ring->push(kChest, Cause::Destroyed, 0);
+    ring->push(kChest + 1, Cause::Unloaded, 2);
+    ring->push(kChest + 2, Cause::Unknown, 4);
+    auto r = read(*ring, c, 2);
+    check(r.got.size() == 2 && r.missed == 0 && r.got[0].entity == kChest && r.got[0].cause == Cause::Destroyed &&
+              r.got[0].reason == 0 && r.got[1].entity == kChest + 1 && r.got[1].cause == Cause::Unloaded && r.got[1].reason == 2,
+          "copied in order: id, cause, the engine's reason; at most cap");
+    r = read(*ring, c);
+    check(r.got.size() == 1 && r.got[0].entity == kChest + 2 && r.got[0].cause == Cause::Unknown && r.got[0].reason == 4,
+          "the rest comes next");
+    check(read(*ring, c).got.empty(), "each once");
+    check(read(*ring, other).got.size() == 3, "another reader has its own place");
+
+    ring->push_lost();
+    ring->push(kChest + 3, Cause::Destroyed, 0);
+    r = read(*ring, c);
+    check(r.missed == 1 && r.got.size() == 1 && r.got[0].entity == kChest + 3, "a retirement nobody could read is counted missed");
+
+    for (uint32_t i = 0; i < RetiredRing::kCapacity + 10; ++i) ring->push(kChest + i, Cause::Unloaded, 2);
+    r = read(*ring, c);
+    check(r.missed == 10 && r.got.size() == RetiredRing::kCapacity && r.got.front().entity == kChest + 10 &&
+              r.got.back().entity == kChest + RetiredRing::kCapacity + 9,
+          "overrun: the oldest are missed and counted, the newest all come (" + std::to_string(r.missed) + ")");
+    for (uint32_t i = 0; i < 3 * RetiredRing::kCapacity; ++i) ring->push(kChest, Cause::Destroyed, 0);
+    r = read(*ring, c);
+    check(r.missed == 2 * RetiredRing::kCapacity && r.got.size() == RetiredRing::kCapacity, "several laps behind");
+
+    // A reloaded ledger is another instance, with its own count from zero.
+    auto next = std::make_unique<RetiredRing>();
+    next->start(8);
+    next->push(kChest + 9, Cause::Destroyed, 0);
+    r = read(*next, c);
+    check(r.missed >= 1 && r.got.size() == 1 && r.got[0].entity == kChest + 9 && c.instance == 8,
+          "another instance: missed is said, and its retirements are read from its start");
+    RetiredCursor ahead{8, 99};
+    r = read(*next, ahead);
+    check(r.missed == 1 && r.got.empty() && ahead.next == 1, "a cursor past the end: missed, and back to the end");
+}
+
+// Writers race one reader: every retirement is read once or counted missed, and none is torn.
+void retired_race() {
+    auto ring = std::make_unique<RetiredRing>();
+    ring->start(1);
+    constexpr uint32_t kWriters = 4, kEach = 60000;
+    std::atomic<uint32_t> running{kWriters};
+    const auto reason_of = [](uint32_t id) { return static_cast<uint8_t>(id * 7u + 3u); };
+    std::vector<std::thread> writers;
+    for (uint32_t w = 0; w < kWriters; ++w)
+        writers.emplace_back([&, w] {
+            for (uint32_t i = 0; i < kEach; ++i) {
+                const uint32_t id = kw::lifetime::kWorldObjectBit | (w << 24) | i;
+                ring->push(id, i % 2 ? Cause::Destroyed : Cause::Unloaded, reason_of(id));
+            }
+            running.fetch_sub(1);
+        });
+    uint64_t read_count = 0, missed = 0, wrong = 0;
+    std::vector<int64_t> last(kWriters, -1);
+    RetiredCursor c;
+    std::vector<Retirement> batch(256);
+    for (;;) {
+        const bool done = running.load() == 0;
+        uint32_t count = 0, lost = 0;
+        ring->read(c, batch.data(), static_cast<uint32_t>(batch.size()), &count, &lost);
+        read_count += count;
+        missed += lost;
+        for (uint32_t i = 0; i < count; ++i) {
+            const Retirement& r = batch[i];
+            const uint32_t w = (r.entity >> 24) & 0x7f, n = r.entity & 0xffffff;
+            if (w >= kWriters || n >= kEach || r.reason != reason_of(r.entity) ||
+                r.cause != (n % 2 ? Cause::Destroyed : Cause::Unloaded) || static_cast<int64_t>(n) <= last[w])
+                ++wrong;
+            else
+                last[w] = n;
+        }
+        if (done && !count && !lost) break;
+    }
+    for (auto& t : writers) t.join();
+    check(wrong == 0, "race: no torn, repeated or reordered retirement (" + std::to_string(wrong) + ")");
+    check(read_count + missed == uint64_t{kWriters} * kEach,
+          "race: every retirement read once or counted missed (" + std::to_string(read_count) + " + " + std::to_string(missed) + ")");
+}
+
 }  // namespace
 
 int main() {
@@ -268,6 +420,10 @@ int main() {
 #endif
     table();
     race();
+    causes();
+    destroy_frames();
+    retired();
+    retired_race();
     std::printf("lifetime: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

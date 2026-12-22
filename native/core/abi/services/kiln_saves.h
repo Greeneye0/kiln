@@ -180,7 +180,9 @@ typedef struct KilnSavesApi {
      * kiln.saves, a Kiln service of the same build, can, and hands these two over; and, since saves-io (the patch after
      * 0.2.0-dev.32.11), its own "kiln.internal.saves.io" (Kiln.Saves' writer reports its disk time for the server's
      * tick-stats; native/services/saves/saves_io_internal.h); and "kiln.internal.saves.loading" (the window in which a load
-     * can still get stand-ins, KILN_SAVE_EVENT_LOADING; native/services/saves/saves_loading_internal.h). No other name. NULL: another name, no such table in this
+     * can still get stand-ins, KILN_SAVE_EVENT_LOADING; native/services/saves/saves_loading_internal.h); and kiln.world's
+     * "kiln.internal.world.lifetime" (Kiln.Saves asks why a world object left: destroyed, or its area unloaded;
+     * native/services/world/kiln_world_lifetime_internal.h). No other name. NULL: another name, no such table in this
      * core, or its version is below min_version. Any thread. Plugins: not for you. */
     const void*(KILN_CALL* gate_table)(KilnStr name, uint32_t min_version);
 } KilnSavesApi;

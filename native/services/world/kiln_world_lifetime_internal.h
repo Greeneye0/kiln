@@ -8,6 +8,8 @@
  * sigdb qualifies (qualified/world.entity_incarnation); an id reused for a new entity always has a new incarnation.
  * kiln.world's entity reads report the same number as KilnObjectRef.generation once the ledger runs (0: none).
  * Published by kiln-world.dll; resolved through the KilnApi of kiln/services DLLs only (the core's kiln.internal. rule).
+ * retired() (0.2.0-dev.33, appended) hands on the world objects the engine retired on the server, and why, so
+ * Kiln.Saves (through kiln.saves' gate_table) can tell a destroyed object from one whose area only unloaded.
  * A consumer takes the table only with header.version == KILN_WORLD_LIFETIME_INTERNAL_VERSION and header.size covering
  * what it calls; without it, or while ready() refuses, the consumer's nonplayer identity is off (its row says why).
  */
@@ -19,8 +21,28 @@
 
 #define KILN_WORLD_LIFETIME_INTERNAL_SERVICE "kiln.internal.world.lifetime"
 #define KILN_WORLD_LIFETIME_INTERNAL_VERSION 1u
+/* How many retirements the buffer behind retired() keeps. */
+#define KILN_WORLD_RETIREMENT_KEPT 8192u
 
 extern "C" {
+
+/* KilnWorldRetirement.cause. */
+#define KILN_WORLD_RETIREMENT_UNKNOWN 0u   /* not placed (teardown, a sweep, the deserializer, the delta applier) */
+#define KILN_WORLD_RETIREMENT_DESTROYED 1u /* the game destroyed it */
+#define KILN_WORLD_RETIREMENT_UNLOADED 2u  /* its area unloaded */
+
+typedef struct KilnWorldRetirement {
+    uint32_t entity; /* a world object's id (bit 31), its generation bits as retired */
+    uint8_t cause;   /* KILN_WORLD_RETIREMENT_* */
+    uint8_t reason;  /* the engine's own reason byte, for a log */
+    uint16_t reserved;
+} KilnWorldRetirement;
+
+/* Where one reader of retired() stands. Zeroed for a new reader; kept by the reader, changed by the call. */
+typedef struct KilnWorldRetirementCursor {
+    uint64_t instance;
+    uint64_t next;
+} KilnWorldRetirementCursor;
 
 typedef struct KilnWorldLifetimeInternalApi {
     KilnServiceHeader header; /* { sizeof(KilnWorldLifetimeInternalApi), KILN_WORLD_LIFETIME_INTERNAL_VERSION } */
@@ -41,9 +63,18 @@ typedef struct KilnWorldLifetimeInternalApi {
     /* Any thread: the invalidation epoch (+ 1 whenever every incarnation was forgotten at once or a server world
      * stopped), 0 when coverage never started. A suspended ledger keeps its last epoch: ready() says it stopped. */
     uint32_t(KILN_CALL* epoch)(void);
+    /* Any thread; no lock, no allocation: the world objects retired on the server since *cursor, oldest first, at most
+     * cap into out. *count how many; *missed how many the reader will never get (the buffer of the last
+     * KILN_WORLD_RETIREMENT_KEPT ran over, a record could not be read, or another instance of the ledger answers):
+     * decide nothing from what is missed. KILN_ERR_UNAVAILABLE while the ledger does not cover (ready() says why);
+     * KILN_ERR_INVALID_ARGUMENT for a null pointer. */
+    KilnResult(KILN_CALL* retired)(KilnWorldRetirementCursor* cursor, KilnWorldRetirement* out, uint32_t cap,
+                                   uint32_t* count, uint32_t* missed);
 } KilnWorldLifetimeInternalApi;
 
-static_assert(sizeof(KilnWorldLifetimeInternalApi) == sizeof(KilnServiceHeader) + 4 * sizeof(void*),
+static_assert(sizeof(KilnWorldLifetimeInternalApi) == sizeof(KilnServiceHeader) + 5 * sizeof(void*),
               "kiln.internal.world.lifetime v1 layout");
+static_assert(sizeof(KilnWorldRetirement) == 8 && sizeof(KilnWorldRetirementCursor) == 16,
+              "kiln.internal.world.lifetime v1 retirement layout");
 
 }  // extern "C"

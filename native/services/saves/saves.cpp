@@ -22,6 +22,7 @@
 #include "world_save_identity.h"
 #include "loading_window.h"
 #include "saves_loading_internal.h"
+#include "../world/kiln_world_lifetime_internal.h"
 #include <intrin.h>
 #include <shlobj.h>
 
@@ -1161,15 +1162,20 @@ void KILN_CALL t_loading_done(uint64_t seq) { g_loading.done(seq); }
 const KilnSavesLoadingInternalApi kLoadingTable = {{sizeof(KilnSavesLoadingInternalApi), KILN_SAVES_LOADING_INTERNAL_VERSION},
                                                    sizeof(KilnSavesLoadingInternalApi), 0, &t_loading_begin, &t_loading_done};
 
-// The Gate's two Kiln-internal tables for Kiln's managed services (0.2.0-dev.32): resolved through this service's KilnApi
-// (Kiln's own services may resolve kiln.internal.* names; the managed host may not) and handed over by name, these two
-// only; and this service's own kiln.internal.saves.io (saves-io), for Kiln.Saves' writer.
+// Kiln-internal tables for Kiln's managed services, handed over by name (Kiln's own services may resolve kiln.internal.*
+// names; the managed host may not): the Gate's two (0.2.0-dev.32), resolved through this service's KilnApi; this
+// service's own kiln.internal.saves.io (saves-io) and .loading, for Kiln.Saves; and kiln.world's
+// kiln.internal.world.lifetime, whose retired() tells Kiln.Saves why a world object left. No other name.
 const void* KILN_CALL t_gate_table(KilnStr name, uint32_t min_version) {
     static std::atomic<const void*> records{nullptr}, net{nullptr};
     const std::string_view n = name.ptr ? std::string_view(name.ptr, name.len) : std::string_view();
     if (n == KILN_SAVES_IO_INTERNAL_SERVICE) return min_version <= KILN_SAVES_IO_INTERNAL_VERSION ? &kIoTable : nullptr;
     if (n == KILN_SAVES_LOADING_INTERNAL_SERVICE)
         return min_version <= KILN_SAVES_LOADING_INTERNAL_VERSION ? &kLoadingTable : nullptr;
+    if (n == KILN_WORLD_LIFETIME_INTERNAL_SERVICE) {  // asked for each time: kiln.world publishes it, when it runs
+        const void* t = g_api ? g_api->service(KilnStr{n.data(), n.size()}, KILN_WORLD_LIFETIME_INTERNAL_VERSION) : nullptr;
+        return t && static_cast<const KilnServiceHeader*>(t)->version >= min_version ? t : nullptr;
+    }
     std::atomic<const void*>* slot = n == KILN_GATE_RECORDS_SERVICE ? &records : n == KILN_GATE_NET_SERVICE ? &net : nullptr;
     if (!slot) return nullptr;
     const void* t = slot->load(std::memory_order_acquire);

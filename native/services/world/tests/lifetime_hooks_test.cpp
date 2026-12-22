@@ -42,12 +42,20 @@ bool seh_copy(uintptr_t, void* out, size_t n) {
 }
 }
 
+// Which function a return address is in, for the hooks' "did SimStep call DestroyEntity": the game's unwind tables
+// stand in as one value here.
+static uintptr_t g_caller_function = 0;
+namespace kiln {
+uintptr_t function_start(uintptr_t) noexcept { return g_caller_function; }
+}
+
 namespace gf = kiln::gate::functions;
 struct Entry { void* record; uint8_t fresh; };
 static uint32_t process_side;
 static bool on_server = true;
 static bool qualified = true;
-static bool fail_install = true, fault_retire = false;
+static bool fail_install = true, fault_retire = false, fault_destroy = false;
+static constexpr uintptr_t kSimStep = 0x4000;
 static bool collider_enabled = true, collider_fault = false;
 static int64_t box_type = 7;
 static unsigned collider_calls = 0;
@@ -114,7 +122,8 @@ int main(int argc, char**) {
     kiln::gate::GameFunctionsEnv env{};
     env.side = process_side;
     env.resolve_symbol = [](void*, std::string_view name, uintptr_t* out) {
-        *out = name == "world/EntityMapEmplace" ? 0x2000 : 0x1000;
+        *out = name == "world/EntityMapEmplace" ? 0x2000 : name == "spawn/DestroyEntity" ? 0x3000
+             : name == "SimStep" ? kSimStep : 0x1000;
         return true;
     };
     env.feature_on = [](void*, std::string_view name) { return name != "queries.collider_volume" || collider_enabled; };
@@ -134,6 +143,7 @@ int main(int argc, char**) {
     };
     env.guarded_invoke_sub = [](void*, KilnGameFuncFn fn, KilnGameFuncCall* call, void* user, volatile const bool*) {
         if (fault_retire && call->func_id == gf::world::entityRetire::kStableId) return false;
+        if (fault_destroy && call->func_id == gf::spawn::destroyEntity::kStableId) return false;
         fn(call, user);
         return true;
     };
@@ -171,7 +181,7 @@ int main(int argc, char**) {
     });
     auto retire = gf::world::entityRetire::set_fake([&](void* s, const void* record, uint8_t) -> uint64_t {
         uint32_t current = 0;
-        if (reinterpret_cast<uintptr_t>(s) != storage) return 47;
+        if (reinterpret_cast<uintptr_t>(s) != storage || !record) return 47;
         assert(kw::lifetime_current(*static_cast<const uint32_t*>(record), &current) ==
                (fault_retire ? KILN_ERR_UNAVAILABLE : KILN_ERR_NOT_FOUND));
         return 47;
@@ -349,11 +359,88 @@ int main(int argc, char**) {
     assert(gf::world::entityMapEmplace::invoke_for_test(reinterpret_cast<void*>(63), &entry, &id).ok());
     assert(kw::depth == 0 && !ledger.stats().entries);
     assert(!kw::lifetime_suspended());
+    // ---- what a retirement was (retired()) ----
+    // World objects' retirements on the server are handed on with their cause; nothing of the dynamic ids above was.
+    KilnWorldRetirementCursor at{};
+    KilnWorldRetirement got[16]{};
+    const auto drain = [&](uint32_t want_missed = 0) {
+        uint32_t n = 99, missed = 99;
+        assert(kw::kInternal.retired(&at, got, 16, &n, &missed) == KILN_OK && missed == want_missed);
+        return n;
+    };
+    const auto was = [&](uint32_t i, uint32_t entity, uint32_t cause, uint8_t reason) {
+        return got[i].entity == entity && got[i].cause == cause && got[i].reason == reason;
+    };
+    assert(drain() == 0 && at.instance);
+    const uint32_t chest = 0x80000000u | 1025u, child_object = 0x80000000u | 2049u;
+    uint32_t parent_of = 0;  // DestroyEntity destroys this one first, inside its own call
+    uint8_t child_mode = 0;
+    auto destroy = gf::spawn::destroyEntity::set_fake([&](void* s, uint32_t entity, uint8_t mode, uint8_t) -> uint8_t {
+        if (parent_of == entity) {
+            parent_of = 0;
+            assert(gf::spawn::destroyEntity::invoke_for_test(s, child_object, child_mode, 0).ok());
+        }
+        uint32_t record = entity;
+        assert(gf::world::entityRetire::invoke_for_test(s, &record, mode).value == 47);
+        return 1;
+    });
+    const auto kill = [&](uint32_t entity, uint8_t mode, uintptr_t step_caller = 0, uintptr_t on = 0) {
+        g_caller_function = step_caller;
+        assert(gf::spawn::destroyEntity::invoke_for_test(reinterpret_cast<void*>(on ? on : storage), entity, mode, 0).ok());
+    };
+    kill(chest, 0);
+    kill(chest, 2);
+    kill(chest, 1, kSimStep);
+    kill(chest, 1, 0x5000);  // a sweep of the world (teardown, scene swap, savegame load), a mod's or Kiln's own call
+    assert(drain() == 4);
+    assert(was(0, chest, KILN_WORLD_RETIREMENT_DESTROYED, 0) && was(1, chest, KILN_WORLD_RETIREMENT_UNLOADED, 2));
+    assert(was(2, chest, KILN_WORLD_RETIREMENT_DESTROYED, 1) && was(3, chest, KILN_WORLD_RETIREMENT_UNKNOWN, 1));
+    // Retired by the deserializer, the delta applier or teardown: the routine is called without DestroyEntity.
+    g_caller_function = kSimStep;
+    for (uint8_t reason : {uint8_t{4}, uint8_t{1}, uint8_t{0}}) {
+        uint32_t record = chest;
+        assert(gf::world::entityRetire::invoke_for_test(reinterpret_cast<void*>(storage), &record, reason).value == 47);
+    }
+    assert(drain() == 3);
+    for (uint32_t i = 0; i < 3; ++i) assert(got[i].cause == KILN_WORLD_RETIREMENT_UNKNOWN);
+    // A call inside a call: each retirement is its own call's, and the outer one is still right afterwards.
+    parent_of = chest;
+    child_mode = 2;
+    kill(chest, 0);
+    assert(drain() == 2 && was(0, child_object, KILN_WORLD_RETIREMENT_UNLOADED, 2) &&
+           was(1, chest, KILN_WORLD_RETIREMENT_DESTROYED, 0));
+    // Entities with dynamic ids do not come back, and the client's storage is not the server's: neither is handed on.
+    kill(id, 0);
+    kill(chest, 0, 0, reinterpret_cast<uintptr_t>(client + 128));
+    assert(drain() == 0);
+    // A record nobody can read is counted, never guessed.
+    assert(gf::world::entityRetire::invoke_for_test(reinterpret_cast<void*>(storage), nullptr, 0).ok());
+    assert(drain(1) == 0);
+    // cap, and bad calls
+    kill(chest, 0);
+    kill(child_object, 0);
+    uint32_t n = 0, missed = 0;
+    assert(kw::kInternal.retired(&at, got, 1, &n, &missed) == KILN_OK && n == 1 && got[0].entity == chest);
+    assert(drain() == 1 && got[0].entity == child_object);
+    assert(kw::kInternal.retired(nullptr, got, 16, &n, &missed) == KILN_ERR_INVALID_ARGUMENT);
+    assert(kw::kInternal.retired(&at, nullptr, 16, &n, &missed) == KILN_ERR_INVALID_ARGUMENT);
+    // The DestroyEntity observer lost: no destroy is known from then on; unloads still are, and the ledger runs on.
+    fault_destroy = true;
+    kill(chest, 0);
+    fault_destroy = false;
+    kw::lifetime_pre();
+    kill(chest, 0);
+    kill(chest, 2);
+    assert(drain() == 3 && was(1, chest, KILN_WORLD_RETIREMENT_UNKNOWN, 0) && was(2, chest, KILN_WORLD_RETIREMENT_UNLOADED, 2));
+    assert(!kw::lifetime_refusal());
+
     fault_retire = true;
     assert(gf::world::entityRetire::invoke_for_test(reinterpret_cast<void*>(storage), &id, 0).value == 47);
     assert(kw::lifetime_refusal());
     assert(kw::lifetime_current(id, &serial) == KILN_ERR_UNAVAILABLE);
     assert(kw::lifetime_suspended() && withdrawn.empty());
+    // A suspended ledger hands nothing on: what it missed is unknown.
+    assert(kw::kInternal.retired(&at, got, 16, &n, &missed) == KILN_ERR_UNAVAILABLE && n == 0);
     if (process_side == KILN_SIDE_CLIENT) stop(KILN_WORLD_SERVER, kw::g_world.load());
     else kw::lifetime_pre();
     assert(lifetime_state == KILN_CAP_UNAVAILABLE && lifetime_reports == 2);
