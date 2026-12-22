@@ -312,7 +312,7 @@ enum: None, Zone, Base, NotLoaded, DryRun, Canceled, Changed `0.2.3`
 
 ## BuildReleaseResult `upcoming` — What `Build.ReleaseWith` did.
 - `BuildReleaseResult(CellBox Box, long Chunks, BuildRefusal Refusal, uint Zone)`
-- `Box { get; init; } -> CellBox` — The cells that were asked for.
+- `Box { get; init; } -> CellBox` — The cells the call named.
 - `Chunks { get; init; } -> long` — The 16 m chunks released.
 - `DisplayName { get; } -> string` — The kept terrain that was asked about; never null or empty.
 - `Ok { get; } -> bool` — It was not refused: the chunks were released, or it was a dry run.
