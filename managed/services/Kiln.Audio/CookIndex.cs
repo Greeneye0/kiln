@@ -62,6 +62,8 @@ internal sealed class CookIndex
     public readonly Dictionary<string, Guid> Sounds = new(StringComparer.Ordinal);
     /// <summary>The sounds each cue may play ("takes"), by cue GUID.</summary>
     public readonly Dictionary<Guid, Guid[]> CueTakes = new();
+    /// <summary>Each cue's cooked <c>pitch</c> and <c>pitchRandomness</c>, by cue GUID; null from a cook before Kiln 1.0.</summary>
+    public readonly Dictionary<Guid, (double Pitch, double Randomness)?> CuePitch = new();
     public bool FromFile;
     public string? Error;
     public DateTime Stamp;
@@ -73,6 +75,7 @@ internal sealed class CookIndex
     private static readonly ConcurrentDictionary<Guid, CueInfo> CueByGuid = new();
     private static readonly ConcurrentDictionary<Guid, VoiceoverInfo> VoByGuid = new();
     private static readonly ConcurrentDictionary<Guid, Guid[]> TakesByCue = new();
+    private static readonly ConcurrentDictionary<Guid, (double Pitch, double Randomness)?> PitchByCue = new();
 
     private static readonly JsonDocumentOptions Options = new()
     {
@@ -108,6 +111,7 @@ internal sealed class CookIndex
         foreach (var c in idx.Cues.Values) CueByGuid[c.Id.Cue] = c;
         foreach (var v in idx.Voiceovers.Values) VoByGuid[v.Id.Value] = v;
         foreach (var (cue, takes) in idx.CueTakes) TakesByCue[cue] = takes;
+        foreach (var (cue, pitch) in idx.CuePitch) PitchByCue[cue] = pitch;
         if (idx.Error is not null) AudioLog.Warn($"{modId}: {idx.Error}");
         return idx;
     }
@@ -115,6 +119,10 @@ internal sealed class CookIndex
     public static CueInfo? Cue(Guid g) => CueByGuid.TryGetValue(g, out var c) ? c : null;
     public static VoiceoverInfo? Voiceover(Guid g) => VoByGuid.TryGetValue(g, out var v) ? v : null;
     public static Guid[] Takes(Guid cue) => TakesByCue.TryGetValue(cue, out var t) ? t : [];
+
+    /// <summary>The pitch the cook gave the cue: a dedicated server knows it from here only, since kiln.assets serves no
+    /// cue there. Null when no cook wrote one.</summary>
+    public static (double Pitch, double Randomness)? Pitch(Guid cue) => PitchByCue.TryGetValue(cue, out var p) ? p : null;
 
     // Whether a mod's load has cooked audio (audio.json or cook.json), asked of the disk once per load of the mod
     // (ModFolders.LoadNumber): Sound.Describe and Voiceover.Describe scan at every call for a GUID no mod cooked (every
@@ -218,6 +226,7 @@ internal sealed class CookIndex
                     if (ReadCue(modId, c.Name, c.Value) is { } ci)
                     {
                         idx.Cues[c.Name] = ci;
+                        idx.CuePitch[ci.Id.Cue] = Num(c.Value, "pitch") is { } pitch ? (pitch, Num(c.Value, "pitchRandomness") ?? 0) : null;
                         if (c.Value.TryGetProperty("takes", out var tk) && tk.ValueKind == JsonValueKind.Array)
                             idx.CueTakes[ci.Id.Cue] = tk.EnumerateArray()
                                 .Select(x => x.ValueKind == JsonValueKind.String && Guid.TryParse(x.GetString(), out var sound) ? sound : default)
@@ -281,6 +290,8 @@ internal sealed class CookIndex
     private static string? Str(JsonElement e, string p) =>
         e.TryGetProperty(p, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
     private static bool Bool(JsonElement e, string p) => e.TryGetProperty(p, out var v) && v.ValueKind == JsonValueKind.True;
+    private static double? Num(JsonElement e, string p) =>
+        e.TryGetProperty(p, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
     private static int Int(JsonElement e, string p) =>
         e.TryGetProperty(p, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : 0;
 

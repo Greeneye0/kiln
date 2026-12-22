@@ -660,21 +660,23 @@ internal static unsafe class Lengths
             : null;
 
     /// <summary>1 / the cue's lowest pitch, never below 1. The game plays a take at pitch ± pitchRandomness times its speed,
-    /// not below 0.01 (docs/re/audio.md 3.4).</summary>
+    /// not below 0.01 (docs/re/audio.md 3.4). A cue kiln.assets does not serve here (a dedicated server has none: cues are
+    /// client entries of a mod's assets) has the pitch its cook wrote into audio.json.</summary>
     private static double Stretch(Guid cue)
     {
+        (double Pitch, double Randomness)? read = null;
         try
         {
-            if (PitchOf(cue) is not { } p) return 1;
-            var lowest = Math.Max(p.Pitch - Math.Abs(p.Randomness), 0.01);
-            return double.IsFinite(lowest) ? Math.Max(1, 1 / lowest) : 1;
+            read = PitchOf(cue);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             if (Interlocked.Exchange(ref _unreadable, 1) == 0)
-                AudioLog.Warn($"cue {cue}: its pitch cannot be read, so its cooked length stands (said once): {e.Message}");
-            return 1;
+                AudioLog.Warn($"cue {cue}: its pitch cannot be read, so the one in its audio.json counts, else its cooked length (said once): {e.Message}");
         }
+        if ((read ?? CookIndex.Pitch(cue)) is not { } p) return 1;
+        var lowest = Math.Max(p.Pitch - Math.Abs(p.Randomness), 0.01);
+        return double.IsFinite(lowest) ? Math.Max(1, 1 / lowest) : 1;
     }
 
     private static int Longest(int durationMs, double stretch) => (int)Math.Min(1e9, Math.Ceiling(durationMs * stretch));

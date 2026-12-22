@@ -67,7 +67,7 @@ Voiceover.Stop();
   it started is stopped with a 30 ms fade and reads `Stopped`/`Finished` (kiln.log `#N still playing ... past its cooked
   length (... ms): ended (the game did not end it)`). A cue whose pitch can go below 1 has that length divided by its
   lowest pitch first (kiln.log `... past its cooked length at its lowest pitch (... ms)`), read from the cue Kiln serves,
-  so packages cooked earlier count too. The game's own cues have no cooked length and keep the instance rule.
+  so packages cooked earlier count too; a dedicated server reads it from `audio.json` (below). The game's own cues have no cooked length and keep the instance rule.
 - **Never heard.** When the game has read the blob of none of that cue's takes (kiln.assets knows for streamed takes it
   serves), the sound cannot have been heard: it reads `Failed`/`StartFailed` with a warning (`... ended, never heard (the
   game never read its sound)`). Where Kiln cannot see the reads (the game reads Kiln's content file itself), a take of
@@ -201,7 +201,7 @@ What holds for the mapping:
 
 ### Cooked index
 `<mod>/assets/cooked/audio.json` (written by tools/soundcook):
-names → final GUIDs, cue properties (`playScene`, loop, distances), voice-over languages (`null` = empty slot),
+names → final GUIDs, cue properties (`playScene`, loop, distances, since 1.0 `pitch` and `pitchRandomness`), voice-over languages (`null` = empty slot),
 subtitles, durations. `Sound.Describe(cue)` / `Voiceover.Describe(line)` return what the cook wrote. Without the file
 names map to UUIDv5(`guidNamespace` of `assets/cook.json`, `"cue:<name>"` / `"voiceover:<name>"`), the cook's rule
 (checked against Python's `uuid.uuid5`).
@@ -423,7 +423,9 @@ sound (ids match) answers the remote entity-id question (C9).
   cues are judged by their instance.
 - A pitched one-shot's end: the game plays a take at `pitch ± pitchRandomness` times its speed (`docs/re/audio.md` 3.4),
   so Kiln waits for the longest it can run: the cooked length divided by the lowest pitch, and never less than the cooked
-  length. `durationMs` in `audio.json` is the length at pitch 1.
+  length. `durationMs` in `audio.json` is the length at pitch 1. A dedicated server gets no cues, so it takes the pitch
+  from `audio.json`. A package cooked before 1.0 has none there: that server then counts a low-pitched relayed one-shot
+  for its cooked length only, and does not stop its last part on the clients when the mod unloads. Cook the sounds again.
 - Sounds played from a thread-pool thread have no owner mod (the calling mod is known on its own threads only): they don't
   stop when the mod unloads, and `StopAll` doesn't reach them.
 - `Voiceover.Play` for a remote client's relayed line has no speaker entity (position only).
