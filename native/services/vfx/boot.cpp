@@ -1615,6 +1615,14 @@ int64_t build_one_shot_ns(const uint8_t guid[16]) {
     return it == g_built.end() ? 0 : it->second.one_shot_ns;
 }
 
+bool build_has_decals(const uint8_t guid[16]) {
+    kvb::Guid g;
+    std::memcpy(g.b, guid, 16);
+    std::lock_guard lk(g_mu);
+    const auto it = g_built.find(g);
+    return it != g_built.end() && it->second.decals;
+}
+
 namespace {
 // The builder on one definition from code (define_json, define_vfx_result): `lookup`: a particle may name a material of the
 // mod's data files or one already kept from code, so those are read for it.

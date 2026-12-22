@@ -234,7 +234,7 @@ const std::vector<PlayParameter>& play_parameters() {
         return std::vector<PlayParameter>{
             {"color", fnv("color"), kParamColor, KX_COLOR, 4},       {"size", fnv("size"), kParamFloat, KX_SIZE, 4},
             {"speed", fnv("speed"), kParamFloat, KX_SPEED, 4},       {"brightness", fnv("brightness"), kParamFloat, KX_BRIGHTNESS, 4},
-            {"count", fnv("count"), kParamFloat, KX_COUNT, 4},
+            {"count", fnv("count"), kParamFloat, KX_COUNT, 4},       {"age", fnv("age"), kParamFloat, KX_AGE, 4},
         };
     }();
     return list;
