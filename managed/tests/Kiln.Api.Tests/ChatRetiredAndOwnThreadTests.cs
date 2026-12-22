@@ -76,6 +76,25 @@ public sealed class ChatRetiredAndOwnThreadTests : KilnTest
     }
 
     [Fact]
+    public void A_mod_that_unloads_while_its_own_thread_registers_is_not_thrown_at()
+    {
+        using var kilns = Commands.Register("kilnscmd", _ => { });  // 0.2.0-dev.33.23 replaced it from a mod's own thread
+        var mod = NewMod("midcallcmd");
+        mod.Retire();
+        var text = typeof(Commands).GetMethod("RegisterFor", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        // the registration's own step after it read whose call it is, for a mod that unloaded in between: on a thread, a timer or
+        // after an await nobody catches an exception and the process ends
+        LateCalls.LateCall(mod, () =>
+        {
+            text.Invoke(null, System.Reflection.BindingFlags.DoNotWrapExceptions, null, [mod,
+                new CommandInfo("kilnscmd", [], "", "", CommandPermission.Everyone, "midcallcmd"), (CommandHandler)(_ => { }), new[] { "kilnscmd" }], null);
+            Commands.RegisterTyped(Commands.Literal("kilnscmd").Executes(c => c.Reply("x")), CommandPermission.Everyone, null, mod, "Commands.Register");
+        }, () => Commands.Find("kilnscmd")?.Owner, LateCallShapes.NullUnderFlow, static _ => false);
+        Assert.Equal("kiln", Commands.Find("kilnscmd")?.Owner);
+        Assert.True(Backend.Logged("midcallcmd: Commands.Register was called after the mod unloaded, so it did nothing"));
+    }
+
+    [Fact]
     public void A_live_mods_commands_and_admin_check_from_its_own_thread_are_its_own()
     {
         Backend.TickThread = false;  // the shapes below run off the tick

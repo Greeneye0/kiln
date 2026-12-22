@@ -747,14 +747,20 @@ public static class Commands
         {
             UsageLines = [(primary + " " + (usage ?? "")).TrimEnd()],
         };
-        if (late) return Unregistered(info);
-        if (owner is { Alive: false })
-        {
-            CheckAdd(names, owner);
-            ModContext.LateCall("Commands.Register", owner);
-            return Unregistered(info);
-        }
-        return Add(new Entry(info, handler, owner) { FiledAsKilns = ModContext.FiledAsKilns(owner) }, names);
+        return late ? Unregistered(info) : RegisterFor(owner, info, handler, names);
+    }
+
+    private static CommandRegistration RegisterFor(ModContext? owner, CommandInfo info, CommandHandler handler, string[] names) =>
+        owner is { Alive: false } ? Refused("Commands.Register", owner, info, names)
+            : Add(new Entry(info, handler, owner) { FiledAsKilns = ModContext.FiledAsKilns(owner) }, names);
+
+    // A gone mod registers nothing. The retired instance on the thread gets 0.2.0-dev.33.23's checks first. A mod that went since
+    // its own thread's call was read is a late call by now: nobody there catches an exception, it would end the process.
+    private static CommandRegistration Refused(string api, ModContext owner, CommandInfo info, string[] names)
+    {
+        if (ReferenceEquals(ModContext.CurrentMod, owner)) CheckAdd(names, owner);
+        ModContext.LateCall(api, owner);
+        return Unregistered(info);
     }
 
     /// <summary>A command word: the root of a typed command (its name) or a subcommand.</summary>
@@ -792,10 +798,7 @@ public static class Commands
     internal static CommandRegistration RegisterTyped(LiteralNode root, CommandPermission permission, string? description, ModContext? owner, string api)
     {
         if (owner is not { Alive: false }) return AddTyped(root, permission, description, owner);
-        var info = TypedInfo(root, permission, description, ModCalls.OwnerName(owner), nodes: false);
-        CheckAdd([root.Name, .. root.Aliases], owner);
-        ModContext.LateCall(api, owner);
-        return Unregistered(info);
+        return Refused(api, owner, TypedInfo(root, permission, description, ModCalls.OwnerName(owner), nodes: false), [root.Name, .. root.Aliases]);
     }
 
     /// <summary>The answer to a late registration: the command it would have been, registered nowhere, and a
