@@ -162,6 +162,28 @@ public sealed unsafe class KeyExtraSlotTests : IDisposable
         Assert.Equal(["keyboard", "controller"], Ids(chat));
     }
 
+    // A saved first key a window key cannot take (a mouse button or a controller's, from a hand-edited file or an action that
+    // was no window key before) is ignored for its default: the second key beside it is the player's and stays in use, also
+    // one added now.
+    [Theory]
+    [InlineData("""{"slots":{"t.win":{"keyboard":"Mouse4","keyboard.extra":"F5"}}}""")]
+    [InlineData("""{"slots":{"t.win":{"controller":"Pad:A","keyboard.extra":"F5"}}}""")]
+    [InlineData("""{"slots":{"t.win":{"keyboard":"F9","controller":"Pad:A","keyboard.extra":"F5"}}}""")]
+    public void A_window_key_whose_saved_first_key_it_cannot_take_keeps_its_second_key(string json)
+    {
+        System.IO.File.WriteAllText(KeyBindings.FilePath!, json);
+        ForgetSaved();
+        var win = Track(KeyBindings.RegisterWindowKey("t.win", "R", "Refresh"));
+        Assert.Equal(["R", "F5"], Keys(win));
+        Assert.True(KeyBindings.ResetSlot(win.Id, "keyboard.extra"));
+        Assert.Equal(["R"], Keys(win));
+        Assert.True(KeyBindings.RebindSlot(win.Id, "keyboard.extra", "F6"));
+        Assert.Equal(["R", "F6"], Keys(win));
+        ForgetSaved();
+        KeyBindings.Load();
+        Assert.Equal(["R", "F6"], Keys(win));
+    }
+
     [Fact]
     public void Unbinding_or_resetting_the_action_covers_its_second_key_and_a_reload_keeps_it()
     {

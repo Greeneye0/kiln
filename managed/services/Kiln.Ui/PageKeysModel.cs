@@ -62,13 +62,34 @@ internal sealed record KeyAction(string Id, string Name, string Group, KeyChord 
     internal bool AnyModifiers { get; init; }
     internal KeyAssignment[] KeyboardSlots { get; init; } = [];
     internal KeyAssignment[] ControllerSlots { get; init; } = [];
+    /// <summary>Kiln's second-key slots of the action (<see cref="KeyAssignment.Second"/>), also the ones that hold no key and so
+    /// are not listed above.</summary>
+    internal KeyAssignment[] Seconds { get; init; } = [];
 
     private KeyAssignment[] Slots(KeyDevice d) => d == KeyDevice.Keyboard ? KeyboardSlots : ControllerSlots;
     public int Count(KeyDevice d) => Math.Max(1, Slots(d).Length);
     public KeyAssignment? Slot(KeyDevice d, int index) => (uint)index < Slots(d).Length ? Slots(d)[index] : null;
-    public KeyChord On(KeyDevice d, int index = 0) => Slot(d, index)?.Key ?? (d == KeyDevice.Controller ? Pad : Key);
+
+    /// <summary>The column's second-key slot while it holds no key (the page adds one); null when it has a key, and where
+    /// there is none: a click modifier, the chat log, the menu's key, an EMF row, a window key's controller column.</summary>
+    public KeyAssignment? FreeSecond(KeyDevice d)
+    {
+        foreach (var second in Seconds)
+        {
+            if (second.IsController != (d == KeyDevice.Controller)) continue;
+            foreach (var slot in Slots(d))
+                if (slot.Id == second.Id) return null;
+            return second;
+        }
+        return null;
+    }
+    // A column with no slots (the menu, an EMF row, a plain test row) has the action's own key. A cell past a column's slots,
+    // where a second key is being added, has none.
+    public KeyChord On(KeyDevice d, int index = 0) =>
+        Slot(d, index) is { } slot ? slot.Key : Slots(d).Length > 0 ? KeyChord.None : d == KeyDevice.Controller ? Pad : Key;
     public KeyChord DefaultOn(KeyDevice d, int index = 0) =>
-        Slot(d, index)?.Default ?? (d == KeyDevice.Controller == Default.IsPad ? Default : KeyChord.None);
+        Slot(d, index) is { } slot ? slot.Default
+            : Slots(d).Length == 0 && d == KeyDevice.Controller == Default.IsPad ? Default : KeyChord.None;
     public bool Changed => Emf is { } e ? e.Changed :
         KeyboardSlots.Length > 0 ? KeyboardSlots.Any(s => s.IsOverridden) || ControllerSlots.Any(s => s.IsOverridden) :
         Key != DefaultOn(KeyDevice.Keyboard) || Pad != DefaultOn(KeyDevice.Controller);
@@ -136,7 +157,8 @@ internal static partial class KeysModel
     internal static IReadOnlyList<KeyGroup> Build(IReadOnlyList<KeyBinding> bindings, IReadOnlyList<(string? Help, string? Label)> texts, KeyChord menuKey,
         string kiln, string menuName, IEnumerable<EmfKeyRow>? emf = null) =>
         BuildCore(bindings.Select((b, i) => (b.Id, b.Description, b.Category, b.Keys, b.Default, b.Enabled,
-            b.WindowOnly ? b.Owner?.Info.Id ?? "kiln" : null, texts[i], b.Token, b.Scope, b.ClickModifier, b.AnyModifiers, b.Owner?.Info.Id)), menuKey, kiln, menuName, emf);
+            b.WindowOnly ? b.Owner?.Info.Id ?? "kiln" : null, texts[i], b.Token, b.Scope, b.ClickModifier, b.AnyModifiers, b.Owner?.Info.Id,
+            b.Defaults.Where(s => s.Second).ToArray())), menuKey, kiln, menuName, emf);
 
     /// <summary>Build the same groups from plain rows for the tests: each row's one key on its device (the other column
     /// Unbound).</summary>
@@ -147,11 +169,11 @@ internal static partial class KeysModel
     /// <summary>Build the groups from plain rows with both columns' keys.</summary>
     public static IReadOnlyList<KeyGroup> Build(IEnumerable<(string Id, string Description, string Category, KeySlots Keys, KeyChord Default, bool Enabled)> rows,
         KeyChord menuKey, string kiln, string menuName, IEnumerable<EmfKeyRow>? emf = null) =>
-        BuildCore(rows.Select(r => (r.Id, r.Description, r.Category, r.Keys, r.Default, r.Enabled, (string?)null, ((string?)null, (string?)null), 0L, (KeyScope?)null, false, false, (string?)null)),
+        BuildCore(rows.Select(r => (r.Id, r.Description, r.Category, r.Keys, r.Default, r.Enabled, (string?)null, ((string?)null, (string?)null), 0L, (KeyScope?)null, false, false, (string?)null, (KeyAssignment[])[])),
             menuKey, kiln, menuName, emf);
 
     private static IReadOnlyList<KeyGroup> BuildCore(
-        IEnumerable<(string Id, string Description, string Category, KeySlots Keys, KeyChord Default, bool Enabled, string? Window, (string? Help, string? Label) Texts, long Token, KeyScope? Scope, bool ClickModifier, bool AnyModifiers, string? OwnerId)> rows,
+        IEnumerable<(string Id, string Description, string Category, KeySlots Keys, KeyChord Default, bool Enabled, string? Window, (string? Help, string? Label) Texts, long Token, KeyScope? Scope, bool ClickModifier, bool AnyModifiers, string? OwnerId, KeyAssignment[] Seconds)> rows,
         KeyChord menuKey, string kiln, string menuName, IEnumerable<EmfKeyRow>? emf = null)
     {
         var groups = new List<(string Name, List<KeyAction> Actions)>();
@@ -179,6 +201,7 @@ internal static partial class KeysModel
                 AnyModifiers = r.AnyModifiers,
                 KeyboardSlots = r.Keys.Items.Where(x => !x.IsController).ToArray(),
                 ControllerSlots = r.Keys.Items.Where(x => x.IsController).ToArray(),
+                Seconds = r.Seconds,
             });
         }
         // A mod can register any binding id, including an EMF row's preferred one. Give each cell a distinct identity.
@@ -462,6 +485,8 @@ internal enum KeysButton
     Cancel,
     /// <summary>Unbind the column's key (the listening column's, or the selected cell's); both for a one-key action.</summary>
     Unbind,
+    /// <summary>"Add a second key" or "Add a second button" to the selected column.</summary>
+    AddKey,
     /// <summary>"Change F9 to K?": the old key stays.</summary>
     KeepKey,
     /// <summary>"Change F9 to K?": the captured key is taken.</summary>
@@ -484,21 +509,27 @@ internal static partial class KeysModel
     /// listens (<paramref name="listening"/>) Cancel and its Unbind; while a captured key is asked about
     /// (<paramref name="asked"/>) Cancel and Confirm; while the owner's reset is asked
     /// (<paramref name="confirming"/>) Keep and Reset; else, for the selected action and the column of its cell
-    /// (<paramref name="column"/>), Reset when a key differs from its default, Unbind when that column has a key (any column
-    /// of a one-key action), the owner's reset when <paramref name="ownerCanReset"/>, and the raw ID.</summary>
+    /// (<paramref name="column"/>), Reset when a key differs from its default (never on a second key's cell), Unbind when that
+    /// column has a key (any column of a one-key action), "Add a second key" when the column has a free second slot, the owner's reset when
+    /// <paramref name="ownerCanReset"/>, and the raw ID. A second key's cell that listens before it has a key offers Cancel
+    /// only (nothing there to unbind).</summary>
     public static IReadOnlyList<KeysButton> InfoButtons(KeyAction? selected, KeyDevice column, KeyAction? listening, bool confirming,
         bool ownerCanReset, int? index = null, bool asked = false)
     {
         if (listening is not null)
-            return listening.Menu || listening.Emf is not null ? [KeysButton.Cancel] : [KeysButton.Cancel, KeysButton.Unbind];
+            return listening.Menu || listening.Emf is not null || (index >= listening.Count(column) && listening.FreeSecond(column) is not null)
+                ? [KeysButton.Cancel]
+                : [KeysButton.Cancel, KeysButton.Unbind];
         if (asked) return [KeysButton.KeepKey, KeysButton.ConfirmKey];
         if (confirming) return [KeysButton.Keep, KeysButton.ResetGroup];
         if (selected is not { } a) return [];
-        var list = new List<KeysButton>(4);
-        var changed = !a.OneKey && index is { } i && a.Slot(column, i) is { } slot ? slot.IsOverridden : a.Changed;
+        var list = new List<KeysButton>(5);
+        // none on a second key's cell: its default is no key, and Unbind ("Remove this key") is that reset
+        var changed = !a.OneKey && index is { } i && a.Slot(column, i) is { } slot ? slot.IsOverridden && !slot.Second : a.Changed;
         if (changed && a.Emf?.Locked is null) list.Add(KeysButton.Reset);
         var bound = a.OneKey ? !a.Key.IsNone || !a.Pad.IsNone : !a.On(column, index ?? 0).IsNone;
         if (!a.Menu && a.Emf is null && bound) list.Add(KeysButton.Unbind);
+        if (a.Accepts(column) && a.FreeSecond(column) is not null) list.Add(KeysButton.AddKey);
         if (ownerCanReset) list.Add(KeysButton.ResetOwner);
         list.Add(KeysButton.Raw);
         return list;
@@ -562,6 +593,8 @@ internal sealed class KeyCapture
     private PadButtons _seenTogether;  // legacy frame snapshots that actually contained the held button
     private string? _refusal;
     private long _refusedAt = long.MinValue;
+    private bool _bound;  // ended with a key: the question about it may be up (Waiting)
+    private IReadOnlyList<KeyChord>? _others;  // the action's keys in the column's other cells: a press of one is refused
 
     /// <summary>How long a shoulder button the render thread never saw held waits before it counts as let go (a tap shorter
     /// than a frame): the press comes from the game's controller poll, the render thread's view of the buttons is latched
@@ -601,6 +634,19 @@ internal sealed class KeyCapture
 
     public bool Armed => Id is not null;
 
+    /// <summary>Listening, or ended with a key whose question the page has not yet answered or dropped
+    /// (<see cref="Settle"/>).</summary>
+    public bool Waiting
+    {
+        get { lock (_lock) return _id is not null || _bound; }
+    }
+
+    /// <summary>The question about the captured key was answered or dropped.</summary>
+    public void Settle()
+    {
+        lock (_lock) _bound = false;
+    }
+
     /// <summary>A press was refused within the last <see cref="RefusedMs"/>.</summary>
     public bool RefusedJustNow
     {
@@ -614,7 +660,8 @@ internal sealed class KeyCapture
 
     /// <summary>Waits for a key for <paramref name="id"/>. <paramref name="single"/>: it takes one plain keyboard key an EMF
     /// setting can hold (no modifiers, no mouse button, no controller button).</summary>
-    public void Arm(string id, KeyDevice device, bool single = false, bool modifierOnly = false, int index = 0)
+    public void Arm(string id, KeyDevice device, bool single = false, bool modifierOnly = false, int index = 0,
+        IReadOnlyList<KeyChord>? others = null)
     {
         lock (_lock)
         {
@@ -624,6 +671,8 @@ internal sealed class KeyCapture
             _modifierOnly = modifierOnly;
             _controller = -1;
             _single = single && device == KeyDevice.Keyboard;
+            _bound = false;
+            _others = others;
             _held = 0;
             _heldMods = KeyMods.None;
             _refusal = null;
@@ -636,6 +685,7 @@ internal sealed class KeyCapture
         lock (_lock)
         {
             _id = null;
+            _bound = false;
             _held = 0;
             _heldMods = KeyMods.None;
             _refusal = null;
@@ -668,7 +718,7 @@ internal sealed class KeyCapture
                 // Release events carry the new poll's mask, which may include a newly pressed
                 // modifier. Only the buttons held at the original press belong to this chord.
                 else chord = new KeyChord(vk, _heldMods);
-                return End(CaptureStep.Bind);
+                return Bind(chord);
             }
             if (!pad && vk == 0x1B) return End(CaptureStep.Cancel);  // Escape
             if (!classic && pad && vk == PadKeys.B && (mods & PadKeys.Mods) == 0 && _held == 0) return End(CaptureStep.Cancel);  // B alone: Back
@@ -694,7 +744,7 @@ internal sealed class KeyCapture
                 if ((mods & (KeyMods.Ctrl | KeyMods.Shift | KeyMods.Alt)) != 0) return Refuse("keyspage.refused.emf_chord");
                 if (EmfKeys.NameOf(vk) is null) return Refuse("keyspage.refused.emf_key");
                 chord = new KeyChord(vk, KeyMods.None);
-                return End(CaptureStep.Bind);
+                return Bind(chord);
             }
             if (device == KeyDevice.Keyboard)
             {
@@ -703,7 +753,7 @@ internal sealed class KeyCapture
                     return Refuse("keyspage.refused.chat_log_mouse");  // the chat field gets no mouse buttons
                 // a key, or the middle or a side button, or a notch of the wheel; a punctuation key by its place
                 chord = new KeyChord(KeyNames.PressCode(vk, scan), mods & (KeyMods.Ctrl | KeyMods.Shift | KeyMods.Alt));
-                return End(CaptureStep.Bind);
+                return Bind(chord);
             }
             // the Controller column (the Keys tab's rules): LB, RB, LT, RT, LS or RS going down is held for a combination (the newest
             // one is let go alone to bind it), any other button binds with the held ones
@@ -722,7 +772,7 @@ internal sealed class KeyCapture
                 return CaptureStep.Wait;
             }
             chord = new KeyChord(vk, mods & PadKeys.Mods);
-            return End(CaptureStep.Bind);
+            return Bind(chord);
         }
     }
 
@@ -755,8 +805,7 @@ internal sealed class KeyCapture
             if ((heldNow & PadButtons.LT) != 0) mods |= KeyMods.PadLT;
             if ((heldNow & PadButtons.RT) != 0) mods |= KeyMods.PadRT;
             chord = new KeyChord(_held, mods & ~PadKeys.ModOf(_held));
-            End(CaptureStep.Bind);
-            return true;
+            return Bind(chord) == CaptureStep.Bind;
         }
     }
 
@@ -774,10 +823,26 @@ internal sealed class KeyCapture
     private CaptureStep End(CaptureStep how)
     {
         _id = null;
+        _bound = how == CaptureStep.Bind;
         _held = 0;
         _heldMods = KeyMods.None;
         _refusal = null;
         return how;
+    }
+
+    // The press gives a key: that ends the capture, unless the action has it in another of the column's cells already (a
+    // second cell showing it would look like two keys).
+    private CaptureStep Bind(KeyChord chord)
+    {
+        if (_others is { } others)
+            foreach (var other in others)
+                if (other == chord)
+                {
+                    _held = 0;  // a held button let go after this binds nothing on its own
+                    _heldMods = KeyMods.None;
+                    return Refuse(chord.IsPad ? "keyspage.refused.same_button" : "keyspage.refused.same_key");
+                }
+        return End(CaptureStep.Bind);
     }
 
     private CaptureStep Refuse(string why)

@@ -273,6 +273,28 @@ public sealed class KeysModelTests
         Assert.Empty(KeysModel.InfoButtons(null, KeyDevice.Keyboard, null, false, false));
     }
 
+    // A second key per action (Kiln 1.0): "Add a second key" goes after Unbind (so Reset still comes up where Unbind stood
+    // and Unbind where Reset stood), only where the column has a free second slot, and not while listening, asking or
+    // confirming. An EMF mod's key has none.
+    [Fact]
+    public void AddKeyComesAfterUnbindOnlyWhereTheColumnHasAFreeSecondSlot()
+    {
+        var jump = TwoColumns().Single(x => x.Name == "M").Actions[0] with
+        {
+            Seconds = [new KeyAssignment("keyboard.extra", KeyChord.None, KeyChord.None, false, second: true)],
+        };
+        Assert.Equal([KeysButton.Reset, KeysButton.Unbind, KeysButton.AddKey, KeysButton.ResetOwner, KeysButton.Raw],
+            KeysModel.InfoButtons(jump, KeyDevice.Keyboard, null, false, true));
+        Assert.DoesNotContain(KeysButton.AddKey, KeysModel.InfoButtons(jump, KeyDevice.Controller, null, false, true));
+        Assert.DoesNotContain(KeysButton.AddKey, KeysModel.InfoButtons(jump, KeyDevice.Keyboard, jump, false, true));
+        Assert.DoesNotContain(KeysButton.AddKey, KeysModel.InfoButtons(jump, KeyDevice.Keyboard, null, true, true));
+        Assert.DoesNotContain(KeysButton.AddKey, KeysModel.InfoButtons(jump, KeyDevice.Keyboard, null, false, true, asked: true));
+        var emf = KeysModel.Build(Array.Empty<KeyBinding>(), KeyChord.Parse("Insert"), "Kiln", "Menu",
+            [new EmfKeyRow("emf.mod", "EMF Mod", "toggle", "Toggle", "F6", "F6", false, null, null)])
+            .Single(x => x.Name == "EMF Mod").Actions[0];
+        Assert.DoesNotContain(KeysButton.AddKey, KeysModel.InfoButtons(emf, KeyDevice.Keyboard, null, false, false));
+    }
+
     [Fact]
     public void ASwitchedOffBindingAndNoKeyNeverClash()
     {

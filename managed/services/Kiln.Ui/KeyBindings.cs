@@ -746,7 +746,9 @@ public static partial class KeyBindings
                     if (target is null || (!key.IsNone && key.IsPad != target.IsController)) return false;
                 }
                 var choices = Choices(id);
-                if (b is { WindowOnly: true }) choices.Remove(Controller);
+                // (a second key set or removed leaves the first as it is: with the controller's choice gone, a keyboard one
+                // that was ignored for it would come into use)
+                if (b is { WindowOnly: true } && slot != KeyboardSecond) choices.Remove(Controller);
                 if (slot is null && ((key.IsNone && pad is null) || OneKey(id)))
                 {
                     choices.Clear();
