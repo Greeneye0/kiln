@@ -274,4 +274,55 @@ public sealed class BuildHistoryPaceTests
         Assert.Equal(8192, Count(kiln, Big, Voxel.Air));
         Reset(kiln);
     }
+
+    // A reversal that stops partway (here: tiles that stream out for longer than its wait) keeps what it did with the
+    // entry: the next one goes on from there, and its redo puts back all of it (Kiln 1.0).
+    [Fact]
+    public async Task A_stopped_undo_is_finished_by_the_next_and_redone_whole()
+    {
+        using var kiln = Start(cellsPerTick: 2048);
+        const string owner = "player:95140";
+        Fill(kiln, Big, 3, 95140);
+        var undo = kiln.Run(() => Build.Undo(owner, TimeSpan.Zero));
+        FakeBuildTable.Loaded = false;
+        kiln.StepUntil(() => undo.IsCompleted, 20);
+        FakeBuildTable.Loaded = true;
+        await Assert.ThrowsAsync<BuildException>(() => undo);
+        Assert.Equal(2048, Count(kiln, Big, Voxel.Air));  // the first slice, put back before the stop
+
+        var again = kiln.Run(() => Build.Undo(owner));
+        kiln.StepUntil(() => again.IsCompleted, 20);
+        Assert.Equal(8192, (await again)!.CellsRestored);
+        var redo = kiln.Run(() => Build.Redo(owner));
+        kiln.StepUntil(() => redo.IsCompleted, 20);
+        Assert.Equal(8192, (await redo)!.CellsRestored);
+        Assert.Equal(8192, Count(kiln, Big, Voxel.Of(3)));
+        Reset(kiln);
+    }
+
+    [Fact]
+    public async Task A_stopped_redo_that_an_edit_then_drops_keeps_the_undo_of_what_it_put_back()
+    {
+        using var kiln = Start(cellsPerTick: 2048);
+        const string owner = "player:95141";
+        Fill(kiln, Big, 3, 95141);
+        var undo = kiln.Run(() => Build.Undo(owner));
+        kiln.StepUntil(() => undo.IsCompleted, 20);
+        var redo = kiln.Run(() => Build.Redo(owner, TimeSpan.Zero));
+        FakeBuildTable.Loaded = false;
+        kiln.StepUntil(() => redo.IsCompleted, 20);
+        FakeBuildTable.Loaded = true;
+        await Assert.ThrowsAsync<BuildException>(() => redo);
+        Assert.Equal(2048, Count(kiln, Big, Voxel.Of(3)));
+
+        Fill(kiln, Big with { X = 128, SizeZ = 8 }, 5, 95141);  // a new edit: nothing left to redo
+        Assert.Empty(Build.RedoHistory(owner));
+        for (var i = 0; i < 2; i++)
+        {
+            var back = kiln.Run(() => Build.Undo(owner));
+            kiln.StepUntil(() => back.IsCompleted, 20);
+        }
+        Assert.Equal(8192, Count(kiln, Big, Voxel.Air));
+        Reset(kiln);
+    }
 }

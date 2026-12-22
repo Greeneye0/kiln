@@ -61,6 +61,27 @@ public sealed class BuildJobsTests
         Assert.All(kiln.Run(() => Build.Read(box)), v => Assert.Equal(Voxel.Of(3), v));
     }
 
+    // 1.0: a job is paced, so a zone check can refuse it after earlier slices are written: its result says how much was.
+    [Fact]
+    public void A_job_refused_partway_says_how_much_it_had_written()
+    {
+        FakeBuildTable.Use();
+        using var kiln = new KilnHarness();
+        kiln.Step(2);
+        FakeBuildTable.Reset();
+        kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings { CellsPerTick = 2, MinimumTicksPerSecond = 0 }));
+        var box = new CellBox(64, 104, 64, 6, 1, 1);
+        FakeBuildTable.ZoneAfterWrites = 2;  // two slices of two cells, then "could not be checked"
+        var job = kiln.Run(() => Build.StartJob(box, (_, _) => Voxel.Of(3),
+            new BuildOptions { Actor = new EntityId(92005), Flags = BuildFlags.RespectZones }));
+        kiln.StepUntil(() => job.Completed.IsCompleted, 30);
+        var result = job.Completed.Result;
+        Assert.False(result.Succeeded);
+        Assert.Equal("the protection zones there could not be checked", result.Reason);
+        Assert.Equal((4L, true, 0L), (result.CellsChanged, result.RollbackComplete, result.JournalId));
+        Assert.All(kiln.Run(() => Build.Read(box)), v => Assert.Equal(Voxel.Air, v));
+    }
+
     [Fact]
     public void Low_tick_rate_pauses_jobs_and_cancellation_until_the_threshold_is_changed()
     {

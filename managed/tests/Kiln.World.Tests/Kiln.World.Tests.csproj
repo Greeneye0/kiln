@@ -19,6 +19,7 @@
     <PackageReference Include="Microsoft.Build.Framework" Version="17.14.28" />
     <Compile Remove="Fixtures/**" />
     <Compile Include="../Kiln.Saves.Tests/TestWorld.cs" Link="TestWorld.cs" />
+    <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
     <!-- the guided rejoin checks' plan and matching (mods/tests/world-writes-test), plain functions with no game -->
     <Compile Include="../../../mods/tests/world-writes-test/RejoinPlan.cs" Link="WorldWritesTest/RejoinPlan.cs" />
   </ItemGroup>
@@ -29,5 +30,6 @@
     <ProjectReference Include="../../Kiln.Game/Kiln.Game.csproj" />
     <ProjectReference Include="../../Kiln.Sdk/Kiln.Sdk.csproj" />
     <ProjectReference Include="Fixtures/WritesMod/WritesMod.csproj" />
+    <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
   </ItemGroup>
 </Project>

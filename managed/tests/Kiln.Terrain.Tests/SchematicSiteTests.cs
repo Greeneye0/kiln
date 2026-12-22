@@ -126,6 +126,29 @@ public sealed class SchematicSiteTests
         Assert.Contains(blocked.Conflicts, c => c.Code == "Occupied");
     }
 
+    // Kiln 1.0: a late ApplySite writes nothing (it writes without the editing gate, so its transaction alone would not stop it).
+    [Fact]
+    public void A_late_ApplySite_writes_nothing()
+    {
+        using var world = new SiteWorld();
+        var kit = world.Kit;
+        // (no native owner: the fake table advertises the zone row, not the by-owner rows a mod with one would call)
+        var mod = HostAccess.CreateContext(new ModInfo("late-site", "late-site", "1.0.0", Path.GetTempPath()), 0, Path.GetTempPath());
+        kit.Run(() =>
+        {
+            var outer = ModContext.CurrentMod;
+            ModContext.CurrentMod = mod;
+            SchematicSitePlan plan;
+            try { plan = Build.PlanSite(House(), Target, Options()); }
+            finally { ModContext.CurrentMod = outer; }
+            Assert.True(plan.Ok, plan.Reason);
+            FakeBuildTable.ResetCounts();
+            LateCalls.LateCall(mod, () => Assert.Equal("Unloaded", Build.ApplySite(plan).Conflict?.Code),
+                () => $"{FakeBuildTable.Commits} {FakeBuildTable.LastPlaced} {Build.History().Count}",
+                LateCallShapes.OnTick | LateCallShapes.NullUnderFlow);
+        });
+    }
+
     private sealed class SiteWorld : IDisposable
     {
         public KilnHarness Kit { get; }
@@ -430,6 +453,48 @@ public sealed class SchematicSiteTests
         Assert.True(repeat.AlreadyPlaced);
         Assert.Equal(hash, repeat.Record!.Hash);
         Assert.Null(repeat.Paste);
+    }
+
+    // 1.0: a paste that respects zones asks about every prop before it writes anything, so a zone (or one that cannot be
+    // checked) at a later prop never leaves half a paste behind. Each box is kiln.build's own for a prop.
+    [Theory]
+    [InlineData(7u, "a protection zone denies the edit (zone 7)")]
+    [InlineData(uint.MaxValue, "the protection zones there could not be checked")]
+    public async Task A_paste_refused_at_a_later_prop_writes_nothing(uint answer, string reason)
+    {
+        using var world = new SiteWorld();
+        var near = new SchematicProp(Stool, "Stool", new Vector3(.5f, .75f, .25f), Quaternion.Identity, 71);
+        var far = near with { Offset = new Vector3(3.5f, .75f, .25f) };
+        var s = new Schematic(8, 1, 1, Enumerable.Repeat(Wood, 8).ToArray(), [near, far], new(0, 0, 0));
+        var edge = world.Kit.Run(() => Build.CornerOf(Target)).X + 2;
+        var asked = 0;
+        Build.OfflineSiteDenial = (_, _, high, actions) =>
+        {
+            Assert.Equal(GameplayActions.Build, actions);
+            asked++;
+            return high.X > edge ? answer : 0;
+        };
+        var options = new PasteOptions { Flags = BuildFlags.RespectZones, Actor = new EntityId(7) };
+
+        var refused = await world.Kit.Run(() => s.PasteAt(Target, options));
+        Assert.Equal((false, reason), (refused.Ok, refused.Reason));
+        Assert.Equal((BuildRefusal.Zone, answer), (refused.Cells.Refusal, refused.Cells.Zone));
+        Assert.Equal((0, 0, 0L), (refused.PropsPlaced, FakeBuildTable.Commits, refused.JournalId));
+        Assert.Equal(2, asked);
+
+        Build.OfflineSiteDenial = (_, _, _, _) => 0;
+        var pasted = await world.Kit.Run(() => s.PasteAt(Target, options));
+        Assert.True(pasted.Ok, pasted.Reason);
+        Assert.Equal((2, 1), (pasted.PropsPlaced, FakeBuildTable.Commits));
+
+        // a paste that does not respect zones asks nothing
+        Build.OfflineSiteDenial = (_, _, _, _) => throw new InvalidOperationException("asked");
+        Assert.True((await world.Kit.Run(() => s.PasteAt(Target, new() { Props = true }))).Ok);
+
+        // a server with no zone check (the harness has no kiln.gameplay): refused as the native refuses, never thrown
+        Build.OfflineSiteDenial = null;
+        var blind = await world.Kit.Run(() => s.PasteAt(Target, options));
+        Assert.Equal((BuildRefusal.Zone, uint.MaxValue), (blind.Cells.Refusal, blind.Cells.Zone));
     }
 
     [Fact]

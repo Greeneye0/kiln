@@ -127,6 +127,8 @@ internal static unsafe class FakeBuildTable
     public static bool FailAfterFirstCell, FailWrites;
     public static bool LoseReadback, DenyDryProp, UnverifiedWrite;
     public static int FailPlaceAfter = -1;
+    /// <summary>From this many RespectZones writes on, kiln.build's zone check cannot answer (-1: never).</summary>
+    public static int ZoneAfterWrites = -1;
     public static double TerrainScale, TerrainExpiry, SphereRadius, SphereMargin, SphereMinimum;
     public static byte SelectionFirst;
     public static uint BreakRefusalCode;
@@ -375,6 +377,7 @@ internal static unsafe class FakeBuildTable
         {
             Cells.Clear(); Props.Clear(); TemplateScales.Clear(); WaterBases = []; BaseReadsAvailable = true; BasesResultOverride = null; BasesCalls = 0;
             FailAfterFirstCell = FailWrites = HidePropInfo = LoseReadback = DenyDryProp = UnverifiedWrite = false;
+            ZoneAfterWrites = -1;
             FailPlaceAfter = -1;
             PatchNotLoadedAt = -1; PatchRefusal = 0; PatchRefusalZone = 0; PatchFaultAt = -1;
             _loaded = true;
@@ -555,6 +558,9 @@ internal static unsafe class FakeBuildTable
             }
             var box = new CellBox(w->Origin[0], w->Origin[1], w->Origin[2], (int)w->Dims[0], (int)w->Dims[1], (int)w->Dims[2]);
             var dry = (w->Flags & BuildNative.FDryRun) != 0;
+            // the native asks before the commit, and only for a write that respects zones (a rollback does not)
+            if (!dry && (w->Flags & BuildNative.FRespectZones) != 0 && ZoneAfterWrites >= 0 && ZoneAfterWrites-- == 0)
+            { ZoneAfterWrites = 0; r->Flags = BuildNative.RZone; r->CellsChanged = 0; r->Zone = uint.MaxValue; return BuildNative.Revoked; }
             if (!dry) _writeBoxes.Add(box);
             ulong changed = 0;
             var blocks = new HashSet<(int, int, int)>();
