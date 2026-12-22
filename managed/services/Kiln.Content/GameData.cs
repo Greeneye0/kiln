@@ -1514,6 +1514,7 @@ internal static unsafe partial class GameDataMissing
     internal static void BeforeLoad(Record rec)
     {
         if (Content.GD == null || !Ensure() || !Content.TryGameDataDefinitions(out var defs)) return;
+        StandInPlaced(rec, defs);
         var have = new HashSet<Guid>(defs.Where(d => d.State != "orphaned").Select(d => d.Guid));
         var todo = new List<(Guid Guid, SeenClone Seen)>();
         foreach (var (g, seen) in rec.Clones)
@@ -1773,6 +1774,26 @@ internal static unsafe partial class GameDataMissing
             if (!lists.TryGetValue(key, out var list)) lists[key] = list = new JsonArray();
             list.Add(ph);
         }
+        var (rc, errors) = ApplyAdds(t, lists);
+        if (rc != ContentNative.Ok && rc != ContentNative.InvalidArgument)
+        {
+            Log(LogLevel.Warn, $"placeholders as one document: {ContentNative.Message(rc)}; one by one");
+            foreach (var (g, seen) in todo) Place(g, seen);
+            return;
+        }
+        foreach (var (g, seen) in todo)
+        {
+            var (section, _, label) = Placeholder(g, seen);
+            var prefix = $"{(section == GameDataSection.Perks ? "perks" : "buffs")}.add {seen.Name}: ";
+            var why = errors.FirstOrDefault(e => e.StartsWith(prefix, StringComparison.Ordinal));
+            if (why != null) Log(LogLevel.Warn, $"{seen.Section} {label} ({g}): no placeholder: {why[prefix.Length..]}");
+            else _placed.Add($"{seen.Section} {label} ({seen.Id})");
+        }
+    }
+
+    // One data-pack document with the sections' "add" lists; what it says is wrong with each entry ("<section>.add <name>: why").
+    private static (int Rc, List<string> Errors) ApplyAdds(ContentNative.Table* t, Dictionary<string, JsonArray> lists)
+    {
         var doc = new JsonObject { ["format"] = 1 };
         foreach (var (key, list) in lists) doc[key] = new JsonObject { ["add"] = list };
         const int cap = 1 << 20;
@@ -1791,12 +1812,6 @@ internal static unsafe partial class GameDataMissing
         {
             NativeMemory.Free(buf);
         }
-        if (rc != ContentNative.Ok && rc != ContentNative.InvalidArgument)
-        {
-            Log(LogLevel.Warn, $"placeholders as one document: {ContentNative.Message(rc)}; one by one");
-            foreach (var (g, seen) in todo) Place(g, seen);
-            return;
-        }
         var errors = new List<string>();
         try
         {
@@ -1805,14 +1820,7 @@ internal static unsafe partial class GameDataMissing
         catch (JsonException)
         {
         }
-        foreach (var (g, seen) in todo)
-        {
-            var (section, _, label) = Placeholder(g, seen);
-            var prefix = $"{(section == GameDataSection.Perks ? "perks" : "buffs")}.add {seen.Name}: ";
-            var why = errors.FirstOrDefault(e => e.StartsWith(prefix, StringComparison.Ordinal));
-            if (why != null) Log(LogLevel.Warn, $"{seen.Section} {label} ({g}): no placeholder: {why[prefix.Length..]}");
-            else _placed.Add($"{seen.Section} {label} ({seen.Id})");
-        }
+        return (rc, errors);
     }
 
     private static (GameDataSection Section, JsonObject Json, string Label) Placeholder(Guid guid, SeenClone seen)

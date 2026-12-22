@@ -125,6 +125,7 @@ struct Def {
     std::map<uintptr_t, Registration> sequence_failures;
     bool orphan = false;
     bool placeholder = false; // made inert (Kiln.Content's missing-content record)
+    bool stand_in_told = false;  // templates: the log said once that the stand-in stays for this run
     bool rebuild = false;     // a placeholder taken over by its mod: build the record again from the base
     std::string mod;          // the owning mod ("pack <mod>" / "mod <mod>" owners; placeholders: the recorded mod)
     uint32_t slot = UINT32_MAX;  // buffs: the record index in Kiln's collection
@@ -443,6 +444,10 @@ void apply_fields(Def& d, const GEntry& e) {
     if (!d.room_note.empty()) d.warnings.push_back(d.room_note);
 }
 
+// Template places a stand-in never takes: mods that define templates only after the world is read (on a timer, in a
+// WorldLoadedEvent handler, in a reloaded pack) still find room. The game has about 550 free places.
+constexpr uint64_t kStandInReserve = 64;
+
 // The clone's TemplateInfo in one world (its own thread). false + d.state "error" when it cannot be added.
 bool ensure_info(Def& d, uintptr_t world, const std::string& base_name) {
     if (!d.worlds.count(world)) {
@@ -453,8 +458,11 @@ bool ensure_info(Def& d, uintptr_t world, const std::string& base_name) {
             d.state = "error", d.problem = "the world's template storage is not readable";
             return false;
         }
-        if (count + 1 > cap) {
-            d.state = "error", d.problem = "the world's template table is full (" + std::to_string(count) + " of " + std::to_string(cap) + ")";
+        // (a joined client takes every stand-in its server has: the server kept the room)
+        const uint64_t keep = d.placeholder && owner_label(d.owner) != "server sync" ? kStandInReserve : 0;
+        if (count + 1 + keep > cap) {
+            d.state = "error", d.problem = "the world's template table is full (" + std::to_string(count) + " of " + std::to_string(cap) + ")" +
+                                           (keep ? "; its last " + std::to_string(keep) + " places are kept for mods that are loaded" : "");
             return false;
         }
         std::string span_err;
@@ -952,6 +960,46 @@ bool remove_components(const Def& d, const TType* type, std::vector<uint8_t>* by
     }
     const uint32_t left = static_cast<uint32_t>(k);
     std::memcpy(bytes->data() + cf->offset + 4, &left, 4);
+    return true;
+}
+
+// A stand-in for a placed thing of a mod that is missing ("placeholder": {"components": [...]}, made by Kiln.Content from
+// its record of the save): exactly those components, so each part of a saved entity has its place. Written into the
+// definition as "removeComponents" / "addComponents", so clients get the same from the content sync.
+bool shape_stand_in(Def& d, const TType* type, const std::vector<uint8_t>& bytes, std::string* err) {
+    if (!d.placeholder) return true;
+    const auto ph = d.body.find("placeholder");
+    if (ph == d.body.end() || !ph->contains("components")) return true;
+    const gjson want = (*ph)["components"];
+    const TField* cf = type->field("components");
+    if (!want.is_array() || want.empty() || !cf) {
+        *err = "\"placeholder\": the recorded component list is empty";
+        return false;
+    }
+    int32_t rel = 0;
+    uint32_t count = 0;
+    std::memcpy(&rel, bytes.data() + cf->offset, 4);
+    std::memcpy(&count, bytes.data() + cf->offset + 4, 4);
+    const size_t list_at = static_cast<size_t>(static_cast<int64_t>(cf->offset) + rel);
+    if (list_at + count * 12ull > bytes.size()) {
+        *err = "the base's component list is not readable";
+        return false;
+    }
+    gjson drop = gjson::array();
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t h = 0;
+        std::memcpy(&h, bytes.data() + list_at + i * 12ull, 4);
+        const TType* t = type_hash(h);
+        if (!t) {
+            *err = "the base has a component this build does not name";
+            return false;
+        }
+        if (std::none_of(want.begin(), want.end(), [&](const gjson& w) { return w == t->brief; })) drop.push_back(t->brief);
+    }
+    d.body["removeComponents"] = std::move(drop);
+    d.body["addComponents"] = want;
+    d.export_body = 0;
+    ++g_export_changes;
     return true;
 }
 
@@ -1503,6 +1551,7 @@ void register_template(Def& d, uintptr_t world) {
             {
                 PhaseTimer bt(PH_BUILD_BYTES);
                 built = build_bytes(d, *base, T.type, "name", &bytes, &err) &&
+                        shape_stand_in(d, T.type, bytes, &err) &&
                         remove_components(d, T.type, &bytes, &err) &&
                         add_components(d, T.type, &bytes, &err) &&
                         copy_components(d, T.type, &bytes, &copy_wait, &err) &&
@@ -3726,12 +3775,27 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
             *report = r.dump();
             return KILN_OK;
         }
-        if (d.placeholder && !it->placeholder && !it->orphan) {
+        // a template its mod refused is not in the game: a stand-in takes its place
+        const bool refused = section == KILN_GD_TEMPLATES && it->state == "error" && !it->data;
+        if (d.placeholder && !it->placeholder && !it->orphan && !refused) {
             // the clone is defined (its mod is here): no placeholder needed
             r["ok"] = true;
             r["state"] = "defined";
             r["id"] = fnv1a(it->guid, 16);
             r["warning"] = "defined by " + owner_label(it->owner) + ": no placeholder needed";
+            *report = r.dump();
+            return KILN_OK;
+        }
+        if (section == KILN_GD_TEMPLATES && it->placeholder && !d.placeholder && it->data) {
+            // What stands in the world was built from the stand-in, and a template is not swapped under it: the stand-in stays
+            // for this run of the game, and the next start has the mod's own before the world is read.
+            if (!std::exchange(it->stand_in_told, true))
+                LOGW("gamedata: templates %s is defined again (%s), but a stand-in for it is in the game: the stand-in stays until "
+                     "the next start", it->name.c_str(), owner_label(owner).c_str());
+            r["ok"] = true;
+            r["state"] = "placeholder";
+            r["id"] = fnv1a(it->guid, 16);
+            r["warning"] = "a stand-in for it is in the game: the definition applies from the next start";
             *report = r.dump();
             return KILN_OK;
         }

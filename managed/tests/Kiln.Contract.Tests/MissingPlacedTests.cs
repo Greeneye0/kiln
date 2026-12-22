@@ -54,6 +54,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     private static Guid _world;
     private static uint _revision, _unix, _features, _side, _session, _state;
     private static int _itemDefineRc;
+    private static string? _standInRefusal;  // why kiln.gamedata takes no template stand-in
 
     // the core's copy: the requests, added by the pool thread that runs the copy (read them through Copies)
     private static readonly List<JsonObject> Asked = [];
@@ -109,6 +110,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         lock (Asked) Asked.Clear();
         _answer = """{"outcome":"made","folder":"C:\\game\\kiln\\backups\\new-build\\1-missing-mods","ms":3.5}""";
         _copyRc = _itemDefineRc = ContentNative.Ok;
+        _standInRefusal = null;
         _disk = null;
         _worldFile = Path.Combine(_saveDir, "world");
         _world = WorldA;
@@ -677,7 +679,134 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.Empty(Defines);
     }
 
-    // ---- what a stand-in will need: written down now, read by no part of this Kiln ----
+    // ---- stand-ins for placed chests ----
+
+    /// <summary>A world saved with a mod's chest, then a start without the mod up to the step that knows the save it reads.</summary>
+    private void ChestModGone(bool hosted, string[]? components = null, string family = "Container", string state = "gone")
+    {
+        Templates.Add(new Template(Chest, "chestmod.big_chest.prop", Family: family, Base: "item:Prop_Storage_24_T1_Box",
+            Components: components ?? ["CurrentTransform", "InventorySetup:24", "InventorySetupOverwrite:48"]));
+        StartServer(WorldA, 4);
+        Run(120);
+        Save();
+        Templates.Clear();
+        if (state == "error") Templates.Add(new Template(Chest, "chestmod.big_chest.prop", State: "error", GameHas: false));
+        Applied.Clear();
+        Backend.Lines.Clear();
+        StartAgain(hosted, 5);
+    }
+
+    private static void StartAgain(bool hosted, uint revision)
+    {
+        if (!hosted)
+        {
+            StartServer(WorldA, revision, loads: false);
+            return;
+        }
+        StartClient();
+        Host(WorldA, revision, loads: false);
+    }
+
+    private static void LoadWorld(bool hosted, uint revision)
+    {
+        Loading(WorldA, revision);
+        if (hosted) _state = 2;
+        Loaded(WorldA, revision);
+        Run(40);
+    }
+
+    private static JsonObject[] TemplateStandIns() => [.. Applied.SelectMany(d => d["templates"]?["add"]?.AsArray() ?? []).Select(n => (JsonObject)n!)];
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_missing_mods_chest_gets_a_stand_in_before_the_game_reads_it(bool hosted)
+    {
+        ChestModGone(hosted);
+        Assert.Empty(TemplateStandIns());  // nothing before the save to be read is known
+        Loading(WorldA, 5);
+
+        var standIn = Assert.Single(TemplateStandIns());
+        Assert.Equal(Chest.ToString("D"), (string?)standIn["guid"]);
+        Assert.Equal("chestmod.big_chest.prop", (string?)standIn["name"]);
+        Assert.Equal("item:Prop_Storage_24_T1_Box", (string?)standIn["base"]);
+        Assert.Equal("chestmod", (string?)standIn["placeholder"]!["mod"]);
+        Assert.Equal(["CurrentTransform", "InventorySetup", "InventorySetupOverwrite"], standIn["placeholder"]!["components"]!.AsArray().Select(n => (string)n!));
+        foreach (var path in (string[])["InventorySetup.genericSlotCount", "InventorySetup.availableSlotCount", "InventorySetupOverwrite.genericSlotCount"])
+            Assert.Equal(48, (int)standIn["fields"]![path]!);
+
+        if (hosted) _state = 2;
+        Loaded(WorldA, 5);
+        Run(40);
+        // kept is not lost: the copy is made all the same, and nothing says the game left it out
+        Assert.Equal(["chestmod:chestmod.big_chest.prop"], Missing(OneCopy()));
+        Assert.Contains(AllLines(), l => l.Contains("stay in it as plain ones of the game until the mod is back: chestmod", StringComparison.Ordinal));
+        Assert.DoesNotContain(AllLines(), l => l.Contains("the game left out", StringComparison.Ordinal));
+        Assert.DoesNotContain(AllLines(), l => l.Contains("To have the things back", StringComparison.Ordinal));
+        // the save keeps the thing, so the record keeps what the next start makes it from
+        Save();
+        Assert.Equal(48, Noted(Chest).Slots);
+        StartAgain(hosted, 6);
+        Applied.Clear();
+        LoadWorld(hosted, 6);
+        Assert.Single(TemplateStandIns());
+        Assert.True(GameDataMissing.CopyOfLoadedWorld!.Wait(TimeSpan.FromSeconds(20)));  // not into the next test's copies
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void With_the_mod_there_no_template_is_added(bool hosted)
+    {
+        Templates.Add(new Template(Chest, "chestmod.big_chest.prop", Components: ["CurrentTransform", "InventorySetup:24"]));
+        StartServer(WorldA, 4);
+        Run(120);
+        Save();
+        Applied.Clear();
+        StartAgain(hosted, 5);
+        LoadWorld(hosted, 5);
+        Assert.Empty(TemplateStandIns());
+        NoCopy();
+    }
+
+    [Fact]
+    public void A_chest_its_mod_refused_counts_as_missing()
+    {
+        ChestModGone(hosted: false, state: "error");
+        LoadWorld(hosted: false, 5);
+        Assert.Single(TemplateStandIns());
+        OneCopy();
+    }
+
+    [Fact]
+    public void A_stand_in_the_game_takes_not_is_said_and_the_chest_counts_as_lost()
+    {
+        ChestModGone(hosted: false);
+        _standInRefusal = "the world's template table is full";
+        LoadWorld(hosted: false, 5);
+        Assert.Contains(AllLines(), l => l.Contains("get no stand-in", StringComparison.Ordinal) && l.Contains("the world's template table is full", StringComparison.Ordinal));
+        Assert.Equal(["chestmod:chestmod.big_chest.prop"], Missing(OneCopy()));
+        Assert.Contains(AllLines(), l => l.Contains("the game left out", StringComparison.Ordinal));
+        Save();
+        StartAgain(false, 6);
+        _standInRefusal = null;
+        Applied.Clear();
+        LoadWorld(false, 6);
+        Assert.Empty(TemplateStandIns());  // the save before does not hold it any more
+    }
+
+    [Theory]
+    [InlineData("Prop", true)]
+    [InlineData("Container", false)]
+    public void Only_a_container_with_an_inventory_in_its_record_gets_one(string family, bool inventory)
+    {
+        ChestModGone(hosted: false, components: inventory ? null : ["CurrentTransform"], family: family);
+        LoadWorld(hosted: false, 5);
+        Assert.Empty(TemplateStandIns());
+        Assert.Equal(["chestmod:chestmod.big_chest.prop"], Missing(OneCopy()));
+    }
+
+    // ---- what a stand-in will need: written down ----
 
     private static readonly Guid Box = Guid.Parse("ffffffff-1111-4111-8111-111111111111");
 
@@ -1036,7 +1165,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         var line = Assert.Single(AllLines(), l => l.Contains("missing content: 1 item(s)", StringComparison.Ordinal));
         Assert.Contains(hosted ? "chests may be gone from it" : "stacks of them in bags and chests stay", line, StringComparison.Ordinal);
         Assert.DoesNotContain("are gone", line, StringComparison.Ordinal);  // read from the game's code, not seen in a hosted game
-        Assert.Equal(places, line.Contains("What was placed in the world from Big Chest has no stand-in and does not stay", StringComparison.Ordinal));
+        Assert.Equal(places, line.Contains("For what was placed in the world from Big Chest, see the \"missing gamedata\" lines", StringComparison.Ordinal));
         OneCopy();
     }
 
@@ -1300,10 +1429,15 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     {
         var document = (JsonObject)JsonNode.Parse(doc.ToString())!;
         Applied.Add(document);
-        foreach (var section in (string[])["perks", "buffs"])
+        var errors = new JsonArray();
+        foreach (var section in (string[])["templates", "perks", "buffs"])
             foreach (var clone in document[section]?["add"]?.AsArray() ?? [])
-                Clones.Add((Guid.Parse((string)clone!["guid"]!), section, (string)clone["name"]!, true));
-        return Text("{\"applied\":1,\"errors\":[]}", report, cap, len);
+            {
+                var name = (string)clone!["name"]!;
+                if (section == "templates" && _standInRefusal is { } why) errors.Add($"templates.add {name}: {why}");
+                else Clones.Add((Guid.Parse((string)clone["guid"]!), section, name, true));
+            }
+        return Text(new JsonObject { ["applied"] = 1, ["errors"] = errors }.ToJsonString(), report, cap, len);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

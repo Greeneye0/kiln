@@ -226,8 +226,8 @@ internal static unsafe class MissingContent
         var text = $"{standIns.Count} item(s) that nothing defines in this start have a stand-in, \"[Missing: ...]\": " +
                    (late ? "stacks of them in bags stay, but stacks in this hosted world's chests may be gone from it (the game read the chests before the stand-ins were there)"
                          : "stacks of them in bags and chests stay") + $": {string.Join(", ", standIns)}";
-        return places.Count == 0 ? text : text + $". What was placed in the world from {GameDataMissing.Names([.. places])} has no stand-in and does not stay: the " +
-                                                 "\"missing gamedata\" line after the world's load says what is missing, whether the world is copied, and where";
+        return places.Count == 0 ? text : text + $". For what was placed in the world from {GameDataMissing.Names([.. places])}, see the \"missing gamedata\" " +
+                                                 "lines of the world's load: what of it stays, what does not, and where the world is copied";
     }
 
     /// <summary>Every ~4 s: items registered since (a hot-loaded mod, a pack) join the record. While a hosted world

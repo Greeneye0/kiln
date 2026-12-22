@@ -34,14 +34,14 @@ internal static class MissingStandIns
         if (save.Peek(MissingContent.Scope, GameDataMissing.Scope) is not { } found) return;  // no record of it: nothing known
         var items = Read<MissingContent.Record>(found, MissingContent.Scope, MissingContent.Key);
         var game = Read<GameDataMissing.Record>(found, GameDataMissing.Scope, GameDataMissing.Key);
-        if (items is not { Items.Count: > 0 } && game is not { Clones.Count: > 0 }) return;
+        if (items is not { Items.Count: > 0 } && game is null or { Clones.Count: 0, Placed.Count: 0 }) return;
         if (!Content.Ready)
         {
             Log(LogLevel.Warn, $"the registries are not ready as the game reads world {save.World}: no stand-ins for this load");
             return;
         }
+        if (game is not null) GameDataMissing.BeforeLoad(game);  // templates, perks and buffs
         if (items is not null) MissingContent.BeforeLoad(items);
-        if (game is not null) GameDataMissing.BeforeLoad(game);
     }
 
     private static T? Read<T>(IReadOnlyDictionary<string, JsonObject> found, string scope, string key) where T : class
