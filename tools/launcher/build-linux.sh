@@ -48,6 +48,8 @@ if ((nexus)); then
   variant=linux-nexus
 fi
 resources=$(shipped_runtime_resources "$runtime")
+# the front end of the Nexus Mods build leaves the installing of mod updates out (launcher/vite.config.ts)
+export KILN_NEXUS_BUILD=$nexus
 cd "$repo/launcher"
 [[ -d node_modules ]] || bun install --frozen-lockfile
 # AppImage: linuxdeploy runs as an AppImage itself; without FUSE it can extract and run

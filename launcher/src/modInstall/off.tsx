@@ -1,0 +1,17 @@
+// ./index.tsx for a build that installs no mod updates (Nexus Mods): the same names, doing nothing. vite.config.ts
+// puts this file in its place; the type check holds the two to the same shape.
+import type * as On from "./index";
+
+export const ModUpdateHost: typeof On.ModUpdateHost = () => null;
+export const ListStrip: typeof On.ListStrip = () => null;
+export const DetailsUpdate: typeof On.DetailsUpdate = () => null;
+export const RowUpdate: typeof On.RowUpdate = () => <></>;
+export const rowSays: typeof On.rowSays = () => false;
+export const rowButton: typeof On.rowButton = () => false;
+export const AutoUpdateRows: typeof On.AutoUpdateRows = () => null;
+export const useAutomaticSettings: () => { data?: { choices: { automatic: boolean } } } = () => ({ data: undefined });
+export const useModInstall: typeof On.useModInstall = () => null;
+export const beforePlay: typeof On.beforePlay = async () => {};
+export const afterDailyCheck: typeof On.afterDailyCheck = async () => {};
+export const settingsItems: typeof On.settingsItems = () => [];
+export type { ModInstall, RowMod } from "./index";

@@ -822,6 +822,53 @@ def cmd_updater(a):
                          else "every build has its self-update and downloads its runtime"))
 
 
+# ---------------------------------------------------------------- frontend (the pages a launcher build packs)
+
+# the English words of installing mod updates, which the Nexus Mods build's pages must not have (launcher/vite.config.ts)
+MOD_UPDATE_WORDS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "launcher", "src", "i18n", "en.json")
+
+
+def mod_update_sentences(path=MOD_UPDATE_WORDS):
+    """The `modInstall` sentences a built page keeps byte for byte (no quotes or braces to escape) and that no other
+    part of the launcher says."""
+    with open(path, encoding="utf-8") as f:
+        words = json.load(f)
+    own = words.pop("modInstall")
+
+    def leaves(v):
+        if isinstance(v, str):
+            yield v
+        else:
+            for x in v.values():
+                yield from leaves(x)
+
+    others = "\n".join(leaves(words))
+    return sorted({s for s in leaves(own) if len(s) >= 20 and re.fullmatch(r"[A-Za-z0-9 ,.:]+", s) and s not in others})
+
+
+def cmd_frontend(a):
+    needles = mod_update_sentences(a.words)
+    if len(needles) < 10:
+        sys.exit(f"frontend: only {len(needles)} sentences to look for in {a.words}")
+    pages = b""
+    for base, _, files in os.walk(a.dist):
+        for n in sorted(files):
+            if n.endswith((".js", ".css", ".html", ".json")):
+                with open(os.path.join(base, n), "rb") as f:
+                    pages += f.read() + b"\n"
+    if not pages:
+        sys.exit(f"frontend: no built pages in {a.dist}")
+    found = [s for s in needles if s.encode() in pages]
+    wrong = found if a.absent else [s for s in needles if s not in found]
+    if wrong:
+        for s in wrong[:20]:
+            print(f"frontend: {'has' if a.absent else 'misses'}: {s}", file=sys.stderr)
+        sys.exit(f"frontend: {a.dist}: {len(wrong)} of {len(needles)} sentences of installing mod updates "
+                 + ("in the Nexus Mods build's pages" if a.absent else "missing from a direct build's pages"))
+    print(f"frontend: {a.dist}: " + (f"none of the {len(needles)} sentences" if a.absent else f"all {len(needles)} sentences")
+          + " of installing mod updates")
+
+
 # ---------------------------------------------------------------- glibc
 
 # glibc's non-numeric version markers and the release that brought them (an unknown one counts as too new)
@@ -1056,6 +1103,13 @@ def main():
     u.add_argument("--no-sig", action="append", help="a folder that must hold no .sig files (repeatable)")
     u.add_argument("--tmp", default=None)
     u.set_defaults(fn=cmd_updater)
+    fe = sub.add_parser("frontend")
+    fe.add_argument("dist", help="the built front end (launcher/dist)")
+    fw = fe.add_mutually_exclusive_group(required=True)
+    fw.add_argument("--absent", action="store_true", help="the Nexus Mods build: no words of installing mod updates")
+    fw.add_argument("--present", action="store_true", help="a direct build: it has them all")
+    fe.add_argument("--words", default=MOD_UPDATE_WORDS, help="en.json")
+    fe.set_defaults(fn=cmd_frontend)
     g = sub.add_parser("glibc")
     g.add_argument("dir", help="a release folder (every file but source/, windows/, updates/, nexus/windows/)")
     g.add_argument("files", nargs="*", help="only these files (paths)")

@@ -64,6 +64,8 @@ if ((nexus)); then
 fi
 resources=$(shipped_runtime_resources "$runtime")
 resources=$(shipped_python_resources "$python" "$resources")
+# the front end of the Nexus Mods build leaves the installing of mod updates out (launcher/vite.config.ts)
+export KILN_NEXUS_BUILD=$nexus
 cd "$repo/launcher"
 [[ -d node_modules ]] || bun install --frozen-lockfile
 [[ -z $webview ]] && { ((selftest)) && webview=skip || webview=bootstrapper; }
