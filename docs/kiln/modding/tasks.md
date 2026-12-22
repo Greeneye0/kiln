@@ -166,8 +166,9 @@ Some `[AnyThread]` APIs tie what they register to the calling mod, so that it go
 and `Readiness`, `Visuals.SetLocalPreview`, `ClearLocalPreview`, `ClearAllLocalPreview` and `EffectiveChanged`, and
 `Registries.Outcomes`. On the tick, and in every callback Kiln makes into your mod, the mod is known. Off it (a thread, a
 timer, a `Task.Run`, an `await ... ConfigureAwait(false)` continuation of yours) Kiln asks, in this order:
-1. **The code that calls.** The mod whose load context holds the calling code.
-2. **The framework in between.** When a framework frame called the API (a delegate invoker, `Lazy<T>`, `List.ForEach`), the
+1. **The code that calls.** The mod whose load context holds the calling code. Since 1.0 this also holds for a method or a
+   lambda that is nothing but the call (`MapCanvas Make() => Map.DrawCanvas(view)`), in a Release build too.
+2. **The framework in between.** When you hand the API itself to the framework (`new Lazy<T>(Api)`, `list.ForEach(Api)`), the
    nearest mod code above it.
 3. **The entry the work descends from.** The mod whose callback Kiln was running when the work started: `OnLoad`, a
    `Tick.Pre` or `Tick.Post` handler, scheduled work, a task, a command or config handler, `OnBoot`. It follows a
@@ -176,13 +177,10 @@ timer, a `Task.Run`, an `await ... ConfigureAwait(false)` continuation of yours)
 
 A worker started with `Context.Tasks.Run` needs none of this: its segments run as your mod.
 
-The third answer is what keeps a method that is nothing but the call (`MapCanvas Make() => Map.DrawCanvas(view)`) right in
-a Release build. The compiler's tail call removes that method's frame, so the first two cannot see your mod.
-
 When another mod's tick triggers your event, game hook or service callback, the work you start there inherits your
 mod's identity. For example, a worker started in your UI callback can call `PadRumble.StopAll()` and stop only your
-mod's effects. Outside an active entry, these dispatchers leave the third answer empty. For reliable ownership even
-when the compiler drops your frame, use `Context.Tasks.Run` or start the worker from `OnLoad`.
+mod's effects. Outside an active entry, these dispatchers leave the third answer empty, and the code that calls
+names your mod.
 
 A [community library](community-libraries.md) keeps its mod identity in a service callback. The callback cannot
 use the interrupted tick's permission to start a library operation, even when the same mod owns both. Use your

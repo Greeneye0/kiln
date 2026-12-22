@@ -373,8 +373,14 @@ nothing the next load of the same mod id would see. The helpers are internal to 
   a pool continuation, where an exception faults a task nobody observes or ends the process. It logs one line per mod
   instance and API, so name the member as a mod author would search for it. A member that is handed the instance (a
   dispatcher, a handle) asks `ModContext.LateCall("Area.Member", mod)`. A member that has to know a caller with no mod on
-  its thread (the mod's own thread, a timer) passes `Assembly.GetCallingAssembly()` from its public, `NoInlining` entry, or
-  the delegate it was given: that may name the right mod where 33.23 had none, never another mod than the one on the thread.
+  its thread (the mod's own thread, a timer) passes `Assembly.GetCallingAssembly()` from its public entry, or the delegate it
+  was given: that may name the right mod where 33.23 had none, never another mod than the one on the thread.
+- **A member that calls `Assembly.GetCallingAssembly()`** has
+  `[MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]`. Without the second one an optimized
+  caller whose last call is the member leaves no frame, and the member takes the framework or another mod for its caller.
+  The runtime optimizes a mod's code from its first call on, so that happens in a game and not in a Debug test. Ask in the
+  member itself, never in a lambda or an async body, and do not hand the member over as a delegate. `CallingAssemblyRuleTests`
+  checks every assembly (`managed/Kiln.Api/DynamicSecurityMethodAttribute.cs` says how it works).
 - **The retired instance's own call** (Kiln running the mod's code as it unloads, after its `OnUnload`: a `Retiring`
   handler, the rest of a cancelled Kiln task, the instance on the thread) is not a late call. It gets every check and throw
   0.2.0-dev.33.23 made for it, in 33.23's order (a tick refusal on a worker, an argument, a taken name, a capability, a
