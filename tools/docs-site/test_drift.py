@@ -421,6 +421,9 @@ class Facts(Case):
                 self.repo.write(skill + "setup.md", setup.replace(f"Kiln.Sdk/{build}", "Kiln.Sdk/1.0.1"))
                 (t,) = self.facts()
                 self.assertIn(f"pins the SDK 1.0.1, the current one is {build}", t)
+                # a test build's SDK is named as one, not taken for a pin of its release
+                self.repo.write(skill + "setup.md", setup + "`Kiln.Sdk/1.0.0-beta.N`, `Kiln.Sdk/1.0.10-beta.2`\n")
+                self.assertEqual(self.facts(), [])
 
     def test_a_runtime_only_build_row_does_not_move_the_mdk(self):
         self.repo.write("agent/skills/kiln-modding/references/versions.md",
