@@ -449,14 +449,15 @@ static void drill_service_guards() {
         assert(svc_safety->begin(7, 14, &r, &remount) == KILN_OK && remount != 0);
         step();
         assert(svc_hold_logs == 1 && svc_resume_logs == 1);
-        // Fall protection lost during a forced exit is a recovery fault too; alone on the server, the rider is off at
-        // once (released) and riding re-opens in the same step.
+        // Fall protection lost during a forced exit is a recovery fault too, told once; alone on the server, the rider is
+        // off at once and riding re-opens in the same step. The rider's hold stays for the drop.
         assert(svc_safety->prepare_end(remount, KILN_ATTACH_FORCED) == KILN_OK);
         svc_safety->complete_end(remount, KILN_ATTACH_FORCED);
         svc_fall_valid = false;
         step();
+        step();
         svc_fall_valid = true;
-        assert(svc_drill->outcome(remount, nullptr) == static_cast<uint32_t>(kw::recover::Outcome::Released));
+        assert(svc_drill->outcome(remount, nullptr) == static_cast<uint32_t>(kw::recover::Outcome::None));
         assert(!svc_drill->faulted() && svc_hold_logs == 2 && svc_resume_logs == 2);
         svc_world_event(&ev, svc_world_event_user);
         svc_place_answer = kw::recover::Place::Pending;
@@ -1153,7 +1154,32 @@ static void flight_protection_cases() {
         const auto token = forced(service, game, 100);
         game.protection_ok = false;
         service.tick(101, game);
-        assert(service.faulted() && service.outcome(token) == Outcome::Released);
+        assert(service.faulted() && service.outcome(token) == Outcome::None && game.falls == std::vector<bool>{true});
+    }
+    // Protection that is out for a few steps of a fall doesn't end it: the hold stays, and the fall is protected again as
+    // soon as the fall book is. Out for good, it goes as every hold does.
+    for (const bool returns : {true, false}) for (const bool voluntary : {true, false}) {
+        Recovery service;
+        Game game;
+        game.air = true;
+        const auto token = service.begin(rider, 1, game, flyer);
+        assert(voluntary ? service.prepare_exit(token, KILN_ATTACH_EXIT_SAFE_FALL, 100, game)
+                         : service.prepare(token, true, 100, game));
+        service.detached(token, game);
+        service.tick(101, game);
+        game.protection_ok = false;
+        for (uint32_t clock = 102; clock < 105; ++clock) service.tick(clock, game);
+        assert(service.outcome(token) == Outcome::None && !game.releases && service.faulted());
+        assert(service.reopen_when_idle());  // nobody rides: new rides wait no longer, and one outage is told once
+        service.tick(105, game);
+        assert(!service.faulted());
+        game.protection_ok = returns;
+        for (uint32_t clock = 106; clock < 5000; ++clock) service.tick(clock, game);
+        assert(service.outcome(token) == Outcome::None && !game.releases);
+        game.ground = true;
+        service.tick(5000, game);
+        service.tick(5000 + GroundedClocks, game);
+        assert(service.outcome(token) == Outcome::Released && game.releases == 1 && service.empty());
     }
     // The provider lost while the rider still sits on a creature in the air: the fall that follows knows it left one.
     {
@@ -1291,8 +1317,8 @@ int main() {
         service.tick(100 + LandingClocks, game);
         assert(game.releases == 1 && !service.faulted());
     }
-    // Losing fall protection during a voluntary exit is the system fault it is for any recovery: the slot ends and new
-    // rides are held until every rider is off (here at once); the rider is still never moved.
+    // Losing fall protection during a voluntary exit is the system fault it is for any recovery: new rides are held until
+    // every rider is off (here at once); the rider is still never moved, and the hold stays for the rest of the drop.
     {
         Recovery service;
         Game game;
@@ -1301,10 +1327,10 @@ int main() {
         service.detached(token);
         game.protection_ok = false;
         service.tick(101, game);
-        assert(game.moves.empty() && service.outcome(token) == Outcome::Released && service.faulted());
+        assert(game.moves.empty() && service.outcome(token) == Outcome::None && !game.releases && service.faulted());
         game.protection_ok = true;
         assert(service.begin(rider, 2, game) == 0);
-        assert(service.empty() && service.reopen_when_idle() && !service.faulted() && !service.reopen_when_idle());
+        assert(service.reopen_when_idle() && !service.faulted() && !service.reopen_when_idle());
         assert(service.begin(rider, 3, game));
     }
     // Admission needs qualification and protection; nothing moves or releases on a refusal.
@@ -1635,8 +1661,8 @@ int main() {
         service.tick(103, game);
         assert(service.outcome(token) == Outcome::Ended && game.releases == 1 && game.moves.size() == 1);
     }
-    // Lost protection while recovering ends Kiln's moves and the recovery, and is a system fault: new rides are held
-    // only until every rider is off.
+    // Lost protection while recovering ends Kiln's moves and leaves the rider where they are, held until they stand. It
+    // is a system fault: new rides are held only until every rider is off.
     {
         Recovery service;
         Game game;
@@ -1645,9 +1671,12 @@ int main() {
         game.protection_ok = false;
         service.tick(101, game);
         assert(service.faulted() && game.moves.empty() && game.abandoned == 1);
-        assert(service.outcome(token) == Outcome::Released && service.empty() && game.releases == 1);
+        assert(service.outcome(token) == Outcome::None && !service.empty() && !game.releases);
         game.protection_ok = true;
         assert(service.begin(rider, 2, game) == 0);
+        game.here = true;
+        service.tick(102, game);
+        assert(service.outcome(token) == Outcome::LateStanding && service.empty() && game.releases == 1);
         assert(service.reopen_when_idle() && !service.faulted());
         assert(service.begin(rider, 3, game) != 0);
     }
@@ -1666,7 +1695,7 @@ int main() {
         assert(riding);
         multi.protection_ok = false;
         service.tick(101, multi);
-        assert(service.faulted() && service.outcome(token) == Outcome::Released && !service.empty());
+        assert(service.faulted() && service.outcome(token) == Outcome::None && multi.abandoned == 1);
         assert(!service.worker_valid(riding));  // its carry authority is revoked, it is not moved or ended
         multi.protection_ok = true;
         assert(!service.reopen_when_idle() && service.faulted());
@@ -1678,7 +1707,7 @@ int main() {
         assert(!service.empty() && !service.riding());
         assert(service.reopen_when_idle() && !service.faulted() && service.begin(third, 3, multi) != 0);
     }
-    // Losing fall protection while released where it is (landing) ends it as Released and latches the same fault.
+    // Losing fall protection while released where it is (landing) latches the same fault and keeps the hold.
     {
         Recovery service;
         Game game;
@@ -1688,7 +1717,7 @@ int main() {
         assert(service.outcome(token) == Outcome::None && !service.faulted());
         game.protection_ok = false;
         service.tick(102, game);
-        assert(service.outcome(token) == Outcome::Released && service.empty() && service.faulted());
+        assert(service.outcome(token) == Outcome::None && !game.releases && service.faulted());
         game.protection_ok = true;
         assert(service.begin(rider, 2, game) == 0);
         assert(service.reopen_when_idle() && service.begin(rider, 3, game) != 0);

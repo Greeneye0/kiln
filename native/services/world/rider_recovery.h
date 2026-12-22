@@ -68,9 +68,9 @@ enum class Place : uint32_t { Refused, Pending, Accepted };
 // exit, where the rider got off or came down); protection is released. Ended: the exact player died, left, was replaced
 // or the world stopped; protection is released and the next life or session never inherits anything. LateStanding: after
 // a forced exit that left it where it was (in the air, or no spot in time), the rider verified standing. Released also
-// covers sustained ground contact or water, the longest hold passing, lost protection, LetGo and a handoff to another
-// ride. Only a handoff keeps the same protection token. Stranded is reserved to keep the numbering stable: since
-// 0.2.0-dev.33.21 an unsuccessful search releases the rider in place and has no effect on admission.
+// covers sustained ground contact or water, the longest hold passing, LetGo and a handoff to another ride. Only a handoff
+// keeps the same protection token. Stranded is reserved to keep the numbering stable: since 0.2.0-dev.33.21 an
+// unsuccessful search releases the rider in place and has no effect on admission.
 enum class Outcome : uint32_t { None, Standing, Ended, LateStanding, Stranded, Released };
 
 // Owns the protection token from successful attachment admission through a terminal outcome. A placement backend
@@ -104,6 +104,7 @@ class Recovery {
         bool let_go = false;    // the exit asked for no protection
         bool safe_fall = false;  // the exit was SafeFall
         bool freed = false;     // the velocity is the game's again
+        bool outage = false;    // fall protection was out in a step of the fall
         uint32_t looks = 0;     // Looking: steps without an answer
         uint32_t waits = 0;     // Looking: steps whose query went to somebody else
         Seat seat{};
@@ -193,11 +194,10 @@ class Recovery {
     // hold has passed. A delayed removal confirmation must not extend it.
     template <typename Game>
     void land(Slot& slot, Game& game, Live live, uint32_t clock) {
-        // A roster outage disarms the fall book for that step. Keep the binding until
-        // identity returns, a terminal event arrives or the original window expires.
-        const bool lost = live == Live::Same && !game.protected_now(slot.protection);
-        if (lost) faulted_ = true;
-        const bool here = !lost && live == Live::Same && slot.detached;
+        // An outage disarms the fall book for that step: of the roster, or of what the book reads. The hold stays and
+        // protects the fall again from the next good step on. Losing protection is still a system fault, told once.
+        if (live == Live::Same && !slot.outage && !game.protected_now(slot.protection)) faulted_ = slot.outage = true;
+        const bool here = live == Live::Same && slot.detached;
         if (here) free_velocity(slot, game);
         if (here && game.standing_here(slot.rider, slot.seat.parent, slot.airborne)) {
             finish(slot, game, slot.voluntary ? Outcome::Standing : Outcome::LateStanding);
@@ -211,8 +211,7 @@ class Recovery {
             slot.on_ground = false;
         }
         const uint32_t from = slot.voluntary ? slot.since : slot.falling_since;
-        if (lost || (slot.on_ground && clock - slot.ground_since >= GroundedClocks) ||
-            clock - from >= LandingClocks)
+        if ((slot.on_ground && clock - slot.ground_since >= GroundedClocks) || clock - from >= LandingClocks)
             finish(slot, game, Outcome::Released);
     }
 
@@ -248,7 +247,7 @@ class Recovery {
         const uint32_t elapsed = clock - slot.since;
         // An exit Kiln does not place (the player got off) or does not place any more: no destination search and no
         // move. The Falling hold covers the drop until the rider stands or the longest hold passes;
-        // the game handles the rest, as for any dismount. Losing protection is still a system fault.
+        // the game handles the rest, as for any dismount.
         if (!placeable(slot) || slot.phase == Phase::Falling) {
             land(slot, game, live, clock);
             return;
