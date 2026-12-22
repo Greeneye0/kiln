@@ -66,7 +66,7 @@ public sealed class Bank : Mod
 | `WorldData.Get<T>(key)` / `TryGet` / `Set` / `Remove` / `Contains` / `Keys` / `Loaded` | per world, per calling mod. `Get` creates `new T()`. JSON via System.Text.Json (public properties and fields) |
 | `PlayerData.Get<T>(steamId, key)` / `TryGet` / `Set` / `Remove` / `Contains` / `Keys(steamId)` / `Players` | per world, per Steam id, per mod; the player need not be online. All characters of the account share it: for character progress use `CharacterData` |
 | `CharacterData.Get<T>(key or entity, k)`, `CharacterData.Carried.*` | per character, per mod: this world's record of the character, and what goes with it to other worlds. [character-data.md](character-data.md) |
-| `EntityData.Get<T>(entity, key)` / `TryGet` / `Set` / `Remove` / `Has` / `Clear` / `IsPersistent` / `Entities` / `Waiting` / `Matched` / `Available` | lives as long as the entity (destroyed: dropped within 1 s); known, saved world templates with a position get it back after a restart. Inventory item entities are session-only here (`IsPersistent` is false for them): for data on one item use `InstanceData`. Player entities map to `PlayerData` (Steam id). `Waiting`: the calling mod's saved attachments not matched to a loaded entity yet (before 0.2.0-dev.29.15 it counted every mod's); `Matched` (0.2.0-dev.29.15): the calling mod's saved attachments matched since the world's data loaded. `Waiting` 0 after the world has loaded: every saved setting is back. A record can wait for a long time (a world object loads only while a player is near) |
+| `EntityData.Get<T>(entity, key)` / `TryGet` / `Set` / `Remove` / `Has` / `Clear` / `IsPersistent` / `Entities` / `Waiting` / `Matched` / `Available` | lives as long as the entity (destroyed: gone within about a second, see below); known, saved world templates with a position get it back after a restart. Inventory item entities are session-only here (`IsPersistent` is false for them): for data on one item use `InstanceData`. Player entities map to `PlayerData` (Steam id). `Waiting`: the calling mod's saved attachments not matched to a loaded entity yet (before 0.2.0-dev.29.15 it counted every mod's); `Matched` (0.2.0-dev.29.15): the calling mod's saved attachments matched since the world's data loaded. `Waiting` 0 after the world has loaded: every saved setting is back. A record can wait for a long time (a world object loads only while a player is near) |
 | `InstanceData.Key<T>(name, options)` → `InstanceKey<T>` | declares a key of the calling mod, once (a static field of the mod's class, or `OnLoad`); the same name again returns the same key, another type or other options throw `ArgumentException`. `InstanceKeyOptions { Persist = World / Carried / Session, Items, Sync = None / Holder / Nearby, NearbyRadius }` (`Sync` since dev.27: [which players get the value on their game](#on-players-games-dev27)). Declaring needs no capability, and since dev.27 works on a game client too. [Instance data](#instance-data-values-that-stay-with-one-item) |
 | `item.Get(key)` / `TryGet(key, out v)` / `Has(key)` / `Set(key, v)` / `Remove(key)` on an `ItemInstanceRef` | the value on that one item; `Get` gives a live object (create with `new T()`), saved with the world. `[ServerOnly]`, `[TickThreadOnly]` |
 | `InstanceData.All(key)` / `Parked(key)` | every item of this session with the key, with its value; the saved records that are not on an item now (`Waiting` or `SetAside`, with the reason and `RecordId`; the values are copies) |
@@ -206,7 +206,12 @@ data (objects are serialized when the mod unloads and read into the new instance
   too (below).
 - **Destroyed or only unloaded** (since 1.0, on a build with the lifetime ledger, `world.entity_incarnation`). Kiln hears
   from the game why each world object left. Destroyed (a player broke it, a creature died, a command or the game's own
-  step removed it): its attachments go at once. Unloaded: they wait however long a player stays nearby, also for an object
+  step removed it): its attachments are no longer saved, matched or given to anything, and `EntityData.Waiting` does not
+  count them. For about a second (until Kiln's next check) the old id, exactly as it was, still reads them, and
+  `EntityData.Entities` still lists it, so a mod can hand back what a chest held: in an `EntityDestroyedEvent` handler or
+  on its next tick. Kiln's own handler for that event runs last (`EventPriority.Lowest`) and ends it sooner. A write by
+  the old id is read back in that second and never saved. The game brings a destroyed world object back only after its
+  area had nobody in it for 30 minutes, and Kiln gives it nothing of the old one. Unloaded: they wait however long a player stays nearby, also for an object
   a mod had moved out of its area before attaching data. When Kiln cannot tell (the world shutting down, a scene data swap,
   a savegame load, the retirement buffer running over, a build without the ledger) the rule of 0.2.0-dev.33.26 decides,
   and nothing is ever taken for destroyed because Kiln did not hear of it.
@@ -216,7 +221,8 @@ data (objects are serialized when the mod unloads and read into the new instance
   there, its attachments wait and nothing else gets them. What counts is where the game streams the world for a player,
   which in the building fly mode is the spark, not the body. The game fills an area again that had nobody in it for 30
   minutes: an object that comes back then has its data if Kiln had not found it destroyed before, else it starts without.
-  Kiln's own removals (`Spawn.Destroy`, `CleanupTracked`) take the attachments at once, as before.
+  Kiln's own removals (`Spawn.Destroy`, `CleanupTracked`) take the attachments after the mods' own destroyed handlers,
+  as before.
   What was placed, built or spawned in play does not leave with its area, so when it goes it was destroyed and its
   attachments are dropped.
 - **Cap:** 10,000 waiting records per mod, a guard against endless growth. Over it the ones that waited longest go,

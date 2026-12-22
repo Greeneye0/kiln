@@ -128,7 +128,11 @@ keep their data (`managed/services/Kiln.Saves/Entities.cs`, `Gone`).
   area round the body can unload.
 - Loads and unloads share 128 placements a server step, for all cells together. An unload that has begun runs to its end
   also when a player is back, and the cell loads again after it. So an object can leave with a player standing beside it.
-- A cell that has been unloaded for 1,800 s is put back as its data has it (0x68dd20): its destroyed placements load again.
+- The destroyed marks are part of the cell's saved state (written at an unload and for the savegame, 0x6a2810;
+  `CreateEntity` reads them back, 0x68e290), so they outlast a restart. A cell that has been unloaded for 1,800 s of steps
+  loses that state (0x68dd20, from the cell update 0x6cba40): it is put back as its data has it, and its destroyed
+  placements load again. Nothing else found clears a single mark (new world data, or a new number of entries in a cell,
+  clears a whole cell's). So a destroyed placement is not back for half an hour at least.
 
 What Kiln.Saves makes of it (`Entities.cs`, `Hear` and `CheckAway`; `LoadedAreas.cs`): kiln.world says why each world
 object left (next section). Where it cannot, an object that left is looked for under its four ids and counts as destroyed
