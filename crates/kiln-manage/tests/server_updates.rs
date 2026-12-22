@@ -1440,10 +1440,14 @@ const SPOILS: &[(&str, Rule, Spoil)] = &[
         *s = w.statuses();
         assert_eq!(s[0].candidate_version.as_deref(), Some("1.1.1"));
     }),
-    ("author", Rule::OtherAuthor, |w, _, _| w.release(Mod { author: "Somebody", ..server_mod("lamp", "1.1.0") })),
-    ("brings", Rule::BringsAnother, |w, _, _| {
+    ("author", Rule::OtherAuthor, |w, s, _| {
+        w.release(Mod { author: "Somebody", ..server_mod("lamp", "1.1.1") });
+        *s = w.statuses();
+    }),
+    ("brings", Rule::BringsAnother, |w, s, _| {
         library::import(&w.dirs, &[w.file(server_mod("wick", "1.0.0"))], &mut NoProgress).unwrap();
-        w.release(Mod { deps: &[("wick", ">=1.0.0")], ..server_mod("lamp", "1.1.0") });
+        w.release(Mod { deps: &[("wick", ">=1.0.0")], ..server_mod("lamp", "1.1.1") });
+        *s = w.statuses();
     }),
     ("players", Rule::SharedWithServer, |w, _, _| {
         // the Library's copy is for the server alone, the server's own says that players need it

@@ -431,7 +431,7 @@ test.use({ actionTimeout: 8000 });
 interface InstallMock {
   set: (key: string, patch: Record<string, unknown>) => void;
   calls: () => { command: string; args: Record<string, unknown> }[];
-  server: { restart: (id: string, notLoaded?: string[]) => void; problem: (kind: string | null) => void; settingsDiffer: (on: boolean) => void };
+  server: { restart: (id: string, notLoaded?: string[], quiet?: string[]) => void; problem: (kind: string | null) => void; settingsDiffer: (on: boolean) => void; added: (on: boolean) => void };
 }
 type Win = { __kilnInstallMock: InstallMock; __kilnInstallSeed?: unknown; __kilnDailyMs?: number };
 
@@ -459,9 +459,10 @@ const spilling = (page: Page) => page.getByTestId("server-pane").evaluate((pane)
     .map(({ row }) => row.textContent);
 });
 
-/** The server starts again: what waited is in, except `notLoaded`. The page reads it again when it opens. */
-async function restart(page: Page, server: string, notLoaded: string[] = []) {
-  await page.evaluate(([s, n]) => (window as unknown as Win).__kilnInstallMock.server.restart(s as string, n as string[]), [server, notLoaded] as const);
+/** The server starts again: what waited is in, except `notLoaded`; of `quiet` it says nothing. The page reads it again
+ *  when it opens. */
+async function restart(page: Page, server: string, notLoaded: string[] = [], quiet: string[] = []) {
+  await page.evaluate(([s, n, q]) => (window as unknown as Win).__kilnInstallMock.server.restart(s, n, q), [server, notLoaded, quiet] as const);
   await go(page, "/servers");
   await go(page, `/servers/${server}/mods`);
 }
@@ -490,6 +491,8 @@ test("one update on a running server: ready for the next restart, taken back, an
   await expect(serverRow(page, "tide-clock").getByTestId("row-update")).toHaveCount(0);
   await expect(serverRow(page, "old-sail").getByTestId("row-update")).toHaveCount(0);
   await expect(strip.getByTestId("update-all")).toHaveText("Update all (2)");
+  // (the button says how many there are: no second line does)
+  await expect(page.getByTestId("server-updates-count")).toHaveCount(0);
   await expect(strip.getByTestId("server-auto").getByRole("switch")).not.toBeChecked();
   await expect(strip.getByTestId("what-changed")).toHaveCount(0);
 
@@ -601,12 +604,15 @@ test("half a group loads: the page says which mod did not, and takes the whole u
   await restart(page, "lab", ["ember-lamps"]);
   const report = page.getByTestId("server-report");
   await expect(report).toHaveAttribute("data-state", "half");
-  await expect(report).toContainText("Only part of the update loaded. These did not: Ember Lamps (it asks for a newer Kiln)");
+  // our sentence in the player's language, and the server's own text as its detail
+  await expect(report).toContainText("Only part of the update loaded. These did not: Ember Lamps");
+  await expect(report.getByTestId("server-why")).toHaveText("The server says about Ember Lamps: it asks for a newer Kiln");
   await expect(guard).toContainText("1.1.0");
   await expect(lamps).toContainText("1.2.0");
   // looking at What changed does not answer it: the warning and its button stay
   await page.getByTestId("what-changed").click();
-  await expect(page.getByTestId("history-entry").first()).toContainText("Ember Lamps (it asks for a newer Kiln)");
+  await expect(page.getByTestId("history-entry").first()).toContainText("These did not: Ember Lamps");
+  await expect(page.getByTestId("history-entry").first().getByTestId("server-why")).toContainText("it asks for a newer Kiln");
   await page.keyboard.press("Escape");
   await report.getByTestId("server-take-all").click();
   await expect(toastWith(page, "Going back at the next restart:")).toBeVisible();
@@ -644,7 +650,7 @@ test("a server that does not answer, is too old, or will not take it: one senten
   const said = {
     diskFull: "The server's disk is full. Free some space, then try again.",
     rights: "Kiln may not write the server's folder. Check who owns it, then try again.",
-    refused: "The server didn't take it: mock says no",
+    refused: "The server didn't take it: mock: the server's own words",
     tooOld: "This server's Kiln is too old to update while it runs. Stop the server, then update.",
     silent: "The server doesn't answer. Check that it runs and that you can reach it, then try again.",
   };
@@ -658,7 +664,135 @@ test("a server that does not answer, is too old, or will not take it: one senten
   // and above the list, when the page is read again
   await go(page, "/servers");
   await go(page, "/servers/lab/mods");
-  await expect(page.getByTestId("server-problem")).toHaveText(said.silent);
+  await expect(page.getByTestId("server-problem")).toContainText(said.silent);
+  await expect(page.getByTestId("server-problem")).toContainText("mock: the server's own words");
+});
+
+test("a running server goes back with today's settings at once; the ones from before need it stopped, and the window says so", async ({ page }) => {
+  await mods(page);
+  const guard = serverRow(page, "isle-guard");
+  await guard.getByTestId("row-update").click();
+  await expect(guard.getByTestId("row-pending")).toBeVisible();
+  await restart(page, "lab");
+  await page.evaluate(() => (window as unknown as Win).__kilnInstallMock.server.settingsDiffer(true));
+  await page.getByTestId("what-changed").click();
+  await page.getByTestId("history-entry").first().getByRole("button", { name: "Undo" }).click();
+  const back = page.getByTestId("server-back-window");
+  const before = back.getByRole("radio", { name: "Use the settings from before" });
+  await expect(before).toContainText("Stop the server first");
+  await before.click();
+  await expect(back.getByTestId("settings-stop")).toHaveText("This can only change while the server is stopped. Stop it, then try again.");
+  await expect(page.getByTestId("undo-go")).toBeDisabled();
+  await back.getByRole("radio", { name: "Keep today's settings" }).click();
+  await expect(back.getByTestId("settings-stop")).toHaveCount(0);
+  await page.getByTestId("undo-go").click();
+  await expect(toastWith(page, "Going back at the next restart: Isle Guard 1.0.0")).toBeVisible();
+  expect((await asked(page, "mod_updates_server_back")).map((a) => a.settings)).toEqual(["keep"]);
+});
+
+test("the connection breaks in the middle: the page says that a part may be there, and takes it back", async ({ page }) => {
+  await mods(page);
+  const guard = serverRow(page, "isle-guard");
+  await trouble(page, "part");
+  await guard.getByTestId("row-update").click();
+  await expect(page.locator(".k-toast").filter({ hasText: "Maybe only part of this update is on the server." })).toBeVisible();
+  await trouble(page, null);
+  await expect(guard.getByTestId("row-pending")).toContainText("Maybe only part of this is on the server.");
+  await expect(page.getByTestId("server-pending")).not.toContainText("Ready.");
+  await expect.poll(() => spilling(page)).toEqual([]);
+  // (a double click is one)
+  await guard.getByTestId("row-pending").getByRole("button", { name: "Take it back" }).dblclick();
+  await expect(page.getByTestId("server-pending")).toHaveCount(0);
+  expect((await asked(page, "mod_updates_server_back")).length).toBe(1);
+});
+
+test("after the start: what did not load at all, and what the server says nothing about", async ({ page }) => {
+  await mods(page);
+  const guard = serverRow(page, "isle-guard");
+  const report = page.getByTestId("server-report");
+  await guard.getByTestId("row-update").click();
+  await expect(guard.getByTestId("row-pending")).toBeVisible();
+  await restart(page, "lab", [], ["isle-guard"]);
+  await expect(report).toContainText("Now on the server: Isle Guard 1.1.0. The server doesn't say whether it loaded.");
+  await expect(report).not.toContainText("Loaded at the last start");
+  await report.getByRole("button", { name: "OK" }).click();
+  await serverRow(page, "ember-lamps").getByTestId("row-update").click();
+  await expect(serverRow(page, "ember-lamps").getByTestId("row-pending")).toBeVisible();
+  await restart(page, "lab", ["ember-lamps"]);
+  await expect(report).toContainText("The update did not load: Ember Lamps");
+  await expect(report).not.toContainText("Only part");
+});
+
+test("an update that brought a mod: What changed lists it, and going back says that it goes again", async ({ page }) => {
+  await mods(page);
+  await page.evaluate(() => (window as unknown as Win).__kilnInstallMock.server.added(true));
+  const guard = serverRow(page, "isle-guard");
+  await guard.getByTestId("row-update").click();
+  await expect(guard.getByTestId("row-pending")).toBeVisible();
+  await restart(page, "lab");
+  // asked for from one mod: the window says what else goes
+  await page.getByRole("table", { name: "Server mods" }).getByText("isle-guard", { exact: true }).first().click();
+  await page.getByRole("complementary", { name: "Selected mod" }).getByTestId("details-goback").click();
+  const back = page.getByTestId("server-back-window");
+  await expect(back).toContainText("Isle Guard goes back to 1.0.0.");
+  await expect(back).toContainText("Removed again, because the update added it: Lamp Oil");
+  await expect(back.getByRole("radio")).toHaveCount(0);
+  await page.getByTestId("undo-go").click();
+  await expect(toastWith(page, "Going back at the next restart: Isle Guard 1.0.0, Lamp Oil")).toBeVisible();
+  await page.getByTestId("what-changed").click();
+  const entry = page.getByTestId("history-entry").first();
+  await expect(entry).toContainText("Isle Guard 1.1.0 → 1.0.0");
+  await expect(entry).toContainText("Removed again, because the update added it: Lamp Oil");
+  await page.keyboard.press("Escape");
+  await restart(page, "lab");
+  await expect(page.getByTestId("server-report").first()).toContainText("Loaded at the last start: Isle Guard 1.0.0");
+});
+
+test("several servers update by themselves: one message for all of them", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as Win;
+    w.__kilnInstallSeed = { servers: ["lab", "hollow-lab"], choices: { "kiln/isle-guard": "automatic" } };
+    w.__kilnDailyMs = 8000;
+  });
+  await open(page, "/servers", "?servers=3");
+  await seed(page);
+  await expect(toastWith(page, "Mods updated by themselves on 2 servers.")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".k-toast").filter({ hasText: "updated by itself" })).toHaveCount(0);
+});
+
+test("200 mods in the smallest window: no row spills, and the keyboard and the right-click menu reach an update", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 640 });
+  await open(page, "/servers");
+  await seed(page);
+  await mocks(page, ({ m }) => m.serverMods.put(Array.from({ length: 196 }, (_, i) => {
+    const id = `crowd-${String(i).padStart(3, "0")}`;
+    return { id, name: `Crowd ${i}`, version: "1.0.0", folder: id, enabled: true, source: null, clients: "none", state: null, kind: "kiln" };
+  })));
+  await go(page, "/servers/lab/mods");
+  const guard = serverRow(page, "isle-guard");
+  await expect(page.getByTestId("update-all")).toHaveText("Update all (2)");
+  // the far end of the list and back: every row keeps to its place
+  const body = page.getByTestId("server-pane").locator(".k-table-scroll");
+  for (const top of [2000, 100_000, 0]) {
+    await body.evaluate((el, y) => { el.scrollTop = y; }, top);
+    await expect.poll(() => spilling(page)).toEqual([]);
+  }
+  await expect.poll(async () => {
+    if (await guard.count()) return true;
+    await body.evaluate((el) => { el.scrollTop += 300; });
+    return false;
+  }, { timeout: 20_000 }).toBe(true);
+  await guard.scrollIntoViewIfNeeded();
+  await guard.click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "What's new" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await guard.getByTestId("row-update").focus();
+  await page.keyboard.press("Enter");
+  await expect(guard.getByTestId("row-pending")).toBeVisible();
+  await expect.poll(() => spilling(page)).toEqual([]);
+  mkdirSync(LOOK_DIR, { recursive: true });
+  await quiet(page);
+  await page.screenshot({ path: join(LOOK_DIR, "small-en-200.png") });
 });
 
 test("a server over SSH keeps the button and has no automatic switch", async ({ page }) => {
@@ -668,6 +802,18 @@ test("a server over SSH keeps the button and has no automatic switch", async ({ 
   const guard = serverRow(page, "isle-guard");
   await guard.getByTestId("row-update").click();
   await expect(guard.getByTestId("row-pending")).toBeVisible();
+
+  // going back keeps today's settings there: Kiln says where the ones from before are
+  await restart(page, "frostwood");
+  await page.evaluate(() => (window as unknown as Win).__kilnInstallMock.server.settingsDiffer(true));
+  await page.getByTestId("what-changed").click();
+  await page.getByTestId("history-entry").first().getByRole("button", { name: "Undo" }).click();
+  const back = page.getByTestId("server-back-window");
+  await expect(back).toContainText("Kiln can't put the ones from before on a server on another computer.");
+  await expect(back.getByTestId("settings-kept")).toContainText("frostwood.settings");
+  await expect(back.getByRole("radio")).toHaveCount(0);
+  await page.getByTestId("undo-go").click();
+  await expect(toastWith(page, "Going back at the next restart: Isle Guard 1.0.0")).toBeVisible();
 });
 
 test("a rented server: Update downloads, the server's own page plans the write, and What changed lists it", async ({ page }) => {
@@ -712,7 +858,7 @@ async function language(page: Page, tag: string) {
 }
 
 for (const look of ["classic", "new"] as const) {
-  for (const lang of ["en", "de", "ru"]) {
+  for (const lang of ["en", "de", "fr", "ru"]) {
     test(`pictures: ${look} look, ${lang}`, async ({ page }) => {
       test.setTimeout(150_000);
       const picture = async (n: string) => {
