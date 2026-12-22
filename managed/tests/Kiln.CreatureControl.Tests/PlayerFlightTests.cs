@@ -4,8 +4,10 @@
 // native/services/creature_control/tests.
 using System.Collections.Concurrent;
 using System.Numerics;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using Kiln;
 using Kiln.TestKit;
 using Xunit;
@@ -206,6 +208,50 @@ public sealed unsafe class PlayerFlightTests
             (int)((byte*)&t.TakeOff - start), (int)((byte*)&t.DriveVelocity - start), (int)((byte*)&t.ReadFlight - start),
             (int)((byte*)&t.CheckLanding - start), (int)((byte*)&t.Land - start), (int)((byte*)&t.CancelLanding - start),
         });
+    }
+
+    /// <summary>The same structs against the C header itself: abigen writes its layouts to abi-manifest.json and the Rust
+    /// mirror from them, and `abigen --check` keeps all three together. A field added on one side only fails here.</summary>
+    [Fact]
+    public void The_structs_match_the_manifest_made_from_the_header()
+    {
+        using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "abi-manifest.json")));
+        var layouts = manifest.RootElement.GetProperty("headers").GetProperty("native/core/abi/services/kiln_creature_control.h")
+            .GetProperty("layouts");
+        // C# groups three floats into a vector and calls three fields by a shorter name
+        var renamed = new Dictionary<string, string>
+        {
+            ["KilnFlightReading.commandstep"] = "command_step", ["KilnFlightReading.takeoff"] = "take_off",
+            ["KilnFlightReading.landingbroken"] = "landing_broken",
+            ["KilnFlightVelocity.velocity"] = "velocity_x", ["KilnFlightVelocity.look"] = "look_x",
+        };
+
+        Compare<CreatureControlNative.FlightReadingReply>("KilnFlightReading");
+        Compare<CreatureControlNative.LandingCheckReply>("KilnLandingCheck");
+        Compare<CreatureControlNative.FlightTakeOffCommand>("KilnFlightTakeOff");
+        Compare<CreatureControlNative.FlightVelocityCommand>("KilnFlightVelocity");
+        Compare<CreatureControlNative.FlightLandingCommand>("KilnFlightLanding");
+        Assert.Equal(layouts.GetProperty("KilnCreatureControlApi").GetProperty("size").GetInt32(), sizeof(CreatureControlNative.PlayerFlightTable));
+
+        void Compare<T>(string c) where T : unmanaged
+        {
+            var layout = layouts.GetProperty(c);
+            Assert.True(layout.GetProperty("size").GetInt32() == sizeof(T), $"{c}: C# has {sizeof(T)} bytes");
+            var fields = typeof(T).GetFields(BindingFlags.Instance | BindingFlags.Public);
+            var seen = new HashSet<string>();
+            foreach (var field in fields)
+            {
+                var low = field.Name.ToLowerInvariant();
+                var name = renamed.GetValueOrDefault($"{c}.{low}", low);
+                Assert.True(layout.GetProperty("fields").TryGetProperty(name, out var at), $"{c} has no {name}");
+                Assert.True(at.GetInt32() == (int)Marshal.OffsetOf<T>(field.Name), $"{c}.{name} is at {at} in C");
+                seen.Add(name);
+            }
+            // y and z of a vector are inside the C# field that starts at x
+            foreach (var field in layout.GetProperty("fields").EnumerateObject())
+                Assert.True(seen.Contains(field.Name) || field.Name is "velocity_y" or "velocity_z" or "look_y" or "look_z",
+                    $"C# doesn't know {c}.{field.Name}");
+        }
     }
 
     [Fact]

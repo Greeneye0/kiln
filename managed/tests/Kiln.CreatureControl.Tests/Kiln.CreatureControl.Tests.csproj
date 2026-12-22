@@ -13,5 +13,7 @@
     <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
     <!-- the shared late-call check (Kiln 1.0): internal to Kiln.TestKit, so linked here -->
     <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
+    <!-- the C header's layouts as abigen reads them; the Rust mirror is generated from the same table -->
+    <None Include="../../../crates/sfi/kiln-abi/abi-manifest.json" Link="abi-manifest.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
