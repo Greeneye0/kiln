@@ -33,6 +33,7 @@ public static partial class KilnDevTools
         try
         {
             ModContext.CurrentMod = null; // Shared tools outlive whichever mod first asks to start them.
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             RegisterCommands();
             ServiceTick.Add("kiln developer tools", static (in TickInfo _) => { RunChanges(); PumpPanels(); });
             var root = InfoCommands(Commands.Literal("devtools").Describe("Kiln's developer windows (in the game) and their text forms"));
