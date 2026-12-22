@@ -79,6 +79,8 @@ internal sealed class HistoryGate
     private bool _canceled;
     // The mod whose code BasePermission is, to run it as that mod.
     internal ModContext? Mod;
+    // How often that code has run. It may edit the world: what was read before a question is read again after it.
+    internal int Calls { get; private set; }
 
     // A copy of what the options ask: the options themselves are not kept (they hold the mod's delegate).
     internal HistoryGate(BuildHistoryOptions? options)
@@ -197,6 +199,7 @@ internal sealed class HistoryGate
     private bool Permits(PlayerBase b)
     {
         if (_permission is not { } mayEdit) return false;
+        Calls++;
         if (Mod is null) return mayEdit(b);
         var previous = ModAttribution.Capture();
         previous.SwitchTo(Mod);

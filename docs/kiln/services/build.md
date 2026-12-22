@@ -607,7 +607,8 @@ new forms have names of their own, so `var undo = Build.Undo;` still compiles).
 - `BasePermission` (`Func<PlayerBase, bool>`, the meaning of `WaterOptions.BasePermission`) is asked for every base a
   part touches: false refuses with `BuildRefusal.Base`, and unreadable bases refuse too. Without it a reversal writes
   inside bases, as before. It is the mod's code: an exception from it ends the call like any failure, and it is dropped
-  when the mod unloads; no write that needs it is made after that.
+  when the mod unloads; no write that needs it is made after that. A cell, prop or water it changes itself while it is
+  asked counts as changed since, and is left alone.
 - **All of it before the first write.** One refused part refuses the whole reversal: nothing is written and the entry
   stays in history. Many parts are asked as a few joined boxes, and a part on its own only where a joined box is
   refused, so a refusal never comes from ground the entry does not touch. Cells ask where they would change, water one

@@ -615,6 +615,28 @@ public sealed class BuildHistoryZoneTests
         Assert.Empty(zones.Asked);
     }
 
+    [Fact]
+    public async Task What_a_permission_changes_while_it_is_asked_is_a_later_change()
+    {
+        using var kiln = Start();
+        Base(777, new(32.5, 52.25, 32.25), 2);
+        kiln.Run(() => Build.Write(A, [Voxel.Of(2), Voxel.Of(2)], As(95224)));
+        var asked = 0;
+        var options = new BuildHistoryOptions
+        {
+            // the second question comes right before the write
+            BasePermission = _ => { if (++asked == 2) Build.Write(A with { SizeX = 1 }, [Voxel.Of(9)], new() { Journal = false }); return true; },
+        };
+        var undo = (await kiln.Run(() => Build.UndoWith("player:95224", null, options)))!;
+        Assert.Equal(2, asked);
+        Assert.Equal((1L, 1L, false), (undo.CellsRestored, undo.CellsKept, undo.Complete));
+        Assert.Equal(Voxel.Of(9), FakeBuildTable.Get(A.Min));
+        Assert.Equal(Voxel.Air, FakeBuildTable.Get(A.Min with { X = A.X + 1 }));
+        var redo = (await kiln.Run(() => Build.Redo("player:95224")))!;
+        Assert.Equal(1, redo.CellsRestored);
+        Assert.Equal(Voxel.Of(9), FakeBuildTable.Get(A.Min));
+    }
+
     // ---- Release ----
 
     [Fact]

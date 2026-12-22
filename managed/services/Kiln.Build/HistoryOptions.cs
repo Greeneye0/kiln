@@ -25,7 +25,8 @@ public sealed record BuildHistoryOptions
     /// false refuses with <see cref="BuildRefusal.Base"/>. All of it is asked before the first write, and again right
     /// before each write (so also a base that appeared meanwhile). Null (the default): no check, and the reversal writes
     /// inside bases as it always did. It runs on the tick thread as the calling mod; an exception from it ends the run (the
-    /// next one goes on). It is dropped when that mod unloads: after that nothing that touches a base is written.</summary>
+    /// next one goes on). What it changes itself while it is asked counts as changed since the edit. It is dropped when that
+    /// mod unloads: after that nothing that touches a base is written.</summary>
     public Func<PlayerBase, bool>? BasePermission { get; init; }
 
     /// <summary>Stops the reversal between two steps, on the tick. The entry keeps what is left, so the next undo or redo of

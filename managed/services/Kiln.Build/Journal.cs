@@ -381,8 +381,9 @@ internal static class Journal
     public static void Clear() { Entries.Clear(); Redos.Clear(); Depths.Clear(); Revisions.Clear(); JournalStates.Clear(); }
 }
 
-// Shared by undo/redo and job rollback. Each cell slice is a compare-and-write on the tick thread; no mod callback
-// occurs between reading and writing. Its inverse contains only actual changes, never cells skipped as conflicts.
+// Shared by undo/redo and job rollback. Each cell slice is a compare-and-write on the tick thread; the only mod callback
+// between reading and writing is a BasePermission, and what that changed is read again and left alone. Its inverse contains
+// only actual changes, never cells skipped as conflicts.
 internal sealed partial class JournalReversal(JournalEntry entry, bool redo = false)
 {
     private int _waterPatch = entry.Water.Count - 1, _waterStep;
@@ -516,11 +517,21 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
                 if (now[k] == after[k]) mask[k] = now[k] != before[k];
                 else if (now[k] != before[k]) left++;
             }
+            if (gate is not null && mask.Contains(true))
+            {
+                var calls = gate.Calls;
+                if (gate.RefusesNow(HistoryBox.Of(HistoryPart.Round(box, box, k => mask[k])!.Value), HistoryPart.Ground) is { } no)
+                { Denied = no; return 0; }
+                if (gate.Calls != calls)
+                {
+                    var asked = now;
+                    now = Build.Read(box);
+                    for (var k = 0; k < count; k++)
+                        if (mask[k] && now[k] != asked[k]) { mask[k] = false; if (now[k] != before[k]) left++; }
+                }
+            }
             if (mask.Contains(true))
             {
-                if (gate is not null
-                    && gate.RefusesNow(HistoryBox.Of(HistoryPart.Round(box, box, k => mask[k])!.Value), HistoryPart.Ground) is { } no)
-                { Denied = no; return 0; }
                 // The record first (since 1.0): an exception after the write (out of memory included) never loses it.
                 var written = (Voxel[])now.Clone();
                 for (var k = 0; k < count; k++)
@@ -541,6 +552,15 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
         }
         if (!_props)
         {
+            // Asked first, then looked at (again): a BasePermission is a mod's code and may change a prop.
+            HashSet<EntityId>? asked = null;
+            if (gate is not null)
+            {
+                List<PlacedProp> removing = Removals(null), putting = PutBacks(null);
+                if (gate.RefusesNow([.. removing.Select(p => HistoryPart.Prop(p.Position, GameplayActions.Break)),
+                    .. putting.Select(p => HistoryPart.Prop(p.Position, GameplayActions.Build))]) is { } no) { Denied = no; return 0; }
+                asked = [.. removing.Concat(putting).Select(p => p.Entity)];
+            }
             var whys = new List<string>();
             var kept = new HashSet<EntityId>();
             var remove = Removals((id, why) =>
@@ -549,12 +569,12 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
                 if (JournalStates.AliasOf(id) is { } alias) kept.Add(alias);
             });
             var back = PutBacks(whys.Add);
-            if (gate is not null)
-            {
-                List<HistoryPart> parts = [.. remove.Select(p => HistoryPart.Prop(p.Position, GameplayActions.Break)),
-                    .. back.Select(p => HistoryPart.Prop(p.Position, GameplayActions.Build))];
-                if (gate.RefusesNow(parts) is { } no) { Denied = no; return 0; }
-            }
+            if (asked is not null)
+                foreach (var p in remove.Concat(back).Where(p => !asked.Contains(p.Entity)).ToList())
+                {
+                    if (remove.Remove(p)) kept.Add(p.Entity); else back.Remove(p);
+                    whys.Add("a prop changed while it was asked about and was left alone");
+                }
             foreach (var why in whys) Incomplete(why);
             var states = new JournalStateReversal(entry, Inverse, Incomplete);  // a chest's policy goes before the chest
             // room for the records first (since 1.0): none can then fail after its prop was removed or placed
@@ -708,8 +728,15 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
             // edit. Re-apply the edit's rules to this write's footprint before every call, as the edit itself did.
             // The reversal's own question (BuildHistoryOptions) stops the run here; the edit's rules below only leave this
             // water where it is.
+            var calls = gate?.Calls;
             if (desired > 0 && gate?.RefusesNow(HistoryBox.Of(HistoryPart.Footprint(box)), HistoryPart.Ground) is { } no)
             { Denied = no; return 0; }
+            if (gate?.Calls != calls)  // a BasePermission may have changed this very water
+            {
+                if (Kiln.Water.World.Sample(box).Units is not { } again) { WaitingForWater = true; return 0; }
+                now = again[0];
+                desired = Math.Min(desired, credit > 0 ? now : Math.Max(0, before - now));
+            }
             // (asked also where the level leaves nothing to do here: what a rule refuses is not moved elsewhere)
             var refusal = Refusal(patch.Rules, box);
             if (refusal.Length > 0) { _waterMissing += amount; if (desired > 0) Incomplete(refusal); }
