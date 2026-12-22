@@ -13119,10 +13119,11 @@
             "wheel_close": 616,
             "wheel_open": 608,
             "wheel_open_tree": 1152,
+            "wheel_rings_shown": 1160,
             "window_rect": 560,
             "window_state": 1088
           },
-          "size": 1160
+          "size": 1168
         },
         "KilnUiChatCompletion": {
           "align": 4,
@@ -13692,7 +13693,7 @@
           "size": 24
         }
       },
-      "sha256": "02759793a9f3a756d0c5e21cd40d27fb3e1ab7a38479c8f90a3d34367f171e52"
+      "sha256": "a883347bc7539094e12799e4e781e7c1e91e32ec74c8728102d03cfd2449ce01"
     },
     "native/core/abi/services/kiln_ui_ammo.h": {
       "function_macros": [],
@@ -17028,7 +17029,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "08ea01d6e713792b193a792ec50eb4a2ee51e4c029ccf4e895b896edd499bd03",
+    "src/layout.rs": "f1528ec0d369868ddb5e22a4b25010c7fd3daa77c2ab1a33d6d155e87eecc331",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17142,7 +17143,7 @@
     "src/services/kiln_tools.rs": "f0cb5bb78cbc3de0074dbc12532a789071a1366e42ce8f29db81bc755d85fdf9",
     "src/services/kiln_toolwear.rs": "bfb7c79cc8ddea86236700983a4deac4d08826a8f4d3ac5648c2fc9e346dcbcb",
     "src/services/kiln_types.rs": "4dda1a6acb58bd5565e109428606b078b64db5e92da993cdbd438a1d0419e55d",
-    "src/services/kiln_ui.rs": "b905643b080e94cebd3a5b17ca2d3725ac60e398b9b22f1c82344df8f8849d81",
+    "src/services/kiln_ui.rs": "2a8811ad3914ee2d4c8c51169c644af7db975aa957eea8ef12f95bfa3d71c2ef",
     "src/services/kiln_ui_ammo.rs": "4c24056ca2e470b2d1c26646eacc1711e810f517bdc2692e447dc935ff3bb2dd",
     "src/services/kiln_ui_blocks.rs": "e52febc461d2270873768f4cba281f0bc8be39247b9bac9f7bda44baa63a8d8f",
     "src/services/kiln_ui_chest.rs": "9f1aaa1a9f8e9f0fb65f3f6e3339f325cec6f92a743bfba5211110b802567315",
