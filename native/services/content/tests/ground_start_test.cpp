@@ -1104,6 +1104,7 @@ struct WorldStorage {
 WorldStorage* g_world_storage = nullptr;
 uintptr_t g_world_storage_ptr = 0;
 uintptr_t g_world_ptr = 0;
+bool g_detour = true;  // the RegisterTemplateInfo hook is in
 std::map<std::pair<std::array<uint8_t, 16>, uint32_t>, std::vector<uint8_t>> game_res;
 std::map<std::pair<std::array<uint8_t, 16>, uint32_t>, std::unique_ptr<std::vector<uint8_t>>> served_res;
 std::map<KilnOwner, std::string> labels = {{1, "kiln"}, {2, "gamedata definitions"}, {10, "pack mod_fly"}, {11, "mod mod_fly"}};
@@ -1132,7 +1133,7 @@ uintptr_t __fastcall fake_register_with_detour(uintptr_t holder, const void*, co
         ++g_world_storage->t_count;
         std::memcpy(g_world_storage->raw + 0x108, &g_world_storage->t_count, 8);
     }
-    if (kc::gd::ground_start::wants_guid_ptr(reinterpret_cast<uintptr_t>(guid))) {
+    if (g_detour && kc::gd::ground_start::wants_guid_ptr(reinterpret_cast<uintptr_t>(guid))) {
         kc::gd::ground_start::after_register(holder, reinterpret_cast<uintptr_t>(info));
     }
     return reinterpret_cast<uintptr_t>(info);
@@ -1173,6 +1174,13 @@ KilnHooksApi hooks = [] {
     };
     return h;
 }();
+
+// The world the process has now (nullptr: none).
+void enter(WorldStorage* w) {
+    g_world_storage = w;
+    g_world_storage_ptr = w ? reinterpret_cast<uintptr_t>(w->raw) : 0;
+    g_world_ptr = w ? reinterpret_cast<uintptr_t>(&g_world_storage_ptr) : 0;
+}
 
 }  // namespace fake
 
@@ -1341,9 +1349,7 @@ bool boot_copy_components(const TType*, const std::vector<CopySource>&, std::vec
 int main() {
     std::printf("-- test_clones_starts_on_ground_json_and_lifecycle\n");
     fake::WorldStorage ws;
-    fake::g_world_storage = &ws;
-    fake::g_world_storage_ptr = reinterpret_cast<uintptr_t>(ws.raw);
-    fake::g_world_ptr = reinterpret_cast<uintptr_t>(&fake::g_world_storage_ptr);
+    fake::enter(&ws);
 
     // Configure global ground_start controller.
     kc::gd::ground_start::Layout gl{};
@@ -1466,7 +1472,7 @@ int main() {
         };
         std::string rep;
         const KilnResult rc = kc::gd::clones_define(10, KILN_GD_TEMPLATES, def.dump(), true, "pack", &rep);
-        if (rc != KILN_OK) std::fprintf(stderr, "define Flyer_False failed: %s\n", rep.c_str());
+        if (rc != KILN_OK) std::fprintf(stderr, "define Pegasus_GroundStart failed: %s\n", rep.c_str());
         assert(rc == KILN_OK);
         kc::gd::clones_packs_end();
 
@@ -1502,9 +1508,7 @@ int main() {
 
         // Second world in the same process: game self-registers the served clone before Kiln looks.
         fake::WorldStorage ws2;
-        fake::g_world_storage = &ws2;
-        fake::g_world_storage_ptr = reinterpret_cast<uintptr_t>(ws2.raw);
-        fake::g_world_ptr = reinterpret_cast<uintptr_t>(&fake::g_world_storage_ptr);
+        fake::enter(&ws2);
         const uintptr_t info2_addr =
             fake::fake_register_with_detour(fake::g_world_ptr, nullptr, marked_guid, 0);
         auto* info2 = reinterpret_cast<fake::FakeTemplateInfo*>(info2_addr);
@@ -1512,52 +1516,92 @@ int main() {
         assert(info2->dyn_data[1].data_ptr == ptr_before_unload);
         assert(ws2.game_default[0] == 0);
         // Restore world 1 pointer for remaining tests.
-        fake::g_world_storage = &ws;
-        fake::g_world_storage_ptr = reinterpret_cast<uintptr_t>(ws.raw);
-        fake::g_world_ptr = reinterpret_cast<uintptr_t>(&fake::g_world_storage_ptr);
+        fake::enter(&ws);
     }
 
-    // 4. Pack rollback for an unbound clone clears its ground_start mark.
-    {
-        fake::g_world_ptr = 0;  // no active world: clone is defined but not yet registered
-        const char* rb_guid_str = "30000000-0000-4000-8000-000000000003";
-        uint8_t rb_guid[16]{};
-        assert(kc::guid_parse(rb_guid_str, rb_guid));
-        kc::gd::clones_pack_mark(11);
-        kc::gjson def = {
-            {"guid", rb_guid_str},
-            {"name", "Rollback_Flyer"},
-            {"base", "Base_Horse"},
-            {"startsOnGround", true},
-        };
+    const auto define = [](KilnOwner owner, const char* guid, const char* name, int key, bool pack) {  // key: -1 none, 0, 1
+        kc::gjson def = {{"guid", guid}, {"name", name}, {"base", "Base_Horse"}};
+        if (key >= 0) def["startsOnGround"] = key != 0;
         std::string rep;
-        assert(kc::gd::clones_define(11, KILN_GD_TEMPLATES, def.dump(), true, "pack", &rep) == KILN_OK);
-        assert(kc::gd::ground_start::wants_guid(rb_guid));
-        kc::gd::clones_pack_rollback(11);
+        return kc::gd::clones_define(owner, KILN_GD_TEMPLATES, def.dump(), pack, pack ? "pack" : "mod", &rep);
+    };
+    const auto bytes_of = [](const char* guid) {
+        std::array<uint8_t, 16> k{};
+        assert(kc::guid_parse(guid, k.data()));
+        return k;
+    };
+    // What a world of its own gets for the GUID when the game registers it there by itself: true = the ground block.
+    const auto next_world_grounds = [&](const std::array<uint8_t, 16>& k) {
+        fake::WorldStorage next;
+        fake::enter(&next);
+        const auto* info = reinterpret_cast<fake::FakeTemplateInfo*>(
+            fake::fake_register_with_detour(fake::g_world_ptr, nullptr, k.data(), 0));
+        const bool ours = info->dyn_data[1].data_ptr != reinterpret_cast<uintptr_t>(next.game_default.data());
+        assert(!ours || info->dyn_data[1].data_ptr == reinterpret_cast<uintptr_t>(kc::gd::ground_start::global().block()));
+        fake::enter(&ws);
+        return ours;
+    };
+
+    // 4. A definition made before a world is there, under a game template's GUID: the game's own creature stays as it is, before
+    //    Kiln refuses the definition and after.
+    {
+        const char* stock = "10000000-0000-4000-8000-000000000001";  // Base_Horse
+        fake::enter(nullptr);
+        assert(define(11, stock, "Not_Mine", 1, false) == KILN_OK);
+        assert(!next_world_grounds(bytes_of(stock)));
+        assert(define(11, stock, "Not_Mine", 1, false) == KILN_ERR_INVALID_ARGUMENT);
+        assert(!next_world_grounds(bytes_of(stock)));
+        assert(kc::gd::clones_forget_unbound(11) == 1);
+    }
+
+    // 5. The mark follows the definition, also between two worlds (the next one registers the clone before Kiln looks): redefined
+    //    without the key by the same mod, with it by another one, and a pack taken back.
+    {
+        const char* guid = "30000000-0000-4000-8000-000000000003";
+        const char* added = "30000000-0000-4000-8000-000000000006";
+        const auto k = bytes_of(guid);
+        const auto between = [&](KilnOwner owner, int key, bool pack) {
+            fake::enter(nullptr);
+            return define(owner, guid, "Changing_Flyer", key, pack) == KILN_OK;
+        };
+        assert(define(10, guid, "Changing_Flyer", 1, true) == KILN_OK && next_world_grounds(k));
+        assert(between(10, -1, true) && !next_world_grounds(k));
+        assert(between(11, 1, false) && next_world_grounds(k));
+        assert(between(11, 0, false) && !next_world_grounds(k));
+
+        kc::gd::clones_pack_mark(10);
+        assert(define(10, added, "Added_Flyer", 1, true) == KILN_OK);
+        assert(between(10, 1, true) && next_world_grounds(k));
+        fake::enter(nullptr);
+        assert(kc::gd::clones_pack_rollback(10) == 2);
         kc::gd::clones_pack_unmark();
-        assert(!kc::gd::ground_start::wants_guid(rb_guid));
+        assert(!next_world_grounds(k));                 // back to what it was before the pack
+        assert(next_world_grounds(bytes_of(added)));    // its resource stays served, so its bodies still start on the ground
     }
 
-    // 5. clones_forget_unbound clears its ground_start mark.
+    // 6. Defined without a world: no mark until Kiln has built the clone, so nothing stays behind when it is forgotten.
     {
-        const char* ub_guid_str = "30000000-0000-4000-8000-000000000004";
-        uint8_t ub_guid[16]{};
-        assert(kc::guid_parse(ub_guid_str, ub_guid));
-        kc::gjson def = {
-            {"guid", ub_guid_str},
-            {"name", "Unbound_Flyer"},
-            {"base", "Base_Horse"},
-            {"startsOnGround", true},
-        };
-        std::string rep;
-        assert(kc::gd::clones_define(11, KILN_GD_TEMPLATES, def.dump(), false, "boot:mod_fly", &rep) == KILN_OK);
-        assert(kc::gd::ground_start::wants_guid(ub_guid));
-        assert(kc::gd::clones_forget_unbound(11) >= 1);
-        assert(!kc::gd::ground_start::wants_guid(ub_guid));
+        const char* guid = "30000000-0000-4000-8000-000000000004";
+        fake::enter(nullptr);
+        assert(define(11, guid, "Unbound_Flyer", 1, false) == KILN_OK);
+        assert(!kc::gd::ground_start::wants_guid(bytes_of(guid).data()));
+        assert(kc::gd::clones_forget_unbound(11) == 1);
+        assert(!next_world_grounds(bytes_of(guid)));
     }
 
-    // 6. startsOnGround on a non-template section emits a warning note and does NOT mark the GUID.
+    // 7. The hook is not in: Kiln's own registration still gives the clone its start.
     {
+        const char* guid = "30000000-0000-4000-8000-000000000007";
+        fake::g_detour = false;
+        assert(define(11, guid, "Unhooked_Flyer", 1, false) == KILN_OK);
+        fake::g_detour = true;
+        assert(ws.infos.at(bytes_of(guid))->dyn_data[1].data_ptr ==
+               reinterpret_cast<uintptr_t>(kc::gd::ground_start::global().block()));
+    }
+
+    // 8. startsOnGround on a non-template section emits a warning note and does NOT mark the GUID.
+    {
+        fake::enter(nullptr);  // no perk registry here: only the definition is looked at
         const char* perk_guid_str = "30000000-0000-4000-8000-000000000005";
         uint8_t perk_guid[16]{};
         assert(kc::guid_parse(perk_guid_str, perk_guid));

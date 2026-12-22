@@ -126,7 +126,7 @@ struct Def {
     std::map<uintptr_t, Registration> sequence_failures;
     bool orphan = false;
     bool placeholder = false; // made inert (Kiln.Content's missing-content record)
-    bool starts_on_ground = false;  // templates: DynamicFlying runtime default points at NotFlying (DESIGN.md 4.5)
+    bool starts_on_ground = false;  // templates: "startsOnGround", a new body with Flying starts in NotFlying (ground_start.h)
     bool stand_in_told = false;  // templates: the log said once that the stand-in stays for this run
     bool rebuild = false;     // a placeholder taken over by its mod: build the record again from the base
     std::string mod;          // the owning mod ("pack <mod>" / "mod <mod>" owners; placeholders: the recorded mod)
@@ -468,6 +468,13 @@ bool template_room(Def& d, uintptr_t world, uintptr_t* storage, uint64_t* cap) {
     return true;
 }
 
+// Tells RegisterTemplateInfo's detour (ground_start.h) what the definition says now. Only for a clone whose resource Kiln serves:
+// a definition may name a game template's GUID, which register_template refuses only once a world is there, and a mark made before
+// that would change the game's own creature. The mark outlives the mod, as the clone does: the next world registers it by itself.
+void note_ground_start(const Def& d) {
+    if (d.section == KILN_GD_TEMPLATES && d.data) ground_start::mark(d.guid, d.starts_on_ground && !d.placeholder);
+}
+
 // The clone's TemplateInfo in one world (its own thread). false + d.state "error" when it cannot be added.
 bool ensure_info(Def& d, uintptr_t world, const std::string& base_name) {
     if (!d.worlds.count(world)) {
@@ -480,7 +487,6 @@ bool ensure_info(Def& d, uintptr_t world, const std::string& base_name) {
             d.state = "error", d.problem = span_err.empty() ? "the world's template span arena is full" : std::move(span_err);
             return false;
         }
-        if (d.starts_on_ground && !d.placeholder) ground_start::mark(d.guid, true);
         uintptr_t info = 0;
         {
             PhaseTimer rt(PH_GAME_REGISTER);
@@ -490,14 +496,20 @@ bool ensure_info(Def& d, uintptr_t world, const std::string& base_name) {
             d.state = "error", d.problem = "the game did not register the template (RegisterTemplateInfo returned nothing)";
             return false;
         }
-        if (d.starts_on_ground && !d.placeholder && !span_arena::active()) ground_start::after_register(holder, info);
+        // The detour did this already (AlreadyApplied), unless its hook is not in: the clone then gets it here at least.
+        bool grounded = false;
+        if (d.starts_on_ground && !d.placeholder) {
+            const auto o = ground_start::after_register(holder, info);
+            grounded = o == ground_start::Outcome::Applied || o == ground_start::Outcome::AlreadyApplied;
+        }
         uint64_t after = 0;
         rdv(storage + g_tarr + g_tcount, after);
         d.worlds.insert(world);
         g_template_gen.fetch_add(1, std::memory_order_relaxed);
-        LOGI("gamedata: template %s (%s, clone of %s) registered in the %s world: TemplateInfo %p, %llu of %llu template infos",
+        LOGI("gamedata: template %s (%s, clone of %s) registered in the %s world: TemplateInfo %p, %llu of %llu template infos%s",
              d.name.c_str(), guid_text(d.guid).c_str(), base_name.c_str(), wname(world),
-             reinterpret_cast<void*>(info), static_cast<unsigned long long>(after), static_cast<unsigned long long>(cap));
+             reinterpret_cast<void*>(info), static_cast<unsigned long long>(after), static_cast<unsigned long long>(cap),
+             grounded ? ", starts on the ground" : "");
     }
     return true;
 }
@@ -1596,6 +1608,7 @@ void register_template(Def& d, uintptr_t world) {
             }
         }
     }
+    note_ground_start(d);
     if (!ensure_info(d, world, base->name)) return;
     if (!T.get(id)) {
         GEntry e;
@@ -3638,9 +3651,6 @@ uint32_t clones_forget_unbound(KilnOwner owner) {
     std::lock_guard l1(store_mutex());
     std::lock_guard lock(g_mu);
     const size_t before = g_defs.size();
-    for (const Def& d : g_defs)
-        if (d.owner == owner && !d.data && d.section == KILN_GD_TEMPLATES && d.starts_on_ground)
-            ground_start::mark(d.guid, false);
     std::erase_if(g_defs, [&](const Def& d) { return d.owner == owner && !d.data; });
     if (g_defs.size() != before) ++g_export_changes;
     index_defs();
@@ -3859,7 +3869,7 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
                 same_definition_json(part(it->body, "addComponents"), part(j, "addComponents")) &&
                 same_definition_json(part(it->body, "copyComponents"), part(j, "copyComponents")) &&
                 same_definition_json(part(it->body, "growArrays"), part(j, "growArrays")) &&
-                same_definition_json(part(it->body, "startsOnGround"), part(j, "startsOnGround"));
+                it->starts_on_ground == d.starts_on_ground;
             state = same_definition_json(it->fields, d.fields) && it->texts == d.texts && same_struct
                         ? (it->owner == owner ? "unchanged" : "adopted")
                         : "redefined";
@@ -3884,8 +3894,7 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
     }
     it->parse_notes = notes;
     it->warnings = notes;
-    const bool prev_ground_mark = section == KILN_GD_TEMPLATES && ground_start::wants_guid(it->guid);
-    if (section == KILN_GD_TEMPLATES) ground_start::mark(it->guid, it->starts_on_ground && !it->placeholder);
+    note_ground_start(*it);
     if (section == KILN_GD_BUFFS && BM.no_room) {
         buff_refuse(*it, KILN_DEFINE_CAPACITY_EXCEEDED, BM.why);
     } else {
@@ -3895,7 +3904,6 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
             if (!g_batch && retry_fields(w)) after_changes();
         }
     }
-    if (section == KILN_GD_TEMPLATES && it->state == "error" && !it->data) ground_start::mark(it->guid, prev_ground_mark);
     const bool err = it->state == "error";
     r["ok"] = !err;
     r["state"] = err ? "error" : it->state == "waiting" ? "waiting" : state;
@@ -4523,7 +4531,6 @@ uint32_t clones_pack_rollback(KilnOwner owner) {
         if (t->added) {
             // added by the packs: off as a removed pack's clone is (a registered one keeps its record, reserved)
             it->orphan = true;
-            if (it->section == KILN_GD_TEMPLATES && !it->data) ground_start::mark(it->guid, false);
             LOGI("gamedata: %s clone %s (%s) comes off: the pack that added it threw while it applied", section_name(it->section),
                  it->name.c_str(), gt.c_str());
             continue;
@@ -4542,7 +4549,7 @@ uint32_t clones_pack_rollback(KilnOwner owner) {
         it->owner = was.owner, it->source = was.source, it->fields = was.fields, it->body = was.body, it->orphan = was.orphan;
         it->texts = was.texts, it->placeholder = was.placeholder, it->starts_on_ground = was.starts_on_ground, it->mod = was.mod, it->reg_id = was.reg_id;
         it->warnings = was.warnings, it->parse_notes = was.parse_notes;
-        if (it->section == KILN_GD_TEMPLATES) ground_start::mark(it->guid, it->starts_on_ground && !it->placeholder);
+        note_ground_start(*it);
         ++it->version;
         LOGI("gamedata: %s clone %s (%s) is back as it was before the pack that threw (%s)", section_name(it->section), it->name.c_str(),
              gt.c_str(), owner_label(it->owner).c_str());
