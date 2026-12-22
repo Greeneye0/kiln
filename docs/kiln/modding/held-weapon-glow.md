@@ -18,19 +18,20 @@ public sealed class ElementalEnchants : Mod
 {
     public override void OnLoad()
     {
-        Commands.Register("enchant", "Apply an elemental glow to your held weapon", ctx =>
+        Commands.Register("enchant", ctx =>
         {
-            if (ctx.Player.IsNone) return;
+            if (!ctx.Source.IsPlayer) return;
+            var player = ctx.Source.Player;
             if (!Visuals.HeldGlowAvailable)
             {
                 ctx.Reply("Held-weapon glows are unavailable on this runtime.");
                 return;
             }
 
-            var arg = ctx.Args.Count > 0 ? ctx.Args[0].ToLowerInvariant() : "fire";
+            var arg = ctx.ArgOrDefault(0, "fire")!.ToLowerInvariant();
             if (arg == "clear")
             {
-                Visuals.ClearHeldGlow(ctx.Player);
+                Visuals.ClearHeldGlow(player);
                 ctx.Reply("Weapon glow cleared.");
                 return;
             }
@@ -46,9 +47,9 @@ public sealed class ElementalEnchants : Mod
             };
 
             // Automatically clears when the player switches away from or unequips this weapon (ClearOnUnequip = true).
-            Visuals.SetHeldGlow(ctx.Player, glow);
+            Visuals.SetHeldGlow(player, glow);
             ctx.Reply($"Applied {arg} glow.");
-        });
+        }, usage: "[fire|ice|lightning|poison|shroud|clear]", description: "Apply an elemental glow to your held weapon");
     }
 }
 ```
