@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Measured path clearance (19d §4.3a, gate C6): clearance.json format 1, keyed by creature, scale and game build, checked
-// against the body it was measured on; the server operator's profiles, then the defining mod's, then Kiln's shipped ones; a game
-// update or a changed body means catch-up only (ClearanceMappingUnverified), and the follower asks for exactly the
-// accepted pair.
+// against the body it was measured on; the server operator's profiles, then the defining mod's, then Kiln's shipped ones; a
+// changed body means catch-up only (ClearanceMappingUnverified), a game update does not (the running build's profiles first,
+// then the other builds' with the same body), and the follower asks for exactly the accepted pair.
 using System.Numerics;
 using System.Text.Json.Nodes;
 using Kiln;
@@ -230,10 +230,10 @@ public sealed class ClearanceTests : IDisposable
         Assert.Null(why);
         // measured at that scale only
         Assert.Null(PetClearance.For(def with { Level = new PetLevelPolicy { Scale = 2 } }, out _));
-        // a game update: catch-up only until Kiln ships a new calibration
+        // a game update: the body is the same, so the measurement still counts
         PetClearance.GameBuild = () => Build + 1;
-        Assert.Null(PetClearance.For(def, out why));
-        Assert.Contains("was measured on game build 1287369", why);
+        Assert.Equal(new PetClearanceProfile(h, v), PetClearance.For(def, out why));
+        Assert.Null(why);
     }
 
     /// <summary>The bodies Kiln ships a body profile for (scale 1, game build 1287369): three or more walking creatures with
@@ -280,7 +280,7 @@ public sealed class ClearanceTests : IDisposable
         var def = new PetDefinition { Id = "mod-a:pet", Creature = "game:enemy_scavenger_melee01" };
         Assert.Equal(new PetClearanceProfile(h, v), PetClearance.For(def, out var why));
         Assert.Null(why);
-        // not at another scale, not for a body that does not walk, not with another template scale, not after a game update
+        // not at another scale, not for a body that does not walk, not with another template scale; after a game update still
         Assert.Null(PetClearance.For(def with { Level = new PetLevelPolicy { Scale = 2 } }, out _));
         PetClearance.BodyOf = _ => body with { Walker = false };
         Assert.Null(PetClearance.For(def, out _));
@@ -288,7 +288,7 @@ public sealed class ClearanceTests : IDisposable
         Assert.Null(PetClearance.For(def, out _));
         PetClearance.BodyOf = _ => body;
         PetClearance.GameBuild = () => Build + 1;
-        Assert.Null(PetClearance.For(def, out _));
+        Assert.Equal(new PetClearanceProfile(h, v), PetClearance.For(def, out _));
     }
 
     [Fact]
@@ -351,20 +351,69 @@ public sealed class ClearanceTests : IDisposable
     }
 
     [Fact]
-    public void A_game_update_invalidates_the_profile()
+    public void An_older_profile_with_the_same_body_is_taken_and_logged_once()
     {
-        Put(ServerFile, File1(Profile(game: Build - 1)));
-        Assert.Null(PetClearance.For(_def, out var why));
-        Assert.StartsWith("ClearanceMappingUnverified: the path clearance for game:enemy_wildbeast_wolf at scale 1 was measured on game build 1287368, this is 1287369", why);
+        var notes = new List<string>();
+        PetClearance.Note = notes.Add;
+        Put(ServerFile, File1(Profile(game: Build - 1, h: 0.5, v: 2)));
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal(new PetClearanceProfile(0.5, 2), PetClearance.For(_def, out var why));
+            Assert.Null(why);
+        }
+        PetClearance.For(_def with { Id = "mod-b:wolf" }, out _);   // another definition of the same creature: the same line
+        Assert.Equal(Build - 1, PetClearance.Accepted(_def, out _)!.Game);   // what kiln:clearance shows
+        var note = Assert.Single(notes);
+        Assert.Contains("game:enemy_wildbeast_wolf at scale 1", note);
+        Assert.Contains("measured on game build 1287368", note);
+        Assert.Contains("this server runs build 1287369", note);
+        Assert.Contains("body is still the same", note);
+        Assert.Contains("new calibration would confirm it", note);
     }
 
     [Fact]
-    public void An_unknown_game_build_verifies_nothing()
+    public void With_a_changed_body_an_older_profile_is_refused()
     {
-        Put(ServerFile, File1(Profile()));
-        PetClearance.GameBuild = () => null;
+        var notes = new List<string>();
+        PetClearance.Note = notes.Add;
+        Put(ServerFile, File1(Profile(game: Build - 1)));
+        PetClearance.BodyOf = _ => Wolf with { ColliderWidth = 1.2 };
         Assert.Null(PetClearance.For(_def, out var why));
-        Assert.Contains("does not know this game build", why);
+        Assert.StartsWith("ClearanceMappingUnverified: the body of game:enemy_wildbeast_wolf changed since its path clearance was measured", why);
+        Assert.Empty(notes);
+    }
+
+    [Fact]
+    public void The_newest_of_two_older_ones_wins()
+    {
+        var notes = new List<string>();
+        foreach (var file in new[] { File1(Profile(game: Build - 2, h: 2, v: 3), Profile(game: Build - 1, h: 0.5, v: 2)),
+                                     File1(Profile(game: Build - 1, h: 0.5, v: 2), Profile(game: Build - 2, h: 2, v: 3)) })
+            Assert.Equal(new PetClearanceProfile(0.5, 2), Answer(file, null, null, body: Wolf));
+        // within a source the build counts before creature or body; of one build the creature's own profile
+        var creature = Profile(game: Build - 2, h: 2, v: 3);
+        Assert.Equal(new PetClearanceProfile(1, 1), Answer(File1(creature, BodyProfile(Wolf, game: Build - 1, h: 1, v: 1)), null, null, body: Wolf));
+        Assert.Equal(new PetClearanceProfile(2, 3), Answer(File1(BodyProfile(Wolf, game: Build - 2, h: 1, v: 1), creature), null, null, body: Wolf));
+        // an earlier source's older one before a later source's newer one; the operator's over the mod's is said, as before
+        Assert.Equal(new PetClearanceProfile(2, 3), Answer(File1(creature), File1(Profile(game: Build - 1, h: 0.5, v: 1)), null, notes: notes, body: Wolf));
+        Assert.Equal(2, notes.Count);
+        Assert.Contains("overrides mod mod-a's creature profile", notes[0]);
+        Assert.Contains("measured on game build 1287367", notes[1]);
+    }
+
+    [Fact]
+    public void An_unknown_game_build_takes_an_older_profile_too()
+    {
+        var notes = new List<string>();
+        PetClearance.Note = notes.Add;
+        Put(ServerFile, File1(Profile(h: 1, v: 2)));
+        PetClearance.GameBuild = () => null;
+        Assert.Equal(new PetClearanceProfile(1, 2), PetClearance.For(_def, out var why));
+        Assert.Null(why);
+        Assert.Contains("does not know which build this server runs", Assert.Single(notes));
+        PetClearance.BodyOf = _ => Wolf with { WalkerRadius = 0.5 };
+        Assert.Null(PetClearance.For(_def, out why));
+        Assert.Contains("changed since its path clearance was measured", why);
     }
 
     [Fact]
@@ -426,11 +475,15 @@ public sealed class ClearanceTests : IDisposable
     }
 
     [Fact]
-    public void A_later_source_answers_when_an_earlier_one_has_only_another_build()
+    public void An_exact_profile_beats_an_older_one_of_an_earlier_source()
     {
+        var notes = new List<string>();
+        PetClearance.Note = notes.Add;
+        Put(ServerFile, File1(Profile(game: Build - 1, h: 1, v: 1)));
         Put(ModFile("mod-a"), File1(Profile(game: Build - 1, h: 0.5, v: 1)));
-        PetClearance.ShippedJson = () => File1(Profile(h: 2, v: 3));
+        PetClearance.ShippedJson = () => File1(BodyProfile(Wolf, h: 2, v: 3));
         Assert.Equal(new PetClearanceProfile(2, 3), PetClearance.For(_def, out _));
+        Assert.Empty(notes);   // nothing older was taken, and the operator's older one overrode nothing
     }
 
     [Fact]
@@ -468,13 +521,13 @@ public sealed class ClearanceTests : IDisposable
             Put(ServerFile, File1(Profile()));
             Assert.NotNull(PetClearance.For(_def, out _));
             RunningGame.Configure(sha, _dir, "client");
-            Assert.Null(PetClearance.For(_def, out _));
+            Assert.Null(PetClearance.GameBuild());
             Put(path, $$"""{"sha256":"wrong","side":"server","svn":{{Build}}}""");
             RunningGame.Configure(sha, _dir, "server");
-            Assert.Null(PetClearance.For(_def, out _));
+            Assert.Null(PetClearance.GameBuild());
             Put(path, $$"""{"sha256":"{{sha}}","side":"client","svn":{{Build}}}""");
             RunningGame.Configure(sha, _dir, "server");
-            Assert.Null(PetClearance.For(_def, out _));
+            Assert.Null(PetClearance.GameBuild());
         }
         finally { RunningGame.SetForTests(false, null); }
     }
@@ -523,12 +576,22 @@ public sealed class ClearanceTests : IDisposable
     }
 
     [Fact]
-    public void After_a_game_update_the_follower_walks_no_route_and_says_why()
+    public void After_a_game_update_the_follower_walks_the_older_measurements_pair()
+    {
+        Put(ServerFile, File1(Profile(game: Build - 1, h: 0.5, v: 2)));
+        var (f, m) = Follow(_def with { Movement = new PetMovementPolicy { AllowCatchUp = false } });
+        Assert.Equal(new PetClearanceProfile(0.5, 2), Assert.Single(m.Asked));
+        Assert.Null(f.Limited);
+    }
+
+    [Fact]
+    public void With_a_changed_body_the_follower_walks_no_route_and_says_why()
     {
         Put(ServerFile, File1(Profile(game: Build - 1)));
+        PetClearance.BodyOf = _ => Wolf with { ColliderWidth = 1.2 };
         var (f, m) = Follow(_def with { Movement = new PetMovementPolicy { AllowCatchUp = false } });
         Assert.Empty(m.Asked);
-        Assert.StartsWith("ClearanceMappingUnverified: the path clearance for game:enemy_wildbeast_wolf at scale 1 was measured on game build 1287368", f.Limited);
+        Assert.StartsWith("ClearanceMappingUnverified: the body of game:enemy_wildbeast_wolf changed", f.Limited);
     }
 
     // ---- the review (dev32 review-pets-clearance) ----
@@ -600,17 +663,17 @@ public sealed class ClearanceTests : IDisposable
         Assert.Equal(new PetClearanceProfile(0.5, 2), PetClearance.For(_def, out var why));
         Assert.Null(why);
         Assert.Equal(new PetClearanceProfile(0.5, 2), PetClearance.For(_def with { Creature = "game:enemy_vukah_melee" }, out _));
-        // another body, another template scale, another scale, another build: no
+        // another body, another template scale, another scale: no; another build: yes
         PetClearance.BodyOf = _ => Beast with { ColliderHeight = 2 };
         Assert.Null(PetClearance.For(_def, out why));
-        Assert.Contains("no body profile of game build 1287369 is its body", why);
+        Assert.Contains("no body profile is its body", why);
         PetClearance.BodyOf = _ => Beast with { TemplateScale = 1.3 };
         Assert.Null(PetClearance.For(_def, out _));
         PetClearance.BodyOf = _ => Beast;
         Assert.Null(PetClearance.For(_def with { Level = new PetLevelPolicy { Scale = 1.5 } }, out _));
         PetClearance.GameBuild = () => Build + 1;
-        Assert.Null(PetClearance.For(_def, out why));
-        Assert.Contains("was measured on game build 1287369", why);
+        Assert.Equal(new PetClearanceProfile(0.5, 2), PetClearance.For(_def, out why));
+        Assert.Null(why);
     }
 
     [Fact]

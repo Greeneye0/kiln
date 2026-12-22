@@ -165,9 +165,10 @@ Kiln refuses a target the pet's rule protects (`TargetProtected`). One rule deci
 ## Walking beside the owner: measured clearance
 
 A pet walks routes beside its owner only where Kiln has a **measured clearance profile** for its creature's body, at its
-scale, on the running game build. Without one it still follows by catching up to its owner on safe ground
-(`ClearanceMappingUnverified` in kiln.log). Kiln ships profiles for the creatures it calibrated and for bodies shared by three
-or more calibrated creatures (most walking enemies at scale 1). A game update invalidates them until Kiln ships new ones. A
+scale. Without one it still follows by catching up to its owner on safe ground (`ClearanceMappingUnverified` in
+kiln.log). Kiln ships profiles for the creatures it calibrated and for bodies shared by three or more calibrated creatures
+(most walking enemies at scale 1). A profile of an older game build still counts while the body is the same (kiln.log says
+so once per creature); before Kiln dev.33.27 a game update left every pet catching up. A
 creature block of your own, or a game creature at another scale, needs a profile of your own, made in a lab with
 `tools/pets-clearance/calibrate.sh` (a Kiln source checkout on Linux and a lab base): `docs/kiln/modding/pets.md`. A body
 wider than 2 m or taller than 3 m gets none.

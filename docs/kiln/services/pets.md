@@ -228,9 +228,9 @@ dismiss, release or logout retirement reads the wounds again: a down latched in 
 Following (QueryInput): walk-only routes from kiln.queries (Found, reaching the target, every point a walk; never code 0
 with no points, never partial), at most 4 requests in flight, a new route past 2 m of owner movement or each
 `RepathInterval` (JSON `repathSeconds`); input written only while the broker's `can_drive` says so. **Path clearance is measured, not guessed**
-(19d §4.3a, gate C6): the HorizontalSpace/VerticalSpace a route asks for come from an accepted profile per creature,
-scale and game build ([below](#measured-clearance-gate-c6)); without one the pet does not walk routes and only catches up
-(`ClearanceMappingUnverified`). Catch-up puts the body on validated ground next to the owner (ground under its centre and
+(19d §4.3a, gate C6): the HorizontalSpace/VerticalSpace a route asks for come from an accepted profile per creature and
+scale, measured on the body it still has ([below](#measured-clearance-gate-c6)); without one the pet does not walk routes
+and only catches up (`ClearanceMappingUnverified`). Catch-up puts the body on validated ground next to the owner (ground under its centre and
 4 footprint points, a floor spread of at most 0.5 m, a clear column, no entity origin within 2.5 m but the owner's and
 the pet's own, or, where every spot has one, none within 1.25 m: a stone or a fallen branch is an entity too; the same check places a summoned body, an anchor and a revived body), and only with the broker's
 authority, then checks that it settled (within 1 m after 0.5 s); one that does not settle stops and waits 10 s before
@@ -474,7 +474,8 @@ the bot was put in the sealed lane (the pet caught up into it), then walked thro
 Both read health 0/0, Ready and Live throughout, and their Dismiss answered Ok.
 
 **Where profiles come from**: three sources, in this order. **Any profile of an earlier source beats any profile of a
-later one**, and within one source a creature profile beats a body profile (owner decisions 11-27):
+later one**, and within one source a creature profile beats a body profile (owner decisions 11-27), among the profiles of
+the running game build ([other builds' profiles](#profiles-of-another-game-build)):
 
 1. the operator's creature profile;
 2. the operator's body profile;
@@ -494,8 +495,17 @@ body, at that scale and game build into the server's file: an operator's body pr
 too. kiln.log notes it once per creature and scale ("the server's clearance body profile for ... overrides mod ...'s
 creature profile"). To undo the override, remove that entry (or the file): the mod's own profile applies again within
 10 s (the files are read again then). In the same way a mod's body profile beats Kiln's creature profile for the mod's
-pets. Every candidate is still checked against the game build and the body; a body profile is for walking bodies only,
-so for a body that does not walk the next creature profile down answers.
+pets. Every candidate is still checked against the body; a body profile is for walking bodies only, so for a body that
+does not walk the next creature profile down answers.
+
+### Profiles of another game build
+
+A game update does not throw the measurements away. Kiln takes a profile of the running build first, in the order above.
+Only when none of them fits, or there is none, it goes through the profiles of other builds the same way: source by source,
+within a source the newest build first, and of one build the creature profile before the body profile. The body and walker
+checks are the same, so a creature whose body the update changed has no profile until a new calibration. The same applies
+when Kiln does not know the running build (no build record); while the build is still being identified, the pet waits.
+kiln.log says once per creature and scale which build the measurement is from and which one runs.
 
 **Format 1:**
 ```json
@@ -515,7 +525,8 @@ so for a body that does not walk the next creature profile down answers.
   exactly. A body profile has `"match": "body"` and no `creature`.
 - `game` is the game's own build number (svn), shared by a dedicated server and a hosting client. Kiln uses the record
   for the running executable and side under `sigdb/builds/<side>/<sha256>.json` in the active build pack, or in
-  `kiln/` when no pack is active.
+  `kiln/` when no pack is active. It decides which profile is taken first, not whether one counts
+  ([above](#profiles-of-another-game-build)).
 - `body` is the creature's template as it was measured: the path walker's `horizontalRadius`/`height`, the movement
   collider's `width`/`height` (unscaled) and `templateScale`, the template's own `ScaleComponent.uniformScale` (a
   creature block's `Body.Scale`; default 1, a body profile states it). A body that differs now (a game update, a creature
@@ -528,12 +539,12 @@ so for a body that does not walk the next creature profile down answers.
   every 10 s, also when its last write time stays the same (fixed permissions).
 
 **Refusals** (the follower's `Limited`, always `ClearanceMappingUnverified: ...`): no measured path clearance for the
-creature at the scale; no profile names it and no body profile of this build is its body (or its template does not
-walk); it was measured on another game build (a game update needs a new calibration); the body changed since it was
-measured; the body cannot be read here; Kiln does not know this game build; the build is still being identified (the
-first moment after start).
+creature at the scale; no profile names it and no body profile is its body (or its template does not walk); the body
+changed since it was measured; the body cannot be read here; the build is still being identified (the first moment after
+start).
 
-Mods can read the server world's measured profiles in `kiln:clearance`. Each row gives the build, scale, both spaces and
+Mods can read the server world's measured profiles in `kiln:clearance`. Each row gives the build it was measured on (not
+always the running one), scale, both spaces and
 source (`server`, `mod`, `kiln`) for a creature and scale or a body hash. Forced profiles from tests or the calibration lab
 stay out. Where definitions share a key the highest-priority source supplies the row, with ties settled by definition id.
 The `kiln:itemCosts` snapshot gives the item and count for each enabled, resolved revive cost under `<mod>:<pet>.revive`.
