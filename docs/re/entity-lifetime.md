@@ -130,11 +130,37 @@ keep their data (`managed/services/Kiln.Saves/Entities.cs`, `Gone`).
   also when a player is back, and the cell loads again after it. So an object can leave with a player standing beside it.
 - A cell that has been unloaded for 1,800 s is put back as its data has it (0x68dd20): its destroyed placements load again.
 
-What Kiln.Saves makes of it (`Entities.cs`, `CheckAway`; `LoadedAreas.cs`): an object that left is looked for under its four
-ids. It counts as destroyed when a player has kept the cells around its place within 242 m of a corner for 120 samples, one
-a second, without a break and without the object. 120 of them are at least 3,000 server steps, or 384,000 placements.
+What Kiln.Saves makes of it (`Entities.cs`, `Hear` and `CheckAway`; `LoadedAreas.cs`): kiln.world says why each world
+object left (next section). Where it cannot, an object that left is looked for under its four ids and counts as destroyed
+when a player has kept the cells around its place within 242 m of a corner for 120 samples, one a second, without a break
+and without the object. 120 of them are at least 3,000 server steps, or 384,000 placements.
 
 Not verified: whether a player's base keeps the world objects inside it loaded (both the loader and the unload skip
 placements under a second and third bitmap of the cell, +0x70 and +0x58, which looks like it); no hosted-world run; no run
-watched one particular object unload and return. An object a mod moved out of its cell before anything was attached to it is
-looked for round the place it was moved to.
+watched one particular object unload and return.
+
+## Destroyed or only unloaded
+
+Static reading (2026-12-22) of every qualified build: dedicated server 27054986, 27235125 and 27410843, client 27234833 and
+27410447. `DestroyEntity` passes its mode on to the retirement routine as `reason`, so the reason says which of the two it
+was only together with the caller: every sweep of the world also uses mode 1. The census
+(`tests/entity_lifetime_sigdb_test.py`) pins, on each listed build, every call that reaches `DestroyEntity` and the mode it
+passes: exactly one mode-1 call is inside `SimStep` (the per-frame destroy list; on server 27410843 `SimStep` is at
+0x6cccd0), every sweep of the whole world is a mode-1 call outside it, and mode 0 comes only from destroys of single
+entities.
+
+| `DestroyEntity` caller (server 27410843) | Mode | kiln.world says |
+|---|---|---|
+| command queue and gameplay handlers (0x6c3460, the thunk 0x642220 and its forwarder) | 0 | destroyed |
+| the received destroy message (0x67b3b0), its first and second group of ids | 0, 2 | destroyed, unloaded |
+| `SimStep`'s destroy list | 1 | destroyed |
+| cell unload loop (0x6cc2a0) | 2 | unloaded |
+| sweeps: world teardown and scene data swap (0x611130), session reset (0x640a90), savegame load (0x639160), a replaced entity (`CreateEntity`), orphan cleanup | 1 | unknown |
+| the retirement routine called without `DestroyEntity`: deserializer (4), teardown (1), delta applier (1) | | unknown |
+
+kiln.world (`lifetime.cpp`, `lifetime_retired.h`) observes `spawn/DestroyEntity` around the retirement routine: a
+retirement belongs to the innermost call on its thread for the same storage and id. A mode-1 call counts as the destroy
+list when its return address is in `SimStep` (found through the unwind tables), so a call another module redirected, or
+Kiln's own removals, stay unknown. Each world object retired on the server goes into a buffer of 8,192 (one atomic word
+each; no lock, no allocation), which `kiln.internal.world.lifetime`'s `retired()` hands to readers with a count of what they
+missed. Nothing is concluded from unknown or missed retirements. Not run in a game yet.
