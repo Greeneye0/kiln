@@ -112,14 +112,15 @@ public static unsafe partial class CreatureControl
     }
 
     // Kiln's own services (Kiln.Blocks' brains): a lease under the service's own native owner, for a body the mod `mod`
-    // defined (released when that mod unloads). Tick thread; the caller checked the row creature_control.
-    internal static ControlRequestResult AcquireAs(string service, ModContext? mod, EntityRef body, ControlRole role)
+    // defined (released when that mod unloads). Tick thread; the caller checked the row creature_control. waitForReady (a
+    // base role; Kiln.Pets): while nobody is near the body the lease waits Pending however long, instead of failing after 5 s.
+    internal static ControlRequestResult AcquireAs(string service, ModContext? mod, EntityRef body, ControlRole role, bool waitForReady = false)
     {
         var t = Table("CreatureControl.Acquire");
         var owner = ServiceOwner(service);
         ulong id = 0;
         if (t->NextRequest(owner, &id) != CreatureControlNative.Ok) return Refused("the request ids of this service are used up");
-        return AcquireCore(t, owner, mod, body, role, new ControlRequestId(id));
+        return AcquireCore(t, owner, mod, body, role, new ControlRequestId(id), waitForReady ? CreatureControlNative.WaitForReady : 0);
     }
 
     // can_drive, the broker's authority, for a lease this face tracks (any thread): the lease's own owner, key and the
@@ -198,7 +199,7 @@ public static unsafe partial class CreatureControl
     }
 
     private static ControlRequestResult AcquireCore(CreatureControlNative.Table* t, ulong owner, ModContext? mod, EntityRef body,
-        ControlRole role, ControlRequestId requestId)
+        ControlRole role, ControlRequestId requestId, uint flags = 0)
     {
         // The native request payload includes its original body generation. Auto-unbinding after a terminal lease must
         // not turn a retry of that same request into a new bind/generation and hence RequestConflict.
@@ -250,7 +251,7 @@ public static unsafe partial class CreatureControl
         }
         var request = new CreatureControlNative.Request
         {
-            Size = (uint)sizeof(CreatureControlNative.Request), Role = (uint)role, Body = key, RequestId = requestId.Value,
+            Size = (uint)sizeof(CreatureControlNative.Request), Role = (uint)role, Body = key, RequestId = requestId.Value, Flags = flags,
         };
         CreatureControlNative.State s = default;
         s.Size = (uint)sizeof(CreatureControlNative.State);

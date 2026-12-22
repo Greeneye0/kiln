@@ -13,7 +13,7 @@ internal sealed partial class GamePetWorld
 
     private partial bool Attach(PetBody body, PetBodyRequest request, out string? reason)
     {
-        var control = PetControl.Prepare(body.Entity, out reason);
+        var control = PetControl.Prepare(body.Entity, out reason, request.Pet);
         if (control is null) return false;
         Tag(body).Control = control;
         // the native guard row in the same tick as the spawn: the body is never one step unguarded
@@ -23,6 +23,18 @@ internal sealed partial class GamePetWorld
             return false;
         }
         return true;
+    }
+
+    /// <summary>The body is ready for gameplay, as the broker's lease entry waits for it (the actor's readiness bit, which
+    /// the game sets near players). Where kiln.creatures cannot say, it counts as ready and the broker decides.</summary>
+    internal static bool BodyReady(EntityId body)
+    {
+        try
+        {
+            if (Creatures.Status is not { ReadyBit: true }) return true;
+            return Creatures.Of(body).Inspect()?.Ready ?? true;   // gone: the lease's refusal says so
+        }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { return true; }
     }
 
     private partial PetBodyPoll ControlPoll(PetBody body, out string? reason)
