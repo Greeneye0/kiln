@@ -3,6 +3,8 @@
 // spawner has rolled a SpawnEntityEvent's count. The native side is kiln.combat.release
 // (native/core/abi/services/kiln_combat_release.h, native/services/combat/release.cpp): two mid links inside
 // items/ActorSpawnUpdate; the handlers below decide the count, the spread and whether the extra projectiles spend ammo.
+using System.Runtime.CompilerServices;
+using System.Reflection;
 namespace Kiln;
 
 /// <summary>A handler of <see cref="Combat.OnRelease"/>: reads one shot's spawn event and may change its
@@ -216,7 +218,8 @@ public static unsafe partial class Combat
     /// </remarks>
     /// <param name="handler">The handler.</param>
     /// <param name="priority">Higher runs first.</param>
-    /// <returns>Dispose to remove the handler.</returns>
+    /// <returns>Dispose to remove the handler. Since 1.0, a call from a mod that has unloaded adds nothing, and the handle
+    /// does nothing.</returns>
     /// <exception cref="KilnUnavailableException"><c>combat.release</c> is off here.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <example><code>
@@ -232,12 +235,15 @@ public static unsafe partial class Combat
     [TickThreadOnly]
     [ServerOnly]
     [RequiresCapability("combat.release")]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static IDisposable OnRelease(ReleaseHandler handler, int priority = 0)
     {
-        Used();
+        var calling = Assembly.GetCallingAssembly();
         ArgumentNullException.ThrowIfNull(handler);
+        if (!ModContext.TryCallerOrRetired("Combat.OnRelease", calling, out var mod, handler)) return InertHandle.Instance;
+        Used();
         Services.RequireTickThread("Combat.OnRelease");
-        return ReleaseDispatch.Add(handler, priority, ModContext.CurrentMod ?? ModContext.OwnerOf(handler));
+        return ReleaseDispatch.Add(handler, priority, mod);
     }
 
     /// <summary>Kiln's own handler after every <see cref="OnRelease"/> handler, whatever their priority (SpellEvents: a
