@@ -322,7 +322,7 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         As(high);
         Set(Player, new OverlayLayer { Key = "top", Priority = 5 });
 
-        string[] Order() => [.. Visuals.OverlaysOf(Player).Select(s => s.Owner + "." + s.Key)];
+        string[] Order() => [.. Visuals.OverlaysOf(Player).Select(s => s.Mod + "." + s.Key)];
         Assert.Equal(["zeta.under", "zeta.z", "alpha.a", "alpha.b", "alpha.top"], Order());
 
         // the same key replaces, and the list is per mod
@@ -330,6 +330,11 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         Assert.Equal(["zeta.under", "zeta.z", "alpha.b", "alpha.top", "alpha.a"], Order());
         Assert.Equal(9, Visuals.OverlayOf(Player, "a")!.Layer.Priority);
         Assert.Null(Visuals.OverlayOf(Player, "z"));
+
+        // whose each is: the reading mod's own are Mine, and every layer has a name to show
+        Assert.Equal([false, false, true, true, true], Visuals.OverlaysOf(Player).Select(s => s.Mine));
+        Assert.Equal((true, "alpha: a"), (Visuals.OverlayOf(Player, "a")!.Mine, Visuals.OverlayOf(Player, "a")!.DisplayName));
+        Assert.Equal("Kiln: overlay", new OverlayState().DisplayName);
 
         Assert.False(Visuals.ClearOverlay(Player, "z"));  // zeta's, not alpha's
         Assert.True(Visuals.ClearOverlay(Player, "a"));
@@ -421,6 +426,7 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         var state = Assert.Single(Visuals.OverlaysOf(new EntityId(20)));
         Assert.Equal(0.25f, state.CurrentStrength, 3);
         Assert.Equal("overlays/blood.png", state.Layer.Texture);
+        Assert.Equal(("blood", true, "blood: blood"), (state.Mod, state.Mine, state.DisplayName));  // by the mod's id: the joiner's own copy of it
     }
 
     [Fact]
@@ -444,7 +450,7 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         Assert.Contains(after, m => m.Id == VisualsOverlayWire.MsgStylesGone);
         Assert.Equal(0, raised);  // its own handler went with it
         As(other);
-        Assert.Equal("mud", Assert.Single(Visuals.OverlaysOf(Player)).Owner);
+        Assert.Equal("mud", Assert.Single(Visuals.OverlaysOf(Player)).Mod);
     }
 
     [Fact]
@@ -458,7 +464,7 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         Set(Player, new OverlayLayer { Key = "mud" });
         As(null);
 
-        object State() => (string.Join(",", VisualsOverlayRuntime.All(Player, typeof(int).Assembly).Select(s => s.Owner + s.CurrentStrength)),
+        object State() => (string.Join(",", VisualsOverlayRuntime.All(Player, typeof(int).Assembly).Select(s => s.Mod + s.CurrentStrength)),
             _host.Sent.Count);
 
         LateCalls.LateCall(old, () => Set(Player, Blood), State);

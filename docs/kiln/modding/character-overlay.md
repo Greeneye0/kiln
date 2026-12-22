@@ -105,7 +105,7 @@ A layer belongs to an entity id and to the mod instance that set it. It goes whe
 
 On a client, `SetLocalOverlayPreview(layer)` puts a layer on your own character that only you see, for a settings window or a wardrobe; `LocalOverlayPreview(key)` reads it back and `ClearLocalOverlayPreview(key)` takes it off. A preview sits above the server's layers of the same priority.
 
-`OverlayOf(entity, key)` answers this mod's layer with its current strength and the fade time left, `OverlaysOf(entity)` every mod's layers from bottom to top. A layer that is being cleared reads with `Strength` 0 and the clear's fade time until it is gone. `OverlaysChanged` fires when the layers on an entity change (not for each step of a fade). These work on the server and on a Kiln client.
+`OverlayOf(entity, key)` answers this mod's layer with its current strength and the fade time left, `OverlaysOf(entity)` every mod's layers from bottom to top. Each is an `OverlayState`: `Mod` (the id of the mod that set it), `Mine`, `Key`, `Layer`, `CurrentStrength`, `FadeRemaining` and a `DisplayName` to show ("Blood and Mud: blood"). A layer that is being cleared reads with `Strength` 0 and the clear's fade time until it is gone. `OverlaysChanged` fires when the layers on an entity change (not for each step of a fade). These work on the server and on a Kiln client.
 
 ## API summary
 
@@ -118,7 +118,7 @@ On a client, `SetLocalOverlayPreview(layer)` puts a layer on your own character 
 | `Visuals.ClearOverlays(entity, fadeTime)` | Server, tick | Takes all of this mod's layers off |
 | `Visuals.OverlayOf(entity, key)` | Any | This mod's layer, or null |
 | `Visuals.OverlaysOf(entity)` | Any | Every mod's layers, bottom to top |
-| `Visuals.OverlaysChanged` | Server tick; on a client as changes arrive | The layers on an entity changed |
+| `Visuals.OverlaysChanged` | Server tick; on a client its main thread, as changes arrive | The layers on an entity changed |
 | `Visuals.SetLocalOverlayPreview(layer)` / `LocalOverlayPreview(key)` / `ClearLocalOverlayPreview(key)` | Client, any | Preview on your own character only |
 
 ## What it does not cover
