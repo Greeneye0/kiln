@@ -334,17 +334,16 @@ public sealed class UiAttributionTests : IDisposable
         UiModCalls.RetireAgainAfter = TimeSpan.Zero;
         try
         {
-            var image = new UiImage { Handle = 1, Owner = mod };
-            OnItsOwnThread(mod, () =>  // the rest of the call, after the unload
-            {
-                UiEngine.AddWindow(window);
-                UiEngine.TrackImage(image);
-            });
+            OnItsOwnThread(mod, () => UiEngine.AddWindow(window));  // the rest of the call, after the unload
             Assert.Contains(window, UiEngine.Windows);
             RunTick("kiln ui unload race");                         // on Kiln's own tick, so never while the game goes down
             Assert.DoesNotContain(window, UiEngine.Windows);
-            Assert.Equal(0ul, image.Handle);
             Assert.Null(TickOf("kiln ui unload race"));             // once
+            var image = new UiImage { Handle = 1, Owner = mod };    // the same for an image its thread was still loading
+            OnItsOwnThread(mod, () => UiEngine.TrackImage(image));
+            Assert.Equal(1ul, image.Handle);
+            RunTick("kiln ui unload race");
+            Assert.Equal(0ul, image.Handle);
             var outer = ModContext.CurrentMod;
             ModContext.CurrentMod = mod;                            // the retired instance on the thread: as before
             try { Assert.Throws<InvalidOperationException>(() => UiEngine.AddWindow(window)); }
