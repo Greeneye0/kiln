@@ -235,7 +235,8 @@ last finished step is kept: to see more, read it each step.
 **On a server, `/rays [seconds]`** (Kiln.Admin, Admin level, node `kiln-admin.command.rays`) reads it each step for you:
 it adds up the next seconds (default 10, 1 to 60) and answers once with the totals and the limits, how many steps ran out,
 the busiest step, and each user's rays, refusals and ray time, most rays first (the first 10 by name). It works from chat,
-the console folder and `kilnctl cmd`:
+the console folder and `kilnctl cmd`. Kiln.Admin comes with a dedicated server's install (its `admin` component); a game
+you host has it only when Kiln was installed with that component:
 
 ```
 rays in 10.0 s (245 steps): 1210 rays, 16 refused, 2.4 ms ray time (a step may use 64 rays and 500 µs)
