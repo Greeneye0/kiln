@@ -3,8 +3,10 @@
 // EMF v35 canvases on Kiln, the part that touches Kiln (canvas_host.cpp; the model without the game is canvas_model.*).
 // The store of canvases is kiln-emf's, the owner of a canvas is the calling mod. Two things draw them:
 //  - the MAP command: the game, through kiln.map v5's canvases. For every canvas that is not hidden and whose list has a MAP,
-//    one kiln.map canvas (owner: kiln-emf's own) is kept after each client step, laid out against the game's UI canvas. A
-//    valid list is taken whether kiln.map can draw it or not: it is kept, and the map comes by itself when kiln.map can;
+//    one kiln.map canvas (owner: the calling mod's own, "emf:<id>", so the frame's draw limit counts the mods one by one;
+//    kiln-emf's for a mod that has none; every Lua script is the one mod "lua") is kept after each client step, laid out
+//    against the game's UI canvas. A valid list is taken whether kiln.map can draw it or not: it is kept, and the map comes
+//    by itself when kiln.map can;
 //  - everything else: Kiln.Ui, from the private service kiln.emf.canvas (canvas_service.h), which gets the canvases as flat
 //    items in canvas units.
 // Where the items' inputs come from is given at start (canvas_init), so the host tests can give their own.

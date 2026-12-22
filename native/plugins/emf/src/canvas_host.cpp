@@ -18,7 +18,9 @@
 //  - a refusal (UNAVAILABLE while the map view or the world's session is not there, or any other): asked again when the
 //    list's map changes and every five seconds;
 //  - a refused update: the canvas is destroyed, for it would show the old place, and made again later;
-//  - a canvas kiln.map does not know any more: made again.
+//  - a canvas kiln.map does not know any more: made again;
+//  - an owner kiln.map refuses as gone (REVOKED: its mod unloaded, kiln.map sweeps its canvases): that map ends with it, with
+//    no log line and no further asking, until the canvas is set or drawn under another owner.
 // One log line for each kind of trouble, again only after it was over and a minute went by.
 #include "canvas_host.h"
 
@@ -50,6 +52,7 @@ struct Wanted {
     EmfCanvas spec{};
     canvas::CanvasCmd map;
     std::string name;
+    KilnOwner owner = 0;  // the EMF mod's own, else kiln-emf's: kiln.map's draw limit counts the mods one by one
 };
 // kiln.map's canvas of one.
 struct MapSlot {
@@ -59,6 +62,8 @@ struct MapSlot {
     bool lost = false;            // kiln.map forgot it
     bool patient = false;         // not before ask_at, whatever the list says
     uint64_t ask_at = 0, laid_at = 0;  // laid_at: since when it has this rectangle
+    KilnOwner owner = 0;          // the owner the above is for
+    bool gone = false;            // kiln.map refused that owner as gone: no map under it
 };
 struct Trouble {
     bool now = false, said = false;
@@ -136,7 +141,7 @@ void read_wanted_locked() {
     const auto view = g_store.view();  // held for the loop: a set or a draw on another thread lets the store's go
     for (const canvas::Canvas& c : *view) {
         const canvas::CanvasCmd* m = c.spec.hidden ? nullptr : canvas::last_map(c.cmds);
-        if (m) g_wanted.push_back({c.serial, c.spec, *m, "EMF " + c.owner + ":" + c.id});
+        if (m) g_wanted.push_back({c.serial, c.spec, *m, "EMF " + c.owner + ":" + c.id, c.by ? c.by : g_owner});
     }
     g_wanted_gen = gen;
 }
@@ -191,8 +196,27 @@ void refused_locked(const KilnMapApi* api, MapSlot& slot, const Wanted& w, const
          w.name.c_str(), known ? info.reason : "", known ? ", " : "", static_cast<unsigned>(rc));
 }
 
+// kiln.map refuses the owner: the mod is unloading or gone, and its map goes with it. Nothing to say or to ask again.
+void gone_locked(const KilnMapApi* api, MapSlot& slot, uint64_t now) {
+    slot.gone = true;
+    if (!destroy_locked(api, slot)) slot.ask_at = now + kAskAgainMs;
+}
+
 // One canvas's map as the list has it now.
 void place_locked(const KilnMapApi* api, MapSlot& slot, const Wanted& w, uint64_t now) {
+    if (slot.owner != w.owner) {  // a new slot, or the mod came back under another owner: what the old one had goes first
+        if (slot.stale && now < slot.ask_at) return;
+        if (!destroy_locked(api, slot)) {
+            slot.ask_at = now + kAskAgainMs;
+            return;
+        }
+        slot = MapSlot{};
+        slot.owner = w.owner;
+    }
+    if (slot.gone) {
+        if (slot.handle && now >= slot.ask_at && !destroy_locked(api, slot)) slot.ask_at = now + kAskAgainMs;
+        return;
+    }
     const canvas::MapCanvasPlan plan = canvas::map_canvas_plan(w.spec, w.map, g_ui_w, g_ui_h);
     if (slot.handle && !slot.stale) {
         if (canvas::plan_same(slot.plan, plan)) return;
@@ -205,6 +229,7 @@ void place_locked(const KilnMapApi* api, MapSlot& slot, const Wanted& w, uint64_
             slot.plan = plan;
             return;
         }
+        if (rc == KILN_ERR_REVOKED) return gone_locked(api, slot, now);
         if (rc != KILN_ERR_NOT_FOUND) {
             refused_locked(api, slot, w, plan, rc, now);
             slot.patient = true;
@@ -221,7 +246,8 @@ void place_locked(const KilnMapApi* api, MapSlot& slot, const Wanted& w, uint64_
     }
     const KilnMapCanvasDesc d = desc_of(plan, w.name);
     KilnHandle h = 0;
-    KilnResult rc = api->canvas_create(g_owner, &d, &h);
+    KilnResult rc = api->canvas_create(w.owner, &d, &h);
+    if (rc == KILN_ERR_REVOKED) return gone_locked(api, slot, now);
     if (rc == KILN_OK && !h) rc = KILN_ERR_INTERNAL;
     if (rc != KILN_OK) {
         refused_locked(api, slot, w, plan, rc, now);
@@ -368,7 +394,7 @@ void canvas_init(const CanvasSources& sources) {
 // ---------------------------------------------------------------------------------------------- the API ----------
 bool canvas_api_set(Mod* m, const char* id, const EmfCanvas* c) {
     if (!m || g_stopped.load()) return false;
-    const auto r = g_store.set(m->id, id, c);
+    const auto r = g_store.set(m->id, id, c, owner_for(m));
     using R = canvas::CanvasStore::SetResult;
     switch (r) {
         case R::Ok:
@@ -388,7 +414,7 @@ bool canvas_api_set(Mod* m, const char* id, const EmfCanvas* c) {
 bool canvas_api_draw(Mod* m, const char* id, const EmfCanvasCmd* cmds, uint32_t count) {
     if (!m || g_stopped.load()) return false;
     uint32_t kept = 0;
-    return g_store.draw(m->id, id, cmds, count, &kept);
+    return g_store.draw(m->id, id, cmds, count, &kept, owner_for(m));
 }
 
 // ---------------------------------------------------------------------------------------------- kiln.map ----------
@@ -438,7 +464,7 @@ void canvas_shutdown() {
     {
         std::lock_guard lock(g_map_mu);
         destroy_all_locked();
-        g_maps.clear();  // one that would not go is taken with kiln-emf's owner
+        g_maps.clear();  // one that would not go is taken with its owner (a mod's goes with kiln-emf's)
         g_wanted.clear();
         g_trouble.clear();
         g_ui_w = kDefaultUiW;
