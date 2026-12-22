@@ -3983,6 +3983,72 @@ void test_landing_through_a_hiccup() {
     CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE && h.read(a).landing_broken == KILN_LANDING_NOT_LOADED);
 }
 
+// Ordered down, a landing at a run goes on until the feet touch. Steps just above the ground count only while something
+// carries the body: then contact never comes.
+void test_running_goes_down_to_the_ground() {
+    struct Run {
+        Harness h;
+        FakeEntity* body = nullptr;
+        KilnFlightAuthority a{};
+        double feet;
+        Run(double feet) : feet(feet) {
+            CHECK(h.register_flight());
+            h.tick();
+            body = &h.add_entity(3313);
+            body->velocity = {12, 0, 0};
+            put(2);
+            a = flying(h, 3313, h.momentum_profile(20, 8, 20, 24));
+            CHECK(h.land(a, KILN_LAND_RUNNING).refusal == KILN_LANDING_OK);
+            put(feet);
+        }
+        void put(double y) { body->position = {0, y, 0}, body->collider_ground_distance = static_cast<float>(y); }
+        // One step of `clocks` at the order; the body comes down by `drop`.
+        void step(double order, double drop, uint32_t clocks = 1) {
+            CHECK(h.fly(a, {12, static_cast<float>(order), 0}) == KILN_FLIGHT_ACCEPTED);
+            h.tick(1, clocks);
+            put(feet -= drop);
+        }
+    };
+    // Free, at 1 m/s down: 17 steps within 0.3 m, and the stop goes out at the ground.
+    {
+        Run r(0.299);
+        while (r.feet > 0.02) {
+            r.step(-1, 1 / 60.0);
+            CHECK(r.h.stops() == 0);
+        }
+        r.step(-1, 0);
+        CHECK(r.h.stops() == 1);
+    }
+    // Free at every length of a step, whether the game moved the body by the length Kiln was told before the step or by
+    // the one it is told after it.
+    for (const int after : {0, 1}) {
+        Run r(0.299);
+        constexpr std::array<uint32_t, 6> kClocks{1, 2, 1, 12, 3, 1};
+        for (int i = 0; i < 60; ++i)
+            r.step(-0.1, 0.1 * std::min(kClocks[(i + after) % 6] / 60.0, 0.05), kClocks[i % 6]);
+        CHECK(r.feet > 0.02 && r.h.stops() == 0);
+    }
+    // Carried by uneven ground at 0.19 m: standing, or going down with the slope slower than it is ordered to.
+    for (const double falls : {0.0, 6.9}) {
+        Run r(0.19);
+        for (int i = 1; i <= 11; ++i) {  // the first has none before it to compare with
+            CHECK(r.h.stops() == 0);
+            r.step(-9.9, 0);
+            r.body->position.y = 0.19 - i * falls / 60;
+        }
+        CHECK(r.h.stops() == 1);
+    }
+    // Ordered to stay level or to climb: no stop, and after 5 s it flies on.
+    for (const double order : {0.0, 0.5}) {
+        Run r(0.19);
+        for (int i = 0; i < 290; ++i) r.step(order, 0);
+        CHECK(r.h.stops() == 0 && r.h.read(r.a).phase == KILN_FLIGHT_LANDING);
+        for (int i = 0; i < 15; ++i) r.step(order, 0);
+        CHECK(r.h.stops() == 0 && r.h.read(r.a).phase == KILN_FLIGHT_AIRBORNE);
+        CHECK(r.h.read(r.a).landing_broken == KILN_LANDING_NO_GROUND);
+    }
+}
+
 // The game moves a body by 0.05 s in one step, however long the step was: a landing at a run looks no farther ahead.
 void test_running_looks_one_step_ahead() {
     Harness h;
@@ -4118,6 +4184,7 @@ int main() {
     test_a_refused_owner_holds_nobody_up();
     test_no_looks_for_an_older_flight();
     test_landing_through_a_hiccup();
+    test_running_goes_down_to_the_ground();
     test_running_looks_one_step_ahead();
     test_height_between_long_rays();
     test_landing_wide_body();

@@ -36,9 +36,12 @@ constexpr uint32_t kEntrySteps = 10;  // a take-off at a run gives up when the e
 constexpr double kAboveFloor = 0.08, kSupportDepth = 0.5, kReachSide = 3, kReachDown = 32;
 constexpr uint64_t kLookEvery = 6, kLookFresh = 30;
 constexpr float kLookBelow = 35;
-// A landing at a run: it sinks at this speed without an order and stops on contact, or after skimming this long.
+// A landing at a run: it sinks at this speed without an order and stops on contact, or after skimming this long. Under
+// velocity orders a step counts as skimming only while something carries the body: ordered down, it came down by less
+// than kRunCarried of that.
 constexpr float kRunSink = 3, kRunCheckHeight = 3, kRunContact = 0.02f, kRunSkim = 0.3f;
 constexpr uint32_t kRunSkimSteps = 10;
+constexpr double kRunCarried = 0.9, kRunDown = 0.01;  // of the way ordered; m/s, slower than that is level
 constexpr uint64_t kRunPatience = 5 * kSecond;
 // The ground a creature can stand on: no steeper than this, nor than its slidingAngle less the margin.
 constexpr double kSteepest = 45, kSlideMargin = 5;
@@ -65,6 +68,8 @@ struct Landing {
     bool running = false;                  // LandingStyle.Running: no approach, it touches down on its way
     uint32_t why = KILN_LANDING_PENDING;   // the last reason the way down wasn't safe
     uint32_t skim = 0;                     // steps just above the ground without contact
+    double was_y = 0;                      // at a run: the body's height at the last step, and that step's length
+    float was_dt = 0;
     uint64_t clear_step = 0;               // the step the body's box over the site was last found free, 0: not
     uint64_t box_turn = 0;                 // the step it last had the volume query to itself
     float fall = 0;                        // at a run without an order: how fast the ground ahead falls away, m/s
@@ -778,8 +783,16 @@ LandingTick update_running(Flight& f, uint64_t sim_ns, bool flying, bool grounde
     }
     if (land.stop_sent) return {};
     KilnVec3 p{};
+    const bool placed = position_of(entity, p);
+    // What the last step ordered down and what came of it. The game moves a body by the length of a step, up to a limit.
+    // Of the last step's length and this one's the shorter counts, so a step cut short never looks like ground.
+    const double down = -double{f.velocity.y} * std::min({land.was_dt, dt, static_cast<float>(kEdgeStep)});
+    const bool carried = placed && land.was_dt > 0 && f.velocity.y < -kRunDown && f.order.y < -kRunDown &&
+                         land.was_y - p.y < kRunCarried * down;
+    land.was_y = p.y;
+    land.was_dt = placed ? dt : 0;
     land.fall = 0;
-    if (f.ground == KILN_FLIGHT_GROUND_FOUND && position_of(entity, p)) {
+    if (f.ground == KILN_FLIGHT_GROUND_FOUND && placed) {
         if (f.height <= kRunCheckHeight) {
             Look ahead{};
             // As far as the game moves a body in one step, however long the step was.
@@ -803,7 +816,9 @@ LandingTick update_running(Flight& f, uint64_t sim_ns, bool flying, bool grounde
     }
     float distance = 0;
     const bool near = collider_distance(entity, &distance) && distance <= kRunSkim;
-    land.skim = near ? land.skim + 1 : 0;
+    const bool ordered = f.velocity_order && current_ground_command(f.command_step, step);
+    if (!near) land.skim = 0;
+    else if (!ordered || carried) ++land.skim;
     return {{}, near && (distance <= kRunContact || land.skim >= kRunSkimSteps)};
 }
 

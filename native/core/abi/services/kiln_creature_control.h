@@ -420,7 +420,8 @@ typedef struct KilnCreatureControlApi {
     KilnResult(KILN_CALL* read_flight)(KilnOwner owner, const KilnFlightAuthority*, KilnFlightReading*);
     /* Whether a landing would be accepted now: right below (landing NULL), or as the landing says. */
     KilnResult(KILN_CALL* check_landing)(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightLanding*, KilnLandingCheck*);
-    /* Starts a landing, or says why not. */
+    /* Starts a landing, or says why not. A landing at a run (KILN_LAND_RUNNING) goes on under velocity orders until the
+     * feet touch the ground, or until the body, ordered down, is held within 0.3 m of it for 10 steps. */
     KilnResult(KILN_CALL* land)(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightLanding*, KilnLandingCheck*);
     /* Breaks a landing off; the body flies on. Once the engine has taken over the touchdown nothing happens: NOT_READY,
      * phase LANDING. */
