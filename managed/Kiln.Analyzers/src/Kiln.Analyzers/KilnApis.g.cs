@@ -647,22 +647,22 @@ internal static partial class KilnApis
         "M:Kiln.Items.Equipped(Kiln.EntityId,Kiln.EquipmentSlot)", // Items.Equipped(EntityId, EquipmentSlot): Services.RequireTickThread
         "M:Kiln.Items.FindInventories(Kiln.InventoryKinds)", // Items.FindInventories(InventoryKinds): via Items.Require(string)
         "M:Kiln.Items.FindInventoryOwners(Kiln.InventoryKinds)", // Items.FindInventoryOwners(InventoryKinds): Services.RequireTickThread
-        "M:Kiln.Items.Fuel.Add(Kiln.EntityId,System.Int32,System.Boolean)", // Items.Fuel.Add(EntityId, int, bool): via Items.Fuel.Submit(EntityId, uint, int, ItemId, bool, int)
-        "M:Kiln.Items.Fuel.Fill(Kiln.EntityId,System.Boolean)", // Items.Fuel.Fill(EntityId, bool): via Items.Fuel.Submit(EntityId, uint, int, ItemId, bool, int)
-        "M:Kiln.Items.Fuel.FillAll(Kiln.EntityId,Kiln.ItemId,System.Boolean)", // Items.Fuel.FillAll(EntityId, ItemId, bool): via Items.Fuel.Submit(EntityId, uint, int, ItemId, bool, int)
-        "M:Kiln.Items.Fuel.FillAll(Kiln.EntityId,System.Collections.Generic.IEnumerable{Kiln.ItemId},System.Boolean)", // Items.Fuel.FillAll(EntityId, IEnumerable<ItemId>, bool): via FuelSequence.FillEach(EntityId, List<ItemId>, bool)
-        "M:Kiln.Items.Fuel.KeepFull(Kiln.EntityId,Kiln.ItemId,System.Boolean)", // Items.Fuel.KeepFull(EntityId, ItemId, bool): via Items.Fuel.Refill(EntityId, FuelRefill, ItemId, bool)
+        "M:Kiln.Items.Fuel.Add(Kiln.EntityId,System.Int32,System.Boolean)", // Items.Fuel.Add(EntityId, int, bool): via Items.Fuel.Submit(ModContext?, string, EntityId, uint, int, ItemId, bool, int)
+        "M:Kiln.Items.Fuel.Fill(Kiln.EntityId,System.Boolean)", // Items.Fuel.Fill(EntityId, bool): via Items.Fuel.Submit(ModContext?, string, EntityId, uint, int, ItemId, bool, int)
+        "M:Kiln.Items.Fuel.FillAll(Kiln.EntityId,Kiln.ItemId,System.Boolean)", // Items.Fuel.FillAll(EntityId, ItemId, bool): via Items.Fuel.Submit(ModContext?, string, EntityId, uint, int, ItemId, bool, int)
+        "M:Kiln.Items.Fuel.FillAll(Kiln.EntityId,System.Collections.Generic.IEnumerable{Kiln.ItemId},System.Boolean)", // Items.Fuel.FillAll(EntityId, IEnumerable<ItemId>, bool): via FuelSequence.FillEach(ModContext?, EntityId, List<ItemId>, bool)
+        "M:Kiln.Items.Fuel.KeepFull(Kiln.EntityId,Kiln.ItemId,System.Boolean)", // Items.Fuel.KeepFull(EntityId, ItemId, bool): via Items.Fuel.RefillAs(ModContext?, string, EntityId, FuelRefill, ItemId, bool)
         "M:Kiln.Items.Fuel.Read(Kiln.EntityId)", // Items.Fuel.Read(EntityId): Services.RequireTickThread
         "M:Kiln.Items.Fuel.ReadUnitsPerCharge", // Items.Fuel.ReadUnitsPerCharge(): Services.RequireTickThread
-        "M:Kiln.Items.Fuel.Refill(Kiln.EntityId,Kiln.FuelRefill,Kiln.ItemId,System.Boolean)", // Items.Fuel.Refill(EntityId, FuelRefill, ItemId, bool): Services.RequireTickThread
-        "M:Kiln.Items.Fuel.Set(Kiln.EntityId,System.Int32,System.Boolean)", // Items.Fuel.Set(EntityId, int, bool): via Items.Fuel.Submit(EntityId, uint, int, ItemId, bool, int)
-        "M:Kiln.Items.Fuel.SetAll(Kiln.EntityId,System.Int32,Kiln.ItemId,System.Boolean)", // Items.Fuel.SetAll(EntityId, int, ItemId, bool): via Items.Fuel.Submit(EntityId, uint, int, ItemId, bool, int)
+        "M:Kiln.Items.Fuel.Refill(Kiln.EntityId,Kiln.FuelRefill,Kiln.ItemId,System.Boolean)", // Items.Fuel.Refill(EntityId, FuelRefill, ItemId, bool): via Items.Fuel.RefillAs(ModContext?, string, EntityId, FuelRefill, ItemId, bool)
+        "M:Kiln.Items.Fuel.Set(Kiln.EntityId,System.Int32,System.Boolean)", // Items.Fuel.Set(EntityId, int, bool): via Items.Fuel.Submit(ModContext?, string, EntityId, uint, int, ItemId, bool, int)
+        "M:Kiln.Items.Fuel.SetAll(Kiln.EntityId,System.Int32,Kiln.ItemId,System.Boolean)", // Items.Fuel.SetAll(EntityId, int, ItemId, bool): via Items.Fuel.Submit(ModContext?, string, EntityId, uint, int, ItemId, bool, int)
         "M:Kiln.Items.GearOf(Kiln.ItemInstanceRef)", // Items.GearOf(ItemInstanceRef): Services.RequireTickThread
-        "M:Kiln.Items.Give(Kiln.EntityId,Kiln.ItemId,System.Int32,System.Nullable{Kiln.Gear},Kiln.GiveOptions,System.Nullable{Kiln.SlotId})", // Items.Give(EntityId, ItemId, int, Gear?, GiveOptions, SlotId?): via Items.Submit(bool, ItemsNative.Request, string)
-        "M:Kiln.Items.Give(Kiln.EntityId,System.String,System.Int32,System.Nullable{Kiln.Gear},Kiln.GiveOptions)", // Items.Give(EntityId, string, int, Gear?, GiveOptions): via Items.Give(EntityId, ItemId, int, Gear?, GiveOptions, SlotId?)
+        "M:Kiln.Items.Give(Kiln.EntityId,Kiln.ItemId,System.Int32,System.Nullable{Kiln.Gear},Kiln.GiveOptions,System.Nullable{Kiln.SlotId})", // Items.Give(EntityId, ItemId, int, Gear?, GiveOptions, SlotId?): via Items.GiveAs(ModContext?, EntityId, ItemId, int, Gear?, GiveOptions, SlotId?)
+        "M:Kiln.Items.Give(Kiln.EntityId,System.String,System.Int32,System.Nullable{Kiln.Gear},Kiln.GiveOptions)", // Items.Give(EntityId, string, int, Gear?, GiveOptions): via Items.GiveAs(ModContext?, EntityId, ItemId, int, Gear?, GiveOptions, SlotId?)
         "M:Kiln.Items.GiveEquip(Kiln.EntityId,Kiln.ItemId,System.Int32,Kiln.EquipmentSlot,Kiln.GiveEquipOptions)", // Items.GiveEquip(EntityId, ItemId, int, EquipmentSlot, GiveEquipOptions?): Services.RequireTickThread
-        "M:Kiln.Items.GiveOrDrop(Kiln.EntityId,Kiln.ItemId,System.Int32,System.Nullable{Kiln.Gear},Kiln.GiveOptions)", // Items.GiveOrDrop(EntityId, ItemId, int, Gear?, GiveOptions): via Items.Give(EntityId, ItemId, int, Gear?, GiveOptions, SlotId?)
-        "M:Kiln.Items.GiveRecipeResult(Kiln.EntityId,System.UInt32,System.Int32,Kiln.GiveOptions)", // Items.GiveRecipeResult(EntityId, uint, int, GiveOptions): via Items.Submit(bool, ItemsNative.Request, string)
+        "M:Kiln.Items.GiveOrDrop(Kiln.EntityId,Kiln.ItemId,System.Int32,System.Nullable{Kiln.Gear},Kiln.GiveOptions)", // Items.GiveOrDrop(EntityId, ItemId, int, Gear?, GiveOptions): via Items.GiveOrDropAs(ModContext?, EntityId, ItemId, int, Gear?, GiveOptions)
+        "M:Kiln.Items.GiveRecipeResult(Kiln.EntityId,System.UInt32,System.Int32,Kiln.GiveOptions)", // Items.GiveRecipeResult(EntityId, uint, int, GiveOptions): via Items.Submit(ModContext?, bool, ItemsNative.Request, string)
         "M:Kiln.Items.Held(Kiln.EntityId)", // Items.Held(EntityId): Services.RequireTickThread
         "M:Kiln.Items.LabEquipSet(Kiln.EntityId,Kiln.EquipmentSet,Kiln.LabSetFault,System.Int32,Kiln.EquipOptions)", // Items.LabEquipSet(EntityId, EquipmentSet, LabSetFault, int, EquipOptions): via Items.ApplySet(EntityId, EquipmentSet, EquipOptions, LabSetFault, int, string)
         "M:Kiln.Items.LabFollow(Kiln.ItemInstanceRef,System.Action{Kiln.ItemLocation,System.UInt64})", // Items.LabFollow(ItemInstanceRef, Action<ItemLocation, ulong>?): via ItemInstances.Follow(ItemInstanceRef)
@@ -680,7 +680,7 @@ internal static partial class KilnApis
         "M:Kiln.Items.Replace(Kiln.EntityId,Kiln.ItemInstanceRef,Kiln.ItemId,System.Int32,System.Nullable{Kiln.Gear},Kiln.GiveOptions)", // Items.Replace(EntityId, ItemInstanceRef, ItemId, int, Gear?, GiveOptions): via Items.Require(string)
         "M:Kiln.Items.ScopeOf(Kiln.EntityId)", // Items.ScopeOf(EntityId): Services.RequireTickThread
         "M:Kiln.Items.SelectedCell(Kiln.EntityId,Kiln.EquipmentSlot)", // Items.SelectedCell(EntityId, EquipmentSlot): Services.RequireTickThread
-        "M:Kiln.Items.SetArmor(Kiln.ItemInstanceRef,System.Double)", // Items.SetArmor(ItemInstanceRef, double): via Items.SetScale(ItemInstanceRef, uint, double, string, string)
+        "M:Kiln.Items.SetArmor(Kiln.ItemInstanceRef,System.Double)", // Items.SetArmor(ItemInstanceRef, double): via Items.SetScale(ModContext?, ItemInstanceRef, uint, double, string, string)
         "M:Kiln.Items.SetBuffDuration(Kiln.ItemInstanceRef,System.Nullable{System.Double})", // Items.SetBuffDuration(ItemInstanceRef, double?): via Items.SetItemConfig(ItemInstanceRef, uint, double?)
         "M:Kiln.Items.SetContainerName(Kiln.EntityId,System.String)", // Items.SetContainerName(EntityId, string): Services.RequireTickThread
         "M:Kiln.Items.SetDurabilityMax(Kiln.ItemInstanceRef,System.Nullable{System.Int32},Kiln.GearWriteOptions)", // Items.SetDurabilityMax(ItemInstanceRef, int?, GearWriteOptions?): via Items.WriteGear(ItemInstanceRef, Items.GearChange, GearWriteOptions?, GearChangeSource, string, GearKeepIntent)
@@ -688,12 +688,12 @@ internal static partial class KilnApis
         "M:Kiln.Items.SetItemConfig(Kiln.ItemInstanceRef,System.UInt32,System.Nullable{System.Double})", // Items.SetItemConfig(ItemInstanceRef, uint, double?): via Items.SetItemConfigs(ItemInstanceRef, IReadOnlyDictionary<uint, double?>)
         "M:Kiln.Items.SetItemConfigs(Kiln.ItemInstanceRef,System.Collections.Generic.IReadOnlyDictionary{System.UInt32,System.Nullable{System.Double}})", // Items.SetItemConfigs(ItemInstanceRef, IReadOnlyDictionary<uint, double?>): Services.RequireTickThread
         "M:Kiln.Items.SetLevel(Kiln.ItemInstanceRef,System.Int32,Kiln.GearWriteOptions)", // Items.SetLevel(ItemInstanceRef, int, GearWriteOptions?): via Items.WriteGear(ItemInstanceRef, Items.GearChange, GearWriteOptions?, GearChangeSource, string, GearKeepIntent)
-        "M:Kiln.Items.SetPower(Kiln.ItemInstanceRef,System.Double)", // Items.SetPower(ItemInstanceRef, double): via Items.SetScale(ItemInstanceRef, uint, double, string, string)
+        "M:Kiln.Items.SetPower(Kiln.ItemInstanceRef,System.Double)", // Items.SetPower(ItemInstanceRef, double): via Items.SetScale(ModContext?, ItemInstanceRef, uint, double, string, string)
         "M:Kiln.Items.SetRarity(Kiln.ItemInstanceRef,Kiln.ItemRarity,Kiln.GearWriteOptions)", // Items.SetRarity(ItemInstanceRef, ItemRarity, GearWriteOptions?): via Items.WriteGear(ItemInstanceRef, Items.GearChange, GearWriteOptions?, GearChangeSource, string, GearKeepIntent)
         "M:Kiln.Items.SetToolWearPerDebit(Kiln.ItemId,System.Int32)", // Items.SetToolWearPerDebit(ItemId, int): Services.RequireTickThread
-        "M:Kiln.Items.Take(Kiln.EntityId,Kiln.ItemId,System.Int32,System.Nullable{Kiln.SlotId},System.Boolean,System.Nullable{Kiln.EntityId},System.Boolean)", // Items.Take(EntityId, ItemId, int, SlotId?, bool, EntityId?, bool): via Items.Submit(bool, ItemsNative.Request, string)
+        "M:Kiln.Items.Take(Kiln.EntityId,Kiln.ItemId,System.Int32,System.Nullable{Kiln.SlotId},System.Boolean,System.Nullable{Kiln.EntityId},System.Boolean)", // Items.Take(EntityId, ItemId, int, SlotId?, bool, EntityId?, bool): via Items.TakeAs(ModContext?, EntityId, ItemId, int, SlotId?, bool, EntityId?, bool)
         "M:Kiln.Items.TakeChecked(Kiln.EntityId,Kiln.InventorySlot,System.Boolean)", // Items.TakeChecked(EntityId, InventorySlot, bool): via Items.Require(string)
-        "M:Kiln.Items.TakeSlot(Kiln.EntityId,Kiln.InventorySlot,System.Boolean)", // Items.TakeSlot(EntityId, InventorySlot, bool): via Items.Take(EntityId, ItemId, int, SlotId?, bool, EntityId?, bool)
+        "M:Kiln.Items.TakeSlot(Kiln.EntityId,Kiln.InventorySlot,System.Boolean)", // Items.TakeSlot(EntityId, InventorySlot, bool): via Items.TakeAs(ModContext?, EntityId, ItemId, int, SlotId?, bool, EntityId?, bool)
         "M:Kiln.Items.Unequip(Kiln.EntityId,Kiln.EquipmentSlot,Kiln.EquipOptions)", // Items.Unequip(EntityId, EquipmentSlot, EquipOptions): Services.RequireTickThread
         "M:Kiln.Items.UpgradeRarity(Kiln.EntityId,Kiln.ItemInstanceRef,Kiln.RarityUpgradeRule,Kiln.UpgradeOptions)", // Items.UpgradeRarity(EntityId, ItemInstanceRef, RarityUpgradeRule, UpgradeOptions?): via ItemUpgrades.Run(EntityId, ItemInstanceRef, RarityUpgradeRule, UpgradeOptions?, string)
         "M:Kiln.Items.UpgradeRarity(Kiln.EntityId,Kiln.ItemInstanceRef,System.String,Kiln.UpgradeOptions)", // Items.UpgradeRarity(EntityId, ItemInstanceRef, string, UpgradeOptions?): via ItemUpgrades.Run(EntityId, ItemInstanceRef, RarityUpgradeRule, UpgradeOptions?, string)
@@ -802,13 +802,13 @@ internal static partial class KilnApis
         "M:Kiln.Obelisk.ReadBy(Kiln.Player)", // Obelisk.ReadBy(Player): via ProgressFact.Holds(EntityId)
         "M:Kiln.ObjectProtectionHandle.Update(Kiln.ProtectedObject)", // ObjectProtectionHandle.Update(ProtectedObject): via Gameplay.UpdateObject(ObjectProtectionHandle, ProtectedObject)
         "M:Kiln.ObjectProtectionHandle.get_Active", // ObjectProtectionHandle.Active.get: Services.RequireTickThread
-        "M:Kiln.Offers.Add(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions)", // Offers.Add(EntityId, string?, uint, Action<OfferAccepted>, OfferOptions?): via Offers.TryAdd(EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?)
-        "M:Kiln.Offers.IsActive(Kiln.EntityId)", // Offers.IsActive(EntityId): via Offers.Status(EntityId)
+        "M:Kiln.Offers.Add(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions)", // Offers.Add(EntityId, string?, uint, Action<OfferAccepted>, OfferOptions?): via Offers.TryAddAs(ModContext?, EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?)
+        "M:Kiln.Offers.IsActive(Kiln.EntityId)", // Offers.IsActive(EntityId): via Offers.StatusAs(ModContext?, EntityId)
         "M:Kiln.Offers.List", // Offers.List(): Services.RequireTickThread
         "M:Kiln.Offers.Remove(Kiln.EntityId)", // Offers.Remove(EntityId): Services.RequireTickThread
-        "M:Kiln.Offers.SpawnWithOffer(System.String,Kiln.WorldPosition,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions,Kiln.SpawnOptions)", // Offers.SpawnWithOffer(string, WorldPosition, string?, uint, Action<OfferAccepted>, OfferOptions?, SpawnOptions?): Services.RequireTickThread
-        "M:Kiln.Offers.Status(Kiln.EntityId)", // Offers.Status(EntityId): Services.RequireTickThread
-        "M:Kiln.Offers.TryAdd(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},System.String@,Kiln.OfferOptions)", // Offers.TryAdd(EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?): Services.RequireTickThread
+        "M:Kiln.Offers.SpawnWithOffer(System.String,Kiln.WorldPosition,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions,Kiln.SpawnOptions)", // Offers.SpawnWithOffer(string, WorldPosition, string?, uint, Action<OfferAccepted>, OfferOptions?, SpawnOptions?): via Offers.SpawnWithOfferAs(ModContext?, string, WorldPosition, string?, uint, Action<OfferAccepted>, OfferOptions?, SpawnOptions?)
+        "M:Kiln.Offers.Status(Kiln.EntityId)", // Offers.Status(EntityId): via Offers.StatusAs(ModContext?, EntityId)
+        "M:Kiln.Offers.TryAdd(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},System.String@,Kiln.OfferOptions)", // Offers.TryAdd(EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?): via Offers.TryAddAs(ModContext?, EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?)
         "M:Kiln.Overrides.Claim(System.String,System.Action,System.Action)", // Overrides.Claim(string, Action, Action): via Overrides.Who(ModContext?, string)
         "M:Kiln.Overrides.Release(System.String)", // Overrides.Release(string): via Overrides.Who(ModContext?, string)
         "M:Kiln.Overrides.RestoreAll", // Overrides.RestoreAll(): via Overrides.Who(ModContext?, string)
