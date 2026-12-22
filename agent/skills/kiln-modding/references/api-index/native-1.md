@@ -149,7 +149,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_assets_vfx.h `KilnAssetsVfxApi.resource_put` @24 `0.2.4` — Cooker registration: retains mod with the resource under the store lock, for late omission reports.
 
 ## services/kiln_attachments.h — service `kiln.attachments`, `kiln.attachment_points`
-### KilnAttachmentsApi — 72 bytes
+### KilnAttachmentsApi — 80 bytes
 - kiln_attachments.h `KilnAttachmentsApi.open` @8 `0.2.58`
 - kiln_attachments.h `KilnAttachmentsApi.attach` @16 `0.2.58` — Creates or replaces a relation owned by owner.
 - kiln_attachments.h `KilnAttachmentsApi.update` @24 `0.2.58`
@@ -158,6 +158,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_attachments.h `KilnAttachmentsApi.watch` @48 `0.2.58`
 - kiln_attachments.h `KilnAttachmentsApi.unwatch` @56 `0.2.58`
 - kiln_attachments.h `KilnAttachmentsApi.force_end` @64 `0.2.58` — Optional tail.
+- kiln_attachments.h `KilnAttachmentsApi.end_as` @72 `upcoming` — Optional tail, since 1.0.
 ### KilnAttachmentPointsApi — 16 bytes
 - kiln_attachments.h `KilnAttachmentPointsApi.observe_point` @8 `0.2.58` — Read-only, tick thread.
 
@@ -509,7 +510,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_content.h `KilnContentApi.replace_game_texts` @336 `0.2.63`
 
 ## services/kiln_creature_control.h — service `kiln.creature_control`
-### KilnCreatureControlApi — 152 bytes
+### KilnCreatureControlApi — 200 bytes
 - kiln_creature_control.h `KilnCreatureControlApi.bind_body` @8 `0.2.3` — One binding reference of 'owner' to the body (idempotent per owner; other owners may share the key).
 - kiln_creature_control.h `KilnCreatureControlApi.acquire_control` @16 `0.2.3` — Admission.
 - kiln_creature_control.h `KilnCreatureControlApi.query_control` @24 `0.2.3` — The complete state of a lease (any owner may read).
@@ -528,6 +529,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creature_control.h `KilnCreatureControlApi.drive_flight` @128 `0.2.58`
 - kiln_creature_control.h `KilnCreatureControlApi.inspect_flight` @136 `0.2.58`
 - kiln_creature_control.h `KilnCreatureControlApi.land_flight` @144 `0.2.58` — Fly down to a caller-selected supported surface within 3 m horizontally and 32 m below.
+- kiln_creature_control.h `KilnCreatureControlApi.take_off` @152 `upcoming` — Since 1.0.
+- kiln_creature_control.h `KilnCreatureControlApi.drive_flight_velocity` @160 `upcoming` — One server step at a velocity.
+- kiln_creature_control.h `KilnCreatureControlApi.read_flight` @168 `upcoming` — The newest reading of the flight, prepared by the server each step: costs no query.
+- kiln_creature_control.h `KilnCreatureControlApi.check_landing` @176 `upcoming` — Whether a landing would be accepted now: right below (landing NULL), or as the landing says.
+- kiln_creature_control.h `KilnCreatureControlApi.land` @184 `upcoming` — Starts a landing, or says why not.
+- kiln_creature_control.h `KilnCreatureControlApi.cancel_landing` @192 `upcoming` — Breaks a landing off; the body flies on.
 
 ## services/kiln_creatures.h — service `kiln.creatures`
 ### KilnCreaturesApi — 432 bytes

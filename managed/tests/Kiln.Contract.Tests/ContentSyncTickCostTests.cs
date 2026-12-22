@@ -245,6 +245,9 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
         if (version >= 6) *(delegate* unmanaged[Cdecl]<ulong>*)(registryHost + 96) = &FakeExportRevision;
         Backend.Tables["kiln.internal.registry"] = (nint)registryHost;
         Swap(typeof(ContentSync), "_balanceTable", Box((ContentSync.BalanceRevisionTable*)null));
+        // an earlier test's last balance revision would make this test's first look a balance change, which starts the 1-second wait
+        Swap(typeof(ContentSync), "_balanceExported", 0UL);
+        Swap(typeof(ContentSync), "_balanceSeen", 0UL);
 
         ContentSync.Start();
         OfferTextFixture.ForgetServed();  // no offer prompt from an earlier test rides this test's joins

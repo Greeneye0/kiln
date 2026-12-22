@@ -1,18 +1,24 @@
 # Ride seats
 
 Since **0.2.0-dev.33.21**, players can ride ground mounts on dedicated servers and in hosted or solo worlds.
-A mod supplies the mount and seat. Player carry is on by default. To turn it off, add this setting to
-`kiln/kiln.json` on the machine running the world and restart the server or game.
+Since **0.2.0-dev.33.28** they can also [fly on a creature](#flying-on-a-creature-since-020-dev3328). A mod supplies the mount and seat.
+Player carry is on by default. To turn it off, add this setting to `kiln/kiln.json` on the machine running the world
+and restart the server or game.
 
 ```json
 { "riding": { "playerCarry": false } }
 ```
 
+`{ "riding": { "playerFlight": false } }` turns off only the flying (since 0.2.0-dev.33.28). Riding on the ground goes on. Like
+`playerCarry`, a value in the `server` section (dedicated server) or the `client` section (hosted or solo world) of
+`kiln.json` wins over the one at the top, and it is read at start. With `playerCarry` off nobody flies either.
+
 Check `Capabilities.Is("attachments.player")` before offering a seat. If the check fails,
 `Capabilities.Why("attachments.player")` explains whether the server disabled riding, a required service
 is unavailable, the teleport guard is starting or recovery has paused new rides. `RideSeats.Board` returns
 `RideReason.ProtectionUnavailable` before reserving the seat. Check `attachments.root` separately and
-`attachments.slot` for point seats. [Flying seats](#flying-seats) still require a lab bot.
+`attachments.slot` for point seats. Before you offer a flight, check `Capabilities.Is("creature_control.flight.ridden")`;
+`Capabilities.Why` names the switch or the missing part.
 
 `RideSeats` coordinates one driver on a creature. Capture the body with
 `Attachments.Capture` for the current world and pass the resulting key to `RideSeat` with a local offset and
@@ -40,10 +46,161 @@ nor a pending move. If the roster is temporarily unavailable, Kiln stops driving
 On marked test servers, Kiln can also admit an exact lab bot through the bot roster. Without that marker
 the native service uses the normal player record even for a bot.
 
-## Flying seats
+## Flying on a creature (since 0.2.0-dev.33.28)
 
-Set `RideSeat.Flight` to a `RideFlight` value to bind a confirmed protected seat to the exact winning
-`ControlRole.Ridden` flight lease instead of ground drive:
+A ride keeps one seat, one control lease and one session ID from boarding to getting off. Whether the creature is on the
+ground or in the air is the flight phase of that lease, and the seat follows it. The creature needs the engine's flight
+data, which the cook adds to a ground creature when its animation has
+[flight roles](../modding/npc-blocks.md#flying-creatures).
+
+| Call | What it does |
+|---|---|
+| `RideSeats.TakeOff(ride)` | takes off in hover flight with the creature's own limits. While a landing runs, it breaks the landing off and flies on |
+| `RideSeats.TakeOff(ride, FlightTakeOff)` | the same with a mode (hover or momentum), limits and a style: `Lift` from a stand, or `Running` |
+| `RideSeats.ReadFlight(ride)` | phase, velocity, height, whether it can land here or take off here. Also valid on the ground |
+| `RideSeats.Land(ride)` / `Land(ride, FlightLanding)` | lands and rides on; the rider stays seated. `FlightLanding` picks a place and `Settle` or `Running` |
+| `RideSeats.EndAs(ride, RideExit)` | ends the ride in a chosen way, on the ground or in the air |
+
+All of them run on the server tick, work only on the calling mod's ride, and answer with a refusal when called late.
+`TakeOff` needs `creature_control.flight.ridden`; `Land` needs `creature_control.flight.landing`. An empty or refused
+answer never says yes.
+
+**Taking off.** `TakeOffStyle.Lift` is the engine's own take-off: it waits for a running action and plays the creature's
+take-off clip if it has one. `TakeOffStyle.Running` goes over into flight in the middle of a stride or a jump, with the
+speed the creature has: no clip and no waiting, from a gallop, a stand or a jump. A velocity order counts from the step
+of `TakeOff` on. `Lift` needs the creature on the ground and answers `NotReady` while it falls or jumps; `Running` doesn't.
+If it doesn't get into the air, the phase goes back to `Grounded` and the ride goes on.
+
+**Steering.** Kiln's seat steers by default: the rider's `Move` input, turned by their camera, with `Jump` to climb and
+`Sneak` to descend. A mod's own order for a step wins over the seat's. Use the lease of the ride
+(`CreatureControl.Inspect(snapshot.Lease)`) with `CreatureControl.DriveFlight` (by direction) or
+[`DriveFlightVelocity`](creature-control.md#flight-velocities-and-readings). `RideSeats.SetDrive(ride, RideDrive.Mod)`, or
+`RideSeat.Drive` at boarding, makes the seat steer nothing: the creature stands on the ground and hovers in the air
+(in momentum flight it coasts and doesn't sink) until the mod orders something.
+
+**Speed.** A ridden creature moves exactly as fast as ordered, on the ground and in the air. Before 0.2.0-dev.33.28 the game pushed a
+creature away from its own rider, so it could be up to 2 m/s off, sometimes too fast; a mod that changed its speeds to make
+up for that has to take the change back. A creature whose `pushBackScale` is 0 never had it.
+
+**Leaning.** `FlightVelocity.Attitude` tilts the creature, nose and roll. The rider turns with it, but doesn't follow a clip
+that leans, so put the lean there and not into the clips. See
+[tilting the body](creature-control.md#tilting-the-body).
+
+**Looks.** What the creature looks like in the air is picked the same way as on the ground, with
+`ActorAnimations.OverrideLocomotionStates` and `SetLocomotionStates`, when its animation says
+[`"looks": "mod"`](../modding/npc-blocks.md#flying-creatures).
+
+**Hits.** A hit on the creature doesn't stop the flight, and no stagger shows while a mod flies it. See
+[flight velocities and readings](creature-control.md#flight-velocities-and-readings) for a look of your own.
+
+**Landing.** `LandingCheck.Ok` is true when the landing has begun; otherwise `Refusal` says why, and the creature flies on
+under control. Water is checked where the server can read it: `WaterChecked` is false where it can't, and the landing can
+still be possible then.
+
+- `Settle` comes down wherever the creature can stand: meadows, hills, stairs and roofs up to 45 degrees (less for a
+  creature that slides earlier). It is refused over water, on steeper ground, at the edge of a roof or a cliff, on a step
+  higher than the creature climbs, and where a wall, a tree or somebody stands in its space.
+- `Running` keeps the way and goes over into a run when the feet reach the ground. It asks only for ground without water,
+  so it also works where `Settle` is refused for the slope or the space. It needs a creature whose animation leaves the
+  `touchdown` role empty. While you order velocities, keep ordering a descent until it stands. The check doesn't see the
+  game's own props: on a low bridge of the game over water the landing is refused as `Water`.
+
+**When a landing isn't possible, offer something else:** another place, a landing at a run, or `SafeFall`. Over the sea or
+a forest there may be nowhere to set down. `RideSeats.End(ride)` then keeps the rider seated, so a mod that offers only
+that leaves its player stuck in the saddle. `RideSeats.EndAs(ride, RideExit.SafeFall)` lets go at once: the rider falls at
+the game's speed, the glider works, and there is no fall damage until they stand, swim or hang on something.
+
+**Obstacles.** A creature that hits a wall or a hillside keeps its order and may stay there. Compare `Velocity` with
+`CommandedVelocity` in the reading and steer away when they differ for a while.
+
+**Ceilings.** The game moves only the creature's collider and doesn't check a seated rider against the world, on the ground
+neither. A rider who sits higher than that collider goes into ceilings, branches and overhangs. Kiln adds no check of its
+own. When it matters, make the collider as high as the rider's head: `MovementColliderConfig.height` of the creature, which
+is `size.height` of a body in a block. The creature then no longer fits under a low door on foot.
+
+```csharp
+using System.Numerics;
+
+private void TakeOffAtARun(RideSessionId ride, Vector3 way)
+{
+    var snapshot = RideSeats.Inspect(ride);
+    if (snapshot.Status != RideStatus.Active || !Capabilities.Is("kiln.creature_control")) return;
+    if (!Capabilities.Is("creature_control.flight") || !Capabilities.Is("creature_control.flight.ridden")) return;
+    if (CreatureControl.Inspect(snapshot.Lease) is not { CanDrive: true } lease) return;
+    if (RideSeats.ReadFlight(ride).TakeOff != FlightResult.Accepted) return;
+    var state = RideSeats.TakeOff(ride, new FlightTakeOff { Mode = FlightMode.Momentum, Style = TakeOffStyle.Running });
+    if (state.Result == FlightResult.Accepted)
+        _ = CreatureControl.DriveFlightVelocity(lease, new FlightVelocity(way, way));  // counts from this step on
+}
+
+private void LandOrOfferToLetGo(RideSessionId ride, EntityId rider)
+{
+    if (!Capabilities.Is("creature_control.flight.landing")) return;
+    var check = RideSeats.Land(ride);
+    if (!check.Ok && Capabilities.Is("kiln.chat")) _ = Chat.Tell(rider, $"Can't land here: {check.Reason}. Sneak and jump to let go.");
+}
+
+private void LetGo(RideSessionId ride) => _ = RideSeats.EndAs(ride, RideExit.SafeFall);
+```
+
+The `Paperwing` sample (`mods/samples/Paperwing`) puts this together: `/paperwing ride` takes off at a run, steers by
+looking and lands, and `/paperwing sky` carries its rider 80 m up.
+
+### Moving the rider
+
+`RideSeats.Move(ride, offset)` moves the rider's place on the creature (since 0.2.0-dev.33.28). It answers `Moving`, then `There`
+once confirmed; the newest place wins while an earlier one is on its way. `RideSnapshot.Offset` is the confirmed place and
+`MovingTo` the one asked for. An `End` while a move is pending is noted and follows by itself.
+
+### What happens to a rider and a creature in the air
+
+`SafeFall` below means: a natural fall, the glider can be used, and no fall damage until they stand, swim or hang on
+something, for at most 150 seconds. That is longer than a fall from the top of the world. Landing on another creature that
+is itself in the air doesn't end it. A rider who is stuck inside something as they let go, such as a ceiling or a treetop,
+is placed beside it instead of falling. `LetGo` does none of this.
+The creature's lease is released in every case.
+
+| What happens | The rider | The creature | The mod sees |
+|---|---|---|---|
+| `End(ride)`, a landing is possible | lands, gets off | on the ground | `Ended`, `Voluntary` |
+| `End(ride)`, no landing possible | stays seated, flies on | flies on | `Active` with the reason; `ReadFlight(ride).Landing.Refusal` says why |
+| `EndAs(ride, RideExit.SafeFall)` | `SafeFall`; placed if they are stuck in something | stays in the air, without a rider | `Ended`, `Voluntary` |
+| `EndAs(ride, RideExit.LetGo)` | falls as the game has it, and can die | the same | `Ended`, `Voluntary` |
+| The creature dies or disappears | `SafeFall`; placed if they are stuck in something | drops, or is gone | `Ended`, `Stale` |
+| The mod unloads or reloads | `SafeFall` | stays in the air until the mod takes it again | |
+| An admin ends the ride | `SafeFall` | stays in the air | `Ended`, `Forced` |
+| Another lease takes over | `SafeFall` | belongs to the winner | `Ended`, `AuthorityLost` |
+| Flight stops being available | `SafeFall` | hovers | `Ended`, `Unavailable` |
+| The rider's action hold is lost | `SafeFall` | stays in the air | `Ended`, `ActionsUnavailable` |
+| The rider dies | the game's death and respawn | stays in the air | `Ended`, `Stale` |
+| The rider disconnects | comes back on the ground, see below | stays in the air | `Ended`, `Disconnected` |
+| The server stops or crashes | the same | not saved, unless its template or the mod saves it | |
+
+A creature without a rider hovers where it is. Kiln doesn't bring it down, because it can't know where; take a
+`PetFollow` lease to fly it or land it. A creature that is knocked out of the air keeps its rider seated, falls and then
+recovers (phase `Falling`); a body that got its flight data from Kiln can't be knocked down at all. A player who leaves
+or loses the server in the air isn't saved on the creature: on a dedicated server they come back at their respawn point.
+What a hosted world does on the next start hasn't been confirmed yet.
+
+The Shroud works on a rider by where they are, as on foot. Kiln sets no limit of speed or height on a velocity order.
+
+**The sides of the world.** The game deletes a creature that leaves the world sideways, so Kiln stops a flying body 1 m
+before the edge. It slides along it at full speed, and the ride goes on. The game's own countdown of 2.5 seconds, after
+which it takes a player home, starts only past the edge itself, so a rider never sees it there.
+
+**The top is open.** The game deletes nothing above it, and Kiln stops nothing. The countdown runs there, but a seated rider
+stays seated when it ends, unhurt. Once they get off up there, the game takes them to their respawn point. A mod that
+doesn't want its riders above the top gives the flight a ceiling of its own.
+
+`FlightPhaseChangedEvent` is posted on the server for every change of phase, with why a landing was broken off.
+
+Not yet checked with real game clients: what a rider sees at high speed, and a mod's own animation states on a flying body.
+
+## Seats that take off on boarding
+
+Set `RideSeat.Flight` to a `RideFlight` value for a creature that flies the moment someone boards, with one fixed flight
+mode. A held `Jump` on the ground takes off again. A creature that also walks leaves `Flight` null and uses `TakeOff`.
+`Land`, `TakeOff`, `ReadFlight`, `Move` and velocity orders work on these rides too.
 
 - `new RideFlight(RideFlightMode.Hover)` or `new RideFlight(RideFlightMode.Hover, profile)` selects hover flight
   (brakes to a stationary hover when input stops).
@@ -51,41 +208,16 @@ Set `RideSeat.Flight` to a `RideFlight` value to bind a confirmed protected seat
   momentum flight (coasts and turns within the chosen deceleration and turn-rate limits).
 - Omitting `Profile` (and `Momentum`) uses the body's spawned defaults and the declared `kiln:movementProfiles`
   registry entry (`kiln:hover` or `kiln:momentum`), requiring `creature_control.flight.profiles`.
-- Supplying an undefined mode (including `default(RideFlight)`), mixing hover with momentum limits, half-specifying
-  explicit momentum limits, or passing out-of-range values returns `RideReason.InvalidSeat`.
-- Flight mode is fixed at boarding. Active rides never switch between hover and momentum; attempting to re-board the
-  same body with a different flight configuration returns `RideReason.SeatBusy`.
+- A limit is any finite number above zero, and `CeilingMetres` may be `float.PositiveInfinity` for none (since 0.2.0-dev.33.28).
+  An undefined mode (including `default(RideFlight)`), hover with momentum limits, half-specified momentum limits or an
+  impossible number returns `RideReason.InvalidSeat`.
+- The mode is fixed for the ride's first take-off. Re-boarding the same body with a different flight configuration
+  returns `RideReason.SeatBusy`.
 
-**Flying seats still require a lab bot.** Until recovery after a restart has been checked with a real character,
-players receive `RideReason.ProtectionUnavailable` before reserving the seat or acquiring a
-creature lease. A positive flying seat requires a matching synthetic lab session pinned to its exact bot identity
-(connection, peer, slot, bot ID, and join/in-game steps) and player session stamp, qualified rider protection and recovery, `creature_control`,
-`creature_control.flight`, `creature_control.flight.landing` (see [controlled landing](creature-control.md#controlled-landing);
-no current build has verified collider registration, so this stays unavailable),
-`creature_control.flight.profiles` for declared defaults, `attachments.slot` for an animated point frame, the native
-disposable ridden-flight lab switch, and supported `Move`, `Jump` and `Sneak` input fields. A controller refusal at
-start (such as a closed native ridden-flight gate or a non-flying body) unwinds the lease, attachment and action hold
-without publishing `Active`.
-
-Once `Active`, native takeoff runs undisturbed until `FlightPhase.Airborne` and the native velocity-store witness is
-armed. Fresh player `Move` axes rotate into world space using camera `Look` (falling back to the body's captured
-heading when `Look` is absent), held `Jump` climbs, and held `Sneak` descends. Fresh neutral input sends zero
-movement (braking hover or coasting momentum); stale or unavailable input submits no flight command so native input
-expiry brakes or coasts while authority monitoring continues. Controller refusal, takeoff, touchdown or witness timeout,
-capability drop, unexpected grounding, or transition-sequence/authority loss immediately triggers forced teardown.
-
-`RideSeats.End` on an airborne flying seat requests controlled landing (`CreatureControl.LandFlight`) onto the loaded
-surface directly below the body before voluntary attachment release. While landing runs, `RideSeats.Inspect` stays
-`Active` with reason `Voluntary`, rider steering is suspended, and the lease, attachment and action hold remain in
-place. When native landing confirms `FlightPhase.Grounded` (`FlightResult.Accepted`), Kiln requests voluntary attachment
-teardown and closes with `RideReason.Voluntary`. If controlled landing cannot start (unloaded floor, altitude above
-32 m, takeoff in progress, or unready velocity store) or aborts (`LandingAborted`), the session stays `Active` with
-the rider still seated, protected and back in flight control. If voluntary attachment release is vetoed or refused
-(`RideReason.ProtectionUnavailable`: the rider is no longer the exact admitted rider) after touchdown, the rider stays
-safely seated on the grounded flyer and may retry `RideSeats.End` or hold `Jump` to take off again in the same locked flight mode. Forced exits
-(`rides end`, preemption, disconnect, owner unload, hold loss, target loss, or a fatal controller timeout/outage)
-cancel any pending landing, revoke the flight lease immediately without emitting `StopFlyingEvent` at altitude, and
-force-end the attachment into core bounded mandatory recovery.
+A flying seat needs `creature_control.flight.ridden`, `creature_control.flight`,
+`creature_control.flight.landing`, and `attachments.slot` for an animated point frame. Without the first it is refused
+with `ProtectionUnavailable`. If the take-off doesn't start, the body can't fly, or the flight is lost, Kiln ends the
+ride with the rider protected.
 
 ## Seat lifecycle and operator control
 
@@ -98,25 +230,26 @@ for the exact rider. An unconfirmed hold and lease are released if boarding time
 Losing a confirmed hold during attachment or driving forces exit. Native attachment acquires the core's mortal
 protection and recovery before it installs carry. A failed or vetoed board unwinds the acquired resources. `Active` begins only after the
 attachment is verified and the ground or flight controller accepts the first step. Stale input stops ground movement
-or lets native flight input expire. The broker checks the winning transition again when the native drive program
+or lets the flight brake or coast. The broker checks the winning transition again when the native drive program
 consumes a command.
 
-### Getting off a ground mount
+### Getting off
 
-Call `RideSeats.End` once. Kiln starts detaching the rider in place on the first request, even over water or
-a stone floor. It never searches for ground or moves the rider on a voluntary exit. The normal
+Call `RideSeats.End` once. On the ground Kiln starts detaching the rider in place on the first request, even over
+water or a stone floor. It never searches for ground or moves the rider on a voluntary exit. The normal
 [attachment watch](attachments.md) can still veto a mod's request. Inspect the returned status.
-`Exiting` means removal is in progress. Kiln releases the action hold when removal is confirmed.
+`Exiting` means removal is in progress. Kiln releases the action hold when removal is confirmed. In the air,
+`End(ride)` lands first; see [above](#what-happens-to-a-rider-and-a-creature-in-the-air).
 
-If the mount dies or disappears, an admin ends the ride, the mod unloads or another lease takes over,
-Kiln has up to five seconds to set the rider down nearby. Without a suitable spot it releases the rider
-in place. A later forced end cannot turn a voluntary dismount into a teleport.
+Since 0.2.0-dev.33.28 a rider who has got off can walk in the next step: Kiln stops holding their velocity and only keeps their fall
+harmless. That protection ends when Kiln sees them standing, when the game has had them on the ground, in water, climbing
+or on a hook for a quarter second, or after 150 seconds. Ordinary damage still applies.
 
-Fall protection covers the ride and the drop. After dismount or release in place it ends when Kiln sees
-the rider standing, when the game reports ground contact for a quarter second, or after five seconds,
-whichever comes first. A longer fall can still hurt. Ordinary damage still applies. When the lease ends
-the creature can resume its usual behavior, including attacking. A mod that wants a friendly mount
-must manage that behavior.
+If the mount dies or disappears, an admin ends the ride, the mod unloads or another lease takes over while the
+creature is on the ground, Kiln has up to five seconds to set the rider down nearby. Without a suitable spot it releases
+the rider in place, protected. A later forced end cannot turn a voluntary dismount into a teleport. When the lease ends
+the creature can resume its usual behavior, including attacking. A mod that wants a friendly mount must manage that
+behavior.
 
 Once the seat closes, the rider can board again immediately. Boarding cancels any pending placement
 and keeps the same rider protected. A recovery fault pauses new rides only while someone is still mounted.

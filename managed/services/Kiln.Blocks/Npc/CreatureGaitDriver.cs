@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 namespace Kiln;
 
-/// <summary>Selects authored ground animation gaits using motion measured while a mod holds the body.</summary>
+/// <summary>Selects authored ground animation gaits using motion measured while a mod holds the body. While the body is on a
+/// flight of Kiln's, from the take-off to the touch-down (since 0.2.0-dev.33.28), the driver waits, and goes on by itself after it.</summary>
 [ServerOnly]
 public sealed class CreatureGaitDriver
 {
@@ -60,6 +61,11 @@ public sealed class CreatureGaitDriver
         {
             _owner.Tick.Pre -= Update;
             Invalidate("Ground control ended.");
+            return;
+        }
+        if (CreatureControl.InFlight(CreatureControl.FlightOf(_owner.Owner, control)))
+        {
+            Invalidate("The creature is in the air.");
             return;
         }
         if (!CreatureControl.CanDriveGround(_owner.Owner, control))

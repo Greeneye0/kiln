@@ -8,6 +8,7 @@
 #include "rider_identity.h"
 #include "attachment_core.h"
 #include "attachment_rider.h"
+#include "rider_airborne.h"
 #include "rider_carry_settings.h"
 #include "rider_fall_internal.h"
 #include "rider_landing.h"
@@ -573,7 +574,11 @@ bool KILN_CALL placement_refused(const KilnAttachmentKey* r) {
     return true;
 }
 
-bool KILN_CALL standing_here(const KilnAttachmentKey* r) {
+landing::Left left_of(const KilnAttachmentKey* left, bool in_air) {
+    return left ? landing::Left{*left, in_air} : landing::Left{};
+}
+
+bool KILN_CALL standing_here(const KilnAttachmentKey* r, const KilnAttachmentKey* left, bool left_in_air) {
     auto* a = r ? agent_for(*r, true) : nullptr;
     if (!a || !phase_ok() || a->move == Agent::Move::Moving || a->move == Agent::Move::Retry) return false;
     const auto now = step_now();
@@ -581,7 +586,7 @@ bool KILN_CALL standing_here(const KilnAttachmentKey* r) {
     a->here_step = now;
     const char* why = "";
     landing::Probe probe{};
-    const auto v = landing::verify(*r, nullptr, &why, &probe);
+    const auto v = landing::verify(*r, nullptr, &why, &probe, left_of(left, left_in_air));
     if (v == Verdict::Clear) {
         a->here_waiting = "";
         return (a->here_clears = still_vertical(a->here_clears, a->here_last, probe.here)) >= kClears;
@@ -603,11 +608,23 @@ void KILN_CALL forget(const KilnAttachmentKey* r) {
     *a = {};
 }
 
-bool KILN_CALL on_ground(const KilnAttachmentKey* r) { return r && phase_ok() && landing::grounded(*r); }
+bool KILN_CALL on_ground(const KilnAttachmentKey* r, const KilnAttachmentKey* left, bool left_in_air) {
+    return r && phase_ok() && landing::grounded(*r, left_of(left, left_in_air));
+}
+
+kw::recover::Body KILN_CALL look(const KilnAttachmentKey* r, const KilnAttachmentKey* left, const KilnAttachmentKey* others,
+                                 uint32_t count) {
+    if (!r || !phase_ok()) return recover::Body::Unknown;
+    const char* why = "";
+    const auto body = landing::clear_body(*r, left_of(left, true), others, others ? count : 0, &why);
+    if (body == recover::Body::Stuck)
+        KW_I("rider recovery: rider %u is inside something (%s): it is placed as on the ground", r->entity, why);
+    return body;
+}
 
 constexpr RiderRecoveryDestinationsApi api{
     {sizeof(RiderRecoveryDestinationsApi), kRiderRecoveryDestinationsVersion},
-    &seat, &live, &qualified, &can_place, &place, &settled, &placement_refused, &standing_here, &forget, &on_ground,
+    &seat, &live, &qualified, &can_place, &place, &settled, &placement_refused, &standing_here, &forget, &on_ground, &look,
 };
 
 }  // namespace
@@ -619,7 +636,11 @@ void rider_recovery_provider_ready() {
     const bool server_side = !g_api->build_info || g_api->build_info(&build) != KILN_OK || build.side == KILN_SIDE_SERVER;
     const auto carry = rider_settings::carry(kiln_json(), server_side);
     player_carry = carry.players;
+    // kiln.creature_control asks for both through kiln.internal.world.airborne before it lets a ridden creature fly.
+    airborne::set_riding((carry.players ? KILN_WORLD_RIDING_CARRY : 0u) | (carry.flight ? KILN_WORLD_RIDING_FLIGHT : 0u));
     if (!carry.note.empty()) KW_W("rider recovery: kiln.json: %s", carry.note.c_str());
+    if (!carry.flight)
+        KW_I("rider recovery: player flight is off on this server (kiln.json \"riding\": {\"playerFlight\": false})");
     guard_primed = false;
     if (g_api->register_service(g_owner, kstr(kRiderRecoveryDestinationsService), &api) != KILN_OK)
         KW_W("rider recovery: the destinations provider could not register");

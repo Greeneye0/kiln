@@ -1129,6 +1129,11 @@ public sealed class GameDataClone
     /// <summary>Templates: BlobArray paths to extend (or seed when empty) before <see cref="Fields"/>, in insertion order.</summary>
     public Dictionary<string, GameDataArrayGrow> GrowArrays { get; init; } = new();
 
+    /// <summary>Templates: a new creature of a clone that has <c>Flying</c> starts on the ground, however high it appears; it
+    /// flies once it is told to. Without this, one that appears more than 0.25 m above the ground starts flying by itself.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public bool StartsOnGround { get; init; }
+
     /// <summary>Perks, buffs: the shown name / description in every language (<see cref="Texts"/> per language win).</summary>
     public string? DisplayName { get; init; }
     /// <summary>Perks, buffs: the shown description in every language.</summary>
@@ -1165,6 +1170,7 @@ public sealed class GameDataClone
             foreach (var (path, spec) in GrowArrays) ga[path] = spec.ToJsonNode();
             o["growArrays"] = ga;
         }
+        if (StartsOnGround) o["startsOnGround"] = true;
         if (!string.IsNullOrEmpty(DisplayName)) o["displayName"] = DisplayName;
         if (!string.IsNullOrEmpty(Description)) o["description"] = Description;
         if (Texts is { Count: > 0 })

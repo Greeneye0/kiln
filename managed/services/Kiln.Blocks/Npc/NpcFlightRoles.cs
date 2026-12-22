@@ -4,9 +4,24 @@ using System.Text.Json.Nodes;
 
 namespace Kiln;
 
+/// <summary>Who picks what a flying creature looks like (<see cref="FlightRolesBlock.Looks"/>).</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+public enum FlightLooks
+{
+    /// <summary>The game picks: it plays the hover or the forward state by itself, and it sets no walking states, on the ground either.</summary>
+    Game = 0,
+    /// <summary>The mod picks. The graph's idle and moving states play on the ground and in the air, and the mod swaps them with
+    /// <c>ActorAnimations.OverrideLocomotionStates</c> and <c>SetLocomotionStates</c>. Only <see cref="FlightRolesBlock.Grounded"/> is needed.</summary>
+    Mod = 1,
+}
+
 /// <summary>Case-sensitive state names in an authored creature's animation graph.</summary>
 public sealed record FlightRolesBlock
 {
+    /// <summary>Who picks the looks. With <see cref="FlightLooks.Game"/> (the default) every role is needed; with <see cref="FlightLooks.Mod"/>
+    /// only <see cref="Grounded"/> is.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public FlightLooks Looks { get; init; }
     /// <summary>The graph's engine Idle state, used on the ground.</summary>
     public string? Grounded { get; init; }
     /// <summary>A one-shot takeoff state.</summary>
@@ -19,7 +34,7 @@ public sealed record FlightRolesBlock
     public string? Touchdown { get; init; }
 }
 
-/// <summary>The five declared flight animation state IDs from the body's cooked graph.</summary>
+/// <summary>The declared flight animation state IDs from the body's cooked graph. A role left out reads 0.</summary>
 /// <param name="Grounded">The stationary state on the ground.</param>
 /// <param name="Takeoff">The one-shot state for leaving the ground.</param>
 /// <param name="Hover">The looping state for stationary flight.</param>
@@ -27,16 +42,19 @@ public sealed record FlightRolesBlock
 /// <param name="Touchdown">The one-shot state for making contact at the end of a landing.</param>
 public readonly record struct CreatureFlightStates(uint Grounded, uint Takeoff, uint Hover, uint Forward, uint Touchdown);
 
-internal sealed record NpcFlightRoles(CreatureFlightStates States, Guid Takeoff, Guid Hover, Guid Forward, Guid Touchdown)
+internal sealed record NpcFlightRoles(CreatureFlightStates States, FlightLooks Looks, Guid? Takeoff, Guid? Hover, Guid? Forward, Guid? Touchdown)
 {
     internal static NpcFlightRoles? Read(BlockContext ctx, FlightRolesBlock? roles, NpcCompiler.Graph graph, string mod)
     {
         if (roles == null) return null;
+        if (!Enum.IsDefined(roles.Looks)) throw new BlockError(ctx.Block, "animation.flightRoles.looks", $"{(int)roles.Looks} is not a choice: game or mod");
         var used = new HashSet<uint>();
 
-        (uint Hash, Guid Sequence) Load(string role, string? state)
+        (uint Hash, Guid? Sequence) Load(string role, string? state)
         {
             var path = $"animation.flightRoles.{role}";
+            // the mod picks the looks itself: only the state it stands in on the ground is needed
+            if (state == null && role != "grounded" && roles.Looks == FlightLooks.Mod) return (0, null);
             if (string.IsNullOrWhiteSpace(state)) throw new BlockError(ctx.Block, path, "required state name");
             if (!graph.States.TryGetValue(state, out var identity) || identity.Hash == 0 ||
                 identity.Guid == null || identity.Guid == Guid.Empty)
@@ -62,18 +80,28 @@ internal sealed record NpcFlightRoles(CreatureFlightStates States, Guid Takeoff,
         var forward = Load("forward", roles.Forward);
         var touchdown = Load("touchdown", roles.Touchdown);
         return new(new(idle.Hash, takeoff.Hash, hover.Hash, forward.Hash, touchdown.Hash),
-            takeoff.Sequence, hover.Sequence, forward.Sequence, touchdown.Sequence);
+            roles.Looks, takeoff.Sequence, hover.Sequence, forward.Sequence, touchdown.Sequence);
     }
 
     private static string? Text(JsonObject row, string key) =>
         row[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
-    internal void Apply(JsonObject fields)
+    /// <param name="fields">The template's fields.</param>
+    /// <param name="added">The template gets the flight component from Kiln, so what nothing writes there is empty.</param>
+    internal void Apply(JsonObject fields, bool added)
     {
-        fields["Flying.startFlyingSequence"] = Takeoff.ToString();
-        fields["Flying.hoverSequence"] = Hover.ToString();
-        fields["Flying.flyingSequence"] = Forward.ToString();
-        fields["Flying.stopFlyingSequence"] = Touchdown.ToString();
-        fields["Flying.useFlyAnimationHandling"] = true;
+        // A role left out on a flying creature takes the base's own sequence off: it names a state this graph doesn't have, and the body
+        // would be held while it runs.
+        void Sequence(string field, Guid? sequence)
+        {
+            if (sequence is { } own) fields[field] = own.ToString();
+            else if (!added && !fields.ContainsKey(field)) fields[field] = Guid.Empty.ToString();
+        }
+        Sequence("Flying.startFlyingSequence", Takeoff);
+        Sequence("Flying.hoverSequence", Hover);
+        Sequence("Flying.flyingSequence", Forward);
+        Sequence("Flying.stopFlyingSequence", Touchdown);
+        // off: the game plays its walking states, on the ground and in the air
+        fields["Flying.useFlyAnimationHandling"] = Looks == FlightLooks.Game;
     }
 }

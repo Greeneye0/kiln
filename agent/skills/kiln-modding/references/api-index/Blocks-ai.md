@@ -8,6 +8,7 @@
 - `Faction { get; init; } -> Faction?` — Its side: who it fights.
 - `Fights { get; init; } -> bool?` — False: it does not fight (the game's Combat off).
 - `Flee { get; init; } -> FleeBlock?` — How it runs from a fight.
+- `Flight { get; init; } -> FlightBlock?` `upcoming` — How it flies: for a creature of yours that can fly, with `flightRoles` in its animation or a flying creature as its...
 - `Hearing { get; init; } -> double?` — How far it hears, as a share of the game's noise ranges, 1 as the game has it (`noiseListenerSetup.listenRangeFactor`).
 - `Hears { get; init; } -> bool?` — False: it does not react to noise (`noiseListenerSetup.isEnabled`).
 - `HelpRadius { get; init; } -> double?` — Metres its call reaches (`callForHelpSetup.radius`).

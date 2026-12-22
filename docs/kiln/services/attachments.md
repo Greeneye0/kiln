@@ -38,7 +38,13 @@ in-game record and provides fall protection and recovery even for direct attachm
 owner can disable player carry with `"riding": {"playerCarry": false}` in `kiln/kiln.json` and a restart.
 An unqualified rider gets `GuardUnavailable`. Check `Capabilities.Why("attachments.player")` for
 server-wide availability. A voluntary end needs no landing spot. A forced end can set the rider down
-nearby. See [getting off a ground mount](ride-seats.md#getting-off-a-ground-mount).
+nearby. Since 0.2.0-dev.33.28 a rider who gets off can walk in the next step, with no fall damage until they stand, and a forced end
+while the creature is in the air protects the fall instead of placing them. See [getting off](ride-seats.md#getting-off).
+
+Native callers: since 0.2.0-dev.33.28 `kiln.attachments` also has `end_as` (offset 72; the table is 80 bytes). `0` is the ordinary
+end, `1` a safe fall (no fall damage until they stand, swim or hang on something; in the air a rider who is stuck in
+something is placed) and `2` lets go with no protection. A
+watch can veto it like `end`.
 
 The generic reparent operation currently applies to prop and creature children.
 

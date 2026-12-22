@@ -3,6 +3,7 @@
 
 #include "kiln_api.h"
 #include "rider_identity.h"
+#include "services/kiln_attachments.h"
 
 #include <array>
 #include <atomic>
@@ -13,13 +14,24 @@ namespace kw::recover {
 // Placement attempts run for five seconds of the game's 60 Hz simulation clock from the first exit request.
 // A repeated request cannot extend the deadline.
 inline constexpr uint32_t DeadlineClocks = 300;
-// A rider who is off the mount with no move coming (it got off, or a forced exit found no spot in time) keeps fall
-// protection for the drop: until it verifies standing, until the game itself has had it on the ground for
-// GroundedClocks (no Kiln check of that ground), or, when the game never reports ground (deep water, say), at most
-// LandingClocks after the exit or release once it is off. Protection holds the rider's velocity, so it floats down
-// slowly (about 0.4 m/s in the lab): the window covers a seat-height drop, not a cliff.
+// A rider who is off the mount with no move coming (it got off, it was forced off in the air, or a forced exit found
+// no spot in time) keeps the Falling hold for the drop: its fall record is reset, so the drop does no damage, and its
+// velocity is the game's (zeroed once, as it gets off). The hold ends when it verifies standing, or when the game
+// itself has had it on the ground, in water or holding on to something for GroundedClocks (no Kiln check of that
+// ground). LandingClocks is the longest hold, for a rider whose fall the game never reports over; it frees the slot. No
+// real fall may outlast it: the game's top fall speed is 20 m/s and the world is 2560 m high, so a fall through all of it
+// takes 128 seconds, and the hold lasts 150.
 inline constexpr uint32_t GroundedClocks = 15;
-inline constexpr uint32_t LandingClocks = 300;
+inline constexpr uint32_t LandingClocks = 150 * 60;
+// Forced off in the air, or SafeFall there: how many steps the one look at the rider's own body box may go without an
+// answer. A step whose one query went to somebody else, or ran out of its budget (Busy), is no look and doesn't count,
+// for at most LookWaits steps: as many as there can be other riders to look at.
+inline constexpr uint32_t LookSteps = 5;
+inline constexpr uint32_t MaxRiders = 16;  // one slot a rider, for everyone Kiln protects at once
+inline constexpr uint32_t LookWaits = MaxRiders - 1;
+// What that look found. Stuck: something is inside the rider's body box (neither the rider, nor the creature it left,
+// nor another rider who left it too).
+enum class Body : uint32_t { Clear, Stuck, Unknown, Busy };
 
 struct Key {
     KilnEntity child;
@@ -53,23 +65,26 @@ inline constexpr uint32_t MaxMoves = static_cast<uint32_t>(Ladder.size());
 enum class Place : uint32_t { Refused, Pending, Accepted };
 
 // Every way a recovery ends. Standing: native verified standing at a Kiln-checked destination (or, after a voluntary
-// exit, where the rider got off); protection is released. Ended: the exact player died, left, was replaced or the world
-// stopped; protection is released and the next life or session never inherits anything. LateStanding: a forced exit
-// found no spot in time and the rider, released where it was, verified standing there. Released also covers sustained
-// ground contact, expiry of the landing window, lost protection and a handoff to another ride. Only a handoff keeps
-// the same protection token. Stranded is reserved to keep the numbering stable. Since 0.2.0-dev.33.21 an unsuccessful
-// search releases the rider in place and has no effect on admission.
+// exit, where the rider got off or came down); protection is released. Ended: the exact player died, left, was replaced
+// or the world stopped; protection is released and the next life or session never inherits anything. LateStanding: after
+// a forced exit that left it where it was (in the air, or no spot in time), the rider verified standing. Released also
+// covers sustained ground contact or water, the longest hold passing, lost protection, LetGo and a handoff to another
+// ride. Only a handoff keeps the same protection token. Stranded is reserved to keep the numbering stable: since
+// 0.2.0-dev.33.21 an unsuccessful search releases the rider in place and has no effect on admission.
 enum class Outcome : uint32_t { None, Standing, Ended, LateStanding, Stranded, Released };
 
 // Owns the protection token from successful attachment admission through a terminal outcome. A placement backend
 // revalidates inside place() and carries the exact key, realm and proof to the actual displacement, then verifies
 // natively that the body stands without overlap (settled) or reports the failure (placement_refused). Only a forced
 // exit is placed, and only within the deadline: without a spot by then the rider is released where it is, like a
-// normal dismount. A voluntary exit (the player gets off) needs nothing but the exact rider and is never moved. No
-// rider is ever held, and nothing holds new rides except a system fault, and that only until every rider is off.
+// normal dismount. A forced exit from a creature in the air is not placed at all, unless something is inside the
+// rider's body box. A voluntary exit (the player gets off) needs nothing but the exact rider and is never moved, except
+// by SafeFall from a creature in the air: the game checks only the mount's collider against the world, so the rider can
+// be inside a deck the body stopped under, and that exit takes the forced end's look first. No rider is ever held, and
+// nothing holds new rides except a system fault, and that only until every rider is off.
 // No mod callback owns or services these slots.
 class Recovery {
-    enum class Phase { Riding, Detaching, Seeking, Settling, Landing };
+    enum class Phase { Riding, Detaching, Looking, Seeking, Settling, Falling };
 
     struct Slot {
         Key rider{};
@@ -78,13 +93,19 @@ class Recovery {
         KilnHandle protection = 0;
         Phase phase = Phase::Riding;
         uint32_t since = 0;
-        uint32_t landing_since = 0;  // Landing: when placement stopped and the rider was released where it is
+        uint32_t falling_since = 0;  // Falling after a forced exit: when the rider was released where it is
         uint32_t ground_since = 0;   // when the game last started reporting the rider on the ground
         bool on_ground = false;
         uint32_t rung = 0;
         uint32_t moves = 0;
         bool detached = false;
         bool voluntary = false;
+        bool airborne = false;  // the creature was in the air when the ride's end was asked for
+        bool let_go = false;    // the exit asked for no protection
+        bool safe_fall = false;  // the exit was SafeFall
+        bool freed = false;     // the velocity is the game's again
+        uint32_t looks = 0;     // Looking: steps without an answer
+        uint32_t waits = 0;     // Looking: steps whose query went to somebody else
         Seat seat{};
         rider_identity::AdmittedRider admitted{};  // bound at begin; every later live() asks its own source
     };
@@ -95,9 +116,9 @@ class Recovery {
         uint32_t moves = 0;
     };
 
-    std::array<Slot, 16> slots_{};
+    std::array<Slot, MaxRiders> slots_{};
     static_assert(std::atomic<KilnHandle>::is_always_lock_free);
-    std::array<std::atomic<KilnHandle>, 16> writable_{};
+    std::array<std::atomic<KilnHandle>, MaxRiders> writable_{};
     std::array<Finished, 32> finished_{};
     uint32_t next_finished_ = 0;
     KilnHandle next_ = 0;
@@ -107,6 +128,9 @@ class Recovery {
     static bool terminal(Live live) {
         return live == Live::Replaced || live == Live::WorldEnded || live == Live::Dead;
     }
+
+    // Kiln may move this rider: a forced exit, or SafeFall from a creature in the air.
+    static bool placeable(const Slot& slot) { return !slot.voluntary || (slot.safe_fall && slot.airborne); }
 
     Slot* find(KilnHandle token) {
         if (token) for (auto& slot : slots_) if (slot.token == token) return &slot;
@@ -127,19 +151,46 @@ class Recovery {
         slot.since = clock;
     }
 
-    // Placement is over: no spot in time, an identity Kiln cannot confirm, or lost protection. The provider drops its
-    // search and any same-destination resubmission and refuses a move still in flight, so nothing displaces the rider
-    // after this. The rider is released where it is, like a normal dismount, with fall protection for the drop (land).
     template <typename Game>
-    void release_here(Slot& slot, Game& game, uint32_t clock) {
-        slot.phase = Phase::Landing;
-        slot.landing_since = clock;
-        game.abandon(slot.rider);
+    static bool left_in_air(const Slot& slot, Game& game) {
+        return slot.seat.parent.child && game.in_air(slot.seat.parent);
     }
 
-    // A rider off the mount with no move coming (it got off, or was released where it is): fall protection covers the
-    // drop until it verifies standing, until the game has had it on the ground for GroundedClocks, or until the landing
-    // window has passed. A delayed removal confirmation must not extend this window.
+    // The look at a rider's own body box. The others who sat on the same creature are named with it: in a forced end
+    // they all leave in the same step, seat beside seat, and none of them is something this rider is stuck in.
+    template <typename Game>
+    Body look(const Slot& slot, Game& game) const {
+        std::array<Key, MaxRiders> others{};
+        uint32_t count = 0;
+        for (const auto& other : slots_)
+            if (&other != &slot && other.token && other.seat.parent.child && other.seat.parent == slot.seat.parent)
+                others[count++] = other.rider;
+        return game.look(slot.rider, slot.seat.parent, others.data(), count);
+    }
+
+    // The velocity goes back to the game once, as soon as the rider is off and no move is coming.
+    template <typename Game>
+    void free_velocity(Slot& slot, Game& game) {
+        if (slot.freed || !slot.detached) return;
+        slot.freed = true;
+        game.set_falling(slot.protection, true);
+    }
+
+    // No placement, or placement is over: in the air, no spot in time, an identity Kiln cannot confirm, or lost
+    // protection. The provider drops its search and any same-destination resubmission and refuses a move still in
+    // flight, so nothing displaces the rider after this. The rider is released where it is, like a normal dismount,
+    // with the Falling hold for the drop (land).
+    template <typename Game>
+    void release_here(Slot& slot, Game& game, uint32_t clock) {
+        slot.phase = Phase::Falling;
+        slot.falling_since = clock;
+        game.abandon(slot.rider);
+        free_velocity(slot, game);
+    }
+
+    // A rider off the mount with no move coming (it got off, or was released where it is): the Falling hold covers the
+    // drop until it verifies standing, until the game has had it on the ground for GroundedClocks, or until the longest
+    // hold has passed. A delayed removal confirmation must not extend it.
     template <typename Game>
     void land(Slot& slot, Game& game, Live live, uint32_t clock) {
         // A roster outage disarms the fall book for that step. Keep the binding until
@@ -147,18 +198,19 @@ class Recovery {
         const bool lost = live == Live::Same && !game.protected_now(slot.protection);
         if (lost) faulted_ = true;
         const bool here = !lost && live == Live::Same && slot.detached;
-        if (here && game.standing_here(slot.rider)) {
+        if (here) free_velocity(slot, game);
+        if (here && game.standing_here(slot.rider, slot.seat.parent, slot.airborne)) {
             finish(slot, game, slot.voluntary ? Outcome::Standing : Outcome::LateStanding);
             return;
         }
         // The drop is over once the game itself keeps the rider on the ground for a moment.
-        if (here && game.on_ground(slot.rider)) {
+        if (here && game.on_ground(slot.rider, slot.seat.parent, slot.airborne)) {
             if (!slot.on_ground) slot.ground_since = clock;
             slot.on_ground = true;
         } else {
             slot.on_ground = false;
         }
-        const uint32_t from = slot.phase == Phase::Landing ? slot.landing_since : slot.since;
+        const uint32_t from = slot.voluntary ? slot.since : slot.falling_since;
         if (lost || (slot.on_ground && clock - slot.ground_since >= GroundedClocks) ||
             clock - from >= LandingClocks)
             finish(slot, game, Outcome::Released);
@@ -172,6 +224,83 @@ class Recovery {
         game.forget(slot.rider);
         slot = {};
         if (protection) game.release(protection);
+    }
+
+    // One step of one slot.
+    template <typename Game>
+    void step(Slot& slot, uint32_t clock, Game& game) {
+        const auto live = game.live(slot.rider, slot.admitted);
+        // A death ends the recovery even before the attachment confirms the removal: a respawn keeps the entity,
+        // generation and session, so a slot kept open would hand the next life its protection and its moves.
+        if (terminal(live)) {
+            finish(slot, game, Outcome::Ended);
+            return;
+        }
+        if (slot.phase == Phase::Riding) {
+            if (live != Live::Same || !game.qualified(slot.rider) || !game.protected_now(slot.protection)) revoke(slot);
+            return;
+        }
+        // LetGo: nothing is held once the rider is off.
+        if (slot.let_go && slot.detached) {
+            finish(slot, game, Outcome::Released);
+            return;
+        }
+        const uint32_t elapsed = clock - slot.since;
+        // An exit Kiln does not place (the player got off) or does not place any more: no destination search and no
+        // move. The Falling hold covers the drop until the rider stands or the longest hold passes;
+        // the game handles the rest, as for any dismount. Losing protection is still a system fault.
+        if (!placeable(slot) || slot.phase == Phase::Falling) {
+            land(slot, game, live, clock);
+            return;
+        }
+        // Stop even a submitted move at the deadline. The worker checks its proof after this Pre.
+        if (elapsed >= DeadlineClocks) {
+            release_here(slot, game, clock);
+            return;
+        }
+        if (live != Live::Same) {
+            // An unknown identity is never displaced: withdraw even a submitted move and let it land where it is.
+            if (slot.phase == Phase::Settling) release_here(slot, game, clock);
+            return;
+        }
+        if (!game.protected_now(slot.protection)) {
+            // Nothing can be moved safely without the rider's fall protection: stop placing and latch a system
+            // fault (new rides wait until every rider is off).
+            release_here(slot, game, clock);
+            land(slot, game, live, clock);
+            return;
+        }
+        if (slot.phase == Phase::Looking) {
+            // Off in the air: the protected fall at once, unless something is inside the rider's body box (the
+            // seat carried it into a wall, a treetop or a deck): then it is placed as on the ground.
+            const auto body = look(slot, game);
+            if (body != Body::Stuck) {
+                const bool give_up = body == Body::Busy ? ++slot.waits > LookWaits : ++slot.looks >= LookSteps;
+                if (body == Body::Clear || give_up) release_here(slot, game, clock);
+                return;
+            }
+            slot.phase = Phase::Seeking;
+        }
+        if (slot.phase == Phase::Settling) {
+            if (game.settled(slot.rider)) {
+                finish(slot, game, Outcome::Standing);
+                return;
+            }
+            if (game.placement_refused(slot.rider)) slot.phase = Phase::Seeking;
+            if (slot.phase != Phase::Seeking) return;
+        }
+        if (slot.phase == Phase::Detaching) return;
+        while (slot.rung < MaxMoves) {
+            const auto result = game.place(slot.rider, Ladder[slot.rung], slot.since, slot.protection);
+            if (result == Place::Pending) break;
+            ++slot.rung;
+            if (result == Place::Accepted) {
+                ++slot.moves;
+                slot.phase = Phase::Settling;
+                break;
+            }
+        }
+        if (slot.phase == Phase::Seeking && slot.rung >= MaxMoves) release_here(slot, game, clock);
     }
 
 public:
@@ -273,6 +402,7 @@ public:
             landing->protection = 0;
             finish(*landing, game, Outcome::Released);  // forget cancels even a move queued for this step
             free = landing;
+            game.set_falling(protection, false);  // carried again: the velocity is held
         } else {
             protection = game.acquire(rider, admitted);
             if (!protection) return 0;
@@ -319,7 +449,23 @@ public:
             }
         }
         slot->voluntary = !forced;
+        slot->airborne = left_in_air(*slot, game);
         start_detaching(*slot, clock);
+        return true;
+    }
+
+    // The exit a mod chose (KILN_ATTACH_EXIT_*). Each is the player getting off (prepare, not forced); LET_GO also drops
+    // the hold with the detach. An end already under way keeps what it has.
+    template <typename Game>
+    bool prepare_exit(KilnHandle token, uint32_t exit, uint32_t clock, Game& game) {
+        auto* slot = find(token);
+        if (!slot) return false;
+        const bool starts = slot->phase == Phase::Riding;
+        if (!prepare(token, false, clock, game)) return false;
+        if (starts) {
+            slot->let_go = exit == KILN_ATTACH_EXIT_LET_GO;
+            slot->safe_fall = exit == KILN_ATTACH_EXIT_SAFE_FALL;
+        }
         return true;
     }
 
@@ -340,8 +486,11 @@ public:
         const bool first = !faulted_ && riding();
         if (first) faulted_ = true;
         for (auto& slot : slots_) {
-            if (!slot.token || slot.voluntary || slot.phase == Phase::Landing) continue;
-            if (slot.phase == Phase::Riding) start_detaching(slot, clock);
+            if (!slot.token || !placeable(slot) || slot.phase == Phase::Falling) continue;
+            if (slot.phase == Phase::Riding) {
+                slot.airborne = left_in_air(slot, game);
+                start_detaching(slot, clock);
+            }
             release_here(slot, game, clock);
         }
         return first;
@@ -351,70 +500,29 @@ public:
         auto* slot = find(token);
         if (!slot || slot->phase == Phase::Riding) return;
         slot->detached = true;
-        if (slot->phase == Phase::Detaching) slot->phase = Phase::Seeking;
+        if (slot->phase == Phase::Detaching)
+            slot->phase = !placeable(*slot) ? Phase::Falling : slot->airborne ? Phase::Looking : Phase::Seeking;
+    }
+
+    // As detached(), and in the same step: a rider with no move coming gets its velocity back, so it can walk in the
+    // next one, and LetGo drops the hold.
+    template <typename Game>
+    void detached(KilnHandle token, Game& game) {
+        detached(token);
+        auto* slot = find(token);
+        if (!slot || !slot->detached) return;
+        if (slot->let_go) finish(*slot, game, Outcome::Released);
+        else if (slot->phase == Phase::Falling) free_velocity(*slot, game);
     }
 
     template <typename Game>
     void tick(uint32_t clock, Game& game) {
-        for (auto& slot : slots_) {
-            if (!slot.token) continue;
-            const auto live = game.live(slot.rider, slot.admitted);
-            // A death ends the recovery even before the attachment confirms the removal: a respawn keeps the entity,
-            // generation and session, so a slot kept open would hand the next life its protection and its moves.
-            if (terminal(live)) {
-                finish(slot, game, Outcome::Ended);
-                continue;
-            }
-            if (slot.phase == Phase::Riding) {
-                if (live != Live::Same || !game.qualified(slot.rider) || !game.protected_now(slot.protection)) revoke(slot);
-                continue;
-            }
-            const uint32_t elapsed = clock - slot.since;
-            // A voluntary exit (the player got off) or a forced exit Kiln stopped placing: no destination search and
-            // no move. Fall protection covers the drop until the rider stands or the landing window passes once it
-            // is off; the game handles the rest, as for any dismount. Losing protection is still a system fault.
-            if (slot.voluntary || slot.phase == Phase::Landing) {
-                land(slot, game, live, clock);
-                continue;
-            }
-            // Stop even a submitted move at the deadline. The worker checks its proof after this Pre.
-            if (elapsed >= DeadlineClocks) {
-                release_here(slot, game, clock);
-                continue;
-            }
-            if (live != Live::Same) {
-                // An unknown identity is never displaced: withdraw even a submitted move and let it land where it is.
-                if (slot.phase == Phase::Settling) release_here(slot, game, clock);
-                continue;
-            }
-            if (!game.protected_now(slot.protection)) {
-                // Nothing can be moved safely without the rider's fall protection: stop placing and latch a system
-                // fault (new rides wait until every rider is off).
-                release_here(slot, game, clock);
-                land(slot, game, live, clock);
-                continue;
-            }
-            if (slot.phase == Phase::Settling) {
-                if (game.settled(slot.rider)) {
-                    finish(slot, game, Outcome::Standing);
-                    continue;
-                }
-                if (game.placement_refused(slot.rider)) slot.phase = Phase::Seeking;
-                if (slot.phase != Phase::Seeking) continue;
-            }
-            if (slot.phase == Phase::Detaching) continue;
-            while (slot.rung < MaxMoves) {
-                const auto result = game.place(slot.rider, Ladder[slot.rung], slot.since, slot.protection);
-                if (result == Place::Pending) break;
-                ++slot.rung;
-                if (result == Place::Accepted) {
-                    ++slot.moves;
-                    slot.phase = Phase::Settling;
-                    break;
-                }
-            }
-            if (slot.phase == Phase::Seeking && slot.rung >= MaxMoves) release_here(slot, game, clock);
-        }
+        // The riders to look at go first: a step has one volume query, and one who is falling can wait for theirs.
+        std::array<bool, MaxRiders> looking{};
+        for (size_t i = 0; i < slots_.size(); ++i) looking[i] = slots_[i].token && slots_[i].phase == Phase::Looking;
+        for (const bool first : {true, false})
+            for (size_t i = 0; i < slots_.size(); ++i)
+                if (slots_[i].token && looking[i] == first) step(slots_[i], clock, game);
     }
 };
 

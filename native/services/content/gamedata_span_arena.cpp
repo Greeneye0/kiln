@@ -2,6 +2,7 @@
 // gate: binder definitions (extends the ECS template span arena with Kiln-owned overflow slabs on RegisterTemplateInfo and frees them on DestroyTemplateStorage, #272)
 // gate: raw-function Hooks gamedata/RegisterTemplateInfo and gamedata/DestroyTemplateStorage via kiln.hooks detour_typed_checked with original-byte verification at on_ready before any world loads
 #include "gamedata_span_arena.h"
+#include "ground_start.h"
 
 #include "services/kiln_caps.h"
 #include "services/kiln_hooks.h"
@@ -200,12 +201,23 @@ void log_outcome_once(const EnsureOutcome& o) {
     }
 }
 
+KilnResult call_original_typed(KilnCallFrame* frame) {
+    const auto& s = state();
+    return s.hooks && s.hooks->call_original_frame ? s.hooks->call_original_frame(frame) : KILN_ERR_UNAVAILABLE;
+}
+
 uintptr_t KILN_CALL on_register_template(KilnCallFrame* frame, void*) {
     if (!frame || !active()) return KILN_TYPED_CONTINUE;
     Manager* mgr = state().manager;
     if (!mgr) return KILN_TYPED_CONTINUE;
     const EnsureOutcome o = mgr->ensure_room(static_cast<uintptr_t>(frame->gpr[0]), static_cast<uintptr_t>(frame->gpr[1]));
     if (o.result == EnsureResult::OkSwitched || o.result == EnsureResult::Refused) log_outcome_once(o);
+    const uintptr_t guid_ptr = static_cast<uintptr_t>(frame->gpr[2]);
+    if (ground_start::wants_guid_ptr(guid_ptr)) {
+        const uintptr_t holder = static_cast<uintptr_t>(frame->gpr[0]);
+        if (call_original_typed(frame) == KILN_OK && frame->rax != 0)
+            ground_start::after_register(holder, static_cast<uintptr_t>(frame->rax));
+    }
     return KILN_TYPED_CONTINUE;
 }
 
@@ -213,7 +225,7 @@ uintptr_t KILN_CALL on_destroy_storage(KilnCallFrame* frame, void*) {
     const auto& s = state();
     if (!frame || !s.hooks || !s.hooks->call_original_frame) return KILN_TYPED_CONTINUE;
     const uintptr_t ts = static_cast<uintptr_t>(frame->gpr[0]);
-    const KilnResult rc = s.hooks->call_original_frame(frame);
+    const KilnResult rc = call_original_typed(frame);
     if (rc == KILN_OK && s.manager) {
         const size_t freed = s.manager->release_storage(ts);
         if (freed > 0) {
@@ -400,6 +412,7 @@ Status install(const KilnApi* api, KilnOwner owner, const KilnCapsApi* caps) {
 
 void arm(const KilnApi* api, KilnOwner owner) {
     if (!api) return;
+    ground_start::arm(api, owner);
     const auto* caps = static_cast<const KilnCapsApi*>(api->service(kstr(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
     if (!caps || caps->header.size < offsetof(KilnCapsApi, report) + sizeof(caps->report) || !caps->find || !caps->report) {
         api->log(owner, KILN_LOG_WARN, kstr("gamedata: template span overflow unavailable: kiln.caps is missing"));

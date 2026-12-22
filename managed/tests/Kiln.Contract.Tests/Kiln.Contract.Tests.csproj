@@ -8,10 +8,12 @@
     <IsTestProject>true</IsTestProject>
     <OutputType>Exe</OutputType>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <NoWarn>$(NoWarn);CS1591;KILNX038</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../../mods/Kiln.Admin/GameplayHookRows.cs" Link="GameplayHookRows.cs" />
+    <!-- the kit's task pool, for tests that need a server session (the gait driver) -->
+    <Compile Include="../../Kiln.TestKit/Shared/KitTaskPool.cs" Link="Shared/KitTaskPool.cs" />
     <Compile Include="../../../mods/samples/CritMultiplies/CritMultipliesMod.cs" Link="CritMultipliesMod.cs" />
     <Compile Include="../../../mods/tests/client-pass/VfxBudgetProof.cs" Link="VfxBudgetProof.cs" />
     <Compile Include="../../../mods/tests/client-pass/SlotIdentityProof.cs" Link="SlotIdentityProof.cs" />

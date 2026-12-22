@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.45",
+  "version": "0.1.46",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -25087,6 +25087,97 @@
       ],
       "returns": "void",
       "notes": "Before-hook empties the game's set of failed wakes when it holds more than the game's 100-entry retry array, at most once a second; returns at once otherwise."
+    },
+    {
+      "id": "world.riderContact",
+      "displayName": "World: Rider Contact",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/RiderContactId",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "world.rider_mount_ids",
+      "doc": "Scope anchor for the three mid-function taps that keep a seated rider from holding the creature back: the second id its movement step's physics queries leave out, the hits its sweep gets from the shape search, and the creature the push away from a falling player looks up.",
+      "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "secondEntity",
+          "symbol": "world/RiderContactId",
+          "mode": "modify",
+          "checked": false,
+          "capability": "world.rider_mount_ids",
+          "reads": [
+            {
+              "name": "secondEntity",
+              "reg": "rbx",
+              "type": "u32"
+            }
+          ],
+          "writes": [
+            {
+              "name": "secondEntity",
+              "reg": "rbx",
+              "type": "u32"
+            }
+          ],
+          "notes": "In the movement step (rules/ResolveActorCollider), after the second excluded id is chosen: what the body sits on, else 0. Kiln puts a rider of the body there when it is 0: in flight any, on the ground one on a low seat."
+        },
+        {
+          "name": "sweepHits",
+          "symbol": "world/RiderContactSweep",
+          "mode": "observe",
+          "checked": false,
+          "mutatesMemory": true,
+          "capability": "world.rider_mount_sweep",
+          "reads": [
+            {
+              "name": "frameBase",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "In the collider sweep, after its shape search: the hit list is on the frame (count at [rbp + world/riderContact.hits], data pointer below it). Kiln drops the hits of the riders of the body whose step this is, in flight all of them, on the ground those on low seats; no register is modified."
+        },
+        {
+          "name": "pushLookup",
+          "symbol": "world/RiderContactPush",
+          "mode": "modify",
+          "checked": false,
+          "capability": "world.rider_mount_push",
+          "reads": [
+            {
+              "name": "creature",
+              "reg": "rax",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "frameBase",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "found",
+              "reg": "r13",
+              "type": "u64"
+            },
+            {
+              "name": "programContext",
+              "reg": "r15",
+              "type": "opaquePtr"
+            }
+          ],
+          "writes": [
+            {
+              "name": "creature",
+              "reg": "rax",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "In locomotion_falling_force_field, after its lookup of one creature near a player who counts as falling: null is its own way for a creature that is gone. Kiln answers null when this player sits on that creature."
+        }
+      ]
     }
   ]
 }

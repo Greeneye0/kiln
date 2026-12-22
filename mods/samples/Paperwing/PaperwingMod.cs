@@ -4,16 +4,32 @@ using Kiln;
 
 namespace Paperwing;
 
-public sealed class PaperwingMod : Mod
+public sealed partial class PaperwingMod : Mod
 {
     private readonly FlightSlot _flights = new();
 
-    public override void OnLoad() => Events.On<ServerStoppingEvent>(_ => StopFlight());
+    public override void OnLoad()
+    {
+        Events.On<ServerStoppingEvent>(_ => { StopMount(); StopFlight(); });
+        Context.Tick.Pre += StepMount;
+    }
 
-    [Command("paperwing", Description = "fly a temporary Paperwing in hover or momentum mode", Permission = CommandPermission.Admin)]
+    [Command("paperwing", Description = "a temporary Paperwing: hover, momentum (both fly alone), ride, sky or off",
+        Permission = CommandPermission.Admin)]
     private async Task Fly(CommandContext c, string mode = "hover")
     {
-        if (mode is not ("hover" or "momentum")) throw new CommandException("Choose hover or momentum.");
+        if (mode is "ride" or "sky")
+        {
+            await Mount(c, sky: mode == "sky");
+            return;
+        }
+        if (mode == "off")
+        {
+            if (_mount is null) throw new CommandException("There is no Paperwing mount.");
+            StopMount();
+            return;
+        }
+        if (mode is not ("hover" or "momentum")) throw new CommandException("Choose hover, momentum, ride, sky or off.");
         if (!Lifecycle.IsServerRunning || !World.Available || c.Source.Player.IsNone || World.Position(c.Source.Player) is not { } at)
             throw new CommandException("Stand beside a clear stretch of level ground.");
         if (!Capabilities.Is("kiln.creature_control") || !Capabilities.Is("creature_control"))
@@ -163,7 +179,11 @@ public sealed class PaperwingMod : Mod
         }
     }
 
-    public override void OnUnload() => StopFlight();
+    public override void OnUnload()
+    {
+        StopMount();
+        StopFlight();
+    }
 
     private void StopFlight()
     {

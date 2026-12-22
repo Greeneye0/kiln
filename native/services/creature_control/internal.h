@@ -52,19 +52,33 @@ void jump_report(uint32_t reason, const std::string& why);
 void ground_report(uint32_t reason, const std::string& why);
 bool world_stopping(uint64_t epoch);
 bool flight_runtime_allowed();
-bool ridden_flight_allowed();
 
-bool flight_register(const KilnWorldApi* world, bool landing_layout, bool profile_layout, std::string* why);
+bool flight_register(const KilnWorldApi* world, bool landing_layout, bool profile_layout, bool entry_layout,
+                     bool run_layout, bool attitude_layout, std::string* why);
 void flight_pre(uint64_t epoch, uint32_t broker_program_id, const KilnTickInfo* tick, uint64_t sim_ns);
 bool flight_owns_body(KilnEntity entity);
+// A take-off at a run waits for the engine to fly: the ground drive repeats its newest order until then.
+bool flight_entering(KilnEntity entity);
 void flight_reset_for_test();
 KilnResult flight_start(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightProfile*, KilnFlightState*);
 KilnResult flight_submit(KilnOwner owner, const KilnFlightCommand*, uint32_t*);
 KilnResult flight_inspect(KilnOwner owner, const KilnFlightAuthority*, KilnFlightState*);
 KilnResult flight_land(KilnOwner owner, const KilnFlightAuthority*, const KilnVec3*, KilnFlightState*);
+// "No" (0 is ACCEPTED), as far as the caller's size reaches: set before anything can return an error.
+void no_answer(KilnFlightState* out);
+void no_answer(uint32_t* result);
+void no_answer(KilnFlightReading* out);
+void no_answer(KilnLandingCheck* out);
+KilnResult flight_take_off(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightTakeOff*, KilnFlightState*);
+KilnResult flight_submit_velocity(KilnOwner owner, const KilnFlightVelocity*, uint32_t*);
+KilnResult flight_read(KilnOwner owner, const KilnFlightAuthority*, KilnFlightReading*);
+KilnResult flight_check_landing(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightLanding*, KilnLandingCheck*);
+KilnResult flight_land_checked(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightLanding*, KilnLandingCheck*);
+KilnResult flight_cancel_landing(KilnOwner owner, const KilnFlightAuthority*, KilnFlightState*);
 void flight_profiles_report(uint32_t reason, const std::string& why);
 void landing_report(uint32_t reason, const std::string& why);
 void flight_report(uint32_t reason, const std::string& why);
+void ridden_report(uint32_t reason, const std::string& why);
 
 void program_publish(std::vector<Op>&& ops);  // replaces what the program has not run yet
 struct ProgramCounters {
