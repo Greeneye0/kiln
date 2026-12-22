@@ -139,8 +139,7 @@ that should keep moving. A flight Kiln drives goes on during a one-shot, but the
 is over, so stop it before you land.
 
 A new body can take off once it has stood on the ground for a moment. Spawn it on the ground: one placed well above it can
-start in flight. A seat for a rider has to sit above the body's movement collider ([where the seat
-goes](../services/ride-seats.md#where-the-seat-goes)).
+start in flight.
 
 `ai.flight` tunes the flight of a body of your own (since 1.0; in C# `AIBlock.Flight`, a `FlightBlock`):
 

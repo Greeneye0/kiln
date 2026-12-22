@@ -13,7 +13,7 @@ namespace Paperwing;
 //   /paperwing off    takes the mount away.
 public sealed partial class PaperwingMod
 {
-    // A seat has to be above the creature's movement collider (1.45 m high here): a rider inside it can stop the climb.
+    // Where the rider sits, from the creature's feet.
     private static readonly AttachmentOffset Saddle = new(new Vector3(0, 1.7f, 0.08f), Quaternion.Identity);
     private const float SkyHeight = 80;
     private MountRun? _mount;

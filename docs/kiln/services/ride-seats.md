@@ -93,6 +93,8 @@ saddle. `RideSeats.End(ride, RideExit.SafeFall)` lets go at once: the rider fall
 and there is no fall damage until they stand, swim or hang on something.
 
 ```csharp
+using System.Numerics;
+
 private void TakeOffAtARun(RideSessionId ride, Vector3 way)
 {
     var snapshot = RideSeats.Inspect(ride);
@@ -118,22 +120,17 @@ private void LetGo(RideSessionId ride) => _ = RideSeats.End(ride, RideExit.SafeF
 The `Paperwing` sample (`mods/samples/Paperwing`) puts this together: `/paperwing ride` takes off at a run, steers by
 looking and lands, and `/paperwing sky` carries its rider 80 m up.
 
-### Where the seat goes
-
-A seat has to be above the creature's movement collider. A rider inside the creature's body can stop its climb: on a
-large test creature a seat 1.8 m up kept it from rising at all, and one at 2.6 m let it climb. Compare the seat with the
-collider height of your body block (`size`, `colliders`), and put it clearly above the top. Kiln moves a rider without a
-collision check of its own, so also keep the seat out of anything the creature flies close to.
-
 ### Moving the rider
 
 `RideSeats.Move(ride, offset)` moves the rider's place on the creature (since 1.0). It answers `Moving`, then `There`
 once confirmed; the newest place wins while an earlier one is on its way. `RideSnapshot.Offset` is the confirmed place and
-`MovingTo` the one asked for. An `End` while a move is pending is noted and follows by itself.
+`MovingTo` the one asked for. An `End` while a move is pending is noted and follows by itself. Kiln moves a rider without
+a collision check of its own, so keep the seat out of anything the creature flies close to.
 
 ### What happens to a rider and a creature in the air
 
-`SafeFall` below means: a natural fall, the glider can be used, and no fall damage until they stand or are in water.
+`SafeFall` below means: a natural fall, the glider can be used, and no fall damage until they stand, swim or hang on
+something (for at most a minute).
 The creature's lease is released in every case.
 
 | What happens | The rider | The creature | The mod sees |
@@ -213,8 +210,8 @@ water or a stone floor. It never searches for ground or moves the rider on a vol
 `End(ride)` lands first; see [above](#what-happens-to-a-rider-and-a-creature-in-the-air).
 
 Since 1.0 a rider who has got off can walk in the next step: Kiln stops holding their velocity and only keeps their fall
-harmless. That protection ends when Kiln sees them standing, when the game reports ground contact for a quarter second,
-when they are in water, or after 60 seconds. Ordinary damage still applies.
+harmless. That protection ends when Kiln sees them standing, when the game has had them on the ground, in water, climbing
+or on a hook for a quarter second, or after 60 seconds. Ordinary damage still applies.
 
 If the mount dies or disappears, an admin ends the ride, the mod unloads or another lease takes over while the
 creature is on the ground, Kiln has up to five seconds to set the rider down nearby. Without a suitable spot it releases
