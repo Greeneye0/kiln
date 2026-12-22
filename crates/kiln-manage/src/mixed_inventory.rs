@@ -19,8 +19,9 @@ use std::time::{Duration, Instant};
 
 /// Maximum DLL size read during full preview or full Doctor scans (matches `found::MAX_DLL`).
 pub const MAX_DLL_FULL: u64 = 64 * 1024 * 1024;
-/// Maximum DLL size read during bounded pre-Play quick Doctor checks (matches `doctor/quick.rs`).
-pub const MAX_DLL_QUICK: u64 = 8 * 1024 * 1024;
+/// Maximum DLL size read during bounded pre-Play quick Doctor checks: the same (0.2.0-dev.33.28; 8 MiB before, which
+/// passed over EML's 20 MB `dbghelp.dll` and ShroudForge's 10.7 MB one).
+pub const MAX_DLL_QUICK: u64 = MAX_DLL_FULL;
 
 /// How a file or folder participates in a package or game folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1806,7 +1807,7 @@ fn inspect_package_depth(
 }
 
 /// Inspects an installed game folder (`game_dir`) using the same component inventory rules.
-/// When `quick_budget` is `Some((start, budget))`, stays bounded (8 MiB DLL cap, no file hashing).
+/// When `quick_budget` is `Some((start, budget))`, stays bounded ([`MAX_DLL_QUICK`], no file hashing).
 pub fn inspect_game(
     game_dir: &Path,
     receipt: Option<&InstallReceipt>,
@@ -1871,7 +1872,7 @@ pub fn inspect_game(
         if !engines::is_proxy_name(name) {
             continue;
         }
-        // In quick mode, skip oversized DLLs (> 8 MiB) without misclassifying them.
+        // Skip oversized DLLs without misclassifying them.
         if meta.len() > max_dll {
             continue;
         }

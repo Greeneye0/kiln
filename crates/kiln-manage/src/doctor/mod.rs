@@ -36,6 +36,7 @@ pub mod admin;
 pub mod compat;
 pub mod depot;
 mod libraries;
+mod loader_read;
 pub mod missing_content;
 pub mod quick;
 pub mod server;
@@ -2276,8 +2277,7 @@ fn find_identified_ual_candidates(game: &Path) -> Vec<String> {
     let mut found = Vec::new();
     for rel in candidates {
         let Ok(Some(path)) = game_file(game, &rel) else { continue };
-        let Ok(Some(bytes)) = read_bounded(&path, 8 << 20) else { continue };
-        let class = crate::pe::inspect_bytes(&bytes);
+        let Ok(Some(class)) = loader_read::loader_class(&path, None) else { continue };
         if class.kind == crate::pe::ProxyKind::UltimateAsiLoader {
             let shown = path.strip_prefix(game)
                 .ok()

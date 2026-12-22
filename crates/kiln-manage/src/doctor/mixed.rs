@@ -107,8 +107,7 @@ pub(super) fn normalize_chain_rel(entry_path: &str) -> Option<String> {
 
 fn classify_standalone_eml_rel(game: &Path, rel: &str) -> Option<(String, Option<String>)> {
     let path = game_file(game, rel).ok()??;
-    let bytes = read_bounded(&path, 8 << 20).ok()??;
-    let class = crate::pe::inspect_bytes(&bytes);
+    let class = loader_read::loader_class(&path, None).ok()??;
     if class.kind != crate::pe::ProxyKind::Eml {
         return None;
     }

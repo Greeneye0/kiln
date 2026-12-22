@@ -475,22 +475,13 @@ pub fn is_pe64_dll(bytes: &[u8]) -> bool {
     parse(bytes).is_ok_and(|p| p.magic == PE32_PLUS && p.machine == IMAGE_FILE_MACHINE_AMD64 && p.characteristics & IMAGE_FILE_DLL != 0)
 }
 
+/// Where `needle` first is in `hay` (None for an empty needle). A loader DLL of 20 MB is searched for several markers
+/// before a start: `memchr`'s search, not a byte loop.
 pub(crate) fn contains(hay: &[u8], needle: &[u8]) -> Option<usize> {
-    let n = needle.len();
-    if n == 0 || hay.len() < n {
+    if needle.is_empty() {
         return None;
     }
-    let first = needle[0];
-    let tail = &needle[1..];
-    let end = hay.len() - n;
-    let mut i = 0;
-    while i <= end {
-        if hay[i] == first && &hay[i + 1..i + n] == tail {
-            return Some(i);
-        }
-        i += 1;
-    }
-    None
+    memchr::memmem::find(hay, needle)
 }
 
 /// Does `bytes` hold the ASCII text `s`, as 8-bit or as UTF-16LE text (Windows' wide strings), ASCII case ignored? A
@@ -669,12 +660,18 @@ pub(crate) fn inspect_bytes(b: &[u8]) -> ProxyClass {
 /// SteamAPI_RunCallbacks): Valve's Steamworks API, which every install has next to the game; the report names it so.
 pub const STEAMWORKS_DETAIL: &str = "Steam's Steamworks API (exports SteamAPI_Init), as the game ships it";
 
+/// The status poll, chain views and activations classify the same few DLLs again and again (a read, a sha256 and a
+/// parse of each): once per file while it is unchanged.
+static CLASSES: std::sync::LazyLock<crate::filecache::Memo<ProxyClass>> = std::sync::LazyLock::new(|| crate::filecache::Memo::new(256));
+
 /// What the file at `path` is (ProxyKind::None when it does not exist).
 pub fn classify_proxy(path: &Path) -> Result<ProxyClass> {
-    // the status poll, chain views and activations classify the same few DLLs again and again (a read, a sha256 and a
-    // parse of each): once per file while it is unchanged
-    static CLASSES: std::sync::LazyLock<crate::filecache::Memo<ProxyClass>> = std::sync::LazyLock::new(|| crate::filecache::Memo::new(256));
     CLASSES.get(path, classify_proxy_uncached)
+}
+
+/// What [`classify_proxy`] already found for the file at `path`, while it is unchanged. Reads nothing.
+pub(crate) fn known_class(path: &Path) -> Option<ProxyClass> {
+    CLASSES.peek(path)
 }
 
 fn classify_proxy_uncached(path: &Path) -> Result<ProxyClass> {
