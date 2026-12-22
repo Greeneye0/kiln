@@ -8750,6 +8750,55 @@
     {
       "version": "0.2.0-dev.33.27",
       "status": "next",
+      "title": "Long mod sounds play, long calculations no longer freeze the game on Linux",
+      "summary": "A bug-fix patch: mod sounds longer than a second play, a mod that calculates for a long time no longer freezes the game or server on Linux and Steam Deck, many mod maps at once draw whole, and the launcher opens only once. New features go to 1.0.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Mod sounds longer than a second play",
+          "text": "Spell effects, voice lines, narrations and music from mods that are longer than one second could stay silent. They play now, with nothing to reinstall.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Long calculations no longer freeze the game on Linux",
+          "text": "On Linux and Steam Deck with newer Proton and Wine versions, a mod stuck in a long calculation could freeze the whole game or server. The rest now keeps running. Mods also no longer get wrong numbers with Proton 10 on processors with AVX-512.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Many mod maps at once",
+          "text": "When mods show more maps than the game can draw in one frame, a map that does not fit is left out whole. Before, one was left half drawn. Thanks to Maskinen for finding it.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Undo after a mod reload",
+          "text": "An undo or redo that was still waiting when its mod reloaded no longer reverts what the mod did after the reload.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "One launcher at a time",
+          "text": "Starting the launcher while it already runs now shows the running one. Before, a second full window could open.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Moving Kiln's data folder",
+          "text": "Moving the data folder in the launcher no longer leaves a second copy of some files in the old place.",
+          "area": "launcher",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33.28",
+      "status": "planned",
       "title": "Fixes as they are reviewed",
       "summary": "A fix patch: fixes from players' reports, shipped as each is reviewed. New features go to 1.0.",
       "patch": true,
