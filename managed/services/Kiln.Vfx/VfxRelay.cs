@@ -584,18 +584,13 @@ internal static class VfxRelay
             HostLocal.TryGetValue(m.Token, out had);
             owner = Tokens.TryGetValue(m.Token, out var s) ? s.Owner : null;
         }
-        var outer = ModContext.CurrentMod;
-        ModContext.CurrentMod = owner;  // still its mod's: it ends when the mod unloads
-        try
+        // still its mod's: it ends when the mod unloads
+        ModInvoke.Run(owner, () =>
         {
             var h = PlayAgain(m, had);
             if (!h.IsNone)
                 lock (Lock) HostLocal[m.Token] = h;
-        }
-        finally
-        {
-            ModContext.CurrentMod = outer;
-        }
+        }, "a decal effect on the host");
     }
 
     // Under Lock: the play as it stands now, or null when nothing is left of a given lifetime.
