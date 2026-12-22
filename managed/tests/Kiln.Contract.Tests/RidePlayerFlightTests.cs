@@ -28,7 +28,7 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
         public int Acquires, Releases, Attaches, Ends, ForceEnds, Updates;
         public readonly List<uint> EndAs = [];
         public ulong Lease = 100;
-        public bool Released, LeaseLost;
+        public bool Released, LeaseLost, HoldLost;
 
         public bool Flight;                 // a flight record exists on the lease
         public FlightPhase Phase;
@@ -167,7 +167,7 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int HoldInstalled(ulong owner, ulong handle, uint* installed)
     {
-        *installed = 1;
+        *installed = S.HoldLost ? 0u : 1u;
         return 0;
     }
 
@@ -1022,6 +1022,25 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
         Step();
         Assert.Equal((RideStatus.Ended, reason), (Now(id).Status, Now(id).Reason));
         Assert.Equal((0, 1), (S.OldLands, S.Releases));
+    }
+
+    [Theory]
+    [InlineData(false, RideReason.ActionsUnavailable)]
+    [InlineData(true, RideReason.Forced)]
+    public void ALostActionHoldOrAnOperatorEndsTheRideInTheAirWithoutLandingFirst(bool operatorEnd, RideReason reason)
+    {
+        var id = Ride();
+        Fly(id);
+        if (operatorEnd)
+        {
+            RideSeats.RegisterOperatorCommand();
+            Assert.True(Commands.Execute(CommandSource.Console, $"rides end {id}").Ok);
+        }
+        else S.HoldLost = true;
+        Step(3);
+        Assert.Equal((RideStatus.Ended, reason), (Now(id).Status, Now(id).Reason));
+        Assert.Equal((0, 0, 1), (S.OldLands, S.Lands, S.Releases));
+        S.HoldLost = false;
     }
 
     [Fact]
