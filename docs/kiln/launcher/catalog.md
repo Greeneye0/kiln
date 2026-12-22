@@ -217,7 +217,7 @@ read the same result (`CheckReport`, also sent as the event `kiln://mod-updates`
 - **What you can do with a notice.** Open its page in the browser (a release page on github.com or the mod's files on
   nexusmods.com; Kiln builds the address itself and opens no other). A check never downloads, installs, switches or
   reloads a mod, and the version your profile uses stays the one you chose until you update it (or set it to
-  Automatic: "Installing updates", below). Text that comes from a provider (versions, names) is shown as plain text.
+  Automatic: "Updating your mods", below). Text that comes from a provider (versions, names) is shown as plain text.
 - **When it runs.** When you press **Check for updates** above your mods. Opening the Catalog asks Nexus Mods only
   (as before this check existed); GitHub sources then show what the last check remembered. The list first shows
   what the last check remembered, without asking anybody. Settings, Launcher, **Check for mod updates once a day**
@@ -245,37 +245,66 @@ Files: `<data>/updates/receipts.json` and `cache.json` ([contracts.md](contracts
 Tests: `cargo test -p kiln-manage --features full updates` (fake transport; no request leaves the PC),
 `launcher/tests/updates.spec.ts` (browser mock: `src/api/mockUpdates.ts`), `launcher/unit/updates.test.ts`.
 
-## Installing updates (direct builds)
-A launcher with its self-update installs mod updates from the notices; the Nexus Mods build does not (it shows the
-notice and its link, as above, and its front end is built without this part's screens and words).
+## Updating your mods
+The launcher you got from frostdev.io or GitHub updates itself, and it installs mod updates too. The launcher from
+Nexus Mods does not: it shows that a newer version is out, with a link to its page, and you add it yourself (drop the
+file on the launcher, or press **Mod Manager Download** on Nexus). Everything below is the launcher that updates itself.
 
 - **Update** on a mod's row updates it with one click. A window opens first only when there is something to answer:
-  Kiln cannot tell whether the version fits, servers and players need the same version, the profile belongs to a
-  server, mods have to change together, a mod's data is too big to copy, or there will be no way back because Settings
-  keeps no earlier version. A mod the download turns out to need is asked about before anything changes. **What's new**
-  opens the same window at any time, with what the author wrote about the version, as plain text.
+  Kiln can't tell whether the version fits, servers and players need the same version, the profile belongs to a server,
+  mods have to change together, a mod's data is too big to copy, or there will be no way back because Settings keeps no
+  earlier version. A mod the download turns out to need is asked about before anything changes. **What's new** opens the
+  same window at any time, with what the author wrote about the version, as plain text.
 - **Update all** lists what would change, with a switch per mod, then one button. It says how many of the mods Kiln
-  cannot judge, and **Leave them out** switches those off. While it works, **Cancel** stops what is not in yet, and
+  can't judge, and **Leave them out** switches those off. While it works, **Cancel** stops what is not in yet, and
   **Keep going in the background** closes only the window. The result names what went in and what did not, with **Try
   again** where trying again can help. Each mod stands for itself: one that fails, or a cancel, takes nothing back that
   went in. A question about who made a mod is answered for that mod alone.
+- **Open page** instead of Update means Kiln can't download that version for you, for example because the release has no
+  checksum, or because it is on Nexus Mods, which lets only Premium members download from an app. A newer copy found only
+  in someone's Crucible pack is the pack creator's: Kiln asks before it installs it, unless you installed that pack and
+  the copy names the same authors.
 - A check that failed or is old says **Couldn't check**, and offers no Update. **Check again** asks that mod's source at
   once and leaves the other mods' sources alone (**Check for updates** waits a while after a failure).
 - While the game runs, the update is downloaded and waits: "Ready. It goes in when you close the game.", with
   **Cancel**. Play is never held up. When the launcher is closed before the game, the update goes in at its next start.
-- **Undo** is in the message after an update, in the mod's menu and details (**Go back to 1.0.0**) and in **What
-  changed**. When the mod's data changed since, Kiln asks whether to keep today's data or use the data from before,
-  and names the other profiles that share it. A mod that failed at the last start with the version an update brought has
-  **Go back to 1.0.0** in its row.
-- Per mod: **Automatic**, **Ask me** (the default) or **Stay on** this version. Settings > Mods & profiles > **Update
-  mods by themselves** is off by default; with it on, a second switch covers the mods a server and its players need in
-  the same version.
 - A modpack's mod **updates with the pack**. **Manage it myself** takes it over; the pack then leaves it alone
   ([crucible.md](crucible.md), "Instances").
 
+### Undo, and going back
+**Undo** is in the message after an update and in **What changed**, which lists the last updates. **Go back to 1.0.0**
+is in the mod's menu and details, and in its row when it failed at the last start with the version the update brought.
+
+| | At an update | At Undo or Go back |
+|---|---|---|
+| The version you had | stays in your Library | is in your profile again |
+| The mod's settings | copied | the old ones come back; the newer ones are kept and return with the newer version |
+| The mod's own data | copied, up to 64 MB; over that there is no copy, and Kiln says so first | if it changed since the update, you choose **Keep today's data** or **Use the data from before** |
+| Worlds, characters, saves | never touched | never touched |
+
+A version you went back from isn't offered again; you can still pick it in the mod's menu. Settings > Mods & profiles >
+**Earlier versions to keep** says how many Kiln keeps; with 0 there is no way back.
+
+### Updates that install themselves
+Off until you switch on Settings > Mods & profiles > **Update mods by themselves**. Then set a mod to **Automatic** in
+its details (the others stay on **Ask me**; **Stay on** a version stops the offer). Kiln checks once a day, never holds
+up Play, and says what it updated. It installs a version by itself only when all of this is true:
+
+- the last check succeeded, within a day;
+- the version has been out for at least a day;
+- the author's release says it loads on your Kiln, and it comes from the same place and account as your copy and names
+  the same authors (a GitHub release with `kiln-release.json`, see [catalog-authors.md](catalog-authors.md));
+- it is a higher version and the mod's data is small enough to copy;
+- it adds no new mod, and any mod that has to change with it may install itself too;
+- Settings keeps at least one earlier version;
+- it is not from Nexus Mods or a Crucible pack, no modpack brings the mod, and the profile is not a server's;
+- the game is closed and the launcher is doing nothing else.
+
+A mod that a server and its players need in the same version waits for you, unless the second switch is on. When a mod
+set to Automatic waits, its details say why.
+
 ### On a server
-A server's Mods page has the same **Update**, **Update all**, window, words and **What changed** (direct builds;
-`kiln_manage::updates::apply::server`). The new version is downloaded into the Library once, and its fit is judged
+A server's Mods page has the same **Update**, **Update all**, window, words and **What changed**. The new version is downloaded into the Library once, and its fit is judged
 against the Kiln on that server. Kiln never starts, stops or restarts a server for an update.
 
 - **A running server** (on this PC or over SSH, with a Kiln.Admin that takes staged updates): "Ready. Live at the next
@@ -307,6 +336,9 @@ against the Kiln on that server. Kiln never starts, stops or restarts a server f
   says what went in, however many servers there are.
 - A server that does not answer, is too old, refuses, has no room or may not write its folder gets one sentence with
   what to do.
+
+Code: `crates/kiln-manage/src/updates/` (`apply`, `before`, `history`, `choice`, `auto`), built only with the
+launcher's self-update; the screens are `launcher/src/modInstall/`.
 
 ## Rolling back an update (since 0.2.0-dev.29)
 When you update a mod (drop its new version on the launcher, add it from the Catalog, or pick another version with
@@ -375,7 +407,7 @@ ShroudForge, SET, Greeneye, Flame, XHL and the other loaders' mods.
   live in your profile and are not tied to a version: a roll back leaves them as they are. The same holds for mods that run from their Library folder and keep no files in the game folder.
 - **Update notices.** Kiln checks the newest version you have in your Library, kept ones included, so after a roll back
   the version you rolled back from is not offered to you again as an update; a newer upload still is. A notice can't
-  be dismissed or pinned (there is no such switch yet).
+  be dismissed. In a launcher that updates itself, **Stay on** a version (the mod's details) ends the offer.
 - **Another profile** never uses a kept version unless you pick it: switching the mod on there takes the newest version
   that is not a kept one. A kept version belongs to the profile it was kept in: only that profile offers **Roll back
   to** it, another profile's update or roll back of the same mod never takes it, and the settings a roll back brings

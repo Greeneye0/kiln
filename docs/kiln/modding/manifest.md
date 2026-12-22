@@ -324,8 +324,10 @@ the browser opens. `kiln.mod.json` is read alike from a mod folder and a `.kiln`
 
 ## Where new versions are published (`updates`, since 0.2.0-dev.28)
 `updates` tells Kiln where to look for a newer version of the mod. The launcher and `kiln updates check`
-([cli.md](cli.md)) read it and show a notice with a link to the release page. That is all they do with it: nothing is
-downloaded, installed or switched on by a check, and the game never looks for a version or makes a request. The one thing
+([cli.md](cli.md)) read it. A check only reads: nothing is downloaded, installed or switched on by it, and the game
+never looks for a version or makes a request. A launcher that updates itself can then install what the check found
+([catalog-authors.md](../launcher/catalog-authors.md#updates-from-github-releases)); otherwise the player gets a link
+to the release page. The one thing
 it reads here is the number of a Nexus Mods page, for the link of a mod without a [`url`](#the-mods-own-page-url). A mod
 loads the same with or without the key.
 

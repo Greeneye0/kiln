@@ -1,9 +1,11 @@
 # Update checks for mods
 
-Kiln can tell a player that a newer version of an installed mod is published. It tells, with a link to the page; it
-never downloads or installs a version. Two things run a check: the launcher (above the mod list, and once a day when
-the player switches that on; [../launcher/catalog.md](../launcher/catalog.md), "Update notices") and
-`kiln updates check` ([cli.md](cli.md)). Nothing in the game makes a request.
+Kiln can tell a player that a newer version of an installed mod is published. Two things run a check: the launcher
+(above the mod list, and once a day when the player switches that on or lets mods update by themselves;
+[../launcher/catalog.md](../launcher/catalog.md), "Update notices") and `kiln updates check` ([cli.md](cli.md)). A check
+only reads: it downloads nothing and installs nothing. The launcher that updates itself can then install the version
+it found ([what a release needs for that](../launcher/catalog-authors.md#updates-from-github-releases)); the launcher
+from Nexus Mods and `kiln` give a link to the page. Nothing in the game makes a request.
 
 ## Making your mod checkable
 Publish releases on GitHub and name the repository in the mod's root manifest (`kiln.mod.json`, `native.json`, or a

@@ -2,8 +2,8 @@
 //! notices"). One command, `updates_check`, and one event, `kiln://mod-updates`, with the same payload (the
 //! `CheckReport` of `kiln updates check --json`): the Catalog page and the main screen's mod list both read it.
 //!
-//! A check ends in a notice and a link. Nothing here downloads a mod, installs one, changes a profile or reloads
-//! anything. GitHub sources are read anonymously (no credential can be sent: kiln_manage::updates::github); mods
+//! A check only reads: it downloads no mod, installs none, changes no profile and reloads nothing (what installs an
+//! update is mod_updates.rs, in a build with the self-update). GitHub sources are read anonymously (no credential can be sent: kiln_manage::updates::github); mods
 //! installed from Nexus Mods are checked through the launcher's own catalog, with the player's sign-in when there is
 //! one, as before.
 //!
