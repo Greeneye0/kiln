@@ -25,6 +25,7 @@ KilnApi api{};
 const KilnApi* g_api = &api;
 KilnOwner g_owner = 7;
 void logf(int, const char*, ...) {}
+uint64_t now_ms() { return 0; }
 void input_set_chat_sink(const ChatInputSink*) { std::abort(); }
 void input_set_chat_pad(ChatPadFn) { std::abort(); }
 void chat_log_sensitive(const chat_sensitive::Names&) {}
