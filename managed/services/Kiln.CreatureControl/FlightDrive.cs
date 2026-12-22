@@ -266,14 +266,14 @@ public static unsafe partial class CreatureControl
     /// <see cref="FlightResult.NoAuthority"/>.</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
-    public static FlightResult DriveFlight(ControlLeaseSnapshot authority, FlightVelocity velocity)
+    public static FlightResult DriveFlightVelocity(ControlLeaseSnapshot authority, FlightVelocity velocity)
     {
         ArgumentNullException.ThrowIfNull(authority);
         if (!FiniteFlightVector(velocity.MetresPerSecond) || !FiniteFlightVector(velocity.Look))
             throw new ArgumentException("the flight velocity and look must be finite", nameof(velocity));
-        if (!ModContext.TryCallerOrRetired("CreatureControl.DriveFlight", out var mod)) return FlightResult.NoAuthority;
-        Services.RequireTickThread("CreatureControl.DriveFlight");
-        if (ModContext.LateCall("CreatureControl.DriveFlight", mod)) return FlightResult.NoAuthority;
+        if (!ModContext.TryCallerOrRetired("CreatureControl.DriveFlightVelocity", out var mod)) return FlightResult.NoAuthority;
+        Services.RequireTickThread("CreatureControl.DriveFlightVelocity");
+        if (ModContext.LateCall("CreatureControl.DriveFlightVelocity", mod)) return FlightResult.NoAuthority;
         var table = PlayerFlight(Entry.DriveVelocity);
         if (table == null || table->DriveVelocity == null) return FlightResult.Unavailable;
         var request = new CreatureControlNative.FlightVelocityCommand
@@ -282,7 +282,7 @@ public static unsafe partial class CreatureControl
             Velocity = velocity.MetresPerSecond, Look = velocity.Look,
         };
         var result = (uint)FlightResult.NotReady;  // an unwritten result is not a yes
-        Check(table->DriveVelocity(OwnerOf(mod), &request, &result), "CreatureControl.DriveFlight");
+        Check(table->DriveVelocity(OwnerOf(mod), &request, &result), "CreatureControl.DriveFlightVelocity");
         return (FlightResult)result;
     }
 

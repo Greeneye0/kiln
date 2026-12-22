@@ -227,7 +227,7 @@ public sealed unsafe class PlayerFlightTests
         {
             var takeOff = CreatureControl.TakeOff(Authority, default);
             Assert.Equal(FlightResult.Unavailable, takeOff.Result);
-            Assert.Equal(FlightResult.Unavailable, CreatureControl.DriveFlight(Authority, new FlightVelocity(Vector3.UnitX, Vector3.UnitX)));
+            Assert.Equal(FlightResult.Unavailable, CreatureControl.DriveFlightVelocity(Authority, new FlightVelocity(Vector3.UnitX, Vector3.UnitX)));
             var reading = CreatureControl.ReadFlight(Authority);
             Assert.Equal(FlightResult.Unavailable, reading.Result);
             Assert.Equal(FlightResult.Unavailable, reading.TakeOff);
@@ -273,7 +273,7 @@ public sealed unsafe class PlayerFlightTests
         kiln.Run(() =>
         {
             _ = CreatureControl.TakeOff(Authority, default);
-            _ = CreatureControl.DriveFlight(Authority, new FlightVelocity(Vector3.UnitX, Vector3.UnitX));
+            _ = CreatureControl.DriveFlightVelocity(Authority, new FlightVelocity(Vector3.UnitX, Vector3.UnitX));
             _ = CreatureControl.ReadFlight(Authority);
             _ = CreatureControl.CheckLanding(Authority);
             _ = CreatureControl.Land(Authority, default);
@@ -334,7 +334,7 @@ public sealed unsafe class PlayerFlightTests
         kiln.Run(() =>
         {
             var velocity = new Vector3(90, -40, 3);
-            Assert.Equal(FlightResult.Accepted, CreatureControl.DriveFlight(Authority, new FlightVelocity(velocity, new Vector3(0, 0, 1))));
+            Assert.Equal(FlightResult.Accepted, CreatureControl.DriveFlightVelocity(Authority, new FlightVelocity(velocity, new Vector3(0, 0, 1))));
             Assert.Equal(88u, _stub.LastVelocity.Size);
             Assert.Equal(0u, _stub.LastVelocity.Flags);
             Assert.Equal(velocity, _stub.LastVelocity.Velocity);
@@ -343,7 +343,7 @@ public sealed unsafe class PlayerFlightTests
             Assert.Equal(Authority.TransitionSequence, _stub.LastVelocity.Authority.TransitionSequence);
 
             _stub.NextDriveResult = (uint)FlightResult.NotReady;
-            Assert.Equal(FlightResult.NotReady, CreatureControl.DriveFlight(Authority, default(FlightVelocity)));
+            Assert.Equal(FlightResult.NotReady, CreatureControl.DriveFlightVelocity(Authority, default(FlightVelocity)));
         });
     });
 
@@ -527,7 +527,7 @@ public sealed unsafe class PlayerFlightTests
         kiln.Run(() =>
         {
             Assert.Throws<ArgumentNullException>(() => CreatureControl.TakeOff(null!, default));
-            Assert.Throws<ArgumentNullException>(() => CreatureControl.DriveFlight(null!, default(FlightVelocity)));
+            Assert.Throws<ArgumentNullException>(() => CreatureControl.DriveFlightVelocity(null!, default(FlightVelocity)));
             Assert.Throws<ArgumentNullException>(() => CreatureControl.ReadFlight(null!));
             Assert.Throws<ArgumentNullException>(() => CreatureControl.CheckLanding(null!));
             Assert.Throws<ArgumentNullException>(() => CreatureControl.CheckLanding(null!, default(FlightLanding)));
@@ -538,8 +538,8 @@ public sealed unsafe class PlayerFlightTests
             Assert.Throws<ArgumentException>(() => CreatureControl.TakeOff(Authority, new FlightTakeOff { Style = (TakeOffStyle)2 }));
             Assert.Throws<ArgumentException>(() => CreatureControl.TakeOff(Authority,
                 new FlightTakeOff { Mode = FlightMode.Momentum, Momentum = new(2, 90) }));  // needs Profile
-            Assert.Throws<ArgumentException>(() => CreatureControl.DriveFlight(Authority, new FlightVelocity(new(float.NaN, 0, 0), default)));
-            Assert.Throws<ArgumentException>(() => CreatureControl.DriveFlight(Authority, new FlightVelocity(default, new(0, float.PositiveInfinity, 0))));
+            Assert.Throws<ArgumentException>(() => CreatureControl.DriveFlightVelocity(Authority, new FlightVelocity(new(float.NaN, 0, 0), default)));
+            Assert.Throws<ArgumentException>(() => CreatureControl.DriveFlightVelocity(Authority, new FlightVelocity(default, new(0, float.PositiveInfinity, 0))));
             Assert.Throws<ArgumentException>(() => CreatureControl.CheckLanding(Authority, new FlightLanding { Site = new(double.NaN, 0, 0) }));
             Assert.Throws<ArgumentException>(() => CreatureControl.Land(Authority, new FlightLanding { Style = (LandingStyle)2 }));
         });
@@ -555,7 +555,7 @@ public sealed unsafe class PlayerFlightTests
             try
             {
                 Assert.Throws<InvalidOperationException>(() => CreatureControl.TakeOff(Authority, default));
-                Assert.Throws<InvalidOperationException>(() => CreatureControl.DriveFlight(Authority, default(FlightVelocity)));
+                Assert.Throws<InvalidOperationException>(() => CreatureControl.DriveFlightVelocity(Authority, default(FlightVelocity)));
                 Assert.Throws<InvalidOperationException>(() => CreatureControl.ReadFlight(Authority));
                 Assert.Throws<InvalidOperationException>(() => CreatureControl.CheckLanding(Authority));
                 Assert.Throws<InvalidOperationException>(() => CreatureControl.CheckLanding(Authority, default(FlightLanding)));
@@ -573,7 +573,7 @@ public sealed unsafe class PlayerFlightTests
     private static readonly (string Name, Func<string> Call)[] Members =
     [
         ("take off", () => $"{CreatureControl.TakeOff(Authority, default).Result}"),
-        ("drive", () => $"{CreatureControl.DriveFlight(Authority, new FlightVelocity(Vector3.UnitX, Vector3.UnitX))}"),
+        ("drive", () => $"{CreatureControl.DriveFlightVelocity(Authority, new FlightVelocity(Vector3.UnitX, Vector3.UnitX))}"),
         ("read", () =>
         {
             var r = CreatureControl.ReadFlight(Authority);

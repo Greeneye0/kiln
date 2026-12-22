@@ -34,6 +34,8 @@ public static unsafe partial class CreatureControl
         public const string Flight = "creature_control.flight";
         /// <summary>Controlled landing on a chosen surface works (<see cref="LandFlight"/>).</summary>
         public const string Landing = "creature_control.flight.landing";
+        /// <summary>A player can fly on a creature: take-off and velocity flight for a ridden body.</summary>
+        public const string Ridden = "creature_control.flight.ridden";
         /// <summary>Flight can start without an explicit profile, from the body's spawned speed and declared limits.</summary>
         public const string FlightProfiles = "creature_control.flight.profiles";
 
@@ -50,6 +52,7 @@ public static unsafe partial class CreatureControl
                 ReportMissing(Ground, "kiln.creature_control with ground drive is not loaded");
             ReportMissing(Flight, "kiln.creature_control with scripted flight is not available");
             ReportMissing(Landing, "kiln.creature_control with controlled landing is not available");
+            ReportMissing(Ridden, "kiln.creature_control with flight for a rider is not available");
             ReportMissing(FlightProfiles, "kiln.creature_control with default flight profiles is not available");
         }
 
