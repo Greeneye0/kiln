@@ -188,7 +188,7 @@ public static unsafe class PadRumble
         };
         var handle = 0UL;
         var calling = Assembly.GetCallingAssembly();
-        if (!UiModCalls.TryCaller("PadRumble.Play", out var mod)) return default;  // a late call plays nothing, not even as Kiln's own
+        if (!UiModCalls.TryThreadsMod("PadRumble.Play", out var mod)) return default;  // a late call plays nothing, not even as Kiln's own
         mod ??= ModAttribution.Calling("PadRumble.Play", calling);
         if (UiModCalls.Late("PadRumble.Play", mod)) return default;
         if (mod is not null && !Watch(mod)) return default;

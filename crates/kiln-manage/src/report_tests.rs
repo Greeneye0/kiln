@@ -4086,7 +4086,9 @@ fn review_k1k3_allocator_requires_a_known_side_and_valid_pass_time() {
         applied_pass(&f, target, crate::util::now_unix() as u64, beastmaster());
         assert!(crate::sf_startup::applied(&f.game).is_none(), "unknown target must not guess the client's side");
     }
-    for at in [u64::MAX, crate::util::now_unix() as u64 + 121] {
+    // a minute past the slack: `applied` reads the clock again later, and at `+ 121` a second ticking between the two
+    // reads made the time no longer future (doctor-verify-3325: failed once on a PC run)
+    for at in [u64::MAX, crate::util::now_unix() as u64 + crate::sf_startup::BOOT_SLACK + 60] {
         applied_pass(&f, "enshrouded", at, beastmaster());
         assert!(crate::sf_startup::applied(&f.game).is_none(), "invalid/future time must not bypass the data guard: {at}");
     }

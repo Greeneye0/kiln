@@ -217,20 +217,27 @@ public static class NpcBlocksApi
     extension(Blocks)
     {
         /// <summary>A brain for blocks in data files to name: <c>"brain": "name"</c>. Call in <c>OnLoad</c>. Names are
-        /// shared by every mod: the last registration of a name is the one kept. Read it back with
+        /// shared by every mod: the last registration of a name is the one kept, until its mod unloads. A late call (code of
+        /// a mod that already unloaded) registers nothing, here and in the pickers below. Read it back with
         /// <see cref="FindBrain"/>; <c>Blocks.Brains</c> lists them all.</summary>
         /// <seealso cref="FindBrain"/>
-        public static void Brain(string name, Func<NpcBrain> make) => NpcRuntime.Named(NpcRuntime.Brains, name, make);
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly
+        public static void Brain(string name, Func<NpcBrain> make) =>
+            NpcRuntime.Named(NpcRuntime.Brains, name, make, "Blocks.Brain", System.Reflection.Assembly.GetCallingAssembly());
 
         /// <summary>A target picker for data files: <c>"pickTarget": "name"</c>. Read it back with
         /// <see cref="FindTarget"/>.</summary>
         /// <seealso cref="FindTarget"/>
-        public static void Target(string name, Func<NpcView, EntityId> pick) => NpcRuntime.Named(NpcRuntime.Targets, name, pick);
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly
+        public static void Target(string name, Func<NpcView, EntityId> pick) =>
+            NpcRuntime.Named(NpcRuntime.Targets, name, pick, "Blocks.Target", System.Reflection.Assembly.GetCallingAssembly());
 
         /// <summary>An attack picker for data files: <c>"pickAttack": "name"</c>. Read it back with
         /// <see cref="FindAttackPicker"/>.</summary>
         /// <seealso cref="FindAttackPicker"/>
-        public static void AttackPicker(string name, Func<NpcView, string?> pick) => NpcRuntime.Named(NpcRuntime.AttackPicks, name, pick);
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly
+        public static void AttackPicker(string name, Func<NpcView, string?> pick) =>
+            NpcRuntime.Named(NpcRuntime.AttackPicks, name, pick, "Blocks.AttackPicker", System.Reflection.Assembly.GetCallingAssembly());
 
         /// <summary>A rule condition for data files: <c>{ "custom": "name" }</c>. Runs on the tick thread, as <see cref="Is.Custom"/>.
         /// The same registry as <see cref="Arsenals.Condition"/>: read it back with <see cref="Arsenals.FindCondition"/>.</summary>
@@ -644,14 +651,23 @@ internal static class NpcRuntime
     // Data definitions may compile with no mod on the stack. Keep the registration's exact owner
     // beside its callback, including registrations made from shared libraries.
     private static readonly Dictionary<(object Table, string Name), ModContext> NamedOwners = [];
-    internal static void Named<T>(Dictionary<string, T> table, string name, T value)
+
+    // Whose name it is: the mod whose callback runs on this thread; with no mod on it (a live mod's own thread, a timer, an
+    // await), the mod whose code the callback is, else the calling code's (1.0, decision 3), so the mod's unload takes it. The
+    // name itself carries no owner: data finds it as before. A late call (code of a mod that already unloaded) names nothing:
+    // it replaced the next load's code with the gone one's, for good. The unloading instance's own call gets 33.23's argument
+    // checks, then names nothing.
+    internal static void Named<T>(Dictionary<string, T> table, string name, T value, string api = "Blocks.Brain",
+        System.Reflection.Assembly? calling = null) where T : Delegate
     {
+        if (!ModContext.TryCallerOrRetired(api, calling, out var caller, value)) return;
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(value);
+        if (ModContext.LateCall(api, caller)) return;
         lock (Gate)
         {
             var key = (table, name);
-            if (ModContext.CurrentMod is { } owner)
+            if (caller is { } owner)
             {
                 if (owner.Unloading || !owner.Alive) return;
                 void Remove()

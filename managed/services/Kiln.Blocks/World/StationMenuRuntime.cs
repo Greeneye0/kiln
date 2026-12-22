@@ -207,7 +207,9 @@ internal static class StationMenuRuntime
 
     internal static MenuDefinitionResult Define(BlockHandle<StationBlock> station, StationMenuDefinition definition)
     {
-        if (!ModContext.TryCaller("StationMenus.Define", out var caller)) return LateDefine;  // on any thread, before anything is checked or stored
+        // A late call (code of a mod that already unloaded): on any thread, before anything is checked or stored. The unloading
+        // instance's own call gets 0.2.0-dev.33.23's checks and throws; TryCallerOwner then stores nothing.
+        if (!ModContext.TryCallerOrRetired("StationMenus.Define", out var caller)) return LateDefine;
         ArgumentNullException.ThrowIfNull(station);
         ArgumentNullException.ThrowIfNull(definition);
         Services.RequireTickThread("StationMenus.Define");
@@ -220,7 +222,7 @@ internal static class StationMenuRuntime
         try { menu = StationMenuCompiler.Check(caller.Info.Id, definition.Key, info.Mod, definition.Tabs, "definition."); }
         catch (StationMenuCompiler.MenuError e) { throw new ArgumentException($"{e.Field}: {e.Message}", nameof(definition)); }
         StationMenuStore.RequireStore();
-        if (!BlocksBridge.TryCallerOwner("StationMenus.Define", out var owner)) return LateDefine;  // it went meanwhile
+        if (!BlocksBridge.TryCallerOwner("StationMenus.Define", out var owner)) return LateDefine;  // the unloading instance, or it went meanwhile
         Start();
         Hook();
         Cleanup();

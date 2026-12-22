@@ -213,7 +213,8 @@ public static class PlayerData
 
 /// <summary>
 /// Data the calling mod attaches to an entity (Forge's capabilities / data attachments). It lives as long as the entity:
-/// destroyed entities lose it (checked every second), and entities the game saves get it back after a restart.
+/// destroyed entities lose it (checked every second), entities the game saves get it back after a restart, and an object of
+/// the world itself gets it back when its area loads again.
 /// </summary>
 /// <remarks>
 /// <para>How it survives a restart: the game renumbers entities on load and keeps no id of its own, so Kiln stores each
@@ -230,7 +231,7 @@ public static class PlayerData
 /// <see cref="NotSupportedException"/>, as before), which is why the members are not marked with it.</para>
 /// <para>A late call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) reads,
 /// writes and deletes nothing and does not throw: each member says what it answers. Code Kiln still runs for the mod while
-/// it unloads saves, removes (<see cref="Remove"/>, not <see cref="Clear"/>) and reads, as with <see cref="WorldData"/>.
+/// it unloads saves, removes (<see cref="Remove"/>, <see cref="Clear"/>) and reads, as with <see cref="WorldData"/>.
 /// Since 1.0.</para>
 /// </remarks>
 public static class EntityData
@@ -318,8 +319,8 @@ public static class EntityData
     public static bool Clear(EntityId entity)
     {
         if (Keys(entity, "EntityData.Clear", create: false) is not (_, var mod, _)) return false;
-        // the retired instance gets the checks, then nothing: Clear is not among the saves that act again for it
-        if (ModContext.LateCall("EntityData.Clear", mod)) return false;
+        // the retired instance deletes its data as Remove does, unless the mod's next load already runs
+        if (!mod.Alive && !WorldStore.RetiredMayWrite("EntityData.Clear", mod)) return false;
         return SavesRuntime.Store.Entities.Find(entity)?.ByMod.Remove(mod.Info.Id) == true;
     }
 
@@ -348,9 +349,9 @@ public static class EntityData
     }
 
     /// <summary>Loaded attachments of the calling mod still waiting for their entity: saved with the world, not matched to a
-    /// loaded entity yet (the world loads its entities for some seconds after it starts; Kiln matches for 10 minutes). Before
-    /// 0.2.0-dev.29.15 it counted every mod's. 0 for a late call (the calling mod has unloaded: its thread, timer or await;
-    /// since 1.0).</summary>
+    /// loaded entity yet, or on a world object whose area has unloaded. They are kept, and Kiln looks for their entities
+    /// all session; a world object loads only while a player is near. Before 0.2.0-dev.29.15 it counted every mod's. 0 for
+    /// a late call (the calling mod has unloaded: its thread, timer or await; since 1.0).</summary>
     [TickThreadOnly]
     public static int Waiting
     {
@@ -396,6 +397,7 @@ public static class EntityData
             if (!store.Watch(mod)) return null;  // its objects are frozen when it unloads; a gone mod keeps nothing
             store.JsonFor(mod);
         }
+        InstanceCommand.Ensure();  // /instances entities
         if (e.IsNone) return (store, mod, null);
         var rec = create ? store.Entities.Attach(e) : store.Entities.FindOrMatch(e);
         if (rec == null) return (store, mod, null);

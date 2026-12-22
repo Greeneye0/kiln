@@ -445,7 +445,11 @@ public static partial class Render
         if (table != null)
         {
             var rc = table->TextureCreate(UiModCalls.OwnerId(owner), (uint)width, (uint)height, &handle);
-            if (rc == 6) throw new InvalidOperationException("the mod is unloading");
+            if (rc == 6)
+            {
+                UiModCalls.Refuse(owner);
+                return RenderTexture.OfUnloadedMod(width, height, name);
+            }
             if (rc != 0 || handle == 0)
             {
                 handle = 0;

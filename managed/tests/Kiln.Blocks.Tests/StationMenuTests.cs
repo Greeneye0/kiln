@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AffixBlockFace;
+using Kiln.TestKit;
 using Xunit;
 
 namespace Kiln.BlockTests;
@@ -471,13 +472,57 @@ public sealed class StationMenuTests : IDisposable
         var answers = new List<MenuDefinitionResult>();
         Kiln.TestKit.LateCalls.LateCall(mod, () => answers.Add(StationMenus.Define(forge, new StationMenuDefinition { Key = "m", Tabs = [Tab("b", Set("s"))] })),
             () => (_store.Layers.Count, StationMenuStore.Generation));
-        Assert.Equal(3, answers.Count);
+        Assert.Equal(3, answers.Count);  // (every thread is the tick thread here; off it, the unloading instance: the next test)
         Assert.All(answers, a =>
         {
             Assert.False(a.Ok);
             Assert.StartsWith("Refused: ", a.Reason);
             Assert.Null(a.Registration);
         });
+    }
+
+    // The unloading instance's own call (Kiln running the mod's code as it unloads): 0.2.0-dev.33.23's checks in its order, each
+    // throwing as there, then nothing is stored (DECISIONS "Late calls R6", rule (b)). It answered before any check.
+    [Fact]
+    public void The_retired_instances_Define_gets_33_23s_checks_and_throws_and_then_stores_nothing()
+    {
+        var forge = Station(Ledger("retired-menu"), "forge", new StationBlock { Name = "Forge", Kind = StationKind.Forge, Processing = new ProcessingBlock() });
+        var shared = Station(Ledger("retired-menu2"), "bench", new StationBlock { Name = "Bench", Kind = StationKind.Workbench });
+        var mod = Context("retired-menu", 7);
+        var good = new StationMenuDefinition { Key = "m", Tabs = [Tab("b", Set("s"))] };
+        static string Show(MenuDefinitionResult r) => $"{r.Ok} {r.Reason}";
+        Func<string>[] calls =
+        [
+            () => Show(StationMenus.Define(forge, good)),
+            () => Show(StationMenus.Define(null!, good)),
+            () => Show(StationMenus.Define(forge, null!)),
+            () => Show(StationMenus.Define(shared, good)),
+            () => Show(StationMenus.Define(forge, good with { Tabs = [] })),
+        ];
+        List<string> Under(LateCallShapes shape) => calls.Select(call =>
+        {
+            var answer = "";
+            Kiln.TestKit.LateCalls.LateCall(mod, () => answer = NamedCodeReads.TickThreadBackend.Try(call), () => (_store.Layers.Count, StationMenuStore.Generation), shape);
+            return answer;
+        }).ToList();
+        var previous = Backend.Current;
+        Backend.Current = new NamedCodeReads.TickThreadBackend(previous, Thread.CurrentThread);
+        try
+        {
+            const string Late = "False Refused: the calling mod has unloaded (a late call), so nothing was defined";
+            const string NoStation = "ArgumentNullException: Value cannot be null. (Parameter 'station')", NoDefinition = "ArgumentNullException: Value cannot be null. (Parameter 'definition')";
+            const string OffTick = "InvalidOperationException: StationMenus.Define must be called on the tick thread (use Scheduler.Post)";
+            var onTick = Under(LateCallShapes.OnTick);
+            Assert.Equal([Late, NoStation, NoDefinition], onTick.Take(3));
+            Assert.StartsWith($"ArgumentException: station {shared} has no workshop of its own", onTick[3]);
+            Assert.Matches("^ArgumentException: .*at least one tab", onTick[4]);
+            Assert.Equal([OffTick, NoStation, NoDefinition, OffTick, OffTick], Under(LateCallShapes.DeadOnWorker));
+            Assert.Equal([Late, Late, Late, Late, Late], Under(LateCallShapes.NullUnderFlow));
+            _store.Available = false;
+            Assert.StartsWith("KilnUnavailableException: stationmenus.store is not available", Under(LateCallShapes.OnTick)[0]);
+        }
+        finally { Backend.Current = previous; }
+        Assert.Empty(_store.Layers);
     }
 
     [Fact]

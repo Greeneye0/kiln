@@ -141,7 +141,8 @@ few species leave each other alone (Vukahs and wild beasts). kiln.npcai answers 
    seconds (0.5) for up to 256 candidates within 1.25 × max(sight, 8 metres); false makes it ignore that one (neutral) until asked again. The game's targeting reads the
    answer. Calls are posted through the owning mod's scheduler; no managed delegate runs in a native faction hook. An exception disables that creature's filter and clears its answers. In JSON a name: `"senseFilter": "tokens"` with `Blocks.SenseFilter("tokens", (npc, other) => ...)` in `OnLoad`.
    Read it back (since 1.0): `Blocks.FindSenseFilter("tokens")` finds the filter as the calling mod's data files find that name (its own
-   `"<mod>:tokens"` first, else the name as kept; another mod's by `"<its mod>:tokens"`) and says whose it is, never the code (a
+   `"<mod>:tokens"` first, else the name as kept; another mod's by `"<its mod>:tokens"`, and by `"tokens"` too when that mod registered it
+   from its own thread, a timer or an await, as before 1.0) and says whose it is, never the code (a
    `NamedCodeInfo`: `Name` as kept, `Mod`, `Mine`, `DisplayName`); `Blocks.SenseFilters` lists every one by that name. Null (and not
    listed) for none, once its mod unloaded, and for a late call. Any thread.
    **`Factions.RelatePair(who, other, relation, seconds)`** (since 0.2.0-dev.33.2) sets the same kind of answer from code, for any creature with a

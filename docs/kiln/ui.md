@@ -255,11 +255,13 @@ player put it (GitHub issue 146). The same units as `UiWindowOptions.Position` a
 | `UiScreenOptions.PlacementId`, `UiWindowOptions.PlacementId` | the id it is remembered under, unique among your mod's screens (or windows); null = the title (a screen's in English). A window's `PlacementId` (else its title when made) also names it to ImGui since 0.2.0-dev.33.4, so its saved place and size are the same in every game start whatever other mods loaded ([window ids](services/ui-layout-and-client-views.md#window-ids)) |
 
 - **Once, on the next frame.** `MoveTo` and `Resize` are applied on the next frame the screen or window is drawn, with
-  ImGui's `Always` condition for that frame only; after it the player can drag and resize it again. Any thread. A later
+  ImGui's `Always` condition for that frame only; after it the player can drag and resize it again (unless the window
+  is [locked](#windows-the-player-cannot-move-or-resize-since-020-dev3325-mod-api-0272)). Any thread. A later
   call replaces one not yet applied.
 - **On a closed screen** (or a hidden window) the call waits and is applied on the first frame after it next opens, so
   `screen.MoveTo(...); screen.Open();` and `screen.Open(); screen.MoveTo(...);` do the same. It is for that open only:
-  the next open starts from the remembered placement or the options again (call it in `Opened` to keep it). On a removed
+  the next open starts from the remembered placement or the options again (call it in `Opened` to keep it; a
+  [locked window](#windows-the-player-cannot-move-or-resize-since-020-dev3325-mod-api-0272) keeps your last call). On a removed
   screen or window, and on a `FullScreen` screen, the calls do nothing (bad values still throw).
 - **Precedence.** An explicit `MoveTo` / `Resize` wins over the remembered placement, which wins over the options
   (`Position`, `Width`, `Height`). A remembered placement is applied whenever the screen or window appears. While nothing
@@ -274,8 +276,9 @@ player put it (GitHub issue 146). The same units as `UiWindowOptions.Position` a
   sized for 1080p at a 150 % Kiln size, or on a small display, fits; a window's are used as given). ImGui's own
   minimum window size and any size constraints still apply on top (they are applied inside `Begin`). Without
   `Position` or a remembered placement a screen opens centred at its size, exactly as before 0.2.0-dev.31.11.
-- **Remembered sizes** apply only where the player can resize: a `Resizable` screen, a window that is not `AutoResize`.
-  The position applies to every remembering screen and window.
+- **Remembered sizes** apply only where the player can resize: a `Resizable` screen, a window that is not `AutoResize`
+  and has `Resizable` on (the default). The position applies to every remembering screen and every remembering window
+  with `Movable` on (the default).
 - **Where it is kept.** `ui-placement.json` in Kiln's config folder, beside `keybinds.json` (the active profile's config
   folder when the launcher runs one, else `kiln/config`), per mod id, then `screens` or `windows`, then the id: `x`, `y`
   (the centre, fractions) and `width`, `height` (pixels at UI scale 1). Kiln writes it about a second after a change (at
@@ -285,7 +288,9 @@ player put it (GitHub issue 146). The same units as `UiWindowOptions.Position` a
   is not a placement (a missing or non-number field, a size of 0 or less) is skipped; a key given twice counts once (the
   last one). A file Kiln cannot read (locked by another program, no permission) is left as it is for that game start,
   with a warning; so is a file a newer Kiln wrote (a higher `version`, after going back from a beta), whose placements
-  Kiln still uses as far as it reads them. Delete an entry, or the file, to forget it.
+  Kiln still uses as far as it reads them. Delete an entry, or the file, to forget it. A window or screen a mod opened from
+  its own thread, a timer or the rest of an `await` was kept under `kiln` before 1.0; it opens at that place until the mod's
+  own entry exists, and is written under the mod from then on (with `alsoUnderKiln`: clearing it clears the old entry too).
 - **Clear UI placement** (since 0.2.0-dev.33.14): a player clears what Kiln remembers for one mod from that mod's form in
   Kiln's Settings (the button shows only while something is remembered, and asks first). Every remembering screen and
   window of the mod, open or closed, goes back to its options on the next frame it draws (a window without `Position`:
@@ -320,6 +325,46 @@ needs nothing new in kiln.ui (the managed side uses the window position, size an
 without a game, not yet seen in a running game. In the test kit: `KilnHarness.UiPlacement`
 ([unit tests](modding/unit-tests.md#ui-placement)). For two windows that stay together, use
 [docking](#docking-windows-since-020-dev3116-mod-api-0223) instead: no messages, no lag.
+
+### Windows the player cannot move or resize (since 0.2.0-dev.33.25, mod API 0.2.72)
+A panel your mod places itself (docked at a screen edge, following another window) can keep the player from dragging or
+resizing it. Both options are on by default, so existing windows do not change. They are set when you make the window
+(to change one later, make the window again); `window.Options` reads them back. They are for the windows your own client
+code makes with `Ui.Window`: a [server window](services/server-ui.md) is a page of the Kiln menu, and a data pack's window
+has no such options.
+
+| Option | When false |
+|---|---|
+| `UiWindowOptions.Movable` | the player can't drag the window (ImGui's `NoMove`). Each time it appears it goes where your mod put it last with `MoveTo`, else to `Position`, else to the screen's centre |
+| `UiWindowOptions.Resizable` | the player can't resize it and the corner grip is gone (ImGui's `NoResize`). Each time it appears it has the size your mod gave it last with `Resize`, else `Width` and `Height` (0 = fit the contents as it appears); an `AutoResize` window follows its contents as before |
+
+```csharp
+_window = Ui.Window("Build palette", DrawPalette, new UiWindowOptions { Width = 320, Height = 600, Movable = false, Resizable = false });
+_window.MoveTo(1, 0.5f, pivotX: 1);  // your own calls still place it: here, its right edge on the screen's
+```
+
+- **Your own calls still work.** `MoveTo`, `Resize` and docking move and size a locked window, before and after it opens.
+  A `Resize` alone keeps the top left corner until the window next appears, so for a window you place by another point
+  (`pivotX: 1`), call `MoveTo` again after it. Kiln does not remember these calls for the next game start.
+- **A size larger than the screen.** `Width` and `Height` are used as given (`Resize` is kept to the screen), and the
+  player cannot make a locked window smaller: choose a size that fits small screens too.
+- **What the player left before.** A player may have dragged or resized the window under an older version of your mod.
+  A locked window does not use that: the locked half comes from your mod, over ImGui's saved place (imgui.ini) and over a
+  remembered one, so it cannot stay stuck. The other half is as before: a window they can move but not resize opens where
+  they left it, at your size; one they can resize but not move opens at your place, at their size.
+- **Nothing is thrown away.** With `RememberPlacement`, Kiln leaves the locked half in `ui-placement.json` as it was, so
+  when a later version unlocks the window their old place or size is back (`RememberedPlacement` reads the file as it is).
+  If nothing was remembered yet, a window locked one way saves the place or size it was first drawn with for that half, and
+  a window locked both ways writes nothing there. Without `RememberPlacement` the place and size are ImGui's (imgui.ini),
+  which follows what is on the screen.
+- **One lock only.** With `Movable` off and `Resizable` on, a resize from the left or top edge moves that edge, as
+  resizing does; the window is back at your place the next time it appears.
+- **Dock groups** behave as before: a drag or resize of another window of the group still moves a locked window with it.
+  The player cannot take hold of the locked window itself, so they cannot drag or Shift-drag it out of its dock;
+  a Shift-drag of the window it is docked to still parts the two.
+- **Clear UI placement** does not move a locked window from where your mod put it.
+
+Not yet seen in a real game (unit tests only).
 
 ### Changing a window's title (since 0.2.0-dev.33.2)
 A window can show a state in its title ("Perennial Crops - Restart Needed to Apply Some Changes" while a change waits for
@@ -1266,6 +1311,8 @@ w.Toggle();   // Show / Hide / Open = true; the X button closes it too
   window's options apply each time it appears while nothing is remembered, since 0.2.0-dev.33.14, so the player's Clear UI
   placement in its Kiln settings brings it back to them)
   ([Placing screens and windows](#placing-screens-and-windows-since-020-dev3111-mod-api-0220)).
+- `Movable = false` and `Resizable = false` (since 0.2.0-dev.33.25) keep the player from dragging or resizing a window
+  ([Windows the player cannot move or resize](#windows-the-player-cannot-move-or-resize-since-020-dev3325-mod-api-0272)).
 - A window belongs to its mod and goes away when the mod unloads. A draw that throws 5 times closes the window.
 - **The game's look** (since 0.2.0-dev.32.2): a window or screen of a mod built for mod API 0.2.35 or later, in the
   player's look, is drawn in the game's own frame (a solid surface, the ornamented gold frame, a title row with the mod's
@@ -1542,7 +1589,8 @@ using (ui.Theme(frost)) { /* windows begun here */ }
   same name again from the same mod changes the theme in place (the same `UiTheme`; windows using it follow). Owned by the
   calling mod: gone when it unloads (a window using it falls back to the player's look; a player who picked it sees the game
   look until it is offered again). `UiTheme.Dispose()` removes it earlier. Any thread. On a dedicated server, or with
-  drawing off, `Define` returns a theme that draws nothing and is never offered.
+  drawing off, `Define` returns a theme that draws nothing and is never offered. A theme defined from a mod's own thread, a
+  timer or the rest of an `await` had the id `kiln:<name>` before 1.0; a player who picked it by that id still gets it.
 - `Ui.Themes.Offered`: the themes mods offer to the player now. `Ui.Themes.Player`: the player's setting (read only).
 - Roles take colours without alpha (the alpha is ignored; `Background` is the windows' opacity). `Colors` are
   `UiColorSlot`s with alpha, set after the roles. `UiColorSlot` gains `TitleBg`, `TitleBgActive`, `PopupBg`, `Tab`,
@@ -1852,7 +1900,8 @@ and includes empty slots. `RightBracket` is the ] key and `NumpadAdd` is NumPlus
 the action once per physical press. Distinct keys can be held together.
 
 **A second key (since 1.0).** Every action has two more slots, `keyboard.extra` and `controller.extra`, for a
-second key the player sets on the Keys page (Esc and Mouse4 on one action, say). A window key has `keyboard.extra`
+second key the player sets on the Keys page (Esc and Mouse4 on one action, say). Players add it with **Add a second
+key** (or **button**) in the page's side panel; your mod declares nothing. A window key has `keyboard.extra`
 only; a click modifier and the chat log's key have neither. Both are `None` by default, and `Assignments` lists one
 only while it holds a key, after all of the action's own slots (`keyboard.extra` first): no index of your own slots
 ever moves, and `Assignments[^1]` is a second key once the player sets one. `RebindSlot(id, "keyboard.extra", "Mouse4")`

@@ -13,7 +13,8 @@ else
   out=$(mktemp -d "${TMPDIR:-/tmp}/kiln-tasks-tests.XXXXXX")
   trap 'rm -rf "$out"' EXIT
 fi
-cxx=${CXX:-$(command -v clang++ || command -v g++)}
+# clang, not the runners' CXX=g++: g++ makes an error of std::atomic_thread_fence under ThreadSanitizer
+cxx=${KILN_CLANGXX:-clang++}
 common=(-std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -I"$here/../src" -I"$here/../abi" -I"$here")
 model=("$here/../src/tasks_model.cpp")
 pool=("$here/../src/tasks_model.cpp" "$here/../src/tasks.cpp" "$here/../src/tasks_stats.cpp")

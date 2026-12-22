@@ -136,7 +136,7 @@ internal static unsafe class BootPhase
         }
         var request = new JsonObject
         {
-            ["id"] = m.Id, ["clients"] = m.Clients.ToString().ToLowerInvariant(), ["dir"] = directory,
+            ["id"] = m.Id, ["clients"] = m.Clients.ToString().ToLowerInvariant(), ["dir"] = directory, ["builtFor"] = ModApiBuiltFor.Of(m)?.ToString(),
             ["staged"] = new JsonArray(staged.Select(s => (JsonNode)new JsonObject { ["kind"] = s.Kind, ["key"] = s.Key, ["json"] = s.Json }).ToArray()),
         };
         JsonObject answer;

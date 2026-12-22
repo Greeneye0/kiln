@@ -35,12 +35,13 @@ public static partial class KeyBindings
     /// ui.HintBar([new UiHint(UiHintAction.Alt, "Refresh", KeyBindings.HintKey(_refresh)), ...]);
     /// </code></example>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // the calling assembly
     public static KeyBinding RegisterWindowKey(string id, string defaultKey, string? description = null, string? category = null)
     {
         var key = KeyChord.Parse(defaultKey);
         if (!WindowKeySupports(key))
             throw new ArgumentException("A window shortcut uses a keyboard key, not a mouse or controller input.", nameof(defaultKey));
-        return RegisterCore(id, key, null, null, description, category, window: true);
+        return RegisterCore(System.Reflection.Assembly.GetCallingAssembly(), id, key, null, null, description, category, window: true);
     }
 
     /// <summary>Window shortcuts have no delivery path for mouse or controller presses during capture.</summary>

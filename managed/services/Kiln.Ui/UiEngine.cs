@@ -47,12 +47,93 @@ internal static class UiModCalls
         return true;
     }
 
+    /// <summary>The caller of a member that reads back, changes or takes away what another member added for its caller (a
+    /// hint, a row, a mark, a HUD line): the owner <see cref="TryCaller(string, out ModContext?)"/> gave it, so a live mod's
+    /// own thread finds what it added there (1.0, the late-call plan's decision 3). False for every late shape, the retired
+    /// instance's own call included: such a member has no "is unloading" throw to keep, and the mod's entries went with its
+    /// unload. Any thread.</summary>
+    internal static bool TryOwner(string api, out ModContext? mod) => ModContext.TryCaller(api, null, out mod);
+
+    /// <summary><see cref="TryCaller(string, out ModContext?)"/> by the thread alone: null for a live mod's call off the tick,
+    /// not the mod its flow names. For a member that asks more first, as before 1.0 (the calling code, the mod its callbacks
+    /// are): the flow names only the mod whose thread it is, and comes last.</summary>
+    internal static bool TryThreadsMod(string api, out ModContext? mod)
+    {
+        if (!ModContext.TryCallerOrRetired(api, out mod)) return false;
+        if (mod is { Alive: false }) ModContext.LateCall(api, mod);  // on to its "the mod is unloading", logged as before
+        return true;
+    }
+
+    /// <summary>The file a member's <paramref name="path"/> names: absolute, or relative to the folder of the calling mod
+    /// (<paramref name="mod"/>, right from the member's caller check). With no mod on the thread 33.x looked beside the game
+    /// instead, so a file the mod's folder does not have is looked for there too.</summary>
+    internal static string FileOf(ModContext? mod, string path)
+    {
+        if (Path.IsPathRooted(path)) return path;
+        var full = Path.Combine(ModFiles.ContentDirectory(mod?.Info.Directory ?? AppContext.BaseDirectory), path);
+        if (!ModContext.FiledAsKilns(mod) || File.Exists(full)) return full;
+        var before = Path.Combine(ModFiles.ContentDirectory(AppContext.BaseDirectory), path);
+        return File.Exists(before) ? before : full;
+    }
+
     /// <summary>The native owner id of a mod (0 = Kiln's own).</summary>
     public static ulong OwnerId(ModContext? mod) => mod?.Owner ?? 0;
 
+    /// <summary>The refusal a retired mod's own call gets. A mod can also unload while its own thread is inside a member (no
+    /// mod on the thread, still live when <see cref="TryCaller(string, out ModContext?)"/> asked): 33.x filed that call as
+    /// Kiln's and threw nothing, and on such a thread an exception nobody catches ends the game. The member runs on, and what
+    /// it adds is taken away again right after.</summary>
     internal static void RequireAlive(ModContext? mod)
     {
-        if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
+        if (mod is not { Alive: false }) return;
+        Refuse(mod);
+        RetireAgain(mod);
+    }
+
+    /// <summary>Throws the refusal of an unloaded mod's call (<paramref name="why"/>), or returns for one from the mod's own
+    /// thread (<see cref="RequireAlive"/>): the member then gives the answer a late call gets.</summary>
+    internal static void Refuse(ModContext? mod, string why = "the mod is unloading")
+    {
+        if (!ModContext.FiledAsKilns(mod)) throw new InvalidOperationException(why);
+    }
+
+    /// <summary>How long after <see cref="RequireAlive"/> let a call run on what it added goes (tests set it).</summary>
+    internal static TimeSpan RetireAgainAfter = TimeSpan.FromSeconds(1);
+
+    // The mods whose call ran on, and when what it added goes. Under Lock.
+    private static readonly List<(ModContext Mod, long At)> Again = [];
+    private static IDisposable? _again;
+
+    // On Kiln's own tick, not a timer's thread: that one could still run while the game and kiln.ui go down.
+    private static void RetireAgain(ModContext mod)
+    {
+        lock (Lock)
+        {
+            Again.Add((mod, Environment.TickCount64 + (long)RetireAgainAfter.TotalMilliseconds));
+            _again ??= ServiceTick.Add("kiln ui unload race", static (in TickInfo _) => RetireDue());
+        }
+    }
+
+    private static void RetireDue()
+    {
+        ModContext[] due;
+        lock (Lock)
+        {
+            var now = Environment.TickCount64;
+            due = [.. Again.Where(a => now >= a.At).Select(static a => a.Mod).Distinct()];
+            if (due.Length == 0) return;
+            Again.RemoveAll(a => now >= a.At);
+            if (Again.Count == 0)
+            {
+                _again?.Dispose();
+                _again = null;
+            }
+        }
+        foreach (var mod in due)
+        {
+            try { UiEngine.Retire(mod); }
+            catch (Exception e) { UiEngine.Log(LogLevel.Warn, $"{mod.Info.Id}: clearing up after its unload: {e.Message}"); }
+        }
     }
 
     /// <summary>Retires what <paramref name="mod"/> holds in Kiln.Ui when it unloads (<see cref="UiEngine.Retire"/>). A gone
@@ -518,7 +599,7 @@ internal static unsafe partial class UiEngine
 
     public static IDisposable AddConfigPage(string modId, Action<UiDraw> draw)
     {
-        if (!UiModCalls.TryCaller("Ui.AddConfigPage", out var owner)) return UiModCalls.Nothing();  // a late call adds nothing
+        if (!UiModCalls.TryCaller("Ui.AddConfigPage", draw, out var owner)) return UiModCalls.Nothing();  // a late call adds nothing
         UiModCalls.Watch(owner);
         Handle? h = null;
         h = new Handle(() =>
@@ -677,8 +758,11 @@ internal static unsafe partial class UiEngine
         }
     }
 
-    private static bool Fault(object key, ModContext? owner, string what)
+    // True: the caller stops calling it. A callback of a gone mod (a boot author's after its OnBoot, whose registrations stay)
+    // did not throw: UiModCalls.Invoke skipped it and logged that, and it will never run again.
+    internal static bool Fault(object key, ModContext? owner, string what)
     {
+        if (owner is { Gone: true }) return true;
         lock (Lock)
         {
             Faults.TryGetValue(key, out var n);
@@ -944,6 +1028,15 @@ internal static unsafe partial class UiEngine
         return null;
     }
 
+    /// <summary>The window 33.x would have found under ("kiln", <paramref name="id"/>): the first one a live mod made with no mod
+    /// on the thread (<see cref="UiWindow.FiledAsKilns"/>) that accepts docks, not removed; else null.</summary>
+    internal static UiWindow? FindDockableFiledAsKilns(string id)
+    {
+        foreach (var w in Windows)
+            if (!w.Disposed && w.FiledAsKilns && w.Options.AcceptDock && w.DockKey == id) return w;
+        return null;
+    }
+
     /// <summary>The open windows of this frame, in their docking order (UiDock.cs): each group of docked windows from
     /// the one that leads it this frame, every other window in its own order as before.</summary>
     internal static void DrawWindows(UiDraw ui) => DrawWindows(ui, Windows);
@@ -981,8 +1074,9 @@ internal static unsafe partial class UiEngine
             return;
         }
         // the options (on first use, FirstUseEver; a remembering window's whenever it appears, and once more after "Clear UI
-        // placement"), a remembered placement when it appears, MoveTo / Resize once (UiPlacement.cs), then its dock: placed
-        // beside the window it docks to, or its group kept inside the viewport (UiDock.cs)
+        // placement"), a remembered placement when it appears, MoveTo / Resize once (UiPlacement.cs; what the player can't
+        // change comes from the mod whenever it appears), then its dock: placed beside the window it docks to, or its group
+        // kept inside the viewport (UiDock.cs)
         // NewFrame has already applied the player's drag. A pending correction must yield to it or a held grip.
         var playerPlacing = w.Placer.ClampReady && UiDocking.Live(w) is { Moving: true } or { Resizing: true };
         var plan = w.Placer.PlanWindow(vp, o, playerPlacing);
@@ -993,6 +1087,9 @@ internal static unsafe partial class UiEngine
         uint flags = 0;
         if (o.AutoResize) flags |= ImGuiFlags.AlwaysAutoResize;
         if (!o.TitleBar) flags |= ImGuiFlags.NoTitleBar;
+        // these stop the player only: Kiln's own placing (MoveTo, Resize, docking) is not held by them
+        if (!o.Movable) flags |= ImGuiFlags.NoMove;
+        if (!o.Resizable) flags |= ImGuiFlags.NoResize;
         if (!o.Interactive && !ui.Capturing) flags |= ImGuiFlags.NoInputs;  // no mouse, no keyboard or pad focus
         var open = true;
         bool shown;
@@ -1005,7 +1102,7 @@ internal static unsafe partial class UiEngine
         }
         else shown = ui.BeginWindow(titles.Key, ref open, flags);
         var (rx, ry, rw, rh) = ui.WindowRect;
-        w.Placer.Drawn(vp, rx, ry, rw, rh, shown, dock?.KeepsPosition(w) ?? false, o.AutoResize);
+        w.Placer.Drawn(vp, rx, ry, rw, rh, shown, dock?.KeepsPosition(w) ?? false, o.AutoResize, o.Movable, o.Resizable);
         dock?.Drawn(w, rx, ry, rw, rh);
         if (shown)
         {
@@ -1808,7 +1905,7 @@ internal sealed class OwnedList<T>(string api) where T : Delegate
     public void Add(T? fn)
     {
         if (fn is null) return;
-        if (!UiModCalls.TryCaller(api, out var owner)) return;
+        if (!UiModCalls.TryCaller(api, fn, out var owner)) return;
         UiModCalls.Watch(owner);
         lock (_lock)
         {

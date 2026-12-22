@@ -258,10 +258,10 @@ grants the owner of a C# mod whose kiln.mod.json says `"steamMessages": true`, a
 `owner_id(owner, buf, cap, out_len)`: an owner's id as the core keeps it (`mod:<manifest id>` for a Kiln mod's owner from
 Kiln.Host, a native mod's or a plugin's own id); kiln.registry resolves it with min_version 2 and binds a caller to its mod
 with it (the id without its kind prefix, lower case). An owner that is not alive is `KILN_ERR_REVOKED`, a buffer too small
-`KILN_ERR_BUFFER_TOO_SMALL` with the needed length. Since 1.0 (v3, appended at offset 32) it also has
-`managed_host(owner)`: 1 when Kiln.Host made the owner (a C# mod's), also after its revocation, else 0. kiln.world
-resolves it with min_version 3 and lays a `kiln.programs.json` declaration out by each world's type order only for a
-binding with such an owner; a native plugin's binding keeps name order ([world.md](world.md#registering-a-program)).
+`KILN_ERR_BUFFER_TOO_SMALL` with the needed length. The same table (v3, appended at offset 32) also has `managed_host(owner)`:
+1 when Kiln.Host made the owner (a C# mod's), also after its revocation, else 0. kiln.world resolves it with
+min_version 3 and lays a `kiln.programs.json` declaration out by each world's type order only for a binding with such an
+owner; a native plugin's binding keeps name order ([world.md](world.md#registering-a-program)).
 
 One table is a service's and is read by the managed host (Kiln.Host and, since v5, Kiln.Content): `kiln.internal.registry`
 (`native/services/content/include/kiln_registry_host.h`), published by kiln-content.dll. Kiln.Host calls

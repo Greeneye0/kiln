@@ -216,8 +216,12 @@ public sealed class MenuSectionTests : IDisposable
         Assert.Empty(MenuSections.Of("lantern-keeper"));
         KilnShell.SyncMenuSections();
         Assert.False(KilnShell.Nav.IsListed(slot));
-        // a mod that is already gone is refused
-        Assert.Throws<InvalidOperationException>(() => MenuSections.Add("lantern-keeper", Section("Late"), _mod));
+        // a mod that is already gone is refused; from its own thread (no mod on it) nothing throws, and nothing stays
+        MenuSections.Add("lantern-keeper", Section("Late"), _mod);
+        Assert.Empty(MenuSections.Of("lantern-keeper"));
+        ModContext.CurrentMod = _mod;
+        try { Assert.Throws<InvalidOperationException>(() => MenuSections.Add("lantern-keeper", Section("Late"), _mod)); }
+        finally { ModContext.CurrentMod = null; }
     }
 
     [Fact]

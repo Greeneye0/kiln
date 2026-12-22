@@ -106,10 +106,11 @@ public sealed record PlayerRules
     /// and dismantling turns into a material source.</summary>
     public double? BuildRefund { get; init; }
 
-    /// <summary>Requests crafting without input costs. The recipe's payment answers paid inside the game's own transaction;
-    /// a Kiln player's game enables Craft without the materials too. Effective rules deny it where rules.json sets
-    /// <c>allowFreeCrafting</c> false (<c>freeCrafting</c>) or this build has no recipe-payment hook
-    /// (<c>freeCraftingUnavailable</c>); the game then keeps its own crafting behavior.</summary>
+    /// <summary>Requests crafting without input costs: a craft from a crafting menu (the inventory, a crafting station, an NPC
+    /// crafter) takes no materials. The recipe's payment answers paid inside the game's own transaction on the server; a Kiln
+    /// player's game enables Craft without the materials too. A recipe's water and a production station's cycle still cost.
+    /// Effective rules deny it where rules.json sets <c>allowFreeCrafting</c> false (<c>freeCrafting</c>) or this build has no
+    /// recipe-payment hook (<c>freeCraftingUnavailable</c>); the game then keeps its own crafting behavior.</summary>
     public bool? FreeCrafting { get; init; }
 
     /// <summary>Used consumables are not removed: fired arrows, thrown items and staff ammunition, food, drinks,

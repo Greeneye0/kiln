@@ -21,12 +21,14 @@ public sealed class KilnFedRegistriesTests : IDisposable
         public readonly Dictionary<string, string> Text = new(StringComparer.Ordinal);
         public readonly Dictionary<string, ulong> Owners = new(StringComparer.Ordinal);
         public int Calls;
+        public readonly Dictionary<string, int> CallsTo = new(StringComparer.Ordinal);  // Entries calls per registry
         public string? Refuse;
         public string? Broken;
         public (int Rc, string Text) Declare(ulong owner, string schema) => (0, "{\"ok\":true}");
         public (int Rc, string Text) Entries(ulong owner, string registry, string entries)
         {
             Calls++;
+            CallsTo[registry] = CallsTo.GetValueOrDefault(registry) + 1;
             if (registry == Broken) return (1, "");
             if (Refuse is { } why) return (1, new JsonObject { ["ok"] = false, ["error"] = why }.ToJsonString());
             Owners[registry] = owner;
@@ -64,6 +66,9 @@ public sealed class KilnFedRegistriesTests : IDisposable
     {
         DeclaredNative.TestBackend = _fake;
         ToolFamilyRegistry.ResetForTests();
+        // a mod's unload gives kiln:lootTables its base when its text changed since the last give, which LootTableRegistry keeps
+        // for the process: every test here starts as in a fresh process and leaves nothing for the next class (GivenSince)
+        LootTableRegistry.ResetForTests();
         ToolFamilyRuntime.TestDefine = (_, _) => (0, 1);
         ToolFamilyRuntime.TestRemove = (_, _) => { };
         ToolFamilyRuntime.TestCapability = name => new Capability(name, CapabilityState.Available, CapabilityReason.None, "", "test");
@@ -90,6 +95,7 @@ public sealed class KilnFedRegistriesTests : IDisposable
         PetsRuntime.ResetForTests();
         PetClearance.ResetForTests();
         _scope.Dispose();
+        LootTableRegistry.ResetForTests();
         OffTickPoller.InlineForTests = _inline;
         DeclaredNative.TestBackend = null;
         try { Directory.Delete(_dir, true); } catch (IOException) { }
@@ -564,6 +570,15 @@ public sealed class KilnFedRegistriesTests : IDisposable
         finally { PetCompiler.FindItem = find; }
     }
 
+    // The registries given since `before`, one name per Entries call, sorted; kiln:lootTables aside: a mod's unload resets its
+    // blocks, and that gives kiln:lootTables its base (ModBlocks.Reset -> LootTableRegistry.Forget; DeclaredBlockRegistriesTests'
+    // subject, not this file's)
+    private List<string> GivenSince(Dictionary<string, int> before) => _fake.CallsTo
+        .Where(c => c.Key != LootTableRegistry.Name)
+        .SelectMany(c => Enumerable.Repeat(c.Key, c.Value - before.GetValueOrDefault(c.Key)))
+        .Order(StringComparer.Ordinal)
+        .ToList();
+
     private static PetBlock CostBlock() => new()
     {
         Creature = "game:enemy_wildbeast_wolf",
@@ -605,11 +620,11 @@ public sealed class KilnFedRegistriesTests : IDisposable
             var next = new ModBlocks(id, 103);
             Compiler.Define(next, "fox", CostBlock());
             Publish(id, "axe", ledger: next);
-            var before = _fake.Calls;
+            var before = new Dictionary<string, int>(_fake.CallsTo, StringComparer.Ordinal);
             caller.Retire();
-            Assert.Equal(before + 1, _fake.Calls); // one tool snapshot after both owners leave
+            Assert.Equal([Families], GivenSince(before)); // one tool snapshot after both owners leave, and no other registry's
             BlockJson.Unloaded(data);
-            Assert.Equal(before + 1, _fake.Calls); // a later pass cannot repeat the removal
+            Assert.Equal([Families], GivenSince(before)); // a later pass cannot repeat the removal
             Assert.Null(data.DataOwner);
             late(Assert.Fail);
             Assert.Null(Pets.Definition($"{id}:fawn"));

@@ -578,6 +578,23 @@ public sealed class PathTests
         Assert.All(answers, a => Assert.Equal((false, "OwnerRetired", QueryPathStatus.OwnerRetired), a));
     }
 
+    // RequestPath makes the mod's lease and subscribes on it: a late one kept the instance.
+    [Fact]
+    public void A_late_RequestPath_keeps_nothing_of_the_mod()
+    {
+        var (kiln, anchor) = Started();
+        using var _ = kiln;
+        Assert.True(LateCalls.Collected(kiln.Run(() => LateCalls.FromModCode(
+            () => HostAccess.CreateContext(new ModInfo("path-keeps-test", "Path keeps test", "1", ""), Backend.Current.OwnerCreate("path-keeps-test"), ""),
+            typeof(PathModCode), nameof(PathModCode.Request), LateCallShapes.OnTick | LateCallShapes.NullUnderFlow, new QueryPathRequest(anchor, From, To)))));
+    }
+
+    /// <summary>Run as a gone mod's code, from a copy of this assembly in its load context.</summary>
+    private static class PathModCode
+    {
+        internal static void Request(QueryPathRequest request) => Queries.RequestPath(request);
+    }
+
     // The retired instance's own call (Kiln running the mod's code as it unloads, the instance on the thread): 0.2.0-dev.33.23
     // made each member's checks (the tick thread, the request's numbers, request 0) and then asked kiln.queries, which still
     // took the mod's owner (it is revoked after the Retiring handlers); 1.0 makes the same checks, each throwing as there,

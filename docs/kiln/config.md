@@ -204,6 +204,16 @@ keeps unknown keys (marked "Unknown key"), and rewrites the file in canonical fo
 that is not valid JSON is left alone and the previous values stay (`LastError`). Restoring the last accepted text
 or saving successfully clears the read error. `LastWriteError` reports write failures separately.
 
+**An admin's own comments** (`//` and `/* */`) stay at the key they stand at, on every load and every write; Kiln's own are
+written anew.
+- Comments inside a list stay there until the list changes. Then they move above its key.
+- The comments of a key the mod renamed stay with the old key, which is kept as unknown.
+- Kiln knows its own earlier wording from the schema snapshot of the last start (below). A line it cannot tell from an
+  admin's is kept.
+- Kiln checks that the file with the comments holds the same keys and values as without them. If not, it writes the file
+  without them and logs one warning.
+- A comment between a key and its colon makes the file invalid JSON for Kiln, as before.
+
 ## Offline schema snapshots
 `Config.Register` also writes `<configDir>/.schema/<id>.json`: the config's schema without values (format
 `schema/config-schema.schema.json`, contracts.md 5.5), so the launcher can edit the file while the game is not
@@ -262,6 +272,8 @@ public override void OnBoot(BootContext boot)
 `Config.RegisterWorld<T>()` (or `Mod.WorldConfig<T>()`) keeps one file of the config for each world, in the world's folder beside
 `WorldData`, and the values follow the world that is open: [modding/lifecycle.md](modding/lifecycle.md#per-world-config-worldconfigt).
 The file is a server-kind config (`<modid>-world`); `ConfigFile.PerWorld`, `WorldId`; `ConfigChangeSource.World` when another world replaces the values.
+Beside it, `schema/<modid>-world.json` holds the schema Kiln last wrote the file from (the format of the offline snapshots). Only
+Kiln reads it, to tell its own earlier comments from an admin's after a mod update; it can be deleted.
 
 ## Registry (for the dashboard / an in-game menu)
 - `Config.All`, `Config.Find(id)`, `Config.Schema()` (JSON array), `Config.Directory`.

@@ -422,7 +422,7 @@ enum: Knowledge, Level, Quest, Step, Item, All, Any, Not, Predicate
 - `Id { get; init; } -> string` — Letters, digits, '_' and '-'.
 - `Journal { get; set; } -> QuestJournalMode` — Where the quest is shown: the game's own journal (the default) or chat lines.
 - `Main { get; set; } -> bool` — Marks it as a main quest (JSON `main`): the game's journal entry gets its main-quest flag.
-- `ModId { get; } -> string` — The mod that defined it ("" for code outside a mod).
+- `ModId { get; } -> string` — The mod that defined it.
 - `Name { get; set; } -> UiText` — The quest's name in the journal.
 - `OnFail { get; set; } -> List<QuestAction>` — Actions that run when the quest fails.
 - `OnStart { get; set; } -> List<QuestAction>` — Actions that run when the quest starts.

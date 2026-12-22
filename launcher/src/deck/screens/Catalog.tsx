@@ -148,7 +148,8 @@ function ModDialog({ id, onClose, onOpen }: { id: string; onClose: () => void; o
   );
 }
 
-/** An added mod: Undo, and Get for each mod it needs from Nexus Mods. */
+/** An added mod: OK (primary, focused), Get for each mod it needs from Nexus Mods, then Undo, last and never primary
+ *  (33.25, HTR: as a desktop notice with an Undo). */
 export function AddedDialog({ report, onClose, onGet }: { report: InstallReport; onClose: () => void; onGet: (modId: string) => void }) {
   const t = useT();
   const { undo } = useCatalogInstall();
@@ -158,8 +159,8 @@ export function AddedDialog({ report, onClose, onGet }: { report: InstallReport;
     <Dialog name="catalog-added" title={title} onClose={onClose} backLabel={t("common.ok")}
       buttons={<>
         <DeckButton id="added-ok" primary autoFocus onClick={onClose}>{t("common.ok")}</DeckButton>
-        {report.add.changes.length > 0 && <DeckButton id="added-undo" onClick={() => { void undo(report); onClose(); }}>{t("common.undo")}</DeckButton>}
         {need.map((q) => <DeckButton key={q.modId} id={`added-get-${q.modId}`} onClick={() => onGet(q.modId)}>{t("deck.catalog.get", { name: q.name })}</DeckButton>)}
+        {report.add.changes.length > 0 && <DeckButton id="added-undo" onClick={() => { void undo(report); onClose(); }}>{t("common.undo")}</DeckButton>}
       </>}>
       {removedLine(report.add) && <p>{removedLine(report.add)}</p>}
     </Dialog>

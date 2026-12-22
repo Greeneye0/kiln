@@ -209,3 +209,5 @@ override Kiln.UiKeyContext.GetHashCode() -> int
 override Kiln.UiKeyContext.ToString() -> string!
 static Kiln.UiKeyContext.operator !=(Kiln.UiKeyContext? left, Kiln.UiKeyContext? right) -> bool
 static Kiln.UiKeyContext.operator ==(Kiln.UiKeyContext? left, Kiln.UiKeyContext? right) -> bool
+Kiln.ChannelBlock.ShroudFatigue.get -> bool?
+Kiln.ChannelBlock.ShroudFatigue.init -> void

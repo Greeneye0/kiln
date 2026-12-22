@@ -388,7 +388,7 @@ test("every locale translates all new save archive and per-profile save keys", (
     "profileSaves.seedEmpty",
   ];
   const english = flatten(en as never) as Record<string, string>;
-  const dir = new URL("../src/i18n/", import.meta.url).pathname;
+  const dir = import.meta.dir + "/../src/i18n/";
   const files = readdirSync(dir).filter((f) => f.endsWith(".json") && f !== "en.json");
   expect(files.length).toBe(10);
   for (const f of files) {

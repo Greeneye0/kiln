@@ -52,20 +52,14 @@ internal sealed class BuildWaterWorld : IWaterWorld
         }
         if ((options.Flags & BuildFlags.RespectZones) != 0)
         {
-            if (!Gameplay.Available) return "protection-zone checks are unavailable; the water edit was refused";
-            // Match Build's box check: corners and centre, at most 9 points/axis with 4 m target spacing.
-            var nx = Math.Clamp((int)Math.Ceiling((high.X - low.X) / 4), 1, 8);
-            var ny = Math.Clamp((int)Math.Ceiling((high.Y - low.Y) / 4), 1, 8);
-            var nz = Math.Clamp((int)Math.Ceiling((high.Z - low.Z) / 4), 1, 8);
-            for (var x = 0; x <= nx; x++)
-            for (var y = 0; y <= ny; y++)
-            for (var z = 0; z <= nz; z++)
-            {
-                var p = new WorldPosition(low.X + (high.X - low.X) * x / nx,
-                    low.Y + (high.Y - low.Y) * y / ny, low.Z + (high.Z - low.Z) * z / nz);
-                if (Gameplay.IsDenied(options.Actor, p, GameplayActions.Build, out _)
-                    || Gameplay.IsDenied(options.Actor, p, GameplayActions.Terraform, out _)) return "a protected zone";
-            }
+            const string unavailable = "protection-zone checks are unavailable; the water edit was refused";
+            if (!Gameplay.Available) return unavailable;
+            uint zone;
+            try { zone = Build.ZoneInBox(options.Actor, low, high); }
+            catch (KilnUnavailableException) { return unavailable; }
+            if (zone == uint.MaxValue)
+                return "the protection zones around this water edit are too intricate to check; edit a smaller part of it";
+            if (zone != 0) return "a protected zone";
         }
         return "";
     }

@@ -418,7 +418,7 @@ internal static unsafe class EnemyBarsRuntime
         }
         var rc = t->SetHidden(UiValueBridge.OwnerOf(mod), hidden ? 1u : 0u);
         if (rc == EnemyBarsNative.Ok) return;
-        if (rc == EnemyBarsNative.Revoked) throw new InvalidOperationException("mod is unloading");
+        if (rc == EnemyBarsNative.Revoked) { UiModCalls.Refuse(mod, "mod is unloading"); return; }
         if (hidden)
         {
             EnsurePrepared(t, out var detail);
@@ -441,7 +441,7 @@ internal static unsafe class EnemyBarsRuntime
         }
         var rc = t->HideEntity(UiValueBridge.OwnerOf(mod), entity.Value);
         if (rc == EnemyBarsNative.Ok) return;
-        if (rc == EnemyBarsNative.Revoked) throw new InvalidOperationException("mod is unloading");
+        if (rc == EnemyBarsNative.Revoked) { UiModCalls.Refuse(mod, "mod is unloading"); return; }
         EnsurePrepared(t, out var detail);
         throw new KilnUnavailableException(Ui.EnemyBars.Capability,
             detail.Length > 0 ? detail : Capabilities.Why(Ui.EnemyBars.Capability));
@@ -454,7 +454,7 @@ internal static unsafe class EnemyBarsRuntime
         var t = EnemyBarsNative.T;
         if (t == null) return;
         var rc = t->ShowEntity(UiValueBridge.OwnerOf(mod), entity.Value);
-        if (rc == EnemyBarsNative.Revoked) throw new InvalidOperationException("mod is unloading");
+        if (rc == EnemyBarsNative.Revoked) { UiModCalls.Refuse(mod, "mod is unloading"); return; }
     }
 
     internal static void ClearHidden(ModContext? mod)
@@ -463,7 +463,7 @@ internal static unsafe class EnemyBarsRuntime
         var t = EnemyBarsNative.T;
         if (t == null) return;
         var rc = t->ClearHidden(UiValueBridge.OwnerOf(mod));
-        if (rc == EnemyBarsNative.Revoked) throw new InvalidOperationException("mod is unloading");
+        if (rc == EnemyBarsNative.Revoked) { UiModCalls.Refuse(mod, "mod is unloading"); return; }
     }
 
     internal static bool IsEntityHidden(EntityId entity)

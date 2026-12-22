@@ -387,6 +387,22 @@ Since 0.2.0-dev.32.37 a spell can be held, as the game's Shroud Beam is: `Cast.C
   its length following `Range`; a `Vfx`'s `parameters`, `tint` and `size` (a game VFX's too) go into the beam's parameter
   block. The game's beam VFX given as the `Vfx` (by name or GUID, to tint it) still follows `Range`; another VFX keeps its
   own length.
+- **Its charge-up** (since 1.0.0). While the cast charges, the game shows an effect on the caster: the Shroud Beam's, or the
+  Fireball's with `"look": "fireball"`. `cast.vfx` replaces it with a game VFX or a `VfxBlock` of your own:
+
+  ```jsonc
+  "cast": { "channel": { "manaPerSecond": 16 }, "vfx": { "name": "game:VFX_Ability_Casting_Water", "tint": "#40c0ff" } }
+  ```
+
+  Kiln copies the object the game shows there and puts your VFX on it, so it lasts from the charge's start until the beam has
+  come (give it a VFX that lasts that long), others see it too, and the game's charge sounds stay. A tint needs a VFX with a
+  colour: the Shroud Beam's and the Fireball's own effects have none. The game writes the charge's time into the VFX's
+  `spell_charge_duration` parameter, when it has one.
+- **Shroud Fatigue** (since 1.0.0). The game's Shroud Beam brings Shroud Fatigue, which takes Time in the Shroud from the
+  caster. `"cast": { "channel": { "shroudFatigue": false } }` (C# `ShroudFatigue = false`) leaves it off: no Shroud Fatigue from
+  the cast and no Time in the Shroud taken by the item. `true` casts as the game's Shroud Beam does. Left out, it is off in a
+  mod made for mod API 1.0.0 or later, and on in a mod made for 0.x, which so casts as it did before (`kiln.log` says it once).
+  With it off, a `bonus` of your own on `shroud-time` still applies.
 - **Mana per second.** The game's channel pays twice a second while it is held, half of `ManaPerSecond` each time (an odd
   number's larger half first), and the cast stops when the player can't pay. The tooltip's Mana Cost is that half, as on the
   game's channel spells. `Charges`: one charge at each payment, or 0 for none.
@@ -394,8 +410,8 @@ Since 0.2.0-dev.32.37 a spell can be held, as the game's Shroud Beam is: `Cast.C
   `Ammo_T2_Spell_Bone_Channel_lvl15`) with a `projectile` delivery and no `cast.channel` fires one Kiln projectile at each of
   that channel's spawns, at its rhythm and mana per payment ([spells.md](spells.md#a-spell-like-a-game-spell)).
 - **What it can't do (yet).** Only a spell holds a cast, and only a beam is held: a held cone, zone or projectile is an
-  error by name, as are `ManaCost`, `ReleaseAt`, a cast `Vfx` and another animation on a held cast, and `Seconds` on its
-  beam.
+  error by name, as are `ManaCost`, `ReleaseAt` and another animation on a held cast, and `Seconds` on its beam. A bolt's or
+  a lob's `cast.vfx` is the effect at its release, not its charge-up.
 
 ## Deliveries
 How a spell, a wand's attack or an ability gets there. A spell's staff and a wand place it at the hand, an ability at the caster, facing where they aim.

@@ -980,9 +980,14 @@ public sealed class SourceTests : IDisposable
         var actions = new UiSettingsActions { Buttons = [new("Relight", () => { })] };
         Assert.Null(SettingsActions.OwnerOf(actions));                     // the test's lambdas are no mod's code
         using (UiApi.AddSettingsActions(Mod, actions)) Assert.Null(Assert.Single(SettingsActions.Of(Mod)).Owner);
-        // a mod that is already gone when its row comes in: refused, nothing left behind
+        // a mod that is already gone when its row comes in: refused, nothing left behind. From its own thread (no mod on it)
+        // nothing throws: an exception nobody catches there ends the game
         _mod.Retire();
-        Assert.Throws<InvalidOperationException>(() => SettingsActions.Add(Mod, actions, _mod));
+        SettingsActions.Add(Mod, actions, _mod);
+        Assert.Empty(SettingsActions.Of(Mod));
+        ModContext.CurrentMod = _mod;
+        try { Assert.Throws<InvalidOperationException>(() => SettingsActions.Add(Mod, actions, _mod)); }
+        finally { ModContext.CurrentMod = null; }
         Assert.Empty(SettingsActions.Of(Mod));
     }
 

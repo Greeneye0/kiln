@@ -660,6 +660,24 @@ public sealed record UiWindowOptions
     /// <summary>Whether the window has a title bar. Default true.</summary>
     public bool TitleBar { get; init; } = true;
 
+    /// <summary>Whether the player can move the window. Default true. False: they can't drag it (ImGui's NoMove), and each time
+    /// it appears it goes where your mod put it last with <see cref="UiWindow.MoveTo"/>, else to <see cref="Position"/>, else
+    /// to the screen's centre. A place the player dragged it to before (remembered, or saved by ImGui) is not used.
+    /// <see cref="UiWindow.MoveTo"/> and docking still move it, and so does a drag or resize of another window of its dock
+    /// group. With <see cref="RememberPlacement"/> the remembered place stays in the file, to apply again if you make the
+    /// window movable.</summary>
+    /// <remarks>Since 0.2.0-dev.33.25 (mod API 0.2.72).</remarks>
+    public bool Movable { get; init; } = true;
+
+    /// <summary>Whether the player can resize the window. Default true. False: they can't and the corner grip is gone (ImGui's
+    /// NoResize), and each time it appears it has the size your mod gave it last with <see cref="UiWindow.Resize"/>, else
+    /// <see cref="Width"/> and <see cref="Height"/> (0 = fit the contents). A size the player gave it before (remembered, or
+    /// saved by ImGui) is not used. <see cref="UiWindow.Resize"/> still resizes it. With <see cref="RememberPlacement"/> the
+    /// remembered size stays in the file, to apply again if you make the window resizable. An <see cref="AutoResize"/> window
+    /// follows its contents either way.</summary>
+    /// <remarks>Since 0.2.0-dev.33.25 (mod API 0.2.72).</remarks>
+    public bool Resizable { get; init; } = true;
+
     /// <summary>Background opacity (0..1), null = the theme's.</summary>
     public float? BackgroundAlpha { get; init; }
 
@@ -677,7 +695,8 @@ public sealed record UiWindowOptions
     /// <see cref="Height"/>, which apply each time it appears while nothing is remembered (the first time, and again after
     /// the player clears your mod's placement with Clear UI placement in its Kiln settings; an <see cref="AutoResize"/>
     /// window's size only the first time); <see cref="UiWindow.MoveTo"/> and <see cref="UiWindow.Resize"/> win over it.
-    /// Default false.</summary>
+    /// A half the player can't change (<see cref="Movable"/> or <see cref="Resizable"/> off) is your mod's, never the
+    /// remembered one. Default false.</summary>
     /// <remarks>Since 0.2.0-dev.31.11, mod API 0.2.20.</remarks>
     public bool RememberPlacement { get; init; }
 
@@ -781,7 +800,9 @@ public sealed record UiWindowOptions
 /// <summary>A Kiln window (Forge: a Screen). Draws every frame while open; closes with its X or <see cref="Open"/>.</summary>
 public sealed partial class UiWindow : IDisposable
 {
-    internal UiWindow(string title, Action<UiDraw> draw, UiWindowOptions options, ModContext? owner)
+    /// <param name="filedAsKilns">A live mod made it with no mod on the thread: 33.x kept it under "kiln"
+    /// (<see cref="ModContext.FiledAsKilns"/>), so what the player saved and what other mods call it is looked up there too.</param>
+    internal UiWindow(string title, Action<UiDraw> draw, UiWindowOptions options, ModContext? owner, bool filedAsKilns = false)
     {
         UiPlacer.CheckPivot(options.FirstUsePivot, nameof(UiWindowOptions.FirstUsePivot));
         UiPlacer.CheckPivot(options.RememberPivot, nameof(UiWindowOptions.RememberPivot));
@@ -791,27 +812,38 @@ public sealed partial class UiWindow : IDisposable
         _contentScale = options.ContentScale;
         _open = options.StartOpen && UiNative.DrawingOffReason == null;
         Placer = UiPlacer.For(owner, options.RememberPlacement, options.PlacementId, () => title, window: true,
-            options.RememberPlacement ? options.RememberPivot : null);
+            options.RememberPlacement ? options.RememberPivot : null, filedAsKilns);
         DockKey = options.PlacementId ?? title;
+        FiledAsKilns = filedAsKilns;
 #pragma warning disable KILNX033 // the redesign's option
         NoBackdrop = !options.Backdrop;  // the window keeps the world sharp (UiBackdrop.cs)
         if (owner is not null && options.TitleMark is { IsOwnerIcon: true }) UiTitleMark.ReadOwnerIcon(owner);  // off the render thread
 #pragma warning restore KILNX033
         // last, after everything that can throw: the id is held until the window is removed (ReleaseId)
-        _id = UiWindowIds.Acquire(owner?.Info.Id ?? "kiln", UiWindowIds.KeyOf(options.PlacementId, title));
+        var key = UiWindowIds.KeyOf(options.PlacementId, title);
+        if (filedAsKilns && owner is not null) (_id, _otherId) = UiWindowIds.AcquireOffTick(owner.Info.Id, key);
+        else _id = UiWindowIds.Acquire(owner?.Info.Id ?? "kiln", key);
         _shown = new ShownTitle(title, null, _id);
     }
 
     // "###kiln.w." + the owner + the key + a hash (UiWindowIds.cs): the same every session, never another live window's
     private readonly string _id;
+    // a window made with no mod on the thread also holds the id it does not use (UiWindowIds.AcquireOffTick)
+    private readonly string? _otherId;
     private int _idReleased;
+
+    /// <summary>33.x kept this mod's window under "kiln": made with no mod on the thread (docking finds it by that name too).</summary>
+    internal bool FiledAsKilns { get; }
+
     internal UiPlacer Placer { get; }
 
     /// <summary>The window is gone (removed, or its mod unloaded): its id is free for the next window of the same name, which
     /// then finds this one's saved place and size. Once.</summary>
     internal void ReleaseId()
     {
-        if (Interlocked.Exchange(ref _idReleased, 1) == 0) UiWindowIds.Release(_id);
+        if (Interlocked.Exchange(ref _idReleased, 1) != 0) return;
+        UiWindowIds.Release(_id);
+        if (_otherId is not null) UiWindowIds.Release(_otherId);
     }
 
     // The title, its note and the ImGui name made from them, swapped as one so the render thread never reads a title with the
@@ -887,7 +919,8 @@ public sealed partial class UiWindow : IDisposable
 
     /// <summary>What Kiln remembers for this window (<see cref="UiWindowOptions.RememberPlacement"/>), read from Kiln's store
     /// now, before the window's first frame too (a window made with <see cref="UiWindowOptions.StartOpen"/> false, or not shown
-    /// yet). Needs no viewport. Null when the window does not remember its placement, nothing is remembered yet, or the window
+    /// yet). A half the player can't change (<see cref="UiWindowOptions.Movable"/> or <see cref="UiWindowOptions.Resizable"/>
+    /// off) reads as the file has it, which the window does not use. Needs no viewport. Null when the window does not remember its placement, nothing is remembered yet, or the window
     /// was removed. A placement an older Kiln remembered reads as its centre (pivot 0.5, 0.5). Any thread.</summary>
     /// <remarks>Since 0.2.0-dev.33.3. Client only.</remarks>
     [ClientOnly, AnyThread]
@@ -981,8 +1014,9 @@ public sealed partial class UiWindow : IDisposable
     /// its centre; 0, 0 = its top left corner) goes to (<paramref name="x"/>, <paramref name="y"/>), fractions of the
     /// viewport (0..1), the whole window kept inside it when its size is known. Applied once, on the next frame the window
     /// is drawn (a hidden window: the first frame after it shows; a later call replaces one not yet applied); it wins over
-    /// the remembered placement and <see cref="UiWindowOptions.Position"/>, and the player can drag it again after. Does
-    /// nothing on a removed window. Any thread.</summary>
+    /// the remembered placement and <see cref="UiWindowOptions.Position"/>, and the player can drag it again after. On a
+    /// window with <see cref="UiWindowOptions.Movable"/> off it also works, and the window comes back here each time it
+    /// appears, until your next call. Does nothing on a removed window. Any thread.</summary>
     /// <exception cref="ArgumentOutOfRangeException">A position that is not a finite number, or a pivot outside 0..1.</exception>
     /// <remarks>Since 0.2.0-dev.31.11, mod API 0.2.20.</remarks>
     [AnyThread]
@@ -995,7 +1029,9 @@ public sealed partial class UiWindow : IDisposable
     /// <summary>Resizes the window to <paramref name="width"/> x <paramref name="height"/> pixels at UI scale 1, at most the
     /// viewport; ImGui's minimum window size still applies, and an <see cref="UiWindowOptions.AutoResize"/> window keeps
     /// following its contents. Applied once, like <see cref="MoveTo"/>; a resize alone keeps the window's top left corner,
-    /// moved back in when the new size would cross the viewport's edge. Does nothing on a removed window. Any thread.</summary>
+    /// moved back in when the new size would cross the viewport's edge. On a window with <see cref="UiWindowOptions.Resizable"/>
+    /// off it also works, and the window has this size each time it appears, until your next call. Does nothing on a removed
+    /// window. Any thread.</summary>
     /// <exception cref="ArgumentOutOfRangeException">A size that is not a finite number above 0.</exception>
     /// <remarks>Since 0.2.0-dev.31.11, mod API 0.2.20.</remarks>
     [AnyThread]
@@ -1109,7 +1145,7 @@ public static partial class Hud
     public static void Remove(string id)
     {
         // a mod removes only its own line (Kiln's own code only Kiln's): never another mod's, nor the next load's of that id
-        if (!ModContext.TryCaller("Hud.Remove", out var mod)) return;
+        if (!UiModCalls.TryOwner("Hud.Remove", out var mod)) return;
         if (UiEngine.FindHud(id) is { } l && ReferenceEquals(l.Owner, mod)) UiEngine.RemoveHud(l);
     }
 
@@ -1153,7 +1189,7 @@ public static partial class Ui
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
         ArgumentNullException.ThrowIfNull(draw);
-        if (!UiModCalls.TryCaller("Ui.Window", out var owner))
+        if (!UiModCalls.TryCaller("Ui.Window", draw, out var owner))
         {
             // a late call: a window no list holds (so it is never drawn), not even as Kiln's own, and its id is free again
             var none = new UiWindow(title, draw, options ?? new UiWindowOptions(), null);
@@ -1161,7 +1197,7 @@ public static partial class Ui
             return none;
         }
         UiEngine.EnsureStarted();
-        return UiEngine.AddWindow(new UiWindow(title, draw, options ?? new UiWindowOptions(), owner));
+        return UiEngine.AddWindow(new UiWindow(title, draw, options ?? new UiWindowOptions(), owner, ModContext.FiledAsKilns(owner)));
     }
 
     /// <summary>Every overlay frame (render thread). While someone listens the overlay draws every frame.</summary>
@@ -1274,7 +1310,7 @@ public static unsafe partial class Ui
     public static UiImage? LoadImage(string path)
     {
         if (!UiModCalls.TryCaller("Ui.LoadImage", out var mod)) return null;  // a late call reads and loads nothing
-        var full = Path.IsPathRooted(path) ? path : Path.Combine(ModFiles.ContentDirectory(mod?.Info.Directory ?? AppContext.BaseDirectory), path);
+        var full = UiModCalls.FileOf(mod, path);
         return File.Exists(full) ? LoadImage(File.ReadAllBytes(full)) : null;
     }
 

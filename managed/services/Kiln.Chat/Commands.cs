@@ -194,6 +194,9 @@ public sealed class CommandInfo
     /// <summary>The permission node a player needs (default <c>&lt;owner&gt;.command.&lt;name&gt;</c>).</summary>
     public string PermissionNode { get; internal init; }
 
+    /// <summary>The node 33.x gave it when it was filed as Kiln's; null when the mod named the node itself.</summary>
+    internal string? PermissionNodeBefore => PermissionNode == $"{Owner}.command.{Name}" ? $"kiln.command.{Name}" : null;
+
     /// <summary>The tree of a typed command (null for a command registered with a plain handler).</summary>
     public LiteralNode? Tree { get; internal init; }
 
@@ -632,6 +635,10 @@ public static class Commands
         /// <summary>A command a native owner declared through <c>kiln.chat.commands</c> (<see cref="NativeCommands"/>): it
         /// has no mod, its <see cref="CommandInfo.Owner"/> is the native owner's name.</summary>
         public bool Native { get; init; }
+
+        /// <summary>A live mod registered it with no mod on the thread (its own thread, a timer, the rest of an await), which
+        /// 33.x filed as Kiln's: another such call, or Kiln's own, replaces it, as there (<see cref="MayReplace"/>).</summary>
+        public bool FiledAsKilns { get; init; }
     }
 
     private sealed class SharedHold(Entry entry, ModContext? mod)
@@ -747,7 +754,7 @@ public static class Commands
             ModContext.LateCall("Commands.Register", owner);
             return Unregistered(info);
         }
-        return Add(new Entry(info, handler, owner), names);
+        return Add(new Entry(info, handler, owner) { FiledAsKilns = ModContext.FiledAsKilns(owner) }, names);
     }
 
     /// <summary>A command word: the root of a typed command (its name) or a subcommand.</summary>
@@ -907,11 +914,15 @@ public static class Commands
     }
 
     private static CommandRegistration AddTyped(LiteralNode root, CommandPermission permission, string? description, ModContext? owner) =>
-        Add(new Entry(TypedInfo(root, permission, description, ModCalls.OwnerName(owner)), null, owner), [root.Name, .. root.Aliases]);
+        Add(new Entry(TypedInfo(root, permission, description, ModCalls.OwnerName(owner), filedAsKilns: ModContext.FiledAsKilns(owner) ? owner : null), null, owner)
+        {
+            FiledAsKilns = ModContext.FiledAsKilns(owner),
+        }, [root.Name, .. root.Aliases]);
 
     // A typed command's info; registers the permission nodes of its subcommand requirements (unless !nodes: the retired
-    // instance's checks only).
-    private static CommandInfo TypedInfo(LiteralNode root, CommandPermission permission, string? description, string ownerName, bool nodes = true)
+    // instance's checks only). filedAsKilns: the live mod whose call this is when 33.x filed it as Kiln's.
+    private static CommandInfo TypedInfo(LiteralNode root, CommandPermission permission, string? description, string ownerName, bool nodes = true,
+        ModContext? filedAsKilns = null)
     {
         var level = root.RequiredNode is not null ? root.RequiredLevel : permission;
         var node = root.RequiredNode is { Length: > 0 } explicitNode ? explicitNode : $"{ownerName}.command.{root.Name}";
@@ -920,8 +931,9 @@ public static class Commands
         foreach (var (n, path) in CommandTree.Requirements(root, root.Name).ToList())
         {
             if (ReferenceEquals(n, root)) continue;
-            if (n.RequiredNode is "") SetRequiredNode(n, $"{ownerName}.command.{path}");
-            if (nodes) RegisterNode(n.RequiredNode!, n.RequiredLevel, $"{Prefix}{path.Replace('.', ' ')}");
+            var named = n.RequiredNode is not "";
+            if (!named) SetRequiredNode(n, $"{ownerName}.command.{path}");
+            if (nodes) RegisterNode(n.RequiredNode!, n.RequiredLevel, $"{Prefix}{path.Replace('.', ' ')}", filedAsKilns, named ? null : $"kiln.command.{path}");
         }
         var usage = CommandTree.Usage(root, null);
         var first = usage.Count > 0 ? usage[0] : root.Name;
@@ -955,15 +967,23 @@ public static class Commands
     {
         if (names.Any(n => n.StartsWith('/')) && !DoubledPrefixAvailable)
             throw ServiceCaps.Unavailable(DoublePrefixCapability);
-        lock (Lock) CheckNamesLocked(names, owner);
+        lock (Lock) CheckNamesLocked(names, owner, filedAsKilns: false);
     }
 
-    private static void CheckNamesLocked(string[] names, ModContext? owner)
+    private static void CheckNamesLocked(string[] names, ModContext? owner, bool filedAsKilns)
     {
         foreach (var n in names)
-            if (ByName.TryGetValue(n, out var other) && (other.Native || !ReferenceEquals(other.Owner, owner)))
+            if (ByName.TryGetValue(n, out var other) && !MayReplace(other, owner, filedAsKilns))
                 throw new InvalidOperationException($"command '{n}' is already registered by {other.Info.Owner}");
     }
+
+    // The owner's next registration of a name replaces its last one. Kiln's own calls and the ones 33.x filed as Kiln's (a live
+    // mod's, with no mod on the thread) were one owner there and replaced each other's: they still do, so such a call throws
+    // for no name it took before (on the mod's own thread an exception nobody catches ends the game). What a mod registered
+    // on the tick, or a native owner, still refuses everyone else.
+    private static bool MayReplace(Entry held, ModContext? owner, bool filedAsKilns) =>
+        !held.Native && (ReferenceEquals(held.Owner, owner) ||
+                         (owner is null || filedAsKilns) && (held.Owner is null || held.FiledAsKilns));
 
     private static CommandRegistration Add(Entry entry, string[] names)
     {
@@ -975,7 +995,7 @@ public static class Commands
             {
                 lock (Lock)
                 {
-                    CheckNamesLocked(names, owner);
+                    CheckNamesLocked(names, owner, entry.FiledAsKilns);
                     foreach (var n in names)
                         if (ByName.TryGetValue(n, out var mine)) RemoveLocked(mine);
                     AddLocked(entry);
@@ -986,18 +1006,23 @@ public static class Commands
                     if (All.Contains(entry)) RemoveLocked(entry);
             }))
             return Unregistered(entry.Info);
-        RegisterNode(entry.Info.PermissionNode, entry.Info.Permission, $"{Prefix}{entry.Info.Name}");
+        RegisterNode(entry.Info.PermissionNode, entry.Info.Permission, $"{Prefix}{entry.Info.Name}",
+            entry.FiledAsKilns ? owner : null, entry.Info.PermissionNodeBefore);
         EnsureSummarySubscription();
         if (owner is not null) Chat.EnsureSubscribed();
         return new CommandRegistration(entry.Info);
     }
 
-    /// <summary>Registers a node with Kiln.Permissions (as the calling mod); without Kiln.Permissions nothing happens.</summary>
-    internal static void RegisterNode(string node, CommandPermission level, string description)
+    /// <summary>Registers a node with Kiln.Permissions (as the calling mod); without Kiln.Permissions nothing happens. With
+    /// <paramref name="filedAsKilns"/> (a live mod whose call 33.x filed as Kiln's) as that mod's, and
+    /// <paramref name="before"/> is the node 33.x gave the command ("kiln.command.&lt;name&gt;"; null when the mod named the
+    /// node itself): a server owner's rules for that one still decide.</summary>
+    internal static void RegisterNode(string node, CommandPermission level, string description, ModContext? filedAsKilns = null, string? before = null)
     {
         try
         {
-            RegisterNodeCore(node, level, description);
+            if (filedAsKilns is null) RegisterNodeCore(node, level, description);
+            else RegisterNodeCore(filedAsKilns, node, level, description, before);
         }
         catch (Exception e) when (e is FileNotFoundException or FileLoadException or TypeLoadException)
         {
@@ -1013,15 +1038,21 @@ public static class Commands
     private static void RegisterNodeCore(string node, CommandPermission level, string description) =>
         Permissions.Register(node, (PermissionLevel)(int)level, description);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static void RegisterNodeCore(ModContext mod, string node, CommandPermission level, string description, string? before) =>
+        Permissions.RegisterFor(mod, node, (PermissionLevel)(int)level, description, before);
+
     /// <summary>Removes a command the calling mod registered (or any, when called outside mod code). A late call
     /// (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) removes nothing and answers false, also with no mod on
-    /// the thread: it never counts as outside mod code (since 1.0).</summary>
+    /// the thread: it never counts as outside mod code (since 1.0). A loaded mod's own thread, a timer and the rest of an await
+    /// count as outside, as before.</summary>
     public static bool Unregister(string name)
     {
         if (!ModCalls.TryCaller("Commands.Unregister", out var caller)) return false;
         lock (Lock)
         {
             if (!ByName.TryGetValue(name, out var e)) return false;
+            if (ModContext.FiledAsKilns(caller)) caller = null;  // a live mod's own thread: outside mod code, as on 33.x
             if (caller is not null && !ReferenceEquals(e.Owner, caller)) return false;
             if (e.Owner is null && e.Info.Owner == "kiln" && caller is not null) return false;
             RemoveLocked(e);

@@ -9,6 +9,8 @@ using Kiln;
 using Kiln.FakeUi;
 using Xunit;
 
+#pragma warning disable KILNX033 // the experimental surface under test
+
 namespace UiLateCallTestSuite;
 
 [Collection(UiSerial.Name)]
@@ -126,6 +128,163 @@ public sealed class UiAttributionTests : IDisposable
         }
     }
 
+    // What a live mod adds from its own thread is its own since R6, so what reads it back, changes it or takes it away from
+    // there has to look under that mod too. In 0.2.0-dev.33.23 both sides were Kiln's (no mod), and each pair worked.
+    [Fact]
+    public void A_live_mod_reads_back_and_takes_away_on_its_own_thread_what_it_added_there()
+    {
+        var mod = Mod();
+        var chest = new EntityId(0x4100);
+        OnItsOwnThread(mod, () =>
+        {
+            UiEngine.AddHud("r6.pair", HudAnchor.TopLeft);
+            Hud.Remove("r6.pair");
+            Assert.Null(UiEngine.FindHud("r6.pair"));
+
+            Ui.ShieldBars.Set(chest, 30);
+            Assert.Equal(30, Ui.ShieldBars.Get(chest));
+            Ui.ShieldBars.Clear(chest);
+            Assert.Equal(0, Ui.ShieldBars.Get(chest));
+            Ui.ShieldBars.Set(chest, 40);
+            Ui.ShieldBars.ClearAll();
+            Assert.Equal(0, Ui.ShieldBars.Get(chest));
+        });
+
+        // these add only with kiln-core there, so what the mod's own Set keeps goes in directly
+        var hint = new GameHint("Sort") { Key = new KeyChord('G', KeyMods.None) };
+        var row = new GameScreenRow(HudScreen.FlameAltar, "Reach");
+        var mark = new GameCompassMark(new WorldPosition(10, 0, 20));
+        var slot = new SlotMark(Color.Red);
+        var hints = Entries(typeof(GameHintsRuntime));
+        var rows = Entries(typeof(GameScreenRowsRuntime));
+        var compass = Static(typeof(GameCompassRuntime), "_marks");
+        var before = compass.GetValue(null);
+        var marks = (System.Collections.Concurrent.ConcurrentDictionary<(ModContext? Mod, uint Item), SlotMark>)Static(typeof(UiInventoryBridge), "Marks").GetValue(null)!;
+        void Seed(string id)
+        {
+            hints.Add(New(typeof(GameHintsRuntime), "Entry", mod, id, hint, 1L));
+            rows.Add(New(typeof(GameScreenRowsRuntime), "Entry", mod, id, row, 1L));
+            var type = typeof(GameCompassRuntime).GetNestedType("Mark", BindingFlags.NonPublic)!;
+            var one = Array.CreateInstance(type, 1);
+            one.SetValue(Activator.CreateInstance(type, [mod, id, mark]), 0);
+            compass.SetValue(null, one);
+            marks[(mod, chest.Value)] = slot;
+        }
+        try
+        {
+            Seed("one");
+            OnItsOwnThread(mod, () =>
+            {
+                Assert.Same(hint, Ui.GameHints.Get("one"));
+                Assert.Same(row, Ui.GameScreenRows.Get("one"));
+                Assert.Same(mark, Ui.GameCompass.Get("one"));
+                Assert.Equal(slot, Ui.Inventory.MarkOf(chest));
+                Assert.True(Ui.GameHints.Remove("one"));
+                Assert.True(Ui.GameScreenRows.Remove("one"));
+                Assert.True(Ui.GameCompass.Remove("one"));
+                Ui.Inventory.Unmark(chest);
+            });
+            Assert.False(marks.ContainsKey((mod, chest.Value)));
+            Seed("two");
+            OnItsOwnThread(mod, () =>
+            {
+                Ui.GameHints.Clear();
+                Ui.GameScreenRows.Clear();
+                Ui.GameCompass.Clear();
+                Ui.Inventory.ClearMarks();
+            });
+            Assert.Null(GameHintsRuntime.Get(mod, "two"));
+            Assert.Null(GameScreenRowsRuntime.Get(mod, "two"));
+            Assert.Null(GameCompassRuntime.Get(mod, "two"));
+            Assert.False(marks.ContainsKey((mod, chest.Value)));
+        }
+        finally
+        {
+            GameHintsRuntime.RemoveOwnedBy(mod);
+            GameScreenRowsRuntime.RemoveOwnedBy(mod);
+            compass.SetValue(null, before);
+            marks.TryRemove((mod, chest.Value), out _);
+        }
+    }
+
+    private static FieldInfo Static(Type type, string field) => type.GetField(field, BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static System.Collections.IList Entries(Type runtime) => (System.Collections.IList)Static(runtime, "Entries").GetValue(null)!;
+    private static object New(Type runtime, string nested, params object?[] args) =>
+        Activator.CreateInstance(runtime.GetNestedType(nested, BindingFlags.NonPublic)!, args)!;
+
+    // The mod whose code the callbacks are owns the section and the row, before the mod whose thread it happens on (as in
+    // 0.2.0-dev.33.23): a library's page, added from another mod's worker, stays when that other mod unloads.
+    [Fact]
+    public void A_librarys_section_and_settings_row_added_on_another_mods_thread_are_the_librarys()
+    {
+        var app = Mod();
+        var library = Mod();
+        var load = new System.Runtime.Loader.AssemblyLoadContext("r6-ui-library", isCollectible: true);
+        try
+        {
+            var code = load.LoadFromAssemblyPath(typeof(UiLibraryCallbacks).Assembly.Location);
+            ModContext.Remember(code, library);
+            var type = code.GetType(typeof(UiLibraryCallbacks).FullName!)!;
+            var draw = (Action<UiDraw, UiMenuPageContext>)type.GetMethod(nameof(UiLibraryCallbacks.Draw))!.Invoke(null, null)!;
+            var click = (Action)type.GetMethod(nameof(UiLibraryCallbacks.Click))!.Invoke(null, null)!;
+            OnItsOwnThread(app, () =>
+            {
+                Assert.True(Ui.AddMenuSection(library.Info.Id, new UiMenuSection { Title = "Library", Draw = draw }).Added);
+                Ui.AddSettingsActions(library.Info.Id, new UiSettingsActions { Buttons = [new UiSettingsAction("Run", click)] });
+            });
+            Assert.Same(library, Assert.Single(MenuSections.Of(library.Info.Id)).Owner);
+            Assert.Same(library, Assert.Single(SettingsActions.Of(library.Info.Id)).Owner);
+            // callbacks of no mod's code: the mod whose thread it is (its unload takes them)
+            OnItsOwnThread(app, () => Ui.AddMenuSection(app.Info.Id, new UiMenuSection { Title = "App", Draw = static (_, _) => { } }));
+            Assert.Same(app, Assert.Single(MenuSections.Of(app.Info.Id)).Owner);
+        }
+        finally
+        {
+            MenuSections.ResetForTests();
+            SettingsActions.ResetForTests();
+            load.Unload();
+        }
+    }
+
+    // Kiln's own window, screen and frame handler, made at a first use on a live mod's own thread, stay Kiln's: the mod's
+    // unload would take the link prompt away from every other mod (0.2.0-dev.33.23: Kiln's).
+    [Fact]
+    public void Kilns_own_window_and_frame_handler_first_made_on_a_live_mods_thread_stay_Kilns()
+    {
+        var mod = Mod();
+        UiWindow? window = null;
+        var ensure = typeof(UrlPromptDialog).GetMethod("Window", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var kept = Static(typeof(UrlPromptDialog), "_window");
+        var before = kept.GetValue(null);
+        var handlers = UiEngine.FrameHandlers.Count;
+        kept.SetValue(null, null);
+        var draw = typeof(UiInventoryBridge).GetMethod("EnsureDrawing", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var drawing = Static(typeof(UiInventoryBridge), "_drawing");
+        var drew = drawing.GetValue(null);
+        drawing.SetValue(null, 0);
+        try
+        {
+            OnItsOwnThread(mod, () =>
+            {
+                window = (UiWindow)ensure.Invoke(null, null)!;
+                draw.Invoke(null, null);
+            });
+            Assert.Null(window!.Owner);
+            Assert.Equal(handlers + 1, UiEngine.FrameHandlers.Count);
+            Assert.Null(UiEngine.FrameHandlers.Snapshot()[^1].Owner);
+            mod.Retire();
+            Assert.False(window.Disposed);
+            Assert.Equal(handlers + 1, UiEngine.FrameHandlers.Count);
+        }
+        finally
+        {
+            window?.Dispose();
+            kept.SetValue(null, before);
+            UiEngine.FrameHandlers.Remove(UiEngine.FrameHandlers.Snapshot().LastOrDefault().Fn);
+            drawing.SetValue(null, drew);
+        }
+    }
+
     // The retired instance on the thread keeps its "the mod is unloading" (RequireAlive), and the call is logged as before.
     [Fact]
     public void The_retired_instance_on_the_thread_keeps_its_unloading_throw()
@@ -145,6 +304,69 @@ public sealed class UiAttributionTests : IDisposable
             Assert.Contains(_backend.Logs, l => l.Contains($"{mod.Info.Id}: Hud.Show was called after the mod unloaded", StringComparison.Ordinal));
     }
 
+    // The handler Kiln.Ui added to Kiln's own tick under that name; null when it is not there.
+    private static TickHandler? TickOf(string name)
+    {
+        var entries = (Array)typeof(ServiceTick).GetField("_entries", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        return entries.Cast<object>().Where(e => (string)e.GetType().GetField("Name")!.GetValue(e)! == name)
+            .Select(e => (TickHandler)e.GetType().GetField("Handler")!.GetValue(e)!).SingleOrDefault();
+    }
+
+    private static void RunTick(string name)
+    {
+        var tick = HostAccess.Tick(1, 0, 2, 0, 40);
+        TickOf(name)!(in tick);
+    }
+
+    // What an earlier test's gone mod left waits a second for Kiln's tick; until then the handler stays.
+    private static void LetTheUnloadRaceEnd()
+    {
+        for (var end = Environment.TickCount64 + 10_000; TickOf("kiln ui unload race") is not null; Thread.Sleep(20))
+        {
+            Assert.True(Environment.TickCount64 < end, "Kiln's tick keeps the unload race's handler");
+            RunTick("kiln ui unload race");
+        }
+    }
+
+    // The mod unloads while its own thread is inside a member (live at the member's check of the caller, gone at the next).
+    // 33.x filed the call as Kiln's and threw nothing; an exception nobody catches on such a thread ends the game. The call
+    // runs on and what it added goes again.
+    [Fact]
+    public void A_mod_that_unloads_during_its_own_threads_call_is_not_thrown_at_and_leaves_nothing()
+    {
+        var earlier = Mod();
+        earlier.Retire();
+        UiModCalls.RequireAlive(earlier);  // no mod on the thread: its clean-up waits the usual second
+        Assert.NotNull(TickOf("kiln ui unload race"));
+        LetTheUnloadRaceEnd();
+        var mod = Mod();
+        UiWindow? window = null;
+        OnItsOwnThread(mod, () => window = Ui.Window("r6 unload race", static _ => { }));
+        Assert.Same(mod, window!.Owner);
+        mod.Retire();
+        Assert.DoesNotContain(window, UiEngine.Windows);
+        var after = UiModCalls.RetireAgainAfter;
+        UiModCalls.RetireAgainAfter = TimeSpan.Zero;
+        try
+        {
+            OnItsOwnThread(mod, () => UiEngine.AddWindow(window));  // the rest of the call, after the unload
+            Assert.Contains(window, UiEngine.Windows);
+            RunTick("kiln ui unload race");                         // on Kiln's own tick, so never while the game goes down
+            Assert.DoesNotContain(window, UiEngine.Windows);
+            Assert.Null(TickOf("kiln ui unload race"));             // once
+            var image = new UiImage { Handle = 1, Owner = mod };    // the same for an image its thread was still loading
+            OnItsOwnThread(mod, () => UiEngine.TrackImage(image));
+            Assert.Equal(1ul, image.Handle);
+            RunTick("kiln ui unload race");
+            Assert.Equal(0ul, image.Handle);
+            var outer = ModContext.CurrentMod;
+            ModContext.CurrentMod = mod;                            // the retired instance on the thread: as before
+            try { Assert.Throws<InvalidOperationException>(() => UiEngine.AddWindow(window)); }
+            finally { ModContext.CurrentMod = outer; }
+        }
+        finally { UiModCalls.RetireAgainAfter = after; }
+    }
+
     [Fact]
     public void Invoke_runs_no_code_of_a_boot_author_after_its_OnBoot()
     {
@@ -162,4 +384,26 @@ public sealed class UiAttributionTests : IDisposable
         Assert.True(UiModCalls.Invoke<int>(null, _ => ran++, 0, "r6 test callback"));  // and Kiln's own
         Assert.Equal(3, ran);
     }
+
+    // The frame's fault count is for callbacks that throw: a gone mod's was skipped, so it is let go of without the
+    // "threw 5 times" that would send its author looking for an exception.
+    [Fact]
+    public void A_skipped_callback_of_a_gone_mod_is_dropped_and_not_called_a_throw()
+    {
+        var boot = Mod();
+        object key = new(), other = new();
+        boot.EndBoot();
+        Assert.True(UiEngine.Fault(key, boot, "a frame handler"));
+        lock (_backend.Logs) Assert.DoesNotContain(_backend.Logs, l => l.Contains("threw 5 times", StringComparison.Ordinal));
+        var live = Mod();
+        Assert.Equal([false, false, false, false, true], Enumerable.Range(0, 5).Select(_ => UiEngine.Fault(other, live, "a frame handler")));
+        lock (_backend.Logs) Assert.Contains(_backend.Logs, l => l.Contains($"a frame handler ({live.Info.Id}) threw 5 times", StringComparison.Ordinal));
+    }
+}
+
+/// <summary>A library mod's callbacks: in the copy of this assembly loaded for a mod, their methods are that mod's code.</summary>
+public static class UiLibraryCallbacks
+{
+    public static Action<UiDraw, UiMenuPageContext> Draw() => static (_, _) => { };
+    public static Action Click() => static () => { };
 }

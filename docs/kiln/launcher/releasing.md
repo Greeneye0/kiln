@@ -103,8 +103,10 @@ release plus `.local`** (`0.2.0-dev.32.37.local`; `tools/release/version.sh buil
 code is for, so **move it to the next release when that release's cycle starts**: the commit that raises the mod API for it
 (`tools/release/api-gate.sh bump-api`, then the versions row it asks for) sets it, as 0.2.0-dev.32.37's did, and the
 release's docs commit sets it at the latest. Until it moves, local builds keep naming the release before (32.36.local
-satisfies a `>=0.2.0-dev.32.37` floor no more than 32.36 does). Keep the line's form, `**Current:** Kiln <X.Y.Z-dev.N>`
-at the start of a line followed by a comma or a space: a line that is missing or not a numbered release of `VERSION`'s
+satisfies a `>=0.2.0-dev.32.37` floor no more than 32.36 does). When the line names a stable release (`Kiln 1.0.0`) and
+`VERSION` is still `1.0.0-dev`, a local build is the next patch's working version, `1.0.1-dev`: the same as after `VERSION`
+is raised. Keep the line's form, `**Current:** Kiln <X.Y.Z-dev.N>` or `<X.Y.Z>`
+at the start of a line followed by a comma or a space: a line that is missing or not a release of `VERSION`'s
 X.Y.Z leaves local builds at `VERSION` itself (`0.2.0-dev`, never a broken string) and every build says so in a warning
 (`version.sh build` and CMake on stderr, cargo, MSBuild); `tools/release/test_version.py` and Kiln.Host.Tests'
 `LocalBuildVersionTests` fail on such a tree. A release build never reads the line: its `VERSION` is the release's own.
@@ -827,6 +829,21 @@ Every release, minor patches (0.2.0-dev.29.N) and majors (0.2.0-dev.30) alike, m
    deploy that failed after its push is retried by the same command (it deploys undeployed roadmap-only commits).
 4. **Test builds** never touch the roadmap. The page has no "in beta" field: the next minor patch's `note` says it in
    words when wanted, edited by hand.
+
+**Which site.** With nothing set, all of this works on frostdev.io. `KILN_SITE_DIR` alone names another checkout of it. To
+publish to another site, set all four, in the environment or in `~/.config/kiln-release/site.env`
+(`tools/release/lib/site-env.sh` has the rules):
+
+    KILN_SITE_DIR=~/Work/example-site              # its checkout (or the site's folder in a larger repository)
+    KILN_SITE_ORIGIN=https://site.example          # its Kiln pages: ORIGIN/roadmap, ORIGIN/announcements/<release>
+    KILN_SITE_LIVE_HOST=web1                       # its server, as ssh knows it
+    KILN_SITE_LIVE_LINK=/srv/site/current          # its live link there
+
+`release.sh` and `publish.sh` stop before they do anything when the set is incomplete, a value is empty or malformed, or the
+checkout is not that site's; `publish.sh` also when the site's live revision can't be read or is a preview build. Downloads,
+update feeds, the API reference and the hosted MCP server stay where they are. By hand: `python3 -I
+tools/release/roadmap.py where CHECKOUT --live` checks the same and changes nothing; roadmap.py reads the environment only,
+not site.env.
 
 Tests: `python3 -I tools/release/test_roadmap.py` (offline; git, ssh, npm and curl stubbed).
 

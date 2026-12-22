@@ -172,7 +172,7 @@ public static partial class Quests
     {
         ArgumentNullException.ThrowIfNull(quest);
         if (!QuestsInternals.TryCaller("Quests.Define", out var mod)) return quest;
-        quest.ModId = mod?.Info.Id ?? quest.ModId;
+        quest.ModId = QuestsInternals.IdPrefix(mod, quest.ModId);
         return Add(quest, mod, false);
     }
 
@@ -181,7 +181,7 @@ public static partial class Quests
     {
         ArgumentNullException.ThrowIfNull(npc);
         if (!QuestsInternals.TryCaller("Quests.DefineNpc", out var mod)) return npc;
-        npc.ModId = mod?.Info.Id ?? npc.ModId;
+        npc.ModId = QuestsInternals.IdPrefix(mod, npc.ModId);
         CheckId(npc.Id, "npc");
         EnsureStarted();
         if (!QuestsInternals.Register(mod, () => { lock (Gate) NpcRegistry[npc.FullId] = (npc, mod, false); },
@@ -1079,6 +1079,12 @@ internal static class QuestsInternals
     /// late-call plan's decision 3, R6), so its unload removes what it registered and reads show it as the mod's; before, it
     /// was Kiln's own, never removed.</summary>
     public static bool TryCaller(string api, out ModContext? mod, Delegate? code = null) => ModContext.TryCaller(api, null, out mod, code);
+
+    /// <summary>The mod id in the full id of a definition <paramref name="mod"/> registers, else <paramref name="have"/>, the
+    /// definition's. A mod's call with no mod on the thread (its own thread, the rest of an await) keeps the id 33.x gave it,
+    /// the plain one: players' progress, the baked journal entry and other mods' references are under it. The definition is
+    /// that mod's all the same and goes with it. Ask right after the caller, on the calling thread.</summary>
+    public static string IdPrefix(ModContext? mod, string have) => mod is null || ModContext.FiledAsKilns(mod) ? have : mod.Info.Id;
 
     /// <summary><see cref="TryCaller"/> for a member that gives the retired instance's own call (Kiln running the mod's code
     /// as it unloads) 0.2.0-dev.33.23's checks (DECISIONS "Late calls R6", rule (b)): true with that instance; the member

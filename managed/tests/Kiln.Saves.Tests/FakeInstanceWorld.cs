@@ -215,7 +215,7 @@ internal sealed class FakeInstanceWorld : IInstanceWorld
         Holders[e.Value] = new FakeHolder { Entity = e, Identity = HolderIdentity.OfPlayer(character, name ?? "Player") with { Visit = ++_visits }, InGame = true };
         var ids = FileIdentities.GetValueOrDefault(character);
         var file = CharacterFiles.GetValueOrDefault(character) ?? [];
-        foreach (var (slot, f) in PlayerLoaderWornFirst ? file.OrderBy(i => i.Slot < 256 ? 1 : 0).ThenBy(i => i.Slot) : file.OrderBy(i => i.Slot))
+        foreach (var (slot, f) in RealLoaderOrder ? file.OrderBy(i => i.Slot < 256 ? 2 : (i.Slot - 256) / 8).ThenBy(i => i.Slot) : PlayerLoaderWornFirst ? file.OrderBy(i => i.Slot < 256 ? 1 : 0).ThenBy(i => i.Slot) : file.OrderBy(i => i.Slot))
             Give(e, slot, f, identity: ids is not null && ids.TryGetValue(slot, out var x) ? x : null);
         return e;
     }
@@ -224,6 +224,10 @@ internal sealed class FakeInstanceWorld : IInstanceWorld
     /// made before the backpack's): the items of the links the save does not number (worn gear, 256 and up) first, then the
     /// backpack in flat-slot order. Off: everything in flat-slot order.</summary>
     public bool PlayerLoaderWornFirst { get; set; }
+
+    /// <summary>The character loader's link order as real join logs show it: the worn links 0 and 1 (256-271), the backpack,
+    /// then links 6 and up.</summary>
+    public bool RealLoaderOrder { get; set; }
 
     /// <summary>The game sends the character back (a world save while the player is in game, or its final save): the
     /// client's file is now the inventory as it is.</summary>

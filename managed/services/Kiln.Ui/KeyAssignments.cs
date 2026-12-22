@@ -80,8 +80,8 @@ internal sealed record KeyScope(KeyContext Context, string Value)
 public sealed partial class KeyBinding
 {
     /// <summary>Read-only snapshot in column order, primary first in each column. Read again after edits. Since 1.0 every
-    /// action except a click modifier also has Kiln's "keyboard.extra" and "controller.extra" slots (a window key only
-    /// "keyboard.extra") for a second key the player sets on the Keys page or with <see cref="KeyBindings.RebindSlot"/>; one
+    /// action except a click modifier and the chat log's key also has Kiln's "keyboard.extra" and "controller.extra" slots
+    /// (a window key only "keyboard.extra") for a second key the player sets on the Keys page or with <see cref="KeyBindings.RebindSlot"/>; one
     /// is listed only while it holds a key, after all the action's own slots ("keyboard.extra" first), so no index of the
     /// action's own slots ever moves and <c>[^1]</c> is a second key once the player sets one. An action that declares one of
     /// these IDs keeps it as its own slot, in its place.</summary>
@@ -151,21 +151,23 @@ public static partial class KeyBindings
     /// <paramref name="additionalKeys"/>. A key of "None" leaves its slot selectable. Never writes player settings.
     /// Kiln adds "keyboard.extra" and "controller.extra" for the player's second key (since 1.0; see
     /// <see cref="KeyBinding.Assignments"/>) unless they are given here.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // the calling assembly
     public static KeyBinding RegisterSlots(string id, string defaultKey, IReadOnlyDictionary<string, string> additionalKeys,
         Action? onPress, string? description = null, string? category = null)
     {
         ArgumentNullException.ThrowIfNull(additionalKeys);
-        return RegisterCore(id, KeyChord.Parse(defaultKey), additionalKeys, onPress, description, category);
+        return RegisterCore(System.Reflection.Assembly.GetCallingAssembly(), id, KeyChord.Parse(defaultKey), additionalKeys, onPress, description, category);
     }
 
     /// <summary>Register just the held part of a fixed left-click gesture. The player chooses Ctrl, Shift, Alt
     /// or None. In your own click handler select the target context and check <see cref="KeyBinding.IsDown"/>.
     /// Kiln never binds the click. The modifier passes to the game by default.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // the calling assembly
     public static KeyBinding RegisterClickModifier(string id, string defaultKey, string? description = null, string? category = null)
     {
         var key = KeyChord.Parse(defaultKey);
         if (!ValidModifier(key)) throw new ArgumentException("Expected Ctrl, Shift, Alt or None.", nameof(defaultKey));
-        return RegisterCore(id, key, null, null, description, category, clickModifier: true);
+        return RegisterCore(System.Reflection.Assembly.GetCallingAssembly(), id, key, null, null, description, category, clickModifier: true);
     }
 
     internal static bool ValidModifier(KeyChord key) =>
@@ -289,7 +291,8 @@ public static partial class KeyBindings
         var keys = Effective(b.Defaults, choices, b.ClickModifier, b.WindowOnly);
         if (b.WindowOnly && (!WindowKeySupports(keys.Keyboard) ||
             (KeyChord.TryParse(choices.GetValueOrDefault(Controller), out var old) && old.IsPad)))
-            return Effective(b.Defaults, []);
+            // the first key is one a window key cannot take: its default, and the second key stays the player's
+            return Effective(b.Defaults, new(choices.Where(c => c.Key == KeyboardSecond), StringComparer.Ordinal), window: true);
         if (OneKey(b.Id) && !keys.Keyboard.IsNone && !keys.Pad.IsNone)
             return Effective(b.Defaults, new() { [Keyboard] = keys.Keyboard.ToString(), [Controller] = "None" });
         return keys;

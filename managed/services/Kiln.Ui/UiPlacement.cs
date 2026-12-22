@@ -12,7 +12,9 @@
 //
 // Precedence per frame: an explicit MoveTo / Resize (Always, that frame only), then the remembered placement, then the
 // options (screens and remembering windows whenever they appear, other windows on first use; an AutoResize window's size
-// on first use). Settings' "Clear UI placement" (UiPlacements.RemoveMod + UiEngine.ClearPlacementOfMod) sends a mod's
+// on first use). A window the player can't move or resize (UiWindowOptions.Movable / Resizable off, 0.2.0-dev.33.25) takes
+// that half from the mod each time it appears (its last MoveTo / Resize, else its options), never from ImGui or the file, and
+// the file keeps that half as it was. Settings' "Clear UI placement" (UiPlacements.RemoveMod + UiEngine.ClearPlacementOfMod) sends a mod's
 // remembering screens and windows, open or closed, back to their options (a window without a Position: the viewport's
 // centre) on the next frame each draws, and holds the save until the player moves or resizes one. Pivot placement and
 // that hold also read kiln.ui's optional window_state to skip hidden measurement frames and yield to a player drag or
@@ -136,6 +138,9 @@ internal sealed class UiPlacer
     private readonly object _lock = new();
     private (float X, float Y, float Px, float Py)? _move;
     private (float W, float H)? _size;
+    // the mod's last MoveTo / Resize, applied or not: a window the player can't move / resize takes them again when it appears
+    private (float X, float Y, float Px, float Py)? _modMove;
+    private (float W, float H)? _modSize;
     private UiPlacement? _placement;
     private bool _appearing = true;
     // "Clear UI placement" cleared this window's or screen's remembered placement (ClearRemembered, open or closed):
@@ -170,8 +175,10 @@ internal sealed class UiPlacer
         if (id != null) UiPlacements.EnsureLoaded();  // on the creating thread, never the render thread's first frame
     }
 
+    /// <param name="filedAsKilns">33.x kept this mod's window or screen under "kiln" (<see cref="ModContext.FiledAsKilns"/>):
+    /// what the player's file has there is this one's when it has none of its own (<see cref="UiPlacements.GoOnFromKilns"/>).</param>
     public static UiPlacer For(ModContext? owner, bool remember, string? placementId, Func<string> title, bool window,
-        (float X, float Y)? rememberPivot = null)
+        (float X, float Y)? rememberPivot = null, bool filedAsKilns = false)
     {
         string? id = null;
         if (remember)
@@ -180,7 +187,9 @@ internal sealed class UiPlacer
             if (string.IsNullOrWhiteSpace(id))
                 throw new ArgumentException("RememberPlacement needs a PlacementId or a title to remember the placement under", nameof(placementId));
         }
-        return new UiPlacer(owner?.Info.Id ?? "kiln", id, window, rememberPivot);
+        var placer = new UiPlacer(owner?.Info.Id ?? "kiln", id, window, rememberPivot);
+        if (filedAsKilns && owner is not null && id is not null) UiPlacements.GoOnFromKilns(owner.Info.Id, window, id);
+        return placer;
     }
 
     /// <summary>A pivot option is two fractions of the window, 0 to 1 each (<see cref="UiWindowOptions.FirstUsePivot"/>,
@@ -213,13 +222,13 @@ internal sealed class UiPlacer
     public void Move(float x, float y, float pivotX, float pivotY)
     {
         CheckMove(x, y, pivotX, pivotY);
-        lock (_lock) _move = (x, y, pivotX, pivotY);
+        lock (_lock) _move = _modMove = (x, y, pivotX, pivotY);
     }
 
     public void Resize(float width, float height)
     {
         CheckSize(width, height);
-        lock (_lock) _size = (width, height);
+        lock (_lock) _size = _modSize = (width, height);
     }
 
     public static void CheckMove(float x, float y, float pivotX, float pivotY)
@@ -321,14 +330,25 @@ internal sealed class UiPlacer
 
     // Beginning at 0 x 0 would spend FirstUseEver / Appearing and any queued calls without placing the pivot.
     internal bool WaitForViewport(in UiViewport vp, UiWindowOptions o) =>
-        !vp.Valid && (Id != null && RememberPivot != null || o.Position != null && o.FirstUsePivot != null);
+        !vp.Valid && (Id != null && RememberPivot != null || o.Position != null && o.FirstUsePivot != null || !o.Movable);
 
     /// <summary>A window's frame: its options (a window that does not remember: FirstUseEver, as before; a remembering one:
     /// whenever it appears, so a cleared one is not pinned by imgui.ini; an AutoResize window's size: FirstUseEver), the
-    /// remembered placement whenever it appears, the waiting calls over all of them.</summary>
+    /// remembered placement whenever it appears, the waiting calls over all of them. A half the player can't change
+    /// (<see cref="UiWindowOptions.Movable"/>, <see cref="UiWindowOptions.Resizable"/>) is the mod's whenever it appears.</summary>
     public UiPlan PlanWindow(in UiViewport vp, UiWindowOptions o, bool playerPlacing = false)
     {
         var (move, size, appearing, resetting) = Take();
+        // what the player can't change comes from the mod each time the window appears (over ImGui's saved place in imgui.ini
+        // too): its last MoveTo / Resize, else its options; a remembered one is the player's from before the lock and is left
+        // out. An AutoResize window's size is its content's either way. Always on its first frame: ImGui's Appearing needs a
+        // frame without the window, which a Hide + Show or a mod reload between two frames does not give. Always after "Clear
+        // UI placement" too: a resize from the left or top edge (a Resizable window) may have moved it.
+        bool lockedPlace = !o.Movable, lockedSize = !o.Resizable && !o.AutoResize;
+        var lockedCond = appearing || resetting ? UiPlan.Always : UiPlan.Appearing;
+        (float X, float Y, float Px, float Py)? modMove;
+        (float W, float H)? modSize;
+        lock (_lock) (modMove, modSize) = (_modMove, _modSize);
         var s = vp.Scale;
         var plan = default(UiPlan);
         // a pending clamp waits for a frame that knows the size (a new appearance decides again)
@@ -338,14 +358,16 @@ internal sealed class UiPlacer
         // "Clear UI placement" forces the options' size back on its next frame (Always). An AutoResize window's size is its
         // content's: its options' size stays a first-use hint (FirstUseEver), never forced back on an appearance or a clear
         // (that would flash it at the options' size for a frame, and move a centre-pivot window by half the difference)
-        if (o.Width > 0 || o.Height > 0) plan = plan.WithSize(o.Width * s, o.Height * s,
-            resetting && !o.AutoResize ? UiPlan.Always : (Id is null || o.AutoResize) ? UiPlan.FirstUseEver : UiPlan.Appearing);
+        // a locked size without Width or Height: (0, 0), ImGui fits it to the contents (over a size in imgui.ini)
+        if (o.Width > 0 || o.Height > 0 || lockedSize) plan = plan.WithSize(o.Width * s, o.Height * s,
+            lockedSize ? lockedCond : resetting && !o.AutoResize ? UiPlan.Always : (Id is null || o.AutoResize) ? UiPlan.FirstUseEver : UiPlan.Appearing);
         (float W, float H)? known = _last is { } l ? (l.W, l.H) : plan.HasSize && o.Width > 0 && o.Height > 0 ? (plan.W, plan.H) : null;
         var remembered = Remembered;
-        if (remembered is { } saved && !o.AutoResize)
+        var ownSize = lockedSize ? modSize : remembered is { } saved && !o.AutoResize ? (saved.Width, saved.Height) : null;
+        if (ownSize is { } own)
         {
-            known = ClampSize(vp, saved.Width * s, saved.Height * s);
-            plan = plan.WithSize(known.Value.W, known.Value.H, UiPlan.Appearing);
+            known = ClampSize(vp, own.W * s, own.H * s);
+            plan = plan.WithSize(known.Value.W, known.Value.H, lockedSize ? lockedCond : UiPlan.Appearing);
         }
         if (size is { } z)
         {
@@ -355,13 +377,23 @@ internal sealed class UiPlacer
 
         // A previous content size can be wrong in either direction. Place the requested point first and
         // use the actual outer rect for the one-time correction, even on a reopen or after a scale change.
-        var firstPivot = remembered is null && o.Position != null && o.FirstUsePivot != null;
-        var pivotPlacement = remembered != null && RememberPivot != null || firstPivot;
+        var at = lockedPlace ? null : remembered;
+        var firstPivot = at is null && o.Position != null && o.FirstUsePivot != null;
+        // a locked place is moved inside the viewport once its size is known too: the player can't drag it back
+        var pivotPlacement = lockedPlace || at != null && RememberPivot != null || firstPivot;
         if (pivotPlacement && o.AutoResize && size is null) known = null;
-        if (appearing && pivotPlacement && (remembered != null || Id != null || _last is null))
+        if (appearing && pivotPlacement && (lockedPlace || at != null || Id != null || _last is null))
             _clamp = ClampPhase.Measuring;
 
-        if (remembered is { } r)
+        if (lockedPlace)
+        {
+            var (ax, ay, px, py) = modMove ?? (o.Position is { } lp
+                ? (lp.X, lp.Y, o.FirstUsePivot?.X ?? 0.5f, o.FirstUsePivot?.Y ?? 0.5f)
+                : (0.5f, 0.5f, 0.5f, 0.5f));
+            var (x, y) = ClampAnchor(vp, ax * vp.Width, ay * vp.Height, px, py, known);
+            plan = plan.WithPos(x, y, lockedCond, px, py);
+        }
+        else if (at is { } r)
         {
             var (ax, ay, px, py) = AnchorOf(r, RememberPivot, vp);
             var x = ax * vp.Width;
@@ -453,8 +485,11 @@ internal sealed class UiPlacer
     /// the rect in ui-placement.json when it moved by half a pixel or more. <paramref name="keepPosition"/>: the place came
     /// from a dock (window docking), not the player or the mod: only the size is remembered, the remembered position stays
     /// (nothing is written while nothing is remembered yet). <paramref name="autoResize"/>: the window sizes itself to its
-    /// content (<see cref="UiWindowOptions.AutoResize"/>), so only a move ends the hold after "Clear UI placement".</summary>
-    public void Drawn(in UiViewport vp, float x, float y, float w, float h, bool visible, bool keepPosition = false, bool autoResize = false)
+    /// content (<see cref="UiWindowOptions.AutoResize"/>), so only a move ends the hold after "Clear UI placement".
+    /// <paramref name="movable"/> / <paramref name="resizable"/> false (a window's options): the player can't change that half,
+    /// so what the file holds of it stays as it is; both false: nothing is written.</summary>
+    public void Drawn(in UiViewport vp, float x, float y, float w, float h, bool visible, bool keepPosition = false, bool autoResize = false,
+        bool movable = true, bool resizable = true)
     {
         if (!visible || !vp.Valid || !(w > 0 && h > 0) || !float.IsFinite(x + y + w + h)) return;
         bool arming;
@@ -495,7 +530,7 @@ internal sealed class UiPlacer
                     _holdSave = false;  // moved or resized: remember from here on
             }
         }
-        if (skipSave) return;
+        if (skipSave || !movable && !resizable) return;
         var s = vp.SafeScale;
         var old = UiPlacements.Get(Mod, IsWindow, id);
         // the remembered point of the window (RememberPivot, 33.x): its pivot where it was drawn; the centre is written too
@@ -507,6 +542,13 @@ internal sealed class UiPlacer
             if (old is not { } kept) return;
             p = p with { X = kept.X, Y = kept.Y };
             anchor = kept.Anchor;
+        }
+        // a locked half is left as the file has it: the player's from before the lock, for when the mod unlocks the window
+        // (nothing remembered yet: written as drawn)
+        if (old is { } was)
+        {
+            if (!movable) (p, anchor) = (p with { X = was.X, Y = was.Y }, was.Anchor);
+            if (!resizable) p = p with { Width = was.Width, Height = was.Height };
         }
         if (old is { } o &&
             MathF.Abs(o.X - p.X) * vp.Width < 0.5f && MathF.Abs(o.Y - p.Y) * vp.Height < 0.5f &&
@@ -563,6 +605,10 @@ internal static class UiPlacements
     {
         /// <summary>The window's point (<c>PivotX</c>, <c>PivotY</c>) at (<c>X</c>, <c>Y</c>); null: only the centre is known.</summary>
         public (float X, float Y, float PivotX, float PivotY)? Anchor { get; init; }
+
+        /// <summary>33.x kept this window or screen under "kiln", and that entry is still in the file (<see cref="GoOnFromKilns"/>):
+        /// clearing the mod's placements clears it too, or the cleared place would be back at the next start.</summary>
+        public bool AlsoKilns { get; init; }
     }
 
     private static readonly object Lock = new();
@@ -617,11 +663,28 @@ internal static class UiPlacements
         }
     }
 
+    /// <summary>A live mod's screen or window made with no mod on the thread (its own thread, a timer, the rest of an await)
+    /// goes on from where the player left it on 33.x, which remembered it under "kiln": the mod's own entry wins, else it starts
+    /// as a copy of that one. The old entry stays in the file, so 33.x still finds it. Kiln's own remembered windows and
+    /// screens (ids that start with "kiln-" or "kiln.") are never taken over. Nothing is written until something changes.
+    /// Any thread.</summary>
+    public static void GoOnFromKilns(string mod, bool window, string id)
+    {
+        if (id.StartsWith("kiln-", StringComparison.Ordinal) || id.StartsWith("kiln.", StringComparison.Ordinal)) return;
+        lock (Lock)
+        {
+            LoadLocked();
+            if (!_entries.TryGetValue(("kiln", window, id), out var old)) return;
+            _entries[(mod, window, id)] = (_entries.TryGetValue((mod, window, id), out var own) ? own : old) with { AlsoKilns = true };
+        }
+    }
+
     public static void Put(string mod, bool window, string id, Entry entry)
     {
         lock (Lock)
         {
             LoadLocked();
+            if (_entries.TryGetValue((mod, window, id), out var was) && was.AlsoKilns) entry = entry with { AlsoKilns = true };
             _entries[(mod, window, id)] = entry;
             _dirty = true;
             if (_scheduled) return;
@@ -663,7 +726,8 @@ internal static class UiPlacements
             foreach (var k in _entries.Keys)
                 if (string.Equals(k.Mod, mod, StringComparison.Ordinal)) gone.Add(k);
             if (gone.Count == 0) return;  // nothing remembered: no write
-            foreach (var k in gone) _entries.Remove(k);
+            foreach (var k in gone)
+                if (_entries.Remove(k, out var e) && e.AlsoKilns) _entries.Remove(("kiln", k.Window, k.Id));
             _dirty = true;
             if (_scheduled) return;
             _scheduled = true;
@@ -797,7 +861,7 @@ internal static class UiPlacements
             Num(a, "x") is { } ax && Num(a, "y") is { } ay && Num(a, "pivotX") is { } px && Num(a, "pivotY") is { } py &&
             px is >= 0 and <= 1 && py is >= 0 and <= 1)
             anchor = (ax, ay, px, py);
-        return new Entry(x, y, w, h) { Anchor = anchor };
+        return new Entry(x, y, w, h) { Anchor = anchor, AlsoKilns = v.TryGetProperty("alsoUnderKiln", out var also) && also.ValueKind == JsonValueKind.True };
     }
 
     private static void Corrupt(string path, string why)
@@ -841,6 +905,7 @@ internal static class UiPlacements
                                 ["pivotX"] = a.PivotX,
                                 ["pivotY"] = a.PivotY,
                             };
+                        if (e.AlsoKilns) o["alsoUnderKiln"] = true;
                         ids[k.Id] = o;
                     }
                     if (ids.Count > 0) m[kind] = ids;
@@ -851,7 +916,8 @@ internal static class UiPlacements
             {
                 ["comment"] = "Kiln: where the player left mods' screens and windows that remember their placement (RememberPlacement). " +
                               "x, y: the centre as a fraction of the screen; width, height: pixels at UI scale 1; anchor (optional): the point " +
-                              "pivotX, pivotY of the window (fractions of it) at x, y. Delete an entry, or the file, to forget it.",
+                              "pivotX, pivotY of the window (fractions of it) at x, y; alsoUnderKiln: an older Kiln kept it under " +
+                              "\"kiln\", and that entry is still there for it. Delete an entry, or the file, to forget it.",
                 ["version"] = FormatVersion,
                 ["mods"] = mods,
             };

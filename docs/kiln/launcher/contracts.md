@@ -183,8 +183,8 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   them). A folder with `.kiln-data-move.json` (`{format, id}`) is a move in progress: never an ordinary "use this one"
   or move target; only Choose folder after a broken pointer can recover a matching committed move, as above.
 - **Picked folder** (`data_folder::target_rule`): missing or empty (nothing, or only the pointer, the journal and file
-  record, `quick.lock`, `library-usage.lock`, `data-folder.lock`, the save backups' lock folder `save-locks/`, and in the default root the
-  entry holding Kiln's state or settings folder):
+  record, the lock files at the top (`quick.lock`, `data-folder.lock` and the others below), the save backups' lock
+  folder `save-locks/`, and in the default root the entry holding Kiln's state or settings folder):
   it becomes the data folder; a Kiln data folder: used as it is (no merge); anything else, and a volume root or mount
   point, gets the subfolder `Kiln` (Windows) or `kiln`, which must itself be missing, empty or a Kiln data folder. The
   default root never gets the subfolder: with anything else in it (also launcher entries only, such as `settings.json`
@@ -194,13 +194,32 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   folder, inside a game or server folder or Kiln's state or settings folder, a link, a file, a network path, not
   writable, too small, a path the game reads longer than 259 characters (Windows), a link or special file inside the data
   folder, a target that already holds an entry of a name the move would make there.
-- **Lock files** at the top of a data folder are `quick.lock`, `library-usage.lock` and `data-folder.lock`, by their names; inside `nexus/`
-  every `*.lock`. Any other `*.lock` at the top is an entry the launcher does not know. (0.2.0-dev.32.8) The save
+- **Lock files** at the top of a data folder are, by their names (`data_folder::TOP_LOCKS`), `quick.lock`,
+  `library-usage.lock`, `data-folder.lock`, `.studio-settings.lock` (the modpack studio's settings) and the web panel's
+  `web-panel-origins.json.lock` and `web-panel-settings.json.lock`. Below the top (0.2.0-dev.33.25,
+  `data_folder::is_subdir_lock`) they are the empty `*.lock` files directly in one of the launcher's lock folders
+  (`data_folder::LOCK_FOLDERS`): `nexus/` (`instance.lock`, held by the launcher that takes nxm:// links for its whole
+  session, and the catalog's state locks), `crucible/` (`instance.lock`, held by the launcher that takes kiln:// links
+  for its whole session), `cooktools/` (the cook tools' unpack, `<copy id>.lock`), `updates/` (`.lock`), `state/`
+  (`render-startup.lock`, held by the Linux launcher for its whole session; `start-times.lock`), `installs/`
+  (`<installId>.notices-seen.lock`), `library/` (`kiln-kept.lock`) and `doctor/servers/` (`<server id>.lock`, while the
+  Doctor repairs that server). Every lock file the launcher makes is empty. Any other `*.lock` is an entry or a file the
+  launcher does not know: one with bytes in it, one a level deeper (`nexus/downloads/`, a mod's in
+  `library/<kind>/<id>/`), and one in any other folder (a mod's in `profiles/<id>/data/` or `config/`). (0.2.0-dev.32.8) The save
   backups' lock folder `save-locks/` (`data_folder::SAVE_LOCKS`, `is_lock_folder`: `saves` takes
   `save-locks/<sha256 of the game's id>`, an empty file per game, for every backup, restore and deletion of a backup)
   is lock files too while it holds only empty regular files (anything else in it makes it an entry the launcher does not
-  know). Lock files are never copied; the old copy's removal removes them, `save-locks/` with its files, and a default
-  root keeping them is still empty (a move back there is not refused for them).
+  know). Lock files are never copied, and a move never reads them (0.2.0-dev.33.25, kiln#381: Windows refuses reading a
+  file another handle has locked, os error 33, and every move there failed on `crucible/instance.lock`); the new place's
+  launcher makes its own after the restart. Those held for a moment are held by a task (a move is refused while one
+  runs) or by a call a move waits for or refuses (`.studio-settings.lock`, the web panel's); they are left out all the
+  same. The old copy's removal removes them by name and size, never read, `save-locks/` with its files, and a default
+  root keeping the ones at the top is still empty (a move back there is not refused for them).
+- **What the launcher knows** at the top of a data folder is `data_folder::KNOWN_ENTRIES`: every entry the launcher and
+  the `kiln` CLI make there. A move takes these along and removes the old copy. Anything else is copied and also stays
+  in the old place. Since 1.0 the list also has `community*.json`, `crucible/`, `doctor/`, `publish/`, `studio/`,
+  `cooktools/`, `snapshots/`, `mod-file-inbox/`, `mod-links.json`, the web panel's two files and `cache/`, which a move
+  before left behind as well.
 - **Lock** `data-folder.lock` in the data root (`data_folder::DataLock`): shared by every launcher process from dev.26 on
   for as long as it runs, by `kiln` for its whole command when the root exists, and by `kilnctl` for every command
   that uses the root (the library, profiles, client and bundle installs, `deploy --bundle`, `backup`, `report`; for
@@ -346,7 +365,12 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   folder (still the folder in use, and complete) proves the move made. A plain file below one of the journal's entries
   goes when the old folder has a plain file at the same path with the same size and sha256, or when it is the same file
   (a hard link: two names of one file, not read), or, for `servers/<id>.json`, when it is byte for byte what the move
-  writes from the old folder's file (`backupDir` rewritten). One file cut off by the interrupted copy goes too: a file
+  writes from the old folder's file (`backupDir` rewritten). Where the old folder has a lock file below the top
+  (`data_folder::is_subdir_lock`: `crucible/instance.lock` and the others, told by name and size; a move before
+  0.2.0-dev.33.25 copied them, kiln#381), the target's file goes when it is the same file (a hard link), or when it is
+  empty too: proved by the old file's size and by reading the target's file, never the old folder's, which the running
+  launcher may hold locked.
+  One file cut off by the interrupted copy goes too: a file
   shorter than the old folder's file at the same path whose every byte equals the old file's at that offset (an empty
   one too), never `servers/<id>.json` (written whole), at most one per move: it is remembered in the journal's result
   before it goes, so a cancelled and resumed recovery, or one after a crash, gets no second one, and a second such file
@@ -362,8 +386,8 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   "it differs from the file in the old folder (added, changed or replaced after the move stopped, or the old folder's
   file changed since)", "it is a link, which Kiln never follows or removes", "it is not a plain file or folder", "the
   move copied nothing by this name" (a top-level entry the journal does not list), "the old folder has no such folder,
-  so Kiln cannot tell that the move made it" (an empty folder), "the move never copies this file" (`nexus/*.lock`, the
-  hash cache). The launcher's own files at the target's top (lock files and `save-locks/`; at a default root the pointer,
+  so Kiln cannot tell that the move made it" (an empty folder), "the move never copies this file" (the hash cache, and a
+  file with bytes in it where the old folder has a lock file below the top). The launcher's own files at the target's top (lock files and `save-locks/`; at a default root the pointer,
   the journal and the file record, and the entry holding Kiln's state) are not the copy's and stay without a word. Leftovers of the
   move's marker writes (`.kiln-data-move.json.tmp`, `.kiln-data-folder.json.tmp`) go only when their content shows they
   are this move's (the journal's id; a folder marker created at or after the move started); any other stays, named ("its

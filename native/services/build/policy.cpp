@@ -2,7 +2,7 @@
 // gate: binder worldState (kiln.build's zone and base checks of the build and terrain actions)
 // Who may edit where.
 //  - Zones: Kiln's edits never pass the game's building programs, so kiln.gameplay's zone hooks do not see them. With
-//    KILN_BUILD_F_RESPECT_ZONES the edit's box is sampled against the zone table for its actor.
+//    KILN_BUILD_F_RESPECT_ZONES no part of the edit's box may lie in a zone that denies its actor (zone_denies_box).
 //  - Player bases: the game's own BuildZoneSystem singleton holds the base build zones the server's
 //    add_buildzones_server program rebuilds every step (list build/bzs.bases: {data, count, capacity, ...}, entries of
 //    0x48 bytes {i64 min[3], i64 max[3] (32.32 metres), BaseId[16], u32 entity (the altar), u8 flag, u8 owner kind,
@@ -13,6 +13,8 @@
 
 namespace kb {
 namespace {
+
+constexpr double kZoneTouch = 0.01;  // m: touching a zone is not inside it
 
 struct Base {
     KilnEntity altar;
@@ -49,28 +51,23 @@ bool read_bases(std::vector<Base>& out) {
 
 }  // namespace
 
+// RespectZones: kiln.gameplay answers for the whole box (kiln.internal.zone_box), so the box asked about is the edit's,
+// kZoneTouch smaller on every face (an axis thinner than twice that: its middle).
 uint32_t zone_denies_box(KilnEntity actor, KilnVec3 lo, KilnVec3 hi, uint32_t action) {
     if (!action) return 0;
-    if (!g_gameplay || g_gameplay->header.size < offsetof(KilnGameplayApi, zone_denies) + sizeof(void*) ||
-        !g_gameplay->zone_denies) {
+    if (!g_zone_box) {
         set_detail("protection-zone checks unavailable; edit refused");
         return ~0u;
     }
-    // sample a grid of at most 9^3 points, spacing <= 4 m where the box allows, corners and centre included
-    int steps[3];
-    const double ext[3] = {hi.x - lo.x, hi.y - lo.y, hi.z - lo.z};
-    for (int a = 0; a < 3; ++a) steps[a] = std::clamp(static_cast<int>(std::ceil(ext[a] / 4.0)), 1, 8);
-    for (int i = 0; i <= steps[0]; ++i)
-        for (int j = 0; j <= steps[1]; ++j)
-            for (int k = 0; k <= steps[2]; ++k) {
-                const KilnVec3 p{lo.x + ext[0] * i / steps[0], lo.y + ext[1] * j / steps[1], lo.z + ext[2] * k / steps[2]};
-                for (uint32_t bit = 1; bit <= KILN_GAMEPLAY_DENY_TERRAFORM; bit <<= 1) {
-                    if (!(action & bit)) continue;
-                    uint32_t zone = 0;
-                    if (g_gameplay->zone_denies(actor, p, bit, &zone)) return zone ? zone : ~0u;
-                }
-            }
-    return 0;
+    const auto inward = [](double& a, double& b) {
+        const double t = std::min(kZoneTouch, (b - a) / 2);
+        a += t, b -= t;
+    };
+    inward(lo.x, hi.x), inward(lo.y, hi.y), inward(lo.z, hi.z);
+    const uint32_t zone = g_zone_box->check(actor, lo, hi, action);
+    if (zone == KILN_ZONE_BOX_UNDECIDED)
+        set_detail("the protection zones around this edit are too intricate to check; edit refused: edit a smaller part of it");
+    return zone;
 }
 
 bool touches_base(KilnVec3 lo, KilnVec3 hi, KilnEntity* altar) {

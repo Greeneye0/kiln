@@ -199,7 +199,8 @@ internal static unsafe class UiTooltipBridge
             case UiValuesNative.Unavailable:
                 throw new KilnUnavailableException(row, Capabilities.Is(row) ? "kiln.ui.values could not hook the item detail view (see kiln.log)" : Capabilities.Why(row));
             case UiValuesNative.Revoked:
-                throw new InvalidOperationException("the mod is unloading");
+                UiModCalls.Refuse(mod);
+                return new UiValueRegistration(false, UiModCalls.Unloaded, 0, null);
             default:
                 throw new ArgumentException($"kiln.ui.values refused tooltip_lines ({rc})");
         }
@@ -226,6 +227,7 @@ internal static unsafe class UiTooltipBridge
         lock (Lock)
         {
             if (_menu is not null || !UiNative.HasGameUi) return;
+            using var noModFlow = ModAttribution.WithoutModFlow();
             var outer = ModContext.CurrentMod;
             ModContext.CurrentMod = null;  // Kiln's own entry, not the registering mod's
             try
@@ -275,28 +277,28 @@ internal static unsafe class UiTooltipBridge
         var item = Read(0) is { Ok: not 0 } d ? new ItemId(d.Item) : default;
         lock (Lock)
         {
-            if (_window is null && Ui.Available)
+            var outer = ModContext.CurrentMod;
+            ModContext.CurrentMod = null;  // Kiln's window and its watch, not the caller's: they outlast its unload
+            try
             {
-                var outer = ModContext.CurrentMod;
-                ModContext.CurrentMod = null;  // Kiln's window, not the caller's
-                try
+                if (_window is null && Ui.Available)
                 {
                     _window = Ui.Window(KilnText.T("details.title"), Draw, new UiWindowOptions { StartOpen = false, Width = w / vp.Dpi, Height = h / vp.Dpi, PlacementId = "details" });
                     _window.NoBackdrop = true;  // over the game's inventory or chest: their items stay sharp behind it
                 }
-                finally
+                if (_window is not null)
                 {
-                    ModContext.CurrentMod = outer;
+                    _window.Open = true;
+                    if (!_watching)
+                    {
+                        _watching = true;
+                        Ui.Frame += Watch;  // its X closes only the window: the frozen snapshot must end with it
+                    }
                 }
             }
-            if (_window is not null)
+            finally
             {
-                _window.Open = true;
-                if (!_watching)
-                {
-                    _watching = true;
-                    Ui.Frame += Watch;  // its X closes only the window: the frozen snapshot must end with it
-                }
+                ModContext.CurrentMod = outer;
             }
         }
         UiValueEvents.TooltipPanel(true, o.Session, o.SourceFrame, item, null);

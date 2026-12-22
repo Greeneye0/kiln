@@ -9,7 +9,9 @@
 //! cases that write to a drive root or another volume run only when told where they may write, and say SKIPPED
 //! otherwise:
 //! - `KILN_TEST_WIN_ROOT`: a drive root that is scratch (`D:\`): `D:\Kiln`, `D:\Spiele Ordner\…` are made there;
-//! - `KILN_TEST_VOLUME_B`: a folder on another volume (`E:\vol-b`, an exFAT USB disk under Wine).
+//! - `KILN_TEST_VOLUME_B`: a folder on another volume (`E:\vol-b`, an exFAT USB disk under Wine; `E:/vol-b` names the
+//!   same folder). The case within that volume needs one without hard links (exFAT, FAT32) and says SKIPPED on one
+//!   with them (NTFS).
 //!
 //! Under Wine (a scratch prefix whose `d:` and `e:` point at scratch folders, no display), with the test binary copied
 //! into the prefix:
@@ -164,6 +166,17 @@ mod win {
         assert!(same(a, b), "{what}: {} is not {}", a.display(), b.display());
     }
 
+    /// `p` is below the folder `dir`, by Windows' rules (`\` or `/`, no case, no `\\?\`), never by the text.
+    fn inside(p: &Path, dir: &Path) -> bool {
+        PathParts::of(p, style()).inside(&PathParts::of(dir, style()))
+    }
+
+    /// What a cleanup kept is `want`, path by path, by Windows' rules.
+    fn assert_kept(c: &dfm::Cleanup, want: &[PathBuf], what: &str) {
+        let kept: Vec<&Path> = c.kept.iter().map(|k| k.path.as_path()).collect();
+        assert!(kept.len() == want.len() && kept.iter().zip(want).all(|(k, w)| same(k, w)), "{what}: kept {kept:?}, not {want:?}: {c:?}");
+    }
+
     /// `KILN_TEST_WIN_ROOT` (a scratch drive root) or None, said so.
     fn win_root(test: &str) -> Option<PathBuf> {
         match std::env::var_os("KILN_TEST_WIN_ROOT").map(PathBuf::from) {
@@ -293,7 +306,7 @@ mod win {
         // entry and Kiln's state folder
         let c = r.cleanup.clone().unwrap();
         assert!(c.done && !c.interrupted, "{c:?}");
-        assert_eq!(c.kept.iter().map(|k| k.path.clone()).collect::<Vec<_>>(), [default.join("My Notes")], "{c:?}");
+        assert_kept(&c, &[default.join("My Notes")], "the move away");
         assert!(!lib_dir(&fx.dirs, &fx.mods.kiln).exists() && !default.join("library").exists() && !default.join("profiles").exists());
         let left = names(&default);
         let allowed: BTreeSet<String> = [df::POINTER, df::JOURNAL, df::FILE_RECORD, "My Notes", "state"].into_iter().map(String::from).collect();
@@ -305,8 +318,8 @@ mod win {
         // the active profile is written again for the new place (native mode)
         let f = profile::read_game_profile(&fx.game_z.path).unwrap().unwrap();
         let cfg = PathBuf::from(f.config_dir.clone().unwrap());
-        assert!(PathParts::of(&cfg, style()).inside(&PathParts::of(want, style())), "configDir {} names the new place", cfg.display());
-        assert!(f.mods.kiln[0].path.to_lowercase().starts_with(&want.to_string_lossy().to_lowercase()), "{}", f.mods.kiln[0].path);
+        assert!(inside(&cfg, want), "configDir {} names the new place", cfg.display());
+        assert!(inside(Path::new(&f.mods.kiln[0].path), want), "{} names the new place", f.mods.kiln[0].path);
         dfm::acknowledge(&fx.env).unwrap();
         assert_eq!(dfm::pending(&fx.env).unwrap(), Pending::Nothing);
         assert_eq!(state_files(&fx.env), state, "Kiln's state folder is untouched by the move away");
@@ -325,12 +338,13 @@ mod win {
         assert!(!default.join(df::POINTER).exists(), "the move back removed the pointer");
         let c = back.cleanup.clone().unwrap();
         assert!(c.done && !c.interrupted, "{c:?}");
-        assert_eq!(c.kept.iter().map(|k| k.path.clone()).collect::<Vec<_>>(), [want.join("My Notes")], "only the unknown entry stays: {c:?}");
+        assert_kept(&c, &[want.join("My Notes")], "the move back: only the unknown entry stays");
         assert_eq!(names(want).into_iter().collect::<Vec<_>>(), ["My Notes"], "the old copy is gone from {}", want.display());
         assert_eq!(data_tree(&default).keys().collect::<Vec<_>>(), before.keys().collect::<Vec<_>>());
         assert_eq!(data_only(&data_tree(&default)), data_only(&before));
         let f = profile::read_game_profile(&fx.game_z.path).unwrap().unwrap();
-        assert!(f.config_dir.unwrap().to_lowercase().starts_with(&default.to_string_lossy().to_lowercase()));
+        let cfg = f.config_dir.unwrap();
+        assert!(inside(Path::new(&cfg), &default), "configDir {cfg} names the default root");
         dfm::acknowledge(&fx.env).unwrap();
         assert_eq!(state_files(&fx.env), state, "Kiln's state folder is untouched by the move back");
         (r, back)
@@ -482,13 +496,64 @@ mod win {
         }
     }
 
+    /// Whether `dir`'s volume makes hard links, asked of the volume itself (a file there and a second name for it), not
+    /// of the launcher's probe: exFAT and FAT have none, NTFS and ReFS do. With the file system's name when Windows
+    /// gives it.
+    fn hard_links_within(dir: &Path) -> (bool, Option<String>) {
+        let a = dir.join(format!("hard-link-probe-{}", std::process::id()));
+        let b = dir.join(format!("hard-link-probe-{}-2", std::process::id()));
+        std::fs::write(&a, b"x").unwrap();
+        let linked = std::fs::hard_link(&a, &b);
+        eprintln!("a hard link within {}: {linked:?}", dir.display());
+        let _ = std::fs::remove_file(&b);
+        std::fs::remove_file(&a).unwrap();
+        (linked.is_ok(), file_system(dir))
+    }
+
+    /// The name of the file system `p` is on (`NTFS`, `exFAT`, `FAT32`), from `GetVolumeInformationByHandleW`.
+    fn file_system(p: &Path) -> Option<String> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES, GetVolumeInformationByHandleW};
+        let f = std::fs::OpenOptions::new().access_mode(FILE_READ_ATTRIBUTES).share_mode(7).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(p).ok()?;
+        let mut name = [0u16; 64];
+        // SAFETY: a valid open handle; the one buffer asked for is `name`, with its length in characters; the others
+        // are not asked for (null, length 0).
+        let ok = unsafe {
+            GetVolumeInformationByHandleW(
+                f.as_raw_handle() as _,
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                name.as_mut_ptr(),
+                name.len() as u32,
+            )
+        };
+        let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+        (ok != 0 && end > 0).then(|| String::from_utf16_lossy(&name[..end]))
+    }
+
     /// Within the exFAT volume (`KILN_TEST_VOLUME_B`): a move from `E:` to `E:` (copies: exFAT has no hard links) that
     /// crashed after the copy is recovered in full, then the same move is made and the old copy removed (the file
-    /// index on exFAT decides that the two places are two folders and every old file another file).
+    /// index on exFAT decides that the two places are two folders and every old file another file). Only on a volume
+    /// without hard links (exFAT, FAT32), asked of the volume itself: on one with them (NTFS) a move within it
+    /// hard-links (`a_move_on_one_letter_by_hard_links`), and this case says SKIPPED.
     #[test]
     fn a_move_within_the_exfat_volume_and_its_recovery() {
         seen();
         let Some(vb) = volume_b("a_move_within_the_exfat_volume_and_its_recovery") else { return };
+        let (links, fs) = hard_links_within(&vb);
+        let fs = fs.unwrap_or_else(|| "a file system Windows does not name".into());
+        if links {
+            eprintln!(
+                "SKIPPED a_move_within_the_exfat_volume_and_its_recovery: KILN_TEST_VOLUME_B ({}) is on {fs}, which has hard links; \
+                 this case needs a volume without them (exFAT, FAT32)",
+                vb.display()
+            );
+            return;
+        }
+        eprintln!("KILN_TEST_VOLUME_B ({}): {fs}, no hard links", vb.display());
         let base = vb.join(format!("exfat-{}", std::process::id()));
         clean(&base);
         let fx = Fixture::build("exfat");
@@ -516,7 +581,7 @@ mod win {
         let c = r.cleanup.unwrap();
         eprintln!("exFAT move: {c:?}");
         assert!(c.done && c.removed_files > 0, "{c:?}");
-        assert_eq!(c.kept.iter().map(|k| k.path.clone()).collect::<Vec<_>>(), [a.join("My Notes")], "{c:?}");
+        assert_kept(&c, &[a.join("My Notes")], "the move within the volume");
         assert_eq!(tree(&b).keys().collect::<Vec<_>>(), in_a.keys().collect::<Vec<_>>());
         assert_eq!(data_only(&tree(&b)), data_only(&in_a));
         assert_same(&fx.env.locate().unwrap().dirs.root, &b, "locate");
@@ -553,6 +618,19 @@ mod win {
         let want = top.join("Jörg Müller").join("データ");
         away_and_back(&fx, &want, &want);
         clean(&top);
+    }
+
+    /// A folder named with forward slashes, as a player may type it or `KILN_TEST_VOLUME_B=E:/scratch` names it
+    /// (`E:/scratch\Kiln Daten`): the same folder as with backslashes, to the end and back, every check by Windows'
+    /// rules and none by the text (Maskinen, kiln#381).
+    #[test]
+    fn forward_slashes() {
+        seen();
+        let fx = Fixture::build("forward-slashes");
+        let base = PathBuf::from(fx.base.to_string_lossy().replace('\\', "/"));
+        assert!(!base.to_string_lossy().contains('\\'), "{}", base.display());
+        let want = base.join("Kiln Daten");
+        away_and_back(&fx, &want, &want);
     }
 
     /// `\\?\` on the picked folder is taken off; the same folder in another case is the same folder.
@@ -1096,6 +1174,98 @@ mod win {
         drop(q);
         let r = mv(&fx.env, &to, &MoveOptions::default(), &mut NoProgress).unwrap();
         assert!(r.cleanup.unwrap().done);
+    }
+
+    /// The lock files the other launcher of `a_move_while_another_process_holds_the_launchers_locks` holds besides the
+    /// kiln:// links' `crucible/instance.lock` (the Doctor's server repair, the modpack studio's settings, the cook
+    /// tools' unpack: each held for a moment, by a task or a call a move waits for or refuses; held here all the time).
+    #[cfg(feature = "http")]
+    const CHILD_LOCKS: [&str; 3] = ["doctor/servers/3f2a9c.lock", ".studio-settings.lock", "cooktools/29adc2cea347ff5d.lock"];
+
+    /// The other launcher of `a_move_while_another_process_holds_the_launchers_locks`: takes the kiln:// links' single
+    /// instance in the data folder at `KILN_LINKS_CHILD_ROOT` as a launcher does (for its whole session) and locks the
+    /// files of [`CHILD_LOCKS`] as their owners do, then holds them until told to stop (signals in
+    /// `KILN_LINKS_CHILD_SIGNALS`, outside the data folder).
+    #[test]
+    #[cfg(feature = "http")]
+    #[ignore = "started by a_move_while_another_process_holds_the_launchers_locks"]
+    fn launcher_locks_holder_child() {
+        let (Some(root), Some(signals)) =
+            (std::env::var_os("KILN_LINKS_CHILD_ROOT").map(PathBuf::from), std::env::var_os("KILN_LINKS_CHILD_SIGNALS").map(PathBuf::from))
+        else {
+            return;
+        };
+        let links = kiln_manage::crucible::links::acquire_instance(&DataDirs::at(&root)).unwrap().expect("no other launcher holds it");
+        let others: Vec<std::fs::File> = CHILD_LOCKS
+            .iter()
+            .map(|rel| {
+                put(&root, rel, b"");
+                let f = std::fs::OpenOptions::new().read(true).write(true).open(root.join(rel)).unwrap();
+                f.try_lock().unwrap();
+                f
+            })
+            .collect();
+        std::fs::write(signals.join("child.ready"), b"").unwrap();
+        wait_for(&signals.join("child.release"), "the release");
+        drop(others);
+        drop(links);
+    }
+
+    /// kiln#381, the player's move on Windows: another process (the running launcher) holds the kiln:// links' single
+    /// instance, `crucible/instance.lock`, for its whole session, and with it the lock files a task holds for a moment
+    /// ([`CHILD_LOCKS`]). Windows refuses reading a file another process has locked (ERROR_LOCK_VIOLATION, os error 33);
+    /// before 0.2.0-dev.33.25 every move failed: "Kiln cannot read …\Kiln\crucible\instance.lock … (os error 33)". The
+    /// move by copy (another drive) and by hard links goes through: the locks are never read nor copied, the rest of
+    /// their folders moves, and the old copy goes with the held locks (Windows removes a file another handle holds open
+    /// with delete sharing); the new place is free for the restarted launcher.
+    #[test]
+    #[cfg(feature = "http")]
+    fn a_move_while_another_process_holds_the_launchers_locks() {
+        use kiln_manage::crucible::links::{self, Found};
+        seen();
+        for force_copy in [true, false] {
+            let fx = Fixture::build(&format!("held-by-process-{force_copy}"));
+            let root = fx.dirs.root.clone();
+            put(&root, "crucible/inbox/0000000000001-0badc0de.link", b"kiln://mod?url=https://example.com/a.kiln");
+            put(&root, "doctor/servers/3f2a9c.json", b"{}");
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--ignored", "--exact", "win::launcher_locks_holder_child", "--nocapture"])
+                .env("KILN_LINKS_CHILD_ROOT", &root)
+                .env("KILN_LINKS_CHILD_SIGNALS", &fx.base)
+                .spawn()
+                .unwrap();
+            wait_for(&fx.base.join("child.ready"), "the other process");
+            // held by the other process: this one cannot read it (the player's os error 33), and a kiln:// link finds it
+            let read = std::fs::read(root.join("crucible/instance.lock"));
+            let found = links::find_instance(&fx.dirs);
+            let to = fx.base.join("moved");
+            let r = mv(&fx.env, &to, &MoveOptions { force_copy, inject: None }, &mut NoProgress);
+            std::fs::write(fx.base.join("child.release"), b"").unwrap();
+            let st = child.wait().unwrap();
+            assert!(st.success(), "{force_copy}: {st:?}");
+            assert_eq!(read.unwrap_err().raw_os_error(), Some(33), "{force_copy}: Windows refuses reading a locked file");
+            assert!(matches!(found.unwrap(), Found::Running), "{force_copy}");
+            let r = r.unwrap_or_else(|e| panic!("{force_copy}: the move failed: {e:?}"));
+
+            for l in std::iter::once("crucible/instance.lock").chain(CHILD_LOCKS) {
+                assert!(!to.join(l).exists(), "{force_copy}: {l} is not copied");
+            }
+            assert_eq!(std::fs::read(to.join("crucible/inbox/0000000000001-0badc0de.link")).unwrap(), b"kiln://mod?url=https://example.com/a.kiln");
+            assert_eq!(std::fs::read(to.join("doctor/servers/3f2a9c.json")).unwrap(), b"{}");
+            let c = r.cleanup.unwrap();
+            assert!(c.done, "{force_copy}: {c:?}");
+            let kept: BTreeSet<PathBuf> = c.kept.iter().map(|k| k.path.clone()).collect();
+            assert_eq!(kept, BTreeSet::from([fx.unknown.clone()]), "{force_copy}: {c:?}");
+            for l in std::iter::once("crucible/instance.lock").chain(CHILD_LOCKS) {
+                assert!(!root.join(l).exists(), "{force_copy}: {l}, held, goes with the old copy");
+            }
+            // one launcher per data folder: the restarted launcher takes the lock in the new place
+            let new = DataDirs::at(&to);
+            assert!(matches!(links::find_instance(&new).unwrap(), Found::Free(None)), "{force_copy}: no lock of the old process in the new place");
+            let restarted = links::acquire_instance(&new).unwrap().expect("the restarted launcher takes the lock in the new place");
+            drop(restarted);
+            dfm::acknowledge(&fx.env).unwrap();
+        }
     }
 
     /// The old copy is never removed through a junction between the two places: a committed move whose removal is

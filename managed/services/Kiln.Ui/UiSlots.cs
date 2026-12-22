@@ -153,7 +153,8 @@ internal static unsafe class UiSlotsBridge
                 case UiValuesNative.Unavailable:
                     throw new KilnUnavailableException(Ui.Values.SlotsCapability, Capabilities.Why(Ui.Values.SlotsCapability));
                 case UiValuesNative.Revoked:
-                    throw new InvalidOperationException("the mod is unloading");
+                    UiModCalls.Refuse(caller);
+                    return new VisibleSlotsResult(false, UiModCalls.Unloaded, null);
                 default:
                     throw new InvalidOperationException($"kiln.ui.values: copy_slots failed ({rc})");
             }
@@ -227,6 +228,7 @@ internal static unsafe class UiSlotsBridge
             UiValuesNative.Ok => new UiValueRegistration(false, UiValueBridge.ReasonText(reason), 0, null),
             UiValuesNative.Unavailable => throw new KilnUnavailableException(Ui.Values.SlotsCapability,
                 Capabilities.Is(Ui.Values.SlotsCapability) ? "kiln.ui.values could not hook the slot sites (see kiln.log)" : Capabilities.Why(Ui.Values.SlotsCapability)),
+            UiValuesNative.Revoked when ModContext.FiledAsKilns(mod) => new UiValueRegistration(false, UiModCalls.Unloaded, 0, null),
             UiValuesNative.Revoked => throw new InvalidOperationException("the mod is unloading"),
             _ => throw new ArgumentException($"kiln.ui.values refused subscribe_slots ({rc})"),
         };

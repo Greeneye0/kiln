@@ -52,6 +52,102 @@ public sealed partial class PlayerStorageStoreTests
         }
     }
 
+    [Theory]
+    [InlineData(0UL)]
+    [InlineData(40UL * 25)] // a new character joins at a world save, long into its session, while the writer is busy with it
+    public void A_restore_still_waiting_after_30_seconds_says_what_it_waits_for_once(ulong inSession)
+    {
+        using var h = new InstanceHarness();
+        var persist = new Persist();
+        var store = InstanceHarness.Store.Storage;
+        var ticks = typeof(CharacterSync).GetField("_ticks", Hidden)!;
+        var oldTicks = ticks.GetValue(null);
+        var hook = WorldStore.IoHook;
+        var backend = Backend.Current;
+        try
+        {
+            store.Native = persist;
+            store.Join(new CharacterKey(1, PlayerStorageDocumentTests.Character), new EntityId(1), "join", null, true);
+            h.Save(1);
+            WorldStore.IoHook = op =>
+            {
+                if (op == "list") throw new IOException("listing busy");
+            };
+            h.Restart(1, new FakeInstanceWorld(), tick: false);
+            Assert.True(InstanceHarness.Store.LoadDeferred);
+            store.Native = persist;
+            ticks.SetValue(null, 100UL);
+            using var hosted = new HostedSession();
+            var first = 100UL + inSession;
+            ticks.SetValue(null, first);
+            var window = (StorageOfferWindow)hosted.Session.GetType().GetField("StorageWindow", Hidden)!.GetValue(hosted.Session)!;
+            window.Offer();
+            var tap = new LogTap(backend);
+            Backend.Current = tap;
+            var restore = typeof(CharacterSync).GetMethod("RestoreStorage", Hidden)!;
+            int Said()
+            {
+                lock (tap.Lines) return tap.Lines.Count(l => l.Contains("still not restored", StringComparison.Ordinal));
+            }
+            restore.Invoke(null, [hosted.Session]);
+            ticks.SetValue(null, first + 30 * 25 - 1);
+            restore.Invoke(null, [hosted.Session]);
+            Assert.Equal(0, Said());
+            ticks.SetValue(null, first + 30 * 25);
+            restore.Invoke(null, [hosted.Session]);
+            ticks.SetValue(null, first + 60 * 25);
+            restore.Invoke(null, [hosted.Session]);
+            Assert.Equal(1, Said());
+            lock (tap.Lines)
+                Assert.Contains(tap.Lines, l => l.Contains("hosted player character", StringComparison.Ordinal)
+                    && l.Contains("the world's mod data is not read yet", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Backend.Current = backend;
+            WorldStore.IoHook = hook;
+            ticks.SetValue(null, oldTicks);
+            store.Native = null;
+        }
+    }
+
+    [Fact]
+    public void A_new_character_in_a_deleted_ones_place_starts_empty_and_leaves_the_old_copy()
+    {
+        using var h = new InstanceHarness();
+        var persist = new Persist();
+        var store = InstanceHarness.Store.Storage;
+        store.Native = persist;
+        try
+        {
+            // The same account, character slot and player entity; only the character's own id differs.
+            var entity = new EntityId(1);
+            var deleted = new CharacterKey(1, PlayerStorageDocumentTests.Character);
+            var made = new CharacterKey(1, Guid.Parse("00000000-0000-4000-8000-000000000129"));
+            string? Stored(CharacterKey key) =>
+                InstanceHarness.Store.FindBundle(PlayerStorageStore.Prefix + key.Text)?.Keys["storage"].Json;
+            store.Join(deleted, entity, "join", PlayerStorageDocumentTests.Doc("join", 1).Write(8), true);
+            h.Save(1);
+            var old = Stored(deleted);
+            Assert.NotNull(old);
+
+            persist.Restored = null;
+            Assert.Null(store.Join(made, entity, "saved", null, true)); // even with the witness of the old one's save
+            Assert.NotNull(persist.Restored);
+            Assert.Empty(persist.Restored);
+            persist.Frozen = new("made", EmptyBag());
+            h.Save(2);
+            Assert.Equal(old, Stored(deleted));
+            Assert.NotEqual(old, Stored(made));
+
+            // A renamed character keeps its id, and with it its storage.
+            persist.Restored = null;
+            Assert.True(store.Join(deleted, entity, "saved", null, true, name: "Renamed")!.Paired);
+            Assert.NotEmpty(persist.Restored!["mod:bag"]!["records"]!.AsArray());
+        }
+        finally { store.Native = null; }
+    }
+
     [Fact]
     public void The_final_save_of_a_closing_hosted_world_reaches_the_players_sidecar()
     {

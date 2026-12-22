@@ -11,8 +11,9 @@
             number). That sorts below every release, so a mod's "kiln": ">=0.2.0-dev.32.36" read as too new for a local
             build of 32.37's code. The build is the tree's current release (the "**Current:** Kiln 0.2.0-dev.32.37, ..."
             line of agent/skills/kiln-modding/references/versions.md) and ".local": 0.2.0-dev.32.37.local, above 32.37 and
-            below 32.38 in semver, so it satisfies ">=0.2.0-dev.32.36". No such line, or another X.Y.Z than VERSION's
-            (after a stable release, until it is updated): VERSION as it is.
+            below 32.38 in semver, so it satisfies ">=0.2.0-dev.32.36". The line names VERSION's own stable release
+            (1.0.0 with VERSION 1.0.0-dev): the next patch's working version, 1.0.1-dev, above 1.0.0. No such line, or
+            another X.Y.Z than VERSION's (after a stable release and the raise): VERSION as it is.
        The same rule as tools/release/version.sh build (native/CMakeLists.txt, tools/package/stage.sh) and
        crates/kiln-manage/build.rs; tools/release/test_version.py keeps them equal. -->
   <PropertyGroup>
@@ -30,6 +31,9 @@
   </PropertyGroup>
   <PropertyGroup Condition="'$(_KilnCurrentIsRelease)' == 'True' and '$(_KilnCurrentRelease.Split(`-`)[0])' == '$(KilnVersion.Split(`-`)[0])'">
     <KilnVersion>$(_KilnCurrentRelease).local</KilnVersion>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(_KilnCurrentIsSemver)' == 'True' and '$(_KilnCurrentRelease)' == '$(KilnVersion.Split(`-`)[0])'">
+    <KilnVersion>$(_KilnCurrentRelease.Split(`.`)[0]).$(_KilnCurrentRelease.Split(`.`)[1]).$([MSBuild]::Add($(_KilnCurrentRelease.Split(`.`)[2]), 1))-dev</KilnVersion>
   </PropertyGroup>
   <!-- A working version that stayed as it is because versions.md has no usable Current line (missing, not a semantic version,
        or of VERSION's X.Y.Z but not a numbered release; another X.Y.Z is the state after a stable release: no warning):
