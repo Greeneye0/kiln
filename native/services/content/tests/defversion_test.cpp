@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// kiln.content, host test: definition_version (nc_definition_version_api, since 1.0; kiln_content.h), what Kiln's item names ask to
-// know whether an id is a new item and whether their copy of definitions() is old. Over the real newcontent.cpp (definitions, their
+// kiln.content, host test: definition_version and item_definitions (since 1.0; kiln_content.h, definition_rows.h), what Kiln's item
+// names ask to know whether an id is a new item, whether their copy of its definition is old, and for the new one. Over the real newcontent.cpp (definitions, their
 // index, data packs' "add" lists, owners going away, the listing) and registry_entries.cpp (a registry add's define and forget),
 // with no world (nothing is synced), a fake kiln API and owner labels:
 //  - the version for 0; NOT_FOUND for a game item, an unknown id, a recipe's id and the null item; a null pointer refused
@@ -8,7 +8,9 @@
 //  - the version moves on every change: added, redefined, set aside (undefine_owner, an owner gone, a pack that dropped it),
 //    adopted again, another owner's label, a pack rolled back, a registry add forgotten; not on the same definition again
 //  - an item set aside still answers (the listing has it); one taken out answers NOT_FOUND
-//  - the question never waits for the store lock
+//  - an item that did not change keeps its version while others change; item_definitions gives only what changed
+//  - the first build's base, icon and root base are a change of the item, the same ones again are none; a redefinition keeps them
+//  - neither question waits for the store lock
 // defversion_test.sh builds and runs it.
 #include <windows.h>
 
@@ -235,6 +237,87 @@ constexpr const char* kThrown = "22222222-0000-4000-8000-000000000004";   // add
 constexpr const char* kRecipe = "22222222-0000-4000-8000-000000000005";
 constexpr const char* kKept = "22222222-0000-4000-8000-000000000006";     // another mod's, set aside when its owner goes
 
+// item_definitions as a reader calls it: the length first, then the text.
+kc::json changed(uint32_t id, uint64_t since, uint64_t* now = nullptr) {
+    uint64_t v = 0;
+    size_t len = 0;
+    if (kc::nc_item_definitions_api(id, since, nullptr, 0, &len, &v) != KILN_ERR_BUFFER_TOO_SMALL) return nullptr;
+    std::string b(len + 1, 0);
+    if (kc::nc_item_definitions_api(id, since, b.data(), b.size(), &len, &v) != KILN_OK) return nullptr;
+    if (now) *now = v;
+    return kc::json::parse(b.c_str(), nullptr, false);
+}
+
+constexpr const char* kOne = "33333333-0000-4000-8000-000000000001";
+constexpr const char* kTwo = "33333333-0000-4000-8000-000000000002";
+
+// Versions per item, and what item_definitions gives of a change.
+void per_item() {
+    std::string why;
+    uint64_t v = 0;
+    check(kc::nc_item_definitions_api(0, 0, nullptr, 0, nullptr, nullptr) == KILN_ERR_INVALID_ARGUMENT, "item_definitions: a null out_version is refused");
+    check(kc::nc_item_definitions_api(0x12345678, 0, nullptr, 0, nullptr, &v) == KILN_ERR_NOT_FOUND, "item_definitions: a game item is NOT_FOUND");
+    uint64_t all = version();
+    define(kModD, R"({"guid": ")" + std::string(kOne) + R"(", "name": "One", "base": "Wood", "displayName": "One", "icon": "one.png",
+        "texts": {"de": {"name": "Eins", "description": "Das \"erste\""}}})");
+    const uint64_t one = ask(id_of(kOne));
+    for (int i = 0; i < 3; ++i) define(kModD, item(kTwo, "Two", ("Two " + std::to_string(i)).c_str()));
+    check(one > all && ask(id_of(kOne)) == one && ask(id_of(kTwo)) == version() && ask(id_of(kTwo)) > one,
+          "an item that did not change keeps its version while another is added and redefined");
+    auto rows = changed(0, all, &v);
+    check(rows.size() == 2 && v == version() && rows[0]["guid"] == kOne && rows[1]["guid"] == kTwo && rows[1]["definition"]["displayName"] == "Two 2",
+          "since a version: the two items changed after it, each once, as they are now");
+    check(rows[0]["definition"]["texts"]["de"]["description"] == "Das \"erste\"" && rows[0]["iconFile"].is_string() && !rows[0].contains("baseGuid"),
+          "a row has the definition's texts and its icon file, and no base before a world built it");
+    check(changed(0, version()).empty() && changed(id_of(kOne), one).empty() && changed(id_of(kOne), one - 1).size() == 1, "nothing newer: []");
+
+    // a world builds item one (newcontent.cpp build_clone's fields, then the same call)
+    const auto def = [] {
+        std::lock_guard lock(kc::store_mutex());
+        uint8_t g[16];
+        kc::guid_parse(kOne, g);
+        return kc::find_def(KILN_CONTENT_ITEMS, g);
+    }();
+    std::memset(def->base_guid, 0x11, 16);
+    std::memset(def->icon_guid, 0x22, 16);
+    const auto built = [&] { kc::g_rows.built(def.get(), def->id, kc::row_guid(def->base_guid), kc::row_guid(def->icon_guid)); };
+    built();
+    const uint64_t up = ask(id_of(kOne));
+    check(up > one && changed(id_of(kOne), one)[0].contains("baseGuid"), "built: its base and icon are a change of the item");
+    built();
+    check(ask(id_of(kOne)) == up, "built the same again (another world): no change");
+    define(kModD, item(kOne, "One", "One again"));
+    rows = changed(id_of(kOne), up);
+    check(rows.size() == 1 && rows[0]["definition"]["displayName"] == "One again" && rows[0].contains("baseGuid") && !rows[0].contains("iconFile"),
+          "redefined over the same base: the new texts, with the last build's base until the next build");
+
+    // an item taken out, and added again
+    const kc::registry::EntryRef ref{"items", "my-mod:frost_lance"};
+    const kc::registry::json body = {{"guid", kAdded}, {"name", "Again"}, {"base", "Wood"}, {"registryId", ref.id}, {"registryKind", ref.registry},
+                                     {"registryFields", kc::registry::json::object()}, {"displayName", "Frost Lance"}};
+    all = version();
+    check(kc::registry_entry_define_native(ref, body, &why) && ask(id_of(kAdded)) == version() && changed(0, all).size() == 1, "an item taken out comes back: one row");
+    all = version();
+    kc::registry_entry_forget_native(ref);
+    rows = changed(0, all);
+    check(rows.size() == 1 && rows[0].value("gone", false) && rows[0]["version"] == version(), "taken out: a reader of everything is told");
+
+    // two definitions with one id (a hash collision): the later answers, the other one when that goes
+    kc::defrows::Rows r;
+    const auto text = [](const char* t) { return std::make_shared<const std::string>(t); };
+    int a = 0, b = 0;
+    std::vector<kc::defrows::RowPtr> out;
+    r.put(&a, 7, text("a"), "Wood", {}, {});
+    r.put(&b, 7, text("b"), "Wood", {}, {});
+    r.put(&a, 7, text("a2"), "Wood", {}, {});
+    check(r.changed(7, 0, &out, &v) && out.size() == 1 && *out[0]->text == "b" && r.version(0, &all) && v == all, "one id, two definitions: the later one answers");
+    r.remove(&b, 7);
+    out.clear();
+    check(r.changed(7, v, &out, &v) && out.size() == 1 && *out[0]->text == "a2", "... and the other once that is taken out");
+    r.remove(&a, 7);
+    check(!r.version(7, &v) && r.changed(0, 0, &(out = {}), &v) && out.size() == 1 && out[0]->gone, "... and none after both");
+}
+
 void run() {
     kc::N.on = true;
     fake::owner_labels = {{kPackA, "mod a"}, {kModC, "mod c"}, {kModD, "mod d"}, {kModE, "mod c"}};
@@ -326,12 +409,19 @@ void run() {
     // ---- the listing and the slot agree
     {
         const auto listing = kc::json::parse(kc::nc_definitions_json());
-        size_t items = 0, answered = 0;
+        size_t items = 0, answered = 0, same = 0;
+        const auto rows = changed(0, 0);
         for (const auto& e : listing) {
             if (e.value("kind", "") != "item") continue;
             ++items;
-            answered += ask(static_cast<uint32_t>(std::strtoul(e.value("id", "0x0").c_str() + 2, nullptr, 16))) == last;
+            const uint64_t v = ask(static_cast<uint32_t>(std::strtoul(e.value("id", "0x0").c_str() + 2, nullptr, 16)));
+            answered += v && v <= last;
+            for (const auto& r : rows)
+                if (r["id"] == e["id"] && !r.contains("gone"))
+                    same += r["guid"] == e["guid"] && r["version"] == v && r["definition"].value("displayName", "") == e["definition"].value("displayName", "") &&
+                            r["definition"].value("registryId", "") == e["definition"].value("registryId", "");
         }
+        check(same == items, "item_definitions(0, 0) has each of them once, with the listing's GUID, name and registry id");
         check(items >= 3 && items == answered, "every item the listing has is a definition to the slot (" + std::to_string(answered) + "/" + std::to_string(items) + ")");
     }
 
@@ -344,13 +434,19 @@ void run() {
             release.get_future().wait();
         });
         held.get_future().wait();
-        auto asked = std::async(std::launch::async, [] { return std::make_pair(ask(0), ask(id_of(kDefined))); });
+        auto asked = std::async(std::launch::async, [] {
+            const auto one = ask(id_of(kDefined));
+            return std::make_pair(ask(0), changed(id_of(kDefined), 0).size() == 1 && !changed(0, 0).empty() ? one : 0);
+        });
+        const uint64_t was = ask(id_of(kDefined));
         const bool answered = asked.wait_for(std::chrono::seconds(10)) == std::future_status::ready;
         release.set_value();
         builder.join();
         const auto [all, one] = asked.get();
-        check(answered && all == last && one == last, "answers while another thread holds the store lock");
+        check(answered && all == last && one && one == was, "both answer while another thread holds the store lock");
     }
+
+    per_item();
 }
 
 }  // namespace
