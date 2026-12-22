@@ -360,22 +360,53 @@ public sealed class EventsLateCallTests : KilnTest
         Assert.Equal("kiln", first.Owner);
     }
 
+    /// <summary>The bus's own step after it read whose call it is, for a mod that unloaded in between.</summary>
+    private static EventSubscription AddFor(ModContext mod) =>
+        (EventSubscription)typeof(Events).GetMethod("Add", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, BindingFlags.DoNotWrapExceptions, null,
+            ["Events.On", mod, typeof(PingEvent), (Action<PingEvent>)(_ => { }), EventPriority.Normal, false, (Action<object>)(_ => { }), null, null, false], null)!;
+
+    [Fact]
+    public void A_mod_that_unloads_while_its_own_thread_subscribes_is_not_thrown_at()
+    {
+        var mod = NewMod("midcall");
+        mod.Retire();
+        Backend.TickThread = false;
+        EventSubscription? sub = null;
+        // on a thread, a timer or after an await nobody catches it and the process ends (33.23 did not throw there)
+        UnderFlowOf(mod, () => sub = AddFor(mod));
+        Assert.Equal(("midcall", false), (sub!.Owner, sub.Active));
+        Assert.Equal("", Listed());
+        Assert.Equal(0, mod.RetiringHandlers);
+        // with the instance on the thread: 33.23's refusal
+        Assert.Equal("the mod is unloading", Assert.Throws<InvalidOperationException>(() => As(mod, () => AddFor(mod))).Message);
+        Assert.Equal("", Listed());
+    }
+
     [Fact]
     public void An_unload_that_races_the_mods_own_thread_never_misses_a_subscription()
     {
         Backend.TickThread = false;  // the worker is not the tick thread, so its flow says whose it is
-        for (var i = 0; i < 50; i++)
+        for (var i = 0; i < 400; i++)
         {
             var mod = NewMod("racing" + i);
             using var started = new ManualResetEventSlim();
+            Exception? thrown = null;
             var flow = ModAttribution.Enter(mod);
             var worker = new Thread(() =>
             {
-                for (var n = 0; n < 2000; n++)
+                try
                 {
-                    var sub = Events.On<PingEvent>(static _ => { });
+                    for (var n = 0; n < 2000; n++)
+                    {
+                        var active = n % 2 == 0 ? Events.On<PingEvent>(static _ => { }).Active : Events.Register(new EventsModTarget()) is [{ Active: true }];
+                        started.Set();
+                        if (!active) break;
+                    }
+                }
+                catch (Exception e)
+                {
+                    thrown = e;  // unhandled on a thread it ends the process
                     started.Set();
-                    if (!sub.Active) break;
                 }
             }) { IsBackground = true };
             worker.Start();
@@ -383,6 +414,7 @@ public sealed class EventsLateCallTests : KilnTest
             Assert.True(started.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
             mod.Retire();
             Assert.True(worker.Join(TimeSpan.FromSeconds(30)));
+            Assert.Null(thrown);
             Assert.Equal("", Listed());
             Assert.Equal(0, mod.RetiringHandlers);
         }
