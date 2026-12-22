@@ -225,6 +225,15 @@
     <KilnPrograms AssemblyPath="$(TargetPath)" ProgramsPath="$(OutDir)kiln.programs.json" SourcePath="$(MSBuildProjectDirectory)/kiln.programs.json" />
   </Target>
 
+  <!-- Warning KILN045: a blocks/*.json in the output folder (also the bake's blocks/generated) names a particle shader (.spv) that
+       is not in the output folder, or is there in another letter case, or is a path outside it. After Build, so what the build
+       copied and baked is what is looked at. -->
+  <UsingTask TaskName="Kiln.Sdk.KilnShaderFiles" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" Condition="'$(KilnRepoMode)' != 'true'" />
+  <UsingTask TaskName="Kiln.Sdk.KilnShaderFiles" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" TaskFactory="TaskHostFactory" Condition="'$(KilnRepoMode)' == 'true'" />
+  <Target Name="KilnShaderFiles" AfterTargets="Build" Condition="'$(KilnManifest)' != 'false'">
+    <KilnShaderFiles ModFolder="$(TargetDir)" ProjectDirectory="$(MSBuildProjectDirectory)" />
+  </Target>
+
   <!-- The files of the mod folder: the output folder without what kiln/host provides or the loader ignores. -->
   <Target Name="_KilnModFiles" DependsOnTargets="KilnManifest">
     <ItemGroup>
