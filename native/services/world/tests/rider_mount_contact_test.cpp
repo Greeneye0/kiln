@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -124,7 +125,11 @@ gf::CallResult<void*> entity_id(void* ctx, void* out) {
 kiln_rules_test::GfHost g_gf;
 gf::ScopedFake g_fake_entity, g_fake_step;
 std::vector<std::string> g_warnings;
-void warn(const char* text) { g_warnings.emplace_back(text); }
+std::vector<std::string> g_lowered;  // the capability rows named with them
+void warn(std::span<const char* const> rows, const char* text) {
+    g_warnings.emplace_back(text);
+    g_lowered.insert(g_lowered.end(), rows.begin(), rows.end());
+}
 
 // A fresh dispatcher in which the named symbols are not found.
 void setup(const std::vector<std::string>& missing = {}) {
@@ -132,6 +137,7 @@ void setup(const std::vector<std::string>& missing = {}) {
     g_fake_entity.reset();
     g_fake_step.reset();
     g_warnings.clear();
+    g_lowered.clear();
     g_gf.custom_resolve = [missing](std::string_view name, uintptr_t* out) {
         for (const auto& gone : missing)
             if (name == gone) return false;
@@ -435,7 +441,9 @@ int main() {
     setup({"world/RiderContactId"});
     arm();
     step();
+    using Rows = std::vector<std::string>;
     check(g_warnings.size() == 1 && g_warnings[0].find("second id") != std::string::npos, "one line says which half is missing");
+    check(g_lowered == Rows{"world.rider_mount_ids"}, "and which row doesn't hold");
     check(g_seen_second == 0 && g_seen_hits == Ids{kWall, kStranger}, "without the second id the hits are still dropped");
     arm();
     check(g_warnings.size() == 1, "and it is said once");
@@ -444,6 +452,7 @@ int main() {
     arm();
     step();
     check(g_warnings.size() == 1 && g_warnings[0].find("sweep") != std::string::npos, "one line names the sweep");
+    check(g_lowered == Rows{"world.rider_mount_sweep"}, "and its row");
     check(g_seen_second == kRider && g_seen_hits == g_found, "without the sweep the second id still holds the rider");
 
     setup({"world/RiderContactId", "world/RiderContactSweep"});
@@ -460,12 +469,14 @@ int main() {
     setup({"rules/ResolveActorCollider"});
     arm();
     check(g_warnings.size() == 1, "without the step itself there is nothing to hook, said once");
+    check(g_lowered == Rows{"world.rider_mount_ids", "world.rider_mount_sweep"}, "for both rows");
     check(!pushed(kRider, kMount), "and the push needs no step");
 
     setup({"world/RiderContactPush"});
     arm();
     check(g_warnings.size() == 1 && g_warnings[0].find("world.rider_mount_push") != std::string::npos,
           "one line names the push");
+    check(g_lowered == Rows{"world.rider_mount_push"}, "and its row");
     check(pushed(kRider, kMount), "without its place the push stays the game's");
     step();
     check(g_seen_second == kRider, "and the collision works");

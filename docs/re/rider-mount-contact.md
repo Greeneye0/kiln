@@ -3,7 +3,8 @@
 Two rules of the game take a seated rider for a stranger: a push away from falling players, and the creature's own
 collision. The sigdb anchors are in `sigdb/symbols/server.d/world.json` and the code in
 `native/services/world/rider_mount_contact.cpp`. Each place below counts for itself: a game version on which one is not
-found keeps the others, and `kiln.log` says once what is missing.
+found keeps the others, and `kiln.log` says once what is missing. A place that is found but can't be hooked lowers its
+capability row as well.
 
 ## Who sits on whom
 
@@ -12,12 +13,16 @@ server tick before the step's jobs run, and the jobs only read it. In the first 
 however the ride ended. Only the server world's steps read it (a hosted server's too): a client's own world has the same
 entity ids for other things.
 
-Each pair carries one flag, a low seat: the seat's height above the mount's origin (the attachment's offset times the
-mount's scale) is less than 0.1 m above the top of the mount's collision shape, `max(height, maxStepHeightVoxels +
-0.25)` from the template's `MovementColliderConfig`. The shape builder (`S 0x3b110` on 27410843) starts the shape a
-step height above the feet and gives the part above it at least 0.25 m; the movement step reads no transform scale. The
-flag is worked out again for every step, so a `Move` changes it. It is off when the data cannot be read, and for a seat
-on an animation point, whose height the offset does not give.
+Each pair carries the seat's height above the mount's origin: the attachment's offset times the mount's scale, worked
+out again for every step, so a `Move` changes it. A seat on an animation point has none, because the offset does not give
+it, nor has one on a mount whose scale cannot be read.
+
+A seat is **low** when it is less than 0.1 m above the top of the mount's collision shape, `max(height,
+maxStepHeightVoxels + 0.25)`. The shape builder (`S 0x3b110` on 27410843) starts the shape a step height above the feet
+and gives the part above it at least 0.25 m; the movement step reads no transform scale. Kiln reads the two numbers at
+the step's entry, from the `MovementColliderConfig` the step was handed (its fifth argument is `{Locomotion*,
+MovementColliderConfig*}`), after every other hook there: `kiln.visuals` gives a body that a mod resized its own config,
+and that shape is the one the game then moves. A seat without a height, or a config that cannot be read, is not low.
 
 ## The push
 

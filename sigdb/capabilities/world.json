@@ -1695,12 +1695,12 @@
         "server",
         "client"
       ],
-      "producer": "core",
+      "producer": "kiln.world",
       "class": 3,
       "inputs": {
         "literals": [
-          "native/services/world/rider_mount_contact.cpp:22 actor state flag 39 = flying",
-          "native/services/world/attachment_core.cpp:162 metres above the step height that the movement shape takes at least: 0.25"
+          "native/services/world/rider_mount_contact.cpp:27 actor state flag 39 = flying",
+          "native/services/world/rider_mount_contact.cpp:75 metres above the step height that the movement shape takes at least: 0.25"
         ],
         "layouts": [
           "keen::ecs::MovementColliderConfig.height",
@@ -1740,7 +1740,7 @@
         "docs/re/rider-mount-contact.md:39"
       ],
       "confidence": "checked",
-      "note": "Server world only (a hosted server's too). Hooked the first time somebody sits. Without the feature a mount collides with its riders as before, apart from what world.rider_mount_sweep removes."
+      "note": "Server world only (a hosted server's too). Hooked the first time somebody sits. Without the feature a mount collides with its riders as before, apart from what world.rider_mount_sweep removes. kiln.world lowers the row itself when the place cannot be hooked (attachments.cpp contact_missing())."
     },
     "world.rider_mount_sweep": {
       "kind": "sigdb-feature",
@@ -1748,12 +1748,12 @@
         "server",
         "client"
       ],
-      "producer": "core",
+      "producer": "kiln.world",
       "class": 3,
       "inputs": {
         "literals": [
-          "native/services/world/rider_mount_contact.cpp:22 actor state flag 39 = flying",
-          "native/services/world/attachment_core.cpp:162 metres above the step height that the movement shape takes at least: 0.25"
+          "native/services/world/rider_mount_contact.cpp:27 actor state flag 39 = flying",
+          "native/services/world/rider_mount_contact.cpp:75 metres above the step height that the movement shape takes at least: 0.25"
         ],
         "layouts": [
           "keen::ecs::MovementColliderConfig.height",
@@ -1796,7 +1796,7 @@
         "docs/re/rider-mount-contact.md:39"
       ],
       "confidence": "checked",
-      "note": "Server world only. Only inside the ridden creature's own movement step. Without the feature only one rider is left out, through world.rider_mount_ids."
+      "note": "Server world only. Only inside the ridden creature's own movement step. Without the feature only one rider is left out, through world.rider_mount_ids. kiln.world lowers the row itself when the place cannot be hooked (attachments.cpp contact_missing())."
     },
     "world.rider_mount_push": {
       "kind": "sigdb-feature",
@@ -1804,7 +1804,7 @@
         "server",
         "client"
       ],
-      "producer": "core",
+      "producer": "kiln.world",
       "class": 3,
       "inputs": {},
       "writes": [
@@ -1832,7 +1832,7 @@
         "docs/re/rider-mount-contact.md:22-36"
       ],
       "confidence": "checked",
-      "note": "Server world only (a hosted server's too). Hooked the first time somebody sits. Without the feature a ridden creature is pushed away from its own rider as before: up to 2 m/s off its ordered speed."
+      "note": "Server world only (a hosted server's too). Hooked the first time somebody sits. Without the feature a ridden creature is pushed away from its own rider as before: up to 2 m/s off its ordered speed. kiln.world lowers the row itself when the place cannot be hooked (attachments.cpp contact_missing())."
     }
   }
 }

@@ -21,6 +21,9 @@ using SecondTap = gf::world::riderContact::tap_secondEntity;
 using HitsTap = gf::world::riderContact::tap_sweepHits;
 using PushTap = gf::world::riderContact::tap_pushLookup;
 
+constexpr const char* kIds = "world.rider_mount_ids";
+constexpr const char* kSweep = "world.rider_mount_sweep";
+constexpr const char* kPush = "world.rider_mount_push";
 constexpr uint64_t kFlying = uint64_t{1} << 39;  // actor state flag 39
 // Behind every hook that hands the step other arguments: kiln.visuals gives a body a mod resized its own config there.
 constexpr int32_t kLast = -1000;
@@ -144,7 +147,7 @@ void push_lookup(PushTap::ModifyEvent& event) {
 bool server_known() { return g_config.server_world && g_gate.layout_known(); }
 
 // The two places of the mount's movement step. They work only inside a step whose entry and return Kiln saw.
-void arm_collision(KilnOwner owner, void (*warn)(const char*)) {
+void arm_collision(KilnOwner owner, Missing missing) {
     if (server_known() && g_config.actor_state >= 0) {
         g_before = gf::rules::resolveActorCollider::before(owner, &before, kLast);
         g_after = gf::rules::resolveActorCollider::after(owner, &after);
@@ -152,17 +155,20 @@ void arm_collision(KilnOwner owner, void (*warn)(const char*)) {
     if (!g_before || !g_after) {
         g_before.reset();
         g_after.reset();
-        warn("a flying mount still collides with its rider: the movement step cannot be hooked on this game build");
+        constexpr const char* rows[]{kIds, kSweep};
+        missing(rows, "a flying mount still collides with its rider: the movement step cannot be hooked on this game build");
         return;
     }
     g_second = SecondTap::modify(owner, &second_entity);
     if (!g_second)
-        warn("flying mounts and their riders: the second id half is unavailable on this game build (world.rider_mount_ids)");
+        missing({&kIds, 1}, "flying mounts and their riders: the second id half is unavailable on this game build "
+                            "(world.rider_mount_ids)");
     if (g_config.hit_count >= static_cast<int64_t>(sizeof(void*)) && g_config.hit_entity >= 0 &&
         g_config.hit_stride >= g_config.hit_entity + static_cast<int64_t>(sizeof(uint32_t)))
         g_hits = HitsTap::observe(owner, &sweep_hits);
     if (!g_hits)
-        warn("flying mounts and their riders: the sweep half is unavailable on this game build (world.rider_mount_sweep)");
+        missing({&kSweep, 1}, "flying mounts and their riders: the sweep half is unavailable on this game build "
+                              "(world.rider_mount_sweep)");
     if (!g_second && !g_hits) {
         g_before.reset();
         g_after.reset();
@@ -171,7 +177,7 @@ void arm_collision(KilnOwner owner, void (*warn)(const char*)) {
 
 }  // namespace
 
-void arm(KilnOwner owner, const Config& config, void (*warn)(const char*)) {
+void arm(KilnOwner owner, const Config& config, Missing missing) {
     if (g_armed) return;
     g_armed = true;
     g_owner = owner;
@@ -179,8 +185,9 @@ void arm(KilnOwner owner, const Config& config, void (*warn)(const char*)) {
     g_gate.set_layout(config.world_storage, config.storage_kind);
     if (server_known() && config.push_found >= 0) g_push = PushTap::modify(owner, &push_lookup);
     if (!g_push)
-        warn("a ridden creature is still pushed away from its own rider on this game build (world.rider_mount_push)");
-    arm_collision(owner, warn);
+        missing({&kPush, 1}, "a ridden creature is still pushed away from its own rider on this game build "
+                             "(world.rider_mount_push)");
+    arm_collision(owner, missing);
 }
 
 void disarm() {

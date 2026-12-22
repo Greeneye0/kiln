@@ -2,6 +2,7 @@
 // gate: binder frame (server-world attachment component writes via the world program and command buffer)
 #include <algorithm>
 #include <mutex>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -373,6 +374,15 @@ void report(std::string_view row, uint32_t state, uint32_t reason, std::string_v
     if (caps) caps->report(g_owner, ks(row), state, reason, ks(explanation));
 }
 
+// A place of rider_mount_contact.h that stays unhooked. Its rows say whether the signatures were found: a row that says
+// so and doesn't hold all the same is lowered.
+void contact_missing(std::span<const char* const> rows, const char* text) {
+    KW_W("%s", text);
+    for (const char* row : rows)
+        if (g_api->feature(ks(row)))
+            report(row, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "its place in the game could not be hooked");
+}
+
 bool has_program_access(int32_t index, int32_t list, std::string_view component) {
     std::array<KilnStr, 16> names{};
     const int32_t count = game_program_list(kServer, index, list, names.data(), static_cast<uint32_t>(names.size()));
@@ -479,7 +489,7 @@ void KILN_CALL pre(const KilnTickInfo*, void*) {
     if (pairs::any())
         mount_contact::arm(g_owner, {&g_world, L.world_storage, L.storage_kind, L.actor_state, rider_hits,
                                      hit_entity, hit_stride, push_found, shape_height, shape_step},
-                           [](const char* text) { KW_W("%s", text); });
+                           &contact_missing);
     std::lock_guard lock(work_mutex);
     pending_work = std::move(work);
 }
@@ -562,7 +572,7 @@ bool actor_layout(const KilnTypesApi& types) {
     return false;
 }
 
-// Without it every seat counts as high: the mount then collides with its riders on the ground as in 33.x.
+// Without it no seat counts as low: on the ground the mount then collides with its riders as in 33.x.
 void shape_layout(const KilnTypesApi& types) {
     constexpr std::string_view config = "keen::ecs::MovementColliderConfig";
     uint32_t height = 0, step = 0, transform = 0, scale = 0;

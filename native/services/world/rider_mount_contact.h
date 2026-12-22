@@ -16,6 +16,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <span>
 
 #include "kiln_api.h"
 
@@ -29,14 +30,16 @@ struct Config {
     int64_t hit_entity = -1;  // the entity id in a hit
     int64_t hit_stride = -1;  // bytes per hit
     int64_t push_found = -1;  // from the push rule's frame to the address of the list of creatures it found
-    // MovementColliderConfig's height and maxStepHeightVoxels. Without them every seat counts as high: on the ground a
-    // mount then collides with its riders as in 33.x.
+    // MovementColliderConfig's height and maxStepHeightVoxels. Without them no seat counts as low: on the ground a mount
+    // then collides with its riders as in 33.x.
     int64_t shape_height = -1, shape_step = -1;
 };
 
 // Server tick thread, before the step's jobs, when somebody sits. The first call hooks the places of the push and of the
-// movement step; later ones do nothing. Each place counts for itself: a missing one is said once through `warn`.
-void arm(KilnOwner owner, const Config& config, void (*warn)(const char* text));
+// movement step; later ones do nothing. Each place counts for itself: one that stays unhooked is told once to `missing`,
+// with the capability rows that don't hold then, whether its signature wasn't found or the hook was refused.
+using Missing = void (*)(std::span<const char* const> rows, const char* text);
+void arm(KilnOwner owner, const Config& config, Missing missing);
 // Removes the hooks and forgets that arm ran. Only while no job runs (the host test).
 void disarm();
 
