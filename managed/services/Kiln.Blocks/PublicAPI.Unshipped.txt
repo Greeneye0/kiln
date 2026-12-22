@@ -264,3 +264,25 @@ override Kiln.DecalBlock.GetHashCode() -> int
 override Kiln.DecalBlock.ToString() -> string!
 static Kiln.DecalBlock.operator !=(Kiln.DecalBlock? left, Kiln.DecalBlock? right) -> bool
 static Kiln.DecalBlock.operator ==(Kiln.DecalBlock? left, Kiln.DecalBlock? right) -> bool
+Kiln.AIBlock.Flight.get -> Kiln.FlightBlock?
+Kiln.AIBlock.Flight.init -> void
+Kiln.FlightBlock
+Kiln.FlightBlock.Acceleration.get -> double?
+Kiln.FlightBlock.Acceleration.init -> void
+Kiln.FlightBlock.<Clone>$() -> Kiln.FlightBlock!
+Kiln.FlightBlock.Equals(Kiln.FlightBlock? other) -> bool
+Kiln.FlightBlock.FallsWhenHit.get -> bool?
+Kiln.FlightBlock.FallsWhenHit.init -> void
+Kiln.FlightBlock.FlightBlock() -> void
+Kiln.FlightBlock.StartsFlying.get -> bool?
+Kiln.FlightBlock.StartsFlying.init -> void
+Kiln.FlightLooks
+Kiln.FlightLooks.Game = 0 -> Kiln.FlightLooks
+Kiln.FlightLooks.Mod = 1 -> Kiln.FlightLooks
+Kiln.FlightRolesBlock.Looks.get -> Kiln.FlightLooks
+Kiln.FlightRolesBlock.Looks.init -> void
+override Kiln.FlightBlock.Equals(object? obj) -> bool
+override Kiln.FlightBlock.GetHashCode() -> int
+override Kiln.FlightBlock.ToString() -> string!
+static Kiln.FlightBlock.operator !=(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
+static Kiln.FlightBlock.operator ==(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool

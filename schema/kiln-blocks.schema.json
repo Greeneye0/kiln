@@ -1891,9 +1891,12 @@
         "flightRoles": {
           "type": "object",
           "description": "Exact cooked state names for native flight animation roles.",
-          "required": ["grounded", "takeoff", "hover", "forward", "touchdown"],
+          "required": ["grounded"],
           "additionalProperties": false,
+          "if": { "required": ["looks"], "properties": { "looks": { "const": "mod" } } },
+          "else": { "required": ["takeoff", "hover", "forward", "touchdown"] },
           "properties": {
+            "looks": { "enum": ["game", "mod"], "description": "Who picks what the creature looks like in flight. \"game\" (the default): the game plays the hover or the forward state by itself and sets no walking states, on the ground either; every role is needed. \"mod\": the graph's idle and moving states play on the ground and in the air and the mod swaps them; only \"grounded\" is needed." },
             "grounded": { "const": "Idle" },
             "takeoff": { "type": "string", "minLength": 1, "pattern": "\\S" },
             "hover": { "type": "string", "minLength": 1, "pattern": "\\S" },
@@ -2055,6 +2058,15 @@
         "pickTarget": { "type": "string", "description": "A picker registered with Blocks.Target." },
         "pickEvery": { "type": "number", "description": "Seconds.", "maximum": 60, "exclusiveMinimum": 0 },
         "tune": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Any field of the game's AI by path." },
+        "flight": {
+          "type": "object", "additionalProperties": false,
+          "description": "How the flight of a body of your own is set up. It needs a body that can fly: \"animation.flightRoles\", or a base that already flies. A villager doesn't fly.",
+          "properties": {
+            "acceleration": { "type": "number", "exclusiveMinimum": 0, "description": "Metres per second per second. Not set: the base's own where it has one, else 40." },
+            "startsFlying": { "type": "boolean", "description": "True: it is in the air when it appears. Default false." },
+            "fallsWhenHit": { "type": "boolean", "description": "False: no hit or parry stun takes it out of the air. Not set: the base's own, and false for a base that didn't fly." }
+          }
+        },
         "nightSight": { "type": "number", "description": "Share of its sight at night.", "minimum": 0, "maximum": 4 },
         "hears": { "type": "boolean", "description": "False: it does not react to noise." },
         "hearing": { "type": "number", "description": "Share of the game's noise ranges.", "minimum": 0, "maximum": 10 },
@@ -2353,6 +2365,7 @@
       "required": ["name", "body"],
       "allOf": [
         {"if": {"anyOf": [{"required": ["animation"]}, {"required": ["motions"]}]}, "then": {"properties": {"body": {"not": {"type": "string", "enum": ["fisher", "villager", "vukah", "scavenger"]}}}}},
+        {"properties": {"ai": {"properties": {"flight": {"not": {}, "x-kiln-message": "a villager doesn't fly: leave flight out"}}}}},
         {"if": {"not": {"required": ["combat"]}}, "then": {"properties": {
           "ai": {"properties": {
             "like": { "const": "still", "x-kiln-message": "the villagers' own brain is not a creature's: add \"combat\" for an enemy brain, or leave this out (only \"still\" works without)" },

@@ -428,9 +428,12 @@
               "flightRoles": {
                 "type": "object",
                 "description": "Exact cooked state names for native flight animation roles. Requires a graph compiled from declared states.",
-                "required": ["grounded", "takeoff", "hover", "forward", "touchdown"],
+                "required": ["grounded"],
                 "additionalProperties": false,
+                "if": { "required": ["looks"], "properties": { "looks": { "const": "mod" } } },
+                "else": { "required": ["takeoff", "hover", "forward", "touchdown"] },
                 "properties": {
+                  "looks": { "enum": ["game", "mod"], "description": "\"mod\": only \"grounded\" is needed; the mod picks the looks in flight itself. Default \"game\": every role is needed." },
                   "grounded": { "const": "Idle" },
                   "takeoff": { "type": "string", "minLength": 1, "pattern": "\\S" },
                   "hover": { "type": "string", "minLength": 1, "pattern": "\\S" },

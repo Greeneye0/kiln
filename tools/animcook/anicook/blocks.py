@@ -153,12 +153,17 @@ def check_flight_roles(roles, states, clips, where):
         raise BlocksError(f"{at}: expected an object of state names")
     if not isinstance(states, dict):
         raise BlocksError(f"{at}: expected a states object")
-    for extra in sorted(roles.keys() - FLIGHT_ROLES.keys()):
+    looks = roles.get("looks", "game")  # who picks what the creature looks like in flight
+    if looks not in ("game", "mod"):
+        raise BlocksError(f'{at}.looks: "game" or "mod"')
+    for extra in sorted(roles.keys() - FLIGHT_ROLES.keys() - {"looks"}):
         raise BlocksError(f"{at}.{extra}: unknown flight role")
     used = set()
     for role, loop in FLIGHT_ROLES.items():
         name = roles.get(role)
         path = f"{at}.{role}"
+        if name is None and looks == "mod" and role != "grounded":
+            continue  # the mod picks the looks: only the state it stands in on the ground is needed
         if not isinstance(name, str) or not name.strip():
             raise BlocksError(f"{path}: required state name")
         if name not in states:

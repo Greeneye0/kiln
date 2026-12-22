@@ -34,6 +34,7 @@ internal static partial class NpcCompiler
         ["Enemy01BehaviorState", "EnemyArsenalReference", "EnemySettings", "EnemyScaling", "EnemyAiming", "EnemyPhases", "Aggro", "FleeSensor", "FriendSensor", "HitReactionBehavior"];
 
     private const EnemyFeatures CivilianFeatures = EnemyFeatures.Move | EnemyFeatures.Roaming | EnemyFeatures.Interact;
+    private const string VillagersDontFly = "a villager doesn't fly: leave flight out";
 
     private static VillagerMind CivilianMindOf(BlockContext ctx, Lowered low, string name, string key, NpcBlock n, string cloneName, Guid cloneGuid)
     {
@@ -101,6 +102,7 @@ internal static partial class NpcCompiler
         {
             if (set) throw new BlockError(ctx.Block, $"ai.{field}", $"{what}, and a villager without a combat body has no enemy brain: add combat, or leave it out");
         }
+        if (a.Flight != null) throw new BlockError(ctx.Block, "ai.flight", VillagersDontFly);
         // AIs.Still is the one premade that asks for nothing an enemy brain has to do
         if (a.Template != null && !(a.Key == AIs.Still.Key && a.Template == AIs.Still.Template))
             throw new BlockError(ctx.Block, "ai.template",
