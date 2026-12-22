@@ -234,14 +234,44 @@ makes a body ready for gameplay only while a player is near it, and the broker g
 - **What ends the wait:** the next order, somebody near the body, and everything that ends the body (dismiss, release, logout,
   the mod's unload, the world's end, a death), all at once. A waiting attack ends on follow when its target is gone, and when
   the target is protected by the time the pet could start. Nothing waits across a save: a summoned pet follows.
-- **What a mod sees:** `PetControlChangedEvent` with an Active lease of the order's role (`PetStay`, `PetFollow`, `EngineGuard`,
-  `PetCombat`) says that the order is carried out. While it waits, a base lease is at most reported Pending once, never
-  Failed. `Creatures.Of(pet.Body.Id).Inspect()?.Ready` says beforehand whether the body is ready.
+- **What a mod sees:** `PetSnapshot.OrderState` (since 1.0, [below](#what-the-order-is-doing)). The leases tell the same:
+  `PetControlChangedEvent` with an Active lease of the order's role (`PetStay`, `PetFollow`, `EngineGuard`, `PetCombat`)
+  says that the lease is granted. While it waits, a base lease is at most reported Pending once, never Failed.
+  `Creatures.Of(pet.Body.Id).Inspect()?.Ready` says before an order is given whether the body is ready.
 - Kiln logs a line when an order starts to wait, after 1, 2, 4, ... minutes of it, and when it is carried out.
 
 Retiring a body quarantines it first (every lease, a rider's too, loses authority at once, its root is denied), gives a
 rider two steps to get off, then destroys it; the broker retires its rows when it sees the body gone. Every try of a
 dismiss, release or logout retirement reads the wounds again: a down latched in between is a down.
+
+### What the order is doing
+
+`PetSnapshot.OrderState` (server) and `PetViewEntry.OrderState` (the owner's game), since 1.0, never saved:
+
+| `PetOrderState` | When |
+| --- | --- |
+| `None` | No live body: not summoned, down, or on its way out. |
+| `CarriedOut` | The lease the order takes holds the body. A brain pet: its brain has the body. |
+| `Starting` | Taken, not done yet: the body is changing hands (a few steps, up to about 5 s while its current action ends), or Kiln asks again for what was refused just now (a full queue, the order back to follow after a fight). |
+| `WaitingForBody` | No player is near the body: an order that takes another lease waits, and a Follow or an Attack already under way moves nothing. A Stay that holds the pet is `CarriedOut`. |
+| `WaitingUnderRide` | A rider holds the body; the order comes after the ride. |
+| `Unknown` | Only a client's view from a server before 1.0, which does not say. |
+
+For mod authors: **treat a value you don't know as waiting** (the enum may grow). `Pets.Command` answers with the state
+in `PetResult.Pet`; `PetOrderStateChangedEvent` tells every later change on a live pet (a summon, a dismiss or a down is
+told by its own events, whose `Before` and `After` carry it). `CarriedOut` is about who holds the body, not how well a
+follow gets along: no route, an owner in the air or a pet left far behind without catch-up are not waits.
+
+```csharp
+Events.On<PetOrderStateChangedEvent>(e =>
+{
+    if (e.Change.After.OrderState == PetOrderState.CarriedOut) Log.Info($"{e.Change.After.DisplayName} does what it was told");
+});
+```
+
+A change of the state alone counts as one of the pet's state (`StateRevision`), but saves nothing: it dirties no save, a
+durable pet stays durable, and a request made at the revision before it is not `StaleRevision`. The test kit makes the
+two waits: `kiln.Pets.SetAsleep(pet)` and `kiln.Pets.SetRidden(pet)`.
 
 Following (QueryInput): walk-only routes from kiln.queries (Found, reaching the target, every point a walk; never code 0
 with no points, never partial), at most 4 requests in flight, a new route past 2 m of owner movement or each
@@ -625,10 +655,14 @@ dedicated server, a game without Kiln.Network or the renderer) they throw `KilnU
 them with `Capabilities.Is(Pets.HudClientCapability)`. `State` and `Options` read on every side.
 
 The built-in bar: at (0.03, 0.72) of the screen, 220 x UI scale wide, rows 24 x scale, at most 6 rows (live pets first,
-then anchors), the pet's `DisplayName`, health, Ready/Downed/Recovering and the channel's progress; recovery anchors as cyan world circles
+then anchors), the pet's `DisplayName`, health, Ready/Waiting (its order waits for its body)/Downed/Recovering and the channel's progress; recovery anchors as cyan world circles
 (UI markers only). Events: `PetOwnerViewChangedEvent`, `PetViewStateChangedEvent`, `PetHudOptionsChangedEvent` (client
 main thread). Disabling the bar changes nothing in the game. A vanilla client receives nothing (none is built for a game
 without Kiln or without `kiln:pets`) and sees the bodies as the game's creatures.
+
+What each pet's order is doing (`PetViewEntry.OrderState`, since 1.0) comes as message 4 of the channel, just before the
+view it belongs to (same session and sequence; 17 bytes a pet). It is a message of its own so that a game before 1.0,
+which refuses a longer view entry, ignores it and reads the view as before; an entry without it says `Unknown`.
 
 ## Commands from the owner's game
 
@@ -682,8 +716,9 @@ Each row's name is a public constant of `Pets` (`Capabilities.Is(Pets.SummonCapa
 
 - A mod's own tests (Kiln.TestKit): `kiln.Pets` is the real roster on the kit's world. `Join(character)` puts an owner in
   game and gives the `PlayerRef` its requests name, each step runs the roster, `Bodies` and `Of(character)` read the
-  pets, `Down(pet)` lands a lethal hit, and `HostilePairs` lists the pairs `Pets.SetHostile` declared. There are no game
-  bodies, no walking and no save receipts.
+  pets, `Down(pet)` lands a lethal hit, `SetAsleep(pet)` and `SetRidden(pet)` put a pet's order to wait for its body or
+  under a ride, and `HostilePairs` lists the pairs `Pets.SetHostile` declared. There are no game bodies, no walking and no
+  save receipts.
 - Managed, offline: `managed/tests/Kiln.Pets.Tests` (definitions, the life table, receipts, the broker's leases on the
   kit's broker, following, the target rule, revive, the view and the bar; `RequestEndTests.cs`: every way a revive can end
   with what it took, a cost that never settles, a fault at every step, a logout or an unload while a body is made;

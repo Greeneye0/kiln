@@ -332,7 +332,7 @@ public static partial class Pets
     /// again (the newest order wins). <see cref="PetSnapshot.OrderState"/> says what the order is doing, also under a ride,
     /// and <see cref="PetOrderStateChangedEvent"/> when that changes. A far pet told to follow is caught up to its owner when
     /// its definition allows that. To ask before giving an order whether the body is ready:
-    /// <c>Creatures.Of(pet.Body.Id).Inspect()?.Ready</c>.</remarks>
+    /// <c>Creatures.Of(snapshot.Body.Id).Inspect()?.Ready</c> (<c>snapshot</c>: the pet's <see cref="PetSnapshot"/>).</remarks>
     /// <example><code>
     /// await Pets.Command(player, pet, PetOrder.Stay, EntityRef.None, PetRequest.New());
     /// await Pets.Command(player, pet, PetOrder.Attack, target, PetRequest.New());     // target: an EntityRef
