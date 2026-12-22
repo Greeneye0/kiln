@@ -150,17 +150,16 @@ public sealed class DirHashTests
     [Fact]
     public void A_link_named_assets_cooked_is_refused_and_links_inside_the_folder_are_not_looked_at()
     {
-        if (OperatingSystem.IsWindows()) return;  // making a link needs a privilege there
         using var t = new Temp();
         Shipped(t, "blades");
         var dir = Path.Combine(t.Root, "blades");
         var plain = DirHash.ModIdentity(dir);
         CookedOnAClient(t, "blades");
-        File.CreateSymbolicLink(Path.Combine(dir, "assets/cooked/link.bin"), "blade.bin");
+        TestLinks.File(Path.Combine(dir, "assets/cooked/link.bin"), "blade.bin");
         Assert.Throws<DirHashException>(() => DirHash.Compute(dir));
         Assert.Equal(plain, DirHash.ModIdentity(dir));
         Directory.Delete(Path.Combine(dir, "assets/cooked"), true);
-        Directory.CreateSymbolicLink(Path.Combine(dir, "assets/cooked"), t.Root);
+        TestLinks.Directory(Path.Combine(dir, "assets/cooked"), t.Root);
         Assert.Throws<DirHashException>(() => DirHash.ModIdentity(dir));
     }
 }

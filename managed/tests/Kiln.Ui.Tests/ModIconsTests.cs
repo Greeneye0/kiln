@@ -162,7 +162,6 @@ public sealed class ModIconsTests : IDisposable
     [Fact]
     public void Folder_mod_icons_follow_links_even_outside_the_mod_folder()
     {
-        if (OperatingSystem.IsWindows()) return;  // links need rights there; the rule is the same code
         var outside = Path.Combine(_root, "outside.png");
         File.WriteAllBytes(outside, Png(256, 256));
         var dir = KilnMod("linked", "icon.png", null);
@@ -187,9 +186,7 @@ public sealed class ModIconsTests : IDisposable
         var dir = KilnMod("package-icon", "icon.png", null);
         var outside = Path.Combine(_root, "outside-package-icon.png");
         File.WriteAllBytes(outside, Png(256, 256));
-        try { File.CreateSymbolicLink(Path.Combine(dir, "icon.png"), outside); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
-        { Assert.Skip("this platform or account cannot create links: " + e.Message); }
+        TestLinks.File(Path.Combine(dir, "icon.png"), outside);
         Assert.False(ModIcons.For("kiln", dir).IsDefault);
         var source = dir + ".kiln";
         var files = new ModFiles(source, "Package", _ => throw new NotSupportedException(), _ => false, () => [])

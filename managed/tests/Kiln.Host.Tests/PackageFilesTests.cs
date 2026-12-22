@@ -148,9 +148,7 @@ public sealed class PackageFilesTests : ModsFixture
     {
         var target = Directory.CreateDirectory(Path.Combine(Root, "identity-target")).FullName;
         var alias = Path.Combine(Root, "identity-alias");
-        try { Directory.CreateSymbolicLink(alias, target); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
-        { Assert.Skip("this platform or account cannot create links: " + e.Message); }
+        TestLinks.Directory(alias, target);
         Assert.Equal(ModFileDirectory.IdentityOf(target, true), ModFileDirectory.IdentityOf(alias, true));
         Assert.Throws<IOException>(() => ModFileDirectory.IdentityOf(alias, false));
     }
@@ -176,9 +174,7 @@ public sealed class PackageFilesTests : ModsFixture
         var package = new ModFiles(Path.Combine(ModsDir, "cached.kiln"), "cached", _ => Stream.Null) { PhysicalDirectory = physical };
         package.Register();
         var alias = Path.Combine(DataDir, "cached-alias");
-        try { Directory.CreateSymbolicLink(alias, owner); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
-        { Assert.Skip("this platform or account cannot create links: " + e.Message); }
+        TestLinks.Directory(alias, owner);
         // another spelling of the owner (a junction to the game, say) reaches the same strict cache view
         Assert.Equal(physical, ModFiles.ContentDirectory(Path.Combine(alias, ".kiln-content", "hash"), out var follow));
         Assert.False(follow);
@@ -231,14 +227,9 @@ public sealed class PackageFilesTests : ModsFixture
         var target = Directory.CreateDirectory(Path.Combine(Root, "other")).FullName;
         File.WriteAllText(Path.Combine(target, "value"), "test");
         var files = new ModFiles(folder, "test");
-        try
-        {
-            TestLinks.Directory(Path.Combine(folder, "linked"), target);
-            TestLinks.File(Path.Combine(folder, "file"), Path.Combine(target, "value"));
-            TestLinks.Directory(Path.Combine(target, "loop"), target);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
-        { Assert.Skip("this platform or account cannot create links: " + e.Message); }
+        TestLinks.Directory(Path.Combine(folder, "linked"), target);
+        TestLinks.File(Path.Combine(folder, "file"), Path.Combine(target, "value"));
+        TestLinks.Directory(Path.Combine(target, "loop"), target);
         Assert.Equal("test", files.ReadText("linked/value"));
         Assert.Equal("test", files.ReadText("file"));
         Assert.True(files.Exists("file"));

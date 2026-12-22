@@ -251,11 +251,10 @@ public sealed class SfiSettingsTests : IDisposable
     [Fact]
     public void A_linked_config_folder_gets_nothing_made_in_its_target()
     {
-        if (OperatingSystem.IsWindows()) return;  // a symbolic link needs a privilege there; the check is the same reparse test
         var target = Path.Combine(_root, "elsewhere");
         Directory.CreateDirectory(target);
         Directory.CreateDirectory(Kiln);
-        Directory.CreateSymbolicLink(Path.Combine(Kiln, "config"), target);
+        TestLinks.Directory(Path.Combine(Kiln, "config"), target);
         Assert.Throws<SfEditException>(() => SfiLoaderSettings.Set(Kiln, "enabled", JsonValue.Create(false)));
         Assert.Empty(Directory.EnumerateFileSystemEntries(target));
     }
