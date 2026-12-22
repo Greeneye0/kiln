@@ -26,6 +26,7 @@ layout(location = 2) out uvec4 c2;
 // overlay_table.h writes this: in a character's row, texel 0 is {layers, next row} and each layer is 3 texels,
 // {texture slot, strength, tiles per metre, softness}, {tint rgb (linear), opacity}, {cover, roughness or -1, spread}.
 const int kRowTexels = 32;
+const int kMaxLayers = 2560;  // 256 rows of 10: a texel that isn't the table's can't keep the GPU here
 
 void main() {
     vec4 i0 = a0, i1 = a1;
@@ -45,7 +46,7 @@ void main() {
     vec2 oy = n.y < 0.0 ? vec2(0.13, 0.59) : vec2(0.63, 0.29);
     vec2 oz = n.z < 0.0 ? vec2(0.52, 0.83) : vec2(0.0);
     vec4 head = texelFetch(kBindless[nonuniformEXT(slot)], ivec2(0, int(row)), 0);
-    int left = int(head.x), at = 1, r = int(row);
+    int left = min(int(head.x), kMaxLayers), at = 1, r = int(row);
     int nextRow = int(head.y);
     for (; left > 0; --left) {
         if (at + 3 > kRowTexels) {
@@ -57,22 +58,27 @@ void main() {
         vec4 b = texelFetch(kBindless[nonuniformEXT(slot)], ivec2(at + 1, r), 0);
         vec4 c = texelFetch(kBindless[nonuniformEXT(slot)], ivec2(at + 2, r), 0);
         at += 3;
+        // The texture differs from pixel to pixel, so the index and the image with its sampler are both marked non-uniform:
+        // Vulkan asks for it on what the sample reads, and AMD else reads a whole wave through one pixel's texture.
         uint tex = uint(a.x);
         float k = a.z;
         vec3 tc = vec3(0);
         float ta = 0.0;
         if (w.x > 0.0) {
-            vec4 s = textureGrad(sampler2D(kBindless[nonuniformEXT(tex)], kWrap), p.zy * k + ox, dx.zy * k, dy.zy * k);
+            vec4 s = textureGrad(nonuniformEXT(sampler2D(kBindless[nonuniformEXT(tex)], kWrap)),
+                                 p.zy * k + ox, dx.zy * k, dy.zy * k);
             tc += w.x * s.rgb;
             ta += w.x * s.a;
         }
         if (w.y > 0.0) {
-            vec4 s = textureGrad(sampler2D(kBindless[nonuniformEXT(tex)], kWrap), p.xz * k + oy, dx.xz * k, dy.xz * k);
+            vec4 s = textureGrad(nonuniformEXT(sampler2D(kBindless[nonuniformEXT(tex)], kWrap)),
+                                 p.xz * k + oy, dx.xz * k, dy.xz * k);
             tc += w.y * s.rgb;
             ta += w.y * s.a;
         }
         if (w.z > 0.0) {
-            vec4 s = textureGrad(sampler2D(kBindless[nonuniformEXT(tex)], kWrap), p.xy * k + oz, dx.xy * k, dy.xy * k);
+            vec4 s = textureGrad(nonuniformEXT(sampler2D(kBindless[nonuniformEXT(tex)], kWrap)),
+                                 p.xy * k + oz, dx.xy * k, dy.xy * k);
             tc += w.z * s.rgb;
             ta += w.z * s.a;
         }

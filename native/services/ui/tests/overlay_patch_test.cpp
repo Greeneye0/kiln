@@ -127,6 +127,37 @@ void linked_cases(const char* dir) {
     save(dir, "linked_alias.spv", aliased);
 }
 
+// What the block reads through a slot it computes: the slot differs from pixel to pixel, so the operand of every image
+// instruction (the image, and the image with its sampler) and the image it was made from carry NonUniform. Without it AMD
+// reads the whole wave through one pixel's slot.
+void check_nonuniform(const Words& module) {
+    std::vector<uint32_t> marked, op(module[3], 0), first(module[3], 0);
+    const auto all = split(module);
+    for (const Ins& i : all) {
+        if (i.op == 71 && i.words.size() == 2 && i.words[1] == 5300) marked.push_back(i.words[0]);  // OpDecorate NonUniform
+        if ((i.op == 61 || i.op == 86 || i.op == 65) && i.words.size() >= 3) {  // OpLoad, OpSampledImage, OpAccessChain
+            op[i.words[1]] = i.op;
+            first[i.words[1]] = i.words[2];
+        }
+    }
+    const auto has = [&](uint32_t id) {
+        for (uint32_t m : marked)
+            if (m == id) return true;
+        return false;
+    };
+    uint32_t sampled = 0, fetched = 0;
+    for (const Ins& i : all) {
+        if (i.op != 88 && i.op != 95) continue;  // OpImageSampleExplicitLod, OpImageFetch
+        const uint32_t operand = i.words[2];
+        const uint32_t image = i.op == 88 ? first[operand] : operand;
+        CHECK(op[image] == 61);
+        if (op[first[image]] != 65) continue;  // not an element of an array
+        CHECK(has(operand) && has(image) && has(first[image]));
+        ++(i.op == 88 ? sampled : fetched);
+    }
+    CHECK(sampled == 3 && fetched >= 4);
+}
+
 void refused(const char* what, const Opts& o, const char* why) {
     const Words game = overlay_fixture::build(o);
     Words out{1, 2, 3};
@@ -181,6 +212,10 @@ void block_cases() {
     const Words game = overlay_fixture::build();
     Words out;
     Info info;
+    check_nonuniform(kBlock);
+    CHECK(link(game, &out, &info) == Verdict::linked);
+    check_nonuniform(out);
+    out.clear();
 
     // a local variable left in the block (put one right after its first label)
     Words local = kBlock;

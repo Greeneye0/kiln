@@ -11,6 +11,33 @@ spirv-opt --inline-entry-points-exhaustive --eliminate-dead-functions --convert-
   --scalar-replacement=0 --eliminate-local-single-block --eliminate-local-single-store --ssa-rewrite --merge-return \
   --eliminate-dead-code-aggressive --simplify-instructions --redundancy-elimination --merge-blocks --cfg-cleanup \
   --eliminate-dead-code-aggressive --strip-debug --compact-ids "$t/block0.spv" -o "$t/block.spv"
+# glslang writes nonuniformEXT(sampler2D(...)) as a marked copy of the unmarked OpSampledImage. The mark goes on the
+# OpSampledImage itself, as in the game's own shaders, and the copy goes: no driver has to look through it.
+python3 -I - "$t/block.spv" <<'PY'
+import array
+import sys
+
+COPY, SAMPLED_IMAGE, DECORATE = 83, 27, 71
+words = array.array("I", open(sys.argv[1], "rb").read())
+found, at = [], 5
+while at < len(words):
+    count = words[at] >> 16
+    found.append((words[at] & 0xFFFF, words[at + 1:at + count]))
+    at += count
+types = {a[0] for op, a in found if op == SAMPLED_IMAGE}
+source = {a[1]: a[2] for op, a in found if op == COPY and a[0] in types}
+out = words[:5]
+for op, a in found:
+    if op == COPY and a[1] in source:
+        continue
+    if op == DECORATE and a[0] in source:
+        a[0] = source[a[0]]
+    if op == 88:  # OpImageSampleExplicitLod: type, result, sampled image
+        a[2] = source.get(a[2], a[2])
+    out.append((len(a) + 1) << 16 | op)
+    out.extend(a)
+open(sys.argv[1], "wb").write(out.tobytes())
+PY
 spirv-val --target-env vulkan1.2 "$t/block.spv"
 {
   echo "// SPDX-License-Identifier: MIT"
