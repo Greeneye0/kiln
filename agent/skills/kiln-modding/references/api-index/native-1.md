@@ -158,7 +158,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_attachments.h `KilnAttachmentsApi.watch` @48 `0.2.58`
 - kiln_attachments.h `KilnAttachmentsApi.unwatch` @56 `0.2.58`
 - kiln_attachments.h `KilnAttachmentsApi.force_end` @64 `0.2.58` — Optional tail.
-- kiln_attachments.h `KilnAttachmentsApi.end_as` @72 `upcoming` — Optional tail, since 1.0.
+- kiln_attachments.h `KilnAttachmentsApi.end_as` @72 `upcoming` — Optional tail, since 0.2.0-dev.33.28.
 ### KilnAttachmentPointsApi — 16 bytes
 - kiln_attachments.h `KilnAttachmentPointsApi.observe_point` @8 `0.2.58` — Read-only, tick thread.
 
@@ -529,7 +529,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creature_control.h `KilnCreatureControlApi.drive_flight` @128 `0.2.58`
 - kiln_creature_control.h `KilnCreatureControlApi.inspect_flight` @136 `0.2.58`
 - kiln_creature_control.h `KilnCreatureControlApi.land_flight` @144 `0.2.58` — Fly down to a caller-selected supported surface within 3 m horizontally and 32 m below.
-- kiln_creature_control.h `KilnCreatureControlApi.take_off` @152 `upcoming` — Since 1.0.
+- kiln_creature_control.h `KilnCreatureControlApi.take_off` @152 `upcoming` — Since 0.2.0-dev.33.28.
 - kiln_creature_control.h `KilnCreatureControlApi.drive_flight_velocity` @160 `upcoming` — One server step at a velocity.
 - kiln_creature_control.h `KilnCreatureControlApi.read_flight` @168 `upcoming` — The newest reading of the flight, prepared by the server each step: costs no query.
 - kiln_creature_control.h `KilnCreatureControlApi.check_landing` @176 `upcoming` — Whether a landing would be accepted now: right below (landing NULL), or as the landing says.

@@ -65,41 +65,19 @@ enum: None, PetFollow, PetCombat, Ridden, Quarantine, Vehicle, PetStay, EngineGu
 ## CreatureControl `0.2.3` — Leases on creature bodies, from the one broker that owns a controlled body's movement (service `kiln.creature_control`).
 - `static Acquire(EntityRef body, ControlRole role, ControlRequestId requestId) -> ControlRequestResult` — Asks for a lease on `body` in `role`.
 - `static Available { get; } -> bool` — True when kiln.creature_control is loaded (row `kiln.creature_control`).
-- `static CancelLanding(ControlLeaseSnapshot authority) -> FlightState` `upcoming` — Breaks a landing off; the creature flies on.
-- `static CheckLanding(ControlLeaseSnapshot authority) -> LandingCheck` `upcoming` — Whether a landing right below would be accepted, and why not.
-- `static CheckLanding(ControlLeaseSnapshot authority, FlightLanding landing) -> LandingCheck` `upcoming` — Whether a landing at the given place, in the given way, would be accepted, and why not.
 - `static DriveFlight(ControlLeaseSnapshot authority, Vector3 move, Vector3 look) -> FlightResult` `0.2.58` — Submits world-space flight input for the caller's exact active transition.
-- `static DriveFlightVelocity(ControlLeaseSnapshot authority, FlightVelocity velocity) -> FlightResult` `upcoming` — Flies at a velocity for one server step.
 - `static DriveGround(ControlLeaseSnapshot authority, GroundDriveCommand command) -> GroundDriveResult` `0.2.58` — Queues one world update of ground input under the caller's exact winning lease transition.
 - `static Inspect(ControlLeaseId lease) -> ControlLeaseSnapshot?` — The lease as the broker has it now; null when it has no such lease (unknown, or ended more than 10 minutes of...
 - `static InspectFlight(ControlLeaseSnapshot authority) -> FlightState` `0.2.58` — Reads the flight phase for a transition owned by the caller.
-- `static Land(ControlLeaseSnapshot authority) -> LandingCheck` `upcoming` — Starts a landing on the ground right below and says why not when it can't: an empty `FlightLanding`.
-- `static Land(ControlLeaseSnapshot authority, FlightLanding landing) -> LandingCheck` `upcoming` — Starts a landing at the given place, in the given way, and says why not when it can't.
 - `static LandFlight(ControlLeaseSnapshot authority, WorldPosition site) -> FlightState` `0.2.58` — Starts a controlled approach to the chosen loaded surface under an active scripted flight lease.
 - `static NewRequestId() -> ControlRequestId` — A new request id for the calling mod (unique, increasing).
-- `static ReadFlight(ControlLeaseSnapshot authority) -> FlightReading` `upcoming` — Everything about the flight that can be read.
 - `static Release(ControlLeaseId lease) -> Task<ControlLeaseResult>` — Releases the calling mod's lease.
 - `static SpawnGroundMover(Guid template, string displayName, WorldPosition position, float yawDegrees = 0) -> GroundMoverResult` `0.2.58` — Creates a transient mover from a mod body template and requests its permanent ground lease.
 - `static StartFlight(ControlLeaseSnapshot authority) -> FlightState` `0.2.58` — Starts scripted hover with the body's spawned run speed and the declared acceleration multiplier.
 - `static StartFlight(ControlLeaseSnapshot authority, FlightProfile profile) -> FlightState` `0.2.58` — Requests native takeoff from the ground or takes over an already-airborne compatible body.
 - `static StartMomentumFlight(ControlLeaseSnapshot authority) -> FlightState` `0.2.58` — Starts scripted momentum flight using the body's spawned speed and the declared momentum profile.
 - `static StartMomentumFlight(ControlLeaseSnapshot authority, FlightProfile profile, FlightMomentum momentum) -> FlightState` `0.2.58` — Starts a scripted flight using bounded turns and release-to-coast momentum.
-- `static TakeOff(ControlLeaseSnapshot authority) -> FlightState` `upcoming` — Takes off into hover flight with the creature's own limits, or breaks off a landing and flies on: an empty...
-- `static TakeOff(ControlLeaseSnapshot authority, FlightTakeOff takeOff) -> FlightState` `upcoming` — Takes off in a chosen way.
 - `static WaitActive(ControlLeaseId lease, double timeoutSimSeconds = 0.5) -> Task<ControlLeaseResult>` — Waits until `lease` is Active (the body is yours), at most `timeoutSimSeconds` of simulation time.
-
-## FlightGround `upcoming` — What is under a flying creature.
-enum: Unknown, Ground, None
-
-## FlightLanding `upcoming` — Where and how to land.
-- `Equals(FlightLanding other) -> bool`
-- `static operator !=(FlightLanding left, FlightLanding right) -> bool`
-- `static operator ==(FlightLanding left, FlightLanding right) -> bool`
-- `Site { get; init; } -> WorldPosition?` — The surface to land on, or null for the ground right below.
-- `Style { get; init; } -> LandingStyle` — Settle on the spot, or touch down at a run.
-
-## FlightMode `upcoming` — How a flight behaves without an order.
-enum: Hover, Momentum
 
 ## FlightMomentum `0.2.58` — Coasting and turning limits for momentum flight.
 - `FlightMomentum()`
@@ -108,15 +86,7 @@ enum: Hover, Momentum
 - `TurnDegreesPerSecond { get; init; } -> float` — Maximum change of horizontal velocity direction in degrees/s: any finite value above zero.
 
 ## FlightPhase `0.2.58` — The server flight controller phase for this lease transition.
-enum: Grounded, TakingOff, Airborne, Landing, TimedOut, LostAuthority, Falling `upcoming`
-
-## FlightPhaseChangedEvent `upcoming` — The flight of a creature went into another phase.
-- `After { get; } -> FlightPhase` — The phase now.
-- `Before { get; } -> FlightPhase` — The phase before.
-- `Body { get; } -> EntityId` — The creature.
-- `Lease { get; } -> ControlLeaseId` — The lease; compare with `RideSnapshot.Lease`.
-- `Refusal { get; } -> LandingRefusal` — Landing to Airborne only: why the landing was broken off.
-- `Step { get; } -> ulong` — The server step.
+enum: Grounded, TakingOff, Airborne, Landing, TimedOut, LostAuthority
 
 ## FlightProfile `0.2.58` — Limits held for one flight lease transition.
 - `FlightProfile()`
@@ -125,26 +95,6 @@ enum: Grounded, TakingOff, Airborne, Landing, TimedOut, LostAuthority, Falling `
 - `CeilingMetres { get; init; } -> float` — Maximum commanded rise above the loaded surface in m: any value above zero, `Single.PositiveInfinity` for none.
 - `ClimbMetresPerSecond { get; init; } -> float` — Maximum vertical speed in m/s: any finite value above zero.
 - `HorizontalMetresPerSecond { get; init; } -> float` — Maximum horizontal speed in m/s: any finite value above zero.
-
-## FlightReading `upcoming` — One server step of a flight.
-- `Attitude { get; init; } -> Quaternion?` — The rotation the body has in the world, or null when it wasn't read.
-- `CommandedVelocity { get; init; } -> Vector3` — The velocity Kiln gave the engine in this step: a `FlightVelocity` as it came, but for the part cut at the side of...
-- `CommandStep { get; init; } -> ulong` — The server step of the newest order, zero before one.
-- `Equals(FlightReading other) -> bool`
-- `Ground { get; init; } -> FlightGround` — What is below.
-- `Height { get; init; } -> float?` — Metres from the creature's feet to the ground, or null.
-- `Landing { get; init; } -> LandingCheck` — Whether it could land right below.
-- `Mode { get; init; } -> FlightMode?` — The mode in force, hover or momentum.
-- `Momentum { get; init; } -> FlightMomentum?` — The coasting limits in force.
-- `static operator !=(FlightReading left, FlightReading right) -> bool`
-- `static operator ==(FlightReading left, FlightReading right) -> bool`
-- `Phase { get; init; } -> FlightPhase` — Ground, take-off, air, landing or falling.
-- `Profile { get; init; } -> FlightProfile?` — The limits in force for hover and momentum.
-- `Result { get; init; } -> FlightResult?` — Accepted while a flight of Kiln's can be steered; else why not: `FlightResult.NotStarted` where there is none.
-- `Step { get; init; } -> ulong` — The server step of this reading, zero when nothing was read.
-- `TakeOff { get; init; } -> FlightResult?` — Accepted when it could take off from here now; else why not.
-- `Velocity { get; init; } -> Vector3` — The velocity the creature really has, in m/s in the world.
-- `VelocityDriven { get; init; } -> bool` — True when the newest order is a `FlightVelocity`.
 
 ## FlightResult `0.2.58` — The outcome of a server flight operation.
 enum: Accepted, Unavailable, NoAuthority, UnsupportedBody, NotReady, NotStarted, LandingAborted
@@ -157,22 +107,6 @@ enum: Accepted, Unavailable, NoAuthority, UnsupportedBody, NotReady, NotStarted,
 - `CommandStep { get; init; } -> ulong` — The most recent accepted input's server step, or zero before input.
 - `Phase { get; init; } -> FlightPhase` — The body's current phase.
 - `Result { get; init; } -> FlightResult` — The outcome of the operation.
-
-## FlightTakeOff `upcoming` — How to take off.
-- `Equals(FlightTakeOff other) -> bool`
-- `Mode { get; init; } -> FlightMode` — What the flight does without an order.
-- `Momentum { get; init; } -> FlightMomentum?` — Coasting and turning for `FlightMode.Momentum`, or null for the declared defaults.
-- `static operator !=(FlightTakeOff left, FlightTakeOff right) -> bool`
-- `static operator ==(FlightTakeOff left, FlightTakeOff right) -> bool`
-- `Profile { get; init; } -> FlightProfile?` — Limits for Kiln's own hover and momentum, or null for the creature's own.
-- `Style { get; init; } -> TakeOffStyle` — Lift from a stand, or go over from a run or a jump.
-
-## FlightVelocity `upcoming` — A flight order in metres per second, good for one server step.
-- `FlightVelocity()`
-- `FlightVelocity(Vector3 MetresPerSecond, Vector3 Look)`
-- `Attitude { get; init; } -> Quaternion?` — The body's whole rotation in the world, pitch and roll included, or null: upright and facing `FlightVelocity.Look`.
-- `Look { get; init; } -> Vector3` — Where the creature faces in the world.
-- `MetresPerSecond { get; init; } -> Vector3` — The velocity in the world.
 
 ## GroundDriveCommand `0.2.58` — A command for one ground-drive update.
 - `GroundDriveCommand()`
@@ -204,23 +138,3 @@ enum: Walk, Run, Sprint
 - `Mover { get; init; } -> GroundMover?` — The owned mover when admitted.
 - `Ok { get; } -> bool` — True when the owned mover was admitted.
 - `Reason { get; init; } -> string?` — The reason for a refusal.
-
-## LandingCheck `upcoming` — An answer about a landing.
-- `Equals(LandingCheck other) -> bool`
-- `Ok { get; } -> bool` — True when a landing is possible (a check, a reading) or has begun (a land call): exactly when `LandingCheck.Refusal`...
-- `static operator !=(LandingCheck left, LandingCheck right) -> bool`
-- `static operator ==(LandingCheck left, LandingCheck right) -> bool`
-- `Reason { get; } -> string?` — Why not, in words for a log.
-- `Refusal { get; init; } -> LandingRefusal` — Why not, as a value.
-- `Site { get; init; } -> WorldPosition?` — The surface found, or null.
-- `Step { get; init; } -> ulong` — The server step the answer is from, zero before the first look.
-- `WaterChecked { get; init; } -> bool` — True when Kiln looked for water at the place.
-
-## LandingRefusal `upcoming` — Whether a landing is possible, and if not, why.
-enum: Pending, None, NotFlying, NoGround, NotLoaded, TooFar, Uneven, Blocked, Water, Unavailable, NoAuthority
-
-## LandingStyle `upcoming` — How a creature comes down.
-enum: Settle, Running
-
-## TakeOffStyle `upcoming` — How a creature goes over into flight.
-enum: Lift, Running
