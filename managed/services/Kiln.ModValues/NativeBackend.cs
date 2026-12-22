@@ -158,6 +158,7 @@ internal static unsafe class ModValuesNative
         ModContext.CurrentMod = null;  // the subscriptions are Kiln's
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             var t = (ModValuesAbi.BackendTable*)Backend.Current.Service(ModValuesAbi.BackendService, ModValuesAbi.BackendVersion);
             if (t == null) return;  // no core, one without the native facade, or kiln.mod-values not running
             if (Refusal(t) is { } why)

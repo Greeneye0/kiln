@@ -71,7 +71,10 @@ public static unsafe partial class Routines
     /// <summary>Takes the calling mod's routine off <paramref name="npc"/>: the game chooses for it again.</summary>
     /// <returns><c>Ok</c> (also when the villager had no routine: then the revision is 0 and no event follows); or
     /// <c>Ok = false</c> with <c>OwnedBy:&lt;mod&gt;</c>, <c>WorldStopped</c>, <c>Revoked</c> (the
-    /// calling mod unloaded: a late call of it is answered so at once and changes nothing), <c>QueueFull</c> or <c>WorldLoading</c>.</returns>
+    /// calling mod unloaded: a late call of it is answered so at once and changes nothing), <c>QueueFull</c> or
+    /// <c>WorldLoading</c>. What Kiln still runs of a mod as it takes it down drops a saved routine of the mod that waits to be
+    /// bound again (<c>Ok</c>), as before, until a reload of the mod runs; the routines on villagers go with the mod
+    /// (<c>Revoked</c>).</returns>
     /// <exception cref="KilnUnavailableException"><c>routines.decisions</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
     [TickThreadOnly, RequiresCapability(Capability)]
@@ -79,7 +82,8 @@ public static unsafe partial class Routines
     {
         ArgumentNullException.ThrowIfNull(npc);
         var t = Table("Routines.Remove");
-        if (Mod("Routines.Remove") is not { } mod) return Gone(npc.NpcId);
+        if (Mod("Routines.Remove", retiredPasses: true) is not { } mod) return Gone(npc.NpcId);
+        if (!mod.Alive) return DropSaved(mod, npc.NpcId);
         if (Gate(t, mod, npc.NpcId) is { } wait) return wait;
         // A saved routine the restart refused or deferred is not in kiln.routines. Remove the saved row here.
         if (RoutineSaves.RemoveMismatch(npc.NpcId, mod.Info.Id) is var removed and not 0)
@@ -190,6 +194,19 @@ public static unsafe partial class Routines
         if (RoutineSaves.Ensure() is { } wait) return System.Threading.Tasks.Task.FromResult(new RoutineResult(false, wait, npcId, 0));
         RoutineSaves.Claim(t, mod.Owner, mod.Info.Id);
         return null;
+    }
+
+    // The retired instance's own Remove (Kiln running the mod's code as it unloads). A saved routine of the mod that waits to
+    // be bound again goes, as on 33.23; after a reload it is that instance's. Nothing is claimed or queued: kiln.routines drops
+    // the changes an unloading owner queued and takes its routines off the villagers when that owner is revoked.
+    private static Task<RoutineResult> DropSaved(ModContext mod, uint npcId)
+    {
+        if (ModContext.Replaced(mod) && ModContext.LateCall("Routines.Remove", mod)) return Gone(npcId);
+        if (RoutineSaves.Ensure() is { } wait) return System.Threading.Tasks.Task.FromResult(new RoutineResult(false, wait, npcId, 0));
+        if (RoutineSaves.RemoveMismatch(npcId, mod.Info.Id) is var removed and not 0)
+            return System.Threading.Tasks.Task.FromResult(new RoutineResult(true, null, npcId, removed));
+        ModContext.LateCall("Routines.Remove", mod);
+        return Gone(npcId);
     }
 
     // The answer to a call of a mod that already unloaded: Revoked at once, nothing changed.

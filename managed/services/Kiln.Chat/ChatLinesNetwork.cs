@@ -70,6 +70,7 @@ internal static class ChatLinesNetwork
             ModContext.CurrentMod = null;
             try
             {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
                 var ch = Network.Channel(ChannelName, "1", required: false, maxMessageBytes: ChatLinesCodec.ChannelMaxBytes)
                     .Register<ChatLinesCaps>(ChatLinesCaps.MessageId,
                         static (m, w) => ChatLinesCaps.Encode(m, w),

@@ -318,42 +318,27 @@ public sealed class UiAttributionTests : IDisposable
         TickOf(name)!(in tick);
     }
 
-    // What an earlier test's gone mod left waits a second for Kiln's tick; until then the handler stays.
-    private static void LetTheUnloadRaceEnd()
-    {
-        for (var end = Environment.TickCount64 + 10_000; TickOf("kiln ui unload race") is not null; Thread.Sleep(20))
-        {
-            Assert.True(Environment.TickCount64 < end, "Kiln's tick keeps the unload race's handler");
-            RunTick("kiln ui unload race");
-        }
-    }
-
     // The mod unloads while its own thread is inside a member (live at the member's check of the caller, gone at the next).
     // 33.x filed the call as Kiln's and threw nothing; an exception nobody catches on such a thread ends the game. The call
     // runs on and what it added goes again.
     [Fact]
     public void A_mod_that_unloads_during_its_own_threads_call_is_not_thrown_at_and_leaves_nothing()
     {
-        var earlier = Mod();
-        earlier.Retire();
-        UiModCalls.RequireAlive(earlier);  // no mod on the thread: its clean-up waits the usual second
-        Assert.NotNull(TickOf("kiln ui unload race"));
-        LetTheUnloadRaceEnd();
+        UiModCalls.ForgetRetiredForTests();  // what an earlier test's gone mod left waits up to two minutes
         var mod = Mod();
         UiWindow? window = null;
-        OnItsOwnThread(mod, () => window = Ui.Window("r6 unload race", static _ => { }));
-        Assert.Same(mod, window!.Owner);
-        mod.Retire();
-        Assert.DoesNotContain(window, UiEngine.Windows);
         var after = UiModCalls.RetireAgainAfter;
         UiModCalls.RetireAgainAfter = TimeSpan.Zero;
         try
         {
+            OnItsOwnThread(mod, () => window = Ui.Window("r6 unload race", static _ => { }));
+            Assert.Same(mod, window!.Owner);
+            mod.Retire();
+            Assert.DoesNotContain(window, UiEngine.Windows);
             OnItsOwnThread(mod, () => UiEngine.AddWindow(window));  // the rest of the call, after the unload
             Assert.Contains(window, UiEngine.Windows);
             RunTick("kiln ui unload race");                         // on Kiln's own tick, so never while the game goes down
             Assert.DoesNotContain(window, UiEngine.Windows);
-            Assert.Null(TickOf("kiln ui unload race"));             // once
             var image = new UiImage { Handle = 1, Owner = mod };    // the same for an image its thread was still loading
             OnItsOwnThread(mod, () => UiEngine.TrackImage(image));
             Assert.Equal(1ul, image.Handle);
@@ -364,7 +349,81 @@ public sealed class UiAttributionTests : IDisposable
             try { Assert.Throws<InvalidOperationException>(() => UiEngine.AddWindow(window)); }
             finally { ModContext.CurrentMod = outer; }
         }
-        finally { UiModCalls.RetireAgainAfter = after; }
+        finally
+        {
+            UiModCalls.RetireAgainAfter = after;
+            UiModCalls.ForgetRetiredForTests();
+        }
+    }
+
+    // The mod is still live at the member's last look at it and gone when the member adds: nothing in the member sees that.
+    // Its thread can stand still at that point for any time, so one look a second after the unload is not enough either.
+    [Fact]
+    public void What_a_mods_own_thread_adds_after_its_unload_goes_whenever_it_comes()
+    {
+        UiModCalls.ForgetRetiredForTests();
+        var pages = Static(typeof(UiEngine), "_configPages");
+        Array Pages() => (Array)pages.GetValue(null)!;
+        var mod = Mod();
+        var before = Pages();
+        var after = UiModCalls.RetireAgainAfter;
+        UiModCalls.RetireAgainAfter = TimeSpan.Zero;
+        try
+        {
+            OnItsOwnThread(mod, () => Ui.AddConfigPage(mod.Info.Id, static _ => { }));
+            var added = Pages();
+            Assert.Equal(before.Length + 1, added.Length);
+            mod.Retire();
+            Assert.Equal(before.Length, Pages().Length);
+            Assert.NotNull(TickOf("kiln ui unload race"));
+            for (var i = 0; i < UiModCalls.RetireAgainTimes; i++)
+            {
+                pages.SetValue(null, added);  // the rest of the member (Ui.AddConfigPage adds after its last look at the mod)
+                RunTick("kiln ui unload race");
+                Assert.Equal(before.Length, Pages().Length);
+            }
+            Assert.Null(TickOf("kiln ui unload race"));  // and no tick is left for a mod long gone
+            var onTheTick = Mod();
+            var outer = ModContext.CurrentMod;
+            ModContext.CurrentMod = onTheTick;  // a mod that only calls from its callbacks unloads between them: once is enough
+            try { Ui.AddConfigPage(onTheTick.Info.Id, static _ => { }); }
+            finally { ModContext.CurrentMod = outer; }
+            onTheTick.Retire();
+            Assert.Null(TickOf("kiln ui unload race"));
+        }
+        finally
+        {
+            pages.SetValue(null, before);
+            UiModCalls.RetireAgainAfter = after;
+            UiModCalls.ForgetRetiredForTests();
+        }
+    }
+
+    [Fact]
+    public void The_later_clean_ups_of_a_gone_mod_do_not_keep_it_loaded()
+    {
+        UiModCalls.ForgetRetiredForTests();
+        try
+        {
+            var gone = CalledFromItsOwnThreadAndUnloaded();
+            Assert.NotNull(TickOf("kiln ui unload race"));
+            for (var i = 0; i < 20 && gone.IsAlive; i++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+            Assert.False(gone.IsAlive, "the unload race's list holds the mod");
+        }
+        finally { UiModCalls.ForgetRetiredForTests(); }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private WeakReference CalledFromItsOwnThreadAndUnloaded()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("r6-ui-weak", "r6-ui-weak", "1.0.0", _temporary), 0x7bfful, _temporary);
+        OnItsOwnThread(mod, () => UiModCalls.Watch(mod));
+        mod.Retire();
+        return new WeakReference(mod);
     }
 
     [Fact]

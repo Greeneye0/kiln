@@ -268,6 +268,7 @@ internal static unsafe class UiBackdrop
         ModContext.CurrentMod = null;  // Kiln's own config, not the mod whose tick happened to start it
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             _config = Config.Find(ConfigName + "-client") as ModConfig<BackdropSettings> ??
                       Config.Register<BackdropSettings>(ConfigKind.Client, ConfigName);
         }

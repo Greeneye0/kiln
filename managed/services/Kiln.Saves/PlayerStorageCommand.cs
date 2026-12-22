@@ -68,6 +68,7 @@ internal static class PlayerStorageCommand
             ModContext.CurrentMod = null;  // Kiln's command, not the calling mod's
             try
             {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
                 register.Invoke(null, [Name, handler, admin, "list <player> | release <player> <key>",
                     "player storage: what this server keeps for a player's character; release a held or parked key to the backpack",
                     Array.Empty<string>()]);

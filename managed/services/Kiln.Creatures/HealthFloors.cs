@@ -90,6 +90,7 @@ internal static class HealthFloors
         EventSubscription? hurt = null, settled = null, damaged = null, dying = null;
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             var filter = EventFilter.ForEntity(e);
             // ForEntity also selects attacks BY the creature. Only process its own target once, even when two
             // floored creatures are involved in a single hit.

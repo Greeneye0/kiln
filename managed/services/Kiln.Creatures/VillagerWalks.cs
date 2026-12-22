@@ -941,6 +941,7 @@ internal sealed class VillagerWalks
         ModContext.CurrentMod = null;
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             // A hosted world can disappear without WorldDestroy. Entry.ClientPre then runs the
             // serialized service tick in Idle, with no more server or creature steps.
             ServiceTick.Add("villager walk shutdown", (in TickInfo _) =>

@@ -126,6 +126,7 @@ internal static class ServerUiChannel
         ModContext.CurrentMod = null;  // Kiln's own channel and handlers, not a mod's
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             _channel = Network.Channel(ServerUiWire.ChannelName, ServerUiWire.ChannelVersion, required: false, maxMessageBytes: ServerUiWire.MaxChannelBytes);
             var c = ServerUiClient.Shared;
             Register<ServerUiWire.Hello>(ServerUiWire.HelloId, static (m, _) => ServerUiClient.Shared.OnHello(m), NetDirection.ToClient);

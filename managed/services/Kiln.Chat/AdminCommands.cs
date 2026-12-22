@@ -17,6 +17,7 @@ internal static class AdminCommands
         ModContext.CurrentMod = null;  // Kiln's commands: they stay whatever mod runs this tick
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             // one by one: a mod that already has one of these names keeps it, and Kiln's other commands still come
             Add("kick", Kick, "<player> [reason...]", "kicks a player who is in game (they can join again)");
             Add("ban", Ban, "<player|steamid> [<n>m|<n>h|<n>d] [reason...]",

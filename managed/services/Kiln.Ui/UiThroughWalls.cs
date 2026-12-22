@@ -33,7 +33,11 @@ internal static unsafe class ThroughWalls
             if (_drawing != 0 || WorldOutlines.LiveThroughWalls().Count == 0) return;
             var prev = ModContext.CurrentMod;
             ModContext.CurrentMod = null;  // Kiln's own handler: a mod's unload must not take it
-            try { UiEngine.FrameHandlers.Add(DrawFn); }
+            try
+            {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
+                UiEngine.FrameHandlers.Add(DrawFn);
+            }
             finally { ModContext.CurrentMod = prev; }
             Volatile.Write(ref _drawing, 1);
         }

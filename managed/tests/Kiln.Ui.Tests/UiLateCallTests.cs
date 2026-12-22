@@ -277,6 +277,9 @@ public sealed class UiLateCallTests : IDisposable
 
     private static bool Unlisted(object? r) => r is KeyBinding { Disposed: true } b && !KeyBindings.All.Contains(b);
 
+    private static readonly HashSet<string> CleanUps =
+        ["KeyBindings.Rebind", "KeyBindings.Reset", "KeyBindings.RebindSlot", "KeyBindings.ResetSlot"];
+
     [Fact]
     public void A_late_call_of_each_member_does_nothing_and_says_so_once_in_the_log()
     {
@@ -300,7 +303,9 @@ public sealed class UiLateCallTests : IDisposable
                 failures.Add($"{api}: {e.Message}");
             }
             // the retired instance's own call, on the tick and on a worker it was on: its "nothing" value, or exactly the
-            // refusal it had before 1.0 (thrown, or as a refused result's reason)
+            // refusal it had before 1.0 (thrown, or as a refused result's reason). The members that change the player's keys
+            // act for it, as on 33.23 (A_mods_own_clean_up_still_changes_the_players_keys_until_a_reload_runs).
+            if (CleanUps.Contains(api)) continue;
             answers.Clear();
             try
             {
@@ -420,19 +425,20 @@ public sealed class UiLateCallTests : IDisposable
                 refused: static _ => false);
             Assert.True(Logged(late, "KeyBindings.Register"));
             Assert.True(Unlisted(got));  // a disposed binding the mod may keep, never listed: it never fires
-            // every shape (no throw in any): Rebind answers false, and none of them writes keybinds.json
+            // with no mod on the thread (no throw): Rebind answers false, and none of them writes keybinds.json
+            const LateCallShapes own = LateCallShapes.NullUnderFlow;
             var rebinds = new List<bool>();
-            LateCalls.LateCall(Mod(), () => { var r = KeyBindings.Rebind("late.saved", "F10"); lock (rebinds) rebinds.Add(r); }, Now, refused: static _ => false);
-            LateCalls.LateCall(Mod(), () => { var r = KeyBindings.Rebind("late.saved", "None"); lock (rebinds) rebinds.Add(r); }, Now, refused: static _ => false);
-            Assert.Equal(6, rebinds.Count);
+            LateCalls.LateCall(Mod(), () => { var r = KeyBindings.Rebind("late.saved", "F10"); lock (rebinds) rebinds.Add(r); }, Now, own, static _ => false);
+            LateCalls.LateCall(Mod(), () => { var r = KeyBindings.Rebind("late.saved", "None"); lock (rebinds) rebinds.Add(r); }, Now, own, static _ => false);
+            Assert.Equal(2, rebinds.Count);
             Assert.DoesNotContain(true, rebinds);
-            LateCalls.LateCall(Mod(), () => KeyBindings.Reset("late.saved"), Now, refused: static _ => false);
+            LateCalls.LateCall(Mod(), () => KeyBindings.Reset("late.saved"), Now, own, static _ => false);
             Assert.Equal("F7", saved.Key.ToString());
             // a slot: RebindSlot and ResetSlot answer false, and the player's slot choice stays (in keybinds.json too)
             var slots = new List<bool>();
-            LateCalls.LateCall(Mod(), () => { var r = KeyBindings.RebindSlot("late.slotted", "keyboard.alt", "F10"); lock (slots) slots.Add(r); }, Now, refused: static _ => false);
-            LateCalls.LateCall(Mod(), () => { var r = KeyBindings.ResetSlot("late.slotted", "keyboard.alt"); lock (slots) slots.Add(r); }, Now, refused: static _ => false);
-            Assert.Equal(6, slots.Count);
+            LateCalls.LateCall(Mod(), () => { var r = KeyBindings.RebindSlot("late.slotted", "keyboard.alt", "F10"); lock (slots) slots.Add(r); }, Now, own, static _ => false);
+            LateCalls.LateCall(Mod(), () => { var r = KeyBindings.ResetSlot("late.slotted", "keyboard.alt"); lock (slots) slots.Add(r); }, Now, own, static _ => false);
+            Assert.Equal(2, slots.Count);
             Assert.DoesNotContain(true, slots);
             Assert.Equal("F6 F3 None", Slots());
         }
@@ -441,6 +447,84 @@ public sealed class UiLateCallTests : IDisposable
             saved.Dispose();
             slotted.Dispose();
         }
+    }
+
+    // What Kiln still runs of a mod as it takes it down (the retired instance on the thread) changes the player's keys as on
+    // 33.23: a mod that puts a key back in its own clean-up still does. Once a reload of the mod runs, the old instance
+    // changes nothing (the newest load's bindings are its own), also after that load has unloaded in its turn.
+    [Fact]
+    public void A_mods_own_clean_up_still_changes_the_players_keys_until_a_reload_runs()
+    {
+        var path = KeyBindings.FilePath!;
+        File.WriteAllText(path, """{ "bindings": { } }""");
+        var kiln = KeyBindings.Register("late.clean", "F6", null);  // another owner's binding, so the unload does not take it
+        var slotted = KeyBindings.RegisterSlots("late.clean.slots", "F6", new Dictionary<string, string> { ["keyboard.alt"] = "F5" }, null);
+        try
+        {
+            string Slots() => string.Join(" ", slotted.Assignments.Select(x => x.Key.ToString()));
+            var old = Mod();
+            old.Retire();
+            foreach (var shape in new[] { LateCallShapes.OnTick, LateCallShapes.DeadOnWorker })
+            {
+                Run(old, shape, () =>
+                {
+                    Assert.True(KeyBindings.Rebind("late.clean", "F10"));
+                    Assert.Equal("F10", kiln.Key.ToString());
+                    Assert.Contains("F10", File.ReadAllText(path));
+                    KeyBindings.Reset("late.clean");
+                    Assert.Equal("F6", kiln.Key.ToString());
+                    Assert.True(KeyBindings.RebindSlot("late.clean.slots", "keyboard.alt", "F9"));
+                    Assert.Equal("F6 F9 None", Slots());
+                    Assert.True(KeyBindings.ResetSlot("late.clean.slots", "keyboard.alt"));
+                    Assert.Equal("F6 F5 None", Slots());
+                });
+                Assert.False(Logged(old, "KeyBindings.Rebind"));
+            }
+            // a reload runs: the old instance changes nothing, and nothing after that load unloads either
+            var next = HostAccess.CreateContext(new ModInfo(old.Info.Id, old.Info.Id, "1.0.0", _temporary), 0x7b00ul, _temporary);
+            _mods.Add(next);
+            void Nothing()
+            {
+                var before = (kiln.Key.ToString(), Slots(), File.ReadAllText(path));
+                foreach (var shape in new[] { LateCallShapes.OnTick, LateCallShapes.DeadOnWorker })
+                    Run(old, shape, () =>
+                    {
+                        Assert.False(KeyBindings.Rebind("late.clean", "F11"));
+                        KeyBindings.Reset("late.clean");
+                        Assert.False(KeyBindings.RebindSlot("late.clean.slots", "keyboard.alt", "F11"));
+                        Assert.False(KeyBindings.ResetSlot("late.clean.slots", "keyboard.alt"));
+                    });
+                Assert.Equal(before, (kiln.Key.ToString(), Slots(), File.ReadAllText(path)));
+            }
+            Assert.True(KeyBindings.Rebind("late.clean", "F12"));
+            Nothing();
+            Assert.True(Logged(old, "KeyBindings.Rebind"));
+            next.Retire();
+            Nothing();
+        }
+        finally
+        {
+            kiln.Dispose();
+            slotted.Dispose();
+        }
+    }
+
+    // Runs code as the retired instance's own call: on this thread, or on a worker the instance is on.
+    private static void Run(ModContext mod, LateCallShapes shape, Action code)
+    {
+        void Call()
+        {
+            var outer = ModContext.CurrentMod;
+            ModContext.CurrentMod = mod;
+            try { code(); }
+            finally { ModContext.CurrentMod = outer; }
+        }
+        if (shape == LateCallShapes.OnTick) { Call(); return; }
+        Exception? error = null;
+        var worker = new Thread(() => { try { Call(); } catch (Exception e) { error = e; } }) { IsBackground = true };
+        worker.Start();
+        worker.Join();
+        if (error is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
     }
 
     // The retired instance's own Register (Kiln running its code as it unloads) keeps its refusal from before 1.0 of an id

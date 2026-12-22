@@ -616,7 +616,11 @@ internal static unsafe class UiInventoryBridge
         UiEngine.EnsureStarted();
         var prev = ModContext.CurrentMod;
         ModContext.CurrentMod = null;  // Kiln's own handler: a mod's unload must not take it
-        try { UiEngine.FrameHandlers.Add(DrawFn); }
+        try
+        {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
+            UiEngine.FrameHandlers.Add(DrawFn);
+        }
         finally { ModContext.CurrentMod = prev; }
         UiEngine.Recount();
     }

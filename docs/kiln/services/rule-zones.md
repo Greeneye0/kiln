@@ -51,7 +51,10 @@ A bad value (an empty key, a box with no size, an unknown rule, a non-finite pos
 A call of `RuleZones.Set` or `Remove`, or of `AltarClasses.Set` or `Remove`, from a mod that already unloaded (its own
 thread, a timer, or an await that resumes after the unload) answers `Revoked` at once (since 1.0) and changes nothing:
 no zone or class is set or removed, neither for the gone mod nor as Kiln's own, and Kiln logs it once per mod and member.
-A call from the mod's `OnUnload` is still the mod's and acts as before.
+A call from the mod's `OnUnload` is still the mod's and acts as before. So does one from code that Kiln itself still runs
+while it takes the mod down (the rest of a Kiln task it canceled, a `finally`): a zone or class removed there is removed
+from the world too. Once a reload of the mod runs, its zones and classes are the new load's, and the old one is answered
+`Revoked`.
 
 ## The zone
 

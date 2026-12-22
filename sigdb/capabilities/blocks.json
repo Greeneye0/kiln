@@ -23,8 +23,8 @@
         "Affixes.Remove"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:766-776",
-        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:811-826",
+        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:767-777",
+        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:812-827",
         "managed/services/Kiln.Blocks/Affixes/Affixes.cs:57",
         "docs/kiln/services/caps.md:265"
       ],
@@ -54,15 +54,15 @@
       "writes": [
         {
           "what": "worn and held affixes change the wearer's attributes: Kiln's four Impact programs (affix.modify.whole/share call applyAttributeValue / revertApplyAttributeValue) registered into the server world's program registry and run through kiln.abilities, on entities kiln.spawn creates and destroys",
-          "at": "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:283-306"
+          "at": "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:284-307"
         }
       ],
       "api": [
         "Affixes.StatOf"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:778-805",
-        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:283-321",
+        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:779-806",
+        "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:284-322",
         "docs/kiln/services/caps.md:266"
       ],
       "confidence": "checked",
@@ -567,7 +567,7 @@
         "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:962-975",
         "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:995-1024",
         "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:367-373",
-        "managed/services/Kiln.Blocks/Npc/Routines.cs:129-161",
+        "managed/services/Kiln.Blocks/Npc/Routines.cs:133-165",
         "native/services/routines/routines.cpp:735-774",
         "native/services/routines/state.cpp:683-719",
         "native/services/routines/state.cpp:811-820",
@@ -847,7 +847,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Blocks/Notices/Notices.cs:108",
-        "managed/services/Kiln.Blocks/Notices/Notices.cs:466-490",
+        "managed/services/Kiln.Blocks/Notices/Notices.cs:467-491",
         "managed/services/Kiln.Blocks/Notices/NoticeHud.cs:1-20",
         "managed/services/Kiln.Blocks/Notices/NoticeHud.cs:98-130"
       ],
@@ -869,7 +869,7 @@
       },
       "evidence": [
         "managed/services/Kiln.Blocks/ServerUi/ServerUi.cs:11",
-        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:160-174"
+        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:161-175"
       ],
       "confidence": "checked",
       "note": "server windows are Kiln messages on kiln:server-ui to players with Kiln; nothing of the game is read or written by this row beyond kiln.net's transport."
@@ -890,7 +890,7 @@
       },
       "evidence": [
         "managed/services/Kiln.Blocks/ServerUi/ServerUi.cs:11",
-        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:183-205"
+        "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:184-206"
       ],
       "confidence": "checked",
       "note": "the Kiln menu's Server section draws server windows: needs the overlay and kiln.ui.blocks' masked text fields; drawn by Kiln's overlay (kiln.ui), not the game's UI: no game memory or hook of its own."

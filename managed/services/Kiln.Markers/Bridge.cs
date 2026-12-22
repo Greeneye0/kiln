@@ -98,6 +98,7 @@ internal static unsafe class MarkersBridge
         ModContext.CurrentMod = null;  // Kiln's own channel and handlers, never a mod's
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             StartCore(transport ?? new NetworkMarkersTransport());
         }
         catch (Exception e)

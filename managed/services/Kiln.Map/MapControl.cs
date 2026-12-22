@@ -369,6 +369,8 @@ internal static unsafe class MapControl
     internal static Task<MapControlResult> Run(MapOperation op, MapScreen screen, MapScreenKind kind = MapScreenKind.None,
         MapMenuTab tab = MapMenuTab.None, WorldPosition position = default, int? zoomStep = null)
     {
+        // asked first, so a late call is logged whatever it is refused for below; calls are the main thread's
+        var late = !ModContext.TryCallerOrRetired($"Map.{op}", out var mod);
         if (!IsClient()) return Refuse(op, MapControlRefusal.NotOnClient, "the world map is a game client's");
         if (!OnMainThread())
             return Refuse(op, MapControlRefusal.WrongThread,
@@ -379,8 +381,12 @@ internal static unsafe class MapControl
         if (op == MapOperation.CenterOn && zoomStep is not null && MapNative.ReadState(out _) is { Zoom: false } st)
             return Refuse(op, MapControlRefusal.Unavailable, "this game build's zoom steps are not read here, so nothing "
                 + "was moved (centre without a zoom step, or see Map.State.CanZoom)" + (st.Reason.Length > 0 ? $": {st.Reason}" : ""));
-        var mod = ModContext.CurrentMod;
-        if (mod is { Alive: false }) return Refuse(op, MapControlRefusal.Unavailable, "the mod is unloading");
+        if (late) return Refuse(op, MapControlRefusal.Unavailable, "the mod has unloaded");
+        if (mod is { Alive: false })
+        {
+            ModContext.LateCall($"Map.{op}", mod);
+            return Refuse(op, MapControlRefusal.Unavailable, "the mod is unloading");
+        }
         var q = new MapNative.Request
         {
             Size = (uint)sizeof(MapNative.Request),
@@ -396,7 +402,12 @@ internal static unsafe class MapControl
         var p = new Pending(mod, op);
         var key = Interlocked.Increment(ref _next);
         lock (Lock) Pendings[key] = p;
-        Watch(mod);
+        if (!Watch(mod))
+        {
+            lock (Lock) Pendings.Remove(key);
+            ModContext.LateCall($"Map.{op}", mod);
+            return Refuse(op, MapControlRefusal.Unavailable, "the mod has unloaded");
+        }
         // the mod's own native owner: the host revokes it at the mod's unload and kiln.map then ends its open requests
         // without acting (a close, open or tab switch of a mod that is gone never happens a frame later); 0 = Kiln.Map's
         var owner = mod is { Owner: not 0 } ? mod.Owner : 0ul;
@@ -439,14 +450,18 @@ internal static unsafe class MapControl
         return _owner;
     }
 
-    // A mod's unload cancels its open requests' tasks (one Retiring handler per mod, not one per request).
-    private static void Watch(ModContext? mod)
+    // A mod's unload cancels its open requests' tasks (one cleanup per mod, not one per request). False: the mod went
+    // since the caller check, so no cleanup would run for it, and nothing is to be asked.
+    private static bool Watch(ModContext? mod)
     {
-        if (mod is null) return;
-        bool added;
-        lock (Lock) added = Watched.Add(mod);
-        if (added) mod.Retiring += () => Retire(mod);
-        if (!mod.Alive) Retire(mod);  // the unload may have run before the handler was attached
+        if (mod is null) return true;
+        lock (Lock)
+        {
+            if (Watched.Contains(mod)) return !mod.Gone;
+            if (!mod.TryOnRetiring(() => Retire(mod))) return false;
+            Watched.Add(mod);
+        }
+        return true;
     }
 
     private static void Retire(ModContext mod)

@@ -513,6 +513,7 @@ internal sealed unsafe class ToolInputGameHost : IToolInputHost
         ModContext.CurrentMod = null;
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             Client.Tick += OnTick;
         }
         finally

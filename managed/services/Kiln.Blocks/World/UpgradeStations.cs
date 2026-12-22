@@ -512,6 +512,7 @@ internal static class UpgradeNet
         ModContext.CurrentMod = null;  // Kiln's own channel, not a mod's
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             _channel = Network.Channel(UpgradeStations.ChannelName, UpgradeStations.ChannelVersion, required: false)
                 .Register<UpgradeNotice>(UpgradeNotice.Id, static (m, w) => UpgradeNotice.Encode(m, w),
                     static (ref NetReader r) => UpgradeNotice.Decode(ref r), static (m, _) => { if (!Client.IsHosting) UpgradeWindow.Toast(m); },
@@ -604,7 +605,11 @@ internal static class UpgradeWindow
         {
             var outer = ModContext.CurrentMod;
             ModContext.CurrentMod = null;  // Kiln's own window
-            try { w = Ui.Window("Rarity upgrade", Draw, new UiWindowOptions { Width = 460, AutoResize = true }); }
+            try
+            {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
+                w = Ui.Window("Rarity upgrade", Draw, new UiWindowOptions { Width = 460, AutoResize = true });
+            }
             finally { ModContext.CurrentMod = outer; }
             lock (Gate) _window = w;
         }

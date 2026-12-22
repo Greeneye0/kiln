@@ -53,6 +53,7 @@ internal static class KnowledgeSettingsFile
         ModContext.CurrentMod = null;  // Kiln's own config, not the calling mod's
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             _file = Config.Find("knowledge") as ModConfig<KnowledgeSettings> ??
                     Config.Register<KnowledgeSettings>(ConfigKind.Common, "knowledge");
         }

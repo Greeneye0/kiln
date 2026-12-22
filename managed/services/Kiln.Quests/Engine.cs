@@ -185,10 +185,17 @@ public static partial class Quests
         CheckId(npc.Id, "npc");
         EnsureStarted();
         if (!QuestsInternals.Register(mod, () => { lock (Gate) NpcRegistry[npc.FullId] = (npc, mod, false); },
-                () => { lock (Gate) NpcRegistry.Remove(npc.FullId); }))
+                () => { lock (Gate) RemoveOwn(NpcRegistry, npc.FullId, e => ReferenceEquals(e.Def, npc) && ReferenceEquals(e.Owner, mod)); }))
             return npc;
         NativeExport.Changed(npc.ModId);
         return npc;
+    }
+
+    // A mod's unload takes out what it put there and nothing else: from its own thread a definition has its plain id
+    // (33.x's), which another mod's later definition may hold by now. Under Gate.
+    internal static void RemoveOwn<T>(Dictionary<string, T> registry, string id, Func<T, bool> own)
+    {
+        if (registry.TryGetValue(id, out var current) && own(current)) registry.Remove(id);
     }
 
     private static QuestDefinition Add(QuestDefinition q, ModContext? owner, bool fromJson)

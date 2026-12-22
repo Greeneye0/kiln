@@ -263,6 +263,7 @@ internal static partial class AffixRuntime
         ModContext.CurrentMod = null;  // Kiln's own tick and rows, not the calling mod's
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             ServiceTick.Add("kiln affixes", Tick);
             // The stat read's answer comes as a signal. kiln.abilities starts delivering signals a step after the first
             // subscriber, so the subscription is made here, long before the first read (in the lab the first read's

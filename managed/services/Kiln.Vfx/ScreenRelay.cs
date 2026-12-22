@@ -52,6 +52,7 @@ internal static unsafe class ScreenRelay
             ModContext.CurrentMod = null;
             try
             {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
                 _channel = Register(Network.Channel(ChannelName, ChannelVersion, required: false));
                 _tick ??= ServiceTick.Add("kiln screen relay", static (in TickInfo t) =>
                 {

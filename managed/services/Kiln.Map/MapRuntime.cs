@@ -84,6 +84,9 @@ internal static class MapRuntime
     private static bool _started, _clientStarted;
     private static KeyListener? _listener;
     private static (Action<MapClick> Fn, ModContext? Owner)[] _clicked = [];
+
+    /// <summary>Tests: the Map.Clicked handlers held now.</summary>
+    internal static int ClickedCount => _clicked.Length;
     private static readonly ConcurrentQueue<MapClick> Queue = new();
     private static int _dispatchPosted;
 
@@ -111,6 +114,7 @@ internal static class MapRuntime
             if (_started) return;
             _started = true;
             using var _ = AsKiln();  // Kiln's own channel, never the mod's whose call got here first
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             try { Transport.Open(MapActionServer.OnRequest, MapActionClient.OnAnswer); }
             catch (Exception e) { MapCalls.Log(LogLevel.Warn, $"kiln:map could not be opened: {e.Message}"); }
             try { NativeMapActionsRuntime.Start(); }
@@ -148,6 +152,7 @@ internal static class MapRuntime
             _clientStarted = true;
         }
         using var kiln = AsKiln();
+        using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
         try
         {
             _ = MapNative.ReadView();  // installs kiln.map's hooks, so the first press already has a view
@@ -265,14 +270,24 @@ internal static class MapRuntime
 
     internal static void AddClicked(Action<MapClick>? fn)
     {
-        if (fn is null) return;
-        var owner = ModContext.CurrentMod;
-        lock (Lock) _clicked = [.. _clicked, (fn, owner)];
-        if (owner is not null) owner.Retiring += () =>
+        // a late += adds nothing; a live mod's own thread is that mod's, so its unload takes the handler out
+        if (fn is null || !ModContext.TryCaller("Map.Clicked", null, out var owner, fn)) return;
+        lock (Lock)
         {
-            lock (Lock) _clicked = _clicked.Where(h => !ReferenceEquals(h.Owner, owner)).ToArray();
-        };
+            // TryOnRetiring refuses a mod that went since: its cleanup would never run, and the handler would stay
+            if (owner is not null && !owner.TryOnRetiring(() => DropClicked(owner)))
+            {
+                ModContext.LateCall("Map.Clicked", owner);
+                return;
+            }
+            _clicked = [.. _clicked, (fn, owner)];
+        }
         EnsureClient();
+    }
+
+    private static void DropClicked(ModContext owner)
+    {
+        lock (Lock) _clicked = _clicked.Where(h => !ReferenceEquals(h.Owner, owner)).ToArray();
     }
 
     internal static void RemoveClicked(Action<MapClick>? fn)

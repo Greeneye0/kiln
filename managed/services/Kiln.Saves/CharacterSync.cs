@@ -128,6 +128,7 @@ internal static class CharacterSync
         ModContext.CurrentMod = null;  // the channel and the tick are Kiln's, not the calling mod's
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             if (Network.Available)
                 _channel = Network.Channel(ChannelName, "1", required: false, maxMessageBytes: 256 * 1024)
                     .RegisterJson<CharHello>(OnHello, NetDirection.ToClient)

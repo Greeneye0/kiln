@@ -161,6 +161,33 @@ public sealed class QuestsLateCallTests : ContractTest
                         Kept(Quests.Registry, "tick-errand"));
     }
 
+    // Those plain ids are shared by every mod that defines from its own thread, and the later definition replaces the
+    // earlier one. The earlier mod's unload must not take the later one's with it.
+    [Fact]
+    public void A_mods_unload_leaves_another_mods_definition_of_the_same_plain_id()
+    {
+        Backend.TickThread = false;
+        var first = NewMod("same-first", 942);
+        var second = NewMod("same-second", 943);
+        foreach (var mod in new[] { first, second })
+            OnItsOwnThread(mod, () =>
+            {
+                Quests.Define(Errand("same-errand"));
+                Quests.DefineNpc(new QuestNpcDefinition { Id = "same-hugo" });
+                Dialogues.Define(new DialogueDefinition { Id = "same-talk", Nodes = { ["start"] = new DialogueNode { Text = "Hello" } } });
+            });
+        Backend.TickThread = true;
+        first.Retire();
+        lock (Quests.Gate)
+        {
+            Assert.Same(second, Quests.Registry["same-errand"].Owner);
+            Assert.Same(second, Quests.NpcRegistry["same-hugo"].Owner);
+            Assert.Same(second, Quests.DialogueRegistry["same-talk"].Owner);
+        }
+        second.Retire();
+        Assert.Equal(0, Kept(Quests.Registry, "same-errand") + Kept(Quests.NpcRegistry, "same-hugo") + Kept(Quests.DialogueRegistry, "same-talk"));
+    }
+
     // R6: a named predicate of a mod that is gone but whose registrations stay (a boot author after its OnBoot) is not run: a
     // condition naming it reads as one nothing registered, logged once, as a named action of a gone mod already was
     // (CallAs). Before, its code ran.

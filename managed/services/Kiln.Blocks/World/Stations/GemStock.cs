@@ -305,6 +305,7 @@ internal static class GemStock
         ModContext.CurrentMod = null;
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             Ui.Screens.Changed += ClientChanged;
             if (Network.Available)
             {

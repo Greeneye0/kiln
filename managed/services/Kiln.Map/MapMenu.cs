@@ -4,6 +4,9 @@
 // menu, MapGameMenu) where at least one registration's scope matches the spot, builds the menu on the main thread (each
 // mod's code guarded), groups it by mod and draws it as a Kiln popup at the cursor (MapPopup).
 // Why a Kiln popup and not rows in the game's own map menu: docs/re/map.md section 8.
+using System.Runtime.CompilerServices;
+using System.Reflection;
+
 namespace Kiln;
 
 /// <summary>Where a map menu entry applies: empty ground, any marker, the registering mod's own markers, another mod's
@@ -229,11 +232,14 @@ public static class MapMenu
     /// than <see cref="MapActions.MaxArgumentBytes"/>, or an entry inside its own submenu.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or the mod is unloading.</exception>
     [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static MapMenuRegistration Add(MapMenuEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
         MapMenuModel.Validate(entry, nameof(entry));
-        return MapMenuModel.Add(MapMenuModel.Caller(nameof(Add)), entry, null, entry.Scope);
+        return MapMenuModel.Caller(nameof(Add), Assembly.GetCallingAssembly()) is { } who
+            ? MapMenuModel.Add(who, entry, null, entry.Scope)
+            : MapMenuModel.Late();
     }
 
     /// <summary>Adds a provider for the calling mod: <paramref name="entries"/> is called each time the menu opens on a spot
@@ -241,11 +247,14 @@ public static class MapMenu
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or the mod is unloading.</exception>
     [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static MapMenuRegistration AddProvider(MapScope scope, Func<MapClick, IEnumerable<MapMenuEntry>?> entries)
     {
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(entries);
-        return MapMenuModel.Add(MapMenuModel.Caller(nameof(AddProvider)), null, entries, scope);
+        return MapMenuModel.Caller(nameof(AddProvider), Assembly.GetCallingAssembly(), code: entries) is { } who
+            ? MapMenuModel.Add(who, null, entries, scope)
+            : MapMenuModel.Late();
     }
 
     /// <summary>Kiln's map menu is open now.</summary>

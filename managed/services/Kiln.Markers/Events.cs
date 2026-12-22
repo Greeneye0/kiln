@@ -161,18 +161,22 @@ internal sealed class MarkerHandlers<T>(string name, bool logFaultOncePerMod = f
 
     public void Add(T? handler)
     {
-        if (handler is null) return;
-        var owner = ModContext.CurrentMod;
+        // a late += adds nothing; a live mod's own thread is that mod's, so its unload takes the handler out
+        if (handler is null || !ModContext.TryCaller(name, null, out var owner, handler)) return;
         lock (_lock)
         {
-            _items = [.. _items, (handler, owner)];
-            if (owner is not null)
+            if (owner is not null && !_watched.Contains(owner))
             {
-                if (_watched.Add(owner)) owner.Retiring += () => Drop(owner);
-                // A retiring mod may have captured its callbacks before ours was attached. Drop here as well;
-                // otherwise a late subscription roots its handler and load context for the process lifetime.
-                if (!owner.Alive) Drop(owner);
+                // TryOnRetiring refuses a mod that went since: its cleanup would never run, and the handler would stay
+                if (!owner.TryOnRetiring(() => Drop(owner)))
+                {
+                    ModContext.LateCall(name, owner);
+                    return;
+                }
+                _watched.Add(owner);
             }
+            _items = [.. _items, (handler, owner)];
+            if (owner is { Alive: false }) Drop(owner);  // it is being retired: its cleanup may have run already
         }
     }
 

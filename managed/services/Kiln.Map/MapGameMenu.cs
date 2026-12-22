@@ -6,6 +6,8 @@
 // let it through. Mods decide which: a cancellable event at the press (Opening) and a trigger the game's menu moves to
 // (Rebind, later wins). Kiln's own popup (MapMenu) takes a plain right-click only where the game does not get it, so
 // with no mod asking, every right-click stays the game's, exactly as without Kiln. Kiln picks nothing.
+using System.Runtime.CompilerServices;
+using System.Reflection;
 using System.Diagnostics;
 
 namespace Kiln;
@@ -158,6 +160,10 @@ public static class MapGameMenu
     private static readonly object Lock = new();
     private static Binding[] _bindings = [];
     private static Handler[] _opening = [];
+
+    /// <summary>Tests: the rebindings and Opening handlers held now.</summary>
+    internal static int BindingCount => _bindings.Length;
+    internal static int OpeningCount => _opening.Length;
     private static long _seq;
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
     private static volatile Binding? _winner;
@@ -178,17 +184,23 @@ public static class MapGameMenu
     /// <exception cref="ArgumentNullException"><paramref name="trigger"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or the mod is unloading.</exception>
     [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static MapGameMenuBinding Rebind(MapTrigger trigger)
     {
         ArgumentNullException.ThrowIfNull(trigger);
-        var who = MapMenuModel.Caller("Rebind", "MapGameMenu");
+        MapGameMenuBinding Late() => new(trigger, false, "the calling mod has unloaded (a late call), so nothing was rebound");
+        if (MapMenuModel.Caller("Rebind", Assembly.GetCallingAssembly(), "MapGameMenu") is not { } who) return Late();
         var b = new Binding { Trigger = trigger, ModId = who.Id, Owner = who.Mod };
         lock (Lock)
         {
+            if (!Watch(who.Mod))
+            {
+                ModContext.LateCall("MapGameMenu.Rebind", who.Mod);
+                return Late();
+            }
             b.Seq = ++_seq;
             _bindings = [.. _bindings, b];
         }
-        if (who.Mod is { } mod) Watch(mod);
         Changed();
         MapRuntime.EnsureClient();
         return new MapGameMenuBinding(trigger, true, null) { Entry = b };
@@ -200,14 +212,23 @@ public static class MapGameMenu
     /// it unloads). The game may still open nothing for a press it got (a click it does not take as a menu click).</summary>
     public static event Action<MapGameMenuOpening>? Opening
     {
+        [MethodImpl(MethodImplOptions.NoInlining)]
         add
         {
             if (value is null) return;
-            var mod = ModContext.CurrentMod;
+            // a late += adds nothing; a live mod's own thread is that mod's, so its unload takes the handler out
+            if (!ModContext.TryCallerOrRetired("MapGameMenu.Opening", Assembly.GetCallingAssembly(), out var mod, value)) return;
             if (mod is { Alive: false }) throw new InvalidOperationException("MapGameMenu.Opening: the mod is unloading");
             var id = mod?.Info.Id ?? MapMenuModel.TestCaller?.Id;
-            lock (Lock) _opening = [.. _opening, new Handler(value, mod, id)];
-            if (mod is not null) Watch(mod);
+            lock (Lock)
+            {
+                if (!Watch(mod))
+                {
+                    ModContext.LateCall("MapGameMenu.Opening", mod);
+                    return;
+                }
+                _opening = [.. _opening, new Handler(value, mod, id)];
+            }
             MapRuntime.EnsureClient();
         }
         remove
@@ -221,12 +242,14 @@ public static class MapGameMenu
         }
     }
 
-    private static void Watch(ModContext mod)
+    // under Lock, before an entry is added: false when the mod went since the caller check (no cleanup would run for it)
+    private static bool Watch(ModContext? mod)
     {
-        bool watch;
-        lock (Lock) watch = Watched.Add(mod);
-        if (watch) mod.Retiring += () => RemoveOwnedBy(mod);
-        if (!mod.Alive) RemoveOwnedBy(mod);
+        if (mod is null) return true;
+        if (Watched.Contains(mod)) return !mod.Gone;
+        if (!mod.TryOnRetiring(() => RemoveOwnedBy(mod))) return false;
+        Watched.Add(mod);
+        return true;
     }
 
     internal static void Remove(Binding b)

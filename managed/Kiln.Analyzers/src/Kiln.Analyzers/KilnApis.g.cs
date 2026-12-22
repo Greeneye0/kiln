@@ -753,8 +753,8 @@ internal static partial class KilnApis
         "M:Kiln.Markers.CaptureServerAnchor(Kiln.EntityId)", // Markers.CaptureServerAnchor(EntityId): Services.RequireTickThread
         "M:Kiln.Markers.ClearSent(Kiln.EntityId)", // Markers.ClearSent(EntityId): Services.RequireTickThread
         "M:Kiln.Markers.Send(Kiln.EntityId,Kiln.MarkerSpec)", // Markers.Send(EntityId, MarkerSpec): Services.RequireTickThread
-        "M:Kiln.Markers.SuppressSent(Kiln.EntityId,System.String)", // Markers.SuppressSent(EntityId, string): via Markers.Keyed(EntityId, string, string)
-        "M:Kiln.Markers.Unsend(Kiln.EntityId,System.String)", // Markers.Unsend(EntityId, string): via Markers.Keyed(EntityId, string, string)
+        "M:Kiln.Markers.SuppressSent(Kiln.EntityId,System.String)", // Markers.SuppressSent(EntityId, string): via Markers.Keyed(EntityId, string, string, Assembly)
+        "M:Kiln.Markers.Unsend(Kiln.EntityId,System.String)", // Markers.Unsend(EntityId, string): via Markers.Keyed(EntityId, string, string, Assembly)
         "M:Kiln.MarkersLab.CreateRaw(System.UInt32,System.Guid,Kiln.WorldPosition)", // MarkersLab.CreateRaw(uint, Guid, WorldPosition): Services.RequireTickThread
         "M:Kiln.Mod.WorldConfig``1(System.String)", // Mod.WorldConfig<T>(string?): Game.AssertTickThread
         "M:Kiln.ModValues.Add(Kiln.CharacterKey,Kiln.ModValueKey,System.Int64,System.Nullable{Kiln.ModValueVersion})", // ModValues.Add(CharacterKey, ModValueKey, long, ModValueVersion?): via ModValues.Change(string, CharacterKey, ModValueKey, ChangeOp, long, ModValueVersion?)

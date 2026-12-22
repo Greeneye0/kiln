@@ -4,6 +4,7 @@
 // the handler says which tiles go where (DrawTile, world metres); the pixels come from Supply on any thread. Wraps
 // kiln.map v4 (native/core/abi/services/kiln_map.h; MapLayersNative). The public contract is docs/kiln/services/map.md
 // "Map layers".
+using System.Reflection;
 using System.Runtime.CompilerServices;
 
 namespace Kiln;
@@ -33,7 +34,13 @@ public static partial class Map
     /// <exception cref="ArgumentException">An empty <see cref="MapLayerOptions.DisplayName"/>, an opacity that is not a
     /// number, or an unknown <see cref="MapLayerOptions.Fog"/>.</exception>
     [AnyThread]
-    public static MapLayer AddLayer(MapLayerOptions options, MapLayerDrawHandler draw) => MapLayersRuntime.Add(options, draw);
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static MapLayer AddLayer(MapLayerOptions options, MapLayerDrawHandler draw)
+    {
+        // a late call's layer is gone already, as a retired mod's; a live mod's own thread is that mod's
+        var late = !ModContext.TryCallerOrRetired("Map.AddLayer", Assembly.GetCallingAssembly(), out var mod, draw);
+        return MapLayersRuntime.Add(options, draw, mod, late);
+    }
 }
 
 /// <summary>Where a map layer draws against the explored-map fog. Since 0.2.0-dev.32.25.</summary>

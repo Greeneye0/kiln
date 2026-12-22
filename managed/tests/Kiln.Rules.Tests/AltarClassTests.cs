@@ -9,7 +9,7 @@ namespace Kiln.Rules.Tests;
 /// the rows' exact inputs.</summary>
 public class AltarClassTests
 {
-    private sealed class Game : IAltarClassGame
+    internal sealed class Game : IAltarClassGame
     {
         public readonly Dictionary<string, Capability> Rows = new(StringComparer.Ordinal);
         public readonly HashSet<string> Loaded = new(StringComparer.Ordinal) { "mod-a" };

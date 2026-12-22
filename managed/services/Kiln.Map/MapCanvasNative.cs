@@ -121,26 +121,35 @@ internal sealed class MapModItems<T> where T : class
     private readonly Dictionary<ModContext, List<T>> _byMod = new();
     private readonly object _lock = new();
     private readonly Action<T> _end;
-    private readonly string _what;
+    private readonly string _what, _api;
 
-    public MapModItems(Action<T> end, string what)
+    public MapModItems(Action<T> end, string what, string api)
     {
         _end = end;
         _what = what;
+        _api = api;
     }
 
     public void Watch(ModContext? mod, T item)
     {
         if (mod is null) return;
-        bool first;
+        var gone = false;
         lock (_lock)
         {
-            first = !_byMod.TryGetValue(mod, out var list);
-            if (first) _byMod[mod] = list = new List<T>();
-            list!.Add(item);
+            if (!_byMod.TryGetValue(mod, out var list))
+            {
+                // TryOnRetiring refuses a mod that went since the caller check: its cleanup would never run
+                if (mod.TryOnRetiring(() => Retire(mod))) _byMod[mod] = list = new List<T>();
+                else gone = true;
+            }
+            list?.Add(item);
         }
-        if (first) mod.Retiring += () => Retire(mod);
-        if (!mod.Alive) Retire(mod);
+        if (gone)
+        {
+            ModContext.LateCall(_api, mod);
+            End(item);
+        }
+        else if (!mod.Alive) Retire(mod);
     }
 
     public void Forget(ModContext? mod, T item)
@@ -171,15 +180,19 @@ internal sealed class MapModItems<T> where T : class
             if (!_byMod.Remove(mod, out var list)) return;
             gone = list.ToArray();
         }
-        foreach (var x in gone)
-            try { _end(x); }
-            catch (Exception e) { MapCalls.Log(LogLevel.Warn, $"ending {_what} '{x}' at its mod's unload failed: {e.Message}"); }
+        foreach (var x in gone) End(x);
+    }
+
+    private void End(T item)
+    {
+        try { _end(item); }
+        catch (Exception e) { MapCalls.Log(LogLevel.Warn, $"ending {_what} '{item}' at its mod's unload failed: {e.Message}"); }
     }
 }
 
 internal static unsafe class MapCanvasRuntime
 {
-    private static readonly MapModItems<MapCanvas> Mine = new(Dispose, "map canvas");
+    private static readonly MapModItems<MapCanvas> Mine = new(Dispose, "map canvas", "Map.DrawCanvas");
 
     // ---- availability ----
 
@@ -222,11 +235,11 @@ internal static unsafe class MapCanvasRuntime
 
     // ---- making and ending ----
 
-    internal static MapCanvas Draw(MapCanvasView view, ModContext? mod)
+    internal static MapCanvas Draw(MapCanvasView view, ModContext? mod, bool late)
     {
         Check(view, nameof(view));
         var canvas = new MapCanvas(mod, view);
-        if (mod is { Alive: false })
+        if (late || (mod is { Alive: false } && ModContext.LateCall("Map.DrawCanvas", mod)))
         {
             canvas.MarkGone();
             return canvas;

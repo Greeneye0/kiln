@@ -274,11 +274,11 @@ public sealed partial class ItemUidTests
     }
 
     // R6 (DECISIONS "Late calls R6", rule (b)): code Kiln runs for a mod as it unloads (the retired instance on the thread)
-    // gets ClaimUid's and DiscardUid's 0.2.0-dev.33.23 checks and their throws, then moves and drops nothing, logged once: the
-    // id stays parked for a later claim (33.23 moved it, by the gone mod). Code of the gone mod with no mod on the thread (its
-    // own thread, a timer, an await) makes no check and does nothing (before 1.0 it moved the id as Kiln's own call).
+    // gets ClaimUid's 0.2.0-dev.33.23 checks and their throws, then moves nothing, logged once: the id stays parked for a
+    // later claim (33.23 moved it, by the gone mod). Code of the gone mod with no mod on the thread (its own thread, a timer,
+    // an await) makes no check and does nothing (before 1.0 it moved the id as Kiln's own call).
     [Fact]
-    public void The_retired_instances_ClaimUid_and_DiscardUid_get_33_23s_checks_and_then_move_and_drop_nothing()
+    public void The_retired_instances_ClaimUid_gets_33_23s_checks_and_then_moves_nothing()
     {
         var (_, at6, _, three) = SetAside(tag: false);
         _uids.Clear();
@@ -292,15 +292,60 @@ public sealed partial class ItemUidTests
             try { InstanceData.ClaimUid(entry, ItemInstanceRef.None); }
             catch (ArgumentException e) { lock (thrown) thrown.Add(e.GetType().Name); }
             var claim = InstanceData.ClaimUid(entry, at6);
-            var discard = InstanceData.DiscardUid(entry);
-            lock (answers) answers.Add($"{claim.Ok} {claim.Item.IsNone} {discard}");
+            lock (answers) answers.Add($"{claim.Ok} {claim.Item.IsNone}");
         }, () => (string.Join(",", ParkedIds().Select(p => p.Uid.Value).Order()), TryUid(at6), Store.Instances.LiveOf(at6) is null));
         Assert.Equal(["ArgumentException", "ArgumentException"], thrown);  // the retired instance, on the tick and on a worker
-        Assert.Equal(["False True False", "False True False", "False True False"], answers);
+        Assert.Equal(["False True", "False True", "False True"], answers);
         Assert.Contains(ParkedIds(), p => p.Uid == three);
         Assert.Null(TryUid(at6));
         Assert.Empty(Of<ItemUidRestoredEvent>());
         Assert.Empty(Of<ItemUidLostEvent>());
+    }
+
+    // What a mod drops in its own clean-up stays dropped, as on 33.23: DiscardUid acts for the retired instance, after its
+    // checks. Once a reload of the mod runs, the id is that load's business: the old instance drops nothing. A late call
+    // (no mod on the thread) drops nothing either.
+    [Fact]
+    public void A_mods_own_clean_up_still_drops_a_parked_id_until_a_reload_runs()
+    {
+        var (_, at6, two, three) = SetAside(tag: false);
+        _uids.Clear();
+        _h.Events.Clear();
+        var old = TestMods.Create("late-dropper");
+        var entry = ParkedId(three);
+        TestKit.LateCalls.LateCall(old, () => Assert.False(InstanceData.DiscardUid(entry)),
+            () => string.Join(",", ParkedIds().Select(p => p.Uid.Value).Order()), TestKit.LateCallShapes.NullUnderFlow,
+            static _ => false);
+        var thrown = new List<string>();
+        TestMods.As(old, () =>
+        {
+            try { InstanceData.DiscardUid(null!); }
+            catch (ArgumentNullException) { thrown.Add("null"); }
+            Assert.True(InstanceData.DiscardUid(entry));
+            Assert.False(InstanceData.DiscardUid(entry));   // not parked any more
+            return 0;
+        });
+        Assert.Equal(["null"], thrown);
+        Assert.Equal(three, Assert.Single(Of<ItemUidLostEvent>()).Uid);
+        Assert.DoesNotContain(ParkedIds(), p => p.Uid == three);
+
+        var next = TestMods.Create("late-dropper");          // a reload
+        ModContext.TrackLive(next);                          // (as the host tracks every instance it makes)
+        var other = ParkedId(two);
+        TestMods.As(old, () =>
+        {
+            Assert.False(InstanceData.DiscardUid(other));
+            return 0;
+        });
+        next.Retire();
+        TestMods.As(old, () =>
+        {
+            Assert.False(InstanceData.DiscardUid(other));   // also once that load has unloaded
+            return 0;
+        });
+        Assert.Contains(ParkedIds(), p => p.Uid == two);
+        Assert.Single(Of<ItemUidLostEvent>());
+        Assert.Null(TryUid(at6));
     }
 
     [Fact]

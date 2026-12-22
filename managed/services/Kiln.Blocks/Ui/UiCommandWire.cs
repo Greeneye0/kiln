@@ -226,6 +226,7 @@ internal static class UiCommandChannel
         ModContext.CurrentMod = null;  // Kiln's own channel and handlers, not a mod's
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             _channel = Network.Channel(UiCommandWire.ChannelName, UiCommandWire.ChannelVersion, required: false, maxMessageBytes: UiCommandWire.MaxChannelBytes);
             Register<UiCommandWire.Hello>(UiCommandWire.HelloId, static (m, _) => UiCommandClient.Shared.OnHello(m.Nonce), NetDirection.ToClient);
             Register<UiCommandWire.Request>(UiCommandWire.RequestId, static (m, ctx) => Server.OnRequest(ctx.Sender, m), NetDirection.ToServer);
