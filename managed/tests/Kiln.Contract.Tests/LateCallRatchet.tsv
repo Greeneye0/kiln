@@ -116,7 +116,7 @@ Kiln.Combat/DropsOpenGuard.cs	1	0	0
 Kiln.Combat/HealingReceived.cs	3	0	1
 Kiln.Combat/MaxHealth.cs	1	0	0
 Kiln.Combat/ModAttributeRelay.cs	1	0	0
-Kiln.Combat/ModAttributes.cs	1	2	1
+Kiln.Combat/ModAttributes.cs	0	2	0
 Kiln.Combat/PlayerHostility.cs	1	0	1
 Kiln.Combat/ReleaseNative.cs	0	2	0
 Kiln.Combat/Shelter.cs	1	0	1

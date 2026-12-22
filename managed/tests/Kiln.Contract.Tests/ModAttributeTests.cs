@@ -5,6 +5,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Kiln;
+using Kiln.TestKit;
 using Xunit;
 
 namespace Kiln.Contract.Tests;
@@ -173,6 +174,36 @@ public sealed unsafe class ModAttributeTests : FakeTableTest
         Assert.Equal(echo.Guid, echo.Id.Guid);
         Assert.Equal("15%", echo.Id.DisplayValue(0.15));
         Assert.False(echo.Id.IsKnown);
+    }
+
+    [Fact]
+    public void A_mod_that_unloaded_defines_no_attribute()
+    {
+        var old = HostAccess.CreateContext(new ModInfo("late-attr", "late-attr", "1.0.0", "."), 0x9210, ".");
+        HostAccess.Current = null;
+        LateCalls.LateCall(old, () => Assert.NotNull(Attributes.Define("late-rage")),
+            () => (Attributes.Mods.Count, Attributes.FindMod("late-attr:late-rage") is not null));
+        Assert.Empty(Attributes.Mods);
+        Assert.Empty(Calls);
+    }
+
+    // 0.2.0-dev.33.23 keyed a define with no mod on the thread "kiln:<name>": its saved values are under that key's ids
+    [Fact]
+    public void A_live_mods_define_with_no_mod_on_the_thread_keeps_its_saved_key_and_goes_with_the_mod()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("own-attr", "own-attr", "1.0.0", "."), 0x9211, ".");
+        HostAccess.Current = null;
+        var context = new System.Runtime.Loader.AssemblyLoadContext("own attribute code", isCollectible: true);
+        var copy = context.LoadFromAssemblyPath(typeof(OwnAttributes).Assembly.Location);
+        ModContext.Remember(copy, mod);
+        var rage = (ModAttribute)copy.GetType(typeof(OwnAttributes).FullName!, throwOnError: true)!
+            .GetMethod(nameof(OwnAttributes.Define))!.Invoke(null, null)!;
+        Assert.Equal("kiln:own-rage", rage.Key);
+        Assert.Equal(ModAttribute.MakeGuid("kiln:own-rage", 0), rage.Guid);
+        Assert.Same(rage, Attributes.FindMod("kiln:own-rage"));
+        Assert.Same(rage, Attributes.FindMod("own-attr:own-rage"));
+        mod.Retire();
+        Assert.Empty(Attributes.Mods);
     }
 
     [Fact]
@@ -418,4 +449,10 @@ public sealed unsafe class ModAttributeTests : FakeTableTest
         var e = Assert.Throws<InvalidOperationException>(() => a.Add(Alice, 1));
         Assert.Contains("kiln.combat.modattr is not loaded", e.Message);
     }
+}
+
+public static class OwnAttributes
+{
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static ModAttribute Define() => Attributes.Define("own-rage");
 }

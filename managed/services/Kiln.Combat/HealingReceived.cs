@@ -105,6 +105,7 @@ internal static class HealingReceivedRuntime
             if (_attribute is { } have) return have;
         ModAttribute a;
         var was = ModContext.CurrentMod;
+        using var noModFlow = ModAttribution.WithoutModFlow();
         ModContext.CurrentMod = null;
         try
         {
@@ -242,6 +243,7 @@ internal static class HealingReceivedRuntime
             if (want && _sub is null)
             {
                 var was = ModContext.CurrentMod;
+                using var noModFlow = ModAttribution.WithoutModFlow();
                 ModContext.CurrentMod = null;
                 try { _sub = Events.OnBeforeMods<EntityHealEvent>(Apply); }
                 finally { ModContext.CurrentMod = was; }
