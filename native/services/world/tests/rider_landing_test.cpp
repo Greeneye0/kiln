@@ -9,6 +9,7 @@
 #include "services/kiln_queries.h"
 #include "services/kiln_types.h"
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cmath>
@@ -16,6 +17,7 @@
 #include <cstring>
 #include <limits>
 #include <string_view>
+#include <vector>
 
 using namespace kw::landing;
 
@@ -60,7 +62,7 @@ constexpr FakeField kResFields[] = {
 constexpr FakeField kMoveFields[] = {
     {"isWorldColliderReady", 0, 1}, {"isEnabled", 1, 1}, {"results", 4, 68}, {"stuckTimer", 72, 4},
 };
-constexpr FakeEnum kStateEnums[] = {{"Grounded", 0}, {"Dead", 7}};
+constexpr FakeEnum kStateEnums[] = {{"Grounded", 0}, {"Dead", 7}, {"FloatingOnWater", 43}};
 
 constexpr FakeType kTypes[] = {
     {"keen::ecs::MovementColliderConfig", KILN_TYPE_STRUCT, 32, kCfgFields, 2},
@@ -69,7 +71,7 @@ constexpr FakeType kTypes[] = {
     {"keen::ecs::MovementCollider", KILN_TYPE_STRUCT, 84, kMoveFields, 4},
     {"keen::ecs::OptionalMovementCollisionResults", KILN_TYPE_STRUCT, 68, kOptFields, 2},
     {"keen::ecs::MovementCollisionResults", KILN_TYPE_STRUCT, 64, kResFields, 8},
-    {"keen::actor::StateFlag", KILN_TYPE_BITMASK64, 8, nullptr, 2},
+    {"keen::actor::StateFlag", KILN_TYPE_BITMASK64, 8, nullptr, 3},
 };
 
 const KilnType* type_for_size(uint32_t sz) {
@@ -105,7 +107,7 @@ KilnResult KILN_CALL fake_type_field(const KilnType* ty, uint32_t idx, KilnTypeF
     return KILN_OK;
 }
 KilnResult KILN_CALL fake_type_enum(const KilnType*, uint32_t idx, KilnStr* name, int64_t* value) {
-    if (idx >= 2) return KILN_ERR_NOT_FOUND;
+    if (idx >= std::size(kStateEnums)) return KILN_ERR_NOT_FOUND;
     *name = {kStateEnums[idx].name, std::strlen(kStateEnums[idx].name)};
     *value = kStateEnums[idx].value;
     return KILN_OK;
@@ -238,16 +240,29 @@ KilnResult KILN_CALL fake_ray_voxels_by(KilnOwner, const KilnQueryRayRequest* re
     out->reason = {"", 0};
     return KILN_OK;
 }
-KilnResult KILN_CALL fake_placement_origins_by(KilnOwner, const KilnQueryEntityRequest*, const KilnEntity*, uint32_t,
-                                               KilnQueryEntityResult* out) {
+std::vector<KilnEntity> fake_origin_excluded, fake_volume_excluded;  // what the last query was asked to skip
+uint32_t fake_origin_calls = 0;
+KilnEntity fake_origin_body = 0;  // an entity whose origin is in every origin box
+bool fake_exclusions_refused = false;  // a build without a qualified entity lifetime
+KilnResult KILN_CALL fake_placement_origins_by(KilnOwner, const KilnQueryEntityRequest*, const KilnEntity* excluded,
+                                               uint32_t count, KilnQueryEntityResult* out) {
+    ++fake_origin_calls;
+    fake_origin_excluded.assign(excluded, excluded + count);
+    if (count && fake_exclusions_refused) {
+        out->ok = 0;
+        out->reason = {"EntityLifetimeUnverified", 24};
+        return KILN_OK;
+    }
     out->ok = 1;
-    out->total = 0;
+    out->total = fake_origin_body && std::find(excluded, excluded + count, fake_origin_body) == excluded + count;
     out->reason = {"", 0};
     return KILN_OK;
 }
-KilnResult KILN_CALL fake_placement_volume_by(KilnOwner, uint32_t, const KilnQueryEntityRequest* box, const KilnEntity*,
-                                              uint32_t, uint32_t checks, KilnQueryEntityResult* out) {
+KilnResult KILN_CALL fake_placement_volume_by(KilnOwner, uint32_t, const KilnQueryEntityRequest* box,
+                                              const KilnEntity* excluded, uint32_t count, uint32_t checks,
+                                              KilnQueryEntityResult* out) {
     ++fake_volume_calls;
+    fake_volume_excluded.assign(excluded, excluded + count);
     fake_last_vol_low_y = box->center.y - box->half_extents.y;
     fake_last_vol_high_y = box->center.y + box->half_extents.y;
     out->total = 0;
@@ -819,6 +834,82 @@ static void control3_landing_regressions() {
 
 static bool near(double a, double b) { return std::abs(a - b) < 1e-9; }
 
+// The creature a rider got off (1.0): its body never counts, ground on it is none while it flies, and one look at the
+// rider's own body box says whether it is inside something.
+static void left_creature_and_body_look() {
+    kw::F.dead = true;
+    kw::L.actor_state = 0;
+    setup_rider_components();
+    const KilnAttachmentKey rider{16, 3, 11, 12};
+    const KilnAttachmentKey creature{900, 3, 11, 0};
+    KilnAttachmentKey later = creature;
+    later.generation = 2;  // not the generation the ID has now: another creature's body counts like any other
+    fake_rider_pos = {3037.362, 902.494, 1569.300};
+    fake_collider_hit = false;
+    fake_ground_hit = false;
+    fake_solid_torso = false;
+    fake_uncertain_below_y = 903.0;
+    const char* why = "";
+    Probe p{};
+    const std::vector<KilnEntity> only_creature{900}, none{}, both{16, 900}, only_rider{16};
+
+    assert(verify(rider, nullptr, &why, &p) == Verdict::Clear);
+    fake_origin_body = 900;
+    assert(verify(rider, nullptr, &why, &p) == Verdict::Blocked && std::string_view(why) == "EntityOriginInBody");
+    assert(verify(rider, nullptr, &why, &p, {creature, false}) == Verdict::Clear && fake_origin_excluded == only_creature);
+    fake_origin_body = 901;
+    assert(verify(rider, nullptr, &why, &p, {creature, false}) == Verdict::Blocked);
+    fake_origin_body = 900;
+    assert(verify(rider, nullptr, &why, &p, {later, false}) == Verdict::Blocked && fake_origin_excluded == none);
+    // A build that refuses exclusions is asked without them: the body counts again, as before.
+    fake_exclusions_refused = true;
+    fake_origin_calls = 0;
+    assert(verify(rider, nullptr, &why, &p, {creature, false}) == Verdict::Blocked && fake_origin_calls == 2);
+    fake_origin_body = 0;
+    assert(verify(rider, nullptr, &why, &p, {creature, false}) == Verdict::Clear);
+    fake_exclusions_refused = false;
+
+    // Ground contact on the creature: ground on a standing one, none on a flying one.
+    const uint32_t on_it = 900;
+    std::memcpy(fake_move.data() + 4 + 12, &on_it, sizeof on_it);
+    assert(verify(rider, nullptr, &why, &p, {creature, false}) == Verdict::Clear);
+    assert(verify(rider, nullptr, &why, &p, {creature, true}) == Verdict::Pending && std::string_view(why) == "OnTheCreature");
+    assert(grounded(rider, {creature, false}) && !grounded(rider, {creature, true}) && grounded(rider));
+
+    // The game's Grounded flag without ground contact ends no fall; without movement results the flag stands.
+    setup_rider_components();
+    assert(grounded(rider));
+    fake_move[4 + 0] = 0;  // no ground collision
+    assert(!grounded(rider));
+    fake_move[4 + 64] = 0;  // no results at all
+    assert(grounded(rider));
+    fake_actor_state = 0;
+    assert(!grounded(rider));
+    fake_actor_state = uint64_t{1} << 43;  // floating on water
+    assert(grounded(rider));
+    fake_actor_state |= uint64_t{1} << 7;  // dead
+    assert(!grounded(rider));
+    setup_rider_components();
+
+    // The look: neither the rider's own colliders nor the creature's count; only a positive contact is "stuck".
+    using kw::recover::Body;
+    fake_uncertain_below_y = 0.0;
+    assert(clear_body(rider, {creature, true}, &why) == Body::Clear && fake_volume_excluded == both);
+    assert(fake_last_vol_low_y > fake_rider_pos.y);  // from just above the feet
+    assert(clear_body(rider, {later, true}, &why) == Body::Clear && fake_volume_excluded == only_rider);
+    fake_collider_hit = true;
+    assert(clear_body(rider, {creature, true}, &why) == Body::Stuck);
+    fake_collider_hit = false;
+    fake_solid_torso = true;
+    assert(clear_body(rider, {creature, true}, &why) == Body::Stuck);
+    fake_solid_torso = false;
+    fake_uncertain_below_y = 1000.0;
+    assert(clear_body(rider, {creature, true}, &why) == Body::Unknown);
+    fake_uncertain_below_y = 903.0;
+    fake_origin_body = 0;
+    std::puts("PASS the creature a rider left, ground contact on it, and the look at the rider's own body box");
+}
+
 int main() {
     const KilnVec3 feet{3704.2, 905.07, 1171};
     RiderLandingProofRequest proof{};
@@ -1006,6 +1097,7 @@ int main() {
     assert(check_fresh(10, 10) && check_fresh(11, 10));
     assert(!check_fresh(12, 10) && !check_fresh(9, 10) && !check_fresh(10, 0));
     control3_landing_regressions();
+    left_creature_and_body_look();
     std::puts("PASS recovery footprint, missing corners, same-surface contact and slope");
     std::puts("PASS voxel floor above the surface cell, self overlap, own-origin box and ground-reaching origin box");
 }
