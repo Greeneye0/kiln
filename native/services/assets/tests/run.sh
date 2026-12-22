@@ -128,27 +128,27 @@ echo "PASS assets.reassert-slots: reassert_content_imports checks the five slots
 
 g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   -I"$here/platform" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
-  "$here/test_store.cpp" "$here/../store.cpp" "$here/../carry.cpp" "$here/../catalog.cpp" "$here/../util.cpp" "$here/../registry.cpp" -o "$out/test_store" -pthread
+  "$here/test_store.cpp" "$here/../store.cpp" "$here/../carry.cpp" "$here/../catalog.cpp" "$here/../util.cpp" "$here/../registry.cpp" "$here/../../vfx/cook/contenthash.cpp" -o "$out/test_store" -pthread
 # Resource bytes are never freed by design (the game keeps pointers into them): no leak check.
 ASAN_OPTIONS=detect_leaks=0 "$out/test_store"
 
 # Per-thread EBR ReadGuard, concurrent readers, short-lived exiting threads, and rapid snapshot reclamation under ThreadSanitizer.
 g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -fsanitize=thread \
   -I"$here/platform" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
-  "$here/test_store.cpp" "$here/../store.cpp" "$here/../carry.cpp" "$here/../catalog.cpp" "$here/../util.cpp" "$here/../registry.cpp" -o "$out/test_store_tsan" -pthread
+  "$here/test_store.cpp" "$here/../store.cpp" "$here/../carry.cpp" "$here/../catalog.cpp" "$here/../util.cpp" "$here/../registry.cpp" "$here/../../vfx/cook/contenthash.cpp" -o "$out/test_store_tsan" -pthread
 TSAN_OPTIONS=halt_on_error=1 "$out/test_store_tsan" --ebr-only
 
 # An override that keeps the game's layout follows the game's copy (carry.cpp, KILN_ASSET_PUT_GAME_LAYOUT): the trap where
 # Kiln serves a copy and another writer changes the game's own (nyss-points), over the same store and fakes.
 g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   -I"$here/platform" -I"$here" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
-  "$here/test_carry.cpp" "$here/../store.cpp" "$here/../carry.cpp" "$here/../catalog.cpp" "$here/../util.cpp" "$here/../registry.cpp" \
+  "$here/test_carry.cpp" "$here/../store.cpp" "$here/../carry.cpp" "$here/../catalog.cpp" "$here/../util.cpp" "$here/../registry.cpp" "$here/../../vfx/cook/contenthash.cpp" \
   -o "$out/test_carry" -pthread
 ASAN_OPTIONS=detect_leaks=0 "$out/test_carry"
 # the same under ThreadSanitizer: the poller's passes, carry_now, reads, puts and the thread-end cleanup share one lock
 g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -fsanitize=thread \
   -I"$here/platform" -I"$here" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
-  "$here/test_carry.cpp" "$here/../store.cpp" "$here/../carry.cpp" "$here/../catalog.cpp" "$here/../util.cpp" "$here/../registry.cpp" \
+  "$here/test_carry.cpp" "$here/../store.cpp" "$here/../carry.cpp" "$here/../catalog.cpp" "$here/../util.cpp" "$here/../registry.cpp" "$here/../../vfx/cook/contenthash.cpp" \
   -o "$out/test_carry_tsan" -pthread
 TSAN_OPTIONS=halt_on_error=1 "$out/test_carry_tsan"
 
@@ -156,7 +156,7 @@ TSAN_OPTIONS=halt_on_error=1 "$out/test_carry_tsan"
 # conflicts, references, registry.json's "assets" member.
 g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   -I"$here/platform" -I"$here" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
-  "$here/test_registry.cpp" "$here/../store.cpp" "$here/../carry.cpp" "$here/../catalog.cpp" "$here/../util.cpp" "$here/../registry.cpp" \
+  "$here/test_registry.cpp" "$here/../store.cpp" "$here/../carry.cpp" "$here/../catalog.cpp" "$here/../util.cpp" "$here/../registry.cpp" "$here/../../vfx/cook/contenthash.cpp" \
   -o "$out/test_registry" -pthread
 ASAN_OPTIONS=detect_leaks=0 "$out/test_registry"
 
@@ -165,7 +165,7 @@ ASAN_OPTIONS=detect_leaks=0 "$out/test_registry"
 g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   -I"$here/platform" -I"$here" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../core/src" -I"$here/../../../core/tests" \
   -I"$here/../../../third_party" "$here/test_gate_binder.cpp" "$here/../store.cpp" "$here/../carry.cpp" "$here/../catalog.cpp" "$here/../util.cpp" \
-  "$here/../registry.cpp" "$here/../gate_binder.cpp" "$here/../../../core/src/services/gate_core.cpp" -o "$out/test_gate_binder" -pthread
+  "$here/../registry.cpp" "$here/../../vfx/cook/contenthash.cpp" "$here/../gate_binder.cpp" "$here/../../../core/src/services/gate_core.cpp" -o "$out/test_gate_binder" -pthread
 ASAN_OPTIONS=detect_leaks=0 "$out/test_gate_binder"
 
 KILN_OUT="$KILN_OUT" bash "$here/run_vfx.sh"

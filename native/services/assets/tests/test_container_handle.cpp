@@ -98,10 +98,15 @@ struct ReadGuard {
     ReadGuard() { ++readers; ++visits; }
     ~ReadGuard() { --readers; }
 };
+struct SoundNote {  // assets.h's, as far as the read path goes
+    std::vector<uint64_t> answered;
+};
+void sound_note_read(SoundNote& note, uint64_t bytes) { note.answered.push_back(bytes); }
 struct Extent {
     uint64_t offset;
     uint64_t size;
     const uint8_t* data;
+    SoundNote* note = nullptr;
 };
 struct ContentSnap {
     std::vector<Extent> extents;
@@ -218,6 +223,22 @@ int main() {
           "container.read: one completion on the queue's port with the container's key and the game's OVERLAPPED");
     check(read(game, 0, buf, sizeof buf, &ov) && real_reads.size() == 1 && real_reads[0] == game && posted.size() == 1,
           "container.read: a game container's read reaches the import");
+
+    // A streamed sound's blob (2026-12-22): the read that covers it is told to its note, with the bytes answered of it.
+    static ka::SoundNote note;
+    static const ka::ContentSnap with_sound{{{4096, sizeof blob, blob}, {32768, sizeof blob, blob, &note}}};
+    ka::g_content.store(&with_sound);
+    OVERLAPPED sound_ov{};
+    const auto posted_was = posted;
+    const auto reads_was = real_reads;
+    check(read(kiln, 4096, buf, sizeof buf, &sound_ov) && note.answered.empty() && read(game, 32768, buf, sizeof buf, &sound_ov) &&
+              note.answered.empty(),
+          "container.sound: another blob's read and a game container's say nothing of the sound");
+    check(read(kiln, 32768, buf, sizeof buf, &sound_ov) && note.answered == std::vector<uint64_t>{sizeof blob} && buf[0] == 1,
+          "container.sound: a read of the sound's blob tells its note the bytes answered");
+    ka::g_content.store(&snap);
+    posted = posted_was;
+    real_reads = reads_was;
 
     // 5. The game closes Kiln's container; a later file that gets the same value reads its own bytes.
     ka::hk_CloseHandle(kiln);

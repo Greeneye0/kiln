@@ -6,7 +6,9 @@
 The game checks this hash for shader code at run time. Its pipeline streamer recomputes it for every pipeline whose
 code range covers a whole blob, and a mismatch ends in a fatal "error streaming vfx pipeline" (client 0xab1350,
 0x1af940). So a blob holding SPIR-V must carry the real hash; kiln.assets' sha256-based rule (docs/re/resources.md §3)
-is only safe for content the game does not verify. Other blobs are not re-hashed, so they may keep the sha256 rule.
+is only safe for content the game does not verify. The sound loader checks a streamed take's bytes the same way
+(docs/re/audio.md 3.4): kiln.assets serves a mod's SoundResource with this hash. Textures and models work under the
+sha256 rule.
 
 The hash, as in client 0xf99800 (AES-NI) and 0xf999c0 (the software fallback, same result):
 - four 16-byte lanes start as the bytes 00..0f, 10..1f, 20..2f, 30..3f;

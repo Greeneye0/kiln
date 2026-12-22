@@ -20,8 +20,9 @@ Status:
   - Every cooked file decodes and re-encodes byte for byte with tools/kfc.
   - The native encoder equals the Python reference byte for byte.
   - Re-encoding vanilla sounds reproduces the game's own bytes.
-- **In game: not yet heard.** Playback is `kiln.audio` / `Kiln.Audio`. Until a real client confirms it, treat every
-  in-game claim here as unproven.
+- **In game:** inline sounds (1 s or less) have been heard. Streamed sounds were silent up to Kiln 0.2.0-dev.33.26
+  (fixed in 33.27, not yet heard since). Playback is `kiln.audio` / `Kiln.Audio`; treat other in-game claims here as
+  unproven until a client confirms them.
 
 ## The rule: ship sources and a recipe, never game data
 A mod folder holds only what its author made: audio files, JSON, code. The cook runs locally:
@@ -66,7 +67,8 @@ mods/MySounds/
 - **Length:**
   - up to 1 s (48,000 frames): stored inline in the sound resource and ready at once;
   - longer: a streamed blob. The first play of a streamed sound waits for its read (`docs/re/audio.md` 3.2). For
-    instant effects keep clips at 1 s or less.
+    instant effects keep clips at 1 s or less. On Kiln 0.2.0-dev.33.26 and older a mod's streamed sound never played;
+    33.27 fixes it for packages already cooked.
 - **Levels:** the game's English voice-over sits around −28 dBFS active RMS with cue volume 0.7; UI −30, enemy
   effects −23 (`docs/re/audio.md` 1.3).
   - `"normalize": -28` sets a sound's active RMS (50 ms blocks above −50 dBFS), capped so the peak stays at or below
@@ -229,7 +231,8 @@ Each output is decoded again with tools/kfc and checked:
   - 48,000 Hz, FramelessQOA;
   - QOA size = ceil(frames/20)·8·channels;
   - inline exactly when ≤ 48,000 frames;
-  - the streamed ContentHash is kiln.assets' hash of the blob;
+  - the streamed ContentHash is kiln.assets' key of the blob (kiln.assets serves the sound under the game's own hash,
+    [assets.md](../services/assets.md) "Sound blobs");
   - clipping ≤ 0.1 % of samples;
   - SNR of the decoded audio against what was encoded. Below 6 dB fails; below 30 dB warns, which is normal for
     noise-like sources (wind, rain): listen with `soundcook.py wav`;
@@ -315,8 +318,8 @@ Its managed part logs one PASS/FAIL line per check:
 - where kiln.assets runs, each voice-over reads back as cooked.
 
 ## Limits
-- **Not heard in game yet.** Serving works the way it does for models: the sound system looks resources and blobs up
-  through the slots kiln.assets hooks (`docs/re/audio.md` 3.2). Playback still needs a real client.
+- **In game.** Inline sounds (1 s or less) have been heard. Streamed sounds were refused by the game's loader up to
+  Kiln 0.2.0-dev.33.26; with 33.27 they pass its check in a host test and have not been heard in a client yet.
 - **Loops.** FramelessQOA stores no predictor state, so a loop can only restart from the encoder's start state, as
   a first play does. The cook codes a loop's first slice from silence; a loop that starts near zero comes out
   cleanest. How the game's mixer restarts a looping instance is not verified (client checklist).

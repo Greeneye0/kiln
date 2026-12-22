@@ -767,6 +767,7 @@ struct ReadPart {
     uint64_t at;
     const uint8_t* src;
     uint64_t n;
+    SoundNote* note;  // a streamed sound's blob (assets.h)
 };
 bool plan_read(uint64_t off, uint64_t n, std::vector<ReadPart>* parts) {
     ReadGuard g;
@@ -778,7 +779,7 @@ bool plan_read(uint64_t off, uint64_t n, std::vector<ReadPart>* parts) {
     if (it != cs->extents.begin()) --it;
     for (; it != cs->extents.end() && it->offset < end; ++it) {
         const uint64_t a = std::max(off, it->offset), b = std::min(end, it->offset + it->size);
-        if (a < b) parts->push_back({a - off, it->data + (a - it->offset), b - a});
+        if (a < b) parts->push_back({a - off, it->data + (a - it->offset), b - a, it->note});
     }
     return true;
 }
@@ -789,6 +790,8 @@ __declspec(noinline) void serve_read(uint64_t off, uint8_t* dst, uint64_t n) {
     std::memset(dst, 0, n);
     if (!any) return;
     for (const ReadPart& p : parts) std::memcpy(dst + p.at, p.src, p.n);
+    for (const ReadPart& p : parts)
+        if (p.note) sound_note_read(*p.note, p.n);
     if (parts.empty()) g_read_misses.fetch_add(1, std::memory_order_relaxed);
 }
 
@@ -1394,6 +1397,8 @@ bool install_content_hooks(std::string* why) {
 }
 
 bool ioring_gate_on() { return g_ioring_gate; }
+
+bool content_reads_visible() { return g_file.load(std::memory_order_acquire) != nullptr; }
 
 bool verify_content_map(std::string* why) {
     GameBlob tmp;
