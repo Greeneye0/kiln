@@ -239,7 +239,7 @@ class World:
             for i, v in enumerate(scale):
                 inst.put_f32(base + 32 + i * 4, v)
 
-    def set_play(self, color=None, size=1.0, speed=1.0, brightness=1.0, count=1.0, magic=True, slot=0):
+    def set_play(self, color=None, size=1.0, speed=1.0, brightness=1.0, count=1.0, magic=True, slot=0, age=0.0):
         """The per-play parameters (KX_*) of an instance, as the game copies a start block or Kiln's defaults into it."""
         inst = self.buf[INSTANCES]
         base = 128 * slot + P["KX_BASE"]
@@ -249,6 +249,7 @@ class World:
         inst.put_f32(base + P["KX_SPEED"], speed)
         inst.put_f32(base + P["KX_BRIGHTNESS"], brightness)
         inst.put_f32(base + P["KX_COUNT"], count)
+        inst.put_f32(base + P.get("KX_AGE", 20), age)
         inst.put_u32(base + P["KX_MAGIC"], 0x4E4C494B if magic else 0)
 
     def assign_instance(self, chunk_index, slot):
