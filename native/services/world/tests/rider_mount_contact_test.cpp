@@ -1,0 +1,322 @@
+// SPDX-License-Identifier: MIT
+// The rider doesn't hold the mount back: the production hooks and taps over the real dispatcher, with a stand-in for the
+// game's movement step that chooses a second id, runs its sweep and reads the hit list the way the game does.
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "../../rules/tests/stubs/fake_gf.h"
+#include "game_functions/rules.g.h"
+#include "game_functions/world.g.h"
+
+#include "../rider_mount_contact.h"
+#include "../rider_pairs.h"
+
+namespace gf = kiln::gate::functions;
+
+namespace {
+using SecondTap = gf::world::riderContact::tap_secondEntity;
+using HitsTap = gf::world::riderContact::tap_sweepHits;
+
+constexpr int kStorage = 0x40, kKind = 0x10, kActorState = 0xbf8, kHitCount = 0x1c48, kHitEntity = 4, kStride = 104;
+constexpr uint64_t kGrounded = 1, kFlying = uint64_t{1} << 39;
+constexpr uint32_t kMount = 100, kOther = 101, kRider = 16, kSecondRider = 17, kThirdRider = 18, kStranger = 55;
+constexpr uint32_t kWall = 0;
+
+int checks = 0, failures = 0;
+void check(bool ok, const char* what) {
+    ++checks;
+    if (ok) return;
+    ++failures;
+    std::fprintf(stderr, "FAIL %s\n", what);
+}
+
+// A ProgramContext: qword 0 is the job, whose qword 0 is the entity storage.
+struct Job {
+    uint8_t* storage;
+};
+struct Ctx {
+    const Job* job;
+    uint32_t entity;
+};
+
+alignas(16) uint8_t g_server[0x100]{}, g_client[0x100]{};
+std::atomic<uintptr_t> g_world{0};
+const Job g_server_job{g_server + kStorage}, g_client_job{g_client + kStorage};
+
+uint32_t g_sits_on = 0;             // the second id the game itself chose
+std::vector<uint32_t> g_found;      // what the shape search finds
+uint32_t g_seen_second = 0;         // the second id the step's queries then use
+std::vector<uint32_t> g_seen_hits;  // the hits the sweep then walks
+bool g_moved_whole = true;          // every kept hit kept its own bytes
+uint64_t g_count_override = 0;      // a count the game would never write
+bool g_throws = false;
+int g_lookups = 0;
+
+// The sweep's frame: the shape search's answer as {data, count, capacity} and the tap after the call.
+void sweep() {
+    alignas(16) static uint8_t frame[0x1c60];
+    static std::vector<uint8_t> list;
+    list.assign(kStride * (g_found.size() + 1), 0);
+    for (size_t i = 0; i < g_found.size(); ++i) {
+        uint8_t* hit = list.data() + i * kStride;
+        std::memcpy(hit + kHitEntity, &g_found[i], sizeof g_found[i]);
+        hit[0] = static_cast<uint8_t>(i + 1);
+        hit[kStride - 1] = static_cast<uint8_t>(i + 1);
+    }
+    uint8_t* data = list.data();
+    uint64_t count = g_count_override ? g_count_override : g_found.size();
+    std::memcpy(frame + kHitCount - 8, &data, sizeof data);
+    std::memcpy(frame + kHitCount, &count, sizeof count);
+    KilnRegisters regs{};
+    regs.rbp = reinterpret_cast<uintptr_t>(frame);
+    HitsTap::trigger_for_test(regs);
+    std::memcpy(&count, frame + kHitCount, sizeof count);
+    g_seen_hits.clear();
+    g_moved_whole = true;
+    if (g_count_override) {
+        g_moved_whole = count == g_count_override;
+        return;
+    }
+    for (uint64_t i = 0; i < count; ++i) {
+        const uint8_t* hit = data + i * kStride;
+        uint32_t entity = 0;
+        std::memcpy(&entity, hit + kHitEntity, sizeof entity);
+        g_seen_hits.push_back(entity);
+        g_moved_whole &= hit[0] == hit[kStride - 1] && hit[0] && g_found[hit[0] - 1] == entity;
+    }
+}
+
+void game_step(void*, void*, void*, void*, void*, void*, void*, void*, void*) {
+    KilnRegisters regs{};
+    regs.rbx = g_sits_on;
+    SecondTap::trigger_for_test(regs);
+    g_seen_second = static_cast<uint32_t>(regs.rbx);
+    sweep();
+    if (g_throws) throw 1;
+}
+
+gf::CallResult<void*> entity_id(void* ctx, void* out) {
+    ++g_lookups;
+    *static_cast<uint32_t*>(out) = static_cast<Ctx*>(ctx)->entity;
+    return {KILN_OK, out};
+}
+
+kiln_rules_test::GfHost g_gf;
+gf::ScopedFake g_fake_entity, g_fake_step;
+std::vector<std::string> g_warnings;
+void warn(const char* text) { g_warnings.emplace_back(text); }
+
+// A fresh dispatcher in which the named symbols are not found.
+void setup(const std::vector<std::string>& missing = {}) {
+    kw::mount_contact::disarm();
+    g_fake_entity.reset();
+    g_fake_step.reset();
+    g_warnings.clear();
+    g_gf.custom_resolve = [missing](std::string_view name, uintptr_t* out) {
+        for (const auto& gone : missing)
+            if (name == gone) return false;
+        if (name == "rules/ResolveActorCollider") *out = reinterpret_cast<uintptr_t>(&game_step);
+        else if (name == "world/CurrentEntityId") *out = 0x2000;
+        else if (name == "world/RiderContactId") *out = 0x3000;
+        else if (name == "world/RiderContactSweep") *out = 0x4000;
+        else return false;
+        return true;
+    };
+    g_gf.rebuild();
+    g_fake_entity = gf::world::currentEntityId::set_fake(&entity_id);
+    g_fake_step = gf::rules::resolveActorCollider::set_fake(&game_step);
+}
+
+kw::mount_contact::Config config() {
+    return {&g_world, kStorage, kKind, kActorState, kHitCount, kHitEntity, kStride};
+}
+void arm() { kw::mount_contact::arm(7, config(), &warn); }
+
+alignas(16) uint8_t g_actor[0x1000]{};
+void* g_slots[4]{g_actor, nullptr, nullptr, nullptr};
+void actor(uint64_t flags) { std::memcpy(g_actor + kActorState, &flags, sizeof flags); }
+
+// One movement step of `entity` in `job`'s world.
+void step(uint32_t entity = kMount, const Job& job = g_server_job) {
+    Ctx ctx{&job, entity};
+    int iter = 0, frame = 0, platform = 0, a5 = 0, a7 = 0, a8 = 0, a9 = 0;
+    g_seen_second = 0xffffffff;
+    g_seen_hits.clear();
+    gf::rules::resolveActorCollider::invoke_for_test(&ctx, &iter, &frame, &platform, &a5, g_slots, &a7, &a8, &a9);
+}
+
+// The same step through the dispatcher's frame call, which lets the game's own fault through as SEH does.
+void faulting_step() {
+    Ctx ctx{&g_server_job, kMount};
+    int iter = 0, frame = 0, platform = 0, a5 = 0, a7 = 0, a8 = 0, a9 = 0;
+    uint64_t stack[5] = {reinterpret_cast<uint64_t>(&a5), reinterpret_cast<uint64_t>(g_slots),
+                         reinterpret_cast<uint64_t>(&a7), reinterpret_cast<uint64_t>(&a8),
+                         reinterpret_cast<uint64_t>(&a9)};
+    KilnCallFrame call{};
+    call.gpr[0] = reinterpret_cast<uint64_t>(&ctx);
+    call.gpr[1] = reinterpret_cast<uint64_t>(&iter);
+    call.gpr[2] = reinterpret_cast<uint64_t>(&frame);
+    call.gpr[3] = reinterpret_cast<uint64_t>(&platform);
+    call.stack = stack;
+    g_gf.core->invoke_hook_for_test(gf::rules::resolveActorCollider::kStableId, &call, 0);
+}
+
+void sits(std::initializer_list<kw::pairs::Pair> pairs) {
+    const std::vector<kw::pairs::Pair> list(pairs);
+    kw::pairs::publish(list);
+}
+
+using Ids = std::vector<uint32_t>;
+void untouched(const char* what) {
+    check(g_seen_second == g_sits_on && g_seen_hits == g_found && g_moved_whole, what);
+}
+}  // namespace
+
+int main() {
+    g_server[kStorage + kKind] = 0;
+    g_client[kStorage + kKind] = 1;
+    g_world = reinterpret_cast<uintptr_t>(g_server);
+    g_found = {kWall, kRider, kStranger};
+
+    setup();
+    arm();
+    check(g_warnings.empty(), "with both places found nothing is said");
+    const int installs = g_gf.installs.load();
+    arm();
+    check(g_gf.installs.load() == installs && g_warnings.empty(), "arming again hooks nothing twice");
+
+    actor(kFlying);
+    step();
+    untouched("nobody sits: the step runs as the game does it");
+    check(g_lookups == 0, "and asks for no entity id");
+
+    sits({{kRider, kMount}});
+    step();
+    check(g_seen_second == kRider, "in flight an empty second id becomes the rider's");
+    check(g_seen_hits == Ids{kWall, kStranger} && g_moved_whole, "and the rider's hit is dropped, a wall and a stranger stay");
+
+    g_sits_on = 77;
+    step();
+    check(g_seen_second == 77, "a second id the game set stays");
+    check(g_seen_hits == Ids{kWall, kStranger}, "the rider's hit is still dropped");
+    g_sits_on = 0;
+
+    step(kOther);
+    untouched("a creature nobody sits on keeps every hit");
+    step(kRider);
+    untouched("the rider's own step is no mount's");
+
+    // Only while it flies: standing, galloping and jumping stay bit for bit.
+    for (const uint64_t flags : {kGrounded, uint64_t{0}, ~kFlying}) {
+        actor(flags);
+        step();
+        untouched("without actor flag 39 nothing changes");
+    }
+    actor(kFlying | kGrounded);
+    step();
+    check(g_seen_second == kRider, "from the first step with the flag it is the rider's");
+    actor(kGrounded);
+    step();
+    untouched("and from the first step without it, empty again");
+    actor(kFlying);
+
+    // The same ids in another world mean other things.
+    step(kMount, g_client_job);
+    untouched("a client's world is left alone");
+    g_world = 0;
+    step();
+    untouched("and so is every step without a server world");
+    g_world = reinterpret_cast<uintptr_t>(g_server);
+
+    // The pair is gone in the first step without it.
+    sits({});
+    step();
+    untouched("nobody sits any more");
+
+    sits({{kRider, kMount}, {kSecondRider, kMount}, {kThirdRider, kMount}});
+    g_found = {kRider, kWall, kSecondRider, kStranger, kThirdRider};
+    step();
+    check(g_seen_second == kRider, "the second id has room for one rider");
+    check(g_seen_hits == Ids{kWall, kStranger} && g_moved_whole, "the hits of all riders are dropped, the others keep their order");
+    g_found = {kWall, kStranger};
+    step();
+    check(g_seen_hits == g_found && g_moved_whole, "a list without riders is as it was");
+    g_found = {kRider};
+    step();
+    check(g_seen_hits.empty(), "a list of riders only becomes empty");
+    g_found = {};
+    step();
+    check(g_seen_hits.empty(), "an empty list stays empty");
+    g_found = {kRider, kWall};
+    g_count_override = uint64_t{1} << 40;
+    step();
+    check(g_moved_whole, "a count no list has is left alone");
+    g_count_override = 0;
+
+    // Nothing outside this mount's own step: another caller of the sweep on the same thread.
+    step();
+    g_found = {kRider, kWall};
+    sweep();
+    check(g_seen_hits == g_found, "after the step the sweep drops nothing");
+    g_throws = true;
+    bool passed_on = false;
+    try {
+        faulting_step();
+    } catch (int) {
+        passed_on = true;
+    }
+    g_throws = false;
+    sweep();
+    check(passed_on && g_seen_hits == g_found, "nor after a step that faulted");
+
+    // Each place counts for itself.
+    g_found = {kWall, kRider, kStranger};
+    setup({"world/RiderContactId"});
+    arm();
+    step();
+    check(g_warnings.size() == 1 && g_warnings[0].find("second id") != std::string::npos, "one line says which half is missing");
+    check(g_seen_second == 0 && g_seen_hits == Ids{kWall, kStranger}, "without the second id the hits are still dropped");
+    arm();
+    check(g_warnings.size() == 1, "and it is said once");
+
+    setup({"world/RiderContactSweep"});
+    arm();
+    step();
+    check(g_warnings.size() == 1 && g_warnings[0].find("sweep") != std::string::npos, "one line names the sweep");
+    check(g_seen_second == kRider && g_seen_hits == g_found, "without the sweep the second id still holds the rider");
+
+    setup({"world/RiderContactId", "world/RiderContactSweep"});
+    arm();
+    g_lookups = 0;
+    step();
+    check(g_warnings.size() == 2, "both places missing: a line for each");
+    untouched("and the step runs as the game does it");
+    check(g_lookups == 0, "with the step's own hooks taken out again");
+
+    setup({"rules/ResolveActorCollider"});
+    arm();
+    check(g_warnings.size() == 1, "without the step itself there is nothing to hook, said once");
+
+    setup();
+    auto unknown = config();
+    unknown.actor_state = -1;
+    kw::mount_contact::arm(7, unknown, &warn);
+    step();
+    check(g_warnings.size() == 1, "an unknown actor state offset keeps both places out");
+    untouched("so a mount collides as before");
+
+    setup();
+    auto no_hits = config();
+    no_hits.hit_count = -1;
+    kw::mount_contact::arm(7, no_hits, &warn);
+    step();
+    check(g_warnings.size() == 1 && g_seen_second == kRider && g_seen_hits == g_found,
+          "an unknown hit list keeps the sweep's half out, not the second id");
+
+    kw::mount_contact::disarm();
+    kw::pairs::publish({});
+    std::printf("%d rider mount contact checks, %d failed\n", checks, failures);
+    return failures ? 1 : 0;
+}

@@ -1688,6 +1688,101 @@
       ],
       "confidence": "checked",
       "note": "Kiln-internal table over kiln.world's entity lifetime ledger for kiln.creature_control, kiln.playeranim and kiln.queries: reads only (the hooks are world.entity_incarnation's). retired() hands Kiln.Saves (through kiln.saves' gate table) the world objects the server retired and why, with a count of what a reader missed. Published on both sides; ready() refuses wherever the ledger does not cover the server world (including unqualified builds), and its consumers then keep their nonplayer identity rows held."
+    },
+    "world.rider_mount_ids": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "inputs": {
+        "literals": [
+          "native/services/world/rider_mount_contact.cpp:20 actor state flag 39 = flying"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the second entity id the physics queries of a flying creature's movement step leave out, when the game chose none: its rider's (a register, only for a creature somebody sits on)",
+          "via": [
+            "world/RiderContactId",
+            "rules/ResolveActorCollider",
+            "world/CurrentEntityId"
+          ],
+          "constants": [
+            "world/actor.state"
+          ]
+        }
+      ],
+      "hooks": [
+        {
+          "symbol": "rules/ResolveActorCollider",
+          "mode": "observe",
+          "at": "native/services/world/rider_mount_contact.cpp:103-104"
+        },
+        {
+          "symbol": "world/RiderContactId",
+          "mode": "steer",
+          "at": "native/services/world/rider_mount_contact.cpp:112"
+        }
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/world.json:408",
+        "native/services/world/rider_mount_contact.cpp:62-65",
+        "docs/re/rider-mount-contact.md:14"
+      ],
+      "confidence": "checked",
+      "note": "Server world only (a hosted server's too). Hooked the first time somebody sits. Without the feature a flying mount collides with its riders as before, apart from what world.rider_mount_sweep removes."
+    },
+    "world.rider_mount_sweep": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "inputs": {
+        "literals": [
+          "native/services/world/rider_mount_contact.cpp:20 actor state flag 39 = flying"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a flying creature's riders' hits are removed from the hit list its sweep got from the shape search, on the sweep's stack frame: the other hits move up and the count goes down",
+          "via": [
+            "world/RiderContactSweep",
+            "rules/ResolveActorCollider",
+            "world/CurrentEntityId"
+          ],
+          "constants": [
+            "world/riderContact.hits",
+            "queries/hit.entity",
+            "queries/hit.stride",
+            "world/actor.state"
+          ]
+        }
+      ],
+      "hooks": [
+        {
+          "symbol": "rules/ResolveActorCollider",
+          "mode": "observe",
+          "at": "native/services/world/rider_mount_contact.cpp:103-104"
+        },
+        {
+          "symbol": "world/RiderContactSweep",
+          "mode": "steer",
+          "at": "native/services/world/rider_mount_contact.cpp:117"
+        }
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/world.json:421",
+        "native/services/world/rider_mount_contact.cpp:74-92",
+        "docs/re/rider-mount-contact.md:14"
+      ],
+      "confidence": "checked",
+      "note": "Server world only. Only inside the flying creature's own movement step. Without the feature only one rider is left out, through world.rider_mount_ids."
     }
   }
 }

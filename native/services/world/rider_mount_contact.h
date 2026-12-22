@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: MIT
+// The rider doesn't hold the mount back: the collision. A creature's movement step leaves two ids out of its physics
+// queries, its own and the thing it sits on, so its own rider is an obstacle: a dip at the take-off and a climb that is
+// blocked. While a ridden creature flies (actor state flag 39) an empty second id becomes its rider's, and the hits of
+// all its riders are dropped from the answer of the sweep's shape search. On the ground and in a jump nothing changes.
+// Host test: tests/rider_mount_contact_test.cpp.
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+
+#include "kiln_api.h"
+
+namespace kw::mount_contact {
+
+struct Config {
+    const std::atomic<uintptr_t>* server_world = nullptr;  // the server world; a client's own world is left alone
+    int64_t world_storage = -1, storage_kind = -1;         // from a world to its storage, and the storage's kind byte
+    int64_t actor_state = -1;                              // world/actor.state
+    int64_t hit_count = -1;   // from the sweep's frame to the count of its hit list; the data pointer is just below
+    int64_t hit_entity = -1;  // the entity id in a hit
+    int64_t hit_stride = -1;  // bytes per hit
+};
+
+// Server tick thread, before the step's jobs, when somebody sits. The first call hooks the two places of the movement
+// step; later ones do nothing. Each place counts for itself: a missing one is said once through `warn`.
+void arm(KilnOwner owner, const Config& config, void (*warn)(const char* text));
+// Removes the hooks and forgets that arm ran. Only while no job runs (the host test).
+void disarm();
+
+}  // namespace kw::mount_contact

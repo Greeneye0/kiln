@@ -10,6 +10,7 @@
 
 #include "attachment_safety.h"
 #include "attachment_lab_rider.h"
+#include "rider_pairs.h"
 
 namespace kw::attachments {
 
@@ -132,6 +133,8 @@ public:
     void world_stopping();
     bool can_execute(const Work& work);
     bool idle() const { return rows_.empty(); }
+    // The players whose seat was in the engine when advance() last looked: who sits on whom in this step.
+    const std::vector<kw::pairs::Pair>& seated() const { return seated_; }
 
 private:
     struct Link {
@@ -172,6 +175,7 @@ private:
     std::mutex graph_mutex_;
     Game& game_;
     std::map<KilnEntity, Row> rows_;
+    std::vector<kw::pairs::Pair> seated_;
     std::map<KilnHandle, State> terminal_;
     std::deque<KilnHandle> terminal_order_;
     std::map<KilnHandle, Watch> watches_;

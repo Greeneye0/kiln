@@ -2,6 +2,7 @@
 #include "../attachment_core.h"
 #include "../attachment_rider.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
 #include <thread>
@@ -28,9 +29,10 @@ struct FakeGame final : Game {
     bool use_trimmed = false;
     KilnAttachmentSafetyApi trimmed{};  // an older provider's shorter table
     Key qualified_rider{};
+    bool any_rider = false;  // several riders at once
     uint32_t bot_id = 1;
     bool rider_ready(Key key, AdmittedRider& binding, bool worker) override {
-        if (!same(qualified_rider, key) || (worker && !binding.id)) return false;
+        if ((!any_rider && !same(qualified_rider, key)) || (worker && !binding.id)) return false;
         if (!binding.id) binding.id = bot_id;
         return binding.id == bot_id;
     }
@@ -634,6 +636,103 @@ void chosen_exits() {
     }
 }
 
+// Who sits on whom, as the step that advance() has just prepared finds it (rider_pairs).
+std::vector<std::pair<KilnEntity, KilnEntity>> pairs_of(const Fixture& f) {
+    std::vector<std::pair<KilnEntity, KilnEntity>> out;
+    for (const auto& pair : f.service.seated()) out.emplace_back(pair.rider, pair.mount);
+    return out;
+}
+
+void seated_riders() {
+    using Pairs = std::vector<std::pair<KilnEntity, KilnEntity>>;
+    {
+        // From the first step with the seat in the engine to the last one with it.
+        Fixture f;
+        FakeGame::current = &f.game;
+        const auto rider = f.game.spawn(16, true);
+        const auto proposal = f.service.attach(12, root(f.a, rider));
+        const auto add = f.step();
+        check(pairs_of(f).empty(), "no seat in the engine yet: no pair");
+        f.apply(add);
+        check(f.step().empty() && pairs_of(f) == Pairs{{16, f.a.entity}}, "a pair from the first step with the seat");
+        f.step();
+        check(pairs_of(f) == Pairs{{16, f.a.entity}}, "and in every step after it");
+        // Move: the offset changes, the seat stays.
+        f.service.update(12, proposal.handle, {{2, 3, 4}, {0, 0, 0, 1}});
+        const auto write = f.step();
+        check(write.size() == 1 && pairs_of(f) == Pairs{{16, f.a.entity}}, "Move keeps the pair while it is written");
+        f.apply(write);
+        f.step();
+        check(pairs_of(f) == Pairs{{16, f.a.entity}}, "and after it");
+        FakeGame::current = nullptr;
+    }
+    // Every way out of the seat. `at_once`: the seat is no longer there in the step that learns of it.
+    struct Way {
+        const char* name;
+        void (*leave)(Fixture&, Key rider, KilnHandle);
+        bool at_once;
+    };
+    const Way ways[] = {
+        {"a normal end", [](Fixture& f, Key, KilnHandle h) { f.service.end(12, h); }, false},
+        {"EndAs, safe fall", [](Fixture& f, Key, KilnHandle h) { f.service.end_as(12, h, KILN_ATTACH_EXIT_SAFE_FALL); }, false},
+        {"EndAs, let go", [](Fixture& f, Key, KilnHandle h) { f.service.end_as(12, h, KILN_ATTACH_EXIT_LET_GO); }, false},
+        {"a forced end", [](Fixture& f, Key, KilnHandle h) { f.service.force_end(12, h); }, false},
+        {"the rider's death", [](Fixture& f, Key r, KilnHandle) { f.game.entities[r.entity].second.dead = true; }, false},
+        {"the mount's death", [](Fixture& f, Key, KilnHandle) { f.game.entities[f.a.entity].second.dead = true; }, false},
+        {"the mount's end", [](Fixture& f, Key, KilnHandle) { f.game.entities.erase(f.a.entity); }, false},
+        {"a mod that unloads", [](Fixture& f, Key, KilnHandle) { f.game.owner = false; }, false},
+        {"a leaving player", [](Fixture& f, Key r, KilnHandle) { ++f.game.entities[r.entity].first.player_session; }, true},
+        {"a seat the game took away", [](Fixture& f, Key r, KilnHandle) { f.game.entities[r.entity].second.root = Component::Absent; }, true},
+    };
+    for (const Way& way : ways) {
+        Fixture f;
+        FakeGame::current = &f.game;
+        const auto rider = f.game.spawn(16, true);
+        const auto handle = f.attach(f.a, rider);
+        f.step();
+        check(pairs_of(f) == Pairs{{16, f.a.entity}}, way.name);
+        way.leave(f, rider, handle);
+        const auto removal = f.step();
+        check(pairs_of(f) == (way.at_once ? Pairs{} : Pairs{{16, f.a.entity}}), way.name);
+        f.apply(removal);
+        f.step();
+        check(pairs_of(f).empty(), way.name);
+        FakeGame::current = nullptr;
+    }
+    {
+        Fixture f;
+        FakeGame::current = &f.game;
+        const auto rider = f.game.spawn(16, true);
+        f.attach(f.a, rider);
+        f.step();
+        f.service.world_stopping();
+        check(pairs_of(f).empty(), "a stopping world holds nobody");
+        FakeGame::current = nullptr;
+    }
+    {
+        // Three riders on one mount, and a creature that is carried: only the players are riders.
+        Fixture f;
+        FakeGame::current = &f.game;
+        f.game.any_rider = true;
+        const auto first = f.game.spawn(18, true), second = f.game.spawn(16, true), third = f.game.spawn(17, true);
+        const auto handle = f.attach(f.a, first);
+        f.attach(f.a, second);
+        f.attach(f.a, third);
+        f.attach(f.a, f.b);
+        f.attach(f.b, f.c);
+        f.step();
+        auto pairs = pairs_of(f);
+        std::sort(pairs.begin(), pairs.end());
+        check(pairs == Pairs{{16, f.a.entity}, {17, f.a.entity}, {18, f.a.entity}}, "three riders, no carried creature");
+        f.apply(f.step());
+        f.service.end(12, handle);
+        f.apply(f.step());
+        f.step();
+        check(pairs_of(f).size() == 2, "one gets off: the other two stay");
+        FakeGame::current = nullptr;
+    }
+}
+
 void exact_receipt_can_expire_after_verified_teardown() {
     Fixture f;
     const auto first = f.attach(f.a, f.b);
@@ -1146,5 +1245,6 @@ int main() {
     root_relation_replication_state();
     forced_end_after_a_visible_write_keeps_the_guard_exit();
     chosen_exits();
+    seated_riders();
     std::cout << checks << " attachment lifecycle checks passed\n";
 }

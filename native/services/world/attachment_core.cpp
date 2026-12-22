@@ -357,6 +357,7 @@ void Lifecycle::terminal(Link& link, uint32_t reason, std::vector<State>& events
 }
 
 std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
+    seated_.clear();
     if (idle()) return {};
     std::map<KilnHandle, Result> applied;
     for (const Result& result : results) applied.emplace(result.handle, result);
@@ -509,6 +510,13 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
                 ++row.tries;
             }
         }
+        // A player sits where their seat is in the engine as this step starts, however the relation is about to end.
+        if (current.guard && child.identity == Identity::Alive) {
+            if (matches(child, current.bytes, current.state.relation))
+                seated_.push_back({child_key.entity, current.state.relation.parent.entity});
+            else if (row.submitted && pending.state.handle && matches(child, pending.bytes, pending.state.relation))
+                seated_.push_back({child_key.entity, pending.state.relation.parent.entity});
+        }
         emit_ended();
         ++it;
     }
@@ -517,6 +525,7 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
 }
 
 void Lifecycle::world_stopping() {
+    seated_.clear();
     if (idle()) return;
     std::vector<State> ended;
     for (auto& [_, row] : rows_) {

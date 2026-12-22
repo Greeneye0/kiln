@@ -13,6 +13,8 @@
 #include "game_functions/world.g.h"
 #include "attachment_rider.h"
 #include "lifetime_ledger.h"
+#include "rider_mount_contact.h"
+#include "rider_pairs.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_types.h"
 #include "world_internal.h"
@@ -48,6 +50,7 @@ uint32_t root_hash = 0, actor_hash = 0, transform_hash = 0, player_hash = 0, slo
 uint32_t actor_size = 0, actor_state = 0;
 uint32_t graph_slots_hash = 0, graph_slots_size = 0, graph_initialized = 0, moving_platform_hash = 0;
 uint64_t dead_bit = 0;
+int64_t rider_hits = -1, hit_entity = -1, hit_stride = -1;  // the movement sweep's hit list (rider_mount_contact.h)
 KilnHandle program = 0;
 int32_t root_slot = -1, point_slot = -1;
 uint64_t checked_world = 0;
@@ -449,13 +452,22 @@ void KILN_CALL pre(const KilnTickInfo*, void*) {
     }
     visual_ready = visual_layout_ready && point_contract_present && cap_ready("attachments.slot") &&
         cap_ready("attachments.visuals");
-    if (lifecycle.idle()) return;
+    if (lifecycle.idle()) {
+        pairs::publish({});
+        return;
+    }
     std::vector<Result> results;
     {
         std::lock_guard lock(work_mutex);
         results.swap(completed_work);
     }
     auto work = lifecycle.advance(results);
+    // Who sits on whom in the step about to run: read by the jobs of the movement step (rider_mount_contact.cpp).
+    pairs::publish(lifecycle.seated());
+    if (pairs::any())
+        mount_contact::arm(g_owner, {&g_world, L.world_storage, L.storage_kind, L.actor_state, rider_hits,
+                                     hit_entity, hit_stride},
+                           [](const char* text) { KW_W("%s", text); });
     std::lock_guard lock(work_mutex);
     pending_work = std::move(work);
 }
@@ -474,6 +486,7 @@ void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
     visual_ready = false;
     visuals.world_stopping();
     lifecycle.world_stopping();
+    pairs::publish({});
     if (!refresh_lifetime()) return;
     report("attachments.visuals", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server world");
     report("attachments.root", KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "waiting for the server world");
@@ -748,6 +761,13 @@ void attachments_ready() {
         return;
     }
     lifetime_qualified = true;
+    const auto constant = [](std::string_view name) {
+        int64_t value = -1;
+        return g_api->constant(ks(name), &value) == KILN_OK ? value : int64_t{-1};
+    };
+    rider_hits = constant("world/riderContact.hits");
+    hit_entity = constant("queries/hit.entity");
+    hit_stride = constant("queries/hit.stride");
     const auto* types = table<KilnTypesApi>(KILN_TYPES_SERVICE, KILN_TYPES_VERSION);
     if (!owners || !types || !F.programs || !F.queue || !F.write_other || !ecs_prod_available() || !root_layout(*types) ||
         !g_api->feature(ks("world.lifecycle")) || !g_api->feature(ks("tick.wait_jobs"))) {
