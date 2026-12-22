@@ -57,13 +57,15 @@ constexpr uint32_t kDefaultKillTime = 10;   // vanilla's value in 1,547 of 1,575
 // The compact sprite module of the game's own VFX (docs/re/vfx.md 3.7). "gameSpriteModule" draws a block's particles with it, which tells a
 // problem in the data path (resources, patches, meshes, textures) from a problem in Kiln's sprite module. Its blob is the game's, so a game
 // update can remove it: the block is refused unless the game has it.
-constexpr ContentHash kGameSpriteModule{25472, 2458470088u, 2128813632u, 3226514388u};
+// This is client 27410447's: the module VFX 54347d4a-6815-4ffc-a9f7-25f96ae6f41e draws with. Another build may have it under another hash.
+constexpr ContentHash kGameSpriteModule{25472, 3784673541u, 3277134358u, 3282807596u};
 
 // ---- budget (docs/re/vfx.md 4.3; capacities are immediates in VfxSystemCreate 0x198590) ------------------------------------------
 // Overflow of any of these is fatal in the game ("too many vfx resources", "too many vfx meshes", "out of vfx mesh memory", ...), so a
 // mod that would overflow gets nothing registered.
 struct GameCounts {
-    uint32_t vfx = 1575, meshes = 638, curves = 8, sounds = 6;
+    // vfx and meshes: client 27410447 (svn 1326332), used when this game's own can't be read.
+    uint32_t vfx = 1611, meshes = 655, curves = 8, sounds = 6;
     uint64_t mesh_bytes = 17567564;  // svn 1287369: the sum of every VfxMeshResource blob, all loaded at init
     // Client 27410447 / kfc 1326332 (tools/vfxcook/tests/test_material.py WithTheGame counts both; svn 1287369 had 3,403 and 13,930).
     uint32_t materials = 3471;            // RenderMaterialResources on the Pbr effect: the directory's 3,526 less kOtherEffectMaterials
