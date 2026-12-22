@@ -107,7 +107,7 @@ Kiln.Client/BuildingInput.cs	1	0	0
 Kiln.Client/Client.cs	1	3	0
 Kiln.Client/GameInput.cs	1	5	0
 Kiln.Combat/ActionSpeedRelay.cs	1	0	0
-Kiln.Combat/ActionSpeedState.cs	5	2	1
+Kiln.Combat/ActionSpeedState.cs	1	2	0
 Kiln.Combat/Combat.cs	3	0	1
 Kiln.Combat/CostRegenNative.cs	0	4	0
 Kiln.Combat/CreatureAttackSpeedState.cs	3	0	1
