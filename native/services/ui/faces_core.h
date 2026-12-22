@@ -34,7 +34,8 @@ inline constexpr uint32_t kFrameFaces = 131072;  // faces per overlay frame, all
 inline constexpr size_t kEndedKept = 256;        // ended records an owner keeps answering until faces_clear (oldest go)
 inline constexpr float kMaxSpan = 65536.0f;      // a face coordinate's reach from its batch's origin (float precision)
 inline constexpr double kMaxOrigin = 1e9;
-inline constexpr uint32_t kKnownFlags = KILN_RENDER_FACES_HIDDEN | KILN_RENDER_FACES_CULL_BACK;
+inline constexpr uint32_t kKnownFlags = KILN_RENDER_FACES_HIDDEN | KILN_RENDER_FACES_CULL_BACK | KILN_RENDER_FACES_RINGS;
+inline constexpr float kMaxRingWidth = 256.0f;  // pixels
 
 inline void copy_text(char* out, size_t cap, const char* text) {
     const size_t n = text ? strnlen(text, cap - 1) : 0;
@@ -50,6 +51,7 @@ struct Options {
     uint32_t depth_mode = KILN_RENDER_DEPTH_TESTED;
     float occluded_alpha = 0, depth_bias = 0, depth_bias_rel = 0;
     int32_t priority = 0;
+    bool rings() const { return (flags & KILN_RENDER_FACES_RINGS) != 0; }
 };
 
 inline bool in_range(float v, float lo, float hi) { return std::isfinite(v) && v >= lo && v <= hi; }
@@ -60,6 +62,10 @@ inline KilnResult read_options(const KilnRenderFaceBatch* in, Options* out) {
     if (in->depth_mode > KILN_RENDER_DEPTH_PLAIN) return KILN_ERR_INVALID_ARGUMENT;
     if (!in_range(in->occluded_alpha, 0.0f, 1.0f) || !in_range(in->depth_bias, 0.0f, 1000.0f) ||
         !in_range(in->depth_bias_rel, 0.0f, 1.0f))
+        return KILN_ERR_INVALID_ARGUMENT;
+    if ((in->flags & KILN_RENDER_FACES_RINGS) &&  // a ring is where the scene is: no test to skip, no side, nothing behind it
+        ((in->flags & KILN_RENDER_FACES_CULL_BACK) || in->depth_mode != KILN_RENDER_DEPTH_TESTED || in->occluded_alpha != 0.0f ||
+         in->depth_bias != 0.0f || in->depth_bias_rel != 0.0f))
         return KILN_ERR_INVALID_ARGUMENT;
     for (double o : in->origin)
         if (!std::isfinite(o) || std::fabs(o) > kMaxOrigin) return KILN_ERR_INVALID_ARGUMENT;
@@ -88,6 +94,27 @@ inline bool valid_faces(const KilnRenderFace* f, uint32_t n) {
     return true;
 }
 
+// A ring batch's records: KilnRenderRing in the faces' place (the same size, so the same array and GPU buffer).
+inline KilnRenderRing ring_of(const KilnRenderFace& f) {
+    KilnRenderRing r;
+    std::memcpy(&r, &f, sizeof r);
+    return r;
+}
+inline bool valid_rings(const KilnRenderFace* f, uint32_t n) {
+    if (n > kBatchFaces || (n && !f)) return false;
+    for (uint32_t i = 0; i < n; ++i) {
+        const KilnRenderRing r = ring_of(f[i]);
+        for (float c : r.center)
+            if (!in_range(c, -kMaxSpan, kMaxSpan)) return false;
+        if (!in_range(r.radius, 0.0f, kMaxSpan) || r.radius <= 0.0f || !in_range(r.width, 0.0f, kMaxRingWidth) || !in_range(r.fill, 0.0f, 1.0f))
+            return false;
+        for (uint32_t v : r.reserved)
+            if (v) return false;
+    }
+    return true;
+}
+inline bool valid_records(const KilnRenderFace* f, uint32_t n, bool rings) { return rings ? valid_rings(f, n) : valid_faces(f, n); }
+
 // Over every corner of every face (corner, + u, + v, + u + v), relative to the origin.
 struct Bounds {
     float lo[3] = {0, 0, 0}, hi[3] = {0, 0, 0};
@@ -105,6 +132,22 @@ inline Bounds bounds_of(const KilnRenderFace* f, uint32_t n) {
             }
             b.any = true;
         }
+    return b;
+}
+
+// Over every ring's ball.
+inline Bounds ring_bounds_of(const KilnRenderFace* f, uint32_t n) {
+    Bounds b;
+    if (!f) return b;
+    for (uint32_t i = 0; i < n; ++i) {
+        const KilnRenderRing r = ring_of(f[i]);
+        for (int k = 0; k < 3; ++k) {
+            const float lo = r.center[k] - r.radius, hi = r.center[k] + r.radius;
+            if (!b.any || lo < b.lo[k]) b.lo[k] = lo;
+            if (!b.any || hi > b.hi[k]) b.hi[k] = hi;
+        }
+        b.any = true;
+    }
     return b;
 }
 
@@ -453,7 +496,7 @@ public:
     KilnResult create(KilnHandle handle, KilnOwner owner, const Options& o, const KilnRenderFace* f, uint32_t n, uint32_t session,
                       const Backend& b, KilnHandle* out) {
         if (out) *out = 0;
-        if (!out || !handle || !valid_faces(f, n) || b_.count(handle)) return KILN_ERR_INVALID_ARGUMENT;
+        if (!out || !handle || !valid_records(f, n, o.rings()) || b_.count(handle)) return KILN_ERR_INVALID_ARGUMENT;
         const uint32_t batches = owner_batches(owner);
         const uint64_t owned = owner_faces(owner);
         Batch& t = b_[handle];
@@ -473,7 +516,7 @@ public:
         } else if (owned + n > kOwnerFaces || counts_.faces + n > kTotalFaces) {
             finish(t, KILN_RENDER_FACES_FAILED, KILN_RENDER_FACES_FACE_LIMIT, "over 262,144 faces for the owner or 524,288 in all");
         } else {
-            t.data = make_data(f, n);
+            t.data = make_data(f, n, o.rings());
             ++counts_.batches;
             counts_.faces += n;
         }
@@ -484,14 +527,14 @@ public:
     KilnResult set_faces(KilnHandle handle, const KilnRenderFace* f, uint32_t n) {
         Batch* t = find(handle);
         if (!t) return KILN_ERR_NOT_FOUND;
-        if (!valid_faces(f, n)) return KILN_ERR_INVALID_ARGUMENT;
+        if (!valid_records(f, n, t->opt.rings())) return KILN_ERR_INVALID_ARGUMENT;
         if (!t->live()) return KILN_ERR_UNAVAILABLE;
         const uint64_t old = t->count();
         if (owner_faces(t->owner) - old + n > kOwnerFaces || counts_.faces - old + n > kTotalFaces) {
             t->refusal = KILN_RENDER_FACES_FACE_LIMIT;
             return KILN_ERR_UNAVAILABLE;
         }
-        t->data = make_data(f, n);
+        t->data = make_data(f, n, t->opt.rings());
         counts_.faces = counts_.faces - old + n;
         t->refusal = KILN_RENDER_FACES_OK;
         ++t->version;
@@ -502,6 +545,7 @@ public:
         Batch* t = find(handle);
         if (!t) return KILN_ERR_NOT_FOUND;
         if (!t->live()) return KILN_ERR_UNAVAILABLE;
+        if (o.rings() != t->opt.rings()) return KILN_ERR_INVALID_ARGUMENT;  // its records are of the other kind
         t->opt = o;
         ++t->version;
         return KILN_OK;
@@ -611,6 +655,12 @@ public:
             t->drawn = failed ? 0 : r.drawn;
             t->why_not = failed ? uint32_t{KILN_RENDER_FACES_SHOWN_GPU} : r.why_not;
             t->tested = failed ? 0 : r.tested;
+            if (t->opt.rings())  // a ring has nothing to fall back to: say in words what it lacks
+                copy_text(t->detail, sizeof t->detail,
+                          failed ? "the buffer, shaders or pipeline for rings could not be made on the game's device"
+                          : t->why_not == KILN_RENDER_FACES_SHOWN_NO_DEPTH
+                              ? "no scene depth this frame: rings need the game's DLSS, FSR or other upscaler on"
+                              : "");
             if (t->drawn) t->frame = frame;
         }
     }
@@ -642,10 +692,10 @@ private:
         const auto it = b_.find(h);
         return it == b_.end() ? nullptr : &it->second;
     }
-    std::shared_ptr<const FaceData> make_data(const KilnRenderFace* f, uint32_t n) {
+    std::shared_ptr<const FaceData> make_data(const KilnRenderFace* f, uint32_t n, bool rings) {
         auto d = std::make_shared<FaceData>();
         if (n) d->faces.assign(f, f + n);
-        d->bounds = bounds_of(d->faces.data(), n);
+        d->bounds = rings ? ring_bounds_of(d->faces.data(), n) : bounds_of(d->faces.data(), n);
         d->id = ++data_seq_;
         return d;
     }

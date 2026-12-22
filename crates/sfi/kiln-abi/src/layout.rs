@@ -7106,6 +7106,14 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderFace, edge_u) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderFace, edge_v) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderFace, rgba) == 36);
+    assert!(core::mem::size_of::<crate::services::kiln_render::KilnRenderRing>() == 40);
+    assert!(core::mem::align_of::<crate::services::kiln_render::KilnRenderRing>() == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderRing, center) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderRing, radius) == 12);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderRing, width) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderRing, fill) == 20);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderRing, reserved) == 24);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderRing, rgba) == 36);
     assert!(core::mem::size_of::<crate::services::kiln_render::KilnRenderFaceBatch>() == 64);
     assert!(core::mem::align_of::<crate::services::kiln_render::KilnRenderFaceBatch>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderFaceBatch, size) == 0);
