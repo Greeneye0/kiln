@@ -2,6 +2,7 @@
 #include "clr.h"
 
 #include "api.h"
+#include "clr_apc.h"
 #include "clr_diag.h"
 #include "profile.h"
 #include "kiln_mod_files.hpp"
@@ -135,7 +136,12 @@ static bool load_host() {
     load_assembly_fn load = nullptr;
     get_function_pointer_fn get_fn = nullptr;
     load_assembly_and_get_function_pointer_fn load_isolated = nullptr;
-    get_delegate(ctx, kHdtLoadAssembly, reinterpret_cast<void**>(&load));
+    {
+        WineApcGuard guard;  // the first delegate loads and starts coreclr.dll
+        get_delegate(ctx, kHdtLoadAssembly, reinterpret_cast<void**>(&load));
+        if (guard.applied()) KLOG_I("clr: Wine: garbage collections stop threads with SuspendThread, so a mod's long loop cannot stop the game");
+        else if (guard.wine()) KLOG_W("clr: Wine: coreclr.dll was not reached; a mod's long loop without system calls can stop the game during a garbage collection");
+    }
     get_delegate(ctx, kHdtGetFunctionPointer, reinterpret_cast<void**>(&get_fn));
     get_delegate(ctx, kHdtLoadAssemblyAndGetFunctionPointer, reinterpret_cast<void**>(&load_isolated));
     close(ctx);

@@ -138,6 +138,10 @@ target_include_directories(sfi-stamp-check PRIVATE core/abi "${KILN_GENERATED_DI
 set_target_properties(sfi-stamp-check PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests")
 add_dependencies(sfi-stamp-check kiln-build-stamp)
 
+# clr_apc.h under Wine: core/tests/test-clr-wine-apc.sh builds and runs it (never staged).
+add_executable(clr-wine-apc-host EXCLUDE_FROM_ALL core/tests/clr_wine_apc/host.cpp)
+set_target_properties(clr-wine-apc-host PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests")
+
 # Service modules: native/services/<name>/CMakeLists.txt, each calling kiln_service(<name> <sources...>) to build
 # bin/services/kiln-<name>.dll. One directory per service, so services build and fail independently.
 function(kiln_service name)
