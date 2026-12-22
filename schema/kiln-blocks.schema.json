@@ -2063,7 +2063,7 @@
           "description": "How the flight of a body of your own is set up. It needs a body that can fly: \"animation.flightRoles\", or a base that already flies. A villager doesn't fly.",
           "properties": {
             "acceleration": { "type": "number", "exclusiveMinimum": 0, "description": "Metres per second per second. Not set: the base's own where it has one, else 40." },
-            "startsFlying": { "type": "boolean", "description": "True: it is in the air when it appears. Default false." },
+            "startsFlying": { "type": "boolean", "description": "True: it is in the air when it appears. Not set: false on a ground creature, which starts on the ground however high it appears, else the base's own." },
             "fallsWhenHit": { "type": "boolean", "description": "False: no hit or parry stun takes it out of the air. Not set: the base's own, and false for a base that didn't fly." }
           }
         },

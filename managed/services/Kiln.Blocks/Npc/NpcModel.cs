@@ -429,7 +429,8 @@ public sealed record FlightBlock
     /// <summary>How fast Kiln's hover and momentum flight change speed, in m/s². 40 for a body that gets its flight data from Kiln, else the
     /// flying creature's own. More than 0: with 0 the game's own flight could never change speed. A velocity order doesn't use it.</summary>
     public double? Acceleration { get; init; }
-    /// <summary>True: it is in the air from its spawn. False or left out on a ground creature: it spawns standing.</summary>
+    /// <summary>True: it is in the air from its spawn. False or left out on a ground creature: it starts on the ground, however high it
+    /// appears. Left out on a flying creature: its own.</summary>
     public bool? StartsFlying { get; init; }
     /// <summary>True: hits and stuns can take it out of the air. False: they never do. Left out: the flying creature's own, or never for a
     /// ground creature.</summary>

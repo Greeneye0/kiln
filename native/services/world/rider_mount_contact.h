@@ -5,7 +5,7 @@
 // out from under one. The push's look at the rider's own mount answers that the creature is gone.
 //
 // The collision: a creature's movement step leaves two ids out of its physics queries, its own and the thing it sits on,
-// so its own rider is an obstacle: a dip at the take-off, a climb that is blocked, and with a low seat a mount that is
+// so its own rider is an obstacle: a climb that is blocked, and with a low seat a mount that is
 // pushed into the ground. In the step of a ridden creature an empty second id becomes a rider's, and riders' hits are
 // dropped from the answer of the sweep's shape search: all of them while it flies (actor state flag 39), on the ground
 // and in a jump only those on a low seat, less than 0.1 m above the top of the shape this very step moves. A body whose
