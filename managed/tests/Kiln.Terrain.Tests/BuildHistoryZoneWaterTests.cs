@@ -89,4 +89,16 @@ public sealed partial class WaterTests
         Assert.True(redo.Complete, redo.Reason);
         Assert.Equal(full, Wet(f));  // both parts
     }
+
+    [Fact]
+    public async Task A_water_entry_covers_the_column_it_changed_and_so_does_what_its_undo_wrote()
+    {
+        using var kiln = Start(out _);
+        const string owner = "player:95253";
+        await kiln.Run(() => Water.Fill(Box, new() { Actor = new(95253) }));
+        Assert.Equal([Box], Build.History(owner)[0].Boxes);
+        var undo = (await kiln.Run(() => Build.Undo(owner)))!;
+        Assert.True(undo.Complete, undo.Reason);
+        Assert.Equal([Box], Build.RedoHistory(owner)[0].Boxes);
+    }
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// A bounded set of cell boxes that together cover everything added to it, and as little else as is cheap (Kiln 1.0): the
-// zone questions of a reversal ask these joined boxes before the parts themselves.
+// A bounded set of cell boxes that together cover everything added to it, and as little else as is cheap (Kiln 1.0): a
+// history entry keeps one (JournalInfo.Boxes), and the zone questions of a reversal ask its joined boxes before the parts.
 namespace Kiln;
 
 internal sealed class BoxSet
@@ -8,45 +8,75 @@ internal sealed class BoxSet
     /// <summary>How many boxes at most. Past it the two whose joined box adds the fewest cells become one.</summary>
     internal const int Max = 64;
 
-    private readonly List<CellBox> _boxes = new();
+    // _boxes[0.._count). For each, the other it joins most cheaply (_with) and what that adds (_adds), so that finding the
+    // cheapest pair does not compare every pair again at each add (thousands of scattered parts come in one edit).
+    private CellBox[] _boxes = new CellBox[4];
+    private long[] _adds = new long[4];
+    private int[] _with = new int[4];
+    private int _count;
 
-    internal IReadOnlyList<CellBox> Boxes => _boxes;
+    internal IReadOnlyList<CellBox> Boxes => new ArraySegment<CellBox>(_boxes, 0, _count);
 
     internal void Add(CellBox box)
     {
         if (box.IsEmpty) return;
-        foreach (var b in _boxes)
-            if (Volume(Join(b, box)) == Volume(b)) return;  // inside one already
+        for (var i = 0; i < _count; i++)
+            if (Join(_boxes[i], box).Count == _boxes[i].Count) return;  // inside one already
         // joined while joining adds no cell beyond the two (neighbours of one shape, a box round an older one)
-        for (var i = 0; i < _boxes.Count;)
+        for (var i = 0; i < _count;)
         {
-            var joined = Join(_boxes[i], box);
             if (Added(_boxes[i], box) > 0) { i++; continue; }
-            box = joined; _boxes.RemoveAt(i); i = 0;
+            box = Join(_boxes[i], box); RemoveAt(i); i = 0;
         }
-        _boxes.Add(box);
-        if (_boxes.Count > Max) JoinCheapest();
-    }
-
-    private void JoinCheapest()
-    {
-        int a = 0, b = 1;
-        var least = long.MaxValue;
-        for (var i = 0; i < _boxes.Count; i++)
-        for (var j = i + 1; j < _boxes.Count; j++)
-        {
-            var added = Added(_boxes[i], _boxes[j]);
-            if (added < least) { least = added; a = i; b = j; }
-        }
+        Insert(box);
+        if (_count <= Max) return;
+        var a = 0;
+        for (var i = 1; i < _count; i++)
+            if (_adds[i] < _adds[a]) a = i;
+        var b = _with[a];
         var joined = Join(_boxes[a], _boxes[b]);
-        _boxes.RemoveAt(b); _boxes.RemoveAt(a);
+        RemoveAt(Math.Max(a, b)); RemoveAt(Math.Min(a, b));
         Add(joined);  // it may take others in
     }
 
-    // The cells the box round both holds beyond the two.
-    private static long Added(CellBox a, CellBox b) => Volume(Join(a, b)) - Volume(a) - Volume(b) + Shared(a, b);
+    private void Insert(CellBox box)
+    {
+        if (_count == _boxes.Length)
+        {
+            var size = Math.Min(_count * 2, Max + 1);
+            Array.Resize(ref _boxes, size); Array.Resize(ref _adds, size); Array.Resize(ref _with, size);
+        }
+        var n = _count++;
+        _boxes[n] = box; _adds[n] = long.MaxValue; _with[n] = -1;
+        for (var i = 0; i < n; i++)
+        {
+            var added = Added(_boxes[i], box);
+            if (added < _adds[n]) { _adds[n] = added; _with[n] = i; }
+            if (added < _adds[i]) { _adds[i] = added; _with[i] = n; }
+        }
+    }
 
-    private static long Volume(CellBox b) => b.Count;
+    // The last box takes the freed place.
+    private void RemoveAt(int at)
+    {
+        var last = --_count;
+        _boxes[at] = _boxes[last]; _adds[at] = _adds[last]; _with[at] = _with[last];
+        for (var i = 0; i < _count; i++)
+        {
+            if (_with[i] == at) Cheapest(i);  // its partner is the one removed
+            else if (_with[i] == last) _with[i] = at;
+        }
+    }
+
+    private void Cheapest(int of)
+    {
+        _adds[of] = long.MaxValue; _with[of] = -1;
+        for (var i = 0; i < _count; i++)
+            if (i != of && Added(_boxes[i], _boxes[of]) is var added && added < _adds[of]) { _adds[of] = added; _with[of] = i; }
+    }
+
+    // The cells the box round both holds beyond the two.
+    private static long Added(CellBox a, CellBox b) => Join(a, b).Count - a.Count - b.Count + Shared(a, b);
 
     private static long Shared(CellBox a, CellBox b)
     {

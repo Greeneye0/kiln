@@ -537,6 +537,14 @@ old cells back **only where the world still holds what Kiln wrote** (a later cha
 is no longer counted, so `Complete` can now be true where earlier builds reported false. `UndoResult.Reason` says in
 words why `Complete` is false (empty when complete). A paste is one entry.
 
+**What an entry covers (since 1.0).** `JournalInfo.Boxes` is a list of boxes that together cover everything the entry
+changes (cells, water and the cell of each prop) and little else: a move shows both places, not the ground between them.
+Nearby parts are joined and there are at most 64 boxes, so a widely scattered entry's boxes cover some ground between its
+parts. `JournalInfo.Box` is the box round all of them and may cover ground the entry never touched. An entry with no
+place in the world (another service's state alone) has `Box` null and an empty list. The redo entry an undo leaves covers
+what the undo wrote. To ask whether a reversal would be refused, use `CheckUndo` ([below](#asking-zones-and-bases-before-an-undo-since-10)),
+which asks about the exact parts.
+
 **Undo and redo are paced (since 0.2.0-dev.32.18).** `Undo`, `UndoEntry` and `Redo` go at the job pace: at most
 `BuildJobSettings.CellsPerTick` cells a tick, in whole engine blocks (as [jobs](#sliced-jobs-since-020-dev3216) do), so
 a large entry no longer stalls the server tick in which it is undone. An entry that fits in one tick's cells still
@@ -852,12 +860,17 @@ index against the old full scan). Native: `native/services/build/tests/block_wri
 | Event | When | Thread | Cancel | Fields |
 |---|---|---|---|---|
 | `BuildEditingEvent` : cancelable | before a Kiln edit changes anything (cells, shapes, pastes, props) | tick, inside the call | the edit is skipped; the call returns `BuildRefusal.Canceled` (props: `EntityId.None`) | `Kind`, `Box`, `Actor`, `Origin` (mod id), `Label`; read-only |
-| `BuildEditEvent` | after a Kiln edit (also when the world refused it: zone, base, not loaded; and when `WriteIfUnchanged` found the cells changed) | tick, inside the call | no | `Kind`, `Box`, `Actor`, `Origin`, `Label`, `Result`, `PropsPlaced`, `PropsRemoved`, `JournalId`, `Changed` |
+| `BuildEditEvent` | after a Kiln edit (also when the world refused it: zone, base, not loaded; and when `WriteIfUnchanged` found the cells changed) | tick, inside the call | no | `Kind`, `Box`, `Actor`, `Origin`, `Label`, `Result`, `PropsPlaced`, `PropsRemoved`, `JournalId`, `ReversedId`, `Changed` |
 
 For an undo or a redo (`Kind` `Undo` or `Redo`), `PropsPlaced` lists the props it put back, by their new ids, and
 `PropsRemoved` the props it actually removed, by the id each had then: a prop an earlier undo or redo put back is listed
 under the id it came back as (since 0.2.0-dev.32.18; before, an undo listed no props put back and the ids its entry had
 placed, also those of props it did not remove).
+
+Since 1.0 such an event names the history entry it reversed in `ReversedId` (0 for every other kind; `JournalId` stays 0,
+so "not 0" still means a new entry), and its `Box` is the box round everything the reversal wrote, cells, water and props.
+**A change:** before 1.0 it was the box of the entry's first patch of cells only. A reversal that stops partway (refused,
+canceled or failed) posts no event; the one that finishes it does, with the box of all that was written.
 
 Player edits with the build hammer are Kiln.Gameplay's `BuildEvent`s, not these.
 

@@ -277,6 +277,41 @@ public sealed class BuildHistoryZoneTests
         Assert.True(check.Ok, check.Reason);
         Assert.InRange(zones.Asked.Count, 1, 64);
         TestContext.Current.TestOutputHelper?.WriteLine($"zone check of 4096 patches: {zones.Asked.Count} questions, {clock.Elapsed.TotalMilliseconds:0.0} ms");
+
+        // the undo itself asks each slice again right before writing it
+        zones.Asked.Clear();
+        clock.Restart();
+        var undo = kiln.Run(() => Build.Undo(owner, null, Zoned(95210)));
+        kiln.StepUntil(() => undo.IsCompleted, 20);
+        clock.Stop();
+        Assert.True(undo.Result!.Complete, undo.Result.Reason);
+        Assert.InRange(zones.Asked.Count, 4097, 4096 + 64);
+        TestContext.Current.TestOutputHelper?.WriteLine($"its undo: {zones.Asked.Count} questions, {clock.Elapsed.TotalMilliseconds:0.0} ms");
+    }
+
+    [Fact]
+    public void A_zone_in_a_gap_costs_only_the_parts_of_the_joined_boxes_it_is_in()
+    {
+        using var kiln = Start();
+        using var zones = new TestZones();
+        const string owner = "player:95230";
+        kiln.Run(() =>
+        {
+            using var tx = Build.BeginTransaction(As(95230));
+            // 4096 patches of 8 cells, two cells of nothing between them
+            for (var z = 0; z < 16; z++)
+            for (var y = 0; y < 16; y++)
+            for (var x = 0; x < 16; x++)
+                Build.Write(new CellBox(64 + 4 * x, 104 + 4 * y, 64 + 4 * z, 2, 2, 2), Enumerable.Repeat(Voxel.Of(2), 8).ToArray(), tx.Options);
+        });
+        var id = Build.History(owner)[0].Id;
+        zones.Add(9, new(33.1, 53.1, 33.1), new(33.9, 53.9, 33.9));  // cells 66..67: between patches on every axis
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var check = kiln.Run(() => Build.CheckUndo(id, Zoned(95230)));
+        clock.Stop();
+        Assert.True(check.Ok, check.Reason);
+        Assert.InRange(zones.Asked.Count, 2, 1500);
+        TestContext.Current.TestOutputHelper?.WriteLine($"with a zone in a gap: {zones.Asked.Count} questions, {clock.Elapsed.TotalMilliseconds:0.0} ms");
     }
 
     [Fact]

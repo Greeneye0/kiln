@@ -718,16 +718,16 @@ public static partial class Build
         }
         if (own)
         {
-            entry?.AddPlaced(e);
+            entry?.AddPlaced(e, position);
             Finish(BuildEditKind.PlaceProp, box, o, null, entry);
         }
         else if (recorded)
         {
-            into!.NotePlaced(e);
+            into!.NotePlaced(e, position);
         }
         else if (!e.IsNone)
         {
-            into!.AddPlaced(e);
+            into!.AddPlaced(e, position);
         }
         return e;
     }

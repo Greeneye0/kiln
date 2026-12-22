@@ -15,7 +15,17 @@ namespace Kiln;
 /// <param name="PropsPlaced">Placed props.</param>
 /// <param name="PropsRemoved">Removed props.</param>
 public sealed record JournalInfo(long Id, string Owner, string Label, BuildEditKind Kind, DateTimeOffset At, long Cells,
-    int PropsPlaced, int PropsRemoved);
+    int PropsPlaced, int PropsRemoved)
+{
+    /// <summary>The box round everything in <see cref="Boxes"/>, so it may cover ground the entry never touched; null when
+    /// the entry has no place in the world. Since 1.0.</summary>
+    public CellBox? Box { get; init; }
+    /// <summary>Boxes that together cover everything the entry changes: the cells, the water and the cell of each prop, and
+    /// little else. Cells it changes are never left out; nearby parts are joined, and there are at most 64 boxes, so a
+    /// widely scattered entry's boxes cover some ground between its parts. Empty (never null) for an entry with no place in
+    /// the world, such as another service's state alone. An undo's redo entry covers what the undo wrote. Since 1.0.</summary>
+    public IReadOnlyList<CellBox> Boxes { get; init; } = [];
+}
 
 /// <summary>What an undo (or redo) restored. Complete is false for conflicts or unverified writes.</summary>
 /// <param name="Id">The history entry id.</param>
@@ -153,6 +163,7 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
     {
         if (!Literal) Compose(box, before, changesOnly ? after : null);
         Cells.Add((box, before, after));
+        BoundCells(box, before, after);
     }
 
     private void Compose(CellBox box, Voxel[] before, Voxel[]? after)
@@ -180,22 +191,26 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
         }
     }
 
-    public void AddPlaced(EntityId id)
+    // at: where it was placed, when the caller knows (else its state says).
+    public void AddPlaced(EntityId id, WorldPosition? at = null)
     {
         Placed.Add(id);
-        NotePlaced(id);
+        NotePlaced(id, at);
     }
 
     // The state of a placed prop whose id is in Placed already.
-    internal void NotePlaced(EntityId id)
+    internal void NotePlaced(EntityId id, WorldPosition? at = null)
     {
         if (Build.Prop(id) is { } p) PlacedState[id] = p;
+        if (at is { } w) (_placedAt ??= new())[id] = Build.CellOf(w);
+        BoundPlaced(id);
     }
 
     // Takes back the newest cell patch or removal a reversal recorded ahead of a write that did nothing.
-    internal void DropCells() => Cells.RemoveAt(Cells.Count - 1);
+    internal void DropCells() { Cells.RemoveAt(Cells.Count - 1); _boundsStale = true; }
     internal void DropRemoved(PlacedProp p, int states)
     {
+        _boundsStale = true;
         Removed.RemoveAt(Removed.Count - 1);
         RemovedItems.Remove(p.Entity);
         States.RemoveRange(states, States.Count - states);
@@ -210,6 +225,7 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
         if (states is not null) States.AddRange(states);
         if (items is not null) RemovedItems[p.Entity] = items;
         Removed.Add(p);
+        BoundCell(Build.CellOf(p.Position));
     }
 
     public void Append(JournalEntry other)
@@ -221,6 +237,8 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
         {
             Placed.Add(id);
             if (other.PlacedState.TryGetValue(id, out var p)) PlacedState[id] = p;
+            if (other._placedAt is not null && other._placedAt.TryGetValue(id, out var cell)) (_placedAt ??= new())[id] = cell;
+            BoundPlaced(id);
             if (other.PlacedItems.TryGetValue(id, out var items)) PlacedItems[id] = items;
         }
         States.AddRange(other.States);
@@ -316,7 +334,13 @@ internal static class Journal
     }
     public static IReadOnlyList<JournalInfo> List(string? owner, bool redo = false) => (redo ? Redos : Entries)
         .Where(e => owner is null || e.Owner == owner)
-        .Select(e => new JournalInfo(e.Id, e.Owner, e.Label, e.Kind, e.At, e.CellCount, e.Placed.Count, e.Removed.Count)).Reverse().ToList();
+        .Select(Info).Reverse().ToList();
+    private static JournalInfo Info(JournalEntry e)
+    {
+        var boxes = e.Boxes;
+        return new(e.Id, e.Owner, e.Label, e.Kind, e.At, e.CellCount, e.Placed.Count, e.Removed.Count)
+            { Box = JournalEntry.Around(boxes), Boxes = boxes };
+    }
     public static JournalEntry? Last(string? owner, bool redo = false) => (redo ? Redos : Entries).LastOrDefault(e => owner is null || e.Owner == owner);
     public static JournalEntry? Find(long id) => Entries.FirstOrDefault(e => e.Id == id);
     public static JournalEntry? FindRedo(long id) => Redos.FirstOrDefault(e => e.Id == id);
@@ -1022,9 +1046,9 @@ public static partial class Build
             // earlier undo or redo put back is listed as that prop). Before 0.2.0-dev.32.18 an undo listed none put back
             // and the ids its entry had placed, whether or not they were removed.
             if (Events.HasSubscribers<BuildEditEvent>())
-                Events.Post(new BuildEditEvent(kind, e.Cells.Count > 0 ? e.Cells[0].Box : default, EntityId.None, origin,
+                Events.Post(new BuildEditEvent(kind, JournalEntry.Around(reversal.Inverse.Boxes) ?? default, EntityId.None, origin,
                     (redo ? "redo " : "undo ") + e.Label, null, reversal.Inverse.Placed.ToList(), reversal.Inverse.RemovedIds,
-                    0, historyChanged: redo && (result.CellsRestored > 0 || result.WaterRestored > 0)));
+                    0, historyChanged: redo && (result.CellsRestored > 0 || result.WaterRestored > 0)) { ReversedId = e.Id });
             return result;
         }
         finally

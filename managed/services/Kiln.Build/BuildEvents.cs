@@ -94,7 +94,8 @@ public sealed class BuildEditEvent : KilnEvent
     /// <summary>What kind of edit it was.</summary>
     public BuildEditKind Kind { get; }
 
-    /// <summary>The cells the edit covered (props: the cell of the prop's position).</summary>
+    /// <summary>The cells the edit covered (props: the cell of the prop's position). Since 1.0 an undo's or redo's is the
+    /// box round everything it wrote, cells, water and props (before, the first patch of cells alone).</summary>
     public CellBox Box { get; }
 
     /// <summary>The player the edit was for, or none (Kiln itself).</summary>
@@ -122,6 +123,11 @@ public sealed class BuildEditEvent : KilnEvent
 
     /// <summary>The journal entry (0 = not journaled).</summary>
     public long JournalId { get; }
+
+    /// <summary>For <see cref="BuildEditKind.Undo"/> and <see cref="BuildEditKind.Redo"/>, the history entry that was
+    /// undone or redone (<see cref="JournalInfo.Id"/>, <see cref="UndoResult.Id"/>); 0 for every other kind. Such an event's
+    /// <see cref="JournalId"/> stays 0, which keeps "not 0" meaning a new entry. Since 1.0.</summary>
+    public long ReversedId { get; internal init; }
 
     /// <summary>True when cells changed (<see cref="BuildResult.Changed"/>), the edit placed or removed props, or (kind
     /// <see cref="BuildEditKind.State"/>, since 0.2.0-dev.32.17) it changed another service's state.</summary>

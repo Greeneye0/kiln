@@ -84,3 +84,8 @@ static Kiln.Build.UndoEntry(long id, System.TimeSpan? timeout, Kiln.BuildHistory
 static Kiln.Build.Undo(string? owner, System.TimeSpan? timeout, Kiln.BuildHistoryOptions! options) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!
 static Kiln.UndoCheckResult.operator !=(Kiln.UndoCheckResult? left, Kiln.UndoCheckResult? right) -> bool
 static Kiln.UndoCheckResult.operator ==(Kiln.UndoCheckResult? left, Kiln.UndoCheckResult? right) -> bool
+Kiln.BuildEditEvent.ReversedId.get -> long
+Kiln.JournalInfo.Box.get -> Kiln.CellBox?
+Kiln.JournalInfo.Box.init -> void
+Kiln.JournalInfo.Boxes.get -> System.Collections.Generic.IReadOnlyList<Kiln.CellBox>!
+Kiln.JournalInfo.Boxes.init -> void
