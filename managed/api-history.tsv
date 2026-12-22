@@ -49608,6 +49608,40 @@ managed	Kiln.Ui	Kiln.WorldOutline.Reason.get -> Kiln.OutlineReason	0.2.0-dev.30.
 managed	Kiln.Ui	Kiln.WorldOutline.SilhouetteReason.get -> Kiln.SilhouetteReason	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Ui	Kiln.WorldOutline.SilhouetteShown.get -> Kiln.SilhouetteShape?	0.2.0-dev.32.13	0.2.41
 managed	Kiln.Ui	Kiln.WorldOutline.State.get -> Kiln.OutlineState	0.2.0-dev.30.3	0.2.13
+managed	Kiln.Ui	Kiln.WorldRing	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRing.Center.get -> System.Numerics.Vector3	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRing.Color.get -> Kiln.Color	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRing.Equals(Kiln.WorldRing other) -> bool	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRing.Fill.get -> float	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRing.Radius.get -> float	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRing.Width.get -> float	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRing.WorldRing() -> void	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRing.WorldRing(System.Numerics.Vector3 center, float radius, Kiln.Color color, float width = 2, float fill = 0) -> void	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingBatch	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingBatch.CanDraw.get -> bool	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingBatch.Detail.get -> string!	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingBatch.DisplayName.get -> string!	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingBatch.Dispose() -> void	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingBatch.Drawn.get -> int	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingBatch.Frame.get -> ulong	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingBatch.LastRefusal.get -> Kiln.WorldFaceBatchReason	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingBatch.Options.get -> Kiln.WorldRingOptions!	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingBatch.Reason.get -> Kiln.WorldFaceBatchReason	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingBatch.Rings.get -> System.Collections.Generic.IReadOnlyList<Kiln.WorldRing>!	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingBatch.SetOptions(Kiln.WorldRingOptions! options) -> Kiln.WorldFaceBatchReason	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingBatch.SetRings(System.ReadOnlySpan<Kiln.WorldRing> rings) -> Kiln.WorldFaceBatchReason	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingBatch.Shown.get -> Kiln.WorldFaceShown	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingBatch.State.get -> Kiln.WorldFaceBatchState	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingOptions	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingOptions.<Clone>$() -> Kiln.WorldRingOptions!	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingOptions.Equals(Kiln.WorldRingOptions? other) -> bool	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingOptions.Hidden.get -> bool	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingOptions.Hidden.init -> void	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingOptions.Origin.get -> Kiln.WorldPosition	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingOptions.Origin.init -> void	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingOptions.Priority.get -> int	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingOptions.Priority.init -> void	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	Kiln.WorldRingOptions.WorldRingOptions() -> void	0.2.0-dev.33.27	0.2.73
 managed	Kiln.Ui	[KILNX033]Kiln.GameTextStyle.UiBody = 36 -> Kiln.GameTextStyle	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]Kiln.GameTextStyle.UiButton = 42 -> Kiln.GameTextStyle	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]Kiln.GameTextStyle.UiCaption = 39 -> Kiln.GameTextStyle	0.2.0-dev.32.2	0.2.35
@@ -50722,6 +50756,12 @@ managed	Kiln.Ui	override Kiln.WorldFaceOptions.Equals(object? obj) -> bool	0.2.0
 managed	Kiln.Ui	override Kiln.WorldFaceOptions.GetHashCode() -> int	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Ui	override Kiln.WorldFaceOptions.ToString() -> string!	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Ui	override Kiln.WorldFaceStats.GetHashCode() -> int	0.2.0-dev.32.16	0.2.44
+managed	Kiln.Ui	override Kiln.WorldRing.Equals(object? obj) -> bool	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	override Kiln.WorldRing.GetHashCode() -> int	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	override Kiln.WorldRing.ToString() -> string!	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	override Kiln.WorldRingOptions.Equals(object? obj) -> bool	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	override Kiln.WorldRingOptions.GetHashCode() -> int	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	override Kiln.WorldRingOptions.ToString() -> string!	0.2.0-dev.33.27	0.2.73
 managed	Kiln.Ui	static Kiln.AmmoEntry.operator !=(Kiln.AmmoEntry left, Kiln.AmmoEntry right) -> bool	0.2.0-dev.33.23	0.2.71
 managed	Kiln.Ui	static Kiln.AmmoEntry.operator ==(Kiln.AmmoEntry left, Kiln.AmmoEntry right) -> bool	0.2.0-dev.33.23	0.2.71
 managed	Kiln.Ui	static Kiln.AmmoListOptions.operator !=(Kiln.AmmoListOptions? left, Kiln.AmmoListOptions? right) -> bool	0.2.0-dev.30.6	0.2.15
@@ -50834,6 +50874,7 @@ managed	Kiln.Ui	static Kiln.Render.Available.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	static Kiln.Render.Camera.get -> Kiln.RenderCamera	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	static Kiln.Render.CameraAvailable.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	static Kiln.Render.CreateFaces(System.ReadOnlySpan<Kiln.WorldFace> faces, Kiln.WorldFaceOptions? options = null, string? displayName = null) -> Kiln.WorldFaceBatch!	0.2.0-dev.32.16	0.2.44
+managed	Kiln.Ui	static Kiln.Render.CreateRings(System.ReadOnlySpan<Kiln.WorldRing> rings, Kiln.WorldRingOptions? options = null, string? displayName = null) -> Kiln.WorldRingBatch!	0.2.0-dev.33.27	0.2.73
 managed	Kiln.Ui	static Kiln.Render.CreateTexture(int width, int height, string? displayName = null) -> Kiln.RenderTexture!	0.2.0-dev.32.14	0.2.42
 managed	Kiln.Ui	static Kiln.Render.DrawSurface(Kiln.SceneSurface! surface, Kiln.SurfacePass! pass) -> Kiln.SurfaceDraw!	0.2.0-dev.33.3	0.2.61
 managed	Kiln.Ui	static Kiln.Render.FaceDepthAvailable.get -> bool	0.2.0-dev.32.16	0.2.44
@@ -50846,6 +50887,7 @@ managed	Kiln.Ui	static Kiln.Render.GpuFramesAvailable.get -> bool	0.2.0-dev.32.1
 managed	Kiln.Ui	static Kiln.Render.HandlerBudgetMs.get -> double	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	static Kiln.Render.HandlerBudgetMs.set -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	static Kiln.Render.OverrideSurface(System.Func<Kiln.SceneSurface!, Kiln.SurfacePass!, Kiln.SurfacePass!>! edit) -> System.IDisposable!	0.2.0-dev.33.3	0.2.61
+managed	Kiln.Ui	static Kiln.Render.RingsAvailable.get -> bool	0.2.0-dev.33.27	0.2.73
 managed	Kiln.Ui	static Kiln.Render.Stats.get -> Kiln.RenderStats	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	static Kiln.Render.SurfaceDepthAvailable.get -> bool	0.2.0-dev.33.3	0.2.61
 managed	Kiln.Ui	static Kiln.Render.SurfaceStats.get -> Kiln.SceneSurfaceStats?	0.2.0-dev.33.3	0.2.61
@@ -51148,6 +51190,10 @@ managed	Kiln.Ui	static Kiln.WorldFaceOptions.operator !=(Kiln.WorldFaceOptions? 
 managed	Kiln.Ui	static Kiln.WorldFaceOptions.operator ==(Kiln.WorldFaceOptions? left, Kiln.WorldFaceOptions? right) -> bool	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Ui	static Kiln.WorldFaceStats.operator !=(Kiln.WorldFaceStats left, Kiln.WorldFaceStats right) -> bool	0.2.0-dev.32.16	0.2.44
 managed	Kiln.Ui	static Kiln.WorldFaceStats.operator ==(Kiln.WorldFaceStats left, Kiln.WorldFaceStats right) -> bool	0.2.0-dev.32.16	0.2.44
+managed	Kiln.Ui	static Kiln.WorldRing.operator !=(Kiln.WorldRing a, Kiln.WorldRing b) -> bool	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	static Kiln.WorldRing.operator ==(Kiln.WorldRing a, Kiln.WorldRing b) -> bool	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	static Kiln.WorldRingOptions.operator !=(Kiln.WorldRingOptions? left, Kiln.WorldRingOptions? right) -> bool	0.2.0-dev.33.27	0.2.73
+managed	Kiln.Ui	static Kiln.WorldRingOptions.operator ==(Kiln.WorldRingOptions? left, Kiln.WorldRingOptions? right) -> bool	0.2.0-dev.33.27	0.2.73
 managed	Kiln.Ui	static readonly Kiln.Color.Black -> Kiln.Color	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	static readonly Kiln.Color.Black -> Kiln.Color (forwarded, contained in Kiln.Api)	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Ui	static readonly Kiln.Color.Cyan -> Kiln.Color	<=0.2.0-dev.26	<=0.2.1
