@@ -551,7 +551,11 @@ posted on the tick thread in Pre, the step after the game changed the slot, only
   kiln.playerstate read per entity (`t_buffs`: the BuffContainer's 38 slots and each buff's BuffNetworkData, into a stack
   buffer), against arrays it keeps per entity. A step where nothing changed allocates nothing (a test counts the bytes)
   and posts nothing; nothing touches the disk. Expired and Removed are told apart by the buff's `endOfLife` against the
-  server's program time.
+  server's program time. The game drops that end a step before it empties the slot, so Kiln keeps the last one it read.
+  Up to 33.26 it did not, and a buff that ran out was reported as `Removed`.
+- *`Remaining` and `Level` of a gain.* The game often fills in a buff's end and level one to three steps after the buff is in its
+  slot. The event does not wait for them: `Remaining` is then null and `Level` 0. Read them a few steps later with
+  `Abilities.BuffsOf(e.Target)`.
 - *Who.* Every player in game (the roster is read again at each join and leave, every second while a player in game has
   no entity yet or the list cannot be read, else every 10 s: listing the players allocates, a quiet step does not; a list
   that cannot be read keeps the players it had) while anyone subscribes;

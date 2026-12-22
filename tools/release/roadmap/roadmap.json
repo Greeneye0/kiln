@@ -8768,6 +8768,13 @@
           "gamePending": true
         },
         {
+          "title": "Spells that act when an effect runs out",
+          "text": "Mods were told that an effect had been taken off when it had simply run out, so a spell that acts at the end did nothing. More Spells' Word of Recall did not take you home, for example.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
           "title": "Many mod maps at once",
           "text": "When mods show more maps than the game can draw in one frame, a map that does not fit is left out whole. Before, one was left half drawn. Thanks to Maskinen for finding it.",
           "area": "api",
