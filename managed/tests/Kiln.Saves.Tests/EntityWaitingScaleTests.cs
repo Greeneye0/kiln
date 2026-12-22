@@ -149,13 +149,25 @@ public sealed class EntityWaitingScaleTests(ITestOutputHelper output)
             thing.Id = 0;
         }
 
+        // what a failure prints: the end of the history, what stands where, and what the table holds
+        string Dump()
+        {
+            string Of(EntityTable.Rec r) =>
+                $"{r.X}: tag {r.ByMod.GetValueOrDefault("a-mod")?["cfg"].Json ?? "none"}, missed {r.Missed}" +
+                (typeof(EntityTable.Rec).GetField("WorldObject", Fields)?.GetValue(r) is true ? ", of the world" : "");
+            var waiting = (List<EntityTable.Rec>)typeof(EntityTable).GetField("_unresolved", Fields)!.GetValue(table)!;
+            return "history (last 30):\n" + string.Join("\n", history.TakeLast(30)) +
+                   "\nloaded:\n" + string.Join("\n", things.Where(x => x.Id != 0).Select(x => $"{x.X} id {x.Id:x8} tag {x.Tag ?? "none"}")) +
+                   "\nlive:\n" + string.Join("\n", table.LiveRecs.Select(Of)) + "\nwaiting:\n" + string.Join("\n", waiting.Select(Of));
+        }
+
         void Check()
         {
             foreach (var thing in things.Where(x => x.Id != 0))
             {
                 if (table.Find(new EntityId(thing.Id)) is not { } r || !r.ByMod.TryGetValue("a-mod", out var keys)) continue;
                 Assert.True(keys["cfg"].Json == thing.Tag,
-                    $"seed {seed}: the thing at {thing.X} (tag {thing.Tag ?? "none"}) has {keys["cfg"].Json}\n{string.Join("\n", history)}");
+                    $"seed {seed}: the thing at {thing.X} (tag {thing.Tag ?? "none"}) has {keys["cfg"].Json}\n{Dump()}");
             }
         }
 
@@ -235,6 +247,6 @@ public sealed class EntityWaitingScaleTests(ITestOutputHelper output)
         Check();
         foreach (var thing in things.Where(x => x.Tag is not null))
             Assert.True(table.Find(new EntityId(thing.Id))?.ByMod.GetValueOrDefault("a-mod")?["cfg"].Json == thing.Tag,
-                $"seed {seed}: tag {thing.Tag} of the thing at {thing.X} is gone\n{string.Join("\n", history)}");
+                $"seed {seed}: tag {thing.Tag} of the thing at {thing.X} is gone\n{Dump()}");
     }
 }
