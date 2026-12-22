@@ -6,7 +6,8 @@
 // computing with QueueUserAPC2(QUEUE_USER_APC_FLAGS_SPECIAL_USER_APC) when its probe at startup finds that the call is
 // accepted, and then has no second way. Wine 11 (seen in GE-Proton 11-16 and Wine 11.23) accepts it, but hands the APC over
 // only when the thread enters the system the next time. A loop that never does is never stopped, and every managed thread
-// waits for it: the server's step, the client's main thread, everything (the owner's freeze of 2026-12-22).
+// waits for it: the server's step, the client's main thread, everything (very likely the owner's freeze of
+// 2026-12-22: the same picture, but no managed stacks were taken there).
 //
 // Without QueueUserAPC2 the runtime takes its older way (SuspendThread, GetThreadContext, SetThreadContext), as on Windows
 // before 11 and as in every Wine before 11, which lacks the function. The runtime has no setting for it, so while it starts,

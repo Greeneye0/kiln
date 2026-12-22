@@ -763,6 +763,7 @@ public abstract class ConfigFile
             var read = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
             var missing = 0;
             ReadSection(_nodes, doc.RootElement, "", read, warnings, unknown, ref missing);
+            UpdateDefaults(text, read, write);
             _unknown = unknown;
             var changed = new List<string>();
             var pending = new List<string>();
@@ -802,6 +803,26 @@ public abstract class ConfigFile
             {
                 Log(LogLevel.Info, $"config {Id}: reloaded from the file: {(changed.Count == 0 && pending.Count == 0 ? "no changes" : string.Join(", ", changed.Concat(pending.Select(p => p + " (after restart)"))))}");
                 if (changed.Count > 0 || pending.Count > 0) Raise(changed, pending, ConfigChangeSource.File);
+            }
+        }
+    }
+
+    // An entry that stands in the file as an earlier Kiln wrote it, value and all ([EarlierDefault]), was never the admin's
+    // choice: it takes today's default. The rewrite puts today's comment above it, so this happens once (again where the old
+    // text comes back: a backup, an older Kiln in between, a file Kiln cannot write; a comment of the admin's holds in all three).
+    private void UpdateDefaults(string text, Dictionary<string, object?> read, bool write)
+    {
+        foreach (var (node, _) in _values)
+        {
+            if (node.EarlierDefaults.Length == 0 || !read.TryGetValue(node.Path, out var value)) continue;
+            foreach (var earlier in node.EarlierDefaults)
+            {
+                if (!ConfigSchema.ValueEquals(value, earlier.Value) || ConfigSchema.ValueEquals(value, node.Default) ||
+                    !ConfigComments.StandsWith(text, node.Path, ConfigSchema.EarlierBlock(node, earlier))) continue;
+                read[node.Path] = ConfigSchema.Copy(node, node.Default);
+                if (write)
+                    Log(LogLevel.Info, $"config {Id}: {node.Path} was {ConfigSchema.Format(node, value)}, an earlier Kiln's default nobody had changed; it is now {ConfigSchema.Format(node, node.Default)}, this version's. To keep the old value, set it again in {FilePath}, best with a comment of your own above it");
+                break;
             }
         }
     }

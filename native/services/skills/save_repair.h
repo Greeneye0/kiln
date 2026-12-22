@@ -234,8 +234,8 @@ inline Plan plan(const Graph& g, const uint32_t* ids, const uint8_t* level_bytes
 // kiln#395: the join check itself said "not linked to a root" of a list the login repair passed: a node past position 255 that the
 // repair kept a branch for is not learned after all, or another mod's check knows none of Kiln's bridges. What to take out before
 // that check is asked again. `listed`: plan_combined with unseen_learned false, so what the list says alone (through Kiln's
-// bridges). When that takes out nothing: the game's own walk, without shadow nodes and unseen ones. When neither takes a node out:
-// empty, and the "no" stands. A plan that isn't empty takes at least one node out of the list, so asking again ends.
+// bridges). When that takes out nothing: the game's own walk, without shadow nodes and unseen ones that aren't listed. When neither
+// takes a node out: empty, and the "no" stands. A plan that isn't empty takes at least one node out, so asking again ends.
 inline Plan rescue_plan(const Graph& g, Plan listed, const uint32_t* ids, const uint8_t* level_bytes, int slots) {
     if (listed.strip.empty()) listed = plan(g, ids, level_bytes, slots, false);
     if (listed.strip.empty()) return {};

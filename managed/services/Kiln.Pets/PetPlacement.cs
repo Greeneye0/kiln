@@ -93,11 +93,12 @@ internal static class PetPlacement
         s.Clear && s.Neighbours == 0;
 
     /// <summary>The first candidate that passes <see cref="Accept"/>, as its floor + 0.05 m; when each of them only has something
-    /// too near, the first with nothing within the footprint + <see cref="KeepAwayCrowded"/>; null when none (or the ground cannot
-    /// be read here: kiln.queries' ground ray is off, or its budget for this step is used up). A refused read only leaves its
-    /// spot out, and a failed one ends the search: a crowded spot found before either still answers. <paramref name="owner"/> and
-    /// <paramref name="pet"/> are never neighbours: the owner stands at the middle of every ring, and a pet caught up is
-    /// itself near the spot it is put on (19d §4.3a: EntitiesInSphere excludes the owner and the current pet).</summary>
+    /// too near, the one with the most room, more than the footprint + <see cref="KeepAwayCrowded"/> (the rays see voxels only:
+    /// room is all that keeps a body out of a wide prop); null when none (or the ground cannot be read here: kiln.queries' ground
+    /// ray is off, or its budget for this step is used up). A refused read only leaves its spot out, and a failed one ends the
+    /// search: a crowded spot found before either still answers. <paramref name="owner"/> and <paramref name="pet"/> are never
+    /// neighbours: the owner stands at the middle of every ring, and a pet caught up is itself near the spot it is put on
+    /// (19d §4.3a: EntitiesInSphere excludes the owner and the current pet).</summary>
     internal static WorldPosition? Find(WorldPosition near, double min, double max, PetDefinition def, PetCreatureInfo? creature, EntityId owner = default, EntityId pet = default)
     {
         if (!double.IsFinite(near.X) || !double.IsFinite(near.Y) || !double.IsFinite(near.Z)) return null;
@@ -106,6 +107,7 @@ internal static class PetPlacement
         var search = def.Movement.GroundSearchMeters;
         var height = DefaultHeight * def.Level.Scale;
         WorldPosition? crowded = null;
+        var room = FootRadius + KeepAwayCrowded;
         try
         {
             foreach (var c in Candidates(near, min, max))
@@ -129,7 +131,8 @@ internal static class PetPlacement
                 if (probe.Near(at, FootRadius + KeepAway, owner) is not { } found) continue;  // refused: counts as taken
                 var others = found.Where(e => !e.IsNone && e != owner && e != pet).ToList();
                 if (others.Count == 0) return spot;
-                if (crowded is null && others.All(e => probe.Origin(e) is { } p && p.DistanceTo(at) > FootRadius + KeepAwayCrowded)) crowded = spot;
+                var nearest = others.Min(e => probe.Origin(e) is { } p ? p.DistanceTo(at) : 0);  // unread: may be right here
+                if (nearest > room) (crowded, room) = (spot, nearest);
             }
         }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)

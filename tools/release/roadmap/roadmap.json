@@ -8821,6 +8821,12 @@
           "gamePending": true
         },
         {
+          "title": "Creative flight without a config change",
+          "text": "In Creative mode you can now turn on flight for your character right away. Before, a line in rules.json had to be changed first, in single player too.",
+          "area": "api",
+          "kind": "improved"
+        },
+        {
           "title": "One launcher at a time",
           "text": "Starting the launcher while it already runs now shows the running one. Before, a second full window could open.",
           "area": "launcher",
