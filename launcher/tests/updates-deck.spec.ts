@@ -47,10 +47,12 @@ async function pad(page: Page, button: string) {
   await emit(page, { kind: "button", button, pressed: false, repeat: false });
   await page.waitForTimeout(60);
 }
-/** The right stick pushed down for a moment. */
+/** The right stick held down for a moment: the reader sends its place again and again while it is held. */
 async function stickDown(page: Page, ms = 500) {
-  await emit(page, { kind: "axis", axis: "ry", value: 1 });
-  await page.waitForTimeout(ms);
+  for (let held = 0; held < ms; held += 40) {
+    await emit(page, { kind: "axis", axis: "ry", value: 1 });
+    await page.waitForTimeout(40);
+  }
   await emit(page, { kind: "axis", axis: "ry", value: 0 });
 }
 
@@ -396,6 +398,7 @@ test("Undo asks about changed data: keep today's, or use the data from before", 
   await seek(page, ".k-mi-pick button:nth-of-type(2)");
   await pad(page, "a");
   await expect(before).toBeChecked();
+  await expect(keep).not.toBeChecked();
   await seek(page, '[data-testid="undo-go"]');
   await pad(page, "a");
   await expect.poll(() => versionOf(page, "weather-plus")).toBe("1.4.2");
@@ -652,4 +655,128 @@ test("Classic look: Y keeps Cook again where it has it, and the selection menu r
   await pad(page, "b");
   await expect(modPage(page)).toHaveCount(0);
   await expect.poll(() => focused(page)).toBe("mod-kiln-new-items");
+});
+
+// ---------------------------------------------------------------- pictures
+
+/** Every way a mod can stand, so each screen has something on it. */
+const GALLERY: Mods = {
+  "kiln/new-items": { data: "changed", dataAlso: ["Solo"], notes: "## 1.1.0\n\n- Bronze tools craft faster.\n- New: a copper lantern.\n- Fixed the anvil's sound." },
+  "kiln/weather-plus": { offer: "1.5.0", fail: { code: "network", message: "connection reset" }, failTimes: 1 },
+  "kiln/big-stacks": { offer: "9.0.0", why: "needs-newer-kiln", kiln: "game" },
+  "kiln/shared-lib": { name: "Shared Library" },
+  "native/creative-mode": { offer: "9.0.0", pack: "Starter Pack" },
+  "native/hud-tweaks": { offer: "2.0.0", brings: ["shared-lib"] },
+  "native/free-cam": { offer: "2.0.0", fit: "unknown", sharedWithServer: true, dataTooBig: true },
+};
+
+async function language(page: Page, tag: string) {
+  await page.evaluate(async (t) => {
+    const api = (await import("/src/api/commands.ts")) as unknown as { appSettingsGet: () => Promise<Record<string, unknown>>; appSettingsSet: (s: unknown) => Promise<unknown> };
+    await api.appSettingsSet({ ...(await api.appSettingsGet()), language: t });
+    const i18n = (await import("/src/i18n/index.ts")) as unknown as { ensureLanguage: (p: string) => Promise<void>; setLanguage: (p: string) => void };
+    await i18n.ensureLanguage(t);
+    i18n.setLanguage(t);
+    localStorage.setItem("kiln.language", t);
+  }, tag);
+  await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toBe(tag);
+}
+
+for (const [width, height] of [[1280, 800], [1920, 1080]] as const) for (const tag of ["en", "de", "fr"]) {
+  test(`pictures of every screen, ${width}x${height}, ${tag}`, async ({ page }) => {
+    test.skip(process.env.SHOTS === "0");
+    test.setTimeout(150_000);
+    await page.setViewportSize({ width, height });
+    let n = 0;
+    const shot = async (name: string) => {
+      mkdirSync(SHOTS, { recursive: true });
+      await page.waitForTimeout(450); // dialogs rise in
+      await page.screenshot({ path: join(SHOTS, `${width}-${tag}-${String(++n).padStart(2, "0")}-${name}.png`) });
+    };
+    const closeWindow = async () => {
+      await pad(page, "b");
+      await expect(win(page)).toHaveCount(0);
+    };
+    const closePage = async () => {
+      await pad(page, "b");
+      await expect(modPage(page)).toHaveCount(0);
+    };
+    await open(page, { clean: true, weather: false, mods: GALLERY });
+    await language(page, tag);
+
+    await expect(page.locator(id("home-health"))).toContainText("4", { timeout: 15_000 });
+    await shot("home");
+    await modsScreen(page);
+    await shot("mods");
+    await openMod(page, "new-items");
+    await shot("page-offer");
+    await pad(page, "y");
+    await expect(win(page).getByTestId("update-go")).toBeFocused();
+    await shot("whats-new");
+    await closeWindow();
+    await closePage();
+    await openMod(page, "big-stacks");
+    await shot("page-needs-newer-kiln");
+    await closePage();
+    await openMod(page, "creative-mode", "native");
+    await shot("page-modpack");
+    await closePage();
+
+    await tab(page, "home");
+    await openList(page);
+    await shot("list");
+    await pad(page, "x");
+    await expect(win(page).getByTestId("update-go")).toBeVisible();
+    await shot("update-all");
+    await stickDown(page, 900);
+    await shot("update-all-end");
+    await pad(page, "x");
+    await expect(win(page).getByTestId("result-failed")).toBeVisible();
+    await shot("result");
+    await stickDown(page, 900);
+    await shot("result-end");
+    await closeWindow();
+    await shot("list-after");
+    await pad(page, "b");
+
+    await modsScreen(page);
+    await seek(page, id("mods-what-changed"));
+    await pad(page, "a");
+    await expect(win(page).getByTestId("history-entry").first()).toBeVisible();
+    await shot("what-changed");
+    await seek(page, '[aria-label$="New Items"]');
+    await pad(page, "a");
+    await expect(win(page).getByTestId("undo-window")).toBeVisible();
+    await shot("undo");
+    await seek(page, ".k-mi-pick button:nth-of-type(2)");
+    await pad(page, "a");
+    await seek(page, '[data-testid="undo-go"]');
+    await shot("undo-other-data");
+    await closeWindow();
+
+    await page.evaluate(() => (window as unknown as W).__kilnInstallMock.running(true));
+    await openMod(page, "weather-plus");
+    await pad(page, "a");
+    await expect(modPage(page).getByTestId("deck-waiting")).toBeVisible();
+    await shot("page-waiting");
+    await closePage();
+
+    await tab(page, "settings");
+    await seek(page, id("set-auto-updates"));
+    await pad(page, "a");
+    await expect(page.locator(id("set-auto-shared"))).toBeVisible();
+    await shot("settings");
+  });
+}
+
+test("pictures of a mod's page, Classic look", async ({ page }) => {
+  test.skip(process.env.SHOTS === "0");
+  await open(page, { look: "classic", clean: true, mods: GALLERY });
+  await modsScreen(page);
+  mkdirSync(SHOTS, { recursive: true });
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: join(SHOTS, "classic-1280-en-mods.png") });
+  await openMod(page, "weather-plus");
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: join(SHOTS, "classic-1280-en-page.png") });
 });

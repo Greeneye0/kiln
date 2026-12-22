@@ -1,6 +1,7 @@
 /* Mod updates on the Deck (./Frame.tsx, ./DeckUpdates.tsx). The desktop's pieces at the Deck's size: rem, big
    targets, and two classes above the looks' own button rules so both looks get them. */
-.deck .deck-dialog.k-mi-deck .deck-dialog-body { font-size: 1.25rem; }
+/* (scrolled text stops clear of the title) */
+.deck .deck-dialog.k-mi-deck .deck-dialog-body { font-size: 1.25rem; margin-top: -.25rem; padding-top: .5rem; }
 .deck .deck-dialog.k-mi-deck .k-mi { gap: 1rem; }
 .deck .deck-dialog.k-mi-deck .k-mi section, .deck .deck-dialog.k-mi-deck .k-mi-list { gap: .75rem; }
 .deck .deck-dialog.k-mi-deck .k-mi > *, .deck .deck-dialog.k-mi-deck .k-mi-list > * { flex-shrink: 0; }
@@ -27,13 +28,17 @@
 .deck .deck-dialog.k-mi-deck .k-toggle-track::after { top: .25rem; left: .25rem; width: 1.5rem; height: 1.5rem; }
 .deck .deck-dialog.k-mi-deck .k-toggle input:checked + .k-toggle-track::after { transform: translateX(1.75rem); }
 .deck .deck-dialog.k-mi-deck .k-toggle input:focus + .k-toggle-track { outline: .1875rem solid var(--k-gold-400); outline-offset: .1875rem; }
-.deck .deck-dialog.k-mi-deck .k-mi-option { min-height: 3.75rem; justify-content: center; padding: .75rem 1rem; border-radius: .75rem; font-size: 1.25rem; scroll-margin: 1rem; }
+.deck .deck-dialog.k-mi-deck .k-mi-option { min-height: 3.75rem; justify-content: center; padding: .75rem 1rem .75rem 3.25rem; border-radius: .75rem; font-size: 1.25rem; scroll-margin: 1rem; }
+/* which one is chosen shows without the focus on it */
+.deck .deck-dialog.k-mi-deck .k-mi-option::before { content: ""; position: absolute; left: 1rem; top: calc(50% - .625rem); width: 1.25rem; height: 1.25rem; box-sizing: border-box; border: .125rem solid var(--k-line-strong); border-radius: 50%; }
+.deck .deck-dialog.k-mi-deck .k-mi-option { position: relative; }
+.deck .deck-dialog.k-mi-deck .k-mi-option.on::before { border-color: var(--k-ember-400); background: radial-gradient(circle, var(--k-ember-400) 0 45%, transparent 55%); }
 
 /* a mod's page */
 .deck .k-mi-page { display: flex; flex-direction: column; align-items: stretch; gap: .75rem; flex-shrink: 0; }
 .deck .k-mi-page > .k-mi-update { align-self: flex-start; }
 .deck .k-mi-page .k-mi-update[aria-disabled="true"] { opacity: .7; }
-.deck .k-mi-page .deck-sec-head { margin: 0; }
+.deck .k-mi-page .deck-sec-head { margin: .5rem 0 0; }
 .deck .k-mi-page-line { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
 .deck .k-mi-page-line .k-mi-actions { margin: 0; }
 .deck .k-mi-page-choices { display: flex; flex-wrap: wrap; gap: .75rem; }
