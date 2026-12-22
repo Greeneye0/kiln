@@ -5,7 +5,8 @@
  * (kiln_assets.h registry_json). registry_generation(): the asset registry's generation, which moves with every change of a
  * layer (a registration, a removal, a binding, a revoke); kiln.content reads it from its tick, at most every 2 s, and writes
  * registry.json's "assets" member again when the file has an older one (registry/assets_section.h). Any thread, lock-free.
- * Resolved only through the KilnApi of kiln/services DLLs of this build (the core's kiln.internal. name rule, api.cpp).
+ * Resolved only through the KilnApi of kiln/services DLLs of this build (the core's kiln.internal. name rule, api.cpp) and the
+ * managed host's (Kiln.Audio asks for sound_take).
  *
  * carry_now(data, offset, length) (appended in 0.2.0-dev.32.14; check header.size): when `data` is the start of a served
  * copy kiln.assets keeps in step with the game's own (kiln_assets.h KILN_ASSET_PUT_GAME_LAYOUT), carries the game copy's
@@ -22,6 +23,11 @@
  * of the resource's type (no type information for it); with one, only the map's scalars are carried. A Kiln service that
  * knows a resource's layout from its own names declares what it reads (kiln.players: the knowledge rewards' amounts). Any
  * thread; never throws.
+ *
+ * sound_take(sound_guid) (appended in 0.2.0-dev.33.27; check header.size): what kiln.assets knows of the streamed blob of a
+ * SoundResource it serves, KILN_ASSETS_SOUND_*. UNKNOWN: no sound Kiln serves a blob for (a game sound, a take of 1 s or
+ * less), or a start where the game reads Kiln's blobs without Kiln seeing it (the content file on disk). UNREAD: no read of
+ * it was answered since the start, so no play of it can have been heard. Any thread.
  */
 #pragma once
 #include <stddef.h>
@@ -32,6 +38,11 @@
 #define KILN_ASSETS_INTERNAL_SERVICE "kiln.internal.assets"
 #define KILN_ASSETS_INTERNAL_VERSION 1u
 
+#define KILN_ASSETS_SOUND_UNKNOWN 0u
+#define KILN_ASSETS_SOUND_UNREAD 1u
+#define KILN_ASSETS_SOUND_READ 2u
+#define KILN_ASSETS_SOUND_REFUSED 3u /* the game will refuse its bytes (kiln.log says why) */
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -41,6 +52,7 @@ typedef struct KilnAssetsInternalApi {
     uint64_t(KILN_CALL* registry_generation)(void); /* 0: no registry */
     uint32_t(KILN_CALL* carry_now)(const void* data, size_t offset, size_t length); /* 0.2.0-dev.32.14 */
     uint32_t(KILN_CALL* carry_scalars)(const void* data, size_t offset, size_t length, size_t stride, size_t count); /* 0.2.0-dev.32.14 */
+    uint32_t(KILN_CALL* sound_take)(const uint8_t* sound_guid); /* 16 bytes; 0.2.0-dev.33.27 */
 } KilnAssetsInternalApi;
 
 #ifdef __cplusplus

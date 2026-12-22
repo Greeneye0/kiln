@@ -121,7 +121,7 @@ records = buffer("g_decalData", 224)                                          # 
 materials = buffer("g_decalMaterialData", 80)                                 # material 1: 0 is "not loaded"
 buffer("g_textureFeedbackBuffer", 4096)
 buffer("g_textureFeedbackConstants", 256)
-colour = image("g_sceneColor", RGBA32F, 16, None, kind=3)
+colour = image("g_sceneColor", RGBA32F, 16, None, kind=5)
 
 BINDLESS = 4
 next_texture = 1

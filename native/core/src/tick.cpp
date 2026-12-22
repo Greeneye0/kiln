@@ -39,6 +39,7 @@ void session_started(uint32_t world, uint32_t session);
 void post_edge(uint32_t world, uint32_t session, uint64_t step);
 void session_stopping(uint32_t world, uint32_t session);
 void tick_hops(uint32_t world);  // the managed host's queued tick hops of that world, bounded, before its Pre
+std::string running_text(double min_ms);  // mods' tasks whose body has run that long, for a log line; "" when none
 // Issue #49: the task pool's diagnostics window for this line; false when the pool does not exist
 // (the line then keeps its older shape). Never takes a pool lock. `world`: whose hop account the line
 // carries; `apply_only`: that account alone (the pool-wide parts ride on the line that drives the mods).
@@ -86,11 +87,14 @@ using WaitWorldJobsFn = void(__cdecl*)(uintptr_t world);
 WaitWorldJobsFn g_wait_jobs = nullptr;
 
 // The watch over hk_world_destroy's wait for a world's jobs (tick_watch.h): a thread started with the tick hook that only
-// logs "still waiting" while that wait lasts (sparsely); it never ends the wait or frees anything.
+// logs "still waiting" while that wait lasts (sparsely); it never ends the wait or frees anything. The same thread says
+// when the server world's step stands still while a mod's task runs (StepWatch). It is native, so .NET never stops it.
 WaitWatch g_wait_watch;
+std::atomic<uint64_t> g_steps[KILN_WORLD_KINDS]{};
 std::mutex g_watchdog_mu;
 std::condition_variable g_watchdog_cv;
 void wait_watchdog() {
+    StepWatch steps;
     for (;;) {
         {
             std::unique_lock lock(g_watchdog_mu);
@@ -98,6 +102,14 @@ void wait_watchdog() {
         }
         std::string line;
         if (g_wait_watch.due(now_ms(), &line)) KLOG_W("%s", line.c_str());
+        const uint64_t step = g_steps[KILN_WORLD_SERVER].load(std::memory_order_relaxed);
+        double still = 0;
+        if (!steps.due(worldinfo::server_world() != 0, step, now_ms(), &still)) continue;
+        // a second less: the task may have started within the last step, and this thread saw that step up to 250 ms late
+        if (const std::string tasks = tasks_svc::running_text(still - 1000); !tasks.empty()) {
+            steps.said();
+            KLOG_W("%s", StepWatch::line(step, still, tasks).c_str());
+        }
     }
 }
 bool g_post_warned = false;
@@ -200,7 +212,6 @@ const char* kKindName[KILN_WORLD_KINDS] = {"server", "prediction", "client"};
 
 // ---- world sessions (all kinds) ----
 std::atomic<uint32_t> g_sessions[KILN_WORLD_KINDS]{};
-std::atomic<uint64_t> g_steps[KILN_WORLD_KINDS]{};
 std::atomic<DWORD> g_kind_thread[KILN_WORLD_KINDS]{};
 std::atomic<int64_t> g_last_step_ms[KILN_WORLD_KINDS]{};
 std::atomic<uint32_t> g_generation{0};
@@ -1094,8 +1105,8 @@ bool install() {
         try {
             std::thread(&wait_watchdog).detach();
         } catch (...) {
-            KLOG_W("tick: no watchdog thread for the wait before a world's STOPPING; a wait that does not return is only "
-                   "named by its \"waiting for world jobs\" line");
+            KLOG_W("tick: no watchdog thread; a wait before a world's STOPPING that does not return is only named by its "
+                   "\"waiting for world jobs\" line, and a server step that stands still is not named");
         }
     }
     if (!g_hook.install(sim_step, reinterpret_cast<void*>(&hk_sim_step), "tick/SimStep")) {

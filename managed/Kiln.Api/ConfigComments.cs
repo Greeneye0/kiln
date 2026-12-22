@@ -401,6 +401,35 @@ internal static class ConfigComments
         return plain;
     }
 
+    /// <summary>Whether <paramref name="text"/> holds the key at <paramref name="path"/> once, with exactly the comment lines
+    /// <paramref name="block"/> above it and no other comment at it, nor one right below it (Kiln leaves an empty line there).
+    /// False for a text that cannot be taken apart.</summary>
+    public static bool StandsWith(string text, string path, string[] block)
+    {
+        try
+        {
+            var section = new ConfigCommentFile(text).Root;
+            ConfigCommentKey? key = null;
+            var below = new List<ConfigComment>();
+            foreach (var name in path.Split('.'))
+            {
+                if (section is null) return false;
+                var here = section.Keys.Where(k => string.Equals(k.Name, name, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (here.Count != 1) return false;
+                key = here[0];
+                var next = section.Keys.IndexOf(key) + 1;
+                below = next < section.Keys.Count ? section.Keys[next].Above : section.End;
+                section = key.Section;
+            }
+            return key is { After.Count: 0, Inside.Count: 0 } && (below.Count == 0 || below[0].BlankBefore) &&
+                key.Above.Select(c => c.Line).SequenceEqual(block);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Whether Kiln's JSON reader takes <paramref name="text"/> for one { ... } object.</summary>
     public static bool Readable(string text)
     {

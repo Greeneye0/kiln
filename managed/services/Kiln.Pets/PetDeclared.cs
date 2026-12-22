@@ -5,8 +5,9 @@
 //  - kiln:itemCosts: what each registered pet definition's revive charges (<definition>.revive): its item, as Kiln's
 //    declared registries name items, and its count. A snapshot of the definitions: nothing is quoted, taken or refunded.
 //  - kiln:clearance: the measured path clearance profile PetClearance accepts for each registered definition's pets where a
-//    server world runs: one of this game build whose body still matches, the server's before the defining mod's before
-//    Kiln's, a creature's before a body's (PetClearance.For). A creature profile by its creature's id and scale, a body
+//    server world runs: one whose body still matches, of this game build before any other (its row names the build it was
+//    measured on), the server's before the defining mod's before Kiln's, a creature's before a body's (PetClearance.For).
+//    A creature profile by its creature's id and scale, a body
 //    profile by a hash of its body and scale. A test's or the calibration lab's forced profile is no calibration: left out.
 // The pets' service tick gives them when a definition came, changed or went with its mod, and looks again every 10 s (a
 // clearance file, the game build, a body or an item's name can change). Unresolved costs wait for their item.

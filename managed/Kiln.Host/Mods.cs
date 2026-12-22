@@ -140,21 +140,24 @@ internal sealed class ModLoadContext(string id, string directory, Func<AssemblyN
     {
         if (name.Name is not { } n) return null;
         if (n == ApiAssembly.GetName().Name) return ApiAssembly;  // one shared API for every mod
-        if (library is not null && n.Equals("Kiln.Blocks", StringComparison.OrdinalIgnoreCase))
+        // A library that asks an applied block or provides a game function gets the service the host verified, or nothing.
+        if (library?.BlocksVersion is { } required && n.Equals("Kiln.Blocks", StringComparison.OrdinalIgnoreCase))
         {
-            if (n == "Kiln.Blocks" && library.BlocksVersion is { } required && name.Version == required &&
+            if (n == "Kiln.Blocks" && name.Version == required &&
                 string.IsNullOrEmpty(name.CultureName) && name.GetPublicKeyToken() is not { Length: > 0 } &&
                 LibraryTarget.BlockRefusal(required, target) is null) return target!.BlockService;
             throw new FileNotFoundException("Kiln.Blocks is unavailable for this library package.");
         }
-        if (library is not null && n.Equals("Kiln.Hooks", StringComparison.OrdinalIgnoreCase))
+        if (library?.HooksVersion is { } adapters && n.Equals("Kiln.Hooks", StringComparison.OrdinalIgnoreCase))
         {
-            if (n == "Kiln.Hooks" && library.HooksVersion is { } required && name.Version == required &&
+            if (n == "Kiln.Hooks" && name.Version == adapters &&
                 string.IsNullOrEmpty(name.CultureName) && name.GetPublicKeyToken() is not { Length: > 0 } &&
-                LibraryTarget.HooksRefusal(required, target) is null) return target!.HooksService;
+                LibraryTarget.HooksRefusal(adapters, target) is null) return target!.HooksService;
             throw new FileNotFoundException("Kiln.Hooks is unavailable for this library package.");
         }
-        if (library is not null) return null; // portable binding 1 resolves framework types from the runtime
+        // Portable binding 1: Kiln's services as for every mod, whatever version they say, and framework types from the
+        // runtime. Never another mod's assembly or a second one of its own.
+        if (library is not null && !KilnServiceAssemblies.Contains(n)) return null;
         // Kiln.Game: the build's own kiln/host/game/<side>-<sha12>/Kiln.Game.dll, else kiln/host's (GameTypes).
         if (n == GameTypes.AssemblyName && GameTypes.Load() is { } game) return game;
         // Kiln's service assemblies (kiln/host/Kiln.*.dll) are shared too: one copy in the host's context.
@@ -167,9 +170,15 @@ internal sealed class ModLoadContext(string id, string directory, Func<AssemblyN
                 return host.Assemblies.FirstOrDefault(a => a.GetName().Name == n) ?? host.LoadFromAssemblyPath(shared);
             }
         }
+        if (library is not null) return null;
         if (exports?.Invoke(name) is { } exported) return exported;
         return LoadOwn(n);  // null: framework from the default context
     }
+
+    /// <summary>The first of <paramref name="services"/> this Kiln does not ship, or null. Reads no assembly.</summary>
+    internal static string? MissingService(IEnumerable<string> services, string? directory = null) =>
+        services.FirstOrDefault(s => !File.Exists(System.IO.Path.Combine(directory ?? HostDirectory, s + ".dll")) &&
+                                     !(s == GameTypes.AssemblyName && GameTypes.Load() is not null));
 }
 
 /// <summary>What a mod without an <c>entryAssembly</c> runs: nothing. It is a mod like any other for the load order, the
@@ -828,6 +837,13 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             error = missing;
             return false;
         }
+        // A service this Kiln does not ship: said before any of its code runs, not by an exception in the middle of OnLoad.
+        if (candidate.LibraryImage is { } image && ModLoadContext.MissingService(image.Services) is { } service)
+        {
+            error = NewerRuntime.Explain(manifest.Id, service + ".dll", RuntimeName, manifest.BuiltWith);
+            if (candidate.Package is null) _host.Log(LogLevel.Error, error);  // a package's failure is logged once, by its caller
+            return false;
+        }
         ModFiles files;
         try { files = ContentFiles(candidate, staging: provisional); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -940,7 +956,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         catch (Exception e)
         {
             // its types reach for a Kiln member, type or assembly this runtime lacks: built against a newer Kiln
-            if (publication is not null)
+            if (publication is not null && NewerRuntime.MissingKilnMember(e) is null)
             {
                 error = $"mod {manifest.Id} {manifest.Version}: library construction failed. Check the entry type and its compatible bindings.";
                 LogLibraryDiagnostic(LogLevel.Error, error);
@@ -2183,7 +2199,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         catch (Exception e)
         {
             Fault(mod, what, mod.Library is not null && what == "OnLoad"
-                ? new InvalidOperationException("Library setup failed. Check declared bindings and the provider's setup.") : e);
+                ? new InvalidOperationException("Library setup failed. Check declared bindings and the provider's setup.") : e, cause: e);
             return false;
         }
         finally
@@ -2203,7 +2219,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         else LogLibraryDiagnostic(level, message);
     }
 
-    private void Fault(LoadedMod mod, string where, Exception e, bool alreadyLogged = false)
+    // cause: what was thrown when e only stands in for it (a library's setup). It is not shown, only searched for a Kiln member.
+    private void Fault(LoadedMod mod, string where, Exception e, bool alreadyLogged = false, Exception? cause = null)
     {
         var policy = _options.Faults;
         mod.Faults++;
@@ -2221,7 +2238,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         // A Kiln member this runtime lacks (the runtime throws when it compiles the method that uses it), or a missing or
         // changed one in a mod built with another beta: said once, plainly.
         if (mod.NeedsNewerRuntime == null &&
-            NewerRuntime.Reason(mod.Id, e, RuntimeName, mod.Manifest.BuiltWith, _options.KilnBuild) is { } reason)
+            NewerRuntime.Reason(mod.Id, cause ?? e, RuntimeName, mod.Manifest.BuiltWith, _options.KilnBuild) is { } reason)
         {
             mod.NeedsNewerRuntime = reason;
             LogLifecycle(mod, LogLevel.Error, reason);

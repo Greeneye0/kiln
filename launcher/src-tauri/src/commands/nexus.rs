@@ -381,20 +381,18 @@ fn launcher_exe() -> Result<std::path::PathBuf, Error> {
 /// `main` calls this when the launcher was started with a link (`--nxm <url>` or a bare `nxm://` argument), before Tauri
 /// and before the data folder's gates open (`state::dirs()` refuses until the beta copy is safe; up to 0.2.0-dev.31.3
 /// the link was lost here). Returns whether this process should start the UI: false when the link went to another
-/// game's handler or to the launcher that already runs.
+/// game's handler. Which launcher takes the link is crate::instance's to find out.
 pub fn nxm_entry(url: &str) -> bool {
     if !kiln_manage::nexus::enabled() { return disabled_nxm_entry(&LinkEnv::system(), url, &|line| launcher_log("nexus", line)); }
     enabled_nxm_entry(url, handler::platform().as_ref())
 }
 
-/// The link this process was started with while no launcher ran: held in memory until the window can take it
-/// (`start`), then given to it once.
+/// The link this process was started with: held in memory until this launcher's window can take it (`start`), then
+/// given to it once, or handed to the launcher that runs (`pass_on`).
 static HELD: Mutex<Option<String>> = Mutex::new(None);
 
 /// [`nxm_entry`] with Nexus on. Another game's link goes to the handler before Kiln (`handler.json` is only read). An
-/// Enshrouded link goes into the inbox of the launcher that runs, written only while the folder is free for it
-/// (crate::folder::handoff_dirs), and this process ends; else this start holds it for its own window (or finds it in
-/// the inbox, when that launcher ended meanwhile). An invalid link starts the window without it, as before.
+/// Enshrouded link is held. An invalid link starts the window without it, as before.
 fn enabled_nxm_entry(url: &str, platform: &dyn HandlerPlatform) -> bool {
     match nxm::game_of(url) {
         None => return true,
@@ -412,29 +410,19 @@ fn enabled_nxm_entry(url: &str, platform: &dyn HandlerPlatform) -> bool {
         launcher_log("nexus", "invalid Mod Manager Download link refused");
         return true;
     }
-    if let Some(d) = crate::folder::handoff_dirs() {
-        let r = catalog::root_of(&d);
-        match handler::find_instance(&r) {
-            Ok(handler::Found::Running) => match handler::queue_link(&r, url) {
-                Ok(_) => match handler::find_instance(&r) {
-                    // the running launcher takes it from the inbox
-                    Ok(handler::Found::Running) => return false,
-                    // it ended meanwhile: this start reads the inbox once its window is up
-                    Ok(handler::Found::Free(i)) => {
-                        *INSTANCE.lock().unwrap() = i;
-                        return true;
-                    }
-                    Err(_) => return true,
-                },
-                Err(e) => launcher_log("nexus", &format!("could not queue a link: {}", e.message)),
-            },
-            // no launcher runs: this one holds the lock from now on (read-only; none is made before the gate)
-            Ok(handler::Found::Free(i)) => *INSTANCE.lock().unwrap() = i,
-            Err(_) => {}
-        }
-    }
     *HELD.lock().unwrap() = Some(url.to_string());
     true
+}
+
+/// The link this process was started with, into the inbox of the launcher that runs. Nexus off and nobody to hand it to:
+/// that launcher's window says that Kiln did not open it.
+pub(crate) fn pass_on(d: &kiln_manage::paths::DataDirs) -> Result<Option<crate::instance::Queued>, Error> {
+    if NOTICE.lock().unwrap().is_some() {
+        use kiln_manage::crucible::links;
+        return Ok(Some((links::queue(d, links::UNKNOWN)?, || *NOTICE.lock().unwrap() = None)));
+    }
+    let Some(url) = HELD.lock().unwrap().clone() else { return Ok(None) };
+    Ok(Some((handler::queue_link(&catalog::root_of(d), &url)?, || *HELD.lock().unwrap() = None)))
 }
 
 // ---------------------------------------------------------------- Nexus off: Kiln's own leftovers
@@ -602,8 +590,11 @@ fn links_round(r: &std::path::Path) -> usize {
 /// ended since. Without that a second window stayed without a reader for good: a link handed to the launcher that
 /// ended, in its last moments before its next round, waited in the inbox for the next start, and the next start for a
 /// link opened another window. Read-only while the lock file is there (no permission change every round); never while
-/// the folder is held or the beta copy's gate is closed.
+/// the folder is held or the beta copy's gate is closed, or once this launcher is on its way out.
 fn reader(r: &std::path::Path) -> bool {
+    if crate::instance::leaving() {
+        return false;
+    }
     let mut inst = INSTANCE.lock().unwrap();
     if inst.is_some() {
         return true;
@@ -852,7 +843,7 @@ mod capability_tests {
         let s = nxm_start("cold", |_| {});
         assert!(crate::state::dirs().is_err(), "the production start: the gate is not open yet");
         let before = tree(&s.root);
-        assert!(enabled_nxm_entry(NXM, &FakeOs::default()), "no launcher runs: this one starts its window");
+        assert!(enabled_nxm_entry(NXM, &FakeOs::default()));
         assert_eq!(tree(&s.root), before, "nothing is written before the gate opens (no Nexus folder, lock or inbox)");
         // lib.rs after_snapshot
         s.gate.open();
@@ -870,15 +861,18 @@ mod capability_tests {
     }
 
     #[test]
-    fn an_nxm_link_for_the_running_launcher_goes_to_its_inbox_once_and_this_process_ends() {
+    fn an_nxm_link_for_the_running_launcher_goes_to_its_inbox_once() {
         if !kiln_manage::nexus::enabled() { return; }
         let s = nxm_start("warm", |_| {});
-        let running = handler::acquire_instance(&s.nexus).unwrap().expect("the running launcher's lock");
-        assert!(!enabled_nxm_entry(NXM, &FakeOs::default()), "the process started for the link ends");
-        assert!(HELD.lock().unwrap().is_none() && INSTANCE.lock().unwrap().is_none());
+        let d = kiln_manage::paths::DataDirs::at(s.root.clone());
+        assert!(pass_on(&d).unwrap().is_none());
+        assert!(enabled_nxm_entry(NXM, &FakeOs::default()));
+        let (file, forget) = pass_on(&d).unwrap().unwrap();
+        assert!(file.exists() && HELD.lock().unwrap().is_some(), "this start has it until the other one does");
+        forget();
+        assert!(HELD.lock().unwrap().is_none());
         assert_eq!(handler::take_links(&s.nexus), [NXM], "the running launcher's reader takes it, once");
         assert!(handler::take_links(&s.nexus).is_empty());
-        drop(running);
     }
 
     #[test]
@@ -932,7 +926,8 @@ mod capability_tests {
         assert!(exclusive.is_some());
         let running = handler::acquire_instance(&s.nexus).unwrap().unwrap();
         let before = tree(&s.root);
-        assert!(enabled_nxm_entry(NXM, &FakeOs::default()), "the window starts: it shows that the folder is held");
+        assert!(enabled_nxm_entry(NXM, &FakeOs::default()));
+        assert!(crate::instance::hand_over("0.2.0-dev", &[], true), "the window shows that the folder is held");
         assert_eq!(tree(&s.root), before);
         drop((running, exclusive, s));
         // links that are no Enshrouded mod file: the window starts without them, as before

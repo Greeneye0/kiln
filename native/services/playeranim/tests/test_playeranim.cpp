@@ -239,9 +239,10 @@ void definitions(const json& cases) {
         }
     }
     for (const json& k : cases["manifest"]) {
-        const std::string name = "manifest " + json(k["text"]).dump();
+        const std::string bytes = unhex(k["bytes"].get<std::string>());
+        const std::string name = "manifest " + json(bytes).dump(-1, ' ', false, json::error_handler_t::replace);
         try {
-            const ManifestFields f = read_manifest_text(k["text"].get<std::string>(), "kiln.mod.json");
+            const ManifestFields f = read_manifest_text(bytes, "kiln.mod.json");
             if (!k.contains("fields")) {
                 check(name, false, "read, but the Python " + (k.contains("error") ? "refuses: " + k["error"].get<std::string>() : "stops: " + k["crash"].get<std::string>()));
                 continue;

@@ -100,7 +100,7 @@ public static unsafe class UnlimitedFlightScenario
         Assert.Equal(BothFlags, env.LocalFlags);
         Assert.True(k.Run(() => RulesApi.Of(other.Entity).IsDefault));
         Assert.False(Creative.IsOn(host.Entity));
-        Assert.False(new RulesPolicy().AllowCharacterFlight);
+        Assert.False(k.Run(() => RulesApi.Of(host.Entity).CharacterFlight != CharacterFlightMode.Off));  // the glider only
         Ok(k.RunCommand(source, "unlimitedflight on"));
         Assert.Same(set, Own());
 

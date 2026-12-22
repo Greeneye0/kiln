@@ -51,6 +51,18 @@ test("an older launcher that does not answer is ended only after a confirmation"
   await expect(dialog(page)).toHaveCount(0);
 });
 
+test("a launcher that did not come forward when this start asked it: said at once, with the way on", async ({ page }) => {
+  await page.goto("/?peer=stuck#/settings/mods");
+  await expect(dialog(page)).toContainText("The other launcher did not come forward.");
+  await expect(dialog(page).getByRole("button")).toHaveText(["Quit", "Close it and continue"]);
+  await expect(dialog(page).getByRole("button", { name: "Quit" })).toBeFocused();
+  await dialog(page).getByRole("button", { name: "Close it and continue" }).click();
+  await expect(dialog(page)).toContainText("The other launcher does not answer.");
+  await dialog(page).getByRole("button", { name: "End it and continue" }).click();
+  await expect(dialog(page)).toHaveCount(0);
+  expect(await calls(page)).not.toContain("launcher_peer_show");
+});
+
 test("where it cannot be ended from here: close it yourself, then Try again", async ({ page }) => {
   await page.goto("/?peer=windows#/settings/mods");
   await dialog(page).getByRole("button", { name: "Close it and continue" }).click();

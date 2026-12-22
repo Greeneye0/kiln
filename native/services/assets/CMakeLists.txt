@@ -16,6 +16,7 @@ kiln_service(assets
     registry.cpp
     gate_binder.cpp
     util.cpp
+    ${CMAKE_SOURCE_DIR}/services/vfx/cook/contenthash.cpp
     ${CMAKE_SOURCE_DIR}/third_party/bc7enc/bc7enc.cpp
     ${CMAKE_SOURCE_DIR}/third_party/bc7enc/rgbcx.cpp
     ${CMAKE_SOURCE_DIR}/third_party/bc7enc/bc7decomp.cpp)

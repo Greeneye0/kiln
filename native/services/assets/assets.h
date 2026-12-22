@@ -330,10 +330,26 @@ private:
     EbrSlot* slot_ = nullptr;
     uint64_t fallback_epoch_ = 0;
 };
+// A streamed sound's blob (docs/kiln/services/assets.md "Sound blobs"). The game's sound loader keeps a blob only when the
+// game's own ContentHash of its bytes is the one the SoundResource names, so Kiln serves it under that hash. Process-lived,
+// like the blob bytes; sounds with the same bytes share one.
+struct SoundNote {
+    Guid16 sound;               // the first SoundResource that named it
+    HashK hash;                 // what the resource names, as Kiln serves it
+    uint32_t size = 0;
+    std::string refusal;        // why the game will refuse it; empty: it will not. Set before the note is published
+    std::atomic<bool> read{false};  // Kiln answered a read of it
+    std::atomic<bool> told{false};  // said once that the game reads Kiln's content file itself
+};
+constexpr uint32_t kSoundType = 0xdf74e485u;  // fnv1a("keen::SoundResource")
+void sound_note_read(SoundNote& note, uint64_t bytes);  // hk_ReadFile answered `bytes` of it; says so once
+bool content_reads_visible();                           // hooks.cpp: the game reads Kiln's container through Kiln's ReadFile
+uint32_t store_sound_take(const uint8_t guid[16]);      // KILN_ASSETS_SOUND_* (kiln_assets_internal.h)
 struct Extent {
     uint64_t offset;
     uint64_t size;
     const uint8_t* data;
+    SoundNote* note = nullptr;
 };
 struct ContentSnap {
     uint64_t gen = 0;

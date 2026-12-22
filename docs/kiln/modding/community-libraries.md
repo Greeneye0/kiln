@@ -167,7 +167,7 @@ for updating that mapping when the game changes.
 ### Package the provider
 
 A provider that uses `Attach` or `Create` needs the `Hooks` service. Consumers that use only
-the typed contract can leave it out. Omit `advanced` and `native` in new manifests.
+the typed contract can leave it out. They may still request it for hooks of their own. Omit `advanced` and `native` in new manifests.
 Enable `AllowUnsafeBlocks` for the classes generated from your sigdb files.
 In the [provider project](../../../managed/tests/LibraryFixtures/OrchardEngine/OrchardEngine.csproj),
 request the service and copy the mapping into the mod folder. For a server provider, put these
@@ -353,7 +353,7 @@ result types.
 
 The SDK checks the entire pinned contract, including members your project does not use. If a hash is stale, regenerate the pin from the selected archive. Public member rows and JSON object properties may be reordered. The order of fields inside a record remains part of its signature. The offline reader, generated test provider and consumer build all require one to 128 distinct public members.
 
-Set an optional package dependency only for a feature you can omit. Missing optional members leave the base mod usable. [Ledger](../../../mods/samples/Community/Ledger/LedgerMod.cs) checks its subscription and keeps its own tick. A present optional package must still satisfy the existing package version rule. Binding 1 accepts one private entry assembly using the supported platform and Kiln API references. Keep a CLR integration in a separate required adapter. A hidden optional assembly reference in the base DLL fails package checks.
+Set an optional package dependency only for a feature you can omit. Missing optional members leave the base mod usable. [Ledger](../../../mods/samples/Community/Ledger/LedgerMod.cs) checks its subscription and keeps its own tick. A present optional package must still satisfy the existing package version rule. The package holds one DLL of your own. See [what your DLL may use](#what-your-dll-may-use) for the assemblies it can refer to. A hidden optional assembly reference in the base DLL fails package checks.
 
 For example, Ledger can start without Market. If you then add Market 3.0,
 Ledger's `^2.3` requirement keeps the incompatible package from starting.
@@ -408,6 +408,93 @@ When several dependencies conflict, the host lists the incompatible package
 ranges and required member mismatches together. Start with the named versions
 and fields. For an indirect failure, follow the dependency chain in the state
 report to the last provider. Check that provider's own report for the mismatch.
+
+## What your DLL may use
+
+A mod with a contract uses Kiln like any other mod. Name the services you need in `KilnServices`, whether the mod
+provides members, uses them or does both.
+
+* **Every service the SDK offers is allowed,** such as `Vfx`, `World`, `Players`, `Blocks` and `Hooks`. The package never
+  contains Kiln's DLLs. The running Kiln supplies them.
+* **Another mod's DLL is refused** with `KILN042`, and so is a second DLL in your package. Use the other mod's contract.
+* **Two uses need more than the service.** `Blocks.Query` and `PlanQuery` need clients `kiln` or `mod` and an imported
+  [block query](#ask-about-a-compiled-block). Providing a `gameFunction` binds the mod to the host's own Hooks service.
+
+Kiln 0.2.0-dev.33.26 and older refuse a contract mod that uses these services. Ask for 0.2.0-dev.33.27 in `kiln.mod.json`:
+
+```json
+"dependencies": { "kiln": ">=0.2.0-dev.33.27" }
+```
+
+The build warns with `KILN044` and prints this line when your manifest still allows an older Kiln. If a player's Kiln has no
+service of that name, the mod does not load, and `kiln.log` names the mod and the service.
+
+## Share visual effects
+
+A library can keep the effects and let other mods play them. This one has the ID `sparks`, its
+[VFX blocks](vfx.md) and `<KilnServices>Vfx;World</KilnServices>`. It provides one member:
+
+```json
+{
+  "name": "api.play", "version": "1.0.0", "kind": "call",
+  "role": "authority", "thread": "serverTick", "scope": "world", "effect": "query",
+  "input": { "fields": [
+    { "name": "effect", "type": "text", "maxBytes": 64 },
+    { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" }, { "name": "z", "type": "f32" },
+    { "name": "tint", "type": "u32" }, { "name": "size", "type": "f32" }, { "name": "speed", "type": "f32" }
+  ] },
+  "output": "bool", "units": "played"
+}
+```
+
+`effect: "query"` is right here: the call changes nothing in the world. The provider plays the effect with Kiln's own call.
+
+```csharp
+public override void OnLoad() => Context.Libraries.Provide(Sparks.Api.Play, Play);
+
+private LibraryAnswer<bool> Play((string effect, float x, float y, float z, uint tint, float size, float speed) ask)
+{
+    var tint = new Color((byte)(ask.tint >> 16), (byte)(ask.tint >> 8), (byte)ask.tint);
+    var handle = Vfx.PlayAt(VfxId.Named(Context, ask.effect), new WorldPosition(ask.x, ask.y, ask.z),
+        parameters: new VfxParams().Set("color", tint).Set("size", ask.size).Set("speed", ask.speed));
+    return LibraryAnswer<bool>.Accept(!handle.IsNone);
+}
+```
+
+The mod that uses it declares the dependency and the member, adds `sparks.contract.json` as a `KilnLibraryReference` and
+binds the key. It needs no DLL of the library. This one requests `World` and `Chat` for its own command.
+
+```csharp
+private LibraryBinding<(string effect, float x, float y, float z, uint tint, float size, float speed), bool> _play;
+private readonly Queue<WorldPosition> _bursts = new();
+
+public override void OnLoad()
+{
+    _play = Context.Libraries.Bind(Sparks.Api.Play);
+    Context.Tick.Pre += OnTick;
+    Commands.Register("burst", ctx => { if (World.Position(ctx.Source.Player) is { } at) _bursts.Enqueue(at); });
+}
+
+private void OnTick(in TickInfo tick)
+{
+    while (_bursts.TryDequeue(out var at))
+    {
+        var reply = _play.TryCall(Context.Libraries.World, ("burst", (float)at.X, (float)at.Y, (float)at.Z, 0x40A0FF, 2f, 0.5f));
+        if (!reply.Succeeded) Log.Warn($"{reply.Reason} {reply.Remedy}");
+    }
+}
+```
+
+* **Call from your mod's own tick** (`Context.Tick`). A call straight from a chat command, a key press or a game event is
+  refused with `UnauthorizedOrigin`. Remember what to play and play it in the next tick, as above.
+* **A record has at most seven fields.** To pass more, use one text field such as `"tint=#40a0ff size=2 count=3"` and read it
+  in the provider.
+* **One member runs on one side.** For effects that a joined client starts for its own player, add a second member with the
+  role `client` and the thread `clientTick`.
+* **The effects belong to the library,** not to the mod that asked. An effect that runs until it is stopped ends when the
+  library unloads or reloads, and it goes on when only the mod that asked unloads. `Context.Libraries.Caller` names that mod
+  inside the handler: keep the name and stop the effect once `Mods.IsLoaded` says the mod is gone. To let the mod stop it
+  sooner, return a number and provide a second member that takes it.
 
 ## Choose the right kind
 

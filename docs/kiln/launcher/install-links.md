@@ -67,7 +67,8 @@ by the crate's tests and the page's own check.
 ## What the player sees
 
 1. **The click.** The browser may ask whether to open Kiln Launcher. If the launcher is running, the link goes to it
-   (the new process ends at once); if not, it starts and takes the link once its data folder is ready.
+   and its window comes forward (the new process ends); if not, it starts and takes the link once its data folder is
+   ready. A kiln: link this version does not know ends here: a dialog says that Kiln cannot open it.
 2. **The first look.** A dialog: "A link asks Kiln to install a mod from `<site>`", the full address, and whether the
    link names a checksum. A site Kiln does not know gets a warning to go on only if the player trusts whoever shared the
    link. Nothing has been downloaded yet. Buttons: **Download and check** and **Cancel**.
@@ -146,7 +147,8 @@ server and posts. Do not put them on Nexus Mods pages: that site's rules don't a
 
 ## Registration
 
-The `kiln:` scheme is registered each time the launcher starts (release builds):
+The `kiln:` scheme is registered each time the launcher starts (release builds; of several launchers, the one started
+last has it):
 
 | System | How | Notes |
 |---|---|---|

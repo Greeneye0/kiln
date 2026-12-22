@@ -824,7 +824,7 @@ public static partial class Build
     public static IReadOnlyList<PlacedProp> Props(CellBox box, PropFilter filter = PropFilter.Placed) =>
         Props(CornerOf(box.Min), CornerOf(box.End), filter);
 
-    private static unsafe PlacedProp ToProp(BuildNative.PropInfo* p) => new(new EntityId(p->Entity), BuildNative.ReadGuid(&p->Template),
+    internal static unsafe PlacedProp ToProp(BuildNative.PropInfo* p) => new(new EntityId(p->Entity), BuildNative.ReadGuid(&p->Template),
         BuildNative.Utf8Z(p->Name, 128), p->Position.ToPosition(), new Quaternion(p->Rotation[0], p->Rotation[1], p->Rotation[2], p->Rotation[3]),
         new Vector3(p->Scale[0], p->Scale[1], p->Scale[2]), p->ItemId, (TemplateKind)p->Kind, (PropFlags)p->Flags);
 

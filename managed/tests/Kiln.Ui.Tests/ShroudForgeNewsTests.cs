@@ -136,7 +136,7 @@ public sealed class ShroudForgeNewsTests : IDisposable
     {
         // a scanner or backup tool holding the file for a moment: that is no reason to keep "no news" until ShroudForge
         // writes the file again
-        if (OperatingSystem.IsWindows()) return;
+        if (OperatingSystem.IsWindows()) Assert.Skip("Unix file modes; Windows has none");
         State(Event("altar-cleanup", "result", "Found", "Press again", 100));
         File.SetUnixFileMode(StatePath, UnixFileMode.None);
         try
@@ -144,7 +144,7 @@ public sealed class ShroudForgeNewsTests : IDisposable
             try
             {
                 using (File.OpenRead(StatePath)) { }
-                return;  // root reads it all the same: nothing to show here
+                Assert.Skip("this user reads a file without read permission (root): no failing read to test with");
             }
             catch (UnauthorizedAccessException) { }
             Assert.Empty(ShroudForgeNews.Reload());

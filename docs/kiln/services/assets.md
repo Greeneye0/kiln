@@ -482,9 +482,9 @@ never drawn from the model at run time. So a mod that changes a model ships the 
   container (during resource-system init); a `texture` entry is queued at boot and applied when the resource service
   appears (it must read the vanilla texture first) — all still before the UI draws.
 - A new resource gets a synthetic handle and joins its type's list; an override keeps the game's handle and swaps the
-  bytes. A new content blob's hash is `SHA-256(bytes)[0:12]` + the size; an override reuses the game's hash. The game
-  does not re-hash ordinary content at run time, so mod blobs are accepted. Shader code is the exception: the pipeline streamer checks it
-  against the real `ContentHash` ([docs/re/vfx.md](../../re/vfx.md) §6.3).
+  bytes. A new content blob's hash is `SHA-256(bytes)[0:12]` + the size; an override reuses the game's hash. Textures
+  and models work under that key. Shader code and streamed sounds are checked against the real `ContentHash`: VFX
+  cooks compute it ([docs/re/vfx.md](../../re/vfx.md) §6.3), sounds are handled as below.
 - **An override of a resource another mod made** works as one of a game resource does, in either load order: it is served in its
   place, under the handle the game has, and the resource is listed once. Among several overrides the order is the one for a game
   resource. The override removed, the first mod's bytes are served again; the mod that made the resource unloaded, the resource is
@@ -495,6 +495,22 @@ never drawn from the model at run time. So a mod that changes a model ships the 
 - Icons registered after boot become visible within a few UI frames (kiln.assets makes the cache refill once there is
   room). Overrides of a resource the game already uploaded (a UI texture, a streamed mesh) apply at the next load/
   eviction — so put visual overrides in assets.json.
+
+### Sound blobs (0.2.0-dev.33.27)
+The game's sound loader checks a streamed take's bytes against the `ContentHash` its SoundResource names, and drops the
+sound without a line when they differ ([docs/re/audio.md](../../re/audio.md) 3.4). When a SoundResource that names a
+blob Kiln serves is registered, kiln.assets serves the same bytes under the game's hash too and writes that hash into its
+copy of the resource. Mods change nothing and cooked packages need no new cook; the SHA key still works for whoever uses
+it, and removing the blob removes both. A resource may come before its blob: it is served with the game's hash from the
+moment the blob is there.
+
+A blob override of one of the **game's own** sounds (its hash, other bytes) cannot play: the game's SoundResource still names
+the old hash, and the loader refuses the new bytes. Override the SoundResource instead, with a blob of your own; soundcook's
+override takes do that.
+
+kiln.log says once per blob what the game did with it: `assets: sound <key>: the game asked for its blob <hash>:
+answered N of M bytes`, or a warning with the reason it will not play. Where the game reads Kiln's content file itself
+(the I/O ring), Kiln cannot see the read and says that instead. Nothing is logged per play.
 
 ### The game's I/O ring (0.2.0-dev.32.37)
 

@@ -160,8 +160,15 @@
       "writes": [
         {
           "what": "restore the HUD texture, shader, flags and material binding after the map pass and unwind a verified outstanding sub-layer after a fault",
-          "via": ["ui/SubLayerPop"],
-          "constants": ["ui/owner.ctx", "map/canvas.layer_depth", "map/canvas.layer", "map/canvas.active_command"],
+          "via": [
+            "ui/SubLayerPop"
+          ],
+          "constants": [
+            "ui/owner.ctx",
+            "map/canvas.layer_depth",
+            "map/canvas.layer",
+            "map/canvas.active_command"
+          ],
           "at": "native/core/src/services/ui_map_canvas.cpp:470-498"
         },
         {

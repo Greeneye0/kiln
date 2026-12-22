@@ -114,14 +114,9 @@ public sealed unsafe class ItemIconPathTests : IDisposable
         const string json = """{"items":{"gem":{"name":"Gem","visual":{"icon":"icons/gem.png"}}}}""";
         File.WriteAllText(block, json);
         File.Delete(Path.Combine(real, "icons", "gem.png"));
-        try
-        {
-            Directory.CreateSymbolicLink(_dir, real);
-            File.CreateSymbolicLink(Path.Combine(real, "icons", "gem.png"), Path.Combine(_root, "outside.png"));
-            File.CreateSymbolicLink(Path.Combine(real, "blocks", "linked.json"), block);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
-        { Assert.Skip("this platform or account cannot create links: " + e.Message); }
+        TestLinks.Directory(_dir, real);
+        TestLinks.File(Path.Combine(real, "icons", "gem.png"), Path.Combine(_root, "outside.png"));
+        TestLinks.File(Path.Combine(real, "blocks", "linked.json"), block);
         var mod = NewMod();
         BlockJson.LoadMod(mod, _dir);
         Assert.Empty(mod.Errors);
@@ -146,9 +141,7 @@ public sealed unsafe class ItemIconPathTests : IDisposable
             { PhysicalDirectory = _dir };
         files.Register();
         ModsBackend.Current = new FakeMods(new ModEntry(Id, Id, "1.0.0", source, ModSide.Both, ModState.Loaded, null, [], 0, null));
-        try { File.CreateSymbolicLink(Path.Combine(_dir, "icons", "linked.png"), Path.Combine(_dir, "icons", "gem.png")); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
-        { Assert.Skip("this platform or account cannot create links: " + e.Message); }
+        TestLinks.File(Path.Combine(_dir, "icons", "linked.png"), Path.Combine(_dir, "icons", "gem.png"));
         var mod = NewMod();
         Compiler.Define(mod, "linked", new ItemBlock { Name = "Linked", Visual = new VisualBlock { Icon = "icons/linked.png" } });
         Assert.Null(IconSent($"{Id}.linked"));
@@ -460,7 +453,7 @@ public sealed unsafe class ItemIconPathTests : IDisposable
     [Fact]
     public void Lexical_escapes_and_missing_icons_are_refused_but_folder_links_are_followed()
     {
-        File.CreateSymbolicLink(Path.Combine(_dir, "icons", "link.png"), Path.Combine(_root, "outside.png"));
+        TestLinks.File(Path.Combine(_dir, "icons", "link.png"), Path.Combine(_root, "outside.png"));
         var outside = Path.Combine(_root, "outside.png").Replace("\\", "\\\\");
         var mod = Load($$"""
             { "format": 1,
@@ -585,7 +578,7 @@ public sealed unsafe class ItemIconPathTests : IDisposable
             ["modifies"] = new JsonObject { ["max-health"] = 10 },
             ["game"] = new JsonObject { ["from"] = new JsonArray("0x8efcc472"), ["offset"] = new JsonArray(170, 0) } }.ToJsonString();
         var (dir, staged) = BootMod(d => Assert.True(d.DefineJson("talents", "talent", json).Ok));
-        File.CreateSymbolicLink(Path.Combine(dir, "icons", "link.png"), Path.Combine(_root, "outside.png"));
+        TestLinks.File(Path.Combine(dir, "icons", "link.png"), Path.Combine(_root, "outside.png"));
         var node = Assert.Single(LowerBoot(dir, staged)["docs"]!["skills"]!.AsArray())!["document"]!["nodes"]![0]!;
         var expected = icon == "icons/link.png" ? Path.Combine(dir, "icons", "link.png") : null;
         Assert.Equal(expected, (string?)node["iconFile"]);
@@ -621,9 +614,9 @@ public sealed unsafe class ItemIconPathTests : IDisposable
         {
             for (var i = 0; i < names.Length; i++) Assert.True(d.Define(names[i], Block(i)).Ok);
         }, real);
-        File.CreateSymbolicLink(Path.Combine(real, "icons", "link.png"), Path.Combine(_root, "outside.png"));
+        TestLinks.File(Path.Combine(real, "icons", "link.png"), Path.Combine(_root, "outside.png"));
         var mods = Path.Combine(_root, "linked-mods");
-        Directory.CreateSymbolicLink(mods, library);
+        TestLinks.Directory(mods, library);
         var dir = Path.Combine(mods, Boot);   // the folder as the boot phase names it: through the link
         var lowered = LowerBoot(dir, staged);
         Assert.Equal(names.Select(n => $"items/{n}"), lowered["definitions"]!.AsArray().Select(x => (string)x!));   // an icon never keeps the item out

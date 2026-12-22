@@ -234,6 +234,30 @@ one thread (main) is **[hyp]**, to log in a real client.
     1, Fr_Fr 2, Es_Es 3, Zh_Cn 4, **other languages → English**; empty slot → no sound; `SoundStart(sys, 0,
     mgr+0x18, &container, {pos, volume mgr+0x708})`); lore queue `0x1233660` (durations × 10 ms).
 
+### 3.4 Loading a sound: a streamed take's bytes are checked **[dis]**
+The loader (client 27410447 `0x109ecb0`; 26430625 `0x1076620`) reads a streamed take's blob (`streamedData.hash`)
+through the content service (slot +0x808), then recomputes `keen::ContentHash` over the bytes it read (call
+`0xfbfa90` at `0x109ee29`; the hash: docs/re/vfx.md §6) and compares all four words with the resource's
+(`0x109ee37`–`0x109ee5b`). A mismatch sets the sound's state to failed (3, `0x109ee70`) with no log line: every play is
+silent. Its instance never ends either: the mixer's voice function (`0x107d850`) returns before it advances the take or sets
+the voice's ended flag (+4, bit 3) while the take is not in state 4, which fits what clients showed. Inline data (1 s or
+less) is not read this way. Of the game's own streamed SoundResources, every one tried carries `keen::ContentHash` of its
+blob (three samples of 32 to 40; whole and broken 16- and 64-byte lengths, up to over 1.5 MB), and none of the 40 compared
+the SHA-256 rule **[data]**.
+So a mod's SoundResource must be served naming that hash (kiln.assets does it since 0.2.0-dev.33.27,
+docs/kiln/services/assets.md "Sound blobs"), and a blob override of a game sound with other bytes is refused too:
+override the SoundResource instead.
+
+**Cue pitch.** The start (`0x109bf30`) picks `pitch + uniform(−pitchRandomness, +pitchRandomness)` from the
+SoundContainerResource, clamps it to ≥ 0.01 and hands it to the audio thread unchanged (voice +0x34 → parameters
++0x14, `0x1077eb0`); the "Instance Pitch" setter (`0x10956c0`) writes the same field. The audio thread's update message
+(`0x109de30`, pitch at message +0x28) makes it the target of the voice's ramp at +0x48 (`0x109e0d6`, reached in 16 ms).
+
+**Pitch is playback speed [dis].** The voice function multiplies `framesPerSecond` by that ramp's value (`0x107db80`..
+`0x107dbb2`) and gives the product to the resampler (`0x1090f40`) as the source rate, against 48,000 for the output. The
+source frames it used up move the take's position (`0x107e19b`), and the voice ends when the position reaches `frameCount`.
+So a take lasts `frameCount / 48,000 / pitch` seconds: 0.7 is 1.43 times as long and lower, 1.4 is 0.71 times as long.
+
 ## 4. Playback paths
 
 | What | Trigger (where it runs) | Path | Tag |
@@ -295,8 +319,9 @@ Needs, on every Kiln **client** (server: nothing, or the `VoiceoverResource` for
 1. `SoundResource` bytes (new GUID): format FramelessQOA, `framesPerSecond` 48000 (anything else fails to load),
    `frameCount`, `duration`, inline `data` for ≤ 48,000 frames or `streamedData` = a content blob of the QOA bytes
    (category 3016399412 like the game's);
-2. the blob (kiln.assets `blob` entry; its `ContentHash` patched into `streamedData.hash` with assets.json's
-   `patch` rule, or computed by the cooker: `{size, sha256[0:12]}`);
+2. the blob (kiln.assets `blob` entry; its key patched into `streamedData.hash` with assets.json's `patch` rule, or
+   computed by the cooker: `{size, sha256[0:12]}`). The game checks a streamed take against `keen::ContentHash`
+   instead (§3.4); kiln.assets serves the resource with that hash, so a mod does nothing about it;
 3. a `SoundContainerResource` (new GUID) with one or more entries → the sound GUIDs, plus scene, volume, pitch,
    distances, loop, limits. This GUID is what everything plays;
 4. something that plays it: a Kiln API call (§4 "What a Kiln client service can call"), or game data that

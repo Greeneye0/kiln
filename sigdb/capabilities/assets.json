@@ -53,12 +53,12 @@
         {
           "site": "enshrouded IAT KERNEL32.dll CreateFileW / CreateIoCompletionPort / ReadFile (patch_iat)",
           "mode": "steer",
-          "at": "native/services/assets/hooks.cpp:1345-1347"
+          "at": "native/services/assets/hooks.cpp:1348-1350"
         },
         {
           "site": "enshrouded IAT KERNEL32.dll GetProcAddress (I/O ring gate)",
           "mode": "steer",
-          "at": "native/services/assets/hooks.cpp:1382"
+          "at": "native/services/assets/hooks.cpp:1385"
         }
       ],
       "writes": [
@@ -90,7 +90,7 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/assets.json:116",
-        "native/services/assets/hooks.cpp:1284-1371",
+        "native/services/assets/hooks.cpp:1287-1374",
         "native/services/assets/hooks.cpp:266-298",
         "native/services/assets/hooks.cpp:455-523"
       ],
@@ -440,12 +440,12 @@
           "literals": [
             "native/services/assets/assets.h:100 DataSpan (see assets.resources)"
           ],
-          "at": "native/services/assets/assets.cpp:1673"
+          "at": "native/services/assets/assets.cpp:1680"
         }
       ],
       "evidence": [
         "native/core/abi/services/kiln_assets.h:58",
-        "native/services/assets/assets.cpp:1622-1670"
+        "native/services/assets/assets.cpp:1629-1677"
       ],
       "confidence": "checked",
       "note": "the table is published also when the hooks are off (safe idle or a failed install); each op then answers unavailable."
@@ -496,8 +496,8 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/services/assets/kiln_assets_internal.h:32-44",
-        "native/services/assets/assets.cpp:1673"
+        "native/services/assets/kiln_assets_internal.h:38-50",
+        "native/services/assets/assets.cpp:1680"
       ],
       "confidence": "checked",
       "note": "one function: the asset registry's generation counter (Kiln state, no game memory)."

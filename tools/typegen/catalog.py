@@ -226,7 +226,7 @@ def dump(side, exe, out):
     path = os.path.join(out, side, f"{sha}.json")
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps(doc, indent=1) + "\n")
-    print(f"catalog: {path}: {len(progs)} programs, {sum(1 for p in progs if p['flags'] & CLIENT_FLAG)} with flag 0x1, "
+    print(f"catalog: {path.replace(os.sep, '/')}: {len(progs)} programs, {sum(1 for p in progs if p['flags'] & CLIENT_FLAG)} with flag 0x1, "
           f"{sum(1 for p in progs if not p['update'])} with no update")
     return 0
 
@@ -293,7 +293,7 @@ def check(paths):
         paths = sorted(os.path.join(dp, f) for dp, _, fs in os.walk(OUT) for f in fs if f.endswith(".json"))
     errs, by_sha = [], {}
     for path in paths:
-        where = os.path.relpath(path, ROOT) if os.path.isabs(path) else path
+        where = (os.path.relpath(path, ROOT) if os.path.isabs(path) else path).replace(os.sep, "/")  # the same text on every OS
         try:
             with open(path, "rb") as f:
                 raw = f.read()

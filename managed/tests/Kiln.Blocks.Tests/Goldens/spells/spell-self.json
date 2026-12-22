@@ -27,7 +27,7 @@
         "maxStackSize": 500,
         "itemLevelRange.minLevel": 1,
         "itemLevelRange.maxLevel": 1,
-        "equipment.placedEntityLocalSpawnVelocity.z": 0,
+        "equipment.placedEntityLocalSpawnVelocity.z": 0.001,
         "damageSetup.speedMod": 1,
         "damageSetup.dmgMod": 0.045454545454545456,
         "damageSetup.distribution.physicalCutDamage": 0,

@@ -1,11 +1,9 @@
 //! OS file opens use the same UI drop path: .kiln mods go to the active profile; .kilnpack goes to Crucible's preview.
 //! A double-click starts the launcher with the file (Windows `"<launcher>" "%1"`, the NSIS installer's association;
-//! Linux `Exec=... %f`, the deb's and the AppImage's entries): when a launcher already runs, the file goes into its
-//! inbox (`<data>/mod-file-inbox/`) and this process waits for a reader to claim it before ending; if that launcher
-//! exits first, this start reclaims the file for its own window. With no running launcher it keeps it in memory. Either way
+//! Linux `Exec=... %f`, the deb's and the AppImage's entries): this start keeps it in memory for its own window or,
+//! when a launcher already runs (crate::instance), puts it into that one's inbox (`<data>/mod-file-inbox/`). Either way
 //! the window takes it with [`mod_package_files`] (shell/drop.tsx, every second) and hands it to the same flow as a
-//! drop onto the window. Readers and the reclaiming start all take a queued file through one `Claim`, so exactly one
-//! of them has it.
+//! drop onto the window. Readers take a queued file through one `Claim`, so exactly one of them has it.
 use kiln_manage::{Error, paths::DataDirs};
 use std::{path::{Path, PathBuf}, sync::Mutex};
 static HELD: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -36,50 +34,24 @@ pub(crate) fn opened(urls: &[tauri::Url]) {
     }
 }
 
-/// Before the data gate: only hand off to a running launcher when its folder explicitly permits it. Otherwise keep
-/// the path in memory for this window, as kiln:// links do. No package is opened or code loaded here.
-pub fn entry(path: &str) -> bool {
-    if let Some(d) = crate::folder::handoff_dirs() && hand_off(&d, path) {
-        return false;
-    }
+/// Before the data gate: the file stays in memory, as kiln:// links do. No package is opened or code loaded here.
+pub fn entry(path: &str) {
     HELD.lock().unwrap().push(path.into());
-    true
 }
 
-/// True: the launcher that runs with `d` (it holds Crucible's instance lock) has the file in its inbox. False: none
-/// runs, the inbox could not be written, or that launcher ended while the file was queued (then the file is taken back,
-/// as kiln:// links do, so it never waits in the inbox for a later start).
-fn hand_off(d: &DataDirs, path: &str) -> bool {
-    hand_off_with(d, path, || std::thread::sleep(std::time::Duration::from_millis(25)))
+/// The file this process was started with, into the inbox of the launcher that runs.
+pub(crate) fn pass_on(d: &DataDirs) -> Result<Option<crate::instance::Queued>, Error> {
+    let Some(path) = HELD.lock().unwrap().first().cloned() else { return Ok(None) };
+    Ok(Some((queue(d, &path)?, || HELD.lock().unwrap().clear())))
 }
 
-fn hand_off_with(d: &DataDirs, path: &str, mut wait: impl FnMut()) -> bool {
-    use kiln_manage::crucible::links::{Found, find_instance};
-    if !matches!(find_instance(d), Ok(Found::Running)) {
-        return false;
-    }
+fn queue(d: &DataDirs, path: &str) -> Result<PathBuf, Error> {
     let dir = inbox(d);
-    let queued = (|| -> Result<PathBuf, Error> {
-        kiln_manage::engine_mods::refuse_symlink_path(&d.root, &dir)?;
-        std::fs::create_dir_all(&dir)?;
-        let p = dir.join(format!("{}.json", kiln_manage::util::uuid_v4()?));
-        kiln_manage::util::write_atomic_exclusive(&p, &serde_json::to_vec(path)?)?;
-        Ok(p)
-    })();
-    let Ok(p) = queued else { return false };
-    loop {
-        if claimed(&p) || std::fs::symlink_metadata(&p).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
-            return true; // a reader claimed it
-        }
-        if matches!(find_instance(d), Ok(Found::Running)) {
-            // A second lock probe is not an acknowledgement: that process can exit
-            // immediately after it. Stay until a reader claims the file or it exits.
-            wait();
-            continue;
-        }
-        // Gone meanwhile: take the file back through the same claim a reader makes.
-        return !reclaim(&p);
-    }
+    kiln_manage::engine_mods::refuse_symlink_path(&d.root, &dir)?;
+    std::fs::create_dir_all(&dir)?;
+    let p = dir.join(format!("{}.json", kiln_manage::util::uuid_v4()?));
+    kiln_manage::util::write_atomic_exclusive(&p, &serde_json::to_vec(path)?)?;
+    Ok(p)
 }
 
 /// How long a queued file stays valid; older ones are dropped unread. A claim or a `.reading` file this old was left by
@@ -120,18 +92,6 @@ impl Drop for Claim {
 const CLAIM: &str = "claim";
 const READING: &str = "reading";
 
-fn claimed(queued: &Path) -> bool {
-    std::fs::symlink_metadata(queued.with_extension(CLAIM)).is_ok()
-}
-
-/// The sender's recovery after the launcher exited: true when this start has the file back (it was still queued and
-/// unclaimed). False when a reader has it, or the claim or removal failed: then it stays with the inbox rather than
-/// being delivered twice. The claim is released either way, as nothing was read here.
-fn reclaim(queued: &Path) -> bool {
-    let Ok(_claim) = Claim::take(queued) else { return false };
-    std::fs::remove_file(queued).is_ok()
-}
-
 /// Everything queued for this launcher's window, oldest first among the inbox's files (each read once, then removed);
 /// anything stale, linked, too big or not a mod or modpack path is dropped unread. A file another reader claimed is
 /// left to it; a [`STALE`] claim or `.reading` file (its reader died) is removed.
@@ -156,9 +116,9 @@ fn take_inbox_with(d: &DataDirs, mut before_delivery: impl FnMut(&Path)) -> Resu
         }
         let Ok(id) = kiln_manage::util::uuid_v4() else { continue };
         let reading = dir.join(format!("{id}.{READING}"));
-        // Claim it, move it off its queued name, let the claim go: from then on only this reader has it. Another window
-        // and this version's sender recovery take it through the claim too. A sender from before claims removes the
-        // queued name without one; on Linux and macOS exactly one of that removal and this rename succeeds.
+        // Claim it, move it off its queued name, let the claim go: from then on only this reader has it. An older
+        // launcher's start that takes its file back does so through the claim too; one from before claims removes the
+        // queued name without one, and on Linux and macOS exactly one of that removal and this rename succeeds.
         if Claim::take(&p).and_then(|_claim| std::fs::rename(&p, &reading)).is_err() {
             continue; // someone else has it, or it stays queued for a later round
         }
@@ -264,62 +224,6 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    /// The sender's recovery after the launcher exits races readers that are still taking the inbox: exactly one of
-    /// them has the file.
-    #[test]
-    fn a_sender_recovering_while_readers_race_has_the_file_or_hands_it_off_once() {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        let root = std::env::temp_dir().join(format!("kiln-mod-recover-race-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let d = DataDirs::at(root.clone());
-        let path = root.join("Torch 日本語.kiln").to_str().unwrap().to_owned();
-        for round in 0..100 {
-            let mut running = kiln_manage::crucible::links::acquire_instance(&d).unwrap();
-            assert!(running.is_some());
-            let done = AtomicBool::new(false);
-            let (handed, delivered) = std::thread::scope(|scope| {
-                let readers: Vec<_> = (0..4).map(|_| scope.spawn(|| {
-                    let mut got = 0;
-                    loop {
-                        let last = done.load(Ordering::SeqCst);
-                        got += take_inbox(&d).unwrap().len();
-                        if last { break got; }
-                    }
-                })).collect();
-                let handed = hand_off_with(&d, &path, || drop(running.take()));
-                done.store(true, Ordering::SeqCst);
-                (handed, readers.into_iter().map(|reader| reader.join().unwrap()).sum::<usize>())
-            });
-            assert_eq!(delivered + usize::from(!handed), 1, "round {round}: handed {handed}, delivered {delivered}");
-            assert!(take_inbox(&d).unwrap().is_empty());
-        }
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn handoff_waits_for_a_claim_and_recovers_if_the_instance_exits() {
-        for consumed in [false, true] {
-            let root = std::env::temp_dir().join(format!("kiln-mod-shutdown-{consumed}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&root);
-            let d = DataDirs::at(root.clone());
-            let mut running = kiln_manage::crucible::links::acquire_instance(&d).unwrap();
-            let mut delivered = Vec::new();
-            let mut waited = false;
-            let path = root.join("Torch 日本語.kiln").to_str().unwrap().to_owned();
-            let handed = hand_off_with(&d, &path, || {
-                assert!(!waited, "the handoff did not finish after shutdown");
-                waited = true;
-                if consumed { delivered = take_inbox(&d).unwrap(); }
-                drop(running.take()); // exit just after a probe said Running
-            });
-            assert!(waited, "a running lock alone was treated as delivery");
-            assert_eq!(handed, consumed);
-            assert_eq!(delivered.len() + usize::from(!handed), 1);
-            assert!(take_inbox(&d).unwrap().is_empty());
-            std::fs::remove_dir_all(root).unwrap();
-        }
-    }
-
     #[cfg(unix)]
     #[test]
     fn an_inbox_error_does_not_discard_this_starts_file() {
@@ -344,9 +248,12 @@ mod tests {
         let d = DataDirs::at(root.clone());
         std::fs::create_dir_all(inbox(&d)).unwrap();
         let path = root.join("Torch 日本語.kiln").to_str().unwrap().to_owned();
-        // The sender observed the old instance exit and tries to keep the file locally: this one through the claim, and
-        // one from before claims (an older launcher opened by the file association) by removing the queued name.
-        let senders: [(&str, fn(&Path) -> bool); 2] = [("this", reclaim), ("an older", |queued| std::fs::remove_file(queued).is_ok())];
+        // An older launcher's start saw the instance exit and takes its file back: through the claim, or (from before
+        // claims) by removing the queued name.
+        let senders: [(&str, fn(&Path) -> bool); 2] = [
+            ("an older", |queued| Claim::take(queued).is_ok_and(|_claim| std::fs::remove_file(queued).is_ok())),
+            ("a much older", |queued| std::fs::remove_file(queued).is_ok()),
+        ];
         for (sender, take_back) in senders {
             std::fs::write(inbox(&d).join("test.json"), serde_json::to_vec(&path).unwrap()).unwrap();
             let mut reclaimed = false;
@@ -403,7 +310,7 @@ mod tests {
             std::fs::write(inbox(&d).join(name), b"").unwrap();
         }
         assert!(take_inbox(&d).unwrap().is_empty(), "read under another reader's claim");
-        assert!(claimed(&queued) && !reclaim(&queued), "the sender took a claimed file back");
+        assert!(Claim::take(&queued).is_err(), "claimed twice");
         let names = || {
             let mut names: Vec<_> = std::fs::read_dir(inbox(&d)).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
             names.sort();
@@ -424,29 +331,24 @@ mod tests {
     }
 
     /// Double-click with a launcher running: argv -> that launcher's inbox -> its window's `mod_package_files` (the drop
-    /// flow). Without one: this start keeps the file (HELD).
+    /// flow). Which launcher that is: crate::instance.
     #[test]
     fn a_double_clicked_file_reaches_the_running_launchers_window_once() {
         let root = std::env::temp_dir().join(format!("kiln-mod-files-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let d = DataDirs::at(root.join("data"));
+        std::fs::create_dir_all(&d.root).unwrap();
         let file = root.join("Better Torches.kiln");
         let pack = root.join("Ashen Frontier.KILNPACK");
         let (file, pack) = (file.to_str().unwrap(), pack.to_str().unwrap());
-        // no launcher runs: nothing queued, nothing created in the data folder
-        assert!(!hand_off(&d, file));
-        assert!(!inbox(&d).exists());
-        // a launcher runs (it holds Crucible's instance lock)
-        let running = kiln_manage::crucible::links::acquire_instance(&d).unwrap().expect("the running launcher");
-        let mut delivered = Vec::new();
-        assert!(hand_off_with(&d, file, || delivered.extend(take_inbox(&d).unwrap())));
-        assert!(hand_off_with(&d, pack, || delivered.extend(take_inbox(&d).unwrap())));
+        for path in [file, pack] {
+            assert!(queue(&d, path).unwrap().starts_with(inbox(&d)));
+        }
         // something that is no mod path never reaches the window
         std::fs::write(inbox(&d).join("x.json"), serde_json::to_vec("/etc/passwd").unwrap()).unwrap();
         std::fs::write(inbox(&d).join("y.txt"), "not json").unwrap();
-        delivered.extend(take_inbox(&d).unwrap());
-        let mut got = delivered;
+        let mut got = take_inbox(&d).unwrap();
         got.sort();
         let mut want = vec![file.to_owned(), pack.to_owned()];
         want.sort();
@@ -454,10 +356,6 @@ mod tests {
         assert!(take_inbox(&d).unwrap().is_empty(), "taken once");
         // only what is not the inbox's is left (never read)
         assert_eq!(std::fs::read_dir(inbox(&d)).unwrap().flatten().map(|e| e.file_name()).collect::<Vec<_>>(), ["y.txt"]);
-        // that launcher ended: the next double-click starts a window that keeps its file
-        drop(running);
-        assert!(!hand_off(&d, file));
-        assert!(take_inbox(&d).unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -63,6 +63,23 @@ public sealed class SpellBuilderTests
         Assert.False(rules.ContainsKey("sequences[0].sequence"));
     }
 
+    // The game takes a zero as "none" and launches at the staff's 20 m/s: a zone's entity flew off along the aim.
+    [Theory]
+    [InlineData("""{ "type": "zone", "at": "aim", "radius": 3, "seconds": 9, "effects": [ { "heal": 1 } ] }""", "", Compiler.PlacedLaunchSpeed)]
+    [InlineData("""{ "type": "self", "effects": [ { "heal": 30 } ] }""", "", Compiler.PlacedLaunchSpeed)]
+    [InlineData("""{ "type": "projectile", "speed": 42, "onHit": [ { "damage": { "ice": 20 } } ] }""", "", 42)]
+    [InlineData("""{ "type": "beam", "effects": [ { "heal": 2 } ] }""", """ "channel": { "manaPerSecond": 10 } """, 0)]  // follows the staff itself
+    public void A_placed_spell_does_not_fly_off_at_the_staffs_speed(string delivery, string cast, double speed)
+    {
+        const string field = "equipment.placedEntityLocalSpawnVelocity.z";
+        var eternal = cast == "" ? """, "eternal": { "rarity": "rare" }""" : "";
+        if (cast == "") cast = "\"manaCost\": 5";
+        var (_, json) = LowerJson("spell", $$"""{ "name": "S", "cast": { {{cast}} }, "delivery": {{delivery}}{{eternal}} }""");
+        var speeds = Items(json).Select(i => i!["fields"]?[field]).Where(v => v != null).Select(v => Convert.ToDouble(v!.ToString(), System.Globalization.CultureInfo.InvariantCulture)).ToList();
+        Assert.Equal(eternal == "" ? 1 : 2, speeds.Count);
+        Assert.All(speeds, v => Assert.Equal(speed, v, 6));
+    }
+
     [Fact]
     public void Game_delivery_needs_like_and_a_kiln_delivery_says_its_own_damage()
     {

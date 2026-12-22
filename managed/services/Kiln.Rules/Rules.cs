@@ -551,9 +551,11 @@ public sealed class RulesPolicy
     [Comment("Allows requesting KeepConsumables (arrows, ammunition, food, potions are not used up).")]
     public bool AllowKeepConsumables { get; set; } = true;
 
-    /// <summary>The character itself may fly for a player (<see cref="PlayerRules.CharacterFlight"/>). Default false: off until the server turns it on.</summary>
-    [Comment("The character itself may fly for a player (CharacterFlight). Off until the server turns it on: new, and tested on fewer setups than the rest.")]
-    public bool AllowCharacterFlight { get; set; }
+    /// <summary>The character itself may fly for a player (<see cref="PlayerRules.CharacterFlight"/>). Default true
+    /// (since 0.2.0-dev.33.27; false before): nobody flies until Creative mode or a mod's rules let them.</summary>
+    [EarlierDefault(false, "The character itself may fly for a player (CharacterFlight). Off until the server turns it on: new, and tested on fewer setups than the rest.")]
+    [Comment("The character itself may fly for a player (CharacterFlight), once Creative mode or a mod turns it on for them. false = nobody's character flies.")]
+    public bool AllowCharacterFlight { get; set; } = true;
 
     /// <summary>A player may move through terrain, blocks and props (<see cref="PlayerRules.NoClip"/>, also <c>/noclip</c>). Default false: off until the server turns it on; a tool for admins and for debugging, not for normal play.</summary>
     [Comment("A player may move through terrain, blocks and props (NoClip, also /noclip). Off until the server turns it on: a tool for admins and for debugging, not for normal play.")]

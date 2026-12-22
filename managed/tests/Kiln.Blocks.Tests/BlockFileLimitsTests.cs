@@ -62,7 +62,7 @@ public sealed class BlockFileLimitsTests : IDisposable
     {
         var blocks = Path.Combine(_dir, "blocks");
         Directory.Move(blocks, blocks + ".real");
-        Directory.CreateSymbolicLink(blocks, blocks + ".real");
+        TestLinks.Directory(blocks, blocks + ".real");
         var files = new ModFiles(_dir + ".kiln", "Package", _ => Stream.Null) { PhysicalDirectory = _dir };
         files.Register();
         var mod = new ModBlocks("package-list", 1);
@@ -92,9 +92,7 @@ public sealed class BlockFileLimitsTests : IDisposable
     {
         var target = Path.Combine(_dir, "outside.json");
         File.WriteAllText(target, OneStatus.Replace("NAME", "outside"));
-        try { File.CreateSymbolicLink(Path.Combine(_dir, "blocks", "linked.json"), target); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
-        { Assert.Skip("this platform or account cannot create links: " + e.Message); }
+        TestLinks.File(Path.Combine(_dir, "blocks", "linked.json"), target);
         var source = _dir + ".kiln";
         var files = new ModFiles(source, "Package", _ => throw new NotSupportedException(), _ => false, () => [])
             { PhysicalDirectory = _dir };
@@ -153,15 +151,13 @@ public sealed class BlockFileLimitsTests : IDisposable
         {
             File.WriteAllText(Path.Combine(outside, "secret.json"), OneStatus.Replace("NAME", "outside"));
             Write("a.json", OneStatus.Replace("NAME", "one"));
-            try { File.CreateSymbolicLink(Path.Combine(_dir, "blocks", "link.json"), Path.Combine(outside, "secret.json")); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
-            { Assert.Skip("this platform or account cannot create links: " + e.Message); }
+            TestLinks.File(Path.Combine(_dir, "blocks", "link.json"), Path.Combine(outside, "secret.json"));
             var (mod, names) = Read();
             Assert.Equal(["one", "outside"], names);
             Assert.Empty(mod.Errors);
             // the whole blocks folder may also point outside the mod's folder
             Directory.Delete(Path.Combine(_dir, "blocks"), recursive: true);
-            Directory.CreateSymbolicLink(Path.Combine(_dir, "blocks"), outside);
+            TestLinks.Directory(Path.Combine(_dir, "blocks"), outside);
             (mod, names) = Read();
             Assert.Equal(["outside"], names);
             Assert.Empty(mod.Errors);

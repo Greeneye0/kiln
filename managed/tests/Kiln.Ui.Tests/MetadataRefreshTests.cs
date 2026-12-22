@@ -190,11 +190,7 @@ public sealed class MetadataRefreshTests : IDisposable
         var stamp = DateTime.UtcNow.AddHours(-1);
         File.SetLastWriteTimeUtc(one, stamp);
         File.SetLastWriteTimeUtc(two, stamp);
-        try { File.CreateSymbolicLink(link, one); }
-        catch (Exception e) when (OperatingSystem.IsWindows() && e is IOException or UnauthorizedAccessException)
-        {
-            Assert.Skip("The Windows runner cannot create symbolic links.");
-        }
+        TestLinks.File(link, one);
         var previous = ModCatalog.Sources;
         try
         {

@@ -508,6 +508,19 @@ bool tasks_present() { return g_service.load(std::memory_order_acquire) != nullp
 
 uint64_t tasks_now_ns() { return g_pool ? g_pool->now_ns() : 0; }
 
+std::string running_text(double min_ms) {
+    if (!tasks_present()) return {};
+    std::string text;
+    std::size_t named = 0;
+    for (const tasks::Watch& w : g_pool->running(static_cast<uint64_t>(min_ms * 1e6))) {
+        if (++named > 4) return text + ", ...";
+        char tail[80];
+        std::snprintf(tail, sizeof tail, " (task 0x%llx, for %.0f s)", static_cast<unsigned long long>(w.task), static_cast<double>(w.age_ns) / 1e9);
+        text += (named > 1 ? ", " : "") + (w.owner_name.empty() ? "owner " + std::to_string(w.owner) : w.owner_name) + "/" + w.name + tail;
+    }
+    return text;
+}
+
 void exit_begins() {  // lock-free: also on a crash's exit
     if (tasks::Service* service = g_service.load(std::memory_order_acquire)) service->refuse_new();
 }

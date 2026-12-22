@@ -1,0 +1,48 @@
+{
+  "format": 1,
+  "binding": 1,
+  "owner": "sparks",
+  "members": [
+    {
+      "version": "1.0.0",
+      "sha256": "94486eb47fcc61557c901efe304020c76961beac1d95578ebfa9f351de6e3776",
+      "shape": {
+        "effect": "query",
+        "id": "sparks:api.play",
+        "input": {
+          "fields": [
+            {
+              "maxBytes": 64,
+              "name": "effect",
+              "type": "text"
+            },
+            {
+              "name": "x",
+              "type": "f32"
+            },
+            {
+              "name": "y",
+              "type": "f32"
+            },
+            {
+              "name": "z",
+              "type": "f32"
+            },
+            {
+              "maxBytes": 256,
+              "name": "look",
+              "type": "text"
+            }
+          ]
+        },
+        "kind": "call",
+        "major": 1,
+        "output": "bool",
+        "role": "authority",
+        "scope": "world",
+        "thread": "serverTick",
+        "units": "played"
+      }
+    }
+  ]
+}

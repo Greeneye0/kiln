@@ -75,7 +75,7 @@ public sealed class EmfSwitchTests : IDisposable
         // a link to a file elsewhere: neither read nor written through
         var outside = Path.Combine(_root, "outside.ini");
         File.WriteAllText(outside, "[lua]\nenabled=1\n");
-        File.CreateSymbolicLink(Ini("lua"), outside);
+        TestLinks.File(Ini("lua"), outside);
         Assert.Throws<EmfIniRefused>(() => EmfIni.Write(Config, "lua", false));
         Assert.Throws<EmfIniRefused>(() => EmfIni.Read(Config, "lua"));
         Assert.Equal("[lua]\nenabled=1\n", File.ReadAllText(outside));
@@ -85,7 +85,7 @@ public sealed class EmfSwitchTests : IDisposable
         Directory.CreateDirectory(other);
         var config2 = Path.Combine(_root, "config2");
         Directory.CreateDirectory(config2);
-        Directory.CreateSymbolicLink(Path.Combine(config2, "emf"), other);
+        TestLinks.Directory(Path.Combine(config2, "emf"), other);
         Assert.Throws<EmfIniRefused>(() => EmfIni.Write(config2, "lua", false));
         Assert.Empty(Directory.GetFiles(other));
 
@@ -118,7 +118,7 @@ public sealed class EmfSwitchTests : IDisposable
         Assert.False(EmfSwitchUi.SwitchOn(m));
         Assert.Equal(("Saved: Kill Counter is configured off for the next game start.", true), EmfSwitchUi.Result(m));
 
-        File.CreateSymbolicLink(Ini("lua"), Path.Combine(_root, "elsewhere.ini"));
+        TestLinks.File(Ini("lua"), Path.Combine(_root, "elsewhere.ini"));
         var lua = m with { Id = "lua", Name = "Lua" };
         EmfSwitchUi.Set(lua, false);
         EmfSwitchUi.Flush();

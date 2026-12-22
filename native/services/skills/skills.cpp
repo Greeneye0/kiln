@@ -1108,11 +1108,36 @@ int write_repair(uint8_t* iter, uint8_t* u, const int* strip, int ns, const int*
     }
 }
 
+// Writes a repair plan into the list and records it, so GameNodesRefundedEvent and the kiln.log line of the next tick come out
+// (on_pre). Returns write_repair's result: below 0, nothing was written.
+int apply_plan(uint8_t* iter, uint8_t* u, const repair::Plan& plan, const uint32_t* ids, const uint8_t* levels) {
+    int strip[256], lslots[256];
+    uint8_t lbytes[256];
+    const int ns = static_cast<int>(std::min<size_t>(plan.strip.size(), 256)), nl = static_cast<int>(std::min<size_t>(plan.levels.size(), 256));
+    for (int k = 0; k < ns; ++k) strip[k] = plan.strip[k];
+    for (int k = 0; k < nl; ++k) lslots[k] = plan.levels[k].first, lbytes[k] = plan.levels[k].second;
+    const int r = write_repair(iter, u, strip, ns, lslots, lbytes, nl);
+    if (r < 0) return r;
+    g_stripped.fetch_add(static_cast<uint64_t>(ns));
+    std::lock_guard lock(g_strip_mu);
+    KilnSkillsStrip s{};
+    s.seq = ++g_strip_seq;
+    s.step = g_step.load();
+    for (int k = 0; k < ns && s.count < 16; ++k, ++s.count) s.ids[s.count] = ids[strip[k]], s.levels[s.count] = levels[strip[k]];
+    for (int k = 0; k < nl && s.count < 16; ++k, ++s.count)
+        s.ids[s.count] = ids[lslots[k]], s.levels[s.count] = static_cast<uint8_t>(((levels[lslots[k]] >> 5) - (lbytes[k] >> 5)) << 5);
+    if (g_strips.size() < 32) g_strips.push_back(s);
+    else g_strips[s.seq % 32] = s;
+    g_strip_pending.push_back({s.seq, reinterpret_cast<uintptr_t>(u), true});
+    return r;
+}
+
 // kiln#236: mods edited the tree (hidden nodes, links taken away, maxLevel or a root's type changed): the joining character's list is
 // made to pass the game's own join check (save_repair.h) instead of the game resetting the whole tree. Only what the check would
 // reject changes: a level above its node's maxLevel is cut to it, an unlocked node no root reaches any more is taken out. Points are
 // derived, never stored, so theirs are free again. Recorded like the strip (GameNodesRefundedEvent: a cut level is its node with
-// the levels taken back). kiln#395: a node that may hang on a game node past position 255 stays (save_repair.h, plan_combined).
+// the levels taken back). kiln#395: a node that may hang on a game node past position 255 stays (save_repair.h, plan_combined); if
+// the check then says "not linked", rescue_list takes it out.
 void repair_list(uint8_t* iter, const repair::Graph& graph) {
     uint32_t ids[256];
     uint8_t levels[256];
@@ -1126,31 +1151,49 @@ void repair_list(uint8_t* iter, const repair::Graph& graph) {
         if (!shadow::repair_plan_for(u, ids, levels, 256, &listed, false)) listed = repair::plan(graph, ids, levels, 256, false);
         if (listed.strip.size() > plan.strip.size() && !said.exchange(true))
             SI("a joining character has %zu learned node(s) that no known path links to a root, but game nodes past position 255 may: which "
-               "of those are learned only the mod that added them knows, so Kiln leaves them to the join check (said once)",
+               "of those are learned only the mod that added them knows, so Kiln leaves them to the join check, and takes them out "
+               "if it says they are not linked (said once)",
                listed.strip.size() - plan.strip.size());
     }
     if (plan.empty()) return;
-    int strip[256], lslots[256];
-    uint8_t lbytes[256];
-    const int ns = static_cast<int>(std::min<size_t>(plan.strip.size(), 256)), nl = static_cast<int>(std::min<size_t>(plan.levels.size(), 256));
-    for (int k = 0; k < ns; ++k) strip[k] = plan.strip[k];
-    for (int k = 0; k < nl; ++k) lslots[k] = plan.levels[k].first, lbytes[k] = plan.levels[k].second;
-    const int r = write_repair(iter, u, strip, ns, lslots, lbytes, nl);
-    if (r < 0) {
+    if (const int r = apply_plan(iter, u, plan, ids, levels); r < 0)
         SW("the login guard could not repair a character's tree for the edited skill tree (%d): the game's own check judges it", r);
-        return;
+}
+
+// kiln#395: the join check said "not linked to a root" of the list the repair passed, and the game would reset the whole tree. What
+// the list shows cut off (or else the game's own walk) is taken out instead (save_repair.h, rescue_plan), and the check is asked
+// again. True: at least one node is out of the list, so the answer can become "not ready yet". False: nothing was written.
+bool rescue_list(uint8_t* iter) {
+    if (!g_guard_on.load(std::memory_order_relaxed)) return false;
+    std::shared_ptr<const repair::Graph> graph;
+    {
+        std::lock_guard lock(g_repair_mu);
+        graph = g_repair;
     }
-    g_stripped.fetch_add(static_cast<uint64_t>(ns));
-    std::lock_guard lock(g_strip_mu);
-    KilnSkillsStrip s{};
-    s.seq = ++g_strip_seq;
-    s.step = g_step.load();
-    for (int k = 0; k < ns && s.count < 16; ++k, ++s.count) s.ids[s.count] = ids[strip[k]], s.levels[s.count] = levels[strip[k]];
-    for (int k = 0; k < nl && s.count < 16; ++k, ++s.count)
-        s.ids[s.count] = ids[lslots[k]], s.levels[s.count] = static_cast<uint8_t>(((levels[lslots[k]] >> 5) - (lbytes[k] >> 5)) << 5);
-    if (g_strips.size() < 32) g_strips.push_back(s);
-    else g_strips[s.seq % 32] = s;
-    g_strip_pending.push_back({s.seq, reinterpret_cast<uintptr_t>(u), true});
+    uint32_t ids[256];
+    uint8_t levels[256];
+    uint8_t* u = nullptr;
+    if (!graph || !read_list(iter, ids, levels, &u)) return false;
+    repair::Plan listed;  // what the list says alone
+    if (!shadow::repair_plan_for(u, ids, levels, 256, &listed, false)) listed = repair::plan(*graph, ids, levels, 256, false);
+    const repair::Plan plan = repair::rescue_plan(*graph, std::move(listed), ids, levels, 256);
+    if (plan.strip.empty()) return false;
+    {
+        static repair::RescueRounds rounds;
+        std::lock_guard lock(g_strip_mu);
+        if (!rounds.next(reinterpret_cast<uintptr_t>(u), GetTickCount64())) {
+            SW("unlinked node(s) taken out of a joining character's tree come back before every check (another mod?): the check's answer stands");
+            return false;
+        }
+    }
+    if (const int r = apply_plan(iter, u, plan, ids, levels); r < 0) {
+        SW("the login guard could not take the unlinked node(s) out of a character's tree (%d): the check's answer stands", r);
+        return false;
+    }
+    SI("the game's join check says %zu learned node(s) of a joining character are not linked to a root, so they are taken out and "
+       "the check is asked again",
+       plan.strip.size());
+    return true;
 }
 
 // A rejection is only the verdict. The caller or Reset may be patched by another loader; the reset hook observes
@@ -1167,7 +1210,10 @@ bool foreign_login_reset_call() {
     return hooks->code_state(call, static_cast<size_t>(span), &state, &generation) == KILN_OK && state == KILN_CODE_FOREIGN;
 }
 
-void log_failed_check(const uint8_t* out, uint8_t* iter) {
+// The check judged and said no: kiln.log says why. kiln#395: a "not linked to a root" is answered by rescue_list first, and then
+// becomes the game's own "not ready yet" (as on_login_before answers its waits): the caller keeps `initialized` 0, resets nothing
+// and asks again next step, with every mod's hook in the check.
+void handle_failed_check(uint8_t* out, uint8_t* iter) {
     uint8_t* u = nullptr;
     void* tree = nullptr;
     uint8_t* ui = nullptr;
@@ -1194,12 +1240,20 @@ void log_failed_check(const uint8_t* out, uint8_t* iter) {
     const bool rebuilt = r_reb.ok() && r_reb.value;
     const auto r_con = rebuilt ? gf::skills::treeConnected::call(g_owner, ui, tree) : gf::CallResult<bool>{};
     const bool connected = r_con.ok() && r_con.value;
+    // another loader's reset call: a "no" costs nothing there, so the list is left alone
+    const bool foreign = foreign_login_reset_call();
+    if (rebuilt && r_con.ok() && !r_con.value && !foreign && rescue_list(iter)) {
+        out[0] = 1;
+        std::memset(out + 4, 0, 4);
+        out[8] = 0;
+        return;
+    }
     const auto r_lvl = rebuilt ? gf::skills::levelsValid::call(g_owner, u, ui, tree) : gf::CallResult<bool>{};
     const bool levels = r_lvl.ok() && r_lvl.value;
     SW("the game's join check rejected a character's tree (%u nodes): %s; %s", count,
        !rebuilt ? "a node id the tree does not know" : !connected ? "some nodes are not linked to a root (an admin force unlock?)"
        : !levels ? "a level above a node's maxLevel" : "it costs more than the character's skill points",
-       diagnostic::rejection_suffix(foreign_login_reset_call()));
+       diagnostic::rejection_suffix(foreign));
 }
 
 // SEH part: the list the game's join check judges (its first byte, `initialized`, is still 0 when the check runs).
@@ -1293,7 +1347,7 @@ void on_login_after(gf::skills::loginCheck::AfterEvent& ev) {
     const LoginCheckFrame& top = t_login_check.frames[t_login_check.depth - 1];
     if (top.out != ev.out || top.iter != ev.iter) return;
     --t_login_check.depth;
-    if (!ev.cancelled()) log_failed_check(static_cast<const uint8_t*>(ev.out), static_cast<uint8_t*>(ev.iter));
+    if (!ev.cancelled() && !ev.unwinding()) handle_failed_check(static_cast<uint8_t*>(ev.out), static_cast<uint8_t*>(ev.iter));
     shadow::native_costs_only(false);
 }
 

@@ -1,0 +1,10 @@
+<Project>
+  <Import Project="../../../Kiln.Sdk/Sdk/Sdk.props" />
+  <PropertyGroup>
+    <KilnModId>sparks</KilnModId>
+    <KilnServices>Vfx;World</KilnServices>
+    <Version>1.0.0</Version>
+    <KilnBake>false</KilnBake>
+  </PropertyGroup>
+  <Import Project="../../../Kiln.Sdk/Sdk/Sdk.targets" />
+</Project>

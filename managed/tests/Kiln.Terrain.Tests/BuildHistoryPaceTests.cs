@@ -325,4 +325,147 @@ public sealed class BuildHistoryPaceTests
         Assert.Equal(8192, Count(kiln, Big, Voxel.Air));
         Reset(kiln);
     }
+
+    // Since 0.2.0-dev.33.27 an undo or redo that still waits for its turn when its mod unloads never takes an edit the mod's
+    // next load made. There it still ran, on the entries there were at the unload; since 1.0 only one asked from OnUnload (the
+    // mod's cleanup) does, and any other answers null and changes nothing.
+
+    private static readonly CellBox Own = new(96, 104, 64, 1, 1, 1);
+    private static readonly CellBox Other = new(104, 104, 64, 1, 1, 1);
+    private static readonly CellBox Later = new(100, 104, 64, 1, 1, 1);
+
+    private static void Put(KilnHarness kiln, ModHandle mod, CellBox cell, byte material) =>
+        kiln.As(mod, () => Build.Write(cell, [Voxel.Of(material)]));
+
+    // A player's large undo that holds the queue for several ticks.
+    private static Task<UndoResult?> Busy(KilnHarness kiln)
+    {
+        Fill(kiln, Big, 3, 95200);
+        var busy = kiln.Run(() => Build.Undo("player:95200"));
+        Assert.False(busy.IsCompleted);
+        return busy;
+    }
+
+    private static void Drain(KilnHarness kiln, Task<UndoResult?> busy)
+    {
+        kiln.StepUntil(() => busy.IsCompleted, 40);
+        kiln.Step(5);  // the waiting turns (their tasks' own continuations went to the unloaded mod's scheduler)
+    }
+
+    private static int Cells(KilnHarness kiln, CellBox cell, byte material) =>
+        Count(kiln, cell, material == 0 ? Voxel.Air : Voxel.Of(material));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("*")]
+    public void A_waiting_undo_of_an_unloaded_mod_leaves_the_next_loads_edit(string? owner)
+    {
+        using var kiln = Start(cellsPerTick: 2048);
+        var mod = kiln.Load<TerrainFixture>(new ModManifest("waiting-undo" + owner?.Length));
+        kiln.Step(2);
+        Put(kiln, mod, Own, 3);
+        var busy = Busy(kiln);
+        kiln.As(mod, () => Build.Undo(owner));
+
+        var next = kiln.Reload(mod, checkCollected: false);
+        Put(kiln, next, Later, 7);
+        Drain(kiln, busy);
+
+        Assert.Equal(1, Cells(kiln, Own, 3));  // the waiting undo did nothing
+        Assert.Equal(1, Cells(kiln, Later, 7));
+        Reset(kiln);
+    }
+
+    [Fact]
+    public void Two_waiting_undos_of_an_unloaded_mod_change_nothing()
+    {
+        using var kiln = Start(cellsPerTick: 2048);
+        var mod = kiln.Load<TerrainFixture>(new ModManifest("waiting-undo-two"));
+        kiln.Step(2);
+        Put(kiln, mod, Own, 3);
+        Put(kiln, mod, Other, 4);
+        var busy = Busy(kiln);
+        kiln.As(mod, () => Build.Undo());
+        kiln.As(mod, () => Build.Undo());
+
+        var next = kiln.Reload(mod, checkCollected: false);
+        Put(kiln, next, Later, 7);
+        Drain(kiln, busy);
+
+        Assert.Equal(1, Cells(kiln, Own, 3));
+        Assert.Equal(1, Cells(kiln, Other, 4));
+        Assert.Equal(1, Cells(kiln, Later, 7));
+        Reset(kiln);
+    }
+
+    [Fact]
+    public void A_waiting_redo_of_an_unloaded_mod_leaves_what_it_undid_undone()
+    {
+        using var kiln = Start(cellsPerTick: 2048);
+        var mod = kiln.Load<TerrainFixture>(new ModManifest("waiting-redo"));
+        kiln.Step(2);
+        Put(kiln, mod, Own, 3);
+        var undone = kiln.As(mod, () => Build.Undo());
+        Assert.True(undone.IsCompleted);
+        var busy = Busy(kiln);
+        kiln.As(mod, () => Build.Redo());
+
+        var next = kiln.Reload(mod, checkCollected: false);
+        Drain(kiln, busy);
+
+        Assert.Equal(1, Cells(kiln, Own, 0));
+        Reset(kiln);
+    }
+
+    // The next load's edit reaches the redo list while the old redo still waits: a player's undo queued before it.
+    [Theory]
+    [InlineData("player:95201")]
+    [InlineData("*")]
+    public void A_waiting_redo_of_an_unloaded_mod_leaves_an_edit_made_after_it(string owner)
+    {
+        using var kiln = Start(cellsPerTick: 2048);
+        var mod = kiln.Load<TerrainFixture>(new ModManifest("waiting-redo-next" + owner.Length));
+        kiln.Step(2);
+        var busy = Busy(kiln);
+        var player = kiln.Run(() => Build.Undo("player:95201"));
+        kiln.As(mod, () => Build.Redo(owner));
+
+        var next = kiln.Reload(mod, checkCollected: false);
+        kiln.As(next, () => Build.Write(Later, [Voxel.Of(7)], As(95201)));
+        Drain(kiln, busy);
+
+        Assert.True(player.IsCompleted);
+        Assert.Equal(1, Cells(kiln, Later, 0));  // the player's undo stands
+        Reset(kiln);
+    }
+
+    [Fact]
+    public void An_undo_asked_from_OnUnload_that_waits_takes_only_an_edit_there_was_then()
+    {
+        using var kiln = Start(cellsPerTick: 2048);
+        var mod = kiln.Load<UnloadUndoFixture>(new ModManifest("waiting-cleanup"));
+        kiln.Step(2);
+        Put(kiln, mod, Own, 3);
+        var busy = Busy(kiln);
+        AppContext.SetData(UnloadUndoFixture.Cleanup, (Action)(() => _ = Build.Undo()));
+        try
+        {
+            var next = kiln.Reload(mod, checkCollected: false);
+            AppContext.SetData(UnloadUndoFixture.Cleanup, null);
+            Put(kiln, next, Later, 7);
+            Drain(kiln, busy);
+        }
+        finally { AppContext.SetData(UnloadUndoFixture.Cleanup, null); }
+
+        Assert.Equal(1, Cells(kiln, Own, 0));
+        Assert.Equal(1, Cells(kiln, Later, 7));
+        Reset(kiln);
+    }
+}
+
+// Its OnUnload runs what a test sets. (The harness loads the mod from a copy of this assembly: handed over by AppContext.)
+public sealed class UnloadUndoFixture : Mod
+{
+    internal const string Cleanup = "unload-undo-fixture.unload";
+    public override void OnUnload() => (AppContext.GetData(Cleanup) as Action)?.Invoke();
 }
