@@ -1634,11 +1634,11 @@ identify the same copy and resolve its saved perks. Editing one slot leaves pend
 A null in the five-entry list preserves both the live slot and its saved choice.
 
 **Identical copies** (same item, level, unlocked slots, gem and dye) differ for Kiln only by where they are.
-After a relog each gets its own perks back when Kiln can rule out that two of them traded places (0.2.0-dev.33.25 covers
-copies in several links and a quit from the pause menu; [saves.md](saves.md), "How the matching decides"); where it
-cannot (a crash, or copies moved among themselves shortly before leaving), it sets the choices aside rather than put them
-on the wrong copy. They are kept: an admin puts one on an item with `/instances claim`. `InstanceData.Parked` and
-`InstanceData.Claim` reach only a mod's own keys, not these perk choices; a mod can call `Items.SetPerk` again.
+After a relog each gets its own perks back when Kiln can rule out that two of them traded places
+([saves.md](saves.md), "How the matching decides"). Sometimes it cannot: after a crash, or when copies changed places
+shortly before leaving. Then it keeps the choices aside rather than put them on the wrong copy, and an admin can put them
+on an item with `/instances claim`. A mod can call `Items.SetPerk` again; `InstanceData.Parked` and `InstanceData.Claim`
+reach only a mod's own keys, not these choices.
 
 **A hosted world works the same way** (every game build Kiln knows as a client, 26404966 through 27410447, since
 0.2.0-dev.33.4; before, only the newest, 27234833). When a game client hosts the world (single player, or a co-op game),

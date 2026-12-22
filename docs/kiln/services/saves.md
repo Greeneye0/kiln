@@ -345,14 +345,15 @@ a rejoin only if the player's link tree comes back the same; that is not proven 
     "joins": 1,               // a player: joins counted (a join's witness id is 2147483648 + this count; when look-alikes
                               // sat in two of the character's links, in the loader's link order, it also carries
                               // 1073741824 + (16383 - count mod 16384) x 65536, which an earlier Kiln counting on cannot forge)
-    "witness": { "3011": { "settled": true,   // read at the snapshot staging or a shutdown save, or in the same step as one
+    "witness": { "3011": { "settled": true,   // nothing ran between this read and the game's (see rule 1 below)
                            "items": [ [flat slot, item, count, level, dur, durMax, fuel, fuelMax, dye, perksAvail, perksUnlocked, gem, gemLevel], ... ] } },
     "records": [ {
       "id": "<16 hex>",       // joins the parts of one item in several mods' bundles
       "slot": 3, "rec": [item, count, level, dur, durMax, fuel, fuelMax, dye, perksAvail, perksUnlocked, gem, gemLevel],
       "seen": 3011,           // the save whose fresh read placed it (the key of its witness)
       "state": "live",        // live (on its item at the save), waiting, aside
-      "why": "<reason>", "missed": 0, "since": 3011, "gone": true,
+      "why": "<reason>", "since": 3011, "gone": true,
+      "missed": 0,            // sessions it waited; above 0, a character's record has waited through a visit (see "Players")
       "alt": [ [2147483649, 10], [3010, 11] ],   // a player's: its slot at the other states the client may come back as (-1 not there, -3 not known, -2 the same from a Kiln before 0.2.0-dev.32.18; a state with no witness: its list was not read)
       "keys": { "<key>": <the value as JSON> } } ] } ] }
 ```
@@ -383,9 +384,9 @@ one that read neither sets it aside (one saved so by a Kiln before 0.2.0-dev.32.
      witnesses, so only rule 2 can attach. See "Players" below: every known state the character may come back as is compared;
    - *at the save:* that witness is **settled**: read at the snapshot staging, where no simulation step comes before the
      game's snapshot, or at a shutdown save. The first staging of a save is one step early, and a swap in that step is
-     saved by the game but not by Kiln. A player's inventory that an earlier save read in the same step as a shutdown
-     save is settled too (0.2.0-dev.33.25): a world hosted offline does not step while it is paused, so the read of its
-     leave save is what the file holds;
+     saved by the game but not by Kiln. One such read of a player's inventory becomes settled later: the game's own
+     autosave or leave save reads it between two steps, and the shutdown save comes before the next step. Nothing ran in
+     between, so that read is what the file holds. A save a mod asks for is read before its step runs and never counts;
    - *between the load and the match:* the holder's items are as the loader made them in this session. Entity ids come
      from one counter that only grows, and the loader makes a holder's items in one go, so the ids must ascend in
      flat-slot order (no two items changed places), form one run right after the holder's own id (nothing made later or
@@ -397,12 +398,11 @@ one that read neither sets it aside (one saved so by a Kiln before 0.2.0-dev.32.
      player the run has no anchor; a guided check logs the ids). Where the check fails, rule 1 does not apply.
      A player is checked link by link: the character loader makes the worn gear before the backpack (seen on a real
      client's join in dev.26), so the ids ascend within each link, the links' runs do not overlap, and together they
-     form one run. These three checks alone let whole links trade places: two one-item links can trade their items, and
-     whole runs of ids can sit in any order. The loader's order of the links closes that: the worn links (0 and 1), then
-     the backpack, then the links from 6 up, ascending. That is the order in every join seen in player and lab logs; it
-     is not reverse engineered, and links 2 to 5 have not been seen. Where the ids of all the character's items follow
-     that order, no exchange between its links passes, and look-alikes in two of its links keep rule 1 like any others,
-     whatever their durability and fuel (0.2.0-dev.33.25; before, identical items in two links never came back by slot).
+     form one run. Those checks alone would miss whole links that trade places, such as two links with one item each.
+     The loader's order of the links shows that too: the worn links (0 and 1), then the backpack, then the links from 6
+     up. Every join seen in player and lab logs has this order. It is not reverse engineered, and links 2 to 5 have not
+     been seen with items. Where the ids of all the character's items rise in this order, no two of them traded places,
+     and look-alikes in two links keep rule 1 like any others.
 
      Where the ids do not follow it (or an item sits in links 2 to 5), and for look-alikes of which one is in Kiln player
      storage, a look-alike that sits in two links turns rule 1 off for its own records; if look-alikes in two links of one
@@ -457,14 +457,15 @@ A record read at an older save but carried into a newer generation unread (its h
 that generation: it is matched by rules 2 to 4, or by its own witness.
 
 **A build without snapshot staging** (`Saves.SnapshotStagingAvailable` false; kiln.log says so once at start): no
-witness is settled except a shutdown save's (and a player's inventory read in the same step), so identical items (twins)
-in the world cannot be told apart after a restart there. They are set aside; an item without a look-alike still finds its
-record.
+witness is settled except a shutdown save's, and a player's inventory that the game's own save read with no step before
+the shutdown save. So identical items (twins) in the world cannot be told apart after a restart there. They are set aside;
+an item without a look-alike still finds its record.
 
 **What nobody can detect:** two items with equal fingerprints swapped while no Kiln was watching, with nothing else in
 the holder changed; and an item removed while no Kiln was watching with a look-alike put in its place. Both look exactly
-like nothing happened. The same holds for two identical items swapped within the very step in which a hosted world's
-player leaves, after the leave save read the inventory, when the world shuts down in that same step.
+like nothing happened. There is one more, in the second between a character's load and the match: items moved to empty
+slots without passing one another keep their ids in order. If the inventory then looks like another saved state, that
+state's slots are used.
 
 **Two identical items trade their data when they were swapped where Kiln did not see.** Two items with equal item id, level, perks, gem and dye, and the same durability and fuel, whose slots were swapped in another world, or anywhere Kiln did not see (a world file or a character file edited offline), come back by slot on the newest exact load, and the two items trade their data. Nothing reports it: no event, no log line, no `Parked` entry. It is the one case nobody can detect, because the holder looks exactly as it was saved.
 
@@ -508,6 +509,13 @@ states it equals must agree on the item's slot (then it attaches there, also fro
 it waits). States that disagree, which happens when look-alikes were moved within those two minutes, set the record
 aside.
 
+**A record that waited through a visit** no longer trusts its slot when there is a look-alike. A character can come back
+changed, for example from another world, so its records wait. While they wait nobody follows their items, and two
+identical ones may trade places. A later inventory that looks like the old one then proves nothing. So such a record comes
+back only if its item is the one item of its kind, no other record wants it, and no saved state shows a look-alike. A
+visit in which Kiln could not read the inventory counts the same. Otherwise the record keeps waiting, or is set aside by
+rule 3, for a mod's `Claim` or `/instances claim`.
+
 **A save that could not read a player's inventory** is still a state the client may come back as, one whose list Kiln
 does not know. Where that save read the item in the inventory (the item reads worked, the inventory's list did not), the
 record keeps the item's slot in it with no witness: that file holds the item, so if the character came back with it the
@@ -542,13 +550,13 @@ mod or an admin can still `Claim` or `Discard` what stays aside.
 
 When the inventory is as the loader made it and the loaded generation is the newest, the look-alike doubt looks only at
 the states the client's file can be (those equal to the inventory now, and states read too early to settle); a
-look-alike that left the inventory before the leave no longer sets the record aside. A leave from the menu is read once,
-and the world may step on before the game writes the file: two identical items still in the inventory at such a leave are
-then set aside, never swapped. A world hosted offline that is paused does not step any more. When its shutdown save comes
-in the same step as the leave save, nothing ran in between, the leave save's read is settled, and identical items come
-back by their slots (0.2.0-dev.33.25; before, they were set aside at every such quit). With no shutdown save (a crash, a
-dropped connection) or a step in between, they stay set aside. A dedicated server's shutdown save is read last and is
-not affected.
+look-alike that left the inventory before the leave no longer sets the record aside.
+
+**Identical items at a leave.** Where the snapshot staging reads the inventory again, that read is settled and identical
+items come back by their slots. Where only the leave save reads it, it depends on the shutdown save. A world hosted
+offline and quit from its pause menu does not step any more: its shutdown save follows with no step in between, so the
+leave save's read is settled too. If a step ran in between, or no shutdown save came (a crash, a dropped connection), the
+identical items are set aside, never swapped. A dedicated server's shutdown save is read last and is not affected.
 What this rests on: the client's file is one of the newest 5 states (a connection dead for longer is timed out by the
 server), and the client's file changes only when the server sends the character back, which it does at its world saves.
 - **A mod that is not loaded:** its records are kept as JSON, unread, matched and moved with their item like any other,
@@ -564,8 +572,9 @@ server), and the client's file changes only when the server sends the character 
   that state: its last form that fit is saved, logged once per item and key, shown by `/instances`.
 - A holder or an item never found: its records are kept, their missed sessions counted (`/instances` shows them), and
   never dropped for that (since 0.2.0-dev.33.16; before, after 3 sessions, `Unmatched`). `/instances discard <record>` or
-  `InstanceData.Discard` drops one. A session without kiln.items' item instances does not count, nor does a session in
-  which holder search could not answer; its records ride into the next generation unchanged.
+  `InstanceData.Discard` drops one. A session without kiln.items' item instances does not count for a holder in the world,
+  nor does a session in which holder search could not answer; its records ride into the next generation unchanged. For a
+  character that was saved in such a session it does count (see "A record that waited through a visit").
 
 ### On players' games (dev.27)
 A value stays on the server unless its key says who may see it. Then Kiln sends it to those players' games, where the
