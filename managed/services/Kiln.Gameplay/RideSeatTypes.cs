@@ -37,8 +37,9 @@ public enum RideExit
     /// creature lands first.</summary>
     Normal = 0,
 
-    /// <summary>The rider lets go now, wherever they are, and falls at the game's speed. No fall damage until they stand,
-    /// swim or hang on something. The glider works.</summary>
+    /// <summary>The rider lets go now. One who is stuck in something when it is asked for (a deck above the mount, a
+    /// treetop) is placed on a safe spot; otherwise they fall from where they are at the game's speed, with no fall damage
+    /// until they stand, swim or hang on something. The glider works.</summary>
     SafeFall = 1,
 
     /// <summary>The rider lets go now and Kiln does nothing more for them: no hold, no protection. For a mod that has checked

@@ -54,7 +54,7 @@ public readonly record struct FlightVelocity(Vector3 MetresPerSecond, Vector3 Lo
     /// <summary>The body's whole rotation in the world, pitch and roll included, or null: upright and facing
     /// <see cref="Look"/>. A finite quaternion of length 1. It counts only in the air: Kiln levels the body again by itself
     /// when an order comes without it, and from the touch-down on. Kiln sets no limit; with a rider it was measured as safe
-    /// up to 80 degrees of roll and 53 degrees of nose. The collider does not turn with the body, and the rider swings out
+    /// up to 80 degrees of roll and 78 degrees of nose. The collider does not turn with the body, and the rider swings out
     /// by the height of the seat. Since 1.0.</summary>
     public Quaternion? Attitude { get; init; }
 }
