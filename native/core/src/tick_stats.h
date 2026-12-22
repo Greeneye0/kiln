@@ -16,9 +16,9 @@
 // slowest handler in that step (a Kiln service tick handler, a queued event, a part of Kiln.Host's own step or
 // "mod <id>"'s Pre) when it took at least 50 ms; the host names it through kiln.internal.tickstats.host
 // (tickstats_internal.h). A fixed-size copy: the step allocates nothing for it.
-// Since 0.2.0-dev.33.28, worst.gcMs is optional, after hostSlow: the .NET garbage collection pause the host saw during
-// that step, so a handler that was only interrupted by it is not taken for the cause. And the prediction world's line
-// carries "rollbacks": its steps per second whose clock did not go forward (the game replaying), after total_ms.
+// Since 0.2.0-dev.33.28, worst.gcMs is optional, after hostSlow: the process's .NET garbage collection pauses between the
+// host's Pre and Post of that step, so a handler that was only interrupted is not taken for the cause. And the prediction
+// world's line carries "rollbacks": its steps per second whose clock did not go forward (each replay has one), after total_ms.
 // Each part is {max, total, over50}: its longest call, the sum over the window, and the calls longer than 50 ms. The fields
 // before "subs" keep their names and meanings. The tick thread only adds numbers into slots sized when the subscriber lists
 // change (Part::add, beat); owner names are looked up and the line is formatted when it is written, once a minute. Pure, so
@@ -156,6 +156,12 @@ struct HostSlow {
 // A pause told again (the Pre's end, then the Post's) only grows; a number that is not a positive time is ignored.
 inline void note_gc(HostSlow& h, float ms) {
     if (ms > h.gc_ms && std::isfinite(ms)) h.gc_ms = ms;
+}
+
+// One prediction-world step's share of KilnPredictionState::prediction_ns: at most 1 ms, so a step the system interrupted
+// does not hide what a usual one costs (0.05-0.5 ms).
+inline uint64_t prediction_step_ns(double ms) {
+    return ms > 0 ? static_cast<uint64_t>((ms < 1.0 ? ms : 1.0) * 1e6) : 0;
 }
 
 // The longest gap between two server-world steps in the last minute (kiln.internal.tickstats.host prediction_state):

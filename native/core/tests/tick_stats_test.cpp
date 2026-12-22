@@ -768,6 +768,10 @@ int main(int argc, char** argv) {
         check(format(r).find(",\"rollbacks\":48.25}") != std::string::npos, "the prediction line says its rollbacks per second");
         check(!section_key_ok("rollbacks"), "a section may not take the line's key");
 
+        check(prediction_step_ns(0.25) == 250000 && prediction_step_ns(40.0) == 1000000 && prediction_step_ns(0) == 0 &&
+                  prediction_step_ns(-1) == 0,
+              "a prediction step counts at most 1 ms: one stall does not hide what a usual step costs");
+
         RecentGap g;
         float ms = -1, age = -1;
         g.get(1000.0, &ms, &age);
@@ -856,6 +860,8 @@ int main(int argc, char** argv) {
     check(src.find("t_host_slow.ms = t_host_slow.gc_ms = 0;") != std::string::npos, "each step starts without a GC pause");
     check(other.find("kind == KILN_WORLD_PREDICTION && K.step > 1 && !fresh && info.clock <= K.prev_clock") != std::string::npos,
           "a rollback: a prediction step whose clock did not go forward (not only back)");
+    check(other.find("stats::prediction_step_ns(t2 - t1)") != std::string::npos,
+          "prediction_ns: the game's own part of a prediction step, without Kiln's Pre and Post");
     check(server.find("g_gaps.add(gap, t0);") != std::string::npos &&
               body("KilnResult KILN_CALL tickstats_prediction_state(").find("!on_tick_thread()") != std::string::npos,
           "the recent gap is the server world's and read on its thread");

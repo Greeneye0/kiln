@@ -84,6 +84,19 @@ public sealed class PreTimingTests : KilnTest
     }
 
     [Fact]
+    public void What_hooks_allocate_between_the_Pre_and_the_Post_is_not_the_first_Posts()
+    {
+        var post = new PreTiming.Label("mod quiet", "Post");
+        PreTiming.BeginStep();
+        var kept = new byte[1 << 20];  // a hook's handler, in the game's own step
+        PreTiming.BeginWork();
+        PreTiming.Account(post, PreTiming.TicksOf(1));
+        PreTiming.EndWork();
+        GC.KeepAlive(kept);
+        Assert.Matches(@"mod quiet \(Post\) 1\.0 ms / 1 \(max 1\.0\), [0-9] KB", PreTiming.TakeTotals()[1]);
+    }
+
+    [Fact]
     public void A_slow_handler_whose_step_waited_for_a_GC_says_so()
     {
         // 0.2.0-dev.32.37, the owner's hosted world under Wine: "kiln gc pacing took 1341 ms in Pre", and the stats line's GC

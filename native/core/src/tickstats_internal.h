@@ -38,12 +38,12 @@
  *    current in-progress step's note_slow so pre-Host native stalls are seen by HostedPause.Stepped). Returns bytes
  *    written, 0 when none.
  *  - prediction_state(out) (v3): counters since boot of the three worlds' steps, the prediction world's rollbacks (steps
- *    whose clock did not go forward: the game replaying), and the longest gap between two server-world steps of the last
- *    minute with how long ago it was (paused gaps left out). Kiln.Host's watch for a local player that fell out of the
+ *    whose clock did not go forward: one per replay) and the time of its steps (at most 1 ms of each), and the longest
+ *    gap between two server-world steps of the last minute with how long ago it was (paused gaps left out). Kiln.Host's watch for a local player that fell out of the
  *    game's prediction reads it (PredictionWatch.cs). The server world's thread only (KILN_ERR_WRONG_THREAD elsewhere);
  *    it reads Kiln's own counters, no game memory.
- *  - note_gc(ms) (v3): the .NET garbage collection pause of the step running on this thread so far; the step keeps the
- *    largest it was told and, when it is the window's worst, tick-stats.jsonl says it as worst.gcMs.
+ *  - note_gc(ms) (v3): the process's .NET garbage collection pauses since the host's Pre of the step running on this
+ *    thread began; the step keeps the largest it was told and, when it is the window's worst, tick-stats.jsonl says it as worst.gcMs.
  */
 #pragma once
 #include <cstddef>
@@ -73,6 +73,7 @@ typedef struct KilnPredictionState {
     uint32_t reserved; /* 0 */
     uint64_t server_steps, client_steps, prediction_steps; /* since boot */
     uint64_t rollbacks; /* prediction steps whose clock did not go forward, since boot */
+    uint64_t prediction_ns; /* time of the prediction steps (the game's part, at most 1 ms of each), since boot */
     float gap_max_ms;   /* longest gap between two server steps in the last minute; 0: none */
     float gap_age_ms;   /* how long ago that gap ended */
 } KilnPredictionState;
@@ -95,8 +96,9 @@ static_assert(sizeof(KilnTickStatsHostApi) == 64 && offsetof(KilnTickStatsHostAp
                   offsetof(KilnTickStatsHostApi, current_hold) == 32 && offsetof(KilnTickStatsHostApi, last_slow) == 40 &&
                   offsetof(KilnTickStatsHostApi, prediction_state) == 48 && offsetof(KilnTickStatsHostApi, note_gc) == 56,
               "kiln.internal.tickstats.host v3 (append-only over v1/v2; Kiln.Host's TickStatsHostApi binds this layout)");
-static_assert(sizeof(KilnPredictionState) == 48 && offsetof(KilnPredictionState, server_steps) == 8 &&
-                  offsetof(KilnPredictionState, rollbacks) == 32 && offsetof(KilnPredictionState, gap_max_ms) == 40,
+static_assert(sizeof(KilnPredictionState) == 56 && offsetof(KilnPredictionState, server_steps) == 8 &&
+                  offsetof(KilnPredictionState, rollbacks) == 32 && offsetof(KilnPredictionState, prediction_ns) == 40 &&
+                  offsetof(KilnPredictionState, gap_max_ms) == 48,
               "KilnPredictionState (Kiln.Host's PredictionStateNative binds this layout)");
 static_assert(sizeof(KilnTickStatsInternalApi) == 24 && offsetof(KilnTickStatsInternalApi, add_section) == 8 &&
                   offsetof(KilnTickStatsInternalApi, remove_section) == 16,

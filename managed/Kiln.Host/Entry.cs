@@ -259,7 +259,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     private int _gc0, _gc1, _gc2;
     private int _hostFaults;
     private TimeSpan _gcPause;
-    private DateTime _statsSince = DateTime.UtcNow;
+    private DateTime _statsSince = DateTime.UtcNow, _totalsSince = DateTime.UtcNow;
     private ReloadTest? _reloadTest;
     // kiln/control reload replies waiting for the reload's registry work (ReloadReplies: what waits for a restart)
     private readonly ReloadReplies _reloadReplies = new();
@@ -889,8 +889,8 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
         fixed (byte* p = name) table->NoteSlow(p, (nuint)name.Length, (float)ms);
     }
 
-    /// <summary>The step's garbage collection pause so far, for this world's worst step in tick-stats.jsonl (worst.gcMs):
-    /// told at the end of the Pre and again at the end of the Post. Nothing on a step without a pause.</summary>
+    /// <summary>The process's garbage collection pauses since this step's Pre began, for this world's worst step in
+    /// tick-stats.jsonl (worst.gcMs): told at the end of the Pre and again at the end of the Post. Nothing without one.</summary>
     internal void NoteGcPause()
     {
         var ms = PreTiming.StepPauseMs();
@@ -910,7 +910,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
             if (table == null || table->Version < 3 || table->Size < (uint)sizeof(TickStatsHostApi) || table->PredictionState == null) return;
             var s = new PredictionStateNative { Size = (uint)sizeof(PredictionStateNative) };
             if (table->PredictionState(&s) != KilnAbi.Ok) return;
-            var counters = new PredictionWatch.Counters(s.ServerSteps, s.ClientSteps, s.PredictionSteps, s.Rollbacks, s.GapMaxMs, s.GapAgeMs);
+            var counters = new PredictionWatch.Counters(s.ServerSteps, s.ClientSteps, s.PredictionSteps, s.Rollbacks, s.PredictionNs, s.GapMaxMs, s.GapAgeMs);
             if (_prediction.Sample(Environment.TickCount64, DateTime.Now, in counters, ReadLocalPlayer()) is { } line)
                 Log(line.Warning ? LogLevel.Warn : LogLevel.Info, line.Text);
         }
@@ -1352,7 +1352,11 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
                            $"heap {GC.GetTotalMemory(false) / 1048576.0:F1} MB, game lines dropped {Interlocked.Read(ref _droppedLines)}");
         (_gc0, _gc1, _gc2, _gcPause) = (g0, g1, g2, pause);
         foreach (var line in _mods.TakeStats(seconds)) Log(LogLevel.Info, "stats: " + line);
-        foreach (var line in PreTiming.TakeTotals()) Log(LogLevel.Info, "stats: " + line);
+        // StatsEverySteps is a minute on a dedicated server and 25 s of a hosted world: these two long lines keep to the minute
+        var totals = (now - _totalsSince).TotalSeconds;
+        if (totals < 55) return;
+        _totalsSince = now;
+        foreach (var line in PreTiming.TakeTotals()) Log(LogLevel.Info, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"stats: in {totals:F0} s, {line}"));
     }
 
     // ---- control folder: kiln/control/<name>.cmd -> <name>.result.json ----

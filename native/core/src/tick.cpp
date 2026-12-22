@@ -136,10 +136,10 @@ uint64_t g_step = 0;
 uint32_t g_prev_clock = 0;
 double g_prev_start = 0;
 stats::RecentGap g_gaps;  // the server world's longest recent gap (prediction_state); server world's thread
-// The prediction world's steps whose clock did not go forward, since boot (one writer: that world's thread). The game
-// replays for each server state it receives, so a predicted local player has tens a second; none for seconds means the
-// player is no longer predicted (Kiln.Host's PredictionWatch says so).
-std::atomic<uint64_t> g_rollbacks{0};
+// The prediction world's rollbacks and the time of its steps, since boot (one writer: that world's thread; Kiln.Host's
+// PredictionWatch reads them). A rollback is a step whose clock did not go forward: the game went back to a tick it had
+// already run, and each replay has exactly one such step, its first.
+std::atomic<uint64_t> g_rollbacks{0}, g_prediction_ns{0};
 
 uint64_t g_version = 0;
 uint64_t g_post_gate_version = 0;
@@ -426,6 +426,7 @@ KilnResult KILN_CALL tickstats_prediction_state(KilnPredictionState* out) {
     out->client_steps = g_steps[KILN_WORLD_CLIENT].load(std::memory_order_relaxed);
     out->prediction_steps = g_steps[KILN_WORLD_PREDICTION].load(std::memory_order_relaxed);
     out->rollbacks = g_rollbacks.load(std::memory_order_relaxed);
+    out->prediction_ns = g_prediction_ns.load(std::memory_order_relaxed);
     g_gaps.get(now_ms(), &out->gap_max_ms, &out->gap_age_ms);
     return KILN_OK;
 }
@@ -996,7 +997,7 @@ uintptr_t other_step(uint32_t kind, uintptr_t storage, uintptr_t ticked, uintptr
         info.clock = *reinterpret_cast<const uint32_t*>(storage + g_off_clock);
         // The prediction world's clock can step back (resimulation): no negative deltas, none across worlds.
         info.clock_delta = (K.step == 1 || fresh || info.clock < K.prev_clock) ? 0 : info.clock - K.prev_clock;
-        // A rollback: the game replaying. Most replayed steps run the same clock again rather than an earlier one.
+        // A rollback: a replay's first step (its later steps go forward). Mostly the newest tick again, seldom an older one.
         if (kind == KILN_WORLD_PREDICTION && K.step > 1 && !fresh && info.clock <= K.prev_clock) {
             g_rollbacks.store(g_rollbacks.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
             ++K.win.rollbacks;
@@ -1024,6 +1025,9 @@ uintptr_t other_step(uint32_t kind, uintptr_t storage, uintptr_t ticked, uintptr
         if (kind == KILN_WORLD_CLIENT) tasks_svc::post_edge(KILN_WORLD_CLIENT, g_sessions[KILN_WORLD_CLIENT].load(), info.step);
         const double t3 = now_ms();
         Window& w = K.win;
+        if (kind == KILN_WORLD_PREDICTION)
+            g_prediction_ns.store(g_prediction_ns.load(std::memory_order_relaxed) + stats::prediction_step_ns(t2 - t1),
+                                  std::memory_order_relaxed);
         if (K.step > 1 && info.wall_delta_ms > 0) w.interval.push_back(static_cast<float>(t0 - K.prev_start));
         w.step.push_back(static_cast<float>(t2 - t1));
         w.total.push_back(static_cast<float>(t3 - t0));

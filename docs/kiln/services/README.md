@@ -252,8 +252,8 @@ managed host's `KilnApi` and (since 0.2.0-dev.32.25) the services' `KilnApi`, ne
 it: `note_slow(name, len, ms)`, Kiln.Host's slowest handler of a step or a slow part of kiln.content's Pre (50 ms or
 more), which the world's worst step writes as `worst.hostSlow` ([architecture.md](../architecture.md)). v2 (since
 0.2.0-dev.33.11) adds the hold stack the hosted-world pause lines name; v3 (since 0.2.0-dev.33.28) `prediction_state`
-(the worlds' step counts, the prediction world's rollbacks and the longest recent server gap, for the
-[out-of-prediction line](../client.md#worlds-threads-ticks)) and `note_gc` (the step's GC pause, `worst.gcMs`).
+(the worlds' step counts, the prediction world's rollbacks and step time, and the longest recent server gap, for the
+[out-of-prediction line](../client.md#worlds-threads-ticks)) and `note_gc` (the GC pauses during the step, `worst.gcMs`).
 One more is the core's own and resolves through the services' `KilnApi` and the managed host's `KilnApi`, and nobody may
 publish it: `kiln.internal.owners` (`native/core/src/owners_internal.h`), what the managed host admitted an owner to. Kiln.Host
 grants the owner of a C# mod whose kiln.mod.json says `"steamMessages": true`, and kiln.net's `steam_open` admits it

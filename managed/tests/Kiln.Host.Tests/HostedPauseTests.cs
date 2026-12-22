@@ -365,7 +365,7 @@ public sealed class HostedPauseTests
     {
         if (IntPtr.Size != 8) return;
         Assert.Equal(64, sizeof(HostRuntime.TickStatsHostApi));
-        Assert.Equal(48, sizeof(PredictionStateNative));
+        Assert.Equal(56, sizeof(PredictionStateNative));
         Assert.Equal(16, sizeof(CombatHealthNative));
         HostRuntime.TickStatsHostApi s = default;
         var basePtr = (byte*)&s;

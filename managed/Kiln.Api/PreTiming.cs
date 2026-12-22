@@ -92,8 +92,9 @@ internal static class PreTiming
     private static readonly List<Label> Totals = new();
     private static long _bytesAt;
 
-    /// <summary>One call more for the label's totals. The bytes are what this thread allocated since the last accounted call,
-    /// so they are the call's own while calls follow each other (the service ticks and the mods' Pre do).</summary>
+    /// <summary>One call more for the label's totals. The bytes are what this thread allocated since the last accounted call
+    /// or since Kiln's part of the step began (<see cref="BeginWork"/>), so they are the call's own while calls follow each
+    /// other (the service ticks and the mods' Pre and Post do).</summary>
     private static void Total(Label label, long ticks)
     {
         var bytes = GC.GetAllocatedBytesForCurrentThread();
@@ -145,7 +146,8 @@ internal static class PreTiming
 
     private static TimeSpan _stepPause;
 
-    /// <summary>The GC pause since this step's <see cref="BeginStep"/>.</summary>
+    /// <summary>The process's GC pauses since this step's <see cref="BeginStep"/>, whichever thread asked for the
+    /// collection. One that ran while this thread was in the game's own code counts too, though it held up nothing here.</summary>
     public static double StepPauseMs() => (Pause() - _stepPause).TotalMilliseconds;
 
     /// <summary>The warning's text. 0.2.0-dev.32.37 (the owner's hosted world under Wine): "kiln gc pacing took 1341 ms" was a
@@ -166,7 +168,11 @@ internal static class PreTiming
     private static long _currentSince, _workSince;
 
     /// <summary>Kiln's part of a step begins on the tick thread (Kiln.Host: its Pre, the mods' Post).</summary>
-    public static void BeginWork() => Volatile.Write(ref _workSince, Now());
+    public static void BeginWork()
+    {
+        _bytesAt = GC.GetAllocatedBytesForCurrentThread();  // what hooks allocated between Pre and Post is no handler's
+        Volatile.Write(ref _workSince, Now());
+    }
 
     /// <summary>Kiln's part of the step ended: nothing of Kiln holds the step.</summary>
     public static void EndWork()
