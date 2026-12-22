@@ -17,6 +17,7 @@ protection only when the player chooses that item on its own.
 | `game-data-not-steam` | The Steam client's data files and clean backups, as described below | Restore a verified file after an update, or ask Steam to verify the game |
 | `outside-loader-<engine>` | A recognized loader on disk or in Kiln's chain list, with enabled mods of that kind in the active profile | Set aside the listed files or switch off the listed lines |
 | `chain-missing` | Kiln's chain list refers to missing DLLs | Comment out the affected lines |
+| `embervale-toolkit` | The Embervale Toolkit's DLL is in the game folder, or probably is: an unknown `winmm.dll` or `powrprof.dll` next to `embervale_mods/` or a `.disabled-by-embervale` file ([engines.md](../engines.md#the-embervale-toolkit)). A note: no badge, not in the check before Play | Nothing to do. Nobody has tested it together with Kiln; its own program installs and removes it |
 | `greeneye-support` | Enabled Greeneye mods in the active profile need support that is off or cannot be verified | Review the named mods. Retry in Mods or check the matching installation in Runtime. A general repair preserves a deliberate opt-out. |
 | `kiln-files` | Kiln's install receipt shows missing or changed files, or a different loader occupies `dinput8.dll` (when paired with another native proxy such as `xinput1_4.dll`, explains that repair restores Kiln's loader without establishing editor chaining compatibility) | Open Runtime for Repair or Switch from ShroudForge |
 | `mixed-components` | Unified component inventory (`kiln_manage::mixed_inventory`): detects mixed replacement `dinput8.dll` + paired proxy layouts, post-repair unverified chained coexistence, dual-case proxy slot collisions, missing companion DLLs, and unrelated binaries occupying proxy/loader filenames | Review the listed files and owners; repair Kiln for loader health, remove conflicting editor files (keeping Kiln's files and player blueprints), or switch to a separate Kiln/EMF download without a replacement `dinput8.dll` |
@@ -91,6 +92,14 @@ client's record stays `Waiting` on disk (only a scan shows it `Done`). Files not
 not started yet, or its check was called off) still get `steam-verify`. A check called off and then a start whose other
 loader rewrote the files also reads as the loop; its steps still end with verifying once in Steam. A tool that restores
 the files with their old modification times looks untouched and gets `steam-verify` as before.
+
+With the [Embervale Toolkit](../engines.md#the-embervale-toolkit) in the game folder, `game-data-not-steam` adds that
+its Tweaks and Creations change these files (they patch `enshrouded.kfc` and `enshrouded.kfc_resources`), whatever else
+the finding says. It calls them the likely cause only when the live files differ in size or content and Kiln knows of no
+other writer there (no standalone data loader, no ShroudForge ownership, no finished EML pass), and even then says that
+Kiln cannot tell who wrote them. The steps: switch them off in the toolkit, or let Steam check the files and install
+them again in the toolkit. The finding's values `toolkit` (`certain` or `probably`), `toolkitFile`, `toolkitSign` and
+`toolkitWriter` (`likely` or `also`) let the launcher word it. It is not added after Steam's check restored clean files.
 
 ### One EML file left after an update
 

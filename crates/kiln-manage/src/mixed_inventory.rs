@@ -801,7 +801,7 @@ fn classify_dll(filename: &str, bytes: &[u8], quick: bool) -> ClassifiedDll {
             || engine == Engine::Dllmod
             || (engine == Engine::Shroudlink && engines::is_shroudlink_addon(filename, bytes, &exports));
         let is_tool_wrong_name =
-            (matches!(engine, Engine::ReShade | Engine::Aldrich | Engine::NativeFolders) && !is_proxy)
+            (matches!(engine, Engine::ReShade | Engine::Aldrich | Engine::NativeFolders | Engine::EmbervaleToolkit) && !is_proxy)
                 || (engine == Engine::OptiScaler && !engines::is_optiscaler_name(filename));
         if !is_mod_proxy && !is_tool_wrong_name {
             let detail = class.detail.clone().unwrap_or_else(|| engine.name().to_string());

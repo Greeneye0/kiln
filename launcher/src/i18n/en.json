@@ -10456,6 +10456,16 @@
         "cappedTitle": "Building memory expansion hit its limit",
         "capped": "Kiln could not expand building memory in the last session. Check available RAM and the {setting} limit in {config}. If you set {setting} manually, the limit may be too low."
       },
+      "embervale-toolkit": {
+        "title": "The Embervale Toolkit is installed",
+        "text": "{file} in the game folder belongs to the Embervale Toolkit. Nobody has tested it together with Kiln.",
+        "probablyTitle": "The Embervale Toolkit is probably installed",
+        "probably": "Kiln doesn't know {file}, but {sign} is next to it, so the Embervale Toolkit is probably installed. Nobody has tested it together with Kiln.",
+        "here": "The Embervale Toolkit is in the game folder ({toolkitFile}).",
+        "hereProbably": "The Embervale Toolkit is probably in the game folder: Kiln doesn't know {toolkitFile}, and {toolkitSign} is next to it.",
+        "writerLikely": "Its Tweaks and Creations change these files, so they're the likely cause, though Kiln can't tell who wrote them. What helps: switch them off in the toolkit, or let Steam check the files and then install them again in the toolkit.",
+        "writerAlso": "Its Tweaks and Creations change these files too. Steam's check removes their changes as well: if you use them, install them again in the toolkit afterwards."
+      },
       "compat-layers": {
         "title": "Windows compatibility settings are on for {programs}",
         "text": "Your Windows account has {flags} set for {programs}. Settings like these can stop ShroudForge's windows from opening (Windows error 740) or stop Kiln from loading. The fix turns them off for your account only; display settings stay. Undo puts them back.",

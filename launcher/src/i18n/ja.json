@@ -8607,6 +8607,16 @@
         "cappedTitle": "建築メモリの拡張が上限に達しました",
         "capped": "前回のプレイ中に建築用メモリを拡張できませんでした。RAM の空き容量と {config} の上限設定 {setting} を確認してください。手動で設定した {setting} の値が小さすぎる可能性があります。"
       },
+      "embervale-toolkit": {
+        "title": "Embervale Toolkit がインストールされています",
+        "text": "ゲームフォルダーの {file} は Embervale Toolkit のものです。Kiln との併用は誰もテストしていません。",
+        "probablyTitle": "Embervale Toolkit がインストールされている可能性があります",
+        "probably": "Kiln は {file} を認識できませんが、同じ場所に {sign} があるため、Embervale Toolkit がインストールされている可能性があります。Kiln との併用は誰もテストしていません。",
+        "here": "Embervale Toolkit がゲームフォルダーにあります（{toolkitFile}）。",
+        "hereProbably": "Embervale Toolkit がゲームフォルダーにある可能性があります。Kiln は {toolkitFile} を認識できず、同じ場所に {toolkitSign} があります。",
+        "writerLikely": "この Toolkit の Tweaks と Creations はこれらのファイルを書き換えるため、原因である可能性が高いです。ただし、誰が書き換えたかは Kiln には分かりません。対処法：Toolkit でそれらをオフにするか、Steam でファイルを確認してから Toolkit でもう一度インストールしてください。",
+        "writerAlso": "この Toolkit の Tweaks と Creations もこれらのファイルを書き換えます。Steam の確認はその変更も元に戻すので、使っている場合は後で Toolkit でもう一度インストールしてください。"
+      },
       "compat-layers": {
         "title": "{programs} に Windows の互換性設定が有効になっています",
         "text": "お使いの Windows アカウントで {programs} に {flags} が設定されています。こうした設定があると、ShroudForge のウィンドウが開かなくなったり（Windows エラー 740）、Kiln が読み込まれなくなったりします。修復はお使いのアカウントだけでこれらをオフにします。画面表示の設定は残り、元に戻すで復元できます。",

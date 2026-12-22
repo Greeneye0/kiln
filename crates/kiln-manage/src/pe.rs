@@ -9,8 +9,8 @@
 //!   UTF-16LE, case ignored), or the exports `ShroudforgeSetDinput8Provider`, `ShroudforgeStop`, `shroudforge_create`,
 //!   `KfcRuntimeInitialize`. The word alone is no marker. Refused by the installer unless the user switches; never chained.
 //! - Every other engine Kiln knows (EML, SET, Enshwick, Greeneye, Shroudtopia, Flame, shroudlink, Ember, ModLoader
-//!   Proxy, Ultimate ASI Loader, ...): its own kind, from `engines::classify_markers`. Chained when it holds
-//!   `dinput8.dll`; left in place under any other name.
+//!   Proxy, Ultimate ASI Loader, Embervale Toolkit, ...): its own kind, from `engines::classify_markers`. Chained when it
+//!   holds `dinput8.dll`; left in place under any other name.
 //! - Anything else that is a 64-bit PE DLL: Unknown (chained). Not a 64-bit PE DLL: NotDll.
 //!
 //! The checks run in that order (a file with Kiln's markers is Kiln's, whatever else it has).
@@ -83,6 +83,8 @@ pub enum ProxyKind {
     NativeFolders,
     /// OptiScaler, the upscaler and frame generation tool (dxgi.dll, winmm.dll, version.dll, dbghelp.dll ...).
     OptiScaler,
+    /// The Embervale Toolkit, a building and creative mod with its own DLL loader (winmm.dll, powrprof.dll).
+    EmbervaleToolkit,
     /// Some other DLL mod or proxy.
     Unknown,
     /// Not a 64-bit PE DLL.

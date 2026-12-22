@@ -41,6 +41,7 @@ pub mod quick;
 pub mod server;
 mod mixed;
 mod stale_backup;
+pub(crate) mod toolkit;
 mod transaction;
 pub mod voxel_store;
 pub use compat::{CompatRegistries, CompatRegistriesMut};
@@ -107,6 +108,8 @@ pub enum Check {
     MissingContent,
     /// Windows compatibility layers (RUNASADMIN, RUNASHIGHEST, ELEVATECREATEPROCESS, older OS modes) in HKCU/HKLM (0.2.0-dev.33.17).
     CompatLayers,
+    /// The Embervale Toolkit next to the game: named, never touched.
+    EmbervaleToolkit,
 }
 
 /// Who carries a fix out.
@@ -429,6 +432,7 @@ pub fn scan_with_compat(input: &ScanInput<'_>, compat: Option<&CompatRegistries<
     findings.extend(compat::check(install, compat, &mut skipped));
     findings.extend(voxel_store::check(input, &mut skipped));
     findings.extend(missing_content::check(game));
+    findings.extend(toolkit::check(game));
     let history = read_history(game);
     let history_problem = history.as_ref().err().map(|_| "Kiln Doctor could not read its repair history. It will leave your files alone.".to_string());
     skipped.extend(history_problem.clone());
@@ -564,6 +568,14 @@ fn check_game_data(input: &ScanInput<'_>, log_boot: Option<&crate::logs::BootSta
 /// Returns `(finding, live_verified)` so a post-verify stale-backup warning can still let a waiting
 /// `steam-verify` history record flip to `Done`.
 fn game_data(input: &ScanInput<'_>, hash: bool, log_boot: Option<&crate::logs::BootState>) -> std::result::Result<(Option<DoctorFinding>, bool), String> {
+    let (mut finding, live_ok) = compare_game_data(input, hash, log_boot)?;
+    if let Some(f) = &mut finding {
+        toolkit::note_game_data(&input.install.path, hash, f);
+    }
+    Ok((finding, live_ok))
+}
+
+fn compare_game_data(input: &ScanInput<'_>, hash: bool, log_boot: Option<&crate::logs::BootState>) -> std::result::Result<(Option<DoctorFinding>, bool), String> {
     let install = input.install;
     if install.kind != GameKind::Client {
         return Ok((None, false));
@@ -2764,6 +2776,7 @@ pub fn report_finding(scan: &Scan) -> Option<crate::report::Finding> {
                 Check::VoxelStore => "check building memory",
                 Check::MissingContent => "restore a world's copy",
                 Check::CompatLayers => "clear Windows compatibility settings",
+                Check::EmbervaleToolkit => "name the Embervale Toolkit",
             };
             format!("{label} ({})", f.id)
         })

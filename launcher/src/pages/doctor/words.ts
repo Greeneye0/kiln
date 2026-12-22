@@ -13,6 +13,24 @@ export function kilnFilesCase(f: DoctorFinding): "foreign" | "missing" | "change
 
 /** The finding's words in the player's language (the backend's English when this launcher has no words for it). */
 export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; text: string } {
+  const words = findingWords(t, f);
+  const note = toolkitNote(t, f);
+  // the backend's English (no words here) already ends with the note
+  return note && words.text !== f.text ? { title: words.title, text: `${words.text} ${note}` } : words;
+}
+
+/** What the Embervale Toolkit adds to the game-data finding (kiln_manage doctor::toolkit): that it is there, and that
+ *  it is the likely writer of the changed files, or writes them too. */
+function toolkitNote(t: TFunction, f: DoctorFinding): string {
+  const a = f.args;
+  const key = (k: string) => (hasKey(`doctor.finding.embervale-toolkit.${k}`) ? t(`doctor.finding.embervale-toolkit.${k}`, a) : "");
+  if (!a.toolkit) return "";
+  return [key(a.toolkit === "probably" ? "hereProbably" : "here"), key(a.toolkitWriter === "likely" ? "writerLikely" : "writerAlso")]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function findingWords(t: TFunction, f: DoctorFinding): { title: string; text: string } {
   if (f.id === "greeneye-support") return {
     title: f.args.support === "off" ? t("companions.off") : t("companions.unverified"),
     text: [t("companions.affected", { mods: f.args.mods }), f.args.support === "off" ? t("companions.install") : t("common.openRuntime")].join(" · "),
@@ -72,7 +90,7 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
     const copy = f.args.reason && hasKey(`${base}.${f.args.reason}`) ? t(`${base}.${f.args.reason}`, args) : "";
     return { title, text: [text, ...parts, copy].filter(Boolean).join(" ") };
   }
-  if (f.check === "compat-layers") {
+  if (f.check === "compat-layers" || f.check === "embervale-toolkit") {
     const reason = f.args.reason;
     const rTitle = reason && hasKey(`${base}.${reason}Title`) ? t(`${base}.${reason}Title`, args) : title;
     const rText = reason && hasKey(`${base}.${reason}`) ? t(`${base}.${reason}`, args) : text;

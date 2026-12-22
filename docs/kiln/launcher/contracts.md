@@ -729,6 +729,7 @@ case ignored. Table and markers: `engines::ENGINES` ([engines.md](../engines.md)
 |---|---|---|---|
 | `kiln` | export `KilnProxyInfo`, ASCII `KilnProxy/<abi>`, UTF-16LE `\kiln\kiln-core.dll` | replace | refuse (`kiln`) |
 | `emf` | exports `emf_loader_identity` / `emf_loader_play_once`, text `EMF-LOADER-7d3c9f` (checked before ShroudForge: EMF 0.4+ also exports `ShroudforgeSetDinput8Provider`) | chain | load |
+| `embervaletoolkit` | `EnshroudedBuildingCompanion`, `EmbervaleToolkit` (first of the text markers; taken from the toolkit's program, [engines.md](../engines.md#the-embervale-toolkit)) | chain | load |
 | `shroudforge` | `shroudforge/shroudforge-runtime.dll`, `shroudforge/config/modloader-config.json`, export `ShroudforgeSetDinput8Provider`, text `shroudforge` | refuse unless "switch from ShroudForge" (then backed up, never chained; `dbghelp.dll`, `winmm.dll`, `shroudforge/` stay) | refuse (`shroudforge`) |
 | `eml` | `EML_LOG_FILE_PATH` | chain | load |
 | `set` | `shrouded_engine_tweaks` | chain | load |
