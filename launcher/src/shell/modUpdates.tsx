@@ -328,7 +328,9 @@ export function ModUpdatesWatcher() {
   const { game } = useGame();
   const running = useGameStatus(game?.id).data?.running === true;
   // updating mods by themselves (../modInstall) needs the daily check too
-  const automatic = useAutomaticSettings().data?.choices.automatic === true;
+  // (a server on this PC has a switch of its own)
+  const choices = useAutomaticSettings().data?.choices;
+  const automatic = choices?.automatic === true || !!choices?.servers?.length;
   const daily = settings.data?.modUpdatesDaily === true || automatic;
   const gameId = game?.id;
   useEffect(() => {

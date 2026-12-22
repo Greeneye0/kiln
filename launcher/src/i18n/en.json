@@ -11293,6 +11293,57 @@
       "newer": "A newer Kiln Launcher saved these choices, so automatic updates are off.",
       "unreadable": "Kiln can't read the saved choices, so automatic updates are off. Changing one saves them again.",
       "notSaved": "The choice wasn't saved"
+    },
+    "server": {
+      "live": "Ready. Live at the next restart.",
+      "partWaiting": "Maybe only part of this is on the server. Take it back, or restart the server and see what loads.",
+      "takeBack": "Take it back",
+      "takenBack": "Taken back. The server stays on the version it has.",
+      "backAtRestart": "Going back at the next restart: {names}",
+      "backStaged": "The server keeps running. It goes back at the next restart.",
+      "loaded": "Loaded at the last start: {names}",
+      "quiet": "Now on the server: {names}. The server doesn't say whether it loaded.",
+      "half": "Only part of the update loaded. These did not: {names}",
+      "noneLoaded": "The update did not load: {names}",
+      "says": "The server says about {name}: {why}",
+      "takeAll": "Take the whole update back",
+      "planStaged": "The server keeps running. The update goes live at its next restart.",
+      "auto": "Update this server's mods by themselves",
+      "autoHint": "Only mods set to Automatic, and never one that players need too. Kiln never restarts the server for it.",
+      "autoUpdated": {
+        "one": "{server}: {count} mod updated by itself.",
+        "other": "{server}: {count} mods updated by themselves."
+      },
+      "autoUpdatedMany": {
+        "one": "Mods updated by themselves on {count} server.",
+        "other": "Mods updated by themselves on {count} servers."
+      },
+      "playersToo": "Players update too",
+      "settingsAsk": "The settings changed since the update. Which should the server have?",
+      "settingsKeep": "Keep today's settings",
+      "settingsBefore": "Use the settings from before",
+      "settingsKept": "Kiln keeps the other set. Worlds and saves are not touched.",
+      "settingsByHand": "The settings changed since the update. The server keeps today's. Kiln can't put the ones from before on a server on another computer. They are on this PC, in this folder:",
+      "why": {
+        "needsStop": "{name} can only change while the server is stopped. Stop it, then update.",
+        "byHand": "{name} was put on this server by hand. Update it from the server's mod list, which asks first.",
+        "asksFirst": "{name} changes something for players when they join, so it never updates by itself."
+      },
+      "short": {
+        "needsStop": "Stop the server first",
+        "byHand": "Put there by hand",
+        "asksFirst": "Asks before it changes"
+      },
+      "trouble": {
+        "silent": "The server doesn't answer. Check that it runs and that you can reach it, then try again.",
+        "tooOld": "This server's Kiln is too old to update while it runs. Stop the server, then update.",
+        "refused": "The server didn't take it: {message}",
+        "diskFull": "The server's disk is full. Free some space, then try again.",
+        "rights": "Kiln may not write the server's folder. Check who owns it, then try again.",
+        "part": "The connection broke off in the middle. Maybe only part of this update is on the server. When it answers again, take the update back, or restart the server and see what loads.",
+        "needsStop": "This can only change while the server is stopped. Stop it, then try again.",
+        "busy": "Another update of this server is going on. Try again in a moment."
+      }
     }
   }
 }

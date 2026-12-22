@@ -1,21 +1,48 @@
 // What the player reads about a mod update: one plain sentence for every reason a mod waits or did not go in. The keys
 // are under `modInstall.` in the locale files; the engine's own sentence is shown only where it says more than ours.
+import { toKilnError, type KilnError } from "../api/commands";
 import type { TFunction } from "../i18n";
-import type { Blocked, Failed, PlanMod, Rule, Waiting, Why } from "./api";
+import type { Blocked, Failed, PlanMod, Rule, ServerProblem, Waiting, Why } from "./api";
 
-const WHY_KEY: Record<Why, string> = {
+/** Reasons only a server has: their words are under `modInstall.server`. */
+const SERVER_WHY: Partial<Record<Why, string>> = { "needs-stop": "needsStop", "by-hand": "byHand", "asks-first": "asksFirst" };
+const whyKey = (why: Why, list: "why" | "short") => (SERVER_WHY[why] ? `modInstall.server.${list}.${SERVER_WHY[why]}` : `modInstall.${list}.${WHY_KEY[why as keyof typeof WHY_KEY]}`);
+
+const WHY_KEY: Record<Exclude<Why, "needs-stop" | "by-hand" | "asks-first">, string> = {
   "not-checked": "notChecked", "not-newer": "notNewer", "no-checksum": "noChecksum", "needs-newer-kiln": "needsNewerKiln",
   "not-premium": "notPremium", pinned: "pinned", stays: "stays", undone: "undone", unavailable: "unavailable",
 };
 
 /** `sourceMoved`: the check found another place to update from (its status says `source_conflict`). */
 export function blockedSentence(t: TFunction, b: Blocked, sourceMoved = false): string {
-  const key = b.why === "not-checked" && sourceMoved ? "sourceMoved" : WHY_KEY[b.why];
-  return t(`modInstall.why.${key}`, { name: b.name, version: b.version ?? "" });
+  const key = b.why === "not-checked" && sourceMoved ? "modInstall.why.sourceMoved" : whyKey(b.why, "why");
+  return t(key, { name: b.name, version: b.version ?? "" });
 }
 
 /** The same without the mod's name, for a line that already shows it. */
-export const shortWhy = (t: TFunction, why: Why) => t(`modInstall.short.${WHY_KEY[why]}`);
+export const shortWhy = (t: TFunction, why: Why) => t(whyKey(why, "short"));
+
+const TROUBLE: Record<ServerProblem, true> = { silent: true, tooOld: true, refused: true, diskFull: true, rights: true, part: true, needsStop: true, busy: true };
+
+/** Why a server can't take an update now: one plain sentence and what to do, and the server's own words where ours do
+ *  not have them already. Null: a reason this launcher has no words for. */
+export function serverSays(t: TFunction, p: { kind: unknown; message: string; said?: unknown }): { text: string; detail: string | null } | null {
+  if (typeof p.kind !== "string" || !Object.hasOwn(TROUBLE, p.kind)) return null;
+  const said = typeof p.said === "string" && p.said ? p.said : null;
+  return { text: t(`modInstall.server.trouble.${p.kind}`, { message: said ?? p.message }), detail: p.kind === "refused" ? null : said };
+}
+
+const serverTrouble = (t: TFunction, e: KilnError) => {
+  const d = e.detail as { server?: unknown; said?: unknown } | null | undefined;
+  return serverSays(t, { kind: d?.server, message: e.message, said: d?.said });
+};
+
+/** The same for a command's error: one that names such a reason is said in those words; any other stays as it is. */
+export function serverError(t: TFunction, e: unknown): unknown {
+  const k = toKilnError(e);
+  const said = serverTrouble(t, k);
+  return said ? { ...k, message: said.text } : e;
+}
 
 const RULE_KEY: Record<Rule, string> = {
   "switched-off": "", "not-chosen": "", "server-bound": "serverBound", "server-elsewhere": "serverElsewhere", "pack-brings": "packBrings",
@@ -75,6 +102,8 @@ export function failedSentence(t: TFunction, f: Failed): { text: string; detail:
     if (d.reason === "not-installed") return { text: t("modInstall.ask.notInstalled", { name }), detail: null };
     return { text: t("modInstall.ask.authorsUnknown", { name }), detail: null };
   }
+  const server = serverTrouble(t, f.error);
+  if (server) return server;
   switch (f.error.code) {
     case "network": return say("network");
     case "hash_mismatch": return say("hashMismatch");

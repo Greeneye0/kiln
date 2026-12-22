@@ -13,6 +13,8 @@
 mod download;
 mod env;
 mod planning;
+/// The same for a server's mods.
+pub mod server;
 mod switching;
 
 pub(super) use env::{authors, in_library, is, name_of, needs, newer, shared_with_server};
@@ -136,6 +138,12 @@ pub enum Why {
     Undone,
     /// The source cannot be asked in this build, or offers nothing Kiln can use: checking again does not help.
     Unavailable,
+    /// A server's mod that can only change while the server is stopped ([`server`]).
+    NeedsStop,
+    /// A server's copy somebody put there by hand: replacing it is asked for on the server's Mods page ([`server`]).
+    ByHand,
+    /// A server's mod that changes characters when players join: it goes in only on the player's yes ([`server`]).
+    AsksFirst,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

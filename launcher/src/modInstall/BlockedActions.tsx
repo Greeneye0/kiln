@@ -7,7 +7,7 @@ import { useT } from "../i18n";
 import { safeExternalUrl } from "../pages/mods/details";
 import { checkNow } from "../shell/modUpdates";
 import { Button, toast } from "../ui";
-import { keyOf, type Blocked } from "./api";
+import { keyOf, serverOf, type Blocked } from "./api";
 import { askPage, closeWindow, manage, type Target } from "./flows";
 import { useOnDeck } from "./Frame";
 
@@ -30,6 +30,7 @@ export function BlockedActions({ at, blocked: b, all = [b], onChecked, first, mo
     void work.finally(() => { if (open.current) { setBusy(false); onChecked?.(); } });
   };
   const page = b.pageUrl ? safeExternalUrl(b.pageUrl) : null;
+  const server = serverOf(at.profile);
   const go = (to: string) => { closeWindow(); navigate(to); };
   const start = first ? { "data-deck-autofocus": "" } : {};
   const button =
@@ -38,7 +39,8 @@ export function BlockedActions({ at, blocked: b, all = [b], onChecked, first, mo
       askPage(keyOf(b));
     }}>{t("newLook.deck.modDetails")}</Button>
     : b.why === "not-checked" ? <Button {...start} size="s" loading={busy} onClick={() => then(checkNow(qc, all.map(keyOf)))}>{t("modInstall.checkAgain")}</Button>
-    : b.why === "needs-newer-kiln" && b.kiln ? <Button {...start} size="s" onClick={() => go(b.kiln === "game" ? (deck ? "/deck/kiln" : "/runtime") : deck ? "/deck/settings" : "/settings#updates")}>{t("modInstall.updateKiln")}</Button>
+    // (a server's Kiln is updated on the server's own page; only a launcher update is the same for both)
+    : b.why === "needs-newer-kiln" && b.kiln ? <Button {...start} size="s" onClick={() => go(b.kiln === "game" ? (server ? `/servers/${encodeURIComponent(server)}` : deck ? "/deck/kiln" : "/runtime") : deck ? "/deck/settings" : "/settings#updates")}>{t("modInstall.updateKiln")}</Button>
     : b.why === "pinned" ? <Button {...start} size="s" loading={busy} onClick={() => then(manage(qc, at.profile, b, true))}>{t("modInstall.manageMyself")}</Button>
     : page && (b.why === "no-checksum" || b.why === "not-premium" || b.why === "unavailable")
       ? <Button {...start} size="s" onClick={() => void commands.appOpenUrl(page).catch((e) => toast.error(e))}>{t("modInstall.openPage")}</Button>

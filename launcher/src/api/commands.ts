@@ -4005,6 +4005,7 @@ export const COMMANDS = [
   "mod_updates_manage",
   "mod_updates_auto",
   "mod_updates_news",
+  "mod_updates_server_told", "mod_updates_server_preview", "mod_updates_server_back", "mod_updates_server_written", "mod_updates_server_went_back",
   "app_desktop_set",
   "app_locales",
   "app_sandbox_set",

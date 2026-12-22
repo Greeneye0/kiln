@@ -6,7 +6,7 @@ import { t } from "../src/i18n";
 import en from "../src/i18n/en.json";
 import type { Blocked, Failed, Plan, PlanMod, Rule, Why } from "../src/modInstall/api";
 import { needsAnswer } from "../src/modInstall/flows";
-import { blockedSentence, failedSentence, plainNotes, questionAbout, shortWhy, waitingSentence } from "../src/modInstall/words";
+import { blockedSentence, failedSentence, plainNotes, questionAbout, serverError, shortWhy, waitingSentence } from "../src/modInstall/words";
 
 const mod = (id: string, over: Partial<PlanMod> = {}): PlanMod => ({
   kind: "kiln", id, name: id, from: { kind: "kiln", id, version: "1.0.0", hash: "h" }, version: "1.1.0", source: { provider: "github" },
@@ -87,6 +87,25 @@ describe("every reason is a sentence of the launcher's own", () => {
   test("a refused update names the mod it would stop, or says only what is known", () => {
     expect(failedSentence(t, failed("refused", {}, { stops: "Loot Tables" }))).toEqual({ text: "Loot Tables would stop working, so nothing changed.", detail: null });
     expect(failedSentence(t, failed("refused"))).toEqual({ text: en.modInstall.fail.refused, detail: "engine words" });
+  });
+});
+
+describe("a server's reasons", () => {
+  const f = (server: string, words?: string): Failed => ({ group: "kiln/a", names: ["A"], mods: ["kiln/a"], api: null,
+    error: { code: "op_failed", message: "engine words", detail: { server, said: words } } });
+  test("our sentence, and the server's own words once: in it, or under it", () => {
+    for (const kind of ["silent", "tooOld", "diskFull", "rights", "part", "needsStop", "busy"] as const) {
+      expect(failedSentence(t, f(kind, "server words")), kind).toEqual({ text: en.modInstall.server.trouble[kind], detail: "server words" });
+      expect(failedSentence(t, f(kind)).detail, kind).toBeNull();
+    }
+    expect(failedSentence(t, f("refused", "server words"))).toEqual({ text: "The server didn't take it: server words", detail: null });
+    expect((serverError(t, f("diskFull", "server words").error) as { message: string }).message).toBe(en.modInstall.server.trouble.diskFull);
+  });
+  test("a reason this launcher does not know is said as the engine says it", () => {
+    for (const kind of ["somethingNew", "toString", ""]) {
+      expect(failedSentence(t, f(kind)).text, kind).not.toContain("modInstall.");
+      expect((serverError(t, f(kind).error) as { message: string }).message, kind).toBe("engine words");
+    }
   });
 });
 

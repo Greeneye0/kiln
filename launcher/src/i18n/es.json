@@ -9657,6 +9657,57 @@
       "newer": "Un Kiln Launcher más nuevo guardó estas opciones, así que las actualizaciones automáticas están desactivadas.",
       "unreadable": "Kiln no puede leer las opciones guardadas, así que las actualizaciones automáticas están desactivadas. Al cambiar una se guardan de nuevo.",
       "notSaved": "La opción no se guardó"
+    },
+    "server": {
+      "live": "Listo. Se activa en el próximo reinicio.",
+      "partWaiting": "Puede que solo una parte esté en el servidor. Retírala, o reinicia el servidor y mira qué se carga.",
+      "takeBack": "Retirar",
+      "takenBack": "Retirado. El servidor se queda con la versión que tiene.",
+      "backAtRestart": "Vuelve atrás en el próximo reinicio: {names}",
+      "backStaged": "El servidor sigue en marcha. Vuelve atrás en el próximo reinicio.",
+      "loaded": "Cargado en el último arranque: {names}",
+      "quiet": "Ahora en el servidor: {names}. El servidor no dice si se ha cargado.",
+      "half": "Solo se cargó parte de la actualización. No se cargaron: {names}",
+      "noneLoaded": "La actualización no se cargó: {names}",
+      "says": "El servidor dice sobre {name}: {why}",
+      "takeAll": "Retirar toda la actualización",
+      "planStaged": "El servidor sigue en marcha. La actualización se activa en su próximo reinicio.",
+      "auto": "Actualizar solos los mods de este servidor",
+      "autoHint": "Solo los mods puestos en Automático, y nunca uno que también necesiten los jugadores. Kiln nunca reinicia el servidor para ello.",
+      "autoUpdated": {
+        "one": "{server}: {count} mod se actualizó solo.",
+        "other": "{server}: {count} mods se actualizaron solos."
+      },
+      "autoUpdatedMany": {
+        "one": "Los mods se actualizaron solos en {count} servidor.",
+        "other": "Los mods se actualizaron solos en {count} servidores."
+      },
+      "playersToo": "Los jugadores también actualizan",
+      "settingsAsk": "Los ajustes han cambiado desde la actualización. ¿Cuáles debe tener el servidor?",
+      "settingsKeep": "Conservar los ajustes de hoy",
+      "settingsBefore": "Usar los ajustes de antes",
+      "settingsKept": "Kiln guarda el otro juego de ajustes. No toca mundos ni partidas.",
+      "settingsByHand": "Los ajustes han cambiado desde la actualización. El servidor conserva los de hoy. Kiln no puede poner los de antes en un servidor de otro ordenador. Están en este PC, en esta carpeta:",
+      "why": {
+        "needsStop": "{name} solo puede cambiar con el servidor parado. Páralo y luego actualiza.",
+        "byHand": "{name} se puso a mano en este servidor. Actualízalo desde la lista de mods del servidor, que pregunta antes.",
+        "asksFirst": "{name} cambia algo a los jugadores cuando entran, así que nunca se actualiza solo."
+      },
+      "short": {
+        "needsStop": "Para antes el servidor",
+        "byHand": "Puesto a mano",
+        "asksFirst": "Pregunta antes de cambiar"
+      },
+      "trouble": {
+        "silent": "El servidor no responde. Comprueba que está en marcha y que puedes llegar a él, y vuelve a intentarlo.",
+        "tooOld": "El Kiln de este servidor es demasiado antiguo para actualizar en marcha. Para el servidor y luego actualiza.",
+        "refused": "El servidor no lo aceptó: {message}",
+        "diskFull": "El disco del servidor está lleno. Libera espacio y vuelve a intentarlo.",
+        "rights": "Kiln no puede escribir en la carpeta del servidor. Comprueba de quién es y vuelve a intentarlo.",
+        "part": "La conexión se cortó a la mitad. Puede que solo una parte de esta actualización esté en el servidor. Cuando vuelva a responder, retira la actualización, o reinicia el servidor y mira qué se carga.",
+        "needsStop": "Esto solo puede cambiar con el servidor parado. Páralo y vuelve a intentarlo.",
+        "busy": "Hay otra actualización de este servidor en curso. Vuelve a intentarlo en un momento."
+      }
     }
   }
 }

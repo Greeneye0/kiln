@@ -846,6 +846,10 @@ def mod_update_sentences(path=MOD_UPDATE_WORDS):
     return sorted({s for s in leaves(own) if len(s) >= 20 and re.fullmatch(r"[A-Za-z0-9 ,.:]+", s) and s not in others})
 
 
+# A screen of installing mod updates asks for its words by name (`t("modInstall.…")`): its code alone, without the words.
+MOD_UPDATE_SCREEN = re.compile(rb"[\"'`]modInstall\.[A-Za-z]+(?:\.[A-Za-z]+)*")
+
+
 def cmd_frontend(a):
     needles = mod_update_sentences(a.words)
     if len(needles) < 10:
@@ -859,6 +863,11 @@ def cmd_frontend(a):
     if not pages:
         sys.exit(f"frontend: no built pages in {a.dist}")
     found = [s for s in needles if s.encode() in pages]
+    screens = sorted({m.group()[1:].decode() for m in MOD_UPDATE_SCREEN.finditer(pages)})
+    if a.absent and screens:
+        sys.exit(f"frontend: {a.dist}: the Nexus Mods build's pages hold screens of installing mod updates: {', '.join(screens[:8])}")
+    if a.present and not screens:
+        sys.exit(f"frontend: {a.dist}: no screen of installing mod updates in a direct build's pages")
     wrong = found if a.absent else [s for s in needles if s not in found]
     if wrong:
         for s in wrong[:20]:

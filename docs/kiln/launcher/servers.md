@@ -428,6 +428,10 @@ list's right-click menu have Open folder for a server on this PC.
     asks first ("Stop, apply, start again": players are disconnected until it is back), then runs the change as one
     flow; Cancel changes nothing. A server-only mod (Kilnwarden and the like:
     profiles for players rarely have it) starts unticked when it would come off.
+  - **Updating** (direct builds): the rows' **Update**, **Update all** above the list, what waits for a restart and
+    what the last start loaded, and the server's automatic switch ([catalog.md](catalog.md), "On a server";
+    `src/modInstall/Server.tsx`). The marks below are what a build without it shows, and what such a build's rows keep
+    for a mod the update itself has nothing to say about.
   - **Update marks** (0.2.0-dev.33.2, SirVulpin; `pages/servers/serverModUpdates.ts`, `ServerModsPanes.tsx`
     `ServerUpdateMark`/`ServerUpdateLine`): a server mod with a newer version gets a mark beside its version, the way the
     main list marks a mod. Nothing new asks a provider: the marks read the main list's one update result
