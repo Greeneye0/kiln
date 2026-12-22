@@ -117,4 +117,17 @@ public sealed class VfxDecalTests
         Assert.True(VfxTiming.Of(new VfxBlock { Light = new LightBlock(), Decals = [Pool with { Lifetime = 3f }] }).Loops);
         Assert.Equal((5.0, false), VfxTiming.Of(new VfxBlock { Light = new LightBlock { Lifetime = 5f }, Decals = [Pool] }));
     }
+
+    [Fact]
+    public void A_defined_block_tells_the_relay_that_it_has_decals_and_how_long_it_runs()
+    {
+        var id = BlockIds.Derive("vfx-decal", "vfx", "pool");
+        Lower(Of(Pool with { Lifetime = 12f }));
+        Assert.Equal(12.0, VfxRelay.DecalLength(id));
+        // one that runs until stopped, played without a lifetime, ends after its kill time on a client: 10 s or more
+        Lower(Of(Pool));
+        Assert.Equal(10.0, VfxRelay.DecalLength(id));
+        Lower(new VfxBlock { Particles = [new ParticleBlock { Burst = 4 }] });  // defined again without them
+        Assert.Null(VfxRelay.DecalLength(id));
+    }
 }
