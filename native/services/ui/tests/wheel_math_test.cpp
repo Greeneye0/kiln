@@ -548,6 +548,51 @@ static void test_tree_back_over_a_neighbour() {
     }
 }
 
+// The labels of a wheel with sub-entries: lines of the longest width label_room allows do not run into each other, from
+// one ring to the next or beside each other, at the interface scales up to 1 (above, a corner may touch by a few pixels).
+static void test_label_room() {
+    CHECK(near(label_room(0, 2 * kPi / 10, 100, 200, 158), 2 * 158 * std::sin(kPi / 10) * 0.92f, 0.01f));  // the top: the chord
+    CHECK(near(label_room(kPi / 2, 2 * kPi / 10, 100, 200, 158), 92, 0.01f));                              // the side: the depth
+    CHECK(label_room(0.7f, 2 * kPi, 50, 150, 108) > 0);
+    struct Box { float x, y, w; };
+    const struct { float w, h, scale; } screens[] = {{1280, 800, 0.8f}, {1280, 800, 1}, {1920, 1080, 0.8f}, {1920, 1080, 1}, {3840, 2160, 2}};
+    for (const auto& sc : screens) {
+        const RingSet rs = ring_set(sc.w, sc.h, sc.scale, 3);
+        for (int p1 = 0; p1 < 8; ++p1)
+            for (int p2 = 0; p2 < 8; ++p2) {
+                std::vector<Box> boxes;
+                float centre = 0;
+                for (int level = 0; level < 3; ++level) {
+                    const float r0 = level == 0 ? rs.r[0] : rs.r[level] + 2.0f * sc.scale, r1 = rs.r[level + 1];
+                    const float mid = (r0 + r1) * 0.5f + (r1 - r0) * 0.08f, sp = ring_span(level, 8);
+                    if (level == 1) centre = sector_center(p1, 8);
+                    if (level == 2) centre += (static_cast<float>(p2) - 3.5f) * ring_span(1, 8);
+                    for (int s = 0; s < 8; ++s) {
+                        const float a = level == 0 ? sector_center(s, 8) : centre + (static_cast<float>(s) - 3.5f) * sp;
+                        Box b;
+                        polar(a, mid, &b.x, &b.y);
+                        b.w = std::fmin(label_room(a, sp, r0, r1, mid), 200.0f * sc.scale);
+                        boxes.push_back(b);
+                    }
+                }
+                bool apart = true;
+                for (size_t i = 0; i < boxes.size(); ++i)
+                    for (size_t j = 0; j < i; ++j)
+                        apart = apart && !((boxes[i].w + boxes[j].w) * 0.5f - std::fabs(boxes[i].x - boxes[j].x) > 1.0f &&
+                                           16.0f * sc.scale - std::fabs(boxes[i].y - boxes[j].y) > 1.0f);
+                CHECK(apart);
+            }
+    }
+}
+
+static void test_sentence_lines() {
+    auto px = [](std::string_view v) { return static_cast<float>(v.size()); };
+    CHECK((sentence_lines("One two. Three. Four", 100, px) == std::vector<std::string>{"One two. Three. Four"}));
+    CHECK((sentence_lines("One two. Three. Four", 15, px) == std::vector<std::string>{"One two. Three", "Four"}));
+    CHECK((sentence_lines("One two. Three. Four", 6, px) == std::vector<std::string>{"One...", "Three", "Four"}));
+    CHECK(sentence_lines("", 6, px).empty());
+}
+
 static void test_tree_pages() {
     // one parent with 20 sub-entries, and 11 more entries beside it in the first ring
     std::vector<int32_t> parents(12, -1);
@@ -603,6 +648,8 @@ int main() {
     test_tree_pick();
     test_tree_back();
     test_tree_back_over_a_neighbour();
+    test_label_room();
+    test_sentence_lines();
     test_tree_pages();
     if (g_fail == 0) std::printf("wheel_math: %d checks passed\n", g_checks);
     return g_fail == 0 ? 0 : 1;

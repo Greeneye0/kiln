@@ -335,11 +335,49 @@ inline float ring_span(int level, int n) {
     return even < most ? even : most;
 }
 
+// The longest line of text that stays inside one entry of a wheel with sub-entries. The entry is about a box, as deep as its
+// ring (r0..r1) and as wide as the chord at `mid_r`, turned by its clock angle: at the top the chord is the room, at the
+// sides the ring's depth is. (A wheel without sub-entries keeps its own rule, wheel.cpp's label_width.)
+inline float label_room(float angle, float span, float r0, float r1, float mid_r) {
+    const float s = std::fabs(std::sin(angle)), c = std::fabs(std::cos(angle));
+    const float deep = (r1 - r0) * 0.92f;
+    const float wide = 2.0f * mid_r * std::sin((span < kPi ? span : kPi) * 0.5f) * 0.92f;
+    // one of the two is at least 0.7, so one of the quotients always counts
+    const float by_depth = s > 0.001f ? deep / s : wide / c;
+    const float by_width = c > 0.001f ? wide / c : deep / s;
+    return by_depth < by_width ? by_depth : by_width;
+}
+
+// `text` as lines at most `max_px` wide, broken after its sentences (". "); a sentence that is too wide by itself is
+// shortened.
+template <class Measure>
+std::vector<std::string> sentence_lines(std::string_view text, float max_px, Measure measure) {
+    std::vector<std::string> lines;
+    std::string line;
+    while (!text.empty()) {
+        const size_t dot = text.find(". ");
+        const std::string_view one = text.substr(0, dot == std::string_view::npos ? text.size() : dot);
+        text = dot == std::string_view::npos ? std::string_view() : text.substr(dot + 2);
+        const std::string longer = line.empty() ? std::string(one) : line + ". " + std::string(one);
+        if (!line.empty() && measure(longer) > max_px) {
+            lines.push_back(ellipsize(line, max_px, measure));
+            line = std::string(one);
+        } else {
+            line = longer;
+        }
+    }
+    if (!line.empty()) lines.push_back(ellipsize(line, max_px, measure));
+    return lines;
+}
+
 class TreeModel {
 public:
     TreeModel() = default;
     TreeModel(Tree tree, bool hold_down, uint64_t opened_ms, const RingSet& radii)
         : tree_(std::move(tree)), hold_(hold_down), opened_ms_(opened_ms), radii_(radii) {
+        open_.reserve(kMaxRings);  // step() runs on the render thread: it allocates nothing
+        page_.reserve(kMaxRings);
+        centre_.reserve(kMaxRings);
         page_.push_back(0);
         centre_.push_back(0);
     }
@@ -376,9 +414,6 @@ public:
         Step out;
         const bool back = in.escape || in.right_click;
         if (back) {
-        open_.reserve(kMaxRings);  // step() runs on the render thread: it allocates nothing
-        page_.reserve(kMaxRings);
-        centre_.reserve(kMaxRings);
             if (open_.empty()) {
                 out.kind = Step::Cancel;
                 out.page = page_[0];
@@ -439,6 +474,10 @@ public:
         }
         out.highlight = highlight_;
         out.page = page_[0];
+        if (back) {
+            if (in.hold_released) hold_ = false;  // stays open for a click
+            return out;
+        }
         const bool leaf = highlight_ >= 0 && !tree_.has_kids(highlight_);
         if (hold_ && in.hold_released) {
             if (leaf) {
@@ -478,10 +517,6 @@ private:
         if (rel < 0) rel += 2.0f * kPi;
         const int s = static_cast<int>(std::floor(rel / sp));
         return s >= 0 && s < n ? s : -1;
-        if (back) {
-            if (in.hold_released) hold_ = false;  // stays open for a click
-            return out;
-        }
     }
 
     Tree tree_;

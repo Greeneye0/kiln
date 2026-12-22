@@ -64,7 +64,9 @@ bool guarded_wheel_fn(KilnUiWheelFn fn, int32_t choice, void* user) {
     }
 }
 
-float measure(const char* b, const char* e, float size) { return ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, b, e).x; }
+float measure(const char* b, const char* e, float size) {
+    return b == e ? 0.0f : ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, b, e).x;  // an empty view may be null
+}
 
 ImU32 tint(ImVec4 c, float alpha) {
     c.w *= alpha;
@@ -96,7 +98,7 @@ float text_centered(ImDrawList* dl, float x, float y, ImU32 col, float size, con
     return size;
 }
 
-// The labels of ring `level`'s sectors fit this wide.
+// The labels of the ring of a wheel without sub-entries fit this wide.
 float label_width(float mid_r, float span, float dpi) {
     const float chord = 2.0f * mid_r * std::sin(std::min(span, kwheel::kPi) * 0.5f) * 0.88f;
     return std::clamp(chord, 80.0f * dpi, 200.0f * dpi);
@@ -143,9 +145,10 @@ void draw_wheel(Wheel& w, float width, float height, float dpi, int highlight) {
             }
         }
         // the labels: name, and the details on a second line
-        const float max_w = label_width(mid_r, span, dpi);
         for (int s = 0; s < n; ++s) {
             const float a = w.model.sector_center(level, s);
+            const float max_w = rs.count > 1 ? std::min(kwheel::label_room(a, span, r0, r1, mid_r), 200.0f * dpi)
+                                             : label_width(mid_r, span, dpi);
             const int node = w.model.entry_of(level, s);
             float ox, oy;
             kwheel::polar(a, mid_r, &ox, &oy);
@@ -173,16 +176,9 @@ void draw_wheel(Wheel& w, float width, float height, float dpi, int highlight) {
         y += text_centered(dl, c.x, y, text, size, t);
     }
     if (pages > 1) text_centered(dl, c.x, y + 2.0f * dpi, dim, small, std::to_string(w.model.page(0) + 1) + " / " + std::to_string(pages));
-    // under the outermost open ring: the highlighted entry in full, and what the keys do. With one ring open that is where
-    // a wheel without sub-entries has it; it stays on the screen (three rings on a low screen leave little under them).
+    // under the outermost open ring: the highlighted entry in full, and what the keys do
     std::string_view name, details;
     if (highlight >= 0) kwheel::split_label(w.items[static_cast<size_t>(highlight)], &name, &details);
-    const float lines = size + small + 4.0f * dpi + small + 6.0f * dpi;  // a name, its details, the hint
-    float by = std::min(c.y + rs.r[open_rings] + 12.0f * dpi, height - lines - 6.0f * dpi);
-    if (highlight >= 0) {
-        by += text_centered(dl, c.x, by, IM_COL32(255, 255, 255, 255), size, std::string(name));
-        if (!details.empty()) by += text_centered(dl, c.x, by + 2.0f * dpi, dim, small, std::string(details)) + 2.0f * dpi;
-    }
     const char* back = open_rings > 1 ? "back" : "cancel";
     std::string hint;
     if (w.model.hold_mode()) {
@@ -197,7 +193,36 @@ void draw_wheel(Wheel& w, float width, float height, float dpi, int highlight) {
         hint += ". Mouse wheel: page";
         if (turns > 0) hint += " (" + std::to_string(w.model.page(turns) + 1) + " / " + std::to_string(w.model.pages(turns)) + ")";
     }
-    text_centered(dl, c.x, by + 6.0f * dpi, dim, small, hint);
+    float by = c.y + rs.r[open_rings] + 12.0f * dpi;
+    std::string full_name(name), full_details(details);
+    std::vector<std::string> hints{hint};
+    if (rs.count > 1) {
+        // Three rings on a low screen leave little under them: the text is kept on the screen, moved up when it has to be,
+        // then on a dark plate over the ring. (A wheel without sub-entries has its text where it always was.)
+        const float room = width - 24.0f * dpi;
+        auto wide = [&](float px) { return [px](std::string_view v) { return measure(v.data(), v.data() + v.size(), px); }; };
+        full_name = kwheel::ellipsize(name, room, wide(size));
+        full_details = kwheel::ellipsize(details, room, wide(small));
+        hints = kwheel::sentence_lines(hint, room, wide(small));
+        // room for a name and its details always, so that the text does not jump as the pointer moves
+        const float lines = size + small + 2.0f * dpi + 6.0f * dpi + static_cast<float>(hints.size()) * (small + 2.0f * dpi);
+        const float lowest = height - lines - 4.0f * dpi;
+        if (by > lowest) {
+            by = lowest;
+            float half = std::max(wide(size)(full_name), wide(small)(full_details));
+            for (const std::string& l : hints) half = std::max(half, wide(small)(l));
+            half = half * 0.5f + 8.0f * dpi;
+            const float top = highlight >= 0 ? by - 2.0f * dpi : by + 4.0f * dpi;
+            const float bottom = highlight >= 0 ? by + lines : by + lines - size - small - 2.0f * dpi;
+            dl->AddRectFilled(ImVec2(c.x - half, top), ImVec2(c.x + half, bottom), tint(st.Colors[ImGuiCol_PopupBg], 0.9f), 4.0f * dpi);
+        }
+    }
+    if (highlight >= 0) {
+        by += text_centered(dl, c.x, by, IM_COL32(255, 255, 255, 255), size, full_name);
+        if (!details.empty()) by += text_centered(dl, c.x, by + 2.0f * dpi, dim, small, full_details) + 2.0f * dpi;
+    }
+    by += 6.0f * dpi;
+    for (const std::string& l : hints) by += text_centered(dl, c.x, by, dim, small, l) + 2.0f * dpi;
 }
 
 // Ends `w` with `choice` and calls its fn, unless wheel_close took it out first (then fn must not run: exactly once). The

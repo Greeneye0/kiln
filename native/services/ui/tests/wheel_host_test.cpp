@@ -3,6 +3,7 @@
 // refusals, a pick by click, cancel by Esc and by right click, the hold key (a flick, a hold, a tap), paging with the mouse
 // wheel, wheel_close (also against an ending frame), the overlay turning off, a callback that opens another wheel, that windows below get no pointer, and that drawing makes
 // geometry without tripping ImGui's asserts; and wheel_open_tree: its refusals, rings opening and closing, back, picks.
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -61,6 +62,16 @@ static void frame() {
     if (kui::wheel_active()) kui::wheel_frame(W, H, 1.0f);
     ImGui::Render();
     g_vertices = ImGui::GetDrawData()->TotalVtxCount;
+}
+// How far the last frame's drawing leaves the screen, in pixels (Dear ImGui drops a glyph that is all outside, never one
+// that crosses the edge).
+static float outside(float w, float h) {
+    float most = 0;
+    const ImDrawData* dd = ImGui::GetDrawData();
+    for (int i = 0; i < dd->CmdListsCount; ++i)
+        for (const ImDrawVert& v : dd->CmdLists[i]->VtxBuffer)
+            most = std::max({most, -v.pos.x, v.pos.x - w, -v.pos.y, v.pos.y - h});
+    return most;
 }
 static void at(float deg, float r) {
     float dx, dy;
@@ -512,6 +523,49 @@ int main() {
         kui::wheel_on_key(key('Q', false));
         frame();
         CHECK(g_results == std::vector<int>{4} && !kui::wheel_active());
+        // three rings with long names, on the screens and at the interface scales Kiln has: all of it stays on the screen
+        {
+            const std::string longest(250, 'W');
+            std::vector<KilnUiWheelItem> many;
+            for (int i = 0; i < 9; ++i) many.push_back({KilnStr{longest.data(), longest.size()}, -1, 0});
+            const std::string both = std::string(120, 'W') + " (" + std::string(120, 'M') + ")";
+            for (int i = 0; i < 9; ++i) many.push_back({KilnStr{both.data(), both.size()}, 0, 0});
+            for (int i = 0; i < 9; ++i) many.push_back({KilnStr{both.data(), both.size()}, 9, 0});
+            KilnUiWheelTree lt = t;
+            lt.items = many.data();
+            lt.count = static_cast<uint32_t>(many.size());
+            const float font_was = ImGui::GetStyle().FontScaleMain;
+            const struct { float w, h, scale; } screens[] = {{1280, 800, 0.8f}, {1280, 800, 1}, {1280, 800, 2}, {1920, 1080, 0.8f},
+                                                             {1920, 1080, 1}, {1920, 1080, 2}, {3840, 2160, 1}, {3840, 2160, 2}, {3840, 2160, 4}};
+            for (const auto& sc : screens) {
+                g_results.clear();
+                lt.hold_key = 'Q';
+                kui::g_held['Q'] = true;  // the longest help text
+                CHECK(kui::wheel_open_tree(7, &lt, on_result, nullptr, &h) == KILN_OK);
+                io.DisplaySize = ImVec2(sc.w, sc.h);
+                ImGui::GetStyle().FontScaleMain = 16.0f / 13.0f * sc.scale;
+                const kwheel::RingSet r = kwheel::ring_set(sc.w, sc.h, sc.scale, 3);
+                auto step = [&](float deg, float radius) {
+                    float dx, dy;
+                    kwheel::polar(deg * kwheel::kPi / 180.0f, radius, &dx, &dy);
+                    io.AddMousePosEvent(sc.w / 2 + dx, sc.h / 2 + dy);
+                    kui::g_now += 16;
+                    ImGui::NewFrame();
+                    kui::wheel_frame(sc.w, sc.h, sc.scale);
+                    ImGui::Render();
+                    const float out = outside(sc.w, sc.h);
+                    if (out > 1.5f) std::printf("  %.0fx%.0f scale %.1f at %.0f degrees: %.0f pixels outside\n", sc.w, sc.h, sc.scale, deg, out);
+                    CHECK(out <= 1.5f);
+                };
+                step(0, (r.r[0] + r.r[1]) / 2);
+                step(-18 - 36 * 3, (r.r[1] + r.r[2]) / 2);  // the first of the second ring: its nine open to the lower left
+                step(-18 - 36 * 3, (r.r[2] + r.r[3]) / 2);
+                CHECK(kui::wheel_active() && kui::wheel_close(h) == KILN_OK);
+                kui::g_held['Q'] = false;
+            }
+            io.DisplaySize = ImVec2(W, H);
+            ImGui::GetStyle().FontScaleMain = font_was;
+        }
         // wheel_close serves it as it does wheel_open's
         g_results.clear();
         t.hold_key = 0;
