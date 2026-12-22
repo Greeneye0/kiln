@@ -218,6 +218,20 @@ public sealed unsafe class ScrollRailTests : IDisposable
     }
 
     [Fact]
+    public void ARailWithNothingToScrollLeavesAnotherRailsDragAlone()
+    {
+        // two scrolled regions on one page (the Server page's book and its list): the one that fits dropped the other's drag
+        void Other() => _kit.ScrollRail(RailX + 300, Y0, Y1, 0, 0);
+        Frame(590, Y0 + 44, false);
+        Other();
+        Frame(590, Y0 + 44, true);
+        Other();
+        Frame(590, Y0 + 144, true);
+        Other();
+        Assert.Equal(200 / Travel * Max, Frame(590, Y0 + 244, true), 1.5);
+    }
+
+    [Fact]
     public void LettingGoEndsTheDrag()
     {
         Frame(590, Y0 + 20, false);

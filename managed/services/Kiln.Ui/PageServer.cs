@@ -24,7 +24,9 @@ internal sealed class PageServer : IKilnPage
     private readonly SystemDraw _d = new();
     private ServerView _view = new();
     private long _readAt = long.MinValue;
-    private string? _choice;          // the offered window the inspector shows
+    private string? _choice;          // the offered window the inspector shows (its key)
+    private bool _reveal;             // bring the chosen row into view once (the page opened, Open asked, its window went)
+    private bool _focusChoice;        // Open asked for a window: its row takes the keyboard and controller focus
     private bool _dialog, _dialogAppearing;
     private bool _menus;              // the dialog shows the shroudlink server's own menus, not a server window
     private float _dialogRows, _titleH; // the open window's rows' and title's heights last frame (the dialog's size)
@@ -146,7 +148,9 @@ internal sealed class PageServer : IKilnPage
         }
         var d = _d.Begin(ui, ctx);
         // a frame without this page (another section, the menu closed) closes the dialog and the server's window
-        if (ui.FrameNumber > _lastFrame + 1 && _dialog) CloseDialog(ui);
+        var away = ui.FrameNumber > _lastFrame + 1;
+        if (away || _lastFrame == 0) _reveal = true;  // the page opens: the chosen window's row in view
+        if (away && _dialog) CloseDialog(ui);
         _lastFrame = ui.FrameNumber;
         var now = Environment.TickCount64;
         if (_readAt == long.MinValue || now - _readAt > 400)
@@ -211,6 +215,7 @@ internal sealed class PageServer : IKilnPage
         // "window:<key>": that server window chosen (the player opens it)
         if (!target.StartsWith("window:", StringComparison.Ordinal)) return false;
         _choice = target["window:".Length..];
+        _reveal = _focusChoice = true;
         return true;
     }
 
@@ -383,12 +388,29 @@ internal sealed class PageServer : IKilnPage
         }
     }
 
+    private const float SwitchH = 78, RowH = 52, RingRoom = 6;
+
+    // What the inspector keeps over the switches and the list, from all of it down: at a large Kiln size (the shell's smallest
+    // canvas, 720 units high) not all of it fits over the Open button with one row of the list. The motif goes first (as on
+    // the Keys page), then the paragraph's lines, then the heading (the Open button and the chosen row name the window),
+    // last the "Permissions" line. Lines: the paragraph's lines a step asks for at the least.
+    private static readonly (bool Motif, bool Heading, bool Permissions, int Lines)[] Squeeze =
+        [(true, true, true, 1), (false, true, true, 1), (false, true, true, 0), (false, false, true, 0), (false, false, false, 0)];
+
     private void InfoBody(SystemDraw d, PageRect r, ServerWindowsState? state)
     {
         var ui = d.Ui;
-        float x0 = r.X + d.U(35), x1 = r.Right - d.U(35);
+        float x0 = r.X + d.U(35), x1 = r.Right - d.U(35), width = x1 - x0;
         var windows = state?.Windows ?? [];
-        if (_choice is null || windows.All(w => w.Key != _choice)) _choice = windows.Count > 0 ? windows[0].Key : null;
+        // the choice is a key, not a place: when its window went, one that is there takes it (brought into view); an empty
+        // list keeps it (a window Open asked for before the server's list came)
+        if (windows.Count > 0 && (_choice is null || windows.All(w => w.Key != _choice)))
+        {
+            if (_choice is not null) _reveal = true;
+            _focusChoice = false;
+            _choice = windows[0].Key;
+        }
+        if (windows.Count == 1) _focusChoice = false;  // no list: no row to focus
         var chosen = windows.FirstOrDefault(w => w.Key == _choice);
         var server = _view.Kind == ServerKind.None ? null : _view.Title;
         string heading, text;
@@ -407,11 +429,39 @@ internal sealed class PageServer : IKilnPage
             heading = KilnText.T("serverpage.windows.title");
             text = KilnText.T(state.Value.Blocked ?? "server_windows.none_offered");
         }
-        var y = d.InfoTop(r, "icons.genericIcons.dedicatedServer", KilnText.T("serverpage.windows.caption"), heading);
-        y += d.Paragraph(x0, y, x1 - x0, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: 4, lineGap: 1.36f) + d.U(12 + SystemDraw.InfoSectionGap);
+        var caption = KilnText.T("serverpage.windows.caption");
+        var listed = state is not null && windows.Count > 1;  // more than one window: the player picks which one the button opens
+        var openTop = d.FootBottom(r) - d.U(49);
+        var room = openTop - d.U(15);  // what stands over the Open button ends here
+        // the tallest of the offered windows' headings: choosing another never moves the switches or the list
+        float HeadingHeight(string words) => d.Kit.ParagraphHeight(words, GameTextStyle.UiWindowTitle, 43, width, 2, 1.1f);
+        var tallest = HeadingHeight(heading);
+        if (listed) foreach (var w in windows) tallest = Math.Max(tallest, HeadingHeight(w.Title));
+        var divider = d.U(16 + 10) + d.Line(GameTextStyle.UiCaption, 16);  // Divider's height
+        var switches = state is { } now ? (now.HereKnown ? 2 : 1) * d.U(SwitchH) : 0;
+        var list = listed ? d.U(6) + divider + d.U(RowH) : 0;
+        bool Fits((bool Motif, bool Heading, bool Permissions, int Lines) step, int lines) =>
+            d.InfoBodyTop(r, caption, "", step.Motif) + (step.Heading ? tallest : 0) +
+            (lines > 0 ? d.Kit.ParagraphHeight(text, GameTextStyle.UiBody, 24, width, lines, 1.36f) + d.U(12 + SystemDraw.InfoSectionGap) : 0) +
+            (step.Permissions && state is not null ? divider : 0) + switches + list <= room;
+        var keep = Squeeze[^1];
+        foreach (var step in Squeeze)
+            if (Fits(step, step.Lines))
+            {
+                keep = step;
+                break;
+            }
+        var textLines = 4;
+        while (textLines > 0 && !Fits(keep, textLines)) textLines--;
+
+        var y = d.InfoTop(r, "icons.genericIcons.dedicatedServer", caption, keep.Heading ? heading : "", keep.Motif);
+        if (textLines > 0)
+            y += d.Paragraph(x0, y, width, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: textLines, lineGap: 1.36f) +
+                 d.U(12 + SystemDraw.InfoSectionGap);
+        if (keep.Heading) y += tallest - HeadingHeight(heading);
         if (state is { } s)
         {
-            y = d.Divider(x0, x1, y, KilnText.T("serverpage.windows.permissions"));
+            if (keep.Permissions) y = d.Divider(x0, x1, y, KilnText.T("serverpage.windows.permissions"));
             var all = s.AllOn;
             y = Switch(d, x0, x1, y, "##kiln.server.all", KilnText.T("server_windows.switch_all"), KilnText.T("serverpage.windows.all_worlds"),
                 ref all, out var allChanged);
@@ -423,21 +473,15 @@ internal sealed class PageServer : IKilnPage
                     ref here, out var hereChanged, disabled: !s.AllOn);
                 if (hereChanged) ServerSection.SetHere?.Invoke(here);
             }
-            // more than one window: the player picks which one the button opens
-            if (windows.Count > 1)
+            if (listed)
             {
                 y = d.Divider(x0, x1, y + d.U(6), KilnText.T("serverpage.windows.offered"));
-                var bottom = d.FootBottom(r) - d.U(49 + 15);
-                foreach (var w in windows)
-                {
-                    if (y + d.U(52) > bottom) break;
-                    y = WindowRow(d, x0, x1, y, w.Key, w.Title);
-                }
+                Offered(d, x0, x1, y, room, windows);
             }
         }
         // the main action: open the chosen window in the dialog
         var can = state is { Blocked: null } && chosen.Key is not null;
-        d.At(x0, d.FootBottom(r) - d.U(49));
+        d.At(x0, openTop);
         // the server's title in a widget's label: its "##" would cut the label there (TextFit.NoId)
         var label = (chosen.Key is not null ? TextFit.NoId(KilnText.T("serverpage.windows.open_named", ("window", chosen.Title))) : KilnText.T("serverpage.windows.open")) +
                     "##kiln.server.open";
@@ -445,11 +489,48 @@ internal sealed class PageServer : IKilnPage
             OpenDialog(ui, key);
     }
 
+    // The offered windows, from under the "Offered" line to over the Open button, in a region of their own that scrolls (the
+    // inspector body of UiKit: its rail shows when there is more than fits; the wheel, the keyboard and the controller scroll
+    // it through Dear ImGui, which keeps the focused row in view). NavFlattened: the rows are the page's own to navigation,
+    // so Down from the last reaches the Open button and Up from the first the switches. The region is a little larger than
+    // the rows, for the focus outline around them.
+    private void Offered(SystemDraw d, float x0, float x1, float top, float bottom, IReadOnlyList<(string Key, string Title)> windows)
+    {
+        var ui = d.Ui;
+        float edge = d.U(RingRoom), h = d.U(RowH);
+        var body = d.Kit.BeginBody("##kiln.server.offered", x0 - edge, x1, top - edge, bottom + edge);
+        var y = body.Top + edge;
+        try
+        {
+            var view = ui.Cursor;
+            float view0 = view.WindowY, view1 = view.WindowY + view.WindowHeight;
+            var focus = _focusChoice && !_dialog && !d.Ctx.ModalUp;
+            foreach (var (key, title) in windows)
+            {
+                var mine = key == _choice;
+                // every row is an item (navigation reaches those out of view); only the rows in view are drawn
+                WindowRow(d, x0, x1, y, key, title, y + h > view0 && y < view1, focus && mine);
+                // brought into view once: then the scroll position is the player's
+                if (mine && _reveal)
+                {
+                    if (y < view0 || y + h > view1) ui.ScrollHere(0.5f);
+                    _reveal = false;
+                }
+                y += h;
+            }
+            if (focus) _focusChoice = false;  // a dialog over the page keeps the focus: asked again once it closes
+        }
+        finally
+        {
+            d.Kit.EndBody(y + edge - 1);  // EndBody's own last item is a pixel high
+        }
+    }
+
     // style.css .settingrow: the name and its second line on the left, the switch on the right
     private static float Switch(SystemDraw d, float x0, float x1, float y, string id, string name, string sub, ref bool value, out bool changed,
         bool disabled = false)
     {
-        var h = d.U(78);
+        var h = d.U(SwitchH);
         var cy = y + h / 2;
         var (_, nh) = d.Measure("Ag", GameTextStyle.UiBody, 24);
         var (_, sh) = d.Measure("Ag", GameTextStyle.UiSecondary, 18);
@@ -463,32 +544,38 @@ internal sealed class PageServer : IKilnPage
         return y + h;
     }
 
-    private float WindowRow(SystemDraw d, float x0, float x1, float y, string key, string title)
+    private void WindowRow(SystemDraw d, float x0, float x1, float y, string key, string title, bool drawn, bool focusNow)
     {
-        var h = d.U(52);
-        var (clicked, item) = d.Hit("##kiln.server.w." + key, x0, y, x1, y + h);
+        var h = d.U(RowH);
+        var (clicked, item) = d.Hit("##kiln.server.w." + key, x0, y, x1, y + h, focusNow);
         var chosen = key == _choice;
-        if (chosen) d.Rect(x0, y, x1, y + h, d.C(UiToken.Selected));
-        else if (item.Hovered) d.Rect(x0, y, x1, y + h, d.C(UiToken.Hover));
-        if (chosen) d.Rect(x0, y, x0 + d.U(3), y + h, d.C(UiToken.SelectedBar));
+        if (drawn)
+        {
+            if (chosen) d.Rect(x0, y, x1, y + h, d.C(UiToken.Selected));
+            else if (item.Hovered) d.Rect(x0, y, x1, y + h, d.C(UiToken.Hover));
+            if (chosen) d.Rect(x0, y, x0 + d.U(3), y + h, d.C(UiToken.SelectedBar));
+        }
         if (item.Focused)
         {
             d.Focus(x0, y, x1, y + h);
-            if (_choice != key)
+            // the focus chooses, but not while the focus is on its way to the row Open asked for
+            if (!_focusChoice && _choice != key)
             {
                 _choice = key;
                 UiGameLook.PlaySound(UiSound.Focus);
             }
         }
-        var (_, th) = d.Measure("Ag", GameTextStyle.UiControl, 22);
-        d.Text(x0 + d.U(14), y + (h - th) / 2, d.Fit(title, GameTextStyle.UiControl, 22, x1 - x0 - d.U(28)), GameTextStyle.UiControl, 22,
-            chosen ? UiToken.Ink : UiToken.Sub);
+        if (drawn)
+        {
+            var (_, th) = d.Measure("Ag", GameTextStyle.UiControl, 22);
+            d.Text(x0 + d.U(14), y + (h - th) / 2, d.Fit(title, GameTextStyle.UiControl, 22, x1 - x0 - d.U(28)), GameTextStyle.UiControl, 22,
+                chosen ? UiToken.Ink : UiToken.Sub);
+        }
         if (clicked)
         {
             if (_choice == key) OpenDialog(d.Ui, key);
             _choice = key;
         }
-        return y + h;
     }
 
     private static UiImage? _mark;

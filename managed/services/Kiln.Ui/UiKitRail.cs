@@ -69,7 +69,8 @@ public sealed partial class UiKit
     {
         if (!(scrollMax > 0.5f) || !(y1 > y0))
         {
-            _railDrag = null;
+            // only its own drag: the thumb held on another rail of the window (a page with two scrolled regions) stays held
+            if (_railDrag is { } own && Math.Abs(own.X - x) < 1 && Math.Abs(own.Y0 - y0) < 1) _railDrag = null;
             return;
         }
         var w = U(4);
