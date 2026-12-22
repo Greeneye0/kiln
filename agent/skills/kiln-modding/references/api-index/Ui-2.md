@@ -567,3 +567,17 @@ enum: None, Closed, GameMenu, Death, World, Unloaded
 
 ## TooltipColor `0.2.12` — A tooltip line's colour: the game's own palette (the rarity colours of the detail's header), a positive and a negative colour, and a muted one.
 enum: Default, Positive, Negative, Common, Uncommon, Rare, Epic, Legendary, Unique, Muted
+
+## TooltipLine `0.2.12` — One line in the game's item detail view: its text, colour, and whether it uses the game's smaller detail text size.
+- `TooltipLine()`
+- `TooltipLine(UiText Text, TooltipColor Color = TooltipColor.Default, bool Small = false)`
+- `Color { get; init; } -> TooltipColor` — The line's colour.
+- `Deconstruct(out UiText Text, out TooltipColor Color, out bool Small) -> void`
+- `Equals(TooltipLine other) -> bool`
+- `static operator !=(TooltipLine left, TooltipLine right) -> bool`
+- `static operator ==(TooltipLine left, TooltipLine right) -> bool`
+- `Small { get; init; } -> bool` — True to use the game's smaller detail text size.
+- `Text { get; init; } -> UiText` — The line's text.
+
+## TooltipPlace `0.2.12` — Where a tooltip line goes in the game's item detail view.
+enum: End, AfterStats
