@@ -578,8 +578,8 @@ Content.OnReady(_ =>
       Fields = { ["defaultLifeTime"] = JsonValue.Create(6) } });
   ```
   On `GameDataClone`, template clones can also specify `RemoveComponents`, `AddComponents`, `CopyComponents`
-  (`Dictionary<string, string>`), and `GrowArrays` (`Dictionary<string, GameDataArrayGrow>`, taking an `int` or
-  `new GameDataArrayGrow(count, "BoxColliderData")`).
+  (`Dictionary<string, string>`), `GrowArrays` (`Dictionary<string, GameDataArrayGrow>`, taking an `int` or
+  `new GameDataArrayGrow(count, "BoxColliderData")`) and, since 1.0, `StartsOnGround` (`"startsOnGround"`).
 - `GameDataEntry`: `Id`, `Name`, `Guid`, `Modified`, `IsClone`, `Address`; `Get(path)` / `Original(path)` →
   `ContentValue`; `GetNumber`; `GetJson(path)` (any node: `{path, type, value, original, writable, address}`, an array
   for `[*]`, `{"absent": true}` for a config not there yet; a config named by its alias or id reads as its value, with
