@@ -369,6 +369,10 @@ public sealed unsafe class ActionSpeedStateTests : FakeTableTest
         Assert.Equal((1.5, 1.0, 1.0, 1.0), Speeds());
         Backend.AssertRetiredSaid(old, "ActionSpeed.SetDefault", "ActionSpeed.Set", "ActionSpeed.SetCategoryDefault",
             "ActionSpeed.SetCategory", "ActionSpeed.SetItem", "ActionSpeed.Clear");
+        // Clear(entity) shares its line with Clear(entity, kind), so it says it on a mod of its own
+        var other = HostAccess.CreateContext(new ModInfo("late-clear", "late-clear", "1.0.0", "."), 0x9202, ".");
+        LateCalls.LateCall(other, () => ActionSpeed.Clear(P1), LateCallShapes.OnTick);
+        Backend.AssertRetiredSaid(other, "ActionSpeed.Clear");
         ActionSpeed.SetDefault(ActionKind.Tool, 2.0);
         Assert.Equal(0, seen);
     }

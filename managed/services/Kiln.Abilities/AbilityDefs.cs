@@ -270,13 +270,13 @@ internal static class AbilityRegistry
         if (!ModContext.TryCallerOrRetired(api, calling, out var mod, d.OnCast)) return new AbilityHandle(d, null);
         if (string.IsNullOrWhiteSpace(d.Id) || !d.Id.Contains(':')) throw new ArgumentException("ability id must be \"<modid>:<name>\"");
         if (mod is { Alive: false } && All.ContainsKey(d.Id)) throw Taken(d.Id);
-        if (ModContext.LateCall(api, mod)) return new AbilityHandle(d, null);
         var e = new Entry { Def = d, Mod = mod };
         var pair = new KeyValuePair<string, Entry>(d.Id, e);
         if (mod is null)
         {
             if (!All.TryAdd(d.Id, e)) throw Taken(d.Id);
         }
+        // a gone mod is refused here, by the watch (its retired instance too, after the checks above)
         else if (!AbilitiesDispatch.Watch(mod) || !mod.TryRegister(() => { if (!All.TryAdd(d.Id, e)) throw Taken(d.Id); }, () => All.TryRemove(pair)))
         {
             ModContext.LateCall(api, mod);
