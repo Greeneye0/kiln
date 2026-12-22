@@ -485,7 +485,7 @@ pub fn compatibility(declared: Option<&Declared>, api_version: &str, installed_s
     compatibility_for_kind(declared, api_version, installed_side, ModKind::Kiln)
 }
 
-fn compatibility_for_kind(declared: Option<&Declared>, api_version: &str, installed_side: Option<Side>, kind: ModKind) -> Compatibility {
+pub(super) fn compatibility_for_kind(declared: Option<&Declared>, api_version: &str, installed_side: Option<Side>, kind: ModKind) -> Compatibility {
     let Some(d) = declared else { return Compatibility::Unknown };
     let Some(current) = SemVersion::try_parse(api_version) else { return Compatibility::Unknown };
     let Ok(requirement) = ApiRequirement::try_parse(&d.api_version) else { return Compatibility::Unknown };

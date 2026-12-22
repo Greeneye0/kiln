@@ -1840,6 +1840,38 @@ pub struct Instance {
     /// The version before the last update (Undo goes back to it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous: Option<String>,
+    /// Mods (`<kind>/<id>`) the player updates on their own ([`set_managed`]): a pack update leaves them as the profile
+    /// has them.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub managed: BTreeSet<String>,
+}
+
+fn managed_key(kind: ModKind, id: &str) -> String {
+    format!("{}/{id}", kind.as_str())
+}
+
+/// The name of the pack that brings this mod to the profile (None: no pack does, or the player manages it).
+#[cfg(feature = "mod-updates")]
+pub fn pinned_by(dirs: &DataDirs, pid: &str, kind: ModKind, id: &str) -> Result<Option<String>> {
+    let Some(inst) = instance(dirs, pid)? else { return Ok(None) };
+    if inst.managed.contains(&managed_key(kind, id)) {
+        return Ok(None);
+    }
+    let (base, _) = read_base(dirs, pid)?;
+    let brought = base.mods.iter().any(|m| m.kind == kind && m.id == id && !client_skips(m))
+        || (kind == ModKind::Kiln && base.layer.as_ref().is_some_and(|l| l.id == id));
+    Ok(brought.then_some(inst.name))
+}
+
+/// "Manage it myself": from now on the player updates this mod, and updates of the pack leave it alone. `false` gives
+/// it back to the pack, whose next update puts the pack's version in again.
+#[cfg(feature = "mod-updates")]
+pub fn set_managed(dirs: &DataDirs, pid: &str, kind: ModKind, id: &str, managed: bool) -> Result<()> {
+    let _lock = crate::quick::hold(dirs)?;
+    let mut inst = instance(dirs, pid)?.ok_or_else(|| Error::not_found(format!("profile {pid} is not a Crucible instance")))?;
+    let key = managed_key(kind, id);
+    if managed { inst.managed.insert(key) } else { inst.managed.remove(&key) };
+    crate::util::write_json_atomic(&pack_dir(dirs, pid).join(INSTANCE_FILE), &inst)
 }
 
 fn pack_dir(dirs: &DataDirs, pid: &str) -> PathBuf {
@@ -2223,6 +2255,7 @@ pub fn install(dirs: &DataDirs, game: Option<&GameInstall>, req: &InstallRequest
             installed: crate::util::now_rfc3339(),
             updated: None,
             previous: None,
+            managed: BTreeSet::new(),
         };
         crate::util::write_json_atomic(&pack_dir(dirs, &pid).join(INSTANCE_FILE), &inst)?;
         Ok((profile, inst, written))
@@ -2690,6 +2723,13 @@ fn compute(dirs: &DataDirs, profile: &Profile, inst: &Instance, new: &ReadPack, 
     for kind in ModKind::ALL {
         let mine = profile.mods.list(kind);
         let list = mods.list_mut(kind);
+        // a mod the player manages stays as the profile has it
+        let managed = |id: &str| inst.managed.contains(&managed_key(kind, id));
+        for e in list.iter_mut().filter(|e| managed(&e.id)) {
+            if let Some(m) = mine.iter().find(|m| m.id == e.id) {
+                *e = m.clone();
+            }
+        }
         // the player's switches on mods the pack had before
         for e in list.iter_mut() {
             if let Some(m) = mine.iter().find(|m| m.id == e.id) && in_base(kind, &e.id) && m.enabled != e.enabled && !layer_ids.contains(&e.id) {
@@ -2716,7 +2756,7 @@ fn compute(dirs: &DataDirs, profile: &Profile, inst: &Instance, new: &ReadPack, 
                 local_entry = Some(m.clone());
                 continue;
             }
-            if in_base(kind, &m.id) || layer_ids.contains(&m.id) {
+            if (in_base(kind, &m.id) && !managed(&m.id)) || layer_ids.contains(&m.id) {
                 if !layer_ids.contains(&m.id) {
                     changes.removed.push(PlanMod { kind, id: m.id.clone(), version: m.version.clone(), enabled: m.enabled, name: name_of(kind, &m.id) });
                 }

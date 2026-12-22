@@ -10,6 +10,14 @@
 //!
 //! A check that failed, is stale or cannot tell never starts an install, and nothing is ever downgraded.
 
+mod download;
+mod env;
+mod planning;
+mod switching;
+
+#[doc(hidden)]
+pub use switching::{stop_for_tests, Step};
+
 use super::status::{Compatibility, ModUpdateStatus};
 use crate::crucible::Crucible;
 use crate::game::GameInstall;
@@ -84,6 +92,9 @@ pub struct PlanMod {
     pub size: Option<u64>,
     /// Its own data is over [`super::before::DATA_COPY_LIMIT`]: there will be no copy of it.
     pub data_too_big: bool,
+    /// The player said yes to what the window asked about it ([`Wanted::confirmed`]).
+    #[serde(default)]
+    pub confirmed: bool,
     pub page_url: Option<String>,
 }
 
@@ -155,8 +166,7 @@ pub struct Plan {
 /// what a status does not carry. A status that is not `available` or `new-upload` from a check that succeeded within a
 /// day gives a [`Blocked`], never a group.
 pub fn plan(ctx: &Ctx, profile: &str, wanted: &[Wanted], progress: &mut dyn Progress) -> Result<Plan> {
-    let _ = (ctx, profile, wanted, progress);
-    Err(Error::not_implemented("apply::plan"))
+    planning::plan(ctx, profile, wanted, progress)
 }
 
 // ------------------------------------------------------------------------------------------------ fetch
@@ -168,9 +178,12 @@ pub struct ReadyMod {
     pub kind: ModKind,
     pub id: String,
     pub name: String,
-    /// None: the mod comes along (the profile did not have it, or had it off).
+    /// None: the profile did not have it; it comes along.
     pub from: Option<LibraryRef>,
     pub to: LibraryRef,
+    /// The profile has it switched off and another mod of the group needs it: it is switched on.
+    #[serde(default)]
+    pub switch_on: bool,
 }
 
 /// A group whose every mod is downloaded, checked and in the Library.
@@ -208,8 +221,7 @@ pub struct Fetched {
 /// Downloads, checks and imports the groups `groups` of the plan (None: all of them). One failed group leaves the
 /// others and the profile as they are. An `Err` is a failure of the whole call (canceled, the data folder).
 pub fn fetch(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, progress: &mut dyn Progress) -> Result<Fetched> {
-    let _ = (ctx, plan, groups, progress);
-    Err(Error::not_implemented("apply::fetch"))
+    download::fetch(ctx, plan, groups, progress)
 }
 
 // ------------------------------------------------------------------------------------------------ switch
@@ -243,40 +255,34 @@ pub enum Outcome {
 /// writes the game's profile. With a game of the profile running the group is queued instead. `Err` only for a failure
 /// that says nothing about the group (the data folder).
 pub fn switch(ctx: &Ctx, ready: &Ready) -> Result<Outcome> {
-    let _ = (ctx, ready);
-    Err(Error::not_implemented("apply::switch"))
+    switching::switch(ctx, ready)
 }
 
 /// "Update" and "Update all": [`fetch`], then [`switch`] group by group.
 pub fn update(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, progress: &mut dyn Progress) -> Result<Vec<Outcome>> {
-    let _ = (ctx, plan, groups, progress);
-    Err(Error::not_implemented("apply::update"))
+    switching::update(ctx, plan, groups, progress)
 }
 
 // ------------------------------------------------------------------------------------------------ queue and recovery
 
 /// The groups that wait for a game to close.
 pub fn queued(dirs: &DataDirs) -> Result<Vec<Ready>> {
-    let _ = dirs;
-    Err(Error::not_implemented("apply::queued"))
+    switching::queued(dirs)
 }
 
 /// Forgets a waiting group (Cancel). Its Library entries stay. -> false: it was not waiting.
 pub fn cancel(dirs: &DataDirs, profile: &str, group: &str) -> Result<bool> {
-    let _ = (dirs, profile, group);
-    Err(Error::not_implemented("apply::cancel"))
+    switching::cancel(dirs, profile, group)
 }
 
 /// Switches what waits (for `profile`, or for every profile), if its games are closed. Uses no network: call it when a
 /// game closes and first thing at Play. A group that can never go in any more stops waiting and comes back `Failed`.
 pub fn apply_queued(ctx: &Ctx, profile: Option<&str>) -> Result<Vec<Outcome>> {
-    let _ = (ctx, profile);
-    Err(Error::not_implemented("apply::apply_queued"))
+    switching::apply_queued(ctx, profile)
 }
 
 /// What a crash left of a switch: finished when the profile was saved, taken back when it was not. Call it at the
 /// launcher's start; [`switch`] and [`apply_queued`] call it too. -> sentences for the player.
 pub fn recover(ctx: &Ctx) -> Result<Vec<String>> {
-    let _ = ctx;
-    Err(Error::not_implemented("apply::recover"))
+    switching::recover(ctx)
 }
