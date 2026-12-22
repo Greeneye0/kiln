@@ -4,6 +4,7 @@
 #include <bit>
 #include <mutex>
 #include <string_view>
+#include <tuple>
 
 #include "../world/kiln_world_airborne_internal.h"
 #include "../world/kiln_world_lifetime_internal.h"
@@ -65,6 +66,7 @@ struct Landing {
     uint32_t why = KILN_LANDING_PENDING;   // the last reason the way down wasn't safe
     uint32_t skim = 0;                     // steps just above the ground without contact
     uint64_t clear_step = 0;               // the step the body's box over the site was last found free, 0: not
+    uint64_t box_turn = 0;                 // the step it last had the volume query to itself
     float fall = 0;                        // at a run without an order: how fast the ground ahead falls away, m/s
 };
 
@@ -102,8 +104,10 @@ struct Flight {
     float height = -1;
     uint64_t far_step = 0;  // the step of the last long ray that found the answer in `ground`, 0: none
     double seen_from = 0;   // the body's y when `height` was last known
+    bool answers = false;   // a call of 1.0 has used this flight: its landing answer is kept ready
     Look below{}, chosen{};        // the landing answers: right below, and the place last asked for
     KilnVec3 chosen_at{};
+    bool chosen_new = false;       // that place hasn't had its look yet
     uint64_t asked = 0, looked = 0;  // the steps of the last ask for that place and of this body's last look
     uint32_t broken = KILN_LANDING_PENDING;  // why the last landing was broken off by itself
 };
@@ -166,6 +170,7 @@ struct Edge {
     double min_x = 0, max_x = 0, min_z = 0, max_z = 0;
 };
 Edge edge;
+uint64_t box_step = 0;  // the step a landing body last had the volume query to itself
 // The tick thread owns the map and publishes the worker frame at the server Pre job barrier.
 // Ground programs read ownership on workers, so map and phase changes share flights_mu with flight_owns_body.
 std::mutex flights_mu;
@@ -531,8 +536,9 @@ uint32_t check_space(KilnOwner owner, KilnEntity body, const KilnVec3& s, const 
 }
 
 // Check the destination during approach. Root motion can move the body off the chosen centre: within 0.3 m the body's
-// own column is the site, and its height follows the ground there. A free box holds for six steps of the approach (the
-// query answers one call a step); anything else is asked again.
+// own column is the site, and its height follows the ground there. A free box holds for six steps of the approach, and
+// for as long as a look does while other bodies have the query (it answers one call a step); a blocked one is asked
+// again.
 uint32_t landing_supported(Flight& f, const LandingEnvelope& shape, const KilnVec3& current) {
     if (!landing_ready) return KILN_LANDING_UNAVAILABLE;
     auto& land = f.landing;
@@ -555,14 +561,52 @@ uint32_t landing_supported(Flight& f, const LandingEnvelope& shape, const KilnVe
     answer = check_stand(f.owner, s, shape, &top);
     if (answer != KILN_LANDING_OK) return answer;
     if (land.clear_step && step - land.clear_step < kLookEvery) return KILN_LANDING_OK;
-    answer = check_volume(f.owner, f.authority.body.entity, s, shape, top);
+    answer = land.box_turn == step ? check_volume(f.owner, f.authority.body.entity, s, shape, top)
+                                   : uint32_t{KILN_LANDING_PENDING};
     if (answer != KILN_LANDING_PENDING) land.clear_step = answer == KILN_LANDING_OK ? step : 0;
+    else if (land.clear_step && step - land.clear_step <= kLookFresh) return KILN_LANDING_OK;
     return answer;
+}
+
+// Whose look is next: a place that hasn't had its look first, then the body that waited longest, so that each gets its turn
+// however many fly; of two alike the lower one. Each at most every sixth step. With flights_mu held.
+Flight* next_look(bool* at_site) {
+    Flight* next = nullptr;
+    std::tuple<bool, uint64_t, float> best{};
+    for (auto& [entity, f] : flights) {
+        if (!f.answers || f.phase != FlightPhase::Airborne || (f.looked && step - f.looked < kLookEvery)) continue;
+        uint64_t flags = 0;
+        if (f.passive && !(actor_flags(entity, &flags) && (flags & kFlying))) continue;
+        const bool site = f.asked && step - f.asked <= kLookFresh;
+        const bool found = f.ground == KILN_FLIGHT_GROUND_FOUND;
+        const bool below = f.ground == KILN_FLIGHT_GROUND_UNKNOWN || (found && f.height <= kLookBelow);
+        if (!site && !below) continue;
+        const bool take_site = site && (f.chosen_new || !below || f.chosen.step <= f.below.step);
+        const std::tuple<bool, uint64_t, float> rank{f.looked && !(take_site && f.chosen_new), f.looked,
+                                                     found ? f.height : kLookBelow};
+        if (!next || rank < best) next = &f, *at_site = take_site, best = rank;
+    }
+    return next;
+}
+
+// Which landing body asks for its box in this step: of those whose answer is old, the one that waited longest. While a
+// look waits, every second step is left to it. With flights_mu held.
+void next_box() {
+    bool site = false;
+    if (step - box_step < 2 && next_look(&site)) return;
+    Landing* next = nullptr;
+    for (auto& [entity, f] : flights) {
+        auto& land = f.landing;
+        if (!land.active || land.running || land.stop_sent || (land.clear_step && step - land.clear_step < kLookEvery)) continue;
+        if (!next || land.box_turn < next->box_turn) next = &land;
+    }
+    if (next) next->box_turn = box_step = step;
 }
 
 // "Can I land here" is prepared, not asked.
 void look(Flight& f, bool site) {
     const KilnEntity entity = f.authority.body.entity;
+    if (site) f.chosen_new = false;
     // Without an answer it comes back in two steps: soon, and never holding the one look a step for itself.
     f.looked = step - kLookEvery + 2;
     KilnVec3 p{};
@@ -585,26 +629,11 @@ void look(Flight& f, bool site) {
     f.looked = step;
 }
 
-// One body a step, a place never looked at first, then the ones closest to the ground; each at most every sixth step.
-// With flights_mu held.
+// One body a step, and none in a step in which a landing asks: the volume query answers one call. With flights_mu held.
 void look_once() {
-    if (!landing_ready) return;
-    Flight* next = nullptr;
-    bool next_site = false;
-    std::pair<bool, float> best{};
-    for (auto& [entity, f] : flights) {
-        if (f.phase != FlightPhase::Airborne || (f.looked && step - f.looked < kLookEvery)) continue;
-        uint64_t flags = 0;
-        if (f.passive && !(actor_flags(entity, &flags) && (flags & kFlying))) continue;
-        const bool site = f.asked && step - f.asked <= kLookFresh;
-        const bool found = f.ground == KILN_FLIGHT_GROUND_FOUND;
-        const bool below = f.ground == KILN_FLIGHT_GROUND_UNKNOWN || (found && f.height <= kLookBelow);
-        if (!site && !below) continue;
-        const bool take_site = site && (!below || f.chosen.step <= f.below.step);
-        const std::pair<bool, float> rank{(take_site ? f.chosen : f.below).step != 0, found ? f.height : kLookBelow};
-        if (!next || rank < best) next = &f, next_site = take_site, best = rank;
-    }
-    if (next) look(*next, next_site);
+    if (!landing_ready || box_step == step) return;
+    bool site = false;
+    if (Flight* next = next_look(&site)) look(*next, site);
 }
 
 // A body with a touchdown sequence stands still while it plays: it can't keep its way through it.
@@ -1033,7 +1062,7 @@ Flight* flight_or_watch(KilnOwner owner, const KilnFlightAuthority& a, bool flyi
     if (i != flights.end() && i->second.owner == owner && match(i->second.authority, a)) return &i->second;
     if (!flying) return nullptr;
     Flight watch{owner, a, {}, now_ns};
-    watch.passive = watch.reached_air = true;
+    watch.passive = watch.reached_air = watch.answers = true;
     watch.phase = FlightPhase::Airborne;
     return &flights.insert_or_assign(a.body.entity, watch).first->second;
 }
@@ -1154,6 +1183,7 @@ KilnResult begin_flight(KilnOwner owner, const KilnFlightAuthority* a, const Req
     f.mode = q.mode;
     f.momentum = momentum;
     f.running = running;
+    f.answers = q.take_off;
     f.coasting = running;  // the speed of the run is kept, the mode takes over from it
     if ((flags & kFlying) && !action) {
         f.reached_air = true;
@@ -1162,6 +1192,8 @@ KilnResult begin_flight(KilnOwner owner, const KilnFlightAuthority* a, const Req
     }
     {
         std::lock_guard lock(flights_mu);
+        if (const auto old = flights.find(a->body.entity); old != flights.end() && match(old->second.authority, *a))
+            f.answers |= old->second.answers;  // the same lease went on asking
         flights.insert_or_assign(a->body.entity, f);
     }
     fill(f, out);
@@ -1343,7 +1375,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
             flights.clear();
         }
         frames.clear();
-        if (next_epoch != epoch) noted_in_air.clear(), attached.clear();
+        if (next_epoch != epoch) noted_in_air.clear(), attached.clear(), box_step = 0;
         epoch = next_epoch;
         step = tick ? tick->step : 0;
         now_ns = sim_ns;
@@ -1361,6 +1393,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
             flights.clear();
             noted_in_air.clear();
             attached.clear();
+            box_step = 0;
         }
         for (const auto& frame : frames) {
             auto i = flights.find(frame.authority.body.entity);
@@ -1405,6 +1438,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
     edge = world_edge();
     {
         std::lock_guard lock(flights_mu);  // the loop calls kiln.queries, kiln.world reads and the broker: none calls back here
+        next_box();
         for (auto it = flights.begin(); it != flights.end();) {
             auto& f = it->second;
             uint64_t flags = 0;
@@ -1793,7 +1827,8 @@ KilnResult flight_read(KilnOwner owner, const KilnFlightAuthority* a, KilnFlight
                                                                                         : KILN_FLIGHT_NOT_READY);
     };
     std::lock_guard lock(flights_mu);
-    const Flight* f = flight_of(owner, *a);
+    Flight* f = flight_of(owner, *a);
+    if (f) f->answers = true;
     if (!f) {
         // No take-off of Kiln's: what the engine says. A body it flies is watched from here on, for its height, its
         // landing answer and kiln.world.
@@ -1890,12 +1925,14 @@ KilnResult landing_call(KilnOwner owner, const KilnFlightAuthority* a, const Kil
             out->step = step;
             return KILN_OK;
         }
+        f->answers = true;
         if (site) {
             // A place not asked for before is looked at next; asking keeps it looked at.
             if (std::hypot(site->x - f->chosen_at.x, site->z - f->chosen_at.z) > 0.25 ||
                 std::abs(site->y - f->chosen_at.y) > 0.25 || !f->asked) {
                 f->chosen_at = *site;
                 f->chosen = {};
+                f->chosen_new = true;
             }
             f->asked = step;
         }
@@ -2062,6 +2099,7 @@ void flight_reset_for_test() {
     step = 0;
     now_ns = 0;
     edge = {};
+    box_step = 0;
 }
 
 }  // namespace kcc

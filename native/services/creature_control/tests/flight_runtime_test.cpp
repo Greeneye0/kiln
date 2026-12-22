@@ -261,6 +261,9 @@ struct Harness {
     std::vector<KilnEntity> last_volume_exclusions;
     const char* volume_reason = nullptr;  // set: the answer isn't ok, for this reason
     uint32_t volume_calls = 0;
+    bool volume_quota = false;  // one answer a step for everybody, as the real query
+    uint64_t volume_step = 0;
+    std::map<KilnOwner, bool> over_budget;  // owners whose queries are all refused for their frame budget
     std::function<bool(double x, double z, double* y)> floor_at;  // set: the terrain, instead of floor_y
     const char* ray_reason = nullptr;                             // set: rays answer not ok, for this reason
     bool bounds_known = false;  // kiln.queries playable_bounds: x and z from 0 to 1000 when set
@@ -524,9 +527,16 @@ struct Harness {
         }
         return KILN_OK;
     }
-    static KilnResult KILN_CALL queries_placement_volume_by(KilnOwner, uint32_t, const KilnQueryEntityRequest* req,
+    static KilnResult KILN_CALL queries_placement_volume_by(KilnOwner owner, uint32_t, const KilnQueryEntityRequest* req,
                                                             const KilnEntity* excluded, uint32_t excluded_count,
                                                             uint32_t, KilnQueryEntityResult* out) {
+        const char* busy = g_h->over_budget.contains(owner) ? "FrameBudget"
+                           : g_h->volume_quota && g_h->volume_step == g_h->step ? "BudgetExceeded" : nullptr;
+        if (busy) {
+            *out = {sizeof *out, 0, {busy, std::strlen(busy)}, 0, 0};
+            return KILN_OK;
+        }
+        g_h->volume_step = g_h->step;
         g_h->last_volume_excluded = excluded && excluded_count ? excluded[0] : 0;
         g_h->last_volume_half_extents = req->half_extents;
         g_h->last_volume_center = req->center;
@@ -2691,7 +2701,7 @@ void test_landing_exclusions() {
     h.relation(KILN_ATTACH_ATTACHED, 1, 3110, 3111);  // the rider
     h.relation(KILN_ATTACH_ATTACHED, 2, 3111, 3112);  // something the rider carries
     h.relation(KILN_ATTACH_ATTACHED, 3, 3113, 3110);  // the flyer hangs on another: that one stays in the way
-    flying(h, 3110, h.hover_profile());
+    h.check(flying(h, 3110, h.hover_profile()));
     h.tick(1);
     std::vector<KilnEntity> ex = h.last_volume_exclusions;
     std::sort(ex.begin(), ex.end());
@@ -2701,7 +2711,7 @@ void test_landing_exclusions() {
     CHECK((h.last_volume_exclusions == std::vector<KilnEntity>{3110}));
 }
 
-// One look per server step, the body closest to the ground first, each at most every sixth step.
+// One look per server step, of two that waited alike the body closest to the ground first, each at most every sixth step.
 void test_look_schedule() {
     Harness h;
     CHECK(h.register_flight());
@@ -2717,6 +2727,7 @@ void test_look_schedule() {
     for (const auto& a : leases) {
         KilnFlightState s{}; s.size = sizeof s;
         CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK);
+        CHECK(h.check(a).refusal == KILN_LANDING_PENDING);
     }
     std::vector<KilnEntity> order;
     for (int i = 0; i < 12; ++i) {
@@ -2747,6 +2758,7 @@ void test_landing_natural_ground() {
     body.velocity = {};
     body.collider_width = 1.0f;  // half width 0.5: what it climbs is max(0.6, 1.41 * 0.5) = 0.705
     const auto a = flying(h, 3200, h.hover_profile());
+    CHECK(h.check(a).refusal == KILN_LANDING_PENDING);
     const auto looked = [&](int style = -1) {
         h.tick(6);
         return h.check(a, style).refusal;
@@ -2849,6 +2861,7 @@ void test_landing_on_natural_ground() {
     body.collider_ground_distance = 3;
     h.floor_y = h.cell_surface = 10.3;  // the surface lies inside a cell
     const auto a = flying(h, 3210, h.hover_profile());
+    CHECK(h.check(a).refusal == KILN_LANDING_PENDING);
     const auto hover = [&](int n, uint32_t clock = 1) {
         for (int i = 0; i < n; ++i) {
             h.tick(1, clock);
@@ -3744,6 +3757,80 @@ void test_no_yes_behind_an_error() {
     CHECK(flight_take_off(kOwner, &a, &t, &cut) == KILN_ERR_INVALID_ARGUMENT && cut.result == 77);
 }
 
+// Many flyers share one volume answer a step: every one gets its landing answer, and every landing goes on.
+void test_many_flyers_share_the_query() {
+    constexpr int kFlyers = 10;
+    Harness h;
+    CHECK(h.register_flight());
+    h.tick();
+    h.volume_quota = true;
+    std::vector<KilnFlightAuthority> leases;
+    for (int i = 0; i < kFlyers; ++i) {
+        auto& body = h.add_entity(3320 + i);
+        body.position = {i * 10.0, 5.0 + i, 0};
+        body.collider_ground_distance = 5;
+        leases.push_back(h.authority_of(h.grant_lease(3320 + i)));
+    }
+    const auto profile = h.hover_profile(6, 4, 20, 30);
+    for (const auto& a : leases) CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT, &profile).result == KILN_FLIGHT_ACCEPTED);
+    const auto all = [&](int steps) {
+        for (int n = 0; n < steps; ++n) {
+            h.tick();
+            for (int i = 0; i < kFlyers; ++i) h.invoke_store(false, 3320 + i), h.invoke_store(true, 3320 + i);
+        }
+    };
+    all(40);
+    for (int n = 0; n < 40; ++n) {
+        all(1);
+        for (const auto& a : leases) CHECK(h.check(a).refusal == KILN_LANDING_OK);
+    }
+    for (const auto& a : leases) CHECK(h.land(a).refusal == KILN_LANDING_OK);
+    all(240);
+    for (const auto& a : leases) CHECK(h.read(a).phase == KILN_FLIGHT_LANDING);
+}
+
+// A mod whose queries are refused for its own budget doesn't take the turns of the others.
+void test_a_refused_owner_holds_nobody_up() {
+    Harness h;
+    CHECK(h.register_flight());
+    h.tick();
+    h.over_budget[kOther] = true;
+    const auto profile = h.hover_profile();
+    for (int i = 0; i < 4; ++i) {
+        h.add_entity(3340 + i).position = {i * 10.0, 3, 0};
+        const auto b = h.authority_of(h.grant_lease(3340 + i, KILN_CONTROL_ROLE_PET_FOLLOW, kOther));
+        KilnFlightState s{}; s.size = sizeof s;
+        CHECK(flight_start(kOther, &b, &profile, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
+        CHECK(h.landing_call(b, false, -1, nullptr, kOther).refusal == KILN_LANDING_PENDING);
+    }
+    std::vector<KilnFlightAuthority> mine;
+    for (int i = 0; i < 2; ++i) {
+        h.add_entity(3350 + i).position = {i * 10.0, 20, 0};
+        mine.push_back(h.authority_of(h.grant_lease(3350 + i)));
+        CHECK(h.take_off(mine[i], KILN_TAKE_OFF_LIFT, &profile).result == KILN_FLIGHT_ACCEPTED);
+    }
+    h.tick(20);
+    for (int n = 0; n < 40; ++n) {
+        h.tick();
+        for (const auto& a : mine) CHECK(h.check(a).refusal == KILN_LANDING_OK);
+    }
+}
+
+// A flight started by the calls of 33.x that nobody asks for a landing answer costs none: no ray but the one straight
+// down, no water, no volume.
+void test_no_looks_for_an_older_flight() {
+    Harness h;
+    CHECK(h.register_flight());
+    h.tick();
+    h.add_entity(3307).position = {0, 5, 0};
+    const auto a = flying(h, 3307, h.hover_profile());
+    steered(h, 3307, 30);
+    CHECK(h.volume_calls == 0 && h.water_calls == 0);
+    CHECK(h.check(a).refusal == KILN_LANDING_PENDING);
+    steered(h, 3307, 2);
+    CHECK(h.check(a).refusal == KILN_LANDING_OK && h.volume_calls == 1);
+}
+
 // One long server step alone breaks no landing off: it looks again before it gives up.
 void test_landing_through_a_hiccup() {
     Harness h;
@@ -3897,6 +3984,9 @@ int main() {
     test_take_off_breaks_a_landing_off();
     test_running_landing_reading();
     test_no_yes_behind_an_error();
+    test_many_flyers_share_the_query();
+    test_a_refused_owner_holds_nobody_up();
+    test_no_looks_for_an_older_flight();
     test_landing_through_a_hiccup();
     test_running_looks_one_step_ahead();
     test_height_between_long_rays();
