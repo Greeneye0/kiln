@@ -3460,11 +3460,16 @@ void test_attitude_note_ends() {
         const auto marks = h.turning.marks;
         h.tick(3);
         CHECK(h.turning.unwraps == 1 && h.turning.marks == marks);
+        // Once the stage runs there for another body, a creature with the number of the old one is left as it is.
+        h.add_entity(3065).position = {40, 5, 0};
+        CHECK(h.tilt(flying(h, 3065, h.hover_profile()), banked) == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        CHECK(h.turning.wraps == 2 && h.turning.marks == marks + 1 && degrees_between(t.body->orientation, banked) < 0.01);
         t.body->steering = true;  // the new world's creature: the old one's lease restored nothing
         const auto a = flying(h, 3060, h.hover_profile());
-        CHECK(h.tilt(a, banked) == KILN_FLIGHT_ACCEPTED);
+        CHECK(h.tilt(a, turned(0, 0, 50)) == KILN_FLIGHT_ACCEPTED);
         h.tick();
-        CHECK(h.turning.wraps == 2 && h.turning.marks == marks + 1);
+        CHECK(h.turning.wraps == 2 && degrees_between(t.body->orientation, turned(0, 0, 50)) < 0.01);
     }
 }
 
