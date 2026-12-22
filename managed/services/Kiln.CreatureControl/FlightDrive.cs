@@ -254,9 +254,10 @@ public static unsafe partial class CreatureControl
     /// <summary>Flies at a velocity for one server step. Works in every flight mode. The last order of a step wins, whichever
     /// <c>DriveFlight</c> it came through. Since 0.2.0-dev.33.28.</summary>
     /// <remarks>Kiln passes the velocity on as it is: no smoothing, no gravity and no limit of speed, sink or height. The
-    /// creature has it in the same step. Only at the side of the world Kiln stops a flying body in every mode, 1 m before the
-    /// edge, because the game deletes a creature that leaves it: the body slides along there as along a wall. The game's own
-    /// countdown for a player outside the world starts only past the edge itself, so a rider never sees it there.</remarks>
+    /// creature has all of it at once, in the step after the order. Only at the side of the world Kiln stops a flying body in
+    /// every mode, 1 m before the edge, because the game deletes a creature that leaves it: the body slides along there as along
+    /// a wall. The game's own countdown for a player outside the world starts only past the edge itself, so a rider never sees
+    /// it there.</remarks>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]

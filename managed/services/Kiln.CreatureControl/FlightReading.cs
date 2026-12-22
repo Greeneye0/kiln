@@ -50,7 +50,8 @@ public readonly record struct FlightTakeOff
 
 /// <summary>A flight order in metres per second, good for one server step. Since 0.2.0-dev.33.28.</summary>
 /// <param name="MetresPerSecond">The velocity in the world. Kiln passes it on as it is: no smoothing, no gravity, no limit
-/// of speed, sink or height. The creature has it in the same step, so change your orders little by little for a soft start:
+/// of speed, sink or height. The creature has all of it at once, in the step after the order, so change your orders little by
+/// little for a soft start:
 /// the flight acceleration of the creature (<c>ai.flight.acceleration</c>) counts only for hover and momentum.</param>
 /// <param name="Look">Where the creature faces in the world. Zero keeps the last facing.</param>
 [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
@@ -59,9 +60,10 @@ public readonly record struct FlightVelocity(Vector3 MetresPerSecond, Vector3 Lo
     /// <summary>The body's whole rotation in the world, pitch and roll included, or null: upright and facing
     /// <see cref="Look"/>. A finite quaternion of length 1. It counts only in the air: Kiln levels the body again by itself,
     /// by at most 90 degrees a second, when an order comes without it, and from the touch-down on. Kiln sets no limit; with a rider it was measured as safe
-    /// up to 80 degrees, for a roll and for the nose down. The collider does not turn with the body, and the rider swings out
-    /// by the height of the seat; a rider doesn't follow a clip that leans, so put the lean here. On a game version where Kiln can't tilt a body the order counts without it:
-    /// <see cref="FlightReading.Attitude"/> says how the body really is. Since 0.2.0-dev.33.28.</summary>
+    /// up to 80 degrees, for a roll and for the nose down. The body turns about its feet. The collider does not turn with it, and
+    /// the rider swings out by the height of the seat; a rider doesn't follow a clip that leans, so put the lean here. On a game
+    /// version where Kiln can't tilt a body the order counts without it: <see cref="FlightReading.Attitude"/> says how the body
+    /// really is. Since 0.2.0-dev.33.28.</summary>
     public Quaternion? Attitude { get; init; }
 }
 
