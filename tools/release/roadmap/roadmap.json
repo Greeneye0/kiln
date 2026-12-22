@@ -8783,6 +8783,20 @@
           "gamePending": true
         },
         {
+          "title": "Pets walk beside you again",
+          "text": "On the current game version, pets stayed put until you were far away and then jumped to you. They walk again, and the next game update won't stop them. A pet also finds a place on open ground with stones and branches lying around.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Loose skills no longer cost the whole tree",
+          "text": "With a mod that makes the skill tree bigger, a skill that is no longer linked could reset your whole tree at login. Now Kiln takes out only the skills that don't seem linked and gives you their points back.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
           "title": "Placing Blueprints on busy servers",
           "text": "Checks for objects in the way take less time on a server with many objects, and a secret bookshelf door far away no longer stops mods from placing a Blueprint fitted to the ground.",
           "area": "api",
