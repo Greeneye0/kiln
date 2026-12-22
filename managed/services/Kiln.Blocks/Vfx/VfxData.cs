@@ -553,6 +553,12 @@ internal static class VfxTiming
             if (light.Lifetime is > 0) stop = Math.Max(stop, light.Lifetime.Value);
             else if (particles.Count == 0) loops = true;
         }
+        // cook/build.cpp: a decal without a lifetime lasts as long as its effect, so with nothing else that ends it the effect runs until stopped
+        foreach (var decal in block.Decals ?? [])
+        {
+            if (decal.Lifetime is > 0) stop = Math.Max(stop, decal.Lifetime.Value);
+            else if (particles.Count == 0 && block.Light?.Lifetime is not > 0) loops = true;
+        }
         return (stop, loops);
     }
 }
