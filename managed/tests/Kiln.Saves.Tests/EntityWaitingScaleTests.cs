@@ -49,11 +49,13 @@ public sealed class EntityWaitingScaleTests(ITestOutputHelper output)
     {
         var all = Templates(templates);
         TestWorld.World[1] = new SpawnLink.Ent(new EntityId(1), null, null, default, 0);  // a world with nothing of theirs
-        // entities of the same kinds that are loaded, far from every waiting record
+        // entities of the same kinds that are loaded, 500 m and more from every waiting record, over the first 300 m of
+        // the records' east-west range (so some share a record's strip of X)
         for (var i = 0; i < loaded; i++)
         {
             var id = (uint)(10 + i);
-            TestWorld.World[id] = new SpawnLink.Ent(new EntityId(id), all[i % all.Length], null, new WorldPosition(-100_000 - i * 3, 100, 2000), 0);
+            TestWorld.World[id] = new SpawnLink.Ent(new EntityId(id), all[i % all.Length], null,
+                new WorldPosition(1000 + i % 100 * 3 + 0.2, 100, 2500 + i), 0);
         }
         var t = new EntityTable();
         t.Absorb("a-mod", Saved(all, records));

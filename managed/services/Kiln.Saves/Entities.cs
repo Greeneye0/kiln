@@ -39,7 +39,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
     private sealed class LookupBatch(Dictionary<Guid, int>? plannedCounts)
     {
         public readonly int Thread = Environment.CurrentManagedThreadId;
-        private readonly Dictionary<Guid, IReadOnlyList<(EntityId Entity, WorldPosition Position)>?> _captured = new();
+        private readonly Dictionary<Guid, (EntityId Entity, WorldPosition Position)[]?> _captured = new();  // sorted by X
         private readonly HashSet<Guid> _seenOnce = [];
         private Dictionary<Guid, int>? _plannedCounts = plannedCounts is { Count: > 0 } ? new Dictionary<Guid, int>(plannedCounts) : null;
 
@@ -64,7 +64,7 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
             if (!required && !SpawnLink.Available) return [];
             try
             {
-                snapshot = SpawnLink.CaptureHolders(template);
+                snapshot = SpawnLink.CaptureHolders(template) is { } all ? SortedByX(all) : null;
             }
             catch (KilnUnavailableException) when (!required)
             {
@@ -79,13 +79,28 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
         private static bool Searchable(WorldPosition p) =>
             double.IsFinite(p.X) && double.IsFinite(p.Y) && double.IsFinite(p.Z) && Math.Abs(p.X) < 1e6 && Math.Abs(p.Y) < 1e6 && Math.Abs(p.Z) < 1e6;
 
+        private static (EntityId Entity, WorldPosition Position)[] SortedByX(IReadOnlyList<(EntityId Entity, WorldPosition Position)> all)
+        {
+            var sorted = all.Where(e => !double.IsNaN(e.Position.X)).ToArray();
+            Array.Sort(sorted, static (a, b) => a.Position.X.CompareTo(b.Position.X));
+            return sorted;
+        }
+
+        // Only the entities in the strip of X within the radius are compared: thousands of waiting records may each ask.
         private static IReadOnlyList<EntityId> FilterNearest(
-            IReadOnlyList<(EntityId Entity, WorldPosition Position)> snapshot,
+            (EntityId Entity, WorldPosition Position)[] snapshot,
             WorldPosition near, double radius, int max)
         {
             var r2 = radius * radius;
             List<(double D2, uint Id)>? hits = null;
-            for (var i = 0; i < snapshot.Count; i++)
+            int low = 0, high = snapshot.Length;
+            while (low < high)
+            {
+                var middle = (low + high) >>> 1;
+                if (snapshot[middle].Position.X < near.X - radius) low = middle + 1;
+                else high = middle;
+            }
+            for (var i = low; i < snapshot.Length && snapshot[i].Position.X <= near.X + radius; i++)
             {
                 var (entity, pos) = snapshot[i];
                 var dx = pos.X - near.X;
@@ -303,16 +318,34 @@ internal sealed class EntityTable(bool strict = false, EntityTable? parent = nul
         if (!strict && (ServiceEntityData.IsStrict(mod) || doc["strict"]?.GetValue<bool>() == true))
         { Strict(mod).Absorb(mod, doc); return; }
         if (doc["entities"] is not JsonArray list) return;
+        // The records by place (a centimetre square), so loading thousands does not compare each with every other.
+        var places = new Dictionary<(Guid?, double, double), List<Rec>>();
+        (Guid?, double, double) PlaceOf(Rec r) => (r.Template, Math.Floor(r.X * 100), Math.Floor(r.Z * 100));
+        void Index(Rec r)
+        {
+            if (!places.TryGetValue(PlaceOf(r), out var here)) places[PlaceOf(r)] = here = [];
+            here.Add(r);
+        }
+        foreach (var r in _unresolved) Index(r);
         foreach (var n in list)
         {
             if (n is not JsonObject o || o["pos"] is not JsonArray p || p.Count != 3) continue;
             var rec = ReadRecord(o, p);
             // Several mods may have attached data to the same entity: one record per (template, position). Two records of
             // one mod at one place, or with different counts, were two entities (one gone, one made on its spot).
-            var same = _unresolved.FirstOrDefault(r => r.Template == rec.Template && r.Missed == rec.Missed && !r.ByMod.ContainsKey(mod) &&
-                                                       Math.Abs(r.X - rec.X) < 0.01 && Math.Abs(r.Y - rec.Y) < 0.01 && Math.Abs(r.Z - rec.Z) < 0.01);
+            bool Same(Rec r) => r.Missed == rec.Missed && !r.ByMod.ContainsKey(mod) &&
+                                Math.Abs(r.X - rec.X) < 0.01 && Math.Abs(r.Y - rec.Y) < 0.01 && Math.Abs(r.Z - rec.Z) < 0.01;
+            var (template, x, z) = PlaceOf(rec);
+            Rec? same = null;
+            for (var dx = -1; dx <= 1 && same is null; dx++)
+                for (var dz = -1; dz <= 1 && same is null; dz++)
+                    if (places.TryGetValue((template, x + dx, z + dz), out var here)) same = here.Find(Same);
             if (same != null) rec = same;
-            else _unresolved.Add(rec);
+            else
+            {
+                _unresolved.Add(rec);
+                Index(rec);
+            }
             var keys = new SortedDictionary<string, WorldStore.Slot>(StringComparer.Ordinal);
             if (o["keys"] is JsonObject ks)
                 foreach (var (k, v) in ks)
