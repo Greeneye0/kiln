@@ -169,8 +169,9 @@ public sealed class WheelTests : IDisposable
     private static UiWheel? OpenWheel(IReadOnlyList<string> entries, Action<int>? onResult = null, UiWheelOptions? options = null) =>
         UiWheel.OpenCore(entries, onResult, options);
 
-    private static UiWheel? OpenWheel(IReadOnlyList<UiWheelEntry> entries, Action<UiWheelPick>? onResult = null, UiWheelOptions? options = null) =>
-        UiWheel.OpenCore(entries, onResult, options);
+    // and this of Ui.OpenWheelTree
+    private static UiWheel? OpenWheelTree(IReadOnlyList<UiWheelEntry> entries, Action<UiWheelPick>? onResult = null, UiWheelOptions? options = null) =>
+        UiWheel.OpenTreeCore(entries, onResult, options);
 
     private static void Native(int choice) => FakeKilnUi.Native(choice);
 
@@ -195,9 +196,8 @@ public sealed class WheelTests : IDisposable
     }
 
     [Fact]
-    public void TodaysCallWithLabelsStillPicksTheLabelOverload()
+    public void AWheelOfLabelsAnswersPickedAndItemsToo()
     {
-        // both overloads are in scope: labels in a collection expression and a lambda must still mean the first
         var got = -2;
         var w = OpenWheel(["Wolf", "Fox"], pick => got = pick);
         Assert.NotNull(w);
@@ -206,7 +206,6 @@ public sealed class WheelTests : IDisposable
         Native(1);
         Assert.Equal(1, got);
         Assert.Equal(1, w!.Result.Result);
-        // a wheel of labels answers Picked and Items too
         Assert.Equal("Fox", w.Picked.Result.Entry!.Label);
         Assert.Equal([1], w.Picked.Result.Path);
         Assert.Equal("Fox", w.Picked.Result.DisplayName);
@@ -217,7 +216,7 @@ public sealed class WheelTests : IDisposable
     public void ATreeReachesKilnUiAParentBeforeItsChildren()
     {
         var entries = Summons();
-        var w = OpenWheel(entries, null, new UiWheelOptions { Title = "Summons", HoldKey = 'G' });
+        var w = OpenWheelTree(entries, null, new UiWheelOptions { Title = "Summons", HoldKey = 'G' });
         Assert.NotNull(w);
         Assert.Equal(0, FakeKilnUi.OpenCalls);
         Assert.Equal(1, FakeKilnUi.TreeCalls);
@@ -235,7 +234,7 @@ public sealed class WheelTests : IDisposable
     {
         var entries = Summons();
         UiWheelPick? got = null;
-        var w = OpenWheel(entries, pick => got = pick)!;
+        var w = OpenWheelTree(entries, pick => got = pick)!;
         Native(3);  // Pets / Wolf / Dismiss
         Assert.NotNull(got);
         Assert.Same(entries[0].Children[0].Children[1], got!.Entry);
@@ -247,7 +246,7 @@ public sealed class WheelTests : IDisposable
         Assert.False(w.IsOpen);
 
         FakeKilnUi.Reset();
-        w = OpenWheel(entries, pick => got = pick)!;
+        w = OpenWheelTree(entries, pick => got = pick)!;
         Native(7);  // Dismiss all, in the first ring
         Assert.Equal([2], got.Path);
         Assert.Equal("Dismiss all", got.DisplayName);
@@ -263,7 +262,7 @@ public sealed class WheelTests : IDisposable
     public void AnythingButAnEntryWithoutChildrenIsCancelled(int choice)
     {
         UiWheelPick? got = null;
-        var w = OpenWheel(Summons(), pick => got = pick)!;
+        var w = OpenWheelTree(Summons(), pick => got = pick)!;
         Native(choice);
         Assert.Same(UiWheelPick.None, got);
         Assert.True(got!.IsCancelled);
@@ -277,7 +276,7 @@ public sealed class WheelTests : IDisposable
     public void CloseEndsPickedWithoutTheCallback()
     {
         var calls = 0;
-        var w = OpenWheel(Summons(), _ => calls++)!;
+        var w = OpenWheelTree(Summons(), _ => calls++)!;
         w.Close();
         Assert.Equal(0, calls);
         Assert.Same(UiWheelPick.None, w.Picked.Result);
@@ -291,7 +290,7 @@ public sealed class WheelTests : IDisposable
         var pets = new List<UiWheelEntry> { new() { Label = "Wolf" }, new() { Label = "Bear" } };
         var first = new List<UiWheelEntry> { new() { Label = "Pets", Children = pets }, new() { Label = "Stay" } };
         UiWheelPick? got = null;
-        var w = OpenWheel(first, pick => got = pick)!;
+        var w = OpenWheelTree(first, pick => got = pick)!;
         var bear = pets[1];
         pets.Clear();   // the mod changes its lists while the wheel is open
         first.Clear();
@@ -307,7 +306,7 @@ public sealed class WheelTests : IDisposable
         var later = new List<UiWheelEntry>();
         UiWheelEntry[] entries = [new() { Label = "Pets", Children = [new() { Label = "Wolf", Children = later }] }];
         UiWheelPick? got = null;
-        var w = OpenWheel(entries, pick => got = pick)!;
+        var w = OpenWheelTree(entries, pick => got = pick)!;
         later.Add(new() { Label = "Call" });  // the wheel on the screen has Wolf without entries of its own
         Native(1);
         Assert.Same(entries[0].Children[0], got!.Entry);
@@ -325,7 +324,7 @@ public sealed class WheelTests : IDisposable
         Assert.Equal("Cancelled", new UiWheelPick { DisplayName = null! }.DisplayName);
         Assert.Equal("Wolf", new UiWheelPick { Entry = new() { Label = "Wolf" } }.DisplayName);  // one a mod makes itself
         UiWheelPick? got = null;
-        OpenWheel(new UiWheelEntry[] { new() { Label = "Pets", Children = [new() { Label = "" }] } }, pick => got = pick);
+        OpenWheelTree(new UiWheelEntry[] { new() { Label = "Pets", Children = [new() { Label = "" }] } }, pick => got = pick);
         Native(1);
         Assert.Equal("Pets / Wheel entry", got!.DisplayName);
     }
@@ -336,7 +335,7 @@ public sealed class WheelTests : IDisposable
         var mod = NewMod();
         var calls = 0;
         UiWheel? w = null;
-        As(mod, () => w = OpenWheel(Summons(), _ => calls++));
+        As(mod, () => w = OpenWheelTree(Summons(), _ => calls++));
         Assert.Equal(42ul, FakeKilnUi.OpenOwner);
         var late = FakeKilnUi.Snapshot();
         mod.Retire();
@@ -351,32 +350,42 @@ public sealed class WheelTests : IDisposable
     [Fact]
     public void ATreeCallbackThatThrowsStillCompletesPicked()
     {
-        var w = OpenWheel(Summons(), _ => throw new InvalidOperationException("the mod's own"))!;
+        var w = OpenWheelTree(Summons(), _ => throw new InvalidOperationException("the mod's own"))!;
         Native(3);
         Assert.Equal("Pets / Wolf / Dismiss", w.Picked.Result.DisplayName);
         Assert.Equal(0, w.Result.Result);
     }
 
     [Fact]
+    public void EntriesCanBeWrittenInPlace()
+    {
+        // the reason for a name of its own: a list of new() says which type it means
+        UiWheelPick? got = null;
+        Assert.NotNull(OpenWheelTree([new() { Label = "Wolf" }, new() { Label = "Pets", Children = [new() { Label = "Fox" }] }], pick => got = pick));
+        Native(2);
+        Assert.Equal("Pets / Fox", got!.DisplayName);
+    }
+
+    [Fact]
     public void BadTreesThrowAndNameTheEntry()
     {
-        Assert.Throws<ArgumentException>(() => OpenWheel(Array.Empty<UiWheelEntry>()));
-        var e = Assert.Throws<ArgumentException>(() => OpenWheel(new UiWheelEntry[] { new() { Label = "Pets", Children = [new() { Label = "Wolf" }, null!] } }));
+        Assert.Throws<ArgumentException>(() => OpenWheelTree(Array.Empty<UiWheelEntry>()));
+        var e = Assert.Throws<ArgumentException>(() => OpenWheelTree(new UiWheelEntry[] { new() { Label = "Pets", Children = [new() { Label = "Wolf" }, null!] } }));
         Assert.Contains("[0, 1] is null", e.Message);
-        e = Assert.Throws<ArgumentException>(() => OpenWheel(new UiWheelEntry[] { new() { Label = "A" }, new() { Label = null! } }));
+        e = Assert.Throws<ArgumentException>(() => OpenWheelTree(new UiWheelEntry[] { new() { Label = "A" }, new() { Label = null! } }));
         Assert.Contains("[1] has no label", e.Message);
-        e = Assert.Throws<ArgumentException>(() => OpenWheel(new UiWheelEntry[] { new() { Label = "A", Children = null! } }));
+        e = Assert.Throws<ArgumentException>(() => OpenWheelTree(new UiWheelEntry[] { new() { Label = "A", Children = null! } }));
         Assert.Contains("[0]", e.Message);
         // a fourth ring
         UiWheelEntry deep = new() { Label = "1", Children = [new() { Label = "2", Children = [new() { Label = "3", Children = [new() { Label = "4" }] }] }] };
-        e = Assert.Throws<ArgumentException>(() => OpenWheel(new UiWheelEntry[] { new() { Label = "A" }, deep }));
+        e = Assert.Throws<ArgumentException>(() => OpenWheelTree(new UiWheelEntry[] { new() { Label = "A" }, deep }));
         Assert.Contains("[1, 0, 0, 0]", e.Message);
         // a list that contains itself ends the same way
         var loop = new List<UiWheelEntry>();
         loop.Add(new() { Label = "Loop", Children = loop });
-        e = Assert.Throws<ArgumentException>(() => OpenWheel(loop));
+        e = Assert.Throws<ArgumentException>(() => OpenWheelTree(loop));
         Assert.Contains("[0, 0, 0, 0]", e.Message);
-        Assert.Throws<ArgumentException>(() => OpenWheel(Summons(), null, new UiWheelOptions { HoldKey = 1 }));
+        Assert.Throws<ArgumentException>(() => OpenWheelTree(Summons(), null, new UiWheelOptions { HoldKey = 1 }));
         Assert.Equal(0, FakeKilnUi.TreeCalls);
         Assert.Equal(0, FakeKilnUi.OpenCalls);
     }
@@ -385,11 +394,11 @@ public sealed class WheelTests : IDisposable
     public void AnOlderKilnUiOpensEntriesWithoutChildrenAndRefusesTheRest()
     {
         FakeKilnUi.TreeSlot(false);  // the fake table ends before wheel_open_tree
-        Assert.Null(OpenWheel(Summons()));
+        Assert.Null(OpenWheelTree(Summons()));
         Assert.Equal(0, FakeKilnUi.OpenCalls);
         // entries without children need no new slot: they open as labels do
         UiWheelPick? got = null;
-        var w = OpenWheel(new UiWheelEntry[] { new() { Label = "Wolf" }, new() { Label = "Fox" } }, pick => got = pick);
+        var w = OpenWheelTree(new UiWheelEntry[] { new() { Label = "Wolf" }, new() { Label = "Fox" } }, pick => got = pick);
         Assert.NotNull(w);
         Assert.Equal(1, FakeKilnUi.OpenCalls);
         Assert.Equal(["Wolf", "Fox"], FakeKilnUi.Labels);
@@ -401,10 +410,10 @@ public sealed class WheelTests : IDisposable
     public void ARefusedTreeLeavesNoWheelBehind()
     {
         FakeKilnUi.OpenResult = 1;
-        Assert.Null(OpenWheel(Summons()));
+        Assert.Null(OpenWheelTree(Summons()));
         FakeKilnUi.OpenResult = 0;
-        Assert.NotNull(OpenWheel(Summons()));
-        Assert.Null(OpenWheel(Summons()));  // one at a time
+        Assert.NotNull(OpenWheelTree(Summons()));
+        Assert.Null(OpenWheelTree(Summons()));  // one at a time
     }
 
     private static ModContext NewMod() => HostAccess.CreateContext(
@@ -514,17 +523,17 @@ public sealed class WheelTests : IDisposable
     }
 
     [Fact]
-    public void UiOpenWheelIsTheSameCall()
+    public void UiOpenWheelAndOpenWheelTreeAreTheSameCalls()
     {
         var ui = typeof(UiWheel).Assembly.GetType("Kiln.Ui")!;
-        var wrapper = ui.GetMethod("OpenWheel", [typeof(IReadOnlyList<string>), typeof(Action<int>), typeof(UiWheelOptions)])!;
+        var wrapper = ui.GetMethod("OpenWheel")!;  // one method: a released name gains no overload
         var w = (UiWheel?)wrapper.Invoke(null, [new[] { "a", "b" }, null, new UiWheelOptions { Title = "T" }]);
         Assert.NotNull(w);
         Assert.Equal(["a", "b"], FakeKilnUi.Labels);
         Assert.Equal("T", FakeKilnUi.Title);
         w!.Close();
         // and the one with entries (1.0)
-        wrapper = ui.GetMethod("OpenWheel", [typeof(IReadOnlyList<UiWheelEntry>), typeof(Action<UiWheelPick>), typeof(UiWheelOptions)])!;
+        wrapper = ui.GetMethod("OpenWheelTree")!;
         w = (UiWheel?)wrapper.Invoke(null, [Summons(), null, new UiWheelOptions { Title = "S" }]);
         Assert.NotNull(w);
         Assert.Equal(8, FakeKilnUi.Labels.Length);
