@@ -54,6 +54,7 @@ var day = Blocks.Define("day", new RoutineBlock
     Fallback = new IdleTask(),
 });
 var result = await Routines.Assign(villager, day);
+if (!result.Ok) Log.Warn($"no routine: {result.Reason}");
 ```
 
 The same in `blocks/*.json`:
@@ -139,7 +140,7 @@ var day = Blocks.Define("millers-day", new RoutineBlock
 });
 
 // in every world, on the tick thread
-if (!Capabilities.Is("routines.anchors") || !Capabilities.Is("routines.jobs")) return;
+if (!Capabilities.Is("routines.decisions") || !Capabilities.Is("routines.anchors") || !Capabilities.Is("routines.jobs")) return;
 Routines.SetPlace(miller, "market", market);
 Routines.DefineStation("mill", new RoutineStation
 {

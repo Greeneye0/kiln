@@ -28,6 +28,7 @@ var day = Blocks.Define("day", new RoutineBlock
     Fallback = new IdleTask(),
 });
 var result = await Routines.Assign(villager, day);
+if (!result.Ok) Log.Warn($"no routine: {result.Reason}");
 #line default
 #pragma warning restore KILN121
         }
@@ -51,7 +52,7 @@ namespace DocSnippets.docs_services_routines_2
     {
         public async Task Run()
         {
-#line 131 "docs/kiln/services/routines.md"
+#line 132 "docs/kiln/services/routines.md"
 // once, in OnLoad: the miller works by day and walks to the market in the evening
 var day = Blocks.Define("millers-day", new RoutineBlock
 {
@@ -63,7 +64,7 @@ var day = Blocks.Define("millers-day", new RoutineBlock
 });
 
 // in every world, on the tick thread
-if (!Capabilities.Is("routines.anchors") || !Capabilities.Is("routines.jobs")) return;
+if (!Capabilities.Is("routines.decisions") || !Capabilities.Is("routines.anchors") || !Capabilities.Is("routines.jobs")) return;
 Routines.SetPlace(miller, "market", market);
 Routines.DefineStation("mill", new RoutineStation
 {
