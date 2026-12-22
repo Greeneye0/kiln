@@ -90,6 +90,18 @@ public sealed class PlacementTests : IDisposable
         Assert.All(_probe.At.Where(kv => kv.Key != _owner), kv => Assert.True(kv.Value.DistanceTo(spot.Value) > PetPlacement.FootRadius + PetPlacement.KeepAwayCrowded));
     }
 
+    // The rays see no prop: beside a wide one (a workshop), only the distance to its origin keeps the body out of it.
+    [Fact]
+    public void Of_crowded_spots_the_one_with_the_most_room_is_taken()
+    {
+        var n = 5000u;
+        foreach (var c in PetPlacement.Candidates(_at, 2, 4))   // 1.5 m above every spot; 2.25 m above the one behind the owner
+            _probe.At[new EntityId(n++)] = new WorldPosition(c.X, c.Z < _at.Z - 3.9 ? 2.25 : 1.5, c.Z);
+        var spot = Body();
+        Assert.NotNull(spot);
+        Assert.Equal((_at.X, _at.Z - 4), (Math.Round(spot.Value.X, 3), Math.Round(spot.Value.Z, 3)));
+    }
+
     [Fact]
     public void An_empty_spot_is_taken_before_a_crowded_one()
     {
