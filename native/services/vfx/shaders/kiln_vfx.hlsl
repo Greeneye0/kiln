@@ -73,7 +73,6 @@ struct KilnPush { uint data; uint breadcrumbMarkerOffset; };
 #define KM_STRIDE                 32
 #define KM_PARTICLE_COUNTER        0
 #define KM_SPAWN_COUNTER           4
-#define KM_MAX_PARTICLES           8
 #define KM_MAX_SPAWN              12
 #define KM_PARTICLE_CHUNK         16
 #define KM_INSTANCE               20
