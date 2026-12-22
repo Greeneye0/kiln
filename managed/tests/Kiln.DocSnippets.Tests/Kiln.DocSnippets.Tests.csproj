@@ -42,6 +42,7 @@
     <ProjectReference Include="../../services/Kiln.Map/Kiln.Map.csproj" />
     <ProjectReference Include="../../services/Kiln.Markers/Kiln.Markers.csproj" />
     <ProjectReference Include="../../services/Kiln.Pets/Kiln.Pets.csproj" />
+    <ProjectReference Include="../../services/Kiln.PlayerAnim/Kiln.PlayerAnim.csproj" />
     <ProjectReference Include="../../services/Kiln.Players/Kiln.Players.csproj" />
     <ProjectReference Include="../../services/Kiln.Queries/Kiln.Queries.csproj" />
     <ProjectReference Include="../../services/Kiln.Registry/Kiln.Registry.csproj" />

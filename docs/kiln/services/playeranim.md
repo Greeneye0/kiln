@@ -162,6 +162,10 @@ writes, including cleanup, if it loses coverage or cannot confirm the actor's id
 login incarnation from the server's player records.
 
 
+Since 1.0 `ActorAnimations` also sets and reads the numbers a creature's animation graph blends by
+(`HoldGraphInput`, `SetGraphInput`, `GraphInputOf`, `GraphStateOf`):
+[a creature's numbers from C#](../modding/animations.md#a-creatures-numbers-from-c).
+
 ## Looping player poses
 
 A player pose plays an authored clip for as long as the owning request remains active. The clip uses the player

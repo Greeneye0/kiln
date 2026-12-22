@@ -268,12 +268,39 @@ its name.
 |---|---|
 | `engine` | this state is what the engine asks for: `Idle`, `Walk`, `Run`, `Sprint`, `IdleCombat`, `Fall`, `IdleSneak`, `Sneak`, `Dead`, `Stun` |
 | `clip` | a clip's key |
-| `blend` | `{ "input", "clips": { "value": clip }, "circular", "smoothing" }`: a blend space on a float input |
+| `blend` | `{ "input", "clips": { "value": clip }, "circular", "smoothing" }`: a blend space on a float input. A value may be [a blend again](#a-blend-inside-a-blend) |
 | `then` | moves on to that state when its clip ends |
 | `loop`, `speed`, `blendIn`, `restart` | playback and how it is entered |
 
-A float input is an engine name (`moveDirection`, `leanYaw`, `lookPitch`, ...) or a name of your own, which a sequence sets
-with `SetAnimationFloatInputEvent` (with a `duration`, on a body with Locomotion).
+A float input is an engine name (`moveDirection`, `leanYaw`, `lookPitch`, ...), a name of your own, another mod's
+(`other-mod:turn`) or a literal `0x...` id. Your own numbers are set [from C#](#a-creatures-numbers-from-c), or by a
+sequence's `SetAnimationFloatInputEvent` (with a `duration`, on a body with Locomotion).
+
+`circular` (default `true`) says the input wraps around, as a direction does: write `false` for a number with ends.
+`smoothing` is the engine's smoothing of the input (default 0.2); `-1` turns it off, for a number that already changes
+smoothly.
+
+#### A blend inside a blend
+
+A value of `clips` may be `{ "blend": { ... } }` with an input of its own, so one picture follows two numbers: how sharp
+a creature turns and how fast it goes. In a recipe and in [`blocks/animations.json`](npc-blocks.md) alike:
+
+```json
+"run": { "engine": "Run", "blend": { "input": "turn", "circular": false, "clips": {
+    "-1": { "blend": { "input": "0x251ea4f4", "circular": false, "clips": { "5.4": "canter_slow_left", "9": "canter_fast_left" } } },
+    "0":  { "blend": { "input": "0x251ea4f4", "circular": false, "clips": { "5.4": "canter_slow", "9": "canter_fast" } } },
+    "1":  { "blend": { "input": "0x251ea4f4", "circular": false, "clips": { "5.4": "canter_slow_right", "9": "canter_fast_right" } } } } } }
+```
+
+`0x251ea4f4` is the game's smoothed ground speed in metres per second, which it fills on every creature that moves. In
+blocks, `AnimationBlock` in C# writes the inner blends as `BlendSpace.Nested`.
+
+- A blend inside has its own `input` (required), `circular` and `smoothing`. A value without a blend beside it stays a
+  clip's name. A state's `speed`, `loop` and `blendIn` stay the state's: they cover the whole blend.
+- Kiln sets no depth: the game's own graphs go three deep.
+- Clips that are mixed should be as long as each other, or feet slide. The cook warns at the level where they differ.
+
+The cook writes what the engine's own nested blends hold, an item that points at another blend node.
 
 Layers play over the states: always on, or through an `overlay` such as `hit`, the one the engine fires on a hit reaction.
 Additive layers need a `reference` clip. `bones` limits a layer to exactly those joints, not their children: a list, or
@@ -289,7 +316,8 @@ Additive layers need a `reference` clip. `bones` limits a layer to exactly those
 - **Layers.** An overlay becomes the rest, play, play-again pattern of the game's own graphs.
 
 **Limits it reports:** an entity holds 16 float inputs and the engine fills 12 on a creature that moves, so a graph gets 4 of
-its own; 255 joints; a clip's joints against its skeleton (by the hierarchy hash); a blend or layer's unknown clip or bone.
+its own, counted over the whole graph, blends inside blends included; 255 joints; a clip's joints against its skeleton (by the
+hierarchy hash); a blend or layer's unknown clip or bone (with its place: `state run: blend -1: blend 9`).
 
 ### What it writes
 
@@ -306,6 +334,77 @@ Into `<out>` (default `cooked/`), listed in `assets/assets.json` with `--update-
 
 A sequence or template names a state by the GUID in `<name>.graph.json`. The game's own graphs and states are in the
 `graphs` section of the [catalog](catalogs.md).
+
+## A creature's numbers from C#
+
+`ActorAnimations` (`Kiln.PlayerAnim`, server, tick thread) sets the numbers a creature's graph reads, the same ones a blend
+names as its `input`:
+
+- `GraphInputId("turn")`: the number's id: your own name, `other-mod:turn`, one of the game's (`leanYaw`, ...) or `0x...`;
+- `HoldGraphInput(creature, id, value, priority)`: holds it from the next step on, until you release the lease, your mod
+  unloads or the creature is gone. A refusal says why in `Reason`;
+- `SetGraphInput(lease, value)`: a new value; cheap enough for every step;
+- `GraphInputOf(creature, id)` and `GraphStateOf(creature)`: what the graph was given in the last step, by the game or a mod.
+
+A number is sent to every player as the game's own are, so players without Kiln see the same picture. While held it also
+wins over a number the game writes itself (`leanYaw`); after the release the game's value is back with the next step. Of
+two holds of one number, the higher priority wins, and of equal ones the first.
+
+A creature that leans into its turns, with a blend on the input `turn` from `-1` to `1`:
+
+```csharp
+public sealed class Leaning : Mod
+{
+    private sealed class Lean { public required AnimationLease Lease; public double Yaw; }
+
+    private readonly Dictionary<EntityId, Lean> _leaning = new();
+    private uint _turn;
+
+    public override void OnLoad()
+    {
+        _turn = ActorAnimations.GraphInputId("turn");
+        Context.Tick.Pre += (in TickInfo tick) => Step(tick.ClockDeltaTime.TotalSeconds);
+    }
+
+    // On the server tick, once for each creature that should lean.
+    private void Start(EntityId creature)
+    {
+        if (World.Transform(creature) is not { } at) return;
+        var held = ActorAnimations.HoldGraphInput(creature, _turn, 0);
+        if (held.Lease is { } lease) _leaning[creature] = new() { Lease = lease, Yaw = at.YawDegrees };
+        else Log.Warn($"It turns without leaning: {held.Reason}");
+    }
+
+    private void Step(double seconds)
+    {
+        if (seconds <= 0) return;
+        foreach (var (creature, lean) in _leaning)
+        {
+            if (lean.Lease.Status == AnimationPlaybackStatus.Unavailable || World.Transform(creature) is not { } at)
+            {
+                ActorAnimations.Release(lean.Lease);
+                _leaning.Remove(creature);
+                continue;
+            }
+            // degrees per second, the shorter way round; full lean at a quarter turn a second
+            var turning = Math.IEEERemainder(at.YawDegrees - lean.Yaw, 360) / seconds;
+            lean.Yaw = at.YawDegrees;
+            ActorAnimations.SetGraphInput(lean.Lease, (float)Math.Clamp(turning / 90, -1, 1));
+        }
+    }
+}
+```
+
+Which of `-1` and `1` is left is what your clips make it: if it leans outward, swap them.
+
+**Limits.**
+- A creature's graph holds **16 numbers** at once, the game's included. A creature that moves takes about 12, so 4 are left
+  for all mods together. With no place free, a hold is refused or waits (`Status` Waiting); Kiln never overwrites another
+  number to make room.
+- Only bodies the game moves by itself (with Locomotion) take numbers: not props or puppets.
+- A hold is refused when the graph reads no number with that id, so a mistyped name is found at once.
+- The number goes to other players as it is, not smoothed in between: give the blend a `smoothing`, or change the value in
+  small steps.
 
 ## Player states: states of your own in the player's graph
 
