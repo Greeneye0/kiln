@@ -127,7 +127,7 @@ public sealed partial class PaperwingMod
         var flying = now.Phase is FlightPhase.TakingOff or FlightPhase.Airborne or FlightPhase.Landing;
 
         // The way out when a landing isn't possible: let go in the air. Kiln keeps the fall from hurting.
-        if (flying && sneak && jump)
+        if (now.Phase != FlightPhase.Grounded && sneak && jump)
         {
             RideSeats.EndAs(run.Ride, RideExit.SafeFall);
             return;
