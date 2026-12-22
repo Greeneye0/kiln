@@ -30,6 +30,8 @@ Kiln.FlightVelocity.MetresPerSecond.get -> System.Numerics.Vector3
 Kiln.FlightVelocity.MetresPerSecond.init -> void
 Kiln.FlightVelocity.Look.get -> System.Numerics.Vector3
 Kiln.FlightVelocity.Look.init -> void
+Kiln.FlightVelocity.Attitude.get -> System.Numerics.Quaternion?
+Kiln.FlightVelocity.Attitude.init -> void
 Kiln.FlightVelocity.Equals(Kiln.FlightVelocity other) -> bool
 override Kiln.FlightVelocity.GetHashCode() -> int
 static Kiln.FlightVelocity.operator !=(Kiln.FlightVelocity left, Kiln.FlightVelocity right) -> bool
@@ -101,6 +103,7 @@ Kiln.FlightReading.CommandStep.get -> ulong
 Kiln.FlightReading.CommandStep.init -> void
 Kiln.FlightReading.VelocityDriven.get -> bool
 Kiln.FlightReading.VelocityDriven.init -> void
+Kiln.FlightReading.Attitude.get -> System.Numerics.Quaternion
 Kiln.FlightReading.Ground.get -> Kiln.FlightGround
 Kiln.FlightReading.Ground.init -> void
 Kiln.FlightReading.Height.get -> float?

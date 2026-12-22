@@ -271,6 +271,8 @@ public static unsafe partial class CreatureControl
         ArgumentNullException.ThrowIfNull(authority);
         if (!FiniteFlightVector(velocity.MetresPerSecond) || !FiniteFlightVector(velocity.Look))
             throw new ArgumentException("the flight velocity and look must be finite", nameof(velocity));
+        if (velocity.Attitude is { } given && !UnitRotation(given))
+            throw new ArgumentException("the flight attitude must be a finite quaternion of length 1", nameof(velocity));
         if (!ModContext.TryCallerOrRetired("CreatureControl.DriveFlightVelocity", out var mod)) return FlightResult.NoAuthority;
         Services.RequireTickThread("CreatureControl.DriveFlightVelocity");
         if (ModContext.LateCall("CreatureControl.DriveFlightVelocity", mod)) return FlightResult.NoAuthority;
@@ -281,6 +283,12 @@ public static unsafe partial class CreatureControl
             Size = (uint)sizeof(CreatureControlNative.FlightVelocityCommand), Authority = FlightKey(authority),
             Velocity = velocity.MetresPerSecond, Look = velocity.Look,
         };
+        if (velocity.Attitude is { } attitude)
+        {
+            request.Flags = CreatureControlNative.VelocityHasAttitude;
+            (request.Attitude[0], request.Attitude[1], request.Attitude[2], request.Attitude[3]) =
+                (attitude.X, attitude.Y, attitude.Z, attitude.W);
+        }
         var result = (uint)FlightResult.NotReady;  // an unwritten result is not a yes
         Check(table->DriveVelocity(OwnerOf(mod), &request, &result), "CreatureControl.DriveFlightVelocity");
         return (FlightResult)result;
@@ -516,8 +524,12 @@ public static unsafe partial class CreatureControl
             ? r.Mode switch { 0 => FlightMode.Hover, 1 => FlightMode.Momentum, _ => (FlightMode?)null }  // by name
             : null;
         var ground = r.Ground is 1 or 2 ? (FlightGround)r.Ground : FlightGround.Unknown;
+        var attitude = default(Quaternion);
+        if (read && result != FlightResult.NoAuthority)
+            attitude = new Quaternion(r.Attitude[0], r.Attitude[1], r.Attitude[2], r.Attitude[3]);
         return new FlightReading
         {
+            Attitude = attitude,
             Phase = result == FlightResult.NoAuthority ? FlightPhase.LostAuthority : (FlightPhase)r.Phase,
             Result = result,
             TakeOff = Answer((FlightResult)r.TakeOff, read),
@@ -570,6 +582,9 @@ public static unsafe partial class CreatureControl
     private static FlightState LateFlight() => new(FlightPhase.Grounded, FlightResult.NoAuthority, 0, default, null);
 
     private static bool FiniteFlightVector(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
+
+    // length 1, with room for rounding; a NaN or infinite part fails the comparison
+    private static bool UnitRotation(Quaternion q) => MathF.Abs(q.LengthSquared() - 1f) <= 0.001f;
 
     private static CreatureControlNative.FlightAuthority FlightKey(ControlLeaseSnapshot authority) => new()
     {

@@ -184,6 +184,7 @@ internal static unsafe class CreatureControlNative
 
     // KILN_FLIGHT_READING_* flags: a velocity order is in force; mode and profile are set
     public const uint ReadingVelocityDriven = 1, ReadingHasProfile = 2;
+    public const uint VelocityHasAttitude = 1;  // FlightVelocityCommand.Flags
 
     [StructLayout(LayoutKind.Sequential)]
     public struct FlightReadingReply
@@ -196,6 +197,7 @@ internal static unsafe class CreatureControlNative
         public FlightProfile Profile;
         public LandingCheckReply Landing;
         public uint LandingBroken, Reserved;
+        public fixed float Attitude[4];  // x, y, z, w: as measured; all zero when nothing was read
     }
 
     /// <summary>The 200-byte table: the entries after <c>land_flight</c>. Each is checked against header.size by itself.</summary>

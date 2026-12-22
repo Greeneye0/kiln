@@ -49,7 +49,15 @@ public readonly record struct FlightTakeOff
 /// <param name="MetresPerSecond">The velocity in the world. Kiln passes it on as it is: no smoothing, no gravity, no limit
 /// of speed, sink or height.</param>
 /// <param name="Look">Where the creature faces in the world. Zero keeps the last facing.</param>
-public readonly record struct FlightVelocity(Vector3 MetresPerSecond, Vector3 Look);
+public readonly record struct FlightVelocity(Vector3 MetresPerSecond, Vector3 Look)
+{
+    /// <summary>The body's whole rotation in the world, pitch and roll included, or null: upright and facing
+    /// <see cref="Look"/>. A finite quaternion of length 1. It counts only in the air: Kiln levels the body again by itself
+    /// when an order comes without it, and from the touch-down on. Kiln sets no limit; with a rider it was measured as safe
+    /// up to 80 degrees of roll and 53 degrees of nose. The collider does not turn with the body, and the rider swings out
+    /// by the height of the seat. Since 1.0.</summary>
+    public Quaternion? Attitude { get; init; }
+}
 
 /// <summary>How a creature comes down. Since 1.0.</summary>
 public enum LandingStyle
@@ -174,6 +182,9 @@ public readonly record struct FlightReading
 
     /// <summary>True when the last order was a <see cref="FlightVelocity"/>.</summary>
     public bool VelocityDriven { get; init; }
+
+    /// <summary>The rotation the body has in the world. <c>default</c> (all zero) when nothing was read.</summary>
+    public Quaternion Attitude { get; internal init; }
 
     /// <summary>What is below.</summary>
     public FlightGround Ground { get; init; }
