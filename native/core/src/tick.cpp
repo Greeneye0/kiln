@@ -120,7 +120,7 @@ thread_local uint32_t g_typed_pre = 0;
 thread_local stats::HostSlow t_host_slow;
 struct HostSlowScope {
     const stats::HostSlow outer = t_host_slow;
-    HostSlowScope() { t_host_slow.ms = 0; }
+    HostSlowScope() { t_host_slow.ms = t_host_slow.gc_ms = 0; }
     ~HostSlowScope() { t_host_slow = outer; }
 };
 struct TypedPreScope {
@@ -135,6 +135,11 @@ KilnTickInfo g_last{};
 uint64_t g_step = 0;
 uint32_t g_prev_clock = 0;
 double g_prev_start = 0;
+stats::RecentGap g_gaps;  // the server world's longest recent gap (prediction_state); server world's thread
+// The prediction world's steps whose clock did not go forward, since boot (one writer: that world's thread). The game
+// replays for each server state it receives, so a predicted local player has tens a second; none for seconds means the
+// player is no longer predicted (Kiln.Host's PredictionWatch says so).
+std::atomic<uint64_t> g_rollbacks{0};
 
 uint64_t g_version = 0;
 uint64_t g_post_gate_version = 0;
@@ -190,12 +195,14 @@ struct Window {
     hooks::timing::Snapshot hook_start;         // this world's per-step baseline; numeric only on fast steps
     hooks::timing::Snapshot window_hook_start;  // this world's per-minute baseline; updated once a minute
     bool has_window_hook_start = false;
+    uint64_t rollbacks = 0;  // the prediction world only
 };
 // A new window. The vectors keep their capacity: after the first minute a step allocates nothing for its numbers.
 void reset(Window& w, bool reset_window_hooks = true) {
     w.start = 0;
     w.steps = 0;
     w.clock = 0;
+    w.rollbacks = 0;
     for (auto* v : {&w.step, &w.pre, &w.post, &w.interval, &w.wait, &w.total}) v->clear();
     w.paused = stats::Paused{};
     w.wait_part = stats::Part{};
@@ -411,6 +418,20 @@ size_t KILN_CALL tickstats_last_slow(char* out, size_t cap, float* ms_out) {
                                        t_host_slow.ms, out, cap, ms_out);
 }
 
+KilnResult KILN_CALL tickstats_prediction_state(KilnPredictionState* out) {
+    if (!out || out->size < sizeof(KilnPredictionState)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!on_tick_thread()) return KILN_ERR_WRONG_THREAD;  // g_gaps is that thread's
+    out->reserved = 0;
+    out->server_steps = g_steps[KILN_WORLD_SERVER].load(std::memory_order_relaxed);
+    out->client_steps = g_steps[KILN_WORLD_CLIENT].load(std::memory_order_relaxed);
+    out->prediction_steps = g_steps[KILN_WORLD_PREDICTION].load(std::memory_order_relaxed);
+    out->rollbacks = g_rollbacks.load(std::memory_order_relaxed);
+    g_gaps.get(now_ms(), &out->gap_max_ms, &out->gap_age_ms);
+    return KILN_OK;
+}
+
+void KILN_CALL tickstats_note_gc(float ms) { stats::note_gc(t_host_slow, ms); }
+
 const KilnTickStatsHostApi kTickStatsHost = {
     {sizeof(KilnTickStatsHostApi), KILN_TICKSTATS_HOST_VERSION},
     &tickstats_note_slow,
@@ -418,6 +439,8 @@ const KilnTickStatsHostApi kTickStatsHost = {
     &tickstats_leave_hold,
     &tickstats_current_hold,
     &tickstats_last_slow,
+    &tickstats_prediction_state,
+    &tickstats_note_gc,
 };
 
 // The sections for the server world's line (write_line), in the order they were added. A section that throws, returns
@@ -479,6 +502,8 @@ void write_line(Window& w, const stats::Subs& slots, const char* world, double s
     l.wait = {pct(w.wait, 0.5), pct(w.wait, 0.99), maxof(w.wait)};
     l.wait_part = w.wait_part;
     l.windows = w.windows;
+    l.has_rollbacks = kind == KILN_WORLD_PREDICTION;
+    l.rollbacks = w.rollbacks * 1000.0 / span;
     auto name = [](uint64_t owner) { return reg::owner_name(owner); };
     l.post_subs = stats::by_owner(slots.post, slots.gone_post, name);
     l.pre_subs = stats::by_owner(slots.pre, slots.gone_pre, name);
@@ -592,6 +617,7 @@ void begin_world(uint32_t kind, uintptr_t world) {
     const uint32_t session = g_sessions[kind].fetch_add(1) + 1;
     if (kind == KILN_WORLD_SERVER) {
         g_thread.store(GetCurrentThreadId(), std::memory_order_release);
+        g_gaps = stats::RecentGap{};
         g_hold.clear();
         g_last_slow.clear();
     }
@@ -851,7 +877,10 @@ uintptr_t server_step(uintptr_t storage, uintptr_t ticked, uintptr_t r8, uintptr
         if (g_step > 1 && info.wall_delta_ms > 0) {
             const float gap = static_cast<float>(t0 - g_prev_start);
             if (stats::paused_gap(gap, info.clock_delta)) g_win.paused.add(gap);
-            else g_win.interval.push_back(gap);
+            else {
+                g_win.interval.push_back(gap);
+                g_gaps.add(gap, t0);
+            }
         }
         g_win.step.push_back(static_cast<float>(t2 - t1));
         g_win.total.push_back(static_cast<float>(t3 - t0));
@@ -967,6 +996,11 @@ uintptr_t other_step(uint32_t kind, uintptr_t storage, uintptr_t ticked, uintptr
         info.clock = *reinterpret_cast<const uint32_t*>(storage + g_off_clock);
         // The prediction world's clock can step back (resimulation): no negative deltas, none across worlds.
         info.clock_delta = (K.step == 1 || fresh || info.clock < K.prev_clock) ? 0 : info.clock - K.prev_clock;
+        // A rollback: the game replaying. Most replayed steps run the same clock again rather than an earlier one.
+        if (kind == KILN_WORLD_PREDICTION && K.step > 1 && !fresh && info.clock <= K.prev_clock) {
+            g_rollbacks.store(g_rollbacks.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+            ++K.win.rollbacks;
+        }
         info.clock_period = g_off_period >= 0 ? *reinterpret_cast<const int64_t*>(storage + g_off_period) : 0;
         info.wall_delta_ms = (K.step == 1 || fresh) ? 0 : t0 - K.prev_start;
         g_steps[kind].store(K.step, std::memory_order_relaxed);

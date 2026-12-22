@@ -239,6 +239,9 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     // Client hosting its world: a line when the hosted world stops stepping (the pause menu of a world hosted offline) and
     // one when it steps again (HostedPause)
     private readonly HostedPause _hostedPause = new();
+    // Client hosting its world: a line when the local player falls out of the game's prediction (PredictionWatch.cs)
+    private readonly PredictionWatch _prediction = new(PredictionHistory.Shared);
+    private bool _predictionFailed;
     // made once: the server's step and UI frame pass these without allocating per step
     private Func<string?>? _lastWorstWords, _holdingWords;
     private Func<string?> LastWorstWords => _lastWorstWords ??= ReadLastWorstWords;
@@ -642,11 +645,14 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
         if (_client)
         {
             lock (_drive) RunPost(t);
-            return;
         }
-        var tick = HostAccess.Tick(t->Step, t->Clock, t->ClockDelta, t->ClockPeriod, t->WallDeltaMs);
-        PostMods(in tick);
-        PaceGc();
+        else
+        {
+            var tick = HostAccess.Tick(t->Step, t->Clock, t->ClockDelta, t->ClockPeriod, t->WallDeltaMs);
+            PostMods(in tick);
+            PaceGc();
+        }
+        NoteGcPause();
     }
 
     // ---- client side ----
@@ -683,6 +689,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     {
         if (ServerWorldLive()) return;
         lock (_drive) RunPost(t);
+        NoteGcPause();
     }
 
     /// <summary>Client: a hosted server world runs in this process (KilnApi.session state HOST: without the WorldDestroy
@@ -738,6 +745,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
                 HostedStarted(tick.Step);
             }
             if (server) _hostedPause.Stepped(tick.Step, Environment.TickCount64, InfoLine, LastWorstWords);
+            if (server) WatchPrediction(tick.Step);
             StepMods(in tick);
             if (_postHandle == 0 && _clientPostHandle == 0) TimedPaceGc();
             NoteSlowest();
@@ -843,9 +851,12 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
         public delegate* unmanaged[Cdecl]<ulong, void> LeaveHold;
         public delegate* unmanaged[Cdecl]<byte*, nuint, nuint> CurrentHold;
         public delegate* unmanaged[Cdecl]<byte*, nuint, float*, nuint> LastSlow;
+        public delegate* unmanaged[Cdecl]<PredictionStateNative*, int> PredictionState;  // v3
+        public delegate* unmanaged[Cdecl]<float, void> NoteGc;                           // v3
     }
 
     private static uint TickStatsHostV1Size => (uint)(sizeof(uint) * 2 + IntPtr.Size);
+    private static uint TickStatsHostV2Size => (uint)(sizeof(uint) * 2 + 5 * IntPtr.Size);
     private nint _tickStatsHost;  // 0: not looked up yet; -1: unavailable; else TickStatsHostApi* (process lifetime)
 
     private TickStatsHostApi* ResolveTickStatsHost()
@@ -869,12 +880,68 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     /// tick-stats.jsonl worst step (worst.hostSlow). Nothing on a normal step; the table is looked up at the first slow one.</summary>
     internal void NoteSlowest()
     {
+        NoteGcPause();
         var label = PreTiming.Worst(out var ms);
         if (label is null) return;
         var table = ResolveTickStatsHost();
         if (table == null || table->NoteSlow == null) return;
         var name = label.Utf8;
         fixed (byte* p = name) table->NoteSlow(p, (nuint)name.Length, (float)ms);
+    }
+
+    /// <summary>The step's garbage collection pause so far, for this world's worst step in tick-stats.jsonl (worst.gcMs):
+    /// told at the end of the Pre and again at the end of the Post. Nothing on a step without a pause.</summary>
+    internal void NoteGcPause()
+    {
+        var ms = PreTiming.StepPauseMs();
+        if (!(ms > 0)) return;
+        var table = ResolveTickStatsHost();
+        if (table == null || table->Version < 3 || table->Size < (uint)sizeof(TickStatsHostApi) || table->NoteGc == null) return;
+        table->NoteGc((float)ms);
+    }
+
+    // About once a second on the hosted server world's thread. It only reads, and a fault stops the watch, not the step.
+    private void WatchPrediction(ulong step)
+    {
+        if (step % PredictionWatch.EverySteps != 0 || _predictionFailed) return;
+        try
+        {
+            var table = ResolveTickStatsHost();
+            if (table == null || table->Version < 3 || table->Size < (uint)sizeof(TickStatsHostApi) || table->PredictionState == null) return;
+            var s = new PredictionStateNative { Size = (uint)sizeof(PredictionStateNative) };
+            if (table->PredictionState(&s) != KilnAbi.Ok) return;
+            var counters = new PredictionWatch.Counters(s.ServerSteps, s.ClientSteps, s.PredictionSteps, s.Rollbacks, s.GapMaxMs, s.GapAgeMs);
+            if (_prediction.Sample(Environment.TickCount64, DateTime.Now, in counters, ReadLocalPlayer()) is { } line)
+                Log(line.Warning ? LogLevel.Warn : LogLevel.Info, line.Text);
+        }
+        catch (Exception e)
+        {
+            _predictionFailed = true;
+            HostFault("prediction watch", e);
+        }
+    }
+
+    private const uint TeleportCountComponent = 0xbffe34ef;  // keen::ecs::TeleportCount: the counter is its first byte
+
+    internal PredictionWatch.Player ReadLocalPlayer()
+    {
+        if (HostState.Read() is not { LocalKnown: true, Local: not 0 } state) return default;
+        bool? dead = null;
+        var combat = (CombatHealthTable*)ServiceUtf8("kiln.combat"u8, 1);
+        if (combat != null && combat->Size >= (uint)sizeof(CombatHealthTable) && combat->Health != null)
+        {
+            var health = new CombatHealthNative { Size = (uint)sizeof(CombatHealthNative) };
+            if (combat->Health(state.Local, &health) == KilnAbi.Ok) dead = health.Dead != 0;
+        }
+        byte? teleports = null;
+        var world = (WorldPrefix*)ServiceUtf8("kiln.world"u8, 1);
+        if (world != null && world->Header.Size >= (uint)sizeof(WorldPrefix) && world->Component != null)
+        {
+            uint size = 0;
+            var count = (byte*)world->Component(state.Local, TeleportCountComponent, &size);
+            if (count != null && size >= 1) teleports = *count;
+        }
+        return new(state.Local, dead, teleports);
     }
 
     /// <summary>What currently holds the hosted server world's step (UI thread, only when HostedPause trips):
@@ -896,7 +963,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     private string? NativeHolding()
     {
         var table = ResolveTickStatsHost();
-        if (table == null || table->Version < 2 || table->Size < (uint)sizeof(TickStatsHostApi) || table->CurrentHold == null)
+        if (table == null || table->Version < 2 || table->Size < TickStatsHostV2Size || table->CurrentHold == null)
             return null;
         byte* buf = stackalloc byte[128];
         var n = table->CurrentHold(buf, 128);
@@ -910,7 +977,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     {
         words = null;
         var table = ResolveTickStatsHost();
-        if (table == null || table->Version < 2 || table->Size < (uint)sizeof(TickStatsHostApi) || table->LastSlow == null)
+        if (table == null || table->Version < 2 || table->Size < TickStatsHostV2Size || table->LastSlow == null)
             return false;
         byte* buf = stackalloc byte[128];
         float ms = 0;
@@ -931,6 +998,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
         if (_mods.Hosting) _mods.StopHosting("a new hosted world started without a stop event");  // no WorldDestroy hook
         PreTiming.NewSession();  // a slow handler is logged once more in this session
         _hostedPause.Reset();  // a world closed from the pause menu: this one's first step is no resume
+        _prediction.Reset();
         _started = true;
         Lifecycle.Phase = ServerPhase.Booting;
         var hosted = _mods.StartHosting();

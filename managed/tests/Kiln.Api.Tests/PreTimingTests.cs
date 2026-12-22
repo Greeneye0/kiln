@@ -53,6 +53,17 @@ public sealed class PreTimingTests : KilnTest
     }
 
     [Fact]
+    public void The_steps_GC_pause_is_what_passed_since_the_step_began()
+    {
+        PreTiming.BeginStep();
+        Assert.Equal(0, PreTiming.StepPauseMs());
+        _pause += TimeSpan.FromMilliseconds(12.5);
+        Assert.Equal(12.5, PreTiming.StepPauseMs(), 3);
+        PreTiming.BeginStep();
+        Assert.Equal(0, PreTiming.StepPauseMs());
+    }
+
+    [Fact]
     public void The_totals_name_what_the_time_and_the_allocations_went_to()
     {
         // the owner's hosted world: "host" took 6.5-9 s a minute and no line said which handlers

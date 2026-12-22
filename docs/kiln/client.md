@@ -397,6 +397,17 @@ Details: [services/abilities.md](services/abilities.md#makers-and-orphaned-insta
   time, never step counts.
 - `tick-stats.jsonl` lines carry `"world": "server" | "client" | "prediction"` on a client. A dedicated server's lines
   keep their old shape.
+- Since 0.2.0-dev.33.28 a game hosting its world watches that its own player stays in the game's prediction. It checks every
+  5 s; after 15 s in which the prediction world stepped 50-75 times a second with fewer than 10 rollbacks a second (the
+  server world running at 40 steps/s or more and the client world stepping), `kiln.log` says once:
+  `prediction: the local player seems to be out of the game's prediction since 14:58:20 (60.0 steps/s, 0.1 rollbacks/s;
+  healthy is 40 or more). Movement may jitter; rejoining the world should clear it. Before it: longest server gap 105 ms at
+  14:58:07, server 47.1 steps/s; last: ride began 14:57:14, autosave 14:58:18, teleport none seen, mode change none seen,
+  respawn none seen.` and, after 10 s with 20 rollbacks a second or more, `prediction: the local player is predicted again
+  after 312 s (48.2 rollbacks/s)`. It says nothing while there is no living local player, or in the 30 s after its entity
+  appears, a respawn or a teleport. "Before it" lists the latest of each that Kiln noted before the first bad check (rides,
+  creative mode changes and autosaves only while Kiln's services for them run). Kiln only reads here; it changes nothing in
+  the game. The thresholds come from one computer's sessions, so the line says "seems".
 
 ### C ABI (`kiln_api.h`, appended to `KilnApi`; check `size`)
 `side()`, `world(kind)`, `on_world_thread(kind)`, `subscribe_world_tick(owner, kind, phase, fn, user, out)`,

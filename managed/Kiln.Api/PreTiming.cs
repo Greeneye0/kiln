@@ -145,6 +145,9 @@ internal static class PreTiming
 
     private static TimeSpan _stepPause;
 
+    /// <summary>The GC pause since this step's <see cref="BeginStep"/>.</summary>
+    public static double StepPauseMs() => (Pause() - _stepPause).TotalMilliseconds;
+
     /// <summary>The warning's text. 0.2.0-dev.32.37 (the owner's hosted world under Wine): "kiln gc pacing took 1341 ms" was a
     /// gen0 collection that waited 1.3 s for the runtime to stop the other threads, and the next stats line said "pause
     /// +1369.59 ms". When the step's GC pauses reach <see cref="NoteMs"/> the line says so, so a GC's wait is not taken for

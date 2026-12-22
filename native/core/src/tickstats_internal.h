@@ -15,7 +15,8 @@
  *  - remove_section(handle): no call after it returns (it waits for a running one). An owner that goes is skipped.
  * Any thread for add/remove; never call them from inside fn.
  *
- * kiln.internal.tickstats.host v1 (since 0.2.0-dev.32.17) / v2 (append-only, since 0.2.0-dev.33.11): the managed host's
+ * kiln.internal.tickstats.host v1 (since 0.2.0-dev.32.17) / v2 (append-only, since 0.2.0-dev.33.11) / v3 (append-only,
+ * since 0.2.0-dev.33.28): the managed host's
  * one table here, resolved through the managed host's KilnApi (api_service_managed_host) and, since 0.2.0-dev.32.25, the
  * services' one (kiln.content's Pre parts, services/content/pre_parts.h; kiln.build's voxel save, services/build/voxel_save.cpp);
  * nobody publishes the name, the plugins' view never resolves it.
@@ -36,6 +37,13 @@
  *    server steps (updated/cleared at server step boundaries; inside server_step on the server thread also includes the
  *    current in-progress step's note_slow so pre-Host native stalls are seen by HostedPause.Stepped). Returns bytes
  *    written, 0 when none.
+ *  - prediction_state(out) (v3): counters since boot of the three worlds' steps, the prediction world's rollbacks (steps
+ *    whose clock did not go forward: the game replaying), and the longest gap between two server-world steps of the last
+ *    minute with how long ago it was (paused gaps left out). Kiln.Host's watch for a local player that fell out of the
+ *    game's prediction reads it (PredictionWatch.cs). The server world's thread only (KILN_ERR_WRONG_THREAD elsewhere);
+ *    it reads Kiln's own counters, no game memory.
+ *  - note_gc(ms) (v3): the .NET garbage collection pause of the step running on this thread so far; the step keeps the
+ *    largest it was told and, when it is the window's worst, tick-stats.jsonl says it as worst.gcMs.
  */
 #pragma once
 #include <cstddef>
@@ -58,7 +66,16 @@ typedef struct KilnTickStatsInternalApi {
 } KilnTickStatsInternalApi;
 
 #define KILN_TICKSTATS_HOST_SERVICE "kiln.internal.tickstats.host"
-#define KILN_TICKSTATS_HOST_VERSION 2u
+#define KILN_TICKSTATS_HOST_VERSION 3u
+
+typedef struct KilnPredictionState {
+    uint32_t size;     /* set by the caller: sizeof(KilnPredictionState) */
+    uint32_t reserved; /* 0 */
+    uint64_t server_steps, client_steps, prediction_steps; /* since boot */
+    uint64_t rollbacks; /* prediction steps whose clock did not go forward, since boot */
+    float gap_max_ms;   /* longest gap between two server steps in the last minute; 0: none */
+    float gap_age_ms;   /* how long ago that gap ended */
+} KilnPredictionState;
 
 typedef struct KilnTickStatsHostApi {
     KilnServiceHeader header; /* { sizeof(KilnTickStatsHostApi), KILN_TICKSTATS_HOST_VERSION } */
@@ -67,14 +84,20 @@ typedef struct KilnTickStatsHostApi {
     void(KILN_CALL* leave_hold)(uint64_t token);
     size_t(KILN_CALL* current_hold)(char* out, size_t cap);
     size_t(KILN_CALL* last_slow)(char* out, size_t cap, float* ms_out);
+    KilnResult(KILN_CALL* prediction_state)(KilnPredictionState* out);
+    void(KILN_CALL* note_gc)(float ms);
 } KilnTickStatsHostApi;
 
 }  // extern "C"
 
-static_assert(sizeof(KilnTickStatsHostApi) == 48 && offsetof(KilnTickStatsHostApi, note_slow) == 8 &&
+static_assert(sizeof(KilnTickStatsHostApi) == 64 && offsetof(KilnTickStatsHostApi, note_slow) == 8 &&
                   offsetof(KilnTickStatsHostApi, enter_hold) == 16 && offsetof(KilnTickStatsHostApi, leave_hold) == 24 &&
-                  offsetof(KilnTickStatsHostApi, current_hold) == 32 && offsetof(KilnTickStatsHostApi, last_slow) == 40,
-              "kiln.internal.tickstats.host v2 (append-only over v1; Kiln.Host's TickStatsHostApi binds this layout)");
+                  offsetof(KilnTickStatsHostApi, current_hold) == 32 && offsetof(KilnTickStatsHostApi, last_slow) == 40 &&
+                  offsetof(KilnTickStatsHostApi, prediction_state) == 48 && offsetof(KilnTickStatsHostApi, note_gc) == 56,
+              "kiln.internal.tickstats.host v3 (append-only over v1/v2; Kiln.Host's TickStatsHostApi binds this layout)");
+static_assert(sizeof(KilnPredictionState) == 48 && offsetof(KilnPredictionState, server_steps) == 8 &&
+                  offsetof(KilnPredictionState, rollbacks) == 32 && offsetof(KilnPredictionState, gap_max_ms) == 40,
+              "KilnPredictionState (Kiln.Host's PredictionStateNative binds this layout)");
 static_assert(sizeof(KilnTickStatsInternalApi) == 24 && offsetof(KilnTickStatsInternalApi, add_section) == 8 &&
                   offsetof(KilnTickStatsInternalApi, remove_section) == 16,
               "kiln.internal.tickstats v1 (Kiln-internal; checked with the build stamp, not an ABI promise)");

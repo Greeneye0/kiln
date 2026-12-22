@@ -361,10 +361,12 @@ public sealed class HostedPauseTests
     }
 
     [Fact]
-    public unsafe void TickStatsHostApi_layout_matches_native_v2_header()
+    public unsafe void TickStatsHostApi_layout_matches_native_v3_header()
     {
         if (IntPtr.Size != 8) return;
-        Assert.Equal(48, sizeof(HostRuntime.TickStatsHostApi));
+        Assert.Equal(64, sizeof(HostRuntime.TickStatsHostApi));
+        Assert.Equal(48, sizeof(PredictionStateNative));
+        Assert.Equal(16, sizeof(CombatHealthNative));
         HostRuntime.TickStatsHostApi s = default;
         var basePtr = (byte*)&s;
         Assert.Equal(0, (long)((byte*)&s.Size - basePtr));
@@ -374,6 +376,8 @@ public sealed class HostedPauseTests
         Assert.Equal(24, (long)((byte*)&s.LeaveHold - basePtr));
         Assert.Equal(32, (long)((byte*)&s.CurrentHold - basePtr));
         Assert.Equal(40, (long)((byte*)&s.LastSlow - basePtr));
+        Assert.Equal(48, (long)((byte*)&s.PredictionState - basePtr));
+        Assert.Equal(56, (long)((byte*)&s.NoteGc - basePtr));
     }
 
     [StructLayout(LayoutKind.Sequential)]
