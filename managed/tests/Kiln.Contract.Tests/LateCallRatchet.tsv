@@ -58,7 +58,7 @@ Kiln.Blocks/Npc/CreatureGaitDriver.cs	2	0	0
 Kiln.Blocks/Npc/NpcBodies.cs	1	0	0
 Kiln.Blocks/Npc/NpcCompiler.Civilian.cs	1	0	0
 Kiln.Blocks/Npc/NpcCompiler.cs	2	1	0
-Kiln.Blocks/Npc/NpcRuntime.cs	1	9	1
+Kiln.Blocks/Npc/NpcRuntime.cs	0	9	1
 Kiln.Blocks/Npc/RoutineTravelDriver.cs	0	5	0
 Kiln.Blocks/Npc/Speech/NpcDialogEngine.cs	0	4	0
 Kiln.Blocks/Npc/Speech/NpcSpeechEngine.cs	1	0	0
