@@ -238,7 +238,7 @@ public sealed record DecalBlock
     public float? FadeIn { get; init; }
     /// <summary>Seconds it takes to disappear, at the end of the <see cref="Lifetime"/> or after the effect is stopped. Default 0.</summary>
     public float? FadeOut { get; init; }
-    /// <summary>Degrees the image is turned about the surface's normal: a number, or <c>(min, max)</c> picked for each play, the same for every player.</summary>
+    /// <summary>Degrees the image is turned about the surface's normal: a number, or <c>(min, max)</c>, picked from the place the decal starts at. Every player sees the same angle for a <c>PlayAt</c>; a <c>PlayOn</c> decal can differ between players.</summary>
     public VfxRange? Rotation { get; init; }
     /// <summary>Metres, in the effect's space.</summary>
     public Vector3? Offset { get; init; }

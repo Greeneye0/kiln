@@ -84,7 +84,7 @@ entry with `kiln_decal`. What it looks like and how mods use it: [modding/vfx.md
 
 - **The module.** `kiln_decal.hlsl` appends one `keen::ForwardDecalData` record (112 B) and its sort key (8 B) to the VFX update's decal list (set 1, bindings 35 and 36),
   as the game's decal modules do, and takes the record back past the list's capacity. The parameter block is `KD_*` in `kiln_vfx_params.h`. The sort key puts the newest on top and Kiln's above the game's.
-  The angle of a `rotation` range comes from the instance's position and the block's seed, not from the particle's random seed, so every client draws the same one.
+  The angle of a `rotation` range comes from the instance's position and the block's seed, not from the particle's random seed, so every client draws the same one for an effect at a place. An effect that follows an entity starts where each client's copy of the entity is, so its angle can differ between clients.
 - **The images** are cooked as a material's maps are (mips, BC, the cache, streamed). Albedo: BC7 sRGB with rgb multiplied by alpha in linear light before the mips. Normal: BC5; without one, a flat
   16x16 (the game's shader reads a missing normal map as a tilted normal). Roughness and metallic: a constant 16x16 BC4, only when not 0.7 and 0. The tint stays out of the texture.
 - **`keen::RenderDecal`** (one per decal of a block, GUID from `<mod>:decal:<name>:<index>`) is a render data block with its textures, patch points and feedbacks. The effect names it through a

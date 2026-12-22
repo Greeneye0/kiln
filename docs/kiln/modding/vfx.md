@@ -128,7 +128,7 @@ Vfx.PlayAt(pool, feet);   // on the server it reaches every Kiln client near it
 | `size`, `length` | metres across and from bottom to top | 1, `size` |
 | `depth` | metres the decal reaches above and below its plane, so it still lies on uneven ground | half the longer side, at least 0.25 |
 | `lifetime`, `fadeIn`, `fadeOut` | seconds; `lifetime` includes `fadeOut`, and 0 means as long as the effect | 0, 0, 0 |
-| `rotation` | degrees about the surface's normal, a number or `[min, max]`; one angle per play, the same for every player | 0 |
+| `rotation` | degrees about the surface's normal, a number or `[min, max]`; the angle is picked from the place the decal starts at, so every player sees the same one for a `PlayAt`. A decal that follows an entity (`PlayOn`) can lie at another angle on each player's screen | 0 |
 | `offset` | `[x, y, z]` in the effect's space | 0 |
 | `roughness`, `metallic` | how it takes light; blood is about 0.2 | 0.7, 0 |
 | `maxSlope` | degrees, 5 to 180: the slope from which a surface is left bare. The decal thins out before it (at 66 it is whole up to about 36). 180 paints every side | 66 |
