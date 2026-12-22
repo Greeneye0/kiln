@@ -740,7 +740,9 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Run(40);
         // kept is not lost: the copy is made all the same, and nothing says the game left it out
         Assert.Equal(["chestmod:chestmod.big_chest.prop"], Missing(OneCopy()));
-        Assert.Contains(AllLines(), l => l.Contains("stay in it as plain ones of the game until the mod is back: chestmod", StringComparison.Ordinal));
+        // the Launcher's Doctor reads this line (crates/kiln-manage doctor/missing_content.rs holds the same words)
+        Assert.Single(AllLines(), l => l.EndsWith($"missing gamedata: world {WorldA:D} holds things from mods that this start does not have, which stay in it " +
+            "as plain ones of the game until the mod is back: chestmod (not loaded): chestmod.big_chest.prop. Kiln copies the world first all the same", StringComparison.Ordinal));
         Assert.DoesNotContain(AllLines(), l => l.Contains("the game left out", StringComparison.Ordinal));
         Assert.DoesNotContain(AllLines(), l => l.Contains("To have the things back", StringComparison.Ordinal));
         // the save keeps the thing, so the record keeps what the next start makes it from
@@ -796,13 +798,33 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     }
 
     [Theory]
-    [InlineData("Prop", true)]
-    [InlineData("Container", false)]
-    public void Only_a_container_with_an_inventory_in_its_record_gets_one(string family, bool inventory)
+    [InlineData("Prop", "ComfortProvider")]
+    [InlineData("Sign", "CustomPlayerString")]
+    [InlineData("Switch", "InteractionToggle")]
+    [InlineData("Teleporter", "SignalTransmitter")]
+    public void Still_things_get_one_without_an_inventory_too(string family, string component)
     {
-        ChestModGone(hosted: false, components: inventory ? null : ["CurrentTransform"], family: family);
+        ChestModGone(hosted: false, components: ["CurrentTransform", component], family: family);
+        LoadWorld(hosted: false, 5);
+        var standIn = Assert.Single(TemplateStandIns());
+        Assert.Empty(standIn["fields"]!.AsObject());
+        OneCopy();
+    }
+
+    [Theory]
+    [InlineData("Factory", "Crafting", "goes on by itself")]
+    [InlineData("Plant", "Growth", "goes on by itself")]
+    [InlineData("Water", "Crafting", "goes on by itself")]
+    [InlineData("Prop", "FuelSetup", "goes on by itself")]
+    [InlineData("Container", "LootRefill", "goes on by itself")]
+    [InlineData("Npc", "Actor", "a pet or a villager")]
+    [InlineData("Container", "Comfort", "does not say what it was built of")]  // a chest without an inventory in the record
+    public void What_a_stand_in_cannot_hold_still_gets_none_and_the_log_says_why(string family, string component, string why)
+    {
+        ChestModGone(hosted: false, components: ["CurrentTransform", component], family: family);
         LoadWorld(hosted: false, 5);
         Assert.Empty(TemplateStandIns());
+        Assert.Contains(AllLines(), l => l.Contains("get no stand-in", StringComparison.Ordinal) && l.Contains(why, StringComparison.Ordinal));
         Assert.Equal(["chestmod:chestmod.big_chest.prop"], Missing(OneCopy()));
     }
 

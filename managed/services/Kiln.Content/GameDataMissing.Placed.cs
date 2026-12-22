@@ -8,8 +8,9 @@
 //    a definition), it is missing when the game has no template under that GUID;
 //  - a world that a Kiln before 0.2.0-dev.33.23 saved last has no such record: the items that place things name some, and
 //    whether or not one is missing, the world is copied once;
-//  - before the game reads the save, a missing mod's chest gets a stand-in under its own GUID (StandInPlaced), so it stays,
-//    with what is in it, as a plain one of the game until the mod is back;
+//  - before the game reads the save, a missing mod's chest, decor, bench, bed, sign, door, lever or teleporter gets a
+//    stand-in under its own GUID (StandInPlaced), so it stays, with what it holds, as a plain one of the game until the mod
+//    is back;
 //  - if one is missing, the world file as the game loaded it and Kiln's records of it are copied before the first save
 //    (native/core/src/save_backup.h run_world, through kiln.internal.boot): off the tick thread, and the first save's
 //    event waits for it, at most SaveWaitLimit.
@@ -332,17 +333,46 @@ internal static unsafe partial class GameDataMissing
 
     private static int? Count(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var x) ? x : null;
 
-    // A chest a mod defined stays in the world while the mod is missing: a stand-in under the chest's own GUID, a clone of the
+    // A thing a mod defined stays in the world while the mod is missing: a stand-in under the thing's own GUID, a clone of the
     // game's template the mod's one was built on, with exactly its components (kiln.gamedata shapes it from
     // "placeholder"."components") and at least its slots. The save keeps the same records, so the mod's return needs nothing.
     // Whatever is not sure gets none, and is copied and told as before.
+
+    // The families a stand-in can hold still, chests first (they get the room first). A station that works on its own takes its
+    // inputs when a cycle starts, a plant grows into the next template, a water source writes into the world: none of those gets one.
+    private static readonly string[] StandInFamilies = ["Container", "Prop", "Sign", "Switch", "Teleporter"];
+
+    // Components that do something by themselves, whatever the family: a stand-in would run them with the base's values.
+    private static readonly string[] RunsByItself =
+    [
+        "FactoryStation", "Growth", "Upgrade", "Fuel", "FuelSetup", "FuelRefillSetup", "LootRefill", "InteractionLootRefill",
+        "TransformToLoot", "WaterDispenser", "WaterDrain", "BasicSpawnerComponent", "TriggerSpawner", "TriggerBoxMultiSpawner",
+        "RandomSpawnerSetting", "WhiteboxRandomSpawner",
+    ];
+
+    private static bool HasInventory(List<string> components) =>
+        components.Contains("InventorySetup") || components.Contains("InventorySetupOverwrite");
+
+    // Why a thing of the record gets no stand-in; null: it gets one.
+    private static string? NoStandIn(SeenPlaced seen)
+    {
+        if (seen.Family is "Animal" or "Npc") return "a pet or a villager gets none";
+        if (seen.Family is "Factory" or "Plant" or "Water" || seen.Components?.Any(RunsByItself.Contains) == true)
+            return "it goes on by itself, which a stand-in cannot hold still";
+        if (!StandInFamilies.Contains(seen.Family) || seen is not { Root: not null, Components.Count: > 0 } ||
+            seen.Slots is null && (seen.Family == "Container" || HasInventory(seen.Components)))
+            return "its record does not say what it was built of";
+        return null;
+    }
+
     private static void StandInPlaced(Record rec, IReadOnlyList<GameDataDefinition> defs)
     {
         var todo = new List<(Guid Guid, SeenPlaced Seen)>();
         var none = new List<string>();
         foreach (var (key, seen) in rec.Placed)
         {
-            if (seen.Family != "Container" || !Guid.TryParse(key, out var guid)) continue;
+            // an altar is the game's own template in a save, and tombstones are made by the game
+            if (seen.Family is "Altar" or "Tombstone" || !Guid.TryParse(key, out var guid)) continue;
             // the mod's own (or an earlier world's stand-in) is in the game; a definition it refused is not
             if (defs.FirstOrDefault(d => d.Section == GameDataSection.Templates && d.Guid == guid && d.State != "error") is { } have)
             {
@@ -350,13 +380,13 @@ internal static unsafe partial class GameDataMissing
                 continue;
             }
             if (TemplateOf(guid) is { LoadedByGame: true }) continue;
-            if (seen is { Root: not null, Components.Count: > 0, Slots: not null }) todo.Add((guid, seen));
-            else none.Add($"{seen.Mod ?? "?"}:{seen.Name}: its record does not say what it was built of");
+            if (NoStandIn(seen) is { } why) none.Add($"{seen.Mod ?? "?"}:{seen.Name}: {why}");
+            else todo.Add((guid, seen));
         }
-        if (todo.Count > 0) DefineStandIns(todo, none);
+        if (todo.Count > 0) DefineStandIns([.. todo.OrderBy(t => Array.IndexOf(StandInFamilies, t.Seen.Family))], none);
         if (none.Count > 0)
-            Log(LogLevel.Warn, $"{none.Count} chest(s) of mods that are not loaded get no stand-in, so the game leaves them out with what is " +
-                               $"inside (the world is copied first): {string.Join("; ", none)}");
+            Log(LogLevel.Warn, $"{none.Count} placed thing(s) of mods that are not loaded get no stand-in, so the game leaves them out with " +
+                               $"what is in them (the world is copied first): {string.Join("; ", none)}");
     }
 
     private static void DefineStandIns(List<(Guid Guid, SeenPlaced Seen)> todo, List<string> none)
@@ -394,12 +424,12 @@ internal static unsafe partial class GameDataMissing
     {
         var components = seen.Components!;
         var fields = new JsonObject();  // the slots of a new inventory, where the game reads them
-        if (components.Contains("InventorySetup"))
+        if (components.Contains("InventorySetup") && seen.Slots is not null)
         {
             fields["InventorySetup.genericSlotCount"] = seen.Slots;
             fields["InventorySetup.availableSlotCount"] = seen.Slots;
         }
-        if (components.Contains("InventorySetupOverwrite")) fields["InventorySetupOverwrite.genericSlotCount"] = seen.Slots;
+        if (components.Contains("InventorySetupOverwrite") && seen.Slots is not null) fields["InventorySetupOverwrite.genericSlotCount"] = seen.Slots;
         return new JsonObject
         {
             ["guid"] = guid.ToString("D"),
