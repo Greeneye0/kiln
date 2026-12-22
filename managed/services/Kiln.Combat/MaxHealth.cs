@@ -3,6 +3,8 @@
 // server side through the game's own max-health modifier (the Health_Max_Adder attribute that food, rings and armour add
 // to), so every client sees it through the game's NetworkHealth. Native: kiln_combat.h max_health_*; evidence
 // docs/re/combat.md "Maximum health"; usage docs/kiln/services/combat.md "Maximum health".
+using System.Runtime.CompilerServices;
+using System.Reflection;
 namespace Kiln;
 
 /// <summary>Why <see cref="Combat.RaiseMaxHealth"/>, <see cref="Combat.ReleaseMaxHealth"/> or
@@ -96,10 +98,13 @@ public static unsafe partial class Combat
     /// <param name="entity">A creature, NPC or animal with health.</param>
     /// <param name="atLeast">The maximum it should have at least, 1 to 1,000,000,000.</param>
     /// <returns>The values after the raise; <see cref="MaxHealthResult.Ok"/> false with the refusal otherwise.</returns>
-    /// <remarks>Tick thread only. Capability <c>combat.max_health</c>. Since 0.2.0-dev.32.11.</remarks>
+    /// <remarks>Tick thread only. Capability <c>combat.max_health</c>. Since 0.2.0-dev.32.11. A mod that has unloaded raises
+    /// nothing (<see cref="MaxHealthRefusal.Unavailable"/>, since 1.0).</remarks>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.MaxHealth)]
-    public static MaxHealthResult RaiseMaxHealth(EntityId entity, int atLeast) => MaxHealthCall(entity, MaxHealthOp.Raise, atLeast, "Combat.RaiseMaxHealth");
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static MaxHealthResult RaiseMaxHealth(EntityId entity, int atLeast) =>
+        MaxHealthCall(entity, MaxHealthOp.Raise, atLeast, "Combat.RaiseMaxHealth", Assembly.GetCallingAssembly());
 
     /// <summary>Ends the calling mod's <see cref="RaiseMaxHealth"/> of <paramref name="entity"/>: its maximum falls back
     /// to another mod's raise or to its own value at once, the current health keeping its share. Ok also when the mod
@@ -107,7 +112,9 @@ public static unsafe partial class Combat
     /// <remarks>Tick thread only. Capability <c>combat.max_health</c>. Since 0.2.0-dev.32.11.</remarks>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.MaxHealth)]
-    public static MaxHealthResult ReleaseMaxHealth(EntityId entity) => MaxHealthCall(entity, MaxHealthOp.Release, 0, "Combat.ReleaseMaxHealth");
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static MaxHealthResult ReleaseMaxHealth(EntityId entity) =>
+        MaxHealthCall(entity, MaxHealthOp.Release, 0, "Combat.ReleaseMaxHealth", Assembly.GetCallingAssembly());
 
     /// <summary>The entity's maximum health with Kiln's raise of it (<see cref="MaxHealthResult.Natural"/>,
     /// <see cref="MaxHealthResult.Bonus"/>, the targets). Works on any entity with health (players too: their numbers,
@@ -115,11 +122,13 @@ public static unsafe partial class Combat
     /// <remarks>Tick thread only. Capability <c>combat.max_health</c>. Since 0.2.0-dev.32.11.</remarks>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.MaxHealth)]
-    public static MaxHealthResult GetMaxHealth(EntityId entity) => MaxHealthCall(entity, MaxHealthOp.Get, 0, "Combat.GetMaxHealth");
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static MaxHealthResult GetMaxHealth(EntityId entity) =>
+        MaxHealthCall(entity, MaxHealthOp.Get, 0, "Combat.GetMaxHealth", Assembly.GetCallingAssembly());
 
     private enum MaxHealthOp { Raise, Release, Get }
 
-    private static MaxHealthResult MaxHealthCall(EntityId entity, MaxHealthOp op, int atLeast, string api)
+    private static MaxHealthResult MaxHealthCall(EntityId entity, MaxHealthOp op, int atLeast, string api, Assembly calling)
     {
         Used();
         Services.RequireTickThread(api);
@@ -129,19 +138,23 @@ public static unsafe partial class Combat
         // 1..1,000,000,000: anything else is refused here, the native is not asked (0 is never a release)
         if (op == MaxHealthOp.Raise && atLeast is < 1 or > MaxHealthTargetMax)
             return new MaxHealthResult(entity, MaxHealthRefusal.InvalidValue, 0, 0, 0, 0, 0, 0);
-        var owner = Services.CallerOwner;
-        if (owner == 0 && op != MaxHealthOp.Get) owner = KilnOwnOwner;  // Kiln's own calls (no mod): one shared owner of Kiln's
+        ModContext? mod;
+        if (op == MaxHealthOp.Get) ModContext.TryCallerOrRetired(api, calling, out mod, kind: LateCallKind.StillReads);
+        else if (!ModContext.TryCallerOrRetired(api, calling, out mod) || (op == MaxHealthOp.Raise && ModContext.LateCall(api, mod)))
+            return new MaxHealthResult(entity, MaxHealthRefusal.Unavailable, 0, 0, 0, 0, 0, 0);  // a gone mod changes nothing
+        var caller = mod?.Owner ?? 0;
+        var owner = caller;  // Kiln's own calls (no mod): one shared owner of Kiln's
         CombatNative.MaxHealth m = default;
         m.Size = (uint)sizeof(CombatNative.MaxHealth);
         var rc = op switch
         {
             MaxHealthOp.Raise => t->MaxHealthRaise(owner, entity.Value, atLeast, &m),
             MaxHealthOp.Release => t->MaxHealthRelease(owner, entity.Value, &m),
-            _ => t->MaxHealthGet(Services.CallerOwner, entity.Value, &m),
+            _ => t->MaxHealthGet(caller, entity.Value, &m),
         };
         if (rc == CombatNative.ErrWrongThread) throw new InvalidOperationException($"{api}: not on the tick thread");
         var refusal = rc == CombatNative.Ok ? MaxHealthRefusal.None : RefusalOf(m.Refusal, rc);
-        if (rc == CombatNative.Ok && op == MaxHealthOp.Raise) WatchMaxHealth(ModContext.CurrentMod);
+        if (rc == CombatNative.Ok && op == MaxHealthOp.Raise) WatchMaxHealth(mod);
         return new MaxHealthResult(entity, refusal, m.Current, m.Max, m.Natural, m.Bonus, m.Target, m.OwnTarget);
     }
 

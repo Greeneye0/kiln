@@ -153,13 +153,15 @@ internal static unsafe class ReleaseDispatch
     }
 
     // tick thread (Kiln's: a game client's main menu and client world too, ServerWorldLinks)
-    internal static Entry Add(ReleaseHandler handler, int priority, ModContext? mod, bool last = false)
+    internal static IDisposable Add(ReleaseHandler handler, int priority, ModContext? mod, bool last = false)
     {
         var t = ReleaseNative.T;
         if (t == null || t->SetDispatcher == null) throw CombatCaps.Off(ReleaseNative.Row, "Combat.OnRelease: " + ReleaseNative.Why());
+        if (ModContext.LateCall("Combat.OnRelease", mod)) return InertHandle.Instance;
         var e = new Entry { Handler = handler, Priority = priority, Order = Interlocked.Increment(ref _order), Mod = mod, Last = last };
         lock (Gate)
         {
+            if (mod != null && !Watch(mod)) return InertHandle.Instance;
             if (!_nativeSet && !_linkWaiting)
             {
                 // a joined client steps no server world, and a client's menu (OnLoad) and client world are not its thread:
@@ -183,7 +185,6 @@ internal static unsafe class ReleaseDispatch
             list.Sort((a, b) => a.Last != b.Last ? a.Last.CompareTo(b.Last)
                 : a.Priority != b.Priority ? b.Priority.CompareTo(a.Priority) : a.Order.CompareTo(b.Order));
             Volatile.Write(ref _handlers, list.ToArray());
-            if (mod != null && Watched.Add(mod)) mod.Retiring += () => RemoveMod(mod);
         }
         return e;
     }
@@ -198,6 +199,15 @@ internal static unsafe class ReleaseDispatch
             Volatile.Write(ref _handlers, _handlers.Where(h => !ReferenceEquals(h, e)).ToArray());
             ClearNativeIfIdle();
         }
+    }
+
+    // under Gate. False for a mod that has unloaded: nothing is kept for it (its cleanup would never run)
+    private static bool Watch(ModContext mod)
+    {
+        if (Watched.Contains(mod)) return !mod.Gone;
+        if (!mod.TryOnRetiring(() => RemoveMod(mod))) return false;
+        Watched.Add(mod);
+        return true;
     }
 
     private static void RemoveMod(ModContext mod)

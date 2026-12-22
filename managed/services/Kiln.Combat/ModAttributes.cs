@@ -3,6 +3,8 @@
 // values per entity (kiln.combat.modattr on the server, the kiln:attributes channel on a joined client), formulas and the
 // change event. Why a Kiln store and how the game's own perks, buffs and skills reach it: /dev32/out/attr-custom/SPIKE.md
 // and kiln_combat_modattr.h. Docs: docs/kiln/services/attributes.md ("Mods' own attributes").
+using System.Runtime.CompilerServices;
+using System.Reflection;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -236,14 +238,17 @@ public sealed class ModAttribute
     /// <exception cref="InvalidOperationException">Not on the server, or kiln.combat.modattr is not there (the message says
     /// why), or 4096 entities already hold values.</exception>
     [ServerOnly, TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public double Add(EntityId entity, double delta, ModAttributeSlot slot = ModAttributeSlot.Adder) =>
-        ModAttributeRegistry.Change(this, entity, slot, ModAttributeNative.OpAdd, delta, nameof(Add));
+        ModAttributeRegistry.Change(this, entity, slot, ModAttributeNative.OpAdd, delta, nameof(Add), Assembly.GetCallingAssembly());
 
     /// <summary>Sets a slot of <paramref name="entity"/> (default the Base) to <paramref name="value"/>, as
-    /// <see cref="Add"/>. Returns the slot's value after.</summary>
+    /// <see cref="Add"/>. Returns the slot's value after. A mod that has unloaded changes nothing (both, since 1.0): the
+    /// value is answered as it is.</summary>
     [ServerOnly, TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public double Set(EntityId entity, double value, ModAttributeSlot slot = ModAttributeSlot.Base) =>
-        ModAttributeRegistry.Change(this, entity, slot, ModAttributeNative.OpSet, value, nameof(Set));
+        ModAttributeRegistry.Change(this, entity, slot, ModAttributeNative.OpSet, value, nameof(Set), Assembly.GetCallingAssembly());
 
     /// <summary><paramref name="value"/> as the game's Attributes screen would show it in <see cref="Format"/> ("+15%",
     /// "12").</summary>
@@ -346,6 +351,10 @@ public static partial class Attributes
     /// Its key is <c>&lt;your mod's id&gt;:&lt;name&gt;</c>, so names never clash between mods. Call it when your mod
     /// loads, before blocks that grant it. Since 0.2.0-dev.32.37.
     /// </summary>
+    /// <remarks>A define made with no mod on the thread (the mod's own thread or timer) keeps the key it had before 1.0,
+    /// <c>kiln:&lt;name&gt;</c>, so saved values stay; since 1.0 it is the mod's (it goes at its unload) and
+    /// <c>&lt;your mod's id&gt;:&lt;name&gt;</c> finds it too. A mod that has unloaded defines nothing: the attribute it gets
+    /// is registered nowhere.</remarks>
     /// <param name="name">Lower-case letters, digits, <c>-</c>, <c>_</c> and <c>.</c>, starting with a letter
     /// (<c>"spell-echo"</c>).</param>
     /// <param name="options">How it is shown and made; null for the defaults (a number starting at 0, no limits).</param>
@@ -355,8 +364,9 @@ public static partial class Attributes
     /// another mod attribute (or one of the game's) already has one of its ids.</exception>
     /// <exception cref="InvalidOperationException">256 mod attributes are defined already.</exception>
     [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static ModAttribute Define(string name, ModAttributeOptions? options = null) =>
-        ModAttributeRegistry.Define(name, options ?? new ModAttributeOptions());
+        ModAttributeRegistry.Define(name, options ?? new ModAttributeOptions(), Assembly.GetCallingAssembly());
 
     /// <summary>Every mod attribute of the mods loaded now, in the order they were defined (a mod that unloads takes its
     /// own out). Since 0.2.0-dev.32.37.</summary>
@@ -388,6 +398,8 @@ internal static unsafe class ModAttributeRegistry
     private static volatile ModAttribute[] _all = [];
     private static readonly ConcurrentDictionary<string, ModAttribute> Keys = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<uint, (ModAttribute Attribute, ModAttributeSlot Slot)> Ids = new();
+    // "<mod>:<name>" of an attribute keyed "kiln:<name>" because its mod defined it with no mod on the thread (Define)
+    private static readonly ConcurrentDictionary<string, string> Aliases = new(StringComparer.Ordinal);
     private static ModAttribute?[] _byIndex = new ModAttribute?[ModAttributeNative.Max];  // native index -> attribute
     private static readonly List<ModAttribute> Pending = new();  // Lock: waiting for the native definition (tick)
     private static IDisposable? _tick;
@@ -439,7 +451,10 @@ internal static unsafe class ModAttributeRegistry
     }
 
     public static IReadOnlyList<ModAttribute> All => _all;
-    public static ModAttribute? ByKey(string? key) => key is not null && Keys.TryGetValue(key, out var a) ? a : null;
+    public static ModAttribute? ByKey(string? key) =>
+        key is null ? null
+        : Keys.TryGetValue(key, out var a) ? a
+        : Aliases.TryGetValue(key, out var filed) && Keys.TryGetValue(filed, out a) ? a : null;
     public static (ModAttribute Attribute, ModAttributeSlot Slot)? ById(uint id) => Ids.TryGetValue(id, out var x) ? x : null;
 
     internal static bool ValidName(string name)
@@ -450,8 +465,10 @@ internal static unsafe class ModAttributeRegistry
         return true;
     }
 
-    public static ModAttribute Define(string name, ModAttributeOptions o)
+    public static ModAttribute Define(string name, ModAttributeOptions o, Assembly? calling = null)
     {
+        const string api = "Attributes.Define";
+        if (!ModContext.TryCallerOrRetired(api, calling, out var owner, o.Formula)) return Unregistered(owner, name, o);
         ArgumentNullException.ThrowIfNull(name);
         name = name.Trim();
         if (!ValidName(name))
@@ -460,12 +477,15 @@ internal static unsafe class ModAttributeRegistry
             throw new ArgumentException($"{name}: Min ({o.Min}) must not be above Max ({o.Max})", "options");
         if (!double.IsFinite(o.Default)) throw new ArgumentException($"{name}: Default must be a finite number", "options");
         if (!Enum.IsDefined(o.Format)) throw new ArgumentException($"{name}: {o.Format} is not an AttributeFormat", "options");
-        var owner = ModContext.CurrentMod;
-        var mod = owner?.Info.Id is { Length: > 0 } id ? id.ToLowerInvariant() : "kiln";
+        var id = owner?.Info.Id is { Length: > 0 } own ? own.ToLowerInvariant() : null;
+        // With no mod on the thread 0.2.0-dev.33.23 keyed it "kiln:<name>": its saved values, and the data that names it,
+        // are under that key. It keeps it; the mod owns it (it goes at its unload) and "<mod>:<name>" finds it too.
+        var asKilns = ModContext.FiledAsKilns(owner);
+        var mod = !asKilns && id is not null ? id : "kiln";
         var a = new ModAttribute(mod, name, o, owner);
         lock (Lock)
         {
-            var old = ByKey(a.Key);
+            Keys.TryGetValue(a.Key, out var old);
             for (var s = 0; s < 4; s++)
             {
                 var sid = a.IdOf((ModAttributeSlot)s).Value;
@@ -476,6 +496,10 @@ internal static unsafe class ModAttributeRegistry
             }
             if (old is null && Keys.Count >= ModAttributeNative.Max)
                 throw new InvalidOperationException($"{a.Key}: {ModAttributeNative.Max} mod attributes are defined already");
+            if (ModContext.LateCall(api, owner)) return old ?? a;  // the retired instance: the checks, then nothing
+            // an ownerless attribute of that key (Kiln's own) stays ownerless: the mod's unload must not take it away
+            if (asKilns && old is { Owner: null, Retired: false }) a = new ModAttribute(mod, name, o, null);
+            if (a.Owner is not null && !Watch(a.Owner)) return old ?? a;
             if (old is not null) a.NativeIndex = old.NativeIndex;
             Keys[a.Key] = a;
             for (var s = 0; s < 4; s++) Ids[a.IdOf((ModAttributeSlot)s).Value] = (a, (ModAttributeSlot)s);
@@ -484,12 +508,29 @@ internal static unsafe class ModAttributeRegistry
             if (a.NativeIndex >= 0) _byIndex[a.NativeIndex] = a;
             Pending.RemoveAll(p => p.Key == a.Key);
             Pending.Add(a);
+            if (asKilns && id is not null) Aliases[id + ":" + name] = a.Key;
             _tick ??= ServiceTick.Add("kiln mod attributes", static (in TickInfo t) => Pump(t.Step));
-            if (owner is not null && Watched.Add(owner)) owner.Retiring += () => Retire(owner);
         }
         ModAttributeRelay.Start();
         if (OnTickThread()) DefinePending();
         return a;
+    }
+
+    // What a late call gets: the attribute defined under that key, else one registered nowhere.
+    private static ModAttribute Unregistered(ModContext? owner, string? name, ModAttributeOptions o)
+    {
+        var mod = owner?.Info.Id is { Length: > 0 } id ? id.ToLowerInvariant() : "kiln";
+        name = name?.Trim() ?? "";
+        return ByKey(mod + ":" + name) ?? new ModAttribute(mod, name, o, null);
+    }
+
+    // under Lock. False for a mod that has unloaded: nothing is kept for it (its cleanup would never run)
+    private static bool Watch(ModContext owner)
+    {
+        if (Watched.Contains(owner)) return !owner.Gone;
+        if (!owner.TryOnRetiring(() => Retire(owner))) return false;
+        Watched.Add(owner);
+        return true;
     }
 
     /// <summary>The mod unloads (after its OnUnload): its attributes lose their formula (code of the unloading mod) and
@@ -626,7 +667,8 @@ internal static unsafe class ModAttributeRegistry
 
     // ---- writes (tick, server) ----
 
-    public static double Change(ModAttribute a, EntityId entity, ModAttributeSlot slot, uint op, double operand, string api)
+    public static double Change(ModAttribute a, EntityId entity, ModAttributeSlot slot, uint op, double operand, string api,
+        Assembly calling)
     {
         ModAttribute.SlotIndex(slot);
         if (entity.IsNone) throw new ArgumentException("no entity", nameof(entity));
@@ -634,6 +676,9 @@ internal static unsafe class ModAttributeRegistry
         if (IsJoinedClient()) throw new InvalidOperationException($"{a.Key}.{api}: values live on the server; a joined client reads what it sends");
         var t = ModAttributeNative.T;
         if (t == null || t->ChangeValue == null) throw new InvalidOperationException($"{a.Key}.{api}: {ModAttributeNative.Missing}");
+        // the change stays as long as the entity does: a gone mod makes none
+        if (ModContext.LateFromMod(api == nameof(ModAttribute.Add) ? "ModAttribute.Add" : "ModAttribute.Set", calling) is not null)
+            return Read(a, entity, slot);
         DefinePending();
         float after;
         var rc = t->ChangeValue(Services.CallerOwner, entity.Value, a.IdOf(slot).Value, op, (float)operand, &after);
@@ -783,6 +828,7 @@ internal static unsafe class ModAttributeRegistry
         {
             _all = [];
             Keys.Clear();
+            Aliases.Clear();
             Ids.Clear();
             Pending.Clear();
             _byIndex = new ModAttribute?[ModAttributeNative.Max];

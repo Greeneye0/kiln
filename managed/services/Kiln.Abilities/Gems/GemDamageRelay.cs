@@ -66,6 +66,7 @@ internal static class GemDamageRelay
             return;
         }
         ModContext? outer = ModContext.CurrentMod;
+        using var noModFlow = ModAttribution.WithoutModFlow();
         ModContext.CurrentMod = null;
         try
         {
@@ -176,6 +177,7 @@ internal static class GemDamageRelay
     {
         if (_clientTickWatched) return;
         var outer = ModContext.CurrentMod;
+        using var noModFlow = ModAttribution.WithoutModFlow();
         ModContext.CurrentMod = null;
         try
         {

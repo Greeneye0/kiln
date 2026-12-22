@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 using System.Collections.Concurrent;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace Kiln;
 
@@ -200,11 +202,18 @@ public sealed record CastResult(bool Ok, string? Reason, TimeSpan CooldownLeft, 
 /// <summary>A registered ability; dispose to take it off (also when the mod unloads).</summary>
 public sealed class AbilityHandle : IDisposable
 {
-    internal AbilityHandle(AbilityDefinition d) => Definition = d;
+    private readonly AbilityRegistry.Entry? _entry;  // null: the handle of a late call, which registered nothing
+    internal AbilityHandle(AbilityDefinition d, AbilityRegistry.Entry? entry)
+    {
+        Definition = d;
+        _entry = entry;
+    }
     /// <summary>The ability's definition.</summary>
     public AbilityDefinition Definition { get; }
-    /// <summary>Takes the ability off: its key binding, HUD line and chat command go with it.</summary>
-    public void Dispose() => AbilityRegistry.Remove(Definition.Id);
+    /// <summary>Takes the ability off: its key binding, HUD line and chat command go with it. After its mod unloaded, only
+    /// its own registration goes: never one the next load made under the same id (since 1.0). The handle a late
+    /// <see cref="Abilities.Register"/> answered removes nothing.</summary>
+    public void Dispose() => AbilityRegistry.Dispose(_entry);
 }
 
 /// <summary>Client to server: cast an ability.</summary>
@@ -223,7 +232,7 @@ internal sealed record CastReply(string Ability, bool Ok, string Reason, int Coo
 
 internal static class AbilityRegistry
 {
-    private sealed class Entry
+    internal sealed class Entry
     {
         public required AbilityDefinition Def;
         public required ModContext? Mod;
@@ -253,15 +262,27 @@ internal static class AbilityRegistry
     public static IReadOnlyList<AbilityDefinition> Definitions => All.Values.Select(e => e.Def).ToArray();
     public static AbilityDefinition? Get(string id) => All.TryGetValue(id, out var e) ? e.Def : null;
 
-    public static AbilityHandle Add(AbilityDefinition d)
+    public static AbilityHandle Add(AbilityDefinition d, Assembly? calling = null)
     {
         ArgumentNullException.ThrowIfNull(d);
+        const string api = "Abilities.Register";
+        // a late call registers nothing; the retired instance's own call gets every check it had, then does nothing
+        if (!ModContext.TryCallerOrRetired(api, calling, out var mod, d.OnCast)) return new AbilityHandle(d, null);
         if (string.IsNullOrWhiteSpace(d.Id) || !d.Id.Contains(':')) throw new ArgumentException("ability id must be \"<modid>:<name>\"");
-        var mod = ModContext.CurrentMod;
+        if (mod is { Alive: false } && All.ContainsKey(d.Id)) throw Taken(d.Id);
         var e = new Entry { Def = d, Mod = mod };
-        if (!All.TryAdd(d.Id, e)) throw new InvalidOperationException($"ability {d.Id} is already registered");
+        var pair = new KeyValuePair<string, Entry>(d.Id, e);
+        if (mod is null)
+        {
+            if (!All.TryAdd(d.Id, e)) throw Taken(d.Id);
+        }
+        // a gone mod is refused here, by the watch (its retired instance too, after the checks above)
+        else if (!AbilitiesDispatch.Watch(mod) || !mod.TryRegister(() => { if (!All.TryAdd(d.Id, e)) throw Taken(d.Id); }, () => All.TryRemove(pair)))
+        {
+            ModContext.LateCall(api, mod);
+            return new AbilityHandle(d, null);
+        }
         EnsureServices();
-        if (mod is not null) AbilitiesDispatch.Watch(mod);
         // client: key binding + HUD cooldown line (needs Kiln.Ui; a dedicated server has none)
         if (d.DefaultKey is { Length: > 0 } key && Ui.Available)
         {
@@ -291,17 +312,41 @@ internal static class AbilityRegistry
                 mod?.Log.Warn($"abilities: command /{d.ChatCommand} not registered: {ex.Message}");
             }
         }
+        // registered off the tick while the mod unloaded: what was made after the unload's cleanup ran goes now
+        if (mod is { Gone: true })
+        {
+            All.TryRemove(pair);
+            Release(e);
+            ModContext.LateCall(api, mod);
+            return new AbilityHandle(d, null);
+        }
         mod?.Log.Info($"abilities: {d.Id} registered ({d.Cost}, cooldown {d.Cooldown.TotalSeconds:F1} s{(e.Key is not null ? $", key {e.Key.Key}" : "")})");
-        return new AbilityHandle(d);
+        return new AbilityHandle(d, e);
+    }
+
+    private static InvalidOperationException Taken(string id) => new($"ability {id} is already registered");
+
+    /// <summary>A handle's dispose: by id, as before, while its mod is loaded; only its own entry once the mod is gone (the id
+    /// may be the next load's by then). Null: a late call's handle.</summary>
+    internal static void Dispose(Entry? e)
+    {
+        if (e is null) return;
+        if (e.Mod is not { Gone: true }) Remove(e.Def.Id);
+        else if (All.TryRemove(new KeyValuePair<string, Entry>(e.Def.Id, e))) Release(e);
     }
 
     public static void Remove(string id)
     {
-        if (!All.TryRemove(id, out var e)) return;
-        if (e.Relabel is not null) Ui.Screens.Changed -= e.Relabel;
-        e.Key?.Dispose();
-        e.Hud?.Dispose();
-        e.Command?.Dispose();
+        if (All.TryRemove(id, out var e)) Release(e);
+    }
+
+    // what an entry holds besides its place in the table, each given back once
+    private static void Release(Entry e)
+    {
+        if (Interlocked.Exchange(ref e.Relabel, null) is { } relabel) Ui.Screens.Changed -= relabel;
+        Interlocked.Exchange(ref e.Key, null)?.Dispose();
+        Interlocked.Exchange(ref e.Hud, null)?.Dispose();
+        Interlocked.Exchange(ref e.Command, null)?.Dispose();
     }
 
     public static void Retire(ModContext mod)
@@ -321,6 +366,7 @@ internal static class AbilityRegistry
     {
         if (_channel is not null) return;
         var outer = ModContext.CurrentMod;
+        using var noModFlow = ModAttribution.WithoutModFlow();
         ModContext.CurrentMod = null;  // Kiln's own channel and command, not the registering mod's
         try
         {
@@ -583,8 +629,10 @@ public static partial class Abilities
 {
     /// <summary>Registers a scripted ability (see <see cref="AbilityDefinition"/>). On the server it can be cast by
     /// key (Kiln clients with the mod), by chat command and by <see cref="Cast"/>; on a client it binds its key.
-    /// Ends when the mod unloads.</summary>
-    public static AbilityHandle Register(AbilityDefinition definition) => AbilityRegistry.Add(definition);
+    /// Ends when the mod unloads, also when it was registered from the mod's own thread or after an await. A late call (your
+    /// mod has unloaded) registers nothing and answers a handle that removes nothing (since 1.0).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static AbilityHandle Register(AbilityDefinition definition) => AbilityRegistry.Add(definition, Assembly.GetCallingAssembly());
 
     /// <summary>Every registered ability.</summary>
     public static IReadOnlyList<AbilityDefinition> Registered => AbilityRegistry.Definitions;

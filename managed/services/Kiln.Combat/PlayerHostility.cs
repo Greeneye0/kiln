@@ -2,6 +2,8 @@
 // Kiln.PlayerHostility (Kiln 0.2.0-dev.31.33, mod API 0.2.30): which players' attacks can hit which players. The
 // public surface is the admin spec's §3.4; the native side is kiln.combat.hostility (PlayerHostilityNative.cs,
 // native/services/combat/hostility.cpp). Evidence: docs/re/admin-protect.md section 1.
+using System.Runtime.CompilerServices;
+using System.Reflection;
 namespace Kiln;
 
 /// <summary>Which parts of <see cref="PlayerHostility"/> work here (capabilities <c>combat.pvp</c>,
@@ -82,7 +84,10 @@ public static unsafe class PlayerHostility
     /// <exception cref="InvalidOperationException">Not on the tick thread, or on a joined client.</exception>
     [TickThreadOnly]
     [RequiresCapability(HostilityCaps.Pvp)]
-    public static void SetGroup(EntityId player, int group)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void SetGroup(EntityId player, int group) => SetGroupFor(Assembly.GetCallingAssembly(), player, group);
+
+    private static void SetGroupFor(Assembly calling, EntityId player, int group)
     {
         if (group is < 0 or > MaxGroup)
             throw new ArgumentOutOfRangeException(nameof(group), group, $"PlayerHostility.SetGroup: a group is 1 to {MaxGroup} (0 clears)");
@@ -90,24 +95,28 @@ public static unsafe class PlayerHostility
             throw new ArgumentException($"PlayerHostility.SetGroup: {player} is not a player entity (1 to 1023)", nameof(player));
         var t = Table("SetGroup", require: group != 0);
         if (t == null) return;  // nothing to clear without the service
-        Check(t->SetGroup(Owner(), player.Value, (uint)group), "SetGroup");
+        if (!TryOwner("PlayerHostility.SetGroup", calling, adds: group != 0, out var owner)) return;
+        Check(t->SetGroup(owner, player.Value, (uint)group), "SetGroup");
     }
 
     /// <summary>Takes a player out of this mod's group (as <c>SetGroup(player, 0)</c>).</summary>
     /// <exception cref="ArgumentException">Not a player entity.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or on a joined client.</exception>
     [TickThreadOnly]
-    public static void ClearGroup(EntityId player) => SetGroup(player, 0);
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void ClearGroup(EntityId player) => SetGroupFor(Assembly.GetCallingAssembly(), player, 0);
 
     /// <summary>This mod's group of the player; 0 = none.</summary>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static int GroupOf(EntityId player)
     {
         Services.RequireTickThread("PlayerHostility.GroupOf");
         var t = HostilityNative.T;
         if (t == null || !player.IsPlayer) return 0;
-        return (int)t->GroupOf(Services.CallerOwner, player.Value);
+        ModContext.TryCallerOrRetired("PlayerHostility.GroupOf", Assembly.GetCallingAssembly(), out var mod, kind: LateCallKind.StillReads);
+        return (int)t->GroupOf(mod?.Owner ?? 0, player.Value);
     }
 
     /// <summary>Declares (or withdraws) that players of <paramref name="groupA"/> and <paramref name="groupB"/> can hit
@@ -117,6 +126,7 @@ public static unsafe class PlayerHostility
     /// <exception cref="InvalidOperationException">Not on the tick thread, or on a joined client.</exception>
     [TickThreadOnly]
     [RequiresCapability(HostilityCaps.Pvp)]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void SetHostile(int groupA, int groupB, bool hostile = true)
     {
         if (groupA is < 1 or > MaxGroup)
@@ -125,17 +135,20 @@ public static unsafe class PlayerHostility
             throw new ArgumentOutOfRangeException(nameof(groupB), groupB, $"PlayerHostility.SetHostile: a group is 1 to {MaxGroup}");
         var t = Table("SetHostile", require: hostile);
         if (t == null) return;
-        Check(t->SetHostile(Owner(), (uint)groupA, (uint)groupB, hostile ? (byte)1 : (byte)0), "SetHostile");
+        if (!TryOwner("PlayerHostility.SetHostile", Assembly.GetCallingAssembly(), adds: hostile, out var owner)) return;
+        Check(t->SetHostile(owner, (uint)groupA, (uint)groupB, hostile ? (byte)1 : (byte)0), "SetHostile");
     }
 
     /// <summary>Withdraws every group and pair of this mod.</summary>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or on a joined client.</exception>
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void Clear()
     {
         var t = Table("Clear", require: false);
         if (t == null) return;
-        Check(t->ClearOwner(Services.CallerOwner), "Clear");
+        if (!TryOwner("PlayerHostility.Clear", Assembly.GetCallingAssembly(), adds: false, out var owner)) return;
+        Check(t->ClearOwner(owner), "Clear");
     }
 
     /// <summary>The effective answer for an attacker's root player and a target player (any mod).</summary>
@@ -164,15 +177,22 @@ public static unsafe class PlayerHostility
         return t;
     }
 
-    // The calling mod's owner; its groups and pairs are withdrawn when it unloads.
-    private static ulong Owner()
+    // The owner a change is filed under; what a mod declares is withdrawn when it unloads. False: do nothing (1.0: a late
+    // call, or the retired instance declaring something). Withdrawing needs no watch.
+    private static bool TryOwner(string api, Assembly calling, bool adds, out ulong owner)
     {
-        var mod = ModContext.CurrentMod;
-        if (mod != null)
-            lock (Gate)
-                if (Watched.Add(mod))
-                    mod.Retiring += () => Retire(mod);
-        return Services.CallerOwner;
+        owner = 0;
+        if (!ModContext.TryCallerOrRetired(api, calling, out var mod) || (adds && ModContext.LateCall(api, mod))) return false;
+        if (mod is null) return true;
+        owner = mod.Owner;
+        if (!adds) return true;
+        lock (Gate)
+        {
+            if (Watched.Contains(mod)) return true;
+            if (!mod.TryOnRetiring(() => Retire(mod))) return false;
+            Watched.Add(mod);
+            return true;
+        }
     }
 
     private static void Retire(ModContext mod)

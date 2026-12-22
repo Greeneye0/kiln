@@ -3,6 +3,7 @@
 // lands. The native side is kiln.combat.damage (native/core/abi/services/kiln_combat_damage.h, native/services/combat/
 // damage.cpp): four mid links inside the game's applyDamage read each call's parts; kiln.combat's conclusion hook hands
 // the hits that land to the handlers below and writes the amount and crit flag they decide into the pending hits.
+using System.Reflection;
 using System.Runtime.CompilerServices;
 
 namespace Kiln;
@@ -386,7 +387,8 @@ public static unsafe partial class Combat
     /// </remarks>
     /// <param name="handler">The handler.</param>
     /// <param name="priority">Higher runs first.</param>
-    /// <returns>Dispose to remove the handler.</returns>
+    /// <returns>Dispose to remove the handler. Since 1.0, a call from a mod that has unloaded adds nothing, and the handle
+    /// does nothing.</returns>
     /// <exception cref="KilnUnavailableException"><c>combat.damage_calc</c> is off here.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <example><code>
@@ -403,11 +405,14 @@ public static unsafe partial class Combat
     [TickThreadOnly]
     [ServerOnly]
     [RequiresCapability("combat.damage_calc")]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static IDisposable OnDamageCalculated(DamageCalculationHandler handler, int priority = 0)
     {
-        Used();
+        var calling = Assembly.GetCallingAssembly();
         ArgumentNullException.ThrowIfNull(handler);
+        if (!ModContext.TryCallerOrRetired("Combat.OnDamageCalculated", calling, out var mod, handler)) return InertHandle.Instance;
+        Used();
         Services.RequireTickThread("Combat.OnDamageCalculated");
-        return DamageDispatch.Add(handler, priority, ModContext.CurrentMod ?? ModContext.OwnerOf(handler));
+        return DamageDispatch.Add(handler, priority, mod);
     }
 }

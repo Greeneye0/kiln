@@ -4,6 +4,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Kiln;
+using Kiln.TestKit;
 using Xunit;
 
 namespace Kiln.Contract.Tests;
@@ -336,6 +337,70 @@ public sealed unsafe class ActionSpeedStateTests : FakeTableTest
         Mod.Retire();
         Assert.Equal(1.0, ActionSpeed.Get(P1, ActionKind.Melee));
         Assert.Equal([1f, 1f, 1f], Pushed[^1].Defaults);
+    }
+
+    private static (double, double, double, double) Speeds() =>
+        (ActionSpeed.GetDefault(ActionKind.Melee), ActionSpeed.Get(P1, ActionKind.Bow), ActionSpeed.GetItem(new ItemId(123)),
+            ActionSpeed.GetCategoryDefault(new WeaponCategory("GreatSword")));
+
+    [Fact]
+    public void A_mod_that_unloaded_sets_and_clears_no_action_speed_and_adds_no_Changed_handler()
+    {
+        ActionSpeed.SetDefault(ActionKind.Melee, 1.5);  // a live mod's value: a late clear leaves it
+        var old = HostAccess.CreateContext(new ModInfo("late-speed", "late-speed", "1.0.0", "."), 0x9200, ".");
+        HostAccess.Current = null;
+        var seen = 0;
+        void OnChanged(ActionSpeedChanged _) => seen++;
+        LateCalls.LateCall(old, () =>
+        {
+            ActionSpeed.SetDefault(ActionKind.Melee, 2.0);
+            ActionSpeed.ClearDefault(ActionKind.Melee);
+            ActionSpeed.Set(P1, ActionKind.Bow, 2.0);
+            ActionSpeed.Clear(P1, ActionKind.Bow);
+            ActionSpeed.Clear(P1);
+            ActionSpeed.SetCategoryDefault(new WeaponCategory("GreatSword"), 2.0);
+            ActionSpeed.SetCategory(P1, new WeaponCategory("GreatSword"), 2.0);
+            ActionSpeed.ClearCategoryDefault(new WeaponCategory("GreatSword"));
+            ActionSpeed.ClearCategory(P1, new WeaponCategory("GreatSword"));
+            ActionSpeed.SetItem(new ItemId(123), 2.0);
+            ActionSpeed.ClearItem(new ItemId(123));
+            ActionSpeed.Changed += OnChanged;
+        }, Speeds);
+        Assert.Equal((1.5, 1.0, 1.0, 1.0), Speeds());
+        Backend.AssertRetiredSaid(old, "ActionSpeed.SetDefault", "ActionSpeed.Set", "ActionSpeed.SetCategoryDefault",
+            "ActionSpeed.SetCategory", "ActionSpeed.SetItem", "ActionSpeed.Clear");
+        // Clear(entity) shares its line with Clear(entity, kind), so it says it on a mod of its own
+        var other = HostAccess.CreateContext(new ModInfo("late-clear", "late-clear", "1.0.0", "."), 0x9202, ".");
+        LateCalls.LateCall(other, () => ActionSpeed.Clear(P1), LateCallShapes.OnTick);
+        Backend.AssertRetiredSaid(other, "ActionSpeed.Clear");
+        ActionSpeed.SetDefault(ActionKind.Tool, 2.0);
+        Assert.Equal(0, seen);
+    }
+
+    [Fact]
+    public void Speeds_a_live_mod_sets_with_no_mod_on_the_thread_go_when_it_unloads()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("own-speed", "own-speed", "1.0.0", "."), 0x9201, ".");
+        HostAccess.Current = null;
+        var context = new System.Runtime.Loader.AssemblyLoadContext("own speed code", isCollectible: true);
+        var copy = context.LoadFromAssemblyPath(typeof(OwnSpeeds).Assembly.Location);
+        ModContext.Remember(copy, mod);
+        copy.GetType(typeof(OwnSpeeds).FullName!, throwOnError: true)!.GetMethod(nameof(OwnSpeeds.Set))!.Invoke(null, null);
+        Assert.Equal(2.0, ActionSpeed.Get(P1, ActionKind.Melee));
+        mod.Retire();
+        Assert.Equal(1.0, ActionSpeed.Get(P1, ActionKind.Melee));
+    }
+
+    [Fact]
+    public void A_player_who_leaves_is_forgotten_after_the_first_setting_mod_unloaded()
+    {
+        As(_other);  // the first to set a speed: Kiln's watch of leaving players starts here
+        ActionSpeed.SetDefault(ActionKind.Bow, 1.25);
+        As(Mod);
+        ActionSpeed.Set(P2, ActionKind.Tool, 3.0);
+        _other.Retire();
+        Events.Post(new PlayerLeftEvent(new PlayerEvent(1, false, 1, new Player { Entity = P2, State = PlayerState.InGame, Handle = 64 })));
+        Assert.Equal(1.0, ActionSpeed.Get(P2, ActionKind.Tool));
     }
 
     [Fact]
@@ -1297,4 +1362,10 @@ public sealed unsafe class ActionSpeedItemTests : FakeTableTest
         Assert.Empty(ItemPushes);
         Assert.Contains("no item factors", ActionSpeed.Status.Reason ?? "");
     }
+}
+
+public static class OwnSpeeds
+{
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Set() => ActionSpeed.Set(new EntityId(1), ActionKind.Melee, 2.0);
 }

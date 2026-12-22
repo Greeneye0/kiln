@@ -563,7 +563,7 @@
       "writes": [
         {
           "what": "gems with their own effects run through kiln.abilities' natives on GemTriggeredEvent",
-          "at": "managed/services/Kiln.Abilities/Gems/GemRegistry.cs:328"
+          "at": "managed/services/Kiln.Abilities/Gems/GemRegistry.cs:329"
         }
       ],
       "api": [

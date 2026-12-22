@@ -154,11 +154,13 @@ internal sealed class ResourceHandlers<THandler> where THandler : Delegate
     internal bool LinkInstalled => _nativeSet;
 
     // tick thread (Kiln's: a game client's main menu and client world too, ServerWorldLinks)
-    internal Entry Add(THandler handler, int priority, ModContext? mod)
+    internal IDisposable Add(THandler handler, int priority, ModContext? mod)
     {
+        if (ModContext.LateCall(_api, mod)) return InertHandle.Instance;
         var e = new Entry { Handler = handler, Priority = priority, Order = Interlocked.Increment(ref _order), Mod = mod, Owner = this };
         lock (_gate)
         {
+            if (mod != null && !Watch(mod)) return InertHandle.Instance;
             if (!_nativeSet && !_linkWaiting)
             {
                 // a joined client steps no server world, and a client's menu (OnLoad) and client world are not its thread:
@@ -181,7 +183,6 @@ internal sealed class ResourceHandlers<THandler> where THandler : Delegate
             var list = new List<Entry>(_handlers) { e };
             list.Sort((a, b) => a.Priority != b.Priority ? b.Priority.CompareTo(a.Priority) : a.Order.CompareTo(b.Order));
             Volatile.Write(ref _handlers, list.ToArray());
-            if (mod != null && _watched.Add(mod)) mod.Retiring += () => RemoveMod(mod);
         }
         return e;
     }
@@ -196,6 +197,15 @@ internal sealed class ResourceHandlers<THandler> where THandler : Delegate
             Volatile.Write(ref _handlers, _handlers.Where(h => !ReferenceEquals(h, e)).ToArray());
             ClearNativeIfIdle();
         }
+    }
+
+    // under _gate. False for a mod that has unloaded: nothing is kept for it (its cleanup would never run)
+    private bool Watch(ModContext mod)
+    {
+        if (_watched.Contains(mod)) return !mod.Gone;
+        if (!mod.TryOnRetiring(() => RemoveMod(mod))) return false;
+        _watched.Add(mod);
+        return true;
     }
 
     private void RemoveMod(ModContext mod)

@@ -3,6 +3,8 @@
 // regeneration rates (health, stamina, mana, body heat), read and changed where the game computes them. The native side
 // is kiln.combat.resources (native/core/abi/services/kiln_combat_resources.h, native/services/combat/costregen.cpp): a
 // mid link at the exit of the game's cost reader and one in its shared regeneration ramp.
+using System.Runtime.CompilerServices;
+using System.Reflection;
 namespace Kiln;
 
 /// <summary>Which pool a usage cost takes from (<see cref="CostEvent.Resource"/>). Since 0.2.0-dev.32.37.</summary>
@@ -211,7 +213,8 @@ public static unsafe partial class Combat
     /// </remarks>
     /// <param name="handler">The handler.</param>
     /// <param name="priority">Higher runs first.</param>
-    /// <returns>Dispose to remove the handler.</returns>
+    /// <returns>Dispose to remove the handler. Since 1.0, a call from a mod that has unloaded adds nothing, and the handle
+    /// does nothing.</returns>
     /// <exception cref="KilnUnavailableException"><c>combat.cost</c> is off here.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <example><code>
@@ -223,12 +226,15 @@ public static unsafe partial class Combat
     /// </code></example>
     [TickThreadOnly]
     [RequiresCapability("combat.cost")]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static IDisposable OnCost(CostHandler handler, int priority = 0)
     {
-        Used();
+        var calling = Assembly.GetCallingAssembly();
         ArgumentNullException.ThrowIfNull(handler);
+        if (!ModContext.TryCallerOrRetired("Combat.OnCost", calling, out var mod, handler)) return InertHandle.Instance;
+        Used();
         Services.RequireTickThread("Combat.OnCost");
-        return CostDispatch.Handlers.Add(handler, priority, ModContext.CurrentMod ?? ModContext.OwnerOf(handler));
+        return CostDispatch.Handlers.Add(handler, priority, mod);
     }
 
     /// <summary>Runs <paramref name="handler"/> on every regeneration step of health, stamina, mana and body heat: it may
@@ -253,7 +259,8 @@ public static unsafe partial class Combat
     /// </remarks>
     /// <param name="handler">The handler.</param>
     /// <param name="priority">Higher runs first.</param>
-    /// <returns>Dispose to remove the handler.</returns>
+    /// <returns>Dispose to remove the handler. Since 1.0, a call from a mod that has unloaded adds nothing, and the handle
+    /// does nothing.</returns>
     /// <exception cref="KilnUnavailableException"><c>combat.regen_rate</c> is off here.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <example><code>
@@ -265,11 +272,14 @@ public static unsafe partial class Combat
     /// </code></example>
     [TickThreadOnly]
     [RequiresCapability("combat.regen_rate")]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static IDisposable OnRegen(RegenHandler handler, int priority = 0)
     {
-        Used();
+        var calling = Assembly.GetCallingAssembly();
         ArgumentNullException.ThrowIfNull(handler);
+        if (!ModContext.TryCallerOrRetired("Combat.OnRegen", calling, out var mod, handler)) return InertHandle.Instance;
+        Used();
         Services.RequireTickThread("Combat.OnRegen");
-        return RegenDispatch.Handlers.Add(handler, priority, ModContext.CurrentMod ?? ModContext.OwnerOf(handler));
+        return RegenDispatch.Handlers.Add(handler, priority, mod);
     }
 }

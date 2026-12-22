@@ -260,6 +260,7 @@ internal sealed class BuffHitTriggers(IHitTriggerNatives natives)
         if (want && _sub is null)
         {
             var was = ModContext.CurrentMod;
+            using var noModFlow = ModAttribution.WithoutModFlow();
             ModContext.CurrentMod = null;
             try { _sub = Events.On<EntityDamagedEvent>(OnDamaged); }
             finally { ModContext.CurrentMod = was; }
