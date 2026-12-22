@@ -90,6 +90,8 @@ Verdict verify(const KilnAttachmentKey& rider, const Candidate* at, const char**
 // movement results say), in water, climbing or on a hook. No Kiln check of that ground and no query budget spent. A
 // released rider's drop is over once this holds for a moment.
 bool grounded(const KilnAttachmentKey& rider, const Left& left = {});
+// The Grounded flag of a rider who lives, and nothing else: how the drop after a ride that ended on the ground is over.
+bool grounded_flag(const KilnAttachmentKey& rider);
 
 // One look at the rider's own body box where it is now (one placement volume): is a voxel or a live collider inside it,
 // other than the rider's own, the left creature's and those of the first seven of `others` (the riders who left that

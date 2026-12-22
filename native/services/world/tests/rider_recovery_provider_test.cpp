@@ -311,6 +311,8 @@ bool grounded(const KilnAttachmentKey&, const Left& left) {
     last_left = left;
     return grounded_answer;
 }
+bool flag_answer = false;
+bool grounded_flag(const KilnAttachmentKey&) { return flag_answer; }
 std::vector<KilnEntity> last_others;
 recover::Body clear_body(const KilnAttachmentKey&, const Left& left, const KilnAttachmentKey* others, uint32_t count,
                          const char** why) {
@@ -815,13 +817,19 @@ int main() {
         assert(kw::landing::last_others.empty());
         provider->forget(&key);
     }
-    // on_ground is the game's own Grounded flag, read as is (no Kiln check of that ground).
+    // on_ground is the game's own view, read as is (no Kiln check of that ground); with no creature named, for a ride that
+    // ended on the ground, only the Grounded flag.
     {
         const KilnAttachmentKey key{16, 3, 11, 12};
         kw::landing::grounded_answer = true;
         assert(provider->on_ground(&key, &kNoCreature, false));
         kw::landing::grounded_answer = false;
         assert(!provider->on_ground(&key, &kNoCreature, false) && !provider->on_ground(nullptr, &kNoCreature, false));
+        kw::landing::flag_answer = true;
+        assert(provider->on_ground(&key, nullptr, false) && !provider->on_ground(&key, &kNoCreature, false));
+        kw::landing::flag_answer = false, kw::landing::grounded_answer = true;
+        assert(!provider->on_ground(&key, nullptr, false) && !provider->on_ground(nullptr, nullptr, false));
+        kw::landing::grounded_answer = false;
     }
     lab_admission_gating();
     carry_settings();

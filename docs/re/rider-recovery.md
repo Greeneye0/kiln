@@ -34,9 +34,17 @@ same player, session and body can take over the already armed fall hold. A faile
 
 The hold has two modes. While the rider is carried, Kiln resets their fall record and sets their velocity to zero before
 each simulation step; without the second they are flung off. Once they are off with no move coming (they got off, they
-were forced off in the air, or a forced exit found no spot in time), only the fall record is reset (since 0.2.0-dev.33.28). The
+were forced off in the air, or a forced exit found no spot in time), what holds them depends on the ride's end. Ordinary
+damage applies in both.
+
+**On the ground**, for an ordinary or a forced end, it stays as while they were carried, so they sink slowly. The first of
+these ends protection: Kiln confirms they stand, the game reports `Grounded` for 15 consecutive clocks (a quarter second),
+300 clocks (five seconds) have passed, even without a removal confirmation, or protection is lost. It covers the drop from
+a seat, not a longer fall from a cliff.
+
+**From a creature in the air, and for an exit the mod chose** (since 0.2.0-dev.33.28), only the fall record is reset. The
 velocity belongs to the game, zeroed once as they get off, so they can walk in the next step and fall at the game's speed
-without fall damage. Ordinary damage still applies. The first of these ends protection:
+without fall damage. The first of these ends protection:
 
 - Kiln confirms the rider is standing. The creature just left doesn't count against that, by its generation, so another
   creature that reuses its ID still does.
@@ -48,7 +56,7 @@ without fall damage. Ordinary damage still applies. The first of these ends prot
   is 2,560 m high and a player falls at 20 m/s at most, so the longest fall takes 128 seconds.
 
 The forced search and the hold have separate time limits. The hold's timer starts on release in place, or on the first
-voluntary request. Death, replacement, disconnect or world stop ends protection immediately. A step in which the hold
+voluntary request. Death, replacement, disconnect or world stop ends protection immediately. A step in which the second hold
 can't protect, because the roster or the fall record can't be read, doesn't end it: the next good step protects the fall
 again, and new rides wait until every rider is off.
 
@@ -57,9 +65,9 @@ A protected fall is harmless, while a placement would hold them still and finds 
 rider's body box comes first, and only a rider with something inside it (a wall, a treetop) is placed. The rider, the
 creature just left and its other riders don't count as something inside. Without an answer within 5 steps the rider falls.
 A step in which no query was free doesn't count towards those 5, for up to 15 more steps. A forced exit on the ground is
-placed as described above, with the falling hold as its last resort.
+placed as described above, with the drop on the ground as its last resort.
 
-`kiln.attachments` `end_as` chooses the exit. An ordinary end and a safe fall keep the falling hold until the rider stands.
+`kiln.attachments` `end_as` chooses the exit. A safe fall keeps the falling hold until the rider stands, on the ground too.
 A safe fall in the air takes the same look first: a rider who is stuck in something is placed. Letting go never looks and
 drops the hold with the detach, so the fall can kill.
 

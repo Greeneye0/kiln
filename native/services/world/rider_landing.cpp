@@ -622,16 +622,24 @@ KilnResult move(const Candidate& c, uint64_t protection, KilnTeleportFn callback
     return KILN_OK;
 }
 
-bool grounded(const KilnAttachmentKey& rider, const Left& left) {
+// The state flags of a rider who lives, 0 where they can't be read.
+static uint64_t live_state(const KilnAttachmentKey& rider) {
     KilnTickInfo tick{};
-    if (!now(&tick) || !F.dead || L.actor_state < 0) return false;
+    if (!now(&tick) || !F.dead || L.actor_state < 0) return 0;
     const auto& l = movement_layout();
     uint32_t size = 0;
     uint64_t state = 0;
     const auto* actor = static_cast<const uint8_t*>(component(rider.entity, kActor, &size));
     if (!actor || static_cast<uint32_t>(L.actor_state) + 8 > size || !seh_copy(&state, actor + L.actor_state, sizeof state))
-        return false;
-    if (state & l.dead) return false;
+        return 0;
+    return state & l.dead ? 0 : state;
+}
+
+bool grounded_flag(const KilnAttachmentKey& rider) { return live_state(rider) & movement_layout().grounded; }
+
+bool grounded(const KilnAttachmentKey& rider, const Left& left) {
+    const uint64_t state = live_state(rider);
+    const auto& l = movement_layout();
     // Water, a ladder or a hook end a fall as ground does.
     if (state & (l.water | l.climbing | l.hook)) return true;
     if (!(state & l.grounded)) return false;

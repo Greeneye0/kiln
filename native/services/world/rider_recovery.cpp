@@ -118,11 +118,11 @@ struct Frame {
     }
     bool standing_here(const Key& key, const Key& left, bool left_in_air) const {
         const auto rider = of(key), creature = of(left);
-        return destinations->standing_here(&rider, &creature, left_in_air);
+        return destinations->standing_here(&rider, left.child ? &creature : nullptr, left_in_air);
     }
     bool on_ground(const Key& key, const Key& left, bool left_in_air) const {
         const auto rider = of(key), creature = of(left);
-        return destinations->on_ground(&rider, &creature, left_in_air);
+        return destinations->on_ground(&rider, left.child ? &creature : nullptr, left_in_air);
     }
     Body look(const Key& key, const Key& left, const Key* others, uint32_t count) const {
         const auto rider = of(key), creature = of(left);

@@ -940,15 +940,15 @@ static void left_creature_and_body_look() {
     setup_rider_components();
     assert(grounded(rider));
     fake_move[4 + 0] = 0;  // no ground collision
-    assert(!grounded(rider));
+    assert(!grounded(rider) && grounded_flag(rider));  // the flag alone: an end as in 0.2.0-dev.33.27
     fake_move[4 + 64] = 0;  // no results at all
     assert(grounded(rider));
     fake_actor_state = 0;
     assert(!grounded(rider));
     fake_actor_state = uint64_t{1} << 43;  // floating on water
-    assert(grounded(rider));
-    fake_actor_state |= uint64_t{1} << 7;  // dead
-    assert(!grounded(rider));
+    assert(grounded(rider) && !grounded_flag(rider));
+    fake_actor_state |= uint64_t{1} << 7 | uint64_t{1};  // dead
+    assert(!grounded(rider) && !grounded_flag(rider));
     setup_rider_components();
 
     // The look: neither the rider's own colliders nor the creature's count; only a positive contact is "stuck".

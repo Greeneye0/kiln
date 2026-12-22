@@ -32,14 +32,14 @@ struct RiderRecoveryDestinationsApi {
     // The last accepted move ended without verified standing (refused, displaced, overlapping or never grounded).
     // False while it is still pending. True once per failure.
     bool(KILN_CALL* placement_refused)(const KilnAttachmentKey* rider);
-    // Native verified standing where the rider is now, without a move. `left` is the creature it got off (none for a
-    // drill): that body (that generation only) never counts against the rider. Ground contact on a creature in the air
+    // Native verified standing where the rider is now, without a move. `left` is the creature it got off (null for a ride
+    // that ended on the ground as in 0.2.0-dev.33.27, and for a drill): that body (that generation only) never counts against the rider. Ground contact on a creature in the air
     // is no ground, whoever's it is; left_in_air says so for `left` once that body is gone.
     bool(KILN_CALL* standing_here)(const KilnAttachmentKey* rider, const KilnAttachmentKey* left, bool left_in_air);
     // The core finished this rider's recovery; drop any per-rider state.
     void(KILN_CALL* forget)(const KilnAttachmentKey* rider);
     // The game has the rider on the ground, in water or holding on to something now (its own state flags, no Kiln check
-    // of that ground; `left` as in standing_here). A released rider's drop is over once this holds for a moment.
+    // of that ground; `left` as in standing_here; without it only the Grounded flag counts). A released rider's drop is over once this holds for a moment.
     bool(KILN_CALL* on_ground)(const KilnAttachmentKey* rider, const KilnAttachmentKey* left, bool left_in_air);
     // One look at the rider's own body box, without the rider, `left` and the `count` other riders who left it too: is
     // something inside it? Unknown while the answer isn't in, Busy when the step's one query was not to be had (ask
