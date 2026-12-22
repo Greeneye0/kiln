@@ -2,6 +2,8 @@
 // Kiln.Systems: the game's own ECS programs, and your code before, after or instead of one of them (kiln.world's
 // program wraps, chapter 06a). Guide: docs/kiln/services/systems.md.
 using System.Collections.Concurrent;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace Kiln;
 
@@ -158,18 +160,21 @@ public static unsafe partial class Systems
     /// and <see cref="ProgramWrap.AfterEach(EntityHandler, int?)"/> (per entity, also with an <see cref="EntityViewHandler"/>). Stages apply in the target world's next step and again, by program name, in
     /// later worlds of that kind; they go with <see cref="ProgramWrap.Dispose"/> or when the mod unloads.</summary>
     /// <returns><c>Ok = false</c>: the program is not in that world (a client program on a server), native SET is
-    /// loaded.</returns>
+    /// loaded. Since 1.0 a call of a mod that has unloaded answers a wrap that does nothing (<c>Ok = true</c>, state
+    /// <see cref="WrapState.Removed"/>).</returns>
     /// <exception cref="ArgumentException"><paramref name="program"/> is null or empty, or the world is
     /// <see cref="WorldKind.Prediction"/> while <see cref="PredictionCapability"/> is off.</exception>
     /// <exception cref="KilnUnavailableException"><c>systems.wraps</c> (or <c>systems.wraps.client</c>) is off.</exception>
-    [TickThreadOnly, RequiresCapability("systems.wraps")]
+    [TickThreadOnly, RequiresCapability("systems.wraps"), MethodImpl(MethodImplOptions.NoInlining)]
     public static WrapResult<ProgramWrap> Wrap(string program, WrapOptions? options = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(program);
         options ??= new WrapOptions();
+        if (!ModContext.TryCallerOrRetired("Systems.Wrap", Assembly.GetCallingAssembly(), out var mod))
+            return new WrapResult<ProgramWrap>(true, null, ProgramWrap.Inert(program, options));
         var refused = Check(program, options, "Systems.Wrap", out _, out _);
         return refused is not null ? new WrapResult<ProgramWrap>(false, refused, null)
-            : new WrapResult<ProgramWrap>(true, null, new ProgramWrap(program, options, ModContext.CurrentMod));
+            : new WrapResult<ProgramWrap>(true, null, new ProgramWrap(program, options, mod));
     }
 
     /// <summary>A typed wrap on the program of view <typeparamref name="T"/> (Kiln.Game's <c>Ecs.Programs.*</c>, made from
@@ -181,13 +186,15 @@ public static unsafe partial class Systems
     /// <exception cref="ArgumentException">The view has no name or no contract, or the world is
     /// <see cref="WorldKind.Prediction"/> while <see cref="PredictionCapability"/> is off.</exception>
     /// <exception cref="KilnUnavailableException"><c>systems.wraps.typed</c> (or <c>systems.wraps.client</c>) is off.</exception>
-    [TickThreadOnly, RequiresCapability("systems.wraps.typed")]
+    [TickThreadOnly, RequiresCapability("systems.wraps.typed"), MethodImpl(MethodImplOptions.NoInlining)]
     public static WrapResult<ProgramWrap<T>> Wrap<T>(WrapOptions? options = null) where T : IGameProgram<T>, allows ref struct
     {
         var program = T.Name;
         if (string.IsNullOrEmpty(program)) throw new ArgumentException($"{typeof(T).Name} names no program", nameof(T));
         if (T.Contract == 0) throw new ArgumentException($"{typeof(T).Name} carries no contract", nameof(T));
         options ??= new WrapOptions();
+        if (!ModContext.TryCallerOrRetired("Systems.Wrap", Assembly.GetCallingAssembly(), out var mod))
+            return new WrapResult<ProgramWrap<T>>(true, null, new ProgramWrap<T>(ProgramWrap.Inert(program, options)));
         var refused = Check(program, options, "Systems.Wrap", out var t, out var index);
         if (refused is not null) return new WrapResult<ProgramWrap<T>>(false, refused, null);
         if (!SystemsNative.HasContract(t))
@@ -205,7 +212,7 @@ public static unsafe partial class Systems
             return new WrapResult<ProgramWrap<T>>(false, Contracts.Differences(program, T.Lists,
                 System.Text.Encoding.UTF8.GetString(buffer, 0, (int)Math.Min(length, (uint)buffer.Length))), null);
         return new WrapResult<ProgramWrap<T>>(true, null,
-            new ProgramWrap<T>(new ProgramWrap(program, options, ModContext.CurrentMod)));
+            new ProgramWrap<T>(new ProgramWrap(program, options, mod)));
     }
 
     // What both Wraps check: the world, the thread, the mod, the capability rows, the program in that world. Null: go.

@@ -270,8 +270,8 @@ Kiln.Settings/SettingsEvents.cs	1	0	0
 Kiln.Skills/Internals.cs	1	2	0
 Kiln.Spawn/Spawn.cs	2	0	0
 Kiln.Systems/Define.cs	1	0	0
-Kiln.Systems/ProgramWrap.cs	0	2	1
-Kiln.Systems/Systems.cs	3	0	0
+Kiln.Systems/ProgramWrap.cs	0	2	0
+Kiln.Systems/Systems.cs	1	0	0
 Kiln.Taming/NativeBait.cs	2	0	0
 Kiln.Taming/TamingGate.cs	0	1	0
 Kiln.Time/Time.cs	1	0	0

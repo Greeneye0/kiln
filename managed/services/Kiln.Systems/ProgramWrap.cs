@@ -82,14 +82,29 @@ public sealed unsafe class ProgramWrap : IDisposable
     }
     private ArchetypeFilter? _archetype;
     private bool _disposed;
+    private readonly bool _inert;  // a late call's wrap (since 1.0): it takes no stage and none of its members throws
 
     internal ProgramWrap(string program, WrapOptions options, ModContext? mod)
     {
         Program = program;
         _options = options;
         Mod = mod;
-        if (mod is not null) mod.Retiring += Retire;
+        // false: another thread unloaded the mod meanwhile
+        if (mod is not null && !mod.TryOnRetiring(Retire))
+        {
+            _inert = _disposed = true;
+            ModContext.LateCall("Systems.Wrap", mod);
+        }
     }
+
+    private ProgramWrap(string program, WrapOptions options)
+    {
+        Program = program;
+        _options = options;
+        _inert = _disposed = true;
+    }
+
+    internal static ProgramWrap Inert(string program, WrapOptions options) => new(program, options);
 
     /// <summary>The program's name.</summary>
     public string Program { get; }
@@ -147,6 +162,7 @@ public sealed unsafe class ProgramWrap : IDisposable
     // AroundEach (ProgramWrap<T>): a Before that captures and an After that applies, at one priority, off together.
     internal void Around(IAround around, int? priority)
     {
+        if (_inert) return;
         Services.RequireTickThread("ProgramWrap.AroundEach");
         var before = Make(WrapStage.Before, null, around.CaptureView, priority, around.Inner, around);
         var after = Make(WrapStage.After, null, around.ApplyView, priority, around.Inner, around);
@@ -167,6 +183,7 @@ public sealed unsafe class ProgramWrap : IDisposable
     public WrapResult<ProgramWrap> Replace(SliceHandler handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
+        if (_inert) return new WrapResult<ProgramWrap>(false, "the calling mod has unloaded", null);
         Services.RequireTickThread("ProgramWrap.Replace");
         if (World == WorldKind.Prediction)  // kiln.world takes Before and After there (since 0.2.0-dev.29.18)
             return new WrapResult<ProgramWrap>(false, $"{Program}: a prediction wrap has no Replace (Before and After only)", null);
@@ -250,6 +267,7 @@ public sealed unsafe class ProgramWrap : IDisposable
     [TickThreadOnly]
     public void Dispose()
     {
+        if (_inert) return;
         Services.RequireTickThread("ProgramWrap.Dispose");
         List<ManagedStage> stages;
         lock (_lock)
@@ -267,6 +285,7 @@ public sealed unsafe class ProgramWrap : IDisposable
     private ProgramWrap Add(WrapStage kind, SliceHandler? slice, Delegate? each, int? priority, Func<Delegate[]>? inner = null)
     {
         if (slice is null && each is null) throw new ArgumentNullException(nameof(slice));
+        if (_inert) return this;
         Services.RequireTickThread($"ProgramWrap.{kind}");
         var stage = Make(kind, slice, each, priority, inner);
         if (stage.State == WrapState.Refused) stage.RaiseDisabled(stage.Detail ?? "refused");
