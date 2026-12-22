@@ -50,6 +50,7 @@ internal static class ResistOverflow
         ModContext.CurrentMod = null;  // Kiln's own: no mod's unload takes it away
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             var h = Combat.OnDamageCalculated(static (ref DamageCalculation hit) =>
             {
                 var change = Clamp(hit.IsHealing, hit.HealthChange);

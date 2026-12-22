@@ -380,6 +380,7 @@ internal static class NoticeChannel
         if (Interlocked.Exchange(ref _started, 1) != 0) return;
         var outer = ModContext.CurrentMod;
         ModContext.CurrentMod = null;  // Kiln's own channel and handlers, not a mod's
+        using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
         try
         {
             Events.On<PlayerLeftEvent>(e => Engine.Forget(e.Player.Entity), EventPriority.Monitor);

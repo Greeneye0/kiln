@@ -719,7 +719,11 @@ internal static class PlaceVisits
             if (_tick is not null) return;
             var outer = ModContext.CurrentMod;
             ModContext.CurrentMod = null;  // Kiln's own tick, not a mod's
-            try { _tick = ServiceTick.Add("kiln place visits", static (in TickInfo _) => Pump()); }
+            try
+            {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
+                _tick = ServiceTick.Add("kiln place visits", static (in TickInfo _) => Pump());
+            }
             finally { ModContext.CurrentMod = outer; }
         }
     }
@@ -808,7 +812,11 @@ internal static class PlacesWarmup
             if (_tick is not null) return;
             var outer = ModContext.CurrentMod;
             ModContext.CurrentMod = null;  // Kiln's own tick, not a mod's
-            try { _tick = ServiceTick.Add("kiln places warm-up", static (in TickInfo _) => Step()); }
+            try
+            {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
+                _tick = ServiceTick.Add("kiln places warm-up", static (in TickInfo _) => Step());
+            }
             finally { ModContext.CurrentMod = outer; }
         }
     }

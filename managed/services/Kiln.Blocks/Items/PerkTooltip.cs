@@ -19,6 +19,7 @@ internal static partial class PerkKeepRuntime
         ModContext.CurrentMod = null;
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             var client = new PerkTooltipClient(Key, InstanceData.Synced, ResolveTooltipName, ResolveTooltipId, ReadTypePerks,
                 UiTooltipNative.PerksShown);
             Events.On<InstanceDataSyncedEvent>(client.Changed);

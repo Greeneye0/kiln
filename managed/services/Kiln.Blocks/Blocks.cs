@@ -216,6 +216,7 @@ public static partial class Blocks
         ModContext.CurrentMod = null;
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             BlocksStartup.CompileLoaded(except: caller);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
