@@ -383,6 +383,45 @@ public sealed unsafe class WorldFacesTests : IDisposable
         finally { HostAccess.Current = old; mod.Retire(); }
     }
 
+    // 1.0: a call with no mod on the thread (a mod's own thread, a timer, the rest of an await) is the mod's whose code
+    // started it. Its rings end with it, and the same thread's call after the unload makes nothing.
+    [Fact]
+    public void RingsFromAModsOwnThreadAreItsAndEndWithIt()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("rings-thread", "World rings thread", "1.0.0", Path.GetTempPath()), 656, Path.GetTempPath());
+        WorldRingBatch FromItsThread()
+        {
+            WorldRingBatch? made = null;
+            Exception? error = null;
+            var flow = ModAttribution.Enter(mod);
+            try
+            {
+                var worker = new Thread(() =>
+                {
+                    try { made = Render.CreateRings([new WorldRing(default, 1, Color.White)]); }
+                    catch (Exception e) { error = e; }
+                }) { IsBackground = true };
+                worker.Start();
+                Assert.True(worker.Join(TimeSpan.FromSeconds(30)));
+            }
+            finally { ModAttribution.Restore(flow); }
+            Assert.Null(error);
+            return made!;
+        }
+        try
+        {
+            var live = FromItsThread();
+            Assert.Equal((1, 656ul, WorldFaceBatchState.Live), (_created, _owner, live.State));
+            mod.Retire();
+            Assert.Equal((1, WorldFaceBatchState.Ended), (_released, live.State));
+
+            var late = FromItsThread();
+            Assert.Equal((WorldFaceBatchState.Ended, WorldFaceBatchReason.OwnerUnloaded, false), (late.State, late.Reason, late.CanDraw));
+            Assert.Equal((1, 1), (_created, _released));  // nothing reached kiln.render
+        }
+        finally { mod.Retire(); ModAttribution.ForgetLogged(); }
+    }
+
     [Fact]
     public void ModUnloadDisposesItsBatchesAndLateCreationCannotLeak()
     {

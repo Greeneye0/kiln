@@ -155,7 +155,8 @@ old faces stay; also `LastRefusal`), or the reason the batch is not live. `Shown
 `Budget`, `NoDepth`, `NoCamera`, `Ended`, `Gpu` (its GPU buffer could not be made; tried again next frame). `Drawn`,
 `DepthTested` and `Frame` say how much and when. Arguments out of range throw (`ArgumentOutOfRangeException` for a count
 over 131,072 or an option out of its range, `ArgumentException` for a face with a value that is not finite or lies beyond
-65,536 m of the origin); `CreateFaces` during the mod's unload throws `InvalidOperationException`.
+65,536 m of the origin); `CreateFaces` and `CreateRings` during the mod's unload throw `InvalidOperationException`. A late call
+(the mod's own thread, a timer or an await, after the unload) gets an `Ended` batch with the reason `OwnerUnloaded` (since 1.0).
 
 ## The budget and the limits
 | Limit | Value |
