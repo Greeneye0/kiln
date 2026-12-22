@@ -280,6 +280,8 @@ void fallback_reads() {
         t.observe(player, ovl::kOwnModel, player, kRenderer, handle(60), ref, step, marks);
         t.observe(player, 0, player, kRenderer, handle(60), ref, step, marks);
         t.observe(player, ovl::kOwnModel, player, kRenderer, handle(60), ref, step, marks, true);
+        // the undrawn character is read again each step, so it stays, without a mark
+        t.observe(npc, ovl::kOwnModel, npc, kRenderer, handle(50), ref, step, marks, true);
         t.refresh(step, targets, ref_of, marks);
     }
     CHECK(marked(marks).empty() && table->get(60) == ref && t.has_character(player) && drawn().count(player) == 1);
