@@ -164,7 +164,7 @@
         "DecalSurfaces"
       ],
       "evidence": [
-        "native/services/vfx/cook/pack.cpp:505",
+        "native/services/vfx/cook/pack.cpp:509",
         "native/services/vfx/boot.cpp:885",
         "native/services/vfx/shaders/test/test_decal.py:1"
       ],
@@ -272,7 +272,7 @@
         "ParticleBlock.FallbackTexture"
       ],
       "evidence": [
-        "native/services/vfx/cook/pack.cpp:361-384",
+        "native/services/vfx/cook/pack.cpp:365-388",
         "native/services/vfx/model_particle.cpp:98",
         "native/services/vfx/model_particle.cpp:230-239",
         "native/services/vfx/tests/test_model_particle.cpp:1",
@@ -315,8 +315,8 @@
       "evidence": [
         "sigdb/symbols/client.d/vfx.json:262",
         "native/services/vfx/game.cpp:551-554",
-        "native/services/vfx/core.cpp:458-464",
-        "native/services/vfx/core.cpp:930-950"
+        "native/services/vfx/core.cpp:460-466",
+        "native/services/vfx/core.cpp:932-952"
       ],
       "note": "Pattern from Radiance 1.2.0 (Greeneye0, MIT; its FxMove). Only Kiln's own instances, read from the FxController entry of a live play (vfx.play's lookup), are moved; a stale handle is a no-op in the game."
     },
