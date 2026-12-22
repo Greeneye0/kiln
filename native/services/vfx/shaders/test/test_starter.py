@@ -524,6 +524,23 @@ class PlayParameters(unittest.TestCase):
         for seen in self.births(12, 30, 40, 0.1, 2.0, plays=3):
             self.assertEqual((seen[0], sum(seen)), (40, 40))
 
+    def test_a_particle_counter_that_is_too_low_is_no_room(self):
+        # The game's own roots count one down on emitter 0 when they end (docs/re/vfx.md §3.5): the emitter that has it must not trust it.
+        def beats(low):
+            w = World(pair(emitter_block(duration=0.1, burst=5, loop=True), sprite_block(life=(0.15, 0.15)), 10))
+            w.set_play(count=2.0)
+            seen = []
+            for _ in range(40):
+                counter = w.chunks[0].particle_counter
+                w.buf[COUNTERS].put_u32(counter, (w.counter(counter) - low) & 0xffffffff)
+                w.tick()
+                w.buf[COUNTERS].put_u32(counter, (w.counter(counter) + low) & 0xffffffff)
+                w.check()
+                seen.append(self.born(w))
+            return seen
+        self.assertEqual(beats(3), beats(0))
+        self.assertEqual(beats(1000), beats(0))
+
     def test_a_rate_keeps_going_beside_a_full_burst(self):
         seen = self.births(30, 10, 12, 0.2, 4.0, duration=1.0, rate=15.0)[0]
         self.assertEqual(seen[0], 12)
