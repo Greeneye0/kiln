@@ -182,7 +182,8 @@ internal static class ConfigSchema
             {
                 Key = key, Path = path, ClrType = memberType, Kind = kind, ElementKind = elementKind, ElementType = elementType,
                 Comment = comment, Earlier = earlier,
-                EarlierDefaults = [.. m.GetCustomAttributes<EarlierDefaultAttribute>().Select(a => ((object?)a.Value, a.Comment))], Min = min, Max = max, Options = options, Synced = isSynced, Personal = isPersonal,
+                EarlierDefaults = [.. m.GetCustomAttributes<EarlierDefaultAttribute>().Select(a => ((object?)a.Value, a.Comment))],
+                Min = min, Max = max, Options = options, Synced = isSynced, Personal = isPersonal,
                 OptionColors = colors, OptionItems = items,
 #pragma warning disable KILNX033
                 Preview = preview, OptionPreviews = optionPreviews,

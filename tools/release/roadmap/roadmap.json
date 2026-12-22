@@ -8816,7 +8816,7 @@
         },
         {
           "title": "Creative flight without a config change",
-          "text": "Characters may fly in Creative mode once an admin turns it on for them. Before, a line in the server's rules.json had to be changed first, in single player too.",
+          "text": "In Creative mode you can now turn on flight for your character right away. Before, a line in rules.json had to be changed first, in single player too.",
           "area": "api",
           "kind": "improved"
         },

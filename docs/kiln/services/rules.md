@@ -1103,8 +1103,11 @@ character itself fly, unlike the game's building fly mode. Nobody flies until Cr
 rule set turns it on for them, and `"allowCharacterFlight": false` in the server's `rules.json` forbids it for everyone.
 Since 0.2.0-dev.33.27 the file allows it by default. An existing `rules.json` in which that line still stands as an older
 Kiln wrote it (`false`, Kiln's comment above it, nothing added) is changed to `true` once, and kiln.log says so. A `false`
-you set after that stays. Creative mode turns it on per player from the
-menu, `/creative flight unlimited|buildingarea|off [player]` or `Creative.SetFlight(player, mode)`; any rule set can
+you set after that stays. Only the old text brings the change back: a restored backup, or 33.26 or older run in between.
+A `false` with a comment of your own above it stays in every case.
+
+Creative mode turns it on per player: in the menu (every player who is in Creative mode can, not only admins), with
+`/creative flight unlimited|buildingarea|off [player]` or `Creative.SetFlight(player, mode)`; any rule set can
 ask for it too (an explicit `Off` wins, then the widest mode). Like the glider it runs in the player's prediction, so
 it is held back until the game confirms its flight hooks on Kiln's v4 rules channel.
 

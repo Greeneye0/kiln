@@ -212,6 +212,8 @@ written anew.
   admin's is kept.
 - Kiln checks that the file with the comments holds the same keys and values as without them. If not, it writes the file
   without them and logs one warning.
+- One of Kiln's own entries whose default changed (`allowCharacterFlight` in `rules.json`, 0.2.0-dev.33.27) takes the new
+  default once, if it still stands as the older Kiln wrote it. One with a comment of an admin's is never changed.
 - A comment between a key and its colon makes the file invalid JSON for Kiln, as before.
 
 ## Offline schema snapshots

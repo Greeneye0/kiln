@@ -13,6 +13,7 @@ public sealed class FlightDefaultUpdateTests
     [Theory]
     [InlineData("untouched")]
     [InlineData("admins-word")]
+    [InlineData("unwritable")]
     [InlineData("off-tick")]
     public void AnEarlierKilnsDefaultIsUpdatedOnceAndAnAdminsValueStays(string scenario) =>
         CreativePauseTests.InIsolation(typeof(Scenario), scenario);
@@ -72,6 +73,7 @@ public sealed class FlightDefaultUpdateTests
                         ("rules-above", "  // ours: nobody flies here\n" + Before + Off, "  // ours: nobody flies here\n" + words + Off),
                         ("rules-below", Before + "  // ours: nobody flies here\n" + Off, words + "  // ours: nobody flies here\n" + Off),
                         ("rules-behind", Before + Off.Replace(",\n", ", // ours\n", StringComparison.Ordinal), words + Off.Replace(",\n", ", // ours\n", StringComparison.Ordinal)),
+                        ("rules-under", Before + Off + "  // ours: nobody flies here\n", words + Off + "\n  // ours: nobody flies here\n"),
                         ("rules-bare", Off, words + Off),  // Kiln's comment taken out
                     })
                     {
@@ -85,6 +87,21 @@ public sealed class FlightDefaultUpdateTests
                     Write("rules-twice", Before + On + Before + Off);
                     Assert.False(Read("rules-twice"));
                     Assert.DoesNotContain(kiln.Logs, l => l.Text.Contains("allowCharacterFlight was false", StringComparison.Ordinal));
+                    break;
+                }
+                case "unwritable":
+                {
+                    // Kiln cannot write the file (a folder stands where its temporary file goes): the new default applies, the file
+                    // stays whole, and a comment of the admin's keeps the old value
+                    Write("rules-held", Before + Off);
+                    var old = Text("rules-held");
+                    Directory.CreateDirectory(PathOf("rules-held") + ".tmp");
+                    Assert.True(Read("rules-held"));
+                    Assert.Equal(old, Text("rules-held"));
+                    Write("rules-held", "  // ours: nobody flies here\n" + Before + Off);
+                    Reload("rules-held");
+                    Assert.False(Value("rules-held"));
+                    Assert.Equal(With("rules-held", "  // ours: nobody flies here\n" + Before + Off), Text("rules-held"));
                     break;
                 }
                 case "off-tick":

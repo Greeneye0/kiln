@@ -808,7 +808,8 @@ public abstract class ConfigFile
     }
 
     // An entry that stands in the file as an earlier Kiln wrote it, value and all ([EarlierDefault]), was never the admin's
-    // choice: it takes today's default. The rewrite puts today's comment above it, so this happens once.
+    // choice: it takes today's default. The rewrite puts today's comment above it, so this happens once (again where the old
+    // text comes back: a backup, an older Kiln in between, a file Kiln cannot write; a comment of the admin's holds in all three).
     private void UpdateDefaults(string text, Dictionary<string, object?> read, bool write)
     {
         foreach (var (node, _) in _values)
@@ -820,7 +821,7 @@ public abstract class ConfigFile
                     !ConfigComments.StandsWith(text, node.Path, ConfigSchema.EarlierBlock(node, earlier))) continue;
                 read[node.Path] = ConfigSchema.Copy(node, node.Default);
                 if (write)
-                    Log(LogLevel.Info, $"config {Id}: {node.Path} was {ConfigSchema.Format(node, value)}, an earlier Kiln's default nobody had changed; it is now {ConfigSchema.Format(node, node.Default)}, this version's. To keep the old value, set it again in {FilePath}");
+                    Log(LogLevel.Info, $"config {Id}: {node.Path} was {ConfigSchema.Format(node, value)}, an earlier Kiln's default nobody had changed; it is now {ConfigSchema.Format(node, node.Default)}, this version's. To keep the old value, set it again in {FilePath}, best with a comment of your own above it");
                 break;
             }
         }
