@@ -39,6 +39,7 @@ public sealed class LateCallSummonTests : IDisposable
         using var backend = new LateTickBackend();
         var old = LateMods.New("late-summon");
         LateCalls.LateCall(old, () => Assert.False(Summons.Track(new EntityId(5011), new EntityId(1))), () => SummonRuntime.Table.Tracked);
+        backend.AssertRetiredSaid(old, "Summons.Track");
         Assert.Equal(0, SummonRuntime.Table.Tracked);
     }
 

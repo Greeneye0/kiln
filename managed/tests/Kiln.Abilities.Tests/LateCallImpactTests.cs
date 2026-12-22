@@ -31,7 +31,12 @@ public sealed class LateCallImpactTests : IDisposable
         kiln.Step();
         var old = LateMods.New("late-impact");
         // without the dead-instance-on-a-worker shape: that one gets the tick-thread throw, as in 0.2.0-dev.33.23
-        kiln.Run(() => LateCalls.LateCall(old, Calls, () => State(kiln), LateCallShapes.OnTick | LateCallShapes.NullUnderFlow));
+        kiln.Run(() =>
+        {
+            using var backend = new LateTickBackend();
+            LateCalls.LateCall(old, Calls, () => State(kiln), LateCallShapes.OnTick | LateCallShapes.NullUnderFlow);
+            backend.AssertRetiredSaid(old, "Abilities.Impacts.Track", "Abilities.Impacts.WatchPressure");
+        });
         Assert.Equal("0 0 0", State(kiln));
     }
 

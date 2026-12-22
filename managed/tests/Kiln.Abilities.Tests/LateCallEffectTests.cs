@@ -79,6 +79,7 @@ public sealed class LateCallEffectTests : IDisposable
             BuffTags.Add(Buff, Tag);
         }, () => (BuffHealing.Sum(Creature), Tagged()));
         Assert.Equal((0.0, false), (BuffHealing.Sum(Creature), Tagged()));
+        backend.AssertRetiredSaid(old, "Abilities.AddHealingReceivedWhile", "BuffTags.Add");
     }
 
     [Fact]

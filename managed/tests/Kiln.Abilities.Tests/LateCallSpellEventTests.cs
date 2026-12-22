@@ -43,6 +43,7 @@ public sealed unsafe class LateCallSpellEventTests : IDisposable
         IDisposable? late = null;
         LateCalls.LateCall(old, () => late = SpellEvents.OnCast(static (ref SpellCastEvent _) => { }), Kept);
         late!.Dispose();
+        _backend.AssertRetiredSaid(old, "SpellEvents.OnCast");
     }
 
     [Fact]

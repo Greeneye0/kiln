@@ -21,6 +21,17 @@ internal sealed class LateTickBackend : IKilnBackend, IDisposable
     public void Log(ulong owner, LogLevel level, string text) { lock (Lines) Lines.Add(text); }
     public nint Service(string name, uint minVersion) => _previous.Service(name, minVersion);
     public void Dispose() => Backend.Current = _previous;
+
+    /// <summary>The retired instance's own call (Kiln running its code as it unloads) says it did nothing, once per member.
+    /// The state alone would not show a member that forgot to: its tracker refuses a gone mod too.</summary>
+    public void AssertRetiredSaid(ModContext mod, params string[] apis)
+    {
+        string[] said;
+        lock (Lines) said = [.. Lines];
+        foreach (var api in apis)
+            Assert.Contains(said, l => l.Contains($"{mod.Info.Id}: {api} was called after the mod unloaded", StringComparison.Ordinal) &&
+                                       l.Contains("as it unloaded", StringComparison.Ordinal));
+    }
 }
 
 internal static class LateMods
@@ -80,10 +91,12 @@ public sealed class LateCallAbilityTests
     [Fact]
     public void A_late_Register_of_an_unloaded_mod_registers_nothing_and_its_handle_removes_nothing()
     {
+        using var backend = new LateTickBackend();
         var old = LateMods.New("late-ab");
         AbilityHandle? late = null;
         LateCalls.LateCall(old, () => late = Abilities.Register(Def("late-ab:nova")), () => Registered("late-ab:"));
         Assert.NotNull(late);
+        backend.AssertRetiredSaid(old, "Abilities.Register");
 
         // the next load registers the same id; the late handle does not take it away
         var next = LateMods.New("late-ab");

@@ -48,9 +48,11 @@ public sealed class LateCallGemTests : IDisposable
     [Fact]
     public void A_late_Register_registers_nothing_and_the_next_load_takes_the_id()
     {
+        using var backend = new LateTickBackend();
         var old = LateMods.New("late-gem");
         GemHandle? late = null;
         LateCalls.LateCall(old, () => late = Gems.Register(Def("late-gem")), State);
+        backend.AssertRetiredSaid(old, "Gems.Register");
         Assert.False(late!.Ok);
         Assert.Contains("has unloaded", late.Reason);
         var next = LateMods.New("late-gem");

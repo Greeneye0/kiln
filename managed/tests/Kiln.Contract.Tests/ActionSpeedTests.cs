@@ -367,6 +367,8 @@ public sealed unsafe class ActionSpeedStateTests : FakeTableTest
             ActionSpeed.Changed += OnChanged;
         }, Speeds);
         Assert.Equal((1.5, 1.0, 1.0, 1.0), Speeds());
+        Backend.AssertRetiredSaid(old, "ActionSpeed.SetDefault", "ActionSpeed.Set", "ActionSpeed.SetCategoryDefault",
+            "ActionSpeed.SetCategory", "ActionSpeed.SetItem", "ActionSpeed.Clear");
         ActionSpeed.SetDefault(ActionKind.Tool, 2.0);
         Assert.Equal(0, seen);
     }

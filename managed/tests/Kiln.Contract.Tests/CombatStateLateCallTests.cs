@@ -39,6 +39,9 @@ public sealed unsafe class CombatStateLateCallTests : FakeTableTest
     private static int FakeRead(uint e, uint id, CombatNative.AttributeValue* v) { v->Current = 40; return 0; }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeIds(uint kind, CombatNative.AttributeIds* ids) { ids->CurrentId = 7; return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeWrite(uint e, uint id, int value, CombatNative.AttributeValue* v) { Note($"attr {e} {value}"); return 0; }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -92,6 +95,7 @@ public sealed unsafe class CombatStateLateCallTests : FakeTableTest
         combat->V4.V3.V2.V1.SetInvulnerable = &FakeSetGod;
         combat->V4.V3.V2.V1.Invulnerable = &FakeGod;
         combat->V4.V3.V2.V1.ReleaseOwner = &FakeReleaseOwner;
+        combat->V4.V3.V2.AttributeIdsFn = &FakeIds;
         combat->V4.V3.V2.AttributeGet = &FakeRead;
         combat->V4.V3.V2.AttributeSet = &FakeWrite;
         combat->V4.V3.V2.AttributeAdd = &FakeWrite;
@@ -135,7 +139,12 @@ public sealed unsafe class CombatStateLateCallTests : FakeTableTest
     [Fact]
     public void A_mod_that_unloaded_holds_and_writes_nothing()
     {
-        LateCalls.LateCall(New("late-state"), () =>
+        HostAccess.Current = Mod;
+        Assert.True(Attributes.TrySet(Alice, GameAttribute.Stamina, 1, out _));  // the fake takes a live mod's write
+        HostAccess.Current = null;
+        lock (Calls) Calls.Clear();
+        var old = New("late-state");
+        LateCalls.LateCall(old, () =>
         {
             Combat.SetInvulnerable(Alice);
             Assert.False(Combat.RaiseMaxHealth(Vukah, 500).Ok);
@@ -149,6 +158,9 @@ public sealed unsafe class CombatStateLateCallTests : FakeTableTest
             Assert.False(Attributes.TryAdd(Alice, GameAttribute.Stamina, 5, out _));
         }, Kept);
         Assert.Equal(" | 0", Kept());
+        Backend.AssertRetiredSaid(old, "Combat.SetInvulnerable", "Combat.RaiseMaxHealth", "Combat.Shelter",
+            "PlayerHostility.SetGroup", "PlayerHostility.SetHostile", "Combat.AddHealingReceived", "Attributes.Set", "Attributes.Add",
+            "Attributes.TrySet", "Attributes.TryAdd");
     }
 
     // With no mod on the thread a release goes to Kiln's own owner (0): a gone mod's timer must not end Kiln's holds.

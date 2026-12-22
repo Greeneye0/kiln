@@ -88,6 +88,7 @@ public sealed unsafe class LateCallWrapTests : IDisposable
             Abilities.HoldPrograms(Program);
         }, Kept);
         Assert.Equal("0 False", Kept());
+        _backend.AssertRetiredSaid(old, "Abilities.Natives.Wrap", "Abilities.OnDamage", "Abilities.HoldPrograms");
     }
 
     [Fact]

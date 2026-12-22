@@ -27,6 +27,17 @@ internal sealed class OfflineBackend : IKilnBackend
     {
         lock (Lines) Lines.Add($"{level}: {text}");
     }
+
+    /// <summary>The retired instance's own call (Kiln running its code as it unloads) says it did nothing, once per member.
+    /// The state alone would not show a member that forgot to: its tracker refuses a gone mod too.</summary>
+    public void AssertRetiredSaid(ModContext mod, params string[] apis)
+    {
+        string[] said;
+        lock (Lines) said = [.. Lines];
+        foreach (var api in apis)
+            Assert.Contains(said, l => l.Contains($"{mod.Info.Id}: {api} was called after the mod unloaded", StringComparison.Ordinal) &&
+                                       l.Contains("as it unloaded", StringComparison.Ordinal));
+    }
 }
 
 /// <summary>Fresh Kiln state per test: an offline backend (so a new capability registry binding), an empty bus and

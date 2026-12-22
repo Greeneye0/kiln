@@ -183,6 +183,7 @@ public sealed unsafe class ModAttributeTests : FakeTableTest
         HostAccess.Current = null;
         LateCalls.LateCall(old, () => Assert.NotNull(Attributes.Define("late-rage")),
             () => (Attributes.Mods.Count, Attributes.FindMod("late-attr:late-rage") is not null));
+        Backend.AssertRetiredSaid(old, "Attributes.Define");
         Assert.Empty(Attributes.Mods);
         Assert.Empty(Calls);
     }
@@ -199,6 +200,7 @@ public sealed unsafe class ModAttributeTests : FakeTableTest
             rage.Add(new EntityId(5000), 5);
             rage.Set(new EntityId(5000), 5);
         }, () => Calls.Count(c => c.StartsWith("change", StringComparison.Ordinal)));
+        Backend.AssertRetiredSaid(old, "ModAttribute.Add", "ModAttribute.Set");
         Assert.DoesNotContain(Calls, c => c.StartsWith("change", StringComparison.Ordinal));
     }
 

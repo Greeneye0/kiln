@@ -77,8 +77,10 @@ public sealed unsafe class CombatHandlerLateCallTests : FakeTableTest
     [Fact]
     public void Late_handlers_are_not_kept()
     {
-        LateCalls.LateCall(New("late-combat"), AddAll, Kept);
+        var old = New("late-combat");
+        LateCalls.LateCall(old, AddAll, Kept);
         Assert.Equal("0 0 0 0", Kept());
+        Backend.AssertRetiredSaid(old, "Combat.OnDamageCalculated", "Combat.OnCost", "Combat.OnRegen", "Combat.OnRelease");
     }
 
     [Fact]
