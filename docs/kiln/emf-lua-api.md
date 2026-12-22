@@ -111,6 +111,7 @@ version the additions need (empty: the v20 the `lua` mod needs is enough). Range
 | 1.41 | `emf.path_find`'s `as = entity` (plan as that creature walks) and `result.used` | v48 |
 | 1.42 | `emf.offer`'s `sequence = "chest"` (the game's storage screen of the entity's own inventory) | v48 |
 | 1.43 | `emf.path_find`'s `state = "guard"` (plan as an enemy walks in the game's Guard state); `emf.enemy_move`'s `clear = true` (arrived only with no wall between) | v49 |
+| 1.44 | wheel entries with sub-entries, shown as outer rings (`emf.wheel`, `emf.wheel_section`, `emf.wheel_group`), `emf.wheel_rings`, a `path` argument for the wheel functions' callbacks | Kiln 1.0 (not in EMF) |
 
 ## What happens when a script fails
 
@@ -199,9 +200,10 @@ right away.
 | `emf.session_token()` | (1.4) a text that names this run of the game and its hosted session. Save it with entity ids: `emf.session()` restarts at 1 every time the game starts and the ids are renumbered, so only a matching token means the ids still name the same entities |
 | `emf.on_key(key, fn [, "server"/"client"])` | `fn(world)` once per press of `key`: one of your `keybind` settings (the player's choice counts, also when changed while the game runs) or a key name (`"F7"`, `"G"`). It runs after the next step of the server world when your game hosts one, else of your client world (or of the kind given). Keys only count while the game window is in front, the console is closed and the game's chat or rename box is not open (a key held when it closes counts once released) |
 | `emf.key_down(key)` | true while the key (or the key in a `keybind` setting) is held; false while the console, a wheel, a mod's window or the game's chat or rename box has the keys |
-| `emf.wheel(title, labels, key, fn)` | the radial wheel; `key` is held to choose (`"G"`, `""` for click); `fn(world, choice)`, choice 1..n or nil |
-| `emf.wheel_section(group, title, labels, fn)` | (1.9) your part of a wheel shared by several mods: publishes (replaces) your section of `group`; an empty list or nil removes it. `fn(world, index, label)` gets the index into the labels as they were when the wheel opened, and the label shown: if you published another list since, find the item by `label`. A pick from a wheel opened before your mod reloaded is dropped. Publish again when your labels change |
-| `emf.wheel_group(group, title, key)` | (1.9) opens one wheel with every mod's section of `group` (each label as "Section: label" when more than one mod has a section); a pick runs only its owner's `fn`. True when it opened (false: no labels, or more than 64) |
+| `emf.wheel(title, labels, key, fn)` | the radial wheel; `key` is held to choose (`"G"`, `""` for click); `fn(world, choice, path)`, choice 1..n or nil. (1.44) An entry can have sub-entries, and `path` says where the pick is: see "Wheel entries with sub-entries" |
+| `emf.wheel_rings()` | (1.44) how many rings a wheel shows here: 3 on Kiln 1.0, 1 where entries cannot have sub-entries |
+| `emf.wheel_section(group, title, labels, fn)` | (1.9) your part of a wheel shared by several mods: publishes (replaces) your section of `group`; an empty list or nil removes it. `fn(world, index, label, path)` gets the index into the labels as they were when the wheel opened, the label shown, and (1.44) the path within your entries: if you published another list since, find the item by `label`. A pick from a wheel opened before your mod reloaded is dropped. Publish again when your labels change. (1.44) An entry can have sub-entries, one level deep: see "Wheel entries with sub-entries" |
+| `emf.wheel_group(group, title, key)` | (1.9) opens one wheel with every mod's section of `group`; a pick runs only its owner's `fn`. True when it opened (false: no labels, or too many: 64, or 256 entries in all where the wheel has rings). When more than one mod has a section: (1.44, where `emf.wheel_rings()` is 3) the first ring shows the sections' titles and each section's entries are the ring outside its title; elsewhere each label reads "Section: label" in one ring |
 | `emf.on_hit(fn [, {kinds = ...}])` | (1.23) `fn(world, hit)` after the server applied each landing hit on an entity (the game's `HitEvent`), on the server world; with `kinds` also fall, shroud, cold and drowning damage; see "Hits" below. Joined players' games see none. true / false (false on an older core) |
 | `emf.hit_rule{from, to, crit, backstab, weakspot, types, attack, healing, kinds, scale, add, min_health, cancel}` | (1.23) a rule the core applies to every matching hit before it lands: change its amount or cancel it. Returns its id, or nil when refused (the log says why: 64 rules, the hook not usable on this game build). See "Hits" below |
 | `emf.hit_rule_remove(id)` | (1.23) removes a rule of this script. true only for the script's own rule |
@@ -231,6 +233,35 @@ right away.
 | `emf.spawn_offer(world, guid, x, y, z [, opts] [, fn])` | (1.14) spawns a template with an offer on it (`emf.offer`'s options); the entity id, or nil. The prop may stay in the save without its offer: after a load offer it again, don't spawn another |
 | `emf.offer_remove(world, id)` | (1.14) takes your script's offer off the entity; false when it has none of yours |
 | `emf.emits(names [, kind])` / `emf.emit(kind, name, fields)` | send engine events (see below) |
+
+### Wheel entries with sub-entries
+
+Since Lua 1.44, on Kiln 1.0 or newer. An entry of a wheel can have entries of its own; pointing at it opens them as a
+ring outside it, up to three rings. Write such an entry as a table with a named `label`; its list part is its
+sub-entries:
+
+```lua
+emf.wheel("Summons", {
+    "Tame",
+    { label = "Pets", "Wolf", "Bear", { label = "Fox", "Call", "Dismiss" } },
+}, "G", function(world, choice, path)
+    if not choice then return end                 -- cancelled
+    -- "Pets / Fox / Dismiss": choice = 2 (the place in the first ring), path = {2, 3, 2}
+    emf.log("picked " .. table.concat(path, ","))
+end)
+```
+
+- Only an entry without sub-entries can be picked. `path` is the place in each ring from the first one out; `choice`
+  stays the place in the first ring, so a function written for a wheel of plain labels still reads it right. A wheel
+  of plain labels gets `path = {choice}`.
+- `emf.wheel_rings()` is 3 where this works. Where it is 1 (EMF's own core, an older Kiln), an entry with
+  sub-entries is an error; test first, or wrap the call in `pcall`. `"lua": ">=1.44"` in `depends` asks for a host
+  that has `emf.wheel_rings`.
+- A fourth ring is an error, and so is a table entry without a `label`.
+- `emf.wheel_section` takes the same entries, one level deep (`{ label = "Wolf (out)", "Dismiss", "Attack" }`),
+  because `emf.wheel_group` puts the sections' titles in the first ring when two or more mods have a section. Its
+  `fn(world, index, label, path)` gets the place in your first level, the label picked and the path within your own
+  entries (`{1, 2}`: "Attack" above). With one section there is no ring of titles: your entries are the first ring.
 
 ### Calling a C# mod from Lua
 

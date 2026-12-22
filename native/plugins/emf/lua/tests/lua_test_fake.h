@@ -15,6 +15,7 @@
 #include <functional>
 
 #include "emf/emf_api.h"
+#include "lua_host/wheel_api.h"
 #include "test_scratch.h"
 
 namespace {
@@ -123,6 +124,7 @@ struct Fake {
         uint32_t hold;
         EmfWheelCallback cb;
         void* user;
+        std::vector<int32_t> parents = {};  // through the wheel table with rings (lua 1.44); empty: EmfApi::wheel_open
     };
     std::vector<Wheel> wheels;
     // world loads (on_load) and the hosted session number (server_session)
@@ -498,6 +500,20 @@ bool f_wheel(const EmfWheel* w) {
     g->wheels.push_back(x);
     return true;
 }
+// kiln-emf's wheel with rings (lua_host/wheel_api.h): a test that wants it constructs a WheelRings for its length.
+uint32_t f_tree_rings() { return 3; }
+bool f_tree_open(const EmfWheel* w, const int32_t* parents) {
+    Fake::Wheel x{w->title ? w->title : "", {}, w->hold_key, w->cb, w->user};
+    for (uint32_t i = 0; i < w->count; ++i) x.items.push_back(w->items[i]);
+    x.parents.assign(parents, parents + w->count);
+    g->wheels.push_back(x);
+    return true;
+}
+const emf::lua::WheelTreeApi kFakeWheelTree{sizeof(emf::lua::WheelTreeApi), 1, &f_tree_rings, &f_tree_open};
+struct WheelRings {
+    WheelRings() { emf::lua::g_wheel_tree.store(&kFakeWheelTree); }
+    ~WheelRings() { emf::lua::g_wheel_tree.store(nullptr); }
+};
 
 void f_log(const char* mod, const char* fmt, ...) {
     char b[1024];

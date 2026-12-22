@@ -260,6 +260,57 @@ TEST_CASE("lua bindings: a wheel's choice reaches the script as 1..n, a cancel a
     CHECK(logged("choice nil"));
 }
 
+TEST_CASE("lua 1.44: a wheel's callback also gets the path; entries with sub-entries open through the core's wheel with rings") {
+    Rig r(L"wheel2");
+    WheelRings rings;
+    add_script(r.dir, "wh",
+               "local function done(w, c, p) emf.log('choice ' .. tostring(c) .. ' [' .. (p and table.concat(p, ',') or 'nil') .. ']') end\n"
+               "emf.command('flat', '', function() emf.wheel('Pick', {'first', 'second'}, 'G', done) end)\n"
+               "emf.command('tree', '', function()\n"
+               "  emf.wheel('Pick', {'Tame', {label = 'Pets', 'Wolf', {label = 'Fox', 'Call', 'Dismiss'}}, {label = 'Alone'}}, '', done)\n"
+               "end)\n"
+               "emf.command('deep', '', function()\n"
+               "  local ok, why = pcall(emf.wheel, 'Pick', {{label = 'a', {label = 'b', {label = 'c', 'd'}}}}, '', done)\n"
+               "  emf.log('deep ' .. tostring(ok) .. ' ' .. tostring(why))\n"
+               "end)\n");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    r.run_command("wh.flat");
+    REQUIRE(r.fake.wheels.size() == 1);
+    CHECK(r.fake.wheels[0].parents.empty());  // EmfApi::wheel_open, as before
+    r.fake.wheels[0].cb(kClient, 1, r.fake.wheels[0].user);
+    CHECK(logged("choice 2 [2]"));
+    r.run_command("wh.tree");
+    REQUIRE(r.fake.wheels.size() == 2);
+    CHECK(r.fake.wheels[1].items == std::vector<std::string>{"Tame", "Pets", "Wolf", "Fox", "Call", "Dismiss", "Alone"});
+    CHECK(r.fake.wheels[1].parents == std::vector<int32_t>{-1, -1, 1, 1, 3, 3, -1});
+    r.fake.wheels[1].cb(kClient, 5, r.fake.wheels[1].user);  // Pets / Fox / Dismiss
+    CHECK(logged("choice 2 [2,2,2]"));  // the place in the first ring, then the whole path
+    r.run_command("wh.tree");
+    r.fake.wheels[2].cb(kClient, -1, r.fake.wheels[2].user);
+    CHECK(logged("choice nil [nil]"));
+    r.run_command("wh.deep");
+    CHECK(logged("deep false"));
+    CHECK(logged("\"c\" has sub-entries in ring 4: here a wheel has at most 3"));
+    CHECK(r.fake.wheels.size() == 3);
+}
+
+TEST_CASE("lua 1.44: on a core without rings emf.wheel_rings() is 1 and sub-entries are an error a pcall can catch") {
+    Rig r(L"wheel3");
+    add_script(r.dir, "wh",
+               "emf.command('tree', '', function()\n"
+               "  local ok, why = pcall(emf.wheel, 'Pick', {{label = 'Pets', 'Wolf'}}, '', function() end)\n"
+               "  emf.log('tree ' .. tostring(ok) .. ' ' .. tostring(why) .. ' rings ' .. emf.wheel_rings())\n"
+               "end)\n");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    r.run_command("wh.tree");
+    CHECK(logged("tree false"));
+    CHECK(logged("need Kiln 1.0"));
+    CHECK(logged("rings 1"));
+    CHECK(r.fake.wheels.empty());
+}
+
 TEST_CASE("lua bindings: an on_event or emits added after the game started is reported, and the rest of the mod runs") {
     Rig r(L"lateevent");
     add_script(r.dir, "late", "error('typo when the game started')\n");

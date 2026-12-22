@@ -8,6 +8,7 @@
 
 #include "emf/emf.hpp"
 #include "lua_host/host.h"
+#include "lua_host/wheel_api.h"
 
 namespace {
 constexpr const char* kMod = "lua";
@@ -54,4 +55,9 @@ extern "C" __declspec(dllexport) bool emf_mod_load(const EmfApi* api) {
 // Optional Kiln-only table. The normal EMF load entry point and the upstream EmfApi layout are unchanged.
 extern "C" __declspec(dllexport) const emf::lua::LibraryApi* kiln_emf_libraries_v1() {
     return g_host ? g_host->library_api() : nullptr;
+}
+
+// Optional Kiln-only table the other way: kiln-emf hands its wheel with sub-entries in, before emf_mod_load.
+extern "C" __declspec(dllexport) void kiln_emf_wheel_v1(const emf::lua::WheelTreeApi* api) {
+    emf::lua::g_wheel_tree.store(api, std::memory_order_release);
 }

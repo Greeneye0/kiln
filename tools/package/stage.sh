@@ -319,7 +319,7 @@ if [[ -f $stage/emf/kiln/plugins/kiln-emf.dll ]]; then
     install -m 644 "$repo/licenses/EMF-LICENSE.txt" "$el/EMF-LICENSE.txt"
     install -m 644 "$repo/native/plugins/emf/lua/third_party/lua/LICENSE.txt" "$el/Lua-LICENSE.txt"
     cat > "$el/SOURCE.txt" <<'EOF'
-EMF's Lua host 1.43.0 (MIT), built from source in Kiln (native/plugins/emf/lua).
+EMF's Lua host 1.44.0 (MIT), built from source in Kiln (native/plugins/emf/lua): 1.43.0 and Kiln's own additions.
 Upstream origin: https://github.com/matenm/emf-enshrouded/tree/v0.6.23/mods/lua and src/lua_host (commit 32f0ac9).
 Lua 5.4.9 (MIT): native/plugins/emf/lua/third_party/lua.
 EOF

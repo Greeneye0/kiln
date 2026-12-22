@@ -15,9 +15,11 @@
 //    is visible again immediately, including the wheel's hold key.
 #include <intrin.h>
 
+#include <algorithm>
 #include <deque>
 #include <optional>
 
+#include "../lua/src/lua_host/wheel_api.h"
 #include "emf_internal.h"
 #include "v26_model.h"
 
@@ -62,13 +64,12 @@ void KILN_CALL on_wheel(int32_t choice, void* user) {
     g_results.push_back(r);
 }
 
-bool api_wheel_open(const EmfWheel* def) {
-    Mod* m = caller_mod(_ReturnAddress());
-    v26::WheelRequest r;
-    std::string why;
-    if (!v26::copy_wheel_def(def, &r, &why)) return refuse(m, "wheel_open", why.c_str()), false;
+// Opens the copied wheel for `m`. r.parents empty: kiln.ui's wheel_open, as EMF's wheel; else its wheel_open_tree.
+bool open_wheel(Mod* m, v26::WheelRequest r) {
     if (g_side == KILN_SIDE_SERVER || !S.ui) return refuse(m, "wheel_open", no_overlay(), true), false;
     if (!ui_has_wheel()) return unsupported(m, "wheel_open", "this kiln.ui has no wheel (an older Kiln core)"), false;
+    if (!r.parents.empty() && !ui_has_wheel_tree())
+        return unsupported(m, "wheel_open", "this kiln.ui has no wheel with sub-entries (an older Kiln core)"), false;
     // state refusals are logged once per mod and reason: a mod that asks every frame must not flood the log
     if (!g_api->world(r.world_kind))
         return refuse(m, "wheel_open",
@@ -84,15 +85,29 @@ bool api_wheel_open(const EmfWheel* def) {
     std::vector<KilnStr> items;
     items.reserve(g_open->req.items.size());
     for (const std::string& s : g_open->req.items) items.push_back(kstr(s));
-    KilnUiWheel d{};
-    d.size = sizeof d;
-    d.title = kstr(g_open->req.title);
-    d.items = items.data();
-    d.count = static_cast<uint32_t>(items.size());
-    d.hold_key = g_open->req.hold_vk;
+    void* const user = reinterpret_cast<void*>(static_cast<uintptr_t>(g_open->serial));
     KilnHandle h = 0;
+    KilnResult rc;
     // kiln.ui calls on_wheel on the render thread, which waits for g_mutex: the entry is in place before it can end
-    const KilnResult rc = S.ui->wheel_open(g_owner, &d, &on_wheel, reinterpret_cast<void*>(static_cast<uintptr_t>(g_open->serial)), &h);
+    if (g_open->req.parents.empty()) {
+        KilnUiWheel d{};
+        d.size = sizeof d;
+        d.title = kstr(g_open->req.title);
+        d.items = items.data();
+        d.count = static_cast<uint32_t>(items.size());
+        d.hold_key = g_open->req.hold_vk;
+        rc = S.ui->wheel_open(g_owner, &d, &on_wheel, user, &h);
+    } else {
+        std::vector<KilnUiWheelItem> tree(items.size());
+        for (size_t i = 0; i < items.size(); ++i) tree[i] = KilnUiWheelItem{items[i], g_open->req.parents[i], 0};
+        KilnUiWheelTree d{};
+        d.size = sizeof d;
+        d.title = kstr(g_open->req.title);
+        d.items = tree.data();
+        d.count = static_cast<uint32_t>(tree.size());
+        d.hold_key = g_open->req.hold_vk;
+        rc = S.ui->wheel_open_tree(g_owner, &d, &on_wheel, user, &h);
+    }
     if (rc != KILN_OK) {
         g_open.reset();
         refuse(m, "wheel_open",
@@ -107,7 +122,29 @@ bool api_wheel_open(const EmfWheel* def) {
     return true;
 }
 
+bool api_wheel_open(const EmfWheel* def) {
+    Mod* m = caller_mod(_ReturnAddress());
+    v26::WheelRequest r;
+    std::string why;
+    if (!v26::copy_wheel_def(def, &r, &why)) return refuse(m, "wheel_open", why.c_str()), false;
+    return open_wheel(m, std::move(r));
+}
+
+// The Lua host's private table (lua_host/wheel_api.h): its caller is lua.dll, as wheel_open's is.
+uint32_t tree_rings() { return g_side != KILN_SIDE_SERVER && ui_has_wheel_tree() ? static_cast<uint32_t>(v26::kMaxWheelRings) : 1u; }
+bool tree_open(const EmfWheel* def, const int32_t* parents) {
+    Mod* m = caller_mod(_ReturnAddress());
+    v26::WheelRequest r;
+    std::string why;
+    if (!v26::copy_wheel_tree(def, parents, &r, &why)) return refuse(m, "wheel_open", why.c_str()), false;
+    if (std::all_of(r.parents.begin(), r.parents.end(), [](int32_t p) { return p < 0; })) r.parents.clear();  // one ring: EMF's wheel
+    return open_wheel(m, std::move(r));
+}
+const emf::lua::WheelTreeApi g_tree_api{sizeof(emf::lua::WheelTreeApi), 1, &tree_rings, &tree_open};
+
 }  // namespace
+
+const void* wheel_tree_api() { return &g_tree_api; }
 
 bool wheel_is_open() { return ui_has_wheel() && S.ui->wheel_active(); }
 

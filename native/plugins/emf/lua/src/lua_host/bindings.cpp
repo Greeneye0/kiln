@@ -11,6 +11,7 @@
 #include "emf/emf.hpp"
 #include "emf/keys.hpp"
 #include "fields.h"
+#include "wheel_api.h"
 
 namespace emf::lua {
 
@@ -1977,11 +1978,82 @@ void program_cb(void* ctx, void* user) {
 }
 
 // ---- the wheel ----
+// Entries as a script writes them (lua 1.44, kiln#407): a text is an entry; a table with a named `label` is an entry
+// whose list part is its sub-entries: { "Tame", { label = "Pets", "Wolf", "Bear" } }. Flat, parents before children.
+struct WheelEntries {
+    std::vector<std::string> labels;
+    std::vector<int32_t> parents;  // the parent's index, -1 in the first ring
+    std::vector<int> pos;          // 1-based place among its siblings
+    bool nested = false;           // some entry has sub-entries
+
+    // The places from the first ring down to entry `node`: {2, 1} is the first sub-entry of the second entry.
+    std::vector<int> path(int node) const {
+        std::vector<int> out;
+        for (int n = node; n >= 0; n = parents[static_cast<size_t>(n)]) out.insert(out.begin(), pos[static_cast<size_t>(n)]);
+        return out;
+    }
+};
+
+// Reads the list at `index` into `out` under `parent`, at most `max_rings` deep. A Lua error names what is wrong.
+void read_wheel_entries(lua_State* L, int index, int32_t parent, int ring, int max_rings, const char* fn, WheelEntries& out) {
+    index = lua_absindex(L, index);
+    const lua_Integer n = luaL_len(L, index);
+    for (lua_Integer i = 1; i <= n; ++i) {
+        lua_rawgeti(L, index, i);
+        if (lua_istable(L, -1)) {
+            lua_getfield(L, -1, "label");
+            if (lua_type(L, -1) != LUA_TSTRING && lua_type(L, -1) != LUA_TNUMBER)
+                luaL_error(L, "%s: an entry written as a table needs a label: { label = \"Pets\", \"Wolf\", \"Bear\" }", fn);
+            const std::string label = to_text(L, -1);
+            lua_pop(L, 1);
+            const int32_t self = static_cast<int32_t>(out.labels.size());
+            out.labels.push_back(label);
+            out.parents.push_back(parent);
+            out.pos.push_back(static_cast<int>(i));
+            if (luaL_len(L, -1) > 0) {
+                if (ring + 1 > max_rings)
+                    luaL_error(L, "%s: \"%s\" has sub-entries in ring %d: here a wheel has at most %d", fn, label.c_str(), ring + 1, max_rings);
+                out.nested = true;
+                read_wheel_entries(L, -1, self, ring + 1, max_rings, fn, out);
+            }
+        } else {
+            out.labels.push_back(to_text(L, -1));
+            out.parents.push_back(parent);
+            out.pos.push_back(static_cast<int>(i));
+        }
+        lua_pop(L, 1);
+        if (out.labels.size() > kWheelTreeMaxItems) luaL_error(L, "%s: more than %d entries", fn, static_cast<int>(kWheelTreeMaxItems));
+    }
+}
+
+// Sub-entries need the core's wheel with rings (Kiln 1.0; emf.wheel_rings() says how many it shows).
+void need_wheel_rings(lua_State* L, const char* fn) {
+    const WheelTreeApi* t = wheel_tree();
+    if (!t || t->rings() < 2) luaL_error(L, "%s: entries with sub-entries need Kiln 1.0 or newer (emf.wheel_rings() is 1 here)", fn);
+}
+
+void push_path(lua_State* L, const std::vector<int>& path) {
+    lua_createtable(L, static_cast<int>(path.size()), 0);
+    for (size_t i = 0; i < path.size(); ++i) {
+        lua_pushinteger(L, path[i]);
+        lua_rawseti(L, -2, static_cast<lua_Integer>(i) + 1);
+    }
+}
+
+// emf.wheel_rings(): how many rings a wheel shows on this core (lua 1.44): 3 with Kiln's wheel, 1 where entries cannot
+// have sub-entries.
+int l_wheel_rings(lua_State* L) {
+    const WheelTreeApi* t = wheel_tree();
+    lua_pushinteger(L, t ? static_cast<lua_Integer>(std::max<uint32_t>(t->rings(), 1)) : 1);
+    return 1;
+}
+
 struct WheelSlot {
     Host::Impl* host;
     std::string id;
     int ref;
     uint64_t load;
+    WheelEntries entries;
 };
 
 void wheel_cb_body(EmfWorld* w, int choice, void* user) {
@@ -1992,9 +2064,16 @@ void wheel_cb_body(EmfWorld* w, int choice, void* user) {
         if (s->L && !s->paused && slot->load == s->loads) {
             lua_rawgeti(s->L, LUA_REGISTRYINDEX, slot->ref);
             push_world(s->L, *s, w);
-            if (choice >= 0) lua_pushinteger(s->L, choice + 1);
-            else lua_pushnil(s->L);
-            call_lua(*s, 2);
+            if (choice >= 0 && choice < static_cast<int>(slot->entries.labels.size())) {
+                // the place in the first ring (as before 1.44, when that was the only ring), then the whole path
+                const std::vector<int> path = slot->entries.path(choice);
+                lua_pushinteger(s->L, path.front());
+                push_path(s->L, path);
+            } else {
+                lua_pushnil(s->L);
+                lua_pushnil(s->L);
+            }
+            call_lua(*s, 3);
             ++s->generation;
             luaL_unref(s->L, LUA_REGISTRYINDEX, slot->ref);
         }
@@ -2010,29 +2089,10 @@ void wheel_cb(EmfWorld* w, int choice, void* user) {
     }
 }
 
-int l_wheel(lua_State* L) {
-    Script* s = script_of(L);
-    const char* title = luaL_optstring(L, 1, "");
-    luaL_checktype(L, 2, LUA_TTABLE);
-    const char* key = luaL_optstring(L, 3, "");
-    luaL_checktype(L, 4, LUA_TFUNCTION);
-    std::vector<std::string> labels;
-    const lua_Integer n = luaL_len(L, 2);
-    for (lua_Integer i = 1; i <= n; ++i) {
-        lua_rawgeti(L, 2, i);
-        labels.push_back(to_text(L, -1));
-        lua_pop(L, 1);
-    }
+// Opens `e` as a wheel: with sub-entries through the core's wheel with rings, else EmfApi::wheel_open.
+bool open_wheel_entries(const EmfApi* api, const WheelEntries& e, const char* title, uint32_t vk, EmfWheelCallback cb, void* user) {
     std::vector<const char*> items;
-    for (const auto& x : labels) items.push_back(x.c_str());
-    uint32_t vk = 0;
-    if (key[0]) {
-        const std::string k = key;
-        vk = emf::keys::parse_key(std::wstring(k.begin(), k.end()));
-        if (!vk) return luaL_error(L, "%s is not a key", key);
-    }
-    lua_pushvalue(L, 4);
-    auto* slot = new WheelSlot{s->host, s->id, luaL_ref(L, LUA_REGISTRYINDEX), s->loads};
+    for (const auto& x : e.labels) items.push_back(x.c_str());
     EmfWheel wh{};
     wh.size = sizeof wh;
     wh.title = title;
@@ -2040,9 +2100,33 @@ int l_wheel(lua_State* L) {
     wh.count = static_cast<uint32_t>(items.size());
     wh.hold_key = vk;
     wh.world_kind = EMF_WORLD_CLIENT;
-    wh.cb = wheel_cb;
-    wh.user = slot;
-    const bool ok = s->host->api->wheel_open && s->host->api->wheel_open(&wh);
+    wh.cb = cb;
+    wh.user = user;
+    if (e.nested) {
+        const WheelTreeApi* t = wheel_tree();
+        return t && t->open(&wh, e.parents.data());
+    }
+    return api->wheel_open && api->wheel_open(&wh);
+}
+
+int l_wheel(lua_State* L) {
+    Script* s = script_of(L);
+    const char* title = luaL_optstring(L, 1, "");
+    luaL_checktype(L, 2, LUA_TTABLE);
+    const char* key = luaL_optstring(L, 3, "");
+    luaL_checktype(L, 4, LUA_TFUNCTION);
+    WheelEntries entries;
+    read_wheel_entries(L, 2, -1, 1, 3, "emf.wheel", entries);
+    if (entries.nested) need_wheel_rings(L, "emf.wheel");
+    uint32_t vk = 0;
+    if (key[0]) {
+        const std::string k = key;
+        vk = emf::keys::parse_key(std::wstring(k.begin(), k.end()));
+        if (!vk) return luaL_error(L, "%s is not a key", key);
+    }
+    lua_pushvalue(L, 4);
+    auto* slot = new WheelSlot{s->host, s->id, luaL_ref(L, LUA_REGISTRYINDEX), s->loads, std::move(entries)};
+    const bool ok = open_wheel_entries(s->host->api, slot->entries, title, vk, wheel_cb, slot);
     if (!ok) {
         luaL_unref(L, LUA_REGISTRYINDEX, slot->ref);
         delete slot;
@@ -2550,24 +2634,23 @@ int l_on_world_setting_changed(lua_State* L) {
 // emf.wheel_section(group, title, labels, pick): the calling mod's section of `group` (replaced; an empty list or nil
 // removes it). emf.wheel_group(group, title, key): one wheel with every section; a pick runs the owner's `pick` with
 // the index into its own labels. The labels are kept as text here, so opening never calls into another mod's state.
+// Lua 1.44 (kiln#407): a section's entry may have sub-entries (one level: the group may add a ring of its own), and
+// where the core's wheel has rings, two or more sections open as a first ring of their titles.
 int l_wheel_section(lua_State* L) {
     Script* s = script_of(L);
     const std::string group = luaL_checkstring(L, 1);
     const std::string title = luaL_optstring(L, 2, "");
-    std::vector<std::string> labels;
+    WheelEntries entries;
     if (lua_istable(L, 3)) {
-        const lua_Integer n = luaL_len(L, 3);
-        for (lua_Integer i = 1; i <= n; ++i) {
-            lua_rawgeti(L, 3, i);
-            labels.push_back(to_text(L, -1));
-            lua_pop(L, 1);
-        }
+        read_wheel_entries(L, 3, -1, 1, 2, "emf.wheel_section", entries);
+        if (entries.nested) need_wheel_rings(L, "emf.wheel_section");
     } else if (!lua_isnoneornil(L, 3)) {
         return luaL_error(L, "wheel_section: the labels must be a list of texts (or nil to remove the section)");
     }
-    if (!labels.empty()) luaL_checktype(L, 4, LUA_TFUNCTION);
+    const bool empty = entries.labels.empty();
+    if (!empty) luaL_checktype(L, 4, LUA_TFUNCTION);
     int fresh = LUA_NOREF;
-    if (!labels.empty()) {
+    if (!empty) {
         lua_pushvalue(L, 4);
         fresh = luaL_ref(L, LUA_REGISTRYINDEX);
     }
@@ -2579,10 +2662,10 @@ int l_wheel_section(lua_State* L) {
         auto it = std::find_if(sections.begin(), sections.end(), [&](const WheelSection& x) { return x.script == s->id; });
         if (it != sections.end()) {
             if (it->load == s->loads) old = it->pick;  // a ref of an older load died with its state
-            if (labels.empty()) sections.erase(it);
-            else *it = WheelSection{s->id, s->loads, title, labels, fresh};
-        } else if (!labels.empty()) {
-            sections.push_back(WheelSection{s->id, s->loads, title, labels, fresh});
+            if (empty) sections.erase(it);
+            else *it = WheelSection{s->id, s->loads, title, entries.labels, fresh, entries.parents, entries.pos};
+        } else if (!empty) {
+            sections.push_back(WheelSection{s->id, s->loads, title, entries.labels, fresh, entries.parents, entries.pos});
         }
     }
     if (old != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, old);
@@ -2591,10 +2674,11 @@ int l_wheel_section(lua_State* L) {
 }
 
 struct GroupPick {
-    std::string script;  // the owning mod
-    uint64_t load;       // its load when the wheel opened: a pick after a reload is dropped
-    int index;           // 1-based index into the labels it had published then
-    std::string label;   // the label shown (without the section's title)
+    std::string script;     // the owning mod; empty: a section's title in the first ring (never picked)
+    uint64_t load = 0;      // its load when the wheel opened: a pick after a reload is dropped
+    int index = 0;          // 1-based index into the first level of the entries it had published then
+    std::string label;      // the label shown (without the section's title)
+    std::vector<int> path;  // the places within its own entries, from its first level down (1.44)
 };
 
 struct GroupSlot {
@@ -2607,6 +2691,7 @@ void group_cb_body(EmfWorld* w, int choice, void* user) {
     std::unique_ptr<GroupSlot> slot(static_cast<GroupSlot*>(user));
     if (choice < 0 || choice >= static_cast<int>(slot->picks.size())) return;  // cancelled
     const GroupPick& p = slot->picks[static_cast<size_t>(choice)];
+    if (p.script.empty()) return;  // a title: the wheel never picks it
     Script* s = slot->host->find(p.script);
     if (!s) return;
     std::lock_guard<std::recursive_mutex> l(s->m);
@@ -2624,7 +2709,8 @@ void group_cb_body(EmfWorld* w, int choice, void* user) {
     push_world(s->L, *s, w);
     lua_pushinteger(s->L, p.index);
     lua_pushlstring(s->L, p.label.data(), p.label.size());  // the mod can tell what was shown if its list moved
-    call_lua(*s, 3);
+    push_path(s->L, p.path);
+    call_lua(*s, 4);
     ++s->generation;
 }
 
@@ -2664,28 +2750,40 @@ int l_wheel_group(lua_State* L) {
     auto slot = std::make_unique<GroupSlot>();
     slot->host = s->host;
     slot->group = group;
-    std::vector<std::string> labels;
-    for (const auto& x : sections)
-        for (size_t i = 0; i < x.labels.size(); ++i) {
-            labels.push_back(sections.size() > 1 ? x.title + ": " + x.labels[i] : x.labels[i]);
-            slot->picks.push_back(GroupPick{x.script, x.load, static_cast<int>(i) + 1, x.labels[i]});
+    const WheelTreeApi* tree = wheel_tree();
+    const bool rings = tree && tree->rings() >= 2;  // the core's wheel has rings
+    const bool titles = rings && sections.size() > 1;  // then the first ring is the sections' titles
+    WheelEntries all;
+    for (const auto& x : sections) {
+        const int32_t base = static_cast<int32_t>(all.labels.size()) + (titles ? 1 : 0);
+        if (titles) {
+            all.labels.push_back(x.title.empty() ? x.script : x.title);
+            all.parents.push_back(-1);
+            all.nested = true;
+            slot->picks.push_back(GroupPick{});
         }
-    if (labels.empty() || labels.size() > 64) {  // the wheel takes 1-64 entries
+        WheelEntries own;  // the section as it was published, for the paths
+        own.labels = x.labels;
+        own.parents = x.parents;
+        own.pos = x.pos;
+        for (size_t i = 0; i < x.labels.size(); ++i) {
+            const int32_t parent = i < x.parents.size() ? x.parents[i] : -1;
+            const std::vector<int> path = i < x.pos.size() ? own.path(static_cast<int>(i)) : std::vector<int>{static_cast<int>(i) + 1};
+            if (parent >= 0) all.nested = true;
+            // without rings (a section published its sub-entries while the core had them) the list is flat, as before 1.44
+            std::string label = x.labels[i];
+            if (!rings && sections.size() > 1) label = x.title + ": " + label;
+            all.labels.push_back(std::move(label));
+            all.parents.push_back(!rings ? -1 : parent >= 0 ? base + parent : titles ? base - 1 : -1);
+            slot->picks.push_back(GroupPick{x.script, x.load, path.front(), x.labels[i], path});
+        }
+    }
+    if (!rings) all.nested = false;
+    if (all.labels.empty() || all.labels.size() > (all.nested ? kWheelTreeMaxItems : 64u)) {  // what a wheel takes
         lua_pushboolean(L, 0);
         return 1;
     }
-    std::vector<const char*> items;
-    for (const auto& x : labels) items.push_back(x.c_str());
-    EmfWheel wh{};
-    wh.size = sizeof wh;
-    wh.title = title;
-    wh.items = items.data();
-    wh.count = static_cast<uint32_t>(items.size());
-    wh.hold_key = vk;
-    wh.world_kind = EMF_WORLD_CLIENT;
-    wh.cb = group_cb;
-    wh.user = slot.get();
-    const bool ok = s->host->api->wheel_open && s->host->api->wheel_open(&wh);
+    const bool ok = open_wheel_entries(s->host->api, all, title, vk, group_cb, slot.get());
     if (ok) slot.release();  // the callback owns it now
     lua_pushboolean(L, ok);
     return 1;
@@ -3231,7 +3329,7 @@ void open_bindings(lua_State* L, Script&) {
                                    {"request_save", l_request_save}, {"teleport", l_teleport},
                                    {"on_world_setting_changed", l_on_world_setting_changed},
                                    {"on_event", l_on_event}, {"emits", l_emits},       {"emit", l_emit},
-                                   {"wheel", l_wheel},     {"wheel_section", l_wheel_section},
+                                   {"wheel", l_wheel},     {"wheel_section", l_wheel_section}, {"wheel_rings", l_wheel_rings},
                                    {"wheel_group", l_wheel_group}, {nullptr, nullptr}};
     luaL_setfuncs(L, fns, 0);  // into the emf table on top of the stack
     static const luaL_Reg ws_fns[] = {{"get", l_ws_get},     {"set", l_ws_set}, {"reset", l_ws_reset},

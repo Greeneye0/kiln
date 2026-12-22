@@ -40,6 +40,7 @@
 
 #include "emf/emf.hpp"
 #include "emf_internal.h"
+#include "../../lua/src/lua_host/wheel_api.h"
 #include "fork_child.h"
 #include "hud_service.h"
 #include "slow_parts.h"
@@ -121,6 +122,8 @@ struct UiWheel {
     uint32_t hold_key = 0;
     KilnUiWheelFn fn = nullptr;
     void* user = nullptr;
+    int tree_opens = 0;            // through wheel_open_tree (kiln#407)
+    std::vector<int32_t> parents;  // of the last one
 } g_wheel;
 KilnResult KILN_CALL u_wheel_open(KilnOwner owner, const KilnUiWheel* w, KilnUiWheelFn fn, void* user, KilnHandle* out) {
     if (!g_wheel.accept || g_wheel.open) return KILN_ERR_UNAVAILABLE;  // the overlay cannot draw it, or one is open
@@ -130,6 +133,24 @@ KilnResult KILN_CALL u_wheel_open(KilnOwner owner, const KilnUiWheel* w, KilnUiW
     g_wheel.title.assign(w->title.ptr, w->title.len);  // kiln.ui copies every string
     g_wheel.items.clear();
     for (uint32_t i = 0; i < w->count; ++i) g_wheel.items.emplace_back(w->items[i].ptr, w->items[i].len);
+    g_wheel.hold_key = w->hold_key;
+    g_wheel.fn = fn;
+    g_wheel.user = user;
+    *out = 1;
+    return KILN_OK;
+}
+KilnResult KILN_CALL u_wheel_open_tree(KilnOwner owner, const KilnUiWheelTree* w, KilnUiWheelFn fn, void* user, KilnHandle* out) {
+    if (!g_wheel.accept || g_wheel.open) return KILN_ERR_UNAVAILABLE;
+    g_wheel.open = true;
+    ++g_wheel.tree_opens;
+    g_wheel.owner = owner;
+    g_wheel.title.assign(w->title.ptr, w->title.len);
+    g_wheel.items.clear();
+    g_wheel.parents.clear();
+    for (uint32_t i = 0; i < w->count; ++i) {
+        g_wheel.items.emplace_back(w->items[i].label.ptr, w->items[i].label.len);
+        g_wheel.parents.push_back(w->items[i].parent);
+    }
     g_wheel.hold_key = w->hold_key;
     g_wheel.fn = fn;
     g_wheel.user = user;
@@ -222,6 +243,7 @@ struct Fixture {
         g_kui.wheel_open = &u_wheel_open;
         g_kui.wheel_close = &u_wheel_close;
         g_kui.wheel_active = &u_wheel_active;
+        g_kui.wheel_open_tree = &u_wheel_open_tree;
         g_kui.subscribe_frame = &u_subscribe_frame;
         g_kui.set_demand = &u_set_demand;
         g_kui.draw_text = &u_draw_text;
@@ -431,6 +453,77 @@ TEST_CASE("api v10: the wheel's choice reaches the mod after the next step of th
         CK(g_wheel_cb.user == &user);
         wheel_after_step(ws(), EMF_WORLD_SERVER);
         CK(g_wheel_cb.calls == 1);  // once
+    });
+}
+
+TEST_CASE("the wheel with sub-entries (the Lua host's private table, not EmfApi): parents reach kiln.ui's wheel_open_tree; bad trees and an older kiln.ui are refused (this file's own case)") {
+    in_child("wheel tree", [](ChildChecks& ck) {
+        Fixture f;
+        const auto* t = static_cast<const emf::lua::WheelTreeApi*>(wheel_tree_api());
+        CK(t && t->size == sizeof *t && t->version == 1);
+        CK(t->rings() == 3);
+        const char* items[] = {"Pets", "Wolf", "Call", "Tame"};
+        const int32_t parents[] = {-1, 0, 1, -1};
+        int user = 0;
+        EmfWheel w{};
+        w.size = sizeof(EmfWheel);
+        w.title = "Summons";
+        w.items = items;
+        w.count = 4;
+        w.hold_key = 0x47;
+        w.world_kind = EMF_WORLD_CLIENT;
+        w.cb = wheel_result_cb;
+        w.user = &user;
+        g_wheel_cb = {};
+        CK(t->open(&w, parents));
+        CK(g_wheel.tree_opens == 1);
+        CK(g_wheel.opens == 0);
+        CK(g_wheel.title == "Summons");
+        CK((g_wheel.items == std::vector<std::string>{"Pets", "Wolf", "Call", "Tame"}));
+        CK((g_wheel.parents == std::vector<int32_t>{-1, 0, 1, -1}));
+        CK(g_wheel.hold_key == 0x47);
+        wheel_ends(2);  // Pets / Wolf / Call: the entry's index, as wheel_open's choice
+        wheel_after_step(wc(), EMF_WORLD_CLIENT);
+        CK(g_wheel_cb.calls == 1);
+        CK(g_wheel_cb.choice == 2);
+        CK(g_wheel_cb.user == &user);
+        // every entry in the first ring: EMF's own wheel, through wheel_open
+        const int32_t flat[] = {-1, -1, -1, -1};
+        CK(t->open(&w, flat));
+        CK(g_wheel.tree_opens == 1);
+        CK(g_wheel.opens == 1);
+        wheel_ends(-1);
+        // refused: no parents, a parent that is not an earlier entry, a fourth ring, more than 256 entries
+        g_lines.clear();
+        CK(!t->open(&w, nullptr));
+        CK(logged("parents is NULL"));
+        const int32_t later[] = {-1, 2, 0, -1};
+        CK(!t->open(&w, later));
+        CK(logged("entry 1: its parent must be -1 or an earlier entry"));
+        const int32_t deep[] = {-1, 0, 1, 2};
+        CK(!t->open(&w, deep));
+        CK(logged("would be in a fourth ring"));
+        std::vector<const char*> many(257, "x");
+        std::vector<int32_t> many_parents(257, -1);
+        EmfWheel big = w;
+        big.items = many.data();
+        big.count = 257;
+        CK(!t->open(&big, many_parents.data()));
+        CK(logged("a wheel has 1 to 256 entries"));
+        big.count = 256;  // more than wheel_open's 64, in one ring: still EMF's wheel
+        CK(t->open(&big, many_parents.data()));
+        CK(g_wheel.opens == 2);
+        wheel_ends(-1);
+        CK(g_wheel.tree_opens == 1);  // none of the bad ones reached the overlay
+        // a kiln.ui whose table ends before wheel_open_tree: one ring, and sub-entries are refused
+        g_kui.header.size = offsetof(KilnUiApi, wheel_open_tree);
+        CK(t->rings() == 1);
+        CK(!t->open(&w, parents));
+        CK(logged("this kiln.ui has no wheel with sub-entries"));
+        CK(t->open(&w, flat));
+        wheel_ends(-1);
+        g_side = KILN_SIDE_SERVER;
+        CK(t->rings() == 1);
     });
 }
 

@@ -123,3 +123,112 @@ TEST_CASE("lua 1.9: a pick that raises pauses only its mod; its section leaves t
     r.fake.wheels[1].cb(kClient, 0, r.fake.wheels[1].user);
     CHECK(in_log(r.fake, "beasts picked 1"));
 }
+
+// ---- lua 1.44 (kiln#407): sub-entries, shown as outer rings where the core's wheel has them ----
+namespace {
+const char* kBeasts2 =
+    "emf.wheel_section('summons', 'Beasts', {{label = 'Wolf (out)', 'Dismiss', 'Attack'}, 'Bear'},\n"
+    "  function(w, i, l, p) emf.log('beasts picked ' .. i .. ' ' .. l .. ' [' .. table.concat(p, ',') .. ']') end)\n"
+    "emf.command('open', '', function() emf.log('opened ' .. tostring(emf.wheel_group('summons', 'Summons', 'B'))) end)\n"
+    "emf.command('rings', '', function() emf.log('rings ' .. emf.wheel_rings()) end)\n";
+const char* kUndead2 =
+    "emf.wheel_section('summons', 'Undead', {'Raise', 'Spirits'}, function(w, i, l, p) emf.log('undead picked ' .. i .. ' ' .. l .. ' [' .. table.concat(p, ',') .. ']') end)\n";
+}  // namespace
+
+TEST_CASE("lua 1.44: with rings, two sections open as a first ring of their titles; a pick gives the index, the label and the path") {
+    Rig r(L"wgroup5");
+    WheelRings rings;
+    add_script(r.dir, "beasts", kBeasts2);
+    add_script(r.dir, "undead", kUndead2);
+    Host host(&r.api, r.dir);
+    host.load_all();
+    REQUIRE(host.status("beasts") == "running");
+    r.run_command("beasts.rings");
+    CHECK(in_log(r.fake, "rings 3"));
+    r.run_command("beasts.open");
+    CHECK(in_log(r.fake, "opened true"));
+    REQUIRE(r.fake.wheels.size() == 1);
+    const auto w = r.fake.wheels[0];
+    CHECK(w.items == std::vector<std::string>{"Beasts", "Wolf (out)", "Dismiss", "Attack", "Bear", "Undead", "Raise", "Spirits"});
+    CHECK(w.parents == std::vector<int32_t>{-1, 0, 1, 1, 0, -1, 5, 5});  // titles, their entries, a wolf's two orders
+    w.cb(kClient, 3, w.user);  // Beasts / Wolf (out) / Attack
+    CHECK(in_log(r.fake, "beasts picked 1 Attack [1,2]"));
+    r.run_command("beasts.open");
+    r.fake.wheels[1].cb(kClient, 4, r.fake.wheels[1].user);  // Beasts / Bear
+    CHECK(in_log(r.fake, "beasts picked 2 Bear [2]"));
+    r.run_command("beasts.open");
+    r.fake.wheels[2].cb(kClient, 7, r.fake.wheels[2].user);  // Undead / Spirits
+    CHECK(in_log(r.fake, "undead picked 2 Spirits [2]"));
+    // a title is never picked by the wheel; if the core says so anyway, nothing runs
+    r.run_command("beasts.open");
+    r.fake.log.clear();
+    r.fake.wheels[3].cb(kClient, 0, r.fake.wheels[3].user);
+    CHECK(!in_log(r.fake, "picked"));
+}
+
+TEST_CASE("lua 1.44: with rings, one section adds no ring of its own: flat labels open as before, its sub-entries as a second ring") {
+    Rig r(L"wgroup6");
+    WheelRings rings;
+    add_script(r.dir, "undead", std::string(kUndead2) +
+                                    "emf.command('open', '', function() emf.log('opened ' .. tostring(emf.wheel_group('summons', 'Summons'))) end)\n");
+    {
+        Host host(&r.api, r.dir);
+        host.load_all();
+        r.run_command("undead.open");
+        REQUIRE(r.fake.wheels.size() == 1);
+        CHECK(r.fake.wheels[0].items == std::vector<std::string>{"Raise", "Spirits"});
+        CHECK(r.fake.wheels[0].parents.empty());  // through EmfApi::wheel_open, as on any core
+        r.fake.wheels[0].cb(kClient, 0, r.fake.wheels[0].user);
+        CHECK(in_log(r.fake, "undead picked 1 Raise [1]"));
+    }
+    Rig r2(L"wgroup7");
+    add_script(r2.dir, "beasts", kBeasts2);
+    Host host(&r2.api, r2.dir);
+    host.load_all();
+    r2.run_command("beasts.open");
+    REQUIRE(r2.fake.wheels.size() == 1);
+    CHECK(r2.fake.wheels[0].items == std::vector<std::string>{"Wolf (out)", "Dismiss", "Attack", "Bear"});
+    CHECK(r2.fake.wheels[0].parents == std::vector<int32_t>{-1, 0, 0, -1});
+    r2.fake.wheels[0].cb(kClient, 1, r2.fake.wheels[0].user);
+    CHECK(in_log(r2.fake, "beasts picked 1 Dismiss [1,1]"));
+}
+
+TEST_CASE("lua 1.44: without rings, sections stay the flat list of 1.9, and a section with sub-entries is an error a pcall can catch") {
+    Rig r(L"wgroup8");
+    add_script(r.dir, "beasts",
+               "emf.log('rings ' .. emf.wheel_rings())\n"
+               "local ok, why = pcall(emf.wheel_section, 'summons', 'Beasts', {{label = 'Wolf', 'Dismiss'}}, function() end)\n"
+               "emf.log('nested ' .. tostring(ok) .. ' ' .. tostring(why))\n"
+               "emf.wheel_section('summons', 'Beasts', {'Call Wolf'}, function(w, i, l, p) emf.log('beasts picked ' .. i .. ' [' .. table.concat(p, ',') .. ']') end)\n"
+               "emf.command('open', '', function() emf.wheel_group('summons', 'Summons') end)\n");
+    add_script(r.dir, "undead", kUndead2);
+    Host host(&r.api, r.dir);
+    host.load_all();
+    REQUIRE(host.status("beasts") == "running");
+    CHECK(in_log(r.fake, "rings 1"));
+    CHECK(in_log(r.fake, "nested false"));
+    CHECK(in_log(r.fake, "need Kiln 1.0"));
+    r.run_command("beasts.open");
+    REQUIRE(r.fake.wheels.size() == 1);
+    CHECK(r.fake.wheels[0].items == std::vector<std::string>{"Beasts: Call Wolf", "Undead: Raise", "Undead: Spirits"});
+    CHECK(r.fake.wheels[0].parents.empty());
+    r.fake.wheels[0].cb(kClient, 0, r.fake.wheels[0].user);
+    CHECK(in_log(r.fake, "beasts picked 1 [1]"));
+}
+
+TEST_CASE("lua 1.44: a section's sub-entries go one level deep (the group may add a ring); a table entry needs a label") {
+    Rig r(L"wgroup9");
+    WheelRings rings;
+    add_script(r.dir, "beasts",
+               "local ok, why = pcall(emf.wheel_section, 'summons', 'Beasts', {{label = 'Wolf', {label = 'Orders', 'Attack'}}}, function() end)\n"
+               "emf.log('deep ' .. tostring(ok) .. ' ' .. tostring(why))\n"
+               "ok, why = pcall(emf.wheel_section, 'summons', 'Beasts', {{'Wolf', 'Bear'}}, function() end)\n"
+               "emf.log('unnamed ' .. tostring(ok) .. ' ' .. tostring(why))\n");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    REQUIRE(host.status("beasts") == "running");
+    CHECK(in_log(r.fake, "deep false"));
+    CHECK(in_log(r.fake, "\"Orders\" has sub-entries in ring 3: here a wheel has at most 2"));
+    CHECK(in_log(r.fake, "unnamed false"));
+    CHECK(in_log(r.fake, "needs a label"));
+}

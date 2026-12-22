@@ -513,7 +513,7 @@ Kiln the functions still marked not yet below return what EMF's Lua guide docume
 | `emf.on_chat`, `emf.request_save` | v19 | full |
 | `emf.teleport` | `teleport` | full |
 | `emf.world_settings.get/set/reset/list`, `emf.on_world_setting_changed` | v21 | full |
-| `emf.wheel`, `emf.wheel_section`, `emf.wheel_group` | `wheel_open` | full; client input/drawing pending |
+| `emf.wheel`, `emf.wheel_section`, `emf.wheel_group` | `wheel_open` | full; client input/drawing pending. Lua 1.44's sub-entries are Kiln's own (not in EMF): they go through a private table to kiln.ui's `wheel_open_tree`, not through `EmfApi` |
 | `emf.window`, `emf.window_update`, `emf.window_close`, `emf.image` | v24, v26 | partial (as C) |
 | `emf.offer`, `emf.spawn_offer`, `emf.offer_remove`, `emf.offered` | v25, `offer_active` | full / partial / full / full |
 | `emf.net.channel(name, def)`, `.send(name, data)`, `.send_to(world, player, name, data)`, `.send_all(world, name, data)`, `.peer(world, player, name)` | v27 `net_channel`, `net_to_server`, `net_to_player`, `net_to_players`, `net_peer` | full implementation; host interop and server probe; joined-client checks pending |
