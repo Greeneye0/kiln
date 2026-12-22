@@ -47,6 +47,35 @@ internal static class UiModCalls
         return true;
     }
 
+    /// <summary>The caller of a member that reads back, changes or takes away what another member added for its caller (a
+    /// hint, a row, a mark, a HUD line): the owner <see cref="TryCaller(string, out ModContext?)"/> gave it, so a live mod's
+    /// own thread finds what it added there (1.0, the late-call plan's decision 3). False for every late shape, the retired
+    /// instance's own call included: such a member has no "is unloading" throw to keep, and the mod's entries went with its
+    /// unload. Any thread.</summary>
+    internal static bool TryOwner(string api, out ModContext? mod) => ModContext.TryCaller(api, null, out mod);
+
+    /// <summary><see cref="TryCaller(string, out ModContext?)"/> by the thread alone: null for a live mod's call off the tick,
+    /// not the mod its flow names. For a member that asks more first, as before 1.0 (the calling code, the mod its callbacks
+    /// are): the flow names only the mod whose thread it is, and comes last.</summary>
+    internal static bool TryThreadsMod(string api, out ModContext? mod)
+    {
+        if (!ModContext.TryCallerOrRetired(api, out mod)) return false;
+        if (mod is { Alive: false }) ModContext.LateCall(api, mod);  // on to its "the mod is unloading", logged as before
+        return true;
+    }
+
+    /// <summary>The file a member's <paramref name="path"/> names: absolute, or relative to the folder of the calling mod
+    /// (<paramref name="mod"/>, right from the member's caller check). With no mod on the thread 33.x looked beside the game
+    /// instead, so a file the mod's folder does not have is looked for there too.</summary>
+    internal static string FileOf(ModContext? mod, string path)
+    {
+        if (Path.IsPathRooted(path)) return path;
+        var full = Path.Combine(ModFiles.ContentDirectory(mod?.Info.Directory ?? AppContext.BaseDirectory), path);
+        if (!ModContext.FiledAsKilns(mod) || File.Exists(full)) return full;
+        var before = Path.Combine(ModFiles.ContentDirectory(AppContext.BaseDirectory), path);
+        return File.Exists(before) ? before : full;
+    }
+
     /// <summary>The native owner id of a mod (0 = Kiln's own).</summary>
     public static ulong OwnerId(ModContext? mod) => mod?.Owner ?? 0;
 

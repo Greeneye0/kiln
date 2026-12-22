@@ -78,7 +78,7 @@ public static partial class Ui
         [AnyThread]
         public static void Clear(EntityId entity)
         {
-            if (entity.IsNone || !ModContext.TryCaller("Ui.ShieldBars.Clear", out var mod)) return;
+            if (entity.IsNone || !UiModCalls.TryOwner("Ui.ShieldBars.Clear", out var mod)) return;
             ShieldBarsRuntime.SetSource(ShieldBarsRuntime.SourceOf(mod), mod, entity.Value, 0, 0);
         }
 
@@ -87,7 +87,7 @@ public static partial class Ui
         [AnyThread]
         public static void ClearAll()
         {
-            if (ModContext.TryCaller("Ui.ShieldBars.ClearAll", out var mod)) ShieldBarsRuntime.RemoveSource(ShieldBarsRuntime.SourceOf(mod));
+            if (UiModCalls.TryOwner("Ui.ShieldBars.ClearAll", out var mod)) ShieldBarsRuntime.RemoveSource(ShieldBarsRuntime.SourceOf(mod));
         }
 
         /// <summary>The shield <paramref name="entity"/> shows on this side, in health points (every mod's and status's,

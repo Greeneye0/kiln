@@ -228,6 +228,36 @@ public sealed unsafe class PadRumbleTests : IDisposable
         finally { mod.Retire(); load.Unload(); }
     }
 
+    // The code that calls names the owner before the thread's flow does, as in 0.2.0-dev.33.23: a library mod's code on a worker
+    // another mod started plays as the library, and StopAll (which always asked the calling code first) stops what it plays.
+    [Fact]
+    public void A_library_mods_code_on_another_mods_worker_plays_and_stops_as_the_library()
+    {
+        _backend.TickThreadId = Environment.CurrentManagedThreadId;  // the worker is off the tick, where the flow names a mod
+        var app = HostAccess.CreateContext(new ModInfo("pad-app", "App", "1.0", "."), 77, ".");
+        var library = HostAccess.CreateContext(new ModInfo("pad-library", "Library", "1.0", "."), 78, ".");
+        var load = new System.Runtime.Loader.AssemblyLoadContext("pad-library", isCollectible: true);
+        try
+        {
+            var code = load.LoadFromAssemblyPath(typeof(PadWorker).Assembly.Location);
+            ModContext.Remember(code, library);
+            var run = code.GetType(typeof(PadWorker).FullName!)!.GetMethod(nameof(PadWorker.PlayAndStop))!;
+            var flow = ModAttribution.Enter(app);
+            Task<bool> work;
+            // a thread of its own: waiting for a pool task could run it here, on the tick
+            try { work = Task.Factory.StartNew(() => (bool)run.Invoke(null, null)!, TaskCreationOptions.LongRunning); }
+            finally { ModAttribution.Restore(flow); }
+#pragma warning disable xUnit1031  // this class is unsafe: no await here
+            Assert.True(work.GetAwaiter().GetResult());
+#pragma warning restore xUnit1031
+            var got = Got();
+            Assert.StartsWith("play owner 78 ", got[0]);
+            Assert.Equal("stop_owner 78", got[1]);
+            Assert.StartsWith("play owner 78 ", got[2]);
+        }
+        finally { app.Retire(); library.Retire(); load.Unload(); }
+    }
+
     // 0.2.0-dev.33.4: PlayTail and StopAllTail are only a call of the API, so a tail call in a Release build (no frame of their
     // own). The mod whose entry started the worker is what names them then (ModAttribution); no attribute on the fixture.
     [Fact]

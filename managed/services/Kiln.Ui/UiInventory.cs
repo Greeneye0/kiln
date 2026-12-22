@@ -396,7 +396,7 @@ internal static unsafe class UiInventoryBridge
     // ---- hovered ----
     internal static VisibleSlot? Hovered()
     {
-        if (!ModContext.TryCaller("Ui.Inventory.Hovered", out var mod)) return null;  // a late read reads nothing, not as Kiln's own
+        if (!UiModCalls.TryOwner("Ui.Inventory.Hovered", out var mod)) return null;  // a late read reads nothing, not as Kiln's own
         var t = UiInventoryNative.T;
         if (t == null) return null;
         UiInventoryNative.Hit h = default;
@@ -529,18 +529,18 @@ internal static unsafe class UiInventoryBridge
 
     // a late call reads and changes nothing: Kiln's own marks (no mod) are not its
     internal static SlotMark? MarkOf(EntityId item) =>
-        ModContext.TryCaller("Ui.Inventory.MarkOf", out var mod) && Marks.TryGetValue((mod, item.Value), out var mark) ? mark : null;
+        UiModCalls.TryOwner("Ui.Inventory.MarkOf", out var mod) && Marks.TryGetValue((mod, item.Value), out var mark) ? mark : null;
 
     internal static void Unmark(EntityId item)
     {
-        if (!ModContext.TryCaller("Ui.Inventory.Unmark", out var mod)) return;
+        if (!UiModCalls.TryOwner("Ui.Inventory.Unmark", out var mod)) return;
         Marks.TryRemove((mod, item.Value), out _);
         StopDrawingIfIdle();
     }
 
     internal static void ClearMarks()
     {
-        if (ModContext.TryCaller("Ui.Inventory.ClearMarks", out var mod)) ClearMarksOf(mod);
+        if (UiModCalls.TryOwner("Ui.Inventory.ClearMarks", out var mod)) ClearMarksOf(mod);
     }
 
     private static void ClearMarksOf(ModContext? mod)

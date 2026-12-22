@@ -1109,7 +1109,7 @@ public static partial class Hud
     public static void Remove(string id)
     {
         // a mod removes only its own line (Kiln's own code only Kiln's): never another mod's, nor the next load's of that id
-        if (!ModContext.TryCaller("Hud.Remove", out var mod)) return;
+        if (!UiModCalls.TryOwner("Hud.Remove", out var mod)) return;
         if (UiEngine.FindHud(id) is { } l && ReferenceEquals(l.Owner, mod)) UiEngine.RemoveHud(l);
     }
 

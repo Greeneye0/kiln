@@ -399,7 +399,7 @@ public static partial class Ui
         public static void ClearOutlines()
         {
             // a late call clears nothing: Kiln's own outlines (no mod) are not its
-            if (ModContext.TryCaller("Ui.World.ClearOutlines", out var mod)) WorldOutlines.ClearOf(mod, OutlineReason.Removed);
+            if (UiModCalls.TryOwner("Ui.World.ClearOutlines", out var mod)) WorldOutlines.ClearOf(mod, OutlineReason.Removed);
         }
     }
 }

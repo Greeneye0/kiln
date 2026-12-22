@@ -214,7 +214,7 @@ public static unsafe partial class PadInput
         var caller = System.Reflection.Assembly.GetCallingAssembly();
         // a late call subscribes nothing, not even as Kiln's own: no mod on the thread under a gone mod's flow, or the code of
         // a boot author after its OnBoot (a retired mod's own call keeps the "the mod is unloading" refusal)
-        if (!UiModCalls.TryCaller("PadInput.OnTouchpad", out var mod)) return UiModCalls.Nothing();
+        if (!UiModCalls.TryThreadsMod("PadInput.OnTouchpad", out var mod)) return UiModCalls.Nothing();
         if (!UiNative.InputHasTouch) throw new KilnUnavailableException(TouchpadCapability, PadTouchPump.NoTouchTable);
         mod ??= ModContext.OwnerOfAssembly(caller) ?? ModContext.OwnerOf(handler) ?? ModAttribution.Calling("PadInput.OnTouchpad", caller);
         if (UiModCalls.Late("PadInput.OnTouchpad", mod)) return UiModCalls.Nothing();
