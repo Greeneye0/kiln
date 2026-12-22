@@ -58,6 +58,8 @@ public sealed partial class BlocksAbilitiesTestMod
         Blocks.Define("mend-self", new AbilityBlock { Name = "Mend Self", Delivery = new ChainBlock { Jumps = 0, Targets = DeliveryTargets.AllyOrSelf, Effects = [new EffectBlock { Applies = mark }] } });
         Blocks.Define("ally", new AbilityBlock { Name = "Ally", Delivery = new SummonBlock { Template = "Enemy_Vukah_Melee", Side = Faction.PlayerAlly, Ahead = 2, Seconds = 60, Style = new SummonStyle { Scale = 0.7 } } });
         Blocks.Define("held", new SpellBlock { Name = "Held Beam", Cast = new CastBlock { Channel = new ChannelBlock { ManaPerSecond = 15 }, Charges = 0 }, Delivery = new BeamBlock { Range = 25, Width = 1.5f, TickEvery = 0.25, Effects = [Fire(40)] } });
+        // 1.0: a held beam with a charge-up of its own and no Shroud Fatigue
+        Blocks.Define("held-own", new SpellBlock { Name = "Held Water Beam", Cast = new CastBlock { Channel = new ChannelBlock { ManaPerSecond = 15, ShroudFatigue = false }, Vfx = new VfxRef("game:VFX_Ability_Casting_Water") { Tint = "#40c0ff" }, Charges = 0 }, Delivery = new BeamBlock { Range = 25, Width = 1.5f, TickEvery = 0.25, Effects = [Fire(42)] } });
         Blocks.Define("self-buff", new AbilityBlock { Name = "Self Buff", Delivery = new SelfBlock { Effects = [new EffectBlock { Applies = mark }] }, OnCast = [new EffectBlock { Heal = 1 }] });
         Blocks.Define("hunt", new AbilityBlock { Name = "Hunt", Aim = AbilityTargeting.NearestEnemy, Range = 30, Delivery = new ProjectileBlock { Speed = 20, OnHit = [new EffectBlock { Damage = Damage.Fire(28) }], Homing = new HomingBlock { TurnSpeed = 80 } } });
         // its own number: flying straight at the same enemy, it can land too, and the homing flight's hits are counted by theirs

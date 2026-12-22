@@ -237,6 +237,7 @@ enum: View, Ground
 
 ## ChannelBlock `0.2.56` — A held cast (`CastBlock.Channel`): the game's own channel, as its Shroud Beam's.
 - `ManaPerSecond { get; init; } -> int` — Mana each second the cast is held, 0 or more.
+- `ShroudFatigue { get; init; } -> bool?` `upcoming` — Whether holding the cast brings Shroud Fatigue (the game takes Time in the Shroud from the caster).
 
 ## ClientsLevel — What a mod asks of players' games, lowest first: nothing, Kiln (definitions by the content sync), the mod itself (its own assets).
 enum: None, Kiln, Mod

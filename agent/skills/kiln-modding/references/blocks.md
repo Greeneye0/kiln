@@ -231,7 +231,9 @@ before the first commit and on a dedicated server), and `UiDemandRegistration.Fi
 - **Held spell**: `SpellBlock.Cast.Channel = new ChannelBlock { ManaPerSecond = 16 }` + a `BeamBlock`. The game's channel
   motion and Shroud Beam item; the beam is the game's follow-beam (camera aim, stops at the first wall, VFX to its end, lives
   while held), hitting what it touches once every `TickEvery`. Mana is paid twice a second (half each). Only spells, only
-  beams; no `ManaCost`/`ReleaseAt`/`Seconds` with it. Docs: docs/kiln/modding/blocks.md "Held spells".
+  beams; no `ManaCost`/`ReleaseAt`/`Seconds` with it. Since 1.0.0: `Cast.Vfx` replaces its charge-up effect, and
+  `Channel.ShroudFatigue` (`bool?`; left out: false for a mod made for API 1.0.0+, true for 0.x) says whether it brings Shroud
+  Fatigue as the Shroud Beam does. Docs: docs/kiln/modding/blocks.md "Held spells".
 - **Zones**: `Shape = AreaShape.Line` (`Length`, `Width`) or `AreaShape.Ring` (`Radius`, `Inner`); `FollowsCaster = true`
   (aura); `Moves = new ZoneMotion { Speed, Toward = ZoneToward.Forward | NearestEnemy, SeekRange }`; `OnStart` (first hit's
   burst before `Effects`). `ZoneToward.Aim` (+ `AimRange`) drifts toward the caster's aim point (kiln.AimPoint). Circle
