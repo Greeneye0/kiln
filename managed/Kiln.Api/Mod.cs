@@ -431,8 +431,8 @@ public sealed class ModContext
             return LiveByInfo.TryGetValue(info, out var weak) && weak.TryGetTarget(out var mod) && mod.Alive ? mod : null;
     }
 
-    /// <summary>Another instance of <paramref name="mod"/> (the same id and side) runs, or ran since this one retired: a reload
-    /// of it. What the retired instance still saves then gives way to what that one saves or saved (Kiln.Saves). A boot author's
+    /// <summary>A later instance of <paramref name="mod"/> (the same id and side) runs, or ran since this one retired: a reload
+    /// of it. An older one that still runs (the mod's GameStart registry author) is none. What the retired instance still saves then gives way to what that one saves or saved (Kiln.Saves). A boot author's
     /// context whose OnBoot returned runs nothing and does not count. Any thread.</summary>
     internal static bool Replaced(ModContext mod)
     {
@@ -441,7 +441,7 @@ public sealed class ModContext
             if (NewestRetired.TryGetValue((mod.Info.Id, mod.Info.Side), out var newest) && newest > mod._order) return true;
             foreach (var (info, weak) in LiveByInfo)
                 if (info.Side == mod.Info.Side && string.Equals(info.Id, mod.Info.Id, StringComparison.Ordinal) &&
-                    weak.TryGetTarget(out var other) && !other.Gone && !ReferenceEquals(other, mod))
+                    weak.TryGetTarget(out var other) && !other.Gone && other._order > mod._order)
                     return true;
         }
         return false;
