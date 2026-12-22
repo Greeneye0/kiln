@@ -61,14 +61,16 @@ struct Canvas {
     uint32_t serial = 0;  // never 0 and never another canvas's: a canvas removed and set again has a new one
     EmfCanvas spec{};
     CmdList cmds;
+    uint64_t by = 0;  // the calling mod's own KilnOwner at its last set or draw (0: it has none)
 };
 
 class CanvasStore {
 public:
     enum class SetResult { Ok, Replaced, Removed, BadId, BadNumbers, Full, Taken, NotFound };
-    SetResult set(const std::string& owner, const char* id, const EmfCanvas* c);  // null c removes
+    SetResult set(const std::string& owner, const char* id, const EmfCanvas* c, uint64_t by = 0);  // null c removes
     // False when the canvas is not the owner's (or there is none); *kept: the commands kept.
-    bool draw(const std::string& owner, const char* id, const EmfCanvasCmd* cmds, uint32_t count, uint32_t* kept);
+    bool draw(const std::string& owner, const char* id, const EmfCanvasCmd* cmds, uint32_t count, uint32_t* kept,
+              uint64_t by = 0);
     size_t remove_owner(const std::string& owner);
     size_t clear();
     // What the lists are drawn from changed as a whole (the world went): the next reader reads again. Nothing without a canvas.

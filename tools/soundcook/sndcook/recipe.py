@@ -32,6 +32,7 @@ from kfc.refl import TypeDb
 from kfc.util import guid_bytes, guid_text
 
 from . import cookpaths as CP
+from . import gamesounds as GS
 from . import pcm as P
 from . import res as R
 from . import validate as V
@@ -331,10 +332,13 @@ def _load_inputs(c):
         elif isinstance(v, dict):
             for x in v.values():
                 scan(x)
+    own_guids = set()   # inputs that name what a step itself cooks, not one of a cue's takes
     for _, st in own_steps(c.doc):
         scan(st)
         if st.get("base"):
             used.add(st["base"])
+        if str(st.get("guid", "")).startswith("@"):
+            own_guids.add(st["guid"][1:])
     report = {}
     for iid in sorted(used):
         spec = c.doc.get("inputs", {}).get(iid)
@@ -356,6 +360,8 @@ def _load_inputs(c):
             inp.update(available=True, sha256=sha256(data), layout=f"0x{c.t.get(tname)['layout']:08x}")
         elif g.side == "server" and tname in R.CLIENT_ONLY:
             inp["why"] = "client-only type: a dedicated server has no sounds"
+        elif g.side == "client" and tname == R.SOUND and iid not in own_guids and GS.had(inp["guid"]):
+            inp["why"] = "not in this game build"    # a cue's take: the cue goes on without it
         else:
             raise RecipeError(f"input {iid}: {inp['guid']} {tname} is not in {g.kfc.path} (game update or wrong side?)")
         c.inputs[iid] = inp
@@ -638,6 +644,20 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
                 desc["avoidRepeatingLastX"] = max(0, min(2, len(desc["entries"]) - 1))
         for x in cu.get("add") or []:
             desc["entries"].append(R.entry(*take_guid(x, what)))
+        # a game update can take one of the game's sounds away: the cue goes on with the takes that are left, and says so.
+        # Only a sound the game has had (gamesounds): any other missing take is a mistake and fails below
+        absent = {e["value"]["sound"] for e in desc["entries"] if known(e["value"]["sound"]) is False}
+        gone = sorted(g for g in absent if GS.had(g))
+        left = [e for e in desc["entries"] if e["value"]["sound"] not in gone]
+        if gone and left:
+            desc["entries"] = left
+            desc["avoidRepeatingLastX"] = min(desc["avoidRepeatingLastX"], len(left) - 1)
+            warns.append(f"this game build no longer has {len(gone)} of the game's sounds the cue names; "
+                         f"it plays without: {', '.join(gone)}")
+        elif gone:
+            warns.append(f"this game build has none of the cue's takes left: {', '.join(gone)}")
+        if absent - set(gone):
+            warns.append(f"not a sound of the game or of this recipe (a mistyped GUID?): {', '.join(sorted(absent - set(gone)))}")
         data = R.encode(t, R.CUE, desc)
         ks = {e["value"]["sound"]: known(e["value"]["sound"]) for e in desc["entries"]}
         checks, w2, back = V.cue(t, data, ks)

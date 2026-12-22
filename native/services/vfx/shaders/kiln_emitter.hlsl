@@ -34,6 +34,26 @@ bool kSpawn(KilnParticle p, uint childStateSize, inout uint rng)
     return true;
 }
 
+// What one burst asks for: the block's burst times the play's "count" (KX_COUNT, at most KX_MAX_FACTOR times).
+// - One particle stays one at a small count. It is gone at 0 only.
+// - What a count above 1 adds comes only as far as maxCount has room now. If it waited for room, it would play later as a second wave.
+//   The block's own burst waits as it always did, so nothing changes for a count of 1 or less.
+uint kBurst(KilnParticle p, float count, uint waiting)
+{
+    uint block = kParamU(p.params + KE_BURST);
+    if (block == 0u || count <= 0.0f)
+        return 0u;
+    uint burst = max((uint)min((float)block * count + 0.5f, 1048576.0f), 1u);
+    if (burst <= block || p.emitterIndex >= kUpdateU(KU_EMITTER_STATE_COUNT))
+        return burst;
+    // The child's free list, not maxCount less the particle counter: the game's own roots count one down on emitter 0 each time one ends
+    // (docs/re/vfx.md §3.5), so that counter can be too low, and what has no room would wait again. Only this root takes from the list.
+    uint child = g_emitterStates.Load(p.emitterIndex * KM_STRIDE + KM_PARTICLE_CHUNK) * KC_STRIDE;
+    uint room = kCounter(g_chunkUpdate.Load(child + KC_FREE_COUNTER));
+    room -= min(waiting, room);
+    return min(burst, max(block, room));
+}
+
 [numthreads(32, 1, 1)]
 void cs_main(uint3 id : SV_DispatchThreadID)
 {
@@ -44,18 +64,20 @@ void cs_main(uint3 id : SV_DispatchThreadID)
     uint  flags    = kParamU(p.params + KE_FLAGS);
     float duration = kParamF(p.params + KE_DURATION);
     float delay    = kParamF(p.params + KE_DELAY);
-    // The per-play "count" scales burst and rate (KX_COUNT, at most KX_MAX_FACTOR times).
-    float count    = kPlay(p.instance).count;
+    KilnPlay play  = kPlay(p.instance);
+    float count    = play.count;
     float rate     = kParamF(p.params + KE_RATE) * count;
-    uint  burst    = (uint)min((float)kParamU(p.params + KE_BURST) * count + 0.5f, 1048576.0f);
+    // The emitter's clock: the game's time, or the play's speed times that. Everything below counts in it, so nothing jumps when the speed changes.
+    bool  scaled   = (flags & KE_FLAG_SPEED_TIME) != 0;
+    float pace     = scaled ? play.speed : 1.0f;
     uint  childSize = min(kParamU(p.params + KE_CHILD_STATE) & ~3u, (uint)KILN_VFX_MAX_CHILD_STATE);
 
     bool  first   = p.tick == 0;
-    float start   = first ? kPlayAge(p.instance) : 0.0f;   // the play's "age"
+    float start   = first ? kPlayAge(p.instance) * pace : 0.0f;   // the play's "age"
     float age     = first ? start : kStateF(p.state + KE_S_AGE);
     float accum   = first ? 0.0f : kStateF(p.state + KE_S_ACCUM);
-    uint  pending = first ? burst : kStateU(p.state + KE_S_PENDING);
-    float dt      = kUpdateF(KU_TIME_STEP);
+    uint  pending = first ? kBurst(p, count, 0u) : kStateU(p.state + KE_S_PENDING);
+    float dt      = kUpdateF(KU_TIME_STEP) * pace;
 
     bool active = (kInstU(p.instance, KI_FLAGS) & KI_FLAG_ACTIVE) != 0;
     bool loops  = (flags & KE_FLAG_LOOP) != 0 && duration > 0.0f;
@@ -72,13 +94,17 @@ void cs_main(uint3 id : SV_DispatchThreadID)
         if (running >= 0.0f) {
             bool emitting = duration <= 0.0f || running < duration;
             if (!emitting && loops) {
-                age -= duration;
-                pending = min(pending + burst, (uint)KILN_VFX_MAX_ACCUM);
+                age -= scaled ? floor(running / duration) * duration : duration;   // at a high speed one tick can hold several loops: one burst for all
+                pending = min(pending + kBurst(p, count, pending), (uint)KILN_VFX_MAX_ACCUM);
                 emitting = true;
             }
-            if (emitting)
-                accum = min(accum + max(rate, 0.0f) * dt, (float)KILN_VFX_MAX_ACCUM);
-            else if (pending == 0)
+            // Above the game's pace a tick can reach far past the end (or hold all of a short emission): only the part inside counts.
+            float span = dt;
+            if (pace > 1.0f)
+                span = clamp((loops || duration <= 0.0f ? running : min(running, duration)) - max(running - dt, 0.0f), 0.0f, dt);
+            if (emitting || pace > 1.0f)
+                accum = min(accum + max(rate, 0.0f) * span, (float)KILN_VFX_MAX_ACCUM);
+            if (!emitting && pending == 0)
                 alive = false;   // one-shot finished: the emitter goes, its particles live on
         }
         if (p.phase != KP_DRAW_ONLY && running >= 0.0f) {

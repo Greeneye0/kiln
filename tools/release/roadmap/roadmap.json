@@ -8827,6 +8827,20 @@
           "kind": "improved"
         },
         {
+          "title": "Aiming while you sit on a mod's mount",
+          "text": "While a mod held your character in a pose, such as a rider in the saddle, the right mouse button ended the pose and a bow or staff never aimed. Now it aims.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Mod sounds survive a game update",
+          "text": "When a game update removed a sound that a mod uses, none of that mod's sounds could be prepared. Now only the missing one is left out.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
           "title": "One launcher at a time",
           "text": "Starting the launcher while it already runs now shows the running one. Before, a second full window could open.",
           "area": "launcher",

@@ -12,6 +12,7 @@
     soundcook.py build-native            build kiln-soundcook (tools/soundcook/native/build.sh)
     soundcook.py blocks MODDIR [--check]  write the sound blocks of MODDIR/blocks/*.json into its assets/cook.json
                                          (sndcook/blocks.py); then cook that recipe as any other
+    soundcook.py --game DIR game-sounds  add DIR's sounds to types/game-sounds.bin (Kiln's own upkeep, every game update)
 
 A mod ships its own audio and assets/cook.json, never game data. The cook runs on the player's machine (today this
 script, later the launcher) and writes assets/cooked/ (gitignored), which the committed assets/assets.json names.
@@ -32,7 +33,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "kfc"))
 
 from kfc import sound as S  # noqa: E402
-from sndcook import blocks as SB, pcm as P, recipe, res as R  # noqa: E402
+from sndcook import blocks as SB, gamesounds, pcm as P, recipe, res as R  # noqa: E402
 from sndcook.native import Native, NativeError, build  # noqa: E402
 
 DEFAULT_GAME = Path.home() / ".local/share/Steam/steamapps/common/Enshrouded"
@@ -194,6 +195,15 @@ def cmd_build_native(a):
     return 0
 
 
+def cmd_game_sounds(a):
+    try:
+        there, new, total = gamesounds.add(a.game)
+    except (OSError, ValueError) as e:
+        raise recipe.RecipeError(str(e))
+    print(f"{gamesounds.FILE}: {there} sounds in this game, {new} new, {total} on the list")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="soundcook.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--game", default=str(DEFAULT_GAME))
@@ -222,6 +232,7 @@ def main(argv=None):
     p.add_argument("--blob")
     p.add_argument("-o")
     sub.add_parser("build-native")
+    sub.add_parser("game-sounds", help="add --game's sounds to types/game-sounds.bin (every game update; sndcook/gamesounds.py)")
     p = sub.add_parser("blocks", help="write the sound blocks of MODDIR/blocks/*.json into its assets/cook.json")
     p.add_argument("mod_dir")
     p.add_argument("--mod", help="mod id when the build has not written kiln.mod.json yet")
@@ -229,7 +240,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         return {"recipe": cmd_recipe, "convert": cmd_convert, "info": cmd_info, "wav": cmd_wav,
-                "build-native": cmd_build_native, "blocks": cmd_blocks}[a.cmd](a)
+                "build-native": cmd_build_native, "blocks": cmd_blocks, "game-sounds": cmd_game_sounds}[a.cmd](a)
     except (recipe.RecipeError, NativeError, P.PcmError, SB.BlocksError) as e:
         print(f"soundcook: {e}", file=sys.stderr)
         return 2

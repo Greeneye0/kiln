@@ -126,4 +126,21 @@ public sealed partial class WaterTests
         Assert.True(redo!.Complete, redo.Reason);
         Assert.Equal(full, Wet(f));
     }
+
+    // Its water takes several ticks, and the mod's own scheduler is gone by then.
+    [Fact]
+    public async Task An_undo_asked_from_OnUnload_finishes_its_water_too()
+    {
+        using var kiln = Start(out var f);
+        var mod = kiln.Load<LateBuildFixture>(new ModManifest("water-cleanup"));
+        kiln.Step(2);
+        Assert.True((await kiln.As(mod, () => Water.Fill(BasinBox, new() { ColumnsPerStep = 256 }))).Ok);
+        Assert.Equal(BasinUnits, Total(f));
+        AppContext.SetData(LateBuildFixture.Cleanup, (Action)(() => _ = Build.Undo()));
+        try { kiln.Unload(mod, checkCollected: false); }
+        finally { AppContext.SetData(LateBuildFixture.Cleanup, null); }
+        kiln.StepUntil(() => Total(f) == 0, 20);
+        kiln.Step(2);
+        Assert.Empty(Build.History("water-cleanup"));
+    }
 }

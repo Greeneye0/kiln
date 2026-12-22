@@ -15,7 +15,8 @@ internal sealed partial class JournalEntry
     private const int BucketCells = 32;
 
     private Dictionary<(int X, int Y, int Z), List<int>>? _buckets;
-    private int _bucketed;  // Cells[0.._bucketed) are in _buckets (Cells only grows: AddCells is its one writer)
+    private int _bucketed;  // Cells[0.._bucketed) are in _buckets (Cells only grows where it is indexed: AddCells is its one
+    // writer; DropCells is for a reversal's Literal record, which composes nothing and so is never indexed)
     private List<int>? _candidates;
 
     // The indices of the patches whose box shares a bucket with box, ascending and once each; null: scan every patch.
@@ -50,6 +51,20 @@ internal sealed partial class JournalEntry
             if (found[i] != found[unique - 1]) found[unique++] = found[i];
         found.RemoveRange(unique, found.Count - unique);
         return found;
+    }
+
+    // Whether the reversal of this entry puts something solid into the cell (a box of one).
+    internal bool PutsSolid(CellBox cell)
+    {
+        var candidates = Candidates(cell);
+        for (int k = 0, n = candidates?.Count ?? Cells.Count; k < n; k++)
+        {
+            var (box, before, after) = Cells[candidates?[k] ?? k];
+            if (cell.X < box.X || cell.X >= box.End.X || cell.Y < box.Y || cell.Y >= box.End.Y || cell.Z < box.Z || cell.Z >= box.End.Z) continue;
+            var i = box.Index(cell.X - box.X, cell.Y - box.Y, cell.Z - box.Z);
+            if (before[i].IsSolid && before[i] != after[i]) return true;
+        }
+        return false;
     }
 
     private static ((int X, int Y, int Z) Lo, (int X, int Y, int Z) Hi) Buckets(CellBox b) =>

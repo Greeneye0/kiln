@@ -30,6 +30,7 @@
 #define KE_BLOCK_SIZE      32
 
 #define KE_FLAG_LOOP        1   // restart after KE_DURATION (needs KE_DURATION > 0)
+#define KE_FLAG_SPEED_TIME  2   // the emitter's clock runs at the play's speed (KX_SPEED): delay, duration, rate and loops ("time": "speed", since 1.0)
 
 // State of a kiln_emitter entry (stateSizeInBytes = KE_STATE_SIZE, after the game's 20-byte VfxBaseParticleState).
 #define KE_S_AGE           20   // f32

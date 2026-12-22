@@ -96,8 +96,21 @@ internal sealed record WaterPatch(CellBox Box, ushort[] Before, ushort[] After)
     // Signed credit is bounded to what this operation actually changed, not every flow visible in its after-sample.
     // Default is for reversal patches, whose before/after describe an actual per-cell write.
     internal readonly int[] Credits = Before.Zip(After, (b, a) => (int)a - b).ToArray();
+    // Non-null only when one patch holds both additions and removals (composed grouped edits in one column): keeps each
+    // cell's direction after the draw pass consumes its credits, so the pour sweep never mistakes a drawn cell for a poured one.
+    internal sbyte[]? Directions { get; private set; }
     // The edit's own rules, re-applied before every undo or redo write. Composed patches keep every contributing edit's.
     internal WaterRules[] Rules { get; set; } = [];
+
+    internal void UpdateDirections()
+    {
+        bool pos = false, neg = false;
+        foreach (var c in Credits) { pos |= c > 0; neg |= c < 0; }
+        if (!pos || !neg) { Directions = null; return; }
+        var d = Directions ?? new sbyte[Credits.Length];
+        for (var i = 0; i < Credits.Length; i++) d[i] = Credits[i] > 0 ? (sbyte)1 : Credits[i] < 0 ? (sbyte)-1 : (sbyte)0;
+        Directions = d;
+    }
 }
 // What a reversal re-checks: the edit's actor, its InBases/RespectZones flags and the bases its BasePermission allowed
 // (null: no predicate). Never the mod's predicate itself, which would pin the mod's code after an unload.

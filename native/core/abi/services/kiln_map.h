@@ -430,7 +430,8 @@ enum {
 /* KilnMapCanvasInfo.state (canvas_info) */
 enum {
     KILN_MAP_CANVAS_OFF = 0u,      /* not drawn and will not be: reason says why (feature off, faulted, a server) */
-    KILN_MAP_CANVAS_WAITING = 1u,  /* will draw once the game shows the play HUD (no world, another screen, map not ready) */
+    KILN_MAP_CANVAS_WAITING = 1u,  /* will draw once the game shows the play HUD (no world, another screen, map not ready),
+                                    * or once the frame's draw limit has room for it (why says which) */
     KILN_MAP_CANVAS_DRAWN = 2u,    /* terrain submitted in the last UI frame (frame, visible, units_per_metre set) */
     KILN_MAP_CANVAS_SKIPPED = 3u,  /* hidden by its flags, or its rectangle is outside the UI canvas */
 };
@@ -439,7 +440,13 @@ enum {
     KILN_MAP_CANVAS_WHY_NONE = 0u, KILN_MAP_CANVAS_WHY_UNAVAILABLE = 1u, KILN_MAP_CANVAS_WHY_NO_FRAME = 2u,
     KILN_MAP_CANVAS_WHY_NOT_PLAYING = 3u, KILN_MAP_CANVAS_WHY_SCREEN = 4u, KILN_MAP_CANVAS_WHY_HIDDEN = 5u,
     KILN_MAP_CANVAS_WHY_MAP_NOT_READY = 6u, KILN_MAP_CANVAS_WHY_FAULTED = 7u, KILN_MAP_CANVAS_WHY_OFF_SCREEN = 8u,
-    KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS = 9u
+    KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS = 9u,
+    /* since 1.0: the game can clip only so much in one frame, so all canvases share one limit, and this one did not fit
+     * whole (or ran out part way). Every owner's first canvas is asked before any owner's second. Before 1.0 the answer
+     * was MAP_NOT_READY with the limit in the reason text. */
+    KILN_MAP_CANVAS_WHY_DRAW_LIMIT = 10u
+    /* 64 and up are left free (Kiln.Map's managed MapCanvasStatus has its own values there, since 1.0); native reasons
+     * stay below */
 };
 
 typedef struct KilnMapCanvasDesc {      /* all of it is copied; change it with canvas_update */

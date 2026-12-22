@@ -89,6 +89,22 @@ public sealed class BuildJobBudgetTests
     }
 
     [Fact]
+    public void A_job_left_unfinished_at_a_server_stop_does_not_change_the_next_servers_order()
+    {
+        using (var stopped = Start(cellsPerTick: 512))
+        {
+            stopped.Run(() => Build.StartJob(new CellBox(64, 104, 64, 16, 16, 16), (_, _) => Voxel.Of(3), new BuildOptions { Actor = new EntityId(93106) }));
+            stopped.Step();
+        }
+        using var kiln = Start(cellsPerTick: 512);
+        var jobs = kiln.Run(() => new[] { 64, 128 }.Select(x => Build.StartJob(new CellBox(x, 104, 64, 16, 16, 16), (_, _) => Voxel.Of(3),
+            new BuildOptions { Actor = new EntityId(93107) })).ToArray());
+        kiln.Step();
+        Assert.Equal([512L, 0L], jobs.Select(j => j.Progress.CellsProcessed));  // the job asked for first goes first
+        kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings()));
+    }
+
+    [Fact]
     public void A_cancel_rollback_uses_the_whole_budget_too()
     {
         using var kiln = Start(cellsPerTick: 3072);

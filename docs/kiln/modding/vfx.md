@@ -80,8 +80,28 @@ more. Give it with the play: on a running effect `Vfx.Set(handle, "age", …)` c
 ```
 ```csharp
 Vfx.PlayAt(burst, at, parameters: new VfxParams().Set("color", new Color(64, 160, 255)).Set("size", 2f).Set("count", 2f));
-Vfx.Set(handle, "brightness", 0.5f);   // on a running one: colour, size and brightness change at once, count and speed for what spawns next
+Vfx.Set(handle, "brightness", 0.5f);   // on a running one: colour, size and brightness change at once, count and speed for what spawns next (speed also paces an emitter with "time": "speed")
 ```
+A burst keeps at least one particle at every `count` above 0. What a `count` above 1 adds to a burst comes only as far as the particle's `maxCount`
+has room at that moment; the rest is left out. So give a particle room for the largest count it should take: at count 2, twice as many as
+live at once at count 1, and in a loop one wave more, because the old one goes just as the next one comes. Without a `maxCount` of its own a particle
+has room for every count, up to 4096 particles. (0.2.0-dev.33.27 and older: a burst of one vanishes below count 0.5, and particles without room come
+later as a second wave.)
+
+`speed` is the particles' start speed. What the emitter does keeps its own time: at `speed` 0.5 a loop still bursts as often as before. Give a
+particle `"time": "speed"` (since 1.0; C#: `Time = ParticleTime.Speed`) and its emitter's clock runs at the play's `speed`, so `delay`,
+`duration`, `rate`, bursts and loops all follow. `"time": "real"` is the default.
+```jsonc
+"slow_pulse": { "particles": [ { "burst": 12, "duration": 0.5, "loop": true, "lifetime": 0.6, "speed": 3, "spread": "sphere", "time": "speed" } ] }
+```
+- How long a particle lives does not change, so at a low speed fewer are alive at once, and at a high speed more: `count` times `speed` is what `maxCount` needs room for.
+- A high speed is no way to get more bursts than ticks: loops that end in the same tick (a 60th of a second) burst once.
+- At `speed` 0 the clock stands still: a burst without a `delay` comes, and nothing after it until the speed is above 0 again.
+- When the speed changes while the effect plays (`Vfx.Set(handle, "speed", …)`), the emitter goes on from where it is at the new pace. Nothing is repeated or left out.
+- An effect that ends by itself gets the time it needs at the speed it starts with, at most 16 times what it takes at 1. A later change does not move that end:
+  give the play a `lifetime`, or stop it yourself. A server that plays an effect without ground decals and without a `lifetime` counts it as 60 s
+  (it has no VFX to ask), so a slow one can outlast that: give it a `lifetime`.
+
 Every place takes them since 0.2.0-dev.32.37 (a cast, a status, an effect, a delivery, a projectile, a prop: the last two in their template's parameter
 component), and `"tint"` and `"size"` on a reference are short for `color` and `size`. A name or a type that isn't one of the six is an error that names
 the field. The game's own VFX take their own parameters the same way ([blocks.md](blocks.md#vfx)).

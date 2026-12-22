@@ -363,7 +363,7 @@ internal static class VfxData
         if (v.Seconds is { } said) seconds = said;
         else if (v.Block is { } block)
         {
-            var (stop, loops) = VfxTiming.Of(block);
+            var (stop, loops) = VfxTiming.Of(block, VfxParameterBlock.Speed(v.Play));
             if (loops)
                 throw new BlockError(ctx.Block, v.Path, $"\"{v.Text}\" runs until it is stopped, and nothing stops what an effect spawns: give its particles and light an end, say how long with Seconds, or put it on a status");
             seconds = stop;
@@ -493,6 +493,9 @@ public static class VfxParameterBlock
         return w;
     }
 
+    /// <summary>The speed in a block of <see cref="Of"/>, 1 without one.</summary>
+    internal static float Speed(uint[]? block) => block is { Length: > 2 } w ? BitConverter.UInt32BitsToSingle(w[2]) : 1;
+
     /// <summary>The block with these values over the defaults. <paramref name="error"/> makes the exception for a field and what is wrong with it.</summary>
     public static uint[] Of(IReadOnlyDictionary<string, VfxValue> values, Func<string, string, Exception> error)
     {
@@ -537,10 +540,19 @@ internal static class VfxTiming
     private const int MaxSpawnsPerTick = 64;
     private const float BurstDuration = 0.001f, TicksPerSecond = 60;
 
-    /// <summary>Seconds until a one-shot has spawned everything and the last particle is gone. Loops: it runs until stopped.</summary>
-    public static (double Seconds, bool Loops) Of(VfxBlock block)
+    /// <summary>Seconds until a one-shot, played at <paramref name="speed"/>, has spawned everything and the last particle is gone. Loops: it runs until stopped.</summary>
+    public static (double Seconds, bool Loops) Of(VfxBlock block, float speed = 1)
+    {
+        var (length, loops) = Length(block);
+        return (length.At(speed), loops);
+    }
+
+    /// <summary>The same for a play at any speed.</summary>
+    public static (VfxLength Length, bool Loops) Length(VfxBlock block)
     {
         var stop = 0f;
+        // of the emitters on the play's clock (ParticleTime.Speed): the longest delay and duration at speed 1, and the longest rest
+        float emission = 0, after = 0;
         var loops = false;
         var particles = block.Particles ?? [];
         foreach (var p in particles)
@@ -554,7 +566,13 @@ internal static class VfxTiming
             }
             if (rate <= 0 && duration <= 0) duration = BurstDuration;
             var spawning = MathF.Ceiling((float)(p.Burst ?? 0) * 16 / MaxSpawnsPerTick) / TicksPerSecond;
-            stop = Math.Max(stop, (p.Delay ?? 0) + duration + spawning + (p.Lifetime?.Max ?? 1));
+            var life = p.Lifetime?.Max ?? 1;
+            if (p.Time == ParticleTime.Speed)
+            {
+                emission = Math.Max(emission, (p.Delay ?? 0) + duration);
+                after = Math.Max(after, spawning + life);
+            }
+            else stop = Math.Max(stop, (p.Delay ?? 0) + duration + spawning + life);
         }
         if (block.Light is { } light)
         {
@@ -567,6 +585,6 @@ internal static class VfxTiming
             if (decal.Lifetime is > 0) stop = Math.Max(stop, decal.Lifetime.Value);
             else if (particles.Count == 0 && block.Light?.Lifetime is not > 0) loops = true;
         }
-        return (stop, loops);
+        return (new(stop, emission, after), loops);
     }
 }

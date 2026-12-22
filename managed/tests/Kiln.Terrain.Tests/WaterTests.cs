@@ -23,9 +23,14 @@ public sealed partial class WaterTests
         internal int ShortOnAdd;
         internal WaterStatus RetryStatus = WaterStatus.ChunkNotLoaded;
         internal Action? WaterWriting;
+        internal Action? AfterRemove;  // runs when a removal has changed the water, before it answers
         internal bool ReadBackFails;
+        // The game's add answers Ok and takes nothing, as it does for some ticks after the cells under it were cut.
+        internal Func<bool>? TakesNothing;
         // The game's Remove lowers a column's surface, whatever cell it aims at (kw-lab, server 27054986).
         internal bool ColumnRemove;
+        // The game's Add puts nothing into a solid cell: it tries the cell above, and stacks past one it meets on the way up.
+        internal bool Solids;
         internal readonly List<double> Radii = new();
         internal Action? Waiting;
         internal Task? WaitTask;
@@ -35,7 +40,8 @@ public sealed partial class WaterTests
         public bool Available => true;
         public VoxelGrid Grid => new(.5, default, 20480, 20480, 256, 0);
         public bool IsLoaded(CellBox box) => Loaded;
-        public Voxel[] Read(CellBox box) => Enumerable.Range(0, box.SizeY).Select(i => FakeBuildTable.Get(new(box.X, box.Y + i, box.Z))).ToArray();
+        public Voxel[] Read(CellBox box) => !Loaded ? throw new BuildException("the voxel tiles are not loaded", BuildNative.Unavailable)
+            : Enumerable.Range(0, box.SizeY).Select(i => FakeBuildTable.Get(new(box.X, box.Y + i, box.Z))).ToArray();
         public (ushort[]? Units, string Reason) Sample(CellBox box) => SampleRefusal?.Invoke(box) is { } refused ? (null, refused)
             : ReadBackFails && Calls.Count > 0
             ? (null, "water could not be sampled after the write") : (Enumerable.Range(0, box.SizeY)
@@ -47,11 +53,16 @@ public sealed partial class WaterTests
         {
             Calls.Add("water add"); Radii.Add(radius);
             if (UnloadedWrites-- > 0) return (RetryStatus, 0);
+            if (TakesNothing?.Invoke() == true) return (WaterStatus.Ok, 0);
             WaterWriting?.Invoke();
             var p = new CellPos((int)Math.Floor(at.X * 2), (int)Math.Floor(at.Y * 2), (int)Math.Floor(at.Z * 2));
             var left = units + ExtraWaterOnAdd - ShortOnAdd; ExtraWaterOnAdd = 0; ShortOnAdd = 0; // another flow joins before the after-sample
+            bool Solid(CellPos c) => Solids && !FakeBuildTable.Get(c).IsAir;
+            if (Solid(p)) p = p with { Y = p.Y + 1 };
+            if (Solid(p)) return (WaterStatus.Ok, 0);
             while (left > 0)
             {
+                while (Solid(p)) p = p with { Y = p.Y + 1 };
                 var n = Math.Min(256 - Wet.GetValueOrDefault(p), left);
                 Wet[p] = (ushort)(Wet.GetValueOrDefault(p) + n); left -= n;
                 p = p with { Y = p.Y + 1 };
@@ -72,10 +83,12 @@ public sealed partial class WaterTests
                     Wet[k] = (ushort)(Wet[k] - m); left -= m;
                     if (left == 0) break;
                 }
+                AfterRemove?.Invoke();
                 return (WaterStatus.Ok, units - left);
             }
             var n = Math.Min(Wet.GetValueOrDefault(p), units);
             Wet[p] = (ushort)(Wet.GetValueOrDefault(p) - n);
+            AfterRemove?.Invoke();
             return (WaterStatus.Ok, n);
         }
         public (WaterStatus Status, int Units) ClearBox(WorldPosition min, WorldPosition max)
@@ -241,7 +254,7 @@ public sealed partial class WaterTests
     }
 
     [Fact]
-    public async Task Undo_water_precedes_voxels_and_redo_water_follows_voxels()
+    public async Task Water_is_drawn_before_the_voxels_come_out_and_poured_after_they_are_back()
     {
         using var kiln = Start(out var f);
         var box = Box with { SizeY = 1 };

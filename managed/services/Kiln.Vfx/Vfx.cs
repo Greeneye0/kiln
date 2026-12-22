@@ -1192,7 +1192,10 @@ internal static unsafe class VfxCore
     /// <summary>Kiln's play parameter <c>age</c>, by name and type.</summary>
     public static bool IsAge(VfxParam param) => param.Hash == AgeHash && param.Type == VfxLayouts.TypeFloat;
 
-    private static readonly uint AgeHash = VfxParam.Fnv1a("age");
+    /// <summary>Kiln's play parameter <c>speed</c>, by name and type.</summary>
+    public static bool IsSpeed(VfxParam param) => param.Hash == SpeedHash && param.Type == VfxLayouts.TypeFloat;
+
+    private static readonly uint AgeHash = VfxParam.Fnv1a("age"), SpeedHash = VfxParam.Fnv1a("speed");
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> AgeRefused = new();
 
     /// <summary>A Set of <c>age</c> on a running Kiln effect changes nothing: the modules read it when the effect starts. Once per mod.</summary>

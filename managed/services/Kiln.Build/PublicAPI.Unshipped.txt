@@ -2,3 +2,90 @@
 Kiln.StructureRefusal.ModUnloaded = 7 -> Kiln.StructureRefusal
 Kiln.BuildJobResult.CellsChanged.get -> long
 Kiln.BuildJobResult.CellsChanged.init -> void
+Kiln.BuildHistoryOptions
+Kiln.BuildHistoryOptions.Actor.get -> Kiln.EntityId
+Kiln.BuildHistoryOptions.Actor.init -> void
+Kiln.BuildHistoryOptions.BasePermission.get -> System.Func<Kiln.PlayerBase!, bool>?
+Kiln.BuildHistoryOptions.BasePermission.init -> void
+Kiln.BuildHistoryOptions.BuildHistoryOptions() -> void
+Kiln.BuildHistoryOptions.CancellationToken.get -> System.Threading.CancellationToken
+Kiln.BuildHistoryOptions.CancellationToken.init -> void
+Kiln.BuildHistoryOptions.CellsPerTick.get -> int?
+Kiln.BuildHistoryOptions.CellsPerTick.init -> void
+Kiln.BuildHistoryOptions.<Clone>$() -> Kiln.BuildHistoryOptions!
+Kiln.BuildHistoryOptions.DisplayName.get -> string!
+Kiln.BuildHistoryOptions.Equals(Kiln.BuildHistoryOptions? other) -> bool
+Kiln.BuildHistoryOptions.MillisecondsPerTick.get -> double?
+Kiln.BuildHistoryOptions.MillisecondsPerTick.init -> void
+Kiln.BuildHistoryOptions.RespectZones.get -> bool
+Kiln.BuildHistoryOptions.RespectZones.init -> void
+Kiln.BuildReleaseResult
+Kiln.BuildReleaseResult.Box.get -> Kiln.CellBox
+Kiln.BuildReleaseResult.Box.init -> void
+Kiln.BuildReleaseResult.BuildReleaseResult(Kiln.CellBox Box, long Chunks, Kiln.BuildRefusal Refusal, uint Zone) -> void
+Kiln.BuildReleaseResult.Chunks.get -> long
+Kiln.BuildReleaseResult.Chunks.init -> void
+Kiln.BuildReleaseResult.<Clone>$() -> Kiln.BuildReleaseResult!
+Kiln.BuildReleaseResult.Deconstruct(out Kiln.CellBox Box, out long Chunks, out Kiln.BuildRefusal Refusal, out uint Zone) -> void
+Kiln.BuildReleaseResult.DisplayName.get -> string!
+Kiln.BuildReleaseResult.Equals(Kiln.BuildReleaseResult? other) -> bool
+Kiln.BuildReleaseResult.Ok.get -> bool
+Kiln.BuildReleaseResult.Reason.get -> string?
+Kiln.BuildReleaseResult.Refusal.get -> Kiln.BuildRefusal
+Kiln.BuildReleaseResult.Refusal.init -> void
+Kiln.BuildReleaseResult.Zone.get -> uint
+Kiln.BuildReleaseResult.Zone.init -> void
+Kiln.PropRemoveRefusal.Zone = 5 -> Kiln.PropRemoveRefusal
+Kiln.PropRemoveResult.Zone.get -> uint
+Kiln.PropRemoveResult.Zone.init -> void
+Kiln.UndoCheckResult
+Kiln.UndoCheckResult.<Clone>$() -> Kiln.UndoCheckResult!
+Kiln.UndoCheckResult.Deconstruct(out long Id, out bool Found, out bool Redo, out Kiln.BuildRefusal Refusal, out uint Zone, out Kiln.CellBox? RefusedAt) -> void
+Kiln.UndoCheckResult.DisplayName.get -> string!
+Kiln.UndoCheckResult.Equals(Kiln.UndoCheckResult? other) -> bool
+Kiln.UndoCheckResult.Found.get -> bool
+Kiln.UndoCheckResult.Found.init -> void
+Kiln.UndoCheckResult.Id.get -> long
+Kiln.UndoCheckResult.Id.init -> void
+Kiln.UndoCheckResult.Ok.get -> bool
+Kiln.UndoCheckResult.Reason.get -> string?
+Kiln.UndoCheckResult.Redo.get -> bool
+Kiln.UndoCheckResult.Redo.init -> void
+Kiln.UndoCheckResult.Refusal.get -> Kiln.BuildRefusal
+Kiln.UndoCheckResult.Refusal.init -> void
+Kiln.UndoCheckResult.RefusedAt.get -> Kiln.CellBox?
+Kiln.UndoCheckResult.RefusedAt.init -> void
+Kiln.UndoCheckResult.UndoCheckResult(long Id, bool Found, bool Redo, Kiln.BuildRefusal Refusal, uint Zone, Kiln.CellBox? RefusedAt) -> void
+Kiln.UndoCheckResult.Zone.get -> uint
+Kiln.UndoCheckResult.Zone.init -> void
+Kiln.UndoResult.Refusal.get -> Kiln.BuildRefusal
+Kiln.UndoResult.Refusal.init -> void
+Kiln.UndoResult.RefusedAt.get -> Kiln.CellBox?
+Kiln.UndoResult.RefusedAt.init -> void
+Kiln.UndoResult.Zone.get -> uint
+Kiln.UndoResult.Zone.init -> void
+override Kiln.BuildHistoryOptions.Equals(object? obj) -> bool
+override Kiln.BuildHistoryOptions.GetHashCode() -> int
+override Kiln.BuildHistoryOptions.ToString() -> string!
+override Kiln.BuildReleaseResult.Equals(object? obj) -> bool
+override Kiln.BuildReleaseResult.GetHashCode() -> int
+override Kiln.BuildReleaseResult.ToString() -> string!
+override Kiln.UndoCheckResult.Equals(object? obj) -> bool
+override Kiln.UndoCheckResult.GetHashCode() -> int
+override Kiln.UndoCheckResult.ToString() -> string!
+static Kiln.Build.CheckUndo(long id, Kiln.BuildHistoryOptions! options) -> Kiln.UndoCheckResult!
+static Kiln.BuildHistoryOptions.operator !=(Kiln.BuildHistoryOptions? left, Kiln.BuildHistoryOptions? right) -> bool
+static Kiln.BuildHistoryOptions.operator ==(Kiln.BuildHistoryOptions? left, Kiln.BuildHistoryOptions? right) -> bool
+static Kiln.Build.RedoWith(string? owner, System.TimeSpan? timeout, Kiln.BuildHistoryOptions! options) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!
+static Kiln.Build.ReleaseWith(Kiln.CellBox box, Kiln.BuildOptions! options) -> Kiln.BuildReleaseResult!
+static Kiln.BuildReleaseResult.operator !=(Kiln.BuildReleaseResult? left, Kiln.BuildReleaseResult? right) -> bool
+static Kiln.BuildReleaseResult.operator ==(Kiln.BuildReleaseResult? left, Kiln.BuildReleaseResult? right) -> bool
+static Kiln.Build.UndoEntryWith(long id, System.TimeSpan? timeout, Kiln.BuildHistoryOptions! options) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!
+static Kiln.Build.UndoWith(string? owner, System.TimeSpan? timeout, Kiln.BuildHistoryOptions! options) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!
+static Kiln.UndoCheckResult.operator !=(Kiln.UndoCheckResult? left, Kiln.UndoCheckResult? right) -> bool
+static Kiln.UndoCheckResult.operator ==(Kiln.UndoCheckResult? left, Kiln.UndoCheckResult? right) -> bool
+Kiln.BuildEditEvent.ReversedId.get -> long
+Kiln.JournalInfo.Box.get -> Kiln.CellBox?
+Kiln.JournalInfo.Box.init -> void
+Kiln.JournalInfo.Boxes.get -> System.Collections.Generic.IReadOnlyList<Kiln.CellBox>!
+Kiln.JournalInfo.Boxes.init -> void

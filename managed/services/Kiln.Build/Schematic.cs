@@ -608,7 +608,7 @@ public sealed class Schematic
                         continue;
                     }
                     placed.Add(id);
-                    entry?.AddPlaced(id);
+                    entry?.AddPlaced(id, At(p));
                 }
                 catch (Exception e) when (e is BuildException or ArgumentException)
                 {

@@ -123,10 +123,13 @@ public sealed class VfxDecalTests
     {
         var id = BlockIds.Derive("vfx-decal", "vfx", "pool");
         Lower(Of(Pool with { Lifetime = 12f }));
-        Assert.Equal(12.0, VfxRelay.DecalLength(id));
+        Assert.Equal(12.0, VfxRelay.DecalLength(id)?.At(1));
         // one that runs until stopped, played without a lifetime, ends after its kill time on a client: 10 s or more
         Lower(Of(Pool));
-        Assert.Equal(10.0, VfxRelay.DecalLength(id));
+        Assert.Equal(10.0, VfxRelay.DecalLength(id)?.At(0.5f));
+        // the part that follows the play's speed ("time": "speed") is told apart: a server plays it at any speed
+        Lower(new VfxBlock { Particles = [new ParticleBlock { Rate = 10, Delay = 1, Duration = 7, Lifetime = 2, Time = ParticleTime.Speed }], Decals = [Pool with { Lifetime = 3f }] });
+        Assert.Equal((18.0, 10.0, 6.0, 3.0), (VfxRelay.DecalLength(id)!.Value.At(0.5f), VfxRelay.DecalLength(id)!.Value.At(1), VfxRelay.DecalLength(id)!.Value.At(2), VfxRelay.DecalLength(id)!.Value.Fixed));
         Lower(new VfxBlock { Particles = [new ParticleBlock { Burst = 4 }] });  // defined again without them
         Assert.Null(VfxRelay.DecalLength(id));
     }

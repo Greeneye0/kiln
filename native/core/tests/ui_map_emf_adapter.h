@@ -12,7 +12,8 @@
 
 namespace emfadapter {
 
-constexpr uint64_t kOwner = 77;  // kiln-emf's own owner, of every canvas it makes
+constexpr uint64_t kOwner = 77;      // kiln-emf's own owner, of the canvases of a mod that has none
+constexpr uint64_t kModOwner = 100;  // mod n's own owner ("emf:<id>" in a game): kModOwner + n
 
 void start(const KilnMapApi* map);  // a plugin just started: no canvases, this kiln.map (null: none)
 void use(const KilnMapApi* map);    // kiln.map comes, goes or answers differently

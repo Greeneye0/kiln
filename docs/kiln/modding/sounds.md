@@ -213,6 +213,11 @@ python3 tools/soundcook/soundcook.py recipe mods/MySounds/assets/cook.json --che
   `--check` tests exactly that, without the game. The report also records each input's sha256 and layout and the
   game's version and exe sha256, so a launcher can re-cook overrides after a game update. A game update that removes
   a vanilla cue stops the cook with "input … is not in …".
+- **A game sound that is gone** (since 0.2.0-dev.33.27). When a game update takes away one of the game's sounds that a
+  cue names as a take (its GUID, or an `@input` used only as a take), the cue is cooked with the takes that are left and
+  the cook prints `warning: this game build no longer has …`. It still fails when none is left, and for any other
+  missing take: a mistyped GUID, or a sound of your own that is missing. Kiln knows the game's sounds by a list it
+  carries (`tools/soundcook/types/game-sounds.bin`).
 
 Single files, to try settings:
 ```sh
