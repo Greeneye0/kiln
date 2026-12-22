@@ -206,7 +206,7 @@ class ContentHashAgrees(Base):
 
     def test_the_starter_modules(self):
         mods = json.loads(run("modules").stdout)
-        self.assertEqual([m["name"] for m in mods], ["kiln_emitter", "kiln_sprite", "kiln_light", "kiln_model"])
+        self.assertEqual([m["name"] for m in mods], ["kiln_emitter", "kiln_sprite", "kiln_light", "kiln_model", "kiln_decal"])
         for m in mods:
             code = (SHADERS / "build" / f"{m['name']}.spv").read_bytes()
             self.assertEqual(m["size"], len(code), "embedded as committed")
