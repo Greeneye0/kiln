@@ -371,7 +371,7 @@
       "evidence": [
         "native/services/world/wraps.cpp:516",
         "native/services/world/wraps.cpp:916-924",
-        "managed/services/Kiln.Systems/Systems.cs:184-196"
+        "managed/services/Kiln.Systems/Systems.cs:191-203"
       ],
       "confidence": "checked",
       "note": "Same wrap mechanism; each typed view checks its contract against the live descriptor."
@@ -1247,15 +1247,15 @@
             "keen::WorldTransform.scale",
             "keen::ecs::CurrentTransform@size"
           ],
-          "at": "managed/services/Kiln.World/TransformScale.cs:173"
+          "at": "managed/services/Kiln.World/TransformScale.cs:179"
         }
       ],
       "api": [
         "World.SetTransformScale"
       ],
       "evidence": [
-        "managed/services/Kiln.World/TransformScale.cs:181-242",
-        "managed/services/Kiln.World/TransformScale.cs:247-271"
+        "managed/services/Kiln.World/TransformScale.cs:187-248",
+        "managed/services/Kiln.World/TransformScale.cs:257-281"
       ],
       "confidence": "checked",
       "note": "Fully by name: the field 'transform' of keen::ecs::CurrentTransform, its field 'scale', of an accepted shape (three contiguous float32, 4-aligned, inside the component)."
@@ -1409,7 +1409,7 @@
       ],
       "evidence": [
         "native/services/world/area.cpp:280-306",
-        "managed/services/Kiln.World/KeepArea.cs:184-229",
+        "managed/services/Kiln.World/KeepArea.cs:186-231",
         "managed/services/Kiln.World/WorldRows.cs:36-39"
       ],
       "confidence": "checked",

@@ -154,7 +154,7 @@
         "native/services/items/stations.cpp:1416-1428",
         "native/services/items/stations.cpp:5749-5774",
         "native/services/items/stations.cpp:7137-7184",
-        "managed/services/Kiln.Blocks/World/Stations/CraftingSources.cs:179"
+        "managed/services/Kiln.Blocks/World/Stations/CraftingSources.cs:181"
       ],
       "confidence": "checked"
     },
@@ -249,7 +249,7 @@
         "native/services/items/stations.cpp:6042-6064",
         "native/services/items/stations.cpp:6137-6148",
         "native/services/items/stations.cpp:1404-1410",
-        "managed/services/Kiln.Blocks/World/Stations/CraftingSources.cs:161"
+        "managed/services/Kiln.Blocks/World/Stations/CraftingSources.cs:163"
       ],
       "confidence": "checked",
       "note": "Declared server-side only; build_resolve also binds the cursor hook in a client process (world 2 counts the server's snapshot)."
@@ -617,7 +617,7 @@
         "native/services/items/stations.cpp:5689-5735",
         "native/services/items/stations.cpp:7073-7125",
         "native/core/src/services/ui_values_sources.cpp:713-740",
-        "managed/services/Kiln.Blocks/World/Stations/CraftingSources.cs:173"
+        "managed/services/Kiln.Blocks/World/Stations/CraftingSources.cs:175"
       ],
       "confidence": "checked"
     },
@@ -726,7 +726,7 @@
         "native/services/items/stations.cpp:6997-7061",
         "native/services/items/stations.cpp:5604-5651",
         "native/services/items/stations.cpp:1407-1428",
-        "managed/services/Kiln.Blocks/World/Stations/CraftingSources.cs:167"
+        "managed/services/Kiln.Blocks/World/Stations/CraftingSources.cs:169"
       ],
       "confidence": "checked"
     },
@@ -791,7 +791,7 @@
       "evidence": [
         "sigdb/symbols/client.d/stations-craft-ui.json:29",
         "native/services/items/stations.cpp:7363-7379",
-        "managed/services/Kiln.Blocks/World/Stations/CraftingSources.cs:151",
+        "managed/services/Kiln.Blocks/World/Stations/CraftingSources.cs:153",
         "managed/services/Kiln.Blocks/World/Stations/CraftStock.cs:801"
       ],
       "confidence": "checked",
@@ -861,8 +861,8 @@
         "native/services/items/stations.cpp:7578-7586",
         "native/services/items/stations.cpp:1018-1081",
         "native/services/items/stations.cpp:1395-1489",
-        "managed/services/Kiln.Blocks/World/Stations/CraftingSources.cs:149",
-        "managed/services/Kiln.Blocks/World/Stations/CraftingSources.cs:195-244"
+        "managed/services/Kiln.Blocks/World/Stations/CraftingSources.cs:151",
+        "managed/services/Kiln.Blocks/World/Stations/CraftingSources.cs:197-246"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.15 the BasicPlayerInfos array, permission byte and session word and the transaction words (bases, arg4, position, stock mode) are captured per build (crafting/bases.players, crafting/player.permissions, players/info.handle, stations/tx.*); the record stride stays fixed (crafting/player.stride, checked == 0xa0). Lost payment-header or cost-stack captures leave craft payments to the game while this row stays on: its registry also serves lock sources and linked fills, which read neither."
@@ -2625,7 +2625,7 @@
         "native/services/items/stations.cpp:6734-6770",
         "native/services/items/stations.cpp:7215-7268",
         "native/services/items/stations.cpp:5289-5475",
-        "managed/services/Kiln.Blocks/World/Stations/CraftingSources.cs:156"
+        "managed/services/Kiln.Blocks/World/Stations/CraftingSources.cs:158"
       ],
       "confidence": "checked",
       "note": "Since game update 27054986/27054636 the payment's and the locked prompt's frame offsets and the requirement row's item/amount are captured per build (locks/paid.*, locks/client.ui_*, locks/client.row_*; stations.cpp:5643-5680)."
@@ -2861,7 +2861,7 @@
         "sigdb/symbols/server.d/items.json:1385",
         "native/services/items/items.cpp:2471",
         "native/services/items/engine.cpp:642-682",
-        "managed/services/Kiln.Items/Items.cs:321"
+        "managed/services/Kiln.Items/Items.cs:330"
       ],
       "confidence": "checked",
       "note": "Also the recipe lookups kiln.stations makes (content/RecipeFind) come from stations.read's own binding."

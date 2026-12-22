@@ -372,6 +372,23 @@ Use `Visuals.SetHeldGlow` and `Visuals.ClearHeldGlow` with `WeaponGlow` (`Visual
 - **Priority & local preview**: Higher `WeaponGlow.Priority` wins across mods; `Visuals.SetLocalHeldGlowPreview` / `Visuals.ClearLocalHeldGlowPreview` provide client-only preview on the local player; `Visuals.EffectiveHeldGlow` and `Visuals.HeldGlowChanged` expose effective state and changes.
 - See [Held-weapon mesh glow](../modding/held-weapon-glow.md) for a complete elemental enchantment example and client configuration notes.
 
+## Character overlays (since 1.0)
+
+`Visuals.SetOverlay` lays a mod's image over a whole character: body, armour and everything worn and held. The mod's page is [Character overlays](../modding/character-overlay.md); this is how it works.
+
+| Part | Where |
+|---|---|
+| Public types and state, server rules, replication, client image cache | `managed/services/Kiln.Visuals/` (`OverlayLayer.cs`, `VisualsOverlayRuntime.cs`, `VisualsOverlayWire.cs`, `VisualsOverlayHost.cs`, `VisualsOverlayNative.cs`) |
+| Five entries at the end of `kiln.render`'s table (`overlay_image_create`, `overlay_image_destroy`, `overlay_set`, `overlay_clear_owner`, `overlay_status`) | `native/services/ui/overlay.{h,cpp}`: finds each character's model instances and marks them |
+| Images, table pages, bindless slots | `native/services/ui/overlay_store*.{h,cpp}` |
+| The shader block | `native/services/ui/shaders/model_overlay.frag`, linked into the game's four model G-buffer fragment shaders by `overlay_patch.{h,cpp}`, in the held-weapon glow's shader swap (`mesh_glow_shader.cpp`) |
+| Demand | Kiln.Host tells kiln.ui that an installed mod names `OverlayLayer` (private service `kiln.internal.ui.overlay`); a native mod's first overlay call counts the same way if it comes early enough. A later one leaves `kiln/state/character-overlays.wanted`, which counts at the next start; a joined client does the same when its server shows overlays it can't draw |
+
+- **One swap for glow and overlay.** Without a mod that uses overlays, the module handed to the driver and what the patch records on disk are the glow's alone, byte for byte. With one, a shader the overlay linker refuses gets the glow alone; a driver that refuses the combined pipeline gets the game's module, and the next start links the glow alone.
+- **Instances.** An instance names its row in unused top bytes of `albedoTintDefaultColors`, behind the glow's otherwise-zero bits; a fade rewrites the row's table image, not the instances.
+- **Native mods** can call the five `kiln.render` entries directly (`KilnRenderOverlayLayer`, `kiln_render.h`). `overlay_status` answers whether overlays work and why not.
+- Evidence and the shader's inputs: [client rendering](../../re/client-render.md#whole-character-overlay-client-27410447).
+
 ## Replication (`kiln:visuals` v1, `kiln:visuals2`, `kiln:visuals3`, `kiln:visuals4`)
 
 - Opened automatically at startup by `VisualsStartup` as `Network.Channel("kiln:visuals", "1", required: false)`, and
@@ -392,6 +409,9 @@ Use `Visuals.SetHeldGlow` and `Visuals.ClearHeldGlow` with `WeaponGlow` (`Visual
 - Subsequent winning changes broadcast compact binary deltas (or `ClearEntity` when an entity has no active overrides left).
 - In hosted single-player or co-op games (`Client.IsHosting`), the host client shares the same native `kiln.visuals` table as the server and is skipped during broadcasts so sync entries are never duplicated.
 - On `PlayerLeftEvent` or entity despawn, stale entries are purged automatically and `ClearEntity` is broadcast.
+- Since 1.0 `Network.Channel("kiln:visuals_overlay", "1", required: false)` carries character overlays, server to client:
+  styles (a mod's image path and look, with the file's SHA-256), then each entity's layers, with a full snapshot when a
+  client becomes ready. Images are not sent: a client draws from its own copy of the mod's file.
 - All incoming `kiln:visuals` frames are strictly validated (direction, version, bounds, slots, modes, flags, zero-id checks, and 4-byte transport padding) before any native write; malformed frames are rejected with zero side effects.
 
 ## Capabilities
@@ -414,6 +434,7 @@ Use `Visuals.SetHeldGlow` and `Visuals.ClearHeldGlow` with `WeaponGlow` (`Visual
 | `visuals.body_colliders` | (capability row) | Client and server | Body shapes (KILNX037): server Jolt colliders follow `Colliders` (`visuals.bodyShapeBuilder` BEFORE hook, without writing `CurrentTransform.scale`; hosted clients separate server `ColliderWorld*` via server program wraps) |
 | `visuals.body_step` | (capability row) | Client and server | Body shapes (KILNX037): movement collider width/height (`Colliders`) and step-up height (`Step`) via per-entity `MovementColliderConfig` copy on `rules.resolveActorCollider` (server and client prediction) |
 | `visuals.body_camera` | (capability row) | Client | Body shapes (KILNX037): local player's 3C camera pivot height, local offset and boom distance follow `Camera` (`visuals.cameraEvaluateProfile` AFTER hook). Off on a server (wrong side) |
+| `visuals.overlay` | `Visuals.OverlayCapability` | Client and server | Since 1.0: character overlays (`Visuals.OverlayAvailable`). A server keeps and sends them; a client also draws them, which needs the shader block (row `ui.model_overlay`; its reason says why it is off, such as a restart) |
 | `visuals.held_glow` | `Visuals.HeldGlowCapability` | Client and server | Since 0.2.0-dev.33.10: held-weapon mesh glows (`Visuals.HeldGlowAvailable`). Active on dedicated servers (replication over `kiln:visuals_glow` v1) and on Kiln clients when `ui.mesh_glow` is active |
 
 ## Read it back
@@ -422,3 +443,5 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
 
 - `Visuals.SetLocalPreview` / `ClearLocalPreview` / `ClearAllLocalPreview` → `Visuals.Effective(entity, slot)` (the preview is part of the effective look).
 - `Visuals.SetLocalHeldGlowPreview` / `ClearLocalHeldGlowPreview` → `Visuals.EffectiveHeldGlow(entity)`.
+- `Visuals.SetOverlay` / `ClearOverlay` / `ClearOverlays` → `Visuals.OverlayOf(entity, key)`, `Visuals.OverlaysOf(entity)`.
+- `Visuals.SetLocalOverlayPreview` / `ClearLocalOverlayPreview` → `Visuals.LocalOverlayPreview(key)`.

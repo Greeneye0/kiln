@@ -36,6 +36,9 @@ pub mod doctor_admin;
 pub mod cook;
 pub mod data_folder;
 pub mod updates;
+/// Installing mod updates (direct builds only).
+#[cfg(feature = "self-update")] // the Nexus Mods build installs no mod updates
+pub mod mod_updates;
 pub mod vendor;
 pub mod community;
 pub mod pack;
@@ -349,6 +352,20 @@ pub const NAMES: &[&str] = &[
     "app_render_report",
     "updates_check",
     "updates_crucible_install",
+    "mod_updates_rows",
+    "mod_updates_plan",
+    "mod_updates_update", "mod_updates_switch",
+    "mod_updates_apply_queued",
+    "mod_updates_cancel",
+    "mod_updates_history",
+    "mod_updates_undo_preview",
+    "mod_updates_undo",
+    "mod_updates_settings",
+    "mod_updates_set",
+    "mod_updates_told",
+    "mod_updates_manage",
+    "mod_updates_auto",
+    "mod_updates_news",
     "app_desktop_set",
     "app_locales",
     "app_sandbox_set",
@@ -499,7 +516,7 @@ mod tests {
     fn handler_list_matches_names() {
         let lib = include_str!("../lib.rs");
         let start = lib.find("generate_handler![").expect("generate_handler! in lib.rs");
-        let block = &lib[start..start + lib[start..].find(']').unwrap()];
+        let block = &lib[start..start + lib[start..].find("])").unwrap()];
         let registered: Vec<&str> = block.split("commands::").skip(1).filter_map(|s| s.split("::").nth(1))
             .map(|s| s.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap()).collect();
         assert_eq!(registered, super::NAMES);

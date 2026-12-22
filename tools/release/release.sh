@@ -34,7 +34,8 @@
 #   (KILN_LAUNCHER_CHANNEL=beta, KILN_LAUNCHER_BETA=N); its files are named and signed for the build id
 #   VERSION+beta.N; the folder is kiln-VERSION-beta.N with only updates/frostdev.io/beta/latest.json and
 #   updates/github/latest.json (for updates-beta), never a dev or stable manifest. No Nexus Mods build, no Nexus dry
-#   run, no API record promotion; github-draft.sh and publish.sh know such a folder by its manifest.
+#   run, no API record promotion; github-draft.sh and publish.sh know such a folder by its manifest. A test build of a
+#   release (X.Y.Z) packs its SDK as X.Y.Z-beta.N, and its build stamps end ".beta.N" (KILN_BUILD_BETA).
 # --channel dev|stable: must fit VERSION (the channel always follows it); a release also writes the beta channel's
 #   manifest (the release is the newest build a tester can have too; publish.sh moves it only when no newer test build
 #   is out).
@@ -67,7 +68,8 @@
 #             library-check/ (Kiln.LibraryCheck[.exe] + manifest, next to kiln/kiln.exe) and kiln-library-check-VERSION.zip;
 #             feed/: the nupkgs as a static NuGet v3 feed (lib/feed.py; its URLs: KILN_FEED_URL, default this folder on
 #             frostdev.io); api/: the modding site and API reference (tools/docs-site/build.sh, when the export has it).
-#             Both are built only: publish.sh uploads them with --sdk-site, github-draft.sh never
+#             Both are built only: publish.sh uploads them with --sdk-site, github-draft.sh never. A test build's whole
+#             sdk/ stays out unless publish.sh --sdk-site, which checks it first (lib/beta_sdk.py)
 #   samples/  sample mods as zips (Library > import)
 #   updates/  latest.json per source and channel: frostdev.io/<channel>/latest.json, github/latest.json
 #   source/   kiln-VERSION-src.tar.gz
@@ -205,6 +207,14 @@ fi
 export KILN_LAUNCHER_CHANNEL=${beta:+beta} KILN_LAUNCHER_BETA=$beta KILN_LAUNCHER_BASE_RELEASE=""
 # the runtime the direct launchers download (4. below makes its pin); never inherited either
 unset KILN_LAUNCHER_RUNTIME_PIN
+# The SDK packages carry the release's version. A test build of a release (X.Y.Z with --beta N) packs them as X.Y.Z-beta.N,
+# so they never take the release's number (NuGet keeps the first package it sees of an id and version), and
+# KILN_BUILD_BETA ends the build stamp of Kiln.Api and of the runtime bundle with ".beta.N", which a mod built with the
+# beta records (publish.sh --sdk-site uploads such an SDK; releasing.md, "A test build's SDK"). A dev release's test
+# build (X.Y.Z-dev.N) is as before. Never inherited.
+sdk_release=$version beta_sdk=""
+unset KILN_BUILD_BETA
+if [[ -n $beta && $version != *-* ]]; then sdk_release=$name beta_sdk=1; export KILN_BUILD_BETA=$beta; fi
 # the Nexus Mods build: never for a test build (test builds go to frostdev.io and GitHub only)
 nexus_build=1
 [[ $channel == beta ]] && nexus_build=0
@@ -346,8 +356,8 @@ fi
 # run; this version's kiln.* packages in it go first (a trial's packages of the same version are not this build's; a
 # resumed run's SDK packages are restored again from the feed it made). KILN_RELEASE_NUGET_PACKAGES: another folder.
 export NUGET_PACKAGES=${KILN_RELEASE_NUGET_PACKAGES:-$work/nuget-packages}
-mkdir -p "$NUGET_PACKAGES" && rm -rf -- "$NUGET_PACKAGES"/kiln.*/"${version,,}"
-note "NuGet package cache: $NUGET_PACKAGES (private: ~/.nuget/packages gets none of this release's kiln.* $version packages)"
+mkdir -p "$NUGET_PACKAGES" && rm -rf -- "$NUGET_PACKAGES"/kiln.*/"${sdk_release,,}"
+note "NuGet package cache: $NUGET_PACKAGES (private: ~/.nuget/packages gets none of this release's kiln.* $sdk_release packages)"
 # export_tree DIR: DIR (emptied) gets the files of the commit (git archive), or of the working tree with --worktree
 # (tracked and untracked, not ignored; regular files only)
 export_tree() {
@@ -679,8 +689,9 @@ fi
 
 # ---------------------------------------------------------------- 2. environment
 export KILN_OUT=$work/out CARGO_TARGET_DIR=$work/cargo
-# the SDK packages carry the release's version (managed/Kiln.Sdk/pack.sh), and kiln (the CLI) is built knowing it
-export KILN_SDK_VERSION=$version
+# the SDK packages carry the release's version, or the test build's (managed/Kiln.Sdk/pack.sh), and kiln (the CLI) is
+# built knowing it
+export KILN_SDK_VERSION=$sdk_release
 # the build folder of the run (its intermediate files): new for a run, kept by --resume (the stages it reuses made their
 # files there; a stage that was cut off has its own removed below, once the plan names it)
 ((resume)) || rm -rf "$KILN_OUT"
@@ -778,7 +789,7 @@ else
       --env KILN_GIT --env SOURCE_DATE_EPOCH --env KILN_OUT --env CARGO_TARGET_DIR --env KILN_SDK_VERSION --env CARGO_ENCODED_RUSTFLAGS \
       --env KILN_NEXUS_ENABLED --env KILN_NEXUS_OAUTH_CLIENT_ID --env KILN_NEXUS_OAUTH_REDIRECT_URI \
       --env KILN_RELEASE_BUILD --env KILN_COOK_HELPERS --env ContinuousIntegrationBuild --env NO_STRIP \
-      --env KILN_LAUNCHER_CHANNEL --env KILN_LAUNCHER_BETA --env KILN_LAUNCHER_BASE_RELEASE -- "$@"
+      --env KILN_LAUNCHER_CHANNEL --env KILN_LAUNCHER_BETA --env KILN_LAUNCHER_BASE_RELEASE --env KILN_BUILD_BETA -- "$@"
   }
   step "Linux build image (Ubuntu 22.04, glibc $glibc_max)"
   image=$("$here/linux-build/image.sh" 2>>"$log") || { tail -40 "$log" >&2; die "the Linux build image did not build"; }
@@ -1234,11 +1245,13 @@ windows_launchers() {
   ((signing)) && wargs+=(--config "{\"bundle\":{\"windows\":{\"signCommand\":{\"cmd\":\"$here/authenticode.sh\",\"args\":[\"sign\",\"%1\"]}}}}")
   rm -rf "$CARGO_TARGET_DIR/$win/release/bundle" "$KILN_OUT/bundles/windows" "$KILN_OUT/bundles/windows-nexus"
   (cd "$src" && quiet low "${win_env[@]}" "${direct[@]}" tools/launcher/build-windows.sh --runtime none "${wargs[@]}")
+  quiet python3 "$lib/release.py" frontend "$src/launcher/dist-windows" --present
   made=("$KILN_OUT/bundles/windows/kiln-launcher-setup.exe")
   if ((nexus_build)); then
     step "launcher: Nexus Mods build, Windows (no self-update)"
     rm -rf "$CARGO_TARGET_DIR/$win/release/bundle"
     (cd "$src" && quiet low "${win_env[@]}" tools/launcher/build-windows.sh --nexus --runtime "$runtime_zip" "${wargs[@]}")
+    quiet python3 "$lib/release.py" frontend "$src/launcher/dist-windows" --absent
     made+=("$KILN_OUT/bundles/windows-nexus/kiln-launcher-setup.exe")
   fi
   stage_done launcher-windows -- "${made[@]}"
@@ -1261,6 +1274,8 @@ fi
 if stage_run launcher-linux-final; then
 step "launcher: Linux, the AppImage with the complete notices"
 (cd "$src" && quiet linux "${direct[@]}" tools/launcher/build-linux.sh --bundles appimage --runtime none --version "$version" --config "$(resources "$notices")")
+# the front end is packed compressed into the binary, where the check of the packages cannot read it: checked here
+quiet python3 "$lib/release.py" frontend "$src/launcher/dist" --present
 made=("$(ls -t "$lin"/*.AppImage | head -1)")
 if ((nexus_build)); then
 step "launcher: Nexus Mods build, Linux (no self-update)"
@@ -1268,6 +1283,7 @@ rm -rf "$lin_target/release/bundle" "$KILN_OUT/bundles/linux-nexus"
 # no test build in the Nexus build (KILN_LAUNCHER_CHANNEL is empty here: test builds have no Nexus build)
 (cd "$src" && quiet linux tools/launcher/build-linux.sh --nexus --bundles appimage,deb --runtime "$runtime_zip" --version "$version" \
   --config "$(resources "$notices")")
+quiet python3 "$lib/release.py" frontend "$src/launcher/dist" --absent
 made+=("$(ls -t "$KILN_OUT"/bundles/linux-nexus/*.AppImage | head -1)" "$(ls -t "$KILN_OUT"/bundles/linux-nexus/*.deb | head -1)")
 fi
 stage_done launcher-linux-final -- "${made[@]}"
@@ -1583,6 +1599,9 @@ This is test build $beta of $version, for the beta channel: for testers, not a r
 Updates > Channel switches back to the release (also Beta $beta in the header). A world played with a test build may
 not load the same way on the release; servers and players must run the same build to play together.
 "
+[[ -n $beta_sdk ]] && ((!launcher_only)) && testbuild+="
+Mod authors: this test build's SDK is $sdk_version. A mod built with it says so; build it again with the release's SDK.
+"
 fill "$here/templates/INSTALL-RUNTIME.txt" "$out/runtime/INSTALL-RUNTIME.txt"
 # the Nexus build's README (in its Nexus zips): no self-update; the files' SHA256 in it (the zips carry no SHA256SUMS)
 export R_NEXUS_SUMS
@@ -1702,6 +1721,9 @@ Next (by hand, see docs/kiln/launcher/releasing.md, \"Cutting a beta\"):
   tools/release/github-draft.sh $out        a DRAFT GitHub pre-release v$name (no SDK files)
   tools/release/publish.sh $out --host H    frostdev.io downloads/$name and updates/beta, the updates-beta pointer;
                                             never the dev or stable channel, never Nexus Mods"
+  [[ -z ${beta_sdk:-} ]] || ((${launcher_only:-0})) || closing+="
+  ... publish.sh $out --host H --sdk-site    its SDK too ($name), under downloads/$name/sdk/ only; it needs the list of
+                                            private words (releasing.md, \"A test build's SDK\"): a hit is refused"
 else
   closing="Release $version is in $out (log: $log). Nothing is published.
 Next (by hand, see docs/kiln/launcher/releasing.md):

@@ -112,9 +112,16 @@ fn shared(folder: &crate::folder::Folder) -> Result<(), Error> {
     folder.lock().as_mut().ok_or_else(|| Error::new(ErrorCode::Busy, "The data-folder lock is missing."))?.downgrade()
 }
 
+/// The data folder is this launcher's to use and no copy is being made or put back: the stored update channel is moved
+/// first (channel_move.rs), then the commands' gate opens.
+fn ready(root: &Path) {
+    crate::channel_move::at_start(root);
+    set("ready", vec![]);
+}
+
 pub fn start(root: &Path, version: &str, channel: &str, beta: Option<u32>) -> Result<(), Error> {
     set("preparing", vec![]);
-    if !startup_work(root, version, channel, beta) { set("ready", vec![]); return Ok(()); }
+    if !startup_work(root, version, channel, beta) { ready(root); return Ok(()); }
     let folder = crate::folder::current();
     match try_exclusive(&folder) {
         Ok(true) => {},
@@ -126,7 +133,7 @@ pub fn start(root: &Path, version: &str, channel: &str, beta: Option<u32>) -> Re
     let recovering = present(root, super::JOURNAL);
     if !recovering && let Err(e) = shared(&folder) { set("blocked", vec![e.message.clone()]); return Err(e); }
     match result {
-        Ok(_) => { set("ready", vec![]); Ok(()) },
+        Ok(_) => { ready(root); Ok(()) },
         Err(e) => {
             set("blocked", e.message.lines().map(String::from).collect());
             state().lock().unwrap_or_else(|e| e.into_inner()).can_continue = beta.is_some() && !recovering;
@@ -149,7 +156,7 @@ pub fn resume(root: &Path, version: &str, channel: &str, beta: Option<u32>) -> R
         *state().lock().unwrap_or_else(|e| e.into_inner()) = s;
         return Err(e);
     }
-    set("ready", vec![]);
+    ready(root);
     Ok(())
 }
 
@@ -339,6 +346,8 @@ mod tests {
     #[test]
     fn another_launcher_on_the_folder_is_never_a_beta_copy_problem() {
         let _serial = crate::folder::test_serial();
+        // the holders a test before this one already logged (the process's, so the line would not be written again)
+        *LOGGED_HOLDERS.lock().unwrap_or_else(|e| e.into_inner()) = None;
         let (t, folder) = open_test_folder("elsewhere");
         super::super::tests::put(&t.0, "settings.json", r#"{"updateChannel":"dev"}"#);
         // the build that ran last: the older release, which still runs (and left an old copy from a beta behind)

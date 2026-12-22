@@ -476,3 +476,41 @@ fn a_check_prunes_old_and_surplus_indexes() {
     let r = coordinator::check(&b, &[&provider], &CheckOptions { now: NOW + MIN_ASK_SECS, ..opts() }, &mut NoProgress);
     assert!(r.is_ok(), "{r:?}");
 }
+
+/// The same candidate through [`crate::updates::apply`]: planned, fetched by [`mod_updates::install`] and switched in
+/// the player's own profile.
+#[cfg(feature = "mod-updates")]
+#[test]
+fn an_update_from_a_pack_goes_into_the_profile() {
+    use crate::updates::apply::{self, Ctx, Outcome, Source, Wanted};
+    let t = tmp("mu-apply");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let ca = Crucible::new(&ep, &fake, "0").with_session(Some(KEY.into()));
+    let src = t.0.join("src");
+    let (a, pid) = creator(&t, &[mod_dir(&src, "gamma", "1.0.0", &["Ember"], "")]);
+    let (_, v1) = shared(&a, &pid, &ca);
+
+    let b = DataDirs::at(t.0.join("player"));
+    let cb = Crucible::new(&ep, &fake, "0");
+    crate::crucible::install(&b, &cb, None, &crate::crucible::InstallRequest { target: v1, consent: true, ..Default::default() }, None, false, &mut NoProgress).unwrap();
+    let main = crate::profile::create(&b, "Main", None).unwrap().id;
+    add_to_profile(&b, &main, &[mod_dir(&t.0.join("own"), "alpha", "1.0.0", &["Ember"], "")]);
+    add_to_profile(&a, &pid, &[mod_dir(&src, "alpha", "1.1.0", &["Ember"], "")]);
+    shared(&a, &pid, &ca);
+
+    let provider = CrucibleProvider::new(&b, Crucible::new(&ep, &fake, "0"));
+    let checked = check(&b, &provider, &CheckOptions { now: crate::util::now_unix(), ..opts() });
+    let ctx = Ctx { dirs: &b, game: None, github: &fake, nexus: None, crucible: Some(&cb), running: &|_| Ok(false) };
+    let wanted = [Wanted { status: of(&checked, "alpha").clone(), confirmed: false }];
+    let plan = apply::plan(&ctx, &main, &wanted, &mut NoProgress).unwrap();
+    assert!(plan.blocked.is_empty(), "{:?}", plan.blocked);
+    assert!(matches!(plan.groups[0].mods[0].source, Source::Crucible { .. }), "{plan:?}");
+    assert!(!has_version(&b, "alpha", "1.1.0"), "a plan downloads nothing");
+
+    let out = apply::update(&ctx, &plan, None, &mut NoProgress).unwrap();
+    assert!(matches!(&out[..], [Outcome::Updated(_)]), "{out:?}");
+    let alpha = crate::profile::get(&b, &main).unwrap().mods.kiln.into_iter().find(|m| m.id == "alpha").unwrap();
+    assert_eq!(alpha.version, "1.1.0");
+    assert!(has_version(&b, "alpha", "1.0.0"), "the old version stays");
+}

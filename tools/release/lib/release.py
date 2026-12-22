@@ -39,6 +39,16 @@ from datetime import datetime, timezone
 # ---------------------------------------------------------------- manifest
 
 
+def mod_api():
+    """kiln.api: the mod API version (Kiln.Mods.ApiVersion) of the commit being released ($KILN_GIT, else HEAD), for a
+    launcher that has not updated itself yet. None, and the manifest does not say: it cannot be read."""
+    repo = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+    source = f"{os.environ.get('KILN_GIT') or 'HEAD'}:managed/Kiln.Api/Mods.cs"
+    shown = subprocess.run(["git", "-C", repo, "show", source], capture_output=True, encoding="utf-8", errors="replace")
+    found = re.search(r'public const string ApiVersion = "([^"]+)"', shown.stdout)
+    return found.group(1) if found else None
+
+
 def cmd_manifest(a):
     """--entry KEYS=URL|SIG|FILE: KEYS a comma list of updater targets (linux-x86_64-appimage,linux-x86_64)."""
     notes = open(a.notes, encoding="utf-8").read().strip() if a.notes else ""
@@ -70,6 +80,8 @@ def cmd_manifest(a):
         m["kiln"]["baseRelease"] = beta_floor(a.base_release, a.version)
     if a.runtime:
         m["kiln"]["runtime"] = a.runtime
+    if api := mod_api():
+        m["kiln"]["api"] = api
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(m, f, indent=2)
@@ -611,13 +623,16 @@ def cmd_scan(a):
 
 # what the self-update leaves in a launcher binary (launcher/src-tauri/src/selfupdate/feed.rs, tauri.conf.json): the
 # update feeds (frostdev.io, GitHub's stable, dev and beta channels), the updater's public key (in the embedded config),
-# and the updater plugin's crate (its source paths in panic messages). The Nexus Mods build has none of them.
+# the updater plugin's crate (its source paths in panic messages) and the installing of mod updates. The Nexus Mods build
+# has none of them.
 UPDATE_FEEDS = [
     ("the frostdev.io update feed", b"frostdev.io/kiln/updates"),
     ("the GitHub stable update feed", b"/releases/latest/download/latest.json"),
     ("the GitHub dev update feed", b"/releases/download/updates-dev"),
     ("the GitHub beta update feed", b"/releases/download/updates-beta"),
 ]
+# Installing mod updates comes with the self-update (kiln-manage's feature mod-updates); this is one of its sentences.
+MOD_UPDATES = ("installing mod updates (kiln_manage::updates)", b"has its own settings again.")
 UPDATER_PLUGIN = ("the updater plugin (tauri-plugin-updater)", b"tauri-plugin-updater")
 LAUNCHER_BINARIES = ("kiln-launcher", "kiln-launcher.exe")
 BUILD_MARKERS = {
@@ -643,7 +658,7 @@ def updater_needles(pubkey_file=None, *, pubkey=None):
     pub = pubkey if pubkey is not None else open(pubkey_file, "rb").read().strip()
     if not pub:
         raise ValueError("empty updater public key")
-    needles = [(w, n, False) for w, n in UPDATE_FEEDS]
+    needles = [(w, n, False) for w, n in (*UPDATE_FEEDS, MOD_UPDATES)]
     needles.append(("the updater public key (tauri.conf.json)", pub, False))
     try:  # the key itself: the second line of the base64-decoded minisign public key file
         key_line = base64.b64decode(pub).splitlines()[1].strip()
@@ -805,6 +820,53 @@ def cmd_updater(a):
         sys.exit(1)
     print("updater: " + ("none of the self-update and of the runtime's download in these builds" if a.absent
                          else "every build has its self-update and downloads its runtime"))
+
+
+# ---------------------------------------------------------------- frontend (the pages a launcher build packs)
+
+# the English words of installing mod updates, which the Nexus Mods build's pages must not have (launcher/vite.config.ts)
+MOD_UPDATE_WORDS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "launcher", "src", "i18n", "en.json")
+
+
+def mod_update_sentences(path=MOD_UPDATE_WORDS):
+    """The `modInstall` sentences a built page keeps byte for byte (no quotes or braces to escape) and that no other
+    part of the launcher says."""
+    with open(path, encoding="utf-8") as f:
+        words = json.load(f)
+    own = words.pop("modInstall")
+
+    def leaves(v):
+        if isinstance(v, str):
+            yield v
+        else:
+            for x in v.values():
+                yield from leaves(x)
+
+    others = "\n".join(leaves(words))
+    return sorted({s for s in leaves(own) if len(s) >= 20 and re.fullmatch(r"[A-Za-z0-9 ,.:]+", s) and s not in others})
+
+
+def cmd_frontend(a):
+    needles = mod_update_sentences(a.words)
+    if len(needles) < 10:
+        sys.exit(f"frontend: only {len(needles)} sentences to look for in {a.words}")
+    pages = b""
+    for base, _, files in os.walk(a.dist):
+        for n in sorted(files):
+            if n.endswith((".js", ".css", ".html", ".json")):
+                with open(os.path.join(base, n), "rb") as f:
+                    pages += f.read() + b"\n"
+    if not pages:
+        sys.exit(f"frontend: no built pages in {a.dist}")
+    found = [s for s in needles if s.encode() in pages]
+    wrong = found if a.absent else [s for s in needles if s not in found]
+    if wrong:
+        for s in wrong[:20]:
+            print(f"frontend: {'has' if a.absent else 'misses'}: {s}", file=sys.stderr)
+        sys.exit(f"frontend: {a.dist}: {len(wrong)} of {len(needles)} sentences of installing mod updates "
+                 + ("in the Nexus Mods build's pages" if a.absent else "missing from a direct build's pages"))
+    print(f"frontend: {a.dist}: " + (f"none of the {len(needles)} sentences" if a.absent else f"all {len(needles)} sentences")
+          + " of installing mod updates")
 
 
 # ---------------------------------------------------------------- glibc
@@ -1041,6 +1103,13 @@ def main():
     u.add_argument("--no-sig", action="append", help="a folder that must hold no .sig files (repeatable)")
     u.add_argument("--tmp", default=None)
     u.set_defaults(fn=cmd_updater)
+    fe = sub.add_parser("frontend")
+    fe.add_argument("dist", help="the built front end (launcher/dist)")
+    fw = fe.add_mutually_exclusive_group(required=True)
+    fw.add_argument("--absent", action="store_true", help="the Nexus Mods build: no words of installing mod updates")
+    fw.add_argument("--present", action="store_true", help="a direct build: it has them all")
+    fe.add_argument("--words", default=MOD_UPDATE_WORDS, help="en.json")
+    fe.set_defaults(fn=cmd_frontend)
     g = sub.add_parser("glibc")
     g.add_argument("dir", help="a release folder (every file but source/, windows/, updates/, nexus/windows/)")
     g.add_argument("files", nargs="*", help="only these files (paths)")

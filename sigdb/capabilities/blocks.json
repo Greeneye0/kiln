@@ -324,7 +324,7 @@
       "writes": [
         {
           "what": "a station's use runs Items.UpgradeRarity on the held item (kiln.items' write)",
-          "at": "managed/services/Kiln.Blocks/World/UpgradeStations.cs:244"
+          "at": "managed/services/Kiln.Blocks/World/UpgradeStations.cs:249"
         }
       ],
       "api": [
@@ -334,8 +334,8 @@
         "UpgradeStation.Available"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/World/UpgradeStations.cs:163-180",
-        "managed/services/Kiln.Blocks/World/UpgradeStations.cs:244"
+        "managed/services/Kiln.Blocks/World/UpgradeStations.cs:168-185",
+        "managed/services/Kiln.Blocks/World/UpgradeStations.cs:249"
       ],
       "confidence": "checked",
       "note": "follows items.gear.upgrade, which carries the write's layouts."

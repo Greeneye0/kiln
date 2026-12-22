@@ -1,0 +1,64 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "The whole-character overlay (native/services/ui/overlay_store.cpp, docs/re/client-render.md): Kiln's own images and table images, read by the linked G-buffer shader through the game's bindless table. Images: preview/ImageAllocate with the stock target description at Kiln's size, format R8G8B8A8_SRGB (43) with its mip count at preview/image_desc.mips, or R32G32B32A32_SFLOAT (109), usage ui/image.usage_sampled; ui/ImageUpload (a chain of levels goes in one call, one after another, rows tight); ui/BindImage into slots of a range render/AllocateBindlessRange hands out; preview/ImageRelease.",
+  "symbols": {
+    "render/AllocateBindlessRange": {
+      "comment": "AllocateBindlessRange(device, u8 flag, u32 count) -> {u32 base, u32 count} in rax: takes `count` slots of the device's bindless table for the device's life; count 0 when the table has no room. It locks the allocator itself. Kiln passes flag 0. Called, never hooked",
+      "find": [
+        {
+          "pattern": "88 54 24 10 55 48 8D 6C 24 ?? 48 81 EC A0 00 00 00 48 81 C1 ?? ?? ?? ?? 48 8D 55 ?? 41 B9 01 00 00 00 E8"
+        }
+      ]
+    },
+    "@preview/DescriptionMips": {
+      "comment": "preview/VulkanCreateTexture copies the description's sample count (+0x13), mip count and usage (+0x16) bytes into the texture: the capture is the mip count's place in the description Kiln fills",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/VulkanCreateTexture",
+            "size": 1580
+          },
+          "pattern": "0F B6 47 13 88 46 ?? 0F B6 47 {preview/image_desc.mips:d8} 88 46 ?? 0F B6 47 16"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "preview/image_desc.mips": {
+      "min_votes": 1
+    },
+    "ui/image.usage_sampled": {
+      "value": 6,
+      "comment": "the description's usage byte: transfer dst (0x02, so ui/ImageUpload can write it) + sampled (0x04). Without storage, which an sRGB format does not take; overlay_sigdb_test.py checks the bit translation inside preview/VulkanCreateTexture"
+    }
+  },
+  "features": {
+    "ui.model_overlay": {
+      "symbols": [
+        "preview/RecordFrame",
+        "preview/RecordHook",
+        "preview/ImageAllocate",
+        "preview/ImageRelease",
+        "preview/VulkanCreateTexture",
+        "@preview/DescriptionMips",
+        "ui/ImageUpload",
+        "render/UploadHeapAlloc",
+        "@render/UploadHeapLimit",
+        "ui/BindImage",
+        "render/AllocateBindlessRange"
+      ],
+      "constants": [
+        "preview/app.target_renderer",
+        "render/renderer.graph_owner",
+        "preview/owner.device",
+        "render/device.upload_heap",
+        "render/heap.limit",
+        "ui/upload.result_bytes",
+        "ui/image.usage_sampled",
+        "preview/image_desc.bytes",
+        "preview/image_desc.mips"
+      ]
+    }
+  }
+}

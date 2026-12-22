@@ -80,6 +80,12 @@ public static class Visuals
     /// Since 0.2.0-dev.33.10.</summary>
     public const string HeldGlowCapability = "visuals.held_glow";
 
+    /// <summary>Capability row for whole-character overlays (<see cref="SetOverlay"/>): on a server (a dedicated server
+    /// too) they are kept and sent to Kiln clients; on a client they are also drawn, which needs Kiln's block in the
+    /// game's model shaders. Kiln puts it there when an installed mod uses overlays, so a mod enabled while the game runs
+    /// may need a restart (the row says so). Since 1.0.</summary>
+    public const string OverlayCapability = "visuals.overlay";
+
     /// <summary>Capability row for hairstyle and beard items and hiding (<see cref="VisualSlot.Hair"/>,
     /// <see cref="VisualSlot.Beard"/>): the equipment hook is in and the game's type data names the hair and beard parts.
     /// On servers and clients. Since 0.2.0-dev.33.17 (experimental).</summary>
@@ -137,6 +143,11 @@ public static class Visuals
     /// Any thread. Since 0.2.0-dev.33.10.</summary>
     [AnyThread, CapabilityGuard(HeldGlowCapability)]
     public static bool HeldGlowAvailable => VisualsCaps.HeldGlowOn;
+
+    /// <summary>True when whole-character overlays (<see cref="OverlayCapability"/>) are available in this process. Any
+    /// thread. Since 1.0.</summary>
+    [AnyThread, CapabilityGuard(OverlayCapability)]
+    public static bool OverlayAvailable => VisualsOverlayRuntime.IsAvailable();
 
     /// <summary>Keeps tint colours on one item: whoever wears or holds it (in its armour, vanity, shield or hand slot) is
     /// drawn with them on Kiln clients, until <see cref="ClearItemColors"/>. The colours stay with the item through moves
@@ -357,4 +368,112 @@ public static class Visuals
         add => VisualsRuntime.AddHeldGlowChanged(value, Assembly.GetCallingAssembly());
         remove => VisualsRuntime.RemoveHeldGlowChanged(value);
     }
+
+    // ---- Whole-character overlays (1.0) ----
+
+    /// <summary>Draws a mod's own image (or a colour) over everything one character wears and holds: blood, mud, ash,
+    /// snow. Adds a layer, or replaces this mod's layer with the same <see cref="OverlayLayer.Key"/>, fading from the
+    /// strength shown now over <see cref="OverlayLayer.FadeTime"/>. Every mod's layers are drawn, the higher
+    /// <see cref="OverlayLayer.Priority"/> on top (then by mod and key). Players, humanoid NPCs and villagers with what
+    /// they wear and hold, and creatures with their own model; an entity without such a model shows nothing. A layer
+    /// belongs to the entity id and to this mod instance: it goes when the entity does and when the mod unloads. Players
+    /// see it when their client runs Kiln with this mod installed (Kiln does not send the image). Not drawn in inventory
+    /// and character-editor previews, on see-through materials or on glowing parts. Since 1.0.</summary>
+    /// <param name="entity">The character; not <see cref="EntityId.None"/>.</param>
+    /// <param name="layer">What to draw and how strong.</param>
+    /// <exception cref="ArgumentException"><paramref name="entity"/> is <see cref="EntityId.None"/>, a value of
+    /// <paramref name="layer"/> is out of its range, or its <see cref="OverlayLayer.Texture"/> is missing or no PNG.</exception>
+    /// <exception cref="InvalidOperationException">Not on the server tick thread, or outside mod code.</exception>
+    /// <exception cref="KilnUnavailableException"><see cref="OverlayCapability"/> is unavailable.</exception>
+    /// <remarks>A call from a mod that already unloaded does nothing.</remarks>
+    [ServerOnly, TickThreadOnly, RequiresCapability(OverlayCapability)]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void SetOverlay(EntityId entity, OverlayLayer layer) =>
+        VisualsOverlayRuntime.Set(entity, layer, Assembly.GetCallingAssembly());
+
+    /// <summary>Takes this mod's layer with <paramref name="key"/> off <paramref name="entity"/>, at once or fading to
+    /// nothing over <paramref name="fadeTime"/> seconds. Since 1.0.</summary>
+    /// <param name="entity">The character; not <see cref="EntityId.None"/>.</param>
+    /// <param name="key">The layer's <see cref="OverlayLayer.Key"/>.</param>
+    /// <param name="fadeTime">Seconds to fade out, from 0.</param>
+    /// <returns>True when this mod had that layer there.</returns>
+    /// <exception cref="ArgumentException"><paramref name="entity"/> is <see cref="EntityId.None"/>, or
+    /// <paramref name="key"/> or <paramref name="fadeTime"/> is out of range.</exception>
+    /// <exception cref="InvalidOperationException">Not on the server tick thread, or outside mod code.</exception>
+    [ServerOnly, TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool ClearOverlay(EntityId entity, string key = "", float fadeTime = 0f) =>
+        VisualsOverlayRuntime.Clear(entity, key, fadeTime, Assembly.GetCallingAssembly());
+
+    /// <summary>Takes every layer this mod put on <paramref name="entity"/> off, as <see cref="ClearOverlay"/> does one.
+    /// Since 1.0.</summary>
+    /// <param name="entity">The character; not <see cref="EntityId.None"/>.</param>
+    /// <param name="fadeTime">Seconds to fade out, from 0.</param>
+    /// <returns>True when this mod had a layer there.</returns>
+    /// <exception cref="ArgumentException"><paramref name="entity"/> is <see cref="EntityId.None"/>, or
+    /// <paramref name="fadeTime"/> is out of range.</exception>
+    /// <exception cref="InvalidOperationException">Not on the server tick thread, or outside mod code.</exception>
+    [ServerOnly, TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool ClearOverlays(EntityId entity, float fadeTime = 0f) =>
+        VisualsOverlayRuntime.ClearAll(entity, fadeTime, Assembly.GetCallingAssembly());
+
+    /// <summary>This mod's layer with <paramref name="key"/> on <paramref name="entity"/>, or null. On a joined client it
+    /// is the server's state as received. A preview (<see cref="SetLocalOverlayPreview"/>) is not part of it. Any thread.
+    /// Since 1.0.</summary>
+    /// <param name="entity">The character.</param>
+    /// <param name="key">The layer's <see cref="OverlayLayer.Key"/>.</param>
+    /// <exception cref="ArgumentException"><paramref name="key"/> is too long.</exception>
+    [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static OverlayState? OverlayOf(EntityId entity, string key = "") =>
+        VisualsOverlayRuntime.Of(entity, key, Assembly.GetCallingAssembly());
+
+    /// <summary>Every mod's layers on <paramref name="entity"/>, the bottom one first; empty when it has none. Any thread.
+    /// Since 1.0.</summary>
+    /// <param name="entity">The character.</param>
+    [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static IReadOnlyList<OverlayState> OverlaysOf(EntityId entity) =>
+        VisualsOverlayRuntime.All(entity, Assembly.GetCallingAssembly());
+
+    /// <summary>Raised when the layers on an entity change: set, cleared, or gone with the entity or a mod. Not for each
+    /// step of a fade. On the server tick thread, and on a joined client when the server's change arrives. Removed when the
+    /// subscribing mod unloads. Since 1.0.</summary>
+    public static event Action<EntityId>? OverlaysChanged
+    {
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        add => VisualsOverlayRuntime.AddChanged(value, Assembly.GetCallingAssembly());
+        remove => VisualsOverlayRuntime.RemoveChanged(value);
+    }
+
+    /// <summary>Shows a layer on the local player on this client only (a try-on): it takes the place of this mod's layer
+    /// with the same key and sits above others of the same priority, is never sent to the server, and goes when the
+    /// player leaves the world, gets a new character or the mod unloads. Since 1.0.</summary>
+    /// <param name="layer">What to draw.</param>
+    /// <exception cref="ArgumentException">As <see cref="SetOverlay"/>.</exception>
+    /// <exception cref="InvalidOperationException">Called on a dedicated server or outside mod code.</exception>
+    /// <exception cref="KilnUnavailableException"><see cref="OverlayCapability"/> is unavailable on this client.</exception>
+    [ClientOnly, AnyThread, RequiresCapability(OverlayCapability)]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void SetLocalOverlayPreview(OverlayLayer layer) =>
+        VisualsOverlayRuntime.SetPreview(layer, Assembly.GetCallingAssembly());
+
+    /// <summary>Takes this mod's preview with <paramref name="key"/> off the local player. Since 1.0.</summary>
+    /// <param name="key">The preview's <see cref="OverlayLayer.Key"/>.</param>
+    /// <exception cref="ArgumentException"><paramref name="key"/> is too long.</exception>
+    /// <exception cref="InvalidOperationException">Called on a dedicated server or outside mod code.</exception>
+    [ClientOnly, AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void ClearLocalOverlayPreview(string key = "") =>
+        VisualsOverlayRuntime.ClearPreview(key, Assembly.GetCallingAssembly());
+
+    /// <summary>This mod's preview with <paramref name="key"/> on the local player, or null. Since 1.0.</summary>
+    /// <param name="key">The preview's <see cref="OverlayLayer.Key"/>.</param>
+    /// <exception cref="ArgumentException"><paramref name="key"/> is too long.</exception>
+    /// <exception cref="InvalidOperationException">Called on a dedicated server.</exception>
+    [ClientOnly, AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static OverlayLayer? LocalOverlayPreview(string key = "") =>
+        VisualsOverlayRuntime.PreviewOf(key, Assembly.GetCallingAssembly());
 }

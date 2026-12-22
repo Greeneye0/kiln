@@ -477,3 +477,46 @@ Static analysis (python capstone, `pefile`, KFC template/material/shader survey 
   calling `outlineInstance` + `outlineMarkDirty(renderer, inst, 2)` only when a weapon's packed glow changes or clears.
 - Real-game visual observation on a live Vulkan client remains unverified (unit/ASan/UBSan/`spirv-val` + 6-build sigdb
   verified).
+
+## Whole-character overlay (client 27410447)
+
+Used by `kiln.render` (`native/services/ui/overlay*`, `shaders/model_overlay.frag`, `ui.model_overlay`) and `Kiln.Visuals`
+(`Visuals.SetOverlay`, since 1.0). Static analysis and a headless GPU run; nothing here was observed on a live client.
+Addresses are evidence; code resolves them by sigdb patterns.
+
+### The game's wet look [static] [data]
+A GPU simulation with no value per character on the CPU: the instance packer (`0x1175c0`) writes `dynamicWetnessOffset`,
+`weather_dynamic_wetness.gpc` updates one sample per joint (rain map, shelter height, water surface), the vertex shader
+blends the samples by skin weight, and the fragment shader darkens albedo by porosity and lowers roughness. A mod can't
+set it and it has no texture, so the overlay does the same two things in the same shader, after the weather.
+
+### Instance bytes [static] [data]
+`RenderInstanceData.albedoTintDefaultColors[3]` is at `+0x60`. An audit of all 1,502 shader modules (1,144 distinct)
+finds that only the four G-buffer fragment shaders read these words, and only their RGB bytes; the upload copies the struct
+whole. The game's own data can be nonzero there (`0xffffffff`), so the top bytes count only behind a tag Kiln wrote: the
+23 glow bits, which the game leaves zero.
+
+### Shader inputs [data]
+In all four `Model_GBuffer_*GpuCulling2*` modules the last four inputs by Location are vec4 (bind-pose position,
+normal.x), vec2 (normal.yz), vec3 and float (wetness); the location numbers differ between variants. Outputs 0 to 2
+(albedo and AO; octahedral normal, roughness; metal, reflectance, translucency, flags) are stored by consecutive
+`OpStore` in the last block. Set 4 binding 0 is the bindless `image2D[32768]`; set 2 has one sampler (linear, wrap). The
+vertex and mesh shaders pass the raw bind-pose position in metres and the raw normal, and every skinned piece of a
+character shares one skeleton and bind pose, so a projection in that space runs seamlessly over body and armour.
+
+### Bindless table [static] [log]
+- `bind(device, slot, texture*)` (`0x1045170`) writes the slot and a dirty bit with no lock and no atomics, so Kiln binds
+  only from the thread the UI binds from.
+- `AllocateBindlessRange(device, 0, count)` (`0xfea160`) returns `{base, count}`, first fit; `{0, 0}` and a log line when
+  no range fits. 32,768 slots; player logs show 26,632 to 32,767 (6,136 slots) free.
+- The end of frame ORs dirty bits into every frame context's pending set, so rebinding a slot with frames in flight is
+  safe.
+- Older supported clients (27054636 to 27234833) have the same code; 26430625 has other field offsets, which the patterns
+  capture.
+
+### Which instances [static] [data] [refl]
+`RenderEquipment.modelHandles` (24, at `+0`: body parts, armour, rings, shield, main hand), written by
+`render_equipment_models_ag2`; attached items are child entities with `ModelComponent`, `SlotAttachment` and `DespawnLink`
+up to the character, one or two links; a plain creature has its own `ModelComponent.modelHandle` in
+`dynamic_render_model`. Inventory and character-editor previews are separate instances and are not covered.
+

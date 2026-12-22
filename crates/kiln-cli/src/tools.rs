@@ -18,8 +18,16 @@ pub fn sdk_version() -> &'static str {
     s.split("<KilnSdkVersion>").nth(1).and_then(|r| r.split("</KilnSdkVersion>").next()).unwrap_or("0.0.0").trim()
 }
 
-/// `<id>.<version>.nupkg` in a feed: this kiln's own version when the feed has it, else the newest package of the same base
-/// version (by file time), which is what managed/Kiln.Sdk/pack.sh made last from a working tree. The version is the second value.
+/// Whether a feed's package of version `ver` may stand in for `own`, which the feed lacks: the same base version, and never
+/// a test build's (`<base>-beta.N`) for a release's kiln, so a final kiln does not take a beta's SDK.
+pub fn stands_in(ver: &str, own: &str) -> bool {
+    let base = own.split(['-', '+']).next().unwrap_or(own);
+    let same = ver == base || ver.starts_with(&format!("{base}-")) || ver.starts_with(&format!("{base}+"));
+    same && !(own == base && ver.starts_with(&format!("{base}-beta.")))
+}
+
+/// `<id>.<version>.nupkg` in a feed: this kiln's own version when the feed has it, else the newest package that may stand in
+/// for it (by file time), which is what managed/Kiln.Sdk/pack.sh made last from a working tree. The version is the second value.
 pub fn feed_package(feed: &Path, id: &str) -> Option<(PathBuf, String)> {
     let v = sdk_version();
     let exact = feed.join(format!("{id}.{v}.nupkg"));
@@ -34,7 +42,7 @@ pub fn feed_package(feed: &Path, id: &str) -> Option<(PathBuf, String)> {
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
             let ver = name.strip_suffix(".nupkg")?.strip_prefix(&format!("{id}."))?.to_string();
-            let ok = name.starts_with(&prefix) && (ver == base || ver.starts_with(&format!("{base}-")) || ver.starts_with(&format!("{base}+")));
+            let ok = name.starts_with(&prefix) && stands_in(&ver, v);
             ok.then(|| (e.metadata().and_then(|m| m.modified()).ok(), e.path(), ver))
         })
         .max_by_key(|(t, _, _)| *t)
@@ -198,6 +206,19 @@ pub fn client_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_releases_kiln_never_takes_a_test_builds_package() {
+        for (ver, own, ok) in [
+            ("1.0.0-beta.2", "1.0.0", false),
+            ("1.0.0-dev.local.20261222.1", "1.0.0", true),
+            ("1.0.0", "1.0.0-beta.2", true),
+            ("1.0.0-beta.3", "1.0.0-beta.2", true),
+            ("1.0.1", "1.0.0", false),
+        ] {
+            assert_eq!(stands_in(ver, own), ok, "{ver} for {own}");
+        }
+    }
 
     #[test]
     fn repo_checkout_path_has_plain_win32_spelling_and_has_tools() {

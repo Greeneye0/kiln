@@ -339,6 +339,21 @@ class Versions(Case):
         self.assertEqual(self.versions("mod API 0.2.14 `Fresh.Go2`"), [("Fresh.Go2", 1)])
         self.assertEqual(self.versions("mod API 0.2.15 `Fresh.Go2`"), [])
 
+    def test_claims_from_1_0_on(self):
+        self.repo.ledger(LEDGER_ROWS + [("Kiln.Stable", "1.0.0", "1.0.0"), ("static Kiln.Stable.Go() -> void", "1.0.0", "1.0.0"),
+                                        ("static Kiln.Stable.Beta() -> void", "1.0.0-dev.2", "1.0.0")])
+        self.repo.write("managed/Kiln.Api/PublicAPI.Shipped.txt", API + "Kiln.Stable\nstatic Kiln.Stable.Go() -> void\nstatic Kiln.Stable.Beta() -> void\n")
+        for wrong in ("since 0.2.0-dev.33.24: `Stable.Go`", "since 1.0.0-dev.9: `Stable.Go`", "mod API 0.2.72 `Stable.Go`", "dev.33+ `Stable.Go`"):
+            self.assertEqual(self.versions(wrong), [("Stable.Go", 1)], wrong)
+        self.assertEqual(self.versions("since 1.0.0-dev.1: `Stable.Beta`"), [("Stable.Beta", 1)])
+        for right in ("since 1.0: `Stable.Go`", "since Kiln 1.0.0 `Stable.Go`", "Kiln 1.2+ `Stable.Go`", "mod API 1.0.0 `Stable.Go`",
+                      "since 1.0.0-dev.2 `Stable.Beta`", "`Ui.Tooltip` (dev.30+)", "since 1.0 `Ui.Tooltip`"):
+            self.assertEqual(self.versions(right), [], right)
+        # the ledger's last release is 1.0.0 now: a name only in Unshipped comes after it
+        self.assertEqual(self.versions("since 1.0: `Fresh.Go2`"), [("Fresh.Go2", 1)])
+        self.assertEqual(self.versions("since 1.1: `Fresh.Go2`"), [])
+        self.assertEqual(self.versions("a mod's 1.0.0 file with `Fresh.Go2`"), [])
+
     def test_a_nested_type_claim(self):
         self.assertEqual(self.versions("dev.27+ `Ui.Inventory`"), [])                  # no row of its own: nothing to compare
 
@@ -386,6 +401,29 @@ class Facts(Case):
         self.repo.write("agent/skills/kiln-modding/references/versions.md", VERSIONS.replace("| dev.29.15 | 0.2.7 | dev.29.15 | c |\n", ""))
         (t,) = self.facts()
         self.assertIn("no row for mod API 0.2.7", t)
+
+    def test_a_stable_release(self):
+        skill = "agent/skills/kiln-modding/references/"
+        for build in ("1.0.0", "1.0.0-dev.3"):
+            with self.subTest(build):
+                self.repo.write("managed/Kiln.Api/Mods.cs", 'public static class Mods { public const string ApiVersion = "1.0.0"; }\n')
+                self.repo.write(skill + "versions.md", VERSIONS)
+                self.repo.write(skill + "setup.md", SETUP)
+                self.assertTrue(any("no row for the current mod API 1.0.0" in t for t in self.facts()))
+                self.repo.write(skill + "versions.md", VERSIONS + f"| {build} | 1.0.0 | {build} | g |\n")
+                old = self.facts()                                       # setup.md still says 30.6 and 0.2.15
+                self.assertTrue(any(f"pins the SDK 0.2.0-dev.30.6, the current one is {build}" in t for t in old), old)
+                self.assertTrue(any(f"names 0.2.0-dev.30.6 as the current build, it is {build}" in t for t in old), old)
+                self.assertTrue(any("the current mod API is 1.0.0" in t for t in old), old)
+                setup = SETUP.replace("0.2.0-dev.30.6", build).replace("0.2.15 for dev.30.6", f"1.0.0 for {build}")
+                self.repo.write(skill + "setup.md", setup)
+                self.assertEqual(self.facts(), [])
+                self.repo.write(skill + "setup.md", setup.replace(f"Kiln.Sdk/{build}", "Kiln.Sdk/1.0.1"))
+                (t,) = self.facts()
+                self.assertIn(f"pins the SDK 1.0.1, the current one is {build}", t)
+                # a test build's SDK is named as one, not taken for a pin of its release
+                self.repo.write(skill + "setup.md", setup + "`Kiln.Sdk/1.0.0-beta.N`, `Kiln.Sdk/1.0.10-beta.2`\n")
+                self.assertEqual(self.facts(), [])
 
     def test_a_runtime_only_build_row_does_not_move_the_mdk(self):
         self.repo.write("agent/skills/kiln-modding/references/versions.md",

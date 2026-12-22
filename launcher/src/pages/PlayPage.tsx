@@ -33,6 +33,7 @@ import { updateGame } from "../shell/runtimeChange";
 import { applyKey, autoTried, gameBehind, type GameBehind } from "../shell/updateApply";
 import { isDefaultProfile, useMods } from "../shell/useMods";
 import { checkNow, countAvailableUpdates, useModUpdates } from "../shell/modUpdates";
+import { useModInstall } from "../modInstall";
 import { useDoctorAttention } from "../shell/doctorAttention";
 import { healthIssues, issueLine, lastBootText, type HealthIssue, type HealthRow } from "../shell/modHealth";
 import { savesSwap, swapQuestion, swapResult, type SavesSwap } from "../shell/profileSwap";
@@ -311,8 +312,10 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
     return [list[0], list[1], list[activeIdx]];
   }, [list, mods.profileId]);
 
-  const updateCount = useMemo(() => newLook ? countAvailableUpdates(mods.rows, modUpdates.data) : 0,
-    [newLook, modUpdates.data, mods.rows]);
+  const installs = useModInstall(game, mods);
+  // what the list offers: this count opens the list filtered to those
+  const updateCount = useMemo(() => newLook ? countAvailableUpdates(mods.rows, modUpdates.data, installs?.offered) : 0,
+    [newLook, modUpdates.data, mods.rows, installs]);
   const doctorFindings = useDoctorAttention(newLook ? game.id : null);
   const buildView = rt?.installed ? {
     ...partialMode(fresh ? boot : null, fresh ? run.data?.capabilities : null, install.data?.build),

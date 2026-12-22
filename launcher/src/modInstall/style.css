@@ -1,0 +1,89 @@
+/* Installing mod updates (./): the row and panel pieces and the windows, for both looks. */
+.k-mi-offer, .k-mi-note, .k-mi-pin { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.k-mod-note > .k-mi-offer, .k-mod-note > .k-mi-note { flex: none; max-width: 100%; }
+/* the button is a little taller than its line and takes no more room than the words did, so no row moves when it comes */
+.k-mod-note:has(> .k-mi-offer) { overflow-x: clip; overflow-y: visible; }
+.k-mod-note > .k-mi-offer { overflow: visible; align-self: center; }
+.k-mi-note > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.k-mi-note .k-link, .k-mi-offer .k-link { flex: none; }
+.k-mod-note > .k-mi-pin { flex: 0 1 auto; }
+.k-mi-pin { gap: 4px; color: var(--k-gold-400); white-space: nowrap; }
+.k-mi-pin svg { flex: none; }
+/* busy: the same button, waiting (the keyboard stays on it) */
+.k-btn.k-mi-go { gap: 6px; }
+.k-btn.k-mi-go[aria-disabled="true"], .k-mi-offer .k-link:disabled { opacity: .7; cursor: default; }
+/* a row is one line high: its button is a small one */
+.k-mod-note .k-btn.k-mi-go, .k-mod-note .k-mi-offer > .k-btn { min-height: 22px; height: 22px; margin-block: -2px; padding: 0 10px; font-size: 14px; }
+:root[data-look="new"] .k-d6-row-upd { gap: 8px; }
+:root[data-look="new"] .k-d6-row-upd .k-mi-offer > .k-btn {
+  min-height: 28px; height: 28px; padding: 0 12px; border-radius: 24px; font: 470 13px/1.1 var(--k-font-ui); letter-spacing: 0; white-space: nowrap;
+  color: #ffca78; background: rgba(252, 186, 58, 0.08); border: 1px solid rgba(255, 197, 86, 0.28);
+}
+:root[data-look="new"] .k-d6-row-upd .k-mi-offer > .k-btn:hover { background: rgba(252, 186, 58, 0.16); border-color: rgba(255, 202, 120, 0.55); color: #ffe08a; }
+:root[data-look="new"] .k-d6-row-upd .k-link { font-size: 13px; white-space: nowrap; }
+
+/* beside the open panel a row is narrow: it keeps the words, the panel has their link */
+.k-mods.has-detail .k-mod-note [data-testid="row-blocked"] .k-link { display: none; }
+
+.k-mi-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 12px; border-bottom: 1px solid var(--k-line); color: var(--k-text-0); }
+/* Classic: a link at the far end of the side-filter row (or in the bar), no taller than the row */
+.k-link.k-mi-all-link { display: inline-flex; align-items: center; gap: 4px; color: var(--k-gold-400); font-size: 15px; font-weight: 500; line-height: 1.2; white-space: nowrap; }
+.k-side-chips > .k-mi-all-link { margin-left: auto; }
+.k-mi-all-link > svg { display: none; }
+@container k-play-mods (max-width: 599.98px) {
+  .k-mi-all-link > svg { display: block; }
+  .k-mi-all-link > .k-mi-all-words { display: none; }
+  .k-mi-all-link::after { content: attr(data-count); }
+}
+/* at the smallest windows the row's word goes (the chips keep it as their name), so the number fits on their line */
+@container k-play-mods (max-width: 519.98px) {
+  .k-side-chips:has(> .k-mi-all-link) .k-side-chips-label { display: none; }
+}
+/* Update all in Hearth Dusk's header: where the card is narrow or the details panel open, an icon and the number */
+:root[data-look="new"] .k-d6-tool-btn.k-mi-all { color: #ffca78; border-color: rgba(255, 197, 86, 0.28); background: rgba(252, 186, 58, 0.08); }
+:root[data-look="new"] .k-d6-tool-btn.k-mi-all:hover { color: #ffe08a; border-color: rgba(255, 202, 120, 0.55); background: rgba(252, 186, 58, 0.16); }
+:root[data-look="new"] .k-mods.has-detail .k-mi-all { padding: 0 9px; }
+:root[data-look="new"] .k-mods.has-detail .k-mi-all-words { display: none; }
+:root[data-look="new"] .k-mods.has-detail .k-mi-all::after { content: attr(data-count); }
+@container loadout (max-width: 700px) {
+  :root[data-look="new"] .k-mi-all-words { display: none; }
+  :root[data-look="new"] .k-mi-all::after { content: attr(data-count); }
+}
+
+.k-mi-details { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.k-mi-details > p, .k-mi-choice > p { margin: 0; }
+.k-mi-details .k-mi-note { display: flex; flex-wrap: wrap; white-space: normal; }
+.k-mi-details .k-mi-offer { flex-wrap: wrap; }
+.k-mi-choice { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; max-width: 100%; }
+
+.k-mi { display: flex; flex-direction: column; gap: 12px; }
+.k-mi > p, .k-mi section > p { margin: 0; }
+.k-mi-wait { display: flex; align-items: center; gap: 8px; }
+.k-mi-bad { color: var(--k-err); }
+.k-mi-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.k-mi-item { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--k-line); border-radius: var(--k-radius-m); }
+.k-mi-item p { margin: 0; }
+.k-mi-item.choose { flex-direction: row; align-items: flex-start; gap: 12px; }
+.k-mi-item.row { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
+.k-mi-item.off .k-mi-mods { opacity: .55; }
+.k-mi-mods { display: flex; flex-direction: column; gap: 10px; min-width: 0; flex: 1; }
+.k-mi-mod { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
+.k-mi-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.k-mi-line code { color: var(--k-text-2); }
+.k-mi-head { margin: 0; font-size: 16px; font-weight: 600; color: var(--k-text-0); }
+.k-mi-head.ok { color: var(--k-ok); }
+.k-mi-head.bad { color: var(--k-err); }
+.k-mi p.k-mi-note { display: block; }
+.k-mi-note.warn { color: var(--k-warn, var(--k-gold-400)); }
+.k-mi-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.k-mi section { display: flex; flex-direction: column; gap: 8px; }
+/* an author's own words: as long and in whatever direction they are, they stay in their box */
+.k-mi-notes-in { width: 100%; min-width: 0; }
+.k-mi-notes { max-height: 180px; overflow: auto; margin-top: 4px; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: isolate; font-size: 14px; color: var(--k-text-1); border: 1px solid var(--k-line); border-radius: var(--k-radius-s); }
+.k-mi-names { max-height: 96px; overflow: auto; overflow-wrap: anywhere; }
+.k-mi-item, .k-mi-line { min-width: 0; overflow-wrap: anywhere; }
+
+/* Undo's question about data: two large choices, not a text field */
+.k-mi-pick { display: flex; flex-direction: column; gap: 6px; }
+.k-mi-option { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; text-align: left; font: inherit; color: var(--k-text-1); background: transparent; border: 1px solid var(--k-line-strong); border-radius: var(--k-radius-s); cursor: pointer; }
+.k-mi-option.on { color: var(--k-text-0); border-color: var(--k-ember-400); box-shadow: inset 0 0 0 1px var(--k-ember-400); }

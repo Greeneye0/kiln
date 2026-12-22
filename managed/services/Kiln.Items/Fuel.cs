@@ -65,41 +65,66 @@ public static unsafe partial class Items
         /// <summary>Sets <paramref name="container"/>'s water to <paramref name="units"/> (clamped to 0..max).</summary>
         [RequiresCapability(Caps.Fuel)]
         [TickThreadOnly]
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public static Task<FuelResult> Set(EntityId container, int units, bool dryRun = false) =>
-            Submit(container, ItemsNative.FuelSet, units, ItemId.None, dryRun);
+            ModContext.TryCallerOrRetired("Items.Fuel.Set", System.Reflection.Assembly.GetCallingAssembly(), out var mod)
+                ? Submit(mod, "Items.Fuel.Set", container, ItemsNative.FuelSet, units, ItemId.None, dryRun)
+                : LateResult(container, ItemId.None);
 
         /// <summary>Adds <paramref name="units"/> (negative: takes) to <paramref name="container"/>'s water.</summary>
         [RequiresCapability(Caps.Fuel)]
         [TickThreadOnly]
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public static Task<FuelResult> Add(EntityId container, int units, bool dryRun = false) =>
-            Submit(container, ItemsNative.FuelAdd, units, ItemId.None, dryRun);
+            ModContext.TryCallerOrRetired("Items.Fuel.Add", System.Reflection.Assembly.GetCallingAssembly(), out var mod)
+                ? Submit(mod, "Items.Fuel.Add", container, ItemsNative.FuelAdd, units, ItemId.None, dryRun)
+                : LateResult(container, ItemId.None);
 
         /// <summary>Fills <paramref name="container"/> to its max.</summary>
         [RequiresCapability(Caps.Fuel)]
         [TickThreadOnly]
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public static Task<FuelResult> Fill(EntityId container, bool dryRun = false) =>
-            Submit(container, ItemsNative.FuelFill, 0, ItemId.None, dryRun);
+            ModContext.TryCallerOrRetired("Items.Fuel.Fill", System.Reflection.Assembly.GetCallingAssembly(), out var mod)
+                ? Submit(mod, "Items.Fuel.Fill", container, ItemsNative.FuelFill, 0, ItemId.None, dryRun)
+                : LateResult(container, ItemId.None);
 
         /// <summary>Fills every water container in <paramref name="holder"/>'s inventories (a player's backpack, action
         /// bars and equipment, a chest), only those of <paramref name="item"/> when given.</summary>
         [RequiresCapability(Caps.Fuel)]
         [TickThreadOnly]
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public static Task<FuelResult> FillAll(EntityId holder, ItemId item = default, bool dryRun = false) =>
-            Submit(holder, ItemsNative.FuelFill | ItemsNative.FuelInventories, 0, item, dryRun);
+            ModContext.TryCallerOrRetired("Items.Fuel.FillAll", System.Reflection.Assembly.GetCallingAssembly(), out var mod)
+                ? Submit(mod, "Items.Fuel.FillAll", holder, ItemsNative.FuelFill | ItemsNative.FuelInventories, 0, item, dryRun)
+                : LateResult(holder, item);
 
         /// <summary>Sets every water container in <paramref name="holder"/>'s inventories to <paramref name="units"/>
         /// (each clamped to its max), only those of <paramref name="item"/> when given.</summary>
         [RequiresCapability(Caps.Fuel)]
         [TickThreadOnly]
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public static Task<FuelResult> SetAll(EntityId holder, int units, ItemId item = default, bool dryRun = false) =>
-            Submit(holder, ItemsNative.FuelSet | ItemsNative.FuelInventories, units, item, dryRun);
+            ModContext.TryCallerOrRetired("Items.Fuel.SetAll", System.Reflection.Assembly.GetCallingAssembly(), out var mod)
+                ? Submit(mod, "Items.Fuel.SetAll", holder, ItemsNative.FuelSet | ItemsNative.FuelInventories, units, item, dryRun)
+                : LateResult(holder, item);
 
         /// <summary>Fills every water container of the given items in <paramref name="holder"/>'s inventories, one
         /// request per item (an empty list: every container). The result adds up the requests.</summary>
         [RequiresCapability(Caps.Fuel)]
         [TickThreadOnly]
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public static Task<FuelResult> FillAll(EntityId holder, IEnumerable<ItemId> items, bool dryRun = false) =>
-            FuelSequence.FillEach(holder, items.Distinct().ToList(), dryRun);
+            ModContext.TryCallerOrRetired("Items.Fuel.FillAll", System.Reflection.Assembly.GetCallingAssembly(), out var mod)
+                ? FuelSequence.FillEach(mod, holder, items.Distinct().ToList(), dryRun)
+                : LateResult(holder, ItemId.None);
+
+        // FillAll's request for one item, for a caller already named. `first`: made in the mod's own call, which FillAll has
+        // looked at; the others follow an await, and a mod that unloaded in between fills no more.
+        internal static Task<FuelResult> FillFor(ModContext? mod, EntityId holder, ItemId item, bool dryRun, bool first) =>
+            !first && mod is not null && ModContext.LateCall("Items.Fuel.FillAll", mod)
+                ? LateResult(holder, item)
+                : Submit(mod, "Items.Fuel.FillAll", holder, ItemsNative.FuelFill | ItemsNative.FuelInventories, 0, item, dryRun);
 
         /// <summary>
         /// A refill policy: every sim step, after the game's own fill and pour, the containers get water back as
@@ -112,7 +137,13 @@ public static unsafe partial class Items
         /// joins, so dispose it when the player leaves (Kiln.Rules' <c>Water</c> rule does that for you).</remarks>
         [RequiresCapability(Caps.Fuel)]
         [TickThreadOnly]
-        public static FuelKeep Refill(EntityId entity, FuelRefill policy, ItemId item = default, bool inventories = true)
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static FuelKeep Refill(EntityId entity, FuelRefill policy, ItemId item = default, bool inventories = true) =>
+            ModContext.TryCallerOrRetired("Items.Fuel.Refill", System.Reflection.Assembly.GetCallingAssembly(), out var mod)
+                ? RefillAs(mod, "Items.Fuel.Refill", entity, policy, item, inventories)
+                : new FuelKeep(entity, item, inventories, policy ?? FuelRefill.Full);  // late: a policy that never was set
+
+        private static FuelKeep RefillAs(ModContext? mod, string api, EntityId entity, FuelRefill policy, ItemId item, bool inventories)
         {
             ArgumentNullException.ThrowIfNull(policy);
             Services.RequireTickThread("Items.Fuel.Refill");
@@ -125,6 +156,7 @@ public static unsafe partial class Items
                 Units = policy.IsFull ? 0 : (int)Math.Clamp(Math.Ceiling(policy.UnitsPerSecond), 1, 1_000_000_000),
             };
             var keep = new FuelKeep(entity, item, inventories, policy);
+            if (mod is not null && ModContext.LateCall(api, mod)) return keep;
             long key;
             lock (Gate)
             {
@@ -132,7 +164,7 @@ public static unsafe partial class Items
                 Keeps[key] = keep;
             }
             ulong handle = 0;
-            var rc = t->FuelKeep(Services.CallerOwner, &r, &OnRefill, (void*)key, &handle);
+            var rc = t->FuelKeep(mod?.Owner ?? 0, &r, &OnRefill, (void*)key, &handle);
             if (rc != ItemsNative.Ok)
             {
                 lock (Gate) Keeps.Remove(key);
@@ -143,13 +175,12 @@ public static unsafe partial class Items
             keep.Attach(handle, key);
             // a tracked write of a container this refill covers is written over every step: kiln.world asks who did it
             ComponentKeepers.Add(FuelKeepers.Keeper);
-            var mod = ModContext.CurrentMod;
             keep.Origin = mod?.Info.Id ?? "kiln";
             if (mod != null)
             {
                 Action retire = keep.Dispose;
-                mod.Retiring += retire;
-                keep.Detach = () => mod.Retiring -= retire;
+                if (mod.TryOnRetiring(retire)) keep.Detach = () => mod.Retiring -= retire;
+                else keep.Dispose();  // it unloaded meanwhile
             }
             return keep;
         }
@@ -157,8 +188,11 @@ public static unsafe partial class Items
         /// <summary>Keeps water containers full (<see cref="Refill"/> with <see cref="FuelRefill.Full"/>).</summary>
         [RequiresCapability(Caps.Fuel)]
         [TickThreadOnly]
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public static FuelKeep KeepFull(EntityId entity, ItemId item = default, bool inventories = true) =>
-            Refill(entity, FuelRefill.Full, item, inventories);
+            ModContext.TryCallerOrRetired("Items.Fuel.KeepFull", System.Reflection.Assembly.GetCallingAssembly(), out var mod)
+                ? RefillAs(mod, "Items.Fuel.KeepFull", entity, FuelRefill.Full, item, inventories)
+                : new FuelKeep(entity, item, inventories, FuelRefill.Full);
 
         internal static void Forget(long key)
         {
@@ -199,7 +233,14 @@ public static unsafe partial class Items
         private static readonly HashSet<ModContext> Watched = new();
         private static long _next;
 
-        private static Task<FuelResult> Submit(EntityId entity, uint flags, int units, ItemId item, bool dryRun, int limit = 0)
+        private static Task<FuelResult> LateResult(EntityId entity, ItemId item) =>
+            Task.FromResult(FuelResult.Fail(ItemsStatus.Unavailable, entity, item, Items.Unloaded));
+
+        // `mod`: who the task is for. The public members refuse a late call before this. The retired instance's own write acts,
+        // as in 0.2.0-dev.33.23 and as its gives do (1.0 late calls): Kiln's revoke does not redo the water a mod puts back as
+        // it unloads.
+        private static Task<FuelResult> Submit(ModContext? mod, string api, EntityId entity, uint flags, int units, ItemId item, bool dryRun,
+            int limit = 0)
         {
             Services.RequireTickThread("Items.Fuel");
             var t = RequireV2("Items.Fuel");
@@ -209,14 +250,14 @@ public static unsafe partial class Items
                 Size = (uint)sizeof(ItemsNative.FuelRequest), Entity = entity.Value, Item = item.Value, Units = units,
                 Flags = flags | (dryRun ? ItemsNative.FuelDryRun : 0), Limit = limit,
             };
-            var mod = ModContext.CurrentMod;
             var tcs = new TaskCompletionSource<FuelResult>(TaskCreationOptions.RunContinuationsAsynchronously);
             long key;
             lock (Gate)
             {
+                // never add first: the cleanup of a gone mod never runs, so the set would keep it
+                if (mod != null && !Watched.Contains(mod) && mod.TryOnRetiring(() => Retire(mod))) Watched.Add(mod);
                 key = ++_next;
                 InFlight[key] = (tcs, mod, 0);
-                if (mod != null && Watched.Add(mod)) mod.Retiring += () => Retire(mod);
             }
             ulong ticket = 0;
             var rc = t->Fuel(Services.CallerOwner, &r, &OnDone, (void*)key, &ticket);
@@ -610,13 +651,13 @@ internal static class FuelKeepers
 // Async helpers live outside the unsafe Items class (C# allows no await in an unsafe context).
 internal static class FuelSequence
 {
-    public static async Task<FuelResult> FillEach(EntityId holder, List<ItemId> items, bool dryRun)
+    public static async Task<FuelResult> FillEach(ModContext? mod, EntityId holder, List<ItemId> items, bool dryRun)
     {
-        if (items.Count == 0) return await Items.Fuel.FillAll(holder, ItemId.None, dryRun);
+        if (items.Count == 0) return await Items.Fuel.FillFor(mod, holder, ItemId.None, dryRun, first: true);
         FuelResult? sum = null;
         foreach (var item in items)
         {
-            var r = await Items.Fuel.FillAll(holder, item, dryRun);
+            var r = await Items.Fuel.FillFor(mod, holder, item, dryRun, first: sum is null);
             if (!r.Ok) return r;
             sum = sum is null ? r : sum with { Matched = sum.Matched + r.Matched, Changed = sum.Changed + r.Changed, Changes = [.. sum.Changes, .. r.Changes] };
         }

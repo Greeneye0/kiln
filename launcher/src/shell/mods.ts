@@ -1,3 +1,4 @@
+import { betaBuild, betaBuildNote } from "./betaBuild";
 import { stopIds } from "./stoppedStart";
 import type { GreeneyeIssue, LibraryReport } from "../api/commands";
 // The one list of mods the main screen and the Deck's Mods screen show (docs/kiln/launcher/app.md, "Play"): every
@@ -66,8 +67,13 @@ export interface ModRow {
   /** (0.2.0-dev.32.17) Made before the current game update (mod_age): a warning only, never a block. It is the row's
    *  `note` when the row has nothing else to say; else the row shows it beside that note. */
   age?: ModNote | null;
+  /** The mod was built with a test build of a release this game does not run (shell/betaBuild.ts): said beside the row's
+   *  note, on or off, never a block. */
+  beta?: ModNote | null;
   /** Most recent matching boot, including one that has already exited. Never a current grant. */
   lastLibrary?: LibraryReport;
+  /** On, and this very version failed at the last start. */
+  failedLast?: boolean;
   /** Validated, exact-version link to the gameplay row. */
   settingsFor?: string;
   /** Uniquely paired Kiln settings companion displayed inside this gameplay row (#317). */
@@ -113,6 +119,8 @@ export interface ModInputs {
   emfState?: Json | null;
   /** mod_age of this game: the Library versions and game-folder mods made before its current update; null: not read. */
   age?: ModAgeView | null;
+  /** The Kiln runtime in this game (its receipt's version); absent: none, or not read yet. */
+  kiln?: string | null;
 }
 
 export function greeneyeText(issue: GreeneyeIssue) {
@@ -273,16 +281,16 @@ function asSentence(s: string): string {
 }
 
 /** The start before this one wrote mods.json and native.json: their failures, by id, when they belong to boot.json's run. */
-function lastStartFailures(st: BootState | null): Map<string, string> {
-  const out = new Map<string, string>();
+function lastStartFailures(st: BootState | null): Map<string, { reason: string; version: string | null }> {
+  const out = new Map<string, { reason: string; version: string | null }>();
   const boot = st?.boot;
   if (!boot) return out;
   const since = Date.parse(boot.written) - 2000;
   const same = (f: { pid: number; written: string } | null | undefined) => !!f && f.pid === boot.pid && Date.parse(f.written) >= since;
   if (!boot.safeIdle && boot.clr?.started !== false && same(st?.mods) &&
       (!boot.bootId || !st?.mods?.bootId || st.mods.bootId === boot.bootId))
-    for (const m of st!.mods!.mods) if (m.state === "failed") out.set(`kiln/${m.id}`, m.reason ?? "failed");
-  if (same(st?.native)) for (const m of st!.native!.mods) if (m.state === "failed") out.set(`native/${m.id}`, m.reason ?? "failed");
+    for (const m of st!.mods!.mods) if (m.state === "failed") out.set(`kiln/${m.id}`, { reason: m.reason ?? "failed", version: m.version ?? null });
+  if (same(st?.native)) for (const m of st!.native!.mods) if (m.state === "failed") out.set(`native/${m.id}`, { reason: m.reason ?? "failed", version: m.version ?? null });
   return out;
 }
 
@@ -516,7 +524,10 @@ export function buildRows(x: ModInputs): ModRow[] {
         if (n?.reason && fromGameFolder(n)) row.note = { text: t("shell.mods.fromGameFolder"), tone: "info", title: asSentence(n.reason) };
         else if (n?.reason) { row.wontRun = n.reason; row.note = { text: t("shell.mods.willNotRun"), tone: "warn", title: n.reason }; }
       }
-      if (fail) row.note = { text: t("shell.mods.failedLast"), tone: "err", title: fail };
+      if (fail) {
+        row.note = { text: t("shell.mods.failedLast"), tone: "err", title: fail.reason };
+        row.failedLast = fail.version === row.version;
+      }
     } else {
       const names = [lower(id), ...(lib?.versions.map((v) => lower(v.manifestId ?? "")) ?? [])].filter(Boolean);
       const kept = retained.find((k) => names.includes(k.base));
@@ -559,6 +570,9 @@ export function buildRows(x: ModInputs): ModRow[] {
       row.age = ageNote(age, x.age?.game ?? null);
       row.note ??= row.age;
     }
+    const built = kind === "kiln" ? (used?.manifest as { kilnBuild?: { version?: unknown } } | null | undefined)?.kilnBuild?.version : undefined;
+    const beta = typeof built === "string" && x.kiln ? betaBuild(built, x.kiln) : null;
+    if (beta) row.beta = betaBuildNote(beta);
     rows.push(row);
   };
 

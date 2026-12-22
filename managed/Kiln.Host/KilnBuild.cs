@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Which Kiln build a mod was compiled against, and whether that is newer than the running one. Self-contained (SemVer.cs
 // only): Kiln.Sdk's build task compiles this file too. The Rust port is crates/kiln-manage/src/manifest.rs (KilnBuild).
+using System.Globalization;
 using System.Reflection;
 using System.Text.RegularExpressions;
 
@@ -21,7 +22,29 @@ internal sealed record KilnBuild(string Version, string? Created)
 
     private static readonly Regex Time = new(@"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$", RegexOptions.CultureInvariant);
 
+    private static readonly Regex BetaPart = new(@"\+(?:[0-9A-Za-z-]+\.)*beta\.([1-9][0-9]{0,8})$", RegexOptions.CultureInvariant);
+
     public override string ToString() => Version;
+
+    /// <summary>The test build's number when this is a beta's build (<c>1.0.0+20261222.0f0a3f6.beta.2</c>), else null.</summary>
+    public int? Beta => BetaPart.Match(Version) is { Success: true } m ? int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : null;
+
+    /// <summary>What to say about a mod built with this beta on <paramref name="runtime"/>, a Kiln that is not that beta: an
+    /// earlier or later beta of the same release, that release itself, or any Kiln after it. The mod API can change between
+    /// betas, and such a mod is never refused for it. Null when this is not a beta's build, the runtime is this very beta, or the
+    /// runtime is a Kiln of an earlier release (<see cref="IsNewerThan"/> says that). The launcher's mod row says the same
+    /// (launcher/src/shell/betaBuild.ts).</summary>
+    public string? BetaNote(KilnBuild runtime)
+    {
+        if (Beta is not { } n) return null;
+        var mine = Split(Version).Version.Release;
+        var theirs = Split(runtime.Version).Version.Release;
+        var order = theirs.CompareTo(mine);
+        if (order < 0 || (order == 0 && runtime.Beta == n)) return null;
+        return order == 0 && runtime.Beta is { } other && other < n
+            ? $"built with {mine} beta {n}, newer than this Kiln (beta {other}): update Kiln"
+            : $"built with {mine} beta {n}; build it again for {theirs}";
+    }
 
     /// <summary>A stamp from its two texts; null when the version is not <c>semver[+build]</c> (a created time that is not
     /// <c>yyyy-MM-ddTHH:mm:ssZ</c> is dropped).</summary>
@@ -112,11 +135,45 @@ internal static class NewerRuntime
     }
 
     /// <summary>What mods.txt and kiln.log say: <c>item-blocks needs a newer Kiln runtime (it uses Kiln.StatusLook.Fire, which
-    /// runtime 0.2.0-dev+20261106.10a0d37 doesn't have): update Kiln on the launcher's Runtime page</c>.</summary>
-    public static string Explain(string mod, string member, string runtime, KilnBuild? builtWith) =>
-        $"{mod} needs a newer Kiln runtime (it uses {member}, which runtime {runtime} doesn't have" +
-        (builtWith is { } b && b.Version != runtime ? $"; it was built against {b.Version}" : "") +
-        "): update Kiln on the launcher's Runtime page";
+    /// runtime 0.2.0-dev+20261106.10a0d37 doesn't have): update Kiln on the launcher's Runtime page</c>. For a mod built with
+    /// another beta (<see cref="KilnBuild.BetaNote"/>) that is the likely reason instead, and named.</summary>
+    public static string Explain(string mod, string member, string runtime, KilnBuild? builtWith, KilnBuild? runtimeBuild = null) =>
+        BetaReason(builtWith, runtimeBuild) is { } beta
+            ? $"{mod} uses {member}, which runtime {runtime} doesn't have. Likely reason: it was {beta}"
+            : $"{mod} needs a newer Kiln runtime (it uses {member}, which runtime {runtime} doesn't have" +
+              (builtWith is { } b && b.Version != runtime ? $"; it was built against {b.Version}" : "") +
+              "): update Kiln on the launcher's Runtime page";
+
+    /// <summary>The one line for a failure that a missing or changed member explains, or null when the exception is about
+    /// something else: a Kiln member this runtime lacks (<see cref="Explain"/>), or, for a mod built with another beta, any
+    /// missing or changed member or type (Kiln adding a member to an interface the mod implements fails on the mod's own type,
+    /// which names nothing of Kiln's).</summary>
+    public static string? Reason(string mod, Exception e, string runtime, KilnBuild? builtWith, KilnBuild? runtimeBuild)
+    {
+        if (MissingKilnMember(e) is { } member) return Explain(mod, member, runtime, builtWith, runtimeBuild);
+        return BetaReason(builtWith, runtimeBuild) is { } beta && IsMissingOrChanged(e)
+            ? $"{mod} failed on a missing or changed member. Likely reason: it was {beta}"
+            : null;
+    }
+
+    private static string? BetaReason(KilnBuild? builtWith, KilnBuild? runtimeBuild) =>
+        builtWith is not null && runtimeBuild is not null ? builtWith.BetaNote(runtimeBuild) : null;
+
+    private static bool IsMissingOrChanged(Exception? e)
+    {
+        for (var depth = 0; e != null && depth < 8; depth++)
+        {
+            switch (e)
+            {
+                case DllNotFoundException or EntryPointNotFoundException: return false;  // the mod's native libraries
+                case MissingMemberException or TypeLoadException: return true;
+                case ReflectionTypeLoadException r: return r.LoaderExceptions.Any(IsMissingOrChanged);
+                case AggregateException a: return a.InnerExceptions.Any(IsMissingOrChanged);
+            }
+            e = e.InnerException;
+        }
+        return false;
+    }
 
     // "Kiln.StatusLook.Fire", "Void Kiln.Blocks.Define(System.String, Kiln.VfxBlock)" -> the member from its declaring type on,
     // when that type is Kiln's (a mod's own method that takes a Kiln parameter is not)

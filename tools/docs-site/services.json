@@ -312,6 +312,10 @@
           "members": 1
         },
         {
+          "name": "kiln.combat",
+          "members": 1
+        },
+        {
           "name": "kiln.npcai",
           "members": 7
         },
@@ -597,6 +601,7 @@
         "NewItems",
         "NpcSample",
         "OreVein",
+        "OverlaySample",
         "Paperwing",
         "PetsSample",
         "QuietServer",
@@ -700,7 +705,7 @@
         },
         {
           "name": "kiln.combat",
-          "members": 7
+          "members": 8
         }
       ],
       "samples": [
@@ -708,6 +713,7 @@
         "CritMultiplies",
         "Decisions",
         "EliteVukah",
+        "OverlaySample",
         "RuleVukah",
         "SampleClientLoad",
         "WeaponSpeeds"
@@ -836,7 +842,7 @@
         },
         {
           "name": "kiln.creatures",
-          "members": 72
+          "members": 75
         },
         {
           "name": "kiln.gamedata",
@@ -1245,7 +1251,7 @@
       "capabilities": [
         {
           "name": "net.entity_hold",
-          "members": 3
+          "members": 4
         },
         {
           "name": "players.kick",
@@ -1409,6 +1415,10 @@
         },
         {
           "name": "players.respawn_choice",
+          "members": 1
+        },
+        {
+          "name": "players.revive",
           "members": 1
         },
         {
@@ -2262,10 +2272,15 @@
         {
           "name": "visuals.model_ref",
           "members": 1
+        },
+        {
+          "name": "visuals.overlay",
+          "members": 2
         }
       ],
       "samples": [
-        "CharacterLooks"
+        "CharacterLooks",
+        "OverlaySample"
       ]
     },
     {

@@ -633,6 +633,47 @@ typedef struct KilnRenderGlowStatus {
     char detail[152];         /* why mesh glow is off or faulted, NUL-terminated; "" when ready */
 } KilnRenderGlowStatus;       /* 192 bytes */
 
+/* ---- whole-character overlays (1.0; ui.model_overlay) ----
+ * A mod's own images over everything one character wears and holds: blood, mud, ash, snow. Each layer is projected onto
+ * the character's bind pose, so it runs across body and armour and moves with them; attached items carry it too. Drawn by
+ * Kiln's block in the game's model G-buffer shaders, which is put there only when an installed mod uses overlays (decided
+ * when the game makes those shaders). Client presentation only: writes no game ECS components. Threads: any. */
+enum {
+    KILN_RENDER_OVERLAY_FADE = 1u, /* the image fades in evenly; without it the image's alpha is the order it fills in */
+};
+
+typedef struct KilnRenderOverlayLayer {
+    uint32_t size;       /* sizeof(KilnRenderOverlayLayer) = 64 */
+    uint32_t flags;      /* KILN_RENDER_OVERLAY_* */
+    uint64_t image;      /* overlay_image_create's handle; 0: the plain colour (no image: it fades in evenly) */
+    uint32_t rgb;        /* 0x00RRGGBB sRGB tint over the image (top byte must be 0) */
+    float opacity;       /* 0..1: the most the layer ever hides */
+    float cover;         /* 0..1: 0 stains what is under it, 1 paints over it */
+    float roughness;     /* 0 mirror .. 1 matt; below 0: the surface keeps its own */
+    float tile;          /* metres one image covers, above 0 */
+    float softness;      /* 0..1: how wide the edge of a spreading image is */
+    float from, to;      /* strength 0..1, going from one to the other over fade_ms from start_ms */
+    uint64_t start_ms;   /* on GetTickCount64's clock */
+    uint32_t fade_ms;    /* 0: `to` at once */
+    uint32_t reserved;   /* 0 */
+} KilnRenderOverlayLayer; /* 64 bytes */
+
+typedef struct KilnRenderOverlayStatus {
+    uint32_t size;          /* set to sizeof(KilnRenderOverlayStatus) before calling */
+    uint8_t available;      /* 1: overlays draw on this client; 0: detail says why */
+    uint8_t shader_on;      /* 1: the overlay block is in the game's G-buffer shaders (or goes in when they are made) */
+    uint8_t tap_installed;  /* 1: RenderInstanceData upload tap is installed */
+    uint8_t staged;         /* 1: client ECS stages are active */
+    uint32_t characters;    /* entities with layers */
+    uint32_t applied;       /* render instances drawn with them */
+    uint32_t images;        /* distinct images held */
+    uint32_t pages;         /* table pages (256 characters each) */
+    uint64_t uploads;       /* RenderInstanceData uploads written by the tap */
+    uint32_t reason;        /* KILN_CAP_REASON_*: NONE when available, POLICY when nothing is wrong (no mod uses overlays,
+                             * switched off, or a restart is needed), WRONG_SIDE, else FAULTED */
+    char detail[156];       /* why overlays are off or faulted, NUL-terminated; "" when ready */
+} KilnRenderOverlayStatus;  /* 192 bytes */
+
 typedef struct KilnRenderApi {
     KilnServiceHeader header; /* { sizeof(KilnRenderApi), KILN_RENDER_VERSION } */
     KilnResult(KILN_CALL* status)(KilnRenderStatus* out);
@@ -786,6 +827,27 @@ typedef struct KilnRenderApi {
     KilnResult(KILN_CALL* glow_clear)(KilnOwner owner, KilnEntity entity);
     KilnResult(KILN_CALL* glow_clear_owner)(KilnOwner owner);
     KilnResult(KILN_CALL* glow_status)(KilnRenderGlowStatus* out);
+    /* ---- whole-character overlays (1.0, appended without a version bump: check
+     * header.size >= offsetof(KilnRenderApi, overlay_status) + sizeof(void*) and non-NULL) ----
+     * overlay_image_create: an image from a PNG's bytes (read before the call returns; up to 4096 x 4096), usable in any
+     *   of this owner's layers. The same bytes are held once. KILN_ERR_INVALID_ARGUMENT: out or png NULL, not a PNG.
+     *   KILN_ERR_UNAVAILABLE: overlays are off here (overlay_status says why). KILN_ERR_REVOKED: a retired owner.
+     * overlay_image_destroy: ends it; layers that use it are no longer drawn. KILN_ERR_NOT_FOUND: not this owner's.
+     * overlay_set: replaces this owner's layers on entity, the first at the bottom; count 0 takes them off (layers may
+     *   then be NULL). Owners' layers stack in the order of their owner ids. No limit on layers. What is set belongs to the
+     *   client world it was set in. KILN_ERR_INVALID_ARGUMENT: entity 0, layers NULL with a count, a short record, an
+     *   unknown flag, a value out of its range. KILN_ERR_NOT_FOUND: an image that is not this owner's. KILN_ERR_UNAVAILABLE
+     *   and KILN_ERR_REVOKED as above (taking layers off always works).
+     * overlay_clear_owner: every layer and image of owner (also done when the owner retires).
+     * overlay_status: counts and why overlays are off.
+     * The overlay block goes into the game's shaders only when a mod uses overlays. Kiln sees that at start for a managed
+     * mod. A native mod's first overlay_image_create or overlay_set says it: made while the mod loads, it counts for this
+     * start; made later, overlays stay off, overlay_status asks for a restart, and Kiln remembers it for that restart. */
+    KilnResult(KILN_CALL* overlay_image_create)(KilnOwner owner, const void* png, size_t size, uint64_t* out);
+    KilnResult(KILN_CALL* overlay_image_destroy)(KilnOwner owner, uint64_t image);
+    KilnResult(KILN_CALL* overlay_set)(KilnOwner owner, KilnEntity entity, const KilnRenderOverlayLayer* layers, uint32_t count);
+    KilnResult(KILN_CALL* overlay_clear_owner)(KilnOwner owner);
+    KilnResult(KILN_CALL* overlay_status)(KilnRenderOverlayStatus* out);
 } KilnRenderApi;
 
 #ifdef __cplusplus
@@ -808,8 +870,16 @@ static_assert(offsetof(KilnRenderApi, faces_create) == 248 && offsetof(KilnRende
 static_assert(offsetof(KilnRenderApi, gpu_frames) == 304, "kiln.render v8's GPU frame clock is appended at 304 (312 bytes)");
 static_assert(offsetof(KilnRenderApi, surface_create) == 312 && offsetof(KilnRenderApi, surface_status) == 344,
               "scene surfaces (0.2.0-dev.33.3) are appended at 312");
-static_assert(offsetof(KilnRenderApi, glow_set) == 352 && offsetof(KilnRenderApi, glow_status) == 376 &&
-              sizeof(KilnRenderApi) == 384, "held-weapon mesh glow (0.2.0-dev.33.10) is appended at 352 (384 bytes)");
+static_assert(offsetof(KilnRenderApi, glow_set) == 352 && offsetof(KilnRenderApi, glow_status) == 376,
+              "held-weapon mesh glow (0.2.0-dev.33.10) is appended at 352");
+static_assert(offsetof(KilnRenderApi, overlay_image_create) == 384 && offsetof(KilnRenderApi, overlay_status) == 416 &&
+              sizeof(KilnRenderApi) == 424, "whole-character overlays (1.0) are appended at 384 (424 bytes)");
+static_assert(sizeof(KilnRenderOverlayLayer) == 64 && offsetof(KilnRenderOverlayLayer, image) == 8 &&
+              offsetof(KilnRenderOverlayLayer, from) == 40 && offsetof(KilnRenderOverlayLayer, start_ms) == 48,
+              "KilnRenderOverlayLayer is 64 bytes");
+static_assert(sizeof(KilnRenderOverlayStatus) == 192 && offsetof(KilnRenderOverlayStatus, uploads) == 24 &&
+                  offsetof(KilnRenderOverlayStatus, reason) == 32,
+              "KilnRenderOverlayStatus is 192 bytes");
 static_assert(sizeof(KilnRenderGlow) == 32 && offsetof(KilnRenderGlow, intensity) == 12 &&
               offsetof(KilnRenderGlow, reserved) == 28, "KilnRenderGlow is 32 bytes");
 static_assert(sizeof(KilnRenderGlowStatus) == 192 && offsetof(KilnRenderGlowStatus, uploads) == 24 &&

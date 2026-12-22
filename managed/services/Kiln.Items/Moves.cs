@@ -495,10 +495,14 @@ public static unsafe partial class Items
         /// nothing: a sort may put a stack into it. Dispose the rule to end it; so does the mod's unload.</summary>
         /// <exception cref="NotSupportedException">The hooks are not available on this build.</exception>
         [RequiresCapability(Caps.Transfer)]
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public static TransferRule Keep(SlotId slot, TransferKinds kinds = TransferKinds.Any)
         {
+            const string api = "Items.Transfers.Keep";
+            if (!ModContext.TryCallerOrRetired(api, System.Reflection.Assembly.GetCallingAssembly(), out var mod))
+                return new TransferRule(0, $"keep {slot}");  // late: a rule that never was added
             if (slot.IsNone) throw new ArgumentException("no slot", nameof(slot));
-            return Add(new ItemsNative.TransferRule
+            return Add(mod, api, new ItemsNative.TransferRule
             {
                 Type = ItemsNative.RuleKeepSlot, Kinds = (uint)kinds, Slot = slot.Value,
             }, $"keep {slot}");
@@ -508,10 +512,14 @@ public static unsafe partial class Items
         /// the game sorts that inventory (as <see cref="Keep"/>); with <paramref name="owner"/> only when that entity's
         /// inventory is the source or the one sorted.</summary>
         [RequiresCapability(Caps.Transfer)]
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public static TransferRule KeepItem(ItemId item, EntityId owner = default, TransferKinds kinds = TransferKinds.Any)
         {
+            const string api = "Items.Transfers.KeepItem";
+            if (!ModContext.TryCallerOrRetired(api, System.Reflection.Assembly.GetCallingAssembly(), out var mod))
+                return new TransferRule(0, $"keep {item}");
             if (item.IsNone) throw new ArgumentException("no item", nameof(item));
-            return Add(new ItemsNative.TransferRule
+            return Add(mod, api, new ItemsNative.TransferRule
             {
                 Type = ItemsNative.RuleKeepItem, Kinds = (uint)kinds, Item = item.Value, Entity = owner.Value,
             }, $"keep {item}");
@@ -521,12 +529,16 @@ public static unsafe partial class Items
         /// nothing). A sort moves nothing in or out: a deny does not stop it (<c>ContainerActionEvent</c>, Kiln.Gameplay,
         /// cancels one), and <see cref="TransferKinds.Sort"/> alone is an <see cref="ArgumentException"/>.</summary>
         [RequiresCapability(Caps.Transfer)]
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public static TransferRule Deny(EntityId container, TransferKinds kinds = TransferKinds.Any)
         {
+            const string api = "Items.Transfers.Deny";
+            if (!ModContext.TryCallerOrRetired(api, System.Reflection.Assembly.GetCallingAssembly(), out var mod))
+                return new TransferRule(0, $"deny {container}");
             if (container.IsNone) throw new ArgumentException("no entity", nameof(container));
             if (kinds == TransferKinds.Sort)
                 throw new ArgumentException("a sort moves nothing into or out of a container: a deny takes quick stack or move all", nameof(kinds));
-            return Add(new ItemsNative.TransferRule
+            return Add(mod, api, new ItemsNative.TransferRule
             {
                 Type = ItemsNative.RuleDeny, Kinds = (uint)kinds, Entity = container.Value,
             }, $"deny {container}");
@@ -550,22 +562,22 @@ public static unsafe partial class Items
         /// <summary>The hooks' and rules' state, counters included.</summary>
         public static ItemsV3Status? Status() => Status3();
 
-        private static TransferRule Add(ItemsNative.TransferRule r, string what)
+        private static TransferRule Add(ModContext? mod, string api, ItemsNative.TransferRule r, string what)
         {
             var t = RequireV3("Items.Transfers", Caps.Transfer);
+            if (mod is not null && ModContext.LateCall(api, mod)) return new TransferRule(0, what);
             r.Size = (uint)sizeof(ItemsNative.TransferRule);
             ulong handle = 0;
-            var rc = t->TransferRuleAdd(Services.CallerOwner, &r, &handle);
+            var rc = t->TransferRuleAdd(mod?.Owner ?? 0, &r, &handle);
             if (rc == ItemsNative.InvalidArgument) throw new ArgumentException("the rule is not valid");
             if (rc != ItemsNative.Ok)
                 throw ServiceCaps.Unavailable(Caps.Transfer, "Items.Transfers: " + (Status3()?.Detail is { Length: > 0 } d ? d : "the hooks are not available (or 256 rules are active)"));
             var rule = new TransferRule(handle, what);
-            var mod = ModContext.CurrentMod;
             if (mod != null)
             {
                 Action retire = rule.Dispose;
-                mod.Retiring += retire;
-                rule.Detach = () => mod.Retiring -= retire;
+                if (mod.TryOnRetiring(retire)) rule.Detach = () => mod.Retiring -= retire;
+                else rule.Dispose();  // it unloaded meanwhile
             }
             return rule;
         }

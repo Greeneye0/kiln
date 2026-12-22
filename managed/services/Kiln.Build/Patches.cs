@@ -239,11 +239,18 @@ public sealed class BuildPatchSet
         }
     }
 
+    /// <summary>Throws as <see cref="ClaimJob"/> would, and claims nothing.</summary>
+    internal void CheckJobClaim()
+    {
+        lock (_lock)
+            if (_byJob || _byCalls) throw new InvalidOperationException("this set is already being applied; make a new set for another job");
+    }
+
     internal void ClaimJob()
     {
         lock (_lock)
         {
-            if (_byJob || _byCalls) throw new InvalidOperationException("this set is already being applied; make a new set for another job");
+            CheckJobClaim();
             _byJob = true;
             SealLocked();
         }

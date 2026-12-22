@@ -34,6 +34,7 @@
 #include "menu_rows.h"
 #include "menu_site.h"
 #include "native_images.h"
+#include "overlay_store.h"
 #include "overlay_guard_runtime.h"
 #include "seq_snap.h"
 #include "ui.h"
@@ -813,6 +814,7 @@ bool game_install() {
         [](const auto& ev) {
             after_frame(reinterpret_cast<uintptr_t>(ev.uiSystem));
             kui::native_images::ui_frame();  // the UI ids of Kiln's native images going back (nothing when it has none)
+            kui::overlay_store::ui_frame();  // the character overlay's binds (nothing without one)
         },
         /*priority=*/0);
     gf::Subscription frame_before;

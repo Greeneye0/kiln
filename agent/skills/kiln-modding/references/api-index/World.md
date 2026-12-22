@@ -168,7 +168,7 @@ enum: None, PlayerInventoryAndItems
 - `Ok { get; init; } -> bool` — True: the watch is ready.
 - `Pairs { get; init; } -> int` — The present (entity, component) pairs it covers, or would have needed.
 - `Reason { get; init; } -> string?` — Why not (a budget, a root that cannot be followed, no server world); null when `Ok`.
-- `Watch { get; init; } -> ComponentWatch?` — The watch (for Watch: null when it was not made; for Resume: the same object).
+- `Watch { get; init; } -> ComponentWatch?` — The watch (for Watch: null when it was not made, except for a call of a mod that has unloaded, since 1.0: a watch...
 
 ## ComponentWatchScope `0.2.4` — What a watch follows.
 enum: Entities, Players

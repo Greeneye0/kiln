@@ -341,7 +341,10 @@ pub fn start(app: AppHandle) {
                         }
                         (Some(_), None) => {
                             copy_back(g);
-                            emit_game(&app, &g.id, GameEventKind::Stopped, None)
+                            emit_game(&app, &g.id, GameEventKind::Stopped, None);
+                            // mod updates that waited for the game to close
+                            #[cfg(feature = "self-update")]
+                            crate::commands::mod_updates::after_close(app.clone());
                         }
                         _ => {}
                     }

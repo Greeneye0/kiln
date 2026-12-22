@@ -10,6 +10,15 @@ not nuget.org: pass the MDK feed as `--feed` or `$KILN_FEED`. Every template wri
 KL801 from `kiln lint` and `kiln build` (snippet: docs `mdk.md`, "Package sources"). Install templates from the feed's
 `Kiln.Templates.<version>.nupkg` file, never `dotnet new install Kiln.Templates` by name. Use the actual pack version when editing a project by hand.
 
+## A test build's SDK (beta)
+A release in beta (1.0.0) has one SDK per test build: `1.0.0-beta.N`, never plain `1.0.0`. Use it by naming that version
+(`<Project Sdk="Kiln.Sdk/1.0.0-beta.N">`, `kiln-local` = `https://frostdev.io/kiln/downloads/1.0.0-beta.N/sdk/feed/index.json`
+or the test build's `sdk` folder, `dotnet new install` its `Kiln.Templates.1.0.0-beta.N.nupkg` file with `--force`). Go
+back by naming the release's version and feed again and rebuilding; no NuGet cache needs clearing. A mod built with a
+beta records it (the `kilnBuild` version in kiln.mod.json ends `.beta.N`): it loads on later betas and the release, kiln.log and the launcher say
+"built with 1.0.0 beta N; build it again for 1.0.0", and a missing or changed member names that as the likely reason
+(docs `mdk.md`, "A test build's SDK").
+
 ## New project
 ```sh
 kiln new mod MyMod --feed <feed> --server <server folder> --set tests=true

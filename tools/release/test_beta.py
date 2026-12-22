@@ -4,7 +4,8 @@
 beta"), offline: release.py's beta manifest and build order (the launcher's selfupdate/feed.rs Build order), and dry
 runs of github-draft.sh and publish.sh on made-up release folders, signed with a throwaway minisign key made here.
 A test build moves only the beta channel (frostdev.io updates/beta, the updates-beta pointer), never dev, stable,
-updates-dev, "latest" or Nexus Mods, and publishes no SDK; a release moves the beta channel too.
+updates-dev, "latest" or Nexus Mods, and publishes no SDK unless asked (--sdk-site, test_beta_sdk.py); a release moves
+the beta channel too.
 
     python3 -I tools/release/test_beta.py
 """
@@ -78,6 +79,8 @@ class ReleasePy(unittest.TestCase):
             m = json.loads(out.read_text())
             self.assertEqual(m["version"], "0.2.0-dev.29+beta.3")
             self.assertEqual((m["kiln"]["channel"], m["kiln"]["beta"]), ("beta", 3))
+            mods = (HERE.parent.parent / "managed/Kiln.Api/Mods.cs").read_text(encoding="utf-8-sig")
+            self.assertIn(f'public const string ApiVersion = "{m["kiln"]["api"]}";', mods)
             # a beta number that does not fit the version, or the wrong channel, is refused
             for args in (["--version", "0.2.0-dev.29+beta.3", "--channel", "beta", "--beta", "4"],
                          ["--version", "0.2.0-dev.29+beta.3", "--channel", "dev"],
@@ -123,8 +126,8 @@ class ReleaseArgs(unittest.TestCase):
         self.assertFalse((self.root / "work").exists())
 
 
-class Scripts(unittest.TestCase):
-    """github-draft.sh and publish.sh, dry runs, in a copy of tools/release inside a throwaway git repository."""
+class Folders(unittest.TestCase):
+    """A copy of tools/release inside a throwaway git repository, and made-up release folders for it."""
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="kiln-beta-"))
@@ -181,6 +184,10 @@ class Scripts(unittest.TestCase):
 
     def script(self, name, *args):
         return run("bash", self.repo / "tools/release" / name, *args, cwd=self.repo, env=self.env)
+
+
+class Scripts(Folders):
+    """github-draft.sh and publish.sh, dry runs."""
 
     @unittest.skipUnless(shutil.which("zip"), "no zip (github-draft.sh packs the samples with it; the release PC has it)")
     def test_a_test_build_is_a_draft_pre_release_without_the_sdk(self):

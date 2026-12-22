@@ -476,8 +476,8 @@
         "native/services/players/gear_visibility.cpp:596",
         "native/services/players/players.cpp:961",
         "managed/services/Kiln.Players/PlayerGearVisibility.cs:145-146",
-        "managed/services/Kiln.Players/PlayerGearVisibility.cs:967-1039",
-        "managed/services/Kiln.Players/PlayerGearVisibility.cs:1042-1116"
+        "managed/services/Kiln.Players/PlayerGearVisibility.cs:987-1059",
+        "managed/services/Kiln.Players/PlayerGearVisibility.cs:1062-1136"
       ],
       "confidence": "checked",
       "note": "Reads five Hide* flags and submits tracked server writes through kiln.world. Confirmation requires a later read of the selected bits in the same session. PlayerState usage 0x10|0x1 is static evidence of replication eligibility. Since 0.2.0-dev.33.4 the requested slots are also held in the server's copy of the player's own Hide settings, because the game copies those into PlayerState every step (player_control_not_predicted; static evidence only). Client rendering and synchronization remain unverified. Kiln.Saves stages confirmed slots in a world-scoped sidecar keyed by account and character. Restart recovery requires the generation containing that record to commit."
