@@ -392,11 +392,11 @@
       "writes": [
         {
           "what": "kiln.ui's crafting-menu extension point (tabs, subcategories): content.recipe_menu's hook",
-          "at": "native/core/abi/services/kiln_ui.h:1729"
+          "at": "native/core/abi/services/kiln_ui.h:1771"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui.h:1729"
+        "native/core/abi/services/kiln_ui.h:1771"
       ],
       "confidence": "guess",
       "note": "kiln.ui's crafting-menu extension point (tabs, subcategories): content.recipe_menu's hook"
@@ -417,8 +417,8 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:1027",
-        "native/services/ui/ui.cpp:1128-1130",
+        "native/services/ui/ui.cpp:1036",
+        "native/services/ui/ui.cpp:1137-1139",
         "native/services/ui/owner_retire.cpp:35-40",
         "native/services/ui/hud_panels.h:31-38",
         "native/core/src/api.cpp:432-435",
@@ -784,7 +784,7 @@
       },
       "evidence": [
         "native/core/abi/services/kiln_ui_hudpanels.h:51-65",
-        "native/services/ui/ui.cpp:1129-1131",
+        "native/services/ui/ui.cpp:1138-1140",
         "native/services/ui/hud_panels.h:62-69",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:176-188",
         "native/services/ui/game.cpp:958-964"
@@ -988,7 +988,7 @@
         ]
       },
       "evidence": [
-        "native/core/abi/services/kiln_ui.h:1682"
+        "native/core/abi/services/kiln_ui.h:1724"
       ],
       "confidence": "guess",
       "note": "kiln.ui's UI tick after the game's UI frame (a callback point, no game writes of its own)"
