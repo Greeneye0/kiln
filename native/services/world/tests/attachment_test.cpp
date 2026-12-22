@@ -3,6 +3,7 @@
 #include "../attachment_rider.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <thread>
@@ -37,6 +38,16 @@ struct FakeGame final : Game {
         return binding.id == bot_id;
     }
     std::map<KilnEntity, uint64_t> slots;
+    struct Shape {
+        float height, step, scale;
+    };
+    std::map<KilnEntity, Shape> shapes;  // a body without one cannot be read
+    bool collision_shape(Key key, float* height, float* step, float* scale) override {
+        const auto it = shapes.find(key.entity);
+        if (it == shapes.end()) return false;
+        *height = it->second.height, *step = it->second.step, *scale = it->second.scale;
+        return true;
+    }
     unsigned begun = 0, preparing = 0, completed = 0;
     uint32_t final_reason = 0;
     inline static FakeGame* current = nullptr;
@@ -733,6 +744,95 @@ void seated_riders() {
     }
 }
 
+// A low seat: less than 0.1 m above the top of the mount's shape, max(height, step + 0.25). Read for every step.
+void low_seats() {
+    struct Case {
+        const char* what;
+        FakeGame::Shape shape;
+        float seat;
+        bool low;
+    };
+    const Case cases[] = {
+        {"War Horse: 1.56 over a top of 1.10", {1.0f, 0.85f, 1}, 1.56f, false},
+        {"0.1 above the top is high", {1.0f, 0.5f, 1}, 1.0f + 0.1f, false},
+        {"a little less is low", {1.0f, 0.5f, 1}, 1.09f, true},
+        {"the saddle of the stock collider", {2.0f, 0.5f, 1}, 1.56f, true},
+        {"the step height raises the top", {1.0f, 1.0f, 1}, 1.34f, true},
+        {"and only as far as step + 0.25", {1.0f, 1.0f, 1}, 1.36f, false},
+        {"a seat on a bigger mount sits higher, its shape does not", {2.0f, 0.5f, 1.5f}, 1.56f, false},
+        {"and on a smaller one lower", {1.0f, 0.5f, 0.5f}, 1.56f, true},
+        {"no shape: off", {0, 0, 0}, 0.5f, false},
+        {"a height that is no number: off", {NAN, 0.5f, 1}, 0.5f, false},
+        {"a height without end: off", {INFINITY, 0.5f, 1}, 0.5f, false},
+        {"no scale: off", {2.0f, 0.5f, 0}, 0.5f, false},
+    };
+    for (const Case& c : cases) {
+        Fixture f;
+        FakeGame::current = &f.game;
+        const auto rider = f.game.spawn(16, true);
+        f.game.shapes[f.a.entity] = c.shape;
+        const auto proposal = f.service.attach(12, root(f.a, rider, c.seat));
+        f.apply(f.step());
+        f.step();
+        check(f.service.seated().size() == 1 && f.service.seated()[0].low == c.low, c.what);
+        check(proposal.state == KILN_ATTACH_PENDING, "the seat was taken");
+        FakeGame::current = nullptr;
+    }
+    {
+        // A mount whose data cannot be read: off.
+        Fixture f;
+        FakeGame::current = &f.game;
+        const auto rider = f.game.spawn(16, true);
+        f.service.attach(12, root(f.a, rider, 0.2f));
+        f.apply(f.step());
+        f.step();
+        check(f.service.seated().size() == 1 && !f.service.seated()[0].low, "unreadable data: off");
+        FakeGame::current = nullptr;
+    }
+    {
+        // Move across the line, both ways: the flag follows the seat that is in the engine.
+        Fixture f;
+        FakeGame::current = &f.game;
+        const auto rider = f.game.spawn(16, true);
+        f.game.shapes[f.a.entity] = {1.0f, 0.85f, 1};
+        const auto handle = f.service.attach(12, root(f.a, rider, 1.56f)).handle;
+        f.apply(f.step());
+        f.step();
+        const auto low = [&] { return f.service.seated().size() == 1 && f.service.seated()[0].low; };
+        check(!low(), "high");
+        f.service.update(12, handle, {{0, 1.0f, 0}, {0, 0, 0, 1}});
+        const auto down = f.step();
+        check(!low(), "the old seat is still in the engine");
+        f.apply(down);
+        f.step();
+        check(low(), "moved below the line");
+        f.service.update(12, handle, {{0, 1.56f, 0}, {0, 0, 0, 1}});
+        const auto up = f.step();
+        check(low(), "still below while the Move is written");
+        f.apply(up);
+        f.step();
+        check(!low(), "moved above the line");
+        FakeGame::current = nullptr;
+    }
+    {
+        // Each rider for itself.
+        Fixture f;
+        FakeGame::current = &f.game;
+        f.game.any_rider = true;
+        f.game.shapes[f.a.entity] = {2.0f, 0.5f, 1};
+        const auto high = f.game.spawn(16, true), low = f.game.spawn(17, true);
+        f.service.attach(12, root(f.a, high, 2.6f));
+        f.apply(f.step());
+        f.service.attach(12, root(f.a, low, 1.56f));
+        f.apply(f.step());
+        f.step();
+        std::map<KilnEntity, bool> flags;
+        for (const auto& pair : f.service.seated()) flags[pair.rider] = pair.low;
+        check(flags == std::map<KilnEntity, bool>{{16, false}, {17, true}}, "two riders, one high and one low");
+        FakeGame::current = nullptr;
+    }
+}
+
 void exact_receipt_can_expire_after_verified_teardown() {
     Fixture f;
     const auto first = f.attach(f.a, f.b);
@@ -1246,5 +1346,6 @@ int main() {
     forced_end_after_a_visible_write_keeps_the_guard_exit();
     chosen_exits();
     seated_riders();
+    low_seats();
     std::cout << checks << " attachment lifecycle checks passed\n";
 }

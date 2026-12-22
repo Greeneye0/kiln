@@ -51,6 +51,8 @@ uint32_t actor_size = 0, actor_state = 0;
 uint32_t graph_slots_hash = 0, graph_slots_size = 0, graph_initialized = 0, moving_platform_hash = 0;
 uint64_t dead_bit = 0;
 int64_t rider_hits = -1, hit_entity = -1, hit_stride = -1;  // the movement sweep's hit list (rider_mount_contact.h)
+// A mount's collision shape (rider_pairs.h's low seats): its template's MovementColliderConfig and its scale.
+uint32_t shape_hash = 0, shape_height = 0, shape_step = 0, shape_scale = 0;
 KilnHandle program = 0;
 int32_t root_slot = -1, point_slot = -1;
 uint64_t checked_world = 0;
@@ -143,6 +145,17 @@ public:
         } __except (1) {
             return false;
         }
+    }
+
+    bool collision_shape(Key key, float* height, float* step, float* scale) override {
+        uint32_t config_size = 0, transform_size = 0;
+        if (!shape_hash || key.world != world()) return false;
+        const auto* config = static_cast<const uint8_t*>(template_component(key.entity, shape_hash, &config_size));
+        const auto* transform = static_cast<const uint8_t*>(component(key.entity, transform_hash, &transform_size));
+        return config && transform && shape_height + sizeof(float) <= config_size &&
+               shape_step + sizeof(float) <= config_size && shape_scale + sizeof(float) <= transform_size &&
+               seh_copy(height, config + shape_height, sizeof *height) && seh_copy(step, config + shape_step, sizeof *step) &&
+               seh_copy(scale, transform + shape_scale, sizeof *scale);
     }
 
     Body inspect(Key key) override {
@@ -550,6 +563,19 @@ bool actor_layout(const KilnTypesApi& types) {
     return false;
 }
 
+// Without it every seat counts as high: the mount then collides with its riders on the ground as in 33.x.
+void shape_layout(const KilnTypesApi& types) {
+    constexpr std::string_view config = "keen::ecs::MovementColliderConfig";
+    uint32_t transform = 0, scale = 0;
+    if (find_field(types, config, "height", sizeof(float), &shape_height) &&
+        find_field(types, config, "maxStepHeightVoxels", sizeof(float), &shape_step) &&
+        find_field(types, "keen::ecs::CurrentTransform", "transform", 56, &transform) &&
+        find_field(types, "keen::WorldTransform", "scale", 3 * sizeof(float), &scale)) {
+        shape_scale = transform + scale + sizeof(float);  // the height: the scale's y
+        shape_hash = component_hash("MovementColliderConfig");
+    }
+}
+
 bool root_layout(const KilnTypesApi& types) {
     constexpr std::string_view root = "keen::ecs::EntityAttachment", offset = "keen::ecs::Offset";
     return check_size(types, root, sizeof(Root)) &&
@@ -785,6 +811,7 @@ void attachments_ready() {
     server_slot_hash = component_hash(kServerSlot);
     graph_slots_hash = component_hash(kGraphSlots);
     moving_platform_hash = component_hash(kMovingPlatform);
+    shape_layout(*types);
 
     const bool can_point = point_layout(*types);
     static const std::array write_names{ks(kRoot), ks(kServerSlot)};

@@ -14,6 +14,9 @@ namespace kw::pairs {
 
 struct Pair {
     KilnEntity rider, mount;
+    // The seat is less than 0.1 m above the top of the mount's collision shape: the mount collides with this rider on
+    // the ground and in a jump too, not only in flight. False when the mount's data cannot be read.
+    bool low = false;
 };
 
 inline constexpr size_t Max = 1024;  // the attachment graph holds no more links

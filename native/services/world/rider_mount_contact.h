@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // The rider doesn't hold the mount back: the collision. A creature's movement step leaves two ids out of its physics
-// queries, its own and the thing it sits on, so its own rider is an obstacle: a dip at the take-off and a climb that is
-// blocked. While a ridden creature flies (actor state flag 39) an empty second id becomes its rider's, and the hits of
-// all its riders are dropped from the answer of the sweep's shape search. On the ground and in a jump nothing changes.
+// queries, its own and the thing it sits on, so its own rider is an obstacle: a dip at the take-off, a climb that is
+// blocked, and with a low seat a mount that is pushed into the ground. In the step of a ridden creature an empty second
+// id becomes a rider's, and riders' hits are dropped from the answer of the sweep's shape search: all of them while it
+// flies (actor state flag 39), on the ground and in a jump only those on a low seat (rider_pairs.h).
 // Host test: tests/rider_mount_contact_test.cpp.
 #pragma once
 

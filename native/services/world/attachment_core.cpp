@@ -2,6 +2,7 @@
 #include "attachment_core.h"
 
 #include <algorithm>
+#include <cmath>
 #include <set>
 
 namespace kw::attachments {
@@ -147,6 +148,19 @@ uint32_t Lifecycle::validate(const Request& request, const Row* old, bool* playe
             return KILN_ATTACH_POINT_UNAVAILABLE;
     }
     return check_parent(request);
+}
+
+// Whether a seat lies less than 0.1 m above the top of the mount's collision shape, the flattened ball the movement
+// step moves: there the mount would be pushed into the ground by its own rider. Only a root seat's height is known from
+// its offset; the seat inherits the mount's scale, the shape does not.
+bool Lifecycle::low_seat(const Request& seat) {
+    float height = 0, step = 0, scale = 0;
+    if (animated(seat) || !game_.collision_shape(seat.parent, &height, &step, &scale) || !std::isfinite(height) ||
+        !std::isfinite(step) || !std::isfinite(scale) || height <= 0 || step < 0 || scale <= 0) return false;
+    // kiln-game-value: not a member or build value: the movement step's own smallest upper part above the step height
+    // (docs/re/rider-mount-contact.md), and Kiln's margin of 0.1 m
+    const float top = std::max(height, step + 0.25f);
+    return scale * seat.offset.position[1] < top + 0.1f;
 }
 
 State Lifecycle::attach(KilnOwner owner, Request request) {
@@ -512,10 +526,11 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
         }
         // A player sits where their seat is in the engine as this step starts, however the relation is about to end.
         if (current.guard && child.identity == Identity::Alive) {
-            if (matches(child, current.bytes, current.state.relation))
-                seated_.push_back({child_key.entity, current.state.relation.parent.entity});
+            const Request* seat = nullptr;
+            if (matches(child, current.bytes, current.state.relation)) seat = &current.state.relation;
             else if (row.submitted && pending.state.handle && matches(child, pending.bytes, pending.state.relation))
-                seated_.push_back({child_key.entity, pending.state.relation.parent.entity});
+                seat = &pending.state.relation;
+            if (seat) seated_.push_back({child_key.entity, seat->parent.entity, low_seat(*seat)});
         }
         emit_ended();
         ++it;

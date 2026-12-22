@@ -255,6 +255,30 @@ int main() {
     check(g_moved_whole, "a count no list has is left alone");
     g_count_override = 0;
 
+    // A low seat keeps its rider out on the ground and in a jump too. Each rider for itself.
+    sits({{kRider, kMount}, {kSecondRider, kMount, true}, {kThirdRider, kMount}});
+    g_found = {kRider, kWall, kSecondRider, kStranger, kThirdRider};
+    for (const uint64_t flags : {kGrounded, uint64_t{0}}) {
+        actor(flags);
+        step();
+        check(g_seen_hits == Ids{kRider, kWall, kStranger, kThirdRider} && g_moved_whole,
+              "without the flag only the low rider's hit is dropped");
+        check(g_seen_second == kSecondRider, "the second id is the low rider's, though a high one comes first");
+        g_sits_on = 77;
+        step();
+        check(g_seen_second == 77, "a set second id stays on the ground too");
+        g_sits_on = 0;
+    }
+    actor(kFlying);
+    step();
+    check(g_seen_hits == Ids{kWall, kStranger} && g_seen_second == kRider, "in flight the seat's height makes no difference");
+    actor(kGrounded);
+    sits({{kRider, kMount, true}});
+    g_found = {kWall, kRider, kStranger};
+    step();
+    check(g_seen_second == kRider && g_seen_hits == Ids{kWall, kStranger}, "one low rider on the ground");
+    actor(kFlying);
+
     // Nothing outside this mount's own step: another caller of the sweep on the same thread.
     step();
     g_found = {kRider, kWall};

@@ -2,6 +2,7 @@
 // gate: taps (rules.resolveActorCollider before/after; world.riderContact secondEntity and sweepHits)
 #include "rider_mount_contact.h"
 
+#include <algorithm>
 #include <cstring>
 #include <span>
 
@@ -28,12 +29,16 @@ kiln::decisions::WorldGate g_gate;
 bool g_armed = false;
 gf::Subscription g_before, g_after, g_second, g_hits;
 
-// The movement step this thread is inside, when it is a flying creature's with somebody on it.
+// The movement step this thread is inside, when it is a ridden creature's that leaves somebody out.
 struct Step {
     const void* slots = nullptr;
     std::span<const pairs::Pair> riders;
+    bool flying = false;
 };
 thread_local Step t_step;
+
+// Whose collision this step leaves out: in flight every rider, on the ground and in a jump those on a low seat.
+bool left_out(const pairs::Pair& pair) { return t_step.flying || pair.low; }
 
 bool flying(const void* slots) {
     const uint8_t* actor = nullptr;  // the step's first slot: the body's Actor
@@ -51,23 +56,26 @@ void before(gf::rules::resolveActorCollider::BeforeEvent& event) {
     uint32_t own = 0;
     if (!gf::world::currentEntityId::call(g_owner, event.ctx, &own).ok()) return;
     const auto riders = pairs::riders_of(own);
-    if (riders.empty() || !flying(event.writeSlots)) return;
-    t_step = {event.writeSlots, riders};
+    if (riders.empty()) return;
+    const bool in_flight = flying(event.writeSlots);
+    if (!in_flight && std::none_of(riders.begin(), riders.end(), [](const pairs::Pair& pair) { return pair.low; })) return;
+    t_step = {event.writeSlots, riders, in_flight};
 }
 
 void after(const gf::rules::resolveActorCollider::AfterEvent& event) {
     if (t_step.slots == event.writeSlots) t_step = {};
 }
 
-// The second id of the step's queries: empty for a mount, so its rider goes in.
+// The second id of the step's queries: empty for a mount, so a rider it leaves out goes in.
 void second_entity(SecondTap::ModifyEvent& event) {
-    if (t_step.slots && !event.secondEntity) event.secondEntity = t_step.riders.front().rider;
+    if (!t_step.slots || event.secondEntity) return;
+    const auto rider = std::find_if(t_step.riders.begin(), t_step.riders.end(), left_out);
+    if (rider != t_step.riders.end()) event.secondEntity = rider->rider;
 }
 
 bool rides_here(uint32_t entity) {
-    for (const auto& pair : t_step.riders)
-        if (pair.rider == entity) return true;
-    return false;
+    return std::any_of(t_step.riders.begin(), t_step.riders.end(),
+                       [entity](const pairs::Pair& pair) { return pair.rider == entity && left_out(pair); });
 }
 
 // The sweep's hit list, before the game walks it: the riders' hits out, the others in their order.

@@ -38,6 +38,11 @@ int main() {
     check(riders(200) == std::vector<KilnEntity>{30}, "another mount has its own rider");
     check(riders(16).empty() && riders(300).empty() && riders(0).empty(), "a rider is not a mount, nor is a stranger");
 
+    const Pair seats[] = {{18, 100, true}, {16, 100}, {17, 100, true}};
+    publish(seats);
+    const auto kept = kw::pairs::riders_of(100);
+    check(kept.size() == 3 && !kept[0].low && kept[1].low && kept[2].low, "a seat keeps its flag through the ordering");
+
     const Pair one[] = {{16, 200}};
     publish(one);
     check(riders(100).empty() && riders(200) == std::vector<KilnEntity>{16}, "a publish replaces the table");
