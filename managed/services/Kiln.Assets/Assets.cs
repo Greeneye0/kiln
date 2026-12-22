@@ -184,29 +184,44 @@ public static unsafe partial class Assets
         return h;
     }
 
-    private static ulong Owner()
+    // The calling mod, for a member that works on what that mod registered. False: code of a mod that already unloaded (its
+    // own thread, a timer, an await, or the retired instance after the member's own checks), which changes nothing (logged
+    // once).
+    private static bool TryCaller(string api, out ModContext mod)
     {
-        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException("Assets calls must be made from mod code");
-        Track(mod);
-        return mod.Owner;
+        mod = null!;
+        if (!ModContext.TryCallerOrRetired(api, out var caller)) return false;
+        mod = caller ?? throw new InvalidOperationException("Assets calls must be made from mod code");
+        if (Track(mod)) return true;
+        ModContext.LateCall(api, mod);
+        return false;
     }
 
     private static readonly HashSet<ModContext> Watched = new();
     private static readonly object Lock = new();
-    private static void Track(ModContext mod)
+    // Subscribes the mod's cleanup once. False for a mod that is gone: nothing here holds it.
+    private static bool Track(ModContext mod)
     {
         lock (Lock)
-            if (!Watched.Add(mod)) return;
-        mod.Retiring += () =>
         {
-            lock (Lock)
+            if (!Watched.Contains(mod))
             {
-                Watched.Remove(mod);
-                Blobs.RemoveAll(b => b.Owner == mod.Owner);
+                if (!mod.TryOnRetiring(() => Forget(mod))) return false;
+                Watched.Add(mod);
             }
-            var t = T;
-            if (t != null) t->RevertOwner(mod.Owner);
-        };
+            return !mod.Gone;
+        }
+    }
+
+    private static void Forget(ModContext mod)
+    {
+        lock (Lock)
+        {
+            Watched.Remove(mod);
+            Blobs.RemoveAll(b => b.Owner == mod.Owner);
+        }
+        var t = T;
+        if (t != null) t->RevertOwner(mod.Owner);
     }
 
     private static AssetsNative.Table* Require()
@@ -250,7 +265,8 @@ public static unsafe partial class Assets
     public static void RegisterIcon(Guid itemGuid, byte[] png)
     {
         var t = Require();
-        var owner = Owner();
+        if (!TryCaller("Assets.RegisterIcon", out var mod)) return;
+        var owner = mod.Owner;
         byte* g = stackalloc byte[16];
         WriteGuid(itemGuid, g);
         fixed (byte* p = png) Check(t->IconRegisterPng(owner, g, p, (nuint)png.Length), "RegisterIcon", Caps.Icons);
@@ -263,7 +279,8 @@ public static unsafe partial class Assets
     public static void RegisterIcon(Guid itemGuid, string pngPath)
     {
         var t = Require();
-        var owner = Owner();
+        if (!TryCaller("Assets.RegisterIcon", out var mod)) return;
+        var owner = mod.Owner;
         byte* g = stackalloc byte[16];
         WriteGuid(itemGuid, g);
         var u = new AssetsNative.Utf8(pngPath);
@@ -279,7 +296,8 @@ public static unsafe partial class Assets
         var t = Require();
         byte* g = stackalloc byte[16];
         WriteGuid(itemGuid, g);
-        t->IconRemove(Owner(), g);
+        if (!TryCaller("Assets.RemoveIcon", out var mod)) return;
+        t->IconRemove(mod.Owner, g);
     }
 
     /// <summary>The UI state of an icon: used by content code to decide whether to alias to a base item.</summary>
@@ -315,7 +333,8 @@ public static unsafe partial class Assets
     {
         RefusePlayerGraph(key, "Register");
         var t = Require();
-        var owner = Owner();
+        if (!TryCaller("Assets.Register", out var mod)) return;
+        var owner = mod.Owner;
         uint flags = mustBeNew == true ? AssetsNative.PutNew : mustBeNew == false ? AssetsNative.PutOverride : 0;
         var k = MakeKey(key);
         fixed (byte* p = bytes) Check(t->ResourcePut(owner, &k, p, (nuint)bytes.Length, flags), "Register", Caps.Resources);
@@ -361,7 +380,8 @@ public static unsafe partial class Assets
     {
         var t = Require();
         var k = MakeKey(key);
-        t->ResourceRemove(Owner(), &k);
+        if (!TryCaller("Assets.RemoveResource", out var mod)) return;
+        t->ResourceRemove(mod.Owner, &k);
     }
 
     /// <summary>The bytes the game gets for `key` now (an override if any, else the game's own), or null if absent.</summary>
@@ -430,7 +450,8 @@ public static unsafe partial class Assets
     public static ContentHash AddBlob(byte[] bytes)
     {
         var t = Require();
-        var owner = Owner();
+        if (!TryCaller("Assets.AddBlob", out var mod)) return default;
+        var owner = mod.Owner;
         AssetsNative.ContentHash h;
         var ex = TEx;
         fixed (byte* p = bytes)
@@ -438,7 +459,7 @@ public static unsafe partial class Assets
                       ? ex->BlobAddEx(owner, p, (nuint)bytes.Length, &h, AssetsNative.OriginManaged)
                       : t->BlobAdd(owner, p, (nuint)bytes.Length, &h), "AddBlob", Caps.Content);
         var hash = new ContentHash(h.Size, h.H0, h.H1, h.H2);
-        RecordBlob(owner, ModContext.CurrentMod!.Info.Id, hash, BlobKind.Added);
+        RecordBlob(owner, mod.Info.Id, hash, BlobKind.Added);
         return hash;
     }
 
@@ -448,14 +469,15 @@ public static unsafe partial class Assets
     public static void OverrideBlob(ContentHash hash, byte[] bytes)
     {
         var t = Require();
-        var owner = Owner();
+        if (!TryCaller("Assets.OverrideBlob", out var mod)) return;
+        var owner = mod.Owner;
         var h = new AssetsNative.ContentHash { Size = hash.Size, H0 = hash.H0, H1 = hash.H1, H2 = hash.H2 };
         var ex = TEx;
         fixed (byte* p = bytes)
             Check(ex != null && ex->BlobOverrideEx != null
                       ? ex->BlobOverrideEx(owner, &h, p, (nuint)bytes.Length, AssetsNative.OriginManaged)
                       : t->BlobOverride(owner, &h, p, (nuint)bytes.Length), "OverrideBlob", Caps.Content);
-        RecordBlob(owner, ModContext.CurrentMod!.Info.Id, hash, BlobKind.Override);
+        RecordBlob(owner, mod.Info.Id, hash, BlobKind.Override);
     }
 
     /// <summary>Takes the calling mod's blob or override of <paramref name="hash"/> off.</summary>
@@ -463,7 +485,8 @@ public static unsafe partial class Assets
     public static void RemoveBlob(ContentHash hash)
     {
         var t = Require();
-        var owner = Owner();
+        if (!TryCaller("Assets.RemoveBlob", out var mod)) return;
+        var owner = mod.Owner;
         var h = new AssetsNative.ContentHash { Size = hash.Size, H0 = hash.H0, H1 = hash.H1, H2 = hash.H2 };
         t->BlobRemove(owner, &h);
         lock (Lock) Blobs.RemoveAll(b => b.Owner == owner && b.Hash.Equals(hash));
@@ -477,7 +500,11 @@ public static unsafe partial class Assets
     /// </summary>
     public static IReadOnlyList<BlobEntry> ListBlobs()
     {
-        var owner = Owner();
+        // a read: the retired instance still sees what is recorded for it, and nothing is subscribed for it
+        if (!ModContext.TryCallerOrRetired("Assets.ListBlobs", out var mod)) return [];
+        if (mod is null) throw new InvalidOperationException("Assets calls must be made from mod code");
+        Track(mod);
+        var owner = mod.Owner;
         lock (Lock) return Blobs.Where(b => b.Owner == owner).Select(b => new BlobEntry(b.Hash, b.Kind, b.Mod)).ToList();
     }
 
@@ -494,7 +521,8 @@ public static unsafe partial class Assets
     public static void OverrideTexture(AssetKey key, byte[] png)
     {
         var t = Require();
-        var owner = Owner();
+        if (!TryCaller("Assets.OverrideTexture", out var mod)) return;
+        var owner = mod.Owner;
         var k = MakeKey(key);
         fixed (byte* p = png) Check(t->TextureOverridePng(owner, &k, p, (nuint)png.Length), "OverrideTexture", Caps.Textures);
     }
@@ -528,7 +556,8 @@ public static unsafe partial class Assets
     {
         modDirectory = ModFiles.ContentDirectory(modDirectory);
         var t = Require();
-        var owner = Owner();
+        if (!TryCaller("Assets.LoadManifest", out var mod)) return "";
+        var owner = mod.Owner;
         var u = new AssetsNative.Utf8(modDirectory);
         string result = "";
         u.With(s =>
@@ -591,7 +620,8 @@ public static unsafe partial class Assets
     {
         var t = TReg;
         if (t == null || t->RefDeclare == null) return false;
-        var owner = Owner();
+        if (!TryCaller("Assets.DeclareReference", out var mod)) return false;
+        var owner = mod.Owner;
         int rc = AssetsNative.Unavailable;
         new AssetsNative.Utf8(json).With(s => rc = t->RefDeclare(owner, s));
         return rc == AssetsNative.Ok;
@@ -602,7 +632,8 @@ public static unsafe partial class Assets
     {
         var t = TReg;
         if (t == null || t->RefRemove == null) return;
-        var owner = Owner();
+        if (!TryCaller("Assets.RemoveReference", out var mod)) return;
+        var owner = mod.Owner;
         new AssetsNative.Utf8(id).With(s => t->RefRemove(owner, s));
     }
 
