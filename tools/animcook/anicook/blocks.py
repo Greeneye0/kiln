@@ -255,20 +255,31 @@ def plan(mod_dir):
             sk = skeleton_of(where, file, b)
         own = clips.setdefault((sk, file), {})
 
+        def blend_of(bl, c, loop_default, at):
+            """A blend with its animations as the cook's clip names; an item may be a blend again ({"blend": ...}), with its own input."""
+            keys = {}
+            for value, anim in (bl.get("clips") or {}).items():
+                here = f"{at}: blend {value}"
+                if isinstance(anim, str):
+                    k, e = clip_key(sk, anim, loop_default, c)
+                    own[k] = e
+                    keys[str(value)] = k
+                elif isinstance(anim, dict) and set(anim) == {"blend"}:
+                    inner = anim["blend"]
+                    if not isinstance(inner, dict) or "input" not in inner or not inner.get("clips"):
+                        raise BlocksError(f"{here}: a blend inside a blend needs input and clips")
+                    keys[str(value)] = {"blend": blend_of(inner, c, loop_default, here)}
+                else:
+                    raise BlocksError(f"{here}: an animation's name or {{\"blend\": ...}}, not {anim!r}")
+            out = {"input": bl.get("input", "moveDirection"), "clips": keys}
+            out.update({k2: bl[k2] for k2 in ("circular", "smoothing") if k2 in bl})
+            return out
+
         def source(role, v, loop_default):
             c = clip_spec(v, f"{where}, {role}")
             st = {}
             if "blend" in c:
-                bl = c["blend"]
-                keys = {}
-                for at, anim in (bl.get("clips") or {}).items():
-                    k, e = clip_key(sk, anim, loop_default, c)
-                    own[k] = e
-                    keys[str(at)] = k
-                st["blend"] = {"input": bl.get("input", "moveDirection"), "clips": keys}
-                for k2 in ("circular", "smoothing"):
-                    if k2 in bl:
-                        st["blend"][k2] = bl[k2]
+                st["blend"] = blend_of(c["blend"], c, loop_default, f"{where}, {role}")
             else:
                 k, e = clip_key(sk, c["clip"], loop_default, c)
                 if own.get(k, e) != e:

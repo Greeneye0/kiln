@@ -14,6 +14,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "samples"), str(ROOT.parent / "kfc"), str(
 
 import make_golem  # noqa: E402
 from anicook import blocks as B, graphgen as G, recipe as R  # noqa: E402
+from kfc.animgraph import fnv_guid  # noqa: E402
 from kfc.refl import TypeDb  # noqa: E402
 
 TYPES = TypeDb.load(ROOT / "types" / "anim-types.json")
@@ -81,6 +82,30 @@ class Blocks(unittest.TestCase):
         self.assertFalse(R.needs_cook(self.mod / "assets" / "cook.json"))
         self.write({"format": 1, "creatures": {"golem": {"body": BODY, "animation": dict(ANIM, run="Slam")}}})
         self.assertTrue(R.needs_cook(self.mod / "assets" / "cook.json"), "editing a block asks for a cook")
+
+    def test_a_blend_inside_a_blend(self):
+        by_speed = lambda slow, fast: {"blend": {"input": "moveDirection", "circular": False, "clips": {"2": slow, "5": fast}}}
+        run = {"blend": {"input": "turn", "circular": False, "clips": {"-1": by_speed("WalkF", "Step"), "0": by_speed("Run", "WalkB"), "1": "Slam"}}}
+        self.write({"format": 1, "animations": {"a": dict(ANIM, run=run)}})
+        steps = B.steps_from_blocks(self.mod, self.mod / "assets")
+        clips = next(s for s in steps if s["op"] == "clips")["clips"]
+        self.assertTrue(all(clips[f"golem.{n}"]["loop"] for n in ("WalkF", "Step", "Run", "WalkB", "Slam")), "every clip under a moving state loops")
+        blend = next(s for s in steps if s["op"] == "graph")["states"]["Run"]["blend"]
+        self.assertEqual(blend["clips"]["-1"], {"blend": {"input": "moveDirection", "clips": {"2": "golem.WalkF", "5": "golem.Step"}, "circular": False}})
+        self.assertEqual(blend["clips"]["1"], "golem.Slam")
+        rep = R.Run(self.mod / "assets" / "cook.json", TYPES).run(update_manifest=True)
+        self.assertTrue(rep["ok"], rep)
+        side = json.loads((self.mod / "assets" / "cooked" / "a.graph.json").read_text())
+        self.assertIn(f"0x{fnv_guid(G.derive('golem-mod', 'input', 'turn')):08x}", side["floatInputs"])
+        for bad, words in [({"blend": {"clips": {"0": "Run"}}}, "states.x: blend 1: a blend inside a blend needs input and clips"),
+                           ({"blend": {"input": "t", "clips": {}}}, "states.x: blend 1: a blend inside a blend needs input and clips"),
+                           ({"clip": "Run"}, "states.x: blend 1: an animation's name or {\"blend\""),
+                           ({"blend": {"input": "t", "clips": {"9": 4}}}, "states.x: blend 1: blend 9: an animation's name or {\"blend\"")]:
+            with self.subTest(bad=bad):
+                self.write({"format": 1, "animations": {"a": dict(ANIM, states={"x": {"blend": {"input": "turn", "clips": {"0": "Run", "1": bad}}}})}})
+                with self.assertRaises(R.RecipeError) as e:
+                    R.load(self.mod / "assets" / "cook.json")
+                self.assertIn(words, str(e.exception))
 
     def test_a_comma_before_a_bracket_in_quotes_stays(self):
         self.write({"format": 1, "animations": {"golem-moves": dict(ANIM, idle="Idle (low,] calm)")}})
