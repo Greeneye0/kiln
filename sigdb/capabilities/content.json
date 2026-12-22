@@ -211,7 +211,7 @@
           "layouts": [
             "keen::ItemInfo@size"
           ],
-          "at": "native/services/content/store.cpp:1473-1485"
+          "at": "native/services/content/store.cpp:1476-1488"
         }
       ],
       "api": [
@@ -220,7 +220,7 @@
       ],
       "evidence": [
         "native/services/content/content.cpp:1471-1475",
-        "native/services/content/store.cpp:1473-1485"
+        "native/services/content/store.cpp:1476-1488"
       ],
       "confidence": "checked",
       "note": "the item hash map is read through the hmap.* layout; every field written is found by name in the game's reflection (content.reflection), so a port proves the layout by name; the map itself is located by sigdb constants"
@@ -252,9 +252,9 @@
             "keen::ItemInfo.itemLevelRange"
           ],
           "literals": [
-            "native/services/content/store.cpp:1647 opcode bytes 0xC8 / 0xC9"
+            "native/services/content/store.cpp:1650 opcode bytes 0xC8 / 0xC9"
           ],
-          "at": "native/services/content/store.cpp:1647"
+          "at": "native/services/content/store.cpp:1650"
         }
       ],
       "api": [
@@ -262,7 +262,7 @@
       ],
       "evidence": [
         "native/services/content/content.cpp:1501-1511",
-        "native/services/content/store.cpp:1640-1655"
+        "native/services/content/store.cpp:1643-1658"
       ],
       "confidence": "checked",
       "note": "the captured clamp offsets must equal ItemInfo.itemLevelRange read by name (reflected_level_range)"
@@ -387,7 +387,7 @@
             "content/lootreg.values",
             "content/lootreg.keys"
           ],
-          "at": "native/services/content/store.cpp:1473-1485"
+          "at": "native/services/content/store.cpp:1476-1488"
         }
       ],
       "api": [
@@ -395,7 +395,7 @@
       ],
       "evidence": [
         "native/services/content/content.cpp:1484-1492",
-        "native/services/content/store.cpp:1473-1485"
+        "native/services/content/store.cpp:1476-1488"
       ],
       "confidence": "guess",
       "note": "the write path is the shared store (set_field); which loot fields packs reach was not walked entry by entry"
@@ -796,7 +796,7 @@
           "layouts": [
             "keen::RecipeData@size"
           ],
-          "at": "native/services/content/store.cpp:1487-1560"
+          "at": "native/services/content/store.cpp:1490-1563"
         }
       ],
       "api": [
@@ -804,7 +804,7 @@
       ],
       "evidence": [
         "native/services/content/content.cpp:1476-1483",
-        "native/services/content/store.cpp:1487-1560"
+        "native/services/content/store.cpp:1490-1563"
       ],
       "confidence": "guess",
       "note": "the recipe map members must sit at the item map's distances (checked); the recipe record type name (keen::RecipeData) is not confirmed against the reflection catalog here"
@@ -1005,9 +1005,9 @@
           ],
           "literals": [
             "native/services/content/content.cpp:1497 clamp.max_stack must be 0x14",
-            "native/services/content/store.cpp:1627 opcode bytes 0x76 / 0xEB"
+            "native/services/content/store.cpp:1630 opcode bytes 0x76 / 0xEB"
           ],
-          "at": "native/services/content/store.cpp:1627"
+          "at": "native/services/content/store.cpp:1630"
         }
       ],
       "api": [
@@ -1015,7 +1015,7 @@
       ],
       "evidence": [
         "native/services/content/content.cpp:1494-1500",
-        "native/services/content/store.cpp:1621-1636"
+        "native/services/content/store.cpp:1624-1639"
       ],
       "confidence": "checked"
     },
@@ -1539,7 +1539,7 @@
           "layouts": [
             "keen::ItemInfo@size"
           ],
-          "at": "native/services/content/store.cpp:1473-1485"
+          "at": "native/services/content/store.cpp:1476-1488"
         }
       ],
       "api": [
@@ -1548,7 +1548,7 @@
       "evidence": [
         "native/core/abi/services/kiln_content.h:69",
         "native/services/content/content.cpp:1462-1526",
-        "native/services/content/store.cpp:1473-1485"
+        "native/services/content/store.cpp:1476-1488"
       ],
       "confidence": "checked",
       "note": "highest class of its table: content.items/recipes/loot field writes"
@@ -3039,11 +3039,11 @@
       "evidence": [
         "sigdb/symbols/client.d/fog-live.json:176-242",
         "native/services/content/content.cpp:1738",
-        "native/services/content/registry_live.cpp:8556-8581",
+        "native/services/content/registry_live.cpp:8572-8597",
         "native/services/content/fog_live.cpp:141-195",
         "native/services/content/fog_live.cpp:198-231",
         "native/services/content/registry/fog_render.cpp:406-491",
-        "native/services/content/registry_live.cpp:6726-6737",
+        "native/services/content/registry_live.cpp:6742-6753",
         "native/services/content/tests/fog_live_sigdb_test.py:231-302"
       ],
       "confidence": "checked",
@@ -3117,11 +3117,11 @@
       "evidence": [
         "sigdb/symbols/client.d/fog-live.json:243-285",
         "native/services/content/content.cpp:1738",
-        "native/services/content/registry_live.cpp:8556-8581",
+        "native/services/content/registry_live.cpp:8572-8597",
         "native/services/content/fog_live.cpp:141-195",
         "native/services/content/fog_live.cpp:198-231",
         "native/services/content/registry/fog_render.cpp:406-491",
-        "native/services/content/registry_live.cpp:6738-6742",
+        "native/services/content/registry_live.cpp:6754-6758",
         "native/services/content/tests/fog_live_sigdb_test.py:231-302"
       ],
       "confidence": "checked",
