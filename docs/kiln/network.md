@@ -115,6 +115,50 @@ Older clients send no such property (null); older servers keep it in `NetPeer.Pr
 HELLO over its frame or its 256 properties goes without it first, so a HELLO that fit before goes as it did. In a hosted
 world the host's own player is read from the hosting game itself, not from this property.
 
+### A handshake in parts (since 1.0)
+A HELLO, WELCOME or CHANNELS frame that would have to be shortened for one frame goes **whole in parts** between two 1.0
+sides: over the frame, more than 256 properties, a property over 128 bytes of name or 4096 of value, or one of Kiln's lists
+over its cap. The rule is one: it is offered exactly when the shortened frame differs from the whole. So a pack of any real
+size joins with nothing cut, and a small pack sends what it sent before plus one property, `kiln.handshake.parts` = `1`,
+in HELLO and WELCOME (where it fits). No mod code changes: `NetPeer.Mods`, `Properties`, the channels and the events read
+the whole.
+
+- **Frames.** The sender sends **OFFER** (what, id, length). The receiver sends **PULL** (what, id, offset) and gets up to
+  8 **PART** frames from that offset; it pulls again until it holds the whole, and says so with a PULL whose offset is the
+  length. Only then is the whole decoded and decided on: nothing happens on a part.
+- **The join.** The client does not know yet what the server is, so it sends the OFFER together with the shortened HELLO. A
+  1.0 server passes over that HELLO and pulls the whole one; a 33.x server ignores the OFFER (a frame type it does not
+  know, without a warning or a penalty) and answers the HELLO as ever. A server answers a 1.0 client's HELLO with an
+  offered WELCOME when its WELCOME would have to be shortened, and lets the player in when the client has all of it. A 33.x
+  client gets one WELCOME.
+- **Later updates** (a channel opened or closed, the language) go the same way. A new channel is not used before the other
+  side has the message that names it.
+- **While it arrives** the peer stays `Connecting`: the server holds it outside the world where kiln.net can hold a Kiln
+  client, the vanilla clock does not run on it, and `PlayerLoginEvent.HasKiln` is true. The hosting player's own game is
+  never held. A transfer gets `handshakeTimeoutSeconds`, at most 20 s; a join's two ways share it. When it runs out, both
+  sides log one line (`... did not arrive whole in 20 s (7985 of 45012 bytes)`), a joining client takes the server for a
+  vanilla one and the server's vanilla rules apply to it. Offering again does not restart a join's clock.
+- **A Kiln 33.x on the other side** gets what it got from 33.28: the shortened frame, with the warnings for what is left
+  out (now said when it is known to be left out).
+
+| Limit of a handshake in parts | Value | Why |
+|---|---|---|
+| Size of one whole | 1 MiB | 300 mods with 1,000 channels stay under 100 KB; it is the most one peer makes the other hold |
+| Wholes being taken | one per connection, its memory grown as bytes arrive, freed at disconnect | an offer alone costs nothing |
+| Mods, channels, properties in a whole | 65,535 of each | the 1 MiB is what bounds them |
+| Parts per PULL | 8 (64 KB) | inside the game transport's packet pool and ack list |
+| Part size | 900 bytes or more, except the last | a whole is at most about 1,200 parts |
+| New wholes a server starts to take | one a second per peer (a later one waits) | offering again and again makes it do no more |
+| PULL again | after 2 s without a part | a lost part costs two seconds |
+| Sending the same bytes again | at most 5 windows per whole, 2 s apart | a repeated PULL cannot make a sender flood |
+| OFFER again | after 3 s, 3 times in all (a joining client: with its HELLO retries) | an offer lost on the way |
+| Deadline | `handshakeTimeoutSeconds`, at most 20 s | under admission's 25 s hold and kiln.net's 30 s |
+| Server's rate limit | OFFER, PULL and unasked PART take a token; the PART it asked for does not | HELLO is free, and so are its parts |
+
+In a whole, a warning's or a refusal's text keeps its limits (256 lines of 2048 bytes), as do a mod's id and version (64
+bytes) and a channel's name and version (128 and 64). A REJECT stays one frame and always arrives: it names the first
+eight mods and how many more, with as many details as fit.
+
 ## Boot content at the join
 Since 0.2.0-dev.29. `Mod.OnBoot` runs once per process, before the connection ([modding/onboot.md](modding/onboot.md)).
 A setting it reads, such as the value of a resource patch ([modding/resource-patches.md](modding/resource-patches.md)),
@@ -133,8 +177,9 @@ and the server compares.
   and a process without a boot generation have none.
 - **On the wire:** the handshake property `kiln.boot` in HELLO and WELCOME, `<id>=<first 16 hex digits>` per mod, or
   `<id>=out` for a boot mod left out of this process's generation (its `OnBoot` failed, a dependency was out, a collector
-  refused it, its content faulted later), comma-separated in id order. At most 2048 bytes: a mod that does not fit is not
-  sent and not compared (kiln.log says so once). A process without a boot generation sends no such property, so its
+  refused it, its content faulted later), comma-separated in id order. In one frame at most 2048 bytes: a mod that does not
+  fit is not sent there and not compared (kiln.log says so once); between two 1.0 sides every mod goes
+  ([in parts](#a-handshake-in-parts-since-10)). A process without a boot generation sends no such property, so its
   frames are what they were. A peer of 0.2.0-dev.28 or older neither sends nor reads it: it keeps a property it does not
   know in `NetPeer.Properties` and decodes the frames unchanged. The mod list stays `[id, version, side]`; an older
   decoder reads each entry by that layout, so a field there would break it, and properties are what it skips.
@@ -174,14 +219,14 @@ before (personal patches counted), so older peers compare what they always compa
   document still count.
 - **`kiln.boot.shared`** (WELCOME): `selected` when the server compared those fingerprints for this client.
 
-A client sends both HELLO properties or neither. It sends neither without a boot generation, when its Kiln.Host has no
-such fingerprint for every mod of `kiln.boot`, when they do not fit the property's 2048 bytes, or when the HELLO would
-exceed its frame or 256-property limit with them (after the registry fields are cut). A budget-limited offer is omitted
-whole, with one warning in its kiln.log. The server, for a HELLO with
+A client sends both HELLO properties or neither. It sends neither without a boot generation or when its Kiln.Host has no
+such fingerprint for every mod of `kiln.boot`. In a HELLO of one frame it also sends neither when they do not fit the
+property's 2048 bytes, or when the HELLO would exceed its frame or 256-property limit with them (after the registry fields
+are cut): that offer is omitted whole, with one warning in its kiln.log. A HELLO in parts has no such budget. The server, for a HELLO with
 `kiln.boot.personal` `1` and a `kiln.boot.shared` that is whole and well-formed, compares those fingerprints **instead of**
 `kiln.boot` for every mod of the decision above (never both), and answers `selected`. A difference there is a boot content
-difference as before, under the same `modSync` policy and handshake handlers. Before making its admission decision, the
-server checks that its complete WELCOME (including warnings and `selected`) fits the frame and 256-property limit. If
+difference as before, under the same `modSync` policy and handshake handlers. For a client that takes no parts, before
+making its admission decision, the server checks that its complete WELCOME (including warnings and `selected`) fits the frame and 256-property limit. If
 not, it logs one warning and instead uses the legacy comparison and existing policy; admission handlers still run once.
 It sends the same frozen properties it checked, never a truncated confirmation or digest map.
 
@@ -687,29 +732,33 @@ and the 10 s timeout, interest sets and the byte budget, the client's side) and 
 client's store, the table on the core's seams). Not shown in a real game yet.
 
 ## Limits
-- A handshake property (HELLO, WELCOME) is at most 128 bytes of name and 4096 bytes of value (UTF-8), 256 of them in all.
+- **Between two 1.0 sides** a HELLO, WELCOME or channel table has one size limit, 1 MiB
+  ([in parts](#a-handshake-in-parts-since-10)). The limits below are those of **one frame**: what a side gets that takes no
+  parts (33.x), and what a HELLO or WELCOME must fit to go without them.
+- In one frame a handshake property is at most 128 bytes of name and 4096 bytes of value (UTF-8), 256 of them in all.
   Every released Kiln refuses the whole frame for one over that, and the player then gets no Kiln at all. So a property
-  over a limit (a mod's `SetHandshakeProperty`, another service's) is not sent, and kiln.log names it and its size once;
-  past 256 only properties that mods set are left out. A reader leaves an older peer's out (and says so once per
-  connection) instead of refusing the frame: what compares it takes that peer as not having sent it. Kiln's own lists stay
-  inside: the player states' names and the NPC bodies' lines 2048 bytes (whole entries), the doors' list 1024, the building
-  materials' ids and pools 4096.
+  over a limit (a mod's `SetHandshakeProperty`, another service's) is not sent to a 33.x side, and kiln.log names it and
+  its size once; past 256 only properties that mods set are left out. A reader leaves an older peer's out (and says so once
+  per connection) instead of refusing the frame: what compares it takes that peer as not having sent it. Kiln's own lists
+  stay inside: the player states' names and the NPC bodies' lines 2048 bytes (whole entries), the doors' list 1024, the
+  building materials' ids and pools 4096.
 - The handshake carries a channel's name up to 128 bytes and its version up to 64. `Network.Channel` opens a longer one
   too, but only inside this game: single player and the hosting player's own game have it, no other game or server learns
   of it, nobody is refused for lacking it (`required`), and kiln.log says so once. Until 0.2.0-dev.33.27 it threw past 128
   characters, and one between 128 bytes and 128 characters cost every player the handshake.
 - A mod's version over 64 bytes goes as its start and a digest of the whole (`1.0.0+...~1a2b3c4d`), so two builds that only
   differ past the cut are still two versions. A warning or a refusal's reason is cut to 2048 bytes, at most 256 lines.
-- A HELLO is one frame. Over it go, in this order: the registry's field names (cut to what fits), the name lists (the
+- A HELLO of one frame: over it go, in this order: the registry's field names (cut to what fits), the name lists (the
   largest first, the material ids last), `kiln.language`, then the offer to compare boot content without personal resource
   patches, and last of all the list of doors with an animation of their own (since 1.0). Only the last two can change a
   decision: the server then compares boot content with those patches counted, and refuses a player whose doors are not all the
   same as its own, because it cannot tell which differ. A WELCOME over it goes without name lists, with fewer warnings and last
   without the list of doors; a REJECT with fewer details.
-- Mods and channels are never left out. With Kiln's own channels (about 60) and properties, a HELLO holds about 80 mods with
-  one channel each, 50 with two or 20 with six (30 bytes per mod and 37 per channel, for an id of 22 letters and a channel name
-  of 31). One over that cannot be sent: the player's kiln.log says so once per connection, with the number of mods and
-  channels, and Kiln stays off on that server. A server whose WELCOME is too big says it once per player.
+- Mods and channels are never left out. With Kiln's own channels (about 60) and properties, a HELLO of one frame holds
+  about 80 mods with one channel each, 50 with two or 20 with six (30 bytes per mod and 37 per channel, for an id of 22
+  letters and a channel name of 31). Towards a 33.x side one over that cannot be sent: the player's kiln.log says so once
+  per connection, with the number of mods and channels, and Kiln stays off on that server. A server whose WELCOME is too big
+  for a 33.x client says it once per player. Between two 1.0 sides the same pack goes in parts.
 - A server that cannot read a player's HELLO says so once per connection (Kiln stays off for that player). That client
   only sees no answer and takes the server for a vanilla one; a client that cannot read the server's WELCOME says that.
 - Game frames are zero-padded to 4 bytes; Kiln trims the padding in fragments and JSON messages.
@@ -875,6 +924,9 @@ previous entries as history (newest first, at most 20). Written on the thread po
 | 6 PING / 7 PONG | u32 nonce, u64 sender ms |
 | 8 BYE | str reason |
 | 9 CHANNELS | channels `[u16 id, str name, str version, bool required]` |
+| 11 OFFER | u8 what (1 HELLO, 2 WELCOME, 9 CHANNELS), u32 id, u32 length, u8 flags (1: the shortened frame follows) |
+| 12 PULL | u8 what, u32 id, u32 offset (= length: all of it is in) |
+| 13 PART | u8 what, u32 id, u32 offset, u16 count, `count` bytes of the whole frame |
 
 Lists are a varint count, strings are a varint byte length plus UTF-8, and integers are little-endian.
 
