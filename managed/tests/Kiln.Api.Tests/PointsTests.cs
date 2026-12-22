@@ -329,6 +329,10 @@ public sealed class PointsTests : KilnTest
         Assert.Empty(p.Links);
     }
 
+    // The limits of the tests that hold a handler on another thread: it stays held for Held at most (a failed test never hangs
+    // the run), and what must not wait for it has Through. On a slow machine that comes late; held up, it never comes.
+    private static readonly TimeSpan Held = TimeSpan.FromSeconds(60), Through = TimeSpan.FromSeconds(30);
+
     private sealed class HangOrderList(ManualResetEventSlim entered, ManualResetEventSlim release) : IReadOnlyList<string>
     {
         public int Count => 1;
@@ -336,7 +340,7 @@ public sealed class PointsTests : KilnTest
         public IEnumerator<string> GetEnumerator()
         {
             entered.Set();
-            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("test did not release HangOrderList");
+            if (!release.Wait(Held)) throw new TimeoutException("test did not release HangOrderList");
             yield return "other";
         }
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
@@ -365,18 +369,18 @@ public sealed class PointsTests : KilnTest
             bg.Start();
             try
             {
-                Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
+                Assert.True(entered.Wait(Through));
                 var otherDone = Task.Run(() =>
                 {
                     As(modB, () => Points.Define<int, int>("pt", PointMode.Observe));
                     modB.Retire();
                 });
-                Assert.True(otherDone.Wait(TimeSpan.FromSeconds(1)), "Points.Observe held Points locks across IReadOnlyList enumeration");
+                Assert.True(otherDone.Wait(Through), "Points.Observe held Points locks across IReadOnlyList enumeration");
             }
             finally
             {
                 release.Set();
-                Assert.True(bg.Join(TimeSpan.FromSeconds(5)));
+                Assert.True(bg.Join(Through));
             }
             Assert.Null(bgError);
         }
@@ -403,14 +407,14 @@ public sealed class PointsTests : KilnTest
             bg.Start();
             try
             {
-                Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
+                Assert.True(entered.Wait(Through));
                 var otherDone = Task.Run(() => r.Define<int, int>("o", "p", PointMode.Override));
-                Assert.True(otherDone.Wait(TimeSpan.FromSeconds(1)), "PointRegistry.Extend held _lock across IReadOnlyList enumeration");
+                Assert.True(otherDone.Wait(Through), "PointRegistry.Extend held _lock across IReadOnlyList enumeration");
             }
             finally
             {
                 release.Set();
-                Assert.True(bg.Join(TimeSpan.FromSeconds(5)));
+                Assert.True(bg.Join(Through));
             }
             Assert.Null(bgError);
         }
@@ -431,24 +435,24 @@ public sealed class PointsTests : KilnTest
             {
                 notes.Add(line);
                 entered.Set();
-                if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("test did not release PointRegistry.Log");
+                if (!release.Wait(Held)) throw new TimeoutException("test did not release PointRegistry.Log");
             };
             var bg = new Thread(() => r.Extend<int, int>("b", p.Name, (_, v) => Set(v + 2), new PointOrder { Before = ["a"] }));
             bg.Start();
             try
             {
-                Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
+                Assert.True(entered.Wait(Through));
                 var otherDone = Task.Run(() =>
                 {
                     r.Define<int, int>("other", "p", PointMode.Override);
                     r.RemoveOwner("other");
                 });
-                Assert.True(otherDone.Wait(TimeSpan.FromSeconds(1)), "PointRegistry held _lock across Log callback");
+                Assert.True(otherDone.Wait(Through), "PointRegistry held _lock across Log callback");
             }
             finally
             {
                 release.Set();
-                Assert.True(bg.Join(TimeSpan.FromSeconds(5)));
+                Assert.True(bg.Join(Through));
             }
             Assert.Contains(notes, n => n.Contains("before/after"));
         }
@@ -472,26 +476,26 @@ public sealed class PointsTests : KilnTest
                 if (line.Contains("before/after"))
                 {
                     entered.Set();
-                    if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("test did not release Points.Shared.Log");
+                    if (!release.Wait(Held)) throw new TimeoutException("test did not release Points.Shared.Log");
                 }
             };
             var bg = new Thread(() => As(modB, () => Points.Extend<int, int>(p.Name, (_, v) => Set(v + 2), new PointOrder { Before = [modA.Info.Id] })));
             bg.Start();
             try
             {
-                Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
+                Assert.True(entered.Wait(Through));
                 var otherDone = Task.Run(() =>
                 {
                     As(modC, () => Points.Define<int, int>("other", PointMode.Observe));
                     modC.Retire();
                 });
-                Assert.True(otherDone.Wait(TimeSpan.FromSeconds(1)), "Points.Extend held Watched or _lock across Points.Shared.Log");
+                Assert.True(otherDone.Wait(Through), "Points.Extend held Watched or _lock across Points.Shared.Log");
             }
             finally
             {
                 Points.Shared.Log = previousLog;
                 release.Set();
-                Assert.True(bg.Join(TimeSpan.FromSeconds(5)));
+                Assert.True(bg.Join(Through));
             }
             Assert.Contains(notes, n => n.Contains("before/after"));
         }

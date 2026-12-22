@@ -398,7 +398,10 @@ int main() {
     CHECK(g_results.empty() && !kui::wheel_active());
 
     // ---- per-wheel close isolation: a blocked wheel callback does not block closing another wheel or an unrelated handle ----
+    // The callback stays held for kHeld at most (a failed check never hangs the run); what must get past it has kThrough:
+    // on a slow machine that comes late, held up it never comes.
     {
+        static constexpr std::chrono::seconds kHeld{60}, kThrough{30};
         struct BlockCtx {
             std::mutex mu;
             std::condition_variable cv;
@@ -413,7 +416,7 @@ int main() {
             std::unique_lock<std::mutex> lk(ctx->mu);
             ctx->entered = true;
             ctx->cv.notify_all();
-            ctx->cv.wait_for(lk, std::chrono::seconds(10), [&] { return ctx->release; });
+            ctx->cv.wait_for(lk, kHeld, [&] { return ctx->release; });
             ctx->finished.store(true, std::memory_order_release);
         };
         // Case 1: wheel 1's callback blocks; wheel 2 opens and closes without waiting on wheel 1.
@@ -429,13 +432,13 @@ int main() {
             std::thread render([&] { kui::finish(w1, 1); });
             {
                 std::unique_lock<std::mutex> lk(ctx.mu);
-                CHECK(ctx.cv.wait_for(lk, std::chrono::seconds(5), [&] { return ctx.entered; }));
+                CHECK(ctx.cv.wait_for(lk, kThrough, [&] { return ctx.entered; }));
             }
             CHECK(kui::wheel_open(8, &d, on_result, nullptr, &h2) == KILN_OK);
             std::promise<KilnResult> close_p;
             auto close_f = close_p.get_future();
             std::thread closer([&] { close_p.set_value(kui::wheel_close(h2)); });
-            const bool fast = close_f.wait_for(std::chrono::seconds(1)) == std::future_status::ready;
+            const bool fast = close_f.wait_for(kThrough) == std::future_status::ready;
             CHECK(fast);
             {
                 std::lock_guard<std::mutex> lk(ctx.mu);
@@ -460,14 +463,14 @@ int main() {
             std::thread render([&] { kui::finish(w1, 2); });
             {
                 std::unique_lock<std::mutex> lk(ctx.mu);
-                CHECK(ctx.cv.wait_for(lk, std::chrono::seconds(5), [&] { return ctx.entered; }));
+                CHECK(ctx.cv.wait_for(lk, kThrough, [&] { return ctx.entered; }));
             }
             CHECK(kui::wheel_open(9, &d, on_result, nullptr, &h2) == KILN_OK);
             kui::wheel_owner_retired(9);  // clears g_wheel without calling h2's callback
             std::promise<KilnResult> close_p;
             auto close_f = close_p.get_future();
             std::thread closer([&] { close_p.set_value(kui::wheel_close(h2)); });
-            const bool fast = close_f.wait_for(std::chrono::seconds(1)) == std::future_status::ready;
+            const bool fast = close_f.wait_for(kThrough) == std::future_status::ready;
             CHECK(fast);
             {
                 std::lock_guard<std::mutex> lk(ctx.mu);
@@ -491,7 +494,7 @@ int main() {
             std::thread render([&] { kui::finish(w1, 0); });
             {
                 std::unique_lock<std::mutex> lk(ctx.mu);
-                CHECK(ctx.cv.wait_for(lk, std::chrono::seconds(5), [&] { return ctx.entered; }));
+                CHECK(ctx.cv.wait_for(lk, kThrough, [&] { return ctx.entered; }));
             }
             std::promise<KilnResult> close_p;
             auto close_f = close_p.get_future();
@@ -503,7 +506,7 @@ int main() {
                 ctx.release = true;
                 ctx.cv.notify_all();
             }
-            CHECK(close_f.wait_for(std::chrono::seconds(1)) == std::future_status::ready);
+            CHECK(close_f.wait_for(kThrough) == std::future_status::ready);
             CHECK(ctx.finished.load(std::memory_order_acquire));
             render.join();
             closer.join();
