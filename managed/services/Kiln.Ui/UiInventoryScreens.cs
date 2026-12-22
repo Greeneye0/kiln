@@ -257,15 +257,18 @@ internal static unsafe class UiInventoryScreens
 
     /// <summary>Where a panel of width <paramref name="w"/> goes: beside <paramref name="all"/> (every slot the game
     /// drew), level with <paramref name="focus"/> (the chest's slots, or the backpack's), <paramref name="used"/> pixels
-    /// below earlier panels on that side; kept on a screen of <paramref name="screenW"/> x <paramref name="screenH"/>.</summary>
+    /// below earlier panels on that side; kept on a screen of <paramref name="screenW"/> x <paramref name="screenH"/>,
+    /// and right of the <paramref name="taken"/> pixels Kiln's equipment panel holds at the left edge (0: none).</summary>
     internal static (float X, float Y) Dock(InventoryPanelSide side, Box all, Box focus, float w, float used, float screenW,
-        float screenH, float scale)
+        float screenH, float scale, float taken = 0)
     {
         var gap = 16 * scale;
         var margin = 8 * scale;
+        // (on a screen with no room for both, staying on the screen wins)
+        var least = Math.Max(margin, Math.Min(taken + margin, screenW - margin - w));
         float RightOf() => all.Right + gap;
         float LeftOf() => all.X - gap - w;
-        bool Fits(float x) => x >= margin && x + w <= screenW - margin;
+        bool Fits(float x) => x >= least && x + w <= screenW - margin;
         float x, y;
         switch (side)
         {
@@ -282,7 +285,7 @@ internal static unsafe class UiInventoryScreens
                 y = focus.Y + used;
                 break;
         }
-        x = Math.Clamp(x, margin, Math.Max(margin, screenW - margin - w));
+        x = Math.Clamp(x, least, Math.Max(least, screenW - margin - w));
         y = Math.Clamp(y, margin, Math.Max(margin, screenH - margin));
         return (x, y);
     }
@@ -304,6 +307,7 @@ internal static unsafe class UiInventoryScreens
         var focus = s.Kind == InventoryScreenKind.Chest && v.ContainerSlots > 0 ? Box.Of(v.ContainerPx)
             : s.Kind == InventoryScreenKind.Backpack && v.PlayerSlots > 0 ? Box.Of(v.PlayerPx) : all;
         var used = new Dictionary<InventoryPanelSide, float>();
+        var taken = EquipmentPanel.TakenLeft(ui.FrameNumber);  // the Character tab (drawn just before these)
         foreach (var p in ps)
         {
             if (!Shows(p, s)) continue;
@@ -314,7 +318,7 @@ internal static unsafe class UiInventoryScreens
             var scale = ui.Scale;
             var w = o.Width * scale;
             used.TryGetValue(o.Side, out var u);
-            var (x, y) = Dock(o.Side, all, focus, w, u, ui.Width, ui.Height, scale);
+            var (x, y) = Dock(o.Side, all, focus, w, u, ui.Width, ui.Height, scale, taken);
             ui.NextWindowPos(x, y, 1 /* always: docked to the game's screen */, 0, 0);
             ui.NextWindowSize(w, 0, 1);
             // no resize/move/collapse, auto-size, no focus on appearing

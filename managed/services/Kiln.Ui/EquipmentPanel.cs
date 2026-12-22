@@ -242,6 +242,48 @@ internal static class EquipmentPanel
         return first;
     }
 
+    // Where the panel stands (kiln#408). The game lays the Character page out in its own UI units: three fixed columns
+    // (570, 400, 570) centred on its canvas, the stats box running past the right one, so the right of the screen is taken.
+    // Nothing left of the middle reaches further than the stat labels, 616 units out in English
+    // (docs/re/game-ui.md "The Character page's layout"). The panel stands at the screen's left edge, in what is left.
+    private const float ClearOfLabels = 640;  // units left of the canvas middle the panel stays out of (labels, and 24 spare)
+    private const float ClearOfSlots = 567;   // the outer column of slot tiles (tools, rings: no labels beside them)
+    private const float BelowLabels = 80;     // the labelled rows end above this far under the canvas middle
+    private const float Narrowest = 200;      // a strip narrower than this (in units) is no place for the panel
+    private const float LeastWidth = 160;
+
+    internal readonly record struct Box(float X, float Y, float W, float H);
+
+    /// <summary>The panel's window on an overlay of <paramref name="screenW"/> x <paramref name="screenH"/> pixels, its
+    /// content at <paramref name="scale"/> pixels per unit (Kiln's size included), with the game's canvas
+    /// <paramref name="game"/> (the window's shape at the game's default UI scale until the game's is read).</summary>
+    internal static Box Place(float screenW, float screenH, float scale, UiScaleInfo game, int slots)
+    {
+        var known = game.FromGame && game.CanvasWidth > 0 && game.CanvasHeight > 0;
+        var aspect = screenW / screenH / (16f / 9);
+        var canvasW = known ? game.CanvasWidth : 1920 * Math.Max(1, aspect);
+        var canvasH = known ? game.CanvasHeight : 1080 * Math.Max(1, 1 / aspect);
+        float ux = screenW / canvasW, uy = screenH / canvasH;  // overlay pixels per unit of the game's canvas
+        var margin = 8 * ux;
+        var wanted = 316 * scale;
+        var height = Math.Min(screenH * .72f, (334 + 86 * Math.Min(3, slots)) * scale);
+        var width = Math.Min(wanted, (canvasW / 2 - ClearOfLabels) * ux - margin);
+        if (width >= Math.Min(wanted, Narrowest * ux)) return new(margin, (screenH - height) / 2, width, height);
+        // The game draws its UI so large that the strip is gone: under the labelled rows, beside the tool and ring slots,
+        // where no button is, lower and narrower (its lists scroll).
+        width = Math.Min(wanted, Math.Max((canvasW / 2 - ClearOfSlots - 8) * ux - margin, LeastWidth * ux));
+        height = Math.Min(height, screenH - (canvasH / 2 + BelowLabels) * uy - margin);
+        return new(margin, screenH - margin - height, width, height);
+    }
+
+    // Render thread: the panel's right edge in the overlay frame it was last drawn in.
+    private static ulong _drawnFrame;
+    private static float _drawnRight;
+
+    /// <summary>How far in from the left the panel reaches in overlay frame <paramref name="frame"/> (0: not drawn),
+    /// for the other panels beside the game's slots, which draw after it.</summary>
+    internal static float TakenLeft(ulong frame) => frame == _drawnFrame ? _drawnRight : 0;
+
     internal static void Draw(UiDraw ui)
     {
         if (Current is not { } visit) return;
@@ -256,18 +298,17 @@ internal static class EquipmentPanel
         ui.PushWindowLook(null, UiStyle.Player, null);
         try
         {
-            var scale = ui.Scale;
-            var width = Math.Min(316 * scale, ui.Width * .44f);
-            var height = Math.Min(ui.Height * .72f, (334 + 86 * Math.Min(3, sheet.Slots.Length)) * scale);
-            ui.NextWindowPos(ui.Width - 18 * scale, ui.Height * .5f, 1, 1, .5f);
-            ui.NextWindowSize(width, height, 1);
+            var box = Place(ui.Width, ui.Height, ui.Scale, UiGameLook.Scale, sheet.Slots.Length);
+            ui.NextWindowPos(box.X, box.Y, 1);
+            ui.NextWindowSize(box.W, box.H, 1);
+            (_drawnFrame, _drawnRight) = (ui.FrameNumber, box.X + box.W);
             var flags = ImGuiFlags.NoResize | ImGuiFlags.NoMove | ImGuiFlags.NoCollapse;
             if (!focused) flags |= ImGuiFlags.NoFocusOnAppearing | ImGuiFlags.NoNav;
             if (focused && visit.FocusFrames == 2) ui.FocusNextWindow();
             var show = ui.BeginWindowNoClose("Equipment###kiln.extra-equipment", flags);
             try
             {
-                if (show) Contents(ui, visit, sheet, height, input.PadConnected, confirmed);
+                if (show) Contents(ui, visit, sheet, box.H, input.PadConnected, confirmed);
                 if (visit.Focused && ReferenceEquals(visit, Current))
                 {
                     if (show && visit.FocusFrames > 0 && --visit.FocusFrames == 0) ui.ShowFocus();
@@ -294,12 +335,10 @@ internal static class EquipmentPanel
         // A tab, popup or sheet can change even after this draw was admitted.
         void Pick(int i, int choice) => TryPickLive(visit, sheet, i, choice, Available(ui));
 
-        if (pad) ui.TextDisabled(visit.Focused ? "D-pad   Move     A   Select     B   Back" : "Press right stick to focus");
-        else
-        {
-            using var hint = ui.PushColor(UiColorSlot.Text, GameColors.Muted);
-            ui.TextWrapped("Drag or right-click to equip or return an item.");
-        }
+        // wrapped: the panel is as wide as the screen leaves room for (Place)
+        using (ui.PushColor(UiColorSlot.Text, GameColors.Muted))
+            ui.TextWrapped(!pad ? "Drag or right-click to equip or return an item."
+                : visit.Focused ? "D-pad   Move     A   Select     B   Back" : "Press right stick to focus");
         if (sheet.Result != ItemsStatus.Done) ui.TextWrapped(sheet.Result switch
         {
             ItemsStatus.NoRoom => "No room. Free a slot first.",

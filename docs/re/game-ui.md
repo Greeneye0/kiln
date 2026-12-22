@@ -1799,3 +1799,23 @@ shape), so DrawNode and the scoped site do not either and `skills.purchase_burst
 `skills.page_overflow`, `skills.canvas` and the labels. The bug and the fix are the same there. What Kiln does with it:
 [skills.md](../kiln/services/skills.md#the-purchase-burst-on-the-node-bought-skillspurchase_burst-since-020-dev3317).
 Not yet seen in a real game here.
+
+## The Character page's layout (client 27410447; static, and one picture of the page) **[dis] [seen] [hyp]**
+
+For where Kiln's equipment panel can stand (kiln#408). RVAs are 27410447's. Read from the exe file; nothing run.
+
+- The Character equipment screen is `0xbb8510` (it calls ItemViewerWindow and logs "Character Equipment activate
+  Vanity Menu"). Its default page, "defaultGridParent", is drawn by `0xdb66c0`: a row of three columns of fixed width
+  in UI units, **"leftSide" 570, "characterArea" 400, "rightSide" 570** **[dis]**. rightSide holds the right slot column
+  and "infoColumn" (30 units of padding: armour values, then the level, attribute and status box).
+- On a 16:9 picture at the default UI scale (3838x2158, the reporter's) the columns are centred on the canvas and the
+  info column runs past rightSide **[seen]**. From the canvas' middle, in units: stat labels from -616 (English), outer
+  slot tiles from -567, the slot columns end at ±302 to 428, armour values to +589, the info box +434 to +889. The stat
+  rows with labels end about 70 units under the canvas' middle; the tool and ring rows under them have no labels.
+- So the left of the screen is empty from the edge to the labels: 344 units of 1920. A canvas of 16:10, 4:3 or 5:4
+  grows only in height (section 5b "Canvas"): the same units. A wider canvas (21:9, 32:9) adds width on both sides of
+  the centred columns **[hyp: not seen at those shapes]**.
+- "Customize Appearance" (`0xdbcfb0`, "vanityInternalLayout") opens with "characterArea" and puts its grid after it;
+  how far it reaches was not measured **[hyp]**.
+- The canvas' UI-scale factor (system `+0xf48`): the only direct stores found write 1.0 (`0xa4b236`, `0xa5c8b0`); no
+  setting that changes it was found. Kiln computes from the live canvas anyway.

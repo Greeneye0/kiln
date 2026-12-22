@@ -145,6 +145,83 @@ public sealed unsafe class EquipmentPanelTests
         Assert.Single(p.Picks);
     }
 
+    // The Character page's controls and numbers, in the game's canvas units from the canvas' centre, measured on the
+    // picture of kiln#408 (3838x2158, the game's default UI scale); the page is three centred columns of fixed width
+    // (docs/re/game-ui.md "The Character page's layout"). (left, top, right, bottom)
+    private static readonly (float L, float T, float R, float B)[] CharacterPage =
+    [
+        (-616, -402, -445, 70),   // left stat labels and numbers
+        (-567, -402, -302, 416),  // left slots
+        (302, -402, 590, 416),    // right slots and armour numbers
+        (434, -242, 889, 418),    // level bar, All Attributes, buffs, Status details
+        (-130, 410, 130, 440),    // Customize Appearance
+    ];
+
+    private static void MissesThePage(float w, float h, float gameScale, float kilnSize, bool fromGame)
+    {
+        var aspect = w / h / (16f / 9);
+        float canvasW = 1920 * gameScale * Math.Max(1, aspect), canvasH = 1080 * gameScale * Math.Max(1, 1 / aspect);
+        var ppu = Math.Min(w / (1920 * gameScale), h / (1080 * gameScale));
+        var game = fromGame
+            ? new UiScaleInfo(ppu * kilnSize, ppu, 1 / gameScale, kilnSize, 1, canvasW, canvasH, true)
+            : new UiScaleInfo(1, 1, 1, 1, 1, 1920, 1080, false); // what UiGameLook.Scale says without the theme
+        var box = EquipmentPanel.Place(w, h, ppu * kilnSize, game, slots: 1);
+        var at = $"{w}x{h}, game UI {gameScale}, Kiln size {kilnSize}: {box}";
+        Assert.True(box.X >= 0 && box.Y >= 80 * ppu && box.X + box.W <= w && box.Y + box.H <= h, at);
+        Assert.True(box.W >= Math.Min(316 * kilnSize, 160) * ppu - .01f && box.H >= 300 * ppu * Math.Min(1, kilnSize), at);
+        // "Close", bottom right
+        Assert.True(box.X + box.W < w - 120 * ppu || box.Y + box.H < h - 60 * ppu, at);
+        foreach (var (l, t, r, b) in CharacterPage)
+        {
+            float left = w / 2 + l * ppu, top = h / 2 + t * ppu, right = w / 2 + r * ppu, bottom = h / 2 + b * ppu;
+            Assert.True(box.X + box.W <= left || box.X >= right || box.Y + box.H <= top || box.Y >= bottom,
+                $"{at} covers ({l}, {t}, {r}, {b})");
+        }
+    }
+
+    [Theory]
+    [InlineData(1280, 720)]    // 16:9
+    [InlineData(1920, 1080)]
+    [InlineData(2560, 1440)]
+    [InlineData(3838, 2158)]   // the report's
+    [InlineData(1280, 800)]    // 16:10
+    [InlineData(1920, 1200)]
+    [InlineData(2560, 1600)]
+    [InlineData(2560, 1080)]   // 21:9
+    [InlineData(3440, 1440)]
+    [InlineData(3840, 1080)]   // 32:9
+    [InlineData(5120, 1440)]
+    [InlineData(1024, 768)]    // 4:3
+    [InlineData(1600, 1200)]
+    [InlineData(1280, 1024)]   // 5:4
+    public void ThePanelCoversNoneOfTheCharacterPage(float w, float h)
+    {
+        // the game's UI scale as a canvas factor: above 1 the game draws smaller, under 1 larger
+        foreach (var gameScale in new[] { 1.25f, 1f, .9f, .85f })
+            foreach (var kilnSize in new[] { .5f, .8f, 1f, 1.5f, 2f })
+                MissesThePage(w, h, gameScale, kilnSize, fromGame: true);
+        MissesThePage(w, h, 1, 1, fromGame: false);
+    }
+
+    [Fact]
+    public void ThePanelStandsAtTheLeftEdgeAndGoesUnderTheStatLabelsOnlyWhenTheStripIsGone()
+    {
+        static EquipmentPanel.Box At(float canvasW, float canvasH, float w, float h) =>
+            EquipmentPanel.Place(w, h, w / canvasW, new(w / canvasW, w / canvasW, 1, 1, 1, canvasW, canvasH, true), 1);
+
+        // 1080p: 8 units in from the left, centred, 640 units short of the middle
+        Assert.Equal(new EquipmentPanel.Box(8, 330, 312, 420), At(1920, 1080, 1920, 1080));
+        // room to spare: its usual width
+        Assert.Equal(316, At(2580, 1080, 3440, 1440).W / (3440f / 2580), 3);
+        // the game's UI 20% larger: no strip; the lower left, under the labels and left of the slots at 768 - 567
+        var low = At(1536, 864, 1920, 1080);
+        Assert.Equal(10, low.X, 3);
+        Assert.Equal((432 + 80) * 1.25f, low.Y, 3);
+        Assert.Equal(1080 - 10, low.Y + low.H, 3);
+        Assert.Equal(185 * 1.25f, low.W, 3);
+        Assert.True(low.X + low.W < (768 - 567) * 1.25f);
+    }
+
     private static uint _hover, _capture, _demand;
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void Hover(uint n) => _hover = n;

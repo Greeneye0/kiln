@@ -291,5 +291,11 @@ public sealed unsafe class InventoryScreenTests : IDisposable
         // never off the screen
         var (bx, by) = UiInventoryScreens.Dock(InventoryPanelSide.Below, all with { H = 2000 }, chest, 300, 0, 1920, 1080, 1);
         Assert.True(bx >= 8 && by <= 1072);
+        // Kiln's equipment panel holds the left 320 pixels (the Character tab): a panel stays right of it
+        Assert.Equal(84f, UiInventoryScreens.Dock(InventoryPanelSide.Left, all, chest, 300, 0, 1920, 1080, 1, 60).X);
+        Assert.Equal(1316f, UiInventoryScreens.Dock(InventoryPanelSide.Left, all, chest, 300, 0, 1920, 1080, 1, 320).X);
+        Assert.Equal(328f, UiInventoryScreens.Dock(InventoryPanelSide.Left, wide, wide, 300, 0, 1920, 1080, 1, 320).X);
+        // ...unless there is no room for both: it stays on the screen
+        Assert.Equal(1612f, UiInventoryScreens.Dock(InventoryPanelSide.Left, wide, wide, 300, 0, 1920, 1080, 1, 1800).X);
     }
 }
