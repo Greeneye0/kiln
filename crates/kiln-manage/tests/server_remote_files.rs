@@ -65,7 +65,7 @@ fn tree(dir: &Path) -> Vec<String> {
 #[test]
 fn odd_names_arrive_as_they_are_and_nothing_runs() {
     let (dir, spec) = server("names", "box");
-    let names = ["-rf", "a b.txt", "it's.txt", "\"q\".txt", "$(touch oops).txt", "`touch oops`", "*", "sub/-n", "Lamp.dll", "lamp.dll", "ünï.txt", "a;b&c|d>e"];
+    let names = ["-rf", "a b.txt", "it's.txt", "\"q\".txt", "$(touch oops).txt", "`touch oops`", "*", "sub/-n", "Lamp.dll", "ünï.txt", "a;b&c|d>e"];
     for n in names {
         remote::write_incoming(&spec, &format!("update-1/{n}"), n.as_bytes()).unwrap_or_else(|e| panic!("{n}: {e:?}"));
     }
@@ -77,6 +77,12 @@ fn odd_names_arrive_as_they_are_and_nothing_runs() {
         assert_eq!(std::fs::read(incoming.join(n)).unwrap(), n.as_bytes());
     }
     assert!(!tree(root()).iter().any(|f| f.ends_with("oops")), "no name ran as a command");
+    // names that differ only in their letters' case are two files, or the second is refused where the disk has one for both
+    match remote::write_incoming(&spec, "update-1/lamp.dll", b"small") {
+        Ok(()) => assert_eq!(std::fs::read(incoming.join("lamp.dll")).unwrap(), b"small"),
+        Err(e) => assert!(e.message.contains("is there already"), "{e:?}"),
+    }
+    assert_eq!(std::fs::read(incoming.join("Lamp.dll")).unwrap(), b"Lamp.dll");
 
     remote::remove_incoming(&spec, "update-1").unwrap();
     assert!(tree(&dir.join("kiln/staged")).is_empty());
