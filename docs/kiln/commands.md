@@ -196,6 +196,11 @@ The console folder waits up to 10 seconds for async completion. A command can st
 resumes. Check the server log before retrying. With `--json`, check each line's `running` flag for pending work.
 
 ## Kiln's own commands
+### `/rays [seconds]` (Kiln.Admin)
+Since 1.0, Admin level: which mods used the ray checks that all mods share, added up over the next seconds (default 5, up to
+60; at most 8 from the console folder and `kilnctl cmd`) and answered once. What it shows:
+[queries.md](services/queries.md), "Who used it".
+
 ### `/unlimitedflight on|off|status` (Kiln.Rules)
 **Unlimited Flight** is Kiln's optional glider-only feature, independent of Creative. It starts **off** and needs no
 separate mod. Host/admin only by default, node `kiln.command.unlimitedflight` (level Admin); the existing command
