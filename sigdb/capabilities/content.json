@@ -1211,11 +1211,11 @@
         "GameDataRegistry.GetBuff"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:3402",
-        "native/services/content/gamedata_clones.cpp:2434-2459",
+        "native/services/content/gamedata_clones.cpp:3451",
+        "native/services/content/gamedata_clones.cpp:2483-2508",
         "native/services/players/playerstate.cpp:1049-1055",
         "native/services/players/playerstate.cpp:1516",
-        "native/services/content/gamedata_clones.cpp:2434-2459"
+        "native/services/content/gamedata_clones.cpp:2483-2508"
       ],
       "confidence": "checked",
       "note": "GetBuffType is called only as a lookup: kiln.gamedata's self-check that the game finds a clone's record (probe_buff: log lines and a found flag) and kiln.playerstate's guarded buff lookup by id. Neither picks a write; the code asks the symbol, not this row."
@@ -1245,7 +1245,7 @@
             "gamedata/tarr.cap",
             "gamedata/tarr.count"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:3396-3401"
+          "at": "native/services/content/gamedata_clones.cpp:3445-3450"
         }
       ],
       "api": [
@@ -1254,8 +1254,8 @@
       ],
       "evidence": [
         "native/services/content/gamedata_api.cpp:590-595",
-        "native/services/content/gamedata_clones.cpp:2130-2138",
-        "native/services/content/gamedata_clones.cpp:2130-2138"
+        "native/services/content/gamedata_clones.cpp:2179-2187",
+        "native/services/content/gamedata_clones.cpp:2179-2187"
       ],
       "confidence": "checked"
     },
@@ -1281,12 +1281,12 @@
           "constants": [
             "gamedata/buffreg.collection"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:2134"
+          "at": "native/services/content/gamedata_clones.cpp:2183"
         }
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:2130-2141",
-        "native/services/content/gamedata_clones.cpp:2130-2141"
+        "native/services/content/gamedata_clones.cpp:2179-2190",
+        "native/services/content/gamedata_clones.cpp:2179-2190"
       ],
       "confidence": "guess",
       "note": "the reservation code was not walked line by line; class 4 because it grows a game collection through a captured slot"
@@ -1311,15 +1311,15 @@
             "gamedata/perkmap.values",
             "gamedata/perkmap.limit"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:1841"
+          "at": "native/services/content/gamedata_clones.cpp:1890"
         }
       ],
       "api": [
         "GameDataRegistry.Define(GameDataClone)"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:1643-1650",
-        "native/services/content/gamedata_clones.cpp:1828-1870"
+        "native/services/content/gamedata_clones.cpp:1692-1699",
+        "native/services/content/gamedata_clones.cpp:1877-1919"
       ],
       "confidence": "checked",
       "note": "the destroy is the create's first call (server 0x93a630 / client 0xea2c10 on Patch #2): it frees the three arrays through their own allocators and zeroes the header it is given; without this feature the replaced table stays allocated (a few KB per growth), docs/re/gamedata.md \"Perk room\""
@@ -1368,16 +1368,16 @@
             "gamedata/perkmap.values",
             "gamedata/perkmap.limit"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:1772"
+          "at": "native/services/content/gamedata_clones.cpp:1821"
         }
       ],
       "api": [
         "GameDataRegistry.Define(GameDataClone)"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:1610-1638",
-        "native/services/content/gamedata_clones.cpp:1735-1801",
-        "native/services/content/gamedata_clones.cpp:1886-1922"
+        "native/services/content/gamedata_clones.cpp:1659-1687",
+        "native/services/content/gamedata_clones.cpp:1784-1850",
+        "native/services/content/gamedata_clones.cpp:1935-1971"
       ],
       "confidence": "checked",
       "note": "reported by perk_grow_ready at boot; off (symbol-missing) on a build whose map layout sigdb did not verify, and then a perk past the game's own room is refused with that reason"
@@ -1402,15 +1402,15 @@
             "gamedata/tarr.cap",
             "gamedata/tarr.count"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:3396-3401"
+          "at": "native/services/content/gamedata_clones.cpp:3445-3450"
         }
       ],
       "api": [
         "GameDataRegistry.Define(GameDataClone)"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:3391-3401",
-        "native/services/content/gamedata_clones.cpp:3391-3401"
+        "native/services/content/gamedata_clones.cpp:3440-3450",
+        "native/services/content/gamedata_clones.cpp:3440-3450"
       ],
       "confidence": "checked"
     },
@@ -1575,7 +1575,7 @@
           "constants": [
             "gamedata/tmpl.array"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:3396-3401"
+          "at": "native/services/content/gamedata_clones.cpp:3445-3450"
         }
       ],
       "api": [
