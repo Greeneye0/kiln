@@ -5,7 +5,18 @@ here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../../../../.." && pwd)"
 out="${KILN_OUT:-${TMPDIR:-/tmp}/kiln-vfx-gpu}"
 mkdir -p "$out"
-g++ -std=c++17 -O1 -g -Wall -Wno-missing-field-initializers -fPIC -shared \
+# macOS: the Vulkan loader and MoltenVK from Homebrew, or a Vulkan SDK named by VULKAN_SDK.
+if [ "$(uname -s)" = Darwin ]; then
+    vulkan="${VULKAN_SDK:-/opt/homebrew}"
+    lib="$out/libvfxgpu.dylib"
+    cxx="${CXX:-clang++}"
+    link=(-dynamiclib -L "$vulkan/lib" -Wl,-rpath,"$vulkan/lib")
+else
+    lib="$out/libvfxgpu.so"
+    cxx="${CXX:-g++}"
+    link=(-shared)
+fi
+"$cxx" -std=c++17 -O1 -g -Wall -Wno-missing-field-initializers -fPIC "${link[@]}" \
     -I "$root/native/third_party/imgui/vulkan-headers/include" \
-    "$here/vfxgpu.cpp" -o "$out/libvfxgpu.so" -lvulkan
-echo "$out/libvfxgpu.so"
+    "$here/vfxgpu.cpp" -o "$lib" -lvulkan
+echo "$lib"
