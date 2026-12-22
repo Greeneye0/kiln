@@ -163,6 +163,14 @@ Direct builds only (the Nexus Mods build has none, above).
   it "Release" until a stable release exists (`STABLE_RELEASED` in `launcher/src/api/channel.ts`; flip it with the first
   stable release, then stable is "Release" and dev "Dev builds"). The stored values (`updateChannel` in settings.json)
   stay `stable`, `dev` and `beta`; a launcher before dev.29 reads `beta` as no choice and follows its own channel.
+- **The stored "Release" at the first stable release:** a 33.x launcher stores its "Release" choice as `"dev"`. The first
+  launcher built with `STABLE_RELEASED = true` reads a stored `"dev"` from before it as `"stable"`, once
+  (`launcher/src-tauri/src/channel_move.rs`: it rewrites `updateChannel` before the window can read it, and sets
+  `releaseChannelMoved` in settings.json). Every later choice is kept, "Dev builds" too; `"stable"`, `"beta"` and no
+  choice are as before. `launcher.log` says so once. The backend reads `STABLE_RELEASED` from the same line of
+  `channel.ts` at build time (`build.rs`), so one edit flips both. A 33.x launcher a player goes back to reads
+  `"stable"` as its stable line, which has the 1.0 releases; if it saves settings, `releaseChannelMoved` is dropped, and
+  the next 1.0 start reads a `"dev"` as Release again.
 - **Fallback:** each source is tried with its own updater (`launcher/src-tauri/src/selfupdate/`). A check takes the
   first source that answers. A download falls back to GitHub when anything fails on frostdev.io: no manifest
   (network, 404, invalid JSON), the download, the signature, or the sha256 the manifest lists. `launcher.log` says
@@ -962,7 +970,8 @@ files (the command is in the page's own header) and commit it; release.sh's clos
 ### Cutting a beta (a test build for the Discord testers)
 A test build is a release folder of its own, built from a pushed commit like a release, that moves only the beta
 channel. Nothing of it announces a release: no Nexus Mods build or upload, no notes page or download page entry, no
-dev or stable manifest, no `updates-dev`, never GitHub's "latest", no SDK upload, no API record promotion.
+dev or stable manifest, no `updates-dev`, never GitHub's "latest", no API record promotion, and no SDK upload unless
+asked (`publish.sh --sdk-site`, "A test build's SDK" below).
 1. Commit and push. `VERSION` stays `X.Y.Z-dev`; the test build carries the version of the release it leads to:
    `V=$(tools/release/version.sh dev)` (the number the final build will have, or the one planned for it) and the next
    beta number `B` (1 for the first test build of `V`, then 2, ...; never reuse one).
@@ -975,7 +984,8 @@ dev or stable manifest, no `updates-dev`, never GitHub's "latest", no SDK upload
 4. `tools/release/publish.sh ~/Kiln-release/kiln-$V-beta.$B --host <the web server's ssh name>` (try `--dry-run`
    first: it prints every remote command and runs none): `downloads/$V-beta.$B/` and `updates/beta/latest.json` on
    frostdev.io, the draft published as a pre-release, the `updates-beta` pointer (created the first time). It refuses
-   `--nexus` and a folder with another channel's manifest.
+   `--nexus` and a folder with another channel's manifest. For a test build of a release (1.0.0), add `--sdk-site` to
+   publish its SDK ("A test build's SDK" below).
 5. Tell the testers (the owner's channel on Discord; nothing in the tooling announces). Launchers following the beta
    see it at their next check.
 6. **The first beta** (test build 1 of 0.2.0-dev.29): players on 0.2.0-dev.28 have no Beta choice, so the first beta is
@@ -990,8 +1000,37 @@ dev or stable manifest, no `updates-dev`, never GitHub's "latest", no SDK upload
 
 Tests: `python3 -I tools/release/test_beta.py` (the build order, beta manifests, release.sh's `--beta`/`--channel`
 handling, github-draft.sh and publish.sh dry runs on made-up folders signed with a throwaway key: a test build moves
-only the beta channel and publishes no SDK, a release moves dev and beta, a file signed for another build is refused),
-`tools/release/e2e-update.sh --only beta` (below).
+only the beta channel and publishes no SDK unless asked, a release moves dev and beta, a file signed for another build
+is refused), `python3 -I tools/release/test_beta_sdk.py` (a test build's SDK), `tools/release/e2e-update.sh --only beta`
+(below).
+
+#### A test build's SDK (1.0.0 on)
+Mod authors build and test against a release while it is in beta. `release.sh 1.0.0 --beta N` packs the SDK as
+`1.0.0-beta.N`: every `Kiln.*` package, their dependencies on each other, the templates' default, the examples and
+`kiln` (the CLI) all carry that version, never plain `1.0.0`, so no NuGet cache ever holds a beta's package under the
+release's number. The build stamp of Kiln.Api and the runtime bundle's version end `.beta.N`
+(`1.0.0+20261222.0f0a3f6.beta.2`, `KILN_BUILD_BETA`), which a mod built with it records as `kilnBuild`. Such a mod
+loads on later betas and on 1.0.0; kiln.log and the launcher's mod row say "built with 1.0.0 beta N; build it again for
+1.0.0" (or "for beta M"), and if it fails on a missing or changed member, that is named as the likely reason.
+
+`publish.sh --sdk-site` uploads the beta's whole `sdk/` to `downloads/1.0.0-beta.N/sdk/` and nowhere else. `/kiln/api/`,
+the hosted MCP server's data, the roadmap and the site, the templates' default of the release and the API record stay as
+they are; nothing goes to nuget.org, GitHub or Nexus Mods. Before anything is uploaded it refuses:
+- a package, dependency, template default, example, build stamp or runtime version that is not the beta's own
+  (`lib/beta_sdk.py versions`; release.sh's checks run it too);
+- a word of the **private list** in a file name or in the content of anything in `sdk/` and `samples/`, archives opened
+  (`lib/beta_sdk.py words`; the programs `sdk/kiln`, `kiln.exe` and `tools/`, which every release ships, are not
+  searched). A hit is named by file and by the list's line number. release.sh warns about one at build time;
+- no list;
+- another SDK already under this number on the server (`lib/beta_sdk.py same`): one number is never two SDKs, because
+  an author's NuGet cache keeps the first. A rerun of the same files goes on; anything else is beta `N+1`.
+
+The private list is the release owner's own file, **never in the repository**: `~/.config/kiln-release/private-words.txt`,
+or the file `KILN_PRIVATE_WORDS` names. One term a line, any case, whole words; a space or `-` in a term matches any run
+of spaces, `-` or `_`, and a plural "s" matches. `#` starts a comment; `!phrase` allows that phrase, so a term inside it
+does not count.
+
+How a mod author uses a beta's feed and goes back: [mdk.md](../modding/mdk.md#a-test-builds-sdk).
 
 **Trial runs of the working tree.** `--worktree` builds the working tree (uncommitted and untracked files too)
 instead of a commit, for test runs only: it needs an explicit `--out` that is not a release folder

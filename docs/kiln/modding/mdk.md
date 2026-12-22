@@ -130,6 +130,26 @@ installs the templates when they are missing.
   that version; the old packages in `~/.nuget/packages/kiln.*` can be deleted at any time.
 - To keep experiments out of your user setup: `dotnet new … --debug:custom-hive <dir>`.
 
+### A test build's SDK
+While a release is in beta, each test build has an SDK of its own: `1.0.0-beta.1`, `1.0.0-beta.2`, ... Its packages
+never carry the release's version, so using one changes nothing about the SDK you have, and nothing has to be cleared
+from NuGet's cache afterwards.
+
+**Use it.** Its feed is `https://frostdev.io/kiln/downloads/1.0.0-beta.N/sdk/feed/index.json` (or a downloaded `sdk`
+folder of that test build). Install its templates from the file, and make or change a project:
+```sh
+curl -fLO https://frostdev.io/kiln/downloads/1.0.0-beta.N/sdk/Kiln.Templates.1.0.0-beta.N.nupkg
+dotnet new install ./Kiln.Templates.1.0.0-beta.N.nupkg --force
+dotnet new kiln-mod -n MyMod --feed https://frostdev.io/kiln/downloads/1.0.0-beta.N/sdk/feed/index.json
+```
+For a project you have: set `<Project Sdk="Kiln.Sdk/1.0.0-beta.N">` and point `kiln-local` in its `nuget.config` at the
+feed. A mod built this way records the beta (the `kilnBuild` version in its kiln.mod.json ends `.beta.N`); Kiln still loads it on later betas and on
+the release, and says to build it again.
+
+**Go back** (to the last release, or on to the release that follows the betas): set `Sdk="Kiln.Sdk/<that version>"`,
+point `kiln-local` at that version's feed or `sdk` folder, install its `Kiln.Templates` file with `--force`, and build
+again. The build of a mod made with a beta is the only thing to redo.
+
 `dotnet new kiln-service -n Weather -o <repo>` (run at the Kiln repository root) creates a native + managed service
 like `kiln.example`: `native/services/weather/`, `native/core/abi/services/kiln_weather.h`,
 `managed/services/Kiln.Weather/`. The new assembly must be added to Kiln.Api's `InternalsVisibleTo` list.
