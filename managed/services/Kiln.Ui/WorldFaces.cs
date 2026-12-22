@@ -183,6 +183,8 @@ public sealed record WorldFaceOptions
     public bool Hidden { get; init; }
     /// <summary>The frame budget's order (higher first) and the drawing order (higher on top). Since 0.2.0-dev.32.16.</summary>
     public int Priority { get; init; }
+    /// <summary>The records are <see cref="WorldRing"/>s (WorldRings.cs).</summary>
+    internal bool Rings { get; init; }
 
     internal void Validate()
     {
@@ -201,7 +203,7 @@ public sealed record WorldFaceOptions
     {
         RenderNative.FaceBatch b = default;
         b.Size = (uint)Marshal.SizeOf<RenderNative.FaceBatch>();
-        b.Flags = (Hidden ? RenderNative.FacesHidden : 0) | (CullBackFaces ? RenderNative.FacesCullBack : 0);
+        b.Flags = (Hidden ? RenderNative.FacesHidden : 0) | (CullBackFaces ? RenderNative.FacesCullBack : 0) | (Rings ? RenderNative.FacesRings : 0);
         (b.X, b.Y, b.Z) = (Origin.X, Origin.Y, Origin.Z);
         b.DepthMode = (uint)Depth;
         b.OccludedAlpha = OccludedAlpha;
@@ -445,11 +447,12 @@ public static partial class Render
             int rc;
             fixed (WorldFace* p = faces) rc = table->FacesCreate(UiModCalls.OwnerId(owner), &b, p, (uint)faces.Length, &handle);
             if (rc == 6) throw new InvalidOperationException("the mod is unloading");
-            if (rc == 1) throw new ArgumentException("a face has a value that is not finite or lies beyond 65,536 m of the origin", nameof(faces));
+            if (rc == 1 && !options.Rings)
+                throw new ArgumentException("a face has a value that is not finite or lies beyond 65,536 m of the origin", nameof(faces));
             if (rc != 0 || handle == 0)
             {
                 handle = 0;
-                detail = $"kiln.render could not make a face batch (result {rc})";
+                detail = rc == 1 ? "kiln.render has no rings (older than 0.2.0-dev.33.27)" : $"kiln.render could not make a face batch (result {rc})";
             }
         }
         var batch = new WorldFaceBatch(handle != 0 ? table : null, handle, options, name, owner, detail);

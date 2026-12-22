@@ -219,7 +219,7 @@ internal static unsafe class RenderNative
     }
 
     // ---- world faces (v7, 0.2.0-dev.32.16) ----
-    public const uint FacesHidden = 1, FacesCullBack = 2;
+    public const uint FacesHidden = 1, FacesCullBack = 2, FacesRings = 4;  // rings: 0.2.0-dev.33.27 (WorldRing records)
 
     /// <summary>KilnRenderFaceBatch (64 bytes).</summary>
     [StructLayout(LayoutKind.Sequential)]
