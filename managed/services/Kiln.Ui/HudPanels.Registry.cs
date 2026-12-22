@@ -188,7 +188,7 @@ internal static partial class HudPanels
     // a late call edits nothing with its mod's lease (it is not Live then) nor with another's
     private static bool CanEdit(HudArrangement lease) =>
         lease == _editor && (lease.Owner is null ||
-                             (Live(lease) && ModContext.TryCaller("HudArrangement", out var caller) && ReferenceEquals(lease.Owner, caller)));
+                             (Live(lease) && UiModCalls.TryOwner("HudArrangement", out var caller) && ReferenceEquals(lease.Owner, caller)));
 
     private static HudPanelLayout? Override(HudPanel panel) =>
         Changes.TryGetValue(panel, out var value) ? value : panel.Saved;

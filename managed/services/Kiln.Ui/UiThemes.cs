@@ -317,7 +317,7 @@ internal static unsafe partial class UiThemes
         ArgumentNullException.ThrowIfNull(bytes);
         var t = UiNative.Looks;
         if (t == null || t->FontLoad == null || bytes.Length == 0) return null;
-        if (!ModContext.TryCaller("Ui.LoadFont", out var owner)) return null;  // a late call loads nothing, not even as Kiln's own
+        if (!UiModCalls.TryOwner("Ui.LoadFont", out var owner)) return null;  // a late call loads nothing, not even as Kiln's own
         UiModCalls.Watch(owner);
         ulong h;
         fixed (byte* p = bytes) h = t->FontLoad(UiModCalls.OwnerId(owner), p, (nuint)bytes.Length);
@@ -447,8 +447,8 @@ public static partial class Ui
     public static UiFontFile? LoadFont(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        if (!ModContext.TryCaller("Ui.LoadFont", out var mod)) return null;  // a late call reads and loads nothing
-        var full = Path.IsPathRooted(path) ? path : Path.Combine(ModFiles.ContentDirectory(mod?.Info.Directory ?? AppContext.BaseDirectory), path);
+        if (!UiModCalls.TryOwner("Ui.LoadFont", out var mod)) return null;  // a late call reads and loads nothing
+        var full = UiModCalls.FileOf(mod, path);
         var info = new FileInfo(full);
         if (!info.Exists || info.Length > 8 << 20) return null;
         return LoadFont(File.ReadAllBytes(full));

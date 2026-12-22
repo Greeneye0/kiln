@@ -70,7 +70,7 @@ public static class Dialogues
         // definition, throwing as there, then registers nothing, logged once (R6, For R6 C18, rule (b): 33.23 registered a
         // dialogue nothing removed)
         if (!QuestsInternals.TryCallerOrRetired("Dialogues.Define", out var mod)) return dialogue;
-        dialogue.ModId = mod?.Info.Id ?? dialogue.ModId;
+        dialogue.ModId = QuestsInternals.IdPrefix(mod, dialogue.ModId);
         var problems = Check(dialogue);
         if (problems.Count > 0) throw new ArgumentException(string.Join("; ", problems));
         if (ModContext.LateCall("Dialogues.Define", mod)) return dialogue;

@@ -158,6 +158,35 @@ public sealed class CallerAttributionTests : KilnTest
         }
         finally { alc.Unload(); }
     }
+
+    // A Kiln service's own call (the calling assembly, or the handler it hands over, is a service's: Kiln.Chat here) is
+    // Kiln's whatever this logical thread descends from: a service that starts at its first use, on a live mod's own thread or
+    // in the rest of a gone mod's task, opens its channel as its own (0.2.0-dev.33.23), not as that mod's and not as a late
+    // call. Kiln.Api is no service for this: its task runner stands between a mod and the member when the JIT drops the
+    // mod's frame, so such a call stays the mod's. A closure of a service's is no proof either: it may hold a mod's delegate.
+    [Fact]
+    public void A_Kiln_services_own_call_is_Kilns_under_a_live_and_under_a_gone_mods_flow()
+    {
+        var service = typeof(Commands).Assembly;
+        Delegate own = ModCalls.OwnerName, api = ModAttribution.ForgetLogged;
+        var captured = AttributionProbe.Handler();
+        var live = NewMod("start-lamp");
+        Assert.Equal("pass kiln", UnderFlowOf(live, () => AttributionProbe.From(service, null)));
+        Assert.Equal("pass kiln", UnderFlowOf(live, () => AttributionProbe.From(null, own)));
+        Assert.Equal("pass kiln", UnderFlowOf(live, () => AttributionProbe.From(service, own)));
+        Assert.Equal("pass start-lamp", UnderFlowOf(live, () => AttributionProbe.From(typeof(ModContext).Assembly, null)));
+        Assert.Equal("pass start-lamp", UnderFlowOf(live, () => AttributionProbe.From(null, api)));
+        Assert.Equal("pass start-lamp", UnderFlowOf(live, () => AttributionProbe.From(service, captured)));  // a mod's handler through Kiln
+        Assert.Equal("pass start-lamp", UnderFlowOf(live, () => AttributionProbe.From(typeof(CallerAttributionTests).Assembly, own)));  // Kiln's delegate, handed over by a mod
+        Assert.Equal("pass start-lamp", As(live, () => AttributionProbe.From(service, own)));  // on the mod's behalf: the mod is on the thread
+
+        live.Retire();
+        Assert.Equal("pass kiln", UnderFlowOf(live, () => AttributionProbe.From(service, null)));
+        Assert.Equal("pass kiln", UnderFlowOf(live, () => AttributionProbe.From(null, own)));
+        Assert.Equal("late none", UnderFlowOf(live, () => AttributionProbe.From(typeof(ModContext).Assembly, null)));
+        Assert.Equal("late none", UnderFlowOf(live, () => AttributionProbe.From(service, captured)));
+        Assert.Equal("late start-lamp", As(live, () => AttributionProbe.From(service, own)));
+    }
 }
 
 /// <summary>Stands in for a Kiln member that files its call under the caller. Its assembly is also loaded again in a
@@ -173,6 +202,8 @@ public static class AttributionProbe
         Show(ModContext.TryCallerOrRetired("Test.Retired", assembly ? Assembly.GetCallingAssembly() : null, out var c), c);
 
     internal static string Plain() => Show(ModContext.TryCaller("Test.Plain", out var c), c);
+
+    internal static string From(Assembly? calling, Delegate? code) => Show(ModContext.TryCaller("Test.Attributed", calling, out var c, code), c);
 
     internal static string WithCode(Delegate code) => Show(ModContext.TryCaller("Test.Attributed", null, out var c, code), c);
 

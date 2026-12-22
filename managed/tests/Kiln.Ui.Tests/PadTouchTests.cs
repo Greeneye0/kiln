@@ -503,6 +503,37 @@ public sealed unsafe class PadTouchTests : IDisposable
         finally { mod.Retire(); load.Unload(); }
     }
 
+    // The calling code and the handler name the owner before the thread's flow does, as in 0.2.0-dev.33.23: a library mod's
+    // subscription on a worker another mod started is the library's, so the other mod's unload leaves it.
+    [Fact]
+    public void A_library_mods_subscription_on_another_mods_worker_is_the_librarys()
+    {
+        ((FakeUiTable.Backend)Backend.Current).TickThreadId = Environment.CurrentManagedThreadId;  // the worker is off the tick, where the flow names a mod
+        var app = HostAccess.CreateContext(new ModInfo("pad-app", "App", "1.0", "."), 77, ".");
+        var library = HostAccess.CreateContext(new ModInfo("pad-library", "Library", "1.0", "."), 78, ".");
+        var load = new System.Runtime.Loader.AssemblyLoadContext("pad-library", isCollectible: true);
+        try
+        {
+            var code = load.LoadFromAssemblyPath(typeof(TouchWorker).Assembly.Location);
+            ModContext.Remember(code, library);
+            var subscribe = code.GetType(typeof(TouchWorker).FullName!)!.GetMethod(nameof(TouchWorker.Subscribe))!;
+            var flow = ModAttribution.Enter(app);
+            Task<IDisposable> work;
+            // a thread of its own: waiting for a pool task could run it here, on the tick
+            try { work = Task.Factory.StartNew(() => (IDisposable)subscribe.Invoke(null, null)!, TaskCreationOptions.LongRunning); }
+            finally { ModAttribution.Restore(flow); }
+#pragma warning disable xUnit1031  // this class is unsafe: no await here
+            using var sub = work.GetAwaiter().GetResult();
+#pragma warning restore xUnit1031
+            Assert.Equal(1, PadTouchPump.Subscribers);
+            app.Retire();
+            Assert.Equal(1, PadTouchPump.Subscribers);
+            library.Retire();
+            Assert.Equal(0, PadTouchPump.Subscribers);
+        }
+        finally { app.Retire(); library.Retire(); load.Unload(); }
+    }
+
     [Fact]
     public void Unload_waits_for_a_touch_callback_and_rejects_further_calls()
     {

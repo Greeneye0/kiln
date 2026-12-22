@@ -236,6 +236,142 @@ public sealed partial class ChannelReadyTests
         Assert.Equal(3, ran);
     }
 
+    // 33.x filed every Channel call with no mod on the thread as Kiln's, so such calls for one name and version got the same
+    // channel. Refusing the second would be a new throw on a mod's own thread, which ends the game.
+    [Fact]
+    public void Mods_that_open_a_channel_from_their_own_threads_share_it_as_on_33x_until_the_last_unloads()
+    {
+        const string name = LatePrefix + "shared", ticked = LatePrefix + "ticked";
+        ModContext first = NewMod("share-first", 5231), second = NewMod("share-second", 5232), tick = NewMod("share-tick", 5233);
+        NetChannel? a = null, b = null, again = null;
+        Exception? version = null, held = null;
+        try
+        {
+            var onTick = WithMod(tick, () => NetworkApi.Channel(ticked, required: false));
+            _backend.OnTick = false;
+            OnItsOwnThread(first, () => a = NetworkApi.Channel(name, required: false));
+            OnItsOwnThread(second, () =>
+            {
+                b = NetworkApi.Channel(name, required: false);
+                again = NetworkApi.Channel(name, required: false);
+                version = Record.Exception(() => NetworkApi.Channel(name, "2", required: false));
+                held = Record.Exception(() => NetworkApi.Channel(ticked, required: false));
+            });
+            _backend.OnTick = true;
+            Assert.Same(a, b);
+            Assert.Same(a, again);
+            Assert.Same(first, a!.Owner);
+            Assert.Contains($"channel {name} is already open (by share-first, v1)", Assert.IsType<InvalidOperationException>(version).Message);
+            Assert.Contains($"channel {ticked} is already open (by share-tick, v1)", Assert.IsType<InvalidOperationException>(held).Message);
+            Assert.Throws<InvalidOperationException>(() => WithMod(tick, () => NetworkApi.Channel(name, required: false)));  // on the tick: as on 33.x
+            Assert.Same(tick, onTick.Owner);
+
+            first.Retire();
+            Assert.False(a.Closed);                       // the other mod still has it
+            Assert.Same(second, a.Owner);
+            second.Retire();
+            Assert.True(a.Closed);
+            Assert.DoesNotContain(NetEngine.AllChannels(), c => c.Name == name);
+        }
+        finally { CloseAll(name, ticked); }
+    }
+
+    [Fact]
+    public void A_shared_channel_that_Kiln_opened_too_stays_when_the_mods_unload()
+    {
+        const string name = LatePrefix + "shared-kiln";
+        foreach (var kilnFirst in new[] { true, false })
+        {
+            var mod = NewMod("share-with-kiln-" + kilnFirst, kilnFirst ? 5234UL : 5235UL);
+            NetChannel? mods = null, kilns = null;
+            try
+            {
+                _backend.OnTick = false;
+                if (kilnFirst) kilns = NetworkApi.Channel(name, required: false);
+                OnItsOwnThread(mod, () => mods = NetworkApi.Channel(name, required: false));
+                kilns ??= NetworkApi.Channel(name, required: false);
+                _backend.OnTick = true;
+                Assert.Same(kilns, mods);
+                Assert.Null(kilns.Owner);
+                mod.Retire();
+                Assert.False(kilns.Closed);
+            }
+            finally
+            {
+                _backend.OnTick = true;
+                CloseAll(name);
+            }
+        }
+    }
+
+    // What a mod registered on a shared channel runs as that mod and goes with it; the rest stays.
+    [Fact]
+    public void A_shared_channels_handlers_are_each_their_mods_and_go_when_it_unloads()
+    {
+        const string name = LatePrefix + "shared-handlers";
+        ModContext first = NewMod("handlers-first", 5236), second = NewMod("handlers-second", 5237);
+        try
+        {
+            NetChannel? ch = null;
+            _backend.OnTick = false;
+            OnItsOwnThread(first, () => ch = NetworkApi.Channel(name, required: false));
+            OnItsOwnThread(second, () => ch = NetworkApi.Channel(name, required: false));
+            _backend.OnTick = true;
+            Action<string, NetContext> mine = (_, _) => { };
+            NetDecoder<string> decode = DecodeNothing;
+            ch!.Register<string>(1, (_, _) => { }, decode, mine);
+            NetRawHandler raw = (_, _, _) => { };
+            ch.OnRaw(raw);
+            // this test's code is no mod's: what it registers belongs to the mod the channel is filed under
+            Assert.Same(first, ch.ById[1].Owner);
+            Assert.Same(first, ch.RawOwner);
+            first.Retire();
+            Assert.False(ch.Closed);
+            Assert.Empty(ch.ById);
+            Assert.Empty(ch.ByType);
+            Assert.Null(ch.Raw);
+            ch.Register<string>(1, (_, _) => { }, decode, mine);  // the id and the type are free again
+            Assert.Same(second, ch.ById[1].Owner);
+            second.Retire();
+            Assert.True(ch.Closed);
+        }
+        finally
+        {
+            _backend.OnTick = true;
+            CloseAll(name);
+        }
+    }
+
+    // The mod unloads while its own thread is inside Channel: 33.x opened Kiln's channel there and did not throw.
+    [Fact]
+    public void A_mod_that_unloads_during_its_own_threads_Channel_call_gets_a_closed_channel_and_no_throw()
+    {
+        const string name = LatePrefix + "unload-race";
+        var mod = NewMod("unload-race", 5238);
+        try
+        {
+            NetChannel? ch = null;
+            _backend.OnTick = false;
+            NetEngine.OpenRaceForTests = m => m?.Retire();
+            OnItsOwnThread(mod, () => ch = NetworkApi.Channel(name, required: false));
+            Assert.True(ch!.Closed);
+            Assert.DoesNotContain(NetEngine.AllChannels(), c => c.Name == name);
+        }
+        finally
+        {
+            NetEngine.OpenRaceForTests = null;
+            _backend.OnTick = true;
+            CloseAll(name);
+        }
+    }
+
+    private static string DecodeNothing(ref NetReader reader) => "";
+
+    private static void CloseAll(params string[] names)
+    {
+        foreach (var c in NetEngine.AllChannels().Where(c => names.Contains(c.Name)).ToList()) c.Dispose();
+    }
+
     private static void ForgetProperty(string key)
     {
         var properties = (System.Collections.IDictionary)typeof(NetEngine)

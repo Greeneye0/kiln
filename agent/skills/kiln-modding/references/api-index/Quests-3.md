@@ -50,7 +50,7 @@ enum: Vanilla, Kiln
 - `Dialogue { get; set; } -> string?` — The conversation it opens.
 - `FullId { get; } -> string` — `<modId>:<id>`, or just the id outside a mod.
 - `Id { get; init; } -> string` — The NPC's id.
-- `ModId { get; } -> string` — The mod that defined it ("" for code outside a mod).
+- `ModId { get; } -> string` — The mod that defined it.
 - `Name { get; set; } -> UiText?` — The NPC's display name.
 - `Place { get; set; } -> QuestPlace?` — Where Kiln puts it in the world, once it can: on real ground, outside every base unless `QuestPlace.InBase`.
 - `TalkRange { get; set; } -> double` — How close a player must be to talk (metres).

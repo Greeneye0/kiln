@@ -21,6 +21,29 @@ public sealed class QuestsLateCallTests : ContractTest
         lock (Quests.Gate) return registry.Keys.Count(k => k == id || k.EndsWith(":" + id, StringComparison.Ordinal));
     }
 
+    private static void As(ModContext mod, Action call)
+    {
+        var outer = HostAccess.Current;
+        HostAccess.Current = mod;
+        try { call(); }
+        finally { HostAccess.Current = outer; }
+    }
+
+    // The mod's own thread (a timer, the rest of an await): no mod on it, the flow of the mod that started it.
+    private static void OnItsOwnThread(ModContext mod, Action call)
+    {
+        Exception? error = null;
+        var flow = ModAttribution.Enter(mod);
+        try
+        {
+            var worker = new Thread(() => error = Record.Exception(call)) { IsBackground = true };
+            worker.Start();
+            Assert.True(worker.Join(TimeSpan.FromSeconds(30)));
+        }
+        finally { ModAttribution.Restore(flow); }
+        Assert.Null(error);
+    }
+
     private static QuestDefinition Errand(string id) => new()
     {
         Id = id,
@@ -105,6 +128,37 @@ public sealed class QuestsLateCallTests : ContractTest
         mod.Retire();
         Assert.Null(Quests.NamedAction("thread-named.reward"));
         Assert.Null(Quests.NamedPredicate("thread-named.ready"));
+    }
+
+    // 33.x gave a definition from a mod's own thread (often the rest of an await in OnLoad) its plain id: players' progress is
+    // saved under it, and the baked journal entry and other mods name it. It keeps that id; what changed in 1.0 is that it is
+    // the mod's and goes with it.
+    [Fact]
+    public void A_live_mods_definitions_from_its_own_thread_keep_their_33x_ids_and_go_when_it_unloads()
+    {
+        Backend.TickThread = false;
+        var mod = NewMod("thread-quests", 941);
+        QuestDefinition quest = Errand("own-errand"), ticked = Errand("tick-errand");
+        var npc = new QuestNpcDefinition { Id = "own-hugo" };
+        var dialogue = new DialogueDefinition { Id = "own-talk", Nodes = { ["start"] = new DialogueNode { Text = "Hello" } } };
+        OnItsOwnThread(mod, () =>
+        {
+            Quests.Define(quest);
+            Quests.DefineNpc(npc);
+            Dialogues.Define(dialogue);
+        });
+        Backend.TickThread = true;
+        As(mod, () => Quests.Define(ticked));
+        Assert.Equal(["own-errand", "own-hugo", "own-talk", "thread-quests:tick-errand"], [quest.FullId, npc.FullId, dialogue.FullId, ticked.FullId]);
+        lock (Quests.Gate)
+        {
+            Assert.Same(mod, Quests.Registry["own-errand"].Owner);
+            Assert.Same(mod, Quests.NpcRegistry["own-hugo"].Owner);
+            Assert.Same(mod, Quests.DialogueRegistry["own-talk"].Owner);
+        }
+        mod.Retire();
+        Assert.Equal(0, Kept(Quests.Registry, "own-errand") + Kept(Quests.NpcRegistry, "own-hugo") + Kept(Quests.DialogueRegistry, "own-talk") +
+                        Kept(Quests.Registry, "tick-errand"));
     }
 
     // R6: a named predicate of a mod that is gone but whose registrations stay (a boot author after its OnBoot) is not run: a

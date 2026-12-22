@@ -9,6 +9,8 @@ using Kiln;
 using Kiln.FakeUi;
 using Xunit;
 
+#pragma warning disable KILNX033 // the experimental surface under test
+
 namespace UiLateCallTestSuite;
 
 [Collection(UiSerial.Name)]
@@ -123,6 +125,163 @@ public sealed class UiAttributionTests : IDisposable
         {
             UiEngine.RemoveHud(worker!);
             UiEngine.RemoveHud(tick);
+        }
+    }
+
+    // What a live mod adds from its own thread is its own since R6, so what reads it back, changes it or takes it away from
+    // there has to look under that mod too. In 0.2.0-dev.33.23 both sides were Kiln's (no mod), and each pair worked.
+    [Fact]
+    public void A_live_mod_reads_back_and_takes_away_on_its_own_thread_what_it_added_there()
+    {
+        var mod = Mod();
+        var chest = new EntityId(0x4100);
+        OnItsOwnThread(mod, () =>
+        {
+            UiEngine.AddHud("r6.pair", HudAnchor.TopLeft);
+            Hud.Remove("r6.pair");
+            Assert.Null(UiEngine.FindHud("r6.pair"));
+
+            Ui.ShieldBars.Set(chest, 30);
+            Assert.Equal(30, Ui.ShieldBars.Get(chest));
+            Ui.ShieldBars.Clear(chest);
+            Assert.Equal(0, Ui.ShieldBars.Get(chest));
+            Ui.ShieldBars.Set(chest, 40);
+            Ui.ShieldBars.ClearAll();
+            Assert.Equal(0, Ui.ShieldBars.Get(chest));
+        });
+
+        // these add only with kiln-core there, so what the mod's own Set keeps goes in directly
+        var hint = new GameHint("Sort") { Key = new KeyChord('G', KeyMods.None) };
+        var row = new GameScreenRow(HudScreen.FlameAltar, "Reach");
+        var mark = new GameCompassMark(new WorldPosition(10, 0, 20));
+        var slot = new SlotMark(Color.Red);
+        var hints = Entries(typeof(GameHintsRuntime));
+        var rows = Entries(typeof(GameScreenRowsRuntime));
+        var compass = Static(typeof(GameCompassRuntime), "_marks");
+        var before = compass.GetValue(null);
+        var marks = (System.Collections.Concurrent.ConcurrentDictionary<(ModContext? Mod, uint Item), SlotMark>)Static(typeof(UiInventoryBridge), "Marks").GetValue(null)!;
+        void Seed(string id)
+        {
+            hints.Add(New(typeof(GameHintsRuntime), "Entry", mod, id, hint, 1L));
+            rows.Add(New(typeof(GameScreenRowsRuntime), "Entry", mod, id, row, 1L));
+            var type = typeof(GameCompassRuntime).GetNestedType("Mark", BindingFlags.NonPublic)!;
+            var one = Array.CreateInstance(type, 1);
+            one.SetValue(Activator.CreateInstance(type, [mod, id, mark]), 0);
+            compass.SetValue(null, one);
+            marks[(mod, chest.Value)] = slot;
+        }
+        try
+        {
+            Seed("one");
+            OnItsOwnThread(mod, () =>
+            {
+                Assert.Same(hint, Ui.GameHints.Get("one"));
+                Assert.Same(row, Ui.GameScreenRows.Get("one"));
+                Assert.Same(mark, Ui.GameCompass.Get("one"));
+                Assert.Equal(slot, Ui.Inventory.MarkOf(chest));
+                Assert.True(Ui.GameHints.Remove("one"));
+                Assert.True(Ui.GameScreenRows.Remove("one"));
+                Assert.True(Ui.GameCompass.Remove("one"));
+                Ui.Inventory.Unmark(chest);
+            });
+            Assert.False(marks.ContainsKey((mod, chest.Value)));
+            Seed("two");
+            OnItsOwnThread(mod, () =>
+            {
+                Ui.GameHints.Clear();
+                Ui.GameScreenRows.Clear();
+                Ui.GameCompass.Clear();
+                Ui.Inventory.ClearMarks();
+            });
+            Assert.Null(GameHintsRuntime.Get(mod, "two"));
+            Assert.Null(GameScreenRowsRuntime.Get(mod, "two"));
+            Assert.Null(GameCompassRuntime.Get(mod, "two"));
+            Assert.False(marks.ContainsKey((mod, chest.Value)));
+        }
+        finally
+        {
+            GameHintsRuntime.RemoveOwnedBy(mod);
+            GameScreenRowsRuntime.RemoveOwnedBy(mod);
+            compass.SetValue(null, before);
+            marks.TryRemove((mod, chest.Value), out _);
+        }
+    }
+
+    private static FieldInfo Static(Type type, string field) => type.GetField(field, BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static System.Collections.IList Entries(Type runtime) => (System.Collections.IList)Static(runtime, "Entries").GetValue(null)!;
+    private static object New(Type runtime, string nested, params object?[] args) =>
+        Activator.CreateInstance(runtime.GetNestedType(nested, BindingFlags.NonPublic)!, args)!;
+
+    // The mod whose code the callbacks are owns the section and the row, before the mod whose thread it happens on (as in
+    // 0.2.0-dev.33.23): a library's page, added from another mod's worker, stays when that other mod unloads.
+    [Fact]
+    public void A_librarys_section_and_settings_row_added_on_another_mods_thread_are_the_librarys()
+    {
+        var app = Mod();
+        var library = Mod();
+        var load = new System.Runtime.Loader.AssemblyLoadContext("r6-ui-library", isCollectible: true);
+        try
+        {
+            var code = load.LoadFromAssemblyPath(typeof(UiLibraryCallbacks).Assembly.Location);
+            ModContext.Remember(code, library);
+            var type = code.GetType(typeof(UiLibraryCallbacks).FullName!)!;
+            var draw = (Action<UiDraw, UiMenuPageContext>)type.GetMethod(nameof(UiLibraryCallbacks.Draw))!.Invoke(null, null)!;
+            var click = (Action)type.GetMethod(nameof(UiLibraryCallbacks.Click))!.Invoke(null, null)!;
+            OnItsOwnThread(app, () =>
+            {
+                Assert.True(Ui.AddMenuSection(library.Info.Id, new UiMenuSection { Title = "Library", Draw = draw }).Added);
+                Ui.AddSettingsActions(library.Info.Id, new UiSettingsActions { Buttons = [new UiSettingsAction("Run", click)] });
+            });
+            Assert.Same(library, Assert.Single(MenuSections.Of(library.Info.Id)).Owner);
+            Assert.Same(library, Assert.Single(SettingsActions.Of(library.Info.Id)).Owner);
+            // callbacks of no mod's code: the mod whose thread it is (its unload takes them)
+            OnItsOwnThread(app, () => Ui.AddMenuSection(app.Info.Id, new UiMenuSection { Title = "App", Draw = static (_, _) => { } }));
+            Assert.Same(app, Assert.Single(MenuSections.Of(app.Info.Id)).Owner);
+        }
+        finally
+        {
+            MenuSections.ResetForTests();
+            SettingsActions.ResetForTests();
+            load.Unload();
+        }
+    }
+
+    // Kiln's own window, screen and frame handler, made at a first use on a live mod's own thread, stay Kiln's: the mod's
+    // unload would take the link prompt away from every other mod (0.2.0-dev.33.23: Kiln's).
+    [Fact]
+    public void Kilns_own_window_and_frame_handler_first_made_on_a_live_mods_thread_stay_Kilns()
+    {
+        var mod = Mod();
+        UiWindow? window = null;
+        var ensure = typeof(UrlPromptDialog).GetMethod("Window", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var kept = Static(typeof(UrlPromptDialog), "_window");
+        var before = kept.GetValue(null);
+        var handlers = UiEngine.FrameHandlers.Count;
+        kept.SetValue(null, null);
+        var draw = typeof(UiInventoryBridge).GetMethod("EnsureDrawing", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var drawing = Static(typeof(UiInventoryBridge), "_drawing");
+        var drew = drawing.GetValue(null);
+        drawing.SetValue(null, 0);
+        try
+        {
+            OnItsOwnThread(mod, () =>
+            {
+                window = (UiWindow)ensure.Invoke(null, null)!;
+                draw.Invoke(null, null);
+            });
+            Assert.Null(window!.Owner);
+            Assert.Equal(handlers + 1, UiEngine.FrameHandlers.Count);
+            Assert.Null(UiEngine.FrameHandlers.Snapshot()[^1].Owner);
+            mod.Retire();
+            Assert.False(window.Disposed);
+            Assert.Equal(handlers + 1, UiEngine.FrameHandlers.Count);
+        }
+        finally
+        {
+            window?.Dispose();
+            kept.SetValue(null, before);
+            UiEngine.FrameHandlers.Remove(UiEngine.FrameHandlers.Snapshot().LastOrDefault().Fn);
+            drawing.SetValue(null, drew);
         }
     }
 

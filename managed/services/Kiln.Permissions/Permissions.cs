@@ -171,7 +171,8 @@ public sealed record PermissionGroupInfo(string Name, bool Admin, IReadOnlyList<
 public static class Permissions
 {
     private static readonly object Lock = new();
-    private static readonly Dictionary<string, (PermissionNode Node, ModContext? Owner)> Registered = new(StringComparer.OrdinalIgnoreCase);
+    // Before: the node 33.x gave the same command, which a server owner's permissions.json may name (RegisterFor)
+    private static readonly Dictionary<string, (PermissionNode Node, ModContext? Owner, string? Before)> Registered = new(StringComparer.OrdinalIgnoreCase);
     private static readonly HashSet<string> WarnedUnknown = new(StringComparer.OrdinalIgnoreCase);
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
 
@@ -200,7 +201,23 @@ public static class Permissions
         if (n.EndsWith(".*") || n == "*") throw new ArgumentException("register a node, not a wildcard", nameof(node));
         var live = ModContext.TryCaller("Permissions.Register", out var mod);
         var info = new PermissionNode(n, defaultLevel, description ?? "", mod?.Info.Id ?? "kiln");
-        if (!live) return info;
+        return live ? Add(info, mod, null) : info;
+    }
+
+    /// <summary>Registers the node of a command <paramref name="mod"/> registered with no mod on the thread (its own thread, a
+    /// timer, the rest of an await; Kiln.Chat). Since 1.0 the command is the mod's; 33.x filed it as Kiln's, with the node
+    /// <paramref name="before"/> ("kiln.command.&lt;name&gt;"; null: the mod named the node itself). A server owner's rules for that one still
+    /// decide where no rule names the new node (<see cref="Explain"/>). Any thread.</summary>
+    internal static PermissionNode RegisterFor(ModContext mod, string node, PermissionLevel defaultLevel, string? description, string? before)
+    {
+        var n = PermissionRules.Normalize(node) ?? throw new ArgumentException($"invalid permission node '{node}' (letters, digits, _ - separated by dots)", nameof(node));
+        return Add(new PermissionNode(n, defaultLevel, description ?? "", mod.Info.Id), mod, before is null ? null : PermissionRules.Normalize(before));
+    }
+
+    private static PermissionNode Add(PermissionNode info, ModContext? mod, string? before)
+    {
+        var n = info.Node;
+        var defaultLevel = info.DefaultLevel;
         lock (Lock)
         {
             // the owner's unload removes its nodes; a mod gone meanwhile registers none (its cleanup would never run)
@@ -214,7 +231,7 @@ public static class Permissions
                 Backend.Current.Log(0, LogLevel.Warn,
                     $"permissions: {info.Owner} registers {n} as {defaultLevel}; {existing.Node.Owner} registered it as {existing.Node.DefaultLevel} (kept)");
             if (!Registered.TryGetValue(n, out existing) || existing.Owner is { Alive: false } || existing.Node.Owner == info.Owner)
-                Registered[n] = (info, mod);
+                Registered[n] = (info, mod, before ?? (existing.Node?.Owner == info.Owner ? existing.Before : null));
             return Registered[n].Node;
         }
     }
@@ -269,9 +286,10 @@ public static class Permissions
     {
         var n = PermissionRules.Normalize(node) ?? throw new ArgumentException($"invalid permission node '{node}'", nameof(node));
         PermissionLevel level;
+        string? before = null;
         lock (Lock)
         {
-            if (Registered.TryGetValue(n, out var r)) level = r.Node.DefaultLevel;
+            if (Registered.TryGetValue(n, out var r)) (level, before) = (r.Node.DefaultLevel, r.Before);
             else
             {
                 level = PermissionLevel.Admin;
@@ -279,7 +297,13 @@ public static class Permissions
                     Backend.Current.Log(0, LogLevel.Debug, $"permissions: '{n}' is not registered; treated as an admin node");
             }
         }
-        var d = PermissionRules.Decide(PermissionStore.Model, Facts(subject), n, level);
+        var facts = Facts(subject);
+        var d = PermissionRules.Decide(PermissionStore.Model, facts, n, level);
+        // a command 33.x filed as Kiln's: a rule for the node it had there decides, unless one names the node it has now. A rule
+        // that names its node beats a pattern ("mymod.*"), and either beats "*".
+        if (before is not null && !PermissionRules.Names(d.Rule, n) && PermissionRules.Decide(PermissionStore.Model, facts, before, level) is { Rule: not null } old &&
+            (d.Rule is null or "*" or "-*" || PermissionRules.Names(old.Rule, before)))
+            d = old with { Node = n };
         return subject.LevelCap is { } cap && level > cap && d.Allowed
             ? d with { Allowed = false, From = "cap:" + cap.ToString().ToLowerInvariant() }
             : d;

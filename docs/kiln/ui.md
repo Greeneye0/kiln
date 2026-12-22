@@ -285,7 +285,9 @@ player put it (GitHub issue 146). The same units as `UiWindowOptions.Position` a
   is not a placement (a missing or non-number field, a size of 0 or less) is skipped; a key given twice counts once (the
   last one). A file Kiln cannot read (locked by another program, no permission) is left as it is for that game start,
   with a warning; so is a file a newer Kiln wrote (a higher `version`, after going back from a beta), whose placements
-  Kiln still uses as far as it reads them. Delete an entry, or the file, to forget it.
+  Kiln still uses as far as it reads them. Delete an entry, or the file, to forget it. A window or screen a mod opened from
+  its own thread, a timer or the rest of an `await` was kept under `kiln` before 1.0; it opens at that place until the mod's
+  own entry exists, and is written under the mod from then on (with `alsoUnderKiln`: clearing it clears the old entry too).
 - **Clear UI placement** (since 0.2.0-dev.33.14): a player clears what Kiln remembers for one mod from that mod's form in
   Kiln's Settings (the button shows only while something is remembered, and asks first). Every remembering screen and
   window of the mod, open or closed, goes back to its options on the next frame it draws (a window without `Position`:

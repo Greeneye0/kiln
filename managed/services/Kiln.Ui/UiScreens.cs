@@ -106,14 +106,17 @@ public sealed class UiScreen : IDisposable
     private static int _ids;
     private volatile bool _open;
 
-    internal UiScreen(UiText title, Action<UiDraw> draw, UiScreenOptions options, ModContext? owner)
+    /// <param name="filedAsKilns">A live mod made it with no mod on the thread: 33.x remembered it under "kiln"
+    /// (<see cref="ModContext.FiledAsKilns"/>).</param>
+    internal UiScreen(UiText title, Action<UiDraw> draw, UiScreenOptions options, ModContext? owner, bool filedAsKilns = false)
     {
         Title = title;
         Draw = draw;
         Options = options;
         Owner = owner;
         Id = $"###kiln.screen{Interlocked.Increment(ref _ids)}";
-        Placer = UiPlacer.For(owner, options.RememberPlacement && !options.FullScreen, options.PlacementId, () => title.For("en"), window: false);
+        Placer = UiPlacer.For(owner, options.RememberPlacement && !options.FullScreen, options.PlacementId, () => title.For("en"), window: false,
+            filedAsKilns: filedAsKilns);
         if (owner is not null && options.TitleMark is { IsOwnerIcon: true }) UiTitleMark.ReadOwnerIcon(owner);  // off the render thread
     }
 
@@ -226,9 +229,9 @@ public static partial class Ui
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(draw);
         // a late call: a screen no list holds, disposed from the start (it never opens), not even as Kiln's own
-        if (!UiModCalls.TryCaller("Ui.Screen", out var owner)) return new UiScreen(title, draw, options ?? new UiScreenOptions(), null) { Disposed = true };
+        if (!UiModCalls.TryCaller("Ui.Screen", draw, out var owner)) return new UiScreen(title, draw, options ?? new UiScreenOptions(), null) { Disposed = true };
         UiEngine.EnsureStarted();
-        return UiEngine.AddScreen(new UiScreen(title, draw, options ?? new UiScreenOptions(), owner));
+        return UiEngine.AddScreen(new UiScreen(title, draw, options ?? new UiScreenOptions(), owner, ModContext.FiledAsKilns(owner)));
     }
 
     /// <summary>The screens open now, the top one last.</summary>
