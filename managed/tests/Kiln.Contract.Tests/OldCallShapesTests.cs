@@ -31,6 +31,13 @@ public sealed class OldCallShapesTests
                 UiCharacterPreview localPreview = Ui.CreateCharacterPreview(256, 384);
                 var createLocalPreview = Ui.CreateCharacterPreview;
                 Func<int, int, UiCharacterPreview> typedLocalPreview = Ui.CreateCharacterPreview;
+                // Ui.OpenWheel keeps its inferred method group, the empty list and labels with an inferred callback
+                // (a wheel whose entries have entries of their own is Ui.OpenWheelTree).
+                var openWheel = Ui.OpenWheel;
+                UiWheel? noWheel = Ui.OpenWheel([]);
+                UiWheel? noWheelEither = Ui.OpenWheel([], pick => { int index = pick; }, null);
+                UiWheel? wheel = Ui.OpenWheel(["Wolf", "Fox"], pick => { int index = pick; }, new UiWheelOptions { Title = "Pets" });
+                _ = (openWheel, noWheel, noWheelEither, wheel);
                 // a one-overload group has a natural delegate type
                 var destroy = Spawn.Destroy;
                 Func<EntityId, bool> destroy2 = Spawn.Destroy;
@@ -143,6 +150,33 @@ public sealed class OldCallShapesTests
             .ToArray();
         Assert.Single(entityOverloads);
         Assert.Equal([typeof(EntityId), typeof(int), typeof(int)], entityOverloads[0].GetParameters().Select(p => p.ParameterType).ToArray());
+    }
+
+    [Fact]
+    public void Ui_OpenWheel_stays_one_method_and_OpenWheelTree_takes_entries_written_in_place()
+    {
+        var errors = Errors("""
+            using System;
+            using System.Collections.Generic;
+            using Kiln;
+
+            static class WheelCallShapes
+            {
+                static void Shapes()
+                {
+                    var labels = Ui.OpenWheel;
+                    var tree = Ui.OpenWheelTree;
+                    UiWheel? a = labels(["Wolf"], null, null);
+                    UiWheel? b = tree([new() { Label = "Wolf" }], null, null);
+                    UiWheel? c = Ui.OpenWheelTree([new() { Label = "Pets", Children = [new() { Label = "Wolf" }] }], pick => { IReadOnlyList<int> path = pick.Path; });
+                    UiWheel? d = Ui.OpenWheelTree([]);
+                    _ = (a, b, c, d);
+                }
+            }
+            """);
+        Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
+        foreach (var name in new[] { nameof(Ui.OpenWheel), nameof(Ui.OpenWheelTree) })
+            Assert.Single(typeof(Ui).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly), m => m.Name == name);
     }
 
     [Fact]

@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace kwheel {
 
@@ -226,6 +227,308 @@ private:
     float dead_;
     int page_ = 0;
     int highlight_ = -1;
+};
+
+// ---------------------------------------------------------------------------------------------- sub-entries ------
+// A wheel whose entries have entries of their own (wheel_open_tree, since 1.0). Pointing at an entry with sub-entries
+// opens them as a band outside its ring, centred on it; an entry of that band may open a third ring. At most kMaxRings
+// rings. A wheel without sub-entries is a tree of one ring, and TreeModel then answers exactly as Model does: wheel.cpp runs
+// TreeModel for every wheel, and Model stays as what wheel_math_test compares it with.
+//
+// The rules on top of Model's:
+//  - A ring stays open while the pointer is outside its parent ring. It changes only when the pointer is in the parent
+//    ring again and points at another entry (one with sub-entries opens its own ring, one without closes the old one).
+//  - Only an entry without sub-entries can be picked. Releasing the hold key on an entry with sub-entries leaves the
+//    wheel open for a click, as a tap does; a click on one does nothing (its ring is open already).
+//  - Esc or a right click steps back one ring, and cancels when only the first ring is open. What the pointer is over
+//    then (the entry whose ring was closed, or a neighbour of it that the closed ring reached over) does not open its own
+//    ring until the pointer points at something else, and a click or a release in the same step picks nothing.
+//  - The mouse wheel turns the page of the ring the pointer is in (in the middle: of the outermost open ring), and closes
+//    the rings outside it.
+constexpr int kMaxRings = 3;
+
+// The entries as one array: parent[i] is the index of entry i's parent, -1 for the first ring. Parents come before their
+// children, so a list cannot contain itself.
+struct Tree {
+    std::vector<int32_t> parent;
+    std::vector<std::vector<int32_t>> kids;  // per entry: its sub-entries, in order
+    std::vector<int32_t> roots;              // the first ring, in order
+    std::vector<uint8_t> level;              // per entry: 0 = the first ring
+    int rings = 0;                           // the deepest level + 1
+
+    int count() const { return static_cast<int>(parent.size()); }
+    bool has_kids(int node) const { return node >= 0 && node < count() && !kids[static_cast<size_t>(node)].empty(); }
+    const std::vector<int32_t>& list(int parent_node) const { return parent_node < 0 ? roots : kids[static_cast<size_t>(parent_node)]; }
+};
+
+enum class TreeError { None, Empty, BadParent, TooDeep };
+
+// Builds `out` from `count` parent indexes. BadParent: a parent that is not -1 and not an earlier entry (`*bad` = the
+// entry). TooDeep: an entry in a fourth ring (`*bad` = the entry). Empty: no entries.
+inline TreeError build_tree(const int32_t* parents, int count, Tree* out, int* bad = nullptr) {
+    *out = Tree{};
+    if (count <= 0 || !parents) return TreeError::Empty;
+    out->parent.assign(parents, parents + count);
+    out->kids.resize(static_cast<size_t>(count));
+    out->level.resize(static_cast<size_t>(count));
+    for (int i = 0; i < count; ++i) {
+        const int32_t p = parents[i];
+        if (p < -1 || p >= i) {
+            if (bad) *bad = i;
+            return TreeError::BadParent;
+        }
+        const int lv = p < 0 ? 0 : out->level[static_cast<size_t>(p)] + 1;
+        if (lv >= kMaxRings) {
+            if (bad) *bad = i;
+            return TreeError::TooDeep;
+        }
+        out->level[static_cast<size_t>(i)] = static_cast<uint8_t>(lv);
+        if (lv + 1 > out->rings) out->rings = lv + 1;
+        (p < 0 ? out->roots : out->kids[static_cast<size_t>(p)]).push_back(i);
+    }
+    return TreeError::None;
+}
+
+// A flat wheel of `count` entries as a tree.
+inline Tree flat_tree(int count) {
+    Tree t;
+    if (count <= 0) return t;
+    std::vector<int32_t> parents(static_cast<size_t>(count), -1);
+    build_tree(parents.data(), count, &t);
+    return t;
+}
+
+// The radii of `rings` rings (1..kMaxRings): r[0] is the centre hole's, r[k + 1] the outer edge of ring k.
+struct RingSet {
+    int count = 1;
+    float r[kMaxRings + 1] = {0, 0, 0, 0};
+};
+
+// One ring is rings() as before. Each further ring is 55% as thick as the first ring's radius, and all of them together
+// reach at most 42% of the screen's short side: the first ring shrinks to make room (a Steam Deck has 800 lines).
+inline RingSet ring_set(float screen_w, float screen_h, float scale, int ring_count) {
+    RingSet out;
+    out.count = ring_count < 1 ? 1 : ring_count > kMaxRings ? kMaxRings : ring_count;
+    const Rings one = rings(screen_w, screen_h, scale);
+    float first = one.outer;
+    if (out.count > 1) {
+        float shortest = screen_w < screen_h ? screen_w : screen_h;
+        if (!(shortest > 0) || !std::isfinite(shortest)) shortest = 720.0f;
+        const float grow = 1.0f + 0.55f * static_cast<float>(out.count - 1);
+        const float cap = shortest * 0.42f;
+        if (first * grow > cap) first = cap / grow;
+    }
+    out.r[0] = first * 0.32f;
+    out.r[1] = first;
+    for (int k = 1; k < kMaxRings; ++k) out.r[k + 1] = k < out.count ? first * (1.0f + 0.55f * static_cast<float>(k)) : out.r[k];
+    return out;
+}
+
+// How wide one entry of ring `level` is (radians) with `n` entries on its page. The first ring is shared equally; an
+// outer ring's entries are at most a tenth (second ring) or a fourteenth (third ring) of the circle, so a short list is
+// a short band next to its parent.
+inline float ring_span(int level, int n) {
+    if (n <= 0) return 2.0f * kPi;
+    const float even = 2.0f * kPi / static_cast<float>(n);
+    if (level <= 0) return even;
+    const float most = 2.0f * kPi / (level == 1 ? 10.0f : 14.0f);
+    return even < most ? even : most;
+}
+
+// The longest line of text that stays inside one entry of a wheel with sub-entries. The entry is about a box, as deep as its
+// ring (r0..r1) and as wide as the chord at `mid_r`, turned by its clock angle: at the top the chord is the room, at the
+// sides the ring's depth is. (A wheel without sub-entries keeps its own rule, wheel.cpp's label_width.)
+inline float label_room(float angle, float span, float r0, float r1, float mid_r) {
+    const float s = std::fabs(std::sin(angle)), c = std::fabs(std::cos(angle));
+    const float deep = (r1 - r0) * 0.92f;
+    const float wide = 2.0f * mid_r * std::sin((span < kPi ? span : kPi) * 0.5f) * 0.92f;
+    // one of the two is at least 0.7, so one of the quotients always counts
+    const float by_depth = s > 0.001f ? deep / s : wide / c;
+    const float by_width = c > 0.001f ? wide / c : deep / s;
+    return by_depth < by_width ? by_depth : by_width;
+}
+
+// `text` as lines at most `max_px` wide, broken after its sentences (". "); a sentence that is too wide by itself is
+// shortened.
+template <class Measure>
+std::vector<std::string> sentence_lines(std::string_view text, float max_px, Measure measure) {
+    std::vector<std::string> lines;
+    std::string line;
+    while (!text.empty()) {
+        const size_t dot = text.find(". ");
+        const std::string_view one = text.substr(0, dot == std::string_view::npos ? text.size() : dot);
+        text = dot == std::string_view::npos ? std::string_view() : text.substr(dot + 2);
+        const std::string longer = line.empty() ? std::string(one) : line + ". " + std::string(one);
+        if (!line.empty() && measure(longer) > max_px) {
+            lines.push_back(ellipsize(line, max_px, measure));
+            line = std::string(one);
+        } else {
+            line = longer;
+        }
+    }
+    if (!line.empty()) lines.push_back(ellipsize(line, max_px, measure));
+    return lines;
+}
+
+class TreeModel {
+public:
+    TreeModel() = default;
+    TreeModel(Tree tree, bool hold_down, uint64_t opened_ms, const RingSet& radii)
+        : tree_(std::move(tree)), hold_(hold_down), opened_ms_(opened_ms), radii_(radii) {
+        open_.reserve(kMaxRings);  // step() runs on the render thread: it allocates nothing
+        page_.reserve(kMaxRings);
+        centre_.reserve(kMaxRings);
+        page_.push_back(0);
+        centre_.push_back(0);
+    }
+
+    const Tree& tree() const { return tree_; }
+    bool hold_mode() const { return hold_; }
+    void set_hold(bool down) { hold_ = down; }
+    void set_radii(const RingSet& radii) { radii_ = radii; }
+    const RingSet& radii() const { return radii_; }
+    int highlight() const { return highlight_; }
+
+    // Rings showing now: 1 + the entries whose sub-entries are open.
+    int open_rings() const { return static_cast<int>(open_.size()) + 1; }
+    // The entry of ring `level` whose sub-entries are open, or -1.
+    int open_node(int level) const { return level >= 0 && level < static_cast<int>(open_.size()) ? open_[static_cast<size_t>(level)] : -1; }
+    // The ring the pointer was in at the last step: -1 = the middle.
+    int pointer_ring() const { return pointer_ring_; }
+
+    const std::vector<int32_t>& list(int level) const { return tree_.list(level <= 0 ? -1 : open_[static_cast<size_t>(level - 1)]); }
+    int page(int level) const { return page_[static_cast<size_t>(level)]; }
+    int pages(int level) const { return page_count(static_cast<int>(list(level).size())); }
+    int page_items(int level) const { return page_size(static_cast<int>(list(level).size()), page(level)); }
+    // The entry (index into all) of sector `s` of ring `level`'s current page.
+    int entry_of(int level, int s) const { return list(level)[static_cast<size_t>(page(level) * kPageItems + s)]; }
+    float span(int level) const { return ring_span(level, page_items(level)); }
+    // The centre angle of sector `s` of ring `level` (clock angle; an outer ring's may be outside [0, 2pi)).
+    float sector_center(int level, int s) const {
+        const int n = page_items(level);
+        if (level <= 0) return kwheel::sector_center(s, n);
+        return centre_[static_cast<size_t>(level)] + (static_cast<float>(s) - static_cast<float>(n - 1) * 0.5f) * span(level);
+    }
+
+    Step step(const Inputs& in) {
+        Step out;
+        const bool back = in.escape || in.right_click;
+        if (back) {
+            if (open_.empty()) {
+                out.kind = Step::Cancel;
+                out.page = page_[0];
+                return out;
+            }
+            close_from(static_cast<int>(open_.size()) - 1);
+        }
+        const int outermost = static_cast<int>(open_.size());
+        int ring = -1;  // the ring the pointer is in: -1 = the middle or no pointer
+        const bool pointer = std::isfinite(in.dx) && std::isfinite(in.dy);
+        if (pointer) {
+            const float dist = std::sqrt(in.dx * in.dx + in.dy * in.dy);
+            if (dist >= radii_.r[0]) {
+                ring = outermost;  // beyond the last ring counts as in it
+                for (int k = 0; k < outermost; ++k)
+                    if (dist < radii_.r[k + 1]) {
+                        ring = k;
+                        break;
+                    }
+            }
+        }
+        pointer_ring_ = ring;
+        if (in.turn != 0) {
+            const int level = ring < 0 ? static_cast<int>(open_.size()) : ring;
+            const int before = page_[static_cast<size_t>(level)];
+            const int after = turn_page(before, pages(level), in.turn > 0 ? 1 : -1);
+            if (after != before) {
+                close_from(level);
+                page_[static_cast<size_t>(level)] = after;
+                blocked_ = -1;
+            }
+        }
+        highlight_ = -1;
+        if (ring >= 0) {
+            const int s = hit(ring, in.dx, in.dy);
+            if (s >= 0) {
+                const int node = entry_of(ring, s);
+                highlight_ = node;
+                if (back) {
+                    blocked_ = node;
+                } else if (node != blocked_) {
+                    blocked_ = -1;
+                    if (open_node(ring) != node) {
+                        close_from(ring);
+                        if (tree_.has_kids(node)) {
+                            const float c = sector_center(ring, s);
+                            open_.push_back(node);
+                            page_.push_back(0);
+                            centre_.push_back(c);
+                        }
+                    }
+                }
+            } else {
+                blocked_ = -1;
+            }
+        } else {
+            blocked_ = -1;
+        }
+        out.highlight = highlight_;
+        out.page = page_[0];
+        if (back) {
+            if (in.hold_released) hold_ = false;  // stays open for a click
+            return out;
+        }
+        const bool leaf = highlight_ >= 0 && !tree_.has_kids(highlight_);
+        if (hold_ && in.hold_released) {
+            if (leaf) {
+                out.kind = Step::Pick;
+                out.choice = highlight_;
+            } else if (highlight_ >= 0 || (in.release_ms >= opened_ms_ && in.release_ms - opened_ms_ < kTapMs)) {
+                hold_ = false;  // on an entry with sub-entries, or a tap: stays open for a click
+            } else {
+                out.kind = Step::Cancel;
+            }
+            return out;
+        }
+        if (in.left_click && leaf) {
+            out.kind = Step::Pick;
+            out.choice = highlight_;
+        }
+        return out;
+    }
+
+private:
+    // Closes ring `level`'s open entry and everything outside it.
+    void close_from(int level) {
+        if (level < 0 || level >= static_cast<int>(open_.size())) return;
+        open_.resize(static_cast<size_t>(level));
+        page_.resize(static_cast<size_t>(level) + 1);
+        centre_.resize(static_cast<size_t>(level) + 1);
+    }
+
+    // The sector of ring `level` at the offset (dx, dy), or -1: beside an outer ring's band.
+    int hit(int level, float dx, float dy) const {
+        const int n = page_items(level);
+        if (level <= 0) return hit_sector(dx, dy, radii_.r[0], n);
+        if (n <= 0) return -1;
+        const float sp = span(level);
+        float rel = clock_angle(dx, dy) - (centre_[static_cast<size_t>(level)] - static_cast<float>(n) * sp * 0.5f);
+        rel = std::fmod(rel, 2.0f * kPi);
+        if (rel < 0) rel += 2.0f * kPi;
+        const int s = static_cast<int>(std::floor(rel / sp));
+        return s >= 0 && s < n ? s : -1;
+    }
+
+    Tree tree_;
+    bool hold_ = false;
+    uint64_t opened_ms_ = 0;
+    RingSet radii_;
+    std::vector<int32_t> open_;   // per ring but the last: the entry whose sub-entries the next ring shows
+    std::vector<int> page_;       // per open ring
+    std::vector<float> centre_;   // per open ring: the clock angle its band is centred on (ring 0: unused)
+    int blocked_ = -1;            // the entry under the pointer at a step back: it opens nothing while the pointer rests on it
+    int highlight_ = -1;
+    int pointer_ring_ = -1;
 };
 
 }  // namespace kwheel
