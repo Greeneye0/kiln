@@ -915,7 +915,8 @@ public static partial class Build
 
     /// <summary><see cref="Release(CellBox)"/> that can ask protected zones first: with
     /// <see cref="BuildFlags.RespectZones"/> set, a zone that denies <see cref="BuildOptions.Actor"/> terraforming anywhere
-    /// in the box (or zones that cannot be checked) refuses the whole release, and the answer says which.
+    /// in the 16 m chunks the box touches (or zones that cannot be checked) refuses the whole release, and the answer says
+    /// which. A release forgets those chunks whole, so terrain beside the box reverts too.
     /// <see cref="BuildFlags.DryRun"/> asks and releases nothing. The other options are not used. Since 1.0.</summary>
     /// <remarks>A late call (the calling mod has unloaded) releases nothing and answers
     /// <see cref="BuildRefusal.Canceled"/>.</remarks>
@@ -929,8 +930,19 @@ public static partial class Build
         ArgumentNullException.ThrowIfNull(options);
         if (ModContext.LateCall("Build.ReleaseWith", mod)) return late;  // the retired instance
         if ((options.Flags & BuildFlags.RespectZones) != 0
-            && ZoneRefusing(options.Actor, CornerOf(box.Min), CornerOf(box.End), GameplayActions.Terraform) is var zone and not 0)
+            && WholeChunks(box) is var chunks
+            && ZoneRefusing(options.Actor, CornerOf(chunks.Min), CornerOf(chunks.End), GameplayActions.Terraform) is var zone and not 0)
             return new(box, 0, BuildRefusal.Zone, zone);
         return (options.Flags & BuildFlags.DryRun) != 0 ? new(box, 0, BuildRefusal.DryRun, 0) : new(box, Release(box), BuildRefusal.None, 0);
+    }
+
+    // The save chunks a box touches: what a release forgets (regions.cpp, kChunk: 32 cells an edge).
+    private static CellBox WholeChunks(CellBox box)
+    {
+        const int edge = 32;
+        static int Down(int v) => (int)Math.Floor(v / (double)edge) * edge;
+        static int Up(int v) => (int)Math.Ceiling(v / (double)edge) * edge;
+        int x = Down(box.X), y = Down(box.Y), z = Down(box.Z);
+        return new(x, y, z, Up(box.X + box.SizeX) - x, Up(box.Y + box.SizeY) - y, Up(box.Z + box.SizeZ) - z);
     }
 }

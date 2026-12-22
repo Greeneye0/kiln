@@ -618,6 +618,22 @@ public sealed class BuildHistoryZoneTests
     // ---- Release ----
 
     [Fact]
+    public void Release_with_RespectZones_asks_about_the_whole_chunks_it_forgets()
+    {
+        using var kiln = Start();
+        using var zones = new TestZones();
+        // beside the box, in the same 16 m chunk (x 32..48, y 48..64, z 32..48)
+        zones.Add(8, new(44, 50, 44), new(45, 51, 45), GameplayActions.Terraform);
+        var options = new BuildOptions { Actor = new(95225), Flags = BuildFlags.RespectZones };
+        var refused = kiln.Run(() => Build.ReleaseWith(A, options));
+        Assert.Equal((BuildRefusal.Zone, 8u, A), (refused.Refusal, refused.Zone, refused.Box));
+        Assert.Equal(0, FakeBuildTable.ReleaseCalls);
+        zones.Clear();
+        zones.Add(9, new(48.5, 50, 44), new(49, 51, 45), GameplayActions.Terraform);  // the next chunk
+        Assert.True(kiln.Run(() => Build.ReleaseWith(A, options)).Ok);
+    }
+
+    [Fact]
     public void Release_with_RespectZones_asks_for_terraforming_and_refuses_the_whole_box()
     {
         using var kiln = Start();

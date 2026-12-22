@@ -31,8 +31,9 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   bases do not save whole already, so Kiln's edits are saved like a base. Inside a Kiln region the players' own
   digging is kept too. `Build.Release(box)` forgets regions (the terrain there reverts at the next restart).
   `Build.ReleaseWith(box, options)` (since 1.0) can ask protected zones first: with `RespectZones`, a zone that denies
-  `Actor` terraforming anywhere in the box (or zones that cannot be checked) refuses the whole release, and the
-  `BuildReleaseResult` says which (`Refusal`, `Zone`, `Reason`; `Chunks` released otherwise).
+  `Actor` terraforming anywhere in the 16 m chunks the box touches (or zones that cannot be checked) refuses the whole
+  release, and the `BuildReleaseResult` says which (`Refusal`, `Zone`, `Reason`; `Chunks` released otherwise). The question
+  is about whole chunks because a release forgets whole chunks: terrain beside the box reverts too.
   **Kiln leaves out boxes beyond the world's limits.** The save rounds each box's 0.05 m inset to exact chunk faces in
   0.5 m cells: `min = 32 * firstChunk`, `max = 32 * (lastChunk + 1)`. The loader requires `min < max` on every axis,
   every min and max strictly above -1000 cells (-500 m), both Y bounds strictly below 9192 cells (4596 m), and both

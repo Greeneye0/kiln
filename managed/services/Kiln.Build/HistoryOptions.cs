@@ -77,7 +77,7 @@ public sealed record UndoCheckResult(long Id, bool Found, bool Redo, BuildRefusa
 }
 
 /// <summary>What <see cref="Build.ReleaseWith(CellBox, BuildOptions)"/> did. Since 1.0.</summary>
-/// <param name="Box">The cells that were asked for.</param>
+/// <param name="Box">The cells the call named.</param>
 /// <param name="Chunks">The 16 m chunks released.</param>
 /// <param name="Refusal">Why nothing was released; <see cref="BuildRefusal.None"/> when it was not refused.</param>
 /// <param name="Zone">The denying zone (<see cref="BuildRefusal.Zone"/>); <see cref="uint.MaxValue"/> when the zones could
