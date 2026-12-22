@@ -1,12 +1,5 @@
 # Ui (Kiln.Ui): part 3 of 4
 
-## TouchContact `0.2.61` — The first touchpad contact in a `PadTouch`.
-- `TouchContact(int Id, bool Active, float X, string DisplayName)`
-- `Active { get; init; } -> bool` — A finger is on the pad.
-- `DisplayName { get; init; } -> string` — The contact in words ("finger 1 at 40% from the left", "finger 1 lifted"); never null or empty, including when...
-- `Id { get; init; } -> int` — The contact's place in the controller's report: 0 the first (the only one Kiln reads now).
-- `X { get; init; } -> float` — Where the finger is across the pad: 0 the left edge, 1 the right edge.
-
 ## TouchpadStatus `0.2.61` — A controller slot's touchpad, from `PadInput.Touchpad`.
 - `TouchpadStatus(bool Available, string Reason, string DisplayName)`
 - `Available { get; init; } -> bool` — Touch samples come from this controller slot now: a wired DualSense (or DualSense Edge) Kiln drives is there.
