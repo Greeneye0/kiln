@@ -85,14 +85,14 @@ namespace kc {
 // the Gate's Content front-ends (code_frontend.cpp): no mod of these cases is built for the Gate
 namespace codefront {
 bool gate_owner(KilnOwner, std::string*) { return false; }
-bool set(KilnOwner, const std::string&, const std::string&, const std::string&, const std::string&, const ojson&, std::string*) { return false; }
-bool reset(KilnOwner, const std::string&, const std::string&, const std::string&) { return false; }
+bool set(KilnOwner, const std::string&, const std::string&, const std::string&, const std::string&, const ojson&, std::string*, const uint8_t*) { return false; }
+bool reset(KilnOwner, const std::string&, const std::string&, const std::string&, const uint8_t*) { return false; }
 void apply(KilnOwner, const std::string&, const ojson& doc, ojson* rest, size_t* n, std::vector<std::string>*) { *rest = doc, *n = 0; }
 void forget(KilnOwner) {}
 void ready(KilnOwner) {}
-bool set_field(KilnOwner, const std::string&, const std::string&, const std::string&, const std::string&, const ojson&, std::string*) { return false; }
-size_t reset_fields(KilnOwner, const std::string&, const std::string&, const std::vector<std::string>&) { return 0; }
-bool defer(KilnOwner, const std::string&, const std::string&, const std::string&, const std::string&, const ojson&, Spot, Fallback, std::string*) { return false; }
+bool set_field(KilnOwner, const std::string&, const std::string&, const std::string&, const std::string&, const ojson&, std::string*, const uint8_t*) { return false; }
+size_t reset_fields(KilnOwner, const std::string&, const std::string&, const std::vector<std::string>&, const uint8_t*) { return 0; }
+bool defer(KilnOwner, const std::string&, const std::string&, const std::string&, const std::string&, const ojson&, Spot, Fallback, std::string*, const uint8_t*) { return false; }
 void flush(KilnOwner) {}
 void settle() {}
 bool settle_read(const char*, const std::string&, uint32_t, uint32_t) { return false; }

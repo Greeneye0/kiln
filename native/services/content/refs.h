@@ -65,6 +65,13 @@ void refs_reset();
 // items need allow_game (the opt-in); new items (definitions) never do. Problems are appended.
 KilnResult apply_kitbash(KilnOwner owner, uint64_t seq, const Entry& e, const std::string& key, const nlohmann::ordered_json& value,
                          bool allow_game, const std::string& source, std::vector<std::string>* problems);
+// Does a rule name a slot of an item's perks (one field of the registry in five slots, perkReferences[i])? The content sync's document names
+// those that differ from the game's; the rest of the list is the game's on the server, and has to be here too (packs.cpp, gamedata_packs.cpp).
+inline bool names_perk_slot(const nlohmann::ordered_json& rule) {
+    for (auto it = rule.begin(); it != rule.end(); ++it)
+        if (it.key().rfind("perkReferences[", 0) == 0) return true;
+    return false;
+}
 std::vector<uintptr_t> registry_items();
 std::string refs_info_json(const Schema& s, const std::vector<uintptr_t>& items);
 std::vector<std::filesystem::path> mod_folder_list();  // every enabled mod folder, in load order

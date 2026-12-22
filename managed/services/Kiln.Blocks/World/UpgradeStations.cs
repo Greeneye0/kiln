@@ -442,7 +442,7 @@ internal static class UpgradeStations
 internal sealed record UpgradeNotice(string Text, bool Ok)
 {
     public const ushort Id = 1;
-    public static void Encode(UpgradeNotice m, NetWriter w) => w.String(m.Text).Bool(m.Ok);
+    public static void Encode(UpgradeNotice m, NetWriter w) => w.String(Wire.Cut(m.Text, 4096)).Bool(m.Ok);
     public static UpgradeNotice Decode(ref NetReader r) => new(r.String(4096), r.Bool());
 }
 
@@ -457,13 +457,15 @@ internal sealed record UpgradeMenu(uint Token, string Title, UpgradeMenuRow[] Ro
 
     public static void Encode(UpgradeMenu m, NetWriter w)
     {
-        w.UInt32(m.Token).String(m.Title);
+        // names are mods' own texts: cut to the reader's limits, or the player's window would not open
+        w.UInt32(m.Token).String(Wire.Cut(m.Title, 512));
         var n = Math.Min(m.Rows.Length, UpgradeStations.MaxRows);
         w.Byte((byte)n);
         for (var i = 0; i < n; i++)
         {
             var r = m.Rows[i];
-            w.UInt32(r.Entity).UInt64(r.Serial).UInt32(r.Item).String(r.Name).Byte(r.From).Byte(r.To).Bool(r.Can).Single(r.Chance).String(r.Cost).String(r.Note);
+            w.UInt32(r.Entity).UInt64(r.Serial).UInt32(r.Item).String(Wire.Cut(r.Name, 512)).Byte(r.From).Byte(r.To).Bool(r.Can).Single(r.Chance)
+                .String(Wire.Cut(r.Cost, 2048)).String(Wire.Cut(r.Note, 2048));
         }
     }
 

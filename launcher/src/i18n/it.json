@@ -6762,6 +6762,7 @@
       "emfTooNew": "Richiede {dep}; hai {found}, troppo nuovo.",
       "emfWithEmf": "Arriva con la release di EMF: aggiungi lo zip di EMF con Aggiungi mod.",
       "emfUpdateWithEmf": "Una versione più nuova arriva con la release di EMF: aggiungi lo zip di EMF con Aggiungi mod.",
+      "emfLuaKiln": "Kiln include già questa versione: aggiorna Kiln e rimuovi la mod lua di EMF se l'hai aggiunta.",
       "emfSwitchOn": "Accendilo in questa lista.",
       "emfNotLoadingTip": "La sua riga dice perché.",
       "emfTooNewTip": "Cerca un aggiornamento di questa mod.",
@@ -10164,6 +10165,17 @@
         "worldsNote": "Salvataggi locali interessati: {worlds}.",
         "cappedTitle": "L'espansione della memoria di costruzione ha raggiunto il limite",
         "capped": "Nell’ultima sessione Kiln non ha potuto aumentare la memoria per le costruzioni. Controlla la RAM disponibile e il limite {setting} in {config}. Se hai impostato {setting} manualmente, il valore potrebbe essere troppo basso."
+      },
+      "embervale-toolkit": {
+        "title": "L'Embervale Toolkit è installato",
+        "text": "{file} nella cartella del gioco appartiene all'Embervale Toolkit. Nessuno l'ha provato insieme a Kiln.",
+        "probablyTitle": "L'Embervale Toolkit è probabilmente installato",
+        "probably": "Kiln non conosce {file}, ma accanto c'è {sign}, quindi l'Embervale Toolkit è probabilmente installato. Se hai rimosso il toolkit, {file} è di un'altra mod. Nessuno ha provato il toolkit insieme a Kiln.",
+        "here": "L'Embervale Toolkit è nella cartella del gioco ({toolkitFile}).",
+        "hereProbably": "L'Embervale Toolkit è probabilmente nella cartella del gioco: Kiln non conosce {toolkitFile}, e accanto c'è {toolkitSign}.",
+        "writerLikely": "Se usi i suoi Tweaks o Creations, sono la causa probabile, perché modificano questi file. Kiln non può sapere chi li ha scritti. Cosa aiuta: disattivali nel toolkit, oppure fai verificare i file a Steam.",
+        "writerAlso": "Anche i suoi Tweaks e Creations possono modificare questi file.",
+        "again": "La verifica di Steam toglie Tweaks e Creations da questi file. Se li reinstalli nel toolkit, questo messaggio può ricomparire."
       },
       "compat-layers": {
         "title": "Le impostazioni di compatibilità di Windows sono attive per {programs}",

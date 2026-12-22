@@ -397,6 +397,21 @@ Details: [services/abilities.md](services/abilities.md#makers-and-orphaned-insta
   time, never step counts.
 - `tick-stats.jsonl` lines carry `"world": "server" | "client" | "prediction"` on a client. A dedicated server's lines
   keep their old shape.
+- Since 0.2.0-dev.33.28 a game hosting its world watches that its own player stays in the game's prediction. Every 5 s it
+  looks at the prediction world. A check is bad when that world steps 50-75 times a second with fewer than 10 rollbacks a
+  second **and** its steps cost less than half of what they cost this player while predicted (20 rollbacks a second or more,
+  earlier in this world). After two minutes of bad checks `kiln.log` says once:
+  `prediction: the local player seems to be out of the game's prediction since 14:58:20 (0.1 rollbacks/s, 48.0 before;
+  0.07 ms a step, 0.31 before). If movement jitters, leave the world and join it again, or restart the game. Around that
+  time: longest server gap 105 ms at 14:58:07, server 47.1 steps/s; last seen: autosave 14:58:18, ride began 14:57:14;
+  not seen: teleport, mode change, respawn.` and, after 10 s with 20 rollbacks a second or more, `prediction: the local
+  player is predicted again after 312 s (48.2 rollbacks/s, 0.31 ms a step)`.
+  - It cannot tell, and says nothing, below 45 client steps/s (few frames a second mean few rollbacks in a healthy game too),
+    below 40 server steps/s, for a player it never saw predicted in this world, without a living local player, and in the
+    30 s after its entity appears, a respawn or a teleport. No line is therefore no proof of a healthy game.
+  - "Last seen" is the latest of each kind that Kiln noted, the newest first (rides, creative mode changes and autosaves only
+    while Kiln's services for them run). It is what happened, not a cause.
+  - Kiln only reads here; it changes nothing in the game. One real case is known, so the line says "seems".
 
 ### C ABI (`kiln_api.h`, appended to `KilnApi`; check `size`)
 `side()`, `world(kind)`, `on_world_thread(kind)`, `subscribe_world_tick(owner, kind, phase, fn, user, out)`,

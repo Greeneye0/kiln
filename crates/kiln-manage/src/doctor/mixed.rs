@@ -8,6 +8,7 @@ use crate::hash::{sha256_file, sha256_hex};
 use crate::util::LockedFile;
 use std::fs::{self, File};
 use std::io::Read;
+use std::time::Instant;
 
 const RECEIPT: &str = "kiln/eml/ownership/enshrouded.json";
 const BOOT: &str = "kiln/data/boot-gamedata";
@@ -105,23 +106,26 @@ pub(super) fn normalize_chain_rel(entry_path: &str) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
-fn classify_standalone_eml_rel(game: &Path, rel: &str) -> Option<(String, Option<String>)> {
-    let path = game_file(game, rel).ok()??;
-    let bytes = read_bounded(&path, 8 << 20).ok()??;
-    let class = crate::pe::inspect_bytes(&bytes);
-    if class.kind != crate::pe::ProxyKind::Eml {
-        return None;
-    }
+/// The time was up before the reported loader was read ([`standalone_eml_writer`]).
+pub(super) struct OutOfTime;
+
+fn classify_standalone_eml_rel(game: &Path, rel: &str, deadline: Option<Instant>) -> std::result::Result<Option<(String, Option<String>)>, OutOfTime> {
+    let Ok(Some(path)) = game_file(game, rel) else { return Ok(None) };
+    let class = match loader_read::loader_class(&path, deadline) {
+        Ok(Some(class)) if class.kind == crate::pe::ProxyKind::Eml => class,
+        Err(loader_read::Unread::OutOfTime) => return Err(OutOfTime),
+        _ => return Ok(None),
+    };
     let display = path.strip_prefix(game)
         .ok()
         .map(|p| p.to_string_lossy().replace('\\', "/"))
         .unwrap_or_else(|| rel.to_string());
-    Some((display, class.modified))
+    Ok(Some((display, class.modified)))
 }
 
-fn resolve_reported_eml_loader(game: &Path, reported: &str) -> Option<(String, Option<String>)> {
+fn resolve_reported_eml_loader(game: &Path, reported: &str, deadline: Option<Instant>) -> std::result::Result<Option<(String, Option<String>)>, OutOfTime> {
     let trimmed = reported.trim();
-    let base = trimmed.rsplit(['\\', '/']).next()?.trim();
+    let base = trimmed.rsplit(['\\', '/']).next().unwrap_or("").trim();
     if base.is_empty()
         || base == "."
         || base == ".."
@@ -129,7 +133,7 @@ fn resolve_reported_eml_loader(game: &Path, reported: &str) -> Option<(String, O
         || base.contains(':')
         || crate::winpath::dos_device_name(base)
     {
-        return None;
+        return Ok(None);
     }
     let normalized = trimmed.replace('\\', "/");
     let lower = normalized.to_ascii_lowercase();
@@ -169,11 +173,11 @@ fn resolve_reported_eml_loader(game: &Path, reported: &str) -> Option<(String, O
         push_cand(base.to_string());
     }
     for rel in candidates {
-        if let Some(hit) = classify_standalone_eml_rel(game, &rel) {
-            return Some(hit);
+        if let Some(hit) = classify_standalone_eml_rel(game, &rel, deadline)? {
+            return Ok(Some(hit));
         }
     }
-    None
+    Ok(None)
 }
 
 fn extract_aside_loader_path(aside: &str) -> Option<String> {
@@ -185,8 +189,12 @@ fn extract_aside_loader_path(aside: &str) -> Option<String> {
 /// Positively identifies a standalone EML loader that wrote the game files in the latest start.
 /// Requires BOTH current-start evidence (`kiln/state/eml.json` matching the latest start PID, or
 /// `kiln.log` fallback in full scans when `eml.json` is absent) AND PE classification on disk as
-/// `ProxyKind::Eml`. A filename alone is never sufficient.
-pub(super) fn standalone_eml_writer(game: &Path, log_boot: Option<&crate::logs::BootState>) -> Option<StandaloneEmlWriter> {
+/// `ProxyKind::Eml`. A filename alone is never sufficient. Err: `deadline` passed before its file was read.
+pub(super) fn standalone_eml_writer(
+    game: &Path,
+    log_boot: Option<&crate::logs::BootState>,
+    deadline: Option<Instant>,
+) -> std::result::Result<Option<StandaloneEmlWriter>, OutOfTime> {
     let latest_pid = latest_start_pid(game, log_boot);
     let eml_state = quick::small_json::<serde_json::Value>(game, crate::prestart::EML_JSON);
     let mut reported_paths: Vec<String> = Vec::new();
@@ -195,16 +203,16 @@ pub(super) fn standalone_eml_writer(game: &Path, log_boot: Option<&crate::logs::
 
     if let Some(st) = eml_state.as_ref().filter(|v| v["format"].as_u64() == Some(1)) {
         let Some(pid) = st["pid"].as_u64().filter(|&p| p > 0) else {
-            return None;
+            return Ok(None);
         };
         if latest_pid.is_none_or(|lp| lp == pid) {
             eml_current = true;
             if st["phase"].as_str() != Some("aside") {
-                return None;
+                return Ok(None);
             }
             let aside = st["aside"].as_str().unwrap_or("");
             if !aside.contains(STANDALONE_EML_PHRASE) {
-                return None;
+                return Ok(None);
             }
             if let Some(arr) = st.get("loaders").and_then(|v| v.as_array()) {
                 for item in arr.iter().take(8) {
@@ -227,26 +235,33 @@ pub(super) fn standalone_eml_writer(game: &Path, log_boot: Option<&crate::logs::
         if let Some(lb) = log_boot.filter(|b| b.started && !b.eml_standalone_loaders.is_empty()) {
             reported_paths.extend(lb.eml_standalone_loaders.iter().cloned());
         } else {
-            return None;
+            return Ok(None);
         }
     }
 
     for reported in &reported_paths {
-        if let Some((file, modified)) = resolve_reported_eml_loader(game, reported) {
-            return Some(StandaloneEmlWriter {
+        if let Some((file, modified)) = resolve_reported_eml_loader(game, reported, deadline)? {
+            return Ok(Some(StandaloneEmlWriter {
                 file,
                 modified,
                 mods: combine_mods(game, &eml_mods),
-            });
+            }));
         }
     }
-    None
+    Ok(None)
 }
 
 pub(super) fn has_shroudforge_data_ownership(game: &Path) -> bool {
     game_file(game, "enshrouded.kfc.prepared.json").ok().flatten().is_some()
         || game_file(game, ".enshrouded.shroudforge-stage/pending.json").ok().flatten().is_some()
         || crate::restore_data::shroudforge_writes(game).ok().flatten().is_some()
+}
+
+/// kiln-eml's completed receipt names `file` (one of the data files) at `size`: that is its output, even when the other
+/// file is not (a game update that replaced one of the two, or a pass whose pair another tool then changed). By size
+/// only, so it is a reason not to name another writer, never proof of one.
+pub(super) fn kiln_eml_wrote(game: &Path, file: &str, size: u64) -> bool {
+    receipt(game).is_ok_and(|(r, _)| r.files.get(file).is_some_and(|d| d.size > 0 && d.size == size))
 }
 
 pub(super) fn has_kiln_eml_live_header(game: &Path, live_header_size: u64, hash: bool) -> bool {
@@ -259,7 +274,10 @@ pub(super) fn has_kiln_eml_live_header(game: &Path, live_header_size: u64, hash:
         return true;
     }
     let Ok(path) = regular(game, DATA_FILES[0]) else { return false };
-    sha256_file(&path).ok() == Some((owned.sha256.clone(), owned.size))
+    match loader_read::limited_bytes(&path) {
+        Some(bytes) => bytes.ok().flatten().is_some_and(|b| b.len() as u64 == owned.size && sha256_hex(&b) == owned.sha256),
+        None => sha256_file(&path).ok() == Some((owned.sha256.clone(), owned.size)),
+    }
 }
 
 /// When kiln-eml's last pass ended (unix seconds: when it wrote its completed ownership receipt), when that receipt names

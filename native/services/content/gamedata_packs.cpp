@@ -29,6 +29,7 @@
 #include <unordered_set>
 
 #include "gamedata.h"
+#include "refs.h"
 #include "registry_entries.h"
 #include "../players/progression_internal.h"
 #include "../items/items_internal.h"
@@ -310,11 +311,13 @@ bool put_list(KilnOwner owner, uint64_t seq, uint32_t section, const GEntry& e, 
               uintptr_t configs, const char* array, const std::string& source, std::string* err) {
     const auto key = std::make_pair(owner, header);
     const auto it = g_added.find(key);
-    const bool exact = g_added_exact.count(key) != 0;
+    const bool matched = g_added_exact.count(key) != 0;
+    // the content sync's put-back is its code layer; what the server sent lies above it on its own, over the client's list there
+    const bool exact = matched && !is_sync_seq(seq);
     std::vector<SharedConfig> adds;
     if (it != g_added.end())
         for (const Added& a : it->second) adds.push_back(SharedConfig{a.data, a.hash, a.size});
-    if (adds.empty() && !exact) {
+    if (adds.empty() && !matched) {
         if (it != g_added.end()) g_added.erase(it);
         store_drop(owner, header);
         return true;
@@ -1297,6 +1300,22 @@ void gd_pack_sections(KilnOwner owner, uint64_t seq_base, const gjson& doc, cons
                     }
                 }
                 ++matched;
+                // the content sync's perks, whole, as in kiln.content's items section (packs.cpp): the slots the server's state leaves out
+                // are the game's there. Its items section comes first and may name others of the five: those stay.
+                if (sec == KILN_GD_ITEMS && is_sync_seq(seq_base) && names_perk_slot(rule))
+                    for (int i = 0; i < 5; ++i) {
+                        const std::string slot = "perkReferences[" + std::to_string(i) + "]";
+                        std::vector<Resolved> rr;
+                        std::string rerr;
+                        Field lf;
+                        if (rule.contains(slot) || !resolve(R.root, root_of(sec, *e), slot, &rr, &rerr) || rr.size() != 1 || !rr[0].node.t ||
+                            !leaf_of(rr[0].node.t, &lf))
+                            continue;
+                        Slot held;
+                        const bool sent = store_slot_copy(rr[0].node.addr + lf.offset, &held) &&
+                                          std::any_of(held.layers.begin(), held.layers.end(), [&](const Layer& l) { return l.owner == owner && is_sync_seq(l.seq); });
+                        if (!sent) apply_value(owner, seq(), sec, *e, slot, gjson{{"mul", 1}}, src, &errs);
+                    }
                 // a list of rows before the rule's other values: a tooltip row that follows a config then goes to the list the entry keeps
                 for (int pass = 0; pass < 2; ++pass)
                 for (auto& [path, val] : rule.items()) {

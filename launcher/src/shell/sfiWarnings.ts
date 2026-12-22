@@ -104,8 +104,9 @@ function askUnverifiedBuild(build: string): Promise<boolean> {
   return queueStartWarning({ kind: "unverified-build", build });
 }
 
-/** How long a start waits for Kiln Doctor's quick check (its own limit is 100 ms): past it, the start goes on. */
-export const DOCTOR_QUICK_WAIT_MS = 250;
+/** How long a start waits at most for Kiln Doctor's quick check (its own limit is 500 ms; it usually answers in some
+ *  tens): past it, the start goes on. */
+export const DOCTOR_QUICK_WAIT_MS = 1000;
 
 /** Kiln Doctor's quick check found something: true for Play anyway, false for Fix (the dialog opens the Doctor page)
  *  or Cancel. With no dialog host the start goes on: the quick check never stops a start nobody could look at. */
@@ -114,9 +115,10 @@ export function askDoctorQuick(quick: DoctorQuick): Promise<boolean> {
   return queueStartWarning({ kind: "doctor", quick });
 }
 
-/** What the quick check shows before a start: its problems and warnings (notes wait for the Doctor page). */
+/** What the quick check shows before a start: its problems and warnings (notes wait for the Doctor page). Also of a
+ *  check that ran out of time: what it found by then is certain. */
 export function quickShown(q: DoctorQuick | null | undefined): DoctorFinding[] {
-  return !q || q.timedOut ? [] : q.findings.filter((f) => f.level === "warning" || f.level === "problem");
+  return !q ? [] : q.findings.filter((f) => f.level === "warning" || f.level === "problem");
 }
 
 // ---------------------------------------------------------------- Play anyway, remembered (0.2.0-dev.33.13)

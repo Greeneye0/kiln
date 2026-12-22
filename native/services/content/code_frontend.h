@@ -8,6 +8,10 @@
 // What no Kiln field maps one to one (a raw member, a reference, a list, a converted field, an entry the registry does not hold)
 // stays the old code band, as for a mod built before the Gate, and is named once per mod and path in kiln.log.
 // A mod built before the Gate (generation 0) never comes here: its writes are the code band exactly as before.
+// own-item-edits: the old APIs hold an entry's game name and GUID, the registry its Kiln id. The write names the entry's id
+// (registry_live_entry_id: a block's item is more-spells:blade-barrier, which its name alone, game:more-spells.blade-barrier,
+// is not); reads pass the game name, so the waiting write is kept under it (Spot). An entry the registry holds none of stays
+// the code band without a turn.
 // Threads: the tick thread, as the APIs it serves (registry_live enforces the world thread); takes the store's lock.
 #pragma once
 #include <functional>
@@ -53,10 +57,10 @@ using Fallback = std::function<void(const std::string& why)>;
 struct Spot {
     uint32_t offset = 0, bytes = 0;
 };
-// As set, deferred to the owner's next turn. false + *why: not a registry edit (no Kiln field is the path one to one); the caller
-// writes the old code band now, as for set.
+// As set, deferred to the owner's next turn. false + *why: not a registry edit (no Kiln field is the path one to one, or the
+// registry holds no entry of it); the caller writes the old code band now, as for set.
 bool defer(KilnOwner owner, const std::string& mod, const std::string& registry, const std::string& entry, const std::string& path,
-           const ojson& value, Spot spot, Fallback fallback, std::string* why);
+           const ojson& value, Spot spot, Fallback fallback, std::string* why, const uint8_t* guid = nullptr);
 // The owner's deferred writes land now, in one turn (0: every owner's). The world thread; any lock state.
 void flush(KilnOwner owner = 0);
 // The store's lock is about to be taken on a thread whose writes wait (StoreMutex::lock), or the step ends: every owner's but the
@@ -88,21 +92,23 @@ bool settle_read(const char* registry, const std::string& entry, uint32_t offset
 // The owner's mod is built for the Gate (*mod: its id). false: generation 0, or an owner bound to no mod (Kiln's own).
 bool gate_owner(KilnOwner owner, std::string* mod);
 
-// One value of a path of one entry of registry ("items", "recipes", "loot"), named by its Kiln id or debug name (the stage reads
-// a debug name as game:<lower case>), as the owner's registry edit. value: a plain value or an op, as data packs write it (the
-// game's enum names). false + *why: not a registry edit; the caller writes the old code band.
+// One value of a path of one entry of registry ("items", "recipes", "loot"), named by its debug name and guid (16 bytes, the
+// game's order; null: by its Kiln id or a debug name, which the registry reads as game:<lower case>), as the owner's registry
+// edit. value: a plain value or an op, as data packs write it (the game's enum names). false + *why: not a registry edit; the
+// caller writes the old code band.
 bool set(KilnOwner owner, const std::string& mod, const std::string& registry, const std::string& entry, const std::string& path,
-         const ojson& value, std::string* why);
-// Takes the owner's registry edit of that path off (it had one: true).
-bool reset(KilnOwner owner, const std::string& registry, const std::string& entry, const std::string& path);
+         const ojson& value, std::string* why, const uint8_t* guid = nullptr);
+// Takes the owner's registry edit of that path off (it had one: true). guid: as for set.
+bool reset(KilnOwner owner, const std::string& registry, const std::string& entry, const std::string& path, const uint8_t* guid = nullptr);
 
 // A Kiln field of registry, named by Kiln, as the owner's registry edit (review of G4: GearStats' typed keys for a mod built for the
 // Gate, items.power, items.armor.<kind> and items.socket: formulas or members Kiln reads another way, which no member path a mod
 // writes is one to one). value: Kiln's value or op. false + *why: the registry refused it (nothing of it applies).
 bool set_field(KilnOwner owner, const std::string& mod, const std::string& registry, const std::string& entry, const std::string& field,
-               const ojson& value, std::string* why);
+               const ojson& value, std::string* why, const uint8_t* guid = nullptr);
 // Takes the owner's edits of these Kiln fields of that entry off; how many it had.
-size_t reset_fields(KilnOwner owner, const std::string& registry, const std::string& entry, const std::vector<std::string>& fields);
+size_t reset_fields(KilnOwner owner, const std::string& registry, const std::string& entry, const std::vector<std::string>& fields,
+                    const uint8_t* guid = nullptr);
 
 // A pack document the owner's code applies (Content.Apply, block rules): every items / recipes / loot rule value a Kiln field
 // maps one to one becomes the owner's registry edit (one turn for the document); *rest: the document without them, what the

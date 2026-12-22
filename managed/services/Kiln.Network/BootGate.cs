@@ -416,7 +416,7 @@ internal static class BootGate
     private static Dictionary<string, string> Digests(Dictionary<string, (string Fp, bool Personal)> shared) =>
         shared.ToDictionary(kv => kv.Key, kv => kv.Value.Fp, StringComparer.Ordinal);
 
-    private static string Clip(string s) => s.Length <= 64 ? s : s[..64] + "...";
+    private static string Clip(string s) => Wire.Loggable(s, 64);  // the other side's text, for a log line
 
     /// <summary>Client role, at a server's first WELCOME: log lines when the server did not select the comparison without personal resource
     /// patches while this game's copy of a mod the server also runs has one (an older server counts them), and when its selection is not

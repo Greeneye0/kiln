@@ -25,7 +25,7 @@ struct Buffer {
     uint64_t last = 0;
 };
 struct Push { float values[24]{}; };
-struct FrameDraw { VkBuffer buffer; uint32_t count; VkDescriptorSet set; Push push; };
+struct FrameDraw { VkPipeline pipe; VkBuffer buffer; uint32_t count; VkDescriptorSet set; Push push; };
 using Retired = faces_output::Retired;
 struct Gpu : faces_output::Gpu {
     struct Fns {
@@ -42,7 +42,7 @@ struct Gpu : faces_output::Gpu {
 };
 Gpu gpu, *g_gpu = &gpu;
 std::mutex g_gpu_mu;
-struct { std::vector<FrameDraw> draws; VkPipeline pipe{}; } g_frame;
+struct { std::vector<FrameDraw> draws; } g_frame;
 std::atomic<uint64_t> g_drew_frames{0};
 void destroy_buffer(Gpu* g, Buffer& b) {
     destroy(g->device, b.buffer, nullptr); destroy(g->device, b.memory, nullptr); b = {};
@@ -82,8 +82,8 @@ bool prepare(const kui::faces::Frame& f) {
     Buffer* buffer = buffer_locked(&gpu, plan.draws[0].data, 1, f.serial);
     if (!cached_buffer) cached_buffer = buffer->buffer;
     check(buffer->buffer == cached_buffer, "production face GPU buffer is reused across recreation");
-    g_frame.pipe = pipeline_locked(&gpu, f.pass, f.presents, f.output_mode);
-    g_frame.draws = {{buffer->buffer, 1, VK_NULL_HANDLE, {}}};
+    const VkPipeline pipe = pipeline_locked(&gpu, f.pass, f.presents, f.output_mode, false);
+    g_frame.draws = {{pipe, buffer->buffer, 1, VK_NULL_HANDLE, {}}};
     return true;
 }
 void cleanup() {

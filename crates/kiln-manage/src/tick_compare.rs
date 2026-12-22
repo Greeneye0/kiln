@@ -158,6 +158,10 @@ pub struct WorldSummary {
     pub windows_over_budget: u64,
     /// Lower bound on the steps over the budget (see module docs).
     pub steps_over_budget_min: u64,
+    /// The longest garbage collection pause of a window's worst step (`worst.gcMs`); None when no line has one.
+    pub worst_gc_ms: Option<f64>,
+    /// The prediction world's rollbacks per second: steps-weighted mean of the windows that say them.
+    pub rollbacks: Option<f64>,
 }
 
 /// One owner's Pre or Post time in one world over a whole file.
@@ -355,6 +359,7 @@ pub fn parse_text(text: &str) -> (Vec<TickStat>, u64) {
 pub fn summarize(label: &str, stats: &[TickStat], malformed: u64) -> FileSummary {
     // per world: the summary, and the steps-weighted p50 sums of the game step and of the whole step
     let mut worlds: BTreeMap<WorldKey, (WorldSummary, f64, f64)> = BTreeMap::new();
+    let mut rollbacks: BTreeMap<WorldKey, (f64, u64)> = BTreeMap::new(); // steps-weighted sum, those steps
     let mut phases: BTreeMap<(WorldKey, String, bool), PhaseAcc> = BTreeMap::new(); // bool: true = Pre
     let mut tasks: Option<TasksSummary> = None;
     let mut seen_task_windows: HashSet<u64> = HashSet::new();
@@ -373,6 +378,14 @@ pub fn summarize(label: &str, stats: &[TickStat], malformed: u64) -> FileSummary
         w.step_p99_ms = Some(w.step_p99_ms.unwrap_or(0.0).max(stat.step_ms.p99));
         w.step_max_ms = Some(w.step_max_ms.unwrap_or(0.0).max(stat.step_ms.max));
         w.tick_max_ms = Some(w.tick_max_ms.unwrap_or(0.0).max(tick_max));
+        if let Some(gc) = stat.worst.as_ref().and_then(|x| x.gc_ms) {
+            w.worst_gc_ms = Some(w.worst_gc_ms.unwrap_or(0.0).max(gc));
+        }
+        if let Some(r) = stat.rollbacks {
+            let e = rollbacks.entry(key.clone()).or_default();
+            e.0 += stat.steps as f64 * r;
+            e.1 += stat.steps;
+        }
         if let Some(b) = budget {
             if stat.steps > 0 && tick_max > b {
                 w.windows_over_budget += 1;
@@ -430,6 +443,7 @@ pub fn summarize(label: &str, stats: &[TickStat], malformed: u64) -> FileSummary
         .map(|(k, (mut w, weighted, weighted_tick))| {
             w.step_mean_ms = (w.steps > 0 && weighted > 0.0).then(|| weighted / w.steps as f64);
             w.tick_mean_ms = (w.steps > 0 && weighted_tick > 0.0).then(|| weighted_tick / w.steps as f64);
+            w.rollbacks = rollbacks.get(&k).filter(|r| r.1 > 0).map(|r| r.0 / r.1 as f64);
             (k, w)
         })
         .collect();
@@ -519,6 +533,8 @@ pub struct WorldCompare {
     /// The whole step (Pre + step + Post), which the budget judges.
     pub tick_mean: Delta,
     pub tick_max: Delta,
+    pub worst_gc: Delta,
+    pub rollbacks: Delta,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -618,6 +634,8 @@ pub fn compare(before: FileSummary, after: FileSummary) -> Report {
                 step_max: delta(b.and_then(|w| w.step_max_ms), a.and_then(|w| w.step_max_ms)),
                 tick_mean: delta(b.and_then(|w| w.tick_mean_ms), a.and_then(|w| w.tick_mean_ms)),
                 tick_max: delta(b.and_then(|w| w.tick_max_ms), a.and_then(|w| w.tick_max_ms)),
+                worst_gc: delta(b.and_then(|w| w.worst_gc_ms), a.and_then(|w| w.worst_gc_ms)),
+                rollbacks: delta(b.and_then(|w| w.rollbacks), a.and_then(|w| w.rollbacks)),
                 before: b.cloned(),
                 after: a.cloned(),
             }
@@ -734,6 +752,22 @@ pub fn render_text(r: &Report) -> String {
             fmt(w.step_max.before, 3),
             fmt(w.step_max.after, 3),
         ));
+        // since 0.2.0-dev.33.28, only when a file has them
+        if w.worst_gc.before.or(w.worst_gc.after).is_some() {
+            s.push_str(&format!(
+                "    garbage collection in a worst step, longest {} -> {}\n",
+                fmt(w.worst_gc.before, 3),
+                fmt(w.worst_gc.after, 3),
+            ));
+        }
+        if w.rollbacks.before.or(w.rollbacks.after).is_some() {
+            s.push_str(&format!(
+                "    rollbacks per second {} -> {} [{}]\n",
+                fmt(w.rollbacks.before, 2),
+                fmt(w.rollbacks.after, 2),
+                fmt_delta(&w.rollbacks),
+            ));
+        }
         for (name, f) in [("before", &w.before), ("after", &w.after)] {
             if let Some(f) = f {
                 s.push_str(&format!(

@@ -1095,6 +1095,23 @@ public sealed class BootGateTests : IDisposable
         }
     }
 
+    [Fact]
+    public void Many_warnings_do_not_cost_the_comparison_without_personal_patches()
+    {
+        NetEngine.UseConfigForTests(Policy(ModSyncPolicy.Refuse));
+        Shares(personal: true);
+        Up();
+        var props = new Dictionary<string, string> { [BootGate.Key] = $"{Altars}={Other}", [BootGate.PersonalKey] = "1", [BootGate.SharedKey] = $"{Altars}={SharedSame}+p" };
+        // sixty mods of the player's own, each a warning of about 60 bytes: over the 1,200-byte frame together
+        var mods = Enumerable.Range(0, 60).Select(i => new Wire.ModEntry($"players-own-mod-{i:D2}", "1.0.0", ModSide.Both)).Append(new(Altars, "1.0.0", ModSide.Both)).ToList();
+        NetEngine.OnFrame(P, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, "0.2.0-dev.32.2", 7, mods, [], props)));
+        var welcome = LastWelcome();  // null before: compared with the personal patches counted, and refused
+        Assert.NotNull(welcome);
+        Assert.Equal(BootGate.Selected, welcome.Properties[BootGate.SharedKey]);
+        Assert.True(LastWelcomeFrame().Length <= 1200);
+        Assert.EndsWith(" more", welcome.Warnings[^1]);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
