@@ -213,9 +213,13 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   file another handle has locked, os error 33, and every move there failed on `crucible/instance.lock`); the new place's
   launcher makes its own after the restart. Those held for a moment are held by a task (a move is refused while one
   runs) or by a call a move waits for or refuses (`.studio-settings.lock`, the web panel's); they are left out all the
-  same. The old copy's removal removes them by name and size, never read (those in a folder the launcher does not know,
-  such as `crucible/`, `cooktools/` or `doctor/`, stay with that folder), `save-locks/` with its files, and a default
+  same. The old copy's removal removes them by name and size, never read, `save-locks/` with its files, and a default
   root keeping the ones at the top is still empty (a move back there is not refused for them).
+- **What the launcher knows** at the top of a data folder is `data_folder::KNOWN_ENTRIES`: every entry the launcher and
+  the `kiln` CLI make there. A move takes these along and removes the old copy. Anything else is copied and also stays
+  in the old place. Since 1.0 the list also has `community*.json`, `crucible/`, `doctor/`, `publish/`, `studio/`,
+  `cooktools/`, `snapshots/`, `mod-file-inbox/`, `mod-links.json`, the web panel's two files and `cache/`, which a move
+  before left behind as well.
 - **Lock** `data-folder.lock` in the data root (`data_folder::DataLock`): shared by every launcher process from dev.26 on
   for as long as it runs, by `kiln` for its whole command when the root exists, and by `kilnctl` for every command
   that uses the root (the library, profiles, client and bundle installs, `deploy --bundle`, `backup`, `report`; for

@@ -39,8 +39,10 @@ pub const LOCK: &str = "data-folder.lock";
 
 /// The top-level entries a launcher data folder has (contracts.md section 3, and the launcher's and the `kiln` CLI's
 /// own folders), with whether each is a folder. Lock files (with the save backups' lock folder, [`SAVE_LOCKS`]) and the
-/// files of the default root ([`POINTER`], [`JOURNAL`]) are not in it: they are not data.
-pub const KNOWN_ENTRIES: [(&str, bool); 21] = [
+/// files of the default root ([`POINTER`], [`JOURNAL`]) are not in it: they are not data. One that is missing here is
+/// copied by a move but stays in the old place too, so whatever makes a new top-level entry adds it (a test below asks
+/// each maker for its path).
+pub const KNOWN_ENTRIES: [(&str, bool); 37] = [
     ("settings.json", false),
     ("library", true),
     ("profiles", true),
@@ -61,6 +63,23 @@ pub const KNOWN_ENTRIES: [(&str, bool); 21] = [
     ("sdk", true),
     ("tools", true),
     ("state", true),
+    // the community pages: settings, sign-in, reports, a tester's results (`community`), what was seen (the launcher)
+    ("community.json", false),
+    ("community-session.json", false),
+    ("community-reports.json", false),
+    ("community-tester.json", false),
+    ("community-known.json", false),
+    ("crucible", true),
+    ("doctor", true),
+    ("publish", true),
+    ("studio", true),
+    ("cooktools", true),
+    ("snapshots", true),
+    ("mod-file-inbox", true),
+    ("mod-links.json", false),
+    ("web-panel-origins.json", false),
+    ("web-panel-settings.json", false),
+    ("cache", true), // the `kiln` CLI's MCP cache
     (MARKER, false),
 ];
 
@@ -2101,6 +2120,40 @@ mod tests {
         }
         assert!(is_known("Character-Assets", PathStyle::Windows));
         assert!(!written_in_place(&["character-assets".into(), "index.json".into()], PathStyle::Unix));
+    }
+
+    /// Every entry something of Kiln's makes at the top of the data folder is known, or a lock, so a move takes it along
+    /// and removes the old copy (an unknown one stays behind: before 1.0 the sign-in, the modpack studio and the Doctor's
+    /// records did). By the maker's own path where this crate has it; the launcher's and the `kiln` CLI's by name.
+    #[test]
+    fn every_entry_kiln_makes_at_the_top_is_known() {
+        let dirs = DataDirs::at("/data");
+        let top = |p: PathBuf| p.strip_prefix("/data").unwrap().components().next().unwrap().as_os_str().to_string_lossy().into_owned();
+        let mut made: Vec<String> = [
+            dirs.library(), dirs.profiles(), dirs.installs(), dirs.runtime(), dirs.schema_cache(), dirs.backups(), dirs.logs(), dirs.settings(),
+            crate::updates::root_of(&dirs), crate::modpack::studio::root(&dirs), crate::doctor::admin::choices_path(&dirs),
+            crate::publish::txdir::transactions(&dirs.root), crate::vendor::agreements::path(&dirs),
+        ].into_iter().map(top).collect();
+        #[cfg(feature = "http")]
+        made.extend([
+            crate::community::settings::path(&dirs), crate::community::testers::Results::path(&dirs), crate::nexus::catalog::root_of(&dirs),
+            crate::community::session::SessionStore::with_vault(&dirs, None).file_path().to_path_buf(),
+            crate::community::followed::FollowedStore::new(&dirs).path().to_path_buf(),
+        ].into_iter().map(top));
+        made.extend([
+            "crucible", "servers", "modpacks", "catalog", "sdk", "tools", "cooktools", "cache", "mod-links.json",
+            "web-panel-origins.json", "web-panel-settings.json", "update.json", "snapshots", "mod-file-inbox", "community-known.json", "editor-assets", "admin-assets", "character-assets",
+        ].map(String::from));
+        for style in [PathStyle::Unix, PathStyle::Windows] {
+            for name in &made {
+                assert!(is_known(name, style), "{name} ({style:?})");
+            }
+            for lock in TOP_LOCKS {
+                assert!(!is_known(lock, style) && is_top_lock(lock, style), "{lock} ({style:?}) is a lock, not data");
+            }
+        }
+        let names: std::collections::BTreeSet<&str> = KNOWN_ENTRIES.iter().map(|(n, _)| *n).collect();
+        assert_eq!(names.len(), KNOWN_ENTRIES.len(), "each name once");
     }
 
     /// kiln#381: the lock files below the top are the empty `*.lock` files directly in one of the launcher's lock folders,
