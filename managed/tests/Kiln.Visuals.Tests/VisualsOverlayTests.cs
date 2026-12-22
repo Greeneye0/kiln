@@ -29,6 +29,8 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
 
         public bool NativeOn { get; set; } = true;
         public CapabilityReason Why { get; set; } = CapabilityReason.Policy;
+        public string Detail { get; set; } = "no installed mod uses character overlays";
+        public int Asked { get; private set; }  // calls while overlays are off, which count as asking for them
         public int SetResult { get; set; } = VisualsNative.Ok;
         public Dictionary<uint, VisualsOverlayNative.Layer[]> Native { get; } = [];
         public Dictionary<ulong, byte[]> Images { get; } = [];
@@ -41,13 +43,18 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         public List<(object? Peer, ushort Id, byte[] Body)> Sent { get; } = [];
         public List<string> Logs { get; } = [];
 
-        public bool WorldExists(EntityId entity) => Alive.Contains(entity.Value);
+        public Action? OnWorldExists { get; set; }
+        public bool WorldExists(EntityId entity)
+        {
+            OnWorldExists?.Invoke();
+            return Alive.Contains(entity.Value);
+        }
 
         public bool TryStatus(out bool available, out CapabilityReason reason, out string detail)
         {
             available = NativeOn;
             reason = NativeOn ? CapabilityReason.None : Why;
-            detail = NativeOn ? "" : "no installed mod uses character overlays";
+            detail = NativeOn ? "" : Detail;
             return true;
         }
 
@@ -55,6 +62,8 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
 
         public int ImageCreate(ulong owner, ReadOnlySpan<byte> png, out ulong image)
         {
+            image = 0;
+            if (!NativeOn) return Ask();
             image = _nextImage++;
             ImagesMade++;
             Images[image] = png.ToArray();
@@ -66,9 +75,18 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         public int Set(ulong owner, uint entity, ReadOnlySpan<VisualsOverlayNative.Layer> layers)
         {
             if (SetResult != VisualsNative.Ok) return SetResult;
+            if (!NativeOn && layers.Length > 0) return Ask();
             if (layers.Length == 0) Native.Remove(entity);
             else Native[entity] = layers.ToArray();
             return VisualsNative.Ok;
+        }
+
+        // As kiln.render: a call that comes too late is remembered for the next start.
+        private int Ask()
+        {
+            Asked++;
+            if (Why == CapabilityReason.Policy) Detail = "restart the game: no mod used overlays when it started";
+            return VisualsNative.ErrUnavailable;
         }
 
         public int ClearOwner(ulong owner)
@@ -326,7 +344,9 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
 
         _host.Now += 1000;
         Assert.True(Visuals.ClearOverlay(Player, fadeTime: 4f));
-        Assert.Equal(0.3f, Visuals.OverlayOf(Player)!.CurrentStrength, 3);
+        state = Visuals.OverlayOf(Player)!;
+        Assert.Equal(0.3f, state.CurrentStrength, 3);
+        Assert.Equal((0f, 4f, 4f), (state.Layer.Strength, state.Layer.FadeTime, state.FadeRemaining));  // as a joined client reads it
         Assert.True(Visuals.ClearOverlay(Player, fadeTime: 4f));  // again: it keeps its end
         _host.Now += 3999;
         VisualsOverlayRuntime.ServerPump();
@@ -461,6 +481,34 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         Assert.False(weak.IsAlive);
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference UnloadedWhileItSets(VisualsOverlayTests test)
+    {
+        var mod = test.Mod("gone", 80);
+        test._host.OnWorldExists = mod.Retire;  // SetOverlay is past its own check by then
+        As(mod);
+        Set(Player, Blood);
+        As(null);
+        test._host.OnWorldExists = null;
+        test._mods.Remove(mod);
+        test._host.Installed.Remove("gone");
+        return new WeakReference(mod);
+    }
+
+    [Fact]
+    public void A_mod_that_unloads_while_it_sets_a_layer_leaves_nothing()
+    {
+        var weak = UnloadedWhileItSets(this);
+        Assert.Empty(VisualsOverlayRuntime.All(Player, typeof(int).Assembly));
+        Assert.All(Entities(_host.Sent), e => Assert.Empty(e.Layers));
+        for (var i = 0; i < 10 && weak.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        Assert.False(weak.IsAlive);
+    }
+
     [Fact]
     public void Entities_that_go_and_worlds_that_end_drop_their_layers()
     {
@@ -531,7 +579,10 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         VisualsOverlayRuntime.ClientPump();
         Assert.Empty(_host.Native);
         Assert.Single(_host.Images);  // kept a while: a layer set again doesn't decode it again
-        _host.Now += 10_000;
+        _host.Now += 4 * 60_000;
+        VisualsOverlayRuntime.ClientPump();
+        Assert.Single(_host.Images);  // the next fight comes minutes later
+        _host.Now += 60_000;
         VisualsOverlayRuntime.ClientPump();
         Assert.Empty(_host.Images);
         Set(Player, Blood);
@@ -588,6 +639,7 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         VisualsOverlayRuntime.ClientPump();
         Assert.Equal(0UL, Assert.Single(without.Native[20]).Image);  // the plain layer only
         Assert.Contains("not installed", Assert.Single(without.Logs));
+        Assert.Contains("install it", without.Logs[0]);
 
         var other = Mod("blood", 51, tail: 9);
         var differs = Joiner();
@@ -610,6 +662,93 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         VisualsOverlayRuntime.OnClientDisconnected();
         Assert.Empty(fileless.Native);
         Assert.Empty(Visuals.OverlaysOf(Player));
+    }
+
+    // What a client with these mods of the server's sees and is told, when its game started without overlays.
+    private Host JoinWithOverlaysOff(CapabilityReason why, string detail, params ModContext[] installed)
+    {
+        VisualsOverlayRuntime.SendSnapshot("peer");
+        var sent = _host.Sent.Where(m => m.Peer is not null).ToList();
+        var client = new Host { IsClient = true, NativeOn = false, Why = why, Detail = detail };
+        foreach (var mod in installed) client.Installed[mod.Info.Id] = (mod.Files, mod.Info);
+        VisualsOverlayRuntime.Reset(client);
+        foreach (var (_, id, body) in sent) Assert.True(VisualsOverlayRuntime.OnWireMessage(false, id, body));
+        for (var i = 0; i < 20; i++)
+        {
+            VisualsOverlayRuntime.ClientPump();
+            client.Now += 1000;
+        }
+        return client;
+    }
+
+    [Fact]
+    public void A_joined_player_without_the_mod_is_told_once_what_to_do()
+    {
+        As(Mod("blood", 50));
+        Set(Player, Blood);
+        As(Mod("ash", 60));
+        Set(new EntityId(30), new OverlayLayer { Key = "ash" });
+
+        var client = JoinWithOverlaysOff(CapabilityReason.Policy, "no installed mod uses character overlays");
+        var line = Assert.Single(client.Logs);
+        Assert.Contains("ash, blood", line);
+        Assert.Contains("restart the game", line);
+        Assert.Contains("install blood", line);  // a plain colour needs no file
+        Assert.True(client.Asked > 0);  // so a restart does help
+        Assert.True(client.Asked < 3);
+
+        // it is drawn as soon as it can be
+        client.NativeOn = true;
+        VisualsOverlayRuntime.ClientPump();
+        Assert.Single(client.Native[30]);
+        Assert.Empty(client.Native.Where(n => n.Key == 20));
+
+        // another server: said again
+        VisualsOverlayRuntime.OnClientDisconnected();
+        client.NativeOn = false;
+        foreach (var (_, id, body) in _host.Sent.Where(m => m.Peer is not null)) VisualsOverlayRuntime.OnWireMessage(false, id, body);
+        client.Logs.Clear();
+        for (var i = 0; i < 20; i++, client.Now += 1000) VisualsOverlayRuntime.ClientPump();
+        Assert.Single(client.Logs);
+    }
+
+    [Fact]
+    public void A_joined_player_whose_game_refuses_overlays_is_told_why()
+    {
+        var blood = Mod("blood", 50);
+        As(blood);
+        Set(Player, Blood);
+        var client = JoinWithOverlaysOff(CapabilityReason.Faulted, "the graphics driver refused the character shader", blood);
+        var line = Assert.Single(client.Logs);
+        Assert.Contains("the graphics driver refused the character shader", line);
+        Assert.DoesNotContain("install", line);
+    }
+
+    [Fact]
+    public void One_texture_that_cannot_be_read_costs_no_other_layer_and_the_log_has_an_end()
+    {
+        As(Mod("blood", 50));
+        Set(Player, Blood);
+        Set(new EntityId(30), new OverlayLayer { Key = "tint" });
+        VisualsOverlayRuntime.SendSnapshot("peer");
+        var sent = _host.Sent.Where(m => m.Peer is not null).ToList();
+        var client = new Host { IsClient = true };
+        client.Installed["blood"] = (new ModFiles("", "blood", _ => throw new NotSupportedException("no such stream")), new object());
+        VisualsOverlayRuntime.Reset(client);
+        foreach (var (_, id, body) in sent) Assert.True(VisualsOverlayRuntime.OnWireMessage(false, id, body));
+        VisualsOverlayRuntime.ClientPump();
+        Assert.Single(client.Native[30]);
+        Assert.Contains("no such stream", Assert.Single(client.Logs));
+
+        // a server with any number of mods this client lacks
+        var styles = Enumerable.Range(1000, 500).Select(i => ((uint)i, Style("mod" + i, ""))).ToList();
+        foreach (var body in VisualsOverlayWire.EncodeStyles(styles, VisualsWire.MaxMessageBytes))
+            Assert.True(VisualsOverlayRuntime.OnWireMessage(false, VisualsOverlayWire.MsgStyles, body));
+        var layers = styles.Select(s => new OverlayWireLayer(s.Item1, 0f, 1f, 0, 0, false)).ToList();
+        foreach (var body in VisualsOverlayWire.EncodeEntities([new(20, false, layers)], false, VisualsWire.MaxMessageBytes))
+            Assert.True(VisualsOverlayRuntime.OnWireMessage(false, VisualsOverlayWire.MsgEntities, body));
+        VisualsOverlayRuntime.ClientPump();
+        Assert.InRange(client.Logs.Count, 2, 100);
     }
 
     [Fact]

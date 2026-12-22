@@ -102,7 +102,8 @@ public sealed record OverlayState
     /// <summary>The layer's <see cref="OverlayLayer.Key"/>.</summary>
     public string Key { get; init; } = "";
 
-    /// <summary>The layer as it was set.</summary>
+    /// <summary>The layer as it was set. While it is being cleared: with <see cref="OverlayLayer.Strength"/> 0 and the
+    /// clear's fade time.</summary>
     public OverlayLayer Layer { get; init; } = new();
 
     /// <summary>The strength shown now, 0 to 1.</summary>

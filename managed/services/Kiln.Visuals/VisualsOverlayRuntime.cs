@@ -14,8 +14,11 @@ internal static class VisualsOverlayRuntime
 {
     private const int DespawnCheckIntervalSteps = 15;
     private const int MaxBadPacketLogs = 8;
-    // How long an image no layer uses is kept (a fading layer set again shortly doesn't decode it again).
-    private const long UnusedImageMs = 10_000;
+    // How long an image no layer uses is kept: decoding one costs a frame, and the next fight comes minutes later.
+    private const long UnusedImageMs = 5 * 60_000;
+    // How long overlays stay off before a joined player is told (the renderer may still be starting).
+    private const long OffGraceMs = 5_000;
+    private const int MaxLogged = 64, MaxNamed = 8;
     private const int MaxImageSide = 4096;
 
     private sealed class ServerLayer
@@ -110,6 +113,8 @@ internal static class VisualsOverlayRuntime
     private static readonly HashSet<string> Logged = new(StringComparer.Ordinal);
     private static ulong _clientOwner;
     private static uint _nativeSession;
+    private static long? _offSince;  // overlays are off here while the joined server shows some
+    private static bool _offSaid;
 
     // Mods
     private static ChangedHandler[] _changed = [];
@@ -145,6 +150,8 @@ internal static class VisualsOverlayRuntime
             _previewSession = 0;
             _clientOwner = 0;
             _nativeSession = 0;
+            _offSince = null;
+            _offSaid = false;
             _host = host ?? LiveOverlayHost.Instance;
         }
         VisualsOverlayNative.Reset();
@@ -183,9 +190,8 @@ internal static class VisualsOverlayRuntime
     {
         lock (Watched)
             if (Watched.Contains(mod)) return !mod.Gone;
-        if (!mod.TryOnRetiring(() => OnModRetired(mod))) return false;
-        lock (Watched) Watched.Add(mod);
-        return true;
+        return mod.TryRegister(() => { lock (Watched) Watched.Add(mod); }, () => { lock (Watched) Watched.Remove(mod); },
+            () => OnModRetired(mod));
     }
 
     private static void OnModRetired(ModContext mod)
@@ -293,55 +299,60 @@ internal static class VisualsOverlayRuntime
         VisualsRuntime.EnsureStarted();
         VisualsCaps.Require(VisualsCaps.Overlay);
         if (mod is null) throw new InvalidOperationException($"{api}: call it from mod code (an overlay belongs to a mod)");
-        var sha = layer.Texture is null ? "" : TextureHash(mod, layer.Texture, api);
-        if (!Watch(mod))
+        if (!Watch(mod))  // before anything of the mod is kept
         {
             ModContext.LateCall(api, mod);
             return;
         }
-
+        var sha = layer.Texture is null ? "" : TextureHash(mod, layer.Texture, api);
         var style = OverlayStyle.Of(mod.Info.Id, layer, sha);
         var changes = new Changes();
-        lock (Gate)
+        if (!mod.TryRegister(() => { lock (Gate) SetLocked(entity, mod, layer, style, changes); }, () => OnModRetired(mod)))
         {
-            var now = _host.Now;
-            if (!Server.TryGetValue(entity.Value, out var state))
-            {
-                Server[entity.Value] = state = new ServerEntity
-                {
-                    SeenAlive = _host.WorldAvailable && _host.WorldExists(entity),
-                };
-            }
-            var at = IndexLocked(state, mod.Info.Id, layer.Key);
-            var from = 0f;
-            if (at >= 0)
-            {
-                var old = state.Layers[at];
-                // the same call again (a mod that sets it every step) leaves a running fade alone
-                if (!old.RemoveAtEnd && old.Layer == layer && old.Style == style) return;
-                from = old.StrengthAt(now);
-            }
-            var duration = (uint)Math.Round(layer.FadeTime * 1000f);
-            var next = new ServerLayer
-            {
-                Mod = mod,
-                Layer = layer,
-                Style = style,
-                From = duration == 0 ? layer.Strength : from,
-                To = layer.Strength,
-                StartMs = now,
-                DurationMs = duration,
-            };
-            AddStyleLocked(style, changes);  // before the old one is released: an unchanged style keeps its id
-            if (at >= 0)
-            {
-                ReleaseStyleLocked(state.Layers[at].Style, changes);
-                state.Layers.RemoveAt(at);
-            }
-            state.Layers.Insert(PlaceLocked(state, mod, style), next);
-            TouchLocked(entity.Value, changes);
+            ModContext.LateCall(api, mod);
+            return;
         }
         Publish(changes);
+    }
+
+    private static void SetLocked(EntityId entity, ModContext mod, OverlayLayer layer, in OverlayStyle style, Changes changes)
+    {
+        var now = _host.Now;
+        if (!Server.TryGetValue(entity.Value, out var state))
+        {
+            Server[entity.Value] = state = new ServerEntity
+            {
+                SeenAlive = _host.WorldAvailable && _host.WorldExists(entity),
+            };
+        }
+        var at = IndexLocked(state, mod.Info.Id, layer.Key);
+        var from = 0f;
+        if (at >= 0)
+        {
+            var old = state.Layers[at];
+            // the same call again (a mod that sets it every step) leaves a running fade alone
+            if (!old.RemoveAtEnd && old.Layer == layer && old.Style == style) return;
+            from = old.StrengthAt(now);
+        }
+        var duration = (uint)Math.Round(layer.FadeTime * 1000f);
+        var next = new ServerLayer
+        {
+            Mod = mod,
+            Layer = layer,
+            Style = style,
+            From = duration == 0 ? layer.Strength : from,
+            To = layer.Strength,
+            StartMs = now,
+            DurationMs = duration,
+        };
+        AddStyleLocked(style, changes);  // before the old one is released: an unchanged style keeps its id
+        if (at >= 0)
+        {
+            ReleaseStyleLocked(state.Layers[at].Style, changes);
+            state.Layers.RemoveAt(at);
+        }
+        state.Layers.Insert(PlaceLocked(state, mod, style), next);
+        TouchLocked(entity.Value, changes);
     }
 
     internal static bool Clear(EntityId entity, string key, float fadeTime, Assembly caller)
@@ -438,7 +449,11 @@ internal static class VisualsOverlayRuntime
         else if (Server.TryGetValue(entity, out var server))
         {
             foreach (var l in server.Layers)
-                states.Add(State(l.Style, l.Layer, l.From, l.To, l.StartMs, l.DurationMs, now));
+            {
+                // one being cleared reads as what it is on its way to, as a joined client reads it
+                var layer = l.RemoveAtEnd ? l.Layer with { Strength = 0f, FadeTime = l.DurationMs / 1000f } : l.Layer;
+                states.Add(State(l.Style, layer, l.From, l.To, l.StartMs, l.DurationMs, now));
+            }
         }
         return states;
     }
@@ -475,10 +490,15 @@ internal static class VisualsOverlayRuntime
         VisualsRuntime.EnsureStarted();
         VisualsCaps.Require(VisualsCaps.Overlay);
         if (mod is null) throw new InvalidOperationException($"{api}: call it from mod code (a preview belongs to a mod)");
+        if (!Watch(mod))  // before anything of the mod is kept
+        {
+            ModContext.LateCall(api, mod);
+            return;
+        }
         var sha = layer.Texture is null ? "" : TextureHash(mod, layer.Texture, api);
         var style = OverlayStyle.Of(mod.Info.Id, layer, sha);
         var key = (mod, layer.Key);
-        if (!Watch(mod) || !mod.TryRegister(Add, () => { lock (Gate) Previews.Remove(key); }))
+        if (!mod.TryRegister(Add, () => { lock (Gate) Previews.Remove(key); }))
         {
             ModContext.LateCall(api, mod);
             return;
@@ -588,7 +608,8 @@ internal static class VisualsOverlayRuntime
         if (!IsPng(bytes))
             throw new ArgumentException($"{api}: \"{path}\" is not a PNG of at most {MaxImageSide} x {MaxImageSide}", "layer");
         var sha = Convert.ToHexString(SHA256.HashData(bytes));
-        lock (Gate) Hashes[(mod, path)] = sha;
+        // a mod that unloads meanwhile isn't kept here; the caller's own registration then refuses
+        _ = mod.TryRegister(() => { lock (Gate) Hashes[(mod, path)] = sha; }, () => { lock (Gate) Hashes.Remove((mod, path)); });
         return sha;
     }
 
@@ -869,6 +890,9 @@ internal static class VisualsOverlayRuntime
                 Dirty.Clear();
             }
             DropNativeLocked();
+            Logged.Clear();  // the next server's reasons are said again
+            _offSince = null;
+            _offSaid = false;
         }
     }
 
@@ -958,8 +982,10 @@ internal static class VisualsOverlayRuntime
             bool work;
             lock (Gate) work = Dirty.Count > 0;
             // off or not ready: what is dirty stays so, and is pushed when kiln.render draws
-            if (work && _host.TryStatus(out var available, out _, out _) && available)
+            if (work && !(_host.TryStatus(out var available, out _, out _) && available)) SayOffLocked(now);
+            else if (work)
             {
+                _offSince = null;
                 if (_clientOwner == 0) _clientOwner = _host.CreateOwner();
                 if (_clientOwner != 0)
                 {
@@ -976,6 +1002,45 @@ internal static class VisualsOverlayRuntime
         }
     }
 
+    // A joined player whose game draws no overlays while the server shows some: nothing else would tell them (a host's mod
+    // gets the reason from SetOverlay). Once per server, with what to do.
+    private static void SayOffLocked(long now)
+    {
+        if (_host.IsHosting || _offSaid) return;
+        _offSince ??= now;
+        if (now - _offSince < OffGraceMs) return;
+        List<OverlayStyle> styles;
+        uint entity;
+        lock (Gate)
+        {
+            styles = Synced.Values.SelectMany(l => l).Select(l => l.Style).Distinct()
+                .Where(SyncedStyles.ContainsKey).Select(id => SyncedStyles[id]).ToList();
+            entity = Synced.Keys.FirstOrDefault();
+        }
+        if (styles.Count == 0) return;
+        _offSaid = true;
+        // A layer nobody can see: the call counts as asking for overlays, which kiln.render remembers for the next start.
+        // Kiln finds the server's mod in this client's assemblies only when it is installed and names the type.
+        if (_clientOwner == 0) _clientOwner = _host.CreateOwner();
+        if (_clientOwner != 0)
+        {
+            var unseen = OverlayStyle.Of("", new OverlayLayer { Opacity = 0f }, "");
+            _ = _host.Set(_clientOwner, entity, [ToNative(new Shown(unseen, 0f, 0f, now, 0), 0)]);
+        }
+        _ = _host.TryStatus(out _, out _, out var detail);
+        if (detail.Length == 0) detail = "kiln.render draws none on this client";
+        var missing = styles.Where(s => s.HasTexture && !_host.TryModContent(s.Owner, out _, out _)).Select(s => s.Owner);
+        var also = Names(missing);
+        _host.Log(LogLevel.Warn, $"{Names(styles.Select(s => s.Owner))}: this server's character overlays are not drawn: {detail}" +
+            (also.Length > 0 ? $"; also install {also}, since Kiln does not send images" : ""));
+    }
+
+    private static string Names(IEnumerable<string> mods)
+    {
+        var all = mods.Distinct().Order(StringComparer.Ordinal).ToList();
+        return string.Join(", ", all.Take(MaxNamed)) + (all.Count > MaxNamed ? $" and {all.Count - MaxNamed} more" : "");
+    }
+
     private static void PushEntityLocked(uint entity, List<Shown> layers)
     {
         var native = new List<VisualsOverlayNative.Layer>(layers.Count);
@@ -985,7 +1050,7 @@ internal static class VisualsOverlayRuntime
             ulong image = 0;
             if (l.Style.HasTexture)
             {
-                if (!ResolveLocked(l.Style, out var sha, out image)) continue;
+                if (!ResolveLocked(entity, l.Style, out var sha, out image)) continue;
                 used.Add(sha);
                 Images[sha].Uses++;
             }
@@ -1022,14 +1087,14 @@ internal static class VisualsOverlayRuntime
     };
 
     // The image of a layer's texture, from this client's own copy of the mod.
-    private static bool ResolveLocked(in OverlayStyle style, out string sha, out ulong image)
+    private static bool ResolveLocked(uint entity, in OverlayStyle style, out string sha, out ulong image)
     {
         sha = "";
         image = 0;
         var (mod, path) = (style.Owner, style.Path);
         if (!_host.TryModContent(mod, out var files, out var token) || files is null || token is null)
         {
-            LogOnce($"{mod} is not installed on this client, so its overlay \"{path}\" is not drawn (Kiln does not send images)");
+            LogOnce($"{mod} is not installed on this client, so its overlay \"{path}\" is not drawn: install it (Kiln does not send images)");
             return false;
         }
         var key = (mod, path);
@@ -1045,7 +1110,7 @@ internal static class VisualsOverlayRuntime
         {
             bytes = files.ReadAllBytes(path);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
+        catch (Exception e)  // whatever it is, the other layers are still drawn
         {
             Files[key] = new FileRead(token, style.Sha256, "");
             LogOnce($"{mod}: overlay \"{path}\" is not drawn: {e.Message}");
@@ -1057,6 +1122,11 @@ internal static class VisualsOverlayRuntime
         if (!Images.TryGetValue(sha, out var use))
         {
             var rc = _host.ImageCreate(_clientOwner, bytes, out var handle);
+            if (rc == VisualsNative.ErrUnavailable)  // off since the check above: again when kiln.render draws
+            {
+                lock (Gate) Dirty.Add(entity);
+                return false;
+            }
             if (rc != VisualsNative.Ok)
             {
                 if (rc == VisualsNative.ErrInvalidArgument) Files[key] = new FileRead(token, style.Sha256, "");
@@ -1104,6 +1174,7 @@ internal static class VisualsOverlayRuntime
 
     private static void LogOnce(string message)
     {
-        if (Logged.Add(message)) _host.Log(LogLevel.Warn, message);
+        // a server names the mods and files: the log has an end
+        if (Logged.Count < MaxLogged && Logged.Add(message)) _host.Log(LogLevel.Warn, message);
     }
 }
