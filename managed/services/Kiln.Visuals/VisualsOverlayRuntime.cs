@@ -595,7 +595,7 @@ internal static class VisualsOverlayRuntime
     // The signature and the IHDR chunk; the decoder checks the rest.
     internal static bool IsPng(ReadOnlySpan<byte> png)
     {
-        ReadOnlySpan<byte> start = [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, (byte)'I', (byte)'H', (byte)'D', (byte)'R'];
+        ReadOnlySpan<byte> start = [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, (byte)'I', (byte)'H', (byte)'D', (byte)'R'];  // kiln-game-value: not a game value: the PNG file format's signature and first chunk
         if (png.Length < 33 || !png[..start.Length].SequenceEqual(start)) return false;
         var width = BinaryPrimitives.ReadUInt32BigEndian(png[16..]);
         var height = BinaryPrimitives.ReadUInt32BigEndian(png[20..]);

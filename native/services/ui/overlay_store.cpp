@@ -31,7 +31,7 @@ constexpr char kFeature[] = "ui.model_overlay";
 constexpr size_t kDescRoom = 0x30;  // kiln-game-value: sigdb preview/image_desc.bytes (checked at ready)
 // kiln-game-value: sigdb ui/upload.result_bytes (checked at ready: the game's block must fit, overlay_sigdb_test.py)
 constexpr size_t kUploadRoom = 0x80;
-// kiln-game-value: the game's bindless table (the linked shader's array): a range past it is not one
+// kiln-game-value: kept: the size of the game's bindless table (its shaders declare image2D[32768]); only refuses a range past it (v1-overlay review)
 constexpr uint32_t kTableSlots = 32768;
 // the first three qwords of Upload's result block: the staging memory, its bytes and the row pitch
 struct UploadHead {
