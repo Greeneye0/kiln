@@ -549,9 +549,13 @@ internal static class CarriedSync
         {
             if (v.Join is null)
             {
-                Decide(v, CarriedVerdict.Refused, $"the join has no complete carried pairs ({v.JoinWhy})", participates: false);
                 // no join read at all (a saved character has one from its login): it may be a new character's, still to come
-                v.AwaitsJoin = SavesRuntime.Store.Storage.Native?.CharacterOf(v.Entity) is null;
+                var awaits = SavesRuntime.Store.Storage.Native?.CharacterOf(v.Entity) is null;
+                if (awaits)
+                    Decide(v, CarriedVerdict.Missing, "no join of the character was read here yet: a brand-new character gets one with its first " +
+                                                      "world save, and its carried values travel from then on", participates: false);
+                else Decide(v, CarriedVerdict.Refused, $"the join has no complete carried pairs ({v.JoinWhy})", participates: false);
+                v.AwaitsJoin = awaits;
                 return;
             }
             Decide(v, CarriedVerdict.Missing, "the player has no carried values yet", participates: true);
@@ -761,6 +765,7 @@ internal static class CarriedSync
     private static void Decide(Visit v, CarriedVerdict verdict, string reason, bool participates, bool timedOut = false, ulong? revision = null)
     {
         v.Decided = true;
+        v.AwaitsJoin = false;  // also when the late join itself failed: said once, not at every step
         if (v.LocalRead is { } pending) pending.Canceled = true;
         v.LocalRead = null;
         v.Offer = null;

@@ -4677,8 +4677,8 @@ public sealed class CarriedDeliveryTests : IDisposable
             Save(a, revision, captured: false);
         }
         var visit = CarriedSync.VisitOf(a)!;
-        Assert.Equal((CarriedVerdict.Refused, false), (visit.Verdict, visit.Participates));
-        Assert.Contains("no complete carried pairs", visit.Reason);
+        Assert.Equal((CarriedVerdict.Missing, false), (visit.Verdict, visit.Participates));
+        Assert.Contains("first world save", visit.Reason);
         Assert.Equal(0ul, RecordHere().Ledger.LastRevision);
         Assert.Null(Copy());
         if (link is not null) Assert.Empty(link.Of<CarriedUpdate>());
