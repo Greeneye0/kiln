@@ -8,6 +8,7 @@
 #include "rider_identity.h"
 #include "attachment_core.h"
 #include "attachment_rider.h"
+#include "rider_airborne.h"
 #include "rider_carry_settings.h"
 #include "rider_fall_internal.h"
 #include "rider_landing.h"
@@ -634,7 +635,11 @@ void rider_recovery_provider_ready() {
     const bool server_side = !g_api->build_info || g_api->build_info(&build) != KILN_OK || build.side == KILN_SIDE_SERVER;
     const auto carry = rider_settings::carry(kiln_json(), server_side);
     player_carry = carry.players;
+    // kiln.creature_control asks for both through kiln.internal.world.airborne before it lets a ridden creature fly.
+    airborne::set_riding((carry.players ? KILN_WORLD_RIDING_CARRY : 0u) | (carry.flight ? KILN_WORLD_RIDING_FLIGHT : 0u));
     if (!carry.note.empty()) KW_W("rider recovery: kiln.json: %s", carry.note.c_str());
+    if (!carry.flight)
+        KW_I("rider recovery: player flight is off on this server (kiln.json \"riding\": {\"playerFlight\": false})");
     guard_primed = false;
     if (g_api->register_service(g_owner, kstr(kRiderRecoveryDestinationsService), &api) != KILN_OK)
         KW_W("rider recovery: the destinations provider could not register");

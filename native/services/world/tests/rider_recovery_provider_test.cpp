@@ -8,6 +8,7 @@
 #include "../rider_landing.h"
 #include "../rider_landing_checks.h"
 #include "../rider_recovery_destinations.h"
+#include "../kiln_world_airborne_internal.h"
 #include "../rider_recovery_teleport.h"
 #include "../world_internal.h"
 #include "../wraps.h"
@@ -316,6 +317,10 @@ recover::Body clear_body(const KilnAttachmentKey&, const Left& left, const char*
     return body_answer;
 }
 }  // namespace landing
+namespace airborne {
+uint32_t riding_bits = 99;  // what the provider told the internal world table at its start
+void set_riding(uint32_t bits) { riding_bits = bits; }
+}  // namespace airborne
 }  // namespace kw
 
 using kw::landing::Verdict;
@@ -557,6 +562,35 @@ static void carry_settings() {
     assert(broken.players && broken.note.find("not valid JSON") != std::string::npos);
     assert(carry("[1, 2]", true).players && carry("[1, 2]", true).note.empty());
     std::puts("PASS kiln.json riding.playerCarry: default on, side sections, comments, wrong types keep the default");
+
+    // riding.playerFlight: the same rules, key by key.
+    assert(carry("", true).flight && carry("{}", true).flight && carry(client_off, true).flight);
+    const auto off = carry(R"({"riding": {"playerFlight": false}})", true);
+    assert(!off.flight && off.players && off.note.empty());
+    const char* split_flight = R"({"riding": {"playerFlight": false}, "server": {"riding": {"playerFlight": true}}})";
+    assert(carry(split_flight, true).flight && !carry(split_flight, false).flight);
+    const char* client_flight = R"({"client": {"riding": {"playerFlight": false}}})";
+    assert(carry(client_flight, true).flight && !carry(client_flight, false).flight);
+    const auto one_each = carry(R"({"riding": {"playerCarry": false}, "server": {"riding": {"playerFlight": false}}})", true);
+    assert(!one_each.players && !one_each.flight);
+    const auto wrong_flight = carry(R"({"riding": {"playerFlight": "no", "playerCarry": false}})", true);
+    assert(wrong_flight.flight && !wrong_flight.players && wrong_flight.note.find("riding.playerFlight") != std::string::npos);
+    const auto broken_flight = carry(R"({"riding": {"playerFlight": false})", true);
+    assert(broken_flight.flight && broken_flight.note.find("not valid JSON") != std::string::npos);
+
+    // kiln.world's start hands both switches to the internal world table; a missing file is the defaults.
+    kiln_json(nullptr);
+    start_world_service(false);
+    assert(kw::airborne::riding_bits == (KILN_WORLD_RIDING_CARRY | KILN_WORLD_RIDING_FLIGHT));
+    kiln_json(R"({"riding": {"playerFlight": false}})");
+    start_world_service(false);
+    assert(kw::airborne::riding_bits == KILN_WORLD_RIDING_CARRY && kw::rider_recovery_player_carry());
+    kiln_json(R"({"riding": {"playerCarry": false}})");
+    start_world_service(false);
+    assert(kw::airborne::riding_bits == KILN_WORLD_RIDING_FLIGHT);
+    kiln_json(nullptr);
+    start_world_service(false);
+    std::puts("PASS kiln.json riding.playerFlight: default on, side sections, wrong types; both switches reach the table");
 }
 
 // The player source (player carry on, the default): a real player's server admits the exact in-game player of the
