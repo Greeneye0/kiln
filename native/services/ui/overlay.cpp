@@ -123,43 +123,46 @@ uint64_t client_session() {
     return w ? w->game_world_session(KILN_WORLD_CLIENT) : 0;
 }
 
-void report_row_locked(bool ok, const std::string& why) {
+void report_row_locked(bool ok, const std::string& why, uint32_t reason = KILN_CAP_REASON_FAULTED) {
     if (g_row == static_cast<int>(ok) && g_row_why == why) return;
     g_row = static_cast<int>(ok);
     g_row_why = why;
     if (const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(ks(KILN_CAPS_SERVICE), 1)))
         caps->report(g_owner, ks("ui.model_overlay"), ok ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
-                     ok ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_FAULTED, KilnStr{why.data(), why.size()});
+                     ok ? static_cast<uint32_t>(KILN_CAP_REASON_NONE) : reason, KilnStr{why.data(), why.size()});
 }
 
-void report_row(bool ok, const std::string& why) {
+void report_row(bool ok, const std::string& why, uint32_t reason = KILN_CAP_REASON_FAULTED) {
     std::lock_guard lk(g_row_mu);
-    report_row_locked(ok, why);
+    report_row_locked(ok, why, reason);
 }
 
-bool compute_available(std::string* why) {
-    const auto no = [&](const std::string& text) {
+bool compute_available(std::string* why, uint32_t* reason = nullptr) {
+    const auto no = [&](const std::string& text, uint32_t r) {
         if (why) *why = text;
+        if (reason) *reason = r;
         return false;
     };
     const int phase = g_phase.load(std::memory_order_acquire);
-    if (phase == kOff) return no("character overlays are the game client's, and are not set up here");
+    if (phase == kOff) return no("character overlays are the game client's, and are not set up here", KILN_CAP_REASON_WRONG_SIDE);
     if (phase == kFailed) {
         std::lock_guard lk(g_mu);
-        return no(g_detail);
+        return no(g_detail, KILN_CAP_REASON_FAULTED);
     }
     const ovstore::Status store = overlay_store::core().status();
-    if (!store.available) return no(store.why);
+    if (!store.available) return no(store.why, KILN_CAP_REASON_FAULTED);
     std::string shader;
-    if (!overlay_shader_on(&shader)) return no(shader);
+    bool choice = false;
+    if (!overlay_shader_on(&shader, &choice)) return no(shader, choice ? KILN_CAP_REASON_POLICY : KILN_CAP_REASON_FAULTED);
     if (why) why->clear();
+    if (reason) *reason = KILN_CAP_REASON_NONE;
     return true;
 }
 
 // A mod asked for something overlays can't do here: the capability row says why, and the log does once per owner.
-KilnResult refuse(KilnOwner owner, const std::string& why) {
+KilnResult refuse(KilnOwner owner, const std::string& why, uint32_t reason) {
     std::lock_guard lk(g_row_mu);
-    report_row_locked(false, why);
+    report_row_locked(false, why, reason);
     if (g_refused.emplace(owner, why).second)
         logf(KILN_LOG_WARN, "render: character overlays refused (owner %llu): %s", static_cast<unsigned long long>(owner),
              why.c_str());
@@ -167,10 +170,10 @@ KilnResult refuse(KilnOwner owner, const std::string& why) {
 }
 
 // Whether a mod may set something now. A call is itself a use of overlays: it counts while the shaders are not made.
-bool usable(std::string* why) {
+bool usable(std::string* why, uint32_t* reason) {
     const int phase = g_phase.load(std::memory_order_acquire);
     if (phase == kIdle || phase == kActive) overlay_shader_demand();
-    return compute_available(why);
+    return compute_available(why, reason);
 }
 
 void publish_targets_locked() {
@@ -563,8 +566,9 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     }
     if (!g_want_hooks.load(std::memory_order_acquire)) return;
     std::string why;
-    const bool ok = compute_available(&why);
-    report_row(ok, why);
+    uint32_t reason = KILN_CAP_REASON_NONE;
+    const bool ok = compute_available(&why, &reason);
+    report_row(ok, why, reason);
     if (!ensure_types()) return;
     const uint64_t session = client_session();
     if (session != g_pre_session) {
@@ -656,7 +660,8 @@ KilnResult KILN_CALL image_create(KilnOwner owner, const void* png, size_t size,
     if (!out || !png) return KILN_ERR_INVALID_ARGUMENT;
     *out = 0;
     if (owner_gone(owner)) return KILN_ERR_REVOKED;
-    if (std::string why; !usable(&why)) return refuse(owner, why);
+    std::string why;
+    if (uint32_t reason = 0; !usable(&why, &reason)) return refuse(owner, why, reason);
     const KilnResult rc = overlay_store::core().image_create(owner, png, size, out);
     if (rc == KILN_OK && owner_gone(owner)) {  // retired while it decoded: its cleanup may have run already
         overlay_store::core().image_destroy(owner, *out);
@@ -686,7 +691,8 @@ KilnResult KILN_CALL set(KilnOwner owner, KilnEntity entity, const KilnRenderOve
             list.push_back(to_store(l));
         }
         if (owner_gone(owner)) return KILN_ERR_REVOKED;
-        if (std::string why; !usable(&why)) return refuse(owner, why);
+        std::string why;
+        if (uint32_t reason = 0; !usable(&why, &reason)) return refuse(owner, why, reason);
     }
     const uint64_t session = client_session();
     std::lock_guard lk(g_mu);
@@ -720,7 +726,7 @@ KilnResult KILN_CALL status(KilnRenderOverlayStatus* out) {
     std::memset(out, 0, sizeof *out);
     out->size = sizeof *out;
     std::string why;
-    out->available = compute_available(&why) ? 1 : 0;
+    out->available = compute_available(&why, &out->reason) ? 1 : 0;
     out->shader_on = overlay_shader_on(nullptr) ? 1 : 0;
     out->tap_installed = mglow::upload_tap_installed() ? 1 : 0;
     out->staged = g_staged.load(std::memory_order_acquire) ? 1 : 0;

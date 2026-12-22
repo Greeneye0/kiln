@@ -265,17 +265,23 @@ void overlay_shader_demand() {
     }
 }
 
-bool overlay_shader_on(std::string* why) {
+bool overlay_shader_on(std::string* why, bool* choice) {
     const auto off = [&](const std::string& text) {
         if (why) *why = text;
         return false;
     };
+    if (choice) *choice = false;
     {
         std::lock_guard<std::mutex> lk(g_mu);
-        if (!g_overlay_off.empty()) return off(g_overlay_off);
+        if (!g_overlay_off.empty()) {
+            if (choice) *choice = g_overlay_switch == 0;  // switched off, not refused
+            return off(g_overlay_off);
+        }
         const bool wanted = g_overlay_switch == 1 || g_overlay_demand.load(std::memory_order_acquire);
+        if (choice) *choice = !wanted || (g_overlay_decided && !g_overlay_link);
         if (!wanted) return off("no installed mod uses character overlays");
         if (g_overlay_decided && !g_overlay_link) return off(kRestart);
+        if (choice) *choice = false;
     }
     if (!g_mesh_glow_watch.load(std::memory_order_relaxed) && !g_linked.load(std::memory_order_acquire) &&
         g_presents.load(std::memory_order_relaxed) >= kPresentsWatched)

@@ -669,7 +669,9 @@ typedef struct KilnRenderOverlayStatus {
     uint32_t images;        /* distinct images held */
     uint32_t pages;         /* table pages (256 characters each) */
     uint64_t uploads;       /* RenderInstanceData uploads written by the tap */
-    char detail[160];       /* why overlays are off or faulted, NUL-terminated; "" when ready */
+    uint32_t reason;        /* KILN_CAP_REASON_*: NONE when available, POLICY when nothing is wrong (no mod uses overlays,
+                             * switched off, or a restart is needed), WRONG_SIDE, else FAULTED */
+    char detail[156];       /* why overlays are off or faulted, NUL-terminated; "" when ready */
 } KilnRenderOverlayStatus;  /* 192 bytes */
 
 typedef struct KilnRenderApi {
@@ -875,7 +877,8 @@ static_assert(offsetof(KilnRenderApi, overlay_image_create) == 384 && offsetof(K
 static_assert(sizeof(KilnRenderOverlayLayer) == 64 && offsetof(KilnRenderOverlayLayer, image) == 8 &&
               offsetof(KilnRenderOverlayLayer, from) == 40 && offsetof(KilnRenderOverlayLayer, start_ms) == 48,
               "KilnRenderOverlayLayer is 64 bytes");
-static_assert(sizeof(KilnRenderOverlayStatus) == 192 && offsetof(KilnRenderOverlayStatus, uploads) == 24,
+static_assert(sizeof(KilnRenderOverlayStatus) == 192 && offsetof(KilnRenderOverlayStatus, uploads) == 24 &&
+                  offsetof(KilnRenderOverlayStatus, reason) == 32,
               "KilnRenderOverlayStatus is 192 bytes");
 static_assert(sizeof(KilnRenderGlow) == 32 && offsetof(KilnRenderGlow, intensity) == 12 &&
               offsetof(KilnRenderGlow, reserved) == 28, "KilnRenderGlow is 32 bytes");
