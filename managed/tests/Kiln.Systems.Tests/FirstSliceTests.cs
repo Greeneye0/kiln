@@ -252,6 +252,13 @@ public sealed class FirstSliceTests
 
         [System.Runtime.InteropServices.DllImport("kernel32")] private static extern uint GetCurrentThreadId();
         [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "gettid")] private static extern int GetTid();
-        private static long CurrentThread() => OperatingSystem.IsWindows() ? GetCurrentThreadId() : GetTid();
+        [System.Runtime.InteropServices.DllImport("libc")] private static extern int pthread_threadid_np(nint thread, out ulong id);  // macOS has no gettid
+        private static long CurrentThread()
+        {
+            if (OperatingSystem.IsWindows()) return GetCurrentThreadId();
+            if (!OperatingSystem.IsMacOS()) return GetTid();
+            Assert.Equal(0, pthread_threadid_np(0, out var id));
+            return (long)id;
+        }
     }
 }
