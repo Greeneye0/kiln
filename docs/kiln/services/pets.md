@@ -234,7 +234,12 @@ and only catches up (`ClearanceMappingUnverified`). Catch-up puts the body on va
 4 footprint points, a floor spread of at most 0.5 m, a clear column, no entity origin within 2.5 m but the owner's and
 the pet's own, or, where every spot has one, none within 1.25 m: a stone or a fallen branch is an entity too; the same check places a summoned body, an anchor and a revived body), and only with the broker's
 authority, then checks that it settled (within 1 m after 0.5 s); one that does not settle stops and waits 10 s before
-another checked try. Stay holds
+another checked try. A search that finds no
+ground, a refused teleport and a refused route wait 1 s before the next one (a route sooner when an owner on the ground
+walks on), and a catch-up that settled starts the time without a route afresh. **No catch-up while the owner is in the
+air** (gliding, falling or flying, also on a ride seat whose body is; the rule guards and villager follows go by), in any
+movement mode: the pet waits on the ground (a brain's or the guard's walk goes on), the time without a route stands still,
+and the first step after the landing catches up a pet that is still too far. Stay holds
 with zero input. EngineGuard sends the game's own guard event (Kiln.Creatures' keeper is not run beside it). Attack hands
 the body to the game's AI under PetCombat with the target preferred; a target that is gone or dead puts the pet back on
 follow.

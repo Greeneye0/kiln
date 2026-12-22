@@ -3,7 +3,8 @@
 // finds (QueryInput) or lets the game's own guard keep it near (EngineGuard); Stay holds it with zero input; Attack hands
 // the body to the game's AI under the PetCombat lease with the target preferred. Every write is checked against the
 // broker's authority right before it (Pending, Preempted: nothing is written). A far or stuck pet is put next to its owner
-// on validated ground when its definition allows catch-up, else it stops. Never a fly, jump, swim or door segment.
+// on validated ground when its definition allows catch-up, else it stops; never while the owner is in the air. A search or a
+// request that failed waits before the next one. Never a fly, jump, swim or door segment.
 using System.Numerics;
 
 namespace Kiln;
@@ -36,6 +37,9 @@ internal interface IPetMover
     void Attack(PetBody body, EntityId target);
     /// <summary>The target is still there and alive.</summary>
     bool TargetAlive(EntityRef target);
+    /// <summary>The owner is in the air (gliding, falling or flying, also on a mount that is): no catch-up, a spot beside
+    /// it would be in the air too.</summary>
+    bool OwnerInAir(EntityId owner);
 }
 
 internal sealed class PetFollower
@@ -58,6 +62,11 @@ internal sealed class PetFollower
     private (WorldPosition To, double At)? _catchUp;
     private double _catchUpBlockedUntil = double.NegativeInfinity;
     internal const double CatchUpBackoffSeconds = 10;
+    /// <summary>The wait after a failed search or request (no safe ground, a refused teleport, no route) before the next one:
+    /// each is world work, never repeated every step.</summary>
+    internal const double RetrySeconds = 1;
+    private double _routeRetryAt = double.NegativeInfinity;
+    private string? _routeRefusal;
     private bool _stopped;
 
     /// <summary>The most one step counts toward the stuck and no-route times: a server stall (a long save, a loaded host)
@@ -88,7 +97,8 @@ internal sealed class PetFollower
     public void Step(PetRecord p, PetDefinition def, PetOwner owner, IPetMover m, double now)
     {
         if (p.Body is not { } body) return;
-        _tried += double.IsNaN(_lastNow) ? 0 : Math.Clamp(now - _lastNow, 0, MaxStepSeconds);
+        var step = double.IsNaN(_lastNow) ? 0 : Math.Clamp(now - _lastNow, 0, MaxStepSeconds);
+        _tried += step;
         _lastNow = now;
         TargetEnded = false;
         if (def.Movement.Mode == PetMovementMode.Brain)
@@ -159,11 +169,12 @@ internal sealed class PetFollower
             return;
         }
         Limited = null;
-        Plan(body, at.Value, owner.Position, clearance, def, m, now);
+        Plan(body, at.Value, owner, clearance, def, m, now);
         if (_route is null)
         {
             Halt(body, m);
             if (double.IsNaN(_noRouteSince)) _noRouteSince = _tried;
+            else if (m.OwnerInAir(owner.Entity.Id)) _noRouteSince += step;   // no route to an owner in the air: that time does not count
             if (def.Movement.AllowCatchUp && _tried - _noRouteSince >= def.Movement.StuckSeconds) CatchUp(body, owner, def, m, now);
             return;
         }
@@ -200,6 +211,7 @@ internal sealed class PetFollower
         Forget(m);
         _route = null;
         _noRouteSince = double.NaN;
+        _routeRetryAt = double.NegativeInfinity;
         _progressFrom = at;
         _progressAt = now;
         Halt(body, m);
@@ -212,7 +224,7 @@ internal sealed class PetFollower
         _stopped = true;
     }
 
-    private void Plan(PetBody body, WorldPosition from, WorldPosition owner, PetClearanceProfile clearance, PetDefinition def, IPetMover m, double now)
+    private void Plan(PetBody body, WorldPosition from, PetOwner owner, PetClearanceProfile clearance, PetDefinition def, IPetMover m, double now)
     {
         if (_ticket is { } t)
         {
@@ -220,18 +232,26 @@ internal sealed class PetFollower
             _ticket = null;
             _inFlight = Math.Max(0, _inFlight - 1);
             _route = done.Route is { Points.Count: > 0 } r ? r : null;
-            Limited = done.Refusal;
+            Limited = _routeRefusal = done.Refusal;
+            _routeRetryAt = _route is null ? now + RetrySeconds : double.NegativeInfinity;
             _wp = 0;
             return;
         }
-        var stale = _route is null || owner.DistanceTo(_routeTarget) > ReplanMeters || now - _routeAt >= def.Movement.RepathSeconds;
+        var moved = owner.Position.DistanceTo(_routeTarget) > ReplanMeters;
+        var stale = _route is null || moved || now - _routeAt >= def.Movement.RepathSeconds;
         if (!stale || _inFlight >= MaxInFlight) return;
-        if (from.DistanceTo(owner) > MaxSeparation) return;   // farther than a request's cap: catch-up decides
-        var ticket = m.RequestPath(body, from, owner, clearance);
+        if (from.DistanceTo(owner.Position) > MaxSeparation) return;   // farther than a request's cap: catch-up decides
+        // after a refusal: again in RetrySeconds, sooner only when an owner on the ground has walked on
+        if (now < _routeRetryAt && !(moved && !m.OwnerInAir(owner.Entity.Id)))
+        {
+            Limited = _routeRefusal;
+            return;
+        }
+        var ticket = m.RequestPath(body, from, owner.Position, clearance);
         if (ticket is null) return;
         _ticket = ticket;
         _inFlight++;
-        _routeTarget = owner;
+        _routeTarget = owner.Position;
         _routeAt = now;
     }
 
@@ -285,18 +305,32 @@ internal sealed class PetFollower
         // a teleport moves the body: only with the broker's authority (never while a rider's lease preempts the pet's, nor
         // while its base lease is Pending), checked right before it like every input write
         if (!m.CanDrive(body)) return;
+        if (m.OwnerInAir(owner.Entity.Id))
+        {
+            // the pet waits on the ground and is caught up once the owner is down; a brain's or the guard's walk goes on
+            if (def.Movement.Mode == PetMovementMode.QueryInput)
+            {
+                Forget(m);
+                _route = null;
+                Halt(body, m);
+            }
+            Limited = "OwnerInAir: no catch-up while the owner is in the air";
+            return;
+        }
         Forget(m);
         _route = null;
         Halt(body, m);
-        if (now < _catchUpBlockedUntil) return;   // the last one did not settle: wait before another checked try
+        if (now < _catchUpBlockedUntil) return;   // the last try failed or did not settle: wait before another checked one
         var spot = m.SafeGround(owner.Position, 2, 4, def, owner.Entity.Id, body.Entity.Id);
         if (spot is null)
         {
+            _catchUpBlockedUntil = now + RetrySeconds;
             Limited = "NoSafeGround: no validated spot near the owner to catch up to";
             return;
         }
         if (!m.Teleport(body, spot.Value))
         {
+            _catchUpBlockedUntil = now + RetrySeconds;
             Limited = "CatchUpRefused: the teleport was refused";
             return;
         }
@@ -312,6 +346,8 @@ internal sealed class PetFollower
         {
             _catchUp = null;
             Limited = null;
+            _noRouteSince = double.NaN;   // beside its owner: only a new stretch without a route counts
+            _routeRetryAt = double.NegativeInfinity;
             _progressFrom = at;
             _progressAt = now;
             return;

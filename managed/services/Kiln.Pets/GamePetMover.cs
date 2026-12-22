@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // IPetMover in a game: the broker's authority from the pet's leases, input through the body's ActorInput (offsets from the
 // game's reflection, as Kiln.Blocks' brains write it), routes from kiln.queries (walk-only accepted), catch-up through
-// Kiln.World's teleport to a validated spot, the game's guard and threat for EngineGuard and attack orders.
+// Kiln.World's teleport to a validated spot, the game's guard and threat for EngineGuard and attack orders, kiln.players'
+// states and Kiln's ride seats for an owner in the air.
 using System.Numerics;
 
 namespace Kiln;
@@ -153,6 +154,12 @@ internal sealed class GamePetMover : IPetMover
         }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException) { }
     }
+
+    public bool OwnerInAir(EntityId owner) => InAir(owner, RideSeats.BodyOf, CatchUpAir.InAir);
+
+    /// <summary>The rule guards and villager follows go by (<see cref="CatchUpAir"/>), asked of the mount for an owner in a
+    /// ride seat: a rider never stands on the ground itself, its mount says whether they fly.</summary>
+    internal static bool InAir(EntityId owner, Func<EntityId, EntityId?> mountOf, Func<EntityId, bool> airborne) => airborne(mountOf(owner) ?? owner);
 
     public bool TargetAlive(EntityRef target)
     {
