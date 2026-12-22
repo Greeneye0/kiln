@@ -103,7 +103,7 @@ for this pet; the down itself cannot be refused. `PetDownedEvent` comes only aft
     Task<PetResult> Grant(CharacterKey owner, string definition, PetRequest request); // a character, also offline
     Task<PetResult> Summon(PlayerRef owner, PetId pet, PetRequest request);    // pets.summon
     Task<PetResult> Dismiss(PlayerRef owner, PetId pet, PetRequest request);
-    Task<PetResult> Command(PlayerRef owner, PetId pet, PetOrder order, EntityRef target, PetRequest request); // pets.follow (+ pets.fight for Attack)
+    Task<PetResult> Command(PlayerRef owner, PetId pet, PetOrder order, EntityRef target, PetRequest request); // pets.follow (+ pets.fight for Attack); may wait for the body
     Task<PetResult> Revive(PlayerRef owner, PetId pet, PetRequest request, ItemSelection? selection = null);  // pets.downed
     Task<PetResult> CancelRevive(PlayerRef owner, PetId pet, Guid reviveRequest, PetRequest request);
     Task<PetResult> Release(PlayerRef owner, PetId pet, PetRequest request);   // pets.records
@@ -213,13 +213,25 @@ A body is spawned transient (never saved), on the players' side, at its level an
 both the broker (a **PetStay preparation lease**) and the native guard (a **Staging** row: invulnerable, harmless, never
 a semantic down). It is the pet's only once the broker's same-owner replacement to the final base role is Active
 (`PetFollow`, or `EngineGuard` for that movement mode) and its health is initialized (5 s, else `BodyNotReady` and the
-body goes). Orders move the base lease (Follow, Stay) or add a `PetCombat` lease above it. A rider's `Ridden` lease (a
+body goes; a summon with nobody near fails that way, and the pet is not downed for it). Orders move the base lease (Follow, Stay) or add a `PetCombat` lease above it. A rider's `Ridden` lease (a
 mount service, another owner) preempts the pet's leases without a loss; the broker resumes the base lease after the ride
 with a new transition sequence; an order during the ride commits with its lease waiting. A lease of the pet's that ends
-without its asking is lost control: the body is retired and the pet goes down (never left as a wild creature).
+without its asking is lost control: the body is retired and the pet goes down (never left as a wild creature); one
+exception is below.
 What a body's setup and orders change in kiln.creatures (its faction, level and scale, an attack order's held target)
 is the defining mod's change, as every creature change is a mod's: Kiln.Pets makes it as that mod, and a pet no loaded
 mod defines gets no body (`BodyRefused`).
+
+**An order may wait for the body.** The game makes a body ready for gameplay only while a player is near it, and the
+broker grants a Follow or Stay lease on a ready body only. So an order that changes a lease while the body is not ready
+is taken (`Pets.Command` answers as for any accepted order, and `RequestedOrder` is the new order) and carried out
+later. Until then the lease the pet has goes on holding the body, the newest order wins, and Kiln looks once a second.
+A pet told to follow while it still stands under Stay is caught up to its owner as any far pet is (`AllowCatchUp`,
+`CatchUpDistance`), and takes its Follow lease once its body is ready there. An attack whose target is gone meanwhile
+ends on follow. A fight that ends with nobody near keeps the body under its `PetCombat` lease until a player is near.
+A base lease that fails as `BodyNotReady` all the same (the body went to sleep just after an order, or a ride ended
+with nobody near) is asked again and is no loss. Dismiss, release, logout, world end and a death act at once. Kiln logs
+a line when an order starts to wait and one when it is carried out.
 
 Retiring a body quarantines it first (every lease, a rider's too, loses authority at once, its root is denied), gives a
 rider two steps to get off, then destroys it; the broker retires its rows when it sees the body gone. Every try of a

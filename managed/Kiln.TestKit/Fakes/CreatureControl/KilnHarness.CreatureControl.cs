@@ -42,6 +42,9 @@ public sealed class HarnessCreatureControl
     /// Pending while it plays, and fails Quiescence after 5 s.</summary>
     public void SetBusy(EntityId body, bool busy = true) => Model.SetBusy(body.Value, busy);
 
+    // Kiln's own tests: no player is near the body (or one is again), as the native broker sees it
+    internal void SetAsleep(EntityId body, bool asleep = true) => Model.SetAsleep(body.Value, asleep);
+
     /// <summary>True while the broker holds <paramref name="body"/> (its AI-off layer and the SteeringAgent removal, in the
     /// game).</summary>
     public bool IsControlled(EntityId body) => Model.Controlled(body.Value);

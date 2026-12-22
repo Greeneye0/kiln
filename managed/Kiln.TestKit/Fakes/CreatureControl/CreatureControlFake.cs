@@ -98,6 +98,7 @@ internal sealed unsafe class CreatureControlModel
     private readonly Dictionary<ulong, Lease> _leases = [];
     private readonly Dictionary<ulong, Owner> _owners = [];
     private readonly HashSet<uint> _busy = [];
+    private readonly HashSet<uint> _asleep = [];
     private readonly HashSet<uint> _denied = [];
     private readonly List<FakeControlCall> _calls = [];
 
@@ -123,6 +124,14 @@ internal sealed unsafe class CreatureControlModel
         lock (_lock)
             if (busy) _busy.Add(entity);
             else _busy.Remove(entity);
+    }
+
+    // no player near the body: not ready for gameplay (an entry waits, as for a busy one, and ends BodyNotReady)
+    public void SetAsleep(uint entity, bool asleep)
+    {
+        lock (_lock)
+            if (asleep) _asleep.Add(entity);
+            else _asleep.Remove(entity);
     }
 
     public bool Controlled(uint entity)
@@ -504,12 +513,14 @@ internal sealed unsafe class CreatureControlModel
                         Notify(want);
                     }
                 }
-                if (!AiRole(want.Role) && _busy.Contains(entity))
+                if (!AiRole(want.Role) && (_busy.Contains(entity) || _asleep.Contains(entity)))
                 {
                     if (_step - b.QuiesceSince >= QuiescenceSteps)
                     {
                         b.Target = 0;
-                        End(want, CreatureControlAbi.Failed, CreatureControlAbi.TimedOut, "Quiescence: the body's current action did not end within 5 s");
+                        End(want, CreatureControlAbi.Failed, CreatureControlAbi.TimedOut, _asleep.Contains(entity)
+                            ? "BodyNotReady: the body is not ready for gameplay (no player near?) after 5 s"
+                            : "Quiescence: the body's current action did not end within 5 s");
                     }
                     else b.TargetSince = _step + 1;  // the removal is queued at the first quiet Pre, checked at the next
                     continue;

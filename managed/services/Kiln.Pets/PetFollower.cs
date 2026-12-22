@@ -131,11 +131,21 @@ internal sealed class PetFollower
         if (p.Order == PetOrder.Attack)
         {
             Forget(m);
-            if (!m.Fighting(body)) return;   // admitted, not yet the body's winner: the AI takes it once Active
+            // the target first: an attack also ends while it waits for its body (PetControl) or for the lease to win
             if (!m.TargetAlive(p.Target))
             {
                 TargetEnded = true;
                 _attacking = EntityRef.None;
+                return;
+            }
+            if (!m.Fighting(body))
+            {
+                // waiting for its body, or admitted and not yet the winner: a walk stops here (its input would stay on)
+                if (_route is not null)
+                {
+                    _route = null;
+                    Halt(body, m);
+                }
                 return;
             }
             if (_attacking != p.Target)

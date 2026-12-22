@@ -71,5 +71,7 @@
     <InternalsVisibleTo Include="Kiln.Blocks.Tests" Condition="'$(KilnProductTests)' == 'true'" />
     <!-- Kiln's own unit tests build their KilnTest fixture on the shared fakes (Shared/UnitTestFakes.cs). -->
     <InternalsVisibleTo Include="Kiln.Api.Tests" />
+    <!-- Kiln.Pets' tests put a body to sleep on the broker's fake (FarOrderTests) -->
+    <InternalsVisibleTo Include="Kiln.Pets.Tests" />
   </ItemGroup>
 </Project>

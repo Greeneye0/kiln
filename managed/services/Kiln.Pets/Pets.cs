@@ -327,6 +327,9 @@ public static partial class Pets
     /// request id.</exception>
     /// <exception cref="KilnUnavailableException"><c>pets.follow</c> is off, or <c>pets.fight</c> for an attack.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <remarks>A body with no player near it is not ready for gameplay. An order to such a pet may wait: it is Ok, and
+    /// <see cref="PetSnapshot.RequestedOrder"/> is the new order at once, but it is carried out once the body is ready
+    /// again (the newest order wins).</remarks>
     /// <example><code>
     /// await Pets.Command(player, pet, PetOrder.Stay, EntityRef.None, PetRequest.New());
     /// await Pets.Command(player, pet, PetOrder.Attack, target, PetRequest.New());     // target: an EntityRef

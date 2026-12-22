@@ -31,8 +31,9 @@ internal sealed class FakeMover : IPetMover
         public int Left = pending;
     }
 
-    public bool CanDrive(PetBody body) => Drive;
-    public bool Fighting(PetBody body) => Fight;
+    public Func<PetBody, bool>? Driver, Fighter;   // FarOrderTests: the body's real leases answer
+    public bool CanDrive(PetBody body) => Driver?.Invoke(body) ?? Drive;
+    public bool Fighting(PetBody body) => Fighter?.Invoke(body) ?? Fight;
     public WorldPosition? Position(PetBody body) => At.TryGetValue(body.Entity.Id.Value, out var p) ? p : null;
     public void Write(PetBody body, Vector3 move, Vector3 look, uint speed) => Writes.Add((move, speed));
 
@@ -523,6 +524,19 @@ public sealed class FollowTests : IDisposable
         _m.TargetAlive = false;
         Step();
         Assert.True(_f.TargetEnded);
+    }
+
+    [Fact]
+    public void A_walk_stops_while_an_attack_order_has_no_fight_yet()
+    {
+        Step(2);
+        Assert.Equal(PetFollower.Run, _m.Writes[^1].Speed);
+        _pet.Order = PetOrder.Attack;   // it waits for its body: the lease that drives it now stays
+        _pet.Target = new EntityRef(new EntityId(4000), 9);
+        _m.Writes.Clear();
+        Step(3);
+        Assert.Equal((Vector3.Zero, PetFollower.Stop), Assert.Single(_m.Writes));
+        Assert.Empty(_m.Attacks);
     }
 
     [Fact]
