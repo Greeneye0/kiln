@@ -26,8 +26,9 @@ export function HistoryWindow({ win }: { win: Extract<Win, { kind: "history" }> 
   useEffect(() => {
     if (told || !q.data?.length) return;
     setTold(true);
-    const ids = q.data.map((e) => e.id);
     const server = api.serverOf(at.profile);
+    // (a server's half-loaded update stays above its list until it is answered there, with its offer to take it all back)
+    const ids = q.data.filter((e) => e.server?.state !== "half").map((e) => e.id);
     void (server ? api.serverTold(server, ids) : api.told(ids)).then(() => qc.invalidateQueries({ queryKey: [ROWS_KEY] })).catch(() => {});
   }, [q.data, told, qc, at.profile]);
 

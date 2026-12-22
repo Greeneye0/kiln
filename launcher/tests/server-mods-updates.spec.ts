@@ -593,6 +593,10 @@ test("half a group loads: the page says which mod did not, and takes the whole u
   await expect(report).toContainText("Only part of the update loaded. These did not: Ember Lamps (it asks for a newer Kiln)");
   await expect(guard).toContainText("1.1.0");
   await expect(lamps).toContainText("1.2.0");
+  // looking at What changed does not answer it: the warning and its button stay
+  await page.getByTestId("what-changed").click();
+  await expect(page.getByTestId("history-entry").first()).toContainText("Ember Lamps (it asks for a newer Kiln)");
+  await page.keyboard.press("Escape");
   await report.getByTestId("server-take-all").click();
   await expect(toastWith(page, "Going back at the next restart:")).toBeVisible();
   await expect(report).toHaveCount(0);
