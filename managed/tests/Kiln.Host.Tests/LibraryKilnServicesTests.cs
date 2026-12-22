@@ -114,6 +114,45 @@ public sealed class LibraryKilnServicesTests : ModsFixture
         Assert.Empty(host.OwnerIds.Values.Where(o => o.Contains("orchard")));
     }
 
+    // As Kiln.Sdk stamps a mod: the Kiln build it was compiled against.
+    private static string BuiltWith(string manifest, string version)
+    {
+        var json = JsonNode.Parse(manifest)!.AsObject();
+        json["kilnBuild"] = new JsonObject { ["version"] = version, ["created"] = "2026-12-22T10:00:00Z" };
+        return json.ToJsonString();
+    }
+
+    private static readonly KilnBuild Release = new("1.0.0+20270110.def5678", "2027-01-10T10:00:00Z");
+
+    [Fact]
+    public void AServiceMissingFromALibraryBuiltWithABetaNamesTheBeta()
+    {
+        var service = KilnServiceAssemblies.Names.First(n => !File.Exists(Path.Combine(AppContext.BaseDirectory, n + ".dll")));
+        Archive("orchard", BuiltWith(OrchardProviderJson(), "1.0.0+20261222.abc1234.beta.2"), ("Orchard.dll", Entry(true, "Kiln.Vfx", service).Bytes));
+        var host = new FakeHost();
+        using var manager = NewManager(host, Options(build: Release));
+        manager.LoadAll();
+        Assert.Empty(manager.Mods);
+        Assert.StartsWith($"Error: orchard uses {service}.dll, which runtime 1.0.0+20270110.def5678 doesn't have. " +
+            "Likely reason: it was built with 1.0.0 beta 2; build it again for 1.0.0", Assert.Single(host.Lines, l => l.Contains(service)));
+    }
+
+    [Theory]
+    [InlineData("1.0.0+20261222.abc1234.beta.2", "orchard failed on a missing or changed member. Likely reason: it was built with 1.0.0 beta 2; build it again for 1.0.0")]
+    [InlineData("1.0.0+20270110.def5678", "mod orchard 1.0.0: library construction failed. Check the entry type and its compatible bindings.")]
+    public void ALibraryWhoseOwnTypeNoLongerFitsNamesTheBetaItWasBuiltWith(string built, string said)
+    {
+        // The entry type of this assembly has a constructor without a body: the runtime's words are those for a type of the
+        // mod's own that lacks a member Kiln added, and name nothing of Kiln's.
+        Archive("orchard", BuiltWith(OrchardProviderJson(), built), ("Orchard.dll", Entry(true).Bytes));
+        var host = new FakeHost();
+        using var manager = NewManager(host, Options(build: Release));
+        manager.LoadAll();
+        Assert.Empty(manager.Mods);
+        Assert.True(host.Has("Error: " + said), host.Dump());
+        Assert.Empty(host.OwnerIds.Values.Where(o => o.Contains("orchard")));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -162,9 +201,9 @@ public sealed class LibraryKilnServicesTests : ModsFixture
         Assert.All(manager.Mods, m => Assert.Equal(0, m.Faults));
     }
 
-    private static ModManagerOptions Options(ManifestSide side = ManifestSide.Server) => new()
+    private static ModManagerOptions Options(ManifestSide side = ManifestSide.Server, KilnBuild? build = null) => new()
     {
-        KilnVersion = "0.2.0-dev.33.27", Side = side, Libraries = LibraryInstallation.Installed,
+        KilnVersion = "0.2.0-dev.33.27", Side = side, Libraries = LibraryInstallation.Installed, KilnBuild = build,
     };
 
     private void Pack(string sample, Action<JsonObject>? change = null)

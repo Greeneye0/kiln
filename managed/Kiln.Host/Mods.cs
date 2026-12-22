@@ -840,7 +840,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         // A service this Kiln does not ship: said before any of its code runs, not by an exception in the middle of OnLoad.
         if (candidate.LibraryImage is { } image && ModLoadContext.MissingService(image.Services) is { } service)
         {
-            error = NewerRuntime.Explain(manifest.Id, service + ".dll", RuntimeName, manifest.BuiltWith);
+            error = NewerRuntime.Explain(manifest.Id, service + ".dll", RuntimeName, manifest.BuiltWith, _options.KilnBuild);
             if (candidate.Package is null) _host.Log(LogLevel.Error, error);  // a package's failure is logged once, by its caller
             return false;
         }
@@ -955,13 +955,15 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         }
         catch (Exception e)
         {
-            // its types reach for a Kiln member, type or assembly this runtime lacks: built against a newer Kiln
-            if (publication is not null && NewerRuntime.MissingKilnMember(e) is null)
+            // its types reach for a Kiln member, type or assembly this runtime lacks (built against a newer Kiln), or it was built
+            // with another beta and a member it knows has changed: that is the reason to name, for a library as for any mod
+            var reason = NewerRuntime.Reason(manifest.Id, e, RuntimeName, manifest.BuiltWith, _options.KilnBuild);
+            if (publication is not null && reason is null)
             {
                 error = $"mod {manifest.Id} {manifest.Version}: library construction failed. Check the entry type and its compatible bindings.";
                 LogLibraryDiagnostic(LogLevel.Error, error);
             }
-            else if (NewerRuntime.Reason(manifest.Id, e, RuntimeName, manifest.BuiltWith, _options.KilnBuild) is { } reason)
+            else if (reason is not null)
             {
                 error = reason;
                 _host.Log(LogLevel.Error, $"{error} ({e.GetType().Name}: {e.Message})");
