@@ -52,7 +52,7 @@ struct UiCtx {
     bool leave_layer = false;
     uint32_t grid[2] = {10, 10};
     bool grid_released = false;
-    uint16_t commands[64][16] = {};
+    uint16_t commands[1024][16] = {};  // room for a frame's every map draw
     bool skip_command = false, wrong_scissor = false, unbound = false, binding_failed = false;
     uintptr_t windows[3] = {}, window[11] = {};
     uint8_t root[0x200] = {};
@@ -65,9 +65,10 @@ struct UiCtx {
     uintptr_t rect_data = 0;  // the scissor rectangles' slice: {rect_data, rectangles, rect_capacity, rect_change}
     uint64_t rectangles = 1;
     uint64_t rect_capacity = 4096;
-    uintptr_t rect_change = 0;
+    // as the game's: the list has its grow function, which refuses (the renderer reserves it fixed, map-canvas.json)
+    uintptr_t rect_change = kChange;
     std::vector<std::array<float, 4>> rect_store = std::vector<std::array<float, 4>>(4096);
-    std::vector<std::array<float, 4>> grown_rects = std::vector<std::array<float, 4>>(8192);
+    uint64_t game_rects = 1;  // what the game's own UI has in the list when the canvases' turn comes, each frame
     bool no_rect = false, wrong_index = false, clipped_out = false;
     bool partial = false;
     int parts = 4;  // the parts MapCanvasDraw's 0xd20ab0 draws, each between its own ClipPush and ClipPop
@@ -104,16 +105,17 @@ struct UiCtx {
         rect_data = reinterpret_cast<uintptr_t>(rect_store.data());
     }
     // The game's append at 0x11f2a9b, 0x11f35a9 and 0x11f360d: past capacity it calls the change function (here: the
-    // slice moves into `grown`, which holds `room` elements) or, with none, either reports the game's fatal error
-    // ("Cannot increase slice capacity", 0x8a75f0 never returns) or falls back (`fallback`: the scissor rectangles).
+    // slice moves into `grown`, which holds `room` elements) or, with none, reports the game's fatal error ("Cannot
+    // increase slice capacity", 0x8a75f0 never returns). `fallback`: the scissor rectangles, whose change function
+    // refuses to grow the renderer's list, so a full list gives the default scissor.
     // Within capacity it stores at data + count * size without a test: missing or unmapped storage faults.
     enum class Append { stored, fallback, fatal };
     Append append(uintptr_t header, size_t size, const void* value, void* grown, uint64_t room, bool fallback) {
         struct Slice { uintptr_t data; uint64_t count, capacity; uintptr_t change; } sl{};
         std::memcpy(&sl, reinterpret_cast<const void*>(header), sizeof sl);
         if (sl.count + 1 > sl.capacity) {
+            if (fallback) return Append::fallback;
             if (!sl.change) {
-                if (fallback) return Append::fallback;
                 fatal = "a full slice without a change function";
                 return Append::fatal;
             }
@@ -142,7 +144,7 @@ struct UiCtx {
         for (int part = 0; part < parts; ++part) {
             const float r[4] = {0, 0, 1, 1};
             if (append(clips_header(), sizeof r, r, grown_clips, 8, false) == Append::fatal) return false;
-            const auto rect = append(rects_header(), sizeof r, r, grown_rects.data(), grown_rects.size(), true);
+            const auto rect = append(rects_header(), sizeof r, r, nullptr, 0, true);
             if (rect == Append::fatal) return false;
             if (rect == Append::fallback) {
                 fatal = "a part of the map drawn on the default scissor (outside the canvas)";
@@ -242,8 +244,7 @@ bool fake_call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
         if (!g_ui.partial) {
             uint16_t index = 0;  // the default scissor (the fallback at 0x11f35fa)
             const auto rect = g_ui.no_rect ? UiCtx::Append::fallback
-                                           : g_ui.append(g_ui.rects_header(), sizeof r, r.data(), g_ui.grown_rects.data(),
-                                                         g_ui.grown_rects.size(), true);
+                                           : g_ui.append(g_ui.rects_header(), sizeof r, r.data(), nullptr, 0, true);
             if (rect == UiCtx::Append::fatal) return false;
             if (rect == UiCtx::Append::stored) index = static_cast<uint16_t>(g_ui.rectangles - 1);
             if (g_ui.no_rect) index = static_cast<uint16_t>(g_ui.rectangles);  // a failed allocation's stale index
@@ -290,7 +291,7 @@ bool fake_call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
         if (auto mid = ctl::mid_at(kGrid)) mid(&grid, nullptr);
         g_ui.grid_released = grid.r12 == reinterpret_cast<uintptr_t>(g_ui.grid) && (grid.rflags & ~0x40u) == 0x202;
         if (submit_terrain && !(grid.rflags & 0x40)) {
-            if (!g_ui.skip_command && g_ui.list[4] < 64) {
+            if (!g_ui.skip_command && g_ui.list[4] < std::size(g_ui.commands)) {
                 auto& cmd = g_ui.commands[g_ui.list[4]++];
                 cmd[0] = 0x180;
                 cmd[10] = static_cast<uint16_t>(g_mc.material[0]);
@@ -325,6 +326,7 @@ bool fake_call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
 }
 
 bool live_world = true;
+size_t end_world_after = 0;  // the world ends once this many map draws are done (0: it stays)
 void install() {
     env().map_readable_span = [](uintptr_t start, size_t bytes) {
         const auto rows = reinterpret_cast<uintptr_t>(g_mc.lod.rows);
@@ -334,7 +336,7 @@ void install() {
     };
     env().map_world = [](uint64_t* session, bool* live) {
         *session = fake::client.session;
-        *live = live_world && *session != 0;
+        *live = live_world && *session != 0 && !(end_world_after && drawn.size() >= end_world_after);
         return fake::have_client;
     };
     env().call_map_canvas = [](uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) { return fake_call(fn, a, b, c); };
@@ -390,6 +392,7 @@ void measured() {
 
 void reset() {
     live_world = submit_terrain = true;
+    end_world_after = 0;
     lay::reset();  // the control's and the layers' measured clients, map_reset_for_tests
     measured();
     ctl::unqualified.clear();
@@ -439,6 +442,8 @@ void inner(void*, void*) {
 void frame(FakeGame& g) {
     g_game = &g;
     fake::screen.frame = g_frame++;  // the last completed frame while this one runs
+    g_ui.rectangles = g_ui.game_rects;  // the game empties its lists each frame and draws its own UI first
+    g_ui.list[4] = 0;                   // ... and the draw commands with them
     alignas(8) uint8_t state[16] = {};
     const uintptr_t data = reinterpret_cast<uintptr_t>(state);
     FakeGame::put(g.sys, 0x80, reinterpret_cast<uintptr_t>(&data));  // sys10 + ui/sys.data
@@ -756,6 +761,13 @@ void round_canvas() {
     CHECK(mapcanvas::round_pieces(huge, p) == mapcanvas::kRoundPieces, "any size: at most 25 pieces");
     const float none[4] = {0, 0, 0, 10}, bad[4] = {0, 0, NAN, 10};
     CHECK(!mapcanvas::round_pieces(none, p) && !mapcanvas::round_pieces(bad, p), "no pieces for a clip without area");
+    bool counted = !mapcanvas::round_count(none) && !mapcanvas::round_count(bad);
+    for (float w = 1; w < 400; w += 7)
+        for (float h = 1; h < 400; h += 13) {
+            const float r[4] = {3, 5, w, h};
+            counted = counted && mapcanvas::round_count(r) == mapcanvas::round_pieces(r, p);
+        }
+    CHECK(counted, "round_count is what round_pieces writes, at every size");
     // neighbouring strips share their edge exactly (no seam between two scissors)
     n = mapcanvas::round_pieces(square, p);
     CHECK(p[1][1] + p[1][3] == p[0][1] && p[3][1] + p[3][3] == p[1][1] && p[2][1] == p[0][1] + p[0][3] &&
@@ -1644,7 +1656,7 @@ void scissor_entries() {
         fake::tick();
         if (mode == 0) g_ui.no_rect = true;  // the game can push its fallback index after allocation fails
         if (mode == 1) g_ui.wrong_index = true;
-        if (mode == 2) g_ui.rectangles = 65536;  // the index is only 16 bits
+        if (mode == 2) g_ui.game_rects = 65536;  // the index is only 16 bits
         if (mode == 3) g_ui.clipped_out = true;
         frame(g);
         CHECK(drawn.empty() && info(h).state != KILN_MAP_CANVAS_DRAWN && info(h).reason[0] &&
@@ -1677,6 +1689,251 @@ void retired_scissor_storage() {
     }
 }
 
+// The frame's draw limit (0.2.0-dev.33.27). The game's renderer holds 1,024 clip rectangles a frame and does not grow
+// the list (map-canvas.json). ClipPush adds one and so does each of MapCanvasDraw's parts, and none is taken back before
+// the next frame: a map draw costs up to 5, so a rectangle canvas 5 and a 280-unit round one (25 pieces) 125. Kiln
+// leaves 128 of the list for what the game draws after the canvases.
+constexpr uint64_t kListRects = 1024, kForGame = 128, kRoundCost = 125, kRectCost = 5;
+constexpr uint32_t kHeldFrames = 300;  // how long the game's recent use of the list counts against the canvases
+
+struct Limit {
+    bool fresh = (reset(), true);  // before the game's fake is made
+    FakeGame g;
+    std::vector<KilnHandle> h;
+    Limit() {
+        g_ui.rect_capacity = kListRects;
+        g_hud = ctl::kInGame;
+        fake::logs.clear();
+    }
+    void add(KilnOwner owner, bool round, uint32_t flags = 0, float x = 20) {
+        KilnHandle handle = 0;
+        auto d = desc("Canvas", {0, 0, 100, 100}, x, 20, 280, 280, flags | (round ? KILN_MAP_CANVAS_ROUND : 0));
+        CHECK(map_table()->canvas_create(owner, &d, &handle) == KILN_OK, "canvas %zu", h.size());
+        h.push_back(handle);
+        fake::tick();
+    }
+    // the next UI frame, the game's own UI having `used` rectangles in the list when the canvases' turn comes
+    void next(uint64_t used) {
+        calls.clear();
+        drawn.clear();
+        pushes.clear();
+        g_ui.game_rects = used;
+        frame(g);
+    }
+    // ... with `room` rectangles left for the canvases
+    void room(uint64_t room) { next(kListRects - kForGame - room); }
+    // the pieces each canvas drew, in creation order ("25 25 0")
+    std::string pieces() const {
+        std::string out;
+        for (KilnHandle handle : h) {
+            const std::string node = "kilnMapCanvas" + std::to_string(handle) + ".3";
+            int n = 0;
+            for (const auto& d : drawn) n += d.node == node;
+            out += (out.empty() ? "" : " ") + std::to_string(n);
+        }
+        return out;
+    }
+    bool limited(size_t i) const {
+        const KilnMapCanvasInfo c = info(h[i]);
+        return c.state == KILN_MAP_CANVAS_WAITING && c.why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY &&
+               std::strstr(c.reason, "draw limit") != nullptr;
+    }
+    bool shown(size_t i) const {
+        const KilnMapCanvasInfo c = info(h[i]);
+        return c.state == KILN_MAP_CANVAS_DRAWN && c.why == KILN_MAP_CANVAS_WHY_NONE && !c.reason[0];
+    }
+    uint64_t left() const { return g_ui.rect_capacity - g_ui.rectangles; }
+    static int said() {
+        int n = 0;
+        for (const auto& l : fake::logs) n += l.find("draw limit") != std::string::npos;
+        return n;
+    }
+};
+
+void draw_limit() {
+    {   // the player's case: round canvases past the limit. The last one that would only partly fit draws nothing.
+        Limit t;
+        for (int i = 0; i < 8; ++i) t.add(9, true);
+        t.next(64);  // room 832: six of 125
+        CHECK(t.pieces() == "25 25 25 25 25 25 0 0" && g_ui.fatal.empty(), "six whole canvases, none in part: %s %s",
+              t.pieces().c_str(), g_ui.fatal.c_str());
+        CHECK(count("open ") == 6 && count("push") == 150 && count("pop") == 150 && g_ui.depth() == 1 &&
+                  g_ui.list[11] == 1,
+              "a canvas left out opens no scope and pushes nothing");
+        CHECK(t.shown(5) && t.limited(6) && t.limited(7) && info(t.h[6]).draws == 0 && info().draws == 6,
+              "the drawn ones are DRAWN, the others say the frame's draw limit (\"%s\")", info(t.h[6]).reason);
+        CHECK(t.left() >= kForGame, "the game keeps %llu rectangles", static_cast<unsigned long long>(t.left()));
+        CHECK(info().state == KILN_MAP_CANVAS_DRAWN, "canvas 0: drawing");
+        bool same = true;
+        for (int i = 0; i < 20; ++i) t.next(64), same = same && t.pieces() == "25 25 25 25 25 25 0 0";
+        CHECK(same, "the same canvases are left out every frame");
+        CHECK(Limit::said() == 1, "one kiln.log line, not one a frame (%d)", Limit::said());
+    }
+    {   // exactly at the limit, and one rectangle past it
+        Limit t;
+        for (int i = 0; i < 2; ++i) t.add(9, true);
+        t.room(2 * kRoundCost);
+        CHECK(t.pieces() == "25 25" && t.shown(1) && t.left() >= kForGame && Limit::said() == 0,
+              "room for exactly both: both, nothing logged (%s)", t.pieces().c_str());
+        t.room(2 * kRoundCost - 1);
+        CHECK(t.pieces() == "25 0" && t.limited(1), "one rectangle short: the second is left out whole (%s)",
+              t.pieces().c_str());
+    }
+    {
+        Limit t;
+        for (int i = 0; i < 4; ++i) t.add(9, false);
+        t.room(3 * kRectCost);
+        CHECK(t.pieces() == "1 1 1 0" && t.limited(3) && t.left() >= kForGame, "three rectangles fit, the fourth not (%s)",
+              t.pieces().c_str());
+    }
+    {   // the game's share: a canvas that fits the list but not beside the game's later UI is not drawn
+        Limit t;
+        t.add(9, false);
+        t.next(kListRects - kForGame - kRectCost + 1);
+        CHECK(t.pieces() == "0" && t.limited(0) && t.left() >= kForGame + kRectCost - 1,
+              "%llu free is not enough for a canvas: the game's %llu stay",
+              static_cast<unsigned long long>(t.left()), static_cast<unsigned long long>(kForGame));
+        CHECK(info().state == KILN_MAP_CANVAS_WAITING, "canvas 0: nothing drawn");
+        Limit u;
+        u.add(9, false);
+        u.next(kListRects);
+        CHECK(u.pieces() == "0" && u.limited(0) && g_ui.fatal.empty(), "a full list: nothing pushed");
+    }
+    {   // rectangles and round ones mixed: each is asked in turn, and a smaller one after a big one still fits
+        Limit t;
+        t.add(9, false), t.add(9, true), t.add(9, false), t.add(9, false), t.add(9, false);
+        t.room(3 * kRectCost + kRoundCost);
+        CHECK(t.pieces() == "1 25 1 1 0" && t.limited(4) && t.left() >= kForGame, "mixed: %s", t.pieces().c_str());
+        Limit u;
+        u.add(9, true), u.add(9, false), u.add(9, false);
+        u.room(2 * kRectCost);
+        CHECK(u.pieces() == "0 1 1" && u.limited(0), "the big one is passed over, the small ones after it draw (%s)",
+              u.pieces().c_str());
+    }
+    {   // two mods: a mod's many canvases do not push out another mod's only one, made last
+        Limit t;
+        for (int i = 0; i < 8; ++i) t.add(9, true);
+        t.add(10, true);
+        t.next(64);
+        CHECK(t.pieces() == "25 25 25 25 25 0 0 0 25" && t.shown(8) && t.limited(5), "each mod's first, then each mod's second: %s",
+              t.pieces().c_str());
+        CHECK(drawn.size() == 150 && drawn.front().node == "kilnMapCanvas" + std::to_string(t.h[0]) + ".3" &&
+                  drawn.back().node == "kilnMapCanvas" + std::to_string(t.h[8]) + ".3",
+              "drawn in creation order, as before (what overlaps what is unchanged)");
+    }
+    {   // canvases that are not drawn anyway take no room; a freed canvas's room is used at once
+        Limit t;
+        t.add(9, true, KILN_MAP_CANVAS_HIDDEN);
+        t.add(9, true, 0, 5000);  // outside the UI canvas
+        for (int i = 0; i < 7; ++i) t.add(9, true);
+        t.next(64);
+        CHECK(t.pieces() == "0 0 25 25 25 25 25 25 0" && t.limited(8) && info(t.h[0]).why == KILN_MAP_CANVAS_WHY_HIDDEN &&
+                  info(t.h[1]).why == KILN_MAP_CANVAS_WHY_OFF_SCREEN,
+              "hidden and off-screen ones take none: %s", t.pieces().c_str());
+        CHECK(map_table()->canvas_destroy(t.h[2]) == KILN_OK, "destroy a drawn one");
+        t.next(64);
+        CHECK(t.pieces() == "0 0 0 25 25 25 25 25 25" && t.shown(8), "the next one draws in the next frame: %s",
+              t.pieces().c_str());
+    }
+    {   // a canvas at the edge of the room does not blink when the game's own use of the list moves
+        Limit t;
+        for (int i = 0; i < 7; ++i) t.add(9, true);
+        t.next(64);
+        CHECK(t.pieces() == "25 25 25 25 25 25 0", "six");
+        t.next(200);  // a HUD line more: room 696
+        CHECK(t.pieces() == "25 25 25 25 25 0 0" && t.limited(5), "the game needs more: taken at once (%s)",
+              t.pieces().c_str());
+        bool held = true;
+        for (uint32_t i = 1; i < kHeldFrames; ++i)
+            t.next(i % 2 ? 64 : 80), held = held && t.pieces() == "25 25 25 25 25 0 0";
+        CHECK(held, "a use that comes and goes does not bring it back and forth (%s)", t.pieces().c_str());
+        t.next(64);
+        CHECK(t.pieces() == "25 25 25 25 25 25 0", "after %u quiet frames it is back (%s)", kHeldFrames,
+              t.pieces().c_str());
+        // one high frame ages out to what the HUD really used since, not to the dip the last frame happens to be
+        Limit d;
+        for (int i = 0; i < 7; ++i) d.add(9, true);
+        d.next(400);
+        CHECK(d.pieces() == "25 25 25 0 0 0 0", "one high frame: three (%s)", d.pieces().c_str());
+        for (uint32_t i = 1; i <= kHeldFrames; ++i) d.next(i % 2 ? 200 : 64);  // the last one is a dip
+        bool steady = d.pieces() == "25 25 25 25 25 0 0";
+        for (uint32_t i = 1; i <= 2 * kHeldFrames; ++i)
+            d.next(i % 2 ? 200 : 64), steady = steady && d.pieces() == "25 25 25 25 25 0 0";
+        CHECK(steady, "then five in every frame, no blink at the dips (%s)", d.pieces().c_str());
+        // another HUD screen is another use of the list: nothing is held over from a menu that closed
+        Limit u;
+        for (int i = 0; i < 7; ++i) u.add(9, true, KILN_MAP_CANVAS_ALL_SCREENS);
+        u.next(64);
+        g_hud = ctl::kMenu;
+        u.next(200);
+        CHECK(u.pieces() == "25 25 25 25 25 0 0", "with the menu open: five (%s)", u.pieces().c_str());
+        g_hud = ctl::kInGame;
+        u.next(64);
+        CHECK(u.pieces() == "25 25 25 25 25 25 0", "closed: six again at once (%s)", u.pieces().c_str());
+    }
+    {   // a usual HUD: three round maps of three mods draw as before, also beside a menu's 500 rectangles
+        Limit t;
+        for (KilnOwner owner : {9, 10, 11}) t.add(owner, true, KILN_MAP_CANVAS_ALL_SCREENS);
+        t.next(64);
+        const auto plain = pushes;
+        CHECK(t.pieces() == "25 25 25" && plain.size() == 75 && Limit::said() == 0, "three maps whole: %s",
+              t.pieces().c_str());
+        g_hud = ctl::kMenu;
+        t.next(kListRects - kForGame - 3 * kRoundCost);
+        CHECK(t.pieces() == "25 25 25" && pushes == plain, "the same pieces in the same order beside a full menu: %s",
+              t.pieces().c_str());
+        g_hud = ctl::kInGame;
+    }
+    {   // a canvas that is resized: it takes the room of its size now, in place of its old one, and keeps its turn
+        Limit t;
+        for (KilnOwner owner : {9, 10}) t.add(owner, true);
+        t.room(kRoundCost + 25);
+        CHECK(t.pieces() == "25 0", "the first fits: %s", t.pieces().c_str());
+        auto small = desc("Canvas", {0, 0, 100, 100}, 20, 20, 20, 20, KILN_MAP_CANVAS_ROUND);  // 5 pieces, 25 rectangles
+        CHECK(map_table()->canvas_update(t.h[1], &small) == KILN_OK, "the second gets smaller");
+        t.room(kRoundCost + 25);
+        CHECK(t.pieces() == "25 5" && t.shown(1), "it fits beside the first at once, and its reason is gone: %s",
+              t.pieces().c_str());
+        auto big = desc("Canvas", {0, 0, 100, 100}, 20, 20, 280, 280, KILN_MAP_CANVAS_ROUND);
+        CHECK(map_table()->canvas_update(t.h[1], &big) == KILN_OK, "and bigger again");
+        bool same = true;
+        for (int i = 0; i < 20; ++i) t.room(kRoundCost + 25), same = same && t.pieces() == "25 0" && t.limited(1);
+        CHECK(same, "the first keeps its place every frame: %s", t.pieces().c_str());
+    }
+    {   // the world ends between two canvases: that is the reason of the ones after it, not the limit
+        Limit t;
+        for (int i = 0; i < 7; ++i) t.add(9, true);
+        end_world_after = 25;
+        t.next(64);
+        end_world_after = 0;
+        const KilnMapCanvasInfo c = info(t.h[6]);
+        CHECK(drawn.size() == 25 && c.why == KILN_MAP_CANVAS_WHY_NO_FRAME && !std::strstr(c.reason, "draw limit") &&
+                  c.reason[0],
+              "%zu draws, then: %u \"%s\"", drawn.size(), c.why, c.reason);
+    }
+    {   // a later pass that records no draws keeps the frame's answer, also when nothing fitted
+        Limit t;
+        for (int i = 0; i < 7; ++i) t.add(9, true);
+        g_passes = {true, false};
+        t.next(64);
+        CHECK(t.shown(0) && t.limited(6), "after a layout pass: %u \"%s\"", info(t.h[6]).why, info(t.h[6]).reason);
+        t.next(kListRects);
+        CHECK(t.limited(0) && t.limited(6) && info().state == KILN_MAP_CANVAS_WAITING, "nothing fitted: %u \"%s\"",
+              info(t.h[0]).why, info(t.h[0]).reason);
+        g_passes = {true};
+    }
+    {   // a map draw that takes more than measured: the canvas runs out part way, and does not call itself drawn
+        Limit t;
+        t.add(9, true);
+        g_ui.parts = 10;
+        t.room(kRoundCost);
+        CHECK(drawn.size() == 23 && t.limited(0) && info(t.h[0]).draws == 0 && g_ui.fatal.empty() && g_ui.depth() == 1 &&
+                  g_ui.list[11] == 1,
+              "stopped where the list ran out, and said (%zu pieces) %s", drawn.size(), g_ui.fatal.c_str());
+    }
+    reset();
+}
+
 // ClipPush stores into three game slices without testing their storage (clips 0x11f2ad7, scissor rectangles
 // 0x11f35de, scissor indices 0x11f3643), and a full clip or index slice without a change function is the game's fatal
 // error, whose 0x8a75f0 never returns (r4-append-sites.log). Push only when every append has storage or can grow,
@@ -1689,8 +1946,9 @@ void append_storage() {
                           "clips with room for Kiln's push only", "indices with room for Kiln's push only",
                           "an unmapped clip slot for the map draw's part", "an unmapped index slot for its part",
                           "rectangles one short of the map draw's parts",
-                          "an unmapped rectangle slot for its last part"};
-    for (int mode = 0; mode < 14; ++mode) {
+                          "an unmapped rectangle slot for its last part",
+                          "a full rectangle list with a grow function (the game's does not grow)"};
+    for (int mode = 0; mode < 15; ++mode) {
         reset();
         FakeGame g;
         KilnHandle h = 0;
@@ -1712,15 +1970,16 @@ void append_storage() {
         if (mode == 11) fake::unreadable = {reinterpret_cast<uintptr_t>(&g_ui.indices[2])};
         if (mode == 12) g_ui.rect_capacity = g_ui.rectangles + 4;
         if (mode == 13) fake::unreadable = {reinterpret_cast<uintptr_t>(&g_ui.rect_store[5]) + 8};
+        if (mode == 14) g_ui.rect_capacity = 1;
         frame(g);
         fake::unreadable.clear();
         CHECK(g_ui.fatal.empty() && !count("push") && drawn.empty() && info(h).state == KILN_MAP_CANVAS_WAITING &&
                   info(h).why == KILN_MAP_CANVAS_WHY_MAP_NOT_READY && g_ui.depth() == 1 && g_ui.list[11] == 1,
               "no ClipPush into %s (%s)", what[mode], g_ui.fatal.c_str());
     }
-    // A full slice with a change function grows, and the canvas draws (the rectangles' fallback is has_area's case).
-    // So does a fixed slice with room for exactly Kiln's and the map draw's own appends.
-    for (int which = 0; which < 5; ++which) {
+    // A full clip or index slice with a change function grows, and the canvas draws. So does a fixed one with room for
+    // exactly Kiln's and the map draw's own appends, and a rectangle list with that room and the game's share.
+    for (int which : {0, 1, 3, 4}) {
         reset();
         FakeGame g;
         KilnHandle h = 0;
@@ -1729,8 +1988,7 @@ void append_storage() {
         fake::tick();
         if (which == 0) FakeGame::put(g_ui.ctx.data(), kDepth + 8, uint64_t{1}), FakeGame::put(g_ui.ctx.data(), kDepth + 16, kChange);
         if (which == 1) g_ui.list[12] = 1, g_ui.list[13] = kChange;
-        if (which == 2) g_ui.rect_capacity = 1, g_ui.rect_change = kChange;
-        if (which == 3) g_ui.rect_capacity = g_ui.rectangles + 5;
+        if (which == 3) g_ui.rect_capacity = g_ui.rectangles + 5 + 128;
         if (which == 4) {
             FakeGame::put(g_ui.ctx.data(), kDepth + 8, uint64_t{2});
             FakeGame::put(g_ui.ctx.data(), kDepth + 16, kChange);
@@ -1920,6 +2178,7 @@ void run() {
     nested_frame();
     detail_extent();
     scissor_entries();
+    draw_limit();
     clip_failures();
     retired_scissor_storage();
     append_storage();
