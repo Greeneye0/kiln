@@ -17,7 +17,7 @@ namespace Kiln.ServerPageListTests;
 [Collection(UiSerial.Name)]
 public sealed unsafe class ServerPageListTests : IDisposable
 {
-    private const string ListId = "##kiln.server.offered", RowId = "##kiln.server.w.", OpenId = "##kiln.server.open";
+    private const string ListId = "##kiln.server.offered", RowId = "##kiln.server.w.", OpenId = "###kiln.server.open";
     private const string AllId = "##kiln.server.all", HereId = "##kiln.server.here", PanelId = "##kiln.server.info";
 
     private readonly record struct Box(float X0, float Y0, float X1, float Y1)
@@ -46,8 +46,9 @@ public sealed unsafe class ServerPageListTests : IDisposable
     private static readonly Dictionary<string, Box> Toggles = [];
     private static Box? _placed;
     private static string? _focused, _click;
-    private static bool _itemFocused, _focusNext;
+    private static bool _itemFocused, _focusNext, _pressed;
     private static readonly List<string> FocusAsked = [];
+    private static readonly List<(string Text, float Y)> Texts = [];
     private static int _scrollAsked;
     private static float _scale = 1;
     private static ulong _frame;
@@ -64,6 +65,7 @@ public sealed unsafe class ServerPageListTests : IDisposable
     private readonly UiDraw _ui = new();
     private readonly List<string> _picked = [];
     private IReadOnlyList<(string Key, string Title)> _offered = [];
+    private bool _modal;
     private float _width = 1920, _height = 1080, _size = 1;
 
     public ServerPageListTests()
@@ -87,6 +89,7 @@ public sealed unsafe class ServerPageListTests : IDisposable
         _theme->GetTokens = &GetTokens;
         _theme->GetScale = &GetScale;
         _theme->TextSize = &TextSize;
+        _theme->Text = &DrawText;
         _theme->PushLook = &PushLook;
         _theme->GetArt = &GetArt;
         _theme->GetArtPath = &GetArtPath;
@@ -110,7 +113,7 @@ public sealed unsafe class ServerPageListTests : IDisposable
         Forget();
         FocusAsked.Clear();
         _focused = _click = null;
-        _focusNext = false;
+        _focusNext = _pressed = false;
         _scrollAsked = 0;
         _frame = 0;
 
@@ -161,6 +164,7 @@ public sealed unsafe class ServerPageListTests : IDisposable
         Rows.Clear();
         Buttons.Clear();
         Toggles.Clear();
+        Texts.Clear();
         Open.Clear();
         _placed = null;
         _itemFocused = false;
@@ -185,6 +189,7 @@ public sealed unsafe class ServerPageListTests : IDisposable
             nav.Open(ShellSection.Server);
             var ctx = new ShellPageContext(nav) { Content = layout.Content, Scale = layout.Scale, NavVisible = true, NowMs = _frame * 16 };
             ctx.BeginFrame(nav.TakeEntry());
+            ctx.ModalUp = _modal;
             _page.Draw(_ui, ctx);
             Assert.Equal("root", Assert.Single(Open).Id);  // every region begun was ended
             foreach (var w in Windows.Values.Where(w => w.Seen == _frame))
@@ -194,6 +199,14 @@ public sealed unsafe class ServerPageListTests : IDisposable
                 w.Target = null;
             }
         }
+    }
+
+    // a press and a release of the left button (or A, whose press and click are one frame)
+    private void Click(string key)
+    {
+        _click = RowId + key;
+        Frame(2);
+        Assert.Null(_click);  // it landed
     }
 
     private void PageLeftAndBack() => _ui.Frame.Number += 10;
@@ -216,19 +229,24 @@ public sealed unsafe class ServerPageListTests : IDisposable
     private static bool InView(string key) => List.Box.Holds(RowOf(key));
     private static string OpenLabel => Buttons[OpenId].Shown;
     private static float Px(float units) => units * _scale;
+    // the picture and its rule stand over the inspector's caption: 114 units
+    private static bool Picture => Texts.First(t => t.Text == "SERVER WINDOWS").Y - Windows[PanelId].Y > Px(100);
 
     // the switches and the Open button are whole, inside the panel and never covered; the list is between them
-    private void AssertLayout()
+    private void AssertLayout() => AssertLayoutOf(_offered.Count);
+
+    private void AssertLayoutOf(int count)
     {
         var panel = Windows[PanelId].Box;
         var open = Buttons[OpenId].Box;
         var all = Toggles[AllId];
         var here = Toggles[HereId];
-        foreach (var box in new[] { open, all, here }) Assert.True(panel.Holds(box), $"{box} outside the panel {panel}");
+        foreach (var box in new[] { open, all, here })
+            Assert.True(panel.Holds(box) && box.X0 >= panel.X0 && box.X1 <= panel.X1, $"{box} outside the panel {panel}");
         Assert.False(all.Overlaps(open), $"the switch for every server {all} is under the Open button {open}");
         Assert.False(here.Overlaps(open), $"this server's switch {here} is under the Open button {open}");
         Assert.False(all.Overlaps(here));
-        if (_offered.Count < 2)
+        if (count < 2)
         {
             Assert.False(Listed);
             Assert.Empty(Rows);
@@ -283,27 +301,71 @@ public sealed unsafe class ServerPageListTests : IDisposable
         List.Scroll = List.ScrollMax;  // the wheel, to the end
         Frame();
         Assert.True(InView(last), $"the last row {RowOf(last)} is not in the list's view {List.Box} at the end of its scroll");
-        _click = RowId + last;
+        Click(last);
+        Assert.Equal([last], _picked);  // one click opens it
         Frame();
-        Assert.Null(_click);  // the click landed
-        Frame();
-        Assert.Equal($"Open W{count - 1:00}", OpenLabel);
-        _click = RowId + last;
-        Frame();
-        Assert.Equal([last], _picked);  // a click on the chosen row opens it
+        Assert.Equal($"Open W{count - 1:00}", OpenLabel);  // and it is the one the button opens again
     }
 
     [Fact]
-    public void The_focus_on_any_row_chooses_it()
+    public void The_way_down_to_the_Open_button_keeps_the_window_chosen()
     {
-        Offer(64);
+        Offer(12);
         Frame(2);
-        _focused = RowId + "k63";  // Dear ImGui's navigation (it keeps the row in view itself)
+        Click("k3");
+        Assert.Equal(["k3"], _picked);
+        Frame();
+        for (var i = 4; i < 12; i++)  // the controller walks down over the rows below
+        {
+            _focused = RowId + "k" + i;
+            Frame();
+            Assert.Equal("Open W03", OpenLabel);
+        }
+        _focused = null;  // on the button
+        Frame();
+        Assert.Equal("Open W03", OpenLabel);
+        Assert.Equal(["k3"], _picked);
+    }
+
+    // the room Main decided on (kiln#409): the picture gives way until four rows show, and only then
+    [Theory]
+    [InlineData(0, 1.0f, true)]
+    [InlineData(1, 1.0f, true)]
+    [InlineData(2, 1.0f, true)]    // the list fits: the page as it was
+    [InlineData(3, 1.0f, false)]
+    [InlineData(12, 1.0f, false)]
+    [InlineData(64, 1.0f, false)]
+    [InlineData(7, 0.8f, true)]
+    [InlineData(64, 0.8f, true)]   // it does not fit, but more than four rows show
+    [InlineData(12, 1.5f, false)]
+    public void The_picture_gives_way_to_the_first_four_rows_and_only_then(int count, float size, bool picture)
+    {
+        _size = size;
+        Offer(count);
         Frame(2);
-        Assert.Equal("Open W63", OpenLabel);
-        _focused = RowId + "k17";
+        AssertLayout();
+        Assert.Equal(picture, Picture);
+        if (count < 2) return;
+        var whole = Rows.Count(r => InView(r.Key));
+        if (picture) Assert.True(whole >= Math.Min(count, 4), $"{whole} rows show beside the picture");
+        if (size <= 1) Assert.True(whole >= Math.Min(count, 4), $"{whole} rows show");
+    }
+
+    [Theory]
+    [InlineData("server_windows.off_all")]
+    [InlineData("server_windows.off_here")]
+    [InlineData("server_windows.none_offered")]
+    [InlineData("server_windows.none_server")]
+    public void At_a_large_size_the_reason_stays_when_no_window_is_offered(string why)
+    {
+        _size = 1.5f;
+        var server = why != "server_windows.none_server";
+        ServerSection.State = server ? () => new ServerWindowsState(true, true, true, why, [], null) : null;
         Frame(2);
-        Assert.Equal("Open W17", OpenLabel);
+        if (server) AssertLayout();
+        // every line of it, over the switches (the book's texts are drawn before the inspector's caption)
+        var said = string.Join(' ', Texts.SkipWhile(t => t.Text != "SERVER WINDOWS").Select(t => t.Text));
+        Assert.True(said.Contains(KilnText.T(why), StringComparison.Ordinal), said);
     }
 
     [Fact]
@@ -350,12 +412,12 @@ public sealed unsafe class ServerPageListTests : IDisposable
     }
 
     [Fact]
-    public void Open_gives_the_keyboard_to_the_asked_row_so_an_old_focus_does_not_take_the_choice_back()
+    public void Open_gives_the_keyboard_to_the_asked_row_once()
     {
         Offer(64);
         Frame(2);
-        _focused = RowId + "k1";
-        Frame(2);
+        Click("k1");
+        Frame();
         Assert.Equal("Open W01", OpenLabel);
         PageLeftAndBack();
         _page.Open("window:k40", new ShellPageContext(new ShellNav()));  // the focus still rests on k1
@@ -387,11 +449,11 @@ public sealed unsafe class ServerPageListTests : IDisposable
         _size = size;
         Offer(64);
         Frame(2);
-        _focused = RowId + "k60";
-        Frame();
         List.Scroll = List.ScrollMax;
-        Frame(2);
-        Assert.Equal("Open W60", OpenLabel);
+        Frame();
+        Click("k63");
+        Frame();
+        Assert.Equal("Open W63", OpenLabel);
 
         Offer(12);  // the chosen window went while the list was scrolled to its end
         _focused = null;
@@ -426,12 +488,94 @@ public sealed unsafe class ServerPageListTests : IDisposable
     }
 
     [Fact]
+    public void A_window_asked_for_while_a_dialog_is_up_gets_the_focus_once_it_closes()
+    {
+        Offer(64);
+        ServerSection.DrawPicked = _ => true;  // the window stays open
+        Frame(2);
+        Click("k1");
+        Assert.Equal(["k1"], _picked);
+        _page.Open("window:k40", new ShellPageContext(new ShellNav()));
+        Frame(3);
+        Assert.Empty(FocusAsked);  // the dialog keeps the focus
+        Assert.Equal(["k1"], _picked);  // and its window: the player opens the other
+        Assert.Equal("Open W40", OpenLabel);
+        Assert.True(InView("k40"));
+        ServerSection.DrawPicked = null;  // closed (the fake draws no dialog window, so its rows are never asked)
+        Frame(3);
+        Assert.Equal([RowId + "k40"], FocusAsked);
+
+        _modal = true;  // the shell's own question
+        _page.Open("window:k20", new ShellPageContext(new ShellNav()));
+        Frame(2);
+        Assert.Single(FocusAsked);
+        _modal = false;
+        Frame(2);
+        Assert.Equal([RowId + "k40", RowId + "k20"], FocusAsked);
+        Assert.Equal("Open W20", OpenLabel);
+    }
+
+    [Fact]
+    public void The_focus_goes_to_the_chosen_row_when_the_focused_rows_window_goes()
+    {
+        Offer(20);
+        Frame(2);
+        _focused = RowId + "k9";
+        Frame();
+        _offered = [.. _offered.Where(w => w.Key != "k9")];
+        Frame(3);
+        Assert.Equal([RowId + "k0"], FocusAsked);
+        Assert.Equal("Open W00", OpenLabel);
+    }
+
+    [Fact]
+    public void The_focus_goes_to_the_chosen_row_when_the_server_takes_the_open_window_back()
+    {
+        Offer(20);
+        ServerSection.DrawPicked = _ => true;
+        Frame(2);
+        Click("k2");
+        _focused = null;  // the dialog has it
+        Frame(3);
+        Assert.Empty(FocusAsked);
+        _offered = [.. _offered.Where(w => w.Key != "k2")];
+        ServerSection.DrawPicked = null;  // Kiln.Blocks closes it
+        Frame(3);
+        Assert.Equal([RowId + "k0"], FocusAsked);
+        Assert.Equal("Open W00", OpenLabel);
+    }
+
+    [Fact]
+    public void Switched_off_and_on_again_the_choice_is_still_there()
+    {
+        Offer(20);
+        Frame(2);
+        Click("k2");
+        var (offered, state) = (_offered, ServerSection.State);
+        ServerSection.State = () => new ServerWindowsState(false, true, true, "server_windows.off_all", [], null);
+        Frame(3);
+        AssertLayoutOf(0);
+        ServerSection.State = state;
+        Frame(3);
+        AssertLayoutOf(offered.Count);
+        Assert.Equal("Open W02", OpenLabel);
+    }
+
+    [Fact]
+    public void A_title_with_number_signs_is_whole_on_the_button()
+    {
+        Offer(2, i => i == 0 ? "A###B" : "C");
+        Frame(2);
+        Assert.Equal("Open A# # #B", OpenLabel);
+    }
+
+    [Fact]
     public void The_choice_is_kept_by_key_when_the_list_changes_around_it()
     {
         Offer(20);
         Frame(2);
-        _focused = RowId + "k10";
-        Frame(2);
+        _page.Open("window:k10", new ShellPageContext(new ShellNav()));
+        Frame(3);
         _focused = null;
         _offered = [.. _offered.Where(w => w.Key is not ("k0" or "k1" or "k2"))];
         Frame(2);
@@ -449,12 +593,14 @@ public sealed unsafe class ServerPageListTests : IDisposable
         Frame(2);
         AssertLayout();
         var (list, all, here) = (List.Box, Toggles[AllId], Toggles[HereId]);
-        _focused = RowId + "k1";
+        _page.Open("window:k1", new ShellPageContext(new ShellNav()));
         Frame(3);
+        Assert.StartsWith("Open W01", OpenLabel, StringComparison.Ordinal);
         AssertLayout();
-        Assert.Equal(list, List.Box);
-        Assert.Equal(all, Toggles[AllId]);
-        Assert.Equal(here, Toggles[HereId]);
+        void Same(Box was, Box now) => Assert.True(Math.Abs(was.Y0 - now.Y0) < 0.1f && Math.Abs(was.Y1 - now.Y1) < 0.1f, $"{was} moved to {now}");
+        Same(list, List.Box);
+        Same(all, Toggles[AllId]);
+        Same(here, Toggles[HereId]);
     }
 
     // ---- the fake ----
@@ -529,9 +675,15 @@ public sealed unsafe class ServerPageListTests : IDisposable
         else _itemFocused = id == _focused;
         if (!id.StartsWith(RowId, StringComparison.Ordinal)) return 0;
         Rows.Add(new Row(id[RowId.Length..], box, win.Id));
-        // the pointer reaches only what is in view
+        // the pointer reaches only what is in view. Dear ImGui gives a pressed item the focus at once and answers the click when
+        // the button is let go, a frame later at the least
         if (id != _click || !win.Box.Holds(box)) return 0;
-        _click = null;
+        if (!_pressed)
+        {
+            (_pressed, _focused, _itemFocused) = (true, id, true);
+            return 0;
+        }
+        (_pressed, _click) = (false, null);
         return 1;
     }
 
@@ -574,8 +726,13 @@ public sealed unsafe class ServerPageListTests : IDisposable
         var name = Str(id);
         var at = name.IndexOf("##", StringComparison.Ordinal);
         var box = TakePlaced();
-        // the Open button has no placed rectangle: kiln.ui.widgets' button height (49 units) at the cursor
-        if (name.EndsWith(OpenId, StringComparison.Ordinal)) box = box with { X1 = box.X0 + 200 * _scale, Y1 = box.Y0 + 49 * _scale };
+        // the Open button has no placed rectangle: kiln.ui.widgets' button at the cursor (49 units high, as wide as asked or its
+        // label and 19 units each side, at least 170)
+        if (name.EndsWith(OpenId, StringComparison.Ordinal))
+        {
+            var units = width > 0 ? width : Math.Max(170, label.Len * UiGameLook.Tokens.TypeOf(GameTextStyle.UiButton).Size * 0.45f + 38);
+            box = box with { X1 = box.X0 + units * _scale, Y1 = box.Y0 + 49 * _scale };
+        }
         Buttons[at < 0 ? name : name[at..]] = (Str(label), box, (flags & WidgetsNative.FDisabled) != 0);
         return 0;
     }
@@ -624,6 +781,13 @@ public sealed unsafe class ServerPageListTests : IDisposable
         if (s <= 0) s = 18;
         *w = text.Len * s * 0.45f * _scale;
         *h = s * 1.2f * _scale;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int DrawText(uint style, float x, float y, NativeStr text, float size, uint align, uint layer)
+    {
+        Texts.Add((Str(text), y));
+        return 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
