@@ -310,11 +310,13 @@ bool put_list(KilnOwner owner, uint64_t seq, uint32_t section, const GEntry& e, 
               uintptr_t configs, const char* array, const std::string& source, std::string* err) {
     const auto key = std::make_pair(owner, header);
     const auto it = g_added.find(key);
-    const bool exact = g_added_exact.count(key) != 0;
+    const bool matched = g_added_exact.count(key) != 0;
+    // the content sync's put-back is its code layer; what the server sent lies above it on its own, over the client's list there
+    const bool exact = matched && !is_sync_seq(seq);
     std::vector<SharedConfig> adds;
     if (it != g_added.end())
         for (const Added& a : it->second) adds.push_back(SharedConfig{a.data, a.hash, a.size});
-    if (adds.empty() && !exact) {
+    if (adds.empty() && !matched) {
         if (it != g_added.end()) g_added.erase(it);
         store_drop(owner, header);
         return true;

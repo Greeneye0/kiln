@@ -4713,7 +4713,7 @@ void live_row(registry::Result& r, const registry::FieldRef& ref, const LiveFiel
             if (it->kind == registry::WriterKind::Registry) reg_mod = it->mod;
     }
     const ChainRow* code_top = nullptr;
-    for (; next != writers.end(); ++next) {
+    for (; next != writers.end() && !is_sync_seq(std::get<0>(next->first)); ++next) {
         if (record(next->second)) {
             fo.winner = next->second.row.who;
             chain.push_back(std::move(next->second.row));
@@ -4755,6 +4755,22 @@ void live_row(registry::Result& r, const registry::FieldRef& ref, const LiveFiel
                 if (code_top) code_top = nullptr;  // code no longer has the last word: no "code wins" line below
             }
         }
+    }
+    // A joined client: the value its server sent lies over every edit of this game's own mods (content.h kSyncSeq)
+    for (; next != writers.end(); ++next) {
+        if (!record(next->second)) continue;
+        const ChainRow& sent = next->second.row;
+        if (!chain.empty() && !(chain.back().after == sent.after)) {
+            const std::string own = chain.back().mod.empty() ? chain.back().who : chain.back().mod;
+            registry::Line line;
+            line.field = ref, line.winner = sent.who, line.loser = own, line.kind = registry::LineKind::Overridden;
+            line.text = ref.text() + ": the server's value " + registry::report_value_text(sent.after) + " lies over " + own + "'s " +
+                        registry::report_value_text(chain.back().after) + " while this game is on that server";
+            r.lines.push_back(std::move(line));
+        }
+        fo.winner = sent.who;
+        chain.push_back(std::move(next->second.row));
+        code_top = nullptr;  // code_top points into chain, and code has no last word here
     }
     // registry-followups 3: a Content.* change made by code sits above registry edits and wins (D1; services/registry.md), and
     // kiln.content computes a data-pack op it was given (mul, add, raiseOnly, ...) on the game's original value, never on what

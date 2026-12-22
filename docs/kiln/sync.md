@@ -97,9 +97,12 @@ does not stop a lock.
   registries are ready:
   1. It takes its previous sync layer off.
   2. Optional, `matchServer` (default on): what this game changed on its own (its local packs and mods) and the server
-     did not goes back to the game's original (`{"mul": 1}`). The registries then equal the server's exactly.
-  3. It applies the document as one owner layer, **"server sync"**. It is a code layer, so it sits on top of local
-     packs.
+     did not goes back to the game's original (`{"mul": 1}`). The registries then equal the server's exactly, except
+     for registry edits of a mod built for the Gate (dev.32 and later): those lie above the put-back and stay.
+  3. It applies the document as one owner layer, **"server sync"**, on top of everything this game's own packs and mods
+     do, their registry edits included. The server's value already holds what its mods did, so a mod on both sides
+     counts once: `mul 2` on both gives the server's x2, never x4. Fields the server did not send stay this game's own
+     (step 2 aside), and leaving brings its own values back.
   4. It logs the result, posts `ContentSyncedEvent` and acknowledges to the server. The server logs the ack:
      `<player>: content state … applied: N change(s), … in X ms`. That ack also releases the Kiln-only entities the server was
      holding back from this client, so an entity never arrives before its template (docs/kiln/network.md, "A Kiln client that

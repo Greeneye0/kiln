@@ -1151,7 +1151,7 @@ KilnResult KILN_CALL t_apply_json(KilnOwner owner, KilnStr text, KilnStr source,
                 ok = apply_pack(owner, 0, str(text), src, &r);
             }
         } else {
-            ok = apply_pack(owner, 0, str(text), src, &r);
+            ok = apply_pack(owner, sync_seq_base(owner, src), str(text), src, &r);
         }
         g_modified_stale = true;
     }

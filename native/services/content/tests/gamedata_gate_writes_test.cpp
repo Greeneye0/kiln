@@ -664,6 +664,7 @@ void gd_gate_writes_cost() {
 }
 }  // namespace
 
+#ifndef KILN_GATE_WRITES_NO_MAIN  // sync_over_edits_test.cpp takes the worlds above
 int main() {
     std::vector<std::string> errs;
     g_regmap = std::make_shared<registry::map::RegMap>();
@@ -697,3 +698,4 @@ int main() {
     std::printf("gamedata gate writes: %d checks, %d failed tests\n", checks, failed);
     return failed ? 1 : 0;
 }
+#endif
