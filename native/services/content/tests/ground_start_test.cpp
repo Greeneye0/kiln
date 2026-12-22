@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Host unit & integration tests (ASan/UBSan + TSan) for startsOnGround (DESIGN.md 4.5, Lane E):
+// Host unit & integration tests (ASan/UBSan + TSan) for startsOnGround:
 //   - default mode: ground_start.{h,cpp} + real gamedata_span_arena.cpp RegisterTemplateInfo detour
 //   - -DGROUND_START_CLONES_MODE: real gamedata_clones.cpp JSON parsing, registration, export, unload and rollback.
 #ifndef GROUND_START_CLONES_MODE
@@ -395,7 +395,68 @@ void test_refusals_untouched_and_single_log() {
         assert(wc.writes.load() == 0 && logs.count() == 1);
     }
 
-    // 6. Multiple distinct failures on ONE Controller emit ONLY ONE line in the log per process!
+    // 6. Every other place the checks read is unreadable in turn -> untouched, 1 log line.
+    {
+        SpanEntry entries[2] = {{10, {}, reinterpret_cast<uintptr_t>(other)}, {42, {}, reinterpret_cast<uintptr_t>(def_bytes.data())}};
+        FakeTemplateInfo info{};
+        info.dyn_data = entries;
+        info.dyn_count = 2;
+        const std::pair<uintptr_t, size_t> places[] = {
+            {world.holder(), 8},                                                  // the holder
+            {world.storage_ptr + 0x88 + 84, 4},                                   // DynamicFlying's map: count
+            {world.storage_ptr + 0x88 + 8, 8},                                    // its slots' pointer
+            {reinterpret_cast<uintptr_t>(world.dynamic_map.keys), sizeof world.dynamic_map.keys},
+            {world.storage_ptr + 0x30 + 84, 4},                                   // Flying's map
+            {reinterpret_cast<uintptr_t>(&info) + 0x78, 16},                      // the list's {data, count}
+            {reinterpret_cast<uintptr_t>(&entries[1]), sizeof entries[1]},        // the entry itself
+        };
+        for (const auto& [at, n] : places) {
+            LogCapture logs;
+            WriteCounter wc;
+            wc.bad_read_addr = at;
+            wc.bad_read_end = at + n;
+            Controller ctrl;
+            ctrl.configure(l, &LogCapture::record, &logs, wc.ops());
+            assert(ctrl.apply(world.holder(), reinterpret_cast<uintptr_t>(&info)) == Outcome::Refused);
+            assert(entries[1].data_ptr == reinterpret_cast<uintptr_t>(def_bytes.data()));
+            assert(wc.writes.load() == 0 && logs.count() == 1);
+        }
+    }
+
+    // 7. The world doesn't know DynamicFlying, or gives it another index than Flying; another default than the first world's.
+    {
+        FakeWorld no_dynamic(42, false, true), disagree(42, true, true, 43);
+        for (FakeWorld* w : {&no_dynamic, &disagree}) {
+            LogCapture logs;
+            WriteCounter wc;
+            Controller ctrl;
+            ctrl.configure(l, &LogCapture::record, &logs, wc.ops());
+            SpanEntry entries[1] = {{42, {}, reinterpret_cast<uintptr_t>(def_bytes.data())}};
+            FakeTemplateInfo info{};
+            info.dyn_data = entries;
+            info.dyn_count = 1;
+            assert(ctrl.apply(w->holder(), reinterpret_cast<uintptr_t>(&info)) == Outcome::Refused);
+            assert(wc.writes.load() == 0 && logs.count() == 1);
+        }
+        LogCapture logs;
+        WriteCounter wc;
+        Controller ctrl;
+        ctrl.configure(l, &LogCapture::record, &logs, wc.ops());
+        auto other_default = make_game_default(0);
+        other_default[26] = 0;
+        SpanEntry first[1] = {{42, {}, reinterpret_cast<uintptr_t>(def_bytes.data())}};
+        SpanEntry second[1] = {{42, {}, reinterpret_cast<uintptr_t>(other_default.data())}};
+        FakeTemplateInfo info{};
+        info.dyn_count = 1;
+        info.dyn_data = first;
+        assert(ctrl.apply(world.holder(), reinterpret_cast<uintptr_t>(&info)) == Outcome::Applied);
+        info.dyn_data = second;
+        assert(ctrl.apply(world.holder(), reinterpret_cast<uintptr_t>(&info)) == Outcome::Refused);
+        assert(second[0].data_ptr == reinterpret_cast<uintptr_t>(other_default.data()));
+        assert(ctrl.block()[26] == 1 && wc.writes.load() == 1 && logs.count() == 1);
+    }
+
+    // 8. Multiple distinct failures on ONE Controller emit ONLY ONE line in the log per process!
     {
         LogCapture logs;
         WriteCounter wc;
@@ -493,7 +554,9 @@ uint8_t alloc_bytes[0xb0]{};
 
 KilnTypedFn reg_cb = nullptr;
 KilnTypedFn dtor_cb = nullptr;
-int call_orig_count = 0;
+int call_orig_count = 0;      // how often the game's function ran
+bool orig_called = false;     // in this dispatch
+bool refuse_call_orig = false;
 
 struct DetourWorld {
     std::vector<uint8_t> raw;
@@ -555,6 +618,26 @@ struct DetourWorld {
 DetourWorld* active_detour_world = nullptr;
 
 std::string_view sv(KilnStr s) { return {s.ptr, s.len}; }
+
+void run_original(KilnCallFrame* frame) {
+    orig_called = true;
+    ++call_orig_count;
+    assert(active_detour_world && frame && frame->gpr[2]);
+    frame->rax = reinterpret_cast<uintptr_t>(
+        active_detour_world->register_orig(reinterpret_cast<const uint8_t*>(frame->gpr[2])));
+}
+
+// One call of the hooked function, as kiln.hooks runs it: the handler, then the original unless the handler ran it.
+FakeTemplateInfo* dispatch(DetourWorld& w, const void* resource, const uint8_t guid[16]) {
+    active_detour_world = &w;
+    orig_called = false;
+    KilnCallFrame f{};
+    f.gpr[0] = w.holder();
+    f.gpr[1] = reinterpret_cast<uintptr_t>(resource);
+    f.gpr[2] = reinterpret_cast<uintptr_t>(guid);
+    if (reg_cb(&f, nullptr) != KILN_TYPED_SKIP && !orig_called) run_original(&f);
+    return reinterpret_cast<FakeTemplateInfo*>(f.rax);
+}
 
 void init_fake_types() {
     ty_flying_state = FakeType{};
@@ -731,10 +814,8 @@ void setup_apis() {
     };
     hooks.revoke = [](KilnHandle) -> KilnResult { return KILN_OK; };
     hooks.call_original_frame = [](KilnCallFrame* frame) -> KilnResult {
-        ++call_orig_count;
-        assert(active_detour_world && frame && frame->gpr[2]);
-        FakeTemplateInfo* info = active_detour_world->register_orig(reinterpret_cast<const uint8_t*>(frame->gpr[2]));
-        frame->rax = reinterpret_cast<uintptr_t>(info);
+        if (refuse_call_orig) return KILN_ERR_INVALID_ARGUMENT;
+        if (!orig_called) run_original(frame);  // a second call does nothing (kiln_hooks.h)
         return KILN_OK;
     };
 
@@ -807,6 +888,7 @@ void reset_detour() {
     reg_cb = nullptr;
     dtor_cb = nullptr;
     call_orig_count = 0;
+    refuse_call_orig = false;
     warn_logs.clear();
 }
 
@@ -828,34 +910,23 @@ void run_detour_tests() {
 
     // World 1 (server)
     DetourWorld w1(span_layout, 42);
-    active_detour_world = &w1;
     uint8_t fake_tmpl_res[32]{};
     const uint32_t comp_cnt = 4;
     std::memcpy(fake_tmpl_res + 0x14, &comp_cnt, 4);
 
-    // 1. Stock template: detour returns CONTINUE without invoking call_original_frame, leaves list untouched.
+    // 1. Stock template: the game's function runs once, and its list stays as the game made it.
     {
-        KilnCallFrame f{};
-        f.gpr[0] = w1.holder();
-        f.gpr[1] = reinterpret_cast<uintptr_t>(fake_tmpl_res);
-        f.gpr[2] = reinterpret_cast<uintptr_t>(guid_stock);
-        assert(reg_cb(&f, nullptr) == KILN_TYPED_CONTINUE);
-        assert(call_orig_count == 0);
-        FakeTemplateInfo* stock_info = w1.register_orig(guid_stock);
-        assert(stock_info->dyn_data[1].data_ptr == reinterpret_cast<uintptr_t>(w1.game_default.data()));
-        assert(reinterpret_cast<const uint8_t*>(stock_info->dyn_data[1].data_ptr)[0] == 0);
+        const auto* info = dispatch(w1, fake_tmpl_res, guid_stock);
+        assert(call_orig_count == 1 && info);
+        assert(info->dyn_data[1].data_ptr == reinterpret_cast<uintptr_t>(w1.game_default.data()));
+        assert(w1.game_default[0] == 0);
     }
 
-    // 2. Marked template: detour runs call_original_frame and points entry 1 at static 32-byte block with state=1.
+    // 2. Marked template: the game's function runs once too, and entry 1 points at the static 32-byte block with state=1.
     uintptr_t first_block = 0;
     {
-        KilnCallFrame f{};
-        f.gpr[0] = w1.holder();
-        f.gpr[1] = reinterpret_cast<uintptr_t>(fake_tmpl_res);
-        f.gpr[2] = reinterpret_cast<uintptr_t>(guid_marked);
-        assert(reg_cb(&f, nullptr) == KILN_TYPED_CONTINUE);
-        assert(call_orig_count == 1 && f.rax != 0);
-        auto* info = reinterpret_cast<FakeTemplateInfo*>(f.rax);
+        const auto* info = dispatch(w1, fake_tmpl_res, guid_marked);
+        assert(call_orig_count == 2 && info);
         assert(info->dyn_count == 3);
         assert(info->dyn_data[0].type_index == 10 && info->dyn_data[2].type_index == 90);
         assert(info->dyn_data[1].type_index == 42);
@@ -869,13 +940,8 @@ void run_detour_tests() {
 
     // 3. Second registration in World 1: same TemplateInfo returned, same block, zero warnings.
     {
-        KilnCallFrame f{};
-        f.gpr[0] = w1.holder();
-        f.gpr[1] = reinterpret_cast<uintptr_t>(fake_tmpl_res);
-        f.gpr[2] = reinterpret_cast<uintptr_t>(guid_marked);
-        assert(reg_cb(&f, nullptr) == KILN_TYPED_CONTINUE);
-        assert(call_orig_count == 2 && f.rax != 0);
-        auto* info = reinterpret_cast<FakeTemplateInfo*>(f.rax);
+        const auto* info = dispatch(w1, fake_tmpl_res, guid_marked);
+        assert(call_orig_count == 3 && info);
         assert(info->dyn_data[1].data_ptr == first_block);
         assert(warn_logs.empty());
     }
@@ -883,17 +949,20 @@ void run_detour_tests() {
     // 4. Second world (e.g. client world / next world in same process) registering served clone by itself!
     {
         DetourWorld w2(span_layout, 83);
-        active_detour_world = &w2;
-        KilnCallFrame f{};
-        f.gpr[0] = w2.holder();
-        f.gpr[1] = reinterpret_cast<uintptr_t>(fake_tmpl_res);
-        f.gpr[2] = reinterpret_cast<uintptr_t>(guid_marked);
-        assert(reg_cb(&f, nullptr) == KILN_TYPED_CONTINUE);
-        assert(f.rax != 0);
-        auto* info2 = reinterpret_cast<FakeTemplateInfo*>(f.rax);
+        const auto* info2 = dispatch(w2, fake_tmpl_res, guid_marked);
+        assert(call_orig_count == 4 && info2);
         assert(info2->dyn_data[1].type_index == 83);
         assert(info2->dyn_data[1].data_ptr == first_block);
         assert(warn_logs.empty());
+
+        // kiln.hooks refuses the frame: the game's function still runs once, and nothing is written.
+        const uint8_t guid_refused[16] = {0x11, 0x22, 0x33, 0x44, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 3};
+        assert(kc::gd::ground_start::mark(guid_refused, true));
+        refuse_call_orig = true;
+        const auto* info3 = dispatch(w2, fake_tmpl_res, guid_refused);
+        refuse_call_orig = false;
+        assert(call_orig_count == 5 && info3);
+        assert(info3->dyn_data[1].data_ptr == reinterpret_cast<uintptr_t>(w2.game_default.data()));
     }
 
     // 5. Missing feature / wrong DynamicFlying size in arm(): fails closed, untouched, 1 warning per process.
@@ -907,14 +976,8 @@ void run_detour_tests() {
         assert(kc::gd::ground_start::mark(guid_marked, true));
 
         DetourWorld w3(span_layout, 42);
-        active_detour_world = &w3;
         for (int attempt = 0; attempt < 3; ++attempt) {
-            KilnCallFrame f{};
-            f.gpr[0] = w3.holder();
-            f.gpr[1] = reinterpret_cast<uintptr_t>(fake_tmpl_res);
-            f.gpr[2] = reinterpret_cast<uintptr_t>(guid_marked);
-            assert(reg_cb(&f, nullptr) == KILN_TYPED_CONTINUE);
-            auto* info3 = reinterpret_cast<FakeTemplateInfo*>(f.rax);
+            const auto* info3 = dispatch(w3, fake_tmpl_res, guid_marked);
             assert(info3->dyn_data[1].data_ptr == reinterpret_cast<uintptr_t>(w3.game_default.data()));
         }
         assert(warn_logs.size() == 1);
