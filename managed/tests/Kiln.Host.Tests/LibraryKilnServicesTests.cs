@@ -134,11 +134,30 @@ public sealed class LibraryKilnServicesTests : ModsFixture
         Assert.Equal("sparks", player);  // what the library plays is the library's
         Assert.All(manager.Mods, m => Assert.Equal(0, m.Faults));
 
-        // The library cannot go while a required user is there, and goes after it.
-        Assert.False(manager.Unload("sparks", out _));
-        Assert.True(host.Lines.Exists(l => l.Contains("sparks") && l.Contains("requires", StringComparison.OrdinalIgnoreCase)), host.Dump());
-        Assert.True(manager.Unload("sparks-user", out _), host.Dump());
+        // A required library takes its user along, the user first, as with an exports dependency.
+        var gone = new List<string>();
+        foreach (var mod in manager.Mods.ToList()) mod.ModContext.UnloadStarting += () => { gone.Add(mod.Id); return null; };
         Assert.True(manager.Unload("sparks", out _), host.Dump());
+        Assert.Equal(["sparks-user", "sparks"], gone);
+        Assert.Empty(manager.Mods);
+    }
+
+    [Fact]
+    public void ReloadingTheLibraryBringsItsUserBackOnTheNewOne()
+    {
+        Pack("EffectLibrary");
+        Pack("EffectUser");
+        var host = new FakeHost();
+        using var manager = NewManager(host, Options());
+        manager.LoadAll();
+        manager.LibraryWorldChanged(LibraryRole.Authority, 1, "world");
+        manager.Pre(Tick(1), []);
+        Assert.Single(host.Lines, l => l.Contains("played burst"));
+        Assert.True(manager.Reload("sparks", out var why), why + host.Dump());
+        Assert.Equal(["sparks", "sparks-user"], manager.Mods.Select(m => m.Id));
+        manager.Pre(Tick(2), []);
+        Assert.Equal(2, host.Lines.Count(l => l.Contains("played burst")));
+        Assert.All(manager.Mods, m => Assert.Equal(0, m.Faults));
     }
 
     private static ModManagerOptions Options(ManifestSide side = ManifestSide.Server) => new()

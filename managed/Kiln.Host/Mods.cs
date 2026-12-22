@@ -834,7 +834,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         if (candidate.LibraryImage is { } image && ModLoadContext.MissingService(image.Services) is { } service)
         {
             error = NewerRuntime.Explain(manifest.Id, service + ".dll", RuntimeName, manifest.BuiltWith);
-            _host.Log(LogLevel.Error, error);
+            if (candidate.Package is null) _host.Log(LogLevel.Error, error);  // a package's failure is logged once, by its caller
             return false;
         }
         ModFiles files;
