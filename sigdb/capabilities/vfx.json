@@ -135,6 +135,42 @@
       "confidence": "guess",
       "note": "the VFX resource budget read (count limit and state byte)"
     },
+    "vfx.decals": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.vfx",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "blocks.vfx_registration"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a Kiln VFX decal entry runs kiln_decal, which appends keen::RenderDecalInstanceData records to the VFX update's decal list (set 1 bindings 35-36), as the vanilla decal modules do",
+          "at": "native/services/vfx/shaders/kiln_decal.hlsl:35"
+        },
+        {
+          "what": "the VfxResource names a RenderDecal Kiln built from the mod's images through a decal patch point (VfxDecalPatchPoint at 0x44)",
+          "at": "native/services/vfx/cook/build.cpp:485"
+        }
+      ],
+      "api": [
+        "VfxBlock.Decals",
+        "DecalBlock",
+        "DecalSurfaces"
+      ],
+      "evidence": [
+        "native/services/vfx/cook/pack.cpp:505",
+        "native/services/vfx/boot.cpp:885",
+        "native/services/vfx/shaders/test/test_decal.py:1"
+      ],
+      "confidence": "guess",
+      "note": "the records, the module and the data are proved on the CPU and GPU harnesses; no game client has drawn one yet"
+    },
     "vfx.guard": {
       "kind": "sigdb-feature",
       "sides": [

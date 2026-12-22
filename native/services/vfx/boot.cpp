@@ -106,6 +106,7 @@ std::map<std::pair<std::string, std::string>, kvb::MaterialRecord> g_material_re
 kvb::GameCounts g_game;
 std::string g_skip_surfaces;  // why transparent materials are off this process (the boot's surface layouts), or empty; under g_mu after boot
 std::string g_skip_decals;    // the same for ground decals (the config, the decal layouts, the decal list's bindings)
+uint32_t g_skip_decals_reason = KILN_CAP_REASON_FAULTED;  // its capability reason: the config is policy
 // Transparent surfaces the boot build served: (mod, block) -> {definition, tag, its linked hook}. A record's tag is what kiln.ui's surface pass
 // tells them apart by, so a definition from code reports the served one; a new one takes a tag after them (pending: served from the next
 // start). The hook is the one in this start's surface module (kiln.internal.vfx.surface): a definition from code whose hook is another
@@ -871,13 +872,29 @@ Row g_budget_row{"kiln.vfx has not started", KILN_CAP_REASON_SERVICE_MISSING}, g
 std::mutex g_rows_mu;  // the two rows
 bool g_rows_started = false;
 
-void report_row(const char* name, const Row& row) {
+void report_row(const char* name, const Row& row, const char* on = nullptr) {
     const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
     if (!caps || caps->header.size < offsetof(KilnCapsApi, report) + sizeof(void*) || !caps->report) return;
     static constexpr char kOn[] = "kiln.vfx v1, 0.2.0-dev.29";
-    const std::string text = row.off.empty() ? std::string(kOn) : row.off;
+    const std::string text = row.off.empty() ? std::string(on ? on : kOn) : row.off;
     caps->report(g_self, KilnStr{name, std::strlen(name)}, row.off.empty() ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
                  row.off.empty() ? KILN_CAP_REASON_NONE : row.reason, KilnStr{text.data(), text.size()});
+}
+
+// vfx.decals (sigdb/capabilities/vfx.json): no registration, no decals; else on unless this start leaves decals out.
+void report_decals_row() {
+    Row r;
+    {
+        std::lock_guard lk(g_rows_mu);
+        if (!g_rows_started) return;
+        r = g_registration_row;
+    }
+    if (r.off.empty()) {
+        std::lock_guard lk(g_mu);
+        if (!g_skip_decals.empty()) r = {"kiln.vfx ground decals are off: " + g_skip_decals, g_skip_decals_reason};
+    }
+    report_row("vfx.decals", r, g_api->side() == KILN_SIDE_CLIENT ? "kiln.vfx ground decals"
+                                                                 : "kiln.vfx ground decals: a dedicated server builds them and relays their plays; each game client draws them");
 }
 
 // Lowers a row that is on (the first reason stays) and reports both; the members follow (ledger::set_available).
@@ -896,6 +913,7 @@ void lower_rows(bool budget, bool registration, const std::string& why, uint32_t
     KV_W("vfx: %s%s off: %s", budget ? "vfx.budget and " : "", "blocks.vfx_registration", why.c_str());
     report_row("vfx.budget", b);
     report_row("blocks.vfx_registration", r);
+    report_decals_row();
 }
 
 void rows_after_build(const std::string& off) {
@@ -1139,7 +1157,9 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         {
             std::lock_guard lk(g_mu);
             g_skip_decals = opt.skip_decals;
+            g_skip_decals_reason = opt.skip_decals.rfind("kiln/config/vfx.json", 0) == 0 ? KILN_CAP_REASON_POLICY : KILN_CAP_REASON_FAULTED;
         }
+        report_decals_row();
         // model particles (api-appearance D): the models an earlier session learned (model_particle.cpp)
         kvx::mp::load(api, self);
         if (api->side() == KILN_SIDE_CLIENT) opt.model_of = &kvx::mp::model_of;  // a dedicated server draws no model: no lookup, no warning
@@ -1556,8 +1576,10 @@ void build_on_update(void* fxc) {
                 {
                     std::lock_guard lk(g_mu);
                     g_skip_decals = "this game build changed the decal list's bindings: " + c.decals_why;
+                    g_skip_decals_reason = KILN_CAP_REASON_FAULTED;
                 }
                 g_decals_off.store(true);
+                report_decals_row();
                 KV_E("vfx: this game build changed the decal list's bindings (%s): effects with ground decals don't play until Kiln is updated; "
                      "other effects are not affected",
                      c.decals_why.c_str());
@@ -1821,6 +1843,7 @@ void budget_start(const KilnApi* api, KilnOwner self) {
     ledger::set_available(b.off.empty(), r.off.empty());
     report_row("vfx.budget", b);
     report_row("blocks.vfx_registration", r);
+    report_decals_row();
 }
 
 KilnResult build_resource_budget(KilnCapacityInfo* out) {
