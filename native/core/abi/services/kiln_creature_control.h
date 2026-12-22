@@ -231,6 +231,76 @@ typedef struct KilnFlightState {
     float clearance_metres; /* -1 when the floor cannot be established */
 } KilnFlightState;
 
+/* Flight on a ridden creature, and on any flying lease (since 1.0). The same answers as above, plus: */
+
+/* Only in KilnFlightReading.phase: off the ground without flying (knocked out of the air, or a touchdown over an edge).
+ * inspect_flight goes on saying KILN_FLIGHT_LOST_AUTHORITY there. */
+enum { KILN_FLIGHT_FALLING = 6 };
+
+enum { KILN_TAKE_OFF_LIFT = 0, KILN_TAKE_OFF_RUNNING = 1 };
+enum { KILN_LAND_SETTLE = 0, KILN_LAND_RUNNING = 1 };
+
+/* KilnLandingCheck.refusal. Only OK is a yes; PENDING (also the value of an empty struct) means not looked at yet. */
+enum {
+    KILN_LANDING_PENDING = 0, KILN_LANDING_OK = 1, KILN_LANDING_NOT_FLYING = 2, KILN_LANDING_NO_GROUND = 3,
+    KILN_LANDING_NOT_LOADED = 4, KILN_LANDING_TOO_FAR = 5, KILN_LANDING_UNEVEN = 6, KILN_LANDING_BLOCKED = 7,
+    KILN_LANDING_WATER = 8, KILN_LANDING_UNAVAILABLE = 9, KILN_LANDING_NO_AUTHORITY = 10,
+};
+
+/* KilnLandingCheck.flags */
+enum {
+    KILN_LANDING_CHECK_SITE = 1u << 0,             /* site is set */
+    KILN_LANDING_CHECK_WATER_NOT_CHECKED = 1u << 1, /* the host cannot read water here; the rest was checked */
+};
+
+/* KilnFlightReading.ground */
+enum { KILN_FLIGHT_GROUND_UNKNOWN = 0, KILN_FLIGHT_GROUND_FOUND = 1, KILN_FLIGHT_GROUND_NONE = 2 };
+
+/* KilnFlightReading.flags */
+enum {
+    KILN_FLIGHT_READING_VELOCITY_ORDER = 1u << 0, /* the last order was a velocity */
+    KILN_FLIGHT_READING_PROFILE = 1u << 1,        /* mode and profile are set: a flight is in force */
+};
+
+typedef struct KilnFlightTakeOff {
+    /* flags bit 0: the profile is set; else the body's and the declared defaults for profile.mode. profile.mode is
+     * KILN_FLIGHT_HOVER or _MOMENTUM; _MOMENTUM_DEFAULTS is KILN_ERR_INVALID_ARGUMENT here. With a profile, momentum
+     * takes its deceleration and turn rate from it, or the declared ones when both are 0. */
+    uint32_t size, style, flags, reserved;
+    KilnFlightProfile profile; /* mode always counts */
+} KilnFlightTakeOff;
+
+typedef struct KilnFlightVelocity {
+    uint32_t size, flags; /* bit 0: attitude is set; KILN_ERR_INVALID_ARGUMENT until it is supported */
+    KilnFlightAuthority authority;
+    float velocity_x, velocity_y, velocity_z; /* m/s in the world, passed on as they are; finite */
+    float look_x, look_y, look_z;             /* zero keeps the facing */
+    float attitude[4];                        /* x, y, z, w */
+} KilnFlightVelocity;
+
+typedef struct KilnFlightLanding {
+    uint32_t size, style, flags, reserved; /* style KILN_LAND_*; flags bit 0: site is set, else right below */
+    KilnVec3 site;
+} KilnFlightLanding;
+
+typedef struct KilnLandingCheck {
+    uint32_t size, refusal, flags, reserved; /* refusal KILN_LANDING_*; flags KILN_LANDING_CHECK_* */
+    KilnVec3 site;                           /* the surface found, with KILN_LANDING_CHECK_SITE */
+    uint64_t step;                           /* the server step the answer is from, 0 before the first look */
+} KilnLandingCheck;
+
+typedef struct KilnFlightReading {
+    uint32_t size, phase, result, take_off; /* phase KILN_FLIGHT_*; result and take_off KILN_FLIGHT_* results */
+    uint64_t step, command_step;            /* step 0: nothing was read; command_step 0: no order yet */
+    float velocity[3], commanded[3];        /* measured and given to the engine, m/s */
+    float height;                           /* metres above the ground, -1 when unknown */
+    uint32_t ground;                        /* KILN_FLIGHT_GROUND_* */
+    uint32_t mode, flags;                   /* mode KILN_FLIGHT_HOVER or _MOMENTUM; flags KILN_FLIGHT_READING_* */
+    KilnFlightProfile profile;              /* the limits in force; momentum: deceleration and turn rate too */
+    KilnLandingCheck landing;               /* whether it could land right below */
+    uint32_t reserved[2];
+} KilnFlightReading;
+
 typedef struct KilnCreatureControlApi {
     KilnServiceHeader header; /* { sizeof(KilnCreatureControlApi), KILN_CREATURE_CONTROL_VERSION } */
 
@@ -307,6 +377,20 @@ typedef struct KilnCreatureControlApi {
     /* Fly down to a caller-selected supported surface within 3 m horizontally and 32 m below.
      * Retains the underlying lease through supported contact or bounded abort. */
     KilnResult(KILN_CALL* land_flight)(KilnOwner owner, const KilnFlightAuthority*, const KilnVec3* site, KilnFlightState*);
+    /* Since 1.0. Tick-thread only, like the flight operations above. */
+    /* start_flight with a style: a lift from a stand, or over into flight at a run or from a jump (KILN_TAKE_OFF_*). */
+    KilnResult(KILN_CALL* take_off)(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightTakeOff*, KilnFlightState*);
+    /* One server step at a velocity, passed on as it is. The last order of a step wins, whichever drive it came through. */
+    KilnResult(KILN_CALL* drive_flight_velocity)(KilnOwner owner, const KilnFlightVelocity*, uint32_t* result);
+    /* The newest reading of the flight, prepared by the server each step: costs no query. result and take_off are
+     * KILN_FLIGHT_NOT_READY on every path until something was read, also with an error. */
+    KilnResult(KILN_CALL* read_flight)(KilnOwner owner, const KilnFlightAuthority*, KilnFlightReading*);
+    /* Whether a landing would be accepted now: right below (landing NULL), or as the landing says. */
+    KilnResult(KILN_CALL* check_landing)(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightLanding*, KilnLandingCheck*);
+    /* Starts a landing, or says why not. */
+    KilnResult(KILN_CALL* land)(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightLanding*, KilnLandingCheck*);
+    /* Breaks a landing off; the body flies on. Nothing once the engine has taken over the touchdown. */
+    KilnResult(KILN_CALL* cancel_landing)(KilnOwner owner, const KilnFlightAuthority*, KilnFlightState*);
 } KilnCreatureControlApi;
 
 #ifdef __cplusplus
@@ -323,8 +407,17 @@ static_assert(sizeof(KilnMoverSpawnCommand) == 56 && offsetof(KilnMoverSpawnComm
 static_assert(offsetof(KilnCreatureControlApi, drive_ground) == 96 && offsetof(KilnCreatureControlApi, spawn_mover) == 104 &&
               offsetof(KilnCreatureControlApi, retire_mover) == 112 && offsetof(KilnCreatureControlApi, start_flight) == 120 &&
               offsetof(KilnCreatureControlApi, inspect_flight) == 136 && offsetof(KilnCreatureControlApi, land_flight) == 144 &&
-              sizeof(KilnCreatureControlApi) == 152);
+              offsetof(KilnCreatureControlApi, take_off) == 152 && offsetof(KilnCreatureControlApi, drive_flight_velocity) == 160 &&
+              offsetof(KilnCreatureControlApi, read_flight) == 168 && offsetof(KilnCreatureControlApi, check_landing) == 176 &&
+              offsetof(KilnCreatureControlApi, land) == 184 && offsetof(KilnCreatureControlApi, cancel_landing) == 192 &&
+              sizeof(KilnCreatureControlApi) == 200);
 static_assert(sizeof(KilnFlightAuthority) == 40 && offsetof(KilnFlightProfile, deceleration_mps2) == 24 && sizeof(KilnFlightProfile) == 32 &&
               sizeof(KilnFlightCommand) == 72 && sizeof(KilnFlightState) == 40);
+static_assert(sizeof(KilnFlightTakeOff) == 48 && offsetof(KilnFlightTakeOff, profile) == 16 && sizeof(KilnFlightVelocity) == 88 &&
+              offsetof(KilnFlightVelocity, authority) == 8 && offsetof(KilnFlightVelocity, velocity_x) == 48 &&
+              offsetof(KilnFlightVelocity, attitude) == 72 && sizeof(KilnFlightLanding) == 40 && offsetof(KilnFlightLanding, site) == 16 &&
+              sizeof(KilnLandingCheck) == 48 && offsetof(KilnLandingCheck, step) == 40 && sizeof(KilnFlightReading) == 160 &&
+              offsetof(KilnFlightReading, step) == 16 && offsetof(KilnFlightReading, velocity) == 32 &&
+              offsetof(KilnFlightReading, profile) == 72 && offsetof(KilnFlightReading, landing) == 104);
 #endif
 #endif

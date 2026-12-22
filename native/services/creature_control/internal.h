@@ -62,6 +62,12 @@ KilnResult flight_start(KilnOwner owner, const KilnFlightAuthority*, const KilnF
 KilnResult flight_submit(KilnOwner owner, const KilnFlightCommand*, uint32_t*);
 KilnResult flight_inspect(KilnOwner owner, const KilnFlightAuthority*, KilnFlightState*);
 KilnResult flight_land(KilnOwner owner, const KilnFlightAuthority*, const KilnVec3*, KilnFlightState*);
+KilnResult flight_take_off(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightTakeOff*, KilnFlightState*);
+KilnResult flight_submit_velocity(KilnOwner owner, const KilnFlightVelocity*, uint32_t*);
+KilnResult flight_read(KilnOwner owner, const KilnFlightAuthority*, KilnFlightReading*);
+KilnResult flight_check_landing(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightLanding*, KilnLandingCheck*);
+KilnResult flight_land_checked(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightLanding*, KilnLandingCheck*);
+KilnResult flight_cancel_landing(KilnOwner owner, const KilnFlightAuthority*, KilnFlightState*);
 void flight_profiles_report(uint32_t reason, const std::string& why);
 void landing_report(uint32_t reason, const std::string& why);
 void flight_report(uint32_t reason, const std::string& why);

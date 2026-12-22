@@ -362,11 +362,44 @@ KilnResult KILN_CALL t_land_flight(KilnOwner owner, const KilnFlightAuthority* a
     return flight_land(owner, a, site, s);
 }
 
+KilnResult KILN_CALL t_take_off(KilnOwner owner, const KilnFlightAuthority* a, const KilnFlightTakeOff* t, KilnFlightState* s) {
+    TICK_ONLY();
+    return flight_take_off(owner, a, t, s);
+}
+
+KilnResult KILN_CALL t_drive_flight_velocity(KilnOwner owner, const KilnFlightVelocity* v, uint32_t* result) {
+    TICK_ONLY();
+    return flight_submit_velocity(owner, v, result);
+}
+
+KilnResult KILN_CALL t_read_flight(KilnOwner owner, const KilnFlightAuthority* a, KilnFlightReading* r) {
+    // ACCEPTED is 0: a refusal for the thread must not leave a yes behind.
+    if (r && r->size >= sizeof *r) r->result = r->take_off = KILN_FLIGHT_NOT_READY;
+    TICK_ONLY();
+    return flight_read(owner, a, r);
+}
+
+KilnResult KILN_CALL t_check_landing(KilnOwner owner, const KilnFlightAuthority* a, const KilnFlightLanding* l, KilnLandingCheck* c) {
+    TICK_ONLY();
+    return flight_check_landing(owner, a, l, c);
+}
+
+KilnResult KILN_CALL t_land(KilnOwner owner, const KilnFlightAuthority* a, const KilnFlightLanding* l, KilnLandingCheck* c) {
+    TICK_ONLY();
+    return flight_land_checked(owner, a, l, c);
+}
+
+KilnResult KILN_CALL t_cancel_landing(KilnOwner owner, const KilnFlightAuthority* a, KilnFlightState* s) {
+    TICK_ONLY();
+    return flight_cancel_landing(owner, a, s);
+}
+
 const KilnCreatureControlApi kTable = {
     {sizeof(KilnCreatureControlApi), KILN_CREATURE_CONTROL_VERSION},
     &t_bind_body, &t_acquire, &t_query, &t_can_drive, &t_release, &t_notices,
     &t_quarantine, &t_body_retired, &t_root_policy, &t_next_request, &t_release_body, &t_drive_ground, &t_spawn_mover, &t_retire_mover,
     &t_start_flight, &t_drive_flight, &t_inspect_flight, &t_land_flight,
+    &t_take_off, &t_drive_flight_velocity, &t_read_flight, &t_check_landing, &t_land, &t_cancel_landing,
 };
 
 void KILN_CALL on_ready(void*) {

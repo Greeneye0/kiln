@@ -909,6 +909,60 @@ KilnResult flight_land(KilnOwner owner, const KilnFlightAuthority* a, const Kiln
     return KILN_OK;
 }
 
+// The entries below are not built yet: each says so, and nothing is changed.
+namespace {
+
+void unavailable(KilnFlightState* out) { *out = KilnFlightState{sizeof *out, KILN_FLIGHT_GROUNDED, KILN_FLIGHT_UNAVAILABLE, 0, 0, 0, 0, 0, -1}; }
+
+void unavailable(KilnLandingCheck* out) {
+    *out = KilnLandingCheck{sizeof *out, KILN_LANDING_UNAVAILABLE, 0, 0, {}, 0};
+}
+
+}  // namespace
+
+KilnResult flight_take_off(KilnOwner, const KilnFlightAuthority* a, const KilnFlightTakeOff* t, KilnFlightState* out) {
+    if (!a || !t || !out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    unavailable(out);
+    return KILN_OK;
+}
+
+KilnResult flight_submit_velocity(KilnOwner, const KilnFlightVelocity* v, uint32_t* result) {
+    if (!v || !result) return KILN_ERR_INVALID_ARGUMENT;
+    *result = KILN_FLIGHT_UNAVAILABLE;
+    return KILN_OK;
+}
+
+KilnResult flight_read(KilnOwner, const KilnFlightAuthority* a, KilnFlightReading* out) {
+    if (!out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    // An empty answer must not say yes: ACCEPTED is 0.
+    out->result = out->take_off = KILN_FLIGHT_NOT_READY;
+    if (!a) return KILN_ERR_INVALID_ARGUMENT;
+    *out = KilnFlightReading{};
+    out->size = sizeof *out;
+    out->result = out->take_off = KILN_FLIGHT_UNAVAILABLE;
+    out->height = -1;
+    unavailable(&out->landing);
+    return KILN_OK;
+}
+
+KilnResult flight_check_landing(KilnOwner, const KilnFlightAuthority* a, const KilnFlightLanding*, KilnLandingCheck* out) {
+    if (!a || !out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    unavailable(out);
+    return KILN_OK;
+}
+
+KilnResult flight_land_checked(KilnOwner, const KilnFlightAuthority* a, const KilnFlightLanding*, KilnLandingCheck* out) {
+    if (!a || !out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    unavailable(out);
+    return KILN_OK;
+}
+
+KilnResult flight_cancel_landing(KilnOwner, const KilnFlightAuthority* a, KilnFlightState* out) {
+    if (!a || !out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    unavailable(out);
+    return KILN_OK;
+}
+
 // Any thread: the ground drive and jump programs ask on workers mid-step.
 bool flight_owns_body(KilnEntity entity) {
     if (!available()) return false;

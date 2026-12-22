@@ -18,6 +18,11 @@ public enum FlightPhase
     TimedOut = 4,
     /// <summary>The transition no longer owns the body.</summary>
     LostAuthority = 5,
+    /// <summary>Off the ground without flying: knocked out of the air, or a touchdown over an edge. The rider stays seated.
+    /// Ends in <see cref="Grounded"/> or <see cref="Airborne"/>. Only <see cref="CreatureControl.ReadFlight"/>, a ride and
+    /// <see cref="FlightPhaseChangedEvent"/> report it; <see cref="CreatureControl.InspectFlight"/> goes on saying
+    /// <see cref="LostAuthority"/> here. Since 1.0.</summary>
+    Falling = 6,
 }
 
 /// <summary>The outcome of a server flight operation.</summary>
@@ -234,6 +239,58 @@ public static unsafe partial class CreatureControl
         Check(landing->Land(OwnerOf(mod), &key, &request, &state), "CreatureControl.LandFlight");
         return ConvertFlight(in state);
     }
+
+    // Step 0 of players' flight (1.0): the shape is here, the behaviour is not built yet. Each answers that it is
+    // unavailable and changes nothing.
+
+    /// <summary>Takes off in a chosen way. The body is on the ground, or in a jump with <see cref="TakeOffStyle.Running"/>.
+    /// Since 1.0.</summary>
+    [TickThreadOnly]
+    [RequiresCapability(Caps.Flight)]
+    public static FlightState TakeOff(ControlLeaseSnapshot authority, FlightTakeOff takeOff) => UnavailableFlight();
+
+    /// <summary>Flies at a velocity for one server step. Works in every flight mode. The last order of a step wins, whichever
+    /// <c>DriveFlight</c> it came through. Since 1.0.</summary>
+    [TickThreadOnly]
+    [RequiresCapability(Caps.Flight)]
+    public static FlightResult DriveFlight(ControlLeaseSnapshot authority, FlightVelocity velocity) => FlightResult.Unavailable;
+
+    /// <summary>Everything about the flight that can be read. Costs no query: Kiln refreshes the readings itself. Since
+    /// 1.0.</summary>
+    [TickThreadOnly]
+    [RequiresCapability(Caps.Flight)]
+    public static FlightReading ReadFlight(ControlLeaseSnapshot authority) => UnavailableReading();
+
+    /// <summary>Whether a landing right below would be accepted, and why not. Since 1.0.</summary>
+    [TickThreadOnly]
+    [RequiresCapability(Caps.Landing)]
+    public static LandingCheck CheckLanding(ControlLeaseSnapshot authority) => UnavailableLanding();
+
+    /// <summary>Whether a landing at the given place, in the given way, would be accepted, and why not. Since 1.0.</summary>
+    [TickThreadOnly]
+    [RequiresCapability(Caps.Landing)]
+    public static LandingCheck CheckLanding(ControlLeaseSnapshot authority, FlightLanding landing) => UnavailableLanding();
+
+    /// <summary>Starts a landing and says why not when it can't. Since 1.0.</summary>
+    [TickThreadOnly]
+    [RequiresCapability(Caps.Landing)]
+    public static LandingCheck Land(ControlLeaseSnapshot authority, FlightLanding landing) => UnavailableLanding();
+
+    /// <summary>Breaks a landing off; the creature flies on. Does nothing once the engine has taken over the touchdown.
+    /// Since 1.0.</summary>
+    [TickThreadOnly]
+    [RequiresCapability(Caps.Landing)]
+    public static FlightState CancelLanding(ControlLeaseSnapshot authority) => UnavailableFlight();
+
+    private static LandingCheck UnavailableLanding() => new() { Refusal = LandingRefusal.Unavailable };
+
+    private static FlightReading UnavailableReading() => new()
+    {
+        Phase = FlightPhase.Grounded,
+        Result = FlightResult.Unavailable,
+        TakeOff = FlightResult.Unavailable,
+        Landing = UnavailableLanding(),
+    };
 
     private static FlightState ConvertFlight(in CreatureControlNative.FlightState state)
         => new((FlightPhase)state.Phase, (FlightResult)state.Result, state.CommandStep, state.Velocity,

@@ -27,6 +27,10 @@ public static class RideSeats
     /// guard are up, and a rider source is open: player carry, on by default, or a marked lab).</summary>
     internal const string PlayerCarryCapability = "attachments.player";
 
+    /// <summary>kiln.creature_control's rows: players can fly on a creature, and a controlled landing.</summary>
+    internal const string FlightRiddenCapability = "creature_control.flight.ridden";
+    internal const string LandingCapability = "creature_control.flight.landing";
+
     /// <summary>Reserves the seat and starts boarding. Poll <see cref="Inspect"/> until the result is active or ended.
     /// Use from an offer's callback with the player it identifies. A late call (code of a mod that already unloaded: its own
     /// thread, a timer or an await that resumed after it) boards nothing and answers Refused with
@@ -222,6 +226,55 @@ public static class RideSeats
     /// ended the mod's rides when its unload began) and answers Refused with <see cref="RideReason.OwnerUnloaded"/>.</summary>
     public static RideSnapshot End(RideSessionId id) =>
         LiveCaller("RideSeats.End", out var gone, cleanup: true) is { } owner ? Seats.End(id, owner.Owner) : Late(gone, default);
+
+    // Step 0 of players' flight (1.0): the shape is here, the behaviour is not built yet. Each answers that it is
+    // unavailable and changes nothing.
+
+    /// <summary>Takes off with the ridden creature in Kiln's hover flight with the creature's own limits. While a landing
+    /// runs, breaks it off and flies on. Since 1.0.</summary>
+    [RequiresCapability(FlightRiddenCapability)]
+    public static FlightState TakeOff(RideSessionId ride) => UnavailableFlight();
+
+    /// <summary>Takes off in a chosen way: from a stand or at a run, with a flight mode and limits. They hold until the
+    /// creature is on the ground again; the next take-off may choose others. Since 1.0.</summary>
+    [RequiresCapability(FlightRiddenCapability)]
+    public static FlightState TakeOff(RideSessionId ride, FlightTakeOff takeOff) => UnavailableFlight();
+
+    /// <summary>Lands right below and rides on. The rider stays seated. The answer says why not; then the creature flies on
+    /// under control. Since 1.0.</summary>
+    [RequiresCapability(LandingCapability)]
+    public static LandingCheck Land(RideSessionId ride) => UnavailableLanding();
+
+    /// <summary>Lands at a chosen place or at a run. Since 1.0.</summary>
+    [RequiresCapability(LandingCapability)]
+    public static LandingCheck Land(RideSessionId ride, FlightLanding landing) => UnavailableLanding();
+
+    /// <summary>Reads the flight of a ride: phase, velocity, height, whether it can land here or take off here. Also valid on
+    /// the ground. Since 1.0.</summary>
+    public static FlightReading ReadFlight(RideSessionId ride) => new()
+    {
+        Phase = FlightPhase.Grounded,
+        Result = FlightResult.Unavailable,
+        TakeOff = FlightResult.Unavailable,
+        Landing = UnavailableLanding(),
+    };
+
+    /// <summary>Moves the rider's place on the creature. The newest place wins while an earlier one is on its way. Since
+    /// 1.0.</summary>
+    public static RideMove Move(RideSessionId ride, AttachmentOffset to) =>
+        new(RideMoveStatus.Refused, RideReason.Unavailable, default);
+
+    /// <summary>Chooses who steers: Kiln's seat, or only the mod. Since 1.0.</summary>
+    public static RideSnapshot SetDrive(RideSessionId ride, RideDrive drive) => UnavailableRide();
+
+    /// <summary>Ends the ride in a chosen way, on the ground or in the air. Since 1.0.</summary>
+    public static RideSnapshot End(RideSessionId ride, RideExit how) => UnavailableRide();
+
+    private static FlightState UnavailableFlight() => new(FlightPhase.Grounded, FlightResult.Unavailable, 0, default, null);
+
+    private static LandingCheck UnavailableLanding() => new() { Refusal = LandingRefusal.Unavailable };
+
+    private static RideSnapshot UnavailableRide() => new(default, default, "", RideStatus.Refused, RideReason.Unavailable);
 
     // The Blocks gait driver can follow the seat's own authority, without granting the lease to mod code.
     internal static (ControlLeaseId Lease, Func<bool> IsActive) GaitSource(RideSessionId id)

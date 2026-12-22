@@ -20,6 +20,51 @@ public readonly record struct RideFlight(
     FlightProfile? Profile = null,
     FlightMomentum? Momentum = null);
 
+/// <summary>Who steers a ridden creature. Since 1.0.</summary>
+public enum RideDrive
+{
+    /// <summary>Kiln's seat turns the rider's input into movement. An order of the mod in the same step wins.</summary>
+    Seat = 0,
+
+    /// <summary>Only the mod's orders move the creature. Without one it stands on the ground and hovers in the air.</summary>
+    Mod = 1,
+}
+
+/// <summary>How a ride ends. Since 1.0.</summary>
+public enum RideExit
+{
+    /// <summary>As <see cref="RideSeats.End(RideSessionId)"/>: on the ground the rider gets off in place; in the air the
+    /// creature lands first.</summary>
+    Normal = 0,
+
+    /// <summary>The rider lets go now, wherever they are, and falls at the game's speed. No fall damage until they stand,
+    /// swim or hang on something. The glider works.</summary>
+    SafeFall = 1,
+
+    /// <summary>The rider lets go now and Kiln does nothing more for them: no hold, no protection. For a mod that has checked
+    /// the ground, or a fall that may hurt.</summary>
+    LetGo = 2,
+}
+
+/// <summary>Where a moved rider is. Since 1.0.</summary>
+public enum RideMoveStatus
+{
+    /// <summary>Not moved. See the reason.</summary>
+    Refused = 0,
+
+    /// <summary>Accepted and on its way. Two server steps as a rule.</summary>
+    Moving = 1,
+
+    /// <summary>The rider is confirmed at the offset.</summary>
+    There = 2,
+}
+
+/// <summary>The answer to <see cref="RideSeats.Move"/>. Since 1.0.</summary>
+/// <param name="Status">Whether the move is accepted, on its way or done.</param>
+/// <param name="Reason">Why it was refused, else <see cref="RideReason.None"/>.</param>
+/// <param name="Offset">The last confirmed place.</param>
+public readonly record struct RideMove(RideMoveStatus Status, RideReason Reason, AttachmentOffset Offset);
+
 /// <summary>A seat for one driver with an offset in the selected frame.</summary>
 /// <param name="Body">The captured server entity that carries the rider.</param>
 /// <param name="Offset">The rider's position in metres and orientation in the selected frame.</param>
@@ -33,6 +78,9 @@ public readonly record struct RideSeat(
 
     /// <summary>Optional flight controller selection, defaulting to null for an ordinary ground seat. Chosen once at boarding with no live mode switch. Flying seats carry Kiln's lab bots only until ridden flight is verified with real characters: a player is refused with <see cref="RideReason.ProtectionUnavailable"/>. Flight also needs native flight qualification.</summary>
     public RideFlight? Flight { get; init; }
+
+    /// <summary>Who steers from the first step on. <see cref="RideSeats.SetDrive"/> changes it. Since 1.0.</summary>
+    public RideDrive Drive { get; init; } = RideDrive.Seat;
 }
 
 /// <summary>Identifies one ride of one body generation in a server world.</summary>
@@ -130,4 +178,21 @@ public enum RideReason
 /// <param name="Status">The current session phase or request outcome.</param>
 /// <param name="Reason">The reason for a refusal or exit, or <see cref="RideReason.None"/>.</param>
 public readonly record struct RideSnapshot(
-    RideSessionId Id, EntityId Rider, string Owner, RideStatus Status, RideReason Reason);
+    RideSessionId Id, EntityId Rider, string Owner, RideStatus Status, RideReason Reason)
+{
+    /// <summary>The control lease of the ride, for <see cref="CreatureControl"/>. Zero before boarding got one and after the
+    /// end. Releasing it ends the ride. Since 1.0.</summary>
+    public ControlLeaseId Lease { get; init; }
+
+    /// <summary>The rider's confirmed place on the creature. Since 1.0.</summary>
+    public AttachmentOffset Offset { get; init; }
+
+    /// <summary>The place asked for with <see cref="RideSeats.Move"/> that is not confirmed yet, or null. Since 1.0.</summary>
+    public AttachmentOffset? MovingTo { get; init; }
+
+    /// <summary>Who steers. Since 1.0.</summary>
+    public RideDrive Drive { get; init; }
+
+    /// <summary>Ground, take-off, air or landing. <see cref="RideSeats.ReadFlight"/> has the details. Since 1.0.</summary>
+    public FlightPhase FlightPhase { get; init; }
+}
