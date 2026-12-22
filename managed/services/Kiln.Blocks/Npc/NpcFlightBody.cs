@@ -16,12 +16,15 @@ internal static class NpcFlightBody
     /// <summary>Whether the running game's template has flight data; null where that can't be read here (tests replace it).</summary>
     internal static Func<string, bool?> GameHasFlightData = ReadHasFlightData;
 
+    /// <summary>Whether the running game can put a new body on the ground from its template; null where its types can't be read (tests replace it).</summary>
+    internal static Func<bool?> GameCanStartOnGround = ReadCanStartOnGround;
+
     internal static bool HasFlightData(string template) =>
         GameHasFlightData(template) ?? Stock.Contains(NpcCompiler.GameTemplate(template)?.Name ?? template);
 
     /// <summary>Writes into a template's fields what its flight roles and ai.flight ask for.</summary>
     /// <returns>The components its base lacks, or null. A flying creature as base keeps its own data wherever the block says nothing.</returns>
-    internal static IReadOnlyList<string>? Lower(BlockContext ctx, JsonObject fields, AIBlock ai, NpcFlightRoles? roles, string template)
+    internal static IReadOnlyList<string>? Lower(BlockContext ctx, Lowered low, JsonObject fields, AIBlock ai, NpcFlightRoles? roles, string template)
     {
         var flight = ai.Flight;
         if (roles == null && flight == null) return null;
@@ -45,7 +48,48 @@ internal static class NpcFlightBody
             Set("fallOnHit", falls);
             Set("fallOnParryStun", falls);
         }
-        return flies ? null : [Component];
+        return flies ? null : StartOnGround(ctx, low, fields);
+    }
+
+    /// <summary>The game's running state of a flyer. A template may list it, with the value a new body starts with.</summary>
+    private const string StateComponent = "DynamicFlying";
+
+    // A new body with Flying chooses once whether it is a flyer, from the ground under it: a little above the ground already
+    // counts as the air, and it stays a flyer when it stands later. A template that says "not flying" itself is not asked. Only
+    // for a body that gets Flying here and doesn't start in the air: a creature on a flying base starts as its base does.
+    private static string[] StartOnGround(BlockContext ctx, Lowered low, JsonObject fields)
+    {
+        if (fields[$"{Component}.flyAfterSpawn"] is JsonValue value && value.TryGetValue<bool>(out var inTheAir) && inTheAir) return [Component];
+        if (GameCanStartOnGround() == false)
+        {
+            var (mod, text) = (ctx.Mod, $"{ctx.Block}: this game version has no {StateComponent} with a NotFlying state, so a creature that appears above the ground can start in the air");
+            low.AfterCommit(() =>
+            {
+                lock (mod.Warnings)
+                {
+                    if (mod.Warnings.Contains(text)) return;
+                    mod.Warnings.Add(text);
+                }
+                mod.ReportDirty = true;
+                BlocksBridge.Log(LogLevel.Warn, $"blocks: {mod.Id}: {text}");
+            });
+            return [Component];
+        }
+        fields.TryAdd($"{StateComponent}.state", "NotFlying");
+        return [Component, StateComponent];
+    }
+
+    private static bool? ReadCanStartOnGround()
+    {
+        try
+        {
+            if (!GameTypes.Available) return null;
+            return GameTypes.Find($"keen::ecs::{StateComponent}")?.Field("state")?.Type.EnumValues.Any(v => v.Name == "NotFlying") == true;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or NotSupportedException or InvalidOperationException or ArgumentException or DllNotFoundException)
+        {
+            return null;
+        }
     }
 
     private static bool? ReadHasFlightData(string template)
