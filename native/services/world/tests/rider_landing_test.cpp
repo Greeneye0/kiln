@@ -16,7 +16,9 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <set>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace kw::landing;
@@ -387,10 +389,16 @@ bool seh_copy(void* out, const void* source, size_t size) {
 }
 uint32_t KILN_CALL in_program() { return 0; }
 uint64_t KILN_CALL game_world_session(uint32_t) { return 11; }
+KilnEntity fake_gone = 0;  // a body that no longer exists
 KilnResult core_entity_open(uint64_t, KilnEntity entity, KilnObjectRef* out) {
+    if (fake_gone && entity == fake_gone) return KILN_ERR_NOT_FOUND;
     out->generation = entity == unenrolled_pad ? 0 : 3;
     return KILN_OK;
 }
+namespace airborne {
+std::set<std::pair<KilnEntity, uint32_t>> flying;  // (body, incarnation) the flight controller last said is in the air
+bool in_air(KilnEntity body, uint32_t incarnation) { return flying.contains({body, incarnation}); }
+}  // namespace airborne
 bool core_entity_live(const KilnObjectRef&) { return true; }
 const void* template_component(KilnEntity, uint32_t kind, uint32_t* out_size) {
     if (kind == 0x82255e68u) {
@@ -869,12 +877,35 @@ static void left_creature_and_body_look() {
     assert(verify(rider, nullptr, &why, &p, {creature, false}) == Verdict::Clear);
     fake_exclusions_refused = false;
 
-    // Ground contact on the creature: ground on a standing one, none on a flying one.
-    const uint32_t on_it = 900;
-    std::memcpy(fake_move.data() + 4 + 12, &on_it, sizeof on_it);
-    assert(verify(rider, nullptr, &why, &p, {creature, false}) == Verdict::Clear);
-    assert(verify(rider, nullptr, &why, &p, {creature, true}) == Verdict::Pending && std::string_view(why) == "OnTheCreature");
-    assert(grounded(rider, {creature, false}) && !grounded(rider, {creature, true}) && grounded(rider));
+    // Ground contact on a creature: ground on a standing one, none on one in the air, whether the rider left it or fell
+    // onto it.
+    const auto on = [&](uint32_t entity) { std::memcpy(fake_move.data() + 4 + 12, &entity, sizeof entity); };
+    const auto ground = [&](const Left& left) {
+        const auto v = verify(rider, nullptr, &why, &p, left);
+        assert(v == Verdict::Clear || (v == Verdict::Pending && std::string_view(why) == "OnAFlyingCreature"));
+        assert(grounded(rider, left) == (v == Verdict::Clear));
+        return v == Verdict::Clear;
+    };
+    on(900);
+    assert(ground({creature, false}) && ground({}));
+    assert(ground({creature, true}));  // it was in the air as the rider got off, and has landed since
+    kw::airborne::flying = {{900, 3}};
+    assert(!ground({creature, true}) && !ground({creature, false}) && !ground({}));
+    kw::airborne::flying = {{900, 2}};
+    assert(ground({creature, true}));  // an earlier body with this ID was the one in the air
+    kw::airborne::flying = {{901, 3}};
+    assert(ground({creature, true}));
+    on(901);
+    assert(!ground({creature, true}) && !ground({}));  // another flyer, below the one they left
+    // The body is gone, its contact is still in the results: what it was when the rider got off decides.
+    kw::airborne::flying.clear();
+    kw::fake_gone = 900;
+    on(900);
+    assert(!ground({creature, true}) && ground({creature, false}));
+    on(901);
+    assert(ground({creature, true}));
+    kw::fake_gone = 0;
+    on(0);
 
     // The game's Grounded flag without ground contact ends no fall; without movement results the flag stands.
     setup_rider_components();

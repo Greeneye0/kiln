@@ -70,8 +70,9 @@ struct Probe {
     uint8_t prevent_fall = 0, origin_checked = 0, origin_hit = 0, volume_checked = 0;
 };
 
-// The creature the rider got off: its body (that generation only) never counts against the rider, and while it is in
-// the air, ground contact on it is no ground. Zero entity: none (a drill).
+// The creature the rider got off: its body (that generation only) never counts against the rider. Zero entity: none (a
+// drill). in_air: it was in the air when the rider got off; that decides about ground contact on it once it is gone.
+// While a body exists, the airborne book does (rider_airborne.h), for this creature and for any other.
 struct Left {
     KilnAttachmentKey creature{};
     bool in_air = false;

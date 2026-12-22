@@ -2,6 +2,7 @@
 // gate: binder frame (body and standing reads on the exact qualified server, protected by the stock move permit)
 #include "../../core/src/services/rider_realm.h"
 #include "kiln_game_enum.hpp"
+#include "rider_airborne.h"
 #include "rider_fall_internal.h"
 #include "rider_landing.h"
 #include "rider_landing_checks.h"
@@ -229,6 +230,16 @@ bool still_there(const KilnAttachmentKey& creature) {
     KilnObjectRef ref{};
     return creature.entity && creature.generation &&
            core_entity_open(creature.world, creature.entity, &ref) == KILN_OK && ref.generation == creature.generation;
+}
+
+// Ground contact on `support` is none: it is a creature in the air, the one the rider left or another they fell onto.
+// Its back moves away under them, and what they have above it is still a fall.
+bool in_the_air(const KilnAttachmentKey& rider, KilnEntity support, const Left& left) {
+    if (!support) return false;
+    KilnObjectRef ref{};
+    if (core_entity_open(rider.world, support, &ref) == KILN_OK && ref.generation)
+        return airborne::in_air(support, ref.generation);
+    return left.in_air && support == left.creature.entity;
 }
 
 // Any entity origin in the box, through the integrated kiln.queries origin check (one scan per server step for
@@ -605,12 +616,12 @@ bool grounded(const KilnAttachmentKey& rider, const Left& left) {
     if (state & (l.water | l.climbing | l.hook)) return true;
     if (!(state & l.grounded)) return false;
     // The flag alone ends a fall that would do damage if it were stale: where the movement results say there is no
-    // contact, or the contact is with the creature the rider left and that creature is in the air, it is not ground.
+    // contact, or the contact is with a creature in the air, it is not ground.
     std::array<uint8_t, 84> movement{};
     if (!l.ok || !copy_component(rider.entity, kMovementCollider, movement) || !movement[l.result_set]) return true;
     uint32_t support = 0;
     std::memcpy(&support, movement.data() + l.attachment, sizeof support);
-    return movement[l.contact] && !(left.in_air && left.creature.entity && support == left.creature.entity);
+    return movement[l.contact] && !in_the_air(rider, support, left);
 }
 
 recover::Body clear_body(const KilnAttachmentKey& rider, const Left& left, const char** why) {
@@ -679,8 +690,7 @@ Verdict verify(const KilnAttachmentKey& rider, const Candidate* at, const char**
     if (p.emergency) return *why = "EmergencyGround", Verdict::Blocked;
     if (!std::isfinite(p.ground_distance) || p.ground_distance < kPenetration) return *why = "GroundAboveFeet", Verdict::Blocked;
     if (!p.contact) return *why = "NoGroundContact", Verdict::Pending;
-    if (left.in_air && left.creature.entity && p.attachment == left.creature.entity)
-        return *why = "OnTheCreature", Verdict::Pending;
+    if (in_the_air(rider, p.attachment, left)) return *why = "OnAFlyingCreature", Verdict::Pending;
     if (!p.walkable) return *why = "GroundNotWalkable", Verdict::Pending;
     if (!(p.state & l.grounded)) return *why = "NotGrounded", Verdict::Pending;
     RiderLandingProofRequest body{}, upper{}, cells{};

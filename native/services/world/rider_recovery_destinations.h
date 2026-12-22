@@ -33,8 +33,8 @@ struct RiderRecoveryDestinationsApi {
     // False while it is still pending. True once per failure.
     bool(KILN_CALL* placement_refused)(const KilnAttachmentKey* rider);
     // Native verified standing where the rider is now, without a move. `left` is the creature it got off (none for a
-    // drill): that body (that generation only) never counts against the rider, and while it was in the air
-    // (left_in_air) ground contact on it is no ground.
+    // drill): that body (that generation only) never counts against the rider. Ground contact on a creature in the air
+    // is no ground, whoever's it is; left_in_air says so for `left` once that body is gone.
     bool(KILN_CALL* standing_here)(const KilnAttachmentKey* rider, const KilnAttachmentKey* left, bool left_in_air);
     // The core finished this rider's recovery; drop any per-rider state.
     void(KILN_CALL* forget)(const KilnAttachmentKey* rider);
