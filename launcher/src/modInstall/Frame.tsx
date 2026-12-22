@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { useLocation } from "react-router-dom";
 import { candidates, focusEl, focusable } from "../deck/focus";
-import { topLayer, useLayer } from "../deck/layers";
+import { topLayer, useLayer, type DeckAction } from "../deck/layers";
 import { isDeckPath } from "../deck/mode";
 import { Overlay } from "../deck/ui";
 import { useT } from "../i18n";
@@ -14,13 +14,15 @@ import "./deck.css";
 export type FrameProps = Omit<ModalProps, "open" | "arch" | "locked"> & {
   /** The hint bar's word for B (default "Close"). */
   backLabel?: string;
+  /** What X and the like do in this window on the Deck. */
+  actions?: DeckAction[];
 };
 
 export const useOnDeck = () => isDeckPath(useLocation().pathname);
 
 export function Frame(props: FrameProps) {
-  const { backLabel, ...modal } = props;
-  return useOnDeck() ? <DeckWindow {...modal} backLabel={backLabel} /> : <Modal open {...modal} />;
+  const { backLabel, actions, ...modal } = props;
+  return useOnDeck() ? <DeckWindow {...modal} backLabel={backLabel} actions={actions} /> : <Modal open {...modal} />;
 }
 
 /** The button a window starts on: one marked for it, the chosen one of a choice, the primary one, else the first in the
@@ -39,7 +41,7 @@ export function firstUseful(box: HTMLElement): HTMLElement | undefined {
 /** Where a window was opened from. A window that takes another's place (What changed, then Go back) keeps the first's. */
 let opener: HTMLElement | null = null;
 
-function DeckWindow({ title, children, footer, onClose, backLabel, width }: FrameProps) {
+function DeckWindow({ title, children, footer, onClose, backLabel, actions, width }: FrameProps) {
   const t = useT();
   const box = useRef<HTMLDivElement>(null);
   const from = useRef<HTMLElement | null>(null);
@@ -48,7 +50,7 @@ function DeckWindow({ title, children, footer, onClose, backLabel, width }: Fram
     from.current = now?.closest("[data-mi-window]") ? opener : now;
     opener = from.current;
   }
-  useLayer(box, { back: onClose, backLabel: backLabel ?? t("common.close"), modal: true });
+  useLayer(box, { actions, back: onClose, backLabel: backLabel ?? t("common.close"), modal: true });
   useStartFocus(box);
   useFocusBack(from);
   return (
@@ -66,23 +68,24 @@ function DeckWindow({ title, children, footer, onClose, backLabel, width }: Fram
 /** Focus on the first useful button. What a window shows comes after it opens (the plan, the result), so until the
  *  player moves, the focus goes on to the better button when one appears, and to the next one when its own goes. */
 function useStartFocus(box: RefObject<HTMLDivElement | null>) {
+  /** The button this put the focus on, and whether the player has moved since. (Refs: React runs an effect twice in
+   *  development, and the second run must know what the first one focused.) */
+  const mine = useRef<HTMLElement | null>(null);
+  const moved = useRef(false);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    /** The button this put the focus on; null once the player has moved. */
-    let mine: HTMLElement | null = null;
-    let moved = false;
     const place = () => {
       if (el.hasAttribute("inert") || topLayer()?.el.current !== el) return;
       const at = document.activeElement as HTMLElement | null;
       const lost = !at || !el.contains(at) || !focusable(at);
-      if (!lost && (moved || at !== mine)) return;
+      if (!lost && (moved.current || at !== mine.current)) return;
       const pick = firstUseful(el);
       if (!pick || pick === at) return;
-      mine = pick;
+      mine.current = pick;
       focusEl(pick);
     };
-    const onFocus = (e: FocusEvent) => { if (e.target !== mine) moved = true; };
+    const onFocus = (e: FocusEvent) => { if (e.target !== mine.current) moved.current = true; };
     el.addEventListener("focusin", onFocus);
     const mo = new MutationObserver(place);
     mo.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });

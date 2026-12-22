@@ -97,8 +97,11 @@ function PlanView({ win, sourceMoved }: { win: UpdateWin; sourceMoved: SourceMov
     </>
   );
 
+  // (the Deck: the buttons are a long way down a long list, so X is Update all's Update too)
+  const onX = !single && count ? [{ button: "x" as const, label: t("modInstall.updateCount", { count }), run: update }] : undefined;
+
   return (
-    <Frame onClose={closeWindow} title={title} width={600} footer={footer} backLabel={plan?.groups.length ? t("common.cancel") : undefined}>
+    <Frame onClose={closeWindow} title={title} width={600} footer={footer} backLabel={plan?.groups.length ? t("common.cancel") : undefined} actions={onX}>
       <div className="k-mi" data-testid="update-window">
         {error && <p className="k-mi-bad" role="alert">{error}</p>}
         {!plan && !error && <p className="k-mi-wait" role="status"><Spinner /> {t("modInstall.window.planning")}</p>}

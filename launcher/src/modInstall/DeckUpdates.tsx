@@ -17,6 +17,8 @@ import "./deck.css";
 const keyFor = (m: RowMod) => (m.kind ? keyOf({ kind: m.kind, id: m.id }) : "");
 /** Nothing to say about these beside the three choices. */
 const QUIET = ["not-newer", "stays", "undone"];
+/** Buttons of a mod's page that take each other's place. */
+const PAIRS = [["mi-update", "mi-cancel"], ["mi-manage", "mi-let-pack"]];
 
 /** Y on a mod's page or in the list: What's new, while there is a newer version. */
 export function deckPageActions(mi: ModInstall | null, mod: RowMod | null, t: TFunction): DeckAction[] {
@@ -58,14 +60,17 @@ export function DeckModUpdate({ mi, mod }: { mi: ModInstall | null; mod: RowMod 
   const box = useRef<HTMLElement>(null);
   const last = useRef<HTMLElement | null>(null);
   const choice = mi?.choice(mod) ?? "ask";
-  // a button that goes with what it was for (Update, Cancel, Go back) hands the focus on: to Update or Cancel, else to
-  // the chosen one of the choices, where A changes nothing
+  // a button that goes with what it was for hands the focus on: Update and Cancel stand in one place and hand it to each
+  // other, as do "Manage it myself" and the way back to the pack; any other hands it to the chosen one of the choices,
+  // where A changes nothing
   useLayoutEffect(() => {
     const was = last.current;
     if (!was || was.isConnected) return;
     last.current = null;
     if (document.activeElement && document.activeElement !== document.body) return;
-    for (const id of ["mi-update", "mi-cancel", `mi-choice-${choice}`]) {
+    const chosen = `mi-choice-${choice}`;
+    const pair = PAIRS.find((p) => p.includes(was.dataset.deckId ?? ""));
+    for (const id of pair ? [...pair, chosen] : [chosen, "mi-update", "mi-cancel"]) {
       const to = box.current?.querySelector<HTMLElement>(`[data-deck-id="${id}"]`);
       if (to) { to.focus({ preventScroll: true }); return; }
     }
@@ -108,7 +113,7 @@ export function DeckModUpdate({ mi, mod }: { mi: ModInstall | null; mod: RowMod 
           <p className="deck-note">{blockedSentence(t, blocked, mi.sourceMoved(mod))}</p>
           {blocked.why === "needs-newer-kiln" && !blocked.kiln && <p className="deck-note">{t("modInstall.noKilnYet")}</p>}
           {blocked.why === "unavailable" && blocked.message && <p className="deck-note">{blocked.message}</p>}
-          <BlockedActions at={mi.at} blocked={blocked} />
+          <BlockedActions at={mi.at} blocked={blocked} first />
         </div>
       )}
       {why && <p className="deck-note" data-testid="deck-waits">{t("modInstall.wait.prefix", { why })}</p>}

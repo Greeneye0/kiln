@@ -67,6 +67,9 @@ export default function Mods() {
   const [rmIncludeCompanion, setRmIncludeCompanion] = useState(true);
   const [companionMenuKey, setCompanionMenuKey] = useState<string | null>(null);
   const [detailKey, setDetailKey] = useState<string | null>(null);
+  /** A page opened from the selection menu: the row it goes back to. */
+  const backToRow = useRef<string | null>(null);
+  useEffect(() => { if (!detailKey) backToRow.current = null; }, [detailKey]);
   const [busy, setBusy] = useState<string | null>(null);
   const [ackedClashesOpen, setAckedClashesOpen] = useState(false);
   const foreignClashesQuery = useForeignClashes(game, mods);
@@ -388,7 +391,7 @@ export default function Mods() {
             <Row id="sel-clear" title={t("deck.mods.clear")} sub={t("deck.mods.unselectAll", { count: picked.length })} a={t("deck.mods.clear")} onClick={() => { setSelection(gid, owner, NONE); setSelMenu(false); }} />
             {/* the Classic look's way to any mod's page: its Y may be busy, or have nothing to say yet */}
             {!newLook && mi && picked.length === 1 && !picked[0].found && picked[0].entry && (
-              <Row id="sel-details" title={t("newLook.deck.modDetails")} sub={labelOf(picked[0])} a={t("common.open")} onClick={() => { setSelMenu(false); setDetailKey(picked[0].key); }} />
+              <Row id="sel-details" title={t("newLook.deck.modDetails")} sub={labelOf(picked[0])} a={t("common.open")} onClick={() => { setSelMenu(false); backToRow.current = `mod-${picked[0].kind}-${picked[0].id}`; setDetailKey(picked[0].key); }} />
             )}
           </div>
         </Dialog>
@@ -548,12 +551,26 @@ export default function Mods() {
           onSetVersion={(version, hash) => mods.setVersion(detailRow, version, hash)}
           onToggleCompanion={(comp, target) => mods.toggleCompanion(detailRow, comp, target)}
           onRemove={(target) => { setDetailKey(null); setRemoving(target); }}
-          onClose={() => setDetailKey(null)}
+          onClose={() => {
+            setDetailKey(null);
+            if (backToRow.current) focusRow(backToRow.current);
+            backToRow.current = null;
+          }}
         />
       )}
       <AcknowledgedClashesModal open={ackedClashesOpen} onClose={() => setAckedClashesOpen(false)} game={game} mods={mods} deck />
     </Screen>
   );
+}
+
+/** Focus on a row of this screen once the dialog over it is gone. */
+function focusRow(id: string) {
+  let tries = 0;
+  const timer = setInterval(() => {
+    const row = document.querySelector<HTMLElement>(`[data-deck-screen="mods"]:not([inert]) [data-deck-id="${CSS.escape(id)}"]`);
+    if (++tries > 30 || row) clearInterval(timer);
+    row?.focus({ preventScroll: true });
+  }, 20);
 }
 
 /** Mod icon + lit indicator dot/ring at Deck scale (non-interactive, sits inside the Row button). */

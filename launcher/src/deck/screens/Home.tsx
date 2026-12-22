@@ -421,7 +421,8 @@ export default function Home() {
                 data-deck-id="home-health"
                 data-deck-a={t("common.open")}
                 onFocus={() => setFocusModKey(null)}
-                onClick={() => (mi && updateCount ? setUpdatesOpen(true) : nav("/deck/mods"))}
+                // (when the tile tells of a failed start instead of updates, it leads to the mods as before)
+                onClick={() => (mi && updateCount && boot.tone !== "err" && boot.tone !== "warn" ? setUpdatesOpen(true) : nav("/deck/mods"))}
               >
                 <i className={`deck-d6-dot ${healthTone}`} aria-hidden />
                 <span className="deck-d6-stat-label">{t("newLook.modHealth")}</span>

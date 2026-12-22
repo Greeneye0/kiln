@@ -11,8 +11,8 @@ import { keyOf, type Blocked } from "./api";
 import { closeWindow, manage, type Target } from "./flows";
 import { useOnDeck } from "./Frame";
 
-/** `all`: every mod the button is for, when one line stands for many. */
-export function BlockedActions({ at, blocked: b, all = [b], onChecked }: { at: Target; blocked: Blocked; all?: Blocked[]; onChecked?: () => void }) {
+/** `all`: every mod the button is for, when one line stands for many. `first`: the Deck's page starts on the button. */
+export function BlockedActions({ at, blocked: b, all = [b], onChecked, first }: { at: Target; blocked: Blocked; all?: Blocked[]; onChecked?: () => void; first?: boolean }) {
   const t = useT();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -27,12 +27,13 @@ export function BlockedActions({ at, blocked: b, all = [b], onChecked }: { at: T
   };
   const page = b.pageUrl ? safeExternalUrl(b.pageUrl) : null;
   const go = (to: string) => { closeWindow(); navigate(to); };
+  const start = first ? { "data-deck-autofocus": "" } : {};
   const button =
-    b.why === "not-checked" ? <Button size="s" loading={busy} onClick={() => then(checkNow(qc, all.map(keyOf)))}>{t("modInstall.checkAgain")}</Button>
-    : b.why === "needs-newer-kiln" && b.kiln ? <Button size="s" onClick={() => go(b.kiln === "game" ? (deck ? "/deck/kiln" : "/runtime") : deck ? "/deck/settings" : "/settings#updates")}>{t("modInstall.updateKiln")}</Button>
-    : b.why === "pinned" ? <Button size="s" loading={busy} onClick={() => then(manage(qc, at.profile, b, true))}>{t("modInstall.manageMyself")}</Button>
+    b.why === "not-checked" ? <Button {...start} size="s" loading={busy} onClick={() => then(checkNow(qc, all.map(keyOf)))}>{t("modInstall.checkAgain")}</Button>
+    : b.why === "needs-newer-kiln" && b.kiln ? <Button {...start} size="s" onClick={() => go(b.kiln === "game" ? (deck ? "/deck/kiln" : "/runtime") : deck ? "/deck/settings" : "/settings#updates")}>{t("modInstall.updateKiln")}</Button>
+    : b.why === "pinned" ? <Button {...start} size="s" loading={busy} onClick={() => then(manage(qc, at.profile, b, true))}>{t("modInstall.manageMyself")}</Button>
     : page && (b.why === "no-checksum" || b.why === "not-premium" || b.why === "unavailable")
-      ? <Button size="s" onClick={() => void commands.appOpenUrl(page).catch((e) => toast.error(e))}>{t("modInstall.openPage")}</Button>
+      ? <Button {...start} size="s" onClick={() => void commands.appOpenUrl(page).catch((e) => toast.error(e))}>{t("modInstall.openPage")}</Button>
       : null;
   return button && <div className="k-mi-actions">{button}</div>;
 }

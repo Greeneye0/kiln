@@ -21,7 +21,8 @@
 .deck .deck-dialog.k-mi-deck .k-mi-names { max-height: none; overflow: visible; }
 /* a mod's switch: large, and the whole of it takes the focus */
 .deck .deck-dialog.k-mi-deck .k-toggle { flex: none; }
-.deck .deck-dialog.k-mi-deck .k-toggle input { inset: 0; width: 100%; height: 100%; margin: 0; }
+/* (the Deck's focus rule would make the focused box a part of the row) */
+.deck .deck-dialog.k-mi-deck .k-toggle input, .deck .deck-dialog.k-mi-deck .k-toggle input:focus { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; }
 .deck .deck-dialog.k-mi-deck .k-toggle-track { width: 3.75rem; height: 2rem; }
 .deck .deck-dialog.k-mi-deck .k-toggle-track::after { top: .25rem; left: .25rem; width: 1.5rem; height: 1.5rem; }
 .deck .deck-dialog.k-mi-deck .k-toggle input:checked + .k-toggle-track::after { transform: translateX(1.75rem); }
@@ -41,3 +42,9 @@
 .deck .k-mi-buttons { align-items: center; }
 .deck .k-mi-badge { display: inline-flex; align-items: center; padding: .25rem .6875rem; border-radius: 999px; font-size: .9375rem; font-weight: 500; white-space: nowrap; color: #ffca78; background: rgba(252, 186, 58, .08); border: 1px solid rgba(255, 197, 86, .3); }
 .deck .k-mi-wrap { white-space: normal; }
+
+/* a mod's page in the Classic look (the other look has its rules in ../deck/deck.css) */
+.deck:not([data-look="new"]) .deck-nl-details-head { display: flex; align-items: center; gap: 1rem; }
+.deck:not([data-look="new"]) .deck-nl-details-meta { display: flex; flex-direction: column; gap: .35rem; min-width: 0; }
+.deck:not([data-look="new"]) .deck-nl-details-tags { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.deck:not([data-look="new"]) .deck-nl-details-desc { margin: 0; font-size: 1.125rem; line-height: 1.48; overflow-wrap: anywhere; }

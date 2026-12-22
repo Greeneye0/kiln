@@ -113,10 +113,13 @@ export const notUpdated = (outcomes: Outcome[]) => outcomes.reduce((n, o) => n +
 export function sayResult(qc: QueryClient, at: Target, result: UpdateResult, keepsNone: boolean, plan?: Plan) {
   if (result.asks.length || result.outcomes.some((o) => o.state === "failed")) {
     const show = () => openWindow({ kind: "update", at, mods: null, plan, result });
-    // (the Deck's page of one of these mods is a dialog too: how its update ended opens over it)
+    // (on the Deck the list of updates and a mod's page are dialogs too: how an update started there ended opens over
+    // them. `data-mi-under` names the one mod a dialog is about, or nothing for the list of all of them)
     const mods = [...result.outcomes.flatMap((o) => (o.state === "failed" ? o.mods : o.mods.map(keyOf))), ...result.asks.flatMap((a) => a.mods.map(keyOf))];
-    const inAWindow = [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')]
-      .some((d) => !mods.includes(d.querySelector<HTMLElement>("[data-mi-page]")?.dataset.miPage ?? ""));
+    const inAWindow = [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].some((d) => {
+      const under = d.querySelector<HTMLElement>("[data-mi-under]")?.dataset.miUnder;
+      return under === undefined || (under !== "" && !mods.includes(under));
+    });
     if (!inAWindow) { show(); return; }
     const failed = notUpdated(result.outcomes);
     toast.info(failed ? t("modInstall.result.failed", { count: failed }) : t("modInstall.toast.needsAnswer"), undefined,

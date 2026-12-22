@@ -1,0 +1,655 @@
+// Mod updates on the Deck (src/modInstall/DeckUpdates.tsx and the windows in its frame, Frame.tsx), with the controller
+// alone: every press is the native reader's kiln://gamepad event, as in deck.spec.ts. Browser mock:
+// src/modInstall/mock.ts over src/api/mockUpdates.ts (New Items has 1.1.0 on GitHub, Weather Plus gets 1.5.0 here,
+// Night Sky's answer is two days old). The last tests take pictures of every screen (SHOTS=0 skips).
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+
+test.use({ viewport: { width: 1280, height: 800 } });
+
+const SHOTS = process.env.SHOTS_DIR || join(import.meta.dirname, "..", "..", ".out", "launcher", "mod-updates-deck");
+
+type Look = "new" | "classic";
+type Mods = Record<string, Record<string, unknown>>;
+interface Call { command: string; args: Record<string, unknown> }
+interface W {
+  __kilnInstallSeed: unknown;
+  __kilnInstallMock: { calls: () => Call[]; running: (on: boolean) => void };
+  __kilnMock: { emit: (n: string, v: unknown) => void; opened: () => string[]; calls: () => string[]; setCook: (id: string, cook: unknown) => void };
+  __kilnDailyMs: number;
+  __was: Element | null;
+}
+
+const WEATHER: Mods = { "kiln/weather-plus": { offer: "1.5.0" } };
+const FAILS_ONCE = { fail: { code: "network", message: "connection reset" }, failTimes: 1 };
+
+interface Open { seed?: Record<string, unknown>; mods?: Mods; look?: Look; weather?: boolean; clean?: boolean }
+/** `clean`: the mock with no failed start behind it, so Home's tile tells of the updates. */
+async function open(page: Page, { seed, mods, look = "new", weather = true, clean = false }: Open = {}) {
+  const all = { ...seed, mods: { ...(weather ? WEATHER : {}), ...mods } };
+  await page.addInitScript((s) => { (window as unknown as W).__kilnInstallSeed = s; }, all);
+  await page.goto(`/?deck=steamdeck&look=${look}${clean ? "&mock=ready" : ""}#/`);
+  await home(page);
+}
+async function home(page: Page) {
+  await expect(page.locator('[data-deck-screen="home"]')).toBeVisible();
+  await expect.poll(() => focused(page)).toBe("mouth");
+}
+
+// ---------------------------------------------------------------- the controller
+
+const emit = (page: Page, event: Record<string, unknown>) =>
+  page.evaluate((e) => (window as unknown as W).__kilnMock.emit("kiln://gamepad", { ...e, device: "event9" }), event);
+/** A press and release, as src-tauri/src/deck/gamepad.rs emits them. */
+async function pad(page: Page, button: string) {
+  await emit(page, { kind: "button", button, pressed: true, repeat: false });
+  await emit(page, { kind: "button", button, pressed: false, repeat: false });
+  await page.waitForTimeout(60);
+}
+/** The right stick pushed down for a moment. */
+async function stickDown(page: Page, ms = 500) {
+  await emit(page, { kind: "axis", axis: "ry", value: 1 });
+  await page.waitForTimeout(ms);
+  await emit(page, { kind: "axis", axis: "ry", value: 0 });
+}
+
+const focused = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset?.deckId ?? null);
+const screen = (page: Page) => page.evaluate(() => document.querySelector("[data-deck-screen]")?.getAttribute("data-deck-screen") ?? null);
+const at = (page: Page, selector: string) => page.evaluate((s) => !!document.activeElement?.matches(s), selector);
+const id = (x: string) => `[data-deck-id="${x}"]`;
+
+// (left first: a list's switches and links sit side by side, and the list can be long)
+const WAYS = ["left", "down", "right", "up"] as const;
+type Moves = Map<string, Map<string, string>>;
+/** The first step towards a stop with a way not tried yet, over the moves seen so far. */
+function towardsUntried(moves: Moves, from: string) {
+  const seen = new Set([from]);
+  const queue: [string, string | null][] = [[from, null]];
+  for (const [stop, first] of queue) {
+    for (const [way, to] of moves.get(stop) ?? []) {
+      if (seen.has(to)) continue;
+      seen.add(to);
+      if ((moves.get(to)?.size ?? 0) < WAYS.length) return first ?? way;
+      queue.push([to, first ?? way]);
+    }
+  }
+  return null;
+}
+/** Walks the focus to the element with the D-pad alone, trying each way from every stop it finds. Fails when none gets
+ *  there: the controller cannot reach it. */
+async function seek(page: Page, selector: string) {
+  const here = () => page.evaluate((s) => {
+    const el = document.activeElement as HTMLElement;
+    el.dataset.seek ??= String(Math.random()).slice(2);
+    return { stop: el.dataset.seek, found: el.matches(s) };
+  }, selector);
+  const moves: Moves = new Map();
+  let now = await here();
+  for (let step = 0; step < 250 && !now.found; step++) {
+    const known = moves.get(now.stop) ?? new Map<string, string>();
+    moves.set(now.stop, known);
+    const way = WAYS.find((w) => !known.has(w)) ?? towardsUntried(moves, now.stop);
+    if (!way) break;
+    await pad(page, way);
+    const next = await here();
+    known.set(way, next.stop);
+    now = next;
+  }
+  await expect.poll(() => at(page, selector), { message: `the D-pad reaches ${selector}` }).toBe(true);
+}
+
+/** RB (or LB) until that screen. */
+async function tab(page: Page, name: string) {
+  for (const button of ["rb", "lb"])
+    for (let i = 0; i < 10 && (await screen(page)) !== name; i++) await pad(page, button);
+  await expect.poll(() => screen(page)).toBe(name);
+}
+
+// ---------------------------------------------------------------- what is on the screen
+
+const modPage = (page: Page) => page.locator('[data-deck-dialog="mod-details"], [data-deck-dialog="home-mod-details"]');
+const win = (page: Page) => page.locator('[data-deck-dialog="mod-updates"]').getByRole("dialog");
+const list = (page: Page) => page.locator('[data-deck-dialog="updates"]');
+const notice = (page: Page) => page.locator('[data-deck-dialog="notice"]');
+const hint = (page: Page, button: string) => page.locator(`.deck-hints [data-hint="${button}"]`);
+const toast = (page: Page, text: string) => page.locator(".deck-toast").filter({ hasText: text });
+const modRow = (page: Page, mod: string, kind = "kiln") => page.locator(id(`mod-${kind}-${mod}`));
+const onPage = (page: Page, control: string) => modPage(page).locator(id(control));
+
+const calls = async (page: Page, command: string) =>
+  (await page.evaluate(() => (window as unknown as W).__kilnInstallMock.calls())).filter((c) => c.command === command);
+interface Prof { mods: Record<string, { id: string; version: string }[]> }
+const versionOf = (page: Page, mod: string, kind = "kiln") => page.evaluate(async ([m, k]) => {
+  const api = (await import("/src/api/commands.ts")) as unknown as { profileGet: (p: string) => Promise<unknown> };
+  return ((await api.profileGet("ember-run")) as Prof).mods[k].find((x) => x.id === m)?.version ?? null;
+}, [mod, kind] as const);
+
+/** On the Mods screen, once the check has answered: the row of a mod with an update says so. */
+async function modsScreen(page: Page) {
+  await tab(page, "mods");
+  await expect(page.locator(id("mods-update-all"))).toBeVisible({ timeout: 15_000 });
+}
+
+/** A mod's page from the Mods screen: its row, then Y. */
+async function openMod(page: Page, mod: string, kind = "kiln") {
+  await seek(page, id(`mod-${kind}-${mod}`));
+  await pad(page, "y");
+  await expect(modPage(page)).toBeVisible();
+}
+
+async function openList(page: Page) {
+  await seek(page, id("home-health"));
+  await pad(page, "a");
+  await expect(list(page)).toBeVisible();
+}
+
+// ---------------------------------------------------------------- a mod's page
+
+test("a mod's page: Y says what's new, A updates, Go back returns, B goes back out", async ({ page }) => {
+  await open(page, { mods: { "kiln/new-items": { notes: Array.from({ length: 60 }, (_, i) => `- change ${i}`).join("\n") } } });
+  await modsScreen(page);
+  await expect(modRow(page, "new-items").getByTestId("deck-row-update")).toHaveText("Update 1.1.0");
+  await openMod(page, "new-items");
+  const update = onPage(page, "mi-update");
+  await expect(update).toHaveText("Update 1.1.0");
+  await expect(update).toBeFocused();
+  await expect(hint(page, "a")).toContainText("Update");
+  await expect(hint(page, "y")).toContainText("What's new");
+  await expect(hint(page, "b")).toContainText("Close");
+
+  await pad(page, "y");
+  await expect(win(page)).toContainText("Update New Items");
+  await expect(win(page).getByTestId("update-go")).toBeFocused();
+  await expect(hint(page, "b")).toContainText("Cancel");
+  // long notes: the right stick scrolls them, and the focus stays on the button
+  const body = win(page).locator(".deck-scroll");
+  await stickDown(page);
+  await expect.poll(() => body.evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+  await expect(win(page).getByTestId("update-go")).toBeFocused();
+  await pad(page, "b");
+  await expect(win(page)).toHaveCount(0);
+  await expect(update).toBeFocused();
+  expect(await calls(page, "mod_updates_update")).toEqual([]);
+
+  await pad(page, "a");
+  await expect.poll(() => versionOf(page, "new-items")).toBe("1.1.0");
+  await expect(update).toHaveCount(0);
+  await expect(onPage(page, "mi-choice-ask")).toBeFocused();
+  await expect(toast(page, "New Items is now 1.1.0")).toBeVisible();
+
+  await expect(onPage(page, "mi-go-back")).toHaveText("Go back to 1.0.0");
+  await seek(page, id("mi-go-back"));
+  await pad(page, "a");
+  await expect.poll(() => versionOf(page, "new-items")).toBe("1.0.0");
+  await expect(onPage(page, "mi-go-back")).toHaveCount(0);
+  await expect(onPage(page, "mi-choice-ask")).toBeFocused();
+  // the version gone back from is not offered again
+  await expect(update).toHaveCount(0);
+
+  await pad(page, "b");
+  await expect(modPage(page)).toHaveCount(0);
+  await expect.poll(() => focused(page)).toBe("mod-kiln-new-items");
+  await pad(page, "b");
+  await home(page);
+});
+
+test("Home's mod page updates too, and B goes back to the row", async ({ page }) => {
+  // (Home lists the first mods of the profile: Big Stacks is one of them)
+  await open(page, { clean: true, mods: { "kiln/big-stacks": { offer: "9.0.0" } } });
+  await expect(page.locator(id("home-health"))).toContainText("3 updates", { timeout: 15_000 });
+  await seek(page, id("home-mod-kiln/big-stacks"));
+  await pad(page, "y");
+  await expect(onPage(page, "mi-update")).toBeFocused();
+  await pad(page, "a");
+  await expect.poll(() => versionOf(page, "big-stacks")).toBe("9.0.0");
+  await expect(onPage(page, "mi-update")).toHaveCount(0);
+  await expect(modPage(page).locator(":focus")).toHaveCount(1);
+  await pad(page, "b");
+  await expect(modPage(page)).toHaveCount(0);
+  await expect.poll(() => focused(page)).toBe("home-mod-kiln/big-stacks");
+  await expect(page.locator(id("home-health"))).toContainText("2 updates");
+});
+
+test("the three choices for one mod", async ({ page }) => {
+  await open(page);
+  await modsScreen(page);
+  await openMod(page, "new-items");
+  await expect(onPage(page, "mi-choice-stay")).toHaveText("Stay on 1.0.0");
+  await seek(page, id("mi-choice-stay"));
+  await pad(page, "a");
+  await expect(onPage(page, "mi-choice-stay")).toHaveAttribute("aria-pressed", "true");
+  await expect(onPage(page, "mi-update")).toHaveCount(0);
+  await expect(onPage(page, "mi-choice-stay")).toBeFocused();
+  await pad(page, "b");
+  await expect(modRow(page, "new-items")).toContainText("Stays on 1.0.0");
+
+  await pad(page, "y");
+  await seek(page, id("mi-choice-automatic"));
+  await pad(page, "a");
+  await expect(modPage(page)).toContainText("Automatic updates are off.");
+  await expect(onPage(page, "mi-update")).toHaveText("Update 1.1.0");
+  await seek(page, id("mi-turn-on"));
+  await pad(page, "a");
+  await expect(onPage(page, "mi-turn-on")).toHaveCount(0);
+  await expect(onPage(page, "mi-choice-automatic")).toBeFocused();
+  await seek(page, id("mi-choice-ask"));
+  await pad(page, "a");
+  await expect(onPage(page, "mi-choice-ask")).toHaveAttribute("aria-pressed", "true");
+
+  const mod = { what: "mod", kind: "kiln", id: "new-items" };
+  expect((await calls(page, "mod_updates_set")).map((c) => c.args.change)).toEqual([
+    { ...mod, choice: "stay" }, { ...mod, choice: "automatic" }, { what: "automatic", on: true }, { ...mod, choice: "ask" },
+  ]);
+  expect(await versionOf(page, "new-items")).toBe("1.0.0");
+});
+
+// ---------------------------------------------------------------- the list and Update all
+
+test("Home's count opens the list; X updates all with one switched off; B goes back step by step", async ({ page }) => {
+  await open(page, { clean: true });
+  const health = page.locator(id("home-health"));
+  await expect(health).toContainText("2 updates", { timeout: 15_000 });
+  await openList(page);
+  await expect(list(page).locator(id("up-kiln/new-items"))).toContainText("1.0.0 → 1.1.0");
+  await expect(list(page).locator(id("up-kiln/weather-plus"))).toContainText("1.4.2 → 1.5.0");
+  await expect(list(page).locator(id("updates-all"))).toBeFocused();
+  await expect(hint(page, "x")).toContainText("Update all");
+  // a row says what A does, and Y what's new in it
+  await seek(page, id("up-kiln/weather-plus"));
+  await expect(hint(page, "a")).toContainText("Update");
+  await pad(page, "y");
+  await expect(win(page)).toContainText("Update Weather Plus");
+  await pad(page, "b");
+  await expect(list(page).locator(id("up-kiln/weather-plus"))).toBeFocused();
+
+  await pad(page, "x");
+  const go = win(page).getByTestId("update-go");
+  await expect(go).toHaveText("Update 2 mods");
+  await expect(go).toBeFocused();
+  await seek(page, 'input[aria-label="Update Weather Plus"]');
+  await expect(hint(page, "a")).toBeVisible();
+  await pad(page, "a");
+  await expect(win(page).getByRole("switch", { name: "Update Weather Plus" })).not.toBeChecked();
+  await expect(go).toHaveText("Update 1 mod");
+  await seek(page, '[data-testid="update-go"]');
+  await pad(page, "a");
+  await expect(win(page).getByTestId("result-updated")).toContainText("New Items 1.1.0");
+  await expect(win(page).getByRole("button", { name: "Done" })).toBeFocused();
+  expect(await versionOf(page, "weather-plus")).toBe("1.4.2");
+  await pad(page, "b");
+  await expect(win(page)).toHaveCount(0);
+  await expect(list(page).locator(id("up-kiln/new-items"))).toHaveCount(0);
+  await expect(list(page).locator(":focus")).toHaveCount(1);
+
+  // the rest, from the list's own button: then there is nothing left
+  await seek(page, id("updates-all"));
+  await pad(page, "a");
+  await expect(win(page).getByTestId("update-go")).toBeFocused();
+  await pad(page, "a");
+  await expect(win(page).getByTestId("result-updated")).toContainText("Weather Plus 1.5.0");
+  await pad(page, "b");
+  await expect(list(page)).toContainText("There is nothing to update.");
+  await expect(list(page).locator(":focus")).toHaveCount(1);
+  await pad(page, "b");
+  await expect(list(page)).toHaveCount(0);
+  await expect(health).toContainText("0 updates");
+  await expect.poll(() => focused(page)).toBe("home-health");
+});
+
+test("an update that fails says why over where it was asked for, with the focus on Try again", async ({ page }) => {
+  await open(page, { clean: true, mods: { "kiln/new-items": FAILS_ONCE, "kiln/weather-plus": { offer: "1.5.0", ...FAILS_ONCE } } });
+  await expect(page.locator(id("home-health"))).toContainText("2 updates", { timeout: 15_000 });
+  const again = win(page).getByRole("button", { name: "Try again" });
+
+  // from the list of updates
+  await openList(page);
+  await seek(page, id("up-kiln/new-items"));
+  await pad(page, "a");
+  await expect(win(page)).toContainText("1 not updated");
+  await expect(win(page)).toContainText("The download broke off.");
+  await expect(again).toBeFocused();
+  await pad(page, "b");
+  await expect(win(page)).toHaveCount(0);
+  await expect(list(page).locator(id("up-kiln/new-items"))).toBeFocused();
+  await pad(page, "b");
+
+  // from a mod's page
+  await modsScreen(page);
+  await openMod(page, "weather-plus");
+  await expect(onPage(page, "mi-update")).toBeFocused();
+  await pad(page, "a");
+  await expect(again).toBeFocused();
+  await pad(page, "a");
+  await expect(win(page).getByTestId("result-updated")).toContainText("Weather Plus 1.5.0");
+  await expect(win(page).getByRole("button", { name: "Done" })).toBeFocused();
+  await pad(page, "b");
+  await expect(win(page)).toHaveCount(0);
+  await expect(modPage(page).locator(":focus")).toHaveCount(1);
+  expect(await versionOf(page, "weather-plus")).toBe("1.5.0");
+});
+
+test("with the game open an update waits: Cancel stands where Update was", async ({ page }) => {
+  await open(page, { clean: true, seed: { running: true } });
+  await modsScreen(page);
+  await openMod(page, "new-items");
+  const update = onPage(page, "mi-update");
+  const waiting = modPage(page).getByTestId("deck-waiting");
+  await expect(update).toBeFocused();
+  await pad(page, "a");
+  await expect(waiting).toContainText("Ready. It goes in when you close the game.");
+  await expect(onPage(page, "mi-cancel")).toBeFocused();
+  await pad(page, "a");
+  await expect(waiting).toHaveCount(0);
+  await expect(update).toBeFocused();
+  expect(await calls(page, "mod_updates_cancel")).toHaveLength(1);
+  await pad(page, "a");
+  await expect(waiting).toBeVisible();
+  await pad(page, "b");
+  await pad(page, "b");
+  await home(page);
+
+  // the same from the list
+  await openList(page);
+  const row = list(page).locator(id("up-kiln/new-items"));
+  await expect(row).toContainText("Ready. It goes in when you close the game.");
+  await seek(page, id("up-kiln/new-items"));
+  await expect(hint(page, "a")).toContainText("Cancel");
+  await pad(page, "a");
+  await expect(row).toContainText("1.0.0 → 1.1.0");
+  await expect(row).toBeFocused();
+  await pad(page, "a");
+  await expect(row).toContainText("Ready.");
+
+  // the game closes: it goes in, said once in a notice the controller closes
+  await page.evaluate(() => (window as unknown as W).__kilnInstallMock.running(false));
+  await expect.poll(() => versionOf(page, "new-items")).toBe("1.1.0");
+  await expect(notice(page)).toContainText("New Items 1.1.0");
+  await pad(page, "b");
+  await expect(notice(page)).toHaveCount(0);
+  await expect(list(page).locator(":focus")).toHaveCount(1);
+});
+
+// ---------------------------------------------------------------- what changed, Undo
+
+test("Undo asks about changed data: keep today's, or use the data from before", async ({ page }) => {
+  await open(page, { mods: { "kiln/new-items": { data: "changed" }, "kiln/weather-plus": { offer: "1.5.0", data: "changed", dataAlso: ["Solo"] } } });
+  await modsScreen(page);
+  await expect(page.locator(id("mods-update-all"))).toHaveText("Update all (2)");
+  await seek(page, id("mods-update-all"));
+  await pad(page, "a");
+  await expect(win(page).getByTestId("update-go")).toBeFocused();
+  await pad(page, "a");
+  await expect(win(page).getByTestId("result-updated")).toContainText("2 mods updated");
+  await pad(page, "b");
+  await expect(win(page)).toHaveCount(0);
+
+  await seek(page, id("mods-what-changed"));
+  await pad(page, "a");
+  await expect(win(page).getByTestId("history-entry")).toHaveCount(2);
+  await expect(win(page).getByRole("button", { name: "Undo: Weather Plus" })).toBeFocused();
+  await pad(page, "a");
+  const keep = win(page).getByRole("radio", { name: "Keep today's data" });
+  const before = win(page).getByRole("radio", { name: /Use the data from before/ });
+  await expect(keep).toBeFocused();
+  await expect(win(page)).toContainText("This also changes it for Solo.");
+  await seek(page, ".k-mi-pick button:nth-of-type(2)");
+  await pad(page, "a");
+  await expect(before).toBeChecked();
+  await seek(page, '[data-testid="undo-go"]');
+  await pad(page, "a");
+  await expect.poll(() => versionOf(page, "weather-plus")).toBe("1.4.2");
+  await expect(win(page)).toHaveCount(0);
+  await expect.poll(() => focused(page)).toBe("mods-what-changed");
+
+  // the other one: B leaves it, then again, keeping today's data
+  await pad(page, "a");
+  await expect(win(page).getByTestId("history-entry").filter({ hasText: "Weather Plus" })).toContainText("Undone");
+  await expect(win(page).getByRole("button", { name: "Undo: New Items" })).toBeFocused();
+  await pad(page, "a");
+  await expect(keep).toBeFocused();
+  await expect(hint(page, "b")).toContainText("Cancel");
+  await pad(page, "b");
+  await expect(win(page)).toHaveCount(0);
+  await expect.poll(() => focused(page)).toBe("mods-what-changed");
+  expect(await versionOf(page, "new-items")).toBe("1.1.0");
+  await pad(page, "a");
+  await pad(page, "a");
+  await expect(keep).toBeChecked();
+  await seek(page, '[data-testid="undo-go"]');
+  await pad(page, "a");
+  await expect.poll(() => versionOf(page, "new-items")).toBe("1.0.0");
+  expect((await calls(page, "mod_updates_undo")).map((c) => c.args.dataFromBefore)).toEqual([["kiln/weather-plus"], []]);
+});
+
+test("mods set to Automatic go in after the daily check, and the Mods screen says so", async ({ page }) => {
+  await page.addInitScript(() => { (window as unknown as W).__kilnDailyMs = 1500; });
+  await open(page, { seed: { automatic: true, choices: { "kiln/new-items": "automatic" } } });
+  await expect.poll(() => versionOf(page, "new-items"), { timeout: 20_000 }).toBe("1.1.0");
+  expect(await versionOf(page, "weather-plus")).toBe("1.4.2");
+  await tab(page, "mods");
+  await expect(page.getByTestId("update-news")).toHaveText("1 mod was updated.");
+  await seek(page, id("mods-what-changed"));
+  await pad(page, "a");
+  await expect(win(page).getByTestId("history-entry")).toContainText("New Items");
+  await pad(page, "b");
+  await expect(page.getByTestId("update-news")).toHaveCount(0);
+});
+
+// ---------------------------------------------------------------- settings
+
+for (const look of ["new", "classic"] as const) test(`Settings: the two switches, off at first (${look} look)`, async ({ page }) => {
+  await open(page, { look });
+  await tab(page, "settings");
+  const main = page.locator(id("set-auto-updates"));
+  const shared = page.locator(id("set-auto-shared"));
+  await expect(main).toContainText("Update mods by themselves");
+  await expect(main.locator(".deck-row-end")).toHaveText("Off");
+  await expect(shared).toHaveCount(0);
+  await seek(page, id("set-auto-updates"));
+  await pad(page, "a");
+  await expect(main.locator(".deck-row-end")).toHaveText("On");
+  await expect(shared.locator(".deck-row-end")).toHaveText("Off");
+  await seek(page, id("set-auto-shared"));
+  await pad(page, "a");
+  await expect(shared.locator(".deck-row-end")).toHaveText("On");
+  await seek(page, id("set-auto-updates"));
+  await pad(page, "a");
+  await expect(shared).toHaveCount(0);
+  await expect(main).toBeFocused();
+  expect((await calls(page, "mod_updates_set")).map((c) => c.args.change)).toEqual([
+    { what: "automatic", on: true }, { what: "sharedToo", on: true }, { what: "automatic", on: false },
+  ]);
+  await pad(page, "b");
+  await home(page);
+});
+
+// ---------------------------------------------------------------- what cannot be updated
+
+const BLOCKED: Mods = {
+  "kiln/new-items": { why: "no-checksum", pageUrl: "https://example.org/new-items" },
+  "kiln/weather-plus": { offer: "1.5.0", why: "not-premium", pageUrl: "https://example.org/weather-plus" },
+  "kiln/big-stacks": { offer: "9.0.0", why: "needs-newer-kiln", kiln: "game" },
+  "kiln/more-hotbars": { offer: "9.0.0", why: "needs-newer-kiln", kiln: null },
+  "native/fps-unlock": { offer: "9.0.0", why: "unavailable", pageUrl: "https://example.org/fps" },
+  "native/hud-tweaks": { offer: "9.0.0", why: "needs-newer-kiln", kiln: "launcher" },
+  "native/creative-mode": { offer: "9.0.0", pack: "Starter Pack" },
+};
+
+test("a mod without an update says why, and its one button has the focus", async ({ page }) => {
+  await open(page, { weather: false, mods: BLOCKED });
+  await tab(page, "mods");
+  await expect(modRow(page, "big-stacks")).toContainText("Needs a newer Kiln", { timeout: 15_000 });
+  await expect(modRow(page, "night-sky")).toContainText("Couldn't check");
+
+  const cases: { mod: string; kind?: string; says: string; also?: string; button: string | null; opens?: string }[] = [
+    { mod: "new-items", says: "Kiln has no way to check the download of New Items.", button: "Open page", opens: "https://example.org/new-items" },
+    { mod: "weather-plus", says: "Nexus Mods needs Premium to download Weather Plus here.", button: "Open page", opens: "https://example.org/weather-plus" },
+    { mod: "fps-unlock", kind: "native", says: "can't be updated here.", button: "Open page", opens: "https://example.org/fps" },
+    { mod: "more-hotbars", says: "needs a newer Kiln.", also: "No Kiln that runs it is out yet.", button: null },
+    { mod: "night-sky", says: "Couldn't check Night Sky. Check again.", button: "Check again" },
+  ];
+  const blocked = modPage(page).getByTestId("deck-blocked");
+  for (const c of cases) {
+    await openMod(page, c.mod, c.kind);
+    await expect(blocked).toContainText(c.says);
+    if (c.also) await expect(blocked).toContainText(c.also);
+    await expect(onPage(page, "mi-update")).toHaveCount(0);
+    if (!c.button) await expect(blocked.getByRole("button")).toHaveCount(0);
+    else {
+      await expect(blocked.getByRole("button", { name: c.button })).toBeFocused();
+      const before = (await page.evaluate(() => (window as unknown as W).__kilnMock.calls())).filter((x) => x === "updates_check").length;
+      await pad(page, "a");
+      if (c.opens) await expect.poll(() => page.evaluate(() => (window as unknown as W).__kilnMock.opened())).toContain(c.opens);
+      else await expect.poll(async () => (await page.evaluate(() => (window as unknown as W).__kilnMock.calls())).filter((x) => x === "updates_check").length).toBeGreaterThan(before);
+    }
+    await pad(page, "b");
+    await expect(modPage(page)).toHaveCount(0);
+    await expect.poll(() => focused(page)).toBe(`mod-${c.kind ?? "kiln"}-${c.mod}`);
+  }
+
+  // a modpack's mod: take it over, or hand it back
+  await openMod(page, "creative-mode", "native");
+  await expect(modPage(page)).toContainText("Updates with Starter Pack");
+  await seek(page, id("mi-manage"));
+  await pad(page, "a");
+  await expect(onPage(page, "mi-let-pack")).toBeFocused();
+  await expect(onPage(page, "mi-update")).toHaveText("Update 9.0.0");
+  await pad(page, "a");
+  await expect(onPage(page, "mi-manage")).toBeFocused();
+  await expect(onPage(page, "mi-update")).toHaveCount(0);
+  expect((await calls(page, "mod_updates_manage")).map((c) => c.args.on)).toEqual([true, false]);
+  await pad(page, "b");
+
+  // Update Kiln goes where Kiln is updated
+  for (const c of [{ mod: "big-stacks", kind: "kiln", to: "kiln" }, { mod: "hud-tweaks", kind: "native", to: "settings" }]) {
+    await tab(page, "mods");
+    await openMod(page, c.mod, c.kind);
+    await expect(blocked.getByRole("button", { name: "Update Kiln" })).toBeFocused();
+    await pad(page, "a");
+    await expect.poll(() => screen(page)).toBe(c.to);
+    await expect(modPage(page)).toHaveCount(0);
+  }
+});
+
+test("nothing to update: no badge, no button, and Home's count leads to Mods", async ({ page }) => {
+  await open(page, { clean: true, weather: false, mods: { "kiln/new-items": { why: "not-newer" }, "kiln/big-stacks": { offer: "9.0.0", why: "needs-newer-kiln" } } });
+  await tab(page, "mods");
+  await expect(modRow(page, "big-stacks")).toContainText("Needs a newer Kiln", { timeout: 15_000 });
+  await expect(page.locator(id("mods-update-all"))).toHaveCount(0);
+  await expect(page.locator(id("mods-what-changed"))).toHaveCount(0);
+  await expect(page.getByTestId("deck-row-update")).toHaveCount(0);
+  await openMod(page, "new-items");
+  await expect(onPage(page, "mi-choice-ask")).toBeVisible();
+  await expect(onPage(page, "mi-update")).toHaveCount(0);
+  await expect(modPage(page).getByTestId("deck-blocked")).toHaveCount(0);
+  await expect(hint(page, "y")).toHaveCount(0);
+  await pad(page, "b");
+  await pad(page, "b");
+  await home(page);
+  await expect(page.locator(id("home-health"))).toContainText("0 updates");
+  await seek(page, id("home-health"));
+  await pad(page, "a");
+  await expect.poll(() => screen(page)).toBe("mods");
+  await expect(list(page)).toHaveCount(0);
+});
+
+test("after a failed start Home's tile tells of that, and leads to Mods as before", async ({ page }) => {
+  await open(page);
+  await tab(page, "mods");
+  await expect(page.locator(id("mods-update-all"))).toHaveText("Update all (2)", { timeout: 15_000 });
+  await tab(page, "home");
+  await expect(page.locator(id("home-health"))).toContainText("1 failed");
+  await seek(page, id("home-health"));
+  await pad(page, "a");
+  await expect.poll(() => screen(page)).toBe("mods");
+  await expect(list(page)).toHaveCount(0);
+});
+
+// ---------------------------------------------------------------- many mods, the Classic look
+
+test("300 mods: the list, Update all and the result work with the controller", async ({ page }) => {
+  test.setTimeout(150_000);
+  const many = Array.from({ length: 300 }, (_, i) => `big-${String(i).padStart(3, "0")}`);
+  // the mock keeps its profiles and Library across a reload, so the mods can be written into them
+  await page.addInitScript(() => sessionStorage.setItem("kiln.mock.persist", "1"));
+  await open(page, { clean: true, mods: Object.fromEntries(many.map((m) => [`kiln/${m}`, { offer: "9.0.0", name: `Big Mod ${m.slice(4)}` }])) });
+  // written before the reloaded app reads them: it saves its state after every command, over anything written sooner
+  await page.addInitScript((ids) => {
+    const key = Object.keys(sessionStorage).find((k) => k.startsWith("kiln.mock.state:") && !k.endsWith(":starts"))!;
+    const state = JSON.parse(sessionStorage.getItem(key)!) as {
+      profiles: [string, { mods: { kiln: { id: string }[] } }][]; library: { kind: string; id: string }[];
+    };
+    const profile = state.profiles.find(([p]) => p === "ember-run")![1];
+    const entry = JSON.stringify(state.library.find((e) => e.kind === "kiln" && e.id === "weather-plus"));
+    const have = profile.mods.kiln.find((m) => m.id === "weather-plus")!;
+    for (const mod of ids) {
+      state.library.push(JSON.parse(entry.replaceAll("weather-plus", mod).replaceAll("Weather Plus", `Big Mod ${mod.slice(4)}`)));
+      profile.mods.kiln.push({ ...have, id: mod });
+    }
+    sessionStorage.setItem(key, JSON.stringify(state));
+  }, many);
+  await page.reload();
+  await home(page);
+  await expect(page.locator(id("home-health"))).toContainText("302 updates", { timeout: 20_000 });
+  await openList(page);
+  await expect(list(page).locator('[data-deck-id^="up-"]')).toHaveCount(302);
+  await expect(list(page).locator(id("updates-all"))).toHaveText("Update all (302)");
+  await expect(list(page).locator(id("updates-all"))).toBeFocused();
+  const rows = list(page).locator(".deck-scroll");
+  await pad(page, "up");
+  await expect.poll(() => at(page, '[data-deck-id^="up-"]')).toBe(true);
+  const from = await rows.evaluate((e) => e.scrollTop);
+  for (let i = 0; i < 8; i++) await pad(page, "up");
+  await expect.poll(() => rows.evaluate((e) => e.scrollTop)).toBeLessThan(from);
+  await pad(page, "x");
+  await expect(win(page).getByTestId("update-group")).toHaveCount(302, { timeout: 20_000 });
+  await expect(win(page).getByTestId("update-go")).toHaveText("Update 302 mods");
+  await expect(win(page).getByTestId("update-go")).toBeFocused();
+  const body = win(page).locator(".deck-scroll");
+  await stickDown(page);
+  await expect.poll(() => body.evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+  // switch one off: from there X updates the rest, without walking back down the list
+  await seek(page, ".k-toggle input");
+  await pad(page, "a");
+  await expect(win(page).getByTestId("update-go")).toHaveText("Update 301 mods");
+  await expect(hint(page, "x")).toContainText("Update 301 mods");
+  await pad(page, "x");
+  await expect(win(page).getByTestId("result-updated")).toContainText("301 mods updated", { timeout: 60_000 });
+  await expect(win(page).getByRole("button", { name: "Done" })).toBeFocused();
+  await pad(page, "b");
+  await expect(win(page)).toHaveCount(0);
+  await expect(list(page).locator('[data-deck-id^="up-"]')).toHaveCount(1);
+  await pad(page, "b");
+  await expect(list(page)).toHaveCount(0);
+});
+
+test("Classic look: Y keeps Cook again where it has it, and the selection menu reaches that mod's page", async ({ page }) => {
+  await open(page, { look: "classic" });
+  await modsScreen(page);
+  await expect(modRow(page, "weather-plus").getByTestId("deck-row-update")).toHaveText("Update 1.5.0");
+  await seek(page, id("mod-kiln-weather-plus"));
+  await expect(hint(page, "y")).toContainText("Details");
+  await pad(page, "y");
+  await expect(onPage(page, "mi-update")).toBeFocused();
+  await pad(page, "b");
+  await expect.poll(() => focused(page)).toBe("mod-kiln-weather-plus");
+
+  // New Items has something to cook (as cook.spec.ts sets it up): its Y is "Cook again"
+  await page.evaluate(() => {
+    const mock = (window as unknown as W).__kilnMock;
+    mock.setCook("new-items", { reason: null });
+    mock.emit("kiln://game", { gameId: "client-steam", kind: "status" });
+  });
+  await seek(page, id("mod-kiln-new-items"));
+  await expect(hint(page, "y")).toContainText("Cook again");
+  await pad(page, "lt");
+  await pad(page, "rt");
+  await seek(page, id("sel-details"));
+  await pad(page, "a");
+  await expect(onPage(page, "mi-update")).toHaveText("Update 1.1.0");
+  await expect(onPage(page, "mi-update")).toBeFocused();
+  await pad(page, "b");
+  await expect(modPage(page)).toHaveCount(0);
+  await expect.poll(() => focused(page)).toBe("mod-kiln-new-items");
+});
