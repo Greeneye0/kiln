@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: taps (rules.resolveActorCollider before/after; world.riderContact secondEntity and sweepHits)
+// gate: taps (rules.resolveActorCollider before/after; world.riderContact secondEntity, sweepHits and pushLookup)
 #include "rider_mount_contact.h"
 
 #include <algorithm>
@@ -17,6 +17,7 @@ namespace {
 namespace gf = kiln::gate::functions;
 using SecondTap = gf::world::riderContact::tap_secondEntity;
 using HitsTap = gf::world::riderContact::tap_sweepHits;
+using PushTap = gf::world::riderContact::tap_pushLookup;
 
 constexpr uint64_t kFlying = uint64_t{1} << 39;  // actor state flag 39
 // Kiln's own bound on a hit count before it walks the list; a sweep near one body meets a handful of things.
@@ -27,7 +28,7 @@ Config g_config;
 KilnOwner g_owner = 0;
 kiln::decisions::WorldGate g_gate;
 bool g_armed = false;
-gf::Subscription g_before, g_after, g_second, g_hits;
+gf::Subscription g_before, g_after, g_second, g_hits, g_push;
 
 // The movement step this thread is inside, when it is a ridden creature's that leaves somebody out.
 struct Step {
@@ -99,15 +100,27 @@ void sweep_hits(const HitsTap::Event& event) {
     if (kept != count) std::memcpy(count_at, &kept, sizeof kept);
 }
 
-}  // namespace
+// The push away from a falling player, which a seated rider counts as, has looked up one creature near the player. The
+// mount this player sits on answers as one that is gone; the game then skips it.
+void push_lookup(PushTap::ModifyEvent& event) {
+    if (!pairs::any() || !event.creature || !event.frameBase ||
+        !g_gate.owns(event.programContext, g_config.server_world->load(std::memory_order_acquire))) return;
+    const uint8_t* finds = nullptr;  // the creatures the rule found, the entity id first in each
+    std::memcpy(&finds, static_cast<const uint8_t*>(event.frameBase) + g_config.push_found, sizeof finds);
+    if (!finds) return;
+    uint32_t creature = 0, player = 0;
+    std::memcpy(&creature, finds + event.found, sizeof creature);
+    const auto riders = pairs::riders_of(creature);
+    if (riders.empty() || !gf::world::currentEntityId::call(g_owner, event.programContext, &player).ok()) return;
+    if (std::any_of(riders.begin(), riders.end(), [player](const pairs::Pair& pair) { return pair.rider == player; }))
+        event.creature = nullptr;
+}
 
-void arm(KilnOwner owner, const Config& config, void (*warn)(const char*)) {
-    if (g_armed) return;
-    g_armed = true;
-    g_owner = owner;
-    g_config = config;
-    g_gate.set_layout(config.world_storage, config.storage_kind);
-    if (config.server_world && g_gate.layout_known() && config.actor_state >= 0) {
+bool server_known() { return g_config.server_world && g_gate.layout_known(); }
+
+// The two places of the mount's movement step. They work only inside a step whose entry and return Kiln saw.
+void arm_collision(KilnOwner owner, void (*warn)(const char*)) {
+    if (server_known() && g_config.actor_state >= 0) {
         g_before = gf::rules::resolveActorCollider::before(owner, &before);
         g_after = gf::rules::resolveActorCollider::after(owner, &after);
     }
@@ -120,8 +133,8 @@ void arm(KilnOwner owner, const Config& config, void (*warn)(const char*)) {
     g_second = SecondTap::modify(owner, &second_entity);
     if (!g_second)
         warn("flying mounts and their riders: the second id half is unavailable on this game build (world.rider_mount_ids)");
-    if (config.hit_count >= static_cast<int64_t>(sizeof(void*)) && config.hit_entity >= 0 &&
-        config.hit_stride >= config.hit_entity + static_cast<int64_t>(sizeof(uint32_t)))
+    if (g_config.hit_count >= static_cast<int64_t>(sizeof(void*)) && g_config.hit_entity >= 0 &&
+        g_config.hit_stride >= g_config.hit_entity + static_cast<int64_t>(sizeof(uint32_t)))
         g_hits = HitsTap::observe(owner, &sweep_hits);
     if (!g_hits)
         warn("flying mounts and their riders: the sweep half is unavailable on this game build (world.rider_mount_sweep)");
@@ -131,11 +144,26 @@ void arm(KilnOwner owner, const Config& config, void (*warn)(const char*)) {
     }
 }
 
+}  // namespace
+
+void arm(KilnOwner owner, const Config& config, void (*warn)(const char*)) {
+    if (g_armed) return;
+    g_armed = true;
+    g_owner = owner;
+    g_config = config;
+    g_gate.set_layout(config.world_storage, config.storage_kind);
+    if (server_known() && config.push_found >= 0) g_push = PushTap::modify(owner, &push_lookup);
+    if (!g_push)
+        warn("a ridden creature is still pushed away from its own rider on this game build (world.rider_mount_push)");
+    arm_collision(owner, warn);
+}
+
 void disarm() {
     g_second.reset();
     g_hits.reset();
     g_before.reset();
     g_after.reset();
+    g_push.reset();
     g_armed = false;
 }
 

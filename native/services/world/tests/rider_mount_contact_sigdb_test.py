@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The two places of the riders' collision (docs/re/rider-mount-contact.md) on every measured executable.
+"""The places where a rider holds their creature back (docs/re/rider-mount-contact.md) on every measured executable.
 
 python3 -I native/services/world/tests/rider_mount_contact_sigdb_test.py
 
 Each feature resolves from the executable's own bytes, each place is found exactly once, the second id's place lies in
-the movement step behind its choice, and the hit list's count is where the sweep's frame has it. It reads files only;
+the movement step behind its choice, the hit list's count is where the sweep's frame has it, and the push's place
+follows its lookup of a found creature. It reads files only;
 nothing is launched or written. Without any game executable it is skipped; with them, every listed build must be there.
 """
 import struct
@@ -28,12 +29,13 @@ BUILDS = {
     "client-26430625": 0x1BD8, "client-27054636": 0x1C48, "client-27063612": 0x1C48, "client-27093864": 0x1C48,
     "client-27234833": 0x1C48, "client-27410447": 0x1C48,
 }
-FEATURES = ("world.rider_mount_ids", "world.rider_mount_sweep")
+FEATURES = ("world.rider_mount_ids", "world.rider_mount_sweep", "world.rider_mount_push")
 STEP, ID, SWEEP = "rules/ResolveActorCollider", "world/RiderContactId", "world/RiderContactSweep"
+PUSH = "world/RiderContactPush"
 
 
 def needed(doc):
-    """The definitions the two features need, with the scopes they use and the symbols that capture their constants."""
+    """The definitions the features need, with the scopes they use and the symbols that capture their constants."""
     features = {f: doc["features"][f] for f in FEATURES}
     constants = {c for f in features.values() for c in f["constants"]}
     pending = [s for f in features.values() for s in f["symbols"]]
@@ -76,6 +78,11 @@ class RiderMountContactSigdb(unittest.TestCase):
                 sweep = symbols[SWEEP]["rva"]
                 self.assertEqual(0xE8, image.img[sweep - 5], "the sweep's place follows the shape search")
                 self.assertEqual(b"\x48\x8b\x8d" + struct.pack("<I", hits), bytes(image.img[sweep:sweep + 7]))
+                push = symbols[PUSH]["rva"]
+                self.assertEqual(0x20, constants["world/riderContact.found"]["value"])
+                self.assertEqual(0xE8, image.img[push - 5], "the push's place follows its lookup")
+                # the answer is taken into r14 and a null one skips the creature
+                self.assertEqual(b"\x4c\x8b\xf0\x48\x85\xc0\x0f\x84", bytes(image.img[push:push + 8]))
         if not seen:
             self.skipTest("no game executables on this machine")
         self.assertEqual(len(BUILDS), seen, "every listed build was read")

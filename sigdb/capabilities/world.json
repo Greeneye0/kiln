@@ -1699,7 +1699,7 @@
       "class": 3,
       "inputs": {
         "literals": [
-          "native/services/world/rider_mount_contact.cpp:21 actor state flag 39 = flying",
+          "native/services/world/rider_mount_contact.cpp:22 actor state flag 39 = flying",
           "native/services/world/attachment_core.cpp:162 metres above the step height that the movement shape takes at least: 0.25"
         ],
         "layouts": [
@@ -1726,17 +1726,17 @@
         {
           "symbol": "rules/ResolveActorCollider",
           "mode": "observe",
-          "at": "native/services/world/rider_mount_contact.cpp:111-112"
+          "at": "native/services/world/rider_mount_contact.cpp:124-125"
         },
         {
           "symbol": "world/RiderContactId",
           "mode": "steer",
-          "at": "native/services/world/rider_mount_contact.cpp:120"
+          "at": "native/services/world/rider_mount_contact.cpp:133"
         }
       ],
       "evidence": [
         "sigdb/symbols/server.d/world.json:408",
-        "native/services/world/rider_mount_contact.cpp:70-74",
+        "native/services/world/rider_mount_contact.cpp:71-75",
         "docs/re/rider-mount-contact.md:14"
       ],
       "confidence": "checked",
@@ -1752,7 +1752,7 @@
       "class": 3,
       "inputs": {
         "literals": [
-          "native/services/world/rider_mount_contact.cpp:21 actor state flag 39 = flying",
+          "native/services/world/rider_mount_contact.cpp:22 actor state flag 39 = flying",
           "native/services/world/attachment_core.cpp:162 metres above the step height that the movement shape takes at least: 0.25"
         ],
         "layouts": [
@@ -1782,21 +1782,57 @@
         {
           "symbol": "rules/ResolveActorCollider",
           "mode": "observe",
-          "at": "native/services/world/rider_mount_contact.cpp:111-112"
+          "at": "native/services/world/rider_mount_contact.cpp:124-125"
         },
         {
           "symbol": "world/RiderContactSweep",
           "mode": "steer",
-          "at": "native/services/world/rider_mount_contact.cpp:125"
+          "at": "native/services/world/rider_mount_contact.cpp:138"
         }
       ],
       "evidence": [
         "sigdb/symbols/server.d/world.json:421",
-        "native/services/world/rider_mount_contact.cpp:82-99",
+        "native/services/world/rider_mount_contact.cpp:83-100",
         "docs/re/rider-mount-contact.md:14"
       ],
       "confidence": "checked",
       "note": "Server world only. Only inside the ridden creature's own movement step. Without the feature only one rider is left out, through world.rider_mount_ids."
+    },
+    "world.rider_mount_push": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "inputs": {},
+      "writes": [
+        {
+          "what": "the creature the push away from a falling player has just looked up is answered as gone when that player sits on it (a register, only for a creature the player rides): the push then moves every creature but the rider's own mount",
+          "via": [
+            "world/RiderContactPush",
+            "world/CurrentEntityId"
+          ],
+          "constants": [
+            "world/riderContact.found"
+          ]
+        }
+      ],
+      "hooks": [
+        {
+          "symbol": "world/RiderContactPush",
+          "mode": "steer",
+          "at": "native/services/world/rider_mount_contact.cpp:155"
+        }
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/world.json:434",
+        "native/services/world/rider_mount_contact.cpp:105-117",
+        "docs/re/rider-mount-contact.md:14"
+      ],
+      "confidence": "checked",
+      "note": "Server world only (a hosted server's too). Hooked the first time somebody sits. Without the feature a ridden creature is pushed away from its own rider as before: up to 2 m/s off its ordered speed."
     }
   }
 }

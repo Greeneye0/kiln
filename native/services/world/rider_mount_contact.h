@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: MIT
-// The rider doesn't hold the mount back: the collision. A creature's movement step leaves two ids out of its physics
-// queries, its own and the thing it sits on, so its own rider is an obstacle: a dip at the take-off, a climb that is
-// blocked, and with a low seat a mount that is pushed into the ground. In the step of a ridden creature an empty second
-// id becomes a rider's, and riders' hits are dropped from the answer of the sweep's shape search: all of them while it
-// flies (actor state flag 39), on the ground and in a jump only those on a low seat (rider_pairs.h).
+// The rider doesn't hold the mount back. Two rules of the game take a seated rider for a stranger.
+//
+// The push: a seated rider has no ground under them, so they count as a falling player, and the game pushes creatures
+// out from under one. The push's look at the rider's own mount answers that the creature is gone.
+//
+// The collision: a creature's movement step leaves two ids out of its physics queries, its own and the thing it sits on,
+// so its own rider is an obstacle: a dip at the take-off, a climb that is blocked, and with a low seat a mount that is
+// pushed into the ground. In the step of a ridden creature an empty second id becomes a rider's, and riders' hits are
+// dropped from the answer of the sweep's shape search: all of them while it flies (actor state flag 39), on the ground
+// and in a jump only those on a low seat (rider_pairs.h).
+//
 // Host test: tests/rider_mount_contact_test.cpp.
 #pragma once
 
@@ -21,10 +27,11 @@ struct Config {
     int64_t hit_count = -1;   // from the sweep's frame to the count of its hit list; the data pointer is just below
     int64_t hit_entity = -1;  // the entity id in a hit
     int64_t hit_stride = -1;  // bytes per hit
+    int64_t push_found = -1;  // from the push rule's frame to the address of the list of creatures it found
 };
 
-// Server tick thread, before the step's jobs, when somebody sits. The first call hooks the two places of the movement
-// step; later ones do nothing. Each place counts for itself: a missing one is said once through `warn`.
+// Server tick thread, before the step's jobs, when somebody sits. The first call hooks the places of the push and of the
+// movement step; later ones do nothing. Each place counts for itself: a missing one is said once through `warn`.
 void arm(KilnOwner owner, const Config& config, void (*warn)(const char* text));
 // Removes the hooks and forgets that arm ran. Only while no job runs (the host test).
 void disarm();

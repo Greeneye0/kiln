@@ -51,6 +51,7 @@ uint32_t actor_size = 0, actor_state = 0;
 uint32_t graph_slots_hash = 0, graph_slots_size = 0, graph_initialized = 0, moving_platform_hash = 0;
 uint64_t dead_bit = 0;
 int64_t rider_hits = -1, hit_entity = -1, hit_stride = -1;  // the movement sweep's hit list (rider_mount_contact.h)
+int64_t push_found = -1;                                    // the push rule's list of finds (the same header)
 // A mount's collision shape (rider_pairs.h's low seats): its template's MovementColliderConfig and its scale.
 uint32_t shape_hash = 0, shape_height = 0, shape_step = 0, shape_scale = 0;
 KilnHandle program = 0;
@@ -479,7 +480,7 @@ void KILN_CALL pre(const KilnTickInfo*, void*) {
     pairs::publish(lifecycle.seated());
     if (pairs::any())
         mount_contact::arm(g_owner, {&g_world, L.world_storage, L.storage_kind, L.actor_state, rider_hits,
-                                     hit_entity, hit_stride},
+                                     hit_entity, hit_stride, push_found},
                            [](const char* text) { KW_W("%s", text); });
     std::lock_guard lock(work_mutex);
     pending_work = std::move(work);
@@ -794,6 +795,7 @@ void attachments_ready() {
     rider_hits = constant("world/riderContact.hits");
     hit_entity = constant("queries/hit.entity");
     hit_stride = constant("queries/hit.stride");
+    push_found = constant("world/riderContact.found");
     const auto* types = table<KilnTypesApi>(KILN_TYPES_SERVICE, KILN_TYPES_VERSION);
     if (!owners || !types || !F.programs || !F.queue || !F.write_other || !ecs_prod_available() || !root_layout(*types) ||
         !g_api->feature(ks("world.lifecycle")) || !g_api->feature(ks("tick.wait_jobs"))) {

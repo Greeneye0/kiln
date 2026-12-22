@@ -1,7 +1,9 @@
 # A seated rider and the creature they ride
 
-Two rules of the game take a seated rider for a stranger. This page is the collision; the sigdb anchors are in
-`sigdb/symbols/server.d/world.json` and the code in `native/services/world/rider_mount_contact.cpp`.
+Two rules of the game take a seated rider for a stranger: a push away from falling players, and the creature's own
+collision. The sigdb anchors are in `sigdb/symbols/server.d/world.json` and the code in
+`native/services/world/rider_mount_contact.cpp`. Each place below counts for itself: a game version on which one is not
+found keeps the others, and `kiln.log` says once what is missing.
 
 ## Who sits on whom
 
@@ -16,6 +18,22 @@ mount's scale) is less than 0.1 m above the top of the mount's collision shape, 
 step height above the feet and gives the part above it at least 0.25 m; the movement step reads no transform scale. The
 flag is worked out again for every step, so a `Move` changes it. It is off when the data cannot be read, and for a seat
 on an animation point, whose height the offset does not give.
+
+## The push
+
+`locomotion_falling_force_field` (server 0x1e07b0 on 27410843) moves creatures out from under a player who counts as
+falling: `DynamicLocomotion.state` Falling and a vertical velocity not above zero. A seated rider has no ground, so they
+count. The push is 2 m/s times the creature's `pushBackScale`, away from the rider, for every creature in range that has
+push-back enabled, their own mount included: it creeps while standing and runs off its ordered speed, too slow at usual
+speeds and too fast above about 14 m/s.
+
+- `world/RiderContactPush` (feature `world.rider_mount_push`): right after the rule has looked up one creature near the
+  player. The creature is in `rax`, and a null one is skipped. When the creature is the one this player sits on, Kiln
+  writes null. The player is the program row's entity (`world/CurrentEntityId` of the context in `r15`), the creature's
+  id lies in the rule's list of finds (`[[rbp + world/riderContact.found] + r13]`).
+
+It acts on the ground and in the air, on a high seat and a low one. The same rider goes on pushing other creatures, and
+another player who falls onto the mount still pushes it. On a creature whose `pushBackScale` is 0 the game never pushed.
 
 ## The collision
 
@@ -40,6 +58,6 @@ which runs after a sweep has already hit something. None of them goes through th
 
 ## Builds
 
-Both places are found once on every server and client binary Kiln has a record for
+All three places are found once on every server and client binary Kiln has a record for
 (`native/services/world/tests/rider_mount_contact_sigdb_test.py`). Servers 26430253 and clients 26430625 keep the hit
-count in other registers and have a second pattern; riding is not qualified there.
+count in other registers and have a second pattern for the sweep; riding is not qualified there.

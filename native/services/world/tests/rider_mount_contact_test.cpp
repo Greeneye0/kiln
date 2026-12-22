@@ -18,8 +18,10 @@ namespace gf = kiln::gate::functions;
 namespace {
 using SecondTap = gf::world::riderContact::tap_secondEntity;
 using HitsTap = gf::world::riderContact::tap_sweepHits;
+using PushTap = gf::world::riderContact::tap_pushLookup;
 
 constexpr int kStorage = 0x40, kKind = 0x10, kActorState = 0xbf8, kHitCount = 0x1c48, kHitEntity = 4, kStride = 104;
+constexpr int kFound = 0x20;
 constexpr uint64_t kGrounded = 1, kFlying = uint64_t{1} << 39;
 constexpr uint32_t kMount = 100, kOther = 101, kRider = 16, kSecondRider = 17, kThirdRider = 18, kStranger = 55;
 constexpr uint32_t kWall = 0;
@@ -121,6 +123,7 @@ void setup(const std::vector<std::string>& missing = {}) {
         else if (name == "world/CurrentEntityId") *out = 0x2000;
         else if (name == "world/RiderContactId") *out = 0x3000;
         else if (name == "world/RiderContactSweep") *out = 0x4000;
+        else if (name == "world/RiderContactPush") *out = 0x5000;
         else return false;
         return true;
     };
@@ -130,7 +133,7 @@ void setup(const std::vector<std::string>& missing = {}) {
 }
 
 kw::mount_contact::Config config() {
-    return {&g_world, kStorage, kKind, kActorState, kHitCount, kHitEntity, kStride};
+    return {&g_world, kStorage, kKind, kActorState, kHitCount, kHitEntity, kStride, kFound};
 }
 void arm() { kw::mount_contact::arm(7, config(), &warn); }
 
@@ -166,6 +169,27 @@ void faulting_step() {
 void sits(std::initializer_list<kw::pairs::Pair> pairs) {
     const std::vector<kw::pairs::Pair> list(pairs);
     kw::pairs::publish(list);
+}
+
+// The push rule after its lookup of one creature near a falling player: the finds lie 16 bytes apart with the id first,
+// their address on the rule's frame, r13 is this one's offset and r15 the program context of the player's row. True when
+// the answer still holds the creature, so the push goes on.
+bool pushed(uint32_t player, uint32_t creature, const Job& job = g_server_job, bool gone = false) {
+    Ctx ctx{&job, player};
+    uint32_t found[3][4]{{kOther}, {creature}, {kRider}};
+    alignas(16) uint8_t frame[0x40]{};
+    const void* list = found;
+    std::memcpy(frame + kFound, &list, sizeof list);
+    uint8_t creature_memory = 0;
+    KilnRegisters regs{};
+    regs.rax = gone ? 0 : reinterpret_cast<uintptr_t>(&creature_memory);
+    regs.rbp = reinterpret_cast<uintptr_t>(frame);
+    regs.r13 = sizeof found[0];
+    regs.r15 = reinterpret_cast<uintptr_t>(&ctx);
+    const uint64_t before = regs.rax;
+    PushTap::trigger_for_test(regs);
+    check(regs.rax == before || regs.rax == 0, "the tap writes no other answer");
+    return regs.rax != 0;
 }
 
 using Ids = std::vector<uint32_t>;
@@ -295,6 +319,31 @@ int main() {
     sweep();
     check(passed_on && g_seen_hits == g_found, "nor after a step that faulted");
 
+    // The push away from a falling player: the rider and their own mount are left out of it, nothing else.
+    setup();
+    arm();
+    sits({});
+    g_lookups = 0;
+    check(pushed(kRider, kMount), "nobody sits: the push is the game's");
+    check(g_lookups == 0, "and no entity id is asked for");
+    sits({{kRider, kMount}, {kSecondRider, kOther}});
+    check(!pushed(kRider, kMount), "the rider's own mount answers gone: no push");
+    check(!pushed(kSecondRider, kOther), "so does the other rider's");
+    check(pushed(kRider, kOther), "the same rider goes on pushing another creature");
+    check(pushed(kSecondRider, kMount), "a rider of another creature pushes this one");
+    check(pushed(kStranger, kMount), "another player who falls onto the mount pushes it");
+    check(pushed(kRider, kMount, g_client_job), "the same ids in a client's world are not this pair");
+    g_world = 0;
+    check(pushed(kRider, kMount), "nor without a server world");
+    g_world = reinterpret_cast<uintptr_t>(g_server);
+    check(!pushed(kRider, kMount, g_server_job, true), "an answer that is already gone stays gone");
+    sits({{kRider, kMount}, {kSecondRider, kMount, true}, {kThirdRider, kMount}});
+    for (const uint32_t rider : {kRider, kSecondRider, kThirdRider})
+        check(!pushed(rider, kMount), "every rider of the mount, on a high seat or a low one");
+    sits({});
+    check(pushed(kRider, kMount), "the pair gone, the push is back");
+    sits({{kRider, kMount, true}});
+
     // Each place counts for itself.
     g_found = {kWall, kRider, kStranger};
     setup({"world/RiderContactId"});
@@ -315,21 +364,42 @@ int main() {
     arm();
     g_lookups = 0;
     step();
-    check(g_warnings.size() == 2, "both places missing: a line for each");
+    check(g_warnings.size() == 2, "both halves of the collision missing: a line for each");
     untouched("and the step runs as the game does it");
     check(g_lookups == 0, "with the step's own hooks taken out again");
+
+    sits({{kRider, kMount}});
+    check(!pushed(kRider, kMount), "without the collision's places the push is still stopped");
 
     setup({"rules/ResolveActorCollider"});
     arm();
     check(g_warnings.size() == 1, "without the step itself there is nothing to hook, said once");
+    check(!pushed(kRider, kMount), "and the push needs no step");
+
+    setup({"world/RiderContactPush"});
+    arm();
+    check(g_warnings.size() == 1 && g_warnings[0].find("world.rider_mount_push") != std::string::npos,
+          "one line names the push");
+    check(pushed(kRider, kMount), "without its place the push stays the game's");
+    step();
+    check(g_seen_second == kRider, "and the collision works");
+    arm();
+    check(g_warnings.size() == 1, "said once");
+
+    setup();
+    auto no_list = config();
+    no_list.push_found = -1;
+    kw::mount_contact::arm(7, no_list, &warn);
+    check(g_warnings.size() == 1 && pushed(kRider, kMount), "an unknown list keeps the push's half out");
 
     setup();
     auto unknown = config();
     unknown.actor_state = -1;
     kw::mount_contact::arm(7, unknown, &warn);
     step();
-    check(g_warnings.size() == 1, "an unknown actor state offset keeps both places out");
+    check(g_warnings.size() == 1, "an unknown actor state offset keeps the collision out");
     untouched("so a mount collides as before");
+    check(!pushed(kRider, kMount), "but not the push");
 
     setup();
     auto no_hits = config();
