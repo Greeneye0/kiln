@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.47, stable
+- Version: 0.1.48, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -670,6 +670,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `visuals.slotAttachment` | Attach To Slot | client | jobWorker | internal | taps only | `visuals.body_attach` | `attach/SlotAttachmentCompute` | slotWorld |
 | `build.waterMaintenance` | Maintain Water Chunks | both | any | internal | before | `build.water_wake_retry` | `build/WaterMaintenance` | - |
 | `render.allocateBindlessRange` | Allocate Bindless Range | client | any | internal | call | `ui.model_overlay` | `render/AllocateBindlessRange` | - |
+| `world.riderContact` | World: Rider Contact | both | jobWorker | internal | taps only | `world.rider_mount_ids` | `world/RiderContactId` | secondEntity, sweepHits |
 
 ## Signatures and taps
 
@@ -7902,4 +7903,19 @@ Takes a range of slots in the graphics device's bindless texture table, for the 
 - Stability: internal; capability: `ui.model_overlay`
 - Parameters: device: opaquePtr (rcx), flag: u8 (dl), count: u32 (r8d)
 - Returns: `u64`
+
+### `world.riderContact`
+
+Scope anchor for the two mid-function taps that keep a flying mount from colliding with its own riders: the second id its movement step's physics queries leave out, and the hits its sweep gets from the shape search.
+
+- Stable id: `0x00360291`
+- Symbol: `world/RiderContactId` (both, jobWorker, win64)
+- Stability: internal; capability: `world.rider_mount_ids`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `secondEntity` | `world/RiderContactId` | modify | no | `world.rider_mount_ids` | secondEntity:u32 (rbx) | secondEntity:u32 (rbx) |
+| `sweepHits` | `world/RiderContactSweep` | observe (mutates memory) | no | `world.rider_mount_sweep` | frameBase:opaquePtr (rbp) | - |
 

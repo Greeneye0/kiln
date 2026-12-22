@@ -8948,7 +8948,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.47",
+      "version": "0.1.48",
       "since": "0.1.0",
       "history": [
         {
@@ -9094,6 +9094,9 @@
         },
         {
           "version": "0.1.47"
+        },
+        {
+          "version": "0.1.48"
         }
       ],
       "fields": {
@@ -26588,6 +26591,46 @@
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []
+        },
+        "world.riderContact": {
+          "id": 657,
+          "since": "0.1.48",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/RiderContactId",
+          "modes": [],
+          "taps": [
+            "secondEntity",
+            "sweepHits"
+          ],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "secondEntity",
+              "mode": "modify",
+              "checked": false,
+              "reads": [
+                "secondEntity:u32@rbx"
+              ],
+              "writes": [
+                "secondEntity:u32@rbx"
+              ]
+            },
+            {
+              "name": "sweepHits",
+              "mode": "observe",
+              "checked": false,
+              "reads": [
+                "frameBase:opaquePtr@rbp"
+              ],
+              "writes": []
+            }
+          ]
         }
       },
       "retired": {},
