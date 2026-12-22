@@ -198,6 +198,56 @@ public sealed class InstanceTwinRelogTests : IDisposable
     }
 
     [Theory]
+    [InlineData(SaveReason.Request)]
+    [InlineData(SaveReason.Backup)]
+    [InlineData(SaveReason.Unknown)]
+    public void ASaveReadBeforeTheStepNeverVouchesForTwinsSwappedInThatStep(SaveReason reason)
+    {
+        // A mod's Saves.Request and Saves.Backup run before the step's simulation (kiln.saves issues them in Pre), so the
+        // step comes after their read and before a shutdown save that carries the same step number.
+        var p = JoinWith((10, Sword), (11, Sword));
+        var a = W.At(p, 10);
+        var b = W.At(p, 11);
+        _h.Tag(a, 1);
+        _h.Tag(b, 2);
+        _h.Tick();
+        Autosave(p);
+        W.Step += 1;
+        _h.SaveFirstStagingOnly(_revision++, reason);
+        W.Swap(a, b, seen: false);                          // the simulation of this step
+        W.SendCharacter(p);
+        W.DestroyPlayerEntityListed(p);
+        _h.SaveFirstStagingOnly(_revision++, SaveReason.Shutdown);
+        var back = Load();
+        _h.Tick();
+        AssertBothAside(back);
+    }
+
+    [Fact]
+    public void ALeaveSaveQueuedIntoTheNextStepNeverVouchesForTwinsSwappedInThatStep()
+    {
+        // accepted off the tick thread: Kiln reads it at the start of the next step, before that step's simulation
+        var p = JoinWith((10, Sword), (11, Sword));
+        var a = W.At(p, 10);
+        var b = W.At(p, 11);
+        _h.Tag(a, 1);
+        _h.Tag(b, 2);
+        _h.Tick();
+        Autosave(p);
+        W.Step += 1;
+        var leave = _revision++;
+        Store.Stage(leave, SaveReason.PlayerLeft, late: false, queued: true);
+        W.Swap(a, b, seen: false);
+        Store.Commit(leave, 1000 + leave, SaveReason.PlayerLeft);
+        W.SendCharacter(p);
+        W.DestroyPlayerEntityListed(p);
+        _h.SaveFirstStagingOnly(_revision++, SaveReason.Shutdown);
+        var back = Load();
+        _h.Tick();
+        AssertBothAside(back);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ACrashAfterTwinsMovedSinceTheLastSaveNeverTradesTheirData(bool both)

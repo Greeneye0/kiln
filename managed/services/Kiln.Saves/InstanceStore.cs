@@ -228,8 +228,8 @@ internal sealed class HolderEntry
     public bool LegacyCrowded;
     public uint LastWitness;
 
-    /// <summary>A player: the step of the newest inventory reads, and the saves that read it then (session memory): a
-    /// shutdown save at the same step vouches for them.</summary>
+    /// <summary>A player: the step after which the game's own saves last read the inventory, and those saves (session
+    /// memory). A shutdown save with no step since vouches for them.</summary>
     public ulong ReadStep;
     public readonly List<uint> ReadAtStep = [];
 
@@ -257,7 +257,8 @@ internal sealed class HolderEntry
 
     public bool IsBound => !Bound.IsNone;
 
-    /// <summary>A save read this player's whole inventory at <paramref name="step"/> into witness <paramref name="gen"/>.</summary>
+    /// <summary>A save the game asked for between two steps read this player's whole inventory into witness
+    /// <paramref name="gen"/>; <paramref name="step"/> is the step before it.</summary>
     public void NoteRead(uint gen, ulong step)
     {
         if (ReadStep != step) ReadAtStep.Clear();
@@ -2202,22 +2203,24 @@ internal sealed partial class InstanceStore
     /// <param name="json">The mods' serializer options.</param>
     /// <param name="settled">This staging is the snapshot staging, or a shutdown save's: no simulation step comes between
     /// this read and the game's snapshot, so the witness taken now can vouch for the holder (rule 1).</param>
-    /// <param name="shutdown">This staging is a shutdown save's (and not late): a player's inventory read at this same step
-    /// by an earlier save (a leave from a world that does not step any more) can vouch too, since nothing ran since.</param>
+    /// <param name="shutdown">This staging is a shutdown save's, asked for between two steps: a player's inventory read by
+    /// an earlier save with no step since (a leave from a world that does not step any more) can vouch too.</param>
+    /// <param name="betweenSteps">The game asked for this save itself, between two steps: a shutdown save with no step
+    /// since may vouch for what it reads. False for a save read before a step's simulation (a mod's, a queued one).</param>
     public List<(string Scope, byte[] Data)> Stage(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled = false,
-        bool shutdown = false) => CaptureStage(gen, json, settled, shutdown)();
+        bool shutdown = false, bool betweenSteps = false) => CaptureStage(gen, json, settled, shutdown, betweenSteps)();
 
     /// <summary>Reads game state and freezes mod values on the tick. The returned encoder owns its holder, record,
     /// witness and JSON-string copies: it may run later on the save writer, with no reference to mutable mod values.</summary>
     internal Func<List<(string Scope, byte[] Data)>> CaptureStage(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled = false,
-        bool shutdown = false)
+        bool shutdown = false, bool betweenSteps = false)
     {
         // Item reads can synchronously announce moves back to this store. Share the same identity cache with them.
         _stagingHolders = new();
         BeginPass();
         try
         {
-            return StageSnapshot(gen, json, settled, shutdown);
+            return StageSnapshot(gen, json, settled, shutdown, betweenSteps);
         }
         finally
         {
@@ -2227,13 +2230,14 @@ internal sealed partial class InstanceStore
     }
 
     private Func<List<(string Scope, byte[] Data)>> StageSnapshot(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled,
-        bool shutdown)
+        bool shutdown, bool betweenSteps)
     {
         var w = _world;
         // A world hosted offline does not step while its pause menu is up, and its leave and shutdown saves run like that,
         // the player entity gone by the second (a player's log, 2026-12-04: both at step 149740). No simulation ran since
         // the leave save read the inventory, so what it read is what it wrote: that list vouches (0.2.0-dev.33.25). With
-        // no shutdown save (a crash), or a step in between, it stays as it was read.
+        // no shutdown save (a crash), or a step in between, it stays as it was read. A mod's save has the step's number
+        // too, but is read before its simulation: it is never among them (NoteRead).
         if (shutdown && w is not null)
             foreach (var h in _holders)
                 if (h.ReadStep == w.Step)
@@ -2423,7 +2427,7 @@ internal sealed partial class InstanceStore
                             if (key.Kind == HolderKind.Player)
                             {
                                 entry.LastWitness = gen;
-                                entry.NoteRead(gen, w!.Step);
+                                if (betweenSteps) entry.NoteRead(gen, w!.Step);
                                 AddState(entry, gen, holder, list, visit: visit);
                                 playersRead.Add((holderId, key.Character, visit));
                             }
@@ -2516,7 +2520,7 @@ internal sealed partial class InstanceStore
                     entry.Witness[gen] = new Witness(list.Select(i => new WitnessEntry(i.Place.FlatSlot, i.Fields)).ToList(), settled, ++entry.WitnessOrder);
                     witnessed.Add(entry);
                     entry.LastWitness = gen;
-                    entry.NoteRead(gen, w.Step);
+                    if (betweenSteps) entry.NoteRead(gen, w.Step);
                 }
                 AddState(entry, gen, entity, list, visit: visit, preInit: preInit);
             }
