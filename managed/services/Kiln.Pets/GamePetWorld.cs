@@ -126,7 +126,7 @@ internal sealed partial class GamePetWorld : IPetWorld
         public bool Quarantined;
         public ulong QuarantinedAt;
         public bool BrainStarted;
-        public bool PoseWarned;
+        public bool PoseWarned, RetireWarned;
     }
 
     public PetBody? CreateBody(PetBodyRequest request, out string? reason) => Make(request, decor: false, out reason);
@@ -344,7 +344,8 @@ internal sealed partial class GamePetWorld : IPetWorld
         }
         catch (Exception x) when (x is NotSupportedException or InvalidOperationException)
         {
-            PetsRuntime.Log(LogLevel.Warn, $"Kiln.Pets: body {body} could not be retired: {x.Message}");
+            if (!Tag(body).RetireWarned) PetsRuntime.Log(LogLevel.Warn, $"Kiln.Pets: body {body} could not be retired (logged once): {x.Message}");
+            Tag(body).RetireWarned = true;
             return false;
         }
     }

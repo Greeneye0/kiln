@@ -4,11 +4,13 @@
 #   native/services/vfx/tests/run_material_reuse.sh [mod folder]   (a mod folder: also times every material of it; scratch under $TMPDIR)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-cook=$here/../cook
+root=$(cd "$here/../../../.." && pwd)
 : "${KILN_OUT:=$here/../../../build}"
 out=$KILN_OUT/vfx-material-reuse
 mkdir -p "$out"
-src=("$cook"/{contenthash,ids,budget,starter,shader,spvlink,bindings,define,build,texture,material,pack,fingerprint,carry}.cpp "$here/../../../third_party/bc7enc/bc7enc.cpp" "$here/../../../third_party/bc7enc/rgbcx.cpp")
-"${CXX:-g++}" -std=c++26 -O2 -ffp-contract=off -fno-fast-math -w -pthread -I"$cook" -I"$here/../../../third_party" \
-  "$here/test_material_reuse.cpp" "${src[@]}" -o "$out/test_material_reuse"
+# the cook as tools/vfxcook builds it (cook/sources.cmake, optimised): run_held.sh and run_model_particle.sh link the same objects
+"$root/tools/vfxcook/native/build.sh" >/dev/null
+mapfile -t objects < <(find "$KILN_OUT/vfxcook/CMakeFiles" -name '*.o' ! -name 'main.cpp.o' | sort)
+"${CXX:-g++}" -std=c++23 -O2 -ffp-contract=off -fno-fast-math -w -pthread -I"$root/native/third_party" \
+  "$here/test_material_reuse.cpp" "${objects[@]}" -o "$out/test_material_reuse"
 "$out/test_material_reuse" "$@"

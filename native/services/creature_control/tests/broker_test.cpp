@@ -189,13 +189,14 @@ struct World {
         return k;
     }
     KilnControlState acquire(const KilnControlBodyKey& k, uint32_t role = KILN_CONTROL_ROLE_PET_FOLLOW, KilnOwner o = kOwner,
-                             KilnResult* rc_out = nullptr, uint64_t id = 0) {
+                             KilnResult* rc_out = nullptr, uint64_t id = 0, uint32_t flags = 0) {
         if (!id) CHECK(broker.next_request(o, &id) == KILN_OK);
         KilnControlRequest q{};
         q.size = sizeof q;
         q.role = role;
         q.body = k;
         q.request_id = id;
+        q.flags = flags;
         KilnControlState s{};
         s.size = sizeof s;
         const KilnResult rc = broker.acquire(o, &q, &s);
@@ -458,6 +459,82 @@ void test_quiescence_timeout() {
     w2.step(5 * 25 + 2);
     const KilnControlState f2 = w2.query(p2.lease);
     CHECK(f2.result == KILN_CONTROL_RESULT_TIMED_OUT && std::strncmp(f2.reason, "BodyNotReady", 12) == 0);
+}
+
+// Kiln.Pets' base leases (kWaitForReady): a body nobody is near is held for as long as that lasts, under one lease
+void test_wait_for_ready() {
+    World w;
+    FakeBody& body = w.add(2000);
+    const KilnControlBodyKey k = w.bind(2000);
+    const auto ask = [&](uint32_t role) { return w.acquire(k, role, kOwner, nullptr, 0, kWaitForReady); };
+    const KilnControlState first = ask(KILN_CONTROL_ROLE_PET_FOLLOW);
+    w.step(3);
+    CHECK(w.query(first.lease).lease_state == KILN_CONTROL_ACTIVE);
+    // an order just before the body slept: Pending for minutes, its AI held off, its input zeroed
+    const KilnControlState stay = ask(KILN_CONTROL_ROLE_PET_STAY);
+    body.ready = false;
+    const int zeroed = body.zeroed;
+    w.step(25 * 120);
+    KilnControlState s = w.query(stay.lease);
+    CHECK(s.lease_state == KILN_CONTROL_PENDING && std::strncmp(s.reason, "Pending: the body is not ready", 30) == 0);
+    CHECK(body.ai_off == 1 && !body.steering && body.zeroed - zeroed == 25 * 120);
+    // somebody comes while its action still plays: the 5 s for that begin now
+    body.ready = body.action = true;
+    w.step(4 * 25);
+    CHECK(w.query(stay.lease).lease_state == KILN_CONTROL_PENDING);
+    body.action = false;
+    w.step(2);
+    CHECK(w.query(stay.lease).lease_state == KILN_CONTROL_ACTIVE);
+    // a ride ends with nobody near: the base lease resumes the same way
+    const KilnControlState ride = w.acquire(w.bind(2000, kOther), KILN_CONTROL_ROLE_RIDDEN, kOther);
+    w.step(3);
+    CHECK(w.query(ride.lease).lease_state == KILN_CONTROL_ACTIVE);
+    body.ready = false;
+    w.broker.release(kOther, ride.lease);
+    w.step(25 * 60);
+    CHECK(w.query(stay.lease).lease_state == KILN_CONTROL_PENDING && body.ai_off == 1);
+    // a fight that ends with nobody near: the game's AI is off at once
+    body.ready = true;
+    w.step(3);
+    const KilnControlState fight = w.acquire(k, KILN_CONTROL_ROLE_PET_COMBAT);
+    w.step(8);
+    CHECK(w.query(fight.lease).lease_state == KILN_CONTROL_ACTIVE && w.game.ai_on(2000));
+    body.ready = false;
+    w.broker.release(kOwner, fight.lease);
+    w.step(25 * 60);
+    CHECK(w.query(stay.lease).lease_state == KILN_CONTROL_PENDING && !w.game.ai_on(2000));
+    body.ready = true;
+    w.step(3);
+    CHECK(w.query(stay.lease).lease_state == KILN_CONTROL_ACTIVE);
+    // what is no sleep ends it as before: an action that does not end, a dead body, a body that is gone
+    const KilnControlState busy = ask(KILN_CONTROL_ROLE_PET_FOLLOW);
+    body.action = true;
+    w.step(5 * 25 + 2);
+    s = w.query(busy.lease);
+    CHECK(s.lease_state == KILN_CONTROL_FAILED && std::strncmp(s.reason, "Quiescence", 10) == 0);
+    body.action = false;
+    const KilnControlState dead = ask(KILN_CONTROL_ROLE_PET_FOLLOW);
+    body.ready = false;
+    body.dead = true;
+    w.step(5 * 25 + 2);
+    s = w.query(dead.lease);
+    CHECK(s.lease_state == KILN_CONTROL_FAILED && std::strncmp(s.reason, "BodyNotReady: the body is dead", 30) == 0);
+    body.dead = false;
+    const KilnControlState gone = ask(KILN_CONTROL_ROLE_PET_FOLLOW);
+    w.step(25 * 10);
+    CHECK(w.query(gone.lease).lease_state == KILN_CONTROL_PENDING);
+    w.game.bodies.erase(2000);
+    w.step(2);
+    CHECK(w.query(gone.lease).result == KILN_CONTROL_RESULT_BODY_GONE);
+    // only for a base role, and no other bit
+    World w2;
+    w2.add(2000);
+    const KilnControlBodyKey k2 = w2.bind(2000);
+    KilnResult rc = KILN_OK;
+    w2.acquire(k2, KILN_CONTROL_ROLE_RIDDEN, kOwner, &rc, 0, kWaitForReady);
+    CHECK(rc == KILN_ERR_INVALID_ARGUMENT);
+    w2.acquire(k2, KILN_CONTROL_ROLE_PET_STAY, kOwner, &rc, 0, 2);
+    CHECK(rc == KILN_ERR_INVALID_ARGUMENT);
 }
 
 // review B1: an Enemy body is never granted without the broker's AI-off layer
@@ -1623,6 +1700,7 @@ int main() {
     test_grant_drive_release();
     test_quiescence();
     test_quiescence_timeout();
+    test_wait_for_ready();
     test_ai_layer_refused();
     test_transition_timeout();
     test_cancel_pending();

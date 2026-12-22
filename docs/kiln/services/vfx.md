@@ -325,8 +325,8 @@ var r = Blocks.Define("frost_burst", new VfxBlock { Particles = [ /* ... */ ] },
   table holds now, the new VFX accepted in this process, and this one, over the capacity; before the first reading, the game's own
   and the start's built VFX against the limit the game's code gives) is `CapacityExceeded` and never stored. The pending folder of
   a mod is read only for mods in the load order, so a stored definition of a mod that is gone or switched off is never built.
-  VFX replay inspects at most 1,892 directory entries and 473 JSON files across the pass, with 64 KiB per file and
-  473 × 64 KiB in total. Encountered excess files are named once in kiln.log and left unread; links/reparse points are refused
+  VFX replay inspects at most 8,192 directory entries and 2,048 JSON files (one VFX or one material each) across the pass, with
+  64 KiB per file and 32 MiB in total. Encountered excess files are named once in kiln.log and left unread; links/reparse points are refused
   using the cooker's final-handle containment checks. Both definition paths refuse to persist a larger pending file. The
   shared writer's stronger containment and durability work is separate; these bounds do not claim power-loss durability.
 - **Receipts.** `RegistrationId` is UUIDv5 over the mod, the kind, the VFX's GUID and the SHA-256 of its definition (keys sorted).

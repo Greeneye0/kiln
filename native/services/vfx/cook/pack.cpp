@@ -442,10 +442,15 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                     return found == material_named.end() || is_surface(*found->second);
                 }))
                 continue;
-            if (b.def.game_sprite && !(opt.game_has_blob && opt.game_has_blob(kGameSpriteModule))) {
-                // A pipeline whose blob the game can't find is fatal, so a game update that removes this module must only lose the diagnostic.
-                diag.errors.push_back(b.def.where + ".gameSpriteModule: the game's sprite module is not in this game: this block is skipped");
-                continue;
+            if (b.def.game_sprite) {
+                const auto has = [&](const ContentHash& h) { return opt.game_has_blob && opt.game_has_blob(h); };
+                const auto found = std::find_if(std::begin(kGameSpriteModules), std::end(kGameSpriteModules), has);
+                // A pipeline whose blob the game can't find is fatal, so a game update that changes this module must only lose the diagnostic.
+                if (found == std::end(kGameSpriteModules)) {
+                    diag.errors.push_back(b.def.where + ".gameSpriteModule: the game's sprite module is not in this game: this block is skipped");
+                    continue;
+                }
+                b.def.game_sprite_module = *found;
             }
             for (size_t i = 0; i < b.def.particles.size() && !bad; ++i) {
                 ParticleDef& p = b.def.particles[i];

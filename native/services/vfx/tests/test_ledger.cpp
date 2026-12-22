@@ -104,7 +104,7 @@ static size_t files_in(const fs::path& dir) {
 }
 
 // A start that built `n` VFX of `mod` (definitions 100 + i), against the client's numbers: the game's code says 2,048,
-// its archive has 1,575.
+// its archive has 1,575 (an example count, from client 26430625).
 static ledger::Boot boot_of(const std::string& mod, uint32_t n, uint32_t admission = 2048, uint32_t game = 1575) {
     ledger::Boot b;
     b.admission = admission;

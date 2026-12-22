@@ -152,7 +152,7 @@ internal static partial class Sidecars
         Removed(ext);
     }
 
-    /// <summary>The value of the handshake property repl.ext: what this process has.</summary>
+    /// <summary>What this process has: the value of ANNOUNCE, and of the handshake property repl.ext as far as that holds it.</summary>
     internal static string AdvertisedValue() => ExtensionAdvert.Join(Registered());
 
     /// <summary>The DEFS of this process, now.</summary>
@@ -176,7 +176,7 @@ internal static partial class Sidecars
         try
         {
             ModContext.CurrentMod = null;
-            Network.SetHandshakeProperty(ReplicatedExtension.Property, AdvertisedValue);
+            Network.SetHandshakeProperty(ReplicatedExtension.Property, static () => ExtensionAdvert.ForHandshake(AdvertisedValue()));
             var ch = Network.Channel(SidecarWire.Channel, SidecarWire.ChannelVersion, required: false);
             ch.OnRaw(OnMessage);
             Volatile.Write(ref _channel, ch);

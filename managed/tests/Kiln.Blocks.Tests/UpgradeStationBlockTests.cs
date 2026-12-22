@@ -116,6 +116,23 @@ public sealed class UpgradeStationBlockTests : IDisposable
     }
 
     [Fact]
+    public void Mods_names_of_any_length_never_cost_the_player_the_window()
+    {
+        var name = new string('é', 3000);
+        var w = new NetWriter();
+        UpgradeMenu.Encode(new UpgradeMenu(77, name, [new UpgradeMenuRow(12, 5, 0xabc, name, 2, 3, true, 0.75f, name, name)]), w);
+        var r = new NetReader(w.ToArray());
+        var back = UpgradeMenu.Decode(ref r);  // threw: the reader takes 512 and 2,048 bytes
+        Assert.StartsWith("éé", back.Title);
+        Assert.EndsWith("é...", Assert.Single(back.Rows).Note);
+        Assert.Equal(12u, back.Rows[0].Entity);
+        w = new NetWriter();
+        UpgradeNotice.Encode(new UpgradeNotice(name, true), w);
+        r = new NetReader(w.ToArray());
+        Assert.EndsWith("é...", UpgradeNotice.Decode(ref r).Text);
+    }
+
+    [Fact]
     public void A_window_lists_at_most_its_rows()
     {
         var rows = Enumerable.Range(0, UpgradeStations.MaxRows + 5).Select(i => new UpgradeMenuRow((uint)i + 1, 1, 1, "x", 0, 1, true, 1, "", "")).ToArray();

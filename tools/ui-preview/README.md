@@ -100,6 +100,8 @@ tools/ui-preview/selftest.sh                                  # the gate's own s
 tools/ui-preview/preview.sh --shell-scene all                 # the shell's scenes that are no plate, drawn like the plates,
                                                               # not scored: $KILN_OUT/preview/shell/<scene>.png
 ```
+`server-windows-2`, `-7`, `-12`, `-64` (and `-4k` at `--size 3840x2160`, Kiln size 80 %), `-large`, `-max`: the Server page with
+that many offered windows (kiln#409); `--check-nav` walks its list too.
 Shell scenes (`Kiln.Ui.Preview/ShellScenes.cs`): what came after the plates, in the shell with the review profile and the
 theme's game data (or placeholders), at 1920x1080 (`--size` for a scene of another size; `--glyphs` as for the plates).
 Today a mod's own sections in the rail (`Ui.AddMenuSection`, 0.2.0-dev.32.3): `menu-sections` (Flame Altars' two and

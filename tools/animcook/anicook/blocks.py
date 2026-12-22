@@ -26,6 +26,7 @@ joints (anicook/retarget.py) and the skeleton stays the body's.
 """
 import json
 import os
+import re
 import warnings
 from collections import Counter
 from pathlib import Path
@@ -33,6 +34,7 @@ from pathlib import Path
 from kfc import modjson as J
 
 from . import bodyrig
+from .graphgen import game_float
 from .playerstates import f32
 
 ENGINE_FIELDS = {"idle": "Idle", "walk": "Walk", "run": "Run", "sprint": "Sprint", "idleCombat": "IdleCombat", "fall": "Fall", "idleSneak": "IdleSneak",
@@ -41,6 +43,7 @@ LOOPED = {"Idle", "Walk", "Run", "Sprint", "IdleCombat", "IdleSneak", "Sneak"}
 DERIVED = ("IdleCombat", "Fall")  # states a graph gets from Idle when the block leaves them out (and Stagger, Stun, Dead: see plan())
 FLIGHT_ROLES = {"grounded": True, "takeoff": False, "hover": True, "forward": True, "touchdown": False}
 SECTIONS = ("animations", "bodies")
+BLEND_VALUE = re.compile(r"\s*[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?\s*", re.A)  # as schema/kiln-blocks.schema.json writes it
 INLINE = ("creatures", "npcs")
 
 
@@ -255,20 +258,41 @@ def plan(mod_dir):
             sk = skeleton_of(where, file, b)
         own = clips.setdefault((sk, file), {})
 
+        def blend_of(bl, c, loop_default, at):
+            """A blend with its animations as the cook's clip names; an item may be a blend again ({"blend": ...}), with its own input.
+            Refuses what Kiln.Blocks refuses when the mod loads (NpcCompiler.CheckBlend)."""
+            if not isinstance(bl, dict) or not isinstance(bl.get("clips"), dict):
+                raise BlocksError(f"{at}: a blend needs input and clips")
+            if len(bl["clips"]) < 2:
+                raise BlocksError(f"{at}: a blend mixes two animations or more")
+            smoothing = bl.get("smoothing")
+            if smoothing is not None and (isinstance(smoothing, (bool, str)) or game_float(smoothing) is None or smoothing < -1):
+                raise BlocksError(f"{at}: smoothing {smoothing!r}: -1 (none) or more, and finite at game precision")
+            keys = {}
+            for value, anim in bl["clips"].items():
+                here = f"{at}: blend {value}"
+                if not BLEND_VALUE.fullmatch(value) or game_float(value) is None:
+                    raise BlocksError(f"{at}: {value!r} must be a finite blend position")
+                if isinstance(anim, str):
+                    k, e = clip_key(sk, anim, loop_default, c)
+                    own[k] = e
+                    keys[str(value)] = k
+                elif isinstance(anim, dict) and set(anim) == {"blend"}:
+                    inner = anim["blend"]
+                    if not isinstance(inner, dict) or not inner.get("input") or not inner.get("clips"):
+                        raise BlocksError(f"{here}: a blend inside a blend needs input and clips")
+                    keys[str(value)] = {"blend": blend_of(inner, c, loop_default, here)}
+                else:
+                    raise BlocksError(f"{here}: an animation's name or {{\"blend\": ...}}, not {anim!r}")
+            out = {"input": bl.get("input", "moveDirection"), "clips": keys}
+            out.update({k2: bl[k2] for k2 in ("circular", "smoothing") if bl.get(k2) is not None})  # null: not said, as Kiln.Blocks reads it
+            return out
+
         def source(role, v, loop_default):
             c = clip_spec(v, f"{where}, {role}")
             st = {}
             if "blend" in c:
-                bl = c["blend"]
-                keys = {}
-                for at, anim in (bl.get("clips") or {}).items():
-                    k, e = clip_key(sk, anim, loop_default, c)
-                    own[k] = e
-                    keys[str(at)] = k
-                st["blend"] = {"input": bl.get("input", "moveDirection"), "clips": keys}
-                for k2 in ("circular", "smoothing"):
-                    if k2 in bl:
-                        st["blend"][k2] = bl[k2]
+                st["blend"] = blend_of(c["blend"], c, loop_default, f"{where}, {role}")
             else:
                 k, e = clip_key(sk, c["clip"], loop_default, c)
                 if own.get(k, e) != e:

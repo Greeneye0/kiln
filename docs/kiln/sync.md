@@ -97,9 +97,16 @@ does not stop a lock.
   registries are ready:
   1. It takes its previous sync layer off.
   2. Optional, `matchServer` (default on): what this game changed on its own (its local packs and mods) and the server
-     did not goes back to the game's original (`{"mul": 1}`). The registries then equal the server's exactly.
-  3. It applies the document as one owner layer, **"server sync"**. It is a code layer, so it sits on top of local
-     packs.
+     did not goes back to the game's original (`{"mul": 1}`). The registries then equal the server's exactly, except
+     for registry edits of a mod built for the Gate (dev.32 and later): those lie above the put-back and stay.
+  3. It applies the document as one owner layer, **"server sync"**, on top of everything this game's own packs and mods
+     do, their registry edits included. The server's value already holds what its mods did, so a mod on both sides
+     counts once: `mul 2` on both gives the server's x2, never x4. Fields the server did not send stay this game's own
+     (step 2 aside), and leaving brings its own values back. An item's perks are one value: where the server changed them, its
+     whole list, whatever the client's mods made of it. Texts of game entries are the one exception to "on top": a
+     translation this game has for an entry stays, language by language, and the server's fills in the rest.
+     A mod's field edit of a resource (`ReflectedResource.Set`) is no layer: made before the world starts it gives way to the
+     server's value, made while joined it stays on top, as over a data rule (`services/gamedata.md`).
   4. It logs the result, posts `ContentSyncedEvent` and acknowledges to the server. The server logs the ack:
      `<player>: content state … applied: N change(s), … in X ms`. That ack also releases the Kiln-only entities the server was
      holding back from this client, so an entity never arrives before its template (docs/kiln/network.md, "A Kiln client that
@@ -107,6 +114,21 @@ does not stop a lock.
      Kiln-only template added during play (a hot load) makes a new state due at once; its entities wait for that state's ack.
 
   When local packs are re-applied while connected (a local mod reloads), the layer goes on top again.
+
+  **A mod on both sides: what its author has to know.**
+  - *An edit during play.* When the mod changes a value again on both sides while a client is joined, the server has the new
+    value at once. The client keeps showing the server's last value until the next state arrives, because that one lies on
+    top; its own new edit waits beneath and shows after leaving. The next state goes out within about 1 s when the edit
+    changes a field that had the game's value until then (or gives one back), when it is a world table value
+    (`balance`), or when the server built no state in the last 10 s. Only an edit that follows another state closely
+    waits: until 10 s after that state was built, about 11 s in all. `ContentSyncedEvent` says when it is there.
+    To show a change at once, send it over the mod's own channel and draw it from there. A read of the field on the client
+    gives the server's value.
+  - *A value the server does not send.* The state holds what differs from the game's own value. Where the server's mod is
+    switched off by its config, or its edits add up to the game's value, nothing is sent and the client's own edit of that field
+    shows. The same goes for one element of a list that is edited element by element (`xpPerLevel[3]`, an ability's events).
+    Give the setting that decides about the edit `[Synced]` and make the edit again on `ConfigChangedEvent`: both sides then
+    compute the same.
 - **The added-buff check at the join** (a server whose buff room holds records: added buffs of loaded mods, or the
   placeholders of a removed mod's buffs). The server holds each joining Kiln client at its Gameplay Ready until the
   client answers its content state. A joining game cannot apply the state then: its registries load in its client
@@ -428,7 +450,7 @@ another machine or over the internet.
   player states into the same player animation graph ([services/playeranim.md](services/playeranim.md)), and the join
   compares the two (`kiln.playeranim` in HELLO and WELCOME: 16 hex digits, zeros for the game's own graph or a side
   without the service; `PlayerAnimStates.GraphHash`). A client whose graph differs from the server's is refused with
-  the difference in words (how many mod states each side has, and which), under `modSync: warn` too: it would play
+  the difference in words (how many mod states each side has, and which, as far as the names fit 2048 bytes), under `modSync: warn` too: it would play
   other states than the server evaluates, and the server's poses decide hits. `modSync: off` lets it in and logs one
   warning. Code: `managed/services/Kiln.Network/PlayerGraphGate.cs`. Works on a test server with a fake client; not
   run with a real client.

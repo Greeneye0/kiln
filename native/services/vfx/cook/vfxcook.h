@@ -52,13 +52,16 @@ constexpr uint32_t kMaxResourceData = 65532;// gpuResourceData: Range16 offsets,
 constexpr uint32_t kMaxTextureSide = 2048;  // lint KL322; vanilla reaches 4096 but that is 22 MB of content
 constexpr uint32_t kMinTextureSide = 4;     // a BC7 block
 constexpr float kBurstDuration = 0.001f;    // a burst-only emitter's duration: above 0, or it waits for a stop (docs/re/vfx.md 3.6)
-constexpr uint32_t kDefaultKillTime = 10;   // vanilla's value in 1,547 of 1,575
+constexpr uint32_t kDefaultKillTime = 10;   // vanilla's value in 1,577 of 1,611 (client 27410447)
 
 // The compact sprite module of the game's own VFX (docs/re/vfx.md 3.7). "gameSpriteModule" draws a block's particles with it, which tells a
-// problem in the data path (resources, patches, meshes, textures) from a problem in Kiln's sprite module. Its blob is the game's, so a game
-// update can remove it: the block is refused unless the game has it.
-// This is client 27410447's: the module VFX 54347d4a-6815-4ffc-a9f7-25f96ae6f41e draws with. Another build may have it under another hash.
-constexpr ContentHash kGameSpriteModule{25472, 3784673541u, 3277134358u, 3282807596u};
+// problem in the data path (resources, patches, meshes, textures) from a problem in Kiln's sprite module. Its blob is the game's, and a game
+// update can recompile or remove it, so it goes by the content hashes seen so far, newest first: the block is refused unless the game has
+// one of them. Both are 25,472 B and take the same 64-B state and 48-B block.
+constexpr ContentHash kGameSpriteModules[] = {
+    {25472, 3784673541u, 3277134358u, 3282807596u},  // client 27410447 (svn 1326332)
+    {25472, 2458470088u, 2128813632u, 3226514388u},  // client 26430625 (svn 1287369)
+};
 
 // ---- budget (docs/re/vfx.md 4.3; capacities are immediates in VfxSystemCreate 0x198590) ------------------------------------------
 // Overflow of any of these is fatal in the game ("too many vfx resources", "too many vfx meshes", "out of vfx mesh memory", ...), so a
@@ -353,7 +356,8 @@ struct VfxDef {
     std::vector<DecalDef> decals;
     std::string sound;    // counted in the budget; not written yet (needs kiln_sound, docs/re/vfx.md 3.6)
     float cull_min = 50, cull_max = 75;
-    bool game_sprite = false;  // a diagnostic: draw with one of the game's own sprite modules (see kGameSpriteModule)
+    bool game_sprite = false;  // a diagnostic: draw with one of the game's own sprite modules (see kGameSpriteModules)
+    ContentHash game_sprite_module{};  // which of those this game has; set by cook_mods
 };
 
 struct Diagnostics {

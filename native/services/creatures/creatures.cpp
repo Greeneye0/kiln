@@ -481,6 +481,8 @@ const KilnCreaturesApi kTable = {
     &villager_return_to_post_api, &target_forget_api,
     &program_control_target,
     &rules_job_handler_get_api, &rules_job_handlers_api,
+    &graph_input_hold_api, &graph_input_set_api, &graph_input_release_api, &graph_input_hold_state_api,
+    &graph_input_get_api, &graph_state_get_api, &graph_of_api,
 };
 
 }  // namespace

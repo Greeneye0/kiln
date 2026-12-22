@@ -77,7 +77,7 @@ internal sealed unsafe class CreatureControlModel
         public uint Entity;
         public CreatureControlAbi.BodyKey Key;
         public ulong Seq, NoticeSeq;
-        public bool Releasing, WasActive;
+        public bool Releasing, WasActive, WaitsForReady;
         public string Reason = "Pending: waiting for the body's transition";
     }
 
@@ -98,6 +98,7 @@ internal sealed unsafe class CreatureControlModel
     private readonly Dictionary<ulong, Lease> _leases = [];
     private readonly Dictionary<ulong, Owner> _owners = [];
     private readonly HashSet<uint> _busy = [];
+    private readonly HashSet<uint> _asleep = [];
     private readonly HashSet<uint> _denied = [];
     private readonly List<FakeControlCall> _calls = [];
 
@@ -123,6 +124,15 @@ internal sealed unsafe class CreatureControlModel
         lock (_lock)
             if (busy) _busy.Add(entity);
             else _busy.Remove(entity);
+    }
+
+    // no player near the body: not ready for gameplay (an entry waits, as for a busy one, and ends BodyNotReady; one that
+    // asked to wait for it, as Kiln.Pets' base leases do, waits on)
+    public void SetAsleep(uint entity, bool asleep)
+    {
+        lock (_lock)
+            if (asleep) _asleep.Add(entity);
+            else _asleep.Remove(entity);
     }
 
     public bool Controlled(uint entity)
@@ -242,13 +252,13 @@ internal sealed unsafe class CreatureControlModel
             return rc;
         }
         reason = "";
-        if (owner == 0 || q == null || q->Size < (uint)sizeof(CreatureControlAbi.Request) || q->RequestId == 0 || q->Flags != 0 ||
+        if (owner == 0 || q == null || q->Size < (uint)sizeof(CreatureControlAbi.Request) || q->RequestId == 0 || (q->Flags & ~1u) != 0 || (q->Flags != 0 && !BaseRole(q->Role)) ||
             q->Reserved != 0 || q->Body.Reserved != 0 || q->Role is CreatureControlAbi.RoleNone or CreatureControlAbi.Quarantine or > 7)
             return Refuse(CreatureControlAbi.ResultNone, reason = "InvalidArgument", FakeTables.InvalidArgument);
         var o = OwnerRec(owner);
         if (o.Requests.TryGetValue(q->RequestId, out var known) && _leases.TryGetValue(known, out var same))
         {
-            if (same.Role == q->Role && Same(same.Key, q->Body))
+            if (same.Role == q->Role && same.WaitsForReady == (q->Flags != 0) && Same(same.Key, q->Body))
             {
                 Write(same, out_);
                 reason = "the same lease";
@@ -290,7 +300,7 @@ internal sealed unsafe class CreatureControlModel
         var lease = new Lease
         {
             Handle = (ulong)Interlocked.Increment(ref _nextHandle), Owner = owner, RequestId = q->RequestId, Role = q->Role, Entity = q->Body.Entity, Key = body.Key,
-            Order = ++_order,
+            Order = ++_order, WaitsForReady = q->Flags != 0,
         };
         if (top is not null && Priority(top.Role) >= Priority(q->Role))
         {
@@ -504,12 +514,23 @@ internal sealed unsafe class CreatureControlModel
                         Notify(want);
                     }
                 }
-                if (!AiRole(want.Role) && _busy.Contains(entity))
+                if (!AiRole(want.Role) && (_busy.Contains(entity) || _asleep.Contains(entity)))
                 {
+                    if (want.WaitsForReady && _asleep.Contains(entity))
+                    {
+                        // Kiln.Pets' base leases (the request's flag 1): held until somebody is near, however long
+                        b.Held = true;
+                        b.QuiesceSince = _step;
+                        b.TargetSince = _step + 1;
+                        want.Reason = "Pending: the body is not ready for gameplay (no player near?); the lease waits for it";
+                        continue;
+                    }
                     if (_step - b.QuiesceSince >= QuiescenceSteps)
                     {
                         b.Target = 0;
-                        End(want, CreatureControlAbi.Failed, CreatureControlAbi.TimedOut, "Quiescence: the body's current action did not end within 5 s");
+                        End(want, CreatureControlAbi.Failed, CreatureControlAbi.TimedOut, _asleep.Contains(entity)
+                            ? "BodyNotReady: the body is not ready for gameplay (no player near?) after 5 s"
+                            : "Quiescence: the body's current action did not end within 5 s");
                     }
                     else b.TargetSince = _step + 1;  // the removal is queued at the first quiet Pre, checked at the next
                     continue;

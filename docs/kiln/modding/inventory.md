@@ -711,6 +711,8 @@ private void RegisterCharm(ItemId charm)
   matching backpack tiles and the extra slots, or right-click an item to equip or return it. Select an empty
   slot first when several fit. With a controller, press the right stick to focus, use the D-pad and A, then B
   to leave. Both ends of a drag are in Kiln's panel. The vanilla inventory grid has its own drag handler.
+  The panel stands at the left edge of the screen, in the empty strip beside the game's Character page, as wide as
+  that strip allows (on a game UI drawn too large for one: the lower left corner).
   A host uses the same checks locally. A joined game needs the server's optional `kiln:storage` channel.
 - Slots exist only where player storage does: check `PlayerStorage.Available` first, as above, or
   `RegisterEquipmentSlot` throws `KilnUnavailableException`. Each slot is one of the mod's 32 player storages and

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // IPetMover in a game: the broker's authority from the pet's leases, input through the body's ActorInput (offsets from the
 // game's reflection, as Kiln.Blocks' brains write it), routes from kiln.queries (walk-only accepted), catch-up through
-// Kiln.World's teleport to a validated spot, the game's guard and threat for EngineGuard and attack orders.
+// Kiln.World's teleport to a validated spot, the game's guard and threat for EngineGuard and attack orders, kiln.players'
+// states and Kiln's ride seats for an owner in the air.
 using System.Numerics;
 
 namespace Kiln;
@@ -17,6 +18,7 @@ internal sealed class GamePetMover : IPetMover
     private static ModContext? Definer(PetBody b) => b.Tag is GamePetWorld.IHasControl h ? PetsRuntime.DefiningMod(h.Definition) : null;
 
     public bool CanDrive(PetBody body) => Control(body)?.CanDrive ?? false;
+    public bool CanPut(PetBody body) => Control(body)?.CanPut ?? false;
     public bool Fighting(PetBody body) => Control(body)?.Fighting ?? false;
 
     public WorldPosition? Position(PetBody body) => World.TryGetPosition(body.Entity.Id, out var p) ? p : null;
@@ -153,6 +155,15 @@ internal sealed class GamePetMover : IPetMover
         }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException) { }
     }
+
+    public OwnerAir AirOf(EntityId owner) => AirOf(owner, RideSeats.BodyOf, static e => PlayerStates.Read(e) is { } s ? AirOf(s.Check) : OwnerAir.No);
+
+    /// <summary>The rule guards and villager follows go by (<see cref="CatchUpAir"/>), asked of the mount for an owner in a
+    /// ride seat: a rider never stands on the ground itself, its mount says whether they fly.</summary>
+    internal static OwnerAir AirOf(EntityId owner, Func<EntityId, EntityId?> mountOf, Func<EntityId, OwnerAir> read) => read(mountOf(owner) ?? owner);
+
+    internal static OwnerAir AirOf(Func<PlayerStateId, bool?> check) =>
+        !CatchUpAir.InAir(check) ? OwnerAir.No : check(PlayerStateId.LocomotionFalling) == true ? OwnerAir.Falls : OwnerAir.Flies;
 
     public bool TargetAlive(EntityRef target)
     {

@@ -51,25 +51,14 @@ internal static class NpcBodyGate
             [KeyCount] = lines.Count.ToString(CultureInfo.InvariantCulture),
         };
         if (lines.Count > 0) d[KeyList] = Within(lines);
-        if (late.Count > 0) d[KeyPending] = Within(late);
+        // never empty: a body waiting for a restart decides a join, so one too long for the list is cut, not left out
+        if (late.Count > 0) d[KeyPending] = Within([Wire.Cut(late[0], MaxValueBytes / 4), .. late.Skip(1)]);
         return d;
     }
 
     /// <summary>The first lines that fit <paramref name="max"/> bytes (at most <see cref="MaxNames"/>), joined as PlayerGraphGate joins.
     /// A line that alone is longer than the budget ends the list there.</summary>
-    internal static string Within(IEnumerable<string> lines, int max = MaxValueBytes)
-    {
-        var kept = new List<string>();
-        var bytes = 0;
-        foreach (var line in lines.Take(MaxNames))
-        {
-            var add = Encoding.UTF8.GetByteCount(PlayerGraphGate.Join([line])) + (kept.Count > 0 ? 1 : 0);
-            if (bytes + add > max) break;
-            kept.Add(line);
-            bytes += add;
-        }
-        return PlayerGraphGate.Join(kept);
-    }
+    internal static string Within(IEnumerable<string> lines, int max = MaxValueBytes) => PlayerGraphGate.Join(lines, MaxNames, max);
 
     /// <summary>Null when a client with these handshake properties built the same bodies as this server and has none waiting for a
     /// restart; else what the player reads.</summary>

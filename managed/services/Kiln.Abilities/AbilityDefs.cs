@@ -216,6 +216,24 @@ public sealed class AbilityHandle : IDisposable
     public void Dispose() => AbilityRegistry.Dispose(_entry);
 }
 
+/// <summary>A text for a message whose reader takes only so many UTF-8 bytes (a longer one would lose the whole message).</summary>
+internal static class WireText
+{
+    /// <summary><paramref name="text"/> within <paramref name="maxBytes"/> bytes, cut at a character's end and then ending in "...".</summary>
+    public static string Cut(string text, int maxBytes)
+    {
+        if (System.Text.Encoding.UTF8.GetByteCount(text) <= maxBytes) return text;
+        int room = maxBytes - 3, end = 0;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (rune.Utf8SequenceLength > room) break;
+            room -= rune.Utf8SequenceLength;
+            end += rune.Utf16SequenceLength;
+        }
+        return text[..end] + "...";
+    }
+}
+
 /// <summary>Client to server: cast an ability.</summary>
 internal sealed record CastRequest(string Ability) : INetMessage<CastRequest>
 {
@@ -226,7 +244,7 @@ internal sealed record CastRequest(string Ability) : INetMessage<CastRequest>
 /// <summary>Server to client: the outcome (cooldown left in ms).</summary>
 internal sealed record CastReply(string Ability, bool Ok, string Reason, int CooldownMs) : INetMessage<CastReply>
 {
-    public void Encode(NetWriter w) => w.String(Ability).Bool(Ok).String(Reason).Int32(CooldownMs);
+    public void Encode(NetWriter w) => w.String(Ability).Bool(Ok).String(WireText.Cut(Reason, 256)).Int32(CooldownMs);
     public static CastReply Decode(ref NetReader r) => new(r.String(128), r.Bool(), r.String(256), r.Int32());
 }
 

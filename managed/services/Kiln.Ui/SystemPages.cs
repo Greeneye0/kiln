@@ -225,7 +225,12 @@ internal static class TextFit
 
     /// <summary>Text for a widget's label that carries words from elsewhere (a mod's name, a server's window title): its
     /// "##" broken up, as ImGui shows a label only up to its first "##" and takes what follows as the widget's id.</summary>
-    public static string NoId(string text) => text.Contains("##", StringComparison.Ordinal) ? text.Replace("##", "# #", StringComparison.Ordinal) : text;
+    public static string NoId(string text)
+    {
+        // "###" broken up once is "# ##"
+        while (text.Contains("##", StringComparison.Ordinal)) text = text.Replace("##", "# #", StringComparison.Ordinal);
+        return text;
+    }
 
     /// <summary><paramref name="text"/>, or its start and "…" when it is wider than <paramref name="width"/>.</summary>
     public static string Ellipsize(string text, float width, Func<string, float> measure)

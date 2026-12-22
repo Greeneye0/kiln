@@ -106,6 +106,17 @@ internal static unsafe class ShellScenes
         ["keys-asked-large"] = new(1920, 1080, r => PlatesSystemPages.KeysAsked(r, "J")) { UiScale = 1.5f },
         ["keys-asked-max"] = new(1920, 1080, r => PlatesSystemPages.KeysAsked(r, "J")) { UiScale = 1.5f, TextScale = 1.4f },
         ["keys-filtered-empty"] = new(1920, 1080, r => PlatesSystemPages.KeysFiltered(r, false, true, true)),
+        // the Server page with 7, 12 and 64 offered windows (kiln#409: the list ended at the Open button), at 100 %, at 4K and the
+        // reporter's Kiln size 80 %, and at the largest Kiln size and text scale
+        ["server-windows-2"] = new(1920, 1080, r => PlatesSystemPages.ServerWindows(r, 2)),  // the list fits: the picture stays
+        ["server-windows-7"] = new(1920, 1080, r => PlatesSystemPages.ServerWindows(r, 7)),
+        ["server-windows-12"] = new(1920, 1080, r => PlatesSystemPages.ServerWindows(r, 12)),
+        ["server-windows-64"] = new(1920, 1080, r => PlatesSystemPages.ServerWindows(r, 64)),
+        ["server-windows-7-4k"] = new(3840, 2160, r => PlatesSystemPages.ServerWindows(r, 7)) { UiScale = 0.8f },
+        ["server-windows-12-4k"] = new(3840, 2160, r => PlatesSystemPages.ServerWindows(r, 12)) { UiScale = 0.8f },
+        ["server-windows-64-4k"] = new(3840, 2160, r => PlatesSystemPages.ServerWindows(r, 64)) { UiScale = 0.8f },
+        ["server-windows-large"] = new(1920, 1080, r => PlatesSystemPages.ServerWindows(r, 12)) { UiScale = 1.5f },
+        ["server-windows-max"] = new(1920, 1080, r => PlatesSystemPages.ServerWindows(r, 12)) { UiScale = 1.5f, TextScale = 1.4f },
         // the mod UI kit's sample (0.2.0-dev.32.9, docs/kiln/modding/ui-kit.md): a mod's own screen drawn only with public API
         // (UiKit and the widget set) to look like Kiln's pages; a search with no match (the empty state), a controller (the
         // focus fill on the third row) and the largest Kiln size and text scale (the screen kept inside the display)
