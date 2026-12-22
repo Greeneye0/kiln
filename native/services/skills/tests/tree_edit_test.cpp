@@ -1173,8 +1173,41 @@ int main() {
         check(lists_changed == 0, "every game node's lists and configs still point at its own data");
         check(std::equal(big.begin() + 16, big.end(), b.bytes.begin() + 16), "the game's own bytes are unchanged");
         check(b.edit_texts.size() == 1 && b.edit_texts[0].first == kEdited, "the edited node past 255 is named by the edit's text");
+        check(repair::make_graph(b.graph).unseen && repair::make_graph(native_graph(big.data(), big.size())).unseen,
+              "the login guard's graph says that some learned nodes can't be seen (positions past 255)");
+        check(!repair::make_graph(native_graph(v.data(), v.size())).unseen, "and not for a game tree of 256 nodes or fewer");
         const json vr = verify(big.data(), big.size(), b.bytes.data(), b.bytes.size(), &b.edited);
         check(vr["ok"].get<bool>(), "verify: " + vr.dump());
+    }
+
+    std::puts("== an edit of the description alone keeps the node's name (kiln#395 review)");
+    {
+        std::vector<uint8_t> named = v;  // the game's texts of A
+        const size_t an = 16 + 1 * kNode;
+        w32(named, an + F::name, 0xa1), w32(named, an + F::desc, 0xb1), w32(named, an + F::perlvl, 0xc1);
+        auto tags = [&](const char* js, uint32_t out[3], EditDef* e) {
+            *e = edit(js, "kiln");
+            std::vector<EditDef*> eds{e};
+            Built b = build(named.data(), named.size(), none, false, true, false, nullptr, &eds);
+            const size_t nodes = static_cast<size_t>(static_cast<int32_t>(r32(b.bytes, 0)));
+            for (uint32_t i = 0; i < b.vanilla_nodes; ++i)
+                if (r32(b.bytes, nodes + i * kNode + F::id) == A)
+                    for (int s = 0; s < 3; ++s) out[s] = r32(b.bytes, nodes + i * kNode + (s == 0 ? F::name : s == 1 ? F::desc : F::perlvl));
+            return e->state == kInTree;
+        };
+        uint32_t got[3] = {};
+        uint8_t g[16];
+        edit_guid(A, g);
+        EditDef e;
+        const std::string node = "{\"node\":\"" + hex32(A) + "\",";
+        check(tags((node + "\"cost\":2}").c_str(), got, &e) && got[0] == 0xa1 && got[1] == 0xb1 && got[2] == 0xc1, "an edit without texts: the game's tags");
+        check(tags((node + "\"description\":\"Only this.\"}").c_str(), got, &e) && got[0] == 0xa1 && got[1] == text_tag(g, 1),
+              "\"description\" alone: the game's name tag, Kiln's description tag");
+        check(e.tag[0] == 0xa1 && e.tag[1] == text_tag(g, 1), "the edit's own row names the tags the node has");
+        check(tags((node + "\"texts\":{\"en\":{\"name\":\"\",\"description\":\"Only this.\"}}}").c_str(), got, &e) && got[0] == 0xa1,
+              "an empty name is no name");
+        check(tags((node + "\"displayName\":\"New\",\"description\":\"Both.\"}").c_str(), got, &e) && got[0] == text_tag(g, 0) && got[1] == text_tag(g, 1),
+              "with a name: both are Kiln's");
     }
 
     std::puts("== nothing to do");
