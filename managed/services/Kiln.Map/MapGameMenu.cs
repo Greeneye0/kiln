@@ -217,19 +217,7 @@ public static class MapGameMenu
         {
             if (value is null) return;
             // a late += adds nothing; a live mod's own thread is that mod's, so its unload takes the handler out
-            if (!ModContext.TryCallerOrRetired("MapGameMenu.Opening", Assembly.GetCallingAssembly(), out var mod, value)) return;
-            if (mod is { Alive: false }) throw new InvalidOperationException("MapGameMenu.Opening: the mod is unloading");
-            var id = mod?.Info.Id ?? MapMenuModel.TestCaller?.Id;
-            lock (Lock)
-            {
-                if (!Watch(mod))
-                {
-                    ModContext.LateCall("MapGameMenu.Opening", mod);
-                    return;
-                }
-                _opening = [.. _opening, new Handler(value, mod, id)];
-            }
-            MapRuntime.EnsureClient();
+            if (ModContext.TryCallerOrRetired("MapGameMenu.Opening", Assembly.GetCallingAssembly(), out var mod, value)) AddOpening(value, mod);
         }
         remove
         {
@@ -240,6 +228,24 @@ public static class MapGameMenu
                 if (i >= 0) _opening = _opening.Where((_, k) => k != i).ToArray();
             }
         }
+    }
+
+    /// <summary>Opening's += once its caller is known. The throw is the retired instance's own call only: a mod that went since
+    /// its lookup, on a thread of its own, adds nothing (<see cref="Watch"/> refuses it).</summary>
+    internal static void AddOpening(Action<MapGameMenuOpening> handler, ModContext? mod)
+    {
+        if (mod is { Alive: false } && ModContext.RunsHere(mod)) throw new InvalidOperationException("MapGameMenu.Opening: the mod is unloading");
+        var id = mod?.Info.Id ?? MapMenuModel.TestCaller?.Id;
+        lock (Lock)
+        {
+            if (!Watch(mod))
+            {
+                ModContext.LateCall("MapGameMenu.Opening", mod);
+                return;
+            }
+            _opening = [.. _opening, new Handler(handler, mod, id)];
+        }
+        MapRuntime.EnsureClient();
     }
 
     // under Lock, before an entry is added: false when the mod went since the caller check (no cleanup would run for it)

@@ -59,9 +59,20 @@ internal static class MapMenuModel
         string type = "MapMenu", Delegate? code = null)
     {
         if (TestCaller is { } t) return (null, t.Id, t.Name);
-        if (!ModContext.TryCallerOrRetired($"{type}.{api}", calling, out var mod, code)) return null;
-        if (mod is null) throw new InvalidOperationException($"{type}.{api} must be called from a mod's code");
-        if (!mod.Alive) throw new InvalidOperationException($"{type}.{api}: the mod {mod.Info.Id} is unloading");
+        return ModContext.TryCallerOrRetired($"{type}.{api}", calling, out var mod, code) ? Filed($"{type}.{api}", mod) : null;
+    }
+
+    /// <summary><see cref="Caller"/> once the calling mod is known. Null too for a mod that went since its lookup, on a thread
+    /// of its own (no mod on it): a late call by then.</summary>
+    internal static (ModContext? Mod, string Id, string Name)? Filed(string member, ModContext? mod)
+    {
+        if (mod is null) throw new InvalidOperationException($"{member} must be called from a mod's code");
+        if (!mod.Alive)
+        {
+            if (ModContext.RunsHere(mod)) throw new InvalidOperationException($"{member}: the mod {mod.Info.Id} is unloading");
+            ModContext.LateCall(member, mod);
+            return null;
+        }
         return (mod, mod.Info.Id, string.IsNullOrWhiteSpace(mod.Info.Name) ? mod.Info.Id : mod.Info.Name);
     }
 

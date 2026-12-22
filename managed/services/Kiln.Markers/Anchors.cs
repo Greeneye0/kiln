@@ -183,7 +183,8 @@ public static unsafe partial class Markers
         if (!ModContext.TryCallerOrRetired("Markers.SetNameplate", Assembly.GetCallingAssembly(), out var mod)) return Task.FromResult(Late);
         if (mod is null) throw new InvalidOperationException("Markers.SetNameplate must be called from a mod's code");
         MarkersCaps.Require(MarkersCaps.AnchorsClient);
-        Usable(nameof(CaptureAnchorAsync), mod);  // the capture's own refusals of a retired instance, thrown at the call
+        // the capture's own refusals of a retired instance, thrown at the call
+        if (Usable(nameof(CaptureAnchorAsync), mod) is null) return Task.FromResult(Late);
         return MarkerNameplates.Set(mod, Capture(mod, entity, default), id, text, height);
     }
 }

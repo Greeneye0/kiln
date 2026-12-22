@@ -202,10 +202,17 @@ public static unsafe partial class Markers
     private static ModContext? Caller(string api, Assembly calling) =>
         !ModContext.TryCallerOrRetired($"Markers.{api}", calling, out var mod) ? null : Usable(api, mod);
 
-    private static ModContext Usable(string api, ModContext? mod)
+    /// <summary>The calling mod once it is known, or null for one that went since its lookup, on a thread of its own (no mod on
+    /// it): a late call by then. The retired instance's own call throws "is unloading".</summary>
+    internal static ModContext? Usable(string api, ModContext? mod)
     {
         if (mod is null) throw new InvalidOperationException($"Markers.{api} must be called from a mod's code");
-        if (!mod.Alive) throw new InvalidOperationException($"Markers.{api}: the mod {mod.Info.Id} is unloading");
+        if (!mod.Alive)
+        {
+            if (ModContext.RunsHere(mod)) throw new InvalidOperationException($"Markers.{api}: the mod {mod.Info.Id} is unloading");
+            ModContext.LateCall($"Markers.{api}", mod);
+            return null;
+        }
         if (mod.Owner == 0) throw new InvalidOperationException($"Markers.{api}: the mod {mod.Info.Id} has no native owner (no Kiln core in this process)");
         return mod;
     }

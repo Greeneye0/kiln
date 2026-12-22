@@ -597,7 +597,7 @@ internal static unsafe class MapFogCalls
     {
         lock (Lock)
         {
-            if (Setting(RevealCap, MapNative.FogRevealOn, mod, late) is not { } owner) return Nothing.Handle;
+            if (Setting("MapFog.ScaleDiscoveryRange", RevealCap, MapNative.FogRevealOn, mod, late) is not { } owner) return Nothing.Handle;
             var rc = Range(owner, scale);
             // the mod went between the check above and the call
             if (rc == MapNative.Revoked && mod is { Gone: true } && ModContext.LateCall("MapFog.ScaleDiscoveryRange", mod)) return Nothing.Handle;
@@ -617,7 +617,7 @@ internal static unsafe class MapFogCalls
     {
         lock (Lock)
         {
-            if (Setting(ZoomCap, MapNative.FogZoomSteps, mod, late) is not { } owner) return Nothing.Handle;
+            if (Setting("Map.SetZoomSteps", ZoomCap, MapNative.FogZoomSteps, mod, late) is not { } owner) return Nothing.Handle;
             var rc = Zoom(owner, (float[])scales.Clone());
             if (rc == MapNative.Revoked && mod is { Gone: true } && ModContext.LateCall("Map.SetZoomSteps", mod)) return Nothing.Handle;
             Check(rc, ZoomCap);
@@ -646,14 +646,20 @@ internal static unsafe class MapFogCalls
         fixed (float* p = scales) return t->ZoomSteps(owner, scales.Length == 0 ? null : p, (uint)scales.Length);
     }
 
-    // the owner a setting is made under, after the capability's check; null for a late call, which sets nothing
-    private static ulong? Setting(string cap, uint flag, ModContext? mod, bool late)
+    // the owner a setting is made under, after the capability's check; null for a late call, which sets nothing (also a mod
+    // that went since its lookup, on a thread of its own: only the retired instance's own call throws "is unloading")
+    private static ulong? Setting(string api, string cap, uint flag, ModContext? mod, bool late)
     {
         var info = Info(out var why);
         if (info is null || (info.Flags & flag) == 0)
             throw new KilnUnavailableException(cap, info?.Reason is { Length: > 0 } r ? r : why);
         if (late) return null;
-        if (mod is { Alive: false }) throw new KilnUnavailableException(cap, "the mod is unloading");
+        if (mod is { Alive: false })
+        {
+            if (ModContext.RunsHere(mod)) throw new KilnUnavailableException(cap, "the mod is unloading");
+            ModContext.LateCall(api, mod);
+            return null;
+        }
         return OwnerOf(mod);
     }
 

@@ -318,7 +318,13 @@ internal static unsafe class MapGameMarkerCalls
             if (!Can(RowsCap, out var why)) throw new KilnUnavailableException(RowsCap, why);
             if (rules.Length != 0 && !Can(RulesCap, out why)) throw new KilnUnavailableException(RulesCap, why);
             if (late) return Nothing.Handle;
-            if (mod is { Alive: false }) throw new KilnUnavailableException(RowsCap, "the mod is unloading");
+            if (mod is { Alive: false })
+            {
+                // the retired instance's own call; a mod that went since its lookup, on a thread of its own, changes nothing
+                if (ModContext.RunsHere(mod)) throw new KilnUnavailableException(RowsCap, "the mod is unloading");
+                ModContext.LateCall(api, mod);
+                return Nothing.Handle;
+            }
             // the mod's own native owner (retired at its unload: kiln-markers drops its rules), else Kiln.Map's
             var owner = mod is { Owner: not 0 } ? mod.Owner : Own();
             var native = rules.Select(r => new MapNative.GameRule

@@ -64,6 +64,24 @@ public sealed class MarkerLateCallTests() : MarkersFixture
         Assert.True(kept.Count == 0, string.Join("\n", kept));
     }
 
+    // The mod unloads between the caller's lookup and the check, on a thread of its own (no mod on it): a late call by then,
+    // answered as one. With the retired instance on the thread it keeps "is unloading".
+    [Fact]
+    public void A_mod_that_unloads_during_its_own_threads_call_is_a_late_call()
+    {
+        var mod = Mod("mid.mod", 13);
+        mod.Retire();
+        Assert.Null(ModContext.CurrentMod);
+        Assert.Null(Markers.Usable("Set", mod));
+        ModContext.CurrentMod = mod;
+        try
+        {
+            Assert.Equal("Markers.Set: the mod mid.mod is unloading",
+                Assert.Throws<InvalidOperationException>(() => Markers.Usable("Set", mod)).Message);
+        }
+        finally { ModContext.CurrentMod = null; }
+    }
+
     [Fact]
     public void What_a_live_mods_own_thread_files_is_that_mods_and_goes_when_it_unloads()
     {

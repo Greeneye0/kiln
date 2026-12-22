@@ -163,6 +163,39 @@ public sealed unsafe class MapLateCallTests : MapTestBase, IDisposable
         Assert.Null(MapActions.MenuTrigger);
     }
 
+    // The mod unloads between the caller's lookup and the change, on a thread of its own (no mod on it): a late call by then.
+    // Before 1.0 the fog scale, the zoom steps, the game markers' rules and Opening were Kiln's own there and threw nothing,
+    // and nobody on that thread catches an exception. With the retired instance on the thread they keep "is unloading".
+    [Fact]
+    public void A_mod_that_unloads_during_its_own_threads_call_changes_nothing_and_does_not_throw()
+    {
+        var mod = Mod("mid.map", 80);
+        mod.Retire();
+        var before = State();
+        Assert.Null(ModContext.CurrentMod);
+        var calls = new (string Name, Action Call)[]
+        {
+            ("ScaleDiscoveryRange", () => MapFogCalls.SetRange(2, mod, late: false).Dispose()),
+            ("SetZoomSteps", () => MapFogCalls.SetZoom([0.1f, 0.2f], mod, late: false).Dispose()),
+            ("SetRules", () => MapGameMarkerCalls.Set("MapGameMarkers.SetRules", [], mod, late: false).Dispose()),
+            ("Opening", () => MapGameMenu.AddOpening(OnOpening, mod)),
+            ("MapMenu.Add", () => Assert.Null(MapMenuModel.Filed("MapMenu.Add", mod))),
+        };
+        var threw = new List<string>();
+        foreach (var (name, call) in calls)
+            if (Record.Exception(call) is { } e) threw.Add($"{name}: {e.Message}");
+        Assert.Empty(threw);
+        Assert.Equal(before, State());
+        ModContext.CurrentMod = mod;
+        try
+        {
+            foreach (var (name, call) in calls)
+                Assert.Contains("is unloading", Assert.ThrowsAny<Exception>(call).Message, StringComparison.Ordinal);
+        }
+        finally { ModContext.CurrentMod = null; }
+        Assert.Equal(before, State());
+    }
+
     [Fact]
     public void A_late_fog_or_marker_setting_changes_nothing()
     {
