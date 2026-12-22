@@ -496,7 +496,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/services/assets/kiln_assets_internal.h:37-49",
+        "native/services/assets/kiln_assets_internal.h:38-50",
         "native/services/assets/assets.cpp:1680"
       ],
       "confidence": "checked",

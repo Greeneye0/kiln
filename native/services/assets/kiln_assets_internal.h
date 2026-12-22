@@ -5,7 +5,8 @@
  * (kiln_assets.h registry_json). registry_generation(): the asset registry's generation, which moves with every change of a
  * layer (a registration, a removal, a binding, a revoke); kiln.content reads it from its tick, at most every 2 s, and writes
  * registry.json's "assets" member again when the file has an older one (registry/assets_section.h). Any thread, lock-free.
- * Resolved only through the KilnApi of kiln/services DLLs of this build (the core's kiln.internal. name rule, api.cpp).
+ * Resolved only through the KilnApi of kiln/services DLLs of this build (the core's kiln.internal. name rule, api.cpp) and the
+ * managed host's (Kiln.Audio asks for sound_take).
  *
  * carry_now(data, offset, length) (appended in 0.2.0-dev.32.14; check header.size): when `data` is the start of a served
  * copy kiln.assets keeps in step with the game's own (kiln_assets.h KILN_ASSET_PUT_GAME_LAYOUT), carries the game copy's

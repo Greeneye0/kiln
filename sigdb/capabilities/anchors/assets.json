@@ -51,7 +51,7 @@
     "native/services/assets/hooks.cpp:1385": "void* d = g_GetProcAddress",
     "native/services/assets/hooks.cpp:1414-1431": "bool install_ui_hooks",
     "native/services/assets/image.cpp:22-41": "enum PF : uint32_t {",
-    "native/services/assets/kiln_assets_internal.h:37-49": "#define KILN_ASSETS_INTERNAL_SERVICE",
+    "native/services/assets/kiln_assets_internal.h:38-50": "#define KILN_ASSETS_INTERNAL_SERVICE",
     "native/services/assets/loaded.cpp:179-192": "bool resolve_view(const",
     "native/services/assets/loaded.cpp:194-260": "bool resolve_view_with",
     "native/services/assets/loaded.cpp:460-472": "const char* write_refusal",
