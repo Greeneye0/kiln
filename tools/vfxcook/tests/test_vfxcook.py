@@ -1538,6 +1538,25 @@ class Schema(Base):
         self.assertEqual(known({"light": {"zzz": 1}}, "l") | {"comment"}, set(d["light"]["properties"]))
         self.assertEqual(known({"zzz": 1, "light": {}}, "b") | {"comment"}, set(d["block"]["properties"]))
 
+    def test_a_decal_has_the_same_fields_and_limits_as_in_the_builder(self):
+        def known(block, field):
+            c = cook(Mod(self.tmp / field, "m", {"bad": block}, files={"t.png": png(8, 8)}), tmp=self.tmp / field, ok=(1,))
+            line = next(e for e in c.report["errors"] if "unknown field; there are " in e)
+            return set(line.split("unknown field; there are ")[1].split(", "))
+        d = self.schema["$defs"]
+        self.assertEqual(known({"decals": [{"texture": "t.png", "zzz": 1}]}, "d") | {"comment"}, set(d["decal"]["properties"]))
+        block = {"decals": [{"texture": "t.png", "normal": {"file": "t.png"}, "color": "#fff", "alpha": 1, "size": 1, "length": 2, "depth": 1, "lifetime": 1,
+                             "fadeIn": 1, "fadeOut": 1, "rotation": [0, 360], "offset": [0, 0, 0], "roughness": 0, "metallic": 1, "maxSlope": 180,
+                             "surfaces": ["terrain", "characters"], "comment": "x"}]}
+        self.assertEqual(self.check({"x": block}), [])
+        self.assertEqual(self.check({"x": {"decals": [{"texture": "t.png", "surfaces": "all"}]}}), [])
+        c = cook(Mod(self.tmp / "ok", "m", {"x": block}, files={"t.png": png(8, 8)}), tmp=self.tmp / "ok")
+        self.assertEqual(list(c.blocks()), ["x"])
+        for i, bad in enumerate([{}, {"texture": "t.tga"}, {"texture": "t.png", "size": 0}, {"texture": "t.png", "maxSlope": 4}, {"texture": "t.png", "alpha": 2},
+                                 {"texture": "t.png", "surfaces": []}, {"texture": "t.png", "surfaces": "water"}, {"texture": "t.png", "typo": 1}]):
+            with self.subTest(bad):
+                self.assertTrue(self.check({"x": {"decals": [bad]}}))
+
     def test_max_count_stops_at_the_limit_in_both(self):
         self.assertEqual(self.schema["$defs"]["particle"]["properties"]["maxCount"]["maximum"], P["KILN_VFX_MAX_PARTICLES"])
         self.assertEqual(self.check({"x": {"particles": [{"burst": 1, "maxCount": 4096}]}}), [])
