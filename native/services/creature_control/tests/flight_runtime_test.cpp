@@ -3744,6 +3744,117 @@ void test_no_yes_behind_an_error() {
     CHECK(flight_take_off(kOwner, &a, &t, &cut) == KILN_ERR_INVALID_ARGUMENT && cut.result == 77);
 }
 
+// One long server step alone breaks no landing off: it looks again before it gives up.
+void test_landing_through_a_hiccup() {
+    Harness h;
+    CHECK(h.register_flight());
+    h.tick();
+    auto& body = h.add_entity(3308);
+    body.position = {0, 5, 0};
+    body.collider_ground_distance = 5;
+    const auto a = flying(h, 3308, h.hover_profile());
+    CHECK(h.check(a).refusal != KILN_LANDING_UNAVAILABLE);
+    steered(h, 3308, 8);
+    CHECK(h.land(a).refusal == KILN_LANDING_OK);
+    steered(h, 3308);
+    h.ray_reason = "WorldNotReady";
+    for (int i = 0; i < 6; ++i) h.tick(1, 12), h.invoke_store(true, 3308);
+    CHECK(h.read(a).phase == KILN_FLIGHT_LANDING);
+    h.ray_reason = nullptr;
+    h.tick(1, 120);
+    CHECK(h.read(a).phase == KILN_FLIGHT_LANDING);
+    // Still nothing after 2 s: then it is broken off.
+    h.ray_reason = "NotLoaded";
+    for (int i = 0; i < 11; ++i) h.tick(1, 12), h.invoke_store(true, 3308);
+    CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE && h.read(a).landing_broken == KILN_LANDING_NOT_LOADED);
+}
+
+// The game moves a body by 0.05 s in one step, however long the step was: a landing at a run looks no farther ahead.
+void test_running_looks_one_step_ahead() {
+    Harness h;
+    CHECK(h.register_flight());
+    h.tick();
+    auto& body = h.add_entity(3309);
+    body.position = {0, 2, 0};
+    body.velocity = {20, 0, 0};
+    body.collider_ground_distance = 2;
+    h.floor_at = [](double x, double, double* y) { return *y = 0, x < 2; };
+    const auto a = flying(h, 3309, h.momentum_profile(30, 8, 20, 24));
+    CHECK(h.land(a, KILN_LAND_RUNNING).refusal == KILN_LANDING_OK);
+    h.tick(1, 12);
+    CHECK(h.read(a).phase == KILN_FLIGHT_LANDING);
+    body.position.x = 1.5;
+    h.tick(1, 12);
+    CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE && h.read(a).landing_broken == KILN_LANDING_NO_GROUND);
+}
+
+// High up the long ray runs every sixth step; the height follows the body in between.
+void test_height_between_long_rays() {
+    Harness h;
+    CHECK(h.register_flight());
+    h.tick();
+    auto& body = h.add_entity(3310);
+    body.position = {0, 100, 0};
+    const auto a = flying(h, 3310, h.hover_profile(6, 30, 20, 200));
+    for (int i = 0; i < 13; ++i) {
+        body.position.y += 1.5;
+        h.tick();
+        const auto r = h.read(a);
+        CHECK(r.ground == KILN_FLIGHT_GROUND_FOUND && std::abs(r.height - body.position.y) < 1e-3);
+    }
+}
+
+// A wide body: what one corner may be off is still what it climbs, not its half width.
+void test_landing_wide_body() {
+    Harness h;
+    CHECK(h.register_flight());
+    h.tick();
+    auto& body = h.add_entity(3311);
+    body.position = {0, 12, 0};
+    body.collider_width = 6;
+    body.collider_height = 5;
+    body.step_voxels = 1;
+    const auto a = flying(h, 3311, h.hover_profile());
+    h.check(a);
+    const auto looked = [&] {
+        h.tick(6);
+        return h.check(a).refusal;
+    };
+    const auto corner = [&](double height) {
+        h.floor_at = [=](double x, double z, double* y) { return *y = x > 2 && z > 2 ? height : 0, true; };
+        return looked();
+    };
+    CHECK(corner(0.9) == KILN_LANDING_OK && corner(-0.9) == KILN_LANDING_OK);
+    CHECK(corner(3) == KILN_LANDING_UNEVEN && corner(-3) == KILN_LANDING_UNEVEN);
+    for (const double degrees : {10.0, 25.0, 44.0}) for (int eighth = 0; eighth < 8; ++eighth) {
+        plane(h, degrees, eighth);
+        CHECK(looked() == KILN_LANDING_OK);
+    }
+}
+
+// A landing place out where the edge rule stops the body is out of reach, and says so at once.
+void test_landing_site_past_the_edge() {
+    Harness h;
+    CHECK(h.register_flight());
+    h.bounds_known = true;  // 0 to 1000 on x and z
+    h.tick();
+    auto& body = h.add_entity(3312);
+    body.position = {998, 5, 500};
+    const auto a = flying(h, 3312, h.hover_profile());
+    const KilnVec3 past{999.6, 0, 500}, inside{998.9, 0, 500};
+    CHECK(h.check(a, KILN_LAND_SETTLE, &past).refusal == KILN_LANDING_TOO_FAR);
+    CHECK(h.check(a, KILN_LAND_SETTLE, &inside).refusal == KILN_LANDING_PENDING);
+    steered(h, 3312, 8);
+    CHECK(h.check(a, KILN_LAND_SETTLE, &inside).refusal == KILN_LANDING_OK);
+    KilnFlightState s{};
+    s.size = sizeof s;
+    CHECK(flight_land(kOwner, &a, &past, &s) == KILN_OK && s.result == KILN_FLIGHT_LANDING_ABORTED);
+    // Out there already, it may land where it is.
+    body.position = {999.6, 5, 500};
+    steered(h, 3312, 8);
+    CHECK(h.check(a).refusal == KILN_LANDING_OK && h.land(a).refusal == KILN_LANDING_OK);
+}
+
 }  // namespace
 
 int main() {
@@ -3786,6 +3897,11 @@ int main() {
     test_take_off_breaks_a_landing_off();
     test_running_landing_reading();
     test_no_yes_behind_an_error();
+    test_landing_through_a_hiccup();
+    test_running_looks_one_step_ahead();
+    test_height_between_long_rays();
+    test_landing_wide_body();
+    test_landing_site_past_the_edge();
     test_ground_program_dependencies();
     test_ground_cleanup_and_resubmission();
     test_jump_capability_on_world_change();

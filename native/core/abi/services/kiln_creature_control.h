@@ -296,7 +296,9 @@ typedef struct KilnFlightVelocity {
 } KilnFlightVelocity;
 
 typedef struct KilnFlightLanding {
-    uint32_t size, style, flags, reserved; /* style KILN_LAND_*; flags bit 0: site is set, else right below */
+    uint32_t size, style, flags, reserved; /* style KILN_LAND_SETTLE or _RUNNING; flags KILN_LAND_AT_SITE */
+    /* On the surface: at most 3 m to the side of the body and 32 m below it, and not where the side of the world stops
+     * the body, else TOO_FAR. */
     KilnVec3 site;
 } KilnFlightLanding;
 
