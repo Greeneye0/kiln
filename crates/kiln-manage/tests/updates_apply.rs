@@ -1036,6 +1036,35 @@ fn after_a_cut_off_switch_a_version_picked_by_hand_and_the_copy_both_stay() {
     assert!(failed[0].message.contains("changed since"), "{failed:?}");
 }
 
+/// A game Kiln could not write the mods into is found after the update is written down: the entry says it all the same,
+/// so it can be read later when nobody was there to see the update go in.
+#[test]
+fn the_list_keeps_what_the_player_has_to_know_about_an_update() {
+    let hub = Hub::default();
+    // a folder where Kiln writes the game's profile first: nothing can be written into the game
+    let stuck = |w: &World| std::fs::create_dir(w.game.path.join("kiln/profile.json.tmp")).unwrap();
+    let entry = |w: &World| history::list(&w.dirs).unwrap().remove(0);
+
+    let w = world("said-later");
+    let mut ready = w.lamp_ready(&hub);
+    ready.notes.push("A setting is new.".into());
+    stuck(&w);
+    let out = apply::switch(&ctx(&w, &hub, &CLOSED), &ready).unwrap();
+    let Outcome::Updated(s) = &out else { panic!("{out:?}") };
+    assert_eq!(s.not_activated.len(), 1, "{s:?}");
+    assert_eq!(entry(&w).notes, ["A setting is new.".to_string(), s.not_activated[0].clone()]);
+
+    // the same when a crash cut the update off and the next start finishes it
+    let w = world("said-after-a-crash");
+    let hub = Hub::default();
+    let ready = w.lamp_ready(&hub);
+    w.cut(&hub, &ready, Step::Recorded);
+    assert!(entry(&w).notes.is_empty());
+    stuck(&w);
+    let said = apply::recover(&ctx(&w, &hub, &CLOSED)).unwrap();
+    assert_eq!((said.len(), entry(&w).notes), (2, said[1..].to_vec()), "{said:?}");
+}
+
 #[test]
 fn a_game_that_starts_during_the_copy_is_not_updated_under() {
     let w = world("starts");
