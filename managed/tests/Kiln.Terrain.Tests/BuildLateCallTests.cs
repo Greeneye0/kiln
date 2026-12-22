@@ -8,9 +8,38 @@ using Xunit;
 
 namespace TerrainTests;
 
+// Its OnUnload runs what a test sets: a live mod's cleanup. (The harness loads the mod from a copy of this assembly, so the
+// test hands it over through AppContext.)
+public sealed class LateBuildFixture : Mod
+{
+    internal const string Cleanup = "late-build-fixture.unload";
+    public override void OnUnload() => (AppContext.GetData(Cleanup) as Action)?.Invoke();
+}
+
 [Collection(nameof(BuildGuardTests))]
 public sealed class BuildLateCallTests
 {
+    // OnTick and the mod's own thread: these members are tick-only, so the dead instance on a worker gets 33.23's tick throw.
+    private const LateCallShapes Shapes = LateCallShapes.OnTick | LateCallShapes.NullUnderFlow;
+    private static ulong _owner = 0x7200;
+
+    private static ModContext NewMod(string id) =>
+        HostAccess.CreateContext(new ModInfo(id, id, "1.0.0", Path.GetTempPath()), _owner++, Path.GetTempPath());
+
+    private static string World() =>
+        $"{FakeBuildTable.Get(Own.Min)} {FakeBuildTable.Get(Later.Min)} {FakeBuildTable.LastPlaced} {Build.History().Count} " +
+        $"{Build.RedoHistory().Count} {Build.HistoryDepth("kiln").Entries}";
+
+    // The line the dead instance's own call logs (it runs first, and Kiln logs once per member): not the own-thread one.
+    private static void AssertRetiredLine(KilnHarness kit, string call) =>
+        Assert.True(kit.HasLog(call + " was called after the mod unloaded, so it did nothing. Kiln was still running"), kit.DumpLogs());
+
+    private static void Done(Task<UndoResult?> undo)
+    {
+        Assert.True(undo.IsCompletedSuccessfully, undo.Exception?.ToString());
+        Assert.Null(undo.Result);
+    }
+
     private static readonly CellBox Big = new(64, 104, 64, 16, 16, 32);  // 8192 cells: several ticks at 2048 a tick
     private static readonly CellBox Own = new(96, 104, 64, 1, 1, 1);
     private static readonly CellBox Later = new(100, 104, 64, 1, 1, 1);
@@ -101,26 +130,160 @@ public sealed class BuildLateCallTests
     }
 
     [Fact]
-    public void PROBE_a_place_once_edit_the_unload_cut_off_is_run_again()
+    public void A_late_transaction_takes_no_edit()
     {
         using var kit = Start();
-        var mod = kit.Load<TerrainFixture>(new ModManifest("probe-cut"));
-        kit.Step(2);
-        var before = FakeBuildTable.LastPlaced.Value;
-        var at = kit.Run(() => Build.CenterOf(Own.Min));
-        async Task<bool> Edit(ModContext m)
+        var mod = NewMod("late-tx");
+        kit.Run(() => LateCalls.LateCall(mod, () =>
         {
-            Build.PlaceProp(Stool, at);
-            await m.Scheduler.NextTick();
-            return true;
+            using var tx = Build.BeginTransaction();
+            if (ModContext.CurrentMod is null) return;  // its own thread: Build.Write is tick-only, as in 33.23
+            Assert.True(Build.Write(Own, [Voxel.Of(3)], tx.Options).Refused);
+        }, World, Shapes));
+        Reset(kit);
+    }
+
+    [Fact]
+    public void A_late_job_is_done_before_it_starts_and_edits_nothing()
+    {
+        using var kit = Start();
+        var mod = NewMod("late-job");
+        var asked = 0;
+        var before = kit.Run(World);
+        kit.Run(() => LateCalls.LateCall(mod, () =>
+        {
+            var job = Build.StartJob(Own, (_, _) => { asked++; return Voxel.Of(3); });
+            Assert.True(job.Completed.IsCompletedSuccessfully);
+            Assert.True(job.Completed.Result.Canceled);
+            job.Hold().Dispose();
+            job.Cancel();
+        }, World, Shapes));
+        kit.Step(5);
+        Assert.Equal((before, 0), (kit.Run(World), asked));
+        Reset(kit);
+    }
+
+    [Fact]
+    public void A_late_patch_job_leaves_the_set_for_another()
+    {
+        FakeBuildTable.Use();
+        FakeBuildTable.PatchRows(true);
+        try
+        {
+            using var kit = Start();
+            kit.Capabilities.Override("build.read", true);
+            kit.Capabilities.Override("build.write", true);
+            var mod = NewMod("late-patch");
+            var set = kit.Run(() => new BuildPatchSet(Build.Grid!));
+            set.Add(Own.Min, Voxel.Of(3));
+            kit.Run(() => LateCalls.LateCall(mod, () =>
+            {
+                var late = Build.StartPatchJob(set);
+                Assert.True(late.Completed.IsCompletedSuccessfully);
+                Assert.True(late.Completed.Result.Canceled);
+            }, World, Shapes));
+            var job = kit.Run(() => Build.StartPatchJob(set));
+            kit.StepUntil(() => job.Completed.IsCompleted, 20);
+            Assert.Equal(Voxel.Of(3), FakeBuildTable.Get(Own.Min));
+            Reset(kit);
         }
-        var c1 = mod.Context;
-        _ = kit.As(mod, () => Build.PlaceOnce("cut", () => Edit(c1)));
-        var next = kit.Reload(mod, checkCollected: false);
-        var c2 = next.Context;
-        var again = kit.As(next, () => Build.PlaceOnce("cut", () => Edit(c2)));
-        kit.StepUntil(() => again.IsCompleted, 10);
-        Assert.Equal(2u, FakeBuildTable.LastPlaced.Value - before);
+        finally { FakeBuildTable.PatchRows(false); }
+    }
+
+    [Fact]
+    public void A_late_hold_keeps_no_job_open()
+    {
+        using var kit = Start();
+        var mod = NewMod("late-hold");
+        var job = kit.Run(() =>
+        {
+            var started = Build.StartJob(Own, (_, _) => Voxel.Of(3));
+            LateCalls.LateCall(mod, () => started.Hold(), Shapes);
+            return started;
+        });
+        kit.StepUntil(() => job.Completed.IsCompleted, 20);
+        Assert.True(job.Completed.Result.Succeeded);
+        AssertRetiredLine(kit, "late-hold: BuildJob.Hold");
+        Reset(kit);
+    }
+
+    [Fact]
+    public void Late_history_calls_change_nothing()
+    {
+        using var kit = Start();
+        var mod = NewMod("late-history");
+        kit.Run(() => Build.Write(Own, [Voxel.Of(3)]));
+        kit.Run(() => Build.Write(Later, [Voxel.Of(7)]));
+        kit.Run(() => Build.Undo());  // something to redo
+        var id = Build.History("kiln")[0].Id;
+        kit.Run(() => LateCalls.LateCall(mod, () =>
+        {
+            Done(Build.Undo("*"));
+            Done(Build.UndoEntry(id));
+            Done(Build.Redo("*"));
+            Build.ConfigureHistory(new BuildHistoryDepth { Entries = 1 }, "kiln");
+        }, World, Shapes));
+        foreach (var api in (string[])["Undo", "UndoEntry", "Redo", "ConfigureHistory"]) AssertRetiredLine(kit, $"late-history: Build.{api}");
+        Reset(kit);
+    }
+
+    [Fact]
+    public void Late_placing_runs_no_edit_and_places_nothing()
+    {
+        using var kit = Start();
+        var mod = NewMod("late-place");
+        var ran = 0;
+        var at = kit.Run(() => Build.CenterOf(Own.Min));
+        kit.Run(() => LateCalls.LateCall(mod, () =>
+        {
+            var edit = Build.PlaceOnce("late-edit", () => { ran++; return Task.FromResult(true); });
+            var paste = Build.PlaceOnce("late-paste", Outpost(), at);
+            Assert.True(edit.IsCompletedSuccessfully && paste.IsCompletedSuccessfully);
+            Assert.False(edit.Result.Ok || paste.Result.Ok);
+        }, () => $"{World()} {ran}", Shapes));
+        Reset(kit);
+    }
+
+    // The mod's own thread only: the test kit cannot switch build.structures on (no kiln.gamedata), so the dead instance on
+    // the tick gets Require's throw, as in 33.23, before the late check.
+    [Fact]
+    public void Late_structure_calls_do_nothing()
+    {
+        using var kit = Start();
+        var mod = NewMod("late-structure");
+        kit.Run(() => LateCalls.LateCall(mod, () =>
+        {
+            Assert.Equal(StructureRefusal.Revoked, Build.PlaceStructure("late-structure:tower").Result.Refusal);
+            Assert.Empty(Build.RaiseStructureEvent("rain").Result);
+            Assert.False(Build.ForgetStructure("late-structure:tower"));
+        }, World, LateCallShapes.NullUnderFlow));
+        Reset(kit);
+    }
+
+    [Fact]
+    public void An_undo_asked_from_OnUnload_is_the_mods_cleanup_and_runs_on_its_own_entries()
+    {
+        using var kit = Start();
+        var mod = kit.Load<LateBuildFixture>(new ModManifest("late-cleanup"));
+        kit.Step(2);
+        kit.As(mod, () => Build.Write(Own, [Voxel.Of(3)]));
+        kit.Run(() => Build.Write(Big, Enumerable.Repeat(Voxel.Of(3), 8192).ToArray(), new() { Actor = new EntityId(95101) }));
+        var busy = kit.Run(() => Build.Undo("player:95101"));  // takes several ticks
+        Task<UndoResult?>? cleanup = null;
+        AppContext.SetData(LateBuildFixture.Cleanup, (Action)(() => cleanup = Build.Undo()));
+        try
+        {
+            var next = kit.Reload(mod, checkCollected: false);
+            AppContext.SetData(LateBuildFixture.Cleanup, null);
+            kit.As(next, () => Build.Write(Later, [Voxel.Of(7)]));
+            kit.StepUntil(() => busy.IsCompleted, 40);
+            kit.Step(3);  // the cleanup's turn (its task's own continuation went to the unloaded mod's scheduler)
+        }
+        finally { AppContext.SetData(LateBuildFixture.Cleanup, null); }
+
+        Assert.NotNull(cleanup);
+        Assert.Equal(Voxel.Air, FakeBuildTable.Get(Own.Min));
+        Assert.Equal(Voxel.Of(7), FakeBuildTable.Get(Later.Min));
         Reset(kit);
     }
 }

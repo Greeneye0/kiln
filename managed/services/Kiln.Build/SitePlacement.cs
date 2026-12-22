@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Site placement runs synchronously on the server tick. The preview carries observations, never a grant.
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
 namespace Kiln;
 
 public static partial class Build
@@ -221,9 +224,13 @@ public static partial class Build
 
     /// <summary>Apply the confirmed server preview as one reversible edit. Revalidates after editing
     /// handlers. On interruption inspect Applied, Props, Unverified and JournalId before retrying.</summary>
-    [ServerOnly, TickThreadOnly, RequiresCapability("kiln.build")]
+    /// <remarks>A late call (the calling mod has unloaded) writes nothing: the result's conflict has code "Unloaded". Since
+    /// 1.0.</remarks>
+    [ServerOnly, TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
     public static SchematicSiteResult ApplySite(SchematicSitePlan plan)
     {
+        static SchematicSiteResult Unloaded() => new([], [], 0, new("Unloaded", "the calling mod has unloaded"), []);
+        if (!ModContext.TryCallerOrRetired("Build.ApplySite", Assembly.GetCallingAssembly(), out var caller)) return Unloaded();
         Ensure("Build.ApplySite");
         ArgumentNullException.ThrowIfNull(plan);
         static SchematicSiteResult Stop(SiteConflict why) => new([], [], 0, why, []);
@@ -231,6 +238,7 @@ public static partial class Build
         if (plan.Binding is not { } binding || binding.Caller != Caller || binding.Mod != ModContext.CurrentMod ||
             binding.Session != Lifecycle.ServerSession || !Lifecycle.IsServerRunning)
             return Stop(new("Session", "Confirm a server plan from this caller and world."));
+        if (ModContext.LateCall("Build.ApplySite", caller)) return Unloaded();  // the retired instance
         if (plan.Applying) return Stop(new("Busy", "This site is already being applied."));
         plan.Applying = true;
         try

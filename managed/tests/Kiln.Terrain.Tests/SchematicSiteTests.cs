@@ -126,6 +126,29 @@ public sealed class SchematicSiteTests
         Assert.Contains(blocked.Conflicts, c => c.Code == "Occupied");
     }
 
+    // Kiln 1.0: a late ApplySite writes nothing (it writes without the editing gate, so its transaction alone would not stop it).
+    [Fact]
+    public void A_late_ApplySite_writes_nothing()
+    {
+        using var world = new SiteWorld();
+        var kit = world.Kit;
+        // (no native owner: the fake table advertises the zone row, not the by-owner rows a mod with one would call)
+        var mod = HostAccess.CreateContext(new ModInfo("late-site", "late-site", "1.0.0", Path.GetTempPath()), 0, Path.GetTempPath());
+        kit.Run(() =>
+        {
+            var outer = ModContext.CurrentMod;
+            ModContext.CurrentMod = mod;
+            SchematicSitePlan plan;
+            try { plan = Build.PlanSite(House(), Target, Options()); }
+            finally { ModContext.CurrentMod = outer; }
+            Assert.True(plan.Ok, plan.Reason);
+            FakeBuildTable.ResetCounts();
+            LateCalls.LateCall(mod, () => Assert.Equal("Unloaded", Build.ApplySite(plan).Conflict?.Code),
+                () => $"{FakeBuildTable.Commits} {FakeBuildTable.LastPlaced} {Build.History().Count}",
+                LateCallShapes.OnTick | LateCallShapes.NullUnderFlow);
+        });
+    }
+
     private sealed class SiteWorld : IDisposable
     {
         public KilnHarness Kit { get; }

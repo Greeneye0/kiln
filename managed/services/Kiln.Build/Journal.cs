@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Session-only, per-owner history. Reversals journal only what they actually changed, so redo never touches a conflict.
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
 namespace Kiln;
 
 /// <summary>One recorded edit.</summary>
@@ -72,6 +75,9 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
     // this entry's reversal put back, what it held right after (null: not known), compared before it is removed again.
     public readonly Dictionary<EntityId, JournalInventory> RemovedItems = new();
     public readonly Dictionary<EntityId, string?> PlacedItems = new();
+    // Since 1.0: the reversal of this entry a run has begun and history has not recorded. The next run of the entry goes on
+    // with it, so nothing is written or put back twice and its inverse stays whole.
+    internal JournalReversal? Reversal;
     public bool HasContent => Cells.Count > 0 || Placed.Count > 0 || Removed.Count > 0 || Water.Count > 0 || WaterUnknownUnits > 0
         || States.Count > 0;
     public long CellCount => Cells.Sum(c => (long)c.Before.Length) + Water.Sum(c => (long)c.Before.Length)
@@ -208,7 +214,11 @@ internal static class Journal
     public static long Revision(string owner) => Revisions.GetValueOrDefault(owner);
     public static void Edited(string owner)
     {
+        // A redo that stopped partway is dropped with the others; what it had already put back keeps its undo.
+        var partly = Redos.Where(e => e.Owner == owner && e.Reversal is { Stopped: true }).ToList();
         Redos.RemoveAll(e => e.Owner == owner);
+        foreach (var e in partly)
+            if (e.Reversal!.Partial() is { } done) Entries.Add(Named(e, done));
         Revisions[owner] = Revision(owner) + 1;
     }
     public static long Commit(JournalEntry e, string label)
@@ -234,9 +244,13 @@ internal static class Journal
         return available >= cells;
     }
 
-    public static void Configure(string owner, BuildHistoryDepth depth)
+    public static void Check(BuildHistoryDepth depth)
     {
         if (depth.Entries < 0 || depth.Cells < 0) throw new ArgumentOutOfRangeException(nameof(depth));
+    }
+    public static void Configure(string owner, BuildHistoryDepth depth)
+    {
+        Check(depth);
         Depths[owner] = depth; Trim(owner);
     }
     // The server-wide bound (BuildJobSettings.HistoryCells) across every owner: globally oldest entries go first, but
@@ -275,15 +289,36 @@ internal static class Journal
         .Select(e => new JournalInfo(e.Id, e.Owner, e.Label, e.Kind, e.At, e.CellCount, e.Placed.Count, e.Removed.Count)).Reverse().ToList();
     public static JournalEntry? Last(string? owner, bool redo = false) => (redo ? Redos : Entries).LastOrDefault(e => owner is null || e.Owner == owner);
     public static JournalEntry? Find(long id) => Entries.FirstOrDefault(e => e.Id == id);
+    // For an unloading mod's own cleanup (HistoryRun.Only): among the entries there were when it unloaded.
+    public static HashSet<long> Ids() => Entries.Concat(Redos).Select(e => e.Id).ToHashSet();
+    public static JournalEntry? LastOf(HashSet<long> ids, string? owner, bool redo) =>
+        (redo ? Redos : Entries).LastOrDefault(e => ids.Contains(e.Id) && (owner is null || e.Owner == owner));
     public static void Reversed(JournalEntry e, JournalEntry inverse, bool redo, long revision)
     {
+        e.Reversal = null;
         (redo ? Redos : Entries).Remove(e);
         if (inverse.HasContent && (redo || Revision(e.Owner) == revision))
         {
-            inverse.Id = e.Id; inverse.Label = e.Label; inverse.At = e.At;
-            (redo ? Entries : Redos).Add(inverse);
+            (redo ? Entries : Redos).Add(Named(e, inverse));
             Trim(e.Owner);
         }
+    }
+    // A run ended before history recorded its reversal: the entry keeps it for the next run (JournalEntry.Reversal). A
+    // redo the owner's edits have dropped meanwhile has no next run, so what it put back is recorded now.
+    public static void Stopped(JournalReversal reversal)
+    {
+        if (reversal.Recorded) return;
+        reversal.Stopped = true;
+        if (reversal.IsRedo && !Redos.Contains(reversal.Entry) && reversal.Partial() is { } done)
+        {
+            Entries.Add(Named(reversal.Entry, done));
+            Trim(done.Owner);
+        }
+    }
+    private static JournalEntry Named(JournalEntry e, JournalEntry inverse)
+    {
+        inverse.Id = e.Id; inverse.Label = e.Label; inverse.At = e.At;
+        return inverse;
     }
     public static void Clear() { Entries.Clear(); Redos.Clear(); Depths.Clear(); Revisions.Clear(); JournalStates.Clear(); }
 }
@@ -318,7 +353,19 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
     /// inventory, then a tick or two for the gives).</summary>
     internal bool WaitingForItems { get; private set; }
     /// <summary>How long a container put back may take to set up its inventory before its items are given up on.</summary>
-    internal TimeSpan ItemsTimeout { get; init; } = TimeSpan.FromSeconds(20);
+    internal TimeSpan ItemsTimeout { get; set; } = TimeSpan.FromSeconds(20);
+    // Since 1.0, for the history (JournalEntry.Reversal): the run writing it, whether that run ended first, and whether
+    // history has recorded it.
+    internal HistoryRun? Run;
+    internal bool Stopped, Recorded;
+    internal JournalEntry Entry => entry;
+    internal bool IsRedo => redo;
+    /// <summary>What this reversal has done so far, as an entry of the other list; null when nothing.</summary>
+    internal JournalEntry? Partial()
+    {
+        if (_waterInverse is not null) { Inverse.AddWater(_waterInverse); _waterInverse = null; }
+        return Inverse.HasContent ? Inverse : null;
+    }
     internal bool Done => _patch < 0 && _props && _waterPatch < 0 && _itemsDone;
     internal UndoResult Result
     {
@@ -601,41 +648,65 @@ public static partial class Build
     /// <summary>Gets an owner's combined undo/redo retention limits. Since 0.2.0-dev.32.16.</summary>
     public static BuildHistoryDepth HistoryDepth(string? owner = null) => Journal.Depth(owner ?? Caller);
     /// <summary>Sets one owner's combined retention bounds, evicting oldest entries immediately. Since 0.2.0-dev.32.16.</summary>
-    [TickThreadOnly]
+    /// <remarks>A late call (the calling mod has unloaded) changes nothing. Since 1.0.</remarks>
+    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining)]
     public static void ConfigureHistory(BuildHistoryDepth depth, string? owner = null)
     {
+        if (!ModContext.TryCallerOrRetired("Build.ConfigureHistory", Assembly.GetCallingAssembly(), out var mod)) return;
         Services.RequireTickThread("Build.ConfigureHistory");
         ArgumentNullException.ThrowIfNull(depth);
+        Journal.Check(depth);
+        if (ModContext.LateCall("Build.ConfigureHistory", mod)) return;  // the retired instance
         Journal.Configure(owner ?? Caller, depth);
     }
     /// <summary>Reverts the newest entry of the calling mod, the supplied owner, or anyone ("*"). Loads tiles first.
     /// Since 0.2.0-dev.32.18 it goes at the job pace: at most <see cref="BuildJobSettings.CellsPerTick"/> cells a tick, in
     /// whole engine blocks, so a large entry finishes over several ticks (one that fits finishes in the call, as before).
     /// Undos and redos queue in call order and never interleave: the entry is chosen when this one's turn comes, so two
-    /// calls take the two newest entries. Cells changed between steps are kept, as cells changed since the edit are.</summary>
-    [TickThreadOnly, RequiresCapability("kiln.build")]
-    public static async Task<UndoResult?> Undo(string? owner = null, TimeSpan? timeout = null)
+    /// calls take the two newest entries. Cells changed between steps are kept, as cells changed since the edit are.
+    /// Since 1.0 an undo or redo that stops partway (a timeout, its mod unloading) is finished by the next one of that
+    /// entry, and what both did is redone or undone as one.</summary>
+    /// <remarks>A late call (the calling mod has unloaded) answers null and changes nothing, and so does a call whose mod
+    /// unloads before it has written anything. One asked from <see cref="Mod.OnUnload"/> is the mod's own cleanup: it still
+    /// runs, on the entries there were at the unload. Since 1.0.</remarks>
+    [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
+    public static Task<UndoResult?> Undo(string? owner = null, TimeSpan? timeout = null) =>
+        UndoFor(Assembly.GetCallingAssembly(), owner, timeout);
+    // async as before 0.2.0-dev.32.16: a refusal faults the returned task (as in UndoEntry and Redo)
+    private static async Task<UndoResult?> UndoFor(Assembly calling, string? owner, TimeSpan? timeout)
     {
-        Ensure("Build.Undo"); // async as before 0.2.0-dev.32.16: a refusal faults the returned task
+        if (!ModContext.TryCallerOrRetired("Build.Undo", calling, out var caller)) return null;
+        Ensure("Build.Undo");
+        if (ModContext.LateCall("Build.Undo", caller)) return null;  // the retired instance
         var who = owner == "*" ? null : owner ?? Caller;
-        return await ReverseEntry(() => Journal.Last(who), false, timeout);
+        return await ReverseEntry(only => only is null ? Journal.Last(who) : Journal.LastOf(only, who, false), false, timeout, caller);
     }
     /// <summary>Reverts a journal entry by id. Paced and queued like <see cref="Undo"/> (since 0.2.0-dev.32.18).</summary>
-    [TickThreadOnly, RequiresCapability("kiln.build")]
-    public static async Task<UndoResult?> UndoEntry(long id, TimeSpan? timeout = null)
+    /// <remarks>Late calls as <see cref="Undo"/>. Since 1.0.</remarks>
+    [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
+    public static Task<UndoResult?> UndoEntry(long id, TimeSpan? timeout = null) =>
+        UndoEntryFor(Assembly.GetCallingAssembly(), id, timeout);
+    private static async Task<UndoResult?> UndoEntryFor(Assembly calling, long id, TimeSpan? timeout)
     {
-        Ensure("Build.Undo"); // async as before 0.2.0-dev.32.16: a refusal faults the returned task
-        return await ReverseEntry(() => Journal.Find(id), false, timeout);
+        if (!ModContext.TryCallerOrRetired("Build.UndoEntry", calling, out var caller)) return null;
+        Ensure("Build.Undo");
+        if (ModContext.LateCall("Build.UndoEntry", caller)) return null;
+        return await ReverseEntry(only => only is null || only.Contains(id) ? Journal.Find(id) : null, false, timeout, caller);
     }
     /// <summary>Reapplies only changes an undo actually restored, and only where those values/prop identities still match.
     /// A new edit by that owner clears redo. Since 0.2.0-dev.32.16. Paced and queued like <see cref="Undo"/> (since
     /// 0.2.0-dev.32.18).</summary>
-    [TickThreadOnly, RequiresCapability("build.transactions")]
-    public static async Task<UndoResult?> Redo(string? owner = null, TimeSpan? timeout = null)
+    /// <remarks>Late calls as <see cref="Undo"/>. Since 1.0.</remarks>
+    [TickThreadOnly, RequiresCapability("build.transactions"), MethodImpl(MethodImplOptions.NoInlining)]
+    public static Task<UndoResult?> Redo(string? owner = null, TimeSpan? timeout = null) =>
+        RedoFor(Assembly.GetCallingAssembly(), owner, timeout);
+    private static async Task<UndoResult?> RedoFor(Assembly calling, string? owner, TimeSpan? timeout)
     {
-        Ensure("Build.Redo"); // async as before 0.2.0-dev.32.16: a refusal faults the returned task
+        if (!ModContext.TryCallerOrRetired("Build.Redo", calling, out var caller)) return null;
+        Ensure("Build.Redo");
+        if (ModContext.LateCall("Build.Redo", caller)) return null;
         var who = owner == "*" ? null : owner ?? Caller;
-        return await ReverseEntry(() => Journal.Last(who, true), true, timeout);
+        return await ReverseEntry(only => only is null ? Journal.Last(who, true) : Journal.LastOf(only, who, true), true, timeout, caller);
     }
 
     private static HistoryQueue _history = new();
@@ -645,20 +716,23 @@ public static partial class Build
     // and one at a time, in call order, across every owner. A reversal that has used its cells for this tick waits on
     // Kiln's own job pump (HistoryWait), not a mod's scheduler, which drops queued continuations when its mod unloads.
     // Water steps keep their own pace (128 a tick) and their wait (Water.World.NextTick), as before.
-    private static async Task<UndoResult?> ReverseEntry(Func<JournalEntry?> select, bool redo, TimeSpan? timeout)
+    private static async Task<UndoResult?> ReverseEntry(Func<HashSet<long>?, JournalEntry?> select, bool redo, TimeSpan? timeout,
+        ModContext? caller)
     {
         EnsurePump();
         var session = Lifecycle.ServerSession;
         var origin = Caller;
         var mod = ModContext.CurrentMod;
-        var run = new HistoryRun(_history, mod);
-        if (mod is not null) mod.Retiring += run.Retired;
+        var lifetime = mod ?? caller;  // (an await with no mod on its thread: the mod whose code asks)
+        var run = new HistoryRun(_history, mod, cleanup: lifetime?.Unloading == true);
+        if (lifetime is not null && !lifetime.TryOnRetiring(run.Retired)) return null;
         try
         {
             if (!run.Queue.TryEnter(run)) await new HistoryWait(run);
+            if (run.Dropped) return null;  // its mod unloaded while it waited: the newest entry may be the next load's
             // (the queue ends at a server stop; the session and phase are checked once there is something to reverse, as before)
             if (run.Queue.Ended) throw new BuildException("history: the server world ended before the reversal began", BuildNative.Unavailable);
-            var e = select();
+            var e = select(run.Only);
             if (e is null) return null;
             var revision = Journal.Revision(e.Owner);
             var limit = timeout ?? TimeSpan.FromSeconds(20);
@@ -670,16 +744,18 @@ public static partial class Build
                     if (DateTime.UtcNow - since > limit)
                         throw new BuildException($"history: the voxel tiles under {c.Box} did not load", BuildNative.Unavailable);
                     await new HistoryWait(run);
+                    if (run.Dropped) return null;
                     if (Ended(run, session)) throw new BuildException("history: the server world ended during reversal", BuildNative.Unavailable);
                 }
             }
             Ensure("Build history");
             // Loading can yield: an edit/configuration may have evicted or invalidated this record in the meantime.
             if (!(redo ? Journal.List(e.Owner, true) : Journal.List(e.Owner)).Any(x => x.Id == e.Id)) return null;
-            var reversal = new JournalReversal(e, redo) { ItemsTimeout = timeout ?? TimeSpan.FromSeconds(20) };
+            // A run that stopped partway left its reversal with the entry: this one goes on with it (JournalEntry.Reversal).
+            var reversal = run.Reversal = e.Reversal ??= new JournalReversal(e, redo);
+            reversal.Run = run; reversal.Stopped = false; reversal.ItemsTimeout = timeout ?? TimeSpan.FromSeconds(20);
             var waitStart = DateTime.UtcNow;
             DateTime? tilesSince = null;
-            var recorded = false;
             var waterSteps = 0;
             var left = _jobSettings.CellsPerTick;
             while (!reversal.Done)
@@ -696,7 +772,7 @@ public static partial class Build
                         // while the gives run, which drops this method's continuation and gives up its turn: ItemsTick)
                         // leaves the entry to be reversed, and its props and items put back, a second time by the run
                         // that gets the turn. Since 0.2.0-dev.32.18.
-                        if (!recorded) { Journal.Reversed(e, reversal.Inverse, redo, revision); recorded = true; }
+                        if (!reversal.Recorded) { Journal.Reversed(e, reversal.Inverse, redo, revision); reversal.Recorded = true; }
                         // A restore ends itself (its container's inventory not ready by ItemsTimeout, else a tick or two
                         // for the gives); this bound only stops a give whose answer never comes.
                         if (DateTime.UtcNow - waitStart >= Twice(limit))
@@ -709,6 +785,7 @@ public static partial class Build
                         if (DateTime.UtcNow - waitStart >= limit)
                             throw new BuildException("history: that water isn't loaded yet (timed out)", BuildNative.Unavailable);
                         await WaterTick(run);
+                        if (reversal.Run != run) return null;  // the run that got the turn went on with it
                         continue;
                     }
                     // This tick's cells are used (or what is left holds no whole block): go on next tick.
@@ -726,9 +803,14 @@ public static partial class Build
                 waitStart = DateTime.UtcNow; tilesSince = null;
                 if (!reversal.StepWasWater) left -= count;
                 // Bound water reversal work too, including histories joined to ordinary voxel transactions.
-                else if (++waterSteps >= 128 && !reversal.Done) { waterSteps = 0; await WaterTick(run); }
+                else if (++waterSteps >= 128 && !reversal.Done)
+                {
+                    waterSteps = 0;
+                    await WaterTick(run);
+                    if (reversal.Run != run) return null;
+                }
             }
-            if (!recorded) Journal.Reversed(e, reversal.Inverse, redo, revision);
+            if (!reversal.Recorded) { Journal.Reversed(e, reversal.Inverse, redo, revision); reversal.Recorded = true; }
             var result = reversal.Result;
             var kind = redo ? BuildEditKind.Redo : BuildEditKind.Undo;
             // The props this reversal put back (their new ids) and the ones it removed (by the id each had then: one an
@@ -742,7 +824,8 @@ public static partial class Build
         }
         finally
         {
-            if (mod is not null) mod.Retiring -= run.Retired;
+            if (lifetime is not null) lifetime.Retiring -= run.Retired;
+            if (run.Reversal is { } left && left.Run == run) Journal.Stopped(left);  // (nothing once recorded)
             run.Queue.Release(run);
         }
     }
@@ -818,7 +901,7 @@ public static partial class Build
 }
 
 // One undo/redo in the history queue (since 0.2.0-dev.32.18).
-internal sealed class HistoryRun(HistoryQueue queue, ModContext? mod)
+internal sealed class HistoryRun(HistoryQueue queue, ModContext? mod, bool cleanup)
 {
     internal readonly HistoryQueue Queue = queue;
     // The mod that started it, while loaded: its steps run as that mod (null: as Kiln).
@@ -826,11 +909,23 @@ internal sealed class HistoryRun(HistoryQueue queue, ModContext? mod)
     // It waits on that mod's scheduler (WaterTick) or in its context (ItemsTick), which drop the continuation when it unloads.
     internal bool ModWait;
     internal Action? Resume;  // parked while it waits for its turn
+    internal JournalReversal? Reversal;  // what it writes; null until it starts
+    // Since 1.0, at its mod's unload, when it has not started: a run the mod asked for answers null, one asked from its
+    // OnUnload (its cleanup) still runs, on the entries there were then.
+    internal bool Dropped;
+    internal HashSet<long>? Only;
     internal void Retired()
     {
         Mod = null;
+        if (Reversal is null)
+        {
+            if (cleanup) Only = Journal.Ids();
+            else Dropped = true;
+        }
         // That mod's scheduler drops the water or items wait's continuation: give the turn to the next run.
-        if (ModWait) Queue.Release(this);
+        if (!ModWait) return;
+        if (Reversal?.Run == this) Journal.Stopped(Reversal);
+        Queue.Release(this);
     }
 }
 

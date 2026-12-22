@@ -114,7 +114,7 @@ public sealed partial class BuildJob
         Set(BuildJobState.Waiting, "waiting for a server tick");
         _lifetime?.TryOnRetiring(Cancel);
     }
-    private BuildJob(CellBox box, BuildOptions? options, BuildPatchSet? set)
+    internal BuildJob(CellBox box, BuildOptions? options, BuildPatchSet? set)  // inert: what a late call gets
     {
         _box = box; _patches = set; _inert = true; _cancel = true; _notUndoable = "";
         _transaction = BuildTransaction.Inert(options, jobOwned: true);

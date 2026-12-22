@@ -3,6 +3,9 @@
 // the calling mod. The record and the edit reach the disk with the same world save: the edit's chunks are in Kiln's
 // save regions, the record in that save's mod-data generation. A crash before the next save loses both, and the next
 // boot places it again; never one without the other.
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
 namespace Kiln;
 
 /// <summary>A PlaceOnce record (one per key, per mod, per world). Only <see cref="Key"/>, <see cref="PlacedAt"/> and
@@ -82,10 +85,14 @@ public static partial class Build
 
     /// <summary>Pastes <paramref name="schematic"/> at <paramref name="at"/> unless the calling mod already placed
     /// <paramref name="key"/> in this world. Waits for the world to run and the tiles to load.</summary>
-    [TickThreadOnly]
+    /// <remarks>A late call (the calling mod has unloaded: its thread, timer or an await that resumed after the unload) places
+    /// nothing and records nothing. Since 1.0.</remarks>
+    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining)]
     [RequiresCapability("kiln.build")]
     public static Task<PlaceOnceResult> PlaceOnce(string key, Schematic schematic, WorldPosition at, PasteOptions? options = null)
     {
+        if (!ModContext.TryCallerOrRetired("Build.PlaceOnce", Assembly.GetCallingAssembly(), out var caller))
+            return Task.FromResult(PlaceOnceUnloaded);
         ArgumentNullException.ThrowIfNull(schematic);
         return PlaceOnceCore(key, async () =>
         {
@@ -100,18 +107,25 @@ public static partial class Build
                 Cells = p.Cells.CellsChanged,
                 Props = p.PropsPlaced,
             });
-        });
+        }, caller);
     }
 
     /// <summary>Runs <paramref name="edit"/> (any Kiln.Build edits; return true when it worked) unless the calling
     /// mod already placed <paramref name="key"/> in this world.</summary>
-    [TickThreadOnly]
+    /// <remarks>An edit that takes several ticks and is cut off by a reload or a server stop leaves no record, so the next load
+    /// runs it again; such an edit should look at what is already there. A late call (the calling mod has unloaded) runs no
+    /// edit and records nothing (since 1.0).</remarks>
+    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining)]
     [RequiresCapability("kiln.build")]
     public static Task<PlaceOnceResult> PlaceOnce(string key, Func<Task<bool>> edit)
     {
+        if (!ModContext.TryCallerOrRetired("Build.PlaceOnce", Assembly.GetCallingAssembly(), out var caller, edit))
+            return Task.FromResult(PlaceOnceUnloaded);
         ArgumentNullException.ThrowIfNull(edit);
-        return PlaceOnceCore(key, async () => (await edit(), null, new PlaceOnceRecord()));
+        return PlaceOnceCore(key, async () => (await edit(), null, new PlaceOnceRecord()), caller);
     }
+
+    private static PlaceOnceResult PlaceOnceUnloaded => new(false, false, null, null, "the calling mod has unloaded");
 
     /// <summary>Forgets a PlaceOnce record (the next PlaceOnce with that key places again). Does not undo the edit.</summary>
     public static bool ForgetPlaced(string key)
@@ -121,7 +135,8 @@ public static partial class Build
         return true;
     }
 
-    private static async Task<PlaceOnceResult> PlaceOnceCore(string key, Func<Task<(bool Ok, PasteResult? Paste, PlaceOnceRecord Record)>> run)
+    private static async Task<PlaceOnceResult> PlaceOnceCore(string key, Func<Task<(bool Ok, PasteResult? Paste, PlaceOnceRecord Record)>> run,
+        ModContext? caller)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         var mod = ModContext.CurrentMod ?? throw new InvalidOperationException("PlaceOnce needs a mod context (call it from mod code)");
@@ -129,11 +144,14 @@ public static partial class Build
         var until = DateTime.UtcNow + TimeSpan.FromMinutes(5);
         while (!(Spawn.Available ? Spawn.WorldRunning : Grid is not null))
         {
+            if (ModContext.LateCall("Build.PlaceOnce", caller)) return PlaceOnceUnloaded;  // the retired instance never ticks again
             if (DateTime.UtcNow > until) return new PlaceOnceResult(false, false, null, null, "the world did not start running");
             await mod.Scheduler.NextTick();
         }
         var book = WorldData.Get<PlaceOnceBook>(PlaceOnceKey);
         if (book.Records.TryGetValue(key, out var have)) return new PlaceOnceResult(false, true, have, null);
+        // The retired instance: its record would be refused once a reload runs, and the next call would place it again.
+        if (ModContext.LateCall("Build.PlaceOnce", caller)) return PlaceOnceUnloaded;
         var (ok, paste, record) = await run();
         if (!ok) return new PlaceOnceResult(false, false, null, paste, paste is null ? "the edit reported failure" : $"paste: {paste.Cells.Refusal}, {paste.PropsFailed} prop(s) failed");
         record.Key = key;
