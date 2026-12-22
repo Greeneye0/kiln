@@ -433,8 +433,14 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
     {
         if (_waterInverse is not null && Array.Exists(_waterInverse.Credits, c => c != 0)) Inverse.AddWater(_waterInverse);
         _waterInverse = null;
+        foreach (var c in _unrecorded)
+        {
+            if (Array.Exists(c.Record!.Credits, units => units != 0)) Inverse.AddWater(c.Record);
+            c.Record = null;
+        }
+        _unrecorded.Clear();
     }
-    internal bool Done => _patch < 0 && _props && _waterPatch < 0 && _itemsDone;
+    internal bool Done => _patch < 0 && _props && _waterPatch < 0 && _swept && _itemsDone;
     internal UndoResult Result
     {
         get
@@ -480,7 +486,7 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
     {
         WaitingForWater = false; WaitingForItems = false; NeedsRoom = false; StepWasWater = false; Denied = null;
         // Undo/rollback drains first; redo reconstructs voxels and props before water.
-        if (_waterPatch >= 0 && (!redo || _patch < 0 && _props)) { StepWasWater = true; return StepWater(gate); }
+        if ((_waterPatch >= 0 || !_swept) && (!redo || _patch < 0 && _props)) return StepWaterTurn(gate);
         if (_patch >= 0)
         {
             var c = entry.Cells[_patch];
@@ -578,9 +584,15 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
             _props = true;
         }
         // Redo can reach its water phase after the prop-only step, which otherwise consumes no cell budget.
-        if (_waterPatch < 0) return StepItems();
+        if (_waterPatch < 0 && _swept) return StepItems();
+        return StepWaterTurn(gate);
+    }
+
+    // The water's turn: the recorded patches, then what the water level kept them from (JournalWaterSweep.cs).
+    private int StepWaterTurn(HistoryGate? gate)
+    {
         StepWasWater = true;
-        return StepWater(gate);
+        return _waterPatch >= 0 ? StepWater(gate) : StepSweep(gate);
     }
 
     // The placed props this reversal would remove now; keep hears of each it leaves, and why. Read only.
@@ -658,6 +670,7 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
 
     private int StepWater(HistoryGate? gate)
     {
+        _ = Plan;  // the columns as recorded, before this changes any credit (JournalWaterSweep.cs)
         // Unchanged cells need no read or write, so they take no step: a tall column with a little water costs its wet cells.
         while (_waterPatch >= 0 && entry.Water[_waterPatch].Credits[WaterCell] == 0) NextWaterCell();
         if (_waterPatch < 0) return 1;
@@ -683,8 +696,9 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
             // water where it is.
             if (desired > 0 && gate?.RefusesNow(HistoryBox.Of(HistoryPart.Footprint(box)), HistoryPart.Ground) is { } no)
             { Denied = no; return 0; }
-            var refusal = desired == 0 ? "" : Refusal(patch, box);
-            if (refusal.Length > 0) { _waterMissing += amount; Incomplete(refusal); }
+            // (asked also where the level leaves nothing to do here: what a rule refuses is not moved elsewhere)
+            var refusal = Refusal(patch.Rules, box);
+            if (refusal.Length > 0) { _waterMissing += amount; if (desired > 0) Incomplete(refusal); }
             else
             {
                 // The record and the consumed volume are in place before the write (since 1.0): an exception out of it (out
@@ -713,6 +727,8 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
                 if (inverse is not null) Reversed(patch, inverse, cell, credit, now, changed);
                 _waterRestored += changed; _waterMissing += amount - changed;
                 if (result.Item1 != WaterStatus.Ok) Incomplete(Kiln.Water.Reason(result.Item1));
+                else if (credit < 0) _toPour += amount - changed;
+                else _toDraw += amount - changed;
             }
         }
         NextWaterCell();
@@ -744,13 +760,14 @@ internal sealed partial class JournalReversal(JournalEntry entry, bool redo = fa
         if (_waterStep + 1 < entry.Water[_waterPatch].Before.Length) { _waterStep++; return; }
         AddWaterRecord();  // (first: should it fail, this patch is still the current one)
         _waterPatch--; _waterStep = 0; _waterOrder = null;
+        if (_waterPatch < 0) BeginSweeps();
     }
 
-    private static string Refusal(WaterPatch patch, CellBox cell)
+    private static string Refusal(WaterRules[] recorded, CellBox cell)
     {
         // The half-cell-radius write can reach the neighbouring columns, as Fill's pour can: check that fringe too.
         var footprint = cell with { X = cell.X - 1, Z = cell.Z - 1, SizeX = 3, SizeZ = 3 };
-        foreach (var rules in patch.Rules.Length > 0 ? patch.Rules : [WaterRules.Default])
+        foreach (var rules in recorded.Length > 0 ? recorded : [WaterRules.Default])
             if (Kiln.Water.World.Check(footprint, rules.Options) is { Length: > 0 } why) return why;
         return "";
     }

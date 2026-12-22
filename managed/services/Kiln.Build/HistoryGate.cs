@@ -219,6 +219,7 @@ internal sealed partial class JournalReversal
                     () => HistoryPart.Round(box, rest, k => before[k] != after[k]) is { } changed ? [HistoryBox.Of(changed)] : []));
         }
         for (var i = _waterPatch; i >= 0; i--) WaterParts(i, parts);
+        SweepParts(parts);
         if (_props) return parts;
         foreach (var p in Removals(null)) parts.Add(HistoryPart.Prop(p.Position, GameplayActions.Break));
         foreach (var p in PutBacks(null)) parts.Add(HistoryPart.Prop(p.Position, GameplayActions.Build));

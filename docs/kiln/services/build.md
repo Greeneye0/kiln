@@ -299,6 +299,18 @@ sampled top cell can read 248 of 256 units) and still counts as complete, `Water
 volume: water flowing into an after-sample must not make undo remove more than the edit poured. Redo contains only the part undo actually restored. History is
 session-only and water undo is best effort, not an exact rewind of a flowing simulation.
 
+**What the level kept from its cell (since 1.0).** A pool levels out while it is drained, and water poured into one
+column runs on into columns whose turn has not come. A reversal that goes cell by cell and never past a cell's recorded
+level then leaves part of the recorded water out (measured before 1.0: the undo of a drain 30 m wide brought back 68 %).
+What is left after the last cell is now moved over the entry's own columns: poured into the lowest surface first, up to
+the highest surface the entry recorded in that connected area (columns side by side whose water overlapped in height),
+or, where the reversal takes water away, drawn from the highest first, down to the lowest level the area had before the
+edit. Only recorded volume is moved and never more of it; what a rule, zone or base refused is not moved elsewhere.
+Water that has come in since already stands toward the old surface, so pouring never goes above it; drawing may take
+such water, above the old level and up to the missing volume, in place of the water that left. The columns are looked at
+first and then written, at the water pace (128 steps a tick), in up to 8 passes while one still moves water; each write
+is checked and recorded like every other, so a redo takes it out again and a stopped run goes on where it was.
+
 Host coverage is in `managed/tests/Kiln.Terrain.Tests/WaterTests.cs`, using fake water writes and sampled columns.
 A lab on dedicated server 27054986 with a signed-in bot read back pours, draws, fills, clears, undo and redo, basins
 of stone, dirt and Kiln blocks, a Kiln-written wall (water levels out within seconds once part of it is removed),
