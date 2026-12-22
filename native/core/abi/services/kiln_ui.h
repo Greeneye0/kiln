@@ -1126,6 +1126,8 @@ typedef struct KilnUiApi {
     KilnResult(KILN_CALL* status)(KilnUiStatus* out);
     KilnResult(KILN_CALL* subscribe_frame)(KilnOwner owner, KilnUiFrameFn fn, void* user, KilnHandle* out);
     KilnResult(KILN_CALL* subscribe_key)(KilnOwner owner, KilnUiKeyFn fn, void* user, KilnHandle* out);
+    /* Removes a subscription. The callback must return; unsubscribe waits for a running callback (unless called from
+     * inside it, or returning KILN_ERR_WRONG_THREAD where noted); do not call it while holding a lock the callback takes. */
     KilnResult(KILN_CALL* unsubscribe)(KilnHandle handle);
     /* Things to draw (HUD lines, windows, toasts). 0 = the overlay idles: presents pass through untouched. Each calling
      * native plugin (DLL; all managed code counts as one caller) sets its own count; the overlay uses the sum. */
@@ -1292,7 +1294,8 @@ typedef struct KilnUiApi {
      *   swapchain yet; ask wheel_active to tell the first case). INVALID_ARGUMENT for a bad definition or no fn. Any
      *   thread; *out (optional) = the wheel's handle.
      * wheel_close: ends the wheel without calling fn (the caller knows). NOT_FOUND when it already ended, in which case
-     *   fn has run or is running. Waits for a running fn unless called from it. Any thread.
+     *   fn has run or is running. Waits only for this wheel's own running fn (never another wheel's) unless called from
+     *   it; the callback must return; do not call wheel_close while holding a lock the callback takes. Any thread.
      * wheel_active: a wheel is open now (any owner). Any thread.
      * Native callers close their wheel before they unload. */
     KilnResult(KILN_CALL* wheel_open)(KilnOwner owner, const KilnUiWheel* wheel, KilnUiWheelFn fn, void* user, KilnHandle* out);

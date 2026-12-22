@@ -299,7 +299,9 @@ typedef struct KilnGateInternalApi {
     uint32_t kind_desc_size;  /* sizeof(KilnGateKindDesc) of this build */
     uint32_t bind_write_size; /* sizeof(KilnGateBindWrite) of this build */
     /* a binder kind (service: the registering Kiln service's owner; its revoke unregisters the kind). One kind per
-     * registry name. *out_kind: the kind's id; *out_first_field: the handle of field 0 (field i is first + i) */
+     * registry name. *out_kind: the kind's id; *out_first_field: the handle of field 0 (field i is first + i).
+     * Binder callbacks must return; unregister_kind and owner revocation wait for running callbacks; do not call them
+     * while holding a lock a binder callback takes. */
     KilnResult(KILN_CALL* register_kind)(KilnOwner service, const KilnGateKindDesc* desc, uint32_t* out_kind,
                                          uint32_t* out_first_field);
     KilnResult(KILN_CALL* unregister_kind)(KilnOwner service, uint32_t kind);
