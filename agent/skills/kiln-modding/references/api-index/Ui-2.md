@@ -221,6 +221,7 @@ enum: Health, Mana, Stamina, Focus
 - `static Camera { get; } -> RenderCamera` — The latest camera.
 - `static CameraAvailable { get; } -> bool` — The game's camera is found on this build (world drawing works).
 - `static CreateFaces(ReadOnlySpan<WorldFace> faces, WorldFaceOptions? options = null, string? displayName = null) -> WorldFaceBatch` `0.2.44` — A batch of world faces for the calling mod (since 0.2.0-dev.32.16), drawn at every frame until it is disposed.
+- `static CreateRings(ReadOnlySpan<WorldRing> rings, WorldRingOptions? options = null, string? displayName = null) -> WorldRingBatch` `upcoming` — A batch of rings on the scene for the calling mod (since 0.2.0-dev.33.27), drawn at every frame until it is disposed.
 - `static CreateTexture(int width, int height, string? displayName = null) -> RenderTexture` `0.2.42` — A render texture of `width` x `height` pixels (1..4096 each) for the calling mod (since 0.2.0-dev.32.14).
 - `static DrawSurface(SceneSurface surface, SurfacePass pass) -> SurfaceDraw` `0.2.61` — Draws `surface` with `pass` for the calling mod (since 0.2.0-dev.33.3), at every frame until the result is disposed.
 - `static FaceDepthAvailable { get; } -> bool` `0.2.44` — `Render.FaceDepthCapability` is available now.
@@ -235,6 +236,7 @@ enum: Health, Mana, Stamina, Focus
 - `static HandlerBudgetMs { get; set; } -> double` — Milliseconds a `RenderFrameEvent` handler may take per frame (0.1 to 100, default 2).
 - `const MaxFacesPerBatch = 131072 -> int` `0.2.44` — Faces a batch holds at most (131,072).
 - `static OverrideSurface(Func<SceneSurface, SurfacePass, SurfacePass> edit) -> IDisposable` `0.2.61` — Edits the pass of every scene surface, every mod's, before Kiln hands it to the overlay (since 0.2.0-dev.33.3)...
+- `static RingsAvailable { get; } -> bool` `upcoming` — Rings on the scene (`Render.CreateRings`) work on this client: `Render.FacesAvailable` and `Render.FaceDepthAvailable`.
 - `static Stats { get; } -> RenderStats` — Frame diagnostics.
 - `static SurfaceDepthAvailable { get; } -> bool` `0.2.61` — `Render.SurfaceDepthCapability` is available now.
 - `const SurfaceDepthCapability = "render.surface_depth" -> string` `0.2.61` — Scene surfaces tested against the game's scene depth (`WorldFaceDepth.Tested`): the depth world faces read...
@@ -546,3 +548,15 @@ enum: Info, Success, Warning, Error
 
 ## ToolInputEnd `0.2.44` — Why a tool input session ended (`ToolInputSession.Ended`).
 enum: None, Closed, GameMenu, Death, World, Unloaded
+
+## ToolInputOptions `0.2.44` — What `ToolInput.Begin` holds back from the game and hands to the mod.
+- `Chords { get; init; } -> IReadOnlyCollection<KeyChord>` — Presses taken only with exactly these modifiers (Ctrl+Z, Shift+R); the same key with other modifiers goes on to the...
+- `DisplayName { get; init; } -> string?` — A name for kiln.log and the refusals of other sessions; null or empty: the mod's id.
+- `HoldActions { get; init; } -> IReadOnlyCollection<GameAction>` — The game's own actions held released at every input sample, whatever the player bound them to (capability...
+- `Hotbar { get; init; } -> bool` — The game's action bar (hotbar) keeps its slot, whatever the player bound to change it: the wheel, the slot keys, a...
+- `Keys { get; init; } -> IReadOnlyCollection<uint>` — Keyboard keys taken with any modifiers, as `KeyPress.Code` gives them (the Keys page's codes: letters and digits are...
+- `OnEnd { get; init; } -> Action<ToolInputEnd>?` — Once, when the session ends, with the reason, on the thread that ended it (as the mod; not for...
+- `OnKey { get; init; } -> Action<KeyPress>?` — A taken key or button: its press, repeats and release (`KeyPress.Owned` for the repeats and the release...
+- `OnWheel { get; init; } -> Action<ToolInputWheel>?` — A taken notch of the wheel.
+- `Pointer { get; init; } -> bool` — The left and right mouse buttons over the game's view go to `ToolInputOptions.OnKey` (press, release, with...
+- `Wheel { get; init; } -> bool` — The wheel's notches go to `ToolInputOptions.OnWheel` (with the modifiers held), not to the game.

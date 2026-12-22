@@ -225,8 +225,8 @@ enum: Expired, Removed, TargetGone
 ## BuffGainedEvent `0.2.56` — An entity got a buff or debuff it did not have at the previous step: any source (an enemy's attack, a food, a potion, the game's own programs, `Abilities.ApplyBuff`).
 - `Buff { get; } -> BuffId` — The buff (`BuffId.DisplayName` is its name: "Hemotoxin").
 - `BuffEntity { get; } -> EntityId` — The game's buff entity (its program runs there); none when the slot named none.
-- `Level { get; } -> int` — Its level, when the game gives one (0 otherwise).
-- `Remaining { get; } -> TimeSpan?` — Its time left when Kiln saw it, when the game gives one.
+- `Level { get; } -> int` — Its level; 0 when the game has not filled it in yet, as with `BuffGainedEvent.Remaining`.
+- `Remaining { get; } -> TimeSpan?` — Its time left when Kiln saw it.
 - `Slot { get; } -> BuffSlots` — Where it sits: one of `BuffSlots.Food`, `BuffSlots.Buff`, `BuffSlots.Debuff`, `BuffSlots.Rested`...
 - `Target { get; } -> EntityId` — The entity that got the buff (a player, a creature, an NPC).
 

@@ -611,3 +611,36 @@ enum: All, Waiting, Hidden, Empty, OutOfView, Budget, NoDepth, NoCamera, Ended, 
 - `SilhouetteReason { get; } -> SilhouetteReason` `0.2.41` — Why the silhouette was not drawn as `OutlineOptions.Silhouette` asks in the latest overlay frame...
 - `SilhouetteShown { get; } -> SilhouetteShape?` `0.2.41` — The through-walls silhouette drawn in the latest overlay frame: `SilhouetteShape.Mesh` or `SilhouetteShape.Box`...
 - `State { get; } -> OutlineState` — Where it stands now (asked of kiln.render at each read); `OutlineState.Ended` after `WorldOutline.Dispose`.
+
+## WorldRing `upcoming` — One ring of a `WorldRingBatch`: the line where a ball around `WorldRing.Center` meets what the game drew.
+- `WorldRing()` — A ring.
+- `WorldRing(Vector3 center, float radius, Color color, float width = 2, float fill = 0)` — A ring.
+- `Center { get; } -> Vector3` — The ball's centre, relative to the batch's origin.
+- `Color { get; } -> Color` — The line's colour and alpha.
+- `Equals(WorldRing other) -> bool` — Same centre, radius, width, fill and colour.
+- `Fill { get; } -> float` — The share of the alpha given to the surface inside the ball.
+- `static operator !=(WorldRing a, WorldRing b) -> bool` — Different values.
+- `static operator ==(WorldRing a, WorldRing b) -> bool` — Equal values.
+- `Radius { get; } -> float` — The ball's radius in metres.
+- `Width { get; } -> float` — The line's width in screen pixels.
+
+## WorldRingBatch `upcoming` — A set of rings on the scene for a mod (since 0.2.0-dev.33.27), drawn by Kiln's overlay at every frame while it lives, under Kiln's windows: brush outlines, reach and...
+- `CanDraw { get; } -> bool` — Nothing keeps it from drawing, as far as the last overlay frame shows: it is live, and that frame had a camera, the...
+- `Detail { get; } -> string` — Why it is not live, or why the last frame could not draw it (no scene depth, no pipeline for rings), in words; empty...
+- `DisplayName { get; } -> string` — The name given at creation, or "World rings".
+- `Dispose() -> void` — Ends the batch now.
+- `Drawn { get; } -> int` — Rings drawn in the last overlay frame.
+- `Frame { get; } -> ulong` — The overlay frame (present count) that last drew some of it; 0 before the first.
+- `LastRefusal { get; } -> WorldFaceBatchReason` — The last `WorldRingBatch.SetRings`' refusal (None: taken).
+- `Options { get; } -> WorldRingOptions` — The options last taken (`WorldRingBatch.SetOptions`).
+- `Reason { get; } -> WorldFaceBatchReason` — Why the batch is in its state (None while live).
+- `Rings { get; } -> IReadOnlyList<WorldRing>` — The rings last taken (`WorldRingBatch.SetRings`), or those given at creation: also after the batch ended, and for a...
+- `SetOptions(WorldRingOptions options) -> WorldFaceBatchReason` — Replaces where and how the batch draws (moving or hiding it costs no copy of the rings).
+- `SetRings(ReadOnlySpan<WorldRing> rings) -> WorldFaceBatchReason` — Replaces all of the batch's rings (an empty span empties it); the native side copies them.
+- `Shown { get; } -> WorldFaceShown` — What the last overlay frame did with it: NoDepth without the scene depth, Gpu where the game's graphics device could...
+- `State { get; } -> WorldFaceBatchState` — The current state, also after disposal.
+
+## WorldRingOptions `upcoming` — Where and how a `WorldRingBatch` draws.
+- `Hidden { get; init; } -> bool` — Kept but not drawn.
+- `Origin { get; init; } -> WorldPosition` — The world position the rings are relative to (metres, within 1e9 of 0).
+- `Priority { get; init; } -> int` — The frame budget's order (higher first) and the drawing order (higher on top), together with world faces.
