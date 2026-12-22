@@ -114,18 +114,18 @@ public sealed class LibraryKilnServicesTests : ModsFixture
     }
 
     [Theory]
-    [InlineData(ManifestSide.Server)]
-    [InlineData(ManifestSide.Client)]
-    public void AnEffectLibraryAndItsUserLoadTogetherAndTheCallArrives(ManifestSide side)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnEffectLibraryAndItsUserLoadTogetherAndTheCallArrives(bool hosting)
     {
         Pack("EffectLibrary");
         Pack("EffectUser");
         var host = new FakeHost();
         var player = "";
         host.OnLine = text => { if (text.Contains("played burst")) player = ModContext.CurrentMod?.Info.Id ?? ""; };
-        using var manager = NewManager(host, Options(side));
+        using var manager = NewManager(host, Options(hosting ? ManifestSide.Client : ManifestSide.Server));
         manager.LoadAll();
-        if (side == ManifestSide.Client) manager.StartHosting();
+        if (hosting) manager.StartHosting();
         Assert.True(manager.Mods.Count == 2, host.Dump());
         manager.LibraryWorldChanged(LibraryRole.Authority, 1, "world");
         manager.Pre(Tick(1), []);
