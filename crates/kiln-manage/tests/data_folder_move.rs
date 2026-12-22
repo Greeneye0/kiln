@@ -1355,9 +1355,9 @@ fn only_the_two_lock_files_are_locks_at_the_top() {
 
 /// kiln#381: the launcher's lock files are the empty `*.lock` files directly in its lock folders (`df::LOCK_FOLDERS`:
 /// those held for a moment too, the Doctor's `doctor/servers/<id>.lock`, `state/start-times.lock`, ...) and at the top
-/// `.studio-settings.lock` and the web panel's two: never copied, counted as locks, gone with the old copy (one in a
-/// folder the launcher does not know stays with that folder). A mod's or a player's `*.lock` anywhere else, an empty one
-/// too, and one with bytes in it in a lock folder, is data: copied, and proved and removed with the old copy.
+/// `.studio-settings.lock` and the web panel's two: never copied, counted as locks, gone with the old copy. A mod's or a
+/// player's `*.lock` anywhere else, an empty one too, and one with bytes in it in a lock folder, is data: copied, and
+/// proved and removed with the old copy.
 #[test]
 fn only_the_launchers_lock_folders_hold_its_lock_files() {
     for (how, facts) in [("copies", Facts::all_clear()), ("links", linking())] {
@@ -1405,11 +1405,11 @@ fn only_the_launchers_lock_folders_hold_its_lock_files() {
         let c = r.cleanup.unwrap();
         assert!(c.done, "{how}: {c:?}");
         let kept: BTreeSet<PathBuf> = c.kept.iter().map(|k| k.path.clone()).collect();
-        assert_eq!(kept, BTreeSet::from([fx.unknown.clone(), root.join("doctor")]), "{how}: {c:?}");
+        assert_eq!(kept, BTreeSet::from([fx.unknown.clone()]), "{how}: {c:?}");
         for l in locks.into_iter().filter(|l| cfg!(unix) || !l.starts_with("state/")) {
-            // gone with the old copy, but in a folder the launcher does not know (`doctor/`)
-            assert_eq!(root.join(l).exists(), l.starts_with("doctor/"), "{how}: {l}");
+            assert!(!root.join(l).exists(), "{how}: {l} goes with the old copy");
         }
+        assert!(!root.join("doctor").exists(), "{how}: the Doctor's records are not left behind");
         dfm::acknowledge(&fx.env).unwrap();
     }
 }
@@ -1461,8 +1461,9 @@ fn the_players_move_with_the_kiln_links_lock_held() {
 /// copies or reads the lock files the launcher holds (`crucible/instance.lock`, `nexus/*.lock`, the cook tools'
 /// `cooktools/<copy id>.lock`, the renderer's `state/render-startup.lock`), the inventory counts them as locks, the rest
 /// of those folders moves, and a `*.lock` the launcher does not make there is copied as any file. After the switch the
-/// new place holds no lock file of the old process: the launcher still running holds its own in the old place, a
-/// kiln:// link started meanwhile finds no launcher in the new one, and the restarted launcher takes the lock there.
+/// new place holds no lock file of the old process, and those of the old place are gone with the old copy (the launcher
+/// still running keeps only its open handles): a kiln:// link started meanwhile finds no launcher in the new one, and the
+/// restarted launcher takes the lock there.
 #[test]
 #[cfg(feature = "http")]
 fn the_locks_a_running_launcher_holds_never_move() {
@@ -1498,21 +1499,20 @@ fn the_locks_a_running_launcher_holds_never_move() {
         assert_eq!(std::fs::read(to.join("crucible/notes.lock")).unwrap(), b"the player's");
         assert_eq!(std::fs::read(to.join("cooktools/readme.lock")).unwrap(), b"the player's");
 
-        // the old copy: the lock files of the launcher's own folders go with it, unread (Nexus's, the renderer's); the
-        // folders the launcher does not know stay whole, as every such entry does
+        // the old copy: the lock files of the launcher's own folders go with it, unread, and so do the folders
         let c = r.cleanup.unwrap();
         assert!(c.done, "{how}: {c:?}");
         let kept: BTreeSet<PathBuf> = c.kept.iter().map(|k| k.path.clone()).collect();
-        assert_eq!(kept, BTreeSet::from([fx.unknown.clone(), root.join("cooktools"), root.join("crucible")]), "{how}: {c:?}");
+        assert_eq!(kept, BTreeSet::from([fx.unknown.clone()]), "{how}: {c:?}");
         assert!(!root.join("nexus/instance.lock").exists(), "{how}");
+        assert!(!root.join("cooktools").exists() && !root.join("crucible").exists(), "{how}: nothing of them is left behind");
         if cfg!(unix) {
             assert!(!root.join("state/render-startup.lock").exists(), "{how}");
         }
 
-        // one launcher per data folder after the switch: until its restart the running launcher holds its lock in the old
-        // place; nothing holds one in the new place, so a kiln:// link started meanwhile opens a launcher there
+        // one launcher per data folder after the switch: nothing uses the old place any more, and nothing holds a lock in
+        // the new one, so a kiln:// link started meanwhile opens a launcher there
         let new = DataDirs::at(&to);
-        assert!(matches!(links::find_instance(&fx.dirs).unwrap(), Found::Running), "{how}: the running launcher's lock is its own");
         assert!(matches!(links::find_instance(&new).unwrap(), Found::Free(None)), "{how}: no lock file of the old process in the new place");
         drop(held); // the restart
         let restarted = links::acquire_instance(&new).unwrap().expect("the restarted launcher takes the lock in the new place");

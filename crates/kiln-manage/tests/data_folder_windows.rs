@@ -1216,9 +1216,8 @@ mod win {
     /// ([`CHILD_LOCKS`]). Windows refuses reading a file another process has locked (ERROR_LOCK_VIOLATION, os error 33);
     /// before 0.2.0-dev.33.25 every move failed: "Kiln cannot read …\Kiln\crucible\instance.lock … (os error 33)". The
     /// move by copy (another drive) and by hard links goes through: the locks are never read nor copied, the rest of
-    /// their folders moves, the old copy goes (`.studio-settings.lock` too, held: Windows removes a file another handle
-    /// holds open with delete sharing), the folders the launcher does not know stay whole with their held locks, and the
-    /// other process still holds the kiln:// links in the old folder; once it quits, the new place is free.
+    /// their folders moves, and the old copy goes with the held locks (Windows removes a file another handle holds open
+    /// with delete sharing); the new place is free for the restarted launcher.
     #[test]
     #[cfg(feature = "http")]
     fn a_move_while_another_process_holds_the_launchers_locks() {
@@ -1241,14 +1240,12 @@ mod win {
             let found = links::find_instance(&fx.dirs);
             let to = fx.base.join("moved");
             let r = mv(&fx.env, &to, &MoveOptions { force_copy, inject: None }, &mut NoProgress);
-            let still = links::find_instance(&fx.dirs);
             std::fs::write(fx.base.join("child.release"), b"").unwrap();
             let st = child.wait().unwrap();
             assert!(st.success(), "{force_copy}: {st:?}");
             assert_eq!(read.unwrap_err().raw_os_error(), Some(33), "{force_copy}: Windows refuses reading a locked file");
             assert!(matches!(found.unwrap(), Found::Running), "{force_copy}");
             let r = r.unwrap_or_else(|e| panic!("{force_copy}: the move failed: {e:?}"));
-            assert!(matches!(still.unwrap(), Found::Running), "{force_copy}: the other process still holds it in the old folder");
 
             for l in std::iter::once("crucible/instance.lock").chain(CHILD_LOCKS) {
                 assert!(!to.join(l).exists(), "{force_copy}: {l} is not copied");
@@ -1258,14 +1255,9 @@ mod win {
             let c = r.cleanup.unwrap();
             assert!(c.done, "{force_copy}: {c:?}");
             let kept: BTreeSet<PathBuf> = c.kept.iter().map(|k| k.path.clone()).collect();
-            assert_eq!(
-                kept,
-                BTreeSet::from([fx.unknown.clone(), root.join("crucible"), root.join("cooktools"), root.join("doctor")]),
-                "{force_copy}: {c:?}"
-            );
-            assert!(!root.join(".studio-settings.lock").exists(), "{force_copy}: the held lock at the top goes with the old copy");
-            for l in ["crucible/instance.lock", "doctor/servers/3f2a9c.lock", "cooktools/29adc2cea347ff5d.lock"] {
-                assert!(root.join(l).is_file(), "{force_copy}: {l} stays with its folder");
+            assert_eq!(kept, BTreeSet::from([fx.unknown.clone()]), "{force_copy}: {c:?}");
+            for l in std::iter::once("crucible/instance.lock").chain(CHILD_LOCKS) {
+                assert!(!root.join(l).exists(), "{force_copy}: {l}, held, goes with the old copy");
             }
             // one launcher per data folder: the restarted launcher takes the lock in the new place
             let new = DataDirs::at(&to);
