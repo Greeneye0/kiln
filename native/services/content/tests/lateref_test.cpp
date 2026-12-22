@@ -167,6 +167,7 @@ const void* KILN_CALL service(KilnStr name, uint32_t) {
     return n == KILN_ASSETS_SERVICE ? &assets : nullptr;
 }
 size_t kitbash_calls = 0;  // models looked up: one per definition tried
+std::vector<uintptr_t> looked;  // the clones they were looked up for
 bool perk_served = false;
 uint32_t KILN_CALL side() { return KILN_SIDE_CLIENT; }
 uintptr_t KILN_CALL world(uint32_t kind) { return kind == KILN_WORLD_SERVER ? server_world : kind == KILN_WORLD_CLIENT ? client_world : 0; }
@@ -370,7 +371,7 @@ bool gd_own_lists(uintptr_t, bool, std::string*) { return true; }
 void gd_item_registered(uint32_t, const std::string&, const uint8_t*, uintptr_t) {}
 #endif
 void kitbash(const Schema&, const std::string& key, const nlohmann::ordered_json& value, const ItemFind& find, const std::vector<uintptr_t>& items,
-             KitbashOut* out, uintptr_t) {
+             KitbashOut* out, uintptr_t clone) {
     if (key == "perks") {
         if (!fake::perk_served)
             out->problems.push_back("perks[0]: 11111111-1111-4111-8111-111111111111 is not a Perk the game has loaded (no mod serves it)");
@@ -383,6 +384,7 @@ void kitbash(const Schema&, const std::string& key, const nlohmann::ordered_json
     }
     if (key != "model") return;
     ++fake::kitbash_calls;
+    fake::looked.push_back(clone);
     const bool used = std::any_of(items.begin(), items.end(), [](uintptr_t i) {
         return std::memcmp(reinterpret_cast<const uint8_t*>(i) + fake::kModel, fake::model_guid, 16) == 0;
     });
@@ -1182,6 +1184,98 @@ void case_others_by_time() {
     check(resolved_of(6) == 6, "a reference that moves no signal resolves as before");
 }
 
+// Many waiting definitions (the owner's server had 387): a pass over all of them still takes no longer than the retry's old 50
+// steps, so a reference that moves no signal is found as soon as before, and no step does more than its share.
+void case_many_by_time() {
+    constexpr int kMany = 387;
+    server_with(kMany, false);
+    server_steps(200);
+    const Ran quiet = server_steps(500);
+    check(quiet.most <= 8, "387 definitions wait: at most a 50th of them in one step (" + std::to_string(quiet.most) + ")");
+    check(quiet.calls == 10 * kMany, "each every 50 steps (" + std::to_string(quiet.calls) + " lookups in 500 steps)");
+    server_steps(23);           // in the middle of a pass
+    fake::model_served = true;  // nothing signals it
+    server_steps(50);
+    check(resolved_of(kMany) == kMany, "all have their model 50 steps later (" + std::to_string(resolved_of(kMany)) + ")");
+}
+void case_many_placeholders() {
+    constexpr int kMany = 387;
+    server_with(kMany, true);
+    server_steps(200);
+    serve_model();
+    const Ran wait = server_to_due(), pass = server_steps(49);
+    check(resolved_of(kMany) == kMany, "387 placeholders: all resolve within 50 steps of the due one (" + std::to_string(resolved_of(kMany)) + ")");
+    check(std::max(wait.most, pass.most) <= 8, "at most a 50th of them in one step (" + std::to_string(std::max(wait.most, pass.most)) + ")");
+}
+
+// What the retry promises a loaded mod's definition, whatever moves: never more than 50 steps from one look to the next.
+void case_longest_wait() {
+    constexpr int kStandIns = 300, kLoaded = 120;
+    server_with(kStandIns, true);  // before the others in the list, and all of them due at once every 3,000 steps
+    for (int i = 0; i < kLoaded; ++i) define_item(kStandIns + i, false);
+    server_steps(100);
+    std::vector<uint64_t> last(kLoaded, step_now);
+    std::vector<uintptr_t> at(kLoaded);
+    for (int i = 0; i < kLoaded; ++i) at[i] = fake::server_reg.get(id_of(kStandIns + i));
+    uint64_t longest = 0;
+    size_t stand_ins = 0;
+    for (int n = 0; n < 3700; ++n) {
+        if (n == 510 || n == 533) ++fake::asset_gen;  // some mod's asset is registered, in the middle of a pass
+        fake::looked.clear();
+        server_steps(1);
+        for (const uintptr_t clone : fake::looked) {
+            const auto it = std::find(at.begin(), at.end(), clone);
+            if (it == at.end()) {
+                ++stand_ins;
+                continue;
+            }
+            uint64_t& seen = last[static_cast<size_t>(it - at.begin())];
+            longest = std::max(longest, step_now - seen), seen = step_now;
+        }
+    }
+    for (const uint64_t seen : last) longest = std::max(longest, step_now - seen);
+    check(stand_ins >= 2 * kStandIns, "the stand-ins had their looks in between (" + std::to_string(stand_ins) + ")");
+    check(longest <= 50, "a loaded mod's definition never waits more than 50 steps for its next look (" + std::to_string(longest) + ")");
+}
+
+// The client world only tries the store's lock. Steps that find it held end a pass late; the next one starts right after it.
+void client_steps(uint64_t n, bool held) {
+    for (uint64_t i = 0; i < n; ++i) {
+        KilnTickInfo t{};
+        t.size = sizeof t, t.world_kind = KILN_WORLD_CLIENT, t.step = ++step_now;
+        if (!held) {
+            kc::on_client_pre(&t, nullptr);
+            continue;
+        }
+        std::atomic<int> state{0};
+        std::thread other([&] {
+            std::lock_guard lock(kc::store_mutex());
+            state = 1;
+            while (state != 2) std::this_thread::yield();
+        });
+        while (state != 1) std::this_thread::yield();
+        kc::retry_kitbash(KILN_WORLD_CLIENT, kc::g_ws[KILN_WORLD_CLIENT], t.step, t.step % 50 == 7, true);
+        state = 2;
+        other.join();
+    }
+}
+void case_client_store_held() {
+    boot();
+    worlds(false, true);
+    for (int i = 0; i < 100; ++i) define_item(i, false);
+    kc::sync_world(KILN_WORLD_CLIENT, fake::client_world);
+    const auto done = [] {
+        size_t n = 0;
+        for (int i = 0; i < 100; ++i) n += resolved(fake::client_reg.get(id_of(i)));
+        return n;
+    };
+    client_steps((57 - step_now % 50 - 1) % 50 + 1 + 100, false);  // ends on a due step: a pass has begun
+    client_steps(20, true);
+    fake::model_served = true;  // nothing signals it
+    client_steps(52, false);
+    check(done() == 100, "20 steps found the store held: the pass ends 20 steps late, and the next starts right after it (" + std::to_string(done()) + " of 100)");
+}
+
 // A mod loaded during play: its items are new, its models are registered a moment later.
 void case_mod_loaded_during_play() {
     server_with(0, false);
@@ -1288,6 +1382,10 @@ int main() {
         {"placeholders: kiln.gamedata's definitions", &case_placeholder_clones},
 #endif
         {"other definitions: one per step", &case_others_by_time},
+        {"many definitions wait", &case_many_by_time},
+        {"many placeholders are served at once", &case_many_placeholders},
+        {"the longest wait between two looks", &case_longest_wait},
+        {"the client world finds the store held in a pass", &case_client_store_held},
         {"a mod loaded during play", &case_mod_loaded_during_play},
         {"a mod reloaded during play", &case_mod_reloaded_during_play},
         {"the missing mod is back", &case_mod_back},

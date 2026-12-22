@@ -4,9 +4,9 @@
 // placeholder_clear_programs), so the gem does nothing instead of acting as its base gem. The game, though, tries to spawn
 // a socketed gem's impact every step and logs "Gem has no valid Impcat Program assigned" each time while such a gem sits
 // in an impact slot (lab 2026-11-16: about one line a step). For Kiln's own trigger programs Kiln does better: when a
-// placeholder names one that no registered gem serves, Kiln serves it under its own owner; kiln.content's retry of the
-// placeholder's references (every ~2 s) resolves it, and the program runs and calls nothing (no registered gem is that
-// item: GemRegistry.Dispatch). A program a mod cooked itself stays none. docs/kiln/services/gems-new.md, "Unload".
+// placeholder names one that no registered gem serves, Kiln serves it under its own owner; kiln.content looks at the
+// placeholder's references again when kiln.assets serves something new (within 100 steps) and resolves it, and the program
+// runs and calls nothing (no registered gem is that item: GemRegistry.Dispatch). A program a mod cooked itself stays none. docs/kiln/services/gems-new.md, "Unload".
 namespace Kiln;
 
 internal static class GemPlaceholders

@@ -344,7 +344,8 @@ internal static unsafe class ItemRemap
         {
             var moved = NewContent.DefinitionsMoved(_kilnOnlyAt, out var now);
             if (!moved && !itemsChanged && _kilnOnlyDefs is { } last) return last;
-            var list = NewContent.Definitions().Where(d => d.Kind == ContentKind.Items && d.State is "registered" or "orphaned").ToList();
+            var list = NewContent.Definitions().Where(d => d.Kind == ContentKind.Items && d.State is "registered" or "orphaned")
+                .Select(d => d with { DefinitionJson = null }).ToList();  // the table needs the ids and names: no texts are kept
             (_kilnOnlyDefs, _kilnOnlyAt) = (list, now);
             return list;
         }

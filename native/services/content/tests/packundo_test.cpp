@@ -474,6 +474,21 @@ void export_fingerprint() {
     define(kA, item(kF, "Fir", "Transient"));
     define(kA, item(kF, "Fir", "Fir Board"));
     check(kc::nc_export_changes() != changes, "export progress: a body changed and restored between samples is still detectable");
+    {
+        // the item's mod is gone: Kiln's stand-in takes its place, and the mod's own item does when it is back
+        const uint64_t own = kc::nc_export_fingerprint();
+        kc::nc_packs_begin();
+        kc::nc_packs_end();
+        const uint64_t gone = kc::nc_export_fingerprint(), gone_changes = kc::nc_export_changes();
+        std::string stand_in = item(kF, "Fir", "Fir Board");
+        stand_in.insert(stand_in.size() - 1, R"(, "placeholder": {"mod": "a", "item": "Fir"})");
+        check(define(kA, stand_in) && def(kF)->placeholder, "fingerprint: F's stand-in");
+        check(kc::nc_export_fingerprint() != own && kc::nc_export_fingerprint() != gone && kc::nc_export_changes() != gone_changes,
+              "fingerprint: a stand-in moves it");
+        const auto back = kc::nc_export_changes();
+        check(define(kA, item(kF, "Fir", "Fir Board")) && !def(kF)->placeholder, "fingerprint: F itself again");
+        check(kc::nc_export_fingerprint() == own && kc::nc_export_changes() != back, "fingerprint: the mod's own item moves it back");
+    }
     const double t0 = cpu_seconds();
     constexpr int kReps = 20;
     uint64_t sink = 0;

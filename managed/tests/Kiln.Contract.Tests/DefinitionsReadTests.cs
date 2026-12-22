@@ -43,7 +43,9 @@ public sealed unsafe class DefinitionsReadTests : FakeTableTest
         content->Header = new ServiceHeader { Size = (uint)sizeof(ContentNative.Table), Version = 4 };
         content->Define = &FakeDefine;
         content->Definitions = &FakeDefinitions;
-        Serve(ContentNative.Service, content, typeof(Content), "_table");
+        // in place, not looked up: the lookup starts the service (Content.Init), which this table has no functions for. A run of
+        // this class alone would be the first to look it up.
+        Swap(typeof(Content), "_table", Box(content));
 
         var registry = Alloc<ContentSync.BalanceRevisionTable>();
         registry->Size = version >= 6 ? ContentSync.BalanceRevisionTable.SizeV6 : ContentSync.BalanceRevisionTable.SizeV5;

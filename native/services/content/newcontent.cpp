@@ -3160,11 +3160,13 @@ uint64_t g_tick_count[KILN_WORLD_KINDS] = {};
 
 // References that were not loaded when a clone was built (a mod's resource that kiln.assets registers later): the
 // definition's kitbash is applied again to the clones world `kind` may write (clone_writable); what resolves now is
-// written. A look is due every 50 steps and in the step a template clone went in. A definition whose mod is there is
-// looked at in that step when something moved that could serve it (RetrySeen), and else every 50 steps all the same, one
-// definition per step (more than 50 waiting: each in its turn). A placeholder is the stand-in of a mod that isn't loaded,
-// whose references name that mod's own files: it is looked at only when something moved, one per step, and once in
-// kSlowRetrySteps as a net. Walking all of them every 50 steps cost a hosted server's step 50-120 ms (2026-12-22).
+// written. A look is due every kRetrySteps and in the step a template clone went in. A definition whose mod is there is
+// tried in that step when something moved that could serve it (RetrySeen), and else every kRetrySteps all the same: not
+// every source moves a signal (a game resource or template loaded later, a manifest edited on a server that did not cook).
+// A placeholder is the stand-in of a mod that isn't loaded, whose references name that mod's own files: it is tried only
+// when something moved, and once in kSlowRetrySteps as a net. All but the tries in the look's own step go on a list that the
+// next steps work off in equal shares, however long it is, within kRetrySteps: nothing waits longer than when one step
+// walked them all, which cost a hosted server's step 50-120 ms (2026-12-22).
 // On that world's thread, from its Pre. Hosting, a clone the server world claimed (usually the one clone
 // both worlds have) is the server world's to write: the client world's retry leaves it, and the server world's resolves
 // the references in its own world (in one process both worlds see the same items, and refs.cpp's other sources are
@@ -3172,15 +3174,15 @@ uint64_t g_tick_count[KILN_WORLD_KINDS] = {};
 // world's clone keeps what the server world can resolve). Nothing is handed from one world's thread to the other's:
 // each world finds, checks and writes in one store_mutex hold, against the definition's current clones, so a clone of
 // an older version or an earlier session is never written.
-constexpr uint64_t kSlowRetrySteps = 3000;
+constexpr uint64_t kRetrySteps = 50, kSlowRetrySteps = 3000;
 
-// The definitions one world kind still looks at, one per step (its thread only): listed when a look is due and the last
-// list is done.
+// The definitions one world kind still tries (its thread only): listed when a look is due and the last list is done.
 struct RetryList {
     uint32_t session = 0;
     std::vector<DefPtr> defs;
-    size_t next = 0;
-    bool owed = false;  // a look was due while the store was held (try_only)
+    size_t next = 0, share = 0;  // the first one not tried yet, and how many a step tries
+    bool owed = false;           // a look was due while the store was held (try_only) or the last list was not done
+    bool done() const { return next >= defs.size(); }
 };
 RetryList g_retry[KILN_WORLD_KINDS];
 
@@ -3200,13 +3202,13 @@ bool asset_generation(uint64_t* out) {
     return *out != 0;
 }
 
-// Returns false when the store was held (try_only): the next step looks again.
-bool retry_kitbash(uint32_t kind, WorldState& ws, uint64_t step, bool due, bool try_only = false) {
-    if (!g_any_kitbash_retry.load(std::memory_order_acquire) || !assets_api()) return true;
+// try_only: the store may be held by another thread; then the next step goes on.
+void retry_kitbash(uint32_t kind, WorldState& ws, uint64_t step, bool due, bool try_only = false) {
+    if (!g_any_kitbash_retry.load(std::memory_order_acquire) || !assets_api()) return;
     RetryList& list = g_retry[kind];
     if (list.session != ws.session) list = RetryList{ws.session};
     const bool look = due || list.owed;
-    if (!look && list.next >= list.defs.size()) return true;  // most steps: nothing to do, and no lock taken
+    if (!look && list.done()) return;  // most steps: nothing to do, and no lock taken
     KilnSessionInfo si{};
     si.size = sizeof si;
     const uint32_t server_now = g_api->session(&si) == KILN_OK ? si.sessions[KILN_WORLD_SERVER] : 0;  // 0: claims hold
@@ -3224,14 +3226,14 @@ bool retry_kitbash(uint32_t kind, WorldState& ws, uint64_t step, bool due, bool 
         if (try_only) {
             if (!lock.try_lock()) {
                 list.owed = look;
-                return false;
+                return;
             }
         } else {
             lock.lock();
         }
         if (look) {
-            list.owed = false;
-            const bool refill = list.next >= list.defs.size();
+            const bool refill = list.done();
+            list.owed = !refill;  // steps that found the store held: the next list starts as soon as this one is done
             if (refill) list.defs.clear(), list.next = 0;
             const uint64_t now = GetTickCount64();
             bool any = false;
@@ -3247,21 +3249,28 @@ bool retry_kitbash(uint32_t kind, WorldState& ws, uint64_t step, bool due, bool 
                 }
                 // a loaded mod's models come as soon as they can: all of them in this step
                 if (moved && !waits) todo.push_back(d);
-                else if (refill && (moved || again)) list.defs.push_back(d);
+                if (refill && (moved || again)) list.defs.push_back(d);
+            }
+            if (refill) {
+                // Each keeps its place or moves forward, so none waits more than kRetrySteps from one try to the next: loaded
+                // mods first, and a share that doesn't shrink with the list while any waits.
+                std::stable_partition(list.defs.begin(), list.defs.end(), [](const DefPtr& d) { return !d->placeholder; });
+                const size_t share = (list.defs.size() + kRetrySteps - 1) / kRetrySteps;
+                list.share = share ? std::max(share, list.share) : 0;
             }
             if (!any) g_any_kitbash_retry.store(false, std::memory_order_release);
         }
-        if (list.next < list.defs.size()) todo.push_back(list.defs[list.next++]);
+        for (size_t n = 0; n < list.share && !list.done(); ++n) todo.push_back(list.defs[list.next++]);
     }
-    if (todo.empty()) return true;
-    const std::vector<uintptr_t> all = world_items(ws);
+    if (todo.empty()) return;
+    const std::vector<uintptr_t>& all = world_items(ws);  // nothing below adds an item to the world
     for (const DefPtr& dp : todo) {
         Def& d = *dp;
         std::unique_lock lock(store_mutex(), std::defer_lock);
         if (try_only) {
             if (!lock.try_lock()) {
-                list.owed = true;
-                return false;
+                list.owed = true;  // what is left of todo is still due then
+                return;
             }
         } else {
             lock.lock();
@@ -3305,7 +3314,6 @@ bool retry_kitbash(uint32_t kind, WorldState& ws, uint64_t step, bool due, bool 
         }
         d.kitbash_retry = any_retry(d.clones);
     }
-    return true;
 }
 
 // A template clone went into a world's table since this kind of world last looked: what named it can resolve now.
@@ -3333,7 +3341,7 @@ void world_tick(uint32_t kind, uintptr_t world, uint64_t step) {
     if (step % 25 == 24) probe_owners(kind);
     laps.lap(g_part_owners);
     const bool fresh = templates_changed(kind);
-    if (g_ws[kind].world == world && g_ws[kind].ireg) retry_kitbash(kind, g_ws[kind], step, fresh || step % 50 == 7);
+    if (g_ws[kind].world == world && g_ws[kind].ireg) retry_kitbash(kind, g_ws[kind], step, fresh || step % kRetrySteps == 7);
     laps.lap(g_part_kitbash);
 }
 
@@ -4654,7 +4662,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo* t, void*) {
     const bool fresh = templates_changed(KILN_WORLD_CLIENT);
     // its own clones only: a clone the hosted server world has is written in the server world's Pre (retry_kitbash)
     if (g_ws[KILN_WORLD_CLIENT].world == w && g_ws[KILN_WORLD_CLIENT].ireg)
-        retry_kitbash(KILN_WORLD_CLIENT, g_ws[KILN_WORLD_CLIENT], t->step, fresh || t->step % 50 == 7, true);
+        retry_kitbash(KILN_WORLD_CLIENT, g_ws[KILN_WORLD_CLIENT], t->step, fresh || t->step % kRetrySteps == 7, true);
     else if (fresh)
         g_retry[KILN_WORLD_CLIENT].owed = true;
     if (t->step % 25 == 24 && !g_api->world(KILN_WORLD_SERVER)) probe_owners(KILN_WORLD_CLIENT);
