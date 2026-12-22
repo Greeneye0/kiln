@@ -47,6 +47,8 @@
 .deck .k-mi-buttons { align-items: center; }
 .deck .k-mi-badge { display: inline-flex; align-items: center; padding: .25rem .6875rem; border-radius: 999px; font-size: .9375rem; font-weight: 500; white-space: nowrap; color: #ffca78; background: rgba(252, 186, 58, .08); border: 1px solid rgba(255, 197, 86, .3); }
 .deck .k-mi-wrap { white-space: normal; }
+/* (what is in it lines up as the dialog's own buttons do) */
+.deck .k-mi-list-buttons { display: contents; }
 
 /* a mod's page in the Classic look (the other look has its rules in ../deck/deck.css) */
 .deck:not([data-look="new"]) .deck-nl-details-head { display: flex; align-items: center; gap: 1rem; }

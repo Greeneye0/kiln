@@ -1,22 +1,26 @@
 // The one button a mod without Update can have, in the windows.
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import * as commands from "../api/commands";
 import { useT } from "../i18n";
 import { safeExternalUrl } from "../pages/mods/details";
 import { checkNow } from "../shell/modUpdates";
 import { Button, toast } from "../ui";
 import { keyOf, type Blocked } from "./api";
-import { closeWindow, manage, type Target } from "./flows";
+import { askPage, closeWindow, manage, type Target } from "./flows";
 import { useOnDeck } from "./Frame";
 
-/** `all`: every mod the button is for, when one line stands for many. `first`: the Deck's page starts on the button. */
-export function BlockedActions({ at, blocked: b, all = [b], onChecked, first }: { at: Target; blocked: Blocked; all?: Blocked[]; onChecked?: () => void; first?: boolean }) {
+/** `all`: every mod the button is for, when one line stands for many. `first`: the Deck's page starts on the button.
+ *  `moved`: its update source moved, which another check does not change: on the Deck the mod's page has the button. */
+export function BlockedActions({ at, blocked: b, all = [b], onChecked, first, moved }: {
+  at: Target; blocked: Blocked; all?: Blocked[]; onChecked?: () => void; first?: boolean; moved?: boolean;
+}) {
   const t = useT();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const deck = useOnDeck();
+  const { pathname } = useLocation();
   const [busy, setBusy] = useState(false);
   const open = useRef(true);
   useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
@@ -29,7 +33,11 @@ export function BlockedActions({ at, blocked: b, all = [b], onChecked, first }: 
   const go = (to: string) => { closeWindow(); navigate(to); };
   const start = first ? { "data-deck-autofocus": "" } : {};
   const button =
-    b.why === "not-checked" ? <Button {...start} size="s" loading={busy} onClick={() => then(checkNow(qc, all.map(keyOf)))}>{t("modInstall.checkAgain")}</Button>
+    deck && moved ? <Button size="s" onClick={() => {
+      if (!/^\/deck(\/mods)?\/?$/.test(pathname)) navigate("/deck/mods");
+      askPage(keyOf(b));
+    }}>{t("newLook.deck.modDetails")}</Button>
+    : b.why === "not-checked" ? <Button {...start} size="s" loading={busy} onClick={() => then(checkNow(qc, all.map(keyOf)))}>{t("modInstall.checkAgain")}</Button>
     : b.why === "needs-newer-kiln" && b.kiln ? <Button {...start} size="s" onClick={() => go(b.kiln === "game" ? (deck ? "/deck/kiln" : "/runtime") : deck ? "/deck/settings" : "/settings#updates")}>{t("modInstall.updateKiln")}</Button>
     : b.why === "pinned" ? <Button {...start} size="s" loading={busy} onClick={() => then(manage(qc, at.profile, b, true))}>{t("modInstall.manageMyself")}</Button>
     : page && (b.why === "no-checksum" || b.why === "not-premium" || b.why === "unavailable")

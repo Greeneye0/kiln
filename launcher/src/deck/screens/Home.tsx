@@ -35,7 +35,7 @@ import { crossEngineNames, displayRows, rowLabel, rowSide, type ModRow } from ".
 import { availableUpdate, countAvailableUpdates, modUpdatesQueryOptions, openUpdatePage, statusOf } from "../../shell/modUpdates";
 import { useNewLook } from "../../shell/newLook";
 import { notifyActivation } from "../../shell/notices";
-import { DeckModUpdate, deckPageActions, DeckUpdateList, useModInstall, type ModInstall } from "../../modInstall";
+import { DeckModUpdate, deckPageActions, DeckUpdateList, useAskedPage, useModInstall, type ModInstall } from "../../modInstall";
 import { savesSwap, swapQuestion, swapResult, type SavesSwap } from "../../shell/profileSwap";
 import { isDefaultProfile, useMods } from "../../shell/useMods";
 import { extractModDetails, safeExternalUrl } from "../../pages/mods/details";
@@ -234,7 +234,9 @@ export default function Home() {
     [newLook, updates.data, mods.rows, mi]);
   const [updatesOpen, setUpdatesOpen] = useState(false);
   const focusedMod = focusModKey ? visibleRows.find((r) => r.key === focusModKey) ?? null : null;
-  const detailMod = detailModKey ? visibleRows.find((r) => r.key === detailModKey) ?? null : null;
+  const detailMod = detailModKey ? visibleRows.find((r) => r.key === detailModKey) ?? mods.rows.find((r) => r.key === detailModKey) ?? null : null;
+  // (the Classic look's Home has no page of a mod: Mods has)
+  useAskedPage((key) => { if (newLook) setDetailModKey(key); else nav("/deck/mods"); return newLook; });
   const actions: DeckAction[] = [];
   // (33.12) Help left the LB/RB bar in Hearth Dusk: View opens it, and the hint bar says so on Home
   if (newLook) actions.push({ button: "select", label: t("newLook.toolsHelp"), run: () => nav("/deck/help") });
@@ -273,7 +275,7 @@ export default function Home() {
       {open === "share" && mods.profileId && <DeckShareDialog profileId={mods.profileId} profileName={mods.summary?.name ?? mods.profileId} onClose={() => setOpen(null)} />}
       {open === "code" && <DeckCodeDialog onClose={() => setOpen(null)} />}
       {sfOpen && <SfStartupDialog note={sfOpen} onClose={() => setSfOpen(null)} />}
-      {updatesOpen && mi && <DeckUpdateList mi={mi} rows={mods.rows} onClose={() => setUpdatesOpen(false)} />}
+      {updatesOpen && mi && <DeckUpdateList mi={mi} rows={mods.rows} onPage={(r) => setDetailModKey(r.key)} onClose={() => setUpdatesOpen(false)} />}
       {swapAsk && (
         <Dialog name="profile-swap" title={t("newLook.profiles.askTitle", { name: swapAsk.p.name })} onClose={() => setSwapAsk(null)} backLabel={t("common.cancel")}
           buttons={<>

@@ -8,6 +8,8 @@ export const DeckAutoUpdateRows: typeof On.DeckAutoUpdateRows = () => null;
 export const DeckModUpdate: typeof On.DeckModUpdate = () => null;
 export const DeckUpdateButtons: typeof On.DeckUpdateButtons = () => null;
 export const DeckUpdateList: typeof On.DeckUpdateList = () => <></>;
+export const DeckUpdatesWatcher: typeof On.DeckUpdatesWatcher = () => null;
+export const useAskedPage: typeof On.useAskedPage = () => {};
 export const deckPageActions: typeof On.deckPageActions = () => [];
 export const deckHasPage: typeof On.deckHasPage = () => false;
 export const deckRowWords: typeof On.deckRowWords = () => [];

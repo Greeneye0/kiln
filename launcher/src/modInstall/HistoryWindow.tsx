@@ -29,7 +29,9 @@ export function HistoryWindow({ win }: { win: Extract<Win, { kind: "history" }> 
   }, [q.data, told, qc]);
 
   return (
-    <Frame onClose={closeWindow} title={t("modInstall.history.title")} width={600} footer={<Button onClick={closeWindow}>{t("common.done")}</Button>}>
+    <Frame onClose={closeWindow} title={t("modInstall.history.title")} width={600}
+      // (the Deck starts here: its first press must not take an update back)
+      footer={<Button data-deck-autofocus="" onClick={closeWindow}>{t("common.done")}</Button>}>
       <div className="k-mi" data-testid="history-window">
         {q.isPending && <p className="k-mi-wait"><Spinner /></p>}
         {q.error && <p className="k-mi-bad" role="alert">{errorText(q.error)}</p>}
@@ -42,6 +44,7 @@ export function HistoryWindow({ win }: { win: Extract<Win, { kind: "history" }> 
                   <p key={`${c.kind}/${c.id}`}>{e.names[i] ?? c.id} <code className="k-mono">{c.from.version === c.to.version ? c.to.version : `${c.from.version} → ${c.to.version}`}</code></p>
                 ))}
                 {e.added.map((a) => <p key={`${a.kind}/${a.id}`}>{t("modInstall.history.added", { name: library.data?.find((l) => l.kind === a.kind && l.id === a.id)?.name ?? a.id })} <code className="k-mono">{a.version}</code></p>)}
+                {!e.undone && e.notes.map((n) => <p key={n} className="k-mi-note" data-testid="history-note">{n}</p>)}
                 <p className="k-hint">{fmtTime(e.at)}</p>
               </div>
               {e.undone ? <span className="k-muted">{t("modInstall.history.undone")}</span>

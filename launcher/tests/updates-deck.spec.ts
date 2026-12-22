@@ -41,10 +41,22 @@ async function home(page: Page) {
 
 const emit = (page: Page, event: Record<string, unknown>) =>
   page.evaluate((e) => (window as unknown as W).__kilnMock.emit("kiln://gamepad", { ...e, device: "event9" }), event);
-/** A press and release, as src-tauri/src/deck/gamepad.rs emits them. */
-async function pad(page: Page, button: string) {
+/** A press and release at once, as src-tauri/src/deck/gamepad.rs emits them: a press too many. */
+async function tap(page: Page, button: string) {
   await emit(page, { kind: "button", button, pressed: true, repeat: false });
   await emit(page, { kind: "button", button, pressed: false, repeat: false });
+  await page.waitForTimeout(60);
+}
+/** A press by someone who has seen what is there: right after a change these dialogs take none (src/deck/settle.ts). */
+async function pad(page: Page, button: string) {
+  if (["a", "x", "y"].includes(button)) await page.waitForTimeout(500);
+  await tap(page, button);
+}
+/** A held down for `ms`. */
+async function holdA(page: Page, ms: number) {
+  await emit(page, { kind: "button", button: "a", pressed: true, repeat: false });
+  await page.waitForTimeout(ms);
+  await emit(page, { kind: "button", button: "a", pressed: false, repeat: false });
   await page.waitForTimeout(60);
 }
 /** The right stick held down for a moment: the reader sends its place again and again while it is held. */
@@ -331,7 +343,7 @@ test("an update that fails says why over where it was asked for, with the focus 
   expect(await versionOf(page, "weather-plus")).toBe("1.5.0");
 });
 
-test("with the game open an update waits: Cancel stands where Update was", async ({ page }) => {
+test("with the game open an update waits, with Cancel on the page and in the list", async ({ page }) => {
   await open(page, { clean: true, seed: { running: true } });
   await modsScreen(page);
   await openMod(page, "new-items");
@@ -340,11 +352,15 @@ test("with the game open an update waits: Cancel stands where Update was", async
   await expect(update).toBeFocused();
   await pad(page, "a");
   await expect(waiting).toContainText("Ready. It goes in when you close the game.");
-  await expect(onPage(page, "mi-cancel")).toBeFocused();
+  await expect(toast(page, "New Items 1.1.0 · Ready.")).toBeVisible();
+  // the next press must not take back what the last one asked for, and the other way round
+  await expect(onPage(page, "mi-choice-ask")).toBeFocused();
+  await seek(page, id("mi-cancel"));
   await pad(page, "a");
   await expect(waiting).toHaveCount(0);
-  await expect(update).toBeFocused();
+  await expect(onPage(page, "mi-choice-ask")).toBeFocused();
   expect(await calls(page, "mod_updates_cancel")).toHaveLength(1);
+  await seek(page, id("mi-update"));
   await pad(page, "a");
   await expect(waiting).toBeVisible();
   await pad(page, "b");
@@ -369,7 +385,8 @@ test("with the game open an update waits: Cancel stands where Update was", async
   await expect(notice(page)).toContainText("New Items 1.1.0");
   await pad(page, "b");
   await expect(notice(page)).toHaveCount(0);
-  await expect(list(page).locator(":focus")).toHaveCount(1);
+  // its row is gone: the focus is on the one that took its place
+  await expect(list(page).locator(id("up-kiln/weather-plus"))).toBeFocused();
 });
 
 // ---------------------------------------------------------------- what changed, Undo
@@ -389,7 +406,9 @@ test("Undo asks about changed data: keep today's, or use the data from before", 
   await seek(page, id("mods-what-changed"));
   await pad(page, "a");
   await expect(win(page).getByTestId("history-entry")).toHaveCount(2);
-  await expect(win(page).getByRole("button", { name: "Undo: Weather Plus" })).toBeFocused();
+  const done = win(page).getByRole("button", { name: "Done" });
+  await expect(done).toBeFocused();
+  await seek(page, '[aria-label="Undo: Weather Plus"]');
   await pad(page, "a");
   const keep = win(page).getByRole("radio", { name: "Keep today's data" });
   const before = win(page).getByRole("radio", { name: /Use the data from before/ });
@@ -408,7 +427,8 @@ test("Undo asks about changed data: keep today's, or use the data from before", 
   // the other one: B leaves it, then again, keeping today's data
   await pad(page, "a");
   await expect(win(page).getByTestId("history-entry").filter({ hasText: "Weather Plus" })).toContainText("Undone");
-  await expect(win(page).getByRole("button", { name: "Undo: New Items" })).toBeFocused();
+  await expect(done).toBeFocused();
+  await seek(page, '[aria-label="Undo: New Items"]');
   await pad(page, "a");
   await expect(keep).toBeFocused();
   await expect(hint(page, "b")).toContainText("Cancel");
@@ -417,6 +437,7 @@ test("Undo asks about changed data: keep today's, or use the data from before", 
   await expect.poll(() => focused(page)).toBe("mods-what-changed");
   expect(await versionOf(page, "new-items")).toBe("1.1.0");
   await pad(page, "a");
+  await seek(page, '[aria-label="Undo: New Items"]');
   await pad(page, "a");
   await expect(keep).toBeChecked();
   await seek(page, '[data-testid="undo-go"]');
@@ -437,6 +458,125 @@ test("mods set to Automatic go in after the daily check, and the Mods screen say
   await expect(win(page).getByTestId("history-entry")).toContainText("New Items");
   await pad(page, "b");
   await expect(page.getByTestId("update-news")).toHaveCount(0);
+});
+
+const NOTE = "Couldn't switch it on in the game: the disk is full.";
+
+test("what the player has to know about an update opens with it, and stands under it in What changed", async ({ page }) => {
+  await open(page, { mods: { "kiln/new-items": { note: NOTE, undoNote: "Its settings stay as they are." } } });
+  await modsScreen(page);
+  await openMod(page, "new-items");
+  await pad(page, "a");
+  await expect(win(page).getByTestId("result-updated")).toContainText(NOTE);
+  await expect(win(page).getByRole("button", { name: "Done" })).toBeFocused();
+  // over the page it was asked for from, and back to it
+  await pad(page, "a");
+  await expect(win(page)).toHaveCount(0);
+  await expect(onPage(page, "mi-choice-ask")).toBeFocused();
+  await pad(page, "b");
+  await seek(page, id("mods-what-changed"));
+  await pad(page, "a");
+  await expect(win(page).getByTestId("history-note")).toHaveText(NOTE);
+  await seek(page, '[aria-label="Undo: New Items"]');
+  await pad(page, "a");
+  // a notice over the window: OK gives the focus back to it
+  await expect(notice(page)).toContainText("Its settings stay as they are.");
+  await expect(notice(page).getByRole("button")).toHaveCount(1);
+  await pad(page, "a");
+  await expect(notice(page)).toHaveCount(0);
+  await expect(win(page).getByRole("button", { name: "Done" })).toBeFocused();
+  await expect(win(page).getByTestId("history-note")).toHaveCount(0);
+});
+
+test("an automatic update with something to know interrupts nothing: What changed says it", async ({ page }) => {
+  await page.addInitScript(() => { (window as unknown as W).__kilnDailyMs = 1500; });
+  await open(page, { seed: { automatic: true, choices: { "kiln/new-items": "automatic" } }, mods: { "kiln/new-items": { note: NOTE } } });
+  await expect.poll(() => versionOf(page, "new-items"), { timeout: 20_000 }).toBe("1.1.0");
+  await tab(page, "mods");
+  await expect(page.getByTestId("update-news")).toHaveText("1 mod was updated.");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await seek(page, id("mods-what-changed"));
+  await pad(page, "a");
+  await expect(win(page).getByTestId("history-note")).toHaveText(NOTE);
+});
+
+// ---------------------------------------------------------------- a press too many
+
+test("a press too many does nothing: a second A never updates, undoes or cancels something else", async ({ page }) => {
+  await open(page, { clean: true, mods: { "kiln/big-stacks": { offer: "9.0.0" } } });
+  await expect(page.locator(id("home-health"))).toContainText("3 updates", { timeout: 15_000 });
+  // onto the tile, then A again and again: the list opens and nothing in it is pressed
+  await seek(page, id("home-health"));
+  for (let i = 0; i < 6; i++) await tap(page, "a");
+  await expect(list(page)).toBeVisible();
+  await expect(win(page)).toHaveCount(0);
+
+  // X twice: Update all opens and does not start
+  await pad(page, "x");
+  for (let i = 0; i < 6; i++) await tap(page, "x");
+  await expect(win(page).getByTestId("update-go")).toBeFocused();
+  for (let i = 0; i < 3; i++) await tap(page, "a");
+  expect(await calls(page, "mod_updates_update")).toEqual([]);
+  await pad(page, "b");
+
+  // one row's update: while it works and when its row is gone, more presses update no other mod
+  await seek(page, id("up-kiln/big-stacks"));
+  await page.waitForTimeout(500);
+  await tap(page, "a");
+  await expect(hint(page, "a")).toHaveCount(0);
+  for (let i = 0; i < 25 && (await list(page).locator(id("up-kiln/big-stacks")).count()); i++) await tap(page, "a");
+  for (let i = 0; i < 4; i++) await tap(page, "a");
+  await expect.poll(() => versionOf(page, "big-stacks")).toBe("9.0.0");
+  await expect.poll(() => at(page, '[data-deck-id^="up-"]')).toBe(true);
+  expect(await calls(page, "mod_updates_update")).toHaveLength(1);
+  expect(await versionOf(page, "new-items")).toBe("1.0.0");
+  expect(await versionOf(page, "weather-plus")).toBe("1.4.2");
+
+  // with the game open: the row that says Cancel now is not canceled by the press after Update
+  await page.evaluate(() => (window as unknown as W).__kilnInstallMock.running(true));
+  await seek(page, id("up-kiln/new-items"));
+  await page.waitForTimeout(500);
+  await tap(page, "a");
+  await expect(list(page).locator(id("up-kiln/new-items"))).toContainText("Ready.");
+  for (let i = 0; i < 4; i++) await tap(page, "a");
+  expect(await calls(page, "mod_updates_cancel")).toEqual([]);
+});
+
+test("Undo once: the focus goes to Done, not to the next Undo", async ({ page }) => {
+  await open(page);
+  await modsScreen(page);
+  await seek(page, id("mods-update-all"));
+  await pad(page, "a");
+  await expect(win(page).getByTestId("update-go")).toBeFocused();
+  await pad(page, "a");
+  await expect(win(page).getByTestId("result-updated")).toBeVisible();
+  await pad(page, "b");
+  // Update all is gone, and What changed stands in for it
+  await expect.poll(() => focused(page)).toBe("mods-what-changed");
+  await pad(page, "a");
+  await seek(page, '[aria-label^="Undo: "]');
+  await page.waitForTimeout(500);
+  for (let i = 0; i < 6; i++) await tap(page, "a");
+  await expect(win(page).getByRole("button", { name: "Done" })).toBeFocused();
+  await page.waitForTimeout(500);
+  expect(await calls(page, "mod_updates_undo")).toHaveLength(1);
+});
+
+test("Y and X in the list act on the row that has the focus, and on the Mods screen X is Remove only on a row", async ({ page }) => {
+  await open(page, { clean: true });
+  await expect(page.locator(id("home-health"))).toContainText("2 updates", { timeout: 15_000 });
+  await openList(page);
+  await expect(hint(page, "y")).toHaveCount(0);
+  await seek(page, id("up-kiln/new-items"));
+  await expect(hint(page, "y")).toContainText("What's new");
+  await seek(page, id("updates-all"));
+  await expect(hint(page, "y")).toHaveCount(0);
+  await pad(page, "b");
+  await modsScreen(page);
+  await seek(page, id("mod-kiln-new-items"));
+  await expect(hint(page, "x")).toContainText("Remove");
+  await seek(page, id("mods-update-all"));
+  await expect(hint(page, "x")).toHaveCount(0);
 });
 
 // ---------------------------------------------------------------- settings
@@ -516,10 +656,12 @@ test("a mod without an update says why, and its one button has the focus", async
   await expect(modPage(page)).toContainText("Updates with Starter Pack");
   await seek(page, id("mi-manage"));
   await pad(page, "a");
-  await expect(onPage(page, "mi-let-pack")).toBeFocused();
   await expect(onPage(page, "mi-update")).toHaveText("Update 9.0.0");
+  await expect(onPage(page, "mi-let-pack")).not.toBeFocused();
+  await seek(page, id("mi-let-pack"));
   await pad(page, "a");
-  await expect(onPage(page, "mi-manage")).toBeFocused();
+  await expect(onPage(page, "mi-manage")).toBeVisible();
+  await expect(modPage(page).locator(":focus")).toHaveCount(1);
   await expect(onPage(page, "mi-update")).toHaveCount(0);
   expect((await calls(page, "mod_updates_manage")).map((c) => c.args.on)).toEqual([true, false]);
   await pad(page, "b");
@@ -556,15 +698,52 @@ test("a mod whose update source moved: its page names the new place, and the con
   await expect(blocked).toContainText("example-org/new-items");
   // a yes to a new source is not under the thumb when the page opens
   await expect(onPage(page, "mi-choice-ask")).toBeFocused();
-  await answers(page, "new-items", {}); // what the check says once the yes is in
   await seek(page, id("mi-new-source"));
+  await expect(hint(page, "a")).toContainText("Hold");
+  // it takes a held A: a press, or two, change nothing
   await pad(page, "a");
+  await tap(page, "a");
+  await holdA(page, 600);
+  await expect(onPage(page, "mi-new-source")).toBeVisible();
+  const confirms = () => page.evaluate(() => (window as unknown as { __kilnUpdatesMock: { calls: () => { source?: unknown }[] } }).__kilnUpdatesMock.calls().filter((c) => c.source).length);
+  expect(await confirms()).toBe(0);
+  await answers(page, "new-items", {}); // what the check says once the yes is in
+  await holdA(page, 1400);
   await expect(toast(page, "The new source is accepted")).toBeVisible();
   await expect(onPage(page, "mi-update")).toHaveText("Update 1.1.0");
   await expect(blocked).toHaveCount(0);
   await expect(onPage(page, "mi-choice-ask")).toBeFocused();
   const asked = await page.evaluate(() => (window as unknown as { __kilnUpdatesMock: { calls: () => unknown[] } }).__kilnUpdatesMock.calls());
   expect(asked).toContainEqual({ source: { action: "confirm", kind: "kiln", id: "new-items" } });
+});
+
+test("a moved source in the list and in Update all: A opens the mod's page, where the button is", async ({ page }) => {
+  await open(page, { clean: true });
+  await expect(page.locator(id("home-health"))).toContainText("2 updates", { timeout: 15_000 });
+  await sourceMoved(page, "new-items");
+  await expect(page.locator(id("home-health"))).toContainText("1 update");
+  await openList(page);
+  const line = list(page).locator(id("up-kiln/new-items"));
+  await expect(line).toContainText("The update source of New Items has moved. It has to be confirmed first.");
+  await seek(page, id("up-kiln/new-items"));
+  await expect(hint(page, "a")).toContainText("Details");
+  await pad(page, "a");
+  await expect(modPage(page)).toContainText("example-org/new-items");
+  await expect(onPage(page, "mi-choice-ask")).toBeFocused();
+  await pad(page, "b");
+  await expect(line).toBeFocused();
+
+  await pad(page, "x");
+  const blocked = win(page).getByTestId("update-blocked").filter({ hasText: "The update source of New Items has moved." });
+  await expect(blocked.getByRole("button")).toHaveText("Details");
+  await seek(page, '[data-testid="update-blocked"] .k-mi-actions button');
+  await pad(page, "a");
+  await expect(win(page)).toHaveCount(0);
+  await expect(onPage(page, "mi-new-source")).toBeVisible();
+  await expect(onPage(page, "mi-choice-ask")).toBeFocused();
+  await pad(page, "b");
+  await expect(modPage(page)).toHaveCount(0);
+  await expect(list(page).locator(":focus")).toHaveCount(1);
 });
 
 test("nothing to update: no badge, no button, and Home's count leads to Mods", async ({ page }) => {
@@ -714,7 +893,8 @@ async function language(page: Page, tag: string) {
   await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toBe(tag);
 }
 
-for (const [width, height] of [[1280, 800], [1920, 1080]] as const) for (const tag of ["en", "de", "fr"]) {
+// (the languages with the longest words at the Deck's own size)
+for (const [width, height, tag] of [[1280, 800, "en"], [1280, 800, "de"], [1280, 800, "fr"], [1280, 800, "ru"], [1920, 1080, "en"], [1920, 1080, "de"]] as const) {
   test(`pictures of every screen, ${width}x${height}, ${tag}`, async ({ page }) => {
     test.skip(process.env.SHOTS === "0");
     test.setTimeout(150_000);
@@ -803,6 +983,10 @@ for (const [width, height] of [[1280, 800], [1920, 1080]] as const) for (const t
     await tab(page, "mods");
     await openMod(page, "new-items");
     await shot("page-new-source");
+    await closePage();
+    await tab(page, "home");
+    await openList(page);
+    await shot("list-new-source");
   });
 }
 

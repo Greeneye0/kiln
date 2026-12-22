@@ -156,7 +156,7 @@ function BlockedItem({ at, blocked: b, moved, onChecked }: { at: UpdateWin["at"]
       <p>{blockedSentence(t, b, moved)}</p>
       {b.why === "needs-newer-kiln" && b.kiln === null && <p className="k-hint">{t("modInstall.noKilnYet")}</p>}
       {b.why === "unavailable" && <p className="k-hint">{b.message}</p>}
-      <BlockedActions at={at} blocked={b} onChecked={onChecked} />
+      <BlockedActions at={at} blocked={b} moved={moved} onChecked={onChecked} />
     </li>
   );
 }
@@ -355,7 +355,7 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
                     {said.detail && <p className="k-hint">{said.detail}</p>}
                     <div className="k-mi-actions">
                       {retry && <Button size="s" data-deck-autofocus="" loading={busy === f.group} disabled={waits(f.group)} onClick={() => void again(f, null)}>{t("modInstall.tryAgain")}</Button>}
-                      {asks && <Button size="s" data-deck-autofocus="" loading={busy === f.group} disabled={waits(f.group)} onClick={() => void again(f, questionAbout(f))}>{t("modInstall.result.updateAnyway")}</Button>}
+                      {asks && <Button size="s" loading={busy === f.group} disabled={waits(f.group)} onClick={() => void again(f, questionAbout(f))}>{t("modInstall.result.updateAnyway")}</Button>}
                       {f.api && f.kiln && (
                         <BlockedActions at={at} blocked={{ kind: "kiln", id: f.group, name: f.names.join(", "), version: null, why: "needs-newer-kiln", message: "", api: f.api, pageUrl: null, kiln: f.kiln }} />
                       )}

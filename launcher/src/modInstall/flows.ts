@@ -35,6 +35,8 @@ interface Store {
   /** `<profile>/<kind>/<id>`: what its row is doing. */
   busy: Record<string, "checking" | "updating">;
   work: Work | null;
+  /** The mod whose page a window on the Deck asked for (DeckUpdates.tsx useAskedPage). */
+  page: string | null;
   show: (win: Win | null) => void;
   /** Changes the result in the open window `seq`. False: that window is closed. */
   patch: (seq: number, change: (was: Ended) => Ended) => boolean;
@@ -46,6 +48,7 @@ export const useModInstallStore = create<Store>((set, get) => ({
   seq: 0,
   busy: {},
   work: null,
+  page: null,
   show: (win) => set((s) => ({ win, seq: s.seq + 1 })),
   patch: (seq, change) => {
     const { win, seq: now } = get();
@@ -62,6 +65,12 @@ export const useModInstallStore = create<Store>((set, get) => ({
 const store = () => useModInstallStore.getState();
 export const openWindow = (win: Win) => store().show(win);
 export const closeWindow = () => store().show(null);
+/** From a window to a mod's page (the Deck). */
+export const askPage = (mod: string) => { closeWindow(); useModInstallStore.setState({ page: mod }); };
+
+/** The Deck's bar shows a message's title alone, and not for long: what the player has to read opens as a dialog there
+ *  (`ms: 0`), and a message with nothing more to say has no buttons to keep it up. */
+const onDeck = () => !!document.querySelector("[data-deck-root]");
 
 export const ROWS_KEY = "mod_updates_rows";
 
@@ -95,23 +104,30 @@ function sayUpdated(qc: QueryClient, at: Target, done: Switched[], keepsNone = f
   const actions = keepsNone || !last.length ? undefined
     : last.length === 1 ? [undoAction(() => void goBack(qc, at, last[0].history))]
       : [{ label: t("modInstall.history.open"), onClick: () => openWindow({ kind: "history", at }) }];
-  toast.ok(title, done.map(notesOf).filter(Boolean).join(" ") || undefined, { actions });
+  const notes = done.map(notesOf).filter(Boolean).join(" ") || undefined;
+  toast.ok(title, notes, onDeck() ? (notes ? { actions, ms: 0 } : {}) : { actions });
 }
 
 /** "Ready. It goes in when you close the game.", with Cancel. */
 function sayWaiting(qc: QueryClient, waiting: Ready[]) {
-  for (const r of waiting)
-    toast.info(t("modInstall.waiting"), r.mods.map((m) => `${m.name} ${m.to.version}`).join(", "),
+  for (const r of waiting) {
+    const names = r.mods.map((m) => `${m.name} ${m.to.version}`).join(", ");
+    // (there the mod's page and its row have the Cancel)
+    if (onDeck()) toast.info(`${names} · ${t("modInstall.waiting")}`);
+    else toast.info(t("modInstall.waiting"), names,
       { actions: [{ label: t("common.cancel"), onClick: () => void cancelWaiting(qc, r.profile, r.group) }] });
+  }
 }
 
 /** How many mods did not go in. */
 export const notUpdated = (outcomes: Outcome[]) => outcomes.reduce((n, o) => n + (o.state === "failed" ? o.names.length : 0), 0);
 
-/** Says how an update ended: messages when everything went in or waits, else the window with what did not. It never
+/** Says how an update ended: messages when everything went in or waits, else the window with what did not (on the Deck
+ *  also when there is more to say about one that went in, such as a game it could not be switched on in). It never
  *  takes the place of a window the player has open: a message leads to it then. */
 export function sayResult(qc: QueryClient, at: Target, result: UpdateResult, keepsNone: boolean, plan?: Plan) {
-  if (result.asks.length || result.outcomes.some((o) => o.state === "failed")) {
+  const bad = result.asks.length > 0 || result.outcomes.some((o) => o.state === "failed");
+  if (bad || (onDeck() && result.outcomes.some((o) => o.state === "updated" && notesOf(o)))) {
     const show = () => openWindow({ kind: "update", at, mods: null, plan, result });
     // (on the Deck the list of updates and a mod's page are dialogs too: how an update started there ended opens over
     // them. `data-mi-under` names the one mod a dialog is about, or nothing for the list of all of them)
@@ -121,10 +137,12 @@ export function sayResult(qc: QueryClient, at: Target, result: UpdateResult, kee
       return under === undefined || (under !== "" && !mods.includes(under));
     });
     if (!inAWindow) { show(); return; }
-    const failed = notUpdated(result.outcomes);
-    toast.info(failed ? t("modInstall.result.failed", { count: failed }) : t("modInstall.toast.needsAnswer"), undefined,
-      { ms: 0, actions: [{ label: t("modInstall.toast.show"), onClick: show }] });
-    return;
+    if (bad) {
+      const failed = notUpdated(result.outcomes);
+      toast.info(failed ? t("modInstall.result.failed", { count: failed }) : t("modInstall.toast.needsAnswer"), undefined,
+        { ms: 0, actions: [{ label: t("modInstall.toast.show"), onClick: show }] });
+      return;
+    }
   }
   sayUpdated(qc, at, result.outcomes.filter((o): o is Extract<Outcome, { state: "updated" }> => o.state === "updated"), keepsNone);
   sayWaiting(qc, result.outcomes.filter((o): o is Extract<Outcome, { state: "waiting" }> => o.state === "waiting"));
@@ -243,7 +261,8 @@ export async function undoNow(qc: QueryClient, at: Target, history: number, data
     const one = done.mods.length === 1 ? done.mods[0] : null;
     const title = !one ? t("modInstall.toast.wentBackMany") : one.version ? t("modInstall.toast.wentBack", { name: one.name, version: one.version })
       : t("modInstall.toast.removed", { name: one.name });
-    toast.ok(title, [...done.notes, ...done.notActivated].join(" ") || undefined);
+    const notes = [...done.notes, ...done.notActivated].join(" ") || undefined;
+    toast.ok(title, notes, notes && onDeck() ? { ms: 0 } : undefined);
     await refresh(qc, at.profile).catch(() => {});
     return true;
   } catch (e) {

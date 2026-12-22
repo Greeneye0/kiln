@@ -128,10 +128,13 @@ an in-progress Hold action. A disabled focused control returns focus to the curr
 
 ### Mod updates
 The desktop looks' windows, flows and words (`launcher/src/modInstall/`), driven with the controller; nothing needs a touch or a keyboard.
-- **A mod's page**: A Update when there is one, Y What's new, the choices Automatic, Ask me and Stay on a version as large buttons, and Go back to the earlier version. A waiting, failed or blocked update stands where Update goes, with its own buttons (Cancel, Try again, Open page). When a mod's update source has moved, the page names the new place with "Use the new source"; the focus does not start on it.
-- **The updates list** (from Home's health tile): X Update all, where every mod has a switch that A flips; X in that window updates the ones left on.
-- **What changed**: the last updates, each with Undo.
+- **A mod's page**: A Update when there is one, Y What's new, the choices Automatic, Ask me and Stay on a version as large buttons, and Go back to the earlier version. A waiting, failed or blocked update stands where Update goes, with its own buttons (Cancel, Try again, Open page). When a mod's update source has moved, the page names the new place with "Use the new source", which takes a held A; the focus does not start on it. When a button goes with what it was for, the focus goes to the chosen one of the three choices, where A changes nothing.
+- **The updates list** (from Home's health tile): X Update all, where every mod has a switch that A flips; X in that window updates the ones left on. A mod whose update source has moved is listed too: A opens its page. When a row goes, the focus takes the row in its place.
+- **What changed**: the last updates, each with Undo and what the player has to know about it (a setting not carried over, a game it could not be switched on in). The focus starts on Done, and goes there after an Undo.
+- **Messages**: after the player's own update, one with something to know opens as a window; after an automatic one nothing opens, and What changed has it.
 - **Settings**: the two automatic switches, off until turned on. The daily check runs on the Deck too.
+
+Right after a change the player did not make (a dialog opened, a row went, a button became another one) A, X and Y do nothing in these dialogs for about half a second, so a press too many never updates or undoes something else (`src/deck/settle.ts`).
 
 The first useful button of a window has the focus, B closes or goes back, the right stick scrolls long text. The Nexus Mods build has none of this.
 

@@ -6,11 +6,13 @@ import { t } from "../i18n";
 import type { Distribution } from "../api/commands";
 import { runAutomatic, applyWaitingBeforePlay } from "./flows";
 
-export { DeckAutoUpdateRows, deckHasPage, DeckModUpdate, deckPageActions, deckRowBadge, deckRowWords, DeckUpdateButtons, DeckUpdateList } from "./DeckUpdates";
+export { DeckAutoUpdateRows, deckHasPage, DeckModUpdate, deckPageActions, deckRowBadge, deckRowWords, DeckUpdateButtons, DeckUpdateList, useAskedPage } from "./DeckUpdates";
 export { ModUpdateHost } from "./Host";
 export { historyItems, UpdateAll, UpdateNews } from "./ListStrip";
 export { BackAfterFailure, DetailsUpdate, RowUpdate, rowButton, rowSays } from "./RowUpdate";
 export { AutoUpdateRows, useAutomaticSettings } from "./Settings";
+/** The Deck's daily check: that UI had none before mods could be updated in it. */
+export { ModUpdatesWatcher as DeckUpdatesWatcher } from "../shell/modUpdates";
 export { useModInstall, type ModInstall, type RowMod } from "./useModInstall";
 
 /** Play's first step (shell/play.ts): what waited for the game goes in. */
