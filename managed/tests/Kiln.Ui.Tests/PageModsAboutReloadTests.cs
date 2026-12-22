@@ -650,8 +650,7 @@ public sealed class PageModsAboutReloadTests : IDisposable
         var dir = SubDir("linked");
         File.WriteAllText(target, """{"author":"Before"}""");
         File.SetLastWriteTimeUtc(target, Old);
-        try { File.CreateSymbolicLink(Path.Combine(dir, "mod.json"), target); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }  // Windows without the right to make links
+        TestLinks.File(Path.Combine(dir, "mod.json"), target);
         var mod = Fixture.Mod("eml", "linked", "Linked", folder: dir);
         var cache = new ModAboutCache();
         cache.Want([mod]);

@@ -1005,14 +1005,7 @@ public sealed class StagingTests : IDisposable
         var elsewhere = Path.Combine(_game, "elsewhere");
         Directory.CreateDirectory(Path.Combine(elsewhere, "incoming"));
         foreach (var (rel, text) in ModFiles("m", "2.0.0")) Put(Path.Combine(elsewhere, "incoming", "m-2", rel), text);
-        try
-        {
-            Directory.CreateSymbolicLink(Staged, elsewhere);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            Assert.Skip("this account cannot make a link here");
-        }
+        TestLinks.Directory(Staged, elsewhere);
         var e1 = Assert.Throws<StagingError>(() => Staging.StageMod(Kiln, "m-2", "m", null, null, null, "t"));
         Assert.Contains("plain folder", e1.Message, StringComparison.Ordinal);
         Assert.False(Directory.Exists(Path.Combine(elsewhere, "mods")));

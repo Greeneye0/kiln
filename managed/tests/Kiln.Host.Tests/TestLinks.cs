@@ -6,7 +6,7 @@ namespace Kiln;
 /// <summary>Symbolic links for tests that need one. Windows makes them only with Developer Mode on or the right to create
 /// symbolic links: without it (ERROR_PRIVILEGE_NOT_HELD) the test is skipped, with that reason, instead of failing. Any
 /// other error still fails the test, and Linux and macOS always make the link. Also linked into Kiln.Blocks.Tests,
-/// Kiln.Sdk.Tests and Kiln.Ui.Tests.</summary>
+/// Kiln.Network.Tests, Kiln.Sdk.Tests and Kiln.Ui.Tests.</summary>
 internal static class TestLinks
 {
     private const int PrivilegeNotHeld = unchecked((int)0x80070522);  // HRESULT_FROM_WIN32(ERROR_PRIVILEGE_NOT_HELD, 1314)

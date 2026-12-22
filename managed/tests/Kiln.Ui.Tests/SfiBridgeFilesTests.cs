@@ -749,8 +749,7 @@ public sealed class SfiBridgeFilesTests : IDisposable
         MakeLaunch("00000000000000d2", 100, 1000, 30);
         var target = Path.Combine(_root, "elsewhere", "lock");
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        try { File.CreateSymbolicLink(Path.Combine(SfiBridgeFiles.UiRoot(Game), ".cleanup.lock"), target); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Assert.Skip("skipped: this system does not let a test make a file link"); }
+        TestLinks.File(Path.Combine(SfiBridgeFiles.UiRoot(Game), ".cleanup.lock"), target);
         Assert.Equal(new[] { new SfiCleanupOutcome("", false, "a link on the path") }, SfiBridgeFiles.Cleanup(Game, L));
         Assert.False(File.Exists(target));
         Assert.True(Directory.Exists(SfiBridgeFiles.LaunchDir(Game, "00000000000000d2")));

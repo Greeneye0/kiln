@@ -25,9 +25,7 @@ public sealed class PackageCacheTests : ModsFixture
 
     private static void LinkDirectory(string path, string target)
     {
-        try { Directory.CreateSymbolicLink(path, target); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
-        { Assert.Skip("this platform or account cannot create directory links: " + e.Message); }
+        TestLinks.Directory(path, target);
     }
 
     [Theory]
@@ -121,9 +119,7 @@ public sealed class PackageCacheTests : ModsFixture
         {
             File.SetAttributes(content, FileAttributes.Normal);
             File.Delete(content);
-            try { File.CreateSymbolicLink(content, outside); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
-            { Assert.Skip("this platform or account cannot create links: " + e.Message); }
+            TestLinks.File(content, outside);
         }
         using var lease = ModPackageCache.Materialize(package, root);
         Assert.Equal("one", File.ReadAllText(content));
@@ -201,9 +197,7 @@ public sealed class PackageCacheTests : ModsFixture
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         if (extra.EndsWith("/link"))
         {
-            try { File.CreateSymbolicLink(path, Path.Combine(root, "assets", "cooked", "model.bin")); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
-            { Assert.Skip("this platform or account cannot create links: " + e.Message); }
+            TestLinks.File(path, Path.Combine(root, "assets", "cooked", "model.bin"));
         }
         else File.WriteAllText(path, "made elsewhere");
         using (var next = NewManager(new FakeHost())) Assert.Equal(root, Assert.Single(next.BootCandidates()).Directory);
@@ -226,12 +220,11 @@ public sealed class PackageCacheTests : ModsFixture
     [Fact]
     public void Folder_locales_keep_existing_linked_file_support()
     {
-        if (OperatingSystem.IsWindows()) return; // making a link requires a privilege on Windows
         var folder = WriteManifest("linked", """{"id":"linked","version":"1.0.0","apiVersion":"0.2"}""");
         Directory.CreateDirectory(Path.Combine(folder, "locales"));
         var target = Path.Combine(Root, "shared-locale.json");
         File.WriteAllText(target, """{"greeting":"linked text"}""");
-        File.CreateSymbolicLink(Path.Combine(folder, "locales", "en.json"), target);
+        TestLinks.File(Path.Combine(folder, "locales", "en.json"), target);
         using var mods = NewManager(new FakeHost());
         mods.LoadAll();
         Assert.Equal("linked text", Assert.Single(mods.Mods).ModContext.Locale.GetIn("en", "greeting"));
