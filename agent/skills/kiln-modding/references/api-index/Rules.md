@@ -38,7 +38,7 @@ enum: None, RequireFullCoverage, IgnoreNoBuildZones, BuildInShroud, IgnoreEnemie
 - `Status { get; } -> AltarClassStatus` — What happened.
 
 ## AltarClassStatus `0.2.44` — What an `AltarClasses` call did.
-enum: Ok, NotFound, NotAnAltar, PartUnavailable, Revoked `upcoming`
+enum: Ok, NotFound, NotAnAltar, PartUnavailable, ModUnloaded `upcoming`
 
 ## AltarRoom `0.2.44` — How many more Flame Altars may be marked `AltarClass.Uncounted` now, and why not (`AltarClasses.Room`).
 - `Available { get; } -> bool` — True when Uncounted works here and its room could be read now; false: `AltarRoom.Reason` says why.
@@ -520,7 +520,7 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `static Set(string key, RuleZone zone) -> RuleZoneResult` — Sets the calling mod's zone `key`, replacing the zone it had under that key (a replaced zone keeps its place in the...
 
 ## RuleZoneStatus `0.2.44` — What a `RuleZones` call did.
-enum: Ok, NotFound, RuleUnavailable, NoAltar, TooMany, Revoked `upcoming`
+enum: Ok, NotFound, RuleUnavailable, NoAltar, TooMany, ModUnloaded `upcoming`
 
 ## WaterRule — Water a player's containers get back (Kiln.Items' refill policies, on the player's inventories).
 - `ChargesPerSecond { get; init; } -> double` — Charges per second of game time; `Infinity` (the default) keeps the containers full.

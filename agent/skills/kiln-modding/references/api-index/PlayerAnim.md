@@ -11,7 +11,6 @@
 - `static SetLocomotionStates(AnimationLease lease, uint? idle, uint? moving) -> bool` — Updates an owned locomotion request using state IDs from a body's animation registry.
 
 ## ActorSequenceInfo `upcoming` — An actor sequence a mod declared with `ActorAnimations.DefineSequence`, as `ActorAnimations.FindSequence` reads it back: the declaration in the terms it took, and...
-- `ActorSequenceInfo(string Mod, string Name, Guid State, TimeSpan Duration, bool? Served, string? Reason)`
 - `DisplayName { get; } -> string` — A readable name made from `ActorSequenceInfo.Name` (`DisplayNames.FromDebugName`), or the name as it stands; never...
 - `Duration { get; init; } -> TimeSpan` — How long it plays, as declared.
 - `Mod { get; init; } -> string` — The declaring mod's id (the `BootContext`'s mod).
