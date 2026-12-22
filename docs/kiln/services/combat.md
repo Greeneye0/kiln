@@ -264,7 +264,7 @@ using Kiln;
 
 MaxHealthResult r = Combat.RaiseMaxHealth(wolf, 400);   // at least 400; never lowers a stronger creature
 // r.Max 400, r.Natural 92 (what the game makes of it), r.Bonus 308 (Kiln's share), r.Current (keeps its share)
-if (!r.Ok) Log.Warn($"{r.Refusal}: {r.Reason}");        // NoHealth, Player, InvalidValue, Unavailable, TooMany, NoWorld, NoIdentity
+if (!r.Ok) Log.Warn($"{r.Refusal}: {r.Reason}");        // NoHealth, Player, InvalidValue, Unavailable, TooMany, NoWorld, NoIdentity, ModUnloaded
 MaxHealthResult now = Combat.GetMaxHealth(wolf);        // Max, Natural, Bonus, Target (highest), OwnTarget (yours)
 Combat.ReleaseMaxHealth(wolf);                          // your raise ends; back to the next raise or its own maximum
 ```
@@ -290,6 +290,8 @@ Combat.ReleaseMaxHealth(wolf);                          // your raise ends; back
   refused (`NoIdentity`; try again later), and while a raised creature's identity cannot be checked Kiln writes nothing.
 - **Not for players** (`MaxHealthRefusal.Player`): their health is saved and recomputed by the game's player programs.
   `GetMaxHealth` reads a player's numbers.
+- **Not for a mod that has unloaded** (`MaxHealthRefusal.ModUnloaded`, since 1.0): a raise or a release by code that
+  outlived its mod (a thread, a timer, an await) changes nothing.
 - Server only, tick thread, never from inside a world program's step (`InvalidOperationException` elsewhere). Capability
   `combat.max_health`: off on an older Kiln runtime, on a game build whose attribute data has no `Health_Max_Adder` that
   adds straight to the maximum (then kiln.log says `max health: off: <why>`), or when neither kiln.world's entity reads nor

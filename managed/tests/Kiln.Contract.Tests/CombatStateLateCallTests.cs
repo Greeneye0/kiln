@@ -147,7 +147,7 @@ public sealed unsafe class CombatStateLateCallTests : FakeTableTest
         LateCalls.LateCall(old, () =>
         {
             Combat.SetInvulnerable(Alice);
-            Assert.False(Combat.RaiseMaxHealth(Vukah, 500).Ok);
+            Assert.Equal(MaxHealthRefusal.ModUnloaded, Combat.RaiseMaxHealth(Vukah, 500).Refusal);
             Combat.Shelter(Alice).Dispose();
             PlayerHostility.SetGroup(Alice, 1);
             PlayerHostility.SetHostile(1, 2);
@@ -170,7 +170,7 @@ public sealed unsafe class CombatStateLateCallTests : FakeTableTest
         LateCalls.LateCall(New("late-release"), () =>
         {
             Combat.SetInvulnerable(Alice, false);
-            Combat.ReleaseMaxHealth(Vukah);
+            Assert.Equal(MaxHealthRefusal.ModUnloaded, Combat.ReleaseMaxHealth(Vukah).Refusal);
             PlayerHostility.ClearGroup(Alice);
             PlayerHostility.SetHostile(1, 2, hostile: false);
             PlayerHostility.Clear();

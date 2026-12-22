@@ -1,1 +1,2 @@
 #nullable enable
+Kiln.MaxHealthRefusal.ModUnloaded = 8 -> Kiln.MaxHealthRefusal

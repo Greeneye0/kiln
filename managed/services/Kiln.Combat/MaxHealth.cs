@@ -31,6 +31,9 @@ public enum MaxHealthRefusal
     /// the id nor kiln.spawn's identity stamp could be read), so it never raises it: a raise must never land on another
     /// creature. Since 0.2.0-dev.32.11.</summary>
     NoIdentity = 7,
+    /// <summary>The calling mod has unloaded (a late call: code of the mod that outlived it, on a thread, a timer or after an
+    /// await), so nothing was changed. Since 1.0.</summary>
+    ModUnloaded = 8,
 }
 
 /// <summary>An entity's maximum health and Kiln's raise of it (<see cref="Combat.RaiseMaxHealth"/>,
@@ -62,6 +65,7 @@ public sealed record MaxHealthResult(EntityId Entity, MaxHealthRefusal Refusal, 
         MaxHealthRefusal.TooMany => "4096 other entities are raised already",
         MaxHealthRefusal.NoWorld => "no server world runs yet",
         MaxHealthRefusal.NoIdentity => "Kiln cannot identify this entity (no generation, no spawn stamp), so it is never raised",
+        MaxHealthRefusal.ModUnloaded => "the calling mod has unloaded, so nothing was changed",
         _ => $"refused ({Refusal})",
     };
 
@@ -99,7 +103,7 @@ public static unsafe partial class Combat
     /// <param name="atLeast">The maximum it should have at least, 1 to 1,000,000,000.</param>
     /// <returns>The values after the raise; <see cref="MaxHealthResult.Ok"/> false with the refusal otherwise.</returns>
     /// <remarks>Tick thread only. Capability <c>combat.max_health</c>. Since 0.2.0-dev.32.11. A mod that has unloaded raises
-    /// nothing (<see cref="MaxHealthRefusal.Unavailable"/>, since 1.0).</remarks>
+    /// nothing (<see cref="MaxHealthRefusal.ModUnloaded"/>, since 1.0).</remarks>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.MaxHealth)]
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -141,9 +145,9 @@ public static unsafe partial class Combat
         ModContext? mod;
         if (op == MaxHealthOp.Get) ModContext.TryCallerOrRetired(api, calling, out mod, kind: LateCallKind.StillReads);
         else if (!ModContext.TryCallerOrRetired(api, calling, out mod) || (op == MaxHealthOp.Raise && ModContext.LateCall(api, mod)))
-            return new MaxHealthResult(entity, MaxHealthRefusal.Unavailable, 0, 0, 0, 0, 0, 0);  // a gone mod changes nothing
+            return new MaxHealthResult(entity, MaxHealthRefusal.ModUnloaded, 0, 0, 0, 0, 0, 0);  // a gone mod changes nothing
         var caller = mod?.Owner ?? 0;
-        var owner = caller;  // Kiln's own calls (no mod): one shared owner of Kiln's
+        var owner = caller == 0 ? KilnOwnOwner : caller;  // Kiln's own calls (no mod): one shared owner of Kiln's
         CombatNative.MaxHealth m = default;
         m.Size = (uint)sizeof(CombatNative.MaxHealth);
         var rc = op switch
@@ -179,6 +183,7 @@ public static unsafe partial class Combat
             CombatNative.ErrNotFound => MaxHealthRefusal.NoHealth,
             CombatNative.ErrInvalidArgument => MaxHealthRefusal.InvalidValue,
             5 => MaxHealthRefusal.TooMany,  // KILN_ERR_BUFFER_TOO_SMALL
+            CombatNative.ErrRevoked => MaxHealthRefusal.ModUnloaded,
             _ => MaxHealthRefusal.Unavailable,
         },
     };
