@@ -5,6 +5,7 @@
 // two mods that change different fields of one resource both keep their change, and a field two mods want gets a clear
 // answer. Guide: docs/kiln/modding/typed-fields.md ("Any resource").
 using System.Buffers.Binary;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -171,8 +172,8 @@ public sealed class ReflectedResource
 
     /// <summary>The value at <paramref name="path"/>, as <see cref="ReflectedResource"/> describes. Set: a checked write
     /// that goes through <see cref="Set"/>; throws <see cref="InvalidOperationException"/> with its message when it is refused
-    /// (another mod holds the field, say). When the mod that made the resource is gone, the change is logged as not made,
-    /// without an exception.</summary>
+    /// (another mod holds the field, say). When the mod that made the resource is gone, or the calling mod has unloaded (since
+    /// 1.0), the change is logged as not made, without an exception.</summary>
     public object? this[string path]
     {
         get
@@ -180,9 +181,10 @@ public sealed class ReflectedResource
             var data = Snapshot();
             return ResourceLayout.Read(data, ResourceLayout.Locate(data, Type, path), path);
         }
+        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that sets it
         set
         {
-            var result = Set(path, value);
+            var result = Overrides.SetField(_id, Type, path, value, _mod, ModContext.CurrentMod is null ? Assembly.GetCallingAssembly() : null);
             if (!result.Ok && !result.LogOnly) throw new InvalidOperationException(result.Message);
         }
     }
@@ -326,18 +328,25 @@ public sealed class ReflectedResource
     /// and a warning names both mods in the log. Inside an <see cref="Overrides.Claim"/>'s apply or restore, while kiln.content
     /// runs a data pack's section on another thread that waits for <see cref="Overrides"/>, the result is
     /// <see cref="OverrideStatus.Unavailable"/>: nothing changes, and a warning names the resource, the field and why (since 1.0).
+    /// Code of a mod that has unloaded gets that result too.
     /// </summary>
     /// <exception cref="InvalidOperationException">Called on a background thread for a handle that no mod's code got (see
     /// <see cref="ReflectedResources"/>).</exception>
-    public OverrideResult Set(string path, object? value) => Overrides.SetField(_id, Type, path, value, _mod);
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that calls
+    public OverrideResult Set(string path, object? value) =>
+        Overrides.SetField(_id, Type, path, value, _mod, ModContext.CurrentMod is null ? Assembly.GetCallingAssembly() : null);
 
     /// <summary>Gives the field back what it had before this mod changed it. False when this mod holds no change there, or when
     /// the give-back is refused inside an <see cref="Overrides.Claim"/>'s apply or restore, as <see cref="Set"/> says (logged).</summary>
-    public bool Restore(string path) => Overrides.RestoreField(_id, Type, path, _mod);
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that calls
+    public bool Restore(string path) =>
+        Overrides.RestoreField(_id, Type, path, _mod, ModContext.CurrentMod is null ? Assembly.GetCallingAssembly() : null);
 
     /// <summary>Undoes every change this mod made to this resource. Returns how many fields were given back: 0 also when the
     /// give-back is refused inside an <see cref="Overrides.Claim"/>'s apply or restore, as <see cref="Set"/> says (logged).</summary>
-    public int RestoreAll() => Overrides.RestoreResource(_id, _mod);
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that calls
+    public int RestoreAll() =>
+        Overrides.RestoreResource(_id, _mod, ModContext.CurrentMod is null ? Assembly.GetCallingAssembly() : null);
 
     /// <summary>The id of the mod that changed the field at <paramref name="path"/> through <see cref="Overrides"/>, or null.</summary>
     public string? HeldBy(string path) => Overrides.FieldHolder(_id, Type, path);

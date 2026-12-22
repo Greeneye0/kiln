@@ -259,21 +259,23 @@ public abstract class ConfigFile
 
     /// <summary>Raised on the tick thread after values changed (file edit or <see cref="Set"/>), in the context of the
     /// mod that added the handler. Also posted on the bus as <see cref="ConfigChangedEvent"/>. Not in
-    /// <see cref="Mod.OnBoot"/> (the boot author's instance is gone before the first change): add it in OnLoad.</summary>
+    /// <see cref="Mod.OnBoot"/> (the boot author's instance is gone before the first change): add it in OnLoad. A handler added
+    /// from the mod's own thread is the mod's too, and code of a mod that has unloaded adds nothing (since 1.0).</summary>
     public event Action<ConfigChangedEvent>? Changed
     {
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that adds it
         add
         {
             if (value is null) return;
+            var calling = ModContext.CurrentMod is null ? System.Reflection.Assembly.GetCallingAssembly() : null;
+            if (!Events.TryOwner("ConfigFile.Changed", calling, value, out var mod)) return;
             if (RegistryInputOnly) throw new RegistryContextException(RegistryContextError.ReadOnly, "registry input snapshots are read-only; register live settings in OnLoad");
             if (Game.InBoot) throw new InvalidOperationException(Game.NotInBoot("ConfigFile.Changed"));
-            var mod = ModContext.CurrentMod;
-            lock (_handlers) _handlers.Add((value, mod));
-            if (mod is not null && !ReferenceEquals(mod, Owner))
-                mod.Retiring += () =>
-                {
-                    lock (_handlers) _handlers.RemoveAll(h => ReferenceEquals(h.Owner, mod));
-                };
+            if (ModContext.LateCall("ConfigFile.Changed", mod)) return;  // the retired instance, after the checks above
+            void Add() { lock (_handlers) _handlers.Add((value, mod)); }
+            void RemoveMods() { lock (_handlers) _handlers.RemoveAll(h => ReferenceEquals(h.Owner, mod)); }
+            if (mod is null || ReferenceEquals(mod, Owner)) Add();  // its own config goes with it
+            else if (!mod.TryRegister(Add, RemoveMods, RemoveMods)) ModContext.LateCall("ConfigFile.Changed", mod);
         }
         remove
         {
@@ -285,6 +287,9 @@ public abstract class ConfigFile
             }
         }
     }
+
+    /// <summary>How many handlers <see cref="Changed"/> holds (tests).</summary>
+    internal int ChangedHandlers { get { lock (_handlers) return _handlers.Count; } }
 
     /// <summary>Every entry with its running and file value.</summary>
     public IReadOnlyList<ConfigEntry> Entries =>
