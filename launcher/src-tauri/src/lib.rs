@@ -427,6 +427,20 @@ pub fn run() {
             commands::app::app_render_report,
             commands::updates::updates_check,
             commands::updates::updates_crucible_install,
+            commands::mod_updates::mod_updates_rows,
+            commands::mod_updates::mod_updates_plan,
+            commands::mod_updates::mod_updates_update,
+            commands::mod_updates::mod_updates_apply_queued,
+            commands::mod_updates::mod_updates_cancel,
+            commands::mod_updates::mod_updates_history,
+            commands::mod_updates::mod_updates_undo_preview,
+            commands::mod_updates::mod_updates_undo,
+            commands::mod_updates::mod_updates_settings,
+            commands::mod_updates::mod_updates_set,
+            commands::mod_updates::mod_updates_told,
+            commands::mod_updates::mod_updates_manage,
+            commands::mod_updates::mod_updates_auto,
+            commands::mod_updates::mod_updates_notes,
             commands::app::app_desktop_set,
             commands::app::app_locales,
             commands::app::app_sandbox_set,
@@ -642,6 +656,9 @@ pub(crate) fn after_snapshot(app: &tauri::AppHandle) {
         for line in kiln_manage::saves::profile_saves::recover_all(&d) {
             commands::app::launcher_log("saves", &line);
         }
+        // mod updates: a switch or an Undo a stop left half done is finished or taken back before anything uses it
+        #[cfg(feature = "self-update")]
+        commands::mod_updates::startup(&d);
     }
     watch::start(app.clone());
     // the SteamCMD of Settings > Game & Kiln, then the servers this launcher supervises (supervise.rs)

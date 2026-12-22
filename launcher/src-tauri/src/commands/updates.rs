@@ -143,9 +143,27 @@ pub async fn updates_check(app: AppHandle, request: Option<UpdatesRequest>) -> R
 pub async fn check(request: UpdatesRequest) -> Result<CheckReport, Error> {
     blocking(move || {
         let _one = CHECKING.lock().unwrap_or_else(|e| e.into_inner());
-        check_now(&request)
+        check_now(&request).inspect(remember)
     })
     .await
+}
+
+/// The last check's answers, as the window has them.
+static LAST: Mutex<Option<CheckReport>> = Mutex::new(None);
+
+fn remember(report: &CheckReport) {
+    *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some(report.clone());
+}
+
+/// The last check's answers, or what is remembered on disk when there was none since the start. Blocks; no request.
+/// (The installing of mod updates reads it for every list it draws: an offline check hashes every Kiln mod.)
+#[cfg_attr(not(feature = "self-update"), allow(dead_code))]
+pub(crate) fn last_report() -> Result<CheckReport, Error> {
+    if let Some(r) = LAST.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        return Ok(r);
+    }
+    let _one = CHECKING.lock().unwrap_or_else(|e| e.into_inner());
+    check_now(&UpdatesRequest { offline: true, ..Default::default() }).inspect(remember)
 }
 
 /// (0.2.0-dev.32.36) What the last checks remember for each installed mod, no request sent (an offline check, no

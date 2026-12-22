@@ -499,6 +499,19 @@ pub fn begin_alone<T>(start: impl FnOnce(&[String]) -> T) -> T {
     r
 }
 
+/// Whether a task runs, other than one of `kind`.
+#[cfg_attr(not(feature = "self-update"), allow(dead_code))]
+pub(crate) fn busy_besides(kind: &str) -> bool {
+    TASKS.lock().unwrap().values().any(|e| !finished(e.task.state) && e.task.kind != kind)
+}
+
+/// Asks every running task of `kind` to stop (Play does not wait for the pass that updates mods by itself).
+pub(crate) fn cancel_tasks(kind: &str) {
+    for e in TASKS.lock().unwrap().values().filter(|e| !finished(e.task.state) && e.task.kind == kind) {
+        e.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
 /// Serializes a task result (for `spawn_task` closures).
 pub fn to_value<T: Serialize>(v: T) -> Result<serde_json::Value, Error> {
     serde_json::to_value(v).map_err(|e| Error::new(ErrorCode::Internal, e.to_string()))
