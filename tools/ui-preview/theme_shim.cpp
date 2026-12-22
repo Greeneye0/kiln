@@ -29,6 +29,7 @@
 #include "game_art.h"
 #include "gpu_frames.h"
 #include "imgui.h"
+#include "overlay.h"
 #include "placeholders.h"
 #include "render_texture.h"
 #include "scene_surface.h"
@@ -140,6 +141,15 @@ KilnResult KILN_CALL clear(KilnOwner, KilnEntity) { return KILN_OK; }
 KilnResult KILN_CALL clear_owner(KilnOwner) { return KILN_OK; }
 KilnResult KILN_CALL status(KilnRenderGlowStatus*) { return KILN_ERR_UNAVAILABLE; }
 }  // namespace mglow
+// overlay.cpp (kiln.render's whole-character overlays, 1.0; Vulkan and game glue, left out here): render.cpp's table names its members,
+// and its owner cleanup calls clear_owner.
+namespace overlay {
+KilnResult KILN_CALL image_create(KilnOwner, const void*, size_t, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL image_destroy(KilnOwner, uint64_t) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL set(KilnOwner, KilnEntity, const KilnRenderOverlayLayer*, uint32_t) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL clear_owner(KilnOwner) { return KILN_OK; }
+KilnResult KILN_CALL status(KilnRenderOverlayStatus*) { return KILN_ERR_UNAVAILABLE; }
+}  // namespace overlay
 // gpu_frames.cpp (kiln.render v8; game GPU frame clock, left out here): render.cpp's table names its member.
 namespace gpu_frames {
 KilnResult KILN_CALL query(KilnRenderGpuFrames*) { return KILN_ERR_UNAVAILABLE; }
