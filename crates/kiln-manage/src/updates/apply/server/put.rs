@@ -127,6 +127,11 @@ fn moved(m: &ReadyMod, folder: String) -> Moved {
     Moved { kind: m.kind, id: m.id.clone(), name: m.name.clone(), folder, from: m.from.clone(), to: m.to.clone(), switched_on: m.switch_on }
 }
 
+/// What [`put`] would ask a yes to before it puts `ready` in: [`joins`] for the server as it is now.
+pub fn consent(ctx: &Ctx, host: &dyn Host, ready: &Ready) -> Result<Vec<Value>> {
+    Ok(joins(ctx.dirs, &installed::read(ctx.dirs, host)?, &ready.mods))
+}
+
 /// The mods of the group that change characters when players join, by the new version's words or the old one's.
 pub(super) fn joins(dirs: &DataDirs, here: &Here, mods: &[ReadyMod]) -> Vec<Value> {
     mods.iter().filter_map(|m| {

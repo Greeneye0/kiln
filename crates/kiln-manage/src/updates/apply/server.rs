@@ -25,7 +25,7 @@ mod settings;
 pub use auto::{auto, untold, waiting_automatic};
 pub use back::{check, go_back, preview, take_back, went_back_written, Preview, SettingsChoice};
 pub use host::{Admin, Host, Live};
-pub use put::{fetch, put, record_written};
+pub use put::{consent, fetch, put, record_written};
 pub use record::{entries, told, Entry, Moved, Problem, State};
 
 use super::{Blocked, Ctx, Offers, Plan, Wanted, Why};

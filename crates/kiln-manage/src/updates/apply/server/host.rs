@@ -92,7 +92,13 @@ pub struct Live {
 }
 
 impl Live {
-    pub fn new(instance: ServerInstance) -> Live {
+    pub fn new(mut instance: ServerInstance) -> Live {
+        // a rented server is seen through the copy of it on this PC, as its own page sees it
+        if instance.runner == ServerRunner::Rented
+            && let Ok(folder) = crate::server::rented::folder(&instance.id)
+        {
+            instance.dir = Some(folder.join("mirror"));
+        }
         Live { instance }
     }
 
