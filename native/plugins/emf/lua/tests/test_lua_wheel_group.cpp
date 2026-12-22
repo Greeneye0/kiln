@@ -230,7 +230,7 @@ TEST_CASE("lua 1.44: a section's sub-entries go one level deep (the group may ad
     CHECK(in_log(r.fake, "deep false"));
     CHECK(in_log(r.fake, "\"Orders\" has sub-entries in ring 3: here a wheel has at most 2"));
     CHECK(in_log(r.fake, "unnamed false"));
-    CHECK(in_log(r.fake, "needs a label"));
+    CHECK(in_log(r.fake, "entry 1 is a table without a label"));
 }
 
 TEST_CASE("lua 1.44: a section published again, removed or reloaded while a wheel with rings is open: the pick is the right mod's or nobody's") {
