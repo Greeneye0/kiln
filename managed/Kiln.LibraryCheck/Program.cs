@@ -144,7 +144,7 @@ internal static class Program
     private static string ShowOrder(string[] ids, int same)
     {
         var from = ids.Sum(id => id.Length + 2) <= OrderChars ? 0 : same;
-        var text = new StringBuilder(from == 0 ? "" : $"(the first {from} are the same) ");
+        var text = new StringBuilder(from == 0 ? "" : $"(after the same first {from}) ");
         for (var i = from; i < ids.Length; i++)
         {
             if (i > from && text.Length + ids[i].Length > OrderChars) return $"{text} and {ids.Length - i} more";

@@ -60,6 +60,9 @@ public sealed class LibraryCheckTests : ModsFixture
     [InlineData("apple")]
     [InlineData("banana,apple,cherry")]
     [InlineData("apple,apple")]
+    [InlineData("apple,banana,banana")]
+    [InlineData("banana,Apple")]
+    [InlineData("C:/Users/someone/mods,apple")]
     public void OtherPackagesKeepTheirOwnRefusal(string order) =>
         Assert.Equal("The loader selected different packages. Check the target role and dependencies.",
             Refusal(["apple", "banana"], order.Split(',')));
@@ -70,8 +73,8 @@ public sealed class LibraryCheckTests : ModsFixture
         var ids = Enumerable.Range(100, 200).Select(n => $"a-mod-with-a-rather-long-name-{n}").ToArray();
         string[] asked = [.. ids[..150], ids[151], ids[150], .. ids[152..]];
         var reason = Refusal(ids, asked);
-        Assert.Contains($"Loader order: (the first 150 are the same) {ids[150]}, {ids[151]}, ", reason);
-        Assert.Contains($"Requested order: (the first 150 are the same) {ids[151]}, {ids[150]}, ", reason);
+        Assert.Contains($"Loader order: (after the same first 150) {ids[150]}, {ids[151]}, ", reason);
+        Assert.Contains($"Requested order: (after the same first 150) {ids[151]}, {ids[150]}, ", reason);
         Assert.EndsWith(" more.", reason);
     }
 }
