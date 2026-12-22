@@ -492,6 +492,7 @@ public sealed class RulesPolicy
     /// boost and a Creative player's boost strength may multiply it (up to the creative preset's
     /// <c>glideBoost.maxStrength</c>); any other value also holds the final speed and climb, strength included (since
     /// 0.2.0-dev.32.17).</summary>
+    [EarlierComment("The fastest a boosted glider may go, m/s.")]
     [Comment("The fastest a boosted glider may go, m/s. At the default 60, a Creative player's boost strength may still multiply it (cap that with glideBoost.maxStrength in rules/creative.json); any other value holds every glider to it, strength included."), Range(0, 120)]
     public double MaxGlideSpeed { get; set; } = RulesLimits.DefaultMaxGlideSpeed;
 
@@ -511,6 +512,7 @@ public sealed class RulesPolicy
     /// station, an NPC crafter) takes no materials. The server pays it inside the game's own transaction; a recipe's water and a
     /// production station's cycle still cost. The Craft buttons light up without the materials only in a game with Kiln. Off on a
     /// game build where Kiln's hook is missing (<see cref="Rules.Status"/>). Default true.</summary>
+    [EarlierComment("Allows requesting FreeCrafting; currently unavailable without an authoritative transaction hook.")]
     [Comment("Allows requesting FreeCrafting: a craft from a crafting menu (inventory, crafting station, NPC crafter) takes no materials, paid on the server. A recipe's water and a production station's cycle (smelter, loom, ...) still cost. Craft lights up without the materials only in a game with Kiln.")]
     public bool AllowFreeCrafting { get; set; } = true;
 

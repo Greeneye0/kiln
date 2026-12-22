@@ -24,42 +24,42 @@
         {
           "symbol": "skills/TreeLoad",
           "mode": "steer",
-          "at": "native/services/skills/skills.cpp:2265"
+          "at": "native/services/skills/skills.cpp:2284"
         },
         {
           "symbol": "skills/LoginCheck",
           "mode": "steer",
-          "at": "native/services/skills/skills.cpp:2282"
+          "at": "native/services/skills/skills.cpp:2301"
         },
         {
           "symbol": "skills/IsUnlocked",
           "mode": "steer",
-          "at": "native/services/skills/shadow.cpp:1066"
+          "at": "native/services/skills/shadow.cpp:1110"
         },
         {
           "symbol": "skills/NodeSet",
           "mode": "steer",
-          "at": "native/services/skills/shadow.cpp:1070"
+          "at": "native/services/skills/shadow.cpp:1114"
         },
         {
           "symbol": "skills/Reachable",
           "mode": "steer",
-          "at": "native/services/skills/shadow.cpp:1076"
+          "at": "native/services/skills/shadow.cpp:1120"
         },
         {
           "symbol": "skills/PointsSpent",
           "mode": "steer",
-          "at": "native/services/skills/shadow.cpp:1082"
+          "at": "native/services/skills/shadow.cpp:1126"
         },
         {
           "symbol": "skills/Reset",
           "mode": "observe",
-          "at": "native/services/skills/shadow.cpp:1086"
+          "at": "native/services/skills/shadow.cpp:1130"
         },
         {
           "symbol": "skills/TreeUi",
           "mode": "observe",
-          "at": "native/services/skills/shadow.cpp:1116"
+          "at": "native/services/skills/shadow.cpp:1160"
         }
       ],
       "writes": [
@@ -91,9 +91,9 @@
           ],
           "literals": [
             "native/services/skills/skills.cpp:121 UnlockedSkillNodes 2316 B: ids[256] +4, unlockLevel[256] +0x804 (level in the top 3 bits); PlayerSkillsUi 136 B, levels +0x20",
-            "native/services/skills/skills.cpp:1206-1210 LoginCheck result: out[0]=1, +4=0, +8=0 = not ready"
+            "native/services/skills/skills.cpp:1225-1229 LoginCheck result: out[0]=1, +4=0, +8=0 = not ready"
           ],
-          "at": "native/services/skills/skills.cpp:1030-1068"
+          "at": "native/services/skills/skills.cpp:1040-1078"
         },
         {
           "what": "game_request: a player's PlayerInput unlockSkillAction written (skillId, unlearn, reset, version+1); lab ops poke UnlockedSkillNodes, PerkContainerNew, SlotSelection; every size and offset from the build's reflection (kiln.types, native/services/skills/game_request.h), the handler's skillId read (skills/input.unlock) must agree",
@@ -128,7 +128,7 @@
             "keen::InventorySlotId.slotIndex",
             "keen::ecs::PlayerState@size"
           ],
-          "at": "native/services/skills/skills.cpp:1825-1992"
+          "at": "native/services/skills/skills.cpp:1844-2011"
         },
         {
           "what": "after the screen hook, shadow-node records written only when their map and three byte captures resolve (record_layout.h); missing writer-only bytes leave shadow hooks and the read-only view unchanged",
@@ -148,7 +148,7 @@
             "skills/ui.rec_low",
             "skills/ui.rec_unlocked"
           ],
-          "at": "native/services/skills/shadow.cpp:938-964"
+          "at": "native/services/skills/shadow.cpp:980-1006"
         }
       ],
       "api": [
@@ -159,8 +159,8 @@
         "GameTree.SetShadowLevels"
       ],
       "evidence": [
-        "native/services/skills/skills.cpp:2238-2283",
-        "native/services/skills/shadow.cpp:1157-1239"
+        "native/services/skills/skills.cpp:2257-2302",
+        "native/services/skills/shadow.cpp:1216-1298"
       ],
       "confidence": "checked",
       "note": "a service row carries every part: tree expansion, login guard, shadow table hooks and the client screen hook. Several layout fallbacks are compiled in (skills.cpp:117-125) and used when sigdb lacks the constant."
@@ -483,9 +483,9 @@
             "skills/login.tree"
           ],
           "literals": [
-            "native/services/skills/skills.cpp:1159 LoginCheck verdict at out[0] and out[8]"
+            "native/services/skills/skills.cpp:1178 LoginCheck verdict at out[0] and out[8]"
           ],
-          "at": "native/services/skills/skills.cpp:1154-1193"
+          "at": "native/services/skills/skills.cpp:1173-1212"
         }
       ],
       "api": [
@@ -493,9 +493,9 @@
         "GameTree.Status"
       ],
       "evidence": [
-        "native/services/skills/skills.cpp:2258-2262",
-        "native/services/skills/skills.cpp:1600-1647",
-        "native/services/skills/skills.cpp:1154-1193"
+        "native/services/skills/skills.cpp:2277-2281",
+        "native/services/skills/skills.cpp:1619-1666",
+        "native/services/skills/skills.cpp:1173-1212"
       ],
       "confidence": "guess",
       "note": "mostly diagnostics: simulate() runs NodeSet/Reachable/PointsSpent on Kiln's own static scratch copies (reads). Class 3 because log_failed_check calls UiRebuild on the joining player's own PlayerSkillsUi; whether UiRebuild changes anything the game would not rebuild itself is not traced."
@@ -517,7 +517,7 @@
         {
           "symbol": "skills/LoginCheck",
           "mode": "steer",
-          "at": "native/services/skills/skills.cpp:2282"
+          "at": "native/services/skills/skills.cpp:2301"
         }
       ],
       "writes": [
@@ -535,7 +535,7 @@
           "literals": [
             "native/services/skills/skills.cpp:121 UnlockedSkillNodes 2316 B: ids[256] +4, unlockLevel[256] +0x804 (level in the top 3 bits); PlayerSkillsUi 136 B, levels +0x20"
           ],
-          "at": "native/services/skills/skills.cpp:1030-1068"
+          "at": "native/services/skills/skills.cpp:1040-1078"
         },
         {
           "what": "the join check's result forged as 'not ready yet' while Kiln.Rules has not given the player's paid record",
@@ -543,18 +543,18 @@
             "skills/LoginCheck"
           ],
           "literals": [
-            "native/services/skills/skills.cpp:1206-1210 out[0]=1, out+4=0, out[8]=0"
+            "native/services/skills/skills.cpp:1225-1229 out[0]=1, out+4=0, out[8]=0"
           ],
-          "at": "native/services/skills/skills.cpp:1198-1213"
+          "at": "native/services/skills/skills.cpp:1217-1232"
         }
       ],
       "api": [
         "GameTree.Status"
       ],
       "evidence": [
-        "native/services/skills/skills.cpp:2280-2295",
-        "native/services/skills/skills.cpp:1030-1068",
-        "native/services/skills/skills.cpp:1198-1258"
+        "native/services/skills/skills.cpp:2299-2314",
+        "native/services/skills/skills.cpp:1040-1078",
+        "native/services/skills/skills.cpp:1217-1277"
       ],
       "confidence": "checked"
     },
@@ -589,27 +589,27 @@
         {
           "symbol": "skills/IsUnlocked",
           "mode": "steer",
-          "at": "native/services/skills/shadow.cpp:1066"
+          "at": "native/services/skills/shadow.cpp:1110"
         },
         {
           "symbol": "skills/NodeSet",
           "mode": "steer",
-          "at": "native/services/skills/shadow.cpp:1070"
+          "at": "native/services/skills/shadow.cpp:1114"
         },
         {
           "symbol": "skills/Reachable",
           "mode": "steer",
-          "at": "native/services/skills/shadow.cpp:1076"
+          "at": "native/services/skills/shadow.cpp:1120"
         },
         {
           "symbol": "skills/PointsSpent",
           "mode": "steer",
-          "at": "native/services/skills/shadow.cpp:1082"
+          "at": "native/services/skills/shadow.cpp:1126"
         },
         {
           "symbol": "skills/Reset",
           "mode": "observe",
-          "at": "native/services/skills/shadow.cpp:1086"
+          "at": "native/services/skills/shadow.cpp:1130"
         }
       ],
       "writes": [
@@ -620,7 +620,7 @@
             "@skills/Unlock.calls",
             "@skills/LoginCheck.calls"
           ],
-          "at": "native/services/skills/shadow.cpp:424-695"
+          "at": "native/services/skills/shadow.cpp:433-704"
         }
       ],
       "api": [
@@ -631,8 +631,8 @@
       ],
       "evidence": [
         "native/services/skills/shadow.cpp:1-16",
-        "native/services/skills/shadow.cpp:1157-1198",
-        "native/services/skills/shadow.cpp:424-788"
+        "native/services/skills/shadow.cpp:1216-1257",
+        "native/services/skills/shadow.cpp:433-797"
       ],
       "confidence": "checked",
       "note": "the Reset detour calls the original with its arguments and only clears Kiln's own levels and ledger; no game memory is written by the shadow table on the server."
@@ -653,7 +653,7 @@
         {
           "symbol": "skills/TreeUi",
           "mode": "observe",
-          "at": "native/services/skills/shadow.cpp:1116"
+          "at": "native/services/skills/shadow.cpp:1160"
         }
       ],
       "writes": [
@@ -675,15 +675,15 @@
             "skills/ui.rec_low",
             "skills/ui.rec_unlocked"
           ],
-          "at": "native/services/skills/shadow.cpp:938-964"
+          "at": "native/services/skills/shadow.cpp:980-1006"
         }
       ],
       "api": [
         "GameTree.ShadowLevel"
       ],
       "evidence": [
-        "native/services/skills/shadow.cpp:1189-1205",
-        "native/services/skills/shadow.cpp:938-983"
+        "native/services/skills/shadow.cpp:1248-1264",
+        "native/services/skills/shadow.cpp:980-1025"
       ],
       "confidence": "checked",
       "note": "The hook itself is unchanged. The post-hook record writer separately resolves only the map and record captures it reads; a missing writer capture leaves all shadow hooks and other skill features as they were."
@@ -706,7 +706,7 @@
         {
           "symbol": "skills/TreeLoad",
           "mode": "steer",
-          "at": "native/services/skills/skills.cpp:2265"
+          "at": "native/services/skills/skills.cpp:2284"
         }
       ],
       "writes": [
@@ -725,7 +725,7 @@
             "native/services/skills/tree.cpp:1303 ImpactConfig type hashes (Float 0x1836a3c6, Sint32, Uint32, Bool, Scaled*) with the value at +0x4c",
             "native/services/skills/skills.cpp:799 asset type hash 0xe4b6994f"
           ],
-          "at": "native/services/skills/skills.cpp:975-1013"
+          "at": "native/services/skills/skills.cpp:985-1023"
         }
       ],
       "api": [
@@ -733,8 +733,8 @@
         "GameTree.DefineJson"
       ],
       "evidence": [
-        "native/services/skills/skills.cpp:2264-2278",
-        "native/services/skills/skills.cpp:975-1013",
+        "native/services/skills/skills.cpp:2283-2297",
+        "native/services/skills/skills.cpp:985-1023",
         "native/services/skills/tree.cpp:1-16"
       ],
       "confidence": "checked",

@@ -9,7 +9,8 @@ namespace Kiln.RegistryTests;
 
 // One collection with RegistryViewsTests: its AStartWithAViewReaderWarmsTheCatalogOffTheTick calls RegistryRuntime.PublishReady,
 // and run beside ReadyFromANativeThreadIsDeliveredThroughTheOwnersScheduler that ready also reached its process-wide
-// DataRegistry.Ready handler, which then found two queued calls instead of one (failed once in check.sh on hz1, 32.37)
+// DataRegistry.Ready handler, which then found two queued calls instead of one (failed once in check.sh on hz1, 32.37).
+// RegistryDeclaredTests is in it too: every class that swaps the process-wide Backend.Current runs in this one collection
 [Collection("registry views")]
 public sealed class RegistryContextTests
 {

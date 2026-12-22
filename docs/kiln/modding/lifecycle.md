@@ -237,6 +237,7 @@ public sealed class ShopMod : Mod
   `[RequiresRestart]` entries wait for the next time this world opens, as Enshwick's settings do.
 - `[Synced]` entries reach Kiln clients like those of a server config. `Config.All` and `Config.Schema()` (what the dashboard reads) list the
   config with `perWorld: true` and `world: <id>`. There is no offline schema snapshot for the launcher: the files of a world do not exist before it does.
+  (`config/schema/` in the world's folder is Kiln's own record, [config.md](../config.md#per-world).)
 - A world's file is not removed when the mod is.
 
 Lab: `mods/tests/settings-test` ran on a lab server (a new world, with no id when the mod loaded): the config bound to the world

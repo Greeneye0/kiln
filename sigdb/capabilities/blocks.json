@@ -389,7 +389,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Saves/InstanceCapabilities.cs:1-60",
-        "managed/services/Kiln.Saves/InstanceStore.cs:259"
+        "managed/services/Kiln.Saves/InstanceStore.cs:281"
       ],
       "confidence": "checked",
       "note": "Kiln's per-item data in Kiln's saves; it reads the item source (items.instances, or kiln.spawn) to follow holders and writes nothing of the game. Kept in blocks.json (the skeleton's choice); producer is Kiln.Saves."
