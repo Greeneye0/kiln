@@ -315,6 +315,24 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < r0.resources.size(); ++i) require(r2.resources[i].data == r0.resources[i].data, "the same bytes");
     }
 
+    // 5b. A decal module that is no module turns off decals only: the effects still play without them.
+    {
+        ModuleSet broken;
+        broken.code[static_cast<int>(Module::Decal)] = Bytes(64, 0x5a);
+        ModInput mod;
+        mod.id = "bindings-test";
+        mod.dir = (fs::temp_directory_path()).string();
+        mod.documents.emplace_back("test", R"({"format":1,"vfx":{"both":{"particles":[{"burst":4}],"decals":[{"texture":"none.png"}]},"flat":{"decals":[{"texture":"none.png"}]}}})");
+        CookOptions opt;
+        opt.modules = &broken;
+        const CookResult r = cook_mods({mod}, opt);
+        require(r.blocks.size() == 1 && r.blocks[0].name == "both" && r.blocks[0].decals == 0, "the particles are built, the decal is left out");
+        require(r.warnings.size() == 1 && r.warnings[0].find("kiln_decal") != std::string::npos, "and the warning names the module");
+        require(r.errors.size() == 1 && r.errors[0].find("only ground decals") != std::string::npos, "an effect that is only a decal says why it is not built");
+        broken.code[static_cast<int>(Module::Light)] = Bytes(64, 0x5a);
+        require(cook_mods({mod}, opt).blocks.empty(), "any other bad module still refuses everything");
+    }
+
     // 6. The decal slots are judged alone: a change to one (made up) turns off decals only. The other modules are built and pass
     // as before; a change to any other slot still turns everything off.
     {

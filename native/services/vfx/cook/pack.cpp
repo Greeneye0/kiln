@@ -138,10 +138,14 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
 
     // A bad module is a fatal compile in the game: refuse everything before it can get there. The modules are those of the game's binding
     // layout (opt.modules, cook/bindings.cpp), else the committed ones.
+    // A bad decal module costs the decals alone.
+    std::string skip_decals = opt.skip_decals;
     for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model, Module::Decal}) {
         const ModuleInfo info = opt.modules ? opt.modules->starter(m) : starter_module(m);
         const std::string bad = check_module(info.data, info.size);
-        if (!bad.empty()) {
+        if (!bad.empty() && m == Module::Decal) {
+            if (skip_decals.empty()) skip_decals = std::string("starter module ") + info.name + ": " + bad;
+        } else if (!bad.empty()) {
             out.errors.push_back(std::string("starter module ") + info.name + ": " + bad + ": no Kiln VFX this session");
             return out;
         }
@@ -484,12 +488,12 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                     if (builtin_mesh(p.mesh, &m)) meshes[p.mesh] = std::move(m);
                 }
             // Its decals: left out when they are off this start, so the rest of the effect still plays.
-            if (!b.def.decals.empty() && !opt.skip_decals.empty()) {
+            if (!b.def.decals.empty() && !skip_decals.empty()) {
                 if (b.def.particles.empty() && !b.def.light) {
-                    diag.errors.push_back(b.def.where + ": not built: it is only ground decals, and they are off this start (" + opt.skip_decals + ")");
+                    diag.errors.push_back(b.def.where + ": not built: it is only ground decals, and they are off this start (" + skip_decals + ")");
                     continue;
                 }
-                diag.warnings.push_back(b.def.where + ".decals: ground decals are off this start (" + opt.skip_decals + "): the rest of the effect plays");
+                diag.warnings.push_back(b.def.where + ".decals: ground decals are off this start (" + skip_decals + "): the rest of the effect plays");
                 b.def.decals.clear();
             }
             std::vector<DecalBuilt> decals;

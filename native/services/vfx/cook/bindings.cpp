@@ -413,7 +413,13 @@ bool module_set_for(const BindingLayouts& all, const BindingLayout& layout, Modu
             s.code[i].assign(c.data, c.data + c.size);
             std::string w;
             if (!move_bindings(&s.code[i], s.moves, s.slots, &w) || !(w = check_module(s.code[i].data(), s.code[i].size())).empty()) {
-                *why = std::string(c.name) + ": " + w;
+                w = std::string(c.name) + ": " + w;
+                if (m == Module::Decal) {  // decals alone
+                    s.decals_off = w;
+                    s.code[i].clear();
+                    continue;
+                }
+                *why = w;
                 return false;
             }
             s.hash[i] = content_hash(s.code[i].data(), s.code[i].size());
