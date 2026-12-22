@@ -6,14 +6,13 @@ use super::{Blocked, Ctx, Group, Plan, PlanMod, Source, Wanted, Why};
 use crate::library::LibraryRef;
 use crate::manifest::{Clients, KilnManifest, ModKind, Side, UpdatesSpec};
 use crate::net::{Client, Request};
-use crate::profile::{DataDirMode, Profile, ProfileMod};
+use crate::profile::Profile;
 use crate::semver::SemVersion;
 use crate::task::Progress;
 use crate::updates::github_select::{self, Declared, Release};
-use crate::updates::status::{Compatibility, ModUpdateStatus, UpdateState};
-use crate::updates::{cache, github, history, receipt, Provider, STALE_AFTER_SECS};
+use crate::updates::status::{Compatibility, ModUpdateStatus, UnknownReason, UpdateState};
+use crate::updates::{before, cache, github, history, receipt, Provider, STALE_AFTER_SECS};
 use crate::{Error, ErrorCode, Result};
-use std::path::{Path, PathBuf};
 
 const GITHUB_API_VERSION: &str = "2022-11-28";
 const MAX_RELEASE_BYTES: u64 = 2 * 1024 * 1024;
@@ -161,6 +160,9 @@ fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &Mod
         UpdateState::Available | UpdateState::NewUpload => {}
         UpdateState::Current if in_library => {}
         UpdateState::Current => return no(Why::NotNewer, format!("{name} has no newer version.")),
+        UpdateState::Unknown if s.reason == Some(UnknownReason::SourceConflict) => {
+            return no(Why::NotChecked, format!("{name} now names another place to update from. Confirm it in the mod's menu, then check for updates again."));
+        }
         _ => return no(Why::NotChecked, again),
     }
     let fresh = s.checked_at.as_deref().and_then(crate::util::parse_rfc3339)
@@ -180,8 +182,12 @@ fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &Mod
     if undone(read, &profile.id, s, &version) {
         return no(Why::Undone, format!("You went back from {name} {version}, so it isn't offered again."));
     }
-    if let Some(pack) = crate::modpack::pack::pinned_by(ctx.dirs, &profile.id, r.kind, &r.id)? {
-        return no(Why::Pinned, format!("{name} comes from {pack} and updates with it. Choose \"Manage it myself\" to update it on its own."));
+    match crate::modpack::pack::pinned_by(ctx.dirs, &profile.id, r.kind, &r.id) {
+        Ok(None) => {}
+        Ok(Some(pack)) => {
+            return no(Why::Pinned, format!("{name} comes from {pack} and updates with it. Choose \"Manage it myself\" to update it on its own."));
+        }
+        Err(e) => return no(Why::Unavailable, format!("Kiln can't read this profile's modpack, so {name} stays: {}", e.message)),
     }
     let Some(source) = &s.source else { return no(Why::Unavailable, format!("{name} has no place to update from.")) };
     let got = match source.provider {
@@ -226,7 +232,7 @@ fn one(ctx: &Ctx, profile: &Profile, games: &[Runtime], read: &mut Read, s: &Mod
             shared_with_server: installed.as_ref().is_some_and(shared),
             published: got.published,
             size: got.size,
-            data_too_big: data_too_big(ctx, profile, games, have),
+            data_too_big: before::data_too_big(ctx.dirs, profile, &games.iter().map(|g| g.game.path.clone()).collect::<Vec<_>>(), &have.id),
             confirmed: false,
             page_url: s.page_url.clone(),
         },
@@ -400,33 +406,3 @@ fn from_crucible(ctx: &Ctx, s: &ModUpdateStatus) -> std::result::Result<FromSour
 }
 
 // ------------------------------------------------------------------------------------------------ data
-
-/// The folders a mod's own data is in for this profile.
-fn data_folders(ctx: &Ctx, profile: &Profile, games: &[Runtime], id: &str) -> Vec<PathBuf> {
-    match profile.data_dir {
-        DataDirMode::Profile => vec![ctx.dirs.profile(&profile.id).join("data").join(id)],
-        DataDirMode::Shared => games.iter().map(|g| g.game.path.join(crate::paths::game::KILN).join("data").join(id)).collect(),
-    }
-}
-
-/// Whether the folder holds more than `left` bytes. Links are not followed.
-fn over(folder: &Path, left: &mut u64, depth: u32) -> bool {
-    for e in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-        let Ok(meta) = e.metadata() else { continue };
-        if meta.is_dir() {
-            if depth < 32 && over(&e.path(), left, depth + 1) {
-                return true;
-            }
-        } else if meta.is_file() {
-            match left.checked_sub(meta.len()) {
-                Some(n) => *left = n,
-                None => return true,
-            }
-        }
-    }
-    false
-}
-
-fn data_too_big(ctx: &Ctx, profile: &Profile, games: &[Runtime], m: &ProfileMod) -> bool {
-    data_folders(ctx, profile, games, &m.id).iter().any(|f| over(f, &mut { crate::updates::before::DATA_COPY_LIMIT }, 0))
-}

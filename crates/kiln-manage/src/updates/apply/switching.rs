@@ -137,11 +137,18 @@ fn enqueue(dirs: &DataDirs, ready: &Ready) -> Result<()> {
     save_queue(dirs, &queue)
 }
 
-/// Takes exactly this group out of the queue (a newer one for the same mods stays).
+/// `ready` went in (or never will): it stops waiting, and so does a group it replaced, one that would bring another
+/// version of one of its mods, or nothing it did not.
 fn unqueue(dirs: &DataDirs, ready: &Ready) -> Result<()> {
     let mut queue = load_queue(dirs)?;
     let had = queue.groups.len();
-    queue.groups.retain(|g| g != ready);
+    let same = |a: &ReadyMod, b: &ReadyMod| a.kind == b.kind && a.id == b.id;
+    queue.groups.retain(|g| {
+        let replaced = g.profile == ready.profile
+            && (g.mods.iter().any(|m| ready.mods.iter().any(|o| same(m, o) && m.to != o.to))
+                || g.mods.iter().all(|m| ready.mods.iter().any(|o| same(m, o) && m.to == o.to)));
+        g != ready && !replaced
+    });
     if queue.groups.len() == had { Ok(()) } else { save_queue(dirs, &queue) }
 }
 

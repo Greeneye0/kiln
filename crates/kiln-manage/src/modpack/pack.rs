@@ -3111,7 +3111,17 @@ fn restore_from(dirs: &DataDirs, pid: &str, snap: &Path, mods: bool, config: boo
     let _ = std::fs::remove_dir_all(&tmp);
     crate::util::copy_tree(&snap.join("base"), &tmp)?;
     swap_in(&tmp, &pd.join("base"))?;
-    crate::util::write_atomic(&pd.join(INSTANCE_FILE), &std::fs::read(snap.join(INSTANCE_FILE)).map_err(crate::util::io_at(snap, "reading"))?)?;
+    let record = pd.join(INSTANCE_FILE);
+    // which mods the player manages is their choice of now, not of the version they go back to
+    let managed = crate::util::read_json::<Instance>(&record).ok().flatten().map(|i| i.managed);
+    crate::util::write_atomic(&record, &std::fs::read(snap.join(INSTANCE_FILE)).map_err(crate::util::io_at(snap, "reading"))?)?;
+    if let Some(managed) = managed
+        && let Some(mut i) = crate::util::read_json::<Instance>(&record)?
+        && i.managed != managed
+    {
+        i.managed = managed;
+        crate::util::write_json_atomic(&record, &i)?;
+    }
     Ok(p)
 }
 

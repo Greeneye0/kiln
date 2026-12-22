@@ -1,12 +1,14 @@
 //! What Kiln copies before a mod is switched to another version, so it can be put back: the mod's settings and its own
-//! data. The two calls below are all [`super::apply`] makes into this module.
+//! data. [`super::apply`] makes no other calls into
+//! this module than the three below.
 
 use crate::library::LibraryRef;
 use crate::manifest::ModKind;
 use crate::paths::DataDirs;
+use crate::profile::{DataDirMode, Profile};
 use crate::Result;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// A mod's own data (`kiln/data/<mod>`) is copied up to this size. Above it there is no copy, and the player is told.
 pub const DATA_COPY_LIMIT: u64 = 64 * 1024 * 1024;
@@ -50,4 +52,32 @@ pub fn take(dirs: &DataDirs, profile: &str, games: &[PathBuf], changes: &[Change
 pub fn put_back(dirs: &DataDirs, taken: &Taken) -> Result<Vec<String>> {
     let _ = (dirs, taken);
     Ok(Vec::new())
+}
+
+/// Is the data of mod `id` over [`DATA_COPY_LIMIT`] for this profile, so that no copy of it is made? What the plan says
+/// beforehand. `games`: as for [`take`].
+pub fn data_too_big(dirs: &DataDirs, profile: &Profile, games: &[PathBuf], id: &str) -> bool {
+    let folders: Vec<PathBuf> = match profile.data_dir {
+        DataDirMode::Profile => vec![dirs.profile(&profile.id).join("data").join(id)],
+        DataDirMode::Shared => games.iter().map(|g| g.join(crate::paths::game::KILN).join("data").join(id)).collect(),
+    };
+    folders.iter().any(|f| over(f, &mut { DATA_COPY_LIMIT }, 0))
+}
+
+/// Whether the folder holds more than `left` bytes. Links are not followed.
+fn over(folder: &Path, left: &mut u64, depth: u32) -> bool {
+    for e in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let Ok(meta) = e.metadata() else { continue };
+        if meta.is_dir() {
+            if depth < 32 && over(&e.path(), left, depth + 1) {
+                return true;
+            }
+        } else if meta.is_file() {
+            match left.checked_sub(meta.len()) {
+                Some(n) => *left = n,
+                None => return true,
+            }
+        }
+    }
+    false
 }

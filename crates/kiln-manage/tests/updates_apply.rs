@@ -188,6 +188,8 @@ fn world(tag: &str) -> World {
 
 /// `<id>-<version>.zip` of one Kiln mod whose releases are at `example/<id>`.
 struct Zip<'a> {
+    /// Its manifest names `example/<repo>` (None: `example/<id>`).
+    repo: Option<&'a str>,
     id: &'a str,
     version: &'a str,
     api: &'a str,
@@ -196,18 +198,19 @@ struct Zip<'a> {
 }
 
 fn zip_of(id: &'static str, version: &'static str) -> Zip<'static> {
-    Zip { id, version, api: "0.2", author: "Ember", deps: &[] }
+    Zip { repo: None, id, version, api: "0.2", author: "Ember", deps: &[] }
 }
 
 impl World {
     fn zip(&self, m: Zip) -> PathBuf {
-        let Zip { id, version, api, author, deps } = m;
+        let Zip { repo, id, version, api, author, deps } = m;
+        let repo = repo.unwrap_or(id);
         let path = self.root.0.join(format!("zips/{id}-{version}.zip"));
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let deps: serde_json::Map<String, Value> = deps.iter().map(|(d, r)| (d.to_string(), json!(r))).collect();
         let manifest = json!({"id": id, "name": id.to_uppercase(), "version": version, "apiVersion": api, "side": "both",
             "entryAssembly": "M.dll", "authors": [author], "dependencies": deps,
-            "updates": {"provider": "github", "repository": format!("example/{id}"), "asset": format!("{id}-{{version}}.zip")}});
+            "updates": {"provider": "github", "repository": format!("example/{repo}"), "asset": format!("{id}-{{version}}.zip")}});
         let mut w = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
         let o = zip::write::SimpleFileOptions::default();
         for (name, data) in [("kiln.mod.json", serde_json::to_vec(&manifest).unwrap()), ("M.dll", format!("{id} {version} {}", "x".repeat(4096)).into_bytes())] {
@@ -335,6 +338,23 @@ fn an_update_goes_in_keeps_the_old_version_and_is_written_down() {
 }
 
 #[test]
+fn data_too_big_to_copy_is_said_before_the_update() {
+    let w = world("big");
+    let hub = Hub::default();
+    w.add(zip_of("lamp", "1.0.0"));
+    w.release(&hub, zip_of("lamp", "1.1.0"));
+    let wanted = w.wanted(&hub, &["lamp"]);
+    assert!(!w.plan(&hub, &wanted).groups[0].mods[0].data_too_big);
+    // where the profile keeps it, or where a shared one is in the game; the files are sparse
+    for folder in [w.dirs.profile(&w.pid).join("data/lamp"), w.game.path.join("kiln/data/lamp")] {
+        put(&folder, "big.bin", b"");
+        let file = std::fs::File::options().write(true).open(folder.join("big.bin")).unwrap();
+        file.set_len(kiln_manage::updates::before::DATA_COPY_LIMIT + 1).unwrap();
+    }
+    assert!(w.plan(&hub, &wanted).groups[0].mods[0].data_too_big);
+}
+
+#[test]
 fn a_broken_download_continues_where_it_stopped() {
     let w = world("resume");
     let hub = Hub::default();
@@ -409,6 +429,20 @@ fn a_check_that_is_old_failed_or_out_of_date_starts_nothing() {
     hub.json.lock().unwrap().get_mut(&release_url("lamp", rid)).unwrap()["assets"][0]["id"] = json!(1);
     let plan = w.plan(&hub, &good);
     assert_eq!(plan.blocked[0].why, Why::Unavailable, "{plan:?}");
+}
+
+#[test]
+fn a_changed_source_waits_for_the_players_yes() {
+    let w = world("source");
+    let hub = Hub::default();
+    w.add(zip_of("lamp", "1.0.0"));
+    w.release(&hub, zip_of("lamp", "1.1.0"));
+    w.wanted(&hub, &["lamp"]);
+    // the newest version in the Library now names another repository
+    w.import(Zip { repo: Some("elsewhere"), ..zip_of("lamp", "1.0.1") });
+    let plan = w.plan(&hub, &w.wanted(&hub, &["lamp"]));
+    assert!(plan.groups.is_empty(), "{plan:?}");
+    assert!(plan.blocked[0].why == Why::NotChecked && plan.blocked[0].message.contains("another place"), "{plan:?}");
 }
 
 #[test]
