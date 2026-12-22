@@ -56,7 +56,9 @@
         "CreatureControl.StartFlight",
         "CreatureControl.StartMomentumFlight",
         "CreatureControl.DriveFlight",
-        "CreatureControl.InspectFlight"
+        "CreatureControl.InspectFlight",
+        "CreatureControl.TakeOff",
+        "CreatureControl.ReadFlight"
       ],
       "evidence": [
         "native/services/creature_control/control.cpp:597-599",
@@ -70,7 +72,7 @@
         "mods/tests/current-build-riding-test/ProductionFlight.cs:1"
       ],
       "confidence": "checked",
-      "note": "Flight requires a verified server world, an ordered input program and both checked velocity subscriptions. A fault disables both paths. A scripted PetFollow transition is accepted wherever the entity lifetime ledger covers the server world and is ready (since 0.2.0-dev.33.20; a marked lab only before); Ridden transitions need the separate ridden lab switch."
+      "note": "Flight requires a verified server world, an ordered input program and both checked velocity subscriptions. A fault disables both paths. A scripted PetFollow transition is accepted wherever the entity lifetime ledger covers the server world and is ready (since 0.2.0-dev.33.20; a marked lab only before). A Ridden transition is flown where creature_control.flight.ridden is available (since 1.0)."
     },
     "creature_control.flight.landing": {
       "kind": "service-row",
@@ -96,7 +98,8 @@
           "at": "native/services/creature_control/flight.cpp:399-405"
         }
       ],
-      "api": ["CreatureControl.LandFlight"],
+      "api": ["CreatureControl.LandFlight", "CreatureControl.Land", "CreatureControl.CheckLanding", "CreatureControl.CancelLanding",
+              "RideSeats.Land"],
       "evidence": [
         "native/services/creature_control/flight.cpp:218-253",
         "native/services/creature_control/flight.cpp:430-448",
@@ -105,7 +108,20 @@
         "mods/tests/current-build-riding-test/ProductionFlight.cs:1"
       ],
       "confidence": "checked",
-      "note": "The build must qualify collider registration as well as overlap and residency. Each site also needs full voxel and collider coverage with the leased body excluded. No build has qualified collider registration yet, so controlled landing is unavailable everywhere, including hosted build 27234833 and dedicated server build 27235125. Flight itself runs under the entity lifetime ledger since 0.2.0-dev.33.20."
+      "note": "Each site needs full voxel coverage and collider residency with the leased body excluded. Since 1.0 an unproven collider registration no longer turns the row off: a shape the game has not registered yet is not seen. Flight itself runs under the entity lifetime ledger since 0.2.0-dev.33.20."
+    },
+    "creature_control.flight.ridden": {
+      "kind": "service-row",
+      "sides": ["server", "client"],
+      "producer": "kiln.creature_control",
+      "class": 4,
+      "inputs": {
+        "capabilities": ["creature_control.flight", "attachments.player"]
+      },
+      "api": ["RideSeats.TakeOff", "RideSeat.Flight"],
+      "evidence": ["managed/services/Kiln.Gameplay/RideSeats.cs:31"],
+      "confidence": "guess",
+      "note": "Players can fly on a creature: flight and player carry both available, and riding.playerFlight not false in kiln.json. The row decides who may fly; the game writes are those of its two inputs. Open: the native report of the row."
     },
     "creature_control.flight.profiles": {
       "kind": "service-row",
