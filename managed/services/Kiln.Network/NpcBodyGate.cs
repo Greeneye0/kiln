@@ -51,7 +51,8 @@ internal static class NpcBodyGate
             [KeyCount] = lines.Count.ToString(CultureInfo.InvariantCulture),
         };
         if (lines.Count > 0) d[KeyList] = Within(lines);
-        if (late.Count > 0) d[KeyPending] = Within(late);
+        // never empty: a body waiting for a restart decides a join, so one too long for the list is cut, not left out
+        if (late.Count > 0) d[KeyPending] = Within([Wire.Cut(late[0], MaxValueBytes / 4), .. late.Skip(1)]);
         return d;
     }
 

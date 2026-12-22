@@ -7,13 +7,17 @@ namespace Kiln.Network.Tests;
 /// <summary>Nothing a HELLO, WELCOME or REJECT is given may cost the handshake: values, names and texts over the reader's limits,
 /// frames over the transport's, and an older peer's values. Frames go through the engine's entry on a fake kiln.net.</summary>
 [Collection(nameof(SteamGuardRelayTests))]  // the engine's statics: never at once with the other engine tests
-public sealed class HandshakeLimitTests : IDisposable
+public sealed partial class HandshakeLimitTests : IDisposable
 {
     private const uint P = 0xC7, Q = 0xC8;
     private readonly AdmissionTests.FakeGate _gate = new();
     private readonly AdmissionTests.FakeNet _net = new() { MaxFrameBytes = 8000 };
     private readonly FakePlayerAnim _anim = new();
     private readonly IKilnBackend _previous = Backend.Current;
+    private readonly bool _modsLoaded = Lifecycle.ModsLoaded;
+    private readonly List<ModContext> _mods = [];
+    private readonly List<NetChannel> _channels = [];
+    private int _delivered;
 
     public HandshakeLimitTests()
     {
@@ -28,7 +32,11 @@ public sealed class HandshakeLimitTests : IDisposable
 
     public void Dispose()
     {
-        foreach (var p in new[] { P, Q, NetNative.PeerServer }) NetEngine.OnPeer(p, false);
+        foreach (var p in new[] { P, Q, HostsOwn, NetNative.PeerServer }) NetEngine.OnPeer(p, false);
+        foreach (var ch in _channels) NetEngine.Close(ch);
+        foreach (var mod in _mods) mod.Retire();
+        Lifecycle.ModsLoaded = _modsLoaded;
+        NetEngine.TestHosting = null;
         NetAdmission.ResetForTests();
         NetAdmission.TestGate = null;
         NetEngine.UseConfigForTests(new NetworkConfig());
@@ -177,16 +185,9 @@ public sealed class HandshakeLimitTests : IDisposable
         }
         finally
         {
-            var all = (System.Collections.IDictionary)typeof(NetEngine).GetField("Properties", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
-            foreach (var key in keys) all.Remove(key);
+            Forget(keys);
         }
     }
-
-    [Theory]
-    [InlineData(65, "1")]   // 130 bytes
-    [InlineData(1, "ééééééééééééééééééééééééééééééééé")]  // a version of 66 bytes
-    public void A_channel_whose_name_or_version_is_over_the_wire_limit_cannot_be_opened(int letters, string version) =>
-        Assert.Throws<ArgumentException>(() => NetEngine.Open(new string('é', letters), version, required: false, 0));
 
     [Fact]
     public void A_long_mod_version_is_cut_alike_on_both_sides()
@@ -200,8 +201,18 @@ public sealed class HandshakeLimitTests : IDisposable
         foreach (var peer in new[] { P, Q })
         {
             var welcome = Dev28Wire.DecodeWelcome(Last(peer, Wire.Type.Welcome)!);
-            Assert.Equal(version[..64], Assert.Single(welcome.Mods).Version);
+            Assert.StartsWith(version[..55] + "~", Assert.Single(welcome.Mods).Version);
+            Assert.Equal(64, welcome.Mods[0].Version.Length);
         }
+        // another build of it, the same up to the cut: still another version
+        const uint r = 0xC9;
+        try
+        {
+            Join(r, Wire.EncodeHello(HelloWith(mods: [new Wire.ModEntry("longver", version + "b", ModSide.Both)])));
+            Assert.Null(Last(r, Wire.Type.Welcome));
+            Assert.NotNull(Last(r, Wire.Type.Reject));
+        }
+        finally { NetEngine.OnPeer(r, false); }
     }
 
     [Fact]
@@ -215,7 +226,7 @@ public sealed class HandshakeLimitTests : IDisposable
         var frame = NetEngine.HelloFrame(HelloWith(props), 3000);
         Assert.InRange(frame.Length, 1, 3000);
         var back = Wire.DecodeHello(frame);
-        Assert.Equal("+", back.Properties[WorldTablesGate.KeyIds]);  // the largest first, left as a list cut to nothing
+        Assert.Equal("+", back.Properties[WorldTablesGate.KeyIds]);  // the last to go, left as a list cut to nothing
         Assert.Equal("1111111111111111", back.Properties[PlayerGraphGate.KeyHash]);
         Assert.Equal("20", back.Properties[NpcBodyGate.KeyCount]);
         Assert.Equal(Wire.EncodeHello(HelloWith(props)), NetEngine.HelloFrame(HelloWith(props), 16_000));  // room: as it is
@@ -224,11 +235,14 @@ public sealed class HandshakeLimitTests : IDisposable
     [Fact]
     public void A_hello_past_the_property_count_goes_without_mods_own()
     {
+        // Kiln's own without "kiln." before it decide too: without voxelStoreDynamic a server with a big world refuses the player
+        string[] kilns = [PlayerGraphGate.KeyHash, "voxelStoreDynamic", "voxelStoreAvailMiB", "repl.ext", "playerHolds"];
         var props = Enumerable.Range(0, 300).ToDictionary(i => $"mod.prop-{i:D3}", _ => "", StringComparer.Ordinal);
-        props[PlayerGraphGate.KeyHash] = "1111111111111111";
+        AsMod("count", () => { foreach (var key in props.Keys.ToList()) NetEngine.SetProperty(key, () => ""); });
+        foreach (var key in kilns) props[key] = "1";
         var back = Dev28Wire.DecodeHello(NetEngine.HelloFrame(HelloWith(props), 8000));
         Assert.Equal(Wire.MaxProperties, back.Properties.Count);
-        Assert.True(back.Properties.ContainsKey(PlayerGraphGate.KeyHash));
+        Assert.All(kilns, key => Assert.True(back.Properties.ContainsKey(key), key));
         Assert.True(back.Properties.ContainsKey("mod.prop-000"));
     }
 

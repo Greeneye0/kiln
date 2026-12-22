@@ -81,6 +81,8 @@ internal static class NetEngine
 
     public static void Log(LogLevel level, string text) => Backend.Current.Log(0, level, "net: " + text);
     public static void LogError(string text) => Log(LogLevel.Error, text);
+    /// <summary>A line with a peer's own texts in it (its name, version, mods, keys): one line whatever they hold.</summary>
+    private static void LogPeer(LogLevel level, string text) => Log(level, Wire.Loggable(text, 8192));
 
     public static void ReloadConfig()
     {
@@ -146,9 +148,10 @@ internal static class NetEngine
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(version);
-        // in bytes, as the handshake's reader counts them: one channel over them cost every peer the whole handshake
-        if (System.Text.Encoding.UTF8.GetByteCount(name) > Wire.MaxChannelNameBytes || System.Text.Encoding.UTF8.GetByteCount(version) > Wire.MaxChannelVersionBytes)
-            throw new ArgumentException($"channel name or version too long (at most {Wire.MaxChannelNameBytes} and {Wire.MaxChannelVersionBytes} UTF-8 bytes)");
+        // In bytes, as the handshake's reader counts them. The channel opens all the same (it works in this process: single player, the
+        // hosting player's own game); announced, it would cost every peer the whole handshake, so only it stays out.
+        int nameBytes = System.Text.Encoding.UTF8.GetByteCount(name), versionBytes = System.Text.Encoding.UTF8.GetByteCount(version);
+        var localOnly = nameBytes > Wire.MaxChannelNameBytes || versionBytes > Wire.MaxChannelVersionBytes;
         EnsureStarted();
         var owner = NetModCalls.Caller;
         NetModCalls.Watch(owner);
@@ -163,10 +166,14 @@ internal static class NetEngine
                 throw new InvalidOperationException($"channel {name} is already open (by {existing.Owner?.Info.Id ?? "kiln"}, v{existing.Version})");
             }
             var limit = maxMessageBytes > 0 ? Math.Min(maxMessageBytes, _config.MaxMessageBytes) : _config.MaxMessageBytes;
-            ch = new NetChannel(name, version, required, owner, limit) { ServerId = _nextChannelId++ };
+            ch = new NetChannel(name, version, required, owner, limit) { ServerId = _nextChannelId++, LocalOnly = localOnly };
             Open_.Add(ch);
         }
         Log(LogLevel.Info, $"channel {name} v{version} open (id {ch.ServerId}, {owner?.Info.Id ?? "kiln"})");
+        if (localOnly)
+            HandshakeFit.Warn("channel " + name + "\n" + version, $"channel \"{Wire.Loggable(name, 64)}\" ({owner?.Info.Id ?? "kiln"}) works only inside this game: its " +
+                (nameBytes > Wire.MaxChannelNameBytes ? $"name is {nameBytes} bytes, over the {Wire.MaxChannelNameBytes}" : $"version is {versionBytes} bytes, over the {Wire.MaxChannelVersionBytes}") +
+                "-byte limit of the handshake, so no other game or server learns of it. Its mod needs a shorter one");
         OnChannelsChanged();
         return ch;
     }
@@ -187,6 +194,12 @@ internal static class NetEngine
     public static IReadOnlyList<NetChannel> AllChannels()
     {
         lock (Lock) return Open_.ToArray();
+    }
+
+    /// <summary>The channels a handshake names (all but <see cref="NetChannel.LocalOnly"/> ones).</summary>
+    private static List<NetChannel> Announced()
+    {
+        lock (Lock) return Open_.Where(c => !c.LocalOnly).ToList();
     }
 
     private static NetChannel? ByName(string name)
@@ -211,6 +224,13 @@ internal static class NetEngine
         }
     }
 
+    /// <summary>A mod set this property (<see cref="SetProperty"/>); every other one is Kiln's own.</summary>
+    internal static bool IsModProperty(string key)
+    {
+        if (key.StartsWith("kiln.", StringComparison.Ordinal)) return false;
+        lock (Lock) return Properties.TryGetValue(key, out var p) && p.Owner is not null;
+    }
+
     private static Dictionary<string, string> PropertyValues(bool hello = false)
     {
         KeyValuePair<string, (Func<string> Provider, ModContext? Owner)>[] list;
@@ -232,10 +252,8 @@ internal static class NetEngine
         return HandshakeFit.Sendable(d);  // no value the other side's reader refuses: it would lose the whole handshake
     }
 
-    private static List<Wire.ChannelEntry> ChannelTable()
-    {
-        lock (Lock) return Open_.Select(c => new Wire.ChannelEntry(c.ServerId, c.Name, c.Version, c.Required)).ToList();
-    }
+    private static List<Wire.ChannelEntry> ChannelTable() =>
+        Announced().Select(c => new Wire.ChannelEntry(c.ServerId, c.Name, c.Version, c.Required)).ToList();
 
     /// <summary>Currently loaded server-visible mods (<c>side: both</c>) for one consistent handshake evaluation.</summary>
     private static List<ModEntry> LoadedServerModEntries()
@@ -300,6 +318,9 @@ internal static class NetEngine
             var added = RemapServerChannels(p);
             var w = Wire.Begin(Wire.Type.Channels, 256);
             Wire.WriteChannels(w, table);
+            if (w.Length > MaxFrameBytes)
+                HandshakeFit.Warn("channel table", $"the table of this server's {table.Count} channels is {w.Length} bytes, over the transport's {MaxFrameBytes}-byte frame, " +
+                    "and cannot be sent: players in the game do not learn of a channel opened now");
             SendFrame(p.Id, w.WrittenSpan, p);
             NetChannelReady.Later(p, added);  // at the next server tick (this may run inside Network.Channel)
         }
@@ -357,7 +378,7 @@ internal static class NetEngine
             if (!p.StandsIn) EndStandIns(p.Player);   // the player's own connection ended: no lab peer speaks for that id any more
             NetAdmission.PeerLeft(p);
             if (p.Kick is not null) PlayerGate.Kicked(p, NetNative.Ok);  // it left on Kiln's refusal before the login failure
-            Log(LogLevel.Info, $"peer {p.Name} (0x{peer:x}) left ({was})");
+            LogPeer(LogLevel.Info, $"peer {p.Name} (0x{peer:x}) left ({was})");
             if (Events.HasSubscribers<NetPeerLeftEvent>()) Events.Post(new NetPeerLeftEvent(p));
         }
     }
@@ -485,7 +506,7 @@ internal static class NetEngine
         if (p.BadHelloLogged) return;
         p.BadHelloLogged = true;
         RefreshInfo(p);  // the player's name
-        Log(LogLevel.Warn, $"peer {p.Name} (0x{p.Id:x}): its Kiln handshake cannot be read ({why}): " + (p.State == NetPeerState.Ready
+        LogPeer(LogLevel.Warn, $"peer {p.Name} (0x{p.Id:x}): its Kiln handshake cannot be read ({why}): " + (p.State == NetPeerState.Ready
             ? "this update is ignored, and what it announced before stays"
             : "Kiln and its mods stay off for this player (no channel reaches them)"));
     }
@@ -495,8 +516,8 @@ internal static class NetEngine
     {
         if (leftOut.Count == 0 || p.LeftOutLogged) return;
         p.LeftOutLogged = true;
-        Log(LogLevel.Warn, $"{whose} handshake propert{(leftOut.Count == 1 ? "y" : "ies")} over the size limit, left out (read as not sent): " +
-            string.Join(", ", leftOut.Take(4).Select(x => $"{x.Key} ({x.Bytes} bytes)")) + (leftOut.Count > 4 ? $" and {leftOut.Count - 4} more" : ""));
+        LogPeer(LogLevel.Warn, $"{whose} handshake propert{(leftOut.Count == 1 ? "y" : "ies")} over the size limit, left out (read as not sent): " +
+            string.Join(", ", leftOut.Take(4).Select(x => $"{Wire.Cut(x.Key, 64)} ({x.Bytes} bytes)")) + (leftOut.Count > 4 ? $" and {leftOut.Count - 4} more" : ""));
     }
 
     private static void CountDrop(NetPeer p, string why, bool log = true)
@@ -505,10 +526,10 @@ internal static class NetEngine
         var now = DateTime.UtcNow;
         p.RecentDrops.Enqueue(now);
         while (p.RecentDrops.Count > 0 && (now - p.RecentDrops.Peek()).TotalSeconds > 10) p.RecentDrops.Dequeue();
-        if (log && (p.Dropped == 1 || p.Dropped % 1000 == 0)) Log(LogLevel.Warn, $"peer {p.Name}: dropped frame ({why}); {p.Dropped} dropped so far");
+        if (log && (p.Dropped == 1 || p.Dropped % 1000 == 0)) LogPeer(LogLevel.Warn, $"peer {p.Name}: dropped frame ({why}); {p.Dropped} dropped so far");
         if (_config.FloodKickDrops > 0 && p.RecentDrops.Count >= _config.FloodKickDrops && p.KickAt is null)
         {
-            Log(LogLevel.Warn, $"peer {p.Name}: {p.RecentDrops.Count} drops in 10 s: kicking");
+            LogPeer(LogLevel.Warn, $"peer {p.Name}: {p.RecentDrops.Count} drops in 10 s: kicking");
             p.KickAt = now;
         }
     }
@@ -536,7 +557,7 @@ internal static class NetEngine
                 HandlePong(p, frame);
                 break;
             case Wire.Type.Bye:
-                Log(LogLevel.Info, $"peer {p.Name} said bye");
+                LogPeer(LogLevel.Info, $"peer {p.Name} said bye");
                 break;
         }
     }
@@ -553,6 +574,8 @@ internal static class NetEngine
         {
             if (libraries is null) hello = Wire.DecodeHello(frame);
             else if (!libraries.Announced(p, frame, out hello)) return;
+            if (hello.Channels.DistinctBy(c => c.Name, StringComparer.Ordinal).Count() != hello.Channels.Count)
+                throw new NetFormatException("the same channel twice");
         }
         catch (Exception e)
         {
@@ -600,7 +623,7 @@ internal static class NetEngine
         // and a difference while either copy has a personal patch is named for that reason.
         var boot = BootGate.Compare(hello.Properties, allowShared);
         if (boot.Problem is { } offerProblem)
-            Log(LogLevel.Warn, $"{p.Name}: boot content: its offer to compare without personal resource patches is not understood ({offerProblem}): " +
+            LogPeer(LogLevel.Warn, $"{p.Name}: boot content: its offer to compare without personal resource patches is not understood ({offerProblem}): " +
                                "kiln.boot is compared, personal resource patches counted");
         p.BootShared = boot.Shared;
         var serverBoot = boot.Server;
@@ -631,7 +654,7 @@ internal static class NetEngine
         var serverIds = serverWireMods.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var cm in hello.Mods)
             if (cm.Side == ModSide.Both && !serverIds.Contains(cm.Id)) extra.Add($"{cm.Id} {cm.Version}");
-        foreach (var ch in AllChannels())
+        foreach (var ch in Announced())  // nobody can have one this server does not announce
         {
             if (!ch.Required) continue;
             if (!p.Declared.TryGetValue(ch.Name, out var v)) missing.Add($"channel {ch.Name} v{ch.Version} (missing)");
@@ -657,12 +680,12 @@ internal static class NetEngine
         {
             welcomeProperties = PropertyValues();
             welcomeProperties[BootGate.SharedKey] = BootGate.Selected;
-            // without name lists where it is too big: they only word a refusal, and this comparison decides one
-            var confirmation = HandshakeFit.WithoutNameLists(new Wire.Welcome(Wire.Protocol, Game.KilnVersion, hello.Nonce, _config.ModSync.ToString().ToLowerInvariant(),
+            // as SendWelcome sends it: what goes for the frame only words things, and this comparison decides a join
+            var confirmation = HandshakeFit.Fit(new Wire.Welcome(Wire.Protocol, Game.KilnVersion, hello.Nonce, _config.ModSync.ToString().ToLowerInvariant(),
                 (uint)_config.MaxMessageBytes, serverWireMods, ChannelTable(), WelcomeWarnings(), welcomeProperties), MaxFrameBytes);
             if (welcomeProperties.Count > Wire.MaxProperties || Wire.EncodeWelcome(confirmation).Length > MaxFrameBytes)
             {
-                Log(LogLevel.Warn, $"{p.Name}: boot content: the welcome cannot confirm the comparison without personal resource patches within its " +
+                LogPeer(LogLevel.Warn, $"{p.Name}: boot content: the welcome cannot confirm the comparison without personal resource patches within its " +
                                    $"{MaxFrameBytes}-byte frame or {Wire.MaxProperties}-property limit: kiln.boot is compared, personal resource patches counted");
                 // No admission handler or decision has run. Re-evaluate once with the legacy comparison, never a partial confirmation.
                 HandleHello(p, frame, allowShared: false);
@@ -711,7 +734,7 @@ internal static class NetEngine
                 refuse = true;
                 refusedFor = [.. refusedFor, graph];
             }
-            else Log(LogLevel.Warn, $"{p.Name} joins with another player animation graph (modSync off): {graph}");
+            else LogPeer(LogLevel.Warn, $"{p.Name} joins with another player animation graph (modSync off): {graph}");
         }
         // A different villager graph (villager combat's moves merged or not, or merged differently) plays other animations for a fighting
         // villager's state ids: the same rule, when this server has the moves (a server without them lets a client with them in).
@@ -723,9 +746,9 @@ internal static class NetEngine
                 refuse = true;
                 refusedFor = [.. refusedFor, villagers];
             }
-            else Log(LogLevel.Warn, $"{p.Name} joins with another villager animation graph (modSync off): {villagers}");
+            else LogPeer(LogLevel.Warn, $"{p.Name} joins with another villager animation graph (modSync off): {villagers}");
         }
-        else if (VillagerGraphGate.Note(hello.Properties) is { } villagerNote) Log(LogLevel.Info, $"{p.Name}: {villagerNote}");
+        else if (VillagerGraphGate.Note(hello.Properties) is { } villagerNote) LogPeer(LogLevel.Info, $"{p.Name}: {villagerNote}");
         // Other services' comparisons (NetHandshakeChecks; kiln#236: a skill tree built another way shows the server's unlocks on other
         // nodes): the same rule. A locally hosted world's own client (slot 0, same process) is never refused by voxel_store's
         // RAM/cap headroom margin against its own already-loaded server VoxelStore.
@@ -743,7 +766,7 @@ internal static class NetEngine
                 refuse = true;
                 refusedFor = [.. refusedFor, difference];
             }
-            else Log(LogLevel.Warn, $"{p.Name} joins with another {name} (modSync off): {difference}");
+            else LogPeer(LogLevel.Warn, $"{p.Name} joins with another {name} (modSync off): {difference}");
         }
         // Authored NPC bodies built differently (or one waiting for the client's restart) draw another body: the same rule.
         string? bodyRefusal = null;
@@ -756,7 +779,7 @@ internal static class NetEngine
                 refusedFor = [.. refusedFor, bodies];
                 bodyRefusal = bodies;
             }
-            else Log(LogLevel.Warn, $"{p.Name} joins with other NPC bodies (modSync off): {bodies}");
+            else LogPeer(LogLevel.Warn, $"{p.Name} joins with other NPC bodies (modSync off): {bodies}");
         }
         if (Events.HasSubscribers<NetClientHandshakeEvent>())
         {
@@ -799,7 +822,7 @@ internal static class NetEngine
                 NetAdmission.Changed(); // arm hold-all immediately if the crossing happened during HELLO
             }
             SendFrame(p.Id, EncodeRejectAdvertised(new Wire.Reject(reason, refusedFor)), p);
-            Log(LogLevel.Warn, $"refusing {p.Name} (Kiln {hello.KilnVersion}): {(refusedFor.Count > 0 ? string.Join("; ", refusedFor) : reason)}{bootNote}");
+            LogPeer(LogLevel.Warn, $"refusing {p.Name} (Kiln {hello.KilnVersion}): {(refusedFor.Count > 0 ? string.Join("; ", refusedFor) : reason)}{bootNote}");
             return;
         }
         p.State = NetPeerState.Ready;
@@ -812,7 +835,7 @@ internal static class NetEngine
         var localMachine = !p.IsLab && (p.Id & 0x7F) == 0;
         if (!localMachine && VanillaGate.AwaitsDefinitions(NetNative.ReadGate().KilnTemplates, p.HasChannel(ContentChannel))) p.DefinitionsSince = DateTime.UtcNow;
         else Clear(p);
-        Log(LogLevel.Info, $"{p.Name} (0x{p.Id:x}) joined with Kiln {hello.KilnVersion}: {hello.Mods.Count} mod(s), " +
+        LogPeer(LogLevel.Info, $"{p.Name} (0x{p.Id:x}) joined with Kiln {hello.KilnVersion}: {hello.Mods.Count} mod(s), " +
                            $"{p.Channels.Count} shared channel(s){(warnings.Count > 0 ? $", {warnings.Count} warning(s): " + string.Join("; ", warnings.Take(4)) : "")}{bootNote}");
         if (Events.HasSubscribers<NetPeerReadyEvent>()) Events.Post(new NetPeerReadyEvent(p));
         NetChannelReady.Raise(p, reach);
@@ -950,6 +973,12 @@ internal static class NetEngine
             if (withProps.Length <= MaxFrameBytes) frame = withProps;
             else Log(LogLevel.Warn, $"welcome with server properties is {withProps.Length} bytes: sent without them");
         }
+        if (frame.Length > MaxFrameBytes && !p.TooBigLogged)
+        {
+            p.TooBigLogged = true;
+            LogPeer(LogLevel.Warn, $"{p.Name} (0x{p.Id:x}): this server's answer to the Kiln handshake is {frame.Length} bytes, over the transport's {MaxFrameBytes}-byte frame, " +
+                $"and cannot be sent ({w.Mods.Count} mods and {w.Channels.Count} channels are too many for it): Kiln and its mods stay off for this player");
+        }
         SendFrame(p.Id, frame, p);
     }
 
@@ -1020,7 +1049,7 @@ internal static class NetEngine
                 // kiln.net refused it for good and neither the login failure nor the game's session kick can end it here:
                 // another try changes nothing. It stays connected, blocked, with no world data, until it leaves.
                 if (!p.BlockedLogged)
-                    Log(LogLevel.Error, $"admission: {p.Name} (0x{p.Id:x}) is refused, but this server cannot end its connection (kick rc {rc}): " +
+                    LogPeer(LogLevel.Error, $"admission: {p.Name} (0x{p.Id:x}) is refused, but this server cannot end its connection (kick rc {rc}): " +
                                         "it stays blocked, with no world data, until it leaves");
                 p.BlockedLogged = true;
                 return;
@@ -1028,7 +1057,7 @@ internal static class NetEngine
             p.KickAt = DateTime.UtcNow.AddSeconds(0.5);
             KicksPending = true;
         }
-        Log(rc == NetNative.Ok ? LogLevel.Info : LogLevel.Warn, $"kick {p.Name} (0x{p.Id:x}): rc {rc}");
+        LogPeer(rc == NetNative.Ok ? LogLevel.Info : LogLevel.Warn, $"kick {p.Name} (0x{p.Id:x}): rc {rc}");
         if (p.Kick is not null) PlayerGate.Kicked(p, rc);
     }
 
@@ -1057,7 +1086,7 @@ internal static class NetEngine
         AdmissionChanged = false;
         NetAdvertise.Tick();
         var now = DateTime.UtcNow;
-        var requiredExist = RequiredServerMods().Count > 0 || AllChannels().Any(c => c.Required);
+        var requiredExist = RequiredServerMods().Count > 0 || Announced().Any(c => c.Required);
         var gate = NetAdmission.ReadGate();
         var kilnClientMods = NetAdvertise.KilnClientMods.Count;
         var builtInRefuse = VanillaGate.ShouldRefuse(_config, requiredExist, kilnClientMods, gate.KilnTemplates, gate.CanWithhold);
@@ -1075,7 +1104,7 @@ internal static class NetEngine
                 p.State = NetPeerState.Vanilla;
                 var kick = refuse;
                 if (Events.HasSubscribers<NetVanillaClientEvent>()) kick = Events.Post(new NetVanillaClientEvent(p, kick)).Kick;
-                Log(kick ? LogLevel.Warn : LogLevel.Info, $"{p.Name} (0x{p.Id:x}) has no Kiln (vanilla client){(kick ? ": refusing" : held ? ": letting it in" : "")}");
+                LogPeer(kick ? LogLevel.Warn : LogLevel.Info, $"{p.Name} (0x{p.Id:x}) has no Kiln (vanilla client){(kick ? ": refusing" : held ? ": letting it in" : "")}");
                 NetAdmission.DecideVanilla(p, kick, builtInRefuse || requirementReason is null ? VanillaGate.RefusalReason(kilnClientMods) : requirementReason, now);
             }
             if (p.KickAt is { } at && now >= at) RunKick(p);
@@ -1088,7 +1117,7 @@ internal static class NetEngine
             }
             if (p.State == NetPeerState.Ready && VanillaGate.DefinitionsWaitOver(p.DefinitionsSince, now, _config))
             {
-                Log(LogLevel.Warn, $"{p.Name} (0x{p.Id:x}): no content ack in {_config.DefinitionsWaitSeconds:0.#} s: sending its Kiln-only entities anyway");
+                LogPeer(LogLevel.Warn, $"{p.Name} (0x{p.Id:x}): no content ack in {_config.DefinitionsWaitSeconds:0.#} s: sending its Kiln-only entities anyway");
                 Clear(p);
             }
             ExpirePartial(p, now);
@@ -1132,13 +1161,13 @@ internal static class NetEngine
         var now = NetNative.ReadGate().KilnTemplates;
         if (!VanillaGate.StateCoversTemplates(stateTemplates, now))
         {
-            Log(LogLevel.Info, $"{p.Name} (0x{p.Id:x}): its content state is older than {now - stateTemplates} Kiln-only template(s): their entities wait for the next state");
+            LogPeer(LogLevel.Info, $"{p.Name} (0x{p.Id:x}): its content state is older than {now - stateTemplates} Kiln-only template(s): their entities wait for the next state");
             p.DefinitionsSince ??= DateTime.UtcNow;
             return;
         }
         var waited = p.DefinitionsSince is { } since ? (DateTime.UtcNow - since).TotalMilliseconds : -1;
         Clear(p);
-        if (waited >= 0) Log(LogLevel.Info, $"{p.Name} (0x{p.Id:x}): has the server's definitions after {waited:0} ms: its Kiln-only entities go out");
+        if (waited >= 0) LogPeer(LogLevel.Info, $"{p.Name} (0x{p.Id:x}): has the server's definitions after {waited:0} ms: its Kiln-only entities go out");
     }
 
     /// <summary>kiln.net sends this peer every Kiln-only entity of the templates there are now (and what it kept back).
@@ -1241,7 +1270,9 @@ internal static class NetEngine
                 link.State = NetPeerState.Vanilla;
                 Log(LogLevel.Info, link.BadWelcomeLogged
                     ? "the server has Kiln, but its handshake could not be read (the warning above): Kiln and its mods stay off here"
-                    : "the server did not answer the Kiln handshake: no Kiln there (vanilla server)");
+                    : link.TooBigLogged
+                        ? "this game's Kiln handshake could not be sent (the warning above): Kiln and its mods stay off here"
+                        : "the server did not answer the Kiln handshake: no Kiln there (vanilla server)");
                 _serverAdvert = NetAdvertise.Parse(new Dictionary<string, string>(), null);
                 LastServer.Record("vanilla", null, _serverAdvert, null);
                 ServerVanillaHandlers.Raise(h => h(link), "Network.ServerVanilla");
@@ -1258,14 +1289,21 @@ internal static class NetEngine
 
     private static void SendHello(NetPeer link, bool update)
     {
-        var open = AllChannels();
+        var open = Announced();
         var chans = open.Select(c => new Wire.ChannelEntry(0, c.Name, c.Version, c.Required)).ToList();
         link.HelloChannels = ChannelsKey(open);
         var properties = PropertyValues(hello: true);
         link.HelloLanguage = properties.GetValueOrDefault(PlayerLanguage.Key);
         var hello = new Wire.Hello(Wire.Protocol, Game.KilnVersion, (uint)Environment.TickCount, LocalMods(client: true), chans, properties);
-        var rc = SendFrame(NetNative.PeerServer, HelloFrame(hello, MaxFrameBytes, out var offerLeftOut), link);
+        var frame = HelloFrame(hello, MaxFrameBytes, out var offerLeftOut);
+        var rc = SendFrame(NetNative.PeerServer, frame, link);
         if (!update) Log(LogLevel.Info, $"handshake: hello #{link.HelloAttempts + 1} to the server ({hello.Mods.Count} mod(s), {chans.Count} channel(s)), rc {rc}");
+        if (frame.Length > MaxFrameBytes && !link.TooBigLogged)
+        {
+            link.TooBigLogged = true;
+            Log(LogLevel.Warn, $"this game's Kiln handshake is {frame.Length} bytes, over the transport's {MaxFrameBytes}-byte frame, and cannot be sent: {hello.Mods.Count} mods and {chans.Count} " +
+                "channels are too many for it. " + (update ? "The server keeps what this game announced before" : "Kiln and its mods stay off on this server; fewer mods bring them back"));
+        }
         if (offerLeftOut && !link.OfferLeftOutLogged)
         {
             link.OfferLeftOutLogged = true;
@@ -1282,17 +1320,22 @@ internal static class NetEngine
     /// <summary>The HELLO's frame within <paramref name="max"/> bytes. A HELLO is one frame (kiln.net refuses one over its max frame,
     /// and a client whose HELLO never arrives takes the server for a vanilla one). The registry part's fields
     /// (<see cref="BootGate.RegistryFieldsKey"/>, 0.2.0-dev.32) only name the fields of a values difference: a HELLO they would push
-    /// past the frame carries as many as fit (the count still says how many there are), or none. The offer to compare boot content
-    /// without personal resource patches (<see cref="BootGate.PersonalKey"/> and <see cref="BootGate.SharedKey"/>, EMBER #11) goes whole or
-    /// not at all: a HELLO that exceeds its byte or property-count limit with it, after that cut, goes without both keys
-    /// (<paramref name="offerLeftOut"/>), so the server compares kiln.boot. Before that, the game language (<see cref="PlayerLanguage.Key"/>,
-    /// 0.2.0-dev.33.23; it only chooses texts) is left out, so a HELLO that fit without it goes as it did. After all of that, a HELLO still
-    /// too big goes without its name lists, the largest first (<see cref="HandshakeFit.WithoutNameList"/>), and without mods' own
-    /// properties past the count limit.</summary>
+    /// past the frame carries as many as fit (the count still says how many there are), or none. The name lists go next, the largest
+    /// first (<see cref="HandshakeFit.WithoutNameList"/>): they too only word a refusal. Then the game language
+    /// (<see cref="PlayerLanguage.Key"/>, 0.2.0-dev.33.23; it only chooses texts). The offer to compare boot content without personal resource
+    /// patches (<see cref="BootGate.PersonalKey"/> and <see cref="BootGate.SharedKey"/>, EMBER #11) decides a join, so it goes after all of
+    /// those, and whole or not at all: a HELLO that exceeds its byte or property-count limit with it goes without both keys
+    /// (<paramref name="offerLeftOut"/>), and the server compares kiln.boot. Last, mods' own properties past the count limit. What is left
+    /// (hashes, mods, channels) is never cut: a HELLO still over the frame cannot be sent, and SendHello says so.</summary>
     internal static byte[] HelloFrame(Wire.Hello hello, int max, out bool offerLeftOut)
     {
         offerLeftOut = false;
         var frame = FitRegistryFields(hello, max, out var propertyCount);
+        while (frame.Length > max && HandshakeFit.WithoutNameList(hello.Properties) is { } shorter)
+        {
+            hello = hello with { Properties = shorter };
+            frame = FitRegistryFields(hello, max, out propertyCount);
+        }
         if (frame.Length <= max && propertyCount <= Wire.MaxProperties) return frame;
         if (hello.Properties.ContainsKey(PlayerLanguage.Key))
         {
@@ -1309,11 +1352,6 @@ internal static class NetEngine
             props.Remove(BootGate.SharedKey);
             offerLeftOut = true;
             hello = hello with { Properties = props };
-            frame = FitRegistryFields(hello, max, out propertyCount);
-        }
-        while (frame.Length > max && HandshakeFit.WithoutNameList(hello.Properties) is { } shorter)
-        {
-            hello = hello with { Properties = shorter };
             frame = FitRegistryFields(hello, max, out propertyCount);
         }
         if (propertyCount <= Wire.MaxProperties) return frame;
@@ -1387,7 +1425,7 @@ internal static class NetEngine
                 // A channel opened while connecting, after the last HELLO went out, was announced by nothing: the server would drop
                 // its messages although this side's table (and Ready) says it reaches the server. The update goes before any
                 // handler can send on it. From here on, a channel opened anywhere sends its own update (OnChannelsChanged).
-                if (first && link.HelloChannels != ChannelsKey(AllChannels())) SendHello(link, update: true);
+                if (first && link.HelloChannels != ChannelsKey(Announced())) SendHello(link, update: true);
                 _serverAdvert = NetAdvertise.Parse(w.Properties, w.KilnVersion);
                 if (first)
                 {
@@ -1672,7 +1710,7 @@ internal static class NetEngine
         catch (Exception e)
         {
             ch.DecodeErrors++;
-            if (ch.DecodeErrors <= 5) Log(LogLevel.Warn, $"{ch.Name}: cannot decode {mt.Type.Name} from {p.Name}: {e.Message}");
+            if (ch.DecodeErrors <= 5) LogPeer(LogLevel.Warn, $"{ch.Name}: cannot decode {mt.Type.Name} from {p.Name}: {e.Message}");
             return;
         }
         NetModCalls.Invoke(ch.Owner, () => mt.Handler(message, ctx), $"{ch.Name} {mt.Type.Name} handler");

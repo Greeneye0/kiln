@@ -12,12 +12,13 @@ internal static class HandshakeFit
 {
     /// <summary>The lists that only name what a refusal's words are about; their readers manage without (the hash, and for two the
     /// count, decide). The client reads none of them.</summary>
-    private static readonly string[] NameLists = [PlayerGraphGate.KeyStates, NpcBodyGate.KeyList, WorldTablesGate.KeyIds, WorldTablesGate.KeyPools];
+    private static readonly string[] NameLists = [PlayerGraphGate.KeyStates, NpcBodyGate.KeyList, WorldTablesGate.KeyPools, WorldTablesGate.KeyIds];
 
     private static readonly HashSet<string> Said = new(StringComparer.Ordinal);
 
-    // once per process and subject: a HELLO goes out again with every channel change, a WELCOME to every player
-    private static void Warn(string subject, string text)
+    /// <summary>One warning per process and <paramref name="subject"/>: a HELLO goes out again with every channel change, a WELCOME to
+    /// every player.</summary>
+    public static void Warn(string subject, string text)
     {
         lock (Said)
             if (!Said.Add(subject)) return;
@@ -35,21 +36,20 @@ internal static class HandshakeFit
             var (what, bytes, max) = keyBytes > Wire.MaxPropertyKeyBytes
                 ? ("name", keyBytes, Wire.MaxPropertyKeyBytes)
                 : ("value", valueBytes, Wire.MaxPropertyValueBytes);
-            Warn("property " + key, $"handshake property \"{Wire.Cut(key, 64)}\" is not sent: its {what} is {bytes} bytes, over the {max}-byte limit " +
+            Warn("property " + key, $"handshake property \"{Wire.Loggable(key, 64)}\" is not sent: its {what} is {bytes} bytes, over the {max}-byte limit " +
                                     "(the other side would refuse the whole handshake)");
         }
         return properties;
     }
 
-    /// <summary>At most <see cref="Wire.MaxProperties"/> properties, the reader's limit: mods' own (not "kiln.") go first, from
-    /// the end of the ordinal order.</summary>
+    /// <summary>At most <see cref="Wire.MaxProperties"/> properties, the reader's limit: mods' own go, from the end of the ordinal order.
+    /// Never one of Kiln's, whatever its name: the world size check's (voxelStoreDynamic) decides a join and has no "kiln." before it.</summary>
     public static IReadOnlyDictionary<string, string> WithinCount(IReadOnlyDictionary<string, string> properties)
     {
         var over = properties.Count - Wire.MaxProperties;
         if (over <= 0) return properties;
         var lean = new Dictionary<string, string>(properties, StringComparer.Ordinal);
-        foreach (var key in properties.Keys.Where(k => !k.StartsWith("kiln.", StringComparison.Ordinal))
-                     .OrderDescending(StringComparer.Ordinal).Take(over))
+        foreach (var key in properties.Keys.Where(NetEngine.IsModProperty).OrderDescending(StringComparer.Ordinal).Take(over))
             lean.Remove(key);
         Warn("property count", $"handshake: {properties.Count} properties, over the {Wire.MaxProperties}-property limit: {properties.Count - lean.Count} " +
                                "of mods' own are not sent");
@@ -57,12 +57,13 @@ internal static class HandshakeFit
     }
 
     /// <summary>The properties without their largest name list, for a frame that is too big; null when there is none left. The
-    /// material ids stay as a cut list with nothing in it (<see cref="WorldTablesGate.CutPart"/>): without the property the server
-    /// would read a game with no materials. The others' readers know from the count, or take an absent list as saying nothing.</summary>
+    /// material ids go last and stay as a cut list with nothing in it (<see cref="WorldTablesGate.CutPart"/>): without the property the
+    /// server would read a game with no materials, as a server before 0.2.0-dev.33.28 still words it. The others' readers know from the
+    /// count, or take an absent list as saying nothing, in every version.</summary>
     public static IReadOnlyDictionary<string, string>? WithoutNameList(IReadOnlyDictionary<string, string> properties)
     {
         var key = NameLists.Where(k => properties.GetValueOrDefault(k) is { Length: > 0 } v && v != WorldTablesGate.CutPart)
-            .MaxBy(k => Encoding.UTF8.GetByteCount(properties[k]));
+            .MaxBy(k => k == WorldTablesGate.KeyIds ? 0 : Encoding.UTF8.GetByteCount(properties[k]));
         if (key is null) return null;
         var lean = new Dictionary<string, string>(properties, StringComparer.Ordinal);
         if (key == WorldTablesGate.KeyIds) lean[key] = WorldTablesGate.CutPart;
@@ -72,7 +73,7 @@ internal static class HandshakeFit
     }
 
     /// <summary>The WELCOME without name lists while it is over <paramref name="max"/> bytes.</summary>
-    public static Wire.Welcome WithoutNameLists(Wire.Welcome welcome, int max)
+    private static Wire.Welcome WithoutNameLists(Wire.Welcome welcome, int max)
     {
         while (Wire.EncodeWelcome(welcome).Length > max && WithoutNameList(welcome.Properties) is { } lean)
             welcome = welcome with { Properties = lean };
