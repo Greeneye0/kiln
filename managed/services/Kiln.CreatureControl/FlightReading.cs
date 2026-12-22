@@ -211,7 +211,9 @@ public readonly record struct FlightReading
 }
 
 /// <summary>The flight of a creature went into another phase. Posted on the tick thread at the start of the step in which
-/// Kiln saw it, for every lease acquired through <see cref="CreatureControl.Acquire"/> or a ride. Watch only. Since 1.0.</summary>
+/// Kiln saw it, for every lease acquired through <see cref="CreatureControl.Acquire"/> or a ride. Watch only. The phase a
+/// creature has when its lease begins, or when the first handler subscribes, is where it starts and posts nothing. Since
+/// 1.0.</summary>
 [ServerOnly]
 public sealed class FlightPhaseChangedEvent : KilnEvent
 {

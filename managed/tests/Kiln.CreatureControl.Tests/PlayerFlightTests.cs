@@ -672,68 +672,121 @@ public sealed unsafe class PlayerFlightTests
         Assert.Equal(0, _stub.Total);
     });
 
-    [Fact]
-    public void A_change_of_phase_is_posted_once_and_a_broken_landing_says_why()
+    // The kit's broker (leases that really become Active) with the reading entry on top; `read` sets the next reading and steps.
+    private static void OnBroker(Action<KilnHarness, Action<FlightPhase, LandingRefusal>> body)
     {
         using var kiln = Boot();
         _stub = new Stub();
-        // the kit's broker (leases that really become Active), with the reading entry on top
         var table = new CreatureControlNative.PlayerFlightTable();
         *(CreatureControlNative.Table*)&table = *CreatureControlNative.T;
         table.Landing.Flight.Mover.Ground.Base.Header = new ServiceHeader { Size = 200, Version = CreatureControlNative.Version };
         table.ReadFlight = &ReadFlight;
         var prev = CreatureControlNative.SwapTableForTest((CreatureControlNative.Table*)&table);
+        ulong step = 100;
         try
         {
-            var seen = new List<FlightPhaseChangedEvent>();
-            using var sub = kiln.Run(() => Events.On<FlightPhaseChangedEvent>(seen.Add));
-            var body = new EntityRef(kiln.Entities.Create(new WorldPosition(10, 0, 10)), 0);
-            var lease = kiln.Run(() => CreatureControl.Acquire(body, ControlRole.PetFollow, CreatureControl.NewRequestId()));
-            Assert.True(lease.Ok, lease.Reason);
-            kiln.Step(3);
-            Assert.Empty(seen);  // nothing was read yet (step 0)
-
-            ulong step = 100;
-            void Read(FlightPhase phase, LandingRefusal broken = LandingRefusal.Pending)
+            body(kiln, (phase, broken) =>
             {
                 _stub.NextReading = new() { Step = ++step, Phase = (uint)phase, LandingBroken = (uint)broken };
                 kiln.Step();
-            }
-
-            Read(FlightPhase.Grounded);
-            Read(FlightPhase.TakingOff);
-            Read(FlightPhase.Airborne);
-            Read(FlightPhase.Airborne);
-            Read(FlightPhase.Landing);
-            Read(FlightPhase.Airborne, LandingRefusal.Water);  // broken off
-            Read(FlightPhase.Landing);
-            Read(FlightPhase.Airborne);  // the mod cancelled it: no reason
-            Read(FlightPhase.Falling, LandingRefusal.Water);  // a reason only for Landing -> Airborne
-            Read(FlightPhase.Airborne);
-            Read(FlightPhase.Landing);
-            Read(FlightPhase.Grounded, LandingRefusal.Blocked);
-            Read(FlightPhase.Airborne);
-
-            var release = kiln.Run(() => CreatureControl.Release(lease.Lease));
-            kiln.Step(6);
-            Assert.True(release.IsCompletedSuccessfully);
-
-            var none = LandingRefusal.None;
-            Assert.Equal(new (FlightPhase, FlightPhase, LandingRefusal)[]
-            {
-                (FlightPhase.Grounded, FlightPhase.TakingOff, none), (FlightPhase.TakingOff, FlightPhase.Airborne, none),
-                (FlightPhase.Airborne, FlightPhase.Landing, none), (FlightPhase.Landing, FlightPhase.Airborne, LandingRefusal.Water),
-                (FlightPhase.Airborne, FlightPhase.Landing, none), (FlightPhase.Landing, FlightPhase.Airborne, none),
-                (FlightPhase.Airborne, FlightPhase.Falling, none), (FlightPhase.Falling, FlightPhase.Airborne, none),
-                (FlightPhase.Airborne, FlightPhase.Landing, none), (FlightPhase.Landing, FlightPhase.Grounded, none),
-                (FlightPhase.Grounded, FlightPhase.Airborne, none), (FlightPhase.Airborne, FlightPhase.LostAuthority, none),
-            }, seen.Select(e => (e.Before, e.After, e.Refusal)));
-            Assert.All(seen, e => Assert.Equal(lease.Lease, e.Lease));
-            Assert.All(seen, e => Assert.Equal(body.Id, e.Body));
-            Assert.Equal(102ul, seen[0].Step);
+            });
         }
         finally { CreatureControlNative.SwapTableForTest(prev.Table, prev.Overridden); }
     }
+
+    private static (EntityRef Body, ControlLeaseId Lease) Leased(KilnHarness kiln)
+    {
+        var body = new EntityRef(kiln.Entities.Create(new WorldPosition(10, 0, 10)), 0);
+        var lease = kiln.Run(() => CreatureControl.Acquire(body, ControlRole.PetFollow, CreatureControl.NewRequestId()));
+        Assert.True(lease.Ok, lease.Reason);
+        return (body, lease.Lease);
+    }
+
+    [Fact]
+    public void A_change_of_phase_is_posted_once_and_a_broken_landing_says_why() => OnBroker((kiln, read) =>
+    {
+        var seen = new List<FlightPhaseChangedEvent>();
+        using var sub = kiln.Run(() => Events.On<FlightPhaseChangedEvent>(seen.Add));
+        var (body, lease) = Leased(kiln);
+        kiln.Step(3);
+        Assert.Empty(seen);  // nothing was read yet (step 0)
+
+        void Read(FlightPhase phase, LandingRefusal broken = LandingRefusal.Pending) => read(phase, broken);
+        Read(FlightPhase.Grounded);
+        Read(FlightPhase.TakingOff);
+        Read(FlightPhase.Airborne);
+        Read(FlightPhase.Airborne);
+        Read(FlightPhase.Landing);
+        Read(FlightPhase.Airborne, LandingRefusal.Water);  // broken off
+        Read(FlightPhase.Landing);
+        Read(FlightPhase.Airborne);  // the mod cancelled it: no reason
+        Read(FlightPhase.Falling, LandingRefusal.Water);  // a reason only for Landing -> Airborne
+        Read(FlightPhase.Airborne);
+        Read(FlightPhase.Landing);
+        Read(FlightPhase.Grounded, LandingRefusal.Blocked);
+        Read(FlightPhase.Airborne);
+
+        var release = kiln.Run(() => CreatureControl.Release(lease));
+        kiln.Step(6);
+        Assert.True(release.IsCompletedSuccessfully);
+
+        var none = LandingRefusal.None;
+        Assert.Equal(new (FlightPhase, FlightPhase, LandingRefusal)[]
+        {
+            (FlightPhase.Grounded, FlightPhase.TakingOff, none), (FlightPhase.TakingOff, FlightPhase.Airborne, none),
+            (FlightPhase.Airborne, FlightPhase.Landing, none), (FlightPhase.Landing, FlightPhase.Airborne, LandingRefusal.Water),
+            (FlightPhase.Airborne, FlightPhase.Landing, none), (FlightPhase.Landing, FlightPhase.Airborne, none),
+            (FlightPhase.Airborne, FlightPhase.Falling, none), (FlightPhase.Falling, FlightPhase.Airborne, none),
+            (FlightPhase.Airborne, FlightPhase.Landing, none), (FlightPhase.Landing, FlightPhase.Grounded, none),
+            (FlightPhase.Grounded, FlightPhase.Airborne, none), (FlightPhase.Airborne, FlightPhase.LostAuthority, none),
+        }, seen.Select(e => (e.Before, e.After, e.Refusal)));
+        Assert.All(seen, e => Assert.Equal(lease, e.Lease));
+        Assert.All(seen, e => Assert.Equal(body.Id, e.Body));
+        Assert.Equal(102ul, seen[0].Step);
+    });
+
+    [Fact]
+    public void A_creature_that_was_in_the_air_already_did_not_just_take_off() => OnBroker((kiln, read) =>
+    {
+        var seen = new List<FlightPhaseChangedEvent>();
+        using var sub = kiln.Run(() => Events.On<FlightPhaseChangedEvent>(seen.Add));
+        _ = Leased(kiln);
+        kiln.Step(3);
+        read(FlightPhase.Airborne, default);  // a stock flyer, or a rider who left it up there
+        Assert.Empty(seen);
+        read(FlightPhase.Landing, default);
+        Assert.Equal((FlightPhase.Airborne, FlightPhase.Landing), Assert.Single(seen.Select(e => (e.Before, e.After))));
+
+        seen.Clear();
+        _ = Leased(kiln);  // a second creature: its lease and its take-off in one step
+        read(FlightPhase.TakingOff, default);
+        kiln.Step(3);
+        Assert.Contains((FlightPhase.Grounded, FlightPhase.TakingOff), seen.Select(e => (e.Before, e.After)));
+    });
+
+    [Fact]
+    public void Nothing_is_read_for_the_event_while_nobody_listens() => OnBroker((kiln, read) =>
+    {
+        _ = Leased(kiln);
+        read(FlightPhase.Airborne, default);
+        read(FlightPhase.Landing, default);
+        Assert.Equal(0, _stub.ReadCalls);
+
+        var seen = new List<FlightPhaseChangedEvent>();
+        using var sub = kiln.Run(() => Events.On<FlightPhaseChangedEvent>(seen.Add));
+        read(FlightPhase.Airborne, default);  // the first reading after that is where it starts
+        Assert.Equal((1, 0), (_stub.ReadCalls, seen.Count));
+        read(FlightPhase.Grounded, default);
+        Assert.Equal((FlightPhase.Airborne, FlightPhase.Grounded), Assert.Single(seen.Select(e => (e.Before, e.After))));
+    });
+
+    [Fact]
+    public void A_landing_the_engine_finishes_is_not_broken_off() => OnStub(kiln =>
+    {
+        _stub.NextState = State(FlightPhase.Landing, FlightResult.Accepted);  // what the service says once the stop is sent
+        var state = kiln.Run(() => CreatureControl.CancelLanding(Authority));
+        Assert.Equal((FlightPhase.Landing, FlightResult.NotReady), (state.Phase, state.Result));
+    });
 
     [Fact]
     public void The_retired_instance_keeps_its_tick_check_and_then_asks_nothing() => OnStub(kiln =>

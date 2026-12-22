@@ -355,8 +355,8 @@ public static unsafe partial class CreatureControl
     public static LandingCheck Land(ControlLeaseSnapshot authority, FlightLanding landing) =>
         Landing("CreatureControl.Land", authority, landing, start: true);
 
-    /// <summary>Breaks a landing off; the creature flies on. Does nothing once the engine has taken over the touchdown.
-    /// Since 1.0.</summary>
+    /// <summary>Breaks a landing off; the creature flies on. Once the engine has taken over the touchdown it does nothing and
+    /// answers <see cref="FlightResult.NotReady"/>. Since 1.0.</summary>
     /// <remarks>A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
     /// <see cref="FlightResult.NoAuthority"/>.</remarks>
     [TickThreadOnly]
@@ -372,7 +372,10 @@ public static unsafe partial class CreatureControl
         var key = FlightKey(authority);
         var state = EmptyState();
         Check(table->CancelLanding(OwnerOf(mod), &key, &state), "CreatureControl.CancelLanding");
-        return ConvertFlight(in state);
+        var flight = ConvertFlight(in state);
+        // The service says Accepted, still landing, once the engine has the touchdown: nothing was broken off.
+        return flight is { Phase: FlightPhase.Landing, Result: FlightResult.Accepted }
+            ? flight with { Result = FlightResult.NotReady } : flight;
     }
 
     private static LandingCheck Landing(string api, ControlLeaseSnapshot authority, FlightLanding? landing, bool start)
@@ -396,11 +399,18 @@ public static unsafe partial class CreatureControl
     // ---- the phase event ----
 
     // Each service tick (tick thread, no lock held: the event runs mod code): the flight of a lease this face acquired, for
-    // FlightPhaseChangedEvent. There is no native event; the reading costs no query. A lease that stops being Active while
-    // its body flew has lost authority over the flight.
+    // FlightPhaseChangedEvent. There is no native event. Nothing is read while nobody listens: reading a body the engine
+    // flies makes the service look at the ground below it. The first reading is only where the watching starts: a creature
+    // that was in the air already did not just take off. A lease that stops being Active while its body flew has lost
+    // authority over the flight.
     private static void WatchFlight(Lease lease, ControlLeaseSnapshot now, ulong step)
     {
         if (!lease.Mine || lease.Owner == 0) return;
+        if (!Events.HasSubscribers<FlightPhaseChangedEvent>())
+        {
+            lease.Flight = null;
+            return;
+        }
         var table = PlayerFlight(Entry.ReadFlight);
         if (table == null || table->ReadFlight == null) return;
         var phase = FlightPhase.LostAuthority;
@@ -415,11 +425,11 @@ public static unsafe partial class CreatureControl
             // why a landing broke off by itself; 0 after CancelLanding and in every other case
             if (reply.LandingBroken != 0) broken = (LandingRefusal)reply.LandingBroken;
         }
-        else if (lease.Flight is FlightPhase.Grounded or FlightPhase.LostAuthority) return;
-        var before = lease.Flight;
-        if (phase == before) return;
+        else if (lease.Flight is null or FlightPhase.Grounded or FlightPhase.LostAuthority) return;
+        // a take-off starts on the ground: the lease and its take-off can come in one step
+        var before = lease.Flight ?? (phase == FlightPhase.TakingOff ? FlightPhase.Grounded : phase);
         lease.Flight = phase;
-        if (!Events.HasSubscribers<FlightPhaseChangedEvent>()) return;
+        if (phase == before) return;
         var refusal = before == FlightPhase.Landing && phase == FlightPhase.Airborne ? broken : LandingRefusal.None;
         Events.Post(new FlightPhaseChangedEvent(new ControlLeaseId(lease.Handle), now.Body.Entity, before, phase, refusal, step));
     }

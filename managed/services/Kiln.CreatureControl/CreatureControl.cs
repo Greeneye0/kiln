@@ -395,7 +395,7 @@ public static unsafe partial class CreatureControl
         public ModContext? Mod = mod;
         public bool Mine = mine;  // acquired here: its binding reference is dropped when it ends
         public ControlLeaseSnapshot Last = last;
-        public FlightPhase Flight = FlightPhase.Grounded;  // the last phase read, for FlightPhaseChangedEvent
+        public FlightPhase? Flight;  // the last phase read for FlightPhaseChangedEvent; null: none read yet, or nobody listened
         public readonly List<Waiter> Waiters = [];
     }
 
