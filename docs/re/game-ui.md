@@ -1685,6 +1685,12 @@ not covered.
   (ranger), and anything else → +0xf070 (neutral). `idle` tints the glow texture of a reachable locked node
   (`0xd22713`); `activated` (alpha × pulse) tints the glow of a learned node (`0xd2266d`). The frame textures
   (`FbUiSkillNode` outOfReach / inReach / activated / glow) are per node type, not per class.
+- What decides whether a node gets a picture (27410447, read for kiln#395): `DrawNode` (`0xccdc70`) uses the node's index
+  only as its widget's key (index + 1) and in the page's hovered / selected fields. Once the widget is on screen,
+  `DrawNodeVisual` (`0xd22170`) always draws one frame: the root's, or activated (record +0x43), inReach (entry +0x28) or
+  outOfReach. The texture handles are in the page state, 20 bytes per type from +0x5d98, picked by the record's type byte
+  (+4) with no range check, so a type outside 0..3 reads past them and shows nothing sensible while hover and texts still
+  work. Only type 2 (active) also draws a picture of the node's own (record +0x20 / +0x30).
 - Key colours: `mageKeyColor` +0xf088, `warriorKeyColor` +0xf090, `rangerKeyColor` +0xf098, `neutralClassKeyColor`
   +0xf0a0 (UiColor). On the page only the hover card reads them: `DrawTooltip(frame, state, entry)` at `0xccf5e4` (the
   card's frame tint, by the active node's class) and its helper `0xccddd0` (called at `0xccfce4`). The other readers

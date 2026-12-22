@@ -227,6 +227,11 @@ key=$HOME/.config/kiln-release/updater.key
 # (the preflight alone signs nothing)
 ((preflight_only)) || [[ -f $key && -f $key.password ]] || { echo "no updater key at $key (+ .password): see releasing.md" >&2; exit 1; }
 # ---------------------------------------------------------------- preflight, part 1 (nothing written yet)
+# KILN_SITE_DIR (the site checkout the MCP data bundle reads): the environment, else ~/.config/kiln-release/site.env. One
+# that is not a checkout of its site stops here: the MCP data would lack the wiki pages, or hold the wrong ones
+source "$lib/site-env.sh"
+load_site_env
+check_site_env "$here/roadmap.py"
 # The roadmap (tools/release/roadmap.py, releasing.md "The roadmap"): a release needs its entry on frostdev.io/kiln/roadmap
 # (the first upcoming one in tools/release/roadmap/roadmap.json), which publish.sh moves to the released ones. Checked
 # before anything is built; a test build (--beta, --worktree) only warns.

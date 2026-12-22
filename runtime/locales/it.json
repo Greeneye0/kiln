@@ -1146,6 +1146,7 @@
       "caption": "Dettagli dell'assegnazione",
       "rebind": "Riassegna l'azione",
       "press_key": "Premi un tasto della tastiera da assegnare a «{action}».",
+      "press_modifier": "Premi e rilascia Ctrl, Maiusc o Alt per «{action}». Il clic sinistro resta fisso.",
       "press_pad": "Premi un pulsante del controller da assegnare a «{action}».",
       "one_key": "Il registro della chat si apre con un solo tasto: il nuovo sostituisce {key}.",
       "pad_combo": "Con un controller, tieni premuto {held}, poi premi {button}.",
@@ -1160,6 +1161,7 @@
     },
     "no_clash": "Nessun conflitto",
     "refused": {
+      "modifier": "Rilascia tutti i tasti, poi premi solo Ctrl, Maiusc o Alt.",
       "want_keyboard": "Quello era un pulsante del controller: questa colonna accetta un tasto della tastiera o un pulsante del mouse.",
       "want_pad": "Quello era un tasto: questa colonna accetta un pulsante del controller.",
       "same_key": "Quel tasto esegue già questa azione. Premine un altro.",

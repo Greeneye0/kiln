@@ -1285,9 +1285,13 @@ fn review_red_quick_scan_stays_fast_with_many_game_dlls_and_large_proxies() {
             install_state: None,
             steam_prefers_system32: None,
         },
-        std::time::Duration::from_millis(500),
+        // what the check finds, under a budget a loaded runner cannot run out of: a 500 ms budget took 986 ms on a
+        // loaded win1 and dropped the findings (doctor-verify-3325 review; quick::TEST_BUDGET is the unit tests' 30 s)
+        std::time::Duration::from_secs(30),
     );
     assert!(!q.timed_out, "quick check must not time out with 30 root DLLs and 4 MiB proxies ({} ms)", q.ms);
+    // and it stays bounded: ten times the old 500 ms, as the unit tests' TEST_CHEAP_MS is ten times BUDGET
+    assert!(q.ms < 5000, "quick check with 30 root DLLs and 4 MiB proxies took {} ms", q.ms);
     assert!(q.findings.iter().any(|f| f.id == "kiln-files" && f.args.get("mixedPaired").map(String::as_str) == Some("xinput1_4.dll")));
     assert!(q.findings.iter().any(|f| f.id == "mixed-components" && f.args.get("reason").map(String::as_str) == Some("mixedReplacement")));
 }

@@ -5984,7 +5984,8 @@
         "one": "{count} aviso cerrado",
         "other": "{count} avisos cerrados"
       },
-      "closeAllCount": "Cerrar todo ({count})"
+      "closeAllCount": "Cerrar todo ({count})",
+      "earlierButton": "{button}: {title}"
     }
   },
   "api": {
@@ -8748,6 +8749,8 @@
         "standaloneEml": "{writer} parcheó {file} en el último inicio sin conservar el par de copias de seguridad limpias de Kiln. Verificar los archivos en Steam mientras {writerFile} siga en la carpeta del juego repetirá esta discrepancia en el próximo inicio. Sigue usando {writerFile} sin repetir la verificación en Steam, o mueve {writerFile} fuera de la carpeta del juego antes de verificar una vez en Steam para Kiln.",
         "verifyLoopTitle": "Steam ya verificó los archivos del juego, pero algo los vuelve a cambiar en cada inicio",
         "verifyLoop": "La verificación de archivos de Steam ya se hizo para este juego, pero los datos cambiaron otra vez. Otro cargador de mods u otra herramienta los reescribe cada vez que se inicia el juego, así que volver a verificarlos en Steam no lo soluciona.",
+        "verifyLoopWaitingTitle": "Kiln pidió a Steam que verificara los archivos del juego, pero volvieron a cambiar después",
+        "verifyLoopWaiting": "Kiln pidió a Steam que verificara los archivos del juego el {verifyAt} y todavía no ha visto terminar esa verificación, pero los datos cambiaron después. Si otro cargador de mods u otra herramienta los reescribe cada vez que se inicia el juego, volver a verificarlos en Steam no lo soluciona.",
         "verifyLoopLoaders": "Kiln encontró {staleBackupLoaders} y la copia de seguridad antigua {staleBackupFiles}: saca la copia antigua de la carpeta del juego y saca también esos cargadores o desactívalos antes de volver a verificar."
       },
       "outside-loader": {

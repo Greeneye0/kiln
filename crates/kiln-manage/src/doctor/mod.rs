@@ -735,7 +735,7 @@ fn game_data(input: &ScanInput<'_>, hash: bool, log_boot: Option<&crate::logs::B
     } else {
         None
     };
-    if let Some(rec) = verify_requested(game).filter(|r| written_since(game, &r.at)) {
+    if let Some(rec) = verify_requested(game).filter(|r| written_since(game, &r.at, hash)) {
         verify_loop(&mut f, &rec, &what, stale_step.as_deref());
     }
     Ok((Some(f), false))
@@ -748,42 +748,91 @@ fn verify_requested(game: &Path) -> Option<RepairRecord> {
     history.records.into_iter().find(|r| r.action == "steam-verify" && matches!(r.state, RecordState::Done | RecordState::Waiting))
 }
 
-/// A live data file was written after `at` (the record's RFC 3339 time, whole seconds): the mismatch came back after
-/// Steam's check was asked for. Files untouched since then (Steam not started yet, its check called off) still get
-/// Steam's check. A tool that restores the files with their old times looks untouched here: Steam's check, as before.
-fn written_since(game: &Path, at: &str) -> bool {
+/// Someone other than Kiln wrote a live data file after `at` (the record's RFC 3339 time, whole seconds): the mismatch
+/// came back after Steam's check was asked for. Files untouched since then (Steam not started yet, its check called off)
+/// still get Steam's check. A tool that restores the files with their old times looks untouched here: Steam's check, as
+/// before. Writes Kiln's own last pass recorded ([`kiln_wrote`]) are no other loader's either: Steam's check stays.
+fn written_since(game: &Path, at: &str, hash: bool) -> bool {
     let Some(at) = crate::util::parse_rfc3339(at) else { return false };
-    DATA_FILES.iter().any(|name| {
+    let newest = DATA_FILES.iter().filter_map(|name| {
         game_file(game, name).ok().flatten()
             .and_then(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .is_some_and(|d| i64::try_from(d.as_secs()).is_ok_and(|s| s > at))
-    })
+            .and_then(|d| i64::try_from(d.as_secs()).ok())
+    }).max();
+    newest.is_some_and(|s| s > at) && !kiln_wrote(game, at, newest.unwrap_or_default(), hash)
 }
 
-/// Steam's file check already ran and the data files differ from Steam's again: something rewrites them at every start
+/// Kiln's own last pass wrote the live data files, by that pass's own record, not by their times alone (KR-2QZ6). The
+/// pass is one of
+/// - kiln-eml's: its completed ownership receipt (`kiln/eml/ownership/enshrouded.json`) names the live pair as its
+///   output (the header's digest, the resources' size), and the pass ended when kiln-eml wrote it
+///   ([`mixed::kiln_eml_pass_end`]);
+/// - Kiln's hosted ShroudForge's: Kiln's adapter hosted ShroudForge in Kiln's last start and ShroudForge recorded that
+///   start's pass ([`crate::sf_startup::hosted_pass_end`]);
+///
+/// and it explains the writes: it ended at or after the request at `at`, and no data file was written after it ended
+/// (`newest`, with the same two minutes of clock slack [`crate::sf_startup::applied`] allows). A receipt or record from
+/// before the request, or a write after the pass, is someone else's. So is every write while a loader that rewrites the
+/// data files itself is next to the game or chained ([`data_loader_beside`]): a pass's record cannot tell its writes
+/// from that loader's in the same start (KR-2QZ6 had ShroudForge's own loader and Kiln's hosted pass both).
+fn kiln_wrote(game: &Path, at: i64, newest: i64, hash: bool) -> bool {
+    let explains = |end: i64| end >= at && newest <= end.saturating_add(crate::sf_startup::BOOT_SLACK as i64);
+    let pass = mixed::kiln_eml_pass_end(game, hash).is_some_and(explains)
+        || crate::sf_startup::hosted_pass_end(game).and_then(|e| i64::try_from(e).ok()).is_some_and(explains);
+    pass && !data_loader_beside(game)
+}
+
+/// A loader that rewrites the game's data files itself is there: ShroudForge's own or EML's next to the game or chained
+/// (`kiln/chain.ini`, EMF's `dinput8-chain.ini`), the data-writing loaders of `stale_backup`, or EML-R's next to the
+/// game (as `own_loaders::interpreter_blocker` looks for it; [`crate::own_loaders::find`] lists it under no kind).
+fn data_loader_beside(game: &Path) -> bool {
+    use crate::engines::Engine;
+    use crate::own_loaders::Via;
+    crate::own_loaders::find(game, None).iter()
+        .any(|l| matches!(l.engine, Engine::ShroudForge | Engine::Eml) && matches!(l.via, Via::Proxy | Via::Chain | Via::EmfChain))
+        || crate::engines::scan_proxies(game).iter().any(|s| s.class.kind == crate::pe::ProxyKind::EmlR)
+}
+
+/// The data files differ from Steam's again after Steam's check was asked for: something rewrites them at every start
 /// (another loader or tool), so a second check would only repeat the loop (33.13, a player's popup at every start).
 /// The finding stays `game-data-not-steam`, as a warning with steps ([`FixKind::Advice`], reason `verifyLoop`, the
 /// mismatch it replaces in `mismatch`): Fix can never open Steam's check again from here. With a stale backup and
 /// separate loaders found on the page, `stale_step` is that enrichment's own step (the old backups, then each loader's
 /// own action: a `dinput8.dll` loader is repaired on Runtime, a chained one switched off in its chain file).
+/// The words follow the record (`verifyState`, `verifyAt`): only one Kiln saw finish (`Done`) says Steam's check ran;
+/// one still `Waiting` says it was asked for then and not seen to finish (KR-2QZ6). The steps are the same.
 fn verify_loop(f: &mut DoctorFinding, rec: &RepairRecord, what: &str, stale_step: Option<&str>) {
     let mismatch = f.args.get("reason").cloned().unwrap_or_default();
     f.args.insert("reason".into(), "verifyLoop".into());
     f.args.insert("mismatch".into(), mismatch);
+    let waiting = rec.state == RecordState::Waiting;
+    f.args.insert("verifyState".into(), if waiting { "waiting" } else { "done" }.into());
+    f.args.insert("verifyAt".into(), rec.at.clone());
     f.level = Level::Warning;
     let stale = f.args.get("staleBackupLoaders").cloned().zip(f.args.get("staleBackupFiles").cloned()).zip(stale_step);
     let found = stale.as_ref().map(|((loaders, files), step)| {
         format!(" Kiln found {loaders} and the old backup {files}. {step}")
     }).unwrap_or_default();
     let mods = f.args.get("mods").map(|m| format!(" Affected mods include {m}.")).unwrap_or_default();
-    f.title = "Steam already checked the game's files, but something changes them again at every start.".into();
-    f.text = format!(
-        "{what}, although Steam's file check ran ({}). Another mod loader or tool rewrites {} or {} each time the game starts, \
-         so checking them in Steam again would only repeat this. Find it and move it out of the game folder or switch it off, \
-         then verify once in Steam and start through Kiln.{found}{mods}",
-        rec.at, DATA_FILES[0], DATA_FILES[1],
-    );
+    if waiting {
+        f.title = "Kiln asked Steam to check the game's files, but they changed again after that.".into();
+        f.text = format!(
+            "{what}. Kiln asked Steam to check the game's files at {}, and has not seen that check finish, but {} or {} \
+             changed after that. If another mod loader or tool rewrites them each time the game starts, asking Steam again \
+             would only repeat this. Find it and move it out of the game folder or switch it off, then verify once in Steam \
+             and start through Kiln.{found}{mods}",
+            rec.at, DATA_FILES[0], DATA_FILES[1],
+        );
+    } else {
+        f.title = "Steam already checked the game's files, but something changes them again at every start.".into();
+        f.text = format!(
+            "{what}, although Steam's file check ran ({}). Another mod loader or tool rewrites {} or {} each time the game starts, \
+             so checking them in Steam again would only repeat this. Find it and move it out of the game folder or switch it off, \
+             then verify once in Steam and start through Kiln.{found}{mods}",
+            rec.at, DATA_FILES[0], DATA_FILES[1],
+        );
+    }
     let find = match &stale {
         Some((_, step)) => (*step).to_owned(),
         None => format!(
@@ -948,15 +997,16 @@ fn loader_plans_with_found(
             }
         }
     }
-    // a plan counts only when the profile has mods of its kinds (else the loader runs its own folder on purpose),
-    // and the loader loads: always on Windows, under Wine/Proton only with an override (its plugin stood aside)
+    // a plan counts only when Kiln runs mods of its kinds ([`loader_counts`]; else the loader runs its own folder on
+    // purpose), and the loader loads: always on Windows, under Wine/Proton only with an override (its plugin stood aside)
+    let sf_dropins = std::cell::OnceCell::new();
     plans.retain_mut(|p| {
         if !p.chain.is_empty() {
             let Ok(Some(bytes)) = &chain else { return false };
             p.chain_hash = crate::hash::sha256_hex(bytes);
         }
         (!p.files.is_empty() || !p.chain.is_empty())
-            && p.kinds.iter().any(|k| view.enabled(*k).next().is_some())
+            && loader_counts(game, &view, p.engine, &p.kinds, &sf_dropins)
             && (windows || stood_aside_last_start(game, &p.kinds))
     });
     if plans.is_empty() {
@@ -971,6 +1021,10 @@ fn loader_plans_with_found(
         }
     };
     for p in &mut plans {
+        // ShroudForge drop-ins: Kiln's hosted ShroudForge reads the same mods folder, so none stops running
+        if p.engine == crate::engines::Engine::ShroudForge && sf_dropins.get().copied() == Some(true) {
+            continue;
+        }
         p.only_there = found
             .mods
             .iter()
@@ -979,6 +1033,27 @@ fn loader_plans_with_found(
             .collect();
     }
     plans
+}
+
+/// The loader-plan gate, the Doctor page's and the quick check's: another engine's own loader next to the game counts
+/// only when Kiln runs mods it would take, that is the profile has mods of its `kinds` switched on, or (ShroudForge's own
+/// loader) Kiln hosts ShroudForge for the profile's ShroudForge drop-ins ([`crate::own_loaders::hosts_shroudforge`]).
+/// Without either the loader runs its own folder on purpose. KR-2QZ6: with drop-ins only, ShroudForge 1.8.4's own
+/// loader stayed unflagged, ran in place of Kiln's ShroudForge 1.8.5 and put its old backups back at every start.
+/// `sf_dropins` keeps the drop-in answer (Some(true): counted through drop-ins only) for the plan's affected mods.
+fn loader_counts(
+    game: &Path,
+    view: &crate::own_loaders::ProfileView,
+    engine: crate::engines::Engine,
+    kinds: &[ModKind],
+    sf_dropins: &std::cell::OnceCell<bool>,
+) -> bool {
+    if kinds.iter().any(|k| view.enabled(*k).next().is_some()) {
+        return true;
+    }
+    engine == crate::engines::Engine::ShroudForge
+        && view.dropins_shroudforge
+        && *sf_dropins.get_or_init(|| crate::own_loaders::hosts_shroudforge(game, view))
 }
 
 fn check_outside_loaders(

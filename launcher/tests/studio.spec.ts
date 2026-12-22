@@ -219,7 +219,10 @@ test("a public pack's update is two clicks: Publish tab, Publish", async ({ page
 
 test("Crucible not ready for public yet: the pack stays link-only with the reason, then Make public", async ({ page }) => {
   await open(page, "/?mock=1&discord=in&studio=notready#/studio/ember-run/credits");
-  // complete the credits first
+  // complete the credits first, once the page has its rows and the analysis's prefill (on a loaded runner the rows
+  // were read before they were drawn: none was filled)
+  await expect(page.getByTestId("studio-credit-new-items")).toContainText("Kiln's own");
+  await expect(page.getByTestId("studio-credits-state")).toContainText("still need a credit");
   const ids = await page.locator("[data-testid^=studio-credit-]").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.testid!.replace("studio-credit-", "")));
   for (const id of ids) {
     if ((await page.getByTestId("studio-author-" + id).inputValue()) === "") {

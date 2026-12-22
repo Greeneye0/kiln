@@ -8,6 +8,13 @@ async function desktop(page: Page, route = "/") {
   await page.goto(`/#${route}`);
   await page.locator(".k-splash").waitFor({ state: "detached" });
 }
+/** The Deck's Mods screen at `url`, drawn: the page loaded and the screen's list there (its lazy chunk, which on win1 at 16
+ *  workers took more than the 10 s the checks after it get for the data). */
+async function deckMods(page: Page, url: string) {
+  await page.goto(url);
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await page.locator(".deck-list[role=list]").waitFor();
+}
 const api = <T,>(page: Page, fn: string, ...args: unknown[]) =>
   page.evaluate(async ([f, a]) => {
     const m = (await import("/src/api/commands.ts")) as unknown as Record<string, (...x: unknown[]) => Promise<unknown>>;
@@ -55,10 +62,11 @@ test("the main screen lists every mod of every kind, and the count covers them a
 });
 
 test("switching a mod off and on changes the loaded profile, and survives a reload", async ({ page }) => {
+  // three page loads: on win1 at 16 workers one takes 10-24 s (2 s on an idle PC), so 60 s is not enough there
+  test.slow();
+  // the mock keeps its state over a reload (set before the first load: one page load fewer than setting it after)
+  await page.addInitScript(() => sessionStorage.setItem("kiln.mock.persist", "1"));
   await desktop(page);
-  await page.evaluate(() => sessionStorage.setItem("kiln.mock.persist", "1"));
-  await page.reload();
-  await page.locator(".k-splash").waitFor({ state: "detached" });
   const sw = () => row(page, "Better Chests").getByRole("switch", { name: "Better Chests" });
   await expect(sw()).toHaveAttribute("aria-checked", "true", { timeout: 10_000 });
   await sw().click();
@@ -351,33 +359,30 @@ test("the header has no Profiles or Library; Play has no profile picker and no A
   await expect(page.locator(".k-hero")).not.toContainText(/profile|My mods/i);
 });
 
-test("the old routes send the player to the new places", async ({ page }) => {
-  // each from a fresh page load, as a bookmark or a link opens it
-  let n = 0;
-  const open = async (route: string) => {
-    await page.goto(`/?load=${n++}#${route}`);
-    await page.locator(".k-splash").waitFor({ state: "detached" });
-  };
-  await open("/profiles");
-  await expect(page).toHaveURL(/#\/profiles$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Profiles" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Saved profiles" })).toBeVisible();
-  await open("/library");
-  await expect(page).toHaveURL(/#\/$/);
-  await open("/profiles/ember-run/native");
-  await expect(page).toHaveURL(/#\/mods\/native$/);
-  await open("/profiles/ember-run/engines");
-  await expect(page).toHaveURL(/#\/mods\/engines$/);
-  await open("/profiles/ember-run/configs");
-  await expect(page).toHaveURL(/#\/mods\/configs$/);
-  await open("/profiles/ember-run/mods");
-  await expect(page).toHaveURL(/#\/$/);
-  await open("/profiles/ember-run/saves");
-  await expect(page).toHaveURL(/#\/saves$/);
+// each from a fresh page load, as a bookmark or a link opens it; one test per route (33.25: nine page loads in one test
+// ran past its 60 s on a loaded runner, where one load of the dev server can take 10 s)
+const OLD_ROUTES: [string, RegExp][] = [
+  ["/profiles", /#\/profiles$/],
+  ["/library", /#\/$/],
+  ["/profiles/ember-run/native", /#\/mods\/native$/],
+  ["/profiles/ember-run/engines", /#\/mods\/engines$/],
+  ["/profiles/ember-run/configs", /#\/mods\/configs$/],
+  ["/profiles/ember-run/mods", /#\/$/],
+  ["/profiles/ember-run/saves", /#\/saves$/],
   // a profile that is not the loaded one: Settings, where it can be loaded
-  await open("/profiles/vanilla-plus/mods");
-  await expect(page).toHaveURL(/#\/settings#profiles$/);
-});
+  ["/profiles/vanilla-plus/mods", /#\/settings#profiles$/],
+];
+for (const [route, to] of OLD_ROUTES) {
+  test(`the old route ${route} sends the player to the new place`, async ({ page }) => {
+    await page.goto(`/#${route}`);
+    await page.locator(".k-splash").waitFor({ state: "detached" });
+    await expect(page).toHaveURL(to);
+    if (route === "/profiles") {
+      await expect(page.getByRole("heading", { level: 1, name: "Profiles" })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Saved profiles" })).toBeVisible();
+    }
+  });
+}
 
 test("Load order and Engines are reached from the list", async ({ page }) => {
   await desktop(page);
@@ -403,7 +408,7 @@ test("Load order and Engines are reached from the list", async ({ page }) => {
 });
 
 test("the Deck's Mods screen lists every kind with a switch and counts them all", async ({ page }) => {
-  await page.goto("/?deck=steamdeck#/deck/mods");
+  await deckMods(page, "/?deck=steamdeck#/deck/mods");
   const mods = page.getByRole("list", { name: "Mods" });
   await expect(page.getByText(/12 mods on, 15 off/)).toBeVisible({ timeout: 10_000 });
   for (const id of ["mod-kiln-new-items", "mod-shroudforge-better-chests", "mod-eml-loot-tables-x", "mod-enshwick-you.lanterns", "mod-ember-private-chests", "found-mods/HoardersHelper"])
@@ -683,7 +688,7 @@ for (const look of ["classic", "new"] as const) {
 }
 
 test("the Deck lists a found Air Time with its found Kiln settings as one row", async ({ page }) => {
-  await page.goto("/?deck=steamdeck&companions=1#/deck/mods");
+  await deckMods(page, "/?deck=steamdeck&companions=1#/deck/mods");
   const mods = page.getByRole("list", { name: "Mods" });
   const air = mods.locator('[data-deck-id="found-greeneye/air-time"]');
   await expect(air).toHaveCount(1, { timeout: 10_000 });

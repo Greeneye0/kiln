@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { createPortal } from "react-dom";
 import { useToasts } from "../ui";
 import { useCoverPage } from "../ui/Modal";
-import { CLOSE_ALL_FROM, closableIds, noticeCount, type ToastItem } from "../ui/Toast";
+import { CLOSE_ALL_FROM, closableIds, noticeCount, toastButtons, type ToastItem } from "../ui/Toast";
 import { candidates, focusEl, focusFirst, focusable } from "./focus";
 import { useLayer, type DeckAction } from "./layers";
 import { rich, useT } from "../i18n";
@@ -278,7 +278,9 @@ export function HoldButton({ children, onConfirm, disabled, id }: { children: Re
  *  player closes them (it may have been folded before it was ever drawn or measured, so nothing is known of it).
  *  (0.2.0-dev.33.12, HTR O1) From CLOSE_ALL_FROM lasting notices on (the one on screen too), Y "Close all (N)" closes
  *  every one of them as their OK would (the store's closeAll: each one's `onClosed`, never its buttons); the bar's
- *  short-lived toasts are not among them. */
+ *  short-lived toasts are not among them.
+ *  (33.25, HTR) A notice with an Undo (ToastAction.undo) has OK first, primary and focused, its other buttons after it
+ *  and Undo last, never primary (ui/Toast.tsx toastButtons); one without keeps its first action primary, then OK. */
 export function DeckToaster() {
   const t = useT();
   const { items, dismiss, close, closeAll } = useToasts();
@@ -315,6 +317,9 @@ export function DeckToaster() {
   const times = notice && (notice.count ?? 1) > 1 ? notice.count! : 0;
   // a long error whose title is the long text: the dialog's heading stays short, and the text is in the body, which scrolls
   const titled = notice && (measured.get(notice.id) === "title" || (notice.kind === "err" && !!notice.actions?.length));
+  // its buttons: with an Undo, OK (primary) first and Undo last; else its actions, the first primary, then OK
+  const noticeButtons = notice ? toastButtons(notice, close) : [];
+  const withOk = noticeButtons.some((b) => b.ok);
   return (
     <>
       {bar.length > 0 && (
@@ -331,8 +336,8 @@ export function DeckToaster() {
           onClose={() => close(notice.id)} backLabel={t("common.close")}
           actions={many ? [{ button: "y", label: closeAllLabel, run: closeQueued }] : undefined}
           buttons={<>
-            {notice.actions?.map((a, i) => <DeckButton key={a.label} primary={i === 0} onClick={() => { close(notice.id); a.onClick(); }}>{a.label}</DeckButton>)}
-            <DeckButton primary={!notice.actions?.length} onClick={() => close(notice.id)}>{t("common.ok")}</DeckButton>
+            {noticeButtons.map((b, i) => <DeckButton key={b.key} primary={b.ok || (!withOk && i === 0)} onClick={b.run}>{b.label}</DeckButton>)}
+            {!withOk && <DeckButton primary={!noticeButtons.length} onClick={() => close(notice.id)}>{t("common.ok")}</DeckButton>}
             {many && <DeckButton id="notice-close-all" onClick={closeQueued}>{closeAllLabel}</DeckButton>}
           </>}>
           {(titled || notice.detail) && (

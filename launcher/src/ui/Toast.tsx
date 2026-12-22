@@ -1,5 +1,5 @@
 // Toasts, bottom left: `toast.ok("Saved")`, `toast.error(err)`, `toast.info(...)`; <Toaster/> lives in the shell.
-// A small-caps title, one line at most, and buttons when there is something to do (`{ actions: [{ label: "Undo",
+// A small-caps title, one line at most, and buttons when there is something to do (`{ actions: [{ label: "Show",
 // onClick }] }`). They go after 2.6 s (8 s with buttons); errors stay until closed. A button closes its toast.
 // Notices that stay (errors, `ms: 0`): the same one again shows once, as the newest; past eight, the oldest fold into
 // one "N earlier notices" item that keeps all of their text. The newest is scrolled into view. A notice never takes
@@ -12,8 +12,16 @@
 // their close buttons do (`closeAll`), never running a card's own buttons (Undo, Details). A card the player closed, or
 // that ran out, leaves (160 ms) before the stack closes up behind it (FLIP, 200 ms); reduced motion: at once.
 // (O3) A card with a detail puts its buttons on a row under the text, so the title has the toast's whole width.
+// (0.2.0-dev.33.25, HTR) Undo is never a notice's only button: HTR nearly clicked it by reflex after adding Shaper 1.6.1,
+// taking it for OK. An Undo action is marked (`undoAction(onClick)`, ToastAction.undo); a notice that has one shows a
+// plain OK first, its primary button, which only closes it (`close`: onClosed runs). The other buttons follow in their
+// order, and Undo goes last, quiet (ghost). Same in the folded "Earlier" notices and the Deck's notice dialog. OK adds
+// nothing to a card's life: 8 s with buttons, or the caller's ms. Three or more buttons with that OK go on the row
+// under the title even without a detail, and wrap there. A notice without Undo is drawn as before.
+// (33.25) In the folded "Earlier" list every entry has its own OK and Undo: a screen reader hears each button with its
+// notice's title ("OK: Updated Shaper"), the visible labels stay as they are.
 import { X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
+import { isValidElement, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import { create } from "zustand";
 import { toKilnError, type PlacementCleanup } from "../api/shared";
 import { t, useT } from "../i18n";
@@ -24,6 +32,37 @@ export type ToastKind = "ok" | "err" | "info";
 export interface ToastAction {
   label: string;
   onClick: () => void;
+  /** (33.25) It undoes what the notice reports: drawn last and quiet, after a plain OK the notice gets for it.
+   *  Use `undoAction`. */
+  undo?: true;
+}
+
+/** (33.25, HTR) The Undo button of a notice (common.undo, or the caller's own label): the card adds a primary OK before
+ *  it. */
+export const undoAction = (onClick: () => void, label: string = t("common.undo")): ToastAction => ({ label, onClick, undo: true });
+
+/** A button a card draws: OK (`ok`: only closes), one of its actions, or its quiet Undo. `run`: what a click does. */
+export interface ToastButton {
+  key: string;
+  label: string;
+  className: string;
+  ok?: true;
+  run: () => void;
+}
+
+/** (33.25, HTR) The buttons of notice `item`, in order: with an Undo among its actions, a primary OK first, then its
+ *  other actions in their order, then the Undo (ghost); without one, its actions as they are. Every button closes the
+ *  notice first (`close`), then runs its action; OK has none. */
+export function toastButtons(item: Pick<ToastItem, "id" | "actions">, close: (id: number) => void): ToastButton[] {
+  const actions = item.actions ?? [];
+  const undo = actions.some((a) => a.undo);
+  const ordered = undo ? [...actions.filter((a) => !a.undo), ...actions.filter((a) => a.undo)] : actions;
+  const out: ToastButton[] = ordered.map((a, i) => ({
+    key: `${i}:${a.label}`, label: a.label, className: a.undo ? "k-btn k-btn-s k-btn-ghost k-toast-undo" : "k-btn k-btn-s",
+    run: () => { close(item.id); a.onClick(); },
+  }));
+  if (undo) out.unshift({ key: "ok", label: t("common.ok"), className: "k-btn k-btn-s k-btn-primary k-toast-ok", ok: true, run: () => close(item.id) });
+  return out;
 }
 export interface ToastItem {
   id: number;
@@ -124,6 +163,22 @@ const same = (a: Pick<ToastItem, "kind" | "title" | "detail">, b: Pick<ToastItem
 
 const times = (i: ToastItem) => ((i.count ?? 1) > 1 ? t("ui.toast.times", { count: i.count }) : "");
 
+/** The words of a notice's title (a string, or elements around strings), for an accessible name: "" when it has none. */
+export function titleText(node: ReactNode): string {
+  if (node == null || typeof node === "boolean") return "";
+  if (typeof node === "string" || typeof node === "number" || typeof node === "bigint") return String(node);
+  if (Array.isArray(node)) return node.map(titleText).join("");
+  if (isValidElement<{ children?: ReactNode }>(node)) return titleText(node.props.children);
+  return "";
+}
+
+/** (33.25) The accessible name of a button of a folded notice: its label and the notice's title ("OK: Updated Shaper").
+ *  Without words in the title, none (the label is the name). */
+export function earlierButtonName(label: string, title: ReactNode): string | undefined {
+  const words = titleText(title).replace(/\s+/g, " ").trim();
+  return words ? t("ui.toast.earlierButton", { button: label, title: words }) : undefined;
+}
+
 /** The folded notices, each with its title, detail and buttons. */
 function Earlier({ items }: { items: ToastItem[] }) {
   useT();
@@ -135,8 +190,8 @@ function Earlier({ items }: { items: ToastItem[] }) {
           {!!i.detail && <> {i.detail}</>}
           {!!i.actions?.length && (
             <span className="k-toast-actions">
-              {i.actions.map((a) => (
-                <button key={a.label} type="button" className="k-btn k-btn-s" onClick={() => { useToasts.getState().close(i.id); a.onClick(); }}>{a.label}</button>
+              {toastButtons(i, (id) => useToasts.getState().close(id)).map((b) => (
+                <button key={b.key} type="button" className={b.className} aria-label={earlierButtonName(b.label, i.title)} onClick={b.run}>{b.label}</button>
               ))}
             </span>
           )}
@@ -298,25 +353,28 @@ function Detail({ children, foot }: { children: ReactNode; foot?: ReactNode }) {
 }
 
 /** A card of the stack, or (`gone`) one leaving it: then it is only a picture of what it said, out of reach of the
- *  keyboard, pointer and screen readers, without the classes that find a live card (.k-toast, .k-toast-<kind>). */
-function ToastCard({ item, gone, close }: { item: ToastItem; gone?: { delay: number }; close: (id: number) => void }) {
+ *  keyboard, pointer and screen readers, without the classes that find a live card (.k-toast, .k-toast-<kind>).
+ *  Exported for the unit tests. */
+export function ToastCard({ item, gone, close }: { item: ToastItem; gone?: { delay: number }; close: (id: number) => void }) {
   const t = useT();
-  const actions = !!item.actions?.length && (
+  const buttons = toastButtons(item, close);
+  const actions = buttons.length > 0 && (
     <div className="k-toast-actions">
-      {item.actions.map((a) => (
-        <button key={a.label} type="button" className="k-btn k-btn-s" onClick={() => { close(item.id); a.onClick(); }}>{a.label}</button>
+      {buttons.map((b) => (
+        <button key={b.key} type="button" className={b.className} onClick={b.run}>{b.label}</button>
       ))}
     </div>
   );
-  // (O3) with a detail, the buttons go on their own row under it: the title gets the card's whole width
-  const below = !!item.detail;
+  // (O3) with a detail, the buttons go on their own row under it: the title gets the card's whole width. (33.25) So do
+  // three or more with the OK an Undo brings (OK · Load it · Undo), which would leave the title a sliver beside them.
+  const below = !!item.detail || (!!buttons[0]?.ok && buttons.length > 2);
   const live = gone ? { className: "k-toast-gone", "data-leaving": "", "aria-hidden": true, inert: "", style: { ["--k-leave-delay" as string]: `${gone.delay}ms` } }
     : { className: `k-toast k-toast-${item.kind}`, role: item.kind === "err" ? "alert" : "status" };
   return (
     <div {...(live as Record<string, unknown>)} data-kind={item.kind} data-toast-id={item.id}>
       <div className="k-toast-body">
         <div className="k-toast-title">{item.title}{times(item)}</div>
-        {item.detail && <Detail foot={below ? actions : undefined}>{item.detail}</Detail>}
+        {item.detail ? <Detail foot={below ? actions : undefined}>{item.detail}</Detail> : below && <div className="k-toast-foot">{actions}</div>}
       </div>
       {!below && actions}
       <button type="button" className="k-toast-close" aria-label={t("common.dismiss")} title={t("common.dismiss")} onClick={() => close(item.id)}><X size={14} /></button>

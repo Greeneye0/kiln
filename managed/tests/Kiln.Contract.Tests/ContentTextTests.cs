@@ -449,6 +449,74 @@ public sealed unsafe class ContentTextTests : FakeTableTest
     }
 
     [Fact]
+    public void A_skill_node_named_by_a_text_of_Kilns_own_shows_that_text()
+    {
+        // kiln#395: a GameTree.Edit's name (and a mod node's own) is a text Kiln gives a tag of its own, which the served tree
+        // names and the game's tables do not hold: the node's DisplayName is that text, not one made from its id
+        Own.Clear();
+        _t->OwnText = &FakeOwnText;
+        DisplayNames.EnglishOverride = _ => null;
+        GameNameTags.Skills.UseForTests(new() { [0xa002] = 0x7001, [0xa003] = 0x7002 });
+        try
+        {
+            Own[(0x7001, "")] = "<b>Arcane Overflow</b>";
+            Own[(0x7001, "fr-fr")] = "Flot arcanique";
+            Assert.Equal(("Arcane Overflow", DisplayNameSource.Mod), DisplayNames.SkillNode(0xa002));
+            Assert.Equal(("Flot arcanique", DisplayNameSource.Mod), DisplayNames.SkillNode(0xa002, null, "fr-fr"));
+            // a tag no one has a text for, and a node the tree does not know
+            Assert.Equal(("Skill 0000a003", DisplayNameSource.Derived), DisplayNames.SkillNode(0xa003));
+            Assert.Equal(("Skill 0000a004", DisplayNameSource.Derived), DisplayNames.SkillNode(0xa004));
+        }
+        finally
+        {
+            GameNameTags.Skills.ResetForTests();
+            DisplayNames.EnglishOverride = null;
+        }
+    }
+
+    [Fact]
+    public void A_skill_node_asked_for_before_Kiln_serves_its_tree_gets_its_new_name_after()
+    {
+        // kiln#395 review: a mod may name nodes while it loads, before a world makes Kiln serve its copy of the tree. The tags read
+        // then are the game's; they are read again once another copy is served, and the old names stand until that is done
+        Own.Clear();
+        _t->OwnText = &FakeOwnText;
+        Own[(0x7001, "")] = "Arcane Overflow";
+        Own[(0x7003, "")] = "Rune Edge";
+        DisplayNames.EnglishOverride = tag => tag == 0x5001 ? "Arcane Proliferation" : null;
+        var tags = GameNameTags.Skills;
+        tags.ResetForTests();
+        try
+        {
+            var served = (Tags: (Dictionary<uint, uint>?)new() { [0xa002] = 0x5001 }, At: (nint)0x1000);
+            var reads = 0;
+            tags.SourceForTests = () => { Interlocked.Increment(ref reads); return served; };
+            Assert.True(SpinWait.SpinUntil(() => DisplayNames.SkillNode(0xa002) == ("Arcane Proliferation", DisplayNameSource.Game), 10_000));
+            Assert.Equal(("Skill 0000a009", DisplayNameSource.Derived), DisplayNames.SkillNode(0xa009));
+
+            // the same copy: looked at, not read again
+            tags.LookEveryMs = 0;
+            var before = Volatile.Read(ref reads);
+            Assert.Equal(("Arcane Proliferation", DisplayNameSource.Game), DisplayNames.SkillNode(0xa002));
+            Assert.Equal(before + 1, Volatile.Read(ref reads));
+
+            // Kiln's copy: a game node renamed, a node of the mod's
+            served = (new() { [0xa002] = 0x7001, [0xa009] = 0x7003 }, 0x2000);
+            Assert.True(SpinWait.SpinUntil(() => DisplayNames.SkillNode(0xa002) == ("Arcane Overflow", DisplayNameSource.Mod), 10_000));
+            Assert.Equal(("Rune Edge", DisplayNameSource.Mod), DisplayNames.SkillNode(0xa009));
+
+            // a copy that does not read leaves the names as they are
+            served = (null, 0x3000);
+            for (var i = 0; i < 50; i++) Assert.Equal(("Arcane Overflow", DisplayNameSource.Mod), DisplayNames.SkillNode(0xa002));
+        }
+        finally
+        {
+            tags.ResetForTests();
+            DisplayNames.EnglishOverride = null;
+        }
+    }
+
+    [Fact]
     public void An_older_table_has_no_own_text()
     {
         _t->Header = new ServiceHeader { Size = (uint)Marshal.OffsetOf<ContentNative.Table>(nameof(ContentNative.Table.OwnText)), Version = 4 };

@@ -97,6 +97,8 @@ internal static unsafe class SavesRuntime
             try
             {
                 Events.On<ServerStoppingEvent>(OnServerStopping, EventPriority.Lowest);
+                // an entity Kiln itself destroys is gone for good, also a world object with no player near
+                Events.On<EntityDestroyedEvent>(e => Store.Entities.Destroyed(e.Entity), EventPriority.Lowest);
             }
             finally
             {
@@ -511,7 +513,7 @@ internal static unsafe class SavesRuntime
                     Events.Post(new WorldSavingEvent(reason, ev.Revision, Store.WorldId ?? id, WorldFile, sync, ev.Step));
                 CharacterSync.OnWorldSaving(reason);
                 CarriedSync.OnWorldSaving();
-                Store.Stage(ev.Revision, reason, late: false);
+                Store.Stage(ev.Revision, reason, late: false, queued: !sync);
                 break;
             }
             case SavesNative.EvSnapshot:

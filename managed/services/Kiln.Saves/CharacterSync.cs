@@ -106,6 +106,8 @@ internal static class CharacterSync
         public string? Veto;
         public readonly StorageOfferWindow StorageWindow = new(_ticks);
         public string? StorageOffer;
+        public ulong? StorageWaitSince;
+        public HashSet<string>? StorageWaitSaid;
 
         /// <summary>What the client has (per its last ack), what went out last.</summary>
         public Dictionary<(string Mod, string Key), string> Acked = new();
@@ -422,7 +424,15 @@ internal static class CharacterSync
         if (s.StorageJoined || !s.StorageWindow.Decided || SavesRuntime.Store.Storage.Native is not { } native) return;
         if (native.WitnessOf(s.Entity) is not { } witness) return;
         try { SavesRuntime.Store.Storage.Join(s.Key, s.Entity, witness, s.StorageOffer, s.StorageTrusted, s.Local, s.Name); }
-        catch (StorageRestoreDeferredException) { return; } // the next service step tries again
+        catch (StorageRestoreDeferredException e)
+        {
+            // A short wait is normal: a new character joins from a world save, while the writer is busy with that save.
+            // After 30 s each cause is said once (kiln.items' line names the storages that are not ready).
+            s.StorageWaitSince ??= _ticks;
+            if (_ticks - s.StorageWaitSince >= 30 * 25 && (s.StorageWaitSaid ??= []).Count < 6 && s.StorageWaitSaid.Add(e.Message))
+                SavesRuntime.Log(LogLevel.Warn, $"player-storage: {s}: the stored copy is still not restored: {e.Message}");
+            return; // the next service step tries again
+        }
         catch (Exception e) when (e is InvalidDataException or InvalidOperationException or FormatException or OverflowException
             or JsonException or ArgumentException or KeyNotFoundException)
         {

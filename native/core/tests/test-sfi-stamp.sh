@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
+# kiln-suite: off (needs a staged runtime (tools/package/stage.sh) as its argument)
 # The core's build-stamp test against a staged runtime (sfi_stamp_win.cpp: kiln-sfi.dll is the core's build, so the core
 # makes it the ShroudForge-dialect owner) under headless Wine. On Windows, run
 # <KILN_OUT>/cmake/bin/tests/sfi-stamp-check.exe <stage dir> <scratch dir> instead. It is built here with the core of that

@@ -139,7 +139,7 @@ public sealed class SchematicSiteTests
             Kit.Capabilities.Override("build.prop_collider_bounds", true);
             Kit.Capabilities.Override("build.props_overlap_collider", true);
             Kit.SetPropBounds([]);
-            Build.OfflineSiteDenial = (_, _, _, _) => false;
+            Build.OfflineSiteDenial = (_, _, _, _) => 0;
         }
         public void Dispose()
         {
@@ -241,10 +241,11 @@ public sealed class SchematicSiteTests
         var plan = kit.Run(() => Build.PlanSite(House(), Target, Options()));
         Assert.True(plan.Ok, plan.Reason);
         var cellar = new WorldPosition(32.25, 50.25, 32.25);
-        Build.OfflineSiteDenial = (actor, center, radius, action) =>
-            actor == Gameplay.Unowned && action == GameplayActions.Terraform && center.DistanceTo(cellar) <= radius;
+        Build.OfflineSiteDenial = (actor, low, high, actions) =>
+            actor == Gameplay.Unowned && actions.HasFlag(GameplayActions.Terraform) && new WorldAabb(low, high).Contains(cellar)
+                ? 7u : 0;
         Assert.Equal("Protected", kit.Run(() => Build.ApplySite(plan)).Conflict?.Code);
-        Build.OfflineSiteDenial = (_, _, _, _) => false;
+        Build.OfflineSiteDenial = (_, _, _, _) => 0;
         var chest = Guid.NewGuid();
         var items = (FakeJournalItems)JournalItems.IO;
         items.ContainerTemplates.Add(chest);
@@ -586,20 +587,52 @@ public sealed class SchematicSiteTests
         Assert.Contains(slabPlan.Conflicts, c => c.Code == "Size");
     }
 
-    [Fact]
-    public void Gameplay_sphere_subdivision_is_bounded_and_fails_closed_near_a_large_zone()
+    [Theory]
+    [InlineData(51.0, true)]    // a zone up to the slab's floor: touching it is not inside
+    [InlineData(51.25, false)]  // a quarter metre into it
+    public void A_site_is_refused_only_where_its_box_reaches_into_a_zone(double zoneTop, bool allowed)
     {
         using var world = new SiteWorld();
         var kit = world.Kit;
         var slab = new Schematic(64, 1, 64, Enumerable.Repeat(Wood, 64 * 64).ToArray(), anchor: new(0, 0, 0));
-        var calls = 0;
-        // Denied half-space 1 cell below the 64x1x64 slab: outside every 1x1x1 circumsphere (r=0.433m),
-        // inside every 2x1x2 circumsphere (r=0.75m), which would visit all 4,096 leaves without a budget.
-        Build.OfflineSiteDenial = (_, center, radius, _) => { calls++; return center.Y - radius <= 50.5; };
+        var questions = 0;
+        // the zone: every point below zoneTop; the slab's footprint is y 51 to 51.5
+        Build.OfflineSiteDenial = (_, low, _, _) => { questions++; return low.Y <= zoneTop ? 7u : 0; };
         var plan = kit.Run(() => Build.PlanSite(slab, new(64, 102, 64), new()));
-        Assert.False(plan.Ok);
-        Assert.Contains(plan.Conflicts, c => c.Code == "Protected");
-        Assert.True(calls <= 4096, $"Expected bounded sphere probes, got {calls}");
+        Assert.Equal(allowed, !plan.Conflicts.Any(c => c.Code == "Protected"));
+        // one question for the whole footprint; naming the refused cell halves 4,096 cells twelve times
+        Assert.InRange(questions, 1, allowed ? 2 : 40);
+    }
+
+    [Fact]
+    public void A_site_is_neither_planned_nor_placed_without_the_zone_check()
+    {
+        using var world = new SiteWorld();
+        var kit = world.Kit;
+        var slab = new Schematic(8, 1, 8, Enumerable.Repeat(Wood, 64).ToArray(), anchor: new(0, 0, 0));
+        var plan = kit.Run(() => Build.PlanSite(slab, new(64, 102, 64), new()));
+        Assert.True(plan.Ok, plan.Reason);
+        Build.OfflineSiteDenial = null;  // kiln.gameplay's own table, which the harness has not
+        Assert.Equal("Unavailable", Assert.Single(kit.Run(() => Build.PlanSite(slab, new(64, 102, 64), new())).Conflicts).Code);
+        var applied = kit.Run(() => Build.ApplySite(plan));
+        Assert.Equal("Unavailable", applied.Conflict?.Code);
+        Assert.Empty(applied.Applied);
+        Assert.Equal(Voxel.Air, kit.Run(() => Build.Read(new CellBox(64, 102, 64, 1, 1, 1)))[0]);
+    }
+
+    [Fact]
+    public void A_refused_site_names_the_cell_and_one_too_intricate_says_so()
+    {
+        using var world = new SiteWorld();
+        var kit = world.Kit;
+        var slab = new Schematic(8, 1, 8, Enumerable.Repeat(Wood, 64).ToArray(), anchor: new(0, 0, 0));
+        var spot = new WorldPosition(34.25, 51.25, 35.75);  // inside cell 68, 102, 71
+        Build.OfflineSiteDenial = (_, low, high, _) => new WorldAabb(low, high).Contains(spot) ? 7u : 0;
+        var plan = kit.Run(() => Build.PlanSite(slab, new(64, 102, 64), new()));
+        Assert.Equal(new CellPos(68, 102, 71), Assert.Single(plan.Conflicts, c => c.Code == "Protected").Cell);
+        Build.OfflineSiteDenial = (_, _, _, _) => uint.MaxValue;
+        plan = kit.Run(() => Build.PlanSite(slab, new(64, 102, 64), new()));
+        Assert.Contains("too intricate", Assert.Single(plan.Conflicts, c => c.Code == "Protected").Reason);
     }
 
     [Fact]

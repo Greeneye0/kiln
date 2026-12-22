@@ -33,6 +33,8 @@ internal sealed class ConfigNode
     public ConfigValueKind ElementKind { get; init; }
     public Type? ElementType { get; init; }
     public string? Comment { get; init; }
+    /// <summary>What [Comment] said in earlier Kiln versions ([EarlierComment]).</summary>
+    public string[] Earlier { get; init; } = [];
     public double? Min { get; init; }
     public double? Max { get; init; }
     /// <summary>The slider step of [Range(min, max, step)], only when it suits the entry (<see cref="ConfigSchema.SliderStep"/>).</summary>
@@ -138,6 +140,7 @@ internal static class ConfigSchema
             Action<object, object?> set = m is PropertyInfo p2 ? (o, v) => p2.SetValue(o, v) : (o, v) => ((FieldInfo)m).SetValue(o, v);
             var kind = KindOf(memberType, out var elementType, out var elementKind);
             var comment = m.GetCustomAttribute<CommentAttribute>()?.Text;
+            var earlier = m.GetCustomAttributes<EarlierCommentAttribute>().Select(a => a.Text).ToArray();
             var isSynced = synced || m.GetCustomAttribute<SyncedAttribute>() is not null;
             var isPersonal = m.GetCustomAttribute<PersonalAttribute>()?.Why ?? personal;
             if (kind == ConfigValueKind.Section)
@@ -153,7 +156,7 @@ internal static class ConfigSchema
                 }
                 var node = new ConfigNode
                 {
-                    Key = key, Path = path, ClrType = memberType, Kind = kind, Comment = comment, Synced = isSynced,
+                    Key = key, Path = path, ClrType = memberType, Kind = kind, Comment = comment, Earlier = earlier, Synced = isSynced,
                     Personal = isPersonal, Get = get, Set = set,
                 };
                 node.Children.AddRange(Build(memberType, section, tagWarnings, path, isSynced, depth + 1, isPersonal));
@@ -176,7 +179,7 @@ internal static class ConfigSchema
             var value = new ConfigNode
             {
                 Key = key, Path = path, ClrType = memberType, Kind = kind, ElementKind = elementKind, ElementType = elementType,
-                Comment = comment, Min = min, Max = max, Options = options, Synced = isSynced, Personal = isPersonal,
+                Comment = comment, Earlier = earlier, Min = min, Max = max, Options = options, Synced = isSynced, Personal = isPersonal,
                 OptionColors = colors, OptionItems = items,
 #pragma warning disable KILNX033
                 Preview = preview, OptionPreviews = optionPreviews,
@@ -886,18 +889,19 @@ internal static class ConfigSchema
 
     private static string Short(string s) => s.Length > 40 ? s[..40] + "..." : s;
 
-    /// <summary>The comment lines written above an entry.</summary>
-    public static IEnumerable<string> CommentLines(ConfigNode node)
+    /// <summary>The comment lines written above an entry. <paramref name="defaultText"/>: its default as written, when the
+    /// node holds no typed one (<see cref="SnapshotLines"/>).</summary>
+    public static IEnumerable<string> CommentLines(ConfigNode node, string? defaultText = null)
     {
         if (node.Comment is { Length: > 0 } c)
-            foreach (var line in c.Replace("\r\n", "\n").Split('\n'))
-                yield return line.TrimEnd();
+            foreach (var line in TextLines(c))
+                yield return line;
         if (node.IsSection)
         {
             if (node.Synced) yield return "Synced to clients.";
             yield break;
         }
-        var meta = new List<string> { $"Default: {Format(node, node.Default)}" };
+        var meta = new List<string> { $"Default: {defaultText ?? Format(node, node.Default)}" };
         // a soft side: the range is where a slider runs (int and float entries; a duration or a list has a text field)
         var slider = node.Kind is ConfigValueKind.Int or ConfigValueKind.Float ? "slider; " : "";
         if (node.Min is not null || node.Max is not null)
@@ -912,6 +916,42 @@ internal static class ConfigSchema
         if (node.RequiresRestart) meta.Add("Requires a restart");
         if (node.Synced) meta.Add("Synced to clients");
         yield return string.Join(" | ", meta);
+    }
+
+    private static IEnumerable<string> TextLines(string comment) => comment.Replace("\r\n", "\n").Split('\n').Select(l => l.TrimEnd());
+
+    /// <summary>What earlier releases wrote above the entries of Kiln's own configs (<see cref="EarlierCommentAttribute"/>).</summary>
+    public static IEnumerable<(string Path, string[] Block)> EarlierLines(IEnumerable<ConfigNode> nodes) =>
+        nodes.SelectMany(n => n.Earlier.Select(text => (n.Path, TextLines(text).ToArray())).Concat(EarlierLines(n.Children)));
+
+    /// <summary>What Kiln wrote above the entries and sections of an earlier schema (<see cref="ConfigFile.SchemaSnapshot"/>).</summary>
+    public static IEnumerable<(string Path, string[] Block)> SnapshotLines(JsonNode snapshot)
+    {
+        foreach (var e in snapshot["entries"]?.AsArray() ?? [])
+        {
+            var type = (string)e!["type"]!;
+            var list = type.StartsWith("list<", StringComparison.Ordinal);
+            var node = SnapshotNode(e, list ? ConfigValueKind.List : Enum.Parse<ConfigValueKind>(type, ignoreCase: true));
+            var value = e["default"];
+            var text = value is JsonArray items ? "[" + string.Join(", ", items.Select(Raw)) + "]" : Raw(value);
+            yield return (node.Path, [.. CommentLines(node, text)]);
+        }
+        foreach (var s in snapshot["sections"]?.AsArray() ?? [])
+        {
+            var node = SnapshotNode(s!, ConfigValueKind.Section);
+            yield return (node.Path, [.. CommentLines(node)]);
+        }
+
+        static string Raw(JsonNode? v) => v?.ToJsonString(JsonText) ?? "null";
+
+        static ConfigNode SnapshotNode(JsonNode e, ConfigValueKind kind) => new()
+        {
+            Key = (string)e["path"]!, Path = (string)e["path"]!, ClrType = typeof(object), Kind = kind, Comment = (string?)e["comment"],
+            Min = (double?)e["min"], Max = (double?)e["max"], SoftMin = (bool?)e["softMin"] ?? false, SoftMax = (bool?)e["softMax"] ?? false,
+            Options = e["options"] is JsonArray o ? [.. o.Select(x => (string)x!)] : [],
+            RequiresRestart = (bool?)e["requiresRestart"] ?? false, Synced = (bool?)e["synced"] ?? false,
+            Get = static _ => null, Set = static (_, _) => { },
+        };
     }
 
     /// <summary>Writes a section's entries (values read from <paramref name="target"/>), then the keys the file had

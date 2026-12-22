@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
+# kiln-suite: off (lab: starts and stops a lab server)
 # Lab check for KilnPluginInfo.on_unload at process exit (kiln_api.h; the sequence is in core/src/api.cpp, its trigger
 # in core/src/boot.cpp). Builds the test plugins (tests/unload/) with native/cmake/clang-cl-xwin.cmake, deploys Kiln
 # into the lab with --policy any, and stops the server with `tools/lab/lab.sh stop` (SIGINT) in these runs:
