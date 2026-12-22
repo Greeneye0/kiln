@@ -1887,6 +1887,27 @@ void kiln395_a_known_bridge_still_holds_and_the_other_answers_stand() {
     }
     g_capture_logs = nullptr;
 }
+
+// The repair before the check keeps a node that a node past 255 may hold, and nobody has learned that one: the check's "no" would
+// reset the whole tree. rescue_list takes out what the list shows cut off (save_repair.h rescue_plan), and the check says yes.
+void kiln395_a_no_of_the_join_check_takes_out_only_what_is_not_linked() {
+    using namespace overflow_fixture;
+    Scope scope;
+    Who p;
+    CHECK(p.learn(kNear) && p.learn(kHeld) && p.learn(kLeaf));  // FAR, which holds `held`, is not learned
+    CHECK(p.repaired().empty() && !p.join_check());
+    repair::Plan listed;
+    CHECK(repair_plan_for(p.list, p.ids, p.lv, 256, &listed, false));
+    const repair::Plan plan = repair::rescue_plan(repair::make_graph(native_nodes()), listed, p.ids, p.lv, 256);
+    CHECK(plan.strip.size() == 1 && p.ids[plan.strip[0]] == kHeld);
+    if (!plan.strip.empty()) {  // as write_repair does
+        std::memset(p.list + 4 + plan.strip[0] * 4, 0, 4);
+        p.list[0x804 + plan.strip[0]] = 0;
+        p.rebuild();
+    }
+    CHECK(p.join_check() && p.repaired().empty());
+    CHECK(is(kNear, p.ui, TREE) && is(kLeaf, p.ui, TREE));  // the rest stays
+}
 }  // namespace
 }  // namespace kiln::skills::shadow
 
@@ -1918,6 +1939,7 @@ int main() {
     kiln355_a_mod_root_is_never_taken_and_starts_its_section();
     kiln395_an_unseen_node_never_disconnects_a_tree();
     kiln395_a_known_bridge_still_holds_and_the_other_answers_stand();
+    kiln395_a_no_of_the_join_check_takes_out_only_what_is_not_linked();
     std::printf("test_unlock_cost: %d PASS, %d FAIL\n", pass, fail);
     return fail ? 1 : 0;
 }
