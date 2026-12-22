@@ -288,11 +288,11 @@ internal sealed partial class JournalReversal
             if (units[i] > 0) { surface = (run.Low + i) * (long)Water.UnitsPerCell + units[i]; break; }
         if (s.Looking) { c.Surface = surface; s.Next++; return 1; }
 
-        var room = s.Pour ? OpenUpTo(c, ref surface) - surface : surface - c.Target;
+        var from = 0;  // the lowest cell the write reaches: up from the surface, or down from it
+        var room = s.Pour ? OpenUpTo(c, ref surface) - surface : Above(run, units, c.Target, s.Left.Units, out from);
         var n = (int)Math.Min(Math.Min(room, s.Left.Units), int.MaxValue);
         if (n <= 0) { s.Next++; return 1; }
-        // the cells the write reaches: up from the surface, or down from it
-        var from = (int)Math.Floor((s.Pour ? surface : surface - n) / (double)Water.UnitsPerCell);
+        if (s.Pour) from = (int)Math.Floor(surface / (double)Water.UnitsPerCell);
         var to = (int)Math.Ceiling((s.Pour ? surface + n : surface) / (double)Water.UnitsPerCell);
         var cells = new CellBox(run.X, from, run.Z, 1, Math.Max(1, to - from), 1);
         var calls = gate?.Calls;
@@ -338,6 +338,22 @@ internal sealed partial class JournalReversal
 
     // A sampling the world refuses for this tick only.
     private static bool Later(string why) => why is "BudgetExceeded" or "FrameBudget" or "WorldNotReady";
+
+    // The water a column holds above `target`, at most `most` of it, and the lowest cell that much is taken from. Cell by
+    // cell, not by the surface: where water is falling into a pool, the surface is the stream's and most of what is under
+    // it is air, so a draw down from there would take the difference out of the pool, below its old level.
+    private static long Above(WaterRun run, ushort[] units, long target, long most, out int from)
+    {
+        long above = 0;
+        from = run.Low;
+        for (var i = units.Length - 1; i >= 0 && above < most; i--)
+        {
+            var part = Math.Clamp((run.Low + i) * (long)Water.UnitsPerCell + units[i] - target, 0, units[i]);
+            if (part <= 0) continue;
+            above += part; from = run.Low + i;
+        }
+        return Math.Min(above, most);
+    }
 
     // How high water may be poured on `surface`: up to the target, but not into or past a cell that has been closed since
     // the edit. A dry column built up from its floor takes the water on top of that. (Without its voxel tiles, which water

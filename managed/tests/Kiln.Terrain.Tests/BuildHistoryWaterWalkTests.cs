@@ -178,6 +178,24 @@ public sealed partial class WaterTests
         Assert.Equal(1, undo.WaterMissing);
     }
 
+    [Fact]
+    public async Task Water_falling_into_a_pool_is_not_taken_out_of_the_pool()
+    {
+        using var kiln = Start(out var f);
+        f.ColumnRemove = true;
+        var row = Enumerable.Range(64, 5).Select(x => (X: x, Z: 64)).ToArray();
+        Full(f, row);
+        var filled = await kiln.Run(() => Water.Fill(new CellBox(64, Floor, 64, 5, 7, 1), new() { Actor = new(96320), ColumnsPerStep = 5 }));
+        Assert.True(filled.Ok, filled.Reason);
+        // what was poured ran off elsewhere, and a stream falls into the first column from now on
+        for (var y = Floor + 2; y < Floor + 7; y++) foreach (var (x, z) in row) f.Wet[new(x, y, z)] = 0;
+        var entry = Newest("player:96320");
+        f.SampleRefusal = _ => { if (Walking(entry.Reversal)) f.Wet[new(64, Floor + 6, 64)] = 40; return null; };
+        var undo = (await kiln.Run(() => Build.Undo("player:96320")))!;
+        Assert.All(row, c => Assert.Equal((256, 256), (f.Wet[new(c.X, Floor, c.Z)], f.Wet[new(c.X, Floor + 1, c.Z)])));
+        Assert.True(undo.WaterRestored > 0);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

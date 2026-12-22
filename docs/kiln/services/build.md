@@ -307,8 +307,9 @@ What is left after the last cell is now moved over the entry's own columns: pour
 the surface that stood there before the edit, or, where the reversal takes water away, drawn from the highest first, down
 to the level the water stood at before. A column recorded late goes by its neighbours: water side by side stood at one
 level, down to the floor or ridge between them. So a pool behind a ridge, or a puddle on a ledge over a pool, keeps a level
-of its own, and water that was falling into a pool does not raise it. Nothing is poured into or on top of what has been
-built there since. Only recorded volume is moved and never more of it, also when an undo or a job's rollback stops partway
+of its own, and water that was falling into a pool does not raise it. Nothing is poured into what has been
+built there since, or above a roof over the water; a dry column built up from its floor takes the water on top of that, up
+to the old surface. Where water is falling into a pool, only what stands above the old level is drawn. Only recorded volume is moved and never more of it, also when an undo or a job's rollback stops partway
 and a later one goes on; what a rule, zone or base refused is not moved elsewhere. Water that has come in since already
 stands toward the old surface, so pouring never goes above it; drawing may take such water, above the old level and up to
 the missing volume, in place of the water that left. The columns are looked at first and then written, at the water pace
