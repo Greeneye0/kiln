@@ -7,7 +7,7 @@ namespace DocSnippets.docs_modding_community_libraries_3
     public static class Sparks { public static class Api { public static LibraryCall<(string effect, float x, float y, float z, uint tint, float size, float speed), bool> Play => default; } }
     public sealed partial class Snippet : Mod
     {
-#line 417 "docs/kiln/modding/community-libraries.md"
+#line 453 "docs/kiln/modding/community-libraries.md"
 public override void OnLoad() => Context.Libraries.Provide(Sparks.Api.Play, Play);
 
 private LibraryAnswer<bool> Play((string effect, float x, float y, float z, uint tint, float size, float speed) ask)
@@ -26,7 +26,7 @@ namespace DocSnippets.docs_modding_community_libraries_4
     public static class Sparks { public static class Api { public static LibraryCall<(string effect, float x, float y, float z, uint tint, float size, float speed), bool> Play => default; } }
     public sealed partial class Snippet : Mod
     {
-#line 432 "docs/kiln/modding/community-libraries.md"
+#line 468 "docs/kiln/modding/community-libraries.md"
 private LibraryBinding<(string effect, float x, float y, float z, uint tint, float size, float speed), bool> _play;
 private readonly Queue<WorldPosition> _bursts = new();
 

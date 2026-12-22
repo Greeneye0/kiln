@@ -103,7 +103,7 @@ namespace DocSnippets.skill_api_pets_4
     {
         public async Task Run()
         {
-#line 216 "agent/skills/kiln-modding/references/api-pets.md"
+#line 217 "agent/skills/kiln-modding/references/api-pets.md"
 if (!Animals.CanRead) return;                           // capability rows animals.read and animals.write
 if (!Animals.CanWrite) return;
 foreach (var a in Animals.List())                       // AnimalInfo: Kind, Needs, Hungry, Feeders, FeederSearch, Bed, Home...
