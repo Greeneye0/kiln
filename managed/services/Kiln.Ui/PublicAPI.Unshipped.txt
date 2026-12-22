@@ -46,6 +46,8 @@ Kiln.UiTooltipProviderInfo.Instance.get -> bool
 Kiln.UiTooltipProviderInfo.Instance.init -> void
 Kiln.UiTooltipProviderInfo.Item.get -> Kiln.ItemId
 Kiln.UiTooltipProviderInfo.Item.init -> void
+Kiln.UiTooltipProviderInfo.Kind.get -> Kiln.UiTooltipProviderKind
+Kiln.UiTooltipProviderInfo.Kind.init -> void
 Kiln.UiTooltipProviderInfo.Mine.get -> bool
 Kiln.UiTooltipProviderInfo.Mine.init -> void
 Kiln.UiTooltipProviderInfo.Mod.get -> string?
@@ -53,13 +55,14 @@ Kiln.UiTooltipProviderInfo.Mod.init -> void
 Kiln.UiTooltipProviderInfo.Place.get -> Kiln.TooltipPlace
 Kiln.UiTooltipProviderInfo.Place.init -> void
 Kiln.UiTooltipProviderInfo.UiTooltipProviderInfo() -> void
-Kiln.UiTooltipProviderInfo.Values.get -> bool
-Kiln.UiTooltipProviderInfo.Values.init -> void
+Kiln.UiTooltipProviderKind
+Kiln.UiTooltipProviderKind.Lines = 0 -> Kiln.UiTooltipProviderKind
+Kiln.UiTooltipProviderKind.Values = 1 -> Kiln.UiTooltipProviderKind
 override Kiln.UiTooltipProviderInfo.Equals(object? obj) -> bool
 override Kiln.UiTooltipProviderInfo.GetHashCode() -> int
 override Kiln.UiTooltipProviderInfo.ToString() -> string!
 static Kiln.Ui.Tooltip.Providers.get -> System.Collections.Generic.IReadOnlyList<Kiln.UiTooltipProviderInfo!>!
-static Kiln.Ui.Tooltip.ProvidersOf(Kiln.ItemId item = default(Kiln.ItemId)) -> System.Collections.Generic.IReadOnlyList<Kiln.UiTooltipProviderInfo!>!
+static Kiln.Ui.Tooltip.ProvidersOf(Kiln.ItemId item) -> System.Collections.Generic.IReadOnlyList<Kiln.UiTooltipProviderInfo!>!
 static Kiln.UiTooltipProviderInfo.operator !=(Kiln.UiTooltipProviderInfo? left, Kiln.UiTooltipProviderInfo? right) -> bool
 static Kiln.UiTooltipProviderInfo.operator ==(Kiln.UiTooltipProviderInfo? left, Kiln.UiTooltipProviderInfo? right) -> bool
 Kiln.KeyContext.Follows.get -> string?

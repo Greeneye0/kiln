@@ -843,7 +843,8 @@ How it behaves:
 **Reading them back** (API contract, section 5; since 1.0). `Ui.Tooltip.Providers` lists every provider added with
 `AddLines`, `AddInstanceLines`, `AddValues` and `AddInstanceValues`, every mod's and Kiln's, by item and handle;
 `Ui.Tooltip.ProvidersOf(item)` is those added for exactly that item (`default`: those added for every item, which an
-item's detail shows too, so "who adds to this item's detail" is both lists). Each is a `UiTooltipProviderInfo`: `Item`, `Values` (a stat factor rather than lines),
+item's detail shows too, so "who adds to this item's detail" is both lists). Each is a `UiTooltipProviderInfo`: `Item`,
+`Kind` (`UiTooltipProviderKind`: `Lines`, or `Values`, the factor for the power and armour numbers),
 `Instance` (added with an `AddInstance…` member), `Place` (the lines' place; `End` for a factor), the registration's
 `Handle`, `Mod` (null for Kiln's own), `Mine` for the calling mod's and a `DisplayName` (`<holder>: <what>`, the item by
 the name players see, "Ada's Tips: item detail lines of Water Bucket, after the stats"). Never the provider. A
