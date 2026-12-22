@@ -35,12 +35,19 @@ internal static unsafe class AbilitiesDispatch
         ModLog.Info("abilities: managed listener installed");
     }
 
-    public static void Watch(ModContext mod)
+    /// <summary>Watches <paramref name="mod"/> for its unload, once: its natives, wraps, attachments, hold filters and
+    /// abilities go with it. False for a mod that is gone already, and then nothing is kept (the caller backs out of what it
+    /// was about to register): a cleanup subscribed on it would never run and would hold the mod for good.</summary>
+    public static bool Watch(ModContext mod)
     {
         lock (Gate)
-            if (!WatchedMods.Add(mod)) return;
-        mod.UnloadStarting += () => CloseAdmission(mod);  // before its OnUnload
-        mod.Retiring += () => Retire(mod);                // after it
+        {
+            if (WatchedMods.Contains(mod)) return !mod.Gone;
+            if (!mod.TryOnRetiring(() => Retire(mod))) return false;      // after its OnUnload
+            mod.UnloadStarting += () => CloseAdmission(mod);              // before it
+            WatchedMods.Add(mod);
+            return true;
+        }
     }
 
     // The start of the mod's unload, before its OnUnload: no new call enters its sync natives or attachments; the first
