@@ -131,6 +131,52 @@ public sealed class MaterialPoolRegistrationTests
         Assert.False(WorldTables.RemoveStoredMaterialPool("mp:gone"));
     }
 
+    [Fact]
+    public void A_blocking_event_handler_in_Poll_does_not_hold_WorldTablesEvents_Gate()
+    {
+        using var native=new CountingTable();
+        WorldTablesEvents.Reset();
+        var order=new List<string>();
+        using var entered=new ManualResetEventSlim();
+        using var release=new ManualResetEventSlim();
+        IDisposable? subMat=null,subCap=null;
+        try {
+            subMat=Events.On<MaterialTableChangedEvent>(_=>{
+                lock(order) order.Add("material");
+                entered.Set();
+                if(!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("test did not release MaterialTableChangedEvent");
+            });
+            subCap=Events.On<CapacityChangedEvent>(e=>{
+                if(e.Quota.StartsWith("worldtables.budgets/",StringComparison.Ordinal))
+                    lock(order) order.Add(e.Quota);
+            });
+            Exception? pollError=null;
+            var poller=new Thread(()=>{
+                try { WorldTablesEvents.Poll(); }
+                catch(Exception ex) { pollError=ex; }
+            });
+            poller.Start();
+            try {
+                Assert.True(entered.Wait(TimeSpan.FromSeconds(5)),"Poll did not deliver MaterialTableChangedEvent");
+                var otherDone=Task.Run(()=>{
+                    WorldTablesEvents.Enable();
+                    WorldTablesEvents.Poll();
+                });
+                Assert.True(otherDone.Wait(TimeSpan.FromSeconds(1)),
+                    "WorldTablesEvents.Poll held Gate across Events.Post");
+            } finally {
+                release.Set();
+                Assert.True(poller.Join(TimeSpan.FromSeconds(5)));
+            }
+            Assert.Null(pollError);
+            Assert.Equal(["material","worldtables.budgets/building","worldtables.budgets/terrain"],order);
+        } finally {
+            subMat?.Dispose();
+            subCap?.Dispose();
+            WorldTablesEvents.Reset();
+        }
+    }
+
     private sealed unsafe class CountingTable:IDisposable
     {
         internal static ulong Revision=5;internal static int StatusReads,PruneResult;internal static bool Broken;internal static (string,string) LastPrune;
@@ -144,13 +190,15 @@ public sealed class MaterialPoolRegistrationTests
             _table=Table.GetValue(null);_looked=Looked.GetValue(null);
             _fake=(WorldTablesNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(WorldTablesNative.Table));
             _fake->Size=(uint)sizeof(WorldTablesNative.Table);_fake->Version=1;
-            _fake->State=&State;_fake->Status=&Status;_fake->PrunePending=&Prune;
+            _fake->State=&State;_fake->MaterialCount=&MaterialCount;_fake->Status=&Status;_fake->PrunePending=&Prune;
             _fake->MaterialBudget=&Budget;_fake->PoolBudget=&PoolBudget;_fake->DefinePoolResult=&Define;_fake->PoolRegistration=&Registration;
             Table.SetValue(null,Pointer.Box(_fake,typeof(WorldTablesNative.Table*)));Looked.SetValue(null,true);
         }
         public void Dispose(){Table.SetValue(null,_table);Looked.SetValue(null,_looked);NativeMemory.Free(_fake);}
         [UnmanagedCallersOnly(CallConvs=[typeof(CallConvCdecl)])]
         private static int State()=>WorldTablesNative.Merged;
+        [UnmanagedCallersOnly(CallConvs=[typeof(CallConvCdecl)])]
+        private static uint MaterialCount()=>0;
         [UnmanagedCallersOnly(CallConvs=[typeof(CallConvCdecl)])]
         private static int Budget(uint category,KilnCapacityInfo* info){info->Revision=Revision;return 0;}
         [UnmanagedCallersOnly(CallConvs=[typeof(CallConvCdecl)])]
