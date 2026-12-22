@@ -165,7 +165,7 @@ public static unsafe partial class World
     [TickThreadOnly]
     [RequiresCapability(TransformScaleCapability)]
     [RequiresCapability(TrackedWritesCapability)]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // 1.0 reads the calling assembly of a late call
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // 1.0 reads the calling assembly of a late call
     public static Task<EntityScaleResult> SetTransformScale(EntityId entity, Scale3 scale)
     {
         var late = ModContext.LateNow ? ModContext.LateFromMod("World.SetTransformScale", Assembly.GetCallingAssembly()) : null;

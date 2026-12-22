@@ -84,7 +84,7 @@ public static unsafe class PlayerHostility
     /// <exception cref="InvalidOperationException">Not on the tick thread, or on a joined client.</exception>
     [TickThreadOnly]
     [RequiresCapability(HostilityCaps.Pvp)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void SetGroup(EntityId player, int group) => SetGroupFor(Assembly.GetCallingAssembly(), player, group);
 
     private static void SetGroupFor(Assembly calling, EntityId player, int group)
@@ -103,13 +103,13 @@ public static unsafe class PlayerHostility
     /// <exception cref="ArgumentException">Not a player entity.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void ClearGroup(EntityId player) => SetGroupFor(Assembly.GetCallingAssembly(), player, 0);
 
     /// <summary>This mod's group of the player; 0 = none.</summary>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static int GroupOf(EntityId player)
     {
         Services.RequireTickThread("PlayerHostility.GroupOf");
@@ -126,7 +126,7 @@ public static unsafe class PlayerHostility
     /// <exception cref="InvalidOperationException">Not on the tick thread, or on a joined client.</exception>
     [TickThreadOnly]
     [RequiresCapability(HostilityCaps.Pvp)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void SetHostile(int groupA, int groupB, bool hostile = true)
     {
         if (groupA is < 1 or > MaxGroup)
@@ -142,7 +142,7 @@ public static unsafe class PlayerHostility
     /// <summary>Withdraws every group and pair of this mod.</summary>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void Clear()
     {
         var t = Table("Clear", require: false);

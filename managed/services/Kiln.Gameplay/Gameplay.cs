@@ -236,7 +236,7 @@ public static unsafe partial class Gameplay
     /// The zone is not stored and no deny bits are silently removed.</exception>
     [TickThreadOnly]
     [RequiresCapability("kiln.gameplay")]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static ZoneHandle Protect(ProtectionZone zone)
     {
         ArgumentNullException.ThrowIfNull(zone);
@@ -438,7 +438,7 @@ public static unsafe partial class Gameplay
     /// <seealso cref="NaturalSpawnEvent.Replaced"/>
     [AnyThread]
     [RequiresCapability("gameplay.spawn_replace")]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable ReplaceNaturalSpawns(Guid from, Guid to, double chance = 1)
     {
         const string api = "Gameplay.ReplaceNaturalSpawns";
@@ -546,7 +546,7 @@ public static unsafe partial class Gameplay
     /// union of every mod's requests (<see cref="EntityCategories.Default"/> while subscribers exist and nobody asked).
     /// Dispose the handle (or unload the mod) to drop the request. Any thread.</summary>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable WatchEntities(EntityCategories categories)
     {
         const string api = "Gameplay.WatchEntities";

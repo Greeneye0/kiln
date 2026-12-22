@@ -82,7 +82,7 @@ public static unsafe partial class Markers
     /// <seealso cref="Clear"/>
     /// <seealso cref="All"/>
     [ClientOnly, AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose code reads
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose code reads
     public static MarkerInfo? Get(string id)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -111,7 +111,7 @@ public static unsafe partial class Markers
     [ClientOnly, AnyThread]
     public static IReadOnlyList<MarkerInfo> All
     {
-        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose code reads
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose code reads
         get
         {
             if (!ModContext.TryReader("Markers.All", Assembly.GetCallingAssembly(), out var mod)) return [];
@@ -140,7 +140,7 @@ public static unsafe partial class Markers
     /// <seealso cref="SuppressSent"/>
     /// <seealso cref="SuppressedSent"/>
     [ServerOnly, AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose code reads
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose code reads
     public static IReadOnlyList<MarkerInfo> Sent(EntityId player = default)
     {
         if (!ModContext.TryReader("Markers.Sent", Assembly.GetCallingAssembly(), out var mod) || mod is not { Owner: not 0 }) return [];
@@ -165,7 +165,7 @@ public static unsafe partial class Markers
     /// <seealso cref="ClearSent"/>
     /// <seealso cref="Sent"/>
     [ServerOnly, AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose code reads
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose code reads
     public static IReadOnlyList<string> SuppressedSent(EntityId player)
     {
         if (player.IsNone) return [];

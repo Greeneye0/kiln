@@ -160,7 +160,7 @@ public static unsafe partial class Items
     /// <exception cref="ArgumentException"><paramref name="tool"/> is none, or <paramref name="perDebit"/> is outside 0..32767.</exception>
     /// <exception cref="KilnUnavailableException"><c>items.tool_wear_debit</c> is off here.</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability("items.tool_wear_debit")]
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static ToolWearResult SetToolWearPerDebit(ItemId tool, int perDebit)
     {
         if (!ModContext.TryCallerOrRetired("Items.SetToolWearPerDebit", System.Reflection.Assembly.GetCallingAssembly(), out var mod))

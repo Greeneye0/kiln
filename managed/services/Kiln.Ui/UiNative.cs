@@ -1394,6 +1394,33 @@ internal static unsafe class UiNative
     /// <summary>Tests: a wheel_open_tree slot in place of kiln.ui's.</summary>
     internal static delegate* unmanaged[Cdecl]<ulong, WheelTreeDef*, delegate* unmanaged[Cdecl]<int, void*, void>, void*, ulong*, int> WheelOpenTreeOverride;
 
+    /// <summary>The tail after wheel_open_tree: wheel_rings_shown at 1160 (the table is 1168 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TableWheelRings
+    {
+        public TableWheelTree Base;
+        public delegate* unmanaged[Cdecl]<byte> WheelRingsShown;
+    }
+
+    /// <summary>kiln.ui's wheel_rings_shown (the player's switch for a wheel's outer rings); false on a table without
+    /// wheel_open_tree (no rings there), true on one with it and without this slot. Tests:
+    /// <see cref="WheelRingsShownOverride"/>.</summary>
+    internal static bool WheelRingsShown
+    {
+        get
+        {
+            if (WheelRingsShownOverride != null) return WheelRingsShownOverride() != 0;
+            if (WheelOpenTreeSlot == null) return false;
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TableWheelRings)) return true;
+            var f = ((TableWheelRings*)t)->WheelRingsShown;
+            return f == null || f() != 0;
+        }
+    }
+
+    /// <summary>Tests: a wheel_rings_shown slot in place of kiln.ui's.</summary>
+    internal static delegate* unmanaged[Cdecl]<byte> WheelRingsShownOverride;
+
     /// <summary>KILN_UI_GLYPHS_* (kiln_ui.h look_info): the overlay's glyphs of a Chinese, Japanese, Korean or Cyrillic language.</summary>
     public const byte GlyphsLatin = 0, GlyphsLoading = 1, GlyphsReady = 2, GlyphsFailed = 3;
 

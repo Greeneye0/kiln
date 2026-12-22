@@ -65,7 +65,7 @@ public static partial class MapActions
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or the mod is unloading.</exception>
     /// <seealso cref="Offers"/>
     [ServerOnly, AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable Offer(string id, MapOffer offer)
     {
         ValidateId(id, nameof(id));
@@ -83,7 +83,7 @@ public static partial class MapActions
     [ServerOnly, AnyThread]
     public static IReadOnlyDictionary<string, MapOffer> Offers
     {
-        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose code reads
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose code reads
         get => MapOfferServer.OffersOf(MapMenuModel.CallerIdOrNull(Assembly.GetCallingAssembly()));
     }
 
@@ -103,7 +103,7 @@ public static partial class MapActions
     /// <seealso cref="FindOfferProvider"/>
     /// <seealso cref="OfferProviders"/>
     [ServerOnly, AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable OfferProvider(string id, Func<MapActionRequest, IReadOnlyList<MapOffer>?> children)
     {
         ValidateId(id, nameof(id));
@@ -122,7 +122,7 @@ public static partial class MapActions
     /// <exception cref="ArgumentNullException"><paramref name="trigger"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or the mod is unloading.</exception>
     [ServerOnly, AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable SetMenuTrigger(MapTrigger trigger)
     {
         ArgumentNullException.ThrowIfNull(trigger);

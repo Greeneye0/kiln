@@ -429,7 +429,7 @@ public static unsafe partial class Combat
     /// unloaded changes nothing here (since 1.0).</summary>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.Service)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void SetInvulnerable(EntityId entity, bool on = true)
     {
         Used();

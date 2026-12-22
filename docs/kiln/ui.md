@@ -1847,6 +1847,14 @@ var wheel = Ui.OpenWheelTree(entries, pick => Log.Info(pick.DisplayName),   // "
 - The entries are read once, as the wheel opens: changing your lists afterwards does not change the wheel.
 - Entries without any children open on every Kiln that has the wheel. Entries with children need kiln.ui's
   `wheel_open_tree` (1.0): on an older kiln-ui.dll `Ui.OpenWheelTree` returns null for them.
+- **The player's switch.** A player who wants one ring switches the outer rings off: the launcher's **Settings**,
+  Kiln in the game, "Wheel rings" (`"ui": {"wheelRings": false}` in kiln.json; on by default; it needs no restart,
+  and a wheel that is open stays as it is). The wheel then lists every entry without sub-entries in one ring, in the
+  rings' order, 8 a page. A slice reads the nearest group and the entry ("Wolf (out): Dismiss"; a long group's name is
+  shortened first), and the text under the wheel is the whole path ("Pets: Wolf (out): Dismiss"). Your code does not
+  change: the pick is the same `UiWheelPick` with the same `Path`. `Ui.WheelRingsEnabled` says how the wheel shows now,
+  for a mod that wants other labels or fewer entries in the one ring; reading it every frame is fine. It is false too where the wheel has no rings at all (an older
+  kiln-ui.dll, a dedicated server).
 
 ## HUD and toasts
 ```csharp

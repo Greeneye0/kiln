@@ -32,7 +32,7 @@ public static partial class Combat
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [ServerOnly]
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable AddHealingReceived(EntityId entity, double share)
     {
         Game.AssertTickThread();

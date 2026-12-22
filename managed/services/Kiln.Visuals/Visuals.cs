@@ -257,7 +257,7 @@ public static class Visuals
     /// <see cref="GliderCapability"/>) is unavailable.</exception>
     /// <seealso cref="Effective"/>
     [ClientOnly, AnyThread, RequiresCapability(EquipmentCapability)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void SetLocalPreview(VisualOverride entry) =>
         VisualsRuntime.SetLocalPreview(entry, Assembly.GetCallingAssembly());
 
@@ -270,7 +270,7 @@ public static class Visuals
     /// <exception cref="KilnUnavailableException">A required slot capability (<see cref="EquipmentCapability"/> or
     /// <see cref="GliderCapability"/>) is unavailable.</exception>
     [ClientOnly, AnyThread, RequiresCapability(EquipmentCapability)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void SetLocalPreview(ReadOnlySpan<VisualOverride> entries) =>
         VisualsRuntime.SetLocalPreviewBatch(entries, Assembly.GetCallingAssembly());
 
@@ -280,7 +280,7 @@ public static class Visuals
     /// <exception cref="ArgumentException"><paramref name="slot"/> is not a valid <see cref="VisualSlot"/>.</exception>
     /// <exception cref="InvalidOperationException">Called on a dedicated server or outside mod code.</exception>
     [ClientOnly, AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void ClearLocalPreview(VisualSlot slot) =>
         VisualsRuntime.ClearLocalPreview(slot, Assembly.GetCallingAssembly());
 
@@ -288,7 +288,7 @@ public static class Visuals
     /// <exception cref="InvalidOperationException">Called on a dedicated server or outside mod code.</exception>
     /// <seealso cref="Effective"/>
     [ClientOnly, AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void ClearAllLocalPreview() =>
         VisualsRuntime.ClearAllLocalPreview(Assembly.GetCallingAssembly());
 
@@ -298,7 +298,7 @@ public static class Visuals
     /// subscribing mod and removed automatically when that mod unloads.</summary>
     public static event Action<EntityId, VisualSlot>? EffectiveChanged
     {
-        [MethodImpl(MethodImplOptions.NoInlining)]
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
         add => VisualsRuntime.AddEffectiveChanged(value, Assembly.GetCallingAssembly());
         remove => VisualsRuntime.RemoveEffectiveChanged(value);
     }
@@ -346,7 +346,7 @@ public static class Visuals
     /// <exception cref="KilnUnavailableException"><see cref="HeldGlowCapability"/> is unavailable on this client.</exception>
     /// <seealso cref="EffectiveHeldGlow"/>
     [ClientOnly, AnyThread, RequiresCapability(HeldGlowCapability)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void SetLocalHeldGlowPreview(WeaponGlow glow) =>
         VisualsRuntime.SetLocalHeldGlowPreview(glow, Assembly.GetCallingAssembly());
 
@@ -354,7 +354,7 @@ public static class Visuals
     /// underlying synced server glow. Since 0.2.0-dev.33.10.</summary>
     /// <exception cref="InvalidOperationException">Called on a dedicated server or outside mod code.</exception>
     [ClientOnly, AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void ClearLocalHeldGlowPreview() =>
         VisualsRuntime.ClearLocalHeldGlowPreview(Assembly.GetCallingAssembly());
 
@@ -364,7 +364,7 @@ public static class Visuals
     /// Since 0.2.0-dev.33.10.</summary>
     public static event Action<EntityId, WeaponGlow?>? HeldGlowChanged
     {
-        [MethodImpl(MethodImplOptions.NoInlining)]
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
         add => VisualsRuntime.AddHeldGlowChanged(value, Assembly.GetCallingAssembly());
         remove => VisualsRuntime.RemoveHeldGlowChanged(value);
     }
@@ -387,7 +387,7 @@ public static class Visuals
     /// <exception cref="KilnUnavailableException"><see cref="OverlayCapability"/> is unavailable.</exception>
     /// <remarks>A call from a mod that already unloaded does nothing.</remarks>
     [ServerOnly, TickThreadOnly, RequiresCapability(OverlayCapability)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void SetOverlay(EntityId entity, OverlayLayer layer) =>
         VisualsOverlayRuntime.Set(entity, layer, Assembly.GetCallingAssembly());
 
@@ -401,7 +401,7 @@ public static class Visuals
     /// <paramref name="key"/> or <paramref name="fadeTime"/> is out of range.</exception>
     /// <exception cref="InvalidOperationException">Not on the server tick thread, or outside mod code.</exception>
     [ServerOnly, TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool ClearOverlay(EntityId entity, string key = "", float fadeTime = 0f) =>
         VisualsOverlayRuntime.Clear(entity, key, fadeTime, Assembly.GetCallingAssembly());
 
@@ -414,7 +414,7 @@ public static class Visuals
     /// <paramref name="fadeTime"/> is out of range.</exception>
     /// <exception cref="InvalidOperationException">Not on the server tick thread, or outside mod code.</exception>
     [ServerOnly, TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool ClearOverlays(EntityId entity, float fadeTime = 0f) =>
         VisualsOverlayRuntime.ClearAll(entity, fadeTime, Assembly.GetCallingAssembly());
 
@@ -425,7 +425,7 @@ public static class Visuals
     /// <param name="key">The layer's <see cref="OverlayLayer.Key"/>.</param>
     /// <exception cref="ArgumentException"><paramref name="key"/> is too long.</exception>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static OverlayState? OverlayOf(EntityId entity, string key = "") =>
         VisualsOverlayRuntime.Of(entity, key, Assembly.GetCallingAssembly());
 
@@ -433,7 +433,7 @@ public static class Visuals
     /// Since 1.0.</summary>
     /// <param name="entity">The character.</param>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IReadOnlyList<OverlayState> OverlaysOf(EntityId entity) =>
         VisualsOverlayRuntime.All(entity, Assembly.GetCallingAssembly());
 
@@ -442,7 +442,7 @@ public static class Visuals
     /// and when the client leaves the world. Removed when the subscribing mod unloads. Since 1.0.</summary>
     public static event Action<EntityId>? OverlaysChanged
     {
-        [MethodImpl(MethodImplOptions.NoInlining)]
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
         add => VisualsOverlayRuntime.AddChanged(value, Assembly.GetCallingAssembly());
         remove => VisualsOverlayRuntime.RemoveChanged(value);
     }
@@ -455,7 +455,7 @@ public static class Visuals
     /// <exception cref="InvalidOperationException">Called on a dedicated server or outside mod code.</exception>
     /// <exception cref="KilnUnavailableException"><see cref="OverlayCapability"/> is unavailable on this client.</exception>
     [ClientOnly, AnyThread, RequiresCapability(OverlayCapability)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void SetLocalOverlayPreview(OverlayLayer layer) =>
         VisualsOverlayRuntime.SetPreview(layer, Assembly.GetCallingAssembly());
 
@@ -464,7 +464,7 @@ public static class Visuals
     /// <exception cref="ArgumentException"><paramref name="key"/> is too long.</exception>
     /// <exception cref="InvalidOperationException">Called on a dedicated server or outside mod code.</exception>
     [ClientOnly, AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void ClearLocalOverlayPreview(string key = "") =>
         VisualsOverlayRuntime.ClearPreview(key, Assembly.GetCallingAssembly());
 
@@ -473,7 +473,7 @@ public static class Visuals
     /// <exception cref="ArgumentException"><paramref name="key"/> is too long.</exception>
     /// <exception cref="InvalidOperationException">Called on a dedicated server.</exception>
     [ClientOnly, AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static OverlayLayer? LocalOverlayPreview(string key = "") =>
         VisualsOverlayRuntime.PreviewOf(key, Assembly.GetCallingAssembly());
 }

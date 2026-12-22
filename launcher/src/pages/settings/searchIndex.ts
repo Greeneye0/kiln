@@ -12,7 +12,7 @@ import { keyWords, moreBeyond, textOr, type SearchItem, type SectionId, type Set
 import { NAV_MAIN, NAV_SIDE } from "../../shell/nav";
 
 /** kiln.json entries of Game & Kiln > Kiln in the game (the rest but language, graphics and ShroudForge: Advanced). */
-export const KILN_GAME_PATHS = ["ui.look", "ui.theme", "ui.background", "ui.scale", "ui.chatHistory", "ui.chatCompletion", "ui.offlineChat", "ui.chatLinks", "ui.chatClicks", "ui.chatLog", "ui.outlines", "ui.kilnMenusAndNotices"];
+export const KILN_GAME_PATHS = ["ui.look", "ui.theme", "ui.background", "ui.scale", "ui.chatHistory", "ui.chatCompletion", "ui.offlineChat", "ui.chatLinks", "ui.chatClicks", "ui.chatLog", "ui.wheelRings", "ui.outlines", "ui.kilnMenusAndNotices"];
 
 /** Names for kiln.json rows whose keys do not read as words; a key a newer core adds is named from its key. */
 export function kilnLabels(): Record<string, string> {
@@ -27,6 +27,7 @@ export function kilnLabels(): Record<string, string> {
     "ui.chatLinks": t("settings.kilnGame.labels.chatLinks"),
     "ui.chatClicks": t("settings.kilnGame.labels.chatClicks"),
     "ui.chatLog": t("settings.kilnGame.labels.chatLog"),
+    "ui.wheelRings": t("settings.kilnGame.labels.wheelRings"),
     "ui.outlines": t("settings.kilnGame.labels.outlines"),
     "ui.kilnMenusAndNotices": t("settings.kilnGame.labels.kilnMenusAndNotices"),
     "ui.opacity": t("settings.kilnFile.labels.opacity"),

@@ -232,7 +232,7 @@ public static class MapMenu
     /// than <see cref="MapActions.MaxArgumentBytes"/>, or an entry inside its own submenu.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or the mod is unloading.</exception>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static MapMenuRegistration Add(MapMenuEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
@@ -247,7 +247,7 @@ public static class MapMenu
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or the mod is unloading.</exception>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static MapMenuRegistration AddProvider(MapScope scope, Func<MapClick, IEnumerable<MapMenuEntry>?> entries)
     {
         ArgumentNullException.ThrowIfNull(scope);

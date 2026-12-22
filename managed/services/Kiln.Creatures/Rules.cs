@@ -849,7 +849,7 @@ public static unsafe class Arsenals
     /// <seealso cref="Condition"/>
     /// <seealso cref="Conditions"/>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
     public static NamedCodeInfo? FindCondition(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -867,7 +867,7 @@ public static unsafe class Arsenals
     [TickThreadOnly]
     public static IReadOnlyList<NamedCodeInfo> Conditions
     {
-        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
         get => NamedReader("Arsenals.Conditions", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
             ? RulePump.ConditionInfos(reader)
             : [];
@@ -882,7 +882,7 @@ public static unsafe class Arsenals
     /// <seealso cref="Action"/>
     /// <seealso cref="Actions"/>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
     public static NamedCodeInfo? FindAction(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -899,7 +899,7 @@ public static unsafe class Arsenals
     [TickThreadOnly]
     public static IReadOnlyList<NamedCodeInfo> Actions
     {
-        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
         get => NamedReader("Arsenals.Actions", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
             ? RulePump.ActionInfos(reader)
             : [];
@@ -955,7 +955,7 @@ public static unsafe class Arsenals
     /// <seealso cref="JobHandler"/>
     /// <seealso cref="JobHandlers"/>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
     public static JobHandlerInfo? FindJobHandler(uint id) =>
         ModContext.TryReader("Arsenals.FindJobHandler", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
             ? JobHandlerReads.Find(id, reader)
@@ -969,7 +969,7 @@ public static unsafe class Arsenals
     [AnyThread]
     public static IReadOnlyList<JobHandlerInfo> JobHandlers
     {
-        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
         get => ModContext.TryReader("Arsenals.JobHandlers", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
             ? JobHandlerReads.All(reader)
             : [];

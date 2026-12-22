@@ -98,7 +98,7 @@ public static unsafe partial class Markers
     /// <exception cref="KilnUnavailableException"><c>markers.anchors.client</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code.</exception>
     [ClientOnly, AnyThread, RequiresCapability("markers.anchors.client")]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose call this is
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose call this is
     public static Task<MarkerAnchorResult> CaptureAnchorAsync(EntityId entity, CancellationToken cancel = default)
     {
         if (entity.IsNone) throw new ArgumentException("the entity must not be EntityId.None", nameof(entity));
@@ -128,7 +128,7 @@ public static unsafe partial class Markers
     /// <exception cref="KilnUnavailableException"><c>markers.anchors.server</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not called from a mod's code.</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability("markers.anchors.server")]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose call this is
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose call this is
     public static MarkerAnchorResult CaptureServerAnchor(EntityId entity)
     {
         if (entity.IsNone) throw new ArgumentException("the entity must not be EntityId.None", nameof(entity));
@@ -170,7 +170,7 @@ public static unsafe partial class Markers
     /// <exception cref="InvalidOperationException">Not called from a mod's code.</exception>
     /// <seealso cref="Get"/>
     [ClientOnly, AnyThread, RequiresCapability("markers.nameplates")]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose call this is
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose call this is
     public static Task<MarkerResult> SetNameplate(string id, EntityId entity, string text, float height = 2)
     {
         ArgumentNullException.ThrowIfNull(id);

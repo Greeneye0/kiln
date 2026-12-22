@@ -72,7 +72,7 @@ public static unsafe partial class Markers
     /// <seealso cref="Get"/>
     /// <seealso cref="All"/>
     [ClientOnly, AnyThread, RequiresCapability("markers.local")]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose call this is
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose call this is
     public static MarkerResult Set(MarkerSpec marker)
     {
         ArgumentNullException.ThrowIfNull(marker);
@@ -129,7 +129,7 @@ public static unsafe partial class Markers
     /// <exception cref="InvalidOperationException">Not called from a mod's code.</exception>
     /// <seealso cref="Get"/>
     [ClientOnly, AnyThread, RequiresCapability("markers.local")]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose call this is
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose call this is
     public static MarkerResult Remove(string id)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -153,7 +153,7 @@ public static unsafe partial class Markers
     /// <seealso cref="Get"/>
     /// <seealso cref="All"/>
     [ClientOnly, AnyThread, RequiresCapability("markers.local")]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose call this is
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose call this is
     public static MarkerResult Clear()
     {
         MarkersCaps.Require(MarkersCaps.Local);

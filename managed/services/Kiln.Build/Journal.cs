@@ -945,7 +945,7 @@ public static partial class Build
     public static BuildHistoryDepth HistoryDepth(string? owner = null) => Journal.Depth(owner ?? Caller);
     /// <summary>Sets one owner's combined retention bounds, evicting oldest entries immediately. Since 0.2.0-dev.32.16.</summary>
     /// <remarks>A late call (the calling mod has unloaded) changes nothing. Since 1.0.</remarks>
-    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining)]
+    [TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void ConfigureHistory(BuildHistoryDepth depth, string? owner = null)
     {
         if (!ModContext.TryCallerOrRetired("Build.ConfigureHistory", Assembly.GetCallingAssembly(), out var mod)) return;
@@ -967,7 +967,7 @@ public static partial class Build
     /// <remarks>A late call (the calling mod has unloaded) answers null and changes nothing, and so does a call whose mod
     /// unloads before it has written anything. One asked from <see cref="Mod.OnUnload"/> is the mod's own cleanup: it still
     /// runs, on the entries there were at the unload. Since 1.0.</remarks>
-    [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
+    [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<UndoResult?> Undo(string? owner = null, TimeSpan? timeout = null) =>
         UndoFor("Build.Undo", Assembly.GetCallingAssembly(), owner, timeout, null);
     // async as before 0.2.0-dev.32.16: a refusal faults the returned task (as in UndoEntry and Redo)
@@ -982,7 +982,7 @@ public static partial class Build
     }
     /// <summary>Reverts a journal entry by id. Paced and queued like <see cref="Undo"/> (since 0.2.0-dev.32.18).</summary>
     /// <remarks>Late calls as <see cref="Undo"/>. Since 1.0.</remarks>
-    [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
+    [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<UndoResult?> UndoEntry(long id, TimeSpan? timeout = null) =>
         UndoEntryFor("Build.UndoEntry", Assembly.GetCallingAssembly(), id, timeout, null);
     private static async Task<UndoResult?> UndoEntryFor(string api, Assembly calling, long id, TimeSpan? timeout, HistoryGate? gate)
@@ -997,7 +997,7 @@ public static partial class Build
     /// A new edit by that owner clears redo. Since 0.2.0-dev.32.16. Paced and queued like <see cref="Undo"/> (since
     /// 0.2.0-dev.32.18).</summary>
     /// <remarks>Late calls as <see cref="Undo"/>. Since 1.0.</remarks>
-    [TickThreadOnly, RequiresCapability("build.transactions"), MethodImpl(MethodImplOptions.NoInlining)]
+    [TickThreadOnly, RequiresCapability("build.transactions"), MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<UndoResult?> Redo(string? owner = null, TimeSpan? timeout = null) =>
         RedoFor("Build.Redo", Assembly.GetCallingAssembly(), owner, timeout, null);
     private static async Task<UndoResult?> RedoFor(string api, Assembly calling, string? owner, TimeSpan? timeout, HistoryGate? gate)
@@ -1016,17 +1016,17 @@ public static partial class Build
     /// the counts how far it got. Refused before the first write, nothing changed and the entry stays in history; stopped
     /// later, the entry keeps what is left and the next undo of it goes on. Since 1.0.</summary>
     /// <remarks>Late calls as <see cref="Undo(string?, TimeSpan?)"/>.</remarks>
-    [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
+    [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<UndoResult?> UndoWith(string? owner, TimeSpan? timeout, BuildHistoryOptions options) =>
         UndoFor("Build.UndoWith", Assembly.GetCallingAssembly(), owner, timeout, new HistoryGate(options));
     /// <summary><see cref="UndoEntry(long, TimeSpan?)"/> as <paramref name="options"/> say; see
     /// <see cref="UndoWith(string?, TimeSpan?, BuildHistoryOptions)"/>. Since 1.0.</summary>
-    [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
+    [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<UndoResult?> UndoEntryWith(long id, TimeSpan? timeout, BuildHistoryOptions options) =>
         UndoEntryFor("Build.UndoEntryWith", Assembly.GetCallingAssembly(), id, timeout, new HistoryGate(options));
     /// <summary><see cref="Redo(string?, TimeSpan?)"/> as <paramref name="options"/> say; see
     /// <see cref="UndoWith(string?, TimeSpan?, BuildHistoryOptions)"/>. Since 1.0.</summary>
-    [TickThreadOnly, RequiresCapability("build.transactions"), MethodImpl(MethodImplOptions.NoInlining)]
+    [TickThreadOnly, RequiresCapability("build.transactions"), MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<UndoResult?> RedoWith(string? owner, TimeSpan? timeout, BuildHistoryOptions options) =>
         RedoFor("Build.RedoWith", Assembly.GetCallingAssembly(), owner, timeout, new HistoryGate(options));
 
@@ -1037,7 +1037,7 @@ public static partial class Build
     /// or base that appears after the answer still stops the run. An exception from the permission reaches the caller.
     /// Since 1.0.</summary>
     /// <remarks>A late call (the calling mod has unloaded) answers not ok.</remarks>
-    [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
+    [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static UndoCheckResult CheckUndo(long id, BuildHistoryOptions options)
     {
         var late = new UndoCheckResult(id, false, false, BuildRefusal.None, 0, null) { Why = "the calling mod has unloaded" };

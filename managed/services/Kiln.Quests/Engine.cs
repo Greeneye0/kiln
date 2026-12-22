@@ -365,7 +365,7 @@ public static partial class Quests
     /// <seealso cref="RegisterAction"/>
     /// <seealso cref="Actions"/>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
     public static NamedCodeInfo? FindAction(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -379,7 +379,7 @@ public static partial class Quests
     [AnyThread]
     public static IReadOnlyList<NamedCodeInfo> Actions
     {
-        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
         get => ModContext.TryReader("Quests.Actions", Assembly.GetCallingAssembly(), out var reader) ? NamedInfos(NamedActions, reader) : [];
     }
 
@@ -392,7 +392,7 @@ public static partial class Quests
     /// <seealso cref="RegisterPredicate"/>
     /// <seealso cref="Predicates"/>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
     public static NamedCodeInfo? FindPredicate(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -406,7 +406,7 @@ public static partial class Quests
     [AnyThread]
     public static IReadOnlyList<NamedCodeInfo> Predicates
     {
-        [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine, and a late call from the mod's own thread
         get => ModContext.TryReader("Quests.Predicates", Assembly.GetCallingAssembly(), out var reader) ? NamedInfos(NamedPredicates, reader) : [];
     }
 

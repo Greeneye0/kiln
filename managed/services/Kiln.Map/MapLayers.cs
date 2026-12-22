@@ -34,7 +34,7 @@ public static partial class Map
     /// <exception cref="ArgumentException">An empty <see cref="MapLayerOptions.DisplayName"/>, an opacity that is not a
     /// number, or an unknown <see cref="MapLayerOptions.Fog"/>.</exception>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static MapLayer AddLayer(MapLayerOptions options, MapLayerDrawHandler draw)
     {
         // a late call's layer is gone already, as a retired mod's; a live mod's own thread is that mod's

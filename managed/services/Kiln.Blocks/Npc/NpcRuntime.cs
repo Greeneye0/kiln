@@ -221,21 +221,21 @@ public static class NpcBlocksApi
         /// a mod that already unloaded) registers nothing, here and in the pickers below. Read it back with
         /// <see cref="FindBrain"/>; <c>Blocks.Brains</c> lists them all.</summary>
         /// <seealso cref="FindBrain"/>
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly
         public static void Brain(string name, Func<NpcBrain> make) =>
             NpcRuntime.Named(NpcRuntime.Brains, name, make, "Blocks.Brain", System.Reflection.Assembly.GetCallingAssembly());
 
         /// <summary>A target picker for data files: <c>"pickTarget": "name"</c>. Read it back with
         /// <see cref="FindTarget"/>.</summary>
         /// <seealso cref="FindTarget"/>
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly
         public static void Target(string name, Func<NpcView, EntityId> pick) =>
             NpcRuntime.Named(NpcRuntime.Targets, name, pick, "Blocks.Target", System.Reflection.Assembly.GetCallingAssembly());
 
         /// <summary>An attack picker for data files: <c>"pickAttack": "name"</c>. Read it back with
         /// <see cref="FindAttackPicker"/>.</summary>
         /// <seealso cref="FindAttackPicker"/>
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly
         public static void AttackPicker(string name, Func<NpcView, string?> pick) =>
             NpcRuntime.Named(NpcRuntime.AttackPicks, name, pick, "Blocks.AttackPicker", System.Reflection.Assembly.GetCallingAssembly());
 
@@ -258,7 +258,7 @@ public static class NpcBlocksApi
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
         /// <seealso cref="Brain"/>
         [AnyThread]
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine
         public static NamedCodeInfo? FindBrain(string name) =>
             NpcRuntime.NamedInfo("Blocks.FindBrain", System.Reflection.Assembly.GetCallingAssembly(), NpcRuntime.Brains, name);
 
@@ -268,7 +268,7 @@ public static class NpcBlocksApi
         [AnyThread]
         public static IReadOnlyList<NamedCodeInfo> Brains
         {
-            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine
             get => NpcRuntime.NamedInfos("Blocks.Brains", System.Reflection.Assembly.GetCallingAssembly(), NpcRuntime.Brains);
         }
 
@@ -279,7 +279,7 @@ public static class NpcBlocksApi
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
         /// <seealso cref="Target"/>
         [AnyThread]
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine
         public static NamedCodeInfo? FindTarget(string name) =>
             NpcRuntime.NamedInfo("Blocks.FindTarget", System.Reflection.Assembly.GetCallingAssembly(), NpcRuntime.Targets, name);
 
@@ -289,7 +289,7 @@ public static class NpcBlocksApi
         [AnyThread]
         public static IReadOnlyList<NamedCodeInfo> Targets
         {
-            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine
             get => NpcRuntime.NamedInfos("Blocks.Targets", System.Reflection.Assembly.GetCallingAssembly(), NpcRuntime.Targets);
         }
 
@@ -300,7 +300,7 @@ public static class NpcBlocksApi
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
         /// <seealso cref="AttackPicker"/>
         [AnyThread]
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine
         public static NamedCodeInfo? FindAttackPicker(string name) =>
             NpcRuntime.NamedInfo("Blocks.FindAttackPicker", System.Reflection.Assembly.GetCallingAssembly(), NpcRuntime.AttackPicks, name);
 
@@ -310,7 +310,7 @@ public static class NpcBlocksApi
         [AnyThread]
         public static IReadOnlyList<NamedCodeInfo> AttackPickers
         {
-            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine
             get => NpcRuntime.NamedInfos("Blocks.AttackPickers", System.Reflection.Assembly.GetCallingAssembly(), NpcRuntime.AttackPicks);
         }
 

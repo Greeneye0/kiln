@@ -148,7 +148,7 @@ public static class AiRulesApi
         /// a timer or an await is also found by its plain name from every mod's data files, as before 1.0. Read it back
         /// with <see cref="FindSenseFilter"/>; <c>Blocks.SenseFilters</c> lists them all.</summary>
         /// <seealso cref="FindSenseFilter"/>
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
         public static void SenseFilter(string name, Func<NpcView, EntityId, bool> filter) =>
             AiRuntime.RegisterFilter(name, filter, System.Reflection.Assembly.GetCallingAssembly());
 
@@ -162,7 +162,7 @@ public static class AiRulesApi
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
         /// <seealso cref="SenseFilter"/>
         [AnyThread]
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine
         public static NamedCodeInfo? FindSenseFilter(string name) =>
             AiRuntime.FilterInfo("Blocks.FindSenseFilter", System.Reflection.Assembly.GetCallingAssembly(), name);
 
@@ -173,7 +173,7 @@ public static class AiRulesApi
         [AnyThread]
         public static IReadOnlyList<NamedCodeInfo> SenseFilters
         {
-            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine
             get => AiRuntime.FilterInfos("Blocks.SenseFilters", System.Reflection.Assembly.GetCallingAssembly());
         }
     }

@@ -44,7 +44,7 @@ public static partial class Config
     /// </summary>
     /// <param name="name">For a second per-world config of the mod: becomes part of the file name.</param>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the code that registers (Registrant, Config.cs)
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that registers (Registrant, Config.cs)
     public static WorldConfig<T> RegisterWorld<T>(string? name = null) where T : class, new()
     {
         var caller = System.Reflection.Assembly.GetCallingAssembly();

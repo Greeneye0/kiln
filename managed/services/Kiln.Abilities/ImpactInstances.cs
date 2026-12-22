@@ -548,7 +548,7 @@ public static unsafe partial class Abilities
         /// </summary>
         /// <exception cref="InvalidOperationException">64 tracks are live already (every mod's).</exception>
         [ServerOnly, TickThreadOnly, RequiresCapability("impact.pool")]
-        [MethodImpl(MethodImplOptions.NoInlining)]
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
         public static ImpactTracker Track(Guid programOrTemplate, ImpactTrackOptions? options = null) =>
             TrackFor("Abilities.Impacts.Track", Assembly.GetCallingAssembly(), programOrTemplate, options);
 
@@ -581,7 +581,7 @@ public static unsafe partial class Abilities
         /// <summary>Tracks a template by name (<see cref="Spawn.Lookup"/>).</summary>
         /// <exception cref="ArgumentException">No such template.</exception>
         [ServerOnly, TickThreadOnly, RequiresCapability("impact.pool")]
-        [MethodImpl(MethodImplOptions.NoInlining)]
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
         public static ImpactTracker Track(string templateName, ImpactTrackOptions? options = null)
         {
             var calling = Assembly.GetCallingAssembly();
@@ -595,7 +595,7 @@ public static unsafe partial class Abilities
         /// <c>Track(id, new() { AutoRelease = true, AutoReleaseAfter = after })</c>. The rule is the mod's: it goes when
         /// the tracker is disposed or the mod unloads.</summary>
         [ServerOnly, TickThreadOnly, RequiresCapability("impact.end")]
-        [MethodImpl(MethodImplOptions.NoInlining)]
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
         public static ImpactTracker AutoRelease(Guid programOrTemplate, TimeSpan after = default) =>
             TrackFor("Abilities.Impacts.AutoRelease", Assembly.GetCallingAssembly(), programOrTemplate,
                 new ImpactTrackOptions { AutoRelease = true, AutoReleaseAfter = after });
@@ -607,7 +607,7 @@ public static unsafe partial class Abilities
         /// The watch is the calling mod's. Since 1.0, a call from a mod that has unloaded watches nothing: the watch it
         /// answers never fires.</summary>
         [ServerOnly, TickThreadOnly, RequiresCapability("impact.pool")]
-        [MethodImpl(MethodImplOptions.NoInlining)]
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
         public static ImpactPressureWatch WatchPressure(double percent, double? rearmBelow = null)
         {
             var calling = Assembly.GetCallingAssembly();

@@ -3,8 +3,9 @@
 // code's load context; the nearest mod frame above a framework frame (a delegate invoker, Lazy, List.ForEach: the caller's
 // own frame is gone or hidden); the mod whose entry the logical thread descends from, which survives a tail call in an optimized
 // build because it does not read the stack at all (Task.Run, threads, await). What Kiln's own entries write, that the flow
-// is weak, and that a call nothing names stays unattributed and is logged once per API. Nothing here depends on what the JIT
-// did to a frame: the fixtures lose theirs by calling through reflection.
+// is weak, and that a call nothing names stays unattributed and is logged once per API. The API here has what every one of Kiln's
+// has (System.Security.DynamicSecurityMethod), so an optimized build keeps the frame of the code that calls it
+// (CallingAssemblyRuleTests in Kiln.Contract.Tests); the fixtures without a frame call through the framework.
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
@@ -18,16 +19,11 @@ namespace Kiln.Api.Tests;
 public static class AttributionWork
 {
     /// <summary>An any-thread API as every one of them names its caller's mod.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static ModContext? Api() => ModAttribution.Calling("Test.Api", Assembly.GetCallingAssembly());
 
-    /// <summary>The mod's own frame, kept: more follows the call.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
-    public static ModContext? Direct()
-    {
-        var mod = Api();
-        return mod;
-    }
+    /// <summary>The mod's own code, which does nothing but call.</summary>
+    public static ModContext? Direct() => Api();
 
     /// <summary>The mod's frame, kept, calling the API through the framework (<c>Lazy&lt;T&gt;</c>): the caller the API sees is
     /// the framework's, and the mod's frame is further up.</summary>
@@ -37,10 +33,6 @@ public static class AttributionWork
         var lazy = new Lazy<ModContext?>(Api);
         return lazy.Value;
     }
-
-    /// <summary>A method that is only a call of the API: the last call, so a tail call in an optimized build and no frame of its
-    /// own there.</summary>
-    public static ModContext? OnlyTheCall() => Api();
 }
 
 public sealed class ModAttributionTests : IDisposable

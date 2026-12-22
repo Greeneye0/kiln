@@ -43,7 +43,7 @@ public static partial class Map
     /// another), or the service is available but could not register the limit. Nothing changes.</exception>
     /// <seealso cref="PanLimitOf"/>
     [AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable LimitPan(MapWorldBounds bounds)
     {
         // a late call's limit is gone already, as a retired mod's; a live mod's own thread is that mod's

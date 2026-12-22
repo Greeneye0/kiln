@@ -100,7 +100,7 @@ public sealed unsafe class EmfLua
     [AnyThread]
     public IReadOnlyList<EmfLuaExportInfo> Exports
     {
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine
         get => ModContext.TryReader("EmfLua.Exports", System.Reflection.Assembly.GetCallingAssembly(), out var reader)
             ? Snapshot(reader)
             : [];
@@ -115,7 +115,7 @@ public sealed unsafe class EmfLua
     [AnyThread]
     public static IReadOnlyList<EmfLuaExportInfo> AllExports
     {
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine
         get
         {
             if (!ModContext.TryReader("EmfLua.AllExports", System.Reflection.Assembly.GetCallingAssembly(), out var reader)) return [];
@@ -139,7 +139,7 @@ public sealed unsafe class EmfLua
     /// <seealso cref="AllExports"/>
     /// <seealso cref="Provide"/>
     [AnyThread]
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]  // GetCallingAssembly: Mine
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: Mine
     public static EmfLuaExportInfo? FindExport(string name, int major, LibraryRole role = LibraryRole.Authority)
     {
         ArgumentNullException.ThrowIfNull(name);

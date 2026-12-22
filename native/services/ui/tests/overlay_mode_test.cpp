@@ -4,6 +4,8 @@
 #include "../chat_setting.h"
 #include <cassert>
 #include <cstdio>
+#include <cstdlib>
+#include <unistd.h>
 using namespace kui;
 int main() {
     unsigned count = 0;
@@ -79,6 +81,44 @@ int main() {
     // "ui": {"chatClicks": false} / {"chatLog": false} (chat_click.cpp, chat_log.cpp): on by default
     assert(chat_setting(R"({"ui": {"chatClicks": false}})", "chatClicks", true) == false);
     assert(chat_setting(R"({"ui": {}})", "chatLog", true) == true);
+    // "ui": {"wheelRings": false} (wheel.cpp): a LiveSetting follows the file, looks at it twice a second at most and
+    // reads its text only when it changed
+    {
+        const char* const dir = std::getenv("TMPDIR");
+        const std::filesystem::path file = std::filesystem::path(dir ? dir : "/tmp") / ("kiln-live-setting-" + std::to_string(getpid()) + ".json");
+        const auto write = [&](const char* text) { std::ofstream(file, std::ios::binary | std::ios::trunc) << text; };
+        std::error_code ec;
+        std::filesystem::remove(file, ec);
+        LiveSetting rings("wheelRings", true);
+        int looks = 0;
+        uint64_t now = 0;
+        const auto ask = [&] { return rings.get(now, [&] { ++looks; return file; }); };
+        assert(ask() && looks == 1 && rings.reads() == 0);  // no file: the default
+        write(R"({"ui": {"wheelRings": false}})");
+        assert(ask() && looks == 1);  // within half a second: the last answer
+        now += LiveSetting::kCheckMs;
+        assert(!ask() && looks == 2 && rings.reads() == 1);
+        for (int frame = 0; frame < 600; ++frame) { now += 16; assert(!ask()); }  // ten seconds of frames
+        assert(looks <= 22 && rings.reads() == 1);
+        const auto next = [&](const char* text) { write(text); now += LiveSetting::kCheckMs; return ask(); };
+        assert(next(R"({"ui": {"wheelRings": true}})"));  // the launcher's switch, back and forth
+        assert(!next(R"({"ui": {"wheelRings": false}})"));
+        assert(next(R"({"ui": {"wheelRings": "no"}})"));  // the wrong type, a broken file, an empty one: the default
+        assert(!next(R"({"ui": {"wheelRings": false} })"));
+        assert(next(R"({"ui": {"wheelRings": 0}})"));
+        assert(!next("\xEF\xBB\xBF{\"ui\": {\"wheelRings\": false}} // the player's"));
+        assert(next(R"({"ui": {"wheelRings": false})"));
+        assert(!next(R"({"ui": {"wheelRings": false}})"));
+        assert(next(""));
+        assert(!next(R"({"ui": {"wheelRings": false}})"));
+        std::filesystem::remove(file, ec);
+        now += LiveSetting::kCheckMs;
+        assert(ask());  // the file is gone
+        now += LiveSetting::kCheckMs;
+        assert(rings.get(now, []() -> std::filesystem::path { throw 1; }));  // nothing unwinds into a mod
+        LiveSetting off("chatHistory", false);
+        assert(!off.get(0, [] { return std::filesystem::path(); }));
+    }
     // "ui": {"overlayMemoryCheck": false} (vk.cpp overlay_budget): the graphics-memory check on by default; KILN_UI_MEMORY_CHECK
     // (0 or 1, chat_env_switch's answer: -1 unset) wins over kiln.json either way (setting_with_env, as fogPatch)
     unsigned memory = 0;

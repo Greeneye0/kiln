@@ -89,7 +89,7 @@ public static partial class Pets
     /// </code></example>
     /// <seealso cref="PetDefinition"/>
     [RequiresCapability("pets.definitions")]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static PetDefinitionResult Define(PetDefinition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);

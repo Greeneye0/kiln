@@ -293,7 +293,7 @@ public static partial class Build
     /// handlers. On interruption inspect Applied, Props, Unverified and JournalId before retrying.</summary>
     /// <remarks>A late call (the calling mod has unloaded) writes nothing: the result's conflict has code "Unloaded". Since
     /// 1.0.</remarks>
-    [ServerOnly, TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
+    [ServerOnly, TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static SchematicSiteResult ApplySite(SchematicSitePlan plan)
     {
         static SchematicSiteResult Unloaded() => new([], [], 0, new("Unloaded", "the calling mod has unloaded"), []);
