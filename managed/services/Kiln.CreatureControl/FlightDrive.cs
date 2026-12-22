@@ -75,8 +75,9 @@ public static unsafe partial class CreatureControl
 {
     /// <summary>Requests native takeoff from the ground or takes over an already-airborne compatible body.</summary>
     /// <remarks>The caller must own this exact active <see cref="ControlRole.PetFollow"/> transition. A <see cref="ControlRole.Ridden"/>
-    /// transition qualifies where <c>creature_control.flight.ridden</c> is available (players can fly on a creature). The profile is fixed for the transition. The
-    /// native transition finishes before steering begins. This operation controls the creature alone. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
+    /// transition qualifies where <c>creature_control.flight.ridden</c> is available (players can fly on a creature). The profile holds until the body
+    /// is on the ground again; the next start may bring another (since 1.0, before for the whole transition). The native
+    /// transition finishes before steering begins. This operation controls the creature alone. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
     /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
@@ -84,7 +85,7 @@ public static unsafe partial class CreatureControl
         => StartFlightCore(authority, profile, null);
 
     /// <summary>Starts scripted hover with the body's spawned run speed and the declared acceleration multiplier.</summary>
-    /// <remarks>Limits are sampled once for the lease transition. The multiplier scales the template acceleration. The horizontal speed and acceleration are capped
+    /// <remarks>Limits are sampled at each start from the ground. The multiplier scales the template acceleration. The horizontal speed and acceleration are capped
     /// at 60. Vertical speed is capped at 4 m/s and the clearance ceiling is 24 m. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
     /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</remarks>
     [TickThreadOnly]
@@ -98,8 +99,9 @@ public static unsafe partial class CreatureControl
     }
 
     /// <summary>Starts a scripted flight using bounded turns and release-to-coast momentum.</summary>
-    /// <remarks>The controller starts from the creature's measured velocity. The chosen mode remains in effect for
-    /// this lease transition. A subsequent controller can choose a different mode on a new lease transition. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
+    /// <remarks>The controller starts from the creature's measured velocity. The chosen mode remains in effect
+    /// until the body is on the ground again; the next start may choose another (since 1.0, before only a new lease
+    /// transition). While a flight runs, a start in another mode answers <see cref="FlightResult.NotReady"/>. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
     /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
@@ -111,8 +113,8 @@ public static unsafe partial class CreatureControl
     }
 
     /// <summary>Starts scripted momentum flight using the body's spawned speed and the declared momentum profile.</summary>
-    /// <remarks>Each new flight lease transition samples acceleration, deceleration and turn rate together.
-    /// Subsequent pack edits apply on a new transition. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
+    /// <remarks>Each start from the ground samples acceleration, deceleration and turn rate together.
+    /// Subsequent pack edits apply to the next one. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
     /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.FlightProfiles)]
@@ -248,7 +250,9 @@ public static unsafe partial class CreatureControl
 
     /// <summary>Takes off in a chosen way. The body is on the ground, or in a jump with <see cref="TakeOffStyle.Running"/>.
     /// Since 1.0.</summary>
-    /// <remarks>A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
+    /// <remarks>Without a <see cref="FlightTakeOff.Profile"/> it also needs <c>creature_control.flight.profiles</c>. In the air
+    /// it changes nothing: mode and limits hold until the body is on the ground again, and another mode answers
+    /// <see cref="FlightResult.NotReady"/>. A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
     /// <see cref="FlightResult.NoAuthority"/>.</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
@@ -269,8 +273,10 @@ public static unsafe partial class CreatureControl
 
     /// <summary>Flies at a velocity for one server step. Works in every flight mode. The last order of a step wins, whichever
     /// <c>DriveFlight</c> it came through. Since 1.0.</summary>
-    /// <remarks>Kiln passes the velocity on as it is: no smoothing, no gravity and no limit of speed, sink or height. A late
-    /// call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
+    /// <remarks>Kiln passes the velocity on as it is: no smoothing, no gravity and no limit of speed, sink or height. Only at
+    /// the side of the world Kiln stops a flying body in every mode, 1 m before the edge, because the game deletes a creature
+    /// that leaves it: the body slides along there as along a wall. The game's own countdown for a player outside the playable area
+    /// (2.5 s, in the outer 10 m) runs in the saddle too. A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
     /// <see cref="FlightResult.NoAuthority"/>.</remarks>
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
