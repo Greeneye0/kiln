@@ -41,6 +41,50 @@ public sealed class InstanceMatcherTests
         Assert.Equal([0, 1], o.Select(x => x.Item));
     }
 
+    // ---- a player's record that waited through an earlier visit ----
+
+    [Fact]
+    public void ARecordThatWaitedThroughAVisitIsNotMatchedByItsSlotBesideALookAlike()
+    {
+        var gone = R(3, Sword, onlyTrusted: true) with { SatOut = true };
+        var o = Run([gone, R(5, Sword) with { SatOut = true }], [I(3, Sword), I(5, Sword)], W(10, (3, Sword), (5, Sword)), world: false);
+        Assert.Equal(MatchKind.Parked, o[0].Kind);           // of an item gone at the save: it keeps waiting
+        Assert.Contains("waited through an earlier visit", o[0].Reason);
+        Assert.Equal(MatchKind.SetAside, o[1].Kind);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARecordThatWaitedThroughAVisitComesBackWhereNoLookAlikeCanBeMeant(bool onlyTrusted)
+    {
+        var o = Run([R(3, Sword, onlyTrusted: onlyTrusted) with { SatOut = true }], [I(3, Sword), I(6, Ring)], W(10, (3, Sword), (6, Ring)), world: false);
+        Assert.Equal((MatchKind.AttachExact, 0), (o[0].Kind, o[0].Item));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARecordThatWaitedThroughAVisitDoesNotTakeTheOneLeftOfTwoSeenSince(bool onlyTrusted)
+    {
+        // the newest state (12, of the visit it waited through) had two swords; the one now may be the other one
+        var states = W(10, (3, Sword));
+        states[12] = Saw(true, (3, Sword), (5, Sword));
+        var o = Run([R(3, Sword, onlyTrusted: onlyTrusted) with { SatOut = true }], [I(3, Sword)], states, world: false);
+        Assert.Equal(onlyTrusted ? MatchKind.Parked : MatchKind.SetAside, o[0].Kind);
+        Assert.Equal(-1, o[0].Item);
+    }
+
+    [Fact]
+    public void ARecordThatWaitedThroughAVisitNeverCostsANewerOneItsItem()
+    {
+        var states = W(10, (3, Sword));
+        states[12] = Saw(true, (3, Sword));
+        var o = Run([R(3, Sword, onlyTrusted: true) with { SatOut = true }, R(3, Sword, seen: 12)], [I(3, Sword)], states, world: false);
+        Assert.Equal(MatchKind.Parked, o[0].Kind);
+        Assert.Equal((MatchKind.AttachExact, 0), (o[1].Kind, o[1].Item));
+    }
+
     [Fact]
     public void AnOlderObservationIsNotTrustedByTheGeneration()
     {

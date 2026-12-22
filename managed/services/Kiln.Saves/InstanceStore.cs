@@ -170,6 +170,13 @@ internal sealed partial class SavedRecord
     public bool OnlyTrusted;
     public int MissSession = -1;
 
+    /// <summary>A player's record: the visit that left it waiting (session memory; a saved one has <see cref="Missed"/>).</summary>
+    public ulong WaitedVisit;
+
+    /// <summary>A player's record that waited through an earlier visit: nobody followed its item there, so its states no
+    /// longer tell it from a look-alike (<see cref="MatchRecord"/>).</summary>
+    public bool SatOut;
+
     /// <summary>A player's record: its slot (-1: not there) at every other state the client may bring back.</summary>
     public List<(uint Seen, int Slot)> Alt = [];
 
@@ -1348,6 +1355,27 @@ internal sealed partial class InstanceStore
         }
     }
 
+    /// <summary>A visit leaves this record waiting: its item was not found, or the inventory could not be read. Not one
+    /// whose item waits parked in the player's storage (its mod is off, or the copy is held): that comes back when its
+    /// key does, and its metadata must come back with it.</summary>
+    private void Waited(HolderEntry h, SavedRecord r, ulong visit)
+    {
+        if (h.Key.Kind == HolderKind.Player && _owner.Storage.HoldsParked(h.Key.Character, r.Slot, r.Fields.Item)) return;
+        r.WaitedVisit = visit;
+        if (r.MissSession == _session) return;
+        r.MissSession = _session;
+        r.Missed++;
+    }
+
+    /// <summary>A save that could not read the inventory of a character whose records are not matched yet in this visit:
+    /// the client may get a file in which their items have moved.</summary>
+    private void WaitedUnread(HolderEntry entry, EntityId entity, ulong visit)
+    {
+        if (entry.Bound == entity && entry.BoundVisit == visit && entry.Matched) return;
+        foreach (var r in entry.Records)
+            if (!r.Aside) Waited(entry, r, visit);
+    }
+
     private static void Trim(HolderEntry e)
     {
         while (e.States.Count > PlayerStatesKept) e.States.RemoveAt(0);
@@ -1741,11 +1769,13 @@ internal sealed partial class InstanceStore
     {
         h.Matched = true;
         var recs = h.Records.ToArray();
+        foreach (var r in recs) r.SatOut |= r.WaitedVisit != 0 && r.WaitedVisit != h.BoundVisit;
         // A player's record set aside before 0.2.0-dev.32.18 only for a state that was not read, or a static world
         // holder's record set aside before 0.2.0-dev.33.11 only for the 0.5 m radius, is checked once more by rule 2.
         var input = recs.Select(r => new MatchRecord(r.Slot, r.Fields.Stable, r.Seen, r.Aside, r.OnlyTrusted, r.Alt.Count > 0 ? r.Alt : null,
             Retry: r.Aside && ((h.Key.Kind == HolderKind.Player && r.Reason == InstanceMatcher.LegacyUnreadReason) ||
-                               (h.Key.Kind == HolderKind.World && !h.Key.Mobile && InstanceMatcher.IsLegacyStaticRecordReason(r.Reason))))).ToArray();
+                               (h.Key.Kind == HolderKind.World && !h.Key.Mobile && InstanceMatcher.IsLegacyStaticRecordReason(r.Reason))),
+            SatOut: r.SatOut)).ToArray();
         var now = items.Select(i => new MatchItem(i.Place.FlatSlot, i.Fields, LiveOf(i.Ref) is not null)).ToArray();
         uint? trusted = h.Key.Kind == HolderKind.World && _loadedMatch is DataMatch.Exact or DataMatch.Staged ? _loadedGeneration : null;
         // Rule 1 also needs the holder's items as the loader made them in this session (nothing swapped or brought in
@@ -1801,14 +1831,7 @@ internal sealed partial class InstanceStore
                     break;
                 case MatchKind.Parked:
                     r.Reason = o.Reason;
-                    // A stored item whose record waits parked in the player's storage (its mod is off, or the copy is
-                    // held) is not missing: it comes back when its key does, and its metadata must come back with it.
-                    var storageParked = h.Key.Kind == HolderKind.Player && _owner.Storage.HoldsParked(h.Key.Character, r.Slot, r.Fields.Item);
-                    if (r.MissSession != _session && !storageParked)
-                    {
-                        r.MissSession = _session;
-                        r.Missed++;
-                    }
+                    Waited(h, r, h.Key.Kind == HolderKind.Player ? h.BoundVisit : 0);
                     // Counted and listed, never dropped for it (0.2.0-dev.33.16): it waits for its item until a mod or an
                     // admin claims or discards it, or the holder's cap pushes the oldest out.
                     if (r.Since == 0) r.Since = _owner.Generation;
@@ -2128,6 +2151,7 @@ internal sealed partial class InstanceStore
             r.Aside |= state == "aside";
             if (r.Reason.Length == 0) r.Reason = ro["why"]?.GetValue<string>() ?? "";
             r.Missed = Math.Max(r.Missed, ro["missed"]?.GetValue<int>() ?? 0);
+            r.SatOut = key.Kind == HolderKind.Player && r.Missed > 0;
             r.Since = Math.Max(r.Since, ro["since"]?.GetValue<uint>() ?? 0);
             r.OnlyTrusted |= ro["gone"]?.GetValue<bool>() ?? false;
             if (key.Kind == HolderKind.Player && ServerCharacters.Enabled)
@@ -2465,6 +2489,7 @@ internal sealed partial class InstanceStore
             if (key.Kind == HolderKind.Player && obs == 0 && blind && visit != 0 && !RetiredVisit(holder, visit))
             {
                 AddState(entry, gen, holder, null, known, visit: visit);
+                WaitedUnread(entry, holder, visit);
                 playersRead.Add((holderId, key.Character, visit));
             }
             foreach (var live in items.OrderBy(i => i.Place.FlatSlot))
@@ -2527,6 +2552,7 @@ internal sealed partial class InstanceStore
                     entry.LastWitness = gen;
                     if (betweenSteps) entry.NoteRead(gen, w.Step);
                 }
+                else if (!preInit) WaitedUnread(entry, entity, visit);
                 AddState(entry, gen, entity, list, visit: visit, preInit: preInit);
             }
         }

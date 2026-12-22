@@ -23,6 +23,9 @@ public sealed class InstanceTwinRelogTests : IDisposable
         PauseMenu,
         /// <summary>The world steps: the leave gets its snapshot staging while the player entity is still there.</summary>
         Stepping,
+        /// <summary>The same, and the shutdown save comes in the step the items go: it cannot tell yet that the player left
+        /// with them.</summary>
+        SteppingGoneAtTheShutdownSave,
     }
 
     private FakeInstanceWorld W => _h.World;
@@ -66,7 +69,7 @@ public sealed class InstanceTwinRelogTests : IDisposable
             W.Step += 1;
             _h.Tick();
             W.TearDown(p);
-            _h.Tick();
+            if (exit == Exit.Stepping) _h.Tick();
         }
         _h.SaveFirstStagingOnly(_revision++, SaveReason.Shutdown);
     }
@@ -245,6 +248,106 @@ public sealed class InstanceTwinRelogTests : IDisposable
         var back = Load();
         _h.Tick();
         AssertBothAside(back);
+    }
+
+    // ---- records that waited through a visit ----
+
+    /// <summary>The character comes back from another world with one more item, so its records keep waiting.</summary>
+    private EntityId VisitWithAnotherItem(EntityId p)
+    {
+        Leave(p, Exit.SteppingGoneAtTheShutdownSave);
+        var world = FakeInstanceWorld.Load(W.SaveGame());
+        world.CharacterFiles[Hero].Add((20, Rec.Of(Rec.Ring, level: 2)));
+        _h.Restart(_revision - 1, world);
+        W.RealLoaderOrder = true;
+        var back = W.Join(Hero);
+        _h.Tick();
+        return back;
+    }
+
+    [Theory]
+    [InlineData(11)]    // both in the backpack
+    [InlineData(256)]   // one worn
+    public void TwinsThatTradePlacesWhileTheirDataWaitsNeverGetEachOthers(int other)
+    {
+        var p = JoinWith((10, Sword), (other, Sword));
+        _h.Tag(W.At(p, 10), 1);
+        _h.Tag(W.At(p, other), 2);
+        _h.Tick();
+        Autosave(p);
+        p = VisitWithAnotherItem(p);
+        Assert.Null(CountAt(p, 10));
+        Assert.Null(CountAt(p, other));
+        Assert.Equal(2, _h.Parked().Count);
+        W.Swap(W.At(p, 10), W.At(p, other));                // nobody can follow them: they carry no data now
+        W.Destroy(W.At(p, 20));                             // and the inventory looks as it did
+        Autosave(p);
+        for (var relog = 0; relog < 2; relog++)
+        {
+            p = Relog(p, Exit.SteppingGoneAtTheShutdownSave);
+            Assert.Null(CountAt(p, 10));
+            Assert.Null(CountAt(p, other));
+            Assert.Equal(2, _h.Parked().Count);             // kept, for a mod or an admin to give back
+        }
+    }
+
+    [Fact]
+    public void AnItemWithNoLookAlikeStillComesBackAfterAVisitItWaitedThrough()
+    {
+        var p = JoinWith((10, Sword), (11, Rec.Of(Rec.Bow, level: 9)));
+        _h.Tag(W.At(p, 10), 1);
+        _h.Tick();
+        Autosave(p);
+        p = VisitWithAnotherItem(p);
+        Assert.Null(CountAt(p, 10));
+        W.Destroy(W.At(p, 20));
+        Autosave(p);
+        p = Relog(p, Exit.SteppingGoneAtTheShutdownSave);
+        Assert.Equal(1, CountAt(p, 10));
+        Assert.Empty(_h.Parked());
+    }
+
+    [Fact]
+    public void ATwinTaggedInTheVisitTheOldDataWaitedThroughKeepsItsNewData()
+    {
+        var p = JoinWith((10, Sword), (11, Sword));
+        _h.Tag(W.At(p, 10), 1);
+        _h.Tick();
+        Autosave(p);
+        p = VisitWithAnotherItem(p);
+        _h.Tag(W.At(p, 10), 3);                             // a mod starts over on the item
+        W.Destroy(W.At(p, 20));
+        _h.Tick();
+        Autosave(p);
+        p = Relog(p, Exit.SteppingGoneAtTheShutdownSave);
+        Assert.Equal(3, CountAt(p, 10));
+        Assert.Null(CountAt(p, 11));
+        Assert.Equal(1, Assert.Single(_h.Parked()).Value!.Count);
+    }
+
+    [Fact]
+    public void TwinsThatTradePlacesInAVisitKilnCouldNotReadNeverGetEachOthersData()
+    {
+        var p = JoinWith((10, Sword), (11, Sword));
+        _h.Tag(W.At(p, 10), 1);
+        _h.Tag(W.At(p, 11), 2);
+        _h.Tick();
+        Autosave(p);
+        Leave(p, Exit.Stepping);
+        _h.Restart(_revision - 1, FakeInstanceWorld.Load(W.SaveGame()));
+        W.RealLoaderOrder = true;
+        W.Off = true;                                       // items.instances is off for this whole session
+        p = W.Join(Hero);
+        _h.Tick();
+        W.Swap(W.At(p, 10), W.At(p, 11));
+        W.Step += 1;
+        Autosave(p);
+        W.Crash(p);
+        p = Load();
+        _h.Tick();
+        Assert.Null(CountAt(p, 10));
+        Assert.Null(CountAt(p, 11));
+        Assert.Equal(2, _h.Parked().Count);
     }
 
     [Fact]

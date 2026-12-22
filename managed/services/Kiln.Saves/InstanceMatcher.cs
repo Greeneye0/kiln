@@ -30,8 +30,11 @@ internal sealed record Witness(IReadOnlyList<WitnessEntry> Entries, bool Settled
 /// <param name="Retry">Set aside by Kiln before 0.2.0-dev.32.18 only because a state had not been read
 /// (<see cref="InstanceMatcher.LegacyUnreadReason"/>), which a leave's teardown made at every quit of a hosted world: checked
 /// once more by rule 2 (<see cref="InstanceMatcher.Match"/>).</param>
+/// <param name="SatOut">A player's record that waited through an earlier visit. Nobody followed its item there, and the
+/// character file is of that visit or later, so an inventory that looks like one of its states may hold a look-alike in
+/// its slot: it comes back only where no look-alike can be meant.</param>
 internal readonly record struct MatchRecord(int Slot, StableFingerprint Stable, uint Seen, bool Aside = false, bool OnlyTrusted = false,
-    IReadOnlyList<(uint Seen, int Slot)>? Alt = null, bool Retry = false)
+    IReadOnlyList<(uint Seen, int Slot)>? Alt = null, bool Retry = false, bool SatOut = false)
 {
     /// <summary>Every observation: the main one (when it has one) and the alternates.</summary>
     public IEnumerable<(uint Seen, int Slot)> Observations => (Seen != 0 ? [(Seen, Slot)] : Array.Empty<(uint, int)>()).Concat(Alt ?? []);
@@ -1014,6 +1017,15 @@ internal static class InstanceMatcher
         return possible.Count > 0 ? possible : all;
     }
 
+    /// <summary>Whether any saved state of the holder has two items of the record's kind, or one where the record's own
+    /// item was not there.</summary>
+    private static bool LookAlikeSeen(in MatchRecord r, IReadOnlyDictionary<uint, Witness> witnesses)
+    {
+        var stable = r.Stable;
+        return witnesses.Values.Any(w => w.Entries.Count(e => e.Fields.Stable == stable) > 1) ||
+               r.Observations.Any(o => o.Slot < 0 && witnesses.TryGetValue(o.Seen, out var w) && w.Entries.Any(e => e.Fields.Stable == stable));
+    }
+
     /// <summary>Decides every record of one holder. Pure: nothing is read or changed.</summary>
     /// <param name="records">The holder's saved records (waiting and set aside alike).</param>
     /// <param name="witnesses">Observation -> the holder's whole list of item entities at that save.</param>
@@ -1116,7 +1128,9 @@ internal static class InstanceMatcher
                 outcome[r] = new MatchOutcome(r, MatchKind.Parked, -1, v.Why);
                 continue;
             }
-            if (recordAsMade && v.Kind == Vouch.Slot)
+            var lookAlike = rec.SatOut && (items.Count(i => i.Fields.Stable == rec.Stable) > 1 ||
+                                           records.Count(x => !x.Aside && x.Stable == rec.Stable) > 1 || LookAlikeSeen(rec, witnesses));
+            if (recordAsMade && v.Kind == Vouch.Slot && !lookAlike)
             {
                 // Rule 1: nothing moved unseen, so the slot the holder's state gives is the item, twins included.
                 if (bySlot.TryGetValue(v.Slot, out var it) && items[it].Fields.Stable == rec.Stable)
@@ -1130,7 +1144,9 @@ internal static class InstanceMatcher
             if (rec.OnlyTrusted)
             {
                 outcome[r] = new MatchOutcome(r, MatchKind.Parked, -1,
-                    v.Kind == Vouch.Slot && asMade && crossGroup
+                    v.Kind == Vouch.Slot && recordAsMade
+                        ? "it waited through an earlier visit, in which a look-alike may have taken its slot, so it cannot be matched by slot"
+                    : v.Kind == Vouch.Slot && asMade && crossGroup
                         ? "it was gone from the player's inventory at the save, and a look-alike stands in another link, so it cannot be matched by slot"
                         : "it was gone from the player's inventory at the save, so it only comes back to an unchanged inventory, and this one has changed");
                 continue;
@@ -1171,6 +1187,12 @@ internal static class InstanceMatcher
             {
                 var r = remaining.Single();
                 var it = candidates[0];
+                if (records[r].SatOut && LookAlikeSeen(records[r], witnesses))
+                {
+                    outcome[r] = new MatchOutcome(r, MatchKind.SetAside, -1,
+                        $"it waited through an earlier visit, and a saved state has a look-alike {fp}; the one item now may be that one");
+                    continue;
+                }
                 // At a save the holder had a look-alike of this item too, and one of the two is gone: which one is not known.
                 // (A state in which the item was not there but a look-alike was: the look-alike may be what came back.)
                 var possible = PossibleFiles(records[r], witnesses, items, fpAsMade, world, activeStorageGroups).ToList();
