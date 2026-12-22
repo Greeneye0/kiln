@@ -83,10 +83,12 @@ export function uncheckedCount(r: CheckReport): number {
   return r.mods.filter((m) => m.state === "unknown" && (m.stale || m.reason !== "same_version_unbound")).length;
 }
 
-/** "Check for updates": asks the providers now and says what came back. */
-export async function checkNow(qc: QueryClient) {
+/** "Check for updates": asks the providers now and says what came back. `again`: "Check again" beside these mods
+ *  (`<kind>/<id>`): they are asked about although an answer, or a failure, is remembered, and the message is about them. */
+export async function checkNow(qc: QueryClient, again?: string[]) {
   try {
-    const r = await checkModUpdates(qc, {});
+    const all = await checkModUpdates(qc, again ? { refresh: true, mods: again } : {});
+    const r = again ? { ...all, mods: all.mods.filter((m) => again.includes(`${m.libraryRef.kind}/${m.libraryRef.id}`)) } : all;
     const n = r.mods.filter(up.hasUpdate).length;
     const unknown = uncheckedCount(r);
     if (n) toast.info(t("shell.modUpdates.found", { count: n }), t("shell.modUpdates.foundDetail"));

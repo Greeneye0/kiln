@@ -62,6 +62,9 @@ pub struct UpdatesRequest {
     /// The providers this check asks; the others answer from what is remembered, as in an offline check. None: all.
     /// The Catalog page asks Nexus Mods only, so opening it sends nothing to GitHub.
     pub providers: Option<Vec<Provider>>,
+    /// `<kind>/<id>` of the mods this check asks about; the others answer from what is remembered. None: all. "Check
+    /// again" beside one mod asks (with `refresh`) about that one, not about every mod of the Library.
+    pub mods: Option<Vec<String>>,
     pub source: Option<SourceChange>,
 }
 
@@ -84,6 +87,40 @@ impl UpdateProvider for Remembered<'_> {
     }
     fn check_unsourced(&self, targets: &[coordinator::Target], opts: &CheckOptions, progress: &mut dyn Progress) -> kiln_manage::Result<Vec<Option<ModUpdateStatus>>> {
         self.0.check_unsourced(targets, &CheckOptions { offline: true, refresh: false, automatic: false, ..opts.clone() }, progress)
+    }
+}
+
+/// A provider that is asked about some of the mods; it answers for the others from what it remembers.
+struct Only<'a>(&'a dyn UpdateProvider, &'a [String]);
+
+impl Only<'_> {
+    fn names(&self, r: &kiln_manage::library::LibraryRef) -> bool {
+        self.1.iter().any(|m| m.split_once('/').is_some_and(|(kind, id)| kind == r.kind.as_str() && id == r.id))
+    }
+    /// `list` in its order, the named ones answered by `ask` and the others by `recall`.
+    fn split<T: Clone, S>(&self, list: &[T], of: impl Fn(&T) -> &kiln_manage::library::LibraryRef,
+        mut ask: impl FnMut(&[T]) -> kiln_manage::Result<Vec<S>>, mut recall: impl FnMut(&[T]) -> kiln_manage::Result<Vec<S>>) -> kiln_manage::Result<Vec<S>> {
+        let (named, others): (Vec<T>, Vec<T>) = list.iter().cloned().partition(|x| self.names(of(x)));
+        // what is remembered first: a provider's own list may be written anew by the question
+        let mut others = if others.is_empty() { Vec::new() } else { recall(&others)? }.into_iter();
+        let mut named = if named.is_empty() { Vec::new() } else { ask(&named)? }.into_iter();
+        Ok(list.iter().filter_map(|x| if self.names(of(x)) { named.next() } else { others.next() }).collect())
+    }
+}
+
+impl UpdateProvider for Only<'_> {
+    fn provider(&self) -> Provider {
+        self.0.provider()
+    }
+    fn check(&self, items: &[CheckItem], opts: &CheckOptions, progress: &mut dyn Progress) -> kiln_manage::Result<Vec<ModUpdateStatus>> {
+        let progress = std::cell::RefCell::new(progress);
+        self.split(items, |i| &i.target.library_ref, |l| self.0.check(l, opts, &mut **progress.borrow_mut()),
+            |l| Remembered(self.0).check(l, opts, &mut **progress.borrow_mut()))
+    }
+    fn check_unsourced(&self, targets: &[coordinator::Target], opts: &CheckOptions, progress: &mut dyn Progress) -> kiln_manage::Result<Vec<Option<ModUpdateStatus>>> {
+        let progress = std::cell::RefCell::new(progress);
+        self.split(targets, |t| &t.library_ref, |l| self.0.check_unsourced(l, opts, &mut **progress.borrow_mut()),
+            |l| Remembered(self.0).check_unsourced(l, opts, &mut **progress.borrow_mut()))
     }
 }
 
@@ -116,8 +153,13 @@ pub fn run(dirs: &DataDirs, providers: &[&dyn UpdateProvider], request: &Updates
     }
     let opts = CheckOptions { offline: request.offline, refresh: request.refresh && !request.offline, automatic: request.automatic, now, ..CheckOptions::manual() };
     let remembered: Vec<Remembered> = providers.iter().map(|p| Remembered(*p)).collect();
-    let providers: Vec<&dyn UpdateProvider> = providers.iter().zip(&remembered)
-        .map(|(p, r)| if request.offline || request.asks(p.provider()) { *p } else { r as &dyn UpdateProvider })
+    let only: Vec<Only> = providers.iter().map(|p| Only(*p, request.mods.as_deref().unwrap_or_default())).collect();
+    let providers: Vec<&dyn UpdateProvider> = providers.iter().zip(&remembered).zip(&only)
+        .map(|((p, r), o)| match (request.offline || request.asks(p.provider()), &request.mods) {
+            (false, _) => r as &dyn UpdateProvider,
+            (true, Some(_)) if !request.offline => o,
+            (true, _) => *p,
+        })
         .collect();
     coordinator::check(dirs, &providers, &opts, &mut kiln_manage::task::NoProgress)
 }
@@ -334,6 +376,30 @@ mod tests {
         assert_eq!(seen(&nx), [(1, true, false), (1, false, true), (1, false, false), (1, false, false)]);
         assert!(!request(serde_json::json!({"offline": true, "providers": ["nexus"]})).asks(Provider::Nexus));
         assert!(UpdatesRequest::default().asks(Provider::Github));
+    }
+
+    /// "Check again" beside one mod: that one is asked about, however recent its answer, and the others are not. Each
+    /// answer stays with its own mod.
+    #[test]
+    fn a_check_of_one_mod_asks_about_that_one_alone() {
+        let (_t, dirs) = library("one-mod");
+        let gh = Fake(Provider::Github, Mutex::default());
+        let map = |id: &str, repo: &str| request(serde_json::json!({"offline": true, "source": {"action": "map", "kind": "kiln", "id": id,
+            "spec": {"provider": "github", "repository": repo}}}));
+        run(&dirs, &[&gh], &map("local-tweaks", "example-org/local-tweaks"), NOW).unwrap();
+        gh.1.lock().unwrap().clear();
+        for (mods, asked, recalled) in [(serde_json::json!(["kiln/local-tweaks"]), 1, 1), (serde_json::json!(["kiln/lantern-glow", "kiln/local-tweaks"]), 2, 0),
+            (serde_json::json!(["emf/lantern-glow", "gone"]), 0, 2)] {
+            let r = run(&dirs, &[&gh], &request(serde_json::json!({"refresh": true, "mods": mods})), NOW).unwrap();
+            let ids: Vec<&str> = r.mods.iter().map(|m| m.library_ref.id.as_str()).collect();
+            assert_eq!(ids, ["lantern-glow", "local-tweaks"]);
+            let count = |refresh: bool| gh.1.lock().unwrap().iter().filter(|(_, o)| o.refresh == refresh && o.offline != refresh).map(|(n, _)| n).sum::<usize>();
+            assert_eq!((count(true), count(false)), (asked, recalled));
+            gh.1.lock().unwrap().clear();
+        }
+        // offline: nothing is asked, whatever is named
+        run(&dirs, &[&gh], &request(serde_json::json!({"offline": true, "refresh": true, "mods": ["kiln/local-tweaks"]})), NOW).unwrap();
+        assert!(gh.1.lock().unwrap().iter().all(|(n, o)| *n == 2 && o.offline && !o.refresh));
     }
 
     /// Crucible's packs, for mods with no source: asked only when the request asks Crucible; otherwise offline.

@@ -161,7 +161,7 @@ export function updatesMockHandlers(handlers: Record<string, Handler>, emit: Emi
       // a provider the request does not name answers from what is remembered
       const online = !req.offline && !unreachable && (!req.providers || req.providers.includes("github"));
       const library = (handlers.library_list({}) as LibraryEntry[]);
-      const report: CheckReport = { format: 1, checkedAt: iso(now), offline: !!req.offline, mods: library.map((e) => status(e, online, now)) };
+      const report: CheckReport = { format: 1, checkedAt: iso(now), offline: !!req.offline, mods: library.map((e) => status(e, online && (!req.mods || req.mods.includes(`${e.kind}/${e.id}`)), now)) };
       mockReport.last = report;
       emit("kiln://mod-updates", JSON.parse(JSON.stringify(report)));
       return report;
