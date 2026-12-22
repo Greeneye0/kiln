@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Prop extents (33.x, api-geometry): Build.PropBounds and Build.PropsOverlapping over kiln.build's prop_geometry and
 // props_overlapping (native/core/abi/services/kiln_build.h "Prop extents"; docs/kiln/services/prop-geometry-and-attachments.md).
+using System.Buffers;
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -181,7 +182,7 @@ public static partial class Build
     /// too). Every loaded prop is compared by its extent, never by its origin: a large prop whose origin is outside the box
     /// still matches. Known matches are listed even when another prop's extent is unknown; <see cref="PropOverlap.Complete"/>
     /// says whether the list is all of them. Since 0.2.0-dev.33.3.</summary>
-    /// <remarks>Scans the loaded entities even for a small box. A full result buffer can require another scan.
+    /// <remarks>Scans the loaded entities even for a small box. More than 1,024 matches require a second scan.
     /// Use <see cref="PropExtent.Collider"/> for authored shapes, including on dedicated servers. Each match
     /// carries just the requested extent. A matching box cannot establish a physics contact or placement clearance.</remarks>
     /// <exception cref="ArgumentException">A coordinate is NaN or infinite.</exception>
@@ -217,31 +218,7 @@ public static partial class Build
             Min = new(box.Min.X, box.Min.Y, box.Min.Z),
             Max = new(box.Max.X, box.Max.Y, box.Max.Z),
         };
-        var cap = 64;
-        for (var attempt = 0; attempt < 2; attempt++)
-        {
-            var buf = new PropGeometryNative.Geometry[cap];
-            for (var i = 0; i < cap; i++) buf[i].Size = (uint)sizeof(PropGeometryNative.Geometry);
-            PropGeometryNative.OverlapResult r = default;
-            r.Size = (uint)sizeof(PropGeometryNative.OverlapResult);
-            int rc;
-            fixed (PropGeometryNative.Geometry* b = buf) rc = t->PropsOverlapping(&q, b, (nuint)cap, &r);
-            if (rc == BuildNative.BufferTooSmall)
-            {
-                if (r.Count <= cap || r.Count > int.MaxValue / sizeof(PropGeometryNative.Geometry))
-                    throw new BuildException("invalid prop overlap capacity");
-                cap = (int)r.Count;
-                continue;
-            }
-            Check(rc, "props_overlapping");
-            if (r.Count > cap || r.Scanned > int.MaxValue || r.Undecided > int.MaxValue)
-                throw new BuildException("invalid prop overlap count");
-            var list = new List<PropGeometry>((int)r.Count);
-            fixed (PropGeometryNative.Geometry* b = buf)
-                for (var i = 0; i < (int)r.Count; i++) list.Add(PropGeometryNative.ToGeometry(b + i, ToProp(&b[i].Prop), matchable: true, extent));
-            return PropGeometryNative.ToOverlap(list, r, box, filter, extent);
-        }
-        throw new BuildException("prop overlap changed during the server step");
+        return PropGeometryNative.Query(t, &q, box, filter, extent);
     }
 
     private static bool Finite(WorldPosition p) => double.IsFinite(p.X) && double.IsFinite(p.Y) && double.IsFinite(p.Z);
@@ -364,6 +341,49 @@ internal static unsafe class PropGeometryNative
             MatchedBy = matchable && box is not null && (g->Flags & (collider ? FMatchCollider : FMatchModel)) != 0 ? extent : null,
             Parts = g->Parts <= int.MaxValue ? (int)g->Parts : 0,
         };
+    }
+
+    /// <summary>Room for the first pass. A call walks every loaded entity, so a second pass costs as much as the first.</summary>
+    public const int FirstRoom = 1024;
+
+    /// <summary>One overlap query over <paramref name="t"/>: one pass for up to <see cref="FirstRoom"/> matches, then one
+    /// more sized by the count. The pooled rows never leave this method: every record is copied.</summary>
+    public static PropOverlap Query(Table* t, OverlapQuery* q, WorldAabb box, PropFilter filter, PropExtent extent)
+    {
+        var cap = FirstRoom;
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var buf = ArrayPool<Geometry>.Shared.Rent(cap);
+            try
+            {
+                // A rented array holds an earlier query's rows: kiln.build reads each record's size and writes the matches.
+                Array.Clear(buf, 0, cap);
+                for (var i = 0; i < cap; i++) buf[i].Size = (uint)sizeof(Geometry);
+                OverlapResult r = default;
+                r.Size = (uint)sizeof(OverlapResult);
+                int rc;
+                fixed (Geometry* b = buf) rc = t->PropsOverlapping(q, b, (nuint)cap, &r);
+                if (rc == BuildNative.BufferTooSmall)
+                {
+                    if (r.Count <= cap || r.Count > int.MaxValue / sizeof(Geometry))
+                        throw new BuildException("invalid prop overlap capacity");
+                    cap = (int)r.Count;
+                    continue;
+                }
+                Build.Check(rc, "props_overlapping");
+                if (r.Count > cap || r.Scanned > int.MaxValue || r.Undecided > int.MaxValue)
+                    throw new BuildException("invalid prop overlap count");
+                var list = new List<PropGeometry>((int)r.Count);
+                fixed (Geometry* b = buf)
+                    for (var i = 0; i < (int)r.Count; i++) list.Add(ToGeometry(b + i, Build.ToProp(&b[i].Prop), matchable: true, extent));
+                return ToOverlap(list, r, box, filter, extent);
+            }
+            finally
+            {
+                ArrayPool<Geometry>.Shared.Return(buf);
+            }
+        }
+        throw new BuildException("prop overlap changed during the server step");
     }
 
     public static PropOverlap ToOverlap(IReadOnlyList<PropGeometry> matches, OverlapResult r,

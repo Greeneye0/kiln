@@ -842,6 +842,17 @@ client 27410447. All pairs below are server / client RVAs.
   Zero single-mode Root templates have `enabled=false`, `colliderModeSetup.defaultMode=false`, or an unsupported shape
   subtype across all 12,454 templates on either build.
 
+**Shapes between calls (33.27).** kiln.gamedata publishes no change of a template, so kiln.build keeps each decoded
+collider with a copy of the template's whole resource (kiln.assets `resource_data`, only where it is the address
+kiln.gamedata reads) and uses it only while the resource still holds those bytes. A collider's values and list
+headers lie inside the resource, so an edit, its revert, a clone's fields and a new world's data all change them;
+`find` still runs first, which lands a Gate write waiting for the entry. An unknown answer is not kept. All 12,454
+server `TemplateResource`s total 44.5 MB (median 1.3 KB, largest 49 KB). On Kiln 33.26 a real server took 202 to
+268 ms for one collider query with no match over 16,679 to 23,443 objects. On the host, with stub services, 24,000
+props over 1,500 real collider components went from 74 ms a call to 12 ms once kept (66 ms for the first call). The
+stubs leave out the game's own entity reads and gamedata's reflected walk; no in-game time was measured after the
+change.
+
 The query encloses the authored shapes at the current part transforms. It includes trigger shapes. A static
 collider can retain its initial pose after a transform edit or scale restoration as described above. Neither the
 resource replay nor these bounds verify live registration, contact or clearance.

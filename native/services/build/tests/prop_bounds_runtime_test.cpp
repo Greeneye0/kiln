@@ -2,6 +2,7 @@
 // Production scanner, resolver and coverage calls with synthetic service leaves.
 #define KILN_BUILD_PROP_BOUNDS_TEST
 #include "../props.cpp"
+#include "services/kiln_assets.h"
 #include "services/kiln_gamedata.h"
 #include <cassert>
 #include <cstdio>
@@ -14,7 +15,13 @@ KilnQueriesApi queries{};
 KilnModelRefApi model{};
 KilnGamedataApi gd{};
 KilnCapsApi caps_api{};
+KilnAssetsApi assets{};
 bool gd_on = true;
+// A template's resource: kiln.gamedata reads it at `gd_at`, kiln.assets serves `served`. 0 / null: none.
+std::vector<uint8_t> resource(64, 1), moved(64, 1);
+const uint8_t* gd_at = nullptr;
+const uint8_t* served = nullptr;
+bool gd_missing = false, edit_in_find = false, edit_in_read = false;
 std::map<std::string, std::pair<uint32_t, uint32_t>> reported_caps;
 uint32_t template_reads = 0;
 std::string shape = R"({"$type":"BoxColliderData","enabled":true,"offset":{"x":-490,"y":0,"z":0},"orientation":{"x":0,"y":0,"z":0,"w":1},"shape":{"halfSize":{"x":1,"y":1,"z":1}}})";
@@ -36,6 +43,7 @@ bool helper = false, linked = false, missing = false, faulty = false, cycle = fa
 const void* service(KilnStr key, uint32_t) {
     if (kb::sv(key) == KILN_GAMEDATA_SERVICE) return gd_on ? &gd : nullptr;
     if (kb::sv(key) == KILN_CAPS_SERVICE) return &caps_api;
+    if (kb::sv(key) == KILN_ASSETS_SERVICE) return served ? &assets : nullptr;
     if (kb::sv(key) == KILN_WORLD_LIFETIME_INTERNAL_SERVICE && ledger_on) return &ledger;
     if (kb::sv(key) == KILN_QUERIES_SERVICE) return &queries;
     if (kb::sv(key) == KILN_MODEL_REF_SERVICE) return missing ? nullptr : &model;
@@ -306,11 +314,21 @@ int main() {
         if (kb::sv(key) != k) e->guid[0] = 3;
         e->id = kmr::fnv_guid(e->guid);
         if (mismatched) e->guid[1] = 1;
-        return KILN_OK;
+        e->address = reinterpret_cast<uint64_t>(gd_at);
+        if (edit_in_find) {  // a data edit still waiting for the entry lands before find answers
+            edit_in_find = false;
+            ++resource[10];
+            shape.replace(shape.find("-490"), 4, "-491");
+        }
+        return gd_missing ? KILN_ERR_NOT_FOUND : KILN_OK;
     };
     gd.get_json = [](uint32_t section, uint32_t, KilnStr path, char* buf, size_t cap, size_t* len) -> KilnResult {
         ++template_reads;
         if (replaced) ++stamp[replaced - 5000];
+        if (edit_in_read) {
+            ++resource[11];
+            shape.replace(shape.find("-490"), 4, "-492");
+        }
         assert(section == KILN_GD_TEMPLATES && kb::sv(path) == "ColliderResourceComponent");
         std::string data = absent ? R"({"error":"no component ColliderResourceComponent"})" :
             R"({"type":"keen::ecs::ColliderResourceComponent","value":{"colliders":[{"attachmentSlot":"Root","dataArray":[)" + shape + "]}]}}";
@@ -394,6 +412,79 @@ int main() {
     missing_pose = true;
     assert(query() == KILN_OK && !r.complete && !r.count && r.undecided == 1);
     missing_pose = child = false;
+    // Shapes stay between calls, checked against the template's resource bytes. Both props share one template.
+    assets.header = {sizeof assets, KILN_ASSETS_VERSION};
+    assets.resource_data = [](const KilnAssetKey* key, const void** ptr, size_t* len) -> KilnResult {
+        assert(key->type == 0x39768775u && key->guid[0] == 2 && !key->part);  // keen::ecs::TemplateResource
+        *ptr = served, *len = resource.size();
+        return KILN_OK;
+    };
+    gd_at = served = resource.data();
+    shape = original;
+    auto reads_of = [&](double low) {  // one query: its hit starts at `low`; the collider JSON reads it made
+        template_reads = 0;
+        assert(query() == KILN_OK && r.complete && r.count == 1 && hit.model_min[0] == low);
+        return template_reads;
+    };
+    assert(reads_of(9) == 1);
+    assert(reads_of(9) == 0);  // the second call parses nothing
+    assert(kb::prop_geometry(5000, &hit, true) == KILN_OK && hit.model_min[0] == 9);
+    assert(!template_reads);  // one prop's bounds use the same kept shapes
+    // A data edit (and its revert) changes the resource: the next call reads the new shape.
+    shape.replace(shape.find("-490"), 4, "-495");
+    assert(reads_of(9) == 0);  // (kept: nothing in the resource changed)
+    ++resource[10];
+    assert(reads_of(4) == 1);
+    assert(reads_of(4) == 0);
+    shape = original;
+    --resource[10];
+    assert(reads_of(9) == 1);
+    // An edit that waits lands inside find, before the bytes are compared.
+    edit_in_find = true;
+    assert(reads_of(8) == 1);
+    assert(reads_of(8) == 0);
+    // Data that changes while it is read is not kept: a later revert must not bring back the answer read mid-change.
+    shape = original;
+    ++resource[10];
+    edit_in_read = true;
+    assert(reads_of(7) == 1);
+    edit_in_read = false;
+    --resource[11];
+    shape = original;
+    assert(reads_of(9) == 1);
+    assert(reads_of(9) == 0);
+    // A new world drops every entry; an entry that moved is read again.
+    ++session;
+    assert(reads_of(9) == 1);
+    gd_at = served = moved.data();
+    assert(reads_of(9) == 1);
+    assert(reads_of(9) == 0);
+    gd_at = served = resource.data();
+    assert(reads_of(9) == 1);
+    // GameData no longer finds the template: unknown, never the kept shape.
+    gd_missing = true;
+    assert(query() == KILN_OK && !r.complete && !r.count && r.undecided == 2);
+    gd_missing = false;
+    // Without a resource at the address GameData reads (an override put later, or no kiln.assets) nothing is kept.
+    ++resource[10];
+    served = moved.data();
+    assert(reads_of(9) == 1);
+    assert(reads_of(9) == 1);
+    served = nullptr;
+    assert(reads_of(9) == 1);
+    served = resource.data();
+    assert(reads_of(9) == 1);
+    assert(reads_of(9) == 0);
+    // An unknown answer is never kept: it may become readable.
+    shape += R"(,{"$type":"UnknownShape"})";
+    ++resource[10];
+    for (int call = 0; call < 2; ++call) {
+        template_reads = 0;
+        assert(query() == KILN_OK && !r.complete && r.undecided == 2 && template_reads == 1);
+    }
+    shape = original;
+    assert(reads_of(9) == 1);
+    gd_at = served = nullptr;
     // Capability reporting for collider & model rows across dedicated server, residency loss, missing gamedata, pending and host.
     caps_api.header = {sizeof caps_api, KILN_CAPS_VERSION};
     caps_api.report = [](KilnOwner, KilnStr name, uint32_t avail, uint32_t reason, KilnStr) -> KilnResult {

@@ -23,6 +23,7 @@
 #include "prop_bounds_core.h"
 #include "prop_colliders.h"
 #include "prop_scale.h"
+#include "services/kiln_assets.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_items.h"
 #include "services/kiln_model_ref.h"
@@ -793,6 +794,14 @@ const KilnGamedataApi* collider_data() {
                    gd->find && gd->get_json && gd->count && gd->count(KILN_GD_TEMPLATES) ? gd : nullptr;
 }
 
+// Templates' collision shapes between calls (prop_colliders.h). Tick thread only, as both extent reads are.
+kpb::KeptColliders g_colliders{&seh_copy};
+
+const KilnAssetsApi* assets_api() {
+    const auto* a = static_cast<const KilnAssetsApi*>(g_api->service(kstr(KILN_ASSETS_SERVICE), KILN_ASSETS_VERSION));
+    return a && a->header.version == KILN_ASSETS_VERSION ? a : nullptr;
+}
+
 const KilnWorldLifetimeInternalApi* lifetime_api() {
     const auto* l = static_cast<const KilnWorldLifetimeInternalApi*>(
         g_api->service(kstr(KILN_WORLD_LIFETIME_INTERNAL_SERVICE), KILN_WORLD_LIFETIME_INTERNAL_VERSION));
@@ -844,6 +853,7 @@ struct Scan {
     // Only immutable local model facts, scoped to this synchronous call. Pose and Hide remain per entity.
     std::map<std::array<uint8_t, 16>, kpb::Part> models;
     std::map<std::array<uint8_t, 16>, kpb::Collider> colliders;
+    const KilnAssetsApi* assets = assets_api();
     bool unreadable = false, incomplete = false;
     std::vector<KilnEntity> order;  // ascending id
 };
@@ -1022,7 +1032,7 @@ uint32_t add_colliders(Scan& scan, const KilnGamedataApi* gd, KilnEntity e, cons
     std::array<uint8_t, 16> key{};
     std::memcpy(key.data(), row.snap.template_guid.b, key.size());
     auto [it, added] = scan.colliders.try_emplace(key);
-    if (added) it->second = kpb::read_collider(gd, key.data());
+    if (added) it->second = g_colliders.read(gd, scan.assets, key.data());
     const auto& c = it->second;
     if (!c.known) return KILN_BUILD_GEO_REASON_COLLIDER;
     if (c.shapes.empty()) return 0;
@@ -1123,7 +1133,9 @@ KilnResult start_geometry(uint64_t* session) {
     if (!readers_ready()) return KILN_ERR_UNAVAILABLE;
     if (g_world->in_program()) return KILN_ERR_WRONG_THREAD;
     *session = g_world->game_world_session(KILN_WORLD_SERVER);
-    return current_world(*session) ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    if (!current_world(*session)) return KILN_ERR_UNAVAILABLE;
+    g_colliders.world(*session);
+    return KILN_OK;
 }
 
 uint32_t model_readiness(const KilnModelRefApi* mr) {
