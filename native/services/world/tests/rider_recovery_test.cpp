@@ -664,6 +664,18 @@ static void player_service_path() {
             assert(svc_releases == released + 1);  // one hold, released once
         }
     }
+    // The world stops while a rider is getting off: the removal it confirms touches no game memory any more.
+    {
+        KilnHandle last = 0;
+        assert(svc_safety->begin(7, 220, &r, &last) == KILN_OK && last);
+        svc_falling.clear();
+        assert(svc_safety->prepare_end(last, KILN_ATTACH_VOLUNTARY) == KILN_OK);
+        svc_safety->complete_end(last, KILN_ATTACH_WORLD_ENDED);
+        assert(svc_falling.empty());
+        const auto released = svc_releases;
+        for (uint32_t i = 0; i < kw::recover::LandingClocks / 2 + 1; ++i) pre();
+        assert(svc_releases == released + 1);
+    }
     // Player carry off: nobody is admitted, and the row names the setting.
     svc_admission = {false, false};
     KilnHandle off = 0;
