@@ -9,7 +9,7 @@ import { serverOf, type Blocked, type Change, type Choices, type HistoryEntry, t
 type Handler = (args: Record<string, unknown>) => unknown;
 
 /** A server's mod as ./mock.ts's verdict reads a profile's. */
-export interface Copy { kind: ModKind; id: string; version: string; hash: string; enabled: boolean; key: string }
+export interface Copy { kind: ModKind; id: string; version: string; hash: string; enabled: boolean; key: string; onServer?: boolean }
 export interface ServerMockDeps {
   handlers: Record<string, Handler>;
   choices: Choices;
@@ -19,6 +19,8 @@ export interface ServerMockDeps {
   planOf: (profile: string, all: Copy[], keys: string[] | null, confirmed: string[]) => Plan;
   startTask: (kind: string, title: string, steps: readonly string[], finish: () => unknown, stepMs?: number) => string;
   rentedMods: (server: string) => Record<string, unknown>[] | null;
+  /** Into the Library, as a download lands; gives its hash. */
+  addDownload: (kind: ModKind, id: string, version: string) => string;
 }
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
@@ -41,7 +43,7 @@ export function serverMock(deps: ServerMockDeps) {
   const copies = (id: string): Copy[] => (mods(id) as unknown as ServerMod[]).flatMap((m) => {
     const version = m.version ?? m.source?.version;
     const kind = m.kind ?? "kiln";
-    return version && m.id !== "kiln-admin" ? [{ kind, id: m.id, version, hash: m.source?.hash ?? "", enabled: m.enabled, key: `${kind}/${m.id}` }] : [];
+    return version && m.id !== "kiln-admin" ? [{ kind, id: m.id, version, hash: m.source?.hash ?? "", enabled: m.enabled, key: `${kind}/${m.id}`, onServer: true }] : [];
   });
   const reach = (id: string): Reach => (rented(id) ? "rented" : running(id) ? "staged" : "direct");
   /** Puts `to` in place of the server's copy of each mod. */
@@ -67,7 +69,7 @@ export function serverMock(deps: ServerMockDeps) {
     return { state: "updated" as const, profile: ready.profile, group: ready.group, mods: clone(ready.mods), notes: [], notActivated: [], history: entry.id };
   };
   const readyOf = (profile: string, g: Plan["groups"][number]): Ready => ({ profile, created: "", group: g.id, notes: [],
-    mods: g.mods.map((m: PlanMod): ReadyMod => ({ kind: m.kind, id: m.id, name: m.name, from: m.from, to: { ...m.from, version: m.version, hash: `mock:${m.id}@${m.version}` }, switchOn: false })) });
+    mods: g.mods.map((m: PlanMod): ReadyMod => ({ kind: m.kind, id: m.id, name: m.name, from: m.from, to: { ...m.from, version: m.version, hash: deps.addDownload(m.kind, m.id, m.version) }, switchOn: false })) });
   const joins = (id: string, ready: Ready): JoinAsk[] => ready.mods.flatMap((m) => {
     const copy = mods(id).find((x) => x.id === m.id) as unknown as ServerMod | undefined;
     const what = copy?.effects?.changesCharacters;

@@ -99,7 +99,10 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
     // as the engine: never a version below the one the profile has (the same number: a file uploaded again)
     const found = status && !status.stale && (status.state === "new-upload" || (status.state === "available" && !!status.candidateVersion && compareVersions(status.candidateVersion, m.version) === 1))
       ? status.candidateVersion : null;
-    const version = over.offer ?? found;
+    // a server's copy may be older than the Library's newest, which the check calls current: the engine offers that one
+    const kept = (m as { onServer?: boolean }).onServer && status?.state === "current" && compareVersions(status.libraryRef.version, m.version) === 1
+      ? status.libraryRef.version : null;
+    const version = over.offer ?? found ?? kept;
     if (!version) {
       if (over.why) return no(over.why, null);
       return status?.source && (status.state === "unknown" || status.stale) ? no("not-checked", null) : null;
@@ -225,7 +228,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
     emit("kiln://mod-updates-news", null);
   };
 
-  const server = serverMock({ handlers, choices, verdict: (m) => verdict(m), nameOf, planOf, startTask: deps.startTask, rentedMods: deps.rentedMods });
+  const server = serverMock({ handlers, choices, verdict: (m) => verdict(m), nameOf, planOf, startTask: deps.startTask, rentedMods: deps.rentedMods, addDownload: deps.addDownload });
 
   if (typeof window !== "undefined") {
     (window as unknown as { __kilnInstallMock?: unknown }).__kilnInstallMock = {
