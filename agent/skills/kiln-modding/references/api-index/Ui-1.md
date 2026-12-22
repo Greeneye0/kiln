@@ -596,3 +596,16 @@ enum: Backpack, Chest, All
 - `SetContext(KeyContext? context, string? value = null) -> void` `0.2.63` — Restrict this action to one value of a shared selector.
 - `TakePresses() -> int` — Presses since the last call (Forge: consumeClick()); counts even without `KeyBinding.OnPress`.
 - `WhileCapturing { get; set; } -> bool` — Also fire while the Kiln menu is open (default false).
+
+## KeyBindings — Key bindings: register, remap, persist (`<configDir>/keybinds.json`: kiln/config or the profile's configDir).
+- `static All { get; } -> IReadOnlyList<KeyBinding>` — Every registered binding.
+- `static FilePath { get; } -> string?` — The path of keybinds.json (the profile's config folder when one is active, else kiln/config); null when it cannot be...
+- `static Find(string id) -> KeyBinding?` — The binding with this id, or null.
+- `static Rebind(string id, KeyChord key) -> bool` — Sets the key of `id` and saves keybinds.json, like `KeyBindings.Rebind` with a chord already parsed.
+- `static Rebind(string id, string key) -> bool` — Sets the key of `id` and saves keybinds.json.
+- `static RebindSlot(string id, string slot, string key) -> bool` `0.2.63` — Set one registered slot.
+- `static Register(string id, string defaultKey, Action? onPress, string? description = null, string? category = null) -> KeyBinding` — Registers `id` ("mymod.toggle") with `defaultKey` ("F8", "Ctrl+K").
+- `static RegisterClickModifier(string id, string defaultKey, string? description = null, string? category = null) -> KeyBinding` `0.2.63` — Register just the held part of a fixed left-click gesture.
+- `static RegisterSlots(string id, string defaultKey, IReadOnlyDictionary<string, string> additionalKeys, Action? onPress, string? description = null, string? category = null) -> KeyBinding` `0.2.63` — Register one action with extra defaults.
+- `static Reset(string id) -> void` — Puts `id` back on all its current defaults and saves keybinds.json.
+- `static ResetSlot(string id, string slot) -> bool` `0.2.63` — Inherit this slot's current and future defaults again.
