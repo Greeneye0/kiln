@@ -159,7 +159,7 @@ once confirmed; the newest place wins while an earlier one is on its way. `RideS
 
 `SafeFall` below means: a natural fall, the glider can be used, and no fall damage until they stand, swim or hang on
 something, for at most 150 seconds. That is longer than a fall from the top of the world. Landing on another creature that
-is itself in the air doesn't end it. A rider who is stuck inside something as they let go, such as a ceiling or a treetop,
+is itself in the air, or on something attached to one, doesn't end it. A rider who is stuck inside something as they let go, such as a ceiling or a treetop,
 is placed beside it instead of falling. `LetGo` does none of this.
 The creature's lease is released in every case.
 
