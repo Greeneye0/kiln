@@ -26,6 +26,12 @@ typedef struct KilnAssetsVfxApi {
      * Same serving/admission rules as KilnAssetsApi.resource_put; mod may be empty for an unknown origin. */
     KilnResult(KILN_CALL* resource_put)(KilnOwner owner, KilnStr mod, const KilnAssetKey* key,
                                      const void* data, size_t len, uint32_t flags);
+    /* The two members below are appended: check header.size before calling them.
+     * kiln.vfx answers for a larger table. fn is called at boot, on the calling thread, with no store lock held, when an
+     * addition would need more than the capacity. It returns the capacity now in force. */
+    KilnResult(KILN_CALL* set_room_request)(KilnOwner, uint32_t(KILN_CALL* fn)(void* user, uint32_t need), void* user);
+    /* What the game's table really holds, read before the game lists its VFX. Any thread, takes no lock. */
+    KilnResult(KILN_CALL* set_live_capacity)(KilnOwner, uint32_t);
 } KilnAssetsVfxApi;
 
 #ifdef __cplusplus

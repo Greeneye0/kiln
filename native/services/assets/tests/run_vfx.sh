@@ -27,7 +27,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST "${flags[@]}" \
 if [[ ${1:-} == baseline ]]; then
   ASAN_OPTIONS=detect_leaks=0 "$out/test_vfx" boundary-any "$out/stock.kfc"
 else
-  for mode in boundary-any boundary-new retry own-override originals actual bind bind-unreadable unknown capacity concurrent metadata provenance-bind provenance-final provenance-unreadable provenance-retry; do
+  for mode in boundary-any boundary-new retry own-override originals actual bind bind-unreadable unknown capacity concurrent metadata provenance-bind provenance-final provenance-unreadable provenance-retry \
+      listed-stock live-full trim room room-stock room-late room-revoked held; do
     ASAN_OPTIONS=detect_leaks=0 "$out/test_vfx" "$mode" "$out/stock.kfc"
   done
 fi

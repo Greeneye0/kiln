@@ -776,7 +776,7 @@ void declare_vfx_ref(KilnOwner owner, const std::string& mod, const std::string&
 bool serve(const kvb::CookResult& r, const kiln::boot::Input* boot = nullptr, std::vector<BuildFailure>* failures = nullptr) {
     const auto* vfx = g_api->service ? static_cast<const KilnAssetsVfxApi*>(
         g_api->service(KilnStr{KILN_ASSETS_VFX_SERVICE, sizeof(KILN_ASSETS_VFX_SERVICE) - 1}, 1)) : nullptr;
-    if (vfx && vfx->header.size < sizeof(KilnAssetsVfxApi)) vfx = nullptr;
+    if (vfx && vfx->header.size < offsetof(KilnAssetsVfxApi, set_room_request)) vfx = nullptr;
     for (const kvb::ServedBlob& b : r.blobs) {
         KilnContentHash h{b.hash.size, b.hash.h0, b.hash.h1, b.hash.h2};
         const KilnResult rc = g_assets->blob_override(g_self, &h, b.data.data(), b.data.size());
@@ -1077,7 +1077,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
                 api->service(KilnStr{KILN_ASSETS_VFX_SERVICE, sizeof(KILN_ASSETS_VFX_SERVICE) - 1}, 1));
             KilnAssetsVfxBudget budget{};
             budget.size = sizeof budget;
-            if (!budget_api || budget_api->header.size < sizeof(KilnAssetsVfxApi) || !budget_api->budget ||
+            if (!budget_api || budget_api->header.size < offsetof(KilnAssetsVfxApi, set_room_request) || !budget_api->budget ||
                 budget_api->budget(&budget) != KILN_OK || !budget.capacity ||
                 budget.game > budget.capacity || budget.reserved > budget.capacity - budget.game) {
                 vfx_admission_error = "the shared VFX resource count is unavailable; new VFX cannot be admitted";
