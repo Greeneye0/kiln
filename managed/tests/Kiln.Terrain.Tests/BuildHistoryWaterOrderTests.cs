@@ -2,6 +2,7 @@
 // Since 1.0 undo, redo and job rollback all move water and blocks in the same order:
 // draw recorded water out, then cells, then props, then pour recorded water back.
 // Actors 96350-96372.
+using System.Reflection;
 using Kiln;
 using Kiln.TestKit;
 using Xunit;
@@ -818,6 +819,25 @@ public sealed partial class WaterTests
         while (!undo.IsCompleted && tick < 60) { tick++; kiln.Step(); }
         var result = (await undo)!;
         Assert.True(result.Complete, result.Reason);
+        Assert.Equal(2560, Total(f));
+    }
+
+    // The walk is worked out in the step that ends a pass. Should that fail (out of memory), the next run works it out.
+    [Fact]
+    public async Task A_walk_that_could_not_be_worked_out_is_worked_out_by_the_next_run()
+    {
+        using var kiln = Start(out var f);
+        Full(f, PoolRow);
+        await Drain(kiln, f, 96371, new(64, Floor, 64, 5, 2, 1), PoolRow, 1);
+        var entry = Newest("player:96371");
+        kiln.Run(() =>
+        {
+            var r = new JournalReversal(entry);
+            while (!Walking(r)) r.Step(8192);
+            typeof(JournalReversal).GetField("_sweep", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(r, null);
+            for (var i = 0; !r.Done; i++) { Assert.True(i < 5000, "it never ended"); r.Step(8192); }
+            Assert.True(r.Result.Complete, r.Result.Reason);
+        });
         Assert.Equal(2560, Total(f));
     }
 }

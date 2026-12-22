@@ -673,7 +673,10 @@ internal sealed partial class JournalReversal
     {
         if (_settle > 0) { WaitingToSettle = true; return 0; }
         StepWasWater = true;
-        return _waterPatch >= 0 ? StepWater(gate) : StepSweep(gate);
+        if (_waterPatch >= 0) return StepWater(gate);
+        if (_sweep is not null) return StepSweep(gate);
+        BeginSweep(Pouring);  // the step that ended the pass could not work the walk out (out of memory)
+        return 1;
     }
 
     // The placed props this reversal would remove now; keep hears of each it leaves, and why. Read only.
@@ -752,7 +755,6 @@ internal sealed partial class JournalReversal
     private int StepWater(HistoryGate? gate)
     {
         // Unchanged cells and cells of the other pass are skipped by SkipWater, so a tall column costs only its wet cells.
-        if (_waterPatch < 0) return 1;
         var patch = entry.Water[_waterPatch];
         var cell = WaterCell;
         var box = patch.Box with { Y = patch.Box.Y + cell, SizeY = 1 };
