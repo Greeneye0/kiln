@@ -24,7 +24,7 @@
     "managed/services/Kiln.Abilities/Gems/GemCaps.cs:13": "public const string Triggers",
     "managed/services/Kiln.Abilities/Gems/GemCaps.cs:49-60": "/// <summary>The <c>gems.read",
     "managed/services/Kiln.Abilities/Gems/GemCaps.cs:70-80": "/// <summary>The <c>gems.triggers",
-    "managed/services/Kiln.Abilities/Gems/GemRegistry.cs:328": "public const string Row",
+    "managed/services/Kiln.Abilities/Gems/GemRegistry.cs:329": "public const string Row",
     "managed/services/Kiln.Abilities/Gems/GemSources.cs:143": "public const string SourcesCapability",
     "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs:159-174": "public string? Hit(EntityId",
     "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs:226-246": "internal static (CapabilityState",
