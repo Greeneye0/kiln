@@ -100,12 +100,12 @@
             "chatui/EditSetText",
             "chatui/TextInputState"
           ],
-          "at": "native/services/ui/chat_input_probe.cpp:1365"
+          "at": "native/services/ui/chat_input_probe.cpp:1375"
         }
       ],
       "evidence": [
         "native/services/ui/chat_input_probe.cpp:843",
-        "native/services/ui/chat_input_probe.cpp:1365-1366"
+        "native/services/ui/chat_input_probe.cpp:1375-1376"
       ],
       "confidence": "guess",
       "note": "command completion writes the chat field's text"
@@ -146,7 +146,7 @@
         {
           "symbol": "chatui/TextInputProcess",
           "mode": "steer",
-          "at": "native/services/ui/chat_input_probe.cpp:1390"
+          "at": "native/services/ui/chat_input_probe.cpp:1400"
         }
       ],
       "writes": [
@@ -156,13 +156,13 @@
             "chatui/TextInputProcess",
             "chatui/EditSetText"
           ],
-          "at": "native/services/ui/chat_input_probe.cpp:1365"
+          "at": "native/services/ui/chat_input_probe.cpp:1375"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_input_probe.cpp:1345",
-        "native/services/ui/chat_input_probe.cpp:1355-1365",
-        "native/services/ui/chat_input_probe.cpp:1390"
+        "native/services/ui/chat_input_probe.cpp:1355",
+        "native/services/ui/chat_input_probe.cpp:1365-1375",
+        "native/services/ui/chat_input_probe.cpp:1400"
       ],
       "confidence": "guess",
       "note": "the chat input's text processing hooked (commands, completion)"
@@ -392,11 +392,11 @@
       "writes": [
         {
           "what": "kiln.ui's crafting-menu extension point (tabs, subcategories): content.recipe_menu's hook",
-          "at": "native/core/abi/services/kiln_ui.h:1771"
+          "at": "native/core/abi/services/kiln_ui.h:1780"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui.h:1771"
+        "native/core/abi/services/kiln_ui.h:1780"
       ],
       "confidence": "guess",
       "note": "kiln.ui's crafting-menu extension point (tabs, subcategories): content.recipe_menu's hook"
@@ -417,8 +417,8 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:1036",
-        "native/services/ui/ui.cpp:1137-1139",
+        "native/services/ui/ui.cpp:1039",
+        "native/services/ui/ui.cpp:1140-1142",
         "native/services/ui/owner_retire.cpp:35-40",
         "native/services/ui/hud_panels.h:31-38",
         "native/core/src/api.cpp:432-435",
@@ -784,7 +784,7 @@
       },
       "evidence": [
         "native/core/abi/services/kiln_ui_hudpanels.h:51-65",
-        "native/services/ui/ui.cpp:1138-1140",
+        "native/services/ui/ui.cpp:1141-1143",
         "native/services/ui/hud_panels.h:62-69",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:176-188",
         "native/services/ui/game.cpp:958-964"
@@ -988,7 +988,7 @@
         ]
       },
       "evidence": [
-        "native/core/abi/services/kiln_ui.h:1724"
+        "native/core/abi/services/kiln_ui.h:1733"
       ],
       "confidence": "guess",
       "note": "kiln.ui's UI tick after the game's UI frame (a callback point, no game writes of its own)"

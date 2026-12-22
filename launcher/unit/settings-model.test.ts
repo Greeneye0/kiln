@@ -126,6 +126,18 @@ test("kiln.json ui.chatLinks: the links-in-chat switch after offline chat, on by
   expect(managed).toContain('TryGetProperty("chatLinks"');
 });
 
+test("kiln.json ui.wheelRings: the wheel's outer rings after the chat log, on by default, applied without a restart", () => {
+  // GitHub #407: kiln.ui reads "ui": {"wheelRings": false} again when kiln.json changed (native/services/ui/wheel.cpp)
+  const e = schema.entries.find((x) => x.path === "ui.wheelRings");
+  expect(e).toBeDefined();
+  expect([e!.type, e!.default, e!.requiresRestart]).toEqual(["bool", true, false]);
+  expect(kilnGroupOf("ui.wheelRings")).toBe("kiln");
+  expect(KILN_GAME_PATHS[KILN_GAME_PATHS.indexOf("ui.chatLog") + 1]).toBe("ui.wheelRings");
+  expect(kilnLabels()["ui.wheelRings"]).toBe("Wheel rings");
+  const wheel = readFileSync(join(import.meta.dirname, "..", "..", "native", "services", "ui", "wheel.cpp"), "utf8");
+  expect(wheel).toContain('LiveSetting setting("wheelRings", true)');
+});
+
 test("kiln.json ui.chatClicks and ui.chatLog: Kiln-in-the-game switches after links in chat, on by default, from the next start", () => {
   // #44 phase 3 (merge-chat-click): kiln.ui reads both at the game's start (native/services/ui/chat_click.cpp, chat_log.cpp)
   for (const [path, label] of [["ui.chatClicks", "Clickable chat lines"], ["ui.chatLog", "Chat log"]]) {

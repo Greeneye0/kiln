@@ -72,6 +72,14 @@ internal static unsafe class FakeKilnUi
     /// <summary>kiln.ui's wheel_open_tree slot is there (a kiln-ui.dll of 1.0), or not (an older one).</summary>
     public static void TreeSlot(bool present) => UiNative.WheelOpenTreeOverride = present ? &OpenTree : null;
 
+    public static bool Rings = true;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte RingsShown() => (byte)(Rings ? 1 : 0);
+
+    /// <summary>kiln.ui's wheel_rings_shown slot is there, or not.</summary>
+    public static void RingsSlot(bool present) => UiNative.WheelRingsShownOverride = present ? &RingsShown : null;
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Close(ulong handle)
     {
@@ -161,6 +169,8 @@ public sealed class WheelTests : IDisposable
     {
         UiWheel.ResetForTests();
         FakeKilnUi.TreeSlot(false);
+        FakeKilnUi.RingsSlot(false);
+        FakeKilnUi.Rings = true;
         Backend.Current = _previous;
         UiNative.ResetForTests();
         FakeKilnUi.Free();
@@ -197,6 +207,7 @@ public sealed class WheelTests : IDisposable
         Assert.Equal(40, (int)((byte*)&d.HoldKey - (byte*)&d));
         Assert.Equal(1152, sizeof(UiNative.TableSort));
         Assert.Equal(1160, sizeof(UiNative.TableWheelTree));  // wheel_open_tree at 1152
+        Assert.Equal(1168, sizeof(UiNative.TableWheelRings)); // wheel_rings_shown at 1160
     }
 
     [Fact]
@@ -395,6 +406,28 @@ public sealed class WheelTests : IDisposable
     }
 
     [Fact]
+    public void WheelRingsEnabledIsThePlayersSwitch()
+    {
+        FakeKilnUi.TreeSlot(true);
+        FakeKilnUi.RingsSlot(true);
+        Assert.True(UiNative.WheelRingsShown);
+        FakeKilnUi.Rings = false;
+        Assert.False(UiNative.WheelRingsShown);  // read at each call: the launcher's switch needs no restart
+        // the wheel opens the same way: kiln.ui draws the one ring and answers with the same entry
+        UiWheelPick? got = null;
+        Assert.NotNull(OpenWheelTree(Summons(), pick => got = pick));
+        Assert.Equal(1, FakeKilnUi.TreeCalls);
+        Native(3);  // Pets / Wolf / Dismiss
+        Assert.Equal([0, 0, 1], got!.Path);
+        Assert.Equal("Dismiss", got.Entry.Label);
+        // a kiln.ui with rings and without the slot shows them; one without rings has none to show
+        FakeKilnUi.RingsSlot(false);
+        Assert.True(UiNative.WheelRingsShown);
+        FakeKilnUi.TreeSlot(false);
+        Assert.False(UiNative.WheelRingsShown);
+    }
+
+    [Fact]
     public void AnOlderKilnUiOpensEntriesWithoutChildrenAndRefusesTheRest()
     {
         FakeKilnUi.TreeSlot(false);  // the fake table ends before wheel_open_tree
@@ -427,6 +460,40 @@ public sealed class WheelTests : IDisposable
                 UiNative.ResetForTests();
                 Assert.Equal(there, UiNative.WheelOpenTreeSlot != null);
             }
+        }
+        finally
+        {
+            FakeKilnUi.Table = was;
+            UiNative.ResetForTests();
+            NativeMemory.Free(table);
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte RingsOff() => 0;
+
+    [Fact]
+    public unsafe void TheRingsSwitchIsReadOnlyFromATableThatHasIt()
+    {
+        FakeKilnUi.TreeSlot(false);
+        FakeKilnUi.RingsSlot(false);
+        var table = (UiNative.TableWheelRings*)NativeMemory.AllocZeroed((nuint)sizeof(UiNative.TableWheelRings));
+        var was = FakeKilnUi.Table;
+        try
+        {
+            table->Base.WheelOpenTree = (delegate* unmanaged[Cdecl]<ulong, UiNative.WheelTreeDef*, delegate* unmanaged[Cdecl]<int, void*, void>, void*, ulong*, int>)0x1234;
+            table->WheelRingsShown = &RingsOff;
+            FakeKilnUi.Table = (UiNative.Table2*)table;
+            FakeKilnUi.Table->Base.Header.Version = 7;
+            // no rings; rings without the switch: shown; from 1168 bytes on the switch answers (off here)
+            foreach (var (size, shown) in new[] { (1152u, false), (1160u, true), (1167u, true), (1168u, false), (1176u, false) })
+            {
+                FakeKilnUi.Table->Base.Header.Size = size;
+                UiNative.ResetForTests();
+                Assert.Equal(shown, UiNative.WheelRingsShown);
+            }
+            table->WheelRingsShown = null;
+            Assert.True(UiNative.WheelRingsShown);
         }
         finally
         {

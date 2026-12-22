@@ -1698,6 +1698,15 @@ typedef struct KilnUiApi {
      * (KILN_UI_WHEEL_MAX_RINGS). A tree whose parents are all -1 is wheel_open. */
     KilnResult(KILN_CALL* wheel_open_tree)(KilnOwner owner, const KilnUiWheelTree* wheel, KilnUiWheelFn fn, void* user,
                                            KilnHandle* out);
+    /* Additive size-guarded tail (since 1.0; check header.size >= offsetof(KilnUiApi, wheel_rings_shown) + sizeof(void*)
+     * and the pointer). Any thread. True while a wheel with sub-entries shows them as outer rings: the player's switch,
+     * kiln.json "ui": {"wheelRings": true} (the default; the launcher's Settings), which works
+     * without a restart. Cheap enough for every frame: the file is looked at at most twice a second and read only when it
+     * changed. False: the player switched them off, and wheel_open_tree shows the same entries to pick as one ring, 8 per
+     * page, each entry without sub-entries after the label of the entry it is under ("Wolf: Dismiss"); the text under the
+     * wheel has all of them ("Beasts: Wolf: Dismiss"). fn's choice is the same index into `items`. A wheel that is open
+     * stays as it is. A mod needs this only to choose its own labels or to build a shorter wheel. */
+    bool(KILN_CALL* wheel_rings_shown)(void);
 } KilnUiApi;
 
 /* chat_lines op 8 (issue 44 phase 5, players' name colours; Kiln.Ui's call only, like the others): data/data_len = a name

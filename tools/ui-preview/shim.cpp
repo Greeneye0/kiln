@@ -251,6 +251,7 @@ void KILN_CALL p_image_free(KilnHandle h) { kui::image_free(h); }
 KilnResult KILN_CALL p_pre(KilnOwner, KilnUiPreOverlayFn, KilnUiSwapchainGoneFn, void*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL p_wheel_open(KilnOwner, const KilnUiWheel*, KilnUiWheelFn, void*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL p_wheel_open_tree(KilnOwner, const KilnUiWheelTree*, KilnUiWheelFn, void*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+bool KILN_CALL p_wheel_rings_shown() { return true; }
 KilnResult KILN_CALL p_wheel_close(KilnHandle) { return KILN_ERR_NOT_FOUND; }
 bool KILN_CALL p_wheel_active() { return false; }
 
@@ -487,6 +488,7 @@ KilnUiApi make_table() {
     t.window_state = &t_window_state;  // window docking (issue 149)
     t.table_sort_specs = &t_table_sort_specs;  // sortable table headers (kiln#392): without it a sortable table has none
     t.wheel_open_tree = &p_wheel_open_tree;  // no wheel here, as wheel_open
+    t.wheel_rings_shown = &p_wheel_rings_shown;
     return t;
 }
 KilnUiApi g_table;

@@ -376,7 +376,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
     "$here/render_host_test.cpp" "${objs[@]}" -o "$out/render_host_test"
 "$out/render_host_test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
-    -I"$here/stubs" -I"$here/../../../core/abi" -I"$imgui" \
+    -I"$here/stubs" -I"$here/../../../core/abi" -I"$imgui" -I"$here/../../../third_party" \
     "$here/wheel_host_test.cpp" "${objs[@]}" -o "$out/wheel_host_test"
 "$out/wheel_host_test"
 # the pointer, held buttons and drag and drop between widgets (draw_slots_pointer.inl, 0.2.0-dev.30.3, GitHub issue 113)

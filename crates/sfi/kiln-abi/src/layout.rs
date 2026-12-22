@@ -9366,7 +9366,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiTableSort, column) == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiTableSort, direction) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiTableSort, changed) == 12);
-    assert!(core::mem::size_of::<crate::services::kiln_ui::KilnUiApi>() == 1160);
+    assert!(core::mem::size_of::<crate::services::kiln_ui::KilnUiApi>() == 1168);
     assert!(core::mem::align_of::<crate::services::kiln_ui::KilnUiApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiApi, status) == 8);
@@ -9513,6 +9513,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiApi, mod_keys_blocked) == 1136);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiApi, table_sort_specs) == 1144);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiApi, wheel_open_tree) == 1152);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiApi, wheel_rings_shown) == 1160);
     assert!(core::mem::size_of::<crate::services::kiln_ui::KilnUiTickApi>() == 32);
     assert!(core::mem::align_of::<crate::services::kiln_ui::KilnUiTickApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiTickApi, header) == 0);
