@@ -345,6 +345,7 @@ internal static class Journal
     public static JournalEntry? Last(string? owner, bool redo = false) => (redo ? Redos : Entries).LastOrDefault(e => owner is null || e.Owner == owner);
     public static JournalEntry? Find(long id) => Entries.FirstOrDefault(e => e.Id == id);
     public static JournalEntry? FindRedo(long id) => Redos.FirstOrDefault(e => e.Id == id);
+    public static bool Holds(JournalEntry e, bool redo) => (redo ? Redos : Entries).Contains(e);
     // For an unloading mod's own cleanup (HistoryRun.Only): among the entries there were when it unloaded.
     public static HashSet<long> Ids() => Entries.Concat(Redos).Select(e => e.Id).ToHashSet();
     public static JournalEntry? LastOf(HashSet<long> ids, string? owner, bool redo) =>
@@ -908,14 +909,14 @@ public static partial class Build
     /// runs, on the entries there were at the unload. Since 1.0.</remarks>
     [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
     public static Task<UndoResult?> Undo(string? owner = null, TimeSpan? timeout = null) =>
-        UndoFor(Assembly.GetCallingAssembly(), owner, timeout, null);
+        UndoFor("Build.Undo", Assembly.GetCallingAssembly(), owner, timeout, null);
     // async as before 0.2.0-dev.32.16: a refusal faults the returned task (as in UndoEntry and Redo)
-    private static async Task<UndoResult?> UndoFor(Assembly calling, string? owner, TimeSpan? timeout, HistoryGate? gate)
+    private static async Task<UndoResult?> UndoFor(string api, Assembly calling, string? owner, TimeSpan? timeout, HistoryGate? gate)
     {
-        if (!ModContext.TryCallerOrRetired("Build.Undo", calling, out var caller)) return null;
-        Ensure("Build.Undo");
+        if (!ModContext.TryCallerOrRetired(api, calling, out var caller)) return null;
+        Ensure(api);
         gate?.CheckArguments();
-        if (ModContext.LateCall("Build.Undo", caller)) return null;  // the retired instance
+        if (ModContext.LateCall(api, caller)) return null;  // the retired instance
         var who = owner == "*" ? null : owner ?? Caller;
         return await ReverseEntry(only => only is null ? Journal.Last(who) : Journal.LastOf(only, who, false), false, timeout, caller, gate);
     }
@@ -923,13 +924,13 @@ public static partial class Build
     /// <remarks>Late calls as <see cref="Undo"/>. Since 1.0.</remarks>
     [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
     public static Task<UndoResult?> UndoEntry(long id, TimeSpan? timeout = null) =>
-        UndoEntryFor(Assembly.GetCallingAssembly(), id, timeout, null);
-    private static async Task<UndoResult?> UndoEntryFor(Assembly calling, long id, TimeSpan? timeout, HistoryGate? gate)
+        UndoEntryFor("Build.UndoEntry", Assembly.GetCallingAssembly(), id, timeout, null);
+    private static async Task<UndoResult?> UndoEntryFor(string api, Assembly calling, long id, TimeSpan? timeout, HistoryGate? gate)
     {
-        if (!ModContext.TryCallerOrRetired("Build.UndoEntry", calling, out var caller)) return null;
-        Ensure("Build.Undo");
+        if (!ModContext.TryCallerOrRetired(api, calling, out var caller)) return null;
+        Ensure(api);
         gate?.CheckArguments();
-        if (ModContext.LateCall("Build.UndoEntry", caller)) return null;
+        if (ModContext.LateCall(api, caller)) return null;
         return await ReverseEntry(only => only is null || only.Contains(id) ? Journal.Find(id) : null, false, timeout, caller, gate);
     }
     /// <summary>Reapplies only changes an undo actually restored, and only where those values/prop identities still match.
@@ -938,13 +939,13 @@ public static partial class Build
     /// <remarks>Late calls as <see cref="Undo"/>. Since 1.0.</remarks>
     [TickThreadOnly, RequiresCapability("build.transactions"), MethodImpl(MethodImplOptions.NoInlining)]
     public static Task<UndoResult?> Redo(string? owner = null, TimeSpan? timeout = null) =>
-        RedoFor(Assembly.GetCallingAssembly(), owner, timeout, null);
-    private static async Task<UndoResult?> RedoFor(Assembly calling, string? owner, TimeSpan? timeout, HistoryGate? gate)
+        RedoFor("Build.Redo", Assembly.GetCallingAssembly(), owner, timeout, null);
+    private static async Task<UndoResult?> RedoFor(string api, Assembly calling, string? owner, TimeSpan? timeout, HistoryGate? gate)
     {
-        if (!ModContext.TryCallerOrRetired("Build.Redo", calling, out var caller)) return null;
-        Ensure("Build.Redo");
+        if (!ModContext.TryCallerOrRetired(api, calling, out var caller)) return null;
+        Ensure(api);
         gate?.CheckArguments();
-        if (ModContext.LateCall("Build.Redo", caller)) return null;
+        if (ModContext.LateCall(api, caller)) return null;
         var who = owner == "*" ? null : owner ?? Caller;
         return await ReverseEntry(only => only is null ? Journal.Last(who, true) : Journal.LastOf(only, who, true), true, timeout, caller, gate);
     }
@@ -957,23 +958,24 @@ public static partial class Build
     /// <remarks>Late calls as <see cref="Undo(string?, TimeSpan?)"/>.</remarks>
     [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
     public static Task<UndoResult?> UndoWith(string? owner, TimeSpan? timeout, BuildHistoryOptions options) =>
-        UndoFor(Assembly.GetCallingAssembly(), owner, timeout, new HistoryGate(options));
+        UndoFor("Build.UndoWith", Assembly.GetCallingAssembly(), owner, timeout, new HistoryGate(options));
     /// <summary><see cref="UndoEntry(long, TimeSpan?)"/> as <paramref name="options"/> say; see
     /// <see cref="UndoWith(string?, TimeSpan?, BuildHistoryOptions)"/>. Since 1.0.</summary>
     [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
     public static Task<UndoResult?> UndoEntryWith(long id, TimeSpan? timeout, BuildHistoryOptions options) =>
-        UndoEntryFor(Assembly.GetCallingAssembly(), id, timeout, new HistoryGate(options));
+        UndoEntryFor("Build.UndoEntryWith", Assembly.GetCallingAssembly(), id, timeout, new HistoryGate(options));
     /// <summary><see cref="Redo(string?, TimeSpan?)"/> as <paramref name="options"/> say; see
     /// <see cref="UndoWith(string?, TimeSpan?, BuildHistoryOptions)"/>. Since 1.0.</summary>
     [TickThreadOnly, RequiresCapability("build.transactions"), MethodImpl(MethodImplOptions.NoInlining)]
     public static Task<UndoResult?> RedoWith(string? owner, TimeSpan? timeout, BuildHistoryOptions options) =>
-        RedoFor(Assembly.GetCallingAssembly(), owner, timeout, new HistoryGate(options));
+        RedoFor("Build.RedoWith", Assembly.GetCallingAssembly(), owner, timeout, new HistoryGate(options));
 
     /// <summary>Whether the undo of the entry <paramref name="id"/> (or its redo, when it is on the redo list) would be
     /// refused now, asked as the run asks before its first write: the zones with <see cref="BuildHistoryOptions.RespectZones"/>,
     /// the bases with <see cref="BuildHistoryOptions.BasePermission"/>, and a canceled token. It answers at once, writes
     /// nothing and waits for no turn. It does not look for cells changed since (those a reversal leaves alone), and a zone
-    /// or base that appears after the answer still stops the run. Since 1.0.</summary>
+    /// or base that appears after the answer still stops the run. An exception from the permission reaches the caller.
+    /// Since 1.0.</summary>
     /// <remarks>A late call (the calling mod has unloaded) answers not ok.</remarks>
     [TickThreadOnly, RequiresCapability("kiln.build"), MethodImpl(MethodImplOptions.NoInlining)]
     public static UndoCheckResult CheckUndo(long id, BuildHistoryOptions options)
@@ -1045,7 +1047,7 @@ public static partial class Build
             if (gate?.Refuses(next) is { } refused) return next.Refused(refused);
             // Loading can yield, and a BasePermission is a mod's code: an edit/configuration may have evicted or
             // invalidated this record in the meantime.
-            if (!(redo ? Journal.List(e.Owner, true) : Journal.List(e.Owner)).Any(x => x.Id == e.Id)) return null;
+            if (!Journal.Holds(e, redo)) return null;
             var reversal = run.Reversal = e.Reversal = next;
             run.Took = ++reversal.Turn; reversal.Stopped = false; reversal.ItemsTimeout = timeout ?? TimeSpan.FromSeconds(20);
             reversal.BeginRun();

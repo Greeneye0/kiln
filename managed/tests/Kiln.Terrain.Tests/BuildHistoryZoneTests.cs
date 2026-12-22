@@ -418,6 +418,14 @@ public sealed class BuildHistoryZoneTests
     }
 
     [Fact]
+    public void The_options_name_what_they_ask_for()
+    {
+        Assert.Equal("undo/redo", new BuildHistoryOptions().DisplayName);
+        Assert.Equal("undo/redo for entity 7, respecting zones, checking bases, 64 cells a tick, 0.5 ms a tick",
+            (Zoned(7) with { BasePermission = _ => true, CellsPerTick = 64, MillisecondsPerTick = 0.5 }).DisplayName);
+    }
+
+    [Fact]
     public async Task CheckUndo_answers_what_the_run_would_and_writes_nothing()
     {
         using var kiln = Start();

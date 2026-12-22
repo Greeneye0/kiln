@@ -51,7 +51,9 @@ public sealed record BuildHistoryOptions
     public string DisplayName => "undo/redo"
         + (Actor.IsNone ? "" : $" for entity {Actor.Value}")
         + (RespectZones ? ", respecting zones" : "")
-        + (BasePermission is null ? "" : ", checking bases");
+        + (BasePermission is null ? "" : ", checking bases")
+        + (CellsPerTick is { } cells ? $", {cells} cells a tick" : "")
+        + (MillisecondsPerTick is { } ms ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $", {ms} ms a tick") : "");
 }
 
 /// <summary>What <see cref="Build.CheckUndo"/> answered. Since 1.0.</summary>
