@@ -893,8 +893,9 @@ static_assert(sizeof(KilnUiCursor) == 60 && sizeof(KilnUiItem) == 28, "KilnUiCur
 static_assert(sizeof(KilnUiWheel) == 40 && offsetof(KilnUiWheel, hold_key) == 36, "KilnUiWheel layout");
 static_assert(offsetof(KilnUiApi, wheel_open_tree) == 1152 && sizeof(KilnUiApi) == 1160,
               "kiln.ui appends wheel_open_tree after table_sort_specs (1.0; UiNative.TableWheelTree)");
-static_assert(sizeof(KilnUiWheelItem) == 24 && offsetof(KilnUiWheelItem, parent) == 16 && sizeof(KilnUiWheelTree) == 40 &&
-                  offsetof(KilnUiWheelTree, items) == 24 && offsetof(KilnUiWheelTree, hold_key) == 36,
+static_assert(sizeof(KilnUiWheelItem) == 24 && offsetof(KilnUiWheelItem, parent) == 16 && sizeof(KilnUiWheelTree) == 48 &&
+                  offsetof(KilnUiWheelTree, items) == 24 && offsetof(KilnUiWheelTree, item_size) == 36 &&
+                  offsetof(KilnUiWheelTree, hold_key) == 40,
               "KilnUiWheelItem / KilnUiWheelTree layout (UiNative.WheelItem / WheelTreeDef)");
 
 const KilnUiApi kTable = {

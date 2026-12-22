@@ -157,7 +157,7 @@ UiWheelEntry[] entries =
     new() { Label = "Orders", Children = [new() { Label = "Attack" }, new() { Label = "Come back" }] },
     new() { Label = "Dismiss all" },
 ];
-var wheel = Ui.OpenWheel(entries, pick => Log.Info(pick.DisplayName),   // "Pets / Wolf", or "Cancelled"
+var wheel = Ui.OpenWheelTree(entries, pick => Log.Info(pick.DisplayName),   // "Pets / Wolf", or "Cancelled"
     new UiWheelOptions { Title = "Summons", HoldKey = 'G' });
 #line default
         }

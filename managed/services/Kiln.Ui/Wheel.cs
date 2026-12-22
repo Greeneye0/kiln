@@ -31,13 +31,15 @@ public sealed record UiWheelEntry
     /// <see cref="UiWheel.MaxRings"/> rings: an entry, its children and their children.</summary>
     public IReadOnlyList<UiWheelEntry> Children { get; init; } = [];
 
-    /// <summary>The label; never null.</summary>
-    public string DisplayName => Label ?? "";
+    /// <summary>The label, or "Wheel entry" for an empty one; never null or empty.</summary>
+    public string DisplayName => string.IsNullOrEmpty(Label) ? "Wheel entry" : Label;
 }
 
-/// <summary>How a <see cref="UiWheel"/> opened with <see cref="UiWheelEntry"/> entries ended (since 1.0).</summary>
+/// <summary>How a <see cref="UiWheel"/> ended (<see cref="UiWheel.Picked"/>, <see cref="Ui.OpenWheelTree"/>; since 1.0).</summary>
 public sealed record UiWheelPick
 {
+    private readonly string? _displayName;
+
     /// <summary>The cancelled result: no entry, an empty path.</summary>
     public static UiWheelPick None { get; } = new();
 
@@ -52,8 +54,12 @@ public sealed record UiWheelPick
     /// <summary>The wheel was cancelled or closed: there is no <see cref="Entry"/>.</summary>
     public bool IsCancelled => Entry is null;
 
-    /// <summary>The labels along <see cref="Path"/> ("Pets / Wolf / Call"), or "Cancelled"; never null.</summary>
-    public string DisplayName { get; init; } = "Cancelled";
+    /// <summary>The names along <see cref="Path"/> ("Pets / Wolf / Call"), or "Cancelled"; never null or empty.</summary>
+    public string DisplayName
+    {
+        get => string.IsNullOrEmpty(_displayName) ? Entry?.DisplayName ?? "Cancelled" : _displayName;
+        init => _displayName = value;
+    }
 }
 
 /// <summary>
@@ -61,7 +67,7 @@ public sealed record UiWheelPick
 /// open Kiln has the mouse and keyboard: the pointer picks the highlighted entry, a left click on it chooses it, Esc or a
 /// right click cancels (so does letting go of the hold key in the middle). "Name (details)" shows the details on a second
 /// line. One wheel at a time. This is what EMF's <c>wheel_open</c> gives its mods.
-/// <para>Since 1.0 an entry can have entries of its own (<see cref="UiWheelEntry"/>, <see cref="Ui.OpenWheel(IReadOnlyList{UiWheelEntry}, Action{UiWheelPick}?, UiWheelOptions?)"/>):
+/// <para>Since 1.0 an entry can have entries of its own (<see cref="UiWheelEntry"/>, <see cref="Ui.OpenWheelTree"/>):
 /// pointing at it opens them as a ring outside its own, which stays open while the pointer is outside the parent's ring.
 /// Esc or a right click then steps back one ring before it cancels, the mouse wheel turns the page of the ring the pointer
 /// is in, and letting go of the hold key on an entry with children leaves the wheel open for a click.</para>
@@ -69,7 +75,7 @@ public sealed record UiWheelPick
 /// <remarks>Open it from any thread; the result callback runs on the game's render thread (as your mod), so hop to the
 /// game's threads to act (<c>Client.Post</c> for the client world, <c>Context.Scheduler.Post</c> for the server world), or
 /// <c>await</c> <see cref="Result"/>: the continuation resumes on the context that awaited. Not available on a dedicated
-/// server (<see cref="Ui.OpenWheel"/> returns null).</remarks>
+/// server (<see cref="Ui.OpenWheel"/> and <see cref="Ui.OpenWheelTree"/> return null).</remarks>
 public sealed unsafe class UiWheel : IDisposable
 {
     /// <summary>The result of a wheel that was cancelled or closed.</summary>
@@ -98,7 +104,11 @@ public sealed unsafe class UiWheel : IDisposable
     private volatile bool _open;
 
     /// <summary>One entry as it was when the wheel opened: later changes to a mod's lists do not reach the wheel.</summary>
-    private readonly record struct Node(UiWheelEntry Entry, string Label, int Parent, int Index);
+    private readonly record struct Node(UiWheelEntry Entry, string Label, int Parent, int Index)
+    {
+        /// <summary>It had children as the wheel opened, so it opens them and cannot be picked.</summary>
+        public bool HasChildren { get; init; }
+    }
 
     private UiWheel(Node[] nodes, UiWheelEntry[] items, string? title, uint holdKey, Action<int>? onResult,
         Action<UiWheelPick>? onPick, ModContext? owner)
@@ -116,8 +126,9 @@ public sealed unsafe class UiWheel : IDisposable
     /// <summary>The labels of the first ring, as given.</summary>
     public IReadOnlyList<string> Entries { get; }
 
-    /// <summary>The first ring's entries with their children, as they were when the wheel opened (since 1.0). A wheel
-    /// opened with labels has one entry per label.</summary>
+    /// <summary>The first ring's entries: the objects the wheel was opened with (since 1.0). A list of children the mod
+    /// changes afterwards shows its new content here, but the wheel on the screen stays as it opened. A wheel opened with
+    /// labels has one entry per label.</summary>
     public IReadOnlyList<UiWheelEntry> Items { get; }
 
     /// <summary>The title shown in the middle of the wheel; null for none (<see cref="UiWheelOptions.Title"/>).</summary>
@@ -188,18 +199,20 @@ public sealed unsafe class UiWheel : IDisposable
     }
 
     /// <summary>Opens a wheel whose entries can have children. <paramref name="onResult"/> runs once when it ends (render
-    /// thread, as the calling mod). Null as for the other OpenCore, and on a kiln.ui without wheel_open_tree when an
+    /// thread, as the calling mod). Null as for <see cref="OpenCore"/>, and on a kiln.ui without wheel_open_tree when an
     /// entry has children.</summary>
     /// <exception cref="ArgumentException">No entries, a null entry, label or list (the message names its path), an entry
     /// in a fourth ring (so also a list that contains itself), or a bad hold key.</exception>
-    internal static UiWheel? OpenCore(IReadOnlyList<UiWheelEntry> entries, Action<UiWheelPick>? onResult, UiWheelOptions? options)
+    internal static UiWheel? OpenTreeCore(IReadOnlyList<UiWheelEntry> entries, Action<UiWheelPick>? onResult, UiWheelOptions? options)
     {
         if (entries is null || entries.Count < 1) throw new ArgumentException("a wheel needs at least one entry", nameof(entries));
         if (CheckOptions(options) is { } bad) throw new ArgumentException(bad, nameof(options));
         var nodes = new List<Node>();
         var path = new List<int>();
-        void Add(IReadOnlyList<UiWheelEntry> list, int parent)
+        // true: the list had entries
+        bool Add(IReadOnlyList<UiWheelEntry> list, int parent)
         {
+            var first = nodes.Count;
             for (var i = 0; i < list.Count; i++)
             {
                 path.Add(i);
@@ -210,12 +223,13 @@ public sealed unsafe class UiWheel : IDisposable
                     throw new ArgumentException($"entry [{string.Join(", ", path)}] would be in ring {path.Count}: a wheel has at most {MaxRings} (does a list contain itself?)", nameof(entries));
                 var at = nodes.Count;
                 nodes.Add(new Node(e, e.Label, parent, i));
-                if (e.Children.Count > 0) Add(e.Children, at);
+                if (Add(e.Children, at)) nodes[at] = nodes[at] with { HasChildren = true };
                 path.RemoveAt(path.Count - 1);
             }
+            return nodes.Count > first;
         }
         Add(entries, -1);
-        return OpenNodes(nodes.ToArray(), entries.ToArray(), null, onResult, options);
+        return OpenNodes(nodes.ToArray(), [.. nodes.Where(n => n.Parent < 0).Select(n => n.Entry)], null, onResult, options);
     }
 
     private static UiWheel? OpenNodes(Node[] nodes, UiWheelEntry[] items, Action<int>? onResult, Action<UiWheelPick>? onPick, UiWheelOptions? options)
@@ -280,6 +294,7 @@ public sealed unsafe class UiWheel : IDisposable
                     Title = titleStr,
                     Items = (UiNative.WheelItem*)Unsafe.AsPointer(ref treeItems[0]),
                     Count = (uint)treeItems.Length,
+                    ItemSize = (uint)sizeof(UiNative.WheelItem),
                     HoldKey = w.HoldKey,
                 };
                 result = openTree(UiModCalls.OwnerId(owner), &def, &OnNative, (void*)w._id, &h);
@@ -311,18 +326,18 @@ public sealed unsafe class UiWheel : IDisposable
         return w;
     }
 
-    /// <summary>The pick of entry <paramref name="index"/> of <see cref="_nodes"/>: the entry, its path and the labels
+    /// <summary>The pick of entry <paramref name="index"/> of <see cref="_nodes"/>: the entry, its path and the names
     /// along it. <see cref="UiWheelPick.None"/> for an index that is not an entry, or one that has children (kiln.ui
     /// never answers with one).</summary>
     private UiWheelPick PickOf(int index)
     {
-        if (index < 0 || index >= _nodes.Length || _nodes[index].Entry.Children.Count > 0) return UiWheelPick.None;
+        if (index < 0 || index >= _nodes.Length || _nodes[index].HasChildren) return UiWheelPick.None;
         var path = new List<int>();
         var names = new List<string>();
         for (var i = index; i >= 0; i = _nodes[i].Parent)
         {
             path.Add(_nodes[i].Index);
-            names.Add(_nodes[i].Label);
+            names.Add(_nodes[i].Entry.DisplayName);
         }
         path.Reverse();
         names.Reverse();
@@ -413,7 +428,7 @@ public static partial class Ui
     /// <see cref="UiWheelEntry.Children"/> opens them as a ring outside its own, up to <see cref="UiWheel.MaxRings"/> rings.
     /// <paramref name="onResult"/> gets the chosen entry and its path, or <see cref="UiWheelPick.None"/> (render thread).
     /// The entries are read once, as the wheel opens. Null when none can open (another wheel or the Kiln menu is open, no
-    /// overlay).</summary>
+    /// overlay, or an entry has children and the loaded kiln-ui.dll is older than 1.0).</summary>
     /// <example><code>
     /// UiWheelEntry[] entries =
     /// [
@@ -421,12 +436,12 @@ public static partial class Ui
     ///     new() { Label = "Orders", Children = [new() { Label = "Attack" }, new() { Label = "Come back" }] },
     ///     new() { Label = "Dismiss all" },
     /// ];
-    /// Ui.OpenWheel(entries, pick => Log.Info(pick.DisplayName), new UiWheelOptions { Title = "Summons", HoldKey = 'G' });
+    /// Ui.OpenWheelTree(entries, pick => Log.Info(pick.DisplayName), new UiWheelOptions { Title = "Summons", HoldKey = 'G' });
     /// </code></example>
     /// <exception cref="ArgumentException">No entries, a null entry, label or list, an entry in a fourth ring (the message
     /// names the entry's path), or a bad hold key.</exception>
-    public static UiWheel? OpenWheel(IReadOnlyList<UiWheelEntry> entries, Action<UiWheelPick>? onResult = null, UiWheelOptions? options = null) =>
-        UiWheel.OpenCore(entries, onResult, options);
+    public static UiWheel? OpenWheelTree(IReadOnlyList<UiWheelEntry> entries, Action<UiWheelPick>? onResult = null, UiWheelOptions? options = null) =>
+        UiWheel.OpenTreeCore(entries, onResult, options);
 }
 
 /// <summary>A mouse button for <see cref="UiDraw.ItemClicked"/>.</summary>

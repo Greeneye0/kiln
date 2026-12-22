@@ -51,7 +51,7 @@ override Kiln.UiWheelEntry.ToString() -> string!
 override Kiln.UiWheelPick.Equals(object? obj) -> bool
 override Kiln.UiWheelPick.GetHashCode() -> int
 override Kiln.UiWheelPick.ToString() -> string!
-static Kiln.Ui.OpenWheel(System.Collections.Generic.IReadOnlyList<Kiln.UiWheelEntry!>! entries, System.Action<Kiln.UiWheelPick!>? onResult = null, Kiln.UiWheelOptions? options = null) -> Kiln.UiWheel?
+static Kiln.Ui.OpenWheelTree(System.Collections.Generic.IReadOnlyList<Kiln.UiWheelEntry!>! entries, System.Action<Kiln.UiWheelPick!>? onResult = null, Kiln.UiWheelOptions? options = null) -> Kiln.UiWheel?
 static Kiln.UiTableSort.operator !=(Kiln.UiTableSort left, Kiln.UiTableSort right) -> bool
 static Kiln.UiTableSort.operator ==(Kiln.UiTableSort left, Kiln.UiTableSort right) -> bool
 static Kiln.UiWheelEntry.operator !=(Kiln.UiWheelEntry? left, Kiln.UiWheelEntry? right) -> bool
