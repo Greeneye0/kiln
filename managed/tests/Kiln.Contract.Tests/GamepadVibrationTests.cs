@@ -14,6 +14,10 @@ namespace Kiln.Contract.Tests;
 
 public sealed unsafe class GamepadVibrationTests : FakeTableTest
 {
+    // The limits of the tests that hold a handler on another thread: it stays held for Held at most (a failed test never hangs
+    // the run), and what must not wait for it has Through. On a slow machine that comes late; held up, it never comes.
+    private static readonly TimeSpan Held = TimeSpan.FromSeconds(60), Through = TimeSpan.FromSeconds(30);
+
     private static readonly List<string> Calls = [];
     private static readonly object FlightGate = new();
     private static delegate* unmanaged[Cdecl]<AudioNative.Vibration*, void*, void> _fn;
@@ -24,6 +28,8 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
     private static bool _waitInFlight;
     private static int _unsubActive;
     private static int _maxConcurrentUnsubs;
+    private static readonly AsyncLocal<string?> Flow = new();  // stands for what flows with a mod's code (ModAttribution)
+    private static string? _unsubFlow;
     private static int _subscribeResult;
     private static int _playResult;
     private readonly AudioNative.Table* _audio;
@@ -100,7 +106,7 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
             {
                 if (_waitInFlight)
                 {
-                    var deadline = Environment.TickCount64 + 10_000;
+                    var deadline = Environment.TickCount64 + (long)Held.TotalMilliseconds;
                     while (_inFlight > 0)
                     {
                         var left = (int)(deadline - Environment.TickCount64);
@@ -115,6 +121,7 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
                     _activeHandle = 0;
                 }
             }
+            _unsubFlow = Flow.Value;
             lock (Calls) Calls.Add($"unsubscribe {h}");
             return 0;
         }
@@ -529,6 +536,19 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
     }
 
     [Fact]
+    public void The_unsubscribe_worker_does_not_run_as_the_mod_whose_Dispose_started_it()
+    {
+        var handler = Audio.OnGamepadVibration(_ => { });
+        _unsubFlow = "not called";
+        Flow.Value = "a mod";
+        try { handler.Dispose(); }
+        finally { Flow.Value = null; }
+        Assert.True(GamepadVibrations.WaitUnsubscribeIdleForTests());
+        Assert.Null(_unsubFlow);
+        Assert.Equal("unsubscribe 31", Got()[^1]);
+    }
+
+    [Fact]
     public void A_blocking_vibration_handler_does_not_block_Dispose_Retire_or_other_subscribers()
     {
         _waitInFlight = true;
@@ -544,7 +564,7 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
             subA = Audio.OnGamepadVibration(_ =>
             {
                 entered.Set();
-                if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("test did not release vibration handler");
+                if (!release.Wait(Held)) throw new TimeoutException("test did not release vibration handler");
             });
             HostAccess.Current = null;
 
@@ -557,7 +577,7 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
             soundThread.Start();
             try
             {
-                Assert.True(entered.Wait(TimeSpan.FromSeconds(5)), "sound thread did not enter vibration handler");
+                Assert.True(entered.Wait(Through), "sound thread did not enter vibration handler");
                 var bCalls = 0;
                 var tickDone = Task.Run(() =>
                 {
@@ -568,7 +588,7 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
                     try { subB = Audio.OnGamepadVibration(_ => Interlocked.Increment(ref bCalls)); }
                     finally { HostAccess.Current = null; }
                 });
-                Assert.True(tickDone.Wait(TimeSpan.FromSeconds(1)),
+                Assert.True(tickDone.Wait(Through),
                     "GamepadVibrations.Sync blocked the caller waiting on native UnsubscribeVibration");
                 Assert.True(GamepadVibrations.Subscribed);
                 // Delivering a sound now reaches mod B, not the retired/disposed mod A.
@@ -578,7 +598,7 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
             finally
             {
                 release.Set();
-                Assert.True(soundThread.Join(TimeSpan.FromSeconds(5)));
+                Assert.True(soundThread.Join(Through));
             }
             Assert.Null(sendError);
             subB?.Dispose();
@@ -609,7 +629,7 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
             Audio.OnGamepadVibration(_ =>
             {
                 entered.Set();
-                if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("test did not release vibration handler");
+                if (!release.Wait(Held)) throw new TimeoutException("test did not release vibration handler");
             });
             HostAccess.Current = null;
 
@@ -622,16 +642,16 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
             soundThread.Start();
             try
             {
-                Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
+                Assert.True(entered.Wait(Through));
                 var retireDone = Task.Run(() => modA.Retire());
-                Assert.True(retireDone.Wait(TimeSpan.FromSeconds(1)),
+                Assert.True(retireDone.Wait(Through),
                     "ModContext.Retire blocked in GamepadVibrations waiting on native UnsubscribeVibration");
                 Assert.Equal(0, GamepadVibrations.Count);
             }
             finally
             {
                 release.Set();
-                Assert.True(soundThread.Join(TimeSpan.FromSeconds(5)));
+                Assert.True(soundThread.Join(Through));
             }
             Assert.Null(sendError);
             Assert.True(GamepadVibrations.WaitUnsubscribeIdleForTests());

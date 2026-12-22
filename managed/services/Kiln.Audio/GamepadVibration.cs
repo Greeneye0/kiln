@@ -232,7 +232,8 @@ internal static unsafe class GamepadVibrations
                 }
             }
         }
-        if (startWorker) ThreadPool.QueueUserWorkItem(static _ => DrainUnsubscribes());
+        // Unsafe: the worker serves every mod, so it must not run as the one whose Dispose started it
+        if (startWorker) ThreadPool.UnsafeQueueUserWorkItem(static _ => DrainUnsubscribes(), null);
     }
 
     private static void DrainUnsubscribes()
@@ -341,7 +342,7 @@ internal static unsafe class GamepadVibrations
     }
 
     /// <summary>Tests: waits until any background native unsubscribes have drained.</summary>
-    internal static bool WaitUnsubscribeIdleForTests(int timeoutMs = 5000)
+    internal static bool WaitUnsubscribeIdleForTests(int timeoutMs = 30_000)
     {
         var deadline = Environment.TickCount64 + timeoutMs;
         lock (SyncLock)
