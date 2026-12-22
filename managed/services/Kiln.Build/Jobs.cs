@@ -447,7 +447,7 @@ public static partial class Build
     private static void EndJobs()
     {
         var pending = Jobs.ToArray();
-        Jobs.Clear();
+        Jobs.Clear(); _jobCursor = 0;  // the next server's first job goes first
         foreach (var job in pending) job.EndSession();
         EndHistory();
     }
