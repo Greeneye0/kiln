@@ -222,6 +222,9 @@ public sealed class AttachmentHandle
     public AttachmentSnapshot End() => Attachments.HandleOperation(this, null, end: true);
 
     internal AttachmentSnapshot ForceEnd() => Attachments.ForceEnd(this);
+
+    // The ride's exits (1.0): 0 as End, 1 safe fall, 2 let go (KILN_ATTACH_EXIT_*).
+    internal AttachmentSnapshot EndAs(uint exit) => Attachments.EndAs(this, exit);
 }
 
 /// <summary>Server-world attachments with generation checks and mod ownership.</summary>
@@ -331,6 +334,17 @@ public static unsafe class Attachments
         if (table == null || table->ForceEnd == null) return Refused(AttachmentReason.CapabilityLost);
         var state = AttachmentNative.Empty();
         return table->ForceEnd(owner.Owner, handle.Id, &state) == 0 ? state.Public() : Refused(AttachmentReason.CapabilityLost);
+    }
+
+    // End in a chosen way (1.0). Refused CapabilityLost where the table has no end_as; the relation then stays as it is.
+    internal static AttachmentSnapshot EndAs(AttachmentHandle handle, uint exit)
+    {
+        if (LiveCaller("AttachmentHandle.End", nameof(AttachmentHandle)) is not { } owner) return Refused(AttachmentReason.OwnerUnloaded);
+        if (owner.Owner != handle.Owner) return Refused(AttachmentReason.NotOwner);
+        var table = Services.Get<AttachmentNative.EndAsTable>(AttachmentNative.Service, 1);
+        if (table == null || table->EndAs == null) return Refused(AttachmentReason.CapabilityLost);
+        var state = AttachmentNative.Empty();
+        return table->EndAs(owner.Owner, handle.Id, exit, &state) == 0 ? state.Public() : Refused(AttachmentReason.CapabilityLost);
     }
 
     internal static bool CanForceEnd
@@ -479,6 +493,13 @@ internal static unsafe class AttachmentNative
     {
         public Table Prefix;
         public delegate* unmanaged[Cdecl]<ulong, ulong, State*, int> ForceEnd;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct EndAsTable
+    {
+        public ForceTable Force;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, uint, State*, int> EndAs;
     }
 
     internal static State Empty() => new() { Size = (uint)sizeof(State) };
