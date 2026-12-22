@@ -22,7 +22,7 @@ public enum GearValuesStatus
     Full = 2,
 
     /// <summary>The calling mod has unloaded or is unloading; nothing changed. Since 1.0.</summary>
-    Revoked = 3,
+    ModUnloaded = 3,
 }
 
 /// <summary>One item's values beyond its game components (<see cref="Items.ValuesOf"/>).</summary>
@@ -174,7 +174,7 @@ public static unsafe partial class Items
         return new GearValues(item, power, armor, kept?.BaseLevel, kept?.DurabilityMax, kept is not null && GearKeep.Keeper is not null);
     }
 
-    private static GearValuesResult LateScale(ItemInstanceRef item) => new(GearValuesStatus.Revoked, item, 1, 1, false, Unloaded);
+    private static GearValuesResult LateScale(ItemInstanceRef item) => new(GearValuesStatus.ModUnloaded, item, 1, 1, false, Unloaded);
 
     // A scale Kiln keeps through loads is part of a player's item: the unloading instance's own call writes it, as 33.23 did,
     // unless a newer instance of the mod runs (its items are that one's now).

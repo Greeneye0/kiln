@@ -12,7 +12,7 @@ public static unsafe partial class Routines
     private const string Anchors = BlockCapabilities.RoutineAnchors, Jobs = BlockCapabilities.RoutineJobs;
 
     /// <summary>Sets the place <paramref name="name"/> of <paramref name="npc"/> for the calling mod's routine: its
-    /// <see cref="GoToTask"/> windows that name it as their anchor, and its <see cref="JobTask"/> windows that name it as
+    /// <see cref="GoToTask"/> windows that name it as their place, and its <see cref="JobTask"/> windows that name it as
     /// their station when the mod defined no station of that name (<see cref="DefineStation"/>). Since 1.0.</summary>
     /// <remarks>A walk under way to the place turns to the new point at the next step; a villager who had arrived there, or
     /// works there, walks to it again. Setting the same point again changes nothing. The place stays until
@@ -92,6 +92,11 @@ public static unsafe partial class Routines
     /// <returns>True when it was taken; false when the villager is not at work under that invocation now (it was
     /// interrupted, the window ended, or the job was settled already: one result per job), its routine is not the
     /// calling mod's, or the calling mod already unloaded.</returns>
+    /// <param name="npc">The villager.</param>
+    /// <param name="invocation">The job task's invocation, from its task event.</param>
+    /// <param name="outcome">How the job ends.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="npc"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="outcome"/> is no outcome.</exception>
     /// <exception cref="KilnUnavailableException"><c>routines.jobs</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
     [TickThreadOnly, RequiresCapability(Jobs)]
@@ -153,6 +158,7 @@ public static unsafe partial class Routines
     /// <summary>Takes the calling mod's station <paramref name="name"/> away: its villagers' jobs end without their effect
     /// (a job whose effect has begun ends it), and its places are taken away. False when it had none of that name, or
     /// the calling mod already unloaded. Since 1.0.</summary>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
     /// <exception cref="KilnUnavailableException"><c>routines.jobs</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
     /// <seealso cref="Station"/>
@@ -160,8 +166,9 @@ public static unsafe partial class Routines
     [TickThreadOnly, RequiresCapability(Jobs)]
     public static bool RemoveStation(string name)
     {
+        ArgumentNullException.ThrowIfNull(name);
         if (Travel("Routines.RemoveStation", Jobs, RoutineNative.TravelJob) is not { } mod) return false;
-        return RoutineTravelDriver.Undefine(mod.Info.Id, name ?? "");
+        return RoutineTravelDriver.Undefine(mod.Info.Id, name);
     }
 
     // ---- read back ----------------------------------------------------------------------------------------------------
@@ -181,17 +188,19 @@ public static unsafe partial class Routines
     /// </remarks>
     /// <param name="npc">The villager.</param>
     /// <param name="name">The place's name, as SetPlace took it.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="npc"/> or <paramref name="name"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
     [TickThreadOnly]
     public static RoutinePlace? PlaceOf(Villager npc, string name)
     {
         ArgumentNullException.ThrowIfNull(npc);
-        var mod = Reader("Routines.PlaceOf");
-        return name == null || mod == null ? null : RoutineTravelDriver.PlaceOf(mod, npc.NpcId, name);
+        ArgumentNullException.ThrowIfNull(name);
+        return Reader("Routines.PlaceOf") is { } mod ? RoutineTravelDriver.PlaceOf(mod, npc.NpcId, name) : null;
     }
 
     /// <summary>Every place the calling mod set on <paramref name="npc"/>, by name (as <see cref="PlaceOf"/> reads each).
     /// Empty when it set none, or no world runs. A new dictionary each call. Since 1.0.</summary>
+    /// <exception cref="ArgumentNullException"><paramref name="npc"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
     [TickThreadOnly]
     public static IReadOnlyDictionary<string, RoutinePlace> Places(Villager npc)
@@ -206,12 +215,13 @@ public static unsafe partial class Routines
     /// the next). Since 1.0.</summary>
     /// <remarks>A copy: changing its lists changes nothing in Kiln. Another mod's station of the same name is not this
     /// one. Needs no capability (null without <c>routines.jobs</c>).</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
     [TickThreadOnly]
     public static RoutineStation? Station(string name)
     {
-        var mod = Reader("Routines.Station");
-        return name == null || mod == null ? null : RoutineTravelDriver.StationOf(mod, name);
+        ArgumentNullException.ThrowIfNull(name);
+        return Reader("Routines.Station") is { } mod ? RoutineTravelDriver.StationOf(mod, name) : null;
     }
 
     /// <summary>Every station of the calling mod, by name (as <see cref="Station"/> reads each). Empty when it defined
@@ -280,10 +290,12 @@ public static unsafe partial class Routines
 /// <summary>A place of a villager as <see cref="Routines.SetPlace(Villager, string, WorldPosition)"/> or
 /// <see cref="Routines.SetPlace(Villager, string, EntityId)"/> set it (<see cref="Routines.PlaceOf"/>): a point, or the
 /// entity it follows. Since 1.0.</summary>
-/// <param name="At">The point it was set to; null when it follows an entity.</param>
-/// <param name="Target">The entity it follows, as SetPlace took it; <see cref="EntityId.None"/> for a point.</param>
-public readonly record struct RoutinePlace(WorldPosition? At, EntityId Target)
+public sealed record RoutinePlace
 {
+    /// <summary>The point it was set to; null when it follows an entity.</summary>
+    public WorldPosition? At { get; init; }
+    /// <summary>The entity it follows, as SetPlace took it; <see cref="EntityId.None"/> for a point.</summary>
+    public EntityId Target { get; init; }
     /// <summary>"Point (10.0, 0.0, 5.0)" or "Follows entity 42". Never null or empty.</summary>
     public string DisplayName => At is { } p ? $"Point {p}" : $"Follows entity {Target.Value}";
 }
@@ -334,15 +346,22 @@ public readonly record struct RoutineRoom(EntityId Inventory, int Slots, Invento
 }
 
 /// <summary>One job of a station, as its <see cref="RoutineStation.Work"/> gets it. Since 1.0.</summary>
-/// <param name="Id">The job's id: the same for its replay after a restart. Use it as the request id of the effect.</param>
-/// <param name="NpcId">The villager.</param>
-/// <param name="Station">The station's name.</param>
-/// <param name="Spot">The index of the spot he worked at.</param>
-/// <param name="Invocation">The job task's invocation; 0 on a replay (that task was the earlier session's).</param>
-/// <param name="Replay">The effect began before a restart (or the station's mod's reload) and did not end: it may
-/// already be in the world.</param>
-public sealed record RoutineJob(Guid Id, uint NpcId, string Station, int Spot, ulong Invocation, bool Replay)
+public sealed record RoutineJob
 {
+    /// <summary>The job's id: the same for its replay after a restart. Use it as the request id of the effect.</summary>
+    public required Guid Id { get; init; }
+    /// <summary>The villager.</summary>
+    public required uint NpcId { get; init; }
+    /// <summary>The station's name.</summary>
+    public required string Station { get; init; }
+    /// <summary>The index in <see cref="RoutineStation.Spots"/> of the spot he worked at.</summary>
+    public int Spot { get; init; }
+    /// <summary>The job task's invocation (<see cref="RoutineTaskChangedEvent.Invocation"/>); 0 on a replay (that task was
+    /// the earlier session's).</summary>
+    public ulong Invocation { get; init; }
+    /// <summary>The effect began before a restart (or the station's mod's reload) and did not end: it may already be in the
+    /// world.</summary>
+    public bool Replay { get; init; }
     /// <summary>"Job at mill". Never null or empty.</summary>
     public string DisplayName => $"Job at {(string.IsNullOrEmpty(Station) ? "a station" : Station)}";
 }

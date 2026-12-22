@@ -139,6 +139,8 @@ public static class StationMenus
     /// the layout as defined: a recipe the store left out later because it went from the game (at a content change) is still
     /// listed. Another mod's layer of the same key is not this one (<see cref="Layers"/> lists every mod's). Needs no
     /// capability: without <c>stationmenus.store</c> nothing was defined, and it answers null.</remarks>
+    /// <param name="key">The layout's key in the calling mod.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="key"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
     [TickThreadOnly]
     public static StationMenuLayer? Find(string key) => StationMenuRuntime.Find(key);

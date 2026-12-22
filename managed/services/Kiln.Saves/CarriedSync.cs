@@ -681,7 +681,7 @@ internal static class CarriedSync
             if (why is null) proven.Add((now!.Value, entries));
             else left.AddRange(entries.Select(e => (e, why)));
         }
-        var candidates = proven.SelectMany(p => p.Entries.Select(e => new CarriedCandidate(p.Item.Ref, e.Mod, e.Key, e.Json))).ToList();
+        var candidates = proven.SelectMany(p => p.Entries.Select(e => new CarriedItemValue(p.Item.Ref, e.Mod, e.Key, e.Json))).ToList();
         var (display, source) = Names(v);
         if (Events.HasSubscribers<CarriedItemsImportingEvent>())
         {
@@ -723,14 +723,14 @@ internal static class CarriedSync
             Decide(v, CarriedVerdict.Refused, $"{left.Count} of its value(s) cannot go on their items and {notKept}; nothing of it is taken", participates: false);
             return;
         }
-        var applied = new List<CarriedCandidate>();
+        var applied = new List<CarriedItemValue>();
         foreach (var (item, entries, listed, _) in put)
         {
             foreach (var e in entries)
             {
                 if (store.Instances.PutCarried(item.Ref, e.Mod, e.Key, e.Json) is { } why)
                     SavesRuntime.Log(LogLevel.Warn, $"carried: {v}: {e} was checked and still not attached: {why}");
-                else applied.Add(new CarriedCandidate(item.Ref, e.Mod, e.Key, e.Json));
+                else applied.Add(new CarriedItemValue(item.Ref, e.Mod, e.Key, e.Json));
             }
             foreach (var (mod, key) in store.Instances.CarriedKeysOf(item.Ref).ToArray())
                 if (!listed.Contains((mod, key))) store.Instances.PutCarried(item.Ref, mod, key, null);
@@ -1177,20 +1177,21 @@ internal static class CarriedSync
     }
 }
 
-/// <summary>One carried value a player's Kiln offered, on the item it would go to (Persist.Carried). Since 1.0.0.</summary>
+/// <summary>One carried value of a player's snapshot (<see cref="Persist.Carried"/>) and the item it is for: one that would
+/// go on the item (<see cref="CarriedItemsImportingEvent.Values"/>), or one now on it
+/// (<see cref="CarriedItemsImportedEvent.Applied"/>). Since 1.0.0.</summary>
 [ServerOnly]
-public sealed class CarriedCandidate
+public sealed class CarriedItemValue
 {
-    internal CarriedCandidate(ItemInstanceRef item, string mod, string key, string json)
+    internal CarriedItemValue(ItemInstanceRef item, string mod, string key, string json)
     {
         Item = item;
         Mod = mod;
         Key = key;
         Json = json;
-        DisplayName = $"{mod}:{key} on item {item.Item}";
     }
 
-    /// <summary>The live item in the player's inventory the value goes to.</summary>
+    /// <summary>The live item in the player's inventory the value is for.</summary>
     public ItemInstanceRef Item { get; }
 
     /// <summary>The id of the mod that declared the key.</summary>
@@ -1202,13 +1203,15 @@ public sealed class CarriedCandidate
     /// <summary>The value as JSON, as the player's Kiln offered it (editable there: check it).</summary>
     public string Json { get; }
 
-    /// <summary>"mod:key on item id". Never null or empty.</summary>
-    public string DisplayName { get; }
+    /// <summary>Whose value and on what: "&lt;mod's name&gt;: &lt;key&gt; on &lt;item's name&gt;", the mod's id when it has no
+    /// name here, and the item by the name players see, never by its id ("Ada's Swords: kills on Rusty Sword"). Never
+    /// null or empty.</summary>
+    public string DisplayName => $"{NamedCodeInfo.HolderOf(Mod)}: {Key} on {ItemNames.Of(Item.Item).Name}";
 
-    /// <summary>Always <see cref="DisplayNameSource.Derived"/>: Kiln made the name from the key and the item id.</summary>
-    public DisplayNameSource DisplayNameSource => DisplayNameSource.Derived;
+    /// <summary>Where the item's name in it comes from.</summary>
+    public DisplayNameSource DisplayNameSource => ItemNames.Of(Item.Item).Source;
 
-    /// <summary>The <see cref="DisplayName"/>: "mod:key on item id".</summary>
+    /// <summary>The <see cref="DisplayName"/>.</summary>
     public override string ToString() => DisplayName;
 }
 
@@ -1221,7 +1224,7 @@ public sealed class CarriedCandidate
 public sealed class CarriedItemsImportingEvent : CancelableEvent
 {
     internal CarriedItemsImportingEvent(CharacterKey character, EntityId player, string displayName, DisplayNameSource source, ulong revision,
-        ulong worldRevision, List<CarriedCandidate> values)
+        ulong worldRevision, List<CarriedItemValue> values)
     {
         Character = character;
         Player = player;
@@ -1253,7 +1256,7 @@ public sealed class CarriedItemsImportingEvent : CancelableEvent
 
     /// <summary>The values that would go on items now. Values of items that changed, of look-alikes or of places the join
     /// did not rebuild are not here: they are kept on this world, not attached.</summary>
-    public IReadOnlyList<CarriedCandidate> Values { get; }
+    public IReadOnlyList<CarriedItemValue> Values { get; }
 
     /// <summary>Shown in the log and sent to the player's Kiln when canceled.</summary>
     public string Reason { get; set; } = "canceled by a handler";
@@ -1265,7 +1268,7 @@ public sealed class CarriedItemsImportingEvent : CancelableEvent
 public sealed class CarriedItemsImportedEvent : KilnEvent
 {
     internal CarriedItemsImportedEvent(CharacterKey character, EntityId player, string displayName, DisplayNameSource source, ulong revision,
-        List<CarriedCandidate> applied, int kept)
+        List<CarriedItemValue> applied, int kept)
     {
         Character = character;
         Player = player;
@@ -1292,8 +1295,9 @@ public sealed class CarriedItemsImportedEvent : KilnEvent
     public ulong Revision { get; }
 
     /// <summary>The values now on items.</summary>
-    public IReadOnlyList<CarriedCandidate> Applied { get; }
+    public IReadOnlyList<CarriedItemValue> Applied { get; }
 
-    /// <summary>Values of the snapshot kept on this world for inspection, not attached (InstanceData.CarriedStatus counts them).</summary>
+    /// <summary>How many values of the snapshot were not attached: this world keeps them for inspection
+    /// (<see cref="CarriedItemStatus.ParkedCount"/> counts the kept offers, not their values).</summary>
     public int Kept { get; }
 }

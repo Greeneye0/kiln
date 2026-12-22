@@ -54,6 +54,7 @@ var day = Blocks.Define("day", new RoutineBlock
     Fallback = new IdleTask(),
 });
 var result = await Routines.Assign(villager, day);
+if (!result.Ok) Log.Warn($"no routine: {result.Reason}");
 ```
 
 The same in `blocks/*.json`:
@@ -82,7 +83,7 @@ A plan from data is found by name: `Blocks.Find("day", "<mod>") as BlockHandle<R
 |---|---|
 | `RoutineBlock` | `Version` (uint, default 1), `Was` (the name it had before a rename), `Windows` (at most 64), `Fallback` (default `VanillaTask`) |
 | `RoutineWindow(StartMinute, EndMinute, Task, Priority = 0, AllDay = false)` | minutes of the game day, 0..1439 (0 is midnight); end-exclusive; a start after the end runs over midnight; start = end is refused except `AllDay` with 0 and 0 |
-| Tasks | `VanillaTask` (the game's own choice: its sleep check, its social targets, its weighted pick), `IdleTask` (stand, for the game's own idle time), `RoamTask` (walk around home, by the villager's own range), `SleepTask` (the game's own sleep, see below), `SitTask` (find a seat nearby and sit), `InspectTask` (find something nearby to look at or work on). None takes a value |
+| Tasks | `VanillaTask` (the game's own choice: its sleep check, its social targets, its weighted pick), `IdleTask` (stand, for the game's own idle time), `RoamTask` (walk around home, by the villager's own range), `SleepTask` (the game's own sleep, see below), `SitTask` (find a seat nearby and sit), `InspectTask` (find something nearby to look at or work on): none takes a value. Since 1.0 also `new GoToTask { Place = "market", Radius = 3, Height = 1.5 }` and `new JobTask { Station = "mill", Radius = 2, Height = 1.5, Minutes = 30 }` ([travel and jobs](#travel-and-jobs-since-10)) |
 
 **Which window.** At each decision the villager takes the window with the highest priority among the windows that
 cover the game minute; equal priorities go to the window written first. A minute no window covers runs the
@@ -95,7 +96,7 @@ in range (about 150 m), and a routine changes nothing while it is paused. It pic
 What is wrong with a plan throws `BlockError` (an `ArgumentException`) at `Blocks.Define` or when its JSON file is
 read: more than 64 windows, a minute outside 0..1439, start = end without `AllDay`, `Version` 0, a `Was` that is not
 a local name, a fallback other than vanilla, idle or roam, and in JSON a `duration` or `radius` of an idle or roam.
-Since 1.0 a `goTo` takes `anchor`, `radius` and `height` (metres), a `job` takes `station`, `radius`, `height` and
+Since 1.0 a `goTo` takes `place`, `radius` and `height` (metres), a `job` takes `station`, `radius`, `height` and
 `minutes`, all of them, once: a place's name that is not a local name, a radius or height not above 0 or above
 2147483.647 m, or minutes under 0 are refused. On the wire they are whole millimetres (`radiusMm`, `heightMm`) and
 `workMinutes`, and they are part of the plan's hash: another radius is another plan.
@@ -121,11 +122,36 @@ walk, and a player's or a mod's GoTo, Reset, `HoldAt` or `Follow` still suspends
 
 | Call | Does |
 |---|---|
-| `Routines.SetPlace(Villager, name, WorldPosition)` | sets the calling mod's place `name` for that villager: its `goTo` windows that name it as their anchor, and its `job` windows that name it as their station when the mod defined no station of that name. The same point again changes nothing |
+| `Routines.SetPlace(Villager, name, WorldPosition)` | sets the calling mod's place `name` for that villager: its `goTo` windows that name it as their place, and its `job` windows that name it as their station when the mod defined no station of that name. The same point again changes nothing |
 | `Routines.SetPlace(Villager, name, EntityId)` | tracks the captured entity. Distant horizontal changes up to half the smallest applicable radius are batched. Height changes and nearby movements update the point immediately. A missing target or different spawn stamp gives `TargetGone` |
 | `Routines.ClearPlace(Villager, name)` | takes it away: a task that needs it is refused `PlaceMissing`, a walk to it or a stay at it ends |
 | `Routines.SettleJob(Villager, invocation, RoutineJobOutcome)` | ends the job task at work under that invocation (from its `Working` task event): `Done` completes it, `Failed`, `NoIngredients`, `NoOutputSpace` refuse it with that reason. One result per job; false when he is not at work under it |
 | `Routines.DefineStation(name, RoutineStation)` / `RemoveStation(name)` | the calling mod's station for its `job` windows: spots, the stock and room each job reserves, and the job's effect |
+
+```csharp
+// once, in OnLoad: the miller works by day and walks to the market in the evening
+var day = Blocks.Define("millers-day", new RoutineBlock
+{
+    Windows =
+    [
+        new RoutineWindow(6 * 60, 18 * 60, new JobTask { Station = "mill", Radius = 2, Height = 1.5, Minutes = 30 }),
+        new RoutineWindow(18 * 60, 21 * 60, new GoToTask { Place = "market", Radius = 3, Height = 1.5 }),
+    ],
+});
+
+// in every world, on the tick thread
+if (!Capabilities.Is("routines.decisions") || !Capabilities.Is("routines.anchors") || !Capabilities.Is("routines.jobs")) return;
+Routines.SetPlace(miller, "market", market);
+Routines.DefineStation("mill", new RoutineStation
+{
+    Spots = [millstone],
+    Needs = [new RoutineStock(chest, grain, 5)],
+    Room = [new RoutineRoom(shelf, 1)],
+    Work = Grind,  // Task<RoutineJobOutcome> Grind(RoutineJob job): the one effect of a job, with job.Id as its request id
+});
+var result = await Routines.Assign(miller, day);
+if (!result.Ok) Log.Warn($"no routine for the miller: {result.Reason}");
+```
 
 **Arrival.** On the server tick, Kiln resolves one live villager for the roster id and checks the server session,
 entity generation, current schedule window, `CurrentTransform` and `TeleportCount`. A missing read suspends
@@ -222,7 +248,7 @@ answer null or empty):
 
 - `Routines.SetPlace(villager, name, …)` / `ClearPlace` → `Routines.PlaceOf(villager, name)`: a `RoutinePlace` with the
   point (`At`) or the entity it follows (`Target`), as SetPlace took it; null when the mod has no place of that name on
-  him. `Routines.Places(villager)` lists them all by name.
+  him. `Routines.Places(villager)` lists them all by name. A null villager or name throws `ArgumentNullException`.
 - `Routines.DefineStation(name, station)` / `RemoveStation` → `Routines.Station(name)`: the `RoutineStation` as it was
   defined (a copy); `Routines.Stations` lists them all by name.
 

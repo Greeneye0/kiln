@@ -1497,7 +1497,7 @@ if (Build.StructuresAvailable)                                               // 
 world before), `Ok` (`Placed || AlreadyPlaced`), `Record`, `Paste` (the `PasteResult`), `Refusal` and `Reason`.
 `StructureRefusal`: `None`, `UnknownStructure`, `NoPosition` (no `at` and none given), `WorldNotRunning`, `Busy` (it is
 being placed now), `ModNotLoaded` (also when the mod unloaded while it was placed), `PasteFailed` (`Reason` says why:
-the paste's refusal, props that could not be placed, an exception).
+the paste's refusal, props that could not be placed, an exception), `ModUnloaded` (a call of a mod that already unloaded; since 1.0).
 
 Members other than `StructuresAvailable` run on the tick thread and throw `KilnUnavailableException`
 (`build.structures`) when the row is off; a blank id or event name is an `ArgumentException`. The PlaceOnce key

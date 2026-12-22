@@ -534,16 +534,16 @@ public sealed unsafe class ItemsLateCallTests : IDisposable
     // ---- gear multipliers (saved) ----
 
     [Fact]
-    public void A_late_gear_scale_writes_nothing_and_answers_revoked()
+    public void A_late_gear_scale_writes_nothing_and_answers_ModUnloaded()
     {
         var mod = Mod("late-scale", 120);
         mod.Retire();
         foreach (var call in new Func<GearValuesResult>[] { () => Items.SetPower(Blade, 1.5), () => Items.SetArmor(Blade, 0.5) })
         {
-            Assert.Equal("Revoked", Under(mod, null, () => call().Status.ToString()));
+            Assert.Equal("ModUnloaded", Under(mod, null, () => call().Status.ToString()));
             string? onWorker = null;
             LateCalls.LateCall(mod, () => onWorker = Try(() => call().Status.ToString()), State, LateCallShapes.NullUnderFlow);
-            Assert.Equal("Revoked", onWorker);
+            Assert.Equal("ModUnloaded", onWorker);
         }
         Assert.Empty(_keeper.Kept);
         Assert.DoesNotContain("scale", State());
@@ -559,7 +559,7 @@ public sealed unsafe class ItemsLateCallTests : IDisposable
         Assert.Equal(1.5, _keeper.Kept[Blade].Power);
         var next = Mod("retired-scale", 122);
         ModContext.TrackLive(next);
-        Assert.Equal("Revoked", Under(mod, mod, () => Items.SetPower(Blade, 2).Status.ToString()));
+        Assert.Equal("ModUnloaded", Under(mod, mod, () => Items.SetPower(Blade, 2).Status.ToString()));
         Assert.Equal(1.5, _keeper.Kept[Blade].Power);
         next.Retire();
     }

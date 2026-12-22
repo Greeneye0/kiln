@@ -36,6 +36,7 @@ Kiln.OverlayState
 Kiln.OverlayState.<Clone>$() -> Kiln.OverlayState!
 Kiln.OverlayState.CurrentStrength.get -> float
 Kiln.OverlayState.CurrentStrength.init -> void
+Kiln.OverlayState.DisplayName.get -> string!
 Kiln.OverlayState.Equals(Kiln.OverlayState? other) -> bool
 Kiln.OverlayState.FadeRemaining.get -> float
 Kiln.OverlayState.FadeRemaining.init -> void
@@ -43,9 +44,11 @@ Kiln.OverlayState.Key.get -> string!
 Kiln.OverlayState.Key.init -> void
 Kiln.OverlayState.Layer.get -> Kiln.OverlayLayer!
 Kiln.OverlayState.Layer.init -> void
+Kiln.OverlayState.Mine.get -> bool
+Kiln.OverlayState.Mine.init -> void
+Kiln.OverlayState.Mod.get -> string!
+Kiln.OverlayState.Mod.init -> void
 Kiln.OverlayState.OverlayState() -> void
-Kiln.OverlayState.Owner.get -> string!
-Kiln.OverlayState.Owner.init -> void
 override Kiln.OverlayLayer.Equals(object? obj) -> bool
 override Kiln.OverlayLayer.GetHashCode() -> int
 override Kiln.OverlayLayer.ToString() -> string!

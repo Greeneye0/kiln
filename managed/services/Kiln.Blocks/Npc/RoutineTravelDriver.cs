@@ -243,8 +243,8 @@ internal static unsafe class RoutineTravelDriver
     {
         if (!WorldLive) return null;
         var key = (mod, npcId, name);
-        if (Follows.TryGetValue(key, out var f)) return new RoutinePlace(null, f.Entity);
-        return Points.TryGetValue(key, out var p) ? new RoutinePlace(p, EntityId.None) : null;
+        if (Follows.TryGetValue(key, out var f)) return new RoutinePlace { Target = f.Entity };
+        return Points.TryGetValue(key, out var p) ? new RoutinePlace { At = p } : null;
     }
 
     /// <summary>Every place SetPlace set for (mod, villager), by name.</summary>
@@ -253,9 +253,9 @@ internal static unsafe class RoutineTravelDriver
         var places = new Dictionary<string, RoutinePlace>(StringComparer.Ordinal);
         if (!WorldLive) return places;
         foreach (var (key, f) in Follows)
-            if (key.Mod == mod && key.Npc == npcId) places[key.Name] = new RoutinePlace(null, f.Entity);
+            if (key.Mod == mod && key.Npc == npcId) places[key.Name] = new RoutinePlace { Target = f.Entity };
         foreach (var (key, p) in Points)
-            if (key.Mod == mod && key.Npc == npcId) places[key.Name] = new RoutinePlace(p, EntityId.None);
+            if (key.Mod == mod && key.Npc == npcId) places[key.Name] = new RoutinePlace { At = p };
         return places;
     }
 
@@ -672,7 +672,7 @@ internal static unsafe class RoutineTravelDriver
             Holds.Add(j.Hold);
         }
         Effects.Add(j);  // before entering mod code: Work may replace its own station or start a reload
-        var job = new RoutineJob(j.Id, j.NpcId, j.Station.Name, j.Spot, j.Invocation, replay);
+        var job = new RoutineJob { Id = j.Id, NpcId = j.NpcId, Station = j.Station.Name, Spot = j.Spot, Invocation = j.Invocation, Replay = replay };
         var previous = ModAttribution.Capture();
         previous.SwitchToScheduled(mod);
         try

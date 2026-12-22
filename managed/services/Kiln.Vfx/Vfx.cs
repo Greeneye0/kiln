@@ -842,8 +842,8 @@ public static unsafe partial class Vfx
     /// <summary>The handle's state. Client: kiln.vfx's. Server (since 1.0, a relayed handle): as the server knows it,
     /// <see cref="VfxState.Playing"/> until <see cref="Stop"/>, its mod unloading, its hosted world closing
     /// (<see cref="VfxEndReason.WorldEnded"/>) or its lifetime (60 s for a one-shot without one: the server has no VFX to ask its
-    /// length), then <see cref="VfxState.Stopped"/> for 60 s (sooner past 2,048 records, which
-    /// drop the ended ones first), then <see cref="VfxState.None"/>; <see cref="VfxState.None"/> as well for a late call of a mod
+    /// length), then <see cref="VfxState.Stopped"/> for 60 s (less when the server relayed so many effects that it holds more
+    /// than 32,768: the ended ones go first), then <see cref="VfxState.None"/>; <see cref="VfxState.None"/> as well for a late call of a mod
     /// that has unloaded. Any thread.</summary>
     /// <seealso cref="Stop"/>
     [AnyThread]
