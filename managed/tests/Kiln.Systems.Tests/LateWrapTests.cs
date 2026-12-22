@@ -29,6 +29,8 @@ public sealed class LateWrapTests
         var flow = ModAttribution.Enter(mod);
         try { made = Systems.Wrap("fuel_setup"); }
         finally { ModAttribution.Restore(flow); }
+        // not made, with a reason to log, and still a wrap for code that uses it unasked
+        Assert.Equal((false, "the calling mod has unloaded"), (made.Ok, made.Reason));
         var wrap = made.Wrap!;
         wrap.After(static (ref Slice s) => { });
         Assert.Equal(WrapState.Removed, wrap.State);
@@ -52,7 +54,7 @@ public sealed class LateWrapTests
         LateCalls.LateCall(mod, () =>
         {
             var made = Systems.Wrap<FuelView>();
-            Assert.True(made.Ok, made.Reason);
+            Assert.Equal((false, "the calling mod has unloaded"), (made.Ok, made.Reason));
             var wrap = made.Wrap!;
             wrap.BeforeEach(static (ref FuelView v) => { });
             wrap.AroundEach(static (in FuelView v) => 0, static (ref FuelView v, in int before) => { });

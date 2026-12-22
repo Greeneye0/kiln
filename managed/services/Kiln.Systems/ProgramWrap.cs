@@ -104,7 +104,11 @@ public sealed unsafe class ProgramWrap : IDisposable
         _inert = _disposed = true;
     }
 
+    internal const string Unloaded = "the calling mod has unloaded";
+
     internal static ProgramWrap Inert(string program, WrapOptions options) => new(program, options);
+
+    internal bool IsInert => _inert;
 
     /// <summary>The program's name.</summary>
     public string Program { get; }
@@ -183,7 +187,7 @@ public sealed unsafe class ProgramWrap : IDisposable
     public WrapResult<ProgramWrap> Replace(SliceHandler handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        if (_inert) return new WrapResult<ProgramWrap>(false, "the calling mod has unloaded", null);
+        if (_inert) return new WrapResult<ProgramWrap>(false, Unloaded, null);
         Services.RequireTickThread("ProgramWrap.Replace");
         if (World == WorldKind.Prediction)  // kiln.world takes Before and After there (since 0.2.0-dev.29.18)
             return new WrapResult<ProgramWrap>(false, $"{Program}: a prediction wrap has no Replace (Before and After only)", null);
