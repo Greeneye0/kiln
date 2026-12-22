@@ -620,7 +620,8 @@ internal sealed partial class EffectEmitter
         if (vfx.Seconds is { } said) return Math.Max(said, VfxData.ShortestCarrier);
         if (!vfx.Name.StartsWith("game:", StringComparison.Ordinal) && !Guid.TryParse(vfx.Name, out _) && _ctx.Find(vfx.Name, $"{path}.vfx") is BlockHandle<VfxBlock> own)
         {
-            var (stop, loops) = VfxTiming.Of(own.Block);
+            var speed = VfxData.BlockValues(vfx).GetValueOrDefault("speed").Value is float s && float.IsFinite(s) ? s : 1;
+            var (stop, loops) = VfxTiming.Of(own.Block, speed);
             if (!loops) return Math.Max(stop, VfxData.ShortestCarrier);
         }
         throw new BlockError(_ctx.Block, $"{path}.vfx.seconds", "a looping VFX needs seconds: how long one play lasts (a game VFX's own length is only known in the players' games)");

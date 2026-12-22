@@ -59,7 +59,8 @@ const KilnAssetsApi* g_assets = nullptr;
 std::mutex g_mu;  // the state below, after on_ready
 struct Built {
     uint64_t definition = 0;  // a hash of the block's JSON
-    int64_t one_shot_ns = 0;  // 0: runs until stopped
+    bool one_shot = false;    // it ends by itself, after `length`; else it runs until stopped
+    kvb::PlayLength length;
     std::string name;         // <mod>:<block>, for messages
     uint64_t served = 0;      // a VFX: a hash of the VfxResource bytes kiln.assets serves
     uint32_t served_size = 0;
@@ -1298,13 +1299,13 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         {
             std::lock_guard lk(g_mu);
             for (const kvb::BuiltBlock& b : r.blocks) {
-                g_built[b.guid] = Built{b.definition, b.loops ? 0 : static_cast<int64_t>(static_cast<double>(b.stop_after) * 1e9), b.mod + ":" + b.name};
+                g_built[b.guid] = Built{b.definition, !b.loops, b.length, b.mod + ":" + b.name};
                 g_built[b.guid].decals = b.decals != 0;
             }
             for (const kvb::BuiltMaterialBlock& m : r.materials) {
                 // Replacements share the game material's GUID across mods: they are known by mod and GUID.
                 if (m.replaces) g_reskin_defs[{m.mod, m.guid}] = m.definition;
-                else g_built[m.guid] = Built{m.definition, 0, m.mod + ":" + m.name};
+                else g_built[m.guid] = Built{m.definition, false, {}, m.mod + ":" + m.name};
                 if (m.effect == kvb::kEffectGrid) {
                     g_surface_tags[{m.mod, m.name}] = SurfaceServed{m.definition, m.tag, m.hook && !r.surface_module.empty(), m.hook_hash};
                     g_next_surface_tag = std::max(g_next_surface_tag, m.tag + 1);
@@ -1607,12 +1608,12 @@ bool build_refuses(const uint8_t guid[16]) {
     return g_off.load(std::memory_order_acquire) || (g_decals_off.load(std::memory_order_acquire) && it->second.decals);
 }
 
-int64_t build_one_shot_ns(const uint8_t guid[16]) {
+int64_t build_one_shot_ns(const uint8_t guid[16], float speed) {
     kvb::Guid g;
     std::memcpy(g.b, guid, 16);
     std::lock_guard lk(g_mu);
     const auto it = g_built.find(g);
-    return it == g_built.end() ? 0 : it->second.one_shot_ns;
+    return it == g_built.end() || !it->second.one_shot ? 0 : static_cast<int64_t>(static_cast<double>(it->second.length.at(speed)) * 1e9);
 }
 
 bool build_has_decals(const uint8_t guid[16]) {

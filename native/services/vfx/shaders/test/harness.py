@@ -386,10 +386,10 @@ def _defs():
 P = _defs()
 
 
-def emitter_block(duration=0.0, delay=0.0, rate=0.0, burst=0, loop=False, child_state=None):
+def emitter_block(duration=0.0, delay=0.0, rate=0.0, burst=0, loop=False, child_state=None, speed_time=False):
     b = bytearray(P["KE_BLOCK_SIZE"])
     struct.pack_into("<I", b, P["KE_VERSION"], P["KILN_VFX_ABI"])
-    struct.pack_into("<I", b, P["KE_FLAGS"], P["KE_FLAG_LOOP"] if loop else 0)
+    struct.pack_into("<I", b, P["KE_FLAGS"], (P["KE_FLAG_LOOP"] if loop else 0) | (P["KE_FLAG_SPEED_TIME"] if speed_time else 0))
     struct.pack_into("<f", b, P["KE_DURATION"], duration)
     struct.pack_into("<f", b, P["KE_DELAY"], delay)
     struct.pack_into("<f", b, P["KE_RATE"], rate)
