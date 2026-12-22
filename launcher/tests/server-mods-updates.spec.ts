@@ -28,6 +28,13 @@ async function open(page: Page, route: string, query = "") {
   if (await page.evaluate((r) => location.hash !== `#${r}`, route)) await page.evaluate((r) => { location.hash = `#${r}`; }, route);
 }
 const go = (page: Page, route: string) => page.evaluate((r) => { location.hash = `#${r}`; }, route);
+/** Leaves a server's page and opens `route`, so that it reads the server again. (Of two moves at once a busy page draws
+ *  only the last: it would never have closed.) */
+async function reopen(page: Page, route: string) {
+  await go(page, "/servers");
+  await expect(page.getByTestId("rented-open")).toBeVisible();
+  await go(page, route);
+}
 
 type Ref = { kind: string; id: string; version: string; hash: string };
 type Mocks = {
@@ -368,8 +375,7 @@ test("(review 3) a rented server: a dropped version of a copy that changes chara
       effects: { changesCharacters: "It gives every joining character the host's hearth." } });
   });
   // the page reads the server again when it opens
-  await go(page, "/servers");
-  await go(page, `/servers/${encodeURIComponent(id)}`);
+  await reopen(page, `/servers/${encodeURIComponent(id)}`);
   await expect(page.locator("li[data-folder=hearth-bond]")).toBeVisible({ timeout: 8000 });
   const dt = await page.evaluateHandle(() => { const x = new DataTransfer(); x.items.add(new File(["x"], "hearth-bond.zip")); return x; });
   await page.getByTestId("rented-dropzone").dispatchEvent("dragover", { dataTransfer: dt });
@@ -408,8 +414,7 @@ test("a rented server's Mods card shows the same marks, and Update plans the cha
     for (const r of [guard, tide]) m.rentedMod(decodeURIComponent(sid), { id: r.id, version: r.version, folder: r.id, enabled: true, clients: null, state: null, kind: "kiln", source: r });
   });
   // the page reads the server again when it opens
-  await go(page, "/servers");
-  await go(page, `/servers/${encodeURIComponent(id)}`);
+  await reopen(page, `/servers/${encodeURIComponent(id)}`);
   const guard = page.locator("li[data-folder=isle-guard]");
   await expect(guard.locator('[data-update-mark="library"]')).toHaveText("Update 1.1.0", { timeout: 8000 });
   await expect(page.locator("li[data-folder=tide-clock] [data-update-mark]")).toHaveCount(0);
@@ -463,8 +468,7 @@ const spilling = (page: Page) => page.getByTestId("server-pane").evaluate((pane)
  *  when it opens. */
 async function restart(page: Page, server: string, notLoaded: string[] = [], quiet: string[] = []) {
   await page.evaluate(([s, n, q]) => (window as unknown as Win).__kilnInstallMock.server.restart(s, n, q), [server, notLoaded, quiet] as const);
-  await go(page, "/servers");
-  await go(page, `/servers/${server}/mods`);
+  await reopen(page, `/servers/${server}/mods`);
 }
 
 /** The server's copy of a mod is one its players need too. */
@@ -667,8 +671,7 @@ test("a server that does not answer, is too old, or will not take it: one senten
     await expect(guard.getByTestId("row-pending")).toHaveCount(0);
   }
   // and above the list, when the page is read again
-  await go(page, "/servers");
-  await go(page, "/servers/lab/mods");
+  await reopen(page, "/servers/lab/mods");
   await expect(page.getByTestId("server-problem")).toContainText(said.silent);
   await expect(page.getByTestId("server-problem")).toContainText("mock: the server's own words");
 });
@@ -834,8 +837,7 @@ test("a rented server: Update downloads, the server's own page plans the write, 
     w.__kilnUpdatesMock.source("kiln", "isle-guard", "example-org/isle-guard", "1.1.0");
     w.__kilnMock.rentedMod(sid, { id: "isle-guard", version: "1.0.0", folder: "isle-guard", enabled: true, clients: null, state: null, kind: "kiln", source: old });
   });
-  await go(page, "/servers");
-  await go(page, `/servers/${encodeURIComponent(id)}`);
+  await reopen(page, `/servers/${encodeURIComponent(id)}`);
   const guard = page.locator("li[data-folder=isle-guard]");
   await expect(guard.getByTestId("row-update")).toHaveText("Update 1.1.0", { timeout: 8000 });
   await expect(page.getByTestId("server-auto")).toHaveCount(0);
@@ -910,8 +912,7 @@ for (const look of ["classic", "new"] as const) {
       await picture("07-settings");
       await page.keyboard.press("Escape");
       await trouble(page, "silent");
-      await go(page, "/servers");
-      await go(page, "/servers/lab/mods");
+      await reopen(page, "/servers/lab/mods");
       await expect(page.getByTestId("server-problem")).toBeVisible();
       await picture("08-no-answer");
     });
