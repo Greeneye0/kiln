@@ -369,22 +369,50 @@ public sealed unsafe class ItemsLateCallTests : IDisposable
         Assert.Equal("kiln", kiln.Origin);
     }
 
+    // A member called from a method of its own service's module, so that its calling assembly is a Kiln service's.
+    private static object? AsKilns(Type service, string member, params object?[] args)
+    {
+        var method = service.GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Single(m => m.Name == member && m.GetParameters().Length == args.Length);
+        var call = new DynamicMethod("kiln" + member, typeof(object), [typeof(object[])], service.Module, skipVisibility: true);
+        var il = call.GetILGenerator();
+        var parameters = method.GetParameters();
+        for (var i = 0; i < parameters.Length; i++)
+        {
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Ldc_I4, i);
+            il.Emit(OpCodes.Ldelem_Ref);
+            il.Emit(OpCodes.Unbox_Any, parameters[i].ParameterType);  // for a reference type: a cast
+        }
+        il.Emit(OpCodes.Call, method);
+        if (method.ReturnType.IsValueType) il.Emit(OpCodes.Box, method.ReturnType);
+        il.Emit(OpCodes.Ret);
+        return call.CreateDelegate<Func<object?[], object?>>()(args);
+    }
+
     // Kiln's own call with no mod on the thread stays Kiln's, also under a gone mod's flow (a Kiln service's work that started
-    // in a mod's flow). The call is made from a method of Kiln.Items' module, so its calling assembly is a Kiln service's.
+    // in a mod's flow).
     [Fact]
     public void A_kiln_services_call_under_a_gone_mods_flow_is_kilns()
     {
-        var fill = new DynamicMethod("kilnFill", typeof(Task<FuelResult>), [typeof(EntityId)], typeof(Items).Module, skipVisibility: true);
-        var il = fill.GetILGenerator();
-        il.Emit(OpCodes.Ldarg_0);
-        il.Emit(OpCodes.Ldc_I4_0);
-        il.Emit(OpCodes.Call, typeof(Items.Fuel).GetMethod(nameof(Items.Fuel.Fill))!);
-        il.Emit(OpCodes.Ret);
-        var call = fill.CreateDelegate<Func<EntityId, Task<FuelResult>>>();
         var gone = Mod("late-trap", 170);
         gone.Retire();
-        Assert.Equal("pending", Under(gone, null, () => Answer(call(Can))));
+        FuelKeep? keep = null;
+        TransferRule? rule = null;
+        Assert.Equal("pending", Under(gone, null, () => Answer((Task<FuelResult>)AsKilns(typeof(Items.Fuel), "Fill", Can, false)!)));
+        Assert.Equal("", Under(gone, null, () =>
+        {
+            keep = (FuelKeep)AsKilns(typeof(Items.Fuel), "Refill", Player, FuelRefill.Full, ItemId.None, true)!;
+            rule = (TransferRule)AsKilns(typeof(Items.Transfers), "Keep", SlotId.Of(Can, 1), TransferKinds.Any)!;
+            return "";
+        }));
+        Assert.True(keep!.Active);
+        Assert.True(rule!.IsActive);
         Assert.Contains("fuel 0", State());
+        Assert.Contains("keep 0", State());
+        Assert.Contains("rule 0", State());
+        keep.Dispose();
+        rule.Dispose();
     }
 
     // ---- give and take ----

@@ -2,6 +2,8 @@
 // 1.0 late calls of Offers and HammerMaterials: code of a mod that already unloaded offers nothing and sets no hammer material, neither under the gone mod nor as Kiln's own, and throws
 // nothing new. The retired instance keeps its 0.2.0-dev.33.23 refusal ("the mod is unloading"). A live mod's call from
 // its own thread is that mod's (decision 3): its offer goes when it unloads, and it still reads and removes it.
+using System.Reflection;
+using System.Reflection.Emit;
 using Kiln.TestKit;
 using Xunit;
 
@@ -145,6 +147,39 @@ public sealed class GameplayOffersLateCallTests : KilnTest
     {
         var r = HammerMaterials.Set(Player, 3);
         return $"{r.Ok} {r.Reason}";
+    }
+
+    // A member called from a method of its own service's module, so that its calling assembly is a Kiln service's.
+    private static object? AsKilns(Type service, string member, params object?[] args)
+    {
+        var method = service.GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Single(m => m.Name == member && m.GetParameters().Length == args.Length);
+        var call = new DynamicMethod("kiln" + member, typeof(object), [typeof(object[])], service.Module, skipVisibility: true);
+        var il = call.GetILGenerator();
+        var parameters = method.GetParameters();
+        for (var i = 0; i < parameters.Length; i++)
+        {
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Ldc_I4, i);
+            il.Emit(OpCodes.Ldelem_Ref);
+            il.Emit(OpCodes.Unbox_Any, parameters[i].ParameterType);  // for a reference type: a cast
+        }
+        il.Emit(OpCodes.Call, method);
+        if (method.ReturnType.IsValueType) il.Emit(OpCodes.Box, method.ReturnType);
+        il.Emit(OpCodes.Ret);
+        return call.CreateDelegate<Func<object?[], object?>>()(args);
+    }
+
+    // Kiln's own call with no mod on the thread stays Kiln's, also under a gone mod's flow.
+    [Fact]
+    public void A_kiln_services_call_under_a_gone_mods_flow_is_kilns()
+    {
+        var gone = NewMod("late-hammer-trap");
+        gone.Retire();
+        Assert.Equal("True", Under(gone, null, () => $"{((HammerMaterialResult)AsKilns(typeof(HammerMaterials), "Set", Player, 3)!).Ok}"));
+        Assert.Equal(0ul, Assert.Single(FakeHammerTable.Sets).Owner);
+        Assert.Equal("True", Under(gone, null, () => $"{AsKilns(typeof(HammerMaterials), "Clear", Player)}"));
+        Assert.Equal(0ul, Assert.Single(FakeHammerTable.Clears).Owner);
     }
 
     [Fact]

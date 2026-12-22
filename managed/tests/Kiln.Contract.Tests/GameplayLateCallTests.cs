@@ -333,23 +333,51 @@ public sealed unsafe class GameplayLateCallTests : FakeTableTest
         Assert.Equal((zones, objects, watches, watched), Kept());
     }
 
-    // Kiln's own call with no mod on the thread stays Kiln's, also under a gone mod's flow. The call is made from a method of
-    // Kiln.Gameplay's module, so its calling assembly is a Kiln service's.
+    // A member called from a method of its own service's module, so that its calling assembly is a Kiln service's.
+    private static object? AsKilns(Type service, string member, params object?[] args)
+    {
+        var method = service.GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Single(m => m.Name == member && m.GetParameters().Length == args.Length);
+        var call = new DynamicMethod("kiln" + member, typeof(object), [typeof(object[])], service.Module, skipVisibility: true);
+        var il = call.GetILGenerator();
+        var parameters = method.GetParameters();
+        for (var i = 0; i < parameters.Length; i++)
+        {
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Ldc_I4, i);
+            il.Emit(OpCodes.Ldelem_Ref);
+            il.Emit(OpCodes.Unbox_Any, parameters[i].ParameterType);  // for a reference type: a cast
+        }
+        il.Emit(OpCodes.Call, method);
+        if (method.ReturnType.IsValueType) il.Emit(OpCodes.Box, method.ReturnType);
+        il.Emit(OpCodes.Ret);
+        return call.CreateDelegate<Func<object?[], object?>>()(args);
+    }
+
+    // Kiln's own call with no mod on the thread stays Kiln's, also under a gone mod's flow.
     [Fact]
     public void A_kiln_services_call_under_a_gone_mods_flow_is_kilns()
     {
-        var replace = new DynamicMethod("kilnReplace", typeof(IDisposable), [typeof(Guid), typeof(Guid)], typeof(Gameplay).Module, skipVisibility: true);
-        var il = replace.GetILGenerator();
-        il.Emit(OpCodes.Ldarg_0);
-        il.Emit(OpCodes.Ldarg_1);
-        il.Emit(OpCodes.Ldc_R8, 1.0);
-        il.Emit(OpCodes.Call, typeof(Gameplay).GetMethod(nameof(Gameplay.ReplaceNaturalSpawns))!);
-        il.Emit(OpCodes.Ret);
-        var call = replace.CreateDelegate<Func<Guid, Guid, IDisposable>>();
         var gone = Old("late-trap", 97);
         gone.Retire();
-        Assert.Equal("ok", Under(gone, null, () => { call(From, To).Dispose(); return "ok"; }));
+        var before = Kept();
+        var made = new List<IDisposable>();
+        foreach (var (member, args) in new (string, object?[])[]
+                 {
+                     (nameof(Gameplay.Protect), [Zone()]), (nameof(Gameplay.ProtectObject), [Object()]),
+                     (nameof(Gameplay.WatchEntities), [EntityCategories.Creature]),
+                     (nameof(Gameplay.ReplaceNaturalSpawns), [From, To, 1.0]),
+                 })
+            Assert.Equal((member, "ok"), (member, Under(gone, null, () =>
+            {
+                made.Add((IDisposable)AsKilns(typeof(Gameplay), member, args)!);
+                return "ok";
+            })));
+        Assert.Equal((before.Zones + 1, before.Objects + 1, before.Watches + 1, before.Watched), Kept());
+        Assert.Contains("zone 0", State());
+        Assert.Contains("object 0", State());
         Assert.Contains("spawn 0 1", State());
+        foreach (var handle in made) handle.Dispose();
     }
 
     [Fact]
