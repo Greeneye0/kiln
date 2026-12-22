@@ -11,7 +11,7 @@
 - `Clips { get; init; } -> string?` — The glTF file of the mod (its path in the mod's folder): its armature is the skeleton, its animations the clips.
 - `Dead { get; init; } -> Clip?` — Plays when it dies, and holds its last frame.
 - `Fall { get; init; } -> Clip?` — The clip the engine's Fall state plays.
-- `FlightRoles { get; init; } -> FlightRolesBlock?` `0.2.58` — Optional authored flight animation roles for a creature cloned from a native flying template.
+- `FlightRoles { get; init; } -> FlightRolesBlock?` `0.2.58` — Optional authored flight animation roles.
 - `Gaits { get; init; } -> IReadOnlyList<AnimationGaitBlock>?` `0.2.58` — Optional speed thresholds, slowest gait first, for a driven creature on this authored graph.
 - `Hit { get; init; } -> Clip?` — Plays over everything when it is hit (the engine's hit overlay).
 - `Idle { get; init; } -> Clip?` — The clip the engine's Idle state plays.
@@ -211,7 +211,7 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Stats { get; init; } -> CreatureStats?` — What it is worth in a fight: its level, its damage and experience factors, and the damage it takes of each kind.
 - `Was { get; init; } -> string?` — The name before a rename: ids come from the oldest name.
 
-## CreatureFlightStates `0.2.58` — The five declared flight animation state IDs from the body's cooked graph.
+## CreatureFlightStates `0.2.58` — The declared flight animation state IDs from the body's cooked graph.
 - `CreatureFlightStates()`
 - `CreatureFlightStates(uint Grounded, uint Takeoff, uint Hover, uint Forward, uint Touchdown)`
 - `Forward { get; init; } -> uint` — The looping state for forward flight.
@@ -272,10 +272,19 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `static DisplayName { get; } -> string` — The service name for a menu or log.
 - `static Points(EntityRef creature, IReadOnlyDictionary<string, BodyAttachmentPoint>? bodyPoints = null) -> IReadOnlyList<string>` — Initialized point names on the live rig.
 
+## FlightBlock `upcoming` — How a creature of yours flies (`AIBlock.Flight`).
+- `Acceleration { get; init; } -> double?` — How fast Kiln's hover and momentum flight change speed, in m/s2.
+- `FallsWhenHit { get; init; } -> bool?` — True: hits and stuns can take it out of the air.
+- `StartsFlying { get; init; } -> bool?` — True: it is in the air from its spawn.
+
+## FlightLooks `upcoming` — Who picks what a flying creature looks like (`FlightRolesBlock.Looks`).
+enum: Game, Mod
+
 ## FlightRolesBlock `0.2.58` — Case-sensitive state names in an authored creature's animation graph.
 - `Forward { get; init; } -> string?` — A looping forward flight state.
 - `Grounded { get; init; } -> string?` — The graph's engine Idle state, used on the ground.
 - `Hover { get; init; } -> string?` — A looping stationary flight state.
+- `Looks { get; init; } -> FlightLooks` `upcoming` — Who picks the looks.
 - `Takeoff { get; init; } -> string?` — A one-shot takeoff state.
 - `Touchdown { get; init; } -> string?` — A one-shot touchdown state.
 
