@@ -40,6 +40,7 @@
 #include "mesh_glow.h"
 #include "gpu_frames.h"
 #include "native_images.h"
+#include "overlay_store.h"
 #include "load_hook.h"
 #include "slider.h"
 #include "overlay_guard_runtime.h"
@@ -1071,6 +1072,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     kiln::gate::functions::bind_from(api);  // kiln.gate.functions v1 typed C++ bindings (game_functions/ui.g.h)
     // the game's own UI (screens, menu entries, crafting): independent of the overlay's Vulkan hooks
     const bool game = game_install();
+    overlay_store::ui_frame_linked(game);  // its binds run in that frame
     render_install();  // kiln.render's camera (screen drawing works without it)
     outline_init();    // kiln.render's outlines: what sigdb found; hooks only with the first request
     self_invisible_init();  // invisible players (0.2.0-dev.32.37): hide attached items on this client
@@ -1081,6 +1083,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         preview_ready(g_api, g_owner);
         gpu_frames::ready(g_api, g_owner);  // after preview_ready: the frame clock reaches the device through its link
         native_images::ready(g_api, g_owner);  // after gpu_frames::ready: its clock, and the preview's frame link
+        overlay_store::ready(g_api, g_owner);  // the same two
         rtex::ready(g_api, g_owner);
         faces::ready(g_api, g_owner);
         scene::ready(g_api, g_owner);

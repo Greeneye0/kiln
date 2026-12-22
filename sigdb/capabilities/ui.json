@@ -2273,6 +2273,49 @@
       "confidence": "guess",
       "note": "kiln.ui.native_image v1 (kiln#184, Kiln-internal): keyed RGBA8 tiles kiln.map's layers supply, uploaded into the game's own GPU images at a pace the game's upload heap takes, handed out as the game's UI image ids, recycled only once the GPU frame clock is past their last use; a fault in a game call turns it off for the session and kiln-ui lowers this row. Not run in a game yet (the lab check and bisdat's roads test cover it)"
     },
+    "ui.model_overlay": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.render",
+          "ui.character_preview_backend",
+          "render.gpu_frames"
+        ]
+      },
+      "hooks": [],
+      "writes": [
+        {
+          "what": "Kiln's own game images for character overlays (a mod's picture with its mips, and the table images the linked G-buffer shader reads): made, filled through the game's upload and given back once the GPU frame clock says no frame reads them (on the render thread, from the character preview's RecordHook link)",
+          "via": [
+            "preview/ImageAllocate",
+            "ui/ImageUpload",
+            "preview/ImageRelease"
+          ],
+          "at": "native/services/ui/overlay_store.cpp:108-131"
+        },
+        {
+          "what": "slots of the game's bindless texture table: ranges of 128 taken from the game's allocator for the device's life, and the overlay's images bound into them on the UI thread",
+          "via": [
+            "render/AllocateBindlessRange",
+            "ui/BindImage"
+          ],
+          "at": "native/services/ui/overlay_store.cpp:132-149"
+        }
+      ],
+      "api": [],
+      "evidence": [
+        "native/services/ui/overlay_store.cpp:263-290",
+        "native/services/ui/character_preview.cpp:1315-1334",
+        "native/services/ui/game.cpp:817"
+      ],
+      "confidence": "guess",
+      "note": "the whole-character overlay's GPU side: a fault in a game call turns it off for the session with one log line. Not run in a game yet"
+    },
     "ui.popups": {
       "kind": "sigdb-feature",
       "sides": [

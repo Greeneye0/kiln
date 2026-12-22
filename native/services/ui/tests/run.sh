@@ -148,6 +148,10 @@ bash "$here/fog_shader_test.sh"
 bash "$here/mesh_glow_test.sh"
 # whole-character overlay linker (overlay_patch.cpp): its refusal rules, broken input, spirv-val on the linked modules
 bash "$here/overlay_patch_test.sh"
+# the overlay's images, table pages and bindless slots over a fake game (overlay_store_core.cpp), with TSan
+bash "$here/overlay_store_test.sh"
+# the overlay's game sites on read-only client exes (skips what it has no exe for)
+PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/overlay_sigdb_test.py"
 # transparent materials' hooks in the game's Grid pass (surface_shader.cpp over shader_swap.h, with mesh glow's module swap) over a
 # fake driver and a fake kiln.internal.vfx.surface: the graft's verdicts, the driver's refusals, the crash marker and the switch
 bash "$here/surface_shader_test.sh"
