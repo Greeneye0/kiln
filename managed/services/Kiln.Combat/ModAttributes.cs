@@ -400,6 +400,8 @@ internal static unsafe class ModAttributeRegistry
     private static readonly ConcurrentDictionary<uint, (ModAttribute Attribute, ModAttributeSlot Slot)> Ids = new();
     // "<mod>:<name>" of an attribute keyed "kiln:<name>" because its mod defined it with no mod on the thread (Define)
     private static readonly ConcurrentDictionary<string, string> Aliases = new(StringComparer.Ordinal);
+    // Lock: "kiln:<name>" defined by several (mods with no mod on the thread, Kiln): the ones under the one in force, oldest first
+    private static readonly Dictionary<string, List<ModAttribute>> Under = new(StringComparer.Ordinal);
     private static ModAttribute?[] _byIndex = new ModAttribute?[ModAttributeNative.Max];  // native index -> attribute
     private static readonly List<ModAttribute> Pending = new();  // Lock: waiting for the native definition (tick)
     private static IDisposable? _tick;
@@ -497,16 +499,22 @@ internal static unsafe class ModAttributeRegistry
             if (old is null && Keys.Count >= ModAttributeNative.Max)
                 throw new InvalidOperationException($"{a.Key}: {ModAttributeNative.Max} mod attributes are defined already");
             if (ModContext.LateCall(api, owner)) return old ?? a;  // the retired instance: the checks, then nothing
-            // an ownerless attribute of that key (Kiln's own) stays ownerless: the mod's unload must not take it away
-            if (asKilns && old is { Owner: null, Retired: false }) a = new ModAttribute(mod, name, o, null);
-            if (a.Owner is not null && !Watch(a.Owner)) return old ?? a;
+            if (a.Owner is not null && !Watch(a.Owner))
+            {
+                ModContext.LateCall(api, a.Owner);
+                return old ?? a;
+            }
+            // another's of that key (another mod's, or Kiln's own) is kept under this one: this mod's unload gives it back
+            Forget(a.Key, a.Owner);
+            if (mod == "kiln" && old is { Retired: false } && !ReferenceEquals(old.Owner, a.Owner))
+            {
+                if (!Under.TryGetValue(a.Key, out var others)) Under[a.Key] = others = [];
+                others.Add(old);
+            }
             if (old is not null) a.NativeIndex = old.NativeIndex;
-            Keys[a.Key] = a;
-            for (var s = 0; s < 4; s++) Ids[a.IdOf((ModAttributeSlot)s).Value] = (a, (ModAttributeSlot)s);
+            Put(a);
             // a retired one (its mod unloaded) is no longer listed: defining it again (a hot reload) lists it again
             _all = Array.Exists(_all, x => x.Key == a.Key) ? _all.Select(x => x.Key == a.Key ? a : x).ToArray() : [.. _all, a];
-            if (a.NativeIndex >= 0) _byIndex[a.NativeIndex] = a;
-            Pending.RemoveAll(p => p.Key == a.Key);
             Pending.Add(a);
             if (asKilns && id is not null) Aliases[id + ":" + name] = a.Key;
             _tick ??= ServiceTick.Add("kiln mod attributes", static (in TickInfo t) => Pump(t.Step));
@@ -514,6 +522,23 @@ internal static unsafe class ModAttributeRegistry
         ModAttributeRelay.Start();
         if (OnTickThread()) DefinePending();
         return a;
+    }
+
+    // under Lock: the definition in force under its key; one of that key that waits for the native is dropped
+    private static void Put(ModAttribute a)
+    {
+        Keys[a.Key] = a;
+        for (var s = 0; s < 4; s++) Ids[a.IdOf((ModAttributeSlot)s).Value] = (a, (ModAttributeSlot)s);
+        if (a.NativeIndex >= 0) _byIndex[a.NativeIndex] = a;
+        Pending.RemoveAll(p => p.Key == a.Key);
+    }
+
+    // under Lock: the owner's definition kept under another's of that key
+    private static void Forget(string key, ModContext? owner)
+    {
+        if (!Under.TryGetValue(key, out var others)) return;
+        others.RemoveAll(x => ReferenceEquals(x.Owner, owner));
+        if (others.Count == 0) Under.Remove(key);
     }
 
     // What a late call gets: the attribute defined under that key, else one registered nowhere.
@@ -535,23 +560,38 @@ internal static unsafe class ModAttributeRegistry
 
     /// <summary>The mod unloads (after its OnUnload): its attributes lose their formula (code of the unloading mod) and
     /// their owner, and leave <see cref="Attributes.Mods"/> and the panel. Their values stay with the entities: the gear and
-    /// buffs that granted them take them back as they end, and a hot reload's Define takes them over again.</summary>
+    /// buffs that granted them take them back as they end, and a hot reload's Define takes them over again. Where another mod
+    /// (or Kiln) defined the same key before, that definition is in force again.</summary>
     internal static void Retire(ModContext owner)
     {
         lock (Lock)
         {
             Watched.Remove(owner);
+            foreach (var key in Under.Keys.ToArray()) Forget(key, owner);
+            var listed = new List<ModAttribute>(_all.Length);
             foreach (var a in _all)
             {
-                if (!ReferenceEquals(a.Owner, owner)) continue;
-                var r = a.RetiredCopy();
-                Keys[r.Key] = r;
-                for (var s = 0; s < 4; s++) Ids[r.IdOf((ModAttributeSlot)s).Value] = (r, (ModAttributeSlot)s);
-                if (r.NativeIndex >= 0) _byIndex[r.NativeIndex] = r;
-                Pending.RemoveAll(p => p.Key == r.Key);
-                if (a.HasFormula) Pending.Add(r);  // the native definition without its formula: the slots' value again
+                if (!ReferenceEquals(a.Owner, owner))
+                {
+                    listed.Add(a);
+                }
+                else if (Under.TryGetValue(a.Key, out var others))
+                {
+                    var back = others[^1];
+                    Forget(a.Key, back.Owner);
+                    back.NativeIndex = a.NativeIndex;
+                    Put(back);
+                    Pending.Add(back);  // the native has the unloading mod's default and limits
+                    listed.Add(back);
+                }
+                else
+                {
+                    var r = a.RetiredCopy();
+                    Put(r);
+                    if (a.HasFormula) Pending.Add(r);  // the native definition without its formula: the slots' value again
+                }
             }
-            _all = Array.FindAll(_all, x => !ReferenceEquals(x.Owner, owner));
+            _all = [.. listed];
         }
         if (OnTickThread()) DefinePending();
     }
@@ -829,6 +869,7 @@ internal static unsafe class ModAttributeRegistry
             _all = [];
             Keys.Clear();
             Aliases.Clear();
+            Under.Clear();
             Ids.Clear();
             Pending.Clear();
             _byIndex = new ModAttribute?[ModAttributeNative.Max];

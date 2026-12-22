@@ -208,19 +208,69 @@ public sealed unsafe class ModAttributeTests : FakeTableTest
     [Fact]
     public void A_live_mods_define_with_no_mod_on_the_thread_keeps_its_saved_key_and_goes_with_the_mod()
     {
-        var mod = HostAccess.CreateContext(new ModInfo("own-attr", "own-attr", "1.0.0", "."), 0x9211, ".");
-        HostAccess.Current = null;
-        var context = new System.Runtime.Loader.AssemblyLoadContext("own attribute code", isCollectible: true);
-        var copy = context.LoadFromAssemblyPath(typeof(OwnAttributes).Assembly.Location);
-        ModContext.Remember(copy, mod);
-        var rage = (ModAttribute)copy.GetType(typeof(OwnAttributes).FullName!, throwOnError: true)!
-            .GetMethod(nameof(OwnAttributes.Define))!.Invoke(null, null)!;
+        var (mod, define) = OwnCode("own-attr", 0x9211);
+        var rage = define(1);
         Assert.Equal("kiln:own-rage", rage.Key);
         Assert.Equal(ModAttribute.MakeGuid("kiln:own-rage", 0), rage.Guid);
         Assert.Same(rage, Attributes.FindMod("kiln:own-rage"));
         Assert.Same(rage, Attributes.FindMod("own-attr:own-rage"));
         mod.Retire();
         Assert.Empty(Attributes.Mods);
+    }
+
+    // a mod, and a define by its own code (a copy of this assembly in a load context that is the mod's) with no mod on the thread
+    private static (ModContext Mod, Func<double, ModAttribute> Define) OwnCode(string id, ulong owner)
+    {
+        var mod = HostAccess.CreateContext(new ModInfo(id, id, "1.0.0", "."), owner, ".");
+        HostAccess.Current = null;
+        var context = new System.Runtime.Loader.AssemblyLoadContext(id + " code", isCollectible: true);
+        var copy = context.LoadFromAssemblyPath(typeof(OwnAttributes).Assembly.Location);
+        ModContext.Remember(copy, mod);
+        var define = copy.GetType(typeof(OwnAttributes).FullName!, throwOnError: true)!.GetMethod(nameof(OwnAttributes.Define))!;
+        return (mod, start => (ModAttribute)define.Invoke(null, [start])!);
+    }
+
+    // Both keep 33.x's key, so both name the same attribute: the last define is in force, and a mod's unload takes only its own.
+    [Fact]
+    public void Two_mods_that_define_one_kiln_key_do_not_take_it_from_each_other()
+    {
+        var (a, defineA) = OwnCode("own-a", 0x9213);
+        var (b, defineB) = OwnCode("own-b", 0x9214);
+        var first = defineA(1);
+        var second = defineB(2);
+        Assert.Equal([second], Attributes.Mods);
+        Assert.Equal(2f, Assert.Single(Defs).Default);
+
+        b.Retire();  // the mod whose define was in force
+        Assert.Equal([first], Attributes.Mods);
+        Assert.Same(first, Attributes.FindMod("kiln:own-rage"));
+        Assert.Same(first, Attributes.FindMod(first.Id));
+        Assert.Equal(1f, Assert.Single(Defs).Default);
+        a.Retire();
+        Assert.Empty(Attributes.Mods);
+
+        (a, defineA) = OwnCode("own-a", 0x9215);
+        (b, defineB) = OwnCode("own-b", 0x9216);
+        first = defineA(1);
+        second = defineB(2);
+        a.Retire();  // the mod under it
+        Assert.Equal([second], Attributes.Mods);
+        b.Retire();
+        Assert.Empty(Attributes.Mods);  // the gone mod's define does not come back
+    }
+
+    [Fact]
+    public void A_mods_define_of_a_key_Kiln_holds_goes_with_the_mod_and_Kilns_is_back()
+    {
+        HostAccess.Current = null;
+        var kilns = ModAttributeRegistry.Define("own-rage", new ModAttributeOptions { Default = 5 });
+        var (mod, define) = OwnCode("own-over", 0x9217);
+        var its = define(1);
+        Assert.Same(its, Attributes.FindMod("kiln:own-rage"));
+        mod.Retire();
+        Assert.Equal([kilns], Attributes.Mods);
+        Assert.Same(kilns, Attributes.FindMod("kiln:own-rage"));
+        Assert.Equal(5f, Assert.Single(Defs).Default);
     }
 
     [Fact]
@@ -471,5 +521,5 @@ public sealed unsafe class ModAttributeTests : FakeTableTest
 public static class OwnAttributes
 {
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static ModAttribute Define() => Attributes.Define("own-rage");
+    public static ModAttribute Define(double start) => Attributes.Define("own-rage", new ModAttributeOptions { Default = start });
 }
