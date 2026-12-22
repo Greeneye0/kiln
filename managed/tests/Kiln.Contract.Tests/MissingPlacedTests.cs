@@ -55,6 +55,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     private static uint _revision, _unix, _features, _side, _session, _state;
     private static int _itemDefineRc;
     private static string? _standInRefusal;  // why kiln.gamedata takes no template stand-in
+    private static string _standInState = "registered";  // what the game says of the template stand-ins it has
 
     // the core's copy: the requests, added by the pool thread that runs the copy (read them through Copies)
     private static readonly List<JsonObject> Asked = [];
@@ -111,6 +112,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         _answer = """{"outcome":"made","folder":"C:\\game\\kiln\\backups\\new-build\\1-missing-mods","ms":3.5}""";
         _copyRc = _itemDefineRc = ContentNative.Ok;
         _standInRefusal = null;
+        _standInState = "registered";
         _disk = null;
         _worldFile = Path.Combine(_saveDir, "world");
         _world = WorldA;
@@ -134,6 +136,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         gd->Count = &FakeSectionCount;
         gd->Definitions = &FakeTemplates;
         gd->GetJson = &FakeTemplateJson;
+        gd->Define = &FakeTemplateDefine;
         Serve(GameDataNative.Service, gd, typeof(Content), "_gd");
         Swap(typeof(Content), "_gdTried", false);
 
@@ -178,6 +181,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     public override void Dispose()
     {
         _disk?.Set();
+        GameDataMissing.CopyOfLoadedWorld?.Wait(TimeSpan.FromSeconds(20));  // its pool thread writes to Asked, which the next test reads
         ModsBackend.Current = _mods;
         Spawn.TemplateOverride = null;
         EndProcess();
@@ -785,6 +789,89 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         StartAgain(hosted: false, 8);
         LoadWorld(hosted: false, 8);
         Assert.Equal(8u, (uint)OneCopy()["revision"]!);
+    }
+
+    [Fact]
+    public void A_stand_in_the_game_does_not_take_again_in_a_later_hosted_world_is_a_loss()
+    {
+        ChestModGone(hosted: true);
+        LoadWorld(hosted: true, 5);
+        OneCopy();
+        Save();  // held as a stand-in, and copied
+        Leave();
+        lock (Asked) Asked.Clear();
+        Backend.Lines.Clear();
+        // the same process hosts it again, and this time the game has no room for it: it leaves the chest out
+        (_standInState, _standInRefusal) = ("error", "the world's template table is full");
+        Host(WorldA, 6, loads: false);
+        LoadWorld(hosted: true, 6);
+        Assert.Equal(["chestmod:chestmod.big_chest.prop"], Missing(OneCopy()));
+        Assert.Contains(AllLines(), l => l.Contains("the game left out", StringComparison.Ordinal));
+        Assert.DoesNotContain(AllLines(), l => l.Contains("which stay in it", StringComparison.Ordinal));
+    }
+
+    private static void DefineTheChest() => Content.Templates.Define(new JsonObject
+    {
+        ["guid"] = Chest.ToString("D"), ["name"] = "chestmod.big_chest.prop", ["base"] = "item:Prop_Storage_24_T1_Box",
+    }, owner: 7);
+
+    /// <summary>A mod that defines its chest only once the world runs (a WorldLoadedEvent handler, a timer): the game never has it for
+    /// the load. A stand-in would keep the mod's own out for the whole run, at every start.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_loaded_mod_that_defines_late_gets_no_stand_in_and_keeps_its_own(bool hosted)
+    {
+        ModsBackend.Current = new LoadedMods("chestmod");
+        StartServer(WorldA, 4);
+        DefineTheChest();
+        Run(120);
+        Save();
+        Templates.Clear();
+        StartAgain(hosted, 5);
+        LoadWorld(hosted, 5);
+        Assert.Empty(TemplateStandIns());
+        Assert.Contains(AllLines(), l => l.Contains("its mod adds it only after the game has read the world", StringComparison.Ordinal));
+        Assert.Equal(["chestmod:chestmod.big_chest.prop"], Missing(OneCopy()));  // as before 1.0
+        DefineTheChest();
+        Assert.Single(Templates);
+        Run(120);
+        Save();
+
+        // without the mod it is missing like any other
+        ModsBackend.Current = new LoadedMods();
+        Templates.Clear();
+        StartAgain(hosted, 6);
+        LoadWorld(hosted, 6);
+        Assert.Single(TemplateStandIns());
+    }
+
+    [Fact]
+    public void A_late_definition_that_met_a_stand_in_gets_none_from_the_next_start_on()
+    {
+        ModsBackend.Current = new LoadedMods("chestmod");
+        ChestModGone(hosted: false);  // the record of a Kiln that did not note when the mod defined it
+        LoadWorld(hosted: false, 5);
+        Assert.Single(TemplateStandIns());
+        DefineTheChest();
+        Assert.Empty(Templates);  // the stand-in stays for this run
+        Run(120);
+        Save();
+        Applied.Clear();
+        StartAgain(hosted: false, 6);
+        LoadWorld(hosted: false, 6);
+        Assert.Empty(TemplateStandIns());
+        DefineTheChest();
+        Assert.Single(Templates);
+    }
+
+    [Fact]
+    public void A_block_a_loaded_mod_no_longer_has_gets_a_stand_in()
+    {
+        ModsBackend.Current = new LoadedMods("chestmod");
+        ChestModGone(hosted: false);
+        LoadWorld(hosted: false, 5);
+        Assert.Single(TemplateStandIns());
     }
 
     [Theory]
@@ -1528,9 +1615,21 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         }).Concat(Clones.Select(c => new Dictionary<string, object>
         {
             ["section"] = c.Section, ["guid"] = c.Guid.ToString("D"), ["id"] = $"0x{NewContent.IdOf(c.Guid):x8}", ["name"] = c.Name,
-            ["base"] = "Base_Perk", ["state"] = "registered", ["owner"] = "mod:perkmod", ["mod"] = "perkmod", ["placeholder"] = c.Placeholder,
+            ["base"] = "Base_Perk", ["state"] = c is { Section: "templates", Placeholder: true } ? _standInState : "registered", ["owner"] = "mod:perkmod", ["mod"] = "perkmod", ["placeholder"] = c.Placeholder,
             ["definition"] = new { displayName = c.Name },
         }))), buf, cap, len);
+
+    // kiln.gamedata's Define of a mod's own template: refused for this run while a stand-in for it is in the game
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeTemplateDefine(ulong owner, uint section, NativeStr json, byte* report, nuint cap, nuint* len)
+    {
+        var def = (JsonObject)JsonNode.Parse(json.ToString())!;
+        var guid = Guid.Parse((string)def["guid"]!);
+        if (Clones.Any(c => c.Guid == guid && c.Placeholder)) return Text("{\"ok\":true,\"state\":\"placeholder\"}", report, cap, len);
+        Templates.Add(new Template(guid, (string)def["name"]!, Family: "Container", Base: (string)def["base"]!,
+            Components: ["CurrentTransform", "InventorySetup:24", "InventorySetupOverwrite:48"]));
+        return Text("{\"ok\":true,\"state\":\"defined\"}", report, cap, len);
+    }
 
     // kiln.gamedata's GetJson of a whole template: its components, each with its type
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

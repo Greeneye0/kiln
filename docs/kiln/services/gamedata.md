@@ -525,6 +525,11 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
     has no such base or component, the game takes no definition, or the load step does not reach Kiln in time.
   - A definition with state `error` counts as missing. A mod that defines the template while the game runs keeps the
     stand-in until the next start (the define answers ok, state `placeholder`, with a warning).
+  - **A mod that defines its templates only after the game has read the world** (a `WorldLoadedEvent` handler, a timer): the
+    save's record notes it (`Late`), and while that mod is loaded such a template gets no stand-in, which would keep the mod's
+    own out for the whole run. Its placed things are lost at each load and the world is copied, as before 1.0: define
+    templates in `OnLoad`. A record from before 1.0 does not have the note, so the first start on 1.0 makes the stand-in once.
+  - A component the base does not have starts as zeros; `ScaleComponent` gets a scale of 1 and `VfxComponent` a plain rotation.
   - The stand-in's record stays in the save's record, so the next start makes it again. Clients get it through the content
     sync like any definition.
   - The record notes that a save held it as a stand-in (`StoodIn`). A load that finds only such things, and nothing lost,

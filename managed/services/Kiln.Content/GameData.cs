@@ -600,6 +600,9 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
         if (rc != ContentNative.Ok) throw new ArgumentException($"{Section} clone {(string?)definition["name"]}: {(string?)r?["error"] ?? ContentNative.Message(rc)}");
         if (Section is GameDataSection.Perks or GameDataSection.Buffs or GameDataSection.Templates && !string.Equals((string?)r?["state"], "unchanged", StringComparison.Ordinal))
             GameDataMissing.MarkDirty();
+        if (Section == GameDataSection.Templates && (string?)r?["state"] == "placeholder" && definition["placeholder"] is null &&
+            Guid.TryParse((string?)definition["guid"], out var stoodIn))
+            GameDataMissing.DefinedLate(stoodIn);
         // the report carries the definition as Definitions() lists it: listing them all for each one makes defining many slow
         if (r?["entry"] is JsonObject entry && GameDataDefinition.From(entry) is { } listed) return listed;
         var guid = Guid.TryParse((string?)definition["guid"], out var g) ? g : Guid.Empty;

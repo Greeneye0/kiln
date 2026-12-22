@@ -45,6 +45,9 @@ internal static unsafe partial class GameDataMissing
         /// <summary>Its last save held it as a stand-in, with its mod missing: the world as it was with the mod's own is in the copy made
         /// then, so a start that finds it so again asks for no other. Since 1.0.</summary>
         public bool StoodIn { get; set; }
+        /// <summary>Its mod defined it only after the game had read a world (a WorldLoadedEvent handler, a timer): with the mod there it
+        /// is not missing at a load, only not here yet. Since 1.0.</summary>
+        public bool Late { get; set; }
         public DateTime FirstSeen { get; set; }
         public DateTime LastSeen { get; set; }
     }
@@ -92,7 +95,9 @@ internal static unsafe partial class GameDataMissing
     private static bool _unidentifiedAsked;
     private static (string File, Task<CopyAnswer> Copy)? _blind;  // the copy of a world Kiln could not tell, until its end is told
     private static readonly Dictionary<string, string> _shapeOf = new(StringComparer.OrdinalIgnoreCase);  // GUID -> the definition its Root and shape were read for
-    private static readonly HashSet<Guid> _standIns = [];  // the templates in the game that are stand-ins, for the process
+    private static readonly HashSet<Guid> _standIns = [];  // the templates that are stand-ins and were in the game for the load
+    private static readonly HashSet<Guid> _metStandIn = [];  // those their mod defined while a stand-in was in the game (DefinedLate)
+    private static HashSet<Guid>? _firstLoad;  // mods' templates that were in the game when it had read this process's first world
 
     private static void ResetPlacedForTests()
     {
@@ -109,6 +114,8 @@ internal static unsafe partial class GameDataMissing
         _blind = null;
         _shapeOf.Clear();
         _standIns.Clear();
+        _metStandIn.Clear();
+        _firstLoad = null;
         SaveWaitLimit = TimeSpan.FromSeconds(10);
     }
 
@@ -140,6 +147,7 @@ internal static unsafe partial class GameDataMissing
             _unidentified = _unsureTries = 0;
             _unidentifiedAsked = false;
             _loadedWorld = new LoadedWorld(e.WorldId, e.Revision, e.WorldFile) { Checked = e.NewWorld };
+            if (_firstLoad is null && HasServerWorld && Content.TryGameDataDefinitions(out var now)) _firstLoad = [.. now.Where(InGame).Select(d => d.Guid)];
             if (e.NewWorld || !HasServerWorld) return;
             MissingContent.WorldLoaded();  // a hosted world's item stand-ins are placed now: which came too late is part of the answer
             CheckLoaded(force: false);
@@ -384,12 +392,14 @@ internal static unsafe partial class GameDataMissing
                 continue;
             }
             if (TemplateOf(guid) is { LoadedByGame: true }) continue;
-            if (NoStandIn(seen) is { } why) none.Add($"{seen.Mod ?? "?"}:{seen.Name}: {why}");
+            // (one its mod defined and was refused is missing, whenever it was defined before)
+            var late = seen.Late && seen.Mod is { } mod && Mods.IsLoaded(mod) && !defs.Any(d => d.Section == GameDataSection.Templates && d.Guid == guid);
+            if ((late ? "its mod adds it only after the game has read the world, and a stand-in would keep the mod's own out" : NoStandIn(seen)) is { } why) none.Add($"{seen.Mod ?? "?"}:{seen.Name}: {why}");
             else todo.Add((guid, seen));
         }
         if (todo.Count > 0) DefineStandIns([.. todo.OrderBy(t => Array.IndexOf(StandInFamilies, t.Seen.Family))], none);
         if (none.Count > 0)
-            Log(LogLevel.Warn, $"{none.Count} placed thing(s) of mods that are not loaded get no stand-in, so the game leaves them out with " +
+            Log(LogLevel.Warn, $"{none.Count} placed thing(s) of mods that are not in the game get no stand-in, so the game leaves them out with " +
                                $"what is in them (the world is copied first): {string.Join("; ", none)}");
     }
 
@@ -404,9 +414,7 @@ internal static unsafe partial class GameDataMissing
             errors = ApplyAdds(t, new() { ["templates"] = list }).Errors;
         }
         // only what the game really holds now counts
-        var held = Content.TryGameDataDefinitions(out var defs)
-            ? defs.Where(d => d.Section == GameDataSection.Templates && d is { IsPlaceholder: true, State: "registered" }).Select(d => d.Guid).ToHashSet()
-            : [];
+        var held = Content.TryGameDataDefinitions(out var defs) ? Held(defs) : [];
         var made = new List<string>(todo.Count);
         foreach (var (g, seen) in todo)
         {
@@ -423,6 +431,13 @@ internal static unsafe partial class GameDataMissing
         }
         if (made.Count > 0) Log(LogLevel.Info, $"{made.Count} stand-in(s) for placed things of mods that are not loaded: {Names(made)}");
     }
+
+    private static HashSet<Guid> Held(IReadOnlyList<GameDataDefinition> defs) =>
+        [.. defs.Where(d => d.Section == GameDataSection.Templates && d is { IsPlaceholder: true, State: "registered" }).Select(d => d.Guid)];
+
+    /// <summary>A mod defined a template that a stand-in is in the game for: kiln.gamedata keeps the stand-in for this run. A mod that
+    /// does so at every start would never have its own again, so the next save notes it (<see cref="SeenPlaced.Late"/>).</summary>
+    internal static void DefinedLate(Guid guid) => _metStandIn.Add(guid);
 
     private static JsonObject StandIn(Guid guid, SeenPlaced seen)
     {
@@ -463,6 +478,10 @@ internal static unsafe partial class GameDataMissing
         if (_loadedWorld?.Copy is not { } copy || copy.IsCompletedSuccessfully && copy.Result.Kept)
             foreach (var (key, seen) in rec.Placed)
                 if (Guid.TryParse(key, out var g) && _standIns.Contains(g)) seen.StoodIn = true;
+        foreach (var (key, seen) in rec.Placed)
+            if (!Guid.TryParse(key, out var g)) continue;
+            else if (_live.Contains(key)) seen.Late = _firstLoad?.Contains(g) == false;
+            else if (_metStandIn.Contains(g)) seen.Late = true;
         rec.PlacedAt = revision;
     }
 
@@ -478,7 +497,8 @@ internal static unsafe partial class GameDataMissing
             StartCopy(w, [], []);
             return;
         }
-        if (!Content.TryGameDataDefinitions(out var defs) && Content.GD != null && !force) return;
+        if (Content.TryGameDataDefinitions(out var defs)) _standIns.IntersectWith(Held(defs));  // one of an earlier world the game did not take again is none
+        else if (Content.GD != null && !force) return;
         w.Checked = true;
         try
         {
