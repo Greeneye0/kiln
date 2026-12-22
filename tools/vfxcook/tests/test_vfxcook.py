@@ -778,27 +778,28 @@ class BudgetLimits(Base):
 
     def test_room_is_what_the_game_leaves(self):
         b = json.loads(run("budget").stdout)
-        self.assertEqual((b["vfx"]["room"], b["meshes"]["room"], b["sounds"]["room"], b["curves"]["room"]), (473, 386, 10, 8))
+        self.assertEqual((b["vfx"]["room"], b["meshes"]["room"], b["sounds"]["room"], b["curves"]["room"]), (437, 369, 10, 8))
         self.assertEqual(b["meshBytes"]["capacity"], 0x1100000)
-        self.assertEqual(b["meshBytes"]["room"], 0x1100000 - 17567564 - 16384)
+        self.assertEqual(b["meshBytes"]["room"], 19860, "0x1100000 less the game's 17,789,548 and the 16 KiB margin")
+        self.assertEqual((b["vfx"]["game"], b["meshes"]["game"], b["meshBytes"]["game"]), (1611, 655, 17789548), "client 27410447")
 
-    def test_473_new_vfx_fit_and_474_do_not(self):
-        c = cook(self.many("full", 473), tmp=self.tmp / "a")
-        self.assertEqual(len(c.report["blocks"]), 473)
-        c = cook(self.many("over", 474), tmp=self.tmp / "b", ok=(1,))
+    def test_437_new_vfx_fit_and_438_do_not(self):
+        c = cook(self.many("full", 437), tmp=self.tmp / "a")
+        self.assertEqual(len(c.report["blocks"]), 437)
+        c = cook(self.many("over", 438), tmp=self.tmp / "b", ok=(1,))
         self.assertEqual(c.report["blocks"], [])
         self.assertEqual(c.report["served"]["resources"], [], "nothing of a refused mod is served")
         self.assertEqual(c.report["served"]["blobs"], [])
-        self.assertIn("VFX: needs 474, 473 left", c.report["refusedMods"][0])
+        self.assertIn("VFX: needs 438, 437 left", c.report["refusedMods"][0])
         self.assertIn("over", c.report["refusedMods"][0])
 
     def test_the_budget_is_shared_by_all_mods_in_load_order(self):
-        a, b, d = self.many("a", 400), self.many("b", 100), self.many("d", 73)
+        a, b, d = self.many("a", 400), self.many("b", 100), self.many("d", 37)
         c = cook(a, b, d, tmp=self.tmp / "o", ok=(1,))
         by_mod = {}
         for x in c.report["blocks"]:
             by_mod[x["mod"]] = by_mod.get(x["mod"], 0) + 1
-        self.assertEqual(by_mod, {"a": 400, "d": 73})
+        self.assertEqual(by_mod, {"a": 400, "d": 37})
         self.assertEqual(len(c.report["refusedMods"]), 1)
         self.assertIn("b: over the game's limits", c.report["refusedMods"][0])
 
@@ -1348,7 +1349,7 @@ class WithTheGame(Base):
     def test_the_rules_hold_for_every_game_vfx(self):
         th = self.th["keen::VfxResource"]
         keys = self.kfc.resources_of_type(th)
-        self.assertEqual(len(keys), 1575)
+        self.assertEqual(len(keys), 1611)
         for k in keys:
             v = self.dec.decode(th, self.kfc.read(k))
             self.assertEqual(checks.check_vfx(v), [], k.guid)
@@ -1356,7 +1357,7 @@ class WithTheGame(Base):
     def test_the_rules_hold_for_every_game_mesh(self):
         th = self.th["keen::VfxMeshResource"]
         keys = self.kfc.resources_of_type(th)
-        self.assertEqual(len(keys), 638)
+        self.assertEqual(len(keys), 655)
         total = 0
         for k in keys:
             m = self.dec.decode(th, self.kfc.read(k))
@@ -1455,7 +1456,7 @@ class WithTheGame(Base):
         self.assertTrue(r["layoutsOk"])
         self.assertTrue(r["bindings"]["ok"], r["bindings"])   # a layout of cook/bindings.json, the modules valid on it
         self.assertIn(r["bindings"]["layout"], ("e69e178e", "f4783aed"))
-        self.assertEqual(r["kfc"], {"vfx": 1575, "meshes": 638, "curves": 8})
+        self.assertEqual(r["kfc"], {"vfx": 1611, "meshes": 655, "curves": 8})
         for x in r["layouts"]:
             self.assertEqual(int(x["expected"], 16), self.types.get(x["name"])["layout"], x["name"])
 

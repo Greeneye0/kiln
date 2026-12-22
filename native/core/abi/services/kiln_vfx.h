@@ -20,8 +20,8 @@
  * Owners
  *  - The service cannot see owner_revoke: call stop_owner when an owner goes away (Kiln.Vfx does for mods).
  * The resource budget (since 0.2.0-dev.29, members after bind_guid; chapter 17.1 §5, I1, I5)
- *  - The game's VFX system holds a fixed number of VFX resources (its count limit: 2,048 on client 26430625, of which the
- *    game's own 1,575 leave 473 for mods). resource_budget reads it, define_vfx_result defines a VFX with an answer
+ *  - The game's VFX system holds a fixed number of VFX resources (its count limit: 2,048 on client 27410447, of which the
+ *    game's own 1,611 leave 437 for mods). resource_budget reads it, define_vfx_result defines a VFX with an answer
  *    (registered in this process, accepted for the next start, or refused with a code) and vfx_registration reads that
  *    answer again by its registration id. Shapes: kiln_capacity.h. Nothing of it changes the game: the count limit is
  *    the game's own (a larger table is chapter 17.1 §4, not this). */

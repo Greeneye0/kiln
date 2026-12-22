@@ -185,9 +185,9 @@ The report is JSON. The result is `KILN_OK`, `KILN_ERR_INVALID_ARGUMENT` when so
                 "entries": 3, "emitters": 1, "killTime": 10, "loops": false, "stopAfterSeconds": 0.918,
                 "status": "registered" } ],
   "errors": [], "warnings": [], "notes": [], "refusedMods": [],
-  "budget": { "vfx": { "game": 1575, "mods": 1, "capacity": 2048 },
-              "meshes": { "game": 638, "mods": 1, "capacity": 1024 },
-              "meshBytes": { "game": 17567564, "mods": 140, "capacity": 17825792, "margin": 16384 },
+  "budget": { "vfx": { "game": 1611, "mods": 1, "capacity": 2048 },
+              "meshes": { "game": 655, "mods": 1, "capacity": 1024 },
+              "meshBytes": { "game": 17789548, "mods": 140, "capacity": 17825792, "margin": 16384 },
               "sounds": { "game": 6, "mods": 0, "capacity": 16 },
               "curves": { "game": 8, "mods": 0, "capacity": 16 } } }
 ```
@@ -199,13 +199,16 @@ The report is JSON. The result is `KILN_OK`, `KILN_ERR_INVALID_ARGUMENT` when so
 - The manifest rule (`clients`) is checked at boot, not here. A pending file stays until deleted, even if the mod stops defining that block.
 
 ## The limits and the checks before them
-All of these abort the game when hit. Each has a check that runs first, and a failed check logs a line.
+All of these abort the game when hit. Each has a check that runs first, and a failed check logs a line. The game's numbers below are client
+27410447's. The VFX, mesh, curve and material counts are read from the running game's `enshrouded.kfc`. The mesh memory isn't in its tables, only in the
+compressed resources, so it is a number measured per client (`GameCounts::mesh_bytes`); `test_the_rules_hold_for_every_game_mesh` checks it against
+the installed game. Blocks add 280 B of meshes at most, so a stale number refuses or lets through nothing by itself.
 
 | In the game | Limit | Check |
 |---|---|---|
-| "too many vfx resources" | 2,048; the game uses 1,575, so 473 for all mods | Budget: the whole mod is refused, and the log says which limit |
-| "too many vfx meshes" | 1,024; the game uses 638, so 386 | Budget |
-| "out of vfx mesh memory" | 17,825,792 B; the game uses 17,567,564. About 240 KB is left after a 16 KB margin | Budget. Kiln's quad takes 140 B |
+| "too many vfx resources" | 2,048; the game uses 1,611, so 437 for all mods | Budget: the whole mod is refused, and the log says which limit |
+| "too many vfx meshes" | 1,024; the game uses 655, so 369 | Budget |
+| "out of vfx mesh memory" | 17,825,792 B; the game uses 17,789,548. About 20 KB is left for all mods together after a 16 KB margin | Budget. Kiln's quad takes 140 B |
 | "too many vfx sounds" | 16; the game uses 6, so 10 | Budget |
 | "too many vfx curves" | 16; the game uses 8, so 8 | Budget. Blocks use none: curves live in the parameter data |
 | "too many streamed textures" | 16,384 slots, one reserved; the game uses 13,930, so 2,453 | Budget: the whole mod is refused, by name. A texture two materials share counts once |
@@ -264,7 +267,7 @@ harness in `native/services/vfx/shaders/test`. The binding layouts: both games' 
 `bindings.json`, the layout each build gets, the late check's refusals, and a made-up layout that moves slots, whose rebuilt modules run on the harness
 at its numbers exactly as the committed ones do at theirs.
 
-With the game installed (read only, skipped otherwise): the same rules hold for all 1,575 VFX, 638 meshes and 145 textures of the client. The hand-written
+With the game installed (read only, skipped otherwise): the same rules hold for all 1,611 VFX, 655 meshes and 145 textures of the client. The hand-written
 layouts match its reflection, and the fingerprint and budget match its files.
 
 ## After a game update
