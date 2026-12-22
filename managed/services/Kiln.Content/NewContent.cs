@@ -502,14 +502,13 @@ public static unsafe class NewContent
     [RequiresCapability("content.new")]
     public static ContentDefinition RegisterJson(ContentKind kind, string json)
     {
-        if (!Content.TryOwner("NewContent.RegisterJson", out var owner, out _, retired: () =>
-            {
-                // the unloading instance's own call: 0.2.0-dev.33.23's checks before kiln.content, then nothing is registered
-                _ = JsonNode.Parse(json) as JsonObject ?? throw new ArgumentException("a JSON object is expected");
-                Table($"Content.{kind}.Register");
-            }))
+        if (!ModContext.TryCallerOrRetired("NewContent.RegisterJson", out _)) return NotRegistered(kind, json);  // late: before any check
+        // 0.2.0-dev.33.23 read the JSON before it looked for the calling mod
+        var definition = JsonNode.Parse(json) as JsonObject ?? throw new ArgumentException("a JSON object is expected");
+        // the unloading instance's own call: 33.23's last check before kiln.content, then nothing is registered
+        if (!Content.TryOwner("NewContent.RegisterJson", out var owner, out _, retired: () => Table($"Content.{kind}.Register")))
             return NotRegistered(kind, json);
-        return Define(kind, JsonNode.Parse(json) as JsonObject ?? throw new ArgumentException("a JSON object is expected"), owner);
+        return Define(kind, definition, owner);
     }
 
     /// <summary>The <see cref="ContentDefinition.Problem"/> of a late register.</summary>

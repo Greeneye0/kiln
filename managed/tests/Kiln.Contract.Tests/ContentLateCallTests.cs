@@ -186,6 +186,25 @@ public sealed unsafe class ContentLateCallTests : FakeTableTest
     public void A_late_OnReady_keeps_nothing_of_the_mod() =>
         Assert.True(LateCalls.Collected(LateCalls.FromModCode(() => NewMod("late-keeps", 905), typeof(ContentModCode), nameof(ContentModCode.Ready))));
 
+    // 0.2.0-dev.33.23 read the JSON before it looked for the calling mod: code that is no mod's got the JSON's own exception.
+    [Fact]
+    public void RegisterJson_refuses_bad_JSON_before_it_asks_for_mod_code()
+    {
+        HostAccess.Current = null;
+        try
+        {
+            Assert.Equal("a JSON object is expected", Assert.Throws<ArgumentException>(() => NewContent.RegisterJson(ContentKind.Items, "[1]")).Message);
+            Assert.ThrowsAny<System.Text.Json.JsonException>(() => NewContent.RegisterJson(ContentKind.Items, "{"));
+            Assert.Throws<ArgumentNullException>(() => NewContent.RegisterJson(ContentKind.Items, null!));
+            Assert.Equal("content changes must be made from mod code", Assert.Throws<InvalidOperationException>(() => NewContent.RegisterJson(ContentKind.Items, "{}")).Message);
+        }
+        finally { HostAccess.Current = Mod; }
+        // code of a mod that is gone still gets no exception, whatever the JSON
+        ContentDefinition? late = null;
+        LateCalls.LateCall(NewMod("late-json", 906), () => late = NewContent.RegisterJson(ContentKind.Items, "["), () => _defines, LateCallShapes.NullUnderFlow);
+        Assert.Equal(NewContent.LateProblem, late!.Problem);
+    }
+
     // The retired instance's own call (Kiln running the mod's code as it unloads, the instance on the thread): 0.2.0-dev.33.23
     // made these members' checks and then acted (the mod's owner is revoked after its Retiring handlers, so kiln.content and
     // kiln.gamedata took the call); 1.0 makes the same checks, each throwing as there (off the tick, the tick refusal of the
