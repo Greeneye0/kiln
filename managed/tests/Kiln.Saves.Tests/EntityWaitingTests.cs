@@ -270,7 +270,8 @@ public sealed class EntityWaitingTests
     [Fact]
     public void TheSavedFormIsTheOneEarlierKilnsRead()
     {
-        // 0.2.0-dev.33.25 and before read these fields; "missed" is left out at 0
+        // 0.2.0-dev.33.26 and before read these fields by name and ignore "world" (1.0); "missed" and "world" are left out
+        // when they say nothing
         var world = Place(0x8000_0000 | 7, Chest, 10);
         var t = Load("a-mod", Saved((Kiln, 90)));
         t.Attach(world).ByMod["a-mod"] = new() { ["cfg"] = new WorldStore.Slot { Json = "7" } };
@@ -278,7 +279,7 @@ public sealed class EntityWaitingTests
         EndWindow(t);
         Assert.Equal(
             $"{{\"format\":1,\"scope\":\"entity/a-mod\",\"entities\":[" +
-            $"{{\"template\":\"{Chest}\",\"name\":\"PropChest\",\"pos\":[10,0,0],\"yaw\":0,\"keys\":{{\"cfg\":7}}}}," +
+            $"{{\"template\":\"{Chest}\",\"name\":\"PropChest\",\"pos\":[10,0,0],\"yaw\":0,\"world\":{0x8000_0000u | 7},\"keys\":{{\"cfg\":7}}}}," +
             $"{{\"template\":\"{Kiln}\",\"pos\":[90,0,0],\"yaw\":0,\"missed\":1,\"keys\":{{\"cfg\":1}}}}]}}",
             System.Text.Encoding.UTF8.GetString(Assert.Single(t.Stage(Json)).data));
     }
