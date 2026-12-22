@@ -50,7 +50,7 @@ retires; it exists while no world is loaded and while a screen covers the HUD, a
 | `state` | Means |
 |---|---|
 | `KILN_MAP_CANVAS_DRAWN` | drawn in the last UI frame of the play HUD: `frame`, `session`, `visible`, `units_per_metre`, the world's size and the UI canvas's size (`canvas_width`, `canvas_height`) are that frame's |
-| `KILN_MAP_CANVAS_WAITING` | will draw once the game shows the play HUD: no world, another screen, the map not ready, not a draw pass |
+| `KILN_MAP_CANVAS_WAITING` | will draw once the game shows the play HUD: no world, another screen, the map not ready, not a draw pass; or left out by the [frame's draw limit](#the-frames-draw-limit) |
 | `KILN_MAP_CANVAS_SKIPPED` | hidden by its flags, or its rectangle lies outside the UI canvas |
 | `KILN_MAP_CANVAS_OFF` | will not draw: `reason` says why (feature off, a fault, a server) |
 
@@ -89,10 +89,49 @@ frames, not pieces. A fault in any piece ends that frame's pieces and turns canv
 no area (a cap strip cut away by the parent clip or the screen edge) is skipped. The canvas is `DRAWN` when any piece
 submitted terrain. A mod that wants a smooth rim draws its own frame over the edge, half a strip wide or more.
 
-The cost, estimated (not measured in a game yet): the scissor cuts each draw's pixels to its piece, so the pixels drawn
-add up to the circle's area, less than the rectangle's; the rest is paid per piece: the game's map draw setup and its
-draw calls, up to 25 times a frame instead of once. A small canvas takes fewer pieces (5 for one up to about 27 units
-across, 13 for 60 units).
+The cost: the scissor cuts each draw's pixels to its piece, so the pixels drawn add up to the circle's area, less than
+the rectangle's; the rest is paid per piece, the game's map draw setup and its draw calls, up to 25 times a frame instead
+of once. A small canvas takes fewer pieces (5 for one up to about 27 units across, 13 for 60 units).
+
+Measured by Maskinen on one machine ([kiln#387](https://github.com/frostdev-ops/kiln/pull/387#issuecomment-7940853178):
+3840x2160, the GPU the limit at about 88 fps, a world hosted by the client, 12 to 15 s a row; the build still drew past
+the limit below in part). Client ticks stayed at 60 a second.
+
+| Canvases | GPU fps | client tick p95 / p99 / max, ms |
+|---|---|---|
+| none (three runs) | 87.6 to 88.4 | 23.2 to 23.4 / 23.6 to 23.9 / 24.6 to 26.8 |
+| 1 rectangle, 250 units | 87.7 | 23.45 / 23.93 / 24.20 |
+| 1 round, 250 units | 87.3 | 23.53 / 23.96 / 26.79 |
+| 7 rectangles, 200 units | 87.8 | 23.30 / 23.86 / 25.74 |
+| 7 round, 200 units (175 map draws) | 87.3 | 23.47 / 23.92 / 25.14 |
+| 10 rectangles | 87.1 | 23.64 / 24.09 / 26.53 |
+| 20 rectangles | 86.0 | 23.96 / 24.37 / 27.23 |
+| 10 or 20 round asked, about 200 map draws made | 86.7 to 87.1 | 23.63 to 23.65 / 24.15 to 24.20 / 25.03 to 27.69 |
+
+### The frame's draw limit
+
+The game keeps every clip rectangle of a UI frame in one list: `ClipPush` adds one, `ClipPop` leaves it there, and the
+next frame starts empty. The renderer reserves 1,024 and does not let the list grow (read in clients 27234833 and
+27410447; `map_canvas_pan_sigdb_test.py` checks it). A push past that draws uncut. One map draw adds up to five, Kiln's
+clip and four the game's map draw clips its own parts to: a rectangle canvas takes 5, a round one up to 125.
+
+- **Whole or not at all.** Before the first canvas of a frame is drawn, Kiln counts what the game's own UI has in the
+  list (an open menu included) and keeps another **128** free for what the game draws after the canvases, such as a
+  tooltip or a dialog. 128 is an eighth of the list, more than the whole play HUD took before the canvases in Maskinen's
+  run (under 90, worked out from their counts). A canvas is drawn only when all its pieces fit in the rest.
+- **Who gets the room.** Every mod's first canvas is asked before any mod's second, then every second, and so on; within
+  a round, the canvas made first goes first. So a mod with many canvases does not push out another mod's only one. A
+  canvas that does not fit is passed over, and a smaller one after it may still fit. Those drawn are drawn in the order
+  they were made, as before. The EMF mods' canvases all belong to kiln-emf's one owner, so together they take one mod's
+  turns: kiln.map cannot tell them apart.
+- **Stable.** The same canvases and the same use of the list give the same answer every frame. When the game's own use
+  rises, it counts at once; when it falls, only after 300 frames below the peak, so a canvas at the edge does not come
+  and go with a HUD line. Another HUD screen or world starts again; a canvas made or destroyed counts in the next frame.
+- **What a mod sees.** A canvas left out draws nothing: `WAITING`, `why` = `KILN_MAP_CANVAS_WHY_MAP_NOT_READY` (the ABI
+  has no value of its own for it yet), and `reason` says the frame's draw limit is reached. kiln.log says it once.
+
+On a plain HUD that is room for about 6 round canvases 200 units across, 9 of 100 units, 12 of 60 units, or 160
+rectangles, all mods together.
 
 ### Where and when it draws
 
@@ -108,8 +147,9 @@ into the ordinary inventory, map and menu screens. For each live, visible canvas
    of the game's slices (the clips, the scissor rectangles and the scissor indices) without testing their storage, and
    a full clip or index slice without a change function is the game's fatal error, which never returns. The map draw
    then clips its own parts the same way: up to four, each pushed and popped in turn. So each slice must be coherent
-   and have readable slots for every append before Kiln's pop (two clips, two indices, five rectangles), or a change
-   function. Both stacks must grow by one. The new scissor index must refer to the appended rectangle, and the
+   and have readable slots for every append before Kiln's pop (two clips, two indices, five rectangles). The clips and
+   indices may also grow through their change function; the rectangles must have the room, since their list does not
+   grow. Both stacks must grow by one. The new scissor index must refer to the appended rectangle, and the
    intersection must have positive area.
 4. Call the game's map draw under a structured-exception guard with the scale, world size and fit in a temporary
    view. Kiln's map view, layers and control hooks ignore this call. The map draw pushes one sub-layer at a time onto
@@ -258,14 +298,18 @@ keeps its view in one register for its whole body, its frame size gives the retu
 no branch target and nothing position-dependent, and the map menu's return follows its call of the update. On other
 client builds both features are off (not qualified). Host tests: `native/core/tests/ui_map_canvas_test.inc` (fake game
 UI: draws, passes, readiness, faults at each call, owners, two canvases, worlds, the clamp; round canvases: the pieces'
-cover and edges, one push/draw/pop per piece, the same projection, a fault mid-outline) and the EMF fixture above;
+cover and edges, one push/draw/pop per piece, the same projection, a fault mid-outline; the frame's draw limit: the
+last canvas that does not fit, one rectangle past it, the game's share, mixed shapes, two mods, the hold) and the EMF
+fixture above;
 `managed/tests/Kiln.Map.Tests/MapCanvasTests.cs`, `MapPanTests.cs`.
+
+**Seen on a real client** (Maskinen, one machine, kiln#387): a round canvas draws round with its stepped rim, and the
+costs above. The frame's draw limit as kept here is not yet seen in a game.
 
 **Not yet seen on a real client.** Still to observe: a canvas on the HUD (terrain, streamed tiles, fog, order over the HUD
 widgets, the clip), HUD-hidden and photo modes, the other two paths that close the same frame, small scales (fog and
 level of detail), host and joined-world exits; the pan clamp's feel at the edges with mouse, pad, glide and zoom about the
-cursor, the in-game menu's map tab, and cursor hit tests at the edges; a round canvas's outline and its cost in frame
-time (25 map draws).
+cursor, the in-game menu's map tab, and cursor hit tests at the edges.
 
 ## Not covered
 

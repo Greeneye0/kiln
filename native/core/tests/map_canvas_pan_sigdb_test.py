@@ -241,6 +241,20 @@ def run(exe, h):
           bytes.fromhex('48 ff 43 08') in img[scissor_push:scissor_index] and
           struct.unpack_from('<I', img, scissor_push + 0x12)[0] + 8 == val['map/canvas.scissor_count'],
           f'{build}: scissor push appends the rectangle before indexing its count minus one')
+    # 0.2.0-dev.33.27: the canvases' frame limit rests on that rectangle list being fixed at 1,024. The renderer (its draw
+    # list at + 0x20) reserves 0x400 and clears the list's grow bit unless its one builder asks for it, which it does not.
+    at = ' '.join(f'{b:02X}' for b in struct.pack('<I', val['map/canvas.scissor_count'] - 8 + 0x20))
+    reserve = hits_of(image, f'48 8D 9F {at} 41 0F B6 77 18 33 D2 48 8B CB E8 ?? ?? ?? ?? 49 8D 44 24 01 4C 89 73 18 '
+                             '45 33 C0 48 89 43 20 BA 00 04 00 00 48 8B CB E8 ?? ?? ?? ?? 48 8B 43 20 48 85 C0 74 0C '
+                             '40 84 F6 75 07 48 FF C8 48 89 43 20')
+    builder = hits_of(image, '48 C7 45 C8 00 00 20 00 C6 45 D0 00 E8')
+    check(len(reserve) == 1 and len(builder) == 1, f'{build}: one renderer reserve of 0x400 rectangles, one builder')
+    init = h['root_of'](funcs, img, reserve[0])[0]
+    wrapper = call_target(img, builder[0] + 12)
+    inits = h['calls_to'](image, init)
+    check(len(inits) == 1 and h['root_of'](funcs, img, inits[0])[0] == wrapper and
+          h['calls_to'](image, wrapper) == [builder[0] + 12],
+          f'{build}: that builder, with the grow byte 0, is the only way to it: the list holds 1,024 and does not grow')
     # r4: ClipPush appends to three slices {data, count, capacity, change function} kiln.map checks before calling it
     # (ui_map_canvas.cpp slice_appendable): within capacity a store at data + count * size with no test, past it the
     # change function, and without one the fatal error (clips, indices), whose routine never returns, or the default

@@ -12,6 +12,8 @@
 //   ClipPop(ctx); node rectangle := the saved one; UiFrameEnd(scope)
 // A round canvas (KILN_MAP_CANVAS_ROUND, 0.2.0-dev.33.17, kiln#329) repeats ClipPush / MapCanvasDraw / ClipPop once per
 // piece of its ellipse's stepped outline (mapcanvas::round_pieces), each piece checked as the rectangle is.
+// The frame's draw limit (0.2.0-dev.33.27): before the first canvas is drawn, the ones that fit whole into what is left
+// of the frame's scissor rectangles are picked (mapcanvas::share_room); the others draw nothing and say so.
 // Each call is the game's own code under a structured-exception guard; a fault turns canvases off until the game
 // restarts (the clip is still popped and the scope closed when the fault came later). Before drawing Kiln checks the
 // map materials, the window stack UiScopeOpen increments and the active window (map-canvas.json). kiln.map's own
@@ -104,7 +106,10 @@ void KILN_CALL on_terrain_submitted(KilnRegisters* r, void*) {
         t_submitted = true;
 }
 
-thread_local bool t_hud_seen = false, t_hud_drew = false;
+// This frame's passes of the play HUD: the mid ran, a canvas drew, a canvas was left out by the draw limit.
+thread_local bool t_hud_seen = false, t_hud_drew = false, t_hud_limited = false;
+mapcanvas::HeldUse g_use;                    // the UI thread's
+std::atomic<bool> g_limit_logged{false};
 
 struct MapCanvas {
     KilnHandle handle = 0;
@@ -115,6 +120,7 @@ struct MapCanvas {
     float clip[4] = {};
     // the last UI frame of the play HUD
     uint32_t state = KILN_MAP_CANVAS_WAITING, why = KILN_MAP_CANVAS_WHY_NO_FRAME;
+    bool limit = false;  // left out by the frame's draw limit (why stays MAP_NOT_READY, the reason says it)
     uint64_t frame = 0, session = 0, draws = 0;
     KilnMapWorldBounds visible{};
     float upm = 0, world_w = 0, world_d = 0, canvas_w = 0, canvas_h = 0;
@@ -170,12 +176,18 @@ bool canvas_call(uintptr_t fn, uintptr_t a, uintptr_t b = 0, uintptr_t c = 0) {
     return env().call_map_canvas && env().call_map_canvas(fn, a, b, c);
 }
 
+// The reason of a canvas the frame's draw limit leaves out (why: MAP_NOT_READY, until the ABI has its own value).
+constexpr const char* kLimitText =
+    "this frame's draw limit is reached: the canvas does not fit whole, so none of it is drawn (fewer or smaller round ones)";
+static_assert(std::char_traits<char>::length(kLimitText) < KILN_MAP_REASON);
+
 // What this UI frame shows, read once at the mid for every canvas.
 struct CanvasFrame {
     uint64_t session = 0;
     bool playing = false;       // the UI state is the play state
     bool menu = false;          // an ordinary HUD menu covered by ALL_SCREENS
     bool plain_hud = false;     // the HUD screen is InGame
+    uint8_t hud = 0;            // the HUD screen (keen::HudScreenType)
     float canvas_w = 0, canvas_h = 0;
     uint16_t shader = 0;
     bool map_ready = false;     // the frame, play data and material bindings are present
@@ -223,6 +235,7 @@ CanvasFrame canvas_frame_now() {
         game_read(state + static_cast<uintptr_t>(g_cs.state_play), &play) && play &&
         game_read(play + static_cast<uintptr_t>(g_cs.play_hud), &hud)) {
         f.playing = true;
+        f.hud = hud;
         uint32_t flags = 0;
         if (!game_read(play + static_cast<uintptr_t>(g_cs.hud_flags), &flags) || (flags & g_cs.hide_hud)) return f;
         // keen::HudScreenType "InGame" (kiln.types, which may load after the first frames: asked until it is known)
@@ -265,11 +278,14 @@ CanvasFrame canvas_frame_now() {
 
 struct CanvasDraw {
     KilnHandle handle = 0;
+    KilnOwner owner = 0;
     uint32_t flags = 0;
     KilnMapWorldBounds world{};
     float clip[4] = {};
     // the result
     uint32_t state = KILN_MAP_CANVAS_WAITING, why = KILN_MAP_CANVAS_WHY_NONE;
+    bool ready = false;  // nothing but the frame's draw limit is between it and a draw
+    bool limit = false;  // ... and that left it out
     mapcanvas::Projection p{};
 };
 
@@ -311,7 +327,8 @@ bool canvas_window(uintptr_t ctx) {
 // The game's slices: {data, count, capacity, change function} (map-canvas.json; r4-append-sites.log). An append
 // stores at data + count * size without a test while count < capacity. Past capacity it calls the change function;
 // a clip or index slice without one is the game's fatal error ("Cannot increase slice capacity", whose 0x8a75f0
-// never returns), a scissor rectangle slice falls back to the default scissor (has_area refuses that).
+// never returns). The scissor rectangles' slice has a change function too, but the renderer's list is fixed and it
+// refuses to grow it: a push into a full one falls back to the default scissor, which draws uncut.
 struct GameSlice {
     uintptr_t data = 0;
     uint64_t count = 0, capacity = 0;
@@ -333,7 +350,8 @@ uintptr_t slice_element(uintptr_t header, size_t size, uint64_t index) {
     return slice_at(header, size, &s) && index < s.count ? s.data + index * size : 0;
 }
 
-// The next `appends` appends (count elements now) store into readable storage, or the slice can grow once it is full.
+// The next `appends` appends (count elements now) store into readable storage, or the slice can grow once it is full
+// (not the scissor rectangles: the caller checks their room).
 bool slice_appendable(uintptr_t header, size_t size, uint64_t count, uint64_t appends) {
     GameSlice s;
     uint8_t slots[96];
@@ -341,6 +359,11 @@ bool slice_appendable(uintptr_t header, size_t size, uint64_t count, uint64_t ap
     const uint64_t fit = std::min(appends, s.capacity - s.count);
     if (fit < appends && !s.change) return false;  // the change function moves it first
     return !fit || env().read(slots, s.data + s.count * size, static_cast<size_t>(fit * size));
+}
+
+// The draw list's scissor rectangles: how many this frame has, of how many.
+bool rect_list(uintptr_t list, GameSlice* s) {
+    return slice_at(list + g_cs.scissor_count - sizeof(uintptr_t), 4 * sizeof(float), s);
 }
 
 // ClipPush(intersect) reads the previous rectangle and appends to the context's clips and, in a draw pass, the draw
@@ -351,7 +374,7 @@ struct CanvasClip {
     // Every append between Kiln's ClipPush and its ClipPop. MapCanvasDraw's first call (0xd20ab0) draws up to four
     // parts through 0xd21440, each ClipPush(intersect) ... ClipPop on this context: one clip and one index above
     // Kiln's at a time, and a scissor rectangle each, which ClipPop leaves (map_canvas_pan_sigdb_test.py).
-    static constexpr uint64_t kClipAppends = 2, kRectAppends = 5;
+    static constexpr uint64_t kClipAppends = 2, kRectAppends = mapcanvas::kRectsPerDraw;
     uintptr_t ctx, list;
     uint64_t clips = 0, scissors = 0, rectangles = 0;
     uint16_t parent_index = 0;
@@ -406,6 +429,7 @@ struct CanvasClip {
             return false;
         float parent[4];
         uintptr_t renderer = 0, allocator = 0;
+        GameSlice rects;
         const uintptr_t parent_at = slice_element(clips_slice(), sizeof parent, clips - 1);
         return game_read(list, &renderer) && renderer && game_read(list + sizeof(uintptr_t), &allocator) && allocator &&
                game_read(list + g_cs.scissor_count, &rectangles) && rectangles < UINT16_MAX &&
@@ -413,6 +437,7 @@ struct CanvasClip {
                std::isfinite(parent[0]) && std::isfinite(parent[1]) &&
                std::isfinite(parent[2]) && parent[2] > 0 && std::isfinite(parent[3]) && parent[3] > 0 &&
                read_parent(&parent_index) && parent_index < rectangles && transform_ready() &&
+               rect_list(list, &rects) && rects.capacity - rects.count >= kRectAppends &&
                slice_appendable(clips_slice(), sizeof parent, clips, kClipAppends) &&
                slice_appendable(rects_slice(), sizeof parent, rectangles, kRectAppends) &&
                slice_appendable(indices_slice(), sizeof parent_index, scissors, kClipAppends);
@@ -500,7 +525,7 @@ struct CanvasBindings {
 };
 
 // One canvas in the game's UI pass (the UI thread, inside the play state's root frame).
-CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, const char** fault) {
+CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, const char** fault, bool* cut) {
     alignas(16) uint8_t scope[kCanvasScope] = {};
     // UiScopeOpen uses the hash. Its name receiver returns without keeping the string on this build.
     // Include the session so a retained handle cannot reuse the old world's node-local renderer state.
@@ -554,8 +579,14 @@ CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, const cha
             *fault = "writing the canvas node's rectangle failed";
         } else {
             for (int piece = 0; piece < count && !*fault; ++piece) {
-                // the first piece's stacks were checked above; each later one again (the scissor rectangles grow)
-                if (piece && !stack.ready()) break;
+                // the first piece's stacks were checked above; each later one again (the scissor rectangles grow).
+                // The canvas was picked to fit whole: stopping here means a map draw took more than measured.
+                if (piece && !stack.ready()) {
+                    GameSlice rects;
+                    *cut = rect_list(list, &rects) && rects.capacity - rects.count < CanvasClip::kRectAppends;
+                    submitted = false;
+                    break;
+                }
                 if (!canvas_call(g_cs.clip_push, ctx, at(pieces[piece]), 1)) {
                     *fault = "ClipPush faulted";
                 } else if (!stack.at(1)) {
@@ -596,6 +627,45 @@ CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, const cha
     return out;
 }
 
+// The rectangles all of a canvas's map draws may add.
+uint64_t canvas_cost(const CanvasDraw& d) {
+    float pieces[mapcanvas::kRoundPieces][4];
+    const int n = d.flags & KILN_MAP_CANVAS_ROUND ? mapcanvas::round_pieces(d.clip, pieces) : 1;
+    return static_cast<uint64_t>(n) * mapcanvas::kRectsPerDraw;
+}
+
+// The frame's draw limit: of the canvases ready to draw, pick those that fit whole beside the game's own UI. A pass
+// that records no draws, or a list Kiln cannot read, picks nothing out: canvas_draw_one answers for those. Returns how
+// many it left out.
+size_t limit_canvases(std::vector<CanvasDraw>& items, const CanvasFrame& f) {
+    std::vector<mapcanvas::Claim> claims;
+    std::vector<CanvasDraw*> asking;
+    for (CanvasDraw& d : items)
+        if (d.ready) claims.push_back({d.owner, canvas_cost(d)}), asking.push_back(&d);
+    uintptr_t global = 0, ctx = 0, list = 0;
+    GameSlice rects;
+    if (claims.empty() || !game_read(g_cs.ui_global, &global) || !global ||
+        !game_read(global + g_cs.owner_ctx, &ctx) || !canvas_draw_pass(ctx, &list) || !rect_list(list, &rects))
+        return 0;
+    const uint64_t used = g_use.take(rects.count, f.session, f.hud);
+    const uint64_t taken = used + mapcanvas::kGameReserve;
+    mapcanvas::share_room(claims, rects.capacity > taken ? rects.capacity - taken : 0);
+    size_t out = 0;
+    for (size_t i = 0; i < claims.size(); ++i) {
+        asking[i]->limit = !claims[i].fits;
+        out += !claims[i].fits;
+    }
+    if (out && !g_limit_logged.exchange(true))
+        logf(KILN_LOG_WARN,
+             "kiln.map: the frame's draw limit is reached: %zu of %zu map canvases are not drawn (the game holds %llu "
+             "clip rectangles a frame and its own UI had %llu; a rectangle canvas takes %llu, a round one up to %llu). "
+             "Said once",
+             out, claims.size(), static_cast<unsigned long long>(rects.capacity),
+             static_cast<unsigned long long>(used), static_cast<unsigned long long>(mapcanvas::kRectsPerDraw),
+             static_cast<unsigned long long>(mapcanvas::kRectsPerDraw * mapcanvas::kRoundPieces));
+    return out;
+}
+
 void on_canvas_close_impl() {
     std::vector<CanvasDraw> items;
     {
@@ -607,7 +677,7 @@ void on_canvas_close_impl() {
         items.reserve(canvases().list.size());
         for (const MapCanvas& c : canvases().list) {
             CanvasDraw d;
-            d.handle = c.handle, d.flags = c.flags, d.world = c.world;
+            d.handle = c.handle, d.owner = c.owner, d.flags = c.flags, d.world = c.world;
             std::memcpy(d.clip, c.clip, sizeof d.clip);
             items.push_back(d);
         }
@@ -628,14 +698,21 @@ void on_canvas_close_impl() {
             d.state = KILN_MAP_CANVAS_SKIPPED, d.why = KILN_MAP_CANVAS_WHY_OFF_SCREEN;
         else if (!f.map_ready || !mapcanvas::project(d.world, d.clip, f.world_w, f.world_d, &d.p))
             d.why = KILN_MAP_CANVAS_WHY_MAP_NOT_READY;
-        else if (canvas_session() != f.session) d.why = KILN_MAP_CANVAS_WHY_NO_FRAME;
+        else d.ready = true;
+    }
+    bool left_out = limit_canvases(items, f) > 0;
+    for (CanvasDraw& d : items) {
+        if (!d.ready) continue;
+        if (canvas_session() != f.session) d.why = KILN_MAP_CANVAS_WHY_NO_FRAME;
         else if (fault) d.state = KILN_MAP_CANVAS_OFF, d.why = KILN_MAP_CANVAS_WHY_FAULTED;
+        else if (d.limit) d.why = KILN_MAP_CANVAS_WHY_MAP_NOT_READY;
         else {
-            const CanvasDrew r = canvas_draw_one(d, f, &fault);
+            const CanvasDrew r = canvas_draw_one(d, f, &fault, &d.limit);
             if (r == CanvasDrew::drawn) d.state = KILN_MAP_CANVAS_DRAWN, d.why = KILN_MAP_CANVAS_WHY_NONE, any = true;
             else if (r == CanvasDrew::not_ready) d.why = KILN_MAP_CANVAS_WHY_MAP_NOT_READY;
             else if (r == CanvasDrew::not_draw_pass) d.why = KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS;
             else d.state = KILN_MAP_CANVAS_OFF, d.why = KILN_MAP_CANVAS_WHY_FAULTED;
+            left_out = left_out || d.limit;  // cut part way
         }
     }
     {
@@ -653,12 +730,14 @@ void on_canvas_close_impl() {
             if (next == s.list.end()) break;
             if (next->handle != d.handle) continue;
             MapCanvas& c = *next++;
-            if (d.why == KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS && t_hud_drew &&
-                c.state == KILN_MAP_CANVAS_DRAWN && c.session == f.session) {
-                s.drawn_session = f.session;
-                continue;
+            if (d.why == KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS) {
+                if (t_hud_drew && c.state == KILN_MAP_CANVAS_DRAWN && c.session == f.session) {
+                    s.drawn_session = f.session;
+                    continue;
+                }
+                if (t_hud_limited && c.limit) continue;  // the draw pass's answer stands
             }
-            c.state = d.state, c.why = d.why;
+            c.state = d.state, c.why = d.why, c.limit = d.limit;
             if (d.state == KILN_MAP_CANVAS_DRAWN) {
                 s.drawn_session = f.session;
                 c.canvas_w = f.canvas_w, c.canvas_h = f.canvas_h;
@@ -668,6 +747,7 @@ void on_canvas_close_impl() {
         }
     }
     t_hud_drew = t_hud_drew || any;
+    t_hud_limited = t_hud_limited || left_out;
     if (fault) {
         logf(KILN_LOG_ERROR, "kiln.map: drawing a map canvas failed (%s): map canvases are off until the game restarts",
              fault);
@@ -718,7 +798,7 @@ void canvas_fill(MapCanvas& c, const KilnMapCanvasDesc& d, std::string&& name) {
 
 void map_canvas_frame_end(bool aborted) {
     const bool skipped = aborted || !t_hud_seen;
-    t_hud_seen = t_hud_drew = false;
+    t_hud_seen = t_hud_drew = t_hud_limited = false;
     if (!skipped || !g_canvas_hooked.load() || g_canvas_plan.load() != 1) return;
     std::lock_guard lk(canvas_mu());
     CanvasState& s = canvases();
@@ -726,6 +806,7 @@ void map_canvas_frame_end(bool aborted) {
     for (MapCanvas& c : s.list) {
         c.state = KILN_MAP_CANVAS_WAITING;
         c.why = KILN_MAP_CANVAS_WHY_SCREEN;
+        c.limit = false;
     }
 }
 
@@ -825,7 +906,9 @@ void map_canvas_reset_for_tests() {
     g_cs = CanvasSites{};
     g_canvas_plan = 0;
     g_canvas_hooked = false;
-    t_canvas_call = t_hud_seen = t_hud_drew = false;
+    t_canvas_call = t_hud_seen = t_hud_drew = t_hud_limited = false;
+    g_use = mapcanvas::HeldUse{};
+    g_limit_logged = false;
 }
 
 KilnResult KILN_CALL map_canvas_create(KilnOwner owner, const KilnMapCanvasDesc* desc, KilnHandle* out) {
@@ -932,7 +1015,7 @@ KilnResult KILN_CALL map_canvas_info(KilnHandle canvas, KilnMapCanvasInfo* out) 
                     reason = canvas_why_text(r.why);
                 } else {
                     r.state = c->state, r.why = c->why;
-                    reason = canvas_why_text(c->why);
+                    reason = c->limit ? kLimitText : canvas_why_text(c->why);
                 }
             }
         }
