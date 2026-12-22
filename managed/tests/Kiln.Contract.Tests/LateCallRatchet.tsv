@@ -99,7 +99,7 @@ Kiln.Build/Transactions.cs	1	0	1
 Kiln.Build/Water.cs	2	0	0
 Kiln.Build/WaterLakes.cs	1	0	0
 Kiln.Build/WaterWorld.cs	1	0	0
-Kiln.Camera/Camera.cs	2	2	1
+Kiln.Camera/Camera.cs	1	2	0
 Kiln.Camera/Transport/CameraStartup.cs	1	0	0
 Kiln.Chat/AdminCommands.cs	1	0	0
 Kiln.Chat/ChatCompletionNetwork.cs	1	0	0
