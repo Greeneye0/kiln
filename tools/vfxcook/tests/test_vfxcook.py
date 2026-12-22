@@ -379,6 +379,30 @@ class FieldValues(Base):
         self.assertFalse(b["loops"])
         self.assertAlmostEqual(b["stopAfterSeconds"], 3.5, 3)
 
+    def test_time_says_what_the_emitters_clock_follows(self):
+        plain = {"rate": 10, "duration": 2, "delay": 0.5, "lifetime": [0.5, 1], "loop": True}
+        c = cook(Mod(self.tmp / "m", "m", {"none": {"particles": [plain]}, "real": {"particles": [{**plain, "time": "real"}]},
+                                           "speed": {"particles": [{**plain, "time": "speed"}]}}), tmp=self.tmp / "m")
+        v0, v1, v2 = (c.decoded(c.blocks()[name]["guid"], "keen::VfxResource") for name in ("none", "real", "speed"))
+        d0, d1, d2 = map(checks.resource_data, (v0, v1, v2))
+        entries = [[{k: x for k, x in p.items() if k != "debugName"} for p in v["particles"]] for v in (v0, v1)]    # it holds the block's own guid
+        self.assertEqual((entries[1], d1), (entries[0], d0), "the default, byte for byte")
+        self.assertEqual(self.u(d0, 0, "KE_FLAGS"), P["KE_FLAG_LOOP"])
+        self.assertEqual(self.u(d2, 0, "KE_FLAGS"), P["KE_FLAG_LOOP"] | P["KE_FLAG_SPEED_TIME"])
+        at = P["KE_FLAGS"]
+        self.assertEqual(d2[:at] + d2[at + 4:], d0[:at] + d0[at + 4:], "nothing else changes")
+
+    def test_time_does_not_change_the_length_at_speed_one(self):
+        particle = {"rate": 10, "duration": 2, "delay": 0.5, "lifetime": [0.5, 1], "time": "speed"}
+        c = cook(Mod(self.tmp / "m", "m", {"x": {"particles": [particle]}}), tmp=self.tmp / "m")
+        self.assertAlmostEqual(c.blocks()["x"]["stopAfterSeconds"], 3.5, 3)
+
+    def test_an_unknown_time_is_an_error_with_its_path(self):
+        for n, word in enumerate(("fast", True, 2)):
+            c = cook(Mod(self.tmp / f"m{n}", "m", {"x": {"particles": [{"burst": 1}, {"burst": 1, "time": word}]}}), tmp=self.tmp / f"m{n}", ok=(1,))
+            self.assertEqual(list(c.blocks()), [])
+            self.assertTrue(any("vfx.x.particles[1].time: expected \"real\" or \"speed\", got " in e for e in c.report["errors"]), c.report["errors"])
+
     def test_max_count_follows_what_the_block_can_keep_alive(self):
         _, v, _ = self.one({"particles": [{"burst": 24, "lifetime": 1}]})
         self.assertEqual(v["particles"][1]["maxCount"], 24 * 16)
@@ -1588,14 +1612,14 @@ class Schema(Base):
     def test_mistakes_the_schema_catches_too(self):
         for block in ({"particles": [{"burst": 1, "typo": 1}]}, {"typo": 1, "light": {}}, {}, {"particles": [{}]}, {"particles": [{"burst": 1, "lifetime": 0}]},
                       {"particles": [{"burst": 1, "spread": "sideways"}]}, {"particles": [{"burst": 1, "color": "red"}]}, {"particles": [{"burst": 1, "alpha": 2}]},
-                      {"particles": [{"burst": 1, "texture": "a.tga"}]}, {"particles": [{"burst": 1, "blend": "multiply"}]}, {"particles": [{"burst": 1, "mesh": "teapot"}]},
+                      {"particles": [{"burst": 1, "texture": "a.tga"}]}, {"particles": [{"burst": 1, "blend": "multiply"}]}, {"particles": [{"burst": 1, "mesh": "teapot"}]}, {"particles": [{"burst": 1, "time": "fast"}]}, {"particles": [{"burst": 1, "time": True}]},
                       {"light": {"radius": 0}}, {"light": {"flicker": 2}}, {"light": {"fog": 2}}, {"light": {"fog": -1}}, {"light": {"offset": [1, 2]}}, {"particles": [{"burst": 1}] * 28}):
             with self.subTest(block):
                 self.assertTrue(self.check({"x": block}))
         self.assertTrue(self.check({"bad name": {"light": {}}}))
 
     def test_what_the_schema_takes_the_builder_takes(self):
-        block = {"particles": [{"burst": 1, "rate": 2, "duration": 1, "delay": 0.5, "loop": True, "maxCount": 9, "lifetime": [0.5, 1], "speed": -1, "spread": {"cone": 10},
+        block = {"particles": [{"burst": 1, "rate": 2, "duration": 1, "delay": 0.5, "loop": True, "time": "speed", "maxCount": 9, "lifetime": [0.5, 1], "speed": -1, "spread": {"cone": 10},
                                 "spawnRadius": 1, "gravity": -9, "acceleration": [1, 2, 3], "drag": 1, "spin": [-1, 1], "roll": 2, "size": [1, 2, 3], "alpha": {"linear": [1, 0]},
                                 "color": {"keys": [[0, "#fff"], [1, "000000"]]}, "intensity": 2, "texture": {"file": "t.png", "linear": True}, "sampler": "mirror",
                                 "flipbook": {"columns": 2, "rows": 2, "fps": 1}, "blend": "alpha", "lit": False, "mesh": "quad-xz", "faceCamera": True, "depthFade": 1, "emissive": 1,

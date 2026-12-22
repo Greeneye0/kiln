@@ -311,8 +311,10 @@ typedef struct KilnGateApi {
      * "loaders", "gate" sections are made from it). Any thread */
     KilnResult(KILN_CALL* journal_json)(KilnStr ref, char* buf, size_t cap, size_t* out_len);
     KilnResult(KILN_CALL* report_json)(char* buf, size_t cap, size_t* out_len);
-    /* results as notices (mask: bit (1u << outcome); KILN_GATE_NOTICE_ALL_OWNERS), on the world's thread in Pre. fn and
-     * user stay valid until unsubscribe returned and a call running on another thread finished */
+    /* results as notices (mask: bit (1u << outcome); KILN_GATE_NOTICE_ALL_OWNERS), on the world's thread in Pre.
+     * unsubscribe never waits: fn and user stay valid until it returned and a call running on another thread finished.
+     * The owner's revoke (an unload) does wait for that call, so the callback must return and must not wait for the
+     * thread that unloads */
     KilnResult(KILN_CALL* subscribe)(KilnOwner owner, uint32_t mask, KilnGateNoticeFn fn, void* user, KilnHandle* out);
     KilnResult(KILN_CALL* unsubscribe)(KilnHandle h);
     /* ---- multiplayer ----

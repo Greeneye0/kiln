@@ -177,6 +177,7 @@ A particle emitter. It needs a burst or a rate.
 | `spread` | `"up"` \| `"sphere"` \| `"outward"` or object |  | Direction at spawn, around the effect's up. outward: away from the centre of the shape. Default up. |
 | `stretch` | number |  | With align velocity: extra length in metres per metre per second of speed. min 0 max 100 |
 | `texture` | [png](#png) or object |  | A PNG in your mod, power of two on both sides, 4 to 2048. Without one (and without a material, flipbook, shader or mesh) the particle is the game's soft round glow (since 0.2.0-dev.32.37; before, a white square). |
+| `time` | `"real"` \| `"speed"` |  | What the emitter's clock follows. real: the game's time. speed: the play's speed parameter too, so delay, duration, rate, bursts and loops run at half pace at speed 0.5; how long a particle lives doesn't change. Default real. Since 1.0. |
 
 ## png
 

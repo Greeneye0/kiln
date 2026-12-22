@@ -74,7 +74,7 @@ internal static class VfxRelay
     internal const double LoopKillSeconds = 10;
 
     private const double MaxAge = 1_000_000;  // KX_MAX_AGE
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, double> DecalLengths = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, VfxLength> DecalLengths = new();
     private static readonly HashSet<uint> Running = [];  // server: the relayed effects with decals that players may still lack, under Lock
     private static int _ticks;
 
@@ -83,15 +83,15 @@ internal static class VfxRelay
     internal static Func<Viewer, PlayMsg, bool> SendPlay = static (v, m) => _channel is { } ch && ch.SendTo((NetPeer)v.Peer, m);
     internal static Func<EntityId, WorldPosition?> EntityAt = PositionOf;
 
-    /// <summary>Kiln.Blocks: the VFX block <paramref name="vfx"/> draws ground decals and runs <paramref name="seconds"/> (null: it has
+    /// <summary>Kiln.Blocks: the VFX block <paramref name="vfx"/> draws ground decals and runs <paramref name="length"/> (null: it has
     /// none).</summary>
-    internal static void NoteDecals(Guid vfx, double? seconds)
+    internal static void NoteDecals(Guid vfx, VfxLength? length)
     {
-        if (seconds is { } s) DecalLengths[vfx] = s;
+        if (length is { } l) DecalLengths[vfx] = l;
         else DecalLengths.TryRemove(vfx, out _);
     }
 
-    internal static double? DecalLength(Guid vfx) => DecalLengths.TryGetValue(vfx, out var s) ? s : null;
+    internal static VfxLength? DecalLength(Guid vfx) => DecalLengths.TryGetValue(vfx, out var l) ? l : null;
 
     private static WorldPosition? PositionOf(EntityId entity)
     {
@@ -165,6 +165,7 @@ internal static class VfxRelay
         public Guid Vfx;
         public double Started;
         public float Age0;          // the `age` the play gave, as the modules read it
+        public float Speed0;        // and its `speed`: the length follows this one, whatever a Set says later
         public bool Kiln;           // a Kiln VFX: it has `age`
         public Audience? Again;     // an effect with decals, while it can still be sent to who lacks it
 
@@ -461,12 +462,13 @@ internal static class VfxRelay
         Quaternion? rotation, float scale, EntityId entity, Slot slot, Offset offset, Guid vfx = default, float radius = 0)
     {
         var age = StartAge(values);
+        var speed = StartSpeed(values);
         var decals = DecalLengths.TryGetValue(vfx, out var length);
         double? ends = lifetimeNs switch
         {
             < 0 => null,
-            // a decal effect's own length is known, and what its `age` says it has lived comes off it
-            0 => Now + (decals ? Math.Max(length - age, 0) : OneShotSeconds),
+            // a decal effect's own length at the play's speed is known, and what its `age` says it has lived comes off it
+            0 => Now + (decals ? Math.Max(length.At(speed) - age, 0) : OneShotSeconds),
             _ => Now + lifetimeNs / 1e9,
         };
         lock (Lock)
@@ -474,7 +476,7 @@ internal static class VfxRelay
             var s = new Sent_(owner, ends, ++_seq, Lifecycle.ServerSession)
             {
                 Kind = kind, At = at, Rotation = rotation, Scale = scale, Entity = entity, Slot = slot, Offset = offset, LifetimeNs = lifetimeNs,
-                Vfx = vfx, Started = Now, Age0 = age, Kiln = VfxLayouts.IsKilns(vfx),
+                Vfx = vfx, Started = Now, Age0 = age, Speed0 = speed, Kiln = VfxLayouts.IsKilns(vfx),
             };
             if (decals && kind != KindFor)
             {
@@ -502,6 +504,15 @@ internal static class VfxRelay
                 return float.IsFinite(a) && a > 0 ? (float)Math.Min(a, MaxAge) : 0;
             }
         return 0;
+    }
+
+    // The `speed` among a play's values: 1 without one, or when it is not a number (kPlayFactor). VfxLength holds it in its bounds.
+    private static float StartSpeed(IReadOnlyList<VfxParam> values)
+    {
+        foreach (var v in values.Reverse())
+            if (VfxCore.IsSpeed(v) && v.Data.Length == 4)
+                return BitConverter.ToSingle(v.Data) is var s && float.IsFinite(s) ? s : 1;
+        return 1;
     }
 
     // Under Lock: how far into its life a relayed effect is.
@@ -599,6 +610,9 @@ internal static class VfxRelay
     {
         var lifetime = s.LifetimeNs;
         if (lifetime > 0 && (lifetime -= (long)(Math.Max(Now - s.Started, 0) * 1e9)) <= 0) return null;
+        // Its speed was set since: the client would take its length at the new one, but it ends for everybody when the play said.
+        if (lifetime == 0 && s.Ends is { } end && DecalLength(s.Vfx) is { } length && length.At(StartSpeed(s.Values)) != length.At(s.Speed0) &&
+            (lifetime = (long)((end - Now) * 1e9)) <= 0) return null;
         List<VfxParam> values = [VfxParam.Of("age", AgeOf(s))];
         values.AddRange(s.Values.Where(p => !VfxCore.IsAge(p)).Take(15));  // a play carries 16
         return new PlayMsg(s.Kind, s.Vfx, at, s.Rotation ?? Quaternion.Identity, s.Scale, s.Entity, (byte)s.Slot, s.Offset.Local, s.Offset.World,
@@ -965,4 +979,17 @@ internal static class VfxStartup
             VfxLog.Warn($"startup: {e.Message}");
         }
     }
+}
+
+/// <summary>How long a VFX block runs, for a play at any speed (PlayLength in native/services/vfx/cook/vfxcook.h): <paramref name="Fixed"/> seconds
+/// at least; the emitters whose clock follows the play's speed take <paramref name="Emission"/> seconds of that clock, and
+/// <paramref name="After"/> more until their last particle is gone.</summary>
+internal readonly record struct VfxLength(double Fixed, double Emission = 0, double After = 0)
+{
+    private const double MaxFactor = 16;  // KX_MAX_FACTOR
+
+    /// <summary>Seconds at the speed the play starts with.</summary>
+    public double At(float speed) => Emission <= 0 && After <= 0
+        ? Fixed
+        : Math.Max(Fixed, Emission / (float.IsFinite(speed) ? Math.Clamp(speed, 1 / MaxFactor, MaxFactor) : 1) + After);
 }

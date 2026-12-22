@@ -46,12 +46,14 @@ struct Wheel {
     std::atomic<bool> released{false};
     std::atomic<uint64_t> release_ms{0};
     uint32_t frames = 0;                 // frames drawn (render thread)
+    // Held by the render thread while it runs this wheel's callback, so wheel_close(handle) waits only for this
+    // wheel's own callback and never blocks on another wheel.
+    std::recursive_mutex gate;
 };
 
-std::mutex g_mu;  // g_wheel
+std::mutex g_mu;  // g_wheel and g_running
 std::shared_ptr<Wheel> g_wheel;
-// Held by the render thread while it runs the callback, so that wheel_close can wait for a callback in flight.
-std::recursive_mutex g_gate;
+std::vector<std::shared_ptr<Wheel>> g_running;
 
 bool guarded_wheel_fn(KilnUiWheelFn fn, int32_t choice, void* user) {
     __try {
@@ -169,17 +171,27 @@ void draw_wheel(Wheel& w, float width, float height, float dpi, int highlight) {
     text_centered(dl, c.x, by + 6.0f * dpi, dim, small, hint);
 }
 
-// Ends `w` with `choice` and calls its fn, unless wheel_close took it out first (then fn must not run: exactly once). The
-// gate is taken before the wheel is taken out, so a wheel_close that finds nothing waits until fn has returned. Only the
-// fn call runs under the gate (it is SEH-guarded), never the ImGui drawing: a fault there cannot leave the gate locked.
+// Ends `w` with `choice` and calls its fn, unless wheel_close took it out first (then fn must not run: exactly once).
+// This wheel's gate is taken before the wheel moves from g_wheel to g_running under g_mu, so wheel_close(w->handle)
+// either removes g_wheel without waiting or finds w in g_running and waits only on w->gate. Only the fn call runs under
+// the gate (it is SEH-guarded), never the ImGui drawing: a fault there cannot leave the gate locked.
 void finish(const std::shared_ptr<Wheel>& w, int choice) {
-    std::lock_guard<std::recursive_mutex> gate(g_gate);
+    std::lock_guard<std::recursive_mutex> gate(w->gate);
     {
         std::lock_guard<std::mutex> lk(g_mu);
         if (g_wheel != w) return;  // closed (wheel_close) in the meantime: no callback
+        g_running.push_back(w);
         g_wheel.reset();
         g_wheel_active.store(false, std::memory_order_relaxed);
     }
+    struct RunningGuard {
+        const std::shared_ptr<Wheel>& wheel;
+        ~RunningGuard() {
+            std::lock_guard<std::mutex> lk(g_mu);
+            auto it = std::find(g_running.begin(), g_running.end(), wheel);
+            if (it != g_running.end()) g_running.erase(it);
+        }
+    } running{w};
     logf(KILN_LOG_DEBUG, "ui: wheel %s", choice >= 0 ? ("picked entry " + std::to_string(choice)).c_str() : "cancelled");
     if (!guarded_wheel_fn(w->fn, choice, w->user)) set_error("a wheel callback faulted");
 }
@@ -319,18 +331,24 @@ void wheel_owner_retired(KilnOwner owner) {
 }
 
 KilnResult wheel_close(KilnHandle handle) {
-    bool found = false;
+    std::shared_ptr<Wheel> running;
     {
         std::lock_guard<std::mutex> lk(g_mu);
         if (g_wheel && g_wheel->handle == handle) {
             g_wheel.reset();
             g_wheel_active.store(false, std::memory_order_relaxed);
-            found = true;
+            return KILN_OK;  // taken out before finish() could run its callback: nothing to wait for
+        }
+        for (const auto& w : g_running) {
+            if (w->handle == handle) {
+                running = w;
+                break;
+            }
         }
     }
-    // a callback may be running on the render thread: wait for it (a call from the callback itself passes: the gate is recursive)
-    std::lock_guard<std::recursive_mutex> gate(g_gate);
-    return found ? KILN_OK : KILN_ERR_NOT_FOUND;
+    // Wait only if this wheel's own callback is running on the render thread (a call from the callback itself passes: its gate is recursive).
+    if (running) std::lock_guard<std::recursive_mutex> gate(running->gate);
+    return KILN_ERR_NOT_FOUND;
 }
 
 }  // namespace kui

@@ -309,8 +309,7 @@ internal sealed class UiCommandClient
                 BlocksBridge.Log(r.Ok ? LogLevel.Info : LogLevel.Warn, $"blocks: {mod}: ui: server command \"{line}\" #{r.RequestId}: {(r.Ok ? "ok" : $"{r.Code}: {r.Reason}")}");
                 if (ToastOf(r, line) is { } toast) UiRuntime.Backend.Toast(toast.Text, toast.Kind);
             }
-            if (lifetime is not null) lifetime.Run(Show);  // an unloaded window drops its toast, not the server's transaction
-            else Show();
+            if (lifetime is null || lifetime.IsAlive()) Show();  // an unloaded window drops its toast, not the server's transaction
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 

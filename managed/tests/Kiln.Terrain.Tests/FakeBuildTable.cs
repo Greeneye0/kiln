@@ -89,6 +89,7 @@ internal static unsafe class FakeBuildTable
             t->Read = &ReadFn;
             t->WriteCells = &WriteFn;
             *((nint*)((byte*)t + 96)) = (nint)(delegate* unmanaged[Cdecl]<BuildNative.Base*, nuint, nuint*, int>)&BasesFn;
+            *((nint*)((byte*)t + 128)) = (nint)(delegate* unmanaged[Cdecl]<int*, uint*, ulong*, int>)&ReleaseFn;
             var kit = typeof(Kiln.TestKit.KilnHarness).Assembly.GetType("Kiln.TestKit.KitBackend", throwOnError: true)!;
             var backend = kit.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
             kit.GetMethod("RegisterTable", BindingFlags.Public | BindingFlags.Instance)!.Invoke(backend, ["kiln.build", (nint)t]);
@@ -377,7 +378,7 @@ internal static unsafe class FakeBuildTable
         {
             Cells.Clear(); Props.Clear(); TemplateScales.Clear(); WaterBases = []; BaseReadsAvailable = true; BasesResultOverride = null; BasesCalls = 0;
             FailAfterFirstCell = FailWrites = HidePropInfo = LoseReadback = DenyDryProp = UnverifiedWrite = false;
-            ZoneAfterWrites = -1;
+            ZoneAfterWrites = -1; FailRemoveAfter = -1; ReleaseCalls = 0;
             FailPlaceAfter = -1;
             PatchNotLoadedAt = -1; PatchRefusal = 0; PatchRefusalZone = 0; PatchFaultAt = -1;
             _loaded = true;
@@ -479,8 +480,27 @@ internal static unsafe class FakeBuildTable
         Props[*id] = bytes;
         return Ok;
     }
+    /// <summary>prop_remove removes the prop and then answers "internal" this many removals from now (-1: never), as a
+    /// removal whose answer is lost.</summary>
+    public static int FailRemoveAfter = -1;
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int RemoveFn(uint id) => Props.Remove(id) ? Ok : 2;
+    private static int RemoveFn(uint id)
+    {
+        if (!Props.Remove(id)) return 2;
+        if (FailRemoveAfter < 0 || FailRemoveAfter-- > 0) return Ok;
+        FailRemoveAfter = -1;
+        return 7;
+    }
+
+    /// <summary>Calls of release.</summary>
+    public static int ReleaseCalls;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ReleaseFn(int* origin, uint* dims, ulong* released)
+    {
+        ReleaseCalls++;
+        *released = 3;
+        return Ok;
+    }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int InfoFn(uint id, byte* p)
     {
