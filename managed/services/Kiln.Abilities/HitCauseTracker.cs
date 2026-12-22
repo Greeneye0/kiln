@@ -100,6 +100,7 @@ internal static class HitCauseTracker
         {
             if (_worldStopSub is { Active: true }) return;
             var outer = ModContext.CurrentMod;
+            using var noModFlow = ModAttribution.WithoutModFlow();
             ModContext.CurrentMod = null;
             try
             {

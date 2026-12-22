@@ -54,6 +54,7 @@ internal static class GemPlaceholders
         {
             if (!NewContent.Available || !Assets.Available) return;  // no placeholders here, or nothing to serve with
             var outer = ModContext.CurrentMod;
+            using var noModFlow = ModAttribution.WithoutModFlow();
             ModContext.CurrentMod = null;  // Kiln's own subscription, not the mod whose call started Kiln.Abilities
             try
             {

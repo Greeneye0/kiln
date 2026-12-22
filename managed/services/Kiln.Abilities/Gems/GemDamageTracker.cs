@@ -249,6 +249,7 @@ internal static class GemDamageTracker
     {
         if (Interlocked.Exchange(ref _worldHooked, 1) != 0) return;
         var outer = ModContext.CurrentMod;
+        using var noModFlow = ModAttribution.WithoutModFlow();
         ModContext.CurrentMod = null;
         try
         {
@@ -273,6 +274,7 @@ internal static class GemDamageTracker
             gen = ServiceTick.Generation;
             if (_serviceTick is not null && _tickGeneration == gen) return;
             var outer = ModContext.CurrentMod;
+            using var noModFlow = ModAttribution.WithoutModFlow();
             ModContext.CurrentMod = null;
             try
             {

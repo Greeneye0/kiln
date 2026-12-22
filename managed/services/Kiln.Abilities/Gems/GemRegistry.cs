@@ -627,6 +627,7 @@ internal static class GemRegistry
         {
             if (_signals is not null) return;
             var outer = ModContext.CurrentMod;
+            using var noModFlow = ModAttribution.WithoutModFlow();
             ModContext.CurrentMod = null;  // Kiln's own subscription, not the registering mod's
             try { _signals = Backend.SubscribeSignals(OnSignal); }
             finally { ModContext.CurrentMod = outer; }

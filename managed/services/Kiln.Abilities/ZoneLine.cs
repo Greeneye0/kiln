@@ -370,6 +370,7 @@ internal static class ZoneLineRuntime
         if (!AutoStart || Interlocked.Exchange(ref _started, 1) != 0) return;
         _tick = ServiceTick.Add("kiln.abilities zone lines", static (in TickInfo _) => Tick(ServerWorldLinks.Here));
         var outer = ModContext.CurrentMod;
+        using var noModFlow = ModAttribution.WithoutModFlow();
         ModContext.CurrentMod = null;
         try { Events.On<ServerStoppingEvent>(_ => Table.Clear()); }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
