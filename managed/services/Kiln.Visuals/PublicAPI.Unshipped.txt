@@ -1,2 +1,68 @@
 #nullable enable
 [KILNX037]Kiln.CharacterPresetInfo.Parts.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPartSlot, Kiln.LookItemRef>!
+const Kiln.Visuals.OverlayCapability = "visuals.overlay" -> string!
+Kiln.OverlayGrowth
+Kiln.OverlayGrowth.Fade = 1 -> Kiln.OverlayGrowth
+Kiln.OverlayGrowth.Spread = 0 -> Kiln.OverlayGrowth
+Kiln.OverlayLayer
+Kiln.OverlayLayer.<Clone>$() -> Kiln.OverlayLayer!
+Kiln.OverlayLayer.Color.get -> Kiln.Color
+Kiln.OverlayLayer.Color.init -> void
+Kiln.OverlayLayer.Cover.get -> float
+Kiln.OverlayLayer.Cover.init -> void
+Kiln.OverlayLayer.Equals(Kiln.OverlayLayer? other) -> bool
+Kiln.OverlayLayer.FadeTime.get -> float
+Kiln.OverlayLayer.FadeTime.init -> void
+Kiln.OverlayLayer.Growth.get -> Kiln.OverlayGrowth
+Kiln.OverlayLayer.Growth.init -> void
+Kiln.OverlayLayer.Key.get -> string!
+Kiln.OverlayLayer.Key.init -> void
+Kiln.OverlayLayer.Opacity.get -> float
+Kiln.OverlayLayer.Opacity.init -> void
+Kiln.OverlayLayer.OverlayLayer() -> void
+Kiln.OverlayLayer.Priority.get -> int
+Kiln.OverlayLayer.Priority.init -> void
+Kiln.OverlayLayer.Roughness.get -> float?
+Kiln.OverlayLayer.Roughness.init -> void
+Kiln.OverlayLayer.Softness.get -> float
+Kiln.OverlayLayer.Softness.init -> void
+Kiln.OverlayLayer.Strength.get -> float
+Kiln.OverlayLayer.Strength.init -> void
+Kiln.OverlayLayer.Texture.get -> string?
+Kiln.OverlayLayer.Texture.init -> void
+Kiln.OverlayLayer.TileSize.get -> float
+Kiln.OverlayLayer.TileSize.init -> void
+Kiln.OverlayState
+Kiln.OverlayState.<Clone>$() -> Kiln.OverlayState!
+Kiln.OverlayState.CurrentStrength.get -> float
+Kiln.OverlayState.CurrentStrength.init -> void
+Kiln.OverlayState.Equals(Kiln.OverlayState? other) -> bool
+Kiln.OverlayState.FadeRemaining.get -> float
+Kiln.OverlayState.FadeRemaining.init -> void
+Kiln.OverlayState.Key.get -> string!
+Kiln.OverlayState.Key.init -> void
+Kiln.OverlayState.Layer.get -> Kiln.OverlayLayer!
+Kiln.OverlayState.Layer.init -> void
+Kiln.OverlayState.OverlayState() -> void
+Kiln.OverlayState.Owner.get -> string!
+Kiln.OverlayState.Owner.init -> void
+override Kiln.OverlayLayer.Equals(object? obj) -> bool
+override Kiln.OverlayLayer.GetHashCode() -> int
+override Kiln.OverlayLayer.ToString() -> string!
+override Kiln.OverlayState.Equals(object? obj) -> bool
+override Kiln.OverlayState.GetHashCode() -> int
+override Kiln.OverlayState.ToString() -> string!
+static Kiln.OverlayLayer.operator !=(Kiln.OverlayLayer? left, Kiln.OverlayLayer? right) -> bool
+static Kiln.OverlayLayer.operator ==(Kiln.OverlayLayer? left, Kiln.OverlayLayer? right) -> bool
+static Kiln.OverlayState.operator !=(Kiln.OverlayState? left, Kiln.OverlayState? right) -> bool
+static Kiln.OverlayState.operator ==(Kiln.OverlayState? left, Kiln.OverlayState? right) -> bool
+static Kiln.Visuals.ClearLocalOverlayPreview(string! key = "") -> void
+static Kiln.Visuals.ClearOverlay(Kiln.EntityId entity, string! key = "", float fadeTime = 0) -> bool
+static Kiln.Visuals.ClearOverlays(Kiln.EntityId entity, float fadeTime = 0) -> bool
+static Kiln.Visuals.LocalOverlayPreview(string! key = "") -> Kiln.OverlayLayer?
+static Kiln.Visuals.OverlayAvailable.get -> bool
+static Kiln.Visuals.OverlayOf(Kiln.EntityId entity, string! key = "") -> Kiln.OverlayState?
+static Kiln.Visuals.OverlaysChanged -> System.Action<Kiln.EntityId>?
+static Kiln.Visuals.OverlaysOf(Kiln.EntityId entity) -> System.Collections.Generic.IReadOnlyList<Kiln.OverlayState!>!
+static Kiln.Visuals.SetLocalOverlayPreview(Kiln.OverlayLayer! layer) -> void
+static Kiln.Visuals.SetOverlay(Kiln.EntityId entity, Kiln.OverlayLayer! layer) -> void

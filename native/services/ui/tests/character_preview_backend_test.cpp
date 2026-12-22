@@ -48,6 +48,11 @@ static std::vector<uintptr_t> pumped;
 bool busy() { return false; }
 void frame(uintptr_t app) { pumped.push_back(app); }
 }
+// the character overlay's pump (overlay_store.cpp; its own tests: overlay_store_test.cpp)
+namespace kui::overlay_store {
+bool busy() { return false; }
+void frame(uintptr_t) {}
+}
 
 static int checks = 0, failures = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { ++failures; std::printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)

@@ -159,7 +159,7 @@
       "writes": [
         {
           "what": "Server-to-client kiln:visuals v1 snapshots, deltas, and ClearEntity messages written into client kiln.visuals under kiln.visuals.sync owner",
-          "at": "managed/services/Kiln.Visuals/VisualsRuntime.cs:1304"
+          "at": "managed/services/Kiln.Visuals/VisualsRuntime.cs:1276"
         }
       ],
       "api": [
@@ -360,7 +360,7 @@
         "native/services/visuals/visuals.cpp:1227",
         "native/services/visuals/visuals.cpp:1446",
         "native/services/visuals/visuals_core.cpp:880",
-        "managed/services/Kiln.Visuals/Visuals.cs:93"
+        "managed/services/Kiln.Visuals/Visuals.cs:99"
       ],
       "confidence": "checked",
       "note": "VisualSlot.BodyHead..BodyFeet items and hiding ride the visuals.equipment subscriber (no hook of their own); the 13 indices come from kiln.types and are bounded against body/slot.body_last on builds that declare it."
@@ -1078,10 +1078,59 @@
         "managed/services/Kiln.Visuals/VisualsCapabilities.cs:15",
         "managed/services/Kiln.Visuals/VisualsGlowRuntime.cs:356",
         "managed/services/Kiln.Visuals/VisualsGlowWire.cs:1",
-        "managed/services/Kiln.Visuals/Visuals.cs:307"
+        "managed/services/Kiln.Visuals/Visuals.cs:318"
       ],
       "confidence": "checked",
       "note": "Server-authoritative held-weapon mesh glow (0.2.0-dev.33.10, kiln#325): available on dedicated servers so server mods can set/replicate glows to Kiln clients while vanilla clients join safely; on clients reflects kiln.render's ui.mesh_glow status."
+    },
+    "visuals.overlay": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.model_overlay",
+          "kiln.net"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Server-authoritative whole-character overlay layers kept in Kiln and replicated over kiln:visuals_overlay v1 (required: false) to ready Kiln clients; no game ECS or save memory is written",
+          "at": "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs:331"
+        },
+        {
+          "what": "On the viewing client, the layers and their images handed to kiln.render overlay_set / overlay_image_create (ui.model_overlay)",
+          "at": "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs:1095"
+        }
+      ],
+      "api": [
+        "Visuals.OverlayCapability",
+        "Visuals.OverlayAvailable",
+        "Visuals.SetOverlay",
+        "Visuals.ClearOverlay",
+        "Visuals.ClearOverlays",
+        "Visuals.OverlayOf",
+        "Visuals.OverlaysOf",
+        "Visuals.OverlaysChanged",
+        "Visuals.SetLocalOverlayPreview",
+        "Visuals.ClearLocalOverlayPreview",
+        "Visuals.LocalOverlayPreview",
+        "OverlayLayer",
+        "OverlayGrowth",
+        "OverlayState"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Visuals/VisualsCapabilities.cs:16",
+        "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs:331",
+        "managed/services/Kiln.Visuals/VisualsOverlayWire.cs:1",
+        "managed/services/Kiln.Visuals/Visuals.cs:391"
+      ],
+      "confidence": "checked",
+      "note": "Whole-character overlays (1.0): available on dedicated servers, which keep and send them; on a client it is also kiln.render's ui.model_overlay status, off unless an installed mod uses overlays."
     }
   }
 }

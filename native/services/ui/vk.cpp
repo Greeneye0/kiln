@@ -1385,7 +1385,7 @@ SurfaceReal surface_real() {
 }
 VkResult VKAPI_CALL hk_create_shader_module(VkDevice dev, const VkShaderModuleCreateInfo* info, const VkAllocationCallbacks* a,
                                             VkShaderModule* out) {
-    if (mesh_glow_shader_on()) {
+    if (mesh_glow_swap_on()) {
         VkResult r = VK_SUCCESS;
         if (mesh_glow_create_shader_module(mesh_glow_real(), dev, info, a, out, &r)) {
             // Double defense against driver handle reuse: a G-buffer module never refers to an older grafted Grid entry.
@@ -1396,7 +1396,7 @@ VkResult VKAPI_CALL hk_create_shader_module(VkDevice dev, const VkShaderModuleCr
     if (surface_shader_on()) {
         VkResult r = VK_SUCCESS;
         if (surface_create_shader_module(surface_real(), dev, info, a, out, &r)) {
-            if (r == VK_SUCCESS && out && *out != VK_NULL_HANDLE && mesh_glow_shader_on()) mesh_glow_destroy_shader_module(dev, *out);
+            if (r == VK_SUCCESS && out && *out != VK_NULL_HANDLE && mesh_glow_swap_on()) mesh_glow_destroy_shader_module(dev, *out);
             return r;
         }
     }
@@ -1404,13 +1404,13 @@ VkResult VKAPI_CALL hk_create_shader_module(VkDevice dev, const VkShaderModuleCr
                                        : R.create_shader_module.load()(dev, info, a, out);
     // Double defense against driver handle reuse: a non-candidate module can never refer to an older patched entry.
     if (r == VK_SUCCESS && out && *out != VK_NULL_HANDLE) {
-        if (mesh_glow_shader_on()) mesh_glow_destroy_shader_module(dev, *out);
+        if (mesh_glow_swap_on()) mesh_glow_destroy_shader_module(dev, *out);
         if (surface_shader_on()) surface_destroy_shader_module(dev, *out);
     }
     return r;
 }
 void VKAPI_CALL hk_destroy_shader_module(VkDevice dev, VkShaderModule mod, const VkAllocationCallbacks* a) {
-    if (mesh_glow_shader_on()) mesh_glow_destroy_shader_module(dev, mod);
+    if (mesh_glow_swap_on()) mesh_glow_destroy_shader_module(dev, mod);
     if (surface_shader_on()) surface_destroy_shader_module(dev, mod);
     if (const auto fn = R.destroy_shader_module.load()) fn(dev, mod, a);
 }
@@ -1873,14 +1873,14 @@ PFN_vkVoidFunction swap_in(const char* name, PFN_vkVoidFunction real) {
     KUI_SWAP("vkCreateSwapchainKHR", create_swapchain, hk_create_swapchain)
     KUI_SWAP("vkDestroySwapchainKHR", destroy_swapchain, hk_destroy_swapchain)
     KUI_SWAP("vkQueuePresentKHR", present, hk_present)
-    // fog (#203), held-weapon mesh glow (#325) and transparent materials' (surface_shader.cpp) shader patches
-    if (fog_shader_on() || mesh_glow_shader_on() || surface_shader_on()) {
+    // fog (#203), held-weapon mesh glow (#325) with character overlays, and transparent materials' (surface_shader.cpp) shader patches
+    if (fog_shader_on() || mesh_glow_swap_on() || surface_shader_on()) {
         KUI_SWAP("vkCreateShaderModule", create_shader_module, hk_create_shader_module)
     }
     if (fog_shader_on()) {
         KUI_SWAP("vkCreateComputePipelines", create_compute_pipelines, hk_create_compute_pipelines)
     }
-    if (mesh_glow_shader_on() || surface_shader_on()) {
+    if (mesh_glow_swap_on() || surface_shader_on()) {
         KUI_SWAP("vkDestroyShaderModule", destroy_shader_module, hk_destroy_shader_module)
         KUI_SWAP("vkCreateGraphicsPipelines", create_graphics_pipelines, hk_create_graphics_pipelines)
     }
@@ -2183,7 +2183,7 @@ bool enable_hook(const PreparedHook& p) {
 // of what the patch needs installed, kept apart so that an installer which hooks only these two (with the overlay's drawing off)
 // can call it (kiln#203, DESIGN 8: not built, the owner chose overlay-only).
 void prepare_fog_shader_hooks(HMODULE vulkan, bool& attempted, std::vector<PreparedHook>& prepared) {
-    if (!fog_shader_on() && !mesh_glow_shader_on() && !surface_shader_on()) return;
+    if (!fog_shader_on() && !mesh_glow_swap_on() && !surface_shader_on()) return;
     auto P = [&](const char* n) { return reinterpret_cast<void*>(GetProcAddress(vulkan, n)); };
     hook(h_create_shader_module, P("vkCreateShaderModule"), reinterpret_cast<void*>(KUI_VK_ENTRY(hk_create_shader_module)),
          R.create_shader_module, "vkCreateShaderModule", attempted, prepared, false);
@@ -2192,7 +2192,7 @@ void prepare_fog_shader_hooks(HMODULE vulkan, bool& attempted, std::vector<Prepa
              reinterpret_cast<void*>(KUI_VK_ENTRY(hk_create_compute_pipelines)), R.create_compute_pipelines,
              "vkCreateComputePipelines", attempted, prepared, false);
     }
-    if (mesh_glow_shader_on() || surface_shader_on()) {
+    if (mesh_glow_swap_on() || surface_shader_on()) {
         hook(h_destroy_shader_module, P("vkDestroyShaderModule"),
              reinterpret_cast<void*>(KUI_VK_ENTRY(hk_destroy_shader_module)), R.destroy_shader_module,
              "vkDestroyShaderModule", attempted, prepared, false);

@@ -53,6 +53,7 @@ pub const KILN_RENDER_OUTLINE_SWITCHED_OFF: i32 = 4;
 pub const KILN_RENDER_OUTLINE_THROUGH_WALLS: i32 = 2;
 pub const KILN_RENDER_OUTLINE_WAITING: i32 = 0;
 pub const KILN_RENDER_OUTLINE_WORLD: i32 = 18;
+pub const KILN_RENDER_OVERLAY_FADE: i32 = 1;
 pub const KILN_RENDER_SERVICE: &[u8] = b"kiln.render\0";
 pub const KILN_RENDER_SHAPE_NONE: i32 = 1;
 pub const KILN_RENDER_SHAPE_OFF: i32 = 2;
@@ -428,6 +429,42 @@ pub struct KilnRenderGlowStatus {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnRenderOverlayLayer {
+    pub size: u32,
+    pub flags: u32,
+    pub image: u64,
+    pub rgb: u32,
+    pub opacity: f32,
+    pub cover: f32,
+    pub roughness: f32,
+    pub tile: f32,
+    pub softness: f32,
+    pub from: f32,
+    pub to: f32,
+    pub start_ms: u64,
+    pub fade_ms: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRenderOverlayStatus {
+    pub size: u32,
+    pub available: u8,
+    pub shader_on: u8,
+    pub tap_installed: u8,
+    pub staged: u8,
+    pub characters: u32,
+    pub applied: u32,
+    pub images: u32,
+    pub pages: u32,
+    pub uploads: u64,
+    pub reason: u32,
+    pub detail: [core::ffi::c_char; 156],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnRenderApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnRenderStatus) -> KilnResult>,
@@ -477,4 +514,9 @@ pub struct KilnRenderApi {
     pub glow_clear: Option<unsafe extern "C" fn(KilnOwner, KilnEntity) -> KilnResult>,
     pub glow_clear_owner: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
     pub glow_status: Option<unsafe extern "C" fn(*mut KilnRenderGlowStatus) -> KilnResult>,
+    pub overlay_image_create: Option<unsafe extern "C" fn(KilnOwner, *const core::ffi::c_void, usize, *mut u64) -> KilnResult>,
+    pub overlay_image_destroy: Option<unsafe extern "C" fn(KilnOwner, u64) -> KilnResult>,
+    pub overlay_set: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnRenderOverlayLayer, u32) -> KilnResult>,
+    pub overlay_clear_owner: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
+    pub overlay_status: Option<unsafe extern "C" fn(*mut KilnRenderOverlayStatus) -> KilnResult>,
 }

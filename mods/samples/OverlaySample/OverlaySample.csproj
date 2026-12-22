@@ -1,0 +1,21 @@
+<Project>
+  <!-- Sample: character overlays (docs/kiln/modding/character-overlay.md): blood, mud and ash over everything a character
+       wears and holds. A hit leaves a little blood on a player; /overlay adds, changes, lists and washes off layers. The
+       images are made by make_overlays.py. Every player needs them: clients mod.
+       Build: dotnet build mods/samples/OverlaySample -c Release -o $KILN_OUT/mods/overlay-sample -artifacts-path $KILN_OUT/dotnet -->
+  <Import Project="../../../managed/Kiln.Sdk/Sdk/Sdk.props" />
+  <PropertyGroup>
+    <KilnModId>overlay-sample</KilnModId>
+    <KilnModName>Character overlays (sample)</KilnModName>
+    <Version>0.1.0</Version>
+    <Description>Blows leave blood on you; /overlay blood, mud, ash or clean changes what you are covered in.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <KilnServices>Visuals;Chat;Combat</KilnServices>
+    <KilnSide>both</KilnSide>
+    <KilnClients>mod</KilnClients>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="overlays/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Import Project="../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />
+</Project>

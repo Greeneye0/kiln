@@ -40,6 +40,7 @@
 #include "character_preview_core.h"
 #include "gpu_frames.h"
 #include "native_images.h"
+#include "overlay_store.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_client.h"
@@ -1309,8 +1310,9 @@ void on_record_entry(const kiln::gate::functions::ui::recordFrame::tap_entry::Ev
     kui::gpu_frames::note_application(app);  // kiln.render's GPU frame clock reaches the graphics device from it
     const bool live = g_preview_live.load(std::memory_order_relaxed) != 0;
     if (live) g_diag_entry_hits.fetch_add(1, std::memory_order_relaxed);
-    // the preview's work, or Kiln's native images' pump (kiln.ui.native_image, native_images.cpp)
-    const bool work = g_preview_work.load(std::memory_order_relaxed) || live || kui::native_images::busy();
+    // the preview's work, Kiln's native images' pump (native_images.cpp) or the character overlay's (overlay_store.cpp)
+    const bool work = g_preview_work.load(std::memory_order_relaxed) || live || kui::native_images::busy() ||
+                      kui::overlay_store::busy();
     t_record_app = work ? app : 0;
 }
 void on_record_hook(const kiln::gate::functions::ui::recordFrame::tap_recordHook::Event& ev) {
@@ -1329,6 +1331,7 @@ void on_record_hook(const kiln::gate::functions::ui::recordFrame::tap_recordHook
         return;
     }
     kui::native_images::frame(app);  // its own lock and guards; nothing when it has no pools or images
+    kui::overlay_store::frame(app);  // the same: nothing without overlay images or marked characters
     if (!g_preview_work.load(std::memory_order_acquire)) return;
     uintptr_t context = 0;
     const uintptr_t frame_base = reinterpret_cast<uintptr_t>(ev.frameBase);

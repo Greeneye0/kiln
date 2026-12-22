@@ -272,6 +272,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_render.h `KilnRenderApi.glow_clear` @360 `0.2.65`
 - kiln_render.h `KilnRenderApi.glow_clear_owner` @368 `0.2.65`
 - kiln_render.h `KilnRenderApi.glow_status` @376 `0.2.65`
+- kiln_render.h `KilnRenderApi.overlay_image_create` `upcoming` — whole-character overlays (1.0, appended without a version bump: check header.size >=...
+- kiln_render.h `KilnRenderApi.overlay_image_destroy` `upcoming`
+- kiln_render.h `KilnRenderApi.overlay_set` `upcoming`
+- kiln_render.h `KilnRenderApi.overlay_clear_owner` `upcoming`
+- kiln_render.h `KilnRenderApi.overlay_status` `upcoming`
 
 ## services/kiln_repl.h — service `kiln.repl`, `kiln.repl.lab`, `kiln.repl.net`
 ### KilnReplApi — 104 bytes

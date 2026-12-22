@@ -861,6 +861,7 @@ void fog_shader_after_present() {}
 bool fog_shader_on() { return false; }
 void mesh_glow_shader_after_present() {}
 bool mesh_glow_shader_on() { return false; }
+bool mesh_glow_swap_on() { return false; }
 void mesh_glow_device_gone(VkDevice) {}
 bool surface_shader_on() { return false; }
 void surface_shader_after_present() {}
