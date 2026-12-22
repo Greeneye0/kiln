@@ -1429,17 +1429,16 @@ type Spoil = fn(&mut World, &mut Vec<ModUpdateStatus>, &mut i64);
 /// `apply/server/auto.rs`; the two switches, the game and the busy launcher have tests of their own above.)
 const SPOILS: &[(&str, Rule, Spoil)] = &[
     ("not-checked", Rule::NotChecked, |_, s, now| s[0].checked_at = Some(kiln_manage::util::rfc3339(*now - 25 * 3600))),
-    ("no-fit", Rule::NotCompatible, |w, _, _| {
-        // no `kiln-release.json`: nothing says which Kiln the version needs
-        for (url, v) in w.hub.json.lock().unwrap().iter_mut().filter(|(url, _)| url.contains("/releases")) {
-            let releases = if v.is_array() { v.as_array_mut().unwrap().iter_mut().collect() } else { vec![v] };
-            assert!(url.contains("lamp"));
-            for release in releases {
-                if let Some(assets) = release["assets"].as_array_mut() {
-                    assets.retain(|a| a["name"] != "kiln-release.json");
-                }
+    ("no-fit", Rule::NotCompatible, |w, s, _| {
+        // a release without `kiln-release.json`: nothing says which Kiln the version needs
+        w.release(server_mod("lamp", "1.1.1"));
+        w.releases(|r| {
+            if let Some(assets) = r["assets"].as_array_mut() {
+                assets.retain(|a| a["name"] != "kiln-release.json");
             }
-        }
+        });
+        *s = w.statuses();
+        assert_eq!(s[0].candidate_version.as_deref(), Some("1.1.1"));
     }),
     ("author", Rule::OtherAuthor, |w, _, _| w.release(Mod { author: "Somebody", ..server_mod("lamp", "1.1.0") })),
     ("brings", Rule::BringsAnother, |w, _, _| {
@@ -1460,15 +1459,19 @@ const SPOILS: &[(&str, Rule, Spoil)] = &[
 ];
 
 impl World {
-    /// The date GitHub gives for every release.
-    fn published(&self, at: Value) {
+    /// Changes what GitHub says of every release.
+    fn releases(&self, change: impl Fn(&mut Value)) {
         for v in self.hub.json.lock().unwrap().values_mut() {
-            for release in if v.is_array() { v.as_array_mut().unwrap().iter_mut().collect() } else { vec![v] } {
-                if release.get("published_at").is_some() {
-                    release["published_at"] = at.clone();
-                }
+            match v.as_array_mut() {
+                Some(list) => list.iter_mut().for_each(&change),
+                None => change(v),
             }
         }
+    }
+
+    /// The date GitHub gives for them.
+    fn published(&self, at: Value) {
+        self.releases(|r| if r.get("published_at").is_some() { r["published_at"] = at.clone() });
     }
 }
 

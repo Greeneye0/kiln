@@ -92,6 +92,9 @@
 .k-mi.k-mi-server { flex: none; gap: 8px; }
 .k-mi-server-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; }
 .k-mi-server-line > p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.k-mi-said { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.k-mi-said > p { margin: 0; }
+.k-mi-path { overflow-wrap: anywhere; user-select: text; }
 .k-mi-server-auto { margin-left: auto; min-width: 0; }
 .k-mi-server-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
 /* a server's table: the mod's name keeps its line, its update takes the next one */

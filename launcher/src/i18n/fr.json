@@ -9821,12 +9821,16 @@
     },
     "server": {
       "live": "Prêt. Actif au prochain redémarrage.",
+      "partWaiting": "Le serveur n'en a peut-être qu'une partie. Annulez la mise à jour, ou redémarrez le serveur et voyez ce qui se charge.",
       "takeBack": "Annuler la mise à jour",
       "takenBack": "Annulé. Le serveur garde la version qu'il a.",
       "backAtRestart": "Retour au prochain redémarrage : {names}",
       "backStaged": "Le serveur continue de tourner. Le retour se fait au prochain redémarrage.",
       "loaded": "Chargé au dernier démarrage : {names}",
+      "quiet": "Maintenant sur le serveur : {names}. Le serveur ne dit pas si cela s'est chargé.",
       "half": "Seule une partie de la mise à jour a été chargée. Pas chargés : {names}",
+      "noneLoaded": "La mise à jour ne s'est pas chargée : {names}",
+      "says": "Le serveur dit à propos de {name} : {why}",
       "takeAll": "Annuler toute la mise à jour",
       "planStaged": "Le serveur continue de tourner. La mise à jour s'active à son prochain redémarrage.",
       "auto": "Mettre à jour tout seuls les mods de ce serveur",
@@ -9835,11 +9839,16 @@
         "one": "{server} : {count} mod s'est mis à jour tout seul.",
         "other": "{server} : {count} mods se sont mis à jour tout seuls."
       },
+      "autoUpdatedMany": {
+        "one": "Des mods se sont mis à jour tout seuls sur {count} serveur.",
+        "other": "Des mods se sont mis à jour tout seuls sur {count} serveurs."
+      },
       "playersToo": "Les joueurs mettent aussi à jour",
       "settingsAsk": "Ses réglages ont changé depuis la mise à jour. Lesquels le serveur doit-il avoir ?",
       "settingsKeep": "Garder les réglages d'aujourd'hui",
       "settingsBefore": "Utiliser les réglages d'avant",
       "settingsKept": "Kiln garde l'autre jeu de réglages. Les mondes et les sauvegardes ne sont pas touchés.",
+      "settingsByHand": "Ses réglages ont changé depuis la mise à jour. Le serveur garde ceux d'aujourd'hui. Kiln ne peut pas remettre ceux d'avant sur un serveur qui est sur un autre ordinateur. Ils sont sur ce PC, dans ce dossier :",
       "why": {
         "needsStop": "{name} ne peut changer que serveur arrêté. Arrêtez-le, puis mettez à jour.",
         "byHand": "{name} a été mis à la main sur ce serveur. Mettez-le à jour depuis la liste des mods du serveur, qui demande d'abord.",
@@ -9856,6 +9865,7 @@
         "refused": "Le serveur ne l'a pas accepté : {message}",
         "diskFull": "Le disque du serveur est plein. Faites de la place, puis réessayez.",
         "rights": "Kiln ne peut pas écrire dans le dossier du serveur. Vérifiez à qui il appartient, puis réessayez.",
+        "part": "La connexion s'est coupée en cours de route. Le serveur n'a peut-être qu'une partie de cette mise à jour. Quand il répondra de nouveau, annulez la mise à jour, ou redémarrez le serveur et voyez ce qui se charge.",
         "needsStop": "Cela ne peut changer que serveur arrêté. Arrêtez-le, puis réessayez.",
         "busy": "Une autre mise à jour de ce serveur est en cours. Réessayez dans un instant."
       }

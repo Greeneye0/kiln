@@ -10,13 +10,13 @@ import { useT } from "../i18n";
 import { useModUpdates } from "../shell/modUpdates";
 import { Button, Toggle, toast } from "../ui";
 import * as api from "./api";
-import { keyOf, type Rows, type ServerEntry } from "./api";
+import { keyOf, type Problem, type Rows, type ServerEntry } from "./api";
 import { closeWindow, goBack, openWindow, refresh, ROWS_KEY, setChoice, useModInstallStore, type Win } from "./flows";
 import { Frame } from "./Frame";
-import { handTaken, serverGoBackNow, takeBack, useServerHandOver } from "./onServer";
+import { handTaken, namesOf, serverGoBackNow, takeBack, useServerHandOver } from "./onServer";
 import { RowUpdate, rowSays } from "./RowUpdate";
 import { modInstallOf, type ModInstall, type RowMod } from "./useModInstall";
-import { serverError, serverSentence } from "./words";
+import { serverError, serverSays } from "./words";
 import "./style.css";
 
 const NONE: Rows = { offered: [], blocked: [], packs: [], goBack: [], queued: [], waiting: [], choices: { automatic: false, sharedToo: false, servers: [], mods: {} },
@@ -38,8 +38,9 @@ export function useServerModInstall(server: ServerId, rows: readonly RowMod[], s
     queryFn: () => api.rows(gameId, profile),
     enabled: on,
     placeholderData: (previous, query) => (query?.queryKey[2] === profile ? previous : undefined),
-    // a server also starts without the launcher (its own host, its console): what waited is looked at again
-    refetchInterval: 60_000,
+    // a server also starts without the launcher (its own host, its console): what waits, or a server that did not
+    // answer, is looked at again. (One on another computer is asked over the network: not without a reason.)
+    refetchInterval: (query) => (query.state.data?.server?.pending.length || query.state.data?.server?.problem ? 60_000 : false),
     retry: false,
   });
   const busy = useModInstallStore((s) => s.busy);
@@ -57,7 +58,32 @@ export function useServerModInstall(server: ServerId, rows: readonly RowMod[], s
   }, [on, answered, report, busy, rows, gameId, profile, qc, t]);
 }
 
-const namesOf = (e: ServerEntry) => e.mods.map((m) => `${m.name} ${m.to.version}`).join(", ");
+/** After a start: what did not load, of `of` mods, and under it what the server says about each (its own text, in
+ *  English). */
+export function NotLoaded({ problems, of }: { problems: Problem[]; of: number }) {
+  const t = useT();
+  return (
+    <div className="k-mi-said">
+      <p className="k-mi-note warn" role="status">{t(problems.length < of ? "modInstall.server.half" : "modInstall.server.noneLoaded", { names: problems.map((p) => p.name).join(", ") })}</p>
+      {problems.filter((p) => p.why).map((p) => <p key={p.name} className="k-hint" data-testid="server-why">{t("modInstall.server.says", { name: p.name, why: p.why })}</p>)}
+    </div>
+  );
+}
+
+/** After a start: what loaded, what went, and what the server says nothing about. */
+function Loaded({ e }: { e: ServerEntry }) {
+  const t = useT();
+  const loaded = e.mods.filter((m) => !m.removed && !e.quiet.includes(m.name));
+  const quiet = e.mods.filter((m) => !m.removed && e.quiet.includes(m.name));
+  const gone = e.mods.filter((m) => m.removed);
+  return (
+    <div className="k-mi-said" role="status">
+      {loaded.length > 0 && <p>{t("modInstall.server.loaded", { names: namesOf(loaded) })}</p>}
+      {quiet.length > 0 && <p>{t("modInstall.server.quiet", { names: namesOf(quiet) })}</p>}
+      {gone.length > 0 && <p>{t("modInstall.undo.leaves", { names: namesOf(gone) })}</p>}
+    </div>
+  );
+}
 
 /** Above the server's list. Nothing to say: nothing is drawn. */
 export function ServerUpdates({ mi }: { mi: ModInstall | null }) {
@@ -66,7 +92,7 @@ export function ServerUpdates({ mi }: { mi: ModInstall | null }) {
   const [busy, setBusy] = useState<number | null>(null);
   const server = mi?.data.server;
   if (!mi || !server) return null;
-  const problem = server.problem?.kind ? serverSentence(t, server.problem.kind, server.problem.message) : null;
+  const problem = server.problem && serverSays(t, server.problem);
   if (!mi.count && !mi.data.updates && !server.canAuto && !problem && !server.pending.length && !server.report.length) return null;
   const run = (id: number, f: () => Promise<unknown>) => {
     setBusy(id);
@@ -100,10 +126,15 @@ export function ServerUpdates({ mi }: { mi: ModInstall | null }) {
           )}
         </div>
       )}
-      {problem && <p className="k-mi-note warn" data-testid="server-problem">{problem}</p>}
+      {problem && (
+        <div className="k-mi-said" data-testid="server-problem">
+          <p className="k-mi-note warn">{problem.text}</p>
+          {problem.detail && <p className="k-hint">{problem.detail}</p>}
+        </div>
+      )}
       {server.pending.map((e) => (
         <div key={e.id} className="k-mi-server-line" data-testid="server-pending">
-          <p role="status"><bdi>{namesOf(e)}</bdi> · {t("modInstall.server.live")}</p>
+          <p role="status" className={e.part ? "k-mi-note warn" : undefined}><bdi>{namesOf(e.mods)}</bdi> · {t(e.part ? "modInstall.server.partWaiting" : "modInstall.server.live")}</p>
           <Button size="s" loading={busy === e.id} disabled={busy !== null} onClick={() => run(e.id, () => takeBack(qc, mi.at, e.id))}>{t("modInstall.server.takeBack")}</Button>
         </div>
       ))}
@@ -111,13 +142,14 @@ export function ServerUpdates({ mi }: { mi: ModInstall | null }) {
         <div key={e.id} className="k-mi-server-line" data-testid="server-report" data-state={e.state}>
           {e.state === "half" ? (
             <>
-              <p className="k-mi-note warn" role="status">
-                {t("modInstall.server.half", { names: e.problems.map((p) => (p.why ? `${p.name} (${p.why})` : p.name)).join(", ") })}
-              </p>
-              <Button size="s" data-testid="server-take-all" loading={busy === e.id} disabled={busy !== null}
-                onClick={() => run(e.id, () => goBack(qc, mi.at, e.id))}>{t("modInstall.server.takeAll")}</Button>
+              <NotLoaded problems={e.problems} of={e.mods.length} />
+              {/* (a way back that came up half: forward again is What changed's to offer) */}
+              {e.backOf === null && (
+                <Button size="s" data-testid="server-take-all" loading={busy === e.id} disabled={busy !== null}
+                  onClick={() => run(e.id, () => goBack(qc, mi.at, e.id))}>{t("modInstall.server.takeAll")}</Button>
+              )}
             </>
-          ) : <p role="status">{t("modInstall.server.loaded", { names: namesOf(e) })}</p>}
+          ) : <Loaded e={e} />}
           <Button size="s" variant="ghost" onClick={() => void read(e)}>{t("common.ok")}</Button>
         </div>
       ))}
@@ -132,14 +164,16 @@ export function ServerRowUpdate({ mi, mod, players, disabled, fallback }: {
 }) {
   const t = useT();
   const qc = useQueryClient();
+  const [taking, setTaking] = useState(false);
   if (!mi || !mod.kind) return <>{fallback}</>;
   const key = keyOf({ kind: mod.kind, id: mod.id });
   const pending = mi.data.server?.pending.find((e) => e.mods.some((m) => keyOf(m) === key));
   if (pending) {
+    const goes = pending.mods.some((m) => keyOf(m) === key && m.removed);
     return (
       <span className="k-mi-note k-mi-server-row" data-testid="row-pending" onClick={(e) => e.stopPropagation()}>
-        <span>{t("modInstall.server.live")}</span>
-        <button type="button" className="k-link" onClick={() => void takeBack(qc, mi.at, pending.id)}>{t("modInstall.server.takeBack")}</button>
+        <span>{pending.part ? t("modInstall.server.partWaiting") : goes ? t("modInstall.undo.leaves", { names: mod.id }) : t("modInstall.server.live")}</span>
+        <button type="button" className="k-link" disabled={taking} onClick={() => { setTaking(true); void takeBack(qc, mi.at, pending.id).finally(() => setTaking(false)); }}>{t("modInstall.server.takeBack")}</button>
       </span>
     );
   }
@@ -158,7 +192,8 @@ export function ServerRowUpdate({ mi, mod, players, disabled, fallback }: {
   );
 }
 
-/** Going back when the settings from before the update say something else than today's. */
+/** Going back when the settings from before the update say something else than today's, or when more mods go back than
+ *  the one it was asked for. The settings of a running server are not touched: that answer needs it stopped. */
 export function ServerBackWindow({ win }: { win: Extract<Win, { kind: "server-back" }> }) {
   const t = useT();
   const qc = useQueryClient();
@@ -171,16 +206,18 @@ export function ServerBackWindow({ win }: { win: Extract<Win, { kind: "server-ba
     setWorking(false);
     if (done) closeWindow();
   };
-  const option = (on: boolean, words: string) => (
+  const needsStop = preview.settingsBack === "stop";
+  const option = (on: boolean, words: string, hint?: string) => (
     <button type="button" role="radio" aria-checked={before === on} className={"k-mi-option" + (before === on ? " on" : "")} onClick={() => setBefore(on)}>
       <span>{words}</span>
+      {hint && <span className="k-hint">{hint}</span>}
     </button>
   );
   return (
     <Frame onClose={closeWindow} title={t("modInstall.undo.title")} width={560} backLabel={t("common.cancel")}
       footer={<>
         <Button variant="ghost" onClick={closeWindow}>{t("common.cancel")}</Button>
-        <Button variant="primary" data-testid="undo-go" loading={working} onClick={() => void go()}>{t("modInstall.undo.action")}</Button>
+        <Button variant="primary" data-testid="undo-go" loading={working} disabled={before && needsStop} onClick={() => void go()}>{t("modInstall.undo.action")}</Button>
       </>}>
       <div className="k-mi" data-testid="server-back-window">
         <ul className="k-mi-list">
@@ -191,12 +228,22 @@ export function ServerBackWindow({ win }: { win: Extract<Win, { kind: "server-ba
           ))}
         </ul>
         {preview.how === "staged" && <p className="k-mi-note">{t("modInstall.server.backStaged")}</p>}
-        <p>{t("modInstall.server.settingsAsk")}</p>
-        <div className="k-mi-pick" role="radiogroup" aria-label={t("modInstall.server.settingsAsk")}>
-          {option(false, t("modInstall.server.settingsKeep"))}
-          {option(true, t("modInstall.server.settingsBefore"))}
-        </div>
-        <p className="k-hint">{t("modInstall.server.settingsKept")}</p>
+        {preview.settingsDiffer && (preview.settingsBack === "by-hand" ? (
+          <>
+            <p>{t("modInstall.server.settingsByHand")}</p>
+            <p><code className="k-mono k-mi-path" data-testid="settings-kept">{preview.settingsKept}</code></p>
+          </>
+        ) : (
+          <>
+            <p>{t("modInstall.server.settingsAsk")}</p>
+            <div className="k-mi-pick" role="radiogroup" aria-label={t("modInstall.server.settingsAsk")}>
+              {option(false, t("modInstall.server.settingsKeep"))}
+              {option(true, t("modInstall.server.settingsBefore"), needsStop ? t("modInstall.server.short.needsStop") : undefined)}
+            </div>
+            {before && needsStop && <p className="k-mi-note warn" role="status" data-testid="settings-stop">{t("modInstall.server.trouble.needsStop")}</p>}
+            <p className="k-hint">{t("modInstall.server.settingsKept")}</p>
+          </>
+        ))}
       </div>
     </Frame>
   );

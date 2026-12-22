@@ -9658,12 +9658,16 @@
     },
     "server": {
       "live": "Pronto. Passa a valer na próxima reinicialização.",
+      "partWaiting": "Talvez só uma parte esteja no servidor. Retire-a, ou reinicie o servidor e veja o que carrega.",
       "takeBack": "Retirar",
       "takenBack": "Retirado. O servidor continua na versão que tem.",
       "backAtRestart": "Volta na próxima reinicialização: {names}",
       "backStaged": "O servidor continua ligado. Ele volta na próxima reinicialização.",
       "loaded": "Carregados na última inicialização: {names}",
+      "quiet": "Agora no servidor: {names}. O servidor não diz se carregou.",
       "half": "Só parte da atualização carregou. Não carregaram: {names}",
+      "noneLoaded": "A atualização não carregou: {names}",
+      "says": "O servidor diz sobre {name}: {why}",
       "takeAll": "Retirar a atualização inteira",
       "planStaged": "O servidor continua ligado. A atualização passa a valer na próxima reinicialização.",
       "auto": "Atualizar sozinhos os mods deste servidor",
@@ -9672,11 +9676,16 @@
         "one": "{server}: {count} mod se atualizou sozinho.",
         "other": "{server}: {count} mods se atualizaram sozinhos."
       },
+      "autoUpdatedMany": {
+        "one": "Os mods se atualizaram sozinhos em {count} servidor.",
+        "other": "Os mods se atualizaram sozinhos em {count} servidores."
+      },
       "playersToo": "Os jogadores também atualizam",
       "settingsAsk": "As configurações dele mudaram desde a atualização. Quais o servidor deve ter?",
       "settingsKeep": "Manter as configurações de hoje",
       "settingsBefore": "Usar as configurações de antes",
       "settingsKept": "O Kiln guarda o outro conjunto. Mundos e saves não são tocados.",
+      "settingsByHand": "As configurações dele mudaram desde a atualização. O servidor fica com as de hoje. O Kiln não consegue colocar as de antes em um servidor que está em outro computador. Elas estão neste PC, nesta pasta:",
       "why": {
         "needsStop": "{name} só pode mudar com o servidor parado. Pare-o e depois atualize.",
         "byHand": "{name} foi colocado à mão neste servidor. Atualize pela lista de mods do servidor, que pergunta antes.",
@@ -9693,6 +9702,7 @@
         "refused": "O servidor não aceitou: {message}",
         "diskFull": "O disco do servidor está cheio. Libere espaço e tente de novo.",
         "rights": "O Kiln não pode gravar na pasta do servidor. Veja quem é o dono dela e tente de novo.",
+        "part": "A conexão caiu no meio. Talvez só uma parte desta atualização esteja no servidor. Quando ele voltar a responder, retire a atualização, ou reinicie o servidor e veja o que carrega.",
         "needsStop": "Isto só pode mudar com o servidor parado. Pare-o e tente de novo.",
         "busy": "Há outra atualização deste servidor em andamento. Tente de novo daqui a pouco."
       }

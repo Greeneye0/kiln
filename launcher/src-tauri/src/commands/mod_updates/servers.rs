@@ -20,9 +20,10 @@ fn value<T: serde::Serialize>(v: T) -> Result<Value, Error> {
     crate::commands::app::to_value(v)
 }
 
-/// Why the server cannot take updates as it is, for the interface's own sentence.
+/// Why the server cannot take updates as it is, for the interface's own sentence. `said`: the server's own words.
 fn problem(e: &Error) -> Value {
-    json!({ "kind": e.detail.as_ref().map(|d| d["server"].clone()).unwrap_or(Value::Null), "message": e.message })
+    let of = |key: &str| e.detail.as_ref().map(|d| d[key].clone()).unwrap_or(Value::Null);
+    json!({ "kind": of("server"), "message": e.message, "said": of("said") })
 }
 
 /// Versions that already wait for the server's next start.
@@ -51,7 +52,7 @@ pub(super) fn rows(dirs: &DataDirs, ctx: &Ctx, server: &str, statuses: &[ModUpda
     // the newest update that brought each version; the page shows it where that version is still installed
     let mut back: Vec<Value> = Vec::new();
     for e in entries.iter().filter(|e| matches!(e.state, State::Done | State::Half)) {
-        for m in &e.mods {
+        for m in e.mods.iter().filter(|m| !m.removed) {
             let Some(from) = &m.from else { continue };
             if !back.iter().any(|b| b["kind"] == m.kind.as_str() && b["id"] == m.id.as_str()) {
                 back.push(json!({ "kind": m.kind.as_str(), "id": m.id, "history": e.id, "version": from.version, "hash": from.hash, "to": m.to.version }));
@@ -138,13 +139,15 @@ pub(super) fn changes(dirs: &DataDirs, server: &str) -> Result<Value, Error> {
     let host = live(server)?;
     let profile = server::profile_id(server);
     let list = server::entries(dirs, host.instance())?.into_iter().map(|e| {
+        // (`names` are the changes' own, in their order)
+        let changed: Vec<_> = e.mods.iter().filter(|m| !m.removed).filter_map(|m| Some((m, m.from.clone()?))).collect();
         let entry = history::Entry {
             id: e.id,
             at: e.at.clone(),
             profile: profile.clone(),
             created: String::new(),
-            names: e.mods.iter().map(|m| m.name.clone()).collect(),
-            changes: e.mods.iter().filter_map(|m| m.from.clone().map(|from| before::Change { kind: m.kind, id: m.id.clone(), from, to: m.to.clone() })).collect(),
+            names: changed.iter().map(|(m, _)| m.name.clone()).collect(),
+            changes: changed.into_iter().map(|(m, from)| before::Change { kind: m.kind, id: m.id.clone(), from, to: m.to.clone() }).collect(),
             added: e.mods.iter().filter(|m| m.from.is_none()).map(|m| m.to.clone()).collect(),
             switched_on: Vec::new(),
             taken: Default::default(),
@@ -153,7 +156,8 @@ pub(super) fn changes(dirs: &DataDirs, server: &str) -> Result<Value, Error> {
         };
         let mut entry = value(entry)?;
         entry["server"] = json!({ "state": e.state, "how": e.how, "problems": e.problems, "automatic": e.automatic, "backOf": e.back_of,
-            "backup": e.backup });
+            "backup": e.backup, "part": e.part, "quiet": e.quiet,
+            "removed": e.mods.iter().filter(|m| m.removed).map(|m| m.name.clone()).collect::<Vec<_>>() });
         Ok(entry)
     }).collect::<Result<Vec<_>, Error>>()?;
     Ok(list.into())

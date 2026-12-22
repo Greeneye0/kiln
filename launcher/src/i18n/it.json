@@ -11013,12 +11013,16 @@
     },
     "server": {
       "live": "Pronto. Attivo al prossimo riavvio.",
+      "partWaiting": "Forse sul server c'è solo una parte. Ritirala, oppure riavvia il server e guarda cosa si carica.",
       "takeBack": "Ritira",
       "takenBack": "Ritirato. Il server resta sulla versione che ha.",
       "backAtRestart": "Torna indietro al prossimo riavvio: {names}",
       "backStaged": "Il server resta acceso. Torna indietro al prossimo riavvio.",
       "loaded": "Caricati all'ultimo avvio: {names}",
+      "quiet": "Ora sul server: {names}. Il server non dice se si è caricato.",
       "half": "Si è caricata solo una parte dell'aggiornamento. Non caricati: {names}",
+      "noneLoaded": "L'aggiornamento non si è caricato: {names}",
+      "says": "Il server dice di {name}: {why}",
       "takeAll": "Ritira tutto l'aggiornamento",
       "planStaged": "Il server resta acceso. L'aggiornamento si attiva al prossimo riavvio.",
       "auto": "Aggiorna da sole le mod di questo server",
@@ -11027,11 +11031,16 @@
         "one": "{server}: {count} mod si è aggiornata da sola.",
         "other": "{server}: {count} mod si sono aggiornate da sole."
       },
+      "autoUpdatedMany": {
+        "one": "Le mod si sono aggiornate da sole su {count} server.",
+        "other": "Le mod si sono aggiornate da sole su {count} server."
+      },
       "playersToo": "Aggiornano anche i giocatori",
       "settingsAsk": "Le sue impostazioni sono cambiate dopo l'aggiornamento. Quali deve avere il server?",
       "settingsKeep": "Tieni le impostazioni di oggi",
       "settingsBefore": "Usa le impostazioni di prima",
       "settingsKept": "Kiln conserva l'altro gruppo. Mondi e salvataggi non vengono toccati.",
+      "settingsByHand": "Le sue impostazioni sono cambiate dopo l'aggiornamento. Il server tiene quelle di oggi. Kiln non può rimettere quelle di prima su un server che sta su un altro computer. Sono su questo PC, in questa cartella:",
       "why": {
         "needsStop": "{name} può cambiare solo a server fermo. Fermalo, poi aggiorna.",
         "byHand": "{name} è stata messa a mano su questo server. Aggiornala dall'elenco mod del server, che prima chiede.",
@@ -11048,6 +11057,7 @@
         "refused": "Il server non l'ha accettato: {message}",
         "diskFull": "Il disco del server è pieno. Libera spazio, poi riprova.",
         "rights": "Kiln non può scrivere nella cartella del server. Controlla di chi è, poi riprova.",
+        "part": "La connessione si è interrotta a metà. Forse sul server c'è solo una parte di questo aggiornamento. Quando risponde di nuovo, ritira l'aggiornamento, oppure riavvia il server e guarda cosa si carica.",
         "needsStop": "Questo può cambiare solo a server fermo. Fermalo, poi riprova.",
         "busy": "È in corso un altro aggiornamento di questo server. Riprova tra poco."
       }

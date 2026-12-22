@@ -9658,12 +9658,16 @@
     },
     "server": {
       "live": "Listo. Se activa en el próximo reinicio.",
+      "partWaiting": "Puede que solo una parte esté en el servidor. Retírala, o reinicia el servidor y mira qué se carga.",
       "takeBack": "Retirar",
       "takenBack": "Retirado. El servidor se queda con la versión que tiene.",
       "backAtRestart": "Vuelve atrás en el próximo reinicio: {names}",
       "backStaged": "El servidor sigue en marcha. Vuelve atrás en el próximo reinicio.",
       "loaded": "Cargado en el último arranque: {names}",
+      "quiet": "Ahora en el servidor: {names}. El servidor no dice si se ha cargado.",
       "half": "Solo se cargó parte de la actualización. No se cargaron: {names}",
+      "noneLoaded": "La actualización no se cargó: {names}",
+      "says": "El servidor dice sobre {name}: {why}",
       "takeAll": "Retirar toda la actualización",
       "planStaged": "El servidor sigue en marcha. La actualización se activa en su próximo reinicio.",
       "auto": "Actualizar solos los mods de este servidor",
@@ -9672,11 +9676,16 @@
         "one": "{server}: {count} mod se actualizó solo.",
         "other": "{server}: {count} mods se actualizaron solos."
       },
+      "autoUpdatedMany": {
+        "one": "Los mods se actualizaron solos en {count} servidor.",
+        "other": "Los mods se actualizaron solos en {count} servidores."
+      },
       "playersToo": "Los jugadores también actualizan",
       "settingsAsk": "Sus ajustes han cambiado desde la actualización. ¿Cuáles debe tener el servidor?",
       "settingsKeep": "Conservar los ajustes de hoy",
       "settingsBefore": "Usar los ajustes de antes",
       "settingsKept": "Kiln guarda el otro juego de ajustes. No toca mundos ni partidas.",
+      "settingsByHand": "Sus ajustes han cambiado desde la actualización. El servidor conserva los de hoy. Kiln no puede poner los de antes en un servidor de otro ordenador. Están en este PC, en esta carpeta:",
       "why": {
         "needsStop": "{name} solo puede cambiar con el servidor parado. Páralo y luego actualiza.",
         "byHand": "{name} se puso a mano en este servidor. Actualízalo desde la lista de mods del servidor, que pregunta antes.",
@@ -9693,6 +9702,7 @@
         "refused": "El servidor no lo aceptó: {message}",
         "diskFull": "El disco del servidor está lleno. Libera espacio y vuelve a intentarlo.",
         "rights": "Kiln no puede escribir en la carpeta del servidor. Comprueba de quién es y vuelve a intentarlo.",
+        "part": "La conexión se cortó a la mitad. Puede que solo una parte de esta actualización esté en el servidor. Cuando vuelva a responder, retira la actualización, o reinicia el servidor y mira qué se carga.",
         "needsStop": "Esto solo puede cambiar con el servidor parado. Páralo y vuelve a intentarlo.",
         "busy": "Hay otra actualización de este servidor en curso. Vuelve a intentarlo en un momento."
       }

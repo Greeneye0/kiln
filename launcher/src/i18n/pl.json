@@ -11553,12 +11553,16 @@
     },
     "server": {
       "live": "Gotowe. Zacznie działać po następnym restarcie.",
+      "partWaiting": "Możliwe, że na serwerze jest tylko część. Wycofaj ją albo zrestartuj serwer i sprawdź, co się wczyta.",
       "takeBack": "Wycofaj",
       "takenBack": "Wycofano. Serwer zostaje przy swojej wersji.",
       "backAtRestart": "Wróci po następnym restarcie: {names}",
       "backStaged": "Serwer działa dalej. Wróci do poprzedniej wersji po następnym restarcie.",
       "loaded": "Wczytane przy ostatnim starcie: {names}",
+      "quiet": "Teraz na serwerze: {names}. Serwer nie podaje, czy to się wczytało.",
       "half": "Wczytała się tylko część aktualizacji. Nie wczytały się: {names}",
+      "noneLoaded": "Aktualizacja się nie wczytała: {names}",
+      "says": "Serwer podaje o {name}: {why}",
       "takeAll": "Wycofaj całą aktualizację",
       "planStaged": "Serwer działa dalej. Aktualizacja zacznie działać po następnym restarcie.",
       "auto": "Aktualizuj mody tego serwera same",
@@ -11569,11 +11573,18 @@
         "many": "{server}: {count} modów zaktualizowało się samo.",
         "other": "{server}: {count} moda zaktualizowało się samo."
       },
+      "autoUpdatedMany": {
+        "one": "Mody zaktualizowały się same na {count} serwerze.",
+        "few": "Mody zaktualizowały się same na {count} serwerach.",
+        "many": "Mody zaktualizowały się same na {count} serwerach.",
+        "other": "Mody zaktualizowały się same na {count} serwera."
+      },
       "playersToo": "Gracze też aktualizują",
       "settingsAsk": "Jego ustawienia zmieniły się od aktualizacji. Które ma mieć serwer?",
       "settingsKeep": "Zachowaj dzisiejsze ustawienia",
       "settingsBefore": "Użyj ustawień sprzed aktualizacji",
       "settingsKept": "Drugi zestaw Kiln przechowuje. Światy i zapisy zostają bez zmian.",
+      "settingsByHand": "Jego ustawienia zmieniły się od aktualizacji. Serwer zachowuje dzisiejsze. Kiln nie może przywrócić poprzednich na serwerze na innym komputerze. Są na tym komputerze, w tym folderze:",
       "why": {
         "needsStop": "{name} można zmienić tylko przy zatrzymanym serwerze. Zatrzymaj go i zaktualizuj.",
         "byHand": "{name} dodano na ten serwer ręcznie. Zaktualizuj go z listy modów serwera, która najpierw pyta.",
@@ -11590,6 +11601,7 @@
         "refused": "Serwer tego nie przyjął: {message}",
         "diskFull": "Dysk serwera jest pełny. Zwolnij miejsce i spróbuj ponownie.",
         "rights": "Kiln nie może pisać w folderze serwera. Sprawdź, czyj jest, i spróbuj ponownie.",
+        "part": "Połączenie urwało się w trakcie. Możliwe, że na serwerze jest tylko część tej aktualizacji. Gdy serwer znów odpowie, wycofaj aktualizację albo zrestartuj serwer i sprawdź, co się wczyta.",
         "needsStop": "To można zmienić tylko przy zatrzymanym serwerze. Zatrzymaj go i spróbuj ponownie.",
         "busy": "Trwa inna aktualizacja tego serwera. Spróbuj za chwilę."
       }

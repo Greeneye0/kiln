@@ -1,7 +1,8 @@
 // Mock answers for a server's mod updates (profile "@server.<id>"): laid over ./mock.ts's, which answer for profiles.
 // The server's mods are the mock's (server_mods on this PC, the rented host's). A running server takes an update at its
 // next restart, a stopped one now, a rented one through its page. A test drives it with `__kilnInstallMock.server`:
-// `.restart(id, notLoaded?)`, `.problem(kind | null)`, `.settingsDiffer(on)`; who else needs a mod is its row's `clients`.
+// `.restart(id, notLoaded?, quiet?)`, `.problem(kind | null)`, `.settingsDiffer(on)`, `.added(on)`; who else needs a mod
+// is its row's `clients`.
 import type { KilnError, ModKind, ServerMod } from "../api/commands";
 import { serverOf, type Blocked, type Change, type Choices, type HistoryEntry, type JoinAsk, type Plan, type PlanMod, type Ready, type ReadyMod, type Reach,
   type Rows, type ServerEntry, type ServerProblem } from "./api";
@@ -24,8 +25,10 @@ export interface ServerMockDeps {
 }
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+/** What the server itself says, in English. */
+const SAID = "mock: the server's own words";
 const fail = (code: KilnError["code"], message: string, server?: ServerProblem): never => {
-  throw { code, message, ...(server ? { detail: { server } } : {}) } satisfies KilnError;
+  throw { code, message, ...(server ? { detail: { server, said: SAID } } : {}) } satisfies KilnError;
 };
 
 export function serverMock(deps: ServerMockDeps) {
@@ -34,6 +37,7 @@ export function serverMock(deps: ServerMockDeps) {
   let next = 1;
   let problem: ServerProblem | null = null;
   let differ = false;
+  let brings = false;
 
   const entries = (id: string) => all.get(id) ?? (all.set(id, []), all.get(id)!);
   const instance = (id: string) => handlers.server_get({ serverId: id }) as { name: string; runner?: string; dir: string | null };
@@ -57,14 +61,22 @@ export function serverMock(deps: ServerMockDeps) {
   };
   const record = (id: string, how: Reach, list: ServerEntry["mods"], extra: Partial<ServerEntry> = {}): ServerEntry => {
     const entry: ServerEntry = { id: next++, at: new Date().toISOString(), how, automatic: false, state: "waiting", problems: [], notes: [], told: false,
-      backup: null, backOf: null, mods: list, ...extra };
+      backup: null, backOf: null, part: false, quiet: [], mods: list, ...extra };
     entries(id).unshift(entry);
     return entry;
   };
-  const moved = (m: ReadyMod): ServerEntry["mods"][number] => ({ kind: m.kind, id: m.id, name: m.name, folder: m.id, from: m.from, to: m.to, switchedOn: m.switchOn });
+  const moved = (m: ReadyMod): ServerEntry["mods"][number] => ({ kind: m.kind, id: m.id, name: m.name, folder: m.id, from: m.from, to: m.to, switchedOn: m.switchOn, removed: false });
   const put = (id: string, ready: Ready, automatic = false) => {
     const how = reach(id);
-    const entry = record(id, how, ready.mods.map(moved), { automatic });
+    // (the connection broke in the middle: the list keeps it, marked so)
+    const part = problem === "part";
+    const list = ready.mods.map(moved);
+    if (brings) list.push({ kind: "kiln", id: "lamp-oil", name: "Lamp Oil", folder: "lamp-oil", from: null, to: { kind: "kiln", id: "lamp-oil", version: "1.0.0", hash: "2".repeat(64) }, switchedOn: false, removed: false });
+    const entry = record(id, how, list, { automatic, part });
+    if (part) {
+      return { state: "failed" as const, group: ready.group, names: ready.mods.map((m) => m.name), mods: ready.mods.map((m) => `${m.kind}/${m.id}`), api: null,
+        error: { code: "admin_unavailable" as const, message: "mock", detail: { server: "part", said: SAID } } };
+    }
     if (how === "direct") write(id, ready.mods);
     return { state: "updated" as const, profile: ready.profile, group: ready.group, mods: clone(ready.mods), notes: [], notActivated: [], history: entry.id };
   };
@@ -92,12 +104,12 @@ export function serverMock(deps: ServerMockDeps) {
     }
     for (const e of list.filter((x) => x.state === "done" || x.state === "half")) {
       for (const m of e.mods) {
-        if (m.from && !out.goBack.some((b) => b.id === m.id)) {
+        if (m.from && !m.removed && !out.goBack.some((b) => b.id === m.id)) {
           out.goBack.push({ kind: m.kind, id: m.id, history: e.id, version: m.from.version, hash: m.from.hash, to: m.to.version });
         }
       }
     }
-    out.server = { id, reach: problem ? null : reach(id), problem: problem ? { kind: problem, message: "mock" } : null, canAuto: local,
+    out.server = { id, reach: problem && problem !== "part" ? null : reach(id), problem: problem && problem !== "part" ? { kind: problem, message: "mock", said: SAID } : null, canAuto: local,
       auto: local && choices.servers.includes(id), pending: clone(waiting), report: clone(list.filter((e) => !e.told && (e.state === "done" || e.state === "half"))) };
     return out;
   };
@@ -131,18 +143,23 @@ export function serverMock(deps: ServerMockDeps) {
     return { outcomes, asks, handOver, live: how };
   };
 
+  const settingsBack = (id: string) => (!instance(id).dir ? "by-hand" : running(id) ? "stop" : "now");
   const find = (id: string, history: number) => entries(id).find((e) => e.id === history) ?? fail("not_found", "This update is not in the list any more.");
   const back = (id: string, history: number, settings: "keep" | "before" | null): ServerEntry => {
     check();
     const e = find(id, history);
-    const reversed = () => e.mods.flatMap((m) => (m.from ? [{ ...m, from: m.to, to: m.from }] : []));
+    // (what the update had added goes again)
+    const reversed = () => e.mods.map((m) => (m.from ? { ...m, from: m.to, to: m.from } : { ...m, from: m.to, removed: true }));
     if (settings === null) {
       if (e.state !== "waiting") fail("conflict", "The server has started with this update already. Use Go back instead.");
       if (e.how === "direct") write(id, reversed());
       e.state = "taken-back";
       e.told = true;
+      const undone = entries(id).find((x) => x.id === e.backOf);
+      if (undone) undone.state = undone.problems.length ? "half" : "done";
       return clone(e);
     }
+    if (settings === "before" && settingsBack(id) !== "now") fail("game_running", "mock: running", "needsStop");
     const how = reach(id);
     if (how === "direct") write(id, reversed());
     e.state = "went-back";
@@ -163,9 +180,10 @@ export function serverMock(deps: ServerMockDeps) {
         deps.startTask("mod_updates_update", "Updating mods", ["Downloading", "Checking the download", "Switching"], () => update(a.plan as Plan, id, (a.groups as string[] | null) ?? null), 120)),
       mod_updates_switch: by("mod_updates_switch", (a) => (a.ready as Ready).profile, (a, id) => put(id, a.ready as Ready)),
       mod_updates_history: by("mod_updates_history", of, (a, id): HistoryEntry[] => entries(id).map((e) => ({
-        id: e.id, at: e.at, profile: of(a), names: e.mods.map((m) => m.name), added: [], notes: [], undone: e.state === "taken-back" || e.state === "went-back",
-        changes: e.mods.flatMap((m) => (m.from ? [{ kind: m.kind, id: m.id, from: m.from, to: m.to }] : [])),
-        server: { state: e.state, how: e.how, problems: e.problems, automatic: e.automatic, backOf: e.backOf, backup: e.backup },
+        id: e.id, at: e.at, profile: of(a), names: e.mods.filter((m) => m.from && !m.removed).map((m) => m.name), added: e.mods.filter((m) => !m.from).map((m) => m.to), notes: [], undone: e.state === "taken-back" || e.state === "went-back",
+        changes: e.mods.flatMap((m) => (m.from && !m.removed ? [{ kind: m.kind, id: m.id, from: m.from, to: m.to }] : [])),
+        server: { state: e.state, how: e.how, problems: e.problems, automatic: e.automatic, backOf: e.backOf, backup: e.backup, part: e.part, quiet: e.quiet,
+          removed: e.mods.filter((m) => m.removed).map((m) => m.name) },
       }))),
       mod_updates_set: (a) => {
         const c = a.change as Change;
@@ -176,7 +194,8 @@ export function serverMock(deps: ServerMockDeps) {
       mod_updates_server_told: (a) => { for (const e of entries(a.serverId as string)) if ((a.ids as number[]).includes(e.id)) e.told = true; return null; },
       mod_updates_server_preview: (a) => {
         const entry = find(a.serverId as string, a.history as number);
-        return { entry: clone(entry), how: reach(a.serverId as string), settingsDiffer: differ };
+        const id = a.serverId as string;
+        return { entry: clone(entry), how: reach(id), settingsDiffer: differ, settingsBack: settingsBack(id), settingsKept: `/home/you/.local/share/kiln/updates/servers/${id}.settings/${entry.id}/before` };
       },
       mod_updates_server_back: (a) => back(a.serverId as string, a.history as number, (a.settings as "keep" | "before" | null) ?? null),
       mod_updates_server_written: (a) => {
@@ -203,16 +222,21 @@ export function serverMock(deps: ServerMockDeps) {
       });
     },
     controls: {
-      /** The server started again: what waited is in, except `notLoaded` (mod ids), which did not load. */
-      restart(id: string, notLoaded: string[] = []) {
+      /** The server started again: what waited is in, except `notLoaded` (mod ids), which did not load; of `quiet` it
+       *  does not say whether they did. */
+      restart(id: string, notLoaded: string[] = [], quiet: string[] = []) {
         for (const e of entries(id).filter((x) => x.state === "waiting")) {
-          if (e.how === "staged") write(id, e.mods.filter((m) => !notLoaded.includes(m.id)));
+          if (e.how === "staged") write(id, e.mods.filter((m) => !m.removed && !notLoaded.includes(m.id)));
+          e.part = false;
+          e.quiet = e.mods.filter((m) => quiet.includes(m.id)).map((m) => m.name);
           e.problems = e.mods.filter((m) => notLoaded.includes(m.id)).map((m) => ({ name: m.name, why: "it asks for a newer Kiln" }));
           e.state = e.problems.length ? "half" : "done";
         }
       },
       problem(kind: ServerProblem | null) { problem = kind; },
       settingsDiffer(on: boolean) { differ = on; },
+      /** Every update also brings a mod the server does not have. */
+      added(on: boolean) { brings = on; },
     },
   };
 }

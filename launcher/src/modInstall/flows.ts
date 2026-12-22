@@ -26,7 +26,7 @@ export type Win =
   /** A mod that needs a newer Kiln. */
   | { kind: "kiln"; at: Target; blocked: api.Blocked }
   | { kind: "undo"; at: Target; history: number; preview: UndoPreview }
-  /** Going back on a server whose settings changed since. */
+  /** Going back on a server whose settings changed since, or with more mods than the one it was asked for. */
   | { kind: "server-back"; at: Target; history: number; preview: ServerPreview }
   | { kind: "history"; at: Target };
 
@@ -260,7 +260,7 @@ export async function cancelWaiting(qc: QueryClient, profile: ProfileId, group: 
 /** Undo: at once when nothing needs an answer, else the window asks about the mods' data. `list`: asked for from one
  *  mod, so the window also says which others go back with it. -> true when it went back at once. */
 export async function goBack(qc: QueryClient, at: Target, history: number, list = false): Promise<boolean> {
-  if (serverOf(at.profile)) return serverGoBack(qc, at, history);
+  if (serverOf(at.profile)) return serverGoBack(qc, at, history, list);
   try {
     if (!(await at.flush())) return false;
     const preview = await api.undoPreview(history);
@@ -349,10 +349,11 @@ export async function runAutomatic(qc: QueryClient, gameId: GameId) {
     const profile = await commands.profileActive(gameId).then((a) => a?.profileId ?? null).catch(() => null);
     // (also without a profile: the servers on this PC that update by themselves)
     const report = await runTask<api.AutoReport>(() => api.automatic(gameId, profile ?? ""), { quiet: true });
-    for (const s of report.servers ?? []) {
-      toast.info(t("modInstall.server.autoUpdated", { server: s.name, count: s.count }));
-      await refresh(qc, api.serverProfile(s.id));
-    }
+    const servers = report.servers ?? [];
+    // (one message, however many servers)
+    if (servers.length === 1) toast.info(t("modInstall.server.autoUpdated", { server: servers[0].name, count: servers[0].count }));
+    else if (servers.length) toast.info(t("modInstall.server.autoUpdatedMany", { count: servers.length }), servers.map((s) => s.name).join(", "));
+    for (const s of servers) await refresh(qc, api.serverProfile(s.id));
     if (report.updated.length && profile) await refresh(qc, profile);
     else await qc.invalidateQueries({ queryKey: [ROWS_KEY] }); // why each one waits
   } catch { /* canceled by Play, or said by the list: the rows show what waits and why */ }

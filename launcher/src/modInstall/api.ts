@@ -54,7 +54,10 @@ export interface HistoryEntry {
   /** What the player has to know about it beside the versions (an entry of an older Kiln: none). */
   notes: string[];
   /** A server's entry: what became of it. */
-  server?: { state: EntryState; how: Reach; problems: Problem[]; automatic: boolean; backOf: number | null; backup: string | null };
+  server?: Pick<ServerEntry, "state" | "how" | "problems" | "automatic" | "backOf" | "backup" | "part" | "quiet"> & {
+    /** Names of the mods it takes off the server: a way back from an update that had added them. */
+    removed: string[];
+  };
 }
 export type DataState = "none" | "same" | "changed" | "noCopy";
 export interface PreviewMod {
@@ -137,19 +140,24 @@ export const serverOf = (profile: ProfileId): ServerId | null => (profile.starts
 /** How an update gets to the server: live at its next start, written into its stopped folder, or over a rented host's
  *  file access. */
 export type Reach = "staged" | "direct" | "rented";
-export type ServerProblem = "silent" | "tooOld" | "refused" | "diskFull" | "rights" | "needsStop" | "busy";
+export type ServerProblem = "silent" | "tooOld" | "refused" | "diskFull" | "rights" | "part" | "needsStop" | "busy";
 export type EntryState = "waiting" | "done" | "half" | "taken-back" | "went-back";
 /** A mod that did not load after the start; `why`: what the server says, maybe nothing. */
 export interface Problem { name: string; why: string }
 export interface ServerEntry {
   id: number; at: string; how: Reach; automatic: boolean; state: EntryState; problems: Problem[]; notes: string[]; told: boolean;
   backup: string | null; backOf: number | null;
-  mods: { kind: ModKind; id: string; name: string; folder: string; from: LibraryRef | null; to: LibraryRef; switchedOn: boolean }[];
+  /** While it waits: maybe not all of it is on the server. */
+  part: boolean;
+  /** After a start: names of the mods that are there, without the server saying that they loaded. */
+  quiet: string[];
+  /** `removed`: it is taken off the server. */
+  mods: { kind: ModKind; id: string; name: string; folder: string; from: LibraryRef | null; to: LibraryRef; switchedOn: boolean; removed: boolean }[];
 }
 export interface ServerState {
   id: ServerId;
   reach: Reach | null;
-  problem: { kind: ServerProblem | null; message: string } | null;
+  problem: { kind: ServerProblem | null; message: string; said: string | null } | null;
   /** The server is on this PC: it may update by itself (`auto`, its own switch). */
   canAuto: boolean;
   auto: boolean;
@@ -158,7 +166,9 @@ export interface ServerState {
   /** Went in and not yet said. */
   report: ServerEntry[];
 }
-export interface ServerPreview { entry: ServerEntry; how: Reach; settingsDiffer: boolean }
+/** `settingsBack`: whether the settings from before can be put back now, once the server is stopped, or never by Kiln (a
+ *  server on another computer). `settingsKept`: the folder on this PC that has them. */
+export interface ServerPreview { entry: ServerEntry; how: Reach; settingsDiffer: boolean; settingsBack: "now" | "stop" | "by-hand"; settingsKept: string }
 /** A mod that changes characters, or only the world, when players join. */
 export interface JoinAsk { id: string; name: string; what: string; whatIn?: Record<string, string> | null; world?: boolean | null }
 

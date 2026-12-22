@@ -337,7 +337,8 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
       <PageHeader title={t("servers.mods.title")} sub={say} actions={<div className="k-row" style={{ gap: 8 }}><CheckUpdatesButton />{matchButton}<CrucibleCodeButton disabled={!canWrite} onClick={() => setCoding(true)} />{addButton}</div>} />
       {remote && <RemoteAddNote id={id} host={srv.data?.remote?.host ?? null} kilnwarden={kilnwarden} />}
       {!remote && <span className="k-hint">{t("servers.addMods.dropHint", { name })}</span>}
-      {marked > 0 && <span className="k-tone-warn" data-testid="server-updates-count">{t("shell.modUpdates.found", { count: marked })}</span>}
+      {/* (where mod updates say it on their own button, once is enough) */}
+      {marked > 0 && !mi?.count && <span className="k-tone-warn" data-testid="server-updates-count">{t("shell.modUpdates.found", { count: marked })}</span>}
       <ServerUpdates mi={mi} />
       {liveError && <Banner tone="warn" title="Kiln.Admin">{liveError}</Banner>}
       {disk.error && !remote && <Banner tone="warn" title={t("servers.mods.files")}>{api.toKilnError(disk.error).message}</Banner>}

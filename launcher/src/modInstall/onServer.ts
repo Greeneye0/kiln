@@ -26,7 +26,9 @@ export function handTaken(server: ServerId, what: "ready" | "back") {
   });
 }
 
-const namesOf = (mods: { name: string; to: { version: string } }[]) => mods.map((m) => `${m.name} ${m.to.version}`).join(", ");
+/** Mods with the version they get; one that goes away has none. */
+export const namesOf = (mods: { name: string; to: { version: string }; removed?: boolean }[]) =>
+  mods.map((m) => (m.removed ? m.name : `${m.name} ${m.to.version}`)).join(", ");
 
 /** It is on a running server and goes live at its next restart: said, with the way to take it back before that. */
 export function sayStaged(qc: QueryClient, at: Target, done: Switched[]) {
@@ -55,9 +57,9 @@ export async function takeBack(qc: QueryClient, at: Target, history: number): Pr
 }
 
 /** Undo and Go back on a server: what still waits is taken back; else the server goes back to the versions it had, and
- *  the player is asked about the settings only when those from before say something else. -> true when it went back
- *  at once. */
-export async function serverGoBack(qc: QueryClient, at: Target, history: number): Promise<boolean> {
+ *  the player is asked about the settings only when those from before say something else. `list`: asked for from one
+ *  mod, so the window also says which others go back with it. -> true when it went back at once. */
+export async function serverGoBack(qc: QueryClient, at: Target, history: number, list: boolean): Promise<boolean> {
   const server = serverOf(at.profile);
   if (!server) return false;
   try {
@@ -72,7 +74,7 @@ export async function serverGoBack(qc: QueryClient, at: Target, history: number)
       return false;
     }
     const preview = await api.serverPreview(at.gameId, server, history);
-    if (preview.settingsDiffer) {
+    if (preview.settingsDiffer || (list && preview.entry.mods.length > 1)) {
       openWindow({ kind: "server-back", at, history, preview });
       return false;
     }
@@ -98,7 +100,7 @@ export async function serverGoBackNow(qc: QueryClient, at: Target, history: numb
   // (a running server goes back at its next restart; a stopped one has the earlier files now)
   if (entry.how === "staged" && entry.state === "waiting") toast.ok(t("modInstall.server.backAtRestart", { names: namesOf(entry.mods) }));
   // (the update had only added mods: they are gone again)
-  else if (entry.state === "went-back") toast.ok(t("modInstall.toast.removed", { name: entry.mods.map((m) => m.name).join(", ") }));
+  else if (entry.mods.every((m) => m.removed)) toast.ok(t("modInstall.toast.removed", { name: namesOf(entry.mods) }));
   else {
     const one = entry.mods.length === 1 ? entry.mods[0] : null;
     toast.ok(one ? t("modInstall.toast.wentBack", { name: one.name, version: one.to.version }) : t("modInstall.toast.wentBackMany"));

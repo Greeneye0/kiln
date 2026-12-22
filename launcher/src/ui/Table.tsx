@@ -85,7 +85,7 @@ export function Table<R>({
               return (
                 <div key={key} role="row" aria-rowindex={v.index + 1} tabIndex={onRowClick ? 0 : undefined} aria-selected={onRowClick ? selectedKey === key : undefined}
                   className={"k-table-row" + (onRowClick ? " clickable" : "") + (selectedKey === key ? " selected" : "") + (rowClass?.(row) ? ` ${rowClass(row)}` : "")}
-                  data-index={v.index} ref={grow ? virt.measureElement : undefined}
+                  data-index={grow ? v.index : undefined} ref={grow ? virt.measureElement : undefined}
                   style={{ gridTemplateColumns: template, ...(grow ? { minHeight: rowHeight } : { height: rowHeight }), transform: `translateY(${v.start}px)` }}
                   onClick={onRowClick ? () => onRowClick(row) : undefined} onKeyDown={(e) => keyNav(e, row)}>
                   {columns.map((c) => (
