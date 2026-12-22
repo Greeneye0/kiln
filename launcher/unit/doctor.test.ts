@@ -7,7 +7,7 @@ import { doctorSteps, doctorWords } from "../src/pages/doctor/words";
 import { fmtTime } from "../src/ui/format";
 import { doctorCanUndo, type DoctorCheck, type DoctorRecord } from "../src/api/commands";
 
-const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader", "community-libraries", "mixed-components", "mod-cook", "runtime-in-library", "voxel-store"];
+const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader", "community-libraries", "mixed-components", "mod-cook", "runtime-in-library", "voxel-store", "embervale-toolkit"];
 
 describe("Kiln Doctor", () => {
   test("every check has its own words in English", () => {
@@ -617,6 +617,32 @@ describe("Kiln Doctor", () => {
       for (const [reason, key] of [["copied", "copied"], ["notCopied", "notCopied"], ["unknown", "notCopied"]] as const) {
         expect(doctorSteps(t, finding(reason)), `${name} ${reason}`).toEqual(table[`doctor.steps.missing-content.${key}`].split("\n").filter(Boolean));
       }
+    }
+  });
+
+  test("the Embervale Toolkit: certain and probable told apart, and added to the changed game data in every locale", () => {
+    const dir = new URL("../src/i18n/", import.meta.url);
+    for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+      const table = flatten(JSON.parse(readFileSync(new URL(name, dir), "utf8")));
+      const t = (key: string, ...values: unknown[]) => fill(table[key], values as Record<string, unknown>[], name.slice(0, -5));
+      const own = (key: string) => table[`doctor.finding.embervale-toolkit.${key}`];
+      const found = { id: "embervale-toolkit", check: "embervale-toolkit" as const, level: "info" as const, title: "Backend title", text: "Backend English." };
+      const sure = doctorWords(t, { ...found, args: { file: "winmm.dll" } });
+      expect(sure.title, name).toBe(own("title"));
+      expect(sure.text, name).toContain("winmm.dll");
+      const maybe = doctorWords(t, { ...found, args: { file: "powrprof.dll", reason: "probably", sign: "embervale_mods" } });
+      expect(maybe.title, name).toBe(own("probablyTitle"));
+      expect(maybe.title, name).not.toBe(sure.title);
+      expect(maybe.text, name).toContain("embervale_mods");
+
+      const data = { id: "game-data-not-steam", check: "game-data" as const, level: "problem" as const, title: "Backend title", text: "Backend English." };
+      const args = { reason: "size", file: "enshrouded.kfc", size: "2", steamSize: "1", backupFile: "enshrouded.kfc.bak" };
+      const plain = doctorWords(t, { ...data, args });
+      const toolkit = { ...args, toolkit: "certain", toolkitFile: "winmm.dll", toolkitWriter: "likely" };
+      const likely = doctorWords(t, { ...data, args: toolkit });
+      expect(likely.text, name).toBe(`${plain.text} ${fill(own("here"), [toolkit])} ${own("writerLikely")}`);
+      const probable = { ...args, toolkit: "probably", toolkitFile: "winmm.dll", toolkitSign: "embervale_mods", toolkitWriter: "also" };
+      expect(doctorWords(t, { ...data, args: probable }).text, name).toBe(`${plain.text} ${fill(own("hereProbably"), [probable])} ${own("writerAlso")}`);
     }
   });
 });
