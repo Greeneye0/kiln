@@ -200,6 +200,11 @@ public sealed class ObjectProtectionHandle : IDisposable
     internal ModContext? Owner { get; }
     internal bool Removed { get; private set; }
 
+    /// <summary>A handle that never was registered (a late call): inactive; Update and Dispose do nothing.</summary>
+    internal bool Inert { get; private init; }
+
+    internal static ObjectProtectionHandle Never(ProtectedObject value) => new(0, value, null) { Removed = true, Inert = true };
+
     /// <summary>False once the entity is gone (destroyed, or the world ended); the handle stays until disposed.</summary>
     /// <remarks>Checked every 25 steps: an entity destroyed and its id taken again by another object of the same template
     /// within that time is not noticed (entity ids carry no generation); a mod that knows the object went (a
@@ -248,26 +253,31 @@ public static unsafe partial class Gameplay
     /// as for a zone).</exception>
     [TickThreadOnly]
     [RequiresCapability(Caps.Objects)]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static ObjectProtectionHandle ProtectObject(ProtectedObject value)
     {
         ArgumentNullException.ThrowIfNull(value);
+        const string api = "Gameplay.ProtectObject";
+        if (!ModContext.TryCallerOrRetired(api, System.Reflection.Assembly.GetCallingAssembly(), out var mod))
+            return ObjectProtectionHandle.Never(value);
         Validate(value, "Gameplay.ProtectObject");
         var t = RequireProtect("Gameplay.ProtectObject");
         Services.RequireTickThread("Gameplay.ProtectObject");
+        if (mod is not null && ModContext.LateCall(api, mod)) return ObjectProtectionHandle.Never(value);
         var ids = new uint[1];
         var rc = WithNative(value, o =>
         {
-            fixed (uint* pid = ids) return t->ObjectAdd(Services.CallerOwner, o, pid);
+            fixed (uint* pid = ids) return t->ObjectAdd(mod?.Owner ?? 0, o, pid);
         });
         CheckObject(rc, value, "Gameplay.ProtectObject");
         var id = ids[0];
-        var owner = ModContext.CurrentMod;
-        var h = new ObjectProtectionHandle(id, value, owner);
+        var h = new ObjectProtectionHandle(id, value, mod);
         lock (Gate)
         {
             ObjectsById[id] = h;
-            if (owner != null && Watched.Add(owner)) owner.Retiring += () => Retire(owner);
+            if (mod is null || Watch(mod)) return h;
         }
+        RemoveObject(h);  // it unloaded meanwhile
         return h;
     }
 
@@ -335,6 +345,7 @@ public static unsafe partial class Gameplay
     internal static void UpdateObject(ObjectProtectionHandle h, ProtectedObject value)
     {
         ArgumentNullException.ThrowIfNull(value);
+        if (h.Inert) return;
         if (h.Removed) throw new ObjectDisposedException(nameof(ObjectProtectionHandle));
         Validate(value, "ObjectProtectionHandle.Update");
         var t = RequireProtect("ObjectProtectionHandle.Update");

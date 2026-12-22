@@ -89,7 +89,7 @@ Kiln.Blocks/World/Stations/RespecStock.cs	1	0	0
 Kiln.Blocks/World/Stations/StationsApi.cs	1	0	0
 Kiln.Blocks/World/Stations/StationsCollect.cs	1	0	0
 Kiln.Blocks/World/Stations/StationsOutputs.cs	1	0	0
-Kiln.Blocks/World/UpgradeStations.cs	4	1	0
+Kiln.Blocks/World/UpgradeStations.cs	3	1	0
 Kiln.Build/Build.cs	3	0	0
 Kiln.Build/Jobs.cs	3	1	2
 Kiln.Build/Journal.cs	1	3	1
@@ -159,11 +159,8 @@ Kiln.Creatures/VillagerHolds.cs	2	0	1
 Kiln.Creatures/VillagerWalks.cs	3	2	1
 Kiln.Creatures/Villagers.cs	2	0	0
 Kiln.DevTools/DevTools.cs	1	0	0
-Kiln.Gameplay/Gameplay.cs	3	0	3
 Kiln.Gameplay/GrappleTargets.cs	2	4	1
-Kiln.Gameplay/HammerMaterials.cs	2	0	0
-Kiln.Gameplay/Offers.cs	4	0	1
-Kiln.Gameplay/Protection.cs	1	0	1
+Kiln.Gameplay/HammerMaterials.cs	1	0	0
 Kiln.Gameplay/RideSeats.cs	1	1	0
 Kiln.Hooks/GameFunctions.cs	0	6	1
 Kiln.Hooks/Hooks.cs	2	6	0
