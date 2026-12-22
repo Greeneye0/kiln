@@ -70,6 +70,7 @@ echo "== game_functions_equip_pilot_test (ASan + UBSan)"
     -I"$here/../../../third_party" \
     "$here/game_functions_equip_pilot_test.cpp" \
     "$here/../client_items.cpp" \
+    "$here/../storage_ammo.cpp" \
     "$here/../setexec.cpp" \
     "$here/../setsnap.cpp" \
     "$here/../engine.cpp" \
