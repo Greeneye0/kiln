@@ -49,7 +49,7 @@ public sealed class EndphaseClientCheckMod : Mod
                 var who = verb == "wear" ? [me] : Characters(me);
                 foreach (var e in who) Visuals.SetOverlay(e, layer);
                 Say(c, string.Create(CultureInfo.InvariantCulture,
-                    $"{layer.Key} to {layer.Strength:0.00} over {layer.FadeTime:0} s on {who.Count}. Seen: one pattern over body, armour and everything held, no jump at the seams."));
+                    $"{layer.Key} to {layer.Strength:0.00} over {layer.FadeTime:0} s on {who.Count}. Seen: the pattern over body and armour with no jump at their seams, and on what you hold and wear on your head."));
                 break;
             }
             case "clean":
