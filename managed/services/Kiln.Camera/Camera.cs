@@ -264,18 +264,7 @@ public static unsafe class Camera
         {
             if (value is null) return;
             // a late add subscribes nothing; with no mod on the thread the handler is the mod's whose code it is
-            if (!ModContext.TryCallerOrRetired("Camera.Changed", null, out var mod, value)) return;
-            if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
-            lock (Lock)
-            {
-                if (mod is not null && !Watch(mod))
-                {
-                    ModContext.LateCall("Camera.Changed", mod);
-                    return;
-                }
-                _handlers = [.. _handlers, new Handler(value, mod)];
-            }
-            EnsureSubscribed();
+            if (ModContext.TryCallerOrRetired("Camera.Changed", null, out var mod, value)) AddHandler(value, mod);
         }
         remove
         {
@@ -286,6 +275,23 @@ public static unsafe class Camera
                 if (i >= 0) _handlers = [.. _handlers[..i], .. _handlers[(i + 1)..]];
             }
         }
+    }
+
+    // The mod is the one the add read. The instance on the thread keeps 0.2.0-dev.33.23's refusal. A mod that went since its own
+    // thread's call was read is a late call by now: nobody there catches an exception, it would end the process.
+    private static void AddHandler(Action<CameraChange> value, ModContext? mod)
+    {
+        if (mod is { Alive: false } && ReferenceEquals(ModContext.CurrentMod, mod)) throw new InvalidOperationException("the mod is unloading");
+        lock (Lock)
+        {
+            if (mod is not null && !Watch(mod))
+            {
+                ModContext.LateCall("Camera.Changed", mod);
+                return;
+            }
+            _handlers = [.. _handlers, new Handler(value, mod)];
+        }
+        EnsureSubscribed();
     }
 
     // ---- the reads (since 1.0) ----

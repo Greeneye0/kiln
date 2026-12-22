@@ -174,18 +174,7 @@ public static unsafe partial class Client
         {
             if (value is null) return;
             // a late add subscribes nothing; with no mod on the thread the handler is the mod's whose code it is
-            if (!ModContext.TryCallerOrRetired("Client.Tick", null, out var mod, value)) return;
-            if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
-            lock (Lock)
-            {
-                if (mod != null && !Watch(mod))
-                {
-                    ModContext.LateCall("Client.Tick", mod);
-                    return;
-                }
-                _handlers = [.. _handlers, new Handler(value, mod)];
-            }
-            EnsureSubscribed();
+            if (ModContext.TryCallerOrRetired("Client.Tick", null, out var mod, value)) AddHandler(value, mod);
         }
         remove
         {
@@ -196,6 +185,23 @@ public static unsafe partial class Client
                 if (i >= 0) _handlers = [.. _handlers[..i], .. _handlers[(i + 1)..]];
             }
         }
+    }
+
+    // The mod is the one the add read. The instance on the thread keeps 0.2.0-dev.33.23's refusal. A mod that went since its own
+    // thread's call was read is a late call by now: nobody there catches an exception, it would end the process.
+    private static void AddHandler(TickHandler value, ModContext? mod)
+    {
+        if (mod is { Alive: false } && ReferenceEquals(ModContext.CurrentMod, mod)) throw new InvalidOperationException("the mod is unloading");
+        lock (Lock)
+        {
+            if (mod != null && !Watch(mod))
+            {
+                ModContext.LateCall("Client.Tick", mod);
+                return;
+            }
+            _handlers = [.. _handlers, new Handler(value, mod)];
+        }
+        EnsureSubscribed();
     }
 
     /// <summary>Runs <paramref name="work"/> on the game's main thread before the client world's next step. Thread-safe.

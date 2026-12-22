@@ -44,6 +44,29 @@ public sealed class LateChangedTests
         Assert.True(LateCalls.Collected(left));
     }
 
+    /// <summary>The event's own step after it read whose handler it is, for a mod that unloaded in between.</summary>
+    private static void AddFor(ModContext mod) =>
+        typeof(Camera).GetMethod("AddHandler", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, BindingFlags.DoNotWrapExceptions, null,
+            [(Action<CameraChange>)(static _ => { }), mod], null);
+
+    [Fact]
+    public void A_mod_that_unloads_while_its_own_thread_subscribes_is_not_thrown_at()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        var mod = Mod("midcall-changed");
+        mod.Retire();
+        var before = Handlers();
+        // on a thread, a timer or after an await nobody catches it and the process ends (0.2.0-dev.33.23 did not throw there)
+        LateCalls.LateCall(mod, () => AddFor(mod), Handlers, LateCallShapes.NullUnderFlow, static _ => false);
+        // with the instance on the thread: 0.2.0-dev.33.23's refusal
+        var previous = HostAccess.Current;
+        HostAccess.Current = mod;
+        try { Assert.Equal("the mod is unloading", Assert.Throws<InvalidOperationException>(() => AddFor(mod)).Message); }
+        finally { HostAccess.Current = previous; }
+        Assert.Equal(before, Handlers());
+    }
+
     // The mod's code from a second copy of this assembly, on a thread of its own with no mod on it; then its unload.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference[] LiveThenUnloaded(Action whileLoaded)

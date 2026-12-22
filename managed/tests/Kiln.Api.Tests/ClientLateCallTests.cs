@@ -42,6 +42,25 @@ public sealed class ClientLateCallTests : KilnTest
         LateCalls.LateCall(NewMod("late-tick"), () => Client.Tick += handler, Handlers, refused: LateCalls.IsUnloadingRefusal);
     }
 
+    /// <summary>The event's own step after it read whose handler it is, for a mod that unloaded in between.</summary>
+    private static void AddFor(ModContext mod) =>
+        typeof(Client).GetMethod("AddHandler", Hidden)!.Invoke(null, BindingFlags.DoNotWrapExceptions, null,
+            [(TickHandler)(static (in TickInfo _) => { }), mod], null);
+
+    [Fact]
+    public void A_mod_that_unloads_while_its_own_thread_subscribes_is_not_thrown_at()
+    {
+        var mod = NewMod("midcall-tick");
+        mod.Retire();
+        var before = Handlers();
+        // on a thread, a timer or after an await nobody catches it and the process ends (0.2.0-dev.33.23 did not throw there)
+        LateCalls.LateCall(mod, () => AddFor(mod), Handlers, LateCallShapes.NullUnderFlow, static _ => false);
+        Assert.True(Backend.Logged("midcall-tick: Client.Tick was called after the mod unloaded, so it did nothing"));
+        // with the instance on the thread: 0.2.0-dev.33.23's refusal
+        Assert.Equal("the mod is unloading", Assert.Throws<InvalidOperationException>(() => As(mod, () => { AddFor(mod); return 0; })).Message);
+        Assert.Equal(before, Handlers());
+    }
+
     [Fact]
     public void A_late_post_queues_nothing_and_keeps_nothing()
     {
