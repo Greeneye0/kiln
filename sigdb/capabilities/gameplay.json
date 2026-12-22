@@ -261,7 +261,7 @@
       "evidence": [
         "native/services/gameplay/demand_hooks.cpp:36-47",
         "native/services/gameplay/hooks.cpp:809-826",
-        "managed/services/Kiln.Gameplay/Gameplay.cs:376"
+        "managed/services/Kiln.Gameplay/Gameplay.cs:385"
       ],
       "confidence": "checked",
       "note": "The session row of the build hook group (state of the on-demand install)."
@@ -379,7 +379,7 @@
       "evidence": [
         "native/services/gameplay/demand_hooks.cpp:36-47",
         "native/services/gameplay/hooks.cpp:528-569",
-        "managed/services/Kiln.Gameplay/Gameplay.cs:706"
+        "managed/services/Kiln.Gameplay/Gameplay.cs:743"
       ],
       "confidence": "checked",
       "note": "Session row of the craft hook group: an observe detour (see gameplay.craft for the kiln-items station context it sets)."
@@ -560,7 +560,7 @@
         "native/services/gameplay/demand_hooks.cpp:36-47",
         "native/services/gameplay/entities.cpp:238-240",
         "native/services/gameplay/entities.cpp:286-292",
-        "managed/services/Kiln.Gameplay/Gameplay.cs:518"
+        "managed/services/Kiln.Gameplay/Gameplay.cs:556"
       ],
       "confidence": "checked",
       "note": "Session row of the entity hook group."
@@ -1058,7 +1058,7 @@
       "evidence": [
         "native/services/gameplay/demand_hooks.cpp:36-47",
         "native/services/gameplay/hooks.cpp:603-665",
-        "managed/services/Kiln.Gameplay/Gameplay.cs:361"
+        "managed/services/Kiln.Gameplay/Gameplay.cs:370"
       ],
       "confidence": "checked",
       "note": "Session row of the natural-spawn hook group."
@@ -1171,7 +1171,7 @@
       "evidence": [
         "native/services/gameplay/demand_hooks.cpp:36-47",
         "native/services/gameplay/hooks.cpp:392-445",
-        "managed/services/Kiln.Gameplay/Gameplay.cs:361"
+        "managed/services/Kiln.Gameplay/Gameplay.cs:370"
       ],
       "confidence": "checked",
       "note": "Session row of the terraform hook group. Class 4: a denial writes the impact result struct at compiled-in offsets (+0 code 0x18, +4, +8)."
@@ -1300,7 +1300,7 @@
         "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:47",
         "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:104",
         "native/services/gameplay/protect.cpp:602",
-        "managed/services/Kiln.Gameplay/Protection.cs:436-437"
+        "managed/services/Kiln.Gameplay/Protection.cs:447-448"
       ],
       "note": "Reported from kiln.gameplay.protect's status (ranked_zones); the decision runs inside kiln.gameplay's zone_check, which the building, terraform and intercept checks already call. Zones without the flag are unchanged."
     },

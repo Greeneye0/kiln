@@ -224,7 +224,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_registry_view.h `KilnRegistryViewApi.read_many_json` @56 `0.2.33` — (since 0.2.0-dev.32; header.size >= 64) Many fields of many entries in one call, each value and each...
 
 ## services/kiln_render.h — service `kiln.render`
-### KilnRenderApi — 384 bytes
+### KilnRenderApi — 424 bytes
 - kiln_render.h `KilnRenderApi.status` @8 `0.2.0`
 - kiln_render.h `KilnRenderApi.acquire_frames` @16 `0.2.0`
 - kiln_render.h `KilnRenderApi.release` @24 `0.2.0`
@@ -272,11 +272,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_render.h `KilnRenderApi.glow_clear` @360 `0.2.65`
 - kiln_render.h `KilnRenderApi.glow_clear_owner` @368 `0.2.65`
 - kiln_render.h `KilnRenderApi.glow_status` @376 `0.2.65`
-- kiln_render.h `KilnRenderApi.overlay_image_create` `upcoming` — whole-character overlays (1.0, appended without a version bump: check header.size >=...
-- kiln_render.h `KilnRenderApi.overlay_image_destroy` `upcoming`
-- kiln_render.h `KilnRenderApi.overlay_set` `upcoming`
-- kiln_render.h `KilnRenderApi.overlay_clear_owner` `upcoming`
-- kiln_render.h `KilnRenderApi.overlay_status` `upcoming`
+- kiln_render.h `KilnRenderApi.overlay_image_create` @384 `upcoming` — whole-character overlays (1.0, appended without a version bump: check header.size >=...
+- kiln_render.h `KilnRenderApi.overlay_image_destroy` @392 `upcoming`
+- kiln_render.h `KilnRenderApi.overlay_set` @400 `upcoming`
+- kiln_render.h `KilnRenderApi.overlay_clear_owner` @408 `upcoming`
+- kiln_render.h `KilnRenderApi.overlay_status` @416 `upcoming`
 
 ## services/kiln_repl.h — service `kiln.repl`, `kiln.repl.lab`, `kiln.repl.net`
 ### KilnReplApi — 104 bytes

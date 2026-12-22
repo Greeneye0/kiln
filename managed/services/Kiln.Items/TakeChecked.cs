@@ -84,11 +84,14 @@ public static unsafe partial class Items
     /// <seealso cref="CheckedTakesAvailable"/>
     [RequiresCapability(Caps.Service)]
     [TickThreadOnly]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static Task<ItemsResult> TakeChecked(EntityId target, InventorySlot slot, bool dryRun = false)
     {
         const string api = "Items.TakeChecked";
-        Require(api);
         var count = slot.ItemEntity.IsNone ? slot.Count : 1;
+        if (!ModContext.TryCallerOrRetired(api, System.Reflection.Assembly.GetCallingAssembly(), out var mod))
+            return LateResult(target, slot.Item, count);
+        Require(api);
         if (!CheckedTakesReported())
             return Task.FromResult(ItemsResult.Fail(ItemsStatus.Unavailable, target, slot.Item, count,
                 api + ": this Kiln runtime's kiln.items has no checked takes (update Kiln)"));
@@ -100,10 +103,10 @@ public static unsafe partial class Items
                 return Task.FromResult(ItemsResult.Fail(ItemsStatus.Unavailable, target, slot.Item, count,
                     api + ": the slot's move mark cannot be checked: kiln.items keeps no move history now (see kiln.log); read the slot again"));
             var unmoved = UnmovedTakeRequestOf(target, slot, dryRun);
-            return SubmitAt(true, &unmoved.Checked.Base, api);
+            return SubmitAt(mod, true, &unmoved.Checked.Base, api);
         }
         var rq = CheckedTakeRequestOf(target, slot, dryRun);
-        return SubmitAt(true, &rq.Base, api);
+        return SubmitAt(mod, true, &rq.Base, api);
     }
 
     /// <summary>The whole native request of a checked take of gear read with a move mark (0.2.0-dev.32.12): the checked

@@ -159,7 +159,7 @@
       "writes": [
         {
           "what": "Server-to-client kiln:visuals v1 snapshots, deltas, and ClearEntity messages written into client kiln.visuals under kiln.visuals.sync owner",
-          "at": "managed/services/Kiln.Visuals/VisualsRuntime.cs:1276"
+          "at": "managed/services/Kiln.Visuals/VisualsRuntime.cs:1307"
         }
       ],
       "api": [
@@ -1060,7 +1060,7 @@
       "writes": [
         {
           "what": "Server-authoritative held-weapon mesh glows replicated over kiln:visuals_glow v1 (required: false) to ready Kiln clients and applied on the viewing client through kiln.render glow_set / glow_clear (ui.mesh_glow); no game ECS or save memory is written",
-          "at": "managed/services/Kiln.Visuals/VisualsGlowRuntime.cs:353"
+          "at": "managed/services/Kiln.Visuals/VisualsGlowRuntime.cs:356"
         }
       ],
       "api": [
@@ -1076,7 +1076,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Visuals/VisualsCapabilities.cs:15",
-        "managed/services/Kiln.Visuals/VisualsGlowRuntime.cs:353",
+        "managed/services/Kiln.Visuals/VisualsGlowRuntime.cs:356",
         "managed/services/Kiln.Visuals/VisualsGlowWire.cs:1",
         "managed/services/Kiln.Visuals/Visuals.cs:318"
       ],

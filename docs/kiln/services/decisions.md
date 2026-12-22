@@ -215,6 +215,8 @@ Events.On<AttributeValueChangedEvent>(e => Log.Info($"{e.Attribute}: {e.Before} 
   them, followed again every step; a cycle, a missing setup or a tree past those bounds suspends the watch instead of
   covering part of it. Subscribing to the events watches nothing: only `Watch` does, and handlers only ever see
   watched pairs. Every watch is on the server world (`ComponentWatch.World`); a client's own world is not watched.
+  A watch goes when its mod unloads. Since 1.0 a call from code that outlived its mod makes none: it answers `Ok = false`
+  with a watch that has already ended.
 - **When.** The core calls the service after the last Pre subscriber and after the world's jobs, before Post (the
   step's window, `kiln.window_clock`). A change is the difference between two compares: the simulation of a step and
   the Post and Pre around it, where Kiln's own tick-thread writers run (`Combat.SetHealth`, a decision's survival

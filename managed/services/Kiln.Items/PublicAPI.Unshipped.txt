@@ -1,1 +1,2 @@
 #nullable enable
+Kiln.GearValuesStatus.Revoked = 3 -> Kiln.GearValuesStatus

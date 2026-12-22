@@ -67,7 +67,7 @@ enum: Done, Stale, NotGear, NoSlot, OutOfRange, Equipped, Unavailable, Dropped, 
 - `Status { get; init; } -> GearValuesStatus` — The outcome.
 
 ## GearValuesStatus `0.2.12` — What `Items.SetPower` and `Items.SetArmor` did.
-enum: Done, Stale, Full
+enum: Done, Stale, Full, Revoked `upcoming`
 
 ## GearWriteOptions `0.2.12` — Options of `Items.SetRarity`, `Items.SetEnhancements` and `Items.SetLevel`.
 - `AllowEmptySlot { get; init; } -> bool` — Give a rarity whose enhancement slot the item's type has no perk for: the slot exists and can be unlocked (a level)...

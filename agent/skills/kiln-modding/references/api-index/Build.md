@@ -237,6 +237,7 @@ enum: None, RespectZones, InBases, AllowAltars, Unloaded, DryRun, Transient, Gam
 ## BuildJobResult `0.2.44` — The terminal outcome, also for a failed kernel or tile timeout (Completed never faults).
 - `BuildJobResult(bool Succeeded, bool Canceled, bool RollbackComplete, long JournalId, string Reason)`
 - `Canceled { get; init; } -> bool` — Cancel was requested (also on mod unload).
+- `CellsChanged { get; init; } -> long` `upcoming` — How much the job wrote before it ended: `BuildJobProgress.CellsChanged` at that point (a throwing partial native...
 - `DisplayName { get; } -> string` — Never-null outcome name.
 - `JournalId { get; init; } -> long` — Successful edit id, or the partial edit retained after an incomplete rollback.
 - `NotUndoable { get; init; } -> bool` — Same as `BuildJobProgress.NotUndoable`, decided when the job started.
@@ -761,7 +762,7 @@ enum: UntouchedAir, Excluded, Clearance, Structure, Support
 enum: Once, Command, Event
 
 ## StructureRefusal `0.2.44` — Why a data-pack structure was not placed (`StructureResult.Refusal`).
-enum: None, UnknownStructure, NoPosition, WorldNotRunning, Busy, ModNotLoaded, PasteFailed
+enum: None, UnknownStructure, NoPosition, WorldNotRunning, Busy, ModNotLoaded, PasteFailed, Revoked `upcoming`
 
 ## StructureResult `0.2.44` — What placing a data-pack structure did (`Build.PlaceStructure`, `Build.RaiseStructureEvent`).
 - `AlreadyPlaced { get; } -> bool` — Its mod had placed it in this world already (once per world), so nothing was placed now.

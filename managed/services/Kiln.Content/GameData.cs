@@ -3,6 +3,7 @@
 // templates, arsenals, sequences, buffs, perks and skill nodes as registries (Content.Templates, ...), item config
 // values (item.Config("ManaCost")), and pack sections of other services (Content.RegisterSection).
 using System.Collections.Concurrent;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -392,7 +393,17 @@ public static unsafe partial class Content
 
     // ------------------------------------------------------------------------------------------- pack sections ---
 
-    private static readonly ConcurrentDictionary<string, (Func<ContentSectionCall, ContentSectionResult> Apply, Action<string, string?> Revert)> Sections = new();
+    // One handler per section name, with the mod it goes with at its unload (null: Kiln's own).
+    internal sealed class PackSection(Func<ContentSectionCall, ContentSectionResult> apply, Action<string, string?> revert, ModContext? owner)
+    {
+        internal readonly Func<ContentSectionCall, ContentSectionResult> Apply = apply;
+        internal readonly Action<string, string?> Revert = revert;
+        internal readonly ModContext? Owner = owner;
+        internal volatile bool AppliedOwn;  // it applied content of its own mod's code (owner "mod:<id>")
+    }
+
+    internal static readonly ConcurrentDictionary<string, PackSection> Sections = new();
+    private static readonly HashSet<ModContext> SectionMods = new();  // the mods whose unload is watched; also the lock
 
     /// <summary>
     /// Adds a data-pack section for another service (Forge: a custom data-pack reload listener). Every pack document
@@ -404,30 +415,99 @@ public static unsafe partial class Content
     /// Exceptions become pack errors. Do not call <see cref="Apply"/> from a handler. Both run under kiln.content's store lock,
     /// which a field edit on another thread (<c>ReflectedResource.Set</c>, <c>Restore</c>, <c>RestoreAll</c>) takes since 1.0:
     /// a handler must not wait for a thread that is changing fields (docs/kiln/services/gamedata.md, "Field edits and data rules
-    /// on one resource").
+    /// on one resource"). Since 1.0 the section goes when the mod that registered it unloads (its packs wait for the next
+    /// registration), and a call of a mod that has unloaded registers nothing.
     /// </summary>
-    [RequiresCapability("kiln.gamedata")]
+    [RequiresCapability("kiln.gamedata"), MethodImpl(MethodImplOptions.NoInlining)]
     public static void RegisterSection(string name, Func<ContentSectionCall, ContentSectionResult> apply, Action<string, string?> revert)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(apply);
         ArgumentNullException.ThrowIfNull(revert);
+        if (!TrySectionCaller("Content.RegisterSection", Assembly.GetCallingAssembly(), apply, out var mod)) return;
         var t = GD;
         if (t == null) throw ContentCaps.Off(ContentCaps.GameData, "kiln.gamedata is not available on this build");
-        Sections[name] = (apply, revert);
+        lock (SectionMods)
+        {
+            if (mod is not null && !WatchSections(mod))
+            {
+                ModContext.LateCall("Content.RegisterSection", mod);
+                return;
+            }
+            Sections[name] = new PackSection(apply, revert, mod);
+        }
         using var n = new ContentNative.Utf8(name);
-        var rc = t->RegisterSection(0, n.Str, &OnSectionApply, &OnSectionRevert, null);
+        var rc = t->RegisterSection(0, n.Str, &OnSectionApply, &OnSectionRevert, null);  // may run the handler: not under the lock
+        if (mod is { Gone: true })
+        {
+            // another thread unloaded the mod between the two: its cleanup found nothing of this in kiln.content yet
+            lock (SectionMods)
+                if (!Sections.ContainsKey(name)) t->UnregisterSection(n.Str);
+        }
         if (rc != ContentNative.Ok) throw Failure($"Content.RegisterSection({name})", rc);
     }
 
-    /// <summary>Removes a section registered with <see cref="RegisterSection"/>.</summary>
+    /// <summary>Removes a section registered with <see cref="RegisterSection"/>. Since 1.0 a call of a mod that has unloaded
+    /// removes nothing and answers false.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool UnregisterSection(string name)
     {
+        ArgumentNullException.ThrowIfNull(name);
+        if (!TrySectionCaller("Content.UnregisterSection", Assembly.GetCallingAssembly(), null, out var mod) ||
+            ModContext.LateCall("Content.UnregisterSection", mod)) return false;  // (also the retired instance's own)
         Sections.TryRemove(name, out _);
         var t = GD;
         if (t == null) return false;
         using var n = new ContentNative.Utf8(name);
         return t->UnregisterSection(n.Str) == ContentNative.Ok;
+    }
+
+    // Whose a section call is: the mod on the thread, else (a live mod's own thread) the mod whose code it hands over or
+    // runs. Not the stack: Kiln's own services register with no mod on the thread, and a mod's frame may be below them.
+    // False: late. The retired instance passes, for the member's own checks.
+    private static bool TrySectionCaller(string api, Assembly calling, Delegate? code, out ModContext? mod)
+    {
+        if (!ModContext.TryCallerOrRetired(api, out mod)) return false;
+        if (mod is not null) return true;
+        mod = (code is null ? null : ModContext.OwnerOf(code)) ?? ModContext.OwnerOfAssembly(calling);
+        return !ModContext.LateCall(api, mod);
+    }
+
+    // Under lock (SectionMods). False: the mod is gone, so it registers nothing (nothing would remove it).
+    private static bool WatchSections(ModContext mod)
+    {
+        if (!SectionMods.Contains(mod))
+        {
+            if (!mod.TryOnRetiring(() => ForgetSections(mod))) return false;
+            SectionMods.Add(mod);
+        }
+        return !mod.Gone;
+    }
+
+    // A mod's unload: its sections and its delegates go, and kiln.content keeps their packs waiting for a new handler.
+    private static void ForgetSections(ModContext mod)
+    {
+        var own = new List<PackSection>();
+        lock (SectionMods)
+        {
+            SectionMods.Remove(mod);
+            foreach (var (name, section) in Sections)
+            {
+                if (!ReferenceEquals(section.Owner, mod) || !Sections.TryRemove(name, out _)) continue;
+                own.Add(section);
+                var t = GD;
+                if (t == null) continue;
+                using var n = new ContentNative.Utf8(name);
+                t->UnregisterSection(n.Str);  // runs no handler: safe under the lock, so a newer registration stays
+            }
+        }
+        // kiln.content tells a handler that an owner went away; the owner's revoke comes after this and finds none
+        foreach (var section in own)
+        {
+            if (!section.AppliedOwn) continue;
+            try { section.Revert("mod:" + mod.Info.Id, null); }
+            catch (Exception e) { mod.Log.Error($"a pack section's revert threw at the unload: {e}"); }
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -442,7 +522,9 @@ public static unsafe partial class Content
         {
             if (Sections.TryGetValue(name, out var h))
             {
-                var r = h.Apply(new ContentSectionCall(name, json.ToString(), owner.ToString(), source.ToString(), generation, reload != 0));
+                var by = owner.ToString();
+                if (h.Owner is { } m && by == "mod:" + m.Info.Id) h.AppliedOwn = true;
+                var r = h.Apply(new ContentSectionCall(name, json.ToString(), by, source.ToString(), generation, reload != 0));
                 applied = r.Applied;
                 errors.AddRange(r.Errors);
                 warnings.AddRange(r.Warnings);

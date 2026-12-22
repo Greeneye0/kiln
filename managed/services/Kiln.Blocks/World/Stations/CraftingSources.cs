@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
 namespace Kiln;
 
 /// <summary>Where linked storage pays, after the bag and the crafting base's stock. Since 0.2.0-dev.30.6.</summary>
@@ -104,7 +107,6 @@ public sealed class CraftSourceHandle : IDisposable
         bool fills = false, bool building = false, bool respec = false, bool gems = false, bool altar = false)
     {
         _owner = owner; _handle = unchecked((long)handle); Player = player; Container = container; _mod = mod; _locks = locks;
-        if (mod is not null) mod.Retiring += Dispose;
         if (locks) _lockSession = LockStock.Track(player);
         if (fills)
         {
@@ -193,8 +195,13 @@ public static class Crafting
     /// registrations already existed (any number since).</exception>
     /// <exception cref="KilnUnavailableException">Wrong side, missing native service/payment symbols, offline or no server session.</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability(SourcesCapability)]
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod's own code
     public static CraftSourceHandle AddSource(EntityId player, EntityId container, CraftSourceOptions? options = null)
     {
+        const string api = "Crafting.AddSource";
+        // a late call registers nothing; with no mod on the thread, the source is the mod's whose code asked
+        if (!ModContext.TryCallerOrRetired(api, Assembly.GetCallingAssembly(), out var mod))
+            return new CraftSourceHandle(0, 0, player, container, null);
         Services.RequireTickThread("Crafting.AddSource");
         if (player.IsNone || player.Value > 1023) throw new ArgumentException("player must be a player entity (1..1023)", nameof(player));
         if (container.IsNone) throw new ArgumentException("no container", nameof(container));
@@ -204,9 +211,8 @@ public static class Crafting
         if (o.Items?.Count > 65536) throw new ArgumentOutOfRangeException(nameof(options), "at most 65536 filter items");
         uint[] items = o.Items?.Select(i => i.Value).Distinct().Order().ToArray() ?? [];
         if (items.Contains(0u)) throw new ArgumentException("filter contains no item", nameof(options));
-        var mod = ModContext.CurrentMod;
         if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
-        var owner = Services.CallerOwner;
+        var owner = mod?.Owner ?? Services.CallerOwner;
         if (o.Locks) CraftingCore.NoteLocks();
         var purposes = (o.Fills || o.Building) && CraftingCore.NotePurposes();
         var fills = o.Fills && purposes;
@@ -216,7 +222,13 @@ public static class Crafting
         var gems = o.Gems && CraftingCore.NoteGems();
         var altar = o.Altar && CraftingCore.NoteAltar();
         var handle = CraftingCore.Add(owner, player, container, o.Order, o.Filter, items, o.Locks, fills, building, respec, gems, altar);
-        return new CraftSourceHandle(owner, handle, player, container, mod, o.Locks, fills, building, respec, gems, altar);
+        var source = new CraftSourceHandle(owner, handle, player, container, mod, o.Locks, fills, building, respec, gems, altar);
+        if (mod is not null && !mod.TryOnRetiring(source.Dispose))
+        {
+            source.Dispose();  // its mod went gone meanwhile
+            ModContext.LateCall(api, mod);
+        }
+        return source;
     }
 }
 
