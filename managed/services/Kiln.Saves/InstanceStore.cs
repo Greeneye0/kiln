@@ -1336,11 +1336,16 @@ internal sealed partial class InstanceStore
         return true;
     }
 
-    /// <summary>The witness id of a player's next join state.</summary>
+    /// <summary>The witness id of a player's next join state: never one still kept (the counter in it has 16 bits).</summary>
     private static uint NextJoinId(HolderEntry entry, IReadOnlyList<InstanceItem> items)
     {
-        var count = ++entry.Joins & InstanceMatcher.JoinCountMask;
-        return JoinIdBase | count | (LoadOrder.HasOrderedLookAlikes(items) ? InstanceMatcher.OrderedJoinMark(count) : 0);
+        var ordered = LoadOrder.HasOrderedLookAlikes(items);
+        while (true)
+        {
+            var count = ++entry.Joins & InstanceMatcher.JoinCountMask;
+            var id = JoinIdBase | count | (ordered ? InstanceMatcher.OrderedJoinMark(count) : 0);
+            if (!entry.Witness.ContainsKey(id)) return id;
+        }
     }
 
     private static void Trim(HolderEntry e)

@@ -247,6 +247,24 @@ public sealed class InstanceTwinRelogTests : IDisposable
         AssertBothAside(back);
     }
 
+    [Fact]
+    public void AJoinNeverTakesTheWitnessIdOfAnEarlierJoinThatIsStillKept()
+    {
+        // Only 16 bits of the join counter are in the id: after 65536 joins it comes round again.
+        var p = JoinWith((10, Sword), (11, Sword));
+        _h.Tag(W.At(p, 10), 1);
+        _h.Tick();
+        Autosave(p);
+        var hero = Store.Instances.Holders.Single(x => x.Key.Kind == HolderKind.Player);
+        var first = Assert.Single(hero.Witness.Keys, id => id >= InstanceMatcher.JoinIdBase);
+        var kept = hero.Witness[first];
+        hero.Joins += InstanceMatcher.JoinCountMask;        // the next count is the first join's again
+        hero.Matched = false;
+        _h.Tick();
+        Assert.Same(kept, hero.Witness[first]);
+        Assert.Equal(2, hero.Witness.Keys.Count(id => id >= InstanceMatcher.JoinIdBase));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
