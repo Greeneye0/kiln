@@ -30,6 +30,10 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   When the game saves the world, Kiln adds boxes to the list of regions that save writes, for the kept chunks the
   bases do not save whole already, so Kiln's edits are saved like a base. Inside a Kiln region the players' own
   digging is kept too. `Build.Release(box)` forgets regions (the terrain there reverts at the next restart).
+  `Build.ReleaseWith(box, options)` (since 1.0) can ask protected zones first: with `RespectZones`, a zone that denies
+  `Actor` terraforming anywhere in the 16 m chunks the box touches (or zones that cannot be checked) refuses the whole
+  release, and the `BuildReleaseResult` says which (`Refusal`, `Zone`, `Reason`; `Chunks` released otherwise). The question
+  is about whole chunks because a release forgets whole chunks: terrain beside the box reverts too.
   **Kiln leaves out boxes beyond the world's limits.** The save rounds each box's 0.05 m inset to exact chunk faces in
   0.5 m cells: `min = 32 * firstChunk`, `max = 32 * (lastChunk + 1)`. The loader requires `min < max` on every axis,
   every min and max strictly above -1000 cells (-500 m), both Y bounds strictly below 9192 cells (4596 m), and both
@@ -108,7 +112,10 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   the edit; with `RespectZones`, an unavailable zone checker refuses it. Build status diagnostics distinguish those
   cases. Explicit `InBases` and leaving `RespectZones` unset preserve their existing opt-out behaviour.
 - **What `RespectZones` checks.** A voxel or prop edit, `write_blocks`, water and `PlanSite`/`ApplySite` are refused
-  when some part of what they edit lies inside a zone that denies the actor, whatever the sizes. Touching a face, edge
+  when some part of what they edit lies inside a zone that denies the actor, whatever the sizes. Since 1.0 also
+  `RemoveProp`/`TryRemoveProp` (they ignored the flag before; a removal asks whether the actor may break there, as a
+  player's own dismantling does), `ReleaseWith(box, options)`, and undo and redo with `BuildHistoryOptions`
+  ([below](#asking-zones-and-bases-before-an-undo-since-10)). Touching a face, edge
   or corner is not inside: the box asked about is 1 cm smaller on every face (the zone is never shrunk). A voxel edit's
   box is the one round the cells it changes (bases still take the whole box; a shape's margin of untouched cells doesn't
   count), a prop's the 1 m box round its position, water's the box checked, fringe included, a site's its footprint.
@@ -293,6 +300,29 @@ sampled top cell can read 248 of 256 units) and still counts as complete, `Water
 volume: water flowing into an after-sample must not make undo remove more than the edit poured. Redo contains only the part undo actually restored. History is
 session-only and water undo is best effort, not an exact rewind of a flowing simulation.
 
+**What the level kept from its cell (since 1.0).** A pool levels out while it is drained, and water poured into one
+column runs on into columns whose turn has not come. A reversal that goes cell by cell and never past a cell's recorded
+level then leaves part of the recorded water out (measured before 1.0: the undo of a drain 30 m wide brought back 68 %).
+What is left after the last cell is now moved over the entry's own columns: poured into the lowest surface first, up to
+the surface that stood there before the edit, or, where the reversal takes water away, drawn from the highest first, down
+to the level the water stood at before. A column recorded late goes by its neighbours: water side by side stood at one
+level, down to the floor or ridge between them. So a pool behind a ridge, or a puddle on a ledge over a pool, keeps a level
+of its own, and water that was falling into a pool does not raise it. Nothing is poured into what has been
+built there since, or above a roof over the water; a dry column built up from its floor takes the water on top of that, up
+to the old surface. Where water is falling into a pool, only what stands above the old level is drawn. Only recorded volume is moved and never more of it, also when an undo or a job's rollback stops partway
+and a later one goes on; what a rule, zone or base refused is not moved elsewhere. Water that has come in since already
+stands toward the old surface, so pouring never goes above it; drawing may take such water, above the old level and up to
+the missing volume, in place of the water that left. The columns are looked at first and then written, at the water pace
+(128 steps a tick), in up to 8 passes while one still moves water; each write is checked and recorded like every other, so
+a redo takes it out again and a stopped run goes on where it was. What is left within the sampling's precision (above) is
+tried on up to 128 columns only.
+
+**Water after a cut (since 1.0).** For some ticks after the cells under it are cut, the game's add takes nothing, or lets
+the water run off. So a redo that has cut cells waits 8 ticks before its first water, and asks again, a tick later each
+time, when an add into an open cell still takes nothing (up to 8 times a cell and 32 in all) before that water counts as
+missing. A reversal that cut nothing, or has no water, waits for nothing. A mod's own `Water.Pour` or `Water.Fill` does
+not wait: give it those ticks after cutting.
+
 Host coverage is in `managed/tests/Kiln.Terrain.Tests/WaterTests.cs`, using fake water writes and sampled columns.
 A lab on dedicated server 27054986 with a signed-in bot read back pours, draws, fills, clears, undo and redo, basins
 of stone, dirt and Kiln blocks, a Kiln-written wall (water levels out within seconds once part of it is removed),
@@ -397,10 +427,10 @@ PlaceOnceResult once = await Build.PlaceOnce("my-outpost", s, new WorldPosition(
 | `Bases` | `PlayerBase` (altar, build-zone centre and half size). Requires a local server world (dedicated server or hosted world); throws `InvalidOperationException` on a joined client or in the main menu (check `Game.IsHost` or `Mods.Side == ModSide.Server` first) |
 | `BaseLimits` | `BaseLimits`: the Flame Altar count and build-zone sizes, the game's own and this start's, and the base rules in them (since 0.2.0-dev.31, [below](#base-rules-and-base-limits-since-020-dev31)) |
 | `MaterialOf(itemId)`, `TemplateOf(itemId)` | the voxel material a block item places; the template a prop item places |
-| `Keep(box)`, `Release(box)` | Kiln's save regions |
+| `Keep(box)`, `Release(box)`, `ReleaseWith(box, options)` | Kiln's save regions; the options form (since 1.0) can ask protected zones first |
 | `KeptChunks()` | since 0.2.0-dev.33.2: a read-only snapshot of the 16 m chunks Kiln keeps in its save regions (`KeptChunk`: `X`, `Y`, `Z`, `Bounds`, `SavedByBase`), tick thread ([below](#the-kept-chunks-since-020-dev332)) |
 | `PlanSite(schematic, target, options)`, `ApplySite(plan)` | [Selective clearance, bounded supports and one reversible placement](#plan-a-schematic-site) |
-| `History(owner)`, `JournalOwner(options)`, `await Undo(owner)`, `await UndoEntry(id)` | the session journal |
+| `History(owner)`, `JournalOwner(options)`, `await Undo(owner)`, `await UndoEntry(id)`, `CheckUndo(id, options)` | the session journal; since 1.0 `UndoWith`, `UndoEntryWith` and `RedoWith` take `BuildHistoryOptions` ([below](#asking-zones-and-bases-before-an-undo-since-10)) |
 | `await PlaceOnce(key, schematic, at, options)`, `PlaceOnce(key, Func<Task<bool>>)`, `WasPlaced`, `PlacedOnce`, `ForgetPlaced` | per mod, per world |
 | `StructuresAvailable`, `Structures`, `await PlaceStructure(id, options)`, `await RaiseStructureEvent(name, options)`, `ForgetStructure(id)` | data-pack structures (since 0.2.0-dev.32.16, [below](#structures-in-data-packs-since-020-dev3216)) |
 
@@ -460,7 +490,9 @@ never undone loses them. `BuildOptions.KeepFilledContainers = true` makes a remo
 
 `TryRemoveProp` answers every removal with a defined result, the switch or not: `PropRemoveRefusal.None` (removed),
 `NotFound` (no entity has the id: gone already), `Canceled` (a `BuildEditingEvent` handler canceled it), `HoldsItems`,
-`ItemsUnreadable`. `RemoveProp(e, o)` is `TryRemoveProp(e, o).Ok`. What `RemoveProp` throws, it throws too: a living
+`ItemsUnreadable`, `Zone` (since 1.0: `RespectZones` is set and a zone denies the actor breaking there, or the zones
+cannot be checked; `PropRemoveResult.Zone` is its id, `uint.MaxValue` when unchecked). `RemoveProp(e, o)` is
+`TryRemoveProp(e, o).Ok`. What `RemoveProp` throws, it throws too: a living
 creature, pet, farm animal, villager, projectile or animal bait id (`ArgumentException`: kiln.build never removes those), a
 transaction the options cannot join, and kiln.build's own refusals (`BuildException`). Not yet tried in a running game.
 
@@ -529,13 +561,28 @@ old cells back **only where the world still holds what Kiln wrote** (a later cha
 is no longer counted, so `Complete` can now be true where earlier builds reported false. `UndoResult.Reason` says in
 words why `Complete` is false (empty when complete). A paste is one entry.
 
+**What an entry covers (since 1.0).** `JournalInfo.Boxes` is a list of boxes that together cover everything the entry
+changes (cells, water and the cell of each prop) and little else: a move shows both places, not the ground between them.
+Nearby parts are joined and there are at most 64 boxes, so a widely scattered entry's boxes cover some ground between its
+parts. `JournalInfo.Box` is the box round all of them and may cover ground the entry never touched. An entry with no
+place in the world (another service's state alone) has `Box` null and an empty list. The redo entry an undo leaves covers
+what the undo wrote. To ask whether a reversal would be refused, use `CheckUndo` ([below](#asking-zones-and-bases-before-an-undo-since-10)),
+which asks about the exact parts.
+
 **Undo and redo are paced (since 0.2.0-dev.32.18).** `Undo`, `UndoEntry` and `Redo` go at the job pace: at most
 `BuildJobSettings.CellsPerTick` cells a tick, in whole engine blocks (as [jobs](#sliced-jobs-since-020-dev3216) do), so
 a large entry no longer stalls the server tick in which it is undone. An entry that fits in one tick's cells still
 finishes in the call, as before; a larger one finishes over the next ticks, and the returned task completes then (its
-`BuildEditEvent` is posted once, after the last step). Each undo or redo has this pace of its own, beside the jobs'
+`BuildEditEvent` is posted once, after the last step; since 1.0 also when it stops partway, see [Events](#events)). Each undo or redo has this pace of its own, beside the jobs'
 shared budget, and the tick-rate pause of jobs does not pause it. Water steps keep their own pace (128 water steps a
 tick), as before.
+
+**An undo goes at the pace its edit had (since 1.0; a change).** The entry of a job with its own pace (`CellsPerTick`,
+`MillisecondsPerTick`) keeps it, and its undo, the redo of that and so on go at it: a job that wrote a large box in
+seconds is undone in about as long, where it took the server's pace before. Every other entry goes at the server's pace,
+as before. An entry holds at most one job's pace (a job has its own transaction and takes no other), so a tick of an undo
+never does more than a tick of its edit's job could. `BuildHistoryOptions.CellsPerTick` and `MillisecondsPerTick`
+replace the pace for one call, with the meaning and the checks they have in `BuildOptions`.
 
 - **One at a time, in call order.** Undos and redos of every owner queue in call order and never interleave, so two
   reversals of overlapping entries go one after the other. The entry is chosen when the call's turn comes, not when it
@@ -548,10 +595,45 @@ tick), as before.
   owner during a paced undo clears its redo stack as any edit does, so that undo leaves no redo record.
 - **Tiles.** Each step reloads the tiles it needs; a tile that streams out between steps is waited for up to the call's
   timeout (default 20 s) before the call fails with "a voxel tile unloaded during reversal".
-- **Unload and stop.** A mod's undo/redo that is under way or queued still finishes after the mod unloads (it runs no
-  mod code); one waiting on water through that mod's scheduler, or for the items of a container it put back (it is in
-  `RedoHistory` by then, and the gives go on), gives its turn to the next call. A server stop fails
-  every queued or unfinished one ("the server world ended"), so none runs in a later session.
+- **Unload and stop.** A mod's undo/redo that is under way still finishes after the mod unloads (it runs no mod code).
+  Since 1.0 one that has not started by then answers null and changes nothing; only one the mod asked for in its
+  `OnUnload` still runs, on the entries there were at that moment, and finishes, its water too (before, it stopped at the
+  first tick its water needed). One under way that is waiting on water through that mod's scheduler, or for the items of a
+  container it put back (it is in `RedoHistory` by then, and the gives go on), gives its turn to the next call. A server
+  stop fails every queued or unfinished one ("the server world ended"), so none runs in a later session.
+
+#### Asking zones and bases before an undo (since 1.0)
+`Undo`, `UndoEntry` and `Redo` write wherever their entry did, inside bases and protected zones too. `UndoWith`,
+`UndoEntryWith` and `RedoWith` take a `BuildHistoryOptions` to have them ask first, for example `UndoWith(owner, timeout,
+new BuildHistoryOptions { Actor = player, RespectZones = true })`. `Undo`, `UndoEntry` and `Redo` are as they were (the
+new forms have names of their own, so `var undo = Build.Undo;` still compiles).
+
+- `RespectZones` asks for `Actor` what the forward edit would: building and terraforming where cells or water are
+  written, building where a removed prop is put back, and breaking where a placed prop is taken away. Boxes are 1 cm
+  smaller on every face, as everywhere. No actor is never refused by a zone; `Gameplay.Unowned` asks as nobody's.
+- `BasePermission` (`Func<PlayerBase, bool>`, the meaning of `WaterOptions.BasePermission`) is asked for every base a
+  part touches: false refuses with `BuildRefusal.Base`, and unreadable bases refuse too. Without it a reversal writes
+  inside bases, as before. It is the mod's code: an exception from it ends the call like any failure, and it is dropped
+  when the mod unloads; no write that needs it is made after that. A cell, prop or water it changes itself while it is
+  asked counts as changed since, and is left alone.
+- **All of it before the first write.** One refused part refuses the whole reversal: nothing is written and the entry
+  stays in history. Many parts are asked as a few joined boxes, and a part on its own only where a joined box is
+  refused, so a refusal never comes from ground the entry does not touch. Cells ask where they would change, water one
+  column more on each side of its own.
+- **And again before each write.** A reversal over several ticks asks each slice right before writing it. If a zone or
+  base has appeared, it stops there: the entry keeps what is left, the next undo of it goes on, and one redo then brings
+  back both parts.
+- **The answer is the result**, not an exception: `UndoResult.Refusal` (`Zone`, `Base` or `Canceled`), `Zone` (the zone,
+  or the base's altar; `uint.MaxValue` when it could not be checked), `RefusedAt` (the box of the refused part), with
+  `Complete` false, `Reason` in words and the counts so far.
+- `CancellationToken` stops a reversal between steps the same way (`BuildRefusal.Canceled`); canceled before its turn,
+  nothing is written.
+- `Build.CheckUndo(id, options)` gives the same answer without doing anything (`UndoCheckResult`: `Ok`, `Found`, `Redo`,
+  `Refusal`, `Zone`, `RefusedAt`, `Reason`), for a menu or a prompt. It does not look for cells changed since.
+
+A reversal that stops for any reason (an exception, out of memory included) keeps the record of what it wrote (since
+1.0), so the next run goes on and the result can still be undone.
+
 Since 0.2.0-dev.32.16, **each owner** gets the newest 64 entries and 24 Mi cells, across undo and redo combined.
 `Build.ConfigureHistory(new BuildHistoryDepth { Entries = 64, Cells = 24L << 20 }, owner)` changes one owner's limits;
 `HistoryDepth(owner)` reads them. Oldest entries of that owner are evicted, never another owner's. `Entries = 0`
@@ -693,7 +775,10 @@ round-robin scheduling prevents one large job from permanently starving another.
 and its rollback does the same. Before, a job did one slice a tick of at most one z plane, so a box whose plane is smaller
 than the budget ran far below it (a 16 x 16 column did 256 cells a tick of an 8192 budget). A leftover smaller than the next whole block waits for the next
 tick or goes to the next job, and a job that such a leftover could not serve goes first in the next tick, with the whole
-budget, so a job that always leaves a small leftover cannot starve the others; rollback water still goes one cell a visit. The budget keeps its bounds (1 to 4 Mi cells). Writes and rollback pause below the
+budget, so a job that always leaves a small leftover cannot starve the others. A rollback puts its water back at an undo's pace
+since 1.0: 128 water steps a tick, shared by every job that is rolling back, and inside the job's own `MillisecondsPerTick`
+if it has one (each gets at least one step a tick; before, one step was all, so the rollback of a drained pool of 5,000
+cells took over four minutes at 20 ticks a second and now takes about two seconds). Water steps take no cells of the budget. The budget keeps its bounds (1 to 4 Mi cells). Writes and rollback pause below the
 configured observed tick rate (`TickInfo.WallDeltaMs`); zero disables that pause. The threshold and budget are
 mechanisms chosen by the caller/server, not player permissions or Shaper limits. Streaming waits use the edit's
 `LoadTimeout`, starting with the first missing-tile request for each slice, not time spent queued. A tick-rate pause
@@ -712,8 +797,11 @@ finite time above 0; other values throw `ArgumentOutOfRangeException`. One slice
 slices, so a tick's last slice can go over it. To keep that overrun small, a time-paced job's slices are at most the
 server's `CellsPerTick` cells each (or one engine block, if that is more). That cap only sets how often the clock is checked: the job keeps taking slices
 until its time is used, so with no `CellsPerTick` time is the only bound on what it does in a tick. With both set, it
-stops at whichever comes first. The tick-rate pause (`MinimumTicksPerSecond`) still pauses own-paced jobs. Undo and
-redo of the job's entry go at the server's pace, in the one server-wide queue. Other calls ignore both options.
+stops at whichever comes first. The tick-rate pause (`MinimumTicksPerSecond`) still pauses own-paced jobs. Since 1.0
+undo and redo of the job's entry go at this pace too (before, at the server's), in the one server-wide queue. They never
+pause; while the tick rate is below that minimum, a reversal with a pace of its own (the entry's or the call's) does one
+slice a tick of at most the server's `CellsPerTick`, and has its own pace again once the rate is back. Other calls ignore
+both options.
 
 ```csharp
 // a big paste at 1 Mi cells or 3 ms a tick, whichever ends first, beside everyone else's jobs
@@ -805,12 +893,27 @@ index against the old full scan). Native: `native/services/build/tests/block_wri
 | Event | When | Thread | Cancel | Fields |
 |---|---|---|---|---|
 | `BuildEditingEvent` : cancelable | before a Kiln edit changes anything (cells, shapes, pastes, props) | tick, inside the call | the edit is skipped; the call returns `BuildRefusal.Canceled` (props: `EntityId.None`) | `Kind`, `Box`, `Actor`, `Origin` (mod id), `Label`; read-only |
-| `BuildEditEvent` | after a Kiln edit (also when the world refused it: zone, base, not loaded; and when `WriteIfUnchanged` found the cells changed) | tick, inside the call | no | `Kind`, `Box`, `Actor`, `Origin`, `Label`, `Result`, `PropsPlaced`, `PropsRemoved`, `JournalId`, `Changed` |
+| `BuildEditEvent` | after a Kiln edit (also when the world refused it: zone, base, not loaded; and when `WriteIfUnchanged` found the cells changed) | tick, inside the call | no | `Kind`, `Box`, `Actor`, `Origin`, `Label`, `Result`, `PropsPlaced`, `PropsRemoved`, `JournalId`, `ReversedId`, `Changed` |
 
 For an undo or a redo (`Kind` `Undo` or `Redo`), `PropsPlaced` lists the props it put back, by their new ids, and
 `PropsRemoved` the props it actually removed, by the id each had then: a prop an earlier undo or redo put back is listed
 under the id it came back as (since 0.2.0-dev.32.18; before, an undo listed no props put back and the ids its entry had
 placed, also those of props it did not remove).
+
+**An undo or redo that stops partway tells what it wrote (since 1.0).** Each run that wrote something posts one
+`BuildEditEvent`: one that finished, and one that stopped (a refused zone or base, a cancellation, a timeout or another
+failure, its mod unloading, the server stopping). `Box`, `Result` (its `CellsChanged`), `PropsPlaced` and `PropsRemoved` are
+what that run wrote, so the events of an entry's runs add up to the whole; the `UndoResult` counts all runs together. A
+run that stopped before it wrote anything posts none. To tell the two apart, look for `ReversedId` when the event comes:
+after a stop the entry is still where it was (`History()` for an undo, `RedoHistory()` for a redo), after the end it has
+left that list. `Result` is set when cells changed and `Changed` is true for every such run that wrote something (before,
+`Result` was always null, and an undo of cells alone read as not changed). A canceled job posts nothing for its rollback:
+each slice it wrote had its own event, and the rollback takes them back.
+
+Since 1.0 such an event names the history entry it reversed in `ReversedId` (0 for every other kind; `JournalId` stays 0,
+so "not 0" still means a new entry), and its `Box` is the box round everything the reversal wrote, cells, water and props.
+**A change:** before 1.0 it was the box of the entry's first patch of cells only. A reversal that stops partway (refused,
+canceled or failed) posts no event; the one that finishes it does, with the box of all that was written.
 
 Player edits with the build hammer are Kiln.Gameplay's `BuildEvent`s, not these.
 
@@ -1395,7 +1498,7 @@ if (Build.StructuresAvailable)                                               // 
 world before), `Ok` (`Placed || AlreadyPlaced`), `Record`, `Paste` (the `PasteResult`), `Refusal` and `Reason`.
 `StructureRefusal`: `None`, `UnknownStructure`, `NoPosition` (no `at` and none given), `WorldNotRunning`, `Busy` (it is
 being placed now), `ModNotLoaded` (also when the mod unloaded while it was placed), `PasteFailed` (`Reason` says why:
-the paste's refusal, props that could not be placed, an exception).
+the paste's refusal, props that could not be placed, an exception), `ModUnloaded` (a call of a mod that already unloaded; since 1.0).
 
 Members other than `StructuresAvailable` run on the tick thread and throw `KilnUnavailableException`
 (`build.structures`) when the row is off; a blank id or event name is an `ArgumentException`. The PlaceOnce key

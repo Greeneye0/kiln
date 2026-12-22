@@ -169,6 +169,14 @@ pub fn current() -> Arc<Folder> {
     f
 }
 
+/// Lets this process's data folder go, then finds and opens it again: for a start that waited for another launcher
+/// without holding the folder (crate::instance), before anything else of the launcher runs.
+pub(crate) fn reopen() {
+    let f = current();
+    f.release_lock();
+    *CURRENT.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Folder::open(f.env.clone())));
+}
+
 /// The environment the process's folder is found from.
 #[cfg(not(test))]
 fn process_env() -> DataEnv {
@@ -208,13 +216,13 @@ pub fn found_dirs() -> Option<DataDirs> {
     current().located().ok().map(|l| l.dirs.clone())
 }
 
-/// The data folder for the one write a process started for a link makes before Tauri: the link into the inbox of the
-/// launcher that runs (crate::commands::crucible::link_entry, crate::commands::nexus::nxm_entry; such a process then
-/// ends). Some only while nothing else may change the folder: it was found (no broken pointer) and made, this process
-/// holds its lock shared, so no other launcher holds it exclusively meanwhile (a move, the beta copy's capture or
-/// restore, an unfinished move's removal), none held it so when this process opened it ([`Hold::Elsewhere`]), no
-/// restore of the beta copy stopped half way, and this start does not hold the folder to remove an unfinished move's
-/// partial copy. `state::dirs()` stays closed: this process's own beta copy comes later and never covers the inboxes.
+/// The data folder for the writes a start makes before Tauri (crate::instance): the lock of the launcher that runs, or
+/// the link or file it hands to the one that has that lock. Some only while nothing else may change the folder: it was
+/// found (no broken pointer) and made, this process holds its lock shared, so no other launcher holds it exclusively
+/// meanwhile (a move, the beta copy's capture or restore, an unfinished move's removal), none held it so when this
+/// process opened it ([`Hold::Elsewhere`]), no restore of the beta copy stopped half way, and this start does not hold
+/// the folder to remove an unfinished move's partial copy. `state::dirs()` stays closed: this process's own beta copy
+/// comes later and never covers the inboxes.
 pub fn handoff_dirs() -> Option<DataDirs> {
     let f = current();
     if f.held_error().is_some() || f.made.is_err() || f.lock().is_none() || crate::commands::data_folder::undo_waits(&f) {
@@ -253,6 +261,7 @@ pub struct TestGuard(Option<MutexGuard<'static, ()>>);
 impl Drop for TestGuard {
     fn drop(&mut self) {
         *CURRENT.write().unwrap_or_else(|e| e.into_inner()) = None;
+        crate::instance::INSTANCE.lock().unwrap_or_else(|e| e.into_inner()).take();
         self.0.take();
     }
 }

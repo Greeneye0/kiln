@@ -1344,8 +1344,8 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         kvx::mp::start(api, self);  // learns the models the served blocks named, for the next start
         g_late_done.store(false);
         if (r.mod_modules) KV_I("vfx: %u particle shader(s) of mods passed their checks and are served (kiln/config/vfx.json \"shaders\": false turns them off)", r.mod_modules);
-        KV_I("vfx: built %u Kiln VFX in %llu ms: VFX %u game + %u external + %u cooked of %u, meshes %u+%u of %u (%llu of %llu bytes free), sounds %u+%u of %u, curves %u+%u of %u; fingerprint ok",
-             r.used_vfx, static_cast<unsigned long long>(GetTickCount64() - t0), g_game.vfx, lb.b.reserved, r.used_vfx, cap.vfx, g_game.meshes, r.used_meshes, cap.meshes,
+        KV_I("vfx: built %u Kiln VFX in %llu ms: VFX %u game + %u external + %u cooked of %u, meshes %u+%u of %u (%s%llu of %llu bytes free), sounds %u+%u of %u, curves %u+%u of %u; fingerprint ok",
+             r.used_vfx, static_cast<unsigned long long>(GetTickCount64() - t0), g_game.vfx, lb.b.reserved, r.used_vfx, cap.vfx, g_game.meshes, r.used_meshes, cap.meshes, g_game.meshes == kvb::GameCounts{}.meshes ? "" : "about ",
              static_cast<unsigned long long>(cap.mesh_bytes - g_game.mesh_bytes - r.used_mesh_bytes), static_cast<unsigned long long>(cap.mesh_bytes), g_game.sounds,
              r.used_sounds, cap.sounds, g_game.curves, r.used_curves, cap.curves);
     } catch (const kiln::boot::Refusal&) {

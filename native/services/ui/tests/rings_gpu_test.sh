@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# kiln.render's rings on the scene (KILN_RENDER_FACES_RINGS), drawn on a real graphics chip: the shipped shaders, pipeline
+# and push constants (cut out of faces.cpp) over a made-up scene depth, read back and compared with where the line belongs.
+# No window, no game. Not part of run.sh (a machine without a graphics chip has nothing to test); run it by hand:
+#   tools/run exec <worktree> --need gpu -- bash native/services/ui/tests/rings_gpu_test.sh [folder for pictures [cost]]
+# "cost" also measures what rings over the whole picture cost there; RINGS_GPU=1 takes the second graphics chip.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+: "${KILN_OUT:=$here/../../../build}"
+out=$KILN_OUT/rings-gpu-test
+mkdir -p "$out"
+python3 -I - "$here/../faces.cpp" "$out/rings_under_test.inc" <<'PY'
+import pathlib, sys
+s = pathlib.Path(sys.argv[1]).read_text()
+def cut(a, b): return s[s.index(a):s.index(b, s.index(a))]
+pathlib.Path(sys.argv[2]).write_text('\n'.join([
+    cut('struct Push {', 'struct CopyPush'),
+    cut('constexpr uint32_t kRingPipe', "// A batch's faces in a host-visible buffer"),
+    cut('struct Pick {', 'Pick pick_locked('),
+    cut('Push push_of(', "// The overlay's device's objects"),
+]))
+PY
+g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-missing-field-initializers -I"$out" -I"$here/../../../core/abi" \
+    -I"$here/../../../third_party/imgui/vulkan-headers/include" "$here/rings_gpu_test.cpp" -o "$out/rings_gpu_test" -ldl
+"$out/rings_gpu_test" "${1:-}" "${2:-}"

@@ -285,7 +285,7 @@ public sealed class ShroudForgeTests : IDisposable
         Package();
         var target = file + ".outside";
         File.Move(file, target);
-        File.CreateSymbolicLink(file, target);
+        TestLinks.File(file, target);
         Assert.Throws<SfEditException>(() => ShroudForgePackages.SetEnabled(dir, false));
         Assert.Contains("\"enabled\":true", File.ReadAllText(target));
         File.Delete(file);

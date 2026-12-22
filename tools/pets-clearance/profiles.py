@@ -26,7 +26,8 @@ asked no route for: one that never stood at a fixture's start (PlaceFailed at ev
 where the lab put it), or whose PetFollow lease never got ready, or whose session ended after its body line. Nothing of
 it was measured: it is not calibrated.
 Every session's evidence counts: one fail anywhere fails the pair. The profile is keyed by the game build the session
-ran on: a game update invalidates it (Kiln.Pets checks the build and the body it was measured on).
+ran on. Kiln.Pets takes a profile of the running build first; after a game update one of an older build still counts
+while the body it was measured on is the same.
 
 Body profiles ("match": "body"): the routes kiln.queries finds do not depend on the creature, and the walk is the
 movement collider's, so creatures with the same body (walker radius and height, collider width and height, the

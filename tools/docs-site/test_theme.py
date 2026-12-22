@@ -147,6 +147,12 @@ class Template(unittest.TestCase):
         self.assertIn('.kiln-search-trigger', self.css)
         self.assertNotRegex(self.master, r'(?i)<style\b|\s(?:style|on\w+)=|<script\b(?![^>]*\ssrc=)')
 
+    def test_the_lines_a_site_places_its_own_header_by(self):
+        # A site that serves these pages inside its own header and footer finds the places by these three lines, so each
+        # is in the layout exactly once. Changing one is fine: tell whoever serves the reference first.
+        for line in ("</head>", '<a class="skip-link" href="#main">', '<footer class="marketing-footer">'):
+            self.assertEqual(self.master.count(line), 1, line)
+
     def test_the_layout_shows_the_release(self):
         self.assertIn("Kiln {{_kilnRelease}}", self.master)
         self.assertIn('<meta name="kiln:release" content="{{_kilnRelease}}">', self.master)

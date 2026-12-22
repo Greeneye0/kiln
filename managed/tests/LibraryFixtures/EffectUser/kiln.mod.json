@@ -1,0 +1,37 @@
+{
+  "id": "sparks-user",
+  "version": "1.0.0",
+  "apiVersion": "0.2.63",
+  "side": "server",
+  "clients": "none",
+  "gate": 1,
+  "entryAssembly": "EffectUser.dll",
+  "dependencies": { "kiln": ">=0.2.0-dev.33.27", "sparks": "^1.0" },
+  "libraries": {
+    "format": 1,
+    "binding": 1,
+    "uses": [
+      {
+        "id": "sparks:api.play",
+        "major": 1,
+        "range": "^1.0",
+        "kind": "call",
+        "role": "authority",
+        "thread": "serverTick",
+        "scope": "world",
+        "effect": "query",
+        "input": {
+          "fields": [
+            { "name": "effect", "type": "text", "maxBytes": 64 },
+            { "name": "x", "type": "f32" },
+            { "name": "y", "type": "f32" },
+            { "name": "z", "type": "f32" },
+            { "name": "look", "type": "text", "maxBytes": 256 }
+          ]
+        },
+        "output": "bool",
+        "units": "played"
+      }
+    ]
+  }
+}

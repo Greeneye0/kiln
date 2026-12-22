@@ -124,7 +124,8 @@ def legacy_text(types, source, side, obsolete_of=None, header=None):
 def legacy_main(argv):
     dump = json.load(open(argv[1]))
     types = dump["types"]
-    open(argv[2], "w").write(legacy_text(types, argv[1], dump.get('side', '?')))
+    with open(argv[2], "w", encoding="utf-8", newline="\n") as f:  # the same bytes on every OS, like the other writers
+        f.write(legacy_text(types, argv[1], dump.get('side', '?')))
     print(f"typegen: wrote {len(types)} struct(s) to {argv[2]}")
 
 

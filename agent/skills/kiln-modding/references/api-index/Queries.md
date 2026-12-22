@@ -248,7 +248,7 @@ enum: Pending, Found, Partial, NoPath, NoStartNode, NoTargetNode, IterationLimit
 
 ## RayBudgetUser `upcoming` — One user of the shared ray budget in a step (`Queries.RayUsage`).
 - `DisplayName { get; } -> string` — Who, never null: the mod's name (also of a mod unloaded since), `Kiln` for Kiln's own rays (its native users, and...
-- `ModId { get; } -> string?` — The mod's id (`kiln.mod.json`'s `id`); null for Kiln's own rays and any other owner.
+- `Mod { get; } -> string?` — The mod's id (`kiln.mod.json`'s `id`); null for Kiln's own rays and any other owner.
 - `Rays { get; } -> int` — Rays the budget gave it: the game was asked.
 - `Refused { get; } -> int` — Rays refused with `BudgetExceeded`.
 - `Time { get; } -> TimeSpan` — The game's ray time of its rays, as the budget counts it.

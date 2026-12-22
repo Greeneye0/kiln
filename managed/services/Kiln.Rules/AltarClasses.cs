@@ -47,7 +47,7 @@ public enum AltarClassStatus
     /// an await that resumed later); nothing changed. A call during the mod's <c>OnUnload</c> still acts, and so does what Kiln
     /// itself still runs of the mod as it takes it down (the rest of a canceled Kiln task), unless a reload of the mod already
     /// runs. Since 1.0.</summary>
-    Revoked = 4,
+    ModUnloaded = 4,
 }
 
 /// <summary>The result of an <see cref="AltarClasses"/> call. Since 0.2.0-dev.32.16.</summary>
@@ -192,7 +192,7 @@ public static class AltarClasses
 
     /// <summary>Marks <paramref name="altar"/> with <paramref name="value"/> (replacing its class, whoever set it).</summary>
     /// <returns>Ok; <see cref="AltarClassStatus.NotAnAltar"/>; <see cref="AltarClassStatus.PartUnavailable"/> (the reason
-    /// names the capability, or says that Uncounted has no room). <see cref="AltarClassStatus.Revoked"/> when the calling mod
+    /// names the capability, or says that Uncounted has no room). <see cref="AltarClassStatus.ModUnloaded"/> when the calling mod
     /// has unloaded (code of it that outlived the unload; logged once): answered at once, before the checks below, and
     /// nothing changed. A mod's clean-up that Kiln still runs as it takes the mod down changes the class.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="value"/> is null.</exception>
@@ -204,12 +204,12 @@ public static class AltarClasses
     public static AltarClassResult Set(EntityId altar, AltarClass value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        if (!RuleZoneRuntime.TryCaller("AltarClasses.Set", out var mod)) return AltarClassRuntime.Revoked(altar);
+        if (!RuleZoneRuntime.TryCaller("AltarClasses.Set", out var mod)) return AltarClassRuntime.ModUnloaded(altar);
         var core = AltarClassRuntime.Require("AltarClasses.Set");
         if (!RuleZoneRuntime.MayChange("AltarClasses.Set", mod))
         {
             AltarClassCore.Check(value);
-            return AltarClassRuntime.Revoked(altar);
+            return AltarClassRuntime.ModUnloaded(altar);
         }
         var r = core.Set(RuleZoneRuntime.IdOf(mod), altar, value);
         if (r.Ok && (value.Hidden || value.Uncounted)) AltarClassParts.Now();  // held before the next players' push
@@ -217,7 +217,7 @@ public static class AltarClasses
     }
 
     /// <summary>Removes <paramref name="altar"/>'s class (from the altar's kept data too).</summary>
-    /// <returns>Ok, or <see cref="AltarClassStatus.NotFound"/>. <see cref="AltarClassStatus.Revoked"/> when the calling mod
+    /// <returns>Ok, or <see cref="AltarClassStatus.NotFound"/>. <see cref="AltarClassStatus.ModUnloaded"/> when the calling mod
     /// has unloaded (code of it that outlived the unload; logged once): answered at once, and the class stays. A mod's clean-up
     /// that Kiln still runs as it takes the mod down removes the class.</returns>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
@@ -226,9 +226,9 @@ public static class AltarClasses
     [RequiresCapability("rules.altar_classes")]
     public static AltarClassResult Remove(EntityId altar)
     {
-        if (!RuleZoneRuntime.TryCaller("AltarClasses.Remove", out var mod)) return AltarClassRuntime.Revoked(altar);
+        if (!RuleZoneRuntime.TryCaller("AltarClasses.Remove", out var mod)) return AltarClassRuntime.ModUnloaded(altar);
         var core = AltarClassRuntime.Require("AltarClasses.Remove");
-        return RuleZoneRuntime.MayChange("AltarClasses.Remove", mod) ? core.Remove(altar) : AltarClassRuntime.Revoked(altar);
+        return RuleZoneRuntime.MayChange("AltarClasses.Remove", mod) ? core.Remove(altar) : AltarClassRuntime.ModUnloaded(altar);
     }
 
     /// <summary><paramref name="altar"/>'s class; null when it has none.</summary>

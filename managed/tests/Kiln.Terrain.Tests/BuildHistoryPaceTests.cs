@@ -32,6 +32,111 @@ public sealed class BuildHistoryPaceTests
 
     private static int Count(KilnHarness kiln, CellBox box, Voxel v) => kiln.Run(() => Build.Read(box)).Count(x => x == v);
 
+    // Since 1.0 an undo or redo goes at the pace of the job that made its entry, or the call's own (BuildHistoryOptions).
+
+    // The cells written in the call and then in each tick until it is done.
+    private static List<long> Ticks(KilnHarness kiln, Func<Task<UndoResult?>> call)
+    {
+        var seen = FakeBuildTable.WriteBoxes.Length;
+        var ticks = new List<long>();
+        var task = kiln.Run<Task<UndoResult?>>(() => call());
+        void Note()
+        {
+            ticks.Add(FakeBuildTable.WriteBoxes.Skip(seen).Sum(b => b.Count));
+            seen = FakeBuildTable.WriteBoxes.Length;
+        }
+        Note();
+        while (!task.IsCompleted && ticks.Count < 200) { kiln.Step(); Note(); }
+        Assert.True(task.IsCompletedSuccessfully, task.Exception?.ToString());
+        Assert.True(task.Result!.Complete, task.Result.Reason);
+        return ticks;
+    }
+
+    // A paced job's edit of the box to material 3; the ticks it took.
+    private static int Job(KilnHarness kiln, BuildOptions options, CellBox? box = null)
+    {
+        var job = kiln.Run(() => Build.StartJob(box ?? Big, (_, _) => Voxel.Of(3), options));
+        var ticks = 0;
+        for (; !job.Completed.IsCompleted && ticks < 100; ticks++) kiln.Step();
+        Assert.True(job.Completed.Result.Succeeded, job.Completed.Result.Reason);
+        return ticks;
+    }
+
+    // A clock that moves one millisecond at every look, for jobs and history alike.
+    private sealed class StepClock : IDisposable
+    {
+        private readonly Func<long> _real = EditPace.Clock;
+        private long _now;
+        public StepClock() => EditPace.Clock = () => _now += System.Diagnostics.Stopwatch.Frequency / 1000;
+        public void Dispose() => EditPace.Clock = _real;
+    }
+
+    [Fact]
+    public void The_undo_and_redo_of_a_paced_jobs_entry_go_at_its_pace()
+    {
+        using var kiln = Start(cellsPerTick: 512);
+        Job(kiln, new BuildOptions { Actor = new EntityId(95011), CellsPerTick = 2048 });
+        Assert.Equal([2048L, 2048, 2048, 2048], Ticks(kiln, () => Build.Undo("player:95011")));
+        Assert.Equal([2048L, 2048, 2048, 2048], Ticks(kiln, () => Build.Redo("player:95011")));
+        Assert.Equal([2048L, 2048, 2048, 2048], Ticks(kiln, () => Build.Undo("player:95011")));
+        Reset(kiln);
+    }
+
+    [Fact]
+    public void The_undo_of_a_time_paced_jobs_entry_takes_about_the_ticks_the_edit_took()
+    {
+        using var kiln = Start(cellsPerTick: 512);  // (the most one slice of a time pace may be)
+        using var clock = new StepClock();
+        var edit = Job(kiln, new BuildOptions { Actor = new EntityId(95012), MillisecondsPerTick = 2.5 });  // 16 slices of 512, 3 a tick
+        var undo = Ticks(kiln, () => Build.Undo("player:95012"));
+        Assert.Equal(1536, undo.Max());
+        Assert.InRange(undo.Count, edit - 1, edit + 1);
+        Assert.Equal(8192, Count(kiln, Big, Voxel.Air));
+        Reset(kiln);
+    }
+
+    [Fact]
+    public void The_options_pace_replaces_the_entrys_for_one_call()
+    {
+        using var kiln = Start(cellsPerTick: 2048);
+        Fill(kiln, Big, 3, 95013);  // no pace of its own
+        Assert.Equal([1024L, 1024, 1024, 1024, 1024, 1024, 1024, 1024],
+            Ticks(kiln, () => Build.UndoWith("player:95013", null, new BuildHistoryOptions { CellsPerTick = 1024 })));
+        Assert.Equal([2048L, 2048, 2048, 2048], Ticks(kiln, () => Build.Redo("player:95013")));  // the server's again
+        kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings { CellsPerTick = 512, MinimumTicksPerSecond = 0 }));
+        using var clock = new StepClock();
+        // (beside Big, which the redo left filled)
+        Job(kiln, new BuildOptions { Actor = new EntityId(95014), CellsPerTick = 4096 }, Big with { X = Big.X + 32 });
+        // a time alone replaces the job's cell pace too: 2 slices of 512 before 1.5 ms have gone
+        var undo = Ticks(kiln, () => Build.UndoWith("player:95014", null, new BuildHistoryOptions { MillisecondsPerTick = 1.5 }));
+        Assert.Equal(1024, undo.Max());
+        Assert.Equal(8, undo.Count);
+        Reset(kiln);
+    }
+
+    [Fact]
+    public async Task A_bad_pace_faults_the_call_before_anything_is_written()
+    {
+        using var kiln = Start(cellsPerTick: 2048);
+        Fill(kiln, Big, 3, 95015);
+        var id = Build.History("player:95015")[0].Id;
+        FakeBuildTable.ResetCounts();
+        BuildHistoryOptions[] bad =
+            [new() { CellsPerTick = 0 }, new() { MillisecondsPerTick = 0 }, new() { MillisecondsPerTick = double.NaN }];
+        foreach (var options in bad)
+        {
+            // (stepped to its end first: a pace that were taken would leave a task only ticks complete)
+            var undo = kiln.Run(() => Build.UndoWith("player:95015", null, options));
+            for (var i = 0; i < 20 && !undo.IsCompleted; i++) kiln.Step();
+            Assert.True(undo.IsFaulted, "the pace was accepted");
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => undo);
+            Assert.ThrowsAny<ArgumentException>(() => kiln.Run(() => Build.CheckUndo(id, options)));
+        }
+        Assert.Equal(0, FakeBuildTable.Commits);
+        Assert.Single(Build.History("player:95015"));
+        Reset(kiln);
+    }
+
     [Fact]
     public void A_large_undo_goes_at_the_job_pace_over_several_ticks_in_whole_blocks()
     {
@@ -325,4 +430,205 @@ public sealed class BuildHistoryPaceTests
         Assert.Equal(8192, Count(kiln, Big, Voxel.Air));
         Reset(kiln);
     }
+
+    // A job pauses while the tick rate is below BuildJobSettings.MinimumTicksPerSecond; a reversal does not, so since 1.0
+    // one with a pace of its own slows to the server's pace, one slice a tick. The harness ticks at 24.5 Hz: a minimum of
+    // 30 a second makes it a slow server, 0 none.
+    private static void Minimum(KilnHarness kiln, int cellsPerTick, double ticksPerSecond)
+    {
+        kiln.Run(() => Build.ConfigureJobs(new BuildJobSettings { CellsPerTick = cellsPerTick, MinimumTicksPerSecond = ticksPerSecond }));
+        kiln.Step();
+    }
+
+    // The cells written since the last look.
+    private static Func<long> Written()
+    {
+        var seen = FakeBuildTable.WriteBoxes.Length;
+        return () =>
+        {
+            var n = FakeBuildTable.WriteBoxes.Skip(seen).Sum(b => b.Count);
+            seen = FakeBuildTable.WriteBoxes.Length;
+            return n;
+        };
+    }
+
+    [Fact]
+    public void An_own_paced_undo_goes_at_the_servers_pace_while_the_tick_rate_is_low()
+    {
+        using var kiln = Start(cellsPerTick: 512);
+        var box = Big with { SizeZ = 64 };  // 16384 cells
+        Job(kiln, new BuildOptions { Actor = new EntityId(95016), CellsPerTick = 4096 }, box);
+        var written = Written();
+        var undo = kiln.Run(() => Build.Undo("player:95016"));
+        Assert.Equal(4096, written());
+        Minimum(kiln, 512, 30);
+        Assert.Equal(512, written());
+        kiln.Step();
+        Assert.Equal(512, written());
+        Minimum(kiln, 512, 0);
+        Assert.Equal(4096, written());
+        kiln.StepUntil(() => undo.IsCompleted, 20);
+        Assert.True(undo.Result!.Complete, undo.Result.Reason);
+        Reset(kiln);
+    }
+
+    [Fact]
+    public void On_a_slow_server_a_time_paced_or_call_paced_reversal_does_a_slice_a_tick_and_a_server_paced_one_is_as_before()
+    {
+        using var clock = new StepClock();
+        using var kiln = Start(cellsPerTick: 1024);
+        Job(kiln, new BuildOptions { Actor = new EntityId(95017), MillisecondsPerTick = 600_000 });
+        var other = Big.Offset(new CellPos(0, 0, 64));
+        Fill(kiln, other, 3, 95018);  // an edit at the server's pace
+        Minimum(kiln, 1024, 30);
+
+        Assert.Equal(Enumerable.Repeat(1024L, 8), Ticks(kiln, () => Build.Undo("player:95017")));
+        Assert.Equal(Enumerable.Repeat(1024L, 8), Ticks(kiln, () => Build.Undo("player:95018")));  // as before 1.0
+        Assert.Equal(Enumerable.Repeat(1024L, 8), Ticks(kiln, () => Build.RedoWith("player:95018", null,
+            new BuildHistoryOptions { CellsPerTick = 4096 })));
+        Reset(kiln);
+    }
+
+    // Since 0.2.0-dev.33.27 an undo or redo that still waits for its turn when its mod unloads never takes an edit the mod's
+    // next load made. There it still ran, on the entries there were at the unload; since 1.0 only one asked from OnUnload (the
+    // mod's cleanup) does, and any other answers null and changes nothing.
+
+    private static readonly CellBox Own = new(96, 104, 64, 1, 1, 1);
+    private static readonly CellBox Other = new(104, 104, 64, 1, 1, 1);
+    private static readonly CellBox Later = new(100, 104, 64, 1, 1, 1);
+
+    private static void Put(KilnHarness kiln, ModHandle mod, CellBox cell, byte material) =>
+        kiln.As(mod, () => Build.Write(cell, [Voxel.Of(material)]));
+
+    // A player's large undo that holds the queue for several ticks.
+    private static Task<UndoResult?> Busy(KilnHarness kiln)
+    {
+        Fill(kiln, Big, 3, 95080);
+        var busy = kiln.Run(() => Build.Undo("player:95080"));
+        Assert.False(busy.IsCompleted);
+        return busy;
+    }
+
+    private static void Drain(KilnHarness kiln, Task<UndoResult?> busy)
+    {
+        kiln.StepUntil(() => busy.IsCompleted, 40);
+        kiln.Step(5);  // the waiting turns (their tasks' own continuations went to the unloaded mod's scheduler)
+    }
+
+    private static int Cells(KilnHarness kiln, CellBox cell, byte material) =>
+        Count(kiln, cell, material == 0 ? Voxel.Air : Voxel.Of(material));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("*")]
+    public void A_waiting_undo_of_an_unloaded_mod_leaves_the_next_loads_edit(string? owner)
+    {
+        using var kiln = Start(cellsPerTick: 2048);
+        var mod = kiln.Load<TerrainFixture>(new ModManifest("waiting-undo" + owner?.Length));
+        kiln.Step(2);
+        Put(kiln, mod, Own, 3);
+        var busy = Busy(kiln);
+        kiln.As(mod, () => Build.Undo(owner));
+
+        var next = kiln.Reload(mod, checkCollected: false);
+        Put(kiln, next, Later, 7);
+        Drain(kiln, busy);
+
+        Assert.Equal(1, Cells(kiln, Own, 3));  // the waiting undo did nothing
+        Assert.Equal(1, Cells(kiln, Later, 7));
+        Reset(kiln);
+    }
+
+    [Fact]
+    public void Two_waiting_undos_of_an_unloaded_mod_change_nothing()
+    {
+        using var kiln = Start(cellsPerTick: 2048);
+        var mod = kiln.Load<TerrainFixture>(new ModManifest("waiting-undo-two"));
+        kiln.Step(2);
+        Put(kiln, mod, Own, 3);
+        Put(kiln, mod, Other, 4);
+        var busy = Busy(kiln);
+        kiln.As(mod, () => Build.Undo());
+        kiln.As(mod, () => Build.Undo());
+
+        var next = kiln.Reload(mod, checkCollected: false);
+        Put(kiln, next, Later, 7);
+        Drain(kiln, busy);
+
+        Assert.Equal(1, Cells(kiln, Own, 3));
+        Assert.Equal(1, Cells(kiln, Other, 4));
+        Assert.Equal(1, Cells(kiln, Later, 7));
+        Reset(kiln);
+    }
+
+    [Fact]
+    public void A_waiting_redo_of_an_unloaded_mod_leaves_what_it_undid_undone()
+    {
+        using var kiln = Start(cellsPerTick: 2048);
+        var mod = kiln.Load<TerrainFixture>(new ModManifest("waiting-redo"));
+        kiln.Step(2);
+        Put(kiln, mod, Own, 3);
+        var undone = kiln.As(mod, () => Build.Undo());
+        Assert.True(undone.IsCompleted);
+        var busy = Busy(kiln);
+        kiln.As(mod, () => Build.Redo());
+
+        var next = kiln.Reload(mod, checkCollected: false);
+        Drain(kiln, busy);
+
+        Assert.Equal(1, Cells(kiln, Own, 0));
+        Reset(kiln);
+    }
+
+    // The next load's edit reaches the redo list while the old redo still waits: a player's undo queued before it.
+    [Theory]
+    [InlineData("player:95081")]
+    [InlineData("*")]
+    public void A_waiting_redo_of_an_unloaded_mod_leaves_an_edit_made_after_it(string owner)
+    {
+        using var kiln = Start(cellsPerTick: 2048);
+        var mod = kiln.Load<TerrainFixture>(new ModManifest("waiting-redo-next" + owner.Length));
+        kiln.Step(2);
+        var busy = Busy(kiln);
+        var player = kiln.Run(() => Build.Undo("player:95081"));
+        kiln.As(mod, () => Build.Redo(owner));
+
+        var next = kiln.Reload(mod, checkCollected: false);
+        kiln.As(next, () => Build.Write(Later, [Voxel.Of(7)], As(95081)));
+        Drain(kiln, busy);
+
+        Assert.True(player.IsCompleted);
+        Assert.Equal(1, Cells(kiln, Later, 0));  // the player's undo stands
+        Reset(kiln);
+    }
+
+    [Fact]
+    public void An_undo_asked_from_OnUnload_that_waits_takes_only_an_edit_there_was_then()
+    {
+        using var kiln = Start(cellsPerTick: 2048);
+        var mod = kiln.Load<UnloadUndoFixture>(new ModManifest("waiting-cleanup"));
+        kiln.Step(2);
+        Put(kiln, mod, Own, 3);
+        var busy = Busy(kiln);
+        AppContext.SetData(UnloadUndoFixture.Cleanup, (Action)(() => _ = Build.Undo()));
+        try
+        {
+            var next = kiln.Reload(mod, checkCollected: false);
+            AppContext.SetData(UnloadUndoFixture.Cleanup, null);
+            Put(kiln, next, Later, 7);
+            Drain(kiln, busy);
+        }
+        finally { AppContext.SetData(UnloadUndoFixture.Cleanup, null); }
+
+        Assert.Equal(1, Cells(kiln, Own, 0));
+        Assert.Equal(1, Cells(kiln, Later, 7));
+        Reset(kiln);
+    }
+}
+
+// Its OnUnload runs what a test sets. (The harness loads the mod from a copy of this assembly: handed over by AppContext.)
+public sealed class UnloadUndoFixture : Mod
+{
+    internal const string Cleanup = "unload-undo-fixture.unload";
+    public override void OnUnload() => (AppContext.GetData(Cleanup) as Action)?.Invoke();
 }

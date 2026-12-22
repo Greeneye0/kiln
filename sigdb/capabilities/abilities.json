@@ -60,7 +60,7 @@
         "native/services/abilities/buff_item.h:1",
         "native/services/abilities/tests/buff_item_test.cpp:1",
         "tools/impact/data/natives.json:5298",
-        "docs/re/abilities.md:1173-1184"
+        "docs/re/abilities.md:1176-1187"
       ],
       "confidence": "checked",
       "note": "requires existing qualified VM hooks, spawn-time components, reflected 4-byte ItemId, native argc 5 and loaded server Impact registry; host verifies VM arguments/request handling, not in-game food stats or replication"
@@ -651,7 +651,7 @@
       ],
       "evidence": [
         "native/services/abilities/impact_watch.cpp:1214-1233",
-        "native/core/src/tick.cpp:274-276",
+        "native/core/src/tick.cpp:285-287",
         "native/services/abilities/impact_watch.cpp:1296-1311"
       ],
       "confidence": "checked",

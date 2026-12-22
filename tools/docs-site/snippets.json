@@ -28,6 +28,10 @@
       "1": { "wrap": "method", "stubs": ["bool holdToRepeat"] },
       "2": { "wrap": "method" }
     } },
+    "docs/kiln/modding/community-libraries.md": { "cover": "listed", "fences": {
+      "3": { "wrap": "members", "types": ["public static class Sparks { public static class Api { public static LibraryCall<(string effect, float x, float y, float z, uint tint, float size, float speed), bool> Play => default; } }"] },
+      "4": { "wrap": "members", "types": ["public static class Sparks { public static class Api { public static LibraryCall<(string effect, float x, float y, float z, uint tint, float size, float speed), bool> Play => default; } }"] }
+    } },
     "docs/kiln/modding/spells.md": { "cover": "all", "fences": {
       "1": { "wrap": "method" },
       "2": { "wrap": "method" }
@@ -151,6 +155,10 @@
       "1": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },
       "2": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },
       "3": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" }
+    } },
+    "docs/kiln/services/routines.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method", "stubs": ["Villager villager"], "nowarn": ["KILN121: the page's Capabilities table says when Assign is off"] },
+      "2": { "wrap": "method", "stubs": ["Villager miller", "WorldPosition market", "WorldPosition millstone", "EntityId chest", "EntityId shelf", "ItemId grain", "Task<RoutineJobOutcome> Grind(RoutineJob job) => Task.FromResult(RoutineJobOutcome.Done)"] }
     } },
     "docs/kiln/services/queries.md": { "cover": "listed", "fences": {
       "3": { "wrap": "method" }

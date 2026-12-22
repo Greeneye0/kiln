@@ -7,7 +7,7 @@
     "native/services/playeranim/playback.cpp:55-85": "// Nonplayer actors:",
     "native/services/playeranim/playback.cpp:420-436": {"text": "KilnResult KILN_CALL capture", "offset": 1},
     "native/services/playeranim/playeranim.cpp:110": "constexpr const char* kVillagerRow",
-    "native/services/playeranim/playeranim.cpp:392": "const char* name = \"",
-    "native/services/playeranim/playeranim.cpp:438": "o[\"capability\"] = {{\""
+    "native/services/playeranim/playeranim.cpp:393": "const char* name = \"",
+    "native/services/playeranim/playeranim.cpp:439": "o[\"capability\"] = {{\""
   }
 }

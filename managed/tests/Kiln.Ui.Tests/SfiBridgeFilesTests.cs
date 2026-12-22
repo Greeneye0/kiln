@@ -686,6 +686,11 @@ public sealed class SfiBridgeFilesTests : IDisposable
             Assert.Skip("skipped: a read-only folder does not stop deletion on Windows (covered by the Unix runs)");
             return;
         }
+        if (Environment.IsPrivilegedProcess)
+        {
+            Assert.Skip("skipped: root deletes in a read-only folder too, so nothing fails to remove (covered by runs as a normal user)");
+            return;
+        }
         SfiBridgeFiles.NowMs = () => new DateTimeOffset(Now).ToUnixTimeMilliseconds();
         SfiBridgeFiles.Liveness = (_, _) => SfiLiveness.Ended;
         var old = MakeLaunch("00000000000000c1", 100, 1000, 30);
@@ -710,6 +715,11 @@ public sealed class SfiBridgeFilesTests : IDisposable
         if (OperatingSystem.IsWindows())
         {
             Assert.Skip("skipped: a read-only folder does not stop deletion on Windows (covered by the Unix runs)");
+            return;
+        }
+        if (Environment.IsPrivilegedProcess)
+        {
+            Assert.Skip("skipped: root deletes in a read-only folder too, so nothing fails to remove (covered by runs as a normal user)");
             return;
         }
         SfiBridgeFiles.NowMs = () => new DateTimeOffset(Now).ToUnixTimeMilliseconds();
@@ -739,8 +749,7 @@ public sealed class SfiBridgeFilesTests : IDisposable
         MakeLaunch("00000000000000d2", 100, 1000, 30);
         var target = Path.Combine(_root, "elsewhere", "lock");
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        try { File.CreateSymbolicLink(Path.Combine(SfiBridgeFiles.UiRoot(Game), ".cleanup.lock"), target); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Assert.Skip("skipped: this system does not let a test make a file link"); }
+        TestLinks.File(Path.Combine(SfiBridgeFiles.UiRoot(Game), ".cleanup.lock"), target);
         Assert.Equal(new[] { new SfiCleanupOutcome("", false, "a link on the path") }, SfiBridgeFiles.Cleanup(Game, L));
         Assert.False(File.Exists(target));
         Assert.True(Directory.Exists(SfiBridgeFiles.LaunchDir(Game, "00000000000000d2")));

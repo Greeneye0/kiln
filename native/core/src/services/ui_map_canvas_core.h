@@ -4,10 +4,14 @@
 // view and the limits' intersection. Header-only so host tests check the arithmetic on its own.
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "services/kiln_map.h"
 
@@ -130,10 +134,16 @@ inline int round_strips(double half_axis, double k) {
     const int n = static_cast<int>(std::ceil(half_axis * (1.0 - k) / static_cast<double>(KILN_MAP_CANVAS_ROUND_EDGE)));
     return n < 1 ? 1 : n > kRoundStrips ? kRoundStrips : n;
 }
-inline int round_pieces(const float clip[4], float out[][4]) {
+// How many pieces round_pieces writes.
+inline int round_count(const float clip[4]) {
     for (int i = 0; i < 4; ++i)
         if (!std::isfinite(clip[i])) return 0;
     if (!(clip[2] > 0) || !(clip[3] > 0)) return 0;
+    const double k = 1.0 / std::sqrt(2.0);
+    return 1 + 2 * round_strips(0.5 * clip[3], k) + 2 * round_strips(0.5 * clip[2], k);
+}
+inline int round_pieces(const float clip[4], float out[][4]) {
+    if (!round_count(clip)) return 0;
     const double a = 0.5 * clip[2], b = 0.5 * clip[3];
     const double cx = clip[0] + a, cy = clip[1] + b;
     const double k = 1.0 / std::sqrt(2.0);
@@ -166,6 +176,57 @@ inline int round_pieces(const float clip[4], float out[][4]) {
         put(i++, cx + a * t0, cy - b * u, cx + a * t1, cy + b * u);  // right
     }
     return i;
+}
+
+// The frame's draw limit (0.2.0-dev.33.27). ClipPush adds a rectangle to the draw list's scissor rectangles and
+// ClipPop leaves it there; the game reserves that list once a frame and does not let it grow (sigdb map-canvas.json).
+// A map draw adds up to kRectsPerDraw: Kiln's clip and the four MapCanvasDraw clips its own parts to.
+constexpr uint64_t kRectsPerDraw = 5;
+// kiln-game-value: not a game value: what Kiln leaves of the list for the game. The game's own UI so far, an open menu
+// included, is counted as it is; after the canvases the UI frame only draws its transition / respawn screen, the QR code
+// popup and the error message. Each reaches at most 106 ClipPush calls when every call site of it runs once (static
+// reading, clients 27234833 and 27410447), and a full list would draw them uncut.
+constexpr uint64_t kGameReserve = 128;
+// kiln-game-value: not a game value: how many UI frames the game's recent use of the list counts against the canvases
+constexpr uint32_t kUseHeld = 300;
+
+// The game's own use of the list before the canvases, as its recent peak: a canvas at the edge of the room does not come
+// and go with a HUD line that does. A rise counts at once. After kUseHeld frames below the peak it falls to the highest
+// use of those frames, not to the last one's, which may be a dip; another world or HUD screen starts again.
+struct HeldUse {
+    uint64_t session = 0, peak = 0, since = 0;  // since: the highest use since the peak
+    uint32_t screen = 0, below = 0;
+    uint64_t take(uint64_t used, uint64_t in_session, uint32_t on_screen) {
+        if (in_session != session || on_screen != screen || used >= peak) {
+            session = in_session, screen = on_screen, peak = used, since = 0, below = 0;
+        } else {
+            since = std::max(since, used);
+            if (++below >= kUseHeld) peak = since, since = 0, below = 0;
+        }
+        return peak;
+    }
+};
+
+// One canvas asking for room: its owner, the rectangles all its pieces may add, and whether it gets them.
+struct Claim {
+    uint64_t owner = 0, cost = 0;
+    bool fits = false;
+};
+// Which canvases of a frame fit whole into `room` rectangles; `claims` in creation order. Every owner's first canvas is
+// asked before any owner's second, and so on, each round in creation order: one mod's many canvases do not push out
+// another's only one. One that does not fit is passed over, and a smaller one after it still has its turn. The same
+// canvases and room give the same answer.
+inline void share_room(std::vector<Claim>& claims, uint64_t room) {
+    std::unordered_map<uint64_t, size_t> seen;
+    std::vector<std::pair<size_t, size_t>> order;  // the owner's round, the claim
+    order.reserve(claims.size());
+    for (size_t i = 0; i < claims.size(); ++i) order.emplace_back(seen[claims[i].owner]++, i);
+    std::sort(order.begin(), order.end());
+    for (const auto& [round, i] : order) {
+        Claim& c = claims[i];
+        c.fits = c.cost <= room;
+        if (c.fits) room -= c.cost;
+    }
 }
 
 // Does the canvas's rectangle meet the UI canvas (0, 0, width, height)? Unknown canvas size (0): assume it does.

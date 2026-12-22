@@ -567,8 +567,8 @@ public sealed class UiRichBlockTests : IDisposable
             Assert.Null(BlockUi.Bindings.Schema("map"));
             Assert.Null(BlockUi.Bindings.Current("map"));
             Assert.Equal(["gold", "quests"], BlockUi.Bindings.Defined);
-            Assert.Null(BlockUi.Bindings.Schema(null!));
-            Assert.Null(BlockUi.Bindings.Current(null!));
+            Assert.Throws<ArgumentNullException>(() => BlockUi.Bindings.Schema(null!));
+            Assert.Throws<ArgumentNullException>(() => BlockUi.Bindings.Current(null!));
 
             // outside a mod's code: the do's error
             ModContext.CurrentMod = null;

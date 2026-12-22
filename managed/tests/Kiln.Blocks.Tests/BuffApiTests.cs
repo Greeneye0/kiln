@@ -318,6 +318,28 @@ public sealed class BuffApiTests
         Assert.Equal(BuffEndReason.Expired, Only<BuffEndedEvent>(g).Reason);
     }
 
+    // The game takes a buff's entity (its end is read there) a step before it empties the slot.
+    [Theory]
+    [InlineData(6, 900u, false, BuffEndReason.Expired)]
+    [InlineData(6, 0u, false, BuffEndReason.Expired)]    // the slot names no entity any more
+    [InlineData(6, 900u, true, BuffEndReason.Expired)]   // another buff comes in that step
+    [InlineData(2, 900u, false, BuffEndReason.Removed)]  // cured 4 s early
+    [InlineData(6, 901u, false, BuffEndReason.Removed)]  // renewed: the new one's end was never read, the old one's is not its
+    public void A_buff_whose_end_is_unreadable_in_its_last_step_ends_by_the_end_it_had(int after, uint entity, bool another, BuffEndReason reason)
+    {
+        var (g, w, _, _) = Setup();
+        g.Give(P1, Poisoned, BuffSlots.Debuff, g.Now + 6 * Sec);
+        w.Step();
+        g.Now += after * Sec;
+        g.Slots[P1][0] = g.Slots[P1][0] with { Entity = entity, EndNs = 0, Level = 0 };
+        if (another) g.Give(P1, Rested, BuffSlots.Rested, g.Now + 600 * Sec, buffEntity: 77);
+        w.Step();
+        g.Posted.Clear();
+        g.Take(P1, Poisoned);
+        w.Step();
+        Assert.Equal(reason, Only<BuffEndedEvent>(g).Reason);
+    }
+
     [Fact]
     public void A_removal_by_a_mod_names_the_mod()
     {

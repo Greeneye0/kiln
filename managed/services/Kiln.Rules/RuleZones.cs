@@ -105,7 +105,7 @@ public enum RuleZoneStatus
     /// an await that resumed later); nothing changed. A call during the mod's <c>OnUnload</c> still acts, and so does what Kiln
     /// itself still runs of the mod as it takes it down (the rest of a canceled Kiln task), unless a reload of the mod already
     /// runs. Since 1.0.</summary>
-    Revoked = 5,
+    ModUnloaded = 5,
 }
 
 /// <summary>The result of a <see cref="RuleZones"/> call. Since 0.2.0-dev.32.16.</summary>
@@ -251,7 +251,7 @@ public static class RuleZones
     /// <returns>Ok; <see cref="RuleZoneStatus.RuleUnavailable"/> (a rule's mechanism is off here: the reason names it),
     /// <see cref="RuleZoneStatus.NoAltar"/>, <see cref="RuleZoneStatus.TooMany"/>. A rule whose mechanism is being installed
     /// (the building hooks wait for a safe moment) is set and holds once it is in (<see cref="RuleZoneInfo.Enforced"/>).
-    /// <see cref="RuleZoneStatus.Revoked"/> when the calling mod has unloaded (code of it that outlived the unload; logged once):
+    /// <see cref="RuleZoneStatus.ModUnloaded"/> when the calling mod has unloaded (code of it that outlived the unload; logged once):
     /// answered at once, before the checks below, and nothing changed. A mod's clean-up that Kiln still runs as it takes the mod
     /// down changes the zone.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="zone"/> is null.</exception>
@@ -263,15 +263,15 @@ public static class RuleZones
     public static RuleZoneResult Set(string key, RuleZone zone)
     {
         ArgumentNullException.ThrowIfNull(zone);
-        if (!RuleZoneRuntime.TryCaller("RuleZones.Set", out var mod)) return RuleZoneRuntime.Revoked(key);
+        if (!RuleZoneRuntime.TryCaller("RuleZones.Set", out var mod)) return RuleZoneRuntime.ModUnloaded(key);
         var core = RuleZoneRuntime.Require("RuleZones.Set");
         if (RuleZoneRuntime.MayChange("RuleZones.Set", mod)) return core.Set(RuleZoneRuntime.IdOf(mod), key, zone);
         core.Check(key, zone);
-        return RuleZoneRuntime.Revoked(key);
+        return RuleZoneRuntime.ModUnloaded(key);
     }
 
     /// <summary>Removes the calling mod's zone <paramref name="key"/> (from the world's data too).</summary>
-    /// <returns>Ok, or <see cref="RuleZoneStatus.NotFound"/>. <see cref="RuleZoneStatus.Revoked"/> when the calling mod has
+    /// <returns>Ok, or <see cref="RuleZoneStatus.NotFound"/>. <see cref="RuleZoneStatus.ModUnloaded"/> when the calling mod has
     /// unloaded (code of it that outlived the unload; logged once): answered at once, and the zone stays. A mod's clean-up that
     /// Kiln still runs as it takes the mod down removes the zone.</returns>
     /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
@@ -280,11 +280,11 @@ public static class RuleZones
     [RequiresCapability("rules.zones")]
     public static RuleZoneResult Remove(string key)
     {
-        if (!RuleZoneRuntime.TryCaller("RuleZones.Remove", out var mod)) return RuleZoneRuntime.Revoked(key);
+        if (!RuleZoneRuntime.TryCaller("RuleZones.Remove", out var mod)) return RuleZoneRuntime.ModUnloaded(key);
         var core = RuleZoneRuntime.Require("RuleZones.Remove");
         if (RuleZoneRuntime.MayChange("RuleZones.Remove", mod)) return core.Remove(RuleZoneRuntime.IdOf(mod), key);
         core.Check(key, null);
-        return RuleZoneRuntime.Revoked(key);
+        return RuleZoneRuntime.ModUnloaded(key);
     }
 
     /// <summary>The calling mod's zone <paramref name="key"/>; null when it has none.</summary>

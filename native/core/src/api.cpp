@@ -452,6 +452,9 @@ constexpr std::string_view kResourceRulesService = "kiln.internal.resource_rules
 // kiln-gameplay's exact box check, for Kiln.Build's water and site checks (services/gameplay/include/kiln_zone_box.h,
 // since 0.2.0-dev.33.26).
 constexpr std::string_view kZoneBoxService = "kiln.internal.zone_box";
+// kiln-assets tells Kiln.Audio which streamed takes the game has read (services/assets/kiln_assets_internal.h sound_take,
+// since 0.2.0-dev.33.27).
+constexpr std::string_view kAssetsInternalService = "kiln.internal.assets";
 const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_version) {
     if (sv(name) == kLibraryObservationsService)
         return g_hooks && min_version <= 1 ? gate::game_functions::observation_table() : nullptr;
@@ -465,7 +468,7 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
     if (sv(name) == kRegistryHostService ||
         sv(name) == kHudPanelsHostService || sv(name) == kPlayerHoldsLinkService ||
         sv(name) == kCreatureVisualsHostService || sv(name) == kPetsStateHostService || sv(name) == kBodyPhysicsService ||
-        sv(name) == kResourceRulesService || sv(name) == kZoneBoxService)
+        sv(name) == kResourceRulesService || sv(name) == kZoneBoxService || sv(name) == kAssetsInternalService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)
     if (sv(name) == KILN_TASKS_HOST_SERVICE)
         return min_version <= KILN_TASKS_HOST_VERSION ? tasks_svc::host_table() : nullptr;

@@ -226,7 +226,8 @@ std::vector<std::string> mod_folders() {
     return out;
 }
 
-// The portable reader also serves the offline cook. A host manifest can use inline comments and BOMs.
+// Read as Kiln.Host reads it (UTF-16 and UTF-32 byte order marks too). What that reader refuses goes to the portable reader as it is,
+// for its error text; that one reads as the cooks do and takes a few such files (NaN, bytes that are not UTF-8).
 ManifestFields mod_manifest(const std::string& text, const std::string& where) {
     const auto doc = kiln::manifest_json::parse(text);
     return read_manifest_text(doc.is_object() ? doc.dump() : text, where);

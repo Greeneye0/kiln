@@ -142,6 +142,16 @@ public sealed class UiLateCallTests : IDisposable
         return kept && b is { State: WorldFaceBatchState.Ended, Reason: unloaded, Detail: Gone };
     }
 
+    private static bool LateRings(object? r)
+    {
+        const WorldFaceBatchReason unloaded = WorldFaceBatchReason.OwnerUnloaded;
+        if (r is not WorldRingBatch { State: WorldFaceBatchState.Ended, Reason: unloaded, Detail: Gone, CanDraw: false, Rings.Count: 1 } b) return false;
+        var kept = b.SetRings([]) == unloaded && b.SetOptions(new WorldRingOptions()) == unloaded &&
+            b is { State: WorldFaceBatchState.Ended, Reason: unloaded, Detail: Gone, Rings.Count: 1 };
+        b.Dispose();
+        return kept && b is { State: WorldFaceBatchState.Ended, Reason: unloaded, Detail: Gone };
+    }
+
     // Named by value, not by the members 1.0 added, so this file builds against the code before them for its red run.
     private const string Gone = "the mod has unloaded";  // UiModCalls.Unloaded
     private const EntityScreenRefusal ModUnloaded = (EntityScreenRefusal)64;  // EntityScreenRefusal.ModUnloaded
@@ -208,6 +218,7 @@ public sealed class UiLateCallTests : IDisposable
         ("Render.CreateTexture", () => Render.CreateTexture(64, 64), LateTexture),
         ("Render.DrawSurface", () => Render.DrawSurface(Surface(), SurfacePass.Default), LateSurfaceDraw),
         ("Render.CreateFaces", () => Render.CreateFaces([]), LateFaces),
+        ("Render.CreateRings", () => Render.CreateRings([new WorldRing(default, 1, Color.White)]), LateRings),
         ("Render.OverrideSurface", () => Render.OverrideSurface((surface, pass) => pass), NoHandle),
         ("KeyInput.Listen", () => KeyInput.Listen(_ => false), Refused),
         ("PadInput.OnTouchpad", () => PadInput.OnTouchpad(_ => { }), NoHandle),

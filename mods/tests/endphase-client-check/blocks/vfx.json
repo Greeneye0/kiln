@@ -1,0 +1,12 @@
+{
+  // Decals for the /decal commands of this test mod (docs/kiln/modding/vfx.md, "Decals"). The arrow points to the
+  // effect's forward; the F reads right and the blue dot is top right when it is not mirrored.
+  "format": 1,
+  "vfx": {
+    "arrow": { "decals": [ { "texture": "decals/arrow.png", "size": 2, "lifetime": 30, "fadeIn": 0.3, "fadeOut": 5 } ] },
+    "arrow_long": { "decals": [ { "texture": "decals/arrow.png", "size": 2, "lifetime": 600, "fadeOut": 5, "rotation": [0, 360] } ] },
+    "arrow_all": { "decals": [ { "texture": "decals/arrow.png", "size": 2, "lifetime": 30, "fadeOut": 5, "surfaces": "all" } ] },
+    "ring": { "decals": [ { "texture": "decals/ring.png", "size": 3, "fadeOut": 1, "rotation": [0, 360] } ] },
+    "blot": { "decals": [ { "texture": "overlays/splash.png", "size": 1.2, "lifetime": 300, "fadeOut": 5, "rotation": [0, 360], "roughness": 0.2 } ] }
+  }
+}

@@ -15,7 +15,8 @@ internal sealed partial class JournalEntry
     private const int BucketCells = 32;
 
     private Dictionary<(int X, int Y, int Z), List<int>>? _buckets;
-    private int _bucketed;  // Cells[0.._bucketed) are in _buckets (Cells only grows: AddCells is its one writer)
+    private int _bucketed;  // Cells[0.._bucketed) are in _buckets (Cells only grows where it is indexed: AddCells is its one
+    // writer; DropCells is for a reversal's Literal record, which composes nothing and so is never indexed)
     private List<int>? _candidates;
 
     // The indices of the patches whose box shares a bucket with box, ascending and once each; null: scan every patch.

@@ -36,5 +36,7 @@
     <Compile Include="../../../mods/tests/labbot-test/Replies.cs" Link="LabBotReplies.cs" />
     <!-- The late-call check (HandshakePropertyTests): a late call reads nothing and changes nothing. -->
     <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
+    <!-- Links skip on a Windows account that cannot make them (DirHashTests). -->
+    <Compile Include="../Kiln.Host.Tests/TestLinks.cs" Link="Shared/TestLinks.cs" />
   </ItemGroup>
 </Project>

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // kiln.render v7's world faces, the pure core (faces_core.h, 0.2.0-dev.32.16): argument checks, limits and refusals, the
 // ends (release, owner, world), batching into draws, the per-frame face budget, the view culling, the back-face and depth
-// math the shaders mirror, the depth tap's command and layout checks, the capability rows. Linux host only: no game, GPU
-// or Wine.
+// math the shaders mirror, rings (their options, records, bounds and what they say when they cannot draw), the depth tap's
+// command and layout checks, the capability rows. Linux host only: no game, GPU or Wine.
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -98,7 +98,7 @@ static void arguments() {
     d.size = 32;  // short
     CHECK(kfaces::read_options(&d, &o) == KILN_ERR_INVALID_ARGUMENT);
     d = batch_desc();
-    d.flags = 4;  // unknown flag
+    d.flags = 8;  // unknown flag
     CHECK(kfaces::read_options(&d, &o) == KILN_ERR_INVALID_ARGUMENT);
     d = batch_desc();
     d.depth_mode = 3;
@@ -418,6 +418,147 @@ static void math() {
     CHECK(tx == 853 && ty == 480);
 }
 
+// Rings on the scene (KILN_RENDER_FACES_RINGS, 0.2.0-dev.33.27): batches with KilnRenderRing records.
+static KilnRenderFaceBatch ring_desc(double x = 0, double y = 0, double z = 0) {
+    KilnRenderFaceBatch b{};
+    b.size = sizeof b;
+    b.flags = KILN_RENDER_FACES_RINGS;
+    b.origin[0] = x;
+    b.origin[1] = y;
+    b.origin[2] = z;
+    return b;  // depth_mode TESTED, no bias, no occluded alpha
+}
+static KilnRenderFace ring(float x, float y, float z, float radius, float width = 2, float fill = 0) {
+    KilnRenderRing r{};
+    r.center[0] = x;
+    r.center[1] = y;
+    r.center[2] = z;
+    r.radius = radius;
+    r.width = width;
+    r.fill = fill;
+    r.rgba = 0x40FF80C0u;
+    KilnRenderFace f;
+    std::memcpy(&f, &r, sizeof f);
+    return f;
+}
+
+static void rings() {
+    // the vertex input of the faces' pipeline reads a ring's record: centre, (radius, width, fill), (reserved), colour
+    CHECK(sizeof(KilnRenderRing) == 40 && offsetof(KilnRenderRing, center) == offsetof(KilnRenderFace, corner) &&
+          offsetof(KilnRenderRing, radius) == offsetof(KilnRenderFace, edge_u) && offsetof(KilnRenderRing, width) == 16 &&
+          offsetof(KilnRenderRing, fill) == 20 && offsetof(KilnRenderRing, reserved) == offsetof(KilnRenderFace, edge_v) &&
+          offsetof(KilnRenderRing, rgba) == offsetof(KilnRenderFace, rgba));
+
+    // options: what means nothing for a ring is refused, not ignored
+    kfaces::Options o;
+    KilnRenderFaceBatch d = ring_desc(1, 2, 3);
+    d.flags |= KILN_RENDER_FACES_HIDDEN;
+    d.priority = -4;
+    CHECK(kfaces::read_options(&d, &o) == KILN_OK && o.rings() && o.priority == -4 && o.origin[2] == 3);
+    const auto refused = [&](auto change) {
+        KilnRenderFaceBatch b = ring_desc();
+        change(b);
+        return kfaces::read_options(&b, &o) == KILN_ERR_INVALID_ARGUMENT;
+    };
+    CHECK(refused([](auto& b) { b.flags |= KILN_RENDER_FACES_CULL_BACK; }));
+    CHECK(refused([](auto& b) { b.depth_mode = KILN_RENDER_DEPTH_TESTED_OR_PLAIN; }));
+    CHECK(refused([](auto& b) { b.depth_mode = KILN_RENDER_DEPTH_PLAIN; }));
+    CHECK(refused([](auto& b) { b.occluded_alpha = 0.5f; }));
+    CHECK(refused([](auto& b) { b.depth_bias = 0.1f; }));
+    CHECK(refused([](auto& b) { b.depth_bias_rel = 0.1f; }));
+
+    // records: each value's range
+    const auto valid = [](KilnRenderFace f) { return kfaces::valid_rings(&f, 1); };
+    CHECK(kfaces::valid_rings(nullptr, 0) && !kfaces::valid_rings(nullptr, 1));
+    CHECK(valid(ring(0, 0, 10, 3)) && valid(ring(0, 0, 10, 65536, 256, 1)) && valid(ring(0, 0, 10, 0.01f, 0, 0.5f)));
+    CHECK(!valid(ring(NAN, 0, 10, 3)) && !valid(ring(0, 65537, 10, 3)));
+    CHECK(!valid(ring(0, 0, 10, 0)) && !valid(ring(0, 0, 10, -1)) && !valid(ring(0, 0, 10, NAN)) && !valid(ring(0, 0, 10, 65537)));
+    CHECK(!valid(ring(0, 0, 10, 3, -1)) && !valid(ring(0, 0, 10, 3, 257)) && !valid(ring(0, 0, 10, 3, NAN)));
+    CHECK(!valid(ring(0, 0, 10, 3, 2, -0.1f)) && !valid(ring(0, 0, 10, 3, 2, 1.1f)));
+    KilnRenderFace odd = ring(0, 0, 10, 3);
+    odd.edge_v[1] = 1;  // reserved
+    CHECK(!valid(odd));
+
+    // bounds and culling: the ball, not the record read as a face
+    const KilnRenderFace two[2] = {ring(1, 2, 3, 2), ring(-5, 0, 0, 1)};
+    const kfaces::Bounds bb = kfaces::ring_bounds_of(two, 2);
+    CHECK(bb.any && bb.lo[0] == -6 && bb.hi[0] == 3 && bb.lo[1] == -1 && bb.hi[1] == 4 && bb.lo[2] == -1 && bb.hi[2] == 5);
+    CHECK(!kfaces::ring_bounds_of(nullptr, 0).any);
+    kfaces::Core core;
+    const KilnHandle front = make(core, 1, {ring(0, 0, 10, 2)}, drawing(), ring_desc());
+    const KilnHandle behind = make(core, 1, {ring(0, 0, -10, 2)}, drawing(), ring_desc());
+    const KilnHandle around = make(core, 1, {ring(0, 0, -3, 5)}, drawing(), ring_desc());  // its centre behind the camera, the camera inside the ball
+    const KilnHandle face_batch = make(core, 1, faces(3), drawing());
+    kfaces::Plan p = core.plan(frame_in());
+    CHECK(draw_of(p, front) && draw_of(p, front)->test && draw_of(p, front)->opt.rings() && !draw_of(p, behind) && draw_of(p, around));
+    CHECK(draw_of(p, face_batch) && !draw_of(p, face_batch)->opt.rings());
+    core.drawn(p, 5);
+    CHECK(info_of(core, front).drawn == 1 && info_of(core, front).tested == 1 && !*info_of(core, front).detail);
+    CHECK(core.wants_depth());
+
+    // a batch keeps its kind, and set_faces checks the records of that kind
+    kfaces::Options as_faces, as_rings;
+    d = batch_desc();
+    CHECK(kfaces::read_options(&d, &as_faces) == KILN_OK);
+    d = ring_desc(7, 0, 0);
+    CHECK(kfaces::read_options(&d, &as_rings) == KILN_OK);
+    CHECK(core.set_options(front, as_faces) == KILN_ERR_INVALID_ARGUMENT && core.set_options(face_batch, as_rings) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(info_of(core, front).version == 0 && core.find_const(front)->opt.rings() && !core.find_const(face_batch)->opt.rings());
+    CHECK(core.set_options(front, as_rings) == KILN_OK && core.find_const(front)->opt.origin[0] == 7);
+    const KilnRenderFace square = face(0, 0, 10), round = ring(0, 0, 12, 3);
+    CHECK(core.set_faces(front, &square, 1) == KILN_ERR_INVALID_ARGUMENT);  // as a ring: a set value in reserved
+    CHECK(core.set_faces(front, &round, 1) == KILN_OK && core.find_const(front)->data->bounds.lo[2] == 9);
+
+    // no scene depth: rings are not drawn and say why; faces that may go untested still draw
+    p = core.plan(frame_in(false));
+    CHECK(!draw_of(p, front) && draw_of(p, face_batch));
+    core.drawn(p, 6);
+    KilnRenderFaceInfo i = info_of(core, front);
+    CHECK(i.state == KILN_RENDER_FACES_LIVE && i.drawn == 0 && i.why_not == KILN_RENDER_FACES_SHOWN_NO_DEPTH && std::strstr(i.detail, "no scene depth"));
+    // ... with the true reason, not always the upscaler
+    char why[128];
+    kfaces::DepthState ds;
+    const auto says = [&](bool objects, const char* skip, const char* want) {
+        kfaces::no_depth_why(objects, ds, skip, why);
+        core.drawn(p, 6, {}, why);
+        return std::strstr(info_of(core, front).detail, want) && !*info_of(core, face_batch).detail;
+    };
+    CHECK(says(true, "", "sigdb feature"));
+    ds.feature = true;
+    CHECK(says(true, "the game's anti-aliasing does not upscale", "does not upscale") && says(true, "", "last two frames") && says(false, "x", "Vulkan objects"));
+    ds.faulted = true;
+    CHECK(says(true, "x", "the depth tap stopped"));
+    std::snprintf(ds.why, sizeof ds.why, "a fault in the game's DeclareUse");
+    CHECK(says(true, "x", "DeclareUse"));
+    kfaces::FrameIn blind = frame_in();
+    blind.camera = false;
+    core.drawn(core.plan(blind), 6);
+    CHECK(info_of(core, front).why_not == KILN_RENDER_FACES_SHOWN_NO_CAMERA && std::strstr(info_of(core, front).detail, "camera"));
+    core.drawn(p, 6);
+    CHECK(info_of(core, face_batch).drawn == 3 && !*info_of(core, face_batch).detail);
+    // no pipeline for rings: the same, and the faces of that frame are drawn
+    d = ring_desc();
+    CHECK(kfaces::read_options(&d, &as_rings) == KILN_OK && core.set_options(front, as_rings) == KILN_OK);
+    p = core.plan(frame_in());
+    CHECK(draw_of(p, front) && draw_of(p, face_batch));
+    core.drawn(p, 7, {front, around});
+    i = info_of(core, front);
+    CHECK(i.state == KILN_RENDER_FACES_LIVE && i.drawn == 0 && i.tested == 0 && i.why_not == KILN_RENDER_FACES_SHOWN_GPU && std::strstr(i.detail, "pipeline"));
+    CHECK(info_of(core, face_batch).drawn == 3 && info_of(core, face_batch).why_not == KILN_RENDER_FACES_SHOWN_ALL && !*info_of(core, face_batch).detail);
+    core.drawn(core.plan(frame_in()), 8);  // and the words go once it draws
+    CHECK(info_of(core, front).drawn == 1 && !*info_of(core, front).detail);
+    // hidden or empty: said at once, without a frame (none is drawn while no batch wants one), and no old words with it
+    core.drawn(core.plan(frame_in(false)), 9);
+    CHECK(info_of(core, front).why_not == KILN_RENDER_FACES_SHOWN_NO_DEPTH && *info_of(core, front).detail);
+    d = ring_desc();
+    d.flags |= KILN_RENDER_FACES_HIDDEN;
+    CHECK(kfaces::read_options(&d, &as_rings) == KILN_OK && core.set_options(front, as_rings) == KILN_OK);
+    i = info_of(core, front);
+    CHECK(i.why_not == KILN_RENDER_FACES_SHOWN_HIDDEN && i.drawn == 0 && !*i.detail && i.state == KILN_RENDER_FACES_LIVE);
+    CHECK(core.set_faces(face_batch, nullptr, 0) == KILN_OK && info_of(core, face_batch).why_not == KILN_RENDER_FACES_SHOWN_EMPTY);
+    CHECK(core.release(front) == KILN_OK && info_of(core, front).why_not == KILN_RENDER_FACES_SHOWN_ENDED && *info_of(core, front).detail);
+}
+
 static void depth_tap() {
     // the layout read from sigdb: every name, sane values; anything missing or odd holds the depth with a reason
     kfaces::TapLayout l;
@@ -529,6 +670,7 @@ int main() {
     batching_and_budget();
     culling();
     math();
+    rings();
     depth_tap();
     capability_rows();
     std::printf("faces_test: %d checks, %d failures\n", checks, failures);

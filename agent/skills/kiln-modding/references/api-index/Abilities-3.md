@@ -1,5 +1,13 @@
 # Abilities (Kiln.Abilities): part 3 of 3
 
+## ImpactRef — A running Impact program instance: the game's impact id, its program, the entity it runs on and that entity's ImpactHierarchy root (the caster of a player ability...
+- `ImpactRef()`
+- `ImpactRef(uint ImpactId, uint ProgramId, EntityId Self, EntityId Root)`
+- `ImpactId { get; init; } -> uint` — The game's id of the instance.
+- `ProgramId { get; init; } -> uint` — The id of the instance's program (FNV-1a of its GUID's bytes).
+- `Root { get; init; } -> EntityId` — The entity's ImpactHierarchy root: the caster of a player ability; none when it has none.
+- `Self { get; init; } -> EntityId` — The entity the program runs on.
+
 ## ImpactReleasedEvent `0.2.56` — Kiln put an instance on the game's end list for a mod: a track's clean-up (`ImpactReleasedEvent.Track` is that tracker) or a mod's `Impacts.Release`...
 - `Instance { get; } -> ImpactInstanceInfo` — The instance when Kiln ended it.
 - `Step { get; } -> ulong` — The step it was ended in.

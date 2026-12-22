@@ -118,7 +118,7 @@ normalized, a scale of 0 or less as 1, a non-finite offset as 0); `Info` answers
   its effects go with the world) or its lifetime (reason `Finished`; 60 s for a one-shot without one, as the server has no VFX to
   ask its length), then `Stopped` for 60 s, then `None`, as kiln.vfx keeps an ended handle. A `Stop` after the end keeps its reason. The game's side (`FxHandle`, `Instance`, `Thread`, `Attached`, `Unmatched`, `StartDelay`) is
   each client's own: 0, false or null. A one-shot's `Lifetime` is null. The record is the one `TryGet` reads, with the same bound:
-  past 2,048 records the ended ones go first, so one may read `None` before its 60 s are up. A late call from a mod that has
+  past 32,768 records the ended ones go first, so one may read `None` before its 60 s are up. A late call from a mod that has
   unloaded reads `None` and null; another mod sees its effects stopped. `Info` and `State` work on any thread.
 
 `Vfx.IsPreloaded(vfx)` says kiln.vfx took a `Vfx.Preload` of it in this process. kiln.vfx takes each VFX's preload once and never
@@ -285,8 +285,8 @@ guard turns off and the game runs as vanilla, and kiln.vfx plays nothing, since 
 | The game's particle binding list is not one Kiln knows | `vfx: this game build changed the particle bindings (…): mod particles are off until Kiln is updated; game VFX still work`. Kiln's VFX are treated as unknown; game VFX and the guard are unaffected ([vfx-cook.md](vfx-cook.md#binding-layouts)). Clients 26430625, 27054636, 27063612 and 27093864 are known (since 0.2.0-dev.32.11; 32.10 refused 27054636 and 27063612) |
 
 ## The resource budget (since 0.2.0-dev.29)
-The game's VFX system holds a fixed number of VFX resources: its count limit, 2,048 on the game client 26430625, of which the
-game's own 1,575 leave 473 for all mods together. One more than the limit aborts the game, so Kiln's builder refuses a mod that
+The game's VFX system holds a fixed number of VFX resources: its count limit, 2,048 on the game client 27410447, of which the
+game's own 1,611 leave 437 for all mods together. Effect meshes share a fixed memory too: about 20 KB for all mods together there. One more than the limit aborts the game, so Kiln's builder refuses a mod that
 would not fit, at the start ([vfx-cook.md](vfx-cook.md)). A mod can read what is left and define a VFX with an answer:
 
 ```csharp

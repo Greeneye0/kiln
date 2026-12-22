@@ -305,6 +305,11 @@ its last worker (a fault, then its replacement could not start) `kiln.log` says 
 tasks that wait, and once again when a retried start brings a worker back. While a task runs its worker's thread
 description is `<mod>/<task>`.
 
+Since 0.2.0-dev.33.27 a server world that takes no new step for 5 s while a mod's task has been running for about that long
+gets one warning, `tick: no server step for 5 s (the last one is step N) while a mod's task runs: <mod>/<task> (task 0x..,
+for 47 s)`, with up to four tasks, the oldest first. It is said once per standstill, by a native thread that a garbage
+collection never stops. It names what runs, not a proven cause: the game may stand still for a reason of its own.
+
 Since issue #49 the pool is also visible where Kiln already reports performance and crashes:
 
 - **`tick-stats.jsonl`**: on the line of the world that drives the mods (the server world's on a dedicated server and

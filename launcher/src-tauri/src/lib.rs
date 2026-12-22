@@ -30,6 +30,8 @@ pub mod notify;
 pub mod own_files;
 /// The process's data folder: found once, its lock, and the hold while a move runs (dev.26).
 pub mod folder;
+/// One launcher per data folder: a second start hands over to the one that runs.
+pub mod instance;
 /// A window that can't draw because the page's web process is stuck in fontconfig: the font cache hint (Linux, dev.31.14).
 #[cfg(target_os = "linux")]
 pub mod fonthang;
@@ -73,17 +75,22 @@ pub fn selftest() -> i32 {
     selftest::run(&args)
 }
 
-/// The launcher was started with an nxm:// link (before Tauri, the data folder's gates still closed): hand it to the
-/// running launcher, or another game's link on, or hold it for this one's window. False: exit, the link went to the
-/// running launcher or to another mod manager (commands/nexus.rs).
+/// The launcher was started with an nxm:// link (before Tauri, the data folder's gates still closed): another game's goes
+/// to the mod manager before Kiln (false: exit), one for this game is held for the window (commands/nexus.rs), this
+/// launcher's or the running one's (instance.rs).
 pub fn nxm_entry(url: &str) -> bool {
     commands::nexus::nxm_entry(url)
 }
 
-/// The launcher was started with a kiln:// link (Crucible), before Tauri: hand it to the running launcher or hold it for
-/// this one's window. False: exit, the running launcher takes it (commands/crucible.rs).
-pub fn link_entry(url: &str) -> bool {
-    commands::crucible::link_entry(url)
+/// The launcher was started with a kiln:// link, before Tauri: it is held for the window (commands/crucible.rs), this
+/// launcher's or the running one's (instance.rs).
+pub fn link_entry(url: &str) {
+    commands::crucible::link_entry(url);
+}
+
+/// The app as tauri.conf.json makes it (a release build's version is in there, not in the crate's).
+fn context() -> tauri::Context {
+    tauri::generate_context!()
 }
 
 pub fn run() {
@@ -579,7 +586,7 @@ pub fn run() {
             commands::mcp::mcp_rotate,
             commands::mcp::mcp_confirm_answer
         ]))
-        .build(tauri::generate_context!())
+        .build(context())
         .expect("error while building the Kiln Launcher")
         .run(|app, event| {
             #[cfg(target_os = "macos")]
@@ -594,6 +601,7 @@ pub fn run() {
                 // a clean exit after the page started is no DMA-BUF crash: its start guard goes (render.rs)
                 render::leaving();
                 webproc::leaving();
+                instance::leave();
                 peers::leaving();
                 watch::leaving();
                 // the servers it started keep running: their run records for the next launcher (adopt.rs)

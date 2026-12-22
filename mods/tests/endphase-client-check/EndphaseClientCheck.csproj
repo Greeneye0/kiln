@@ -1,0 +1,23 @@
+<Project>
+  <!-- For a person at the screen, one start for the rows that need a game client: character overlays, ground decals and a
+       second key on an action. Chat commands /look and /decal; the key probe is armed with Ctrl+F12. Its images are made
+       by make_textures.py. Side both: deploy it on the server (or the hosting client) and on every Kiln client.
+       Build: dotnet build mods/tests/endphase-client-check/EndphaseClientCheck.csproj -t:KilnDeploy -p:KilnModsDir=<folder> -->
+  <Import Project="../../../managed/Kiln.Sdk/Sdk/Sdk.props" />
+  <PropertyGroup>
+    <KilnModId>endphase-client-check</KilnModId>
+    <KilnModName>End phase client check</KilnModName>
+    <Version>0.1.0</Version>
+    <Description>Test mod: /look sets character overlays, /decal lays ground decals, Ctrl+F12 arms a hold probe on Escape.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <KilnServices>Visuals;Vfx;Blocks;Chat;Spawn;World;Client;Ui</KilnServices>
+    <KilnSide>both</KilnSide>
+    <KilnClients>mod</KilnClients>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="overlays/**" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="decals/**" CopyToOutputDirectory="PreserveNewest" />
+    <None Remove="make_textures.py" />
+  </ItemGroup>
+  <Import Project="../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />
+</Project>

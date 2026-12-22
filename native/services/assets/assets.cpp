@@ -1178,8 +1178,15 @@ uint32_t KILN_CALL t_carry_scalars(const void* data, size_t offset, size_t lengt
         return 0;
     }
 }
+uint32_t KILN_CALL t_sound_take(const uint8_t* sound_guid) {
+    try {
+        return sound_guid ? store_sound_take(sound_guid) : KILN_ASSETS_SOUND_UNKNOWN;
+    } catch (...) {  // never throws across the table
+        return KILN_ASSETS_SOUND_UNKNOWN;
+    }
+}
 const KilnAssetsInternalApi kInternalTable = {{sizeof(KilnAssetsInternalApi), KILN_ASSETS_INTERNAL_VERSION}, &t_registry_generation,
-                                              &t_carry_now, &t_carry_scalars};
+                                              &t_carry_now, &t_carry_scalars, &t_sound_take};
 
 // The process exits (after the game closed its worlds): carrying stops for good before any game memory goes.
 void KILN_CALL on_unload(void*) { carry_unload(); }

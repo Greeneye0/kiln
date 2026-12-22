@@ -124,7 +124,7 @@ public sealed class RoutineTests : IDisposable
         Assert.Contains("twice", Bad(GoldenWire.Replace("\"format\":1,", "\"format\":1,\"format\":1,")));
         Assert.Contains("duration", Bad(GoldenWire.Replace("{\"kind\":\"inspect\"}", "{\"kind\":\"inspect\",\"duration\":5}")));
         // since 1.0 a goTo or a job names its place and measure, all of them (RoutineTravelTests: the whole documents)
-        Assert.Contains("a goTo takes kind, anchor, radiusMm and heightMm", Bad(GoldenWire.Replace("{\"kind\":\"inspect\"}", "{\"kind\":\"goTo\"}")));
+        Assert.Contains("a goTo takes kind, place, radiusMm and heightMm", Bad(GoldenWire.Replace("{\"kind\":\"inspect\"}", "{\"kind\":\"goTo\"}")));
         Assert.Contains("a job takes kind, station, radiusMm, heightMm and workMinutes", Bad(GoldenWire.Replace("{\"kind\":\"inspect\"}", "{\"kind\":\"job\"}")));
         Assert.Contains("priority", Bad(GoldenWire.Replace("\"priority\":0,", "")));
         Assert.Contains("whole number", Bad(GoldenWire.Replace("\"startMinute\":360", "\"startMinute\":360.5")));
@@ -138,10 +138,10 @@ public sealed class RoutineTests : IDisposable
     [InlineData("""{ "kind": "idle", "duration": 5 }""", "duration")]
     [InlineData("""{ "kind": "roam", "radius": 20 }""", "radius")]
     [InlineData("""{ "kind": "nap" }""", "is not a task")]
-    [InlineData("""{ "kind": "goTo" }""", "a goTo takes kind, anchor, radius and height")]
+    [InlineData("""{ "kind": "goTo" }""", "a goTo takes kind, place, radius and height")]
     [InlineData("""{ "kind": "job" }""", "a job takes kind, station, radius, height (metres) and minutes")]
-    [InlineData("""{ "kind": "goTo", "anchor": "market", "radius": 3, "height": 1, "minutes": 5 }""", "a goTo takes kind, anchor, radius and height")]
-    [InlineData("""{ "kind": "idle", "anchor": "market" }""", "a task takes no \"anchor\"")]
+    [InlineData("""{ "kind": "goTo", "place": "market", "radius": 3, "height": 1, "minutes": 5 }""", "a goTo takes kind, place, radius and height")]
+    [InlineData("""{ "kind": "idle", "place": "market" }""", "a task takes no \"place\"")]
     [InlineData("""{ "kind": "idle", "note": "x" }""", "not part of a task")]
     [InlineData("""{ }""", "needs a kind")]
     [InlineData("\"idle\"", "a task is an object")]

@@ -6,19 +6,32 @@ namespace Kiln;
 /// <summary>An actor sequence a mod declared with <see cref="ActorAnimations.DefineSequence"/>, as
 /// <see cref="ActorAnimations.FindSequence"/> reads it back: the declaration in the terms it took, and whether the game
 /// serves the sequence. Since 1.0.</summary>
-/// <param name="Mod">The declaring mod's id (the <see cref="BootContext"/>'s mod).</param>
-/// <param name="Name">The sequence's name, as declared: what <see cref="ActorAnimations.Play"/> takes.</param>
-/// <param name="State">The actor's animation state it plays, as declared.</param>
-/// <param name="Duration">How long it plays, as declared. The game runs it for whole 60 Hz ticks, rounded up (101 ms runs
-/// 7 ticks, about 117 ms).</param>
-/// <param name="Served">True: the game serves the sequence in the running server world, so <see cref="ActorAnimations.Play"/>
-/// can request it. False: it does not (<paramref name="Reason"/> says why, in the words <see cref="ActorAnimations.Play"/>
-/// refuses with). Null: Kiln cannot ask here: the game's answer is read on the authoritative server tick, outside a world
-/// program, while a server world runs; on a client, on another thread and before the world runs it is null.</param>
-/// <param name="Reason">Null when served; otherwise why it is not served, or why Kiln cannot ask here.</param>
 [AnyThread]
-public sealed record ActorSequenceInfo(string Mod, string Name, Guid State, TimeSpan Duration, bool? Served, string? Reason)
+public sealed record ActorSequenceInfo
 {
+    /// <summary>The declaring mod's id (the <see cref="BootContext"/>'s mod).</summary>
+    public required string Mod { get; init; }
+
+    /// <summary>The sequence's name, as declared: what <see cref="ActorAnimations.Play"/> takes.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>The actor's animation state it plays, as declared.</summary>
+    public Guid State { get; init; }
+
+    /// <summary>How long it plays, as declared. The game runs it for whole 60 Hz ticks, rounded up (101 ms runs 7 ticks,
+    /// about 117 ms).</summary>
+    public TimeSpan Duration { get; init; }
+
+    /// <summary>True: the game serves the sequence in the running server world, so <see cref="ActorAnimations.Play"/> can
+    /// request it. False: it does not (<see cref="Reason"/> says why, in the words <see cref="ActorAnimations.Play"/>
+    /// refuses with). Null: Kiln cannot ask here: the game's answer is read on the authoritative server tick, outside a
+    /// world program, while a server world runs; on a client, on another thread and before the world runs it is
+    /// null.</summary>
+    public bool? Served { get; init; }
+
+    /// <summary>Null when served; otherwise why it is not served, or why Kiln cannot ask here.</summary>
+    public string? Reason { get; init; }
+
     /// <summary>A readable name made from <see cref="Name"/> (<see cref="DisplayNames.FromDebugName"/>), or the name as it
     /// stands; never empty.</summary>
     public string DisplayName => DisplayNames.FromDebugName(Name) is { Length: > 0 } shown ? shown : Name;
@@ -80,7 +93,15 @@ public static unsafe partial class ActorAnimations
         lock (DeclaredGate)
             if (!Declared.TryGetValue((mod, name), out declared)) return null;
         var (served, reason) = ServedNow(mod, name);
-        return new ActorSequenceInfo(mod, name, declared.State, declared.Duration, served, reason);
+        return new ActorSequenceInfo
+        {
+            Mod = mod,
+            Name = name,
+            State = declared.State,
+            Duration = declared.Duration,
+            Served = served,
+            Reason = reason,
+        };
     }
 
     // Whether the game serves the sequence: kiln.playeranim's sequence_asset, as Play asks it. It answers only on the server

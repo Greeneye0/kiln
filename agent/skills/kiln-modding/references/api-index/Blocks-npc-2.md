@@ -223,21 +223,18 @@ enum: Assigned, ManualSuspended, PendingSpawn, VersionMismatch, Removed
 - `Windows { get; init; } -> IReadOnlyList<RoutineWindow>` — The windows of the day, at most 64.
 
 ## RoutineJob `upcoming` — One job of a station, as its `RoutineStation.Work` gets it.
-- `RoutineJob(Guid Id, uint NpcId, string Station, int Spot, ulong Invocation, bool Replay)`
 - `DisplayName { get; } -> string` — "Job at mill".
 - `Id { get; init; } -> Guid` — The job's id: the same for its replay after a restart.
-- `Invocation { get; init; } -> ulong` — The job task's invocation; 0 on a replay (that task was the earlier session's).
+- `Invocation { get; init; } -> ulong` — The job task's invocation (`RoutineTaskChangedEvent.Invocation`); 0 on a replay (that task was the earlier session's).
 - `NpcId { get; init; } -> uint` — The villager.
 - `Replay { get; init; } -> bool` — The effect began before a restart (or the station's mod's reload) and did not end: it may already be in the world.
-- `Spot { get; init; } -> int` — The index of the spot he worked at.
+- `Spot { get; init; } -> int` — The index in `RoutineStation.Spots` of the spot he worked at.
 - `Station { get; init; } -> string` — The station's name.
 
 ## RoutineJobOutcome `upcoming` — How a job ends (`RoutineStation.Work`, `Routines.SettleJob`).
 enum: Done, Failed, NoIngredients, NoOutputSpace
 
 ## RoutinePlace `upcoming` — A place of a villager as `Routines.SetPlace` or `Routines.SetPlace` set it (`Routines.PlaceOf`): a point, or the entity it follows.
-- `RoutinePlace()`
-- `RoutinePlace(WorldPosition? At, EntityId Target)`
 - `At { get; init; } -> WorldPosition?` — The point it was set to; null when it follows an entity.
 - `DisplayName { get; } -> string` — "Point (10.0, 0.0, 5.0)" or "Follows entity 42".
 - `Target { get; init; } -> EntityId` — The entity it follows, as SetPlace took it; `EntityId.None` for a point.
@@ -268,7 +265,7 @@ enum: Done, Failed, NoIngredients, NoOutputSpace
 - `static RemoveStation(string name) -> bool` `upcoming` — Takes the calling mod's station `name` away: its villagers' jobs end without their effect (a job whose effect has...
 - `static Resume(Villager npc) -> Task<RoutineResult>` — Ends the suspension a manual command put on `npc`'s routine: it decides again at the villager's next decision...
 - `static SetPlace(Villager npc, string name, EntityId target) -> void` `upcoming` — Sets the place `name` of `npc` to follow an entity: a player, a creature, another villager.
-- `static SetPlace(Villager npc, string name, WorldPosition at) -> void` `upcoming` — Sets the place `name` of `npc` for the calling mod's routine: its `GoToTask` windows that name it as their anchor...
+- `static SetPlace(Villager npc, string name, WorldPosition at) -> void` `upcoming` — Sets the place `name` of `npc` for the calling mod's routine: its `GoToTask` windows that name it as their place...
 - `static SettleJob(Villager npc, ulong invocation, RoutineJobOutcome outcome) -> bool` `upcoming` — Settles the job a villager of the calling mod's routine works at: the job task `invocation`...
 - `static Station(string name) -> RoutineStation?` `upcoming` — The calling mod's station `name` as `Routines.DefineStation` took it (the same spots, needs, room and...
 - `static Stations { get; } -> IReadOnlyDictionary<string, RoutineStation>` `upcoming` — Every station of the calling mod, by name (as `Routines.Station` reads each).

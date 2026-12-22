@@ -9,9 +9,9 @@
 // The canonical document has its properties in ordinal order, integers as decimal digits, no whitespace; the hash is the
 // SHA-256 of its UTF-8 bytes in lower-case hex. The key and the hash itself are not part of it: a rename with Was keeps
 // the hash. The owner is never in the JSON: kiln.routines takes it from the caller.
-// Since 1.0 a window's task may travel: {"kind":"goTo","anchor":"market","radiusMm":3000,"heightMm":1500} and
+// Since 1.0 a window's task may travel: {"kind":"goTo","place":"market","radiusMm":3000,"heightMm":1500} and
 // {"kind":"job","station":"mill","radiusMm":2000,"heightMm":1500,"workMinutes":30} (whole millimetres and minutes on the
-// wire; metres and minutes in data and code), canonically {"anchor":..,"heightMm":..,"kind":"goTo","radiusMm":..} and
+// wire; metres and minutes in data and code), canonically {"heightMm":..,"kind":"goTo","place":..,"radiusMm":..} and
 // {"heightMm":..,"kind":"job","radiusMm":..,"station":..,"workMinutes":..}. The other kinds' documents are unchanged.
 using System.Buffers;
 using System.Security.Cryptography;
@@ -56,7 +56,7 @@ internal static class RoutineKinds
     /// <summary>A task as a window of a plan (the window's times are the caller's).</summary>
     public static PlanWindow Window(int start, int end, bool allDay, int priority, RoutineTask task) => task switch
     {
-        GoToTask g => new PlanWindow(start, end, allDay, priority, RoutineKind.GoTo, g.Anchor ?? "", Millimetres(g.Radius) ?? 0, Millimetres(g.Height) ?? 0),
+        GoToTask g => new PlanWindow(start, end, allDay, priority, RoutineKind.GoTo, g.Place ?? "", Millimetres(g.Radius) ?? 0, Millimetres(g.Height) ?? 0),
         JobTask j => new PlanWindow(start, end, allDay, priority, RoutineKind.Job, j.Station ?? "", Millimetres(j.Radius) ?? 0, Millimetres(j.Height) ?? 0, j.Minutes),
         _ => new PlanWindow(start, end, allDay, priority, Of(task)),
     };
@@ -64,8 +64,8 @@ internal static class RoutineKinds
     /// <summary>A window's task as the record (a travel window's from its members).</summary>
     public static RoutineTask TaskOf(in PlanWindow w) => w.Task switch
     {
-        RoutineKind.GoTo => new GoToTask(w.Place, w.RadiusMm / 1000.0, w.HeightMm / 1000.0),
-        RoutineKind.Job => new JobTask(w.Place, w.RadiusMm / 1000.0, w.HeightMm / 1000.0, w.WorkMinutes),
+        RoutineKind.GoTo => new GoToTask { Place = w.Place, Radius = w.RadiusMm / 1000.0, Height = w.HeightMm / 1000.0 },
+        RoutineKind.Job => new JobTask { Station = w.Place, Radius = w.RadiusMm / 1000.0, Height = w.HeightMm / 1000.0, Minutes = w.WorkMinutes },
         var k => Task(k),
     };
 
@@ -104,7 +104,7 @@ internal static class RoutineKinds
 }
 
 // { "kind": "idle" }: nothing else; a duration or a radius is refused, never ignored. Since 1.0 { "kind": "goTo",
-// "anchor": "market", "radius": 3, "height": 1.5 } and { "kind": "job", "station": "mill", "radius": 2, "height": 1.5,
+// "place": "market", "radius": 3, "height": 1.5 } and { "kind": "job", "station": "mill", "radius": 2, "height": 1.5,
 // "minutes": 30 }: every member of its kind, once.
 internal sealed class RoutineTaskConverter : JsonConverter<RoutineTask>
 {
@@ -120,13 +120,13 @@ internal sealed class RoutineTaskConverter : JsonConverter<RoutineTask>
             if (p.Name == "kind" && kind != null) throw new JsonException("a task takes kind only once");
             if (p.Name == "kind" && p.Value.ValueKind == JsonValueKind.String) kind = p.Value.GetString();
             else if (p.Name == "kind") throw new JsonException("a task's kind is a name: \"idle\"");
-            else if (p.Name is "anchor" or "station" && p.Value.ValueKind == JsonValueKind.String && place == null) (place, placeName) = (p.Value.GetString(), p.Name);
+            else if (p.Name is "place" or "station" && p.Value.ValueKind == JsonValueKind.String && place == null) (place, placeName) = (p.Value.GetString(), p.Name);
             else if (p.Name is "radius" && p.Value.ValueKind == JsonValueKind.Number && radius == null) radius = p.Value.GetDouble();
             else if (p.Name is "height" && p.Value.ValueKind == JsonValueKind.Number && height == null) height = p.Value.GetDouble();
             else if (p.Name is "minutes" && p.Value.ValueKind == JsonValueKind.Number && minutes == null)
                 minutes = p.Value.TryGetInt32(out var m) ? m : throw new JsonException("a job's minutes are a whole number");
-            else if (p.Name is "duration" or "seconds" or "radius" or "range" or "height" or "minutes" or "anchor" or "station")
-                throw new JsonException($"\"{p.Name}\" is not a value of this task (or it is there twice): how long an idle lasts and how far a roam goes are the villager's own; a goTo takes anchor, radius and height; a job station, radius, height and minutes");
+            else if (p.Name is "duration" or "seconds" or "radius" or "range" or "height" or "minutes" or "place" or "station")
+                throw new JsonException($"\"{p.Name}\" is not a value of this task (or it is there twice): how long an idle lasts and how far a roam goes are the villager's own; a goTo takes place, radius and height; a job station, radius, height and minutes");
             else throw new JsonException($"\"{p.Name}\" is not part of a task; it takes kind");
         }
         if (kind == null) throw new JsonException("a task needs a kind");
@@ -135,11 +135,11 @@ internal sealed class RoutineTaskConverter : JsonConverter<RoutineTask>
             return place == null && radius == null && height == null && minutes == null ? RoutineKinds.Task(k)
                 : throw new JsonException($"a task takes no \"{placeName ?? (radius != null ? "radius" : height != null ? "height" : "minutes")}\" in this version: how long an idle lasts and how far a roam goes are the villager's own");
         if (k == RoutineKind.GoTo)
-            return placeName == "anchor" && radius != null && height != null && minutes == null
-                ? new GoToTask(place!, radius.Value, height.Value)
-                : throw new JsonException("a goTo takes kind, anchor, radius and height (metres), all of them");
+            return placeName == "place" && radius != null && height != null && minutes == null
+                ? new GoToTask { Place = place!, Radius = radius.Value, Height = height.Value }
+                : throw new JsonException("a goTo takes kind, place, radius and height (metres), all of them");
         return placeName == "station" && radius != null && height != null && minutes != null
-            ? new JobTask(place!, radius.Value, height.Value, minutes.Value)
+            ? new JobTask { Station = place!, Radius = radius.Value, Height = height.Value, Minutes = minutes.Value }
             : throw new JsonException("a job takes kind, station, radius, height (metres) and minutes, all of them");
     }
 
@@ -150,7 +150,7 @@ internal sealed class RoutineTaskConverter : JsonConverter<RoutineTask>
         switch (v)
         {
             case GoToTask g:
-                w.WriteString("anchor", g.Anchor);
+                w.WriteString("place", g.Place);
                 w.WriteNumber("radius", g.Radius);
                 w.WriteNumber("height", g.Height);
                 break;
@@ -220,7 +220,7 @@ internal sealed class RoutinePlan
         {
             var w = windows[i];
             if (!RoutineKinds.Travels(w.Task)) continue;
-            var place = w.Task == RoutineKind.GoTo ? "anchor" : "station";
+            var place = w.Task == RoutineKind.GoTo ? "place" : "station";
             if (!RoutineIdentity.IsLocal(w.Place ?? "")) return ($"windows[{i}].task.{place}", $"\"{w.Place}\" is not a local name (letters, digits, '-', '_', '.')");
             if (w.RadiusMm < 1) return ($"windows[{i}].task.radius", "is not more than 0 and at most 2147483.647 metres");
             if (w.HeightMm < 1) return ($"windows[{i}].task.height", "is not more than 0 and at most 2147483.647 metres");
@@ -346,15 +346,15 @@ internal sealed class RoutinePlan
         {
             if (canonical)
             {
-                w.WriteString("anchor", x.Place);
                 w.WriteNumber("heightMm", x.HeightMm);
                 w.WriteString("kind", "goTo");
+                w.WriteString("place", x.Place);
                 w.WriteNumber("radiusMm", x.RadiusMm);
             }
             else
             {
                 w.WriteString("kind", "goTo");
-                w.WriteString("anchor", x.Place);
+                w.WriteString("place", x.Place);
                 w.WriteNumber("radiusMm", x.RadiusMm);
                 w.WriteNumber("heightMm", x.HeightMm);
             }
@@ -447,7 +447,7 @@ internal sealed class RoutinePlan
             switch (p.Name)
             {
                 case "kind": kind = Str(p.Value, $"{what}.kind"); break;
-                case "anchor" or "station": place = Str(p.Value, $"{what}.{p.Name}"); placeName = p.Name; break;
+                case "place" or "station": place = Str(p.Value, $"{what}.{p.Name}"); placeName = p.Name; break;
                 case "radiusMm": radius = Int(p.Value, $"{what}.radiusMm"); break;
                 case "heightMm": height = Int(p.Value, $"{what}.heightMm"); break;
                 case "workMinutes": work = Int(p.Value, $"{what}.workMinutes"); break;
@@ -459,8 +459,8 @@ internal sealed class RoutinePlan
         if (!RoutineKinds.Travels(k))
             return seen.Count == 1 ? k : throw new FormatException($"{what}: a task takes kind and nothing else");
         var go = k == RoutineKind.GoTo;
-        if (radius is null || height is null || placeName != (go ? "anchor" : "station") || (go ? work != null || seen.Count != 4 : work is null || seen.Count != 5))
-            throw new FormatException(go ? $"{what}: a goTo takes kind, anchor, radiusMm and heightMm, all of them"
+        if (radius is null || height is null || placeName != (go ? "place" : "station") || (go ? work != null || seen.Count != 4 : work is null || seen.Count != 5))
+            throw new FormatException(go ? $"{what}: a goTo takes kind, place, radiusMm and heightMm, all of them"
                                          : $"{what}: a job takes kind, station, radiusMm, heightMm and workMinutes, all of them");
         if (radius < 1) throw new FormatException($"{what}.radiusMm is not 1 to 2147483647");
         if (height < 1) throw new FormatException($"{what}.heightMm is not 1 to 2147483647");

@@ -225,20 +225,23 @@ public static partial class Build
     private static uint AskZones(EntityId actor, WorldPosition low, WorldPosition high, GameplayActions actions) =>
         OfflineSiteDenial?.Invoke(actor, low, high, actions) ?? Gameplay.ZoneInBox(actor, low, high, actions);
 
-    // RespectZones for the props one edit places one at a time, asked before its first write: the zone that refuses one of
-    // them (uint.MaxValue: it cannot be decided, also on a server with no zone check), else 0. Each box is kiln.build's own
-    // for a prop (props.cpp: half a metre round its position).
-    internal static uint ZoneOfProps(EntityId actor, IEnumerable<WorldPosition> positions)
+    // RespectZones for one box: the zone that denies one of the actions there (uint.MaxValue: it cannot be decided, also on
+    // a server with no zone check), else 0. Asked 1 cm inward, as kiln.build asks (policy.cpp).
+    internal static uint ZoneRefusing(EntityId actor, WorldPosition low, WorldPosition high, GameplayActions actions)
     {
-        try
-        {
-            foreach (var p in positions)
-            {
-                var (low, high) = Inward(new(p.X - .5, p.Y - .5, p.Z - .5), new(p.X + .5, p.Y + .5, p.Z + .5));
-                if (AskZones(actor, low, high, GameplayActions.Build) is var zone and not 0) return zone;
-            }
-        }
-        catch (KilnUnavailableException) { return uint.MaxValue; }  // the native refuses such a prop then too
+        var (a, b) = Inward(low, high);
+        try { return AskZones(actor, a, b, actions); }
+        catch (KilnUnavailableException) { return uint.MaxValue; }  // the native refuses such an edit then too
+    }
+
+    // RespectZones for the props one edit places or removes one at a time, asked before its first write: the zone that
+    // refuses one of them (uint.MaxValue: it cannot be decided), else 0. Each box is kiln.build's own for a prop
+    // (props.cpp: half a metre round its position).
+    internal static uint ZoneOfProps(EntityId actor, IEnumerable<WorldPosition> positions, GameplayActions actions = GameplayActions.Build)
+    {
+        foreach (var p in positions)
+            if (ZoneRefusing(actor, new(p.X - .5, p.Y - .5, p.Z - .5), new(p.X + .5, p.Y + .5, p.Z + .5), actions) is var zone and not 0)
+                return zone;
         return 0;
     }
 

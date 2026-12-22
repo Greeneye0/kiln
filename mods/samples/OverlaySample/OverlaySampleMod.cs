@@ -38,7 +38,7 @@ public sealed class OverlaySampleMod : Mod
         {
             var layers = Visuals.OverlaysOf(player);   // bottom to top
             c.Reply(layers.Count == 0 ? "nothing is on you" : string.Join(", ",
-                layers.Select(l => string.Create(CultureInfo.InvariantCulture, $"{l.Owner} {l.Key} {l.CurrentStrength:0.00}"))));
+                layers.Select(l => string.Create(CultureInfo.InvariantCulture, $"{l.DisplayName} {l.CurrentStrength:0.00}"))));
         }
         else if (what == "clean")
         {

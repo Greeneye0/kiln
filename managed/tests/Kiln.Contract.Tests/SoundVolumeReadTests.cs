@@ -468,6 +468,71 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
         }
     }
 
+    // 0.2.0-dev.33.27 lets a client play a cue below pitch 1 for 1 / its lowest pitch times its length before it ends it. The
+    // server counts the same, or it would lose the sound (and its stop at the mod's unload) while clients still hear it.
+    [Fact]
+    public void A_relayed_one_shot_with_a_low_pitch_counts_as_playing_as_long_as_the_clients_let_it()
+    {
+        ClientIn(null);
+        NoAudio();
+        SoundId slow = SoundId.Of("6b1f0c55-0a4e-4d38-9d55-2f7f1d0a0b14"), plain = SoundId.Of("6b1f0c55-0a4e-4d38-9d55-2f7f1d0a0b15");
+        Swap(typeof(Lengths), nameof(Lengths.PitchOf), (Func<Guid, (double, double)?>)(cue => cue == slow.Cue ? (0.6, 0.1) : null));
+        Action[] uncook = [Cooked(slow, 10_000), Cooked(plain, 10_000)];
+        try
+        {
+            RelayOpen();
+            var (first, short_) = (Sound.Play2D(slow, 0.5f), Sound.Play2D(plain, 0.5f));
+            AudioRelay.NowOverride = 1010.0;
+            var second = Sound.Play2D(slow, 0.5f);
+            AudioRelay.NowOverride = 1024.9;  // 10 s at pitch 0.5 are 20 s, and a quarter of that on top
+            Assert.Equal(0.5f, Sound.VolumeOf(first));
+            Assert.Null(Sound.VolumeOf(short_));  // over after 12.5 s
+            AudioRelay.NowOverride = 1025.1;
+            Assert.Null(Sound.VolumeOf(first));
+            Assert.Equal(0.5f, Sound.VolumeOf(second));
+            Mod.Retire();
+            Assert.Equal(1, AudioRelay.Queued);  // the second one's stop: the other two are over on every client
+            AudioRelay.Flush();
+        }
+        finally
+        {
+            foreach (var u in uncook) u();
+        }
+    }
+
+    // A dedicated server gets no cue from kiln.assets (sounds and cues are client entries of a mod's assets), so it knows a
+    // cue's pitch from the cook's audio.json only. A package cooked before 1.0 has none there: its cooked length stands.
+    [Fact]
+    public void A_dedicated_server_takes_a_cues_pitch_from_its_audio_json()
+    {
+        ClientIn(null);
+        NoAudio();
+        SoundId slow = new(Guid.NewGuid()), old = new(Guid.NewGuid());
+        var dir = Directory.CreateTempSubdirectory("kiln-pitch-").FullName;
+        Directory.CreateDirectory(Path.Combine(dir, "assets", "cooked"));
+        File.WriteAllText(Path.Combine(dir, "assets", "cooked", "audio.json"), $$"""
+            {"format": 1, "cues": {
+               "slow": {"guid": "{{slow.Cue}}", "durationMs": 10000, "pitch": 0.6, "pitchRandomness": 0.1},
+               "old": {"guid": "{{old.Cue}}", "durationMs": 10000} } }
+            """);
+        try
+        {
+            CookIndex.For("pitches", dir);
+            Assert.Null(Lengths.PitchOf(slow.Cue));
+            RelayOpen();
+            var (first, second) = (Sound.Play2D(slow, 0.5f), Sound.Play2D(old, 0.5f));
+            AudioRelay.NowOverride = 1024.9;  // 10 s at pitch 0.5 are 20 s, and a quarter of that on top
+            Assert.Equal(0.5f, Sound.VolumeOf(first));
+            Assert.Null(Sound.VolumeOf(second));  // over after 12.5 s
+            AudioRelay.NowOverride = 1025.1;
+            Assert.Null(Sound.VolumeOf(first));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
     // Review: a Stop on the tick thread goes out after the sets queued off it before (call order, as the docs say).
     [Fact]
     public void A_relayed_stop_on_the_tick_thread_goes_out_after_the_sets_queued_before_it()

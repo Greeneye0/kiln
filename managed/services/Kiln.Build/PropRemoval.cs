@@ -25,6 +25,9 @@ public enum PropRemoveRefusal
     /// so it was left where it is rather than risk its items. Never for a prop whose template has no inventory by game data
     /// (kiln.gamedata): that one is removed.</summary>
     ItemsUnreadable = 4,
+    /// <summary><see cref="BuildFlags.RespectZones"/>: a protection zone denies the actor breaking there, or the zones could
+    /// not be checked (<see cref="PropRemoveResult.Zone"/>), so the prop was left where it is. Since 1.0.</summary>
+    Zone = 5,
 }
 
 /// <summary>What <see cref="Build.TryRemoveProp"/> did. Since 0.2.0-dev.32.18.</summary>
@@ -39,6 +42,10 @@ public sealed record PropRemoveResult(EntityId Entity, PropRemoveRefusal Refusal
     // why the inventory could not be read (ItemsUnreadable), for Reason
     internal string? Why { get; init; }
 
+    /// <summary>With <see cref="PropRemoveRefusal.Zone"/>: the denying zone, <see cref="uint.MaxValue"/> when the zones
+    /// could not be checked; otherwise 0. Since 1.0.</summary>
+    public uint Zone { get; init; }
+
     /// <summary>The prop was removed (<see cref="Refusal"/> is <see cref="PropRemoveRefusal.None"/>).</summary>
     public bool Ok => Refusal == PropRemoveRefusal.None;
 
@@ -52,6 +59,9 @@ public sealed record PropRemoveResult(EntityId Entity, PropRemoveRefusal Refusal
             $"{DisplayName} holds items ({FilledSlots} {(FilledSlots == 1 ? "slot" : "slots")}), so it was left where it is (BuildOptions.KeepFilledContainers)",
         PropRemoveRefusal.ItemsUnreadable =>
             $"what {DisplayName} holds could not be read ({Why ?? "unknown"}), so it was left where it is (BuildOptions.KeepFilledContainers)",
+        PropRemoveRefusal.Zone when Zone == uint.MaxValue =>
+            $"the protection zones there could not be checked, so {DisplayName} was left where it is",
+        PropRemoveRefusal.Zone => $"a protection zone denies removing {DisplayName} (zone {Zone})",
         _ => Refusal.ToString(),
     };
 
@@ -64,9 +74,10 @@ public sealed record PropRemoveResult(EntityId Entity, PropRemoveRefusal Refusal
 public static partial class Build
 {
     /// <summary>Removes a prop as <see cref="RemoveProp"/> does, and says why when it does not: no such prop, a
-    /// <see cref="BuildEditingEvent"/> handler canceled it, or <see cref="BuildOptions.KeepFilledContainers"/> left a prop
-    /// that holds items (or whose items could not be read). <see cref="RemoveProp"/> answers the same call with
-    /// <see cref="PropRemoveResult.Ok"/>. Since 0.2.0-dev.32.18.</summary>
+    /// <see cref="BuildEditingEvent"/> handler canceled it, <see cref="BuildOptions.KeepFilledContainers"/> left a prop
+    /// that holds items (or whose items could not be read), or (since 1.0) <see cref="BuildFlags.RespectZones"/> refused it.
+    /// <see cref="RemoveProp"/> answers the same call with <see cref="PropRemoveResult.Ok"/>. Since
+    /// 0.2.0-dev.32.18.</summary>
     /// <remarks>With <see cref="BuildOptions.KeepFilledContainers"/> an inventory the game has not set up yet always stays
     /// (<see cref="PropRemoveRefusal.ItemsUnreadable"/>; fail closed, so no items are ever destroyed), although the journal
     /// records nothing for one.</remarks>
@@ -95,6 +106,10 @@ public static partial class Build
         if (info is null) return new(entity, PropRemoveRefusal.NotFound, null, 0);
         var box = new CellBox(CellOf(info.Position).X, CellOf(info.Position).Y, CellOf(info.Position).Z, 1, 1, 1);
         if (!Editing(BuildEditKind.RemoveProp, box, o)) return new(entity, PropRemoveRefusal.Canceled, info, 0);
+        // RespectZones (since 1.0): asked for what a player's own dismantling is checked for, after the editing event, as the
+        // other edits' zone checks come after it
+        if ((o.Flags & BuildFlags.RespectZones) != 0 && ZoneOfProps(o.Actor, [info.Position], GameplayActions.Break) is var zone and not 0)
+            return new(entity, PropRemoveRefusal.Zone, info, 0) { Zone = zone };
         var entry = o.Journal ? Journal.Begin(BuildEditKind.RemoveProp, o) : null;
         if (o.KeepFilledContainers && KeptFilled(info) is { } kept) return kept;
         if (!RemovePropCore(info, entry)) return new(entity, PropRemoveRefusal.NotFound, info, 0);

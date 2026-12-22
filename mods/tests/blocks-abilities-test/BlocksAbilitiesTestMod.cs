@@ -396,7 +396,7 @@ public sealed partial class BlocksAbilitiesTestMod : Mod
         var coneSpell = Content.ItemData.Get($"{Me}.cone-spell")!;
         var placed = Content.Templates.Get($"{Me}.cone-spell.delivery");
         Check(placed != null && coneSpell.Get("equipment.placedEntity").Guid == placed.Guid, "a spell with a cone places the cone: its item's placedEntity");
-        Check(N(coneSpell, "equipment.placedEntityLocalSpawnVelocity.z") == 0, "at no speed");
+        Check(Math.Abs(N(coneSpell, "equipment.placedEntityLocalSpawnVelocity.z") - 0.001) < 1e-6, "at 1 mm a second: with a zero the game takes the staff's 20 m/s");
         Check(Abilities.Programs.Info(BlockIds.Fnv(placed!.Get("Impact.program").Guid)) != null, "and it runs its generated program");
 
         var homing = Content.Templates.Get($"{Me}.homing-spell.projectile")!;

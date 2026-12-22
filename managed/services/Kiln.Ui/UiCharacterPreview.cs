@@ -85,7 +85,7 @@ public sealed unsafe class UiCharacterPreview : IDisposable
     public string DisplayName => Subject is { } id ? $"Character preview of entity {id.Value}" : "Local character preview";
     /// <summary>The current state, also after disposal. Since 0.2.0-dev.32.2.</summary>
     public UiCharacterPreviewState State => (UiCharacterPreviewState)Read().State;
-    /// <summary>Native reason code (0 none, 1 no backend, 2 released, 3 binding changed, 4 owner revoked, 5 backend failed).
+    /// <summary>Native reason code (0 none, 1 no backend, 2 released, 3 binding changed, 4 the mod has unloaded, 5 backend failed).
     /// Since 0.2.0-dev.32.2.</summary>
     public uint Reason => Read().Reason;
     /// <summary>A non-null diagnostic; empty when nothing is wrong. Since 0.2.0-dev.32.2.</summary>
@@ -195,7 +195,7 @@ public static unsafe partial class Ui
     /// nothing until a backend produces a frame. Dispose it when finished; mod unload also disposes it. Create, resize,
     /// inspect and dispose may be called on any thread; engine work belongs to the backend's main-loop stage. A late call
     /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) gets a preview that has already
-    /// Ended, with reason 4 (owner revoked) and the detail "the mod has unloaded" (since 1.0). Since 0.2.0-dev.32.2.</summary>
+    /// Ended, with reason 4 and the detail "the mod has unloaded" (since 1.0). Since 0.2.0-dev.32.2.</summary>
     public static UiCharacterPreview CreateCharacterPreview(int width, int height) => CreatePreview(null, width, height);
 
     /// <summary>Client support for previews of equipped characters. A particular entity still needs to be present
@@ -209,7 +209,7 @@ public static unsafe partial class Ui
     /// skeleton causes <see cref="UiCharacterPreviewState.Failed"/>. A despawn, reused id, changed generation
     /// or template, loss of equipment components, or changed client binding ends the preview.
     /// Each dimension must be 1..4096. Dispose when finished. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
-    /// gets a preview that has already Ended, with reason 4 (owner revoked) and the detail "the mod has unloaded" (since 1.0).
+    /// gets a preview that has already Ended, with reason 4 and the detail "the mod has unloaded" (since 1.0).
     /// Since 0.2.0-dev.33.7.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The entity id is zero or a dimension is outside 1..4096.</exception>
     public static UiCharacterPreview CreateEntityPreview(EntityId subject, int width, int height)

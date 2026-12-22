@@ -106,7 +106,7 @@ public static partial class Creative
 
     /// <summary>Sets how <paramref name="player"/>'s character flies in creative mode (<see cref="PlayerRules.CharacterFlight"/>
     /// on their creative rule set). Refused unless they are in creative mode; the server's <c>rules.json</c>
-    /// (<c>allowCharacterFlight</c>, off by default) and the build's hooks decide whether it takes effect.</summary>
+    /// (<c>allowCharacterFlight</c>, on by default since 0.2.0-dev.33.27) and the build's hooks decide whether it takes effect.</summary>
     [TickThreadOnly]
     public static CreativeResult SetFlight(EntityId player, CharacterFlightMode mode)
     {

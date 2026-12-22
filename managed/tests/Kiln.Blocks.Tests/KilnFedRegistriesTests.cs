@@ -1058,7 +1058,7 @@ public sealed class KilnFedRegistriesTests : IDisposable
         Tick();
         var lookup = PetDeclared.Lookup;
         PetDeclared.Lookup = i => i.Value == 77 ? throw new InvalidOperationException("unavailable") : lookup(i);
-        PetClearance.GameBuild = () => null;
+        PetClearance.BodyOf = _ => Wolf with { WalkerRadius = 0.5 };   // the clearance rows change in the same tick
         _clock += 11;
         Tick();
         Assert.Equal(["mod-b:cat.revive"], Registries.Declared(Costs)!.Ids);
@@ -1156,20 +1156,20 @@ public sealed class KilnFedRegistriesTests : IDisposable
     }
 
     [Fact]
-    public void Another_game_build_a_changed_body_or_no_server_world_is_no_clearance()
+    public void A_changed_body_or_no_server_world_is_no_clearance_and_another_game_build_keeps_the_measured_one()
     {
         Calibrated();
         Define(Pet("mod-a:wolf"), "mod-a");
         Tick();
         Assert.Single(Registries.Declared(Clearance)!.Ids);
-        PetClearance.GameBuild = () => Build + 1;  // a game update: the calibration is for another build
+        PetClearance.GameBuild = () => Build + 1;  // a game update: the same body, so the same measurement, with its build
         _clock += 11;
         Tick();
-        Assert.Empty(Registries.Declared(Clearance)!.Ids);
+        Assert.Equal((long)Build, Registries.Declared(Clearance)!.Get<long>("game:enemy_wildbeast_wolf", "build"));
         PetClearance.GameBuild = () => null;  // the build is not known
         _clock += 11;
         Tick();
-        Assert.Empty(Registries.Declared(Clearance)!.Ids);
+        Assert.Equal((long)Build, Registries.Declared(Clearance)!.Get<long>("game:enemy_wildbeast_wolf", "build"));
         PetClearance.GameBuild = () => Build;
         PetClearance.BodyOf = _ => Wolf with { WalkerRadius = 0.5 };  // the body changed since it was measured
         _clock += 11;
@@ -1215,7 +1215,7 @@ public sealed class KilnFedRegistriesTests : IDisposable
         Assert.Empty(PetClearance.Parse(File1(Profile(game: 4294967296L)), "test", out _));
         _clock += 11;
         Tick();
-        Assert.Empty(Registries.Declared(Clearance)!.Ids);
+        Assert.Equal(4294967295L, Registries.Declared(Clearance)!.Get<long>("game:enemy_wildbeast_wolf", "build"));  // an unknown build keeps it
     }
 
     [Fact]

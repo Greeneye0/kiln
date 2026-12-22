@@ -18,7 +18,7 @@ A hosting client runs authority work on its hosted server tick. A joined client 
 
 ## Compatibility
 
-Package and member ranges use Kiln's existing version rules independently. A local user declares a direct dependency and pins each used member by ID, major, range, kind and complete shape. Absence of an optional provider leaves a reason. Its installed package must still meet its range. Use an adapter if an integration needs an optional provider's CLR types. Never reference such types from a base assembly, even inside a method body.
+Package and member ranges use Kiln's existing version rules independently. A local user declares a direct dependency and pins each used member by ID, major, range, kind and complete shape. Absence of an optional provider leaves a reason. Its installed package must still meet its range. Use an adapter if an integration needs an optional provider's CLR types. Never reference such types from a base assembly, even inside a method body. Kiln's own services are not providers: a contract mod may [refer to all of them](community-libraries.md#what-your-dll-may-use) from Kiln 0.2.0-dev.33.27.
 
 * A mapping-only fix in 2.3.2 leaves the quote and consumer bytes unchanged.
 * A new independent member in 2.4.0 can coexist with an unchanged quote. A consumer accepting 1.x can use 1.2.0 with the same shape.

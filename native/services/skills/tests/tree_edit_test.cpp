@@ -182,6 +182,48 @@ std::vector<Def> section_of(size_t n, const std::map<size_t, uint32_t>& bridges,
     }
     return s;
 }
+
+// kiln#395: a join as the login guard runs it (skills.cpp): the repair before the check, then at every "no" of the check rescue_plan
+// and the check again next step. `answer` is that check: what the game, or another mod, says about the list it is given. Every
+// shadow node of `sg` is learned. The limit of rescues is only there so that one that never ends fails the test.
+struct Join {
+    bool passed = false;
+    int rescues = 0;
+    std::vector<uint32_t> left;  // the listed ids at the end
+};
+template <class Answer>
+Join join_check(const repair::Graph& g, const repair::ShadowGraph* sg, std::vector<uint32_t> ids, Answer&& answer) {
+    const std::vector<uint8_t> lv(ids.size(), 1 << 5);
+    const int n = static_cast<int>(ids.size());
+    auto has = [&](uint32_t) { return sg != nullptr; };
+    auto combined = [&](bool unseen_learned) {
+        return repair::plan_combined(g, sg, sg != nullptr, has, ids.data(), lv.data(), n, unseen_learned);
+    };
+    auto take = [&](const repair::Plan& p) {
+        for (int s : p.strip) ids[s] = 0;
+    };
+    Join j;
+    take(combined(true));
+    for (;;) {
+        j.left.clear();
+        for (uint32_t id : ids)
+            if (id) j.left.push_back(id);
+        if (answer(j.left)) {
+            j.passed = true;
+            return j;
+        }
+        const repair::Plan p = repair::rescue_plan(g, combined(false), ids.data(), lv.data(), n);
+        if (p.strip.empty() || j.rescues >= 100) return j;  // the "no" stands
+        take(p);
+        ++j.rescues;
+    }
+}
+// the game's own walk: every listed node is linked to a root, `theirs` (another mod's own store) being learned too
+bool walk_says_linked(const repair::Graph& g, std::vector<uint32_t> listed, const std::vector<uint32_t>& theirs = {}) {
+    listed.insert(listed.end(), theirs.begin(), theirs.end());
+    const std::vector<uint8_t> lv(listed.size(), 1 << 5);
+    return repair::plan(g, listed.data(), lv.data(), static_cast<int>(listed.size()), false).strip.empty();
+}
 }  // namespace
 
 int main() {
@@ -1178,6 +1220,92 @@ int main() {
         check(!repair::make_graph(native_graph(v.data(), v.size())).unseen, "and not for a game tree of 256 nodes or fewer");
         const json vr = verify(big.data(), big.size(), b.bytes.data(), b.bytes.size(), &b.edited);
         check(vr["ok"].get<bool>(), "verify: " + vr.dump());
+    }
+
+    std::puts("== the check says \"not linked\": only the unlinked nodes go, not the whole tree (kiln#395)");
+    {
+        // the report: 59 learned, 11 of them loose under the new links. 4 are loose whatever the nodes past position 255 are (a chain on
+        // nothing), 7 hang on such a node (FAR, on the root) that nobody has learned.
+        constexpr uint32_t kRootId = 1, kFar = 900, kBridged = 400, kShadow = 0x5001;
+        std::vector<RepairNode> nodes{{kRootId, kRoot, 0, 0, {}}};
+        std::vector<uint32_t> good, certain, unclear;
+        auto chain = [&](std::vector<uint32_t>& out, uint32_t first, int count, uint32_t from) {
+            for (int i = 0; i < count; ++i) {
+                const uint32_t id = first + static_cast<uint32_t>(i), index = static_cast<uint32_t>(nodes.size());
+                nodes.push_back({id, kPassive, 0, index, {}});
+                if (from) nodes.back().links.push_back(from);
+                for (RepairNode& n : nodes)
+                    if (n.id == from) n.links.push_back(id);
+                out.push_back(id), from = id;
+            }
+        };
+        chain(good, 100, 48, kRootId);
+        chain(certain, 200, 4, 0);
+        nodes.push_back({kFar, kPassive, 0, 300, {kRootId}});
+        nodes[0].links.push_back(kFar);
+        chain(unclear, 300, 7, kFar);
+        // and a game node only a Kiln shadow node (learned, on the root) links to the rest
+        nodes.push_back({kBridged, kPassive, 0, 70, {}});
+        const repair::Graph g = repair::make_graph(nodes);
+        ShadowNode s{};
+        s.id = kShadow, s.cost = 1, s.index = 301, s.from = {{kRootId, true}}, s.to = {kBridged};
+        const repair::ShadowGraph sg = repair::make_shadow_graph({s}, &g);
+        std::vector<uint32_t> list = good;
+        list.insert(list.end(), certain.begin(), certain.end());
+        list.insert(list.end(), unclear.begin(), unclear.end());
+        auto sorted = [](std::vector<uint32_t> x) {
+            std::sort(x.begin(), x.end());
+            return x;
+        };
+        check(list.size() == 59 && g.unseen, "59 learned nodes on a tree with a node past position 255");
+
+        int asked = 0;
+        const Join j = join_check(g, nullptr, list, [&](const std::vector<uint32_t>& l) { return ++asked, walk_says_linked(g, l); });
+        check(j.passed && j.rescues == 1 && asked == 2 && sorted(j.left) == sorted(good),
+              "4 certain go before the check, its \"no\" takes the 7 unclear: 48 stay (rescues " + std::to_string(j.rescues) + ", left " +
+                  std::to_string(j.left.size()) + ")");
+
+        // the same list, and FAR is learned in the other mod's own store: its check says yes, so nothing is taken out
+        std::vector<uint32_t> held = good;
+        held.insert(held.end(), unclear.begin(), unclear.end());
+        const Join j2 = join_check(g, nullptr, held, [&](const std::vector<uint32_t>& l) { return walk_says_linked(g, l, {kFar}); });
+        check(j2.passed && j2.rescues == 0 && sorted(j2.left) == sorted(held), "a learned node past 255 holds them: nothing is taken out");
+
+        // another mod's check that knows no Kiln bridge: first the list's own cut-off (the 7), then the game's own walk (the bridged one)
+        std::vector<uint32_t> with_bridge = list;
+        with_bridge.push_back(kBridged);
+        const Join j3 = join_check(g, &sg, with_bridge, [&](const std::vector<uint32_t>& l) { return walk_says_linked(g, l); });
+        check(j3.passed && j3.rescues == 2 && sorted(j3.left) == sorted(good),
+              "a check that ignores Kiln's bridges: the second plan takes the bridged node, the rest stays (rescues " +
+                  std::to_string(j3.rescues) + ")");
+
+        // a check that says no whatever the list holds: each rescue takes out at least one node, so it ends and the "no" stands
+        int calls = 0;
+        const Join j4 = join_check(g, &sg, with_bridge, [&](const std::vector<uint32_t>&) { return ++calls, false; });
+        check(!j4.passed && j4.rescues == 2 && calls == 3 && sorted(j4.left) == sorted(good),
+              "a check that always says no: it ends after " + std::to_string(calls) + " checks, and the \"no\" stands");
+        calls = 0;
+        const Join j5 = join_check(g, &sg, good, [&](const std::vector<uint32_t>&) { return ++calls, false; });
+        check(!j5.passed && j5.rescues == 0 && calls == 1 && sorted(j5.left) == sorted(good),
+              "a list with nothing unlinked and a \"no\": nothing is written");
+
+        // another mod that puts the taken nodes back before every check: the join must not wait for ever
+        repair::RescueRounds rounds;
+        int rescued = 0;
+        while (rescued < 100 && rounds.next(0x1000, 5'000 + static_cast<uint64_t>(rescued) * 50)) ++rescued;
+        check(rescued == repair::RescueRounds::kMax, "nodes that come back before every check: the \"no\" stands after " + std::to_string(rescued) + " rounds");
+        check(rounds.next(0x2000, 5'300) && rounds.next(0x1000, 15'000), "another list, and the same place for a later player, have rounds of their own");
+
+        // a tree of 256 nodes or fewer (no FAR, no bridge) that passes: nothing changes
+        std::vector<RepairNode> small_nodes(nodes.begin(), nodes.begin() + 49);  // the root and the 48
+        for (RepairNode& n : small_nodes) std::erase(n.links, kFar);
+        const repair::Graph small = repair::make_graph(small_nodes);
+        const std::vector<uint8_t> lv(good.size(), 1 << 5);
+        const repair::Plan listed = repair::plan(small, good.data(), lv.data(), static_cast<int>(good.size()), false);
+        check(!small.unseen && repair::rescue_plan(small, listed, good.data(), lv.data(), static_cast<int>(good.size())).empty(),
+              "a tree of 256 nodes or fewer: nothing to rescue");
+        const Join j6 = join_check(small, nullptr, good, [&](const std::vector<uint32_t>& l) { return walk_says_linked(small, l); });
+        check(j6.passed && j6.rescues == 0 && sorted(j6.left) == sorted(good), "and its join changes nothing");
     }
 
     std::puts("== an edit of the description alone keeps the node's name (kiln#395 review)");

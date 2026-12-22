@@ -860,13 +860,13 @@ public sealed unsafe class UiPlacementTests : IDisposable
     [Fact]
     public void A_file_that_cannot_be_read_is_not_overwritten_this_start()
     {
-        if (OperatingSystem.IsWindows()) return;  // the unreadable file is made with Unix permissions
+        if (OperatingSystem.IsWindows()) Assert.Skip("Unix file modes; Windows has none");  // the unreadable file is made with them
         const string json = """{"mods": {"betterspells": {"screens": {"Better Spells": {"x": 0.3, "y": 0.5, "width": 600, "height": 400}}}}}""";
         Write(json);
         File.SetUnixFileMode(PlacementFile, UnixFileMode.None);  // as a file another program holds locked
         try
         {
-            if (TryRead(PlacementFile)) return;  // a user who may read anything (root): no unreadable file to test with
+            if (TryRead(PlacementFile)) Assert.Skip("this user reads a file without read permission (root): no unreadable file to test with");
             var s = Screen(new UiScreenOptions { DimBackground = false, RememberPlacement = true });
             s.Open();
             FrameScreens();

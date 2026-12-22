@@ -69,7 +69,9 @@ Since 0.2.0-dev.30.7, mod API 0.2.16 (no longer experimental).
 KILN001-004 are manifest checks. Build steps: KILN020/021 the layout stamp (`Game`); dev.27+ KILN030 a warning of the
 `"writes"` step or the bake, KILN031 an unreadable input, KILN032 a bake that failed or timed out (names `KilnBake=false`; dev.28+ also an
 `OnBoot` that throws), dev.29+ KILN036 a `[Query]` struct the server cannot reserve or an `impact/natives.json` it cannot write, KILN037 a
-hand-written native entry replaced. KILN190: no catalog, so no game-id constants. Configure in `.editorconfig`
+hand-written native entry replaced. A mod with a `libraries` contract may refer to the platform and every Kiln
+service: KILN042 names what it may not (another mod's DLL: use its contract), dev.33.27+ KILN044 warns that the `kiln` minimum still allows a
+Kiln that refuses the services used. KILN190: no catalog, so no game-id constants. Configure in `.editorconfig`
 (`dotnet_diagnostic.KILN105.severity`). Don't suppress one without saying why.
 
 ## Catalogs and game ids

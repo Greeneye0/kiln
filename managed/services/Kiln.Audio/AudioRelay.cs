@@ -217,9 +217,12 @@ internal static class AudioRelay
     private static void Remember(uint token, ModContext? owner, byte kind, EntityId player, float volume, SoundId cue, SoundScene scene)
     {
         var info = CookIndex.Cue(cue.Cue);
-        double? ends = info is { Loop: false, DurationMs: > 0 } c
-            ? Now + (c.DurationMs + Lengths.MarginMs(c.DurationMs)) / 1000.0  // the clients end it there at the latest (Lengths)
-            : null;
+        double? ends = null;
+        if (info is { Loop: false, DurationMs: > 0 } c)
+        {
+            var longest = Lengths.LongestMs(cue.Cue, c.DurationMs);  // a low pitch plays it slower
+            ends = Now + (longest + (double)Lengths.MarginMs(longest)) / 1000.0;  // the clients end it there at the latest (Lengths)
+        }
         var loop = kind == KindMusic || info is { Loop: true };
         lock (Lock)
         {

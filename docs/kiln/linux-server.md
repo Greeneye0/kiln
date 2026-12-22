@@ -25,6 +25,13 @@ wine reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d null /f   # headless: n
 - **Do not disable `mscoree`.** Under Wine, the .NET runtime opens assemblies through the loader, which routes .NET
   images via `mscoree`; with `mscoree=` every managed load fails with `0x8007007E` (module not found).
 - `mshtml=` stops Wine offering to install Gecko.
+- **Use Wine 10 or later** (GE-Proton 10 or 11). Wine 9 gives .NET no way to interrupt a thread that only computes, so one
+  long loop in a mod's task stops the server at the next garbage collection; `kiln.log` then says at the start `clr: Wine:
+  this Wine is too old ...`. Since 0.2.0-dev.33.27 Kiln handles this on newer versions
+  ([a long loop](modding/tasks.md#a-long-loop)).
+- Kiln starts .NET without AVX-512 under Wine (since 0.2.0-dev.33.27, whatever `DOTNET_EnableAVX512` says). Wine does not
+  carry those registers when a garbage collection stops a thread, and calculations then went on with wrong values. The
+  game's own code is not affected.
 - ntsync: `/dev/ntsync` must exist (kernel 6.14+); GE-Proton's wine prints `ntsync: up and running`.
 
 ## Start / stop

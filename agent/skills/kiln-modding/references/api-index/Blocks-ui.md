@@ -131,7 +131,6 @@
 - `Window { get; } -> WindowRef` — The window the tab bar or tree is in.
 
 ## UiDataPublication `upcoming` — A data source's last committed publication (`Bindings.Current`): what `Bindings.Publish` took, and the version it was committed at.
-- `UiDataPublication(UiDataSnapshot Snapshot, ulong Version)`
 - `DisplayName { get; } -> string` — "3 rows at version 4", "A value at version 1", "5 nodes at version 2".
 - `Snapshot { get; init; } -> UiDataSnapshot` — The publication in the terms Publish took: a scalar, rows in their order, or a tree's nodes (each node before its...
 - `Version { get; init; } -> ulong` — The source's version it was committed at: the `UiDataPublishResult.Version` its Publish answered, and...

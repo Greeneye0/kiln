@@ -177,13 +177,17 @@ them from your handlers or commands.
   session.
 - Attack, assist, defend: Kiln never attacks by itself. Order an attack when your rule says so (the owner was hit, a key
   was pressed); Kiln refuses targets the pet's rule protects (`TargetProtected`).
+- A clip you play on your pet: end it before you give an order or seat a rider. Follow, stay, attack and riding each hand
+  the body to another controller, which waits until its current action has ended. After 5 s that fails
+  (`ControlFailed: ... Quiescence`), the body is taken away and the pet goes down. A looping clip runs into this with
+  every order.
 
 ## Walking beside the owner: measured clearance
 
 A pet walks routes beside its owner only when Kiln has a **measured clearance profile** for its creature's body, at its
-scale, on the running game build ([the service page](../services/pets.md#measured-clearance-gate-c6)). Without one it
-still follows, by catching up to its owner on safe ground. Kiln ships two kinds, and a game update invalidates both
-until Kiln ships new ones:
+scale ([the service page](../services/pets.md#measured-clearance-gate-c6)). Without one it still follows, by catching up
+to its owner on safe ground. A profile measured on an older game build still counts while the body is the same; a profile
+of the running build comes first. Kiln ships two kinds:
 - **creature profiles** for the game creatures it calibrated one by one (the list is on the service page);
 - **body profiles**: when three or more walking creatures with the same body (path walker, movement collider, the
   template's own scale) were calibrated, every walking creature with that body gets the best pair that every one of
@@ -226,13 +230,15 @@ it needs what Kiln's developers use:
    larger values only walk the open control. `calibrate.sh plan` (the same
    options) writes the next session's plan into the stopped lab without building anything.
 2. Ship `.out/my-clearance/clearance.json` as `pets/clearance.json` in your mod's folder. It applies to your mod's pets
-   only, and only on the game build it names. It may hold body profiles too, when you calibrated three or more creatures
+   only. It may hold body profiles too, when you calibrated three or more creatures
    of one body. Any of its profiles comes before any of Kiln's (your body profile beats Kiln's creature profile for your
    pets), and any profile in a server operator's `kiln/data/kiln.pets/clearance.json` comes before any of yours: an
    operator may override your profile for your pets on their server, even with a body profile over your creature
    profile (kiln.log says so once per creature). Within one file a creature profile beats a body profile.
-3. Calibrate again after a game update (the profile names the build), and after you change the creature's `Body.Size`
-   or `Body.Scale` (the profile names the body it was measured on; a running server notices a changed body within 10 s).
+3. Calibrate again after you change the creature's `Body.Size` or `Body.Scale` (the profile names the body it was
+   measured on; a running server notices a changed body within 10 s). After a game update your profile still counts while
+   the body is the same, but any profile of the running build that fits comes first, also one of Kiln's; calibrate again to
+   confirm it and to take that place back.
 
 A creature for which no requirement pair passes gets no profile: a route it accepts somewhere would be one its body
 cannot walk. Nor does a body wider than 2 m or taller than 3 m (the lab's widest gap and highest headroom), which the
