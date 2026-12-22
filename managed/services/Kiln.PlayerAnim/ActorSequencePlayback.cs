@@ -126,7 +126,8 @@ public static unsafe partial class ActorAnimations
     }
 
     /// <summary>Requests this mod's declared animation on the actor. A higher priority interrupts a lower one;
-    /// equal priorities keep the earliest live request. Native actions keep precedence.
+    /// equal priorities keep the earliest live request. Native actions keep precedence. A creature on the ground stands still while the
+    /// sequence plays; for a clip on one that keeps moving use <see cref="OverrideLocomotionStates"/>.
     /// <see cref="FindSequence"/> says whether the game serves the sequence before you ask. A late call (code of a mod that
     /// already unloaded: its own thread, a timer or an await that resumed after it) plays nothing and is refused (the mod has
     /// unloaded).</summary>
