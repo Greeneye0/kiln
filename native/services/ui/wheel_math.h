@@ -232,7 +232,8 @@ private:
 // ---------------------------------------------------------------------------------------------- sub-entries ------
 // A wheel whose entries have entries of their own (wheel_open_tree, since 1.0). Pointing at an entry with sub-entries
 // opens them as a band outside its ring, centred on it; an entry of that band may open a third ring. At most kMaxRings
-// rings. A wheel without sub-entries is a tree of one ring, and TreeModel then answers exactly as Model does.
+// rings. A wheel without sub-entries is a tree of one ring, and TreeModel then answers exactly as Model does: wheel.cpp runs
+// TreeModel for every wheel, and Model stays as what wheel_math_test compares it with.
 //
 // The rules on top of Model's:
 //  - A ring stays open while the pointer is outside its parent ring. It changes only when the pointer is in the parent
