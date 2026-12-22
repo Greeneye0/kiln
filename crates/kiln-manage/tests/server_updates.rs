@@ -1352,7 +1352,10 @@ fn auto_never_runs_for_a_server_elsewhere() {
     w.switch_on();
     w.server.instance = instance(&w.server.folder, true);
     w.server.running.set(true);
-    assert!(w.automatic(&["lamp"]).updated.is_empty());
+    let report = w.automatic(&["lamp"]);
+    assert!(report.updated.is_empty());
+    // (it is not even looked at: nothing waits there for a click either)
+    assert!(report.waiting.is_empty(), "{:?}", report.waiting);
     assert!(w.staged().is_empty());
 }
 
@@ -1517,7 +1520,8 @@ fn auto_never_writes_a_rented_server() {
     w.switch_on();
     w.server.instance.runner = kiln_manage::server::instance::ServerRunner::Rented;
     let before = w.snapshot();
-    assert!(w.automatic(&["lamp"]).updated.is_empty());
+    let report = w.automatic(&["lamp"]);
+    assert!(report.updated.is_empty() && report.waiting.is_empty(), "{:?}", report.waiting);
     assert_eq!(w.snapshot(), before);
 }
 

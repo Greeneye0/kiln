@@ -245,32 +245,54 @@ mod tests {
     use super::*;
     use crate::updates::status::{Compatibility, SourceInfo, SourceOrigin};
 
+    fn lamp() -> LibraryRef {
+        LibraryRef { kind: ModKind::Kiln, id: "lamp".into(), version: "1.0.0".into(), hash: String::new() }
+    }
+
+    /// What keeps Lamp 1.1.0 from `source` waiting, in the plan and once it is in the Library, when `checked` is what
+    /// the check found at `at` and it is `now`.
+    fn rules(source: Source, checked: Provider, at: Option<i64>, now: i64) -> [Vec<Rule>; 2] {
+        let dirs = DataDirs::at(std::env::temp_dir().join("kiln-no-such-folder"));
+        let mut status = ModUpdateStatus::new(lamp(), "Lamp", Some(SourceInfo { provider: checked, destination: "example/lamp".into(),
+            origin: SourceOrigin::Manifest, authenticated: false, spec: None, crucible: None }));
+        status.checked_at = at.map(crate::util::rfc3339);
+        let judge = Judge { dirs: &dirs, server: "t", statuses: &[status], pass: &Pass { profile: "@server.t", busy: &|| false, now },
+            choices: Choices::default(), receipts: ReceiptFile::default(), known: BTreeMap::new(), server_time: None };
+        let new = PlanMod { kind: ModKind::Kiln, id: "lamp".into(), name: "Lamp".into(), from: lamp(), version: "1.1.0".into(),
+            source, fit: Compatibility::Compatible, side: None, shared_with_server: false, published: None, notes: None, size: None,
+            data_too_big: false, confirmed: false, page_url: None };
+        [waits_for(&judge.facts(&new)), waits_for(&judge.downloaded(&new, &LibraryRef { version: "1.1.0".into(), ..lamp() }, false))]
+    }
+
+    fn library() -> Source {
+        Source::Library { hash: String::new() }
+    }
+
     /// A download through a player's account at Nexus Mods and a pack's copy never go in by themselves, whichever says
     /// so: the plan or the check.
     #[test]
     fn a_download_from_nexus_mods_or_a_pack_waits_for_a_click() {
-        let dirs = DataDirs::at(std::env::temp_dir().join("kiln-no-such-folder"));
-        let from = LibraryRef { kind: ModKind::Kiln, id: "lamp".into(), version: "1.0.0".into(), hash: String::new() };
-        let rules = |source: Source, checked: Provider| {
-            let status = ModUpdateStatus::new(from.clone(), "Lamp", Some(SourceInfo { provider: checked, destination: "example/lamp".into(),
-                origin: SourceOrigin::Manifest, authenticated: false, spec: None, crucible: None }));
-            let judge = Judge { dirs: &dirs, server: "t", statuses: &[status], pass: &Pass { profile: "@server.t", busy: &|| false, now: 0 },
-                choices: Choices::default(), receipts: ReceiptFile::default(), known: BTreeMap::new(), server_time: None };
-            waits_for(&judge.facts(&PlanMod { kind: ModKind::Kiln, id: "lamp".into(), name: "Lamp".into(), from: from.clone(), version: "1.1.0".into(),
-                source, fit: Compatibility::Compatible, side: None, shared_with_server: false, published: None, notes: None, size: None,
-                data_too_big: false, confirmed: false, page_url: None }))
-        };
-        let library = || Source::Library { hash: String::new() };
         let nexus = Source::Nexus { mod_id: "1".into(), file_id: "2".into(), chain_id: "3".into() };
         let pack = Source::Crucible { pack_id: "p".into(), pack_name: "P".into(), version_id: "v".into(), sha256: String::new(), size: 0 };
         for (source, checked, rule) in [(nexus, Provider::Github, Rule::FromNexus), (library(), Provider::Nexus, Rule::FromNexus),
             (pack, Provider::Github, Rule::PackCopy), (library(), Provider::Crucible, Rule::PackCopy)]
         {
-            assert!(rules(source, checked).contains(&rule), "{rule:?}");
+            assert!(rules(source, checked, None, 0)[0].contains(&rule), "{rule:?}");
         }
-        let plain = rules(library(), Provider::Github);
+        let plain = &rules(library(), Provider::Github, None, 0)[0];
         assert!(!plain.contains(&Rule::FromNexus) && !plain.contains(&Rule::PackCopy), "{plain:?}");
         // (nothing says where the copy that is there came from)
         assert!(plain.contains(&Rule::OtherSource) && plain.contains(&Rule::OtherOwner), "{plain:?}");
+    }
+
+    /// The plan refuses an old check and the download another author's version before these are asked: they hold alone.
+    #[test]
+    fn an_old_check_and_an_author_nobody_knows_wait() {
+        let (now, hour) = (1_800_000_000, 3600);
+        for (at, waits) in [(None, true), (Some(now - 25 * hour), true), (Some(now - hour), false)] {
+            assert_eq!(rules(library(), Provider::Github, at, now)[0].contains(&Rule::NotChecked), waits, "{at:?}");
+        }
+        let [planned, downloaded] = rules(library(), Provider::Github, Some(now), now);
+        assert!(!planned.contains(&Rule::OtherAuthor) && downloaded.contains(&Rule::OtherAuthor), "{planned:?} {downloaded:?}");
     }
 }
