@@ -500,8 +500,8 @@
       ],
       "evidence": [
         "managed/services/Kiln.Network/EntityHolds.cs:280-303",
-        "native/services/net/net.cpp:1951-1992",
-        "native/services/net/net.cpp:357-382",
+        "native/services/net/net.cpp:1962-2003",
+        "native/services/net/net.cpp:356-381",
         "native/services/net/holds.h:69-112"
       ],
       "note": "Reported by Kiln.Network from kiln.net.holds' status (the queue hook is in: net.withhold). Not run in a game or a lab yet: what a joined game shows of an entity it had before the hold, and the cost of the parent walk on a busy server."

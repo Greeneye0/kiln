@@ -59,6 +59,7 @@ internal static partial class NpcCompiler
             }
             if (ai.SenseFilter is { } filterFn) filterContext ??= ModContext.OwnerOf(filterFn) ?? source;
             CheckAi(ctx, ai, "ai");
+            if (ai.Flight != null) throw new BlockError(ctx.Block, "ai.flight", VillagersDontFly);
             if (ai.Template is { } t && !string.Equals(t, brainAi.Template, StringComparison.OrdinalIgnoreCase))
                 throw new BlockError(ctx.Block, "ai.template",
                     $"his enemy brain is {brainAi.Template}'s (combat.brain \"{combat.Brain}\"), built into his body before the game starts: " +

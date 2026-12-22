@@ -66,6 +66,7 @@ A clone with a fixed GUID (never change a released one), a name and a base of th
 | `name` | [cloneName](#clonename) | yes |  |
 | `placeholder` |  |  | "placeholder" is written by Kiln for missing gamedata Kiln warns (not refused). |
 | `removeComponents` | array of string |  | Templates: components of the base the clone does without, such as a creature's gear (SubEntities) on another body. A valid component the base lacks is skipped; unknown names, CurrentTransform, and an actor's own are refused. |
+| `startsOnGround` | boolean |  | Templates: a new creature of a clone that has Flying starts on the ground, however high it appears, instead of choosing by the ground under it. Since 1.0. |
 | `texts` | object |  |  |
 
 ## cloneName

@@ -796,11 +796,11 @@
         },
         {
           "name": "creature_control.flight",
-          "members": 4
+          "members": 7
         },
         {
           "name": "creature_control.flight.landing",
-          "members": 1
+          "members": 5
         },
         {
           "name": "creature_control.flight.profiles",
@@ -924,6 +924,14 @@
       ],
       "capabilities": [
         {
+          "name": "creature_control.flight.landing",
+          "members": 2
+        },
+        {
+          "name": "creature_control.flight.ridden",
+          "members": 2
+        },
+        {
           "name": "gameplay.emit",
           "members": 1
         },
@@ -959,7 +967,8 @@
       "samples": [
         "CalmBell",
         "Claims",
-        "Decisions"
+        "Decisions",
+        "Paperwing"
       ]
     },
     {
@@ -1350,6 +1359,7 @@
         }
       ],
       "samples": [
+        "Paperwing",
         "PlayerStates"
       ]
     },
@@ -1443,6 +1453,7 @@
         "NewItems",
         "NpcSample",
         "OreVein",
+        "Paperwing",
         "PetsSample",
         "QuietServer",
         "ReplWatch",
@@ -1769,6 +1780,7 @@
         "ItemData",
         "Loadouts",
         "ModValues",
+        "Paperwing",
         "PetsSample",
         "SavedData",
         "Schematics",

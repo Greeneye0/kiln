@@ -130,7 +130,11 @@ public static unsafe partial class ActorAnimations
     /// sequence plays; for a clip on one that keeps moving use <see cref="OverrideLocomotionStates"/>.
     /// <see cref="FindSequence"/> says whether the game serves the sequence before you ask. A late call (code of a mod that
     /// already unloaded: its own thread, a timer or an await that resumed after it) plays nothing and is refused (the mod has
-    /// unloaded).</summary>
+    /// unloaded).
+    /// On a creature, the body stands still on the ground for the whole clip, at a gallop too: while an action runs the game scales the body's
+    /// movement by the action's own movement factors, and a sequence of a mod sets none. For a look that leaves the walking alone, show the state
+    /// with <see cref="OverrideLocomotionStates"/> instead. In a flight that Kiln drives, the flight goes on. Stop a one-shot before you land a
+    /// flying creature: the touchdown waits until it is over.</summary>
     [ServerOnly]
     [TickThreadOnly]
     public static AnimationRequest Play(EntityId actor, string sequence, int priority = 0)

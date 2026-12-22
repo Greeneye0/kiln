@@ -6,8 +6,9 @@ Use the creature-control lease for movement and an attachment handle for a relat
 
 Check `world.entity_incarnation` and the capability for the operation in the current world. Kiln tracks when a body appears and retires so that an old command cannot reach a new body with the same numeric ID. Capture a fresh key after a respawn or world change. `OwnedEntityRecords.Restore` also needs a build that can keep temporary bodies out of the world save. Since 0.2.0-dev.33.20 this includes client builds 27234833 and 27410447 when hosting or playing alone. Keep the record if you see `OwnedTransientSpawnUnavailable` or `OwnedLifetimeUnverified`. [Attachments](../services/attachments.md) · [Creature control](../services/creature-control.md) · [Owned body restoration](../services/character-data.md#restoring-the-body)
 
-Since 0.2.0-dev.33.21, ground seats can carry players by default. Flying seats still require a lab bot.
-Server owners can turn player carry off with `"riding": {"playerCarry": false}` in `kiln/kiln.json` and a restart.
+Since 0.2.0-dev.33.21, ground seats can carry players by default. Since 1.0 they can
+[fly on a creature](../services/ride-seats.md#flying-on-a-creature-since-10); `"riding": {"playerFlight": false}` turns
+that off. Server owners can turn player carry off with `"riding": {"playerCarry": false}` in `kiln/kiln.json` and a restart.
 Check `Capabilities.Is("attachments.player")` before offering a seat. Wait for `Active` before starting a pose or camera.
 
 ## Drive an unseated actor
@@ -33,9 +34,9 @@ if (CreatureControl.Inspect(lease) is { CanDrive: true } authority)
 
 **Build availability.** Since 0.2.0-dev.33.20, scripted flight without a rider can run on dedicated servers and in hosted and solo worlds. Check `creature_control.flight` in the current world. Kiln checks entity lifetime tracking every server step.
 
-No current build can verify that all collider shapes have registered ([why](../../re/collider-registration.md)). That leaves `creature_control.flight.landing` unavailable on every build, so Paperwing refuses the command before spawning. The same requirement applies to [flying seats](../services/ride-seats.md). Check [controlled landing](../services/creature-control.md#controlled-landing) before choosing a flight route.
+Since 1.0 [controlled landing](../services/creature-control.md#controlled-landing) is available: known shapes, terrain and buildings are checked, but a shape the game hasn't registered yet isn't seen ([why](../../re/collider-registration.md)). Check `creature_control.flight.landing` before choosing a flight route, and offer `SafeFall` to a rider when a landing isn't possible.
 
-[Paperwing](../../../mods/samples/Paperwing/PaperwingMod.cs) uses a six-joint rig made by [a Python script](../../../mods/samples/Paperwing/make-paperwing.py). Its [block definition](../../../mods/samples/Paperwing/blocks/paperwing.json) connects five animation roles to the native flying controller. The wings have independent joints, and the takeoff clip supplies root motion.
+[Paperwing](../../../mods/samples/Paperwing/PaperwingMod.cs) uses a six-joint rig made by [a Python script](../../../mods/samples/Paperwing/make-paperwing.py). Its [block definition](../../../mods/samples/Paperwing/blocks/paperwing.json) has two creatures on one body: `paperwing` connects five animation roles to the native flying controller and flies a route by itself, and `paperwing-mount` is a ground creature (its `ai` is the vukah's) that can [fly](npc-blocks.md#flying-creatures): it picks its own looks and carries a player. The wings have independent joints, and the takeoff clip supplies root motion.
 
 The source package includes the glTF, blocks and cook recipe. The first command below is optional. It regenerates the checked-in model after edits to the generator. Run the cook from the repository root with a disposable copy of the game data and use matching cooked content on the server and Kiln clients.
 
@@ -45,11 +46,11 @@ python3 tools/animcook/animcook.py --game /path/to/game-data recipe mods/samples
 dotnet build mods/samples/Paperwing -c Release
 ```
 
-An in-game administrator can run `/paperwing hover` (the default) or `/paperwing momentum` beside a level clearing. The sample probes 5 m along world +X from the administrator. The voxel ray only locates a possible floor. The full placement check must also clear the wing span, body depth and height. A blocked or unloaded site can fail that check.
+An in-game administrator can run `/paperwing ride` beside a level clearing to mount it: Sprint and Jump take off at a run, you steer by looking, Jump lands, Sneak and Jump lets go in the air without fall damage, and holding Sneak on the ground gets you off. `/paperwing sky` carries you 80 m up, hovers there and asks the game to save the world, and `/paperwing off` takes the mount away ([MountFlight.cs](../../../mods/samples/Paperwing/MountFlight.cs)). `/paperwing hover` (the default) or `/paperwing momentum` fly a route with no rider. The sample probes 5 m along world +X from the administrator. The voxel ray only locates a possible floor. The full placement check must also clear the wing span, body depth and height. A blocked or unloaded site can fail that check.
 
-Both modes require `creature_control.flight` and `creature_control.flight.landing`. One temporary, unmounted Paperwing takes off from the ground under a single `PetFollow` grant. The [route check](../../../mods/samples/Paperwing/FlightRun.cs) requires at least 0.5 m of climb after becoming airborne, then a leg along +X and a turn toward +Z. A diagonal drift fails. The command reports success only after the controller confirms supported ground contact. It stops if the administrator leaves or the original control grant expires. On exit it releases that lease and removes the temporary body if its spawn serial still matches.
+The route modes require `creature_control.flight` and `creature_control.flight.landing`. One temporary, unmounted Paperwing takes off from the ground under a single `PetFollow` grant. The [route check](../../../mods/samples/Paperwing/FlightRun.cs) requires at least 0.5 m of climb after becoming airborne, then a leg along +X and a turn toward +Z. A diagonal drift fails. The command reports success only after the controller confirms supported ground contact. It stops if the administrator leaves or the original control grant expires. On exit it releases that lease and removes the temporary body if its spawn serial still matches.
 
-The automated checks cover the rig, mesh winding, animation roles, command policy and cleanup. Physical takeoff, steering and touchdown still need confirmation on a build with verified landing support.
+The automated checks cover the rig, mesh winding, animation roles, the flying math, command policy and cleanup. Takeoff, steering, touchdown and the look of the rider still need confirmation in a game client.
 
 ## Attach a cosmetic prop to a joint
 
@@ -101,7 +102,7 @@ if (!pending.Ok) Log.Warn($"Badge attachment declined ({pending.Reason})");
 2. For a ground root seat, use `RideSeats.Board` from the offer callback. It reserves the seat and checks the exact player's eligibility, range and current body. It owns the ride's ground lease, input, action hold and attachment, and requires qualified rider protection and recovery before carrying the player. A stand-alone mover can skip boarding and own a ground lease directly.
 3. Keep the returned `RideSessionId`. `Boarding` is an admission. Read `RideSeats.Inspect` until it is `Active` before starting the presentation you own. An attachment for a cosmetic prop has its own handle and teardown.
 4. For a creature with authored speed gaits, call `creature.StartGaits(rideId)` once the seat is active. This uses the seat's current ground authority and stops when the seat leaves active control. The method returns null when the block declares no speed gaits. For a separate scripted ground lease, feed fresh samples yourself and use `creature.StartGaits(lease)`. Reacquire after a reconnect or handoff. Each login and body spawn has its own identity.
-5. Call `RideSeats.End` once and inspect the result. A ground seat needs no landing spot. A watch can veto the request. When the ride ends, clear the pose and view and restore or remove the offer. The mount can resume its usual AI. See [getting off](../services/ride-seats.md#getting-off-a-ground-mount).
+5. Call `RideSeats.End` once and inspect the result. A ground seat needs no landing spot. A watch can veto the request. When the ride ends, clear the pose and view and restore or remove the offer. The mount can resume its usual AI. See [getting off](../services/ride-seats.md#getting-off). A mount that flies adds `RideSeats.TakeOff`, `Land` and `ReadFlight` to the same ride; see [flying on a creature](../services/ride-seats.md#flying-on-a-creature-since-10).
 
 ## Units in the pack
 

@@ -251,7 +251,8 @@ public sealed record AnimationBlock : INpcBlock, IPremade
     public IDictionary<AnimState, Clip> States { get; init; } = new Dictionary<AnimState, Clip>();
     /// <summary>Optional speed thresholds, slowest gait first, for a driven creature on this authored graph.</summary>
     public IReadOnlyList<AnimationGaitBlock>? Gaits { get; init; }
-    /// <summary>Optional authored flight animation roles for a creature cloned from a native flying template.</summary>
+    /// <summary>Optional authored flight animation roles. A creature with them can fly: where its base didn't, the engine's flight
+    /// component is added to it.</summary>
     public FlightRolesBlock? FlightRoles { get; init; }
     /// <summary>More animations over the states.</summary>
     public IReadOnlyList<LayerBlock>? Layers { get; init; }
@@ -414,9 +415,25 @@ public sealed partial record AIBlock : INpcBlock, IPremade
     public double? PickEvery { get; init; }
     /// <summary>Any other AI field, by its path in the game's AI (<c>Enemy01BehaviorState</c> unless it names another component): <c>["combatSetup.circlingSetup.minRadius"] = "4"</c>.</summary>
     public IDictionary<string, string>? Tune { get; init; }
+    /// <summary>How it flies: for a creature of yours that can fly, with <c>flightRoles</c> in its animation or a flying creature as its
+    /// <see cref="Template"/>. A value of <see cref="Tune"/> for the same field wins.</summary>
+    public FlightBlock? Flight { get; init; }
 
     // the premades JSON names by key (ItemParts.Part reads this field)
     internal static readonly AIBlock[] All = AIs.All;
+}
+
+/// <summary>How a creature of yours flies (<see cref="AIBlock.Flight"/>). A field left out keeps what the body has.</summary>
+public sealed record FlightBlock
+{
+    /// <summary>How fast Kiln's hover and momentum flight change speed, in m/s². 40 for a body that gets its flight data from Kiln, else the
+    /// flying creature's own. More than 0: with 0 the game's own flight could never change speed. A velocity order doesn't use it.</summary>
+    public double? Acceleration { get; init; }
+    /// <summary>True: it is in the air from its spawn. False or left out on a ground creature: it spawns standing.</summary>
+    public bool? StartsFlying { get; init; }
+    /// <summary>True: hits and stuns can take it out of the air. False: they never do. Left out: the flying creature's own, or never for a
+    /// ground creature.</summary>
+    public bool? FallsWhenHit { get; init; }
 }
 
 /// <summary>The game's AI tunings.</summary>

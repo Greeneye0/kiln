@@ -4,11 +4,11 @@
     <KilnModId>paperwing</KilnModId>
     <KilnModName>Paperwing</KilnModName>
     <Version>0.1.0</Version>
-    <Description>A six-joint creature that takes off, turns and lands under scripted control.</Description>
+    <Description>A six-joint creature that flies a scripted route, or carries a rider who takes off at a run and steers it.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <KilnSide>both</KilnSide>
     <KilnClients>mod</KilnClients>
-    <KilnServices>Blocks;Chat;CreatureControl;Creatures;Queries;Spawn;World</KilnServices>
+    <KilnServices>Blocks;Chat;CreatureControl;Creatures;Gameplay;PlayerAnim;Players;Queries;Saves;Spawn;World</KilnServices>
     <KilnPackExclude>assets/cooked/**;assets/assets.json;blocks/models_*.materials.json;tests/**;Kiln.*;Microsoft.Bcl.AsyncInterfaces.*;xunit.*</KilnPackExclude>
   </PropertyGroup>
   <ItemGroup>

@@ -4,6 +4,7 @@
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/creature_flight.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
     "docs/re/current-build-riding.md:1": "# Riding qualification",
+    "managed/services/Kiln.Gameplay/RideSeats.cs:31": "internal const string FlightRiddenCapability",
     "mods/tests/current-build-riding-test/ProductionFlight.cs:1": "// SPDX-License-Identifier",
     "native/services/creature_control/control.cpp:598-600": "void refresh_lab_gates() {",
     "native/services/creature_control/flight.cpp:187-190": "// A player flies on",

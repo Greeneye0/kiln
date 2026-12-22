@@ -458,7 +458,9 @@ class Run:
         roles, pending = {}, []
         event_type = "keen::actor::SetAnimationEvent"
         for role, loop in B.FLIGHT_ROLES.items():
-            state = mapping[role]
+            state = mapping.get(role)
+            if state is None:
+                continue  # left out, which check_flight_roles allows where the mod picks the looks
             identity = states[state]
             if not identity["guid"] or identity["guid"] == "00000000-0000-0000-0000-000000000000":
                 raise RecipeError(f"{where}, flightRoles.{role}: state {state!r} has no GUID for the native sequence")
