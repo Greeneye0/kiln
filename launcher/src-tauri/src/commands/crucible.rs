@@ -441,7 +441,7 @@ static HELD: Mutex<Option<String>> = Mutex::new(None);
 /// `main` calls this for `--link <url>` (or a bare kiln:// argument), before Tauri and before the data folder's gates
 /// open: `state::dirs()` refuses until the beta copy is safe (crate::snapshot::startup; up to 0.2.0-dev.31.3 the link
 /// was lost here). Which launcher takes the link is crate::instance's to find out. A link this version does not know
-/// goes the same way and the window says so; up to 0.2.0-dev.33.24 it opened one more launcher, without a word.
+/// goes the same way and the window says so; up to 0.2.0-dev.33.25 it opened one more launcher, without a word.
 pub fn link_entry(url: &str) {
     *HELD.lock().unwrap() = Some(url.to_string());
 }
@@ -711,7 +711,7 @@ mod tests {
         assert!(links::take(&s.dirs).is_empty());
     }
 
-    /// Up to 0.2.0-dev.33.24 each of these opened one more launcher, which showed nothing.
+    /// Up to 0.2.0-dev.33.25 each of these opened one more launcher, which showed nothing.
     #[test]
     fn a_link_this_version_does_not_know_reaches_the_window_as_unknown() {
         let s = link_start("unknown", |_| {});

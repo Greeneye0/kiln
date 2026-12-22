@@ -48,7 +48,7 @@ impl TestGate {
 #[cfg(test)]
 impl Drop for TestGate { fn drop(&mut self) { set("ready", vec![]); } }
 // One launcher runs per data folder (crate::instance): while another has the folder's instance lock, any start waits in
-// the "elsewhere" phase (up to 0.2.0-dev.33.24 a start of the build that already ran opened a second window). A start of
+// the "elsewhere" phase (up to 0.2.0-dev.33.25 a start of the build that already ran opened a second window). A start of
 // another build than the one that ran last, a beta or an unfinished restore also takes the folder alone for its first
 // writes, and waits the same way while anything else holds it, whatever the channel (up to 0.2.0-dev.32.6 a release
 // start that only had to record its build showed the beta copy's dialog with a Quit button).

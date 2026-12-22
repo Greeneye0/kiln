@@ -862,7 +862,7 @@ request is answered on the window's own thread, so a stuck window does not answe
 - Another data folder (`KILN_DATA_DIR`) is another launcher. `--mcp`, `--selftest` and the helpers never look at the lock.
 
 Tests: `instance::tests` (real processes without a window, every system) and `tests/one_launcher.rs` (the real program
-and its window, run by hand). Up to 0.2.0-dev.33.24 a second start of the same build opened a second full window, and so
+and its window, run by hand). Up to 0.2.0-dev.33.25 a second start of the same build opened a second full window, and so
 did every kiln:// link the launcher did not know.
 
 **Kiln Launcher is already running (0.2.0-dev.32.7, `src/shell/AlreadyRunning.tsx`, `src-tauri/src/peers.rs`,
