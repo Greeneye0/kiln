@@ -35,11 +35,26 @@ internal sealed class UiLifetime : IDisposable
 
     public void WhenRetired(Action cleanup)
     {
+        bool runNow;
         lock (_gate)
         {
-            if (_active) _cleanup += cleanup;
-            else cleanup();
+            runNow = !_active;
+            if (!runNow) _cleanup += cleanup;
         }
+        if (runNow) cleanup();
+    }
+
+    public bool IsAlive()
+    {
+        var retired = false;
+        lock (_gate)
+        {
+            if (!_active) return false;
+            if (_ownerAlive?.Invoke() == false) retired = true;
+            else return true;
+        }
+        if (retired) Dispose();
+        return false;
     }
 
     public void Run(Action action)
@@ -47,12 +62,14 @@ internal sealed class UiLifetime : IDisposable
 
     public void Run<T>(T arg, Action<T> action)
     {
+        var retired = false;
         lock (_gate)
         {
             if (!_active) return;
-            if (_ownerAlive?.Invoke() == false) { Dispose(); return; }
-            action(arg);
+            if (_ownerAlive?.Invoke() == false) retired = true;
+            else { action(arg); return; }
         }
+        if (retired) Dispose();
     }
 
     public void Dispose()
@@ -373,14 +390,14 @@ internal static class UiRuntime
         else if (session != _session)
         {
             _session = session;
-            foreach (var w in windows) w.WhenAlive(w.State.Reset);
+            foreach (var w in windows)
+                if (w.IsAlive) w.State.Reset();
         }
         foreach (var w in windows)
-            w.WhenAlive(() =>
-            {
-                w.State.Commit();
-                w.UpdateDemand();
-            });
+        {
+            if (w.IsAlive) w.State.Commit();
+            w.WhenAlive(w.UpdateDemand);
+        }
         var huds = _huds;
         for (var i = 0; i < huds.Length; i++)
             if (now >= huds[i].NextDue)
