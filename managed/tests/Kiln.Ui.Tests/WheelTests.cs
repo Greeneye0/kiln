@@ -71,6 +71,14 @@ internal static unsafe class FakeKilnUi
     /// <summary>kiln.ui's wheel_open_tree slot is there (a kiln-ui.dll of 1.0), or not (an older one).</summary>
     public static void TreeSlot(bool present) => UiNative.WheelOpenTreeOverride = present ? &OpenTree : null;
 
+    public static bool Rings = true;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte RingsShown() => (byte)(Rings ? 1 : 0);
+
+    /// <summary>kiln.ui's wheel_rings_shown slot is there, or not.</summary>
+    public static void RingsSlot(bool present) => UiNative.WheelRingsShownOverride = present ? &RingsShown : null;
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Close(ulong handle)
     {
@@ -160,6 +168,8 @@ public sealed class WheelTests : IDisposable
     {
         UiWheel.ResetForTests();
         FakeKilnUi.TreeSlot(false);
+        FakeKilnUi.RingsSlot(false);
+        FakeKilnUi.Rings = true;
         Backend.Current = _previous;
         UiNative.ResetForTests();
         FakeKilnUi.Free();
@@ -323,6 +333,25 @@ public sealed class WheelTests : IDisposable
         Assert.Throws<ArgumentException>(() => OpenWheel(Summons(), null, new UiWheelOptions { HoldKey = 1 }));
         Assert.Equal(0, FakeKilnUi.TreeCalls);
         Assert.Equal(0, FakeKilnUi.OpenCalls);
+    }
+
+    [Fact]
+    public void WheelRingsEnabledIsThePlayersSwitch()
+    {
+        FakeKilnUi.TreeSlot(true);
+        FakeKilnUi.RingsSlot(true);
+        Assert.True(UiNative.WheelRingsShown);
+        FakeKilnUi.Rings = false;
+        Assert.False(UiNative.WheelRingsShown);  // read at each call: the launcher's switch needs no restart
+        // the wheel opens the same way: kiln.ui draws the one ring and answers with the same entry
+        UiWheelPick? got = null;
+        Assert.NotNull(OpenWheel(Summons(), pick => got = pick));
+        Assert.Equal(1, FakeKilnUi.TreeCalls);
+        // a kiln.ui with rings and without the slot shows them; one without rings has none to show
+        FakeKilnUi.RingsSlot(false);
+        Assert.True(UiNative.WheelRingsShown);
+        FakeKilnUi.TreeSlot(false);
+        Assert.False(UiNative.WheelRingsShown);
     }
 
     [Fact]

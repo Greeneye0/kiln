@@ -8,6 +8,7 @@
 //   "ui": { "chatClicks": false }      clickable Kiln lines in the game's chat (on by default; chat_click.cpp)
 //   "ui": { "chatLog": false }         the chat log, memory only (on by default; chat_log.cpp)
 //   "ui": { "chatLogLines": 2000 }     lines the chat log keeps, 200-10000 (chat_log.cpp)
+//   "ui": { "wheelRings": false }      a wheel's sub-entries as one ring, not outer rings (on by default; wheel.cpp)
 //
 // KILN_CHAT_HISTORY / KILN_CHAT_COMPLETION, where they are set, win (chat_input_probe_install).
 #pragma once

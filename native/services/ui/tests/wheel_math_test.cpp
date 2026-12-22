@@ -320,6 +320,13 @@ static void test_tree_build() {
     CHECK(t.rings == 3 && t.roots.size() == 3 && t.kids[0].size() == 3 && t.kids[3].size() == 2 && t.kids[2].empty());
     CHECK(t.has_kids(0) && t.has_kids(3) && !t.has_kids(4) && !t.has_kids(-1) && !t.has_kids(99));
     CHECK(t.level[0] == 0 && t.level[3] == 1 && t.level[7] == 2);
+    // shown as one ring (the player's switch off): the entries without sub-entries in the rings' order, each with the
+    // labels above it
+    CHECK(leaves_in_order(t) == (std::vector<int32_t>{7, 8, 4, 5, 6, 2}));
+    const std::vector<std::string> labels = {"Pets", "", "Orders", "Wolf", "Bear", "Fox", "Axe", "Call", "Dismiss"};
+    CHECK(flat_label(t, labels, 7) == "Pets: Wolf: Call" && flat_label(t, labels, 4) == "Pets: Bear");
+    CHECK(flat_label(t, labels, 6) == "Axe" && flat_label(t, labels, 2) == "Orders");  // an empty label above adds nothing
+    CHECK(leaves_in_order(flat_tree(3)) == (std::vector<int32_t>{0, 1, 2}) && leaves_in_order(Tree{}).empty());
     int bad = -1;
     const int32_t self[] = {-1, 1};  // an entry that is its own parent
     CHECK(build_tree(self, 2, &t, &bad) == TreeError::BadParent && bad == 1);

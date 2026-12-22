@@ -1692,6 +1692,13 @@ typedef struct KilnUiApi {
      * fourth ring (KILN_UI_WHEEL_MAX_RINGS); kiln.log names the entry. A tree whose parents are all -1 is wheel_open. */
     KilnResult(KILN_CALL* wheel_open_tree)(KilnOwner owner, const KilnUiWheelTree* wheel, KilnUiWheelFn fn, void* user,
                                            KilnHandle* out);
+    /* Additive size-guarded tail (since 1.0; check header.size >= offsetof(KilnUiApi, wheel_rings_shown) + sizeof(void*)
+     * and the pointer). Any thread. True while a wheel with sub-entries shows them as outer rings: the player's switch,
+     * kiln.json "ui": {"wheelRings": true} (the default; the launcher's Settings), read at each call. False: the player
+     * switched them off, and wheel_open_tree shows the same entries to pick as one ring, each entry without sub-entries
+     * with the labels of the entries it is under before its own ("Beasts: Wolf: Dismiss"), 8 per page; fn's choice is
+     * the same index into `items`. A mod needs this only to choose its own labels or to build a shorter wheel. */
+    bool(KILN_CALL* wheel_rings_shown)(void);
 } KilnUiApi;
 
 /* chat_lines op 8 (issue 44 phase 5, players' name colours; Kiln.Ui's call only, like the others): data/data_len = a name

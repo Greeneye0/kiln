@@ -275,6 +275,10 @@ written to kiln.log; it is lost when the game exits. The scrollback panel is a s
 `"ui": {"chatLinks": false}` (0.2.0-dev.32.11, GitHub #44 phase 3): links in servers' chat lines off: they are not offered
 when a line is clicked. On by default, and each link still asks first (the Open/Copy/Cancel dialog with the full host,
 https only); read by Kiln.Ui when kiln.json changes, shown in the launcher's Settings ("Links in chat").
+`"ui": {"wheelRings": false}` (1.0, GitHub #407): a mod's wheel whose entries have entries of their own shows one ring
+with every choice ("Pets: Wolf") in place of an outer ring per group. On by default; read by kiln.ui each time a wheel
+opens, shown in the launcher's Settings ("Wheel rings"). Mods read it as `Ui.WheelRingsEnabled` (kiln.ui
+`wheel_rings_shown`).
 `"ui": {"kilnMenusAndNotices": false}`: Kiln quiet in the game (the player's setting "Show Kiln in the game's menus and notices",
 for players who want Kiln out of the way once it is set up): Kiln's own **Mods** entry leaves the game's main menu and pause
 menu, and so do Kiln's line in the main menu's footer and the **What's new** window. What the player has to act on still shows

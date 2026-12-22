@@ -1759,6 +1759,13 @@ var wheel = Ui.OpenWheel(entries, pick => Log.Info(pick.DisplayName),   // "Pets
   refuses it (CS0121).
 - Entries without any children open on every Kiln that has the wheel. Entries with children need kiln.ui's
   `wheel_open_tree` (1.0): on an older kiln-ui.dll `Ui.OpenWheel` returns null for them.
+- **The player's switch.** A player who wants one ring switches the outer rings off: the launcher's **Settings**,
+  Kiln in the game, "Wheel rings" (`"ui": {"wheelRings": false}` in kiln.json; on by default, read each time a wheel
+  opens, so it needs no restart). The wheel then lists every entry without sub-entries in one ring, in the rings'
+  order, each with the labels above it before its own ("Pets: Wolf"), 8 a page. Your code does not change: the pick is
+  the same `UiWheelPick` with the same `Path`. `Ui.WheelRingsEnabled` says how the wheel shows now, for a mod that
+  wants shorter labels or fewer entries in the one ring; it is false too where the wheel has no rings at all (an older
+  kiln-ui.dll, a dedicated server).
 
 ## HUD and toasts
 ```csharp

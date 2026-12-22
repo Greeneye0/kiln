@@ -36,6 +36,7 @@ struct Wheel {
     KilnOwner owner = 0;
     std::string title;
     std::vector<std::string> items;      // by entry (wheel_open_tree: the index into its array)
+    std::vector<int32_t> entry_of;       // outer rings switched off: the caller's entry of each entry shown; else empty
     uint32_t hold_key = 0;
     KilnUiWheelFn fn = nullptr;
     void* user = nullptr;
@@ -211,6 +212,7 @@ void finish(const std::shared_ptr<Wheel>& w, int choice) {
         g_wheel.reset();
         g_wheel_active.store(false, std::memory_order_relaxed);
     }
+    if (choice >= 0 && !w->entry_of.empty()) choice = w->entry_of[static_cast<size_t>(choice)];  // shown flat
     logf(KILN_LOG_DEBUG, "ui: wheel %s", choice >= 0 ? ("picked entry " + std::to_string(choice)).c_str() : "cancelled");
     if (!guarded_wheel_fn(w->fn, choice, w->user)) set_error("a wheel callback faulted");
 }
@@ -390,11 +392,23 @@ KilnResult wheel_open_tree(KilnOwner owner, const KilnUiWheelTree* def, KilnUiWh
                                                  : "names a parent that is not -1 or an earlier entry");
             return KILN_ERR_INVALID_ARGUMENT;
         }
+        if (tree.rings > 1 && !wheel_rings_shown()) {
+            // the player's switch: the same entries to pick, as one ring ("Beasts: Wolf: Dismiss")
+            w->entry_of = kwheel::leaves_in_order(tree);
+            std::vector<std::string> flat;
+            for (const int32_t e : w->entry_of) flat.push_back(kwheel::flat_label(tree, w->items, e));
+            w->items = std::move(flat);
+            tree = kwheel::flat_tree(static_cast<int>(w->entry_of.size()));
+        }
     } catch (const std::bad_alloc&) {
         return KILN_ERR_INTERNAL;
     }
     return open_wheel(w, std::move(tree), owner, def->hold_key, fn, user, out);
 }
+
+// kiln.json "ui": {"wheelRings": false}, read each time (a wheel opens when a player asks for one): the launcher's
+// switch works without a restart.
+bool wheel_rings_shown() { return chat_kiln_json_option("wheelRings", true); }
 
 void wheel_owner_retired(KilnOwner owner) {
     // not waited for (an owner-retiring observer never waits): finish() finds the wheel gone and calls nothing

@@ -437,6 +437,7 @@ void imgui_destroy();
 // ---- wheel.cpp (the radial wheel: native/services/ui/wheel_math.h has its rules) ----
 KilnResult wheel_open(KilnOwner owner, const KilnUiWheel* def, KilnUiWheelFn fn, void* user, KilnHandle* out);
 KilnResult wheel_open_tree(KilnOwner owner, const KilnUiWheelTree* def, KilnUiWheelFn fn, void* user, KilnHandle* out);
+bool wheel_rings_shown();  // kiln.json "ui": {"wheelRings": true}: a wheel's sub-entries are outer rings (off: one ring)
 KilnResult wheel_close(KilnHandle handle);
 void wheel_frame(float width, float height, float dpi);  // render thread, inside the ImGui frame, when wheel_active()
 bool wheel_on_key(const KilnUiKey& key);                 // window thread: Esc and the hold key; true = consumed

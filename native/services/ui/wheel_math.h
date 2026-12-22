@@ -296,6 +296,34 @@ inline Tree flat_tree(int count) {
     return t;
 }
 
+// The entries without sub-entries in the order the rings show them: each first-ring entry, followed by what is under
+// it. What a wheel with sub-entries shows as one ring where the player switched the outer rings off (kiln.json
+// "ui": {"wheelRings": false}); `flat_label` is the text of each.
+inline std::vector<int32_t> leaves_in_order(const Tree& t) {
+    std::vector<int32_t> out;
+    std::vector<int32_t> stack(t.roots.rbegin(), t.roots.rend());
+    while (!stack.empty()) {
+        const int32_t n = stack.back();
+        stack.pop_back();
+        const auto& kids = t.kids[static_cast<size_t>(n)];
+        if (kids.empty()) out.push_back(n);
+        else stack.insert(stack.end(), kids.rbegin(), kids.rend());
+    }
+    return out;
+}
+
+// `entry`'s label after the labels of the entries it is under: "Beasts: Wolf: Dismiss". An entry above it that has no
+// text adds nothing.
+inline std::string flat_label(const Tree& t, const std::vector<std::string>& labels, int entry) {
+    std::string out;
+    for (int n = entry; n >= 0 && n < t.count(); n = t.parent[static_cast<size_t>(n)]) {
+        const std::string& l = labels[static_cast<size_t>(n)];
+        if (n == entry) out = l;
+        else if (!l.empty()) out = l + ": " + out;
+    }
+    return out;
+}
+
 // The radii of `rings` rings (1..kMaxRings): r[0] is the centre hole's, r[k + 1] the outer edge of ring k.
 struct RingSet {
     int count = 1;

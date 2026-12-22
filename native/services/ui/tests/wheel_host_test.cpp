@@ -30,6 +30,8 @@ bool fail_open_allocation = false;
 KilnHandle next_handle() { if (fail_open_allocation) throw std::bad_alloc{}; static std::atomic<KilnHandle> h{1}; return h++; }
 bool input_attached() { return g_attached; }
 bool input_key_held(uint32_t vk) { return vk < 256 && g_held[vk]; }
+static bool g_rings = true;  // kiln.json "ui": {"wheelRings": ...}
+bool chat_kiln_json_option(const char* key, bool fallback) { return std::strcmp(key, "wheelRings") == 0 ? g_rings : fallback; }
 void key_name(uint32_t vk, char* out, size_t cap) { std::snprintf(out, cap, "Key%u", vk); }
 void vk_status(KilnUiStatus* out) {
     out->width = 1920;
@@ -516,6 +518,26 @@ int main() {
         g_results.clear();
         t.hold_key = 0;
         CHECK(kui::wheel_open_tree(7, &t, on_result, nullptr, &h) == KILN_OK && kui::wheel_close(h) == KILN_OK && g_results.empty());
+
+        // the player's switch off (kiln.json "ui": {"wheelRings": false}): one ring of the entries without sub-entries, in
+        // the rings' order (Call, Dismiss, Bear, Fox, Axe, Orders); a pick is still the index into the caller's array
+        CHECK(kui::wheel_rings_shown());
+        kui::g_rings = false;
+        CHECK(!kui::wheel_rings_shown());
+        const kwheel::RingSet one = kwheel::ring_set(W, H, 1.0f, 1);
+        const float rf = (one.r[0] + one.r[1]) / 2;
+        const int want[][2] = {{0, 7}, {60, 8}, {120, 4}, {180, 5}, {240, 6}, {300, 2}};
+        for (const auto& w : want) {
+            g_results.clear();
+            CHECK(kui::wheel_open_tree(7, &t, on_result, nullptr, &h) == KILN_OK);
+            at(static_cast<float>(w[0]), rf);
+            frame();
+            click();
+            CHECK(g_results == std::vector<int>{w[1]} && !kui::wheel_active());
+            frame();
+        }
+        g_results.clear();
+        kui::g_rings = true;
     }
 
     // ---- the overlay turned off with a wheel open: cancelled once, the input released ----

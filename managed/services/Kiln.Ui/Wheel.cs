@@ -427,6 +427,14 @@ public static partial class Ui
     /// names the entry's path), or a bad hold key.</exception>
     public static UiWheel? OpenWheel(IReadOnlyList<UiWheelEntry> entries, Action<UiWheelPick>? onResult = null, UiWheelOptions? options = null) =>
         UiWheel.OpenCore(entries, onResult, options);
+
+    /// <summary>Whether a wheel shows its entries' sub-entries as outer rings: the player's switch (the launcher's
+    /// Settings; kiln.json <c>"ui": {"wheelRings": true}</c>, on by default), read now. Off: a wheel with sub-entries
+    /// shows the same entries to pick as one ring, each with the labels above it before its own ("Pets: Wolf"), and
+    /// <see cref="UiWheelPick"/> is the same. A mod needs this only to build a shorter wheel or other labels for the
+    /// one ring. False too where the wheel has no rings at all (a kiln-ui.dll older than 1.0, or no kiln.ui: a
+    /// server).</summary>
+    public static bool WheelRingsEnabled => UiNative.WheelRingsShown;
 }
 
 /// <summary>A mouse button for <see cref="UiDraw.ItemClicked"/>.</summary>
