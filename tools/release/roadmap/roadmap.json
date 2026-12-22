@@ -8783,6 +8783,13 @@
           "gamePending": true
         },
         {
+          "title": "Placing Blueprints on busy servers",
+          "text": "Checks for objects in the way take less time on a server with many objects, and a secret bookshelf door far away no longer stops mods from placing a Blueprint fitted to the ground.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
           "title": "One launcher at a time",
           "text": "Starting the launcher while it already runs now shows the running one. Before, a second full window could open.",
           "area": "launcher",
