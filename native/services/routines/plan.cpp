@@ -119,7 +119,7 @@ bool is_local(std::string_view s) {
     return true;
 }
 
-// A task object. { "kind": "<name>" } and nothing else, except (since 1.0) a goTo, which takes its anchor, radiusMm and
+// A task object. { "kind": "<name>" } and nothing else, except (since 1.0) a goTo, which takes its place, radiusMm and
 // heightMm, and a job, which takes its station, radiusMm, heightMm and workMinutes: every one of them once, in any order.
 // The travel members go into `w` (a fallback has none: check() refuses a travelling fallback).
 bool task(Reader& r, Kind& out, const std::string& what, Window* w = nullptr) {
@@ -135,8 +135,8 @@ bool task(Reader& r, Kind& out, const std::string& what, Window* w = nullptr) {
             bit = 1;
             if (!r.str(value)) return false;
             have_kind = true;
-        } else if (name == "anchor" || name == "station") {
-            bit = name == "anchor" ? 2 : 4;
+        } else if (name == "place" || name == "station") {
+            bit = name == "place" ? 2 : 4;
             if (!r.str(place_value)) return false;
             place_name = name;
         } else if (name == "radiusMm" || name == "heightMm" || name == "workMinutes") {
@@ -164,7 +164,7 @@ bool task(Reader& r, Kind& out, const std::string& what, Window* w = nullptr) {
     const bool go = out == Kind::GoTo;
     const unsigned wanted = 1 | 8 | 16 | (go ? 2u : 4u | 32u);
     if (seen != wanted)
-        return r.fail(what + (go ? ": a goTo takes kind, anchor, radiusMm and heightMm, all of them"
+        return r.fail(what + (go ? ": a goTo takes kind, place, radiusMm and heightMm, all of them"
                                  : ": a job takes kind, station, radiusMm, heightMm and workMinutes, all of them"));
     if (!is_local(place_value))
         return r.fail(what + "." + place_name + " \"" + place_value + "\" is not a local name (letters, digits, '-', '_', '.')");
@@ -266,7 +266,7 @@ std::string sha256_hex(std::string_view bytes) {
 static void canonical_task(std::string& s, const Window& w) {
     switch (w.task) {
         case Kind::GoTo:
-            s += "{\"anchor\":\"" + w.place + "\",\"heightMm\":" + std::to_string(w.height_mm) + ",\"kind\":\"goTo\",\"radiusMm\":" +
+            s += "{\"heightMm\":" + std::to_string(w.height_mm) + ",\"kind\":\"goTo\",\"place\":\"" + w.place + "\",\"radiusMm\":" +
                  std::to_string(w.radius_mm) + "}";
             return;
         case Kind::Job:

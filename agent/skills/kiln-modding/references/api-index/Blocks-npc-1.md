@@ -280,11 +280,10 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Touchdown { get; init; } -> string?` — A one-shot touchdown state.
 
 ## GoToTask `upcoming` — Walk to a place and stay there for the window (capability `routines.anchors`).
-- `GoToTask(string Anchor, double Radius, double Height)`
-- `Anchor { get; init; } -> string` — The place's name, a local name (letters, digits, '-', '_', '.').
 - `DisplayName { get; } -> string` — "Go to market".
-- `Height { get; init; } -> double` — Metres up or down within which he has arrived (more than 0, at most 2147483.647).
-- `Radius { get; init; } -> double` — Metres across within which he has arrived (more than 0, at most 2147483.647).
+- `Height { get; init; } -> double` — Metres up or down within which he has arrived (more than 0, at most 2147483.647; kept in whole millimetres).
+- `Place { get; init; } -> string` — The place's name, a local name (letters, digits, '-', '_', '.').
+- `Radius { get; init; } -> double` — Metres across within which he has arrived (more than 0, at most 2147483.647; kept in whole millimetres).
 
 ## IdleTask `0.2.17` — Stand idle, for the time the game's villager rolls for an idle.
 
@@ -293,12 +292,11 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 ## InspectTask `0.2.17` — Find something nearby to look at or work on, walk to it and interact (the game's "inspect").
 
 ## JobTask `upcoming` — Walk to a station's place and work there (capability `routines.jobs`).
-- `JobTask(string Station, double Radius, double Height, int Minutes)`
 - `DisplayName { get; } -> string` — "Work at mill".
-- `Height { get; init; } -> double` — Metres up or down within which he stands at it.
+- `Height { get; init; } -> double` — Metres up or down within which he stands at it (more than 0, at most 2147483.647; kept in whole millimetres).
 - `Minutes { get; init; } -> int` — Game minutes of work before the job's effect (0 or more): the mod's own pace.
-- `Radius { get; init; } -> double` — Metres across within which he stands at it.
-- `Station { get; init; } -> string` — The station's name, a local name.
+- `Radius { get; init; } -> double` — Metres across within which he stands at it (more than 0, at most 2147483.647; kept in whole millimetres).
+- `Station { get; init; } -> string` — The station's name, a local name (letters, digits, '-', '_', '.').
 
 ## LayerBlock — An animation played over the states: always, or each time an overlay fires (the engine fires `hit` on a hit reaction).
 - `Blend { get; init; } -> BlendSpace?` — Several animations mixed by an input, in place of `LayerBlock.Clip`.

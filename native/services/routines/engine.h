@@ -34,7 +34,7 @@ enum class Reason : uint8_t {
     Removed,
     WorldStopped,
     // since 1.0: travel (goTo, job). Why a place-task did not start, did not arrive, or stopped.
-    PlaceMissing,   // no place of that name is set for the villager (the task's anchor or station)
+    PlaceMissing,   // no place of that name is set for the villager (the task's place or station)
     TargetGone,     // the place followed an entity that is not in the world
     StationBusy,    // a job's station had no free slot (Kiln.Blocks' reservation)
     NoIngredients,  // a job's inputs are not there to reserve, or were gone at the result

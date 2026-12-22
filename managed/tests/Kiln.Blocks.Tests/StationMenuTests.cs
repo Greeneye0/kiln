@@ -788,6 +788,7 @@ public sealed class StationMenuTests : IDisposable
         Assert.NotSame(found.Definition, StationMenus.Find("winter")!.Definition);  // each read its own copy
         Assert.Null(StationMenus.Find("Winter"));
         Assert.Null(StationMenus.Find("no key"));
+        Assert.Throws<ArgumentNullException>(() => StationMenus.Find(null!));
 
         // each mod's own: the station's mod has no layer of that key, and its own tabs' key is no layer of Define
         ModContext.CurrentMod = example;

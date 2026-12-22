@@ -44,8 +44,8 @@ public sealed class RayUsageTests
         Assert.Equal((3, 3, 2), (u.Rays, u.MaxRays, u.Refused));
         Assert.True(u.MaxTime > TimeSpan.Zero);
         Assert.Collection(u.Users,
-            m => Assert.Equal(("Ray usage test", "ray-usage-test", 2, 1), (m.DisplayName, m.ModId, m.Rays, m.Refused)),
-            k => Assert.Equal(("Kiln", (string?)null, 1, 1), (k.DisplayName, k.ModId, k.Rays, k.Refused)));
+            m => Assert.Equal(("Ray usage test", "ray-usage-test", 2, 1), (m.DisplayName, m.Mod, m.Rays, m.Refused)),
+            k => Assert.Equal(("Kiln", (string?)null, 1, 1), (k.DisplayName, k.Mod, k.Rays, k.Refused)));
         Assert.Equal(u.Time, u.Users[0].Time + u.Users[1].Time);
 
         kiln.Step();
@@ -65,7 +65,7 @@ public sealed class RayUsageTests
         kiln.Unload(mod, checkCollected: false);
         kiln.Step();
         var gone = Assert.Single(kiln.Run(Queries.RayUsage)!.Users);
-        Assert.Equal(("ray-usage-gone", "ray-usage-gone"), (gone.DisplayName, gone.ModId));  // no Name in the manifest: the id
+        Assert.Equal(("ray-usage-gone", "ray-usage-gone"), (gone.DisplayName, gone.Mod));  // no Name in the manifest: the id
     }
 
     [Fact]
