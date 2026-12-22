@@ -793,8 +793,8 @@ struct Game {
 
 static constexpr Key rider{1, 3, 11, 12};
 
-static KilnHandle forced(Recovery& service, Game& game, uint32_t clock) {
-    const auto token = service.begin(rider, 1, game);
+static KilnHandle forced(Recovery& service, Game& game, uint32_t clock, Seat seat = {}) {
+    const auto token = service.begin(rider, 1, game, seat);
     assert(token);
     assert(service.prepare(token, true, clock, game));
     service.detached(token);
@@ -1047,7 +1047,7 @@ static void flight_protection_cases() {
         Recovery service;
         Game game;
         game.air = true;
-        const auto token = forced(service, game, 100);
+        const auto token = forced(service, game, 100, flyer);
         service.tick(101, game);
         game.state = Live::Dead;
         service.tick(102, game);
@@ -1198,7 +1198,7 @@ static void flight_protection_cases() {
         Game game;
         game.air = true;
         game.look_answer = Body::Unknown;
-        const auto token = forced(service, game, 100);
+        const auto token = forced(service, game, 100, flyer);
         game.protection_ok = false;
         service.tick(101, game);
         assert(service.faulted() && service.outcome(token) == Outcome::None && game.falls == std::vector<bool>{true});
@@ -1246,7 +1246,7 @@ static void flight_protection_cases() {
         Game game;
         game.air = true;
         game.look_answer = Body::Unknown;
-        const auto token = forced(service, game, 100);
+        const auto token = forced(service, game, 100, flyer);
         assert(!service.provider_lost(101, game));
         assert(game.falls == std::vector<bool>{true} && service.outcome(token) == Outcome::None);
     }
