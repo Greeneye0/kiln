@@ -14,7 +14,8 @@ case "$mode" in
   tsan) sanitizer=thread ;;
   *) printf 'expected asan or tsan\n' >&2; exit 2 ;;
 esac
-"${CXX:-clang++}" -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread \
+# clang, not the runners' CXX=g++: the allocation hooks come from <sanitizer/allocator_interface.h>, which hz1's g++ 16 does not ship
+"${KILN_CLANGXX:-clang++}" -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread \
   -fsanitize="$sanitizer" -fno-sanitize-recover=all \
   -I"$here/../abi" -I"$here/../src" "$here/hooks_code_test.cpp" -o "$out/hooks_code_test-$mode"
 # a query that waits forever on the registry's lock hangs the test: the time limit turns that into a failure

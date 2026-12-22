@@ -3,7 +3,8 @@
 # Run through the shared build slot; pass an output directory outside the source tree.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-out=${1:?usage: test-policy.sh OUTPUT_DIRECTORY}
+# with no argument (a native runner job) the output goes under $KILN_OUT
+out=${1:-${KILN_OUT:?usage: test-policy.sh OUTPUT_DIRECTORY, or set KILN_OUT}/tools-policy}
 mkdir -p "$out"
 "${CXX:-c++}" -std=c++20 -Wall -Wextra -Werror -pthread -I"$here/.." \
     "$here/policy_test.cpp" "$here/../policy.cpp" -o "$out/policy-test"
