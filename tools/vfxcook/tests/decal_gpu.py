@@ -9,7 +9,7 @@ decal's record as a client's GPU would, fills the material table and the bindles
 DeferredLighting over a made-up G-buffer seen from straight above. A surface flagged unlit leaves the shader right after its decal loop, with the blended
 emissive as its colour: with a white emissive map and tint patched into the record (Kiln's are 0), each pixel reads the decal's weight there. So the numbers
 below are what the game's shader made of Kiln's record, material and textures: where the image lies and which way up, the surfaces it takes, the slope, the
-depth and the fade.
+depth, the fade, and which of two decals is on top.
 
 What this can't show: the game's loader accepting the material, its clusters, the VFX system running the module, its lighting of the decal's albedo and
 normal, or how it looks in the world. Exit code 0 means every check held.
@@ -117,7 +117,7 @@ struct.pack_into("<I", cluster, 32, 128)                                      # 
 struct.pack_into("<4f", cluster, 48, 1 / SIZE, 1 / SIZE, 1, 1)
 buffer("g_decalCellData", 16)                                                 # decals 0..0 in the cell
 struct.pack_into("<I", buffer("g_clusterCullingVisibleDecalBits", 128), 0, 1)
-records = buffer("g_decalData", 112)
+records = buffer("g_decalData", 224)                                          # room for two
 materials = buffer("g_decalMaterialData", 80)                                 # material 1: 0 is "not loaded"
 buffer("g_textureFeedbackBuffer", 4096)
 buffer("g_textureFeedbackConstants", 256)
@@ -161,7 +161,7 @@ def load(name):
 DECAL = Sim((SHADERS / "build" / "kiln_decal.spv").read_bytes())
 
 
-def record(block, age=0.0):
+def record(block, age=0.0, tint=(1.0, 1.0, 1.0, 1.0)):
     w = World([Entry(DECAL, depth=0, state_size=P["KD_STATE_SIZE"], params=block)], position=(0.0, 0.0, 0.0))
     w.set_play(age=age)
     w.tick()
@@ -169,7 +169,7 @@ def record(block, age=0.0):
     b = w.buf[DECALS]
     assert w.counter(w.draw_counters["decal"]) == 1 and b.u32(0x60) == 1, "kiln_decal wrote no record"
     out = bytearray(struct.pack("<28I", *(b.u32(4 * k) for k in range(28))))
-    struct.pack_into("<4f", out, 0x50, 1.0, 1.0, 1.0, 1.0)                    # test only: the emissive tint
+    struct.pack_into("<4f", out, 0x50, *tint)                                 # test only: the emissive tint
     return bytes(out)
 
 
@@ -192,8 +192,8 @@ BESIDE = [(4, 4), (60, 32)]
 WANT = [ALPHA[q] / 255 for q in ((0, 0), (1, 0), (0, 1), (1, 1))]
 
 
-def shade(rec, material):
-    records[:] = rec
+def shade(rec, material, channel=0):
+    records[:len(rec)] = rec
     materials[40:80] = material
     dev.begin()
     lib.vg_cmd_bind_compute(pipe, layout)
@@ -202,7 +202,7 @@ def shade(rec, material):
     out = (ctypes.c_uint8 * (SIZE * SIZE * 16))()
     dev.ok(lib.vg_read_image(colour, out), "read")
     raw = bytes(out)
-    return [struct.unpack_from("<f", raw, 16 * (y * SIZE + x))[0] for x, y in QUARTERS + BESIDE]
+    return [struct.unpack_from("<f", raw, 16 * (y * SIZE + x) + 4 * channel)[0] for x, y in QUARTERS + BESIDE]
 
 
 x_block, x_material = load("x")
@@ -229,6 +229,15 @@ surface(depth=1.6)
 check("past the depth", shade(x, x_material), [0] * 6)
 surface()
 check("half way through its fade out (age 7.5 of 10, fadeOut 5)", shade(record(x_block, age=7.5), x_material), [w / 2 for w in WANT] + [0, 0])
+
+# two decals of one image in one place, the older first, as the sort leaves them: red for it, green for the newer
+both = record(x_block, age=1.0, tint=(1, 0, 0, 1)) + record(x_block, tint=(0, 1, 0, 1))
+struct.pack_into("<I", constants, 300, 2)
+struct.pack_into("<I", buffer("g_decalCellData", 16), 0, 1 << 16)             # decals 0..1 in the cell
+struct.pack_into("<I", buffer("g_clusterCullingVisibleDecalBits", 128), 0, 3)
+surface()
+check("two decals, the later in the list on top: it keeps its whole weight", shade(both, x_material, 1), WANT + [0, 0])
+check("and the earlier only what the later leaves", shade(both, x_material, 0), [w * (1 - w) for w in WANT] + [0, 0])
 
 print(f"{'all checks held' if failures == 0 else str(failures) + ' checks failed'} on {dev.info}", flush=True)
 lib.vg_shutdown()
