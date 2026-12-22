@@ -88,7 +88,7 @@ public sealed class EndphaseClientCheckMod : Mod
                     var layers = Visuals.OverlaysOf(e);
                     if (layers.Count == 0 && e != me) continue;
                     Say(c, $"{(e == me ? "you" : e.ToString())}: " + (layers.Count == 0 ? "nothing" : string.Join(", ",
-                        layers.Select(l => string.Create(CultureInfo.InvariantCulture, $"{l.Owner} {l.Key} {l.CurrentStrength:0.00}")))));
+                        layers.Select(l => string.Create(CultureInfo.InvariantCulture, $"{l.Mod} {l.Key} {l.CurrentStrength:0.00}")))));
                 }
                 break;
             }
