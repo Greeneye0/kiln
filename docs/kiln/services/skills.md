@@ -638,7 +638,7 @@ test `tests/test_cost_ledger.cpp`). Kiln.Rules drives them; mods use `PlayerRule
 - **A "not linked" from the check itself** (kiln#395, since 0.2.0-dev.33.27): the repair above keeps a node that may hang on a
   game node past position 255, which Kiln can't see, and another mod's own check knows none of Kiln's bridges. So the
   check can still say no, and the game would reset the whole tree. Then the guard takes out what the list alone shows cut off
-  (or, if that is nothing, what the game's walk without shadow and unseen nodes does; "the list alone" can't see a node past 255
+  (or, if that is nothing, what the game's walk without shadow nodes and unlisted unseen ones does; "the list alone" can't see a node past 255
   that only the other mod knows, so a branch such a node does hold goes too), answers the game's own "not ready yet",
   and the game asks the check again next step. Each round takes out at least one node, so it ends; if neither finds one, the
   "no" stands. It also stands after 4 rounds, for a mod that puts the nodes back before every check. Only this cause: not an unknown id, a level or points. Nothing changes when another loader has patched the
