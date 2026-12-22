@@ -75,6 +75,30 @@ public sealed partial class WaterTests
         Assert.Equal(BasinUnits, Total(f));
     }
 
+    // The mirror image: a big fill runs out of the columns poured first into those it has not reached yet, so each
+    // column's record holds less or more than is in it when the undo comes to it.
+    [Fact]
+    public async Task A_fill_that_ran_into_later_columns_is_undone_whole_and_redo_and_undo_again()
+    {
+        using var kiln = Start(out var f);
+        f.Waiting = () => Level(f, Basin);
+        var filled = await kiln.Run(() => Water.Fill(BasinBox, new() { Actor = new(96310), ColumnsPerStep = 32 }));
+        Assert.True(filled.Ok, filled.Reason);
+        Level(f, Basin);
+        var poured = Total(f);
+        const string owner = "player:96310";
+        var undo = (await kiln.Run(() => Build.Undo(owner)))!;
+        Assert.True(Total(f) == 0, $"error undo left {Total(f) / 256.0} of {poured / 256.0} cells: {undo.Reason}");
+        Assert.True(undo.Complete, undo.Reason);
+        var redo = (await kiln.Run(() => Build.Redo(owner)))!;
+        Assert.True(redo.Complete, redo.Reason);
+        // a leftover under a cell is not worth a walk over the columns, and the result says how much it is
+        Assert.InRange(Total(f), poured - 255, poured);
+        Assert.Equal((poured - Total(f)) / 256.0, redo.WaterMissing);
+        undo = (await kiln.Run(() => Build.Undo(owner)))!;
+        Assert.True(undo.Complete, undo.Reason); Assert.Equal(0, Total(f));
+    }
+
     [Fact]
     public async Task Water_let_in_since_the_drain_is_never_topped_up_above_the_old_surface()
     {
