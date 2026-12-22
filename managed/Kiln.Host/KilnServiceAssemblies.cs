@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The Kiln assemblies a mod may compile against beside Kiln.Api. Kiln.Sdk compiles this file too, so the build and the
-// loader give the same answer. A new folder under managed/services goes in here (KilnServiceAssembliesTests).
+// loader give the same answer. A new folder under managed/services goes in here (LibraryKilnServicesTests fails until it does).
 namespace Kiln.Host;
 
 /// <summary>Every service assembly the SDK offers through <c>KilnServices</c>. They all live in <c>kiln/host</c>, one copy
