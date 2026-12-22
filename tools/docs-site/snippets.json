@@ -337,6 +337,7 @@
       "5": { "wrap": "file" },
       "6": { "wrap": "method", "stubs": ["EntityId player"] }
     } },
+    "docs/kiln/modding/character-overlay.md": { "cover": "all", "fences": { "1": { "wrap": "method", "stubs": ["EntityId player"] } } },
     "docs/kiln/services/appearance.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["Player player"] },
       "2": { "wrap": "method", "stubs": ["Player player"] },
