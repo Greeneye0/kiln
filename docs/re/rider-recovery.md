@@ -42,7 +42,8 @@ without fall damage. Ordinary damage still applies. The first of these ends prot
   creature that reuses its ID still does.
 - For 15 consecutive clocks (a quarter second) the game has them on the ground, in water, climbing or on a hook. Where
   the game's movement results can be read, `Grounded` counts only with ground contact, and contact with any creature that is
-  itself in the air doesn't count, the one just left or another. Once that creature has landed, it counts again.
+  itself in the air doesn't count, the one just left or another, nor with something that hangs on it. Once that creature
+  has landed, it counts again.
 - 9000 clocks (150 seconds) have passed, even without a removal confirmation. This frees the slot; there are 16. The world
   is 2,560 m high and a player falls at 20 m/s at most, so the longest fall takes 128 seconds.
 

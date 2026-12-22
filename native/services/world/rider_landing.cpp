@@ -24,6 +24,10 @@ constexpr uint32_t kMovementCollider = 0x0499889eu;
 constexpr uint32_t kMovementConfig = 0x82255e68u;
 constexpr uint32_t kActor = 0x009e8b34u;
 constexpr uint32_t kPlayerSpawnPoint = 0x08060e71u;
+constexpr uint32_t kAttachment = 0x73d5ab7du;  // EntityAttachment
+constexpr size_t kAttachmentSize = 44;
+constexpr uint64_t kNoField = UINT64_MAX;
+constexpr int kMostLinks = 8;  // Kiln's own bound: a prop on a prop on a creature, and never round a ring
 constexpr uint32_t kVoxels = 1, kColliders = 2;
 constexpr uint32_t kPadSlots = 4 * 1024 * 1024;
 // find() refuses unless its output could hold every live entity (the world map's count), not only the matches: a
@@ -92,6 +96,7 @@ struct MovementLayout {
     uint64_t player_spheroid, prevent_fall, attachment, stuck_timer;
     uint64_t grounded, dead;
     uint64_t water, climbing, hook;  // other ways a fall is over; 0 where the game has no such flag
+    uint64_t hangs_on = kNoField;    // in EntityAttachment: what an entity hangs on
     bool ok = false;
 };
 
@@ -109,7 +114,7 @@ MovementLayout resolve_body() {
     constexpr std::string_view results = "keen::ecs::MovementCollisionResults";
     constexpr std::string_view state = "keen::actor::StateFlag";
     uint64_t collider_results = 0, value = 0, base_transform = 0;
-    // kiln-game-value: kiln.types CurrentTransform, MovementCollider, MovementColliderConfig and nested fields
+    // kiln-game-value: kiln.types CurrentTransform, EntityAttachment, MovementCollider, MovementColliderConfig and nested fields
     l.ok = type_size(t, cfg) == 32 && type_size(t, move) == 84 &&
         type_size(t, "keen::ecs::CurrentTransform") == 56 &&
         own(cfg, "width", 32, sizeof(float), &l.width) && own(cfg, "height", 32, sizeof(float), &l.height) &&
@@ -136,6 +141,10 @@ MovementLayout resolve_body() {
     l.climbing = bit(t, state, "Climbing", 64);
     l.hook = bit(t, state, "AttachedToHook", 64);
     l.ok = l.ok && l.grounded && l.dead;
+    constexpr std::string_view attachment = "keen::ecs::EntityAttachment";
+    uint64_t parent = 0;
+    if (type_size(t, attachment) == kAttachmentSize && own(attachment, "attachedToEntityId", kAttachmentSize, 4, &parent))
+        l.hangs_on = parent;
     return l;
 }
 
@@ -232,14 +241,25 @@ bool still_there(const KilnAttachmentKey& creature) {
            core_entity_open(creature.world, creature.entity, &ref) == KILN_OK && ref.generation == creature.generation;
 }
 
-// Ground contact on `support` is none: it is a creature in the air, the one the rider left or another they fell onto.
-// Its back moves away under them, and what they have above it is still a fall.
+// What an entity hangs on in the engine, 0 for nothing.
+KilnEntity carrier(KilnEntity entity) {
+    const auto& l = movement_layout();
+    std::array<uint8_t, kAttachmentSize> link{};
+    uint32_t parent = 0;
+    if (l.hangs_on != kNoField && copy_component(entity, kAttachment, link))
+        std::memcpy(&parent, link.data() + l.hangs_on, sizeof parent);
+    return parent;
+}
+
+// Ground contact on `support` is none: it is a creature in the air, the one the rider left or another they fell onto, or
+// something that hangs on it. Its back moves away under them, and what they have above it is still a fall.
 bool in_the_air(const KilnAttachmentKey& rider, KilnEntity support, const Left& left) {
-    if (!support) return false;
-    KilnObjectRef ref{};
-    if (core_entity_open(rider.world, support, &ref) == KILN_OK && ref.generation)
-        return airborne::in_air(support, ref.generation);
-    return left.in_air && support == left.creature.entity;
+    for (int depth = 0; support && depth < kMostLinks; ++depth, support = carrier(support)) {
+        KilnObjectRef ref{};
+        const bool known = core_entity_open(rider.world, support, &ref) == KILN_OK && ref.generation;
+        if (known ? airborne::in_air(support, ref.generation) : left.in_air && support == left.creature.entity) return true;
+    }
+    return false;
 }
 
 // Any entity origin in the box, through the integrated kiln.queries origin check (one scan per server step for

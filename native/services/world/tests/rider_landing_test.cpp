@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <map>
 #include <set>
 #include <string_view>
 #include <utility>
@@ -66,7 +67,9 @@ constexpr FakeField kMoveFields[] = {
 };
 constexpr FakeEnum kStateEnums[] = {{"Grounded", 0}, {"Dead", 7}, {"FloatingOnWater", 43}};
 
+constexpr FakeField kHangsFields[] = {{"attachedToEntityId", 0, 4}};
 constexpr FakeType kTypes[] = {
+    {"keen::ecs::EntityAttachment", KILN_TYPE_STRUCT, 44, kHangsFields, 1},
     {"keen::ecs::MovementColliderConfig", KILN_TYPE_STRUCT, 32, kCfgFields, 2},
     {"keen::ecs::CurrentTransform", KILN_TYPE_STRUCT, 56, kXformFields, 1},
     {"keen::WorldTransform", KILN_TYPE_STRUCT, 56, kWorldXformFields, 1},
@@ -397,6 +400,7 @@ bool seh_copy(void* out, const void* source, size_t size) {
 uint32_t KILN_CALL in_program() { return 0; }
 uint64_t KILN_CALL game_world_session(uint32_t) { return 11; }
 KilnEntity fake_gone = 0;  // a body that no longer exists
+std::map<KilnEntity, std::array<uint32_t, 11>> fake_hangs;  // EntityAttachment: what hangs on what
 KilnResult core_entity_open(uint64_t, KilnEntity entity, KilnObjectRef* out) {
     if (fake_gone && entity == fake_gone) return KILN_ERR_NOT_FOUND;
     out->generation = entity == unenrolled_pad ? 0 : 3;
@@ -414,7 +418,13 @@ const void* template_component(KilnEntity, uint32_t kind, uint32_t* out_size) {
     }
     return nullptr;
 }
-const void* component(KilnEntity, uint32_t kind, uint32_t* out_size) {
+const void* component(KilnEntity entity, uint32_t kind, uint32_t* out_size) {
+    if (kind == 0x73d5ab7du) {
+        const auto at = fake_hangs.find(entity);
+        if (at == fake_hangs.end()) return nullptr;
+        if (out_size) *out_size = sizeof at->second;
+        return &at->second;
+    }
     if (kind == 0x027ac564u) {
         if (out_size) *out_size = static_cast<uint32_t>(fake_xform.size());
         return fake_xform.data();
@@ -911,7 +921,19 @@ static void left_creature_and_body_look() {
     assert(!ground({creature, true}) && ground({creature, false}));
     on(901);
     assert(ground({creature, true}));
+    // A prop that hangs on a creature is what the creature is, over one more prop too.
+    kw::fake_hangs[910] = {911};
+    kw::fake_hangs[911] = {900};
+    on(910);
+    assert(!ground({creature, true}) && ground({creature, false}));  // still gone, the props are left
     kw::fake_gone = 0;
+    assert(ground({creature, true}));
+    kw::airborne::flying = {{900, 3}};
+    assert(!ground({creature, true}) && !ground({}));
+    kw::fake_hangs[911] = {910};  // a ring ends
+    assert(ground({}));
+    kw::fake_hangs.clear();
+    kw::airborne::flying.clear();
     on(0);
 
     // The game's Grounded flag without ground contact ends no fall; without movement results the flag stands.
