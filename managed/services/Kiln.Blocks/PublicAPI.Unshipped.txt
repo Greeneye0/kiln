@@ -254,7 +254,7 @@ Kiln.DecalSurfaces.Props = 8 -> Kiln.DecalSurfaces
 Kiln.DecalSurfaces.Characters = 16 -> Kiln.DecalSurfaces
 Kiln.DecalSurfaces.BuildingDecorations = 32 -> Kiln.DecalSurfaces
 Kiln.DecalSurfaces.ScatterDecorations = 64 -> Kiln.DecalSurfaces
-Kiln.DecalSurfaces.All = 127 -> Kiln.DecalSurfaces
+Kiln.DecalSurfaces.All = Kiln.DecalSurfaces.Terrain | Kiln.DecalSurfaces.Buildings | Kiln.DecalSurfaces.Roofs | Kiln.DecalSurfaces.Props | Kiln.DecalSurfaces.Characters | Kiln.DecalSurfaces.BuildingDecorations | Kiln.DecalSurfaces.ScatterDecorations -> Kiln.DecalSurfaces
 Kiln.VfxBlock.Decals.get -> System.Collections.Generic.IReadOnlyList<Kiln.DecalBlock!>?
 Kiln.VfxBlock.Decals.init -> void
 override Kiln.DecalBlock.Equals(object? obj) -> bool
