@@ -173,12 +173,12 @@ void draw_wheel(Wheel& w, float width, float height, float dpi, int highlight) {
         y += text_centered(dl, c.x, y, text, size, t);
     }
     if (pages > 1) text_centered(dl, c.x, y + 2.0f * dpi, dim, small, std::to_string(w.model.page(0) + 1) + " / " + std::to_string(pages));
-    // under the rings: the highlighted entry in full, and what the keys do. The place is the same whichever rings are open,
-    // and it stays on the screen (three rings on a low screen leave little under them).
+    // under the outermost open ring: the highlighted entry in full, and what the keys do. With one ring open that is where
+    // a wheel without sub-entries has it; it stays on the screen (three rings on a low screen leave little under them).
     std::string_view name, details;
     if (highlight >= 0) kwheel::split_label(w.items[static_cast<size_t>(highlight)], &name, &details);
     const float lines = size + small + 4.0f * dpi + small + 6.0f * dpi;  // a name, its details, the hint
-    float by = std::min(c.y + rs.r[w.rings] + 12.0f * dpi, height - lines - 6.0f * dpi);
+    float by = std::min(c.y + rs.r[open_rings] + 12.0f * dpi, height - lines - 6.0f * dpi);
     if (highlight >= 0) {
         by += text_centered(dl, c.x, by, IM_COL32(255, 255, 255, 255), size, std::string(name));
         if (!details.empty()) by += text_centered(dl, c.x, by + 2.0f * dpi, dim, small, std::string(details)) + 2.0f * dpi;
