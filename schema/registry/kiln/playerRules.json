@@ -251,7 +251,7 @@
         "buildingArea"
       ],
       "ops": "set",
-      "doc": "The character itself flies: off (the game's own movement), unlimited (anywhere) or buildingArea (only inside a base's building zone; leaving it in the air ends the flight). Off on every server until its rules.json sets allowCharacterFlight; denied where this server's build has no flight hooks (characterFlightUnavailable); held back for a player whose game cannot fly it. An explicit off from any rule set wins, then the widest mode. Since 1.0.",
+      "doc": "The character itself flies: off (the game's own movement), unlimited (anywhere) or buildingArea (only inside a base's building zone; leaving it in the air ends the flight). Denied where the server's rules.json sets allowCharacterFlight to false (true by default since 0.2.0-dev.33.27) or its build has no flight hooks (characterFlightUnavailable); held back for a player whose game cannot fly it. An explicit off from any rule set wins, then the widest mode. Since 1.0.",
       "joinedClient": "now"
     },
     "characterFlightTakeoff": {
