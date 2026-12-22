@@ -23,7 +23,7 @@ internal static class PermissionStore
     private static string? _lastText, _badText;
     private static IDisposable? _tick;
     private static OffTickPoller? _poller;
-    private static bool _loaded, _readFailing, _serverReadFailing;
+    private static bool _loaded, _readFailing, _serverReadFailing, _commentsLost;
     private const int PollEveryMs = 1000;  // by the clock, not the step count (a 60 Hz world stat'ed 2.4x a second)
 
     /// <summary>Tests: the pool timer's looks are skipped (a test calls <see cref="PollStamps"/> itself).</summary>
@@ -104,7 +104,7 @@ internal static class PermissionStore
             _loaded = false;
             _stamp = _serverStamp = default;
             _lastText = _badText = null;
-            _readFailing = _serverReadFailing = false;
+            _readFailing = _serverReadFailing = _commentsLost = false;
             StampOf = Stamp;
             ReadTextOf = File.ReadAllText;
             PollerOffForTests = false;
@@ -188,7 +188,7 @@ internal static class PermissionStore
         {
             var m = Model.Clone();
             edit(m);
-            Write(m);
+            Write(m, CurrentText());
             _model = m;
         }
         Backend.Current.Log(0, LogLevel.Info, $"permissions: {what} (written to {FilePath})");
@@ -425,9 +425,30 @@ internal static class PermissionStore
         return sb.ToString();
     }
 
-    private static void Write(PermissionModel m)
+    // The text an edit replaces: the file as it is (an admin may have saved since the last look), else the last good one.
+    private static string? CurrentText()
     {
-        var text = Format(m);
+        if (_lastText is not null && _stamp == StampOf(FilePath)) return _lastText;
+        try
+        {
+            if (ReadTextOf(FilePath) is { } text && ConfigComments.Readable(text)) return text;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            // gone, held by an editor or half saved
+        }
+        return _lastText;
+    }
+
+    // `source`: the text the new one replaces, whose comments of an admin's stay at their keys (null: none).
+    private static void Write(PermissionModel m, string? source = null)
+    {
+        var text = ConfigComments.Keep(Format(m), source, null, out var problem);
+        if (problem is not null && !_commentsLost)
+        {
+            _commentsLost = true;
+            Backend.Current.Log(0, LogLevel.Warn, $"permissions: comments added to {FilePath} could not be kept ({problem}); the file is written without them, its rules are not affected");
+        }
         try
         {
             Directory.CreateDirectory(KilnPaths.Config);

@@ -61,7 +61,7 @@ The server user group of a player: `userGroupIds[UserGroupId]` if set, else the 
 the player's (the game does not tell the group name; two groups with the same rights are ambiguous → no mapping).
 
 ## Editing (dashboard)
-Tick thread; each edit writes the file (comments regenerated) and posts `PermissionsChangedEvent` ("api"):
+Tick thread; each edit writes the file (Kiln's comments regenerated, an admin's own kept at their keys) and posts `PermissionsChangedEvent` ("api"):
 `SetPlayerNode(steamId, node, allow?)`, `AddPlayerToGroup`, `RemovePlayerFromGroup`, `SetGroupNode(group, node,
 allow?)`, `SetGroup(group, admin?, inherits?)`, `RemoveGroup`, `MapUserGroup(userGroup, groups)`, `Reload()`.
 Reads: `Nodes`, `Find`, `GroupsOf`, `UserGroupOf`, `IsAdmin`, `ServerUserGroups`, `ToJson()` (the whole model plus
