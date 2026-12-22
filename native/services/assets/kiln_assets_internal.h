@@ -26,8 +26,8 @@
  *
  * sound_take(sound_guid) (appended in 0.2.0-dev.33.27; check header.size): what kiln.assets knows of the streamed blob of a
  * SoundResource it serves, KILN_ASSETS_SOUND_*. UNKNOWN: no sound Kiln serves a blob for (a game sound, a take of 1 s or
- * less), or a start where the game reads Kiln's blobs without Kiln seeing it (the content file on disk). UNREAD: no read of
- * it was answered since the start, so no play of it can have been heard. Any thread.
+ * less), a start where Kiln cannot see the game's reads (the content file on disk), or a sound a reload gave other bytes after
+ * its earlier ones were read (the game may play those). UNREAD: no read since the start: it cannot have been heard. Any thread.
  */
 #pragma once
 #include <stddef.h>

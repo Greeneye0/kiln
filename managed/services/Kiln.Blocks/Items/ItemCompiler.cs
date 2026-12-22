@@ -842,7 +842,7 @@ internal static partial class Compiler
                 {
                     var flight = LowerDelivery(ctx, low, key, name, am.Delivery, "ammo.delivery", volley: (d.Guid, null), ownHits: true);
                     d.Refs["equipment.placedEntity"] = flight.PlacedEntity.ToString();
-                    d.Fields["equipment.placedEntityLocalSpawnVelocity.z"] = (double)flight.Speed;
+                    d.Fields["equipment.placedEntityLocalSpawnVelocity.z"] = LaunchSpeed(flight, channel: false);  // with a zero, the bow's
                 }
             }
         }

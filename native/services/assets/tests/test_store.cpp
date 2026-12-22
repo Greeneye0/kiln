@@ -1578,6 +1578,21 @@ void streamed_sounds(KilnOwner manifest) {
     op_revert_owner(over);
     check(game_loads(m) == "played" && store_sound_take(m.g) == KILN_ASSETS_SOUND_READ, "sound.twins: and again without the override");
     op_revert_owner(twin);
+
+    // A reload with other bytes under the same sound: the game may still hold the take it read, and play that.
+    const KilnOwner edited = 715;
+    const Key n = key("a0000000-0000-4000-8000-000000000013", sound_type);
+    const auto put_take = [&](const std::string& b) {
+        KilnContentHash h{};
+        return op_blob_add(edited, b.data(), b.size(), &h) == KILN_OK && put(edited, n, sound_resource(hk(h)), KILN_ASSET_PUT_NEW) == KILN_OK;
+    };
+    check(put_take(take_bytes(88'001, 51)) && store_sound_take(n.g) == KILN_ASSETS_SOUND_UNREAD && game_loads(n) == "played",
+          "sound.edited: the first bytes are read");
+    op_revert_owner(edited);
+    check(put_take(take_bytes(66'001, 52)) && store_sound_take(n.g) == KILN_ASSETS_SOUND_UNKNOWN,
+          "sound.edited: new bytes the game has not read are not told as never heard");
+    check(game_loads(n) == "played" && store_sound_take(n.g) == KILN_ASSETS_SOUND_READ, "sound.edited: read, once the game asks for them");
+    op_revert_owner(edited);
 }
 }  // namespace
 #endif

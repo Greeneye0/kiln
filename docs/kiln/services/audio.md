@@ -70,7 +70,8 @@ Voiceover.Stop();
 - **Never heard.** When the game has read the blob of none of that cue's takes (kiln.assets knows for streamed takes it
   serves), the sound cannot have been heard: it reads `Failed`/`StartFailed` with a warning (`... ended, never heard (the
   game never read its sound)`). Where Kiln cannot see the reads (the game reads Kiln's content file itself), a take of
-  1 s or less, or a game take among the cue's: `Finished`, as before.
+  1 s or less, a game take among the cue's, or a take that a reload gave other bytes after the game had read the earlier
+  ones (it may still play those): `Finished`, as before.
 - **Unknown cues.** `SoundStart` hands out an instance for any GUID, one that never plays and never ends. A cue that is in
   neither the game's cue catalog nor a mod's (kiln.assets) fails at once: `Failed`/`NotFound`.
 - **Handles** are Kiln ids (never reused); the game's instance id behind one is generation-checked by the game, so a
