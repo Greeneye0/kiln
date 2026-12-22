@@ -949,10 +949,13 @@ class GameSpriteModule(Base):
     def test_built_when_the_game_has_it(self):
         for i, h in enumerate(self.GAME_SPRITES):
             with self.subTest(game_module=h):
-                self.built_on(h, self.tmp / str(i))
+                self.built_on([(1, 2, 3, 4), h], h, self.tmp / str(i))
 
-    def built_on(self, h, tmp):
-        kfc = self.fake_kfc([(1, 2, 3, 4), h])
+    def test_a_game_with_both_gets_the_newest(self):
+        self.built_on([*reversed(self.GAME_SPRITES)], self.GAME_SPRITES[0], self.tmp / "both")
+
+    def built_on(self, listed, h, tmp):
+        kfc = self.fake_kfc(listed)
         c = cook(Mod(tmp / "m", "m", {"x": self.BLOCK}, files={"t.png": png(8, 8)}), extra=["--kfc", kfc], tmp=tmp / "o")
         v = c.decoded(c.blocks()["x"]["guid"], "keen::VfxResource")
         self.assertEqual(checks.check_vfx(v, strict=True), [])
