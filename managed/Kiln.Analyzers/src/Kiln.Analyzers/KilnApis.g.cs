@@ -403,17 +403,24 @@ internal static partial class KilnApis
         "M:Kiln.CreatureCommands.Stay", // CreatureCommands.Stay(): via CreatureCommands.StopGuarding(EntityId)
         "M:Kiln.CreatureCommands.StopGuarding(Kiln.EntityId)", // CreatureCommands.StopGuarding(EntityId): via CreatureCommands.Send(uint, EntityId, float, uint, string)
         "M:Kiln.CreatureControl.Acquire(Kiln.EntityRef,Kiln.ControlRole,Kiln.ControlRequestId)", // CreatureControl.Acquire(EntityRef, ControlRole, ControlRequestId): via CreatureControl.Table(string)
+        "M:Kiln.CreatureControl.CancelLanding(Kiln.ControlLeaseSnapshot)", // CreatureControl.CancelLanding(ControlLeaseSnapshot): Services.RequireTickThread
+        "M:Kiln.CreatureControl.CheckLanding(Kiln.ControlLeaseSnapshot)", // CreatureControl.CheckLanding(ControlLeaseSnapshot): via CreatureControl.Landing(string, ControlLeaseSnapshot, FlightLanding?, bool)
+        "M:Kiln.CreatureControl.CheckLanding(Kiln.ControlLeaseSnapshot,Kiln.FlightLanding)", // CreatureControl.CheckLanding(ControlLeaseSnapshot, FlightLanding): via CreatureControl.Landing(string, ControlLeaseSnapshot, FlightLanding?, bool)
         "M:Kiln.CreatureControl.DriveFlight(Kiln.ControlLeaseSnapshot,System.Numerics.Vector3,System.Numerics.Vector3)", // CreatureControl.DriveFlight(ControlLeaseSnapshot, Vector3, Vector3): Services.RequireTickThread
+        "M:Kiln.CreatureControl.DriveFlightVelocity(Kiln.ControlLeaseSnapshot,Kiln.FlightVelocity)", // CreatureControl.DriveFlightVelocity(ControlLeaseSnapshot, FlightVelocity): Services.RequireTickThread
         "M:Kiln.CreatureControl.DriveGround(Kiln.ControlLeaseSnapshot,Kiln.GroundDriveCommand)", // CreatureControl.DriveGround(ControlLeaseSnapshot, GroundDriveCommand): Services.RequireTickThread
         "M:Kiln.CreatureControl.InspectFlight(Kiln.ControlLeaseSnapshot)", // CreatureControl.InspectFlight(ControlLeaseSnapshot): Services.RequireTickThread
+        "M:Kiln.CreatureControl.Land(Kiln.ControlLeaseSnapshot,Kiln.FlightLanding)", // CreatureControl.Land(ControlLeaseSnapshot, FlightLanding): via CreatureControl.Landing(string, ControlLeaseSnapshot, FlightLanding?, bool)
         "M:Kiln.CreatureControl.LandFlight(Kiln.ControlLeaseSnapshot,Kiln.WorldPosition)", // CreatureControl.LandFlight(ControlLeaseSnapshot, WorldPosition): Services.RequireTickThread
         "M:Kiln.CreatureControl.NewRequestId", // CreatureControl.NewRequestId(): via CreatureControl.Table(string)
+        "M:Kiln.CreatureControl.ReadFlight(Kiln.ControlLeaseSnapshot)", // CreatureControl.ReadFlight(ControlLeaseSnapshot): Services.RequireTickThread
         "M:Kiln.CreatureControl.Release(Kiln.ControlLeaseId)", // CreatureControl.Release(ControlLeaseId): via CreatureControl.Table(string)
         "M:Kiln.CreatureControl.SpawnGroundMover(System.Guid,System.String,Kiln.WorldPosition,System.Single)", // CreatureControl.SpawnGroundMover(Guid, string, WorldPosition, float): Services.RequireTickThread
         "M:Kiln.CreatureControl.StartFlight(Kiln.ControlLeaseSnapshot)", // CreatureControl.StartFlight(ControlLeaseSnapshot): Services.RequireTickThread
         "M:Kiln.CreatureControl.StartFlight(Kiln.ControlLeaseSnapshot,Kiln.FlightProfile)", // CreatureControl.StartFlight(ControlLeaseSnapshot, FlightProfile): via CreatureControl.StartFlightCore(ControlLeaseSnapshot, FlightProfile?, FlightMomentum?, bool)
         "M:Kiln.CreatureControl.StartMomentumFlight(Kiln.ControlLeaseSnapshot)", // CreatureControl.StartMomentumFlight(ControlLeaseSnapshot): Services.RequireTickThread
         "M:Kiln.CreatureControl.StartMomentumFlight(Kiln.ControlLeaseSnapshot,Kiln.FlightProfile,Kiln.FlightMomentum)", // CreatureControl.StartMomentumFlight(ControlLeaseSnapshot, FlightProfile, FlightMomentum): via CreatureControl.StartFlightCore(ControlLeaseSnapshot, FlightProfile?, FlightMomentum?, bool)
+        "M:Kiln.CreatureControl.TakeOff(Kiln.ControlLeaseSnapshot,Kiln.FlightTakeOff)", // CreatureControl.TakeOff(ControlLeaseSnapshot, FlightTakeOff): Services.RequireTickThread
         "M:Kiln.CreatureControl.WaitActive(Kiln.ControlLeaseId,System.Double)", // CreatureControl.WaitActive(ControlLeaseId, double): via CreatureControl.Table(string)
         "M:Kiln.CreatureGaitDriver.Reset", // CreatureGaitDriver.Reset(): via CreatureGaitDriver.RequireOwner()
         "M:Kiln.CreatureGaitDriver.Stop", // CreatureGaitDriver.Stop(): via CreatureGaitDriver.RequireOwner()
@@ -999,7 +1006,15 @@ internal static partial class KilnApis
         "M:Kiln.ReplicationLab.RemoveFakePeers", // ReplicationLab.RemoveFakePeers(): Services.RequireTickThread
         "M:Kiln.RideSeats.Board(Kiln.RideSeat,Kiln.EntityId)", // RideSeats.Board(RideSeat, EntityId): via RideSeats.LiveCaller(string, out ModContext?, bool)
         "M:Kiln.RideSeats.End(Kiln.RideSessionId)", // RideSeats.End(RideSessionId): via RideSeats.LiveCaller(string, out ModContext?, bool)
+        "M:Kiln.RideSeats.EndAs(Kiln.RideSessionId,Kiln.RideExit)", // RideSeats.EndAs(RideSessionId, RideExit): via RideSeats.LiveCaller(string, out ModContext?, bool)
         "M:Kiln.RideSeats.Inspect(Kiln.RideSessionId)", // RideSeats.Inspect(RideSessionId): via RideSeats.LiveCaller(string, out ModContext?, bool)
+        "M:Kiln.RideSeats.Land(Kiln.RideSessionId)", // RideSeats.Land(RideSessionId): via RideSeats.LandRide(RideSessionId, FlightLanding)
+        "M:Kiln.RideSeats.Land(Kiln.RideSessionId,Kiln.FlightLanding)", // RideSeats.Land(RideSessionId, FlightLanding): via RideSeats.LandRide(RideSessionId, FlightLanding)
+        "M:Kiln.RideSeats.Move(Kiln.RideSessionId,Kiln.AttachmentOffset)", // RideSeats.Move(RideSessionId, AttachmentOffset): via RideSeats.LiveCaller(string, out ModContext?, bool)
+        "M:Kiln.RideSeats.ReadFlight(Kiln.RideSessionId)", // RideSeats.ReadFlight(RideSessionId): via RideSeats.LiveCaller(string, out ModContext?, bool)
+        "M:Kiln.RideSeats.SetDrive(Kiln.RideSessionId,Kiln.RideDrive)", // RideSeats.SetDrive(RideSessionId, RideDrive): via RideSeats.LiveCaller(string, out ModContext?, bool)
+        "M:Kiln.RideSeats.TakeOff(Kiln.RideSessionId)", // RideSeats.TakeOff(RideSessionId): via RideSeats.TakeOffRide(RideSessionId, FlightTakeOff)
+        "M:Kiln.RideSeats.TakeOff(Kiln.RideSessionId,Kiln.FlightTakeOff)", // RideSeats.TakeOff(RideSessionId, FlightTakeOff): via RideSeats.TakeOffRide(RideSessionId, FlightTakeOff)
         "M:Kiln.Routines.Assign(Kiln.Villager,Kiln.BlockHandle{Kiln.RoutineBlock})", // Routines.Assign(Villager, BlockHandle<RoutineBlock>): via Routines.Table(string)
         "M:Kiln.Routines.ClearPlace(Kiln.Villager,System.String)", // Routines.ClearPlace(Villager, string): via Routines.Travel(string, string, uint)
         "M:Kiln.Routines.DefineStation(System.String,Kiln.RoutineStation)", // Routines.DefineStation(string, RoutineStation): via Routines.Travel(string, string, uint)
