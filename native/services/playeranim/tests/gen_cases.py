@@ -24,7 +24,7 @@ sys.path[:0] = [str(REPO / "tools" / "animcook"), str(REPO / "tools" / "animcook
 
 import test_playergraph as TP  # noqa: E402  (the synthetic player-like graph and the facts of the Python tests)
 from anicook import graphgen as G, playergraph as PG, playerstates as PS  # noqa: E402
-from kfc import animgraph as A  # noqa: E402
+from kfc import animgraph as A, modjson as J  # noqa: E402
 from kfc.blob import Decoder  # noqa: E402
 from kfc.blobwrite import Encoder  # noqa: E402
 from kfc.refl import TypeDb  # noqa: E402
@@ -486,14 +486,16 @@ def definitions(out):
     for i, text in enumerate(['{\n  // my mod\n  "id": "cinder", "side": "both", "clients": "mod",\n}\n', '{"id": "m", "side": "both", "clients": "mod"}',
                               '  // a\n\n  // b\n{"id": "m",\n "x": [1, 2 ,\n ], "side": NaN}', '{"id": ""}', '{"side": "both"}', '[1]',
                               '{"id": "m", "id": "n", "clients": 5}', '{"id": "m" "x"}', '{"id": "a,]"}', '{"id": "m"} // trailing', '\u3000// wide\n{"id": "w"}',
-                              '{"id": "m", "s": "x\n  // not a comment"}']):
+                              '{"id": "m", "s": "x\n  // not a comment"}',
+                              '{"id": "m", /* a, } */ "side": "both" /* b */, // c\r\n "clients": "mod" , /* d */ }', '{"id": "m//n", "side": "/* both */", "clients": "x, }"}',
+                              '{"id": "a\\\\", "side": "\\",}", "clients": "mod",}', '{"id": "m"} /* no end', '{"id": "m",,}', '{"id": "m']):
         f = out.dir / f"manifest-{i}" / "kiln.mod.json"
         f.parent.mkdir(exist_ok=True)
         f.write_text(text, encoding="utf-8")
         case = {"text": text}
         try:
             try:
-                man = PS.read_manifest(f)
+                man = J.read(f)
             except (OSError, ValueError) as e:
                 raise PS.DefinitionError(f"kiln.mod.json: {e}") from e
             mod = man.get("id")

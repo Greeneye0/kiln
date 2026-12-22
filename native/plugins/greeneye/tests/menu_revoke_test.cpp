@@ -33,6 +33,7 @@ void scroll_after_frame(uint64_t) {}
 void backpack_scroll_after_frame() {}
 void chat_rich_after_frame() {}
 void input_set_ui_state(uint8_t) {}
+void input_xinput_game_ready(const char*) {}  // game.cpp at the first UI screen (greeneye-pad-freeze)
 bool in_frame() { return false; }
 KilnResult input_feed_subscribe(KilnOwner, KilnUiWindowInputFn, void*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
 // owner_retire.cpp's game part: the owner is gone, its game-UI records go
