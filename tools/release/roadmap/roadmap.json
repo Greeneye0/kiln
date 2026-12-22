@@ -8751,9 +8751,15 @@
       "version": "0.2.0-dev.33.27",
       "status": "next",
       "title": "Long mod sounds play, long calculations no longer freeze the game on Linux",
-      "summary": "A bug-fix patch: mod sounds longer than a second play, a mod that calculates for a long time no longer freezes the game or server on Linux and Steam Deck, many mod maps at once draw whole, and the launcher opens only once. New features go to 1.0.",
+      "summary": "A bug-fix patch: mod sounds longer than a second play, a mod that calculates for a long time no longer freezes the game or server on Linux and Steam Deck, many mod maps at once draw whole, and the launcher opens only once. One thing is new: mods can draw circles that lie on the ground. Other new features go to 1.0.",
       "patch": true,
       "features": [
+        {
+          "title": "Circles that lie on the ground",
+          "text": "Mods can draw a circle that follows slopes, walls and bumps instead of floating over them, for a tool's reach or a brush. It needs DLSS, FSR or another of the game's upscalers, and it colours characters and furniture inside it too.",
+          "area": "api",
+          "gamePending": true
+        },
         {
           "title": "Mod sounds longer than a second play",
           "text": "Spell effects, voice lines, narrations and music from mods that are longer than one second could stay silent. They play now, with nothing to reinstall.",

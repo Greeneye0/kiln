@@ -10464,6 +10464,18 @@
           },
           "size": 192
         },
+        "KilnRenderRing": {
+          "align": 4,
+          "fields": {
+            "center": 0,
+            "fill": 20,
+            "radius": 12,
+            "reserved": 24,
+            "rgba": 36,
+            "width": 16
+          },
+          "size": 40
+        },
         "KilnRenderShapeStatus": {
           "align": 8,
           "fields": {

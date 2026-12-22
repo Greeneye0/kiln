@@ -10,6 +10,8 @@
 // with that frame, before its present); none: the frame has no depth and each batch's depth mode decides.
 // Locks: vk.cpp's g_mu (draw, device going) -> g_gpu_mu (GPU objects, the frame's draws) -> g_ring_mu (the depth images and
 // the copy sets; also the game's render thread in copy_depth, held briefly) and g_mu here (the records; any thread).
+// Rings on the scene (KILN_RENDER_FACES_RINGS, 0.2.0-dev.33.27) are batches with other records and a pipeline of their own
+// (rings.vert / rings.frag), made at the first ring drawn: where it cannot be made, only rings stay away.
 // Nothing of the game is read, called or hooked here (faces_depth.cpp holds the game's side).
 // Credit: world faces tested against the scene's depth follow GreeneyeDS' Town Portals (MIT, town-portals-enshrouded),
 // whose portal planes first did it for an Enshrouded mod; see docs/kiln/render.md "World faces".
@@ -29,6 +31,7 @@
 #include "services/kiln_hooks.h"
 #include "shaders/faces_spv.h"
 #include "shaders/overlay_spv.h"
+#include "shaders/rings_spv.h"
 #include "ui.h"
 #include "vk_external.h"
 #include "vk_work_gate.h"
@@ -188,7 +191,8 @@ struct Push {
     float proj[4];              // sx, sy, near, occluded alpha
     float depth[4];             // the game's planes, bias, bias share of the distance
     float scale[2];             // depth copy size / swapchain size
-    uint32_t flags, pad;        // 1: tested, 2: cull back faces
+    uint32_t flags;             // 1: tested, 2: cull back faces
+    float px;                   // rings: metres a pixel of the overlay covers at 1 m
 };
 static_assert(sizeof(Push) == 96, "faces.vert / faces.frag push constants are 96 bytes");  // kiln-game-value: not a game value: Kiln's own shader push constants
 struct CopyPush {
@@ -201,8 +205,10 @@ struct Gpu {
     VkDescriptorSetLayout draw_dsl = VK_NULL_HANDLE, copy_dsl = VK_NULL_HANDLE;
     VkPipelineLayout draw_pl = VK_NULL_HANDLE, copy_pl = VK_NULL_HANDLE;
     VkShaderModule vert = VK_NULL_HANDLE, frag = VK_NULL_HANDLE, comp = VK_NULL_HANDLE, frag_hdr = VK_NULL_HANDLE;
+    VkShaderModule ring_vert = VK_NULL_HANDLE, ring_frag = VK_NULL_HANDLE, ring_frag_hdr = VK_NULL_HANDLE;  // at the first ring
+    uint32_t ring_fails = 0;  // tries to make the rings' pipeline that failed
     VkPipeline copy_pipe = VK_NULL_HANDLE;
-    std::vector<std::pair<std::pair<VkRenderPass, uint32_t>, VkPipeline>> pipes;  // per pass + output mode (newest last)
+    std::vector<std::pair<std::pair<VkRenderPass, uint32_t>, VkPipeline>> pipes;  // per pass + output mode, kRingPipe for rings' (newest last)
     VkDescriptorPool pool = VK_NULL_HANDLE;
     VkSampler sampler = VK_NULL_HANDLE;
     Image dummy;
@@ -227,6 +233,7 @@ std::atomic<bool> g_has_retired{false};
 
 // This frame's draws (present thread, g_gpu_mu): prepare() fills, record() draws.
 struct FrameDraw {
+    VkPipeline pipe = VK_NULL_HANDLE;
     VkBuffer buffer = VK_NULL_HANDLE;
     uint32_t count = 0;
     VkDescriptorSet set = VK_NULL_HANDLE;
@@ -234,7 +241,6 @@ struct FrameDraw {
 };
 struct FrameState {
     std::vector<FrameDraw> draws;
-    VkPipeline pipe = VK_NULL_HANDLE;
     bool depth = false;  // a draw reads the depth copy
 } g_frame;
 krender::Camera g_last_cam{};
@@ -272,6 +278,8 @@ void destroy_gpu(Gpu* g) {
         if (g->frag) f.vkDestroyShaderModule(g->device, g->frag, nullptr);
         if (g->frag_hdr) f.vkDestroyShaderModule(g->device, g->frag_hdr, nullptr);
         if (g->comp) f.vkDestroyShaderModule(g->device, g->comp, nullptr);
+        for (VkShaderModule m : {g->ring_vert, g->ring_frag, g->ring_frag_hdr})
+            if (m) f.vkDestroyShaderModule(g->device, m, nullptr);
         if (g->draw_pl) f.vkDestroyPipelineLayout(g->device, g->draw_pl, nullptr);
         if (g->copy_pl) f.vkDestroyPipelineLayout(g->device, g->copy_pl, nullptr);
         if (g->draw_dsl) f.vkDestroyDescriptorSetLayout(g->device, g->draw_dsl, nullptr);
@@ -452,21 +460,35 @@ Gpu* make_gpu(const kui::faces::Frame& f, const char** why) {
     return g;
 }
 
+constexpr uint32_t kRingPipe = 0x100;  // beside the output mode in a pipeline's key: rings.vert / rings.frag
+constexpr uint32_t kRingTries = 3;     // a device that could not make the rings' pipeline so often is not asked again
+
 // Per overlay pass + output transfer (a color-space change may keep the same pass); old pipelines retire as before.
-VkPipeline pipeline_locked(Gpu* g, VkRenderPass pass, uint64_t presents, uint32_t output_mode) {
-    const auto key = std::make_pair(pass, output_mode);
+// Rings: the same vertex input, layout and blending with their own shaders, whose modules are made here.
+VkPipeline pipeline_locked(Gpu* g, VkRenderPass pass, uint64_t presents, uint32_t output_mode, bool rings) {
+    const auto key = std::make_pair(pass, output_mode | (rings ? kRingPipe : 0));
     for (auto& [p, pipe] : g->pipes)
         if (p == key) return pipe;
-    if (output_mode && !g->frag_hdr) {
-        g->frag_hdr = make_module(g, kui::color::kFacesHdrFragSpv, sizeof kui::color::kFacesHdrFragSpv);
+    VkShaderModule vert = g->vert, frag = g->frag;
+    if (rings) {
+        VkShaderModule& own = output_mode ? g->ring_frag_hdr : g->ring_frag;
+        if (!g->ring_vert) g->ring_vert = make_module(g, kui::faces::kRingsVertSpv, sizeof kui::faces::kRingsVertSpv);
+        if (!g->ring_vert) return VK_NULL_HANDLE;
+        if (!own) own = output_mode ? make_module(g, kui::faces::kRingsHdrFragSpv, sizeof kui::faces::kRingsHdrFragSpv)
+                                    : make_module(g, kui::faces::kRingsFragSpv, sizeof kui::faces::kRingsFragSpv);
+        if (!own) return VK_NULL_HANDLE;
+        vert = g->ring_vert, frag = own;
+    } else if (output_mode) {
+        if (!g->frag_hdr) g->frag_hdr = make_module(g, kui::color::kFacesHdrFragSpv, sizeof kui::color::kFacesHdrFragSpv);
         if (!g->frag_hdr) return VK_NULL_HANDLE;
+        frag = g->frag_hdr;
     }
     const VkSpecializationMapEntry entry{0, 0, sizeof output_mode};
     const VkSpecializationInfo spec{1, &entry, sizeof output_mode, &output_mode};
     const VkPipelineShaderStageCreateInfo stages[2] = {
-        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, g->vert, "main", nullptr},
-        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT,
-         output_mode ? g->frag_hdr : g->frag, "main", output_mode ? &spec : nullptr},
+        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, vert, "main", nullptr},
+        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, frag, "main",
+         output_mode ? &spec : nullptr},
     };
     const VkVertexInputBindingDescription binding{0, sizeof(KilnRenderFace), VK_VERTEX_INPUT_RATE_INSTANCE};
     const VkVertexInputAttributeDescription attrs[4] = {
@@ -531,6 +553,15 @@ VkPipeline pipeline_locked(Gpu* g, VkRenderPass pass, uint64_t presents, uint32_
         g->pipes.erase(g->pipes.begin());
     }
     g->pipes.emplace_back(key, pipe);
+    return pipe;
+}
+
+// The rings' pipeline, or null once kRingTries failed on this device (said once): the faces go on without it.
+VkPipeline ring_pipeline_locked(Gpu* g, VkRenderPass pass, uint64_t presents, uint32_t output_mode) {
+    if (g->ring_fails >= kRingTries) return VK_NULL_HANDLE;
+    const VkPipeline pipe = pipeline_locked(g, pass, presents, output_mode, true);
+    if (!pipe && ++g->ring_fails == kRingTries)
+        kui::logf(KILN_LOG_WARN, "render: world faces: the rings' shaders or pipeline could not be made on the game's device: no rings are drawn");
     return pipe;
 }
 
@@ -696,6 +727,7 @@ Push push_of(const krender::Camera& cam, const kui::faces::Frame& f, const kface
     p.depth[0] = pick.near_plane, p.depth[1] = pick.far_plane, p.depth[2] = d.opt.depth_bias, p.depth[3] = d.opt.depth_bias_rel;
     p.scale[0] = f.extent.width ? pick.w / static_cast<float>(f.extent.width) : 1.0f;
     p.scale[1] = f.extent.height ? pick.h / static_cast<float>(f.extent.height) : 1.0f;
+    p.px = f.extent.height ? 2.0f / (v.sy * static_cast<float>(f.extent.height)) : 0.0f;
     p.flags = (d.test ? 1u : 0u) | ((d.opt.flags & KILN_RENDER_FACES_CULL_BACK) ? 2u : 0u);
     return p;
 }
@@ -733,7 +765,7 @@ KilnResult KILN_CALL create(KilnOwner owner, const KilnRenderFaceBatch* batch, c
     if (!out || !batch) return KILN_ERR_INVALID_ARGUMENT;
     kfaces::Options o;
     if (const KilnResult rc = kfaces::read_options(batch, &o); rc != KILN_OK) return rc;
-    if (!kfaces::valid_faces(faces, count)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!kfaces::valid_records(faces, count, o.rings())) return KILN_ERR_INVALID_ARGUMENT;
     const uint32_t session = client_session();
     KilnResult rc;
     bool depth;
@@ -861,7 +893,6 @@ bool prepare(const Frame& f) {
     }
     std::lock_guard gl(g_gpu_mu);
     g_frame.draws.clear();
-    g_frame.pipe = VK_NULL_HANDLE;
     g_frame.depth = false;
     Gpu* g = gpu_locked(f);
     Pick pick;
@@ -882,14 +913,21 @@ bool prepare(const Frame& f) {
     }
     std::vector<KilnHandle> failed;
     uint32_t drawn = 0;
-    const VkPipeline pipe = g && !plan.draws.empty() ? pipeline_locked(g, f.pass, f.presents, f.output_mode) : VK_NULL_HANDLE;
+    // one pipeline for the frame's faces and one for its rings, each made (or missed) once
+    const auto any = [&](bool rings) {
+        return g && std::any_of(plan.draws.begin(), plan.draws.end(), [&](const kfaces::Draw& d) { return d.opt.rings() == rings; });
+    };
+    const VkPipeline face_pipe = any(false) ? pipeline_locked(g, f.pass, f.presents, f.output_mode, false) : VK_NULL_HANDLE;
+    const VkPipeline ring_pipe = any(true) ? ring_pipeline_locked(g, f.pass, f.presents, f.output_mode) : VK_NULL_HANDLE;
     for (const kfaces::Draw& d : plan.draws) {
+        const VkPipeline pipe = d.opt.rings() ? ring_pipe : face_pipe;
         Buffer* b = pipe ? buffer_locked(g, d.data, d.count, f.serial) : nullptr;
         if (!b) {
             failed.push_back(d.handle);
             continue;
         }
         FrameDraw fd;
+        fd.pipe = pipe;
         fd.buffer = b->buffer;
         fd.count = d.count;
         fd.set = d.test ? pick.set : g->dummy.read;
@@ -902,7 +940,6 @@ bool prepare(const Frame& f) {
         for (Retired& r : g->retired)  // retired objects past their presents: they go once this frame completed
             if (!r.marker && f.presents >= r.after) r.marker = f.serial;
         if (!g_frame.draws.empty()) {
-            g_frame.pipe = pipe;
             // the stand-in (sampled by untested draws' sets): GENERAL and cleared, each frame (a 1x1 image)
             image_barrier(g->fn, f.commands, g->dummy.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
                           VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
@@ -967,14 +1004,15 @@ bool surface_depth(const Frame& f, SurfaceDepth* out) {
 void record(VkCommandBuffer cb, VkRenderPass, VkExtent2D extent) {
     std::lock_guard gl(g_gpu_mu);
     Gpu* g = g_gpu;
-    if (!g || g_frame.draws.empty() || !g_frame.pipe) return;
+    if (!g || g_frame.draws.empty()) return;
     auto& f = g->fn;
-    f.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_frame.pipe);
     const VkViewport vp{0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height), 0.0f, 1.0f};
     const VkRect2D sc{{0, 0}, extent};
     f.vkCmdSetViewport(cb, 0, 1, &vp);
     f.vkCmdSetScissor(cb, 0, 1, &sc);
+    VkPipeline bound = VK_NULL_HANDLE;
     for (const FrameDraw& d : g_frame.draws) {
+        if (d.pipe != bound) f.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, bound = d.pipe);
         f.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g->draw_pl, 0, 1, &d.set, 0, nullptr);
         f.vkCmdPushConstants(cb, g->draw_pl, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(Push), &d.push);
         const VkDeviceSize offset = 0;

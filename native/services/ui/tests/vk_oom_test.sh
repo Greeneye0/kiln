@@ -10,6 +10,7 @@ mkdir -p "$out"
 imgui=$here/../../../third_party/imgui
 # The stored shader is reproducible and valid, and a color-space-only swapchain change reaches both pipeline paths.
 bash "$here/../shaders/gen_overlay.sh" --check
+bash "$here/../shaders/gen_rings.sh" --check
 python3 -I - "$here/../vk.cpp" "$here/../faces.cpp" "$out/faces_pipeline_under_test.inc" "$here/../render_texture.cpp" "$out/texture_sample_under_test.inc" <<'PY'
 import pathlib, sys
 s = pathlib.Path(sys.argv[1]).read_text()
@@ -18,7 +19,7 @@ assert 'd.imgui_format == s.format && d.imgui_output_mode == s.output_mode' in s
 assert 'pi.KilnOutputMode = s.output_mode;' in s and 'ii.PipelineInfoMain.KilnOutputMode = s.output_mode;' in s
 print('HDR swapchain/pipeline wiring: 3 checks passed')
 faces = pathlib.Path(sys.argv[2]).read_text()
-start = faces.index('VkPipeline pipeline_locked(')
+start = faces.index('constexpr uint32_t kRingPipe')
 end = faces.index('// A batch', start)
 pathlib.Path(sys.argv[3]).write_text(faces[start:end])
 texture = pathlib.Path(sys.argv[4]).read_text()
