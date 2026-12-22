@@ -8579,10 +8579,17 @@
     {
       "version": "0.2.0-dev.33.25",
       "status": "next",
-      "title": "Launcher notices, Kiln Doctor and ShroudForge fixes",
-      "summary": "A bug-fix patch: launcher notices show OK first and Steam Deck can undo a mod switch, moving Kiln's data folder works on Windows, Kiln Doctor reads ShroudForge setups right, and Kiln's ShroudForge leaves a standalone ShroudForge's Updater alone. New features go to 1.0.",
+      "title": "Identical items keep their data, launcher and Kiln Doctor fixes",
+      "summary": "A bug-fix patch: identical items keep their own mod data after a relog, launcher notices show OK first and Steam Deck can undo a mod switch, moving Kiln's data folder works on Windows, Kiln Doctor reads ShroudForge setups right, and Kiln's ShroudForge leaves a standalone ShroudForge's Updater alone. New features go to 1.0.",
       "patch": true,
       "features": [
+        {
+          "title": "Identical items keep their own data after a relog",
+          "text": "Perks and other mod data now stay on the right copy of identical items after a relog, also with one copy worn and one in the backpack, and after quitting your own world from the pause menu. If Kiln can't tell two copies apart, it keeps the data aside. Thanks to cykel-far for the report (issue 394).",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
         {
           "title": "OK first on the launcher's notices",
           "text": "A finished install or change now shows a plain OK first, with Undo last and quieter, so a quick click no longer undoes what you just did. On Steam Deck, OK has the focus. Thanks to HadToRegister.",
@@ -8643,6 +8650,13 @@
           "text": "The comment on allowFreeCrafting in rules.json now says what free crafting does: crafting menus take no materials, while a recipe's water and production stations still cost. Kiln rewrites the comment on the next start and keeps your values.",
           "area": "servers",
           "kind": "fix"
+        },
+        {
+          "title": "Windows a player can't move or resize",
+          "text": "A mod can now stop players from moving or resizing its window with UiWindowOptions.Movable and Resizable. The mod's own MoveTo and Resize still work, and the place and size the player left are kept in case the mod unlocks the window.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
         },
         {
           "title": "Impact.Root names the caster for area, cone and projectile hits",

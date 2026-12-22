@@ -131,10 +131,11 @@ public sealed class InstanceHostedQuitTests : IDisposable
     }
 
     [Fact]
-    public void TwinsAtASinglePlayerQuitAreSetAsideNeverSwapped()
+    public void TwinsAtASinglePlayerQuitComeBackOnTheirOwnCopies()
     {
-        // The leave save of a paused world is read once, at the request (no simulation step, so no snapshot staging): two
-        // identical items cannot be told apart by it. They are kept aside, never given each other's value.
+        // The leave save of a paused world is read once, at the request (no simulation step, so no snapshot staging). The
+        // shutdown save comes at the same step, so nothing ran in between: that one read vouches (0.2.0-dev.33.25; before,
+        // two identical items were set aside at every such quit).
         var w = _h.World;
         var p = w.Join(Hero);
         var s1 = w.Give(p, 10, Sword);
@@ -145,9 +146,9 @@ public sealed class InstanceHostedQuitTests : IDisposable
         SaveAndSend(1, p);
         PausedQuit(p, 2, 3);
         var back = Reload(3);
-        Assert.Null(_h.Count(_h.World.At(back, 10)));
-        Assert.Null(_h.Count(_h.World.At(back, 11)));
-        Assert.Equal(2, _h.Parked().Count(x => x.State == ParkedState.SetAside));
+        Assert.Equal(1, _h.Count(_h.World.At(back, 10)));
+        Assert.Equal(2, _h.Count(_h.World.At(back, 11)));
+        Assert.Empty(_h.Parked());
     }
 
     [Fact]

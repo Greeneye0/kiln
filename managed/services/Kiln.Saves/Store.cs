@@ -736,7 +736,9 @@ internal sealed unsafe partial class WorldStore
     /// before, the tick thread wrote them here). Tick thread, right after the WorldSaving handlers (<paramref name="snapshot"/>
     /// false), and again at the snapshot staging (<paramref name="snapshot"/> true). The game's world write waits until
     /// the writer has it on disk (kiln.saves' stage barrier); without the barrier this thread writes it, as before.</summary>
-    public void Stage(uint gen, SaveReason reason, bool late, bool snapshot = false, bool capturesDone = false)
+    /// <param name="queued">The game accepted the save off the tick thread, so this staging runs before the next step's
+    /// simulation, not between two steps.</param>
+    public void Stage(uint gen, SaveReason reason, bool late, bool snapshot = false, bool capturesDone = false, bool queued = false)
     {
         var kind = late ? Staging.None : capturesDone ? Staging.CapturesDone : snapshot ? Staging.Snapshot : Staging.Request;
         if (capturesDone && reason == SaveReason.Unknown && gen == _seenGen) reason = _seenReason;  // the save's own reason
@@ -784,7 +786,11 @@ internal sealed unsafe partial class WorldStore
         foreach (var (mod, data) in Entities.Stage(_json)) bundles.Add(("entity/" + mod, data));
         bundles.AddRange(gate);
         // Settled: nothing simulates between this read and the game's snapshot (the snapshot staging, a shutdown save).
-        var instances = Instances.CaptureStage(gen, _json, settled: !late && (snapshot || reason == SaveReason.Shutdown));
+        // Between steps: the game asks for these saves itself after a step is over. A mod's save (Saves.Request,
+        // Saves.Backup) and a queued one are read before the step's simulation.
+        var betweenSteps = !late && !queued && reason is SaveReason.Autosave or SaveReason.PlayerLeft or SaveReason.Shutdown;
+        var instances = Instances.CaptureStage(gen, _json, settled: !late && (snapshot || reason == SaveReason.Shutdown),
+            shutdown: betweenSteps && reason == SaveReason.Shutdown, betweenSteps: betweenSteps);
         var job = new SaveWriter.StageJob
         {
             Epoch = _epoch, Root = Root, WorldId = WorldId, Gen = gen, Reason = reason, Late = late, Snapshot = snapshot,

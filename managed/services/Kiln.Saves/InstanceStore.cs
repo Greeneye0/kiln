@@ -170,6 +170,13 @@ internal sealed partial class SavedRecord
     public bool OnlyTrusted;
     public int MissSession = -1;
 
+    /// <summary>A player's record: the visit that left it waiting (session memory; a saved one has <see cref="Missed"/>).</summary>
+    public ulong WaitedVisit;
+
+    /// <summary>A player's record that waited through an earlier visit: nobody followed its item there, so its states no
+    /// longer tell it from a look-alike (<see cref="MatchRecord"/>).</summary>
+    public bool SatOut;
+
     /// <summary>A player's record: its slot (-1: not there) at every other state the client may bring back.</summary>
     public List<(uint Seen, int Slot)> Alt = [];
 
@@ -228,6 +235,11 @@ internal sealed class HolderEntry
     public bool LegacyCrowded;
     public uint LastWitness;
 
+    /// <summary>A player: the step after which the game's own saves last read the inventory, and those saves (session
+    /// memory). A shutdown save with no step since vouches for them.</summary>
+    public ulong ReadStep;
+    public readonly List<uint> ReadAtStep = [];
+
     /// <summary>A load (until <see cref="InstanceStore.OnLoaded"/>): a saved holder object of this key without a holder-level
     /// aside was read, so the holder-level flags come from such objects only (B1, 0.2.0-dev.33.16).</summary>
     public bool AbsorbedClean;
@@ -251,6 +263,16 @@ internal sealed class HolderEntry
     public readonly List<SavedRecord> Records = [];
 
     public bool IsBound => !Bound.IsNone;
+
+    /// <summary>A save the game asked for between two steps read this player's whole inventory into witness
+    /// <paramref name="gen"/>; <paramref name="step"/> is the step before it.</summary>
+    public void NoteRead(uint gen, ulong step)
+    {
+        if (ReadStep != step) ReadAtStep.Clear();
+        ReadStep = step;
+        ReadAtStep.Add(gen);
+    }
+
     public string Describe => Name is null ? Key.Text : $"{Name} {Key.Text}";
 }
 
@@ -1295,7 +1317,7 @@ internal sealed partial class InstanceStore
             var asMade = RunMatch(w, entry, items, storageHolders);
             // The join: the character file the client brought. A later file is this one or a later save's; earlier ones are
             // gone. Settled only when the items are as the loader made them (else the read may not be the file).
-            var id = JoinIdBase | (++entry.Joins & ~JoinIdBase);
+            var id = NextJoinId(entry, items);
             entry.Witness[id] = new Witness(items.Select(i => new WitnessEntry(i.Place.FlatSlot, i.Fields)).ToList(), asMade, ++entry.WitnessOrder);
             entry.States.RemoveAll(st => st.Id == id || st.PreInit ||
                 ((st.Entity != entity || st.Visit != visit) &&
@@ -1319,6 +1341,39 @@ internal sealed partial class InstanceStore
             EndPass();
         }
         return true;
+    }
+
+    /// <summary>The witness id of a player's next join state: never one still kept (the counter in it has 16 bits).</summary>
+    private static uint NextJoinId(HolderEntry entry, IReadOnlyList<InstanceItem> items)
+    {
+        var ordered = LoadOrder.HasOrderedLookAlikes(items);
+        while (true)
+        {
+            var count = ++entry.Joins & InstanceMatcher.JoinCountMask;
+            var id = JoinIdBase | count | (ordered ? InstanceMatcher.OrderedJoinMark(count) : 0);
+            if (!entry.Witness.ContainsKey(id)) return id;
+        }
+    }
+
+    /// <summary>A visit leaves this record waiting: its item was not found, or the inventory could not be read. Not one
+    /// whose item waits parked in the player's storage (its mod is off, or the copy is held): that comes back when its
+    /// key does, and its metadata must come back with it.</summary>
+    private void Waited(HolderEntry h, SavedRecord r, ulong visit)
+    {
+        if (h.Key.Kind == HolderKind.Player && _owner.Storage.HoldsParked(h.Key.Character, r.Slot, r.Fields.Item)) return;
+        r.WaitedVisit = visit;
+        if (r.MissSession == _session) return;
+        r.MissSession = _session;
+        r.Missed++;
+    }
+
+    /// <summary>A save that could not read the inventory of a character whose records are not matched yet in this visit:
+    /// the client may get a file in which their items have moved.</summary>
+    private void WaitedUnread(HolderEntry entry, EntityId entity, ulong visit)
+    {
+        if (entry.Bound == entity && entry.BoundVisit == visit && entry.Matched) return;
+        foreach (var r in entry.Records)
+            if (!r.Aside) Waited(entry, r, visit);
     }
 
     private static void Trim(HolderEntry e)
@@ -1714,11 +1769,13 @@ internal sealed partial class InstanceStore
     {
         h.Matched = true;
         var recs = h.Records.ToArray();
+        foreach (var r in recs) r.SatOut |= r.WaitedVisit != 0 && r.WaitedVisit != h.BoundVisit;
         // A player's record set aside before 0.2.0-dev.32.18 only for a state that was not read, or a static world
         // holder's record set aside before 0.2.0-dev.33.11 only for the 0.5 m radius, is checked once more by rule 2.
         var input = recs.Select(r => new MatchRecord(r.Slot, r.Fields.Stable, r.Seen, r.Aside, r.OnlyTrusted, r.Alt.Count > 0 ? r.Alt : null,
             Retry: r.Aside && ((h.Key.Kind == HolderKind.Player && r.Reason == InstanceMatcher.LegacyUnreadReason) ||
-                               (h.Key.Kind == HolderKind.World && !h.Key.Mobile && InstanceMatcher.IsLegacyStaticRecordReason(r.Reason))))).ToArray();
+                               (h.Key.Kind == HolderKind.World && !h.Key.Mobile && InstanceMatcher.IsLegacyStaticRecordReason(r.Reason))),
+            SatOut: r.SatOut)).ToArray();
         var now = items.Select(i => new MatchItem(i.Place.FlatSlot, i.Fields, LiveOf(i.Ref) is not null)).ToArray();
         uint? trusted = h.Key.Kind == HolderKind.World && _loadedMatch is DataMatch.Exact or DataMatch.Staged ? _loadedGeneration : null;
         // Rule 1 also needs the holder's items as the loader made them in this session (nothing swapped or brought in
@@ -1774,14 +1831,7 @@ internal sealed partial class InstanceStore
                     break;
                 case MatchKind.Parked:
                     r.Reason = o.Reason;
-                    // A stored item whose record waits parked in the player's storage (its mod is off, or the copy is
-                    // held) is not missing: it comes back when its key does, and its metadata must come back with it.
-                    var storageParked = h.Key.Kind == HolderKind.Player && _owner.Storage.HoldsParked(h.Key.Character, r.Slot, r.Fields.Item);
-                    if (r.MissSession != _session && !storageParked)
-                    {
-                        r.MissSession = _session;
-                        r.Missed++;
-                    }
+                    Waited(h, r, h.Key.Kind == HolderKind.Player ? h.BoundVisit : 0);
                     // Counted and listed, never dropped for it (0.2.0-dev.33.16): it waits for its item until a mod or an
                     // admin claims or discards it, or the holder's cap pushes the oldest out.
                     if (r.Since == 0) r.Since = _owner.Generation;
@@ -2073,7 +2123,7 @@ internal sealed partial class InstanceStore
         if (parsedWitnesses is not null)
             foreach (var (g, witness) in parsedWitnesses)
             {
-                if (g >= JoinIdBase) h.Joins = Math.Max(h.Joins, g & ~JoinIdBase);
+                if (g >= JoinIdBase) h.Joins = Math.Max(h.Joins, g & InstanceMatcher.JoinCountMask);
                 h.WitnessOrder = Math.Max(h.WitnessOrder, witness.Order);
                 if (h.Witness.TryGetValue(g, out var existing))
                 {
@@ -2101,6 +2151,7 @@ internal sealed partial class InstanceStore
             r.Aside |= state == "aside";
             if (r.Reason.Length == 0) r.Reason = ro["why"]?.GetValue<string>() ?? "";
             r.Missed = Math.Max(r.Missed, ro["missed"]?.GetValue<int>() ?? 0);
+            r.SatOut = key.Kind == HolderKind.Player && r.Missed > 0;
             r.Since = Math.Max(r.Since, ro["since"]?.GetValue<uint>() ?? 0);
             r.OnlyTrusted |= ro["gone"]?.GetValue<bool>() ?? false;
             if (key.Kind == HolderKind.Player && ServerCharacters.Enabled)
@@ -2181,19 +2232,24 @@ internal sealed partial class InstanceStore
     /// <param name="json">The mods' serializer options.</param>
     /// <param name="settled">This staging is the snapshot staging, or a shutdown save's: no simulation step comes between
     /// this read and the game's snapshot, so the witness taken now can vouch for the holder (rule 1).</param>
-    public List<(string Scope, byte[] Data)> Stage(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled = false) =>
-        CaptureStage(gen, json, settled)();
+    /// <param name="shutdown">This staging is a shutdown save's, asked for between two steps: a player's inventory read by
+    /// an earlier save with no step since (a leave from a world that does not step any more) can vouch too.</param>
+    /// <param name="betweenSteps">The game asked for this save itself, between two steps: a shutdown save with no step
+    /// since may vouch for what it reads. False for a save read before a step's simulation (a mod's, a queued one).</param>
+    public List<(string Scope, byte[] Data)> Stage(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled = false,
+        bool shutdown = false, bool betweenSteps = false) => CaptureStage(gen, json, settled, shutdown, betweenSteps)();
 
     /// <summary>Reads game state and freezes mod values on the tick. The returned encoder owns its holder, record,
     /// witness and JSON-string copies: it may run later on the save writer, with no reference to mutable mod values.</summary>
-    internal Func<List<(string Scope, byte[] Data)>> CaptureStage(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled = false)
+    internal Func<List<(string Scope, byte[] Data)>> CaptureStage(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled = false,
+        bool shutdown = false, bool betweenSteps = false)
     {
         // Item reads can synchronously announce moves back to this store. Share the same identity cache with them.
         _stagingHolders = new();
         BeginPass();
         try
         {
-            return StageSnapshot(gen, json, settled);
+            return StageSnapshot(gen, json, settled, shutdown, betweenSteps);
         }
         finally
         {
@@ -2202,9 +2258,21 @@ internal sealed partial class InstanceStore
         }
     }
 
-    private Func<List<(string Scope, byte[] Data)>> StageSnapshot(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled)
+    private Func<List<(string Scope, byte[] Data)>> StageSnapshot(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled,
+        bool shutdown, bool betweenSteps)
     {
         var w = _world;
+        // A world hosted offline does not step while its pause menu is up, and its leave and shutdown saves run like that,
+        // the player entity gone by the second (a player's log, 2026-12-04: both at step 149740). No simulation ran since
+        // the leave save read the inventory, so what it read is what it wrote: that list vouches (0.2.0-dev.33.25). With
+        // no shutdown save (a crash), or a step in between, it stays as it was read. A mod's save has the step's number
+        // too, but is read before its simulation: it is never among them (NoteRead).
+        if (shutdown && w is not null)
+            foreach (var h in _holders)
+                if (h.ReadStep == w.Step)
+                    foreach (var read in h.ReadAtStep)
+                        if (h.Witness.TryGetValue(read, out var list) && !list.Settled)
+                            h.Witness[read] = list with { Settled = true };
         var reads = false;
         if (w is not null)
         {
@@ -2388,6 +2456,7 @@ internal sealed partial class InstanceStore
                             if (key.Kind == HolderKind.Player)
                             {
                                 entry.LastWitness = gen;
+                                if (betweenSteps) entry.NoteRead(gen, w!.Step);
                                 AddState(entry, gen, holder, list, visit: visit);
                                 playersRead.Add((holderId, key.Character, visit));
                             }
@@ -2420,6 +2489,7 @@ internal sealed partial class InstanceStore
             if (key.Kind == HolderKind.Player && obs == 0 && blind && visit != 0 && !RetiredVisit(holder, visit))
             {
                 AddState(entry, gen, holder, null, known, visit: visit);
+                WaitedUnread(entry, holder, visit);
                 playersRead.Add((holderId, key.Character, visit));
             }
             foreach (var live in items.OrderBy(i => i.Place.FlatSlot))
@@ -2480,7 +2550,9 @@ internal sealed partial class InstanceStore
                     entry.Witness[gen] = new Witness(list.Select(i => new WitnessEntry(i.Place.FlatSlot, i.Fields)).ToList(), settled, ++entry.WitnessOrder);
                     witnessed.Add(entry);
                     entry.LastWitness = gen;
+                    if (betweenSteps) entry.NoteRead(gen, w.Step);
                 }
+                else if (!preInit) WaitedUnread(entry, entity, visit);
                 AddState(entry, gen, entity, list, visit: visit, preInit: preInit);
             }
         }

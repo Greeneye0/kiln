@@ -506,7 +506,7 @@ internal static unsafe class SavesRuntime
                 if (!announced && Events.HasSubscribers<WorldSavingEvent>())
                     Events.Post(new WorldSavingEvent(reason, ev.Revision, Store.WorldId ?? id, WorldFile, sync, ev.Step));
                 CharacterSync.OnWorldSaving(reason);
-                Store.Stage(ev.Revision, reason, late: false);
+                Store.Stage(ev.Revision, reason, late: false, queued: !sync);
                 break;
             }
             case SavesNative.EvSnapshot:

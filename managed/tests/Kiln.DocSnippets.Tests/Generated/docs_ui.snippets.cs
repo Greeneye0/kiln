@@ -4,12 +4,27 @@
 
 namespace DocSnippets.docs_ui_5
 {
+    public sealed partial class Snippet { private UiWindow _window = null!; private void DrawPalette(UiDraw ui) { } }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 339 "docs/kiln/ui.md"
+_window = Ui.Window("Build palette", DrawPalette, new UiWindowOptions { Width = 320, Height = 600, Movable = false, Resizable = false });
+_window.MoveTo(1, 0.5f, pivotX: 1);  // your own calls still place it: here, its right edge on the screen's
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_ui_6
+{
     public sealed partial class Snippet { private UiWindow _window = null!; private void Draw(UiDraw ui) { } }
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 337 "docs/kiln/ui.md"
+#line 380 "docs/kiln/ui.md"
 _window = Ui.Window("Perennial Crops", Draw, new UiWindowOptions { RememberPlacement = true });
 // ... when a change waits for the next game start:
 _window.TitleNote = "restart needed";   // "PERENNIAL CROPS  RESTART NEEDED" in the title row, the note muted
@@ -21,9 +36,9 @@ _window.Title = "Perennial Crops 2";    // a new title, the same window, the sam
     }
 }
 
-namespace DocSnippets.docs_ui_6
+namespace DocSnippets.docs_ui_7
 {
-    using static DocSnippets.docs_ui_6.Stubs;
+    using static DocSnippets.docs_ui_7.Stubs;
     internal static class Stubs
     {
         public static UiDraw ui => default!;
@@ -34,7 +49,7 @@ namespace DocSnippets.docs_ui_6
     {
         public async Task Run()
         {
-#line 361 "docs/kiln/ui.md"
+#line 404 "docs/kiln/ui.md"
 if (ui.BeginTableWith("cats",
         new UiTableColumn("Shown", 56, UiColumnSizing.Fixed, TextAlign.Center, NoResize: true),
         new UiTableColumn("Name"),                                   // takes what the others leave
@@ -60,9 +75,9 @@ if (ui.BeginTableWith("cats",
     }
 }
 
-namespace DocSnippets.docs_ui_7
+namespace DocSnippets.docs_ui_8
 {
-    using static DocSnippets.docs_ui_7.Stubs;
+    using static DocSnippets.docs_ui_8.Stubs;
     internal static class Stubs
     {
         public static bool compact => default!;
@@ -72,7 +87,7 @@ namespace DocSnippets.docs_ui_7
     {
         public async Task Run()
         {
-#line 403 "docs/kiln/ui.md"
+#line 446 "docs/kiln/ui.md"
 var card = Ui.Window("Shaper", Draw, new UiWindowOptions { ContentScale = 0.8f });  // 20 % smaller from its first frame
 // later, when the player picks the compact card in the mod's settings (applied on the next frame):
 card.ContentScale = compact ? 0.7f : 0.8f;
@@ -82,16 +97,16 @@ card.ContentScale = compact ? 0.7f : 0.8f;
     }
 }
 
-namespace DocSnippets.docs_ui_18
+namespace DocSnippets.docs_ui_19
 {
-    using static DocSnippets.docs_ui_18.Stubs;
+    using static DocSnippets.docs_ui_19.Stubs;
     internal static class Stubs
     {
         public static void Preview(Color c) { }
     }
     public sealed partial class Snippet : Mod
     {
-#line 1263 "docs/kiln/ui.md"
+#line 1308 "docs/kiln/ui.md"
 private Color _cloak = new(176, 32, 32);
 private static readonly Color[] Dyes = [new(176, 32, 32), new(32, 96, 176), new(212, 175, 55), new(40, 40, 40)];
 
@@ -104,13 +119,13 @@ public override void OnLoad() => Ui.Window("Cloak colour", ui =>
     }
 }
 
-namespace DocSnippets.docs_ui_31
+namespace DocSnippets.docs_ui_32
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 2043 "docs/kiln/ui.md"
+#line 2088 "docs/kiln/ui.md"
 // a short thump on the controller the player is using, fading out
 PadRumble.Play(PadRumble.ActiveController, low: 0.8f, high: 0.3f, TimeSpan.FromMilliseconds(250), fade: true);
 
@@ -125,9 +140,9 @@ PadRumbleState m = PadRumble.State(0);           // the motors as Kiln last set 
     }
 }
 
-namespace DocSnippets.docs_ui_32
+namespace DocSnippets.docs_ui_33
 {
-    using static DocSnippets.docs_ui_32.Stubs;
+    using static DocSnippets.docs_ui_33.Stubs;
     internal static class Stubs
     {
         public static void OnWandKey(KeyPress p) { }
@@ -139,7 +154,7 @@ namespace DocSnippets.docs_ui_32
     {
         public async Task Run()
         {
-#line 2096 "docs/kiln/ui.md"
+#line 2141 "docs/kiln/ui.md"
 if (!ToolInput.Available) return;
 var session = ToolInput.Begin(new ToolInputOptions
 {
@@ -160,9 +175,9 @@ if (!session.Ok) Warn(session.Reason);
     }
 }
 
-namespace DocSnippets.docs_ui_36
+namespace DocSnippets.docs_ui_37
 {
-    using static DocSnippets.docs_ui_36.Stubs;
+    using static DocSnippets.docs_ui_37.Stubs;
     internal static class Stubs
     {
         public static void BurnLetter() { }
@@ -172,7 +187,7 @@ namespace DocSnippets.docs_ui_36
     {
         public async Task Run()
         {
-#line 3164 "docs/kiln/ui.md"
+#line 3209 "docs/kiln/ui.md"
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 try
 {
@@ -192,9 +207,9 @@ catch (KilnUnavailableException e)
     }
 }
 
-namespace DocSnippets.docs_ui_37
+namespace DocSnippets.docs_ui_38
 {
-    using static DocSnippets.docs_ui_37.Stubs;
+    using static DocSnippets.docs_ui_38.Stubs;
     internal static class Stubs
     {
         public static EntityId villager => default!;
@@ -204,7 +219,7 @@ namespace DocSnippets.docs_ui_37
     {
         public async Task Run()
         {
-#line 3237 "docs/kiln/ui.md"
+#line 3282 "docs/kiln/ui.md"
 try
 {
     var result = await Ui.OpenEntityScreen(villager, EntityScreenKind.NpcCrafting);
@@ -220,9 +235,9 @@ catch (KilnUnavailableException e)
     }
 }
 
-namespace DocSnippets.docs_ui_38
+namespace DocSnippets.docs_ui_39
 {
-    using static DocSnippets.docs_ui_38.Stubs;
+    using static DocSnippets.docs_ui_39.Stubs;
     internal static class Stubs
     {
         public static EntityId[] CraftingSurvivors() => System.Array.Empty<EntityId>();
@@ -233,7 +248,7 @@ namespace DocSnippets.docs_ui_38
     {
         public async Task Run()
         {
-#line 3473 "docs/kiln/ui.md"
+#line 3518 "docs/kiln/ui.md"
 // One entry per survivor; picking one shows that survivor's crafting screen, in the same session.
 EntityId[] survivors = CraftingSurvivors();   // the mod's own list: 1 to 10
 var entries = survivors.Select(s => new EntityScreenNavEntry(SurvivorName(s))).ToArray();  // a string or a UiText.Of(...)
@@ -271,10 +286,10 @@ async Task ShowSurvivor(EntityScreenSession s, EntityId survivor)
     }
 }
 
-namespace DocSnippets.docs_ui_39
+namespace DocSnippets.docs_ui_40
 {
     using Kiln;
-#line 3604 "docs/kiln/ui.md"
+#line 3649 "docs/kiln/ui.md"
 
 
 public sealed class FrameRateHud : Mod
@@ -312,10 +327,10 @@ public sealed class FrameRateHud : Mod
 #line default
 }
 
-namespace DocSnippets.docs_ui_40
+namespace DocSnippets.docs_ui_41
 {
     using Kiln;
-#line 3694 "docs/kiln/ui.md"
+#line 3739 "docs/kiln/ui.md"
 
 
 public sealed class PanelAdjuster : Mod
@@ -359,11 +374,11 @@ public sealed class PanelAdjuster : Mod
 #line default
 }
 
-namespace DocSnippets.docs_ui_41
+namespace DocSnippets.docs_ui_42
 {
     public sealed partial class Snippet : Mod
     {
-#line 3828 "docs/kiln/ui.md"
+#line 3873 "docs/kiln/ui.md"
 void PlaceBesideHotbar()
 {
     if (!Ui.GameHud.PartsAvailable) return;  // a check only; the read below hooks the HUD, so the first is empty
@@ -376,11 +391,11 @@ void PlaceBesideHotbar()
     }
 }
 
-namespace DocSnippets.docs_ui_42
+namespace DocSnippets.docs_ui_43
 {
     public sealed partial class Snippet : Mod
     {
-#line 3845 "docs/kiln/ui.md"
+#line 3890 "docs/kiln/ui.md"
 private IDisposable? _compassHidden;
 
 public override void OnLoad()
