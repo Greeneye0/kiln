@@ -342,7 +342,8 @@ Since 0.2.0-dev.33.26 the same service publishes `kiln.internal.zone_box` v1
 actions)` answers whether `zone_denies` refuses one of `actions` (build, break, terraform) anywhere in a box, its faces
 included: the zone, 0, or `0xFFFFFFFF` when it cannot be decided (refuse then). A plain zone denies wherever it reaches
 into the box. A `SmallestWins` zone that refuses does so only where no `SmallestWins` zone that ranks before it and
-allows holds, so several of those can lift a deny together (`zone_denies_sphere` asks for one round the whole sphere).
+allows holds, so several of those can lift a deny together (`zone_denies_sphere` asks for one round the whole sphere);
+a gap of up to 1 mm between two of them counts as rounding, not as a gap. The work of one call is bounded.
 Same snapshot and threads as `zone_denies_sphere`. kiln.build's `RespectZones` checks and Kiln.Build's water and site
 checks ask it ([build.md](build.md)).
 

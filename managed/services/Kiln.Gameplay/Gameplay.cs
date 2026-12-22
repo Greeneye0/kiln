@@ -313,7 +313,10 @@ public static unsafe partial class Gameplay
     {
         var t = (GameplayNative.ZoneBoxTable*)Backend.Current.Service("kiln.internal.zone_box", 1);
         if (t == null || t->Header.Version != 1 || t->Header.Size < sizeof(GameplayNative.ZoneBoxTable) || t->Check == null)
+        {
+            Rows.Ensure();
             throw ServiceCaps.Unavailable(Caps.Service, "protection-zone checks unavailable");
+        }
         return t->Check(actor.Value, GameplayNative.Vec3.From(low), GameplayNative.Vec3.From(high), (uint)actions);
     }
 

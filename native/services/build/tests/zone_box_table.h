@@ -13,6 +13,7 @@ constexpr uint64_t kOwnerSteam = 76561198000000001ull, kVisitorSteam = 765611980
 // the last question asked through table(): its box, and what it took
 extern long calls;                  // questions since reset_calls
 extern uint32_t looked, pieces;     // zones looked at; pieces of the box examined
+extern uint32_t tests;              // zones tested against those pieces (what zones.cpp's bound counts)
 extern bool found;                  // `at` is a point of the box where zone_check refuses
 extern KilnVec3 asked_lo, asked_hi, at;
 void reset_calls();

@@ -327,3 +327,49 @@ e deny:1 5 1 -2 12 17 2
 case round_floor_under_the_top
 z pipe r BT 6 6 0.5 3.5 8
 e deny:1 0 0 0 8 4 8
+
+# ---- a rounding gap (up to 1 mm) between plots that share a face or a surface is no gap; a drawn one is ----
+case plots_with_a_rounding_gap
+z box r BT -32 -32 -32 64 64 64
+z box ra BT 0 0 0 5.333333 8 8
+z box ra BT 5.3333334 0 0 10.6666 8 8
+z box ra BT 10.6675 0 0 16 8 8
+e allow 0 0 0 16 8 8
+e deny:1 0 0 0 16.5 8 8
+case floors_with_a_rounding_gap
+z pipe r BT 0 0 10 0 40
+z pipe ra BT 0 0 9.9995 0 7.9996
+z pipe ra BT 0 0 10 8.0004 16
+e allow 5 1 -2 12 15 2
+e deny:1 5 1 -2 12 17 2
+case a_thin_refusing_zone_is_no_rounding_gap
+z box ra BT -32 -32 -32 64 64 64
+z box r BT 4 0 0 4.0005 8 8
+e deny:2 0 0 0 8 8 8
+
+# ---- two claims whose seam runs aslant through the dig: they share 5 cm there, then miss each other by 5 cm ----
+case aslant_seam_of_two_round_claims
+z box r BT -900 -100 -900 900 200 900
+z pipe ra BT -173.046430 -99.987500 200 0 60
+z pipe ra BT 173.320430 99.987500 200 0 60
+e allow -1.5 2 -1.5 1.5 5 1.5
+e deny:1 -1.5 -0.5 -1.5 1.5 5 1.5
+case aslant_gap_between_two_round_claims
+z box r BT -900 -100 -900 900 200 900
+z pipe ra BT -173.089731 -100.012500 200 0 60
+z pipe ra BT 173.363731 100.012500 200 0 60
+e deny:1 -1.5 2 -1.5 1.5 5 1.5
+case aslant_seam_of_two_domes
+z box r BT -900 -900 -900 900 900 900
+z ball ra BT -173.024779 3.5 -99.975000 200
+z ball ra BT 173.298779 3.5 99.975000 200
+e allow -1.5 2 -1.5 1.5 5 1.5
+e deny:1 -4 0 -4 4 7 4
+# three round claims meet in the dig, each over the other two's corner
+case three_round_claims_meet
+z box r BT -40 -40 -40 40 40 40
+z pipe ra BT 0.3 6.2 6.3 0 8
+z pipe ra BT 5.7 -3.1 6.3 0 8
+z pipe ra BT -5.1 -3.1 6.3 0 8
+e allow -1.5 1 -1.5 1.5 4 1.5
+e deny:1 -1.5 1 -7 1.5 4 1.5

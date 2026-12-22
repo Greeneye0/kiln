@@ -5,6 +5,7 @@
 #include "zone_box_table.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -42,7 +43,7 @@ int checks = 0, failed = 0;
     } while (0)
 
 constexpr uint32_t kEdit = KILN_GAMEPLAY_DENY_BUILD | KILN_GAMEPLAY_DENY_TERRAFORM;
-constexpr uint32_t kMaxPieces = 16384;  // zones.cpp's bound
+constexpr uint32_t kMaxTests = 50000 + 4 * 100;  // zones.cpp's bound with four zones in the box
 
 // the reference: does zone_denies refuse one of the two actions at p? (and is `zone` one of the zones it names)
 bool denied_at(KilnEntity player, KilnVec3 p, uint32_t zone = 0) {
@@ -163,7 +164,8 @@ void work(const char* name, KilnVec3 lo, KilnVec3 hi, bool denied, uint32_t look
     CHECK((zone != 0) == denied && zt::calls == 1 && zt::looked == looked && zt::pieces <= pieces,
           "work %s: zone %u, %ld questions, %u zones, %u pieces %s", name, zone, zt::calls, zt::looked, zt::pieces,
           kb::last_detail.c_str());
-    std::printf("zone box work, %-52s %4u zones %6u pieces%s\n", name, zt::looked, zt::pieces, zone ? "  refused" : "");
+    std::printf("zone box work, %-52s %4u zones %6u pieces %6u tests%s\n", name, zt::looked, zt::pieces, zt::tests,
+                zone ? "  refused" : "");
 }
 
 void works() {
@@ -216,22 +218,41 @@ void works() {
     zt::add(ball_plot(10, 10, 10, 6));
     zt::add(ball_plot(16, 10, 10, 6));
     work("two domes that overlap, a box in both together", {9, 9, 9}, {17, 11, 11}, false, 3, 64);
-    // the bound: two huge domes that share 2 cm along a 4 m x 4 m plane. Covered, but only by pieces 2 cm small
+    // the seam of two claims of one kind takes one piece, however little they share
     zt::clear();
     zt::add(town(5000));
     zt::add(ball_plot(10.01 - 1000, 2, 2, 1000));
     zt::add(ball_plot(9.99 + 1000, 2, 2, 1000));
-    work("two domes sharing 2 cm over 4 m x 4 m (the bound)", {7.7, 0, 0}, {12, 4, 4}, true, 3, kMaxPieces);
-    CHECK(zt::pieces == kMaxPieces && kb::last_detail.find("too intricate") != std::string::npos,
-          "the bound's refusal: %u pieces, \"%s\"", zt::pieces, kb::last_detail.c_str());
-    // the leaf: they share 0.1 mm, so a piece gets to 1 cm undecided and is refused (naming the town)
+    work("two domes sharing 2 cm over 4 m x 4 m", {7.7, 0, 0}, {12, 4, 4}, false, 3, 1);
+    // a dome and a round claim too: over the box's height the dome is as good as upright
+    const auto round_claim = [](double x, double z, double r) {
+        KilnGameplayZone out = tower_floor(r, -50, 100);
+        out.center = {x, 0, z};
+        return out;
+    };
     zt::clear();
-    const uint32_t outer = zt::add(town(200000));
-    zt::add(ball_plot(10.00005 - 100000, 2, 2, 100000));
-    zt::add(ball_plot(9.99995 + 100000, 2, 2, 100000));
-    zt::reset_calls();
-    const uint32_t got = kb::zone_denies_box(zt::kVisitor, {9.3, 1.5, 1.5}, {10.4, 2.5, 2.5}, kEdit);
-    CHECK(got == outer && !zt::found && zt::pieces < kMaxPieces, "an undecided leaf: %u, %u pieces", got, zt::pieces);
+    zt::add(town(5000));
+    zt::add(ball_plot(10.01 - 1000, 2, 2, 1000));
+    zt::add(round_claim(9.99 + 1000, 2, 1000));
+    work("a dome and a round claim sharing 2 cm", {7.6, 0, 0}, {12, 4, 4}, false, 3, 1);
+    // three that meet over one spot with `spare` metres each: the only seam that is still split into small pieces
+    const auto meet = [&](bool domes, double r, double spare) {
+        zt::clear();
+        const uint32_t outer = zt::add(town(5000));
+        for (int i = 0; i < 3; ++i) {
+            const double way = 0.3 + 6.283185307 * i / 3, x = 0.137 + (r - spare) * std::cos(way), z = 0.211 + (r - spare) * std::sin(way);
+            zt::add(domes ? ball_plot(x, 2, z, r) : round_claim(x, z, r));
+        }
+        return outer;
+    };
+    // the bound: three domes with 6 mm to spare
+    meet(true, 1000, 0.006);
+    work("three domes meeting with 6 mm to spare (the bound)", {-2, 0, -2}, {2, 4, 2}, true, 4, kMaxTests);
+    CHECK(zt::tests >= kMaxTests && zt::tests < kMaxTests + 200 && kb::last_detail.find("too intricate") != std::string::npos,
+          "the bound's refusal: %u tests, \"%s\"", zt::tests, kb::last_detail.c_str());
+    // the leaf: half a millimetre to spare, so a piece gets to 1 cm undecided and is refused (naming the town)
+    const uint32_t outer = meet(false, 20, 0.0005), got = kb::zone_denies_box(zt::kVisitor, {-1, 1, -1}, {1, 3, 1}, kEdit);
+    CHECK(got == outer && !zt::found && zt::tests < kMaxTests, "an undecided leaf: %u, %u tests", got, zt::tests);
     zt::clear();
 }
 
@@ -376,6 +397,80 @@ void random_shapes() {
     zt::clear();
 }
 
+// a server's claims: a town, one to six round claims of 5 to 60 m in it that overlap a little round one spot, and digs of
+// 0.5 to 8 m there. What the claims leave open has a corner where two of their edges cross, or one crosses the dig's:
+// those points, nudged every way, at many heights, find it (a lattice misses a thin one).
+void random_claims() {
+    Rng g{0xc1a135eedull};
+    int refused = 0;
+    uint32_t most = 0;
+    constexpr int sets = 4000;
+    for (int set = 0; set < sets; ++set) {
+        zt::clear();
+        zt::add(town(300));
+        struct Round { double x, y, z, r; bool ball; };
+        std::vector<Round> claims;
+        const int kinds = g.pick(3), n = 1 + g.pick(6);
+        const double turn = g.real(0, 6.28), over = g.real(0, 1.5);
+        for (int i = 0; i < n; ++i) {
+            const double r = g.pick(2) ? g.real(5, 60) : 5 * (1 + g.pick(12)), way = turn + 6.2831853 * i / n;
+            const Round c{(r - over) * std::cos(way), 4, (r - over) * std::sin(way), r, kinds == 2 ? g.pick(2) == 0 : kinds == 1};
+            claims.push_back(c);
+            KilnGameplayZone z = c.ball ? ball_plot(c.x, c.y, c.z, c.r) : tower_floor(c.r, -20, 40);
+            z.center = {c.x, c.y, c.z};
+            CHECK(zt::add(z), "claim refused");
+        }
+        const double w = g.real(0.25, 4), x = g.real(-2, 2), y = 4 + g.real(-2, 2), zc = g.real(-2, 2);
+        const KilnVec3 lo{x - w, y - w, zc - w}, hi{x + w, y + w, zc + w};
+        const uint32_t got = kb::zone_denies_box(zt::kVisitor, lo, hi, kEdit);
+        most = std::max(most, zt::tests);
+        refused += got != 0;
+        if (got && zt::found) {
+            CHECK(witnessed(zt::kVisitor, got), "random claims %d: no point backs zone %u", set, got);
+            continue;
+        }
+        const double a[3] = {lo.x + 0.01, lo.y + 0.01, lo.z + 0.01}, b[3] = {hi.x - 0.01, hi.y - 0.01, hi.z - 0.01};
+        bool open = false;
+        KilnVec3 where{};
+        const auto look = [&](double px, double py, double pz) {
+            for (const double e : {0.0, 1e-5, 1e-3})
+                for (int k = 0; k < 12 && !open; ++k) {
+                    where = {std::clamp(px + e * std::cos(k * 0.5236), a[0], b[0]), py, std::clamp(pz + e * std::sin(k * 0.5236), a[2], b[2])};
+                    open = denied_at(zt::kVisitor, where);
+                }
+        };
+        for (int level = 0; level <= 16 && !open; ++level) {
+            const double h = a[1] + (b[1] - a[1]) * level / 16;
+            std::vector<std::array<double, 3>> cut;  // the claims at this height: x, z, radius
+            for (const Round& c : claims)
+                if (const double r2 = c.r * c.r - (c.ball ? (h - c.y) * (h - c.y) : 0); r2 > 0) cut.push_back({c.x, c.z, std::sqrt(r2)});
+            for (const double px : {a[0], b[0]})
+                for (const double pz : {a[2], b[2]}) look(px, h, pz);
+            for (size_t i = 0; i < cut.size() && !open; ++i) {
+                const auto [cx, cz, r] = cut[i];
+                for (const double px : {a[0], b[0]})
+                    if (const double q = r * r - (px - cx) * (px - cx); q >= 0) look(px, h, cz + std::sqrt(q)), look(px, h, cz - std::sqrt(q));
+                for (const double pz : {a[2], b[2]})
+                    if (const double q = r * r - (pz - cz) * (pz - cz); q >= 0) look(cx + std::sqrt(q), h, pz), look(cx - std::sqrt(q), h, pz);
+                for (size_t j = i + 1; j < cut.size(); ++j) {
+                    const double dx = cut[j][0] - cx, dz = cut[j][1] - cz, d = std::hypot(dx, dz);
+                    const double along = (d * d + r * r - cut[j][2] * cut[j][2]) / (2 * d), q = r * r - along * along;
+                    if (!(d > 0) || !(q >= 0)) continue;
+                    const double s = std::sqrt(q);
+                    for (const double e : {s, -s}) {
+                        const double px = cx + (along * dx - e * dz) / d, pz = cz + (along * dz + e * dx) / d;
+                        if (px > a[0] - 0.01 && px < b[0] + 0.01 && pz > a[2] - 0.01 && pz < b[2] + 0.01) look(px, h, pz);
+                    }
+                }
+            }
+        }
+        CHECK((got != 0) == open, "random claims %d: %u, but %s (%.4f %.4f %.4f)", set, got,
+              open ? "denied there" : "no point is denied", where.x, where.y, where.z);
+    }
+    std::printf("zone box random, claims: %d, %d refused, at most %u tests\n", sets, refused, most);
+    zt::clear();
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -389,6 +484,7 @@ int main(int argc, char** argv) {
     actors();
     random_boxes();
     random_shapes();
+    random_claims();
     std::printf("zone box: %d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;
 }

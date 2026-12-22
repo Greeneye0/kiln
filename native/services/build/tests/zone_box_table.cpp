@@ -15,7 +15,7 @@ std::string build_reason() { return ""; }
 namespace zt {
 
 long calls = 0;
-uint32_t looked = 0, pieces = 0;
+uint32_t looked = 0, pieces = 0, tests = 0;
 bool found = false;
 KilnVec3 asked_lo{}, asked_hi{}, at{};
 void reset_calls() { calls = 0; }
@@ -37,7 +37,7 @@ uint32_t KILN_CALL t_zone_box(KilnEntity actor, KilnVec3 lo, KilnVec3 hi, uint32
     kg::ZoneBoxWork work;
     const uint32_t zone = kg::zone_box_check(actor, lo, hi, actions, &work);
     ++calls;
-    looked = work.zones, pieces = work.pieces, found = work.found, at = work.at;
+    looked = work.zones, pieces = work.pieces, tests = work.tests, found = work.found, at = work.at;
     asked_lo = lo, asked_hi = hi;
     return zone;
 }

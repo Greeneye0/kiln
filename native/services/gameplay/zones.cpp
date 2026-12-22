@@ -216,12 +216,17 @@ uint32_t zone_check_box(KilnEntity player, KilnVec3 lo, KilnVec3 hi, uint32_t ac
 // zone_check's answer over every point of a box. A plain zone denies wherever it reaches into the box. A SMALLEST_WINS
 // zone that refuses denies where no flagged zone that ranks before it and allows holds: the box's part in it is open
 // when some of it lies outside all of those. Box zones are cut away exactly. Spheres and cylinders are convex, so a piece
-// with all corners in one is in it; a piece still undecided is split, and refused when it gets small or there are too
-// many.
+// with all corners in one is in it, and two are tested together (hold_together); a piece still undecided is split, and
+// refused when it gets small or the question has taken too much work.
 namespace {
 constexpr uint32_t kBoxActions = KILN_GAMEPLAY_DENY_BUILD | KILN_GAMEPLAY_DENY_BREAK | KILN_GAMEPLAY_DENY_TERRAFORM;
-constexpr uint32_t kMaxPieces = 16384;
+// The bound on one question, in zones tested against pieces and points (some ns each: under half a millisecond with a
+// few zones). Many zones in one box take more, all of it in proportion.
+constexpr uint32_t kMaxTests = 50000, kMaxTestsPerZone = 100;
 constexpr double kSmallPiece = 0.01;  // m
+// m: allowing zones that share a face or a surface may miss each other by this much. Plots worked out as centre and
+// half size, or kept as floats (1 mm steps past 8 km), leave such gaps, and nobody drew them.
+constexpr double kSeam = 0.001;
 
 struct Part {
     double lo[3], hi[3];
@@ -252,47 +257,115 @@ bool reaches(const Zone& z, const Part& p, bool inside) {
     return dx * dx + dz * dz < z.radius * z.radius && spans(1, z.min.y, z.max.y);
 }
 
+KilnVec3 corner(const Part& p, int c) {
+    return KilnVec3{c & 1 ? p.hi[0] : p.lo[0], c & 2 ? p.hi[1] : p.lo[1], c & 4 ? p.hi[2] : p.lo[2]};
+}
+
 bool holds(const Zone& z, const Part& p) {  // all three solids are convex
     for (int c = 0; c < 8; ++c)
-        if (!contains(z, c & 1 ? p.hi[0] : p.lo[0], c & 2 ? p.hi[1] : p.lo[1], c & 4 ? p.hi[2] : p.lo[2])) return false;
+        if (const KilnVec3 q = corner(p, c); !contains(z, q.x, q.y, q.z)) return false;
     return true;
 }
 
-// Whether `c` holds all of the round zone `d` there is in `p`. Corners alone never show it where the two share a curved
-// surface: a plot drawn exactly as its town, or a floor of a round tower's own radius.
+// Whether `c` holds all of the round zone `d` there is in `p`, but for kSeam. Corners alone never show it where the two
+// share a curved surface: a plot drawn exactly as its town, or a floor of a round tower's own radius.
 bool holds_round(const Zone& c, const Zone& d, const Part& p) {
     if (d.shape == KILN_GAMEPLAY_ZONE_BOX || c.shape == KILN_GAMEPLAY_ZONE_BOX) return false;
     const double dx = d.center.x - c.center.x, dz = d.center.z - c.center.z;
     if (c.shape == KILN_GAMEPLAY_ZONE_SPHERE) {
         const double dy = d.center.y - c.center.y;
-        return d.shape == KILN_GAMEPLAY_ZONE_SPHERE && std::sqrt(dx * dx + dy * dy + dz * dz) + d.radius <= c.radius;
+        return d.shape == KILN_GAMEPLAY_ZONE_SPHERE && std::sqrt(dx * dx + dy * dy + dz * dz) + d.radius <= c.radius + kSeam;
     }
     const bool ball = d.shape == KILN_GAMEPLAY_ZONE_SPHERE;
-    return std::sqrt(dx * dx + dz * dz) + d.radius <= c.radius &&
-           std::max(p.lo[1], ball ? d.center.y - d.radius : d.min.y) >= c.min.y &&
-           std::min(p.hi[1], ball ? d.center.y + d.radius : d.max.y) <= c.max.y;
+    return std::sqrt(dx * dx + dz * dz) + d.radius <= c.radius + kSeam &&
+           std::max(p.lo[1], ball ? d.center.y - d.radius : d.min.y) >= c.min.y - kSeam &&
+           std::min(p.hi[1], ball ? d.center.y + d.radius : d.max.y) <= c.max.y + kSeam;
+}
+
+// Whether two round zones hold `p` between them: exact for two spheres and for two cylinders that both span p's height. A
+// sphere beside a cylinder counts as the upright cylinder inside it over p's height, which gets exact as p gets lower.
+// Where the squared distance to the centre (the axis) less the squared radius is the same for both lies a plane, and on
+// each side of it one of the two holds whatever either holds. The part of `p` on one side is convex, so its corners
+// decide: p's own, and where p's edges meet the plane. Without this the seam between two claims would be split all along
+// into pieces as small as their overlap.
+bool hold_together(const Zone& a, const Zone& b, const Part& p) {
+    if (a.shape == KILN_GAMEPLAY_ZONE_BOX || b.shape == KILN_GAMEPLAY_ZONE_BOX) return false;
+    const bool balls = a.shape == KILN_GAMEPLAY_ZONE_SPHERE && b.shape == KILN_GAMEPLAY_ZONE_SPHERE;
+    const auto square = [&](const Zone& z) {  // the squared radius that counts; below 0: none does
+        if (balls) return z.radius * z.radius;
+        if (z.shape == KILN_GAMEPLAY_ZONE_CYLINDER)
+            return z.min.y <= p.lo[1] && z.max.y >= p.hi[1] ? z.radius * z.radius : -1.0;
+        const double h = std::max(std::fabs(p.lo[1] - z.center.y), std::fabs(p.hi[1] - z.center.y));
+        return z.radius * z.radius - h * h;
+    };
+    const double ra = square(a), rb = square(b);
+    if (!(ra >= 0 && rb >= 0)) return false;
+    const auto within = [&](const Zone& z, double r, const KilnVec3& q) {
+        const double x = q.x - z.center.x, y = balls ? q.y - z.center.y : 0, w = q.z - z.center.z;
+        return x * x + y * y + w * w <= r;
+    };
+    const double dx = b.center.x - a.center.x, dy = balls ? b.center.y - a.center.y : 0, dz = b.center.z - a.center.z;
+    const double level = dx * dx + dy * dy + dz * dz + ra - rb;
+    double side[8];  // up to 0: a's side of the plane
+    for (int c = 0; c < 8; ++c) {
+        const KilnVec3 q = corner(p, c);
+        side[c] = 2 * ((q.x - a.center.x) * dx + (q.y - a.center.y) * dy + (q.z - a.center.z) * dz) - level;
+        if (!(side[c] <= 0 ? within(a, ra, q) : within(b, rb, q))) return false;
+    }
+    for (int c = 0; c < 8; ++c)
+        for (const int bit : {1, 2, 4}) {
+            const int e = c | bit;
+            if (e == c || (side[c] <= 0) == (side[e] <= 0)) continue;
+            const KilnVec3 q = corner(p, c), r = corner(p, e);
+            const double t = side[c] / (side[c] - side[e]);
+            const KilnVec3 m{q.x + (r.x - q.x) * t, q.y + (r.y - q.y) * t, q.z + (r.z - q.z) * t};
+            if (!within(a, ra, m) || !within(b, rb, m)) return false;
+        }
+    return true;
+}
+
+// Whether two of `zones` do. The largest are tried first, and only so many: splitting decides the rest.
+bool two_hold(const std::vector<const Zone*>& zones, const Part& p, ZoneBoxWork& work) {
+    int tries = 16;
+    for (auto a = zones.rbegin(); a != zones.rend(); ++a) {
+        if ((*a)->shape == KILN_GAMEPLAY_ZONE_BOX || !contains(**a, p.lo[0], p.lo[1], p.lo[2])) continue;
+        for (auto b = zones.rbegin(); b != zones.rend(); ++b) {
+            if (a == b || (*b)->shape == KILN_GAMEPLAY_ZONE_BOX) continue;
+            work.tests += 8;
+            if (hold_together(**a, **b, p)) return true;
+            if (--tries == 0) return false;
+        }
+    }
+    return false;
 }
 
 // Is part of `start` outside every zone of the cover? `d` refuses: `start` lies in it (a box) or it reaches into
-// `start`. The cover is the flagged zones that rank before `d` and allow. 0 = no, d.id = yes, kZoneUndecided = too many
-// pieces.
+// `start`. The cover is the flagged zones that rank before `d` and allow. 0 = no, d.id = yes, kZoneUndecided = too much
+// work.
 uint32_t open_to(const Zone& d, const Part& start, const std::vector<const Zone*>& boxes,
-                 const std::vector<const Zone*>& round, ZoneBoxWork& work) {
+                 const std::vector<const Zone*>& round, uint32_t max_tests, ZoneBoxWork& work) {
     struct Piece {
         Part part;
         size_t box;  // the box zones before this one are cut away already
         bool cut;    // its faces are not all the edit's, so `d` only touching it says nothing
     };
+    const auto sliver = [&](const Part& p) {  // what a rounding gap between two zones of the cover leaves
+        for (int a = 0; a < 3; ++a)
+            if (p.hi[a] - p.lo[a] <= kSeam && start.hi[a] - start.lo[a] > kSeam) return true;
+        return false;
+    };
     std::vector<Piece> todo{{start, 0, false}};
+    std::vector<const Zone*> cover;  // the zones of the cover at this piece
     while (!todo.empty()) {
         const Piece piece = todo.back();
         todo.pop_back();
         const Part& p = piece.part;
-        if (work.pieces >= kMaxPieces) return kZoneUndecided;
-        ++work.pieces;
-        if (piece.cut && !reaches(d, p, true)) continue;
+        if (work.tests >= max_tests) return kZoneUndecided;
+        ++work.pieces, ++work.tests;
+        if (piece.cut && (sliver(p) || !reaches(d, p, true))) continue;
         size_t i = piece.box;
         while (i < boxes.size() && !reaches(*boxes[i], p, true)) ++i;
+        work.tests += static_cast<uint32_t>(i - piece.box);
         if (i < boxes.size()) {  // keep what lies outside this box zone
             const Zone& c = *boxes[i];
             const double lo[3] = {c.min.x, c.min.y, c.min.z}, hi[3] = {c.max.x, c.max.y, c.max.z};
@@ -311,17 +384,37 @@ uint32_t open_to(const Zone& d, const Part& start, const std::vector<const Zone*
             }
             continue;
         }
-        if (std::any_of(round.begin(), round.end(), [&](const Zone* c) { return holds(*c, p) || holds_round(*c, d, p); }))
+        cover.clear();
+        for (const auto* zones : {&round, &boxes})
+            for (const Zone* c : *zones)
+                if (reaches(*c, p, false)) cover.push_back(c);
+        work.tests += static_cast<uint32_t>(round.size() + boxes.size() + 12 * cover.size());
+        if (std::any_of(cover.begin(), cover.end(), [&](const Zone* c) { return holds(*c, p) || holds_round(*c, d, p); }) ||
+            two_hold(cover, p, work))
             continue;
-        // a point inside the piece that `d` holds and the cover does not: its centre, the point nearest d, its corners
         const double mid[3] = {(p.lo[0] + p.hi[0]) / 2, (p.lo[1] + p.hi[1]) / 2, (p.lo[2] + p.hi[2]) / 2};
+        const auto split = [&](int axis, double at) {
+            Piece low{p, i, true}, high{p, i, true};
+            low.part.hi[axis] = high.part.lo[axis] = at;
+            todo.push_back(low);
+            todo.push_back(high);
+        };
+        // at a cylinder's floor or ceiling inside the piece first: no half would be held otherwise, and the gap between
+        // two floors is a piece of its own then (a sliver)
+        const auto split_flat = [&](const Zone& z) {
+            if (z.shape != KILN_GAMEPLAY_ZONE_CYLINDER) return false;
+            for (const double y : {z.min.y, z.max.y})
+                if (y > p.lo[1] && y < p.hi[1]) return split(1, y), true;
+            return false;
+        };
+        if (split_flat(d) || std::any_of(cover.begin(), cover.end(), [&](const Zone* c) { return split_flat(*c); })) continue;
+        // a point inside the piece that `d` holds and the cover does not: its centre, the point nearest d, its corners
         const auto found = [&](double x, double y, double z) {
             constexpr double in = 1e-6;  // off the piece's faces, where a box zone cut away may still hold
             KilnVec3 q{x + (mid[0] - x) * in, y + (mid[1] - y) * in, z + (mid[2] - z) * in};
             if (!contains(d, q.x, q.y, q.z)) q = {x, y, z};  // pushed off a floor or the side of `d`: the point itself
-            const auto holds_q = [&](const Zone* c) { return contains(*c, q.x, q.y, q.z); };
-            if (!contains(d, q.x, q.y, q.z) || std::any_of(round.begin(), round.end(), holds_q) ||
-                std::any_of(boxes.begin(), boxes.end(), holds_q))
+            if (!contains(d, q.x, q.y, q.z) ||
+                std::any_of(cover.begin(), cover.end(), [&](const Zone* c) { return contains(*c, q.x, q.y, q.z); }))
                 return false;
             work.found = true;
             work.at = q;
@@ -330,28 +423,15 @@ uint32_t open_to(const Zone& d, const Part& start, const std::vector<const Zone*
         const KilnVec3 near = nearest(d, p);
         if (found(mid[0], mid[1], mid[2]) || found(near.x, near.y, near.z)) return d.id;
         for (int c = 0; c < 8; ++c)
-            if (found(c & 1 ? p.hi[0] : p.lo[0], c & 2 ? p.hi[1] : p.lo[1], c & 4 ? p.hi[2] : p.lo[2])) return d.id;
-        if (std::none_of(round.begin(), round.end(), [&](const Zone* c) { return reaches(*c, p, true); })) return d.id;
-        // split at a cylinder's floor or ceiling inside the piece (no half would be held otherwise), else in half
-        int axis = -1;
-        double at = 0;
-        const auto flat_face = [&](const Zone& z) {
-            if (z.shape != KILN_GAMEPLAY_ZONE_CYLINDER) return;
-            for (const double y : {z.min.y, z.max.y})
-                if (axis < 0 && y > p.lo[1] && y < p.hi[1]) axis = 1, at = y;
-        };
-        flat_face(d);
-        for (const Zone* c : round) flat_face(*c);
-        if (axis < 0) {
-            const double side[3] = {p.hi[0] - p.lo[0], p.hi[1] - p.lo[1], p.hi[2] - p.lo[2]};
-            axis = side[0] >= side[1] && side[0] >= side[2] ? 0 : side[1] >= side[2] ? 1 : 2;
-            if (!(side[axis] > kSmallPiece)) return d.id;  // still undecided: refused
-            at = mid[axis];
-        }
-        Piece low{p, i, true}, high{p, i, true};
-        low.part.hi[axis] = high.part.lo[axis] = at;
-        todo.push_back(low);
-        todo.push_back(high);
+            if (const KilnVec3 q = corner(p, c); found(q.x, q.y, q.z)) return d.id;
+        if (std::none_of(cover.begin(), cover.end(), [&](const Zone* c) { return reaches(*c, p, true); })) return d.id;
+        // in half; with no floor inside the piece, only a sphere changes with the height
+        const auto ball = [](const Zone* c) { return c->shape == KILN_GAMEPLAY_ZONE_SPHERE; };
+        const bool tall = ball(&d) || std::any_of(cover.begin(), cover.end(), ball);
+        const double side[3] = {p.hi[0] - p.lo[0], tall ? p.hi[1] - p.lo[1] : 0, p.hi[2] - p.lo[2]};
+        const int axis = side[0] >= side[1] && side[0] >= side[2] ? 0 : side[1] >= side[2] ? 1 : 2;
+        if (!(side[axis] > kSmallPiece)) return d.id;  // still undecided: refused
+        split(axis, mid[axis]);
     }
     return 0;
 }
@@ -385,6 +465,7 @@ uint32_t zone_box_check(KilnEntity player, KilnVec3 lo, KilnVec3 hi, uint32_t ac
     // smallest first, as zone_check ranks them, so the zone found is the one that decides there
     std::sort(ranked.begin(), ranked.end(),
               [](const Zone* a, const Zone* b) { return zone_rank::before(a->volume, a->id, b->volume, b->id); });
+    const uint32_t max_tests = kMaxTests + kMaxTestsPerZone * static_cast<uint32_t>(ranked.size());
     std::vector<const Zone*> boxes, round;  // the ones passed that allow
     for (const Zone* zn : ranked) {
         if (!zone_refuses(*zn, player, actions, KILN_GAMEPLAY_KIND_ALL)) {
@@ -396,7 +477,7 @@ uint32_t zone_box_check(KilnEntity player, KilnVec3 lo, KilnVec3 hi, uint32_t ac
             const double zlo[3] = {zn->min.x, zn->min.y, zn->min.z}, zhi[3] = {zn->max.x, zn->max.y, zn->max.z};
             for (int a = 0; a < 3; ++a) part.lo[a] = std::max(box.lo[a], zlo[a]), part.hi[a] = std::min(box.hi[a], zhi[a]);
         }
-        if (const uint32_t found = open_to(*zn, part, boxes, round, work)) return found;
+        if (const uint32_t found = open_to(*zn, part, boxes, round, max_tests, work)) return found;
     }
     return 0;
 }

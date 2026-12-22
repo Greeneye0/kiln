@@ -605,6 +605,22 @@ public sealed class SchematicSiteTests
     }
 
     [Fact]
+    public void A_site_is_neither_planned_nor_placed_without_the_zone_check()
+    {
+        using var world = new SiteWorld();
+        var kit = world.Kit;
+        var slab = new Schematic(8, 1, 8, Enumerable.Repeat(Wood, 64).ToArray(), anchor: new(0, 0, 0));
+        var plan = kit.Run(() => Build.PlanSite(slab, new(64, 102, 64), new()));
+        Assert.True(plan.Ok, plan.Reason);
+        Build.OfflineSiteDenial = null;  // kiln.gameplay's own table, which the harness has not
+        Assert.Equal("Unavailable", Assert.Single(kit.Run(() => Build.PlanSite(slab, new(64, 102, 64), new())).Conflicts).Code);
+        var applied = kit.Run(() => Build.ApplySite(plan));
+        Assert.Equal("Unavailable", applied.Conflict?.Code);
+        Assert.Empty(applied.Applied);
+        Assert.Equal(Voxel.Air, kit.Run(() => Build.Read(new CellBox(64, 102, 64, 1, 1, 1)))[0]);
+    }
+
+    [Fact]
     public void A_refused_site_names_the_cell_and_one_too_intricate_says_so()
     {
         using var world = new SiteWorld();

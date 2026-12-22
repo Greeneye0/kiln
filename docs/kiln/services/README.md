@@ -285,8 +285,9 @@ sends with it) may have changed, the same while nothing did; the content sync bu
 ([sync.md](../sync.md#content-sync)). v7 (136 bytes, null-item) adds the four members of a Kiln client's "Missing mod item" report:
 `missing_state()` (bit 0 answering, bit 1 overflow, bits 32-63 the lacking set's generation), `missing_index(json)` (the server's
 `@kilnItems`), `missing_prepare()` and `missing_list(ids, cap, count)`; Kiln.Content reads them by offset
-([content.md](content.md)). Kiln.Host checks the version (1 to 7) and the size it has (24, 32, 80, 88, 96, 104, 136) and logs a mismatch. Besides the core's own two, it is the one internal name the managed host's
-`KilnApi` resolves, and only the published table of a Kiln service owner.
+([content.md](content.md)). Kiln.Host checks the version (1 to 7) and the size it has (24, 32, 80, 88, 96, 104, 136) and logs a mismatch. Like the
+other published names `api_service_managed_host` lists (`native/core/src/api.cpp`), the managed host's `KilnApi` resolves it
+only as the published table of a Kiln service owner.
 
 This is a reach rule, not a sandbox: it keeps tables that hand out game addresses or Kiln's own lock primitives away from
 plugins and from stale or foreign service DLLs. It is no defence against arbitrary native code already in the process,

@@ -160,7 +160,7 @@ KilnResult vox_write_blocks(const KilnBuildBlockWrite* w, KilnBuildBlockResult* 
             lo = {std::min(lo.x, b[0].x), std::min(lo.y, b[0].y), std::min(lo.z, b[0].z)};
             hi = {std::max(hi.x, b[1].x), std::max(hi.y, b[1].y), std::max(hi.z, b[1].z)};
         }
-        if (zone_denies_box(w->actor, lo, hi, zone_action))
+        if (zone_denies_box(w->actor, lo, hi, zone_action)) {
             for (size_t j = 0; j < to_commit.size(); ++j)
                 if (const uint32_t zone = zone_denies_box(w->actor, boxes[j][0], boxes[j][1], zone_action)) {
                     r.flags = KILN_BUILD_R_ZONE;
@@ -168,6 +168,8 @@ KilnResult vox_write_blocks(const KilnBuildBlockWrite* w, KilnBuildBlockResult* 
                     r.at = static_cast<uint32_t>(to_commit[j]);
                     return finish(KILN_ERR_REVOKED);
                 }
+            set_detail("");  // the box round them all may have been too intricate to check; no block was
+        }
     }
     if (!(w->flags & KILN_BUILD_F_IN_BASES) && !to_commit.empty()) {
         KilnEntity altar = 0;

@@ -156,10 +156,12 @@ uint32_t zone_check(KilnEntity player, double x, double y, double z, uint32_t ac
 constexpr uint32_t kZoneUndecided = 0xffffffffu;
 uint32_t zone_check_box(KilnEntity player, KilnVec3 lo, KilnVec3 hi, uint32_t action);
 // since 0.2.0-dev.33.26 (kiln.internal.zone_box, include/kiln_zone_box.h): the zone that denies `player` one of the edit
-// `actions` somewhere in the box, edges included; 0 = none; kZoneUndecided = refuse. Exact, where zone_check_box above
-// lifts a deny only when one smaller zone holds the whole box. Same threads as zone_check.
+// `actions` somewhere in the box, edges included; 0 = none; kZoneUndecided = refuse. Exact (but for rounding gaps
+// between allowing zones), where zone_check_box above lifts a deny only when one smaller zone holds the whole box. Same
+// threads as zone_check.
 struct ZoneBoxWork {
     uint32_t zones = 0, pieces = 0;  // zones looked at; pieces of the box examined under SMALLEST_WINS zones
+    uint32_t tests = 0;              // zones tested against those pieces: what the bound counts
     bool found = false;              // `at` is a point of the box where zone_check refuses
     KilnVec3 at{};
 };
