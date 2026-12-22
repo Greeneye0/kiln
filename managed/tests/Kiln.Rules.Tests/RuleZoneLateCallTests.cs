@@ -210,7 +210,7 @@ public static class RuleZoneLateCallScenario
             void Answer(Func<object> call)
             {
                 try { answers.Enqueue(call().ToString()!); }
-                catch (InvalidOperationException e) when (e.Message.Contains("must run on the tick thread", StringComparison.Ordinal)) { answers.Enqueue("tick"); }
+                catch (InvalidOperationException e) when (e.Message.Contains("must be called on the tick thread", StringComparison.Ordinal)) { answers.Enqueue("tick"); }
             }
             LateCalls.LateCall(mod, () =>
             {
