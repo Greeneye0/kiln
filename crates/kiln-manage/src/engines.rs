@@ -389,23 +389,24 @@ impl Engine {
 
 // ---- markers ----
 
-/// Positions of `needles` in `hay`, case ignored (ASCII). One pass: needles are grouped by their first byte.
+/// Which of `needles` are in `hay_lower` (both already lower case: ASCII case is ignored). One pass. A needle is at
+/// least two bytes long (every marker is; a shorter one is never found), so a table of the needles' first two bytes
+/// passes over almost every position of a big DLL.
 fn find_any(hay_lower: &[u8], needles: &[Vec<u8>]) -> Vec<bool> {
     let mut found = vec![false; needles.len()];
-    let mut by_first: [Vec<usize>; 256] = std::array::from_fn(|_| Vec::new());
-    for (i, n) in needles.iter().enumerate() {
-        if let Some(&f) = n.first() {
-            by_first[f as usize].push(i);
-        }
+    let pair = |a: u8, b: u8| usize::from(a) << 8 | usize::from(b);
+    let mut starts = vec![false; 1 << 16];
+    let mut left = 0;
+    for n in needles.iter().filter(|n| n.len() >= 2) {
+        starts[pair(n[0], n[1])] = true;
+        left += 1;
     }
-    let mut left = needles.iter().filter(|n| !n.is_empty()).count();
-    for at in 0..hay_lower.len() {
-        let candidates = &by_first[hay_lower[at] as usize];
-        if candidates.is_empty() {
+    for (at, two) in hay_lower.windows(2).enumerate() {
+        if !starts[pair(two[0], two[1])] {
             continue;
         }
-        for &i in candidates {
-            if !found[i] && hay_lower[at..].starts_with(&needles[i]) {
+        for (i, n) in needles.iter().enumerate() {
+            if !found[i] && n.len() >= 2 && hay_lower[at..].starts_with(n) {
                 found[i] = true;
                 left -= 1;
             }
@@ -424,7 +425,7 @@ fn utf16(s: &str) -> Vec<u8> {
 /// The engine whose markers a DLL has (its export names, or a text inside it), in [`ENGINES`] order, with the marker
 /// that matched. Kiln's own markers are `pe`'s business and are not looked at here.
 pub fn classify_markers(bytes: &[u8], exports: &[String]) -> Option<(Engine, String)> {
-    let lower: Vec<u8> = bytes.iter().map(|b| b.to_ascii_lowercase()).collect();
+    let lower = bytes.to_ascii_lowercase();
     let mut needles: Vec<Vec<u8>> = Vec::new();
     let mut owners: Vec<(usize, String)> = Vec::new();
     for (row, e) in ENGINES.iter().enumerate() {
@@ -737,7 +738,7 @@ const EMF_OWN_FILES: [(&str, &str); 4] = [("emf_core_start", "its core"), ("emf_
 /// a chained one (`shroudlink-dinput8.dll`).
 pub fn is_shroudlink_addon(file: &str, bytes: &[u8], exports: &[String]) -> bool {
     let has = |e: &str| exports.iter().any(|x| x == e);
-    let lower: Vec<u8> = bytes.iter().map(|b| b.to_ascii_lowercase()).collect();
+    let lower = bytes.to_ascii_lowercase();
     let names = |t: &str| find_any(&lower, &[t.as_bytes().to_vec(), utf16(t)]).iter().any(|f| *f);
     file.to_ascii_lowercase().ends_with("dinput8.dll") && has("DirectInput8Create") && !has("CrashHandlerFactory")
         && names("shroudlink") && !names("steam_api64_o.dll")
@@ -1310,6 +1311,41 @@ mod tests {
 
     fn kind_of(exports: &[&str], text: &[u8]) -> ProxyKind {
         crate::pe::classify_bytes(&build_test_dll(exports, text)).kind
+    }
+
+    /// The marker search gives what looking for each needle on its own gives: at the start, at the end, overlapping,
+    /// sharing their first bytes, only partly there.
+    #[test]
+    fn the_marker_search_finds_what_a_search_for_each_finds() {
+        let needles: Vec<Vec<u8>> = ["eml_log_file_path", "eml-r.json", "eml_r.dll", "flame.json", "flamestartruntime", "ab", "ba", "absent-marker"]
+            .iter().map(|n| n.as_bytes().to_vec()).chain([utf16("greeneye")]).collect();
+        let naive = |hay: &[u8]| needles.iter().map(|n| hay.windows(n.len()).any(|w| w == n)).collect::<Vec<_>>();
+        let mut hays: Vec<Vec<u8>> = vec![Vec::new(), b"a".to_vec(), b"ab".to_vec(), b"aba".to_vec(), b"eml_log_file_pat".to_vec()];
+        for n in &needles {
+            hays.push([b"..".as_slice(), n].concat());
+            hays.push([n.as_slice(), b".."].concat());
+            hays.push(n[..n.len() - 1].to_vec());
+        }
+        hays.push(needles.concat());
+        let mut x = 0x2545_f491_4f6c_dd1du64;
+        for _ in 0..200 {
+            let mut hay = Vec::new();
+            while hay.len() < 300 {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                let n = &needles[(x % needles.len() as u64) as usize];
+                // a whole needle, or its start only
+                hay.extend_from_slice(&n[..n.len().min(1 + (x >> 8) as usize % (2 * n.len()))]);
+            }
+            hays.push(hay);
+        }
+        for hay in hays {
+            assert_eq!(find_any(&hay, &needles), naive(&hay), "{:?}", String::from_utf8_lossy(&hay));
+        }
+        assert_eq!(crate::pe::contains(b"abcabc", b"cab"), Some(2));
+        assert_eq!(crate::pe::contains(b"abc", b""), None);
+        assert_eq!(crate::pe::contains(b"ab", b"abc"), None);
     }
 
     #[test]

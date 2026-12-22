@@ -69,8 +69,7 @@ pub(super) struct StaleBackupContext {
 
 fn inspect_data_loader(game: &Path, rel: &str, chain_source: Option<&'static str>) -> Option<ConfirmedDataLoader> {
     let path = game_file(game, rel).ok()??;
-    let bytes = read_bounded(&path, 8 << 20).ok()??;
-    let class = crate::pe::inspect_bytes(&bytes);
+    let class = loader_read::loader_class(&path, None).ok()??;
     let engine = match class.kind {
         ProxyKind::ShroudForge => Engine::ShroudForge,
         ProxyKind::Eml => Engine::Eml,
