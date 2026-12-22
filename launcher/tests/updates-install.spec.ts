@@ -155,7 +155,9 @@ for (const look of ["new", "classic"] as const) test(`Update all takes no line o
       const row = document.querySelector<HTMLElement>(".k-d6-load-head, .k-hero .k-side-chips")!;
       return { listTop: Math.round(document.querySelector("ul.k-mods-list")!.getBoundingClientRect().top), over: row.scrollWidth - row.clientWidth };
     });
-    const shown = await measure();
+    // (the page slides in when it opens)
+    let shown = await measure();
+    await expect.poll(async () => { const before = shown.listTop; shown = await measure(); return shown.listTop === before; }, { intervals: [300] }).toBe(true);
     expect(shown.over, `${width}: nothing sticks out of its row`).toBeLessThanOrEqual(0);
     await all.evaluate((el) => { el.style.display = "none"; });
     expect((await measure()).listTop, `${width}: the list starts where it did`).toBe(shown.listTop);
@@ -453,17 +455,23 @@ test("the keyboard keeps its place: on the button while it works, then at the mo
   await expect(page.getByTestId("history-window")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(win(page)).toHaveCount(0);
-  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("BUTTON");
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe("BUTTON");
 });
 
 test("a waiting update that went in while no window was open is told when the launcher opens", async ({ page }) => {
   const mod = { kind: "kiln", id: "new-items", name: "New Items", from: { kind: "kiln", id: "new-items", version: "1.0.0", hash: "a" }, to: { kind: "kiln", id: "new-items", version: "1.1.0", hash: "b" }, switchOn: false };
+  const other = { ...mod, id: "lanterns", name: "Lanterns" };
   await open(page, { seed: { notes: ["Kiln finished the update of Lanterns."], applied: [
     { state: "updated", profile: "ember-run", group: "kiln/new-items", mods: [mod], notes: [], notActivated: [], history: 7 },
+    { state: "updated", profile: "ember-run", group: "kiln/lanterns", mods: [other], notes: [], notActivated: [], history: 8 },
     { state: "failed", group: "kiln/night-sky", names: ["Night Sky"], mods: ["kiln/night-sky"], error: { code: "io", message: "disk full" }, api: null }] } });
-  await expect(toast(page, "Updated after you closed the game: New Items 1.1.0")).toBeVisible({ timeout: 10_000 });
+  const told = toast(page, "Updated after you closed the game: New Items 1.1.0, Lanterns 1.1.0");
+  await expect(told).toBeVisible({ timeout: 10_000 });
   await expect(toast(page, "Kiln finished the update of Lanterns.")).toBeVisible();
   await expect(toast(page, "Night Sky did not update")).toBeVisible();
+  // nobody clicked for it just now: it stays until it is closed, not the few seconds of an answer to a click
+  await page.waitForTimeout(3500);
+  await expect(told).toBeVisible();
 });
 
 test("no notice of the old kind flashes before the Update buttons", async ({ page }) => {

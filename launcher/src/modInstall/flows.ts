@@ -265,14 +265,16 @@ export async function setChoice(qc: QueryClient, change: api.Change) {
   await refresh(qc).catch(() => {});
 }
 
-/** What waited for the game went in (or could not): after it closed, at the launcher's start, or at Play. */
+/** What waited for the game went in (or could not): after it closed, at the launcher's start, or at Play. Nobody clicked
+ *  for it just now, and the player may still be on the way back from the game: it is one message, and it stays. */
 export function sayApplied(qc: QueryClient, outcomes: Outcome[]) {
-  for (const o of outcomes) {
-    // (`history` 0: the profile had it already, so it was told before)
-    if (o.state === "updated" && o.history > 0)
-      toast.ok(t("modInstall.toast.afterClose", { names: o.mods.map((m) => `${m.name} ${m.to.version}`).join(", ") }), notesOf(o) || undefined);
-    else if (o.state === "failed") toast.error({ ...o.error } satisfies KilnError, t("modInstall.toast.notApplied", { names: o.names.join(", ") }));
-  }
+  // (`history` 0: the profile had it already, so it was told before)
+  const done = outcomes.filter((o): o is Extract<Outcome, { state: "updated" }> => o.state === "updated" && o.history > 0);
+  if (done.length)
+    toast.ok(t("modInstall.toast.afterClose", { names: done.flatMap((o) => o.mods.map((m) => `${m.name} ${m.to.version}`)).join(", ") }),
+      done.map(notesOf).filter(Boolean).join(" ") || undefined, { ms: 0 });
+  for (const o of outcomes)
+    if (o.state === "failed") toast.error({ ...o.error } satisfies KilnError, t("modInstall.toast.notApplied", { names: o.names.join(", ") }));
   if (outcomes.some((o) => o.state !== "waiting")) void refresh(qc);
 }
 
