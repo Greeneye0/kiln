@@ -1,5 +1,5 @@
 {
-  "description": "KL320, said once on the first block: 474 new VFX where the game has room for 473, and 11 sounds in VFX where it has room for 10. The limits one at a time are in the unit tests.",
+  "description": "KL320, said once on the first block: 474 new VFX where the game has room for 437, and 11 sounds in VFX where it has room for 10. The limits one at a time are in the unit tests.",
   "diagnostics": [
     {
       "code": "KL320",
