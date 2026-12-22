@@ -97,9 +97,7 @@ public sealed partial class LibraryGameFunctionTests
         Assert.Empty(services.Except(AssemblyReferencesOf(user)));
         Assert.DoesNotContain("KILN04", RunManifestAndPackCheck(Path.Combine(_dir, "sparks-user"), "sparks-user", user, expectSuccess: true));
 
-        // The checker the launcher runs before it installs a set. It is not part of this project's build: without it here the
-        // pair is checked by Kiln.Host.Tests (LibraryKilnServicesTests) only.
-        if (FindLibraryCheckDll() is not { } checker) return;
+        // The checker the launcher runs before it installs a set.
         var pack = new[] { "sparks", "sparks-user" }.ToDictionary(id => id, id =>
         {
             // the tree's own version is below 33.27 until that release is made, so the packages checked here ask for none
@@ -109,7 +107,7 @@ public sealed partial class LibraryGameFunctionTests
             File.WriteAllText(Path.Combine(stage, "kiln.mod.json"), manifest.ToJsonString());
             return PackKiln(stage, Path.Combine(_dir, id + "-1.0.0.kiln"));
         });
-        var (exit, output) = RunChecker(checker, null, JsonSerializer.Serialize(new
+        var (exit, output) = RunChecker(null, JsonSerializer.Serialize(new
         {
             format = 1, mode = "server", order = pack.Keys,
             files = pack.Select(p => new { id = p.Key, version = "1.0.0", path = p.Value, archiveSha256 = Sha256File(p.Value) }),
