@@ -231,7 +231,10 @@ typedef struct KilnFlightState {
     float clearance_metres; /* -1 when the floor cannot be established */
 } KilnFlightState;
 
-/* Flight on a ridden creature, and on any flying lease (since 1.0). The same answers as above, plus: */
+/* Flight on a ridden creature, and on any flying lease (since 1.0). The same answers as above, plus the ones below.
+ * A later Kiln may add numbers: take a phase you don't know as "not on the ground", and a result, a refusal or a kind
+ * of ground you don't know as a no. A flag, style or mode Kiln doesn't know is KILN_ERR_INVALID_ARGUMENT, never ignored.
+ * These structs grow at their end; the ones inside another keep the size they have here. */
 
 /* Only in KilnFlightReading.phase: off the ground without flying (knocked out of the air, or a touchdown over an edge).
  * inspect_flight goes on saying KILN_FLIGHT_LOST_AUTHORITY there. */
@@ -239,6 +242,12 @@ enum { KILN_FLIGHT_FALLING = 6 };
 
 enum { KILN_TAKE_OFF_LIFT = 0, KILN_TAKE_OFF_RUNNING = 1 };
 enum { KILN_LAND_SETTLE = 0, KILN_LAND_RUNNING = 1 };
+
+/* What of an order counts beside its required fields: KilnFlightTakeOff.flags, KilnFlightVelocity.flags and
+ * KilnFlightLanding.flags. */
+enum { KILN_TAKE_OFF_PROFILE = 1u << 0 };        /* profile's limits are set, else the defaults for its mode */
+enum { KILN_FLIGHT_VELOCITY_ATTITUDE = 1u << 0 }; /* attitude is set, else the body levels out */
+enum { KILN_LAND_AT_SITE = 1u << 0 };            /* site is set, else right below */
 
 /* KilnLandingCheck.refusal. Only OK is a yes; PENDING (also the value of an empty struct) means not looked at yet. */
 enum {
@@ -263,17 +272,20 @@ enum {
 };
 
 typedef struct KilnFlightTakeOff {
-    /* flags bit 0: the profile is set; else the body's and the declared defaults for profile.mode. profile.mode is
-     * KILN_FLIGHT_HOVER or _MOMENTUM; _MOMENTUM_DEFAULTS is KILN_ERR_INVALID_ARGUMENT here. With a profile, momentum
-     * takes its deceleration and turn rate from it, or the declared ones when both are 0. */
+    /* style KILN_TAKE_OFF_LIFT or _RUNNING; flags KILN_TAKE_OFF_PROFILE, without it the body's and the declared defaults
+     * for profile.mode count. profile.mode is KILN_FLIGHT_HOVER or _MOMENTUM; _MOMENTUM_DEFAULTS is
+     * KILN_ERR_INVALID_ARGUMENT here. With a profile, momentum takes its deceleration and turn rate from it, or the
+     * declared ones when both are 0. */
     uint32_t size, style, flags, reserved;
     KilnFlightProfile profile; /* mode always counts */
 } KilnFlightTakeOff;
 
 typedef struct KilnFlightVelocity {
-    uint32_t size, flags; /* bit 0: attitude is set */
+    uint32_t size, flags; /* KILN_FLIGHT_VELOCITY_ATTITUDE */
     KilnFlightAuthority authority;
-    float velocity_x, velocity_y, velocity_z; /* m/s in the world, passed on as they are; finite */
+    /* m/s in the world, finite. Passed on as they are, but for the sides of the world: there Kiln takes out the speed
+     * that would carry the body's middle nearer than 1 m to one, because the game deletes a creature that leaves. */
+    float velocity_x, velocity_y, velocity_z;
     float look_x, look_y, look_z;             /* zero keeps the facing */
     /* x, y, z, w: the body's whole rotation in the world (+Y up) for this step. Finite, with |length squared - 1| <=
      * 0.002, else KILN_ERR_INVALID_ARGUMENT; Kiln normalises it. No limit of Kiln's on the angle. A body tilts only in
@@ -297,7 +309,9 @@ typedef struct KilnLandingCheck {
 typedef struct KilnFlightReading {
     uint32_t size, phase, result, take_off; /* phase KILN_FLIGHT_*; result and take_off KILN_FLIGHT_* results */
     uint64_t step, command_step;            /* step 0: nothing was read; command_step 0: no order yet */
-    float velocity[3], commanded[3];        /* measured and given to the engine, m/s */
+    /* m/s: what the body does, and what Kiln gave the engine in this step. That is a velocity order as it came, but for
+     * the side of the world. The two differ for good where something is in the way. */
+    float velocity[3], commanded[3];
     float height;                           /* metres above the ground, -1 when unknown */
     uint32_t ground;                        /* KILN_FLIGHT_GROUND_* */
     uint32_t mode, flags;                   /* mode KILN_FLIGHT_HOVER or _MOMENTUM; flags KILN_FLIGHT_READING_* */
@@ -388,9 +402,11 @@ typedef struct KilnCreatureControlApi {
      * Retains the underlying lease through supported contact or bounded abort. */
     KilnResult(KILN_CALL* land_flight)(KilnOwner owner, const KilnFlightAuthority*, const KilnVec3* site, KilnFlightState*);
     /* Since 1.0. Tick-thread only, like the flight operations above. */
+    /* In every answer of the calls below, result (take_off, refusal) is set before anything else, to
+     * KILN_FLIGHT_NOT_READY (KILN_LANDING_PENDING), also when the call returns an error: 0 is ACCEPTED. */
     /* start_flight with a style: a lift from a stand, or over into flight at a run or from a jump (KILN_TAKE_OFF_*). */
     KilnResult(KILN_CALL* take_off)(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightTakeOff*, KilnFlightState*);
-    /* One server step at a velocity, passed on as it is. The last order of a step wins, whichever drive it came through. */
+    /* One server step at a velocity. The last order of a step wins, whichever drive it came through. */
     KilnResult(KILN_CALL* drive_flight_velocity)(KilnOwner owner, const KilnFlightVelocity*, uint32_t* result);
     /* The newest reading of the flight, prepared by the server each step: costs no query. result and take_off are
      * KILN_FLIGHT_NOT_READY on every path until something was read, also with an error. */

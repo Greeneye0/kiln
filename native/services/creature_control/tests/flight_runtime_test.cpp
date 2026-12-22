@@ -3619,6 +3619,45 @@ void test_world_edge() {
     }
 }
 
+// ACCEPTED is 0: no call of 1.0 leaves the caller's zero, or an old yes, behind an error.
+void test_no_yes_behind_an_error() {
+    Harness h;
+    CHECK(h.register_flight());
+    h.add_entity(3303);
+    const auto a = h.authority_of(h.grant_lease(3303));
+    KilnFlightState s{};
+    s.size = sizeof s;
+    KilnFlightTakeOff t{};
+    t.size = sizeof t;
+    t.style = 7;
+    CHECK(flight_take_off(kOwner, &a, &t, &s) == KILN_ERR_INVALID_ARGUMENT && s.result == KILN_FLIGHT_NOT_READY);
+    t.style = KILN_TAKE_OFF_LIFT;
+    t.profile.mode = KILN_FLIGHT_MOMENTUM_DEFAULTS;
+    s.result = KILN_FLIGHT_ACCEPTED;
+    CHECK(flight_take_off(kOwner, &a, &t, &s) == KILN_ERR_INVALID_ARGUMENT && s.result == KILN_FLIGHT_NOT_READY);
+    s.result = KILN_FLIGHT_ACCEPTED;
+    CHECK(flight_take_off(kOwner, nullptr, &t, &s) == KILN_ERR_INVALID_ARGUMENT && s.result == KILN_FLIGHT_NOT_READY);
+    s.result = KILN_FLIGHT_ACCEPTED;
+    CHECK(flight_cancel_landing(kOwner, nullptr, &s) == KILN_ERR_INVALID_ARGUMENT && s.result == KILN_FLIGHT_NOT_READY);
+    KilnFlightVelocity v{};
+    v.size = sizeof v;
+    v.authority = a;
+    for (const float bad : {NAN, INFINITY}) {
+        v.velocity_x = bad;
+        uint32_t result = KILN_FLIGHT_ACCEPTED;
+        CHECK(flight_submit_velocity(kOwner, &v, &result) == KILN_ERR_INVALID_ARGUMENT && result == KILN_FLIGHT_NOT_READY);
+    }
+    v.velocity_x = 0;
+    v.flags = 2;  // a flag of a later Kiln
+    uint32_t result = KILN_FLIGHT_ACCEPTED;
+    CHECK(flight_submit_velocity(kOwner, &v, &result) == KILN_ERR_INVALID_ARGUMENT && result == KILN_FLIGHT_NOT_READY);
+    // Too short for the result field: nothing is written past it.
+    KilnFlightState cut{};
+    cut.size = offsetof(KilnFlightState, result);
+    cut.result = 77;
+    CHECK(flight_take_off(kOwner, &a, &t, &cut) == KILN_ERR_INVALID_ARGUMENT && cut.result == 77);
+}
+
 }  // namespace
 
 int main() {
@@ -3657,6 +3696,7 @@ int main() {
     test_attitude_off_alone();
     test_attitude_reading();
     test_world_edge();
+    test_no_yes_behind_an_error();
     test_ground_program_dependencies();
     test_ground_cleanup_and_resubmission();
     test_jump_capability_on_world_change();

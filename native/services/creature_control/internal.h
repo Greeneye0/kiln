@@ -64,6 +64,11 @@ KilnResult flight_start(KilnOwner owner, const KilnFlightAuthority*, const KilnF
 KilnResult flight_submit(KilnOwner owner, const KilnFlightCommand*, uint32_t*);
 KilnResult flight_inspect(KilnOwner owner, const KilnFlightAuthority*, KilnFlightState*);
 KilnResult flight_land(KilnOwner owner, const KilnFlightAuthority*, const KilnVec3*, KilnFlightState*);
+// "No" (0 is ACCEPTED), as far as the caller's size reaches: set before anything can return an error.
+void no_answer(KilnFlightState* out);
+void no_answer(uint32_t* result);
+void no_answer(KilnFlightReading* out);
+void no_answer(KilnLandingCheck* out);
 KilnResult flight_take_off(KilnOwner owner, const KilnFlightAuthority*, const KilnFlightTakeOff*, KilnFlightState*);
 KilnResult flight_submit_velocity(KilnOwner owner, const KilnFlightVelocity*, uint32_t*);
 KilnResult flight_read(KilnOwner owner, const KilnFlightAuthority*, KilnFlightReading*);

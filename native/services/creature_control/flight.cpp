@@ -1634,25 +1634,38 @@ KilnResult flight_land(KilnOwner owner, const KilnFlightAuthority* a, const Kiln
 
 namespace {
 
-void unavailable(KilnFlightState* out) { *out = KilnFlightState{sizeof *out, KILN_FLIGHT_GROUNDED, KILN_FLIGHT_UNAVAILABLE, 0, 0, 0, 0, 0, -1}; }
-
 void unavailable(KilnLandingCheck* out) {
     *out = KilnLandingCheck{sizeof *out, KILN_LANDING_UNAVAILABLE, 0, 0, {}, 0};
 }
 
 }  // namespace
 
+void no_answer(KilnFlightState* out) {
+    if (out && out->size >= offsetof(KilnFlightState, result) + sizeof(out->result)) out->result = KILN_FLIGHT_NOT_READY;
+}
+void no_answer(uint32_t* result) {
+    if (result) *result = KILN_FLIGHT_NOT_READY;
+}
+void no_answer(KilnFlightReading* out) {
+    if (out && out->size >= offsetof(KilnFlightReading, take_off) + sizeof(out->take_off))
+        out->result = out->take_off = KILN_FLIGHT_NOT_READY;
+}
+void no_answer(KilnLandingCheck* out) {
+    if (out && out->size >= offsetof(KilnLandingCheck, refusal) + sizeof(out->refusal)) out->refusal = KILN_LANDING_PENDING;
+}
+
 KilnResult flight_take_off(KilnOwner owner, const KilnFlightAuthority* a, const KilnFlightTakeOff* t,
                            KilnFlightState* out) {
+    no_answer(out);
     if (!a || !t || !out || out->size < sizeof *out || a->body.reserved || t->size < sizeof *t ||
-        t->style > KILN_TAKE_OFF_RUNNING || (t->flags & ~1u) || t->reserved) return KILN_ERR_INVALID_ARGUMENT;
+        t->style > KILN_TAKE_OFF_RUNNING || (t->flags & ~uint32_t{KILN_TAKE_OFF_PROFILE}) || t->reserved) return KILN_ERR_INVALID_ARGUMENT;
     const auto& p = t->profile;
     if (p.mode > KILN_FLIGHT_MOMENTUM) return KILN_ERR_INVALID_ARGUMENT;
     Request q{};
     q.mode = p.mode;
     q.take_off = true;
     q.style = t->style;
-    q.defaults = !(t->flags & 1u);
+    q.defaults = !(t->flags & KILN_TAKE_OFF_PROFILE);
     if (!q.defaults) {
         const bool momentum = p.mode == KILN_FLIGHT_MOMENTUM;
         if (p.size < (momentum ? sizeof p : offsetof(KilnFlightProfile, deceleration_mps2)))
@@ -1669,11 +1682,13 @@ KilnResult flight_take_off(KilnOwner owner, const KilnFlightAuthority* a, const 
 }
 
 KilnResult flight_submit_velocity(KilnOwner owner, const KilnFlightVelocity* q, uint32_t* result) {
-    if (!q || !result || q->size < sizeof *q || (q->flags & ~1u) || q->authority.body.reserved) return KILN_ERR_INVALID_ARGUMENT;
+    no_answer(result);
+    if (!q || !result || q->size < sizeof *q || (q->flags & ~uint32_t{KILN_FLIGHT_VELOCITY_ATTITUDE}) ||
+        q->authority.body.reserved) return KILN_ERR_INVALID_ARGUMENT;
     for (const float n : {q->velocity_x, q->velocity_y, q->velocity_z, q->look_x, q->look_y, q->look_z})
         if (!std::isfinite(n)) return KILN_ERR_INVALID_ARGUMENT;
     float attitude[4]{};
-    const bool tilted = q->flags & 1u;
+    const bool tilted = q->flags & KILN_FLIGHT_VELOCITY_ATTITUDE;
     if (tilted) {
         std::memcpy(attitude, q->attitude, sizeof attitude);
         if (!unit_rotation(attitude)) return KILN_ERR_INVALID_ARGUMENT;
@@ -1709,10 +1724,8 @@ KilnResult flight_submit_velocity(KilnOwner owner, const KilnFlightVelocity* q, 
 }
 
 KilnResult flight_read(KilnOwner owner, const KilnFlightAuthority* a, KilnFlightReading* out) {
-    if (!out || out->size < offsetof(KilnFlightReading, take_off) + sizeof(out->take_off)) return KILN_ERR_INVALID_ARGUMENT;
-    // An empty answer must not say yes: ACCEPTED is 0.
-    out->result = out->take_off = KILN_FLIGHT_NOT_READY;
-    if (out->size < sizeof *out || !a || a->body.reserved) return KILN_ERR_INVALID_ARGUMENT;
+    no_answer(out);
+    if (!out || out->size < sizeof *out || !a || a->body.reserved) return KILN_ERR_INVALID_ARGUMENT;
     *out = KilnFlightReading{};
     out->size = sizeof *out;
     out->phase = KILN_FLIGHT_LOST_AUTHORITY;
@@ -1817,18 +1830,17 @@ namespace {
 // check_landing (start false) and land.
 KilnResult landing_call(KilnOwner owner, const KilnFlightAuthority* a, const KilnFlightLanding* l, bool start,
                         KilnLandingCheck* out) {
-    // An empty answer must not say yes, also with an error.
-    if (out && out->size >= offsetof(KilnLandingCheck, refusal) + sizeof(out->refusal)) out->refusal = KILN_LANDING_PENDING;
+    no_answer(out);
     if (!a || !out || out->size < sizeof *out || a->body.reserved) return KILN_ERR_INVALID_ARGUMENT;
-    if (l && (l->size < sizeof *l || l->style > KILN_LAND_RUNNING || (l->flags & ~1u) || l->reserved ||
-              ((l->flags & 1u) && !(std::isfinite(l->site.x) && std::isfinite(l->site.y) && std::isfinite(l->site.z)))))
+    if (l && (l->size < sizeof *l || l->style > KILN_LAND_RUNNING || (l->flags & ~uint32_t{KILN_LAND_AT_SITE}) || l->reserved ||
+              ((l->flags & KILN_LAND_AT_SITE) && !(std::isfinite(l->site.x) && std::isfinite(l->site.y) && std::isfinite(l->site.z)))))
         return KILN_ERR_INVALID_ARGUMENT;
     unavailable(out);
     if (!available() || !landing_ready) return KILN_OK;
     out->refusal = KILN_LANDING_NO_AUTHORITY;
     if (!allowed(owner, *a)) return KILN_OK;
     const uint32_t style = l ? l->style : uint32_t{KILN_LAND_SETTLE};
-    const KilnVec3* site = l && (l->flags & 1u) ? &l->site : nullptr;
+    const KilnVec3* site = l && (l->flags & KILN_LAND_AT_SITE) ? &l->site : nullptr;
     const KilnEntity entity = a->body.entity;
     uint64_t flags = 0;
     const bool flying = actor_flags(entity, &flags) && (flags & kFlying);
@@ -1915,6 +1927,7 @@ KilnResult flight_land_checked(KilnOwner owner, const KilnFlightAuthority* a, co
 }
 
 KilnResult flight_cancel_landing(KilnOwner owner, const KilnFlightAuthority* a, KilnFlightState* out) {
+    no_answer(out);
     if (!a || !out || out->size < sizeof *out || a->body.reserved) return KILN_ERR_INVALID_ARGUMENT;
     const auto rc = flight_inspect(owner, a, out);
     if (rc != KILN_OK || out->result == KILN_FLIGHT_NO_AUTHORITY || out->result == KILN_FLIGHT_UNAVAILABLE) return rc;
