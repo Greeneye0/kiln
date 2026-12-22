@@ -1,4 +1,4 @@
-# Kiln mod API index (mod API 0.2.71)
+# Kiln mod API index (mod API 0.2.72)
 
 Every public type and member of the mod API, one line each, to grep: a name (`BlockAt`), a word of what it does (`refusal`), a mod API (`0.2.15` finds what that release added). Then open that assembly's file: its name is the `KilnServices` entry (`Items.md` needs `<KilnServices>Items</KilnServices>`; `Api.md` needs none). A file that was too large is a map (`Blocks.md`) of its parts (`Blocks-items.md`).
 
@@ -42,7 +42,7 @@ Every public type and member of the mod API, one line each, to grep: a name (`Bl
 | Kiln.Quests | `Quests` | The quest engine, world progress, knowledge, dialogues, the journal | [quests-talents-sounds.md](../quests-talents-sounds.md) | `services/quests.md`, `services/knowledge.md`, `services/world-progress.md`, `modding/quests.md` | 150 | 1247 | [Quests.md](Quests.md) (map of 3 parts) |
 | Kiln.Registry | `Registry` | Kiln's registries (items, recipes, loot, drops, balance, arsenals, creatures, perks, skills, stations, abilities, buffs, difficulty, world, limits, lootRules, randomLoot, impacts, storage, materials, terrainMaterials, spawns, movement, difficultyPresets, difficultyUi, fog, mapZoom, intro, mapMarkerLooks, knowledge, gameFunctions) as typed entries over Kiln-owned field names | - | `modding/registries/README.md` | 4 | 23 | [Registry.md](Registry.md) (4 KB) |
 | Kiln.Replication | (Kiln's own) | Replication lab; a mod does not list it | - | - | 31 | 188 | [Replication.md](Replication.md) (21 KB) |
-| Kiln.Rules | `Rules` | What players may do and what it costs: rules, NoClip, creative mode | [api-events.md](../api-events.md) | `services/rules.md` | 48 | 491 | [Rules.md](Rules.md) (58 KB) |
+| Kiln.Rules | `Rules` | What players may do and what it costs: rules, NoClip, creative mode | [api-events.md](../api-events.md) | `services/rules.md` | 48 | 491 | [Rules.md](Rules.md) (59 KB) |
 | Kiln.Saves | `Saves` | Save events and persistent mod data: world, player, entity, item instance, character | [api-items.md](../api-items.md), [api-server-characters.md](../api-server-characters.md) | `services/saves.md`, `services/character-data.md`, `services/server-characters.md` | 84 | 521 | [Saves.md](Saves.md) (57 KB) |
 | Kiln.Settings | `Settings` | The server's game settings, live | [api-world.md](../api-world.md) | `services/settings.md` | 7 | 72 | [Settings.md](Settings.md) (8 KB) |
 | Kiln.Sigs | `Sigs` | The generated typed-hook classes; needs Hooks | [api-hooks.md](../api-hooks.md) | `services/hooks.md`, `hooks.md` | 57 | 213 | [Sigs.md](Sigs.md) (32 KB) |
@@ -55,7 +55,7 @@ Every public type and member of the mod API, one line each, to grep: a name (`Bl
 | Kiln.Testing | `Testing` | In-server tests: [KilnTest], Assert, [ClientCheck] | [testing.md](../testing.md) | `modding/testing.md` | 16 | 92 | [Testing.md](Testing.md) (10 KB) |
 | Kiln.Time | `Time` | Time of day and weather | [api-world.md](../api-world.md) | `services/time.md` | 15 | 110 | [Time.md](Time.md) (14 KB) |
 | Kiln.Tools | `Tools` | Building tools: terrain tool actions, modes, tool materials | [api-world.md](../api-world.md) | `services/tools.md`, `services/tool-actions.md`, `services/tool-payment.md` | 5 | 20 | [Tools.md](Tools.md) (3 KB) |
-| Kiln.Ui | `Ui` | Menus, screens, HUD, key bindings, themes, item icons, tooltips, values in the game's UI | [api-ui.md](../api-ui.md) | `services/ui.md`, `modding/ui-blocks.md` | 256 | 2196 | [Ui.md](Ui.md) (map of 4 parts) |
+| Kiln.Ui | `Ui` | Menus, screens, HUD, key bindings, themes, item icons, tooltips, values in the game's UI | [api-ui.md](../api-ui.md) | `services/ui.md`, `modding/ui-blocks.md` | 256 | 2198 | [Ui.md](Ui.md) (map of 4 parts) |
 | Kiln.Vfx | `Vfx` | The game's particles, lights and screen effects | [vfx.md](../vfx.md) | `services/vfx.md`, `services/screen.md`, `modding/vfx.md` | 22 | 287 | [Vfx.md](Vfx.md) (27 KB) |
 | Kiln.Visuals | `Visuals` | Entity equipment and glider visual overrides with cross-mod priority layering, tint colours per slot and per item, local try-on preview, and automatic kiln:visuals sync | - | `services/visuals.md` | 8 | 90 | [Visuals.md](Visuals.md) (12 KB) |
 | Kiln.World | `World` | Typed ECS reads, tracked writes, teleport, nearby queries, concurrent reads | [api-world.md](../api-world.md) | `services/world.md` | 70 | 520 | [World.md](World.md) (50 KB) |
