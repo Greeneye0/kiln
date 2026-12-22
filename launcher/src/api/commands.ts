@@ -2335,7 +2335,8 @@ export interface UpdateStatus {
   page: string;
   phase: UpdatePhase;
   checked: string | null;
-  available: { version: string; notes: string | null; date: string | null; source: string; page: string; runtime: string | null } | null;
+  /** api: the mod API version of that release, when its manifest says it. */
+  available: { version: string; notes: string | null; date: string | null; source: string; page: string; runtime: string | null; api?: string | null } | null;
   /** Sources that failed in the last check or download, also when the next one then worked. */
   failures: UpdateFailure[];
   progress: { received: number; total: number | null; source: string } | null;
