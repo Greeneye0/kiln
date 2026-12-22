@@ -1706,8 +1706,14 @@ void present_result(const VkPresentInfoKHR* info, VkResult result, VkQueue queue
     }
 }
 
+// One-shot notes: whether the game's own calls reach Kiln at all. These are hot paths (a present every frame, a
+// resolver call for every entry point the game looks up), so each says its line once and costs an atomic after that.
+std::atomic<bool> g_said_gdpa{false}, g_said_gipa{false}, g_said_present{false};
+
 VkResult VKAPI_CALL hk_present(VkQueue queue, const VkPresentInfoKHR* info) {
     g_presents.fetch_add(1, std::memory_order_relaxed);
+    if (!g_said_present.exchange(true, std::memory_order_relaxed))
+        logf(KILN_LOG_INFO, "ui: the game's first present came through Kiln's hook: its frames are on Kiln's path");
     // The window must be subclassed even while nothing is drawn (the menu key opens the overlay); checked once a
     // second, which also re-subclasses if the game set its own WndProc again.
     static std::atomic<uint64_t> last_attach{0};
@@ -1868,6 +1874,9 @@ bool is_non_device_vk(const char* name) {
 PFN_vkVoidFunction VKAPI_CALL hk_gdpa(VkDevice dev, const char* name) {
     const auto gdpa = R.gdpa.load();
     if (!gdpa || !dev || !name) return nullptr;
+    if (!g_said_gdpa.exchange(true, std::memory_order_relaxed))
+        logf(KILN_LOG_INFO, "ui: the game called Kiln's vkGetDeviceProcAddr (first call, for %s): the resolver wrapper "
+                            "is on the game's own path", name);
     // Per Vulkan spec, vkGetDeviceProcAddr must return NULL for global and instance-level commands.
     if (is_non_device_vk(name)) return nullptr;
     const PFN_vkVoidFunction real = gdpa(dev, name);
@@ -1879,6 +1888,9 @@ PFN_vkVoidFunction VKAPI_CALL hk_gdpa(VkDevice dev, const char* name) {
 PFN_vkVoidFunction VKAPI_CALL hk_gipa(VkInstance inst, const char* name) {
     const auto gipa = R.gipa.load();
     if (!gipa || !name) return nullptr;
+    if (!g_said_gipa.exchange(true, std::memory_order_relaxed))
+        logf(KILN_LOG_INFO, "ui: the game called Kiln's vkGetInstanceProcAddr (first call, for %s): the resolver "
+                            "wrapper is on the game's own path", name);
     const PFN_vkVoidFunction real = gipa(inst, name);
     if (!real) return nullptr;
     if (std::strcmp(name, "vkGetInstanceProcAddr") == 0)
@@ -2200,19 +2212,16 @@ bool vk_install() {
     auto P = [&](const char* n) { return reinterpret_cast<void*>(GetProcAddress(vulkan.module, n)); };
     bool ok = true, attempted = false;
     std::vector<PreparedHook> prepared;
-    // Wine's proc-address exports are not detoured. Do not overwrite the Windows trampoline originals with their
-    // patched entry points on every LoadLibraryExW (that would immediately recurse).
-    if (wine) {
-        R.gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(P("vkGetInstanceProcAddr"));
-        R.gdpa = reinterpret_cast<PFN_vkGetDeviceProcAddr>(P("vkGetDeviceProcAddr"));
-    }
+    // The resolvers are detoured on every host. GetProcAddress and the vkGetInstanceProcAddr/vkGetDeviceProcAddr chain
+    // do not always hand out the same address for a function: CrossOver bridges vulkan-1's forwarded exports through a
+    // stub table, so an engine that resolves through the chain never executes a detour placed on the export.
+    // Do not overwrite the trampoline originals with their patched entry points on every LoadLibraryExW (that would
+    // immediately recurse).
     // Each export decides independently: one fresh prologue must never retire/re-hook the other live exports.
     // Prepare every original before enabling ANY new hook: a concurrent Windows proc-address lookup or device
     // creation must not observe null/stale resolver/command originals halfway through an install.
-    if (!wine) {
-        ok &= hook(h_gdpa, P("vkGetDeviceProcAddr"), reinterpret_cast<void*>(KUI_VK_ENTRY(hk_gdpa)), R.gdpa, "vkGetDeviceProcAddr", attempted, prepared);
-        ok &= hook(h_gipa, P("vkGetInstanceProcAddr"), reinterpret_cast<void*>(KUI_VK_ENTRY(hk_gipa)), R.gipa, "vkGetInstanceProcAddr", attempted, prepared);
-    }
+    ok &= hook(h_gdpa, P("vkGetDeviceProcAddr"), reinterpret_cast<void*>(KUI_VK_ENTRY(hk_gdpa)), R.gdpa, "vkGetDeviceProcAddr", attempted, prepared);
+    ok &= hook(h_gipa, P("vkGetInstanceProcAddr"), reinterpret_cast<void*>(KUI_VK_ENTRY(hk_gipa)), R.gipa, "vkGetInstanceProcAddr", attempted, prepared);
     const bool instance_ok = hook(h_create_instance, P("vkCreateInstance"), reinterpret_cast<void*>(KUI_VK_ENTRY(hk_create_instance)),
                                   R.create_instance, "vkCreateInstance", attempted, prepared, wine);
     if (wine) ok &= instance_ok;
