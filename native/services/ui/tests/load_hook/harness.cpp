@@ -134,6 +134,10 @@ void other_thread_does_not_wait(const std::wstring& blocker, Load load, Refused 
     if (blocked) FreeLibrary(blocked);  // the next load of it runs its DllMain again
 }
 
+// The last error of a load of a library that is not there, as this system gives it before any hook (main).
+constexpr const wchar_t* kMissing = L"kiln-no-such-library-27.dll";
+DWORD g_missing_error = 0;
+
 // `load` of a library that is there and of one that is not.
 template <typename Load>
 void load_and_fail(const std::wstring& plain, Load load) {
@@ -144,9 +148,9 @@ void load_and_fail(const std::wstring& plain, Load load) {
     if (m) FreeLibrary(m);
     before = t_loaded_calls;
     SetLastError(0);
-    m = load(L"kiln-no-such-library-27.dll");
+    m = load(kMissing);
     const DWORD error = GetLastError();
-    check(!m && error == ERROR_MOD_NOT_FOUND, "a library that is not there: null and ERROR_MOD_NOT_FOUND");
+    check(!m && error == g_missing_error, "a library that is not there: null and the system's own error");
     check(t_loaded_calls == before, "no loaded call after a load that failed");
 }
 
@@ -158,6 +162,12 @@ int main() {
     const std::wstring plain = beside(L"ui-load-hook-plain.dll");
     const std::wstring blocker = beside(L"ui-load-hook-blocker.dll");
     const std::wstring nested = beside(L"ui-load-hook-nested.dll");
+    SetLastError(0);
+    HMODULE none = LoadLibraryExW(kMissing, nullptr, 0);
+    g_missing_error = GetLastError();
+    std::printf("INFO without a hook, a library that is not there: error %lu\n", g_missing_error);
+    check(!none && g_missing_error != 0, "without a hook: null and an error");
+
     check(load_hook::install([] {
               ++g_loaded_calls;
               ++t_loaded_calls;
@@ -202,9 +212,9 @@ int main() {
 
     g_loaded_calls = 0;
     SetLastError(0);
-    HMODULE none = LoadLibraryExW(L"kiln-no-such-library-27.dll", nullptr, 0);
+    none = LoadLibraryExW(kMissing, nullptr, 0);
     DWORD error = GetLastError();
-    check(!none && error == ERROR_MOD_NOT_FOUND, "a library that is not there: null and ERROR_MOD_NOT_FOUND");
+    check(!none && error == g_missing_error, "a library that is not there: null and the system's own error");
     SetLastError(0);
     none = LoadLibraryExW(nullptr, nullptr, 0);
     error = GetLastError();
