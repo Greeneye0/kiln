@@ -4,6 +4,9 @@
 // (native/core/abi/services/kiln_markers_map.h, kiln-markers.dll). Guided by Worst Map (GreeneyeDS,
 // worst-map-mod-enshrouded, MIT): its Map Key filters and its hidden-marker patch; Kiln's rules are the mechanism, the
 // filter a player sees is a mod's. Nothing is saved and nothing changes in the world. Testable: MapGameMarkerCalls.
+using System.Runtime.CompilerServices;
+using System.Reflection;
+
 namespace Kiln;
 
 /// <summary>What a <see cref="MapGameMarkerRule"/> does. Since 0.2.0-dev.32.13.</summary>
@@ -203,11 +206,15 @@ public static class MapGameMarkers
     /// <exception cref="KilnUnavailableException"><c>markers.game_rows</c> or <c>markers.game_rules</c> is off here
     /// (see <see cref="RulesUnavailableReason"/>); missing invalidation or translation never writes a guessed value.</exception>
     [AnyThread, RequiresCapability("markers.game_rows"), RequiresCapability("markers.game_rules")]
-    public static IDisposable SetRules(params MapGameMarkerRule[] rules) => SetRules((IEnumerable<MapGameMarkerRule>)rules);
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose rules these are
+    public static IDisposable SetRules(params MapGameMarkerRule[] rules) => Set(rules, Assembly.GetCallingAssembly());
 
     /// <inheritdoc cref="SetRules(MapGameMarkerRule[])"/>
     [AnyThread, RequiresCapability("markers.game_rows"), RequiresCapability("markers.game_rules")]
-    public static IDisposable SetRules(IEnumerable<MapGameMarkerRule> rules)
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose rules these are
+    public static IDisposable SetRules(IEnumerable<MapGameMarkerRule> rules) => Set(rules, Assembly.GetCallingAssembly());
+
+    private static IDisposable Set(IEnumerable<MapGameMarkerRule> rules, Assembly calling)
     {
         ArgumentNullException.ThrowIfNull(rules);
         var list = rules.ToArray();
@@ -218,13 +225,20 @@ public static class MapGameMarkers
             if (r is null) throw new ArgumentException("a rule is null", nameof(rules));
             if (!seen.Add(r.Type.Id)) throw new ArgumentException($"two rules for {r.TypeDisplayName} ({r.Type.Id:x8})", nameof(rules));
         }
-        return MapGameMarkerCalls.Set(list);
+        // a late call changes no rules; a live mod's own thread is that mod's, so its unload drops them
+        var late = !ModContext.TryCallerOrRetired("MapGameMarkers.SetRules", calling, out var mod);
+        return MapGameMarkerCalls.Set("MapGameMarkers.SetRules", list, mod, late);
     }
 
     /// <summary>Drops this mod's rules: the game's own markers come back at the next client step. Any thread.</summary>
     /// <exception cref="KilnUnavailableException"><c>markers.game_rows</c> is off here.</exception>
     [AnyThread, RequiresCapability("markers.game_rows")]
-    public static void ClearRules() => MapGameMarkerCalls.Set([]).Dispose();
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod whose rules these are
+    public static void ClearRules()
+    {
+        var late = !ModContext.TryCallerOrRetired("MapGameMarkers.ClearRules", Assembly.GetCallingAssembly(), out var mod);
+        MapGameMarkerCalls.Set("MapGameMarkers.ClearRules", [], mod, late).Dispose();
+    }
 
     /// <summary>The game's own markers on the map list at the last client step, as the game wrote them, with what the
     /// rules did (<see cref="MapGameMarkerRow.Removed"/>, ...). Kiln keeps them while a mod has rules or read them within
@@ -289,13 +303,21 @@ internal static unsafe class MapGameMarkerCalls
         return _owner;
     }
 
-    internal static IDisposable Set(MapGameMarkerRule[] rules)
+    /// <summary>What a late call's rules answer: disposing it does nothing.</summary>
+    private sealed class Nothing : IDisposable
+    {
+        internal static readonly Nothing Handle = new();
+
+        public void Dispose() { }
+    }
+
+    internal static IDisposable Set(string api, MapGameMarkerRule[] rules, ModContext? mod, bool late)
     {
         lock (Lock)
         {
             if (!Can(RowsCap, out var why)) throw new KilnUnavailableException(RowsCap, why);
             if (rules.Length != 0 && !Can(RulesCap, out why)) throw new KilnUnavailableException(RulesCap, why);
-            var mod = ModContext.CurrentMod;
+            if (late) return Nothing.Handle;
             if (mod is { Alive: false }) throw new KilnUnavailableException(RowsCap, "the mod is unloading");
             // the mod's own native owner (retired at its unload: kiln-markers drops its rules), else Kiln.Map's
             var owner = mod is { Owner: not 0 } ? mod.Owner : Own();
@@ -317,7 +339,10 @@ internal static unsafe class MapGameMarkerCalls
                 case MapNative.Ok: break;
                 case MapNative.NotFound: throw new ArgumentException("a Retype rule draws as a type the icon catalog does not have", nameof(rules));
                 case MapNative.InvalidArgument: throw new ArgumentException("kiln-markers refused the rules (an argument it does not take)", nameof(rules));
-                case MapNative.Revoked: throw new KilnUnavailableException(RowsCap, "the mod is unloading");
+                case MapNative.Revoked:
+                    // the mod went between the check above and the call
+                    if (mod is { Gone: true } && ModContext.LateCall(api, mod)) return Nothing.Handle;
+                    throw new KilnUnavailableException(RowsCap, "the mod is unloading");
                 default:
                     var cap = rules.Length == 0 ? RowsCap : RulesCap;
                     throw new KilnUnavailableException(cap, Can(cap, out var w) ? $"kiln-markers answered {rc}" : w);

@@ -137,16 +137,15 @@ internal static unsafe class MapLayersRuntime
 
     // ---- making and ending ----
 
-    internal static MapLayer Add(MapLayerOptions options, MapLayerDrawHandler draw)
+    internal static MapLayer Add(MapLayerOptions options, MapLayerDrawHandler draw, ModContext? mod, bool late)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(draw);
         var name = CheckName(options.DisplayName, nameof(options));
         var fog = CheckFog(options.Fog, nameof(options));
         var opacity = CheckOpacity(options.Opacity, nameof(options));
-        var mod = ModContext.CurrentMod;
         var layer = new MapLayer(mod, name, fog, options.SortOrder, options.Visible, opacity, draw);
-        if (mod is { Alive: false })
+        if (late || (mod is { Alive: false } && ModContext.LateCall("Map.AddLayer", mod)))
         {
             layer.MarkGone();
             return layer;
@@ -257,15 +256,23 @@ internal static unsafe class MapLayersRuntime
     private static void Watch(ModContext? mod, MapLayer layer)
     {
         if (mod is null) return;
-        bool first;
+        var gone = false;
         lock (Lock)
         {
-            first = !ByMod.TryGetValue(mod, out var list);
-            if (first) ByMod[mod] = list = new List<MapLayer>();
-            list!.Add(layer);
+            if (!ByMod.TryGetValue(mod, out var list))
+            {
+                // TryOnRetiring refuses a mod that went since the caller check: its cleanup would never run
+                if (mod.TryOnRetiring(() => Retire(mod))) ByMod[mod] = list = new List<MapLayer>();
+                else gone = true;
+            }
+            list?.Add(layer);
         }
-        if (first) mod.Retiring += () => Retire(mod);
-        if (!mod.Alive) Retire(mod);
+        if (gone)
+        {
+            ModContext.LateCall("Map.AddLayer", mod);
+            Dispose(layer);
+        }
+        else if (!mod.Alive) Retire(mod);
     }
 
     private static void Forget(MapLayer layer)
