@@ -101,7 +101,7 @@ first played, which can end the game like any crash. These checks bound the supp
 
 ## When it isn't used
 The build warns first (KILN045) when a block file names a `.spv` that is not in the mod folder, or is a path outside it. It never
-fails the build, not even with `TreatWarningsAsErrors`.
+fails the build, not even with `-warnaserror`.
 
 Since 0.2.0-dev.33.27 the build copies and packs the compiled modules under `shaders/` by itself (`shaders/**/*.spv`, without the
 `*.linked.spv` files that `shader build --linked` writes to be looked at). The `.hlsl` sources stay out. A module anywhere else, or a

@@ -236,7 +236,7 @@
 
   <!-- Warning KILN045: a blocks/*.json in the output folder (also the bake's blocks/generated) names a particle shader (.spv) that
        is not in the output folder, or is a path outside it. After Build, so what the build copied and baked is what is looked
-       at. It stays a warning in a project with TreatWarningsAsErrors: such a mod built before this check existed. -->
+       at. It stays a warning with MSBuildTreatWarningsAsErrors or -warnaserror: such a mod built before this check existed. -->
   <PropertyGroup>
     <MSBuildWarningsNotAsErrors>$(MSBuildWarningsNotAsErrors);KILN045</MSBuildWarningsNotAsErrors>
   </PropertyGroup>
