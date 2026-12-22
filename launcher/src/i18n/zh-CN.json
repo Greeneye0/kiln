@@ -174,6 +174,8 @@
     "route": "经过",
     "replaces": "你的模组库中已有 ID 与此模组相同（{id}）的 {name}（{versions}）。安装这个文件会在你使用它的所有地方替换它，不管新的叫什么名字。",
     "hiddenCharacters": "这个模组的名称或详情包含隐藏字符，或会改变文字方向的字符。Kiln 在这里已将它们省略。如果它看起来像你认识的某个模组，请小心。",
+    "unknownTitle": "Kiln 无法打开这个链接",
+    "unknownText": "这个启动器不认识这种链接。它可能需要更新版本的 Kiln Launcher，或者链接已损坏。没有安装任何东西。",
     "skipOthers": {
       "other": "跳过其他 {count} 个链接"
     },

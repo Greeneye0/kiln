@@ -3,8 +3,9 @@ use super::*;
 use std::sync::{Mutex, OnceLock};
 
 /// The start's gate as the page reads it (`snapshot_status`). `phase`: "preparing", "ready", "blocked" (the beta copy or
-/// its restore needs the player), or "elsewhere" (0.2.0-dev.32.7: another Kiln Launcher holds the data folder and this
-/// start needs it alone; `holders` names them, the page shows "Kiln Launcher is already running").
+/// its restore needs the player), or "elsewhere" (0.2.0-dev.32.7: another Kiln Launcher runs with the data folder;
+/// `holders` names them, the page shows "Kiln Launcher is already running"). `no_answer`: this start asked that launcher
+/// to come forward already, and it did not (crate::instance).
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
@@ -12,6 +13,7 @@ pub struct Status {
     pub reasons: Vec<String>,
     pub can_continue: bool,
     pub holders: Vec<kiln_manage::launcher_peers::Holder>,
+    pub no_answer: bool,
 }
 
 /// The reason of the "elsewhere" phase (and of a refused restore while another launcher runs).
@@ -19,10 +21,10 @@ pub const OTHER_LAUNCHER: &str = "Another Kiln Launcher uses the data folder. Cl
 
 static STATUS: OnceLock<Mutex<Status>> = OnceLock::new();
 fn state() -> &'static Mutex<Status> {
-    STATUS.get_or_init(|| Mutex::new(Status { phase: if cfg!(test) { "ready" } else { "preparing" }.into(), reasons: vec![], can_continue: false, holders: vec![] }))
+    STATUS.get_or_init(|| Mutex::new(Status { phase: if cfg!(test) { "ready" } else { "preparing" }.into(), reasons: vec![], can_continue: false, holders: vec![], no_answer: false }))
 }
 pub fn status() -> Status { state().lock().unwrap_or_else(|e| e.into_inner()).clone() }
-fn set(phase: &str, reasons: Vec<String>) { *state().lock().unwrap_or_else(|e| e.into_inner()) = Status { phase: phase.into(), reasons, can_continue: false, holders: vec![] }; }
+fn set(phase: &str, reasons: Vec<String>) { *state().lock().unwrap_or_else(|e| e.into_inner()) = Status { phase: phase.into(), reasons, can_continue: false, holders: vec![], no_answer: false }; }
 pub fn refusal() -> Option<Error> {
     let s = status();
     (s.phase != "ready").then(|| Error::new(ErrorCode::Busy, if s.reasons.is_empty() { "Preparing the copy from before the beta.".into() } else { s.reasons.join("\n") }))
@@ -45,10 +47,11 @@ impl TestGate {
 }
 #[cfg(test)]
 impl Drop for TestGate { fn drop(&mut self) { set("ready", vec![]); } }
-// Identical ordinary starts do not mutate beta state and may share the folder. Any other start (another build than the
-// one that ran last, a beta, an unfinished restore) takes the folder alone for its first writes; while another launcher
-// holds it the start waits in the "elsewhere" phase, whatever the channel (up to 0.2.0-dev.32.6 a release start that
-// only had to record its build showed the beta copy's dialog with a Quit button).
+// One launcher runs per data folder (crate::instance): while another has the folder's instance lock, any start waits in
+// the "elsewhere" phase (up to 0.2.0-dev.33.24 a start of the build that already ran opened a second window). A start of
+// another build than the one that ran last, a beta or an unfinished restore also takes the folder alone for its first
+// writes, and waits the same way while anything else holds it, whatever the channel (up to 0.2.0-dev.32.6 a release
+// start that only had to record its build showed the beta copy's dialog with a Quit button).
 fn present(root: &Path, rel: &str) -> bool {
     !matches!(std::fs::symlink_metadata(root.join(rel)), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
 }
@@ -93,6 +96,7 @@ fn elsewhere(root: &Path, version: &str) {
     };
     *state().lock().unwrap_or_else(|e| e.into_inner()) = Status {
         phase: "elsewhere".into(), reasons: vec![OTHER_LAUNCHER.into()], can_continue: false, holders,
+        no_answer: crate::instance::no_answer(),
     };
     if first {
         crate::commands::app::launcher_log("start", &format!(
@@ -114,9 +118,17 @@ fn shared(folder: &crate::folder::Folder) -> Result<(), Error> {
 
 pub fn start(root: &Path, version: &str, channel: &str, beta: Option<u32>) -> Result<(), Error> {
     set("preparing", vec![]);
+    if crate::instance::another(root) { elsewhere(root, version); return Err(Error::new(ErrorCode::Busy, OTHER_LAUNCHER)); }
     if !startup_work(root, version, channel, beta) { set("ready", vec![]); return Ok(()); }
     let folder = crate::folder::current();
-    match try_exclusive(&folder) {
+    // a start that hands its link over to this launcher holds the folder for a moment (crate::instance)
+    let mut alone = try_exclusive(&folder);
+    for _ in 0..10 {
+        if !matches!(alone, Ok(false)) { break; }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        alone = try_exclusive(&folder);
+    }
+    match alone {
         Ok(true) => {},
         Ok(false) => { elsewhere(root, version); return Err(Error::new(ErrorCode::Busy, OTHER_LAUNCHER)); },
         Err(e) => { set("blocked", vec![e.message.clone()]); return Err(e); },

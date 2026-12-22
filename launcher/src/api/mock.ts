@@ -84,17 +84,18 @@ const FRESH = MODE === "fresh" || MODE === "empty" || MODE === "no-steam";
 /** `?dist=nexus`: the Nexus Mods build (app_info.distribution "nexus": no self-update; mockUpdate.ts answers
  *  "disabled"). Anything else: a direct build. */
 export const MOCK_DISTRIBUTION: Distribution = typeof location !== "undefined" && new URLSearchParams(location.search).get("dist") === "nexus" ? "nexus" : "direct";
-/** `?peer=new|old|windows|tray`: another Kiln Launcher holds the data folder at the start ("Kiln Launcher is already
+/** `?peer=new|old|windows|tray|stuck`: another Kiln Launcher holds the data folder at the start ("Kiln Launcher is already
  *  running", src/shell/AlreadyRunning.tsx): one that answers requests (0.2.0-dev.32.7 on), an older one the system can
  *  confirm (Linux: it may be ended after a confirmation), or an older one it cannot (Close it yourself, Try again); `tray`
- *  (0.2.0-dev.32.9): one that answers and runs in the tray (Show it goes by itself). */
+ *  (0.2.0-dev.32.9): one that answers and runs in the tray (Show it goes by itself); `stuck`: one that this start asked
+ *  to come forward, and that does not answer. */
 const PEER_MODE = typeof location !== "undefined" ? new URLSearchParams(location.search).get("peer") : null;
 const peer = {
   holds: PEER_MODE !== null,
   gone: false,
   // the mock's own version (app_info): a launcher of this version in the tray comes forward by itself
   holder: PEER_MODE === "tray" ? { pid: 4242, version: "0.2.0-dev", answers: true, canEnd: true, tray: true }
-    : PEER_MODE === "new" ? { pid: 4242, version: "0.2.0-dev.32.7", answers: true, canEnd: true }
+    : PEER_MODE === "new" || PEER_MODE === "stuck" ? { pid: 4242, version: "0.2.0-dev.32.7", answers: true, canEnd: true }
     : { pid: 4242, version: null, answers: false, canEnd: PEER_MODE !== "windows" },
 };
 /** Every URL app_open_url was asked to open (tests: `__kilnMock.opened()`). */
@@ -2433,12 +2434,12 @@ const handlers: Record<string, Handler> = {
     return { mods: p.mods.shroudlink.filter((m) => m.enabled).map((m) => m.id), addons };
   },
   snapshot_status: () => peer.holds
-    ? { phase: "elsewhere", reasons: ["Another Kiln Launcher uses the data folder. Close it to go on."], canContinue: false, holders: [peer.holder] }
+    ? { phase: "elsewhere", reasons: ["Another Kiln Launcher uses the data folder. Close it to go on."], canContinue: false, holders: [peer.holder], noAnswer: PEER_MODE === "stuck" }
     : { phase: "ready", reasons: [] },
   snapshot_continue: () => null,
   launcher_peer_show: () => peer.holder.answers,
   launcher_peer_close: (a) => {
-    if (!peer.holder.answers && !a.end) return "noAnswer";
+    if ((!peer.holder.answers || PEER_MODE === "stuck") && !a.end) return "noAnswer";
     if (a.end && !peer.holder.canEnd) reject("refused", "Kiln cannot end that launcher on this system. Close it yourself.");
     peer.gone = true;
     return "closed";

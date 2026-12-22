@@ -1,5 +1,7 @@
-// (0.2.0-dev.32.7) "Kiln Launcher is already running": the start waits because another Kiln Launcher holds the data
-// folder (snapshot_status phase "elsewhere"; src-tauri/src/snapshot/startup.rs, src-tauri/src/peers.rs). Up to
+// (0.2.0-dev.32.7) "Kiln Launcher is already running": the start waits because another Kiln Launcher runs with the data
+// folder (snapshot_status phase "elsewhere"; src-tauri/src/snapshot/startup.rs, src-tauri/src/peers.rs). A start of the
+// version that runs, or one for a link or a file, brings the other launcher forward and ends without a window
+// (src-tauri/src/instance.rs); it comes here only when that one did not answer (status.noAnswer). Up to
 // 0.2.0-dev.32.6 this was the beta copy's dialog with Quit only (the owner, 12-01: an older launcher still ran, hidden).
 // Three ways on: Show it (the other window comes forward and this launcher quits), Close it and continue (the other one
 // is asked to close; one that does not answer may be ended after a confirmation, only where the system confirms it is a
@@ -154,7 +156,7 @@ export function focusPrimary() {
 /** The screen itself (SnapshotGate shows it for phase "elsewhere"). `refresh`: read the gate's status again. */
 export function AlreadyRunning({ status, refresh }: { status: api.SnapshotStartup; refresh: () => void }) {
   const t = useT();
-  const [step, setStep] = useState<PeerStep>("ask");
+  const [step, setStep] = useState<PeerStep>(status.noAnswer ? "notShown" : "ask");
   // a key of the screen's own words (peerErrorKey), translated when shown
   const [error, setError] = useState<string | null>(null);
   const [steady, setSteady] = useState<SteadyHolders>({ shown: status.holders, since: null });

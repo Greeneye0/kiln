@@ -1,8 +1,8 @@
 //! Tauri commands: Crucible, the modpack platform (kiln_manage::crucible; docs/kiln/launcher/crucible.md, "The launcher's
 //! Crucible client"). Receiving and new unlisted shares need no sign-in; account-owned shares use the Community relay
 //! session as the Bearer key, sent to Crucible's API only). kiln:// links (`kiln://crucible/<CODE>`) arrive with the
-//! launcher's own start (held until the window is up) or, from a later start while this launcher runs, through
-//! `<data>/crucible/inbox/`; the event `kiln://crucible-link` says they wait.
+//! launcher's own start (held until the window is up) or, from a later start while this launcher runs (crate::instance),
+//! through `<data>/crucible/inbox/`; the event `kiln://crucible-link` says they wait.
 //!
 //! Crucible is on only when a signing key is known: compiled in (`kiln_manage::crucible::KEYS`, empty until the owner
 //! approves the service's key) or, in debug builds and builds with the `crucible-dev` feature, a local service named by
@@ -10,6 +10,7 @@
 
 use super::TaskId;
 use super::app::{launcher_log, spawn_task, to_value};
+use crate::instance::{INSTANCE, Queued};
 use crate::state::{blocking, dirs, game};
 use kiln_manage::crucible::{self, Crucible, CruciblePack, Endpoints, links};
 use kiln_manage::net::Transport;
@@ -23,7 +24,6 @@ use tauri::{AppHandle, Emitter};
 pub const LINK_EVENT: &str = "kiln://crucible-link";
 
 static VERSION: OnceLock<String> = OnceLock::new();
-static INSTANCE: Mutex<Option<links::Instance>> = Mutex::new(None);
 static LINKS: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 /// Packs as the last preview showed them (version id -> pack): the creator for "Always trust".
 static SEEN: LazyLock<Mutex<BTreeMap<String, CruciblePack>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
@@ -434,49 +434,29 @@ fn clipboard_target(text: Option<String>) -> Option<String> {
 
 // ---------------------------------------------------------------- links arriving
 
-/// The link this process was started with while no launcher ran (`link_entry`): held in memory until the window can
-/// take it (`start`), then given to it once.
+/// The link this process was started with (`link_entry`): held in memory until this launcher's window can take it
+/// (`start`), then given to it once, or handed to the launcher that runs (`pass_on`).
 static HELD: Mutex<Option<String>> = Mutex::new(None);
 
 /// `main` calls this for `--link <url>` (or a bare kiln:// argument), before Tauri and before the data folder's gates
 /// open: `state::dirs()` refuses until the beta copy is safe (crate::snapshot::startup; up to 0.2.0-dev.31.3 the link
-/// was lost here). True: start the window, the link waits for it (in memory, or in the inbox when the launcher that ran
-/// ended meanwhile); false: a launcher already runs and takes the link from its inbox, this process ends. The data
-/// folder is written only to hand the link to that launcher, and only while it is free for it
-/// (crate::folder::handoff_dirs); otherwise this start shows why, as any start would. A refused link starts the window
-/// without it, as before.
-pub fn link_entry(url: &str) -> bool {
-    if !links::accepted(url) {
-        launcher_log("links", "an unsupported kiln:// link was refused");
-        return true;
-    }
-    if let Some(d) = crate::folder::handoff_dirs() {
-        match links::find_instance(&d) {
-            Ok(links::Found::Running) => match links::queue(&d, url) {
-                Ok(_) => match links::find_instance(&d) {
-                    // the launcher that runs takes it from its inbox
-                    Ok(links::Found::Running) => return false,
-                    // it ended meanwhile: this start reads the inbox once its window is up
-                    Ok(links::Found::Free(i)) => {
-                        *INSTANCE.lock().unwrap() = i;
-                        return true;
-                    }
-                    Err(_) => return true,
-                },
-                Err(e) => launcher_log("crucible", &format!("could not hand a link to the running launcher: {}", e.message)),
-            },
-            // no launcher runs: this one holds the lock from now on (read-only; none is made before the gate)
-            Ok(links::Found::Free(i)) => *INSTANCE.lock().unwrap() = i,
-            Err(_) => {}
-        }
-    }
+/// was lost here). Which launcher takes the link is crate::instance's to find out. A link this version does not know
+/// goes the same way and the window says so; up to 0.2.0-dev.33.24 it opened one more launcher, without a word.
+pub fn link_entry(url: &str) {
     *HELD.lock().unwrap() = Some(url.to_string());
-    true
+}
+
+/// The link this process was started with, into the inbox of the launcher that runs.
+pub(crate) fn pass_on(d: &kiln_manage::paths::DataDirs) -> Result<Option<Queued>, Error> {
+    let Some(url) = HELD.lock().unwrap().clone() else { return Ok(None) };
+    // too long for the inbox, or with characters no link has: no version opens it
+    let file = links::queue(d, &url).or_else(|_| links::queue(d, links::UNKNOWN))?;
+    Ok(Some((file, || *HELD.lock().unwrap() = None)))
 }
 
 /// What the gate's opening (`start`) found.
 struct GateOpen {
-    /// The link this process was started with (at most once in a process).
+    /// The link this process was started with (at most once in a process), as this version knows it (links::known).
     held: Option<String>,
     /// The data folder is usable (else nothing more runs, as before).
     folder: bool,
@@ -484,7 +464,7 @@ struct GateOpen {
 
 /// The gate is open (lib.rs `after_snapshot`): the start's own link, and the instance lock unless another launcher has it.
 fn gate_open() -> GateOpen {
-    let held = HELD.lock().unwrap().take();
+    let held = HELD.lock().unwrap().take().map(|url| links::known(&url).to_string());
     let Ok(d) = dirs() else { return GateOpen { held, folder: false } };
     let mut inst = INSTANCE.lock().unwrap();
     if inst.is_none() {
@@ -503,8 +483,11 @@ fn links_round() -> Vec<String> {
 /// ended since. Without that a second window stayed without a reader for good: a link handed to the launcher that
 /// ended, in its last moments before its next round, waited in the inbox for the next start, and the next start for a
 /// link opened another window. Read-only while the lock file is there; never while the folder is held or the beta
-/// copy's gate is closed.
+/// copy's gate is closed, or once this launcher is on its way out.
 fn reader() -> bool {
+    if crate::instance::leaving() {
+        return false;
+    }
     let mut inst = INSTANCE.lock().unwrap();
     if inst.is_some() {
         return true;
@@ -548,7 +531,11 @@ fn keep(got: Vec<String>) -> usize {
 /// Route each kind to its own review UI and bring the window to the front.
 fn to_window(app: &AppHandle, got: Vec<String>) {
     let (datapacks, rest): (Vec<_>, Vec<_>) = got.into_iter().partition(|url| kiln_manage::datapack::accepted(url));
-    let (mods, crucible): (Vec<_>, Vec<_>) = rest.into_iter().partition(|url| kiln_manage::install_link::accepted(url));
+    // the window that asks about a mod link also says when Kiln cannot open one (shell/ModLinkHost.tsx)
+    let (mods, crucible): (Vec<_>, Vec<_>) = rest.into_iter().partition(|url| kiln_manage::install_link::accepted(url) || url == links::UNKNOWN);
+    if mods.iter().any(|url| url == links::UNKNOWN) {
+        launcher_log("links", "a kiln:// link this version does not know was not opened; the window says so");
+    }
     if !mods.is_empty() {
         super::mod_link::hold(app, mods);
     }
@@ -577,8 +564,12 @@ pub fn start(app: &AppHandle) {
     if !open.folder {
         return;
     }
+    // a build nobody packaged, or a launcher with a data folder of its own, takes the links from no other launcher
+    let guest = tauri::utils::platform::bundle_type().is_none()
+        || crate::folder::current().located().is_ok_and(|l| l.source == kiln_manage::paths::RootSource::Env);
     if service().is_ok_and(|(ep, _)| !ep.dev)
         && let Ok(exe) = launcher_exe()
+        && links::takes_links(&exe, guest, links::registered().as_deref())
     {
         match links::register(&exe) {
             Ok(true) => launcher_log("links", "registered for kiln:// links"),
@@ -595,6 +586,12 @@ pub fn start(app: &AppHandle) {
         }
         std::thread::sleep(std::time::Duration::from_millis(500));
     });
+}
+
+/// Tests: what the window of this launcher is given now (crate::instance).
+#[cfg(test)]
+pub(crate) fn test_links() -> Vec<String> {
+    gate_open().held.into_iter().chain(links_round()).collect()
 }
 
 /// The program the system should start for a link: the AppImage itself when run as one.
@@ -683,7 +680,7 @@ mod tests {
         let s = link_start("cold", |_| {});
         assert!(crate::state::dirs().is_err(), "the production start: the gate is not open yet");
         let before = crate::commands::data_folder::tests::tree(&s.root);
-        assert!(link_entry(LINK), "no launcher runs: this one starts its window");
+        link_entry(LINK);
         assert_eq!(crate::commands::data_folder::tests::tree(&s.root), before, "nothing is written before the gate opens");
         assert!(waiting().is_empty(), "nothing for the window before the gate opens");
         // lib.rs after_snapshot: the gate is open, `start` gives the window what waits
@@ -702,31 +699,38 @@ mod tests {
     }
 
     #[test]
-    fn a_link_for_the_running_launcher_goes_to_its_inbox_once_and_this_process_ends() {
+    fn a_link_for_the_running_launcher_goes_to_its_inbox_once() {
         let s = link_start("warm", |_| {});
-        // the launcher that runs (another process: its own lock on the file)
-        let running = links::acquire_instance(&s.dirs).unwrap().expect("the running launcher's lock");
-        assert!(!link_entry(LINK), "the process started for the link ends");
-        assert!(HELD.lock().unwrap().is_none(), "and keeps nothing for a window of its own");
-        assert!(INSTANCE.lock().unwrap().is_none());
-        // what the running launcher's reader takes: the link, once
-        assert_eq!(links::take(&s.dirs), [LINK]);
+        assert!(pass_on(&s.dirs).unwrap().is_none(), "a start without a link hands nothing over");
+        link_entry(LINK);
+        let (file, forget) = pass_on(&s.dirs).unwrap().unwrap();
+        assert!(file.exists() && HELD.lock().unwrap().is_some(), "this start has it until the other one does");
+        forget();
+        assert!(HELD.lock().unwrap().is_none());
+        assert_eq!(links::take(&s.dirs), [LINK], "the running launcher's reader takes it, once");
         assert!(links::take(&s.dirs).is_empty());
-        drop(running);
     }
 
+    /// Up to 0.2.0-dev.33.24 each of these opened one more launcher, which showed nothing.
     #[test]
-    fn a_refused_link_starts_the_window_without_it() {
-        let s = link_start("refused", |_| {});
-        let before = crate::commands::data_folder::tests::tree(&s.root);
-        for bad in ["kiln://crucible/../../x", "kiln://other/H7QK-3MZP", "kiln://crucible/", "nxm://enshrouded/mods/1/files/2"] {
-            assert!(link_entry(bad), "{bad}");
+    fn a_link_this_version_does_not_know_reaches_the_window_as_unknown() {
+        let s = link_start("unknown", |_| {});
+        let long = format!("kiln://{}", "a".repeat(100_000));
+        for link in ["kiln://crucible/one/two/three", "kiln://later", "kiln://a b", long.as_str()] {
+            link_entry(link);
+            let (_, forget) = pass_on(&s.dirs).unwrap().unwrap();
+            assert_eq!(links::take(&s.dirs), [links::UNKNOWN], "the running launcher's window");
+            let gate = crate::snapshot::startup::TestGate::preparing();
+            gate.open();
+            assert_eq!(gate_open().held.as_deref(), Some(links::UNKNOWN), "or this one's");
+            forget();
         }
-        assert!(HELD.lock().unwrap().is_none());
-        assert_eq!(crate::commands::data_folder::tests::tree(&s.root), before);
-        s.gate.open();
-        assert!(gate_open().held.is_none());
-        assert!(waiting().is_empty());
+    }
+
+    /// The start of a link as `main` goes on with it (crate::instance).
+    fn opens_its_window() -> bool {
+        link_entry(LINK);
+        crate::instance::hand_over("0.2.0-dev", &[])
     }
 
     /// The handoff writes only while nothing else may change the folder. Another launcher holds the data-folder lock
@@ -743,7 +747,7 @@ mod tests {
         assert_eq!(crate::folder::current().hold(), crate::folder::Hold::Elsewhere);
         let running = links::acquire_instance(&s.dirs).unwrap().unwrap();
         let before = crate::commands::data_folder::tests::tree(&s.root);
-        assert!(link_entry(LINK), "the window starts: it shows that the folder is held");
+        assert!(opens_its_window(), "the window shows that the folder is held");
         assert_eq!(crate::commands::data_folder::tests::tree(&s.root), before);
         drop((running, exclusive, s));
 
@@ -754,7 +758,7 @@ mod tests {
         });
         let running = links::acquire_instance(&s.dirs).unwrap().unwrap();
         let before = crate::commands::data_folder::tests::tree(&s.root);
-        assert!(link_entry(LINK));
+        assert!(opens_its_window());
         assert_eq!(crate::commands::data_folder::tests::tree(&s.root), before);
         drop((running, s));
 
@@ -765,7 +769,7 @@ mod tests {
         let running = links::acquire_instance(&dirs).unwrap().unwrap();
         let gate = crate::snapshot::startup::TestGate::preparing();
         let before = crate::commands::data_folder::tests::tree(&dirs.root);
-        assert!(link_entry(LINK));
+        assert!(opens_its_window());
         assert_eq!(crate::commands::data_folder::tests::tree(&dirs.root), before, "the removal's proof stays as it is");
         drop((running, gate));
         HELD.lock().unwrap().take();

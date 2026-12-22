@@ -81,30 +81,33 @@ fn main() {
     if let Ok(exe) = std::env::current_exe() {
         kiln_manage::server::run::set_ctrl_c_helper(exe);
     }
-    // `--nxm <link>` (what Kiln registers as the nxm:// handler) or a bare `nxm://` argument: the link goes to the
-    // running launcher (or to another game's mod manager) and this process ends; else it starts with the link held for
-    // its window (given to it once the data folder's gates open, lib.rs `after_snapshot`)
+    // `--nxm <link>` (what Kiln registers as the nxm:// handler) or a bare `nxm://` argument: another game's link goes to
+    // its mod manager and this process ends; one for this game is held for the window (given to it once the data folder's
+    // gates open, lib.rs `after_snapshot`), or handed to the launcher that runs (`instance::entry` below)
     if let Some(url) = nxm
         && !kiln_launcher_lib::nxm_entry(url)
     {
         std::process::exit(0);
     }
-    // `--link <kiln://...>`: a Crucible link goes to the running launcher (this process ends) or waits for this one's
-    // window, the same way
-    if let Some(url) = link
-        && !kiln_launcher_lib::link_entry(url)
-    {
-        std::process::exit(0);
+    // `--link <kiln://...>`: held the same way
+    if let Some(url) = link {
+        kiln_launcher_lib::link_entry(url);
     }
     let file = match kiln_launcher_lib::mod_files::argument(&args) {
         Ok(file) => file,
         Err(()) => std::process::exit(1),
     };
-    if let Some(path) = file && !kiln_launcher_lib::mod_files::entry(path) { std::process::exit(0); }
+    if let Some(path) = file { kiln_launcher_lib::mod_files::entry(path); }
     if file.is_none() && nxm.is_none() && link.is_none() && args.iter().any(|a| a == "--selftest") {
         #[cfg(windows)]
         attach_parent_console();
         std::process::exit(kiln_launcher_lib::selftest());
+    }
+    // One launcher per data folder: a launcher that runs comes forward, with this start's link or file, and this process
+    // ends (instance.rs)
+    let options = if nxm.is_none() && link.is_none() && file.is_none() { args.get(1..).unwrap_or_default() } else { &[] };
+    if !kiln_launcher_lib::instance::entry(options) {
+        std::process::exit(0);
     }
     // Windows: the AppUserModelID of the installer's shortcuts, so the pinned shortcut and the window are one button
     #[cfg(windows)]

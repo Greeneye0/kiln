@@ -21,6 +21,9 @@ pub const ANSWER_WITHIN: Duration = Duration::from_secs(3);
 pub const CLOSE_WITHIN: Duration = Duration::from_secs(20);
 /// How long a launcher ended with SIGTERM has to let the folder go.
 pub const END_WITHIN: Duration = Duration::from_secs(10);
+/// A request this window gets to later than this after it was read is not acted on: the window was stuck, and the
+/// launcher that asked says so by now (less than [`ANSWER_WITHIN`] by the half second between two looks).
+const ACT_WITHIN: Duration = Duration::from_secs(2);
 
 /// The data folder's lock file as this process holds it (None: it holds none) and this folder's peers folder (None: the
 /// pointer is broken).
@@ -36,41 +39,56 @@ pub fn holders() -> Vec<Holder> {
     paths().map(|(lock, peers)| lp::holders(lock, &peers)).unwrap_or_default()
 }
 
-/// At setup: this launcher's presence, and the thread that takes requests. Best effort (a launcher without a presence
-/// still runs; the others then see it as an older one).
-pub fn start(app: &AppHandle) {
+/// This launcher's presence, from the moment it is the one for its data folder (crate::instance): a start right after it
+/// finds it while its window is still coming. Best effort (a launcher without a presence still runs; the others then
+/// see it as an older one).
+pub fn announce(version: &str) {
     let Some((_, peers)) = paths() else { return };
-    let pid = std::process::id();
-    match lp::announce(&peers, pid, &app.package_info().version.to_string()) {
-        Ok(a) => *ANNOUNCED.lock().unwrap_or_else(|e| e.into_inner()) = Some(a),
-        Err(e) => { eprintln!("launcher peers: {}", e.message); return; },
+    let mut own = ANNOUNCED.lock().unwrap_or_else(|e| e.into_inner());
+    if own.is_none() {
+        match lp::announce(&peers, std::process::id(), version) {
+            Ok(a) => *own = Some(a),
+            Err(e) => eprintln!("launcher peers: {}", e.message),
+        }
     }
-    let app = app.clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_millis(500));
-        if ANNOUNCED.lock().unwrap_or_else(|e| e.into_inner()).is_none() { return; }
-        let Some(req) = lp::take(&peers, pid) else { continue };
-        // "show" is answered only by a launcher with a window to show: the asking one quits on that answer
-        if req == Request::Show && app.get_webview_window("main").is_none() { continue; }
-        let _ = lp::answer(&peers, pid, req);
-        act(&app, req);
-    });
 }
 
-/// What a request does here.
-fn act(app: &AppHandle, req: Request) {
+/// At setup: this launcher's presence, unless it is there already, and the thread that takes requests.
+pub fn start(app: &AppHandle) {
+    announce(&app.package_info().version.to_string());
+    let app = app.clone();
+    std::thread::spawn(move || serve(|peers, req, token| act(&app, peers, req, token)));
+}
+
+/// Takes this launcher's requests until it leaves.
+pub(crate) fn serve(mut act: impl FnMut(PathBuf, Request, Option<String>)) {
+    let pid = std::process::id();
+    loop {
+        let Some(peers) = ANNOUNCED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|a| a.dir().to_path_buf()) else { return };
+        if let Some(req) = lp::take(&peers, pid) {
+            let token = lp::take_token(&peers, pid);
+            act(peers, req, token);
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+/// What a request does here, on the thread of the window: a window that is stuck does not answer.
+fn act(app: &AppHandle, peers: PathBuf, req: Request, token: Option<String>) {
     crate::commands::app::launcher_log("start", match req {
         Request::Show => "another Kiln Launcher that was started asked this window to come forward",
         Request::Quit => "another Kiln Launcher that was started asked this one to close",
     });
-    let a = app.clone();
+    let (a, read) = (app.clone(), Instant::now());
     let _ = app.run_on_main_thread(move || {
-        let Some(w) = a.get_webview_window("main") else {
-            if req == Request::Quit { a.exit(0); }
-            return;
-        };
+        if read.elapsed() > ACT_WITHIN { return; }
+        let window = a.get_webview_window("main");
+        // "show" is answered only by a launcher with a window to show: the asking one quits on that answer
+        if window.is_none() && req == Request::Show { return; }
+        let _ = lp::answer(&peers, std::process::id(), req);
+        let Some(w) = window else { return a.exit(0) };
         // shown, restored, focused: also out of the tray (crate::tray)
-        crate::tray::show_window(&a);
+        come_forward(&a, token);
         // as the window's own close: the page may still ask about unsaved work, in this window, now in front. The tray's
         // Quit path: this close quits even with "Keep running in the tray when closed" on (the other launcher asked)
         if req == Request::Quit {
@@ -78,6 +96,69 @@ fn act(app: &AppHandle, req: Request) {
             let _ = w.close();
         }
     });
+}
+
+#[cfg(not(target_os = "linux"))]
+fn come_forward(app: &AppHandle, _token: Option<String>) {
+    crate::tray::show_window(app);
+}
+
+/// The window in front of the others. Wayland lets a program raise its window only with the activation token the desktop
+/// gave the start that asks, and a start from a menu, a key or a terminal often has none. A window that did not get the
+/// focus is taken down and shown again then, once: a new window comes to the front. (X11: the token has the click's
+/// time, which a desktop that guards the focus looks at.)
+#[cfg(target_os = "linux")]
+fn come_forward(app: &AppHandle, token: Option<String>) {
+    use gtk::gdk::prelude::DisplayExtManual;
+    use gtk::prelude::*;
+    let Some(w) = app.get_webview_window("main").and_then(|w| w.gtk_window().ok()) else { return };
+    let (wayland, was_visible) = (w.display().backend().is_wayland(), w.is_visible());
+    match token {
+        Some(t) if wayland => wayland_token(&w.display(), &t),
+        Some(t) => w.set_startup_id(&t),
+        None => {}
+    }
+    crate::tray::show_window(app);
+    if wayland && was_visible {
+        gtk::glib::timeout_add_local_once(Duration::from_millis(400), move || {
+            if w.is_visible() && !w.is_active() {
+                w.hide();
+                w.show();
+                w.present();
+            }
+        });
+    }
+}
+
+/// The token the window's next `present` uses.
+#[cfg(target_os = "linux")]
+fn wayland_token(display: &gtk::gdk::Display, token: &str) {
+    use gtk::glib::translate::ToGlibPtr;
+    unsafe extern "C" {
+        fn gdk_wayland_display_set_startup_notification_id(display: *mut gtk::gdk::ffi::GdkDisplay, startup_id: *const std::ffi::c_char);
+    }
+    let Ok(token) = std::ffi::CString::new(token) else { return };
+    // SAFETY: the display is GDK's Wayland one (the caller checked), and GDK copies the string.
+    unsafe { gdk_wayland_display_set_startup_notification_id(display.to_glib_none().0, token.as_ptr()) }
+}
+
+/// Asks the launcher `pid` to bring its window forward, with what this start may pass on for that: Linux, the desktop's
+/// activation token; Windows, the right to come to the front (it belongs to the program the player just started).
+pub(crate) fn ask_to_show(peers: &std::path::Path, pid: u32) -> Result<(), Error> {
+    #[cfg(target_os = "linux")]
+    if let Some(token) = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"].iter().find_map(|v| std::env::var(v).ok().filter(|t| !t.is_empty())) {
+        lp::send_token(peers, pid, &token);
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn AllowSetForegroundWindow(process_id: u32) -> i32;
+        }
+        // SAFETY: a plain Win32 call without pointers; refused (this process has no such right) it changes nothing.
+        unsafe { AllowSetForegroundWindow(pid) };
+    }
+    lp::send(peers, pid, Request::Show)
 }
 
 /// (0.2.0-dev.32.9) This launcher runs with its window hidden in the tray (`on`), or shows it again: another start sees
@@ -126,7 +207,7 @@ pub fn show(pid: u32) -> Result<bool, Error> {
     let h = holder(pid)?;
     let (_, peers) = paths().ok_or_else(|| Error::invalid("No data folder."))?;
     if !h.answers { return Ok(false); }
-    lp::send(&peers, pid, Request::Show)?;
+    ask_to_show(&peers, pid)?;
     let shown = wait_until(ANSWER_WITHIN, || lp::answered(&peers, pid) == Some(Request::Show));
     // no answer: the request goes, so that launcher does not act on it later, when no one waits any more
     if !shown { lp::withdraw(&peers, pid); }
