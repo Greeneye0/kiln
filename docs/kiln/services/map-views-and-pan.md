@@ -58,8 +58,11 @@ retires; it exists while no world is loaded and while a screen covers the HUD, a
 
 `why` names the last frame's reason (`KILN_MAP_CANVAS_WHY_*`) and `reason` says it in words ("" when drawn). In C#
 `MapCanvas.Status` (since 1.0) has the same numbers, and from 64 on the cases only the managed side knows (never made,
-disposed, the mod unloaded, a number from a newer kiln-core); native reasons stay below 64. A layout pass preserves a
-draw from the same frame only. A frame without the play HUD clears readiness. Canvas 0 is the service: `state` OFF with its reason, or WAITING/DRAWN; `canvases` alive (every owner) and `draws` in total.
+disposed, the mod unloaded, a number from a newer kiln-core); native reasons stay below 64. Once a fault turned canvases
+off, `why` is `KILN_MAP_CANVAS_WHY_FAULTED` for all of them, also one that did not draw in that frame (before 1.0 those
+answered `UNAVAILABLE` with the fault's words). A layout pass preserves a draw from the same frame only. A frame without
+the play HUD clears readiness. Canvas 0 is the service: `state` OFF with its reason, or WAITING/DRAWN; `canvases` alive
+(every owner) and `draws` in total.
 
 Return codes: `INVALID_ARGUMENT` for owner 0, a missing desc or handle, a short desc, an empty name, unknown flags,
 bounds or a rectangle that break the rules above. `UNAVAILABLE` on a server or when `map.canvas` is off for the process
@@ -138,9 +141,9 @@ Kiln's clip and four the game's map draw clips its own parts to: a rectangle can
   frames, so a canvas at the edge does not come and go with a HUD line. Another HUD screen or world starts again; a canvas
   made, resized or destroyed counts in the next frame.
 - **What a mod sees.** A canvas left out draws nothing: `WAITING`, `why` = `KILN_MAP_CANVAS_WHY_DRAW_LIMIT` (C#:
-  `MapCanvasStatus.DrawLimit`), and `reason` says the frame's draw limit is reached. A canvas that runs out of room part
-  way answers the same. Before 1.0 `why` was `KILN_MAP_CANVAS_WHY_MAP_NOT_READY` and only `reason` told the two apart.
-  kiln.log says it once.
+  `MapCanvasStatus.DrawLimit`), and `reason` says the frame's draw limit is reached. A canvas that finds the list
+  full when its turn comes, or part way, answers the same. Before 1.0 `why` was `KILN_MAP_CANVAS_WHY_MAP_NOT_READY` and
+  only `reason` told the two apart. kiln.log says it once.
 
 On a plain HUD that is room for about 6 round canvases 200 units across, 9 of 100 units, 12 of 60 units, or 160
 rectangles, all mods together.
@@ -319,14 +322,13 @@ client builds both features are off (not qualified). Host tests: `native/core/te
 UI: draws, passes, readiness, faults at each call, owners, two canvases, worlds, the clamp; round canvases: the pieces'
 cover and edges, one push/draw/pop per piece, the same projection, a fault mid-outline; the frame's draw limit: the
 last canvas that does not fit, eight round canvases with room for seven, one rectangle past it, the game's share, mixed
-shapes, two mods, the hold) and the EMF
-fixture above;
+shapes, two mods, the hold) and the EMF fixture above;
 `managed/tests/Kiln.Map.Tests/MapCanvasTests.cs`, `MapPanTests.cs`.
 
 **Seen on a real client** (Maskinen, one machine, kiln#387): a round canvas draws round with its stepped rim, and the
-costs above. On 0.2.0-dev.33.26 (a joined client on a dedicated server, kiln#329) a 420 px round minimap averaged
-12.79 ms a frame over two 25 s passes, against 12.74 ms with that mod's own renderer on the same route, with no frame
-over 33.3 ms in either. The frame's draw limit as kept here is not yet seen in a game.
+costs above. On 0.2.0-dev.33.26 (kiln#329) a mod's 420 px round minimap was measured in two 25 s passes over the same
+route: 12.79 ms a frame on average with Kiln's canvas, 12.74 ms with the mod's own map drawing, and no frame over 33.3 ms in
+either. The frame's draw limit as kept here is not yet seen in a game.
 
 **Not yet seen on a real client.** Still to observe: a canvas on the HUD (terrain, streamed tiles, fog, order over the HUD
 widgets, the clip), HUD-hidden and photo modes, the other two paths that close the same frame, small scales (fog and
