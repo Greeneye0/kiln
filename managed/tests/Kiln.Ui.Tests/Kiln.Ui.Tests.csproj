@@ -16,4 +16,7 @@
     <ProjectReference Include="../../services/Kiln.Combat/Kiln.Combat.csproj" />
     <ProjectReference Include="../../services/Kiln.Ui/Kiln.Ui.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Kiln.Host.Tests/TestLinks.cs" Link="Shared/TestLinks.cs" />
+  </ItemGroup>
 </Project>

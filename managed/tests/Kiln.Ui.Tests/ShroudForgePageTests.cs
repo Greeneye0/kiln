@@ -190,7 +190,7 @@ public sealed class ShroudForgePageTests : IDisposable
         var file = Path.Combine(folder, name);
         var target = Path.Combine(_root, "target.json");
         File.Move(file, target);
-        File.CreateSymbolicLink(file, target);  // the same bytes, but no longer an editable plain package file
+        TestLinks.File(file, target);  // the same bytes, but no longer an editable plain package file
         ShroudForgeUi.Load(folder);
         Assert.Null(ShroudForgeUi.Get(folder, out var error));
         Assert.Contains("linked", error);

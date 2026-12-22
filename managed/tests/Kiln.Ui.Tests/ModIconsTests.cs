@@ -166,18 +166,18 @@ public sealed class ModIconsTests : IDisposable
         var outside = Path.Combine(_root, "outside.png");
         File.WriteAllBytes(outside, Png(256, 256));
         var dir = KilnMod("linked", "icon.png", null);
-        File.CreateSymbolicLink(Path.Combine(dir, "icon.png"), outside);
+        TestLinks.File(Path.Combine(dir, "icon.png"), outside);
         Assert.False(ModIcons.For("kiln", dir).IsDefault);
         // a link inside the folder is fine too
         File.WriteAllBytes(Path.Combine(dir, "real.png"), Png(256, 256));
         var dir2 = KilnMod("linked2", "icons/icon.png", null);
         Directory.CreateDirectory(Path.Combine(dir2, "icons"));
         File.WriteAllBytes(Path.Combine(dir2, "real.png"), Png(256, 256));
-        File.CreateSymbolicLink(Path.Combine(dir2, "icons", "icon.png"), Path.Combine(dir2, "real.png"));
+        TestLinks.File(Path.Combine(dir2, "icons", "icon.png"), Path.Combine(dir2, "real.png"));
         Assert.False(ModIcons.For("kiln", dir2).IsDefault);
         // and a mod folder that is itself a link (a developer's checkout linked into kiln/mods)
         var link = Path.Combine(_root, "mods-link");
-        Directory.CreateSymbolicLink(link, dir2);
+        TestLinks.Directory(link, dir2);
         Assert.False(ModIcons.For("kiln", link).IsDefault);
     }
 
@@ -214,14 +214,14 @@ public sealed class ModIconsTests : IDisposable
         {
             var manifest = Path.Combine(dir, "kiln.mod.json");
             File.Move(manifest, manifest + ".real");
-            File.CreateSymbolicLink(manifest, manifest + ".real");
+            TestLinks.File(manifest, manifest + ".real");
         }
-        else if (which == "engine") File.CreateSymbolicLink(Path.Combine(dir, ModIcons.Convention), Path.Combine(iconDir, "icon.png"));
+        else if (which == "engine") TestLinks.File(Path.Combine(dir, ModIcons.Convention), Path.Combine(iconDir, "icon.png"));
         else
         {
             if (which == "hit") Assert.False(ModIcons.For("kiln", dir).IsDefault);
             Directory.Move(iconDir, iconDir + ".real");
-            Directory.CreateSymbolicLink(iconDir, iconDir + ".real");
+            TestLinks.Directory(iconDir, iconDir + ".real");
         }
         Assert.True(ModIcons.For(which == "engine" ? "native" : "kiln", which == "separator" ? dir + Path.DirectorySeparatorChar : dir).IsDefault);
         GC.KeepAlive(files);
@@ -232,9 +232,9 @@ public sealed class ModIconsTests : IDisposable
     {
         var cache = Directory.CreateDirectory(Path.Combine(_root, "game", ".kiln-content", "hash")).FullName;
         var alias = Path.Combine(_root, "game-link");
-        Directory.CreateSymbolicLink(alias, Path.Combine(_root, "game"));
+        TestLinks.Directory(alias, Path.Combine(_root, "game"));
         File.WriteAllBytes(Path.Combine(_root, "pic.png"), Png(128, 128));
-        File.CreateSymbolicLink(Path.Combine(cache, ModIcons.Convention), Path.Combine(_root, "pic.png"));
+        TestLinks.File(Path.Combine(cache, ModIcons.Convention), Path.Combine(_root, "pic.png"));
         var files = new ModFiles(Path.Combine(_root, "example.kiln"), "Package", _ => Stream.Null)
             { PhysicalDirectory = Path.Combine(alias, ".kiln-content", "hash") };
         files.Register();
