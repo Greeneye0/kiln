@@ -14,7 +14,6 @@ this order; the first match wins. Texts match as ASCII or UTF-16LE, case ignored
 |---|---|
 | `kiln` | export `KilnProxyInfo`, text `KilnProxy/<abi>`, UTF-16 `\kiln\kiln-core.dll` |
 | `emf` | exports `emf_loader_identity` / `emf_loader_play_once`, text `EMF-LOADER-7d3c9f` (before ShroudForge: EMF 0.4+ also exports `ShroudforgeSetDinput8Provider`) |
-| `embervaletoolkit` | `EnshroudedBuildingCompanion`, `EmbervaleToolkit`. First of the text markers: the toolkit's program also names other loaders and `dinput8-chain.ini` ([The Embervale Toolkit](#the-embervale-toolkit)) |
 | `shroudforge` | `shroudforge/shroudforge-runtime.dll`, `shroudforge/config/modloader-config.json`, exports `ShroudforgeSetDinput8Provider`, `ShroudforgeStop`, `shroudforge_create`, `KfcRuntimeInitialize` (the word `shroudforge` alone is no marker: DLL mods name it too) |
 | `eml` | `EML_LOG_FILE_PATH` |
 | `set` | `shrouded_engine_tweaks` |
@@ -34,6 +33,7 @@ this order; the first match wins. Texts match as ASCII or UTF-16LE, case ignored
 | `reshade` | `reshade` |
 | `chainloader` | `dinput8-chain.ini` (XHL-Core, Auto Loot Plus and similar) |
 | `nativefolders` | `native-loader.log` (CharosDX's loader of `mods\<mod>\native\*.dll`: Sparkworks Enhanced, Cross-Base Storage, Craft From Stations) |
+| `embervaletoolkit` | `EnshroudedBuildingCompanion`, `EmbervaleToolkitInGame`, `\EmbervaleToolkit\` (an assumption: [The Embervale Toolkit](#the-embervale-toolkit)). Only when no other row matches, but for the texts of `emf`, `shroudlink` and `chainloader`, which the toolkit's program holds too; never a DLL that exports `DirectInput8Create` |
 | `unknown` / `notdll` / `none` | any other 64-bit DLL / not a 64-bit DLL / no file |
 
 The markers start from EMF's `known_tools.txt` (MIT). A marker that turns out wrong for a release is a one-line fix in
@@ -46,17 +46,22 @@ own DLL in the game and a separate server file. It installs the DLL as `winmm.dl
 mod has `winmm.dll`. Kiln names it and nothing more: the toolkit's own program installs and removes it, and Kiln never
 moves, renames or blocks it. Nobody has tested it together with Kiln.
 
-- **By the DLL.** The markers above come from the texts of the toolkit's program (3.8.3). The DLL itself was not read:
-  the program carries it packed. A DLL without them stays `unknown`. The word `Embervale` alone is no marker: it is the
-  game's own place name, and other mods use it.
+- **By the DLL: an assumption.** The markers above were read from the texts of the toolkit's program (3.8.3). The DLL it
+  installs lies packed inside that program and was never seen, so nobody has checked that it holds them. A DLL without
+  them stays `unknown`. They are names only the toolkit's own parts need (its pipe, its shared memory, its data folder).
+  `Embervale` alone is no marker (the game's own place name, and other mods use it), nor is `EmbervaleToolkit` alone
+  (another mod may look for `EmbervaleToolkit.exe`).
+- **No other loader loses its name to it.** A loader that names the toolkit stays that loader.
 - **By the folder** (`engines::embervale_toolkit_in`): an `unknown` `winmm.dll` or `powrprof.dll` together with
   `embervale_mods/` (its Multi-DLL Loader) or a file ending `.disabled-by-embervale` (a loader it switched off by
-  renaming) is *probably* the toolkit. Doctor and the support report say "probably".
+  renaming) is *probably* the toolkit. Doctor and the support report say "probably", and that the DLL is another mod's
+  if the toolkit was removed (the folder stays then). A copy of Windows' own DLL, by its version information, or of
+  Wine's is not taken for it.
 - **Where it shows.** Kiln Doctor and the support report name it. When the game's data files are not Steam's,
   `game-data-not-steam` adds that the toolkit's Tweaks and Creations change those files, and names it as the likely
   writer only when no other writer is known there ([launcher/doctor.md](launcher/doctor.md#steam-file-check)). The
   support report also lists the files the toolkit switched off.
-- **Not recognised:** the server file, whose name is not known.
+- **Not recognised:** the server file. Its name is not known (one text of the program hints at `dbghelp.dll`).
 
 ## Installer
 

@@ -284,15 +284,6 @@ pub struct EngineInfo {
 /// In priority order: the first engine whose marker a DLL has wins (ShroudForge's DLLs carry EML's text too, EMF's
 /// loader carries ShroudForge's export name, many loaders mention `dinput8-chain.ini`).
 pub const ENGINES: &[EngineInfo] = &[
-    // The Embervale Toolkit comes first: its program names EMF's marker, shroudlink and dinput8-chain.ini (it looks for
-    // other loaders), and its DLL may too. The marks are the toolkit's own pipe (`\\.\pipe\EnshroudedBuildingCompanion`) and
-    // the name of its shared memory and data folder (`EmbervaleToolkit`). ASSUMPTION: they were read from its program
-    // (3.8.3), not from the DLL, which lies packed inside it and was not unpacked. A DLL without them stays an unknown
-    // DLL ([`embervale_toolkit_in`] may then call it probably the toolkit's). Not "embervale" alone (Greeneye's Embervale
-    // mods, the game's place name), nor "Embervale Toolkit" with a space (another mod's message can name the product).
-    EngineInfo { engine: Engine::EmbervaleToolkit, word: "embervale-toolkit", name: "Embervale Toolkit",
-        proxies: &EMBERVALE_NAMES, exports: &[], texts: &["enshroudedbuildingcompanion", "embervaletoolkit"],
-        what: "a building and creative mod with its own DLL loader" },
     EngineInfo { engine: Engine::Emf, word: "emf", name: "EMF", proxies: &["dinput8.dll"],
         exports: &["emf_loader_identity", "emf_loader_play_once", "emf_core_start"], texts: &["emf-loader-7d3c9f"],
         what: "the Enshrouded Modding Framework" },
@@ -360,7 +351,22 @@ pub const ENGINES: &[EngineInfo] = &[
     EngineInfo { engine: Engine::NativeFolders, word: "native-folders", name: "CharosDX's DLL mod loader",
         proxies: &["dinput8.dll"], exports: &[], texts: &["native-loader.log"],
         what: "a DLL mod loader (Sparkworks Enhanced, Cross-Base Storage, Craft From Stations)" },
+    // ASSUMPTION: these marks were read from the texts of the toolkit's program (3.8.3), not from the DLL it installs,
+    // which lies packed inside the program and was never seen. That the DLL holds one of them is a guess. If it does not,
+    // it stays an unknown DLL ([`embervale_toolkit_in`] may then call it probably the toolkit's).
+    // The marks are the names only the toolkit's own parts need: its pipe (`\\.\pipe\EnshroudedBuildingCompanion`), its
+    // shared memory (`Local\EmbervaleToolkitInGame...`) and its data folder (`...\EmbervaleToolkit\...`). Not "embervale"
+    // (Greeneye's Embervale mods, the game's place name), nor "EmbervaleToolkit" or "Embervale Toolkit" alone (another mod
+    // may look for EmbervaleToolkit.exe or name the product in a message).
+    // Last, so that no loader loses its name to it; [`classify_markers`] puts it before the three its program names.
+    EngineInfo { engine: Engine::EmbervaleToolkit, word: "embervale-toolkit", name: "Embervale Toolkit",
+        proxies: &EMBERVALE_NAMES, exports: &[],
+        texts: &["enshroudedbuildingcompanion", "embervaletoolkitingame", "\\embervaletoolkit\\"],
+        what: "a building and creative mod with its own DLL loader" },
 ];
+
+/// The engines whose texts the Embervale Toolkit's program holds too (it looks for these loaders), so its DLL may.
+const NAMED_BY_EMBERVALE: [Engine; 3] = [Engine::Emf, Engine::Shroudlink, Engine::ChainLoader];
 
 const KILN_INFO: EngineInfo = EngineInfo { engine: Engine::Kiln, word: "kiln", name: "Kiln", proxies: &["dinput8.dll"],
     exports: &["KilnProxyInfo"], texts: &[], what: "this mod loader" };
@@ -460,15 +466,25 @@ pub fn classify_markers(bytes: &[u8], exports: &[String]) -> Option<(Engine, Str
         }
     }
     let found = find_any(&lower, &needles);
-    for (row, e) in ENGINES.iter().enumerate() {
+    // (engine, its marker, whether that is an export)
+    let mut hits = ENGINES.iter().enumerate().filter_map(|(row, e)| {
         if let Some(x) = e.exports.iter().find(|x| exports.iter().any(|have| have == *x)) {
-            return Some((e.engine, format!("export {x}")));
+            return Some((e.engine, format!("export {x}"), true));
         }
-        if let Some(i) = owners.iter().enumerate().position(|(i, (r, _))| *r == row && found[i]) {
-            return Some((e.engine, owners[i].1.clone()));
+        let i = owners.iter().enumerate().position(|(i, (r, _))| *r == row && found[i])?;
+        Some((e.engine, owners[i].1.clone(), false))
+    }).collect::<Vec<_>>();
+    // The Embervale Toolkit is it only when nothing else is, but for a text its own program holds too. It installs no
+    // dinput8.dll: a DLL with that export that names the toolkit is another mod.
+    if let Some(at) = hits.iter().position(|(e, ..)| *e == Engine::EmbervaleToolkit) {
+        let (engine, marker, _) = hits.remove(at);
+        if hits.iter().all(|(e, _, export)| !export && NAMED_BY_EMBERVALE.contains(e))
+            && !exports.iter().any(|x| x == crate::pe::DINPUT8_EXPORT)
+        {
+            return Some((engine, marker));
         }
     }
-    None
+    hits.into_iter().next().map(|(engine, marker, _)| (engine, marker))
 }
 
 /// One DLL under a proxy name next to the game.
@@ -549,23 +565,11 @@ pub struct EmbervaleToolkit {
 /// says it by its own texts. Else probable: one of them is a DLL Kiln does not know, together with `embervale_mods` or a
 /// `*.disabled-by-embervale` file. The folder or a renamed file alone (left behind by an uninstall) is nothing.
 pub fn embervale_toolkit_in(game_dir: &Path) -> Option<EmbervaleToolkit> {
-    let class = |path: &Path| Ok::<_, std::convert::Infallible>(crate::pe::classify_proxy(path).ok());
-    embervale_toolkit_by(game_dir, class).unwrap_or_else(|never| match never {})
-}
-
-/// [`embervale_toolkit_in`] with the caller's way to tell what a DLL is (Kiln Doctor's check before Play reads within
-/// its time). An error from `class` with no certain answer is the whole answer's error: nothing can be said then.
-pub(crate) fn embervale_toolkit_by<E>(
-    game_dir: &Path,
-    mut class: impl FnMut(&Path) -> std::result::Result<Option<crate::pe::ProxyClass>, E>,
-) -> std::result::Result<Option<EmbervaleToolkit>, E> {
-    let (mut dlls, mut folder, mut renamed) = (Vec::new(), None, Vec::new());
+    let (mut dlls, mut folder) = (Vec::new(), None);
     for e in std::fs::read_dir(game_dir).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         if name.eq_ignore_ascii_case(EMBERVALE_MODS_DIR) && e.path().is_dir() {
             folder = Some(name);
-        } else if name.to_ascii_lowercase().contains(EMBERVALE_DISABLED) {
-            renamed.push(name);
         } else if let Some(at) = EMBERVALE_NAMES.iter().position(|n| n.eq_ignore_ascii_case(&name))
             && e.file_type().is_ok_and(|t| t.is_file())
         {
@@ -573,22 +577,33 @@ pub(crate) fn embervale_toolkit_by<E>(
         }
     }
     dlls.sort();
-    renamed.sort();
-    let (mut unknown, mut failed) = (Vec::new(), None);
+    let mut unknown = Vec::new();
     for (_, name) in dlls {
-        match class(&game_dir.join(&name)) {
-            Ok(Some(c)) if c.kind == ProxyKind::EmbervaleToolkit => return Ok(Some(EmbervaleToolkit { file: name, sign: None })),
-            // a Wine builtin copied there is Wine's, not a mod's
-            Ok(Some(c)) if c.kind == ProxyKind::Unknown && c.detail.as_deref() != Some("Wine builtin DLL") => unknown.push(name),
-            Ok(_) => {}
-            Err(e) => failed = Some(e),
+        let Ok(c) = crate::pe::classify_proxy(&game_dir.join(&name)) else { continue };
+        // a copy of Wine's or Windows' own DLL is no mod's
+        let system = matches!(c.detail.as_deref(), Some("Wine builtin DLL" | crate::pe::WINDOWS_DETAIL));
+        match c.kind {
+            ProxyKind::EmbervaleToolkit => return Some(EmbervaleToolkit { file: name, sign: None }),
+            ProxyKind::Unknown if !system => unknown.push(name),
+            _ => {}
         }
     }
-    if let Some(e) = failed {
-        return Err(e);
+    if unknown.is_empty() {
+        return None;
     }
-    let sign = folder.or_else(|| renamed.into_iter().next()).filter(|_| !unknown.is_empty());
-    Ok(sign.map(|sign| EmbervaleToolkit { file: unknown.join(" / "), sign: Some(sign) }))
+    let sign = folder.or_else(|| embervale_renamed(game_dir).into_iter().next())?;
+    Some(EmbervaleToolkit { file: unknown.join(" / "), sign: Some(sign) })
+}
+
+/// The files directly in the game folder the toolkit turned off by renaming ([`EMBERVALE_DISABLED`]), sorted.
+pub fn embervale_renamed(game_dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(game_dir).into_iter().flatten().flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.to_ascii_lowercase().contains(EMBERVALE_DISABLED))
+        .collect();
+    names.sort();
+    names
 }
 
 // ---- what a player reads ----
@@ -832,7 +847,7 @@ pub const SHROUDLINK_CORE: &str = "shroudlink_core.dll";
 /// kiln-shroudlink steps aside by (native/plugins/shroudlink/upstream/server/src/kiln.rs `is_core_image`): that file
 /// name, or the core's export pair `CrashHandlerFactory` + `DirectInput8Create`, together with the core's own texts.
 pub fn shroudlink_core_at(path: &Path) -> bool {
-    let Ok(bytes) = std::fs::read(path) else { return false };
+    let Some(bytes) = dll_bytes(path) else { return false };
     let Ok(pe) = crate::pe::parse(&bytes) else { return false };
     let has = |e: &str| pe.exports.iter().any(|x| x == e);
     let named = path.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(SHROUDLINK_CORE));
@@ -840,9 +855,17 @@ pub fn shroudlink_core_at(path: &Path) -> bool {
         && [b"shroudlink server ".as_slice(), b"chestsort_server_".as_slice()].iter().all(|s| crate::pe::contains(&bytes, s).is_some())
 }
 
+/// The DLL at `path`, None when it cannot be read; in Kiln Doctor's check before Play within the check's time.
+fn dll_bytes(path: &Path) -> Option<Vec<u8>> {
+    match crate::doctor::loader_read::limited_bytes(path) {
+        None => std::fs::read(path).ok(),
+        Some(bytes) => bytes.ok().flatten(),
+    }
+}
+
 /// [`is_shroudlink_addon`] for a file on disk (false when it cannot be read).
 pub fn shroudlink_addon_at(path: &Path) -> bool {
-    let Ok(bytes) = std::fs::read(path) else { return false };
+    let Some(bytes) = dll_bytes(path) else { return false };
     let Ok(pe) = crate::pe::parse(&bytes) else { return false };
     let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     is_shroudlink_addon(&file, &bytes, &pe.exports)

@@ -94,14 +94,20 @@ loader rewrote the files also reads as the loop; its steps still end with verify
 the files with their old modification times looks untouched and gets `steam-verify` as before.
 
 With the [Embervale Toolkit](../engines.md#the-embervale-toolkit) in the game folder, `game-data-not-steam` adds that
-its Tweaks and Creations change these files (they patch `enshrouded.kfc` and `enshrouded.kfc_resources`), whatever else
-the finding says. It calls them the likely cause only when the live files differ in size or content and Kiln knows of no
-other writer there (no switched-on EML or ShroudForge mod in the profile, no standalone data loader, no ShroudForge
-ownership, no finished EML pass), and even then says that
-Kiln cannot tell who wrote them. The steps: switch them off in the toolkit, or let Steam check the files and install
-them again in the toolkit. The finding's values `toolkit` (`certain` or `probably`), `toolkitFile`, `toolkitSign` and
-`toolkitWriter` (`likely` or `also`) let the launcher word it. It is not added after Steam's check restored clean files.
-Before Play the DLLs are read within that check's time; out of time, nothing is said about the toolkit.
+its Tweaks and Creations can change these files (they patch `enshrouded.kfc` and `enshrouded.kfc_resources`). It calls
+them the likely cause, for a player who uses them, only when the live files differ in size or content and Kiln knows of
+no other writer there: no switched-on EML or ShroudForge mod in the profile, no loader that writes them, no ShroudForge
+ownership or pass that explains the files, and no file that is still kiln-eml's last output. Even then it says that Kiln
+cannot tell who wrote them. What it advises: switch them off in the toolkit, or let Steam check the files, which takes
+them out; to use them again, start the game through Kiln once first (Kiln's clean copy is made then), and only then
+install them again in the toolkit. The finding's values `toolkit` (`certain` or `probably`), `toolkitFile`,
+`toolkitSign` and `toolkitWriter` (`likely` or `also`) let the launcher word it. It is not added after Steam's check
+restored clean files, nor when both files are proven to be Steam's and kiln-eml's.
+
+Before Play every loader DLL and header this check reads, whoever asks for it (who owns the files, whether another
+loader rewrites them, which route ShroudForge's mods take), is read within the check's time (`loader_read::within`). Out
+of time, or when a file that shows who wrote the data cannot be read, it gives no finding about the data files, since
+the steps depend on that answer; when only the look for the toolkit runs out of time, nothing is said about the toolkit.
 
 ### One EML file left after an update
 

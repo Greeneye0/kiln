@@ -546,7 +546,11 @@ fn file_facts(game: &Path, name: &str, hash: bool) -> Result<Option<(u64, Option
     if !meta.is_file() {
         return Err(refused("The game data is not a regular file."));
     }
-    let digest = if hash {
+    let digest = if hash && let Some(bytes) = loader_read::limited_bytes(&p) {
+        // before Play (a header of at most 16 MiB)
+        let bytes = bytes.map_err(|why| refused(why.why()))?.ok_or_else(|| refused("The game data changed while it was read."))?;
+        Some(Sha1::digest(&bytes).into())
+    } else if hash {
         let mut f = std::fs::File::open(&p)?;
         let mut h = Sha1::new();
         use std::io::Read;
@@ -569,7 +573,9 @@ fn check_game_data(input: &ScanInput<'_>, log_boot: Option<&crate::logs::BootSta
 const OUT_OF_TIME: &str = "not checked (out of time)";
 
 /// [`check_game_data`]. Before Play only the stale-header case needs a digest. Never hash resources there.
-/// Err([`OUT_OF_TIME`]) when `deadline` passed before it was clear who wrote the files.
+/// Every loader and header it reads is held to `deadline` ([`loader_read::within`]). Err([`OUT_OF_TIME`]) when that passed
+/// before it was clear who wrote the files, and Err too when a file that tells it could not be read: which loader wrote
+/// them decides what helps, so then no finding rather than the wrong steps.
 /// Returns `(finding, live_verified)` so a post-verify stale-backup warning can still let a waiting
 /// `steam-verify` history record flip to `Done`.
 fn game_data(
@@ -578,7 +584,13 @@ fn game_data(
     log_boot: Option<&crate::logs::BootState>,
     deadline: Option<std::time::Instant>,
 ) -> std::result::Result<(Option<DoctorFinding>, bool), String> {
-    let (mut finding, live_ok) = compare_game_data(input, hash, log_boot, deadline)?;
+    let (compared, unread) = loader_read::within(deadline, || compare_game_data(input, hash, log_boot, deadline));
+    match unread {
+        None => {}
+        Some(loader_read::Unread::OutOfTime) => return Err(OUT_OF_TIME.into()),
+        Some(why) => return Err(format!("not compared: a file that shows who wrote the data files was not read ({})", why.why())),
+    }
+    let (mut finding, live_ok) = compared?;
     if let Some(f) = &mut finding {
         toolkit::note_game_data(&input.install.path, hash, f, deadline);
     }
@@ -820,39 +832,6 @@ fn data_loader_beside(game: &Path) -> bool {
     crate::own_loaders::find(game, None).iter()
         .any(|l| matches!(l.engine, Engine::ShroudForge | Engine::Eml) && matches!(l.via, Via::Proxy | Via::Chain | Via::EmfChain))
         || crate::engines::scan_proxies(game).iter().any(|s| s.class.kind == crate::pe::ProxyKind::EmlR)
-}
-
-/// [`data_loader_beside`] within the time of the check before Play: the same files, each read as that check reads a
-/// loader ([`loader_read`]). None: the time ran out before the answer was known. A file that cannot be read may be one.
-fn data_loader_beside_by(game: &Path, deadline: std::time::Instant) -> Option<bool> {
-    use crate::pe::ProxyKind;
-    let late = || std::time::Instant::now() >= deadline;
-    if late() {
-        return None;
-    }
-    let mut files: Vec<(PathBuf, bool)> = std::fs::read_dir(game)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()) && crate::engines::is_proxy_name(&e.file_name().to_string_lossy()))
-        .map(|e| (e.path(), true))
-        .collect();
-    files.extend(crate::own_loaders::chain_hosts(game).into_iter().map(|p| (p, false)));
-    for (path, proxy) in files {
-        if late() {
-            return None;
-        }
-        match loader_read::loader_class(&path, Some(deadline)) {
-            // EML-R counts next to the game only, as above
-            Ok(Some(c)) if matches!(c.kind, ProxyKind::Eml | ProxyKind::ShroudForge) || (proxy && c.kind == ProxyKind::EmlR) => {
-                return Some(true);
-            }
-            Ok(_) => {}
-            Err(loader_read::Unread::OutOfTime) => return None,
-            Err(_) => return Some(true),
-        }
-    }
-    Some(false)
 }
 
 /// The data files differ from Steam's again after Steam's check was asked for: something rewrites them at every start

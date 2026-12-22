@@ -25,7 +25,7 @@ function toolkitNote(t: TFunction, f: DoctorFinding): string {
   const a = f.args;
   const key = (k: string) => (hasKey(`doctor.finding.embervale-toolkit.${k}`) ? t(`doctor.finding.embervale-toolkit.${k}`, a) : "");
   if (!a.toolkit) return "";
-  return [key(a.toolkit === "probably" ? "hereProbably" : "here"), key(a.toolkitWriter === "likely" ? "writerLikely" : "writerAlso")]
+  return [key(a.toolkit === "probably" ? "hereProbably" : "here"), key(a.toolkitWriter === "likely" ? "writerLikely" : "writerAlso"), key("again")]
     .filter(Boolean)
     .join(" ");
 }

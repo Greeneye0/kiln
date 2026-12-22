@@ -161,11 +161,6 @@ fn emf_chained(game_dir: &Path) -> Vec<(String, PathBuf)> {
     out
 }
 
-/// The files `kiln/chain.ini` and `dinput8-chain.ini` load, as host paths. Reads the two lists only.
-pub(crate) fn chain_hosts(game_dir: &Path) -> Vec<PathBuf> {
-    chained(game_dir).into_iter().chain(emf_chained(game_dir)).map(|(_, host)| host).collect()
-}
-
 /// Every own loader that may run in this game folder, in a stable order (proxies next to the game, chain.ini,
 /// dinput8-chain.ini, a hosted ShroudForge). One entry per (kind, file). `profile`: the profile being activated or
 /// active (only its ShroudForge list matters here); None for none.

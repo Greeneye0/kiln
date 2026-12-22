@@ -8814,11 +8814,12 @@
         "title": "Das Embervale Toolkit ist installiert",
         "text": "{file} im Spielordner gehört zum Embervale Toolkit. Niemand hat es zusammen mit Kiln getestet.",
         "probablyTitle": "Das Embervale Toolkit ist wahrscheinlich installiert",
-        "probably": "Kiln kennt {file} nicht, aber daneben liegt {sign}, daher ist wahrscheinlich das Embervale Toolkit installiert. Niemand hat es zusammen mit Kiln getestet.",
+        "probably": "Kiln kennt {file} nicht, aber daneben liegt {sign}, daher ist wahrscheinlich das Embervale Toolkit installiert. Falls du das Toolkit entfernt hast, gehört {file} zu einer anderen Mod. Niemand hat das Toolkit zusammen mit Kiln getestet.",
         "here": "Das Embervale Toolkit liegt im Spielordner ({toolkitFile}).",
         "hereProbably": "Das Embervale Toolkit liegt wahrscheinlich im Spielordner: Kiln kennt {toolkitFile} nicht, und daneben liegt {toolkitSign}.",
-        "writerLikely": "Seine Tweaks und Creations ändern diese Dateien, deshalb sind sie die wahrscheinliche Ursache, auch wenn Kiln nicht erkennen kann, wer sie geschrieben hat. Das hilft: Schalte sie im Toolkit aus, oder lass Steam die Dateien prüfen und installiere sie danach im Toolkit neu.",
-        "writerAlso": "Seine Tweaks und Creations ändern diese Dateien ebenfalls. Die Prüfung in Steam entfernt auch deren Änderungen: Wenn du sie nutzt, installiere sie danach im Toolkit neu."
+        "writerLikely": "Wenn du seine Tweaks oder Creations nutzt, sind sie die wahrscheinliche Ursache, denn sie ändern diese Dateien. Kiln kann nicht erkennen, wer sie geschrieben hat. Das hilft: Schalte sie im Toolkit aus, oder lass Steam die Dateien prüfen.",
+        "writerAlso": "Auch seine Tweaks und Creations können diese Dateien ändern.",
+        "again": "Die Prüfung in Steam entfernt Tweaks und Creations aus diesen Dateien. Wenn du sie wieder nutzen willst, starte das Spiel zuerst einmal über Kiln und installiere sie dann im Toolkit neu."
       },
       "compat-layers": {
         "title": "Für {programs} sind Windows-Kompatibilitätseinstellungen aktiv",

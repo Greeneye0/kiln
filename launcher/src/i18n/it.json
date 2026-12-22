@@ -10169,11 +10169,12 @@
         "title": "L'Embervale Toolkit è installato",
         "text": "{file} nella cartella del gioco appartiene all'Embervale Toolkit. Nessuno l'ha provato insieme a Kiln.",
         "probablyTitle": "L'Embervale Toolkit è probabilmente installato",
-        "probably": "Kiln non conosce {file}, ma accanto c'è {sign}, quindi l'Embervale Toolkit è probabilmente installato. Nessuno l'ha provato insieme a Kiln.",
+        "probably": "Kiln non conosce {file}, ma accanto c'è {sign}, quindi l'Embervale Toolkit è probabilmente installato. Se hai rimosso il toolkit, {file} è di un'altra mod. Nessuno ha provato il toolkit insieme a Kiln.",
         "here": "L'Embervale Toolkit è nella cartella del gioco ({toolkitFile}).",
         "hereProbably": "L'Embervale Toolkit è probabilmente nella cartella del gioco: Kiln non conosce {toolkitFile}, e accanto c'è {toolkitSign}.",
-        "writerLikely": "I suoi Tweaks e Creations modificano questi file, quindi sono la causa probabile, anche se Kiln non può sapere chi li ha scritti. Cosa aiuta: disattivali nel toolkit, oppure fai verificare i file a Steam e poi reinstallali nel toolkit.",
-        "writerAlso": "Anche i suoi Tweaks e Creations modificano questi file. La verifica di Steam rimuove anche le loro modifiche: se li usi, reinstallali nel toolkit dopo."
+        "writerLikely": "Se usi i suoi Tweaks o Creations, sono la causa probabile, perché modificano questi file. Kiln non può sapere chi li ha scritti. Cosa aiuta: disattivali nel toolkit, oppure fai verificare i file a Steam.",
+        "writerAlso": "Anche i suoi Tweaks e Creations possono modificare questi file.",
+        "again": "La verifica di Steam toglie Tweaks e Creations da questi file. Per usarli di nuovo, avvia prima il gioco una volta con Kiln, poi reinstallali nel toolkit."
       },
       "compat-layers": {
         "title": "Le impostazioni di compatibilità di Windows sono attive per {programs}",

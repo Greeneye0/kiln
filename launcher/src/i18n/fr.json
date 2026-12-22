@@ -8890,11 +8890,12 @@
         "title": "L'Embervale Toolkit est installé",
         "text": "{file}, dans le dossier du jeu, appartient à l'Embervale Toolkit. Personne ne l'a testé avec Kiln.",
         "probablyTitle": "L'Embervale Toolkit est probablement installé",
-        "probably": "Kiln ne connaît pas {file}, mais {sign} se trouve à côté : l'Embervale Toolkit est donc probablement installé. Personne ne l'a testé avec Kiln.",
+        "probably": "Kiln ne connaît pas {file}, mais {sign} se trouve à côté : l'Embervale Toolkit est donc probablement installé. Si vous avez retiré le toolkit, {file} vient d'un autre mod. Personne n'a testé le toolkit avec Kiln.",
         "here": "L'Embervale Toolkit se trouve dans le dossier du jeu ({toolkitFile}).",
         "hereProbably": "L'Embervale Toolkit se trouve probablement dans le dossier du jeu : Kiln ne connaît pas {toolkitFile}, et {toolkitSign} se trouve à côté.",
-        "writerLikely": "Ses Tweaks et Creations modifient ces fichiers, c'est donc la cause probable, même si Kiln ne peut pas savoir qui les a écrits. Ce qui aide : désactivez-les dans le toolkit, ou laissez Steam vérifier les fichiers puis réinstallez-les dans le toolkit.",
-        "writerAlso": "Ses Tweaks et Creations modifient aussi ces fichiers. La vérification de Steam retire également leurs changements : si vous les utilisez, réinstallez-les ensuite dans le toolkit."
+        "writerLikely": "Si vous utilisez ses Tweaks ou ses Creations, c'est la cause probable, car ils modifient ces fichiers. Kiln ne peut pas savoir qui les a écrits. Ce qui aide : désactivez-les dans le toolkit, ou laissez Steam vérifier les fichiers.",
+        "writerAlso": "Ses Tweaks et Creations peuvent aussi modifier ces fichiers.",
+        "again": "La vérification de Steam retire les Tweaks et Creations de ces fichiers. Pour les utiliser à nouveau, lancez d'abord le jeu une fois avec Kiln, puis réinstallez-les dans le toolkit."
       },
       "compat-layers": {
         "title": "Des paramètres de compatibilité Windows sont actifs pour {programs}",

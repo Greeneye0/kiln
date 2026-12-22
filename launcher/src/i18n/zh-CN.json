@@ -9201,11 +9201,12 @@
         "title": "已安装 Embervale Toolkit",
         "text": "游戏文件夹中的 {file} 属于 Embervale Toolkit。还没有人测试过它与 Kiln 一起使用。",
         "probablyTitle": "可能安装了 Embervale Toolkit",
-        "probably": "Kiln 不认识 {file}，但它旁边有 {sign}，所以可能安装了 Embervale Toolkit。还没有人测试过它与 Kiln 一起使用。",
+        "probably": "Kiln 不认识 {file}，但它旁边有 {sign}，所以可能安装了 Embervale Toolkit。如果你已经移除了 Toolkit，{file} 就来自其他模组。还没有人测试过 Toolkit 与 Kiln 一起使用。",
         "here": "游戏文件夹中有 Embervale Toolkit（{toolkitFile}）。",
         "hereProbably": "游戏文件夹中可能有 Embervale Toolkit：Kiln 不认识 {toolkitFile}，而且它旁边有 {toolkitSign}。",
-        "writerLikely": "它的 Tweaks 和 Creations 会修改这些文件，因此很可能是原因，不过 Kiln 无法判断是谁写入的。解决办法：在 Toolkit 中关闭它们，或者先让 Steam 验证文件，再在 Toolkit 中重新安装。",
-        "writerAlso": "它的 Tweaks 和 Creations 也会修改这些文件。Steam 验证也会撤销它们的改动：如果你在用它们，之后请在 Toolkit 中重新安装。"
+        "writerLikely": "如果你在用它的 Tweaks 或 Creations，它们很可能就是原因，因为它们会修改这些文件。Kiln 无法判断是谁写入的。解决办法：在 Toolkit 中关闭它们，或者让 Steam 验证文件。",
+        "writerAlso": "它的 Tweaks 和 Creations 也可能修改这些文件。",
+        "again": "Steam 验证会把 Tweaks 和 Creations 从这些文件中移除。如果想重新使用，请先通过 Kiln 启动一次游戏，再在 Toolkit 中重新安装。"
       },
       "compat-layers": {
         "title": "{programs} 启用了 Windows 兼容性设置",

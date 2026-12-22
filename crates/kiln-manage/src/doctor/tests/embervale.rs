@@ -9,6 +9,7 @@ use crate::pe::{ProxyKind, build_test_dll, classify_bytes, classify_proxy};
 const FINDING: &str = "embervale-toolkit";
 const PIPE: &str = r"\\.\pipe\EnshroudedBuildingCompanion";
 const MAPPING: &str = r"Local\EmbervaleToolkitInGameWorldMap";
+const FOLDER: &str = r"\EmbervaleToolkit\layer";
 
 fn utf16(s: &str) -> Vec<u8> {
     s.encode_utf16().flat_map(u16::to_le_bytes).collect()
@@ -26,7 +27,7 @@ fn plain_dll() -> Vec<u8> {
 fn its_marks_name_it_in_ascii_and_utf16_under_both_of_its_names() {
     let mut n = 0;
     for name in ["winmm.dll", "powrprof.dll"] {
-        for mark in [PIPE, MAPPING] {
+        for mark in [PIPE, MAPPING, FOLDER] {
             for bytes in [mark.as_bytes().to_vec(), utf16(mark)] {
                 n += 1;
                 let fx = Fx::new(&format!("embervale-marks-{n}"), Platform::Windows);
@@ -42,7 +43,8 @@ fn its_marks_name_it_in_ascii_and_utf16_under_both_of_its_names() {
 #[test]
 fn the_word_embervale_alone_is_no_mark() {
     // the game's own place name, and words that only speak of the toolkit
-    for text in ["Embervale", "Embervale Toolkit", "embervale_mods", "dbghelp.dll.disabled-by-embervale", "EmbervaleTeleport"] {
+    for text in ["Embervale", "Embervale Toolkit", "embervale_mods", "dbghelp.dll.disabled-by-embervale", "EmbervaleTeleport",
+        "EmbervaleToolkit", "EmbervaleToolkit.exe is running"] {
         for bytes in [text.as_bytes().to_vec(), utf16(text)] {
             assert_eq!(classify_bytes(&build_test_dll(&[], &bytes)).kind, ProxyKind::Unknown, "{text}");
         }
@@ -55,10 +57,55 @@ fn the_word_embervale_alone_is_no_mark() {
 }
 
 #[test]
-fn it_goes_before_the_loaders_its_dll_may_name_and_an_emf_loader_stays_emf() {
-    let named = b"EmbervaleToolkit\0dinput8-chain.ini\0shroudlink\0EMF-LOADER-7d3c9f\0OptiScaler.ini\0dbghelp.dll";
-    assert_eq!(classify_bytes(&build_test_dll(&[], named)).kind, ProxyKind::EmbervaleToolkit);
-    assert_eq!(classify_bytes(&build_test_dll(&["emf_loader_identity"], named)).kind, ProxyKind::Emf);
+fn no_loader_loses_its_name_to_it() {
+    let kind = |exports: &[&str], text: &str| {
+        let both = [PIPE, "\0", MAPPING, "\0", text].concat();
+        let (ascii, wide) = (classify_bytes(&build_test_dll(exports, both.as_bytes())), classify_bytes(&build_test_dll(exports, &utf16(&both))));
+        assert_eq!(ascii.kind, wide.kind, "{exports:?} {text}");
+        ascii.kind
+    };
+    // a loader that names the toolkit (to warn of it, say) stays that loader, by each of its own marks
+    for e in crate::engines::ENGINES.iter().filter(|e| e.engine != Engine::EmbervaleToolkit) {
+        for export in e.exports {
+            assert_eq!(kind(&[export], ""), e.engine.proxy_kind(), "export {export}");
+        }
+        for text in e.texts {
+            // the toolkit's own program holds these loaders' texts (it looks for them), so its DLL may
+            if matches!(e.engine, Engine::Emf | Engine::Shroudlink | Engine::ChainLoader) {
+                assert_eq!(kind(&[], text), ProxyKind::EmbervaleToolkit, "{text}");
+                // those loaders' own DLLs hold dinput8.dll's export, which the toolkit's does not
+                assert_eq!(kind(&["DirectInput8Create"], text), e.engine.proxy_kind(), "{text}");
+            } else {
+                assert_eq!(kind(&[], text), e.engine.proxy_kind(), "{text}");
+            }
+        }
+    }
+    assert_eq!(kind(&["DirectInput8Create"], ""), ProxyKind::Unknown, "a dinput8.dll is not the toolkit's");
+    assert_eq!(kind(&["KilnProxyInfo"], ""), ProxyKind::Kiln);
+}
+
+/// Windows' own DLL: the version information of a file of Windows 11.
+fn windows_own_dll() -> Vec<u8> {
+    let mut version = utf16("ProductName\0");
+    version.extend([0, 0]);
+    version.extend(utf16("Microsoft\u{ae} Windows\u{ae} Operating System\0"));
+    build_test_dll(&["timeGetTime"], &version)
+}
+
+#[test]
+fn a_copy_of_a_system_dll_is_not_the_toolkit_whatever_lies_beside_it() {
+    let fx = Fx::new("embervale-system", Platform::Windows);
+    std::fs::create_dir_all(fx.game.join("embervale_mods")).unwrap();
+    fx.write("dbghelp.dll.disabled-by-embervale", b"x");
+    for name in ["winmm.dll", "powrprof.dll"] {
+        fx.write(name, &windows_own_dll());
+    }
+    let class = classify_proxy(&fx.game.join("winmm.dll")).unwrap();
+    assert_eq!((class.kind, class.detail.as_deref()), (ProxyKind::Unknown, Some(crate::pe::WINDOWS_DETAIL)));
+    assert_eq!(embervale_toolkit_in(&fx.game), None);
+    // a mod that names Microsoft elsewhere is still unknown
+    fx.write("powrprof.dll", &build_test_dll(&[], &utf16("Microsoft Corporation\0ProductName\0\0Some Mod")));
+    assert_eq!(embervale_toolkit_in(&fx.game).map(|t| t.file).as_deref(), Some("powrprof.dll"));
 }
 
 #[test]
@@ -105,14 +152,19 @@ fn doctor_names_it_certain_and_probable_apart_and_offers_nothing() {
     assert!(f.fix.is_none() && !f.args.contains_key("reason") && !f.args.contains_key("sign"));
     assert_eq!(f.args["file"], "winmm.dll");
     assert_eq!(f.title, "The Embervale Toolkit is installed.");
-    assert_eq!(f.text, "The Embervale Toolkit is in the game folder (winmm.dll). Nobody has tested it together with Kiln.");
+    assert_eq!(f.text, "The Embervale Toolkit is in the game folder (winmm.dll). Nobody has tested the toolkit together with Kiln.");
 
     fx.write("winmm.dll", &plain_dll());
     std::fs::create_dir_all(fx.game.join("embervale_mods")).unwrap();
     let f = fx.finding(FINDING).expect("probably the toolkit");
     assert_eq!((f.args["reason"].as_str(), f.args["sign"].as_str()), ("probably", "embervale_mods"));
     assert_eq!(f.title, "The Embervale Toolkit is probably installed.");
-    assert!(f.text.contains("Kiln does not know winmm.dll, and embervale_mods is next to it."), "{}", f.text);
+    // the folder stays when the toolkit is removed, and the DLL may be anybody's then
+    assert_eq!(
+        f.text,
+        "The Embervale Toolkit is probably in the game folder: Kiln does not know winmm.dll, and embervale_mods is next to it. If you \
+         have removed the toolkit, winmm.dll is from another mod. Nobody has tested the toolkit together with Kiln."
+    );
 }
 
 /// A client whose live header is not Steam's, with no clean copy.
@@ -137,7 +189,9 @@ fn changed_game_data_names_it_as_the_likely_writer_only_while_no_other_is_known(
         ("certain", "likely", "winmm.dll")
     );
     assert!(f.text.starts_with(&plain.text), "{}", f.text);
-    assert!(f.text.contains("likely cause, though Kiln cannot tell who wrote them"), "{}", f.text);
+    assert!(f.text.contains("If you use its Tweaks or Creations, they are the likely cause"), "{}", f.text);
+    // Kiln makes its clean copy at a start: installed again before that, the files would differ with no copy once more
+    assert!(f.text.ends_with("start the game through Kiln once first, then install them again in the toolkit."), "{}", f.text);
     assert_eq!((f.level, f.fix.as_ref().unwrap().action.clone()), (plain.level, plain.fix.as_ref().unwrap().action.clone()));
     // the check before Play says the same
     assert_eq!(writer_before_play(&fx), "likely");
@@ -146,7 +200,7 @@ fn changed_game_data_names_it_as_the_likely_writer_only_while_no_other_is_known(
     fx.write("dbghelp.dll", &eml_loader());
     let f = fx.finding(MIXED_ID).unwrap();
     assert_eq!(f.args["toolkitWriter"], "also");
-    assert!(f.text.contains("change these files too") && !f.text.contains("likely cause"), "{}", f.text);
+    assert!(f.text.contains("can change these files too") && !f.text.contains("likely cause"), "{}", f.text);
     assert_eq!(writer_before_play(&fx), "also");
     // EML alone
     std::fs::remove_file(fx.game.join("winmm.dll")).unwrap();
@@ -174,6 +228,54 @@ fn changed_game_data_beside_the_profiles_own_data_mods_is_not_laid_on_it() {
     let f = fx.finding(MIXED_ID).unwrap();
     assert_eq!(f.args["toolkitWriter"], "also", "{}", f.text);
     assert_eq!(writer_before_play(&fx), "also");
+}
+
+/// The profile's EML mods are switched off again, and one of the two files is still kiln-eml's last output: a game update
+/// replaced the other one, or the toolkit wrote only that one.
+#[test]
+fn a_file_kiln_eml_left_behind_is_not_laid_on_it() {
+    let fx = changed("embervale-data-receipt");
+    fx.write("winmm.dll", &toolkit_dll());
+    assert_eq!(writer_before_play(&fx), "likely");
+    let live = std::fs::read(fx.game.join(DATA_FILES[0])).unwrap();
+    let receipt = |header: &[u8]| serde_json::to_vec(&serde_json::json!({
+        "format": 1, "stem": "enshrouded", "files": {
+            (DATA_FILES[0]): {"size": header.len(), "sha256": crate::hash::sha256_hex(header)},
+            (DATA_FILES[1]): {"size": 99, "sha256": crate::hash::sha256_hex(b"since replaced")}
+        }, "backups": {(BACKUP_FILES[0]): {"size": 8, "sha256": crate::hash::sha256_hex(b"original")}}
+    })).unwrap();
+    fx.write(RECEIPT, &receipt(&live));
+    assert_eq!(fx.finding(MIXED_ID).unwrap().args["toolkitWriter"], "also");
+    assert_eq!(writer_before_play(&fx), "also");
+    // a receipt of something else says nothing about this file
+    fx.write(RECEIPT, &receipt(b"another size"));
+    assert_eq!(writer_before_play(&fx), "likely");
+}
+
+#[test]
+fn data_shroudforges_last_pass_wrote_is_not_laid_on_it() {
+    let fx = changed("embervale-data-pass");
+    fx.write("winmm.dll", &toolkit_dll());
+    let pass = |at: i64| fx.write("shroudforge/state.json", serde_json::json!({"schemaVersion": 1, "assets": {
+        "schemaVersion": 1, "status": "applied", "phase": "startup", "target": "enshrouded", "completedAt": at,
+        "mods": [{"id": "sf-mod", "version": "1.0.0"}],
+    }}).to_string().as_bytes());
+    pass(crate::util::now_unix());
+    assert_eq!(fx.finding(MIXED_ID).unwrap().args["toolkitWriter"], "also");
+    assert_eq!(writer_before_play(&fx), "also");
+    // written after that pass
+    pass(crate::util::now_unix() - 4000);
+    assert_eq!(writer_before_play(&fx), "likely");
+}
+
+/// Both files are proven by their digests (Steam's and kiln-eml's): the toolkit has no part in it.
+#[test]
+fn an_update_that_left_one_file_of_kiln_emls_says_nothing_of_it() {
+    let fx = mixed("embervale-mixed");
+    fx.write("winmm.dll", &toolkit_dll());
+    let f = fx.finding(MIXED_ID).unwrap();
+    assert_eq!(f.args["reason"], "mixed");
+    assert!(!f.args.contains_key("toolkit") && !f.text.contains("Toolkit"), "{}", f.text);
 }
 
 fn writer_before_play(fx: &Fx) -> String {
@@ -238,7 +340,14 @@ fn the_support_report_names_it_and_what_it_switched_off() {
     assert_eq!(f.level, Level::Info);
     assert_eq!(
         f.text,
-        "The Embervale Toolkit is in the game folder (winmm.dll). Nobody has tested it together with Kiln. Renamed by it: \
+        "The Embervale Toolkit is in the game folder (winmm.dll). Nobody has tested the toolkit together with Kiln. Turned off by it: \
          dbghelp.dll.disabled-by-embervale."
     );
+    // it numbers its copies: the finding stays short
+    for n in 1..=9 {
+        fx.write(&format!("dbghelp.dll.disabled-by-embervale.{n}"), b"x");
+    }
+    let report = crate::report::build(&input);
+    let f = report.findings.iter().find(|f| f.id == FINDING).unwrap();
+    assert!(f.text.ends_with("dbghelp.dll.disabled-by-embervale.7 and 2 more."), "{}", f.text);
 }

@@ -729,7 +729,6 @@ case ignored. Table and markers: `engines::ENGINES` ([engines.md](../engines.md)
 |---|---|---|---|
 | `kiln` | export `KilnProxyInfo`, ASCII `KilnProxy/<abi>`, UTF-16LE `\kiln\kiln-core.dll` | replace | refuse (`kiln`) |
 | `emf` | exports `emf_loader_identity` / `emf_loader_play_once`, text `EMF-LOADER-7d3c9f` (checked before ShroudForge: EMF 0.4+ also exports `ShroudforgeSetDinput8Provider`) | chain | load |
-| `embervaletoolkit` | `EnshroudedBuildingCompanion`, `EmbervaleToolkit` (first of the text markers; taken from the toolkit's program, [engines.md](../engines.md#the-embervale-toolkit)) | chain | load |
 | `shroudforge` | `shroudforge/shroudforge-runtime.dll`, `shroudforge/config/modloader-config.json`, export `ShroudforgeSetDinput8Provider`, text `shroudforge` | refuse unless "switch from ShroudForge" (then backed up, never chained; `dbghelp.dll`, `winmm.dll`, `shroudforge/` stay) | refuse (`shroudforge`) |
 | `eml` | `EML_LOG_FILE_PATH` | chain | load |
 | `set` | `shrouded_engine_tweaks` | chain | load |
@@ -745,6 +744,7 @@ case ignored. Table and markers: `engines::ENGINES` ([engines.md](../engines.md)
 | `optiscaler` | `optiscaler.ini`, `optiscaler.log` (checked before ReShade: OptiScaler can load ReShade); its other names `d3d12.dll`, `wininet.dll`, `winhttp.dll`, `OptiScaler.asi` are found by `engines::optiscaler_in`, never by `scan_proxies` (dev.29.18) | chain | load |
 | `chainloader` | `dinput8-chain.ini` | chain | load |
 | `nativefolders` | `native-loader.log` (CharosDX's loader of `mods\<mod>\native\*.dll`) | chain | load |
+| `embervaletoolkit` | `EnshroudedBuildingCompanion`, `EmbervaleToolkitInGame`, `\EmbervaleToolkit\`, only when no other row fits (an assumption from the texts of the toolkit's program, [engines.md](../engines.md#the-embervale-toolkit)) | chain | load |
 | `unknown` | any other 64-bit PE DLL | chain | load |
 | `notdll` / `none` | not a 64-bit PE DLL / no file | refuse / nothing to do | refuse (`not-dll`) |
 

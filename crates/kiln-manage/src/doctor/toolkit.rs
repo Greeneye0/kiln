@@ -4,7 +4,7 @@
 //! files.
 
 use super::*;
-use crate::engines::{embervale_toolkit_by, embervale_toolkit_in, EmbervaleToolkit};
+use crate::engines::{embervale_toolkit_in, EmbervaleToolkit};
 use std::time::Instant;
 
 /// That it is there, certain and probable told apart.
@@ -18,9 +18,14 @@ fn here(t: &EmbervaleToolkit) -> String {
     }
 }
 
-/// The sentences of the Doctor's finding and the support report's.
+/// The sentences of the Doctor's finding and the support report's. Probable: the folder and the renamed files stay when
+/// the toolkit is removed, so the DLL can be somebody else's.
 pub(crate) fn text(t: &EmbervaleToolkit) -> String {
-    format!("{} Nobody has tested it together with Kiln.", here(t))
+    let left = match &t.sign {
+        Some(_) => format!(" If you have removed the toolkit, {} is from another mod.", t.file),
+        None => String::new(),
+    };
+    format!("{}{left} Nobody has tested the toolkit together with Kiln.", here(t))
 }
 
 pub(super) fn check(game: &Path) -> Option<DoctorFinding> {
@@ -42,13 +47,18 @@ pub(super) fn check(game: &Path) -> Option<DoctorFinding> {
     })
 }
 
+/// How to have the toolkit's changes and a clean copy: the copy is made at a start, so installing them again before that
+/// start would bring the same finding back.
+const AGAIN: &str = "Steam's check takes Tweaks and Creations out of these files. To use them again, start the game through Kiln \
+     once first, then install them again in the toolkit.";
+
 /// Adds to the game-data finding that the toolkit's Tweaks and Creations change these files. "The likely cause" only
-/// while Kiln knows of no other writer; Kiln has no proof who wrote them. Before Play (`deadline`) every DLL is read
+/// while Kiln knows of no other writer; Kiln has no proof who wrote them. Before Play (`deadline`) every file is read
 /// within the check's time, and when that runs out nothing is added: no statement rather than a guessed one.
 pub(super) fn note_game_data(game: &Path, hash: bool, f: &mut DoctorFinding, deadline: Option<Instant>) {
     let reason = f.args.get("reason").map(String::as_str);
-    // the live files are Steam's there: only an old backup is wrong
-    if reason == Some("staleBackupAfterVerify") {
+    // Steam's own files and Kiln's output, proven by their digests: nothing of the toolkit's is in them
+    if matches!(reason, Some("staleBackupAfterVerify" | "mixed")) || deadline.is_some_and(|d| Instant::now() >= d) {
         return;
     }
     let mismatch = match reason {
@@ -57,19 +67,23 @@ pub(super) fn note_game_data(game: &Path, hash: bool, f: &mut DoctorFinding, dea
     };
     // a file that is missing, or a finding that already names another loader, is not laid on the toolkit
     let may_be_it = matches!(mismatch, Some("size" | "different"));
-    let Some(t) = present(game, deadline) else { return };
-    let likely = may_be_it && match another_writer(game, hash, f, deadline) {
-        Some(other) => !other,
-        None => return,
-    };
+    let (found, unread) = loader_read::within(deadline, || {
+        let t = embervale_toolkit_in(game)?;
+        Some((t, may_be_it && !another_writer(game, hash, f)))
+    });
+    let Some((t, alone)) = found else { return };
+    if unread == Some(loader_read::Unread::OutOfTime) {
+        return;
+    }
+    // (a DLL that could not be read may be another writer)
+    let likely = alone && unread.is_none();
     let cause = if likely {
-        "Its Tweaks and Creations change these files, so they are the likely cause, though Kiln cannot tell who wrote them. \
-         What helps: switch them off in the toolkit, or let Steam check the files and then install them again in the toolkit."
+        "If you use its Tweaks or Creations, they are the likely cause, because they change these files. Kiln cannot tell who \
+         wrote them. What helps: switch them off in the toolkit, or let Steam check the files."
     } else {
-        "Its Tweaks and Creations change these files too. Steam's check removes their changes as well: if you use them, \
-         install them again in the toolkit afterwards."
+        "Its Tweaks and Creations can change these files too."
     };
-    f.text = format!("{} {} {cause}", f.text, here(&t));
+    f.text = format!("{} {} {cause} {AGAIN}", f.text, here(&t));
     f.args.insert("toolkit".into(), if t.sign.is_some() { "probably" } else { "certain" }.into());
     f.args.insert("toolkitFile".into(), t.file);
     if let Some(sign) = t.sign {
@@ -78,41 +92,16 @@ pub(super) fn note_game_data(game: &Path, hash: bool, f: &mut DoctorFinding, dea
     f.args.insert("toolkitWriter".into(), if likely { "likely" } else { "also" }.into());
 }
 
-/// [`embervale_toolkit_in`], before Play within the check's time.
-fn present(game: &Path, deadline: Option<Instant>) -> Option<EmbervaleToolkit> {
-    let Some(deadline) = deadline else { return embervale_toolkit_in(game) };
-    if Instant::now() >= deadline {
-        return None;
-    }
-    embervale_toolkit_by(game, |path| loader_read::loader_class(path, Some(deadline))).ok().flatten()
-}
-
-/// Whether Kiln knows of another writer of the data files: the profile's own data mods, ShroudForge's marks, kiln-eml's
-/// last pass, or a loader that writes them itself. None: the check before Play ran out of time first.
-fn another_writer(game: &Path, hash: bool, f: &DoctorFinding, deadline: Option<Instant>) -> Option<bool> {
+/// Whether Kiln knows of another writer of the data files: the profile's own data mods, ShroudForge (its marks, its own
+/// loader, Kiln's hosted one, its last pass), kiln-eml's output, or another loader that writes them itself.
+fn another_writer(game: &Path, hash: bool, f: &DoctorFinding) -> bool {
+    let live = f.args.get("file").zip(f.args.get("size").and_then(|s| s.parse().ok()));
     // (`mods`: the profile's switched-on EML and ShroudForge mods, which Kiln's own loaders write these files for)
-    if f.args.contains_key("mods") || mixed::has_shroudforge_data_marks(game) {
-        return Some(true);
-    }
-    let Some(deadline) = deadline else {
-        return Some(
-            mixed::kiln_eml_pass_end(game, hash).is_some() || data_loader_beside(game) || mixed::has_shroudforge_data_ownership(game),
-        );
-    };
-    if Instant::now() >= deadline {
-        return None;
-    }
-    // not `has_shroudforge_data_ownership` here: it reads every loader DLL, however long that takes
-    if mixed::kiln_eml_pass_end(game, hash).is_some() || shroudforge_dropins(game) {
-        return Some(true);
-    }
-    data_loader_beside_by(game, deadline)
-}
-
-/// Kiln hosts ShroudForge for the drop-in mods in the game folder, as far as the profile and those mods' files say.
-fn shroudforge_dropins(game: &Path) -> bool {
-    quick::small_json::<crate::profile::ProfileFile>(game, crate::paths::game::PROFILE)
-        .filter(|p| p.format == 1)
-        .is_some_and(|p| crate::own_loaders::ProfileView::of_file(&p).dropins_shroudforge)
-        && crate::sf_paths::adapter_hosts_dropins(game)
+    f.args.contains_key("mods")
+        || f.args.contains_key("staleBackupLoaders")
+        || live.is_some_and(|(file, size)| mixed::kiln_eml_wrote(game, file, size))
+        || mixed::kiln_eml_pass_end(game, hash).is_some()
+        || crate::sf_startup::applied(game).is_some()
+        || mixed::has_shroudforge_data_ownership(game)
+        || data_loader_beside(game)
 }

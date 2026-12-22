@@ -640,9 +640,9 @@ describe("Kiln Doctor", () => {
       const plain = doctorWords(t, { ...data, args });
       const toolkit = { ...args, toolkit: "certain", toolkitFile: "winmm.dll", toolkitWriter: "likely" };
       const likely = doctorWords(t, { ...data, args: toolkit });
-      expect(likely.text, name).toBe(`${plain.text} ${fill(own("here"), [toolkit])} ${own("writerLikely")}`);
+      expect(likely.text, name).toBe(`${plain.text} ${fill(own("here"), [toolkit])} ${own("writerLikely")} ${own("again")}`);
       const probable = { ...args, toolkit: "probably", toolkitFile: "winmm.dll", toolkitSign: "embervale_mods", toolkitWriter: "also" };
-      expect(doctorWords(t, { ...data, args: probable }).text, name).toBe(`${plain.text} ${fill(own("hereProbably"), [probable])} ${own("writerAlso")}`);
+      expect(doctorWords(t, { ...data, args: probable }).text, name).toBe(`${plain.text} ${fill(own("hereProbably"), [probable])} ${own("writerAlso")} ${own("again")}`);
     }
   });
 });

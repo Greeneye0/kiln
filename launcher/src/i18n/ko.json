@@ -8872,11 +8872,12 @@
         "title": "Embervale Toolkit이 설치되어 있습니다",
         "text": "게임 폴더의 {file}은(는) Embervale Toolkit의 파일입니다. Kiln과 함께 테스트한 사람은 없습니다.",
         "probablyTitle": "Embervale Toolkit이 설치되어 있는 것 같습니다",
-        "probably": "Kiln은 {file}을(를) 알지 못하지만 옆에 {sign}이(가) 있으므로 Embervale Toolkit이 설치되어 있는 것 같습니다. Kiln과 함께 테스트한 사람은 없습니다.",
+        "probably": "Kiln은 {file}을(를) 알지 못하지만 옆에 {sign}이(가) 있으므로 Embervale Toolkit이 설치되어 있는 것 같습니다. Toolkit을 이미 제거했다면 {file}은(는) 다른 모드의 파일입니다. Toolkit을 Kiln과 함께 테스트한 사람은 없습니다.",
         "here": "Embervale Toolkit이 게임 폴더에 있습니다({toolkitFile}).",
         "hereProbably": "Embervale Toolkit이 게임 폴더에 있는 것 같습니다. Kiln은 {toolkitFile}을(를) 알지 못하며 옆에 {toolkitSign}이(가) 있습니다.",
-        "writerLikely": "이 Toolkit의 Tweaks와 Creations는 이 파일들을 바꾸므로 원인일 가능성이 높습니다. 다만 누가 바꿨는지는 Kiln이 알 수 없습니다. 해결 방법: Toolkit에서 끄거나, Steam으로 파일을 검사한 뒤 Toolkit에서 다시 설치하세요.",
-        "writerAlso": "이 Toolkit의 Tweaks와 Creations도 이 파일들을 바꿉니다. Steam 검사는 그 변경 사항도 되돌리므로, 사용 중이라면 나중에 Toolkit에서 다시 설치하세요."
+        "writerLikely": "Toolkit의 Tweaks나 Creations를 사용 중이라면 이 파일들을 바꾸므로 원인일 가능성이 높습니다. 누가 바꿨는지는 Kiln이 알 수 없습니다. 해결 방법: Toolkit에서 끄거나 Steam으로 파일을 검사하세요.",
+        "writerAlso": "Toolkit의 Tweaks와 Creations도 이 파일들을 바꿀 수 있습니다.",
+        "again": "Steam 검사를 하면 이 파일들에서 Tweaks와 Creations가 제거됩니다. 다시 쓰려면 먼저 Kiln으로 게임을 한 번 시작한 다음 Toolkit에서 다시 설치하세요."
       },
       "compat-layers": {
         "title": "{programs}에 Windows 호환성 설정이 켜져 있습니다",

@@ -8814,11 +8814,12 @@
         "title": "O Embervale Toolkit está instalado",
         "text": "{file}, na pasta do jogo, pertence ao Embervale Toolkit. Ninguém o testou junto com o Kiln.",
         "probablyTitle": "O Embervale Toolkit provavelmente está instalado",
-        "probably": "O Kiln não conhece {file}, mas {sign} está ao lado, então o Embervale Toolkit provavelmente está instalado. Ninguém o testou junto com o Kiln.",
+        "probably": "O Kiln não conhece {file}, mas {sign} está ao lado, então o Embervale Toolkit provavelmente está instalado. Se você removeu o toolkit, {file} é de outro mod. Ninguém testou o toolkit junto com o Kiln.",
         "here": "O Embervale Toolkit está na pasta do jogo ({toolkitFile}).",
         "hereProbably": "O Embervale Toolkit provavelmente está na pasta do jogo: o Kiln não conhece {toolkitFile}, e {toolkitSign} está ao lado.",
-        "writerLikely": "Os Tweaks e Creations dele alteram esses arquivos, então são a causa provável, embora o Kiln não saiba quem os gravou. O que ajuda: desative-os no toolkit, ou deixe a Steam verificar os arquivos e depois instale-os de novo no toolkit.",
-        "writerAlso": "Os Tweaks e Creations dele também alteram esses arquivos. A verificação da Steam remove as mudanças deles também: se você os usa, instale-os de novo no toolkit depois."
+        "writerLikely": "Se você usa os Tweaks ou Creations dele, eles são a causa provável, porque alteram esses arquivos. O Kiln não sabe quem os gravou. O que ajuda: desative-os no toolkit, ou deixe a Steam verificar os arquivos.",
+        "writerAlso": "Os Tweaks e Creations dele também podem alterar esses arquivos.",
+        "again": "A verificação da Steam remove os Tweaks e Creations desses arquivos. Para usá-los de novo, primeiro inicie o jogo uma vez pelo Kiln e depois instale-os de novo no toolkit."
       },
       "compat-layers": {
         "title": "Há configurações de compatibilidade do Windows ativas para {programs}",

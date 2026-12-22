@@ -133,6 +133,8 @@ pub const TOTAL_MAX: usize = 7 * (1 << 20) + (1 << 19);
 pub const ENTRY_MAX: usize = 2 << 20;
 /// summary.txt, outside [`TOTAL_MAX`] ([`cap_summary`]; the largest of 130 real reports: 17 KB).
 pub const SUMMARY_MAX: usize = 192 * 1024;
+/// Files the Embervale Toolkit turned off that its finding names.
+const EMBERVALE_RENAMED_MAX: usize = 8;
 /// report.json, outside [`TOTAL_MAX`] ([`report_json`]; the relay takes 512 KiB; the largest of 130 real reports: 3 KB).
 pub const REPORT_JSON_MAX: usize = 64 * 1024;
 /// Entries in the zip, summary.txt and report.json among them: the relay refuses more than 300. Kiln.Host writes a
@@ -3748,13 +3750,11 @@ pub fn build(input: &ReportInput) -> Report {
     // the Embervale Toolkit: named (certain or probably), and what it renamed
     if let Some(t) = crate::engines::embervale_toolkit_in(&game) {
         let mut text = crate::doctor::toolkit::text(&t);
-        let mut renamed: Vec<String> = std::fs::read_dir(&game).into_iter().flatten().flatten()
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|n| n.to_ascii_lowercase().contains(crate::engines::EMBERVALE_DISABLED))
-            .collect();
-        renamed.sort();
+        let renamed = crate::engines::embervale_renamed(&game);
         if !renamed.is_empty() {
-            let _ = write!(text, " Renamed by it: {}.", renamed.join(", "));
+            let more = renamed.len().saturating_sub(EMBERVALE_RENAMED_MAX);
+            let _ = write!(text, " Turned off by it: {}{}.", renamed[..renamed.len() - more].join(", "),
+                if more > 0 { format!(" and {more} more") } else { String::new() });
         }
         cx.find("embervale-toolkit", Level::Info, text);
     }

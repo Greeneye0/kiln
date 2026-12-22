@@ -252,13 +252,16 @@ pub(super) fn standalone_eml_writer(
 }
 
 pub(super) fn has_shroudforge_data_ownership(game: &Path) -> bool {
-    has_shroudforge_data_marks(game) || crate::restore_data::shroudforge_writes(game).ok().flatten().is_some()
-}
-
-/// The files ShroudForge leaves beside data files it prepares. Reads no DLL.
-pub(super) fn has_shroudforge_data_marks(game: &Path) -> bool {
     game_file(game, "enshrouded.kfc.prepared.json").ok().flatten().is_some()
         || game_file(game, ".enshrouded.shroudforge-stage/pending.json").ok().flatten().is_some()
+        || crate::restore_data::shroudforge_writes(game).ok().flatten().is_some()
+}
+
+/// kiln-eml's completed receipt names `file` (one of the data files) at `size`: that is its output, even when the other
+/// file is not (a game update that replaced one of the two, or a pass whose pair another tool then changed). By size
+/// only, so it is a reason not to name another writer, never proof of one.
+pub(super) fn kiln_eml_wrote(game: &Path, file: &str, size: u64) -> bool {
+    receipt(game).is_ok_and(|(r, _)| r.files.get(file).is_some_and(|d| d.size > 0 && d.size == size))
 }
 
 pub(super) fn has_kiln_eml_live_header(game: &Path, live_header_size: u64, hash: bool) -> bool {
@@ -271,7 +274,10 @@ pub(super) fn has_kiln_eml_live_header(game: &Path, live_header_size: u64, hash:
         return true;
     }
     let Ok(path) = regular(game, DATA_FILES[0]) else { return false };
-    sha256_file(&path).ok() == Some((owned.sha256.clone(), owned.size))
+    match loader_read::limited_bytes(&path) {
+        Some(bytes) => bytes.ok().flatten().is_some_and(|b| b.len() as u64 == owned.size && sha256_hex(&b) == owned.sha256),
+        None => sha256_file(&path).ok() == Some((owned.sha256.clone(), owned.size)),
+    }
 }
 
 /// When kiln-eml's last pass ended (unix seconds: when it wrote its completed ownership receipt), when that receipt names
