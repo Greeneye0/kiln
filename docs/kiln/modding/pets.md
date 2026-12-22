@@ -177,6 +177,10 @@ them from your handlers or commands.
   session.
 - Attack, assist, defend: Kiln never attacks by itself. Order an attack when your rule says so (the owner was hit, a key
   was pressed); Kiln refuses targets the pet's rule protects (`TargetProtected`).
+- A clip you play on your pet: end it before you give an order or seat a rider. Follow, stay, attack and riding each hand
+  the body to another controller, which waits until its current action has ended. After 5 s that fails
+  (`ControlFailed: ... Quiescence`), the body is taken away and the pet goes down. A looping clip runs into this with
+  every order.
 
 ## Walking beside the owner: measured clearance
 
