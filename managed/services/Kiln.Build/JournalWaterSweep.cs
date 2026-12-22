@@ -113,8 +113,8 @@ internal sealed partial class JournalReversal
     private static List<SweptColumn> PlanSweep(List<WaterPatch> patches, Moves[] moves, bool pour)
     {
         var want = pour ? Moves.Adds : Moves.Removes;
-        var at = new Dictionary<(int X, int Z), int>();
-        var columns = new List<(int First, List<int>? More)>();  // indexes of a column's matching patches, in order
+        var at = new Dictionary<(int X, int Z), int>(patches.Count);
+        var columns = new List<(int First, List<int>? More)>(patches.Count);  // indexes of a column's matching patches, in order
         for (var i = 0; i < patches.Count; i++)
         {
             if ((moves[i] & want) == 0) continue;

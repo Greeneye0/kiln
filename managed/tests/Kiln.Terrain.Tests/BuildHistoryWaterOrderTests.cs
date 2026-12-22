@@ -840,4 +840,54 @@ public sealed partial class WaterTests
         });
         Assert.Equal(2560, Total(f));
     }
+
+    // An undo that drew from a column and poured into it leaves two records for it. A redo in two runs, stopped at any
+    // step, brings both back.
+    [Fact]
+    public async Task A_redo_in_two_runs_brings_back_both_directions_of_one_column()
+    {
+        using var kiln = Start(out var f);
+        const uint actor = 96372;
+        const string owner = "player:96372";
+        var lower = new CellBox(64, Floor, 64, 5, 1, 1);
+        var both = lower with { SizeY = 2 };
+        long Layer(int y) => PoolRow.Sum(c => (long)f.Wet.GetValueOrDefault(new(c.X, y, c.Z)));
+        f.Solids = f.ColumnRemove = true;
+        var steps = 1;
+        for (var stop = 0; stop < steps; stop++)
+        {
+            f.Wet.Clear();
+            WriteBox(kiln, both, Voxel.Air, new() { Journal = false });
+            foreach (var (x, z) in PoolRow) f.Wet[new(x, Floor, z)] = 256;
+            var tx = kiln.Run(() => Build.BeginTransaction(new() { Actor = new(actor), Label = "raise the pool" }));
+            Assert.True((await kiln.Run(() => Water.Clear(both, new() { Actor = new(actor), Transaction = tx }))).Ok);
+            WriteBox(kiln, lower, Voxel.Of(3), tx.Options);
+            Assert.True((await kiln.Run(() => Water.Fill(both, new() { Actor = new(actor), Transaction = tx }))).Ok);
+            kiln.Run(() => tx.Commit());
+            Assert.Equal((0L, 1280L), (Layer(Floor), Layer(Floor + 1)));
+            var (undo, _) = RunReversal(kiln, () => Build.Undo(owner));
+            Assert.True(undo.Complete, undo.Reason);
+            Assert.Equal((1280L, 0L), (Layer(Floor), Layer(Floor + 1)));
+            var entry = Newest(owner, redo: true);
+            Assert.Equal(10, entry.Water.Count);
+            kiln.Run(() =>
+            {
+                var r = new JournalReversal(entry, redo: true);
+                var n = 0;
+                for (; !r.Done; n++)
+                {
+                    Assert.True(n < 500, "it never ended");
+                    if (n == stop) _ = r.Partial();  // as Journal.Stopped does on a stopped run
+                    r.Step(8192);
+                    if (r.WaitingToSettle) r.Settled();
+                }
+                steps = n;
+                Assert.True(r.Result.Complete, r.Result.Reason);
+                Assert.Equal(0, r.Inverse.Water.Sum(p => p.Credits.Sum(c => (long)c)));  // as much drawn as poured
+            });
+            Assert.Equal((0L, 1280L), (Layer(Floor), Layer(Floor + 1)));
+            AssertBox(kiln, lower, Voxel.Of(3));
+        }
+        Assert.InRange(steps, 10, 100);
+    }
 }
