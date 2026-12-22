@@ -3935,6 +3935,7 @@ inline constexpr KilnSigArg kParams_Render_AllocateBindlessRange[] = {
 inline constexpr TapDesc kTaps_World_RiderContact[] = {
     {"secondEntity", "world/RiderContactId", "world.rider_mount_ids", KILN_GF_TAP_MODIFY, false, KILN_GF_REG_RBX, KILN_GF_REG_RBX},
     {"sweepHits", "world/RiderContactSweep", "world.rider_mount_sweep", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_RBP, 0ull},
+    {"pushLookup", "world/RiderContactPush", "world.rider_mount_push", KILN_GF_TAP_MODIFY, false, KILN_GF_REG_RAX | KILN_GF_REG_RBP | KILN_GF_REG_R13 | KILN_GF_REG_R15, KILN_GF_REG_RAX},
 };
 
 inline constexpr FuncDesc kFunctions[] = {
@@ -4594,7 +4595,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"visuals.slotAttachment", "Attach To Slot", "attach/SlotAttachmentCompute", "visuals.body_attach", 0x00360289u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Visuals_SlotAttachment, 1u},
     {"build.waterMaintenance", "Maintain Water Chunks", "build/WaterMaintenance", "build.water_wake_retry", 0x0036028bu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.allocateBindlessRange", "Allocate Bindless Range", "render/AllocateBindlessRange", "ui.model_overlay", 0x00360290u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_U64, 8u, false, nullptr, 0u},
-    {"world.riderContact", "World: Rider Contact", "world/RiderContactId", "world.rider_mount_ids", 0x00360291u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_World_RiderContact, 2u},
+    {"world.riderContact", "World: Rider Contact", "world/RiderContactId", "world.rider_mount_ids", 0x00360291u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_World_RiderContact, 3u},
 };
 
 inline constexpr uint32_t kFunctionCount = static_cast<uint32_t>(sizeof(kFunctions) / sizeof(kFunctions[0]));

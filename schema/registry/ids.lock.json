@@ -8948,7 +8948,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.48",
+      "version": "0.1.49",
       "since": "0.1.0",
       "history": [
         {
@@ -9097,6 +9097,9 @@
         },
         {
           "version": "0.1.48"
+        },
+        {
+          "version": "0.1.49"
         }
       ],
       "fields": {
@@ -26602,7 +26605,8 @@
           "modes": [],
           "taps": [
             "secondEntity",
-            "sweepHits"
+            "sweepHits",
+            "pushLookup"
           ],
           "thread": "jobWorker",
           "params": [],
@@ -26629,6 +26633,20 @@
                 "frameBase:opaquePtr@rbp"
               ],
               "writes": []
+            },
+            {
+              "name": "pushLookup",
+              "mode": "modify",
+              "checked": false,
+              "reads": [
+                "creature:opaquePtr@rax",
+                "frameBase:opaquePtr@rbp",
+                "found:u64@r13",
+                "programContext:opaquePtr@r15"
+              ],
+              "writes": [
+                "creature:opaquePtr@rax"
+              ]
             }
           ]
         }
