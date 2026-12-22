@@ -187,6 +187,21 @@ public sealed unsafe class ModAttributeTests : FakeTableTest
         Assert.Empty(Calls);
     }
 
+    // A change from code lasts as long as its entity: nothing would take a gone mod's back
+    [Fact]
+    public void A_mod_that_unloaded_changes_no_attribute_value()
+    {
+        var rage = Attributes.Define("rage");
+        var old = HostAccess.CreateContext(new ModInfo("late-write", "late-write", "1.0.0", "."), 0x9212, ".");
+        HostAccess.Current = null;
+        LateCalls.LateCall(old, () =>
+        {
+            rage.Add(new EntityId(5000), 5);
+            rage.Set(new EntityId(5000), 5);
+        }, () => Calls.Count(c => c.StartsWith("change", StringComparison.Ordinal)));
+        Assert.DoesNotContain(Calls, c => c.StartsWith("change", StringComparison.Ordinal));
+    }
+
     // 0.2.0-dev.33.23 keyed a define with no mod on the thread "kiln:<name>": its saved values are under that key's ids
     [Fact]
     public void A_live_mods_define_with_no_mod_on_the_thread_keeps_its_saved_key_and_goes_with_the_mod()

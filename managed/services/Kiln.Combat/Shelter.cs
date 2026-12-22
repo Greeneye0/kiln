@@ -2,6 +2,8 @@
 // Combat.Shelter (0.2.0-dev.32.1): a player who is no one's target. The native side is kiln.combat.shelter
 // (native/core/abi/services/kiln_combat_shelter.h, native/services/combat/shelter.cpp): the villager guard's civilian path
 // (no hit lands on him, he is no one's target) extended to players. Asked for Kilnwarden's calm zones (Kiln.Admin).
+using System.Runtime.CompilerServices;
+using System.Reflection;
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -54,6 +56,7 @@ public static unsafe partial class Combat
     /// </code></example>
     [TickThreadOnly]
     [RequiresCapability("combat.shelter")]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static IDisposable Shelter(EntityId player)
     {
         Used();
@@ -65,8 +68,12 @@ public static unsafe partial class Combat
         var t = ShelterNative.T;
         if (t == null || ShelterNative.Read() is not { Hits: not 0 })
             throw CombatCaps.Off(ShelterNative.Row, "Combat.Shelter: " + ShelterNative.Why());
+        // a gone mod shelters no one (1.0): the handle holds nothing
+        if (!ModContext.TryCallerOrRetired("Combat.Shelter", Assembly.GetCallingAssembly(), out var mod) ||
+            ModContext.LateCall("Combat.Shelter", mod) || !WatchShelter(mod))
+            return InertHandle.Instance;
         ulong id = 0;
-        var rc = t->Hold(ShelterOwner(), player.Value, &id);
+        var rc = t->Hold(mod?.Owner ?? 0, player.Value, &id);
         switch (rc)
         {
             case ShelterNative.Ok: return new ShelterHold(id, player);
@@ -87,15 +94,17 @@ public static unsafe partial class Combat
         return t != null && entity.IsPlayer && t->Sheltered(entity.Value) != 0;
     }
 
-    // The calling mod's owner; its holds end when it unloads.
-    private static ulong ShelterOwner()
+    // The mod's holds end when it unloads. False for one that has unloaded.
+    private static bool WatchShelter(ModContext? mod)
     {
-        var mod = ModContext.CurrentMod;
-        if (mod != null)
-            lock (ShelterGate)
-                if (ShelterMods.Add(mod))
-                    mod.Retiring += () => RetireShelter(mod);
-        return Services.CallerOwner;
+        if (mod is null) return true;
+        lock (ShelterGate)
+        {
+            if (ShelterMods.Contains(mod)) return !mod.Gone;
+            if (!mod.TryOnRetiring(() => RetireShelter(mod))) return false;
+            ShelterMods.Add(mod);
+            return true;
+        }
     }
 
     private static void RetireShelter(ModContext mod)

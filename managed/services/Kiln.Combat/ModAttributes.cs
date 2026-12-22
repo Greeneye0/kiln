@@ -238,14 +238,17 @@ public sealed class ModAttribute
     /// <exception cref="InvalidOperationException">Not on the server, or kiln.combat.modattr is not there (the message says
     /// why), or 4096 entities already hold values.</exception>
     [ServerOnly, TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public double Add(EntityId entity, double delta, ModAttributeSlot slot = ModAttributeSlot.Adder) =>
-        ModAttributeRegistry.Change(this, entity, slot, ModAttributeNative.OpAdd, delta, nameof(Add));
+        ModAttributeRegistry.Change(this, entity, slot, ModAttributeNative.OpAdd, delta, nameof(Add), Assembly.GetCallingAssembly());
 
     /// <summary>Sets a slot of <paramref name="entity"/> (default the Base) to <paramref name="value"/>, as
-    /// <see cref="Add"/>. Returns the slot's value after.</summary>
+    /// <see cref="Add"/>. Returns the slot's value after. A mod that has unloaded changes nothing (both, since 1.0): the
+    /// value is answered as it is.</summary>
     [ServerOnly, TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public double Set(EntityId entity, double value, ModAttributeSlot slot = ModAttributeSlot.Base) =>
-        ModAttributeRegistry.Change(this, entity, slot, ModAttributeNative.OpSet, value, nameof(Set));
+        ModAttributeRegistry.Change(this, entity, slot, ModAttributeNative.OpSet, value, nameof(Set), Assembly.GetCallingAssembly());
 
     /// <summary><paramref name="value"/> as the game's Attributes screen would show it in <see cref="Format"/> ("+15%",
     /// "12").</summary>
@@ -664,7 +667,8 @@ internal static unsafe class ModAttributeRegistry
 
     // ---- writes (tick, server) ----
 
-    public static double Change(ModAttribute a, EntityId entity, ModAttributeSlot slot, uint op, double operand, string api)
+    public static double Change(ModAttribute a, EntityId entity, ModAttributeSlot slot, uint op, double operand, string api,
+        Assembly calling)
     {
         ModAttribute.SlotIndex(slot);
         if (entity.IsNone) throw new ArgumentException("no entity", nameof(entity));
@@ -672,6 +676,9 @@ internal static unsafe class ModAttributeRegistry
         if (IsJoinedClient()) throw new InvalidOperationException($"{a.Key}.{api}: values live on the server; a joined client reads what it sends");
         var t = ModAttributeNative.T;
         if (t == null || t->ChangeValue == null) throw new InvalidOperationException($"{a.Key}.{api}: {ModAttributeNative.Missing}");
+        // the change stays as long as the entity does: a gone mod makes none
+        if (ModContext.LateFromMod(api == nameof(ModAttribute.Add) ? "ModAttribute.Add" : "ModAttribute.Set", calling) is not null)
+            return Read(a, entity, slot);
         DefinePending();
         float after;
         var rc = t->ChangeValue(Services.CallerOwner, entity.Value, a.IdOf(slot).Value, op, (float)operand, &after);

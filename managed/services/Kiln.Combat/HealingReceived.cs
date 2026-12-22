@@ -4,6 +4,8 @@
 // "kiln:healing-received" (ModAttributes.cs), which statuses, perks, talents, affixes and armour grant through the game's own
 // apply and revert, as they grant the game's attributes. Kiln applies it in the heal event path: while it is defined or any
 // share is registered, kiln.combat's own EntityHealEvent handler scales the amount, before every mod's handler.
+using System.Runtime.CompilerServices;
+using System.Reflection;
 namespace Kiln;
 
 public static partial class Combat
@@ -17,7 +19,8 @@ public static partial class Combat
     /// <see cref="PendingHitEvent.Amount"/> in an <see cref="EntityHealEvent"/> handler of its own that runs before every
     /// mod's handler (also their <see cref="EventPriority.Highest"/> ones), so every mod handler sees the scaled amount
     /// (<see cref="PendingHitEvent.OriginalAmount"/> keeps the heal as it came) and can still change it. The share holds until
-    /// it is disposed or its mod unloads. Tick thread, server. Since 0.2.0-dev.32.37.</summary>
+    /// it is disposed or its mod unloads. A mod that has unloaded adds no share (since 1.0). Tick thread, server. Since
+    /// 0.2.0-dev.32.37.</summary>
     /// <remarks>While any share is registered, or Kiln's healing-received attribute is defined, Kiln subscribes to
     /// <see cref="EntityHealEvent"/>, which holds every entity hit for one step (about 41 ms on a dedicated server), as any
     /// heal or hurt handler does.</remarks>
@@ -29,12 +32,16 @@ public static partial class Combat
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [ServerOnly]
     [TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static IDisposable AddHealingReceived(EntityId entity, double share)
     {
         Game.AssertTickThread();
         if (entity.IsNone) throw new ArgumentException("no entity", nameof(entity));
         if (!double.IsFinite(share)) throw new ArgumentException($"{share} is not a number", nameof(share));
-        return HealingReceivedRuntime.Add(entity, share, ModContext.CurrentMod);
+        const string api = "Combat.AddHealingReceived";
+        if (!ModContext.TryCallerOrRetired(api, Assembly.GetCallingAssembly(), out var mod) || ModContext.LateCall(api, mod))
+            return InertHandle.Instance;
+        return HealingReceivedRuntime.Add(entity, share, mod);
     }
 
     /// <summary>The multiplier the heals <paramref name="entity"/> receives get now: 1 + the sum of its healing-received
@@ -139,12 +146,12 @@ internal static class HealingReceivedRuntime
     internal static IDisposable Add(EntityId entity, double value, ModContext? owner)
     {
         var s = new Share(entity, value, owner);
-        if (owner is not null)
-        {
-            s.OnRetire = () => Remove(s);
-            owner.Retiring += s.OnRetire;
-        }
         lock (Gate) Shares.Add(s);
+        if (owner is not null && !owner.TryOnRetiring(s.OnRetire = () => Remove(s)))
+        {
+            Remove(s);
+            return InertHandle.Instance;
+        }
         Sync();
         return s;
     }

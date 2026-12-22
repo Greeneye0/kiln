@@ -127,6 +127,8 @@ internal static unsafe class CreatureAttackSpeedState
         }
         if (!TrySerial(creature, out var serial)) return;
         var mod = ModContext.CurrentMod;
+        // a gone mod's late call changes no creature; the retired instance keeps the refusal below (1.0)
+        if (mod is not { Alive: false } && ModContext.LateCall("CreatureAttackSpeed.Set", mod)) return;
         EnsureWatchers();
         lock (Gate)
         {
@@ -367,8 +369,8 @@ internal static unsafe class CreatureAttackSpeedState
 
     private static void Watch(ModContext? mod)
     {
-        if (mod is null || !Watched.Add(mod)) return;
-        mod.Retiring += () => Retire(mod);
+        if (mod is null || Watched.Contains(mod)) return;
+        if (mod.TryOnRetiring(() => Retire(mod))) Watched.Add(mod);
     }
 
     /// <summary>A mod unloads: its values go.</summary>
@@ -389,6 +391,7 @@ internal static unsafe class CreatureAttackSpeedState
             if (_stopping is not null && _tick is not null) return;
             // Both registrations belong to Combat, including when the first Set runs inside a mod callback.
             var outer = ModContext.CurrentMod;
+            using var noModFlow = ModAttribution.WithoutModFlow();
             ModContext.CurrentMod = null;
             try
             {
