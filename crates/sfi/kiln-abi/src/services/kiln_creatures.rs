@@ -60,6 +60,7 @@ pub const KILN_CREATURE_VILLAGER: i32 = 4;
 pub const KILN_CREATURE_WILDLIFE: i32 = 2;
 pub const KILN_GRAPH_INPUT_APPLIED: i32 = 1;
 pub const KILN_GRAPH_INPUT_NO_PLACE: i32 = 2;
+pub const KILN_GRAPH_INPUT_OUTRANKED: i32 = 3;
 pub const KILN_GRAPH_INPUT_WAITING: i32 = 0;
 pub const KILN_NPC_CMD_GOTO: i32 = 1;
 pub const KILN_NPC_CMD_RESET: i32 = 0;
