@@ -315,6 +315,19 @@ pub fn alive(dir: &Path, pid: u32) -> bool {
     }
 }
 
+/// Of the starts that found another launcher, the one whose window says so: Some while `dir` has no other such window
+/// (keep the file for as long as the window says it), None while another start holds it.
+pub fn only_window(dir: &Path) -> Result<Option<std::fs::File>> {
+    ensure_dir(dir)?;
+    let p = dir.join("window.lock");
+    let f = open_plain(&p, true, true).map_err(io_at(&p, "opening"))?;
+    match f.try_lock() {
+        Ok(()) => Ok(Some(f)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(e)) => Err(io_at(&p, "locking")(e)),
+    }
+}
+
 /// A version as a launcher writes it (`0.2.0-dev.32.7`): short, letters, digits and `.+-` only (it is shown).
 fn plain_version(v: &str) -> bool {
     !v.is_empty() && v.len() <= 64 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b".+-".contains(&b))
@@ -747,6 +760,17 @@ garbage
         assert!(!dir.join("5.request").exists(), "and gone");
         send(&dir, 5, Request::Show).unwrap();
         assert_eq!(take(&dir, 5), Some(Request::Show), "a fresh one is taken");
+    }
+
+    #[test]
+    fn one_start_at_a_time_has_the_window_that_says_so() {
+        let t = tmp("only-window");
+        let dir = peers(&t);
+        let first = only_window(&dir).unwrap();
+        assert!(first.is_some() && only_window(&dir).unwrap().is_none());
+        assert!(present(&dir).is_empty(), "its lock is no launcher");
+        drop(first);
+        assert!(only_window(&dir).unwrap().is_some());
     }
 
     #[test]

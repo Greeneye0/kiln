@@ -232,8 +232,8 @@ fn log_of(data: &Path) -> String {
     std::fs::read_to_string(data.join("logs/launcher.log")).unwrap_or_default()
 }
 
-/// The launcher that runs is stuck: a click says so in a window of its own within seconds, and the next click brings
-/// that window forward instead of opening a third.
+/// The launcher that runs is stuck: quick clicks say so in one window of their own within seconds, and the next click
+/// brings that window forward instead of opening a third.
 #[cfg(target_os = "linux")]
 #[test]
 #[ignore = "opens real windows (see the top of this file)"]
@@ -244,12 +244,16 @@ fn a_stuck_launcher_gets_one_window_that_says_so() {
     // a launcher that started just now is given longer: this one runs for a while
     std::thread::sleep(Duration::from_secs(30));
     let clicked = Instant::now();
-    let second = d.start(&["--link", PACK]);
+    for _ in 0..3 {
+        d.start(&["--link", PACK]);
+    }
     d.wait_for("the second launcher never said why it waits", Duration::from_secs(15), |d| d.log().contains("waits: another Kiln Launcher"));
     assert!(clicked.elapsed() < Duration::from_secs(12), "{:?}", clicked.elapsed());
-    std::thread::sleep(Duration::from_secs(2));
+    let two = d.settle(2, Duration::from_secs(12));
+    assert!(two.len() == 2 && two[0] == first, "{two:?}");
     d.start(&["--link", PACK]);
-    assert_eq!(d.settle(2, Duration::from_secs(12)), [first, second]);
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(d.settle(2, Duration::from_secs(12)), two);
     assert!(Command::new("kill").args(["-CONT", &first.to_string()]).status().unwrap().success());
     // it goes on: the links are its own
     d.wait_for("the links", Duration::from_secs(10), |d| d.links() >= 2);

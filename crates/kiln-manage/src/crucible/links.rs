@@ -218,14 +218,16 @@ pub enum Found {
 }
 
 /// Whether a launcher runs with this data folder, without writing anything into it (a process started for a link,
-/// before the data folder's gates open): the lock file is opened read-only and never created.
+/// before the data folder's gates open): the lock file is never created, and never written. It is opened for writing
+/// where it can be: a network folder (NFS) gives an exclusive lock on nothing else.
 pub fn find_instance(dirs: &DataDirs) -> Result<Found> {
     let p = instance_lock(dirs);
     let f = match std::fs::symlink_metadata(&p) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Found::Free(None)),
         Err(e) => return Err(crate::util::io_at(&p, "checking")(e)),
         Ok(m) if !m.is_file() => return Err(Error::invalid(format!("{} is not a file", p.display()))),
-        Ok(_) => std::fs::File::open(&p).map_err(crate::util::io_at(&p, "opening"))?,
+        Ok(_) => std::fs::OpenOptions::new().read(true).write(true).open(&p).or_else(|_| std::fs::File::open(&p))
+            .map_err(crate::util::io_at(&p, "opening"))?,
     };
     match f.try_lock() {
         Ok(()) => Ok(Found::Free(Some(Instance { _file: f }))),

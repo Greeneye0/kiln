@@ -2,7 +2,8 @@
 //! for as long as it runs. When another launcher has it, this start hands over: the link or file it was started with
 //! goes into that launcher's inbox, that launcher is asked to come forward (crate::peers) and, once it did, this process
 //! ends. One that does not come forward in time is stuck: this start opens its own window, which says so and offers the
-//! ways on ("Kiln Launcher is already running": crate::snapshot::startup, phase "elsewhere").
+//! ways on ("Kiln Launcher is already running": crate::snapshot::startup, phase "elsewhere"). One such window at a time,
+//! however many starts wait (kiln_manage::launcher_peers::only_window).
 //!
 //! The starts without a window (`--mcp`, `--selftest`, the helpers) never come here, and another data folder
 //! (`KILN_DATA_DIR`) has a lock of its own.
@@ -32,6 +33,8 @@ const LOOK: Duration = Duration::from_millis(100);
 
 /// The lock, while this process is the launcher of its data folder.
 pub(crate) static INSTANCE: Mutex<Option<links::Instance>> = Mutex::new(None);
+/// Held while this start's window is the one that says another launcher runs.
+static ONLY_WINDOW: Mutex<Option<std::fs::File>> = Mutex::new(None);
 static NO_ANSWER: AtomicBool = AtomicBool::new(false);
 static LEAVING: AtomicBool = AtomicBool::new(false);
 
@@ -44,27 +47,44 @@ enum Answer {
     Came,
     /// It ended: this start may be the launcher.
     Ended,
-    /// It is another version: the player chooses in this start's window.
-    OtherVersion,
+    /// It is not one this start hands over to: the player chooses in this start's window.
+    Another,
     None,
 }
 
-/// `main`, for a start that opens a window, before Tauri. `options`: this start's own options (none for a link or a
-/// file). True: open the window. False: the launcher that runs came forward and has the link or file; end this process.
-pub fn entry(options: &[String]) -> bool {
-    hand_over(&crate::context().package_info().version.to_string(), options)
+/// `main`, for a start that opens a window, before Tauri. `options`: this start's own options; `carries`: it was started
+/// for a link or a file. True: open the window. False: the launcher that runs came forward and has the link or file; end
+/// this process.
+pub fn entry(options: &[String], carries: bool) -> bool {
+    hand_over(&crate::context().package_info().version.to_string(), options, carries)
 }
 
-pub(crate) fn hand_over(version: &str, options: &[String]) -> bool {
+pub(crate) fn hand_over(version: &str, options: &[String], carries: bool) -> bool {
+    // A link or a file goes to any launcher. A start by hand goes to its own version (a newer download is the player
+    // wanting that one), and with options, which say how its window is to be drawn, to none.
+    let plain = options.iter().all(|a| a == "--deck");
+    let hands_to = |p: &Presence| carries || (plain && p.version == version);
     let begun = Instant::now();
-    let mut carries = false;
+    let mut beside: Option<Instant> = None;
     loop {
         while folder::current().hold() == Hold::Elsewhere && begun.elapsed() < ALONE_WITHIN {
             std::thread::sleep(LOOK);
             folder::reopen();
         }
-        // a folder that is held or cannot be used: the window says why, as for any start
-        let Some(d) = folder::handoff_dirs() else { return true };
+        let Some(d) = folder::handoff_dirs() else {
+            // Held alone for longer, by a move: the window of the launcher that moves it shows how far it is, and a link
+            // cannot wait in a folder that moves. A folder that cannot be used: this start's window says why.
+            if folder::current().hold() != Hold::Elsewhere {
+                return true;
+            }
+            let Some(d) = folder::found_dirs() else { return true };
+            let came = matches!(ask(&d, &[], &hands_to), Answer::Came);
+            folder::reopen();
+            if folder::current().hold() == Hold::Elsewhere {
+                return !came;
+            }
+            continue;
+        };
         match claim(&d) {
             Ok(true) => {
                 crate::peers::announce(version);
@@ -83,15 +103,9 @@ pub(crate) fn hand_over(version: &str, options: &[String]) -> bool {
                 return true;
             }
         };
-        carries |= !queued.is_empty();
-        // options say how this start's window is to be drawn: the player wants this one, so its window asks
-        if !carries && options.iter().any(|a| a != "--deck") {
-            return true;
-        }
         // held no longer than this: the launcher that runs may need the folder alone (its first writes)
         folder::current().release_lock();
-        let peers = lp::peers_dir(&lp::default_base(), &d.root);
-        let answer = ask(&d, &peers, &queued, (!carries).then_some(version));
+        let answer = ask(&d, &queued, &hands_to);
         if let Answer::Came = answer {
             return false;
         }
@@ -101,11 +115,18 @@ pub(crate) fn hand_over(version: &str, options: &[String]) -> bool {
             forget();
         }
         folder::reopen();
-        match answer {
+        let (stuck, patience) = match answer {
             Answer::Ended => continue,
-            Answer::None => NO_ANSWER.store(true, Ordering::SeqCst),
-            _ => {}
+            Answer::None => (true, START_WITHIN),
+            _ => (false, ALONE_WITHIN),
+        };
+        // another start's window says it already, or is about to: that one comes forward instead, if it does in time
+        if !only_window(&d) && beside.get_or_insert_with(Instant::now).elapsed() < patience {
+            std::thread::sleep(LOOK);
+            continue;
         }
+        crate::peers::announce(version);
+        NO_ANSWER.store(stuck, Ordering::SeqCst);
         return true;
     }
 }
@@ -117,6 +138,24 @@ fn claim(d: &DataDirs) -> Result<bool, Error> {
         *own = links::acquire_instance(d)?;
     }
     Ok(own.is_some())
+}
+
+fn peers_of(d: &DataDirs) -> PathBuf {
+    lp::peers_dir(&lp::default_base(), &d.root)
+}
+
+/// This start's window is the one that says another launcher runs. False: another start's is.
+fn only_window(d: &DataDirs) -> bool {
+    let mut own = ONLY_WINDOW.lock().unwrap_or_else(|e| e.into_inner());
+    if own.is_none() {
+        match lp::only_window(&peers_of(d)) {
+            Ok(Some(f)) => *own = Some(f),
+            Ok(None) => return false,
+            // no folder to agree in: better a window too many than none
+            Err(_) => {}
+        }
+    }
+    true
 }
 
 fn pass_on(d: &DataDirs) -> Result<Vec<Queued>, Error> {
@@ -135,40 +174,41 @@ fn others(peers: &Path) -> Vec<Presence> {
     all
 }
 
-/// Asks the launcher that runs to come forward. `only`: a start with nothing to hand over asks only its own version
-/// (a newer download started by hand is the player wanting that one).
-fn ask(d: &DataDirs, peers: &Path, queued: &[Queued], only: Option<&str>) -> Answer {
+/// Asks the launcher that runs to come forward, if it is one that this start hands over to (`hands_to`).
+fn ask(d: &DataDirs, queued: &[Queued], hands_to: &dyn Fn(&Presence) -> bool) -> Answer {
+    let peers = peers_of(d);
     let begun = Instant::now();
     let mut asked: Vec<u32> = Vec::new();
     let mut last: Option<Instant> = None;
+    let mut met = false;
     loop {
         if matches!(links::find_instance(d), Ok(links::Found::Free(_))) {
             return Answer::Ended;
         }
-        if asked.iter().any(|&pid| lp::answered(peers, pid) == Some(Request::Show)) {
+        if asked.iter().any(|&pid| lp::answered(&peers, pid) == Some(Request::Show)) {
             return Answer::Came;
         }
-        let all = others(peers);
-        let to: Vec<&Presence> = all.iter().filter(|p| only.is_none_or(|v| v == p.version)).collect();
-        if to.is_empty() && !all.is_empty() {
-            return Answer::OtherVersion;
+        let all = others(&peers);
+        met |= !all.is_empty();
+        let to: Vec<&Presence> = all.iter().filter(|p| hands_to(p)).collect();
+        if to.is_empty() && all.first().is_some_and(|p| settled(d, p)) {
+            return Answer::Another;
         }
-        // one without a presence is never asked, but it reads its inbox and comes forward for what it finds there
-        if to.is_empty() && !queued.is_empty() && queued.iter().all(|(file, _)| !file.exists()) {
-            return Answer::Came;
-        }
-        if waited_enough(begun.elapsed(), to.first().map(|p| age(p))) {
+        if waited_enough(begun.elapsed(), to.first().copied().or(all.first()).map(age)) {
             for pid in asked {
-                lp::withdraw(peers, pid);
+                lp::withdraw(&peers, pid);
             }
-            return Answer::None;
+            // One that never said anything of itself cannot be asked, but it reads its inbox and comes forward for what
+            // it finds there. (One that did, and is gone from there, took it on its way out.)
+            let taken = !met && !queued.is_empty() && queued.iter().all(|(file, _)| !file.exists());
+            return if taken { Answer::Came } else { Answer::None };
         }
         // in turn: when the first is stuck, a second one that already says so comes forward instead of a third window
         if !to.is_empty() && last.is_none_or(|t| t.elapsed() >= ASK_AGAIN) {
             let next = to.iter().find(|p| !asked.contains(&p.pid)).or(to.first()).map(|p| p.pid);
             if let Some(pid) = next {
                 last = Some(Instant::now());
-                if crate::peers::ask_to_show(peers, pid).is_ok() && !asked.contains(&pid) {
+                if crate::peers::ask_to_show(&peers, pid).is_ok() && !asked.contains(&pid) {
                     asked.push(pid);
                 }
             }
@@ -183,6 +223,12 @@ fn age(p: &Presence) -> Option<Duration> {
     u64::try_from(secs).ok().map(Duration::from_secs)
 }
 
+/// That launcher is through its first writes, for which it needs the folder alone (crate::snapshot): this start's window
+/// may hold the folder beside it. Before that each would wait for the other one, and both would say so.
+fn settled(d: &DataDirs, p: &Presence) -> bool {
+    age(p).is_none_or(|a| a >= START_WITHIN) || crate::snapshot::ran_last(&d.root, &p.version)
+}
+
 /// Whether a start waited long enough for the launcher that runs. `other`: that launcher's age ([`age`]); None: it says
 /// nothing of itself.
 fn waited_enough(waited: Duration, other: Option<Option<Duration>>) -> bool {
@@ -193,20 +239,18 @@ fn waited_enough(waited: Duration, other: Option<Option<Duration>>) -> bool {
 }
 
 /// The start's gate (crate::snapshot::startup): another launcher runs with the data folder `root`. Else this process
-/// has the lock from now on, if there is one.
+/// has the lock from now on, if there is one, and its window says nothing of another launcher any more.
 pub fn another(root: &Path) -> bool {
     let mut own = INSTANCE.lock().unwrap_or_else(|e| e.into_inner());
-    if own.is_some() {
-        return false;
-    }
-    match links::find_instance(&DataDirs::at(root)) {
-        Ok(links::Found::Running) => true,
-        Ok(links::Found::Free(i)) => {
-            *own = i;
-            false
+    if own.is_none() {
+        match links::find_instance(&DataDirs::at(root)) {
+            Ok(links::Found::Running) => return true,
+            Ok(links::Found::Free(i)) => *own = i,
+            Err(_) => {}
         }
-        Err(_) => false,
     }
+    ONLY_WINDOW.lock().unwrap_or_else(|e| e.into_inner()).take();
+    false
 }
 
 /// The launcher that runs was asked to come forward before this window opened, and did not.
@@ -254,20 +298,33 @@ mod tests {
             crate::commands::crucible::link_entry(&link);
         }
         let options: Vec<String> = var("KILN_TEST_OPTION").into_iter().collect();
-        if !hand_over(&version, &options) {
+        if !hand_over(&version, &options, var("KILN_TEST_LINK").is_some()) {
             return say("ended");
         }
+        // the window comes between the lock and the start's gate
+        std::thread::sleep(Duration::from_millis(var("KILN_TEST_WINDOW_MS").map_or(0, |ms| ms.parse().unwrap())));
         let _ = crate::snapshot::startup::start(&root, &version, "dev", None);
         let gate = crate::snapshot::startup::status();
         say(&format!("window {}{}", gate.phase, if gate.no_answer { ", no answer" } else { "" }));
         crate::peers::announce(&version);
+        if var("KILN_TEST_OLDER").is_some() {
+            crate::peers::leaving();
+        }
         let told = |what: &str| std::fs::read_to_string(desk.join(what)).is_ok_and(|t| t == me.to_string());
         std::thread::scope(|s| {
-            s.spawn(|| crate::peers::serve(|peers, req, _| if !told("stuck") {
+            s.spawn(|| crate::peers::serve(|peers, req, _| if !told("stuck") && !told("last look") {
                 lp::answer(&peers, me, req).unwrap();
                 say("came forward");
             }));
             while !told("leave") {
+                if told("last look") && !crate::commands::crucible::test_links().is_empty() {
+                    break;
+                }
+                if told("alone") && folder::current().hold() == Hold::Free {
+                    assert!(folder::current().lock().as_mut().unwrap().upgrade().unwrap());
+                    folder::current().set_hold(Hold::Moving);
+                    say("holds the folder alone");
+                }
                 if gate.phase == "ready" && !told("stuck") {
                     for link in crate::commands::crucible::test_links() {
                         say(&format!("link {link}"));
@@ -457,6 +514,104 @@ mod tests {
         d.does(next, "window ready");
         d.does(next, &format!("link {PACK}"));
         assert_eq!(d.said().iter().filter(|l| l.contains(" link ")).count(), 1, "{:#?}", d.said());
+    }
+
+    /// Quick clicks while the launcher is stuck: one window says so, not one for each click.
+    #[test]
+    fn quick_clicks_on_a_stuck_launcher_open_one_window() {
+        let mut d = Desk::new("stuck-clicks");
+        let first = d.click(None);
+        d.does(first, "window ready");
+        d.age(first);
+        d.tell(first, "stuck");
+        for link in [Some(PACK), Some(MOD), None, Some("kiln://later"), None] {
+            d.click(link);
+        }
+        d.until("window elsewhere, no answer", 1);
+        d.until("ended", 4);
+        assert_eq!(d.count("window elsewhere, no answer"), 1, "{:#?}", d.said());
+    }
+
+    /// A double or triple click on a newer download: one window asks.
+    #[test]
+    fn quick_starts_of_another_version_open_one_window() {
+        let mut d = Desk::new("version-clicks");
+        let first = d.click(None);
+        d.does(first, "window ready");
+        for _ in 0..3 {
+            let mut c = d.command(None);
+            d.start(c.env("KILN_TEST_VERSION", "0.2.0-dev.2"));
+        }
+        d.until("window elsewhere", 1);
+        d.until("ended", 2);
+        assert_eq!(d.count("window elsewhere"), 1, "{:#?}", d.said());
+    }
+
+    /// The first start of a version needs the folder alone for its first writes: the window of another version, which
+    /// asks, must not hold it meanwhile. Else both windows say that the other one runs.
+    #[test]
+    fn two_versions_started_at_once_leave_one_that_runs_and_one_that_asks() {
+        let mut d = Desk::new("versions");
+        for version in ["0.2.0-dev.1", "0.2.0-dev.2"] {
+            let mut c = d.command(None);
+            d.start(c.env("KILN_TEST_VERSION", version).env("KILN_TEST_WINDOW_MS", "1500"));
+        }
+        d.until("window elsewhere", 1);
+        d.until("window ready", 1);
+    }
+
+    /// A launcher from before 0.2.0-dev.32.7 cannot be asked, but it takes links; a plain start says that it runs.
+    #[test]
+    fn a_launcher_that_says_nothing_of_itself_gets_links_and_is_not_joined_by_a_second() {
+        let mut d = Desk::new("older");
+        let mut c = d.command(None);
+        let first = d.start(c.env("KILN_TEST_OLDER", "1"));
+        d.does(first, "window ready");
+        let link = d.click(Some(PACK));
+        d.does(link, "ended");
+        d.does(first, &format!("link {PACK}"));
+        let plain = d.click(None);
+        d.does(plain, "window elsewhere, no answer");
+    }
+
+    /// The launcher took the link in its last moment, and ends: the start still has it, and is the next launcher.
+    #[test]
+    fn a_link_the_launcher_took_as_it_closed_is_not_lost() {
+        let mut d = Desk::new("last-look");
+        let first = d.click(None);
+        d.does(first, "window ready");
+        d.tell(first, "last look");
+        let next = d.click(Some(PACK));
+        d.does(next, "window ready");
+        d.does(next, &format!("link {PACK}"));
+    }
+
+    /// `--software-render` right after closing the launcher: nothing to ask about, it waits for the lock.
+    #[test]
+    fn a_start_with_options_waits_for_a_launcher_that_closes() {
+        let mut d = Desk::new("options-leaving");
+        let first = d.click(None);
+        d.does(first, "window ready");
+        d.tell(first, "leave");
+        std::thread::sleep(Duration::from_millis(500));
+        let mut c = d.command(None);
+        let next = d.start(c.env("KILN_TEST_OPTION", "--software-render"));
+        d.does(next, "window ready");
+    }
+
+    /// The launcher moves the data folder: a click brings its window forward, which shows the move.
+    #[test]
+    fn clicks_while_the_launcher_holds_the_folder_alone_bring_it_forward() {
+        let mut d = Desk::new("alone");
+        let first = d.click(None);
+        d.does(first, "window ready");
+        d.tell(first, "alone");
+        d.does(first, "holds the folder alone");
+        for link in [None, Some(PACK), None] {
+            d.click(link);
+        }
+        d.until("ended", 3);
+        d.does(first, "came forward");
     }
 
     #[test]

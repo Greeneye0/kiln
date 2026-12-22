@@ -121,11 +121,14 @@ fn come_forward(app: &AppHandle, token: Option<String>) {
     crate::tray::show_window(app);
     if wayland && was_visible {
         gtk::glib::timeout_add_local_once(Duration::from_millis(400), move || {
-            if w.is_visible() && !w.is_active() {
-                w.hide();
-                w.show();
-                w.present();
+            // a question of the launcher's own stays in front of its window only while that one stays up
+            let asks = gtk::Window::list_toplevels().iter().any(|t| t.is_visible() && t != w.upcast_ref::<gtk::Widget>());
+            if !w.is_visible() || w.is_active() || asks {
+                return;
             }
+            w.hide();
+            w.show();
+            w.present();
         });
     }
 }

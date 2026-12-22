@@ -2010,7 +2010,7 @@ it (held in memory, `kiln://nxm` once the data folder's gates open); another gam
 before Kiln and the process exits. URL invocations accept exactly `--nxm <link>` or one bare link, without additional
 launcher options; malformed invocations exit 1.
 
-`kiln-launcher --link <kiln://…>` (what Kiln registers for kiln://) or a bare `kiln://`
+`kiln-launcher --link <kiln://…>` (what Kiln registers for kiln://) or a bare `kiln:`
 argument: the link is queued in `<data>/crucible/inbox/` and handed to the launcher that runs (this process exits), or
 this process starts with it (held in memory until the gates open). It accepts the same strict argument shape
 as nxm. A kiln:// link the version does not know takes the same way, and the window says that Kiln cannot open it

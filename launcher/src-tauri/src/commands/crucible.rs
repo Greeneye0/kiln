@@ -716,7 +716,7 @@ mod tests {
     fn a_link_this_version_does_not_know_reaches_the_window_as_unknown() {
         let s = link_start("unknown", |_| {});
         let long = format!("kiln://{}", "a".repeat(100_000));
-        for link in ["kiln://crucible/one/two/three", "kiln://later", "kiln://a b", long.as_str()] {
+        for link in ["kiln://crucible/one/two/three", "kiln://later", "kiln:later", "kiln://a b", long.as_str()] {
             link_entry(link);
             let (_, forget) = pass_on(&s.dirs).unwrap().unwrap();
             assert_eq!(links::take(&s.dirs), [links::UNKNOWN], "the running launcher's window");
@@ -730,7 +730,7 @@ mod tests {
     /// The start of a link as `main` goes on with it (crate::instance).
     fn opens_its_window() -> bool {
         link_entry(LINK);
-        crate::instance::hand_over("0.2.0-dev", &[])
+        crate::instance::hand_over("0.2.0-dev", &[], true)
     }
 
     /// The handoff writes only while nothing else may change the folder. Another launcher holds the data-folder lock

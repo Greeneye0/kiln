@@ -845,13 +845,20 @@ request is answered on the window's own thread, so a stuck window does not answe
 
 - *No answer* in 4 seconds (30 for a launcher that is still starting, 6 for one that holds the lock and says nothing of
   itself: it is closing, or older than 32.7): the start opens its window with "Kiln Launcher is already running", which
-  says that the other one did not come forward (`snapshot_status.noAnswer`). The next start brings that window forward.
-- *The other launcher ends meanwhile* (a restart, a click while it closes): the start takes the lock and is the launcher.
+  says that the other one did not come forward (`snapshot_status.noAnswer`).
+- *One such window*, however many starts wait: it holds `window.lock` in the peers folder (below) until it closes or is
+  the launcher. The other starts bring that window forward and end.
+- *The other launcher ends meanwhile* (a restart, a click while it closes): the start takes the lock and is the launcher,
+  with its link, also when the other one had taken that from its inbox and never came forward.
 - *Another version*, or a start with drawing options (`--software-render` and the like): the player wants that one, so its
-  window asks (the same screen, Show it focused). A start for a link or a file always hands over.
+  window asks (the same screen, Show it focused), once the launcher that runs is through its first writes, for which it
+  needs the folder alone. A start for a link or a file always hands over.
+- *The folder held alone* for more than 3 seconds (a move): the launcher that moves it comes forward and shows the move. A
+  link clicked meanwhile is dropped, since the folder it would wait in moves.
 - *Coming forward*: Linux passes the desktop's activation token on (`XDG_ACTIVATION_TOKEN`, `DESKTOP_STARTUP_ID`); on
   Wayland a window that got no focus is taken down and shown again, once, since a program there cannot raise its own
-  window without a token. Windows: the new process gives its right to the foreground on (`AllowSetForegroundWindow`).
+  window without a token (not while a question of the launcher's is open). Windows: the new process gives its right to
+  the foreground on (`AllowSetForegroundWindow`).
 - Another data folder (`KILN_DATA_DIR`) is another launcher. `--mcp`, `--selftest` and the helpers never look at the lock.
 
 Tests: `instance::tests` (real processes without a window, every system) and `tests/one_launcher.rs` (the real program

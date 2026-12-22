@@ -927,7 +927,7 @@ mod capability_tests {
         let running = handler::acquire_instance(&s.nexus).unwrap().unwrap();
         let before = tree(&s.root);
         assert!(enabled_nxm_entry(NXM, &FakeOs::default()));
-        assert!(crate::instance::hand_over("0.2.0-dev", &[]), "the window shows that the folder is held");
+        assert!(crate::instance::hand_over("0.2.0-dev", &[], true), "the window shows that the folder is held");
         assert_eq!(tree(&s.root), before);
         drop((running, exclusive, s));
         // links that are no Enshrouded mod file: the window starts without them, as before

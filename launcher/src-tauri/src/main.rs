@@ -33,9 +33,10 @@ fn nxm_argument(args: &[String]) -> Result<Option<&str>, ()> {
     }
 }
 
-/// A kiln:// link (Crucible): `--link <url>` (what Kiln registers) or a bare `kiln://` argument, nothing else with it.
+/// A kiln:// link (Crucible): `--link <url>` (what Kiln registers) or a bare `kiln:` argument, nothing else with it. The
+/// system sends every link of the `kiln:` kind here, also one without the slashes: the window says it cannot open that.
 fn link_argument(args: &[String]) -> Result<Option<&str>, ()> {
-    let is_url = |s: &str| s.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("kiln://"));
+    let is_url = |s: &str| s.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("kiln:"));
     if !args.iter().skip(1).any(|a| a == "--link" || is_url(a)) { return Ok(None); }
     match args {
         [_, flag, url] if flag == "--link" && is_url(url) => Ok(Some(url)),
@@ -105,8 +106,9 @@ fn main() {
     }
     // One launcher per data folder: a launcher that runs comes forward, with this start's link or file, and this process
     // ends (instance.rs)
-    let options = if nxm.is_none() && link.is_none() && file.is_none() { args.get(1..).unwrap_or_default() } else { &[] };
-    if !kiln_launcher_lib::instance::entry(options) {
+    let carries = nxm.is_some() || link.is_some() || file.is_some();
+    let options = if carries { &[] } else { args.get(1..).unwrap_or_default() };
+    if !kiln_launcher_lib::instance::entry(options, carries) {
         std::process::exit(0);
     }
     // Windows: the AppUserModelID of the installer's shortcuts, so the pinned shortcut and the window are one button
@@ -167,6 +169,7 @@ mod tests {
         let url = "kiln://crucible/H7QK-3MZP";
         assert_eq!(link_argument(&args(&["--link", url])), Ok(Some(url)));
         assert_eq!(link_argument(&args(&[url])), Ok(Some(url)));
+        assert_eq!(link_argument(&args(&["--link", "kiln:later"])), Ok(Some("kiln:later")));
         assert_eq!(link_argument(&args(&["--deck"])), Ok(None));
         for tail in [vec!["--link"], vec!["--link", "--selftest"], vec!["--link", url, "--selftest"], vec![url, "--software-render"],
             vec!["--kiln-ctrl-c", "1", url], vec!["--link", "nxm://enshrouded/mods/1/files/2"]] {
