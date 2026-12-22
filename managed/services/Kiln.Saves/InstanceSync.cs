@@ -849,6 +849,7 @@ internal static class InstanceSyncRuntime
             ModContext.CurrentMod = null;  // the channel and the tick are Kiln's, not the calling mod's
             try
             {
+                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
                 if (!Network.Available) return;
                 _channel = Network.Channel(ChannelName, ChannelVersion, required: false, maxMessageBytes: 256 * 1024)
                     .Register<SyncUpdate>(MsgUpdate, static (m, w) => m.Encode(w), static (ref NetReader r) => SyncUpdate.Decode(ref r), OnUpdate, NetDirection.ToClient)

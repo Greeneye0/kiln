@@ -232,6 +232,7 @@ internal static class CarriedSync
         ModContext.CurrentMod = null;  // the channel and the tick are Kiln's, not the calling mod's
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             if (Network.Available)
                 _channel = Network.Channel(ChannelName, ChannelVersion, required: false)  // kiln.net's own message limit
                     .Register<CarriedHello>(MsgHello, static (m, w) => m.Encode(w), static (ref NetReader r) => CarriedHello.Decode(ref r), OnHello, NetDirection.ToClient)
