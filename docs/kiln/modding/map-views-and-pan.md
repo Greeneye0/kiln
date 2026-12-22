@@ -45,18 +45,39 @@ public sealed class RegionView : IDisposable
   the circle inside `Clip` (an ellipse when the clip is not square). Centre, scale and `ToUi` are unchanged, so your frame
   and markers line up. The rim is stepped: steps up to 4 UI units deep on a minimap up to about 160 units across, about
   1/40 of the width on a bigger one (6 units on a 250-unit minimap), and the map is drawn up to `MapCanvas.RoundPieces`
-  (25) times a frame. Draw your own ring over the edge (half a step wide covers it) for a clean look.
+  (25) times a frame. Draw your own ring over the edge (half a step wide covers it) for a clean look. In a player's game
+  on 0.2.0-dev.33.26, a 420 px round minimap averaged 12.79 ms a frame, against 12.74 ms with that mod's own map drawing
+  on the same route.
 - **When it shows.** On the plain in-game HUD. Set `AllScreens = true` to keep it while the inventory, the map or a menu
   is open. Hidden HUD and full-screen modes still take precedence. `Visible = false` keeps it without drawing.
-- **Ready and Reason.** `minimap.Ready` is true when the game submitted terrain in the last HUD frame. Otherwise `minimap.Reason` says
-  why in plain words (no world yet, another screen, hidden, the map not ready, the frame's draw limit, canvases off
-  here). The canvas waits and draws again on its own.
+- **Ready, Status and Reason.** `minimap.Ready` is true when the game submitted terrain in the last HUD frame. Otherwise
+  `minimap.Status` (since 1.0) says why as a value your mod can act on, and `minimap.Reason` says it in plain words (no
+  world yet, another screen, hidden, the map not ready, the frame's draw limit, canvases off here). A canvas that waits
+  draws again on its own; `Faulted`, `NotMade`, `Disposed` and `ModUnloaded` do not come back.
 - **How many.** The game can clip only so much in one frame, so all mods' canvases share one limit: on a plain HUD about
   160 rectangle canvases, or about 6 round ones 200 units across (a round canvas costs up to 25 times a rectangle).
-  A canvas that does not fit whole draws nothing and says so in `Reason`. Every mod's first canvas goes before any mod's
-  second, so keep your most important one first.
+  A canvas that does not fit whole draws nothing and answers `MapCanvasStatus.DrawLimit`. Every mod's first canvas goes
+  before any mod's second, so keep your most important one first.
 - **Where it cannot draw** (a dedicated server, an older Kiln, a game version Kiln has not measured) the canvas is still
   made and never draws: check `Map.CanvasesAvailable` / `Map.CanvasesUnavailableReason`.
+
+At the draw limit a mod can ask for less. A rectangle costs a small part of a round canvas:
+
+```csharp
+using Kiln;
+
+#pragma warning disable KILNX002 // round canvases are experimental
+
+public static class MinimapLimit
+{
+    // Call it from your mod's update: a round canvas the frame has no room for becomes a rectangle.
+    public static void Fit(MapCanvas minimap)
+    {
+        if (minimap.Status == MapCanvasStatus.DrawLimit && minimap.View.Shape == MapCanvasShape.Round)
+            minimap.Update(minimap.View with { Shape = MapCanvasShape.Rectangle });
+    }
+}
+```
 
 ## Keep the map in an area
 
